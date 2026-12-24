@@ -271,6 +271,72 @@ fn a_synced_list_disposes_entries_and_refuses_the_traversal() {
     assert_eq!(js(&mut w, "navigation.entries().map(e => e.key).join() + navigation.canGoBack + history.length"), "bfalse1");
 }
 
+/// Opciones con un plazo corto por tarea; el presupuesto cuenta CPU del hilo, asi que un bucle sin
+/// fin lo agota en cualquier maquina.
+fn cut_soon() -> WindowOptions {
+    WindowOptions { url: "https://example.test/dir/page.html".into(), task_time_limit: std::time::Duration::from_millis(300), ..Default::default() }
+}
+
+/// El corte se ha contado y la interrupcion esta levantada: la tarea siguiente corre (con un bucle,
+/// que pasa por donde el motor la mira).
+fn cut_and_alive(w: &mut Window, sh: &Shared) {
+    assert!(errors(sh).iter().any(|m| m.contains("time budget")), "{:?}", errors(sh));
+    js(w, "setTimeout(() => { let n = 0; for (let i = 0; i < 100000; i++) n++; window.sigue = 'si'; }, 0)");
+    settle(w);
+    assert_eq!(js(w, "window.sigue"), "si");
+}
+
+#[test]
+fn a_dispose_listener_cut_by_time_ends_its_task() {
+    let (mut w, sh) = window_with("<!DOCTYPE html><body></body>", cut_soon());
+    let page = "https://example.test/dir/page.html";
+    let one = |id: &str| entry(id, page, true);
+    w.history_listed(HistoryList { entries: vec![one("a"), one("b")], current: 1, position: 1, length: 2, ..Default::default() });
+    js(&mut w, "navigation.entries()[0].ondispose = () => { for (;;) {} }; 1");
+    w.history_listed(HistoryList { entries: vec![one("b")], length: 1, kind: SYNC, ..Default::default() });
+    cut_and_alive(&mut w, &sh);
+}
+
+/// El oyente de `abort` del marco que se quita corre dentro de la tarea de quien lo quita.
+#[test]
+fn an_abort_listener_of_a_removed_frame_cut_by_time_ends_the_task_that_removed_it() {
+    let (mut top, sh) = window_with("<!DOCTYPE html><body><iframe></iframe></body>", cut_soon());
+    let mut agent = top.share(1).expect("comparte");
+    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    parser.feed_str("<!DOCTYPE html><body></body>");
+    parser.finish();
+    let host = Box::new(TestHost(Rc::new(Shared { seed: Cell::new(1), ..Default::default() })));
+    let options = WindowOptions { frame_depth: 1, ..cut_soon() };
+    let Ok(Ok(mut frame)) = Window::new_in(&mut agent, 2, host, options, parser) else { panic!("fuera del agente") };
+    js(
+        &mut frame,
+        "navigation.onnavigate = e => { e.signal.onabort = () => { for (;;) {} }; e.intercept({ handler: () => new Promise(() => {}) }); }; \
+         navigation.navigate('#x'); 1",
+    );
+    frame.unlend(&mut agent);
+    top.lend(&mut agent);
+    let key = {
+        let d = top.document();
+        d.descendants(d.root()).find(|n| d.element(*n).is_some_and(|e| e.is_html("iframe"))).expect("marco").index() as u32
+    };
+    top.set_frame_tree(FrameTree {
+        self_index: 0,
+        top: Vec::new(),
+        parent: Vec::new(),
+        children: Vec::new(),
+        same_top: None,
+        same_parent: None,
+        same_siblings: Vec::new(),
+        same_children: vec![(key, 2)],
+        same_grandchildren: Vec::new(),
+        alive: Vec::new(),
+        next_frame: 2,
+        elsewhere: Vec::new(),
+    });
+    let _ = top.eval("document.querySelector('iframe').remove()", "quitar.js");
+    cut_and_alive(&mut top, &sh);
+}
+
 /// Lo mismo que hace Chrome: ir a un fragmento dispara `popstate` al momento y `hashchange`
 /// despues; `pushState` no es un cambio de fragmento.
 #[test]

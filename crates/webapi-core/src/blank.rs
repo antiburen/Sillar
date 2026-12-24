@@ -309,7 +309,7 @@ fn detach_members(cx: &Cx, rt: &mut Runtime) {
     }
     // Con todo ya desprendido: corren oyentes de la pagina.
     for m in left {
-        let _ = (crate::areas::areas().navigation_detached)(&m.cx, rt);
+        (crate::areas::areas().navigation_detached)(cx, &m.cx, rt);
     }
 }
 

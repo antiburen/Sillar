@@ -1769,6 +1769,7 @@ impl Processes {
     /// Procesa mensajes pendientes y la vigilancia periodica.
     pub fn poll(&mut self, out: &mut Vec<PageEvent>) {
         out.append(&mut self.deferred);
+        self.flush_joint_history();
         self.apply_data_clears();
         self.storage_cleared();
         self.idb.tick();

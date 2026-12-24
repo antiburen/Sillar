@@ -41,8 +41,26 @@ pub struct FrameChange {
 pub(crate) struct Joint {
     /// En la pagina: posicion de la entrada actual y `history.length`.
     tab: (u32, u32),
+    /// En la pagina: un cambio de lo anterior aun sin contar a sus documentos.
+    unsent: Unsent,
     /// En un marco: clave e identificador de la entrada con la que cargo su documento.
     first: (String, String),
+}
+
+/// Los cambios de una vuelta del bucle se cuentan una vez, con el ultimo valor: un renderer que
+/// alterna atras y adelante no hace escribir a todos los documentos por cada mensaje suyo. Guarda
+/// a cual no hace falta contarselo.
+#[derive(Default)]
+struct Unsent(Option<Option<PageId>>);
+
+impl Unsent {
+    fn note(&mut self, except: Option<PageId>) {
+        self.0 = Some(match self.0 {
+            // Otro cambio con otra excepcion: a alguno de los dos le falta, se manda a todos.
+            Some(before) if before != except => None,
+            _ => except,
+        });
+    }
 }
 
 /// Un identificador de entrada del historial (UUID v4).
@@ -65,18 +83,27 @@ impl Processes {
     }
 
     /// El historial de la pestana `top` tiene `length` entradas y esta en la `position`: lo saben
-    /// sus documentos, menos el de `except`, que es quien lo cambio y lleva ya la cuenta.
+    /// sus documentos, menos el de `except`, que es quien lo cambio y lleva ya la cuenta. Sale con
+    /// [`Processes::flush_joint_history`].
     pub fn joint_history(&mut self, top: PageId, position: u32, length: u32, except: Option<PageId>) {
         let Some(p) = self.pages.get_mut(&top) else { return };
-        let changed = std::mem::replace(&mut p.tree.joint.tab, (position, length)) != (position, length);
-        if !changed {
-            return;
+        if std::mem::replace(&mut p.tree.joint.tab, (position, length)) != (position, length) {
+            p.tree.joint.unsent.note(except);
         }
-        let pages: Vec<(PageId, DocumentId)> =
-            self.pages.iter().filter(|(id, _)| Some(**id) != except && self.top_of(**id) == top).map(|(id, p)| (*id, p.doc)).collect();
-        for (page, doc) in pages {
-            let history = Box::new(HistoryView { position, length, kind: LENGTH_ONLY, ..Default::default() });
-            self.send_page(page, ToRenderer::HistoryList { page, doc, history });
+    }
+
+    /// Cuenta a los documentos los cambios pendientes de [`Processes::joint_history`]. Lo hacen
+    /// [`Processes::poll`] y la aplicacion al acabar cada suceso.
+    pub fn flush_joint_history(&mut self) {
+        let due: Vec<(PageId, (u32, u32), Option<PageId>)> =
+            self.pages.iter_mut().filter_map(|(id, p)| p.tree.joint.unsent.0.take().map(|except| (*id, p.tree.joint.tab, except))).collect();
+        for (top, (position, length), except) in due {
+            let pages: Vec<(PageId, DocumentId)> =
+                self.pages.iter().filter(|(id, _)| Some(**id) != except && self.top_of(**id) == top).map(|(id, p)| (*id, p.doc)).collect();
+            for (page, doc) in pages {
+                let history = Box::new(HistoryView { position, length, kind: LENGTH_ONLY, ..Default::default() });
+                self.send_page(page, ToRenderer::HistoryList { page, doc, history });
+            }
         }
     }
 
@@ -121,5 +148,26 @@ impl Processes {
         if let Some(p) = self.pages.get(&page).filter(|_| top != page) {
             out.push(PageEvent::FrameTraverse { page: top, frame: FrameDoc { page, doc: p.doc }, key });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Unsent;
+
+    #[test]
+    fn the_changes_of_a_turn_are_told_once() {
+        let mut unsent = Unsent::default();
+        unsent.note(Some(3));
+        unsent.note(Some(3));
+        assert_eq!(unsent.0.take(), Some(Some(3)));
+        unsent.note(Some(3));
+        unsent.note(Some(4));
+        unsent.note(Some(4));
+        assert_eq!(unsent.0.take(), Some(None));
+        unsent.note(None);
+        unsent.note(Some(3));
+        assert_eq!(unsent.0.take(), Some(None));
+        assert_eq!(unsent.0, None);
     }
 }

@@ -549,6 +549,8 @@ impl App {
                 }
             }
         }
+        // Una vez por suceso, con todo lo que haya cambiado en el.
+        self.s.procs.flush_joint_history();
         self.settle_dialogs();
         self.keyboard_sync();
         self.pip_sync();

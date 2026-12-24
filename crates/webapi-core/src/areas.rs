@@ -248,7 +248,7 @@ pub struct Areas {
     /// `location.reload()` e `history.go(0)`.
     pub navigation_reload: fn(&Cx, &mut Runtime) -> Res<()>,
     /// El marco del documento sale del arbol: sus navegaciones pendientes se abandonan.
-    pub navigation_detached: fn(&Cx, &mut Runtime) -> Res<()>,
+    pub navigation_detached: fn(&Cx, &Cx, &mut Runtime),
     /// `window.stop()`.
     pub window_stop: fn(&Cx, &mut Runtime) -> Res<()>,
     /// Empieza una peticion que tendra su entrada de Resource Timing (URL y `initiatorType`).
@@ -439,7 +439,7 @@ static SIN_AREAS: Areas = Areas {
     javascript_navigation: |_, _, _, _, _| Ok(()),
     navigation_form: |_, _, _, _, _| Ok(true),
     window_stop: |_, _| Ok(()),
-    navigation_detached: |_, _| Ok(()),
+    navigation_detached: |_, _, _| {},
     navigation_reload: |cx, _| {
         cx.host().reload();
         Ok(())

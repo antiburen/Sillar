@@ -1234,8 +1234,8 @@ impl Window {
             let synced = list.kind == rsm_webapi_host::history::SYNC;
             let refused = list.from.as_ref().filter(|_| synced).map(|e| e.key.clone());
             cx.page.borrow_mut().history.load(list);
-            if synced {
-                let _ = history::synced(cx, rt, refused);
+            if synced && let Err(e) = history::synced(cx, rt, refused) {
+                history::failed(cx, rt, e);
             }
         });
     }

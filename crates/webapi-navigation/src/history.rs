@@ -340,9 +340,23 @@ pub fn synced(cx: &Cx, rt: &mut Runtime, refused: Option<String>) -> Res<()> {
     crate::synced(cx, rt, refused.as_deref())
 }
 
-/// El marco del documento se quita: lo que esperaba contestacion se abandona.
-pub fn detached(cx: &Cx, rt: &mut Runtime) -> Res<()> {
-    crate::detached(cx, rt)
+/// `by` quita el marco del documento `cx`: lo que esperaba contestacion se abandona. Los oyentes
+/// que corren son parte de la tarea de `by`.
+pub fn detached(by: &Cx, cx: &Cx, rt: &mut Runtime) {
+    if let Err(e) = crate::detached(cx, rt) {
+        failed(by, rt, e);
+    }
+}
+
+/// Lo que sale de avisar a la pagina fuera de un oyente. El corte por tiempo se anota para que
+/// quien ejecuta la tarea lo cuente y levante la interrupcion (como `javascript::flush` en los
+/// marcos); lo demas se informa.
+pub fn failed(cx: &Cx, rt: &mut Runtime, e: Value) {
+    if cx.is_term(e) {
+        cx.terminated.set(true);
+    } else {
+        let _ = rsm_webapi_core::events::report_exception(cx, rt, e);
+    }
 }
 
 /// Se abandona la navegacion en curso (ver `window.stop()`).
