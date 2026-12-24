@@ -206,8 +206,9 @@ No soportado o pendiente:
   origen de quien lo guardó) y por `this`, `window`, `self` y `globalThis` recibe `SecurityError`. Chrome no lo ejecuta y da
   `undefined`. Los getters `window`, `self` y `frames` guardados, y `postMessage.call`, tampoco se dejan usar como en Chrome con
   la ventana ajena (los dos primeros lanzan `SecurityError`; `postMessage.call` manda a la ventana propia, como antes).
-- El `localStorage` de un origen es común a sus documentos; lo que escribe uno de otro proceso llega por el navegador,
-  con su evento `storage`. `document.cookie` sí dice lo que haya en el navegador, sea quien sea quien lo cambió.
+- El `localStorage` de un origen es común a sus documentos, y el `sessionStorage`, a los de una pestaña; lo que escribe
+  uno de otro proceso llega por el navegador, con su evento `storage`. `document.cookie` sí dice lo que haya en el
+  navegador, sea quien sea quien lo cambió.
 - Llamando a lo de otro documento del mismo origen: los errores de una tarea se notifican en la ventana que la corre.
   `open` (también con `_self`, `_parent`, `_top` o un nombre) y `location.reload()` de su ventana usan el `sandbox` de ese
   documento, no el de quien llama, como en Chrome 159; `location`, `form.submit()` de sus formularios y sus diálogos, también
