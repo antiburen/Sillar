@@ -79,6 +79,34 @@ fn request_response_headers() {
     assert_eq!(js(&mut w, "res"), "2{\"v\":2}1xy");
 }
 
+/// Construir sobre un `Request` con cuerpo se lo lleva (copiar no), y con algo en `init` el
+/// referente y su politica vuelven a los de quien construye.
+#[test]
+fn request_built_on_another() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const a = new Request('/a', { method: 'post', body: 'hola', referrer: 'https://example.test/de', referrerPolicy: 'origin' });
+        const igual = new Request(a.clone());
+        eq(igual.referrer, 'https://example.test/de'); eq(igual.referrerPolicy, 'origin'); eq(a.bodyUsed, false);
+        const otra = new Request(a.clone(), {});
+        eq(otra.referrerPolicy, 'origin');
+        const cambiada = new Request(a, { cache: 'no-store' });
+        eq(cambiada.referrer, 'about:client'); eq(cambiada.referrerPolicy, '');
+        eq(a.bodyUsed, true); throws(() => new Request(a), 'TypeError');
+        const b = new Request('/b', { method: 'post', body: 'b' });
+        throws(() => new Request(b, { method: 'get' }), 'TypeError'); eq(b.bodyUsed, false);
+        new Request(b, { body: 'otro' }); eq(b.bodyUsed, false);
+        new Request(a, { body: 'nuevo' });
+        const c = new Request('/c'); new Request(c); eq(c.bodyUsed, false);
+        window.p = cambiada.text().then(t => window.res = t);
+        "#,
+    );
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "res"), "hola");
+}
+
 #[test]
 fn xhr() {
     let (mut w, sh) = window();

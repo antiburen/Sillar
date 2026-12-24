@@ -353,6 +353,25 @@ fn normalize_method(m: &str) -> Option<String> {
     Some(if matches!(u.as_str(), "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT") { u } else { m.to_string() })
 }
 
+/// Los miembros de `RequestInit`.
+const INIT_MEMBERS: [&str; 15] = [
+    "body",
+    "cache",
+    "credentials",
+    "duplex",
+    "headers",
+    "integrity",
+    "keepalive",
+    "method",
+    "mode",
+    "priority",
+    "redirect",
+    "referrer",
+    "referrerPolicy",
+    "signal",
+    "window",
+];
+
 fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info: Option<&CallInfo>) -> HostResult {
     let mut req = RequestData {
         url: String::new(),
@@ -374,11 +393,11 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
     let mut signal = Value::UNDEFINED;
     // Puede ser un `Request` de otro documento: lo suyo se lee en su ventana.
     let theirs = holder(cx, rt, input);
+    // La peticion de la que sale el cuerpo, si es la de `input`: queda usada.
+    let mut source = None;
     if let Some(d) = request_of(&theirs, rt, input) {
+        source = Some(d);
         if let Some(ObjData::Request(r)) = theirs.s.borrow().objs.get(d) {
-            if r.used {
-                return Err(cx.type_error(rt, "Cannot construct a Request with a Request object that has already been used."));
-            }
             req = RequestData {
                 url: r.url.clone(),
                 method: r.method.clone(),
@@ -414,6 +433,14 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
         req.url = u.without_fragment().as_str().to_string();
     }
     if init.is_object() {
+        // Con algo en `init`, el referente y su politica no pasan de la original.
+        for k in INIT_MEMBERS {
+            if !dict_get(cx, rt, init, k)?.is_undefined() {
+                req.referrer = "about:client".into();
+                req.referrer_policy.clear();
+                break;
+            }
+        }
         if let Some(m) = dict_str(cx, rt, init, "method")? {
             let Some(m) = normalize_method(&m) else {
                 return Err(cx.type_error(rt, &format!("Failed to construct 'Request': '{m}' is not a valid HTTP method.")));
@@ -486,6 +513,7 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
             ));
         }
         if !b.is_nullish() {
+            source = None;
             if matches!(req.method.as_str(), "GET" | "HEAD") {
                 return Err(cx.type_error(rt, "Failed to construct 'Request': Request with GET/HEAD method cannot have body."));
             }
@@ -519,6 +547,19 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
                 let _ = headers.append("content-type", &ct);
             }
         }
+    }
+    // Sin cuerpo nuevo, el de `input` pasa a la peticion creada: tiene que poder pasar.
+    if let Some(d) = source
+        && let Some((body, used)) = body_of(&theirs, d)
+        && !matches!(body, Body::None)
+    {
+        if matches!(req.method.as_str(), "GET" | "HEAD") {
+            return Err(cx.type_error(rt, "Failed to construct 'Request': Request with GET/HEAD method cannot have body."));
+        }
+        if used || taken_stream(&theirs, rt, input)?.is_some_and(|t| t.1) {
+            return Err(cx.type_error(rt, "Cannot construct a Request with a Request object that has already been used."));
+        }
+        mark_used(&theirs, d);
     }
     finish_request(cx, rt, req, headers, signal, call_info)
 }
@@ -1730,8 +1771,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("clone", 0, |cx, rt, call| {
             let Some(d) = request_of(cx, rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
             let copy = build_request(cx, rt, call.this, Value::UNDEFINED, None)?;
-            let destination = match cx.s.borrow().objs.get(d) {
-                Some(ObjData::Request(r)) => r.destination.clone(),
+            let destination = match cx.s.borrow_mut().objs.get_mut(d) {
+                Some(ObjData::Request(r)) => {
+                    // Copiar no gasta la original, a diferencia de construir sobre ella.
+                    r.used = false;
+                    r.destination.clone()
+                }
                 _ => String::new(),
             };
             if let Some(c) = request_of(cx, rt, copy)

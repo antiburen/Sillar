@@ -226,6 +226,10 @@ pub(crate) enum Source {
         body: Option<rsm_net::Body>,
         content_type: Option<String>,
         check: Option<rsm_net::RedirectCheck>,
+        /// La politica de referente de la navegacion que pide un documento (su `<meta>` o su
+        /// cabecera, el `rel` o `referrerpolicy` del enlace). `None`: la carga la pide el
+        /// elemento del marco (`src`) y vale la suya.
+        referrer_policy: Option<ReferrerPolicy>,
     },
 }
 
@@ -747,7 +751,7 @@ impl Processes {
             }
             (Some(s), _) => Source::Srcdoc(s),
             (None, Ok(u)) if matches!(u.scheme(), "http" | "https" | "data") => {
-                Source::Net { url: u, method: "GET".into(), body: None, content_type: None, check: None }
+                Source::Net { url: u, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None }
             }
             _ => Source::Blank,
         };
@@ -908,7 +912,7 @@ impl Processes {
                 }
                 self.load_written(id, url, text);
             }
-            Source::Net { url, method, body, content_type, check } => {
+            Source::Net { url, method, body, content_type, check, referrer_policy } => {
                 let Some(ictx) = self.pages.get(&initiator).and_then(|p| p.ctx.as_ref()) else { return };
                 // Un documento no se incrusta a si mismo sin fin.
                 let mut up = parent;
@@ -935,7 +939,7 @@ impl Processes {
                 r.top_level_site = Some(pctx.top_site.clone());
                 r.top_level_origin = Some(pctx.top_origin.clone());
                 r.referrer = self.referrer_source(initiator);
-                r.referrer_policy = broker::referrer_policy(policy);
+                r.referrer_policy = broker::referrer_policy(referrer_policy.unwrap_or(policy));
                 r.user_activated = user_gesture;
                 r.redirect_check = check;
                 // HTTPS primero tambien aqui: solo se vuelve a HTTP si la pestana ya es HTTP.
@@ -1913,7 +1917,10 @@ impl Processes {
                     return blocked(self, "el marco no es de quien lo quiere navegar");
                 }
                 let source = match url.scheme() {
-                    "http" | "https" | "data" => Source::Net { url, body: if method == "POST" { body } else { None }, method, content_type, check },
+                    "http" | "https" | "data" => {
+                        let body = if method == "POST" { body } else { None };
+                        Source::Net { url, body, method, content_type, check, referrer_policy: Some(referrer_policy) }
+                    }
                     "about" => Source::Blank,
                     _ => return,
                 };
@@ -2280,7 +2287,8 @@ impl Processes {
     pub(crate) fn reload_frame(&mut self, page: PageId) {
         let Some(url) = self.pages.get(&page).and_then(|p| p.ctx.as_ref()).map(|c| c.url.clone()) else { return };
         if matches!(url.scheme(), "http" | "https" | "data") {
-            self.navigate_own_frame(page, Source::Net { url, method: "GET".into(), body: None, content_type: None, check: None }, false);
+            let source = Source::Net { url, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None };
+            self.navigate_own_frame(page, source, false);
         }
     }
 }

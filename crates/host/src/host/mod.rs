@@ -2813,7 +2813,8 @@ impl Processes {
                 }
                 if framed && disposition == Disposition::CurrentTab {
                     // Un marco que navega se navega a si mismo: la pestana no se entera.
-                    return self.navigate_own_frame(page, frames::Source::Net { url, method, body, content_type, check }, gesture);
+                    let source = frames::Source::Net { url, method, body, content_type, check, referrer_policy: Some(referrer_policy) };
+                    return self.navigate_own_frame(page, source, gesture);
                 }
                 if disposition != Disposition::CurrentTab && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::POPUPS) {
                     return;

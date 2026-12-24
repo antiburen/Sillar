@@ -7204,3 +7204,37 @@ fn objects_of_a_same_origin_document_work_in_the_apis_of_another() {
     assert!(sent.contains("texto del marco") && sent.contains("Content-Type: text/x-m"), "{sent}");
     assert!(sent.to_ascii_lowercase().contains("x-de: marco"), "{sent}");
 }
+
+/// Lo que navega desde dentro de un marco manda el referente que pide su documento (`<meta>`), no
+/// el que le toco por el elemento: `location`, un enlace, un formulario y `window.open`.
+#[test]
+fn navigations_from_a_framed_document_follow_its_referrer_policy() {
+    let a = Site::start("127.0.0.1");
+    let origin = "<!DOCTYPE html><meta name=referrer content=origin>";
+    let none = "<!DOCTYPE html><meta name=referrer content=no-referrer>";
+    a.page("/", "<!DOCTYPE html><title>espera</title><iframe src=/hija></iframe>");
+    a.page("/hija", &format!("{origin}<script>location = '/por-location'</script>"));
+    a.page("/por-location", &format!("{none}<a href=/por-enlace>va</a><script>document.links[0].click()</script>"));
+    a.page("/por-enlace", &format!("{origin}<form action=/por-formulario><input name=x value=1></form><script>document.forms[0].submit()</script>"));
+    a.page("/por-formulario", &format!("{none}<script>open('/por-open', '_self')</script>"));
+    a.page("/por-open", &format!("{origin}<iframe name=nieto></iframe><script>open('/por-nombre', 'nieto')</script>"));
+    a.page("/por-nombre", "<!DOCTYPE html><script>top.document.title = 'fin'</script>");
+    let net = net();
+    let mut p = processes("engine_child_entry", Vec::new());
+    let mut seen = Seen::default();
+    load(&mut p, &net, &a.url("/"));
+    wait_title(&mut p, &mut seen, "fin");
+    let referrer = |path: &str| {
+        let requests = a.requests(path);
+        assert_eq!(requests.len(), 1, "{path}: {requests:#?}");
+        requests[0].lines().filter_map(|l| l.split_once(':')).find(|h| h.0.eq_ignore_ascii_case("referer")).map(|h| h.1.trim().to_string())
+    };
+    let whole = Some(format!("{}/", a.base));
+    // El marco lo pide el elemento, sin politica propia: la direccion entera de quien lo contiene.
+    assert_eq!(referrer("/hija"), whole);
+    assert_eq!(referrer("/por-location"), whole);
+    assert_eq!(referrer("/por-enlace"), None);
+    assert_eq!(referrer("/por-formulario?x=1"), whole);
+    assert_eq!(referrer("/por-open"), None);
+    assert_eq!(referrer("/por-nombre"), whole);
+}
