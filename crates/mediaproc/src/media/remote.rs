@@ -468,6 +468,21 @@ impl Drop for Remote {
 mod tests {
     use super::*;
 
+    /// El reloj que espera al decodificador no sigue hasta que hay `VIDEO_AHEAD - 1` fotogramas
+    /// preparados (`player::Lag`): mientras falten, un paquete solo se rechaza si lo que ya esta
+    /// en camino basta para llegar. Si no, se quedaria parado para siempre, sea cual sea el video.
+    #[test]
+    fn a_packet_is_refused_only_when_enough_pictures_are_coming() {
+        let wanted = super::super::player::VIDEO_AHEAD - 1;
+        for in_order in [false, true] {
+            for queued in 0..wanted {
+                for in_flight in 0..wanted - queued {
+                    assert!(!full(in_order, in_flight, queued), "en orden {in_order}: {in_flight} en camino y {queued} preparados");
+                }
+            }
+        }
+    }
+
     /// VP9 no reordena: la GPU retiene como mucho lo que el reproductor tiene por delante y dos
     /// mas (cada uno, 12 MB a 2160p), no un bufer de imagenes de H.264 entero. Sin nada en camino
     /// nunca se espera, que no volveria nada.
