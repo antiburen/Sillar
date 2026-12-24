@@ -681,6 +681,10 @@ impl App {
             if w.gpu_needs_paint(&self.s) {
                 w.full_damage = true;
                 w.win.request_redraw();
+            } else if w.gpu.as_ref().is_some_and(|g| g.wants_redraw()) {
+                // Lo pintado mientras se presentaba lo anterior: basta con subirlo.
+                w.gpu_video_dirty = true;
+                w.win.request_redraw();
             }
         }
         // El video de cada perfil solo se decodifica en su proceso de GPU mientras una ventana del

@@ -13,6 +13,7 @@
 //! respuestas a algo que no se pidio, lo expulsan. Los handles que nombra se duplican desde el
 //! y solo se usan si el sistema los acepta como superficie de composicion.
 
+use crate::mirror::Mirror;
 use rsm_gpuproc::gpu as child;
 use rsm_host_base::hang::{self, Silence};
 use rsm_host_base::inbox::Waker;
@@ -1094,6 +1095,13 @@ impl Inner {
     }
 }
 
+/// Lo que un pintado de [`GpuWindow::draw`] cambia de la ventana.
+pub struct Damage<'a> {
+    pub changed: &'a [SRect],
+    /// De ello, lo que se pisa entero, sin mirar lo que habia.
+    pub covered: &'a [SRect],
+}
+
 /// La ventana del navegador presentada por el proceso de GPU. El navegador pinta la ventana
 /// como siempre, en memoria; aqui solo se copian las zonas que cambian a la memoria compartida
 /// y se piden presentar. Si algo falla, la ventana vuelve a GDI.
@@ -1105,7 +1113,7 @@ pub struct GpuWindow {
     shm: Option<SharedMemory>,
     width: u32,
     height: u32,
-    buf: Vec<u8>,
+    copy: Mirror,
     seq: u32,
     /// Se presento entero con este tamano.
     complete: bool,
@@ -1192,7 +1200,7 @@ impl GpuPending {
                 shm: None,
                 width: 0,
                 height: 0,
-                buf: Vec::new(),
+                copy: Mirror::default(),
                 seq: 0,
                 complete: false,
                 waiting: None,
@@ -1257,41 +1265,21 @@ impl GpuWindow {
     /// Suelta la copia propia de la ventana (4 bytes por pixel) mientras no se ve. Lo ya
     /// presentado sigue en la GPU; el siguiente [`Self::draw`] pinta y sube la ventana entera.
     pub fn release_copy(&mut self) {
-        self.buf = Vec::new();
+        self.copy.forget();
         (self.complete, self.behind) = (false, false);
     }
 
     /// Con todo presentado, suelta la copia propia sin tener que pintarlo todo despues: la memoria
-    /// compartida guarda lo mismo, y de ahi la recupera [`Self::restore_copy`].
+    /// compartida guarda lo mismo, y de ella lee [`Self::draw`] lo que vaya a pintar.
     pub fn release_idle_copy(&mut self) {
         if self.complete && self.shm.is_some() && self.up_to_date() {
-            self.buf = Vec::new();
+            self.copy.release();
         }
-    }
-
-    /// Recupera la copia soltada en reposo ([`Self::release_idle_copy`]). Si la memoria compartida no
-    /// se puede leer, la ventana deja de estar completa y hay que pintarla entera: se llama antes de
-    /// decidir que pintar.
-    pub fn restore_copy(&mut self) {
-        if !self.complete || !self.buf.is_empty() {
-            return;
-        }
-        let mut buf = vec![0; self.width as usize * self.height as usize * 4];
-        match &self.shm {
-            Some(shm) if shm.read(0, &mut buf).is_ok() => self.buf = buf,
-            _ => self.complete = false,
-        }
-    }
-
-    /// Solo con la feature `pruebas`: la copia propia, en BGRA y filas seguidas.
-    #[cfg(feature = "pruebas")]
-    pub fn copy(&self) -> &[u8] {
-        &self.buf
     }
 
     /// Bytes de la copia propia de la ventana.
     pub fn copy_bytes(&self) -> usize {
-        self.buf.capacity()
+        self.copy.bytes()
     }
 
     /// El proceso de GPU ya presento todo lo que se le pidio: no hay presentacion sin confirmar
@@ -1344,7 +1332,7 @@ impl GpuWindow {
         &mut self,
         width: u32,
         height: u32,
-        changed: &[SRect],
+        damage: Damage,
         videos: &[VideoLayer],
         gl: &[GlLayer],
         paint: impl FnOnce(&mut [u8]),
@@ -1352,51 +1340,43 @@ impl GpuWindow {
         if !self.alive() {
             return Err(std::io::Error::other("proceso de GPU terminado"));
         }
+        let Damage { changed, covered } = damage;
         let len = width as usize * height as usize * 4;
-        if (self.width, self.height) == (width, height) {
-            self.restore_copy();
-        }
-        if (self.width, self.height) == (width, height) && self.buf.len() != len {
-            // La copia se solto ([`Self::release_copy`]).
-            self.buf = vec![0; len];
-        }
+        let same = (self.width, self.height) == (width, height);
         if let Some((seq, at)) = self.waiting {
             if self.confirmed(seq) {
                 self.waiting = None;
             } else if at.elapsed() >= STALL_LIMIT {
                 return Err(std::io::Error::other("el proceso de GPU no presenta"));
-            } else if (self.width, self.height) == (width, height) {
-                // Aun leyendo la memoria: se pinta en la copia propia y se sube despues entero.
-                paint(&mut self.buf);
-                (self.behind, self.complete) = (true, false);
+            } else if let Some(shm) = self.shm.as_ref().filter(|_| same) {
+                // Aun leyendo la memoria: se pinta en la copia propia, entera, y se sube despues.
+                self.copy.prepare(shm, &[SRect::new(0, 0, width as i32, height as i32)], &[])?;
+                paint(&mut self.copy.buf);
+                self.behind = true;
+                if !self.copy.defer(changed) {
+                    self.complete = false;
+                }
                 return Ok(());
             } else {
                 return Err(std::io::Error::other("el proceso de GPU no presenta a tiempo"));
             }
         }
         self.behind = false;
-        if (self.width, self.height) != (width, height) || self.shm.is_none() {
+        if !same || self.shm.is_none() {
             let shm = SharedMemory::create(len)?;
             let h = shm.share_with(self.proc.process.as_handle(), SharedAccess::ReadOnly)?;
             if !self.proc.send(&ToGpu::Pixels { surface: self.id, handle: h.0, len: len as u64, width, height }) {
                 return Err(std::io::Error::other("proceso de GPU terminado"));
             }
             self.shm = Some(shm);
-            self.buf = vec![0; len];
+            self.copy.reset(width, height);
             (self.width, self.height, self.complete) = (width, height, false);
         }
-        paint(&mut self.buf);
-        let bounds = SRect::new(0, 0, width as i32, height as i32);
-        let full = !self.complete;
-        let rects: Vec<SRect> = if full { vec![bounds] } else { changed.iter().filter_map(|r| r.intersect(&bounds)).collect() };
         let shm = self.shm.as_ref().expect("memoria creada arriba");
-        let stride = width as usize * 4;
-        for r in &rects {
-            for y in r.y..r.y + r.height {
-                let at = y as usize * stride + r.x as usize * 4;
-                shm.write(at, &self.buf[at..at + r.width as usize * 4])?;
-            }
-        }
+        self.copy.prepare(shm, changed, covered)?;
+        paint(&mut self.copy.buf);
+        let full = !self.complete;
+        let rects = self.copy.upload(shm, changed, full)?;
         let full = full || rects.len() > rsm_protocol::gpu::MAX_GPU_DAMAGE;
         let damage: Vec<Rect> = if full { Vec::new() } else { rects.iter().map(|r| Rect::new(r.x, r.y, r.width, r.height)).collect() };
         self.seq = self.seq.wrapping_add(1);

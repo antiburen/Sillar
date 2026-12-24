@@ -4,4 +4,5 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 pub mod gpu;
+mod mirror;
 pub mod vsync;

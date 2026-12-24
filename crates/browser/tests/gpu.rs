@@ -323,9 +323,8 @@ salir
     }
 }
 
-/// Sin pintar un rato, la ventana suelta la copia que sube a la GPU; al volver a pintar la recupera de
-/// la memoria compartida: queda igual, pixel a pixel, que lo presentado, aunque solo se pinte un
-/// cuadro.
+/// Sin pintar un rato, la ventana suelta la copia que sube a la GPU; al volver a pintar solo lee de la
+/// memoria compartida lo que pinta, y lo presentado es lo mismo que pintandolo todo.
 #[test]
 fn idle_gpu_window_releases_its_copy_and_gets_it_back() {
     if sandbox::is_sandboxed_child() {
@@ -348,8 +347,9 @@ reposo_copia no
 mover 100 200
 esperar_color 00ff00 400
 esperar_pixeles gpu
-comprobar_copia copia.txt
 gpu gpu.txt
+capturar_tal_cual a-trozos.png
+capturar entera.png
 salir
 ";
     // Al pasar el raton solo cambia un cuadro: el resto de la copia vuelve de la memoria compartida.
@@ -360,8 +360,8 @@ salir
     assert_eq!(r.len(), 2);
     assert_eq!(window_pixels(&r[0]).1, 0, "{}", r[0]);
     assert!(window_pixels(&r[1]).1 > 0, "{}", r[1]);
-    let copy = std::fs::read_to_string(o.dir.join("copia.txt")).unwrap_or_default();
-    assert_eq!(copy.trim(), "distintos 0", "{}", o.dir.display());
+    // `capturar` repinta antes la ventana entera: lo subido a trozos es lo mismo.
+    assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
 }
 
 #[test]

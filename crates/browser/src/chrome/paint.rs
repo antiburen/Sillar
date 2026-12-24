@@ -114,10 +114,6 @@ impl BrowserWindow {
             (View::Web, Some(page)) => sh.procs.content(page).filter(|i| (i.width, i.height) == (cw, ch)).cloned(),
             _ => None,
         };
-        // La copia soltada en reposo vuelve antes de decidir que pintar: sin ella, todo.
-        if let Some(g) = &mut self.gpu {
-            g.restore_copy();
-        }
         let has_surface = match &self.gpu {
             Some(g) => g.has_surface(self.w, self.h),
             None => self.win.has_surface(self.w, self.h),
@@ -215,16 +211,20 @@ impl BrowserWindow {
         let stride = self.w as usize * 4;
         let on_gpu: Vec<rsm_protocol::PlayerId> = gpu_layers.iter().map(|l| l.0).collect();
         let overlays = self.overlays.clone();
+        // Un video tapa toda la zona: se compone directamente, sin copiar antes la pagina.
+        let under_video = |r: &SRect| {
+            videos.iter().filter(|v| !on_gpu.contains(&v.player)).any(|v| {
+                [v.area, v.dest]
+                    .iter()
+                    .all(|a| a.x + cx <= r.x && a.y + cy <= r.y && a.x + a.width + cx >= r.x + r.width && a.y + a.height + cy >= r.y + r.height)
+            })
+        };
+        // Lo que la copia de la pagina pisa entero: de una copia soltada no hace falta leerlo.
+        let covered: Vec<SRect> = direct.iter().filter(|r| content.is_some() && !under_video(r)).copied().collect();
         let paint = |px: &mut [u8]| {
             if let Some(img) = &content {
                 for r in &direct {
-                    // Un video tapa toda la zona: se compone directamente, sin copiar antes.
-                    let covered = |v: &rsm_protocol::VideoRect| {
-                        [v.area, v.dest]
-                            .iter()
-                            .all(|a| a.x + cx <= r.x && a.y + cy <= r.y && a.x + a.width + cx >= r.x + r.width && a.y + a.height + cy >= r.y + r.height)
-                    };
-                    if !videos.iter().filter(|v| !on_gpu.contains(&v.player)).any(covered) {
+                    if !under_video(r) {
                         copy_rows(img, (cx, cy), px, stride, r);
                     }
                     if let Some(page) = page {
@@ -264,7 +264,7 @@ impl BrowserWindow {
         let layers: Vec<rsm_protocol::gpu::VideoLayer> = gpu_layers.iter().map(|l| l.1).collect();
         match &mut self.gpu {
             Some(g) => {
-                if g.draw(w, h, &changed, &layers, &gl_layers, paint).is_err() {
+                if g.draw(w, h, crate::host::gpu::Damage { changed: &changed, covered: &covered }, &layers, &gl_layers, paint).is_err() {
                     // El proceso de GPU fallo o no llego a tiempo: de vuelta a GDI en el acto,
                     // repintando todo, y otro intento dentro de un rato. Los lienzos WebGL los
                     // vuelve a pintar la pagina.
@@ -321,7 +321,7 @@ impl BrowserWindow {
     /// Si hay algo pendiente con el proceso de GPU que requiera pasar por `paint`.
     pub fn gpu_needs_paint(&self, sh: &Shared) -> bool {
         self.gpu_pending.is_some()
-            || self.gpu.as_ref().is_some_and(|g| !g.alive() || g.wants_redraw())
+            || self.gpu.as_ref().is_some_and(|g| !g.alive())
             || (self.gpu.is_none() && self.gpu_epoch != Some(self.gpu_host(sh).epoch()))
             || self.gpu_retry.is_some_and(|t| Instant::now() >= t)
     }

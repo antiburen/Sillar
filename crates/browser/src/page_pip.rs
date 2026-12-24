@@ -6,7 +6,7 @@
 
 use crate::app::{App, Shared};
 use crate::host::PipVideo;
-use crate::host::gpu::{GpuPending, GpuWindow, PendingState};
+use crate::host::gpu::{Damage, GpuPending, GpuWindow, PendingState};
 use crate::strings as s;
 use crate::ui::{Fonts, Painter, icons::Icon};
 use rsm_gfx::{Color, Rect};
@@ -173,7 +173,7 @@ impl Floating {
         match &mut self.gpu {
             Some(g) => {
                 let layers: Vec<_> = layer.into_iter().collect();
-                if g.draw(w, h, &[full], &layers, &[], paint).is_err() {
+                if g.draw(w, h, Damage { changed: &[full], covered: &[] }, &layers, &[], paint).is_err() {
                     self.gpu = None;
                     self.gpu_retry = Some(Instant::now() + GPU_RETRY);
                     self.win.request_redraw();
