@@ -10,6 +10,7 @@ pub mod kern;
 pub mod layout;
 pub mod name;
 pub mod reader;
+mod substitutions;
 pub mod var;
 pub mod woff;
 
@@ -539,6 +540,13 @@ impl Font {
     pub fn for_each_char(&self, f: &mut dyn FnMut(u32, u16)) {
         if let Some(cm) = &self.cmap {
             cm.for_each(&self.data, f);
+        }
+    }
+
+    /// Recorre las sustituciones de GSUB, de todos los rasgos: `(salida, entradas)`.
+    pub fn for_each_substitution(&self, f: &mut dyn FnMut(u16, &[u16])) {
+        if let Some(gsub) = self.t(b"GSUB") {
+            substitutions::for_each(gsub, f);
         }
     }
 

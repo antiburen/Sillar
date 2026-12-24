@@ -1,0 +1,21 @@
+[package]
+name = "rsm-print"
+description = "Generador de PDF a partir de las hojas pintadas para imprimir"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-codec.workspace = true
+rsm-compose.workspace = true
+rsm-gfx.workspace = true
+rsm-text.workspace = true
+
+[dev-dependencies]
+rsm-css.workspace = true
+rsm-image.workspace = true
+rsm-pdf.workspace = true
+
+[lints]
+workspace = true

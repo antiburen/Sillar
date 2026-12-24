@@ -425,6 +425,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsm-print"
+version = "0.1.0"
+dependencies = [
+ "rsm-codec",
+ "rsm-compose",
+ "rsm-css",
+ "rsm-gfx",
+ "rsm-image",
+ "rsm-pdf",
+ "rsm-text",
+]
+
+[[package]]
 name = "rsm-profile"
 version = "0.1.0"
 dependencies = [

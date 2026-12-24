@@ -65,6 +65,10 @@ falta:
 - Las consultas de medios miran el hueco de la primera hoja con su `@page` (Chrome, el del papel elegido).
 - WPT (reftests de impresión, `tests/print.rs` con `RSM_WPT_DIR`): `css-break` 30/70, `css-page` 86/224 (la mayoría de
   lo que falla usa cuadros de margen o páginas con nombre) y `printing` 31/36.
+- El PDF de esas hojas lo escribe `rsm-print` (qué sale como trazado y qué como imagen, en su README). Todavía no lo
+  llama nadie. Le faltan los enlaces (las hojas no dicen dónde están) y los JPEG originales (nadie guarda sus bytes).
+  El texto se saca de los glifos a través de la fuente: si dos caracteres comparten glifo se lee el primero, y las
+  ligaduras de derecha a izquierda las invierte letra a letra el lector de Chrome.
 
 No soportado o pendiente:
 - Shadow DOM: estilo, layout, pintura y punteria usan el árbol aplanado; las `<link>` de hojas dentro de una sombra
