@@ -730,6 +730,10 @@ pub(crate) fn port_start(cx: &Cx, rt: &mut Runtime, port: Value) -> Res<()> {
 
 fn window_post_message(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "postMessage")?;
+    // Guardado de un documento cuyo marco ya es de otro origen: se le puede mandar, a lo que haya.
+    if let Some(done) = crate::blank::foreign_method(cx, rt, "postMessage", call) {
+        return done;
+    }
     let (target_origin, transfer) = if call.arg(1).is_object() {
         (dict_str(cx, rt, call.arg(1), "targetOrigin")?.unwrap_or_else(|| "/".into()), dict_get(cx, rt, call.arg(1), "transfer")?)
     } else {

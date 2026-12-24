@@ -5,7 +5,7 @@
 
 use crate::cx::{Cx, Res};
 use rsm_dom::NodeId;
-use rsm_js::{HostResult, RealmId, Rooted, Runtime, Value};
+use rsm_js::{CallInfo, HostResult, RealmId, Rooted, Runtime, Value};
 use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -405,6 +405,17 @@ fn elsewhere(cx: &Cx, rt: &mut Runtime, this: Value) -> Result<Option<(Rc<Cx>, R
         return Err(denied(cx, rt));
     }
     Ok(owner_from(cx, rt, this, true))
+}
+
+/// `postMessage`, `focus`, `blur` y `close` guardados de un documento cuyo marco se fue a otro
+/// origen: la norma los deja usar, y hacen lo que los de la ventana que hay. `None` si `this` no es
+/// una ventana de otro origen.
+pub(crate) fn foreign_method(cx: &Cx, rt: &mut Runtime, name: &str, call: &CallInfo) -> Option<HostResult> {
+    let this = if call.this.is_nullish() { own_window(cx, rt, call.this) } else { call.this };
+    if !rt.is_foreign_window(this) {
+        return None;
+    }
+    Some(rt.get_property(this, name).and_then(|f| rt.call_function(f, this, &call.args)).map_err(|e| cx.jerr(e)))
 }
 
 /// Sin receptor vale la ventana del realm de la funcion, muestre ya lo que muestre: lo guardado de

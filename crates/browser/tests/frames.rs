@@ -1105,6 +1105,59 @@ fn a_kept_window_acts_for_whoever_calls_it() {
     wait_title(&mut p, &mut seen, "y lista;");
 }
 
+/// Lo guardado de un documento que su marco dejo: como en Chrome, con el marco en el mismo origen
+/// llega al que haya; en otro, `alert`, `confirm` y `prompt` se niegan, `focus` y `close` no hacen
+/// nada y `postMessage` entrega como el de la ventana.
+#[test]
+fn window_methods_kept_from_a_document_do_not_speak_for_another_origin() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/c1", "c1");
+    a.page("/c2", "<!DOCTYPE html><script>parent.postMessage('c2', '*')</script>");
+    b.page("/c3", "<!DOCTYPE html><script>onmessage = e => parent.postMessage('c3 oye ' + e.data, '*'); parent.postMessage('c3', '*')</script>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>:</title><body><iframe id=f src=/c1></iframe><script>
+        onmessage = e => document.title += e.data + ';';
+        f.onload = () => { f.onload = null; const w = f.contentWindow;
+            window.kept = { alert: w.alert, confirm: w.confirm, prompt: w.prompt, focus: w.focus, close: w.close, postMessage: w.postMessage };
+            document.title += 'guardadas;'; };</script>",
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    wait_title(&mut p, &mut seen, "guardadas;");
+    p.test_eval(page, "f.src = '/c2'");
+    wait_title(&mut p, &mut seen, "c2;");
+    p.test_eval(page, "const same = kept.alert; same('guardado')");
+    let dialog = |s: &Seen| {
+        s.events.iter().find_map(|e| match e {
+            PageEvent::Dialog { dialog, message, .. } => Some((*dialog, message.clone())),
+            _ => None,
+        })
+    };
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| dialog(s).is_some()), "{:#?}", p.console(page));
+    let (id, message) = dialog(&seen).unwrap();
+    assert_eq!(message, "guardado");
+    p.dialog_reply(page, id, true, None);
+    seen.events.clear();
+    p.test_eval(page, &format!("f.src = '{}'", b.url("/c3")));
+    wait_title(&mut p, &mut seen, "c3;");
+    p.test_eval(
+        page,
+        "const said = [];
+        for (const name of ['alert', 'confirm', 'prompt', 'focus', 'close', 'postMessage']) {
+            const method = kept[name];
+            try { said.push(name + ' ' + method(name === 'postMessage' ? 'hola' : 'ajeno', '*')); }
+            catch (e) { said.push(name + ' ' + e.name); }
+        }
+        document.title += said.join() + ';';",
+    );
+    wait_title(&mut p, &mut seen, "alert SecurityError,confirm SecurityError,prompt SecurityError,focus undefined,close undefined,postMessage undefined;");
+    wait_title(&mut p, &mut seen, "c3 oye hola;");
+    assert!(dialog(&seen).is_none(), "{:?}", seen.events);
+}
+
 /// El inicio de sesion por sondeo: quien abre una ventana lee su `location` cuando muestra un
 /// documento de su mismo origen exacto, y solo entonces. Ni el paso por otros origenes, ni la
 /// redireccion intermedia, ni otro puerto, ni un documento aislado dejan ver donde esta.
