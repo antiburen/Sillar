@@ -7,6 +7,7 @@
 //! No soportado: `<embed>` y `<object>` salvo con imagenes (`pictures.rs`) o con un PDF (los marcos, `<iframe>`, `<frame>` y los PDF incrustados, estan en `frames.rs`), `<meta name=viewport>` (el viewport es siempre el de la ventana), hojas
 //! alternativas y el icono implicito `/favicon.ico`, que la pagina no pide.
 
+use crate::compose::paper::{PrintError, PrintSetup, PrintedPage};
 use crate::compose::{Frame, ScrollOrder};
 use crate::dom::{Dom, Lent};
 use crate::host::*;
@@ -1266,6 +1267,20 @@ impl Page {
     /// Verdadero si sus oyentes piden confirmar la salida.
     pub fn before_unload(&mut self, host: &mut dyn Host) -> bool {
         self.doc.as_mut().is_some_and(|d| d.before_unload(host))
+    }
+
+    /// El documento en hojas de papel, con `beforeprint` antes y `afterprint` despues. `stop` se
+    /// consulta entre pasos: `true` cancela.
+    pub fn print(&mut self, host: &mut dyn Host, setup: &PrintSetup, stop: &mut dyn FnMut() -> bool) -> Result<Vec<PrintedPage>, PrintError> {
+        let Some(d) = &mut self.doc else { return Err(PrintError::Unavailable) };
+        d.js(|w| w.print_event(true));
+        self.sync(host);
+        let Some(d) = &mut self.doc else { return Err(PrintError::Unavailable) };
+        let now = d.now();
+        let pages = d.view.print(d.dom.doc(), now, setup, stop);
+        d.js(|w| w.print_event(false));
+        self.sync(host);
+        pages
     }
 
     /// El documento tiene oyentes de `beforeunload`: sin ellos el navegador no pregunta.

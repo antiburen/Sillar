@@ -20,6 +20,7 @@ mod cascade;
 mod cue;
 mod engine;
 mod hints;
+mod page;
 pub use rsm_css_syntax::limits;
 mod scope;
 mod shadow;
@@ -43,6 +44,7 @@ pub use hints::{FrameTrack, frameset_template, frameset_tracks};
 pub use hints::{picks_by_media, source_admitted};
 pub use matching::{ElementState, MatchContext, NoState, StateFlags, VisitedMode, closest, matches, query_selector, query_selector_all};
 pub use media::{Cmp, Condition, ContainerCondition, FeatureValue, MediaFeature, MediaList, MediaQuery};
+pub use page::PageBox;
 pub use properties::*;
 pub use registered::{RegisterError, Registration, Registry, Syntax, UrlResolver};
 pub use selector::{
@@ -50,8 +52,8 @@ pub use selector::{
 };
 pub use shorthand::ShorthandId;
 pub use stylesheet::{
-    CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframesRule, LayerName, PropertyRule, RuleContext, ScopeRule, StyleRule,
-    StyleSheet, parse_keyframe_selector,
+    CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframesRule, LayerName, PageRule, PropertyRule, RuleContext, ScopeRule,
+    StyleRule, StyleSheet, parse_keyframe_selector,
 };
 pub use stylist::Origin;
 pub use supports::{supports_condition, supports_declaration};

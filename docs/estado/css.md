@@ -46,7 +46,7 @@ que van en la cascada como las demás; los atributos de presentación de SVG ent
 no: lo lee quien lo dibuja).
 
 No soportado o pendiente:
-- CSSOM: `@page` (no se imprime) es un `CSSRule` sin más y las reglas desconocidas no se ven; no hay `CSSPageRule`,
+- CSSOM: `@page` es un `CSSRule` sin más y las reglas desconocidas no se ven; no hay `CSSPageRule`,
   `CSSStyleProperties` ni `CSSFontFaceDescriptors`. `cssText` sangra los grupos anidados y escribe `@keyframes nombre {`
   algo distinto que Chrome. No se pueden insertar más reglas anidadas que las que admite el análisis
   (`HierarchyRequestError`).

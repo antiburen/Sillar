@@ -7,6 +7,7 @@
 
 mod compose;
 pub mod display;
+pub mod paper;
 
 pub use compose::*;
 

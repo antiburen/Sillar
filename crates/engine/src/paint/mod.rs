@@ -239,7 +239,7 @@ impl View {
             decorations: HashMap::new(),
             filtered: 0,
         };
-        p.run();
+        p.run(&|_| true);
         let Painter { rec, canvas: c, missing, .. } = p;
         canvas = c;
         let Recorded { list, marks, slots, spaces, moves, rigid, videos } = rec.finish();
@@ -274,6 +274,30 @@ impl View {
         (canvas.frame, canvas.stale, canvas.handed) = (Some(Arc::new(frame)), false, false);
         canvas.records += 1;
         self.canvas = canvas;
+    }
+
+    /// Graba en `rec` las ordenes del layout que acepte `keep`, sin nada de la interaccion ni
+    /// pedir imagenes: para el papel.
+    pub(crate) fn paint_sheet(&mut self, doc: &Document, now: Instant, rec: Recorder, keep: &dyn Fn(usize) -> bool) -> Recorder {
+        let canvas = std::mem::take(&mut self.canvas);
+        let mut p = Painter {
+            s: self.env.px(),
+            v: self,
+            doc,
+            rec,
+            cover: None,
+            now,
+            canvas,
+            highlights: HashMap::new(),
+            missing: Vec::new(),
+            hidden_fonts: HashMap::new(),
+            decorations: HashMap::new(),
+            filtered: 0,
+        };
+        p.run(keep);
+        let Painter { rec, canvas, .. } = p;
+        self.canvas = canvas;
+        rec
     }
 
     /// Color del lienzo sin fondo propio.
@@ -339,14 +363,17 @@ impl<'a> Painter<'a> {
         if self.filtered > 0 || self.v.ui.visited.is_empty() { None } else { self.v.styles.visited_colors(n) }
     }
 
-    fn run(&mut self) {
+    fn run(&mut self, keep: &dyn Fn(usize) -> bool) {
         let v = self.v;
+        // Lo que ya estaba abierto al empezar sigue abierto al acabar.
+        let depth = self.rec.depth();
         // Los grupos abiertos que no se emitieron por quedar fuera.
         let mut skipped = 0usize;
         // De cada grupo abierto: el elemento con mascara del que es, si pasa por un filtro, y el
         // alfa de su `clip-path` si no basta un trazado.
         let mut masks: Vec<(Option<&PaintItem>, bool, Option<clip::Cover>)> = Vec::new();
-        for (at, i) in v.layout.paint().iter().enumerate() {
+        // Lo que `keep` deja fuera son grupos enteros.
+        for (at, i) in v.layout.paint().iter().enumerate().filter(|i| keep(i.0)) {
             let opens = matches!(i.kind, PaintKind::PushTransform(_) | PaintKind::PushClip | PaintKind::PushLayer | PaintKind::PushAnchor(_));
             let closes = matches!(i.kind, PaintKind::PopTransform | PaintKind::PopClip | PaintKind::PopLayer | PaintKind::PopAnchor);
             if skipped > 0 {
@@ -381,7 +408,7 @@ impl<'a> Painter<'a> {
             }
             self.item(i, at);
         }
-        self.rec.pop_to(0);
+        self.rec.pop_to(depth);
         controls::paint_overlays(self);
     }
 
@@ -766,7 +793,10 @@ impl<'a> Painter<'a> {
             // Mejor un hueco que el anfitrion rellena sin pasar por la pagina; si no, la imagen.
             let player = shared.media.borrow().overlay_player(n).filter(|_| self.v.env.video_overlay);
             let holed = player.is_some_and(|p| self.rec.hole(p, dest, frame, radii));
-            shared.media.borrow_mut().set_overlay(n, holed);
+            // En el papel no hay huecos, y lo de pantalla no se entera.
+            if !self.v.printing {
+                shared.media.borrow_mut().set_overlay(n, holed);
+            }
             if !holed {
                 self.fitted(|p, w, _| p.v.shared.media.borrow_mut().picture(n, w), natural, i, st, ImageQuality::Low);
             }

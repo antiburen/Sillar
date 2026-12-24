@@ -45,6 +45,27 @@ registros de retirada.
 El documento es siempre del motor; la ventana de scripts lo recibe prestado, junto con la vista, mientras corre su
 código, y las consultas de geometría y estilo que hace un script ven sus propios cambios.
 
+Imprimir (primera parte, sin interfaz: `window.print`, el menú y Ctrl+P todavía no existen): `Page::print` da una
+lista de pintado por hoja. El documento se calcula aparte con `@media print` al ancho de la hoja (lo de pantalla no se
+toca ni se entera: ni desplazamiento, ni observadores, ni `matchMedia`), con `beforeprint` y `afterprint`. `@page`
+admite `size`, márgenes, `width`, `height` y `:first`, `:left` y `:right`. Se corta a lo alto respetando `break-before`, `break-after`,
+`break-inside`, `orphans` y `widows`; lo fijo al viewport sale en todas las hojas. Topes: 1000 hojas, 200 000 nodos,
+256 MiB de órdenes y un minuto, y se puede cancelar entre pasos (no a mitad de la maquetación). Diferencias con Chrome y lo que
+falta:
+- No se vuelve a colocar nada por hoja: la primera manda el ancho de todas, un margen o tamaño distinto en otra hoja
+  solo cambia cuánto cabe a lo alto, y lo que sigue en la hoja siguiente no repite bordes, rellenos ni `thead`.
+- Columnas, flex, grid y tablas solo se cortan entre sus cajas a lo alto; no hay páginas con nombre (`page`), cuadros
+  de margen (`@top-center`…), `counter(page)` ni se encoge lo que se sale a lo ancho.
+- Los marcos de otro proceso salen en blanco, con su hueco y su borde; los documentos en blanco del mismo, con lo que
+  se ve en pantalla (sin paginar de nuevo). Los lienzos WebGL pueden salir en blanco.
+- No se piden las imágenes ni las fuentes que solo usa la hoja de impresión: salen si ya estaban.
+- Las cajas con desplazamiento salen desde arriba, no por donde estaban.
+- Se pintan los fondos (Chrome por omisión no): se decide con el diálogo. Una caja que sigue en la hoja siguiente no
+  alarga su fondo hasta el final de la anterior, y una imagen de fondo de `html` o `body` se repite en cada hoja.
+- Las consultas de medios miran el hueco de la primera hoja con su `@page` (Chrome, el del papel elegido).
+- WPT (reftests de impresión, `tests/print.rs` con `RSM_WPT_DIR`): `css-break` 30/70, `css-page` 86/224 (la mayoría de
+  lo que falla usa cuadros de margen o páginas con nombre) y `printing` 31/36.
+
 No soportado o pendiente:
 - Shadow DOM: estilo, layout, pintura y punteria usan el árbol aplanado; las `<link>` de hojas dentro de una sombra
   no se cargan.

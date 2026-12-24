@@ -3,6 +3,8 @@
 //! No posee el documento: lo recibe en cada llamada, igual que el trait `Host` de los scripts,
 //! que podra responder sus consultas con esta misma estructura.
 
+mod print;
+
 use crate::anim::Animations;
 use crate::compose::{OwnWheel, Space};
 use crate::controls;
@@ -539,6 +541,8 @@ pub(crate) struct View {
     /// Vistas de los documentos en blanco de los marcos, por su elemento y con la marca de cada
     /// documento (ver `script/frameview.rs`).
     pub(crate) frames: HashMap<NodeId, (u32, Box<View>)>,
+    /// Se esta pintando para el papel (`view/print.rs`).
+    pub(crate) printing: bool,
     pub(crate) blank: crate::paint::blankframe::Blank,
     /// En la vista de un documento en blanco: su estado de entrada mientras no se atiende.
     pub(crate) frame_input: Option<Box<crate::input::InputState>>,
@@ -669,6 +673,7 @@ impl View {
             wheel_blockers: Vec::new(),
             goal: None,
             frames: HashMap::new(),
+            printing: false,
             blank: Default::default(),
             frame_input: None,
             env,
@@ -1111,7 +1116,7 @@ impl View {
     }
 
     /// Arbol aplanado y hojas de los arboles de sombra: lo que cambio desde la ultima vez.
-    fn sync_shadow(&mut self, doc: &Document) {
+    pub(crate) fn sync_shadow(&mut self, doc: &Document) {
         if doc.has_shadow_trees() {
             let changes = doc.take_flat_changes();
             if !changes.is_empty() && self.laid_out {

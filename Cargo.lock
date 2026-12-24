@@ -87,6 +87,7 @@ dependencies = [
 name = "rsm-compose"
 version = "0.1.0"
 dependencies = [
+ "rsm-css",
  "rsm-gfx",
  "rsm-layout",
  "rsm-text",

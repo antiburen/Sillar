@@ -10,7 +10,7 @@ use crate::properties::LonghandId;
 use crate::registered::Registration;
 use crate::scope::ScopeDef;
 use crate::selector::*;
-use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, StyleSheet};
+use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, StyleSheet};
 use crate::util::{FastMap, name_hash};
 use rsm_dom::{Document, Element, NodeId};
 use std::collections::HashMap;
@@ -968,6 +968,9 @@ impl Layers {
     }
 }
 
+/// `@page` de las que se hace caso, como mucho.
+const MAX_PAGE_RULES: usize = 1024;
+
 #[derive(Default)]
 pub(crate) struct Stylist {
     pub rules: Vec<Rule>,
@@ -991,6 +994,8 @@ pub(crate) struct Stylist {
     pub moves_pseudos: bool,
     pub keyframes: HashMap<Rc<str>, Rc<KeyframesRule>>,
     pub font_faces: Vec<Rc<FontFaceRule>>,
+    /// Las `@page` que valen para este dispositivo, en orden.
+    pub pages: Vec<PageRule>,
     /// Reglas `@property`, de menor a mayor prioridad.
     pub properties: Vec<Rc<Registration>>,
     pub deps: Deps,
@@ -1283,7 +1288,12 @@ impl Stylist {
                     self.keyframes.insert(k.name.clone(), k.clone());
                 }
                 CssRule::Property(p) => walk.properties.push((p.registration.clone(), layer)),
-                CssRule::Namespace { .. } | CssRule::Page { .. } | CssRule::Unknown { .. } => {}
+                CssRule::Page { selector, block, size } => {
+                    if self.pages.len() < MAX_PAGE_RULES {
+                        self.pages.push(PageRule { selector: selector.clone(), block: block.clone(), size: size.clone() });
+                    }
+                }
+                CssRule::Namespace { .. } | CssRule::Unknown { .. } => {}
             }
         }
     }

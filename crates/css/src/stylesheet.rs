@@ -17,6 +17,15 @@ use std::rc::Rc;
 /// Nombre de capa con sus segmentos (`a.b.c`).
 pub type LayerName = Vec<Box<str>>;
 
+/// Una `@page` que vale para este dispositivo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageRule {
+    pub selector: Box<str>,
+    pub block: Rc<DeclarationBlock>,
+    /// El descriptor `size`, tal como se escribio.
+    pub size: Option<Box<str>>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum CssRule {
     Style(StyleRule),
@@ -60,6 +69,8 @@ pub enum CssRule {
     Page {
         selector: Box<str>,
         block: Rc<DeclarationBlock>,
+        /// El descriptor `size`, tal como se escribio.
+        size: Option<Box<str>>,
     },
     /// Regla no soportada: se conserva su texto y no tiene efecto.
     Unknown {
@@ -503,10 +514,11 @@ impl SheetParser<'_> {
                 Some(CssRule::Keyframes(KeyframesRule { name, frames: self.keyframes(b) }.into()))
             }
             ("page", Some(b)) if !in_style => {
+                let size = page_size(b.clone());
                 let mut decls = Vec::new();
                 parse_declarations_only(b, self.opts, &mut decls);
                 let block = DeclarationBlock::from_declarations(decls).into();
-                Some(CssRule::Page { selector: prelude_text, block })
+                Some(CssRule::Page { selector: prelude_text, block, size })
             }
             // Dentro de una regla de estilo solo se conservan los grupos condicionales.
             _ if in_style => None,
@@ -1157,9 +1169,10 @@ fn write_rule(rule: &CssRule, indent: usize, out: &mut String) {
             out.push_str(&pad);
             out.push('}');
         }
-        CssRule::Page { selector, block } => {
+        CssRule::Page { selector, block, size } => {
             let head = format!("@page {selector}");
-            out.push_str(&format!("{} {{ {} }}", head.trim_end(), block.css_text()));
+            let size = size.as_ref().map(|s| format!("size: {s}; ")).unwrap_or_default();
+            out.push_str(&format!("{} {{ {size}{} }}", head.trim_end(), block.css_text()));
         }
         CssRule::Unknown { name, prelude, block } => {
             // El preludio o el bloque pudieron quedar sin cerrar al final de la hoja.
@@ -1173,4 +1186,26 @@ fn write_rule(rule: &CssRule, indent: usize, out: &mut String) {
             }
         }
     }
+}
+
+/// El ultimo `size` de una `@page`, que es un descriptor y no una propiedad: su texto.
+fn page_size(mut p: Parser) -> Option<Box<str>> {
+    let mut size = None;
+    while !p.at_end() {
+        // Los cuadros de margen (`@top-center`...) no lo llevan.
+        if matches!(p.peek(), Some(Token::AtKeyword(_))) {
+            p.until(|t| matches!(t, Token::CurlyOpen | Token::Semicolon));
+            if p.next() == Some(&Token::CurlyOpen) {
+                p.nested();
+            }
+            continue;
+        }
+        let mut declaration = p.until(|t| *t == Token::Semicolon);
+        p.next();
+        if declaration.keyword("size") && declaration.colon() {
+            declaration.skip_ws();
+            size = Some(declaration.rest().trim().into());
+        }
+    }
+    size
 }

@@ -230,6 +230,49 @@ fn video_frame_callbacks_follow_the_frames() {
     assert_eq!(title(&t), format!("fin|{one}|{one}|{one}|true"));
 }
 
+/// Paginar no toca la pagina en pantalla: ni su desplazamiento, ni su animacion, ni su video, ni
+/// avisa a sus observadores.
+#[test]
+fn printing_leaves_the_screen_untouched() {
+    let mut t = Test::scripted();
+    t.host.players.frames = true;
+    t.resource(&format!("{PAGE}v.mp4"), "video/mp4", clip());
+    t.load(
+        "<!DOCTYPE html><style>
+        @keyframes slide { from { margin-left: 0 } to { margin-left: 200px } }
+        #a { width: 50px; height: 50px; background: red; animation: slide 10s linear infinite }
+        #w { width: 50%; height: 30px; background: blue }
+        @media print { #w { width: 10px } #a { height: 900px } }
+        </style><body style='margin:0'><video muted></video><div id=a></div><div id=w></div>
+        <div style='height:2000px'></div><script>
+        let sizes = 0, queries = 0, seen = 0;
+        new ResizeObserver(() => sizes++).observe(w);
+        new IntersectionObserver(() => seen++).observe(w);
+        matchMedia('print').onchange = () => queries++;
+        matchMedia('(max-width: 250px)').onchange = () => queries++;
+        const v = document.querySelector('video');
+        v.requestVideoFrameCallback(() => document.title = 'fin');
+        v.src = 'v.mp4'; v.play();
+        </script>",
+    );
+    run(&mut t, "un fotograma", |t| titled(t, "fin"));
+    t.js("scrollTo(0, 40); 0");
+    for _ in 0..4 {
+        t.tick(500);
+        t.paint();
+    }
+    let shot = |t: &mut Test| common::raster(&t.paint(), 800, 600);
+    let seen = |t: &mut Test| t.js("[scrollY, sizes, queries, seen, getComputedStyle(a).marginLeft, w.offsetWidth, v.currentTime].join()");
+    let (pixels, state) = (shot(&mut t), seen(&mut t));
+    let setup = rsm_engine::PrintSetup { paper: rsm_engine::PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 2.0 };
+    let pages = t.page.print(&mut t.host, &setup, &mut || false).expect("se pagina");
+    assert!(pages.len() > 3, "{}", pages.len());
+    assert_eq!(seen(&mut t), state);
+    assert!(shot(&mut t) == pixels, "la pantalla cambio");
+    t.tick(0);
+    assert_eq!(seen(&mut t), state);
+}
+
 fn commands(t: &Test) -> Vec<Command> {
     t.host.media_calls.iter().filter_map(|c| if let common::player::Call::Command { command, .. } = c { Some(*command) } else { None }).collect()
 }

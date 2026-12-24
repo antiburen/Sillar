@@ -69,7 +69,9 @@ pub(super) fn paint(p: &mut Painter, n: NodeId, i: &PaintItem, st: &ComputedStyl
     }
     if let Some(f) = frame {
         let id = u64::from(*document) << 32 | u64::from(child.blank.picture);
-        p.rec.embed(&f.list, r, (1.0, 1.0), id);
+        // La foto del marco esta en sus pixeles de pantalla; el papel tiene los suyos.
+        let k = if v.printing { p.s / child.env.px() } else { 1.0 };
+        p.rec.embed(&f.list, r, (k, k), id);
     }
     p.rec.pop();
 }

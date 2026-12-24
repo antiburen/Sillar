@@ -77,7 +77,7 @@ crate rsm-mediahost  4  rsm-sys rsm-url rsm-net rsm-protocol rsm-media rsm-profi
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
 crate rsm-parked     4  rsm-sys rsm-url rsm-net rsm-idb rsm-cache rsm-protocol dev:rsm-sw dev:rsm-cache-wire
 crate rsm-canvas     4  rsm-gfx rsm-image rsm-text rsm-webapi-host
-crate rsm-compose    4  rsm-gfx rsm-layout rsm-text
+crate rsm-compose    4  rsm-css rsm-gfx rsm-layout rsm-text
 crate rsm-anim       4  rsm-css rsm-dom rsm-webapi-host dev:rsm-html
 crate rsm-svg        4  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout
 crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings rsm-formvalue dev:rsm-html

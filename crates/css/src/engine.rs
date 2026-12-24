@@ -15,7 +15,7 @@ use crate::properties::{ComputedStyle, Font, PropertyValue};
 use crate::registered::{Registration, Registry, UrlResolver};
 use crate::scope::{RootCache, Scopes};
 use crate::selector::PseudoElement;
-use crate::stylesheet::{FontFaceRule, KeyframesRule, StyleSheet};
+use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet};
 use crate::stylist::*;
 use crate::util::{FastHasher, FastMap};
 use crate::values::*;
@@ -166,6 +166,7 @@ const FEW_CHILDREN: usize = 16;
 
 /// Atributos `style` admitidos por la CSP: de cada elemento, un resumen de su texto (con clave
 /// propia de este motor), no el texto, para que no ocupe lo que ocupan los atributos.
+#[derive(Clone)]
 struct StyleGate {
     admitted: FastMap<NodeId, u64>,
     keys: std::hash::RandomState,
@@ -388,7 +389,7 @@ enum RuleSet {
 }
 
 /// Raices de los `@scope` sin inicio, por posicion de la hoja en su tabla de reglas.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ImplicitRoots {
     document: Vec<Option<NodeId>>,
     shadow: FastMap<NodeId, Vec<Option<NodeId>>>,
@@ -1080,6 +1081,33 @@ impl StyleEngine {
 
     pub fn device(&self) -> &Device {
         &self.device
+    }
+
+    /// Las `@page` que valen ahora, en orden.
+    pub(crate) fn page_rules(&mut self, doc: &Document) -> Vec<PageRule> {
+        self.ensure_stylist(doc).pages.clone()
+    }
+
+    /// Un motor con las mismas hojas y ajustes que este para otro dispositivo (el papel), sin
+    /// nada calculado: lo de este no se toca. Los valores animados que rigen ahora van con el.
+    pub fn fork(&self, device: Device) -> StyleEngine {
+        let mut other = StyleEngine::new(device);
+        other.sheets = self.sheets.clone();
+        other.next_sheet = self.next_sheet;
+        other.owners = self.owners.clone();
+        other.implicit = self.implicit.clone();
+        other.scoped.sheets = self.scoped.sheets.clone();
+        other.scoped.document = self.scoped.document.clone();
+        other.registered = self.registered.clone();
+        other.registry = self.registry.clone();
+        other.url_resolver = self.url_resolver.clone();
+        other.extra_hints = self.extra_hints.clone();
+        other.style_gate = self.style_gate.clone();
+        other.animated = self.animated.clone();
+        other.animated_custom = self.animated_custom.clone();
+        other.animated_pseudo = self.animated_pseudo.clone();
+        other.base = base_style(&other.device, &other.registry);
+        other
     }
 
     /// Cambia viewport o preferencias. Solo fuerza a recalcular si alguna consulta de medios

@@ -1136,6 +1136,16 @@ impl Window {
             self.cookies_changed();
         }
     }
+    /// `beforeprint` o `afterprint`: el documento se va a paginar, o ya se pagino.
+    pub fn print_event(&mut self, before: bool) {
+        self.run(move |cx, rt| {
+            let g = rt.global_object();
+            let ty = if before { "beforeprint" } else { "afterprint" };
+            if let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "Event", ty, false, false) {
+                let _ = crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d);
+            }
+        });
+    }
     /// La pagina no puede entrar en la cache de ida y vuelta: escucha `unload` (como Chrome) o
     /// tiene workers vivos.
     pub fn blocks_back_forward_cache(&self) -> bool {

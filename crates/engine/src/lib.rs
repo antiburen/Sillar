@@ -62,9 +62,11 @@ mod util;
 mod view;
 mod webaudio;
 
+pub use compose::paper::{PrintError, PrintSetup, PrintedPage};
 pub use compose::{GlPlace, VideoLayer};
 pub use media::MediaUpdate;
 pub use page::{Commit, Page};
+pub use rsm_css::PageBox;
 pub use rsm_editing::form_memory::SavedControl;
 /// Para bajar la prioridad de los hilos que compilan scripts (vease `rsm_js`).
 pub use rsm_js::set_compile_thread_init;

@@ -5,11 +5,12 @@ frames, so that the document can be scrolled without the page. Split out of `rsm
 (`compose.rs` and `display.rs`); the engine re-exports it as `rsm_engine::compose`.
 
 ## Allowed dependencies
-`rsm-gfx`, `rsm-layout`, `rsm-text`. No DOM, styles or scripts.
+`rsm-css` (only `PageBox`), `rsm-gfx`, `rsm-layout`, `rsm-text`. No DOM, style computation or scripts.
 
 ## Public interface
 `Composer`, `Frame`, `ScrollOrder`, `PlacedFrame`, `VideoLayer`, `GlPlace` (used by the host of a page),
-`display` (the `Recorder` the engine paints with) and `MAX_FRAMES` (re-exported by `rsm_engine::limits`).
+`display` (the `Recorder` the engine paints with), `paper` (what printing asks for and returns, and the recording of each
+sheet) and `MAX_FRAMES` (re-exported by `rsm_engine::limits`).
 
 ## Security invariants
 - At most `MAX_FRAMES` (256) frame slots per document; a list from a hostile page cannot grow them.
