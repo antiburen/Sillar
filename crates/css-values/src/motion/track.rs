@@ -429,6 +429,8 @@ fn basic(shape: &BasicShape, positioned: bool, start: P, (w, h): P) -> Track {
             Track::rounded_rect((left, top, (w - left - right).max(0.0), (h - top - bottom).max(0.0)), r)
         }
         BasicShape::Polygon { points, .. } => Track::polygon(points.iter().map(|(x, y)| (x.resolve(w), y.resolve(h))), true),
+        BasicShape::Path { data, .. } => Track::from_path(data),
+        BasicShape::Shape(s) => Track::from_path(&s.path(w, h)),
     }
 }
 

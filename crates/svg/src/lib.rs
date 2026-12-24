@@ -31,6 +31,7 @@ pub use geometry::{Geometry, ctm, geometry, text_chars, viewport_of};
 pub use hit::hit_test;
 pub use image::Pictures;
 pub use mask::html_mask;
+pub use path::from_data as path_from_data;
 pub use props::parse_color;
 use props::parse_color_in;
 pub use resources::Resources;

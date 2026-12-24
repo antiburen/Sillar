@@ -78,6 +78,13 @@ impl<'a> Numbers<'a> {
     }
 }
 
+/// El trazado de unos datos de `path()` de CSS.
+pub fn from_data(data: &rsm_css::values::PathData) -> Path {
+    let mut d = String::new();
+    data.write_data(&mut d);
+    parse_path(&d)
+}
+
 /// Trazado del atributo `d`. Ante un error se conserva lo leido hasta ahi.
 pub(crate) fn parse_path(d: &str) -> Path {
     parse_with_joints(d, &mut Vec::new())

@@ -1,12 +1,13 @@
 //! Sombras, transformaciones, filtros, recortes y tiempos de animacion.
 
 use super::image::extent_keyword;
-use super::{AutoLength, CssValue, Extent, Ident, Pair, Point, UrlRef, keywords::BgBox, mix};
+use super::{AutoLength, CssValue, Extent, Ident, Pair, PathData, Point, UrlRef, keywords::BgBox, mix};
 use crate::calc::*;
 use crate::color::Color;
 use crate::context::Ctx;
 use crate::matrix::{self, compose_rotations, mix_rotation};
 use crate::parser::Parser;
+use crate::shape::{self, Shape};
 use crate::util::{lower, write_number, write_unit};
 use std::rc::Rc;
 
@@ -699,6 +700,11 @@ pub enum BasicShape {
         evenodd: bool,
         points: Vec<(LengthPercentage, LengthPercentage)>,
     },
+    Path {
+        evenodd: bool,
+        data: PathData,
+    },
+    Shape(Shape),
 }
 
 /// Como se combinan dos longitudes: mezclandolas o sumandolas.
@@ -770,6 +776,15 @@ impl BasicShape {
                 let points = f.comma_list(|f| Some((lp(f)?, lp(f)?)))?;
                 BasicShape::Polygon { evenodd, points }
             }
+            "path" => {
+                let evenodd = f.keyword("evenodd");
+                if (evenodd || f.keyword("nonzero")) && !f.comma() {
+                    return None;
+                }
+                let data = PathData::from_data(f.string()?).filter(|d| matches!(d, PathData::Path(list) if !list.is_empty()))?;
+                BasicShape::Path { evenodd, data }
+            }
+            "shape" => BasicShape::Shape(Shape::parse(f, cx)?),
             _ => return None,
         };
         Some((shape, positioned))
@@ -810,6 +825,13 @@ impl BasicShape {
                 let points = p.iter().zip(q).map(|(p, q)| Some((f(&p.0, &q.0)?, f(&p.1, &q.1)?))).collect::<Option<Vec<_>>>()?;
                 Self::Polygon { evenodd: *a, points }
             }
+            (Self::Path { evenodd: a, data: p }, Self::Path { evenodd: b, data: q }) if a == b => {
+                Self::Path { evenodd: *a, data: shape::combine_paths(p, q, f)? }
+            }
+            // `shape()` con `path()` se mezclan como `shape()`.
+            (Self::Shape(a), Self::Shape(b)) => Self::Shape(a.combine(b, f)?),
+            (Self::Shape(a), Self::Path { evenodd, data }) => Self::Shape(a.combine(&Shape::from_path(*evenodd, data)?, f)?),
+            (Self::Path { evenodd, data }, Self::Shape(b)) => Self::Shape(Shape::from_path(*evenodd, data)?.combine(b, f)?),
             _ => return None,
         })
     }
@@ -936,6 +958,8 @@ impl CssValue for ClipPath {
                     y.write(out);
                 }
             }
+            BasicShape::Path { evenodd, data } => shape::write_path(*evenodd, data, out),
+            BasicShape::Shape(s) => s.write(out),
         }
         out.push(')');
         if *reference != BgBox::BorderBox {

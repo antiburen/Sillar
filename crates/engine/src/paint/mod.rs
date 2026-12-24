@@ -559,6 +559,8 @@ impl<'a> Painter<'a> {
                 let ry = one(y, (c.y - r.y).abs(), (r.bottom() - c.y).abs(), r.h);
                 (Path::ellipse(c, rx, ry), FillRule::NonZero)
             }
+            BasicShape::Path { evenodd, data } => path_in(data, r, k, *evenodd),
+            BasicShape::Shape(s) => path_in(&s.path(r.w / k, r.h / k), r, k, s.evenodd),
             BasicShape::Polygon { evenodd, points } => {
                 let mut p = Path::new();
                 for (i, (x, y)) in points.iter().enumerate() {
@@ -1031,6 +1033,15 @@ impl<'a> Painter<'a> {
             }
         }
     }
+}
+
+/// Unos datos de `path()`, en px de CSS desde la esquina de `r` y a la escala `k`.
+fn path_in(data: &PathData, r: Rect, k: f32, evenodd: bool) -> (Path, FillRule) {
+    let mut p = rsm_svg::path_from_data(data);
+    for q in &mut p.points {
+        *q = Point::new(r.x + q.x * k, r.y + q.y * k);
+    }
+    (p, if evenodd { FillRule::EvenOdd } else { FillRule::NonZero })
 }
 
 /// Caja de contenido dentro de la caja de borde `r`.

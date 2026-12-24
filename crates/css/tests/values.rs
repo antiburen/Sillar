@@ -1159,3 +1159,48 @@ fn scrollbar_gutter() {
         ("scrollbar-gutter: stable stable", "scrollbar-gutter", "auto"),
     ]);
 }
+
+/// `shape()` y `path()` como formas de `clip-path` y `offset-path`.
+#[test]
+fn shape_functions() {
+    check(&[
+        (
+            "clip-path: shape(from center, curve by 20px 20px with 10px 30px from end / 12px 32px from start)",
+            "clip-path",
+            "shape(from 50% 50%, curve by 20px 20px with 10px 30px from end / 12px 32px)",
+        ),
+        (
+            "clip-path: shape(nonzero from 0 0, hline to right, vline to bottom, smooth to top left, close)",
+            "clip-path",
+            "shape(from 0px 0px, hline to 100%, vline to 100%, smooth to 0% 0%, close)",
+        ),
+        (
+            "clip-path: shape(evenodd from 0 0, arc by 20px 20px of 10% large cw rotate 0deg) content-box",
+            "clip-path",
+            "shape(evenodd from 0px 0px, arc by 20px 20px of 10% cw large) content-box",
+        ),
+        ("clip-path: path(nonzero, 'M0 0 h10 v10 z')", "clip-path", "path(\"M 0 0 h 10 v 10 Z\")"),
+        ("clip-path: path(evenodd, 'M0 0 L1 1')", "clip-path", "path(evenodd, \"M 0 0 L 1 1\")"),
+        ("offset-path: shape(from 0 0, line to 10px 0)", "offset-path", "shape(from 0px 0px, line to 10px 0px)"),
+        ("clip-path: shape(from 0 0 line to 1px 1px)", "clip-path", "none"),
+        ("clip-path: shape(from 0 0, hline to top)", "clip-path", "none"),
+        ("clip-path: shape(from 0 0, curve by 1px 1px with top left)", "clip-path", "none"),
+        ("clip-path: shape(from 0 0)", "clip-path", "none"),
+        ("clip-path: path('')", "clip-path", "none"),
+    ]);
+    let half = |a: &str, b: &str| {
+        let (a, b) = (style_of(&format!("clip-path: {a}")), style_of(&format!("clip-path: {b}")));
+        let id = LonghandId::from_name("clip-path").unwrap();
+        interpolate(&a.get(id), &b.get(id), 0.5).to_css()
+    };
+    assert_eq!(
+        half("shape(from 0 0, arc by 10px 0px of 4px small)", "shape(from 10px 0, arc by 20px 0px of 8px large cw)"),
+        "shape(from 5px 0px, arc by 15px 0px of 6px cw large)"
+    );
+    assert_eq!(half("shape(from 0 0, hline to 4px, close)", "path('M 10 0 H 8 Z')"), "shape(from 5px 0px, hline to 6px, close)");
+    assert_eq!(half("path('M 0 0 h 4')", "path('M 2 0 h 8')"), "path(\"M 1 0 H 7\")");
+    // En `offset-path` tambien se mezclan los dos.
+    let (a, b) = (style_of("offset-path: path('M 10 0 H 8 Z')"), style_of("offset-path: shape(from 0 0, hline to 4px, close)"));
+    let id = LonghandId::from_name("offset-path").unwrap();
+    assert_eq!(interpolate(&a.get(id), &b.get(id), 0.5).to_css(), "shape(from 5px 0px, hline to 6px, close)");
+}

@@ -7,6 +7,7 @@ pub use track::{Placement, Track, arc_to_cubics};
 use crate::calc::{LengthPercentage, Range, parse_angle, parse_lp};
 use crate::context::Ctx;
 use crate::parser::Parser;
+use crate::shape::Shape;
 use crate::util::{lower, write_unit};
 use crate::values::{BasicShape, CssValue, IDENTITY, Matrix, Pair, PathData, Point, ShapeRadius, UrlRef, keywords, parse_radii, write_radii};
 use std::cell::{Cell, RefCell};
@@ -193,6 +194,13 @@ impl OffsetPath {
                 PathShape::Basic { shape: p.combine(q, f)?, positioned: *at }
             }
             (PathShape::Data(p), PathShape::Data(q)) => PathShape::Data(data(p, q)?),
+            // `path()` con `shape()` se mezclan como `shape()`.
+            (PathShape::Data(p), PathShape::Basic { shape: BasicShape::Shape(q), positioned }) => {
+                PathShape::Basic { shape: BasicShape::Shape(Shape::from_path(false, p)?.combine(q, f)?), positioned: *positioned }
+            }
+            (PathShape::Basic { shape: BasicShape::Shape(p), positioned }, PathShape::Data(q)) => {
+                PathShape::Basic { shape: BasicShape::Shape(p.combine(&Shape::from_path(false, q)?, f)?), positioned: *positioned }
+            }
             _ => return None,
         };
         Some(Self::new(shape, a.coord))
@@ -293,6 +301,8 @@ fn write_shape(shape: &BasicShape, positioned: bool, out: &mut String) {
                 write_radii(r, out);
             }
         }
+        BasicShape::Path { evenodd, data } => crate::shape::write_path(*evenodd, data, out),
+        BasicShape::Shape(s) => s.write(out),
         BasicShape::Polygon { evenodd, points } => {
             out.push_str(if *evenodd { "polygon(evenodd, " } else { "polygon(" });
             for (i, (x, y)) in points.iter().enumerate() {
@@ -402,7 +412,7 @@ impl CssValue for OffsetRotate {
 }
 
 /// Un `<position>`: sin la forma de tres valores, que solo admiten los fondos.
-fn position(p: &mut Parser, cx: &Ctx) -> Option<Point> {
+pub(crate) fn position(p: &mut Parser, cx: &Ctx) -> Option<Point> {
     p.attempt(|p| {
         let mut read = p.clone();
         let at = Point::parse(p, cx)?;

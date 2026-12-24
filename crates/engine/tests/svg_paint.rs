@@ -507,3 +507,14 @@ fn non_scaling_strokes_are_hit_where_they_are_painted() {
     assert_eq!(t.js("[[50, 51], [50, 35]].map(p => document.elementFromPoint(...p).id).join()"), "l,s");
     assert_eq!(t.js("getComputedStyle(l).vectorEffect + ' ' + CSS.supports('vector-effect', 'non-scaling-stroke')"), "non-scaling-stroke true");
 }
+
+#[test]
+fn clip_paths_drawn_with_shape_and_path() {
+    let p = Picture::of(
+        "<style>div { width: 40px; height: 20px; background: red }</style>\
+         <div style='clip-path: shape(from 0 0, hline to 50%, vline to 100%, hline to 0, close)'></div>\
+         <div style='clip-path: path(\"M 20 0 h 20 v 20 h -20 z\")'></div>",
+    );
+    assert_eq!([p.at(10, 10), p.at(30, 10)], [RED, WHITE]);
+    assert_eq!([p.at(10, 30), p.at(30, 30)], [WHITE, RED]);
+}
