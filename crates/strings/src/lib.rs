@@ -477,6 +477,7 @@ pub const RESEND_TITLE: &Text = &Text::new("¿Reenviar el formulario?", "Send th
 pub const RESEND: &Text = &Text::new("Reenviar", "Send again");
 pub const UPLOAD: &Text = &Text::new("Subir", "Upload");
 pub const ALL_FILES: &Text = &Text::new("Todos los archivos", "All files");
+pub const VIEW_FILES: &Text = &Text::new("Ver archivos", "View files");
 pub const ACCEPTED_FILES: &Text = &Text::new("Archivos admitidos", "Supported files");
 pub const RESEND_FORM: &Text = &Text::new("Reenviar el formulario", "Send the form again");
 pub const OPEN_ADDRESS: &Text = &Text::new("Abrir la dirección", "Open the address");
@@ -819,6 +820,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("RESEND", RESEND),
     ("UPLOAD", UPLOAD),
     ("ALL_FILES", ALL_FILES),
+    ("VIEW_FILES", VIEW_FILES),
     ("ACCEPTED_FILES", ACCEPTED_FILES),
     ("RESEND_FORM", RESEND_FORM),
     ("OPEN_ADDRESS", OPEN_ADDRESS),
@@ -908,6 +910,13 @@ pub const ALL: &[(&str, &Text)] = &[
     ("FULLSCREEN_EXIT", FULLSCREEN_EXIT),
     ("FULLSCREEN_POINTER_EXIT", FULLSCREEN_POINTER_EXIT),
     ("POINTER_EXIT", POINTER_EXIT),
+    ("CANNOT_OPEN", CANNOT_OPEN),
+    ("REFUSED_NETWORK", REFUSED_NETWORK),
+    ("REFUSED_SYSTEM", REFUSED_SYSTEM),
+    ("REFUSED_CREDENTIALS", REFUSED_CREDENTIALS),
+    ("REFUSED_DRIVE", REFUSED_DRIVE),
+    ("REFUSED_WHOLE", REFUSED_WHOLE),
+    ("REFUSED_OTHER", REFUSED_OTHER),
 ];
 
 /// Intervalos de "Borrar datos", del mas corto al mas largo.
@@ -1066,6 +1075,42 @@ pub fn upload_folder_text(origin: &str, embedded: bool) -> String {
         format!("All the files in the chosen folder and its subfolders will be given to {who}. Only do this if you trust the site."),
     )
 }
+
+/// Antes de dar a un script la carpeta `name` para verla.
+pub fn view_folder_title(name: &str) -> String {
+    let mut short: String = name.chars().take(28).collect();
+    if short.len() < name.len() {
+        short.push('…');
+    }
+    tr(format!("¿Dejar ver «{short}»?"), format!("Let the site view “{short}”?"))
+}
+
+pub fn view_folder_text(origin: &str, embedded: bool) -> String {
+    let who = who(origin, embedded);
+    tr(
+        format!("{who} podrá ver los archivos de esta carpeta y de sus subcarpetas mientras la página siga abierta. Hazlo solo si confías en el sitio."),
+        format!("{who} will be able to view the files in this folder and its subfolders while the page stays open. Only do this if you trust the site."),
+    )
+}
+
+/// Lo que no se abre para una pagina, y por que.
+pub const CANNOT_OPEN: &Text = &Text::new("No se puede abrir", "This can't be opened");
+pub const REFUSED_NETWORK: &Text =
+    &Text::new("Está en una unidad de red, que no se da a las páginas.", "It is on a network drive, which is not given to pages.");
+pub const REFUSED_SYSTEM: &Text = &Text::new(
+    "Es una carpeta del sistema, de los programas o del navegador, o está dentro de una.",
+    "It is a system, program or browser folder, or inside one.",
+);
+pub const REFUSED_CREDENTIALS: &Text = &Text::new(
+    "Puede guardar claves o ajustes de este equipo, así que no se da a ninguna página.",
+    "It may hold keys or settings of this computer, so no page is given it.",
+);
+pub const REFUSED_DRIVE: &Text = &Text::new("Es una unidad entera. Elige una carpeta de dentro.", "It is a whole drive. Choose a folder inside it.");
+pub const REFUSED_WHOLE: &Text = &Text::new(
+    "Es demasiado amplia para que una página escriba en ella. Elige una carpeta de dentro.",
+    "It is too broad for a page to write in. Choose a folder inside it.",
+);
+pub const REFUSED_OTHER: &Text = &Text::new("No se ha podido abrir lo elegido.", "What was chosen could not be opened.");
 
 pub fn embedded_page_says(origin: &str) -> String {
     tr(format!("Una página incrustada de {origin} dice"), format!("An embedded page at {origin} says"))

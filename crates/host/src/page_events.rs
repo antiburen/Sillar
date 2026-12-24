@@ -123,6 +123,15 @@ pub enum PageEvent {
         chooser: u32,
         count: usize,
         origin: String,
+        /// Lo pide un script (`showDirectoryPicker`) para ver la carpeta de este nombre; no se
+        /// cuentan sus archivos.
+        view: Option<String>,
+    },
+    /// Lo elegido para un script no se da a ninguna pagina: se le dice al usuario por que.
+    FsRefused {
+        page: PageId,
+        reason: crate::FsRefusal,
+        origin: String,
     },
     Dialog {
         page: PageId,

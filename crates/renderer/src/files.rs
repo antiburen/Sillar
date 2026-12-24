@@ -3,8 +3,9 @@
 //! contesta toda lectura; la espera acaba tambien si la pagina se cierra, si le llega otro
 //! documento o si se corta el canal.
 
-use rsm_protocol::{DocumentId, PageId, ToBrowser, ToRenderer};
+use rsm_protocol::{self as p, DocumentId, PageId, ToBrowser, ToRenderer, limits};
 use rsm_sys::ipc::Channel;
+use rsm_webapi::fsaccess as w;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -53,11 +54,63 @@ fn send(m: ToBrowser) -> bool {
 /// Pide el selector; la respuesta (`FileChosen`) lleva el numero devuelto.
 pub(crate) fn choose(page: PageId, doc: DocumentId, multiple: bool, directory: bool, accept: &str) -> Option<u32> {
     let request = number();
-    let mut end = accept.len().min(rsm_protocol::limits::MAX_ACCEPT);
+    send(ToBrowser::FileChoose { page, doc, request, multiple, directory, accept: clip(accept) }).then_some(request)
+}
+
+/// Pide un selector para scripts o algo de lo abierto con el; la respuesta (`FsAnswer`) lleva el
+/// numero devuelto. No pasa de lo que admite el mensaje.
+pub(crate) fn fs_call(page: PageId, doc: DocumentId, call: w::FsCall) -> Option<u32> {
+    use p::FsCall as P;
+    let call = match call {
+        w::FsCall::OpenFile { multiple, accept } => P::OpenFile { multiple, accept: clip(&accept) },
+        w::FsCall::OpenDirectory { write } => P::OpenDirectory { write },
+        w::FsCall::File { root, path } => P::File { root, path },
+        w::FsCall::List { root, path } => P::List { root, path },
+        w::FsCall::Child { root, path, name, directory } => P::Child { root, path, name, directory },
+        w::FsCall::Relate { root, path, other, other_path } => P::Relate { root, path, other, other_path },
+    };
+    let fits = |path: &[String]| path.len() <= limits::MAX_FS_DEPTH && path.iter().all(|n| n.len() <= limits::MAX_FILE_NAME);
+    let ok = match &call {
+        P::OpenFile { .. } | P::OpenDirectory { .. } => true,
+        P::File { path, .. } | P::List { path, .. } => fits(path),
+        P::Child { path, name, .. } => fits(path) && name.len() <= limits::MAX_FILE_NAME,
+        P::Relate { path, other_path, .. } => fits(path) && fits(other_path),
+    };
+    let request = number();
+    (ok && send(ToBrowser::FsCall { page, doc, request, call })).then_some(request)
+}
+
+/// La respuesta del navegador, como la entiende la pagina.
+pub(crate) fn fs_answer(answer: p::FsAnswer) -> w::FsAnswer {
+    let entries = |list: Vec<p::FsEntry>| list.into_iter().map(|e| w::FsEntry { id: e.id, name: e.name, directory: e.directory }).collect();
+    match answer {
+        p::FsAnswer::Picked { entries: list } => w::FsAnswer::Picked(entries(list)),
+        p::FsAnswer::File { info: f } => {
+            w::FsAnswer::File(rsm_webapi::ChosenFile { id: f.id, name: f.name, relative: f.relative, size: f.size, modified: f.modified as f64, mime: f.mime })
+        }
+        p::FsAnswer::Entries { entries: list, more } => w::FsAnswer::Entries { entries: entries(list), more },
+        p::FsAnswer::Found {} => w::FsAnswer::Found,
+        p::FsAnswer::Relation { path } => w::FsAnswer::Relation(path),
+        p::FsAnswer::Failed { why } => w::FsAnswer::Failed(match why {
+            p::FsError::Abort => w::FsError::Abort,
+            p::FsError::NotFound => w::FsError::NotFound,
+            p::FsError::TypeMismatch => w::FsError::TypeMismatch,
+            p::FsError::NotAllowed => w::FsError::NotAllowed,
+            p::FsError::NotReadable => w::FsError::NotReadable,
+            p::FsError::Security => w::FsError::Security,
+            p::FsError::Name => w::FsError::Name,
+            p::FsError::Busy => w::FsError::Busy,
+        }),
+    }
+}
+
+/// `accept` sin pasar del tope del mensaje.
+fn clip(accept: &str) -> String {
+    let mut end = accept.len().min(limits::MAX_ACCEPT);
     while !accept.is_char_boundary(end) {
         end -= 1;
     }
-    send(ToBrowser::FileChoose { page, doc, request, multiple, directory, accept: accept[..end].to_string() }).then_some(request)
+    accept[..end].to_string()
 }
 
 /// Pide un trozo sin esperar; la respuesta (`FileData`) lleva el numero devuelto.

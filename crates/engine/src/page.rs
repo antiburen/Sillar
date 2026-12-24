@@ -646,6 +646,16 @@ impl Page {
         self.sync(host);
     }
 
+    /// Respuesta a la peticion `request` de [`ScriptServices::fs_call`].
+    ///
+    /// [`ScriptServices::fs_call`]: crate::host::ScriptServices::fs_call
+    pub fn fs_answer(&mut self, host: &mut dyn Host, request: u32, answer: rsm_webapi::fsaccess::FsAnswer) {
+        if let Some(d) = &mut self.doc {
+            d.js(move |w| w.fs_answer(request, answer));
+        }
+        self.sync(host);
+    }
+
     /// Lo elegido en el selector `request` de [`ScriptServices::file_choose`], por lotes;
     /// `None`: se cerro sin elegir.
     ///

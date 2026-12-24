@@ -152,6 +152,11 @@ pub struct HostConfig {
     /// Service workers, con sus plazos (las pruebas los acortan). Sin ellos (por defecto), las
     /// paginas no ven `navigator.serviceWorker`: aun no interceptan peticiones.
     pub service_workers: Option<rsm_sw::Timeouts>,
+    /// Las carpetas y archivos del navegador (su ejecutable, el perfil), que ninguna pagina puede
+    /// abrir.
+    pub own_dirs: Vec<std::path::PathBuf>,
+    /// En lugar de la carpeta del usuario al decidir lo vetado: en las pruebas, una inventada.
+    pub user_dir: Option<std::path::PathBuf>,
 }
 
 const IGNORES_WINDOW: &str = "el renderer no respeta el control de flujo de sus mensajes";
@@ -197,6 +202,8 @@ impl Default for HostConfig {
             capture: None,
             devices: Default::default(),
             service_workers: None,
+            own_dirs: Vec::new(),
+            user_dir: None,
         }
     }
 }
@@ -588,6 +595,7 @@ pub struct Processes {
     pub(crate) arrived: Option<crate::uploads::Arrived>,
     /// Selectores de archivos, permisos de lectura y cuerpos que los llevan.
     pub(crate) files: files::Files,
+    pub(crate) fs: crate::fs_access::FsAccess,
     /// Peticiones con `keepalive` de documentos retirados, en vuelo.
     pub(crate) keepalive: keepalive::Keepalive,
     pub(crate) pip: crate::frames::pip::Pip,
@@ -708,6 +716,7 @@ impl Processes {
             uploads,
             arrived: None,
             files: Default::default(),
+            fs: Default::default(),
             keepalive: keepalive::Keepalive::default(),
             pip: Default::default(),
             closed: Default::default(),
@@ -2488,7 +2497,8 @@ impl Processes {
             | B::FormSubmitted { page, doc, .. }
             | B::FileChoose { page, doc, .. }
             | B::FileRead { page, doc, .. }
-            | B::TabDone { page, doc, .. } => (*page, Some(*doc)),
+            | B::TabDone { page, doc, .. }
+            | B::FsCall { page, doc, .. } => (*page, Some(*doc)),
             B::FramePlacements { page, .. } => (*page, None),
             // Ya atendidos (los dialogos, al principio).
             B::Hello { .. }
@@ -2588,6 +2598,7 @@ impl Processes {
                 m,
                 B::PermissionRequest { .. }
                     | B::FileChoose { .. }
+                    | B::FsCall { .. }
                     | B::ClipboardRead { .. }
                     | B::Navigate { .. }
                     | B::HistoryGo { .. }
@@ -2675,6 +2686,7 @@ impl Processes {
             B::PointerLock { doc, request, on, unadjusted, .. } => return self.on_pointer_lock(page, doc, request, on, unadjusted, out),
             m @ B::FileChoose { .. } => return self.on_file_choose(m, out),
             m @ B::FileRead { .. } => return self.on_file_read(host_id, m),
+            m @ B::FsCall { .. } => return self.on_fs_call(host_id, m, out),
             B::MediaPanel { doc, ref panel, .. } => self.set_media_panel(page, doc, panel.clone()),
             B::PictureInPicture { doc, player, ask, width, height, .. } => {
                 return self.on_picture_in_picture((page, doc, player), ask, (width, height), out);
@@ -3233,7 +3245,8 @@ impl Processes {
             | B::UploadChunk { .. }
             | B::FileChoose { .. }
             | B::FileRead { .. }
-            | B::WasmMemory { .. } => {}
+            | B::WasmMemory { .. }
+            | B::FsCall { .. } => {}
             B::FrameNavigate { .. }
             | B::FrameSandbox { .. }
             | B::FrameDetach { .. }

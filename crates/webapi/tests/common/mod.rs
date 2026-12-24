@@ -126,6 +126,10 @@ pub struct Shared {
     pub clipboard_forbidden: Cell<bool>,
     /// El documento no tiene el foco.
     pub unfocused: Cell<bool>,
+    /// El integrador ofrece los selectores de archivos, y lo que se le ha pedido (la peticion n
+    /// es la de numero n).
+    pub file_system: Cell<bool>,
+    pub fs_calls: RefCell<Vec<rsm_webapi::fsaccess::FsCall>>,
 }
 
 /// Contesta las peticiones del portapapeles hasta que no quede ninguna.
@@ -510,6 +514,14 @@ impl Host for TestHost {
     }
     fn cache_send(&mut self, ctx: u32, data: Vec<u8>) {
         self.0.cache.borrow_mut().push((ctx, data));
+    }
+    fn file_system(&mut self) -> bool {
+        self.0.file_system.get()
+    }
+    fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
+        let mut calls = self.0.fs_calls.borrow_mut();
+        calls.push(call);
+        Some(calls.len() as u32)
     }
     fn passkeys(&mut self) -> bool {
         self.0.passkeys.get()

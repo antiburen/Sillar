@@ -70,6 +70,56 @@ wire_struct! {
 }
 
 wire_struct! {
+    /// Una entrada elegida o listada. `id` es el permiso de la elegida (0 en las listadas).
+    pub struct FsEntry {
+        pub id: u64,
+        pub name: String,
+        pub directory: bool,
+    }
+}
+
+wire_enum! {
+    /// Lo que un documento pide a los selectores de archivos y a lo abierto con ellos. Lo de
+    /// dentro de lo elegido se nombra con su permiso `root` y los nombres por debajo, nunca con
+    /// una ruta.
+    pub enum FsCall {
+        OpenFile = 0 { multiple: bool, accept: String },
+        OpenDirectory = 1 { write: bool },
+        File = 2 { root: u64, path: Vec<String> },
+        List = 3 { root: u64, path: Vec<String> },
+        Child = 4 { root: u64, path: Vec<String>, name: String, directory: bool },
+        /// Los nombres de la segunda entrada por debajo de la primera.
+        Relate = 5 { root: u64, path: Vec<String>, other: u64, other_path: Vec<String> },
+    }
+}
+
+wire_enum! {
+    /// La respuesta a un [`FsCall`].
+    pub enum FsAnswer {
+        Picked = 0 { entries: Vec<FsEntry> },
+        File = 1 { info: FileInfo },
+        /// Un lote de lo que hay en una carpeta (`more`: vienen mas).
+        Entries = 2 { entries: Vec<FsEntry>, more: bool },
+        Found = 3 {},
+        Relation = 4 { path: Option<Vec<String>> },
+        Failed = 5 { why: FsError },
+    }
+}
+
+wire_unit_enum! {
+    pub enum FsError {
+        Abort = 0,
+        NotFound = 1,
+        TypeMismatch = 2,
+        NotAllowed = 3,
+        NotReadable = 4,
+        Security = 5,
+        Name = 6,
+        Busy = 7,
+    }
+}
+
+wire_struct! {
     /// Teclas modificadoras.
     #[derive(Copy, Default, Eq)]
     pub struct Modifiers {

@@ -669,6 +669,11 @@ impl Host for BlankHost {
     fn device_allowed(&mut self, what: rsm_webapi_host::devices::Policy) -> bool {
         self.with(false, |h| h.device_allowed(what))
     }
+    // Los nombres existen como en los demas marcos; el documento en blanco no abre selectores
+    // (`fs_call` no se reenvia).
+    fn file_system(&mut self) -> bool {
+        self.with(false, |h| h.file_system())
+    }
     fn cookie_get(&mut self) -> String {
         self.with(String::new(), |h| h.cookie_get())
     }

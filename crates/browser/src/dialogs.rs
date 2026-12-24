@@ -67,8 +67,11 @@ pub struct PageDialog {
     stop: Stop,
     /// Es el del navegador para reenviar un formulario (ver `repost`).
     pub(crate) resend: Option<std::sync::Arc<crate::repost::Sent>>,
-    /// Es el del navegador antes de dar una carpeta: el numero de su selector.
+    /// Es del navegador antes de dar una carpeta (el numero de su selector) o para decir que no
+    /// se da (cero).
     pub(crate) upload: Option<u32>,
+    /// Lo que dice el boton de aceptar de los de arriba.
+    accept: &'static s::Text,
 }
 
 impl PageDialog {
@@ -91,6 +94,7 @@ impl PageDialog {
             stop: Stop::Ok,
             resend: None,
             upload: None,
+            accept: s::UPLOAD,
         }
     }
 
@@ -100,6 +104,20 @@ impl PageDialog {
         self.upload = Some(chooser);
         self.stop = Stop::Cancel;
         self
+    }
+
+    /// El de dar una carpeta a un script para verla.
+    pub(crate) fn for_view(mut self, chooser: u32) -> PageDialog {
+        self.accept = s::VIEW_FILES;
+        self.for_folder(chooser)
+    }
+
+    /// Un aviso del navegador (lo elegido no se da), sin pregunta.
+    pub(crate) fn notice(page: PageId, title: String, text: &str) -> PageDialog {
+        let mut d = PageDialog::new(page, 0, DialogKind::Alert, text, title, "");
+        d.upload = Some(0);
+        d.accept = s::OK;
+        d
     }
 
     /// Uno sin script que espere, para revisar su aspecto (ver `testmode`).
@@ -352,7 +370,7 @@ impl BrowserWindow {
             true if reload => s::LEAVE_RELOAD,
             true => s::LEAVE,
             false if d.resend.is_some() => s::RESEND,
-            false if d.upload.is_some() => s::UPLOAD,
+            false if d.upload.is_some() => d.accept,
             false => s::OK,
         };
         let ow = if reload || d.resend.is_some() { 140.0 } else { 90.0 };

@@ -95,6 +95,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::DialogReply { page, .. }
         | R::FileChosen { page, .. }
         | R::FileData { page, .. }
+        | R::FsAnswer { page, .. }
         | R::ScriptContext { page, .. }
         | R::FrameContext { page, .. }
         | R::FrameTree { page, .. }

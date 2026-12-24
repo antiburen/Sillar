@@ -64,6 +64,7 @@ rsm-webapi-frames = { path = "crates/webapi-frames" }
 rsm-webapi-fullscreen = { path = "crates/webapi-fullscreen" }
 rsm-webapi-files = { path = "crates/webapi-files" }
 rsm-files = { path = "crates/files" }
+rsm-fsaccess = { path = "crates/fsaccess" }
 rsm-webapi-dom = { path = "crates/webapi-dom" }
 rsm-webapi-navigation = { path = "crates/webapi-navigation" }
 rsm-webapi-ws = { path = "crates/webapi-ws" }
@@ -77,6 +78,7 @@ rsm-webapi-capture = { path = "crates/webapi-capture" }
 rsm-capture = { path = "crates/capture" }
 rsm-captureproc = { path = "crates/captureproc" }
 rsm-webapi-devices = { path = "crates/webapi-devices" }
+rsm-webapi-fsaccess = { path = "crates/webapi-fsaccess" }
 rsm-devices = { path = "crates/devices" }
 rsm-webapi-fonts = { path = "crates/webapi-fonts" }
 rsm-webapi-audio = { path = "crates/webapi-audio" }

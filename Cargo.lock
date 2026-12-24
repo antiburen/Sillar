@@ -199,6 +199,10 @@ name = "rsm-files"
 version = "0.1.0"
 
 [[package]]
+name = "rsm-fsaccess"
+version = "0.1.0"
+
+[[package]]
 name = "rsm-gfx"
 version = "0.1.0"
 dependencies = [
@@ -239,6 +243,7 @@ dependencies = [
  "rsm-devices",
  "rsm-encoding",
  "rsm-files",
+ "rsm-fsaccess",
  "rsm-gfx",
  "rsm-gpuhost",
  "rsm-host-base",
@@ -535,6 +540,7 @@ dependencies = [
  "rsm-webapi-files",
  "rsm-webapi-fonts",
  "rsm-webapi-frames",
+ "rsm-webapi-fsaccess",
  "rsm-webapi-fullscreen",
  "rsm-webapi-host",
  "rsm-webapi-idb",
@@ -699,6 +705,15 @@ dependencies = [
  "rsm-html",
  "rsm-js",
  "rsm-url",
+ "rsm-webapi-core",
+ "rsm-webapi-host",
+]
+
+[[package]]
+name = "rsm-webapi-fsaccess"
+version = "0.1.0"
+dependencies = [
+ "rsm-js",
  "rsm-webapi-core",
  "rsm-webapi-host",
 ]

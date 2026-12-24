@@ -1655,6 +1655,12 @@ impl w::Host for Bridge {
     fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32> {
         self.services(None, |s| s.file_read(file, offset, len))
     }
+    fn file_system(&mut self) -> bool {
+        self.services(false, |s| s.file_system())
+    }
+    fn fs_call(&mut self, call: w::fsaccess::FsCall) -> Option<u32> {
+        self.services(None, |s| s.fs_call(call))
+    }
     fn file_read_now(&mut self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
         self.services(None, |s| s.thread_files())?.read(file, offset, len)
     }

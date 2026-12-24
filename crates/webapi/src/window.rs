@@ -1380,6 +1380,12 @@ impl Window {
             crate::worker::coord_to_worker(&self.cx, ctx, ev);
         }
     }
+    /// Respuesta a la peticion `request` de [`crate::Host::fs_call`].
+    pub fn fs_answer(&mut self, request: u32, answer: crate::fsaccess::FsAnswer) {
+        self.run(move |cx, _| {
+            rsm_webapi_fsaccess::answer(cx, request, answer);
+        });
+    }
     /// Respuesta o novedad de un dispositivo del equipo (ver [`Host::device_send`]).
     pub fn device_event(&mut self, ev: crate::devices::DeviceEvent) {
         rsm_webapi_devices::receive(&self.cx, ev);
@@ -1878,7 +1884,8 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         crate::idb::install(cx, rt)?;
         rsm_webapi_coord::install(cx, rt)?;
         rsm_webapi_tasks::install(cx, rt)?;
-        rsm_webapi_devices::install(cx, rt)
+        rsm_webapi_devices::install(cx, rt)?;
+        rsm_webapi_fsaccess::install(cx, rt)
     },
     cache_install: rsm_webapi_cache::install,
     cache_relay: rsm_webapi_cache::relay_up,

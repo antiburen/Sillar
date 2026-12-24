@@ -696,6 +696,7 @@ impl Process {
             | T::DialogReply { page, .. }
             | T::FileChosen { page, .. }
             | T::FileData { page, .. }
+            | T::FsAnswer { page, .. }
             | T::PermissionReply { page, .. }
             | T::CookieReply { page, .. }
             | T::StorageReply { page, .. }
@@ -879,6 +880,7 @@ impl Process {
             // La entrega el hilo lector a quien la espera (ver `dialogs`).
             T::DialogReply { .. } => {}
             T::FileChosen { doc, request, files, more, .. } if doc == h.doc => e.files_chosen(h, request, files, more),
+            T::FsAnswer { doc, request, answer, .. } if doc == h.doc => e.fs_answer(h, request, answer),
             T::FileData { doc, request, data, .. } if doc == h.doc => e.file_data(h, request, data.map(|d| d.0)),
             T::PermissionReply { request, granted, .. } => e.permission_reply(h, request, granted),
             T::PermissionStates { permissions, .. } => e.permission_states(h, permissions),

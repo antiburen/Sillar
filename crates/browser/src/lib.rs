@@ -24,6 +24,7 @@ pub use rsm_profile::downloads;
 pub mod autofill_ui;
 mod download_flow;
 pub(crate) mod download_queue;
+mod file_access_ui;
 mod form_privacy;
 pub mod history;
 mod history_menu;

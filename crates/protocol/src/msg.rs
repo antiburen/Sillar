@@ -307,6 +307,8 @@ wire_enum! {
         FileChosen = 802 { page: PageId, doc: DocumentId, request: RequestId, files: Option<Vec<FileInfo>>, more: bool },
         /// Respuesta a `FileRead`; `None`: el archivo no se puede leer.
         FileData = 803 { page: PageId, doc: DocumentId, request: RequestId, data: Option<Bytes> },
+        /// Respuesta a `FsCall`.
+        FsAnswer = 804 { page: PageId, doc: DocumentId, request: RequestId, answer: FsAnswer },
     }
 }
 
@@ -527,6 +529,8 @@ wire_enum! {
         FileChoose = 802 { page: PageId, doc: DocumentId, request: RequestId, multiple: bool, directory: bool, accept: String },
         /// Lee `len` bytes desde `offset` del archivo del permiso `file`. Contesta `FileData`.
         FileRead = 803 { page: PageId, doc: DocumentId, request: RequestId, file: u64, offset: u64, len: u32 },
+        /// Abrir archivos o carpetas y recorrer lo abierto. Contesta `FsAnswer`.
+        FsCall = 804 { page: PageId, doc: DocumentId, request: RequestId, call: FsCall },
         /// El elemento del marco tiene caja en la pagina, o dejo de tenerla (`display: none`).
         FrameRendered = 67 { page: PageId, doc: DocumentId, frame: u32, rendered: bool },
         /// Videos y lienzos WebGL de la superficie `surface` a partir de su proximo `FrameReady`.
@@ -654,6 +658,39 @@ fn check_file(f: &FileInfo) -> Result<(), DecodeError> {
     max_len(&f.name, limits::MAX_FILE_NAME, "nombre de archivo")?;
     max_len(&f.relative, limits::MAX_FILE_NAME, "ruta de archivo")?;
     max_len(&f.mime, 128, "tipo de archivo")
+}
+
+fn check_fs_path(path: &[String]) -> Result<(), DecodeError> {
+    check(path.len() <= limits::MAX_FS_DEPTH, "ruta")?;
+    path.iter().try_for_each(|n| max_len(n, limits::MAX_FILE_NAME, "nombre de archivo"))
+}
+
+fn check_fs_call(call: &FsCall) -> Result<(), DecodeError> {
+    match call {
+        FsCall::OpenFile { accept, .. } => max_len(accept, limits::MAX_ACCEPT, "accept"),
+        FsCall::OpenDirectory { .. } => Ok(()),
+        FsCall::File { path, .. } | FsCall::List { path, .. } => check_fs_path(path),
+        FsCall::Child { path, name, .. } => {
+            check_fs_path(path)?;
+            max_len(name, limits::MAX_FILE_NAME, "nombre de archivo")
+        }
+        FsCall::Relate { path, other_path, .. } => {
+            check_fs_path(path)?;
+            check_fs_path(other_path)
+        }
+    }
+}
+
+fn check_fs_answer(answer: &FsAnswer) -> Result<(), DecodeError> {
+    match answer {
+        FsAnswer::Picked { entries } | FsAnswer::Entries { entries, .. } => {
+            check(entries.len() <= limits::MAX_CHOSEN_BATCH, "entradas")?;
+            entries.iter().try_for_each(|e| max_len(&e.name, limits::MAX_FILE_NAME, "nombre de archivo"))
+        }
+        FsAnswer::File { info } => check_file(info),
+        FsAnswer::Relation { path: Some(path) } => check_fs_path(path),
+        FsAnswer::Relation { path: None } | FsAnswer::Found {} | FsAnswer::Failed { .. } => Ok(()),
+    }
 }
 
 /// Listas de la CSP de una peticion, dentro de los topes.
@@ -790,6 +827,7 @@ impl ToRenderer {
                 files.iter().try_for_each(check_file)
             }
             FileData { data: Some(data), .. } => check(data.0.len() <= limits::MAX_DATA_CHUNK, "datos de archivo"),
+            FsAnswer { answer, .. } => check_fs_answer(answer),
             LoadDocument { response, .. } => check_head(response),
             NetResponse { head, timing, .. } => {
                 check_head(head)?;
@@ -989,6 +1027,7 @@ impl ToBrowser {
                 check(!data.0.is_empty() && data.0.len() <= limits::MAX_DATA_CHUNK && end.is_some_and(|e| e <= limits::MAX_UPLOAD_BODY), "subida")
             }
             FileChoose { accept, .. } => max_len(accept, limits::MAX_ACCEPT, "accept"),
+            FsCall { call, .. } => check_fs_call(call),
             FileRead { len, offset, .. } => {
                 check((1..=limits::MAX_DATA_CHUNK as u32).contains(len) && offset.checked_add(u64::from(*len)).is_some(), "lectura de archivo")
             }

@@ -97,6 +97,8 @@ pub mod limits {
     pub const MAX_CHOSEN_BATCH: usize = 1000;
     /// Nombre de un archivo, o su ruta desde la carpeta elegida, en bytes.
     pub const MAX_FILE_NAME: usize = 1024;
+    /// Nombres por debajo de una carpeta elegida, como mucho (`FsCall`).
+    pub const MAX_FS_DEPTH: usize = 64;
     /// El atributo `accept` que llega con `FileChoose`.
     pub const MAX_ACCEPT: usize = 4096;
     pub const MAX_DATA_CHUNK: usize = 1 << 20;

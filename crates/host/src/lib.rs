@@ -25,6 +25,8 @@ pub mod embed;
 mod files;
 pub mod frame_forms;
 mod frames;
+mod fs_access;
+pub use rsm_fsaccess::Refusal as FsRefusal;
 mod graphics;
 pub mod host;
 pub mod idb;

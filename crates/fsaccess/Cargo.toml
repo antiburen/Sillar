@@ -1,0 +1,12 @@
+[package]
+name = "rsm-fsaccess"
+description = "Que puede abrir una pagina con los selectores de archivos y carpetas, y como se recorre lo abierto sin salir de ello"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

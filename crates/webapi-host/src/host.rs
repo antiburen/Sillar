@@ -1705,6 +1705,17 @@ pub trait Host {
         let _ = what;
         false
     }
+    /// Si hay selectores de archivos para scripts: si no, `showOpenFilePicker` y los demas no
+    /// existen.
+    fn file_system(&mut self) -> bool {
+        false
+    }
+    /// Abre un selector o recorre lo abierto; contesta con `Window::fs_answer` y el numero
+    /// devuelto. `None`: no se puede.
+    fn fs_call(&mut self, call: crate::fsaccess::FsCall) -> Option<u32> {
+        let _ = call;
+        None
+    }
     /// Lo que el documento pide a un dispositivo; contesta con `Window::device_event`.
     fn device_send(&mut self, op: crate::devices::DeviceOp) {
         let _ = op;

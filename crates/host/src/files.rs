@@ -3,6 +3,7 @@
 //! sus hilos y el resultado vuelve por el buzon ([`FilesDone`]).
 
 use crate::delivery::Payer;
+use crate::fs_access::FsDone;
 use crate::host::broker;
 use crate::host::{Frozen, HostMsg, PageEvent, Processes, push_console};
 use crate::uploads::{Arrived, Id, Waiting};
@@ -97,6 +98,8 @@ pub(crate) enum FilesDone {
         message: ToRenderer,
         room: Unsent,
     },
+    /// Algo de `showOpenFilePicker` y los demas (ver `fs_access`).
+    Fs(FsDone),
     /// La peticion `message` con su cuerpo ya junto, que ocupa su sitio en el presupuesto de
     /// subidas. `ticket`: el de su turno.
     Body {
@@ -108,8 +111,15 @@ pub(crate) enum FilesDone {
     },
 }
 
+/// Lo elegido en un selector, a la espera de confirmarlo o de darlo.
+pub(crate) enum Found {
+    Files(Vec<Chosen>),
+    /// Lo de un selector de script: cada ruta ya comprobada y si es una carpeta.
+    Paths(Vec<(PathBuf, bool)>),
+}
+
 /// Un selector abierto.
-struct Chooser {
+pub(crate) struct Chooser {
     id: u32,
     page: PageId,
     doc: DocumentId,
@@ -119,17 +129,31 @@ struct Chooser {
     origin: String,
     /// Corta el recorrido de la carpeta.
     cancel: Arc<AtomicBool>,
-    /// La carpeta recorrida, a la espera de que el usuario la confirme.
-    found: Option<Vec<Chosen>>,
+    /// La carpeta, a la espera de que el usuario la confirme.
+    found: Option<Found>,
+    /// Lo pidio un script (`showOpenFilePicker` y los demas), y si quiere escribir.
+    script: Option<bool>,
+}
+
+impl Chooser {
+    pub(crate) fn new(
+        id: u32,
+        (page, doc, request): (PageId, DocumentId, u32),
+        (multiple, directory): (bool, bool),
+        origin: String,
+        script: Option<bool>,
+    ) -> Chooser {
+        Chooser { id, page, doc, request, multiple, directory, origin, cancel: Arc::default(), found: None, script }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Files {
     /// Cada permiso, del documento que pidio elegir.
-    grants: rsm_files::Grants<(PageId, DocumentId)>,
-    readers: Readers,
+    pub(crate) grants: rsm_files::Grants<(PageId, DocumentId)>,
+    pub(crate) readers: Readers,
     /// Uno por pestana.
-    choosers: HashMap<PageId, Chooser>,
+    pub(crate) choosers: HashMap<PageId, Chooser>,
     last_chooser: u32,
     pending: HashMap<u32, u32>,
     /// Las lecturas de cada renderer.
@@ -147,6 +171,13 @@ fn spans(m: &ToBrowser) -> &[FileSpan] {
     match m {
         ToBrowser::Fetch { files, .. } | ToBrowser::Navigate { files, .. } | ToBrowser::NavigateFrame { files, .. } => files,
         _ => &[],
+    }
+}
+
+impl Files {
+    pub(crate) fn next_chooser(&mut self) -> u32 {
+        self.last_chooser = self.last_chooser.wrapping_add(1);
+        self.last_chooser
     }
 }
 
@@ -201,20 +232,20 @@ fn page_of(m: &ToBrowser) -> Option<PageId> {
     }
 }
 
-fn info(id: u64, f: &Chosen) -> FileInfo {
+pub(crate) fn info(id: u64, f: &Chosen) -> FileInfo {
     FileInfo { id, name: f.name.clone(), relative: f.relative.clone(), size: f.source.size, modified: f.modified_ms() as i64, mime: f.mime().into() }
 }
 
 impl Processes {
-    /// El documento `doc` de `page` pide el selector de archivos.
-    pub(crate) fn on_file_choose(&mut self, m: ToBrowser, out: &mut Vec<PageEvent>) {
-        let ToBrowser::FileChoose { page, doc, request, multiple, directory, accept } = m else { return };
+    /// Si `page` puede abrir un selector: con quien habla (ver [`PageEvent::Dialog`]). Como
+    /// Chrome: con una pulsacion reciente, que se gasta, en la pestana que se ve y sin otro
+    /// abierto.
+    pub(crate) fn chooser_gate(&mut self, page: PageId) -> Option<(String, bool)> {
         let top = self.top_of(page);
         let shown = self.pages.get(&top).is_some_and(|p| p.visible);
         let free = !self.files.choosers.contains_key(&top);
         let above = self.pages.get(&page).and_then(|p| p.tree.link.as_ref()).and_then(|_| self.pages.get(&top)?.ctx.as_ref()).map(|c| c.origin.clone());
         let activation = self.cfg.user_activation;
-        // Como Chrome: con una pulsacion reciente, que se gasta, y en la pestana que se ve.
         let allowed = self.pages.get_mut(&page).filter(|p| shown && free && p.frozen == Frozen::No).and_then(|p| {
             let input = p.last_input.filter(|t| t.elapsed() < activation && p.chooser_input != Some(*t))?;
             let ctx = p.ctx.as_ref()?;
@@ -222,16 +253,33 @@ impl Processes {
             p.chooser_input = Some(input);
             Some(speaker)
         });
-        let Some((origin, embedded)) = allowed else {
+        allowed.map(|(origin, embedded)| (origin.serialize(), embedded))
+    }
+
+    /// El documento `doc` de `page` pide el selector de archivos.
+    pub(crate) fn on_file_choose(&mut self, m: ToBrowser, out: &mut Vec<PageEvent>) {
+        let ToBrowser::FileChoose { page, doc, request, multiple, directory, accept } = m else { return };
+        let top = self.top_of(page);
+        let Some((origin, embedded)) = self.chooser_gate(page) else {
             self.send_page(page, ToRenderer::FileChosen { page, doc, request, files: None, more: false });
             return;
         };
-        self.files.last_chooser = self.files.last_chooser.wrapping_add(1);
-        let id = self.files.last_chooser;
-        let origin = origin.serialize();
-        let chooser = Chooser { id, page, doc, request, multiple, directory, origin: origin.clone(), cancel: Arc::default(), found: None };
+        let id = self.files.next_chooser();
+        let chooser = Chooser::new(id, (page, doc, request), (multiple, directory), origin.clone(), None);
         self.files.choosers.insert(top, chooser);
         out.push(PageEvent::FileChooser { page: top, chooser: id, multiple, directory, accept, origin, embedded });
+    }
+
+    /// De la pestana del selector `chooser`: ella, quien lo pidio y si es de carpeta.
+    pub(crate) fn chooser_of(&self, id: u32) -> Option<(PageId, String, bool)> {
+        self.chooser(id).map(|(top, c)| (top, c.origin.clone(), c.directory))
+    }
+
+    /// Lo elegido queda a la espera de que el usuario lo confirme.
+    pub(crate) fn hold_chooser(&mut self, top: PageId, found: Found) {
+        if let Some(c) = self.files.choosers.get_mut(&top) {
+            c.found = Some(found);
+        }
     }
 
     fn chooser(&self, id: u32) -> Option<(PageId, &Chooser)> {
@@ -254,10 +302,13 @@ impl Processes {
     pub fn files_chosen(&mut self, chooser: u32, paths: Option<Vec<PathBuf>>) {
         let Some((top, c)) = self.chooser(chooser) else { return };
         let Some(mut paths) = paths.filter(|p| !p.is_empty()) else { return self.close_chooser(top, None) };
-        let (directory, cancel, host) = (c.directory, c.cancel.clone(), self.pages.get(&c.page).map_or(0, |p| p.host));
+        let (directory, cancel, host, script) = (c.directory, c.cancel.clone(), self.pages.get(&c.page).map_or(0, |p| p.host), c.script);
         paths.truncate(if c.multiple { rsm_files::MAX_FILES } else { 1 });
         if !self.files.readers.available() {
             return self.close_chooser(top, None);
+        }
+        if let Some(write) = script {
+            return self.fs_check(host, chooser, paths, directory, write);
         }
         let inbox = self.inbox.clone();
         self.files.readers.run(host, move || {
@@ -274,14 +325,21 @@ impl Processes {
     }
 
     /// Contesta al documento y cierra el selector de la pestana `top`.
-    fn close_chooser(&mut self, top: PageId, files: Option<Vec<Chosen>>) {
+    pub(crate) fn close_chooser(&mut self, top: PageId, found: Option<Found>) {
         let Some(c) = self.files.choosers.remove(&top) else { return };
         c.cancel.store(true, Ordering::Relaxed);
         let (page, doc, request) = (c.page, c.doc, c.request);
         if self.pages.get(&page).is_none_or(|p| p.doc != doc) {
             return;
         }
-        let Some(files) = files else {
+        if c.script.is_some() {
+            let picked = found.and_then(|f| match f {
+                Found::Paths(paths) => Some(paths),
+                Found::Files(_) => None,
+            });
+            return self.fs_grant((page, doc, request), picked);
+        }
+        let Some(Found::Files(files)) = found else {
             self.send_page(page, ToRenderer::FileChosen { page, doc, request, files: None, more: false });
             return;
         };
@@ -307,7 +365,7 @@ impl Processes {
         self.files.grants.get(file, |(page, doc)| self.pages.get(&page).is_some_and(|p| p.host == host && p.doc == doc))
     }
 
-    fn file_job(&mut self, host: u32) -> bool {
+    pub(crate) fn file_job(&mut self, host: u32) -> bool {
         let n = self.files.pending.entry(host).or_default();
         if *n >= MAX_PENDING {
             return false;
@@ -316,7 +374,7 @@ impl Processes {
         true
     }
 
-    fn file_job_done(&mut self, host: u32) {
+    pub(crate) fn file_job_done(&mut self, host: u32) {
         if let Some(n) = self.files.pending.get_mut(&host) {
             *n = n.saturating_sub(1);
         }
@@ -475,6 +533,7 @@ impl Processes {
     pub(crate) fn files_done(&mut self, done: FilesDone, out: &mut Vec<PageEvent>) {
         match done {
             FilesDone::Picked { chooser, paths } => self.files_chosen(chooser, paths),
+            FilesDone::Fs(done) => self.fs_done(done, out),
             FilesDone::Read { host, message, room } => {
                 self.file_job_done(host);
                 // Ocupa su sitio mientras espere en la cola del renderer.
@@ -488,12 +547,10 @@ impl Processes {
                 match files {
                     // Una carpeta se confirma antes de darla, salvo vacia.
                     Some(f) if directory && !f.is_empty() => {
-                        out.push(PageEvent::FolderConfirm { page: top, chooser, count: f.len(), origin });
-                        if let Some(c) = self.files.choosers.get_mut(&top) {
-                            c.found = Some(f);
-                        }
+                        out.push(PageEvent::FolderConfirm { page: top, chooser, count: f.len(), origin, view: None });
+                        self.hold_chooser(top, Found::Files(f));
                     }
-                    files => self.close_chooser(top, files),
+                    files => self.close_chooser(top, files.map(Found::Files)),
                 }
             }
             FilesDone::Body { host, message, gesture, ticket, body } => {

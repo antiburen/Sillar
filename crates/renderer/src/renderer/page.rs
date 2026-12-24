@@ -390,6 +390,12 @@ impl e::ScriptServices for Services {
     fn devices(&mut self) -> bool {
         self.features & p::frame_features::DEVICES != 0
     }
+    fn file_system(&mut self) -> bool {
+        self.features & p::frame_features::DEVICES != 0
+    }
+    fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
+        super::files::fs_call(self.gl.0, self.gl.1, call)
+    }
     fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool {
         match what {
             rsm_webapi::devices::Policy::Gamepad => self.features & p::frame_features::GAMEPAD != 0,
@@ -1450,6 +1456,10 @@ impl PageEngine for Engine {
     }
     fn upload_sent(&mut self, host: &mut dyn EngineHost, id: p::RequestId, sent: u64) {
         self.page.upload_sent(&mut Bridge(host, &self.services), id, sent);
+    }
+    fn fs_answer(&mut self, host: &mut dyn EngineHost, request: u32, answer: p::FsAnswer) {
+        let answer = crate::files::fs_answer(answer);
+        self.page.fs_answer(&mut Bridge(host, &self.services), request, answer);
     }
     fn files_chosen(&mut self, host: &mut dyn EngineHost, request: u32, files: Option<Vec<p::FileInfo>>, more: bool) {
         let files = files.map(|f| {

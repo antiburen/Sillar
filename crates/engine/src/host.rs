@@ -969,6 +969,16 @@ pub trait ScriptServices {
         let _ = (multiple, directory, accept);
         None
     }
+    /// Si hay selectores de archivos y carpetas para scripts (`showOpenFilePicker` y los demas).
+    fn file_system(&mut self) -> bool {
+        false
+    }
+    /// Abre uno o recorre lo abierto; la respuesta llega con `Page::fs_answer` y el numero
+    /// devuelto. `None`: no se puede.
+    fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
+        let _ = call;
+        None
+    }
     /// Pide un trozo de archivo sin esperar: llega con `Page::file_data`. `None`: no se puede.
     fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32> {
         let _ = (file, offset, len);

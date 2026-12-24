@@ -118,6 +118,7 @@ pub fn is_control(m: &ToRenderer) -> bool {
         // del hilo lector).
         | R::FileChosen { .. }
         | R::FileData { .. }
+        | R::FsAnswer { .. }
         // El siguiente fotograma lo vuelve a pedir; las de WebGL se reenvian solas.
         | R::FrameTick { .. }
         | R::Gl { .. } => false,

@@ -26,6 +26,7 @@ pub mod csp;
 pub mod devices;
 /// Archivos elegidos por el usuario y los bytes de un `Blob`.
 pub mod files;
+pub mod fsaccess;
 #[doc(hidden)]
 pub mod gl_backend;
 /// Historial de sesion como lo ve un documento (`history` y Navigation API).

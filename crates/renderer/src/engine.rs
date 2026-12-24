@@ -453,6 +453,7 @@ pub trait PageEngine {
     fn pointer_lock_reply(&mut self, host: &mut dyn EngineHost, id: u32, result: u8) {}
     /// Lo elegido en el selector `request`, por lotes (`None`: se cerro sin elegir).
     fn files_chosen(&mut self, host: &mut dyn EngineHost, request: u32, files: Option<Vec<rsm_protocol::FileInfo>>, more: bool) {}
+    fn fs_answer(&mut self, host: &mut dyn EngineHost, request: u32, answer: rsm_protocol::FsAnswer) {}
     /// El trozo de archivo de la lectura `request`.
     fn file_data(&mut self, host: &mut dyn EngineHost, request: u32, data: Option<Vec<u8>>) {}
     fn media_menu(&mut self, host: &mut dyn EngineHost, action: MediaMenuAction) {}

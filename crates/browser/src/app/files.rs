@@ -1,9 +1,8 @@
-//! El selector de `<input type=file>` y la confirmacion antes de dar una carpeta. Las rutas no
-//! salen del proceso navegador.
+//! El selector de `<input type=file>` y de los de script (`showOpenFilePicker` y los demas). Las
+//! rutas no salen del proceso navegador.
 
 use super::*;
-use crate::dialogs::PageDialog;
-use rsm_protocol::{DialogKind, PageId};
+use rsm_protocol::PageId;
 use rsm_sys::window::dialog::{DialogOwner, FileFilter};
 
 /// Los filtros del dialogo para el atributo `accept`: lo admitido y, como en Chrome, todo.
@@ -76,23 +75,5 @@ impl App {
         if !native_chooser(owner, ask, reply) {
             self.s.procs.files_chosen(r.chooser, None);
         }
-    }
-
-    /// El dialogo del navegador antes de dar a la pagina una carpeta entera.
-    pub(super) fn folder_confirm(&mut self, w: usize, t: usize, page: PageId, chooser: u32, count: usize, origin: &str) {
-        let tab = &self.windows[w].tabs[t];
-        if tab.dialog.is_some() || tab.page != Some(page) {
-            return self.s.procs.folder_confirmed(chooser, false);
-        }
-        let doc = self.s.procs.page_doc(page);
-        let text = s::upload_folder_text(origin, false);
-        let dialog = PageDialog::new(page, 0, DialogKind::Confirm, &text, s::upload_folder_title(count), "").without_script(doc).for_folder(chooser);
-        let win = &mut self.windows[w];
-        win.tabs[t].dialog = Some(dialog);
-        if t == win.active {
-            win.blur_omnibox();
-            win.focus = Focus::Dialog;
-        }
-        win.redraw();
     }
 }
