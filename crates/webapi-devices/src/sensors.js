@@ -104,8 +104,13 @@
 
   // Pide al navegador lo que haga falta: el intervalo mas corto de quienes quieren cada flujo.
   const wanted = [0, 0, 0, 0];
+  // Lo que escucha la ventana: `devicemotion`, `deviceorientation` y `deviceorientationabsolute`.
+  const heard = [false, false, false];
   const listening = [0, 0, 0, 0];
   const update = () => {
+    listening[ACCEL] = listening[GYRO] = heard[0] ? 16 : 0;
+    listening[RELATIVE] = heard[0] || heard[1] ? 16 : 0;
+    listening[ABSOLUTE] = heard[2] ? 16 : 0;
     for (let k = 0; k < 4; k++) {
       let best = listening[k];
       const list = active[k];
@@ -372,8 +377,11 @@
     create(orientation) { return orientation ? new DeviceOrientationEvent('') : new DeviceMotionEvent(''); },
     // La pagina escucha `devicemotion` (0), `deviceorientation` (1) o `deviceorientationabsolute` (2).
     listen(what) {
-      if (what === 0) listening[ACCEL] = listening[GYRO] = listening[RELATIVE] = 16;
-      else listening[what === 1 ? RELATIVE : ABSOLUTE] = 16;
+      heard[what] = true;
+      update();
+    },
+    unlisten(what) {
+      heard[what] = false;
       update();
     },
     sensed(kind, time, values) {
@@ -387,9 +395,9 @@
         else reading(now[i], kind, values, time);
       }
       update();
-      if (listening[ACCEL] && (kind === ACCEL || kind === GYRO || kind === RELATIVE)) motion();
-      if (listening[RELATIVE] && kind === RELATIVE) orientation(false);
-      if (listening[ABSOLUTE] && kind === ABSOLUTE) orientation(true);
+      if (heard[0] && (kind === ACCEL || kind === GYRO || kind === RELATIVE)) motion();
+      if (heard[1] && kind === RELATIVE) orientation(false);
+      if (heard[2] && kind === ABSOLUTE) orientation(true);
     },
   };
 });

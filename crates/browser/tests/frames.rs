@@ -193,7 +193,16 @@ fn processes(entry: &str, env: Vec<(OsString, OsString)>) -> Processes {
         gpu: if env_is(&cfg_env, "aislado") { Default::default() } else { gpu_on() },
         popups_without_gesture: env_is(&cfg_env, "direccion"),
         service_workers: env_is(&cfg_env, "aislado").then(rsmium::host::ServiceWorkerTimeouts::default),
-        devices: if env_is(&cfg_env, "aparatos") { fake_devices() } else { Default::default() },
+        devices: if env_is(&cfg_env, "aparatos") {
+            fake_devices()
+        } else if env_is(&cfg_env, "aparatos_voz") {
+            rsm_devices::Providers { speech: Some(Arc::new(manual_voices().clone())), ..Default::default() }
+        } else if env_is(&cfg_env, "aparatos_foco") {
+            // Solo sensores: los demas de mentira son de la otra prueba.
+            rsm_devices::Providers { sensors: Some(still_sensors()), ..Default::default() }
+        } else {
+            Default::default()
+        },
         ..HostConfig::default()
     };
     Processes::new(cfg, fonts(), Arc::new(|| {}))
@@ -2304,7 +2313,7 @@ fn hostile_main() -> ! {
             referrer_policy: ReferrerPolicy::Default,
             replace: true,
             look: Default::default(),
-            allow: String::new(),
+            allow: if scenario == "aparatos_foco" { "accelerometer".into() } else { String::new() },
             allowfullscreen: false,
         });
         if scenario == "formulario" {
@@ -2641,7 +2650,7 @@ fn hostile_main() -> ! {
             _ => {}
         }
     }
-    if scenario == "aparatos" {
+    if scenario.starts_with("aparatos") {
         hostile_devices(&send, &|| chan.recv().ok(), &say, page, doc, framed);
     }
     let mut hidden_tab = false;
@@ -6630,18 +6639,28 @@ fn a_script_brings_forward_only_the_window_it_opened() {
 }
 
 /// Los aparatos de mentira de `hostile_renderers_get_no_device_the_browser_does_not_give`: una
-/// ubicacion y un mando con un boton pulsado.
-fn fakes() -> &'static (Arc<rsm_devices::location::fake::Fake>, Arc<rsm_devices::gamepad::fake::Fake>) {
-    static FAKES: OnceLock<(Arc<rsm_devices::location::fake::Fake>, Arc<rsm_devices::gamepad::fake::Fake>)> = OnceLock::new();
+/// ubicacion, un mando con un boton pulsado y unas voces que no suenan.
+fn fakes() -> &'static (Arc<rsm_devices::location::fake::Fake>, Arc<rsm_devices::gamepad::fake::Fake>, rsm_devices::speech::fake::Fake) {
+    static FAKES: OnceLock<(Arc<rsm_devices::location::fake::Fake>, Arc<rsm_devices::gamepad::fake::Fake>, rsm_devices::speech::fake::Fake)> = OnceLock::new();
     FAKES.get_or_init(Default::default)
 }
 
 fn fake_devices() -> rsm_devices::Providers {
-    let (location, pads) = fakes();
+    let (location, pads, voices) = fakes();
     pads.set(0, Some(rsm_sys::gamepad::Pad { buttons: 0x1000, ..Default::default() }));
+    rsm_devices::Providers {
+        location: Some(location.clone()),
+        gamepads: Some(pads.clone()),
+        sensors: Some(still_sensors()),
+        speech: Some(Arc::new(voices.clone())),
+    }
+}
+
+/// Un acelerometro de mentira en reposo.
+fn still_sensors() -> Arc<rsm_devices::sensors::fake::Fake> {
     let sensors = rsm_devices::sensors::fake::Fake::default();
     sensors.set(rsm_devices::sensors::Kind::Accelerometer, rsm_sys::sensors::Reading { z: 9.8, ..Default::default() });
-    rsm_devices::Providers { location: Some(location.clone()), gamepads: Some(pads.clone()), sensors: Some(Arc::new(sensors)) }
+    Arc::new(sensors)
 }
 
 /// El renderer hostil de esa prueba: pide sin mirar politica ni permiso y cuenta lo que le llega.
@@ -6657,15 +6676,20 @@ fn hostile_devices(
     let ask = |op| send(&ToBrowser::Device { page, doc, op });
     ask(DeviceOp::WatchPads {});
     ask(DeviceOp::Sense { kind: 0, interval_ms: 16 });
+    ask(DeviceOp::Speak { id: 9, text: "no".into(), voice: String::new(), lang: String::new(), rate: 1.0, pitch: 1.0, volume: 1.0 });
     ask(DeviceOp::Rumble { slot: 0, delay_ms: 0, duration_ms: 1000, strong: u16::MAX, weak: u16::MAX });
     ask(DeviceOp::Locate { id: if framed { 2 } else { 1 }, high_accuracy: false, watch: true, maximum_age_ms: 0 });
     while let Some(b) = recv() {
         match ToRenderer::decode(&b) {
             Ok(ToRenderer::Device { event, .. }) => {
-                say(format!("aparato {event:?}"));
+                say(format!("{} aparato {event:?}", if framed { "marco" } else { "pestana" }));
             }
             Ok(ToRenderer::Ping { seq }) => {
                 send(&ToBrowser::Pong { seq });
+            }
+            // Tras una pulsacion del usuario ya puede hablar.
+            Ok(ToRenderer::Input { event: InputEvent::MouseDown { .. }, .. }) => {
+                ask(DeviceOp::Speak { id: 1, text: "si".into(), voice: String::new(), lang: String::new(), rate: 1.0, pitch: 1.0, volume: 1.0 });
             }
             Ok(ToRenderer::Shutdown {}) | Err(_) => break,
             Ok(_) => {}
@@ -6675,8 +6699,8 @@ fn hostile_devices(
 }
 
 /// Un renderer comprometido pide lo que quiere: sin la politica del documento no sabe nada de los
-/// mandos (ni vibra ninguno) ni de los sensores, un marco sin la ubicacion delegada no hace preguntar y sin permiso no
-/// hay posicion ni se arranca el proveedor.
+/// mandos (ni vibra ninguno) ni de los sensores, un marco sin la ubicacion delegada no hace preguntar, sin permiso no
+/// hay posicion ni se arranca el proveedor y sin un gesto del usuario no suena nada.
 #[test]
 fn hostile_renderers_get_no_device_the_browser_does_not_give() {
     let net = net();
@@ -6691,6 +6715,10 @@ fn hostile_renderers_get_no_device_the_browser_does_not_give() {
         // El marco de otro origen no tiene la ubicacion delegada; la pestana tiene que preguntar.
         let refused = "aparato LocationFailed { id: 2, error: Policy }";
         assert!(console_has(&mut p, &mut seen, page, refused), "{:#?}", p.console(page));
+        // Nadie ha tocado la pagina: no se dice nada, pida lo que pida.
+        let silent = "aparato SpeechFailed { id: 9, error: NotAllowed }";
+        assert!(console_has(&mut p, &mut seen, page, silent), "{:#?}", p.console(page));
+        assert!(fakes().2.said().is_empty());
         let tokens = |s: &Seen| {
             s.events
                 .iter()
@@ -6753,4 +6781,67 @@ onload = () => top.postMessage(location.search.slice(1) + ' ' + document.activeE
     let mut got: Vec<&str> = seen.title().split(';').filter(|e| !e.is_empty()).collect();
     got.sort_unstable();
     assert_eq!(got, ["aislado BODY", "ajeno BODY", "escrito INPUT", "nieto BODY", "propio INPUT"]);
+}
+
+/// Un marco ajeno con el acelerometro delegado no lee mientras el teclado esta en otro documento (ni
+/// la pestana mientras lo tiene el): lo decide el navegador, pida lo que pida el renderer.
+#[test]
+fn a_foreign_frame_reads_sensors_only_while_it_has_the_keyboard() {
+    let (mut p, page, ..) = hostile("aparatos_foco");
+    let mut seen = Seen::default();
+    let count = |p: &Processes, what: &str| p.console(page).iter().filter(|l| l.contains(what)).count();
+    let (top, frame) = ("pestana aparato Sensed", "marco aparato Sensed");
+    assert!(console_has(&mut p, &mut seen, page, top), "{:#?}", p.console(page));
+    assert!(console_has(&mut p, &mut seen, page, "marco aparato LocationFailed"), "{:#?}", p.console(page));
+    // Solo da tiempo a que llegue lo que no debe llegar.
+    pump_progress(&mut p, &mut seen, page, Duration::from_secs(2), |_, _| false);
+    assert_eq!(count(&p, frame), 0, "{:#?}", p.console(page));
+    let before = count(&p, top);
+    click(&mut p, page, 50, 50);
+    assert!(console_has(&mut p, &mut seen, page, frame), "{:#?}", p.console(page));
+    pump_progress(&mut p, &mut seen, page, Duration::from_secs(1), |_, _| false);
+    assert_eq!(count(&p, top), before, "{:#?}", p.console(page));
+    click(&mut p, page, 300, 300);
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(30), |p, _| count(p, top) > before), "{:#?}", p.console(page));
+}
+
+/// Voces de mentira que solo dicen lo que la prueba les mande.
+fn manual_voices() -> &'static rsm_devices::speech::fake::Fake {
+    static VOICES: OnceLock<rsm_devices::speech::fake::Fake> = OnceLock::new();
+    VOICES.get_or_init(rsm_devices::speech::fake::Fake::manual)
+}
+
+/// La pestana que habla ensena el altavoz, y silenciarla calla tambien la voz, que no pasa por el
+/// mezclador: lo hace el navegador.
+#[test]
+fn a_tab_that_speaks_shows_it_and_muting_it_silences_the_voice() {
+    use rsm_devices::speech::Event;
+    let (mut p, page, ..) = hostile("aparatos_voz");
+    let mut seen = Seen::default();
+    let voices = manual_voices();
+    let refused = "pestana aparato SpeechFailed { id: 9, error: NotAllowed }";
+    assert!(console_has(&mut p, &mut seen, page, refused), "{:#?}", p.console(page));
+    let audible = |s: &Seen| {
+        s.events.iter().rev().find_map(|e| match e {
+            PageEvent::Audible { audible, .. } => Some(*audible),
+            _ => None,
+        })
+    };
+    let wait = Duration::from_secs(30);
+    assert_eq!(audible(&seen), None);
+    click(&mut p, page, 300, 300);
+    assert!(pump_progress(&mut p, &mut seen, page, wait, |_, s| audible(s) == Some(true)), "{:?}", seen.events);
+    assert!(!voices.said()[0].state().muted);
+    p.set_tab_muted(page, true);
+    assert!(voices.said()[0].state().muted);
+    p.set_tab_muted(page, false);
+    assert!(!voices.said()[0].state().muted);
+    // La que empieza con la pestana silenciada ya sale callada.
+    p.set_tab_muted(page, true);
+    click(&mut p, page, 300, 300);
+    voices.said()[0].report(Event::End);
+    assert!(pump_progress(&mut p, &mut seen, page, wait, |_, _| voices.said().len() == 2), "{:#?}", p.console(page));
+    assert!(voices.said()[1].state().muted);
+    voices.said()[1].report(Event::End);
+    assert!(pump_progress(&mut p, &mut seen, page, wait, |_, s| audible(s) == Some(false)), "{:?}", seen.events);
 }

@@ -10,6 +10,10 @@ pub(crate) fn to_browser(op: w::DeviceOp) -> p::DeviceOp {
         w::DeviceOp::StopLocating { id } => p::DeviceOp::StopLocating { id },
         w::DeviceOp::WatchPads {} => p::DeviceOp::WatchPads {},
         w::DeviceOp::Sense { kind, interval_ms } => p::DeviceOp::Sense { kind, interval_ms },
+        w::DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume } => p::DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume },
+        w::DeviceOp::CancelSpeech {} => p::DeviceOp::CancelSpeech {},
+        w::DeviceOp::PauseSpeech { paused } => p::DeviceOp::PauseSpeech { paused },
+        w::DeviceOp::ListVoices {} => p::DeviceOp::ListVoices {},
         w::DeviceOp::Rumble { slot, delay_ms, duration_ms, strong, weak } => p::DeviceOp::Rumble { slot, delay_ms, duration_ms, strong, weak },
     }
 }
@@ -40,6 +44,34 @@ pub(crate) fn to_page(ev: p::DeviceEvent) -> w::DeviceEvent {
             },
         },
         p::DeviceEvent::Sensed { kind, available, x, y, z, w } => w::DeviceEvent::Sensed { kind, available, x, y, z, w },
+        p::DeviceEvent::Voices { voices } => {
+            w::DeviceEvent::Voices { voices: voices.into_iter().map(|v| w::VoiceInfo { name: v.name, lang: v.lang, default: v.default }).collect() }
+        }
+        p::DeviceEvent::Spoke { id, mark, index, length } => w::DeviceEvent::Spoke {
+            id,
+            mark: match mark {
+                p::SpeechMark::Start => w::SpeechMark::Start,
+                p::SpeechMark::Word => w::SpeechMark::Word,
+                p::SpeechMark::Sentence => w::SpeechMark::Sentence,
+                p::SpeechMark::End => w::SpeechMark::End,
+                p::SpeechMark::Pause => w::SpeechMark::Pause,
+                p::SpeechMark::Resume => w::SpeechMark::Resume,
+            },
+            index,
+            length,
+        },
+        p::DeviceEvent::SpeechFailed { id, error } => w::DeviceEvent::SpeechFailed {
+            id,
+            error: match error {
+                p::SpeechError::NotAllowed => w::SpeechError::NotAllowed,
+                p::SpeechError::Canceled => w::SpeechError::Canceled,
+                p::SpeechError::Interrupted => w::SpeechError::Interrupted,
+                p::SpeechError::VoiceUnavailable => w::SpeechError::VoiceUnavailable,
+                p::SpeechError::LanguageUnavailable => w::SpeechError::LanguageUnavailable,
+                p::SpeechError::TextTooLong => w::SpeechError::TextTooLong,
+                p::SpeechError::SynthesisFailed => w::SpeechError::SynthesisFailed,
+            },
+        },
         p::DeviceEvent::Pads { pads } => w::DeviceEvent::Pads {
             pads: pads
                 .into_iter()

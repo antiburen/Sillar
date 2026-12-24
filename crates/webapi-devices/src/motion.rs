@@ -130,6 +130,21 @@ pub(crate) fn create(cx: &Rc<Cx>, rt: &mut Runtime, name: &str) -> Res<Option<Va
     Ok(Some(ev))
 }
 
+/// Que ya nadie escucha en la ventana, de lo que se habia pedido.
+pub(crate) fn relisten(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    let api = cx.misc(rt, SENSORS.misc);
+    if api.is_undefined() {
+        return Ok(());
+    }
+    let f = get(cx, rt, api, "unlisten")?;
+    for (what, ty) in ["devicemotion", "deviceorientation", "deviceorientationabsolute"].into_iter().enumerate() {
+        if !rsm_webapi_core::events::window_listens(cx, ty) {
+            call(cx, rt, f, Value::UNDEFINED, &[Value::number(what as f64)])?;
+        }
+    }
+    Ok(())
+}
+
 /// La pagina escucha en la ventana a `ty`.
 pub(crate) fn listen(cx: &Rc<Cx>, rt: &mut Runtime, ty: &str) -> Res<()> {
     let (what, kind) = match ty {

@@ -53,6 +53,8 @@ pub struct Areas {
     pub permissions_register: Register,
     /// La pagina escucha en la ventana a un sensor de movimiento u orientacion.
     pub device_listen: fn(&Cx, &mut Runtime, &str) -> Res<()>,
+    /// La ventana perdio oyentes, quiza el ultimo de movimiento u orientacion.
+    pub device_unlisten: fn(&Cx),
     /// `document.createEvent` de un suceso de un aparato; `None`, no existe aqui.
     pub device_event: fn(&Cx, &mut Runtime, &str) -> Res<Option<Value>>,
     /// `navigator.credentials` y `PublicKeyCredential`, si el integrador ofrece claves de acceso.
@@ -288,6 +290,7 @@ static SIN_AREAS: Areas = Areas {
     uadata_register: |_, _, _| Ok(()),
     permissions_register: |_, _, _| Ok(()),
     device_listen: |_, _, _| Ok(()),
+    device_unlisten: |_| {},
     device_event: |_, _, _| Ok(None),
     credentials_register: |_, _, _| Ok(()),
     capture_register: |_, _, _| Ok(()),

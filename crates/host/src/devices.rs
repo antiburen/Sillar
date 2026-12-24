@@ -10,6 +10,7 @@ use rsm_devices::Report;
 use rsm_devices::gamepad::{Gamepads, Order};
 use rsm_devices::location::{self, Location};
 use rsm_devices::sensors::Sensing;
+use rsm_devices::speech::{Speaking, Utterance};
 use rsm_net::permissions_policy::Feature;
 use rsm_protocol::devices::{DeviceEvent, DeviceOp, LocationError};
 use rsm_protocol::{DocumentId, PageId, RequestId, ToRenderer};
@@ -20,6 +21,15 @@ impl Processes {
     /// La pestana de `page` se ve (y su documento no esta congelado).
     fn seen(&self, page: PageId) -> bool {
         self.pages.get(&page).is_some_and(|p| p.frozen == Frozen::No) && self.pages.get(&self.top_of(page)).is_some_and(|t| t.visible)
+    }
+
+    /// Quien recibe lecturas de los sensores: a la vista y, como pide la API de sensores ("focus and
+    /// origin check"), solo si el documento con el teclado es de su origen, para que un marco ajeno
+    /// no deduzca lo que se teclea en otro.
+    fn reads_sensors(&self, page: PageId) -> bool {
+        let focus = self.focus_page(self.top_of(page));
+        let origin = |p| self.pages.get(&p).and_then(|p| p.ctx.as_ref()).map(|c| &c.origin);
+        self.seen(page) && (focus == page || origin(page).zip(origin(focus)).is_some_and(|(a, b)| a.same_origin(b)))
     }
 
     /// Lo que se comprueba antes de preguntar. Da el origen de la pestana, que es el del permiso.
@@ -73,11 +83,35 @@ impl Processes {
         f(&mut sensing, self);
         let inbox = self.inbox.clone();
         let report = move |kind, generation, said| inbox.push(HostMsg::Device(Report::Sensed { kind, generation, said }));
-        sensing.update(&|page| self.seen(page), self.cfg.devices.sensors.as_ref(), report);
+        sensing.update(&|page| self.reads_sensors(page), self.cfg.devices.sensors.as_ref(), report);
         for (host, page, doc, event) in sensing.take_out() {
             self.device_tell(host, page, doc, event);
         }
         self.devices.sensing = sensing;
+    }
+
+    /// Cambia la cola de frases, empieza la siguiente si toca, calla las de las pestanas
+    /// silenciadas, manda lo que haya y pone o quita el altavoz de la pestana que habla.
+    fn speaking_apply(&mut self, f: impl FnOnce(&mut Speaking)) {
+        let Some(speech) = self.cfg.devices.speech.clone() else { return };
+        let mut speaking = std::mem::take(&mut self.devices.speaking);
+        f(&mut speaking);
+        let inbox = self.inbox.clone();
+        let muted = |page| self.tab_frames_muted(self.top_of(page)).is_some_and(|(muted, _)| muted);
+        speaking.update(&speech, &muted, move |said| inbox.push(HostMsg::Device(Report::Speech(said))));
+        for (host, page, doc, event) in speaking.take_out() {
+            self.device_tell(host, page, doc, event);
+        }
+        if let Some((was, now)) = speaking.sounding_changed() {
+            let mut out = std::mem::take(&mut self.deferred);
+            for (page, sounds) in [(was, false), (now, true)] {
+                if let Some(page) = page {
+                    self.page_speaking(page, sounds, &mut out);
+                }
+            }
+            self.deferred = out;
+        }
+        self.devices.speaking = speaking;
     }
 
     /// Deja a los documentos cuyo proceso y pagina (o la pestana de esta) cumplan `keep`.
@@ -91,6 +125,13 @@ impl Processes {
         if !self.devices.sensing.is_empty() {
             self.sensing_apply(|g, p| g.retain(|host, asking| keep(host, asking) && keep(host, p.top_of(asking))));
         }
+        if !self.devices.speaking.is_empty() {
+            // Se habla tambien con la pestana oculta, como Chrome: solo calla el documento que se va.
+            let mut speaking = std::mem::take(&mut self.devices.speaking);
+            speaking.retain(|host, asking| keep(host, asking) && keep(host, self.top_of(asking)));
+            self.devices.speaking = speaking;
+            self.speaking_apply(|_| {});
+        }
     }
 
     /// El documento de `page` cambia o desaparece (tambien si es la pestana de quien pidio).
@@ -102,7 +143,7 @@ impl Processes {
         self.devices_retain(|asking, _| asking != host);
     }
 
-    /// Algo cambio en lo que se ve.
+    /// Algo cambio en lo que se ve o en quien tiene el teclado.
     pub(crate) fn devices_update(&mut self) {
         if !self.devices.location.is_empty() {
             self.location_apply(|_, _| {});
@@ -113,6 +154,9 @@ impl Processes {
         if !self.devices.sensing.is_empty() {
             self.sensing_apply(|_, _| {});
         }
+        if !self.devices.speaking.is_empty() {
+            self.speaking_apply(|_| {});
+        }
     }
 
     /// Un hilo de los aparatos dice algo.
@@ -121,6 +165,7 @@ impl Processes {
             Report::Location { generation, result } => self.location_apply(|l, p| l.report(generation, result, &|page| p.seen(page))),
             Report::Pads { generation, snapshot } => self.gamepads_apply(|g, _| g.sample(generation, snapshot)),
             Report::Sensed { kind, generation, said } => self.sensing_apply(|s, _| s.sample(kind, generation, said)),
+            Report::Speech(said) => self.speaking_apply(|s| s.said(said)),
         }
     }
 
@@ -152,6 +197,17 @@ impl Processes {
         match op {
             DeviceOp::WatchPads {} => self.gamepads_watch(host, page, doc),
             DeviceOp::Sense { kind, interval_ms } => self.sensor_wanted(host, page, doc, kind, interval_ms),
+            DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume } => {
+                // Como Chrome, solo habla quien el usuario ha tocado.
+                let touched = self.pages.get(&page).is_some_and(|p| p.activated == Some(doc));
+                let within = |v: f64, low: f32, high: f32| if v.is_finite() { (v as f32).clamp(low, high) } else { 1.0 };
+                let utterance =
+                    Utterance { text, voice, lang, rate: within(rate, 0.1, 10.0), pitch: within(pitch, 0.0, 2.0), volume: within(volume, 0.0, 1.0) };
+                self.speaking_apply(|s| s.speak(host, page, doc, id, utterance, touched));
+            }
+            DeviceOp::CancelSpeech {} => self.speaking_apply(|s| s.cancel(page, doc)),
+            DeviceOp::PauseSpeech { paused } => self.speaking_apply(|s| s.pause(page, doc, paused)),
+            DeviceOp::ListVoices {} => self.speaking_apply(|s| s.list(host, page, doc)),
             DeviceOp::Rumble { slot, delay_ms, duration_ms, strong, weak } => {
                 let order = Order { slot: usize::from(slot), delay_ms, duration_ms, strong, weak };
                 self.gamepads_apply(|g, p| g.rumble(page, doc, order, &|page| p.seen(page)));

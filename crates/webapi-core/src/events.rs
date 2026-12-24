@@ -799,6 +799,7 @@ pub fn erase_listeners(cx: &Cx, rt: &mut Runtime) -> Res<()> {
             }
         }
     }
+    unwatch_devices(cx, 0);
     // Las propiedades `on...` dejan de leerse.
     for n in handlers {
         let v = match n {
@@ -818,6 +819,8 @@ pub(crate) fn remove_listener_id(cx: &Cx, key: u64, id: u64) {
     {
         list[i].removed.set(true);
         list.remove(i);
+        drop(s);
+        unwatch_devices(cx, key);
     }
 }
 
@@ -1617,7 +1620,22 @@ fn remove_handler_listener(cx: &Cx, key: u64, ty: &str) {
     {
         list[i].removed.set(true);
         list.remove(i);
+        drop(s);
+        unwatch_devices(cx, key);
     }
+}
+
+/// Se quitaron oyentes de `key`: los de la ventana pueden ser lo que tenia un sensor abierto.
+fn unwatch_devices(cx: &Cx, key: u64) {
+    if key == 0 && cx.host().devices() {
+        (crate::areas::areas().device_unlisten)(cx);
+    }
+}
+
+/// La ventana tiene algun oyente de `ty`.
+#[doc(hidden)] // para rsm-webapi-devices
+pub fn window_listens(cx: &Cx, ty: &str) -> bool {
+    cx.s.borrow().listeners.get(&0).is_some_and(|v| v.iter().any(|l| *l.ty == *ty))
 }
 fn key_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u64> {
     match listener_key(cx, rt, v) {

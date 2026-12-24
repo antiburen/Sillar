@@ -6,13 +6,19 @@ use rsm_devices::Providers;
 
 pub(crate) fn providers(test: bool) -> Providers {
     if !test {
-        return Providers { location: rsm_sys::location::system(), gamepads: rsm_sys::gamepad::system(), sensors: rsm_sys::sensors::system() };
+        return Providers {
+            location: rsm_sys::location::system(),
+            gamepads: rsm_sys::gamepad::system(),
+            sensors: rsm_sys::sensors::system(),
+            speech: rsm_sys::speech::system(),
+        };
     }
     #[cfg(feature = "pruebas")]
     return Providers {
         location: Some(std::sync::Arc::new(rsm_devices::location::fake::Fake::default())),
         gamepads: Some(fake_pads()),
         sensors: Some(std::sync::Arc::new(fake_sensors())),
+        speech: Some(std::sync::Arc::new(rsm_devices::speech::fake::Fake::default())),
     };
     #[cfg(not(feature = "pruebas"))]
     Providers::default()

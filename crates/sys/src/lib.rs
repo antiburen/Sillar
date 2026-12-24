@@ -13,6 +13,7 @@ pub mod replace;
 pub mod sandbox;
 pub mod scratch;
 pub mod sensors;
+pub mod speech;
 pub mod system;
 pub mod time;
 pub mod tls;

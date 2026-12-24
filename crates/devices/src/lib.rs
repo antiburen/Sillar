@@ -7,6 +7,7 @@
 pub mod gamepad;
 pub mod location;
 pub mod sensors;
+pub mod speech;
 
 use std::sync::Arc;
 
@@ -16,12 +17,13 @@ pub struct Providers {
     pub location: Option<Arc<dyn rsm_sys::location::Provider>>,
     pub gamepads: Option<Arc<dyn rsm_sys::gamepad::Pads>>,
     pub sensors: Option<Arc<dyn rsm_sys::sensors::Sensors>>,
+    pub speech: Option<Arc<dyn rsm_sys::speech::Speech>>,
 }
 
 impl Providers {
     /// Hay algun dispositivo que ofrecer a las paginas.
     pub fn any(&self) -> bool {
-        self.location.is_some() || self.gamepads.is_some() || self.sensors.is_some()
+        self.location.is_some() || self.gamepads.is_some() || self.sensors.is_some() || self.speech.is_some()
     }
 }
 
@@ -31,6 +33,7 @@ pub enum Report {
     Location { generation: u64, result: Result<rsm_sys::location::Fix, rsm_sys::location::Failure> },
     Pads { generation: u64, snapshot: gamepad::Snapshot },
     Sensed { kind: u8, generation: u64, said: sensors::Said },
+    Speech(speech::Said),
 }
 
 /// Lo que el navegador lleva de los dispositivos.
@@ -39,4 +42,5 @@ pub struct Devices {
     pub location: location::Location,
     pub gamepads: gamepad::Gamepads,
     pub sensing: sensors::Sensing,
+    pub speaking: speech::Speaking,
 }

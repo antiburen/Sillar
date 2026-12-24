@@ -50,6 +50,43 @@ Con XInput (`rsm-sys`, `gamepad`); `rsm_devices::gamepad` decide quien sabe de e
 Con mandos de mentira (`rsm_devices::gamepad::fake`, orden `mando` del modo de prueba). Sin probar con un mando
 de verdad.
 
+## Lectura en voz alta (`speechSynthesis`)
+Con SAPI y las voces "OneCore" instaladas en Windows (`rsm-sys`, `speech`); ningun servicio de terceros. La cola
+de todos los documentos la lleva el navegador (`rsm_devices::speech`) y suena una frase cada vez.
+
+### Soportado
+- `speechSynthesis` (`speak`, `cancel`, `pause`, `resume`, `getVoices`, `voiceschanged`, `speaking`, `pending`,
+  `paused`), `SpeechSynthesisUtterance` (voz, idioma, velocidad, tono, volumen), `SpeechSynthesisVoice`,
+  `SpeechSynthesisEvent` (`start`, `boundary` de palabra y frase, `end`, `pause`, `resume`) y
+  `SpeechSynthesisErrorEvent`.
+- Como Chrome: solo habla un documento que el usuario ha tocado (`not-allowed` si no), tambien en contextos
+  inseguros, y sigue con la pestana oculta. Al irse el documento, calla.
+- Frases de 32.767 unidades como mucho y 256 sin acabar por documento; el renderer lo mira antes de mandar nada
+  (y el navegador otra vez), y de las pausas y cancelaciones seguidas de una tarea manda una.
+- La pestana ensena el altavoz mientras habla (en pausa no) y silenciarla calla su voz: sigue a volumen cero,
+  con sus sucesos. No cuenta para las teclas multimedia.
+- La lista de voces son las locales del equipo, con la de siempre la primera. Si no se pudo leer (o esta vacia),
+  `getVoices` la vuelve a pedir.
+- Una frase acaba siempre: si el hilo de la voz no arranca o muere, `synthesis-failed`.
+
+### Entre documentos
+Como en Chrome, una frase en pausa retiene la cola: las de los demas esperan. A diferencia de Chrome, donde
+`pause`, `resume` y `cancel` de cualquier pagina mandan sobre lo que suene, aqui cada documento solo manda en lo
+suyo, con una excepcion: `cancel` de otro documento quita la frase en pausa (y lo demas de quien la pauso).
+
+### Diferencias con Chrome
+- En una pestana silenciada Chrome descarta `speak` sin avisar y no calla lo que ya sonaba.
+
+### No soportado
+- El reconocimiento de voz (`SpeechRecognition`).
+- Las voces de red que Chrome anade (las de Google): no se envia texto a nadie.
+- El suceso `mark` (SSML): el texto se lee tal cual.
+- En el documento en blanco de un marco no se habla.
+
+### Pruebas
+Con voces de mentira (`rsm_devices::speech::fake`): ninguna prueba suena. De `rsm-sys` solo se comprueba la
+disposicion de las interfaces contra las cabeceras del SDK. Sin probar con las voces de verdad.
+
 ## Movimiento y orientacion (`DeviceMotionEvent`, `DeviceOrientationEvent`, `Sensor`)
 Con `Windows.Devices.Sensors` (`rsm-sys`, `sensors`); `rsm_devices::sensors` decide quien lee que y lo redondea
 antes de que salga del navegador.
@@ -61,6 +98,11 @@ antes de que salga del navegador.
 - Solo en contextos seguros, con la politica `accelerometer`, `gyroscope` y `magnetometer` (por omision, el propio
   origen), sin aviso, como Chrome.
 - Como mucho 60 lecturas por segundo, redondeadas (0,1 m/s^2; 0,1 grados), y solo con la pagina a la vista.
+- Solo lee el documento que tiene el teclado y los de su mismo origen en la pestana (la comprobacion de foco y
+  origen de Generic Sensor, aplicada tambien a los sucesos), para que un marco ajeno no deduzca lo que se teclea.
+  La especificacion de los sucesos no la pide: un marco de otro origen no recibe nada hasta que tiene el teclado.
+  Diferencia sin comprobar: no se ha visto si Chrome la aplica a `devicemotion` y `deviceorientation`.
+- Quitar el ultimo oyente de la ventana suelta el sensor.
 - En un equipo sin el sensor: un suceso con todo nulo, o el error `NotReadableError` en `Sensor`, como Chrome.
 
 ### No soportado

@@ -965,6 +965,8 @@ impl Processes {
         self.sockets.close_page(page);
         self.media.forget_page(page);
         self.tick_capture();
+        // Si tenia el teclado, vuelve a la pestana.
+        self.devices_update();
         let _ = self.send(p.host, ToRenderer::ClosePage { page });
         let empty = if let Some(h) = self.hosts.get_mut(&p.host) {
             h.pages.retain(|&x| x != page);
@@ -1289,6 +1291,7 @@ impl Processes {
         }
         self.page_address_changed(page);
         self.set_agent(page, doc);
+        self.devices_update();
         if let Some(p) = self.pages.get_mut(&page)
             && let Some(ctx) = &p.ctx
             && !pdf

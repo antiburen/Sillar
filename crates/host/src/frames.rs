@@ -171,6 +171,8 @@ pub(crate) struct Node {
     told_focus: Option<(DocumentId, FocusAt)>,
     /// Esta sonando.
     pub(crate) audible: bool,
+    /// Esta hablando (`speechSynthesis`).
+    speaking: bool,
 }
 
 impl Node {
@@ -539,9 +541,10 @@ impl Processes {
     fn leave(&mut self, page: PageId) {
         self.ports.forget(page);
         self.page_clients_gone(page);
-        if self.is_frame_page(page) && self.pages.get(&page).is_some_and(|p| p.tree.audible) {
+        if self.is_frame_page(page) && self.pages.get(&page).is_some_and(|p| p.tree.audible || p.tree.speaking) {
             let mut deferred = std::mem::take(&mut self.deferred);
             self.page_audible(page, false, &mut deferred);
+            self.page_speaking(page, false, &mut deferred);
             self.deferred = deferred;
         }
     }
@@ -1091,6 +1094,7 @@ impl Processes {
         p.ctx = Some(ctx);
         p.tree.forms.new_document();
         p.tree.forms.no_store = crate::frame_forms::no_store(headers);
+        self.devices_update();
         let agent = self.agent_for(top, page);
         self.set_agent(page, agent);
         let decided = self.page_permissions(page);
@@ -1597,24 +1601,35 @@ impl Processes {
 
     /// Una pagina empezo a sonar o callo: quien suena, para el usuario, es la pestana.
     pub(crate) fn page_audible(&mut self, page: PageId, audible: bool, out: &mut Vec<PageEvent>) {
-        let top = self.top_of(page);
-        let was = self.tab_audible(top);
-        if let Some(p) = self.pages.get_mut(&page) {
-            p.tree.audible = audible;
-            let host = p.host;
-            self.update_priority(host);
+        if self.page_sound(page, |n| n.audible = audible, out) {
+            self.tab_sounded(self.top_of(page));
         }
-        let is = self.tab_audible(top);
-        if was != is {
-            if is {
-                self.tab_sounded(top);
-            }
-            out.push(PageEvent::Audible { page: top, audible: is });
+        if let Some(host) = self.pages.get(&page).map(|p| p.host) {
+            self.update_priority(host);
         }
     }
 
+    /// Lo mismo cuando habla (`speechSynthesis`), que no cuenta para las teclas multimedia.
+    pub(crate) fn page_speaking(&mut self, page: PageId, speaking: bool, out: &mut Vec<PageEvent>) {
+        self.page_sound(page, |n| n.speaking = speaking, out);
+    }
+
+    /// Cambia lo que suena en `page` y avisa si cambia la pestana. `true`, ha empezado a sonar.
+    fn page_sound(&mut self, page: PageId, set: impl FnOnce(&mut Node), out: &mut Vec<PageEvent>) -> bool {
+        let top = self.top_of(page);
+        let was = self.tab_audible(top);
+        if let Some(p) = self.pages.get_mut(&page) {
+            set(&mut p.tree);
+        }
+        let is = self.tab_audible(top);
+        if was != is {
+            out.push(PageEvent::Audible { page: top, audible: is });
+        }
+        is && !was
+    }
+
     fn tab_audible(&self, top: PageId) -> bool {
-        let sounds = |p: PageId| self.pages.get(&p).is_some_and(|p| p.tree.audible);
+        let sounds = |p: PageId| self.pages.get(&p).is_some_and(|p| p.tree.audible || p.tree.speaking);
         sounds(top) || self.frames.values().filter(|f| f.top == top).filter_map(|f| f.page).any(sounds)
     }
 
@@ -1633,6 +1648,8 @@ impl Processes {
         for p in self.frames.values().filter(|f| f.top == top).filter_map(|f| f.page) {
             self.media.set_page_muted(p, muted);
         }
+        // La voz la lleva el navegador, no el mezclador.
+        self.devices_update();
     }
 
     /// Pantalla, area de trabajo y ventana de una pestana, en pixeles fisicos de pantalla: van a

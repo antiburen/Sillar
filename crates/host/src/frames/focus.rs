@@ -110,6 +110,8 @@ impl Processes {
         }
         self.sync_focus(top);
         self.sw_focus(top);
+        // Quien lee los sensores depende de quien tiene el teclado.
+        self.devices_update();
         if to != top {
             out.push(PageEvent::TextInput { page: top, editable: false, caret: Rect::default() });
         }

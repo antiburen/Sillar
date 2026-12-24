@@ -37,6 +37,37 @@ pub struct PadState {
     pub right_y: i32,
 }
 
+/// Una voz instalada.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VoiceInfo {
+    pub name: String,
+    pub lang: String,
+    pub default: bool,
+}
+
+/// Por donde va una frase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeechMark {
+    Start,
+    Word,
+    Sentence,
+    End,
+    Pause,
+    Resume,
+}
+
+/// Por que no se dijo (o no se acabo de decir) una frase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeechError {
+    NotAllowed,
+    Canceled,
+    Interrupted,
+    VoiceUnavailable,
+    LanguageUnavailable,
+    TextTooLong,
+    SynthesisFailed,
+}
+
 /// Lo que la politica de permisos de un documento le deja usar de los dispositivos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Policy {
@@ -47,7 +78,7 @@ pub enum Policy {
 }
 
 /// `id` lo elige la API web, unico en su documento.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum DeviceOp {
     /// Una posicion (`watch` falso) o todas hasta `StopLocating`. Vale una ya conocida de hace
     /// `maximum_age_ms` como mucho.
@@ -75,6 +106,21 @@ pub enum DeviceOp {
         kind: u8,
         interval_ms: u32,
     },
+    /// Decir una frase; `voice` y `lang` pueden ir vacios.
+    Speak {
+        id: u32,
+        text: String,
+        voice: String,
+        lang: String,
+        rate: f64,
+        pitch: f64,
+        volume: f64,
+    },
+    CancelSpeech {},
+    PauseSpeech {
+        paused: bool,
+    },
+    ListVoices {},
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,5 +149,19 @@ pub enum DeviceEvent {
         y: f64,
         z: f64,
         w: f64,
+    },
+    Voices {
+        voices: Vec<VoiceInfo>,
+    },
+    /// La frase `id` va por aqui; las posiciones son unidades UTF-16 de su texto.
+    Spoke {
+        id: u32,
+        mark: SpeechMark,
+        index: u32,
+        length: u32,
+    },
+    SpeechFailed {
+        id: u32,
+        error: SpeechError,
     },
 }

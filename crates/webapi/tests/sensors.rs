@@ -57,6 +57,30 @@ fn sensors_are_only_for_secure_contexts_of_an_embedder_with_devices() {
 }
 
 #[test]
+fn removing_the_last_listener_lets_the_sensors_go() {
+    let (mut w, sh) = page();
+    let run = |w: &mut Window, script: &str| {
+        js(w, script);
+        w.run_tasks(100);
+        take(&sh)
+    };
+    let both = [sense(0, 16), sense(1, 16), sense(3, 16)];
+    assert_eq!(run(&mut w, "self.a = () => {}; self.b = () => {}; addEventListener('devicemotion', a); addEventListener('deviceorientation', b)"), both);
+    // El de orientacion lo siguen queriendo.
+    assert_eq!(run(&mut w, "removeEventListener('devicemotion', a)"), [sense(0, 0), sense(1, 0)]);
+    assert!(run(&mut w, "addEventListener('deviceorientation', a); removeEventListener('deviceorientation', a)").is_empty());
+    assert_eq!(run(&mut w, "ondevicemotion = a"), [sense(0, 16), sense(1, 16)]);
+    assert_eq!(run(&mut w, "ondevicemotion = null"), [sense(0, 0), sense(1, 0)]);
+    assert_eq!(run(&mut w, "removeEventListener('deviceorientation', b)"), [sense(3, 0)]);
+    // Con `signal` y con `once`.
+    assert_eq!(run(&mut w, "const c = new AbortController(); addEventListener('devicemotion', a, { signal: c.signal })"), both);
+    assert_eq!(run(&mut w, "c.abort()"), [sense(0, 0), sense(1, 0), sense(3, 0)]);
+    assert_eq!(run(&mut w, "addEventListener('deviceorientationabsolute', () => log.push('una'), { once: true })"), [sense(2, 16)]);
+    read(&mut w, 2, Some([0.0, 0.0, 0.0, 1.0]));
+    assert_eq!((log(&mut w), take(&sh)), ("una".into(), vec![sense(2, 0)]));
+}
+
+#[test]
 fn the_interfaces_have_the_shape_of_chrome() {
     let (mut w, _) = page();
     let script = "const members = C => Object.getOwnPropertyNames(C.prototype).filter(n => n !== 'constructor').sort().join(' ');

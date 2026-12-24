@@ -1856,6 +1856,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     uadata_register: crate::uadata::register,
     permissions_register: crate::permissions::register,
     device_listen: rsm_webapi_devices::listen,
+    device_unlisten: rsm_webapi_devices::unlisten,
     device_event: rsm_webapi_devices::create_event,
     credentials_register: rsm_webapi_credentials::register,
     capture_register: rsm_webapi_capture::register,

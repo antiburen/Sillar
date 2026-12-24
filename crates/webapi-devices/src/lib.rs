@@ -14,6 +14,7 @@
 mod location;
 mod motion;
 mod pads;
+mod speech;
 
 use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::{call, get};
@@ -34,6 +35,13 @@ struct State {
     queued: bool,
     /// Peticiones sin acabar: el documento no se congela.
     busy: bool,
+    /// Frases sin acabar: tampoco.
+    speaking: bool,
+    /// Se pidio la lista de voces y no ha llegado.
+    listing: bool,
+    used_synthesis: bool,
+    /// Hay una tarea que mira que sensores siguen teniendo quien escuche.
+    relisten: bool,
     /// Lo ultimo que se supo de cada puesto de mando.
     pads: [Option<PadState>; 4],
     /// Cuando dijo `getGamepads` por ultima vez que los quiere.
@@ -53,7 +61,7 @@ fn with<R>(cx: &Cx, f: impl FnOnce(&mut State) -> R) -> R {
 /// Tiene peticiones sin acabar (la cache de ida y vuelta no lo guarda).
 #[doc(hidden)]
 pub fn busy(cx: &Cx) -> bool {
-    with(cx, |s| s.busy)
+    with(cx, |s| s.busy || s.speaking)
 }
 
 /// Los nombres globales y lo que se cuelga de `Navigator`, en las ventanas cuyo integrador da
@@ -65,13 +73,33 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     }
     location::install(cx, rt)?;
     pads::install(cx, rt)?;
-    motion::install(cx, rt)
+    motion::install(cx, rt)?;
+    speech::install(cx, rt)
 }
 
 /// La pagina escucha en la ventana a `ty` (`devicemotion` o `deviceorientation*`).
 #[doc(hidden)]
 pub fn listen(cx: &Cx, rt: &mut Runtime, ty: &str) -> Res<()> {
     motion::listen(&cx.self_rc(), rt, ty)
+}
+
+/// La ventana perdio oyentes: en una tarea (quitar y volver a poner no cambia nada), se sueltan
+/// los sensores que ya nadie escucha.
+#[doc(hidden)]
+pub fn unlisten(cx: &Cx) {
+    if cx.page.borrow().ev.tasks.len() >= rsm_webapi_core::limits::MAX_TASKS || with(cx, |s| std::mem::replace(&mut s.relisten, true)) {
+        return;
+    }
+    rsm_webapi_core::eventloop::queue_task(
+        cx,
+        Box::new(|cx, rt| {
+            with(cx, |s| s.relisten = false);
+            match cx.me.borrow().upgrade() {
+                Some(cx) => motion::relisten(&cx, rt),
+                None => Ok(()),
+            }
+        }),
+    );
 }
 
 /// `document.createEvent` de los sucesos de movimiento y orientacion.
@@ -222,6 +250,7 @@ fn drain_inner(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                 Some(cx) => motion::deliver(&cx, rt, kind, available.then_some([x, y, z, w])),
                 None => Ok(()),
             },
+            ev @ (DeviceEvent::Voices { .. } | DeviceEvent::Spoke { .. } | DeviceEvent::SpeechFailed { .. }) => speech::deliver(cx, rt, ev),
             ev => location::deliver(cx, rt, ev),
         };
         settle(cx, rt, r)?;
