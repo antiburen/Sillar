@@ -233,6 +233,14 @@ impl Store {
     }
 }
 
+impl Gone {
+    /// `c` esta entre las de este borrado de `Clear-Site-Data`.
+    fn covers(&self, c: &Cookie) -> bool {
+        let Gone::Site { domain, partition, only } = self else { return false };
+        registrable_or_host(&c.domain) == *domain && c.partition.as_ref().map_or(!only, |p| p == partition)
+    }
+}
+
 /// Lo que identifica una cookie, para apuntar que se borro.
 fn key(name: &str, domain: &str, host_only: bool, path: &str, partition: Option<&str>) -> String {
     use crate::store::escape;
@@ -910,6 +918,22 @@ impl CookieJar {
         self.watchers.all_changed();
     }
 
+    /// `Clear-Site-Data: "cookies"`: las del sitio registrable de la respuesta, subdominios
+    /// incluidos; de las particionadas, solo las de su particion. A un tercero al que se le
+    /// bloquean las demas solo le alcanzan esas, como en Chrome.
+    pub(crate) fn clear_site_data(&self, ctx: &CookieContext<'_>) {
+        let Some(host) = canonical_host(ctx.url) else { return };
+        let gone = Gone::Site { domain: registrable_or_host(&host), partition: ctx.top_level_site.serialize(), only: self.blocked(ctx) };
+        let mut st = self.lock();
+        let before = st.cookies.len();
+        st.cookies.retain(|c| !gone.covers(c));
+        st.note(gone);
+        if st.cookies.len() != before {
+            st.dirty = true;
+            self.watchers.all_changed();
+        }
+    }
+
     /// Borra las cookies cuyo dominio pertenece al sitio registrable de `host`, y las que
     /// otros sitios guardaron particionadas en el.
     pub fn clear_site(&self, host: &str) {
@@ -1055,6 +1079,7 @@ impl CookieJar {
                     jar.clear_matching(f);
                 }
                 Gone::One(k) => jar.lock().cookies.retain(|c| key(&c.name, &c.domain, c.host_only, &c.path, c.partition.as_deref()) != *k),
+                Gone::Site { .. } => jar.lock().cookies.retain(|c| !g.covers(c)),
             }
         }
         jar
@@ -1495,6 +1520,37 @@ mod tests {
 
     fn cross<'a>(url: &'a Url, top: &'a Site) -> CookieContext<'a> {
         CookieContext { same_site: SameSiteContext::CrossSite, ..ctx(url, top) }
+    }
+
+    /// `Clear-Site-Data: "cookies"`: las del sitio registrable con sus subdominios; de las
+    /// particionadas, las de la particion desde la que se pide; y un tercero bloqueado, solo esas.
+    #[test]
+    fn clear_site_data_takes_the_domain_and_its_own_partition() {
+        let fill = || {
+            let jar = CookieJar::new(true);
+            assert!(set(&jar, "https://example.com/", "host=1"));
+            assert!(set(&jar, "https://a.example.com/", "domain=1; Domain=example.com"));
+            assert!(set(&jar, "https://b.example.com/", "sub=1"));
+            assert!(set(&jar, "https://other.com/", "other=1"));
+            let part = "; Secure; SameSite=None; Partitioned";
+            for top in ["https://news.com/", "https://example.com/"] {
+                let (url, top) = (u("https://w.example.com/"), Site::from_url(&u(top)));
+                assert_eq!(jar.store_response(&cross(&url, &top), std::iter::once(format!("p=1{part}").as_str())), 1);
+            }
+            jar
+        };
+        let left = |jar: &CookieJar| {
+            let mut all: Vec<String> = jar.all().into_iter().map(|c| format!("{} {}", c.name, c.partition.unwrap_or_default())).collect();
+            all.sort();
+            all
+        };
+        let url = u("https://www.example.com/");
+        let jar = fill();
+        jar.clear_site_data(&ctx(&url, &Site::from_url(&url)));
+        assert_eq!(left(&jar), ["other ", "p https://news.com"]);
+        let jar = fill();
+        jar.clear_site_data(&cross(&url, &Site::from_url(&u("https://news.com/"))));
+        assert_eq!(left(&jar), ["domain ", "host ", "other ", "p https://example.com", "sub "]);
     }
 
     #[test]

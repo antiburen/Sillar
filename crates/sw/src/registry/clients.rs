@@ -203,7 +203,8 @@ impl Registry {
                     self.subs.remove(&c);
                     self.out.push_back(Action::Evict(c));
                 } else {
-                    self.send(c, Item::List(vec![n(op::CONTROLLER), Item::Null, Item::Bool(false)]));
+                    // Solo pasa al borrar el registro a la fuerza, y entonces Chrome lo avisa.
+                    self.send(c, Item::List(vec![n(op::CONTROLLER), Item::Null, Item::Bool(true)]));
                 }
             }
         }

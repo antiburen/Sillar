@@ -90,7 +90,7 @@ fn status(code: u16, headers: &[(&str, &str)], body: impl Into<Vec<u8>>) -> Repl
     r
 }
 
-fn zlib_stored(data: &[u8]) -> Vec<u8> {
+pub(super) fn zlib_stored(data: &[u8]) -> Vec<u8> {
     let (mut a, mut b) = (1u32, 0u32);
     for x in data {
         a = (a + u32::from(*x)) % 65521;
@@ -112,7 +112,7 @@ fn stored(data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn gzip_stored(data: &[u8]) -> Vec<u8> {
+pub(super) fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0u32;
     for x in data {
         crc ^= u32::from(*x);
@@ -120,9 +120,13 @@ fn gzip_stored(data: &[u8]) -> Vec<u8> {
             crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
         }
     }
+    !crc
+}
+
+fn gzip_stored(data: &[u8]) -> Vec<u8> {
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
     out.extend(stored(data));
-    out.extend((!crc).to_le_bytes());
+    out.extend(crc32(data).to_le_bytes());
     out.extend((data.len() as u32).to_le_bytes());
     out
 }

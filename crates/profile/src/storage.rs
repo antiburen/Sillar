@@ -177,6 +177,16 @@ impl LocalStorage {
         }
     }
 
+    /// Quita entera el area de `origin` en `partition` (`Clear-Site-Data`). Como con un borrado del
+    /// usuario, las copias se vacian con [`LocalStorage::take_cleared`].
+    pub fn clear_area(&self, partition: &str, origin: &str) {
+        let mut g = self.lock();
+        g.note(AREA, || format!("{partition}\t{origin}"));
+        if g.drop_areas(|p, o| p == partition && o == origin) {
+            g.changed();
+        }
+    }
+
     /// Las areas (particion, origen) que un borrado del usuario dejo sin nada desde la ultima vez.
     pub fn take_cleared(&self) -> Vec<(String, String)> {
         std::mem::take(&mut self.lock().cleared).into_iter().collect()

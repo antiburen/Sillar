@@ -2,6 +2,7 @@
 //! redirecciones y entrega del cuerpo por eventos.
 
 use crate::cache::{self, CacheControl, CachedResponse};
+use crate::clear::DataClear;
 use crate::client::{Abort, Inner, MAX_PREFLIGHT_ENTRIES, PreflightEntry};
 use crate::connect::{self, Stream};
 use crate::cookies::{CookieContext, SameSiteContext};
@@ -519,6 +520,35 @@ impl Fetcher {
             Some(end) => d.min(end.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))),
             None => d,
         }
+    }
+
+    /// `Clear-Site-Data`, solo de un origen seguro: lo que guarda la red se borra aqui y lo demas
+    /// lo borra el integrador antes de que la respuesta siga. Todo es de la particion desde la que
+    /// se pidio: la respuesta de un tercero no toca lo del sitio de arriba. `true` si pidio borrar
+    /// la cache, donde ella tampoco se queda.
+    fn clear_site_data(&mut self, url: &Url, top: &Site, resp: &Resp) -> bool {
+        let origin = url.origin();
+        let asked = crate::clear::asked(resp.headers.get_all("clear-site-data"));
+        if asked == Default::default() || !origin.is_potentially_trustworthy() {
+            return false;
+        }
+        let own = Site::from_url(url) == *top;
+        if asked.cookies {
+            let cctx = CookieContext { url, top_level_site: top, same_site: self.same_site_ctx(url), http_api: true, storage_access: self.storage_access(url) };
+            self.inner.cookies.clear_site_data(&cctx);
+        }
+        if asked.cache {
+            self.inner.cache.clear_origin(&top.serialize(), &origin);
+        }
+        // Como en Chrome, con las cookies o la cache se van tambien, y solo los de primera parte.
+        if own && (asked.hints || asked.cookies || asked.cache) {
+            self.inner.accept_ch.forget(&origin);
+        }
+        if asked.storage || asked.cache {
+            let clear = DataClear { origin, top: top.clone(), storage: asked.storage, cache: asked.cache };
+            self.inner.note_data_clear(clear, &self.ctx.cancel);
+        }
+        asked.cache
     }
 
     fn top_site(&self, url: &Url) -> Site {
@@ -1114,7 +1144,7 @@ impl Fetcher {
     }
 
     /// Procesa un salto: cookies, HSTS y redirecciones. `Some` si es la respuesta final.
-    fn process(&mut self, resp: Resp) -> Result<Option<Resp>, NetError> {
+    fn process(&mut self, mut resp: Resp) -> Result<Option<Resp>, NetError> {
         let url = self.url.clone();
         // `Timing-Allow-Origin` de este salto (redirecciones incluidas).
         let origin = self.req.initiator.as_ref().map(|o| o.serialize());
@@ -1135,11 +1165,10 @@ impl Fetcher {
                     storage_access: self.storage_access(&url),
                 };
                 self.inner.cookies.store_response(&cctx, resp.headers.get_all("set-cookie"));
-                // Como las cookies (Chrome tampoco lo atiende sin ellas), y solo desde un origen
-                // seguro.
-                let origin = url.origin();
-                if origin.is_potentially_trustworthy() && crate::clear::asks_storage(resp.headers.get_all("clear-site-data")) {
-                    self.inner.note_storage_clear(origin, top.clone());
+                // Como las cookies (Chrome tampoco lo atiende sin ellas), y despues de guardarlas:
+                // las de esta misma respuesta tambien se van.
+                if self.clear_site_data(&url, &top, &resp) {
+                    resp.store = None;
                 }
             }
             if url.scheme() == "https"

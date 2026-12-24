@@ -516,9 +516,22 @@ impl HttpCache {
     /// Borra las entradas guardadas en el intervalo del filtro cuya URL o particion son de su
     /// sitio. Devuelve cuantas. Las del disco se identifican leyendo solo su cabecera.
     pub fn clear_matching(&self, filter: &crate::ClearFilter) -> usize {
+        self.clear_where(filter.is_everything(), |key, time| filter.cache_key_matches(key, time))
+    }
+
+    /// `Clear-Site-Data: "cache"`: las entradas de `origin` en la particion `partition`, con y sin
+    /// credenciales.
+    pub(crate) fn clear_origin(&self, partition: &str, origin: &rsm_url::Origin) {
+        self.clear_where(false, |key, _| {
+            let Some((part, url)) = key.split_once(' ') else { return false };
+            part.strip_prefix('-').unwrap_or(part) == partition && rsm_url::Url::parse(url).is_ok_and(|u| u.origin() == *origin)
+        });
+    }
+
+    fn clear_where(&self, unreadable: bool, goes: impl Fn(&str, i64) -> bool) -> usize {
         let mut gone: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut g = self.lock();
-        let keys: Vec<String> = g.mem.iter().filter(|(k, e)| filter.cache_key_matches(k, e.resp.response_time)).map(|(k, _)| k.clone()).collect();
+        let keys: Vec<String> = g.mem.iter().filter(|(k, e)| goes(k, e.resp.response_time)).map(|(k, _)| k.clone()).collect();
         for k in keys {
             if let Some(e) = g.mem.remove(&k) {
                 g.mem_bytes -= e.size;
@@ -533,13 +546,13 @@ impl HttpCache {
         let mut doomed = Vec::new();
         for name in names {
             match read_entry_head(&dir.join(&name)) {
-                Some((key, time)) if filter.cache_key_matches(&key, time) => {
+                Some((key, time)) if goes(&key, time) => {
                     gone.insert(key);
                     doomed.push(name);
                 }
                 Some(_) => {}
                 // Ilegible: solo se borra si se borra todo.
-                None if filter.is_everything() => {
+                None if unreadable => {
                     gone.insert(name.clone());
                     doomed.push(name);
                 }
@@ -727,6 +740,33 @@ mod tests {
             address_space: AddressSpace::Public,
             identity: 7,
         }
+    }
+
+    /// `Clear-Site-Data: "cache"`: las entradas del origen en esa particion, en memoria y en disco.
+    #[test]
+    fn clearing_an_origin_stays_in_its_partition() {
+        let dir = std::env::temp_dir().join(format!("rsm-cache-csd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let keys = [
+            cache_key("https://a.com", "https://a.com/x", true),
+            cache_key("https://a.com", "https://a.com/y", false),
+            cache_key("https://a.com", "https://b.a.com/x", true),
+            cache_key("https://c.com", "https://a.com/x", true),
+        ];
+        let origin = rsm_url::Url::parse("https://a.com/").unwrap().origin();
+        for from_disk in [false, true] {
+            let c = HttpCache::new(1 << 20, 1 << 20, Some(dir.clone()));
+            for k in &keys {
+                c.store(k, resp(h(&[("cache-control", "max-age=600")]), b"x"));
+            }
+            let c = if from_disk { HttpCache::new(1 << 20, 1 << 20, Some(dir.clone())) } else { c };
+            c.clear_origin("https://a.com", &origin);
+            let left: Vec<bool> = keys.iter().map(|k| c.lookup(k).is_some()).collect();
+            assert_eq!(left, [false, false, true, true], "{from_disk}");
+            c.clear();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// El espacio de direcciones se guarda en disco; las entradas del formato anterior (sin el)

@@ -4,8 +4,44 @@
 use crate::app::App;
 use crate::host::storage_access as sa;
 use rsm_net::cookies::SiteRule;
+use rsm_url::Site;
 
 impl App {
+    /// `Clear-Site-Data`: lo que no tiene el anfitrion, que es lo de las pestanas. El
+    /// `sessionStorage` de las que no tienen pagina y, con `"cache"`, las paginas guardadas para
+    /// volver atras o las respuestas guardadas para repetirlas del origen, si es del sitio de
+    /// arriba: las paginas con marcos no se guardan, asi que las demas son de su propia particion.
+    pub(crate) fn site_data_cleared(&mut self, incognito: bool, clear: &rsm_net::DataClear) {
+        let origin = clear.origin.serialize();
+        let own = Site::from_origin(&clear.origin) == clear.top;
+        let session = rsm_host::site_data::session_area(clear);
+        let mut gone = Vec::new();
+        for tab in self.windows.iter_mut().filter(|w| w.incognito == incognito).flat_map(|w| w.tabs.iter_mut()) {
+            if clear.storage && tab.page.is_none() {
+                tab.storage.clear_area(&session, &origin);
+            }
+            if clear.cache && own {
+                let entries = &tab.entries;
+                tab.bfcache.retain(|c| {
+                    let keep = entries.get(c.entry).is_none_or(|e| e.url.origin() != clear.origin);
+                    if !keep {
+                        gone.push(c.page);
+                    }
+                    keep
+                });
+            }
+        }
+        for page in gone {
+            self.s.procs.close_page(page);
+        }
+        if clear.cache
+            && own
+            && let Some(host) = rsm_url::Url::parse(&origin).ok().as_ref().and_then(|u| u.host_str())
+        {
+            self.drop_saved_of(incognito, &rsm_net::ClearFilter::site(host));
+        }
+    }
+
     /// Pone o quita la regla de cookies y datos de `host` en el perfil de la ventana. La del
     /// normal se guarda y la hereda incognito; la de incognito solo vive en su sesion.
     pub(crate) fn set_site_rule(&mut self, incognito: bool, host: &str, rule: Option<SiteRule>) {

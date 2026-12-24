@@ -1657,7 +1657,8 @@ impl Registry {
                     for (c, req) in j.waiters {
                         self.send(c, op::error(req, "AbortError", "The service worker data was cleared."));
                     }
-                    if let Phase::Evaluate(v) | Phase::Install { ver: v, .. } = j.phase {
+                    // La que se esta instalando ya es del registro y se quita con el, avisando.
+                    if let Phase::Evaluate(v) = j.phase {
                         self.stop(v);
                         self.remove_version(v);
                     }
@@ -1672,9 +1673,6 @@ impl Registry {
                 self.map.remove(&qk);
             }
             self.dirty.insert(qk.0.clone());
-            if let Some(x) = self.regs.get_mut(&r) {
-                x.installing = None;
-            }
             self.clear_registration(r);
         }
     }

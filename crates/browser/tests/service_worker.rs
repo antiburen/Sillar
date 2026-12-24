@@ -1180,6 +1180,19 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
             "Access-Control-Allow-Origin: http://127.0.0.1:PORT\r\nAccess-Control-Allow-Credentials: true\r\nClear-Site-Data: \"*\"\r\n",
             String::new(),
         ),
+        "/datos/escribe" => page(&datos("await write('viejo'); return await read();")),
+        "/datos/lee" => page(&datos("return await read();")),
+        "/datos/borra" => ("200 OK", "text/html; charset=utf-8", "Clear-Site-Data: \"*\"\r\n", format!("{HELPERS}{}", datos(AL_LLEGAR))),
+        "/datos/pide" => page(&datos(PIDE_BORRAR)),
+        "/datos/borra-storage" => ("200 OK", "text/plain", "Clear-Site-Data: \"nada\", \"storage\"\r\n", String::new()),
+        "/datos/borra-ajeno" => (
+            "200 OK",
+            "text/plain",
+            "Access-Control-Allow-Origin: http://127.0.0.1:PORT\r\nAccess-Control-Allow-Credentials: true\r\nClear-Site-Data: \"*\"\r\n",
+            String::new(),
+        ),
+        "/datos/de-tercero" => page(&datos(DE_TERCERO)),
+        "/datos/en-marco" => page(&datos(DATOS_EN_MARCO)),
         "/sw/prohibido" => page(PROHIBIDO),
         "/sw/marco" => ("200 OK", "text/html", "", MARCO.to_string()),
         "/sw/aislado" => page(AISLADO),
@@ -1438,7 +1451,14 @@ fn load(p: &mut Processes, net: &NetContext, url: &str) -> u32 {
 }
 
 fn show(p: &mut Processes, page: u32, net: &NetContext, url: &str) {
-    let (head, body, _) = net.client.fetch(Request::navigate(Url::parse(url).unwrap())).collect().unwrap();
+    let fetch = net.client.fetch(Request::navigate(Url::parse(url).unwrap()));
+    // En otro hilo, como la aplicacion: una respuesta con `Clear-Site-Data` espera a que este borre.
+    let answer = std::thread::spawn(move || fetch.collect());
+    while !answer.is_finished() {
+        p.apply_data_clears();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let (head, body, _) = answer.join().unwrap().unwrap();
     let doc = p.load_document(page, &head, String::new(), 1).unwrap();
     assert!(p.document_data(page, doc, body.as_ref()));
     p.document_end(page, doc, None);
@@ -2018,6 +2038,124 @@ fn clear_site_data_forgets_the_registrations_of_its_partition() {
     t.clean();
     drop(t);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Escribe y lee un valor en todo lo que guarda un origen; `read` dice lo que hay en cada sitio.
+fn datos(body: &str) -> String {
+    format!(
+        "<script>
+const open = () => new Promise((ok, bad) => {{
+  const r = indexedDB.open('bd');
+  r.onupgradeneeded = () => r.result.createObjectStore('a');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => bad(r.error);
+}});
+const write = async v => {{
+  localStorage.k = v;
+  sessionStorage.k = v;
+  document.cookie = 'k=' + v;
+  const db = await open();
+  await new Promise(ok => {{ const t = db.transaction('a', 'readwrite'); t.objectStore('a').put(v, 1); t.oncomplete = ok; }});
+  db.close();
+  await (await caches.open('c')).put('/datos/x', new Response(v));
+}};
+const read = async () => {{
+  const now = [localStorage.k, sessionStorage.k, document.cookie || undefined];
+  const db = await open();
+  const i = await new Promise(ok => {{ const r = db.transaction('a').objectStore('a').get(1); r.onsuccess = () => ok(r.result); }});
+  db.close();
+  const c = await caches.match('/datos/x');
+  return now.concat(i, c && await c.text()).map(v => v || '-').join(',');
+}};
+run(async () => {{ {body} }});
+</script><body></body>"
+    )
+}
+
+/// Lo que ve el documento que trae la cabecera y lo que escribe nada mas empezar.
+const AL_LLEGAR: &str = "
+  const seen = [localStorage.k, sessionStorage.k, document.cookie || undefined].map(v => v || '-').join(',');
+  localStorage.pronto = sessionStorage.pronto = 'si';
+  const before = await read();
+  await write('nuevo');
+  return seen + '|' + before + '|' + await read() + '|' + localStorage.pronto + sessionStorage.pronto;";
+
+/// Con datos, pide por `fetch` una respuesta que borra lo guardado: al llegar ya no esta, tampoco
+/// en las copias de su renderer.
+const PIDE_BORRAR: &str = "
+  await write('viejo');
+  await fetch('borra-storage');
+  return await read();";
+
+/// Con datos propios y un marco de otro sitio con los suyos, pide al otro sitio que borre.
+const DE_TERCERO: &str = "
+  await write('mio');
+  const next = () => new Promise(ok => { onmessage = e => ok(e.data); });
+  const f = document.createElement('iframe');
+  const ready = next();
+  f.src = 'http://localhost:PORT/datos/en-marco';
+  document.body.append(f);
+  const before = await ready;
+  await fetch('http://localhost:PORT/datos/borra-ajeno', { credentials: 'include' });
+  const after = next();
+  f.contentWindow.postMessage('lee', '*');
+  return before + '|' + await after + '|' + await read();";
+
+const DATOS_EN_MARCO: &str = "
+  onmessage = async () => parent.postMessage(await read(), '*');
+  await write('suyo');
+  parent.postMessage(await read(), '*');
+  return 'hecho';";
+
+/// Una pestana con `sessionStorage`.
+fn tab_with_session(t: &mut Tabs, net: &NetContext, url: &str) -> u32 {
+    let key = SiteKey::for_url(&Url::parse(url).unwrap(), net.incognito);
+    let page = t.p.create_page(PageOptions { key, net: net.clone(), width: 320, height: 200, scale: 1.0, zoom: 1.0, visible: true }).unwrap();
+    t.p.set_session_storage(page, Arc::new(LocalStorage::new()));
+    t.mine.push(page);
+    show(&mut t.p, page, net, url);
+    page
+}
+
+/// Con `Clear-Site-Data: "*"` el documento que trae la cabecera no ve nada de lo anterior y lo que
+/// escribe, desde su primera linea, se queda. Sin service workers: vale igual.
+#[test]
+fn clear_site_data_leaves_the_new_document_clean_and_keeps_what_it_writes() {
+    let (port, _) = server();
+    let base = format!("http://127.0.0.1:{port}/datos");
+    let n = net(false);
+    let mut t = Tabs::new(None);
+    let tab = tab_with_session(&mut t, &n, &format!("{base}/escribe"));
+    assert_eq!(t.title(tab), "viejo,viejo,k=viejo,viejo,viejo");
+    let got = t.go(tab, &n, &format!("{base}/borra"));
+    assert_eq!(got, "-,-,-|-,-,-,-,-|nuevo,nuevo,k=nuevo,nuevo,nuevo|sisi");
+    assert_eq!(t.go(tab, &n, &format!("{base}/lee")), "nuevo,nuevo,k=nuevo,nuevo,nuevo");
+    // Con `fetch`: al resolverse, la pagina ya no tiene lo que pidio borrar. Las cookies no eran
+    // parte de ello.
+    assert_eq!(t.go(tab, &n, &format!("{base}/pide")), "-,-,k=viejo,-,-");
+    t.clean();
+}
+
+/// La respuesta de un tercero borra lo suyo en su particion: ni lo del sitio de arriba ni lo que
+/// tiene como sitio de arriba el mismo.
+#[test]
+fn a_third_party_response_only_clears_its_own_partition() {
+    let (port, _) = server();
+    let (mine, other) = (format!("http://127.0.0.1:{port}/datos"), format!("http://localhost:{port}/datos"));
+    let n = net(false);
+    let mut t = Tabs::new(None);
+    let own = tab_with_session(&mut t, &n, &format!("{other}/escribe"));
+    assert_eq!(t.title(own), "viejo,viejo,k=viejo,viejo,viejo");
+    let tab = tab_with_session(&mut t, &n, &format!("{mine}/de-tercero"));
+    let got = t.title(tab);
+    let parts: Vec<&str> = got.split('|').collect();
+    // Del marco se va todo (su cookie, sin `SameSite=None`, no llega a guardarse).
+    assert_eq!(parts[0], "suyo,suyo,-,suyo,suyo", "{got}");
+    assert_eq!(parts[1], "-,-,-,-,-", "{got}");
+    assert_eq!(parts[2], "mio,mio,k=mio,mio,mio", "{got}");
+    // Lo del tercero como sitio de arriba sigue: es otra particion.
+    assert_eq!(t.go(own, &n, &format!("{other}/lee")), "viejo,viejo,k=viejo,viejo,viejo");
+    t.clean();
 }
 
 /// Los registros de un origen sin documento ni hilo salen de memoria, no del disco, y vuelven al

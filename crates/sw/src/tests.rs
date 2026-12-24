@@ -347,6 +347,20 @@ fn an_identical_script_renews_what_is_noted_of_its_connection() {
 }
 
 #[test]
+fn borrar_los_datos_deja_redundante_a_quien_se_instala_y_lo_avisa() {
+    let mut w = World::new();
+    w.sw = Sw::Hangs;
+    w.register(1, "https://a.example/app/sw.js", None);
+    w.take();
+    w.r.clear(|_| true);
+    w.pump();
+    let got = w.take();
+    let states: Vec<u32> = got.iter().filter(|i| op::code(i) == Some(op::STATE)).map(|i| i.list().unwrap()[1].list().unwrap()[2].u32().unwrap()).collect();
+    assert_eq!(states, [State::Redundant.code()]);
+    assert!(w.registrations().is_empty() && w.running.is_empty());
+}
+
+#[test]
 fn trabajos_equivalentes_se_unen() {
     let mut w = World::new();
     w.sw = Sw::Hangs;
@@ -1137,11 +1151,11 @@ fn el_controlador_se_refresca_al_cambiar_de_estado() {
         .map(|i| (op::code(i).unwrap(), i.list().unwrap()[1].list().unwrap()[2].u32().unwrap()))
         .collect();
     assert_eq!(told, [(op::CONTROLLER, State::Activating.code()), (op::CONTROLLER_STATE, State::Activated.code())]);
-    // Al borrar los datos del sitio se quedan sin controlador.
+    // Al borrar los datos del sitio se quedan sin controlador, y como Chrome se avisa.
     w.r.clear(|_| true);
     w.pump();
     let last = w.got[&p].iter().rfind(|i| op::code(i) == Some(op::CONTROLLER)).unwrap().list().unwrap().to_vec();
-    assert_eq!((last[1].clone(), last[2].bool()), (Item::Null, Some(false)));
+    assert_eq!((last[1].clone(), last[2].bool()), (Item::Null, Some(true)));
     assert_eq!(w.r.controller_of(&p), None);
 }
 

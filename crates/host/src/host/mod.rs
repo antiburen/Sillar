@@ -581,6 +581,7 @@ pub struct Processes {
     pub(crate) ports: ports::Ports,
     /// Eventos nacidos fuera de `poll`, que salen en el siguiente.
     pub(crate) deferred: Vec<PageEvent>,
+    pub(crate) site_data: crate::site_data::SiteData,
     /// Cuerpos de peticion que van llegando en trozos.
     pub(crate) uploads: crate::uploads::Uploads,
     /// El de la peticion que se esta atendiendo, si llego asi.
@@ -703,6 +704,7 @@ impl Processes {
             next_frame: 1,
             ports: ports::Ports::default(),
             deferred: Vec::new(),
+            site_data: Default::default(),
             uploads,
             arrived: None,
             files: Default::default(),
@@ -868,6 +870,7 @@ impl Processes {
         if o.key.incognito != o.net.incognito {
             return Err("el perfil de la pagina y el de su red no coinciden".into());
         }
+        self.watch_data_clears(&o.net);
         let host = match self.by_key.get(&o.key) {
             Some(&h) => h,
             None => self.launch(&o.key)?,
@@ -1696,6 +1699,7 @@ impl Processes {
         self.forget_retired(incognito);
         if incognito {
             self.scripts.forget_incognito();
+            self.forget_private_data_clears();
             self.forget_private_capture();
             self.sw_close_incognito();
             self.shared_clear(true, |_, _| true);
@@ -1760,6 +1764,7 @@ impl Processes {
     /// Procesa mensajes pendientes y la vigilancia periodica.
     pub fn poll(&mut self, out: &mut Vec<PageEvent>) {
         out.append(&mut self.deferred);
+        self.apply_data_clears();
         self.storage_cleared();
         self.idb.tick();
         self.tick_capture();

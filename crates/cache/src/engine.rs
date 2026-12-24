@@ -950,8 +950,13 @@ impl Engine {
     /// Abandona las llamadas a medias: los lotes se deshacen (no se habian confirmado) y ninguna
     /// tiene respuesta.
     pub fn abort_pending(&mut self) {
-        for (part, r) in std::mem::take(&mut self.running) {
-            if let Work::Batch(mut b) = r.work {
+        self.abort_pending_in(|_| true);
+    }
+
+    fn abort_pending_in(&mut self, goes: impl Fn(&OriginKey) -> bool) {
+        let gone: Vec<OriginKey> = self.running.keys().filter(|k| goes(k)).cloned().collect();
+        for part in gone {
+            if let Some(Running { work: Work::Batch(mut b), .. }) = self.running.remove(&part) {
                 self.rollback(&part, &mut b);
             }
         }
@@ -1426,6 +1431,10 @@ impl Engine {
     pub fn clear(&mut self, pred: impl Fn(&str, &str, i64) -> bool) {
         // Quien borra espera antes a lo que este a medias; si queda algo, no se confirma.
         self.abort_pending();
+        self.erase_matching(pred);
+    }
+
+    fn erase_matching(&mut self, pred: impl Fn(&str, &str, i64) -> bool) {
         let mut targets: Vec<OriginKey> = self.parts.iter().filter(|(k, p)| pred(&k.0, &k.1, p.modified)).map(|(k, _)| k.clone()).collect();
         if let Some(store) = self.store.as_mut() {
             // Las que no se pueden atribuir a un sitio: solo con un borrado que no mira el sitio
@@ -1477,7 +1486,9 @@ impl Engine {
     /// [`Self::clear`] de una particion, tambien si su indice no se puede leer: su carpeta se
     /// reconoce por el nombre.
     pub fn forget(&mut self, key: &OriginKey) {
-        self.clear(|partition, origin, _| partition == key.0 && origin == key.1);
+        // Solo lo suyo se deja a medias: lo que piden otros sitios sigue.
+        self.abort_pending_in(|k| k == key);
+        self.erase_matching(|partition, origin, _| partition == key.0 && origin == key.1);
         if let Some(store) = self.store.as_mut()
             && store.exists(key)
         {

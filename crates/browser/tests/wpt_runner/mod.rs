@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 const ORIGIN: &str = "http://web-platform.test";
 const SECURE_ORIGIN: &str = "https://web-platform.test";
 /// Las carpetas que corren con los service workers encendidos, y con ellas sus paginas `.https.`.
-const SERVICE_WORKERS: &str = "service-workers/";
+const SECURE_DIRS: [&str; 2] = ["service-workers/", "clear-site-data/"];
 const MAX_ERRORS: usize = 8;
 /// Sin ninguna novedad durante este tiempo, la pagina no va a avanzar. Solo decide cuanto se
 /// tarda en dar por colgado un archivo que no acaba: uno que acaba no depende de el.
@@ -214,7 +214,7 @@ impl Job {
 pub struct Skipped {
     /// Sin `testharness.js`: comparaciones de imagen, pruebas de caida y manuales.
     pub no_harness: Vec<String>,
-    /// `.https.` fuera de [`SERVICE_WORKERS`]: sus suelos se midieron sin ellas.
+    /// `.https.` fuera de [`SECURE_DIRS`]: sus suelos se midieron sin ellas.
     pub https: Vec<String>,
     /// Los de [`SESSION_RANDOM`].
     pub session_random: Vec<String>,
@@ -243,7 +243,7 @@ fn jobs(root: &Path, dirs: &[String], other: bool) -> (VecDeque<Job>, Skipped) {
                 skipped.session_random.push(rel);
                 continue;
             }
-            let service_workers = rel.starts_with(SERVICE_WORKERS);
+            let service_workers = SECURE_DIRS.iter().any(|d| rel.starts_with(d));
             if !service_workers && rel.rsplit('/').next().is_some_and(|n| n.contains(".https.")) {
                 skipped.https.push(rel);
                 continue;
@@ -377,7 +377,14 @@ impl Tab {
     /// Pide un documento de nivel superior y lo entrega al renderer de su sitio, en la pestana
     /// `tab` (con su pagina si sirve) y en su historial.
     fn load(&mut self, tab: u64, request: Request, transition: Transition, replace: bool) -> Result<(), String> {
-        let (head, body, _) = self.net.client.fetch(request).collect().map_err(|e| format!("{e:?}"))?;
+        let fetch = self.net.client.fetch(request);
+        // En otro hilo, como la aplicacion: una respuesta con `Clear-Site-Data` espera a que se borre.
+        let answer = std::thread::spawn(move || fetch.collect());
+        while !answer.is_finished() {
+            self.procs.apply_data_clears();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (head, body, _) = answer.join().map_err(|_| "la peticion entro en panico")?.map_err(|e| format!("{e:?}"))?;
         let content_type = head.headers.get("content-type").unwrap_or("").to_string();
         let old = self.page_of(tab);
         // Como la aplicacion, un documento sin su origen va en otro proceso: el navegador no lo

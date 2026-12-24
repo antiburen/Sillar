@@ -222,6 +222,8 @@ impl HstsStore {
                     kept.clear_matching(f);
                 }
                 Gone::One(host) => kept.remove(host),
+                // Solo de cookies.
+                Gone::Site { .. } => {}
             }
         }
         let st = kept.lock();

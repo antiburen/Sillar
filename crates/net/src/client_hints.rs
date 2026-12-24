@@ -96,6 +96,11 @@ impl AcceptCh {
         })
     }
 
+    pub fn forget(&self, origin: &rsm_url::Origin) {
+        let mut st = self.origins.lock().unwrap_or_else(|p| p.into_inner());
+        st.map.remove(&origin.serialize());
+    }
+
     /// Olvida lo que pidieron los origenes cuyo host cumple `goes`.
     pub fn forget_hosts(&self, goes: impl Fn(&str) -> bool) {
         let mut st = self.origins.lock().unwrap_or_else(|p| p.into_inner());

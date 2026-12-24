@@ -23,7 +23,9 @@ que la pagina lo lea aunque aun no hubiera usado la API. Pruebas: `cargo test -p
   `claim` les cambiaria el controlador, se expulsan, como Chrome.
 - Marcos de terceros: la misma decision de particion o bloqueo que IndexedDB.
 - Borrar los datos de un sitio, bloquearlo despues de registrar y «borrar al cerrar» olvidan sus registros y paran sus
-  hilos, por el mismo camino que IndexedDB y Cache Storage.
+  hilos, por el mismo camino que IndexedDB y Cache Storage. `Clear-Site-Data:
+  "storage"` hace lo mismo con su origen y particion (ver `net.md`); las paginas controladas se quedan sin controlador y
+  reciben `controllerchange`, y la version que se estaba instalando pasa a `redundant`. Los shared workers no se cierran.
 - En la pagina se sueltan los registros sin ninguna version y las versiones `redundant`: queda solo lo que el script
   conserve. En el navegador, sin nada en marcha ni pendiente el reloj no reserva ni hace nada, y no hay temporizador propio:
   los plazos se miran en el que la aplicacion ya tiene (250 ms).

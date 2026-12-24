@@ -55,6 +55,8 @@ impl Processes {
 
     /// `above`: el sitio y el origen de nivel superior de un marco; `None` en una pestana.
     fn sw_navigate(&mut self, slot: Slot, net: &NetContext, above: Option<(Site, Origin)>, mut request: Request) -> Fetch {
+        // Antes de pedir nada: la respuesta puede traer `Clear-Site-Data`.
+        self.watch_data_clears(net);
         // Lo de una pestana no cuenta en el cupo de ninguna.
         let group = match slot {
             Slot::Tab(_) => None,

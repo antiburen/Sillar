@@ -21,6 +21,13 @@ pub(crate) enum Gone {
     Matching(ClearFilter),
     /// Una cookie (lo que la identifica) o un host de HSTS.
     One(String),
+    /// Las cookies que un sitio pidio borrar con `Clear-Site-Data`: las de su dominio y su
+    /// particion; con `only`, solo las particionadas.
+    Site {
+        domain: String,
+        partition: String,
+        only: bool,
+    },
 }
 
 impl Gone {
@@ -43,6 +50,7 @@ impl Gone {
             Gone::All => "*".into(),
             Gone::Matching(f) => format!("f\t{}\t{}\t{}", f.since, f.until, f.site.as_deref().map(escape).unwrap_or_default()),
             Gone::One(key) => format!("1\t{}", escape(key)),
+            Gone::Site { domain, partition, only } => format!("s\t{}\t{}\t{}", escape(domain), escape(partition), u8::from(*only)),
         }
     }
 
@@ -55,6 +63,7 @@ impl Gone {
                 Some(Gone::Matching(ClearFilter { since: since.parse().ok()?, until: until.parse().ok()?, site }))
             }
             ["1", key] => Some(Gone::One(store::unescape(key))),
+            ["s", domain, partition, only] => Some(Gone::Site { domain: store::unescape(domain), partition: store::unescape(partition), only: only == "1" }),
             _ => None,
         }
     }

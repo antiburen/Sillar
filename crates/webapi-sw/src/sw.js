@@ -348,12 +348,14 @@
     });
 
     active = version(N.controller());
-    // `notify`: cambio por `claim` o por una activacion (lo demas es el estado inicial).
+    // `notify`: cambio por `claim`, por una activacion o porque se borro el registro (lo demas es
+    // el estado inicial).
     controlled = (desc, notify) => {
-      if (desc === null) active = null;
-      else if (notify) {
-        active = version(desc);
+      if (notify) {
+        active = desc === null ? null : version(desc);
         fire(container, 'controllerchange');
+      } else if (desc === null) {
+        active = null;
       } else if (active === null) {
         active = version(desc);
       }

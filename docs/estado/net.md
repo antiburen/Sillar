@@ -117,6 +117,16 @@ un origen confiable; las de alta entropía, las que pidió con `Accept-CH` el or
 navegación de nivel superior), y solo a ese mismo origen: sin delegación por Permissions-Policy, ningún otro las recibe. Lo
 pedido se borra con las cookies (por sitio o por fecha) y, con más de 1024 orígenes, se olvida el menos usado.
 
+`Clear-Site-Data`, como Chrome: solo de un origen seguro y en respuestas con credenciales, y todo de la partición desde la
+que se pide (un tercero no alcanza lo del sitio de arriba). `"cookies"`: las del sitio registrable con sus subdominios; de
+las particionadas, las de esa partición, y a un tercero con las demás bloqueadas solo esas. `"cache"`: la caché HTTP del
+origen (la propia respuesta no se guarda) y, si es del sitio de arriba, sus páginas guardadas para volver atrás y las
+respuestas guardadas para repetir un formulario. `"storage"`: service workers, IndexedDB, Cache Storage, `localStorage` y
+`sessionStorage`. `"*"` es todo; lo que no se conoce, `executionContexts` incluido (Chrome tampoco lo atiende), se salta.
+La respuesta no se entrega hasta que está borrado, así que su documento no ve lo viejo ni pierde lo que escriba; el hilo de
+red espera al principal como mucho 30 s. Límite: la partición de la caché HTTP es solo el sitio de arriba, así que un
+marco de A dentro de B dentro de A comparte la de A.
+
 Huella de red frente a Google /search (experimento del 2026-12-21; nada de esto está en el código): Chrome sin cabeza
 desde el mismo equipo obtiene resultados; RSmium va a `/sorry`, también con la cabecera, el orden y las Client Hints de
 Chrome. Con los SETTINGS de HTTP/2 de Chrome (65536 / sin push / 6291456 / 262144, sin `MAX_CONCURRENT_STREAMS`),

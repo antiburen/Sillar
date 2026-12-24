@@ -7,6 +7,7 @@
 //! del navegador que el motor no tiene (`Origin`, consulta previa de CORS, redirecciones,
 //! respuestas opacas), con las reglas de Fetch. Un manejador que no esta aqui responde 404.
 
+pub mod clear_site_data;
 pub mod files;
 pub mod service_workers;
 
@@ -412,6 +413,9 @@ impl Server {
         let name = path.rsplit('/').next().unwrap_or("");
         if !name.ends_with(".py") {
             return None;
+        }
+        if let Some(r) = self.clear_site_data_handler(path, req) {
+            return Some(r);
         }
         if let Some(r) = self.service_worker_handler(path, req) {
             return Some(r);

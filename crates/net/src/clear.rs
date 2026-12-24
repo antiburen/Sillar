@@ -73,11 +73,65 @@ impl ClearFilter {
     }
 }
 
-/// Si `Clear-Site-Data` pide borrar lo que guarda el sitio: `"storage"` o `"*"`. Como en Chrome,
-/// solo entre comillas, y lo que no sea ASCII no vale.
-pub(crate) fn asks_storage<'a>(values: impl Iterator<Item = &'a str>) -> bool {
+/// Lo que una respuesta pide borrar con `Clear-Site-Data`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Asked {
+    pub cookies: bool,
+    pub storage: bool,
+    pub cache: bool,
+    /// Los Client Hints que pidio el origen con `Accept-CH`.
+    pub hints: bool,
+}
+
+/// Como Chrome: los tipos van entre comillas, `"*"` son todos, los que no se conocen se saltan sin
+/// anular a los demas, y una cabecera que no sea ASCII no vale. `"executionContexts"` Chrome no lo
+/// atiende.
+pub(crate) fn asked<'a>(values: impl Iterator<Item = &'a str>) -> Asked {
     let values: Vec<&str> = values.collect();
-    values.iter().all(|v| v.is_ascii()) && values.iter().flat_map(|v| v.split(',')).any(|t| matches!(t.trim(), "\"storage\"" | "\"*\""))
+    let mut asked = Asked::default();
+    if !values.iter().all(|v| v.is_ascii()) {
+        return asked;
+    }
+    for token in values.iter().flat_map(|v| v.split(',')) {
+        match token.trim() {
+            "\"cookies\"" => asked.cookies = true,
+            "\"storage\"" => asked.storage = true,
+            "\"cache\"" => asked.cache = true,
+            "\"clientHints\"" => asked.hints = true,
+            "\"*\"" => asked = Asked { cookies: true, storage: true, cache: true, hints: true },
+            _ => {}
+        }
+    }
+    asked
+}
+
+/// Lo que una respuesta pidio borrar y no guarda la red: lo borra quien lo guarda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataClear {
+    pub origin: rsm_url::Origin,
+    /// El sitio de nivel superior bajo el que se pidio: su particion.
+    pub top: rsm_url::Site,
+    /// Lo que guardan las paginas del origen (`"storage"`).
+    pub storage: bool,
+    /// Sus paginas guardadas para volver atras (`"cache"`; la cache HTTP ya la borro la red).
+    pub cache: bool,
+}
+
+/// Lo recogido con [`crate::Client::take_data_clears`]. Las respuestas que lo pidieron no se
+/// entregan hasta que esto se suelta: hay que borrarlo antes.
+#[derive(Default)]
+pub struct DataClears {
+    pub(crate) asked: Vec<DataClear>,
+    /// Cada respuesta que espera se entera al soltarse esto.
+    pub(crate) _waiting: Vec<std::sync::mpsc::Sender<()>>,
+}
+
+impl std::ops::Deref for DataClears {
+    type Target = [DataClear];
+
+    fn deref(&self) -> &[DataClear] {
+        &self.asked
+    }
 }
 
 #[cfg(test)]
@@ -85,11 +139,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_asks_to_clear_storage() {
-        let asks = |v: &[&str]| asks_storage(v.iter().copied());
-        assert!(asks(&["\"storage\""]) && asks(&["\"cache\", \"*\""]) && asks(&["\"cookies\"", " \"storage\" "]));
-        assert!(!asks(&["storage"]) && !asks(&["*"]) && !asks(&["\"cookies\", \"cache\""]) && !asks(&["\"storage:caja\""]));
-        assert!(!asks(&["\"storage\"", "\u{f1}"]) && !asks(&[]));
+    fn what_clear_site_data_asks() {
+        let of = |v: &[&str]| asked(v.iter().copied());
+        let all = Asked { cookies: true, storage: true, cache: true, hints: true };
+        assert_eq!(of(&["\"storage\""]), Asked { storage: true, ..Asked::default() });
+        assert_eq!(of(&["\"cookies\", \"cache\""]), Asked { cookies: true, cache: true, ..Asked::default() });
+        assert_eq!(of(&["\"cache\", \"*\""]), all);
+        // Lo que no se conoce no anula lo demas.
+        assert_eq!(of(&["\"executionContexts\", \"nada\", storage", " \"cookies\" "]), Asked { cookies: true, ..Asked::default() });
+        assert_eq!(of(&["storage", "*", "\"storage:caja\""]), Asked::default());
+        assert_eq!(of(&["\"storage\"", "\u{f1}"]), Asked::default());
+        assert_eq!(of(&[]), Asked::default());
     }
 
     #[test]

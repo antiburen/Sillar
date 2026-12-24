@@ -1,6 +1,7 @@
 //! `Client`: configuracion, estado compartido (cookies, HSTS, cache, pool) e hilos acotados.
 
 use crate::cache::HttpCache;
+use crate::clear::{DataClear, DataClears};
 use crate::cookies::CookieJar;
 use crate::error::NetError;
 use crate::held::Keep as _;
@@ -368,9 +369,11 @@ pub(crate) struct Inner {
     pub http_allowed: Mutex<HashSet<String>>,
     /// Origenes iniciadores autorizados a pedir a la red local.
     pub local_allowed: Mutex<HashSet<String>>,
-    /// Lo que `Clear-Site-Data` pidio borrar y el integrador aun no ha recogido: de que origen, y
-    /// bajo que sitio.
-    cleared: Mutex<Vec<(rsm_url::Origin, rsm_url::Site)>>,
+    /// Lo que `Clear-Site-Data` pidio borrar y el integrador aun no ha recogido, cada uno con
+    /// la respuesta que lo espera.
+    cleared: Mutex<Vec<(DataClear, mpsc::Sender<()>)>>,
+    /// Avisa al integrador de que hay algo que recoger (ver [`Client::on_data_clear`]).
+    collector: Mutex<Option<Collector>>,
     pub preflight: Mutex<Vec<PreflightEntry>>,
     /// Client Hints de alta entropia que pidio cada origen con `Accept-CH`.
     pub accept_ch: crate::client_hints::AcceptCh,
@@ -392,8 +395,14 @@ pub(crate) struct PreflightEntry {
     pub expires: i64,
 }
 
-/// Borrados de `Clear-Site-Data` sin recoger.
-const MAX_PENDING_CLEARS: usize = 256;
+/// `false`: ya no queda quien recoja.
+type Collector = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Cada cuanto se repite el aviso mientras una respuesta espera a que se borre.
+const CLEAR_WAKE: Duration = Duration::from_millis(50);
+/// Y lo mas que espera: si quien recoge estuviera esperando a esta misma respuesta, sigue; el
+/// borrado se queda apuntado y se hace igual.
+const CLEAR_PATIENCE: Duration = Duration::from_secs(30);
 
 /// Entradas maximas de la cache de preflight.
 pub(crate) const MAX_PREFLIGHT_ENTRIES: usize = 1024;
@@ -449,12 +458,21 @@ impl Inner {
         }
     }
 
-    /// Apunta un borrado pedido. Sin repetir, y hasta un tope si nadie los recoge.
-    pub(crate) fn note_storage_clear(&self, origin: rsm_url::Origin, top: rsm_url::Site) {
-        let mut pending = self.cleared.lock().unwrap_or_else(PoisonError::into_inner);
-        let asked = (origin, top);
-        if pending.len() < MAX_PENDING_CLEARS && !pending.contains(&asked) {
-            pending.push(asked);
+    /// Apunta un borrado pedido y, si hay quien lo recoja, espera a que lo haga: el documento que
+    /// trae la cabecera no ve lo viejo ni pierde lo que escriba. No se descarta ninguno, y no se
+    /// acumulan: cada hilo de red espera al suyo.
+    pub(crate) fn note_data_clear(&self, clear: DataClear, cancel: &AtomicBool) {
+        let (waiting, done) = mpsc::channel();
+        self.cleared.lock().unwrap_or_else(PoisonError::into_inner).push((clear, waiting));
+        let since = Instant::now();
+        while since.elapsed() < CLEAR_PATIENCE {
+            let collector = self.collector.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            if !collector.is_some_and(|wake| wake()) || cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            if done.recv_timeout(CLEAR_WAKE) != Err(mpsc::RecvTimeoutError::Timeout) {
+                return;
+            }
         }
     }
 
@@ -520,6 +538,7 @@ impl Client {
                 http_allowed: Mutex::new(HashSet::new()),
                 local_allowed: Mutex::new(HashSet::new()),
                 cleared: Mutex::default(),
+                collector: Mutex::default(),
                 preflight: Mutex::new(Vec::new()),
                 accept_ch: Default::default(),
                 last_save: Mutex::new(Instant::now()),
@@ -629,10 +648,22 @@ impl Client {
         }
     }
 
-    /// Lo que las respuestas pidieron borrar con `Clear-Site-Data` desde la ultima vez. Lo recoge
-    /// quien guarda los datos, antes de volver a usarlos.
-    pub fn take_storage_clears(&self) -> Vec<(rsm_url::Origin, rsm_url::Site)> {
-        std::mem::take(&mut *self.inner.cleared.lock().unwrap_or_else(PoisonError::into_inner))
+    /// Quien guarda los datos se anuncia: desde ahora las respuestas con `Clear-Site-Data` esperan
+    /// a que borre. `wake` le pide que pase por [`Client::take_data_clears`], sin bloquear.
+    pub fn on_data_clear(&self, wake: impl Fn() -> bool + Send + Sync + 'static) {
+        *self.inner.collector.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(wake));
+    }
+
+    /// Lo que las respuestas pidieron borrar con `Clear-Site-Data` desde la ultima vez.
+    pub fn take_data_clears(&self) -> DataClears {
+        let pending = std::mem::take(&mut *self.inner.cleared.lock().unwrap_or_else(PoisonError::into_inner));
+        let (asked, waiting) = pending.into_iter().unzip();
+        DataClears { asked, _waiting: waiting }
+    }
+
+    /// El mismo cliente, no otro igual.
+    pub fn is_same(&self, other: &Client) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     pub fn cookies(&self) -> &CookieJar {
@@ -782,6 +813,55 @@ mod tests {
         for f in [held, script, image] {
             f.collect().unwrap();
         }
+    }
+
+    /// Con quien recoja, una respuesta con `Clear-Site-Data` no llega hasta que se suelta lo
+    /// recogido, y ningun borrado se pierde aunque sean muchos.
+    #[test]
+    fn a_response_that_clears_waits_until_it_is_done() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut chunk = [0u8; 2048];
+                if s.read(&mut chunk).is_ok() {
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nClear-Site-Data: \"storage\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                }
+            }
+        });
+        let client = Client::new(Config::default()).unwrap();
+        client.allow_http("127.0.0.1");
+        let get = || client.fetch(Request::get(rsm_url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap()));
+        // Sin nadie que recoja no se espera, y queda apuntado.
+        get().collect().unwrap();
+        assert_eq!(client.take_data_clears().len(), 1);
+        client.on_data_clear(|| true);
+        let mut waiting = get();
+        // Los plazos solo evitan que la prueba se cuelgue.
+        let end = Instant::now() + Duration::from_secs(20);
+        let taken = loop {
+            let taken = client.take_data_clears();
+            if !taken.is_empty() {
+                break taken;
+            }
+            assert!(Instant::now() < end, "no llega a pedirse el borrado");
+            std::thread::yield_now();
+        };
+        assert!(taken[0].storage && !taken[0].cache);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(waiting.try_recv().is_none(), "la respuesta no espera");
+        drop(taken);
+        assert!(matches!(waiting.recv(), Some(Event::Head(_))));
+        // Y sin quien recoja, ninguno se pierde por muchos que sean.
+        client.inner.collector.lock().unwrap().take();
+        for i in 0..1000 {
+            let host = format!("https://s{i}.com/");
+            let origin = rsm_url::Url::parse(&host).unwrap();
+            let clear = DataClear { origin: origin.origin(), top: rsm_url::Site::from_url(&origin), storage: true, cache: false };
+            client.inner.note_data_clear(clear, &AtomicBool::new(false));
+        }
+        assert_eq!(client.take_data_clears().len(), 1000);
     }
 
     /// Un trabajo que entra en panico devuelve su sitio: el siguiente de su grupo corre.

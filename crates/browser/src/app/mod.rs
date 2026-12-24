@@ -658,6 +658,10 @@ impl App {
         }
         let mut evs = Vec::new();
         self.s.procs.poll(&mut evs);
+        // Antes que los eventos: quien vuelva atras despues ya no encuentra lo borrado.
+        for (incognito, clear) in self.s.procs.take_site_data_clears() {
+            self.site_data_cleared(incognito, &clear);
+        }
         for e in evs {
             self.on_page_event(el, e);
         }

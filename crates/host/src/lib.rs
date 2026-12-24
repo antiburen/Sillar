@@ -36,6 +36,7 @@ mod reader;
 mod requests;
 mod service_workers;
 mod shared_workers;
+pub mod site_data;
 mod storage_events;
 pub mod timing;
 mod uploads;
