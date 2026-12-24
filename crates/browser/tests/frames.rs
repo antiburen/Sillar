@@ -6048,6 +6048,18 @@ fn tab_key(p: &mut Processes, page: u32, shift: bool) {
     }
 }
 
+/// Con el plazo `tope` para entrar en un marco, y sin que la vigilancia mate al que esta colgado.
+fn tab_config(tope: Duration) -> HostConfig {
+    HostConfig {
+        launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+        tab_wait: tope,
+        hang_timeout: Duration::from_secs(3600),
+        gpu: gpu_on(),
+        log_console: true,
+        ..HostConfig::default()
+    }
+}
+
 /// Un campo `z` detras de los marcos de [`foco_arriba`].
 const DETRAS: &str = "<input id=z style='position:absolute;top:330px;left:0;width:150px;height:30px'><script>
 z.addEventListener('focus', () => di('top z+'));
@@ -6135,8 +6147,95 @@ fn keys_typed_during_a_tab_follow_it() {
     assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
 }
 
-/// Un marco que no contesta, o que desaparece a medias, no se queda con lo tecleado: ni se le
-/// entrega a destiempo ni llega a quien tenia el foco antes.
+/// Al documento que ya tenia el teclado se le espera sin plazo: una pagina ocupada mas de lo que
+/// se le da a un marco no pierde ni mezcla lo tecleado detras del Tab.
+#[test]
+fn a_busy_document_gets_everything_typed_after_a_tab() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page(
+        "/lento",
+        &format!(
+            "{FOCO_MARCO}<input id=j style='width:60px'><script>
+addEventListener('keydown', e => {{ if (e.key === 'Tab') {{ const t = Date.now(); while (Date.now() - t < 1500); }} }});
+j.addEventListener('input', () => di('j=' + j.value));
+</script>"
+        ),
+    );
+    let marcos = [("n", b.url("/lento?n"))];
+    a.page("/", &foco_arriba(&marcos));
+    let (mut f, _) = Foco::start(Processes::new(tab_config(Duration::from_millis(50)), fonts(), Arc::new(|| {})), &a.url("/"), &marcos);
+    f.click_at(60);
+    f.said(&["n win+", "n in+", "top win-"]);
+    f.tab(false);
+    f.text("con");
+    // El plazo de un marco pasa de largo mientras la pagina sigue ocupada.
+    pump(&mut f.p, &mut f.seen, Duration::from_millis(200), |_, _| false);
+    f.text("trasena");
+    f.said(&["n tecla true", "n in-", "n j=con", "n j=contrasena"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Un marco de otro sitio que no contesta cuando el Tab entra en el se salta, sin esperar a otra
+/// tecla y en los dos sentidos. Lo tecleado para el no llega a ningun otro documento.
+#[test]
+fn a_frame_that_does_not_answer_a_tab_is_skipped() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    let marcos = [("n", b.url("/marco?n"))];
+    a.page("/", &format!("{}{DETRAS}", foco_arriba(&marcos)));
+    let (mut f, m) = Foco::start(Processes::new(tab_config(Duration::from_millis(300)), fonts(), Arc::new(|| {})), &a.url("/"), &marcos);
+    f.click_at(15);
+    f.said(&["top in+"]);
+    f.p.test_eval(m[0], "for (;;);");
+    f.tab(false);
+    f.text("secreto");
+    f.said(&["top tecla true", "top in-", "top z+"]);
+    f.text("x");
+    f.said(&["top z=x"]);
+    f.tab(true);
+    f.said(&["top tecla true", "top z-", "top in+"]);
+    f.text("y");
+    f.said(&["top texto=y"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Con el tope de retenidas lleno se descarta todo lo que sigue hasta que acabe el paso, tambien si
+/// de lo retenido sale otro: nunca llega un trozo suelto.
+#[test]
+fn keys_past_the_held_limit_are_dropped_to_the_end_of_the_walk() {
+    let a = Site::start("127.0.0.1");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title></title><input id=u><input id=v><input id=w><script>
+v.addEventListener('focus', () => document.title = 'v');
+w.addEventListener('input', () => document.title = 'w=' + w.value.length);
+u.focus();
+document.title = 'listo';
+</script>",
+    );
+    let (mut p, mut seen) = (processes("engine_child_entry", vec![]), Seen::default());
+    let page = load_in_tab(&mut p, &net(), &a.url("/"), 1);
+    let mut wait = |p: &mut Processes, title: &str| {
+        let ok = pump_progress(p, &mut seen, page, Duration::from_secs(40), |_, s| s.title() == title);
+        assert!(ok, "esperaba {title:?}, hay {:?}", seen.title());
+    };
+    let text = |p: &mut Processes, t: &str| p.input(page, InputEvent::Text { text: t.to_string() });
+    wait(&mut p, "listo");
+    // Retenidas: el fin del Tab, diez letras, otro Tab y las primeras de las setecientas.
+    tab_key(&mut p, page, false);
+    (0..10).for_each(|_| text(&mut p, "a"));
+    tab_key(&mut p, page, false);
+    (0..700).for_each(|_| text(&mut p, "b"));
+    wait(&mut p, "v");
+    text(&mut p, "c");
+    wait(&mut p, "w=499");
+    p.test_eval(page, "document.title = [u.value, v.value, w.value].join(',')");
+    wait(&mut p, &format!(",{},{}", "a".repeat(10), "b".repeat(499)));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Quitar el marco que no contesta un Tab, o pulsar en otro sitio, descarta lo retenido: ni se le
+/// entrega a destiempo ni llega a quien tenga despues el foco.
 #[test]
 fn a_tab_that_is_not_answered_keeps_no_keys() {
     let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
@@ -6145,31 +6244,11 @@ fn a_tab_that_is_not_answered_keeps_no_keys() {
     let start = |path: &str, tope: Duration| {
         let marcos = [("n", b.url(path))];
         a.page("/", &format!("{}{DETRAS}", foco_arriba(&marcos)));
-        let cfg = HostConfig {
-            launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
-            tab_wait: tope,
-            gpu: gpu_on(),
-            log_console: true,
-            ..HostConfig::default()
-        };
-        let (mut f, m) = Foco::start(Processes::new(cfg, fonts(), Arc::new(|| {})), &a.url("/"), &marcos);
+        let (mut f, m) = Foco::start(Processes::new(tab_config(tope), fonts(), Arc::new(|| {})), &a.url("/"), &marcos);
         f.click_at(60);
         f.said(&["n win+", "n in+", "top win-"]);
         (f, m[0])
     };
-
-    // Vence el tope antes de atender la respuesta: lo retenido se descarta y ya no mueve nada.
-    let (mut f, n) = start("/marco?n", Duration::from_millis(50));
-    f.tab(false);
-    f.text("secreto");
-    std::thread::sleep(Duration::from_millis(60));
-    f.text("tarde");
-    f.said(&["n tecla true", "n in-"]);
-    f.p.test_eval(n, "di('valor=' + i.value)");
-    f.said(&["n valor="]);
-    f.p.test_eval(f.page, "di('top z=' + z.value)");
-    f.said(&["top z="]);
-    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
 
     // Se quita el marco que no contesta: las teclas van a quien tenga ahora el foco.
     let (mut f, _) = start("/gira?n", Duration::from_secs(3600));

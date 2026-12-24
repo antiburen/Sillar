@@ -159,9 +159,10 @@ escribir en la barra de direcciones o en la de búsqueda.
 El tabulador recorre los campos en el orden del documento y entra y sale de los marcos, también los de otro proceso. Cada
 documento solo dice adónde sigue (se queda, entra en un marco suyo o sale); el siguiente lo elige el navegador con su árbol,
 atiende solo al documento al que se lo pregunta y solo tras una tecla del usuario (un `keydown` fabricado no mueve nada). Lo
-tecleado mientras tanto se retiene (128 entradas como mucho) y va a quien acabe con el foco; si no contesta en 3 s, muere o el
-usuario pulsa en otro sitio, se descarta, sin llegar al documento de antes. Se saltan los marcos con `tabindex=-1`, `inert` u
-ocultos y los que no tienen nada que enfocar. Pasado el último campo el foco va a la barra de direcciones, y antes del primero,
+tecleado mientras tanto se retiene (512 entradas como mucho; al pasar se descarta todo lo que siga hasta que acabe el paso) y
+va a quien acabe con el foco. Al documento que ya tenía el teclado se le espera sin plazo: hasta que conteste, muera, navegue o
+el usuario pulse en otro sitio. El marco en el que se entra tiene 3 s para contestar; pasados, se salta, y lo tecleado para él
+se descarta. Se saltan también los marcos con `tabindex=-1`, `inert` u ocultos y los que no tienen nada que enfocar. Pasado el último campo el foco va a la barra de direcciones, y antes del primero,
 al último botón de la barra; seguir tabulando por ella vuelve a la página por el otro lado (a pantalla completa, sin barra, da
 la vuelta).
 

@@ -140,7 +140,7 @@ pub struct HostConfig {
     /// hasta entonces lo que hace el usuario es para el anterior. Como Chrome
     /// (`kNewContentRenderingDelay`): pasado, se quita de la vista y la entrada va al nuevo.
     pub first_paint_hold: Duration,
-    /// Cuanto se retiene lo tecleado esperando a saber adonde lleva un Tab; pasado, se descarta.
+    /// Lo que se le da para contestar al marco en el que entra un Tab; pasado, se salta.
     pub tab_wait: Duration,
     /// Quien crea y usa las claves de acceso. Sin el, las paginas no ven
     /// `navigator.credentials`; la aplicacion pone el del sistema.
@@ -1879,6 +1879,7 @@ impl Processes {
             self.shutdown_host(id);
         }
         self.expire_frame_priorities(now);
+        self.expire_walks();
         let mut hung_change: Vec<(u32, bool)> = Vec::new();
         let mut abandoned = Vec::new();
         let asking = self.hosts_in_dialog();
