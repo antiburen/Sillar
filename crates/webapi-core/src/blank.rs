@@ -400,6 +400,47 @@ fn owner_from(cx: &Cx, rt: &Runtime, this: Value, closed: bool) -> Option<(Rc<Cx
     crate::agent::of(&root)?.0.window(r).map(|x| (x.1, r))
 }
 
+/// La ventana cuyas tablas y ranuras entienden un objeto de la plataforma (ver [`holder`]).
+#[doc(hidden)] // interno de rsm-webapi
+pub enum Holder<'a> {
+    Here(&'a Cx),
+    There(Rc<Cx>, RealmId),
+}
+
+impl std::ops::Deref for Holder<'_> {
+    type Target = Cx;
+    fn deref(&self) -> &Cx {
+        match self {
+            Holder::Here(cx) => cx,
+            Holder::There(cx, _) => cx,
+        }
+    }
+}
+
+impl Holder<'_> {
+    /// Ejecuta `f` con esa ventana y su realm activo: lo que se cree es suyo.
+    pub fn enter<R>(&self, rt: &mut Runtime, f: impl FnOnce(&Cx, &mut Runtime) -> R) -> R {
+        match self {
+            Holder::Here(cx) => f(cx, rt),
+            Holder::There(cx, realm) => in_realm(rt, *realm, |rt| f(cx, rt)),
+        }
+    }
+}
+
+/// La marca de un objeto de la plataforma es lo que guarda de el su ventana. Pasado como argumento a
+/// otra del mismo runtime (quien lo pasa ya podia tocar a la suya: un documento de otro origen no
+/// llega a tenerlo) sigue siendo lo que es, y hay que mirarlo en la suya. `cx` si `v` es suyo o no
+/// es de ninguna que se alcance.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn holder<'a>(cx: &'a Cx, rt: &Runtime, v: Value) -> Holder<'a> {
+    let other = rt.host_data(v).is_some().then(|| owner_of(cx, rt, v)).flatten();
+    // Quien comparte runtime sin compartir origen (un marco aislado en blanco) no cuenta.
+    match other.filter(|(other, _)| other.page.borrow().origin().same_origin(&cx.page.borrow().origin())) {
+        Some((other, realm)) => Holder::There(other, realm),
+        None => Holder::Here(cx),
+    }
+}
+
 /// Ejecuta `f` con la ventana duena de `this` (ver [`owner_of`]) y su realm activo.
 pub fn as_owner(cx: &Rc<Cx>, rt: &mut Runtime, this: Value, f: impl FnOnce(&Cx, &mut Runtime) -> HostResult) -> HostResult {
     // Se monta una copia de esta funcion por miembro: lo que no es del camino corriente (un objeto

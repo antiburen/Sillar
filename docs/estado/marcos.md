@@ -95,6 +95,11 @@ temporizadores). Lo que se hace a través de la ventana de otro sigue siendo de 
 navegarla con `location` pasa por su `sandbox`, su gesto y su base. Compartir entorno ahorra memoria: en compilación de
 pruebas, una página con 20 marcos sencillos del mismo origen ocupa unos 62 MB de renderer en vez de 117.
 
+Lo que crea uno vale en las API de otro: `Request`, `Response`, `Headers`, `Blob` y `File`, `FileList`, `FormData` (también
+`new FormData(formularioAjeno)`), `AbortSignal`, `ImageData`, `ImageBitmap` y los eventos (`dispatchEvent` con
+uno de otro documento; el evento pasa a ser de la ventana que lo despacha, con su mismo prototipo). La marca de un objeto es
+lo que guarda de él su ventana, y ahí se mira (`blank::holder` en `rsm-webapi-core`), solo si esa ventana tiene el mismo origen.
+
 La ventana de un marco es **el mismo objeto** en todos sus documentos (`WindowProxy` en la norma): `contentWindow`, `frames[i]`,
 `window` y `self` siguen siendo iguales al navegarlo, también yendo a otro origen y volviendo. No hay un objeto que reenvíe: el
 identificador es el del global y al navegar cambia lo que hay en él, así que leer no cuesta más. Con el mismo origen, lo guardado
@@ -232,8 +237,9 @@ No soportado o pendiente:
   como en Chrome. `window.close()` sí mira el `sandbox` de quien llama (`closed` no cambia hasta que se cierra), pero
   `parent.emergente.close()` desde un marco aislado no. `javascript:` no actúa en un documento del mismo
   origen que ya cargó. Navegar un marco `loading=lazy` que aún no empezó a cargar no hace nada.
-- Un `Event` creado con el constructor de una ventana no se puede despachar en un nodo de un documento en blanco ni al revés
-  (`dispatchEvent` lanza `TypeError`; en Chrome funciona).
+- Lo que Chrome acepta de otro documento y aquí aún no: un `ReadableStream`, `WritableStream` o `TransformStream` leído por
+  dentro (`new Response(flujoAjeno).text()`, `pipeTo` a uno ajeno: `TypeError`; llamar a sus métodos sí va), un `Path2D`,
+  degradado o patrón de lienzo, una `CryptoKey` (ver `crypto.md`), un `MediaSource` en `createObjectURL`, y un nodo ajeno en observadores, rangos o `drawImage`.
 - El documento inicial en blanco no crea workers y `requestAnimationFrame` no avanza en él. De la red
   descarga sus scripts, sus imágenes y sus hojas, con la CSP heredada (de una imagen, `src` o el primero de `srcset`, sin
   `sizes` ni `<picture>`; las hojas dan `load` pero no se aplican; sin fuentes ni medios). Salen como las de

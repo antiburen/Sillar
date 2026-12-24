@@ -7,6 +7,14 @@
   const g = globalThis, O = Object, create = O.create, freeze = O.freeze, dp = O.defineProperty, setProto = O.setPrototypeOf, apply = Reflect.apply, rget = Reflect.get, rhas = Reflect.has;
   const S = new WeakMap(), TE = TypeError, DOMEx = g.DOMException, Str = String, FileC = g.File, U8 = g.Uint8Array, ProxyC = Proxy, later = g.queueMicrotask, iterator = Symbol.iterator;
   const lower = Str.prototype.toLowerCase, exec = RegExp.prototype.exec, DIGITS = /^\d+$/; S.get = S.get; S.set = S.set;
+  // Un `File`, tambien de otro documento del agente (`instanceof` no vale entre realms): la marca la
+  // mira el getter, y la etiqueta lo distingue de un `Blob` a secas.
+  const blobSize = O.getOwnPropertyDescriptor(g.Blob.prototype, 'size').get, tagOf = O.prototype.toString;
+  const isFile = v => {
+    if (typeof v !== 'object' || v === null) return false;
+    try { apply(blobSize, v, []); } catch (e) { return false; }
+    return v instanceof FileC || apply(tagOf, v, []) === '[object File]';
+  };
   const nil = () => setProto([], null), add = (a, v) => { a[a.length] = v; };  // Listas sin prototipo.
   const keep = (l, f) => { const out = nil(); for (let i = 0; i < l.length; i++) if (f(l[i], i)) add(out, l[i]); return out; };
   const first = (l, f) => { for (let i = 0; i < l.length; i++) if (f(l[i])) return l[i]; return null; };
@@ -44,7 +52,7 @@
       add(data, type) {
         const s = st(this);
         if (s.mode !== 'rw') return null;
-        if (data instanceof FileC) return append(s, item('file', data.type, data));
+        if (isFile(data)) return append(s, item('file', data.type, data));
         if (type === undefined) throw new TE("Failed to execute 'add' on 'DataTransferItemList': 2 arguments required.");
         const t = norm(type);
         if (textOf(s.list, t)) throw new DOMEx(`An item already exists for type '${t}'.`, 'NotSupportedError');

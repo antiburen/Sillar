@@ -20,7 +20,7 @@ mod json;
 use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::eventloop::{Algo, add_algo, is_signal, queue_task, signal_aborted};
+use rsm_webapi_core::eventloop::{Algo, add_algo, is_signal, queue_task, signal_aborted, signal_reason};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_host::credentials::{
@@ -387,7 +387,7 @@ fn create_extensions(cx: &Cx, rt: &mut Runtime, e: &convert::Extensions) -> Res<
 /// Rechaza con la razon de la senal si ya esta abortada.
 fn not_aborted(cx: &Cx, rt: &mut Runtime, signal: Option<Value>) -> Res<()> {
     match signal {
-        Some(s) if signal_aborted(cx, rt, s) => Err(cx.slot_get(rt, s, "reason")?),
+        Some(s) if signal_aborted(cx, rt, s) => Err(signal_reason(cx, rt, s)?),
         _ => Ok(()),
     }
 }
@@ -401,7 +401,8 @@ fn watch(cx: &Cx, rt: &mut Runtime, signal: Option<Value>, id: u32) {
         rt,
         signal,
         Algo::Callback(Box::new(move |cx, rt| {
-            let reason = cx.slot_get(rt, rooted.get(rt), "reason")?;
+            let s = rooted.get(rt);
+            let reason = signal_reason(cx, rt, s)?;
             if let Some(p) = take(cx, id) {
                 cx.host().credentials_send(CredentialsOp::Abort { id });
                 let promise = p.promise.get(rt);

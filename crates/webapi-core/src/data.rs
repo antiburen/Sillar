@@ -36,6 +36,7 @@ impl BlobData {
 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn blob_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<BlobData> {
+    let cx = &*crate::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
     match cx.s.borrow().objs.get(d) {
         Some(ObjData::Blob(b)) => Some((**b).clone()),
@@ -463,6 +464,7 @@ fn fd_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
 }
 #[doc(hidden)] // interno de rsm-webapi
 pub fn form_data_entries(cx: &Cx, rt: &Runtime, v: Value) -> Option<Vec<(String, FdValue)>> {
+    let cx = &*crate::blank::holder(cx, rt, v);
     let d = fd_of(cx, rt, v)?;
     match cx.s.borrow().objs.get(d) {
         Some(ObjData::FormData(f)) => Some(f.entries.clone()),
@@ -1041,11 +1043,13 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .ctor(|cx, rt, call| {
             let mut entries = Vec::new();
             if !call.arg(0).is_undefined() {
-                let Some(f) = cx.node_of(rt, call.arg(0)).filter(|&n| cx.doc().element(n).is_some_and(|e| e.is_html("form"))) else {
+                // Un formulario de otro documento se recorre en el suyo, con su evento `formdata`.
+                let theirs = crate::blank::holder(cx, rt, call.arg(0));
+                let Some(f) = theirs.node_of(rt, call.arg(0)).filter(|&n| theirs.doc().element(n).is_some_and(|e| e.is_html("form"))) else {
                     return Err(cx.type_error(rt, "Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'."));
                 };
-                let sub = if call.arg(1).is_nullish() { None } else { cx.node_of(rt, call.arg(1)) };
-                let Some(list) = crate::forms::construct_entries(cx, rt, f, sub, "UTF-8")? else {
+                let sub = if call.arg(1).is_nullish() { None } else { theirs.node_of(rt, call.arg(1)) };
+                let Some(list) = theirs.enter(rt, |cx, rt| crate::forms::construct_entries(cx, rt, f, sub, "UTF-8"))? else {
                     return Err(dom_err(cx, rt, "InvalidStateError", "Failed to construct 'FormData': The form is constructing entry list."));
                 };
                 entries = fd_entries(list);

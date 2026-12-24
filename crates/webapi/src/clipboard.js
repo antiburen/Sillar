@@ -45,6 +45,12 @@
     let left = values.length;
     for (let i = 0; i < values.length; i++) map(values[i], v => { out[i] = v; if (--left === 0) resolve(out); }, reject);
   }));
+  // Un `Blob`, de este documento o de otro del agente: lo dice su getter, que mira la marca de verdad
+  // (`instanceof` no vale entre realms).
+  const isBlob = v => {
+    if (typeof v !== 'object' || v === null) return false;
+    try { apply(blobType, v, []); return true; } catch (e) { return false; }
+  };
   const fail = (method, message, name) => new DOMEx(`Failed to execute '${method}' on 'Clipboard': ${message}`, name || 'NotAllowedError');
 
   // Peticiones al navegador sin contestar.
@@ -162,7 +168,7 @@
             if (apply(exec, MIME, [key]) === null) throw new TE(`Failed to execute 'getType' on 'ClipboardItem': Invalid MIME type: ${key}`);
             throw new DOMEx("Failed to execute 'getType' on 'ClipboardItem': The type was not found", 'NotFoundError');
           }
-          return map(value, v => (v instanceof BlobC ? v : new BlobC([`${v}`], { type: key })));
+          return map(value, v => (isBlob(v) ? v : new BlobC([`${v}`], { type: key })));
         });
       }
       static supports(type) {
@@ -173,7 +179,7 @@
 
     // El dato de un tipo, listo para escribir: texto, HTML saneado o los bytes del PNG.
     const payload = (type, value) => {
-      if (value instanceof BlobC) {
+      if (isBlob(value)) {
         const own = apply(blobType, value, []);
         if (own !== '' && own !== type) throw fail('write', `Type ${type} does not match the blob type ${own}`);
         if (type === 'image/png') return map(apply(blobBuffer, value, []), b => new U8(b));

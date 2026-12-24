@@ -44,7 +44,9 @@ The frame tree of each tab exists only in the browser (`rsm-host`, `frames.rs`).
 renderer for its site; the process key is site, profile and, if the frame is cross-site, top-level site. Documents
 without network (`srcdoc`, `data:`) go with whoever wrote them. Every document is a JavaScript realm with its own window; the
 initial blank document of a frame is a realm of its container's (created by `rsm-webapi-frames`; the registry of those realms
-is `rsm-webapi-core/blank.rs`), and each window only recognizes as its own the objects of its realm.
+is `rsm-webapi-core/blank.rs`), and each window only recognizes as its own the objects of its realm: the brand of a
+platform object is the state its window keeps for it, so an object passed as an argument to another window of the runtime
+with the same origin is read in its own window's tables (`blank::holder`), never copied into the caller's.
 
 The browser gives each document an agent (`ScriptContext::agent`): documents of one tab with the same exact origin, the same
 `crossOriginIsolated` and the same process share it, and opaque origins share with nobody. `FrameTree` names, with their pages,

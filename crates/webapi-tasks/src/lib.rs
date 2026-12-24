@@ -151,14 +151,14 @@ fn natives(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
         ("signalOf", 1, |cx, rt, c| cx.slot_get(rt, c.arg(0), "signal")),
         ("isSignal", 1, |cx, rt, c| Ok(Value::boolean(eventloop::is_signal(cx, rt, c.arg(0))))),
         ("aborted", 1, |cx, rt, c| Ok(Value::boolean(eventloop::signal_aborted(cx, rt, c.arg(0))))),
-        ("reason", 1, |cx, rt, c| cx.slot_get(rt, c.arg(0), "reason")),
+        ("reason", 1, |cx, rt, c| eventloop::signal_reason(cx, rt, c.arg(0))),
         ("abort", 2, |cx, rt, c| eventloop::signal_abort(cx, rt, c.arg(0), c.arg(1)).map(|()| Value::UNDEFINED)),
         // `f(motivo)` cuando aborte la senal, antes de su evento `abort`.
         ("onAbort", 2, |cx, rt, c| {
             let (signal, f) = (rt.root(c.arg(0)), rt.root(c.arg(1)));
             let algo = Algo::Callback(Box::new(move |cx, rt| {
                 let (signal, f) = (signal.get(rt), f.get(rt));
-                let reason = cx.slot_get(rt, signal, "reason")?;
+                let reason = eventloop::signal_reason(cx, rt, signal)?;
                 cx.invoke(rt, f, Value::UNDEFINED, &[reason]).map(drop)
             }));
             eventloop::add_algo(cx, rt, c.arg(0), algo);
@@ -168,7 +168,7 @@ fn natives(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
         ("depend", 2, |cx, rt, c| {
             let (source, signal) = (c.arg(0), c.arg(1));
             if eventloop::signal_aborted(cx, rt, source) {
-                let reason = cx.slot_get(rt, source, "reason")?;
+                let reason = eventloop::signal_reason(cx, rt, source)?;
                 eventloop::signal_abort(cx, rt, signal, reason)?;
             } else {
                 let r = rt.root(signal);

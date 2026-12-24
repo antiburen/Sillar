@@ -5,6 +5,7 @@
 //! prohibido (metodos y cabeceras prohibidos, esquemas no soportados).
 
 use crate::bind::*;
+use crate::blank::holder;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::data::{self, BlobData, FdValue};
 use crate::events;
@@ -38,8 +39,9 @@ fn fill_headers(cx: &Cx, rt: &mut Runtime, h: &mut HeadersData, init: Value) -> 
     if init.is_undefined() {
         return Ok(());
     }
-    if let Some(d) = headers_of(cx, rt, init) {
-        let list = with_headers(cx, d, |x| x.list.clone()).unwrap_or_default();
+    let theirs = holder(cx, rt, init);
+    if let Some(d) = headers_of(&theirs, rt, init) {
+        let list = with_headers(&theirs, d, |x| x.list.clone()).unwrap_or_default();
         for (k, v) in list {
             h.append(&k, &v).map_err(|m| cx.type_error(rt, m))?;
         }
@@ -229,7 +231,8 @@ fn boxed(cx: &Cx, rt: &mut Runtime, v: Value) -> HostResult {
 /// promesa se cumple con `{ v: ArrayBuffer }` sin prototipo. La pagina no debe ver la promesa.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn read_boxed(cx: &Cx, rt: &mut Runtime, resp: Value) -> HostResult {
-    consume(cx, rt, resp, BOXED)
+    // Con su ventana, como `arrayBuffer()`: si aun llega de la red, es ella quien lo recibe.
+    holder(cx, rt, resp).enter(rt, |cx, rt| consume(cx, rt, resp, BOXED))
 }
 
 fn consume(cx: &Cx, rt: &mut Runtime, this: Value, how: u8) -> HostResult {
@@ -369,8 +372,10 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
     };
     let mut headers = HeadersData { list: Vec::new(), guard: Guard::Request };
     let mut signal = Value::UNDEFINED;
-    if let Some(d) = request_of(cx, rt, input) {
-        if let Some(ObjData::Request(r)) = cx.s.borrow().objs.get(d) {
+    // Puede ser un `Request` de otro documento: lo suyo se lee en su ventana.
+    let theirs = holder(cx, rt, input);
+    if let Some(d) = request_of(&theirs, rt, input) {
+        if let Some(ObjData::Request(r)) = theirs.s.borrow().objs.get(d) {
             if r.used {
                 return Err(cx.type_error(rt, "Cannot construct a Request with a Request object that has already been used."));
             }
@@ -392,11 +397,11 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
                 used: false,
             };
         }
-        let h = cx.slot_get(rt, input, "headers")?;
-        if let Some(hd) = headers_of(cx, rt, h) {
-            headers.list = with_headers(cx, hd, |x| x.list.clone()).unwrap_or_default();
+        let h = theirs.slot_get(rt, input, "headers")?;
+        if let Some(hd) = headers_of(&theirs, rt, h) {
+            headers.list = with_headers(&theirs, hd, |x| x.list.clone()).unwrap_or_default();
         }
-        signal = cx.slot_get(rt, input, "signal")?;
+        signal = theirs.slot_get(rt, input, "signal")?;
     } else {
         let s = to_str(cx, rt, input)?;
         let u = match crate::page::resolve_utf8(cx, &s) {
@@ -534,7 +539,7 @@ fn finish_request(cx: &Cx, rt: &mut Runtime, req: RequestData, headers: HeadersD
     let own = cx.slot_get(rt, ac, "signal")?;
     if signal.is_object() {
         if crate::eventloop::signal_aborted(cx, rt, signal) {
-            let r = cx.slot_get(rt, signal, "reason")?;
+            let r = crate::eventloop::signal_reason(cx, rt, signal)?;
             crate::eventloop::signal_abort(cx, rt, own, r)?;
         } else {
             let r = rt.root(own);
@@ -643,7 +648,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
     };
     let signal = cx.slot_get(rt, req, "signal")?;
     if crate::eventloop::signal_aborted(cx, rt, signal) {
-        let r = cx.slot_get(rt, signal, "reason")?;
+        let r = crate::eventloop::signal_reason(cx, rt, signal)?;
         rt.reject_promise_with(p, r).map_err(|e| cx.jerr(e))?;
         return Ok(p);
     }
@@ -826,7 +831,7 @@ fn abort_inflight(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()> {
     let reason = match &inf.signal {
         Some(s) => {
             let s = s.get(rt);
-            cx.slot_get(rt, s, "reason")?
+            crate::eventloop::signal_reason(cx, rt, s)?
         }
         None => dom_err(cx, rt, "AbortError", "The operation was aborted."),
     };

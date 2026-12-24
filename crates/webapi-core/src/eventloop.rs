@@ -824,10 +824,12 @@ pub struct AbortData {
 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn is_signal(cx: &Cx, rt: &Runtime, v: Value) -> bool {
+    let cx = &*crate::blank::holder(cx, rt, v);
     cx.obj_data(rt, v).is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(ObjData::Abort(_))))
 }
 #[doc(hidden)] // interno de rsm-webapi
 pub fn signal_aborted(cx: &Cx, rt: &Runtime, v: Value) -> bool {
+    let cx = &*crate::blank::holder(cx, rt, v);
     cx.obj_data(rt, v).is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(ObjData::Abort(a)) if a.aborted))
 }
 pub(crate) fn signal_add_listener_removal(cx: &Cx, rt: &mut Runtime, signal: Value, key: u64, id: u64) -> Res<()> {
@@ -836,12 +838,44 @@ pub(crate) fn signal_add_listener_removal(cx: &Cx, rt: &mut Runtime, signal: Val
 }
 #[doc(hidden)] // interno de rsm-webapi
 pub fn add_algo(cx: &Cx, rt: &Runtime, signal: Value, a: Algo) {
-    if let Some(d) = cx.obj_data(rt, signal)
-        && let Some(ObjData::Abort(x)) = cx.s.borrow_mut().objs.get_mut(d)
+    let holder = crate::blank::holder(cx, rt, signal);
+    // La senal es de otra ventana: al abortar, lo apuntado sigue siendo cosa de esta.
+    let a = if matches!(holder, crate::blank::Holder::There(..)) { from_here(cx, a) } else { a };
+    if let Some(d) = holder.obj_data(rt, signal)
+        && let Some(ObjData::Abort(x)) = holder.s.borrow_mut().objs.get_mut(d)
         && !x.aborted
     {
         x.algos.push(a);
     }
+}
+
+/// `a`, para que corra con `cx` aunque la senal sea de otra ventana. Una senal dependiente no lo
+/// necesita: [`signal_abort`] busca la suya.
+fn from_here(cx: &Cx, a: Algo) -> Algo {
+    if matches!(a, Algo::Dependent(_)) {
+        return a;
+    }
+    let (me, realm) = (cx.me.borrow().clone(), cx.realm.get());
+    Algo::Callback(Box::new(move |_, rt| {
+        let (Some(cx), Some(realm)) = (me.upgrade(), realm) else { return Ok(()) };
+        if cx.dead.get() || !rt.realm_is_alive(realm) {
+            return Ok(());
+        }
+        crate::blank::in_realm(rt, realm, |rt| match a {
+            Algo::Listener(k, id) => {
+                events::remove_listener_id(&cx, k, id);
+                Ok(())
+            }
+            Algo::Callback(f) => f(&cx, rt),
+            Algo::Dependent(_) => Ok(()),
+        })
+    }))
+}
+
+/// El motivo con el que aborto `signal`, sea de la ventana que sea.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn signal_reason(cx: &Cx, rt: &mut Runtime, signal: Value) -> Res<Value> {
+    crate::blank::holder(cx, rt, signal).slot_get(rt, signal, "reason")
 }
 
 /// Una `AbortSignal` sin abortar.
@@ -853,6 +887,11 @@ pub fn new_signal(cx: &Cx, rt: &mut Runtime) -> HostResult {
 /// "signal abort".
 #[doc(hidden)] // interno de rsm-webapi
 pub fn signal_abort(cx: &Cx, rt: &mut Runtime, signal: Value, reason: Value) -> Res<()> {
+    // Con su ventana: su evento es de ella.
+    crate::blank::holder(cx, rt, signal).enter(rt, |cx, rt| abort_owned(cx, rt, signal, reason))
+}
+
+fn abort_owned(cx: &Cx, rt: &mut Runtime, signal: Value, reason: Value) -> Res<()> {
     let Some(d) = cx.obj_data(rt, signal) else { return Ok(()) };
     let algos = match cx.s.borrow_mut().objs.get_mut(d) {
         Some(ObjData::Abort(a)) if !a.aborted => {
@@ -1060,7 +1099,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             }
             for v in list {
                 if signal_aborted(cx, rt, v) {
-                    let r = cx.slot_get(rt, v, "reason")?;
+                    let r = signal_reason(cx, rt, v)?;
                     signal_abort(cx, rt, s, r)?;
                     return Ok(s);
                 }

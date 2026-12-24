@@ -7119,3 +7119,52 @@ fn cookie_store_has_the_rules_of_the_browser() {
     assert!(cookies.contains("puesta=2") && cookies.contains("secreta=1"), "{cookies}");
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
+
+/// Dos documentos de la red del mismo origen comparten entorno: lo que crea uno vale en las API
+/// del otro, tambien lo que aun esta llegando de la red. Uno de otro origen no da nada.
+#[test]
+fn objects_of_a_same_origin_document_work_in_the_apis_of_another() {
+    let a = Site::start("127.0.0.1");
+    let b = Site::start("127.0.0.2");
+    b.page("/", "<!DOCTYPE html>ajena");
+    a.page("/hija", "<!DOCTYPE html><body>hija");
+    a.page("/dato", "de la red");
+    a.page("/desde-el-marco", "ok");
+    a.page("/eco", "ok");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe src=/hija></iframe><iframe src='{}'></iframe><script>
+            onload = async () => {{
+              const cw = frames[0], log = [];
+              try {{
+                const fd = new cw.FormData(); fd.append('a', new cw.Blob(['texto del marco'], {{ type: 'text/x-m' }}), 'a.txt');
+                await fetch('/eco', {{ method: 'POST', body: fd }});
+                log.push(await (await fetch(new cw.Request('/desde-el-marco', {{ headers: {{ 'x-de': 'marco' }} }}))).text());
+                const c = new cw.AbortController(), p = fetch('/nunca', {{ signal: c.signal }}); c.abort();
+                log.push(await p.then(() => 'llego', e => e.name));
+                const cache = await caches.open('c');
+                await cache.put(new cw.Request('/k'), new cw.Response('guardado'));
+                log.push(await (await cache.match('/k')).text());
+                await cache.put('/d', await cw.fetch('/dato'));
+                log.push(await (await cache.match('/d')).text());
+                log.push((await createImageBitmap(new cw.ImageData(3, 1))).width);
+                addEventListener('del-marco', e => log.push(e.detail));
+                cw.eval(\"parent.dispatchEvent(new CustomEvent('del-marco', {{ detail: 'evento' }}))\");
+                try {{ frames[1].Blob; log.push('dio'); }} catch (e) {{ log.push(e.name); }}
+              }} catch (e) {{ log.push(e.name + ' ' + e.message); }}
+              document.title = log.join('|');
+            }};</script>",
+            b.url("/")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", Vec::new());
+    let mut seen = Seen::default();
+    load(&mut p, &net, &a.url("/"));
+    wait_title(&mut p, &mut seen, "|");
+    assert_eq!(seen.title(), "ok|AbortError|guardado|de la red|3|evento|SecurityError", "{:#?}", p.console(1));
+    let sent = a.log.lock().unwrap().join("\n");
+    assert!(sent.contains("texto del marco") && sent.contains("Content-Type: text/x-m"), "{sent}");
+    assert!(sent.to_ascii_lowercase().contains("x-de: marco"), "{sent}");
+}

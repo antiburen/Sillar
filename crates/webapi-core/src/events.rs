@@ -882,9 +882,18 @@ fn remove_event_listener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResu
 }
 fn dispatch_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let (target, _) = this_target(cx, rt, call)?;
-    let Some(d) = event_data(cx, rt, call.arg(0)) else {
+    let theirs = crate::blank::holder(cx, rt, call.arg(0));
+    if let crate::blank::Holder::There(owner, _) = &theirs {
+        crate::transplant::adopt_event(owner, cx, rt, call.arg(0))?;
+    }
+    // Si la suya lo esta despachando no ha pasado: el mismo error que aqui.
+    let held = crate::blank::holder(cx, rt, call.arg(0));
+    let Some(d) = event_data(&held, rt, call.arg(0)) else {
         return Err(cx.type_error(rt, "Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'."));
     };
+    if matches!(held, crate::blank::Holder::There(..)) {
+        return Err(dom_err(cx, rt, "InvalidStateError", "The event is already being dispatched or was not initialized."));
+    }
     let (dispatching, init) = with_event(cx, d, |e| (e.dispatching, e.initialized)).unwrap_or((true, false));
     if dispatching || !init {
         return Err(dom_err(cx, rt, "InvalidStateError", "The event is already being dispatched or was not initialized."));

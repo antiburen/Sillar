@@ -3,6 +3,7 @@
 //! crean sin pasar por nada de la pagina.
 
 use crate::bind::to_str;
+use crate::blank::holder;
 use crate::cx::{Cx, Res};
 use crate::net::{Body, Guard, HeadersData, RequestData, ResponseData, SLOT_MARKS};
 use crate::obj::ObjData;
@@ -41,6 +42,7 @@ pub type RequestParts = (String, String, Vec<(String, String)>);
 /// Lo que Cache Storage guarda de un `Request`: URL, metodo y cabeceras. `None` si no lo es.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn request_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<RequestParts>> {
+    let cx = &*holder(cx, rt, v);
     let Some(d) = request_of(cx, rt, v) else { return Ok(None) };
     let (url, method) = match cx.s.borrow().objs.get(d) {
         Some(ObjData::Request(r)) => (r.url.clone(), r.method.clone()),
@@ -69,6 +71,7 @@ pub struct ResponseParts {
 /// Partes de una `Response`. `None` si no lo es.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn response_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<ResponseParts>> {
+    let cx = &*holder(cx, rt, v);
     let Some(d) = response_of(cx, rt, v) else { return Ok(None) };
     let (status, status_text, ty, url, redirected, used, none) = match cx.s.borrow().objs.get(d) {
         Some(ObjData::Response(r)) => (r.status, r.status_text.clone(), r.ty.clone(), r.url.clone(), r.redirected, r.used, matches!(r.body, Body::None)),

@@ -18,6 +18,10 @@ pub struct Classes {
 }
 
 impl Classes {
+    /// El nombre de la interfaz de `class`, si es de esta ventana.
+    pub(crate) fn name_of(&self, class: ClassId) -> Option<&str> {
+        self.by_name.iter().find(|(_, c)| **c == class).map(|(n, _)| n.as_str())
+    }
     pub fn get(&self, name: &str) -> ClassId {
         match self.by_name.get(name) {
             Some(c) => *c,

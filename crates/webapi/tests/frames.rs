@@ -1324,3 +1324,112 @@ fn los_accesores_del_global_leidos_en_caliente_siguen_a_su_ventana() {
         "#,
     );
 }
+
+#[test]
+fn los_objetos_de_un_documento_valen_en_otro_del_mismo_origen() {
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        self.mal = [];
+        self.hechos = 0;
+        const f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        (async () => {
+          for (const [dir, a, b] of [['fuera a dentro', window, cw], ['dentro a fuera', cw, window]]) {
+            const es = async (que, fn, quiero) => {
+              try { const da = String(await fn()); if (da !== String(quiero)) mal.push(`${dir}, ${que}: ${da}`); }
+              catch (e) { mal.push(`${dir}, ${que}: ${e.name} ${e.message}`); }
+              hechos++;
+            };
+            const pet = () => new a.Request('/q?x', { method: 'POST', body: 'hola', headers: { 'x-a': '1' } });
+            const blob = () => new a.Blob(['abc'], { type: 'text/x-a' });
+            const fd = () => { const d = new a.FormData(); d.append('k', 'v'); return d; };
+            await es('Request de un Request', () => { const r = new b.Request(pet()); return [r.url, r.method, r.headers.get('x-a')]; }, 'https://example.test/q?x,POST,1');
+            await es('cuerpo de ese Request', () => new b.Request(pet()).text(), 'hola');
+            await es('cabeceras', () => new b.Headers(new a.Headers({ 'x-a': '3' })).get('x-a'), '3');
+            await es('Response de un Blob', async () => { const r = new b.Response(blob()); return [r.headers.get('content-type'), await r.text()]; }, 'text/x-a,abc');
+            await es('Blob de un Blob', () => new b.Blob([blob(), '!']).text(), 'abc!');
+            await es('File de un Blob', () => new b.File([blob()], 'n').text(), 'abc');
+            await es('cuerpo Blob', () => new b.Request('/z', { method: 'POST', body: blob() }).text(), 'abc');
+            await es('FormData.append', () => { const d = new b.FormData(); d.append('f', blob(), 'n'); return d.get('f').size; }, 3);
+            await es('createObjectURL', () => b.URL.createObjectURL(blob()).slice(0, 5), 'blob:');
+            await es('FileReader', () => new Promise(r => { const l = new b.FileReader(); l.onload = () => r(l.result); l.readAsText(blob()); }), 'abc');
+            await es('cuerpo FormData', async () => { const r = new b.Response(fd()); return [r.headers.get('content-type').slice(0, 19), (await r.text()).includes('name="k"')]; }, 'multipart/form-data,true');
+            await es('formulario', () => {
+              const form = a.document.createElement('form'); form.innerHTML = '<input name=q value=9>';
+              let visto = 0; form.addEventListener('formdata', e => visto += e instanceof a.FormDataEvent);
+              return [new b.FormData(form).get('q'), visto];
+            }, '9,1');
+            await es('senal de un Request', () => {
+              const c = new a.AbortController(), r = new b.Request('/z', { signal: c.signal }), motivo = {};
+              const antes = r.signal.aborted; c.abort(motivo);
+              return [antes, r.signal.aborted, r.signal.reason === motivo];
+            }, 'false,true,true');
+            await es('oyente con senal ajena', () => {
+              const c = new a.AbortController(), t = new b.EventTarget(); let n = 0;
+              t.addEventListener('x', () => n++, { signal: c.signal });
+              t.dispatchEvent(new b.Event('x')); c.abort(); t.dispatchEvent(new b.Event('x'));
+              return n;
+            }, 1);
+            await es('AbortSignal.any', () => {
+              const c = new a.AbortController(), s = b.AbortSignal.any([c.signal]); let ev = 0;
+              s.onabort = e => ev += e instanceof b.Event; c.abort('m');
+              return [s.aborted, s.reason, ev, b.AbortSignal.any([a.AbortSignal.abort('n')]).reason];
+            }, 'true,m,1,n');
+            await es('evento de abort en su ventana', () => {
+              const c = new a.AbortController(); let de = 0;
+              c.signal.onabort = e => de += e instanceof a.Event;
+              c.abort.call(c); return de;
+            }, 1);
+            await es('fetch ya abortado', () => b.fetch('/z', { signal: a.AbortSignal.abort('m') }).catch(e => e), 'm');
+            await es('DataTransfer', () => {
+              const t = new b.DataTransfer(); t.items.add(new a.File(['x'], 'n', { type: 'text/x-f' }));
+              return [t.items[0].kind, t.items[0].type];
+            }, 'file,text/x-f');
+            await es('ClipboardItem', async () => {
+              const i = new b.ClipboardItem({ 'text/plain': new a.Blob(['abc'], { type: 'text/plain' }) });
+              return (await i.getType('text/plain')).text();
+            }, 'abc');
+            await es('evento', () => {
+              const t = new b.EventTarget(), e = new a.CustomEvent('x', { detail: 7, cancelable: true });
+              let dentro = '';
+              t.addEventListener('x', x => {
+                dentro = [x === e, x.detail, x.target === t, x.currentTarget === t, x.isTrusted, x instanceof a.CustomEvent].join();
+                x.preventDefault();
+                try { new a.EventTarget().dispatchEvent(x); dentro += ' dos veces'; } catch (err) { dentro += ' ' + err.name; }
+              });
+              const queda = t.dispatchEvent(e);
+              // Y otra vez en la ventana que lo creo.
+              const u = new a.EventTarget(); let vuelta = 0; u.addEventListener('x', x => vuelta = x.detail); u.dispatchEvent(e);
+              return [dentro, queda, e.defaultPrevented, e.type, vuelta];
+            }, 'true,7,true,true,false,true InvalidStateError,false,true,x,7');
+            await es('evento en un nodo', () => {
+              let visto = 0; b.document.body.addEventListener('y', e => visto = e.detail, { once: true });
+              b.document.body.dispatchEvent(new a.CustomEvent('y', { detail: 4, bubbles: true }));
+              return visto;
+            }, 4);
+          }
+          self.fin = true;
+        })();
+        "#,
+    );
+    w.run_tasks(1000);
+    assert_eq!(js(&mut w, "mal.join('\\n')"), "");
+    assert_eq!(js(&mut w, "`${self.fin} ${hechos}`"), "true 42");
+}
+
+#[test]
+fn un_marco_aislado_no_gana_nada_con_los_objetos_de_otro() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const f = document.createElement('iframe'); f.sandbox = 'allow-scripts'; document.body.appendChild(f);
+        const cw = f.contentWindow;
+        throws(() => cw.Blob, 'SecurityError');
+        throws(() => cw.Request, 'SecurityError');
+        throws(() => new Blob([cw]), 'SecurityError');
+        "#,
+    );
+}

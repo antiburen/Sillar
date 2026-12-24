@@ -263,6 +263,7 @@ pub struct BitmapData {
 /// si `v` no es un `ImageBitmap`).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn bitmap_premul(cx: &Cx, rt: &Runtime, v: Value) -> Option<(Option<bool>, Option<Arc<Vec<u8>>>)> {
+    let cx = &*crate::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
     match cx.s.borrow().objs.get(d) {
         Some(ObjData::Bitmap(b)) => Some((b.premul, b.straight.clone())),
@@ -332,14 +333,16 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
         }
         return Err(cx.type_error(rt, &format!("Failed to execute '{what}': The provided value is not of a supported image source type.")));
     }
-    if let Some(d) = cx.obj_data(rt, v) {
+    // Un mapa o un lienzo suelto pueden ser de otro documento.
+    let theirs = crate::blank::holder(cx, rt, v);
+    if let Some(d) = theirs.obj_data(rt, v) {
         // `OffscreenCanvas` con contexto WebGL: su dibujo.
-        if matches!(cx.s.borrow().objs.get(d), Some(ObjData::Offscreen(_)))
-            && let Some(b) = (crate::areas::areas().webgl_snapshot)(cx, rt, v)?
+        if matches!(theirs.s.borrow().objs.get(d), Some(ObjData::Offscreen(_)))
+            && let Some(b) = (crate::areas::areas().webgl_snapshot)(&theirs, rt, v)?
         {
             return Ok(Source::Image(b, true));
         }
-        let r = match cx.s.borrow().objs.get(d) {
+        let r = match theirs.s.borrow().objs.get(d) {
             Some(ObjData::Bitmap(b)) => Some(b.image.clone().map(|i| (i, b.clean))),
             Some(ObjData::Offscreen(o)) => {
                 let s = o.surface.borrow();
@@ -433,6 +436,7 @@ pub fn image_data_with(cx: &Cx, rt: &mut Runtime, w: u32, h: u32, arr: Value, pr
 /// (ancho, alto, bytes RGBA) de un `ImageData`.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn image_data_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<(u32, u32, Vec<u8>)>> {
+    let cx = &*crate::blank::holder(cx, rt, v);
     let Some(d) = cx.obj_data(rt, v) else { return Ok(None) };
     let (w, h) = match cx.s.borrow().objs.get(d) {
         Some(ObjData::ImageData(w, h)) => (*w, *h),

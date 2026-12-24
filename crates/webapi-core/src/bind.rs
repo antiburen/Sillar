@@ -179,7 +179,9 @@ impl Cls {
         let fin = self.cx.fin.clone();
         let name = self.name.clone();
         let c = self.finalizer(crate::cx::obj_finalizer(fin));
-        reg.add(rt, &name, c.b)
+        // Un evento puede pasar a la ventana que lo despacha (`transplant::adopt_event`).
+        let b = if name.ends_with("Event") { c.b.movable() } else { c.b };
+        reg.add(rt, &name, b)
     }
     /// Registra una clase de nodos (finalizador de envoltorios).
     pub fn node(self, rt: &mut Runtime, reg: &mut Reg) -> ClassId {

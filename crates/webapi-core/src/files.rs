@@ -69,6 +69,7 @@ pub fn list_of_objects(cx: &Cx, rt: &mut Runtime, files: &[Value]) -> HostResult
 
 /// Los archivos de `v` si es un `FileList`.
 pub fn list_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<Rc<[BlobData]>> {
+    let cx = &*crate::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
     match cx.s.borrow().objs.get(d) {
         Some(ObjData::FileList(f)) => Some(f.clone()),

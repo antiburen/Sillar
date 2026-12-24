@@ -191,6 +191,45 @@ fn copy(cx: &Cx, rt: &mut Runtime, from: Value, to: Value) -> Res<()> {
     Ok(())
 }
 
+/// Un evento creado en otra ventana y despachado en esta pasa a ser de esta, como un nodo que se
+/// trae: el despacho escribe en el y sus metodos miran la ventana de su realm. El mismo objeto, con
+/// su prototipo y sus propiedades. Sin efecto si no es un evento o la otra lo esta despachando.
+pub(crate) fn adopt_event(owner: &Cx, cx: &Cx, rt: &mut Runtime, ev: Value) -> Res<()> {
+    let (Some(realm), Some(data)) = (cx.realm.get(), crate::events::event_data(owner, rt, ev)) else { return Ok(()) };
+    if crate::events::with_event(owner, data, |e| e.dispatching) != Some(false) {
+        return Ok(());
+    }
+    let Some(class) = rt.host_data(ev).and_then(|(c, _)| owner.c().name_of(c)).map(|name| cx.c().get(name)) else { return Ok(()) };
+    let store = owner.slots(rt, ev)?;
+    let new = if store.is_object() {
+        let new = cx.nobj(rt)?;
+        let _keep = rt.root(new);
+        copy(cx, rt, store, new)?;
+        Some(rt.root(new))
+    } else {
+        None
+    };
+    let Some(state) = owner.s.borrow_mut().objs.remove(data) else { return Ok(()) };
+    let data = cx.s.borrow_mut().objs.insert(state);
+    if !rt.rehome_host_object(ev, class, data, realm) {
+        // No pasa (no deberia: toda interfaz de evento es movible): vuelve a como estaba.
+        let state = cx.s.borrow_mut().objs.remove(data);
+        if let Some(state) = state {
+            let back = owner.s.borrow_mut().objs.insert(state);
+            rt.set_host_data(ev, back);
+        }
+        return Ok(());
+    }
+    if store.is_object() {
+        rt.drop_private_holding(ev, store);
+    }
+    if let Some(new) = new {
+        let (key, new) = (cx.hp().slots.get(rt), new.get(rt));
+        rt.set_host_slot(ev, key, new);
+    }
+    Ok(())
+}
+
 /// Copia a objetos nuevos lo que el envoltorio `w` se lleva: los oyentes y sus funciones, los
 /// manejadores `on*` y los objetos que van con el.
 fn pack(owner: &Cx, cx: &Cx, rt: &mut Runtime, roots: &mut Vec<Rooted>, to: NodeId, w: Value) -> Res<Moving> {
