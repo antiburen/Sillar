@@ -2,11 +2,11 @@
 //! paginas de error y avisos, y las burbujas de informacion del sitio y de descargas.
 //! Las dibuja el navegador: ningun renderer interviene.
 
-use super::Shared;
-use super::cmd::{PageAction, SettingChange};
-use super::nav::ErrorKind;
-use super::tab::{Internal, Security, View};
-use super::window::*;
+use crate::app::Shared;
+use crate::app::cmd::{PageAction, SettingChange};
+use crate::app::nav::ErrorKind;
+use crate::app::tab::{Internal, Security, View};
+use crate::app::window::*;
 use crate::dates::{date_label, local_civil, local_day};
 use crate::profile::{self, SEARCH_ENGINES};
 use crate::strings as s;
@@ -339,7 +339,7 @@ fn bookmarks(g: &mut Pg, sh: &Shared) {
     }
 }
 
-fn download_status(d: &super::Download) -> String {
+fn download_status(d: &crate::app::Download) -> String {
     match d.rec.state {
         profile::DL_COMPLETE => format!("{} \u{2013} {}", s::DL_COMPLETE, s::bytes(d.rec.received)),
         profile::DL_CANCELLED => s::DL_CANCELLED.into(),
@@ -354,7 +354,7 @@ fn downloads(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     let t = g.t;
     let (x, cw) = column(g.c, 760.0);
     let mut y = page_title(g, x, cw, s::DOWNLOADS);
-    let list: Vec<&super::Download> = sh.downloads.iter().filter(|d| d.incognito == w.incognito).rev().collect();
+    let list: Vec<&crate::app::Download> = sh.downloads.iter().filter(|d| d.incognito == w.incognito).rev().collect();
     if list.is_empty() {
         g.text(s::DOWNLOADS_EMPTY, g.r(x, y, cw, 24.0), 13.0, t.text_dim, false);
         return;
@@ -636,7 +636,7 @@ pub fn paint_site_info(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: 
     }
     let origin = tab.url().map(|u| u.origin().serialize()).unwrap_or_default();
     let cookies = if host.is_empty() { 0 } else { sh.ctx(w.incognito).client.cookies().all().iter().filter(|c| host.ends_with(c.domain.as_str())).count() };
-    let listed = super::permissions::listed(&sh.profile.settings, &sh.incog_permissions, w.incognito, &origin);
+    let listed = crate::app::permissions::listed(&sh.profile.settings, &sh.incog_permissions, w.incognito, &origin);
     let perms: Vec<(String, bool)> = listed.into_iter().map(|(k, granted)| (s::permission_short(k), granted)).collect();
     let body_lines = if body.is_empty() { Vec::new() } else { crate::ui::wrap(p.fonts, body, 12.0, wdt - 70.0) };
     // JavaScript solo se decide para paginas de la red.
@@ -776,7 +776,7 @@ pub(crate) fn site_button(p: &mut P, w: &BrowserWindow, t: &Theme, r: Rect, labe
 /// Burbuja de descargas recientes.
 pub fn paint_downloads_bubble(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: &Layout) {
     let Some(anchor) = l.downloads else { return };
-    let list: Vec<&super::Download> = sh.downloads.iter().filter(|d| d.incognito == w.incognito).rev().take(5).collect();
+    let list: Vec<&crate::app::Download> = sh.downloads.iter().filter(|d| d.incognito == w.incognito).rev().take(5).collect();
     let wdt = 360.0;
     let h = 56.0 + list.len() as f32 * 62.0 + 52.0;
     let r = Rect::new((anchor.right() - wdt).max(4.0), anchor.bottom() + 6.0, wdt, h);

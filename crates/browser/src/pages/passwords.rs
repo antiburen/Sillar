@@ -1,10 +1,10 @@
 //! Paginas internas del gestor de contrasenas (`rsm://contrasenas/`) y de direcciones
 //! (`rsm://ajustes/direcciones`).
 
-use super::super::Shared;
-use super::super::cmd::PageAction;
-use super::super::window::{BrowserWindow, Focus, Hit};
 use super::{Pg, column, page_title};
+use crate::app::Shared;
+use crate::app::cmd::PageAction;
+use crate::app::window::{BrowserWindow, Focus, Hit};
 use crate::autofill_ui::{EditTarget, PwAction};
 use crate::passwords::store::{PREF_ADDRESSES, PREF_INCOGNITO, PREF_OFFER_SAVE, display_origin};
 use crate::strings as s;

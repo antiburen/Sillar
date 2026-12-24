@@ -9,7 +9,7 @@ mod legacy;
 pub mod nav;
 mod passkeys;
 pub use crate::omnibox;
-pub(crate) mod pages;
+pub(crate) use crate::pages;
 mod paint;
 pub(crate) mod permissions;
 mod popups;
