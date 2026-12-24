@@ -234,8 +234,9 @@ wire_enum! {
             same_top: Option<PageId>, same_parent: Option<(PageId, u32)>,
             same_siblings: Vec<(u32, PageId)>, same_children: Vec<(u32, PageId)>,
             same_grandchildren: Vec<(u32, (u32, PageId))>,
-            /// Los marcos que sigue habiendo en la pestana: lo guardado de los demas se olvida.
-            alive: Vec<FrameId>,
+            /// Los marcos que hay en la pestana y el numero que tendra el proximo: lo guardado de
+            /// otro anterior que no este se olvida.
+            alive: Vec<FrameId>, next_frame: FrameId,
         },
         /// Trozo de la corriente de respuestas de IndexedDB para el documento (`ctx` 0) o uno
         /// de sus workers.

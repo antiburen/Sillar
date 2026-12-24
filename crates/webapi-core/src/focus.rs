@@ -71,7 +71,7 @@ fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, rel
     events::with_event(cx, d, |e| e.composed = true);
     let r = cx.wrap_opt(rt, related)?;
     cx.slot_set(rt, ev, "relatedTarget", r)?;
-    let g = rt.global_object();
+    let g = rt.window_object();
     cx.slot_set(rt, ev, "view", g)?;
     events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
     Ok(())
@@ -82,7 +82,7 @@ fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, rel
 pub fn window_focus_event(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
     let (ev, d) = events::new_trusted_event(cx, rt, "FocusEvent", if on { "focus" } else { "blur" }, false, false)?;
     events::with_event(cx, d, |e| e.composed = true);
-    let g = rt.global_object();
+    let g = rt.window_object();
     cx.slot_set(rt, ev, "view", g)?;
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
     Ok(())

@@ -25,6 +25,7 @@ fn a_cross_origin_window_shows_only_what_the_standard_allows() {
         same_children: Vec::new(),
         same_grandchildren: Vec::new(),
         alive: Vec::new(),
+        next_frame: 1,
     });
     check(
         &mut w,

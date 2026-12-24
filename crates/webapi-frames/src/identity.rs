@@ -105,9 +105,9 @@ pub fn leave(cx: &Cx, rt: &mut Runtime) {
 
 /// Olvida las ventanas guardadas de marcos que ya no estan en la pestana (`alive`, lo dice el
 /// navegador): quedan para quien las tenga, y nada mas las sostiene.
-pub fn forget_gone(cx: &Cx, rt: &mut Runtime, alive: &[u32]) {
+pub fn forget_gone(cx: &Cx, rt: &mut Runtime, alive: &[u32], next: u32) {
     let Some((registry, _)) = agent::of(cx) else { return };
-    let gone = registry.forget_contexts(alive, rt);
+    let gone = registry.forget_contexts(alive, next, rt);
     if gone.is_empty() {
         return;
     }

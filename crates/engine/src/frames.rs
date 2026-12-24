@@ -327,9 +327,9 @@ impl Doc {
 
     /// El marco `key` se queda como estaba: se deja de esperar su carga, sin `load`.
     pub(crate) fn frame_kept(&mut self, key_: u32) {
-        if let Some((_, l)) = self.frames.live.iter_mut().find(|(n, _)| key(**n) == key_) {
-            l.loading = false;
-        }
+        let Some((&n, l)) = self.frames.live.iter_mut().find(|(n, _)| key(**n) == key_) else { return };
+        l.loading = false;
+        self.js(|w| w.note_frame_kept(n));
     }
 
     /// El anfitrion termino de cargar el marco `key` (bien o mal).

@@ -586,6 +586,10 @@ impl Window {
     pub fn requested_sandbox(&self, node: NodeId) -> Option<String> {
         rsm_webapi_core::blank::requested_sandbox(&self.cx, node)
     }
+    /// Lo pedido para el marco `node` no llego a cargar.
+    pub fn note_frame_kept(&self, node: NodeId) {
+        rsm_webapi_core::blank::note_frame_kept(&self.cx, node);
+    }
     /// El marco `node`, que esperaba (`loading=lazy`), pide ahora su documento.
     pub fn note_frame_request(&self, node: NodeId) {
         rsm_webapi_core::blank::note_frame_request(&self.cx, node);
@@ -1285,7 +1289,7 @@ impl Window {
     }
     /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador.
     pub fn set_frame_tree(&mut self, tree: crate::FrameTree) {
-        rsm_webapi_frames::identity::forget_gone(&self.cx, &mut self.rt, &tree.alive);
+        rsm_webapi_frames::identity::forget_gone(&self.cx, &mut self.rt, &tree.alive, tree.next_frame);
         self.cx.page.borrow_mut().frame.tree = Some(tree);
     }
     /// El navegador avisa de que las cookies de este documento pudieron cambiar (una vez por

@@ -714,6 +714,8 @@ pub struct FrameTree {
     pub same_grandchildren: Vec<(u32, (u32, u32))>,
     /// Numeros de los marcos que sigue habiendo en la pestana ([`FrameLink::frame`]).
     pub alive: Vec<u32>,
+    /// El numero que tendra el proximo marco de la pestana.
+    pub next_frame: u32,
 }
 
 /// Orden de `BroadcastChannel` o de Web Locks de la ventana o de un worker para el navegador

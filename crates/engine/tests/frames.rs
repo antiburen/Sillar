@@ -2128,6 +2128,25 @@ fn a_blank_frame_that_loads_again_takes_the_sandbox_of_that_moment() {
     assert_eq!(t.js("[runs(d), runs(e)].join()"), "false,true");
 }
 
+/// Una direccion pedida desde un marco en blanco que no llega a cargar (204, una descarga,
+/// `stop()`) no es haberse ido: al recargar sigue habiendo un documento en blanco.
+#[test]
+fn a_blank_frame_asked_for_an_address_that_never_loads_is_still_blank() {
+    let mut t = Test::scripted();
+    open_with_frames(&mut t, "<!DOCTYPE html><body><script></script>");
+    t.js(SANDBOXING);
+    t.js("var g = make(null); 0");
+    let key = t.host.frame_loads[0].0;
+    load_asked(&mut t);
+    t.js("g.contentWindow.location.href = 'https://example.test/descarga'; 0");
+    t.page.frame_kept(&mut t.host, key);
+    t.settle();
+    t.js("g.contentWindow.location.reload(); 0");
+    t.page.frame_loaded(&mut t.host, key);
+    t.settle();
+    assert_eq!(t.js("runs(g)"), "true");
+}
+
 /// Los oyentes de `beforeunload` que dispara una navegacion pedida desde un marco en blanco no
 /// pueden navegar, ni por la pagina ni por el marco.
 #[test]

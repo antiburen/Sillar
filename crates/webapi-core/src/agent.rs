@@ -58,11 +58,12 @@ impl Registry {
         }
         all.extend(window.map(|w| (frame, w)));
     }
-    /// Olvida las ventanas de los marcos que no estan en `alive`, y las devuelve.
-    pub fn forget_contexts(&self, alive: &[u32], rt: &Runtime) -> Vec<Value> {
+    /// Olvida las ventanas de los marcos anteriores a `next` que no estan en `alive`, y las
+    /// devuelve: de los posteriores, quien hizo la lista aun no sabia nada.
+    pub fn forget_contexts(&self, alive: &[u32], next: u32, rt: &Runtime) -> Vec<Value> {
         let mut gone = Vec::new();
         self.contexts.borrow_mut().retain(|c| {
-            let kept = alive.contains(&c.0);
+            let kept = c.0 >= next || alive.contains(&c.0);
             if !kept {
                 gone.push(c.1.get(rt));
             }

@@ -93,6 +93,13 @@ pub fn note_frame_request(cx: &Cx, n: NodeId) {
     }
 }
 
+/// Lo pedido para el marco `n` no llego a cargar (204, una descarga, `stop()`): sigue con lo que
+/// tenia.
+#[doc(hidden)] // para rsm-webapi
+pub fn note_frame_kept(cx: &Cx, n: NodeId) {
+    cx.page.borrow_mut().frame.away.remove(&n);
+}
+
 /// El atributo `name` de `n` acaba de cambiar; valia `old`.
 pub(crate) fn frame_attribute_changed(cx: &Cx, n: NodeId, name: &str, old: Option<&str>) {
     let d = cx.doc();

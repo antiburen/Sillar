@@ -59,6 +59,7 @@ use rsm_protocol::{
     WindowRef, limits, sandbox,
 };
 use rsm_url::{Origin, Site, Url};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -120,8 +121,25 @@ struct TreeView {
     same_siblings: Vec<(u32, PageId)>,
     same_children: Vec<(u32, PageId)>,
     same_grandchildren: Vec<(u32, (u32, PageId))>,
-    /// Los marcos de la pestana, en orden.
+}
+
+/// El ultimo arbol que se le mando a un documento.
+struct SentTree {
+    doc: DocumentId,
+    view: TreeView,
+    /// Los marcos que habia entonces en la pestana.
     alive: Vec<FrameId>,
+    /// Ha compartido agente con otro documento desde entonces: puede guardar ventanas ajenas a el.
+    shares: bool,
+}
+
+impl SentTree {
+    /// Lo dicho sigue valiendo. Que haya marcos de mas no obliga a olvidar nada, y que falte
+    /// alguno solo importa a quien comparte agente.
+    fn holds(&mut self, view: &TreeView, alive: &[FrameId], shares: bool) -> bool {
+        self.shares |= shares;
+        self.view == *view && !(self.shares && self.alive.iter().any(|id| alive.binary_search(id).is_err()))
+    }
 }
 
 /// Paginas del mismo agente que un documento: la superior, la que lo contiene, sus hermanas y
@@ -139,8 +157,11 @@ pub(crate) struct Node {
     pub children: Vec<FrameId>,
     /// Agente de su documento (ver `Processes::agent_for`).
     agent: u64,
+    /// Arboles que se le han enviado.
+    #[cfg(feature = "pruebas")]
+    trees_sent: u32,
     /// Lo ultimo que se le dijo de los marcos de las ventanas ajenas, y para que documento.
-    sent_tree: Option<(DocumentId, TreeView)>,
+    sent_tree: Option<SentTree>,
     /// Donde los muestra, segun su compositor.
     placements: Vec<FramePlacement>,
     /// Cabeceras `Content-Security-Policy` de su documento, y las de sus workers de red.
@@ -1210,9 +1231,15 @@ impl Processes {
         self.pages.get(&page).filter(|p| p.ctx.is_some()).map(|p| p.tree.agent)
     }
 
+    /// Arboles de marcos que se le han enviado a `page`.
+    #[cfg(feature = "pruebas")]
+    pub fn frame_trees_sent(&self, page: PageId) -> u32 {
+        self.pages.get(&page).map_or(0, |p| p.tree.trees_sent)
+    }
+
     /// Paginas del mismo agente que se le han dicho a `page` (diagnostico y pruebas).
     pub fn frame_relatives(&self, page: PageId) -> FrameRelatives {
-        let Some((_, v)) = self.pages.get(&page).and_then(|p| p.tree.sent_tree.as_ref()) else { return Default::default() };
+        let Some(v) = self.pages.get(&page).and_then(|p| p.tree.sent_tree.as_ref()).map(|s| &s.view) else { return Default::default() };
         let pages = |list: &[(u32, PageId)]| list.iter().map(|x| x.1).collect();
         (v.same_top, v.same_parent.map(|x| x.0), pages(&v.same_siblings), pages(&v.same_children))
     }
@@ -1221,19 +1248,28 @@ impl Processes {
     /// puede tocar y como se llaman, si ha cambiado desde la ultima vez.
     fn sync_frame_trees(&mut self, top: PageId) {
         let pages: Vec<PageId> = std::iter::once(top).chain(self.frames.values().filter(|f| f.top == top).filter_map(|f| f.page)).collect();
+        let mut alive: Vec<FrameId> = self.frames.iter().filter(|(_, f)| f.top == top).map(|(&id, _)| id).collect();
+        alive.sort_unstable();
+        let next_frame = self.next_frame;
+        // Cuantos documentos de la pestana tiene cada agente.
+        let mut agents: HashMap<u64, u32> = HashMap::new();
+        for agent in pages.iter().filter_map(|&p| self.agent_of(p)) {
+            *agents.entry(agent).or_default() += 1;
+        }
         for page in pages {
             let view = self.tree_view(top, page);
+            let shares = self.agent_of(page).is_some_and(|a| agents.get(&a).is_some_and(|&n| n > 1));
             let Some(p) = self.pages.get_mut(&page).filter(|p| p.ctx.is_some()) else { continue };
             let doc = p.doc;
-            let unchanged = match &p.tree.sent_tree {
-                Some((d, last)) if *d == doc => *last == view,
+            let unchanged = match &mut p.tree.sent_tree {
+                Some(last) if last.doc == doc => last.holds(&view, &alive, shares),
                 // Un documento nuevo empieza sin saber nada.
                 _ => view == TreeView::default(),
             };
             if unchanged {
                 continue;
             }
-            let TreeView { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, alive } = view.clone();
+            let TreeView { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren } = view.clone();
             let message = ToRenderer::FrameTree {
                 page,
                 doc,
@@ -1246,13 +1282,18 @@ impl Processes {
                 same_siblings,
                 same_children,
                 same_grandchildren,
-                alive,
+                alive: alive.clone(),
+                next_frame,
             };
             // Lo que no sale no se da por dicho: se repite en el siguiente cambio.
             if self.send_page(page, message)
                 && let Some(p) = self.pages.get_mut(&page)
             {
-                p.tree.sent_tree = Some((doc, view));
+                p.tree.sent_tree = Some(SentTree { doc, view, alive: alive.clone(), shares });
+                #[cfg(feature = "pruebas")]
+                {
+                    p.tree.trees_sent += 1;
+                }
             }
         }
         self.sync_focus(top);
@@ -1265,9 +1306,7 @@ impl Processes {
         let names = |p: PageId| -> Vec<String> { kids(p).iter().map(|c| self.frames.get(c).map_or_else(String::new, target)).collect() };
         let own = self.agent_of(page);
         let same = |p: PageId| p != page && own.is_some() && self.agent_of(p) == own;
-        let alive = self.frames.iter().filter(|(_, f)| f.top == top).map(|(&id, _)| id).collect();
-        let mut view = TreeView { alive, ..TreeView::default() };
-        view.alive.sort_unstable();
+        let mut view = TreeView::default();
         if let Some((id, f)) = self.frame_of(page) {
             view.same_top = same(top).then_some(top);
             view.same_parent = same(f.parent).then_some((f.parent, f.key));

@@ -722,6 +722,7 @@ mod tests {
             same_children,
             same_grandchildren,
             alive: Vec::new(),
+            next_frame: 1,
         }
     }
 

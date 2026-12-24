@@ -91,6 +91,28 @@ pub(crate) fn media_update(ev: p::MediaEvent) -> Option<rsm_engine::MediaUpdate>
     })
 }
 
+/// Los marcos de la pestana que un documento puede tocar; `None` si el mensaje es otro.
+pub(crate) fn frame_tree(m: p::ToRenderer) -> Option<e::FrameTree> {
+    let p::ToRenderer::FrameTree {
+        self_index,
+        top,
+        parent,
+        children,
+        same_top,
+        same_parent,
+        same_siblings,
+        same_children,
+        same_grandchildren,
+        alive,
+        next_frame,
+        ..
+    } = m
+    else {
+        return None;
+    };
+    Some(e::FrameTree { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, alive, next_frame })
+}
+
 /// La ventana de la que habla un script, para el navegador.
 pub(crate) fn window_ref(w: e::WindowRef) -> p::WindowRef {
     match w {

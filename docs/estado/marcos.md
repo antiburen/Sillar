@@ -211,6 +211,10 @@ No soportado o pendiente:
   compartan las del mismo origen, un marco de otro sitio que abra una ventana de su propio origen seguirá sin compartirlo (van
   en procesos distintos; Chrome sí).
 - Un marco que aún carga un `src` de otro origen no muestra el `about:blank`.
+- La ventana ajena que un documento guarda y usa otro del mismo origen actúa en nombre de quien la usa (`source` y
+  `sandbox`). Excepciones: su `opener`, las ventanas que abrió con `window.open` y las que solo se le presentaron a él como
+  `source` se atienden como si las usara el dueño (el navegador solo se las admite a él): el mensaje llega con su `source`
+  (en Chrome, el de quien llama), y un marco con `sandbox` no las navega.
 - La identidad de la ventana solo la da quien contiene el marco. Otro documento que vea de otro origen la ventana de un marco
   (un hermano por `parent.frames[i]`) tiene su propio objeto, distinto del `contentWindow` de quien lo contiene, y el que tomó
   así no pasa a ser la ventana de verdad si el marco vuelve a su origen (en Chrome es siempre el mismo objeto). Las ventanas de

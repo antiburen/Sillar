@@ -566,7 +566,7 @@ fn seen_by_caller(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
 /// Otro documento del agente puede usar la vista que `cx` tiene de `r` (la lee de una propiedad
 /// suya, o se la pasan): lo que le pida va en su nombre, con su origen y sus permisos. `None` si
 /// se atiende aqui: llama `cx`, un documento en blanco suyo, o no hay como nombrar `r` desde
-/// quien llama (una ventana que abrio `cx`).
+/// quien llama (una ventana que abrio `cx`, su `opener`, o una que solo se le presento a el).
 #[inline(never)]
 fn as_author(cx: &Cx, rt: &mut Runtime, r: &WindowRef, navigates: bool, call: &CallInfo) -> Option<HostResult> {
     let caller = rt.author_realm().filter(|&c| Some(c) != cx.realm.get())?;
@@ -585,7 +585,13 @@ fn as_author(cx: &Cx, rt: &mut Runtime, r: &WindowRef, navigates: bool, call: &C
         return None;
     }
     let member = registry.page(page)?;
-    let named = renamed(cx, mine, &member.cx, &canonical(cx, r.clone())?)?;
+    let named = canonical(cx, r.clone()).and_then(|r| renamed(cx, mine, &member.cx, &r));
+    let Some(named) = named else {
+        // Se atiende como el dueno de la vista: lo que el `sandbox` de quien llama le niega no lo
+        // gana con ella.
+        let sandboxed = member.cx.page.borrow().sandbox_navigation.is_some();
+        return (navigates && sandboxed).then(|| Err(dom_err(cx, rt, "SecurityError", "Blocked a frame from navigating a frame it may not navigate.")));
+    };
     Some(rsm_webapi_core::blank::in_realm(rt, member.realm, |rt| window_op(&member.cx, rt, &named, call)))
 }
 
@@ -594,8 +600,11 @@ fn as_author(cx: &Cx, rt: &mut Runtime, r: &WindowRef, navigates: bool, call: &C
 fn renamed(cx: &Cx, mine: u32, theirs: &Cx, r: &WindowRef) -> Option<WindowRef> {
     match r {
         WindowRef::Top => Some(WindowRef::Top),
-        // Las que dio el navegador sirven desde cualquier documento de la pestana.
-        WindowRef::Frame(_) | WindowRef::Window(_) | WindowRef::Opener => Some(r.clone()),
+        // La de un marco sirve desde cualquier documento de la pestana.
+        WindowRef::Frame(_) => Some(r.clone()),
+        // Otra ventana solo la admite el navegador de quien la recibio; `opener`, solo del
+        // documento superior, que es quien tiene esta vista.
+        WindowRef::Window(_) => with(theirs, |s| s.remotes.iter().any(|x| x.0 == *r)).then(|| r.clone()),
         // Entre hermanos, el padre es el mismo.
         WindowRef::Parent => {
             let page = theirs.page.borrow();

@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Runtime, internal_compiles};
+use rsm_js::{Limits, Prepared, Runtime, Value, internal_compiles};
 
 fn rt() -> Runtime {
     Runtime::new(Limits::default())
@@ -12,6 +12,59 @@ fn rt() -> Runtime {
 fn text(rt: &mut Runtime, src: &str) -> String {
     let v = rt.eval(src, "prueba").unwrap();
     rt.value_to_string(v).unwrap()
+}
+
+/// [`Runtime::author_realm`] salta las funciones de los guiones del navegador y ninguna de la
+/// pagina: ni la de `eval`, ni la de `new Function` (tambien pedida por un guion del navegador,
+/// como un manejador en atributo), ni la compilada en otro hilo, ni la de un modulo, ni la de un
+/// texto igual al de un guion ya guardado.
+#[test]
+fn a_function_of_the_page_never_passes_for_one_of_the_browser() {
+    const CALL: &str = "(function () { 'use strict'; return () => autor(); })()";
+    const MAKE: &str = "(function () { 'use strict'; return code => Function(code); })()";
+    let mut r = rt();
+    r.register_function("autor", 0, |rt, _| Ok(Value::boolean(rt.author_realm().is_some())));
+    // Solo codigo del navegador en la pila: nadie de la pagina.
+    install(&mut r, CALL, "interna");
+    install(&mut r, MAKE, "compila");
+    let undefined = Value::UNDEFINED;
+    let authored = |r: &mut Runtime, f: Value| {
+        let v = r.call_function(f, undefined, &[]).unwrap();
+        r.value_to_string(v).unwrap()
+    };
+    let internal = r.eval("interna", "p.js").unwrap();
+    assert_eq!(authored(&mut r, internal), "false");
+
+    let mut page: Vec<(&str, Value)> = Vec::new();
+    for (how, src) in [
+        ("guion", "(() => autor())".to_string()),
+        ("eval directo", "eval('(() => autor())')".to_string()),
+        ("eval indirecto", "(0, eval)('(() => autor())')".to_string()),
+        ("new Function", "new Function('return autor()')".to_string()),
+        ("pedida por un guion del navegador", "compila('return autor()')".to_string()),
+        ("el mismo texto que un guion guardado", CALL.to_string()),
+    ] {
+        page.push((how, r.eval(&src, "p.js").unwrap()));
+    }
+    // Compilada en otro hilo, la funcion aplazada incluida.
+    let long = format!("function larga() {{\n// {}\nreturn autor(); }}\nlarga", "x".repeat(2000));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let job = move || {
+        let p = Prepared::script(long.encode_utf16().collect(), "otro.js", &Limits::default());
+        if let Some(work) = p.lazy_work() {
+            work.run();
+        }
+        let _ = tx.send(p);
+    };
+    assert!(rsm_js::spawn_compile(Box::new(job)));
+    page.push(("otro hilo", r.run_prepared(rx.recv().unwrap()).unwrap()));
+    let module = r.compile_module("globalThis.delModulo = () => autor();", "m.js").unwrap();
+    r.link_module(module).unwrap();
+    r.evaluate_module(module).unwrap();
+    page.push(("modulo", r.eval("delModulo", "p.js").unwrap()));
+    for (how, f) in page {
+        assert_eq!(authored(&mut r, f), "true", "{how}");
+    }
 }
 
 /// Instala en el global lo que devuelve el guion interno `src`.

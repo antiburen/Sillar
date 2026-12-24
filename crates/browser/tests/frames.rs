@@ -1199,6 +1199,109 @@ fn window_methods_kept_from_a_document_do_not_speak_for_another_origin() {
 
 /// Lo que una pagina pone para saber si algo se recogio: `vigila(nombre, objeto)` y `apura()`, que
 /// reserva memoria en tandas hasta que no quede nada vigilado, o se rinde.
+/// Marcos que se crean y se quitan sin que un documento los vea: no le llega ningun arbol. Uno que
+/// falta de los que se le dijeron, si.
+#[test]
+fn frames_coming_and_going_elsewhere_send_nothing_until_a_known_one_goes() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page(
+        "/otro",
+        "<!DOCTYPE html><body><iframe></iframe><script>
+        onload = () => parent.postMessage('dentro', '*');
+        onmessage = e => {
+            if (e.data !== 'muchos') { document.querySelector('iframe').remove(); return parent.postMessage('uno hecho', '*'); }
+            // Cada uno en su tarea: si no, el navegador no llega a saber de el.
+            let n = 0;
+            const uno = () => {
+                if (n++ === 100) return parent.postMessage('muchos hecho', '*');
+                const f = document.body.appendChild(document.createElement('iframe'));
+                setTimeout(() => { f.remove(); setTimeout(uno); });
+            };
+            uno();
+        };</script>",
+    );
+    a.page("/quieto", "<!DOCTYPE html><script>onload = () => parent.postMessage('quieto', '*')</script>");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=x src='{}'></iframe><script>
+            onmessage = e => {{ document.title += e.data + ';';
+                if (e.data === 'dentro') document.body.appendChild(document.createElement('iframe')).src = '/quieto'; }};
+            </script>",
+            b.url("/otro")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    wait_title(&mut p, &mut seen, "quieto;");
+    let quiet = *p.frame_relatives(page).3.first().expect("el marco del mismo origen");
+    let (top, before) = (p.frame_trees_sent(page), p.frame_trees_sent(quiet));
+    p.test_eval(page, "x.contentWindow.postMessage('muchos', '*')");
+    wait_title(&mut p, &mut seen, "muchos hecho;");
+    let churned = p.frame_trees_sent(quiet) - before;
+    eprintln!("arboles con 100 marcos: al que los contiene {}, al ajeno {churned}", p.frame_trees_sent(page) - top);
+    // Quien los contiene si se entera de cada uno (su lista de marcos cambia).
+    assert!(p.frame_trees_sent(page) - top >= 100);
+    assert_eq!(churned, 0);
+    p.test_eval(page, "x.contentWindow.postMessage('uno', '*')");
+    wait_title(&mut p, &mut seen, "uno hecho;");
+    assert_eq!(p.frame_trees_sent(quiet) - before, 1);
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Un marco usa la ventana de otra que guarda el documento que lo contiene (su `opener`, o la
+/// `source` de un mensaje): el mensaje llega (enviado, para el navegador, por quien la guarda) y
+/// con un `sandbox` sigue sin poder navegarla.
+#[test]
+fn a_frame_reaches_the_other_windows_its_parent_keeps() {
+    let a = Site::start("127.0.0.1");
+    a.page("/m", "<!DOCTYPE html><script>parent.postMessage('m', '*')</script>");
+    a.page(
+        "/hija",
+        "<!DOCTYPE html><title>:</title><body><iframe name=libre src=/m></iframe>
+        <iframe name=preso sandbox='allow-scripts allow-same-origin' src=/m></iframe><script>
+        let n = 0; onmessage = e => { if (e.data === 'm' && ++n === 2) document.title = 'hija lista'; };</script>",
+    );
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>:</title><body><script>
+        onmessage = e => document.title += e.data + ' ' + (e.source === w) + ';';
+        const w = window.open('/hija', 'hija');</script>",
+    );
+    a.page("/otra", "<!DOCTYPE html>otra");
+    let net = net();
+    let mut p = popups();
+    let mut seen = Seen::default();
+    let first = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let mut tab = Tab { id: 2, page: None };
+    let url = opened(&mut p, &mut seen, tab.id);
+    tab.go(&mut p, &net, &url);
+    let child = tab.page.as_ref().unwrap().0;
+    assert!(pump_progress(&mut p, &mut seen, child, Duration::from_secs(40), |_, s| s.titles.iter().any(|t| t == "hija lista")), "{:#?}", p.console(child));
+    p.test_eval(child, "frames[0].eval(\"parent.opener.postMessage('uno', '*')\")");
+    wait_title(&mut p, &mut seen, "uno true;");
+    p.test_eval(
+        child,
+        "frames[1].eval(\"parent.opener.postMessage('dos', '*'); try { parent.opener.location = '/otra' } catch (e) { parent.opener.postMessage(e.name, '*') }\")",
+    );
+    wait_title(&mut p, &mut seen, "dos true;SecurityError true;");
+    // La pestana del abridor la navega el navegador como ventana; un marco que solo alcanzara la
+    // suya pediria `Navigate`.
+    let goes = |p: &Processes, s: &Seen| {
+        s.events.iter().any(|e| match e {
+            PageEvent::Window { window, nav: Some(nav), .. } => p.window_tab(*window) == Some(1) && nav.url.path() == "/otra",
+            PageEvent::Navigate { page, nav } => *page == first && nav.url.path() == "/otra",
+            _ => false,
+        })
+    };
+    assert!(!goes(&p, &seen), "{:?}", seen.events);
+    p.test_eval(child, "frames[0].eval(\"parent.opener.location = '/otra'\")");
+    assert!(pump_progress(&mut p, &mut seen, first, Duration::from_secs(40), |p, s| goes(p, s)), "{:?} {:#?}", seen.events, p.console(first));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 const VIGIA: &str = "<script>
     const faltan = new Set(), registro = new FinalizationRegistry(n => faltan.delete(n));
     function vigila(nombre, objeto) { faltan.add(nombre); registro.register(objeto, nombre); }
