@@ -36,7 +36,6 @@ pub(crate) enum State {
     StreamSource(Box<Source>),
     StreamSink(Box<Sink>),
     Worklet(Box<Worklet>),
-    Silent { channels: u32 },
 }
 
 /// Restricciones de channelCount/channelCountMode de cada tipo.
@@ -419,11 +418,6 @@ pub(crate) fn process_node(nodes: &mut [Node], id: usize, muted: bool, q: &mut Q
         State::StreamSink(s) => s.process(&ins[0]),
         // Sus salidas las pone `activity` y luego quien llama al procesador.
         State::Worklet(_) => {}
-        State::Silent { channels } => {
-            for o in outs.iter_mut() {
-                o.silence(*channels as usize);
-            }
-        }
     }
     // Una muestra por canal de entrada y de salida, y un cuanto por parametro; mas lo que cueste
     // cada muestra de salida en los nodos caros (coeficientes, sobremuestreo).
@@ -477,7 +471,7 @@ pub(crate) fn activity(nodes: &mut [Node], active: &mut [u64], id: usize, frame:
             }
             return false;
         }
-        State::Listener | State::Silent { .. } => return false,
+        State::Listener => return false,
         State::Worklet(w) => {
             let per_input: Vec<bool> = node.inputs.iter().map(|l| fed(l)).collect();
             let call = w.begin(&node.in_bus, &mut node.outputs, &per_input);

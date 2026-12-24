@@ -324,8 +324,9 @@ const CAPTURE_FRAMES: usize = 1 << 15;
 
 /// Crea el anillo por el que la pagina lee el sonido de `p`, lo comparte con su renderer y se lo da
 /// al mezclador. Sin memoria no se contesta: el elemento sigue sonando por su cuenta.
-pub(crate) fn capture_sound(mixer: &Mixer, p: &Arc<Player>) {
+pub(crate) fn capture_sound(inner: &Inner, mixer: &Mixer, p: &Arc<Player>) {
     let Ok(ring) = SharedMemory::create(rsm_media::shared::ring_len(CAPTURE_FRAMES)) else { return };
+    inner.captures.fetch_add(1, Ordering::AcqRel);
     let Ok(handle) = ring.share_with(p.renderer.as_handle(), SharedAccess::ReadWrite) else { return };
     let len = ring.len() as u64;
     let of = p.clone();
@@ -516,6 +517,8 @@ pub(crate) struct Inner {
     gpu_waiting: Mutex<Vec<GpuWaiting>>,
     /// Hilos `rsm-medios-mse` vivos de este navegador (ver [`MediaHub::mse_threads`]).
     mse_threads: Arc<AtomicUsize>,
+    /// Anillos de captura creados (ver [`capture_sound`]).
+    captures: AtomicUsize,
 }
 
 /// Apertura en la GPU que espera al arranque: reproductor, codec, ancho, alto y configuracion.
@@ -1130,6 +1133,7 @@ impl MediaHub {
                 gpu_compositing: [AtomicBool::new(false), AtomicBool::new(false)],
                 gpu_waiting: Mutex::default(),
                 mse_threads: Arc::default(),
+                captures: AtomicUsize::new(0),
             }),
         }
     }
@@ -1376,6 +1380,13 @@ impl MediaHub {
     #[doc(hidden)]
     pub fn check_host_start(&self, host: u32) -> Result<(), String> {
         self.inner.process((host, MediaProfile::Strict)).map(|_| ())
+    }
+
+    /// Anillos de captura creados desde el principio (pruebas: cada uno es memoria compartida y una
+    /// manija en un renderer).
+    #[doc(hidden)]
+    pub fn capture_rings(&self) -> usize {
+        self.inner.captures.load(Ordering::Acquire)
     }
 
     /// Lanzamientos de procesos de medios en curso (pruebas del arranque).
@@ -1747,7 +1758,7 @@ impl MediaHub {
                 p.to_media(&ToMedia::Visible { player: p.key, visible });
             }
             MediaCommand::Loop { .. } => {}
-            MediaCommand::Capture {} => capture_sound(&mixer, &p),
+            MediaCommand::Capture {} => capture_sound(&self.inner, &mixer, &p),
         }
     }
 

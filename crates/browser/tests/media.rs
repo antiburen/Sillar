@@ -175,6 +175,57 @@ fn closing_a_renderer_does_not_wait_for_its_media_start() {
     assert_eq!(hub.launches(), 0);
 }
 
+/// Solo vale la primera orden `Capture` de cada reproductor: un renderer comprometido que la repita
+/// no consigue mas anillos (memoria compartida y una manija suya por cada uno). Dos antes de abrirse,
+/// dos despues y una de cada. El renderer es un proceso aislado que no hace nada: solo recibe las
+/// manijas.
+#[test]
+fn a_repeated_capture_order_makes_one_ring() {
+    use rsm_protocol::{Bytes, MediaCommand, MediaEvent, MseOp, ToRenderer};
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let args = |entry: &str| [entry, "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect::<Vec<_>>();
+    let (renderer, _channel) = sandbox::launch(&sandbox::SandboxConfig { args: args("media_child_asleep"), ..Default::default() }).unwrap();
+    let renderer = Arc::new(renderer);
+    for (before, after) in [(2, 0), (0, 2), (1, 1)] {
+        let cfg = MediaConfig { null_audio: true, launch_args: Some(args("media_child_entry")), ..MediaConfig::default() };
+        let hub = rsmium::host::media::MediaHub::new(cfg, Arc::new(|_| {}));
+        let (ours, theirs) = rsm_sys::ipc::Channel::pair().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _reader = theirs
+            .spawn(move |m| {
+                if let Some(ToRenderer::MediaEvent { player, event, .. }) = m.ok().and_then(|m| ToRenderer::decode(&m).ok()) {
+                    let _ = tx.send((player, event));
+                }
+            })
+            .unwrap();
+        let chan = Arc::new(ours.spawn(|_| {}).unwrap());
+        hub.open_mse(1, (1, 1), 5, renderer.clone(), chan.clone(), false);
+        let order = || hub.command(1, 5, MediaCommand::Capture {});
+        let mut rings = 0;
+        let mut until = |done: &dyn Fn(u32, &MediaEvent) -> bool| loop {
+            let (player, event) = rx.recv_timeout(Duration::from_secs(120)).expect("no llego el aviso");
+            rings += usize::from(matches!(event, MediaEvent::CaptureRing { .. }));
+            if done(player, &event) {
+                break;
+            }
+        };
+        // Sin las pistas aun no hay reproductor: lo de antes se guarda.
+        (0..before).for_each(|_| order());
+        hub.mse(1, 5, MseOp::Tracks { tracks: Vec::new() });
+        // Los datos de una pista que no existe los rechaza el proceso de medios: su error llega cuando
+        // el reproductor ya esta abierto.
+        hub.mse(1, 5, MseOp::Data { track: 9, data: Bytes(vec![0]) });
+        until(&|_, e| matches!(e, MediaEvent::Error { .. }));
+        (0..after).for_each(|_| order());
+        // Tras las ordenes, una marca por el mismo canal: lo suyo va delante.
+        chan.send(ToRenderer::MediaEvent { page: 1, doc: 1, player: 99, event: MediaEvent::Ended {} }.encode()).unwrap();
+        until(&|player, _| player == 99);
+        assert_eq!((rings, hub.capture_rings()), (1, 1), "{before} antes y {after} despues");
+    }
+}
+
 /// Video gris: oscuro el primer segundo, medio el segundo y claro el tercero. Con un tono.
 fn clip() -> &'static [u8] {
     static V: OnceLock<Vec<u8>> = OnceLock::new();

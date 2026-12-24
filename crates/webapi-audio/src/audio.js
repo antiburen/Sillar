@@ -229,7 +229,7 @@
 
   // ---- AudioNode ----
   const MODES = ['max', 'clamped-max', 'explicit'], INTERPS = ['speakers', 'discrete'];
-  const KINDS = { gain: 0, constant: 1, oscillator: 2, buffer: 3, analyser: 4, delay: 5, stereo: 6, biquad: 7, iir: 8, shaper: 9, splitter: 10, merger: 11, compressor: 12, panner: 13, convolver: 14, silent: 15, script: 16 };
+  const KINDS = { gain: 0, constant: 1, oscillator: 2, buffer: 3, analyser: 4, delay: 5, stereo: 6, biquad: 7, iir: 8, shaper: 9, splitter: 10, merger: 11, compressor: 12, panner: 13, convolver: 14, script: 16 };
   class AudioNode extends ET {
     constructor(t = void 0) { illegal(t); super(); }
     get context() { return own(this, 'node').ctx.pub; }

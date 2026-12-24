@@ -240,12 +240,6 @@ pub enum NodeKind {
         channels: Vec<u32>,
         params: Vec<WorkletParam>,
     },
-    /// Existe con la forma de Chrome pero da silencio.
-    Silent {
-        inputs: u32,
-        outputs: u32,
-        output_channels: u32,
-    },
 }
 
 #[derive(Clone)]
@@ -578,13 +572,6 @@ impl Graph {
                 let channels = channels.iter().map(|&c| c.clamp(1, MAX_CHANNELS)).collect();
                 Node::new(State::Worklet(Box::new(worklet::Worklet::new(channels))), inputs.min(MAX_PORTS), outputs.min(MAX_PORTS), params, DEFAULT_CFG)
             }
-            NodeKind::Silent { inputs, outputs, output_channels } => Node::new(
-                State::Silent { channels: output_channels.clamp(1, MAX_CHANNELS) },
-                inputs.min(MAX_PORTS),
-                outputs.min(MAX_PORTS),
-                Vec::new(),
-                DEFAULT_CFG,
-            ),
         };
         self.add(node)
     }

@@ -391,7 +391,7 @@ fn open(inner: &Arc<Inner>, p: &Arc<Player>, kind: Option<Container>, total: Opt
     e.open = true;
     // Antes de que suene nada.
     if e.capture {
-        super::media::capture_sound(&mixer, p);
+        super::media::capture_sound(inner, &mixer, p);
     }
     if let Some((v, m)) = e.volume {
         mixer.set_volume(p.key, v, m);

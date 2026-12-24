@@ -144,22 +144,6 @@ fn node_shapes() {
     assert_eq!(shape(&mut g, NodeKind::ChannelSplitter { outputs: 6 }), (1, 6));
     assert_eq!(shape(&mut g, NodeKind::ChannelMerger { inputs: 4 }), (4, 1));
     assert_eq!(shape(&mut g, NodeKind::ChannelMerger { inputs: 1000 }), (MAX_PORTS, 1));
-    assert_eq!(shape(&mut g, NodeKind::Silent { inputs: 0, outputs: 1, output_channels: 2 }), (0, 1));
-    assert_eq!(shape(&mut g, NodeKind::Silent { inputs: 1, outputs: 0, output_channels: 1 }), (1, 0));
-}
-
-#[test]
-fn silent_node_outputs_its_channels() {
-    let mut g = Graph::new(SR, 2);
-    let s = g.create(NodeKind::Silent { inputs: 0, outputs: 1, output_channels: 2 }).unwrap();
-    let m = g.create(NodeKind::ChannelSplitter { outputs: 2 }).unwrap();
-    g.connect(s, 0, m, 0);
-    let c = g.create(NodeKind::ConstantSource).unwrap();
-    g.start(c, 0.0, 0.0, None);
-    // La segunda salida del divisor solo tiene senal si la entrada tiene dos canales: aqui silencio.
-    g.connect(m, 1, Graph::DESTINATION, 0);
-    let r = render(&mut g, 1);
-    assert!(r.iter().flatten().all(|x| *x == 0.0));
 }
 
 #[test]

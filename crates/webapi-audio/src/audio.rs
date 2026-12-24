@@ -550,7 +550,6 @@ fn kind_of(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> Res<Option<NodeKind>> {
         12 => NodeKind::DynamicsCompressor,
         13 => NodeKind::Panner,
         14 => NodeKind::Convolver,
-        15 => NodeKind::Silent { inputs: u(a), outputs: u(b), output_channels: u(cc) },
         16 => NodeKind::ScriptProcessor { size: u(a), inputs: u(b), outputs: u(cc) },
         17 => crate::worklet::kind(cx, rt, a, b, cc)?,
         _ => return Ok(None),
