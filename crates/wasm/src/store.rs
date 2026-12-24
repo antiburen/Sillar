@@ -1,6 +1,7 @@
 //! Almacen de ejecucion: funciones, tablas, memorias, globales, etiquetas, excepciones e instancias,
 //! todo en arenas con indices `u32`. Instanciacion con comprobacion de tipos de las importaciones.
 
+use crate::budget::MemoryBudget;
 use crate::compile::{Code, compile_func};
 use crate::limits;
 use crate::module::{ConstOp, DataMode, ElemItems, ElemMode, ExternKind, ImportDesc, Module};
@@ -711,17 +712,15 @@ impl Store {
         if !self.charge(delta * 8) {
             return None;
         }
+        self.cover_peak(self.tables[t].charged);
         let ti = &mut self.tables[t];
-        match grow_table(&mut ti.elems, ti.max, delta, init) {
-            Some(o) => {
-                ti.charged += delta * 8;
-                Some(o)
-            }
-            None => {
-                self.release(delta * 8);
-                None
-            }
+        let old = grow_table(&mut ti.elems, ti.max, delta, init);
+        match old {
+            Some(_) => ti.charged += delta * 8,
+            None => self.release(delta * 8),
         }
+        self.settle();
+        old
     }
 
     /// Instancias de este almacen que no se han soltado.
@@ -733,8 +732,7 @@ impl Store {
     pub fn memory_can_grow(&self, m: u32, delta: u64) -> bool {
         let Some(mi) = self.memories.get(m as usize) else { return false };
         let pages = mi.size() / limits::PAGE_SIZE;
-        pages.checked_add(delta).is_some_and(|n| n <= mi.max_pages)
-            && self.budget.as_ref().is_none_or(|b| b.used().saturating_add(delta * limits::PAGE_SIZE) <= b.cap())
+        pages.checked_add(delta).is_some_and(|n| n <= mi.max_pages) && self.budget.as_ref().is_none_or(|b| b.can_charge(delta * limits::PAGE_SIZE))
     }
 
     pub fn alloc_global(&mut self, val: ValType, mutable: bool, v: Val) -> u32 {
@@ -856,17 +854,15 @@ impl Store {
         if !self.charge(add) {
             return None;
         }
+        self.cover_peak(len);
         let mi = &mut self.memories[m];
-        match grow_memory(&mut mi.data, mi.max_pages, delta) {
-            Some(o) => {
-                mi.charged += add;
-                Some(o)
-            }
-            None => {
-                self.release(add);
-                None
-            }
+        let grown = grow_memory(&mut mi.data, mi.max_pages, delta);
+        match grown {
+            Some(_) => mi.charged += add,
+            None => self.release(add),
         }
+        self.settle();
+        grown
     }
 
     /// Bytes de la memoria `m`, para que el integrador los cambie por los suyos (prestamo de la memoria
@@ -887,6 +883,18 @@ impl Store {
     pub(crate) fn release(&self, n: u64) {
         if let Some(b) = &self.budget {
             b.release(n);
+        }
+    }
+
+    fn cover_peak(&self, old: u64) {
+        if let Some(b) = &self.budget {
+            b.cover_peak(old);
+        }
+    }
+
+    fn settle(&self) {
+        if let Some(b) = &self.budget {
+            b.settle();
         }
     }
 
@@ -1237,54 +1245,7 @@ impl Drop for Store {
     }
 }
 
-/// Presupuesto de memoria lineal compartido por varios almacenes (por ejemplo, todo un proceso): cada
-/// memoria se cobra al crearse y al crecer, antes de reservar, y se devuelve al soltar su almacen.
-#[derive(Debug, Default)]
-pub struct MemoryBudget {
-    used: std::sync::atomic::AtomicU64,
-    cap: std::sync::atomic::AtomicU64,
-}
-
-impl MemoryBudget {
-    pub fn new(cap: u64) -> MemoryBudget {
-        MemoryBudget { used: 0.into(), cap: cap.into() }
-    }
-
-    pub fn set_cap(&self, cap: u64) {
-        self.cap.store(cap, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    pub fn cap(&self) -> u64 {
-        self.cap.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    pub fn used(&self) -> u64 {
-        self.used.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Cobra `n` bytes si caben.
-    pub fn try_charge(&self, n: u64) -> bool {
-        use std::sync::atomic::Ordering;
-        let cap = self.cap();
-        self.used.try_update(Ordering::AcqRel, Ordering::Acquire, |u| u.checked_add(n).filter(|t| *t <= cap)).is_ok()
-    }
-
-    pub fn release(&self, n: u64) {
-        use std::sync::atomic::Ordering;
-        let _ = self.used.try_update(Ordering::AcqRel, Ordering::Acquire, |u| Some(u.saturating_sub(n)));
-    }
-}
-
 /// Hace crecer una memoria; `None` si pasa del maximo o no hay memoria.
-impl rsm_shmem::Budget for MemoryBudget {
-    fn try_charge(&self, n: u64) -> bool {
-        MemoryBudget::try_charge(self, n)
-    }
-    fn release(&self, n: u64) {
-        MemoryBudget::release(self, n)
-    }
-}
-
 pub(crate) fn grow_memory(data: &mut Vec<u8>, max_pages: u64, delta: u64) -> Option<u64> {
     let old = data.len() as u64 / limits::PAGE_SIZE;
     let new = old.checked_add(delta)?;

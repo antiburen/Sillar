@@ -115,9 +115,9 @@ pub use rsm_webapi_media::texttracks::{CueState, ShownCue, TrackChoice};
 pub use rsm_webapi_navigation::history::Outcome as NavigateOutcome;
 pub use scripts::ScriptOutcome;
 pub use uadata::{UaData, set_ua_data};
+pub use wasm::{MemoryGrantor, memory_in_use as wasm_memory_in_use, set_memory_cap as set_wasm_memory_cap, set_memory_grantor as set_wasm_memory_grantor};
 #[doc(hidden)] // solo para pruebas
 pub use wasm::{keep_natives_for_tests as wasm_keep_natives_for_tests, natives_for_tests as wasm_natives_for_tests};
-pub use wasm::{memory_in_use as wasm_memory_in_use, set_memory_cap as set_wasm_memory_cap};
 #[doc(hidden)] // para las pruebas
 pub use window::Agent;
 pub use window::HeldMessage;

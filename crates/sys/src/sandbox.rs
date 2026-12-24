@@ -511,6 +511,11 @@ impl SandboxedProcess {
         crate::process::memory_usage(self.process.as_handle())
     }
 
+    /// Cambia el limite de memoria comprometida del job ([`SandboxConfig::memory_limit`]).
+    pub fn set_memory_limit(&self, bytes: usize) -> io::Result<()> {
+        set_job_limits(&self.job, bytes)
+    }
+
     /// Comparte `memory` con este proceso; el valor devuelto es valido en el.
     pub fn share(&self, memory: &crate::ipc::SharedMemory, access: crate::ipc::SharedAccess) -> io::Result<crate::ipc::SharedHandle> {
         memory.share_with(self.process.as_handle(), access)
@@ -1152,6 +1157,14 @@ impl Drop for CapabilitySids {
 fn create_job(memory_limit: usize) -> io::Result<OwnedHandle> {
     // SAFETY: job anonimo sin atributos.
     let job = w32::owned_or_null(unsafe { k32::CreateJobObjectW(std::ptr::null(), std::ptr::null()) })?;
+    set_job_limits(&job, memory_limit)?;
+    let ui: u32 = k32::JOB_OBJECT_UILIMIT_ALL;
+    // SAFETY: JOBOBJECT_BASIC_UI_RESTRICTIONS es un DWORD.
+    w32::check(unsafe { k32::SetInformationJobObject(job.as_raw_handle(), k32::JobObjectBasicUIRestrictions, (&raw const ui).cast(), 4) })?;
+    Ok(job)
+}
+
+fn set_job_limits(job: &OwnedHandle, memory_limit: usize) -> io::Result<()> {
     let mut info = k32::JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     info.BasicLimitInformation.LimitFlags = k32::JOB_OBJECT_LIMIT_ACTIVE_PROCESS
         | k32::JOB_OBJECT_LIMIT_PROCESS_MEMORY
@@ -1167,11 +1180,7 @@ fn create_job(memory_limit: usize) -> io::Result<OwnedHandle> {
             (&raw const info).cast(),
             size_of::<k32::JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         )
-    })?;
-    let ui: u32 = k32::JOB_OBJECT_UILIMIT_ALL;
-    // SAFETY: JOBOBJECT_BASIC_UI_RESTRICTIONS es un DWORD.
-    w32::check(unsafe { k32::SetInformationJobObject(job.as_raw_handle(), k32::JobObjectBasicUIRestrictions, (&raw const ui).cast(), 4) })?;
-    Ok(job)
+    })
 }
 
 /// Lista de atributos de creacion de proceso.

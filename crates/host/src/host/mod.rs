@@ -41,6 +41,7 @@ pub use crate::network::{broker, scripts};
 pub use crate::service_workers::Asker;
 use crate::service_workers::{ServiceWorkers, SwResponse};
 use crate::shared_workers::{self, SharedWorkers};
+use crate::{reader, wasm_memory};
 pub use rsm_mediahost::{gpu_memory, media, mixer};
 
 use crate::inbox::{Inbox, Waker};
@@ -53,13 +54,13 @@ use rsm_protocol::{
     BroadcastOp, Bytes, Disposition, DocumentId, InputEvent, NetErrorCode, PROTOCOL_VERSION, PageId, PermissionKind, Rect, RequestId, StopFindAction,
     SurfaceLayout, ToBrowser, ToRenderer, limits,
 };
-use rsm_sys::ipc::{AsyncChannel, IpcError, Limits, SharedAccess, SharedMemory};
+use rsm_sys::ipc::{AsyncChannel, Limits, SharedAccess, SharedMemory};
 use rsm_sys::sandbox::{self, SandboxConfig, SandboxedProcess};
 use rsm_url::{Origin, Site, Url};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::os::windows::io::AsHandle;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -74,6 +75,9 @@ pub struct HostConfig {
     pub memory_limit: usize,
     /// Por encima de esta memoria privada se termina el renderer.
     pub soft_memory_limit: u64,
+    /// WebAssembly que se concede a un renderer y entre todos, sobre los limites de arriba (`wasm_memory`).
+    pub wasm_memory_each: u64,
+    pub wasm_memory_all: u64,
     /// Cada cuanto se manda un latido a un proceso que solo aloja marcos y a una pestana en
     /// segundo plano (a esta solo para devolverle prioridad si no le llega CPU; de las paginas de
     /// pestana solo se avisa cuando no confirman lo que el usuario les manda).
@@ -157,7 +161,10 @@ const LAUNCH_ATTEMPTS: u32 = 4;
 
 impl Default for HostConfig {
     fn default() -> Self {
+        let ram = rsm_sys::system::memory_status().map_or(8 << 30, |m| m.total_physical);
         HostConfig {
+            wasm_memory_each: (ram / 4).min(4 << 30),
+            wasm_memory_all: ram / 2,
             launch_args: vec!["--renderer".into()],
             launch_env: Vec::new(),
             memory_limit: 2 << 30,
@@ -356,19 +363,15 @@ pub(crate) enum HostMsg {
     },
 }
 
-#[derive(Default)]
-struct Counters {
-    pending: AtomicUsize,
-    flooded: AtomicBool,
-}
-
 pub(crate) struct RendererHost {
     key: SiteKey,
     pub(crate) process: Arc<SandboxedProcess>,
     /// Antes que el canal: al irse deja de avisarle.
     pub(crate) watching: frames::script_cookies::Watching,
+    /// Memoria de WebAssembly que tiene concedida.
+    wasm: Arc<wasm_memory::Grant>,
     pub(crate) chan: Arc<AsyncChannel>,
-    counters: Arc<Counters>,
+    counters: Arc<reader::Counters>,
     hello: bool,
     pub(crate) pages: Vec<PageId>,
     closed_pages: HashSet<PageId>,
@@ -547,6 +550,7 @@ pub struct Processes {
     fonts: Arc<fonts::FontShare>,
     font_server: fonts::FontServer,
     next_host: u32,
+    wasm: Arc<wasm_memory::Ledger>,
     next_page: PageId,
     pub(crate) next_doc: DocumentId,
     /// Ver [`crate::service_workers`].
@@ -669,6 +673,7 @@ impl Processes {
         let gpu_incognito = gpu::GpuHost::new(gpu::GpuConfig { incognito: true, ..cfg.gpu.clone() }, waker.clone(), false);
         media.set_gpu(true, gpu_incognito.clone());
         Processes {
+            wasm: wasm_memory::Ledger::new(cfg.wasm_memory_each, cfg.wasm_memory_all),
             cfg,
             hosts: HashMap::new(),
             by_key: HashMap::new(),
@@ -787,23 +792,10 @@ impl Processes {
         let (process, chan) = sandbox::launch(&cfg).map_err(|e| e.to_string())?;
         let id = self.next_host;
         self.next_host += 1;
-        let counters = Arc::new(Counters::default());
-        let inbox = self.inbox.clone();
-        let c2 = counters.clone();
-        let max_pending = self.cfg.max_pending;
-        let chan = chan
-            .spawn(move |r: Result<Vec<u8>, IpcError>| {
-                if c2.flooded.load(Ordering::Relaxed) {
-                    return;
-                }
-                if c2.pending.fetch_add(1, Ordering::AcqRel) >= max_pending {
-                    c2.flooded.store(true, Ordering::Release);
-                    inbox.push(HostMsg::Renderer { host: id, msg: Err("inundacion de mensajes".into()), at: Instant::now() });
-                    return;
-                }
-                inbox.push(HostMsg::Renderer { host: id, msg: r.map_err(|e| e.to_string()), at: Instant::now() });
-            })
-            .map_err(|e| e.to_string())?;
+        let counters = Arc::new(reader::Counters::default());
+        let process = Arc::new(process);
+        let (grant, read) = reader::renderer(id, &counters, &self.inbox, &self.cfg, &self.wasm, &process);
+        let chan = chan.spawn_replying(read).map_err(|e| e.to_string())?;
         let chan = Arc::new(chan);
         let init = ToRenderer::Init {
             version: PROTOCOL_VERSION,
@@ -822,7 +814,8 @@ impl Processes {
             id,
             RendererHost {
                 key: key.clone(),
-                process: Arc::new(process),
+                process,
+                wasm: grant,
                 chan,
                 counters,
                 hello: false,
@@ -2015,7 +2008,7 @@ impl Processes {
             let over: Vec<u32> = self
                 .hosts
                 .iter()
-                .filter(|(_, h)| h.process.memory_usage().is_ok_and(|m| m.private_bytes > self.cfg.soft_memory_limit))
+                .filter(|(_, h)| h.process.memory_usage().is_ok_and(|m| m.private_bytes > self.cfg.soft_memory_limit.saturating_add(h.wasm.extra())))
                 .map(|(&id, _)| id)
                 .collect();
             for id in over {
@@ -2486,6 +2479,7 @@ impl Processes {
             | B::Dialog { .. }
             | B::MessagePart { .. }
             | B::BodyLater {}
+            | B::WasmMemory { .. }
             | B::MessageBody { .. } => return,
         };
         let Some(p) = self.pages.get(&page) else {
@@ -3218,7 +3212,8 @@ impl Processes {
             | B::Dialog { .. }
             | B::UploadChunk { .. }
             | B::FileChoose { .. }
-            | B::FileRead { .. } => {}
+            | B::FileRead { .. }
+            | B::WasmMemory { .. } => {}
             B::FrameNavigate { .. }
             | B::FrameSandbox { .. }
             | B::FrameDetach { .. }

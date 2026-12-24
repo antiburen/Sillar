@@ -417,13 +417,31 @@ impl Channel {
     where
         F: FnMut(Result<Vec<u8>, IpcError>) + Send + 'static,
     {
+        self.spawn_replying(move |m| {
+            on_message(m);
+            None
+        })
+    }
+
+    /// Como [`Channel::spawn`]; lo que `on_message` devuelve se encola de vuelta desde el propio hilo
+    /// lector, como con [`AsyncChannel::send_control`]: quien contesta asi no depende de ningun otro hilo.
+    pub fn spawn_replying<F>(self, mut on_message: F) -> io::Result<AsyncChannel>
+    where
+        F: FnMut(Result<Vec<u8>, IpcError>) -> Option<Vec<u8>> + Send + 'static,
+    {
         let queue = Arc::new(WriteQueue { state: Mutex::new(QueueState::default()), cv: Condvar::new() });
         let chan = Arc::new(self);
         let rchan = Arc::clone(&chan);
+        let rq = Arc::clone(&queue);
         let reader = thread::Builder::new().name("rsm-ipc-read".into()).spawn(move || {
             loop {
                 match rchan.recv() {
-                    Ok(m) => on_message(Ok(m)),
+                    Ok(m) => {
+                        if let Some(reply) = on_message(Ok(m)) {
+                            // Si no cabe, el otro extremo no lee y ya se dara por perdido.
+                            let _ = rq.push_control(&rchan, reply);
+                        }
+                    }
                     Err(IpcError::Closed) => break,
                     Err(e) => {
                         on_message(Err(e));
@@ -551,14 +569,26 @@ impl AsyncChannel {
     /// lee y quien llama tiene que darlo por perdido. Mas de 4 KiB se rechaza:
     /// la reserva no es una forma de saltarse el tope.
     pub fn send_control(&self, msg: Vec<u8>) -> Result<(), IpcError> {
-        let limits = self.chan.limits();
+        self.queue.push_control(&self.chan, msg)
+    }
+
+    /// El otro extremo dejo de recoger lo que se le manda: un mensaje no salio en `write_timeout` o
+    /// uno de control ya no cupo en su reserva. No se deshace: quien lo ve lo da por perdido.
+    pub fn stalled(&self) -> bool {
+        lock(&self.queue.state).stalled
+    }
+}
+
+impl WriteQueue {
+    fn push_control(&self, chan: &Channel, msg: Vec<u8>) -> Result<(), IpcError> {
+        let limits = chan.limits();
         let max = MAX_CONTROL_MESSAGE.min(limits.max_message);
         if msg.len() > max {
             return Err(IpcError::TooLarge { len: msg.len(), max });
         }
-        let mut st = lock(&self.queue.state);
+        let mut st = lock(&self.state);
         if st.failed {
-            return Err(self.chan.inner.broken_error());
+            return Err(chan.inner.broken_error());
         }
         if st.closed {
             return Err(IpcError::Closed);
@@ -569,16 +599,12 @@ impl AsyncChannel {
         }
         st.bytes += msg.len();
         st.msgs.push_back(msg);
-        self.queue.cv.notify_one();
+        self.cv.notify_one();
         Ok(())
     }
+}
 
-    /// El otro extremo dejo de recoger lo que se le manda: un mensaje no salio en `write_timeout` o
-    /// uno de control ya no cupo en su reserva. No se deshace: quien lo ve lo da por perdido.
-    pub fn stalled(&self) -> bool {
-        lock(&self.queue.state).stalled
-    }
-
+impl AsyncChannel {
     /// Bytes pendientes de escribir (incluido el mensaje en curso).
     pub fn queued_bytes(&self) -> usize {
         lock(&self.queue.state).bytes

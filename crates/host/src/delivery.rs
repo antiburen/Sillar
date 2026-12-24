@@ -61,6 +61,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::Shutdown {}
         | R::Ping { .. }
         | R::FontData { .. }
+        | R::WasmMemoryReply { .. }
         | R::MediaFormats { .. }
         | R::Environment { .. }
         | R::SetColorScheme { .. }

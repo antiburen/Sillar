@@ -117,6 +117,7 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
                     "/csp-ro" => "Content-Security-Policy-Report-Only: connect-src 'self'\r\n",
                     "/csp-form" => "Content-Security-Policy: form-action 'self'\r\n",
                     "/w-estricto.js" => "Content-Security-Policy: connect-src 'none'\r\n",
+                    "/wasm-memoria" | "/wasm-memoria.js" => "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n",
                     _ => "",
                 };
                 // Manda al puerto `p` un mensaje mayor que un mensaje del canal y muchos en una tarea.
@@ -166,6 +167,9 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
                     // HTML pasaria, como en Chrome: riesgo aceptado en docs/estado/net.md.)
                     "/secreto" => ("text/html", b"<!doctype html><title>x</title><p>SECRETO-DE-OTRO-ORIGEN".to_vec()),
                     "/dato.txt" => ("text/plain", b"dato publico".to_vec()),
+                    "/wasm-memoria" => ("text/html; charset=utf-8", WASM_PAGE.as_bytes().to_vec()),
+                    "/wasm-memoria.js" => ("text/javascript", WASM_WORKER.as_bytes().to_vec()),
+                    "/wasm-sin-memoria" => ("text/html; charset=utf-8", WASM_REFUSED.as_bytes().to_vec()),
                     "/w-estricto.js" | "/w-libre.js" | "/w-ajeno.js" => ("text/javascript", b"postMessage(1)".to_vec()),
                     _ => ("text/plain", b"no encontrado".to_vec()),
                 };
@@ -180,6 +184,42 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
     });
     (port, log)
 }
+
+/// Un worker pide memoria de WebAssembly por encima de la libre mientras el hilo principal no suelta
+/// el control, y luego el principal pide mas.
+const WASM_PAGE: &str = "<script>
+const w = new Worker('/wasm-memoria.js');
+const flag = new Int32Array(new SharedArrayBuffer(4));
+w.onmessage = () => {
+  w.postMessage(flag);
+  while (Atomics.load(flag, 0) === 0) {}
+  let out = 'worker ' + Atomics.load(flag, 0);
+  try {
+    const m = new WebAssembly.Memory({initial: 2000});
+    m.grow(1000);
+    new Uint8Array(m.buffer)[m.buffer.byteLength - 1] = 7;
+    out += ' principal ' + m.buffer.byteLength / 65536;
+  } catch (e) { out += ' principal ' + e.name; }
+  document.title = out;
+};
+</script>";
+const WASM_WORKER: &str = "onmessage = e => {
+  try {
+    const m = new WebAssembly.Memory({initial: 6000});
+    new Uint8Array(m.buffer)[m.buffer.byteLength - 1] = 7;
+    self.kept = m;
+    Atomics.store(e.data, 0, m.buffer.byteLength / 65536);
+  } catch (x) { Atomics.store(e.data, 0, -1); }
+};
+postMessage('listo');";
+const WASM_REFUSED: &str = "<script>
+let out = '';
+try { new WebAssembly.Memory({initial: 6000}); out = 'concedida'; } catch (e) { out = e.name; }
+const m = new WebAssembly.Memory({initial: 100});
+try { m.grow(5000); out += ' crecida'; } catch (e) { out += ' ' + e.name; }
+m.grow(1);
+document.title = out + ' ' + m.buffer.byteLength / 65536;
+</script>";
 
 fn net() -> NetContext {
     let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
@@ -1479,6 +1519,35 @@ fn hostile_main() -> ! {
             }
             send(&report(format!("creditos {}", seen.join(" "))));
         }
+        // Peticiones de memoria de WebAssembly imposibles, repetidas, que devuelven de mas y que
+        // desbordan. Apunta que se le contesta a cada una que la pide.
+        "pide_memoria" => {
+            let mb = 1u64 << 20;
+            let mut seen = String::new();
+            let mut id = 0;
+            let mut ask = |total: u64| {
+                id += 1;
+                send(&ToBrowser::WasmMemory { id, total });
+                loop {
+                    match ToRenderer::decode(&chan.recv().unwrap()) {
+                        Ok(ToRenderer::WasmMemoryReply { id: got, granted }) if got == id => break if granted { 's' } else { 'n' },
+                        _ => {}
+                    }
+                }
+            };
+            for total in [u64::MAX, 1 << 40, 512 * mb, 4096 * mb] {
+                seen.push(ask(total));
+            }
+            for total in [0, 0, mb, 0] {
+                send(&ToBrowser::WasmMemory { id: 0, total });
+            }
+            for total in [512 * mb, 768 * mb, 768 * mb + 1, u64::MAX] {
+                seen.push(ask(total));
+            }
+            let refused = (0..2000).filter(|_| ask(u64::MAX - 1) == 'n').count();
+            seen.push_str(&format!(" {refused} {}", ask(768 * mb)));
+            send(&report(format!("memoria {seen}")));
+        }
         _ => {}
     }
     // Todo enviado: si el navegador lo lee sin haberlo expulsado, el escenario no se detecto.
@@ -1585,6 +1654,55 @@ fn a_stalled_upload_gives_way_to_a_waiting_one() {
     assert!(joined.contains("creditos 1:4194304 1:0 2:4194304"), "{joined}");
     assert!(p.violations.is_empty(), "{:?}", p.violations);
     p.close_page(page);
+}
+
+#[test]
+fn a_lying_renderer_only_gets_noes_for_memory() {
+    let (mut p, page, _) = hostile_with("pide_memoria", vec![], |c| {
+        c.wasm_memory_each = 768 << 20;
+        c.wasm_memory_all = 1 << 30;
+    });
+    let evs = wait_killed_or_done(&mut p, page);
+    assert!(!evs.iter().any(|e| matches!(e, PageEvent::Gone { .. })), "{evs:?}");
+    let console = p.console(page).join("\n");
+    assert!(console.contains("memoria nnsnssnn 2000 s"), "{console}");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// El titulo que acaba poniendo `path` en un renderer con estos topes de memoria (MiB): el de
+/// partida del job y los de lo concedido.
+fn wasm_title(path: &str, each: u64) -> String {
+    let (port, _) = server();
+    let net = net();
+    let mut p = processes_with("engine_child_entry", vec![], |c| {
+        c.memory_limit = 384 << 20;
+        c.soft_memory_limit = 320 << 20;
+        c.wasm_memory_each = each << 20;
+        c.wasm_memory_all = 2 << 30;
+    });
+    let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}{path}"));
+    let mut title = String::new();
+    // El plazo solo corta un cuelgue.
+    let evs = pump_until(&mut p, Duration::from_secs(300), |e| {
+        if let PageEvent::Title { title: t, .. } = e {
+            title = t.clone();
+        }
+        matches!(e, PageEvent::Gone { .. }) || title.contains(' ')
+    });
+    assert!(!evs.iter().any(|e| matches!(e, PageEvent::Gone { .. })), "{evs:?} {:?}", p.console(page));
+    title
+}
+
+/// Con 384 MiB de job, 375 MiB de WebAssembly solo caben si el navegador los concede y sube antes el
+/// limite; y la respuesta llega al worker aunque el hilo principal no suelte el control.
+#[test]
+fn webassembly_memory_above_the_free_part_is_granted() {
+    assert_eq!(wasm_title("/wasm-memoria", 2048), "worker 6000 principal 3000");
+}
+
+#[test]
+fn webassembly_memory_the_browser_refuses_stays_refused() {
+    assert_eq!(wasm_title("/wasm-sin-memoria", 0), "RangeError RangeError 101");
 }
 
 #[test]

@@ -11,6 +11,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 #![forbid(unsafe_code)]
 
+mod budget;
 mod compile;
 mod decode;
 mod exec;
@@ -52,15 +53,14 @@ mod sexp;
 #[path = "../examples/wast/wat.rs"]
 mod wat;
 
+pub use budget::{MemoryBudget, MemoryGrantor};
 pub use gc::{MAX_GC_HEAP_BYTES, RefKind, i31_ref};
 pub use module::Module;
 pub use reach::{Marks, Node};
-pub use rsm_shmem::SharedMemory;
+pub use rsm_shmem::{Budget, SharedMemory};
 use std::borrow::Cow;
 use std::fmt;
-pub use store::{
-    CompiledModule, Extern, Host, InstantiateError, MAX_ACTIVATIONS, MAX_FRAMES, MAX_STACK_SLOTS, MemoryBudget, Store, Trap, TrapKind, Val, compile,
-};
+pub use store::{CompiledModule, Extern, Host, InstantiateError, MAX_ACTIVATIONS, MAX_FRAMES, MAX_STACK_SLOTS, Store, Trap, TrapKind, Val, compile};
 
 /// Clase de error de compilacion: mal codificado (el binario no se puede leer) o invalido (se lee pero
 /// no valida). En JS los dos son `WebAssembly.CompileError`.

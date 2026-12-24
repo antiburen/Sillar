@@ -14,7 +14,7 @@ use crate::files;
 use crate::formats;
 pub mod page;
 pub use crate::provisional;
-use crate::{fonts, pdf_view};
+use crate::{fonts, pdf_view, wasm_memory};
 pub mod webgl;
 
 use crate::compositor::{self, Msg, Positions};
@@ -134,7 +134,7 @@ pub fn child_main(factory: EngineFactory) -> ! {
 /// principal. Al cortarse el canal, las esperas de WebGL acaban y el proceso se cierra; `salida` queda
 /// entonces con el codigo que dice por que. Si llega algo que no se puede leer, devuelve el codigo
 /// con el que salir ya.
-fn read_browser(chan: &Channel, replies: &fonts::FontReplies, comp: &mpsc::Sender<Msg>, tx: &wait::Sender<Wake>, salida: &AtomicI32) -> Option<u32> {
+fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sender<Msg>, tx: &wait::Sender<Wake>, salida: &AtomicI32) -> Option<u32> {
     let motivo = loop {
         let b = match chan.recv() {
             Ok(b) => b,
@@ -142,7 +142,8 @@ fn read_browser(chan: &Channel, replies: &fonts::FontReplies, comp: &mpsc::Sende
             Err(e) => break salida_por(&e),
         };
         match ToRenderer::decode(&b) {
-            Ok(ToRenderer::FontData { file, shared, frozen }) => replies.deliver(file, shared, frozen),
+            Ok(ToRenderer::FontData { file, shared, frozen }) => waiting.fonts.deliver(file, shared, frozen),
+            Ok(ToRenderer::WasmMemoryReply { id, granted }) => waiting.memory.deliver(id, granted),
             Ok(ToRenderer::Gl { ctx, data }) => webgl::deliver(ctx, data.0),
             // Un hilo la esta esperando.
             Ok(ToRenderer::FileData { request, data, .. }) if files::waited(request) => files::deliver(request, data.map(|d| d.0)),
@@ -184,6 +185,7 @@ fn read_browser(chan: &Channel, replies: &fonts::FontReplies, comp: &mpsc::Sende
     };
     salida.store(motivo, Ordering::Release);
     webgl::disconnected();
+    waiting.memory.close();
     dialogs::disconnected();
     files::disconnected();
     let _ = tx.send(Wake::Message(ToRenderer::Shutdown {}));
@@ -209,6 +211,8 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
         let _ = rsm_sys::process::lower_current_thread();
     }));
     let replies = Arc::new(fonts::FontReplies::default());
+    let memory = Arc::default();
+    wasm_memory::install(chan.clone(), Arc::clone(&memory));
     let (tx, rx) = wait::channel::<Wake>();
     // Aviso de los hilos del motor: como mucho uno en cola.
     let woken = Arc::new(AtomicBool::new(false));
@@ -227,14 +231,14 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     files::install(chan.clone());
     let rcomp = comp.clone();
     let rchan = chan.clone();
-    let rrep = replies.clone();
+    let waiting = wasm_memory::Waiting { fonts: replies.clone(), memory };
     // Por que se acaba el proceso si no lo pidio el navegador: el codigo de salida lo dice (ver `salida_por`).
     let salida = Arc::new(AtomicI32::new(0));
     let rsal = salida.clone();
     let reader = std::thread::Builder::new().name("rsm-renderer-ipc".into()).spawn(move || {
         // Desde aqui mismo: el hilo principal puede estar ocupado, y con su salida normal
         // pareceria un cierre pedido.
-        if let Some(code) = read_browser(&rchan, &rrep, &rcomp, &tx, &rsal) {
+        if let Some(code) = read_browser(&rchan, &waiting, &rcomp, &tx, &rsal) {
             std::process::exit(code as i32);
         }
     });
@@ -1004,7 +1008,7 @@ impl Process {
                 self.send(&ToBrowser::Pong { seq: *seq });
                 return true;
             }
-            T::Init { .. } | T::FontData { .. } | T::Gl { .. } => return true,
+            T::Init { .. } | T::FontData { .. } | T::Gl { .. } | T::WasmMemoryReply { .. } => return true,
             T::CookiesChanged {} => {
                 for page in self.pages.keys().copied().collect::<Vec<_>>() {
                     self.tell_page(page, |p| !p.frozen && p.engine.cookies_changed(&mut p.ctx));
@@ -1800,7 +1804,7 @@ mod tests {
         let (tx, rx) = wait::channel();
         let reader = std::thread::spawn({
             let mine = mine.clone();
-            move || read_browser(&mine, &fonts::FontReplies::default(), &comp, &tx, &AtomicI32::new(0))
+            move || read_browser(&mine, &wasm_memory::Waiting::default(), &comp, &tx, &AtomicI32::new(0))
         });
         let (done, waited) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1827,7 +1831,7 @@ mod tests {
                 None => drop(browser),
             }
             let salida = AtomicI32::new(0);
-            let code = read_browser(&mine, &fonts::FontReplies::default(), &comp, &tx, &salida);
+            let code = read_browser(&mine, &wasm_memory::Waiting::default(), &comp, &tx, &salida);
             (code, rx.try_recv().is_ok(), salida.into_inner())
         };
         // Tiempos desordenados: la conexion empieza antes de acabar la resolucion.

@@ -29,3 +29,4 @@ pub mod pdf_view;
 pub mod provisional;
 pub mod renderer;
 mod translate;
+pub mod wasm_memory;

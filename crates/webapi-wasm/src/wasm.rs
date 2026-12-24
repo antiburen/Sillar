@@ -14,7 +14,7 @@ use crate::cx::{Cx, Res};
 use rsm_js::{CallInfo, Embedder, EmbedderId, HostResult, Rooted, Runtime, Slot, Value, ValueType, WasmLoans};
 use rsm_wasm::module::{ExternKind, ImportDesc};
 use rsm_wasm::types::{FuncType, HeapType, Hierarchy, RefType, ValType};
-use rsm_wasm::{CompiledModule, Extern, Host, InstantiateError, Marks, MemoryBudget, Node, RefKind, Store, Trap, TrapKind, Val};
+use rsm_wasm::{Budget, CompiledModule, Extern, Host, InstantiateError, Marks, MemoryBudget, Node, RefKind, Store, Trap, TrapKind, Val};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -44,6 +44,26 @@ fn budget() -> Arc<MemoryBudget> {
 /// Fija el tope de memoria de WebAssembly de todo el proceso (el renderer: min(4 GiB, 1/4 de la RAM fisica)).
 pub fn set_memory_cap(bytes: u64) {
     budget().set_cap(bytes.min(4 << 30));
+}
+
+pub use rsm_wasm::MemoryGrantor;
+
+/// Desde ahora, la memoria que pase de `free` bytes pide permiso a `who` (ver
+/// [`MemoryBudget::set_grantor`]). Antes de la primera pagina.
+pub fn set_memory_grantor(who: Box<dyn MemoryGrantor>, free: u64, step: u64) {
+    budget().set_grantor(who, free, step);
+}
+
+/// Los `SharedArrayBuffer` de JS cuentan en el tope pero no piden permiso: tienen su reserva aparte.
+struct JsShared(Arc<MemoryBudget>);
+
+impl Budget for JsShared {
+    fn try_charge(&self, n: u64) -> bool {
+        self.0.try_charge_outside(n)
+    }
+    fn release(&self, n: u64) {
+        self.0.release_outside(n);
+    }
 }
 
 /// Memoria de WebAssembly comprometida ahora en el proceso.
@@ -1338,9 +1358,17 @@ fn mem_grow(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             return Err(no_store(cx, rt));
         }
     }
-    let before = budget().used();
-    let r = with_store(st, |s| s.memory_grow(m, delta)).flatten();
-    note_since(st, rt, before);
+    let grow = |rt: &mut Runtime| {
+        let before = budget().used();
+        let r = with_store(st, |s| s.memory_grow(m, delta)).flatten();
+        note_since(st, rt, before);
+        r
+    };
+    let mut r = grow(rt);
+    // El permiso puede faltar justo al copiar: lo que la pagina ya no usa se lo devuelve.
+    if r.is_none() && collected(st, rt) {
+        r = grow(rt);
+    }
     ensure_buffer(cx, st, rt, m)?;
     match r {
         Some(old) => Ok(Value::number(old as f64)),
@@ -1805,7 +1833,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, _reg: &mut crate::bind::Reg) -> R
     st.borrow_mut().threads = threads;
     // Los `SharedArrayBuffer` de JS se cobran al mismo presupuesto que las memorias y, en un worker,
     // tambien a su fondo (son memoria de script, como sus `ArrayBuffer`; las memorias de WebAssembly no).
-    rt.set_shared_budget(rsm_webapi_core::worker::also_in_pool(budget()));
+    rt.set_shared_budget(rsm_webapi_core::worker::also_in_pool(Arc::new(JsShared(budget()))));
     let natives = rt.object();
     TEST_NATIVES.with(|n| {
         if let Some(v) = n.borrow_mut().as_mut() {

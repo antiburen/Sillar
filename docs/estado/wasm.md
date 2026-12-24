@@ -198,6 +198,12 @@
   importaciones de JS ven la memoria entera (tambien si crecio antes o crece dentro, y las memorias de
   instancias creadas dentro). Tope por proceso renderer: min(4 GiB, 1/4 de la RAM) para memorias, tablas,
   monton de GC y modulos compilados, cobrado antes de reservar; 10 000 modulos y 10 000 instancias por realm.
+- Permiso del navegador: los primeros 256 MiB de cada proceso no se piden; por encima, en escalones de 256
+  MiB, el renderer pide permiso antes de reservar y espera la respuesta (10 s; sin ella es «no»: `RangeError`
+  al crear o en `grow`, y -1 en `memory.grow`). El navegador concede hasta min(4 GiB, 1/4 de la RAM) por
+  proceso y la mitad de la RAM entre todos, sube antes el limite de memoria del job (y el de memoria privada
+  con que expulsa) y lo devuelve al bajar el uso, con un escalon de margen, o al morir el proceso. Los
+  `SharedArrayBuffer` de JS no cuentan para el permiso (tienen su reserva de 768 MiB). Chrome no pide nada.
 - CSP: compilar e instanciar exigen `'wasm-unsafe-eval'` o `'unsafe-eval'` en `script-src` (o `default-src`).
   Los temporizadores con cadena miran tambien `script-src`, no `script-src-elem`.
 - WPT `wasm/jsapi` por el motor (`crates/engine/tests/wpt.rs`, ventana y worker dedicado): 1 900 de 2 233

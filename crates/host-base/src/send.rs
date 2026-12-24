@@ -12,6 +12,7 @@ pub fn is_control(m: &ToRenderer) -> bool {
         R::Ping { .. }
         | R::Shutdown {}
         | R::FontData { .. }
+        | R::WasmMemoryReply { .. }
         | R::MediaFormats { .. }
         | R::MediaEvent { .. }
         | R::CreatePage { .. }

@@ -27,6 +27,11 @@ pub use wire::{Bytes, DecodeError};
 /// Version del protocolo; ambos extremos deben coincidir.
 pub const PROTOCOL_VERSION: u16 = 74;
 
+/// Memoria de WebAssembly de un renderer que no pide permiso; por encima, se pide al navegador
+/// ([`ToBrowser::WasmMemory`]) en escalones de [`WASM_STEP_BYTES`].
+pub const WASM_FREE_BYTES: u64 = 256 << 20;
+pub const WASM_STEP_BYTES: u64 = 256 << 20;
+
 /// Codigo de salida de un renderer al que llego del navegador un mensaje que no puede leer: esta
 /// base mas la etiqueta del mensaje (0 si no se llega a leer). Ver
 /// [`ToRenderer::unreadable_exit`].

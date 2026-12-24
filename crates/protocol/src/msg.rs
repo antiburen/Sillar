@@ -74,6 +74,8 @@ wire_enum! {
         /// navegador mantiene el archivo abierto sin que nadie pueda cambiarlo, y el renderer
         /// puede usarlo sin copiarlo.
         FontData = 20 { file: u32, shared: Option<(u64, u64)>, frozen: bool },
+        /// Respuesta a `WasmMemory` con `id` distinto de cero.
+        WasmMemoryReply = 41 { id: u32, granted: bool },
         DialogReply = 21 { page: PageId, dialog: u32, accepted: bool, text: Option<String> },
         PermissionReply = 22 { page: PageId, request: RequestId, granted: Option<bool> },
         /// Cambio lo decidido sobre los permisos que ve el documento (ver `decisions`):
@@ -326,6 +328,9 @@ wire_enum! {
     /// Del renderer al navegador. Todo se valida como hostil.
     pub enum ToBrowser {
         Hello = 1 { version: u16 },
+        /// Que la memoria de WebAssembly concedida al proceso pase a `total` bytes. Con `id` 0 es una
+        /// devolucion y no tiene respuesta.
+        WasmMemory = 40 { id: u32, total: u64 },
         Pong = 2 { seq: u32 },
         /// El hilo de la pagina sigue vivo, parado en algo que tiene que darle el navegador (una
         /// fuente, los formatos de medios, la GPU): no cuenta como cuelgue.
@@ -929,6 +934,13 @@ impl ToRenderer {
 }
 
 impl ToBrowser {
+    /// Si `data` es un [`ToBrowser::WasmMemory`] (por su etiqueta): el navegador lo atiende en el hilo
+    /// que lee, sin hacer cola.
+    pub fn is_wasm_memory(data: &[u8]) -> bool {
+        let mut r = Reader::new(data);
+        r.u16().is_ok() && matches!(r.u16(), Ok(40))
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
         w.u16(PROTOCOL_VERSION);
