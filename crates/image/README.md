@@ -24,4 +24,4 @@ PNG in `RSM_AVIF_IMAGENES`). Not part of the smoke tests: it is covered by `rsm-
 Performance: `examples/imgtool.rs`.
 
 ## Key files
-`src/png.rs`, `src/jpeg.rs`, `src/gif.rs`, `src/webp.rs`, `src/vp8.rs`, `src/vp8l.rs`, `src/anim.rs`.
+`src/png.rs`, `src/jpeg.rs` (the 8x8 IDCT with AVX2 in `src/jpeg_simd.rs`), `src/gif.rs`, `src/webp.rs`, `src/vp8.rs`, `src/vp8l.rs`, `src/anim.rs`.

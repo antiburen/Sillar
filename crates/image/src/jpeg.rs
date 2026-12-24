@@ -3,7 +3,8 @@
 //! decodificacion reducida a 1/2, 1/4 y 1/8.
 
 use crate::common::{Image, Limits, be16, orient_dest};
-use crate::{Error, Format, Info};
+use crate::{Error, Format, Info, jpeg_simd};
+use rsm_arch::simd::Avx2;
 use std::sync::LazyLock;
 
 pub(crate) const ZZ: [u8; 64] = [
@@ -142,6 +143,22 @@ impl<'a> Bits<'a> {
             }
         }
         None
+    }
+    /// Pasa un simbolo AC y los bits de su valor sin leer el valor.
+    #[inline]
+    fn pass(&mut self, h: &Huff) -> Option<u8> {
+        if self.n < 32 {
+            self.fill();
+        }
+        let e = h.look[(self.acc >> 55) as usize];
+        if e != 0 {
+            let symbol = e as u8;
+            self.consume(u32::from(e >> 8) + u32::from(symbol & 15));
+            return Some(symbol);
+        }
+        let symbol = self.decode(h)?;
+        self.take(u32::from(symbol & 15));
+        Some(symbol)
     }
     /// Descarta los bits pendientes y busca el siguiente marcador RSTn; devuelve si lo hay.
     fn restart(&mut self) -> bool {
@@ -322,6 +339,11 @@ struct Dec<'a> {
     out: Option<Out>,
     /// El unico scan ya se emitio: lo que venga detras se ignora.
     streamed: bool,
+}
+
+/// El ultimo coeficiente, en orden de zigzag, que usa una IDCT de `side` puntos.
+fn last_used(side: usize) -> usize {
+    ZZ.iter().rposition(|&at| usize::from(at % 8) < side && usize::from(at / 8) < side).unwrap_or(0)
 }
 
 /// Scans que se aceptan en una imagen, como Chrome; el siguiente hace fallar la decodificacion.
@@ -598,6 +620,11 @@ impl Dec<'_> {
             }
         }
         let mut br = Bits::new(self.d, data_start);
+        // Al decodificar reducida, los AC que la IDCT no mira se leen y se tiran.
+        let mut used = [63; 4];
+        for (last, c) in used.iter_mut().zip(&f.comps) {
+            *last = last_used(idct_side(f, c, 8 / self.denom));
+        }
         let ok = match self.out.as_mut() {
             Some(out) => {
                 let single = idx.len() == 1;
@@ -609,13 +636,13 @@ impl Dec<'_> {
                         out.advance(f, (uy + 1) / v);
                     }
                 };
-                let ok = decode_scan(&mut br, f, &idx, &self.dc, &self.ac, self.ri, ss, se, ah, al, prog, &mut row_done);
+                let ok = decode_scan(&mut br, f, &idx, &self.dc, &self.ac, self.ri, used, ss, se, ah, al, prog, &mut row_done);
                 // Lo que falte (si se corto) sale con los coeficientes que hubiera.
                 out.advance(f, f.mcuy);
                 self.streamed = true;
                 ok
             }
-            None => decode_scan(&mut br, f, &idx, &self.dc, &self.ac, self.ri, ss, se, ah, al, prog, &mut |_, _| {}),
+            None => decode_scan(&mut br, f, &idx, &self.dc, &self.ac, self.ri, used, ss, se, ah, al, prog, &mut |_, _| {}),
         };
         self.scans += 1;
         if !ok {
@@ -686,6 +713,7 @@ struct Out {
     rgba: Vec<u8>,
     idct_done: usize,
     out_done: usize,
+    avx2: Option<Avx2>,
 }
 
 impl Out {
@@ -740,6 +768,7 @@ impl Out {
             rgba: vec![0u8; ow * oh * 4],
             idct_done: 0,
             out_done: 0,
+            avx2: Avx2::detect(),
         }
     }
 
@@ -770,10 +799,20 @@ impl Out {
             for by in m * c.v..(m + 1) * c.v {
                 for bx in 0..c.bw {
                     let b = &c.coef[((by % stored) * c.bw + bx) * 64..][..64];
-                    idct(b, &c.q, ss, &mut out);
-                    for y in 0..ss {
-                        let o = ((by * ss + y) % r.rows) * r.stride + bx * ss;
-                        r.buf[o..o + ss].copy_from_slice(&out[y * ss..y * ss + ss]);
+                    idct(b, &c.q, ss, self.avx2, &mut out);
+                    // Las filas de un bloque van seguidas en el anillo. Con el ancho fijo, cada
+                    // una es una copia de 8 bytes y no una llamada.
+                    let at = ((by * ss) % r.rows) * r.stride + bx * ss;
+                    if ss == 8 {
+                        for (y, row) in out.as_chunks::<8>().0.iter().enumerate() {
+                            if let Some(to) = r.buf[at + y * r.stride..].first_chunk_mut::<8>() {
+                                *to = *row;
+                            }
+                        }
+                    } else {
+                        for y in 0..ss {
+                            r.buf[at + y * r.stride..][..ss].copy_from_slice(&out[y * ss..y * ss + ss]);
+                        }
                     }
                 }
             }
@@ -919,16 +958,85 @@ fn opaque(r: u8, g: u8, b: u8) -> [u8; 4] {
     (u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16 | 0xff00_0000).to_le_bytes()
 }
 
-/// De YCbCr a RGB en coma fija de 16 bits. Los factores (1.402, 0.344 y 0.714, 1.772) van
-/// repartidos en una parte entera y un resto que cabe en 16 bits, que es lo que el compilador sabe
-/// multiplicar de varios en varios.
+// De YCbCr a RGB en coma fija de 16 bits. Los factores (1.402, 0.344 y 0.714, 1.772) van
+// repartidos en una parte entera y un resto que cabe en 16 bits: asi casi todo es cuenta de 16 bits
+// y el compilador lo hace de varios pixeles a la vez (`ycc_row`). `u` y `v` son Cb y Cr menos 128.
+
+/// (a * k + 32768) >> 16, con la parte alta del producto de 16 bits.
+#[inline(always)]
+fn part(a: i16, k: i16) -> i16 {
+    (((i32::from(2 * a) * i32::from(k)) >> 16) as i16 + 1) >> 1
+}
+
+#[inline(always)]
+fn red(y: u8, v: i16) -> u8 {
+    (i16::from(y) + v + part(v, 26345)).clamp(0, 255) as u8
+}
+
+#[inline(always)]
+fn green(y: u8, u: i16, v: i16) -> u8 {
+    let both = ((i32::from(u) * 22554 - i32::from(v) * 18734 + 32768) >> 16) as i16;
+    (i16::from(y) - v - both).clamp(0, 255) as u8
+}
+
+#[inline(always)]
+fn blue(y: u8, u: i16) -> u8 {
+    (i16::from(y) + 2 * u + part(u, -14942)).clamp(0, 255) as u8
+}
+
 #[inline(always)]
 fn ycc(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
-    let (y, cb, cr) = (i32::from(y), i32::from(cb) - 128, i32::from(cr) - 128);
-    let r = y + cr + ((26345 * cr + 32768) >> 16);
-    let g = y - cr - ((22554 * cb - 18734 * cr + 32768) >> 16);
-    let b = y + 2 * cb + ((-14942 * cb + 32768) >> 16);
-    (clamp(r), clamp(g), clamp(b))
+    let (u, v) = (i16::from(cb) - 128, i16::from(cr) - 128);
+    (red(y, v), green(y, u, v), blue(y, u))
+}
+
+/// Pixeles que `ycc_row` convierte de una tanda.
+const BLOCK: usize = 64;
+
+/// `ycc` sobre una tanda. Un bucle por paso: con todo junto el compilador no lo vectoriza.
+#[inline(always)]
+fn ycc_block(y: &[u8; BLOCK], cb: &[u8; BLOCK], cr: &[u8; BLOCK], out: &mut [[u8; 4]; BLOCK]) {
+    let (mut u, mut v) = ([0i16; BLOCK], [0i16; BLOCK]);
+    for i in 0..BLOCK {
+        u[i] = i16::from(cb[i]) - 128;
+        v[i] = i16::from(cr[i]) - 128;
+    }
+    let (mut r, mut g, mut b) = ([0u8; BLOCK], [0u8; BLOCK], [0u8; BLOCK]);
+    for i in 0..BLOCK {
+        r[i] = red(y[i], v[i]);
+    }
+    for i in 0..BLOCK {
+        g[i] = green(y[i], u[i], v[i]);
+    }
+    for i in 0..BLOCK {
+        b[i] = blue(y[i], u[i]);
+    }
+    for i in 0..BLOCK {
+        out[i] = opaque(r[i], g[i], b[i]);
+    }
+}
+
+/// Una fila de YCbCr a RGBA. El final que no llena una tanda se rellena y pasa por la misma cuenta.
+#[inline(always)]
+fn ycc_row(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [[u8; 4]]) {
+    let w = out.len();
+    let (blocks, rest) = out.as_chunks_mut::<BLOCK>();
+    let (y, y_rest) = y[..w].as_chunks::<BLOCK>();
+    let (cb, cb_rest) = cb[..w].as_chunks::<BLOCK>();
+    let (cr, cr_rest) = cr[..w].as_chunks::<BLOCK>();
+    for (((out, y), cb), cr) in blocks.iter_mut().zip(y).zip(cb).zip(cr) {
+        ycc_block(y, cb, cr, out);
+    }
+    if !rest.is_empty() {
+        let pad = |from: &[u8]| {
+            let mut to = [0u8; BLOCK];
+            to[..from.len()].copy_from_slice(from);
+            to
+        };
+        let mut last = [[0u8; 4]; BLOCK];
+        ycc_block(&pad(y_rest), &pad(cb_rest), &pad(cr_rest), &mut last);
+        rest.copy_from_slice(&last[..rest.len()]);
+    }
 }
 
 fn mul255(a: u8, k: u8) -> u8 {
@@ -962,7 +1070,7 @@ fn convert_row(mode: Mode, rows: &[&[u8]; 4], o: &mut [u8]) {
     match mode {
         Mode::Gray => each!(|y| (y, y, y)),
         Mode::Rgb => each!(|r, g, b| (r, g, b)),
-        Mode::Ycc => each!(|y, cb, cr| ycc(y, cb, cr)),
+        Mode::Ycc => ycc_row(&rows[0][..w], &rows[1][..w], &rows[2][..w], out),
         Mode::Ycck => each!(|y, cb, cr, k| {
             let (r, g, b) = ycc(y, cb, cr);
             (mul255(r, k), mul255(g, k), mul255(b, k))
@@ -974,9 +1082,9 @@ fn convert_row(mode: Mode, rows: &[&[u8]; 4], o: &mut [u8]) {
 
 // ---------------------------------------------------------------- IDCT
 
-fn idct(b: &[i16], q: &[u16; 64], n: usize, out: &mut [u8; 64]) {
+fn idct(b: &[i16], q: &[u16; 64], n: usize, avx2: Option<Avx2>, out: &mut [u8; 64]) {
     match n {
-        8 => idct8(b, q, out),
+        8 => idct8(b, q, avx2, out),
         4 => idct_reduced::<4>(b, q, &BASIS[2], out),
         2 => idct_reduced::<2>(b, q, &BASIS[1], out),
         _ => idct_reduced::<1>(b, q, &BASIS[0], out),
@@ -1025,7 +1133,7 @@ fn idct_reduced<const N: usize>(b: &[i16], q: &[u16; 64], m: &[[f32; 4]; 4], out
     }
 }
 
-fn f2f(x: f32) -> i32 {
+pub(crate) const fn f2f(x: f32) -> i32 {
     (x * 4096.0 + 0.5) as i32
 }
 
@@ -1065,12 +1173,32 @@ fn idct_1d(s: [i32; 8]) -> Idct1 {
     Idct1 { x, t: [t3, t2, t1, t0] }
 }
 
-fn idct8(b: &[i16], q: &[u16; 64], out: &mut [u8; 64]) {
+/// Lo que se suma antes de la ultima division: el redondeo y el 128 que centra las muestras.
+const LAST_BIAS: i32 = 65536 + (128 << 17);
+
+/// La IDCT de 8x8. Casi todos los bloques de color de una foto, y los de sus zonas lisas, solo
+/// tienen la DC: salen de una vez, con la misma cuenta. Los demas van por `jpeg_simd` si la CPU
+/// tiene AVX2 y por `idct8_scalar` si no.
+fn idct8(b: &[i16], q: &[u16; 64], avx2: Option<Avx2>, out: &mut [u8; 64]) {
+    let Some(b) = b.first_chunk::<64>() else { return };
+    if b[1..].iter().fold(0, |any, &v| any | v) == 0 {
+        let dc = (i32::from(b[0]) * i32::from(q[0])) << 2;
+        out.fill(clamp(dc.wrapping_mul(4096).wrapping_add(LAST_BIAS) >> 17));
+        return;
+    }
+    match avx2 {
+        Some(t) => jpeg_simd::idct8(t, b, q, out),
+        None => idct8_scalar(b, q, out),
+    }
+}
+
+/// Columna a columna y fila a fila. Es la referencia de `jpeg_simd::idct8`.
+fn idct8_scalar(b: &[i16; 64], q: &[u16; 64], out: &mut [u8; 64]) {
     let mut v = [0i32; 64];
     for c in 0..8 {
         let mut s = [0i32; 8];
         for r in 0..8 {
-            s[r] = b[r * 8 + c] as i32 * q[r * 8 + c] as i32;
+            s[r] = i32::from(b[r * 8 + c]) * i32::from(q[r * 8 + c]);
         }
         if s[1..].iter().all(|&z| z == 0) {
             let dc = s[0] << 2;
@@ -1080,19 +1208,18 @@ fn idct8(b: &[i16], q: &[u16; 64], out: &mut [u8; 64]) {
             continue;
         }
         let o = idct_1d(s);
-        let x = [o.x[0].wrapping_add(512), o.x[1].wrapping_add(512), o.x[2].wrapping_add(512), o.x[3].wrapping_add(512)];
         for k in 0..4 {
-            v[k * 8 + c] = x[k].wrapping_add(o.t[k]) >> 10;
-            v[(7 - k) * 8 + c] = x[k].wrapping_sub(o.t[k]) >> 10;
+            let x = o.x[k].wrapping_add(512);
+            v[k * 8 + c] = x.wrapping_add(o.t[k]) >> 10;
+            v[(7 - k) * 8 + c] = x.wrapping_sub(o.t[k]) >> 10;
         }
     }
     for r in 0..8 {
         let mut s = [0i32; 8];
         s.copy_from_slice(&v[r * 8..r * 8 + 8]);
         let o = idct_1d(s);
-        let bias = 65536 + (128 << 17);
         for k in 0..4 {
-            let x = o.x[k].wrapping_add(bias);
+            let x = o.x[k].wrapping_add(LAST_BIAS);
             out[r * 8 + k] = clamp(x.wrapping_add(o.t[k]) >> 17);
             out[r * 8 + 7 - k] = clamp(x.wrapping_sub(o.t[k]) >> 17);
         }
@@ -1110,6 +1237,7 @@ fn decode_scan(
     dct: &[Option<Huff>; 4],
     act: &[Option<Huff>; 4],
     ri: usize,
+    used: [usize; 4],
     ss: usize,
     se: usize,
     ah: u32,
@@ -1159,7 +1287,7 @@ fn decode_scan(
                     let dc = dct[c.dc].as_ref();
                     let ac = act[c.ac].as_ref();
                     let ok = if !prog {
-                        block_seq(br, blk, dc, ac, &mut c.pred)
+                        block_seq(br, blk, dc, ac, &mut c.pred, used[ci])
                     } else if ss == 0 {
                         if ah == 0 { block_dc_first(br, blk, dc, &mut c.pred, al) } else { block_dc_refine(br, blk, al) }
                     } else if ah == 0 {
@@ -1180,7 +1308,8 @@ fn decode_scan(
     true
 }
 
-fn block_seq(br: &mut Bits, blk: &mut [i16], dc: Option<&Huff>, ac: Option<&Huff>, pred: &mut i32) -> bool {
+/// Un bloque entero. De los AC solo se guardan los `last` primeros del zigzag.
+fn block_seq(br: &mut Bits, blk: &mut [i16], dc: Option<&Huff>, ac: Option<&Huff>, pred: &mut i32, last: usize) -> bool {
     let (Some(dc), Some(ac)) = (dc, ac) else { return false };
     let Some(t) = br.decode(dc) else { return false };
     if t > 16 {
@@ -1190,9 +1319,30 @@ fn block_seq(br: &mut Bits, blk: &mut [i16], dc: Option<&Huff>, ac: Option<&Huff
     *pred = pred.wrapping_add(diff);
     blk[0] = *pred as i16;
     let mut k = 1;
-    while k < 64 {
+    while k < 64 && k <= last {
         let Some(rs) = br.decode(ac) else { return false };
         let (r, s) = ((rs >> 4) as usize, (rs & 15) as u32);
+        if s == 0 {
+            if r != 15 {
+                return true;
+            }
+            k += 16;
+            continue;
+        }
+        k += r;
+        if k > 63 {
+            return false;
+        }
+        let bits = br.take(s);
+        if k <= last {
+            blk[ZZ[k] as usize] = extend(bits, s) as i16;
+        }
+        k += 1;
+    }
+    // Lo que queda no lo mira nadie: basta con saber cuanto ocupa.
+    while k < 64 {
+        let Some(rs) = br.pass(ac) else { return false };
+        let (r, s) = ((rs >> 4) as usize, rs & 15);
         if s == 0 {
             if r != 15 {
                 break;
@@ -1204,7 +1354,6 @@ fn block_seq(br: &mut Bits, blk: &mut [i16], dc: Option<&Huff>, ac: Option<&Huff
         if k > 63 {
             return false;
         }
-        blk[ZZ[k] as usize] = extend(br.take(s), s) as i16;
         k += 1;
     }
     true
@@ -1326,16 +1475,145 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bits_are_read_the_same_with_stuffing_and_markers() {
+        let mut seed = 3u64;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        for round in 0..3000u32 {
+            // Muchos FF: rellenados con 00, repetidos y, a veces, un marcador o el final.
+            let data: Vec<u8> = (0..noise() % 60).map(|_| [0xff, 0x00, 0xff, 0x00, 0xd9, 0x5a, 0x80, 0x01, 0x7f][noise() as usize % 9]).collect();
+            // Lo que hay de verdad, byte a byte.
+            let (mut real, mut at) = (Vec::new(), 0);
+            while let Some(&b) = data.get(at) {
+                match (b, data.get(at + 1)) {
+                    (0xff, Some(0)) => at += 2,
+                    (0xff, Some(0xff)) => {
+                        at += 1;
+                        continue;
+                    }
+                    (0xff, _) => break,
+                    _ => at += 1,
+                }
+                real.push(b);
+            }
+            let mut br = Bits::new(&data, 0);
+            let mut read = 0usize;
+            while read < real.len() * 8 + 40 {
+                let k = noise() % 17;
+                let want = (read..read + k as usize).fold(0u32, |v, i| v << 1 | u32::from(real.get(i / 8).is_some_and(|b| b & (0x80 >> (i % 8)) != 0)));
+                assert_eq!(br.take(k), want, "vuelta {round}, bit {read}: {data:?}");
+                read += k as usize;
+                assert_eq!(br.fake as usize, read.saturating_sub(real.len() * 8), "vuelta {round}: {data:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn passing_a_symbol_reads_as_much_as_decoding_it() {
+        // Un codigo de cada largo (0, 10, 110...) y dos de 16: con muchos unos salen los que no
+        // caben en la tabla de consulta.
+        let mut counts = [1u8; 16];
+        counts[15] = 2;
+        let symbols: Vec<u8> = (0..17u8).map(|i| i.wrapping_mul(37)).collect();
+        let h = Huff::build(&counts, &symbols).unwrap();
+        let mut seed = 4u64;
+        let mut long = 0;
+        for round in 0..3000u32 {
+            // Muchos unos, que llevan a los codigos largos; cada FF con su 00, para que no sea
+            // un marcador.
+            let data: Vec<u8> = (0..48)
+                .flat_map(|_| {
+                    seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+                    let r = (seed >> 32) as u32;
+                    let byte = if r % 2 == 0 { 0xff } else { (r >> 8) as u8 };
+                    std::iter::once(byte).chain((byte == 0xff).then_some(0))
+                })
+                .collect();
+            let (mut a, mut b) = (Bits::new(&data, 0), Bits::new(&data, 0));
+            for _ in 0..80 {
+                let passed = a.pass(&h);
+                let decoded = b.decode(&h);
+                if let Some(symbol) = decoded {
+                    b.take(u32::from(symbol & 15));
+                }
+                // Lo que se ve: el simbolo, los bits que vienen despues y los que se pasaron del final.
+                assert_eq!((passed, a.take(7), a.fake), (decoded, b.take(7), b.fake), "vuelta {round}: {data:?}");
+                if decoded.is_none() {
+                    break;
+                }
+                long += usize::from(symbols.iter().position(|&s| Some(s) == decoded) >= Some(9));
+            }
+        }
+        assert!(long > 1000, "{long}");
+    }
+
+    #[test]
+    fn the_fast_idcts_match_the_scalar_one() {
+        let avx2 = Avx2::detect();
+        let mut seed = 1u64;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        // Bloques llenos, casi vacios, con columnas sin AC y con solo la DC, con valores corrientes
+        // y con los mas grandes que puede traer un archivo.
+        for round in 0..60_000u32 {
+            let (rows, cols) = [(1, 1), (4, 4), (4, 8), (8, 4), (8, 8)][round as usize % 5];
+            let keep = [1, 2, 8][round as usize / 5 % 3];
+            let loud = round % 7 == 0;
+            let mut b = [0i16; 64];
+            let mut q = [0u16; 64];
+            for k in 0..64 {
+                let r = noise();
+                if k / 8 < rows && k % 8 < cols && r % keep == 0 {
+                    b[k] = if loud { [i16::MIN, i16::MAX, -32767, 1][(r >> 8) as usize % 4] } else { ((r >> 8) % 401) as i16 - 200 };
+                }
+                q[k] = if loud { [u16::MAX, 32768, 1, 0][(r >> 16) as usize % 4] } else { (r >> 16) as u16 % 255 + 1 };
+            }
+            let mut plain = [0u8; 64];
+            idct8_scalar(&b, &q, &mut plain);
+            // Sin AVX2 se compara el atajo; con ella, tambien la de `jpeg_simd`.
+            for with in [None, avx2] {
+                let mut fast = [1u8; 64];
+                idct8(&b, &q, with, &mut fast);
+                assert_eq!(plain, fast, "vuelta {round}, {with:?}: {b:?} {q:?}");
+            }
+        }
+    }
+
+    #[test]
     fn colour_matches_the_plain_formula_for_every_input() {
         let clip = |v: i32| v.clamp(0, 255) as u8;
+        let luma: Vec<u8> = (0..=255u8).collect();
+        let mut out = vec![[0u8; 4]; 256];
         for cb in 0..=255u8 {
             for cr in 0..=255u8 {
                 let (u, v) = (i32::from(cb) - 128, i32::from(cr) - 128);
                 let (r, g, b) = ((91881 * v + 32768) >> 16, (22554 * u + 46802 * v + 32768) >> 16, (116130 * u + 32768) >> 16);
-                for y in 0..=255u8 {
-                    let l = i32::from(y);
-                    assert_eq!(ycc(y, cb, cr), (clip(l + r), clip(l - g), clip(l + b)), "{y} {cb} {cr}");
+                // Por filas (tandas enteras) y, al final de cada una, de uno en uno.
+                ycc_row(&luma, &[cb; 256], &[cr; 256], &mut out);
+                for (y, &got) in out.iter().enumerate() {
+                    let l = y as i32;
+                    assert_eq!(got, [clip(l + r), clip(l - g), clip(l + b), 255], "{y} {cb} {cr}");
                 }
+                let y = cb ^ cr;
+                let l = i32::from(y);
+                assert_eq!(ycc(y, cb, cr), (clip(l + r), clip(l - g), clip(l + b)), "{y} {cb} {cr}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_colour_row_of_any_width_stays_in_its_width() {
+        let row: Vec<u8> = (0..200).map(|i| (i * 7) as u8).collect();
+        for w in 0..200 {
+            let mut out = vec![[9u8; 4]; w];
+            ycc_row(&row, &row[..], &row, &mut out);
+            for (i, &got) in out.iter().enumerate() {
+                let (r, g, b) = ycc(row[i], row[i], row[i]);
+                assert_eq!(got, [r, g, b, 255], "ancho {w}, pixel {i}");
             }
         }
     }

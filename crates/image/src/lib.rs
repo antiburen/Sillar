@@ -34,6 +34,7 @@ mod gif;
 mod ico;
 mod jpeg;
 mod jpeg_enc;
+mod jpeg_simd;
 mod png;
 mod png_enc;
 mod simd;
