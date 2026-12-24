@@ -43,6 +43,8 @@ pub(super) struct Intercept {
     feeder: Feeder,
     started: Instant,
     received: u64,
+    /// Quien pide un subrecurso: una redireccion que de el hilo vuelve a pasar por el suyo.
+    client: Option<Client>,
 }
 
 impl Intercept {
@@ -133,7 +135,38 @@ impl Processes {
         let Some(item) = request_item(&request, net) else { return net.fetch_for(group, request) };
         let Some(reg) = self.sw.registry(incognito) else { return net.fetch_for(group, request) };
         let event = reg.dispatch_fetch(version, &who, item);
-        self.sw_await((incognito, event, version), (who.host, Some(group), net.clone()), request)
+        let fetch = self.sw_await((incognito, event, version), (who.host, Some(group), net.clone()), request);
+        if let Some(i) = self.sw.intercepts.get_mut(&key_of(incognito, event)) {
+            i.client = Some(who);
+        }
+        fetch
+    }
+
+    /// El hilo contesta a un subrecurso con una redireccion que construyo: el salto lo sigue el
+    /// navegador, preguntando otra vez al service worker de quien pide (sin red, su copia).
+    fn sw_follow(&mut self, incognito: bool, i: Intercept, request: Request, status: u16, location: &str) {
+        // Sin URL propia, la respuesta no da base a una `Location` relativa.
+        let next = match Url::parse(location) {
+            Ok(_) => i.net.follow_supplied(request, status, location),
+            Err(_) => Err(NetError::InvalidUrl),
+        };
+        let next = match next {
+            Ok(next) => *next,
+            Err(e) => {
+                i.feeder.send(Event::Error(e));
+                return;
+            }
+        };
+        let group = i.group.unwrap_or(0);
+        let who = i.client.filter(|_| interceptable(&next));
+        let version = who.and_then(|w| Some((self.sw.registry(incognito)?.fetch_version(&w)?, w)));
+        match version {
+            Some((version, who)) => {
+                let fetch = self.sw_intercept((incognito, version, who), group, &i.net, next);
+                i.feeder.hand_over(fetch);
+            }
+            None => i.fall_back(next),
+        }
     }
 
     /// La peticion de un reproductor: la responde el service worker que controla a su documento, o
@@ -170,7 +203,7 @@ impl Processes {
         let inbox = self.inbox.clone();
         let (feeder, fetch) = Fetch::fed(move |feed| inbox.push(HostMsg::SwFeed { key, feed }));
         let (request, started) = (Some(Box::new(request)), Instant::now());
-        self.sw.intercepts.insert(key, Intercept { version, reader, group, net, request, feeder, started, received: 0 });
+        self.sw.intercepts.insert(key, Intercept { version, reader, group, net, request, feeder, started, received: 0, client: None });
         self.sw_run(incognito);
         fetch
     }
@@ -255,6 +288,22 @@ impl Processes {
                 let headers = a.headers.iter().map(|(n, v)| (n.as_str(), v.as_str()));
                 super::navigate::redirect(i, request, a.status, headers);
             }
+            // Las de un subrecurso, segun lo que pidio.
+            (Verdict::Supplied { url }, Some(mut a)) if i.client.is_some() && redirects(&a) => match request.redirect {
+                Redirect::Follow => {
+                    let location = a.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("location")).map(|(_, v)| v.clone()).unwrap_or_default();
+                    self.sw_follow(key & 1 == 1, i, request, a.status, &location);
+                }
+                Redirect::Manual => {
+                    a.kind = Kind::OpaqueRedirect;
+                    i.feeder.send(Event::Head(Box::new(head_of(a, url, &request, &origin))));
+                    i.feeder.send(done(0, i.started));
+                }
+                Redirect::Error => {
+                    taken = false;
+                    i.feeder.send(Event::Error(NetError::RedirectNotAllowed));
+                }
+            },
             (Verdict::Supplied { url }, Some(a)) => {
                 // El documento tiene la URL pedida, diga lo que diga el hilo.
                 let url = if navigation { request.url.clone() } else { url };
@@ -471,7 +520,8 @@ fn head_of(a: Answer, url: Url, request: &Request, origin: &str) -> ResponseHead
         _ => ResponseType::Basic,
     };
     let own = url.origin().serialize() == origin;
-    let from = a.redirected.then(|| request.url.clone());
+    // Tambien lo es la de quien llego aqui por una redireccion que dio el hilo.
+    let from = request.url_list().into_iter().next().filter(|u| a.redirected || *u != request.url);
     let mut head = ResponseHead::supplied(url, from, a.status, a.status_text, headers, kind);
     head.timing.timing_allow_passed = own;
     head

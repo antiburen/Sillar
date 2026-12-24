@@ -113,6 +113,7 @@ impl Processes {
             let mut early = request.clone();
             early.headers.set(op::PRELOAD_HEADER, &value);
             (early.redirect, early.stepwise) = (RedirectMode::Manual, false);
+            early.restart_url_list();
             let fetch = match group {
                 Some(group) => client.fetch_for(group, early),
                 None => client.fetch(early),
@@ -195,6 +196,8 @@ impl ServiceWorkers {
         let (_, mut r) = self.saved.remove(&key)?;
         if r.mode == Mode::Navigate {
             (r.redirect, r.stepwise) = (RedirectMode::Manual, false);
+            // Para el hilo no viene de ninguna redireccion: contada como tal no podria darla.
+            r.restart_url_list();
         }
         Some(r)
     }

@@ -1159,7 +1159,11 @@ impl Process {
             let paint = p.visible && p.ctx.dirty && p.in_flight.is_none_or(|t| now >= t + COMMIT_TIMEOUT);
             !p.frozen && (tick || paint)
         };
-        let ready: Vec<PageId> = self.pages.iter().filter(|(_, p)| due(p)).map(|(id, _)| *id).collect();
+        let mut ready: Vec<PageId> = self.pages.iter().filter(|(_, p)| due(p)).map(|(id, _)| *id).collect();
+        // En el orden en que nacieron, no en el del mapa: lo que el navegador manda a varios
+        // documentos de un agente (el estado de un registro antes que `controllerchange` a un marco)
+        // se atiende en ese orden.
+        ready.sort_unstable();
         for id in ready {
             self.lend(id);
             if let Some(p) = self.pages.get_mut(&id) {

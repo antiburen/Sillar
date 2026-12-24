@@ -414,6 +414,14 @@ impl Request {
         }
     }
 
+    /// La respuesta a esta peticion contara como sin redirigir, con lo demas de su cadena (origen
+    /// contaminado, `Sec-Fetch-Site`): lo que recibe el service worker que la pide en un salto.
+    pub fn restart_url_list(&mut self) {
+        if let Some(c) = &mut self.chain {
+            c.url_list = vec![self.url.clone()];
+        }
+    }
+
     /// Las URL recorridas hasta esta, incluida.
     pub fn url_list(&self) -> Vec<Url> {
         self.chain.as_ref().map_or_else(|| vec![self.url.clone()], |c| c.url_list.clone())

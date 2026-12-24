@@ -544,6 +544,19 @@ fn documents_share_a_worker_by_name_until_the_last_one_leaves() {
 }
 
 #[test]
+fn clearing_a_site_closes_its_shared_workers() {
+    let mut b = Browser::new();
+    let one = b.open("c=a");
+    let _ = b.reply(one, " a 1");
+    let other = b.open_in(false, "localhost", "c=a");
+    let _ = b.reply(other, " a 1");
+    b.workers(2);
+    b.p.clear_service_workers(false, |_, origin| origin.contains("127.0.0.1"));
+    b.workers(1);
+    b.clean();
+}
+
+#[test]
 fn the_browser_decides_the_key() {
     let mut b = Browser::new();
     // Incognito: aparte, aunque el origen y el nombre sean los mismos.

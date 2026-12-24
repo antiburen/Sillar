@@ -372,8 +372,19 @@ addEventListener('fetch', e => {
   else if (name === 'sin-marco') page("'enmarcada'", { 'x-frame-options': 'DENY' });
   else if (name === 'envio') e.respondWith(e.request.text().then(t => new Response(says(JSON.stringify(e.request.method + ' ' + t)), { headers: { 'content-type': 'text/html' } })));
   else if (name === 'muda') e.respondWith(new Promise(() => {}));
+  else if (name === 'salto') e.respondWith(Response.redirect('nav/destino', 302));
+  else if (name === 'destino') e.respondWith(new Response('del sw'));
 });
 "#;
+
+/// Lo que ve un `fetch()` al que el hilo contesta con una redireccion, segun lo que pidio.
+const SALTOS: &str = "<script>run(async () => {
+  const r = await fetch('nav/salto');
+  const out = [await r.text(), r.redirected, r.url.endsWith('/sw/nav/destino')];
+  out.push(await fetch('nav/salto', { redirect: 'error' }).then(() => 'ok', e => e.name));
+  out.push((await fetch('nav/salto', { redirect: 'manual' })).type);
+  return out.join();
+});</script>";
 
 /// Marcos de una pagina controlada: cada uno cuenta lo que es; el que no se deja enmarcar, nada.
 const MARCOS: &str = r#"<script>run(async () => {
@@ -509,6 +520,48 @@ fn every_redirect_of_a_navigation_is_asked_again_by_scope() {
     for (tab, path) in [(5, "/sw/nav/opaca"), (6, "/sw/nav/seguida")] {
         assert!(t.navigate(tab, &at(path)).is_err(), "{path}");
     }
+    t.clean();
+}
+
+/// Releva varias veces a la version que controla un marco: al cambiar su controlador, la pagina
+/// (otro documento, el mismo hilo) ya tiene el registro al dia.
+const RELEVA: &str = "<script>run(async () => {
+  await sw().register('/sw/releva.js?0');
+  const reg = await sw().ready;
+  const frames = [];
+  for (let n = 0; n < 5; n++) {
+    const f = document.createElement('iframe');
+    await new Promise(r => { f.src = 'marco-relevo'; f.onload = r; document.body.appendChild(f); });
+    frames.push(f.contentWindow.navigator.serviceWorker);
+  }
+  const out = [];
+  for (let i = 1; i <= 3; i++) {
+    const seen = frames.map(inside => new Promise(r => {
+      inside.oncontrollerchange = () => r(reg.active.scriptURL.endsWith('?' + i));
+    }));
+    sw().register('/sw/releva.js?' + i);
+    out.push((await Promise.all(seen)).every(v => v));
+  }
+  return out.join();
+});</script>";
+
+#[test]
+fn a_page_knows_of_the_new_version_before_its_frame_is_handed_over() {
+    let (port, _) = server();
+    let mut t = Tabs::on();
+    let url = format!("http://127.0.0.1:{port}/sw/releva");
+    assert_eq!(t.result(&net(false), &url), "true,true,true");
+    t.clean();
+}
+
+#[test]
+fn a_redirect_reaches_a_worker_and_leaves_it() {
+    let (mut t, root, _) = with_navigations();
+    // Un salto de la red hacia lo que el hilo vuelve a pedir: su respuesta vale.
+    let at = |path: &str| format!("{root}{path}");
+    assert_eq!(t.navigate(1, &at("/sw/nav/a-red")).unwrap(), (at("/sw/nav/por-el-sw"), "red true".into()));
+    // El que construye el hilo para un subrecurso se sigue volviendo a preguntarle.
+    assert_eq!(t.result(&net(false), &at("/sw/saltos")), "del sw,true,true,TypeError,opaqueredirect");
     t.clean();
 }
 
@@ -690,6 +743,35 @@ const GRANDES: &str = "<script>run(async () => {
   for (let i = 0; i < 5; i++) ch.port1.postMessage(new Uint8Array((5 << 20) + i));
   return await all;
 });</script>";
+
+// ---- un service worker roto ----
+
+/// Registra para `rota/` uno que falla en todo menos en `bien`, y en `bucle` no suelta su hilo.
+const ROTA_REGISTRA: &str = "<script>run(async () => {
+  const r = await sw().register('/sw/rota.js', { scope: '/sw/rota/' });
+  await until(r.installing, 'activated');
+  return 'listo';
+});</script>";
+
+const SW_ROTO: &str = "
+addEventListener('fetch', e => {
+  if (e.request.url.endsWith('/bucle')) for (;;);
+  const good = e.request.url.endsWith('/bien');
+  e.respondWith(good ? new Response('<title>del_sw</title>', { headers: { 'content-type': 'text/html' } }) : Promise.reject(new Error('rota')));
+});";
+
+/// Registra para `mudo/` uno que, activado, ya no termina de arrancar.
+const MUDO_REGISTRA: &str = "<script>run(async () => {
+  const r = await sw().register('/sw/mudo.js', { scope: '/sw/mudo/' });
+  await until(r.installing, 'activated');
+  return 'listo';
+});</script>";
+
+const SW_MUDO: &str = "
+if (self.registration.active) for (;;);
+addEventListener('fetch', e => e.respondWith(new Response('del sw')));";
+
+const DE_LA_RED: &str = "<script>document.title = 'de_la_red';</script>";
 
 // ---- servidor ----
 
@@ -1165,6 +1247,11 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
         "/sw/errores" => page(ERRORES),
         "/sw/importa" => page(IMPORTA),
         "/sw/colgado" => page(COLGADO),
+        "/sw/rota/registra" => page(ROTA_REGISTRA),
+        "/sw/mudo/registra" => page(MUDO_REGISTRA),
+        "/sw/rota.js" => js(SW_ROTO),
+        "/sw/mudo.js" => js(SW_MUDO),
+        "/sw/rota/pagina" | "/sw/rota/otra" | "/sw/rota/tercera" | "/sw/rota/bien" | "/sw/rota/bucle" | "/sw/mudo/pagina" => page(DE_LA_RED),
         "/sw/apagado" => page(APAGADO),
         "/sw/suelta" => page(SUELTA),
         "/sw/dos" => page(DOS),
@@ -1274,6 +1361,11 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
         "/sw/nav/quita" => {
             page("<iframe src=muda></iframe><script>addEventListener('visibilitychange', () => document.querySelector('iframe').remove());</script>")
         }
+        "/sw/saltos" => page(SALTOS),
+        "/sw/releva" => page(RELEVA),
+        "/sw/marco-relevo" => page(""),
+        p if p.starts_with("/sw/releva.js?") => js("addEventListener('install', () => skipWaiting());"),
+        "/sw/nav/a-red" => ("302 Found", "text/plain", "Location: /sw/nav/por-el-sw\r\n", String::new()),
         "/sw/nav/a-dentro" => ("302 Found", "text/plain", "Location: /sw/nav/hecha\r\n", String::new()),
         "/sw/nav/a-fuera" => ("302 Found", "text/plain", "Location: /fuera\r\n", String::new()),
         "/sw/nav/a-otro" => ("302 Found", "text/plain", "Location: http://localhost:PORT/fuera\r\n", String::new()),
@@ -1575,6 +1667,109 @@ fn a_hung_worker_is_cut_without_losing_its_pages() {
     assert_eq!(got, "TypeError|redundant|activated");
     t.idle();
     t.clean();
+}
+
+/// Un service worker roto no deja su sitio sin abrir: el evento que no acaba a tiempo va a la red,
+/// lo que falla se salta con la recarga forzada y borrar los datos del sitio lo quita.
+#[test]
+fn a_broken_worker_does_not_lock_its_site() {
+    let (port, _) = server();
+    let mut t = Tabs::new(Some(short()));
+    let root = format!("http://127.0.0.1:{port}/sw/rota");
+    let at = |path: &str| format!("{root}/{path}");
+    assert_eq!(t.result(&net(false), &at("registra")), "listo");
+    assert_eq!(t.navigate(1, &at("bien")).unwrap().1, "del_sw");
+    // Falla: error de red, como en Chrome, hasta que se salta o se quita.
+    assert!(t.navigate(2, &at("pagina")).is_err());
+    let mut hard = Request::navigate(Url::parse(&at("pagina")).unwrap());
+    hard.cache = rsm_net::CacheMode::Reload;
+    assert_eq!(t.visit(3, &net(false), hard).unwrap().1, "de_la_red");
+    // Uno que no suelta su hilo: al vencer el plazo se corta, va a la red y el hilo vuelve a valer.
+    assert_eq!(t.navigate(4, &at("bucle")).unwrap().1, "de_la_red");
+    assert_eq!(t.navigate(5, &at("bien")).unwrap().1, "del_sw");
+    t.p.clear_service_workers(false, |_, origin| origin.contains("127.0.0.1"));
+    assert_eq!(t.navigate(6, &at("pagina")).unwrap().1, "de_la_red");
+    t.clean();
+}
+
+#[test]
+fn a_worker_that_never_starts_again_leaves_its_site_reachable() {
+    let (port, _) = server();
+    let mut t = Tabs::new(Some(short()));
+    let root = format!("http://127.0.0.1:{port}/sw/mudo");
+    assert_eq!(t.result(&net(false), &format!("{root}/registra")), "listo");
+    t.idle();
+    assert_eq!(t.navigate(1, &format!("{root}/pagina")).unwrap().1, "de_la_red");
+    t.idle();
+    t.clean();
+}
+
+#[test]
+fn a_profile_folder_that_cannot_be_used_does_not_stop_browsing() {
+    let (port, _) = server();
+    let dir = profile_dir("ocupada");
+    std::fs::write(&dir, b"no es una carpeta").unwrap();
+    let mut t = on_disk(&dir);
+    assert_eq!(t.result(&net(false), &format!("http://127.0.0.1:{port}/sw/registra")), "registrado 1");
+    t.p.flush_service_workers();
+    t.clean();
+    drop(t);
+    assert_eq!(std::fs::read(&dir).unwrap(), b"no es una carpeta");
+    let _ = std::fs::remove_file(&dir);
+}
+
+#[test]
+fn closing_incognito_leaves_nothing_of_its_workers() {
+    let (port, _) = server();
+    let url = |path: &str| format!("http://127.0.0.1:{port}/sw/{path}");
+    let mut t = Tabs::on();
+    let page = t.load(&net(true), &url("registra"));
+    assert_eq!(t.title(page), "registrado 1");
+    assert_eq!(t.go(page, &net(true), &url("cuenta")), "hay 1");
+    t.p.close_page(page);
+    t.p.close_profile_requests(true);
+    t.idle();
+    assert_eq!(t.result(&net(true), &url("cuenta")), "hay 0");
+    t.clean();
+}
+
+/// En la aplicacion entera: desde la pagina de error de un sitio con un service worker roto se sale
+/// con la recarga forzada, y «borrar los datos de este sitio» lo quita.
+#[test]
+fn the_user_can_get_past_a_broken_worker() {
+    if rsm_sys::sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (port, _) = server();
+    let dir = profile_dir("usuario");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = format!("http://127.0.0.1:{port}/sw/rota");
+    let script = format!(
+        "navegar {root}/registra\nesperar_titulo listo 180\n\
+         navegar {root}/pagina\nesperar_carga\ninforme rota.txt\ntecla ctrl+shift+r\nesperar_titulo de_la_red 180\n\
+         navegar {root}/otra\nesperar_carga\ninforme otra.txt\norden borrar_sitio\n\
+         navegar {root}/tercera\nesperar_titulo de_la_red 180\nsalir\n"
+    );
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let args = || ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect::<Vec<std::ffi::OsString>>();
+    let options = rsmium::app::Options {
+        profile_dir: Some(dir.join("perfil")),
+        custom_profile: true,
+        test_script: Some(dir.join("guion.txt")),
+        window_size: Some((900, 600)),
+        child_launch: Some(rsmium::app::ChildLaunch { renderer: args(), media: args(), gpu: args() }),
+        no_gpu: true,
+        service_workers: true,
+        ..rsmium::app::Options::default()
+    };
+    let code = rsmium::app::run(options, Instant::now());
+    let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
+    assert!(code == 0 && log.is_empty(), "{code}: {log}");
+    for report in ["rota.txt", "otra.txt"] {
+        let said = std::fs::read_to_string(dir.join(report)).unwrap();
+        assert!(said.contains("vista=Error"), "{report}: {said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

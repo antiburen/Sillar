@@ -25,13 +25,17 @@ que la pagina lo lea aunque aun no hubiera usado la API. Pruebas: `cargo test -p
 - Borrar los datos de un sitio, bloquearlo despues de registrar y «borrar al cerrar» olvidan sus registros y paran sus
   hilos, por el mismo camino que IndexedDB y Cache Storage. `Clear-Site-Data:
   "storage"` hace lo mismo con su origen y particion (ver `net.md`); las paginas controladas se quedan sin controlador y
-  reciben `controllerchange`, y la version que se estaba instalando pasa a `redundant`. Los shared workers no se cierran.
+  reciben `controllerchange`, y la version que se estaba instalando pasa a `redundant`.
+- Los shared workers de un sitio se cierran al borrar sus datos desde la informacion del sitio. `Clear-Site-Data` y
+  «Borrar datos de navegacion» no los cierran, como Chrome: siguen mientras quede un documento conectado.
 - En la pagina se sueltan los registros sin ninguna version y las versiones `redundant`: queda solo lo que el script
   conserve. En el navegador, sin nada en marcha ni pendiente el reloj no reserva ni hace nada, y no hay temporizador propio:
   los plazos se miran en el que la aplicacion ya tiene (250 ms).
 - La CSP de las cabeceras del script se aplica a las peticiones del service worker.
 - Son clientes los documentos HTTP(S) de contexto seguro, con o sin controlador. Al recargar, el documento nuevo es
   cliente antes de que el anterior deje de serlo: la version que espera no se activa solo por recargar.
+- Los documentos de un mismo agente (una pagina y sus marcos del mismo origen) atienden lo pendiente en el orden en que se
+  crearon: la pagina ve el registro con la version nueva antes de que su marco reciba `controllerchange`.
 - `matchAll` da primero las ventanas, la ultima con foco delante. El foco y la visibilidad los pone el navegador.
 - Los mensajes a una pagina esperan a `startMessages()`, a `onmessage` o a que se acabe de leer el documento.
 - Un `MessagePort` transferido a o desde un service worker pasa por el navegador, como los de otra ventana. Mientras
@@ -42,8 +46,19 @@ que la pagina lo lea aunque aun no hubiera usado la API. Pruebas: `cargo test -p
   ventana y el mensaje sigue esperando.
 - Lo que provoca un service worker (mensajes a si mismo o a otro) no alarga ninguna vida mas alla de la que le
   quedaba a quien lo provoco: ni el hilo que arranca ni el evento.
-- Todo detras de una opcion del integrador, apagada, hasta que se intercepten peticiones: una web que ve la API y
-  espera `controller` se quedaria esperando.
+- Todo detras de una opcion del integrador, apagada: encenderlo es una decision aparte.
+
+## Lo que no puede pasar si se enciende
+
+Probado en `service_worker.rs`:
+
+- Un service worker que lanza, rechaza o se cuelga no deja inaccesible su sitio: la recarga forzada no pasa por el, una
+  navegacion sin respuesta va a la red al vencer el plazo y uno que ya no arranca no retiene nada.
+- «Borrar datos» desde la informacion del sitio quita su service worker.
+- Con la carpeta `Service Workers` inservible se navega igual.
+- Al cerrar incognito no queda nada.
+
+La aplicacion no lo enciende. Para probarla con ellos, `--con-service-workers` junto a `--prueba=`.
 
 ## Plazos y topes
 
@@ -200,12 +215,18 @@ los de marco pasan por el mismo sitio.
   con las mismas reglas que de una vez. De lo que contesta el hilo: una opaca o una ya redirigida es error de red;
   una `opaqueredirect` vale (es lo que devuelve `respondWith(fetch(event.request))` ante un 302) y se sigue la
   `Location` que vio el navegador, nunca una que diga el renderer. Sin la suya guardada, a la red.
+- Tras una redireccion, lo que el hilo pide con `fetch(event.request)` cuenta como sin redirigir (lo demas de la
+  cadena, el origen contaminado y `Sec-Fetch-Site`, se conserva): si no, su respuesta no valdria para la navegacion.
 - El `fetch(event.request)` del hilo sale con la peticion que hizo el navegador (iniciador, cookies y cabeceras), una
   sola vez y mientras viva el evento (con sus `waitUntil`). Lo demas que pida el hilo es una peticion suya, del mismo
   origen.
 - El proceso se elige despues, con las cabeceras ya validadas (COOP, COEP, `sandbox` de la CSP). Un renderer que
   mienta sobre ellas solo se perjudica a si mismo: el origen, las cookies y que proceso puede estar aislado no salen de
   lo que diga.
+- Una redireccion que el hilo construye para un subrecurso (`Response.redirect` o una respuesta con `Location`) se
+  trata segun el `redirect` de quien pide: con `follow` la sigue el navegador y vuelve a preguntar al service worker
+  por el destino; con `manual` es una `opaqueredirect`; con `error`, un error de red. Una `Location` relativa es error
+  de red (esa respuesta no tiene URL), como en Chrome.
 - Candado: el certificado con el que llego el script de la version, que es del mismo origen y es por donde entro el
   codigo que construye la respuesta. Si llego sin TLS (`localhost`), sin candado, como esa pagina sin service worker.
   Nunca se ensena un certificado de otro origen. Una actualizacion que trae el mismo script renueva lo apuntado de la
@@ -224,3 +245,5 @@ Limites conocidos:
   estudio uno de 10 s: con un servidor lento, un `fetch` del hilo con un `Request` nuevo acabaria en un `GET`
   repetido, algo que ninguna web espera.
 - Una `opaqueredirect` sacada de Cache Storage no tiene la `Location` guardada: va a la red.
+- `request.integrity` llega vacio al service worker (el documento comprueba la integridad igual).
+- Los tiempos de recurso de una peticion que el service worker deja ir a la red no cuentan lo que estuvo en el.

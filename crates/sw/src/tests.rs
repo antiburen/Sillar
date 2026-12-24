@@ -295,8 +295,9 @@ fn el_script_que_lanza_o_la_instalacion_que_falla() {
     w.register(2, "https://a.example/app/sw.js", None);
     let got = w.take();
     let codes: Vec<u32> = got.iter().filter_map(op::code).collect();
-    assert_eq!(codes, [op::REG, op::STATE, op::R_OK, op::UPDATE_FOUND, op::STATE, op::REG]);
-    assert_eq!(got[4].list().unwrap()[1].list().unwrap()[2].u32(), Some(State::Redundant.code()));
+    // El registro sin ella llega antes que su `statechange`, como en Chrome.
+    assert_eq!(codes, [op::REG, op::STATE, op::R_OK, op::UPDATE_FOUND, op::REG, op::STATE]);
+    assert_eq!(got[5].list().unwrap()[1].list().unwrap()[2].u32(), Some(State::Redundant.code()));
     assert!(w.registrations().is_empty());
 }
 
@@ -361,6 +362,15 @@ fn borrar_los_datos_deja_redundante_a_quien_se_instala_y_lo_avisa() {
 }
 
 #[test]
+fn otra_url_con_los_mismos_bytes_es_otra_version() {
+    let mut w = World::active();
+    w.net.insert("https://a.example/app/sw.js?v=2".into(), js("v1"));
+    w.register(2, "https://a.example/app/sw.js?v=2", None);
+    let got = w.take();
+    assert!(got.iter().any(|i| op::code(i) == Some(op::UPDATE_FOUND)), "{got:?}");
+}
+
+#[test]
 fn trabajos_equivalentes_se_unen() {
     let mut w = World::new();
     w.sw = Sw::Hangs;
@@ -392,9 +402,9 @@ fn quitar_el_registro() {
     let unreg = |req: f64| Item::List(vec![n(op::UNREGISTER as f64), n(req), s("https://a.example/app/")]);
     w.send(page(1), unreg(2.0)).unwrap();
     let got = w.take();
-    assert_eq!(got.iter().filter_map(op::code).collect::<Vec<_>>(), [op::R_OK, op::STATE, op::REG]);
+    assert_eq!(got.iter().filter_map(op::code).collect::<Vec<_>>(), [op::R_OK, op::REG, op::STATE]);
     assert_eq!(got[0].list().unwrap()[2], Item::Bool(true));
-    assert_eq!(got[1].list().unwrap()[1].list().unwrap()[2].u32(), Some(State::Redundant.code()));
+    assert_eq!(got[2].list().unwrap()[1].list().unwrap()[2].u32(), Some(State::Redundant.code()));
     assert!(w.running.is_empty());
     w.send(page(1), unreg(3.0)).unwrap();
     assert_eq!(w.take()[0].list().unwrap()[2], Item::Bool(false));
@@ -471,7 +481,7 @@ fn el_hilo_que_muere_durante_la_instalacion() {
     w.r.client_gone(|x| *x == c);
     w.pump();
     let got = w.take();
-    assert_eq!(got.iter().filter_map(op::code).collect::<Vec<_>>(), [op::STATE, op::REG]);
+    assert_eq!(got.iter().filter_map(op::code).collect::<Vec<_>>(), [op::REG, op::STATE]);
     assert!(w.registrations().is_empty());
 }
 

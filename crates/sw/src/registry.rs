@@ -824,7 +824,7 @@ impl Registry {
     fn main_fetched(&mut self, qk: &QKey, result: Option<Fetched>) {
         let Some(&r) = self.map.get(qk) else { return self.fail_update(qk, ("TypeError", "The registration is no longer valid.".into())) };
         let Some(j) = self.job(qk) else { return };
-        let (script, scope) = (j.script.clone().expect("trabajo con script"), j.scope.clone());
+        let (script, scope, module) = (j.script.clone().expect("trabajo con script"), j.scope.clone(), j.module);
         let Some(f) = result else { return self.fail_update(qk, ("TypeError", "An unknown error occurred when fetching the script.".into())) };
         // Redirigido (no se sigue): como en Chrome y WPT, error de seguridad.
         if (300..400).contains(&f.status) {
@@ -855,7 +855,8 @@ impl Registry {
         let mut main = Script { url: script.as_str().to_string(), content_type: f.content_type, body: Arc::new(f.body), csp: f.csp, info: f.info };
         let newest = self.newest(r);
         match newest.and_then(|v| self.vers.get_mut(&v)) {
-            Some(o) if o.scripts.first().is_some_and(|s| s.body == main.body) => {
+            // Con otra URL u otro tipo es otra version aunque sus bytes sean los mismos (`sw.js?v=2`).
+            Some(o) if o.script == script && o.module == module && o.scripts.first().is_some_and(|s| s.body == main.body) => {
                 // El mismo script, pero por otra conexion: lo apuntado de ella es lo de ahora (el
                 // certificado caduca). De la cache no viene de ninguna: vale lo que habia.
                 if f.from_cache {
@@ -972,11 +973,12 @@ impl Registry {
             let v = [x.installing, x.waiting, x.active][slot];
             let Some(v) = v else { continue };
             self.stop(v);
-            self.set_state(v, State::Redundant);
+            // Primero el registro sin ella: quien oye `statechange` ya no la ve en el.
             if let Some(x) = self.regs.get_mut(&r) {
                 *[&mut x.installing, &mut x.waiting, &mut x.active][slot] = None;
             }
             self.notify_reg(r);
+            self.set_state(v, State::Redundant);
             self.remove_version(v);
         }
         self.drop_controller(r);
@@ -1014,11 +1016,11 @@ impl Registry {
         }
         let had_newest = *had_newest;
         if !ok {
-            self.set_state(v, State::Redundant);
             if let Some(x) = self.regs.get_mut(&r) {
                 x.installing = None;
             }
             self.notify_reg(r);
+            self.set_state(v, State::Redundant);
             self.stop(v);
             self.remove_version(v);
             if !had_newest {

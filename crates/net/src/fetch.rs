@@ -86,6 +86,30 @@ pub(crate) fn run(inner: Arc<Inner>, req: Request, rank: Rank, tx: SyncSender<Ev
     inner.maybe_persist();
 }
 
+/// Ver [`crate::Client::follow_supplied`].
+pub(crate) fn follow_supplied(inner: Arc<Inner>, mut req: Request, status: u16, location: &str) -> Result<Box<Request>, NetError> {
+    let mut headers = Headers::new();
+    headers.append("location", location);
+    // La que da quien integra no pasa por CORS: la del destino, si.
+    if let Some(origin) = &req.initiator {
+        headers.append("access-control-allow-origin", &origin.serialize());
+        headers.append("access-control-allow-credentials", "true");
+    }
+    let stepwise = req.stepwise;
+    (req.answered, req.stepwise, req.redirect) = (Some((status, headers)), true, RedirectMode::Follow);
+    // Contestada de antemano: no espera a nada, y caben los dos avisos que salen.
+    let (tx, rx) = std::sync::mpsc::sync_channel(2);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let ctx = Ctx { cancel: cancel.clone(), idle: inner.config.read_timeout, deadline: Instant::now() + inner.config.read_timeout };
+    Fetcher::new(inner, req, ctx).main(&Sink { tx, cancel })?;
+    let mut next = match rx.try_recv() {
+        Ok(Event::Head(head)) => head.next.ok_or(NetError::InvalidUrl)?,
+        _ => return Err(NetError::InvalidUrl),
+    };
+    next.stepwise = stepwise;
+    Ok(next)
+}
+
 /// Ver [`crate::Client::preconnect`].
 pub(crate) fn preconnect(inner: Arc<Inner>, req: Request, dns_only: bool, abort: Arc<Abort>) {
     let deadline = Instant::now() + inner.config.preconnect_timeout;

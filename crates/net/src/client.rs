@@ -595,6 +595,13 @@ impl Client {
         Fetch { rx, cancel, finished: false, source: None, abort: Some(abort) }
     }
 
+    /// La peticion que sigue a una redireccion que da quien integra (un service worker a un
+    /// subrecurso), sin tocar la red y con las reglas de una de la red: metodo, referente, CORS,
+    /// CSP, `redirected` y el limite de saltos.
+    pub fn follow_supplied(&self, request: Request, status: u16, location: &str) -> Result<Box<Request>, NetError> {
+        crate::fetch::follow_supplied(self.inner.clone(), request, status, location)
+    }
+
     /// Deja lista la conexion que usaria `request` (resuelve, conecta y negocia TLS) sin enviar
     /// ninguna peticion; con `dns_only`, solo resuelve el nombre. Valen las reglas de una peticion:
     /// puertos prohibidos, HSTS y HTTPS primero, contenido mixto, red local y particion. Un fallo no
