@@ -3,7 +3,7 @@
 
 use rsm_shmem::Budget;
 use rsm_wasm::{MemoryBudget, MemoryGrantor, Store};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,6 +14,8 @@ const PAGE: u64 = 65536;
 #[derive(Clone, Default)]
 struct Fake {
     limit: Arc<AtomicU64>,
+    /// Las devoluciones ahora no se pueden hacer.
+    busy: Arc<AtomicBool>,
     calls: Arc<Mutex<Vec<String>>>,
 }
 
@@ -29,8 +31,12 @@ impl MemoryGrantor for Fake {
         self.calls.lock().unwrap().push(format!("raise {} {}", total / PAGE, if ok { "si" } else { "no" }));
         ok
     }
-    fn lower(&self, total: u64) {
-        self.calls.lock().unwrap().push(format!("lower {}", total / PAGE));
+    fn lower(&self, total: u64) -> bool {
+        let ok = !self.busy.load(Ordering::Relaxed);
+        if ok {
+            self.calls.lock().unwrap().push(format!("lower {}", total / PAGE));
+        }
+        ok
     }
 }
 
@@ -111,6 +117,22 @@ fn the_margin_keeps_a_small_drop_from_giving_back() {
     assert!(fake.take().is_empty());
 }
 
+#[test]
+fn what_cannot_be_given_back_now_stays_granted_and_is_offered_again() {
+    let (fake, budget, _s) = setup(64);
+    assert!(budget.try_charge(10 * PAGE));
+    assert_eq!(fake.take(), ["raise 12 si"]);
+    fake.busy.store(true, Ordering::Relaxed);
+    budget.release(10 * PAGE);
+    // Sigue concedido: volver a usarlo no pide nada.
+    assert!(budget.try_charge(10 * PAGE));
+    budget.release(10 * PAGE);
+    assert!(fake.take().is_empty());
+    fake.busy.store(false, Ordering::Relaxed);
+    budget.settle();
+    assert_eq!(fake.take(), ["lower 4"]);
+}
+
 /// Concede lo que se le diga por `reply`, cuando se le diga; `asked` avisa de que le han preguntado.
 struct Slow {
     asked: Sender<()>,
@@ -123,8 +145,9 @@ impl MemoryGrantor for Slow {
         self.asked.send(()).unwrap();
         self.reply.lock().unwrap().recv().unwrap_or(false)
     }
-    fn lower(&self, total: u64) {
+    fn lower(&self, total: u64) -> bool {
         self.lowered.lock().unwrap().push(total / PAGE);
+        true
     }
 }
 

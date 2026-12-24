@@ -10,8 +10,9 @@ pub trait MemoryGrantor: Send + Sync {
     /// Que lo concedido pase a `total` bytes. `false`: no, y sigue como estaba. Puede esperar, con plazo:
     /// mientras tanto quien suelta memoria o cabe en lo ya concedido sigue sin esperar.
     fn raise(&self, total: u64) -> bool;
-    /// Lo concedido baja a `total`. No falla ni espera respuesta.
-    fn lower(&self, total: u64);
+    /// Que lo concedido baje a `total`, sin esperar respuesta. `false`: ahora no, y sigue como estaba; se
+    /// vuelve a proponer en el siguiente [`MemoryBudget::settle`].
+    fn lower(&self, total: u64) -> bool;
 }
 
 /// Presupuesto de memoria lineal compartido por varios almacenes (por ejemplo, todo un proceso): cada
@@ -219,9 +220,8 @@ impl MemoryBudget {
             }
             let need = self.used().saturating_sub(h.outside);
             let target = need.checked_next_multiple_of(g.step).unwrap_or(u64::MAX).saturating_add(g.step).max(g.free);
-            if target < h.total {
+            if target < h.total && g.who.lower(target) {
                 h.total = target;
-                g.who.lower(target);
             }
         }
     }

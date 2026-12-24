@@ -14,7 +14,7 @@ use crate::cx::{Cx, Res};
 use rsm_js::{CallInfo, Embedder, EmbedderId, HostResult, Rooted, Runtime, Slot, Value, ValueType, WasmLoans};
 use rsm_wasm::module::{ExternKind, ImportDesc};
 use rsm_wasm::types::{FuncType, HeapType, Hierarchy, RefType, ValType};
-use rsm_wasm::{Budget, CompiledModule, Extern, Host, InstantiateError, Marks, MemoryBudget, Node, RefKind, Store, Trap, TrapKind, Val};
+use rsm_wasm::{Budget, CompiledModule, Extern, Host, InstantiateError, Marks, Node, RefKind, Store, Trap, TrapKind, Val};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -46,7 +46,7 @@ pub fn set_memory_cap(bytes: u64) {
     budget().set_cap(bytes.min(4 << 30));
 }
 
-pub use rsm_wasm::MemoryGrantor;
+pub use rsm_wasm::{MemoryBudget, MemoryGrantor};
 
 /// Desde ahora, la memoria que pase de `free` bytes pide permiso a `who` (ver
 /// [`MemoryBudget::set_grantor`]). Antes de la primera pagina.
@@ -64,6 +64,12 @@ impl Budget for JsShared {
     fn release(&self, n: u64) {
         self.0.release_outside(n);
     }
+}
+
+/// Devuelve el permiso que sobre, si ahora se puede (ver [`MemoryGrantor::lower`]). Para la recogida en
+/// reposo.
+pub fn settle_memory() {
+    budget().settle();
 }
 
 /// Memoria de WebAssembly comprometida ahora en el proceso.

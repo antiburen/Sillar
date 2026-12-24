@@ -1099,6 +1099,7 @@ impl Process {
 
     /// Con el hilo libre (nada en cola ni a punto de vencer), recoge lo que toque (ver `idle_gc`).
     fn collect_when_idle(&mut self) {
+        rsm_webapi::settle_wasm_memory();
         let soon = Instant::now() + idle_gc::IDLE_SLACK;
         if self.next_deadline().is_none_or(|d| d > soon) && !self.collect_loaded() {
             self.collect_hidden();

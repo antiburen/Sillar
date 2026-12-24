@@ -3,7 +3,7 @@
 //! worker con el principal parado.
 
 use crate::fonts::FontReplies;
-use rsm_protocol::{ToBrowser, WASM_FREE_BYTES, WASM_STEP_BYTES};
+use rsm_protocol::{ToBrowser, WASM_FREE_BYTES, WASM_MEMORY_BURST, WASM_MEMORY_PER_SECOND, WASM_STEP_BYTES};
 use rsm_sys::ipc::Channel;
 use rsm_webapi::MemoryGrantor;
 use std::collections::HashMap;
@@ -12,6 +12,18 @@ use std::time::{Duration, Instant};
 
 /// Sin respuesta en este tiempo, es un «no».
 pub const PATIENCE: Duration = Duration::from_secs(10);
+
+// El renderer se limita a menos de lo que admite el navegador, para que uno honrado no llegue nunca a la
+// inundacion, haga lo que haga la pagina. En `t` segundos cualesquiera manda como mucho:
+// - devoluciones y las subidas que las recuperan: `GIVE_BACK_BURST + GIVE_BACK_PER_SECOND * t`, porque
+//   cada devolucion paga por adelantado una subida por cada escalon que baja;
+// - subidas hasta un nivel que no habia tenido: una por escalon, 16 hasta el tope de 4 GiB;
+// - negativas (o sin respuesta, que son dos mensajes): `REFUSED_BURST + 1 + REFUSED_PER_SECOND * t`.
+// Suman 57 de golpe y 6 por segundo, frente a 64 y 8.
+const GIVE_BACK_BURST: u32 = WASM_MEMORY_BURST / 2;
+const GIVE_BACK_PER_SECOND: u32 = WASM_MEMORY_PER_SECOND / 2;
+const REFUSED_BURST: u32 = WASM_MEMORY_BURST / 8;
+const REFUSED_PER_SECOND: u32 = WASM_MEMORY_PER_SECOND / 4;
 
 /// Lo que el hilo que lee del canal entrega a quien espera una respuesta del navegador.
 #[derive(Clone, Default)]
@@ -100,28 +112,48 @@ pub struct BrowserGrantor {
     chan: Arc<Channel>,
     replies: Arc<Replies>,
     patience: Duration,
+    clock: Box<dyn Fn() -> Instant + Send + Sync>,
     /// Lo que el navegador tiene concedido.
     held: Mutex<u64>,
-    refused: Mutex<Refused>,
+    give_back: Mutex<Allowance>,
+    refused: Mutex<Allowance>,
 }
 
-/// Tras un «no», las siguientes peticiones de tanto o mas se contestan aqui, sin preguntar: una, luego
-/// dos, cuatro... Asi un bucle de `grow` rechazados no gasta el cupo de peticiones del navegador (que lo
-/// tomaria por una inundacion) y el renderer acaba enterandose si vuelve a haber sitio.
-#[derive(Default)]
-struct Refused {
-    total: u64,
-    skip: u32,
-    left: u32,
+/// Un cupo de mensajes: `burst` de golpe y `per_second` sostenidos.
+struct Allowance {
+    left: f64,
+    updated: Instant,
+    burst: u32,
+    per_second: u32,
+}
+
+impl Allowance {
+    fn new(now: Instant, burst: u32, per_second: u32) -> Allowance {
+        Allowance { left: burst.into(), updated: now, burst, per_second }
+    }
+
+    /// Si quedan `n`, contado lo repuesto hasta `now`.
+    fn has(&mut self, now: Instant, n: u64) -> bool {
+        let elapsed = now.saturating_duration_since(self.updated).as_secs_f64();
+        self.updated = self.updated.max(now);
+        self.left = (self.left + elapsed * f64::from(self.per_second)).min(f64::from(self.burst));
+        self.left >= n as f64
+    }
+
+    fn spend(&mut self, n: u64) {
+        self.left -= n as f64;
+    }
 }
 
 impl BrowserGrantor {
     pub fn new(chan: Arc<Channel>, replies: Arc<Replies>, patience: Duration) -> BrowserGrantor {
-        BrowserGrantor { chan, replies, patience, held: Mutex::new(WASM_FREE_BYTES), refused: Mutex::default() }
+        BrowserGrantor::with_clock(chan, replies, patience, Box::new(Instant::now))
     }
 
-    fn refused(&self) -> MutexGuard<'_, Refused> {
-        self.refused.lock().unwrap_or_else(PoisonError::into_inner)
+    fn with_clock(chan: Arc<Channel>, replies: Arc<Replies>, patience: Duration, clock: Box<dyn Fn() -> Instant + Send + Sync>) -> BrowserGrantor {
+        let give_back = Mutex::new(Allowance::new(clock(), GIVE_BACK_BURST, GIVE_BACK_PER_SECOND));
+        let refused = Mutex::new(Allowance::new(clock(), REFUSED_BURST, REFUSED_PER_SECOND));
+        BrowserGrantor { chan, replies, patience, clock, held: Mutex::new(WASM_FREE_BYTES), give_back, refused }
     }
 
     fn held(&self) -> MutexGuard<'_, u64> {
@@ -133,14 +165,15 @@ impl BrowserGrantor {
     }
 }
 
+fn lock(a: &Mutex<Allowance>) -> MutexGuard<'_, Allowance> {
+    a.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl MemoryGrantor for BrowserGrantor {
     fn raise(&self, total: u64) -> bool {
-        {
-            let mut r = self.refused();
-            if r.left > 0 && total >= r.total {
-                r.left -= 1;
-                return false;
-            }
+        // Sin cupo para otra negativa, es que no sin preguntar.
+        if !lock(&self.refused).has((self.clock)(), 1) {
+            return false;
         }
         let Some(id) = self.replies.open() else { return false };
         if !self.send(id, total) {
@@ -151,33 +184,35 @@ impl MemoryGrantor for BrowserGrantor {
         let mut held = self.held();
         match reply {
             Some(true) => *held = total,
-            Some(false) => {}
+            Some(false) => lock(&self.refused).spend(1),
             // Puede haberse concedido y llegar tarde: se deja como estaba (los mensajes van en orden).
             None => {
                 self.send(0, *held);
+                lock(&self.refused).spend(2);
             }
-        }
-        let mut r = self.refused();
-        if reply == Some(true) {
-            *r = Refused::default();
-        } else {
-            let skip = r.skip.saturating_mul(2).max(1);
-            *r = Refused { total, skip, left: skip };
         }
         reply == Some(true)
     }
 
-    fn lower(&self, total: u64) {
-        *self.held() = total;
-        // Se ha soltado memoria: puede que ahora si.
-        *self.refused() = Refused::default();
+    fn lower(&self, total: u64) -> bool {
+        let mut held = self.held();
+        // El mensaje y, por adelantado, una subida por cada escalon que habria que recuperar.
+        let cost = (1 + held.saturating_sub(total).div_ceil(WASM_STEP_BYTES)).min(GIVE_BACK_BURST.into());
+        let mut allowance = lock(&self.give_back);
+        if !allowance.has((self.clock)(), cost) {
+            return false;
+        }
+        allowance.spend(cost);
+        *held = total;
         self.send(0, total);
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rsm_webapi::MemoryBudget;
 
     fn read(c: &Channel) -> (u32, u64) {
         match ToBrowser::decode(&c.recv().unwrap()).unwrap() {
@@ -202,7 +237,7 @@ mod tests {
         assert!(g.raise(2 * WASM_FREE_BYTES));
         assert!(!g.raise(3 * WASM_FREE_BYTES));
         let theirs = browser.join().unwrap();
-        g.lower(WASM_FREE_BYTES);
+        assert!(g.lower(WASM_FREE_BYTES));
         assert_eq!(read(&theirs), (0, WASM_FREE_BYTES));
     }
 
@@ -219,28 +254,72 @@ mod tests {
         assert!(!g.raise(2 * WASM_FREE_BYTES), "sin canal no se espera");
     }
 
+    /// Un reloj que solo avanza cuando se le dice, para que lo repuesto no dependa de la maquina.
+    fn stopped_clock() -> (Arc<Mutex<Instant>>, Box<dyn Fn() -> Instant + Send + Sync>) {
+        let now = Arc::new(Mutex::new(Instant::now()));
+        let read = now.clone();
+        (now, Box::new(move || *read.lock().unwrap()))
+    }
+
+    /// Un navegador que contesta a todo con `granted` y apunta lo que le llega, hasta que se cierra el canal.
+    fn browser(theirs: Channel, replies: Arc<Replies>, granted: bool) -> std::thread::JoinHandle<Vec<(u32, u64)>> {
+        std::thread::spawn(move || {
+            let mut got = Vec::new();
+            while let Ok(m) = theirs.recv() {
+                let ToBrowser::WasmMemory { id, total } = ToBrowser::decode(&m).unwrap() else { panic!("otro mensaje") };
+                got.push((id, total));
+                if id != 0 {
+                    replies.deliver(id, granted);
+                }
+            }
+            got
+        })
+    }
+
     #[test]
-    fn a_loop_of_refused_grows_asks_ever_more_rarely() {
+    fn a_loop_of_refused_grows_stays_within_the_allowance() {
         let (ours, theirs) = Channel::pair().unwrap();
         let replies = Arc::new(Replies::default());
-        let g = BrowserGrantor::new(Arc::new(ours), replies.clone(), Duration::from_secs(600));
-        // Dice que no a todo y cuenta lo que le preguntan, hasta que se le suelta algo.
-        let browser = std::thread::spawn(move || {
-            let mut asked = 0;
-            loop {
-                let (id, _) = read(&theirs);
-                if id == 0 {
-                    break (asked, theirs);
-                }
-                asked += 1;
-                replies.deliver(id, false);
-            }
-        });
+        let (now, clock) = stopped_clock();
+        let g = BrowserGrantor::with_clock(Arc::new(ours), replies.clone(), Duration::from_secs(600), clock);
+        let browser = browser(theirs, replies, false);
         for _ in 0..100_000 {
             assert!(!g.raise(2 * WASM_FREE_BYTES));
         }
-        g.lower(WASM_FREE_BYTES);
-        let (asked, _theirs) = browser.join().unwrap();
-        assert!((10..=20).contains(&asked), "{asked}");
+        // Pasado un rato se vuelve a preguntar, por si ya hay sitio.
+        *now.lock().unwrap() += Duration::from_secs(1);
+        for _ in 0..100_000 {
+            assert!(!g.raise(2 * WASM_FREE_BYTES));
+        }
+        drop(g);
+        assert_eq!(browser.join().unwrap().len(), (REFUSED_BURST + REFUSED_PER_SECOND) as usize);
+    }
+
+    /// Cada vuelta pide una subida y ofrece una devolucion: sin cuenta propia, el navegador lo tomaria por
+    /// una inundacion. Sin cupo se queda con lo concedido, y lo devuelve la recogida en reposo.
+    #[test]
+    fn ten_thousand_memories_made_and_dropped_stay_within_the_quota() {
+        const GIB: u64 = 1 << 30;
+        let (ours, theirs) = Channel::pair().unwrap();
+        let replies = Arc::new(Replies::default());
+        let (now, clock) = stopped_clock();
+        let g = BrowserGrantor::with_clock(Arc::new(ours), replies.clone(), Duration::from_secs(600), clock);
+        let browser = browser(theirs, replies, true);
+        let budget = MemoryBudget::new(4 * GIB);
+        budget.set_grantor(Box::new(g), WASM_FREE_BYTES, WASM_STEP_BYTES);
+        for _ in 0..10_000 {
+            assert!(budget.try_charge(GIB));
+            budget.release(GIB);
+        }
+        // La recogida en reposo, un rato despues.
+        *now.lock().unwrap() += Duration::from_secs(1);
+        budget.settle();
+        drop(budget);
+        let got = browser.join().unwrap();
+        // Con el reloj parado, todo llega de golpe: lo mas exigente para el cupo.
+        assert!(got.len() < WASM_MEMORY_BURST as usize, "{}", got.len());
+        let [.., (asked, high), (0, low)] = got[..] else { panic!("{got:?}") };
+        assert!(asked != 0 && high == GIB, "se habia quedado con lo concedido: {got:?}");
+        assert_eq!(low, WASM_FREE_BYTES);
     }
 }

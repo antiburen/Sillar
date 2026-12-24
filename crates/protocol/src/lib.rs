@@ -31,6 +31,11 @@ pub const PROTOCOL_VERSION: u16 = 74;
 /// ([`ToBrowser::WasmMemory`]) en escalones de [`WASM_STEP_BYTES`].
 pub const WASM_FREE_BYTES: u64 = 256 << 20;
 pub const WASM_STEP_BYTES: u64 = 256 << 20;
+/// Peticiones de memoria que el navegador admite de un renderer, de golpe y por segundo sostenido; con
+/// mas, lo da por inundacion y lo mata (cada una le cuesta cambiar el limite del proceso). El renderer se
+/// limita a menos.
+pub const WASM_MEMORY_BURST: u32 = 64;
+pub const WASM_MEMORY_PER_SECOND: u32 = 8;
 
 /// Codigo de salida de un renderer al que llego del navegador un mensaje que no puede leer: esta
 /// base mas la etiqueta del mensaje (0 si no se llega a leer). Ver
