@@ -1013,6 +1013,14 @@ impl Runtime {
     pub fn caller_realm(&self) -> RealmId {
         self.realm_id(self.frames.last().map_or(self.heap.realm, |f| self.heap.obj(f.func).realm))
     }
+    /// Como [`Runtime::caller_realm`], pasando por alto los guiones del navegador: el realm del
+    /// codigo de la pagina que esta llamando, tambien a traves de uno de ellos. `None` si no hay
+    /// ninguno en marcha.
+    pub fn author_realm(&self) -> Option<RealmId> {
+        let mut running = self.frames.iter().rev().map(|f| f.func);
+        let found = running.find(|&f| self.heap.func(f).is_some_and(|d| d.code.consts.source.shared.is_none()))?;
+        Some(self.realm_id(self.heap.obj(found).realm))
+    }
     /// HostGetCodeForEval: `f` recibe el objeto que se pasa a `eval` y devuelve su codigo (una
     /// cadena) si es un objeto "con codigo" del anfitrion (`TrustedScript`), o `None` si no lo es
     /// (entonces `eval` lo devuelve tal cual, como a cualquier otro objeto).

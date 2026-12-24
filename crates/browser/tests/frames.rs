@@ -1062,6 +1062,49 @@ fn a_window_name_never_closes_the_page_that_gives_it() {
     assert!(p.has_page(page) && p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Una ventana de otro origen que un documento guarda, y que otro del mismo usa, hace lo que este
+/// le pida en nombre de este: `source` es quien llama, y navega con su `sandbox`, no con el de
+/// quien la guarda.
+#[test]
+fn a_kept_window_acts_for_whoever_calls_it() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page(
+        "/x",
+        "<!DOCTYPE html><script>onmessage = e => { let who = 'otro';
+            if (e.source === parent) who = 'arriba';
+            else for (let i = 0; i < parent.length; i++) if (e.source === parent.frames[i]) who = 'marco' + i;
+            parent.postMessage(e.data + ' de ' + who, '*'); };
+          parent.postMessage('x lista', '*');</script>",
+    );
+    b.page("/y", "<!DOCTYPE html><script>parent.postMessage('y lista', '*')</script>");
+    a.page("/s", "<!DOCTYPE html><script>parent.postMessage(name + ' lista', '*')</script>");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=x src='{}'></iframe><iframe name=libre src=/s></iframe>
+            <iframe name=preso sandbox='allow-scripts allow-same-origin' src=/s></iframe><script>
+            let n = 0; onmessage = e => {{ document.title += e.data + ';'; if (++n === 3) {{ window.guardada = frames[0]; document.title += 'listas;'; }} }};
+            </script>",
+            b.url("/x"),
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    wait_title(&mut p, &mut seen, "listas;");
+    p.test_eval(page, "frames[1].eval(\"parent.guardada.postMessage('uno', '*')\")");
+    wait_title(&mut p, &mut seen, "uno de marco1;");
+    let y = b.url("/y");
+    p.test_eval(page, &format!("frames[2].eval(\"parent.guardada.postMessage('dos', '*'); parent.guardada.location = '{y}'\")"));
+    wait_title(&mut p, &mut seen, "dos de marco2;");
+    let refused = |p: &Processes| p.console(page).iter().any(|l| l.contains("el marco no es de quien lo quiere navegar"));
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |p, _| refused(p)), "{:#?}", p.console(page));
+    assert!(b.requests("/y").is_empty());
+    p.test_eval(page, &format!("frames[1].eval(\"parent.guardada.location = '{y}'\")"));
+    wait_title(&mut p, &mut seen, "y lista;");
+}
+
 /// El inicio de sesion por sondeo: quien abre una ventana lee su `location` cuando muestra un
 /// documento de su mismo origen exacto, y solo entonces. Ni el paso por otros origenes, ni la
 /// redireccion intermedia, ni otro puerto, ni un documento aislado dejan ver donde esta.

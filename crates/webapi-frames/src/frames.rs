@@ -292,7 +292,14 @@ fn parent_of(r: &WindowRef) -> Option<WindowRef> {
 /// trozo de su direccion, si la deja saber.
 fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostResult {
     let a = call.arg(1);
-    match call.arg(0).as_number().unwrap_or(-1.0) as i32 {
+    let op = call.arg(0).as_number().unwrap_or(-1.0) as i32;
+    // Mandar, navegar, cerrar y enfocar.
+    if matches!(op, 5 | 6 | 10 | 11)
+        && let Some(done) = as_author(cx, rt, r, op == 6, call)
+    {
+        return done;
+    }
+    match op {
         0 => match child_at(cx, r, a.as_number().unwrap_or(0.0) as usize) {
             Some(Some(c)) => remote(cx, rt, c),
             Some(None) => Ok(rt.window_object()),
@@ -553,11 +560,39 @@ fn seen_by_caller(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
     remote(cx, rt, r)
 }
 
+/// Otro documento del agente puede usar la vista que `cx` tiene de `r` (la lee de una propiedad
+/// suya, o se la pasan): lo que le pida va en su nombre, con su origen y sus permisos. `None` si
+/// se atiende aqui: llama `cx`, un documento en blanco suyo, o no hay como nombrar `r` desde
+/// quien llama (una ventana que abrio `cx`).
+#[inline(never)]
+fn as_author(cx: &Cx, rt: &mut Runtime, r: &WindowRef, navigates: bool, call: &CallInfo) -> Option<HostResult> {
+    let caller = rt.author_realm().filter(|&c| Some(c) != cx.realm.get())?;
+    let (registry, mine) = rsm_webapi_core::agent::of(cx)?;
+    if registry.is_retired(caller) {
+        return Some(UNDEF);
+    }
+    let (page, author) = registry.window(caller)?;
+    // De un documento en blanco el navegador solo ve la pagina: su `sandbox` se mira aqui.
+    let sandbox = rsm_webapi_core::blank::sandbox(&author);
+    let by_user = sandbox.top_by_user && rsm_webapi_core::page::transient_activation(cx);
+    if navigates && sandbox.sandboxed && !(matches!(r, WindowRef::Top) && (sandbox.top || by_user)) {
+        return Some(Err(dom_err(cx, rt, "SecurityError", "Blocked a frame from navigating a frame it may not navigate.")));
+    }
+    if page == mine {
+        return None;
+    }
+    let member = registry.page(page)?;
+    let named = renamed(cx, mine, &member.cx, &canonical(cx, r.clone())?)?;
+    Some(rsm_webapi_core::blank::in_realm(rt, member.realm, |rt| window_op(&member.cx, rt, &named, call)))
+}
+
 /// La referencia que en el documento `theirs` nombra la ventana `r` del documento `cx`, de la
 /// pagina `mine`; `None` si desde alli no hay como nombrarla.
 fn renamed(cx: &Cx, mine: u32, theirs: &Cx, r: &WindowRef) -> Option<WindowRef> {
     match r {
         WindowRef::Top => Some(WindowRef::Top),
+        // Las que dio el navegador sirven desde cualquier documento de la pestana.
+        WindowRef::Frame(_) | WindowRef::Window(_) | WindowRef::Opener => Some(r.clone()),
         // Entre hermanos, el padre es el mismo.
         WindowRef::Parent => {
             let page = theirs.page.borrow();
