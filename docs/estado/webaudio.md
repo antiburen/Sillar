@@ -128,7 +128,8 @@
     (modulo, constructor, mensajes), la recupera al volver. Como mucho 2 hilos subidos por proceso
     (1 con 4 nucleos o menos); no hay tope entre procesos. Los contextos sin conexion no suben.
   - Entre calculos duerme al menos la cuarta parte de lo que tardo: como mucho 0,8 de un nucleo por
-    contexto. Como el hilo comun, con la pestana oculta sigue calculando; suspendido duerme sin dar
+    contexto. Espera en su canal (espera precisa): un mensaje se atiende al llegar, sin adelantar el
+    calculo. Como el hilo comun, con la pestana oculta sigue calculando; suspendido duerme sin dar
     vueltas, y cerrado el contexto o descartada la pagina acaba y suelta el grafo. Con su hilo vivo
     (aun suspendido) la pagina no entra en la cache de ida y vuelta, como con un worker.
   - Coste (release, un contexto en marcha): unos 5 MiB de memoria propia por contexto con worklet

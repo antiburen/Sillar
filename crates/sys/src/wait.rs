@@ -20,8 +20,10 @@ use std::time::{Duration, Instant};
 /// Quien espera un temporizador que vence antes de esto pide una espera precisa.
 pub const SOON: Duration = Duration::from_millis(100);
 
-/// Vueltas antes de dormir en una espera precisa.
-const SPINS: u32 = 11;
+/// Vueltas antes de dormir en una espera precisa: 127 `spin_loop` en total. Ninguna cede el turno
+/// (`yield_now`): con el equipo cargado cada cesion puede entregar una rodaja entera, y la espera
+/// se pasaba del plazo en decenas o cientos de ms.
+const SPINS: u32 = 7;
 
 #[derive(Default)]
 struct Shared {
@@ -154,8 +156,7 @@ impl<T> Receiver<T> {
             match self.rx.try_recv() {
                 Ok(m) => return Ok(m),
                 Err(TryRecvError::Disconnected) => return Err(RecvTimeoutError::Disconnected),
-                Err(TryRecvError::Empty) if step < 7 => (0..1 << step).for_each(|_| std::hint::spin_loop()),
-                Err(TryRecvError::Empty) => std::thread::yield_now(),
+                Err(TryRecvError::Empty) => (0..1 << step).for_each(|_| std::hint::spin_loop()),
             }
         }
         let handles = [event.as_raw_handle(), timer.as_raw_handle()];

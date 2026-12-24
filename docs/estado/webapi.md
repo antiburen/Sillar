@@ -214,7 +214,9 @@ respuestas, puertos, sockets, observadores, rangos y lienzos esperan a que la ta
 Precisión de los temporizadores: si a uno de una página a la vista le faltan menos de 100 ms, la espera del renderer (y
 la de los workers de ese documento) es de alta resolución (`rsm_sys::wait`), y `setTimeout(f, 4)` encadenado corre
 cada 4-5 ms, como en Chrome. Sin temporizadores o en segundo plano se espera como siempre (saltos de unos 15,6 ms).
-`performance.now()` y `Date` no cambian. Con temporizadores activos, `requestAnimationFrame` va a unos 16 ms en lugar
+Antes de dormir, esa espera no cede el turno
+(`yield_now`): con el equipo cargado se pasaba del plazo en decenas o cientos de ms. `performance.now()` y `Date`
+no cambian. Con temporizadores activos, `requestAnimationFrame` va a unos 16 ms en lugar
 de 16,7. Los workers de un marco `about:blank` no afinan sus esperas.
 
 WebSocket (`WebSocket`, `CloseEvent`; ventana y workers): estados, `open`/`message`/`error`/`close`, `binaryType`

@@ -171,6 +171,8 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
     let mut own_csp = None;
     let mut swept = 0;
     let mut priority = Priority::new(worklet.map_or(Duration::ZERO, |w| w.quantum()));
+    // Cuando toca volver a calcular el sonido de un worklet.
+    let mut due: Option<Instant> = None;
     loop {
         if child.closing() {
             return;
@@ -301,12 +303,18 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
         }
         priority.end(began);
         let sound = worklet.and_then(|worklet| {
+            // Un mensaje que llega antes de que toque se atiende, pero no adelanta el calculo: entre
+            // dos calculos el hilo descansa su parte.
+            if let Some(left) = due.and_then(|due| due.checked_duration_since(Instant::now())).filter(|left| !left.is_zero()) {
+                return Some(left);
+            }
             let began = Instant::now();
             let (wait, up) = worklet.render(&mut |job| priority.process(job.frame, || w.run(move |cx, rt| rsm_webapi_audio::worklet::process(cx, rt, job))));
             priority.rendered(wait.is_some(), began.elapsed());
             if let Some(up) = up {
                 worker_up(w.cx(), up);
             }
+            due = wait.map(|wait| Instant::now() + wait);
             wait
         });
         if child.closing() {
@@ -327,25 +335,15 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
         if !held.is_empty() && child.started.get() {
             continue;
         }
-        // Con sonido que calcular se duerme sin mirar el canal, como el hilo de audio comun: la
-        // espera precisa insiste antes de dormir, y con el equipo cargado cada insistencia cede el
-        // turno. Lo que llegue se ve a la vuelta, a lo sumo un paso despues.
-        if sound.is_some() {
-            // El sonido no retiene a quien lleve el reloj de la pagina.
-            child.shared.busy.store(false, Ordering::SeqCst);
-            let until = std::time::Instant::now() + wait;
-            while !child.closing()
-                && let Some(left) = until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero())
-            {
-                std::thread::sleep(left.min(Duration::from_millis(5)));
-            }
-            continue;
-        }
-        let precise = wait < rsm_sys::wait::SOON && child.on_screen.load(Ordering::Relaxed);
-        // Sin nada que hacer en un segundo, no retiene a quien lleve el reloj de la pagina.
-        child.shared.busy.store(wait < Duration::from_secs(1), Ordering::SeqCst);
+        // Con sonido la espera es precisa este la pestana delante o no.
+        let precise = wait < rsm_sys::wait::SOON && (sound.is_some() || child.on_screen.load(Ordering::Relaxed));
+        // Ni el sonido ni un worker sin nada que hacer en un segundo retienen a quien lleve el reloj
+        // de la pagina.
+        child.shared.busy.store(sound.is_none() && wait < Duration::from_secs(1), Ordering::SeqCst);
         let received = child.down.recv_timeout(wait, precise);
-        child.shared.busy.store(true, Ordering::SeqCst);
+        if sound.is_none() || received.is_ok() {
+            child.shared.busy.store(true, Ordering::SeqCst);
+        }
         match received {
             Ok(m) => child.deferred.borrow_mut().push_back(m),
             Err(RecvTimeoutError::Timeout) => {}
