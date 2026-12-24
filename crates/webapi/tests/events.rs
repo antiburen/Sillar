@@ -533,3 +533,26 @@ fn los_atributos_on_que_cambian_durante_el_despacho() {
         "#,
     );
 }
+
+#[test]
+fn el_atributo_on_va_antes_que_un_oyente_anadido_despues() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        globalThis.visto = [];
+        document.body.innerHTML = '<div id=a onclick="visto.push(1)"></div>';
+        const a = document.getElementById('a');
+        a.addEventListener('click', () => visto.push(2));
+        a.dispatchEvent(new Event('click'));
+        eq(visto.join(), '1,2');
+        // Quitado por el guion, no vuelve por anadir oyentes ni al despachar.
+        document.body.innerHTML = '<div id=b onclick="visto.push(3)"></div><div id=c onclick="visto.push(4)"></div>';
+        const [b, c] = ['b', 'c'].map(i => document.getElementById(i));
+        c.setAttribute('onclick', 'visto.push(5)');
+        visto = [];
+        for (const e of [b, c]) { e.onclick = null; e.addEventListener('click', () => visto.push(6)); e.click(); }
+        eq(visto.join(), '6,6');
+        "#,
+    );
+}

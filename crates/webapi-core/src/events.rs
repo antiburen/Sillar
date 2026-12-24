@@ -739,6 +739,8 @@ pub(crate) fn add_listener(cx: &Cx, rt: &mut Runtime, target: Value, key: u64, t
     };
     let store = cx.slot_obj(rt, target, slot::LISTENERS)?;
     define(cx, rt, store, &id.to_string(), cb)?;
+    let t = if key == 0 { Tgt::Window } else { cx.node_of(rt, target).map_or(Tgt::Obj(key), Tgt::Node) };
+    ensure_attribute_handler(cx, rt, t, target, key, ty)?; // El atributo `on*`, puesto antes, se llama antes.
     cx.s.borrow_mut().listeners.entry(key).or_default().push(Listener {
         id,
         ty: ty.into(),
@@ -1666,7 +1668,7 @@ pub(crate) fn set_handler(cx: &Cx, rt: &mut Runtime, tv: Value, ty: &str, f: Val
             crate::window_api::hold_mql(cx, rt, owner, key)?;
         }
     } else {
-        rt.delete_property(store, ty).map_err(|e| cx.jerr(e))?;
+        define(cx, rt, store, ty, Value::NULL)?; // Quitado, no sin poner.
         remove_handler_listener(cx, key, ty);
     }
     Ok(())
@@ -1688,7 +1690,7 @@ pub(crate) fn attribute_handler_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, t
             ensure_handler_listener(cx, rt, key, ty)?;
         }
         None => {
-            rt.delete_property(store, ty).map_err(|e| cx.jerr(e))?;
+            define(cx, rt, store, ty, Value::NULL)?;
             rt.delete_property(store, &format!("src:{ty}")).map_err(|e| cx.jerr(e))?;
             remove_handler_listener(cx, key, ty);
         }
@@ -1740,7 +1742,7 @@ fn ensure_attribute_handler(cx: &Cx, rt: &mut Runtime, t: Tgt, tv: Value, key: u
     // Solo una vez por objetivo y tipo: si el script lo quito, no se resucita.
     let marker = format!("seen:{ty}");
     let store = handler_store(cx, rt, tv)?;
-    if !get(cx, rt, store, &marker)?.is_undefined() {
+    if !get(cx, rt, store, &marker)?.is_undefined() || !get(cx, rt, store, ty)?.is_undefined() {
         return Ok(());
     }
     let s = rt.string(&src)?;
