@@ -223,5 +223,6 @@ pub use embed::{Embedder, EmbedderId, Slot};
 pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, spawn_background_compile, spawn_compile};
 pub use internal::internal_compiles;
 pub use modules::{DynamicImport, ModuleId, ModuleRequest};
+pub use rsm_shmem::LinearBytes;
 pub use runtime::{CodeForEval, Compile, CompileGuard, Limits, MAX_REALMS, Runtime};
 pub use value::Value;

@@ -57,7 +57,7 @@ pub use budget::{MemoryBudget, MemoryGrantor};
 pub use gc::{MAX_GC_HEAP_BYTES, RefKind, i31_ref};
 pub use module::Module;
 pub use reach::{Marks, Node};
-pub use rsm_shmem::{Budget, SharedMemory};
+pub use rsm_shmem::{Budget, LinearBytes, SharedMemory};
 use std::borrow::Cow;
 use std::fmt;
 pub use store::{CompiledModule, Extern, Host, InstantiateError, MAX_ACTIVATIONS, MAX_FRAMES, MAX_STACK_SLOTS, Store, Trap, TrapKind, Val, compile};

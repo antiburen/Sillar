@@ -170,6 +170,7 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
                     "/wasm-memoria" => ("text/html; charset=utf-8", WASM_PAGE.as_bytes().to_vec()),
                     "/wasm-memoria.js" => ("text/javascript", WASM_WORKER.as_bytes().to_vec()),
                     "/wasm-sin-memoria" => ("text/html; charset=utf-8", WASM_REFUSED.as_bytes().to_vec()),
+                    "/wasm-sin-sitio" => ("text/html; charset=utf-8", WASM_NO_COMMIT.as_bytes().to_vec()),
                     "/w-estricto.js" | "/w-libre.js" | "/w-ajeno.js" => ("text/javascript", b"postMessage(1)".to_vec()),
                     _ => ("text/plain", b"no encontrado".to_vec()),
                 };
@@ -212,6 +213,17 @@ const WASM_WORKER: &str = "onmessage = e => {
   } catch (x) { Atomics.store(e.data, 0, -1); }
 };
 postMessage('listo');";
+/// Crece por debajo de la memoria libre pero por encima de lo que deja el job.
+const WASM_NO_COMMIT: &str = "<script>
+const m = new WebAssembly.Memory({initial: 1, maximum: 65536});
+const b = m.buffer;
+new Uint8Array(b)[0] = 7;
+let out = 'crecio';
+try { m.grow(3800); } catch (e) { out = e.name; }
+out += ' ' + (m.buffer === b) + ' ' + b.byteLength + ' ' + m.grow(10) + ' ' + new Uint8Array(m.buffer)[0] + ' ' + b.byteLength;
+document.title = out;
+</script>";
+
 const WASM_REFUSED: &str = "<script>
 let out = '';
 try { new WebAssembly.Memory({initial: 6000}); out = 'concedida'; } catch (e) { out = e.name; }
@@ -1717,6 +1729,28 @@ fn webassembly_memory_above_the_free_part_is_granted() {
 #[test]
 fn webassembly_memory_the_browser_refuses_stays_refused() {
     assert_eq!(wasm_title("/wasm-sin-memoria", 0), "RangeError RangeError 101");
+}
+
+/// Si el sistema no da la memoria (aqui, el limite del job), `grow` falla sin separar el buffer y la
+/// memoria sigue como estaba.
+#[test]
+fn a_grow_the_system_cannot_commit_changes_nothing() {
+    let (port, _) = server();
+    let net = net();
+    let mut p = processes_with("engine_child_entry", vec![], |c| {
+        c.memory_limit = 200 << 20;
+        c.soft_memory_limit = 180 << 20;
+    });
+    let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/wasm-sin-sitio"));
+    let mut title = String::new();
+    let evs = pump_until(&mut p, Duration::from_secs(300), |e| {
+        if let PageEvent::Title { title: t, .. } = e {
+            title = t.clone();
+        }
+        matches!(e, PageEvent::Gone { .. }) || title.contains(' ')
+    });
+    assert!(!evs.iter().any(|e| matches!(e, PageEvent::Gone { .. })), "{evs:?} {:?}", p.console(page));
+    assert_eq!(title, "RangeError true 65536 1 7 0");
 }
 
 #[test]

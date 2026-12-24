@@ -4,7 +4,7 @@ Memory shared between threads in safe Rust: the store of a JS `SharedArrayBuffer
 `shared` memory, which the page and its workers read and write at the same time.
 
 ## Allowed dependencies
-None. Used by `rsm-js` (`SharedArrayBuffer`, `Atomics`) and `rsm-wasm` (shared memories, 0xFE prefix).
+`rsm-sys`, only for the region behind `LinearBytes`. Used by `rsm-js` (`SharedArrayBuffer`, `Atomics`) and `rsm-wasm` (shared memories, 0xFE prefix).
 
 ## Public interface
 - `SharedMemory`: `new(len, max)`, `with_budget` (charges a `Budget`), `grow_to` (up to a size),
@@ -15,6 +15,9 @@ None. Used by `rsm-js` (`SharedArrayBuffer`, `Atomics`) and `rsm-wasm` (shared m
   `cmpxchg`; `aligned(addr, n)` for the caller to check alignment.
 - Waits: `wait` (with a timeout and a function that says whether to stop), `notify`, `poke`, `waiting`.
 - `chunk_bytes(len)`: bytes that `len` visible bytes really take up, to charge them before creating or growing.
+- `LinearBytes`: the bytes of an unshared memory, a plain `Vec` or a region of addresses that grows without
+  moving (`rsm_sys::memory::Region`). `rsm-js` and `rsm-wasm` name it without depending on the operating
+  system crate.
 
 ## Security invariants
 - `#![forbid(unsafe_code)]`. The bytes are `AtomicU64` words: two threads writing at once are never a data

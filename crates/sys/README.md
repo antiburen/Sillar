@@ -19,6 +19,8 @@ None (only `std`). It is the base: it cannot depend on any other crate in the wo
   (cancellable; absent DLL means no provider). The window that owns the dialog comes from `window`
   (`passkey_owner`).
 - `system`, `time`: system information and clocks.
+- `memory`: `Region`, bytes that can grow without moving (a reserved region of addresses committed as it
+  grows). Unshared WebAssembly memories live in one, through `rsm-shmem`'s `LinearBytes`.
 - `alloc`: an allocator that counts live memory and its peak, to measure in test binaries what something really
 
   takes.

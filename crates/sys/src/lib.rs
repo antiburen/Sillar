@@ -7,6 +7,7 @@ pub mod gpu;
 pub mod ipc;
 pub mod location;
 pub mod media;
+pub mod memory;
 pub mod net;
 pub mod process;
 pub mod replace;

@@ -59,11 +59,11 @@ fn asks_only_above_the_free_part_and_in_whole_steps() {
     assert_eq!(fake.take(), Vec::<String>::new(), "lo libre no se pide");
     let m = s.alloc_memory(4, None, false, false).unwrap();
     assert_eq!(fake.take(), ["raise 8 si"]);
-    // Al crecer con copia se pide tambien lo viejo, y lo que sobra de eso se devuelve.
+    // La memoria crece en su sitio, sin copia: no se pide nada por la vieja.
     assert_eq!(s.memory_grow(m, 5), Some(4));
-    assert_eq!(fake.take(), ["raise 12 si", "raise 16 si"]);
+    assert_eq!(fake.take(), ["raise 12 si"]);
     assert_eq!(s.memory_grow(m, 1), Some(9));
-    assert_eq!(fake.take(), ["raise 24 si", "lower 20"]);
+    assert_eq!(fake.take(), ["raise 16 si"]);
     drop(s);
     assert_eq!(fake.take().last().map(String::as_str), Some("lower 4"));
     assert_eq!(budget.used(), 0);
@@ -81,10 +81,31 @@ fn without_permission_nothing_grows_and_nothing_stays_charged() {
     assert_eq!(s.memory_grow(m, 3), None);
     assert_eq!(s.memory_len(m), Some(6 * PAGE));
     assert_eq!(budget.used(), used);
-    // Dentro de lo concedido no se pide nada mas que el pico, y sin el la copia se intenta igual.
+    // Dentro de lo concedido no se pide nada.
     fake.take();
     assert_eq!(s.memory_grow(m, 2), Some(6));
+    assert!(fake.take().is_empty());
+}
+
+/// Una tabla si se copia al crecer: se pide tambien lo viejo, lo que sobra se devuelve, y sin permiso
+/// para ese pico la copia se intenta igual.
+#[test]
+fn a_table_that_grows_by_copying_asks_for_the_old_one_too() {
+    const PER_PAGE: u64 = PAGE / 8;
+    let funcref = rsm_wasm::types::RefType::FUNCREF;
+    let null = || rsm_wasm::Val::FuncRef(None);
+    let (fake, _budget, mut s) = setup(64);
+    let t = s.alloc_table(funcref, 6 * PER_PAGE, None, false, null()).unwrap();
+    assert_eq!(fake.take(), ["raise 8 si"]);
+    assert_eq!(s.table_grow(t, 5 * PER_PAGE, null()), Some(6 * PER_PAGE));
+    assert_eq!(fake.take(), ["raise 12 si", "raise 20 si", "lower 16"]);
+
+    let (fake, _budget, mut s) = setup(12);
+    let t = s.alloc_table(funcref, 6 * PER_PAGE, None, false, null()).unwrap();
+    fake.take();
+    assert_eq!(s.table_grow(t, 2 * PER_PAGE, null()), Some(6 * PER_PAGE));
     assert_eq!(fake.take(), ["raise 16 no"]);
+    assert_eq!(s.table_size(t), Some(8 * PER_PAGE));
 }
 
 #[test]

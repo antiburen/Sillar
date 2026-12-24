@@ -257,7 +257,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | arch | - | CPU instructions (one of the `unsafe` crates, no operating system): prefetch hints (`prefetch_read`) and safe SIMD (`simd`) |
 | codec | - | inflate, gzip, zlib, brotli, zstd, checksums, base64 |
 | url | - | URL Standard, origins, registrable domain |
-| shmem | - | memory shared between threads in safe Rust: the store of `SharedArrayBuffer` and of shared WebAssembly memories |
+| shmem | sys | memory shared between threads in safe Rust: the store of `SharedArrayBuffer` and of shared WebAssembly memories; also `LinearBytes`, the bytes of an unshared one, which grow in place on a region of `sys` |
 | encoding | - | Encoding Standard: encodings, BOM, prescan and detection |
 | net | sys, codec, url, tls | HTTP/1.1 and HTTP/2, cookies, cache, HSTS; Schannel TLS, or our own TLS 1.3 behind an off switch |
 | dom | - | arena tree |

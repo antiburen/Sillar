@@ -465,6 +465,9 @@ dependencies = [
 [[package]]
 name = "rsm-shmem"
 version = "0.1.0"
+dependencies = [
+ "rsm-sys",
+]
 
 [[package]]
 name = "rsm-strings"

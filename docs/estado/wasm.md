@@ -196,7 +196,11 @@
 - Memoria: los bytes viven en su `ArrayBuffer` (marcado de WebAssembly, no transferible: `DataCloneError` en
   `postMessage` y `structuredClone` con transferencia) y se prestan al almacen mientras corre WebAssembly; las
   importaciones de JS ven la memoria entera (tambien si crecio antes o crece dentro, y las memorias de
-  instancias creadas dentro). Tope por proceso renderer: min(4 GiB, 1/4 de la RAM) para memorias, tablas,
+  instancias creadas dentro). Una memoria propia reserva al crearse las direcciones hasta su maximo (hasta
+  4 GiB; 1 TiB entre todas las del proceso) y al crecer solo compromete lo nuevo: no se copia ni se mueve
+  (`LinearBytes` sobre una region de `rsm-sys`; sin direcciones que reservar, es un `Vec` y crece copiando). Si el
+  sistema no da la memoria, `grow` falla y ni la memoria ni su buffer cambian. Tope por proceso renderer:
+  min(4 GiB, 1/4 de la RAM) para memorias, tablas,
   monton de GC y modulos compilados, cobrado antes de reservar; 10 000 modulos y 10 000 instancias por realm.
 - Permiso del navegador: los primeros 256 MiB de cada proceso no se piden; por encima, en escalones de 256
   MiB, el renderer pide permiso antes de reservar y espera la respuesta (10 s; sin ella es «no»: `RangeError`

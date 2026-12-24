@@ -7,6 +7,7 @@
 
 use super::typed::MAX_BUFFER;
 use crate::builtins::*;
+use rsm_shmem::LinearBytes;
 
 impl Runtime {
     pub(crate) fn new_buffer(&mut self, len: usize, proto: Value) -> Res<ObjId> {
@@ -33,21 +34,24 @@ impl Runtime {
             return Err(self.range_err("Array buffer allocation failed"));
         }
         let Kind::Buffer(d) = &mut self.heap.obj_mut(b).kind else { return Ok(()) };
-        set_len(&mut d.data, len);
+        if !set_len(&mut d.data, len) {
+            return Err(self.range_err("Array buffer allocation failed"));
+        }
         let grown = d.data.capacity().saturating_sub(old);
         self.charge(grown)
     }
 }
 
-/// Deja `v` con `len` bytes (los nuevos a cero) sin guardar de mas tras un recorte grande.
-fn set_len(v: &mut Vec<u8>, len: usize) {
-    if len > v.capacity() {
-        v.reserve_exact(len - v.len());
+/// Deja `v` con `len` bytes (los nuevos a cero) sin guardar de mas tras un recorte grande. `false`
+/// (sin cambiar nada) si no hay memoria.
+fn set_len(v: &mut LinearBytes, len: usize) -> bool {
+    if !v.try_resize(len) {
+        return false;
     }
-    v.resize(len, 0);
     if v.capacity() / 2 > len {
         v.shrink_to_fit();
     }
+    true
 }
 
 /// `options.maxByteLength` de un constructor de buffer.
@@ -150,7 +154,14 @@ fn buffer_transfer(rt: &mut Runtime, a: Args) -> Res<Value> {
     let mut data = std::mem::take(&mut d.data);
     d.detached = true;
     let old = data.capacity();
-    set_len(&mut data, new_len);
+    if !set_len(&mut data, new_len) {
+        // Sin memoria: el origen se queda como estaba.
+        if let Kind::Buffer(d) = &mut rt.heap.obj_mut(b).kind {
+            d.data = data;
+            d.detached = false;
+        }
+        return Err(rt.range_err("Array buffer allocation failed"));
+    }
     let grown = data.capacity().saturating_sub(old);
     if let Kind::Buffer(n) = &mut rt.heap.obj_mut(nb).kind {
         n.data = data;

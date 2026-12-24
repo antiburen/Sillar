@@ -8,6 +8,7 @@ use crate::ins::{Cold, Ins};
 use crate::simd;
 use crate::store::{FUEL_CHECK, Frame, FuncInst, Host, MAX_FRAMES, MAX_STACK_SLOTS, Store, Trap, TrapKind, Val, slots};
 use crate::types;
+use rsm_shmem::LinearBytes;
 
 trait Get {
     fn get(v: u64) -> Self;
@@ -505,7 +506,7 @@ impl Store {
     fn run(&mut self, entry: usize, host: &mut dyn Host) -> Result<(), Trap> {
         let mut stack = std::mem::take(&mut self.stack);
         let mut mem_id = NONE;
-        let mut mem = Vec::new();
+        let mut mem = LinearBytes::new();
         // Cada instanciacion del bucle sale cuando la instancia de arriba tiene la otra clase de memoria.
         let mut shared = false;
         let r = loop {
@@ -580,7 +581,7 @@ impl Store {
         host: &mut dyn Host,
         stack: &mut Vec<u64>,
         mem_id: &mut u32,
-        mem: &mut Vec<u8>,
+        mem: &mut LinearBytes,
     ) -> Result<bool, Trap> {
         // Excepcion pendiente de desenrollar (indice) y su pc.
         let mut pending: Option<(u32, u32)> = None;
@@ -701,7 +702,7 @@ impl Store {
             // La memoria 0 como porcion: su puntero y su longitud se quedan en registros. Lo que la
             // cambia de tamano (o la devuelve al almacen) sale antes a `'outer`.
             let shm = if K::SHARED { self.memories.get(want as usize).and_then(|m| m.shm.clone()) } else { None };
-            let Some(mut heap) = K::heap(mem.as_mut_slice(), shm.as_deref()) else { trap!(Unreachable) };
+            let Some(mut heap) = K::heap(&mut mem[..], shm.as_deref()) else { trap!(Unreachable) };
             loop {
                 // Por referencia: cada brazo lee solo los campos que usa (copiar la instruccion
                 // entera antes del `match` hace decodificarlos todos en el despacho comun).
@@ -1463,7 +1464,7 @@ impl Store {
         host: &mut dyn Host,
         stack: &mut Vec<u64>,
         mem_id: &mut u32,
-        mem: &mut Vec<u8>,
+        mem: &mut LinearBytes,
         frame_end: usize,
         sf: u32,
         base: usize,

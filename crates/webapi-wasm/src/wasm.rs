@@ -1354,27 +1354,44 @@ fn mem_grow(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             return err(rt, "G:WebAssembly.Memory.grow(): Maximum memory size exceeded");
         }
     }
-    if let Some(b) = buffer_of(st, rt, m) {
-        let Some(data) = rt.wasm_buffer_detach(b) else { return Err(cx.type_error(rt, "WebAssembly memory is not available")) };
-        let old = st.borrow_mut().bufs.set(m, None);
-        if let Some(old) = old {
-            rt.unembed(old);
-        }
-        if with_store(st, |s| s.memory_data_mut(m).map(|d| *d = data)).is_none() {
-            return Err(no_store(cx, rt));
-        }
-    }
     let grow = |rt: &mut Runtime| {
         let before = budget().used();
         let r = with_store(st, |s| s.memory_grow(m, delta)).flatten();
         note_since(st, rt, before);
         r
     };
-    let mut r = grow(rt);
     // El permiso puede faltar justo al copiar: lo que la pagina ya no usa se lo devuelve.
-    if r.is_none() && collected(st, rt) {
-        r = grow(rt);
-    }
+    let attempt = |rt: &mut Runtime| grow(rt).or_else(|| if collected(st, rt) { grow(rt) } else { None });
+    let swap = |bytes: &mut rsm_js::LinearBytes| with_store(st, |s| s.memory_data_mut(m).map(|d| std::mem::swap(d, bytes))).flatten();
+    let r = match buffer_of(st, rt, m) {
+        None => attempt(rt),
+        // El buffer solo se separa si la memoria crece: se le toman los bytes mientras tanto y, si no
+        // crece (el sistema puede negarse a darla), vuelven a el.
+        Some(b) => {
+            let lent = rt.with_wasm_buffer_lent(b, |rt, loan| {
+                swap(&mut loan.bytes)?;
+                let r = attempt(rt);
+                swap(&mut loan.bytes)?;
+                r
+            });
+            let Some((r, back)) = lent else { return Err(cx.type_error(rt, "WebAssembly memory is not available")) };
+            if r.is_some() {
+                // Creciendo cero paginas vuelve entero a su buffer, que tambien se separa.
+                let mut data = match back {
+                    Err(data) => data,
+                    Ok(()) => rt.wasm_buffer_detach(b).unwrap_or_default(),
+                };
+                let old = st.borrow_mut().bufs.set(m, None);
+                if let Some(old) = old {
+                    rt.unembed(old);
+                }
+                if swap(&mut data).is_none() {
+                    return Err(no_store(cx, rt));
+                }
+            }
+            r
+        }
+    };
     ensure_buffer(cx, st, rt, m)?;
     match r {
         Some(old) => Ok(Value::number(old as f64)),

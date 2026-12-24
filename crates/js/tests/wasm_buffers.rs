@@ -4,15 +4,22 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ErrorKind, Value};
+use rsm_js::{ErrorKind, LinearBytes, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-fn global_buffer(rt: &mut rsm_js::Runtime, data: Vec<u8>) -> Value {
+fn global_buffer(rt: &mut rsm_js::Runtime, data: impl Into<LinearBytes>) -> Value {
     let b = rt.wasm_memory_buffer(data).expect("buffer");
     let g = rt.global_object();
     rt.set_property(g, "mem", b).expect("global");
     b
+}
+
+/// Como `Vec::resize`, que es lo que hace un integrador cuya memoria crece.
+fn resize(b: &mut LinearBytes, len: usize, fill: u8) {
+    let mut v = std::mem::take(b).into_vec();
+    v.resize(len, fill);
+    *b = v.into();
 }
 
 #[test]
@@ -80,7 +87,7 @@ fn al_crecer_el_buffer_viejo_queda_separado() {
     let b = global_buffer(&mut rt, vec![0; 8]);
     // La memoria crece mientras esta prestada: vuelve con otra longitud, el buffer queda separado para
     // siempre y los bytes se devuelven al integrador.
-    let (_, back) = rt.with_wasm_buffer_lent(b, |_, loan| loan.bytes.resize(16, 0)).expect("prestamo");
+    let (_, back) = rt.with_wasm_buffer_lent(b, |_, loan| resize(&mut loan.bytes, 16, 0)).expect("prestamo");
     let bytes = back.expect_err("crecio");
     assert_eq!(bytes.len(), 16);
     assert_eq!(ev_in(&mut rt, "mem.byteLength"), "0");
@@ -166,7 +173,7 @@ fn crecer_desde_wasm_antes_de_la_importacion() {
     let g = rt.global_object();
     let (_, back) = rt
         .with_wasm_buffer_lent(b, |rt, loan| {
-            loan.bytes.resize(16, 2);
+            resize(&mut loan.bytes, 16, 2);
             rt.show_wasm_loan(loan, |rt, nuevo| {
                 let nb = nuevo.expect("buffer nuevo");
                 rt.set_property(g, "mem2", nb).expect("global");
@@ -191,7 +198,7 @@ fn crecer_desde_js_durante_la_importacion() {
             rt.show_wasm_loan(loan, |rt, _| {
                 // `Memory.prototype.grow` desde la importacion: separa el buffer y crea otro mayor.
                 let mut bytes = rt.wasm_buffer_detach(b).expect("separar");
-                bytes.resize(24, 5);
+                resize(&mut bytes, 24, 5);
                 let nb = rt.wasm_memory_buffer(bytes).expect("nuevo");
                 rt.set_property(g, "mem", nb).expect("global");
                 ((), nb)
@@ -222,7 +229,7 @@ fn varios_buffers_a_la_vez() {
         .with_wasm_buffers_lent(&[a, b], |rt, loans| {
             assert_eq!(ev_in(rt, "a.byteLength + b.byteLength"), "0");
             loans[0].bytes[0] = 10;
-            loans[1].bytes.resize(16, 3);
+            resize(&mut loans[1].bytes, 16, 3);
             rt.show_wasm_loans(loans, |rt, nuevos| {
                 assert!(nuevos[0].is_none());
                 let nb = nuevos[1].expect("b crecio");

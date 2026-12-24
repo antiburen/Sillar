@@ -269,7 +269,7 @@ impl Store {
             Node::Memory(i) => {
                 let Some(x) = self.memories.get_mut(i as usize) else { return };
                 let charged = x.charged;
-                *x = MemInst { data: Vec::new(), shm: None, charged: 0, max_pages: 0, declared: true, memory64: false, shared: false };
+                *x = MemInst { data: Default::default(), shm: None, charged: 0, max_pages: 0, declared: true, memory64: false, shared: false };
                 self.slots.memories.insert(i);
                 self.release(charged);
             }

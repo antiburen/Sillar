@@ -8,6 +8,7 @@ use crate::module::{ConstOp, DataMode, ElemItems, ElemMode, ExternKind, ImportDe
 use crate::reach::{Node, Slots, place};
 use crate::types::{self, CompositeType, FieldType, FuncType, GlobalType, HeapType, Limits, RefType, StorageType, SubType, ValType};
 use crate::{Error, decode};
+use rsm_shmem::LinearBytes;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -235,7 +236,7 @@ impl Instance {
 #[derive(Debug)]
 pub(crate) struct MemInst {
     /// Bytes de una memoria propia (vacio si es compartida).
-    pub data: Vec<u8>,
+    pub data: LinearBytes,
     /// Memoria compartida entre hilos: sus bytes viven aqui y se cobran solos (`charged` es 0).
     pub shm: Option<Arc<rsm_shmem::SharedMemory>>,
     /// Bytes cobrados al presupuesto (la memoria puede estar prestada fuera y `data` vacio).
@@ -644,12 +645,12 @@ impl Store {
         if !self.charge(bytes as u64) {
             return Err(InstantiateError::Resource("out of memory".into()));
         }
-        let mut data = Vec::new();
-        if data.try_reserve_exact(bytes).is_err() {
+        // Con sitio reservado hasta su maximo, crecer no la mueve.
+        let max_bytes = max.unwrap_or(cap).min(cap).saturating_mul(limits::PAGE_SIZE);
+        let Some(data) = LinearBytes::reserve(bytes, usize::try_from(max_bytes).unwrap_or(usize::MAX)) else {
             self.release(bytes as u64);
             return Err(InstantiateError::Resource("out of memory".into()));
-        }
-        data.resize(bytes, 0);
+        };
         Ok(self.put_memory(MemInst {
             data,
             shm: None,
@@ -664,7 +665,7 @@ impl Store {
     /// Memoria compartida que viene de otro almacen (de otro hilo): la misma memoria, no una copia.
     pub fn adopt_shared_memory(&mut self, m: Arc<rsm_shmem::SharedMemory>, memory64: bool) -> u32 {
         let max_pages = m.max_len() as u64 / limits::PAGE_SIZE;
-        self.put_memory(MemInst { data: Vec::new(), shm: Some(m), charged: 0, max_pages, declared: true, memory64, shared: true })
+        self.put_memory(MemInst { data: LinearBytes::new(), shm: Some(m), charged: 0, max_pages, declared: true, memory64, shared: true })
     }
 
     /// La memoria compartida `m` (para darla a otro hilo o verla desde JS); `None` si no lo es.
@@ -854,7 +855,10 @@ impl Store {
         if !self.charge(add) {
             return None;
         }
-        self.cover_peak(len);
+        // Solo si hay que copiarla a otro sitio conviven por un momento la vieja y la nueva.
+        if !self.memories[m].data.stays_put(usize::try_from(len + add).unwrap_or(usize::MAX)) {
+            self.cover_peak(len);
+        }
         let mi = &mut self.memories[m];
         let grown = grow_memory(&mut mi.data, mi.max_pages, delta);
         match grown {
@@ -867,7 +871,7 @@ impl Store {
 
     /// Bytes de la memoria `m`, para que el integrador los cambie por los suyos (prestamo de la memoria
     /// a un buffer de JS). La longitud solo debe cambiar por [`Store::memory_grow`].
-    pub fn memory_data_mut(&mut self, m: u32) -> Option<&mut Vec<u8>> {
+    pub fn memory_data_mut(&mut self, m: u32) -> Option<&mut LinearBytes> {
         self.memories.get_mut(m as usize).map(|m| &mut m.data)
     }
 
@@ -1246,16 +1250,14 @@ impl Drop for Store {
 }
 
 /// Hace crecer una memoria; `None` si pasa del maximo o no hay memoria.
-pub(crate) fn grow_memory(data: &mut Vec<u8>, max_pages: u64, delta: u64) -> Option<u64> {
+pub(crate) fn grow_memory(data: &mut LinearBytes, max_pages: u64, delta: u64) -> Option<u64> {
     let old = data.len() as u64 / limits::PAGE_SIZE;
     let new = old.checked_add(delta)?;
     if new > max_pages {
         return None;
     }
     let bytes = usize::try_from(new * limits::PAGE_SIZE).ok()?;
-    data.try_reserve_exact(bytes - data.len()).ok()?;
-    data.resize(bytes, 0);
-    Some(old)
+    data.try_resize(bytes).then_some(old)
 }
 
 pub(crate) fn grow_table(elems: &mut Vec<u64>, max: Option<u64>, delta: u64, init: u64) -> Option<u64> {

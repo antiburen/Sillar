@@ -7,6 +7,7 @@ use crate::intern::Interns;
 use crate::regexp::Regex;
 use crate::strings::{Str, StrBuf, View};
 use crate::value::*;
+use rsm_shmem::LinearBytes;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -1044,7 +1045,8 @@ impl MapData {
 }
 
 pub(crate) struct BufData {
-    pub data: Vec<u8>,
+    /// Un `Vec` corriente, salvo en la memoria de WebAssembly, que puede crecer sin moverse.
+    pub data: LinearBytes,
     pub detached: bool,
     /// Memoria lineal de WebAssembly: no la separa JS (transferencia) y su memoria no cuenta en el
     /// montón de JS (la contabiliza el area de WebAssembly).
@@ -1064,8 +1066,8 @@ pub(crate) struct BufData {
 
 impl BufData {
     /// Buffer propio con estos bytes.
-    pub(crate) fn plain(data: Vec<u8>, wasm: bool) -> BufData {
-        BufData { data, detached: false, wasm, lent: false, lent_len: 0, shared: None, max: None }
+    pub(crate) fn plain(data: impl Into<LinearBytes>, wasm: bool) -> BufData {
+        BufData { data: data.into(), detached: false, wasm, lent: false, lent_len: 0, shared: None, max: None }
     }
 
     /// Longitud en bytes (la de la memoria compartida si lo es).

@@ -5,6 +5,7 @@ use crate::heap::*;
 use crate::object::*;
 use crate::runtime::*;
 use crate::value::*;
+use rsm_shmem::LinearBytes;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -1556,7 +1557,7 @@ impl Runtime {
         match &mut self.heap.obj_mut(v.as_obj()?).kind {
             Kind::Buffer(d) if !d.detached && !d.wasm && d.shared.is_none() => {
                 d.detached = true;
-                Some(std::mem::take(&mut d.data))
+                Some(std::mem::take(&mut d.data).into_vec())
             }
             _ => None,
         }
@@ -1665,7 +1666,7 @@ impl Runtime {
     // puede leerlos ni separarlos mientras tanto. El integrador debe tener el buffer como raiz.
 
     /// ArrayBuffer de memoria de WebAssembly que se queda con `data` (sin copiarlo).
-    pub fn wasm_memory_buffer(&mut self, data: Vec<u8>) -> Result<Value, JsError> {
+    pub fn wasm_memory_buffer(&mut self, data: impl Into<LinearBytes>) -> Result<Value, JsError> {
         self.enter();
         let proto = Value::obj(self.proto(P::ArrayBuffer));
         let o = self.new_obj_proto(proto, Kind::Buffer(Box::new(crate::heap::BufData::plain(data, true))));
@@ -1684,9 +1685,9 @@ impl Runtime {
     /// al buffer actual del prestamo (puede haber cambiado, ver [`Runtime::show_wasm_loan`]); si cambio
     /// la longitud (la memoria crecio), ese buffer queda separado para siempre y los bytes vuelven en el
     /// `Err` para crear otro con [`Runtime::wasm_memory_buffer`].
-    pub fn with_wasm_buffer_lent<R>(&mut self, v: Value, f: impl FnOnce(&mut Runtime, &mut WasmLoan) -> R) -> Option<(R, Result<(), Vec<u8>>)> {
+    pub fn with_wasm_buffer_lent<R>(&mut self, v: Value, f: impl FnOnce(&mut Runtime, &mut WasmLoan) -> R) -> Option<(R, Returned)> {
         let (r, mut back) = self.with_wasm_buffers_lent(&[v], |rt, loans| f(rt, &mut loans[0]))?;
-        Some((r, back.pop().unwrap_or(Err(Vec::new()))))
+        Some((r, back.pop().unwrap_or(Err(LinearBytes::new()))))
     }
 
     /// Como [`Runtime::with_wasm_buffer_lent`] para varios buffers (una instancia con varias memorias).
@@ -1775,14 +1776,14 @@ impl Runtime {
         r
     }
 
-    fn new_wasm_buffer_object(&mut self, data: Vec<u8>) -> Value {
+    fn new_wasm_buffer_object(&mut self, data: LinearBytes) -> Value {
         let proto = Value::obj(self.proto(P::ArrayBuffer));
         let o = self.new_obj_proto(proto, Kind::Buffer(Box::new(crate::heap::BufData::plain(data, true))));
         Value::obj(o)
     }
 
     /// Presta los bytes a WebAssembly: el buffer se ve separado hasta [`Runtime::wasm_buffer_return`].
-    fn wasm_buffer_lend(&mut self, v: Value) -> Option<Vec<u8>> {
+    fn wasm_buffer_lend(&mut self, v: Value) -> Option<LinearBytes> {
         match &mut self.heap.obj_mut(v.as_obj()?).kind {
             Kind::Buffer(d) if d.wasm && !d.lent && !d.detached => {
                 d.lent = true;
@@ -1796,7 +1797,7 @@ impl Runtime {
 
     /// Devuelve los bytes prestados. Si la longitud cambio (la memoria crecio), el buffer queda separado
     /// para siempre y se devuelven los bytes (`Err`) para crear otro con [`Runtime::wasm_memory_buffer`].
-    fn wasm_buffer_return(&mut self, v: Value, data: Vec<u8>) -> Result<(), Vec<u8>> {
+    fn wasm_buffer_return(&mut self, v: Value, data: LinearBytes) -> Result<(), LinearBytes> {
         let Some(o) = v.as_obj() else { return Err(data) };
         match &mut self.heap.obj_mut(o).kind {
             Kind::Buffer(d) if d.wasm && d.lent => {
@@ -1815,7 +1816,7 @@ impl Runtime {
 
     /// Separa un buffer de memoria de WebAssembly que no esta prestado (al crecer la memoria desde JS) y
     /// devuelve sus bytes.
-    pub fn wasm_buffer_detach(&mut self, v: Value) -> Option<Vec<u8>> {
+    pub fn wasm_buffer_detach(&mut self, v: Value) -> Option<LinearBytes> {
         match &mut self.heap.obj_mut(v.as_obj()?).kind {
             Kind::Buffer(d) if d.wasm && !d.lent && !d.detached => {
                 d.detached = true;
@@ -2612,14 +2613,14 @@ impl Runtime {
 }
 
 /// Resultado de devolver los bytes de un prestamo: `Err` con los bytes si el buffer no los admitio.
-type Returned = Result<(), Vec<u8>>;
+type Returned = Result<(), LinearBytes>;
 
 /// Prestamo de la memoria de un buffer de WebAssembly ([`Runtime::with_wasm_buffer_lent`]): el buffer
 /// actual y sus bytes, que el integrador usa como memoria lineal mientras corre WebAssembly.
 pub struct WasmLoan {
     buffer: Value,
     /// Bytes de la memoria (vacios si estan ahora en un buffer de JS).
-    pub bytes: Vec<u8>,
+    pub bytes: LinearBytes,
     lent: bool,
 }
 
