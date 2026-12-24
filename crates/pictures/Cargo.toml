@@ -1,0 +1,16 @@
+[package]
+name = "rsm-pictures"
+description = "Almacen de las imagenes de una pagina: descarga, decodificacion en otros hilos y presupuestos"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-gfx.workspace = true
+rsm-image.workspace = true
+rsm-svg.workspace = true
+rsm-text.workspace = true
+
+[lints]
+workspace = true

@@ -2,12 +2,12 @@
 
 use super::{Doc, Fetch, Loading};
 use crate::host::*;
-use crate::images::looks_like_svg;
 use crate::limits::*;
 use crate::util::trim;
 use crate::view::{SheetSlot, View, allowed};
 use rsm_css::{MediaList, Origin, StyleSheet};
 use rsm_dom::NodeId;
+use rsm_svg::pixels::looks_like_svg;
 use rsm_url::Url;
 use std::rc::Rc;
 

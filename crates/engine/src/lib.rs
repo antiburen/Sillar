@@ -37,10 +37,10 @@ mod fonts;
 mod form_memory;
 mod frames;
 mod frameset;
-mod handoff;
 mod hooks;
 pub mod host;
-mod images;
+// El almacen de imagenes con su ruta de siempre (`crate::images`).
+use rsm_pictures as images;
 mod input;
 pub mod limits;
 mod media;

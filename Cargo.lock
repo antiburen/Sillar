@@ -184,6 +184,7 @@ dependencies = [
  "rsm-js",
  "rsm-layout",
  "rsm-media",
+ "rsm-pictures",
  "rsm-shmem",
  "rsm-strings",
  "rsm-svg",
@@ -401,6 +402,16 @@ dependencies = [
  "rsm-gfx",
  "rsm-image",
  "rsm-sys",
+ "rsm-text",
+]
+
+[[package]]
+name = "rsm-pictures"
+version = "0.1.0"
+dependencies = [
+ "rsm-gfx",
+ "rsm-image",
+ "rsm-svg",
  "rsm-text",
 ]
 

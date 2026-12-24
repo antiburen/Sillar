@@ -573,7 +573,7 @@ impl View {
     pub(crate) fn with_shape_cache(env: Env, base: &Url, cache: usize) -> Self {
         let shaper = Rc::new(TextShaper::new(env.fonts.clone(), cache));
         let shared = Rc::new(Shared {
-            images: RefCell::new(Images::new(env.fonts.clone(), env.waker.clone(), env.visible)),
+            images: RefCell::new(Images::new(env.fonts.clone(), env.waker.clone(), crate::pool::spawn, env.visible)),
             nodes: RefCell::default(),
             dirty_images: RefCell::default(),
             forms: RefCell::new({

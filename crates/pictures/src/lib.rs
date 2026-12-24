@@ -1,19 +1,18 @@
-//! Almacen de imagenes de una pagina.
+//! El almacen de imagenes de una pagina.
 //!
 //! De cada imagen se conservan los bytes recibidos; los pixeles se decodifican en otro hilo,
 //! al tamano con el que se dibujan, la primera vez que hace falta pintarla, y se descartan al
 //! superar el presupuesto empezando por las que llevan mas tiempo sin verse. Las animadas
 //! tienen un hilo propio solo mientras son visibles.
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
 
-use crate::handoff::Handoff;
-use crate::host::Waker;
-use crate::limits::*;
-use crate::pool;
-use crate::svg::{self, SvgSize};
-use crate::util::trim;
+mod handoff;
+
+use handoff::Handoff;
 use rsm_gfx::DisplayList;
-pub(crate) use rsm_svg::pixels::looks_like_svg;
-use rsm_svg::pixels::{LIMITS, decode, rasterize, to_bitmap};
+use rsm_svg::pixels::{LIMITS, decode, looks_like_svg, rasterize, to_bitmap};
+use rsm_svg::{self as svg, SvgSize};
 use rsm_text::{FontDb, TextShaper};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -21,6 +20,25 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+/// Avisa al hilo de la pagina de que hay algo que recoger con [`Images::poll`].
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+/// Manda un trabajo a los hilos de quien usa el almacen.
+pub type Spawn = fn(Box<dyn FnOnce() + Send>);
+
+/// Imagenes distintas por documento.
+pub const MAX_IMAGES: usize = 8192;
+/// Bytes codificados de una imagen.
+const MAX_IMAGE_BYTES: usize = 64 << 20;
+/// Bytes codificados de todas las imagenes de la pagina.
+const IMAGE_DATA_BUDGET: usize = 192 << 20;
+/// Bytes de pixeles decodificados de la pagina. Se descartan primero las que no se ven.
+const IMAGE_PIXEL_BUDGET: usize = 96 << 20;
+/// Lo que se conserva sin que se vea, para no rehacerlo al volver: pixeles de imagenes fuera de la vista y
+/// bytes de las sueltas (las que ya no usa ningun elemento). Lo comparten los documentos del proceso.
+const IMAGE_IDLE_BUDGET: usize = 48 << 20;
+/// Animaciones de imagen que corren a la vez.
+const MAX_PLAYERS: usize = 8;
 
 /// Retardo de los fotogramas que piden 10 ms o menos, como en los demas navegadores.
 const DEFAULT_DELAY: Duration = Duration::from_millis(100);
@@ -40,7 +58,7 @@ fn process_idle() -> Arc<AtomicUsize> {
 type Bitmap = Arc<rsm_gfx::Image>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Status {
+pub enum Status {
     Loading,
     Ready,
     Failed,
@@ -50,16 +68,16 @@ pub(crate) enum Status {
 /// sirve a quien la pide con el (mancharia su lienzo aunque el servidor lo permita), ni al reves (quien la
 /// pide sin CORS de otro origen leeria sus pixeles). El separador no sale en ninguna URL: al leerlas se
 /// quitan los saltos de linea.
-pub(crate) fn image_key(url: &str, crossorigin: Option<&str>) -> Rc<str> {
+pub fn image_key(url: &str, crossorigin: Option<&str>) -> Rc<str> {
     match crossorigin {
         None => url.into(),
-        Some(c) if trim(c).eq_ignore_ascii_case("use-credentials") => format!("{url}\nc").into(),
+        Some(c) if c.trim_ascii().eq_ignore_ascii_case("use-credentials") => format!("{url}\nc").into(),
         Some(_) => format!("{url}\na").into(),
     }
 }
 
 /// La URL de una clave de [`image_key`] y el `crossorigin` con que se pide.
-pub(crate) fn key_request(key: &str) -> (&str, Option<&'static str>) {
+pub fn key_request(key: &str) -> (&str, Option<&'static str>) {
     match key.split_once('\n') {
         None => (key, None),
         Some((url, "c")) => (url, Some("use-credentials")),
@@ -132,13 +150,14 @@ impl Entry {
     }
 }
 
-pub(crate) struct Images {
+pub struct Images {
     entries: HashMap<Rc<str>, Entry>,
     frame: u64,
     data_bytes: usize,
     tx: Sender<Done>,
     rx: Receiver<Done>,
     waker: Waker,
+    spawn: Spawn,
     alive: Arc<AtomicBool>,
     fonts: Arc<FontDb>,
     visible: bool,
@@ -153,7 +172,7 @@ pub(crate) struct Images {
 
 /// Novedades tras [`Images::poll`].
 #[derive(Default)]
-pub(crate) struct News {
+pub struct News {
     /// Imagenes cuyo estado o tamano natural cambio.
     pub sizes: Vec<Rc<str>>,
     pub redraw: bool,
@@ -167,7 +186,8 @@ impl Drop for Images {
 }
 
 impl Images {
-    pub fn new(fonts: Arc<FontDb>, waker: Waker, visible: bool) -> Self {
+    /// `spawn` decodifica fuera del hilo de la pagina y `waker` avisa de que ya esta.
+    pub fn new(fonts: Arc<FontDb>, waker: Waker, spawn: Spawn, visible: bool) -> Self {
         let (tx, rx) = channel();
         Self {
             entries: HashMap::new(),
@@ -176,6 +196,7 @@ impl Images {
             tx,
             rx,
             waker,
+            spawn,
             alive: Arc::new(AtomicBool::new(true)),
             fonts,
             visible,
@@ -290,6 +311,7 @@ impl Images {
         self.expiry = self.entries.values().filter_map(|e| e.loose).min().map(|t| t + LOOSE_LIFE);
     }
 
+    #[allow(clippy::len_without_is_empty, reason = "solo se cuenta")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -433,11 +455,11 @@ impl Images {
 
     fn run(&self, job: impl FnOnce() -> Done + Send + 'static) {
         let (tx, waker, alive) = (self.tx.clone(), self.waker.clone(), self.alive.clone());
-        pool::spawn(move || {
+        (self.spawn)(Box::new(move || {
             if alive.load(Ordering::Relaxed) && tx.send(job()).is_ok() {
                 waker();
             }
-        });
+        }));
     }
 
     /// Hay pixeles encargados a otro hilo que aun no han llegado (tambien el primer fotograma de
@@ -707,8 +729,12 @@ mod tests {
     use super::*;
     use rsm_image::PixelFormat;
 
+    fn spawn(job: Box<dyn FnOnce() + Send>) {
+        std::thread::spawn(job);
+    }
+
     fn store() -> Images {
-        let mut images = Images::new(Arc::new(FontDb::system(1 << 20)), Arc::new(|| {}), true);
+        let mut images = Images::new(Arc::new(FontDb::system(1 << 20)), Arc::new(|| {}), spawn, true);
         // Su propio margen: las demas pruebas del proceso no cuentan.
         images.idle = Arc::default();
         images

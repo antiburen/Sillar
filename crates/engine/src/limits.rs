@@ -26,22 +26,10 @@ pub const MAX_FETCHES: usize = 192;
 /// en uno. La red los pone en cola (6 conexiones por host, o las corrientes que admita HTTP/2).
 pub const MAX_PRELOADS: usize = 256;
 pub const MAX_PRELOAD_BYTES: usize = 32 << 20;
-/// Imagenes distintas por documento.
-pub const MAX_IMAGES: usize = 8192;
-/// Bytes codificados de una imagen.
-pub const MAX_IMAGE_BYTES: usize = 64 << 20;
-/// Bytes codificados de todas las imagenes de la pagina.
-pub const IMAGE_DATA_BUDGET: usize = 192 << 20;
-/// Bytes de pixeles decodificados de la pagina. Se descartan primero las que no se ven.
-pub const IMAGE_PIXEL_BUDGET: usize = 96 << 20;
-/// Lo que se conserva sin que se vea, para no rehacerlo al volver: pixeles de imagenes fuera de la vista y
-/// bytes de las sueltas (las que ya no usa ningun elemento). Lo comparten los documentos del proceso.
-pub const IMAGE_IDLE_BUDGET: usize = 48 << 20;
+pub(crate) use rsm_pictures::MAX_IMAGES;
 /// Memoria de la lista grabada para el compositor a partir de la cual abarca menos pantallas.
 pub const LIST_BUDGET: usize = 6 << 20;
 pub use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
-/// Animaciones de imagen que corren a la vez.
-pub const MAX_PLAYERS: usize = 8;
 /// Fuentes web por documento.
 pub const MAX_WEB_FONTS: usize = 128;
 /// Caras que pueden crear los scripts con `new FontFace(...)`.

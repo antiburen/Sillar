@@ -208,6 +208,8 @@ re-exports it as `rsm_engine::compose`, and `limits` re-exports `MAX_FRAMES`.
   functions of `paint` stay in the engine (`src/svg.rs`); the raster helpers of `images` moved with it
   (`rsm_svg::pixels`) and `data:` URLs to `rsm-url`. The trait gives the same data as before (no wider access
   to other origins) and `MAX_SVG_ITEMS` and `MAX_SVG_BYTES` moved with the same values.
+- `rsm-pictures` (done, move only, about 850 lines): `images` and `handoff`, in layer 5; the engine lends it its
+  decoding threads.
 - `rsm-resources` (`images`, `fonts`, `preload`, `pool`, about 1 470): they first need a base with the engine's `Host`
   and `Waker` (today `host.rs`, which uses `autofill` and `compose`). `pictures` depends on `page` and
   `view` and stays in the engine.
