@@ -4,7 +4,9 @@
 use rsm_shmem::Budget;
 use rsm_wasm::{MemoryBudget, MemoryGrantor, Store};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const PAGE: u64 = 65536;
 
@@ -107,4 +109,72 @@ fn the_margin_keeps_a_small_drop_from_giving_back() {
     assert_eq!(fake.take(), ["lower 8"]);
     assert!(!budget.try_charge(63 * PAGE), "el tope manda antes que el permiso");
     assert!(fake.take().is_empty());
+}
+
+/// Concede lo que se le diga por `reply`, cuando se le diga; `asked` avisa de que le han preguntado.
+struct Slow {
+    asked: Sender<()>,
+    reply: Mutex<Receiver<bool>>,
+    lowered: Arc<Mutex<Vec<u64>>>,
+}
+
+impl MemoryGrantor for Slow {
+    fn raise(&self, _: u64) -> bool {
+        self.asked.send(()).unwrap();
+        self.reply.lock().unwrap().recv().unwrap_or(false)
+    }
+    fn lower(&self, total: u64) {
+        self.lowered.lock().unwrap().push(total / PAGE);
+    }
+}
+
+#[test]
+fn releasing_never_waits_for_a_reply() {
+    let ((asked_tx, asked), (reply, reply_rx)) = (channel(), channel());
+    let lowered = Arc::new(Mutex::new(Vec::new()));
+    let budget = Arc::new(MemoryBudget::new(64 * PAGE));
+    budget.set_grantor(Box::new(Slow { asked: asked_tx, reply: Mutex::new(reply_rx), lowered: lowered.clone() }), 4 * PAGE, 4 * PAGE);
+    assert!(budget.try_charge(2 * PAGE));
+    let b = budget.clone();
+    let asker = std::thread::spawn(move || b.try_charge(4 * PAGE));
+    asked.recv().unwrap();
+    // Sin respuesta aun: soltar, cobrar lo que ya esta concedido y lo que no pide permiso no esperan.
+    let (done, finished) = channel();
+    let b = budget.clone();
+    std::thread::spawn(move || {
+        b.release(PAGE);
+        assert!(b.try_charge(PAGE));
+        assert!(b.try_charge_outside(PAGE));
+        b.release_outside(PAGE);
+        assert!(b.can_charge(PAGE));
+        b.release(2 * PAGE);
+        done.send(()).unwrap();
+    });
+    // El plazo solo corta un cuelgue.
+    finished.recv_timeout(Duration::from_secs(60)).expect("ha esperado a la respuesta");
+    assert!(lowered.lock().unwrap().is_empty(), "con una peticion en curso no se devuelve");
+    reply.send(true).unwrap();
+    assert!(asker.join().unwrap());
+    assert_eq!(budget.used(), 4 * PAGE);
+}
+
+/// Lo que gasta del cupo de peticiones del navegador una pagina legitima: de 64 en 64 KiB hasta 4 GiB
+/// y soltandolo todo, una vez por escalon de 256 MiB.
+#[test]
+fn a_page_at_a_time_to_4_gib_and_back_asks_once_per_step() {
+    const STEP: u64 = 256 << 20;
+    let fake = Fake::default();
+    fake.limit.store(u64::MAX / PAGE, Ordering::Relaxed);
+    let budget = MemoryBudget::new(4 << 30);
+    budget.set_grantor(Box::new(fake.clone()), STEP, STEP);
+    for _ in 0..(4u64 << 30) / PAGE {
+        assert!(budget.try_charge(PAGE));
+    }
+    let raises = fake.take().len();
+    for _ in 0..(4u64 << 30) / PAGE {
+        budget.release(PAGE);
+    }
+    let lowers = fake.take().len();
+    assert_eq!(raises, 15);
+    assert!(lowers <= 15, "{lowers}");
 }

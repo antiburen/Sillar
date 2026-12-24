@@ -210,12 +210,12 @@ pub(crate) struct MessageQuota {
 }
 
 impl MessageQuota {
-    fn new(now: Instant, burst: u32) -> Self {
+    pub(crate) fn new(now: Instant, burst: u32) -> Self {
         MessageQuota { updated: now, left: f64::from(burst) }
     }
 
     /// Gasta un mensaje. `false` si el cupo esta agotado.
-    fn take(&mut self, now: Instant, burst: u32, rate: u32) -> bool {
+    pub(crate) fn take(&mut self, now: Instant, burst: u32, rate: u32) -> bool {
         self.spend(1.0, now, burst, rate)
     }
 

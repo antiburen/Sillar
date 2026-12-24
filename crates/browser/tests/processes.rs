@@ -1544,9 +1544,16 @@ fn hostile_main() -> ! {
             for total in [512 * mb, 768 * mb, 768 * mb + 1, u64::MAX] {
                 seen.push(ask(total));
             }
-            let refused = (0..2000).filter(|_| ask(u64::MAX - 1) == 'n').count();
+            // Muchas seguidas, sin pasar del cupo (eso es otro escenario).
+            let refused = (0..40).filter(|_| ask(u64::MAX - 1) == 'n').count();
             seen.push_str(&format!(" {refused} {}", ask(768 * mb)));
             send(&report(format!("memoria {seen}")));
+        }
+        // Devoluciones sin parar, cambiando el total: cada una cambiaria el limite del proceso.
+        "inunda_memoria" => {
+            for i in 0..10_000u64 {
+                send(&ToBrowser::WasmMemory { id: 0, total: (512 + 256 * (i % 2)) << 20 });
+            }
         }
         _ => {}
     }
@@ -1665,8 +1672,15 @@ fn a_lying_renderer_only_gets_noes_for_memory() {
     let evs = wait_killed_or_done(&mut p, page);
     assert!(!evs.iter().any(|e| matches!(e, PageEvent::Gone { .. })), "{evs:?}");
     let console = p.console(page).join("\n");
-    assert!(console.contains("memoria nnsnssnn 2000 s"), "{console}");
+    assert!(console.contains("memoria nnsnssnn 40 s"), "{console}");
     assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Las peticiones de memoria no llegan a la bandeja, asi que tienen su propio cupo.
+#[test]
+fn a_flood_of_memory_requests_is_killed() {
+    let v = expect_killed_with("inunda_memoria", vec![], |c| c.wasm_memory_each = 1 << 30);
+    assert!(v[0].contains("inundacion de peticiones de memoria"), "{v:?}");
 }
 
 /// El titulo que acaba poniendo `path` en un renderer con estos topes de memoria (MiB): el de
