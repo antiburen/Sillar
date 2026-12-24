@@ -4,6 +4,7 @@
 mod common;
 use common::*;
 use rsm_engine::compose::{Composer, ScrollOrder};
+use rsm_engine::host::{InputEvent, Modifiers, MouseButton};
 use rsm_gfx::{Part, RenderOptions, Renderer};
 use std::time::{Duration, Instant};
 
@@ -351,4 +352,62 @@ fn the_wheel_over_a_blank_frame_that_wants_it_goes_to_the_page() {
         assert_eq!(s.c.wheel(100, 50, (0.0, 50.0), false, Instant::now()), taken, "{content}");
         assert!(s.c.wheel(100, 300, (0.0, 50.0), false, Instant::now()), "{content}");
     }
+}
+
+/// El renderer solo vuelve a atender una pagina quieta cuando ella lo pide. Si algo llega a
+/// menos de un fotograma del ultimo paso de renderizado, queda para el siguiente: la pagina tiene
+/// que pedirlo, o no se daria hasta que pasara otra cosa. Y despues tiene que volver a dormir.
+#[test]
+fn what_lands_right_after_a_frame_still_gets_its_frame() {
+    let mut t = Test::scripted_composited();
+    t.load(PAGE);
+    let mut s = Screen::new();
+    s.commit(&mut t);
+    t.js("globalThis.seen = []; addEventListener('scroll', () => seen.push(scrollY)); 0");
+    t.tick(100);
+    assert_eq!(frames(&mut t), 0, "quieta, no pide nada");
+    // La posicion del compositor.
+    for y in [100.0, 0.0] {
+        t.page.scrolled(&mut t.host, (0.0, y), s.c.position().1);
+        assert_eq!(frames(&mut t), 1, "un fotograma y a dormir");
+    }
+    assert_eq!(t.js("seen.join()"), "100,0");
+    // Una caja que un script desplaza.
+    t.js("const box = document.body.appendChild(document.createElement('div')); box.style.cssText = 'overflow:auto;width:50px;height:50px';\
+         box.innerHTML = '<div style=\"height:300px\"></div>'; box.onscroll = () => seen.push('caja ' + box.scrollTop); globalThis.box = box; 0");
+    t.tick(100);
+    assert_eq!(frames(&mut t), 0);
+    t.js("box.scrollTop = 30; 0");
+    assert_eq!(frames(&mut t), 1);
+    assert_eq!(t.js("seen.join()"), "100,0,caja 30");
+    // El tiempo de respuesta a la primera pulsacion.
+    t.js("new PerformanceObserver(l => seen.push(l.getEntries()[0].entryType)).observe({ type: 'first-input' }); 0");
+    t.tick(100);
+    t.input(InputEvent::MouseDown { button: MouseButton::Left, x: 5, y: 5, clicks: 1, mods: Modifiers::default() });
+    assert!(frames(&mut t) <= 2);
+    assert_eq!(t.js("seen.join()"), "100,0,caja 30,first-input");
+    // Sin verse no hay fotogramas que pedir; al volver a verse, el que faltaba.
+    t.page.set_visible(&mut t.host, false);
+    t.tick(100);
+    t.page.scrolled(&mut t.host, (0.0, 200.0), s.c.position().1);
+    assert_eq!(frames(&mut t), 0, "oculta");
+    t.page.set_visible(&mut t.host, true);
+    frames(&mut t);
+    assert!(t.js("seen.join()").ends_with(",200"));
+    assert_eq!(frames(&mut t), 0);
+}
+
+/// Atiende la pagina 1 ms despues del paso anterior y, despues, solo cuando ella lo pide para
+/// pronto (lo de dentro de mucho, como compactar el heap, no cuenta). Cuantas veces lo pidio.
+fn frames(t: &mut Test) -> usize {
+    t.now += Duration::from_millis(1);
+    let mut next = t.page.tick(&mut t.host, t.now);
+    let mut n = 0;
+    while let Some(at) = next.filter(|at| *at <= t.now + Duration::from_millis(100)) {
+        n += 1;
+        assert!(n <= 10, "la pagina no vuelve a dormir");
+        t.now = at.max(t.now);
+        next = t.page.tick(&mut t.host, t.now);
+    }
+    n
 }

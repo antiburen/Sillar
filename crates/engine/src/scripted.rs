@@ -482,9 +482,22 @@ impl Doc {
         // del ultimo fotograma: sin esto esperaba a la siguiente actividad de la pagina. Con el
         // pintado retenido no hay fotogramas que pedir.
         let unseen = self.observers && (self.view.geometry_pending() || self.view.geometry_key(self.dom.doc()) != self.observed) && !self.paint_blocked(now);
-        let wants = unseen || s.window.wants_animation_frame() || s.window.wants_idle() || s.window.has_new_observations();
+        let pending = !self.paint_blocked(now) && self.step_pending();
+        let wants = unseen || pending || s.window.wants_animation_frame() || s.window.wants_idle() || s.window.has_new_observations();
         let frame = (wants && self.view.env.visible).then(|| self.frame_at.map_or(now, |f| (f + FRAME).max(now)));
         [at, frame].into_iter().flatten().min()
+    }
+
+    /// Hay algo que el paso de renderizado aun no ha dado. El ultimo pudo ser hace menos de un
+    /// fotograma y, con la pagina quieta, nada mas pediria otro: un `scroll` (del documento, de
+    /// cajas o de marcos), un `scrollend` o el tiempo de respuesta a una entrada se perdian.
+    fn step_pending(&self) -> bool {
+        self.input_waiting
+            || self.view.root_scripted
+            || self.view.root_scroll(self.dom.doc()) != self.scroll_seen
+            || !self.view.moved_boxes.is_empty()
+            || !self.view.scroll_ends.is_empty()
+            || self.view.frames.values().any(|f| f.1.frames_moved())
     }
 
     /// Como en Chrome, donde cada novedad de un reproductor es una tarea mas de la cola: los
