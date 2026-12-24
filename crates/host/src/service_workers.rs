@@ -116,6 +116,9 @@ pub(crate) struct ServiceWorkers {
     /// El disco del perfil normal; el de incognito no tiene.
     store: Option<disk::Disk>,
     last_flush: Option<Instant>,
+    /// Cuando se miro por ultima vez que sobra en memoria, y lo que entonces no usaba nadie.
+    released_at: Option<Instant>,
+    unused: HashSet<Key>,
     /// Peticiones de documentos en manos de un hilo, y el cuerpo que aun puede mandar cada una.
     intercepts: HashMap<u64, fetch::Intercept>,
     credits: Credits,
@@ -149,6 +152,27 @@ impl ServiceWorkers {
                 store.forget(key);
             }
         }
+    }
+
+    /// Suelta de memoria los registros y scripts de los origenes sin documento ni hilo: estan en
+    /// disco y vuelven al pedirlos. Se mira cada `every` y se va lo que ya sobraba la vez anterior:
+    /// lo que se acaba de leer para una navegacion no se suelta antes de que llegue su documento.
+    fn release_unused(&mut self, now: Instant, every: Duration) {
+        // Sin disco no hay de donde volver: lo de incognito se queda.
+        if self.store.is_none() || self.released_at.is_some_and(|t| now.saturating_duration_since(t) < every) {
+            return;
+        }
+        self.released_at = Some(now);
+        let Some(p) = self.profiles[0].as_mut() else { return };
+        // Lo que se comprobara al acabar de cargar se queda.
+        let loading: HashSet<&Key> = self.after_load.values().flatten().map(|x| &x.1).collect();
+        let mut free: HashSet<Key> = p.reg.unused(&p.loaded).into_iter().filter(|k| !loading.contains(k)).collect();
+        let gone: HashSet<Key> = free.iter().filter(|k| self.unused.contains(*k)).cloned().collect();
+        p.reg.unload(&gone);
+        p.loaded.retain(|k| !gone.contains(k));
+        p.sites.retain(|k, _| !gone.contains(k));
+        free.retain(|k| !gone.contains(k));
+        self.unused = free;
     }
 
     /// El perfil de `net`, con lo guardado de `key` ya leido.
@@ -778,6 +802,9 @@ impl Processes {
         if self.sw.last_flush.is_none_or(|t| now.saturating_duration_since(t) >= FLUSH_EVERY) {
             self.write_service_workers();
         }
+        if let Some(timeouts) = &self.cfg.service_workers {
+            self.sw.release_unused(now, timeouts.idle);
+        }
     }
 
     /// El perfil normal guarda sus registros en `dir` (sellados si `encrypt`). La carpeta se crea
@@ -918,6 +945,12 @@ impl Processes {
     #[doc(hidden)]
     pub fn service_worker_registrations(&self, incognito: bool) -> usize {
         self.sw.profiles[usize::from(incognito)].as_ref().map_or(0, |p| p.reg.len())
+    }
+
+    /// Bytes de scripts de service workers en memoria (diagnostico y pruebas).
+    #[doc(hidden)]
+    pub fn service_worker_script_bytes(&self, incognito: bool) -> usize {
+        self.sw.profiles[usize::from(incognito)].as_ref().map_or(0, |p| p.reg.bytes_in_memory())
     }
 
     /// Hilos de service worker en marcha (diagnostico y pruebas).

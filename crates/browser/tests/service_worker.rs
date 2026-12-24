@@ -2020,6 +2020,45 @@ fn clear_site_data_forgets_the_registrations_of_its_partition() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Los registros de un origen sin documento ni hilo salen de memoria, no del disco, y vuelven al
+/// visitarlo.
+#[test]
+fn an_origin_without_documents_or_threads_leaves_memory() {
+    let (port, _) = server();
+    let dir = profile_dir("memoria");
+    let (mine, other) = (format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}"));
+    let mut t = Tabs::new(Some(quick_idle()));
+    t.p.open_service_workers(&dir, true);
+    let n = net(false);
+    let kept = t.load(&n, &format!("{mine}/sw/registra"));
+    assert_eq!(t.title(kept), "registrado 1");
+    let gone = t.load(&n, &format!("{other}/sw/registra-nav"));
+    assert_eq!(t.title(gone), "listo");
+    let held = t.p.service_worker_script_bytes(false);
+    assert!(held > 0);
+    t.p.close_page(gone);
+    let left = |t: &mut Tabs, want: usize| {
+        let end = Instant::now() + Duration::from_secs(60);
+        while t.p.service_worker_registrations(false) != want {
+            assert!(Instant::now() < end, "siguen en memoria: {}", t.p.service_worker_registrations(false));
+            t.pump();
+        }
+    };
+    // Se va el que se cerro; el del documento abierto, mirado a la vez, se queda.
+    left(&mut t, 1);
+    assert!(t.p.service_worker_script_bytes(false) < held);
+    t.p.close_page(kept);
+    left(&mut t, 0);
+    assert_eq!((t.p.service_worker_script_bytes(false), saved(&dir)), (0, 2));
+    // Al volver se lee otra vez, con sus scripts: la navegacion la atiende su hilo.
+    let (_, title) = t.visit(1, &n, Request::navigate(Url::parse(&format!("{other}/sw/nav/hecha")).unwrap())).unwrap();
+    assert!(title.contains(",sw,"), "{title}");
+    assert_eq!(t.result(&n, &format!("{mine}/sw/cuenta")), "hay 1");
+    t.clean();
+    drop(t);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_damaged_file_does_not_get_in_the_way() {
     let (port, _) = server();

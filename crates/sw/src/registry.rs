@@ -1616,6 +1616,37 @@ impl Registry {
         Some(())
     }
 
+    /// Las claves de `among` que nadie usa: sin clientes ni nadie escuchando, sin hilo, eventos,
+    /// instalacion ni trabajos, y sin cambios por guardar.
+    pub fn unused<'a>(&self, among: impl IntoIterator<Item = &'a Key>) -> Vec<Key> {
+        let mut used: HashSet<&Key> = self.dirty.iter().collect();
+        used.extend(self.queues.keys().map(|q| &q.0));
+        used.extend(self.clients.values().map(|c| &c.key));
+        used.extend(self.subs.values());
+        for x in self.regs.values() {
+            let busy = |v: VerId| self.vers.get(&v).is_some_and(|v| !matches!(v.run, Run::Stopped) || !v.events.is_empty());
+            if x.installing.is_some() || [x.waiting, x.active].into_iter().flatten().any(busy) {
+                used.insert(&x.key);
+            }
+        }
+        among.into_iter().filter(|k| !used.contains(k)).cloned().collect()
+    }
+
+    /// Suelta de memoria los registros y scripts de `keys`, que estan [`Self::unused`] y
+    /// guardados: vuelven con [`Self::load`].
+    pub fn unload(&mut self, keys: &HashSet<Key>) {
+        let regs: HashSet<RegId> = self.regs.iter().filter(|(_, x)| keys.contains(&x.key)).map(|(&r, _)| r).collect();
+        self.map.retain(|(key, _), _| !keys.contains(key));
+        self.regs.retain(|r, _| !regs.contains(r));
+        self.vers.retain(|_, v| !regs.contains(&v.reg));
+        self.departed.retain(|d| self.vers.contains_key(&d.1));
+    }
+
+    /// Bytes de los scripts que hay en memoria (diagnostico y pruebas).
+    pub fn bytes_in_memory(&self) -> usize {
+        self.vers.values().flat_map(|v| &v.scripts).map(|s| s.body.len()).sum()
+    }
+
     /// Borra los registros de las claves que cumplen `pred` (borrar datos de navegacion): sus
     /// hilos se paran y sus trabajos en curso fallan.
     pub fn clear(&mut self, pred: impl Fn(&Key) -> bool) {

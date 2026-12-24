@@ -609,6 +609,31 @@ fn lo_que_quedo_en_espera_se_activa_al_cargarlo() {
 }
 
 #[test]
+fn lo_que_nadie_usa_se_suelta_y_vuelve_al_cargarlo() {
+    let mut w = World::active();
+    let free = |w: &World| !w.r.unused([&key()]).is_empty();
+    assert!(!free(&w), "con cambios por guardar");
+    let saved = w.r.take_dirty();
+    // Ni con el hilo en marcha, ni con quien lo registro escuchando, ni con un documento suyo.
+    w.r.client_gone(|c| *c == page(1));
+    assert!(!free(&w), "con el hilo");
+    w.r.tick(Instant::now() + Duration::from_secs(31));
+    w.pump();
+    assert!(free(&w));
+    let p = w.open(2, "https://a.example/app/a.html");
+    assert!(!free(&w), "con un documento");
+    w.r.client_gone(|c| *c == p);
+    assert!(free(&w) && w.r.bytes_in_memory() > 0);
+    w.r.unload(&[key()].into());
+    assert_eq!((w.r.len(), w.r.bytes_in_memory()), (0, 0));
+    assert!(!w.r.is_dirty(), "soltar no es borrar");
+    w.r.load(&saved[0].0, &saved[0].1);
+    w.pump();
+    let p = w.open(3, "https://a.example/app/b.html");
+    assert!(w.r.controller_of(&p).is_some() && w.r.bytes_in_memory() > 0);
+}
+
+#[test]
 fn skip_waiting_y_topes() {
     let mut w = World::new();
     w.register(1, "https://a.example/app/sw.js", None);
