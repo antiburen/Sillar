@@ -218,7 +218,9 @@ fn a_loose_image_is_used_again_without_asking() {
 fn draw_image_takes_a_decode_under_way() {
     let mut t = Test::scripted();
     // Mas imagenes que hilos de decodificacion hay como mucho: alguna tiene que estar en cola.
-    let mut body = String::from("<!DOCTYPE html><style>img{position:absolute;left:0;top:0;display:none}canvas{display:none}</style><canvas id=c width=6 height=1></canvas>");
+    let mut body = String::from(
+        "<!DOCTYPE html><style>img{position:absolute;left:0;top:0;display:none}canvas{display:none}</style><canvas id=c width=6 height=1></canvas>",
+    );
     for n in 0..6u8 {
         t.resource(&format!("{BASE}{n}.png"), "image/png", png(600, 600, [n * 40, 100, 0, 255]));
         body += &format!("<img src={n}.png>");
