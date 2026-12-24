@@ -304,13 +304,13 @@ impl<'a> Painter<'a> {
             return false;
         }
         let b = self.l.tree.b(f.bx);
-        b.part != Part::Anonymous && (b.style.layout.position != Position::Static || stacks(&b.style, b.flags, b.kind))
+        b.part != Part::Anonymous && (b.paint_style().layout.position != Position::Static || stacks(b.paint_style(), b.flags, b.kind))
     }
 
     fn real(&self, i: u32) -> bool {
         let f = self.frag(i);
         let b = self.l.tree.b(f.bx);
-        f.flags & frag_flag::VIEWPORT != 0 || stacks(&b.style, b.flags, b.kind)
+        f.flags & frag_flag::VIEWPORT != 0 || stacks(b.paint_style(), b.flags, b.kind)
     }
 
     /// Localiza los fragmentos que se apilan en un contexto que no es el de sus ancestros en
@@ -321,7 +321,7 @@ impl<'a> Painter<'a> {
         for i in 1..g.placed.len() as u32 {
             // La capa superior se apila en el contexto raiz, que es el suyo en el arbol de
             // fragmentos (su bloque contenedor es el inicial).
-            if !self.detached(i) || self.l.tree.b(self.frag(i).bx).style.top_layer > 0 {
+            if !self.detached(i) || self.l.tree.b(self.frag(i).bx).paint_style().top_layer > 0 {
                 continue;
             }
             // Contexto segun el arbol de fragmentos.
@@ -338,7 +338,7 @@ impl<'a> Painter<'a> {
             let mut b = self.l.tree.b(self.frag(i).bx).parent;
             while b != NONE {
                 let x = self.l.tree.b(b);
-                if x.kind != Kind::Inline && x.part != Part::Anonymous && stacks(&x.style, x.flags, x.kind) {
+                if x.kind != Kind::Inline && x.part != Part::Anonymous && stacks(x.paint_style(), x.flags, x.kind) {
                     break;
                 }
                 b = x.parent;
@@ -359,7 +359,7 @@ impl<'a> Painter<'a> {
         let first = from_item == NONE && self.frag(top).flags & frag_flag::VIEWPORT == 0 && self.l.geo().fragments(bx).next() == Some(top);
         for &s in self.escaped.get(&bx).filter(|_| first).into_iter().flatten() {
             let b = self.l.tree.b(self.frag(s).bx);
-            let z = match b.style.layout.z_index {
+            let z = match b.paint_style().layout.z_index {
                 AutoInteger::Value(v) => i64::from(v),
                 AutoInteger::Auto => 0,
             };
@@ -399,7 +399,7 @@ impl<'a> Painter<'a> {
             }
             if i != top && self.detached(i) {
                 let order = self.order[f.bx as usize];
-                v.push(Entry { z: z(&self.l.tree.b(f.bx).style), order, placed: i, item: NONE });
+                v.push(Entry { z: z(self.l.tree.b(f.bx).paint_style()), order, placed: i, item: NONE });
                 if self.real(i) {
                     i = g.subtree_end(i);
                     continue;
@@ -418,10 +418,10 @@ impl<'a> Painter<'a> {
                         continue;
                     };
                     let b = self.l.tree.b(it.bx);
-                    let real = stacks(&b.style, b.flags, b.kind);
-                    if real || b.style.layout.position != Position::Static {
+                    let real = stacks(b.paint_style(), b.flags, b.kind);
+                    if real || b.paint_style().layout.position != Position::Static {
                         let order = self.order[it.bx as usize];
-                        v.push(Entry { z: z(&b.style), order, placed: i, item: at });
+                        v.push(Entry { z: z(b.paint_style()), order, placed: i, item: at });
                         if real {
                             k += items as usize;
                         }
@@ -502,7 +502,7 @@ impl<'a> Painter<'a> {
             return;
         };
         let b = self.l.tree.b(it.bx);
-        let (real, grouped) = (stacks(&b.style, b.flags, b.kind), layered(&b.style));
+        let (real, grouped) = (stacks(b.paint_style(), b.flags, b.kind), layered(b.paint_style()));
         let o = self.origin[e.placed as usize];
         if grouped {
             self.push(PaintKind::PushLayer, it.rect.shift(o.0, o.1), it.bx, e.placed);
@@ -545,7 +545,7 @@ impl<'a> Painter<'a> {
             (f.bx, f.flags)
         };
         let viewport = flags & frag_flag::VIEWPORT != 0;
-        let st = self.l.tree.b(bx).style.clone();
+        let st = self.l.tree.b(bx).paint_style().clone();
         let moved = !viewport && has_transform(&st);
         let anchor = self.anchor(i, flags);
         if let Some(a) = anchor {
@@ -564,7 +564,7 @@ impl<'a> Painter<'a> {
         // (`mix-blend-mode`) lo hace con el, no con lo que hay detras. Sin mezclas dentro,
         // `isolation: isolate` no necesita grupo (asi un video dentro sigue componiendose
         // debajo de la pagina, como en las tarjetas de apple.com).
-        let blends = |e: &Entry| self.l.tree.b(self.frag(e.placed).bx).style.effects.mix_blend_mode != BlendMode::Normal;
+        let blends = |e: &Entry| self.l.tree.b(self.frag(e.placed).bx).paint_style().effects.mix_blend_mode != BlendMode::Normal;
         let group = !viewport && real && (effects(&st) || list.iter().any(blends));
         if group {
             let r = self.border_box(i);
@@ -629,7 +629,7 @@ impl<'a> Painter<'a> {
         // El `<summary>` del navegador no es un elemento: el contorno de su `<details>` lo rodea a el.
         let summary = lbox.part == Part::Summary;
         let owner = if summary { lbox.parent } else { bx };
-        let st = &self.l.tree.b(owner).style;
+        let st = self.l.tree.b(owner).paint_style();
         let visible = viewport || st.inherited.visibility == Visibility::Visible;
         let outline =
             !viewport && st.surround.outline_style != OutlineStyle::None && (summary || !lbox.raw.iter().any(|&c| self.l.tree.b(c).part == Part::Summary));
@@ -650,12 +650,12 @@ impl<'a> Painter<'a> {
         // El envoltorio de una tabla no pinta nada: lo hace su rejilla.
         let wrapper = b.kind == Kind::Table && flags & frag_flag::TABLE_GRID == 0;
         let hide = b.is(CELL)
-            && b.style.inherited.empty_cells == EmptyCells::Hide
-            && b.style.inherited.border_collapse == BorderCollapse::Separate
+            && b.paint_style().inherited.empty_cells == EmptyCells::Hide
+            && b.paint_style().inherited.border_collapse == BorderCollapse::Separate
             && f.kids.is_empty()
             && f.lines.is_none();
         let plain = b.part == Part::Anonymous && b.kind != Kind::Replaced;
-        if wrapper || hide || plain || b.style.inherited.visibility != Visibility::Visible {
+        if wrapper || hide || plain || b.paint_style().inherited.visibility != Visibility::Visible {
             return;
         }
         let (kind, content) = (b.kind, f.content_box());
@@ -771,10 +771,10 @@ impl<'a> Painter<'a> {
                 return;
             };
             let b = self.l.tree.b(it.bx);
-            let visible = b.style.inherited.visibility == Visibility::Visible;
+            let visible = b.paint_style().inherited.visibility == Visibility::Visible;
             let kind = match it.kind {
                 ItemKind::Box { items, open, close } => {
-                    let apart = b.style.layout.position != Position::Static || stacks(&b.style, b.flags, b.kind);
+                    let apart = b.paint_style().layout.position != Position::Static || stacks(b.paint_style(), b.flags, b.kind);
                     if apart && !(own && at == range.0) {
                         k += items;
                         continue;
@@ -832,7 +832,7 @@ impl Layout {
         for (i, p) in g.placed.iter().enumerate() {
             let f = self.store.get(p.frag);
             let root = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) != 0;
-            if p.parent == NONE || (!root && has_transform(&self.tree.b(f.bx).style)) {
+            if p.parent == NONE || (!root && has_transform(self.tree.b(f.bx).paint_style())) {
                 origin.push((0.0, 0.0));
                 continue;
             }
@@ -872,8 +872,8 @@ impl Layout {
     /// Caja cuyo fondo cubre el lienzo: la raiz, o el `<body>` si la raiz no tiene.
     fn canvas_source(&self) -> u32 {
         let empty = |b: u32| {
-            let bg = &self.tree.b(b).style.background;
-            bg.background_image.iter().all(|i| *i == Image::None) && self.tree.b(b).style.resolve_color(&bg.background_color).alpha == 0.0
+            let bg = &self.tree.b(b).paint_style().background;
+            bg.background_image.iter().all(|i| *i == Image::None) && self.tree.b(b).paint_style().resolve_color(&bg.background_color).alpha == 0.0
         };
         if !empty(self.tree.root) {
             return self.tree.root;
@@ -888,8 +888,8 @@ impl Layout {
         if x.is(OVERFLOW_TO_VIEWPORT) || x.kind == Kind::Inline {
             return (Overflow::Visible, Overflow::Visible);
         }
-        let l = &x.style.layout;
-        let paint = crate::engine::containment(&x.style).any(Contain::PAINT);
+        let l = &x.paint_style().layout;
+        let paint = crate::engine::containment(x.paint_style()).any(Contain::PAINT);
         if x.kind == Kind::Table && !paint {
             // Una tabla solo puede recortar, no desplazar su contenido.
             let cut = |o| matches!(o, Overflow::Hidden | Overflow::Clip);
@@ -913,7 +913,7 @@ impl Layout {
     /// Estilo con el que se pinta. Los colores de enlaces visitados los da
     /// `StyleEngine::visited_colors`.
     pub fn paint_style(&self, i: &PaintItem) -> Option<&ComputedStyle> {
-        (i.bx != NONE).then(|| &*self.tree.b(i.bx).style)
+        (i.bx != NONE).then(|| &**self.tree.b(i.bx).paint_style())
     }
 
     /// Glifos de un elemento [`PaintKind::Text`].
@@ -987,7 +987,7 @@ impl Layout {
             .iter()
             .map(|e| {
                 let r = crate::table::edge_rect(e).shift(i.rect.x, i.rect.y);
-                (r, &*self.tree.b(e.bx).style, e.side)
+                (r, &**self.tree.b(e.bx).paint_style(), e.side)
             })
             .collect()
     }
@@ -997,7 +997,7 @@ impl Layout {
         let Some(f) = self.frag_at(i.placed) else {
             return Vec::new();
         };
-        let w = self.tree.b(f.bx).style.misc.column_rule_width.0;
+        let w = self.tree.b(f.bx).paint_style().misc.column_rule_width.0;
         let c = f.content_box();
         let rules = f.extra.iter().flat_map(|e| &e.rules);
         rules.map(|(x, h)| Rect::new(x - w / 2.0, c.y, w, *h).shift(i.rect.x, i.rect.y)).collect()

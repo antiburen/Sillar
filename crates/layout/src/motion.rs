@@ -32,9 +32,9 @@ impl Tree {
     /// El sitio en su camino de la caja del fragmento `f`, que esta en `at` respecto a `cb`, el de
     /// su bloque contenedor.
     pub(crate) fn motion(&self, f: &Frag, at: (f32, f32), cb: &Frag) -> Option<Motion> {
-        let e = &self.b(f.bx).style.effects;
+        let e = &self.b(f.bx).paint_style().effects;
         let coord = e.offset_path.0.as_deref()?.coord_box();
-        let surround = &self.b(cb.bx).style.surround;
+        let surround = &self.b(cb.bx).paint_style().surround;
         let corners =
             [&surround.border_top_left_radius, &surround.border_top_right_radius, &surround.border_bottom_right_radius, &surround.border_bottom_left_radius];
         let mut radii = corners.map(|c| (c.x.resolve_non_negative(cb.w), c.y.resolve_non_negative(cb.h)));
@@ -59,7 +59,7 @@ impl Tree {
         if !uses_url_paths() {
             return;
         }
-        let uses = |b: &crate::tree::LBox| !b.is(FREE) && b.node.is_some() && b.style.effects.offset_path.url().is_some();
+        let uses = |b: &crate::tree::LBox| !b.is(FREE) && b.node.is_some() && b.paint_style().effects.offset_path.url().is_some();
         self.paths.users = self.boxes.iter().enumerate().filter(|(_, b)| uses(b)).map(|(i, _)| i as u32).collect();
     }
 
@@ -74,7 +74,7 @@ impl Tree {
         let mut changed = false;
         for &i in &self.paths.users {
             let b = self.b(i);
-            let (Some(node), Some(url)) = (b.node, b.style.effects.offset_path.url()) else { continue };
+            let (Some(node), Some(url)) = (b.node, b.paint_style().effects.offset_path.url()) else { continue };
             if doc.get(node).is_none() {
                 continue;
             }

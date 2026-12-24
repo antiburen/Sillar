@@ -190,6 +190,12 @@ impl LBox {
     pub fn is(&self, f: u32) -> bool {
         self.flags & f != 0
     }
+
+    /// El estilo con el que se pinta y se consulta la geometria. El diseno lee `style`: en un
+    /// subarbol de escritura vertical seran distintos.
+    pub fn paint_style(&self) -> &Rc<ComputedStyle> {
+        &self.style
+    }
 }
 
 struct Slot {
