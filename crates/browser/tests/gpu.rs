@@ -323,6 +323,47 @@ salir
     }
 }
 
+/// Sin pintar un rato, la ventana suelta la copia que sube a la GPU; al volver a pintar la recupera de
+/// la memoria compartida: queda igual, pixel a pixel, que lo presentado, aunque solo se pinte un
+/// cuadro.
+#[test]
+fn idle_gpu_window_releases_its_copy_and_gets_it_back() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let Some(_) = hardware() else {
+        omitida("sin GPU de hardware");
+        return;
+    };
+    let script = "esperar_gpu
+esperar_carga
+esperar_pixeles gpu
+mover 600 500
+esperar 1000
+esperar_pixeles gpu
+reposo_copia 100
+esperar_copia_suelta
+gpu gpu.txt
+reposo_copia no
+mover 100 200
+esperar_color 00ff00 400
+esperar_pixeles gpu
+comprobar_copia copia.txt
+gpu gpu.txt
+salir
+";
+    // Al pasar el raton solo cambia un cuadro: el resto de la copia vuelve de la memoria compartida.
+    let page = format!("{TWO_COLOURS}</div><style>div:hover{{background:%230f0 !important}}</style>");
+    let o = run_app_with("copia-en-reposo", script, None, None, false, |o| o.urls = vec![page]);
+    assert_not_hung(&o);
+    let r = o.reports();
+    assert_eq!(r.len(), 2);
+    assert_eq!(window_pixels(&r[0]).1, 0, "{}", r[0]);
+    assert!(window_pixels(&r[1]).1 > 0, "{}", r[1]);
+    let copy = std::fs::read_to_string(o.dir.join("copia.txt")).unwrap_or_default();
+    assert_eq!(copy.trim(), "distintos 0", "{}", o.dir.display());
+}
+
 #[test]
 fn presents_by_gpu_and_falls_back_on_crash() {
     if sandbox::is_sandboxed_child() {

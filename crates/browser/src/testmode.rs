@@ -36,6 +36,9 @@
 //! `silenciar <pestana>`, `medios <archivo>` (reloj, nivel de audio y procesos de medios),
 //! `consola <archivo>` (mensajes de consola de la pagina activa), `js <expresion>` (la evalua en el
 //! documento activo y escribe en su consola `[js] resultado` o la excepcion),
+//! `reposo_copia <ms>|no` (tras cuanto sin pintar suelta una ventana su copia de GPU; en este modo,
+//! nunca mientras no se pida), `esperar_copia_suelta`, `comprobar_copia <archivo>` (en cuantos
+//! pixeles difiere esa copia de lo presentado),
 //! `portapapeles <texto>` y `portapapeles_ver <archivo>` (el portapapeles en memoria que usan las
 //! paginas en este modo; nunca el del sistema),
 //! `memoria <archivo>`, `informe <archivo>`, `titulo <archivo>`, `gpu <archivo>` (estado del proceso de GPU y como
@@ -122,6 +125,8 @@ pub struct Runner {
     wait_gpu_off: Option<Instant>,
     /// `esperar_pixeles`: ventana, si por GPU, y tope.
     wait_pixels: Option<(usize, bool, Instant)>,
+    /// `esperar_copia_suelta`: ventana, y tope.
+    wait_released: Option<(usize, Instant)>,
     /// `esperar_restaurada`: ventana, y tope.
     wait_restored: Option<(usize, Instant)>,
     /// Espera a que haya este numero de videos decodificandose en el proceso de GPU.
@@ -242,6 +247,7 @@ impl Runner {
             wait_gpu: None,
             wait_gpu_off: None,
             wait_pixels: None,
+            wait_released: None,
             wait_composed: None,
             wait_restored: None,
             wait_video_gpu: None,
@@ -590,6 +596,16 @@ impl Runner {
             }
             self.wait_composed = None;
             if !same && self.gave_up("la ventana no muestra lo que presento la GPU") {
+                return true;
+            }
+        }
+        if let Some((w, limit)) = self.wait_released {
+            let ready = app.windows.get(w).is_none_or(|x| x.gpu.as_ref().is_some_and(|g| g.copy_bytes() == 0));
+            if !ready && now < limit {
+                return false;
+            }
+            self.wait_released = None;
+            if !ready && self.gave_up("la ventana no solto su copia") {
                 return true;
             }
         }
@@ -1600,6 +1616,23 @@ impl Runner {
                     self.wait_pixels = Some((w, rest.trim() == "gpu", now + Duration::from_secs(180)));
                     return false;
                 }
+                "reposo_copia" => {
+                    // `reposo_copia <ms>|no`: tras cuanto sin pintar se suelta la copia de GPU.
+                    app.s.idle_copy = rest.trim().parse().ok().map(Duration::from_millis);
+                }
+                "esperar_copia_suelta" => {
+                    self.wait_released = Some((w, now + Duration::from_secs(180)));
+                    return false;
+                }
+                "comprobar_copia" => {
+                    // La copia propia, pixel a pixel contra lo que presento la GPU.
+                    #[cfg(feature = "pruebas")]
+                    {
+                        let line = app.windows[w].gpu.as_ref().map_or("sin gpu".to_string(), compare_copy);
+                        let path = self.path(rest);
+                        let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{line}"));
+                    }
+                }
                 "esperar_restaurada" => {
                     // Hasta que la ventana se pinte tras restaurarla, pinte o no su pagina.
                     self.wait_restored = Some((w, now + Duration::from_secs(180)));
@@ -1989,6 +2022,18 @@ fn presented_image(gpu: &GpuWindow) -> std::io::Result<Image> {
     // La superficie es opaca: su alfa no se ve.
     let pixels = bgra.as_chunks::<4>().0.iter().map(|&[b, g, r, _]| u32::from_le_bytes([b, g, r, 0xFF])).collect();
     Ok(Image { width, height, pixels })
+}
+
+/// En cuantos pixeles difiere la copia propia de la ventana de lo presentado.
+#[cfg(feature = "pruebas")]
+fn compare_copy(gpu: &GpuWindow) -> String {
+    let Ok((_, _, shown)) = gpu.read_back() else { return "sin lectura".to_string() };
+    let copy = gpu.copy();
+    if copy.len() != shown.len() {
+        return format!("copia de {} bytes, presentados {}", copy.len(), shown.len());
+    }
+    let differ = copy.as_chunks::<4>().0.iter().zip(shown.as_chunks::<4>().0).filter(|(a, b)| a[..3] != b[..3]).count();
+    format!("distintos {differ}")
 }
 
 /// Windows compone en la ventana lo que presento la GPU (con un margen: 1 % de pixeles distintos).

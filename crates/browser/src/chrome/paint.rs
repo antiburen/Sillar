@@ -75,6 +75,9 @@ fn float_over(raster: &rsm_gfx::Renderer, list: &DisplayList, from: usize, px: &
     }
 }
 
+/// Sin pintar este tiempo, una ventana presentada por GPU suelta su copia.
+pub(crate) const IDLE_COPY: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// Tras un fallo del proceso de GPU con una ventana, lo que tarda en volver a intentarse.
 const GPU_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -111,6 +114,10 @@ impl BrowserWindow {
             (View::Web, Some(page)) => sh.procs.content(page).filter(|i| (i.width, i.height) == (cw, ch)).cloned(),
             _ => None,
         };
+        // La copia soltada en reposo vuelve antes de decidir que pintar: sin ella, todo.
+        if let Some(g) = &mut self.gpu {
+            g.restore_copy();
+        }
         let has_surface = match &self.gpu {
             Some(g) => g.has_surface(self.w, self.h),
             None => self.win.has_surface(self.w, self.h),
@@ -284,6 +291,16 @@ impl BrowserWindow {
     pub fn release_covered_surface(&self) {
         if self.gpu.as_ref().is_some_and(|g| g.has_surface(self.w, self.h) && g.up_to_date()) {
             self.win.release_surface(false);
+        }
+    }
+
+    /// Tras `after` sin pintar, suelta la copia que se sube a la GPU: la memoria compartida guarda
+    /// lo mismo y de ahi vuelve al pintar, sin repintarlo todo.
+    pub fn release_idle_copy(&mut self, after: std::time::Duration) {
+        if self.last_paint.is_some_and(|t| t.elapsed() >= after)
+            && let Some(g) = &mut self.gpu
+        {
+            g.release_idle_copy();
         }
     }
 

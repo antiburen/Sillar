@@ -1261,6 +1261,34 @@ impl GpuWindow {
         (self.complete, self.behind) = (false, false);
     }
 
+    /// Con todo presentado, suelta la copia propia sin tener que pintarlo todo despues: la memoria
+    /// compartida guarda lo mismo, y de ahi la recupera [`Self::restore_copy`].
+    pub fn release_idle_copy(&mut self) {
+        if self.complete && self.shm.is_some() && self.up_to_date() {
+            self.buf = Vec::new();
+        }
+    }
+
+    /// Recupera la copia soltada en reposo ([`Self::release_idle_copy`]). Si la memoria compartida no
+    /// se puede leer, la ventana deja de estar completa y hay que pintarla entera: se llama antes de
+    /// decidir que pintar.
+    pub fn restore_copy(&mut self) {
+        if !self.complete || !self.buf.is_empty() {
+            return;
+        }
+        let mut buf = vec![0; self.width as usize * self.height as usize * 4];
+        match &self.shm {
+            Some(shm) if shm.read(0, &mut buf).is_ok() => self.buf = buf,
+            _ => self.complete = false,
+        }
+    }
+
+    /// Solo con la feature `pruebas`: la copia propia, en BGRA y filas seguidas.
+    #[cfg(feature = "pruebas")]
+    pub fn copy(&self) -> &[u8] {
+        &self.buf
+    }
+
     /// Bytes de la copia propia de la ventana.
     pub fn copy_bytes(&self) -> usize {
         self.buf.capacity()
@@ -1325,6 +1353,9 @@ impl GpuWindow {
             return Err(std::io::Error::other("proceso de GPU terminado"));
         }
         let len = width as usize * height as usize * 4;
+        if (self.width, self.height) == (width, height) {
+            self.restore_copy();
+        }
         if (self.width, self.height) == (width, height) && self.buf.len() != len {
             // La copia se solto ([`Self::release_copy`]).
             self.buf = vec![0; len];

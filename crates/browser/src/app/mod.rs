@@ -107,6 +107,9 @@ pub type GpuDecoders = [(bool, bool, Option<(u32, u32)>, Option<(u32, u32)>); 2]
 /// Estado compartido por todas las ventanas.
 pub struct Shared {
     pub(crate) counts: Counts,
+    /// Sin pintar este tiempo, una ventana suelta su copia de GPU; `None`, nunca (en el modo de
+    /// prueba, hasta que el guion lo pida: lo demas no depende de lo que tarde cada paso).
+    pub(crate) idle_copy: Option<Duration>,
     pub fonts: Arc<FontShare>,
     pub ui: Fonts,
     pub raster: rsm_gfx::Renderer,
@@ -459,6 +462,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         first_paint: None,
         waker,
         autofill: crate::autofill_ui::AutofillState::open(profile_dir.as_deref(), test),
+        idle_copy: (!test).then_some(crate::chrome::IDLE_COPY),
     };
     drop(patience);
     let mut app = App {
@@ -733,6 +737,12 @@ impl App {
         self.tick_fullscreen();
         self.tick_history_press();
         self.tick_recording();
+        // Con el mismo temporizador que todo lo demas: no hay otro que despierte al equipo.
+        if let Some(after) = self.s.idle_copy {
+            for w in &mut self.windows {
+                w.release_idle_copy(after);
+            }
+        }
         let loading = self.windows.iter().any(|w| w.tabs.iter().any(|t| t.loading));
         let soon = loading || self.recording_soon() || self.windows.iter().any(|w| w.history_press.is_some());
         if soon && self.fast_timer.is_none() {
