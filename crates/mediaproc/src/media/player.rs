@@ -738,7 +738,7 @@ impl Player {
             let mut released = None;
             while v.ready.front().is_some_and(|f| f.time <= clock) {
                 let f = v.ready.pop_front().expect("hay fotograma");
-                v.end = f.time + f.duration;
+                v.end = v.end.max(f.time + f.duration);
                 released = f.gpu_id().or(released);
             }
             if let (Some(id), VDec::Gpu(r)) = (released, &v.dec) {
@@ -765,7 +765,7 @@ impl Player {
                 },
             );
             let Some(f) = due else { return };
-            v.end = f.time + f.duration;
+            v.end = v.end.max(f.time + f.duration);
             if too_late(v, self.preview, &f, clock) {
                 self.o.control.frames_dropped(1);
                 if let (Some(id), VDec::Gpu(r)) = (f.gpu_id(), &v.dec) {
@@ -793,7 +793,7 @@ impl Player {
             return;
         }
         let Some(f) = take_due(&self.o.control, &mut v.ready, self.preview, clock, |f| (f.time, f.size()), (w, h), drop) else { return };
-        v.end = f.time + f.duration;
+        v.end = v.end.max(f.time + f.duration);
         if too_late(v, self.preview, &f, clock) {
             self.o.control.frames_dropped(1);
             return;
@@ -1107,7 +1107,10 @@ impl Player {
         Ok(true)
     }
 
-    /// Si el reloj tiene que esperar al decodificador (ver [`Lag`]).
+    /// Si el reloj tiene que esperar al decodificador (ver [`Lag`]). Solo se le espera si puede
+    /// avanzar con el reloj parado: si lo que le falta depende del reloj (sitio en la cola, que se
+    /// hace al mostrar), de la pagina (datos por anadir) o del audio, la espera no acaba nunca,
+    /// cada uno aguardando al otro.
     fn waits_for_decoder(&mut self, clock: i64) -> bool {
         let (hidden, settling) = (!self.visible, self.preview || self.seeking.is_some());
         let Some(v) = &mut self.video else { return false };
@@ -1117,13 +1120,19 @@ impl Player {
             v.lag = Lag::Catching;
             return false;
         }
-        // Con la imagen de un salto aun por poner, o nada mas que decodificar (el final, o falta
-        // por anadir), no es el decodificador quien va detras.
-        if settling || v.drained || (v.parked.is_empty() && (v.finished || v.no_data)) {
+        // Otra calidad en la GPU: se cambia cuando se ha mostrado lo que queda de la anterior. El
+        // nuevo decodificador lo alcanza despues sin parar nada.
+        if v.switch == Some(0) && v.dec.is_gpu() && !v.ready.is_empty() {
+            v.lag = Lag::Catching;
+            return false;
+        }
+        // Con la imagen de un salto aun por poner, la cola llena o nada mas que decodificar (el
+        // final, o falta por anadir), no es el decodificador quien va detras.
+        if settling || v.drained || v.ready.len() >= VIDEO_AHEAD || (v.parked.is_empty() && (v.finished || v.no_data)) {
             v.lag = Lag::Synced;
             return false;
         }
-        let decoded = v.ready.back().map_or(v.end, |f| f.time.saturating_add(f.duration));
+        let decoded = decoded_to(v.end, v.ready.iter().map(|f| (f.time, f.duration)));
         v.lag = v.lag.next(decoded, clock, v.ready.len() >= VIDEO_AHEAD - 1);
         v.lag == Lag::Waiting
     }
@@ -1420,6 +1429,12 @@ impl Lag {
             lag => lag,
         }
     }
+}
+
+/// Hasta donde hay imagen: el fotograma preparado mas adelantado (tiempo y duracion), que no es
+/// por fuerza el ultimo en llegar, o `end`, el final de lo ya publicado.
+fn decoded_to(end: i64, ready: impl Iterator<Item = (i64, i64)>) -> i64 {
+    ready.fold(end, |to, (time, duration)| to.max(time.saturating_add(duration)))
 }
 
 /// Alcanzando al reloj tras un paron (la GPU ocupada), como en Chrome lo muy atrasado no se
@@ -1854,6 +1869,8 @@ mod tests {
         hold_frames: bool,
         hold_open: bool,
         hold_drain: bool,
+        /// Sin proceso de GPU: se decodifica por software.
+        absent: bool,
         frames: Vec<remote::GpuFrame>,
         drain: Option<u32>,
         opens: u32,
@@ -1881,6 +1898,10 @@ mod tests {
         /// Imagen por software: su memoria y el instante del ultimo fotograma leido.
         video: Option<rsm_media::shared::FrameReader<Shm>>,
         soft_shown: i64,
+        /// El reproductor ya dijo que el video acabo.
+        ended: bool,
+        /// El ultimo salto que dijo haber hecho.
+        seeked: u32,
         control: Arc<Control<Arc<Shm>>>,
         cache: Arc<Cache>,
         shared: Arc<remote::Shared>,
@@ -1927,6 +1948,7 @@ mod tests {
             let (tx, rx) = wait::channel();
             let (tell, told) = mpsc::channel();
             let gpu = shared.clone();
+            let absent = fake.absent;
             let fake = Arc::new(std::sync::Mutex::new(fake));
             let state = fake.clone();
             std::thread::spawn(move || {
@@ -1982,10 +2004,10 @@ mod tests {
                 chan: mine,
                 rx,
                 pulse: Arc::default(),
-                gpu: Some(shared.clone()),
+                gpu: (!absent).then(|| shared.clone()),
             };
             let player = Some(std::thread::spawn(move || run(o)));
-            Fake { gpu: fake, ears, video: None, soft_shown: -1, control, cache, shared, tx, told, player }
+            Fake { gpu: fake, ears, video: None, soft_shown: -1, ended: false, seeked: 0, control, cache, shared, tx, told, player }
         }
 
         /// Recoge audio y avanza el reloj hasta haber oido `ticks` en total. El tope de espera
@@ -2020,10 +2042,10 @@ mod tests {
 
         /// Atiende la imagen por software, si la hay.
         fn pictures(&mut self) {
-            let layout = FrameLayout::new(320, 180).unwrap();
             while let Ok(m) = self.told.try_recv() {
                 match m {
                     FromMedia::VideoConfig { width, height, .. } => {
+                        let layout = FrameLayout::new(width, height).unwrap();
                         let (mine, theirs) = pair(layout.total_len());
                         self.video = rsm_media::shared::FrameReader::new(mine, layout);
                         self.tx.send(Cmd::Frames(theirs, width, height)).unwrap();
@@ -2034,8 +2056,61 @@ mod tests {
                         }
                     }
                     FromMedia::Error { message, .. } => panic!("{message}"),
+                    FromMedia::Ended { .. } => self.ended = true,
+                    FromMedia::Seeked { seq, .. } => self.seeked = seq,
                     _ => {}
                 }
+            }
+        }
+
+        /// Hace de navegador de un video sin sonido hasta que el reloj llega a `target` o el video
+        /// acaba: el reloj avanza un fotograma cada vuelta, no pasa del tope publicado y se para
+        /// mientras se le pida esperar. Con los datos anadidos tiene que llegar; el tope de espera
+        /// solo corta un video parado para siempre.
+        fn play_until(&mut self, target: i64, what: &str) {
+            let until = Instant::now() + Duration::from_secs(120);
+            while !self.ended && self.control.clock() < target {
+                self.pictures();
+                let wait = self.control.media_flags() & MEDIA_STARVING != 0;
+                let mut clock = self.control.clock();
+                if !wait {
+                    let next = (clock + FRAME).min(target);
+                    clock = self.control.video_limit().map_or(next, |l| next.min(l.max(clock)));
+                }
+                self.control.set_clock(clock, !wait);
+                assert!(
+                    Instant::now() < until,
+                    "{what}: parado en {} ms de {} (esperando: {wait}), se ve {} y {}",
+                    clock / 10_000,
+                    target / 10_000,
+                    self.gpu.lock().unwrap().shown / 10_000,
+                    self.soft_shown / 10_000
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// Hasta que la primera imagen esta puesta, con el reloj parado.
+        fn first_picture(&mut self) {
+            let until = Instant::now() + Duration::from_secs(120);
+            while self.soft_shown < 0 && self.gpu.lock().unwrap().opens == 0 || self.control.video_frames().0 == 0 {
+                self.pictures();
+                assert!(Instant::now() < until, "sin primera imagen");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// Entrega lo que la GPU de mentira tenia retenido.
+        fn release(&self) {
+            let (frames, drain) = {
+                let mut g = self.gpu.lock().unwrap();
+                (std::mem::take(&mut g.frames), g.drain.take())
+            };
+            for frame in frames {
+                self.shared.frame(frame);
+            }
+            if let Some(generation) = drain {
+                self.shared.drained(generation);
             }
         }
 
@@ -2078,6 +2153,234 @@ mod tests {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// Media Source con H.264 de verdad y sin sonido, ya terminado: un tramo por cada `(ancho,
+    /// alto, fotogramas)`, uno detras de otro y cada uno con su segmento de inicializacion (como
+    /// al cambiar de calidad).
+    fn switching_store(name: &str, parts: &[(u32, u32, u32)]) -> Arc<Store> {
+        let store = Arc::new(Store::default());
+        append_parts(&store, name, parts, 0);
+        store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+        store
+    }
+
+    /// Anade a `store` los tramos de [`switching_store`], desde `from`.
+    fn append_parts(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut from: i64) {
+        use rsm_media::fmp4::{Codec, Item, Parser};
+        use rsm_protocol::{MseFrame, MseOp, MseTrack};
+        for (n, &(w, h, count)) in parts.iter().enumerate() {
+            let dir = std::env::temp_dir().join(format!("rsm-mediaproc-{}-{name}-{n}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("clip.mp4");
+            let mut out = rsm_sys::media::MediaWriter::create_fragmented(&path).unwrap();
+            let v = out.add_h264(w, h, 30, 500_000).unwrap();
+            let (w, h) = (w as usize, h as usize);
+            for f in 0..count {
+                let mut picture = vec![128u8; w * h * 3 / 2];
+                picture[..w * h].fill(60 + (f % 30) as u8 * 5);
+                out.write(v, &picture, i64::from(f) * FRAME, FRAME).unwrap();
+            }
+            out.finish().unwrap();
+            let mut parser = Parser::default();
+            parser.push(&std::fs::read(&path).unwrap());
+            let _ = std::fs::remove_dir_all(&dir);
+            let mut init = None;
+            while let Some(item) = parser.next(init.as_ref()).unwrap() {
+                match item {
+                    Item::Init(i) => {
+                        let Codec::Avc { config, width, height, par } = &i.tracks[0].codec else { panic!("{:?}", i.tracks[0].codec) };
+                        let track = MseTrack {
+                            id: 1,
+                            video: true,
+                            codec: rsm_protocol::MSE_CODEC_H264,
+                            a: *width,
+                            b: *height,
+                            config: rsm_protocol::Bytes(config.clone()),
+                            par_h: par.0,
+                            par_v: par.1,
+                        };
+                        store.apply(MseOp::Tracks { tracks: vec![track] }).unwrap();
+                        init = Some(i);
+                    }
+                    Item::Media { frames, data } => {
+                        let scale = i64::from(init.as_ref().unwrap().tracks[0].timescale);
+                        let ticks = |t: i64| t * TICKS_PER_SECOND / scale;
+                        let mut bytes = Vec::new();
+                        let list = frames
+                            .iter()
+                            .map(|f| {
+                                bytes.extend_from_slice(&data[f.offset..f.offset + f.size]);
+                                let (pts, dts) = (from + ticks(f.pts), from + ticks(f.dts));
+                                MseFrame { pts, dts, duration: ticks(f.duration), size: f.size as u32, key: f.key, discard: 0 }
+                            })
+                            .collect();
+                        store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(bytes) }).unwrap();
+                        store.apply(MseOp::Frames { track: 1, frames: list }).unwrap();
+                    }
+                }
+            }
+            from += i64::from(count) * FRAME;
+        }
+    }
+
+    /// El paron visto en el navegador sin GPU: la cola llena con los tres ultimos fotogramas de una
+    /// calidad y el primero de la siguiente, que Media Foundation devuelve con tiempo 0. Tomando
+    /// el ultimo en llegar como hasta donde hay imagen, el reloj esperaba para siempre.
+    #[test]
+    fn a_frame_without_its_time_at_the_end_of_a_full_queue_does_not_stop_the_clock() {
+        let store = switching_store("sin-tiempo", &[(320, 180, 60), (640, 360, 60)]);
+        let fake = FakeGpu { absent: true, ..FakeGpu::default() };
+        let mut f = Fake::start_gpu(Vec::new(), Some(store), 0, false, fake);
+        f.first_picture();
+        // Justo antes de los tres ultimos fotogramas de la primera calidad.
+        f.control.set_clock(FRAME * 57 - FRAME / 4, false);
+        // Con el reloj quieto hasta que entra el primero de la segunda calidad y el reproductor
+        // ha dicho (una vuelta mas) si hay que esperarle.
+        f.wait_decoded(61);
+        let turns = f.control.stats()[0];
+        while f.control.stats()[0].wrapping_sub(turns) < 3 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        f.play_until(FRAME * 120, "sin tiempo");
+    }
+
+    /// Cambio de calidad en la GPU con el reloj parado esperando al decodificador y uno o dos
+    /// fotogramas de la calidad anterior aun por mostrar: el cambio espera a que se muestren, asi
+    /// que el reloj no puede esperar al cambio.
+    #[test]
+    fn a_gpu_quality_switch_with_pictures_to_show_does_not_stop_the_clock() {
+        for old in [32, 33] {
+            let store = switching_store(&format!("cambio-gpu-{old}"), &[(320, 180, old), (640, 360, 30)]);
+            let fake = FakeGpu { hold_frames: true, ..FakeGpu::default() };
+            let mut f = Fake::start_gpu(Vec::new(), Some(store), FRAME * 30, false, fake);
+            // La GPU entrega la primera imagen y se atrasa: el reloj, ya en el segundo 1, la espera.
+            let until = Instant::now() + Duration::from_secs(120);
+            while f.gpu.lock().unwrap().frames.is_empty() {
+                assert!(Instant::now() < until, "la GPU no recibe nada");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let first = f.gpu.lock().unwrap().frames.remove(0);
+            f.shared.frame(first);
+            while f.control.media_flags() & MEDIA_STARVING == 0 {
+                assert!(Instant::now() < until, "el reloj no espera al decodificador");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            f.gpu.lock().unwrap().hold_frames = false;
+            f.release();
+            // Hasta el final: el reloj no se queda parado en el cambio.
+            f.play_until(i64::MAX, "cambio en la GPU");
+            assert!(f.gpu.lock().unwrap().shown >= FRAME * i64::from(old), "se ve la segunda calidad");
+        }
+    }
+
+    /// Lo que hay de imagen lo dice el fotograma preparado mas adelantado, no el ultimo en llegar.
+    #[test]
+    fn the_picture_reaches_as_far_as_the_furthest_frame() {
+        let queued = [(57, 1), (58, 1), (59, 1), (0, 1)];
+        assert_eq!(decoded_to(57, queued.into_iter()), 60);
+        assert_eq!(decoded_to(61, queued.into_iter()), 61);
+        assert_eq!(decoded_to(5, std::iter::empty()), 5);
+    }
+
+    /// Secuencias al azar (anadir otra calidad, atrasar el decodificador, saltar, ocultar, ocupar
+    /// la GPU y el vaciado) con GPU y sin ella: tras cada paso, con datos por delante el reloj
+    /// acaba avanzando, y al final el video acaba.
+    #[test]
+    fn whatever_happens_the_clock_goes_on_while_there_is_data() {
+        const PARTS: [(u32, u32, u32); 6] = [(320, 180, 34), (640, 360, 20), (320, 180, 8), (640, 360, 33), (320, 180, 5), (640, 360, 40)];
+        for seed in 1..=12u64 {
+            let absent = seed % 2 == 0;
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut roll = |n: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % n
+            };
+            let name = format!("azar-{seed}");
+            let store = Arc::new(Store::default());
+            append_parts(&store, &name, &PARTS[..1], 0);
+            let fake = FakeGpu { absent, ..FakeGpu::default() };
+            let mut f = Fake::start_gpu(Vec::new(), Some(store.clone()), 0, false, fake);
+            f.first_picture();
+            let (mut added, mut end, mut seeks) = (1, FRAME * i64::from(PARTS[0].2), 0);
+            // Donde empieza cada calidad anadida.
+            let mut joins = vec![end];
+            let mut done = Vec::new();
+            for step in 0..24 {
+                let what = roll(6);
+                done.push(what);
+                match what {
+                    0 if added < PARTS.len() => {
+                        append_parts(&store, &format!("{name}-{added}"), &PARTS[added..=added], end);
+                        end += FRAME * i64::from(PARTS[added].2);
+                        joins.push(end);
+                        added += 1;
+                        if added == PARTS.len() {
+                            store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+                        }
+                    }
+                    // El reloj se va por delante del decodificador, a menudo hasta justo antes de
+                    // un cambio de calidad.
+                    1 | 2 => {
+                        let join = joins[roll(joins.len() as u64) as usize];
+                        let to = (join - FRAME * roll(8) as i64 - FRAME / 4).min(end);
+                        if to > f.control.clock() {
+                            f.control.set_clock(to, false);
+                        }
+                    }
+                    3 => {
+                        let to = FRAME * roll((end / FRAME) as u64) as i64;
+                        {
+                            let mut g = f.gpu.lock().unwrap();
+                            (g.hold_frames, g.hold_drain) = (false, false);
+                        }
+                        f.release();
+                        seeks += 1;
+                        f.ended = false;
+                        f.control.set_clock(to, false);
+                        f.tx.send(Cmd::Seek(to, seeks)).unwrap();
+                        let until = Instant::now() + Duration::from_secs(120);
+                        while f.seeked != seeks {
+                            f.pictures();
+                            assert!(Instant::now() < until, "semilla {seed}, paso {step} {done:?}: el salto no acaba");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                    4 => {
+                        f.tx.send(Cmd::Visible(false)).unwrap();
+                        std::thread::sleep(Duration::from_millis(roll(20)));
+                        f.tx.send(Cmd::Visible(true)).unwrap();
+                    }
+                    _ => {
+                        let mut g = f.gpu.lock().unwrap();
+                        g.hold_frames = roll(2) == 0;
+                        g.hold_drain = roll(2) == 0;
+                        drop(g);
+                        for _ in 0..roll(40) {
+                            f.pictures();
+                            let wait = f.control.media_flags() & MEDIA_STARVING != 0;
+                            let clock = f.control.clock();
+                            f.control.set_clock(if wait { clock } else { (clock + FRAME).min(end).max(clock) }, !wait);
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                }
+                {
+                    let mut g = f.gpu.lock().unwrap();
+                    (g.hold_frames, g.hold_drain) = (false, false);
+                }
+                f.release();
+                let target = (f.control.clock() + FRAME * 6).min(end);
+                f.play_until(target, &format!("semilla {seed}, paso {step} {done:?}"));
+            }
+            if added < PARTS.len() {
+                append_parts(&store, &format!("{name}-resto"), &PARTS[added..], end);
+                store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+            }
+            f.play_until(i64::MAX, &format!("semilla {seed}, al final {done:?}"));
         }
     }
 
