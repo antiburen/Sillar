@@ -95,6 +95,42 @@ addEventListener('fetch', e => {
   } else if (name === 'senal') e.respondWith(self.gone.then(t => new Response(t)));
 });";
 
+const REFERENTE: &str = "<script>run(async () => {
+  await sw().register('/sw/referente.js');
+  if (!sw().controller) await new Promise(r => sw().addEventListener('controllerchange', r));
+  const get = (u, init) => fetch(u, init).then(async r => (await r.text()).split(location.origin).join(''), e => e.name);
+  const out = [];
+  out.push(await get('api/referente', { referrer: '' }));
+  out.push(await get('api/referente?pasa', { referrer: '' }));
+  out.push(await get('api/referente?pasa', { referrer: '/sw/otra' }));
+  out.push(await get('api/referente?nuevo', { referrer: '/sw/otra' }));
+  out.push(await get('api/mira', { referrer: '/sw/otra', integrity: 'md5-nada' }));
+  out.push(await get('api/mira', { referrer: '', integrity: 'sha256-AAAA' }));
+  return out.join('|');
+});</script>";
+
+/// `?pasa` sale tal cual por el hilo, `?nuevo` como peticion suya sin referente, y `mira` dice lo
+/// que el hilo ve.
+const SW_REFERENTE: &str = "
+addEventListener('activate', e => e.waitUntil(clients.claim()));
+addEventListener('fetch', e => {
+  const u = e.request.url;
+  if (u.endsWith('?pasa')) e.respondWith(fetch(e.request));
+  else if (u.endsWith('?nuevo')) e.respondWith(fetch(u, { referrer: '' }));
+  else if (u.endsWith('mira')) e.respondWith(new Response(e.request.referrer + ' ' + e.request.integrity));
+});";
+
+/// El referente y el `integrity` de un `fetch` controlado por un service worker: lo que sale a la
+/// red, lo que el hilo ve y lo que la pagina admite de lo que le da.
+#[test]
+fn a_worker_keeps_the_referrer_and_sees_the_integrity_of_a_request() {
+    let (port, _) = server();
+    let mut t = Tabs::on();
+    let got = t.result(&net(false), &format!("http://127.0.0.1:{port}/sw/referente"));
+    assert_eq!(got, "[]|[]|[/sw/otra]|[]|/sw/otra md5-nada|TypeError");
+    t.clean();
+}
+
 const FOTO: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='7' height='5'/>";
 
 const OPACAS: &str = "<script>run(async () => {
@@ -1256,7 +1292,8 @@ fn server() -> (u16, Arc<Mutex<Served>>) {
                 }
                 let (status, kind, extra, body) = route(path, &state);
                 let cookie = req.lines().find_map(|l| l.split_once(": ").filter(|h| h.0.eq_ignore_ascii_case("cookie"))).map_or("", |h| h.1);
-                let body = body.replace("PORT", &port.to_string()).replace("@COOKIE@", cookie);
+                let referer = req.lines().find_map(|l| l.split_once(": ").filter(|h| h.0.eq_ignore_ascii_case("referer"))).map_or("", |h| h.1);
+                let body = body.replace("PORT", &port.to_string()).replace("@COOKIE@", cookie).replace("@REFERER@", referer);
                 let extra = extra.replace("PORT", &port.to_string());
                 let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                 let _ = s.write_all(head.as_bytes());
@@ -1271,6 +1308,9 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
     let page = |body: &str| ("200 OK", "text/html; charset=utf-8", "", format!("{HELPERS}{body}"));
     let js = |body: &str| ("200 OK", "text/javascript", "", body.to_string());
     match path {
+        "/sw/referente" => page(REFERENTE),
+        "/sw/referente.js" => js(SW_REFERENTE),
+        "/sw/api/referente" | "/sw/api/referente?pasa" | "/sw/api/referente?nuevo" => ("200 OK", "text/plain", "", "[@REFERER@]".to_string()),
         "/sw/ciclo" => page(CICLO),
         "/sw/actualiza" => page(ACTUALIZA),
         "/sw/renueva" => page(RENUEVA),
@@ -2752,6 +2792,8 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             cache: CacheMode::NoStore,
             redirect: RedirectMode::Follow,
             referrer_policy: ReferrerPolicy::Default,
+            referrer: None,
+            integrity: String::new(),
             keepalive: false,
             csp_src: Vec::new(),
             worker: 0,
@@ -2780,6 +2822,8 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             cache: CacheMode::NoStore,
             redirect: RedirectMode::Manual,
             referrer_policy: ReferrerPolicy::Default,
+            referrer: None,
+            integrity: String::new(),
             keepalive: false,
             csp_src: Vec::new(),
             // El contexto del hilo: de otro, una pagina oculta no pide nada.
@@ -2975,6 +3019,8 @@ fn hostile_sockets(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<
             cache: CacheMode::NoStore,
             redirect: RedirectMode::Follow,
             referrer_policy: ReferrerPolicy::Default,
+            referrer: None,
+            integrity: String::new(),
             keepalive: false,
             csp_src: Vec::new(),
             worker,

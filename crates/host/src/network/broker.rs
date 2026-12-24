@@ -248,6 +248,24 @@ pub fn build_request(
     Ok(req)
 }
 
+/// Lo que un script dice de su peticion, sobre la que da [`build_request`]: su referente y su
+/// `integrity`. El referente solo puede quitar (vacio) o nombrar una direccion del origen del
+/// documento: cualquier otra cosa se descarta y sale el del documento.
+pub fn script_request(req: &mut Request, doc: &DocContext, referrer: Option<&str>, integrity: String) {
+    match referrer {
+        Some("") => req.referrer = None,
+        Some(given) => {
+            if let Ok(u) = Url::parse(given)
+                && doc.origin.same_origin(&u.origin())
+            {
+                req.referrer = Some(u);
+            }
+        }
+        None => {}
+    }
+    req.integrity = integrity;
+}
+
 /// Metodo, tipo y cuerpo de una navegacion pedida por un renderer (un enlace o el envio de un
 /// formulario). Solo GET y POST; en POST, solo los tres tipos de los formularios
 /// (`application/x-www-form-urlencoded`, `text/plain` y `multipart/form-data` con su `boundary`).
@@ -889,6 +907,27 @@ mod tests {
             let url = Url::parse("https://a.example/x").unwrap();
             let head = rsm_net::ResponseHead::supplied(url, None, 200, String::new(), rsm_net::Headers::new(), ty);
             assert_eq!(filter_head(&head).0.kind, kind);
+        }
+    }
+
+    /// Un renderer no elige el referente: solo quitarlo o nombrar una direccion de su origen.
+    #[test]
+    fn script_referrer_is_never_another_origins() {
+        let d = doc();
+        let base = Url::parse(d.url.as_str()).unwrap();
+        let own = base.join("/otra").unwrap();
+        for (given, want) in [
+            (None, Some(d.url.clone())),
+            (Some(""), None),
+            (Some(own.as_str()), Some(own.clone())),
+            (Some("https://otra.invalid/x"), Some(d.url.clone())),
+            (Some("about:client"), Some(d.url.clone())),
+            (Some("no es una url"), Some(d.url.clone())),
+        ] {
+            let mut r = Request::subresource(base.clone(), &d.url, Destination::Empty, d.top_site.clone());
+            r.referrer = Some(d.url.clone());
+            script_request(&mut r, &d, given, "sha256-x".into());
+            assert_eq!((r.referrer, r.integrity.as_str()), (want, "sha256-x"), "{given:?}");
         }
     }
 

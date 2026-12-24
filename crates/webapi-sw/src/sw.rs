@@ -454,7 +454,7 @@ fn fetch_event(cx: &Cx, rt: &mut Runtime, l: &[Item]) -> Res<Value> {
         redirect: at(parts, 8),
         referrer: at(parts, 9),
         referrer_policy: at(parts, 10),
-        integrity: String::new(),
+        integrity: at(parts, 11),
         keepalive: false,
         priority: Default::default(),
         used: false,

@@ -400,6 +400,8 @@ fn hostile_main() -> ! {
             cache: CacheMode::Default,
             redirect: RedirectMode::Follow,
             referrer_policy: ReferrerPolicy::Default,
+            referrer: None,
+            integrity: String::new(),
             keepalive: false,
             csp_src: Vec::new(),
             worker: 0,

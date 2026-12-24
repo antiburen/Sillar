@@ -604,7 +604,7 @@ fn load(cx: &Cx, rt: &mut Runtime, tv: Value, t: u64, media: NodeId) -> Res<()> 
             credentials: if cors.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("use-credentials")) { "include".into() } else { "same-origin".into() },
             cache: "default".into(),
             redirect: "follow".into(),
-            referrer_policy: String::new(),
+            referrer: Default::default(),
             integrity: String::new(),
             keepalive: false,
             destination: Destination::Empty,

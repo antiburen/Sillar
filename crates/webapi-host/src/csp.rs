@@ -8,6 +8,20 @@
 use crate::host::{DigestAlgorithm, Host};
 use rsm_url::Url;
 
+/// Subresource Integrity (atributo u opcion `integrity`): si lo que `digest` resume cumple
+/// `list`. Cuenta solo el algoritmo mas fuerte de los declarados; sin ninguno conocido no hay
+/// nada que comprobar.
+pub fn integrity_matches(list: &str, mut digest: impl FnMut(DigestAlgorithm) -> Option<Vec<u8>>) -> bool {
+    for (prefix, alg) in [("sha512-", DigestAlgorithm::Sha512), ("sha384-", DigestAlgorithm::Sha384), ("sha256-", DigestAlgorithm::Sha256)] {
+        let declared = list.split_ascii_whitespace().filter_map(|t| t.strip_prefix(prefix));
+        let want: Vec<Vec<u8>> = declared.filter_map(|t| rsm_url::data::base64(t.split('?').next()?.as_bytes())).collect();
+        if !want.is_empty() {
+            return digest(alg).is_some_and(|d| want.contains(&d));
+        }
+    }
+    true
+}
+
 /// Que se hace con lo que una politica niega.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Disposition {

@@ -10,7 +10,7 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::data::{self, BlobData, FdValue};
 use crate::events;
 use crate::exc::dom_err;
-use crate::host::{Destination, FetchRequest, Priority, RequestId, ResponseHead};
+use crate::host::{Destination, FetchRequest, Priority, Referrer, RequestId, ResponseHead};
 use crate::limits::MAX_BLOB_BYTES;
 use crate::net::*;
 use crate::obj::ObjData;
@@ -243,7 +243,9 @@ fn consume(cx: &Cx, rt: &mut Runtime, this: Value, how: u8) -> HostResult {
         let e = cx.type_error(rt, "Failed to execute: body stream already read");
         return data::resolved(cx, rt, Err(e));
     }
-    mark_used(cx, d);
+    if !matches!(body, Body::None) {
+        mark_used(cx, d);
+    }
     if let Some((s, _)) = taken {
         // Se lee el flujo entero; el resultado sale como el de una respuesta con esos bytes.
         if how == BOXED {
@@ -372,6 +374,19 @@ const INIT_MEMBERS: [&str; 15] = [
     "window",
 ];
 
+/// El `referrer` de un `init`: ninguno (vacio), la URL si es del origen de quien pide, y si no
+/// (o `about:client`), el de quien pide.
+fn init_referrer(cx: &Cx, rt: &mut Runtime, given: &str) -> Res<String> {
+    if given.is_empty() {
+        return Ok(String::new());
+    }
+    let Some(u) = crate::page::resolve_utf8(cx, given) else {
+        return Err(cx.type_error(rt, &format!("Failed to construct 'Request': Referrer '{given}' is not a valid URL.")));
+    };
+    let own = u.origin().same_origin(&cx.page.borrow().origin());
+    Ok(if own { u.as_str().to_string() } else { "about:client".into() })
+}
+
 fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info: Option<&CallInfo>) -> HostResult {
     let mut req = RequestData {
         url: String::new(),
@@ -433,11 +448,15 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
         req.url = u.without_fragment().as_str().to_string();
     }
     if init.is_object() {
-        // Con algo en `init`, el referente y su politica no pasan de la original.
+        // Con algo en `init`, el referente y su politica no pasan de la original, y la peticion
+        // de una navegacion deja de serlo.
         for k in INIT_MEMBERS {
             if !dict_get(cx, rt, init, k)?.is_undefined() {
                 req.referrer = "about:client".into();
                 req.referrer_policy.clear();
+                if req.mode == "navigate" {
+                    req.mode = "same-origin".into();
+                }
                 break;
             }
         }
@@ -475,7 +494,7 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
             }
         }
         if let Some(r) = dict_str(cx, rt, init, "referrer")? {
-            req.referrer = if r.is_empty() { "no-referrer".into() } else { r };
+            req.referrer = init_referrer(cx, rt, &r)?;
         }
         req.keepalive = dict_bool(cx, rt, init, "keepalive", req.keepalive)?;
         if let Some(v) = dict_str(cx, rt, init, "priority")? {
@@ -694,7 +713,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
         return Ok(p);
     }
     let Some(d) = request_of(cx, rt, req) else { return Ok(p) };
-    let (url, method, mode, credentials, cache, redirect, rp, integrity, keepalive, priority, body) = match cx.s.borrow_mut().objs.get_mut(d) {
+    let (url, method, mode, credentials, cache, redirect, referrer, rp, integrity, keepalive, priority, body) = match cx.s.borrow_mut().objs.get_mut(d) {
         Some(ObjData::Request(r)) => {
             r.used = !matches!(r.body, Body::None);
             (
@@ -704,6 +723,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
                 r.credentials.clone(),
                 r.cache.clone(),
                 r.redirect.clone(),
+                r.referrer.clone(),
                 r.referrer_policy.clone(),
                 r.integrity.clone(),
                 r.keepalive,
@@ -741,7 +761,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
     if matches!(u.scheme(), "data" | "blob") {
         let r = local_response(cx, rt, &u)?;
         match r {
-            Some((bytes, mime)) if method == "GET" => {
+            Some((bytes, mime)) if method == "GET" && rsm_webapi_host::csp::integrity_matches(&integrity, |alg| cx.host().digest(alg, &bytes)) => {
                 let h = HeadersData { list: vec![("content-type".into(), mime)], guard: Guard::Immutable };
                 let resp = new_response(
                     cx,
@@ -805,7 +825,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
         credentials,
         cache,
         redirect,
-        referrer_policy: rp,
+        referrer: Referrer { source: (referrer != "about:client").then_some(referrer), policy: rp },
         integrity,
         keepalive,
         destination: Destination::Empty,
@@ -1397,7 +1417,7 @@ fn xhr_send_sync(
             credentials: if creds { "include".into() } else { "same-origin".into() },
             cache: "default".into(),
             redirect: "follow".into(),
-            referrer_policy: String::new(),
+            referrer: Default::default(),
             integrity: String::new(),
             keepalive: false,
             destination: Destination::Empty,
@@ -1566,7 +1586,7 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             credentials: if creds { "include".into() } else { "same-origin".into() },
             cache: "default".into(),
             redirect: "follow".into(),
-            referrer_policy: String::new(),
+            referrer: Default::default(),
             integrity: String::new(),
             keepalive: false,
             destination: Destination::Empty,
@@ -2320,7 +2340,7 @@ pub fn send_beacon(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
         credentials: "include".into(),
         cache: "default".into(),
         redirect: "follow".into(),
-        referrer_policy: String::new(),
+        referrer: Default::default(),
         integrity: String::new(),
         keepalive: true,
         destination: Destination::Empty,

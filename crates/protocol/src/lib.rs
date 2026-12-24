@@ -61,6 +61,8 @@ pub mod limits {
     pub const MAX_FONT_BYTES: u64 = 256 << 20;
     pub const MAX_URL: usize = 2 << 20;
     pub const MAX_TITLE: usize = 4096;
+    /// Campo `integrity` de una peticion que viaja al navegador.
+    pub const MAX_INTEGRITY: usize = 4096;
     pub const MAX_HEADERS: usize = 128;
     /// Marcas de [`crate::ResourceTiming`].
     pub const TIMING_MARKS: usize = 11;

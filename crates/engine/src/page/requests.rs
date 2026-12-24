@@ -41,6 +41,8 @@ impl Doc {
             paced: false,
             priority: Priority::Auto,
             progress: false,
+            referrer: None,
+            integrity: String::new(),
         }
     }
 
@@ -151,6 +153,7 @@ impl Doc {
                 && req.method == "GET"
                 && req.body.is_none()
                 && req.headers.is_empty()
+                && req.referrer.is_none()
         };
         let Some(i) = self.preloads.iter().position(same) else { return Err(what) };
         let p = self.preloads.swap_remove(i);
@@ -634,21 +637,20 @@ impl Doc {
     }
 
     /// Comprueba el atributo `integrity` de una hoja o de un script.
-    fn integrity(&self, host: &mut dyn Host, integrity: Option<&str>, bytes: &[u8], head: &ResponseHead) -> bool {
+    pub(crate) fn integrity(&self, host: &mut dyn Host, integrity: Option<&str>, bytes: &[u8], head: &ResponseHead) -> bool {
         let Some(list) = integrity.filter(|i| !trim(i).is_empty()) else { return true };
-        if head.opaque {
+        if head.opaque || head.opaque_redirect {
             return false;
         }
-        // Solo cuenta el algoritmo mas fuerte de los declarados.
-        for (prefix, alg) in [("sha512-", HashAlg::Sha512), ("sha384-", HashAlg::Sha384), ("sha256-", HashAlg::Sha256)] {
-            let want: Vec<Vec<u8>> =
-                list.split_ascii_whitespace().filter_map(|t| t.strip_prefix(prefix)).filter_map(|t| util::base64(t.split('?').next()?.as_bytes())).collect();
-            if !want.is_empty() {
-                return host.digest(alg, bytes).is_some_and(|d| want.contains(&d));
-            }
-        }
-        // Ningun algoritmo conocido: no hay nada que comprobar.
-        true
+        rsm_webapi::integrity_matches(list, |alg| {
+            let alg = match alg {
+                rsm_webapi::DigestAlgorithm::Sha256 => HashAlg::Sha256,
+                rsm_webapi::DigestAlgorithm::Sha384 => HashAlg::Sha384,
+                rsm_webapi::DigestAlgorithm::Sha512 => HashAlg::Sha512,
+                _ => return None,
+            };
+            host.digest(alg, bytes)
+        })
     }
 
     /// Lanza lo que la vista quiere cargar: imagenes y fuentes.

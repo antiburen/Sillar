@@ -329,7 +329,7 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
         credentials: if cors.as_deref().is_none_or(|c| c.eq_ignore_ascii_case("use-credentials")) { "include".into() } else { "same-origin".into() },
         cache: "default".into(),
         redirect: "follow".into(),
-        referrer_policy: crate::domcore::get_attr(&cx.doc(), n, "referrerpolicy").unwrap_or_default(),
+        referrer: crate::domcore::get_attr(&cx.doc(), n, "referrerpolicy").unwrap_or_default().into(),
         integrity: crate::domcore::get_attr(&cx.doc(), n, "integrity").unwrap_or_default(),
         keepalive: false,
         destination: Destination::Script,

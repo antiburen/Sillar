@@ -1163,6 +1163,7 @@ impl Doc {
         // Las URL `blob:` son de la propia pagina: se sirven aqui.
         if r.url.starts_with("blob:") {
             let blob = self.dom.script().and_then(|s| s.window.resolve_blob_url(&r.url));
+            let blob = blob.filter(|(_, bytes)| self.integrity(host, Some(&r.integrity), bytes, &Default::default()));
             self.js(move |w| match blob {
                 Some((mime, bytes)) => {
                     let head = w::ResponseHead {

@@ -498,7 +498,7 @@ pub struct FetchRequest {
     pub cache: String,
     /// `follow`, `error` o `manual`.
     pub redirect: String,
-    pub referrer_policy: String,
+    pub referrer: Referrer,
     pub integrity: String,
     pub keepalive: bool,
     pub destination: Destination,
@@ -513,6 +513,21 @@ pub struct FetchRequest {
     pub progress: bool,
     /// Archivos elegidos que van dentro del cuerpo.
     pub files: Vec<FileSpan>,
+}
+
+/// Lo que una peticion dice de su referente. El integrador no se fia de `source`.
+#[derive(Clone, Debug, Default)]
+pub struct Referrer {
+    /// `None`: el del documento que pide. Vacia: ninguno. Si no, una URL de su origen.
+    pub source: Option<String>,
+    /// `referrerPolicy`; vacia, la del documento.
+    pub policy: String,
+}
+
+impl From<String> for Referrer {
+    fn from(policy: String) -> Referrer {
+        Referrer { source: None, policy }
+    }
 }
 
 /// `new SharedWorker` de un documento. El navegador decide a que worker lo conecta.

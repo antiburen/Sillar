@@ -247,5 +247,4 @@ Limites conocidos:
   estudio uno de 10 s: con un servidor lento, un `fetch` del hilo con un `Request` nuevo acabaria en un `GET`
   repetido, algo que ninguna web espera.
 - Una `opaqueredirect` sacada de Cache Storage no tiene la `Location` guardada: va a la red.
-- `request.integrity` llega vacio al service worker (el documento comprueba la integridad igual).
 - Los tiempos de recurso de una peticion que el service worker deja ir a la red no cuentan lo que estuvo en el.

@@ -667,6 +667,12 @@ fn fetch_request(r: e::FetchRequest) -> FetchRequest {
         e::Credentials::Include => p::Credentials::Include,
     };
     req.referrer_policy = referrer(r.referrer_policy);
+    // Lo que no cabe en el mensaje: sin referente, y sin `integrity` para el service worker (la
+    // comprobacion es del motor, que la tiene entera).
+    req.referrer = r.referrer.map(|u| if u.len() <= p::limits::MAX_URL { u } else { String::new() });
+    if r.integrity.len() <= p::limits::MAX_INTEGRITY {
+        req.integrity = r.integrity;
+    }
     req.worker = r.worker;
     req
 }

@@ -398,7 +398,7 @@ fn fetch_entry(cx: &Cx, url: &Url, json: bool, options: Rc<Options>, integrity: 
         .into(),
         cache: "default".into(),
         redirect: "follow".into(),
-        referrer_policy: options.referrer_policy.clone(),
+        referrer: options.referrer_policy.clone().into(),
         integrity,
         keepalive: false,
         destination: dest,

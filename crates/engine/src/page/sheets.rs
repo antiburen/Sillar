@@ -214,6 +214,7 @@ impl Doc {
             }
             let slot = self.slot(Some(n), Some(url.as_str().to_string()), media.clone());
             self.view.slots[slot].blocking = blocking;
+            let asked = integrity.clone().unwrap_or_default();
             let id = self.new_loading(Loading {
                 slot: Some(slot),
                 parent: None,
@@ -226,7 +227,7 @@ impl Doc {
                 nonce,
             });
             let req = self.request(url.as_str(), Destination::Style, cors.as_deref(), policy.as_deref());
-            self.start(host, req, Fetch::Sheet(id));
+            self.start(host, FetchRequest { integrity: asked, ..req }, Fetch::Sheet(id));
         } else if icon && self.icon.is_none() {
             self.icon = Some(n);
             let req = self.request(url.as_str(), Destination::Image, cors.as_deref(), policy.as_deref());

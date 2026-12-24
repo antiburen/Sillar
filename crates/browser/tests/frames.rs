@@ -2642,6 +2642,8 @@ fn hostile_main() -> ! {
                     cache: rsm_protocol::CacheMode::NoStore,
                     redirect: rsm_protocol::RedirectMode::Follow,
                     referrer_policy: ReferrerPolicy::Default,
+                    referrer: None,
+                    integrity: String::new(),
                     keepalive: false,
                     csp_src: Vec::new(),
                     worker: 0,
@@ -5167,6 +5169,8 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
         cache: rsm_protocol::CacheMode::NoStore,
         redirect: rsm_protocol::RedirectMode::Follow,
         referrer_policy: ReferrerPolicy::Default,
+        referrer: None,
+        integrity: String::new(),
         keepalive: false,
         csp_src: Vec::new(),
         worker: 0,
@@ -7271,4 +7275,82 @@ fn navigations_from_a_framed_document_follow_its_referrer_policy() {
     assert_eq!(referrer("/por-formulario?x=1"), whole);
     assert_eq!(referrer("/por-open"), None);
     assert_eq!(referrer("/por-nombre"), whole);
+}
+
+/// El `referrer` y el `integrity` que pide un script, desde el documento y desde un worker: lo que
+/// llega de verdad al servidor, y lo que no llega a la pagina.
+#[test]
+fn script_requests_carry_their_referrer_and_keep_their_integrity() {
+    const HOLA: &str = "sha256-siHZ27CDp/M0KNfCo8MZiuklYU1wIQ4ocWzKp81N23k=";
+    const MALO: &str = "sha256-AAAA";
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page_with("/abierto", "Access-Control-Allow-Origin: *\r\n", "hola");
+    a.page_with("/dato", "Content-Type: text/plain\r\n", "hola");
+    a.page_with("/redir", "Location: /dato\r\n", "");
+    a.page_with("/salta", "Location: /r/tras\r\nReferrer-Policy: unsafe-url\r\n", "");
+    let worker = "const no = p => p.then(() => 'paso', e => e.name);
+        (async () => {
+          await fetch('/w/def'); await fetch('/w/nada', { referrer: '' }); await fetch('/w/otra', { referrer: '/otra' });
+          const net = await no(fetch('/dato', { integrity: 'MALO' }));
+          postMessage(net + ' ' + await no(fetch('data:,hola', { integrity: 'MALO' })));
+        })();";
+    a.page_with("/w.js", "Content-Type: text/javascript\r\n", &worker.replace("MALO", MALO));
+    let page = "<!DOCTYPE html><title>:</title><body><script>
+        onload = async () => {
+          const log = [], other = 'OTHER', good = 'HOLA', bad = 'MALO';
+          const t = p => p.then(r => r.type === 'opaque' ? 'opaca' : r.text(), e => e.name);
+          try {
+            await fetch('/r/def');
+            await fetch('/r/nada', { referrer: '' });
+            await fetch('/salta', { referrer: '' });
+            await fetch('/r/propia', { referrer: '/otra?x#f' });
+            await fetch('/r/ajena', { referrer: other + '/x' });
+            await fetch('/r/origen', { referrer: '/otra', referrerPolicy: 'origin' });
+            await fetch(new Request('/r/copia', { referrer: '' }).clone());
+            await fetch(new Request(new Request('/r/sobre', { referrer: '/otra' })));
+            await fetch(new Request(new Request('/r/rehecha', { referrer: '' }), { cache: 'no-store' }));
+            await fetch('/r/viva', { referrer: '', keepalive: true });
+            const asked = u => new Request('/x', { referrer: u }).referrer.replace(location.origin, '');
+            log.push([asked('otra#f'), asked(''), asked(other + '/'), asked('about:client')].join());
+            log.push(await t(fetch('/dato', { integrity: good })), await t(fetch('/dato', { integrity: bad })));
+            log.push(await t(fetch('data:,hola', { integrity: good })), await t(fetch('data:,hola', { integrity: bad })));
+            const blob = URL.createObjectURL(new Blob(['hola']));
+            log.push(await t(fetch(blob, { integrity: good })), await t(fetch(blob, { integrity: bad })));
+            log.push(await t(fetch(other + '/abierto', { integrity: good })), await t(fetch(other + '/abierto', { mode: 'no-cors', integrity: good })));
+            log.push(await t(fetch('/redir', { integrity: good })), await t(fetch('/redir', { redirect: 'manual', integrity: good })));
+            for (const src of [URL.createObjectURL(new Blob(['window.mal = 1'], { type: 'text/javascript' })), 'data:text/javascript,window.mal=1']) {
+              const s = document.createElement('script'); s.src = src; s.integrity = bad;
+              await new Promise(done => { s.onload = s.onerror = e => { log.push(e.type); done(); }; document.head.append(s); });
+            }
+            const w = new Worker('/w.js');
+            log.push(await new Promise(done => w.onmessage = e => done(e.data)), window.mal);
+          } catch (e) { log.push(e.name + ' ' + e.message); }
+          document.title = log.join('|');
+        };</script>";
+    a.page("/", &page.replace("OTHER", &b.base).replace("HOLA", HOLA).replace("MALO", MALO));
+    let net = net();
+    let mut p = processes("engine_child_entry", Vec::new());
+    let mut seen = Seen::default();
+    load(&mut p, &net, &a.url("/"));
+    wait_title(&mut p, &mut seen, "|");
+    let bad = "TypeError";
+    let want = format!("/otra#f,,about:client,about:client|hola|{bad}|hola|{bad}|hola|{bad}|hola|{bad}|hola|{bad}|error|error|{bad} {bad}|");
+    assert_eq!(seen.title(), want, "{:#?}", p.console(1));
+    let referrer = |path: &str| {
+        let requests = a.requests(path);
+        assert_eq!(requests.len(), 1, "{path}: {requests:#?}");
+        requests[0].lines().filter_map(|l| l.split_once(':')).find(|h| h.0.eq_ignore_ascii_case("referer")).map(|h| h.1.trim().to_string())
+    };
+    let (page, own) = (Some(a.url("/")), Some(a.url("/otra")));
+    for none in ["/r/nada", "/salta", "/r/tras", "/r/copia", "/r/viva", "/w/nada"] {
+        assert_eq!(referrer(none), None, "{none}");
+    }
+    assert_eq!(referrer("/r/def"), page);
+    assert_eq!(referrer("/r/propia"), Some(a.url("/otra?x")));
+    assert_eq!(referrer("/r/ajena"), page);
+    assert_eq!(referrer("/r/origen"), page);
+    assert_eq!(referrer("/r/sobre"), own);
+    assert_eq!(referrer("/r/rehecha"), page);
+    assert_eq!(referrer("/w/otra"), own);
+    assert!(referrer("/w/def").is_some());
 }

@@ -504,6 +504,7 @@ pub(super) fn request_item(r: &Request, net: &rsm_net::Client) -> Option<Item> {
         Item::str(redirect_of(r)),
         Item::str(&referrer),
         Item::str(policy),
+        Item::str(&r.integrity),
     ]))
 }
 

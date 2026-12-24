@@ -101,6 +101,10 @@ pub struct FetchRequest {
     pub cache: CacheMode,
     pub redirect: RedirectMode,
     pub referrer_policy: ReferrerPolicy,
+    /// El referente que pide un script (ver `ToBrowser::Fetch`).
+    pub referrer: Option<String>,
+    /// `integrity` de la peticion (ver `ToBrowser::Fetch`).
+    pub integrity: String,
     /// Fuentes de `connect-src` del documento para las redirecciones (ver `ToBrowser::Fetch`).
     pub csp_src: Vec<Vec<String>>,
     /// Pedida por un script con `keepalive` (ver `ToBrowser::Fetch`).
@@ -131,6 +135,8 @@ impl FetchRequest {
             cache: CacheMode::Default,
             redirect: RedirectMode::Follow,
             referrer_policy: ReferrerPolicy::Default,
+            referrer: None,
+            integrity: String::new(),
             csp_src: Vec::new(),
             keepalive: false,
             worker: 0,

@@ -131,6 +131,12 @@ pub struct FetchRequest {
     pub credentials: Credentials,
     /// `None`: la politica por defecto.
     pub referrer_policy: Option<ReferrerPolicy>,
+    /// El referente que pide un script: `None`, el del documento; vacio, ninguno; si no, una URL
+    /// (el navegador solo la admite de su origen).
+    pub referrer: Option<String>,
+    /// `integrity` de la peticion: se comprueba aqui; al navegador va para que un service worker
+    /// la vea.
+    pub integrity: String,
     pub method: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<std::sync::Arc<[u8]>>,

@@ -1735,6 +1735,8 @@ mod pruebas {
             destination: Destination::Empty,
             credentials: Credentials::SameOrigin,
             referrer_policy: None,
+            referrer: None,
+            integrity: String::new(),
             method: "GET".into(),
             headers: Vec::new(),
             body: None,

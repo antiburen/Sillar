@@ -123,6 +123,8 @@ impl PageCtx {
             cache: req.cache,
             redirect: req.redirect,
             referrer_policy: req.referrer_policy,
+            referrer: req.referrer,
+            integrity: req.integrity,
             keepalive: req.keepalive,
             // Dentro de los topes del mensaje: sin las fuentes que no caben (mas estricto); con mas
             // politicas de las que caben, una lista vacia, que lo niega todo.

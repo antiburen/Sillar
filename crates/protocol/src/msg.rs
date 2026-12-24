@@ -409,6 +409,11 @@ wire_enum! {
             progress: bool,
             /// Como en `Navigate`.
             files: Vec<FileSpan>,
+            /// El referente que pide un script: `None`, el del documento; vacio, ninguno; si no,
+            /// una URL, que el navegador solo admite del origen del documento.
+            referrer: Option<String>,
+            /// `integrity` de la peticion, para que un service worker la vea.
+            integrity: String,
         },
         CancelFetch = 19 { page: PageId, request: RequestId },
         /// Bytes del cuerpo de una peticion `paced` que la pagina ya consumio; `u32::MAX`: lo espera
@@ -1098,7 +1103,9 @@ impl ToBrowser {
                 max_len(name, limits::MAX_WORKER_NAME, "nombre de worker")?;
                 check_csp(csp_src)
             }
-            Fetch { url, method, headers, body, csp_src, upload, request, keepalive, files, .. } => {
+            Fetch { url, method, headers, body, csp_src, upload, request, keepalive, files, referrer, integrity, .. } => {
+                check(referrer.as_ref().is_none_or(|r| r.len() <= limits::MAX_URL), "referente")?;
+                max_len(integrity, limits::MAX_INTEGRITY, "integrity")?;
                 check_spans(body, upload, files)?;
                 check_url(url)?;
                 check_csp(csp_src)?;

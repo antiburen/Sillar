@@ -453,6 +453,8 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             cache: CacheMode::Default,
             redirect: RedirectMode::Follow,
             referrer_policy: ReferrerPolicy::Default,
+            referrer: Some("https://a.example/otra".into()),
+            integrity: "sha256-x".into(),
             keepalive: false,
             csp_src: Vec::new(),
             worker: 0,

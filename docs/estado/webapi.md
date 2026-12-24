@@ -386,6 +386,9 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `TypeError`, `sendBeacon` devuelve `false`); `sendBeacon` admite texto, `Blob`, búferes, `FormData` y
   `URLSearchParams` (no flujos) y con un tipo fuera de la lista segura de CORS pide permiso antes (preflight). Cómo
   siguen tras irse el documento: `rsmium.md`.
+- `referrer` e `integrity` de `fetch` y `Request`, como Chrome: `''` no manda `Referer`; solo una URL del origen del
+  documento o del worker sirve de fuente (la de otro la descarta tambien el navegador). Con `integrity` no se entrega un
+  byte hasta comprobar el cuerpo entero, y una respuesta opaca falla. El valor de `referrerPolicy` no se valida.
 - `multipart/form-data` (`fetch`, XHR, `sendBeacon`, `Request`, `Response` y formularios) lleva los bytes de cada
   `Blob` y `File`, con `formdata`/`FormDataEvent`. El `formData` del evento `navigate` de la API de navegación solo
   lleva el nombre de cada archivo, y `Response.formData()` no lee `multipart`.

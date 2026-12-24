@@ -2312,7 +2312,23 @@ impl Processes {
         if files::has_files(&m) {
             return;
         }
-        let ToBrowser::Fetch { url, method, headers, body, destination, mode, credentials, cache, redirect, referrer_policy, keepalive: true, csp_src, .. } = m
+        let ToBrowser::Fetch {
+            url,
+            method,
+            headers,
+            body,
+            destination,
+            mode,
+            credentials,
+            cache,
+            redirect,
+            referrer_policy,
+            referrer,
+            integrity,
+            keepalive: true,
+            csp_src,
+            ..
+        } = m
         else {
             return;
         };
@@ -2349,6 +2365,7 @@ impl Processes {
         ) else {
             return;
         };
+        broker::script_request(&mut req, ctx, referrer.as_deref(), integrity);
         if access {
             req.storage_access = Some(Site::from_origin(&ctx.origin));
         }
@@ -2929,6 +2946,8 @@ impl Processes {
                 cache,
                 redirect,
                 referrer_policy,
+                referrer,
+                integrity,
                 keepalive,
                 csp_src,
                 worker,
@@ -3003,6 +3022,7 @@ impl Processes {
                 {
                     req = saved;
                 }
+                broker::script_request(&mut req, ctx, referrer.as_deref(), integrity);
                 if let Some(e) = log.as_mut() {
                     e.request(&req.headers, req.body.len());
                 }

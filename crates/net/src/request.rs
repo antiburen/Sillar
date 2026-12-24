@@ -329,6 +329,9 @@ pub struct Request {
     pub referrer: Option<Url>,
     /// `None` = `strict-origin-when-cross-origin`.
     pub referrer_policy: Option<ReferrerPolicy>,
+    /// `integrity` que declaro quien pide. La red no la comprueba: la lleva para que la vea un
+    /// service worker.
+    pub integrity: String,
     /// Navegacion provocada por un gesto del usuario (habilita `file:` y `Sec-Fetch-User`).
     pub user_activated: bool,
     /// El integrador autoriza volver a HTTP si HTTPS falla en esta peticion.
@@ -399,6 +402,7 @@ impl Request {
             cache: CacheMode::Default,
             referrer: None,
             referrer_policy: None,
+            integrity: String::new(),
             user_activated: false,
             allow_http_fallback: false,
             allow_local_network: false,

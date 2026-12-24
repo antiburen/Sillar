@@ -30,7 +30,7 @@
 //! registro, version]` y `[DISPATCH, evento, tipo]`, que en `"message"` lleva ademas el origen
 //! (`["client", cliente]` o `["serviceworker", version]`) y los datos, y en `"fetch"` la peticion,
 //! `clientId`, `resultingClientId` y si hay precarga de navegacion en camino; la peticion es `[url, metodo, cabeceras, cuerpo, destino,
-//! modo, credenciales, cache, redirect, referrer, referrerPolicy]`. `[CREDIT, evento, bytes]` deja
+//! modo, credenciales, cache, redirect, referrer, referrerPolicy, integrity]`. `[CREDIT, evento, bytes]` deja
 //! mandar otros tantos de su cuerpo; `[ABORT, evento]` dice que quien pidio lo dejo (se aborta su
 //! senal) y `[ABORT, evento, ok]`, que la respuesta ya esta decidida y de su cuerpo no se quiere nada.
 //!
