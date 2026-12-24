@@ -30,6 +30,8 @@ No soportado o pendiente:
   los de toda la imagen, 2 bytes por muestra y hasta el doble de `max_bytes` (40 MP 4:2:0: 120 MB más que el
   RGBA, lo mismo que libjpeg-turbo, que también guarda bloques enteros). Reducido (1/2, 1/4, 1/8) el progresivo
   sigue guardando los bloques enteros: bastaría con su esquina y un mapa de los no nulos para refinar.
-- Velocidad de decodificación por debajo de las bibliotecas de referencia (libjpeg-turbo, zlib), medida a
-  1920×1080 en un hilo: JPEG 4:2:0 al 40 %, JPEG progresivo al 60 % y PNG al 64 %. WebP y GIF van a la par.
-  Pendiente de optimizar con datos de perfilado cuando el navegador cargue páginas reales.
+- Velocidad de decodificación frente a las bibliotecas de referencia, en ciclos y un hilo. JPEG (160×160 y
+  1000×1000, calidad 85, 4:2:0 y 4:4:4, línea base y progresivo): entre 0,9 y 1,25 veces libjpeg-turbo a tamaño
+  completo y hasta 1,26 a 1/2 y 1/4; a 1/8 la línea base de 1000 px queda en 1,39 (4:2:0) y 1,31 (4:4:4), que es
+  casi todo Huffman. Con AVX2: sin ella la IDCT es escalar y el 4:4:4 va peor. PNG: al 64 % de zlib a 1920×1080
+  en una medida anterior a las últimas mejoras. WebP y GIF van a la par.
