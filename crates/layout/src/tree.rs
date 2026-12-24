@@ -253,6 +253,8 @@ pub(crate) struct Tree {
     all_dirty: bool,
     any_dirty: bool,
     anon_style: Option<(Rc<ComputedStyle>, Rc<ComputedStyle>)>,
+    /// El ultimo estilo de `::marker` ya ajustado: las vinetas de una lista salen del mismo.
+    marker_style: Option<(Rc<ComputedStyle>, Rc<ComputedStyle>)>,
     /// `overflow` de la raiz o del `<body>`, que se aplica al viewport.
     pub viewport_overflow: (Overflow, Overflow),
     /// Caja del `<body>`.
@@ -313,6 +315,7 @@ impl Tree {
             all_dirty: true,
             any_dirty: true,
             anon_style: None,
+            marker_style: None,
             viewport_overflow: (Overflow::Visible, Overflow::Visible),
             body: None,
             rebuilt: 0,
@@ -1091,12 +1094,7 @@ impl Tree {
         let symbol = matches!(&inh.list_style_type, ListStyleType::Named(n) if matches!(
             &*n.0, "disc" | "circle" | "square"
         ));
-        // Los espacios del sufijo se conservan.
-        let mut s = (*st).clone();
-        let text = Rc::make_mut(&mut s.text);
-        text.white_space_collapse = WhiteSpaceCollapse::Preserve;
-        text.text_wrap_mode = TextWrapMode::Nowrap;
-        let st = Rc::new(s);
+        let st = self.marker_style_of(st);
         let drawn = symbol && image.is_none() && !generated;
         let kind = match (drawn, outside) {
             (true, _) => Kind::Symbol,
@@ -1119,6 +1117,22 @@ impl Tree {
         };
         self.leave(b, kids);
         Some(b)
+    }
+
+    /// El estilo de la caja de una vineta: el de `::marker`, conservando los espacios del sufijo.
+    fn marker_style_of(&mut self, st: Rc<ComputedStyle>) -> Rc<ComputedStyle> {
+        if let Some((k, v)) = &self.marker_style
+            && Rc::ptr_eq(k, &st)
+        {
+            return v.clone();
+        }
+        let mut s = (*st).clone();
+        let text = Rc::make_mut(&mut s.text);
+        text.white_space_collapse = WhiteSpaceCollapse::Preserve;
+        text.text_wrap_mode = TextWrapMode::Nowrap;
+        let v = Rc::new(s);
+        self.marker_style = Some((st, v.clone()));
+        v
     }
 
     // --- Cajas anonimas ---
@@ -1507,5 +1521,51 @@ impl Tree {
             }
         }
         (self.boxes.len() - self.free.len(), bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsm_css::{Device, NoState, ParseOptions, StyleEngine, StyleSheet};
+    use rsm_dom::{Element, Namespace, NodeData};
+
+    struct Plain;
+    impl crate::ReplacedContent for Plain {
+        fn natural_size(&self, _: &Document, _: NodeId, _: &ComputedStyle) -> Option<crate::NaturalSize> {
+            None
+        }
+    }
+
+    /// Una lista larga no paga un estilo por vineta.
+    #[test]
+    fn the_markers_of_a_list_share_their_style() {
+        let mut doc = Document::new();
+        let element = |doc: &mut Document, parent, name: &str| {
+            let n = doc.create(NodeData::Element(Element::new(Namespace::Html, name)));
+            doc.append(parent, n).unwrap();
+            n
+        };
+        let root = doc.root();
+        let html = element(&mut doc, root, "html");
+        let body = element(&mut doc, html, "body");
+        let list = element(&mut doc, body, "ul");
+        for _ in 0..3 {
+            let item = element(&mut doc, list, "li");
+            let text = doc.create_text("x".to_string());
+            doc.append(item, text).unwrap();
+        }
+        let mut styles = StyleEngine::new(Device { width: 600.0, height: 500.0, ..Device::default() });
+        let sheet = "li { display: list-item } ul { display: block; list-style-type: disc } ::marker { text-indent: 0 }";
+        styles.add_sheet(Rc::new(StyleSheet::parse(sheet, ParseOptions::default())), rsm_css::Origin::Author);
+        styles.restyle(&doc, &NoState);
+        let shaper = Rc::new(rsm_text::TextShaper::new(std::sync::Arc::new(rsm_text::FontDb::system(1 << 20)), 1 << 20));
+        let mut layout = crate::Layout::new(shaper, Rc::new(Plain));
+        layout.set_viewport(600.0, 500.0);
+        layout.update(&doc, &styles, crate::StyleChange::Unknown);
+        let markers: Vec<&Rc<ComputedStyle>> = layout.tree.boxes.iter().filter(|b| b.part == Part::Marker).map(|b| &b.style).collect();
+        assert_eq!(markers.len(), 3);
+        assert!(markers.iter().all(|s| Rc::ptr_eq(s, markers[0])));
+        assert_eq!(markers[0].text.white_space_collapse, WhiteSpaceCollapse::Preserve);
     }
 }
