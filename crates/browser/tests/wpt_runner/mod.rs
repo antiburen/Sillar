@@ -82,7 +82,8 @@ const REPORT: &str = r#"
 "#;
 
 /// `testdriver-vendor.js`: la pagina dice donde pide el clic (en coordenadas de la ventana,
-/// pasando por sus marcos del mismo origen) y el corredor lo da con el raton.
+/// pasando por sus marcos del mismo origen) y el corredor lo da con el raton. Las teclas pedidas
+/// (las de WebDriver) las pulsa igual, como el teclado.
 const TESTDRIVER: &str = r#"
 (function () {
   if (!window.test_driver_internal) return;
@@ -103,6 +104,40 @@ const TESTDRIVER: &str = r#"
       q[id] = done;
       log('@wpt k ' + id + ' ' + Math.round(x) + ' ' + Math.round(y));
     });
+  };
+  // Cada tecla, `1:codigo` al pulsarla y `0:codigo` al soltarla.
+  var keys = function (w, list) {
+    var q = w.__rsmClicks || (w.__rsmClicks = {});
+    var id = Math.random().toString(36).slice(2);
+    return new Promise(function (done) {
+      q[id] = done;
+      log('@wpt y ' + id + ' ' + list.join(','));
+    });
+  };
+  test_driver_internal.send_keys = function (element, text) {
+    if (element.focus) element.focus();
+    var list = [], held = [];
+    Array.from(text).forEach(function (c) {
+      var code = c.codePointAt(0);
+      list.push('1:' + code);
+      // Mayusculas, control y alternativa siguen pulsadas hasta el final.
+      if (code >= 0xE008 && code <= 0xE00A) held.push('0:' + code);
+      else list.push('0:' + code);
+    });
+    return keys(element.ownerDocument.defaultView.top, list.concat(held.reverse()));
+  };
+  test_driver_internal.action_sequence = function (sources) {
+    var list = [];
+    var ticks = Math.max.apply(null, sources.map(function (s) { return s.actions.length; }));
+    for (var i = 0; i < ticks; i++) {
+      for (var j = 0; j < sources.length; j++) {
+        var a = sources[j].actions[i];
+        if (!a || a.type === 'pause') continue;
+        if (sources[j].type !== 'key') return Promise.reject(new Error('test_driver: acciones de puntero sin cubrir'));
+        list.push((a.type === 'keyDown' ? '1:' : '0:') + a.value.codePointAt(0));
+      }
+    }
+    return keys(window.top, list);
   };
 })();
 "#;
@@ -565,6 +600,49 @@ impl Tab {
         }
     }
 
+    /// Pulsa las teclas que hayan pedido las paginas de `console` (ver [`TESTDRIVER`]).
+    fn type_keys(&mut self, page: u32, console: &[String], done: &mut HashSet<String>) {
+        for line in console {
+            let Some((_, rest)) = line.split_once("@wpt y ") else { continue };
+            let Some((id, list)) = rest.split_once(' ') else { continue };
+            if !id.bytes().all(|b| b.is_ascii_alphanumeric()) || !done.insert(id.to_string()) {
+                continue;
+            }
+            self.procs.set_window_focused(page, true);
+            let mut mods = Modifiers::default();
+            for (down, code) in list.trim().split(',').filter_map(|k| k.split_once(':')) {
+                let (pressed, Ok(code)) = (down == "1", code.parse::<u32>()) else { continue };
+                // Los de WebDriver que usan las pruebas; el resto, el caracter que son.
+                let (key, c): (u16, _) = match code {
+                    0xE004 => (9, None),
+                    0xE006 | 0xE007 => (13, None),
+                    0xE008 => (16, None),
+                    0xE009 => (17, None),
+                    0xE00A => (18, None),
+                    0xE00C => (27, None),
+                    0xE00D => (32, Some(' ')),
+                    0xE010..=0xE015 => ([35, 36, 37, 38, 39, 40][(code - 0xE010) as usize], None),
+                    _ => match char::from_u32(code) {
+                        Some(c) => (if c.is_ascii_alphanumeric() || c == ' ' { u16::from(c.to_ascii_uppercase() as u8) } else { 0 }, Some(c)),
+                        None => continue,
+                    },
+                };
+                match code {
+                    0xE008 => mods.shift = pressed,
+                    0xE009 => mods.ctrl = pressed,
+                    0xE00A => mods.alt = pressed,
+                    _ => {}
+                }
+                self.procs.input(page, InputEvent::Key { key, scancode: 0, pressed, repeat: false, mods });
+                if let Some(c) = c.filter(|_| pressed && !mods.ctrl && !mods.alt) {
+                    self.procs.input(page, InputEvent::Text { text: c.to_string() });
+                }
+            }
+            // Lo que un Tab retenga va despues a otro documento: un momento antes de darlo por hecho.
+            self.procs.test_eval(page, &format!("var q=window.__rsmClicks,f=q&&q['{id}'];if(f){{delete q['{id}'];setTimeout(f,50)}}"));
+        }
+    }
+
     fn close_popup(&mut self, tab: u64) {
         if let Some(page) = self.popups.remove(&tab) {
             self.procs.close_page(page);
@@ -720,9 +798,11 @@ fn run_ours(server: &Server, job: &Job, options: &Options, fonts: &Arc<FontShare
         let console = tab.procs.console(tab.page);
         report.read(&console);
         tab.click(tab.page, &console, &mut clicked);
+        tab.type_keys(tab.page, &console, &mut clicked);
         for page in tab.popups.values().copied().collect::<Vec<_>>() {
             let lines = tab.procs.console(page);
             tab.click(page, &lines, &mut clicked);
+            tab.type_keys(page, &lines, &mut clicked);
         }
         for line in console.iter().filter(|l| l.contains("[Error] ") && !l.contains("@wpt ")) {
             if result.errors.len() < MAX_ERRORS {
