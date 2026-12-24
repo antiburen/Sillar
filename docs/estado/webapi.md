@@ -528,8 +528,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Las lecturas empezadas y sin salir hacia un renderer no pasan de 16 MiB: las demas esperan.
 - Un archivo pasado a otra ventana o marco (`postMessage`, IndexedDB) deja de poder leerse cuando se va el documento
   que lo eligio; Chrome lo conserva.
-- Faltan: arrastrar desde el Explorador, el selector sin JavaScript, y las API de abrir y guardar
-  (`showOpenFilePicker` y compania), `navigator.share` y `window.print`.
+- Faltan: arrastrar desde el Explorador, el selector sin JavaScript, `navigator.share` y `window.print`. Las API de
+  abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
 ## Cámara y micrófono
 

@@ -166,15 +166,19 @@ fn slices(c: &Cuts, max: usize, height: impl Fn(usize) -> f32) -> Option<Vec<Pag
                 f
             }
             None if full < c.end - 0.5 => {
-                // Se sube el corte hasta que no parta nada de lo que empezo en esta hoja.
-                let inside = &c.keep[c.keep.partition_point(|k| k.0 <= start + 0.5)..];
-                loop {
-                    let crossing = inside.iter().take_while(|k| k.0 < end - 0.5).filter(|k| k.1 > end + 0.5);
-                    let cut = crossing.map(|k| k.0).fold(end, f32::min);
-                    if cut >= end {
-                        break;
+                // Se sube el corte hasta que no parta nada de lo que empezo en esta hoja. De atras
+                // adelante basta una pasada: lo ya visto empieza debajo de cada corte nuevo.
+                let top = c.keep.partition_point(|k| k.0 <= start + 0.5);
+                let before = top + c.keep[top..].partition_point(|k| k.0 < full - 0.5);
+                for k in c.keep[top..before].iter().rev() {
+                    if k.0 < end - 0.5 && k.1 > end + 0.5 {
+                        end = k.0;
                     }
-                    end = cut;
+                }
+                // Si una cadena que se pisa llega hasta lo alto de la hoja, no hay corte limpio.
+                let mut first = c.keep[..top].iter().rev().take_while(|k| k.0 >= start - 0.5);
+                if end < full && first.any(|k| k.1 > end + 0.5 && k.1 - k.0 <= full - start) {
+                    end = full;
                 }
                 let margins = &c.margins[c.margins.partition_point(|m| m.0 < start)..];
                 margins.iter().take_while(|m| m.0 < end + 0.5).filter(|m| m.1 > end).fold(end, |a, m| a.max(m.1))

@@ -125,6 +125,11 @@ fn page_rules_choose_the_paper() {
     // Valores que no dicen nada no cambian el papel.
     assert_eq!(paper("@page { size: -5px; margin: 500px }"), (200.0, 300.0, [0.0; 4]));
     assert_eq!(paper("@page { size: what }"), (200.0, 300.0, [10.0; 4]));
+    // Con `!important` valen igual, y pesan mas que una regla mas precisa sin el.
+    assert_eq!(paper("@page { size: 400px 500px !important; margin: 20px !important }"), (400.0, 500.0, [20.0; 4]));
+    let first = "@page :first { size: 100px; margin-left: 50px } @page { size: 200px ! IMPORTANT; margin-left: 30px !important }";
+    assert_eq!(paper(first), (200.0, 200.0, [10.0, 10.0, 10.0, 30.0]));
+    assert_eq!(paper("@page { size: 150px !important; size: 100px }"), (150.0, 150.0, [10.0; 4]));
 
     // La primera hoja puede tener otros margenes, y las consultas de medios son las del papel.
     let p = pages(&format!(
@@ -204,6 +209,46 @@ fn a_long_document_can_be_cancelled_and_has_a_limit() {
     assert_eq!(print(&mut t).len(), 1000);
 
     let mut t = sheets(1001);
+    assert_eq!(t.page.print(&mut t.host, &setup(), &mut || false).unwrap_err(), PrintError::TooLarge);
+}
+
+#[test]
+fn a_long_chain_of_overlapping_boxes_is_cut_once() {
+    // Cada caja pisa a las siguientes: no hay corte limpio y la hoja se corta donde acaba.
+    let body = "<b></b>".repeat(50_000);
+    let p = pages(&format!(
+        "<style>@page {{ size: 200px 12000px; margin: 0 }} b {{ display: block; height: 1.5px; margin-bottom: -1.25px; break-inside: avoid }}</style>{body}"
+    ));
+    assert_eq!(p.len(), 2);
+}
+
+#[test]
+fn documents_past_the_limits_are_refused() {
+    // Nodos: ni siquiera se calculan.
+    let mut t = Test::sized(400, 300, 1.0);
+    t.load(&format!("<!DOCTYPE html><div style='display:none'>{}</div>", "<b></b>".repeat(200_000)));
+    let mut asked = 0;
+    let stop = &mut || {
+        asked += 1;
+        false
+    };
+    assert_eq!(t.page.print(&mut t.host, &setup(), stop).unwrap_err(), PrintError::TooLarge);
+    assert_eq!(asked, 1);
+
+    // Memoria: un trazo enorme fijo se repite en cada hoja, hasta pasar de 256 MiB de ordenes.
+    let sheets = |n: usize| {
+        let path = format!("M0 0{}", " l1 1 l1 -1".repeat(100_000));
+        let mut t = Test::sized(400, 300, 1.0);
+        t.load(&format!(
+            "<!DOCTYPE html><svg style='position:fixed;top:0' width='100' height='100'><path d='{path}' fill='none' stroke='red'/></svg>{}",
+            "<p style='break-after:page'>x</p>".repeat(n)
+        ));
+        t
+    };
+    let mut t = sheets(2);
+    let one = print(&mut t)[0].list.bytes();
+    assert!(one > 1 << 20, "{one}");
+    let mut t = sheets((256 << 20) / one + 2);
     assert_eq!(t.page.print(&mut t.host, &setup(), &mut || false).unwrap_err(), PrintError::TooLarge);
 }
 

@@ -1188,6 +1188,14 @@ fn write_rule(rule: &CssRule, indent: usize, out: &mut String) {
     }
 }
 
+/// Un valor y si acaba en `!important`.
+pub(crate) fn split_important(value: &str) -> (&str, bool) {
+    match value.rsplit_once('!') {
+        Some((rest, word)) if word.trim().eq_ignore_ascii_case("important") => (rest.trim_end(), true),
+        _ => (value, false),
+    }
+}
+
 /// El ultimo `size` de una `@page`, que es un descriptor y no una propiedad: su texto.
 fn page_size(mut p: Parser) -> Option<Box<str>> {
     let mut size = None;
@@ -1204,7 +1212,11 @@ fn page_size(mut p: Parser) -> Option<Box<str>> {
         p.next();
         if declaration.keyword("size") && declaration.colon() {
             declaration.skip_ws();
-            size = Some(declaration.rest().trim().into());
+            let value = declaration.rest().trim();
+            // Como en una propiedad: un `!important` no lo quita uno posterior que no lo lleve.
+            if split_important(value).1 || !size.as_deref().is_some_and(|s| split_important(s).1) {
+                size = Some(value.into());
+            }
         }
     }
     size

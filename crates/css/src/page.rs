@@ -4,7 +4,7 @@ use crate::LengthPercentage;
 use crate::declaration::{DeclarationBlock, ParseOptions};
 use crate::engine::StyleEngine;
 use crate::matching::ElementState;
-use crate::stylesheet::PageRule;
+use crate::stylesheet::{PageRule, split_important};
 use crate::values::{AutoLength, Direction, Size};
 use rsm_dom::Document;
 use std::rc::Rc;
@@ -137,7 +137,12 @@ impl StyleEngine {
         }
         rules.sort_by_key(|r| r.0);
         let mut page = default;
-        let size = rules.iter().filter_map(|r| paper(r.1.size.as_deref()?, (default.width, default.height))).next_back();
+        // Entre los validos manda el de la regla que mas pesa, y antes el que es `!important`.
+        let sizes = rules.iter().filter_map(|r| {
+            let (value, important) = split_important(r.1.size.as_deref()?);
+            Some((important, paper(value, (default.width, default.height))?))
+        });
+        let size = sizes.max_by_key(|s| s.0).map(|s| s.1);
         match size {
             Some(PaperSize::Fixed(w, h)) => (page.width, page.height) = (w, h),
             Some(PaperSize::Lengths(w, h)) => {
