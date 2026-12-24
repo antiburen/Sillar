@@ -1959,8 +1959,11 @@ fn a_damaged_file_does_not_get_in_the_way() {
     let mut t = on_disk(&dir);
     // Se abre en su hilo, sin esperarlo.
     t.p.flush_service_workers();
-    assert_eq!(saved(&dir), 0);
     assert!(!dir.join("medio.tmp").exists());
+    // El estropeado se va al mirarlo, en el barrido o cuando algo necesita saberlo todo: aqui,
+    // al borrar (sin que nada cumpla).
+    t.p.clear_service_workers(false, |_, _| false);
+    assert_eq!(saved(&dir), 0);
     assert_eq!(t.result(&net(false), &url), "registrado 1");
     t.clean();
     drop(t);

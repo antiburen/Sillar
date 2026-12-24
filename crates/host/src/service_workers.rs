@@ -148,9 +148,7 @@ impl ServiceWorkers {
             && let Some(store) = &self.store
             && p.loaded.insert(key.clone())
         {
-            let asked = key.clone();
-            let items = store.ask(move |s| s.load(&asked));
-            p.reg.load(key, &items);
+            p.reg.load(key, &store.load(key));
         }
         p
     }
@@ -771,11 +769,7 @@ impl Processes {
         }
         let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(store::Dpapi)) } else { None };
         let usage = self.cache.usage(false);
-        self.sw.store = disk::Disk::open(dir, cipher, move |store| {
-            for (key, size, _) in store.listing() {
-                usage.set_sw(key, size);
-            }
-        });
+        self.sw.store = disk::Disk::open(dir, cipher, move |key, size| usage.set_sw(key, size));
     }
 
     /// Guarda lo que cambio de los registros y apunta lo que ocupan, y espera a que este en disco.
@@ -805,8 +799,8 @@ impl Processes {
             let usage = self.cache.usage(incognito);
             for (key, items) in p.reg.take_dirty() {
                 usage.set_sw(&key, items.iter().map(Item::size).sum::<usize>() as u64);
-                if let Some(store) = self.sw.store.as_ref().filter(|_| !incognito) {
-                    store.post(move |s| s.save(&key, &items));
+                if let Some(store) = self.sw.store.as_mut().filter(|_| !incognito) {
+                    store.save(key, items);
                 }
             }
             self.sw.last_flush = Some(Instant::now());

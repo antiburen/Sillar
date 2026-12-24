@@ -6,12 +6,16 @@
 //!
 //! Formato: firma, un byte de cifrado y dos registros (`u32` de longitud, `u32` de CRC-32 y
 //! contenido): de que particion y origen es, y sus registros (`rsm_sw`).
+//!
+//! Abrirlo solo lista los nombres. De cada clave se lee lo suyo cuando se pide, por el principio del
+//! nombre (`base_name`); el resto, despues y sin prisa ([`Store::step`]), o de golpe en cuanto algo
+//! necesita saberlo todo.
 
 use rsm_idb::disk::{Cipher, MARKED};
 use rsm_idb::erase::Erase;
 use rsm_idb::tlv::Item;
 use rsm_sw::Key;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -53,10 +57,20 @@ struct Entry {
     modified: i64,
 }
 
+/// A quien se cuenta lo que ocupa una clave.
+type Tell = Box<dyn Fn(&Key, u64) + Send>;
+
 pub(super) struct Store {
     dir: PathBuf,
     cipher: Option<Arc<dyn Cipher>>,
+    /// Lo leido hasta ahora.
     files: HashMap<Key, Entry>,
+    /// Los archivos que hay, por el principio de su nombre.
+    names: HashMap<String, Vec<String>>,
+    /// Los principios cuyos archivos faltan por mirar.
+    unseen: BTreeSet<String>,
+    /// A quien se cuenta lo que ocupa cada clave segun se lee.
+    found_entry: Option<Tell>,
     /// Los borrados que no se han podido hacer.
     erase: Erase,
     /// Los que no se leen: no se sabe si estan borrados, o no se han podido leer al arrancar.
@@ -74,12 +88,29 @@ enum Bad {
 }
 
 /// El principio de los nombres de los archivos de `key`: `<hash>-<n>.sw`.
-fn base_name(key: &Key) -> String {
+pub(super) fn base_name(key: &Key) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in key.0.bytes().chain(*b"\n").chain(key.1.bytes()) {
         h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
     }
     format!("{h:016x}")
+}
+
+/// El principio de `name`; de un nombre que no es de estos, todo el.
+fn base_of(name: &str) -> &str {
+    name.rsplit_once('-').map_or(name, |x| x.0)
+}
+
+/// El nombre de `path`, si es de un archivo de registros.
+fn saved_name(path: &Path) -> Option<&str> {
+    file_name(path).filter(|_| path.extension().is_some_and(|x| x == EXT))
+}
+
+/// Los principios de los nombres que hay en `dir`, sin abrir ningun archivo: una clave cuyo
+/// principio no este no tiene nada guardado.
+pub(super) fn bases(dir: &Path) -> HashSet<String> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return HashSet::new() };
+    rd.flatten().filter_map(|e| saved_name(&e.path()).map(|n| base_of(n).to_string())).collect()
 }
 
 /// El numero de `name` entre los de `base`; `None` si no es de ellos.
@@ -108,36 +139,78 @@ fn record(data: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 impl Store {
-    /// Lee de que es cada archivo de `dir`; la carpeta no se crea hasta que haya que guardar.
+    /// Lista lo que hay en `dir` sin abrir ningun archivo; la carpeta no se crea hasta que haya que
+    /// guardar.
     pub fn open(dir: &Path, cipher: Option<Arc<dyn Cipher>>) -> Store {
         let erase = Erase::open(dir, cipher.clone());
-        let mut s = Store { dir: dir.to_path_buf(), cipher, files: HashMap::new(), erase, hidden: Vec::new(), failed: HashSet::new() };
+        let (files, names, unseen) = Default::default();
+        let mut s = Store { dir: dir.to_path_buf(), cipher, files, names, unseen, found_entry: None, erase, hidden: Vec::new(), failed: HashSet::new() };
         let Ok(rd) = std::fs::read_dir(dir) else { return s };
         for e in rd.flatten() {
             let path = e.path();
-            let ext = path.extension().and_then(|x| x.to_str());
-            if ext == Some(TEMP) {
+            if path.extension().is_some_and(|x| x == TEMP) {
                 // Restos de una escritura interrumpida.
                 let _ = std::fs::remove_file(&path);
             }
-            let Some(name) = path.file_name().and_then(|n| n.to_str()).filter(|_| ext == Some(EXT)) else { continue };
-            if s.erase.hides(name) {
-                if s.erase.unread() {
-                    s.hidden.push(path);
+            let Some(name) = saved_name(&path) else { continue };
+            let base = base_of(name).to_string();
+            s.unseen.insert(base.clone());
+            s.names.entry(base).or_default().push(name.to_string());
+        }
+        s
+    }
+
+    /// Cuenta a `found` lo que ocupa cada clave segun se lee.
+    pub fn on_entry(&mut self, found: impl Fn(&Key, u64) + Send + 'static) {
+        self.found_entry = Some(Box::new(found));
+    }
+
+    /// Queda algo por mirar.
+    pub fn has_unseen(&self) -> bool {
+        !self.unseen.is_empty()
+    }
+
+    /// Mira lo de un principio de los que faltan.
+    pub fn step(&mut self) {
+        if let Some(base) = self.unseen.pop_first() {
+            self.look_at(&base);
+        }
+    }
+
+    /// Mira todo lo que falta.
+    fn sweep(&mut self) {
+        while self.has_unseen() {
+            self.step();
+        }
+    }
+
+    /// Mira los archivos de `base`, si no estan mirados ya.
+    fn look(&mut self, base: &str) {
+        if self.unseen.remove(base) {
+            self.look_at(base);
+        }
+    }
+
+    /// Lee de que es cada archivo de `base`: los estropeados se borran.
+    fn look_at(&mut self, base: &str) {
+        for name in self.names.get(base).cloned().unwrap_or_default() {
+            let path = self.dir.join(&name);
+            if self.erase.hides(&name) {
+                if self.erase.unread() {
+                    self.hidden.push(path);
                 }
                 continue;
             }
-            let Ok(meta) = e.metadata() else { continue };
-            match s.header(&path) {
-                Ok(key) => s.keep_newest(key, Entry { path, size: meta.len(), modified: mtime(&meta) }),
-                Err(Bad::Unread) => s.hidden.push(path),
+            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            match self.header(&path) {
+                Ok(key) => self.keep_newest(key, Entry { path, size: meta.len(), modified: mtime(&meta) }),
+                Err(Bad::Unread) => self.hidden.push(path),
                 Err(Bad::Damaged) => {
-                    s.found(&path);
+                    self.found(&path);
                     let _ = std::fs::remove_file(&path);
                 }
             }
         }
-        s
     }
 
     /// Una clave con dos archivos (se guardo mientras el primero no se podia leer): vale el ultimo
@@ -147,6 +220,9 @@ impl Store {
         // Con la misma hora, el de numero mayor se creo despues.
         let age = |e: &Entry| (std::fs::metadata(&e.path).and_then(|m| m.modified()).ok(), file_name(&e.path).and_then(|n| number(n, &base)));
         if self.files.get(&key).is_none_or(|have| age(have) < age(&found)) {
+            if let Some(tell) = &self.found_entry {
+                tell(&key, found.size);
+            }
             self.files.insert(key, found);
         }
     }
@@ -155,11 +231,8 @@ impl Store {
     /// abrirlos; uno cuya cabecera diga otra clave no es suyo.
     fn files_of(&self, key: &Key) -> Vec<PathBuf> {
         let base = base_name(key);
-        let Ok(rd) = std::fs::read_dir(&self.dir) else { return Vec::new() };
-        rd.flatten()
-            .map(|e| e.path())
-            .filter(|p| file_name(p).is_some_and(|n| number(n, &base).is_some()) && self.header(p).ok().is_none_or(|other| other == *key))
-            .collect()
+        let names = self.names.get(&base).into_iter().flatten().filter(|n| number(n, &base).is_some());
+        names.map(|n| self.dir.join(n)).filter(|p| p.exists() && self.header(p).ok().is_none_or(|other| other == *key)).collect()
     }
 
     fn found(&self, path: &Path) {
@@ -185,16 +258,19 @@ impl Store {
     }
 
     /// Las claves escritas antes de `since`, tambien las que no se estan leyendo.
-    pub fn older(&self, since: i64) -> HashSet<Key> {
+    pub fn older(&mut self, since: i64) -> HashSet<Key> {
+        self.sweep();
         let before = |p: &PathBuf| std::fs::metadata(p).is_ok_and(|m| mtime(&m) < since);
         let hidden = self.hidden.iter().filter(|p| before(p)).filter_map(|p| self.header(p).ok());
         let failed = self.failed.iter().filter(|k| self.files_of(k).iter().all(before)).cloned();
-        self.listing().filter(|x| x.2 < since).map(|x| x.0.clone()).chain(hidden).chain(failed).collect()
+        let seen = self.files.iter().filter(|(_, e)| e.modified < since).map(|(k, _)| k.clone());
+        seen.chain(hidden).chain(failed).collect()
     }
 
     /// Borra, de los que no se leen, los que cumplen `pred`: saber de quien son no es usar lo que
     /// guardan. Del que no se sepa, clave vacia.
     pub fn clear_hidden(&mut self, pred: impl Fn(&Key) -> bool) {
+        self.sweep();
         for key in self.failed.iter().filter(|k| pred(k)).cloned().collect::<Vec<_>>() {
             self.remove(&key);
         }
@@ -260,6 +336,7 @@ impl Store {
     /// Lo guardado de una clave; vacio si no hay nada, no se puede leer o esta estropeado (y
     /// entonces se borra).
     pub fn load(&mut self, key: &Key) -> Vec<Item> {
+        self.look(&base_name(key));
         let Some(e) = self.files.get(key) else {
             if !self.hidden.is_empty() && !self.files_of(key).is_empty() {
                 self.failed.insert(key.clone());
@@ -281,6 +358,8 @@ impl Store {
     /// Guarda los registros de una clave, o borra su archivo si no le queda ninguno. Con mas
     /// archivos de la clave se deja el vigente vacio: quitarlo haria volver a otro.
     pub fn save(&mut self, key: &Key, items: &[Item]) {
+        // Se escribe sobre el vigente: hay que saber cual es.
+        self.look(&base_name(key));
         if items.is_empty() {
             // Sin vigente no hay nada que tocar.
             let Some(current) = self.files.get(key).map(|e| e.path.clone()) else { return };
@@ -310,12 +389,19 @@ impl Store {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 self.erase.written(name);
             }
+            if let Some(name) = file_name(&path) {
+                let names = self.names.entry(base_name(key)).or_default();
+                if !names.iter().any(|n| n == name) {
+                    names.push(name.to_string());
+                }
+            }
             self.files.insert(key.clone(), Entry { path, size: data.len() as u64, modified: now() });
         }
     }
 
     /// Borra la clave: el archivo vigente y los demas que haya de ella.
     pub fn remove(&mut self, key: &Key) {
+        self.look(&base_name(key));
         let paths = self.files_of(key);
         for path in &paths {
             self.found(path);
@@ -337,13 +423,15 @@ impl Store {
     }
 
     /// Las claves de todo lo que hay, se lea o no; la vacia, de lo que no se sabe de quien es.
-    pub fn keys(&self) -> Vec<Key> {
+    pub fn keys(&mut self) -> Vec<Key> {
+        self.sweep();
         let hidden = self.hidden.iter().map(|p| self.header(p).ok().unwrap_or_default());
-        self.listing().map(|x| x.0.clone()).chain(hidden).chain(self.failed.iter().cloned()).collect()
+        self.files.keys().cloned().chain(hidden).chain(self.failed.iter().cloned()).collect()
     }
 
     /// Las claves guardadas, con su tamano y su ultima escritura.
-    pub fn listing(&self) -> impl Iterator<Item = (&Key, u64, i64)> {
+    pub fn listing(&mut self) -> impl Iterator<Item = (&Key, u64, i64)> {
+        self.sweep();
         self.files.iter().map(|(k, e)| (k, e.size, e.modified))
     }
 
@@ -431,7 +519,8 @@ mod tests {
         assert!(s.load(&k).is_empty());
         assert_eq!(files(&d).len(), 1, "sin darlo por perdido no se toca");
         drop(s);
-        drop(Store::open(&d, Some(Arc::new(Sealed(true)))));
+        // Se mira con el barrido, no al abrir.
+        assert_eq!(Store::open(&d, Some(Arc::new(Sealed(true)))).listing().count(), 0);
         assert!(files(&d).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -460,6 +549,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Abrir no abre ningun archivo, y pedir una clave abre solo el suyo.
+    #[test]
+    fn de_una_clave_se_lee_solo_lo_suyo() {
+        struct Counted(Arc<std::sync::atomic::AtomicUsize>);
+        impl Cipher for Counted {
+            fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
+                Flip.seal(plain)
+            }
+            fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Flip.open(sealed)
+            }
+        }
+        let d = temp("una");
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = || opened.load(std::sync::atomic::Ordering::Relaxed);
+        let cipher = || Some(Arc::new(Counted(opened.clone())) as Arc<dyn Cipher>);
+        let (a, b, c) = (key("https://a.example"), key("https://b.example"), key("https://c.example"));
+        let mut s = Store::open(&d, cipher());
+        for k in [&a, &b] {
+            s.save(k, &[Item::str("x")]);
+        }
+        let mut s = Store::open(&d, cipher());
+        assert_eq!(count(), 0, "abrir ha leido algo");
+        assert!(s.load(&c).is_empty() && count() == 0, "de lo que no hay no se lee nada");
+        assert_eq!(s.load(&a), [Item::str("x")]);
+        // La cabecera al mirarlo, y la cabecera y los registros al cargarlo.
+        assert_eq!(count(), 3);
+        assert!(!s.files.contains_key(&b) && s.has_unseen());
+        s.step();
+        assert!(s.files.contains_key(&b) && !s.has_unseen() && count() == 4);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn lo_danado_se_borra_y_lo_demas_sigue() {
         let d = temp("danado");
@@ -480,7 +603,7 @@ mod tests {
         assert_eq!(s.load(&c), [Item::str("x")]);
         assert_eq!(files(&d), [paths[&c].clone()]);
         // Con otro cifrado no se entiende: fuera.
-        let s = Store::open(&d, Some(Arc::new(Flip)));
+        let mut s = Store::open(&d, Some(Arc::new(Flip)));
         assert_eq!(s.listing().count(), 0);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -502,7 +625,7 @@ mod tests {
         assert_eq!(s.listing().count(), 0, "vuelve al arrancar");
         assert!(s.load(&a).is_empty());
         drop(held);
-        let s = Store::open(&d, None);
+        let mut s = Store::open(&d, None);
         assert_eq!(s.listing().count(), 0);
         assert!(files(&d).is_empty(), "queda algo en disco: {:?}", files(&d));
         let _ = std::fs::remove_dir_all(&d);
@@ -561,7 +684,7 @@ mod tests {
             s.clear_hidden(|k| k.1 == "https://otro.example");
             s.clear_hidden(|k| *k == a);
             drop(held);
-            let s = Store::open(&d, None);
+            let mut s = Store::open(&d, None);
             assert_eq!(s.listing().count(), 0, "tras arrancar: {tras_arrancar}");
             assert!(files(&d).iter().all(|p| p.extension().is_none_or(|x| x != EXT)), "{:?}", files(&d));
             let _ = std::fs::remove_dir_all(&d);
