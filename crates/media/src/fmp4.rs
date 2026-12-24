@@ -748,23 +748,31 @@ pub fn hevc_parameter_sets(hvcc: &[u8]) -> Option<(usize, Vec<Vec<u8>>)> {
     (sps && pps).then_some((length, sets))
 }
 
-/// Pasa una muestra H.264 o HEVC de longitudes (`length` bytes por NAL) a flujo con codigos de
-/// inicio. `None` si las longitudes no cuadran.
-pub fn avc_to_annexb(sample: &[u8], length: usize, prefix: &[Vec<u8>], out: &mut Vec<u8>) -> Option<()> {
-    out.clear();
-    for p in prefix {
+/// Pasa una muestra H.264 o HEVC (`hevc`) de longitudes (`length` bytes por NAL) a flujo con
+/// codigos de inicio, con las NAL de `prefix` delante o, si la muestra empieza por delimitadores de
+/// unidad de acceso, justo detras: van siempre los primeros (con los conjuntos delante de uno,
+/// Media Foundation da tiempo 0 al fotograma). `None` si las longitudes no cuadran.
+pub fn avc_to_annexb(sample: &[u8], length: usize, hevc: bool, prefix: &[Vec<u8>], out: &mut Vec<u8>) -> Option<()> {
+    let put = |nal: &[u8], out: &mut Vec<u8>| {
         out.extend_from_slice(&[0, 0, 0, 1]);
-        out.extend_from_slice(p);
-    }
-    let mut at = 0;
+        out.extend_from_slice(nal);
+    };
+    // El tipo, sin lo demas de la cabecera (referencia en H.264, capa en HEVC).
+    let delimiter = |b: &u8| if hevc { (b >> 1) & 0x3f == 35 } else { b & 0x1f == 9 };
+    out.clear();
+    let (mut prefix, mut leading, mut at) = (prefix, true, 0);
     while at < sample.len() {
         let l = sample.get(at..at + length)?.iter().fold(0usize, |a, b| (a << 8) | usize::from(*b));
         at += length;
         let nal = sample.get(at..at.checked_add(l)?)?;
-        out.extend_from_slice(&[0, 0, 0, 1]);
-        out.extend_from_slice(nal);
+        leading &= nal.first().is_some_and(delimiter);
+        if !leading {
+            std::mem::take(&mut prefix).iter().for_each(|p| put(p, out));
+        }
+        put(nal, out);
         at += l;
     }
+    prefix.iter().for_each(|p| put(p, out));
     Some(())
 }
 
@@ -873,7 +881,7 @@ mod tests {
         assert_eq!(len, 4);
         assert_eq!(sets, [vec![0x40, 1, 0xAA], vec![0x42, 1, 0xBB, 0xCC], vec![0x44, 1, 0xDD]]);
         let mut out = Vec::new();
-        avc_to_annexb(&[0, 0, 0, 3, 0x26, 1, 0xAF], len, &sets, &mut out).unwrap();
+        avc_to_annexb(&[0, 0, 0, 3, 0x26, 1, 0xAF], len, true, &sets, &mut out).unwrap();
         assert_eq!(out, [0, 0, 0, 1, 0x40, 1, 0xAA, 0, 0, 0, 1, 0x42, 1, 0xBB, 0xCC, 0, 0, 0, 1, 0x44, 1, 0xDD, 0, 0, 0, 1, 0x26, 1, 0xAF]);
         // Sin PPS, con una NAL que no es de su lista, cortado o con otra version: no sirve.
         let good = hvcc();
@@ -1103,9 +1111,46 @@ mod tests {
         let (len, sets) = avc_parameter_sets(&[1, 0x64, 0, 0x28, 0xFF, 0xE1, 0, 3, 0x67, 1, 2, 1, 0, 2, 0x68, 3]).unwrap();
         assert_eq!((len, sets.len()), (4, 2));
         let mut out = Vec::new();
-        avc_to_annexb(&[0, 0, 0, 2, 0x65, 9, 0, 0, 0, 1, 0x06], 4, &sets[..1], &mut out).unwrap();
+        avc_to_annexb(&[0, 0, 0, 2, 0x65, 9, 0, 0, 0, 1, 0x06], 4, false, &sets[..1], &mut out).unwrap();
         assert_eq!(out, [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x65, 9, 0, 0, 0, 1, 0x06]);
-        assert!(avc_to_annexb(&[0, 0, 0, 9, 1], 4, &[], &mut out).is_none());
+        assert!(avc_to_annexb(&[0, 0, 0, 9, 1], 4, false, &[], &mut out).is_none());
+    }
+
+    /// Los conjuntos, detras de los delimitadores de unidad de acceso con que empieza la muestra
+    /// (tipo 9 en H.264, 35 en HEVC, tengan lo que tengan los demas bits) y delante de lo demas.
+    #[test]
+    fn parameter_sets_go_after_the_access_unit_delimiter() {
+        let sets = vec![vec![0x67, 1], vec![0x68, 2]];
+        // Una muestra de estas NAL, y lo que sale en flujo de estas otras.
+        let sample = |nals: &[&[u8]]| nals.iter().flat_map(|n| [&(n.len() as u32).to_be_bytes()[..], n].concat()).collect::<Vec<u8>>();
+        let stream = |nals: &[&[u8]]| nals.iter().flat_map(|n| [&[0, 0, 0, 1][..], n].concat()).collect::<Vec<u8>>();
+        let (sps, pps, idr): (&[u8], &[u8], &[u8]) = (&sets[0], &sets[1], &[0x65, 9]);
+        let turned = |hevc: bool, nals: &[&[u8]]| {
+            let mut out = Vec::new();
+            avc_to_annexb(&sample(nals), 4, hevc, &sets, &mut out).unwrap();
+            out
+        };
+        for (hevc, aud) in [(false, [0x09, 0xf0]), (false, [0x69, 0xf0]), (true, [0x46, 1]), (true, [0x47, 9])] {
+            let aud: &[u8] = &aud;
+            assert_eq!(turned(hevc, &[aud, idr]), stream(&[aud, sps, pps, idr]));
+            assert_eq!(turned(hevc, &[aud, aud, idr]), stream(&[aud, aud, sps, pps, idr]), "repetido");
+            assert_eq!(turned(hevc, &[aud]), stream(&[aud, sps, pps]), "solo el delimitador");
+            assert_eq!(turned(hevc, &[idr, aud]), stream(&[sps, pps, idr, aud]), "en medio no cuenta");
+            assert_eq!(turned(hevc, &[&[], aud, idr]), stream(&[sps, pps, &[], aud, idr]), "una NAL vacia delante");
+        }
+        // Los propios de la muestra quedan detras de los de la configuracion: mandan ellos.
+        let (aud, own_sps, own_pps): (&[u8], &[u8], &[u8]) = (&[0x09, 0xf0], &[0x67, 7], &[0x68, 7]);
+        assert_eq!(turned(false, &[aud, own_sps, own_pps, idr]), stream(&[aud, sps, pps, own_sps, own_pps, idr]));
+        // Cada codec mira su tipo: un SPS de H.264 con 0x47 no es un delimitador de HEVC, ni un
+        // byte 0x46 uno de H.264.
+        assert_eq!(turned(false, &[&[0x47, 1], idr]), stream(&[sps, pps, &[0x47, 1], idr]));
+        assert_eq!(turned(true, &[&[0x09, 1], idr]), stream(&[sps, pps, &[0x09, 1], idr]));
+        assert_eq!(turned(false, &[]), stream(&[sps, pps]), "muestra vacia");
+        // Cortada en la longitud o en la NAL.
+        let mut out = Vec::new();
+        for cut in [&[0, 0, 0][..], &[0, 0, 0, 2, 0x09], &[0, 0, 0, 2, 0x09, 0xf0, 0, 0], &[0xff, 0xff, 0xff, 0xff, 0x09]] {
+            assert!(avc_to_annexb(cut, 4, false, &sets, &mut out).is_none(), "{cut:?}");
+        }
     }
 
     #[test]

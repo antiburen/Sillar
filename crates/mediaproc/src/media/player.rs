@@ -2167,7 +2167,23 @@ mod tests {
     }
 
     /// Anade a `store` los tramos de [`switching_store`], desde `from`.
-    fn append_parts(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut from: i64) {
+    fn append_parts(store: &Store, name: &str, parts: &[(u32, u32, u32)], from: i64) {
+        append_parts_with(store, name, parts, from, Shape::AsWritten);
+    }
+
+    /// Como van las muestras que se anaden. Las escritas empiezan por un delimitador de unidad de
+    /// acceso y no llevan conjuntos de parametros dentro.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Shape {
+        AsWritten,
+        /// Los claves con los suyos delante del delimitador: Media Foundation les da tiempo 0.
+        SetsBefore,
+        /// Los claves con los suyos detras del delimitador.
+        SetsAfter,
+        NoDelimiter,
+    }
+
+    fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut from: i64, shape: Shape) {
         use rsm_media::fmp4::{Codec, Item, Parser};
         use rsm_protocol::{MseFrame, MseOp, MseTrack};
         for (n, &(w, h, count)) in parts.iter().enumerate() {
@@ -2211,9 +2227,26 @@ mod tests {
                         let list = frames
                             .iter()
                             .map(|f| {
-                                bytes.extend_from_slice(&data[f.offset..f.offset + f.size]);
+                                let at = bytes.len();
+                                let sample = &data[f.offset..f.offset + f.size];
+                                let delimiter = 4 + u32::from_be_bytes(sample[..4].try_into().unwrap()) as usize;
+                                assert_eq!(sample[4] & 0x1f, 9, "el codificador empieza por un delimitador");
+                                let Codec::Avc { config, .. } = &init.as_ref().unwrap().tracks[0].codec else { panic!() };
+                                let sets: Vec<u8> = rsm_media::fmp4::avc_parameter_sets(config)
+                                    .unwrap()
+                                    .1
+                                    .iter()
+                                    .filter(|_| f.key)
+                                    .flat_map(|s| [&(s.len() as u32).to_be_bytes()[..], s].concat())
+                                    .collect();
+                                match shape {
+                                    Shape::AsWritten => bytes.extend_from_slice(sample),
+                                    Shape::SetsBefore => bytes.extend([&sets[..], sample].concat()),
+                                    Shape::SetsAfter => bytes.extend([&sample[..delimiter], &sets[..], &sample[delimiter..]].concat()),
+                                    Shape::NoDelimiter => bytes.extend_from_slice(&sample[delimiter..]),
+                                }
                                 let (pts, dts) = (from + ticks(f.pts), from + ticks(f.dts));
-                                MseFrame { pts, dts, duration: ticks(f.duration), size: f.size as u32, key: f.key, discard: 0 }
+                                MseFrame { pts, dts, duration: ticks(f.duration), size: (bytes.len() - at) as u32, key: f.key, discard: 0 }
                             })
                             .collect();
                         store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(bytes) }).unwrap();
@@ -2225,12 +2258,80 @@ mod tests {
         }
     }
 
+    /// Media Foundation da con su tiempo el primer fotograma de cada decodificador y el primero
+    /// tras un salto (los conjuntos de parametros van detras del delimitador de unidad de acceso).
+    #[test]
+    fn the_first_picture_of_a_decoder_and_of_a_seek_has_its_time() {
+        use rsm_sys::gpu::{Device, Driver};
+        const FROM: i64 = FRAME * 30;
+        let device = Device::create(Driver::Hardware, true).ok();
+        let devices: Vec<Option<&Device>> = std::iter::once(None).chain(device.as_ref().map(Some)).collect();
+        for (shape, device) in [Shape::AsWritten, Shape::SetsAfter, Shape::NoDelimiter].into_iter().flat_map(|s| devices.iter().map(move |d| (s, *d))) {
+            let store = Arc::new(Store::default());
+            append_parts_with(&store, &format!("primer-tiempo-{shape:?}-{}", device.is_some()), &[(320, 180, 20), (640, 360, 20)], FROM, shape);
+            store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+            let open = || {
+                let (_, w, h, header) = store.video_config(1).unwrap();
+                match device {
+                    Some(d) => VideoDecoder::h264_gpu(w, h, &header, d, true).unwrap(),
+                    None => VideoDecoder::h264(w, h, &header, true).unwrap(),
+                }
+            };
+            let pull = |d: &mut VideoDecoder, out: &mut Option<i64>| {
+                while let Some(f) = d.pull().unwrap() {
+                    out.get_or_insert(f.time);
+                }
+            };
+            let mut decoder: Option<VideoDecoder> = None;
+            // El primer fotograma que sale de cada tramo, con el tiempo de su primera muestra: desde
+            // el principio (dos calidades), y tras saltar a mitad de la segunda (el mismo
+            // decodificador, vaciado) y de la primera (otro).
+            for (at, parts) in [(FROM, 2), (FROM + FRAME * 30, 1), (FROM + FRAME * 5, 2)] {
+                store.seek(at);
+                if let Some(d) = &mut decoder {
+                    d.flush();
+                }
+                let (mut sent, mut got, mut seen) = (None, None, Vec::new());
+                loop {
+                    match store.try_read(1).unwrap() {
+                        Demuxed::Packet(p) => {
+                            let d = decoder.get_or_insert_with(open);
+                            sent.get_or_insert(p.time);
+                            while !d.push(&p).unwrap() {
+                                pull(d, &mut got);
+                            }
+                            pull(d, &mut got);
+                        }
+                        other => {
+                            if let (Some(sent), Some(d)) = (sent.take(), &mut decoder) {
+                                d.drain();
+                                pull(d, &mut got);
+                                seen.push((sent, got.take()));
+                            }
+                            if !matches!(other, Demuxed::FormatChanged(_)) {
+                                break;
+                            }
+                            decoder = None;
+                        }
+                    }
+                }
+                assert_eq!(seen.len(), parts, "{seen:?}");
+                for (sent, got) in seen {
+                    assert!(got.is_some_and(|g| (g - sent).abs() < FRAME / 2), "{shape:?}, GPU {}: entra {sent}, sale {got:?}", device.is_some());
+                }
+            }
+        }
+    }
+
     /// El paron visto en el navegador sin GPU: la cola llena con los tres ultimos fotogramas de una
-    /// calidad y el primero de la siguiente, que Media Foundation devuelve con tiempo 0. Tomando
-    /// el ultimo en llegar como hasta donde hay imagen, el reloj esperaba para siempre.
+    /// calidad y el primero de la siguiente, con tiempo 0 (Media Foundation se lo da a una muestra
+    /// con conjuntos de parametros delante de su delimitador). Tomando el ultimo en llegar como
+    /// hasta donde hay imagen, el reloj esperaba para siempre.
     #[test]
     fn a_frame_without_its_time_at_the_end_of_a_full_queue_does_not_stop_the_clock() {
-        let store = switching_store("sin-tiempo", &[(320, 180, 60), (640, 360, 60)]);
+        let store = Arc::new(Store::default());
+        append_parts_with(&store, "sin-tiempo", &[(320, 180, 60), (640, 360, 60)], 0, Shape::SetsBefore);
+        store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
         let fake = FakeGpu { absent: true, ..FakeGpu::default() };
         let mut f = Fake::start_gpu(Vec::new(), Some(store), 0, false, fake);
         f.first_picture();

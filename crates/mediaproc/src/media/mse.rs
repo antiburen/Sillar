@@ -320,7 +320,7 @@ impl Store {
         }
         let mut header = Vec::new();
         if let Some((_, sets)) = &c.avc {
-            fmp4::avc_to_annexb(&[], 4, sets, &mut header)?;
+            fmp4::avc_to_annexb(&[], 4, c.cfg.codec == rsm_protocol::MSE_CODEC_HEVC, sets, &mut header)?;
         }
         Some((c.cfg.codec == rsm_protocol::MSE_CODEC_HEVC, c.cfg.a, c.cfg.b, header))
     }
@@ -464,7 +464,8 @@ fn next(t: &mut Track, ended: bool) -> io::Result<Option<Demuxed>> {
             Some((length, sets)) => {
                 let mut out = Vec::with_capacity(f.data.len() + 64);
                 let prefix: &[Vec<u8>] = if f.key { sets } else { &[] };
-                fmp4::avc_to_annexb(&f.data, *length, prefix, &mut out).ok_or_else(|| invalid("NAL de H.264 mal formada"))?;
+                let hevc = config.is_some_and(|c| c.cfg.codec == rsm_protocol::MSE_CODEC_HEVC);
+                fmp4::avc_to_annexb(&f.data, *length, hevc, prefix, &mut out).ok_or_else(|| invalid("NAL de H.264 mal formada"))?;
                 Packet::new(id, &out, f.pts, f.duration, f.key)?
             }
             None => {
