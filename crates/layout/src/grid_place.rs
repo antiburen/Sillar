@@ -201,7 +201,7 @@ impl Axis {
         let k = n.unsigned_abs() as usize;
         // Las lineas que faltan se suponen fuera de la rejilla explicita.
         if n > 0 {
-            v.get(k - 1).copied().unwrap_or(self.explicit + (k - v.len()) as i32)
+            v.get(k - 1).copied().unwrap_or_else(|| self.explicit + (k - v.len()) as i32)
         } else if k <= v.len() {
             v[v.len() - k]
         } else {
