@@ -156,13 +156,13 @@ impl View {
         w::ImageState { natural: natural(self, &i.key, i.density), current_src, complete: !loading && i.next.is_none() }
     }
 
-    /// Descarta las imagenes que ya no usa nadie y las de los elementos que ya no existen.
-    pub fn drop_unused_pictures(&mut self, doc: &Document) {
+    /// Olvida los elementos que ya no existen; las imagenes que ya no usa nadie quedan sueltas.
+    pub fn drop_unused_pictures(&mut self, doc: &Document, now: Instant) {
         let mut nodes = self.shared.nodes.borrow_mut();
         nodes.retain(|n, _| doc.get(*n).is_some());
         self.shared.dirty_images.borrow_mut().retain(|n| doc.get(*n).is_some());
         let used = nodes.values().flat_map(|i| std::iter::once(&i.key).chain(i.next.as_ref().map(|x| &x.0))).cloned().collect();
-        self.shared.images.borrow_mut().keep(&used);
+        self.shared.images.borrow_mut().keep(&used, now);
     }
 
     /// Bytes de las imagenes que solo usan elementos que no estan en el documento.
@@ -307,6 +307,7 @@ impl Doc {
     /// Libera las imagenes que ya no se usan: tras una recoleccion de basura, tras quitar nodos
     /// (`removed`) o provocandola si las sueltas pesan mucho.
     pub(crate) fn sweep_pictures(&mut self, now: Instant, removed: bool) {
+        self.view.shared.images.borrow_mut().expire(now);
         let count = self.dom.script().map_or(0, |s| s.window.gc_count());
         let mut due = removed || count != self.swept.0;
         if !due && now >= self.swept.1 + LOOSE_PERIOD && self.view.loose_bytes(self.dom.doc()) > LOOSE_BYTES {
@@ -318,6 +319,6 @@ impl Doc {
         }
         self.swept = (self.dom.script().map_or(0, |s| s.window.gc_count()), now);
         let doc = self.dom.doc();
-        self.view.drop_unused_pictures(doc);
+        self.view.drop_unused_pictures(doc, now);
     }
 }

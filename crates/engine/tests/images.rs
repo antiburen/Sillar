@@ -163,7 +163,7 @@ fn lazy_images_wait_for_the_document() {
 }
 
 #[test]
-fn loose_images_survive_while_loading_and_are_freed_after() {
+fn loose_images_survive_while_loading_and_are_freed_when_hidden() {
     let mut t = page("");
     t.js("(() => { ver('K', new Image()).src = 'a.png'; })(); 0");
     // Nadie la referencia, pero su carga esta en curso.
@@ -174,7 +174,10 @@ fn loose_images_survive_while_loading_and_are_freed_after() {
     assert_eq!(count(&t), 1);
     t.page.collect_garbage();
     t.tick(1);
-    assert_eq!(count(&t), 0, "una imagen suelta abandonada no se queda en memoria");
+    assert_eq!(count(&t), 1, "suelta, se guarda un rato por si la pagina la vuelve a poner");
+    t.page.set_visible(&mut t.host, false);
+    assert_eq!(count(&t), 0, "una pagina oculta no guarda imagenes sueltas");
+    t.page.set_visible(&mut t.host, true);
     // Con referencia, o en un estilo, si.
     run(&mut t, "window.k = new Image(); k.src = 'b.png'; document.body.style.backgroundImage = 'url(c.png)'");
     t.page.collect_garbage();
@@ -184,7 +187,26 @@ fn loose_images_survive_while_loading_and_are_freed_after() {
     t.js("k = null; 0");
     t.page.collect_garbage();
     t.tick(1);
-    assert_eq!(count(&t), 1);
+    t.page.set_visible(&mut t.host, false);
+    assert_eq!(count(&t), 1, "queda la del estilo");
+}
+
+/// Una imagen que la pagina deja y vuelve a poner no se pide otra vez, salvo que su respuesta no
+/// permita guardarla.
+#[test]
+fn a_loose_image_is_used_again_without_asking() {
+    let mut t = page("");
+    t.host.resource_headers.insert(format!("{BASE}b.png"), vec![("Cache-Control".into(), "private, no-store".into())]);
+    run(&mut t, "window.x = [new Image(), new Image()]; x[0].src = 'a.png'; x[1].src = 'b.png'");
+    t.js("x = null; 0");
+    t.page.collect_garbage();
+    t.tick(1);
+    assert_eq!(t.page.image_count(), 1);
+    let mut logs = run(&mut t, "ver('A', new Image()).src = 'a.png'; ver('B', new Image()).src = 'b.png'");
+    logs.sort();
+    assert_eq!(logs, ["A load 20,10,20,10,true", "B load 30,15,30,15,true"]);
+    let asked = |name: &str| t.host.requests.iter().filter(|r| r.1.url == format!("{BASE}{name}")).count();
+    assert_eq!((asked("a.png"), asked("b.png")), (1, 2));
 }
 
 /// `<object>` sin complementos ni documentos anidados: si `data` es una imagen (por `type`, por

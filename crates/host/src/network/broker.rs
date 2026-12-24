@@ -342,7 +342,13 @@ pub fn filter_head(h: &rsm_net::ResponseHead) -> (p::ResponseHead, bool) {
     if opaque {
         let blocked = rsm_net::orb::withheld(h);
         let content_type = if blocked { "application/octet-stream".to_string() } else { opaque_content_class(&content_type) };
-        let headers = opaque_marks(h);
+        let mut headers = opaque_marks(h);
+        // Lo unico que el renderer sabe de su `Cache-Control`: que la imagen no se guarda suelta.
+        let cc = rsm_net::cache::CacheControl::parse(&h.headers);
+        let single_use = cc.no_store || cc.no_cache || cc.max_age == Some(0);
+        if !blocked && kind == p::ResponseKind::Opaque && single_use {
+            headers.push(("cache-control".to_string(), "no-store".to_string()));
+        }
         let head = p::ResponseHead { url: String::new(), status: 0, status_text: String::new(), content_type, headers, kind, redirected: false };
         return (head, blocked);
     }
@@ -543,6 +549,10 @@ enum Gate {
 fn decided_head(mut head: p::ResponseHead, raw_type: &str, allow: bool) -> p::ResponseHead {
     if matches!(head.kind, p::ResponseKind::Opaque | p::ResponseKind::OpaqueRedirect) {
         head.content_type = if allow { opaque_content_class(raw_type) } else { "application/octet-stream".into() };
+        // De una retenida no se sabe nada.
+        if !allow {
+            head.headers.retain(|h| h.0 != "cache-control");
+        }
     }
     head
 }

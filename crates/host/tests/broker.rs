@@ -11,11 +11,17 @@ use std::time::Duration;
 /// Servidor HTTP en 127.0.0.1 que guarda la cabecera de cada peticion y responde con `body`
 /// del tipo `ct`.
 fn recording_server(ct: &'static str, body: &'static [u8]) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    recording_server_with(ct, body, &[])
+}
+
+/// Como [`recording_server`], con mas cabeceras en la respuesta.
+fn recording_server_with(ct: &'static str, body: &'static [u8], extra: &[(&str, &str)]) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let rec = seen.clone();
+    let extra: String = extra.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
             let mut buf = Vec::new();
@@ -27,7 +33,7 @@ fn recording_server(ct: &'static str, body: &'static [u8]) -> (u16, std::sync::A
                 }
             }
             rec.lock().unwrap().push(String::from_utf8_lossy(&buf).to_ascii_lowercase());
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n", body.len());
             let _ = s.write_all(head.as_bytes());
             let _ = s.write_all(body);
         }
@@ -163,6 +169,26 @@ fn opaque_response_reveals_only_its_class() {
     // Retenida: sin `charset`, que nada distinga una respuesta de otra.
     assert_eq!(h.content_type, "application/octet-stream");
     assert!(h.headers.is_empty() && h.url.is_empty() && h.status == 0);
+}
+
+/// De una opaca el renderer no ve cabeceras, salvo que la imagen no se guarda suelta.
+#[test]
+fn opaque_responses_tell_only_that_they_are_not_to_be_kept() {
+    for (cache_control, expected) in [("max-age=60", None), ("private, no-store", Some("no-store")), ("no-cache", Some("no-store"))] {
+        let (port, _) = recording_server_with("text/javascript", b"var a = 1;", &[("Cache-Control", cache_control), ("Set-Cookie", "a=1")]);
+        let doc = local_doc(port);
+        let req = no_cors(&doc, &format!("http://localhost:{port}/i"), "GET", &[]).unwrap();
+        let mut head = None;
+        for ev in client().fetch(req) {
+            if let Event::Head(h) = ev {
+                head = Some(filter_head(&h));
+            }
+        }
+        let (h, _) = head.expect("respuesta");
+        assert_eq!(h.kind, p::ResponseKind::Opaque);
+        let got: Vec<(&str, &str)> = h.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).filter(|h| !h.0.starts_with("x-rsm")).collect();
+        assert_eq!(got, expected.map(|v| ("cache-control", v)).into_iter().collect::<Vec<_>>(), "{cache_control}");
+    }
 }
 
 /// `same-origin` hacia otro origen: error antes de enviar nada, en el intermediario y en la

@@ -446,7 +446,12 @@ impl Doc {
                 self.js(move |w| w.fetch_response(sid, &head));
             }
             Some(Fetch::Image(key)) => {
-                self.view.shared.images.borrow_mut().set_opaque(key, head.opaque);
+                let mut images = self.view.shared.images.borrow_mut();
+                images.set_opaque(key, head.opaque);
+                if !reusable(head) {
+                    images.set_single_use(key);
+                }
+                drop(images);
                 self.buffers.insert(id, (head.clone(), Vec::new()));
             }
             Some(Fetch::Sheet(_) | Fetch::Icon | Fetch::Sprite(_) | Fetch::Blank(..)) => {
@@ -680,4 +685,13 @@ impl Doc {
             }
         }
     }
+}
+
+/// Si la respuesta de una imagen deja conservarla cuando ya no la usa nadie. De una opaca el navegador solo
+/// pasa si no (ver `filter_head`).
+fn reusable(head: &ResponseHead) -> bool {
+    !head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("cache-control")).flat_map(|h| h.1.split(',')).any(|directive| {
+        let directive = directive.trim().to_ascii_lowercase();
+        matches!(directive.as_str(), "no-store" | "no-cache" | "max-age=0")
+    })
 }

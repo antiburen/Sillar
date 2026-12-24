@@ -34,8 +34,9 @@ pub const MAX_IMAGE_BYTES: usize = 64 << 20;
 pub const IMAGE_DATA_BUDGET: usize = 192 << 20;
 /// Bytes de pixeles decodificados de la pagina. Se descartan primero las que no se ven.
 pub const IMAGE_PIXEL_BUDGET: usize = 96 << 20;
-/// Pixeles que se conservan de imagenes que ya no se ven, para no rehacerlos al volver.
-pub const IMAGE_IDLE_BUDGET: usize = 16 << 20;
+/// Lo que se conserva sin que se vea, para no rehacerlo al volver: pixeles de imagenes fuera de la vista y
+/// bytes de las sueltas (las que ya no usa ningun elemento). Lo comparten los documentos del proceso.
+pub const IMAGE_IDLE_BUDGET: usize = 48 << 20;
 /// Memoria de la lista grabada para el compositor a partir de la cual abarca menos pantallas.
 pub const LIST_BUDGET: usize = 6 << 20;
 pub use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};

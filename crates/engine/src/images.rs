@@ -17,13 +17,25 @@ use rsm_svg::pixels::{LIMITS, decode, rasterize, to_bitmap};
 use rsm_text::{FontDb, TextShaper};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Retardo de los fotogramas que piden 10 ms o menos, como en los demas navegadores.
 const DEFAULT_DELAY: Duration = Duration::from_millis(100);
+
+/// Una imagen suelta que nadie vuelve a usar en tanto se descarta, cuando la pagina haga otra cosa.
+const LOOSE_LIFE: Duration = Duration::from_secs(30);
+
+/// Lo que un documento conserva sin que se vea aunque los demas llenen [`IMAGE_IDLE_BUDGET`].
+const IDLE_FLOOR: usize = 16 << 20;
+
+/// Lo que conservan sin que se vea todos los documentos del proceso.
+fn process_idle() -> Arc<AtomicUsize> {
+    static IDLE: OnceLock<Arc<AtomicUsize>> = OnceLock::new();
+    IDLE.get_or_init(Arc::default).clone()
+}
 
 type Bitmap = Arc<rsm_gfx::Image>;
 
@@ -96,6 +108,10 @@ struct Entry {
     asked: (u32, u32),
     asked_before: (u32, u32),
     held: bool,
+    /// Desde cuando no la usa ningun elemento ni ningun estilo.
+    loose: Option<Instant>,
+    /// La respuesta pide no guardarla: no se conserva suelta.
+    single_use: bool,
     /// La respuesta fue opaca (otro origen sin CORS) o aun no se sabe: sus pixeles ensucian
     /// un lienzo.
     opaque: bool,
@@ -128,6 +144,11 @@ pub(crate) struct Images {
     visible: bool,
     /// Imagenes que han pasado a estar listas.
     pub ready: u64,
+    /// Lo que no se ve en todos los documentos (ver [`process_idle`]) y la parte de este, ya sumada.
+    idle: Arc<AtomicUsize>,
+    reported: usize,
+    /// Cuando caduca la suelta mas antigua.
+    expiry: Option<Instant>,
 }
 
 /// Novedades tras [`Images::poll`].
@@ -141,13 +162,28 @@ pub(crate) struct News {
 impl Drop for Images {
     fn drop(&mut self) {
         self.alive.store(false, Ordering::Relaxed);
+        self.idle.fetch_sub(self.reported, Ordering::Relaxed);
     }
 }
 
 impl Images {
     pub fn new(fonts: Arc<FontDb>, waker: Waker, visible: bool) -> Self {
         let (tx, rx) = channel();
-        Self { entries: HashMap::new(), frame: 0, data_bytes: 0, tx, rx, waker, alive: Arc::new(AtomicBool::new(true)), fonts, visible, ready: 0 }
+        Self {
+            entries: HashMap::new(),
+            frame: 0,
+            data_bytes: 0,
+            tx,
+            rx,
+            waker,
+            alive: Arc::new(AtomicBool::new(true)),
+            fonts,
+            visible,
+            ready: 0,
+            idle: process_idle(),
+            reported: 0,
+            expiry: None,
+        }
     }
 
     /// La usa un estilo: se conserva aunque ningun elemento la tenga.
@@ -157,18 +193,101 @@ impl Images {
         }
     }
 
-    /// Descarta las que no estan en `used` ni las usa un estilo. Las que aun se descargan
-    /// siguen: su peticion esta en curso.
-    pub fn keep(&mut self, used: &HashSet<Rc<str>>) {
+    /// Las que no estan en `used` ni las usa un estilo quedan sueltas: se conservan un rato, dentro de lo que
+    /// se guarda sin verse, por si la pagina las vuelve a poner. Las que aun se descargan siguen: su peticion
+    /// esta en curso. No se guarda suelta una que no se pueda volver a usar ni una que no sea una imagen fija.
+    pub fn keep(&mut self, used: &HashSet<Rc<str>>, now: Instant) {
+        let visible = self.visible;
         let mut freed = 0;
         self.entries.retain(|k, e| {
-            let stay = e.held || e.status == Status::Loading || e.pending.is_some() || used.contains(k);
-            if !stay {
+            if e.held || e.status == Status::Loading || e.pending.is_some() || used.contains(k) {
+                e.loose = None;
+                return true;
+            }
+            let stay = visible && !e.single_use && e.status == Status::Ready && !e.broken && !e.is_svg && !e.animated;
+            if stay {
+                e.loose.get_or_insert(now);
+            } else {
                 freed += e.data.len() + e.buf.len();
             }
             stay
         });
         self.data_bytes = self.data_bytes.saturating_sub(freed);
+        self.trim_idle(Some(now));
+    }
+
+    /// Descarta lo caducado. Se llama cuando la pagina ya esta haciendo algo: nada se despierta para ello.
+    pub fn expire(&mut self, now: Instant) {
+        if self.expiry.is_some_and(|t| now >= t) {
+            self.trim_idle(Some(now));
+        }
+    }
+
+    /// Descarta las sueltas cuyo momento de quedar sueltas cumple `old`.
+    fn drop_loose(&mut self, old: impl Fn(Instant) -> bool) {
+        let mut freed = 0;
+        self.entries.retain(|_, e| {
+            let go = e.loose.is_some_and(&old);
+            if go {
+                freed += e.data.len();
+            }
+            !go
+        });
+        self.data_bytes = self.data_bytes.saturating_sub(freed);
+    }
+
+    /// Deja lo que no se ve dentro de su margen: primero sueltan sus pixeles las que llevan mas sin usarse y
+    /// despues se descartan enteras las sueltas, en el mismo orden. Con `now`, ademas caducan las viejas.
+    fn trim_idle(&mut self, now: Option<Instant>) {
+        if let Some(now) = now {
+            self.drop_loose(|since| now.saturating_duration_since(since) >= LOOSE_LIFE);
+        }
+        let frame = self.frame;
+        let mut used = self.pixel_bytes();
+        let seen: usize = self.entries.values().filter(|e| e.seen >= frame).filter_map(|e| e.bitmap.as_ref()).map(|b| b.bytes()).sum();
+        let mut idle = used - seen + self.entries.values().filter(|e| e.loose.is_some()).map(|e| e.data.len()).sum::<usize>();
+        let others = self.idle.load(Ordering::Relaxed).saturating_sub(self.reported);
+        let allowed = IMAGE_IDLE_BUDGET.saturating_sub(others).max(IDLE_FLOOR);
+        if used > IMAGE_PIXEL_BUDGET || idle > allowed {
+            let mut unseen: Vec<(u64, Rc<str>)> = self
+                .entries
+                .iter()
+                .filter(|(_, e)| (e.bitmap.is_some() || e.natural_svg.is_some()) && e.seen < frame)
+                .map(|(k, e)| (e.seen, k.clone()))
+                .collect();
+            unseen.sort_unstable();
+            for (_, k) in unseen {
+                if used <= IMAGE_PIXEL_BUDGET * 3 / 4 && idle <= allowed * 3 / 4 {
+                    break;
+                }
+                if let Some(e) = self.entries.get_mut(&k) {
+                    for b in [e.bitmap.take(), e.natural_svg.take()].into_iter().flatten() {
+                        used = used.saturating_sub(b.bytes());
+                        idle = idle.saturating_sub(b.bytes());
+                    }
+                }
+            }
+            if idle > allowed {
+                let mut loose: Vec<(Instant, u64, Rc<str>)> = self.entries.iter().filter_map(|(k, e)| Some((e.loose?, e.seen, k.clone()))).collect();
+                loose.sort_unstable();
+                for (_, _, k) in loose {
+                    if idle <= allowed * 3 / 4 {
+                        break;
+                    }
+                    if let Some(e) = self.entries.remove(&k) {
+                        idle = idle.saturating_sub(e.data.len());
+                        self.data_bytes = self.data_bytes.saturating_sub(e.data.len());
+                    }
+                }
+            }
+        }
+        if idle >= self.reported {
+            self.idle.fetch_add(idle - self.reported, Ordering::Relaxed);
+        } else {
+            self.idle.fetch_sub(self.reported - idle, Ordering::Relaxed);
+        }
+        self.reported = idle;
+        self.expiry = self.entries.values().filter_map(|e| e.loose).min().map(|t| t + LOOSE_LIFE);
     }
 
     pub fn len(&self) -> usize {
@@ -186,8 +305,17 @@ impl Images {
         if retry && self.entries.get(url).is_some_and(|e| e.status == Status::Failed && !e.held) {
             self.entries.remove(url);
         }
-        if self.entries.contains_key(url) || self.entries.len() >= MAX_IMAGES {
+        if let Some(e) = self.entries.get_mut(url) {
+            // Vuelve a usarse: deja de estar suelta.
+            e.loose = None;
             return false;
+        }
+        // Las sueltas no le quitan el sitio a una nueva.
+        if self.entries.len() >= MAX_IMAGES {
+            self.drop_loose(|_| true);
+            if self.entries.len() >= MAX_IMAGES {
+                return false;
+            }
         }
         self.entries.insert(
             url.clone(),
@@ -209,6 +337,8 @@ impl Images {
                 asked: (0, 0),
                 asked_before: (0, 0),
                 held: false,
+                loose: None,
+                single_use: false,
                 opaque: true,
             },
         );
@@ -231,6 +361,13 @@ impl Images {
         }
     }
 
+    /// La respuesta que trae la imagen pide no guardarla.
+    pub fn set_single_use(&mut self, url: &str) {
+        if let Some(e) = self.entries.get_mut(url).filter(|e| e.status == Status::Loading) {
+            e.single_use = true;
+        }
+    }
+
     /// Sus pixeles se pueden leer desde la pagina (respuesta del propio origen o con CORS).
     pub fn origin_clean(&self, url: &str) -> bool {
         self.entries.get(url).is_some_and(|e| !e.opaque)
@@ -238,6 +375,10 @@ impl Images {
 
     /// Anade datos. Devuelve `true` si con ellos se conoce por fin el tamano.
     pub fn receive(&mut self, url: &str, data: &[u8]) -> bool {
+        // Antes que dejar sin sitio a una que llega, se van las sueltas.
+        if self.data_bytes + data.len() > IMAGE_DATA_BUDGET {
+            self.drop_loose(|_| true);
+        }
         let Some(e) = self.entries.get_mut(url).filter(|e| e.status == Status::Loading) else { return false };
         if e.buf.len() + data.len() > MAX_IMAGE_BYTES || self.data_bytes + data.len() > IMAGE_DATA_BUDGET {
             self.fail(url);
@@ -444,27 +585,10 @@ impl Images {
                 e.player = None;
             }
         }
-        let mut used = self.pixel_bytes();
-        let seen: usize = self.entries.values().filter(|e| e.seen >= frame).filter_map(|e| e.bitmap.as_ref()).map(|b| b.bytes()).sum();
-        if used <= IMAGE_PIXEL_BUDGET && used - seen <= IMAGE_IDLE_BUDGET {
-            return;
-        }
-        let mut idle: Vec<(u64, Rc<str>)> =
-            self.entries.iter().filter(|(_, e)| (e.bitmap.is_some() || e.natural_svg.is_some()) && e.seen < frame).map(|(k, e)| (e.seen, k.clone())).collect();
-        idle.sort_unstable();
-        for (_, k) in idle {
-            if used <= IMAGE_PIXEL_BUDGET * 3 / 4 && used - seen <= IMAGE_IDLE_BUDGET * 3 / 4 {
-                break;
-            }
-            if let Some(e) = self.entries.get_mut(&k) {
-                for b in [e.bitmap.take(), e.natural_svg.take()].into_iter().flatten() {
-                    used = used.saturating_sub(b.bytes());
-                }
-            }
-        }
+        self.trim_idle(None);
     }
 
-    /// Con la pagina oculta no hay animaciones ni pixeles.
+    /// Con la pagina oculta no hay animaciones, pixeles ni sueltas.
     pub fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
         if !visible {
@@ -473,6 +597,8 @@ impl Images {
                 e.bitmap = None;
                 e.natural_svg = None;
             }
+            self.drop_loose(|_| true);
+            self.trim_idle(None);
         }
     }
 
@@ -573,5 +699,114 @@ fn animate(data: &[u8], size: &AtomicU64, tx: &SyncSender<(Bitmap, Duration)>, w
             return;
         }
         a.rewind();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsm_image::PixelFormat;
+
+    fn store() -> Images {
+        let mut images = Images::new(Arc::new(FontDb::system(1 << 20)), Arc::new(|| {}), true);
+        // Su propio margen: las demas pruebas del proceso no cuentan.
+        images.idle = Arc::default();
+        images
+    }
+
+    /// Una imagen ya cargada, de `side` x `side` y con `bytes` bytes comprimidos como poco.
+    fn ready(images: &mut Images, name: &str, side: u32, bytes: usize) -> Rc<str> {
+        let key: Rc<str> = name.into();
+        images.add(&key, false);
+        let mut data = rsm_image::encode_png(side, side, &vec![0; (side * side * 4) as usize], PixelFormat::Straight).unwrap();
+        // Lo que sigue al final no se mira.
+        data.resize(data.len().max(bytes), 0);
+        images.receive(&key, &data);
+        images.finish(&key, true, false);
+        key
+    }
+
+    fn keep(images: &mut Images, used: &[&Rc<str>], now: Instant) {
+        images.keep(&used.iter().map(|k| (*k).clone()).collect(), now);
+    }
+
+    #[test]
+    fn loose_images_expire_unless_used_again() {
+        let mut images = store();
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let a = ready(&mut images, "a", 4, 0);
+        // Vuelta a pedir antes del siguiente barrido: ya no esta suelta y no caduca.
+        keep(&mut images, &[], at(0));
+        assert!(!images.add(&a, false));
+        images.expire(at(30));
+        assert!(images.contains(&a));
+        keep(&mut images, &[], at(0));
+        images.expire(at(29));
+        assert!(images.contains(&a));
+        // Alguien la vuelve a usar: el plazo empieza otra vez cuando la deje.
+        keep(&mut images, &[&a], at(29));
+        images.expire(at(100));
+        assert!(images.contains(&a));
+        keep(&mut images, &[], at(100));
+        images.expire(at(129));
+        assert!(images.contains(&a));
+        images.expire(at(130));
+        assert!(!images.contains(&a));
+        assert_eq!((images.memory(), images.idle.load(Ordering::Relaxed)), (0, 0));
+    }
+
+    #[test]
+    fn pixels_go_before_bytes_and_the_longest_unused_first() {
+        const DATA: usize = 1 << 20;
+        let mut images = store();
+        // Los demas documentos llenan el margen: a este le queda el minimo, 16 MiB.
+        images.idle.store(IMAGE_IDLE_BUDGET, Ordering::Relaxed);
+        let start = Instant::now();
+        let mut keys = Vec::new();
+        for (i, name) in ["a", "b", "c", "d"].into_iter().enumerate() {
+            images.begin_frame();
+            let key = ready(&mut images, name, 1024, DATA);
+            assert!(images.natural_bitmap(&key).is_some());
+            keys.push(key);
+            // Las anteriores ya estaban sueltas; esta queda suelta ahora.
+            images.begin_frame();
+            keep(&mut images, &[], start + Duration::from_secs(i as u64));
+        }
+        // Cuatro de 4 MiB de pixeles y 1 de bytes pasan de 16: sueltan pixeles las dos primeras, y ninguna se va.
+        let pixels = |images: &Images, k: &Rc<str>| images.entries[k].bitmap.is_some();
+        assert_eq!(keys.iter().map(|k| pixels(&images, k)).collect::<Vec<_>>(), [false, false, true, true]);
+        assert!(keys.iter().all(|k| images.contains(k)));
+        // Sin pixeles que soltar, se van enteras las de antes.
+        let big = ready(&mut images, "e", 4, 14 * DATA);
+        images.begin_frame();
+        keep(&mut images, &[], start + Duration::from_secs(9));
+        assert_eq!(keys.iter().map(|k| images.contains(k)).collect::<Vec<_>>(), [false, false, false, false]);
+        // Al recortar se baja hasta tres cuartos del margen: la nueva, de 14 MiB, tampoco se queda.
+        assert!(!images.contains(&big));
+        assert_eq!(images.idle.load(Ordering::Relaxed), IMAGE_IDLE_BUDGET);
+    }
+
+    #[test]
+    fn hidden_pages_and_single_use_responses_keep_nothing_loose() {
+        let mut images = store();
+        let now = Instant::now();
+        let key: Rc<str> = "a".into();
+        images.add(&key, false);
+        images.set_single_use(&key);
+        let data = rsm_image::encode_png(4, 4, &[0; 64], PixelFormat::Straight).unwrap();
+        images.receive(&key, &data);
+        images.finish(&key, true, false);
+        keep(&mut images, &[], now);
+        assert!(!images.contains(&key));
+        let b = ready(&mut images, "b", 4, 0);
+        keep(&mut images, &[], now);
+        assert!(images.contains(&b));
+        images.set_visible(false);
+        assert!(!images.contains(&b));
+        let c = ready(&mut images, "c", 4, 0);
+        keep(&mut images, &[], now);
+        assert!(!images.contains(&c));
+        assert_eq!((images.memory(), images.idle.load(Ordering::Relaxed)), (0, 0));
     }
 }
