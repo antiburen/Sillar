@@ -10,7 +10,7 @@
 //! web API, que es quien escribe mientras los scripts estan ocupados (ver [`Stream`]).
 
 use rsm_media::TICKS;
-use rsm_media::shared::{Control, RingWriter, SharedBytes};
+use rsm_media::shared::{Control, RingReader, RingWriter, SharedBytes};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -81,6 +81,70 @@ impl rsm_webapi::AudioStream for Stream {
     }
     fn closed(&self) -> bool {
         lock(&self.0).closed
+    }
+}
+
+/// El sonido de un elemento multimedia que va al grafo de la pagina en lugar de sonar (un
+/// `MediaElementAudioSourceNode`): el anillo que escribe el navegador y el reloj de su reproductor.
+/// Dura lo que el elemento; el anillo es del reproductor de ahora.
+#[derive(Default)]
+pub(crate) struct Capture(Mutex<Captured>);
+
+#[derive(Default)]
+struct Captured {
+    control: Option<Control<Mem>>,
+    ring: Option<RingReader<Mem>>,
+}
+
+impl Capture {
+    /// Lo que dio el navegador para el reproductor de ahora.
+    pub fn set(&self, ring: Mem, control: Mem) {
+        let mut c = lock_capture(&self.0);
+        (c.ring, c.control) = (RingReader::new(ring), Some(Control(control)).filter(Control::valid));
+    }
+
+    /// El reproductor se fue: nada de lo suyo suena ya.
+    pub fn clear(&self) {
+        *lock_capture(&self.0) = Captured::default();
+    }
+}
+
+fn lock_capture(c: &Mutex<Captured>) -> MutexGuard<'_, Captured> {
+    c.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// El lector de un [`Capture`], para el grafo.
+pub(crate) struct Feed(pub Arc<Capture>);
+
+impl std::fmt::Debug for Feed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Feed")
+    }
+}
+
+impl rsm_webapi::capture::AudioFeed for Feed {
+    fn rate(&self) -> u32 {
+        lock_capture(&self.0.0).ring.as_mut().map_or(0, |ring| {
+            let rate = ring.segment().0.rate;
+            if (3000..=768_000).contains(&rate) { rate } else { 0 }
+        })
+    }
+
+    fn read(&self, out: &mut Vec<f32>, max: usize) -> usize {
+        let mut c = lock_capture(&self.0.0);
+        // El reloj del reproductor parado (pausa, salto, esperando datos o imagen) es silencio: lo
+        // que quede en el anillo sigue ahi y suena al seguir, sin saltos ni rafagas.
+        if !c.control.as_ref().is_some_and(Control::running) {
+            return 0;
+        }
+        c.ring.as_mut().map_or(0, |ring| {
+            ring.segment();
+            ring.read(out, max)
+        })
+    }
+
+    fn reader(&self) -> Arc<dyn rsm_webapi::capture::AudioFeed> {
+        Arc::new(Feed(self.0.clone()))
     }
 }
 

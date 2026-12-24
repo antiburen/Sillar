@@ -1018,6 +1018,10 @@ wire_enum! {
         Loop = 7 { on: bool },
         /// `preservesPitch`: a otra velocidad, el sonido conserva el tono.
         PreservesPitch = 8 { on: bool },
+        /// El sonido deja de ir al dispositivo (`MediaElementAudioSourceNode`): el navegador lo
+        /// escribe en un anillo que lee el renderer y contesta `MediaEvent::CaptureRing`. No se
+        /// deshace. De otro origen sin CORS, escribe ceros.
+        Capture = 9 {},
     }
 }
 
@@ -1052,6 +1056,9 @@ wire_enum! {
         AudioRing = 12 { handle: u64, len: u64 },
         /// El tamano natural del video cambio (otra calidad del mismo flujo).
         Resize = 13 { width: u32, height: u32 },
+        /// Respuesta a `MediaCommand::Capture`: el anillo donde el navegador escribe (lectura y
+        /// escritura en el renderer, que apunta por donde va) y otra vista del bloque de control.
+        CaptureRing = 14 { handle: u64, len: u64, control: u64 },
     }
 }
 
@@ -1197,7 +1204,7 @@ impl MediaEvent {
             MediaEvent::Buffered { ranges, .. } => ranges.len() <= 64 && ranges.iter().all(|r| 0 <= r.0 && r.0 <= r.1 && r.1 <= MAX_MEDIA_TICKS),
             MediaEvent::Seeked { ticks, .. } => (0..=MAX_MEDIA_TICKS).contains(ticks),
             MediaEvent::Error { code, message } => (1..=4).contains(code) && message.len() <= 512,
-            MediaEvent::AudioRing { len, .. } => *len <= MAX_AUDIO_RING,
+            MediaEvent::AudioRing { len, .. } | MediaEvent::CaptureRing { len, .. } => *len <= MAX_AUDIO_RING,
             _ => true,
         }
     }

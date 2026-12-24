@@ -1466,6 +1466,13 @@ pub trait Host {
         let _ = id;
         None
     }
+    /// El sonido del elemento multimedia `element` pasa a ser de quien lo lea (un
+    /// `MediaElementAudioSourceNode`) y deja de sonar por su cuenta. Lo que se lee espera: parado el
+    /// lector, parado el elemento.
+    fn media_capture(&mut self, doc: &Document, element: NodeId) -> Option<std::sync::Arc<dyn crate::capture::AudioFeed>> {
+        let _ = (doc, element);
+        None
+    }
 
     // ---- estilos ----
     /// `CSS.registerProperty`. `false` si la propiedad ya estaba registrada asi.

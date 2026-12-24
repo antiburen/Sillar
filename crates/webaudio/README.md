@@ -43,7 +43,10 @@ parameters of the AudioListener). Parameter indexes per node: see `NodeKind` and
   - ConvolverNode normalization: the formula of the specification; Chrome gives 0.7 % more.
   - WaveShaper with oversampling: a 31-coefficient half-band FIR per stage (x2, or two stages for x4); the latency
     does not match Chrome's.
-- Not implemented: HRTF (equalpower is used). The `NodeKind::Silent` nodes (MediaElementSource) only give silence.
+- Not implemented: HRTF (equalpower is used). `NodeKind::Silent` nodes only give silence (no page
+  node uses them now).
+- A source whose producer waits for its reader (`StreamInput::paced`, the sound of a media element) is read one
+  quantum at a time, and only while its output reaches the destination or an unconnected analyser or worklet.
 - Live sound from outside (`create_stream_source`: capture, another context) comes with its own clock. Its queue is
   kept between 5 and 40 ms, measured as the least left unread over half a second, by reading up to 0.5 % faster or
   slower, a little more each quantum, so that no step is heard (checked on the spectrum of a tone).

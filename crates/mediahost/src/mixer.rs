@@ -8,7 +8,7 @@
 //! abre: un sumidero nulo consume las muestras al mismo ritmo.
 
 use rsm_media::audio::{Resampler, Stretcher, apply_gain, energy};
-use rsm_media::shared::{Control, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingReader};
+use rsm_media::shared::{Control, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingReader, RingWriter};
 use rsm_media::{TICKS, to_ticks};
 use rsm_mediaproc::media::Shm;
 use rsm_sys::media::audio::{AudioOutput, device_lost};
@@ -45,6 +45,33 @@ pub enum Notice {
 
 pub type Listener = Arc<dyn Fn(Notice) + Send + Sync>;
 
+/// El sonido de un elemento que va a su pagina (`MediaElementAudioSourceNode`): el mezclador lo
+/// escribe en un anillo como si fuera un dispositivo, y el reloj avanza con lo que la pagina lee.
+struct Captured {
+    ring: RingWriter<Shm>,
+    /// Frecuencia del tramo abierto en el anillo (0: hay que abrir uno).
+    rate: u32,
+    /// Si consta que la respuesta no es de otro origen. Sin constar, van ceros: la pagina no recibe
+    /// esas muestras.
+    clean: Box<dyn Fn() -> bool + Send>,
+}
+
+impl Captured {
+    /// Lo escrito y sin leer no llega a sonar (salto, otro tramo).
+    fn discard(&mut self) {
+        self.ring.begin(self.rate, 0);
+        self.rate = 0;
+    }
+
+    fn write(&mut self, samples: &[f32], rate: u32) {
+        if self.rate != rate {
+            self.rate = rate;
+            self.ring.begin(rate, 0);
+        }
+        self.ring.write(samples);
+    }
+}
+
 enum Sink {
     Closed,
     /// Consume al ritmo del reloj de pared. `queued` en tramas.
@@ -52,6 +79,7 @@ enum Sink {
         queued: f64,
     },
     Device(AudioOutput),
+    Page(Captured),
 }
 
 struct Voice {
@@ -136,8 +164,9 @@ impl Voice {
     }
 
     fn gain(&self) -> f32 {
-        // El volumen de la pagina es lineal, como en los demas navegadores.
-        if self.muted || self.tab_muted { 0.0 } else { self.volume }
+        // El volumen de la pagina es lineal, como en los demas navegadores. Con la pestana en
+        // silencio, lo capturado llega igual al grafo: calla la salida del contexto.
+        if self.muted || (self.tab_muted && !matches!(self.sink, Sink::Page(_))) { 0.0 } else { self.volume }
     }
 
     /// Frecuencia del sumidero: la de las muestras, dentro de lo que admite el dispositivo (una
@@ -151,14 +180,20 @@ impl Voice {
             Sink::Closed => 0.0,
             Sink::Null { queued } => *queued,
             Sink::Device(d) => f64::from(d.queued_frames().unwrap_or(0)),
+            Sink::Page(c) => c.ring.queued() as f64,
         }
     }
 
     /// Para el sumidero y olvida lo que tenia en cola.
     fn stop(&mut self, close: bool) {
-        if let Sink::Device(d) = &self.sink {
-            let _ = d.stop();
-            let _ = d.reset();
+        match &mut self.sink {
+            Sink::Device(d) => {
+                let _ = d.stop();
+                let _ = d.reset();
+            }
+            // El anillo de la pagina no se cierra: se vacia.
+            Sink::Page(c) => return c.discard(),
+            _ => {}
         }
         self.started = false;
         if close || matches!(self.sink, Sink::Null { .. }) {
@@ -170,7 +205,7 @@ impl Voice {
     fn ready(&mut self, null_audio: bool, now: Instant) {
         let silent = null_audio || self.gain() == 0.0 || self.retry.is_some_and(|t| now < t);
         match (&self.sink, silent) {
-            (Sink::Null { .. }, true) | (Sink::Device(_), false) => return,
+            (Sink::Page(_), _) | (Sink::Null { .. }, true) | (Sink::Device(_), false) => return,
             // Al silenciar a medias se deja el dispositivo: la ganancia ya es cero.
             (Sink::Device(_), true) => return,
             _ => {}
@@ -343,12 +378,18 @@ impl Voice {
             let to = self.gain();
             apply_gain(&mut out, self.gain, to);
             self.gain = to;
+            if let Sink::Page(c) = &self.sink
+                && !(c.clean)()
+            {
+                out.fill(0.0);
+            }
             let e = energy(&out);
             self.total_energy += e;
             self.total_samples += out.len() as u64;
             let level = (e / out.len() as f64) as f32;
             self.control.set_level(level);
-            if level > 1e-9 {
+            // Lo que va a la pagina suena, si suena, por la salida de su contexto.
+            if level > 1e-9 && !matches!(self.sink, Sink::Page(_)) {
                 self.heard = Some(now);
             }
             match &mut self.sink {
@@ -362,6 +403,7 @@ impl Voice {
                         self.started = false;
                     }
                 }
+                Sink::Page(c) => c.write(&out, ohz as u32),
                 Sink::Closed => {}
             }
             if !self.started {
@@ -483,6 +525,24 @@ impl Mixer {
 
     pub fn set_tracks(&self, player: u32, audio: bool, video: bool) {
         self.with(player, |v| (v.has_audio, v.has_video) = (audio, video));
+    }
+
+    /// El sonido de `player` deja de ir al dispositivo y pasa al anillo `ring`, que lee su pagina;
+    /// mientras `clean` no diga que si, ceros. Devuelve su bloque de control; `None` si no hay
+    /// reproductor o ya estaba capturado.
+    pub(crate) fn capture(&self, player: u32, ring: Shm, clean: Box<dyn Fn() -> bool + Send>) -> Option<Arc<Shm>> {
+        let mut g = self.inner.lock();
+        let v = g.get_mut(&player)?;
+        if v.stream.is_some() || matches!(v.sink, Sink::Page(_)) {
+            return None;
+        }
+        let ring = RingWriter::new(ring)?;
+        v.stop(true);
+        v.sink = Sink::Page(Captured { ring, rate: 0, clean });
+        let control = v.control.0.clone();
+        drop(g);
+        self.inner.cv.notify_all();
+        Some(control)
     }
 
     /// Hace de `player` la salida de un `AudioContext` a `rate` muestras por segundo: solo audio,
@@ -693,6 +753,11 @@ mod tests {
         assert_eq!(m.clock_threads(), 1);
     }
 
+    /// Otra vista de la memoria compartida de `m`.
+    fn twin_of(m: &Shm) -> Shm {
+        twin(&m.0)
+    }
+
     /// Otra vista de la misma memoria compartida (lo que escribe el proceso de medios).
     fn twin(m: &SharedMemory) -> Shm {
         let h = m.share_with(rsm_sys::process::current_process(), rsm_sys::ipc::SharedAccess::ReadWrite).unwrap();
@@ -738,6 +803,106 @@ mod tests {
             }
             assert!(!v.starved && v.clock > waiting + 0.5, "audio {audio}: con imagen sigue: {waiting} -> {}", v.clock);
         }
+    }
+
+    /// Un reproductor capturado sobre `media` (48 kHz, una rampa creciente de `seconds` s) y el
+    /// lector de la pagina.
+    fn captured(seconds: usize, clean: Arc<AtomicBool>, t0: Instant) -> (Voice, RingReader<Shm>, Control<Shm>) {
+        let (control, media) = (SharedMemory::create(CONTROL_LEN).unwrap(), SharedMemory::create(ring_len(48_000 * seconds + 64)).unwrap());
+        let page = SharedMemory::create(ring_len(1 << 15)).unwrap();
+        let mut w = RingWriter::new(twin(&media)).unwrap();
+        let reader = RingReader::new(twin(&page)).unwrap();
+        let control_twin = Control(twin(&control));
+        let mut v = Voice::new(Arc::new(Shm(control)), Shm(media), t0).unwrap();
+        (v.has_audio, v.playing) = (true, true);
+        v.sink = Sink::Page(Captured { ring: RingWriter::new(Shm(page)).unwrap(), rate: 0, clean: Box::new(move || clean.load(Ordering::Relaxed)) });
+        w.begin(48_000, 0);
+        let ramp: Vec<f32> = (0..48_000 * seconds).flat_map(|i| [i as f32 * 1e-6, i as f32 * 1e-6]).collect();
+        assert_eq!(w.write(&ramp), 48_000 * seconds);
+        (v, reader, control_twin)
+    }
+
+    /// Pasos de 20 ms en los que la pagina lee lo que sonaria en ellos; devuelve lo leido.
+    fn read_along(v: &mut Voice, page: &mut RingReader<Shm>, control: &Control<Shm>, at: &mut Instant, steps: usize) -> Vec<f32> {
+        let mut got = Vec::new();
+        for _ in 0..steps {
+            *at += Duration::from_millis(20);
+            v.tick(false, *at);
+            page.segment();
+            if control.running() {
+                page.read(&mut got, 960);
+            }
+        }
+        got.into_iter().step_by(2).collect()
+    }
+
+    /// El sonido de un elemento capturado va al anillo de su pagina y el reloj avanza con lo que
+    /// ella lee: sin leer, el elemento espera. No se abre ningun dispositivo (`null_audio` no
+    /// cuenta) y el silencio de la pestana no lo calla.
+    #[test]
+    fn a_captured_element_advances_only_as_the_page_reads() {
+        let t0 = Instant::now();
+        let (mut v, mut page, control) = captured(3, Arc::new(AtomicBool::new(true)), t0);
+        v.tab_muted = true;
+        let mut at = t0;
+        for _ in 0..50 {
+            at += Duration::from_millis(20);
+            v.tick(false, at);
+        }
+        assert!(v.clock < 0.01 && !v.starved, "sin lector espera: {}", v.clock);
+        assert!(matches!(v.sink, Sink::Page(_)) && v.device_energy == 0.0 && v.heard.is_none());
+        let heard = read_along(&mut v, &mut page, &control, &mut at, 50);
+        assert!((0.9..=1.0).contains(&v.clock), "lee un segundo: {}", v.clock);
+        assert!(heard.len() >= 47_000 && heard.iter().any(|&s| s > 0.04), "{} {:?}", heard.len(), heard.last());
+    }
+
+    /// Sin constar que la respuesta es del mismo origen (o permitida), la pagina solo recibe ceros,
+    /// y el elemento avanza igual.
+    #[test]
+    fn a_captured_element_of_another_origin_is_zeros() {
+        let t0 = Instant::now();
+        let clean = Arc::new(AtomicBool::new(false));
+        let (mut v, mut page, control) = captured(3, clean.clone(), t0);
+        let mut at = t0;
+        let heard = read_along(&mut v, &mut page, &control, &mut at, 50);
+        assert!(heard.len() >= 47_000 && heard.iter().all(|&s| s == 0.0), "{}", heard.len());
+        assert!(v.clock > 0.9 && v.total_energy == 0.0, "{}", v.clock);
+        clean.store(true, Ordering::Relaxed);
+        let heard = read_along(&mut v, &mut page, &control, &mut at, 20);
+        assert!(heard.iter().any(|&s| s > 0.0));
+    }
+
+    /// Esperando imagen (`MEDIA_STARVING`) o en pausa la pagina no lee: calla, y al seguir sigue
+    /// justo donde iba, sin saltos ni rafagas. Un salto descarta lo que no llego a leerse.
+    #[test]
+    fn a_captured_element_waits_without_skipping_and_drops_on_a_seek() {
+        let t0 = Instant::now();
+        let (mut v, mut page, control) = captured(3, Arc::new(AtomicBool::new(true)), t0);
+        v.has_video = true;
+        let media = Control(twin_of(&v.control.0));
+        let mut at = t0;
+        let mut heard = read_along(&mut v, &mut page, &control, &mut at, 25);
+        media.set_media_flags(MEDIA_STARVING);
+        let waiting = read_along(&mut v, &mut page, &control, &mut at, 25);
+        assert!(waiting.is_empty() && !control.running(), "{} {}", waiting.len(), v.clock);
+        media.set_media_flags(0);
+        heard.extend(read_along(&mut v, &mut page, &control, &mut at, 25));
+        // Tras la rampa de ganancia del principio, cada muestra sigue a la anterior.
+        let steady = &heard[5760..];
+        assert!(steady.windows(2).all(|w| w[1] > w[0] && w[1] - w[0] < 1.5e-6), "sin huecos ni repeticiones");
+        assert!(heard.len() <= 48_000 + 960);
+        // El salto: lo que habia en cola no sale.
+        let last = *heard.last().unwrap();
+        let queued = match &v.sink {
+            Sink::Page(c) => c.ring.queued(),
+            _ => 0,
+        };
+        assert!(queued > 2000, "{queued}");
+        v.stop(false);
+        page.segment();
+        assert_eq!(page.available(), 0);
+        let after = read_along(&mut v, &mut page, &control, &mut at, 10);
+        assert!(after.first().is_some_and(|&s| s > last + 0.002), "{last} {:?}", after.first());
     }
 
     /// Una salida de Web Audio suena en cuanto tiene algo, aunque sea poco (el contexto calcula

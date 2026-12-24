@@ -544,3 +544,91 @@ fn leaving_the_document_closes_the_media_only_the_browser_held() {
     t.page.unload_document(&mut t.host);
     assert_eq!(count(&t, false), 1);
 }
+
+/// Con `createMediaElementSource` el sonido del elemento entra en el grafo y sale por el contexto: se
+/// pide al navegador una vez por reproductor, calla con el reloj del elemento parado y sigue donde
+/// iba, y un recurso de otro origen sin CORS lo dice en la consola.
+#[test]
+fn a_captured_element_sounds_through_its_context() {
+    use rsm_engine::MediaUpdate;
+    use rsm_media::shared::{CONTROL_LEN, Control, LocalBytes, RingReader, RingWriter, ring_len};
+    use std::sync::Arc;
+    let mut t = page("<video src=v.mp4></video>");
+    for _ in 0..600 {
+        t.serve();
+        t.pump_media();
+        t.tick(50);
+        if t.js("document.querySelector('video').readyState") == "4" {
+            break;
+        }
+    }
+    assert_eq!(t.js("document.querySelector('video').readyState"), "4");
+    t.click(10, 10);
+    t.js(
+        "var v = document.querySelector('video'), c = new AudioContext({ sampleRate: 48000 }), s = c.createMediaElementSource(v); s.connect(c.destination); 0",
+    );
+    for _ in 0..3 {
+        t.tick(30);
+    }
+    let captures = |t: &Test| -> Vec<u32> {
+        t.host
+            .media_calls
+            .iter()
+            .filter_map(|c| if let player::Call::Command { player, command: Command::Capture } = c { Some(*player) } else { None })
+            .collect()
+    };
+    let asked = captures(&t);
+    assert_eq!(asked.len(), 1, "se pide el sonido del elemento, una vez");
+    let element = asked[0];
+    let (output, _) = t.host.audio_opens[0];
+    let out = Arc::new(LocalBytes::new(ring_len(1 << 15)));
+    t.page.media_event(&mut t.host, output, MediaUpdate::AudioRing(Box::new(out.clone())));
+    // Lo que hace el navegador: el anillo, el reloj en marcha y muestras.
+    let (ring, control) = (Arc::new(LocalBytes::new(ring_len(1 << 15))), Arc::new(LocalBytes::new(CONTROL_LEN)));
+    let mut browser = RingWriter::new(ring.clone()).unwrap();
+    browser.begin(48_000, 0);
+    Control(control.clone()).set_clock(0, true);
+    t.page.media_event(&mut t.host, element, MediaUpdate::CaptureRing { ring: Box::new(ring.clone()), control: Box::new(control.clone()) });
+    let mut reader = RingReader::new(out.clone()).unwrap();
+    let mut heard = |t: &mut Test| {
+        let mut got = Vec::new();
+        for _ in 0..8 {
+            t.tick(30);
+            reader.segment();
+            reader.read(&mut got, 1 << 15);
+        }
+        got
+    };
+    let is = |got: &[f32], level: f32| got.iter().any(|s| (s - level).abs() < 1e-3);
+    assert_eq!(browser.write(&vec![0.25; 2 * 4800]), 4800);
+    let got = heard(&mut t);
+    assert!(is(&got, 0.25), "suena lo del elemento: {}", got.len());
+    assert_eq!(browser.queued(), 0);
+    // Parado su reloj (pausa, salto, falta de imagen) no se lee: nada suena y nada se pierde.
+    heard(&mut t);
+    Control(control.clone()).set_clock(0, false);
+    assert_eq!(browser.write(&vec![0.5; 2 * 4800]), 4800);
+    let got = heard(&mut t);
+    assert!(!is(&got, 0.5) && browser.queued() == 4800, "{}", browser.queued());
+    Control(control.clone()).set_clock(0, true);
+    assert!(is(&heard(&mut t), 0.5));
+    // Otro origen sin CORS: se avisa, una vez.
+    assert!(!t.host.warnings.iter().any(|w| w.contains("outputs zeroes")));
+    t.page.media_event(&mut t.host, element, MediaUpdate::Origin { opaque: true });
+    for _ in 0..3 {
+        t.tick(30);
+    }
+    let warned = t.host.warnings.iter().filter(|w| w.starts_with("MediaElementAudioSource outputs zeroes")).count();
+    assert_eq!(warned, 1, "{:?}", t.host.warnings);
+    // Otro recurso es otro reproductor: se le pide tambien, y lo del anterior ya no suena.
+    t.resource(&format!("{PAGE}w.mp4"), "video/mp4", clip());
+    t.host.media_calls.clear();
+    t.js("v.src = 'w.mp4'; 0");
+    assert_eq!(browser.write(&vec![0.75; 2 * 4800]), 4800);
+    for _ in 0..3 {
+        t.tick(30);
+    }
+    let again = captures(&t);
+    assert!(again.len() == 1 && again[0] != element, "{again:?} {element}");
+    assert!(!is(&heard(&mut t), 0.75));
+}

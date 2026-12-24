@@ -10,12 +10,15 @@ use rsm_webapi_host::capture::{AudioFeed, StreamAudio};
 use rsm_webaudio::{Graph, NodeId, StreamInput, StreamOutput};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Los tipos de nodo de `stream.js` para la primitiva `node` empiezan aqui.
 pub(crate) const FIRST_KIND: u32 = 100;
 const SOURCE: u32 = FIRST_KIND;
 const DESTINATION: u32 = FIRST_KIND + 1;
+/// El de un `MediaElementAudioSourceNode`.
+const ELEMENT: u32 = FIRST_KIND + 2;
 
 /// Tramas que guarda un flujo de salida para quien aun no las ha leido.
 const TAP_FRAMES: usize = 1 << 14;
@@ -29,6 +32,22 @@ impl StreamInput for Input {
     }
     fn read(&mut self, out: &mut Vec<f32>, max: usize) -> usize {
         self.0.read(out, max)
+    }
+}
+
+/// El sonido de un elemento, que espera a quien lo lee. Sin lector (el anfitrion no lo da) es
+/// tambien la entrada del grafo de los scripts.
+struct Element(Option<Arc<dyn AudioFeed>>);
+
+impl StreamInput for Element {
+    fn rate(&self) -> u32 {
+        self.0.as_ref().map_or(0, |feed| feed.rate())
+    }
+    fn read(&mut self, out: &mut Vec<f32>, max: usize) -> usize {
+        self.0.as_ref().map_or(0, |feed| feed.read(out, max))
+    }
+    fn paced(&self) -> bool {
+        true
     }
 }
 
@@ -192,6 +211,22 @@ pub(crate) fn node(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo, st: &RefCell<Sta
                 |g| g.create_stream_sink(Box::new(Unheard)),
                 move |g| {
                     g.create_stream_sink(Box::new(tap));
+                },
+            )
+        }
+        ELEMENT => {
+            let Some(element) = cx.node_of(rt, what) else { return Ok(Value::number(-1.0)) };
+            let feed = cx.with_host(|h, doc| h.media_capture(doc, element));
+            let audible = Arc::new(AtomicBool::new(true));
+            let heard = audible.clone();
+            add(
+                cx,
+                rt,
+                st,
+                context,
+                |g| g.create_stream_source(Box::new(Element(None)), heard),
+                move |g| {
+                    g.create_stream_source(Box::new(Element(feed)), audible);
                 },
             )
         }

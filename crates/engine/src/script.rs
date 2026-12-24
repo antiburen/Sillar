@@ -769,6 +769,9 @@ impl w::Host for Bridge {
     fn audio_thread(&mut self) -> Option<fn()> {
         self.audio_thread
     }
+    fn media_capture(&mut self, doc: &Document, element: NodeId) -> Option<std::sync::Arc<dyn w::capture::AudioFeed>> {
+        self.view(None, |v, _| v.shared.media.borrow_mut().capture(doc, element))
+    }
     fn audio_stream(&mut self, id: u32) -> Option<Box<dyn w::AudioStream>> {
         self.view(None, |v, _| v.shared.media.borrow().audio.stream(id).map(|s| Box::new(s) as Box<dyn w::AudioStream>))
     }

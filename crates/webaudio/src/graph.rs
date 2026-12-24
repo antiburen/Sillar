@@ -239,8 +239,8 @@ pub(crate) fn compute_order(nodes: &[Node], listener: NodeId) -> Order {
     Order { order, muted }
 }
 
-/// Marca los `ScriptProcessor` cuya salida llega al destino o a un analizador sin salidas
-/// conectadas (los que Chrome recorre).
+/// Marca los `ScriptProcessor` y las fuentes al paso cuya salida llega al destino, o a un
+/// analizador o un worklet sin salidas conectadas (los que Chrome recorre).
 pub(crate) fn mark_pulled(nodes: &mut [Node], headroom: &mut usize) {
     let n = nodes.len();
     let mut used = vec![false; n];
@@ -251,7 +251,10 @@ pub(crate) fn mark_pulled(nodes: &mut [Node], headroom: &mut usize) {
     }
     let mut reached = vec![false; n];
     let mut next: Vec<usize> = (0..n)
-        .filter(|&i| matches!(nodes[i].state, State::Destination | State::StreamSink(_)) || (matches!(nodes[i].state, State::Analyser(_)) && !used[i]))
+        .filter(|&i| {
+            matches!(nodes[i].state, State::Destination | State::StreamSink(_))
+                || (matches!(nodes[i].state, State::Analyser(_) | State::Worklet(_)) && !used[i])
+        })
         .collect();
     for &i in &next {
         reached[i] = true;
@@ -267,8 +270,10 @@ pub(crate) fn mark_pulled(nodes: &mut [Node], headroom: &mut usize) {
         }
     }
     for (node, r) in nodes.iter_mut().zip(reached) {
-        if let State::Script(s) = &mut node.state {
-            s.reach(r, headroom);
+        match &mut node.state {
+            State::Script(s) => s.reach(r, headroom),
+            State::StreamSource(s) => s.pulled = r,
+            _ => {}
         }
     }
 }

@@ -605,6 +605,36 @@ fn html(path: &str) -> Option<String> {
                else if (x < 400) { await c.close(); say('CERRADO ' + c.state); }
              }); say('LISTO');",
         ),
+        // El sonido de elementos capturados, visto por un analizador del contexto. Cada paso espera a
+        // que se cumpla, sin plazo propio.
+        "/captura" => page(
+            "<video id=v loop src=/clip.mp4 width=320 height=180></video>",
+            "addEventListener('mousedown', async () => {
+               const c = new AudioContext(), sleep = ms => new Promise(r => setTimeout(r, ms));
+               const hear = el => { const a = c.createAnalyser(); c.createMediaElementSource(el).connect(a); a.connect(c.destination);
+                 const d = new Float32Array(a.fftSize); return () => { a.getFloatTimeDomainData(d); return d.reduce((m, x) => Math.max(m, Math.abs(x)), 0); }; };
+               const until = async f => { while (!f()) await sleep(20); };
+               const peak = hear(v);
+               await c.resume(); await v.play(); await until(() => peak() > 0.3); say('OYE ' + peak().toFixed(2));
+               v.volume = 0; await until(() => peak() === 0); say('MUDO');
+               v.volume = 1; await until(() => peak() > 0.1); say('VUELVE');
+               v.pause(); await until(() => peak() === 0); say('PAUSA');
+               await v.play(); await until(() => peak() > 0.1); say('SIGUE');
+               v.currentTime = 1; await new Promise(r => v.addEventListener('seeked', r, { once: true })); await until(() => peak() > 0.1); say('SALTO');
+               await c.suspend(); let t; do { t = v.currentTime; await sleep(500); } while (v.currentTime !== t); say('QUIETO ' + v.paused);
+               await c.resume(); await until(() => v.currentTime !== t); await until(() => peak() > 0.1); say('CORRE');
+               v.pause();
+               // Capturado antes de tener recurso.
+               const early = new Audio(), heard = hear(early); early.loop = true; early.src = '/clip.mp4?pronto';
+               await early.play(); await until(() => heard() > 0.1); say('PRONTO'); early.pause();
+               // De otro origen sin CORS: avanza, y solo llegan ceros.
+               const other = new Audio(), zeros = hear(other); other.src = 'http://localhost:' + location.port + '/clip.mp4?ajeno';
+               let most = 0; await other.play(); while (other.currentTime < 1) { most = Math.max(most, zeros()); await sleep(20); }
+               say('AJENO ' + most);
+             }, { once: true });
+             // Con el video ya abierto, su captura va directa; la de `new Audio()`, antes de abrirse.
+             await when('canplaythrough'); say('LISTO');",
+        ),
         // El primer clic arranca un tono; los siguientes paran los scripts: a la izquierda con un
         // `alert`, a la derecha con dos segundos de bucle. El reloj se mira en una tarea posterior.
         "/webaudio-parado" => page(
@@ -2096,6 +2126,25 @@ fn a_hidden_page_keeps_its_priority_while_it_sounds() {
     r.settle("suena", |r| !r.audible.is_empty());
     r.p.set_visible(r.page, false);
     assert!(!r.p.in_background(r.page), "oculta pero sonando");
+}
+
+/// `createMediaElementSource`: el sonido del elemento llega al grafo de su pagina desde el proceso de
+/// medios (volumen, pausa, salto y contexto parado incluidos), y el de otro origen sin CORS, a ceros.
+#[test]
+fn a_media_element_feeds_its_audio_context() {
+    let mut r = open("/captura");
+    r.until("LISTO");
+    r.click(500, 300);
+    let said = r.until("AJENO");
+    let steps: Vec<&str> = said.iter().map(|l| l.split(' ').next().unwrap_or("")).collect();
+    assert_eq!(steps[1..], ["OYE", "MUDO", "VUELVE", "PAUSA", "SIGUE", "SALTO", "QUIETO", "CORRE", "PRONTO", "AJENO"], "{said:?}");
+    let value = |key: &str| said.iter().find_map(|l| l.strip_prefix(key)).map(|l| l.trim().to_string()).unwrap();
+    // El tono del clip (12000 sobre 32768), y el elemento parado por el contexto no esta en pausa.
+    let peak: f32 = value("OYE").parse().unwrap();
+    assert!((0.3..0.45).contains(&peak), "{peak}");
+    assert_eq!((value("QUIETO").as_str(), value("AJENO").as_str()), ("false", "0"));
+    let console = r.p.console(r.page);
+    assert!(console.iter().any(|l| l.contains("MediaElementAudioSource outputs zeroes") && l.contains("?ajeno")), "{console:?}");
 }
 
 #[test]

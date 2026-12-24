@@ -216,8 +216,11 @@ la de los workers de ese documento) es de alta resolución (`rsm_sys::wait`), y 
 cada 4-5 ms, como en Chrome. Sin temporizadores o en segundo plano se espera como siempre (saltos de unos 15,6 ms).
 Antes de dormir, esa espera no cede el turno
 (`yield_now`): con el equipo cargado se pasaba del plazo en decenas o cientos de ms. `performance.now()` y `Date`
-no cambian. Con temporizadores activos, `requestAnimationFrame` va a unos 16 ms en lugar
-de 16,7. Los workers de un marco `about:blank` no afinan sus esperas.
+no cambian. No ceder tiene un coste aceptado y medido, que no es una regresion: mensajes seguidos entre dos hilos
+con el proceso atado a 2 nucleos cargados pasan de 5,1 a 0,68 millones por segundo (antes la cesion hacia de
+agrupado, a costa de retraso); la ida y vuelta y los plazos mejoran en todos los casos medidos.
+Con temporizadores activos, `requestAnimationFrame` va a unos 16 ms en lugar de 16,7. Los workers de un marco
+`about:blank` no afinan sus esperas.
 
 WebSocket (`WebSocket`, `CloseEvent`; ventana y workers): estados, `open`/`message`/`error`/`close`, `binaryType`
 (`blob` y `arraybuffer`), `bufferedAmount` (baja cuando el navegador confirma que salieron los bytes), `protocol`,

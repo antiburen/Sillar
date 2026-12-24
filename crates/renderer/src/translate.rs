@@ -88,6 +88,11 @@ pub(crate) fn media_update(ev: p::MediaEvent) -> Option<rsm_engine::MediaUpdate>
         E::Decoder { gpu } => U::Decoder { gpu },
         // La escribe el renderer: es lo unico que abre con escritura.
         E::AudioRing { handle, len } => U::AudioRing(open_as(handle, usize::try_from(len).ok()?, SharedAccess::ReadWrite)?),
+        // Aqui se apunta por donde va la lectura: el anillo tambien se abre con escritura.
+        E::CaptureRing { handle, len, control } => U::CaptureRing {
+            ring: open_as(handle, usize::try_from(len).ok()?, SharedAccess::ReadWrite)?,
+            control: open(control, rsm_media::shared::CONTROL_LEN)?,
+        },
     })
 }
 

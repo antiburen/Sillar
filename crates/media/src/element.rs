@@ -100,6 +100,9 @@ pub enum Command {
     Loop(bool),
     /// `preservesPitch` (encendido al abrir el reproductor).
     PreservesPitch(bool),
+    /// El sonido deja de ir al dispositivo: va a un anillo que lee la pagina
+    /// (`MediaElementAudioSourceNode`). No se deshace.
+    Capture,
 }
 
 /// Novedad del reproductor.

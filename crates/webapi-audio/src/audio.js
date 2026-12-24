@@ -850,7 +850,8 @@
     set normalize(v) { own(this, 'node').normalize = !!v; }
   }
 
-  // Nodos que existen sin procesar: no suenan ni dan datos (ver `docs/estado/webaudio.md`).
+  // El sonido del elemento entra en el grafo y deja de sonar por su cuenta (`stream.rs`).
+  const ELEMENT = 102;
   class MediaElementAudioSourceNode extends AudioNode {
     constructor(context, options) {
       needC(2, arguments.length, 'MediaElementAudioSourceNode');
@@ -862,7 +863,7 @@
       if (apply(wsHas, usedElements, [el])) throw ex('InvalidStateError', `${w}HTMLMediaElement already connected previously to a different MediaElementSourceNode.`);
       if (C.offline) throw new TE(`${w}parameter 1 is not of type 'AudioContext'.`);
       super(KEY);
-      const n = node(this, C, KINDS.silent, 'MediaElementAudioSourceNode', o, STD, 0, 1, 2);
+      const n = node(this, C, ELEMENT, 'MediaElementAudioSourceNode', o, STD, el);
       apply(wsAdd, usedElements, [el]);
       n.el = el;
     }

@@ -315,6 +315,23 @@ pub(crate) struct Early {
     pub preserves_pitch: Option<bool>,
     pub volume: Option<(f32, bool)>,
     pub hidden: bool,
+    pub capture: bool,
+}
+
+/// Tramas del anillo por el que la pagina lee el sonido de un elemento: mas de lo que el mezclador
+/// guarda en cola a su frecuencia mas alta.
+const CAPTURE_FRAMES: usize = 1 << 15;
+
+/// Crea el anillo por el que la pagina lee el sonido de `p`, lo comparte con su renderer y se lo da
+/// al mezclador. Sin memoria no se contesta: el elemento sigue sonando por su cuenta.
+pub(crate) fn capture_sound(mixer: &Mixer, p: &Arc<Player>) {
+    let Ok(ring) = SharedMemory::create(rsm_media::shared::ring_len(CAPTURE_FRAMES)) else { return };
+    let Ok(handle) = ring.share_with(p.renderer.as_handle(), SharedAccess::ReadWrite) else { return };
+    let len = ring.len() as u64;
+    let of = p.clone();
+    let Some(control) = mixer.capture(p.key, media::Shm(ring), Box::new(move || *lock(&of.opaque) == Some(false))) else { return };
+    let Ok(control) = control.0.share_with(p.renderer.as_handle(), SharedAccess::ReadOnly) else { return };
+    p.tell(MediaEvent::CaptureRing { handle: handle.0, len, control: control.0 });
 }
 
 impl Player {
@@ -1659,6 +1676,9 @@ impl MediaHub {
                 p.seeking.store(true, Ordering::Release);
             }
             MediaCommand::Loop { on } => return p.looping.store(on, Ordering::Release),
+            // Una sola vez por reproductor: cada repeticion crearia otro anillo y otra manija en el
+            // renderer.
+            MediaCommand::Capture {} if std::mem::replace(&mut early.capture, true) => return,
             _ => {}
         }
         if !early.open {
@@ -1670,7 +1690,7 @@ impl MediaHub {
                 MediaCommand::PreservesPitch { on } => early.preserves_pitch = Some(on),
                 MediaCommand::Volume { volume, muted } => early.volume = Some((volume, muted)),
                 MediaCommand::Visible { visible } => early.hidden = !visible,
-                MediaCommand::Loop { .. } => {}
+                MediaCommand::Loop { .. } | MediaCommand::Capture {} => {}
             }
             return;
         }
@@ -1704,6 +1724,7 @@ impl MediaHub {
                 p.to_media(&ToMedia::Visible { player: p.key, visible });
             }
             MediaCommand::Loop { .. } => {}
+            MediaCommand::Capture {} => capture_sound(&mixer, &p),
         }
     }
 

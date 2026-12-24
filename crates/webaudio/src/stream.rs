@@ -15,6 +15,11 @@ pub trait StreamInput: Send {
     /// Anade a `out` hasta `max` tramas intercaladas (izquierda, derecha) sin leer y devuelve
     /// cuantas. No espera.
     fn read(&mut self, out: &mut Vec<f32>, max: usize) -> usize;
+    /// Quien produce espera a quien lee (el sonido de un elemento): se le pide solo lo que sale en
+    /// cada cuanto, y solo si se tira del nodo. Parado, no avanza.
+    fn paced(&self) -> bool {
+        false
+    }
 }
 
 /// Adonde va el sonido que sale del grafo.
@@ -87,6 +92,9 @@ pub(crate) struct Source {
     playing: bool,
     clock: Clock,
     scratch: Vec<f32>,
+    paced: bool,
+    /// Con `paced`: lo que sale del nodo llega a algun sitio (`graph::mark_pulled`).
+    pub(crate) pulled: bool,
 }
 
 impl Source {
@@ -94,8 +102,52 @@ impl Source {
         std::mem::size_of::<Source>() + MAX_QUEUE * 2 * std::mem::size_of::<[f32; 2]>()
     }
 
+    /// Saca un cuanto de la cola al paso `step` (tramas de entrada por cada una de salida). `false`
+    /// si la cola se acabo.
+    fn play(&mut self, step: f64, out: &mut Bus) -> bool {
+        let mut whole = true;
+        for i in 0..QUANTUM {
+            let k = self.pos as usize;
+            let Some(&a) = self.queue.get(k) else {
+                whole = false;
+                break;
+            };
+            let b = self.queue.get(k + 1).copied().unwrap_or(a);
+            let t = (self.pos - k as f64) as f32;
+            for c in 0..2 {
+                out.ch_mut(c)[i] = a[c] + (b[c] - a[c]) * t;
+            }
+            self.pos += step;
+        }
+        let used = (self.pos as usize).min(self.queue.len());
+        self.queue.drain(..used);
+        self.pos = if self.queue.is_empty() { 0.0 } else { self.pos - used as f64 };
+        whole
+    }
+
+    /// Con quien produce esperando no hay reloj que corregir ni nada que juntar antes de empezar: se
+    /// pide lo justo para este cuanto, y lo que no llegue (parado, o esperando datos) es silencio.
+    fn follow(&mut self, rate: f64, out: &mut Bus) {
+        let from = f64::from(self.input.rate());
+        if !self.pulled || from <= 0.0 {
+            return;
+        }
+        let step = from / rate;
+        // La ultima trama que se mira es la siguiente a la de la ultima muestra que sale.
+        let need = ((self.pos + step * (QUANTUM - 1) as f64) as usize + 2).min(MAX_QUEUE);
+        if need > self.queue.len() {
+            self.scratch.clear();
+            self.input.read(&mut self.scratch, need - self.queue.len());
+            self.queue.extend(self.scratch.as_chunks::<2>().0.iter());
+        }
+        self.play(step, out);
+    }
+
     pub(crate) fn process(&mut self, rate: f64, out: &mut Bus) {
         out.silence(2);
+        if self.paced {
+            return self.follow(rate, out);
+        }
         self.scratch.clear();
         self.input.read(&mut self.scratch, MAX_QUEUE);
         if !self.audible.load(Ordering::Relaxed) {
@@ -121,22 +173,9 @@ impl Source {
             self.playing = true;
         }
         let step = from / rate * self.clock.now;
-        for i in 0..QUANTUM {
-            let k = self.pos as usize;
-            let Some(&a) = self.queue.get(k) else {
-                self.playing = false;
-                break;
-            };
-            let b = self.queue.get(k + 1).copied().unwrap_or(a);
-            let t = (self.pos - k as f64) as f32;
-            for c in 0..2 {
-                out.ch_mut(c)[i] = a[c] + (b[c] - a[c]) * t;
-            }
-            self.pos += step;
+        if !self.play(step, out) {
+            self.playing = false;
         }
-        let used = (self.pos as usize).min(self.queue.len());
-        self.queue.drain(..used);
-        self.pos = if self.queue.is_empty() { 0.0 } else { self.pos - used as f64 };
         if self.playing {
             self.clock.after(self.queue.len() as f64 - self.pos, from, rate);
         } else {
@@ -163,7 +202,10 @@ impl Sink {
 impl Graph {
     /// El nodo de un `MediaStreamAudioSourceNode`: sin entradas y una salida estereo.
     pub fn create_stream_source(&mut self, input: Box<dyn StreamInput>, audible: Arc<AtomicBool>) -> Option<NodeId> {
-        let source = Source { input, audible, queue: VecDeque::new(), pos: 0.0, playing: false, clock: Clock::default(), scratch: Vec::new() };
+        let paced = input.paced();
+        self.paced |= paced;
+        let source =
+            Source { input, audible, queue: VecDeque::new(), pos: 0.0, playing: false, clock: Clock::default(), scratch: Vec::new(), paced, pulled: false };
         let config = ChannelConfig { count: 2, mode: CountMode::Max, interpretation: Interpretation::Speakers };
         self.add(Node::new(State::StreamSource(Box::new(source)), 0, 1, Vec::new(), config))
     }
@@ -358,6 +400,81 @@ mod tests {
             assert!((hz - 1000.0).abs() < 8.0, "{skew}: {hz} Hz");
             assert!(worst < -60.0, "{skew}: {worst} dB");
         }
+    }
+
+    /// Una rampa que espera a quien lee: cuenta las tramas que se le piden, y parada no da nada.
+    struct Waiting {
+        next: Arc<Mutex<(f32, bool)>>,
+        rate: u32,
+    }
+
+    impl StreamInput for Waiting {
+        fn rate(&self) -> u32 {
+            self.rate
+        }
+        fn read(&mut self, out: &mut Vec<f32>, max: usize) -> usize {
+            let mut s = self.next.lock().unwrap();
+            if s.1 {
+                return 0;
+            }
+            for _ in 0..max {
+                s.0 += 1.0;
+                out.extend_from_slice(&[s.0, -s.0]);
+            }
+            max
+        }
+        fn paced(&self) -> bool {
+            true
+        }
+    }
+
+    /// El sonido de un elemento: se lee solo lo que suena, y solo si el nodo llega a algun sitio; lo
+    /// que no se lee espera, sin saltos.
+    #[test]
+    fn a_paced_source_is_read_only_as_it_is_heard() {
+        for rate in [48_000, 24_000] {
+            let next = Arc::new(Mutex::new((0.0, false)));
+            let mut g = Graph::new(48_000.0, 2);
+            let n = g.create_stream_source(Box::new(Waiting { next: next.clone(), rate }), Arc::new(AtomicBool::new(true))).unwrap();
+            let read = || next.lock().unwrap().0 as usize;
+            // Sin conectar no se lee.
+            let quiet = render(&mut g, 4);
+            assert!(quiet[0].iter().all(|&v| v == 0.0) && read() == 0, "{rate}");
+            assert!(g.connect(n, 0, Graph::DESTINATION, 0));
+            g.settle();
+            let heard = render(&mut g, 10);
+            let step = rate as f32 / 48_000.0;
+            assert!(heard[0].iter().enumerate().all(|(i, &v)| (v - (1.0 + i as f32 * step)).abs() < 1e-2), "{rate}: {:?}", &heard[0][..8]);
+            assert!(read() <= (10 * QUANTUM) * rate as usize / 48_000 + 2, "{rate}: {}", read());
+            // Parado quien produce, silencio (salvo la trama o dos ya pedidas); al seguir, sin saltos.
+            next.lock().unwrap().1 = true;
+            let stopped = render(&mut g, 4);
+            assert!(stopped[0][4..].iter().all(|&v| v == 0.0), "{rate}");
+            next.lock().unwrap().1 = false;
+            let again = render(&mut g, 4);
+            let last = heard[0].iter().chain(&stopped[0]).copied().fold(0.0, f32::max);
+            assert!(again[0][0] > last - 1.0 && again[0][0] <= last + 2.0, "{rate}: {last} -> {}", again[0][0]);
+            // Desconectado, otra vez nada.
+            assert!(g.disconnect(n, None, None, None));
+            g.settle();
+            let before = read();
+            render(&mut g, 4);
+            assert_eq!(read(), before, "{rate}");
+        }
+    }
+
+    /// Un `AudioWorkletNode` sin salidas conectadas tira de lo que le entra, como en Chrome.
+    #[test]
+    fn an_unconnected_worklet_pulls_a_paced_source() {
+        let next = Arc::new(Mutex::new((0.0, false)));
+        let mut g = Graph::new(48_000.0, 2);
+        let n = g.create_stream_source(Box::new(Waiting { next: next.clone(), rate: 48_000 }), Arc::new(AtomicBool::new(true))).unwrap();
+        let w = g.create(crate::NodeKind::Worklet { inputs: 1, outputs: 1, channels: vec![2], params: Vec::new() }).unwrap();
+        assert!(g.connect(n, 0, w, 0));
+        while let Some(id) = g.step() {
+            g.worklet_fail(id);
+        }
+        assert!(next.lock().unwrap().0 >= QUANTUM as f32);
     }
 
     /// Guarda lo escrito.

@@ -384,8 +384,25 @@
   tiene tope); programarlos en cualquier orden cuesta `log n` cada uno.
 - Los primordiales de `audio.js` se capturan al crear la ventana (`audio_boot.js`): lo que la
   pagina cambie despues en los globales no le afecta.
+- `createMediaElementSource`: el sonido del elemento entra en el grafo y deja de sonar por su cuenta
+  (no se deshace). El mezclador del navegador, en lugar de al dispositivo, lo escribe en un anillo que
+  lee el renderer (`MediaCommand::Capture`, `MediaEvent::CaptureRing`). Como en Chrome 159 (medido sin
+  ventana): `volume`, `muted`, `playbackRate` y los saltos se aplican antes del grafo (con `volume` 0
+  llegan ceros exactos); el elemento avanza a lo que el grafo consume, asi que un nodo sin conectar o un
+  contexto parado o sin arrancar lo paran (sigue con `paused` falso); un recurso de otro origen sin
+  CORS avanza y solo da ceros, con su aviso en la consola. Esos ceros los escribe el navegador: el
+  renderer no recibe las muestras. El silencio de la pestana calla la salida del contexto. Mientras el
+  video se queda atras (`MEDIA_STARVING`), en pausa o saltando, el nodo calla y al seguir continua
+  donde iba; un salto descarta lo que no llego a leerse. Cada elemento capturado cuesta un anillo de
+  256 KiB de memoria compartida.
 
 ## Pendiente
+- Elemento capturado: el volumen y el salto tardan en llegar al grafo lo que haya en el anillo (hasta
+  120 ms, como al dispositivo); la imagen va por delante del sonido lo que el contexto calcula por
+  adelantado mas la salida (unos 50 a 70 ms, calculado, sin medir de oido); a otra frecuencia que la
+  del contexto se interpola linealmente. Al capturar algo que ya suena se pierde lo que estuviera en
+  cola en el dispositivo (120 ms como mucho). Un elemento con `srcObject` (un `MediaStream`) sigue
+  sonando por su cuenta y su nodo da silencio (Chrome lo mete en el grafo).
 - Un contexto creado y arrancado en la misma tarea que abre un dialogo no suena hasta que se cierra: la
   salida se pide al acabar la tarea.
 - Lo que cuenta para no bajar la prioridad es que la pagina suene (energia en la salida, con 2 s de
@@ -394,8 +411,6 @@
 - `decodeAudioData` de MP3 en MP4 y de HE-AAC: faltan (rechazan con `EncodingError`).
 - La longitud de un ADTS se estima con su primera trama: si es mas larga que la media, la salida
   crece a pasos y copiarla cuesta decenas de ms en una tarea (archivos de minutos).
-- `MediaElementAudioSourceNode` existe pero no lleva el sonido del elemento al grafo: el elemento sigue
-  sonando por su cuenta y el nodo da silencio.
 - `createMediaStreamSource` y `createMediaStreamDestination` solo valen donde hay `MediaStream` (por
   ahora, con el microfono de mentira del modo de prueba); sin el, la primera da `TypeError` y la segunda
   `NotSupportedError`. La fuente toma la primera pista de audio al crearse (lo que se anada o quite

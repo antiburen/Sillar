@@ -240,7 +240,7 @@ pub enum NodeKind {
         channels: Vec<u32>,
         params: Vec<WorkletParam>,
     },
-    /// Existe con la forma de Chrome pero da silencio (MediaElementSource).
+    /// Existe con la forma de Chrome pero da silencio.
     Silent {
         inputs: u32,
         outputs: u32,
@@ -274,6 +274,8 @@ pub struct Graph {
     ended: Vec<NodeId>,
     /// Los `ScriptProcessor` (sin ninguno, no cuestan nada).
     scripts: Vec<NodeId>,
+    /// Hay alguna fuente que solo se lee si se tira de ella ([`StreamInput::paced`]).
+    paced: bool,
     /// Hay procesadores: hasta que trama esta activo cada nodo (sin ninguno, no se mira).
     worklets: bool,
     active: Vec<u64>,
@@ -339,6 +341,7 @@ impl Graph {
             dirty: true,
             ended: Vec::new(),
             scripts: Vec::new(),
+            paced: false,
             worklets: false,
             active: Vec::new(),
             cursor: 0,
@@ -1159,7 +1162,7 @@ impl Graph {
             self.order = o.order;
             self.muted = o.muted;
             self.dirty = false;
-            if !self.scripts.is_empty() {
+            if !self.scripts.is_empty() || self.paced {
                 graph::mark_pulled(&mut self.nodes, &mut self.headroom);
             }
         }

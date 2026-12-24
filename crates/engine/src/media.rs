@@ -65,6 +65,12 @@ pub enum MediaUpdate {
     State(Update),
     /// Anillo de muestras de una salida de Web Audio (lectura y escritura).
     AudioRing(Box<dyn SharedBytes + Send>),
+    /// Respuesta a `Command::Capture`: el anillo donde el navegador escribe el sonido del elemento
+    /// (lectura y escritura, por la posicion del lector) y otra vista del bloque de control.
+    CaptureRing {
+        ring: Box<dyn SharedBytes + Send>,
+        control: Box<dyn SharedBytes + Send>,
+    },
 }
 
 /// Orden pendiente para el anfitrion.
@@ -142,6 +148,12 @@ pub(crate) struct Media {
     pub cues: Vec<w::ShownCue>,
     /// Fotogramas que habia al pedir `requestVideoFrameCallback` (`None`: nadie espera).
     frame_wait: Option<u32>,
+    /// Su sonido va al grafo de la pagina (`createMediaElementSource`): desde entonces, siempre.
+    capture: Option<std::sync::Arc<crate::webaudio::Capture>>,
+    /// El reproductor al que ya se le pidio.
+    captured: Option<u32>,
+    /// Ya se aviso de que un origen ajeno sin CORS suena a ceros.
+    warned: bool,
 }
 
 impl Media {
@@ -339,8 +351,44 @@ impl Medias {
             frame_wait: None,
             clean: None,
             gpu: false,
+            capture: None,
+            captured: None,
+            warned: false,
         });
         Some(m)
+    }
+
+    /// El sonido de `n` pasa a ser del grafo (ver `w::Host::media_capture`).
+    pub(crate) fn capture(&mut self, doc: &Document, n: NodeId) -> Option<std::sync::Arc<dyn rsm_webapi::capture::AudioFeed>> {
+        let capture = self.entry(doc, n)?.capture.get_or_insert_with(Default::default).clone();
+        Some(std::sync::Arc::new(crate::webaudio::Feed(capture)))
+    }
+
+    /// Los reproductores de un elemento capturado a los que aun no se les ha pedido su sonido.
+    fn pending_captures(&mut self) -> Vec<u32> {
+        let mut out = Vec::new();
+        for m in self.map.values_mut() {
+            if let (Some(_), Some(p)) = (&m.capture, m.player)
+                && m.captured != Some(p)
+            {
+                m.captured = Some(p);
+                out.push(p);
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
+    /// Las direcciones capturadas que suenan a ceros y aun no se han avisado.
+    fn silenced_captures(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        for m in self.map.values_mut() {
+            if m.capture.is_some() && m.clean == Some(false) && !m.warned {
+                m.warned = true;
+                out.push(m.el.current_src.clone());
+            }
+        }
+        out
     }
 
     /// Aplica `f` al estado del elemento y reparte lo que salga.
@@ -387,6 +435,10 @@ impl Medias {
                     m.player = Some(self.next);
                     m.live = m.live.as_ref().map(|_| live::Live::default());
                     m.clean = None;
+                    m.warned = false;
+                    if let Some(capture) = &m.capture {
+                        capture.clear();
+                    }
                     m.gpu = false;
                     (m.control, m.frames, m.seen, m.picture) = (None, None, None, None);
                     // Un `play()` del mismo script llega antes de que se abra: sigue contando.
@@ -401,6 +453,9 @@ impl Medias {
                         self.orders.push(Order::Close(p, n));
                     }
                     (m.control, m.frames) = (None, None);
+                    if let Some(capture) = &m.capture {
+                        capture.clear();
+                    }
                 }
                 Out::Command(c) => {
                     if let Some(p) = m.player {
@@ -678,6 +733,11 @@ impl Doc {
         let Some(n) = g.map.iter().find(|(_, m)| m.player == Some(player)).map(|(n, _)| *n) else { return };
         match u {
             MediaUpdate::AudioRing(_) => {}
+            MediaUpdate::CaptureRing { ring, control } => {
+                if let Some(capture) = g.map.get(&n).and_then(|m| m.capture.as_ref()) {
+                    capture.set(ring, control);
+                }
+            }
             MediaUpdate::Control(mem) => {
                 if let Some(m) = g.map.get_mut(&n) {
                     m.control = Some(Control(mem as Mem)).filter(Control::valid);
@@ -851,10 +911,20 @@ impl Doc {
                 g.with(doc, n, &base, |e, m, _, _| e.stable(m));
             }
         }
-        let (orders, notices, resized, audio, pip) = {
+        let (orders, notices, resized, audio, pip, captures, silenced) = {
             let mut g = self.view.shared.media.borrow_mut();
+            // Antes de llevarse las ordenes: las aperturas de estos reproductores salen en esta vuelta.
+            let (captures, silenced) = (g.pending_captures(), g.silenced_captures());
             let pip = std::mem::take(&mut g.pip_notices);
-            (std::mem::take(&mut g.orders), std::mem::take(&mut g.notices), std::mem::take(&mut g.resized), std::mem::take(&mut g.audio.orders), pip)
+            (
+                std::mem::take(&mut g.orders),
+                std::mem::take(&mut g.notices),
+                std::mem::take(&mut g.resized),
+                std::mem::take(&mut g.audio.orders),
+                pip,
+                captures,
+                silenced,
+            )
         };
         for o in audio {
             use crate::webaudio::AudioOrder as A;
@@ -913,6 +983,12 @@ impl Doc {
                 Order::Mse(p, r) => host.media_source(p, r),
                 Order::Pip(p, ask, (width, height)) => host.picture_in_picture(p, ask, width, height),
             }
+        }
+        for p in captures {
+            host.media_command(p, Command::Capture);
+        }
+        for url in silenced {
+            host.warn(&format!("MediaElementAudioSource outputs zeroes due to CORS access restrictions for {url}"), &url);
         }
         for n in resized {
             let doc = self.dom.doc();

@@ -389,6 +389,10 @@ fn open(inner: &Arc<Inner>, p: &Arc<Player>, kind: Option<Container>, total: Opt
     // Lo que se ordeno antes de estar listo, y a partir de aqui las ordenes van directas.
     let mut e = lock(&p.early);
     e.open = true;
+    // Antes de que suene nada.
+    if e.capture {
+        super::media::capture_sound(&mixer, p);
+    }
     if let Some((v, m)) = e.volume {
         mixer.set_volume(p.key, v, m);
     }

@@ -618,6 +618,18 @@ fn audio_output_is_validated() {
     assert_eq!(ToRenderer::decode(&m.encode()).unwrap(), m);
 }
 
+/// El sonido de un elemento capturado: la orden y su anillo, acotado.
+#[test]
+fn element_capture_is_validated() {
+    let order = ToBrowser::MediaCommand { page: 1, player: 3, command: MediaCommand::Capture {} };
+    assert!(order.validate().is_ok());
+    assert_eq!(ToBrowser::decode(&order.encode()).unwrap(), order);
+    let ring = |len| ToRenderer::MediaEvent { page: 1, doc: 2, player: 3, event: MediaEvent::CaptureRing { handle: 9, len, control: 7 } };
+    assert_eq!(ToRenderer::decode(&ring(4096).encode()).unwrap(), ring(4096));
+    assert!(ring(MAX_AUDIO_RING).validate().is_ok());
+    assert!(ring(MAX_AUDIO_RING + 1).validate().is_err());
+}
+
 #[test]
 fn roundtrip_all() {
     for m in samples_to_renderer() {
