@@ -9,6 +9,7 @@ use crate::host::Waker;
 use crate::limits::*;
 use crate::pool;
 use crate::svg::{self, SvgSize};
+use crate::util::trim;
 use rsm_gfx::DisplayList;
 pub(crate) use rsm_svg::pixels::looks_like_svg;
 use rsm_svg::pixels::{LIMITS, decode, rasterize, to_bitmap};
@@ -30,6 +31,27 @@ pub(crate) enum Status {
     Loading,
     Ready,
     Failed,
+}
+
+/// La clave de una imagen: su URL y, si se pide con CORS, el modo. Una respuesta pedida sin CORS no
+/// sirve a quien la pide con el (mancharia su lienzo aunque el servidor lo permita), ni al reves (quien la
+/// pide sin CORS de otro origen leeria sus pixeles). El separador no sale en ninguna URL: al leerlas se
+/// quitan los saltos de linea.
+pub(crate) fn image_key(url: &str, crossorigin: Option<&str>) -> Rc<str> {
+    match crossorigin {
+        None => url.into(),
+        Some(c) if trim(c).eq_ignore_ascii_case("use-credentials") => format!("{url}\nc").into(),
+        Some(_) => format!("{url}\na").into(),
+    }
+}
+
+/// La URL de una clave de [`image_key`] y el `crossorigin` con que se pide.
+pub(crate) fn key_request(key: &str) -> (&str, Option<&'static str>) {
+    match key.split_once('\n') {
+        None => (key, None),
+        Some((url, "c")) => (url, Some("use-credentials")),
+        Some((url, _)) => (url, Some("anonymous")),
+    }
 }
 
 /// Trabajo terminado en otro hilo.

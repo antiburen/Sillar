@@ -1407,7 +1407,7 @@ impl Doc {
         let image = std::iter::once(h.element)
             .chain(doc2.ancestors(h.element))
             .take(4)
-            .find_map(|n| self.view.shared.nodes.borrow().get(&n).map(|i| i.key.to_string()));
+            .find_map(|n| self.view.shared.nodes.borrow().get(&n).map(|i| crate::images::key_request(&i.key).0.to_string()));
         let field = Some(h.element).filter(|n| self.kind(*n).is_some_and(Kind::is_text));
         let media = self.media_context(h.element);
         let doc2 = self.dom.doc();

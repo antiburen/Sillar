@@ -652,8 +652,9 @@ impl Doc {
         for key in cited {
             self.view.request_image(&key);
         }
-        for (key, cors, policy, priority) in std::mem::take(&mut self.view.want_images) {
-            let req = FetchRequest { priority, ..self.request(&key, Destination::Image, cors.as_deref(), policy.as_deref()) };
+        for (key, policy, priority) in std::mem::take(&mut self.view.want_images) {
+            let (url, cors) = crate::images::key_request(&key);
+            let req = FetchRequest { priority, ..self.request(url, Destination::Image, cors, policy.as_deref()) };
             self.start(host, req, Fetch::Image(key));
         }
         let sprites = self.view.shared.sprites.borrow_mut().take_wanted();

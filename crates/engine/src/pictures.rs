@@ -10,7 +10,7 @@
 //! los scripts abandonan se van con la recoleccion de basura.
 
 use crate::host::{Host, Priority};
-use crate::images::Status;
+use crate::images::{Status, image_key, key_request};
 use crate::limits::*;
 use crate::page::Doc;
 use crate::util::trim;
@@ -63,7 +63,7 @@ impl View {
         if !allowed(&u) && u.scheme() != "blob" {
             return Err(true);
         }
-        Ok((Rc::from(u.as_str()), density))
+        Ok((image_key(u.as_str(), doc.attr(n, "crossorigin")), density))
     }
 
     fn update_picture(&mut self, doc: &Document, n: NodeId, base: &Url, near: bool, forced: bool) -> Update {
@@ -89,12 +89,11 @@ impl View {
         if lazy && !near && !self.shared.images.borrow().contains(&key) {
             return Update::Deferred;
         }
-        let cors = doc.attr(n, "crossorigin").map(str::to_string);
         // Volver a pedir algo que fallo merece otro intento.
         if self.shared.images.borrow_mut().add(&key, forced) {
             let policy = doc.attr(n, "referrerpolicy").map(str::to_string);
             let priority = Priority::hint(doc.attr(n, "fetchpriority")).unwrap_or_default();
-            self.want_images.push((key.clone(), cors, policy, priority));
+            self.want_images.push((key.clone(), policy, priority));
         }
         let status = |k: &str| self.shared.images.borrow().info(k).map(|i| i.0);
         let keep = old.filter(|o| o.key != key && status(&o.key) == Some(Status::Ready) && status(&key) == Some(Status::Loading));
@@ -142,7 +141,7 @@ impl View {
             return match self.choose(doc, n, &base) {
                 Ok((key, density)) => {
                     let natural = natural(self, &key, density);
-                    w::ImageState { natural, current_src: key.to_string(), complete: natural.is_some() }
+                    w::ImageState { natural, current_src: key_request(&key).0.to_string(), complete: natural.is_some() }
                 }
                 Err(_) => w::ImageState::default(),
             };
@@ -153,7 +152,8 @@ impl View {
             return w::ImageState { complete: !lazy, ..w::ImageState::default() };
         };
         let loading = self.shared.images.borrow().info(&i.key).is_some_and(|x| x.0 == Status::Loading);
-        w::ImageState { natural: natural(self, &i.key, i.density), current_src: i.key.to_string(), complete: !loading && i.next.is_none() }
+        let current_src = key_request(&i.key).0.to_string();
+        w::ImageState { natural: natural(self, &i.key, i.density), current_src, complete: !loading && i.next.is_none() }
     }
 
     /// Descarta las imagenes que ya no usa nadie y las de los elementos que ya no existen.

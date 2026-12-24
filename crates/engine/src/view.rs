@@ -35,9 +35,9 @@ use std::time::{Duration, Instant};
 /// Estilos de elementos sin caja que se guardan como mucho.
 const MAX_UNRENDERED: usize = 8192;
 
-/// La clave de una imagen por pedir, con su `crossorigin`, su `referrerpolicy` y la prioridad que
-/// le da la pagina.
-type WantedImage = (Rc<str>, Option<String>, Option<String>, Priority);
+/// La clave de una imagen por pedir (su modo CORS va en ella), con su `referrerpolicy` y la prioridad
+/// que le da la pagina.
+type WantedImage = (Rc<str>, Option<String>, Priority);
 
 /// Presupuesto de la cache de formas de palabras.
 const SHAPE_CACHE: usize = 2 << 20;
@@ -1527,7 +1527,7 @@ impl View {
     pub fn request_image(&mut self, key: &Rc<str>) {
         let mut images = self.shared.images.borrow_mut();
         if images.add(key, false) {
-            self.want_images.push((key.clone(), None, None, Priority::Auto));
+            self.want_images.push((key.clone(), None, Priority::Auto));
         }
         images.hold(key);
     }

@@ -164,7 +164,7 @@ fn replaced(view: &View, doc: &Document, n: NodeId) -> Option<Option<(String, f6
             let (image, status, size) = view.shared.node_image(n)?;
             let size = size.unwrap_or_default();
             let (w, h) = (f64::from(size.width.unwrap_or(0.0)), f64::from(size.height.unwrap_or(0.0)));
-            (status == Status::Ready).then(|| Some((image.key.to_string(), w, h)))
+            (status == Status::Ready).then(|| Some((crate::images::key_request(&image.key).0.to_string(), w, h)))
         }
         "canvas" => view.shared.canvases.borrow().contains_key(&n).then_some(None),
         "svg" => Some(None),

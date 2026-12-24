@@ -116,15 +116,71 @@ fn crossorigin_despues_de_cargar_no_limpia() {
     t.resource("https://otro.test/azul.png", "image/png", png(4, 4, [0, 0, 255, 255]));
     t.resource("https://otro.test/cors.png", "image/png", png(4, 4, [0, 255, 0, 255]));
     t.load("<!DOCTYPE html><img id=b src='https://otro.test/azul.png'><img id=k crossorigin src='https://otro.test/cors.png'><canvas id=c width=8 height=8></canvas><canvas id=d width=8 height=8></canvas>");
-    t.js("b.crossOrigin = 'anonymous';");
     t.settle();
-    t.js("window.x = c.getContext('2d'); x.drawImage(b, 0, 0);");
+    // Cambiar el atributo pide la imagen otra vez; hasta que llega se ve (y se dibuja) la de antes, sin CORS.
+    t.js("b.crossOrigin = 'anonymous'; window.x = c.getContext('2d'); x.drawImage(b, 0, 0);");
     assert_eq!(t.js("try { x.getImageData(0, 0, 1, 1); 'leido' } catch (e) { e.name }"), "SecurityError");
+    t.settle();
+    // Cambiar de tamano no limpia un lienzo manchado: se lee en otro.
+    t.js("window.x = document.createElement('canvas').getContext('2d'); x.drawImage(b, 0, 0);");
+    assert_eq!(t.js("try { x.getImageData(0, 0, 1, 1); 'leido' } catch (e) { e.name }"), "leido");
     // Pedida con CORS desde el principio (y aceptada): se puede leer.
     // Se lee (sin SecurityError); el valor admite la perturbacion de huella de +-1.
     t.js("window.y = d.getContext('2d'); y.drawImage(k, 0, 0);");
     assert_eq!(t.js("try { y.getImageData(0, 0, 1, 1); 'leido' } catch (e) { e.name }"), "leido");
     assert!(near(px(&mut t, "y", 0, 0), [0, 255, 0, 255], 1));
+}
+
+/// Lo ya cargado solo sirve a quien lo pide del mismo modo: con CORS se vuelve a pedir lo que se trajo sin
+/// el, y sin CORS no se lee lo de otro origen aunque otro lo trajera con el.
+#[test]
+fn cada_modo_cors_tiene_su_imagen() {
+    let mut t = Test::scripted();
+    let url = |n: &str| format!("https://otro.test/{n}.png");
+    for n in ["fondo", "suelta", "limpia", "svg", "svg-cors", "fondo-tras-cors"] {
+        t.resource(&url(n), "image/png", png(4, 4, [0, 0, 255, 255]));
+    }
+    t.load(
+        "<!DOCTYPE html><div style='width:4px;height:4px;background:url(https://otro.test/fondo.png)'></div>\
+         <img src='https://otro.test/suelta.png'><img crossorigin src='https://otro.test/limpia.png'>\
+         <svg width=4 height=4><image href='https://otro.test/svg.png' width=4 height=4 /></svg>\
+         <img src='https://otro.test/svg-cors.png'><img crossorigin src='https://otro.test/fondo-tras-cors.png'>",
+    );
+    t.settle();
+    t.paint();
+    // Ahora cada una del otro modo, desde `<picture>` y con `new Image()`.
+    t.js("window.read = i => { const x = document.createElement('canvas').getContext('2d'); x.drawImage(i, 0, 0); \
+         try { x.getImageData(0, 0, 1, 1); return 'leido'; } catch (e) { return e.name; } }; \
+         const ask = (src, cors) => { const i = new Image(); if (cors !== null) i.crossOrigin = cors; i.src = src; return i; }; \
+         window.fondo = ask('https://otro.test/fondo.png', 'anonymous'); \
+         window.suelta = ask('https://otro.test/suelta.png', 'anonymous'); \
+         window.limpia = ask('https://otro.test/limpia.png', null); \
+         window.credenciales = ask('https://otro.test/limpia.png', 'use-credentials'); \
+         const p = document.createElement('picture'); \
+         p.innerHTML = '<source srcset=https://otro.test/svg.png><img crossorigin>'; \
+         document.body.append(p); window.foto = p.lastChild; \
+         document.body.insertAdjacentHTML('beforeend', \
+         '<svg width=4 height=4><image crossorigin href=https://otro.test/svg-cors.png width=4 height=4 /></svg>\
+         <div style=\"width:4px;height:4px;background:url(https://otro.test/fondo-tras-cors.png)\"></div>'); ''");
+    t.settle();
+    t.paint();
+    t.settle();
+    for (image, want) in [("fondo", "leido"), ("suelta", "leido"), ("limpia", "SecurityError"), ("credenciales", "leido"), ("foto", "leido")] {
+        assert_eq!(t.js(&format!("read({image})")), want, "{image}");
+        assert_eq!(t.js(&format!("{image}.currentSrc.includes(String.fromCharCode(10))")), "false", "{image}");
+    }
+    // Una peticion por modo, a la URL tal cual.
+    let modes = |n: &str| {
+        let mut modes: Vec<String> = t.host.requests.iter().filter(|r| r.1.url == url(n)).map(|r| format!("{:?} {:?}", r.1.mode, r.1.credentials)).collect();
+        modes.sort();
+        modes.join(", ")
+    };
+    assert_eq!(modes("fondo"), "Cors SameOrigin, NoCors Include");
+    assert_eq!(modes("suelta"), "Cors SameOrigin, NoCors Include");
+    assert_eq!(modes("limpia"), "Cors Include, Cors SameOrigin, NoCors Include");
+    assert_eq!(modes("svg"), "Cors SameOrigin, NoCors Include");
+    assert_eq!(modes("svg-cors"), "Cors SameOrigin, NoCors Include");
+    assert_eq!(modes("fondo-tras-cors"), "Cors SameOrigin, NoCors Include");
 }
 
 /// Un SVG se dibuja a su tamano natural aunque no este en la pagina (`new Image()`, como hace
