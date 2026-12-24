@@ -473,7 +473,9 @@ fn an_audio_element_plays_a_stream_until_its_tracks_end() {
         return;
     }
     let port = server(STREAM.into());
-    let script = [open(port, "sonar"), "esperar_titulo terminado 60\ntitulo titulos.txt\nsalir\n".into()].concat();
+    // El titulo `abierto` dura unas decimas: con la maquina cargada el guion puede no verlo.
+    let script =
+        format!("navegar http://localhost:{port}/?sonar\nesperar_permiso 120\norden permitir\nesperar_titulo terminado 180\ntitulo titulos.txt\nsalir\n");
     let (lines, log) = run("sonar", &script);
     assert_eq!(lines, ["terminado loadedmetadata,canplay,playing,ended Infinity,4,false,true,true true,false,true"], "{log}");
 }
