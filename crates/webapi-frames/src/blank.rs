@@ -239,10 +239,9 @@ pub fn prepare_paint(cx: &Cx) {
 /// inicial, o el que carga se rige por otro `sandbox`, la ventana en blanco se retira.
 #[doc(hidden)] // para rsm-webapi
 pub fn loaded(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool) {
-    // Un marco sin direccion que carga otra vez es que se fue: si lo que hay no es un documento
-    // del agente, es de fuera y el inicial ya no esta.
-    let bare = |e: &rsm_dom::Element| e.attr("srcdoc").is_none() && e.attr("src").is_none_or(|s| s.trim().is_empty());
-    if again && cx.doc().element(n).is_some_and(bare) && !crate::frames::member_loaded(cx, n) {
+    // Uno en blanco que pidio otra direccion y carga otra vez es que se fue: si lo que hay no es
+    // un documento del agente, es de fuera.
+    if again && cx.page.borrow().frame.away.contains(&n) && !crate::frames::member_loaded(cx, n) {
         cx.page.borrow_mut().frame.replaced.insert(n);
     }
     if renew_sandbox(cx, n, again) || kid(cx, n).is_some() && !shows_blank(cx, n) {
@@ -560,6 +559,14 @@ impl Host for BlankHost {
             (source.and_then(|e| e.attr("rel")).unwrap_or_default().to_string(), link.and_then(|e| e.attr("referrerpolicy")).map(str::to_string))
         };
         let sandbox = rsm_webapi_core::blank::sandbox(&me);
+        let outside = ["http:", "https:", "data:"].iter().any(|s| request.url.starts_with(s));
+        if outside
+            && request.target == "_self"
+            && (!request.form || sandbox.forms)
+            && let Some((parent, _)) = self.step()
+        {
+            parent.page.borrow_mut().frame.away.insert(step.element);
+        }
         let navigation = BlankNavigation { request, frame: step.element, depth: 0, rel, referrer_policy, sandbox, background: false };
         self.with((), |h| h.navigate_blank(navigation));
     }
