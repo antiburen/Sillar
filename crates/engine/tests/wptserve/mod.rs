@@ -1372,6 +1372,7 @@ impl Server {
                     Destination::Empty => "empty",
                     Destination::Media => "video",
                     Destination::Worker => "worker",
+                    Destination::AudioWorklet => "audioworklet",
                 };
                 let mode = match req.mode {
                     RequestMode::Cors => "cors",

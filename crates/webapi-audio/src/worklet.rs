@@ -458,6 +458,11 @@ impl Thread {
         Scope { rate: self.start.rate, live: self.start.live.clone() }
     }
 
+    /// Lo que suena un cuanto: el plazo de sus procesadores.
+    pub fn quantum(&self) -> Duration {
+        Duration::from_secs_f64(QUANTUM as f64 / f64::from(self.start.rate))
+    }
+
     /// Presupuesto de CPU de cada llamada al motor de este hilo.
     pub fn time_budget(&self) -> Option<Duration> {
         self.start.live.is_some().then_some(self.start.limit)

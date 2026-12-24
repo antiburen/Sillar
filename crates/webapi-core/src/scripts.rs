@@ -381,6 +381,7 @@ fn prepare_module(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool, source: Re
             parser_inserted: parser,
             worker: false,
             omit: false,
+            audio_worklet: false,
         };
         (options, attr("integrity"), crate::domcore::has_attr(&d, n, "async"))
     };

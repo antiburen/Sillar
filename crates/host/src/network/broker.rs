@@ -126,6 +126,7 @@ pub enum Reject {
 pub fn destination(d: p::Destination) -> Destination {
     match d {
         p::Destination::Script => Destination::Script,
+        p::Destination::AudioWorklet => Destination::AudioWorklet,
         p::Destination::Style => Destination::Style,
         p::Destination::Image => Destination::Image,
         p::Destination::Font => Destination::Font,

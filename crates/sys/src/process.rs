@@ -151,9 +151,59 @@ pub fn set_realtime_media(process: BorrowedHandle<'_>) -> io::Result<()> {
 /// Sube al maximo, dentro de su proceso, la prioridad del hilo actual: solo para hilos que
 /// trabajan un instante cada pocos milisegundos, como el que alimenta el audio.
 pub fn raise_current_thread() -> io::Result<()> {
-    const THREAD_PRIORITY_HIGHEST: i32 = 2;
     // SAFETY: pseudo-handle del hilo actual, siempre valido.
-    w32::check(unsafe { k32::SetThreadPriority(k32::GetCurrentThread(), THREAD_PRIORITY_HIGHEST) })
+    w32::check(unsafe { k32::SetThreadPriority(k32::GetCurrentThread(), k32::THREAD_PRIORITY_HIGHEST) })
+}
+
+/// El hilo que la pide, para subirlo y devolverlo a la prioridad normal, tambien desde otro hilo
+/// (un vigilante). Posee su propia manija, que solo deja cambiar como se planifica ese hilo: no hay
+/// identificadores que puedan acabar en otro.
+#[derive(Debug)]
+pub struct ThreadBoost {
+    thread: OwnedHandle,
+}
+
+impl ThreadBoost {
+    /// El hilo actual.
+    pub fn current() -> io::Result<ThreadBoost> {
+        let process = k32::GetCurrentProcess();
+        let access = k32::THREAD_SET_INFORMATION | k32::THREAD_QUERY_LIMITED_INFORMATION;
+        let mut thread = std::ptr::null_mut();
+        // SAFETY: pseudo-handles del proceso y del hilo actuales, siempre validos; salida escribible.
+        w32::check(unsafe { k32::DuplicateHandle(process, k32::GetCurrentThread(), process, &mut thread, access, 0, 0) })?;
+        Ok(ThreadBoost { thread: w32::owned_or_null(thread)? })
+    }
+
+    /// La prioridad mas alta de la clase de su proceso, sin entrar en la franja de tiempo real, y
+    /// sin ahorro de energia (EcoQoS).
+    pub fn raise(&self) -> io::Result<()> {
+        set_thread_scheduling(self.thread.as_raw_handle(), k32::THREAD_PRIORITY_HIGHEST, k32::THREAD_POWER_THROTTLING_EXECUTION_SPEED)
+    }
+
+    /// Prioridad normal, y el ahorro de energia lo vuelve a decidir el sistema.
+    pub fn lower(&self) -> io::Result<()> {
+        set_thread_scheduling(self.thread.as_raw_handle(), k32::THREAD_PRIORITY_NORMAL, 0)
+    }
+
+    /// Si tiene la prioridad alta.
+    pub fn raised(&self) -> io::Result<bool> {
+        // SAFETY: handle propio de un hilo, con permiso de consulta.
+        match unsafe { k32::GetThreadPriority(self.thread.as_raw_handle()) } {
+            k32::THREAD_PRIORITY_ERROR_RETURN => Err(io::Error::last_os_error()),
+            p => Ok(p >= k32::THREAD_PRIORITY_HIGHEST),
+        }
+    }
+}
+
+/// `control`: que ahorros de energia se fijan (apagados); 0 los deja al sistema.
+fn set_thread_scheduling(thread: w32::HANDLE, priority: i32, control: u32) -> io::Result<()> {
+    // SAFETY: handle de un hilo con permiso para cambiarlo.
+    w32::check(unsafe { k32::SetThreadPriority(thread, priority) })?;
+    let state = k32::THREAD_POWER_THROTTLING_STATE { Version: k32::THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: control, StateMask: 0 };
+    // SAFETY: el mismo handle y una estructura valida con su tamano exacto.
+    w32::check(unsafe {
+        k32::SetThreadInformation(thread, k32::ThreadPowerThrottling, (&raw const state).cast(), size_of::<k32::THREAD_POWER_THROTTLING_STATE>() as u32)
+    })
 }
 
 /// Prepara el hilo actual para alimentar el audio: la prioridad mas alta dentro de su proceso,
@@ -276,6 +326,26 @@ mod tests {
     #[test]
     fn audio_thread_setup() {
         std::thread::spawn(|| set_audio_thread().unwrap()).join().unwrap();
+    }
+
+    #[test]
+    fn a_thread_can_be_raised_and_lowered_from_another() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            tx.send(ThreadBoost::current().unwrap()).unwrap();
+            let _ = wait.recv();
+        });
+        let boost = rx.recv().unwrap();
+        assert!(!boost.raised().unwrap());
+        boost.raise().unwrap();
+        assert!(boost.raised().unwrap());
+        boost.lower().unwrap();
+        assert!(!boost.raised().unwrap());
+        // Solo cambia a ese hilo: este sigue como estaba.
+        assert!(!ThreadBoost::current().unwrap().raised().unwrap());
+        drop(done);
+        worker.join().unwrap();
     }
 
     #[test]

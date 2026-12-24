@@ -553,6 +553,45 @@ fn html(path: &str) -> Option<String> {
              await when('seeked'); say('FIN');",
         ),
         "/audio" => page("<audio></audio>", "const a = new Audio('/clip.mp4'); a.volume = 0.5; addEventListener('mousedown', async () => { await a.play(); say('SUENA'); }); say('LISTO ' + (a instanceof HTMLAudioElement));"),
+        // Clic a la izquierda: un trabajo fijo y `CLIC n`. A la derecha, una vez: cuatro contextos
+        // cuyos `process` no acaban (`DENTRO` cuando los cuatro han entrado).
+        "/worklet-hostil" => page(
+            "<audio></audio>",
+            "let clicks = 0, inside = 0; addEventListener('mousedown', async e => {
+               if (e.clientX < 300) { let x = 0; for (let i = 0; i < 2000000; i++) x = (x + 1) | 0; return say('CLIC ' + ++clicks); }
+               for (let k = 0; k < 4; k++) {
+                 const c = new AudioContext(); await c.audioWorklet.addModule('/worklet-hostil.js');
+                 const n = new AudioWorkletNode(c, 'hog'); n.port.onmessage = () => { if (++inside === 4) say('DENTRO'); }; n.connect(c.destination);
+               }
+             }); say('LISTO');",
+        ),
+        // Igual, con cuatro procesadores que abusan justo por debajo de cada umbral. `ping()` mide
+        // cuanto tarda el hilo de la pagina en atender un mensaje: antes y con ellos.
+        "/worklet-limite" => page(
+            "<audio></audio>",
+            "const calls = {}; let clicks = 0;
+             const ping = what => new Promise(done => {
+               const ch = new MessageChannel(), took = []; let t;
+               const send = () => { t = performance.now(); ch.port2.postMessage(0); };
+               ch.port1.onmessage = () => { took.push(performance.now() - t); if (took.length < 200) return void setTimeout(send, 10);
+                 took.sort((a, b) => a - b); say(what + ' mediana=' + took[100].toFixed(1) + ' p95=' + took[190].toFixed(1) + ' max=' + took[199].toFixed(1) + ' ms'); done(); };
+               send();
+             });
+             addEventListener('mousedown', async e => {
+               if (e.clientX < 300) return say('CLIC ' + ++clicks);
+               await ping('PING-SOLA');
+               for (const kind of ['seguido', 'sueltas', 'rachas', 'tres-de-cuatro']) {
+                 const c = new AudioContext(); await c.audioWorklet.addModule('/worklet-limite.js');
+                 const n = new AudioWorkletNode(c, 'abuso', { processorOptions: { kind } }); n.connect(c.destination);
+                 n.onprocessorerror = () => say('ERROR ' + kind); n.port.onmessage = m => { calls[kind] = m.data; };
+               }
+               while (Object.keys(calls).length < 4) await new Promise(r => setTimeout(r, 20));
+               say('DENTRO');
+               const before = Object.values(calls).join();
+               await ping('PING-CARGADA');
+               say('CUANTOS antes=' + before + ' despues=' + Object.values(calls).join()); say('MEDIDO');
+             }); say('LISTO');",
+        ),
         // Clic a la derecha: empieza; a la izquierda, segun la franja: para, sigue, abre veinte
         // contextos mas o cierra el primero.
         "/webaudio" => page(
@@ -915,6 +954,25 @@ fn html(path: &str) -> Option<String> {
     }
 }
 
+const WORKLET_HOSTIL: &str = "registerProcessor('hog', class extends AudioWorkletProcessor { process() { this.port.postMessage(1); for (;;) {} } });";
+
+/// Cuatro formas de ocupar el hilo del sonido rozando cada umbral de su prioridad sin pasarlo (un
+/// cuanto son 2,67 ms): unos 1,8 ms en cada cuanto; una llamada de 22 ms cada 13; tres de 22 ms
+/// seguidas cada 40; tres cuantos de unos 2,5 ms y uno vacio. El bucle acaba por reloj, para no
+/// pasarse en una maquina lenta.
+const WORKLET_LIMITE: &str = "
+registerProcessor('abuso', class extends AudioWorkletProcessor {
+  constructor(o) { super(); this.kind = o.processorOptions.kind; this.calls = 0; }
+  process() {
+    const q = this.calls++;
+    const ms = this.kind === 'seguido' ? (q % 3 ? 2 : 3) : this.kind === 'sueltas' ? (q % 13 ? 0 : 22) : this.kind === 'rachas' ? (q % 40 < 3 ? 22 : 0) : q % 4 === 3 ? 0 : 3;
+    if (ms) { const end = Date.now() + ms; while (Date.now() < end); }
+    if (this.calls % 100 === 0) this.port.postMessage(this.calls);
+    return true;
+  }
+});
+";
+
 struct Server {
     port: u16,
     log: Arc<Mutex<Vec<String>>>,
@@ -1018,6 +1076,10 @@ fn server() -> Server {
                     .and_then(|r| r.split('-').next()?.parse::<usize>().ok());
                 let (ct, body, ranges): (&str, Vec<u8>, bool) = if let Some(h) = html(&path) {
                     ("text/html; charset=utf-8", h.into_bytes(), false)
+                } else if path == "/worklet-hostil.js" {
+                    ("text/javascript", WORKLET_HOSTIL.as_bytes().to_vec(), false)
+                } else if path == "/worklet-limite.js" {
+                    ("text/javascript", WORKLET_LIMITE.as_bytes().to_vec(), false)
                 } else if path.split('?').next() == Some("/clip.mp4") {
                     ("video/mp4", clip().to_vec(), true)
                 } else if path == "/medios-sw.js" {
@@ -2857,4 +2919,55 @@ fn an_aspect_only_in_the_bitstream_does_not_count() {
 #[test]
 fn an_aspect_only_in_the_bitstream_does_not_count_on_the_gpu() {
     anamorphic("/vui-mse", true);
+}
+
+/// `n` clics y lo que tardo el peor en volver como linea de consola: el raton lo atienden el
+/// navegador y el hilo de la pagina.
+fn slowest_click(r: &mut Run, from: usize, n: usize) -> Duration {
+    (from..from + n)
+        .map(|i| {
+            let t = Instant::now();
+            r.click(100, 300);
+            r.until(&format!("CLIC {i}"));
+            t.elapsed()
+        })
+        .max()
+        .unwrap_or_default()
+}
+
+/// Con el `process` de cuatro contextos en un bucle sin fin (sus hilos van a la prioridad del
+/// sonido solo mientras cumplen), el raton se sigue atendiendo y la pestana se cierra. El modulo
+/// se pide como `audioworklet`.
+#[test]
+fn hostile_audio_worklets_leave_the_mouse_and_closing_the_tab_working() {
+    let mut r = open("/worklet-hostil");
+    r.until("LISTO");
+    let alone = slowest_click(&mut r, 1, 10);
+    r.click(500, 300);
+    r.until("DENTRO");
+    let loaded = slowest_click(&mut r, 11, 20);
+    eprintln!("peor clic: {alone:?} sola, {loaded:?} con cuatro process sin fin");
+    let asked = r.server.log.lock().unwrap().iter().find(|q| q.starts_with("GET /worklet-hostil.js ")).map(|q| q.to_ascii_lowercase());
+    assert!(asked.as_ref().is_some_and(|q| q.contains("\r\nsec-fetch-dest: audioworklet\r\n")), "{asked:?}");
+    let page = r.page;
+    assert!(r.p.media.audio_outputs(page) > 0);
+    r.p.close_page(page);
+    r.wait_for(|r| r.p.media.audio_outputs(page) == 0);
+    assert_eq!(r.p.media.audio_outputs(page), 0);
+}
+
+/// Cuatro contextos que rozan cada umbral: el hilo de la pagina y el navegador siguen atendiendo
+/// mensajes. Lo que tardan se imprime; solo se exige que
+/// lleguen y que los procesadores sigan haciendo su trabajo.
+#[test]
+fn greedy_audio_worklets_under_every_limit_leave_the_page_answering() {
+    let mut r = open("/worklet-limite");
+    r.until("LISTO");
+    let alone = slowest_click(&mut r, 1, 10);
+    r.click(500, 300);
+    r.until("DENTRO");
+    let loaded = slowest_click(&mut r, 11, 20);
+    let said = r.until("MEDIDO");
+    eprintln!("peor clic: {alone:?} sola, {loaded:?} con los cuatro; {said:?}");
+    assert!(!said.iter().any(|l| l.starts_with("ERROR")), "{said:?}");
 }

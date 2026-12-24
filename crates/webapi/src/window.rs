@@ -1820,6 +1820,11 @@ impl Window {
     pub fn worker_threads(&self) -> usize {
         crate::worker::live_threads(&self.cx)
     }
+    /// Vueltas del bucle de sus hilos de `AudioWorklet` (para comprobar que duermen).
+    #[doc(hidden)] // para las pruebas
+    pub fn worklet_turns(&self) -> usize {
+        crate::worker::worklet_turns(&self.cx)
+    }
     /// Bytes estimados del heap JS.
     pub fn js_heap_bytes(&self) -> usize {
         // La de un agente se reparte entre sus documentos.

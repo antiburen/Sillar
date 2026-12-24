@@ -97,7 +97,7 @@
   - Un nodo que deja de llegar al destino suelta sus bloques y los vuelve a contar al reconectarse;
     uno sin ninguna conexion que el script no guarda se puede recoger (lo mismo los `AudioWorkletNode`).
 - `AudioWorklet`, en tiempo real y sin conexion, como Chrome 159 (nombres, errores y mensajes medidos
-  sin ventana). Solo en contextos seguros.
+  sin ventana). Solo en contextos seguros (tambien los nombres `AudioWorklet` y `AudioWorkletNode`).
   - Cada contexto con `addModule` tiene un hilo y un motor propios (`rsm-worklet`, un worker de otro
     tipo: `webapi-core/src/worker/worklet.rs`). En un `AudioContext` ese hilo calcula ademas su grafo,
     que deja de calcular el hilo de audio comun. Un procesador lento o colgado solo calla a su contexto.
@@ -107,8 +107,8 @@
     procesador y cuanto).
   - El global es una lista cerrada (`AudioWorkletGlobalScope`, `registerProcessor`,
     `AudioWorkletProcessor`, `console`, eventos, `MessagePort`, corrientes y `WebAssembly`): sin
-    temporizadores, red, `navigator`, `location` ni `import()`. El modulo se pide con `script-src`,
-    CORS y las credenciales pedidas, por la red de la pagina. Uno de una URL `blob:` o `data:` lo lee
+    temporizadores, red, `navigator`, `location` ni `import()`. El modulo se pide como
+    `audioworklet`, con `script-src`, CORS y las credenciales pedidas, por la red de la pagina. Uno de una URL `blob:` o `data:` lo lee
     la pagina y viaja entero; desde el no se puede importar otra URL `blob:`.
   - `currentFrame` y `currentTime`: fuera de `process` (mensajes, constructor), en un contexto que
     suena son los del contexto, haya o no procesadores; sin conexion, los del cuanto que sigue al
@@ -117,17 +117,33 @@
     silencio de ese procesador; los demas siguen. En tiempo real cada llamada tiene un tope de CPU (el
     presupuesto por tarea de la pagina, 10 s como mucho); sin conexion, ninguno, como en Chrome: cerrar
     la pagina o el contexto corta el bucle.
-  - El hilo va con la prioridad normal (ejecuta codigo de la pagina): ni la de audio ni MMCSS. Entre
-    calculos duerme al menos la cuarta parte de lo que tardo: como mucho 0,8 de un nucleo por contexto.
+  - Prioridad del hilo (`rsm-webapi`, `worklet_priority.rs`; `ThreadBoost` en `rsm-sys`): en tiempo
+    real va a la mas alta de su clase (`HIGHEST`) y sin EcoQoS, sin MMCSS (no entra en la franja de
+    tiempo real: corre codigo de la pagina), y solo mientras cumple. Baja a normal con un `process`
+    de mas de 25 ms, con 4 cuantos seguidos cuyos procesadores tardan mas de lo que suenan o con mas
+    de 0,75 de un nucleo ocupado en 1 s (tiempo de reloj dentro del calculo: contando lo que le
+    quiten otros). Vuelve tras 5 s por debajo de 0,5 y sin faltas, y cada castigo dobla la espera,
+    hasta 60 s. Un vigilante por proceso (existe solo si hay hilos subidos, y sin nadie calculando no
+    despierta) baja en mitad de la llamada al que lleva mas de 25 ms; si era otro codigo de la pagina
+    (modulo, constructor, mensajes), la recupera al volver. Como mucho 2 hilos subidos por proceso
+    (1 con 4 nucleos o menos); no hay tope entre procesos. Los contextos sin conexion no suben.
+  - Entre calculos duerme al menos la cuarta parte de lo que tardo: como mucho 0,8 de un nucleo por
+    contexto. Como el hilo comun, con la pestana oculta sigue calculando; suspendido duerme sin dar
+    vueltas, y cerrado el contexto o descartada la pagina acaba y suelta el grafo. Con su hilo vivo
+    (aun suspendido) la pagina no entra en la cache de ida y vuelta, como con un worker.
   - Coste (release, un contexto en marcha): unos 5 MiB de memoria propia por contexto con worklet
     (hilo, motor y modulo); un `process` que solo copia, unos 20 us por cuanto (0,9 % de un nucleo);
     un sintetizador de 8 voces que crea basura en cada llamada, 0,5 ms por cuanto (17 % de un nucleo)
     con pausas del monton de menos de 3 ms. Sin `addModule` no cuesta nada.
     Sin conexion, la ida y vuelta por cuanto cuesta unos 150 us por procesador: 10 s a 48 kHz con
     uno, 0,6 s.
-  - Huecos: como el hilo va con prioridad normal, con el equipo saturado (los 16 nucleos al 100 % con
-    compiladores) hay huecos (de decenas de ms, y de mas de 1 s con el sintetizador); con ese mismo
-    hilo en la prioridad del de audio, ninguno. Pendiente de medir con carga corriente.
+  - Huecos: con prioridad normal y el equipo saturado (los 16 nucleos al 100 % con compiladores) los
+    habia (de decenas de ms, y de mas de 1 s con un sintetizador), y con la prioridad del de audio
+    (con MMCSS), ninguno. Sin medir aun con la de ahora, sin MMCSS. Con el equipo saturado un
+    `process` legitimo puede pasar de 25 ms porque le quiten el nucleo y perder la prioridad un rato.
+  - `port.postMessage` desde `process` (375 por segundo): cada mensaje es una tarea de la pagina,
+    como en la norma, recogidas de a varias (hasta 64 por vuelta); cada una cuesta unos 40 us del
+    hilo de la pagina (1,5 % de un nucleo).
   - Limites: 16 contextos con worklet por ventana (y cuentan en los workers y su memoria), 1024
     nodos por contexto, 1024 parametros por procesador, 32 entradas y 32 salidas. Lo que manda un
     procesador por sus puertos sin que la pagina lo lea se guarda hasta 64 MiB por contexto (del fondo

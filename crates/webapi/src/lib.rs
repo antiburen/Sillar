@@ -86,6 +86,7 @@ mod uadata;
 mod violation;
 mod window;
 mod worker_thread;
+mod worklet_priority;
 
 pub use canvas::{MAX_CANVAS_BYTES, MAX_CANVAS_SIDE};
 pub use canvas_api::*;

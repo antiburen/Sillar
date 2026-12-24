@@ -682,6 +682,114 @@ fn the_clock_of_a_running_context_needs_no_processor() {
     }
 }
 
+/// Espera a que las vueltas de los hilos de sonido dejen de crecer: dormidos. El plazo solo corta
+/// un cuelgue.
+fn until_asleep(w: &mut Window) {
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        let before = w.worklet_turns();
+        w.run_tasks(100);
+        std::thread::sleep(Duration::from_millis(250));
+        if w.worklet_turns() == before {
+            return;
+        }
+        assert!(Instant::now() < end, "el hilo del worklet no se duerme");
+    }
+}
+
+/// Espera a que den `more` vueltas mas.
+fn until_turning(w: &mut Window, more: usize) {
+    let (from, end) = (w.worklet_turns(), Instant::now() + Duration::from_secs(60));
+    while w.worklet_turns() < from + more {
+        assert!(Instant::now() < end, "el hilo del worklet no corre");
+        w.run_tasks(100);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Como el hilo de audio comun: en marcha calcula tambien con la pestana oculta, suspendido
+/// duerme, y cerrado el contexto (o descartada la pagina) su hilo acaba y no retiene nada del
+/// grafo. Con el hilo vivo la pagina no entra en la cache de ida y vuelta, como con un worker.
+#[test]
+fn a_worklet_sleeps_when_it_does_not_sound_and_ends_with_its_context() {
+    for discard in [false, true] {
+        let (mut w, sh) = window();
+        sh.audio_sink.set(true);
+        sh.audio_threaded.set(true);
+        click(&mut w);
+        let mut served = 0;
+        js(
+            &mut w,
+            "var on = false, c = new AudioContext(); c.audioWorklet.addModule('tick.js').then(() => {
+               const n = new AudioWorkletNode(c, 'tick'); n.port.onmessage = () => { on = true; }; n.connect(c.destination);
+             }); 0",
+        );
+        until(&mut w, &sh, &net(), &mut served, "on");
+        until_turning(&mut w, 20);
+        w.set_hidden(true);
+        until_turning(&mut w, 20);
+        js(&mut w, "var done = false; c.suspend().then(() => { done = true; }); 0");
+        until(&mut w, &sh, &net(), &mut served, "done");
+        until_asleep(&mut w);
+        assert!(w.blocks_back_forward_cache());
+        js(&mut w, "done = false; c.resume().then(() => { done = true; }); 0");
+        until(&mut w, &sh, &net(), &mut served, "done");
+        until_turning(&mut w, 20);
+        // El hilo cuenta como terminado cuando ya ha soltado su motor y su parte del grafo.
+        if discard {
+            w.unload(Duration::from_secs(1), true);
+            drop(w);
+            let end = Instant::now() + Duration::from_secs(60);
+            while Arc::strong_count(&sh.threads) > 1 {
+                assert!(Instant::now() < end, "los hilos siguen vivos");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        } else {
+            js(&mut w, "done = false; c.close().then(() => { done = true; }); 0");
+            until(&mut w, &sh, &net(), &mut served, "done");
+            let end = Instant::now() + Duration::from_secs(60);
+            while w.worker_threads() > 0 {
+                assert!(Instant::now() < end, "el hilo sigue vivo");
+                w.run_tasks(100);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(!w.blocks_back_forward_cache());
+        }
+    }
+}
+
+/// El modulo de `addModule` y sus `import` se piden como `audioworklet` (`Sec-Fetch-Dest`).
+#[test]
+fn add_module_fetches_as_an_audio_worklet() {
+    let (mut w, sh) = window();
+    let mut served = 0;
+    let mut files = net();
+    files.insert("con.js", "import './tick.js';".into());
+    js(&mut w, "var done = false; new OfflineAudioContext(1, 128, 48000).audioWorklet.addModule('con.js').then(() => { done = true; }); 0");
+    until(&mut w, &sh, &files, &mut served, "done");
+    let got: Vec<(String, Destination)> =
+        sh.fetches.borrow().iter().map(|(_, r)| (r.url.rsplit('/').next().unwrap_or("").to_string(), r.destination)).collect();
+    assert_eq!(got, [("con.js".to_string(), Destination::AudioWorklet), ("tick.js".to_string(), Destination::AudioWorklet)]);
+}
+
+/// Como en Chrome, `AudioWorklet`, `AudioWorkletNode` y `audioWorklet` son solo de contextos
+/// seguros: en una pagina `http` no existen, ni antes ni despues de usar el resto de Web Audio, ni en
+/// sus marcos.
+#[test]
+fn an_insecure_document_has_no_audio_worklet() {
+    const HAS: &str = "[typeof AudioWorklet, typeof AudioWorkletNode, 'AudioWorklet' in window, 'audioWorklet' in AudioContext.prototype].join()";
+    for (url, want) in [("http://example.test/", "undefined,undefined,false,false"), ("https://example.test/", "function,function,true,true")] {
+        let options = WindowOptions { url: url.into(), ..Default::default() };
+        let (mut w, _) = window_with_shared("<!DOCTYPE html><body></body>", options, Default::default());
+        js(&mut w, "var f = document.createElement('iframe'); document.body.append(f); 0");
+        assert_eq!(js(&mut w, HAS), want, "{url}");
+        // Con `audio.js` ya evaluado, lo mismo.
+        js(&mut w, "new OfflineAudioContext(1, 128, 48000).createGain(); f.contentWindow.eval('new OfflineAudioContext(1, 128, 48000)'); 0");
+        assert_eq!(js(&mut w, HAS), want, "{url}");
+        assert_eq!(js(&mut w, &format!("f.contentWindow.eval(\"{HAS}\")")), want, "{url} (marco)");
+    }
+}
+
 /// Con todo lo de fabrica del global del worklet envuelto en chivatos (`traps.js`), construir un
 /// procesador y llamarlo no llama a nada de lo que un modulo puede cambiar.
 #[test]

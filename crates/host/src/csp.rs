@@ -28,7 +28,7 @@ pub(crate) fn directive(d: Destination) -> &'static [&'static str] {
         Destination::Media => &["media-src", "default-src"],
         Destination::Worker => &["worker-src", "child-src", "script-src", "default-src"],
         Destination::Manifest => &["manifest-src", "default-src"],
-        Destination::Script => &["script-src-elem", "script-src", "default-src"],
+        Destination::Script | Destination::AudioWorklet => &["script-src-elem", "script-src", "default-src"],
         Destination::Empty => &["connect-src", "default-src"],
     }
 }
@@ -133,9 +133,10 @@ pub(crate) fn lists(headers: &[String], dest: Destination, from_renderer: Vec<Ve
         // no inserta el parser.
         let skip = |s: &String| {
             let s = s.to_ascii_lowercase();
-            (s.starts_with("'nonce-") && dest != Destination::Worker) || (s == "'strict-dynamic'" && matches!(dest, Destination::Script | Destination::Worker))
+            (s.starts_with("'nonce-") && dest != Destination::Worker)
+                || (s == "'strict-dynamic'" && matches!(dest, Destination::Script | Destination::AudioWorklet | Destination::Worker))
         };
-        if matches!(dest, Destination::Script | Destination::Style | Destination::Worker) && list.iter().any(skip) {
+        if matches!(dest, Destination::Script | Destination::AudioWorklet | Destination::Style | Destination::Worker) && list.iter().any(skip) {
             continue;
         }
         out.push(list.to_vec());

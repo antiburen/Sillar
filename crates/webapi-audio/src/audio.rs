@@ -362,7 +362,10 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         Ok(rt.global_object())
     });
     let boot = rt.eval_internal(include_str!("audio_boot.js"), "rsm:audio-boot").map_err(|e| cx.jerr(e))?;
-    let names: Vec<Value> = NAMES.iter().map(|n| rt.string(n)).collect::<Result<_, _>>()?;
+    // `[SecureContext]` (como `audio.js` al evaluarse).
+    let secure = rsm_webapi_core::page::secure_context(cx);
+    let names: Vec<Value> =
+        NAMES.iter().filter(|&&n| secure || !matches!(n, "AudioWorklet" | "AudioWorkletNode")).map(|n| rt.string(n)).collect::<Result<_, _>>()?;
     let arr = rt.array(&names)?;
     let load = call(cx, rt, boot, Value::UNDEFINED, &[inst, arr])?;
     let st = State { load: Some(rt.root(load)), ..State::default() };

@@ -22,7 +22,7 @@ fn directive(what: &Fetch, dest: Option<Destination>) -> Option<(&'static str, &
         Fetch::Sheet(_) => Some(("style-src-elem", rsm_webapi::CSP_STYLE)),
         Fetch::Font(_) => Some(("font-src", rsm_webapi::CSP_FONT)),
         Fetch::Preload(..) => match dest? {
-            Destination::Script => Some(("script-src-elem", rsm_webapi::CSP_SCRIPT)),
+            Destination::Script | Destination::AudioWorklet => Some(("script-src-elem", rsm_webapi::CSP_SCRIPT)),
             Destination::Style => Some(("style-src-elem", rsm_webapi::CSP_STYLE)),
             Destination::Image => Some(("img-src", rsm_webapi::CSP_IMG)),
             Destination::Font => Some(("font-src", rsm_webapi::CSP_FONT)),

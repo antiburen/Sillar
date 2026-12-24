@@ -3,6 +3,7 @@
 
 use crate::host::Destination;
 use crate::worker::*;
+use crate::worklet_priority::Priority;
 use rsm_js::Value;
 use rsm_url::Url;
 use rsm_webapi_core::worker::worklet_up as worker_up;
@@ -169,9 +170,13 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
     let mut held: VecDeque<Down> = VecDeque::new();
     let mut own_csp = None;
     let mut swept = 0;
+    let mut priority = Priority::new(worklet.map_or(Duration::ZERO, |w| w.quantum()));
     loop {
         if child.closing() {
             return;
+        }
+        if worklet.is_some() {
+            child.shared.turns.fetch_add(1, Ordering::SeqCst);
         }
         // Lo que llego: primero lo aplazado, luego el canal.
         let mut inbox: Vec<Down> = child.deferred.borrow_mut().drain(..).collect();
@@ -185,6 +190,8 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
             }
         }
         let arrived = inbox.len();
+        // Desde aqui hasta el sonido puede correr codigo de la pagina (ver `worklet_priority`).
+        let began = priority.begin();
         for m in inbox {
             if child.closing() {
                 return;
@@ -289,11 +296,14 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
             sweep_held();
         }
         // Un worklet: los `addModule` que ya estan y el sonido que toque.
+        if worklet.is_some() && rsm_webapi_core::modules::has_worklet_modules(w.cx()) {
+            w.run(rsm_webapi_audio::worklet::modules);
+        }
+        priority.end(began);
         let sound = worklet.and_then(|worklet| {
-            if rsm_webapi_core::modules::has_worklet_modules(w.cx()) {
-                w.run(rsm_webapi_audio::worklet::modules);
-            }
-            let (wait, up) = worklet.render(&mut |job| w.run(move |cx, rt| rsm_webapi_audio::worklet::process(cx, rt, job)));
+            let began = Instant::now();
+            let (wait, up) = worklet.render(&mut |job| priority.process(job.frame, || w.run(move |cx, rt| rsm_webapi_audio::worklet::process(cx, rt, job))));
+            priority.rendered(wait.is_some(), began.elapsed());
             if let Some(up) = up {
                 worker_up(w.cx(), up);
             }

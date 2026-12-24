@@ -40,6 +40,8 @@ pub enum Destination {
     Font,
     /// `<script src>`.
     Script,
+    /// Modulo de un `AudioWorklet`: como un script, con su propio `Sec-Fetch-Dest`.
+    AudioWorklet,
     /// `fetch` y `XMLHttpRequest`.
     Empty,
     /// Audio, video y pistas (`<link rel=preload as=video>`...).

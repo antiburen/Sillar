@@ -95,6 +95,8 @@ pub enum Destination {
     Manifest,
     /// `fetch()` o XHR.
     Empty,
+    /// Los modulos de `audioWorklet.addModule`.
+    AudioWorklet,
 }
 
 impl Destination {
@@ -104,7 +106,7 @@ impl Destination {
     pub(crate) fn urgency(self) -> u8 {
         match self {
             Destination::Document | Destination::Iframe | Destination::Style | Destination::Font => 0,
-            Destination::Script | Destination::Worker | Destination::SharedWorker | Destination::Empty => 1,
+            Destination::Script | Destination::AudioWorklet | Destination::Worker | Destination::SharedWorker | Destination::Empty => 1,
             Destination::Manifest => 4,
             Destination::Image | Destination::Media => 5,
         }
@@ -123,6 +125,7 @@ impl Destination {
             Destination::SharedWorker => "sharedworker",
             Destination::Manifest => "manifest",
             Destination::Empty => "empty",
+            Destination::AudioWorklet => "audioworklet",
         }
     }
 
@@ -133,7 +136,7 @@ impl Destination {
         match self {
             Destination::Document | Destination::Iframe => "u=0, i",
             Destination::Style | Destination::Font => "u=0",
-            Destination::Script | Destination::Worker | Destination::SharedWorker | Destination::Empty => "u=1",
+            Destination::Script | Destination::AudioWorklet | Destination::Worker | Destination::SharedWorker | Destination::Empty => "u=1",
             Destination::Manifest => "u=4",
             Destination::Image | Destination::Media => "u=5, i",
         }
@@ -144,7 +147,7 @@ impl Destination {
     }
 
     pub(crate) fn is_script_like(self) -> bool {
-        matches!(self, Destination::Script | Destination::Worker | Destination::SharedWorker)
+        matches!(self, Destination::Script | Destination::AudioWorklet | Destination::Worker | Destination::SharedWorker)
     }
 }
 

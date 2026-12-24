@@ -147,6 +147,13 @@ pub const ProcessPowerThrottling: i32 = 4;
 pub const PROCESS_POWER_THROTTLING_CURRENT_VERSION: u32 = 1;
 pub const PROCESS_POWER_THROTTLING_EXECUTION_SPEED: u32 = 1;
 
+// Prioridades y derechos de un hilo.
+pub const THREAD_PRIORITY_NORMAL: i32 = 0;
+pub const THREAD_PRIORITY_HIGHEST: i32 = 2;
+pub const THREAD_PRIORITY_ERROR_RETURN: i32 = 0x7FFF_FFFF;
+pub const THREAD_SET_INFORMATION: u32 = 0x0020;
+pub const THREAD_QUERY_LIMITED_INFORMATION: u32 = 0x0800;
+
 // THREAD_INFORMATION_CLASS (SetThreadInformation)
 pub const ThreadPowerThrottling: i32 = 3;
 pub const THREAD_POWER_THROTTLING_CURRENT_VERSION: u32 = 1;
@@ -483,6 +490,7 @@ unsafe extern "system" {
     pub fn SetPriorityClass(h: HANDLE, class: u32) -> BOOL;
     pub fn GetCurrentThread() -> HANDLE;
     pub fn SetThreadPriority(h: HANDLE, priority: i32) -> BOOL;
+    pub fn GetThreadPriority(h: HANDLE) -> i32;
     pub fn SetThreadInformation(h: HANDLE, class: i32, info: *const c_void, size: u32) -> BOOL;
     pub fn GetPriorityClass(h: HANDLE) -> u32;
     pub fn SetProcessInformation(h: HANDLE, class: i32, info: *const c_void, size: u32) -> BOOL;

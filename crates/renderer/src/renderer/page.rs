@@ -588,6 +588,7 @@ fn fetch_request(r: e::FetchRequest) -> FetchRequest {
             e::Destination::Image => p::Destination::Image,
             e::Destination::Font => p::Destination::Font,
             e::Destination::Script => p::Destination::Script,
+            e::Destination::AudioWorklet => p::Destination::AudioWorklet,
             e::Destination::Worker => p::Destination::Worker,
             e::Destination::Empty => p::Destination::Empty,
             e::Destination::Media => p::Destination::Media,

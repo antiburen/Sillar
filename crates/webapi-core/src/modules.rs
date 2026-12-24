@@ -33,6 +33,8 @@ pub struct Options {
     pub worker: bool,
     /// `credentials: 'omit'` (`addModule`).
     pub omit: bool,
+    /// Grafo de un `audioWorklet.addModule`: se pide como `audioworklet`.
+    pub audio_worklet: bool,
 }
 
 /// Por que no se puede ejecutar un modulo.
@@ -372,7 +374,10 @@ fn fetch_entry(cx: &Cx, url: &Url, json: bool, options: Rc<Options>, integrity: 
     let (dest, csp_src) = match (json, options.worker) {
         (true, _) => (Destination::Empty, crate::csp::source_lists(cx, crate::csp::CONNECT)),
         (false, true) => (Destination::Worker, rsm_webapi_host::csp::enforced_lists(&cx.page.borrow().scripts.policies, |p| p.worker_list())),
-        (false, false) => (Destination::Module, crate::csp::script_lists(cx, &options.nonce)),
+        (false, false) => {
+            let dest = if options.audio_worklet { Destination::AudioWorklet } else { Destination::Module };
+            (dest, crate::csp::script_lists(cx, &options.nonce))
+        }
     };
     let req = FetchRequest {
         url: url.as_str().to_string(),
@@ -597,7 +602,7 @@ pub fn run_worker_main(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
 pub fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &str, local: Option<Option<&[u8]>>, n: u32) {
     let fail = |msg: String| cx.page.borrow_mut().scripts.modules.worklet.push((n, Err(Fail::Fetch(msg))));
     let Ok(url) = Url::parse(url) else { return fail("Invalid URL".into()) };
-    let options = Rc::new(Options { include: credentials == "include", omit: credentials == "omit", ..Options::default() });
+    let options = Rc::new(Options { include: credentials == "include", omit: credentials == "omit", audio_worklet: true, ..Options::default() });
     let e = match local {
         None => fetch_entry(cx, &url, false, options, None, 0),
         Some(source) => {
@@ -713,6 +718,7 @@ pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
         parser_inserted: false,
         worker: false,
         omit: false,
+        audio_worklet: false,
     };
     let e = fetch_entry(cx, &url, json, Rc::new(options), attr("integrity"), 0);
     let w = cx.wrap(rt, n)?;
@@ -791,6 +797,7 @@ pub(crate) fn note_classic(cx: &Cx, name: &str, n: NodeId) {
             parser_inserted: false,
             worker: false,
             omit: false,
+            audio_worklet: false,
         }
     };
     if options.nonce.is_empty() && !options.include && options.referrer_policy.is_empty() {

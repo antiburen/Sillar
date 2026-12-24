@@ -436,7 +436,7 @@ pub fn response_policies(headers: &[(String, String)]) -> Vec<Policy> {
 pub fn destination_directive(destination: crate::host::Destination) -> (&'static str, &'static [&'static str]) {
     use crate::host::Destination as D;
     match destination {
-        D::Script | D::Module => ("script-src-elem", SCRIPT),
+        D::Script | D::Module | D::AudioWorklet => ("script-src-elem", SCRIPT),
         D::Worker => ("worker-src", WORKER),
         D::Style => ("style-src-elem", STYLE),
         D::Image => ("img-src", IMG),

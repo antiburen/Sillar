@@ -2009,6 +2009,7 @@ pub(crate) fn fetch_request(r: &w::FetchRequest) -> host::FetchRequest {
         url: r.url.clone(),
         destination: match r.destination {
             w::Destination::Script | w::Destination::Module => host::Destination::Script,
+            w::Destination::AudioWorklet => host::Destination::AudioWorklet,
             w::Destination::Worker => host::Destination::Worker,
             w::Destination::Style => host::Destination::Style,
             w::Destination::Image => host::Destination::Image,

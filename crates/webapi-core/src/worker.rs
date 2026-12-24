@@ -1176,6 +1176,8 @@ pub struct Shared {
     pub busy: AtomicBool,
     /// Ya se aviso de mensajes descartados (`AudioWorklet`).
     dropped: AtomicBool,
+    /// Vueltas del bucle de un `AudioWorklet`: quieto el sonido, no da ninguna.
+    pub turns: AtomicUsize,
 }
 impl Shared {
     fn new() -> Shared {
@@ -1187,6 +1189,7 @@ impl Shared {
             media_times: AtomicUsize::new(0),
             busy: AtomicBool::new(true),
             dropped: AtomicBool::new(false),
+            turns: AtomicUsize::new(0),
         }
     }
 
@@ -1718,6 +1721,12 @@ pub fn closing(cx: &Cx) -> bool {
 #[doc(hidden)] // interno de rsm-webapi
 pub fn live_threads(cx: &Cx) -> usize {
     cx.wk.parent.borrow().as_ref().map_or(0, |p| p.budget.live.load(Ordering::SeqCst))
+}
+
+/// Vueltas que han dado los bucles de los worklets de esta ventana.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn worklet_turns(cx: &Cx) -> usize {
+    cx.wk.parent.borrow().as_ref().map_or(0, |p| p.workers.values().map(|h| h.shared.turns.load(Ordering::SeqCst)).sum())
 }
 
 /// Hay mensajes de algun worker sin atender.

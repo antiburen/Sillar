@@ -86,7 +86,7 @@
       });
     }
   }
-  function finish(C, name) {
+  function finish(C, name, expose = true) {
     const p = C.prototype;
     const keys = ownKeys(p);
     for (let i = 0; i < keys.length; i++) {
@@ -99,7 +99,7 @@
     dp(p, tagSym, { value: name, configurable: true });
     // Lo que la pagina ya puso con ese nombre se queda; el accesor perezoso, no.
     const own = gopd(g, name);
-    if (own === undefined || apply(wsHas, lazy, [own.get])) dp(g, name, { value: C, writable: true, configurable: true, enumerable: false });
+    if (expose && (own === undefined || apply(wsHas, lazy, [own.get]))) dp(g, name, { value: C, writable: true, configurable: true, enumerable: false });
   }
 
   // ---- AudioParam ----
@@ -1674,8 +1674,9 @@
     [OfflineAudioContext, 'OfflineAudioContext'], [OfflineAudioCompletionEvent, 'OfflineAudioCompletionEvent'],
     [AudioProcessingEvent, 'AudioProcessingEvent'],
   ];
-  for (let i = 0; i < classes.length; i++) finish(classes[i][0], classes[i][1]);
-  // `audioWorklet` es solo de contextos seguros.
-  if (!N.wsecure()) delete BaseAudioContext.prototype.audioWorklet;
+  // `audioWorklet`, `AudioWorklet` y `AudioWorkletNode` son solo de contextos seguros.
+  const secure = N.wsecure();
+  for (let i = 0; i < classes.length; i++) finish(classes[i][0], classes[i][1], secure || (classes[i][0] !== AudioWorklet && classes[i][0] !== AudioWorkletNode));
+  if (!secure) delete BaseAudioContext.prototype.audioWorklet;
   return Stream.play;
 })
