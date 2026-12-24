@@ -36,6 +36,7 @@ pub const ENV: &str = "RSM_GPU";
 /// de lanzarlo muere al nacer, como si el sistema no pudiera cargarlo), `vaciado-mudo` (no contesta a los
 /// vaciados de video pero si al latido: deja a un reproductor esperando para siempre),
 /// `colgado-al-vaciar` (deja de contestar a todo, latido incluido, al recibir un vaciado de video),
+/// `presenta-tarde` (tarda 900 ms en cada presentacion que no sea de la superficie entera),
 /// `lento` (trabaja 20 s antes de
 /// saludar), `dormido` (duerme 60 s antes de saludar) y `vueltas` (trabaja sin parar y nunca saluda).
 pub const ENV_TEST: &str = "RSM_GPU_PRUEBA";
@@ -195,6 +196,7 @@ fn child_main(test: Option<String>) -> ! {
         Some("sin-superficies") => Mode::NoSurfaces,
         Some("vaciado-mudo") => Mode::DrainMute,
         Some("colgado-al-vaciar") => Mode::DrainHang,
+        Some("presenta-tarde") => Mode::LatePresent,
         _ => Mode::Normal,
     };
     let mut gpu = Gpu {
@@ -267,6 +269,8 @@ enum Mode {
     DrainMute,
     /// Al recibir un vaciado de video pasa a [`Mode::Hung`].
     DrainHang,
+    /// Confirma las presentaciones de zonas despues de lo que el navegador espera.
+    LatePresent,
     /// No contesta a nada (como colgado): el latido del navegador lo expulsa.
     Hung,
 }
@@ -338,6 +342,9 @@ impl Gpu {
                 if self.mode == Mode::Lose {
                     // Prueba: como si el controlador se hubiera reiniciado.
                     return vec![FromGpu::DeviceLost { reason: "dispositivo perdido (prueba)".into() }];
+                }
+                if self.mode == Mode::LatePresent && !full {
+                    std::thread::sleep(Duration::from_millis(900));
                 }
                 let _ = self.present(surface, width, height, full, &damage, &videos, &gl);
                 vec![FromGpu::Presented { surface, seq }]

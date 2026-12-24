@@ -364,6 +364,56 @@ salir
     assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
 }
 
+/// Con el proceso de GPU confirmando tarde, lo que se pinta mientras tanto se sube al confirmar: lo
+/// presentado es lo mismo que pintandolo todo. Poco (el raton entra, sale y vuelve a un cuadro) y
+/// tanto que ya no se lleva la cuenta: quince cajas animadas, mas de 64 rectangulos, despues de un
+/// cambio que no se repite (el de la caja `b`).
+#[test]
+fn what_is_painted_while_a_present_is_late_reaches_the_screen() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let Some(_) = hardware() else {
+        omitida("sin GPU de hardware");
+        return;
+    };
+    let hover = format!("{TWO_COLOURS}</div><style>div:hover{{background:%230f0 !important}}</style>");
+    // Acaba sobre el cuadro: distinto de lo que habia al presentar lo que se retrasa.
+    let moves = "mover 100 200
+esperar 60
+mover 600 500
+esperar 60
+mover 100 200";
+    let mut boxes = String::from("data:text/html,<body style='margin:0;background:%23258'>");
+    for i in 0..15 {
+        let (x, y) = (20 + i % 5 * 150, 20 + i / 5 * 90);
+        boxes += &format!("<i style='position:absolute;left:{x}px;top:{y}px;width:30px;height:30px;background:%23c62'></i>");
+    }
+    boxes += "<b style='position:absolute;left:20px;top:320px;width:30px;height:30px;background:%23c62'></b><style>html:hover i{animation:c .7s steps(40) forwards}html:hover b{animation:c .01s .1s forwards}@keyframes c{to{background:%230f0}}</style>";
+    for (tag, page, moves) in [("tarde-poco", hover, moves), ("tarde-mucho", boxes, "mover 300 300")] {
+        let script = format!(
+            "esperar_gpu
+esperar_carga
+esperar_pixeles gpu
+esperar 1000
+{moves}
+esperar 3000
+capturar_tal_cual a-trozos.png
+gpu gpu.txt
+capturar entera.png
+salir
+"
+        );
+        let o = run_app_with(tag, &script, Some("presenta-tarde"), None, false, |o| o.urls = vec![page]);
+        assert_not_hung(&o);
+        let r = o.reports();
+        // La presentacion tardo mas de lo que se espera, y la ventana siguio por GPU.
+        let waited = r[0].lines().find_map(|l| l.strip_prefix("espera_gpu_max ")?.parse::<u64>().ok()).unwrap_or(0);
+        assert!(waited >= 300 && window_pixels(&r[0]).1 > 0, "{}", r[0]);
+        assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
+    }
+}
+
 #[test]
 fn presents_by_gpu_and_falls_back_on_crash() {
     if sandbox::is_sandboxed_child() {
