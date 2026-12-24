@@ -496,7 +496,7 @@ pub(crate) const HTML_CLASSES: &[ClassDef] = &[
 ];
 
 /// "rules for parsing integers".
-pub(crate) fn parse_int(s: &str) -> Option<i64> {
+pub fn parse_int(s: &str) -> Option<i64> {
     let s = s.trim_start_matches(['\t', '\n', '\u{c}', '\r', ' ']);
     let (neg, rest) = match s.as_bytes().first() {
         Some(b'-') => (true, &s[1..]),
@@ -517,7 +517,7 @@ pub(crate) fn parse_int(s: &str) -> Option<i64> {
     Some(if neg { -v } else { v })
 }
 /// "rules for parsing floating-point number values".
-pub(crate) fn parse_float(s: &str) -> Option<f64> {
+pub fn parse_float(s: &str) -> Option<f64> {
     let s = s.trim_start_matches(['\t', '\n', '\u{c}', '\r', ' ']);
     let end = s
         .char_indices()
@@ -762,7 +762,7 @@ fn hyperlink(mut c: Cls) -> Cls {
 // ---- HTMLElement ----
 
 /// Elementos enfocables por defecto (tabIndex 0).
-pub(crate) fn default_focusable(d: &Document, n: NodeId) -> bool {
+pub fn default_focusable(d: &Document, n: NodeId) -> bool {
     let Some(e) = d.element(n) else { return false };
     if e.namespace != Namespace::Html {
         return e.namespace == Namespace::Svg && *e.name.as_str() == *"a" && e.attributes.iter().any(|a| *a.name.as_str() == *"href");
@@ -933,7 +933,7 @@ pub(crate) fn set_inner_text(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> H
 }
 
 fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
-    let mut c = crate::popover::element_members(Cls::new(cx, "HTMLElement").parent(reg.get("Element")));
+    let mut c = (crate::areas::areas().forms.popover_members)(Cls::new(cx, "HTMLElement").parent(reg.get("Element")));
     for (p, r) in [
         ("title", R::S("title")),
         ("lang", R::S("lang")),
@@ -1082,7 +1082,7 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
             },
         )
         .getter("dataset", crate::attrs::dataset_get)
-        .method("click", 0, crate::forms::click_method)
+        .method("click", 0, crate::areas::areas().forms.click)
         .method("focus", 0, crate::focus::focus_method)
         .method("blur", 0, crate::focus::blur_method);
     c = (crate::areas::areas().style_mixin)(c);
@@ -1091,7 +1091,7 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
 }
 
 /// El elemento es editable (`contenteditable` heredado o `designMode`).
-pub(crate) fn is_editable(d: &Document, n: NodeId) -> bool {
+pub fn is_editable(d: &Document, n: NodeId) -> bool {
     let mut cur = Some(n);
     while let Some(x) = cur {
         if let Some(v) = get_attr(d, x, "contenteditable") {
@@ -1475,15 +1475,17 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
                 UNDEF
             },
         ),
-        "HTMLImageElement" => crate::forms::image_extras(c),
+        "HTMLImageElement" => (crate::areas::areas().forms.image_members)(c),
         "HTMLLinkElement" | "HTMLStyleElement" => (crate::areas::areas().sheet_owner_mixin)(c),
         "HTMLScriptElement" => crate::scripts::script_mixin(c),
-        "HTMLDialogElement" | "HTMLDetailsElement" => crate::forms::dialog_details_extras(name, c),
-        "HTMLButtonElement" => crate::popover::invoker_members(crate::forms::form_extras(name, c)),
-        "HTMLInputElement" => (crate::areas::areas().files_input)(crate::popover::invoker_members(crate::forms::form_extras(name, c))),
+        "HTMLDialogElement" | "HTMLDetailsElement" => (crate::areas::areas().forms.dialog_members)(name, c),
+        "HTMLButtonElement" => (crate::areas::areas().forms.invoker_members)((crate::areas::areas().forms.control_members)(name, c)),
+        "HTMLInputElement" => {
+            (crate::areas::areas().files_input)((crate::areas::areas().forms.invoker_members)((crate::areas::areas().forms.control_members)(name, c)))
+        }
         _ => {
             let _ = cx;
-            crate::forms::form_extras(name, c)
+            (crate::areas::areas().forms.control_members)(name, c)
         }
     }
 }

@@ -232,7 +232,7 @@ pub fn with_items<R>(cx: &Cx, data: u64, f: impl FnOnce(&Document, &[NodeId]) ->
 }
 
 /// Elementos actuales de una coleccion o lista.
-pub(crate) fn items(cx: &Cx, rt: &Runtime, v: Value) -> Option<Vec<NodeId>> {
+pub fn items(cx: &Cx, rt: &Runtime, v: Value) -> Option<Vec<NodeId>> {
     let d = cx.obj_data(rt, v)?;
     with_items(cx, d, |_, it| it.to_vec())
 }
@@ -264,10 +264,10 @@ pub fn item(cx: &Cx, data: u64, i: u32) -> Option<NodeId> {
 }
 
 /// Longitud y elemento `i` de una coleccion creada con [`cached_collection`].
-pub(crate) fn len_of(cx: &Cx, rt: &Runtime, v: Value) -> u32 {
+pub fn len_of(cx: &Cx, rt: &Runtime, v: Value) -> u32 {
     cx.obj_data(rt, v).map_or(0, |d| length(cx, d))
 }
-pub(crate) fn item_of(cx: &Cx, rt: &Runtime, v: Value, i: u32) -> Option<NodeId> {
+pub fn item_of(cx: &Cx, rt: &Runtime, v: Value, i: u32) -> Option<NodeId> {
     cx.obj_data(rt, v).and_then(|d| item(cx, d, i))
 }
 
@@ -338,7 +338,7 @@ pub(crate) fn static_list(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) -> Res<Va
     static_list_pinned(cx, rt, nodes, None)
 }
 /// `NodeList` viva sobre `owner`, que la conserva.
-pub(crate) fn live_list(cx: &Cx, rt: &mut Runtime, owner: NodeId, kind: CollKind) -> Res<Value> {
+pub fn live_list(cx: &Cx, rt: &mut Runtime, owner: NodeId, kind: CollKind) -> Res<Value> {
     let c = cx.c().get("NodeList");
     let v = cx.new_obj(rt, c, ObjData::Collection(CollData::new(owner, kind)))?;
     let w = cx.wrap(rt, owner)?;
@@ -378,7 +378,7 @@ pub(crate) fn all_collection(cx: &Cx, rt: &mut Runtime, doc: NodeId) -> HostResu
 }
 
 /// Coleccion cacheada en una ranura del nodo raiz (misma identidad en cada acceso).
-pub(crate) fn cached_collection(cx: &Cx, rt: &mut Runtime, root: NodeId, key: &str, kind: CollKind) -> HostResult {
+pub fn cached_collection(cx: &Cx, rt: &mut Runtime, root: NodeId, key: &str, kind: CollKind) -> HostResult {
     let w = cx.wrap(rt, root)?;
     let v = cx.slot_get(rt, w, key)?;
     if v.is_object() {
@@ -493,7 +493,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                     })
                 };
                 if let Some(n) = target {
-                    crate::forms::set_checked(cx, rt, n, true)?;
+                    (crate::areas::areas().forms.set_checked)(cx, rt, n, true)?;
                 }
                 crate::cx::UNDEF
             },
@@ -507,12 +507,12 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 let d = this_data(cx, rt, call)?;
                 Ok(Value::number(length(cx, d) as f64))
             },
-            crate::forms::options_set_length,
+            crate::areas::areas().forms.set_length,
         )
-        .accessor("selectedIndex", crate::forms::options_selected_index_get, crate::forms::options_selected_index_set)
-        .method("add", 2, crate::forms::options_add)
-        .method("remove", 1, crate::forms::options_remove)
-        .indexed_setter(crate::forms::options_index_set)
+        .accessor("selectedIndex", crate::areas::areas().forms.selected_index, crate::areas::areas().forms.set_selected_index)
+        .method("add", 2, crate::areas::areas().forms.add_option)
+        .method("remove", 1, crate::areas::areas().forms.remove_option)
+        .indexed_setter(crate::areas::areas().forms.set_option)
         .indexed(
             |cx, rt, d, i| match item(cx, d, i) {
                 Some(n) => cx.wrap(rt, n).map(Some),

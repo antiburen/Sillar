@@ -63,6 +63,7 @@ rsm-webapi-crypto = { path = "crates/webapi-crypto" }
 rsm-webapi-cssom = { path = "crates/webapi-cssom" }
 rsm-webapi-svg = { path = "crates/webapi-svg" }
 rsm-webapi-frames = { path = "crates/webapi-frames" }
+rsm-webapi-forms = { path = "crates/webapi-forms" }
 rsm-webapi-fullscreen = { path = "crates/webapi-fullscreen" }
 rsm-webapi-files = { path = "crates/webapi-files" }
 rsm-files = { path = "crates/files" }

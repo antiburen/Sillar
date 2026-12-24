@@ -926,7 +926,7 @@ fn this_signal(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 
 // ---- img.decode ----
 
-pub(crate) fn image_decode(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+pub fn image_decode(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let p = rt.create_promise();
     if crate::forms::image_source(&cx.doc(), n) {

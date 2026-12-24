@@ -29,7 +29,7 @@ pub struct BlobData {
 
 impl BlobData {
     /// Lo que envia un campo de archivo sin nada elegido.
-    pub(crate) fn no_file() -> BlobData {
+    pub fn no_file() -> BlobData {
         BlobData { bytes: BlobBytes::default(), ty: "application/octet-stream".into(), file: Some((String::new(), 0.0)), path: None }
     }
 }
@@ -494,7 +494,7 @@ fn fd_argument(cx: &Cx, rt: &mut Runtime, call: &CallInfo, method: &str) -> Res<
     fd_value(cx, rt, call.arg(1), call.arg(2))
 }
 /// Un `FormData` con la lista de entradas de un formulario, para `formdata`.
-pub(crate) fn new_form_data(cx: &Cx, rt: &mut Runtime, list: Vec<(String, crate::forms::Entry)>) -> HostResult {
+pub fn new_form_data(cx: &Cx, rt: &mut Runtime, list: Vec<(String, crate::forms::Entry)>) -> HostResult {
     let c = cx.c().get("FormData");
     cx.new_obj(rt, c, ObjData::FormData(Box::new(FormDataData { entries: fd_entries(list) })))
 }
@@ -1049,7 +1049,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                     return Err(cx.type_error(rt, "Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'."));
                 };
                 let sub = if call.arg(1).is_nullish() { None } else { theirs.node_of(rt, call.arg(1)) };
-                let Some(list) = theirs.enter(rt, |cx, rt| crate::forms::construct_entries(cx, rt, f, sub, "UTF-8"))? else {
+                let Some(list) = theirs.enter(rt, |cx, rt| (crate::areas::areas().forms.entries)(cx, rt, f, sub, "UTF-8"))? else {
                     return Err(dom_err(cx, rt, "InvalidStateError", "Failed to construct 'FormData': The form is constructing entry list."));
                 };
                 entries = fd_entries(list);

@@ -25,7 +25,7 @@ pub(crate) fn is_doctype(doc: &Document, n: NodeId) -> bool {
 pub(crate) fn is_chardata(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Text(_) | NodeData::Comment(_) | NodeData::ProcessingInstruction { .. }))
 }
-pub(crate) fn parent(doc: &Document, n: NodeId) -> Option<NodeId> {
+pub fn parent(doc: &Document, n: NodeId) -> Option<NodeId> {
     doc.get(n).and_then(|x| x.parent())
 }
 pub(crate) fn index_of(doc: &Document, n: NodeId) -> u32 {
@@ -50,14 +50,14 @@ pub(crate) fn node_length(doc: &Document, n: NodeId) -> u32 {
         None => 0,
     }
 }
-pub(crate) fn utf16_len(s: &str) -> u32 {
+pub fn utf16_len(s: &str) -> u32 {
     s.chars().map(|c| c.len_utf16() as u32).sum()
 }
 pub fn is_inclusive_ancestor(doc: &Document, a: NodeId, n: NodeId) -> bool {
     a == n || doc.ancestors(n).any(|x| x == a)
 }
 /// Raiz del arbol (sin atravesar plantillas).
-pub(crate) fn root_of(doc: &Document, n: NodeId) -> NodeId {
+pub fn root_of(doc: &Document, n: NodeId) -> NodeId {
     doc.ancestors(n).last().unwrap_or(n)
 }
 pub(crate) fn is_connected(doc: &Document, n: NodeId) -> bool {
@@ -216,7 +216,7 @@ fn parent_of_checked(d: &Document, c: NodeId) -> Option<NodeId> {
 }
 
 /// "pre-insert": valida, ajusta el hijo de referencia e inserta.
-pub(crate) fn pre_insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>) -> Res<()> {
+pub fn pre_insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>) -> Res<()> {
     check_pre_insert(cx, rt, node, parent, child)?;
     let child = if child == Some(node) { cx.doc().get(node).and_then(|n| n.next_sibling()) } else { child };
     adopt(cx, rt, node, parent)?;
@@ -354,7 +354,7 @@ pub fn append(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId) -> Res<()
 }
 
 /// "remove".
-pub(crate) fn remove(cx: &Cx, rt: &mut Runtime, node: NodeId, suppress: bool) -> Res<()> {
+pub fn remove(cx: &Cx, rt: &mut Runtime, node: NodeId, suppress: bool) -> Res<()> {
     let (par, prev, next) = {
         let d = cx.doc();
         let Some(n) = d.get(node) else { return Ok(()) };
@@ -371,7 +371,7 @@ pub(crate) fn remove(cx: &Cx, rt: &mut Runtime, node: NodeId, suppress: bool) ->
     cx.doc_mut().detach(node);
     if was_connected {
         (crate::areas::areas().fullscreen_after_remove)(cx);
-        crate::pointerlock::after_remove(cx);
+        (crate::areas::areas().pointer_lock.after_remove)(cx);
     }
     {
         let main_root = cx.doc().root();
@@ -472,7 +472,7 @@ pub(crate) fn check_replace(cx: &Cx, rt: &mut Runtime, child: NodeId, node: Node
     }
 }
 
-pub(crate) fn replace(cx: &Cx, rt: &mut Runtime, child: NodeId, node: NodeId, parent: NodeId) -> Res<()> {
+pub fn replace(cx: &Cx, rt: &mut Runtime, child: NodeId, node: NodeId, parent: NodeId) -> Res<()> {
     check_replace(cx, rt, child, node, parent)?;
     let mut reference = cx.doc().get(child).and_then(|x| x.next_sibling());
     if reference == Some(node) {
@@ -595,7 +595,7 @@ fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Opt
 pub fn get_attr(doc: &Document, el: NodeId, name: &str) -> Option<String> {
     doc.element(el)?.attributes.iter().find(|a| a.namespace.is_none() && a.name == *name).map(|a| a.value.to_string())
 }
-pub(crate) fn has_attr(doc: &Document, el: NodeId, name: &str) -> bool {
+pub fn has_attr(doc: &Document, el: NodeId, name: &str) -> bool {
     doc.element(el).is_some_and(|e| e.attributes.iter().any(|a| a.namespace.is_none() && a.name == *name))
 }
 
@@ -658,7 +658,7 @@ pub fn clear_document(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     replace_all(cx, rt, None, root)
 }
 
-pub(crate) fn string_replace_all(cx: &Cx, rt: &mut Runtime, parent: NodeId, text: &str) -> Res<()> {
+pub fn string_replace_all(cx: &Cx, rt: &mut Runtime, parent: NodeId, text: &str) -> Res<()> {
     let node = if text.is_empty() {
         None
     } else {
@@ -669,7 +669,7 @@ pub(crate) fn string_replace_all(cx: &Cx, rt: &mut Runtime, parent: NodeId, text
 }
 
 /// Texto de los hijos `Text` directos.
-pub(crate) fn child_text(doc: &Document, n: NodeId) -> String {
+pub fn child_text(doc: &Document, n: NodeId) -> String {
     let mut out = String::new();
     for c in doc.children(n) {
         if let Some(t) = doc.get(c).and_then(|x| x.as_text()) {

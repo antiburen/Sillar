@@ -641,7 +641,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     let c = crate::node::parent_node_mixin(c);
     let c = crate::node::child_node_mixin(c, true);
     let c = (crate::areas::areas().fullscreen_element)(c);
-    let c = crate::pointerlock::element_extras(c);
+    let c = (crate::areas::areas().pointer_lock.element)(c);
     let c = (crate::areas::areas().dom_element)(c);
     c.node(rt, reg);
     Ok(())

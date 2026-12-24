@@ -86,6 +86,11 @@ the core barely names move up above it.
 5. `rsm-webapi-fullscreen` (about 500): the Fullscreen API. The state of the document stays in the core, which style
    matching reads.
 
+**Later (done, move only):** `rsm-webapi-forms` (about 2 900): forms and popover. The core keeps the state of the
+controls, the pure queries over the document (form owner, selected options, disabled controls) and the `multipart`
+body, and calls the rest through `areas.rs` (`Forms`). Pointer Lock went to `rsm-webapi-fullscreen` the same way
+(`PointerLock`).
+
 **Later (done, move only):** `rsm-webapi-net` (about 2 100): `fetch`, `Request`, `Response`, `Headers`,
 `XMLHttpRequest` and `sendBeacon`. The object data, the requests in flight and the reading of `data:` and `blob:`
 stay in the core (`net.rs`); the core and `rsm-webapi-cache` call it through the hooks.

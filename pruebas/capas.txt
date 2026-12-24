@@ -81,7 +81,7 @@ crate rsm-compose    4  rsm-css rsm-gfx rsm-layout rsm-text
 crate rsm-anim       4  rsm-css rsm-dom rsm-webapi-host dev:rsm-html
 crate rsm-svg        4  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout
 crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings rsm-formvalue dev:rsm-html
-crate rsm-webapi-core 4 rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-idb rsm-crypto rsm-shmem rsm-webapi-host rsm-strings rsm-sys rsm-formvalue
+crate rsm-webapi-core 4 rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-idb rsm-crypto rsm-shmem rsm-webapi-host rsm-sys
 
 # Capa 5: areas de la API web que el nucleo llama por enganches.
 crate rsm-webapi-webgl 5 rsm-dom rsm-js rsm-webgl rsm-webapi-host rsm-webapi-core
@@ -108,6 +108,7 @@ crate rsm-webapi-dom 5 rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-w
 crate rsm-webapi-frames 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fsaccess 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fullscreen 5 rsm-dom rsm-js rsm-webapi-core
+crate rsm-webapi-forms 5 rsm-dom rsm-css rsm-html rsm-js rsm-url rsm-strings rsm-formvalue rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-files 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
 
 # Capa 6: fachada de la API web.
@@ -115,7 +116,7 @@ crate rsm-webapi-ws 5 rsm-js rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-net 5 rsm-url rsm-html rsm-js rsm-webapi-host rsm-webapi-core
 # El almacen de las imagenes de una pagina: encima de rsm-svg y debajo del motor.
 crate rsm-pictures   5  rsm-gfx rsm-image rsm-svg rsm-text
-crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess
+crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess rsm-webapi-forms
 
 # Capa 7: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
@@ -164,11 +165,12 @@ lineas-modulo   6000
 # de menos de 6 000 (docs/estado/pdf.md). Si hiciera falta mas, se pide como excepcion.
 
 # Excepciones: `excepcion <crate[/modulo]> <limite> <caduca AAAA-MM-DD> <motivo>`. Al caducar, error.
-excepcion rsm-webapi-core      34500  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md)
+excepcion rsm-webapi-core      31950  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md)
 excepcion rsm-js               40000  2027-06-30  division propuesta en docs/CRATE-SPLIT.md
 excepcion rsm-js/builtins       9500  2027-06-30  partir por familias de builtins al dividir rsm-js
 excepcion rsm-webgl/glsl        8000  2027-06-30  compilador GLSL propio; candidato a crate aparte
 excepcion rsm-parked            1400  2027-06-30  crate nuevo y pequeno: su tamano al separarlo mas un 10 %
 excepcion rsm-files              755  2027-06-30  crate pequeno: con la lectura para enviar desde disco, su tamano mas un 10 %
 excepcion rsm-webapi-files       235  2027-06-30  crate nuevo y pequeno: su tamano al crearlo mas un 10 %
+excepcion rsm-webapi-forms    3080  2027-06-30  crate nuevo: su tamano al separarlo del nucleo mas un 5 %
 excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %

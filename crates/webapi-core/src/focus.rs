@@ -133,7 +133,7 @@ fn focus_target(cx: &Cx, n: NodeId) -> Option<NodeId> {
 }
 
 /// Lleva el foco a `n`, o a quien delega, si algo lo admite. Devuelve quien.
-pub(crate) fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
+pub fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
     let Some(target) = focus_target(cx, n) else { return Ok(None) };
     set_focus(cx, rt, Some(target), false)?;
     Ok(Some(target))

@@ -441,7 +441,7 @@ impl Cx {
     pub fn with_host<R>(&self, f: impl FnOnce(&mut dyn Host, &Document) -> R) -> R {
         // Quien mira el estilo o la geometria ve los controles como los dejaron los scripts.
         if self.unsynced.try_borrow().is_ok_and(|u| !u.is_empty()) {
-            crate::forms::sync_controls(self);
+            (crate::areas::areas().forms.sync_controls)(self);
         }
         let d = self.doc.borrow();
         let mut h = self.host.borrow_mut();

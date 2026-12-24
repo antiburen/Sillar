@@ -11,6 +11,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+pub mod pointerlock;
+
 use rsm_dom::{Document, NodeId};
 use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
@@ -127,7 +129,7 @@ fn enter(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     if cx.page.borrow().fullscreen.stack.last() == Some(&n) {
         return Ok(());
     }
-    rsm_webapi_core::popover::hide_for_fullscreen(cx, rt, n)?;
+    (rsm_webapi_core::areas::areas().forms.hide_for_fullscreen)(cx, rt, n)?;
     // Un oyente de `beforetoggle` pudo sacarlo del documento: no entra, y la ventana vuelve.
     if !cx.doc().is_connected(n) {
         push_event(cx, false, n);

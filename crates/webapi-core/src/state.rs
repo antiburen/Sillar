@@ -54,7 +54,7 @@ pub fn element_state(cx: &Cx, node: NodeId) -> StateFlags {
         f |= StateFlags::FULLSCREEN.0 | StateFlags::MODAL.0;
     }
     if let (Ok(d), Ok(s)) = (cx.doc.try_borrow(), cx.s.try_borrow()) {
-        f |= crate::forms::state_flags(cx, d.get(), &s, node);
+        f |= (crate::areas::areas().forms.state_flags)(cx, d.get(), &s, node);
         if !d.get().is_defined(node) {
             f |= StateFlags::UNDEFINED.0;
         }

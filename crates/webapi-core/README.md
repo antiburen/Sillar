@@ -1,13 +1,13 @@
 # rsm-webapi-core
 
 Core of the web API for scripts: DOM and Shadow DOM, custom elements, events and event loop,
-CSSOM, forms, fetch, XHR, streams, storage, canvas surfaces, workers,
+CSSOM, form queries, fetch, XHR, streams, storage, canvas surfaces, workers,
 messaging and the installation of a window's global object (`global.rs`). Split out of `rsm-webapi`
 (docs/CRATE-SPLIT.md); embedders keep using the `rsm-webapi` facade.
 
 ## Allowed dependencies
 `rsm-url`, `rsm-dom`, `rsm-html`, `rsm-css`, `rsm-js`, `rsm-idb`, `rsm-crypto`, `rsm-shmem`, `rsm-webapi-host`,
-`rsm-strings` (validation messages in the interface language).
+`rsm-sys`.
 
 ## Public interface
 Re-exported by `rsm-webapi`. Whatever is marked `#[doc(hidden)]` is internal to rsm-webapi (used by the areas and the

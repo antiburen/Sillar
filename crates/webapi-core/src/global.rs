@@ -602,7 +602,7 @@ fn setup_global(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let hooks = cx.misc(rt, "setCloneHooks");
     rt.call_raw(hooks, Value::UNDEFINED, &[dce, is_host, det, copy, nodet, track, exc, class])?;
     // Constructores con nombre propio.
-    crate::forms::install_named_constructors(cx, rt)?;
+    (crate::areas::areas().forms.install)(cx, rt)?;
     (crate::areas::areas().svg_install)(cx, rt)?;
     Ok(())
 }

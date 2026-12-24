@@ -1,6 +1,6 @@
 [package]
 name = "rsm-webapi-fullscreen"
-description = "Fullscreen API para los scripts"
+description = "Fullscreen API y Pointer Lock para los scripts"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

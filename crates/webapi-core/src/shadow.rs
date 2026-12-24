@@ -469,7 +469,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         )
         .getter("pointerLockElement", |cx, rt, c| {
             let r = this_root(cx, rt, c)?;
-            crate::pointerlock::shadow_element(cx, rt, r)
+            (crate::areas::areas().pointer_lock.shadow_element)(cx, rt, r)
         })
         .getter("activeElement", |cx, rt, c| {
             let r = this_root(cx, rt, c)?;

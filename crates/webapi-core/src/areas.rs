@@ -5,9 +5,9 @@
 //! accesible desde JavaScript.
 
 use crate::bind::{Cls, Reg};
-use crate::cx::{Cx, Res};
+use crate::cx::{Cx, Res, State};
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
+use rsm_dom::{Document, NodeId};
 use rsm_idb::tlv::{Item, Stream};
 use rsm_js::Rooted;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
@@ -20,6 +20,91 @@ use std::sync::{Arc, OnceLock};
 /// Registro de clases de un area, en el punto del registro general donde estaba.
 pub(crate) type Register = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<()>;
 
+/// Enganches de formularios y popover (`rsm-webapi-forms`).
+#[derive(Clone, Copy)]
+#[doc(hidden)] // interno de rsm-webapi
+pub struct Forms {
+    /// Sus clases y los constructores con nombre (`Option`, `Image`, `Audio`).
+    pub register: Register,
+    pub install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
+    /// Lo que anaden a los elementos: popover a `HTMLElement` y a los botones que lo abren,
+    /// `click()`, `img`, `dialog` y `details`, y los controles.
+    pub popover_members: fn(Cls) -> Cls,
+    pub click: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    pub image_members: fn(Cls) -> Cls,
+    pub dialog_members: fn(&str, Cls) -> Cls,
+    pub invoker_members: fn(Cls) -> Cls,
+    pub control_members: fn(&str, Cls) -> Cls,
+    /// `RadioNodeList.value` y lo que escribe en `HTMLOptionsCollection`.
+    pub set_checked: fn(&Cx, &mut Runtime, NodeId, bool) -> Res<()>,
+    pub set_length: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    pub selected_index: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    pub set_selected_index: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    pub add_option: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    pub remove_option: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    pub set_option: fn(&Cx, &mut Runtime, u64, u32, Value) -> Result<bool, Value>,
+    /// La lista de entradas de un envio, con su evento `formdata`; y sus pares como texto.
+    pub entries: fn(&Cx, &mut Runtime, NodeId, Option<NodeId>, &str) -> Res<Option<Vec<(String, crate::forms::Entry)>>>,
+    pub entry_texts: fn(&Cx, NodeId, Option<NodeId>) -> Vec<(String, String)>,
+    /// Pone al dia lo que el motor sabe de los controles que un script cambio.
+    pub sync_controls: fn(&Cx),
+    /// El estado de un control para los selectores (`:checked`, `:invalid`...).
+    pub state_flags: fn(&Cx, &Document, &State, NodeId) -> u32,
+    /// La activacion de un `click` del usuario; el cierre ligero y por Escape de popovers.
+    pub dispatch_click: fn(&Cx, &mut Runtime, NodeId, Value, Value, u64) -> Res<bool>,
+    pub light_dismiss: fn(&Cx, &mut Runtime, Option<NodeId>) -> Res<()>,
+    pub close_request: fn(&Cx, &mut Runtime) -> Res<bool>,
+    /// Popover: al quitar nodos, al cambiar su atributo y antes de la pantalla completa.
+    pub popover_removed: fn(&Cx, &mut Runtime) -> Res<()>,
+    pub popover_attribute: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+    pub hide_for_fullscreen: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+}
+
+impl Forms {
+    const NONE: Forms = Forms {
+        register: |_, _, _| Ok(()),
+        install: |_, _| Ok(()),
+        popover_members: |c| c,
+        click: |_, _, _| Ok(Value::UNDEFINED),
+        image_members: |c| c,
+        dialog_members: |_, c| c,
+        invoker_members: |c| c,
+        control_members: |_, c| c,
+        set_checked: |_, _, _, _| Ok(()),
+        set_length: |_, _, _| Ok(Value::UNDEFINED),
+        selected_index: |_, _, _| Ok(Value::UNDEFINED),
+        set_selected_index: |_, _, _| Ok(Value::UNDEFINED),
+        add_option: |_, _, _| Ok(Value::UNDEFINED),
+        remove_option: |_, _, _| Ok(Value::UNDEFINED),
+        set_option: |_, _, _, _, _| Ok(false),
+        entries: |_, _, _, _, _| Ok(None),
+        entry_texts: |_, _, _| Vec::new(),
+        sync_controls: |_| {},
+        state_flags: |_, _, _, _| 0,
+        dispatch_click: |_, _, _, _, _, _| Ok(true),
+        light_dismiss: |_, _, _| Ok(()),
+        close_request: |_, _| Ok(false),
+        popover_removed: |_, _| Ok(()),
+        popover_attribute: |_, _, _| Ok(()),
+        hide_for_fullscreen: |_, _, _| Ok(()),
+    };
+}
+
+/// Enganches de Pointer Lock (`rsm-webapi-fullscreen`): los metodos de `Element` y `Document`, lo
+/// que sale del documento y `ShadowRoot.pointerLockElement`.
+#[derive(Clone, Copy)]
+#[doc(hidden)] // interno de rsm-webapi
+pub struct PointerLock {
+    pub element: fn(Cls) -> Cls,
+    pub document: fn(Cls) -> Cls,
+    pub after_remove: fn(&Cx),
+    pub shadow_element: fn(&Cx, &mut Runtime, NodeId) -> HostResult,
+}
+
+impl PointerLock {
+    const NONE: PointerLock = PointerLock { element: |c| c, document: |c| c, after_remove: |_| {}, shadow_element: |_, _, _| Ok(Value::NULL) };
+}
+
 /// Tabla de enganches del nucleo hacia las areas.
 ///
 /// Contrato de los enganches que reciben un `&ObjData` (`is_media_source`, `cites_node`): se
@@ -28,6 +113,8 @@ pub(crate) type Register = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<()>;
 #[derive(Clone, Copy)]
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Areas {
+    pub forms: Forms,
+    pub pointer_lock: PointerLock,
     pub media_register: Register,
     pub mse_register: Register,
     pub webgl_register: Register,
@@ -277,6 +364,8 @@ pub fn areas() -> &'static Areas {
 }
 
 static SIN_AREAS: Areas = Areas {
+    forms: Forms::NONE,
+    pointer_lock: PointerLock::NONE,
     media_register: |_, _, _| Ok(()),
     mse_register: |_, _, _| Ok(()),
     webgl_register: |_, _, _| Ok(()),

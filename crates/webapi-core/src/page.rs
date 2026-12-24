@@ -249,7 +249,7 @@ pub fn base_url(cx: &Cx) -> Url {
 
 /// Codificacion del documento: la que decidio el parser (se guarda para cuando termine) o, si aun
 /// no ha decidido, la de la cabecera.
-pub(crate) fn doc_encoding(cx: &Cx) -> Encoding {
+pub fn doc_encoding(cx: &Cx) -> Encoding {
     let decided = cx.doc.try_borrow().ok().and_then(|d| match &*d {
         crate::cx::DocSlot::Parsing(p) => p.encoding(),
         crate::cx::DocSlot::Owned(_) => None,

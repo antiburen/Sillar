@@ -3,8 +3,8 @@
 
 use crate::cx::{Cx, DocSlot};
 use crate::editing::UserEdit;
-use crate::forms::ControlState;
 use crate::global::WindowOptions;
+use crate::host::ControlState;
 use crate::host::{BlankLoad, ClipboardData, ClipboardOutcome, Host};
 use rsm_dom::{Document, NodeId};
 use rsm_html::Parser;
@@ -1250,7 +1250,7 @@ impl Window {
     /// `submit`, `formdata` y lo que los scripts hayan puesto.
     pub fn submit_implicitly(&mut self, form: NodeId, submitter: Option<NodeId>) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_core::forms::implicit_submission(cx, rt, form, submitter);
+            let _ = rsm_webapi_forms::implicit_submission(cx, rt, form, submitter);
         });
     }
     /// El usuario sigue un enlace o envia un formulario a otro documento en esta ventana.
@@ -1531,7 +1531,7 @@ impl Window {
     /// Respuesta del navegador a la peticion `id` de bloquear el puntero (`result` es el
     /// `PointerLockResult` del protocolo) o, con `id` cero, lo solto.
     pub fn pointer_lock_reply(&mut self, id: u32, result: u8) {
-        self.run(move |cx, _| crate::pointerlock::reply(cx, id, result));
+        self.run(move |cx, _| rsm_webapi_fullscreen::pointerlock::reply(cx, id, result));
     }
 
     /// El elemento del marco `node` entra o sale de pantalla completa porque su documento lo
@@ -1736,24 +1736,24 @@ impl Window {
     pub fn set_control_value(&mut self, node: NodeId, value: &str) {
         let v = value.to_string();
         self.run(move |cx, rt| {
-            let _ = crate::forms::set_value_from_user(cx, rt, node, &v);
+            let _ = rsm_webapi_forms::set_value_from_user(cx, rt, node, &v);
         });
     }
     /// El usuario dejo (o no) a medias un campo de fecha u hora.
     pub fn set_bad_input(&mut self, node: NodeId, bad: bool) {
-        self.run(move |cx, rt| crate::forms::set_bad_input(cx, rt, node, bad));
+        self.run(move |cx, rt| rsm_webapi_forms::set_bad_input(cx, rt, node, bad));
     }
     /// Devuelve a un control lo que el usuario dejo en el (vuelta atras o sesion restaurada),
     /// sin eventos.
     pub fn restore_control(&mut self, node: NodeId, value: Option<String>, checked: Option<bool>, selected: Option<Vec<NodeId>>) {
         self.run(move |cx, rt| {
-            let _ = crate::forms::restore_state(cx, rt, node, value.as_deref(), checked, selected.as_deref());
+            let _ = rsm_webapi_forms::restore_state(cx, rt, node, value.as_deref(), checked, selected.as_deref());
         });
     }
     /// Valor, marca y opciones elegidas de un control (`input`, `textarea`, `select`) segun los
     /// scripts. Los cambios se avisan con [`Host::attribute_changed`] de nombre vacio.
     pub fn control_state(&self, node: NodeId) -> Option<ControlState> {
-        crate::forms::control_state(&self.cx, node)
+        rsm_webapi_forms::control_state(&self.cx, node)
     }
     /// Contesta una peticion de `navigator.clipboard` (ver [`Host::clipboard_read`]).
     pub fn clipboard_reply(&mut self, id: u32, outcome: ClipboardOutcome) {
@@ -1784,13 +1784,13 @@ impl Window {
     /// Cursor o seleccion que el usuario dejo en un campo de texto, en unidades UTF-16.
     pub fn set_field_selection(&mut self, node: NodeId, start: u32, end: u32, backward: bool) {
         self.run(move |cx, rt| {
-            let _ = crate::forms::set_selection_from_user(cx, rt, node, start, end, backward);
+            let _ = rsm_webapi_forms::set_selection_from_user(cx, rt, node, start, end, backward);
         });
     }
     /// El usuario pulso el `<summary>` que el navegador pone a un `<details>` sin el suyo.
     pub fn toggle_details(&mut self, details: NodeId) {
         self.run(move |cx, rt| {
-            let _ = crate::forms::toggle_details(cx, rt, details);
+            let _ = rsm_webapi_forms::toggle_details(cx, rt, details);
         });
     }
     /// El usuario quito la seleccion.
@@ -1896,6 +1896,13 @@ fn hide_unsupported(cx: &Cx, rt: &mut Runtime) -> crate::cx::Res<()> {
 
 /// Las areas que el nucleo llama por enganche (ver `areas`).
 const AREAS: crate::areas::Areas = crate::areas::Areas {
+    forms: rsm_webapi_forms::HOOKS,
+    pointer_lock: rsm_webapi_core::areas::PointerLock {
+        element: rsm_webapi_fullscreen::pointerlock::element_extras,
+        document: rsm_webapi_fullscreen::pointerlock::document_extras,
+        after_remove: rsm_webapi_fullscreen::pointerlock::after_remove,
+        shadow_element: rsm_webapi_fullscreen::pointerlock::shadow_element,
+    },
     media_register: crate::media::register,
     mse_register: crate::mse::register,
     media_handle_is: rsm_webapi_media::remote::is_handle,

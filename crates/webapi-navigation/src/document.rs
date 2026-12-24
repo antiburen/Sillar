@@ -8,7 +8,7 @@ use rsm_url::Url;
 use rsm_webapi_core::bind::{Cls, Reg, arg_str, need, num, opt_str, sv, to_i32};
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::{HistoryCommand, eventloop, forms, page};
+use rsm_webapi_core::{HistoryCommand, areas, eventloop, page};
 use std::rc::Rc;
 
 /// `history`.
@@ -125,7 +125,7 @@ pub fn fragment(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, user: bool, 
 /// si hay que cargarlo.
 pub fn user_navigation(cx: &Cx, rt: &mut Runtime, url: Url, source: NodeId, post: Option<Option<NodeId>>) -> Res<bool> {
     // `formData`: solo lo llevan los envios `POST`.
-    let form = post.map(|submitter| forms::entry_texts(cx, source, submitter));
+    let form = post.map(|submitter| (areas::areas().forms.entry_texts)(cx, source, submitter));
     other_document(cx, rt, url, Some(source), form.as_deref(), true)
 }
 

@@ -1,0 +1,21 @@
+[package]
+name = "rsm-webapi-forms"
+description = "Formularios y popover para los scripts"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-dom.workspace = true
+rsm-css.workspace = true
+rsm-html.workspace = true
+rsm-js.workspace = true
+rsm-url.workspace = true
+rsm-strings.workspace = true
+rsm-formvalue.workspace = true
+rsm-webapi-host.workspace = true
+rsm-webapi-core.workspace = true
+
+[lints]
+workspace = true
