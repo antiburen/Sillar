@@ -151,6 +151,7 @@ dependencies = [
  "rsm-css",
  "rsm-dom",
  "rsm-encoding",
+ "rsm-formvalue",
  "rsm-html",
  "rsm-layout",
  "rsm-strings",
@@ -198,6 +199,13 @@ dependencies = [
 [[package]]
 name = "rsm-files"
 version = "0.1.0"
+
+[[package]]
+name = "rsm-formvalue"
+version = "0.1.0"
+dependencies = [
+ "rsm-strings",
+]
 
 [[package]]
 name = "rsm-fsaccess"
@@ -629,6 +637,7 @@ dependencies = [
  "rsm-crypto",
  "rsm-css",
  "rsm-dom",
+ "rsm-formvalue",
  "rsm-html",
  "rsm-idb",
  "rsm-js",

@@ -8,7 +8,7 @@
 
 use crate::edit::TextEdit;
 use crate::limits::*;
-use crate::moment::{self, Moment, MomentType, Part, Style};
+use crate::moment::{self, Limits, Moment, MomentType, Part, Style};
 use crate::util::{collapse, trim};
 use rsm_css::StateFlags;
 use rsm_dom::{Document, NodeId};
@@ -176,7 +176,7 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
             format_number(snap(doc, n, v))
         }
         Kind::File => String::new(),
-        Kind::Moment(ty) => moment::sanitize(ty, doc.attr(n, "value").unwrap_or("")),
+        Kind::Moment(ty) => rsm_formvalue::sanitize(ty, doc.attr(n, "value").unwrap_or("")).unwrap_or_default(),
         _ => doc.attr(n, "value").unwrap_or("").to_string(),
     }
 }
@@ -235,12 +235,22 @@ pub fn disabled(doc: &Document, n: NodeId) -> bool {
     false
 }
 
-/// Un campo numerico con un valor fuera de `min` y `max`.
+/// `min`, `max` y `step` de un campo numerico o de fecha u hora.
+pub fn limits(doc: &Document, n: NodeId, kind: rsm_formvalue::Kind) -> Limits {
+    Limits::new(kind, doc.attr(n, "min"), doc.attr(n, "max"), doc.attr(n, "step"), doc.attr(n, "value"))
+}
+
+/// El tipo de valor de un campo numerico o de fecha u hora.
+fn ranged_kind(doc: &Document, n: NodeId) -> Option<rsm_formvalue::Kind> {
+    rsm_formvalue::Kind::of(&doc.attr(n, "type")?.to_ascii_lowercase())
+}
+
+/// Un campo con un valor fuera de `min` y `max`.
 fn outside_range(doc: &Document, n: NodeId, value: &str) -> bool {
-    let Some(e) = doc.element(n).filter(|e| e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("number"))) else { return false };
-    let Some(x) = number(value) else { return false };
-    let get = |a: &str| e.attr(a).and_then(number);
-    get("min").is_some_and(|m| x < m) || get("max").is_some_and(|m| x > m)
+    let Some(kind) = ranged_kind(doc, n).filter(|k| *k != rsm_formvalue::Kind::Range) else { return false };
+    let Some(x) = rsm_formvalue::number(kind, value) else { return false };
+    let limits = limits(doc, n, kind);
+    limits.underflow(x) || limits.overflow(x)
 }
 
 /// Formulario al que pertenece un control.
@@ -449,6 +459,21 @@ impl Forms {
         self.style
     }
 
+    /// Hay partes escritas en un campo de fecha u hora, pero no dan un valor.
+    pub fn bad_input(&self, doc: &Document, n: NodeId) -> bool {
+        self.moment(doc, n).is_some_and(|(m, ty, seconds)| m.bad(ty, &self.style, seconds))
+    }
+
+    /// Un script fijo el valor de un campo: lo que hubiera a medias se borra. `true` si cambio
+    /// algo.
+    pub fn empty_parts(&mut self, doc: &Document, n: NodeId) -> bool {
+        let Some(c) = self.controls.get_mut(&n).filter(|c| matches!(c.kind, Kind::Moment(_))) else { return false };
+        c.moment.empty();
+        self.revision += 1;
+        self.validate(doc, n);
+        true
+    }
+
     /// Las partes de un campo tal como deben verse, el tipo y si lleva segundos.
     pub fn moment(&self, doc: &Document, n: NodeId) -> Option<(Moment, MomentType, bool)> {
         let c = self.controls.get(&n)?;
@@ -459,7 +484,8 @@ impl Forms {
         Some((m, ty, moment::wants_seconds(doc.attr(n, "step"), value)))
     }
 
-    /// Cambia las partes con `change`. `true` si con ello cambio el valor del campo.
+    /// Cambia las partes con `change`. `true` si con ello cambio el valor del campo (puede
+    /// cambiar tambien su validez sin que cambie el valor).
     pub fn edit_moment(&mut self, doc: &Document, n: NodeId, change: impl FnOnce(&mut Moment, &Style, &[Part])) -> bool {
         let Some((mut m, ty, seconds)) = self.moment(doc, n) else { return false };
         let style = self.style;
@@ -469,11 +495,13 @@ impl Forms {
         m.remember(&value);
         let Some(c) = self.controls.get_mut(&n) else { return false };
         c.moment = m;
-        if c.edit.text() == value {
-            return false;
+        self.revision += 1;
+        let changed = c.edit.text() != value;
+        if changed {
+            c.edit.set(value);
         }
-        c.edit.set(value);
-        true
+        self.validate(doc, n);
+        changed
     }
 
     // --- Casillas y botones de opcion ---
@@ -633,7 +661,7 @@ impl Forms {
 
     fn validate(&mut self, doc: &Document, n: NodeId) {
         let bad = self.problem(doc, n).is_some();
-        let out = self.controls.get(&n).is_some_and(|c| c.kind == Kind::Text && outside_range(doc, n, c.edit.text()));
+        let out = self.controls.get(&n).is_some_and(|c| matches!(c.kind, Kind::Text | Kind::Moment(_)) && outside_range(doc, n, c.edit.text()));
         if let Some(c) = self.controls.get_mut(&n) {
             c.invalid = bad;
             c.out_of_range = out;
@@ -666,9 +694,17 @@ impl Forms {
             Kind::File => return (required && c.edit.text().is_empty()).then(|| rsm_strings::FORM_FILE.into()),
             _ => {}
         }
+        if self.bad_input(doc, n) {
+            return Some(rsm_strings::FORM_BAD_DATE.into());
+        }
         let v = c.edit.text();
         if v.is_empty() {
             return required.then(|| rsm_strings::FORM_REQUIRED.into());
+        }
+        if let Kind::Moment(ty) = c.kind {
+            let kind = rsm_formvalue::Kind::Moment(ty);
+            let x = rsm_formvalue::number(kind, v)?;
+            return rsm_formvalue::range_message(&limits(doc, n, kind), x, &Style::of(rsm_strings::lang().code()));
         }
         let len = v.encode_utf16().count();
         // Los limites de longitud solo cuentan para lo que escribio el usuario.
@@ -715,17 +751,8 @@ impl Forms {
             Some("url") => Url::parse(trim(v)).is_err().then(|| rsm_strings::FORM_URL.into()),
             Some("number") => {
                 let Some(x) = number(v) else { return Some(rsm_strings::FORM_NUMBER.into()) };
-                let get = |a: &str| e.attr(a).and_then(number);
-                if let Some(m) = get("min").filter(|m| x < *m) {
-                    return Some(rsm_strings::form_under_min(&format_number(m)));
-                }
-                if let Some(m) = get("max").filter(|m| x > *m) {
-                    return Some(rsm_strings::form_over_max(&format_number(m)));
-                }
-                let any = e.attr("step").is_some_and(|s| trim(s).eq_ignore_ascii_case("any"));
-                let step = get("step").filter(|s| *s > 0.0).unwrap_or(1.0);
-                let k = (x - get("min").unwrap_or(0.0)) / step;
-                (!any && (k - k.round()).abs() > 1e-6).then(|| rsm_strings::FORM_INVALID.into())
+                let limits = limits(doc, n, rsm_formvalue::Kind::Number);
+                rsm_formvalue::range_message(&limits, x, &Style::of(rsm_strings::lang().code()))
             }
             _ => None,
         };

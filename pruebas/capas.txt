@@ -27,6 +27,8 @@ crate rsm-xtask      0
 crate rsm-css-syntax 0
 
 # Capa 1: red, analizadores y decodificadores.
+# Las reglas de los valores de formulario, en un solo sitio para el motor y los scripts.
+crate rsm-formvalue  1  rsm-strings
 # Lo que comparten el broker y los lados del navegador de la GPU y de los medios.
 crate rsm-host-base  1  rsm-sys rsm-protocol
 crate rsm-html       1  rsm-dom rsm-encoding dev:rsm-html
@@ -78,8 +80,8 @@ crate rsm-canvas     4  rsm-gfx rsm-image rsm-text rsm-webapi-host
 crate rsm-compose    4  rsm-gfx rsm-layout rsm-text
 crate rsm-anim       4  rsm-css rsm-dom rsm-webapi-host dev:rsm-html
 crate rsm-svg        4  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout
-crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings dev:rsm-html
-crate rsm-webapi-core 4 rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-idb rsm-crypto rsm-shmem rsm-webapi-host rsm-strings rsm-sys
+crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings rsm-formvalue dev:rsm-html
+crate rsm-webapi-core 4 rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-idb rsm-crypto rsm-shmem rsm-webapi-host rsm-strings rsm-sys rsm-formvalue
 
 # Capa 5: areas de la API web que el nucleo llama por enganches.
 crate rsm-webapi-webgl 5 rsm-dom rsm-js rsm-webgl rsm-webapi-host rsm-webapi-core

@@ -455,3 +455,69 @@ fn dates_and_times_are_typed_part_by_part() {
     t.key(Key::Up).text("7");
     assert_eq!(t.js("r.value"), "2024-03-05");
 }
+
+/// Un campo de fecha a medias no vale: lo dice `validity` y no deja enviar el formulario.
+#[test]
+fn a_half_written_date_is_bad_input() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><style>input:invalid { width: 200px }</style><form id=f><input type=date id=d name=d><br>
+        <input type=date id=r name=r min=2024-03-01 max=2024-03-16><br><input id=after></form>",
+    );
+    t.js("window.log = []; for (const e of ['input', 'change']) d.addEventListener(e, () => log.push(e + ' ' + d.validity.badInput));
+          f.addEventListener('submit', e => { e.preventDefault(); log.push('submit'); });
+          d.addEventListener('invalid', () => log.push('invalid')); 0");
+    let state = "[d.value, d.validity.badInput, d.validity.valid, d.offsetWidth].join()";
+    t.js("d.focus(); 0");
+    // Un cero solo aun no es nada; al salir de la parte es el primer dia.
+    t.text("0");
+    assert_eq!(t.js(state), ",false,true,116");
+    t.key(Key::Right);
+    assert_eq!(t.js(state), ",true,false,205");
+    assert_eq!(t.js("d.validationMessage.length > 20"), "true");
+    t.js("f.requestSubmit(); 0");
+    assert_eq!(t.js("log.join()"), "invalid");
+    // Con las tres partes hay valor; al borrar una, `input` y `change` con el campo a medias.
+    t.js("log.length = 0; 0");
+    t.text("3").text("2024");
+    assert_eq!(t.js(state), "2024-03-01,false,true,116");
+    t.js("log.length = 0; 0");
+    t.key(Key::Backspace);
+    assert_eq!(t.js("log.join()"), "input true,change true");
+    // Lo que pone un script borra lo que habia a medias, aunque ponga lo mismo.
+    t.js("d.value = ''; 0");
+    t.settle();
+    assert_eq!(t.js(state), ",false,true,116");
+    t.text("5");
+    assert_eq!(t.js(state), ",true,false,205");
+    t.js("f.reset(); 0");
+    t.settle();
+    assert_eq!(t.js(state), ",false,true,116");
+
+    // Las flechas no salen de `min` y `max`; lo tecleado si, y entonces no vale.
+    t.js("r.value = '2024-03-15'; r.focus(); 0");
+    t.settle();
+    t.key(Key::Up);
+    assert_eq!(t.js("r.value"), "2024-03-16");
+    t.key(Key::Up);
+    assert_eq!(t.js("r.value"), "2024-03-01");
+    t.text("20");
+    assert_eq!(t.js("[r.value, r.validity.rangeOverflow, r.matches(':out-of-range')].join()"), "2024-03-20,true,true");
+    assert_eq!(t.js("r.validationMessage.includes('16')"), "true");
+    t.js("r.stepDown(); 0");
+    assert_eq!(t.js("[r.value, r.matches(':in-range')].join()"), "2024-03-16,true");
+}
+
+/// Sin scripts, el formulario tampoco se envia con una fecha a medias o fuera de sus limites.
+#[test]
+fn a_form_with_a_bad_date_is_not_sent() {
+    let page = "<!DOCTYPE html><body style='margin:0'><form action='/ok'><input type=date id=d name=d max=2024-03-16></form>";
+    for (keys, sent) in [("0503", false), ("20032024", false), ("05032024", true)] {
+        let mut t = Test::new();
+        t.load(page);
+        t.key(Key::Tab);
+        t.text(keys);
+        t.key(Key::Enter);
+        assert_eq!(!t.host.navigations.is_empty(), sent, "{keys}");
+    }
+}

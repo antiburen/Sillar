@@ -29,6 +29,7 @@ rsm-url = { path = "crates/url" }
 rsm-encoding = { path = "crates/encoding" }
 rsm-net = { path = "crates/net" }
 rsm-dom = { path = "crates/dom" }
+rsm-formvalue = { path = "crates/formvalue" }
 rsm-html = { path = "crates/html" }
 rsm-css-syntax = { path = "crates/css-syntax" }
 rsm-selectors = { path = "crates/selectors" }

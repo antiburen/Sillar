@@ -13,6 +13,7 @@ use crate::host::ConsoleLevel;
 use crate::obj::ObjData;
 use rsm_css::StateFlags;
 use rsm_dom::{Document, Namespace, NodeId};
+use rsm_formvalue::{Kind, Limits, MomentType, Style, civil_from_days, days_from_civil};
 use rsm_html::encoding::Encoding;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_host::files::{BlobBytes, Piece};
@@ -125,58 +126,23 @@ fn value_mode(t: &str) -> Mode {
     }
 }
 
-fn is_valid_date(s: &str) -> Option<(i64, u32, u32)> {
-    let mut p = s.splitn(3, '-');
-    let (y, m, d) = (p.next()?, p.next()?, p.next()?);
-    if y.len() < 4 || m.len() != 2 || d.len() != 2 || !y.bytes().chain(m.bytes()).chain(d.bytes()).all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let (y, m, d): (i64, u32, u32) = (y.parse().ok()?, m.parse().ok()?, d.parse().ok()?);
-    if y < 1 || !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
-        return None;
-    }
-    Some((y, m, d))
+/// El numero que vale un valor en los campos que lo tienen (numeros, fechas y horas).
+fn numeric_value(t: &str, v: &str) -> Option<f64> {
+    rsm_formvalue::number(Kind::of(t)?, v)
 }
-fn days_in_month(y: i64, m: u32) -> u32 {
-    match m {
-        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
+
+/// El valor de un campo de tipo `t` que vale `x`.
+fn format_number(t: &str, x: f64) -> Option<String> {
+    match Kind::of(t)? {
+        Kind::Number | Kind::Range => x.is_finite().then(|| crate::window_api::fmt_num(x)),
+        Kind::Moment(ty) => rsm_formvalue::format(ty, x),
     }
 }
-fn is_valid_time(s: &str) -> Option<f64> {
-    let mut p = s.splitn(3, ':');
-    let (h, m) = (p.next()?, p.next()?);
-    if h.len() != 2 || m.len() != 2 {
-        return None;
-    }
-    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
-    if h > 23 || m > 59 {
-        return None;
-    }
-    let mut ms = (h * 3600 + m * 60) as f64 * 1000.0;
-    if let Some(sec) = p.next() {
-        let (si, frac) = sec.split_once('.').unwrap_or((sec, ""));
-        if si.len() != 2 || frac.len() > 3 || !frac.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let s: u32 = si.parse().ok()?;
-        if s > 59 {
-            return None;
-        }
-        ms += s as f64 * 1000.0 + if frac.is_empty() { 0.0 } else { format!("0.{frac}").parse::<f64>().ok()? * 1000.0 };
-    }
-    Some(ms)
-}
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m as i64 + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
+
+/// `min`, `max` y `step` de un control.
+fn limits(d: &Document, n: NodeId, kind: Kind) -> Limits {
+    let attr = |a: &str| get_attr(d, n, a);
+    Limits::new(kind, attr("min").as_deref(), attr("max").as_deref(), attr("step").as_deref(), attr("value").as_deref())
 }
 
 /// Saneado del valor segun el tipo.
@@ -202,40 +168,7 @@ fn sanitize(t: &str, v: &str, multiple: bool) -> String {
             let l = v.to_ascii_lowercase();
             if l.len() == 7 && l.starts_with('#') && l[1..].bytes().all(|b| b.is_ascii_hexdigit()) { l } else { "#000000".into() }
         }
-        "date" => {
-            if is_valid_date(v).is_some() {
-                v.to_string()
-            } else {
-                String::new()
-            }
-        }
-        "time" => {
-            if is_valid_time(v).is_some() {
-                v.to_string()
-            } else {
-                String::new()
-            }
-        }
-        "month" => {
-            if v.len() >= 7 && is_valid_date(&format!("{v}-01")).is_some() {
-                v.to_string()
-            } else {
-                String::new()
-            }
-        }
-        "week" => {
-            let ok = v.split_once("-W").is_some_and(|(y, w)| {
-                y.len() >= 4 && y.bytes().all(|b| b.is_ascii_digit()) && w.len() == 2 && w.parse::<u32>().is_ok_and(|w| (1..=53).contains(&w))
-            });
-            if ok { v.to_string() } else { String::new() }
-        }
-        "datetime-local" => {
-            let v2 = v.replacen(' ', "T", 1);
-            match v2.split_once('T') {
-                Some((dd, tt)) if is_valid_date(dd).is_some() && is_valid_time(tt).is_some() => v2,
-                _ => String::new(),
-            }
-        }
+        "date" | "time" | "month" | "week" | "datetime-local" => MomentType::of(t).and_then(|ty| rsm_formvalue::sanitize(ty, v)).unwrap_or_default(),
         _ => v.to_string(),
     }
 }
@@ -730,6 +663,7 @@ struct Validity {
     range_underflow: bool,
     range_overflow: bool,
     step_mismatch: bool,
+    bad_input: bool,
     custom_error: bool,
 }
 impl Validity {
@@ -742,45 +676,8 @@ impl Validity {
             || self.range_underflow
             || self.range_overflow
             || self.step_mismatch
+            || self.bad_input
             || self.custom_error)
-    }
-}
-
-fn numeric_value(t: &str, v: &str) -> Option<f64> {
-    match t {
-        "number" | "range" => v.parse::<f64>().ok().filter(|x| x.is_finite()),
-        "date" => is_valid_date(v).map(|(y, m, d)| days_from_civil(y, m, d) as f64 * 86_400_000.0),
-        "month" => {
-            let (y, m) = v.split_once('-')?;
-            let (y, m): (i64, i64) = (y.parse().ok()?, m.parse().ok()?);
-            Some(((y - 1970) * 12 + m - 1) as f64)
-        }
-        "time" => is_valid_time(v),
-        "datetime-local" => {
-            let (dd, tt) = v.split_once('T')?;
-            let (y, m, d) = is_valid_date(dd)?;
-            Some(days_from_civil(y, m, d) as f64 * 86_400_000.0 + is_valid_time(tt)?)
-        }
-        "week" => {
-            let (y, w) = v.split_once("-W")?;
-            let (y, w): (i64, i64) = (y.parse().ok()?, w.parse().ok()?);
-            // Lunes de la semana 1 ISO.
-            let jan4 = days_from_civil(y, 1, 4);
-            let wd = (jan4 + 3).rem_euclid(7);
-            Some(((jan4 - wd) + (w - 1) * 7) as f64 * 86_400_000.0)
-        }
-        _ => None,
-    }
-}
-fn default_step(t: &str) -> Option<(f64, f64)> {
-    // (paso por defecto, escala)
-    match t {
-        "number" | "range" => Some((1.0, 1.0)),
-        "date" => Some((1.0, 86_400_000.0)),
-        "month" => Some((1.0, 1.0)),
-        "week" => Some((1.0, 604_800_000.0)),
-        "time" | "datetime-local" => Some((60.0, 1000.0)),
-        _ => None,
     }
 }
 
@@ -813,6 +710,7 @@ fn validity_of(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Validity> {
                     };
                 }
                 let s = cx.s.borrow();
+                v.bad_input = bad_input(&d, &s, n);
                 let dirty = s.node_extra.get(&n).is_some_and(|x| x.dirty_value);
                 if !value.is_empty() {
                     match t.as_str() {
@@ -841,25 +739,13 @@ fn validity_of(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Validity> {
                             v.too_short = len < min;
                         }
                     }
-                    if let Some(x) = numeric_value(&t, &value) {
-                        if let Some(min) = get_attr(&d, n, "min").and_then(|m| numeric_value(&t, &m)) {
-                            v.range_underflow = x < min;
-                        }
-                        if let Some(max) = get_attr(&d, n, "max").and_then(|m| numeric_value(&t, &m)) {
-                            v.range_overflow = x > max;
-                        }
-                        if let Some((def, scale)) = default_step(&t) {
-                            let step_attr = get_attr(&d, n, "step");
-                            if !step_attr.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("any")) {
-                                let step = step_attr.and_then(|s| parse_float(&s)).filter(|s| *s > 0.0).unwrap_or(def) * scale;
-                                let base = get_attr(&d, n, "min")
-                                    .and_then(|m| numeric_value(&t, &m))
-                                    .or_else(|| get_attr(&d, n, "value").and_then(|m| numeric_value(&t, &m)))
-                                    .unwrap_or(0.0);
-                                let k = (x - base) / step;
-                                v.step_mismatch = (k - k.round()).abs() > 1e-9 * k.abs().max(1.0);
-                            }
-                        }
+                    if let Some(kind) = Kind::of(&t)
+                        && let Some(x) = rsm_formvalue::number(kind, &value)
+                    {
+                        let limits = limits(&d, n, kind);
+                        v.range_underflow = limits.underflow(x);
+                        v.range_overflow = limits.overflow(x);
+                        v.step_mismatch = limits.step_mismatch(x);
                     }
                 }
             }
@@ -916,9 +802,10 @@ fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
     let kind = if local(&d, n) == "input" { input_type(&d, n) } else { local(&d, n) };
     let len = || control_value_in(&d, &cx.s.borrow(), n).encode_utf16().count();
     let limit = |a: &str| get_attr(&d, n, a).and_then(|x| parse_int(&x)).map_or(0, |x| x.max(0) as usize);
-    let bound = |a: &str| get_attr(&d, n, a).map(|x| x.trim().to_string()).unwrap_or_default();
     use rsm_strings as t;
-    Ok(if v.value_missing {
+    Ok(if v.bad_input {
+        t::FORM_BAD_DATE.into()
+    } else if v.value_missing {
         match kind.as_str() {
             "checkbox" => t::FORM_CHECKBOX.into(),
             "radio" => t::FORM_RADIO.into(),
@@ -938,15 +825,18 @@ fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
         t::form_too_long(limit("maxlength"), len())
     } else if v.too_short {
         t::form_too_short(limit("minlength"), len())
-    } else if v.range_underflow {
-        t::form_under_min(&bound("min"))
-    } else if v.range_overflow {
-        t::form_over_max(&bound("max"))
-    } else if v.step_mismatch {
-        t::FORM_INVALID.into()
+    } else if v.range_underflow || v.range_overflow || v.step_mismatch {
+        let value = control_value_in(&d, &cx.s.borrow(), n);
+        let style = Style::of(t::lang().code());
+        Kind::of(&kind).and_then(|k| rsm_formvalue::range_message(&limits(&d, n, k), rsm_formvalue::number(k, &value)?, &style)).unwrap_or_default()
     } else {
         String::new()
     })
+}
+
+/// El usuario dejo a medias un campo de fecha u hora.
+fn bad_input(d: &Document, s: &State, n: NodeId) -> bool {
+    s.node_extra.get(&n).is_some_and(|x| x.bad_input) && MomentType::of(&input_type(d, n)).is_some()
 }
 
 /// `checkValidity` de un control; dispara `invalid` si no es valido.
@@ -1006,14 +896,14 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
             if has_attr(d, n, "required") && value_mode(&t) == Mode::Value && control_value_in(d, s, n).is_empty() && will_validate(d, n) {
                 f |= StateFlags::INVALID.0;
             }
-            if x.is_some_and(|x| !x.custom_validity.is_empty()) && will_validate(d, n) {
+            if (x.is_some_and(|x| !x.custom_validity.is_empty()) || bad_input(d, s, n)) && will_validate(d, n) {
                 f |= StateFlags::INVALID.0;
             }
-            let v = control_value_in(d, s, n);
-            if let Some(val) = numeric_value(&t, &v) {
-                let lo = get_attr(d, n, "min").and_then(|m| numeric_value(&t, &m));
-                let hi = get_attr(d, n, "max").and_then(|m| numeric_value(&t, &m));
-                if lo.is_some_and(|l| val < l) || hi.is_some_and(|h| val > h) {
+            if let Some(kind) = Kind::of(&t)
+                && let Some(val) = rsm_formvalue::number(kind, &control_value_in(d, s, n))
+            {
+                let limits = limits(d, n, kind);
+                if limits.underflow(val) || limits.overflow(val) {
                     f |= StateFlags::OUT_OF_RANGE.0;
                 }
             }
@@ -1376,6 +1266,7 @@ fn reset_form(cx: &Cx, rt: &mut Runtime, form: NodeId) -> Res<()> {
         if let Some(x) = s.node_extra.get_mut(&c) {
             x.value = None;
             x.dirty_value = false;
+            (x.bad_input, x.value_set) = (false, true);
             x.checked = None;
             x.dirty_checked = false;
             x.custom_validity.clear();
@@ -1876,6 +1767,7 @@ fn set_value(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
                 x.dirty_value = true;
                 x.sel_start = len;
                 x.sel_end = len;
+                (x.bad_input, x.value_set) = (false, true);
             }
             Mode::Default | Mode::DefaultOn => domcore::set_attribute(cx, rt, n, None, None, "value", v)?,
             Mode::Filename => {
@@ -1944,20 +1836,29 @@ pub fn control_state(cx: &Cx, n: NodeId) -> Option<crate::ControlState> {
         cx.s.borrow_mut().node_extra.get_mut(&n).and_then(|x| std::mem::take(&mut x.sel_script).then_some((x.sel_start, x.sel_end, x.sel_backward)));
     let s = cx.s.borrow();
     let flags = script_flags(&d, &s, n);
-    Some(crate::ControlState { value, checked: name == "input" && checked_in(&d, &s, n), selected, selection, flags })
+    let checked = name == "input" && checked_in(&d, &s, n);
+    drop(s);
+    let reset = take_value_set(cx, n);
+    Some(crate::ControlState { value, checked, selected, selection, flags, reset })
 }
 
 /// Los estados de `n` que solo se saben aqui (ver [`ControlState::flags`]).
 fn script_flags(d: &Document, s: &State, n: NodeId) -> u32 {
+    let bad = bad_input(d, s, n);
     let Some(x) = s.node_extra.get(&n) else { return 0 };
     let mut f = 0;
     if x.indeterminate && html_is(d, n, "input") && input_type(d, n) == "checkbox" {
         f |= StateFlags::INDETERMINATE.0;
     }
-    if !x.custom_validity.is_empty() && will_validate(d, n) {
+    if (!x.custom_validity.is_empty() || bad) && will_validate(d, n) {
         f |= StateFlags::INVALID.0;
     }
     f
+}
+
+/// Si un script fijo el valor de `n` desde la ultima vez que se pregunto.
+fn take_value_set(cx: &Cx, n: NodeId) -> bool {
+    cx.s.borrow_mut().node_extra.get_mut(&n).is_some_and(|x| std::mem::take(&mut x.value_set))
 }
 
 /// Pasa al integrador el estado de los controles escritos desde la ultima consulta. Sin
@@ -1968,6 +1869,7 @@ pub(crate) fn sync_controls(cx: &Cx) {
     }
     let pending = std::mem::take(&mut *cx.unsynced.borrow_mut());
     for n in pending {
+        let reset = take_value_set(cx, n);
         let state = {
             let d = cx.doc();
             let Some(e) = d.element(n).filter(|e| e.namespace == rsm_dom::Namespace::Html) else { continue };
@@ -1980,6 +1882,7 @@ pub(crate) fn sync_controls(cx: &Cx) {
                     // El cursor lo lleva la cola de cambios al acabar el script.
                     selection: None,
                     flags: script_flags(&d, &s, n),
+                    reset,
                 },
                 _ => continue,
             }
@@ -2034,7 +1937,18 @@ pub fn restore_state(cx: &Cx, rt: &mut Runtime, n: NodeId, value: Option<&str>, 
 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn set_value_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
-    set_value(cx, rt, n, v)
+    set_value(cx, rt, n, v)?;
+    if let Some(x) = cx.s.borrow_mut().node_extra.get_mut(&n) {
+        x.value_set = false;
+    }
+    Ok(())
+}
+
+/// El usuario dejo (o no) a medias un campo de fecha u hora.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn set_bad_input(cx: &Cx, rt: &mut Runtime, n: NodeId, bad: bool) {
+    cx.s.borrow_mut().node_extra.entry(n).or_default().bad_input = bad;
+    state_changed(cx, rt, n);
 }
 
 fn selection_mixin(c: Cls) -> Cls {
@@ -2189,85 +2103,19 @@ fn value_as_number(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let v = control_value(cx, &cx.doc(), n);
     num(numeric_value(&t, &v).unwrap_or(f64::NAN))
 }
-fn format_number(t: &str, x: f64) -> Option<String> {
-    if !x.is_finite() {
-        return None;
-    }
-    match t {
-        "number" | "range" => Some(crate::window_api::fmt_num(x)),
-        "date" | "datetime-local" | "time" | "month" | "week" => {
-            let ms = x.floor() as i64;
-            if t == "month" {
-                let m = x.floor() as i64;
-                let y = 1970 + m.div_euclid(12);
-                return Some(format!("{:04}-{:02}", y, m.rem_euclid(12) + 1));
-            }
-            let days = ms.div_euclid(86_400_000);
-            let rem = ms.rem_euclid(86_400_000);
-            let (y, mo, d) = civil_from_days(days);
-            let time = format!("{:02}:{:02}", rem / 3_600_000, (rem / 60_000) % 60);
-            let secs = (rem / 1000) % 60;
-            let ms_part = rem % 1000;
-            let time = if ms_part != 0 {
-                format!("{time}:{secs:02}.{ms_part:03}")
-            } else if secs != 0 {
-                format!("{time}:{secs:02}")
-            } else {
-                time
-            };
-            match t {
-                "date" => Some(format!("{y:04}-{mo:02}-{d:02}")),
-                "time" => Some(time),
-                "week" => {
-                    let wd = (days + 3).rem_euclid(7);
-                    let thursday = days - wd + 3;
-                    let (ty, _, _) = civil_from_days(thursday);
-                    let jan1 = days_from_civil(ty, 1, 1);
-                    let w = (thursday - jan1) / 7 + 1;
-                    Some(format!("{ty:04}-W{w:02}"))
-                }
-                _ => Some(format!("{y:04}-{mo:02}-{d:02}T{time}")),
-            }
-        }
-        _ => None,
-    }
-}
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
-fn step(cx: &Cx, rt: &mut Runtime, call: &CallInfo, dir: f64) -> HostResult {
+fn step(cx: &Cx, rt: &mut Runtime, call: &CallInfo, up: bool) -> HostResult {
     let n = this_control(cx, rt, call, &["input"])?;
     let t = input_type(&cx.doc(), n);
-    let Some((def, scale)) = default_step(&t) else {
+    let Some(kind) = Kind::of(&t) else {
         return Err(dom_err(cx, rt, "InvalidStateError", "This form element is not steppable."));
     };
-    let attr = get_attr(&cx.doc(), n, "step");
-    if attr.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("any")) {
+    let limits = limits(&cx.doc(), n, kind);
+    if limits.step.is_none() {
         return Err(dom_err(cx, rt, "InvalidStateError", "This form element does not have an allowed value step."));
     }
     let k = if call.arg(0).is_undefined() { 1 } else { to_i32(cx, rt, call.arg(0))? };
-    let stepv = attr.and_then(|s| parse_float(&s)).filter(|s| *s > 0.0).unwrap_or(def) * scale;
-    let v = control_value(cx, &cx.doc(), n);
-    let cur = numeric_value(&t, &v).unwrap_or(0.0);
-    let mut nv = cur + stepv * k as f64 * dir;
-    let min = get_attr(&cx.doc(), n, "min").and_then(|m| numeric_value(&t, &m));
-    let max = get_attr(&cx.doc(), n, "max").and_then(|m| numeric_value(&t, &m));
-    if let Some(mi) = min {
-        nv = nv.max(mi);
-    }
-    if let Some(ma) = max {
-        nv = nv.min(ma);
-    }
-    if let Some(s) = format_number(&t, nv) {
+    let current = numeric_value(&t, &control_value(cx, &cx.doc(), n));
+    if let Some(s) = limits.stepped(current, f64::from(k), up).and_then(|x| format_number(&t, x)) {
         set_value(cx, rt, n, &s)?;
     }
     UNDEF
@@ -2337,7 +2185,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 let n = this_control(cx, rt, call, &["input"])?;
                 let x = to_num(cx, rt, call.arg(0))?;
                 let t = input_type(&cx.doc(), n);
-                if default_step(&t).is_none() {
+                if Kind::of(&t).is_none() {
                     return Err(dom_err(cx, rt, "InvalidStateError", "This input element does not support Number values."));
                 }
                 if x.is_infinite() {
@@ -2356,8 +2204,9 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                         return Ok(Value::NULL);
                     }
                     let v = control_value(cx, &cx.doc(), n);
+                    // Un mes da el primero de sus dias.
                     let ms = if t == "month" {
-                        v.split_once('-').and_then(|(y, m)| Some(days_from_civil(y.parse().ok()?, m.parse().ok()?, 1) as f64 * 86_400_000.0))
+                        rsm_formvalue::read_month(&v).map(|(y, m)| days_from_civil(i64::from(y), m, 1) as f64 * 86_400_000.0)
                     } else {
                         numeric_value(&t, &v)
                     };
@@ -2382,19 +2231,19 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                     let f = cx.misc(rt, "dateValue");
                     let ms = call_raw(cx, rt, f, &[call.arg(0)])?;
                     let Some(ms) = ms.as_number() else { return Err(cx.type_error(rt, "The provided value is not a Date.")) };
-                    let s = if t == "month" {
-                        let days = (ms / 86_400_000.0).floor() as i64;
-                        let (y, m, _) = civil_from_days(days);
-                        format!("{y:04}-{m:02}")
+                    let x = if t == "month" && ms.is_finite() {
+                        let (y, m, _) = civil_from_days((ms / 86_400_000.0).floor() as i64);
+                        ((y - 1970) * 12 + i64::from(m) - 1) as f64
                     } else {
-                        format_number(&t, ms).unwrap_or_default()
+                        ms
                     };
+                    let s = format_number(&t, x).unwrap_or_default();
                     set_value(cx, rt, n, &s)?;
                     UNDEF
                 },
             )
-            .method("stepUp", 0, |cx, rt, call| step(cx, rt, call, 1.0))
-            .method("stepDown", 0, |cx, rt, call| step(cx, rt, call, -1.0))
+            .method("stepUp", 0, |cx, rt, call| step(cx, rt, call, true))
+            .method("stepDown", 0, |cx, rt, call| step(cx, rt, call, false))
             .getter("list", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["input"])?;
                 let r = {
@@ -2982,7 +2831,7 @@ pub(crate) fn register(cx: &std::rc::Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) ->
                 5 => v.range_underflow,
                 6 => v.range_overflow,
                 7 => v.step_mismatch,
-                8 => false,
+                8 => v.bad_input,
                 9 => v.custom_error,
                 _ => v.valid(),
             })

@@ -287,7 +287,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | layout | dom, css, text | box and fragment tree |
 | codecs | arch (sys and media in tests) | our own decoders (Opus, Vorbis, MP3, FLAC and VP9; VP8 pending): media process and, for `decodeAudioData`, renderer |
 | webapi-host | dom, css, webgl | web API contracts with the embedder: `Host` trait, 2D canvas (`CanvasBackend`, paths), WebGL (`WebGlBackend`) |
-| webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, workers, global setup; calls the areas through hooks (`areas.rs`) |
+| webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host, formvalue | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, workers, global setup; calls the areas through hooks (`areas.rs`) |
 | webapi-webgl | dom, js, webgl, webapi-host, webapi-core | WebGL 1 and 2 for scripts |
 | webapi-canvas | css, js, webapi-host, webapi-core | 2D canvas for scripts: 2D context, `Path2D`, gradients, patterns, `OffscreenCanvas`, `createImageBitmap` |
 | webapi-idb | idb, js, webapi-host, webapi-core | IndexedDB for scripts (`idb.js`) |
@@ -314,7 +314,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi | url, dom, html, css, js, webapi-host, webapi-core and the areas | facade: `Window`, worker thread, hook table; re-exports the interface of all of them; geometry, network and storage are provided by the embedder |
 | webgl | - | GLSL ES to HLSL, validated WebGL GL state, commands and messages with the GPU process |
 | webgl-gpu | sys, webgl | WebGL command executor on Direct3D 11 and context server (GPU process) |
-| editing | css, dom, url, text, layout | text editing: fields, forms (state and submission), selection, caret movement, find and copy (no JavaScript) |
+| formvalue | strings | values of numeric and date/time fields: parsing, `min`/`max`/`step`, stepping, validation messages and how each language writes them |
+| editing | css, dom, url, text, layout, formvalue | text editing: fields, forms (state and submission), selection, caret movement, find and copy (no JavaScript) |
 | anim | css, dom, webapi-host | CSS transitions and animations and `Element.animate()` (no JavaScript) |
 | canvas | gfx, image, text, webapi-host | 2D canvas rasterizer (no JavaScript; tainting is decided by webapi) |
 | svg | url, dom, html, css, image, text, gfx, layout | SVG to drawing commands, its geometry and hit testing (no JavaScript) |

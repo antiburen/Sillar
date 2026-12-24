@@ -133,6 +133,10 @@ pub struct NodeExtra {
     pub dirty_selected: bool,
     pub indeterminate: bool,
     pub custom_validity: String,
+    /// El usuario dejo a medias un campo de fecha u hora (`validity.badInput`).
+    pub bad_input: bool,
+    /// Un script fijo el valor y el integrador aun no lo ha leido.
+    pub value_set: bool,
     pub sel_start: u32,
     pub sel_end: u32,
     pub sel_backward: bool,

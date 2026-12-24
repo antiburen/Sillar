@@ -36,6 +36,8 @@ pub struct ControlState {
     /// Los estados que solo saben los scripts, como [`rsm_css::StateFlags`]: `indeterminate` y el
     /// error puesto con `setCustomValidity`.
     pub flags: u32,
+    /// Un script acaba de fijar el valor: lo que el usuario tuviera a medias se borra.
+    pub reset: bool,
 }
 
 /// Cara de `@font-face` del documento, para `document.fonts`.

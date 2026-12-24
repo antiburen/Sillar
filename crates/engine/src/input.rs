@@ -323,6 +323,10 @@ impl Doc {
         let old = self.view.ui.focus;
         if old != n {
             self.view.popup = None;
+            // Al salir de un campo de fecha u hora, lo que quedaba a medias en su parte.
+            if let Some(old) = old.filter(|o| matches!(self.kind(*o), Some(Kind::Moment(_)))) {
+                self.edit_moment(old, |m, _, _| m.leave());
+            }
         }
         // Con scripts, el foco y sus eventos son de la ventana; un oyente puede llevarselo.
         let n = if old != n { self.script_focus(n) } else { n };
@@ -1760,7 +1764,10 @@ impl Doc {
             Key::Tab if !shift && m.active + 1 < count => self.edit_moment(n, |m, _, _| m.choose(m.active + 1, count)),
             Key::Left => self.edit_moment(n, |m, _, _| m.choose(m.active.saturating_sub(1), count)),
             Key::Right => self.edit_moment(n, |m, _, _| m.choose(m.active + 1, count)),
-            Key::Up | Key::Down if !fixed => self.edit_moment(n, |m, style, parts| m.step(key == Key::Up, style, parts)),
+            Key::Up | Key::Down if !fixed => {
+                let arrows = self.arrows(n, ty);
+                self.edit_moment(n, |m, style, parts| m.step(key == Key::Up, style, parts, &arrows));
+            }
             Key::Backspace | Key::Delete if !fixed => self.edit_moment(n, |m, _, parts| m.clear(parts)),
             Key::Up | Key::Down => {}
             _ => return false,
@@ -1768,15 +1775,35 @@ impl Doc {
         true
     }
 
+    /// Por donde pasan las flechas de un campo de fecha u hora.
+    fn arrows(&self, n: NodeId, ty: crate::moment::MomentType) -> crate::moment::Arrows {
+        let limits = forms::limits(self.dom.doc(), n, rsm_editing::moment::Kind::Moment(ty));
+        // El año de hoy, para una flecha sobre un año sin escribir.
+        let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let year = 1970 + (seconds as f64 / 31_556_952.0) as u32;
+        crate::moment::Arrows { limits, year }
+    }
+
     /// Cambia las partes de un campo de fecha u hora; si con ello cambia su valor, lo avisa como
     /// Chrome.
     pub(crate) fn edit_moment(&mut self, n: NodeId, change: impl FnOnce(&mut crate::moment::Moment, &crate::moment::Style, &[crate::moment::Part])) {
         let doc = self.dom.doc();
-        let changed = self.view.shared.forms.borrow_mut().edit_moment(doc, n, change);
+        let (was_bad, changed, bad) = {
+            let mut forms = self.view.shared.forms.borrow_mut();
+            let was_bad = forms.bad_input(doc, n);
+            let changed = forms.edit_moment(doc, n, change);
+            (was_bad, changed, forms.bad_input(doc, n))
+        };
         self.view.canvas.stale = true;
         if changed {
             self.after_edit_as(n, true, DomEvent::Simple("input"));
             self.dispatch(n, DomEvent::Simple("change"));
+        } else if bad != was_bad {
+            // Sin cambiar el valor, el campo quedo a medias (o dejo de estarlo).
+            self.view.control_changed(self.dom.doc(), n);
+            if self.dom.scripted() {
+                self.js(move |w| w.set_bad_input(n, bad));
+            }
         }
     }
 

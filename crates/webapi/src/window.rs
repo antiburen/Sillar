@@ -1695,6 +1695,10 @@ impl Window {
             let _ = crate::forms::set_value_from_user(cx, rt, node, &v);
         });
     }
+    /// El usuario dejo (o no) a medias un campo de fecha u hora.
+    pub fn set_bad_input(&mut self, node: NodeId, bad: bool) {
+        self.run(move |cx, rt| crate::forms::set_bad_input(cx, rt, node, bad));
+    }
     /// Devuelve a un control lo que el usuario dejo en el (vuelta atras o sesion restaurada),
     /// sin eventos.
     pub fn restore_control(&mut self, node: NodeId, value: Option<String>, checked: Option<bool>, selected: Option<Vec<NodeId>>) {

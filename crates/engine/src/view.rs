@@ -1206,6 +1206,9 @@ impl View {
         let changed = {
             let mut forms = self.shared.forms.borrow_mut();
             let mut changed = forms.mirror(doc, n, &st.value, st.checked, &st.selected);
+            if st.reset && forms.empty_parts(doc, n) && !changed.contains(&n) {
+                changed.push(n);
+            }
             if forms.set_script_state(n, rsm_css::StateFlags(st.flags)) && !changed.contains(&n) {
                 changed.push(n);
             }

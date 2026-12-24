@@ -257,8 +257,10 @@ impl Doc {
         {
             // El cursor, con el valor: fijar el valor lo lleva al final.
             let selection = self.field_selection(target);
+            let bad = self.view.shared.forms.borrow().bad_input(self.dom.doc(), target);
             self.js(move |w| {
                 w.set_control_value(target, &v);
+                w.set_bad_input(target, bad);
                 if let Some((a, b, backward)) = selection {
                     w.set_field_selection(target, a, b, backward);
                 }

@@ -589,6 +589,10 @@ pub const FORM_EMAIL: &Text = &Text::new("Introduce una dirección de correo ele
 pub const FORM_URL: &Text = &Text::new("Introduce una URL.", "Please enter a URL.");
 pub const FORM_NUMBER: &Text = &Text::new("Introduce un número.", "Please enter a number.");
 pub const FORM_INVALID: &Text = &Text::new("Introduce un valor válido.", "Please enter a valid value.");
+pub const FORM_BAD_DATE: &Text = &Text::new(
+    "Debes introducir un valor válido. El campo está incompleto o incluye una fecha no válida.",
+    "Please enter a valid value. The field is incomplete or has an invalid date.",
+);
 pub const FORM_PATTERN: &Text = &Text::new("Utiliza un formato que coincida con el solicitado.", "Please match the requested format.");
 pub const FILE_BUTTON: &Text = &Text::new("Seleccionar archivo", "Choose File");
 pub const FILES_BUTTON: &Text = &Text::new("Seleccionar archivos", "Choose Files");
@@ -906,6 +910,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("FORM_URL", FORM_URL),
     ("FORM_NUMBER", FORM_NUMBER),
     ("FORM_INVALID", FORM_INVALID),
+    ("FORM_BAD_DATE", FORM_BAD_DATE),
     ("FORM_PATTERN", FORM_PATTERN),
     ("FILE_BUTTON", FILE_BUTTON),
     ("FILES_BUTTON", FILES_BUTTON),
@@ -1336,6 +1341,42 @@ pub fn form_under_min(min: &str) -> String {
 /// Validacion de formularios: numero por encima de `max`.
 pub fn form_over_max(max: &str) -> String {
     tr(format!("El valor debe ser inferior o igual a {max}."), format!("Value must be less than or equal to {max}."))
+}
+
+/// Validacion de formularios: fecha u hora antes de `min`.
+pub fn form_date_under(min: &str) -> String {
+    tr(format!("El valor debe ser igual o posterior a {min}."), format!("Value must be {min} or later."))
+}
+
+/// Validacion de formularios: fecha u hora despues de `max`.
+pub fn form_date_over(max: &str) -> String {
+    tr(format!("El valor debe ser igual o anterior a {max}."), format!("Value must be {max} or earlier."))
+}
+
+/// Validacion de formularios: `min` de una fecha despues de `max`.
+pub fn form_date_order(min: &str, max: &str) -> String {
+    tr(format!("La fecha mínima ({min}) debe ser anterior a la fecha máxima ({max})."), format!("Minimum date ({min}) must come before Maximum date ({max})."))
+}
+
+/// Validacion de formularios: hora fuera de un rango que pasa por medianoche.
+pub fn form_time_between(min: &str, max: &str) -> String {
+    tr(format!("El valor debe estar entre {min} y {max}."), format!("Value must be between {min} and {max}."))
+}
+
+/// Validacion de formularios: entre dos pasos.
+pub fn form_two_nearest(below: &str, above: &str) -> String {
+    tr(
+        format!("Introduce un valor válido. Los dos valores válidos más aproximados son {below} y {above}."),
+        format!("Please enter a valid value. The two nearest valid values are {below} and {above}."),
+    )
+}
+
+/// Validacion de formularios: fuera de paso, con un solo valor cerca.
+pub fn form_nearest(value: &str) -> String {
+    tr(
+        format!("Introduce un valor válido. El valor válido más aproximado es {value}."),
+        format!("Please enter a valid value. The nearest valid value is {value}."),
+    )
 }
 
 #[cfg(test)]
