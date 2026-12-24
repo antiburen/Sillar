@@ -1271,6 +1271,29 @@ impl MediaHub {
         lock(&self.inner.players).values().filter(|p| p.gpu_active.load(Ordering::Acquire)).count()
     }
 
+    /// Como esta cada video frente a la GPU, uno por linea (diagnostico de las pruebas: por que uno
+    /// no esta en ella).
+    pub fn gpu_state(&self) -> String {
+        let mut players: Vec<Arc<Player>> = lock(&self.inner.players).values().cloned().collect();
+        players.sort_by_key(|p| p.key);
+        let mixer = lock(&self.inner.mixer).clone();
+        let line = |p: &Arc<Player>| {
+            let asked = lock(&p.gpu_switched).map(|t| t.elapsed().as_millis());
+            let at = mixer.as_ref().and_then(|m| m.clock(p.key));
+            format!(
+                "video {} en_gpu {} solo_gpu {} ventana_por_gpu {} cambio_hace_ms {asked:?} reloj {at:?} en_marcha {} saltando {} fallado {}\n",
+                p.key,
+                p.gpu_active.load(Ordering::Acquire),
+                p.gpu_only.load(Ordering::Acquire),
+                self.inner.compositing(p.incognito),
+                mixer.as_ref().is_some_and(|m| m.playing(p.key)),
+                p.seeking.load(Ordering::Acquire),
+                p.errored.load(Ordering::Acquire)
+            )
+        };
+        players.iter().map(line).collect()
+    }
+
     /// Si el reproductor esta reproduciendo (no en pausa).
     pub fn playing(&self, page: PageId, id: PlayerId) -> bool {
         self.find(page, id).is_some_and(|p| self.inner.mixer().playing(p.key))

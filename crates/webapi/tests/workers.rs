@@ -41,7 +41,11 @@ fn pump(w: &mut Window, sh: &Shared, net: &Net, served: &mut usize, mut done: im
         if done(w) {
             return;
         }
-        assert!(Instant::now() < end, "tiempo agotado; consola: {:?}", sh.console.borrow());
+        if Instant::now() >= end {
+            // Con lo que ya habia llegado: sin ello no se sabe si iba lento o estaba parado.
+            let log = js(w, "String(window.log && log.join('|'))");
+            panic!("tiempo agotado; log: {log}; consola: {:?}", sh.console.borrow());
+        }
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -880,8 +884,8 @@ fn la_memoria_de_fuera_del_monton_cuenta_en_el_total() {
     js(
         &mut w,
         "window.x = start(`const data = new Uint8Array(16 << 20);
-             const keep = [];
-             try { for (let i = 0; i < 200; i++) new Blob([data]); postMessage('descartados'); } catch (e) { postMessage(e.name); }
+             const keep = [], t0 = Date.now();
+             try { for (let i = 0; i < 200; i++) { new Blob([data]); if (i % 20 === 19) console.log(i + 1, Date.now() - t0); } postMessage('descartados'); } catch (e) { postMessage(e.name); }
              try { for (;;) keep.push(new Blob([data])); } catch (e) { postMessage(e.name + ' ' + keep.length); }`);",
     );
     let got = wait_log(&mut w, &sh, &net, &mut served, 2);

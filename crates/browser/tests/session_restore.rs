@@ -790,15 +790,15 @@ fn session_storage_comes_back_with_its_tab() {
         .concat(),
     );
     assert!(file.exists());
-    b.run("esperar_titulo s_fijo 180\ntecla ctrl+2\nesperar_titulo s_nada 180\ntecla ctrl+1\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo s_fijo 180\ntecla ctrl+2\nesperar_titulo s_nada 180\ntecla ctrl+1\nsalir\n");
     // Con el sitio marcado para borrar sus datos al salir no queda en disco; al quitarlo, vuelve.
-    b.run("esperar_titulo s_fijo 180\norden borrar_al_salir_sitio\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo s_fijo 180\norden borrar_al_salir_sitio\nsalir\n");
     assert!(!file.exists());
     b.run("esperar_titulo s_nada 180\nsalir\n");
     let note = here("almacen/fijo", "lista") + &here("almacen/ver", "s_fijo");
     b.run(&["esperar_titulo s_nada 180\norden borrar_al_salir_sitio\n".into(), note, "salir\n".into()].concat());
     assert!(file.exists());
-    b.run("esperar_titulo s_fijo 180\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo s_fijo 180\nsalir\n");
     b.remove();
 }
 
@@ -813,11 +813,11 @@ fn session_storage_leaves_the_disk_with_the_data_and_with_the_setting() {
     let note = || go("almacen/fijo", "lista") + &go("almacen/ver", "s_fijo");
     b.run(&["orden inicio_continuar\n".into(), note(), "salir\n".into()].concat());
     assert!(file.exists());
-    b.run("esperar_titulo s_fijo 180\ntecla ctrl+shift+del\norden borrar_datos\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo s_fijo 180\ntecla ctrl+shift+del\norden borrar_datos\nsalir\n");
     assert!(!file.exists());
     b.run(&["esperar_titulo s_nada 180\n".into(), note(), "salir\n".into()].concat());
     assert!(file.exists());
-    b.run("esperar_titulo s_fijo 180\norden inicio_nueva\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo s_fijo 180\norden inicio_nueva\nsalir\n");
     assert!(!file.exists());
     b.remove();
 }
@@ -844,7 +844,7 @@ fn restoring_brings_back_the_history_of_each_tab() {
     assert!(file.exists());
     // La pestana vuelve como estaba; atras, la entrada anterior donde se dejo, y otra vez adelante.
     let second = [
-        "esperar_titulo 1_300_2_b_k 180\n",
+        "esperar_carga\nesperar_titulo 1_300_2_b_k 180\n",
         "tecla alt+left\nesperar_titulo nada_100_2_a_- 180\n",
         "tecla alt+right\nesperar_titulo 1_300_2_b_k 180\n",
         "orden borrar_al_salir_sitio\nsalir\n",
@@ -897,17 +897,17 @@ fn typed_form_text_comes_back_without_secrets() {
     // Ni el numero de tarjeta que la pagina no marca ni lo que va con el.
     assert!(!kept.contains("4111") && !kept.contains("CADUCA"), "{kept}");
     // Restaurada, y luego yendo a otra pagina y volviendo.
-    let second = [back, &b.go("otra"), "tecla alt+left\n", back, "salir\n"];
+    let second = ["esperar_carga\n", back, &b.go("otra"), "tecla alt+left\n", back, "salir\n"];
     b.run(&second.concat());
     // Borrar los datos de navegacion lo quita del disco.
     assert!(file.exists());
-    b.run(&[back, "orden borrar_datos\nsalir\n"].concat());
+    b.run(&["esperar_carga\n", back, "orden borrar_datos\nsalir\n"].concat());
     assert!(!file.exists());
     // Escrito otra vez, al apagar el ajuste se borra, y la sesion vuelve sin ello.
     let again = "esperar_titulo f___0_a_1__ 180\nclic 50 100\nteclear Eva\nesperar_formulario Eva 180\nsalir\n";
     b.run(again);
     assert!(file.exists());
-    b.run("esperar_titulo f_Eva__0_a_1__ 180\norden no_guardar_formularios\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo f_Eva__0_a_1__ 180\norden no_guardar_formularios\nsalir\n");
     assert!(!file.exists());
     b.run("esperar_titulo f___0_a_1__ 180\nsalir\n");
     assert!(!file.exists());
@@ -931,7 +931,7 @@ fn typed_form_text_just_before_leaving_is_kept() {
         close.into(),
     ];
     b.run(&first.concat());
-    let second = ["esperar_titulo f_Ana__0_a_1__ 180\nclic 50 100\nteclear x\n", &b.go("otra"), close];
+    let second = ["esperar_carga\nesperar_titulo f_Ana__0_a_1__ 180\nclic 50 100\nteclear x\n", &b.go("otra"), close];
     b.run(&second.concat());
     b.run("esperar_titulo lista 180\ntecla alt+left\nesperar_titulo f_Anax__0_a_1__ 180\nsalir\n");
     b.remove();
@@ -1440,7 +1440,7 @@ fn text_typed_inside_a_shadow_tree_comes_back_with_the_session() {
         "clic 50 100\nteclear Ana\nesperar_titulo s_Ana 180\nesperar_formulario Ana 180\nsalir\n".into(),
     ];
     b.run(&first.concat());
-    b.run("esperar_titulo s_Ana 180\nsalir\n");
+    b.run("esperar_carga\nesperar_titulo s_Ana 180\nsalir\n");
     b.remove();
 }
 

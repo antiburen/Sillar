@@ -2105,7 +2105,12 @@ fn closed_page_sends_only_what_a_retired_document_may() {
         pump_until(&mut p, Duration::from_millis(100), |_| false);
     }
     assert!(cookie("cerrada"), "no llego la cookie (el keepalive: {})", asked("/ka-cerrada"));
-    assert!(asked("/ka-cerrada"), "llego la cookie pero no el keepalive");
+    assert!(
+        asked("/ka-cerrada"),
+        "llego la cookie pero no el keepalive: en vuelo {}, el servidor vio {:?}",
+        p.keepalive_in_flight(),
+        log.lock().unwrap().iter().filter_map(|l| l.lines().next()).collect::<Vec<_>>()
+    );
     let origin = format!("http://127.0.0.1:{port}");
     let r = net.storage.apply("http://127.0.0.1", &origin, &rsm_protocol::StorageOp::Get { key: "cerrada".into() });
     assert!(matches!(r, rsm_protocol::StorageResult::Value { value: Some(_) }), "{r:?}");
@@ -2143,7 +2148,12 @@ fn a_closed_page_still_writes_after_a_long_stall() {
         pump_until(&mut p, Duration::from_millis(100), |_| false);
     }
     assert!(cookie("cerrada"), "no llego la cookie (el keepalive: {})", asked("/ka-cerrada"));
-    assert!(asked("/ka-cerrada"), "llego la cookie pero no el keepalive");
+    assert!(
+        asked("/ka-cerrada"),
+        "llego la cookie pero no el keepalive: en vuelo {}, el servidor vio {:?}",
+        p.keepalive_in_flight(),
+        log.lock().unwrap().iter().filter_map(|l| l.lines().next()).collect::<Vec<_>>()
+    );
 }
 
 /// Al cerrar la ultima ventana de incognito (cierra sus paginas y en seguida el perfil, en ese
@@ -3605,10 +3615,12 @@ const read = async (rd, n) => { for (;;) { const x = await rd.read(); if (x.done
 })().catch(e => document.title = 'fin ' + e);
 </script>";
 
-const SLOW_WORKER: &str = "(async () => {
+// El oyente va antes de cualquier espera: la pagina manda `sigue` sin saber si el worker ya
+// pidio lo suyo, y un mensaje sin oyente se pierde.
+const SLOW_WORKER: &str = "const sigue = new Promise(ok => onmessage = ok);
+(async () => {
   const rd = (await fetch('/grande?worker')).body.getReader();
   let n = (await rd.read()).value.length;
-  const sigue = new Promise(ok => onmessage = ok);
   postMessage('parado');
   await sigue;
   for (;;) { const x = await rd.read(); if (x.done) break; n += x.value.length; }
@@ -3802,7 +3814,14 @@ fn a_slowly_read_body_is_not_downloaded_ahead() {
         }
         title.starts_with("fin ")
     });
-    assert_eq!(title, format!("fin {SIZE} {SIZE} {SIZE} {SIZE} no"), "{:?}", p.console(page));
+    assert_eq!(
+        title,
+        format!("fin {SIZE} {SIZE} {SIZE} {SIZE} no"),
+        "escrito por el servidor {:?}, peticiones en curso {}, consola {:?}",
+        written.lock().unwrap(),
+        p.page_fetches(page),
+        p.console(page)
+    );
     // Ninguna queda a medias, tampoco la cancelada.
     let end = Instant::now() + Duration::from_secs(60);
     while p.page_fetches(page) > 0 && Instant::now() < end {

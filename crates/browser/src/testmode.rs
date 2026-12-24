@@ -324,6 +324,45 @@ impl Runner {
         true
     }
 
+    /// Lo que escribe `gpu`: el proceso de GPU y como presenta cada ventana.
+    fn gpu_report(&mut self, app: &App) -> String {
+        let mut out = format!(
+            "estado {:?}\npid {:?}\nincognito {:?} {:?}\n",
+            app.s.procs.gpu.status(),
+            app.s.procs.gpu.pid(),
+            app.s.procs.gpu_incognito.status(),
+            app.s.procs.gpu_incognito.pid()
+        );
+        out.push_str(&format!("tiempo_ms {}\n", app.s.started.elapsed().as_millis()));
+        out.push_str(&format!("caidas {:?}\n", app.s.procs.gpu.crash_log()));
+        out.push_str(&format!("espera_gpu_max {}\n", app.s.procs.gpu.take_max_wait().max(app.s.procs.gpu_incognito.take_max_wait()).as_millis()));
+        out.push_str(&format!(
+            "bloqueo_max {}\nvideos_gpu {}\nvideo_gpu_paquetes_fotogramas_mostrados_perdidas {:?}\nvideo_gpu_fotogramas_por_pid {:?}\nvideo_gpu_error {}\n",
+            self.max_gap.as_millis(),
+            app.s.procs.media.gpu_players(),
+            app.s.procs.media.gpu_stats(),
+            app.s.procs.media.gpu_frames_by_pid(),
+            app.s.procs.media.gpu_last_error()
+        ));
+        out.push_str(&format!("flujos_gpu {} {}\n", app.s.procs.gpu.video_streams(), app.s.procs.gpu_incognito.video_streams()));
+        self.max_gap = Duration::ZERO;
+        out.push_str(&format!("superficies_fallidas {}\nsuperficie_enorme_pedida {:?}\n", self.surfaces_failed, self.huge_asked));
+        out.push_str(&format!("lienzos_gpu {}\n", gl_layers(app)));
+        for (i, win) in app.windows.iter().enumerate() {
+            let copy = win.gpu.as_ref().map_or(0, |g| g.copy_bytes());
+            out.push_str(&format!("pixeles {i} superficie {} copia {copy}\n", win.win.surface_bytes()));
+        }
+        out.push_str(&format!("presentaciones_lienzo {}\n", app.s.counts.gl_frames.get()));
+        out.push_str(&format!("pinturas_gdi {}\n", app.s.counts.gdi_frames.get()));
+        out.push_str(&format!("contextos_gl {}\n", app.s.procs.gpu.gl_contexts()));
+        out.push_str(&format!("colgadas {}\n", app.s.counts.hangs.get()));
+        for (i, win) in app.windows.iter().enumerate() {
+            let how = win.gpu.as_ref().map_or("gdi".to_string(), |g| format!("gpu {}", g.pid()));
+            out.push_str(&format!("ventana {i} {} {how}\n", if win.incognito { "incognito" } else { "normal" }));
+        }
+        out
+    }
+
     /// Aparecio un dialogo de salida en la pestana de titulo `title`: lo anota y devuelve si se
     /// sale.
     pub(crate) fn leave_dialog(&mut self, title: &str) -> bool {
@@ -388,8 +427,14 @@ impl Runner {
                 return false;
             }
             self.wait_video_gpu = None;
-            if have != n && self.gave_up(&format!("hay {have} videos en la GPU")) {
-                return true;
+            if have != n {
+                // Con el estado de la GPU y lo que el renderer dice componer: sin ello no se sabe
+                // que paso falto.
+                let shown: Vec<_> = app.windows.iter().filter_map(|w| w.tab().page).map(|p| (p, app.s.procs.videos(p).to_vec())).collect();
+                let state = format!("hay {have} videos en la GPU\n{}{}videos_de_las_paginas {shown:?}", self.gpu_report(app), app.s.procs.media.gpu_state());
+                if self.gave_up(&state) {
+                    return true;
+                }
             }
         }
         if let Some((n, limit)) = self.wait_gl_layers {
@@ -817,7 +862,8 @@ impl Runner {
             if !done && now < *limit {
                 return false;
             }
-            let missing = (!done).then(|| format!("titulo {title:?}"));
+            // Con como esta la pestana: cargando para siempre, sin pagina o con un error se distinguen.
+            let missing = (!done).then(|| format!("titulo {title:?} ({})", tab_state(app, w)));
             self.wait_title = None;
             self.title_progress = None;
             if missing.is_some_and(|m| self.gave_up(&m)) {
@@ -1567,40 +1613,7 @@ impl Runner {
                 "gpu" => {
                     // Estado del proceso de GPU y como presenta cada ventana.
                     let path = self.path(rest);
-                    let mut out = format!(
-                        "estado {:?}\npid {:?}\nincognito {:?} {:?}\n",
-                        app.s.procs.gpu.status(),
-                        app.s.procs.gpu.pid(),
-                        app.s.procs.gpu_incognito.status(),
-                        app.s.procs.gpu_incognito.pid()
-                    );
-                    out.push_str(&format!("tiempo_ms {}\n", app.s.started.elapsed().as_millis()));
-                    out.push_str(&format!("caidas {:?}\n", app.s.procs.gpu.crash_log()));
-                    out.push_str(&format!("espera_gpu_max {}\n", app.s.procs.gpu.take_max_wait().max(app.s.procs.gpu_incognito.take_max_wait()).as_millis()));
-                    out.push_str(&format!(
-                        "bloqueo_max {}\nvideos_gpu {}\nvideo_gpu_paquetes_fotogramas_mostrados_perdidas {:?}\nvideo_gpu_fotogramas_por_pid {:?}\nvideo_gpu_error {}\n",
-                        self.max_gap.as_millis(),
-                        app.s.procs.media.gpu_players(),
-                        app.s.procs.media.gpu_stats(),
-                        app.s.procs.media.gpu_frames_by_pid(),
-                        app.s.procs.media.gpu_last_error()
-                    ));
-                    out.push_str(&format!("flujos_gpu {} {}\n", app.s.procs.gpu.video_streams(), app.s.procs.gpu_incognito.video_streams()));
-                    self.max_gap = Duration::ZERO;
-                    out.push_str(&format!("superficies_fallidas {}\nsuperficie_enorme_pedida {:?}\n", self.surfaces_failed, self.huge_asked));
-                    out.push_str(&format!("lienzos_gpu {}\n", gl_layers(app)));
-                    for (i, win) in app.windows.iter().enumerate() {
-                        let copy = win.gpu.as_ref().map_or(0, |g| g.copy_bytes());
-                        out.push_str(&format!("pixeles {i} superficie {} copia {copy}\n", win.win.surface_bytes()));
-                    }
-                    out.push_str(&format!("presentaciones_lienzo {}\n", app.s.counts.gl_frames.get()));
-                    out.push_str(&format!("pinturas_gdi {}\n", app.s.counts.gdi_frames.get()));
-                    out.push_str(&format!("contextos_gl {}\n", app.s.procs.gpu.gl_contexts()));
-                    out.push_str(&format!("colgadas {}\n", app.s.counts.hangs.get()));
-                    for (i, win) in app.windows.iter().enumerate() {
-                        let how = win.gpu.as_ref().map_or("gdi".to_string(), |g| format!("gpu {}", g.pid()));
-                        out.push_str(&format!("ventana {i} {} {how}\n", if win.incognito { "incognito" } else { "normal" }));
-                    }
+                    let out = self.gpu_report(app);
                     let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(out.as_bytes()));
                 }
                 "minimizar" | "restaurar" => {
@@ -1816,6 +1829,22 @@ fn simulate(app: &mut App, w: usize, what: &str) {
         win.tab_mut().hung = true;
     }
     win.redraw();
+}
+
+/// La pestana activa de la ventana `w` al agotarse un plazo.
+fn tab_state(app: &App, w: usize) -> String {
+    let Some(tab) = app.windows.get(w).map(|x| x.tab()) else { return "sin ventana".into() };
+    let console = tab.page.map(|p| app.s.procs.console(p)).unwrap_or_default();
+    // Los marcos que ya tienen pagina, con su direccion.
+    let frames = tab.page.map(|p| app.s.procs.frame_pages(p)).unwrap_or_default();
+    format!(
+        "cargando {}, pagina {:?}, direccion {:?}, procesos {}, marcos {frames:?}, consola {:?}",
+        tab.loading,
+        tab.page,
+        tab.url().map(rsm_url::Url::as_str),
+        app.s.procs.process_count(),
+        &console[console.len().saturating_sub(5)..]
+    )
 }
 
 /// Las ventanas abiertas, como [`describe_tabs`] y separadas por `|`.
