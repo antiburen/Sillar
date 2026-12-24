@@ -1,7 +1,7 @@
 //! Punto de conexion del motor de paginas con el proceso renderer.
 //!
 //! El renderer crea un [`PageEngine`] por pagina con la [`EngineFactory`] que recibe
-//! [`super::child_main`]. El motor no toca IPC, memoria compartida ni el rasterizador:
+//! [`crate::renderer::child_main`]. El motor no toca IPC, memoria compartida ni el rasterizador:
 //! pide servicios a traves de [`EngineHost`] y entrega lo que graba en [`PageEngine::commit`],
 //! que el compositor rasteriza solo en las zonas danadas y copia a la superficie compartida.
 //!

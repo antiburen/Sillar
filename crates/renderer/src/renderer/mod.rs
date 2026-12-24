@@ -9,7 +9,7 @@ mod agents;
 mod autofill;
 use crate::clipboard;
 mod dialogs;
-pub mod engine;
+pub use crate::engine;
 use crate::files;
 use crate::formats;
 pub mod page;
