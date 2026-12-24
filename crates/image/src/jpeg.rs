@@ -2,8 +2,9 @@
 //! reinicio, escala de grises, YCbCr, RGB, CMYK/YCCK (Adobe), orientacion EXIF y
 //! decodificacion reducida a 1/2, 1/4 y 1/8.
 
-use crate::common::{Image, Limits, be16, orient_dest, premul};
+use crate::common::{Image, Limits, be16, orient_dest};
 use crate::{Error, Format, Info};
+use std::sync::LazyLock;
 
 pub(crate) const ZZ: [u8; 64] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29,
@@ -680,7 +681,7 @@ struct Out {
     stream: bool,
     rings: Vec<Ring>,
     rows: Vec<Vec<u8>>,
-    scratch: Vec<i32>,
+    scratch: Vec<Vec<u16>>,
     line: Vec<u8>,
     rgba: Vec<u8>,
     idct_done: usize,
@@ -734,7 +735,7 @@ impl Out {
             stream,
             rings,
             rows: vec![vec![0u8; ow]; ncomp],
-            scratch: Vec::new(),
+            scratch: vec![Vec::new(); ncomp],
             line: Vec::new(),
             rgba: vec![0u8; ow * oh * 4],
             idct_done: 0,
@@ -786,15 +787,16 @@ impl Out {
         let per = f.vmax * self.n;
         let ow = self.ow;
         for y in m * per..((m + 1) * per).min(self.oh) {
-            for (ci, r) in self.rings.iter().enumerate() {
-                upsample_row(r, y, &mut self.rows[ci], &mut self.scratch);
+            let mut rows: [&[u8]; 4] = [&[]; 4];
+            for (((r, out), scratch), row) in self.rings.iter().zip(&mut self.rows).zip(&mut self.scratch).zip(&mut rows) {
+                *row = upsample_row(r, y, out, scratch);
             }
             if !(2..=8).contains(&self.orientation) {
-                convert_row(self.mode, &self.rows, &mut self.rgba[y * ow * 4..(y + 1) * ow * 4]);
+                convert_row(self.mode, &rows, &mut self.rgba[y * ow * 4..(y + 1) * ow * 4]);
                 continue;
             }
             self.line.resize(ow * 4, 0);
-            convert_row(self.mode, &self.rows, &mut self.line);
+            convert_row(self.mode, &rows, &mut self.line);
             let nw = if self.orientation >= 5 { self.oh } else { ow };
             for x in 0..ow {
                 let (dx, dy) = orient_dest(self.orientation, x, y, ow, self.oh);
@@ -823,9 +825,9 @@ struct Ratio {
     hv: (usize, usize, usize, usize),
 }
 
-/// Fila `y` de la salida de un componente, ampliada desde sus muestras (filas absolutas, en el
-/// anillo).
-fn upsample_row(ring: &Ring, y: usize, out: &mut [u8], scratch: &mut Vec<i32>) {
+/// Fila `y` de la salida de un componente: la del anillo tal cual si no hay que ampliarla, o la que
+/// se escribe en `out`, ampliada desde sus muestras (filas absolutas, en el anillo).
+fn upsample_row<'a>(ring: &'a Ring, y: usize, out: &'a mut [u8], scratch: &mut Vec<u16>) -> &'a [u8] {
     let (stride, r) = (ring.stride, &ring.ratio);
     let ch = ring.ch.max(1);
     let cw = ring.cw.max(1).min(stride);
@@ -836,50 +838,40 @@ fn upsample_row(ring: &Ring, y: usize, out: &mut [u8], scratch: &mut Vec<i32>) {
         for (x, o) in out.iter_mut().enumerate() {
             *o = src[(x * h / hm).min(src.len() - 1)];
         }
-        return;
+        return out;
     }
     match (r.hx, r.vy) {
         (1, 1) => {
             let s = row(y);
+            if let Some(s) = s.get(..out.len()) {
+                return s;
+            }
             for (x, o) in out.iter_mut().enumerate() {
                 *o = s[x.min(s.len() - 1)];
             }
         }
-        (2, 1) | (2, 2) if r.fancy => {
+        (2, 2) if r.fancy => {
+            let i = y / 2;
+            let near = row(i);
+            let far = if y % 2 == 0 { row(i.saturating_sub(1)) } else { row(i + 1) };
             scratch.clear();
-            if r.vy == 2 {
-                let i = y / 2;
-                let near = row(i);
-                let far = if y % 2 == 0 { row(i.saturating_sub(1)) } else { row(i + 1) };
-                scratch.extend(near.iter().zip(far).map(|(&a, &b)| 3 * a as i32 + b as i32));
-            } else {
-                scratch.extend(row(y).iter().map(|&a| a as i32));
-            }
-            let t = &scratch[..];
-            let n = t.len();
-            for (x, o) in out.iter_mut().enumerate() {
-                let i = (x / 2).min(n - 1);
-                let left = x % 2 == 0;
-                let edge = if left { i == 0 } else { i + 1 >= n };
-                let nb = if left { t[i.saturating_sub(1)] } else { t[(i + 1).min(n - 1)] };
-                let cur = t[i];
-                *o = if r.vy == 2 {
-                    let bias = if left { 8 } else { 7 };
-                    if edge { ((cur * 4 + bias) >> 4) as u8 } else { ((cur * 3 + nb + bias) >> 4) as u8 }
-                } else if edge {
-                    cur as u8
-                } else {
-                    ((cur * 3 + nb + if left { 1 } else { 2 }) >> 2) as u8
-                };
-            }
+            scratch.extend(near.iter().zip(far).map(|(&a, &b)| 3 * u16::from(a) + u16::from(b)));
+            double_row::<8, 7, 4>(scratch, out);
+        }
+        (2, 1) if r.fancy => {
+            scratch.clear();
+            scratch.extend(row(y).iter().map(|&a| u16::from(a)));
+            double_row::<1, 2, 2>(scratch, out);
         }
         (1, 2) if r.fancy => {
             let i = y / 2;
             let (near, far, bias) = if y % 2 == 0 { (row(i), row(i.saturating_sub(1)), 1) } else { (row(i), row(i + 1), 2) };
-            for (x, o) in out.iter_mut().enumerate() {
-                let x = x.min(near.len() - 1);
-                *o = ((3 * near[x] as i32 + far[x] as i32 + bias) >> 2) as u8;
+            let n = out.len().min(near.len());
+            let (body, tail) = out.split_at_mut(n);
+            for ((o, &a), &b) in body.iter_mut().zip(near).zip(far) {
+                *o = ((3 * u16::from(a) + u16::from(b) + bias) >> 2) as u8;
             }
+            tail.fill(body.last().copied().unwrap_or(0));
         }
         (hx, vy) => {
             let s = row(y / vy);
@@ -888,6 +880,32 @@ fn upsample_row(ring: &Ring, y: usize, out: &mut [u8], scratch: &mut Vec<i32>) {
             }
         }
     }
+    out
+}
+
+/// Ampliacion suave al doble en horizontal de `t` (las muestras, o su suma en vertical): cada
+/// salida es tres partes de la muestra mas cercana y una de la siguiente hacia ese lado, que en los
+/// bordes es ella misma.
+fn double_row<const LEFT: u16, const RIGHT: u16, const SHIFT: u32>(t: &[u16], out: &mut [u8]) {
+    let n = t.len();
+    let mix = |near: u16, next: u16, bias: u16| ((3 * near + next + bias) >> SHIFT) as u8;
+    // Las parejas con vecina a los dos lados van de corrido; las demas, de una en una.
+    let (pairs, _) = out.as_chunks_mut::<2>();
+    let inner = n.saturating_sub(2).min(pairs.len().saturating_sub(1));
+    if inner > 0 {
+        let around = t[..inner].iter().zip(&t[1..=inner]).zip(&t[2..inner + 2]);
+        for (p, ((&prev, &cur), &next)) in pairs[1..=inner].iter_mut().zip(around) {
+            *p = [mix(cur, prev, LEFT), mix(cur, next, RIGHT)];
+        }
+    }
+    let done = 2..2 + 2 * inner;
+    for (x, o) in out.iter_mut().enumerate() {
+        if done.contains(&x) {
+            continue;
+        }
+        let i = (x / 2).min(n - 1);
+        *o = if x % 2 == 0 { mix(t[i], t[i.saturating_sub(1)], LEFT) } else { mix(t[i], t[(i + 1).min(n - 1)], RIGHT) };
+    }
 }
 
 #[inline]
@@ -895,11 +913,21 @@ fn clamp(v: i32) -> u8 {
     v.clamp(0, 255) as u8
 }
 
+/// Un pixel RGBA opaco.
+#[inline(always)]
+fn opaque(r: u8, g: u8, b: u8) -> [u8; 4] {
+    (u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16 | 0xff00_0000).to_le_bytes()
+}
+
+/// De YCbCr a RGB en coma fija de 16 bits. Los factores (1.402, 0.344 y 0.714, 1.772) van
+/// repartidos en una parte entera y un resto que cabe en 16 bits, que es lo que el compilador sabe
+/// multiplicar de varios en varios.
+#[inline(always)]
 fn ycc(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
-    let (y, cb, cr) = (y as i32, cb as i32 - 128, cr as i32 - 128);
-    let r = y + ((91881 * cr + 32768) >> 16);
-    let g = y - ((22554 * cb + 46802 * cr + 32768) >> 16);
-    let b = y + ((116130 * cb + 32768) >> 16);
+    let (y, cb, cr) = (i32::from(y), i32::from(cb) - 128, i32::from(cr) - 128);
+    let r = y + cr + ((26345 * cr + 32768) >> 16);
+    let g = y - cr - ((22554 * cb - 18734 * cr + 32768) >> 16);
+    let b = y + 2 * cb + ((-14942 * cb + 32768) >> 16);
     (clamp(r), clamp(g), clamp(b))
 }
 
@@ -907,63 +935,92 @@ fn mul255(a: u8, k: u8) -> u8 {
     ((a as u32 * k as u32 + 127) / 255) as u8
 }
 
-fn convert_row(mode: Mode, rows: &[Vec<u8>], o: &mut [u8]) {
-    let w = o.len() / 4;
-    for x in 0..w {
-        let (r, g, b) = match mode {
-            Mode::Gray => (rows[0][x], rows[0][x], rows[0][x]),
-            Mode::Rgb => (rows[0][x], rows[1][x], rows[2][x]),
-            Mode::Ycc => ycc(rows[0][x], rows[1][x], rows[2][x]),
-            Mode::Ycck => {
-                let (r, g, b) = ycc(rows[0][x], rows[1][x], rows[2][x]);
-                let k = rows[3][x];
-                (mul255(r, k), mul255(g, k), mul255(b, k))
-            }
-            Mode::CmykInv => {
-                let k = rows[3][x];
-                (mul255(rows[0][x], k), mul255(rows[1][x], k), mul255(rows[2][x], k))
-            }
-            Mode::Cmyk => {
-                let k = 255 - rows[3][x];
-                (mul255(255 - rows[0][x], k), mul255(255 - rows[1][x], k), mul255(255 - rows[2][x], k))
+fn convert_row(mode: Mode, rows: &[&[u8]; 4], o: &mut [u8]) {
+    let (out, _) = o.as_chunks_mut::<4>();
+    let w = out.len();
+    // Un bucle por modo, con las filas ya recortadas: sin comprobaciones ni ramas por pixel.
+    macro_rules! each {
+        (|$a:ident| $rgb:expr) => {
+            for (o, &$a) in out.iter_mut().zip(&rows[0][..w]) {
+                let (r, g, b) = $rgb;
+                *o = opaque(r, g, b);
             }
         };
-        o[4 * x..4 * x + 4].copy_from_slice(&[premul(r, 255), premul(g, 255), premul(b, 255), 255]);
+        (|$a:ident, $b:ident, $c:ident| $rgb:expr) => {
+            for (((o, &$a), &$b), &$c) in out.iter_mut().zip(&rows[0][..w]).zip(&rows[1][..w]).zip(&rows[2][..w]) {
+                let (r, g, b) = $rgb;
+                *o = opaque(r, g, b);
+            }
+        };
+        (|$a:ident, $b:ident, $c:ident, $d:ident| $rgb:expr) => {
+            for ((((o, &$a), &$b), &$c), &$d) in out.iter_mut().zip(&rows[0][..w]).zip(&rows[1][..w]).zip(&rows[2][..w]).zip(&rows[3][..w]) {
+                let (r, g, b) = $rgb;
+                *o = opaque(r, g, b);
+            }
+        };
+    }
+    match mode {
+        Mode::Gray => each!(|y| (y, y, y)),
+        Mode::Rgb => each!(|r, g, b| (r, g, b)),
+        Mode::Ycc => each!(|y, cb, cr| ycc(y, cb, cr)),
+        Mode::Ycck => each!(|y, cb, cr, k| {
+            let (r, g, b) = ycc(y, cb, cr);
+            (mul255(r, k), mul255(g, k), mul255(b, k))
+        }),
+        Mode::CmykInv => each!(|c, m, y, k| (mul255(c, k), mul255(m, k), mul255(y, k))),
+        Mode::Cmyk => each!(|c, m, y, k| (mul255(255 - c, 255 - k), mul255(255 - m, 255 - k), mul255(255 - y, 255 - k))),
     }
 }
 
 // ---------------------------------------------------------------- IDCT
 
 fn idct(b: &[i16], q: &[u16; 64], n: usize, out: &mut [u8; 64]) {
-    if n == 8 {
-        idct8(b, q, out);
-        return;
+    match n {
+        8 => idct8(b, q, out),
+        4 => idct_reduced::<4>(b, q, &BASIS[2], out),
+        2 => idct_reduced::<2>(b, q, &BASIS[1], out),
+        _ => idct_reduced::<1>(b, q, &BASIS[0], out),
     }
-    // Reducida: solo la esquina NxN de coeficientes, IDCT de N puntos con la escala de 8.
-    let mut m = [[0f32; 8]; 8];
-    for (x, row) in m.iter_mut().enumerate().take(n) {
-        for (u, e) in row.iter_mut().enumerate().take(n) {
+}
+
+/// Los cosenos de las IDCT de 1, 2 y 4 puntos: `BASIS[i][u][x]` es la frecuencia `u` en la muestra
+/// `x`, con la escala de la de 8.
+static BASIS: LazyLock<[[[f32; 4]; 4]; 3]> = LazyLock::new(|| {
+    let mut basis = [[[0f32; 4]; 4]; 3];
+    for (i, m) in basis.iter_mut().enumerate() {
+        let n = 1usize << i;
+        for (u, row) in m.iter_mut().enumerate().take(n) {
             let a = if u == 0 { 0.353_553_4 } else { 0.5 };
-            *e = a * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / (2 * n) as f32).cos();
+            for (x, e) in row.iter_mut().enumerate().take(n) {
+                *e = a * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / (2 * n) as f32).cos();
+            }
         }
     }
-    let mut tmp = [[0f32; 8]; 8];
-    for v in 0..n {
-        for x in 0..n {
-            let mut s = 0.0;
-            for u in 0..n {
-                s += m[x][u] * (b[v * 8 + u] as i32 * q[v * 8 + u] as i32) as f32;
+    basis
+});
+
+/// Reducida: solo la esquina NxN de coeficientes, IDCT de N puntos. Las muestras van por dentro
+/// para calcular varias a la vez sin cambiar el orden de las sumas de cada una.
+fn idct_reduced<const N: usize>(b: &[i16], q: &[u16; 64], m: &[[f32; 4]; 4], out: &mut [u8; 64]) {
+    let mut tmp = [[0f32; N]; N];
+    for (v, t) in tmp.iter_mut().enumerate() {
+        for u in 0..N {
+            let c = (i32::from(b[v * 8 + u]) * i32::from(q[v * 8 + u])) as f32;
+            for x in 0..N {
+                t[x] += m[u][x] * c;
             }
-            tmp[v][x] = s;
         }
     }
-    for y in 0..n {
-        for x in 0..n {
-            let mut s = 0.0;
-            for v in 0..n {
-                s += m[y][v] * tmp[v][x];
+    for y in 0..N {
+        let mut s = [0f32; N];
+        for v in 0..N {
+            for x in 0..N {
+                s[x] += m[v][y] * tmp[v][x];
             }
-            out[y * n + x] = (s + 128.5).floor().clamp(0.0, 255.0) as u8;
+        }
+        // La conversion trunca y satura: lo mismo que redondear hacia abajo y recortar.
+        for x in 0..N {
+            out[y * N + x] = (s[x] + 128.5) as u8;
         }
     }
 }
@@ -1262,4 +1319,47 @@ fn block_ac_refine(br: &mut Bits, blk: &mut [i16], ac: Option<&Huff>, ss: usize,
         *eobrun -= 1;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colour_matches_the_plain_formula_for_every_input() {
+        let clip = |v: i32| v.clamp(0, 255) as u8;
+        for cb in 0..=255u8 {
+            for cr in 0..=255u8 {
+                let (u, v) = (i32::from(cb) - 128, i32::from(cr) - 128);
+                let (r, g, b) = ((91881 * v + 32768) >> 16, (22554 * u + 46802 * v + 32768) >> 16, (116130 * u + 32768) >> 16);
+                for y in 0..=255u8 {
+                    let l = i32::from(y);
+                    assert_eq!(ycc(y, cb, cr), (clip(l + r), clip(l - g), clip(l + b)), "{y} {cb} {cr}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn doubling_a_row_matches_doing_it_pixel_by_pixel() {
+        // Todos los anchos pequenos, con salidas mas cortas, justas y mas largas que el doble.
+        fn check<const LEFT: u16, const RIGHT: u16, const SHIFT: u32>(t: &[u16], len: usize) {
+            let mut out = vec![0u8; len];
+            double_row::<LEFT, RIGHT, SHIFT>(t, &mut out);
+            let n = t.len();
+            for (x, &got) in out.iter().enumerate() {
+                let i = (x / 2).min(n - 1);
+                let (next, bias) = if x % 2 == 0 { (t[i.saturating_sub(1)], LEFT) } else { (t[(i + 1).min(n - 1)], RIGHT) };
+                assert_eq!(got, ((3 * t[i] + next + bias) >> SHIFT) as u8, "ancho {n}, salida {len}, x {x}");
+            }
+        }
+        for n in 1..40usize {
+            let sums: Vec<u16> = (0..n).map(|i| (i * 397 % 1021) as u16).collect();
+            let samples: Vec<u16> = sums.iter().map(|&v| v % 256).collect();
+            for len in 0..=2 * n + 5 {
+                check::<8, 7, 4>(&sums, len);
+                check::<1, 2, 2>(&samples, len);
+            }
+        }
+    }
 }
