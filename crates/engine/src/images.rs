@@ -5,6 +5,7 @@
 //! superar el presupuesto empezando por las que llevan mas tiempo sin verse. Las animadas
 //! tienen un hilo propio solo mientras son visibles.
 
+use crate::handoff::Handoff;
 use crate::host::Waker;
 use crate::limits::*;
 use crate::pool;
@@ -54,9 +55,12 @@ pub(crate) fn key_request(key: &str) -> (&str, Option<&'static str>) {
     }
 }
 
+/// Pixeles encargados a otro hilo.
+type Order = Arc<Handoff<Bitmap>>;
+
 /// Trabajo terminado en otro hilo.
 enum Done {
-    Pixels { url: String, size: (u32, u32), image: Option<Bitmap> },
+    Pixels { url: String, size: (u32, u32), order: Order },
     Svg { url: String, doc: Option<(SvgSize, DisplayList)> },
 }
 
@@ -82,7 +86,8 @@ struct Entry {
     natural_svg: Option<Bitmap>,
     /// Tamano para el que se pidio `bitmap`.
     made_for: (u32, u32),
-    pending: Option<(u32, u32)>,
+    /// El tamano que se esta decodificando en otro hilo, y su encargo.
+    pending: Option<((u32, u32), Order)>,
     /// Los datos no se pueden decodificar.
     broken: bool,
     player: Option<Player>,
@@ -338,14 +343,21 @@ impl Images {
         // Una copia algo mayor sirve: evita rehacerla en cada paso de una animacion de tamano.
         let have = e.made_for;
         let enough = e.bitmap.is_some() && (have == size || (have.0 >= size.0 && have.1 >= size.1 && have.0 <= size.0.saturating_mul(2) && !e.is_svg));
-        if !enough && e.pending != Some(size) && e.pending.is_none() {
-            e.pending = Some(size);
+        if !enough && e.pending.is_none() {
+            let order = Order::default();
+            e.pending = Some((size, order.clone()));
             let name = url.to_string();
             if let Some(v) = e.vector.clone() {
-                self.run(move || Done::Pixels { image: rasterize(&v, (nw, nh), size), url: name, size });
+                self.run(move || {
+                    order.run(|| rasterize(&v, (nw, nh), size));
+                    Done::Pixels { url: name, size, order }
+                });
             } else {
                 let data = e.data.clone();
-                self.run(move || Done::Pixels { image: decode(&data, (nw as u32, nh as u32), size), url: name, size });
+                self.run(move || {
+                    order.run(|| decode(&data, (nw as u32, nh as u32), size));
+                    Done::Pixels { url: name, size, order }
+                });
             }
         }
         self.entries.get(url)?.bitmap.clone()
@@ -380,6 +392,16 @@ impl Images {
             return Some(b.clone());
         }
         if e.animated {
+            return e.bitmap.clone();
+        }
+        // Si otro hilo ya lo decodifica a este tamano, no se repite: se espera o, si no ha empezado, se hace aqui.
+        if e.pending.as_ref().is_some_and(|p| p.0 == size)
+            && let Some((_, order)) = e.pending.take()
+            && let Some(done) = order.claim()
+        {
+            e.broken = done.is_none();
+            e.bitmap = done;
+            e.made_for = size;
             return e.bitmap.clone();
         }
         let b = decode(&e.data, size, size)?;
@@ -459,16 +481,21 @@ impl Images {
         let mut news = News::default();
         while let Ok(d) = self.rx.try_recv() {
             match d {
-                Done::Pixels { url, size, image } => {
+                Done::Pixels { url, size, order } => {
                     let visible = self.visible;
                     let Some(e) = self.entries.get_mut(&*url) else { continue };
+                    // Aunque se lo haya llevado `drawImage`, la pantalla aun no lo muestra.
+                    news.redraw = true;
+                    if !e.pending.as_ref().is_some_and(|p| Arc::ptr_eq(&p.1, &order)) {
+                        continue;
+                    }
                     e.pending = None;
+                    let Some(image) = order.claim() else { continue };
                     e.broken = image.is_none();
                     if visible {
                         e.bitmap = image;
                         e.made_for = size;
                     }
-                    news.redraw = true;
                 }
                 Done::Svg { url, doc } => {
                     let Some((key, e)) = self.entries.get_key_value(&*url).map(|(k, _)| k.clone()).and_then(|k| Some((k.clone(), self.entries.get_mut(&k)?)))

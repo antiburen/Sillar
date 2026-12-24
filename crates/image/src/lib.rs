@@ -36,6 +36,7 @@ mod jpeg;
 mod jpeg_enc;
 mod png;
 mod png_enc;
+mod simd;
 mod vp8;
 mod vp8_tables;
 mod vp8l;

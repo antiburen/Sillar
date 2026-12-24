@@ -5,7 +5,7 @@ PNG encoder. Everything to premultiplied RGBA8. AVIF: the HEIF container (`avif.
 (`yuv.rs`) and AV1 through `rsm-av1` (8 to 12 bits, any subsampling).
 
 ## Allowed dependencies
-`rsm-codec`, `rsm-av1`.
+`rsm-arch` (SIMD), `rsm-codec`, `rsm-av1`.
 
 ## Public interface
 `detect`, `read_info`, `decode`, `decode_scaled` (1/2, 1/4, 1/8), `Animation`, `Image`, `Limits`, `encode_png`.

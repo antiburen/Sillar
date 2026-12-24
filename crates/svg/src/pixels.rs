@@ -20,16 +20,21 @@ pub fn decode(data: &[u8], natural: (u32, u32), size: (u32, u32)) -> Option<Arc<
     let fits = |d: u32| natural.0 / d >= size.0 && natural.1 / d >= size.1;
     let denom = [8u8, 4, 2].into_iter().find(|d| fits(u32::from(*d))).unwrap_or(1);
     let img = rsm_image::decode_scaled(data, &LIMITS, denom).ok()?;
-    to_bitmap(&img.rgba, (img.width, img.height), size)
+    let from = (img.width, img.height);
+    // Sin reducir, los pixeles son suyos: no se copian antes de pasarlos a BGRA.
+    if size.0 < from.0 && size.1 < from.1 { to_bitmap(&img.rgba, from, size) } else { bgra(img.rgba, from) }
 }
 
 /// Pasa de RGBA a BGRA, reduciendo a `size` si es menor.
 pub fn to_bitmap(rgba: &[u8], from: (u32, u32), size: (u32, u32)) -> Option<Arc<Image>> {
-    let mut px = if size.0 < from.0 && size.1 < from.1 { shrink(rgba, from, size) } else { rgba.to_vec() };
+    let small = size.0 < from.0 && size.1 < from.1;
+    if small { bgra(shrink(rgba, from, size), size) } else { bgra(rgba.to_vec(), from) }
+}
+
+fn bgra(mut px: Vec<u8>, (w, h): (u32, u32)) -> Option<Arc<Image>> {
     for p in px.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
     }
-    let (w, h) = if size.0 < from.0 && size.1 < from.1 { size } else { from };
     Image::new(w, h, px)
 }
 

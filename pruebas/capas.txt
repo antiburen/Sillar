@@ -32,7 +32,7 @@ crate rsm-host-base  1  rsm-sys rsm-protocol
 crate rsm-html       1  rsm-dom rsm-encoding dev:rsm-html
 crate rsm-selectors  1  rsm-css-syntax rsm-dom
 crate rsm-css-values 1  rsm-css-syntax
-crate rsm-image      1  rsm-codec rsm-av1 dev:rsm-sys
+crate rsm-image      1  rsm-arch rsm-codec rsm-av1 dev:rsm-sys
 crate rsm-idb        1  rsm-codec dev:rsm-sys
 crate rsm-text       1  rsm-codec
 crate rsm-webgl-gpu  1  rsm-sys rsm-webgl

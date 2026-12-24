@@ -292,6 +292,7 @@ dependencies = [
 name = "rsm-image"
 version = "0.1.0"
 dependencies = [
+ "rsm-arch",
  "rsm-av1",
  "rsm-codec",
  "rsm-sys",

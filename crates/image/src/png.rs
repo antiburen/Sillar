@@ -1,7 +1,8 @@
 //! PNG y APNG: todos los tipos de color, 8/16 bits, interlazado Adam7, tRNS, gAMA.
 
 use crate::common::{Canvas, Dispose, Image, Limits, alloc_rgba, be32, premul};
-use crate::{Error, Format, Info};
+use crate::{Error, Format, Info, simd};
+use rsm_arch::simd::Ssse3;
 use rsm_codec::{Crc32, Decoder, Format as Z};
 
 const SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -229,7 +230,7 @@ pub(crate) fn info(data: &[u8]) -> Result<Info, Error> {
     })
 }
 
-fn unfilter(f: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), Error> {
+pub(crate) fn unfilter(f: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), Error> {
     match f {
         0 => {}
         1 => {
@@ -271,7 +272,7 @@ fn unfilter(f: u8, row: &mut [u8], prev: &[u8], bpp: usize) -> Result<(), Error>
 
 impl Meta {
     /// Convierte una fila sin filtrar a RGBA premultiplicado.
-    fn convert(&self, row: &[u8], n: usize, dst: &mut [u8]) {
+    fn convert(&self, row: &[u8], n: usize, dst: &mut [u8], cpu: Option<Ssse3>) {
         let h = &self.hdr;
         let depth = h.depth as usize;
         let key16 = |i: usize| -> Option<u32> {
@@ -300,6 +301,13 @@ impl Meta {
                     let g = (v * 255 / mask) as u8;
                     let a = if key == Some(v) { 0 } else { 255 };
                     dst[4 * i..4 * i + 4].copy_from_slice(&[premul(g, a), premul(g, a), premul(g, a), a]);
+                }
+            }
+            // Sin color transparente (hacen falta los tres): todo opaco.
+            (2, 8) if self.trns.len() < 6 => {
+                let done = cpu.map_or(0, |t| simd::rgb_to_rgba(t, &row[..3 * n], &mut dst[..4 * n]));
+                for i in done..n {
+                    dst[4 * i..4 * i + 4].copy_from_slice(&[row[3 * i], row[3 * i + 1], row[3 * i + 2], 255]);
                 }
             }
             (2, 8) => {
@@ -347,7 +355,8 @@ impl Meta {
                 }
             }
             (_, 8) => {
-                for i in 0..n {
+                let done = cpu.map_or(0, |t| simd::premultiply(t, &row[..4 * n], &mut dst[..4 * n]));
+                for i in done..n {
                     let a = row[4 * i + 3];
                     if a == 255 {
                         dst[4 * i..4 * i + 4].copy_from_slice(&row[4 * i..4 * i + 4]);
@@ -384,7 +393,8 @@ fn decode_pixels(meta: &Meta, fw: u32, fh: u32, parts: &[&[u8]], limits: &Limits
         }
     }
     let bpp = h.bits_per_pixel().div_ceil(8).max(1);
-    let mut st = RowState { shapes, bpp, si: 0, row_i: 0, consumed: 0, prev: Vec::new(), cur: Vec::new(), tmp: Vec::new(), rows_done: 0, failed: false };
+    let cpu = Ssse3::detect();
+    let mut st = RowState { cpu, shapes, bpp, si: 0, row_i: 0, consumed: 0, prev: Vec::new(), cur: Vec::new(), tmp: Vec::new(), rows_done: 0, failed: false };
     let mut dec = Decoder::new(Z::Zlib, expected.min(usize::MAX as u64) as usize);
     let mut buf: Vec<u8> = Vec::new();
     'outer: for part in parts {
@@ -414,6 +424,8 @@ fn decode_pixels(meta: &Meta, fw: u32, fh: u32, parts: &[&[u8]], limits: &Limits
 }
 
 struct RowState {
+    /// Para las versiones SIMD de los filtros y de la conversion, si la CPU las admite.
+    cpu: Option<Ssse3>,
     shapes: Vec<(u32, u32, u32, u32, u32, u32, usize)>,
     bpp: usize,
     si: usize,
@@ -442,17 +454,18 @@ impl RowState {
             self.cur.clear();
             self.cur.extend_from_slice(&buf[self.consumed + 1..self.consumed + 1 + rb]);
             self.consumed += rb + 1;
-            if unfilter(f, &mut self.cur, &self.prev, self.bpp).is_err() {
+            let fast = self.cpu.is_some_and(|t| simd::unfilter(t, f, &mut self.cur, &self.prev, self.bpp));
+            if !fast && unfilter(f, &mut self.cur, &self.prev, self.bpp).is_err() {
                 self.failed = true;
                 break;
             }
             let y = y0 + self.row_i * dy;
             if dx == 1 {
                 let o = y as usize * fw as usize * 4;
-                meta.convert(&self.cur, pw as usize, &mut out[o..o + pw as usize * 4]);
+                meta.convert(&self.cur, pw as usize, &mut out[o..o + pw as usize * 4], self.cpu);
             } else {
                 self.tmp.resize(pw as usize * 4, 0);
-                meta.convert(&self.cur, pw as usize, &mut self.tmp);
+                meta.convert(&self.cur, pw as usize, &mut self.tmp, self.cpu);
                 for i in 0..pw {
                     let x = x0 + i * dx;
                     let o = (y as usize * fw as usize + x as usize) * 4;

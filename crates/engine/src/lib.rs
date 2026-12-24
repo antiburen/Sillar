@@ -37,6 +37,7 @@ mod fonts;
 mod form_memory;
 mod frames;
 mod frameset;
+mod handoff;
 mod hooks;
 pub mod host;
 mod images;
