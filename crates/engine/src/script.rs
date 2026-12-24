@@ -495,9 +495,18 @@ struct Threads {
     /// Lo que decodifica el sistema, como lo tenia la pagina al crear el primer worker.
     formats: rsm_media::mime::Formats,
     files: Option<std::sync::Arc<dyn host::ThreadFiles>>,
+    cookies: Option<std::sync::Arc<dyn host::ThreadCookies>>,
 }
 
 impl w::ThreadServices for Threads {
+    fn cookie_get(&self) -> String {
+        self.cookies.as_ref().map_or_else(String::new, |c| c.cookies())
+    }
+    fn cookie_set(&self, line: &str) {
+        if let Some(c) = &self.cookies {
+            c.set_cookie(line);
+        }
+    }
     fn random_bytes(&self, out: &mut [u8]) {
         self.crypto.random_bytes(out);
     }
@@ -1671,7 +1680,8 @@ impl w::Host for Bridge {
             let gl = self.services(None, |s| s.thread_webgl());
             let formats = self.view(Default::default(), |v, _| v.shared.media.borrow().formats());
             let files = self.services(None, |s| s.thread_files());
-            self.threads = Some(std::sync::Arc::new(Threads { crypto, waker: self.waker.clone(), kit, gl, formats, files }));
+            let cookies = self.services(None, |s| s.thread_cookies());
+            self.threads = Some(std::sync::Arc::new(Threads { crypto, waker: self.waker.clone(), kit, gl, formats, files, cookies }));
         }
         self.threads.clone()
     }

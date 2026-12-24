@@ -2168,6 +2168,12 @@ pub struct WorkerHost {
 }
 
 impl Host for WorkerHost {
+    fn cookie_get(&mut self) -> String {
+        self.child.services.cookie_get()
+    }
+    fn cookie_set(&mut self, cookie: &str) {
+        self.child.services.cookie_set(cookie);
+    }
     fn can_play_type(&mut self, mime: &str) -> &'static str {
         self.child.services.can_play_type(mime)
     }

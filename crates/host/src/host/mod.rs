@@ -2626,7 +2626,8 @@ impl Processes {
         // que es de la pestana entera (titulo, icono, busqueda) no sale de el.
         let framed = p.tree.link.is_some();
         let top = self.top_of(page);
-        let cross = framed && self.cross_site(page);
+        // Un marco, o la pagina oculta de un service worker de otro sitio.
+        let cross = self.cross_site(page);
         let flags = self.frame_sandbox(page);
         if framed {
             match &m {

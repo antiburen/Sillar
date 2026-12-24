@@ -446,10 +446,12 @@ impl Processes {
     /// El documento de `page` es de otro sitio que el de nivel superior o que alguno intermedio.
     pub(crate) fn cross_site(&self, page: PageId) -> bool {
         let Some(ctx) = self.pages.get(&page).and_then(|p| p.ctx.as_ref()) else { return false };
-        if self.frame_of(page).is_none() {
-            return false;
-        }
         let own = Site::from_origin(&ctx.origin);
+        if self.frame_of(page).is_none() {
+            // La pagina oculta de un service worker de otro sitio (particionado) no es de primera
+            // parte.
+            return self.sw.is_hidden(page) && own != ctx.top_site;
+        }
         ctx.origin.is_opaque() || own != ctx.top_site || self.ancestor_origins(page).iter().skip(1).any(|o| o.is_opaque() || !o.same_site(&ctx.origin))
     }
 

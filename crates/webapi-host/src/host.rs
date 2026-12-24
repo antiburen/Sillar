@@ -2026,6 +2026,14 @@ pub struct SheetInfo {
 pub trait ThreadServices: Send + Sync {
     /// Aleatoriedad del sistema (CNG), como [`Host::random_bytes`].
     fn random_bytes(&self, out: &mut [u8]);
+    /// Las cookies del documento del que cuelga el worker, como [`Host::cookie_get`] y
+    /// [`Host::cookie_set`]. Solo las pide el `cookieStore` de un service worker.
+    fn cookie_get(&self) -> String {
+        String::new()
+    }
+    fn cookie_set(&self, line: &str) {
+        let _ = line;
+    }
     fn digest(&self, algorithm: DigestAlgorithm, data: &[u8]) -> Option<Vec<u8>> {
         let _ = (algorithm, data);
         None

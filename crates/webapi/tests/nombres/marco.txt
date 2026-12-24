@@ -79,6 +79,8 @@
 0:Window.CompressionStream --c getset
 0:Window.ConstantSourceNode --c getset
 0:Window.ConvolverNode --c getset
+0:Window.CookieChangeEvent w-c function
+0:Window.CookieStore w-c function
 0:Window.CountQueuingStrategy --c getset
 0:Window.Crypto w-c function
 0:Window.CryptoKey w-c function
@@ -533,6 +535,7 @@
 0:Window.closed -ec get
 0:Window.confirm wec function
 0:Window.console w-c object
+0:Window.cookieStore -ec get
 0:Window.crossOriginIsolated -ec get
 0:Window.crypto -ec get
 0:Window.customElements -ec get

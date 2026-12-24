@@ -7027,3 +7027,95 @@ fn a_tab_that_speaks_shows_it_and_muting_it_silences_the_voice() {
     voices.said()[1].report(Event::End);
     assert!(pump_progress(&mut p, &mut seen, page, wait, |_, s| audible(s) == Some(false)), "{:?}", seen.events);
 }
+
+/// `cookieStore` con el frasco de verdad: lo que escribe va en la peticion siguiente, no ve las
+/// `HttpOnly` ni avisa de ellas, y un marco de otro sitio no se entera de las cookies de ese sitio
+/// que no puede leer.
+#[test]
+fn cookie_store_has_the_rules_of_the_browser() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    let listen = "const seen = [], waiting = [];
+        cookieStore.onchange = e => {
+          seen.push('+' + e.changed.map(c => c.name + '=' + c.value).join() + ' -' + e.deleted.map(c => c.name).join());
+          waiting.splice(0).forEach(r => r());
+        };
+        const next = () => new Promise(r => waiting.push(r));
+        const all = async () => (await cookieStore.getAll()).map(c => c.name + '=' + c.value).sort().join();";
+    b.page(
+        "/marco",
+        &format!(
+            "<!DOCTYPE html><body><script>{listen}
+            addEventListener('message', async () => parent.postMessage('lee=' + await all() + ' avisos=' + seen.join(), '*'));
+            (async () => {{
+              const first = next();
+              await cookieStore.set({{ name: 'estricta', value: '1' }});
+              await cookieStore.set({{ name: 'particion', value: '1', partitioned: true, sameSite: 'none' }});
+              await first;
+              parent.postMessage('listo', '*');
+            }})();
+            </script>"
+        ),
+    );
+    b.page_with("/propia", "Set-Cookie: propia=1; SameSite=None; Secure\r\n", "");
+    a.page_with("/pon-secreta", "Set-Cookie: secreta=2; HttpOnly\r\n", "");
+    a.page_with("/pon-vista", "Set-Cookie: servidor=3\r\n", "");
+    a.page("/eco", "");
+    a.page("/retenido", "");
+    a.page_with(
+        "/",
+        "Set-Cookie: secreta=1; HttpOnly\r\nSet-Cookie: vista=1\r\n",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><body><script>{listen}
+            let frame, told;
+            addEventListener('message', e => e.data === 'listo' ? frame() : told(e.data));
+            (async () => {{
+              const before = await all();
+              const framed = new Promise(r => frame = r);
+              const f = document.createElement('iframe'); f.src = '{}'; document.body.appendChild(f);
+              await framed;
+              const first = next();
+              await cookieStore.set('puesta', '2');
+              await fetch('/eco');
+              await first;
+              await fetch('/pon-secreta');
+              const second = next();
+              await fetch('/pon-vista');
+              await second;
+              document.title = 'esperando';
+              await fetch('/retenido');
+              const answer = new Promise(r => told = r);
+              f.contentWindow.postMessage('dime', '*');
+              const frameSays = await answer;
+              // Un `srcdoc` es del mismo origen; con `sandbox`, de ninguno.
+              const inline = sandbox => new Promise(r => {{
+                told = r;
+                const g = document.createElement('iframe');
+                if (sandbox) g.sandbox = sandbox;
+                g.srcdoc = `<script>cookieStore.get('vista').then(c => 'lee ' + c.value, e => e.name).then(v => parent.postMessage(v, '*'))</scr` + `ipt>`;
+                document.body.appendChild(g);
+              }});
+              const srcdoc = [await inline(), await inline('allow-scripts')].join();
+              document.title = 'fin|antes=' + before + '|lee=' + await all() + '|avisos=' + seen.join(';') + '|marco ' + frameSays + '|srcdoc ' + srcdoc;
+            }})().catch(e => document.title = 'error ' + e);
+            </script>",
+            b.url("/marco")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    load(&mut p, &net, &a.url("/"));
+    wait_title(&mut p, &mut seen, "esperando");
+    // El otro sitio recibe en primera parte una cookie que su marco, de terceros, no puede leer.
+    net.client.fetch(Request::navigate(Url::parse(&b.url("/propia")).unwrap())).collect().unwrap();
+    a.release("/retenido");
+    wait_title(&mut p, &mut seen, "fin|");
+    assert_eq!(
+        seen.title(),
+        "fin|antes=vista=1|lee=puesta=2,servidor=3,vista=1|avisos=+puesta=2 -;+servidor=3 -|marco lee=particion=1 avisos=+particion=1 -|srcdoc lee 1,SecurityError"
+    );
+    let sent = a.requests("/eco");
+    let cookies = sent[0].lines().find_map(|l| l.split_once(": ").filter(|h| h.0.eq_ignore_ascii_case("cookie"))).map_or("", |h| h.1);
+    assert!(cookies.contains("puesta=2") && cookies.contains("secreta=1"), "{cookies}");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}

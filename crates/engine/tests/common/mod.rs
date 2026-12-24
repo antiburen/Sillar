@@ -341,6 +341,8 @@ pub struct Services {
     pub local: BTreeMap<String, String>,
     pub session: BTreeMap<String, String>,
     pub cookies: Vec<String>,
+    /// Escrituras de cookies sin avisar a la pagina (`Page::cookies_changed`).
+    pub cookie_changes: u32,
     /// WebGL con un ejecutor WARP en el proceso (y WebGL 2 activado).
     pub webgl: bool,
     /// Se ofrecen claves de acceso.
@@ -432,7 +434,20 @@ impl ScriptServices for Services {
         self.cookies.join("; ")
     }
     fn set_cookie(&mut self, line: &str) {
-        self.cookies.push(line.split(';').next().unwrap_or("").trim().to_string());
+        // Un frasco de mentira: por nombre, sin rutas ni dominios; `Max-Age=0` borra y un guion no
+        // escribe `HttpOnly`.
+        let mut parts = line.split(';');
+        let pair = parts.next().unwrap_or("").trim();
+        let attributes: Vec<(&str, &str)> = parts.map(|a| a.trim().split_once('=').unwrap_or((a.trim(), ""))).collect();
+        if !attributes.iter().any(|a| a.0.eq_ignore_ascii_case("httponly")) {
+            let name = |c: &str| c.split_once('=').map_or("", |p| p.0.trim()).to_string();
+            let new = name(pair);
+            self.cookies.retain(|c| name(c) != new);
+            if !attributes.iter().any(|a| a.0.eq_ignore_ascii_case("max-age") && a.1.parse::<i64>().is_ok_and(|s| s <= 0)) {
+                self.cookies.push(pair.to_string());
+            }
+            self.cookie_changes += 1;
+        }
     }
     fn storage(&mut self, session: bool, op: StorageOp<'_>) -> Result<StorageReply, StorageError> {
         let area = if session { &mut self.session } else { &mut self.local };

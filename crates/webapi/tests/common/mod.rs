@@ -44,6 +44,8 @@ pub struct Shared {
     pub local: RefCell<BTreeMap<String, String>>,
     pub session: RefCell<BTreeMap<String, String>>,
     pub cookies: RefCell<Vec<String>>,
+    /// Escrituras de cookies sin avisar a la ventana (`Window::cookies_changed`).
+    pub cookie_changes: Cell<u32>,
     pub alerts: RefCell<Vec<String>>,
     pub focus: RefCell<Option<NodeId>>,
     pub mutations: Cell<u32>,
@@ -444,10 +446,20 @@ impl Host for TestHost {
         self.0.permission_answer.get()
     }
     fn cookie_set(&mut self, cookie: &str) {
-        let name = cookie.split('=').next().unwrap_or("").trim().to_string();
-        let mut c = self.0.cookies.borrow_mut();
-        c.retain(|x| x.split('=').next().unwrap_or("").trim() != name);
-        c.push(cookie.to_string());
+        // Un frasco de mentira: por nombre, sin rutas ni dominios; `Max-Age=0` borra y un guion no
+        // escribe `HttpOnly`.
+        let name = |line: &str| line.split(';').next().unwrap_or("").split_once('=').map_or("", |p| p.0.trim()).to_string();
+        let attribute =
+            |key: &str| cookie.split(';').skip(1).map(|a| a.trim().split_once('=').unwrap_or((a.trim(), ""))).find(|a| a.0.eq_ignore_ascii_case(key));
+        if attribute("httponly").is_none() {
+            let new = name(cookie);
+            let mut c = self.0.cookies.borrow_mut();
+            c.retain(|x| name(x) != new);
+            if attribute("max-age").and_then(|a| a.1.parse::<i64>().ok()).is_none_or(|s| s > 0) {
+                c.push(cookie.to_string());
+            }
+            self.0.cookie_changes.set(self.0.cookie_changes.get() + 1);
+        }
     }
     fn has_focus(&mut self) -> bool {
         !self.0.unfocused.get()

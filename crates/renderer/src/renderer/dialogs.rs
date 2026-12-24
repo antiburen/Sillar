@@ -8,7 +8,8 @@
 //! si se corta el canal.
 //!
 //! Por aqui espera tambien la lectura de `document.cookie` que pregunta al navegador
-//! ([`crate::jar`]), que igualmente contesta siempre.
+//! ([`crate::jar`]), que igualmente contesta siempre. Los hilos de service workers preguntan por
+//! una compuerta aparte, de uno en uno.
 
 use rsm_protocol::{DialogKind, DocumentId, PageId, ToBrowser, ToRenderer};
 use rsm_sys::ipc::Channel;
@@ -102,6 +103,8 @@ impl Gate {
 }
 
 static GATE: Gate = Gate::new();
+static WORKER_GATE: Gate = Gate::new();
+static ONE_WORKER: Mutex<()> = Mutex::new(());
 static CHANNEL: OnceLock<Arc<Channel>> = OnceLock::new();
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
@@ -122,19 +125,38 @@ pub fn ask(page: PageId, doc: DocumentId, kind: DialogKind, message: &str, defau
 /// que valen, esperando a que el navegador las diga. `None` si no se pudo preguntar o la pagina ya
 /// no esta.
 pub fn cookies(page: PageId, doc: DocumentId) -> Option<(String, u32)> {
+    cookies_by(&GATE, page, doc)
+}
+
+/// Como [`cookies`], desde el hilo de un service worker.
+pub fn worker_cookies(page: PageId, doc: DocumentId) -> Option<String> {
+    let _one = ONE_WORKER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    cookies_by(&WORKER_GATE, page, doc).map(|c| c.0)
+}
+
+fn cookies_by(gate: &Gate, page: PageId, doc: DocumentId) -> Option<(String, u32)> {
     let chan = CHANNEL.get()?;
     let request = NEXT.fetch_add(1, Ordering::Relaxed);
     let m = ToBrowser::GetCookies { page, doc, request };
-    let cookies = GATE.ask(page, request, || chan.send(&m.encode()).is_ok())?;
-    Some((cookies, GATE.lock().fresh_for))
+    let cookies = gate.ask(page, request, || chan.send(&m.encode()).is_ok())?;
+    Some((cookies, gate.lock().fresh_for))
+}
+
+/// Manda `m` por el canal, desde cualquier hilo.
+pub fn send(m: &ToBrowser) {
+    if let Some(chan) = CHANNEL.get() {
+        let _ = chan.send(&m.encode());
+    }
 }
 
 pub fn on_message(m: &ToRenderer) {
     GATE.on_message(m);
+    WORKER_GATE.on_message(m);
 }
 
 pub fn disconnected() {
     GATE.close();
+    WORKER_GATE.close();
 }
 
 #[cfg(test)]

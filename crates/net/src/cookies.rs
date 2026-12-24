@@ -716,9 +716,13 @@ impl CookieJar {
         if lname.starts_with("__host-") && !(p.secure && secure_origin && p.domain.is_none() && path == "/") {
             return false;
         }
+        // Estos solo los pone el servidor, y `HttpOnly`: ni `document.cookie` ni `cookieStore`.
+        if (lname.starts_with("__http-") || lname.starts_with("__host-http-")) && !(p.secure && secure_origin && p.http_only && ctx.http_api) {
+            return false;
+        }
         if p.name.is_empty() {
             let lv = p.value.to_ascii_lowercase();
-            if lv.starts_with("__secure-") || lv.starts_with("__host-") {
+            if lv.starts_with("__secure-") || lv.starts_with("__host-") || lv.starts_with("__http-") {
                 return false;
             }
         }
@@ -1325,6 +1329,22 @@ mod tests {
         assert!(set(&jar, "https://example.com/", "__Host-b=1; Secure; Path=/"));
         assert!(!set(&jar, "https://example.com/", "__host-c=1"));
         assert!(!set(&jar, "https://example.com/", "=__Host-x"));
+        assert!(!set(&jar, "https://example.com/", "__Http-d=1; Secure"));
+        assert!(!set(&jar, "https://example.com/", "__HTTP-d=1; HttpOnly"));
+        assert!(set(&jar, "https://example.com/", "__Http-d=1; Secure; HttpOnly"));
+        assert!(!set(&jar, "https://example.com/", "__Host-Http-e=1; Secure; HttpOnly; Path=/x"));
+        assert!(set(&jar, "https://example.com/", "__Host-Http-e=1; Secure; HttpOnly; Path=/"));
+        let url = Url::parse("https://example.com/").unwrap();
+        let script = CookieContext {
+            url: &url,
+            top_level_site: &Site::from_origin(&url.origin()),
+            same_site: SameSiteContext::SameSite,
+            http_api: false,
+            storage_access: false,
+        };
+        assert!(!jar.set_from_script(&script, "__Http-f=1; Secure; HttpOnly"));
+        assert!(!jar.set_from_script(&script, "__Http-f=1; Secure"));
+        assert!(!set(&jar, "https://example.com/", "=__Http-x"));
         // Una cookie no segura no pisa una segura.
         assert!(set(&jar, "https://example.com/", "s=1; Secure"));
         assert!(!set(&jar, "http://example.com/", "s=2"));

@@ -22,6 +22,8 @@ que la pagina lo lea aunque aun no hubiera usado la API. Pruebas: `cargo test -p
 - Las paginas en la cache de atras/adelante no retienen versiones ni salen en `matchAll`; si una activacion o un
   `claim` les cambiaria el controlador, se expulsan, como Chrome.
 - Marcos de terceros: la misma decision de particion o bloqueo que IndexedDB.
+- La pagina oculta puede pedir y escribir sus cookies (`cookieStore`) como cualquier documento: la URL la pone el
+  navegador; la de una particion de terceros cuenta como entre sitios.
 - Borrar los datos de un sitio, bloquearlo despues de registrar y «borrar al cerrar» olvidan sus registros y paran sus
   hilos, por el mismo camino que IndexedDB y Cache Storage. `Clear-Site-Data:
   "storage"` hace lo mismo con su origen y particion (ver `net.md`); las paginas controladas se quedan sin controlador y

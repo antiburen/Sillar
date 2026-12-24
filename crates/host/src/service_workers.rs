@@ -708,6 +708,9 @@ impl Processes {
             // Los puertos que se le dieron (ver `ports`).
             | B::PortMessage { .. }
             | B::PortClose { .. }
+            // El `cookieStore` del hilo, con las reglas de cualquier documento.
+            | B::GetCookies { .. }
+            | B::SetCookie { .. }
             | B::WsOpen { .. }
             | B::WsSend { .. }
             | B::WsClose { .. }

@@ -16,6 +16,7 @@
 0:ServiceWorkerGlobalScope.Clients w-c function
 0:ServiceWorkerGlobalScope.CloseEvent w-c function
 0:ServiceWorkerGlobalScope.CompressionStream --c getset
+0:ServiceWorkerGlobalScope.CookieStore w-c function
 0:ServiceWorkerGlobalScope.CountQueuingStrategy --c getset
 0:ServiceWorkerGlobalScope.Crypto w-c function
 0:ServiceWorkerGlobalScope.CryptoKey w-c function
@@ -160,6 +161,7 @@
 0:ServiceWorkerGlobalScope.clearInterval w-c function
 0:ServiceWorkerGlobalScope.clearTimeout w-c function
 0:ServiceWorkerGlobalScope.console w-c object
+0:ServiceWorkerGlobalScope.cookieStore -ec get
 0:ServiceWorkerGlobalScope.decodeURI w-c function
 0:ServiceWorkerGlobalScope.decodeURIComponent w-c function
 0:ServiceWorkerGlobalScope.encodeURI w-c function

@@ -7,8 +7,8 @@
 //! Chrome. Preguntar tiene un tope, por debajo de lo que el navegador admite a un renderer: pasado
 //! (una pagina que escribe y lee en bucle), se lee la copia que hay.
 
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Cuantas veces pudo cambiar lo de alguna copia. Lo cuentan el hilo que lee del navegador y el
@@ -27,22 +27,27 @@ pub(crate) fn changes() -> u64 {
 /// lejos de los 20 000 mensajes y 2 000 por segundo que el navegador admite.
 const ASK_BURST: u32 = 1000;
 const ASK_RATE: u32 = 500;
+/// Escrituras de los service workers del proceso, que no pasan por el cupo de una pagina.
+const WRITE_BURST: u32 = 400;
+const WRITE_RATE: u32 = 200;
 
-/// Lo que queda del cupo de preguntas.
-struct Asks {
+/// Lo que queda de un cupo.
+struct Budget {
+    burst: u32,
+    rate: u32,
     left: f64,
     at: Option<Instant>,
 }
 
-impl Asks {
-    const fn new() -> Asks {
-        Asks { left: ASK_BURST as f64, at: None }
+impl Budget {
+    const fn new(burst: u32, rate: u32) -> Budget {
+        Budget { burst, rate, left: burst as f64, at: None }
     }
 
     fn take(&mut self, now: Instant) -> bool {
         let elapsed = self.at.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64());
         self.at = Some(now);
-        self.left = (self.left + elapsed * f64::from(ASK_RATE)).min(f64::from(ASK_BURST));
+        self.left = (self.left + elapsed * f64::from(self.rate)).min(f64::from(self.burst));
         if self.left < 1.0 {
             return false;
         }
@@ -51,13 +56,22 @@ impl Asks {
     }
 }
 
-thread_local! {
-    static ASKS: RefCell<Asks> = const { RefCell::new(Asks::new()) };
+/// Del proceso: los comparten el hilo del motor y los de los service workers.
+static ASKS: Mutex<Budget> = Mutex::new(Budget::new(ASK_BURST, ASK_RATE));
+static WRITES: Mutex<Budget> = Mutex::new(Budget::new(WRITE_BURST, WRITE_RATE));
+
+fn take(budget: &Mutex<Budget>, now: Instant) -> bool {
+    budget.lock().unwrap_or_else(PoisonError::into_inner).take(now)
 }
 
 /// Gasta una pregunta del cupo; `false` si no queda.
 pub(crate) fn may_ask(now: Instant) -> bool {
-    ASKS.with_borrow_mut(|a| a.take(now))
+    take(&ASKS, now)
+}
+
+/// Gasta una escritura del cupo de los service workers; `false` si no queda.
+pub(crate) fn may_write(now: Instant) -> bool {
+    take(&WRITES, now)
 }
 
 /// La marca de una copia que hay que preguntar y la de una que ya no se vuelve a preguntar.
@@ -184,7 +198,7 @@ mod tests {
     #[test]
     fn asking_has_a_budget() {
         let start = Instant::now();
-        let mut asks = Asks::new();
+        let mut asks = Budget::new(ASK_BURST, ASK_RATE);
         assert!((0..ASK_BURST).all(|_| asks.take(start)));
         assert!(!asks.take(start));
         let later = start + Duration::from_secs(1);

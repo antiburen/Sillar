@@ -402,6 +402,10 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
             100
         };
         t.tick(step);
+        // El navegador avisa de que las cookies cambiaron.
+        if std::mem::take(&mut t.services.borrow_mut().cookie_changes) > 0 {
+            t.page.cookies_changed(&mut t.host);
+        }
         if i.is_multiple_of(10) {
             t.paint();
             let now = finished(&mut t);

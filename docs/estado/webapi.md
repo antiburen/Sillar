@@ -489,6 +489,19 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   líneas ni conoce el orden visual de `thead` y `tfoot`.
 - Límites: 2 millones de nodos por ventana y 4 096 niveles de profundidad al insertar desde scripts.
 
+## `cookieStore`
+
+- En ventanas de contexto seguro (`webapi-net/src/cookiestore.rs`): `get`, `getAll`, `set`, `delete`, `change` y
+  `CookieChangeEvent`. No tiene reglas propias sobre qué se ve: lee la cadena de `document.cookie` y escribe por su
+  mismo camino (`HttpOnly`, terceros, reglas por sitio, `SameSite`, prefijos y tope de consultas son los de siempre).
+  Por eso `CookieListItem` solo trae `name` y `value`, y `set` resuelve también cuando el navegador no la guarda.
+- `change` compara con lo último leído: nunca dice más que `getAll`. Un cambio solo de caducidad o atributos no se
+  avisa (la norma sí lo pide). Con el tope de consultas agotado, el aviso puede perderse hasta la siguiente lectura.
+- En el hilo de un service worker (con su opción), sin `change`: pregunta y escribe en nombre de su página oculta,
+  con el mismo tope de consultas y uno propio de 200 escrituras por segundo. `url` solo admite la de su script.
+- Faltan `cookiechange` y `registration.cookies`.
+- Los prefijos `__Http-` y `__Host-Http-` solo entran por HTTP, con `Secure` y `HttpOnly`.
+
 ## Archivos del equipo (`<input type=file>`)
 
 - El selector solo se abre con una pulsacion reciente (que se gasta), en la pestana a la vista y de uno en uno; el

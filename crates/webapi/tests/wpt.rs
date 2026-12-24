@@ -242,6 +242,10 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
     for _ in 0..200_000 {
         serve(&mut w, &shared, root, &mut served);
         w.run_tasks(1000);
+        // El navegador avisa de que las cookies cambiaron.
+        if shared.cookie_changes.take() > 0 && w.cookies_changed() {
+            w.run_tasks(1000);
+        }
         let ops = std::mem::take(&mut *shared.coord.borrow_mut());
         if serve_idb(&mut w, &shared, &mut idb, &mut streams) | coord.serve(&mut w, ops) | serve_clipboard(&mut w, &shared) {
             w.run_tasks(1000);

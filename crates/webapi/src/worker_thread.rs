@@ -52,7 +52,8 @@ pub(crate) fn thread_main(init: Init) {
         languages: init.languages,
         limits: rsm_js::Limits { heap_bytes: WORKER_HEAP_BYTES, ..rsm_js::Limits::default() },
         csp: Vec::new(),
-        cookies_allowed: false,
+        // Solo el de un service worker lee cookies (`cookieStore`).
+        cookies_allowed: init.service.is_some(),
         data_blocked: init.data_blocked,
         time_origin: init.time_origin,
         cross_origin_isolated: init.cross_origin_isolated,

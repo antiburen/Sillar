@@ -825,6 +825,13 @@ pub trait ThreadCrypto: Send + Sync {
     fn digest(&self, alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>>;
 }
 
+/// Las cookies del documento para el hilo de un service worker (`cookieStore`), con las reglas y los
+/// topes de [`ScriptServices::cookies`] y [`ScriptServices::set_cookie`].
+pub trait ThreadCookies: Send + Sync {
+    fn cookies(&self) -> String;
+    fn set_cookie(&self, line: &str);
+}
+
 /// WebGL para los workers (`OffscreenCanvas`): se usa desde sus hilos.
 pub trait ThreadWebGl: Send + Sync {
     /// Contexto nuevo en el proceso de GPU.
@@ -963,6 +970,10 @@ pub trait ScriptServices {
     }
     /// Criptografia para los workers. Sin ella la pagina no puede crear workers.
     fn thread_crypto(&mut self) -> Option<Arc<dyn ThreadCrypto>> {
+        None
+    }
+    /// Cookies para los service workers. Sin ellas, su `cookieStore` lee vacio y no escribe.
+    fn thread_cookies(&mut self) -> Option<Arc<dyn ThreadCookies>> {
         None
     }
     /// Abre el selector de archivos; la respuesta llega con `Page::files_chosen` y el numero

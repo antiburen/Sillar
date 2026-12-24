@@ -1611,6 +1611,7 @@ fn xhr_body_text(cx: &Cx, d: u64) -> String {
 #[doc(hidden)] // para la fachada
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     crate::urlpattern::register(cx, rt, reg);
+    crate::cookiestore::register(cx, rt, reg);
     let hcls = Cls::new(cx, "Headers")
         .ctor(|cx, rt, call| {
             let mut h = HeadersData { list: Vec::new(), guard: Guard::None };
@@ -2173,6 +2174,7 @@ fn call_fn(cx: &Cx, rt: &mut Runtime, f: Value, a: Value) -> HostResult {
 /// `fetch` global e iteradores de `Headers`.
 #[doc(hidden)] // para la fachada
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
+    crate::cookiestore::install(cx, rt)?;
     let c = cx.clone();
     rt.register_function("fetch", 1, move |rt, call| fetch(&c, rt, call));
     let f = rt

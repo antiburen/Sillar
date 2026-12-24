@@ -1255,7 +1255,8 @@ fn server() -> (u16, Arc<Mutex<Served>>) {
                     state.lock().unwrap().preloads.push((path.to_string(), v.to_string()));
                 }
                 let (status, kind, extra, body) = route(path, &state);
-                let body = body.replace("PORT", &port.to_string());
+                let cookie = req.lines().find_map(|l| l.split_once(": ").filter(|h| h.0.eq_ignore_ascii_case("cookie"))).map_or("", |h| h.1);
+                let body = body.replace("PORT", &port.to_string()).replace("@COOKIE@", cookie);
                 let extra = extra.replace("PORT", &port.to_string());
                 let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                 let _ = s.write_all(head.as_bytes());
@@ -1316,6 +1317,20 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
         "/sw/en-marco" => page(EN_MARCO),
         "/sw/sin-worker" => ("200 OK", "text/html", "Content-Security-Policy: worker-src 'none'\r\n", format!("{HELPERS}{PROHIBIDO}")),
         "/sw/cliente" => page(CLIENTE),
+        "/sw/galletas" => {
+            ("200 OK", "text/html; charset=utf-8", "Set-Cookie: secreta=1; HttpOnly\r\nSet-Cookie: dela=pagina\r\n", format!("{HELPERS}{GALLETAS}"))
+        }
+        "/sw/galletas.js" => js(SW_GALLETAS),
+        "/sw/api/cookie" => ("200 OK", "text/plain", "", "@COOKIE@".into()),
+        "/sw/pon-propias" => (
+            "200 OK",
+            "text/html",
+            "Set-Cookie: estricta=1; SameSite=Strict\r\nSet-Cookie: laxa=1\r\nSet-Cookie: libre=1; SameSite=None; Secure\r\n",
+            "<title>puestas</title>".into(),
+        ),
+        "/sw/galletas-tercero" => page(GALLETAS_TERCERO),
+        "/sw/galletas-en-marco" => page(GALLETAS_EN_MARCO),
+        "/sw/galletas-tercero.js" => js(SW_GALLETAS_TERCERO),
         "/sw/lista" | "/sw/dentro" => page(LISTA),
         "/sw/con-marco" => page(CON_MARCO),
         "/sw/bucle" => page(BUCLE),
@@ -1600,6 +1615,88 @@ fn short() -> ServiceWorkerTimeouts {
 }
 
 // ---- pruebas ----
+
+const GALLETAS: &str = "<script>run(async () => {
+  await sw().register('/sw/galletas.js');
+  const r = await sw().ready;
+  const said = new Promise(res => sw().onmessage = e => res(e.data));
+  r.active.postMessage('ya');
+  return await said + '|pagina ' + document.cookie.split('; ').sort().join();
+});</script>";
+
+const SW_GALLETAS: &str = "
+addEventListener('message', e => e.waitUntil((async () => {
+  const all = async () => (await cookieStore.getAll()).map(c => c.name + '=' + c.value).sort().join();
+  const before = await all();
+  await cookieStore.set('delsw', '2');
+  const sent = await (await fetch('api/cookie')).text();
+  await cookieStore.delete('delsw');
+  await cookieStore.set('queda', '3');
+  e.source.postMessage([before, sent.includes('delsw=2'), sent.includes('secreta=1'), await all(), (await cookieStore.get('secreta')) === null,
+    typeof CookieStore, typeof CookieChangeEvent, 'onchange' in cookieStore].join('|'));
+})().catch(err => e.source.postMessage('error ' + err))));";
+
+/// El `cookieStore` de un service worker: las mismas reglas que `document.cookie` (no ve las
+/// `HttpOnly`), lo que escribe va en su peticion siguiente y la pagina lo lee; sin `change`.
+#[test]
+fn the_cookie_store_of_a_worker() {
+    let (port, _) = server();
+    let mut t = Tabs::on();
+    let got = t.result(&net(false), &format!("http://127.0.0.1:{port}/sw/galletas"));
+    assert_eq!(got, "dela=pagina|true|true|dela=pagina,queda=3|true|function|undefined|false|pagina dela=pagina,queda=3");
+    t.clean();
+}
+
+const GALLETAS_TERCERO: &str = "<script>onmessage = e => { document.title = e.data; };
+addEventListener('load', () => { const f = document.createElement('iframe'); f.src = 'http://localhost:PORT/sw/galletas-en-marco'; document.body.append(f); });
+</script><body></body>";
+
+const GALLETAS_EN_MARCO: &str = "<script>run(async () => {
+  await sw().register('/sw/galletas-tercero.js');
+  const r = await sw().ready;
+  const said = new Promise(res => sw().onmessage = e => res(e.data));
+  r.active.postMessage('ya');
+  parent.postMessage(await said, '*');
+  return 'hecho';
+});</script>";
+
+const SW_GALLETAS_TERCERO: &str = "
+addEventListener('message', e => e.waitUntil((async () => {
+  const all = async () => (await cookieStore.getAll()).map(c => c.name).sort().join();
+  const before = await all();
+  await cookieStore.set({ name: 'dura', value: '1', sameSite: 'strict' });
+  await cookieStore.set({ name: 'suelta', value: '1', sameSite: 'none' });
+  await cookieStore.set({ name: 'parte', value: '1', sameSite: 'none', partitioned: true });
+  e.source.postMessage('antes=' + before + ' despues=' + await all());
+})().catch(err => e.source.postMessage('error ' + err))));";
+
+/// El hilo registrado desde un marco de otro sitio es de terceros como ese marco: no ve las
+/// `SameSite=Strict` ni `Lax` de su propio origen y, con los terceros bloqueados, solo las
+/// particionadas.
+#[test]
+fn the_cookie_store_of_a_third_party_worker() {
+    let (port, _) = server();
+    let mut t = Tabs::on();
+    let n = net(false);
+    assert_eq!(t.result(&n, &format!("http://localhost:{port}/sw/pon-propias")), "puestas");
+    let top = format!("http://127.0.0.1:{port}/sw/galletas-tercero");
+    n.client.cookies().set_block_third_party(false);
+    assert_eq!(t.result(&n, &top), "antes=libre despues=libre,parte,suelta");
+    // Entre sitios tampoco se puede poner una `SameSite=Strict`: ni en primera parte aparece.
+    let url = rsm_url::Url::parse(&format!("http://localhost:{port}/")).unwrap();
+    let first = rsm_net::cookies::CookieContext {
+        url: &url,
+        top_level_site: &rsm_url::Site::from_url(&url),
+        same_site: rsm_net::cookies::SameSiteContext::SameSite,
+        http_api: true,
+        storage_access: false,
+    };
+    let sent = n.client.cookies().cookie_header(&first).unwrap();
+    assert!(sent.contains("suelta") && !sent.contains("dura"), "{sent}");
+    n.client.cookies().set_block_third_party(true);
+    assert_eq!(t.result(&n, &top), "antes=parte despues=parte");
+    t.clean();
+}
 
 #[test]
 fn register_install_activate_ready_and_unregister() {

@@ -342,6 +342,39 @@ struct ThreadGl {
     gl: (p::PageId, p::DocumentId),
 }
 
+/// El `cookieStore` de un service worker: pregunta y escribe en nombre del documento de su pagina
+/// oculta, asi que el navegador le aplica las reglas de `document.cookie`.
+struct ThreadCookie {
+    doc: (p::PageId, p::DocumentId),
+    /// Lo ultimo que contesto, para cuando no queda cupo.
+    last: std::sync::Mutex<String>,
+}
+
+impl e::ThreadCookies for ThreadCookie {
+    fn cookies(&self) -> String {
+        let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if jar::may_ask(Instant::now())
+            && let Some(value) = super::dialogs::worker_cookies(self.doc.0, self.doc.1)
+        {
+            *last = value;
+        }
+        last.clone()
+    }
+    fn set_cookie(&self, line: &str) {
+        if line.len() > p::limits::MAX_COOKIE_LINE || line.chars().any(char::is_control) {
+            return;
+        }
+        // Con el tope gastado, el hilo del service worker espera: el navegador expulsa al que pasa
+        // del suyo.
+        while !jar::may_write(Instant::now()) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (page, doc) = self.doc;
+        super::dialogs::send(&p::ToBrowser::SetCookie { page, doc, line: line.to_string() });
+        jar::changed();
+    }
+}
+
 impl e::ThreadWebGl for ThreadGl {
     fn backend(&self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
         // Sin WebGL, `getContext` da null. La pregunta al navegador se hace aqui, al pedir el primer
@@ -434,6 +467,9 @@ impl e::ScriptServices for Services {
     }
     fn thread_webgl(&mut self) -> Option<std::sync::Arc<dyn e::ThreadWebGl>> {
         Some(std::sync::Arc::new(ThreadGl { gl: self.gl }))
+    }
+    fn thread_cookies(&mut self) -> Option<std::sync::Arc<dyn e::ThreadCookies>> {
+        Some(std::sync::Arc::new(ThreadCookie { doc: self.gl, last: Default::default() }))
     }
     fn random_bytes(&mut self, out: &mut [u8]) {
         if rsm_sys::crypto::random_bytes(out).is_err() {

@@ -1131,6 +1131,10 @@ impl Window {
             }
         });
         self.cx.page.borrow_mut().leaving = None;
+        // Congelada no le llegan avisos: al volver se miran las cookies.
+        if show && persisted {
+            self.cookies_changed();
+        }
     }
     /// La pagina no puede entrar en la cache de ida y vuelta: escucha `unload` (como Chrome) o
     /// tiene workers vivos.
@@ -1296,7 +1300,14 @@ impl Window {
     /// lectura, ver `document.cookie`): aqui lo atiende quien las escucha. `true` si dejo algo por
     /// hacer.
     pub fn cookies_changed(&mut self) -> bool {
-        false
+        let kids = crate::blank::descendants(&self.cx);
+        self.run(move |cx, rt| {
+            let mut left = rsm_webapi_net::cookies_changed(cx, rt);
+            for c in kids {
+                left |= crate::blank::in_realm(rt, c.realm, |rt| rsm_webapi_net::cookies_changed(&c.cx, rt));
+            }
+            left
+        }) == Some(true)
     }
     /// Otro documento cambio un area que este comparte (`session`: `sessionStorage`).
     pub fn storage_changed(&mut self, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String) {
@@ -1904,7 +1915,10 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     cache_relay: rsm_webapi_cache::relay_up,
     cache_relay_gone: rsm_webapi_cache::relay_gone,
     service_install: rsm_webapi_sw::install,
-    service_scope: rsm_webapi_sw::scope,
+    service_scope: |cx, rt, start| {
+        rsm_webapi_sw::scope(cx, rt, start)?;
+        rsm_webapi_net::cookie_store_scope(cx, rt)
+    },
     service_receive: rsm_webapi_sw::receive,
     service_evaluated: rsm_webapi_sw::evaluated,
     service_exited: rsm_webapi_sw::exited,

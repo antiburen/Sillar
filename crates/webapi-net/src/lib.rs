@@ -4,9 +4,11 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod cookiestore;
 mod fetch;
 mod urlpattern;
 
+pub use cookiestore::{cookie_store_scope, cookies_changed};
 pub use fetch::*;
 
 use rsm_webapi_core::{areas, bind, classes, csp, cx, data, eventloop, events, exc, forms, limits, modules, net, obj, page, worker};

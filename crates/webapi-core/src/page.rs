@@ -284,7 +284,29 @@ pub fn resolve_utf8(cx: &Cx, s: &str) -> Option<Url> {
     Url::parse_with_base(s.trim_matches(|c: char| c.is_ascii_whitespace()), Some(&b)).ok()
 }
 
-/// `document.cookie` es accesible (origen no opaco y cookies permitidas).
+/// Lo que este documento puede hacer con sus cookies: la regla de `document.cookie` y de
+/// `cookieStore`.
+#[doc(hidden)] // interno de rsm-webapi
+pub enum CookieAccess {
+    Open,
+    /// Las del sitio estan bloqueadas: se lee vacio y no se escribe, sin error.
+    Blocked,
+    /// Origen opaco o sin cookies: `SecurityError`.
+    Denied,
+}
+
+#[doc(hidden)] // interno de rsm-webapi
+pub fn cookie_access(cx: &Cx) -> CookieAccess {
+    if cx.page.borrow().data_blocked {
+        CookieAccess::Blocked
+    } else if cookie_allowed(cx) {
+        CookieAccess::Open
+    } else {
+        CookieAccess::Denied
+    }
+}
+
+/// El origen y la configuracion dejan a este documento tener cookies (`navigator.cookieEnabled`).
 pub(crate) fn cookie_allowed(cx: &Cx) -> bool {
     let p = cx.page.borrow();
     p.cookies_allowed && !p.origin().is_opaque() && (p.frame.origin.is_some() || matches!(p.url.scheme(), "http" | "https"))
