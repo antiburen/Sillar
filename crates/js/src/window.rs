@@ -55,12 +55,25 @@ impl Runtime {
         true
     }
 
+    /// `v` es un objeto de `realm` que no es un `Proxy`, y por tanto tampoco la ventana de otro
+    /// origen: lo que un miembro de la plataforma atiende sin mirar mas. Es su camino caliente.
+    #[inline]
+    pub fn is_plain_of(&self, v: Value, realm: RealmId) -> bool {
+        let Some(o) = v.as_obj() else { return false };
+        // El global del realm activo, sin mirar el monton.
+        let own = (o == self.global && self.heap.realm == realm.0) || {
+            let o = self.heap.obj(o);
+            o.realm == realm.0 && !matches!(o.kind, Kind::Proxy(..))
+        };
+        own && self.realm_gens.get(realm.0 as usize).copied().unwrap_or(0) == realm.1
+    }
+
     /// `v` es una ventana que ahora muestra un documento de otro origen.
     #[inline]
     pub fn is_foreign_window(&self, v: Value) -> bool {
         v.as_obj().is_some_and(|o| {
             let o = self.heap.obj(o);
-            o.len == FOREIGN && matches!(o.kind, Kind::Proxy(..))
+            matches!(o.kind, Kind::Proxy(..)) && o.len == FOREIGN
         })
     }
 

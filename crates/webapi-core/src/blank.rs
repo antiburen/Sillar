@@ -383,29 +383,36 @@ fn owner_from(cx: &Cx, rt: &Runtime, this: Value, closed: bool) -> Option<(Rc<Cx
 
 /// Ejecuta `f` con la ventana duena de `this` (ver [`owner_of`]) y su realm activo.
 pub fn as_owner(cx: &Rc<Cx>, rt: &mut Runtime, this: Value, f: impl FnOnce(&Cx, &mut Runtime) -> HostResult) -> HostResult {
-    // Se monta una copia de esta funcion por miembro: lo que no es del camino corriente va fuera.
-    let this = if this.is_nullish() { own_window(cx, rt, this) } else { this };
-    if rt.is_foreign_window(this) {
-        return denied(cx, rt);
-    }
-    match owner_from(cx, rt, this, true) {
+    // Se monta una copia de esta funcion por miembro: lo que no es del camino corriente (un objeto
+    // de este documento) va fuera.
+    let local = cx.realm.get().is_some_and(|mine| rt.is_plain_of(this, mine));
+    let other = if local { None } else { elsewhere(cx, rt, this)? };
+    match other {
         Some((other, realm)) => in_realm(rt, realm, |rt| f(&other, rt)),
         None => f(cx, rt),
     }
 }
 
+/// La ventana, si no es `cx`, con la que atender a un `this` que no es un objeto corriente suyo.
+#[inline(never)]
+fn elsewhere(cx: &Cx, rt: &mut Runtime, this: Value) -> Result<Option<(Rc<Cx>, RealmId)>, Value> {
+    let this = if this.is_nullish() { own_window(cx, rt, this) } else { this };
+    if rt.is_foreign_window(this) {
+        return Err(denied(cx, rt));
+    }
+    Ok(owner_from(cx, rt, this, true))
+}
+
 /// Sin receptor vale la ventana del realm de la funcion, muestre ya lo que muestre: lo guardado de
 /// un documento actua sobre el que haya, o no se alcanza.
-#[inline(never)]
 fn own_window(cx: &Cx, rt: &Runtime, this: Value) -> Value {
     cx.realm.get().and_then(|r| rt.realm_global(r)).unwrap_or(this)
 }
 
 /// La ventana que ahora es de otro origen no presta sus miembros, aunque sean de antes.
 #[cold]
-#[inline(never)]
-fn denied(cx: &Cx, rt: &mut Runtime) -> HostResult {
-    Err(crate::exc::dom_err(cx, rt, "SecurityError", "Blocked a frame from accessing a cross-origin frame."))
+fn denied(cx: &Cx, rt: &mut Runtime) -> Value {
+    crate::exc::dom_err(cx, rt, "SecurityError", "Blocked a frame from accessing a cross-origin frame.")
 }
 
 /// La ventana de este agente cuyo global es `v` (esta o un documento en blanco), si lo es.
