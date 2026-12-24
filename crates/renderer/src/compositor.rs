@@ -9,6 +9,7 @@
 //! disponible, de modo que el primer fotograma sale sin esperar. El `requestAnimationFrame`
 //! de las paginas sigue los mismos avisos.
 
+use crate::page_copy::Surface;
 use crate::renderer::Wake;
 use rsm_engine::compose::{Composer, Frame, ScrollOrder};
 use rsm_gfx::{IRect, Part};
@@ -24,6 +25,8 @@ use std::time::{Duration, Instant};
 const WHEEL_STEP: f32 = 100.0;
 /// Espera maxima del aviso de refresco: sin el, se sigue a este ritmo.
 const TICK_TIMEOUT: Duration = Duration::from_millis(50);
+/// Sin pintar este tiempo, la copia de la pagina se suelta ([`Surface::release`]).
+const IDLE_COPY: Duration = Duration::from_millis(1500);
 /// Fotogramas entre dos resumenes de tiempos.
 const FRAMES_PER_REPORT: u32 = 60;
 /// Zonas a partir de las cuales se unen en una.
@@ -44,13 +47,6 @@ pub enum Msg {
 /// Ultimo desplazamiento de cada pagina que el hilo principal aun no ha recogido.
 pub type Positions = Arc<Mutex<HashMap<PageId, ((f32, f32), u32)>>>;
 
-struct Surface {
-    id: u32,
-    shm: SharedMemory,
-    layout: SurfaceLayout,
-    busy: [bool; 2],
-}
-
 struct View {
     doc: DocumentId,
     width: u32,
@@ -60,6 +56,8 @@ struct View {
     composer: Composer,
     surface: Option<Surface>,
     pixels: Vec<u8>,
+    /// Ultima vez que se pinto en `pixels`, mientras no se haya soltado.
+    painted: Option<Instant>,
     seq: u32,
     /// Permiso para un fotograma, y cuando se pidio el siguiente.
     token: bool,
@@ -108,7 +106,11 @@ impl Compositor {
     fn run(&mut self, rx: &Receiver<Msg>) {
         loop {
             let now = Instant::now();
-            let next = self.views.values().filter_map(|v| v.asked).map(|a| (a + TICK_TIMEOUT).saturating_duration_since(now)).min();
+            let due = |v: &View| {
+                let idle = v.painted.filter(|_| v.surface.as_ref().is_some_and(|s| !s.busy[0]));
+                v.asked.map(|a| a + TICK_TIMEOUT).into_iter().chain(idle.map(|t| t + IDLE_COPY)).min()
+            };
+            let next = self.views.values().filter_map(due).map(|t| t.saturating_duration_since(now)).min();
             match rx.recv_timeout(next.unwrap_or(Duration::from_secs(60))) {
                 Ok(m) => {
                     self.handle(m);
@@ -180,6 +182,7 @@ impl Compositor {
                     composer: Composer::default(),
                     surface: None,
                     pixels: Vec::new(),
+                    painted: None,
                     seq: 0,
                     token: true,
                     asked: None,
@@ -214,7 +217,7 @@ impl Compositor {
                 let Some(v) = self.views.get_mut(&page) else { return };
                 let Some(layout) = SurfaceLayout::new(width, height) else { return };
                 if let Ok(shm) = SharedMemory::open_received(SharedHandle(handle), layout.total_len(), SharedAccess::ReadWrite) {
-                    v.surface = Some(Surface { id: surface, shm, layout, busy: [false; 2] });
+                    v.surface = Some(Surface::new(surface, shm, layout));
                     v.composer.forget();
                 }
             }
@@ -236,7 +239,7 @@ impl Compositor {
                 if !visible {
                     // Sin superficie ni pixeles mientras esta oculta: el navegador enviara otra.
                     v.surface = None;
-                    v.pixels = Vec::new();
+                    (v.pixels, v.painted) = (Vec::new(), None);
                     v.composer.forget();
                     if std::mem::take(&mut v.unseen) {
                         let _ = self.main.send(Wake::Shown(page));
@@ -289,6 +292,12 @@ impl Compositor {
                 let _ = self.main.send(Wake::Tick(page));
             }
         }
+        if v.painted.is_some_and(|t| now >= t + IDLE_COPY)
+            && let Some(s) = v.surface.as_mut().filter(|s| !s.busy[0])
+        {
+            s.release(&mut v.pixels);
+            v.painted = None;
+        }
         let mut ask = v.wants_tick;
         if v.visible && v.token && (v.composer.dirty() || v.composer.gliding()) {
             v.composer.animate(now);
@@ -309,6 +318,7 @@ impl Compositor {
                 v.placed = placed;
             }
             let out = paint(&self.raster, page, v);
+            v.painted = (!v.pixels.is_empty()).then_some(now);
             match out {
                 Painted::Blocked => {}
                 Painted::Same => {
@@ -418,31 +428,27 @@ fn paint(raster: &rsm_gfx::Renderer, page: PageId, v: &mut View) -> Painted {
     }
     let Some(buffer) = s.busy.iter().position(|b| !b) else { return Painted::Blocked };
     let stride = s.layout.stride();
-    if v.pixels.len() != s.layout.buffer_len() {
-        v.pixels = vec![0; s.layout.buffer_len()];
+    if !s.resize(&mut v.pixels) {
         v.composer.forget();
     }
     let Some(c) = v.composer.compose() else { return Painted::Same };
     // Lo que se copia al navegador: lo pintado mas la zona desplazada entera.
+    let damage: Vec<Rect> = c.damage.iter().map(|r| Rect::new(r.x, r.y, r.w, r.h)).collect();
     let mut copy: Vec<IRect> = c.damage.clone();
+    copy.extend(c.scroll.map(|s| s.2));
+    let copy = coalesce(copy, w, h);
+    // Desplazando se reutilizan pixeles de cualquier parte de la zona.
+    if !s.restore(&mut v.pixels, buffer, &copy, if c.scroll.is_none() { &damage } else { &[] }) {
+        v.composer.forget();
+        return Painted::Blocked;
+    }
     if let Some((dx, dy, area)) = c.scroll {
         rsm_gfx::scroll(&mut v.pixels, w, h, stride, area, dx, dy);
-        copy.push(area);
     }
     let part = Part { origin: c.origin, moves: &c.moves, skip: &c.skip };
     raster.render_part(&c.frame.list, part, &mut v.pixels, w, h, stride, &c.damage);
-    let copy = coalesce(copy, w, h);
-    let Some(base) = s.layout.buffer_offset(buffer as u8) else { return Painted::Blocked };
-    for r in &copy {
-        // Las zonas de todo el ancho van de una vez.
-        let whole = r.width as u32 == w;
-        let (rows, len) = if whole { (1, r.height as usize * stride) } else { (r.height, r.width as usize * 4) };
-        for y in r.y..r.y + rows {
-            let off = y as usize * stride + r.x as usize * 4;
-            if s.shm.write(base + off, &v.pixels[off..off + len]).is_err() {
-                return Painted::Blocked;
-            }
-        }
+    if !s.write(&v.pixels, buffer, &copy) {
+        return Painted::Blocked;
     }
     s.busy[buffer] = true;
     v.seq = v.seq.wrapping_add(1);

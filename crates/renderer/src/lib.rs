@@ -25,6 +25,7 @@ mod idle_gc;
 mod jar;
 pub mod media;
 mod outbox;
+mod page_copy;
 mod page_ctx;
 mod passkeys;
 pub mod pdf_view;

@@ -414,6 +414,41 @@ salir
     }
 }
 
+/// Sin pintar un rato, el renderer suelta su copia de la pagina; desplazar y pasar el raton despues
+/// da lo mismo que sin haberla soltado.
+#[test]
+fn an_idle_page_releases_its_copy_and_draws_the_same() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let page = "data:text/html,<body style='margin:0;height:3000px;background:linear-gradient(%23258,%23c62)'>\
+<div style='margin-left:40px;width:300px;height:900px;background:linear-gradient(90deg,%230a0,%23ddd)'>Texto</div>\
+<style>div:hover{outline:9px solid %23ff0}</style>";
+    // Mas que lo que tarda en soltarse, o casi nada.
+    let shot = |tag: &str, wait: u32| {
+        let script = format!(
+            "esperar_carga
+esperar {wait}
+rueda 500 300 -2
+esperar {wait}
+rueda 500 300 1
+esperar {wait}
+mover 100 300
+esperar {wait}
+esperar 1000
+capturar_tal_cual pagina.png
+salir
+"
+        );
+        let o = run_app_with(tag, &script, None, None, false, |o| o.urls = vec![page.to_string()]);
+        assert_not_hung(&o);
+        o
+    };
+    let (quiet, busy) = (shot("pagina-quieta", 2500), shot("pagina-seguida", 100));
+    std::fs::copy(busy.dir.join("pagina.png"), quiet.dir.join("seguida.png")).unwrap();
+    assert_eq!(difference(&quiet, "pagina.png", "seguida.png"), 0.0, "{}", quiet.dir.display());
+}
+
 #[test]
 fn presents_by_gpu_and_falls_back_on_crash() {
     if sandbox::is_sandboxed_child() {
