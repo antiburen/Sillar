@@ -938,6 +938,8 @@ fn load_in_tab(p: &mut Processes, net: &NetContext, url: &str, tab: u64) -> u32 
 fn popups() -> Processes {
     let cfg = HostConfig {
         launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+        // Lo que tarde una maquina cargada en atender la pulsacion no la caduca.
+        user_activation: Duration::from_secs(3600),
         popups_without_gesture: true,
         log_console: true,
         gpu: gpu_on(),
