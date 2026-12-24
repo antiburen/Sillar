@@ -202,11 +202,14 @@ impl Window {
     }
 
     /// Como [`Window::with_parser`], para otro documento de `agent`: en un realm nuevo de su
-    /// runtime, que queda prestado a esta ventana. Si no puede ser (el agente no tiene el
+    /// runtime, que queda prestado a esta ventana. El de un marco toma la ventana que el marco
+    /// ya tenia ([`WindowOptions::frame_link`]). Si no puede ser (el agente no tiene el
     /// runtime o no caben mas realms) devuelve lo que se le dio, para una ventana aparte.
     pub fn new_in(agent: &mut Agent, page: u32, host: Box<dyn Host>, o: WindowOptions, parser: Parser) -> Result<NewIn, String> {
         let Some(mut rt) = agent.rt.take() else { return Ok(Err((host, parser))) };
-        let Some(realm) = rt.create_realm() else {
+        // El origen del documento, como se fija al instalarlo.
+        let origin = rsm_url::Url::parse(o.origin.as_deref().unwrap_or(&o.url)).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin());
+        let Some(realm) = rsm_webapi_frames::identity::create_realm(&agent.registry, &mut rt, o.frame_link, &origin) else {
             agent.rt = Some(rt);
             return Ok(Err((host, parser)));
         };
@@ -222,6 +225,7 @@ impl Window {
         };
         cx.page.borrow_mut().scripts.parsing = true;
         agent.registry.join(page, &cx);
+        rsm_webapi_frames::identity::installed(&mut rt, &cx);
         let mut w = Window::around(Slot(Some(rt)), cx, &o);
         w.heap = agent.heap;
         w.prepare(agent);
@@ -292,6 +296,7 @@ impl Window {
         if let Some(rt) = self.rt.0.as_deref_mut()
             && rsm_webapi_core::agent::of(&self.cx).is_some()
         {
+            rsm_webapi_frames::identity::leave(&self.cx, rt);
             rsm_webapi_core::agent::retire(&self.cx, rt);
         }
     }

@@ -20,6 +20,7 @@ pub struct FrameState {
     pub origin: Option<rsm_url::Origin>,
     /// URL base de un documento `about:`: la de quien lo contiene.
     pub base: Option<rsm_url::Url>,
+    pub link: Option<rsm_webapi_host::host::FrameLink>,
     /// Los marcos de las ventanas ajenas, cuando el navegador ya los ha dicho.
     pub tree: Option<FrameTree>,
     /// Elementos de marco cuyo documento ya termino de cargar alguna vez: antes, uno con un

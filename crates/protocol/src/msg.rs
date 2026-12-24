@@ -168,7 +168,7 @@ wire_enum! {
         /// decide el navegador). `tab` agrupa los documentos de una pestana que
         /// comparten proceso, para sus limites.
         /// `look`: lo que el elemento del marco dice de como se ve (`scrolling`, margenes).
-        FrameContext = 60 { page: PageId, doc: DocumentId, tab: PageId, depth: u8, ancestors: Vec<String>, origin: String, base: String, name: String, cookies_blocked: bool, look: FrameLook },
+        FrameContext = 60 { page: PageId, doc: DocumentId, tab: PageId, depth: u8, ancestors: Vec<String>, origin: String, base: String, name: String, cookies_blocked: bool, look: FrameLook, parent: PageId, key: u32, frame: FrameId },
         /// Pantalla completa del documento `doc`. `request` distinto de cero contesta a su
         /// peticion: concedida o negada (`on`), o hecha la salida. Cero: el navegador saca el
         /// documento de la pantalla completa (Esc, otra pestana, un dialogo...).

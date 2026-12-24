@@ -658,6 +658,18 @@ pub enum WindowState {
     Closed(WindowRef),
 }
 
+/// De que contexto de navegacion es el documento de un marco. Lo dice el navegador; con ello el
+/// documento que llega toma la ventana que el marco ya tenia.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameLink {
+    /// Pagina del documento que contiene el marco.
+    pub parent: u32,
+    /// La clave que ese documento dio al elemento.
+    pub key: u32,
+    /// Numero del marco en el navegador: cambia si el elemento se quita y vuelve a ponerse.
+    pub frame: u32,
+}
+
 /// Nombres de los marcos que hay en las ventanas ajenas que este documento puede tocar, en el
 /// orden de `w.frames[i]`; "" el que no tiene nombre. Lo dice el navegador, que es quien conoce
 /// el arbol: con ello `length` y los accesos por nombre o posicion responden como en la norma.

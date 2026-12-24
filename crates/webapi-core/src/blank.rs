@@ -5,7 +5,7 @@
 
 use crate::cx::{Cx, Res};
 use rsm_dom::NodeId;
-use rsm_js::{HostResult, RealmId, Runtime, Value};
+use rsm_js::{HostResult, RealmId, Rooted, Runtime, Value};
 use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -22,6 +22,9 @@ pub struct Child {
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Blank {
     kids: RefCell<HashMap<NodeId, Child>>,
+    /// El objeto `window` del contexto de navegacion de cada elemento de marco, desde que se
+    /// entrega por primera vez hasta que el elemento sale del documento.
+    contexts: RefCell<HashMap<NodeId, Rooted>>,
     /// Si esta ventana es el documento en blanco de un marco: quien la contiene y el elemento.
     up: RefCell<Option<(Weak<Cx>, NodeId)>>,
     /// Peticiones de scripts que hacen las ventanas en blanco por esta, que es quien tiene red:
@@ -235,6 +238,7 @@ pub(crate) fn close_disconnected(cx: &Cx, rt: &mut Runtime) {
     detach_members(cx);
     // Vuelto a insertar, el marco toma el `sandbox` que tenga entonces.
     cx.blank.frozen.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
+    cx.blank.contexts.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
     let gone: Vec<NodeId> = {
         let kids = cx.blank.kids.borrow();
         if kids.is_empty() {
@@ -281,6 +285,18 @@ fn detach_members(cx: &Cx) {
         crate::agent::detach(&m.cx);
         cx.host().frame_removed(key);
     }
+}
+
+/// La ventana del contexto de navegacion del marco `n`, si ya se entrego.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn context(cx: &Cx, rt: &Runtime, n: NodeId) -> Option<Value> {
+    cx.blank.contexts.borrow().get(&n).map(|w| w.get(rt))
+}
+
+/// Apunta `window` como la del marco `n`.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn set_context(cx: &Cx, n: NodeId, window: Rooted) {
+    cx.blank.contexts.borrow_mut().insert(n, window);
 }
 
 /// Ventana en blanco ya creada para el marco `n`.
@@ -367,10 +383,29 @@ fn owner_from(cx: &Cx, rt: &Runtime, this: Value, closed: bool) -> Option<(Rc<Cx
 
 /// Ejecuta `f` con la ventana duena de `this` (ver [`owner_of`]) y su realm activo.
 pub fn as_owner(cx: &Rc<Cx>, rt: &mut Runtime, this: Value, f: impl FnOnce(&Cx, &mut Runtime) -> HostResult) -> HostResult {
+    // Se monta una copia de esta funcion por miembro: lo que no es del camino corriente va fuera.
+    let this = if this.is_nullish() { own_window(cx, rt, this) } else { this };
+    if rt.is_foreign_window(this) {
+        return denied(cx, rt);
+    }
     match owner_from(cx, rt, this, true) {
         Some((other, realm)) => in_realm(rt, realm, |rt| f(&other, rt)),
         None => f(cx, rt),
     }
+}
+
+/// Sin receptor vale la ventana del realm de la funcion, muestre ya lo que muestre: lo guardado de
+/// un documento actua sobre el que haya, o no se alcanza.
+#[inline(never)]
+fn own_window(cx: &Cx, rt: &Runtime, this: Value) -> Value {
+    cx.realm.get().and_then(|r| rt.realm_global(r)).unwrap_or(this)
+}
+
+/// La ventana que ahora es de otro origen no presta sus miembros, aunque sean de antes.
+#[cold]
+#[inline(never)]
+fn denied(cx: &Cx, rt: &mut Runtime) -> HostResult {
+    Err(crate::exc::dom_err(cx, rt, "SecurityError", "Blocked a frame from accessing a cross-origin frame."))
 }
 
 /// La ventana de este agente cuyo global es `v` (esta o un documento en blanco), si lo es.

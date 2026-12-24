@@ -50,13 +50,14 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c = cx.clone();
     let inst = rt.new_function("", 0, move |rt, _| {
         ensure(&c, rt, Value::UNDEFINED)?;
-        Ok(Value::UNDEFINED)
+        // El global de su documento, aunque la ventana ya muestre otro.
+        Ok(rt.global_object())
     });
     let boot = rt
         .eval(
             "(function (install, names) { 'use strict'; const g = globalThis, dp = Object.defineProperty, read = Reflect.get, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
              for (let i = 0; i < names.length; i++) { const n = names[i];\
-               dp(p, n, { get() { install(); return g[n]; }, set(v) { dp(g, n, { __proto__: null, value: v, writable: true, configurable: true }); }, configurable: true }); }\
+               dp(p, n, { get() { return install()[n]; }, set(v) { dp(g, n, { __proto__: null, value: v, writable: true, configurable: true }); }, configurable: true }); }\
              const nav = g.navigator, np = nav !== null && typeof nav === 'object' ? Object.getPrototypeOf(nav) : null;\
              if (np !== null) dp(np, 'serviceWorker', Object.getOwnPropertyDescriptor({ get serviceWorker() { install(); return read(np, 'serviceWorker', this); } }, 'serviceWorker')); })",
             "rsm:sw-boot",

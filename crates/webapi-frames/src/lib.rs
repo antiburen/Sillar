@@ -8,6 +8,7 @@
 
 pub mod blank;
 pub mod frames;
+pub mod identity;
 pub mod javascript;
 pub mod loads;
 pub mod windows;

@@ -259,6 +259,9 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
             origin: "https://b.example".into(),
             base: String::new(),
             name: "mapa".into(),
+            parent: 2,
+            key: 7,
+            frame: 3,
             cookies_blocked: true,
             look: FrameLook { no_scrollbars: true, margin: (Some(0), None) },
         },
@@ -673,6 +676,9 @@ fn frame_ancestors_are_bounded() {
         name: String::new(),
         cookies_blocked: false,
         look: FrameLook::default(),
+        parent: 1,
+        key: 1,
+        frame: 1,
     };
     let most = limits::MAX_FRAME_DEPTH as usize + 1;
     let good = m(vec!["null".into(); most]);

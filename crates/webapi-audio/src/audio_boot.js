@@ -23,7 +23,7 @@
   for (let i = 0; i < names.length; i++) {
     const n = names[i];
     const d = {
-      get() { install(P); return g[n]; },
+      get() { return install(P)[n]; },
       set(v) { dp(g, n, { value: v, writable: true, configurable: true, enumerable: false }); },
       enumerable: false, configurable: true,
     };

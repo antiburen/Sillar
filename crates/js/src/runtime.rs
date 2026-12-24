@@ -328,6 +328,9 @@ pub(crate) const DEAD_REALM: u16 = u16::MAX;
 pub(crate) struct RealmState {
     protos: [ObjId; P::Count as usize],
     pub(crate) global: ObjId,
+    /// Lo que su codigo tiene por `window`, `this` y `globalThis`: su global mientras es la
+    /// ventana de su contexto de navegacion (ver `window.rs`).
+    pub(crate) window: ObjId,
     lex_vals: Vec<(Value, bool)>,
     lex: IdMap<StrId, u32>,
     typed_ctors: Vec<ObjId>,
@@ -385,6 +388,8 @@ pub struct Runtime {
     pub(crate) embed: Option<Box<crate::embed::Embed>>,
     pub(crate) protos: [ObjId; P::Count as usize],
     pub(crate) global: ObjId,
+    /// Como [`RealmState::window`], del realm activo.
+    pub(crate) window: ObjId,
     /// Declaraciones lexicas globales: valor (EMPTY sin inicializar) y si es constante.
     pub(crate) lex_vals: Vec<(Value, bool)>,
     /// Posicion de cada una en `lex_vals`; nunca se retiran.
@@ -539,6 +544,7 @@ impl Runtime {
             embed: None,
             protos: [dummy; P::Count as usize],
             global: dummy,
+            window: dummy,
             lex_vals: Vec::new(),
             lex: IdMap::default(),
             jobs: VecDeque::new(),
@@ -597,7 +603,7 @@ impl Runtime {
             async_waker: None,
             shared_budget: None,
         };
-        crate::builtins::init(&mut rt);
+        crate::builtins::init(&mut rt, None);
         rt.tmp.clear();
         rt.index_protos = false;
         rt.grow_proto = Value::obj(rt.proto(P::Array)).into();
@@ -615,6 +621,7 @@ impl Runtime {
         RealmState {
             protos: self.protos,
             global: self.global,
+            window: self.window,
             lex_vals: std::mem::take(&mut self.lex_vals),
             lex: std::mem::take(&mut self.lex),
             typed_ctors: std::mem::take(&mut self.typed_ctors),
@@ -627,6 +634,7 @@ impl Runtime {
     fn install_realm(&mut self, st: RealmState) {
         self.protos = st.protos;
         self.global = st.global;
+        self.window = st.window;
         self.lex_vals = st.lex_vals;
         self.lex = st.lex;
         self.typed_ctors = st.typed_ctors;
@@ -737,7 +745,7 @@ impl Runtime {
     }
 
     /// Crea un realm con sus intrinsecos y su objeto global, sin activarlo.
-    pub(crate) fn new_realm(&mut self) -> Option<u16> {
+    pub(crate) fn new_realm(&mut self, window: Option<ObjId>) -> Option<u16> {
         // Un hueco de un realm ya soltado: de el no queda ningun objeto ni clase viva.
         // Uno que agoto sus generaciones no se reutiliza: nunca vuelve un identificador viejo.
         let reuse = self.realms.iter().enumerate().position(|(i, r)| matches!(r, RealmSlot::Gone) && self.realm_gens[i] < u16::MAX);
@@ -761,7 +769,7 @@ impl Runtime {
         self.heap.realm = id;
         // Lo que este en uso por codigo en marcha sigue en `tmp`; lo nuevo cuelga del realm.
         let keep = self.tmp.len();
-        crate::builtins::init(self);
+        crate::builtins::init(self, window);
         self.tmp.truncate(keep);
         self.grow_proto = if self.index_protos { ProtoRef::NONE } else { Value::obj(self.proto(P::Array)).into() };
         self.restore_realm(cur);
@@ -785,6 +793,7 @@ impl Runtime {
                 self.heap.mark(Value::obj(c));
             }
             self.heap.mark(Value::obj(st.global));
+            self.heap.mark(Value::obj(st.window));
             for &k in st.lex.keys() {
                 self.heap.mark(Value::str(k));
             }
@@ -970,6 +979,7 @@ impl Runtime {
             self.heap.mark(Value::obj(c));
         }
         self.heap.mark(Value::obj(self.global));
+        self.heap.mark(Value::obj(self.window));
         for &k in self.lex.keys() {
             self.heap.mark(Value::str(k));
         }
@@ -1408,7 +1418,7 @@ impl Runtime {
     /// tiene su nombre no la guarda. Sin ejecutar codigo.
     fn method_alias(&mut self, this: Value, func: ObjId, name: &str) -> Option<String> {
         let o = this.as_obj()?;
-        if o == self.global || matches!(self.heap.obj(o).kind, Kind::Proxy(..)) {
+        if o == self.global || o == self.window || matches!(self.heap.obj(o).kind, Kind::Proxy(..)) {
             return None;
         }
         let f = Value::obj(func);
@@ -1488,7 +1498,8 @@ impl Runtime {
     /// sin ejecutar codigo. Nada para llamadas sin receptor (el global de cualquier realm).
     fn receiver_type(&mut self, this: Value) -> Option<String> {
         let o = this.as_obj()?;
-        if o == self.global || self.realms.iter().any(|r| matches!(r, RealmSlot::Parked(s) if s.global == o)) {
+        let parked = |r: &RealmSlot| matches!(r, RealmSlot::Parked(s) if s.global == o || s.window == o);
+        if o == self.global || o == self.window || self.realms.iter().any(parked) {
             return None;
         }
         let ob = self.heap.obj(o);

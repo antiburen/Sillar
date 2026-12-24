@@ -1327,10 +1327,11 @@ impl Process {
                 h.dirty = true;
                 p.next_tick = Some(Instant::now());
             }
-            T::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, .. } => {
+            T::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, parent, key, frame, .. } => {
+                let link = Some(rsm_engine::host::FrameLink { parent, key, frame });
                 p.claim.frame = Some((doc, origin.clone()));
                 p.child = true;
-                e.frame_context(h, engine::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look })
+                e.frame_context(h, engine::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, link })
             }
             T::Fullscreen { doc, request, on, .. } if doc == h.doc => e.fullscreen_reply(h, request, on),
             T::PointerLock { doc, request, result, .. } if doc == h.doc => e.pointer_lock_reply(h, request, result as u8),
@@ -1814,6 +1815,7 @@ mod tests {
                     name: String::new(),
                     cookies_blocked: false,
                     look: Default::default(),
+                    link: None,
                 },
             );
         }
@@ -2217,6 +2219,9 @@ mod tests {
                 name: String::new(),
                 cookies_blocked: false,
                 look: Default::default(),
+                parent: tab,
+                key: 0,
+                frame: page,
             });
         }
         let response = ResponseHead {

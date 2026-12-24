@@ -194,7 +194,7 @@ fn init_text_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     need(cx, rt, call, 1, "initTextEvent")?;
     let view = call.arg(3);
-    if !view.is_nullish() && view != rt.global_object() && !(rsm_webapi_core::areas::areas().is_window_proxy)(cx, rt, view) {
+    if !view.is_nullish() && view != rt.global_object() && view != rt.window_object() && !(rsm_webapi_core::areas::areas().is_window_proxy)(cx, rt, view) {
         return Err(cx.type_error(rt, "Failed to execute 'initTextEvent' on 'TextEvent': parameter 4 is not of type 'Window'."));
     }
     // Sin `data`, su valor por defecto en la IDL es la cadena "undefined".

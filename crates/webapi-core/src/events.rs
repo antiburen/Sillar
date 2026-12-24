@@ -926,7 +926,7 @@ fn event_path(
         }
     }
     if reaches_main && ty != "load" {
-        path.push((Tgt::Window, rt.global_object()));
+        path.push((Tgt::Window, rt.window_object()));
         if let Some(seen) = &mut seen {
             let last = seen[seen.len() - 1];
             seen.push(Seen::window(&cx.doc(), last, related));
@@ -2179,7 +2179,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn fire(cx: &Cx, rt: &mut Runtime, target: Tgt, ty: &str, bubbles: bool, cancelable: bool, trusted: bool) -> Res<bool> {
     let tv = match target {
-        Tgt::Window => rt.global_object(),
+        Tgt::Window => rt.window_object(),
         Tgt::Node(n) => cx.wrap(rt, n)?,
         Tgt::Obj(_) => return Ok(true),
     };

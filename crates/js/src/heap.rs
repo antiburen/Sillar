@@ -2401,6 +2401,14 @@ impl Heap {
         let e = &mut self.epochs[key_bucket(key) as usize];
         *e = e.wrapping_add(1);
     }
+    /// Intercambia el contenido de dos objetos (ver `window.rs`).
+    pub fn exchange(&mut self, a: ObjId, b: ObjId) {
+        self.objs.items.swap(a.0 as usize, b.0 as usize);
+        // Cada uno puede guardar ahora referencias a objetos nuevos.
+        self.dirty(a);
+        self.dirty(b);
+        self.bump_all();
+    }
     pub fn bump_all(&mut self) {
         for e in self.epochs.iter_mut() {
             *e = e.wrapping_add(1);

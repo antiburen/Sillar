@@ -966,7 +966,7 @@ impl Processes {
         inherits_process: bool,
     ) -> Option<(PageId, DocumentId)> {
         let f = self.frames.get(&id)?;
-        let (parent, top, depth, name, old, look) = (f.parent, f.top, f.depth, f.name.clone(), f.page, f.look);
+        let (parent, top, depth, name, old, look, element) = (f.parent, f.top, f.depth, f.name.clone(), f.page, f.look, f.key);
         // Las del marco y las de la directiva de CSP de este documento.
         let flags = sandbox::inherit(f.loading, sandbox::from_csp(csp.iter().map(String::as_str)));
         ctx.sandbox = flags;
@@ -1111,7 +1111,24 @@ impl Processes {
         self.send_page(page, context);
         // Los origenes de sus antepasados, del mas cercano a la pestana: solo los pone el navegador.
         let ancestors = self.ancestor_origins(parent).iter().map(Origin::serialize).collect();
-        self.send_page(page, ToRenderer::FrameContext { page, doc, tab: top, depth, ancestors, origin, base, name, cookies_blocked: third_party, look });
+        self.send_page(
+            page,
+            ToRenderer::FrameContext {
+                page,
+                doc,
+                tab: top,
+                depth,
+                ancestors,
+                origin,
+                base,
+                name,
+                cookies_blocked: third_party,
+                look,
+                parent,
+                key: element,
+                frame: id,
+            },
+        );
         self.window_frame_document(page, doc, flags);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         self.sw_document(page, pdf);

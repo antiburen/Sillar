@@ -32,7 +32,7 @@
 
 use crate::with;
 use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::exc::dom_err;
@@ -77,7 +77,8 @@ function list(indices, names) {
   out.length = n;
   return out;
 }
-function proxy(op, own, keys) {
+// `known`: se le reconoce por su propia identidad y no por la de otra ventana que lo recibe.
+function proxy(op, own, keys, known) {
   const deny = k => op(7, k);
   const lookup = k => {
     const d = own(k);
@@ -107,7 +108,7 @@ function proxy(op, own, keys) {
     },
     ownKeys() { return keys(); },
   });
-  apply(addMade, made, [p]);
+  if (known) apply(addMade, made, [p]);
   return p;
 }
 function location(op) {
@@ -139,9 +140,11 @@ function location(op) {
     const d = known() ? open(k) : undefined;
     if (d !== undefined) return d;
     return typeof k === 'string' && (k !== 'assign' || op(8)) ? props[k] : undefined;
-  }, () => list(0, known() ? OPEN_NAMES : LOCATION_NAMES));
+  }, () => list(0, known() ? OPEN_NAMES : LOCATION_NAMES), true);
 }
-function view(op) {
+// `as`: el objeto `window` que el marco ya tiene, donde el anfitrion pondra lo que se devuelve
+// (`Runtime::show_foreign_window`): la vista se da a si misma como el.
+function view(op, as) {
   let self, place;
   const where = () => (place === undefined ? (place = location(op)) : place);
   const source = {
@@ -172,7 +175,7 @@ function view(op) {
     if (name === 'close' || name === 'focus' || name === 'blur' || name === 'postMessage') props[name].value = source[name];
   }
   for (let i = 0; i < WINDOW_ACCESSORS.length; i++) props[WINDOW_ACCESSORS[i]] = accessor(source, WINDOW_ACCESSORS[i]);
-  self = proxy(op, k => {
+  const made_ = proxy(op, k => {
     if (typeof k !== 'string') return undefined;
     const i = k >>> 0;
     if ('' + i === k && i !== 4294967295) {
@@ -183,9 +186,14 @@ function view(op) {
     if (known !== undefined) return known;
     const child = op(1, k);
     return child === undefined ? undefined : data(child, false);
-  }, () => list(op(2), WINDOW_NAMES));
-  apply(setOp, ops, [self, op]);
-  return self;
+  }, () => list(op(2), WINDOW_NAMES), as === undefined);
+  if (as !== undefined) {
+    self = as;
+  } else {
+    self = made_;
+    apply(setOp, ops, [self, op]);
+  }
+  return made_;
 }
 return { __proto__: null, view, is: x => apply(isMade, made, [x]) };
 })()"#;
@@ -287,7 +295,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
     match call.arg(0).as_number().unwrap_or(-1.0) as i32 {
         0 => match child_at(cx, r, a.as_number().unwrap_or(0.0) as usize) {
             Some(Some(c)) => remote(cx, rt, c),
-            Some(None) => Ok(rt.global_object()),
+            Some(None) => Ok(rt.window_object()),
             None => UNDEF,
         },
         1 => {
@@ -300,7 +308,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
         2 => num(known(cx.page.borrow().frame.tree.as_ref(), r).map_or(0, |n| n.len().min(rsm_webapi_core::limits::MAX_FRAMES)) as f64),
         3 => match parent_of(r) {
             Some(p) => remote(cx, rt, p),
-            None => Ok(rt.global_object()),
+            None => Ok(rt.window_object()),
         },
         4 => remote(cx, rt, if is_window(r) { r.clone() } else { WindowRef::Top }),
         5 => post(cx, rt, r.clone(), call),
@@ -386,7 +394,7 @@ fn depth(cx: &Cx) -> u8 {
 
 /// La misma ventana vista siempre con la misma referencia: en un marco de primer nivel el
 /// padre es la ventana superior. `None` es la propia ventana.
-fn canonical(cx: &Cx, r: WindowRef) -> Option<WindowRef> {
+pub(crate) fn canonical(cx: &Cx, r: WindowRef) -> Option<WindowRef> {
     match (&r, depth(cx)) {
         (WindowRef::Top | WindowRef::Parent, 0) => None,
         (WindowRef::Parent, 1) => Some(WindowRef::Top),
@@ -400,7 +408,7 @@ fn canonical(cx: &Cx, r: WindowRef) -> Option<WindowRef> {
 
 /// Objeto de otra ventana; siempre el mismo para la misma ventana.
 pub(crate) fn remote(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
-    let Some(r) = canonical(cx, r) else { return Ok(rt.global_object()) };
+    let Some(r) = canonical(cx, r) else { return Ok(rt.window_object()) };
     // Un documento del agente es su ventana de verdad.
     if let Some(global) = member_global(cx, rt, &r) {
         return Ok(global);
@@ -409,29 +417,74 @@ pub(crate) fn remote(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
     if matches!(r, WindowRef::Member(_)) {
         return Ok(Value::NULL);
     }
+    // La de un marco propio es la de su contexto de navegacion, muestre lo que muestre.
+    if let Some(window) = context_of(cx, rt, &r) {
+        // El documento que habia en ella ya no es el que muestra: se ve desde fuera.
+        if !rt.is_foreign_window(window)
+            && !crate::identity::shows_a_document(rt, window)
+            && let Some(realm) = cx.realm.get()
+        {
+            crate::identity::show(cx, realm, rt, r, window);
+        }
+        return Ok(window);
+    }
     if let Some(v) = with(cx, |s| s.remotes.iter().find(|x| x.0 == r).map(|x| x.1.get(rt))) {
         return Ok(v);
     }
+    let v = make_view(cx, rt, r.clone(), None)?;
+    if !v.is_null() {
+        let root = rt.root(v);
+        remember(cx, r, root);
+    }
+    Ok(v)
+}
+
+/// El objeto `window` del marco propio que nombra `r`, si ya se entrego.
+fn context_of(cx: &Cx, rt: &Runtime, r: &WindowRef) -> Option<Value> {
+    let WindowRef::Child(key) = r else { return None };
+    let n = cx.doc().node_at(*key as usize)?;
+    rsm_webapi_core::blank::context(cx, rt, n)
+}
+
+/// Una vista de `r`, un documento que no se alcanza; `as_window`, el objeto `window` en el que se
+/// va a poner. `null` si no se puede hacer.
+pub(crate) fn make_view(cx: &Cx, rt: &mut Runtime, r: WindowRef, as_window: Option<Value>) -> HostResult {
     let Some(view) = with(cx, |s| s.maker.as_ref().map(|m| m.0.get(rt))) else {
         return Ok(Value::NULL);
     };
-    let (c2, target) = (cx.self_rc(), r.clone());
-    let op = rt.new_function("", 5, move |rt, call| window_op(&c2, rt, &target, call));
-    let v = call(cx, rt, view, Value::UNDEFINED, &[op])?;
-    let root = rt.root(v);
+    let c2 = cx.self_rc();
+    let op = rt.new_function("", 5, move |rt, call| window_op(&c2, rt, &r, call));
+    match as_window {
+        Some(window) => call(cx, rt, view, Value::UNDEFINED, &[op, window]),
+        None => call(cx, rt, view, Value::UNDEFINED, &[op]),
+    }
+}
+
+/// Apunta `window` como el objeto de `r` para este documento.
+pub(crate) fn remember(cx: &Cx, r: WindowRef, window: Rooted) {
+    if let WindowRef::Child(key) = r {
+        let n = cx.doc().node_at(key as usize);
+        if let Some(n) = n {
+            rsm_webapi_core::blank::set_context(cx, n, window);
+        }
+        return;
+    }
     with(cx, |s| {
+        s.remotes.retain(|x| x.0 != r);
         // Las de marcos que ya no existen se olvidan cuando la tabla crece.
         if s.remotes.len() >= 4096 {
             s.remotes.clear();
         }
-        s.remotes.push((r, root));
+        s.remotes.push((r, window));
     });
-    Ok(v)
 }
 
 /// `v` es el objeto de otra ventana o su `location`: no se puede clonar.
 #[doc(hidden)] // para rsm-webapi
 pub fn is_proxy(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
+    if rt.is_foreign_window(v) {
+        return true;
+    }
     let Some(is) = with(cx, |s| s.maker.as_ref().map(|m| m.1.get(rt))) else {
         return false;
     };
