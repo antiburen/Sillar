@@ -217,6 +217,8 @@ wire_enum! {
             same_top: Option<PageId>, same_parent: Option<(PageId, u32)>,
             same_siblings: Vec<(u32, PageId)>, same_children: Vec<(u32, PageId)>,
             same_grandchildren: Vec<(u32, (u32, PageId))>,
+            /// Los marcos que sigue habiendo en la pestana: lo guardado de los demas se olvida.
+            alive: Vec<FrameId>,
         },
         /// Trozo de la corriente de respuestas de IndexedDB para el documento (`ctx` 0) o uno
         /// de sus workers.
@@ -789,13 +791,14 @@ impl ToRenderer {
                 max_len(name, limits::MAX_WINDOW_NAME, "nombre de marco")?;
                 check(u32::from(*depth) <= limits::MAX_FRAME_DEPTH && look.is_valid(), "marco")
             }
-            FrameTree { top, parent, children, same_siblings, same_children, same_grandchildren, .. } => {
+            FrameTree { top, parent, children, same_siblings, same_children, same_grandchildren, alive, .. } => {
                 let ok = |n: &[String]| n.len() <= limits::MAX_FRAMES_PER_DOCUMENT && n.iter().all(|s| s.len() <= limits::MAX_FRAME_NAME);
                 check(
                     ok(top)
                         && ok(parent)
                         && children.len() <= limits::MAX_FRAMES_PER_DOCUMENT
                         && children.iter().all(|c| ok(&c.1))
+                        && alive.len() <= limits::MAX_FRAMES_PER_TAB
                         && same_siblings.len() <= parent.len()
                         && same_children.len() <= children.len()
                         && same_grandchildren.len() <= limits::MAX_FRAMES_PER_DOCUMENT,

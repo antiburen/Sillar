@@ -467,6 +467,11 @@ pub(crate) fn make_view(cx: &Cx, rt: &mut Runtime, r: WindowRef, as_window: Opti
     }
 }
 
+/// Suelta las vistas que este documento guarda de las ventanas `gone`.
+pub(crate) fn forget(cx: &Cx, rt: &Runtime, gone: &[Value]) {
+    with(cx, |s| s.remotes.retain(|x| !gone.contains(&x.1.get(rt))));
+}
+
 /// Apunta `window` como el objeto de `r` para este documento.
 pub(crate) fn remember(cx: &Cx, r: WindowRef, window: Rooted) {
     if let WindowRef::Child(key) = r {

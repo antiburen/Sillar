@@ -689,6 +689,8 @@ pub struct FrameTree {
     pub same_siblings: Vec<(u32, u32)>,
     pub same_children: Vec<(u32, u32)>,
     pub same_grandchildren: Vec<(u32, (u32, u32))>,
+    /// Numeros de los marcos que sigue habiendo en la pestana ([`FrameLink::frame`]).
+    pub alive: Vec<u32>,
 }
 
 /// Orden de `BroadcastChannel` o de Web Locks de la ventana o de un worker para el navegador

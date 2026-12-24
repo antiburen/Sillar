@@ -1158,6 +1158,69 @@ fn window_methods_kept_from_a_document_do_not_speak_for_another_origin() {
     assert!(dialog(&seen).is_none(), "{:?}", seen.events);
 }
 
+/// Lo que una pagina pone para saber si algo se recogio: `vigila(nombre, objeto)` y `apura()`, que
+/// reserva memoria en tandas hasta que no quede nada vigilado, o se rinde.
+const VIGIA: &str = "<script>
+    const faltan = new Set(), registro = new FinalizationRegistry(n => faltan.delete(n));
+    function vigila(nombre, objeto) { faltan.add(nombre); registro.register(objeto, nombre); }
+    function apura(etiqueta, vueltas = 0) {
+        if (!faltan.size) return parent.postMessage(etiqueta + ' suelto', '*');
+        if (vueltas === 400) return parent.postMessage(etiqueta + ' retenido ' + [...faltan], '*');
+        for (let i = 0; i < 20; i++) new Array(20000).fill({});
+        setTimeout(apura, 0, etiqueta, vueltas + 1);
+    }
+</script>";
+
+/// Un marco quitado y que nadie mas guarda se suelta: en la pagina que lo contenia y, con un padre
+/// de otro origen, en el hermano que seguia viendo su ventana despues de que navegara.
+#[test]
+fn a_removed_frame_is_not_kept() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/hijo", "<!DOCTYPE html><script>parent.postMessage('hijo', '*')</script>");
+    a.page(
+        "/con",
+        &format!(
+            "<!DOCTYPE html>{VIGIA}<body><iframe src=/hijo></iframe><script>
+        onmessage = e => {{ if (e.data !== 'hijo') return parent.postMessage(e.data, '*');
+            const f = document.querySelector('iframe');
+            vigila('ventana', f.contentWindow); vigila('dentro', f.contentWindow.eval('globalThis.grande = {{}}'));
+            f.remove(); setTimeout(apura, 0, 'padre'); }};
+        </script>"
+        ),
+    );
+    b.page("/uno", &format!("<!DOCTYPE html>{VIGIA}<script>parent.postMessage('uno', '*'); onmessage = e => {{
+        if (e.data === 'vigila') {{ const w = parent.frames[1]; vigila('ventana', w); vigila('dentro', w.eval('globalThis.grande = {{}}')); parent.postMessage('vigilado', '*'); }}
+        else apura('hermano'); }};</script>"));
+    for path in ["/dos", "/tres"] {
+        b.page(path, "<!DOCTYPE html><script>parent.postMessage(location.pathname.slice(1), '*')</script>");
+    }
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=uno src='{}'></iframe><iframe id=dos src='{}'></iframe><script>
+            onmessage = e => {{ document.title += e.data + ';';
+                if (e.data === 'dos') dos.src = '{}';
+                if (e.data === 'tres') uno.contentWindow.postMessage('vigila', '*');
+                if (e.data === 'vigilado') {{ dos.remove(); uno.contentWindow.postMessage('apura', '*'); }} }};
+            </script>",
+            b.url("/uno"),
+            b.url("/dos"),
+            b.url("/tres"),
+        ),
+    );
+    a.page("/marco", "<!DOCTYPE html><title>:</title><script>onmessage = e => document.title += e.data + ';';</script><iframe src=/con></iframe>");
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    load_in_tab(&mut p, &net, &a.url("/marco"), 1);
+    wait_title(&mut p, &mut seen, "padre ");
+    assert!(seen.title().contains("padre suelto;"), "{}", seen.title());
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 2);
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title().contains("hermano ")), "{:?}", seen.titles);
+    assert!(seen.title().contains("hermano suelto;"), "{}", seen.title());
+}
+
 /// El inicio de sesion por sondeo: quien abre una ventana lee su `location` cuando muestra un
 /// documento de su mismo origen exacto, y solo entonces. Ni el paso por otros origenes, ni la
 /// redireccion intermedia, ni otro puerto, ni un documento aislado dejan ver donde esta.

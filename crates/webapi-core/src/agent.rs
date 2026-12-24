@@ -52,11 +52,23 @@ impl Registry {
     pub fn set_context(&self, frame: u32, window: Option<Rooted>) {
         let mut all = self.contexts.borrow_mut();
         all.retain(|c| c.0 != frame);
-        // Un marco quitado no avisa: las mas viejas se olvidan.
+        // Por si el navegador aun no ha dicho cuales quedan: las mas viejas se olvidan.
         if all.len() >= MAX_CONTEXTS {
             all.remove(0);
         }
         all.extend(window.map(|w| (frame, w)));
+    }
+    /// Olvida las ventanas de los marcos que no estan en `alive`, y las devuelve.
+    pub fn forget_contexts(&self, alive: &[u32], rt: &Runtime) -> Vec<Value> {
+        let mut gone = Vec::new();
+        self.contexts.borrow_mut().retain(|c| {
+            let kept = alive.contains(&c.0);
+            if !kept {
+                gone.push(c.1.get(rt));
+            }
+            kept
+        });
+        gone
     }
     /// Los documentos vivos del agente.
     pub fn live(&self) -> Vec<Member> {

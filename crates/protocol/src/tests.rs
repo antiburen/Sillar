@@ -1016,6 +1016,7 @@ fn frame_trees_are_bounded() {
         same_siblings: Vec::new(),
         same_children: (0..kids.min(1)).map(|i| (i as u32, 2)).collect(),
         same_grandchildren: Vec::new(),
+        alive: vec![1, 2],
     };
     let ok = tree(vec![String::new(), "uno".into()], 2);
     assert!(ok.validate().is_ok());
@@ -1029,6 +1030,11 @@ fn frame_trees_are_bounded() {
         *same_siblings = vec![(0, 2), (1, 3)];
     }
     assert!(extra.validate().is_err());
+    let mut many = tree(Vec::new(), 0);
+    if let ToRenderer::FrameTree { alive, .. } = &mut many {
+        *alive = vec![1; limits::MAX_FRAMES_PER_TAB + 1];
+    }
+    assert!(many.validate().is_err());
 }
 
 /// La directiva `sandbox` de CSP: la primera de cada politica; las de varias se unen.

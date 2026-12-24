@@ -1351,11 +1351,21 @@ impl Process {
                 let data = joined(&mut p.parts, data);
                 e.frame_message(h, source, &origin, &data.0, &ports)
             }
-            T::FrameTree { doc, self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, .. }
+            T::FrameTree { doc, self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, alive, .. }
                 if doc == h.doc =>
             {
-                let tree =
-                    rsm_engine::host::FrameTree { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren };
+                let tree = rsm_engine::host::FrameTree {
+                    self_index,
+                    top,
+                    parent,
+                    children,
+                    same_top,
+                    same_parent,
+                    same_siblings,
+                    same_children,
+                    same_grandchildren,
+                    alive,
+                };
                 e.frame_tree(h, tree)
             }
             T::PortMessage { doc, port, data, ports, .. } if doc == h.doc => {
@@ -2347,6 +2357,7 @@ mod tests {
             same_siblings: Vec::new(),
             same_children: Vec::new(),
             same_grandchildren: Vec::new(),
+            alive: Vec::new(),
         };
         let mut tree = empty(PARENT, 1, 0);
         if let ToRenderer::FrameTree { children, same_children, .. } = &mut tree {

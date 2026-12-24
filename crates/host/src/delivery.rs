@@ -818,7 +818,20 @@ mod tests {
     fn tree(page: PageId, self_index: u32) -> ToRenderer {
         let (top, parent, children) = Default::default();
         let (same_top, same_parent, same_siblings, same_children, same_grandchildren) = Default::default();
-        ToRenderer::FrameTree { page, doc: 1, self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren }
+        ToRenderer::FrameTree {
+            page,
+            doc: 1,
+            self_index,
+            top,
+            parent,
+            children,
+            same_top,
+            same_parent,
+            same_siblings,
+            same_children,
+            same_grandchildren,
+            alive: Vec::new(),
+        }
     }
 
     fn end(page: PageId) -> ToRenderer {

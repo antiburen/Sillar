@@ -1270,6 +1270,7 @@ impl Window {
     }
     /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador.
     pub fn set_frame_tree(&mut self, tree: crate::FrameTree) {
+        rsm_webapi_frames::identity::forget_gone(&self.cx, &mut self.rt, &tree.alive);
         self.cx.page.borrow_mut().frame.tree = Some(tree);
     }
     /// Lo que el navegador dice de esta ventana y de las que conoce.

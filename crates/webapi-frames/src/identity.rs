@@ -103,6 +103,19 @@ pub fn leave(cx: &Cx, rt: &mut Runtime) {
     }
 }
 
+/// Olvida las ventanas guardadas de marcos que ya no estan en la pestana (`alive`, lo dice el
+/// navegador): quedan para quien las tenga, y nada mas las sostiene.
+pub fn forget_gone(cx: &Cx, rt: &mut Runtime, alive: &[u32]) {
+    let Some((registry, _)) = agent::of(cx) else { return };
+    let gone = registry.forget_contexts(alive, rt);
+    if gone.is_empty() {
+        return;
+    }
+    for m in registry.live() {
+        crate::frames::forget(&m.cx, rt, &gone);
+    }
+}
+
 /// El marco `n` cargo algo: si quien guardo su ventana seguia viendo en ella un documento
 /// inicial que ya no esta, desde ahora ve el que haya: otro inicial, o desde fuera.
 pub(crate) fn refresh(cx: &Cx, rt: &mut Runtime, n: NodeId) {
