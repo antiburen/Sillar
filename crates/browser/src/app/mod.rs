@@ -10,11 +10,10 @@ pub mod nav;
 mod passkeys;
 pub use crate::omnibox;
 pub(crate) use crate::pages;
-mod paint;
 pub(crate) mod permissions;
 mod popups;
 pub mod tab;
-pub mod window;
+pub use crate::chrome::window;
 
 pub use crate::dates::{civil as pages_civil, local_civil};
 

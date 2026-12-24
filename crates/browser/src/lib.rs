@@ -11,6 +11,7 @@
 
 pub mod app;
 mod capture;
+mod chrome;
 mod clipboard;
 pub mod cmdline;
 pub mod commands;

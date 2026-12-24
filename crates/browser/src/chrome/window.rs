@@ -1,9 +1,9 @@
 //! Ventana del navegador: disposicion, foco, entrada y estado de la interfaz.
 
-use super::Shared;
-use super::cmd::{self, Cmd, MenuItem, PageAction};
-use super::omnibox::{self, Omnibox, SugKind};
-use super::tab::{Internal, Tab, View};
+use crate::app::Shared;
+use crate::app::cmd::{self, Cmd, MenuItem, PageAction};
+use crate::app::omnibox::{self, Omnibox, SugKind};
+use crate::app::tab::{Internal, Tab, View};
 use crate::ui::edit::TextEdit;
 use crate::ui::{contains, theme, theme::Theme};
 use rsm_gfx::Rect;

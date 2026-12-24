@@ -1,11 +1,11 @@
 //! Dibujo de la ventana: tira de pestanas, barra de herramientas, omnibox, barra de
 //! marcadores, contenido, buscador, globo de estado, dialogos, menus y burbujas.
 
-use super::Shared;
-use super::cmd::Cmd;
-use super::omnibox::SugKind;
-use super::tab::{Internal, Security, View};
 use super::window::*;
+use crate::app::Shared;
+use crate::app::cmd::Cmd;
+use crate::app::omnibox::SugKind;
+use crate::app::tab::{Internal, Security, View};
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
 use rsm_gfx::{Color, DisplayList, ImageQuality, Item, Rect, Transform};
@@ -103,7 +103,7 @@ impl BrowserWindow {
             self.restoring = None;
         }
         self.gpu_video_dirty = false;
-        self.third_party = super::pages::third_party_state(self, sh);
+        self.third_party = crate::pages::third_party_state(self, sh);
         self.compute_layout(sh.profile.settings.show_bookmarks_bar, sh.profile.settings.show_home_button, sh.has_downloads(self.incognito));
         let full = SRect::new(0, 0, self.w as i32, self.h as i32);
         let (cx, cy, cw, ch) = self.layout.content_px;
@@ -412,7 +412,7 @@ impl BrowserWindow {
             }
             _ => {
                 let mut pa = Vec::new();
-                super::pages::paint(p, self, sh, t, c, &mut pa);
+                crate::pages::paint(p, self, sh, t, c, &mut pa);
                 actions.extend(pa);
                 if let Some(f) = self.page_focus
                     && let Some((r, _)) = p.hits.iter().find(|(_, h)| *h == Hit::Page(f)).copied()
@@ -628,7 +628,7 @@ impl BrowserWindow {
         p.hit(o, Hit::Omnibox);
         // Indicador de seguridad.
         let (icon, label, col) = match (&tab.security, &tab.view) {
-            (_, View::Error(super::nav::ErrorKind::Cert { .. })) | (Security::Dangerous, _) => (Icon::Warning, Some(s::NOT_SECURE), t.danger),
+            (_, View::Error(crate::app::nav::ErrorKind::Cert { .. })) | (Security::Dangerous, _) => (Icon::Warning, Some(s::NOT_SECURE), t.danger),
             (Security::Secure(_), _) => (Icon::Tune, None, t.icon),
             (Security::Insecure, _) => (Icon::Info, Some(s::NOT_SECURE), t.icon),
             (Security::File, _) => (Icon::Document, None, t.icon),
@@ -938,10 +938,10 @@ impl BrowserWindow {
         let Some(ov) = &self.overlay else { return };
         match ov {
             Overlay::Menu(m) => self.paint_menu(p, sh, t, m, l),
-            Overlay::SiteInfo => super::pages::paint_site_info(p, self, sh, t, l),
+            Overlay::SiteInfo => crate::pages::paint_site_info(p, self, sh, t, l),
             Overlay::ThirdParty => crate::site_ui::paint_third_party(p, self, sh, t, l),
             Overlay::Zoom => crate::site_ui::paint_zoom_bubble(p, self, t, l),
-            Overlay::Downloads => super::pages::paint_downloads_bubble(p, self, sh, t, l),
+            Overlay::Downloads => crate::pages::paint_downloads_bubble(p, self, sh, t, l),
             Overlay::BookmarkAdded(added) => {
                 let r = Rect::new(l.star.right() - 320.0, l.star.bottom() + 10.0, 320.0, 124.0);
                 p.shadow(r, 10.0, 18.0, t.shadow);
