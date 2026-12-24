@@ -120,6 +120,7 @@
 0:DedicatedWorkerGlobalScope.TypeError w-c function
 0:DedicatedWorkerGlobalScope.URIError w-c function
 0:DedicatedWorkerGlobalScope.URL w-c function
+0:DedicatedWorkerGlobalScope.URLPattern w-c function
 0:DedicatedWorkerGlobalScope.URLSearchParams w-c function
 0:DedicatedWorkerGlobalScope.Uint16Array w-c function
 0:DedicatedWorkerGlobalScope.Uint32Array w-c function

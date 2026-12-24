@@ -127,6 +127,7 @@
 0:ServiceWorkerGlobalScope.TypeError w-c function
 0:ServiceWorkerGlobalScope.URIError w-c function
 0:ServiceWorkerGlobalScope.URL w-c function
+0:ServiceWorkerGlobalScope.URLPattern w-c function
 0:ServiceWorkerGlobalScope.URLSearchParams w-c function
 0:ServiceWorkerGlobalScope.Uint16Array w-c function
 0:ServiceWorkerGlobalScope.Uint32Array w-c function

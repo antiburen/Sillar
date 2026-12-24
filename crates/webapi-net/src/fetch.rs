@@ -1610,6 +1610,7 @@ fn xhr_body_text(cx: &Cx, d: u64) -> String {
 
 #[doc(hidden)] // para la fachada
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
+    crate::urlpattern::register(cx, rt, reg);
     let hcls = Cls::new(cx, "Headers")
         .ctor(|cx, rt, call| {
             let mut h = HeadersData { list: Vec::new(), guard: Guard::None };

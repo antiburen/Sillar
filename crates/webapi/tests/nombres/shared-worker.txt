@@ -115,6 +115,7 @@
 0:SharedWorkerGlobalScope.TypeError w-c function
 0:SharedWorkerGlobalScope.URIError w-c function
 0:SharedWorkerGlobalScope.URL w-c function
+0:SharedWorkerGlobalScope.URLPattern w-c function
 0:SharedWorkerGlobalScope.URLSearchParams w-c function
 0:SharedWorkerGlobalScope.Uint16Array w-c function
 0:SharedWorkerGlobalScope.Uint32Array w-c function

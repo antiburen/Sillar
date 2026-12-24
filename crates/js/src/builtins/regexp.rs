@@ -2,6 +2,7 @@
 
 use super::iter::IT_REGEXP;
 use super::*;
+use crate::api::JsError;
 use crate::regexp::{NONE, Regex};
 use crate::runtime::clip_name;
 use std::rc::Rc;
@@ -21,7 +22,56 @@ pub fn pattern_matches(pattern: &str, value: &str) -> Option<bool> {
     re.exec(crate::strings::View::U16(&value), 0, false, &mut crate::regexp::Scratch::default()).ok()
 }
 
+/// Una expresion compilada para el navegador (`URLPattern`): no es un objeto de la pagina.
+#[doc(hidden)] // interno de rsm-webapi
+pub struct Matcher(Rc<Regex>);
+
+impl Matcher {
+    /// Lo que ocupa; lo compartido (la cache) se reparte, como en un `RegExp`.
+    pub fn bytes(&self) -> usize {
+        self.0.bytes() / Rc::strong_count(&self.0).max(1)
+    }
+}
+
+/// `ID_Start` (con `first`) o `ID_Continue`, los de los identificadores de JavaScript.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn identifier_char(c: char, first: bool) -> bool {
+    if first { crate::unicode::is_id_start(c as u32) } else { crate::unicode::is_id_continue(c as u32) }
+}
+
 impl Runtime {
+    /// Compila como `new RegExp(pattern, flags)`, con la misma cache, memoria y error de sintaxis.
+    #[doc(hidden)] // interno de rsm-webapi
+    pub fn compile_matcher(&mut self, pattern: &str, flags: &str) -> Result<Matcher, JsError> {
+        self.enter();
+        let r = self.compile_regex(&Str::from_utf8(pattern), &Str::from_utf8(flags)).map(Matcher);
+        self.leave(r)
+    }
+    /// Busca en `text` desde su principio, con el tope de pasos y el coste de `RegExp`. Si casa, lo
+    /// que capturo cada grupo (sin el de la coincidencia entera). No toca `RegExp.$1` ni nada de
+    /// la pagina.
+    #[doc(hidden)] // interno de rsm-webapi
+    pub fn run_matcher(&mut self, matcher: &Matcher, text: &str) -> Result<Option<Vec<Option<String>>>, JsError> {
+        self.enter();
+        let r = self.captures(&matcher.0, text);
+        self.leave(r)
+    }
+    fn captures(&mut self, re: &Regex, text: &str) -> Res<Option<Vec<Option<String>>>> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        self.work(units.len() / 4 + 64)?;
+        let hit = match re.exec(crate::strings::View::U16(&units), 0, false, &mut self.regex_scratch) {
+            Ok(hit) => hit,
+            Err(_) => return Err(self.err(ErrKind::Error, "Regular expression too complex: step limit exceeded")),
+        };
+        let caps = &self.regex_scratch.caps;
+        Ok(hit.then(|| {
+            let group = |i: usize| {
+                let (a, b) = (caps[i * 2], caps[i * 2 + 1]);
+                (a != NONE && b != NONE).then(|| String::from_utf16_lossy(&units[a.min(b)..a.max(b)]))
+            };
+            (1..re.ncaps as usize).map(group).collect()
+        }))
+    }
     fn compile_regex(&mut self, pattern: &Str, flags: &Str) -> Res<Rc<Regex>> {
         let key = (pattern.to_units(), flags.to_units());
         if let Some(r) = self.regex_cache.get(&key) {

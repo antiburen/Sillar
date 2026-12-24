@@ -218,7 +218,7 @@ pub use api::{
     BudgetClock, CallInfo, ClassBuilder, ClassId, ErrorKind, ErrorType, HeapStats, HostArgs, HostResult, InterruptHandle, JsError, RealmId, Rooted, ValueType,
     WasmLoan, WasmLoans,
 };
-pub use builtins::pattern_matches;
+pub use builtins::{Matcher, identifier_char, pattern_matches};
 pub use embed::{Embedder, EmbedderId, Slot};
 pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, spawn_background_compile, spawn_compile};
 pub use internal::internal_compiles;

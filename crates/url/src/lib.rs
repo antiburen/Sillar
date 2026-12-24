@@ -5,6 +5,7 @@
 //! - [`Host`]: dominios (IDNA UTS #46), IPv4, IPv6, opacos y vacios.
 //! - [`Origin`] y [`Site`]: origenes (tambien opacos), same-site con eTLD+1 ([`psl`]).
 //! - [`UrlSearchParams`] y [`form_urlencoded`].
+//! - [`pattern`]: el URL Pattern Standard (`URLPattern`), sin ejecutar sus expresiones.
 //! - [`ua`]: agente de usuario que anuncian la red y `navigator` (una sola fuente).
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -16,6 +17,7 @@ mod host;
 pub mod idna;
 mod origin;
 mod parser;
+pub mod pattern;
 pub mod percent;
 pub mod psl;
 mod search_params;

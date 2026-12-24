@@ -471,6 +471,7 @@
 0:Window.UIEvent w-c function
 0:Window.URIError w-c function
 0:Window.URL w-c function
+0:Window.URLPattern w-c function
 0:Window.URLSearchParams w-c function
 0:Window.Uint16Array w-c function
 0:Window.Uint32Array w-c function

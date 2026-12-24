@@ -2539,6 +2539,7 @@ const WORKER_GLOBALS: &[&str] = &[
     "TimeRanges",
     "URL",
     "URLSearchParams",
+    "URLPattern",
     "Origin",
     "FormData",
     "TextEncoder",
