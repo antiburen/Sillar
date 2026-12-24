@@ -159,6 +159,18 @@ pub fn choose(owner: DialogOwner, title: &str, filters: &[FileFilter], multiple:
     d.show_over(owner.0 as HWND)
 }
 
+/// El dialogo de guardar para una pagina, con el nombre que sugiere, como [`choose`]. Pregunta
+/// antes de elegir un archivo que ya existe.
+pub fn choose_save(owner: DialogOwner, title: &str, filters: &[FileFilter], suggested_name: &str, remember: bool) -> io::Result<Vec<PathBuf>> {
+    let d = FileDialog::new(Kind::Save, title, filters, &clean_name(suggested_name), None)?;
+    if !remember {
+        let options = d.options()? | FOS_DONTADDTORECENT;
+        // SAFETY: firma de IFileDialog::SetOptions.
+        check_hr(unsafe { d.dlg.method::<HrU32>(SET_OPTIONS)(d.dlg.0, options) })?;
+    }
+    d.show_over(owner.0 as HWND)
+}
+
 /// Nombre de archivo sin separadores ni caracteres que Windows no admite.
 fn clean_name(name: &str) -> String {
     name.chars().filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).collect()

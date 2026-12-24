@@ -1,7 +1,7 @@
 # rsm-webapi-fsaccess
 
-`showOpenFilePicker`, `showDirectoryPicker` and the `FileSystemHandle`, `FileSystemFileHandle` and
-`FileSystemDirectoryHandle` objects, in windows of secure contexts.
+`showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker` and the `FileSystemHandle`, `FileSystemFileHandle`,
+`FileSystemDirectoryHandle` and `FileSystemWritableFileStream` objects, in windows of secure contexts.
 
 ## Allowed dependencies
 `rsm-js`, `rsm-webapi-core`, `rsm-webapi-host` (`pruebas/capas.txt`). The facade installs it.
@@ -11,7 +11,8 @@
 
 ## Invariants
 - A script only holds a permission number and names below it; the browser checks every request.
-- A picker needs a user gesture, and uses it up.
+- A picker, and asking to change something opened for reading, need a user gesture, and use it up.
+- Writes go to the browser in pieces of at most 1 MiB, one at a time for each writer.
 - Handles cannot be cloned (`DataCloneError`): they do not survive their document.
 
 ## How to test

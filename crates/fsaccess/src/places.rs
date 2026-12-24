@@ -1,5 +1,7 @@
 //! Los sitios que no se dan a una pagina.
 
+use crate::names::writable_name;
+use crate::vcs;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf, Prefix};
 
@@ -16,8 +18,12 @@ pub enum Refusal {
     Credentials,
     /// La raiz de una unidad.
     DriveRoot,
-    /// La carpeta del usuario, el escritorio, los documentos o las descargas enteras para escribir.
+    /// La carpeta del usuario, el escritorio, los documentos o las descargas enteras.
     WholeFolder,
+    /// Configuracion de un repositorio de codigo, que no se escribe.
+    Repository,
+    /// Un nombre o un tipo de archivo que no se escribe.
+    FileType,
     /// Ya no esta o no es del tipo pedido.
     NotFound,
 }
@@ -62,13 +68,13 @@ pub struct Places {
     trees: Vec<Key>,
     /// La carpeta del usuario.
     home: Option<Key>,
-    /// No se dan enteras para escribir.
+    /// No se dan enteras.
     whole: Vec<Key>,
 }
 
 /// Nombres directamente bajo la carpeta del usuario que no se dan, ademas de los que empiezan por
 /// punto.
-const HOME_REFUSED: [&str; 3] = ["bin", "vimfiles", "_vimrc"];
+const HOME_REFUSED: [&str; 5] = ["bin", "vimfiles", "_vimrc", "_gvimrc", "_exrc"];
 /// Carpetas de arranque de las consolas, bajo los documentos.
 const SHELL_PROFILES: [&str; 2] = ["windowspowershell", "powershell"];
 const DOCUMENTS: [&str; 3] = ["documents", "my documents", "documentos"];
@@ -79,9 +85,10 @@ fn resolved(path: PathBuf) -> PathBuf {
 }
 
 impl Places {
-    /// Con las variables de entorno de `var` y lo propio del navegador (su ejecutable y su
-    /// carpeta, y la del perfil).
-    pub fn from_env(var: impl Fn(&str) -> Option<OsString>, own: &[PathBuf]) -> Places {
+    /// Con las variables de entorno de `var`, lo propio del navegador (su ejecutable y su
+    /// carpeta, y la del perfil) y las carpetas del usuario donde el sistema diga que estan
+    /// (`folders`): escritorio, documentos y descargas, que pueden haberse movido.
+    pub fn from_env(var: impl Fn(&str) -> Option<OsString>, own: &[PathBuf], folders: &[PathBuf]) -> Places {
         let path = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
         let home = path("USERPROFILE").or_else(|| path("HOME"));
         let system = ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "APPDATA", "LOCALAPPDATA"];
@@ -100,6 +107,11 @@ impl Places {
                 }
                 whole.push(synced);
             }
+        }
+        for folder in folders {
+            let folder = resolved(folder.clone());
+            trees.extend(SHELL_PROFILES.iter().map(|n| folder.join(n)));
+            whole.push(folder);
         }
         let key = |p: PathBuf| Key::new(&resolved(p)).ok().filter(|k| !k.names.is_empty());
         let home = home.and_then(key);
@@ -127,9 +139,40 @@ impl Places {
         Ok(())
     }
 
-    /// Lo que el usuario eligio en el selector: su ruta resuelta si se puede dar, para leer o
-    /// tambien para escribir (`write`).
-    pub fn pick(&self, chosen: &Path, directory: bool, write: bool) -> Result<PathBuf, Refusal> {
+    /// Si se puede escribir en la ruta resuelta `path`, de carpeta o de archivo segun
+    /// `directory`.
+    pub fn writable(&self, path: &Path, directory: bool) -> Result<(), Refusal> {
+        let key = Key::new(path)?;
+        self.allows(&key)?;
+        if vcs::protected(&key.names, directory) {
+            return Err(Refusal::Repository);
+        }
+        let name = path.file_name().and_then(|n| n.to_str());
+        if !directory && !name.is_some_and(writable_name) {
+            return Err(Refusal::FileType);
+        }
+        Ok(())
+    }
+
+    /// Donde guardar lo que el usuario eligio en el selector de guardar: la ruta resuelta de un
+    /// archivo que se puede crear o sustituir.
+    pub fn pick_save(&self, chosen: &Path) -> Result<PathBuf, Refusal> {
+        // Antes de resolverla: una ruta de red no se toca.
+        Key::new(chosen)?;
+        let name = chosen.file_name().and_then(|n| n.to_str()).filter(|n| writable_name(n)).ok_or(Refusal::FileType)?;
+        let parent = chosen.parent().ok_or(Refusal::NotFound)?;
+        let path = std::fs::canonicalize(parent).map_err(|_| Refusal::NotFound)?.join(name);
+        // Ni carpetas ni enlaces.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+            return Err(Refusal::NotFound);
+        }
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        self.writable(&path, false)?;
+        Ok(path)
+    }
+
+    /// Lo que el usuario eligio en el selector de abrir: su ruta resuelta si se puede dar.
+    pub fn pick(&self, chosen: &Path, directory: bool) -> Result<PathBuf, Refusal> {
         // Antes de resolverla: una ruta de red no se toca.
         Key::new(chosen)?;
         let path = std::fs::canonicalize(chosen).map_err(|_| Refusal::NotFound)?;
@@ -143,7 +186,8 @@ impl Places {
             if key.names.is_empty() {
                 return Err(Refusal::DriveRoot);
             }
-            if write && (self.whole.contains(&key) || self.home.as_ref().is_some_and(|h| h.within(&key))) {
+            // Como en Chrome, tampoco para leer.
+            if self.whole.contains(&key) || self.home.as_ref().is_some_and(|h| h.within(&key)) {
                 return Err(Refusal::WholeFolder);
             }
         }

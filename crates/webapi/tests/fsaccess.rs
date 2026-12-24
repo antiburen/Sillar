@@ -46,12 +46,12 @@ fn names(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_pickers_are_only_for_secure_contexts_of_an_embedder_with_files() {
-    const NAMES: &str = "[typeof showOpenFilePicker, typeof showDirectoryPicker, typeof FileSystemHandle, typeof FileSystemFileHandle, typeof FileSystemDirectoryHandle].join()";
+    const NAMES: &str = "[typeof showOpenFilePicker, typeof showSaveFilePicker, typeof showDirectoryPicker, typeof FileSystemHandle, typeof FileSystemFileHandle, typeof FileSystemDirectoryHandle, typeof FileSystemWritableFileStream].join()";
     let (mut w, _) = open("https://example.test/", true);
-    assert_eq!(js(&mut w, NAMES), "function,function,function,function,function");
+    assert_eq!(js(&mut w, NAMES), "function,function,function,function,function,function,function");
     for (url, offered) in [("http://example.test/", true), ("https://example.test/", false)] {
         let (mut w, _) = open(url, offered);
-        assert_eq!(js(&mut w, NAMES), "undefined,undefined,undefined,undefined,undefined");
+        assert_eq!(js(&mut w, NAMES), "undefined,undefined,undefined,undefined,undefined,undefined,undefined");
     }
 }
 
@@ -67,7 +67,8 @@ fn the_script_of_the_pickers_uses_nothing_of_the_page() {
         "var out = '', dir, file, it;
         const raw = Function.prototype.call.bind(Promise.prototype.then);
         const then = (p, ok, no) => { on = false; raw(p, ok, no); on = true; };
-        spy(['FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle', 'showOpenFilePicker', 'showDirectoryPicker']); ''",
+        spy(['FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle', 'FileSystemWritableFileStream', 'showOpenFilePicker',
+            'showSaveFilePicker', 'showDirectoryPicker']); ''",
     );
     click(&mut w);
     js(&mut w, "then(showDirectoryPicker(), d => { dir = d; out += d.kind + ' ' + d.name + ' '; }); ''");
@@ -108,7 +109,47 @@ fn the_script_of_the_pickers_uses_nothing_of_the_page() {
     w.run_tasks(100);
     assert_eq!(
         js(&mut w, "on = false; out"),
-        "directory carpeta a.txt sub true file a.txt a.txt 5 1 a.txt false granted denied NotAllowedError 1 b.txt AbortError SecurityError"
+        "directory carpeta a.txt sub true file a.txt a.txt 5 1 a.txt false granted NotAllowedError 1 b.txt AbortError SecurityError"
+    );
+    // Escribir: preguntar, abrir un escritor, escribir, moverse, cortar y cerrar.
+    js(&mut w, "out = ''; on = true; var ws; ''");
+    click(&mut w);
+    js(&mut w, "then(file.requestPermission({ mode: 'readwrite' }), v => { out += v + ' '; }); ''");
+    answer(&mut w, &sh, FsCall::Grant { root: 7 }, FsAnswer::Found);
+    js(&mut w, "then(file.createWritable(), s => { ws = s; out += 'escritor '; }); ''");
+    answer(&mut w, &sh, FsCall::Writer { root: 7, path: names(&["a.txt"]), keep: false }, FsAnswer::Writer { writer: 4, size: 0 });
+    let written = |offset: u64, data: &[u8]| FsCall::Write { writer: 4, offset, data: data.to_vec() };
+    js(&mut w, "then(ws.write('hola'), () => { out += '1 '; }); ''");
+    answer(&mut w, &sh, written(0, b"hola"), FsAnswer::Found);
+    js(&mut w, "on = false; var u = new Uint8Array([65]); on = true; then(ws.seek(1), () => { out += '2 '; }); then(ws.write(u), () => { out += '3 '; }); ''");
+    answer(&mut w, &sh, written(1, b"A"), FsAnswer::Found);
+    js(&mut w, "then(ws.truncate(2), () => { out += '4 '; }); ''");
+    answer(&mut w, &sh, FsCall::Truncate { writer: 4, size: 2 }, FsAnswer::Found);
+    js(&mut w, "then(ws.write({ type: 'write', position: 5, data: 'x' }), () => { out += '5 '; }); ''");
+    answer(&mut w, &sh, written(5, b"x"), FsAnswer::Found);
+    js(&mut w, "then(ws.close(), () => { out += 'cerrado '; }); ''");
+    answer(&mut w, &sh, FsCall::Commit { writer: 4 }, FsAnswer::Found);
+    js(&mut w, "then(dir.getDirectoryHandle('nueva', { create: true }), d => { out += d.name + ' '; }); ''");
+    answer(&mut w, &sh, FsCall::Create { root: 7, path: vec![], name: "nueva".into(), directory: true }, FsAnswer::Found);
+    js(&mut w, "then(dir.removeEntry('sub', { recursive: true }), () => { out += 'borrado '; }); ''");
+    answer(&mut w, &sh, FsCall::Remove { root: 7, path: vec![], name: "sub".into(), recursive: true }, FsAnswer::Found);
+    js(&mut w, "then(dir.removeEntry('x'), null, e => { out += e.name + ' '; }); ''");
+    let remove = FsCall::Remove { root: 7, path: vec![], name: "x".into(), recursive: false };
+    answer(&mut w, &sh, remove, FsAnswer::Failed(FsError::InvalidModification));
+    click(&mut w);
+    js(&mut w, "then(showSaveFilePicker({ suggestedName: 'n.txt' }), h => { out += h.kind + ' ' + h.name + ' '; file = h; }); ''");
+    answer(&mut w, &sh, FsCall::OpenSave { suggested: "n.txt".into(), accept: String::new() }, FsAnswer::Picked(vec![entry(11, "n.txt", false)]));
+    // Un fallo al escribir rompe el flujo y descarta lo escrito.
+    js(&mut w, "then(file.createWritable({ keepExistingData: true }), s => { ws = s; out += 'otro '; }); ''");
+    answer(&mut w, &sh, FsCall::Writer { root: 11, path: vec![], keep: true }, FsAnswer::Writer { writer: 5, size: 0 });
+    js(&mut w, "then(ws.write('z'), null, e => { out += e.name + ' '; }); ''");
+    answer(&mut w, &sh, FsCall::Write { writer: 5, offset: 0, data: b"z".to_vec() }, FsAnswer::Failed(FsError::Quota));
+    answer(&mut w, &sh, FsCall::Discard { writer: 5 }, FsAnswer::Found);
+    js(&mut w, "then(ws.write('z'), null, e => { out += e.name; }); ''");
+    w.run_tasks(100);
+    assert_eq!(
+        js(&mut w, "on = false; out"),
+        "granted escritor 1 2 3 4 5 cerrado nueva borrado InvalidModificationError file n.txt otro QuotaExceededError QuotaExceededError"
     );
     // Resolver una promesa con un objeto mira su `then`, como en cualquier navegador.
     let seen = js(&mut w, "String(seen)");

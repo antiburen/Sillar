@@ -1,14 +1,16 @@
-//! Los nombres que una pagina puede pedir y como se recorre una carpeta elegida.
+//! Como se recorre una carpeta elegida y lo que se puede cambiar en ella.
 
-use crate::places::{Key, Places};
+use crate::names::valid_name;
+use crate::places::{Key, Places, Refusal};
+use crate::vcs;
 use std::path::{Path, PathBuf};
 
 /// Nombres por debajo de lo elegido, como mucho.
 pub const MAX_DEPTH: usize = 64;
-/// Entradas de una carpeta que se listan, como mucho.
+/// Entradas de una carpeta que se listan (o se borran de una vez), como mucho.
 pub const MAX_LISTED: usize = 100_000;
-/// Unidades UTF-16 de un nombre en NTFS.
-const MAX_NAME: usize = 255;
+/// Bytes de nombres que se listan de una carpeta, como mucho.
+const MAX_LISTED_BYTES: usize = 8 << 20;
 
 /// Por que no se llega a una entrada.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub enum WalkError {
     Refused,
     /// El nombre no vale.
     Name,
+    /// Una carpeta con algo dentro, sin pedir borrarlo todo.
+    NotEmpty,
     /// No se puede leer.
     NotReadable,
 }
@@ -30,30 +34,6 @@ pub enum WalkError {
 pub struct Entry {
     pub name: String,
     pub directory: bool,
-}
-
-/// Si `name` puede ser el nombre de una entrada pedida por una pagina.
-pub fn valid_name(name: &str) -> bool {
-    if name.is_empty() || name == "." || name == ".." || name.ends_with(['.', ' ']) || name.encode_utf16().count() > MAX_NAME {
-        return false;
-    }
-    if name.chars().any(|c| c < ' ' || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
-        return false;
-    }
-    !reserved(name)
-}
-
-/// Los nombres de dispositivo de Windows, con o sin extension.
-fn reserved(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
-    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
-        return true;
-    }
-    let port = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
-    port.is_some_and(|n| {
-        let mut c = n.chars();
-        matches!((c.next(), c.next()), (Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
-    })
 }
 
 /// Los nombres de `inner` por debajo de `base` (vacios si son la misma), dos rutas resueltas;
@@ -109,8 +89,9 @@ impl Places {
         let base = std::fs::canonicalize(dir).map_err(|_| WalkError::NotFound)?;
         let base = Key::new(&base).map_err(|_| WalkError::Refused)?;
         let mut out = Vec::new();
+        let mut bytes = 0;
         for entry in std::fs::read_dir(dir).map_err(|_| WalkError::NotReadable)?.flatten() {
-            if out.len() >= MAX_LISTED {
+            if out.len() >= MAX_LISTED || bytes >= MAX_LISTED_BYTES {
                 break;
             }
             // Los metadatos de la entrada son los del enlace, no los de su destino.
@@ -122,10 +103,61 @@ impl Places {
             let mut key = base.clone();
             key.names.push(name.to_lowercase());
             if valid_name(&name) && self.allows(&key).is_ok() {
+                bytes += name.len();
                 out.push(Entry { name, directory: meta.is_dir() });
             }
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
+    }
+
+    /// Donde crear (o lo que ya hay) con nombre `name` dentro de `dir` (lo que dio
+    /// [`Places::resolve`]), si se puede escribir.
+    pub fn child(&self, dir: &Path, name: &str, directory: bool) -> Result<PathBuf, WalkError> {
+        if !valid_name(name) {
+            return Err(WalkError::Name);
+        }
+        let path = std::fs::canonicalize(dir).map_err(|_| WalkError::NotFound)?.join(name);
+        match std::fs::symlink_metadata(&path) {
+            // Un enlace no se sigue ni se sustituye.
+            Ok(m) if m.file_type().is_symlink() => return Err(WalkError::NotFound),
+            Ok(m) if m.is_dir() != directory => return Err(WalkError::TypeMismatch),
+            _ => {}
+        }
+        // Lo que ya esta, con su nombre largo: uno corto no esquiva el veto.
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        self.writable(&path, directory).map_err(|r| if r == Refusal::FileType { WalkError::Name } else { WalkError::Refused })?;
+        Ok(path)
+    }
+
+    /// Si se puede borrar la entrada `path` (lo que dio [`Places::child`]); una carpeta con algo
+    /// dentro solo con `recursive`, y ni ella ni nada de dentro puede estar vetado.
+    pub fn removable(&self, path: &Path, recursive: bool) -> Result<(), WalkError> {
+        let meta = std::fs::symlink_metadata(path).map_err(|_| WalkError::NotFound)?;
+        if !meta.is_dir() {
+            return Ok(());
+        }
+        let mut left = vec![path.to_path_buf()];
+        let mut seen = 0;
+        while let Some(dir) = left.pop() {
+            for entry in std::fs::read_dir(&dir).map_err(|_| WalkError::NotReadable)? {
+                if !recursive {
+                    return Err(WalkError::NotEmpty);
+                }
+                let entry = entry.map_err(|_| WalkError::NotReadable)?;
+                // Los del enlace, no los de su destino: se borra el enlace sin seguirlo.
+                let meta = entry.metadata().map_err(|_| WalkError::NotReadable)?;
+                let directory = meta.is_dir() && !meta.file_type().is_symlink();
+                let key = Key::new(&entry.path()).map_err(|_| WalkError::Refused)?;
+                seen += 1;
+                if seen > MAX_LISTED || self.allows(&key).is_err() || vcs::protected(&key.names, directory) {
+                    return Err(WalkError::Refused);
+                }
+                if directory {
+                    left.push(entry.path());
+                }
+            }
+        }
+        Ok(())
     }
 }

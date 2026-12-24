@@ -68,13 +68,25 @@ pub(crate) fn fs_call(page: PageId, doc: DocumentId, call: w::FsCall) -> Option<
         w::FsCall::List { root, path } => P::List { root, path },
         w::FsCall::Child { root, path, name, directory } => P::Child { root, path, name, directory },
         w::FsCall::Relate { root, path, other, other_path } => P::Relate { root, path, other, other_path },
+        w::FsCall::OpenSave { suggested, accept } => P::OpenSave { suggested: clip_name(suggested), accept: clip(&accept) },
+        w::FsCall::Grant { root } => P::Grant { root },
+        w::FsCall::Writer { root, path, keep } => P::Writer { root, path, keep },
+        w::FsCall::Write { writer, offset, data } => P::Write { writer, offset, data: p::Bytes(data) },
+        w::FsCall::Truncate { writer, size } => P::Truncate { writer, size },
+        w::FsCall::Commit { writer } => P::Commit { writer },
+        w::FsCall::Discard { writer } => P::Discard { writer },
+        w::FsCall::Create { root, path, name, directory } => P::Create { root, path, name, directory },
+        w::FsCall::Remove { root, path, name, recursive } => P::Remove { root, path, name, recursive },
     };
     let fits = |path: &[String]| path.len() <= limits::MAX_FS_DEPTH && path.iter().all(|n| n.len() <= limits::MAX_FILE_NAME);
     let ok = match &call {
         P::OpenFile { .. } | P::OpenDirectory { .. } => true,
         P::File { path, .. } | P::List { path, .. } => fits(path),
-        P::Child { path, name, .. } => fits(path) && name.len() <= limits::MAX_FILE_NAME,
+        P::Writer { path, .. } => fits(path),
+        P::Child { path, name, .. } | P::Create { path, name, .. } | P::Remove { path, name, .. } => fits(path) && name.len() <= limits::MAX_FILE_NAME,
         P::Relate { path, other_path, .. } => fits(path) && fits(other_path),
+        P::Write { data, .. } => data.0.len() <= limits::MAX_DATA_CHUNK,
+        P::OpenSave { .. } | P::Grant { .. } | P::Truncate { .. } | P::Commit { .. } | P::Discard { .. } => true,
     };
     let request = number();
     (ok && send(ToBrowser::FsCall { page, doc, request, call })).then_some(request)
@@ -100,8 +112,18 @@ pub(crate) fn fs_answer(answer: p::FsAnswer) -> w::FsAnswer {
             p::FsError::Security => w::FsError::Security,
             p::FsError::Name => w::FsError::Name,
             p::FsError::Busy => w::FsError::Busy,
+            p::FsError::Quota => w::FsError::Quota,
+            p::FsError::NoModification => w::FsError::NoModification,
+            p::FsError::InvalidModification => w::FsError::InvalidModification,
+            p::FsError::InvalidState => w::FsError::InvalidState,
         }),
+        p::FsAnswer::Writer { writer, size } => w::FsAnswer::Writer { writer, size },
     }
+}
+
+/// Un nombre sugerido que no cabe en el mensaje no se sugiere.
+fn clip_name(name: String) -> String {
+    if name.len() <= limits::MAX_FILE_NAME { name } else { String::new() }
 }
 
 /// `accept` sin pasar del tope del mensaje.

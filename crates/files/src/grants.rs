@@ -30,6 +30,11 @@ impl<O: Copy + PartialEq> Grants<O> {
         self.files.get(&id).filter(|(o, _)| allowed(*o)).map(|(_, s)| s.clone())
     }
 
+    /// Retira el permiso `id`.
+    pub fn remove(&mut self, id: u64) {
+        self.files.remove(&id);
+    }
+
     /// Cuantos permisos tiene `owner`.
     pub fn count(&self, owner: O) -> usize {
         self.files.values().filter(|(o, _)| *o == owner).count()

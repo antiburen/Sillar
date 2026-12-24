@@ -679,6 +679,17 @@ fn check_fs_call(call: &FsCall) -> Result<(), DecodeError> {
             check_fs_path(path)?;
             check_fs_path(other_path)
         }
+        FsCall::OpenSave { suggested, accept } => {
+            max_len(suggested, limits::MAX_FILE_NAME, "nombre de archivo")?;
+            max_len(accept, limits::MAX_ACCEPT, "accept")
+        }
+        FsCall::Writer { path, .. } => check_fs_path(path),
+        FsCall::Write { data, .. } => check(data.0.len() <= limits::MAX_DATA_CHUNK, "trozo de archivo"),
+        FsCall::Create { path, name, .. } | FsCall::Remove { path, name, .. } => {
+            check_fs_path(path)?;
+            max_len(name, limits::MAX_FILE_NAME, "nombre de archivo")
+        }
+        FsCall::Grant { .. } | FsCall::Truncate { .. } | FsCall::Commit { .. } | FsCall::Discard { .. } => Ok(()),
     }
 }
 
@@ -690,7 +701,7 @@ fn check_fs_answer(answer: &FsAnswer) -> Result<(), DecodeError> {
         }
         FsAnswer::File { info } => check_file(info),
         FsAnswer::Relation { path: Some(path) } => check_fs_path(path),
-        FsAnswer::Relation { path: None } | FsAnswer::Found {} | FsAnswer::Failed { .. } => Ok(()),
+        FsAnswer::Relation { path: None } | FsAnswer::Found {} | FsAnswer::Failed { .. } | FsAnswer::Writer { .. } => Ok(()),
     }
 }
 

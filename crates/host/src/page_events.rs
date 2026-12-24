@@ -116,6 +116,8 @@ pub enum PageEvent {
         /// Como en [`PageEvent::Dialog`].
         origin: String,
         embedded: bool,
+        /// Es para guardar (`showSaveFilePicker`), con el nombre que sugiere la pagina.
+        save: Option<String>,
     },
     /// La carpeta elegida tiene `count` archivos: se contesta con [`Processes::folder_confirmed`].
     FolderConfirm {
@@ -126,6 +128,8 @@ pub enum PageEvent {
         /// Lo pide un script (`showDirectoryPicker`) para ver la carpeta de este nombre; no se
         /// cuentan sus archivos.
         view: Option<String>,
+        /// Lo que se pide es cambiar lo que hay en `view`, no solo verlo.
+        edit: bool,
     },
     /// Lo elegido para un script no se da a ninguna pagina: se le dice al usuario por que.
     FsRefused {

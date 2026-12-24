@@ -1,5 +1,5 @@
-//! `showOpenFilePicker`, `showDirectoryPicker` y los `FileSystem*Handle`, en las ventanas de
-//! contextos seguros.
+//! `showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker`, los `FileSystem*Handle` y
+//! `FileSystemWritableFileStream`, en las ventanas de contextos seguros.
 //!
 //! Las interfaces estan en `fsaccess.js` y se crean la primera vez que se toca uno de sus nombres.
 //! De lo elegido el script solo tiene un numero de permiso y los nombres por debajo
@@ -13,7 +13,7 @@
 use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::{call, get, to_str};
 use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::data::BlobData;
+use rsm_webapi_core::data::{BlobData, blob_of, new_blob, reject_shared, stream_hook};
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_host::files::BlobBytes;
 use rsm_webapi_host::fsaccess::{FsAnswer, FsCall, FsEntry, FsError};
@@ -23,14 +23,27 @@ use std::rc::Rc;
 const MISC: &str = "fsAccessApi";
 /// Nombres que puede llevar una ruta.
 const MAX_DEPTH: usize = 64;
+/// Bytes que se mandan de una vez al escribir, como en el guion.
+const CHUNK: u64 = 1 << 20;
 
-const CLASSES: [&str; 3] = ["FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle"];
-const FUNCTIONS: [&str; 2] = ["showOpenFilePicker", "showDirectoryPicker"];
+const CLASSES: [&str; 4] = ["FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle", "FileSystemWritableFileStream"];
+const FUNCTIONS: [&str; 3] = ["showOpenFilePicker", "showSaveFilePicker", "showDirectoryPicker"];
 
 type Native = fn(&Rc<Cx>, &mut Runtime, &CallInfo) -> Res<Value>;
 
-const NATIVES: [(&str, u32, Native); 7] = [
+const NATIVES: [(&str, u32, Native); 18] = [
     ("gesture", 0, gesture as Native),
+    ("streams", 0, streams),
+    ("save", 2, save),
+    ("grant", 1, grant),
+    ("writer", 3, writer),
+    ("data", 1, data),
+    ("write", 5, write),
+    ("truncate", 2, truncate),
+    ("commit", 1, commit),
+    ("discard", 1, discard),
+    ("create", 4, create),
+    ("remove", 4, remove),
     ("open", 4, open),
     ("file", 2, file),
     ("list", 2, list),
@@ -146,6 +159,97 @@ fn relate(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     send(cx, FsCall::Relate { root: number(call.arg(0)), path: base, other: number(call.arg(2)), other_path })
 }
 
+fn streams(cx: &Rc<Cx>, rt: &mut Runtime, _: &CallInfo) -> Res<Value> {
+    stream_hook(cx, rt, "hostWritable", &[])
+}
+
+fn save(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let suggested = to_str(cx, rt, call.arg(0))?.as_str().to_string();
+    let accept = to_str(cx, rt, call.arg(1))?.as_str().to_string();
+    send(cx, FsCall::OpenSave { suggested, accept })
+}
+
+fn grant(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    send(cx, FsCall::Grant { root: number(call.arg(0)) })
+}
+
+fn writer(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let path = path(cx, rt, call.arg(1))?;
+    send(cx, FsCall::Writer { root: number(call.arg(0)), path, keep: rt.to_boolean(call.arg(2)) })
+}
+
+/// Lo que se puede escribir de un valor, como `[blob, bytes]`; `null` si es un objeto de otra cosa
+/// (las ordenes de `write`).
+fn data(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let v = call.arg(0);
+    let (blob, len) = if let Some(b) = blob_of(cx, rt, v) {
+        (v, b.bytes.len())
+    } else {
+        let bytes = if let Some(b) = rt.buffer_bytes(v) {
+            b.to_vec()
+        } else if v.is_object() || v.is_nullish() {
+            reject_shared(cx, rt, v, "Failed to execute 'write' on 'FileSystemWritableFileStream'")?;
+            return Ok(Value::NULL);
+        } else {
+            to_str(cx, rt, v)?.as_bytes().to_vec()
+        };
+        let len = bytes.len() as u64;
+        let data = BlobData { bytes: bytes.into(), ty: String::new(), file: None, path: None };
+        (new_blob(cx, rt, data)?, len)
+    };
+    let keep = rt.root(blob);
+    let array = rt.array(&[keep.get(rt), Value::number(len as f64)]).map_err(|e| cx.jerr(e))?;
+    Ok(array)
+}
+
+/// Lee el trozo del `Blob` que empieza en el byte dado y lo manda a escribir; llama a la funcion
+/// con el numero de la peticion (cero si no sale).
+fn write(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let (writer, offset, from) = (number(call.arg(0)), number(call.arg(1)), number(call.arg(3)));
+    let Some(blob) = blob_of(cx, rt, call.arg(2)) else { return Ok(Value::UNDEFINED) };
+    let then = rt.root(call.arg(4));
+    let part = blob.bytes.slice(from, from.saturating_add(CHUNK));
+    rsm_webapi_core::files::read(
+        cx,
+        rt,
+        part,
+        Box::new(move |cx, rt, bytes| {
+            let id = match bytes {
+                Some(bytes) => send(cx, FsCall::Write { writer, offset, data: bytes.to_vec() })?,
+                None => Value::number(0.0),
+            };
+            let then = then.get(rt);
+            rsm_webapi_core::bind::call(cx, rt, then, Value::UNDEFINED, &[id])?;
+            Ok(())
+        }),
+    )?;
+    Ok(Value::UNDEFINED)
+}
+
+fn truncate(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    send(cx, FsCall::Truncate { writer: number(call.arg(0)), size: number(call.arg(1)) })
+}
+
+fn commit(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    send(cx, FsCall::Commit { writer: number(call.arg(0)) })
+}
+
+fn discard(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    send(cx, FsCall::Discard { writer: number(call.arg(0)) })
+}
+
+fn create(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let parent = path(cx, rt, call.arg(1))?;
+    let name = to_str(cx, rt, call.arg(2))?.as_str().to_string();
+    send(cx, FsCall::Create { root: number(call.arg(0)), path: parent, name, directory: rt.to_boolean(call.arg(3)) })
+}
+
+fn remove(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let parent = path(cx, rt, call.arg(1))?;
+    let name = to_str(cx, rt, call.arg(2))?.as_str().to_string();
+    send(cx, FsCall::Remove { root: number(call.arg(0)), path: parent, name, recursive: rt.to_boolean(call.arg(3)) })
+}
+
 /// Un objeto del anfitrion sin datos, al que el guion pone el prototipo de su interfaz: al no ser
 /// un objeto corriente, no se puede clonar.
 fn blank(cx: &Rc<Cx>, rt: &mut Runtime, _: &CallInfo) -> Res<Value> {
@@ -192,6 +296,10 @@ fn error_name(e: FsError) -> &'static str {
         FsError::Security => "SecurityError",
         FsError::Name => "TypeError",
         FsError::Busy => "Busy",
+        FsError::Quota => "QuotaExceededError",
+        FsError::NoModification => "NoModificationAllowedError",
+        FsError::InvalidModification => "InvalidModificationError",
+        FsError::InvalidState => "InvalidStateError",
     }
 }
 
@@ -209,6 +317,7 @@ fn deliver(cx: &Cx, rt: &mut Runtime, request: u32, answer: FsAnswer) -> Res<()>
             ("file", rsm_webapi_core::data::new_blob(cx, rt, data)?, false)
         }
         FsAnswer::Found => ("found", Value::UNDEFINED, false),
+        FsAnswer::Writer { writer, .. } => ("writer", Value::number(writer as f64), false),
         FsAnswer::Relation(path) => ("relation", path.map_or(Ok(Value::NULL), |p| names(cx, rt, &p))?, false),
         FsAnswer::Failed(why) => ("failed", rt.string(error_name(why)).map_err(|e| cx.jerr(e))?, false),
     };

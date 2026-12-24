@@ -152,11 +152,8 @@ pub struct HostConfig {
     /// Service workers, con sus plazos (las pruebas los acortan). Sin ellos (por defecto), las
     /// paginas no ven `navigator.serviceWorker`: aun no interceptan peticiones.
     pub service_workers: Option<rsm_sw::Timeouts>,
-    /// Las carpetas y archivos del navegador (su ejecutable, el perfil), que ninguna pagina puede
-    /// abrir.
-    pub own_dirs: Vec<std::path::PathBuf>,
-    /// En lugar de la carpeta del usuario al decidir lo vetado: en las pruebas, una inventada.
-    pub user_dir: Option<std::path::PathBuf>,
+    /// Lo de los selectores de archivos para scripts.
+    pub fs: crate::FsConfig,
 }
 
 const IGNORES_WINDOW: &str = "el renderer no respeta el control de flujo de sus mensajes";
@@ -202,8 +199,7 @@ impl Default for HostConfig {
             capture: None,
             devices: Default::default(),
             service_workers: None,
-            own_dirs: Vec::new(),
-            user_dir: None,
+            fs: Default::default(),
         }
     }
 }

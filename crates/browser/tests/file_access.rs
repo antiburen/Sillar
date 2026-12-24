@@ -1,4 +1,5 @@
-//! `showOpenFilePicker` y `showDirectoryPicker` de principio a fin, con la aplicacion en modo de
+//! `showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker` y lo que se escribe con ellos
+//! de principio a fin, con la aplicacion en modo de
 //! prueba: lo «elegido» lo inyecta la orden `elegir` (no se muestra ningun dialogo del sistema) y
 //! la carpeta del usuario es una inventada junto al guion. La pagina sale de 127.0.0.1.
 #![forbid(unsafe_code)]
@@ -76,7 +77,7 @@ const all = async it => { const out = []; for await (const v of it) out.push(v);
   check('archivo', [a.kind, a.name, a instanceof FileSystemFileHandle, a instanceof FileSystemHandle, String(a)], ['file', 'a.txt', true, true, '[object FileSystemFileHandle]']);
   const file = await a.getFile();
   check('contenido', [file.name, file.size, file.type, file instanceof File, await file.text()], ['a.txt', 5, 'text/plain', true, 'hola\n']);
-  check('permiso', [await a.queryPermission(), await a.queryPermission({ mode: 'readwrite' }), await a.requestPermission({ mode: 'readwrite' })], ['granted', 'prompt', 'denied']);
+  check('permiso', [await a.queryPermission(), await a.queryPermission({ mode: 'readwrite' })], ['granted', 'prompt']);
   check('igual', await a.isSameEntry(a), true);
   check('clonar', (() => { try { structuredClone(a); return 'sin error'; } catch (e) { return e.name; } })(), 'DataCloneError');
 
@@ -99,10 +100,64 @@ const all = async it => { const out = []; for await (const v of it) out.push(v);
   check('mismo por dos caminos', await (await dir.getDirectoryHandle('SUB')).isSameEntry(sub), true);
   check('errores', [
     await failed(dir.getFileHandle('nada')), await failed(dir.getFileHandle('sub')), await failed(dir.getDirectoryHandle('x.txt')),
-    await failed(dir.getFileHandle('..')), await failed(dir.getFileHandle('a/b')), await failed(dir.getFileHandle('nuevo', { create: true })),
-  ], ['NotFoundError', 'TypeMismatchError', 'TypeMismatchError', 'TypeError', 'TypeError', 'NotAllowedError']);
+    await failed(dir.getFileHandle('..')), await failed(dir.getFileHandle('a/b')),
+  ], ['NotFoundError', 'TypeMismatchError', 'TypeMismatchError', 'TypeError', 'TypeError']);
 
   check('vetado', await click('p6-', () => failed(showOpenFilePicker())), 'AbortError');
+
+  // Guardar: lo que hubiera queda vacio y nada cambia hasta cerrar el escritor.
+  const saved = await click('p7-', () => showSaveFilePicker({ suggestedName: 'guardado.txt' }));
+  check('guardar', [saved.kind, saved.name, await saved.queryPermission({ mode: 'readwrite' }), (await saved.getFile()).size], ['file', 'guardado.txt', 'granted', 0]);
+  const out = await saved.createWritable();
+  check('flujo', [out instanceof FileSystemWritableFileStream, out instanceof WritableStream, out.locked], [true, true, false]);
+  await out.write('hola ');
+  await out.write({ type: 'write', position: 2, data: new TextEncoder().encode('X') });
+  await out.seek(5);
+  await out.write(await a.getFile());
+  await out.truncate(8);
+  await out.write(new Blob(['!']));
+  check('sin cerrar', (await saved.getFile()).size, 0);
+  await out.close();
+  check('guardado', await (await saved.getFile()).text(), 'hoXa hol!');
+  const kept = await saved.createWritable({ keepExistingData: true });
+  await kept.write('H');
+  await kept.abort();
+  check('abortado', await (await saved.getFile()).text(), 'hoXa hol!');
+  const again = await saved.createWritable({ keepExistingData: true });
+  await again.write('H');
+  await again.close();
+  check('conservando', await (await saved.getFile()).text(), 'HoXa hol!');
+  const piped = await saved.createWritable();
+  await new Blob(['por ', 'tuberia']).stream().pipeTo(piped);
+  check('tuberia', await (await saved.getFile()).text(), 'por tuberia');
+
+  // En la carpeta abierta para escribir.
+  const made = await dir.getFileHandle('nuevo.txt', { create: true });
+  const w = await made.createWritable();
+  await w.write('nuevo');
+  await w.close();
+  const inner = await dir.getDirectoryHandle('nueva', { create: true });
+  await inner.getFileHandle('z.txt', { create: true });
+  check('creados', [await (await made.getFile()).text(), await all(inner.keys())], ['nuevo', ['z.txt']]);
+  check('borrar', [
+    await failed(dir.removeEntry('nueva')), await failed(dir.removeEntry('nueva', { recursive: true })),
+    await failed(dir.removeEntry('x.txt')), await failed(dir.removeEntry('x.txt')),
+  ], ['InvalidModificationError', 'sin error', 'sin error', 'NotFoundError']);
+  const git = await sub.getDirectoryHandle('.git');
+  const config = await git.getFileHandle('config');
+  check('repositorio', [
+    await failed(config.createWritable()), await failed(git.getFileHandle('hooks', { create: true })), await failed(sub.removeEntry('.git', { recursive: true })),
+    await failed(git.getFileHandle('index', { create: true })), await failed(dir.getFileHandle('malo.lnk', { create: true })), await failed(dir.getFileHandle('malo.scr', { create: true })),
+  ], ['NotAllowedError', 'NotAllowedError', 'NotAllowedError', 'sin error', 'TypeError', 'TypeError']);
+
+  // Lo abierto para leer se puede cambiar si el usuario dice que si.
+  check('pide permiso', await click('p8-', () => a.requestPermission({ mode: 'readwrite' })), 'granted');
+  const change = await a.createWritable();
+  await change.write('cambiado');
+  await change.close();
+  check('cambiado', [await a.queryPermission({ mode: 'readwrite' }), await (await a.getFile()).text()], ['granted', 'cambiado']);
+
+  check('no se guarda', await click('p9-', () => failed(showSaveFilePicker())), 'AbortError');
   document.title = 'fin-';
 })().catch(e => console.log('FALLO ' + e));
 </script>"#;
@@ -120,6 +175,9 @@ fn files_and_folders_chosen_by_script_are_read_without_leaving_them() {
     std::fs::write(dir.join("arbol").join(".oculto"), "punto").unwrap();
     std::fs::write(dir.join("arbol").join("x.txt"), "equis").unwrap();
     std::fs::write(dir.join("arbol").join("sub").join("y.txt"), "igriega").unwrap();
+    std::fs::create_dir_all(dir.join("arbol").join("sub").join(".git")).unwrap();
+    std::fs::write(dir.join("arbol").join("sub").join(".git").join("config"), "[core]").unwrap();
+    std::fs::write(dir.join("guardado.txt"), "lo de antes, que la pagina no ve").unwrap();
     let port = server();
     // La pregunta antes de dar una carpeta parte de Cancelar: el primer Intro la rechaza.
     let script = format!(
@@ -130,6 +188,9 @@ fn files_and_folders_chosen_by_script_are_read_without_leaving_them() {
          esperar_titulo p4- 120\nelegir arbol\nclic 450 400\nesperar_dialogo 120\nreloj 500\ntecla enter\n\
          esperar_titulo p5- 120\nelegir arbol\nclic 450 400\nesperar_dialogo 120\nreloj 500\ninforme informe.txt\nclic_pregunta permitir\n\
          esperar_titulo p6- 240\nelegir usuario/.ssh/clave\nclic 450 400\nesperar_dialogo 120\nreloj 500\ninforme aviso.txt\ntecla enter\n\
+         esperar_titulo p7- 120\nelegir guardado.txt\nclic 450 400\n\
+         esperar_titulo p8- 120\nclic 450 400\nesperar_dialogo 120\nreloj 500\ninforme cambiar.txt\nclic_pregunta permitir\n\
+         esperar_titulo p9- 120\nelegir usuario/.ssh/nueva\nclic 450 400\nesperar_dialogo 120\nreloj 500\ntecla enter\n\
          esperar_titulo fin- 120\nconsola consola.txt\nsalir\n"
     );
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -146,11 +207,23 @@ fn files_and_folders_chosen_by_script_are_read_without_leaving_them() {
     let code = rsmium::app::run(opts, std::time::Instant::now());
     let text = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     let (console, report, notice, log) = (text("consola.txt"), text("informe.txt"), text("aviso.txt"), text("prueba.log"));
+    let written = (text("guardado.txt"), text("a.txt"), text("guardado.txt:Zone.Identifier"), text("arbol/sub/.git/config"));
+    let left: Vec<_> =
+        std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name()).filter(|n| n.to_string_lossy().starts_with('~')).collect();
+    let journal = std::fs::read_dir(dir.join("perfil").join("escrituras")).map_or(0, Iterator::count);
+    let unmade = !dir.join("usuario").join(".ssh").join("nueva").exists();
+    let asked = text("cambiar.txt");
     let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!((written.0.as_str(), written.1.as_str(), written.3.as_str()), ("por tuberia", "cambiado", "[core]"), "{console}\n{log}");
+    if cfg!(windows) {
+        assert!(written.2.contains("ZoneId=3"), "lo guardado viene de internet: {:?}", written.2);
+    }
+    assert!(left.is_empty() && journal == 0 && unmade, "{left:?} {journal}");
+    assert!(asked.lines().any(|l| l.contains("dialogo=true") && l.contains("a.txt")), "{asked}");
     let all = format!("{console}\n{report}\n{notice}\n{log}");
     assert_eq!(code, 0, "{all}");
     assert!(!console.contains("FALLO"), "{all}");
-    assert_eq!(console.matches("bien ").count(), 22, "{all}");
+    assert_eq!(console.matches("bien ").count(), 35, "{all}");
     assert!(report.lines().any(|l| l.contains("dialogo=true") && l.contains("arbol")), "{report}");
     assert!(notice.lines().any(|l| l.contains("dialogo=true")), "{notice}");
 }

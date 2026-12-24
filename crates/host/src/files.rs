@@ -3,7 +3,7 @@
 //! sus hilos y el resultado vuelve por el buzon ([`FilesDone`]).
 
 use crate::delivery::Payer;
-use crate::fs_access::FsDone;
+use crate::fs_access::{FsDone, Pick};
 use crate::host::broker;
 use crate::host::{Frozen, HostMsg, PageEvent, Processes, push_console};
 use crate::uploads::{Arrived, Id, Waiting};
@@ -74,6 +74,14 @@ pub(crate) struct Unsent {
     wake: Box<dyn Fn() + Send + Sync>,
 }
 
+impl Unsent {
+    /// Apunta `len` bytes en `count` hasta que se suelte, que avisa con `wake`.
+    pub(crate) fn new(count: Arc<AtomicUsize>, len: usize, wake: impl Fn() + Send + Sync + 'static) -> Unsent {
+        count.fetch_add(len, Ordering::Relaxed);
+        Unsent { count, len, wake: Box::new(wake) }
+    }
+}
+
 impl Drop for Unsent {
     fn drop(&mut self) {
         self.count.fetch_sub(self.len, Ordering::Relaxed);
@@ -131,8 +139,8 @@ pub(crate) struct Chooser {
     cancel: Arc<AtomicBool>,
     /// La carpeta, a la espera de que el usuario la confirme.
     found: Option<Found>,
-    /// Lo pidio un script (`showOpenFilePicker` y los demas), y si quiere escribir.
-    script: Option<bool>,
+    /// Lo pidio un script (`showOpenFilePicker` y los demas), y para que.
+    script: Option<Pick>,
 }
 
 impl Chooser {
@@ -141,7 +149,7 @@ impl Chooser {
         (page, doc, request): (PageId, DocumentId, u32),
         (multiple, directory): (bool, bool),
         origin: String,
-        script: Option<bool>,
+        script: Option<Pick>,
     ) -> Chooser {
         Chooser { id, page, doc, request, multiple, directory, origin, cancel: Arc::default(), found: None, script }
     }
@@ -267,7 +275,7 @@ impl Processes {
         let id = self.files.next_chooser();
         let chooser = Chooser::new(id, (page, doc, request), (multiple, directory), origin.clone(), None);
         self.files.choosers.insert(top, chooser);
-        out.push(PageEvent::FileChooser { page: top, chooser: id, multiple, directory, accept, origin, embedded });
+        out.push(PageEvent::FileChooser { page: top, chooser: id, multiple, directory, accept, origin, embedded, save: None });
     }
 
     /// De la pestana del selector `chooser`: ella, quien lo pidio y si es de carpeta.
@@ -280,6 +288,11 @@ impl Processes {
         if let Some(c) = self.files.choosers.get_mut(&top) {
             c.found = Some(found);
         }
+    }
+
+    /// Para que pidio un script el selector `chooser`.
+    pub(crate) fn chooser_pick(&self, id: u32) -> Option<Pick> {
+        self.chooser(id).and_then(|(_, c)| c.script)
     }
 
     fn chooser(&self, id: u32) -> Option<(PageId, &Chooser)> {
@@ -307,8 +320,8 @@ impl Processes {
         if !self.files.readers.available() {
             return self.close_chooser(top, None);
         }
-        if let Some(write) = script {
-            return self.fs_check(host, chooser, paths, directory, write);
+        if let Some(pick) = script {
+            return self.fs_check(host, chooser, paths, directory, pick);
         }
         let inbox = self.inbox.clone();
         self.files.readers.run(host, move || {
@@ -332,12 +345,12 @@ impl Processes {
         if self.pages.get(&page).is_none_or(|p| p.doc != doc) {
             return;
         }
-        if c.script.is_some() {
+        if let Some(pick) = c.script {
             let picked = found.and_then(|f| match f {
                 Found::Paths(paths) => Some(paths),
                 Found::Files(_) => None,
             });
-            return self.fs_grant((page, doc, request), picked);
+            return self.fs_grant((page, doc, request), pick, picked);
         }
         let Some(Found::Files(files)) = found else {
             self.send_page(page, ToRenderer::FileChosen { page, doc, request, files: None, more: false });
@@ -409,9 +422,8 @@ impl Processes {
                 self.send(host, ToRenderer::FileData { page, doc, request, data: None });
                 continue;
             }
-            count.fetch_add(len as usize, Ordering::Relaxed);
             let wake = self.inbox.clone();
-            let room = Unsent { count, len: len as usize, wake: Box::new(move || wake.wake()) };
+            let room = Unsent::new(count, len as usize, move || wake.wake());
             let inbox = self.inbox.clone();
             self.files.readers.run(host, move || {
                 let part = Part::File { source, offset, len: u64::from(len) };
@@ -547,7 +559,7 @@ impl Processes {
                 match files {
                     // Una carpeta se confirma antes de darla, salvo vacia.
                     Some(f) if directory && !f.is_empty() => {
-                        out.push(PageEvent::FolderConfirm { page: top, chooser, count: f.len(), origin, view: None });
+                        out.push(PageEvent::FolderConfirm { page: top, chooser, count: f.len(), origin, view: None, edit: false });
                         self.hold_chooser(top, Found::Files(f));
                     }
                     files => self.close_chooser(top, files.map(Found::Files)),
@@ -594,6 +606,7 @@ impl Processes {
         for host in ready {
             self.start_reads(host);
         }
+        self.fs_tick();
     }
 }
 

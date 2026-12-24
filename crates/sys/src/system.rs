@@ -1,7 +1,7 @@
 //! Sistema: memoria global, aviso de memoria baja, carpetas, instancia unica, escritura
 //! atomica de archivos, tema del sistema y apertura de esquemas externos.
 
-use crate::w32::gui::{self, Ole32, Shell32};
+use crate::w32::gui::{self, GUID, Ole32, Shell32};
 use crate::w32::{self, k32};
 use std::ffi::OsString;
 use std::fs::File;
@@ -135,11 +135,21 @@ pub fn on_fixed_drive(path: &Path) -> bool {
 
 /// Carpeta de datos locales del usuario (FOLDERID_LocalAppData), consultada al sistema.
 pub fn local_data_dir() -> io::Result<PathBuf> {
+    known_folder(&gui::FOLDERID_LOCAL_APP_DATA)
+}
+
+/// Escritorio, documentos y descargas del usuario, donde el sistema diga que estan (pueden
+/// haberse movido). Los que no se sepan no salen.
+pub fn user_folders() -> Vec<PathBuf> {
+    [gui::FOLDERID_DESKTOP, gui::FOLDERID_DOCUMENTS, gui::FOLDERID_DOWNLOADS].iter().filter_map(|id| known_folder(id).ok()).collect()
+}
+
+fn known_folder(id: &GUID) -> io::Result<PathBuf> {
     let shell = Shell32::get()?;
     let ole = Ole32::get()?;
     let mut p: *mut u16 = std::ptr::null_mut();
     // SAFETY: GUID constante valido; `p` recibe una cadena que hay que liberar con CoTaskMemFree.
-    let hr = unsafe { (shell.SHGetKnownFolderPath)(&gui::FOLDERID_LOCAL_APP_DATA, 0, std::ptr::null_mut(), &mut p) };
+    let hr = unsafe { (shell.SHGetKnownFolderPath)(id, 0, std::ptr::null_mut(), &mut p) };
     let result = if hr < 0 || p.is_null() {
         Err(io::Error::from_raw_os_error(hr))
     } else {
@@ -226,6 +236,16 @@ pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
     let to = w32::wide(to)?;
     // SAFETY: rutas validas terminadas en NUL.
     w32::check(unsafe { k32::MoveFileExW(from.as_ptr(), to.as_ptr(), k32::MOVEFILE_REPLACE_EXISTING | k32::MOVEFILE_WRITE_THROUGH) })
+}
+
+/// Sustituye `to`, que ha de existir, por `from`, en el mismo volumen: `to` conserva sus
+/// permisos, sus atributos y los flujos con nombre que `from` no traiga (`ReplaceFileW`).
+pub fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    let from = w32::wide(from)?;
+    let to = w32::wide(to)?;
+    let none = std::ptr::null();
+    // SAFETY: rutas validas terminadas en NUL; sin copia de seguridad ni parametros reservados.
+    w32::check(unsafe { k32::ReplaceFileW(to.as_ptr(), from.as_ptr(), none, 0, std::ptr::null(), std::ptr::null()) })
 }
 
 /// Idiomas maximos que se devuelven.

@@ -1946,6 +1946,25 @@
       return (isLocked(s) ? 1 : 0) | (s.disturbed ? 2 : 0);
     },
     tee: stream => tee(slots(RS, stream)),
+    // Para `FileSystemWritableFileStream`: un `WritableStream` con otro prototipo (`make`) y, para
+    // sus `write`, `seek` y `truncate`, tomar un escritor, escribir y soltarlo (`write`).
+    hostWritable: () => ({
+      __proto__: null,
+      base: WritableStream,
+      make: (proto, write, close, abort) => {
+        const obj = create(proto), s = newWritable();
+        s.obj = obj;
+        WS.set(obj, s);
+        setUpWritable(s, noop, write, close, abort, 1, () => 1);
+        return obj;
+      },
+      write: (stream, chunk) => promised(() => {
+        const w = acquireWriter(slots(WS, stream));
+        const written = writerWrite(w, chunk);
+        releaseWriter(w);
+        return written;
+      }),
+    }),
     // Para `EventSource`: una funcion que da el trozo siguiente sin pasar por nada de la pagina.
     hostReader: stream => {
       const reader = acquireDefault(slots(RS, stream));

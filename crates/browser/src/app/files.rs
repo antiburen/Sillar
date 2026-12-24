@@ -24,6 +24,8 @@ struct Ask {
     multiple: bool,
     folder: bool,
     remember: bool,
+    /// Es para guardar, con este nombre sugerido.
+    save: Option<String>,
 }
 
 /// La unica llamada al dialogo de Windows para una pagina, en su propio hilo para no parar las
@@ -32,7 +34,11 @@ fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<st
     std::thread::Builder::new()
         .name("rsm-dialog".into())
         .spawn(move || {
-            let chosen = rsm_sys::window::dialog::choose(owner, &ask.title, &ask.filters, ask.multiple, ask.folder, ask.remember);
+            use rsm_sys::window::dialog::{choose, choose_save};
+            let chosen = match &ask.save {
+                Some(name) => choose_save(owner, &ask.title, &ask.filters, name, ask.remember),
+                None => choose(owner, &ask.title, &ask.filters, ask.multiple, ask.folder, ask.remember),
+            };
             reply(chosen.ok().filter(|p| !p.is_empty()));
         })
         .is_ok()
@@ -46,6 +52,7 @@ pub(super) struct Request {
     pub accept: String,
     pub origin: String,
     pub embedded: bool,
+    pub save: Option<String>,
 }
 
 impl App {
@@ -64,11 +71,15 @@ impl App {
             return self.s.procs.files_chosen(r.chooser, paths);
         }
         let ask = Ask {
-            title: s::chooser_title(&r.origin, r.embedded, r.multiple, r.directory),
+            title: match r.save {
+                Some(_) => s::save_title(&r.origin, r.embedded),
+                None => s::chooser_title(&r.origin, r.embedded, r.multiple, r.directory),
+            },
             filters: filters(&r.accept),
             multiple: r.multiple,
             folder: r.directory,
             remember: !win.incognito,
+            save: r.save,
         };
         let owner = DialogOwner::of(&win.win);
         let reply = self.s.procs.file_chooser_reply(r.chooser);

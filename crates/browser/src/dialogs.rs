@@ -112,6 +112,12 @@ impl PageDialog {
         self.for_folder(chooser)
     }
 
+    /// El de dejar que un script cambie lo que eligio.
+    pub(crate) fn for_edit(mut self, chooser: u32) -> PageDialog {
+        self.accept = s::ALLOW_CHANGES;
+        self.for_folder(chooser)
+    }
+
     /// Un aviso del navegador (lo elegido no se da), sin pregunta.
     pub(crate) fn notice(page: PageId, title: String, text: &str) -> PageDialog {
         let mut d = PageDialog::new(page, 0, DialogKind::Alert, text, title, "");

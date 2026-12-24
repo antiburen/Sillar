@@ -397,9 +397,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         gpu: gpu_config(&opts, &profile),
         launch_failures: opts.renderer_launch_failures,
         net_log: crate::testmode::net_log(&opts),
-        own_dirs: crate::file_access_ui::own_dirs(profile.dir.as_deref()),
-        // En las pruebas, la del usuario es una carpeta junto al guion, sin nada suyo.
-        user_dir: opts.test_script.as_deref().and_then(std::path::Path::parent).map(|d| d.join("usuario")),
+        fs: crate::file_access_ui::config(profile.dir.as_deref(), opts.test_script.as_deref()),
         launch_env: {
             let mut env = renderer_launch_env(&opts);
             env.push((rsm_strings::ENV_LANG.into(), ui_lang.code().into()));
@@ -1963,10 +1961,12 @@ impl App {
             PageEvent::Dialog { dialog, kind, message, default_text, origin, embedded, .. } => {
                 self.page_dialog(w, t, page, dialog, kind, &message, &default_text, (origin, embedded))
             }
-            PageEvent::FileChooser { chooser, multiple, directory, accept, origin, embedded, .. } => {
-                self.file_chooser(w, t, page, files::Request { chooser, multiple, directory, accept, origin, embedded })
+            PageEvent::FileChooser { chooser, multiple, directory, accept, origin, embedded, save, .. } => {
+                self.file_chooser(w, t, page, files::Request { chooser, multiple, directory, accept, origin, embedded, save })
             }
-            PageEvent::FolderConfirm { chooser, count, origin, view, .. } => self.folder_confirm(w, t, page, chooser, (count, view.as_deref()), &origin),
+            PageEvent::FolderConfirm { chooser, count, origin, view, edit, .. } => {
+                self.folder_confirm(w, t, page, chooser, (count, view.as_deref(), edit), &origin)
+            }
             PageEvent::FsRefused { reason, .. } => self.refused(w, t, page, reason),
             PageEvent::ContextMenu { frame, info, .. } => {
                 if !active {

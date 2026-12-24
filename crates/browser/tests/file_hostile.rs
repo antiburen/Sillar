@@ -1,17 +1,19 @@
-//! `<input type=file>` frente a un renderer hostil, con procesos reales en sandbox.
+//! `<input type=file>` y los selectores para scripts frente a un renderer hostil, con procesos
+//! reales en sandbox.
 //!
 //! El mismo binario de prueba hace de renderer (`hostile_child_entry`, solo si lo lanzo
 //! `sandbox::launch`). El renderer no conoce rutas: pide el selector, y lee o envia por el numero
 //! de un permiso. Se comprueba que sin gesto no hay selector, que un clic no da dos, que no se lee
 //! un permiso que no existe ni fuera del archivo, que un mensaje que no cabe en los topes o de
 //! otra pagina acaba con el renderer, y que ni pedir sin recoger ni enviar muchas veces un archivo
-//! hace crecer al navegador mas alla de sus topes.
+//! hace crecer al navegador mas alla de sus topes. De lo abierto con un selector para scripts
+//! solo para leer no se escribe nada, y las carpetas listadas sin recoger esperan turno.
 #![forbid(unsafe_code)]
 
 use rsm_net::{Client, Config, Request};
 use rsm_protocol::{
-    CacheMode, ConsoleLevel, Credentials, Destination, FetchPriority, FileSpan, InputEvent, Modifiers, MouseButton, RedirectMode, ReferrerPolicy, RequestMode,
-    ToBrowser, ToRenderer,
+    CacheMode, ConsoleLevel, Credentials, Destination, FetchPriority, FileSpan, FsAnswer, FsCall, InputEvent, Modifiers, MouseButton, RedirectMode,
+    ReferrerPolicy, RequestMode, ToBrowser, ToRenderer,
 };
 use rsm_sys::sandbox;
 use rsm_url::Url;
@@ -247,6 +249,45 @@ fn bodies_with_files_take_turns_in_the_upload_budget() {
 }
 
 #[test]
+fn a_folder_opened_to_read_is_not_written_and_its_listings_wait_their_turn() {
+    let dir = std::env::temp_dir().join(format!("rsmium-hostil-listas-{}", std::process::id()));
+    let folder = dir.join("carpeta");
+    std::fs::create_dir_all(&folder).unwrap();
+    // Nombres largos: cada lista pasa de lo que se deja sin entregar.
+    for n in 0..6000 {
+        std::fs::write(folder.join(format!("{n:05}-{}", "x".repeat(150))), b"").unwrap();
+    }
+    let user = dir.join("usuario");
+    let (mut p, page, _) = start_with("listas", Arc::new((Mutex::new(usize::MAX), Condvar::new())), move |c| c.fs.user_dir = Some(user));
+    let click = InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() };
+    p.input(page, click.clone());
+    let evs = pump(&mut p, |_, e| e.iter().any(|e| matches!(e, PageEvent::FileChooser { .. })));
+    let chooser = evs.iter().find_map(|e| match e {
+        PageEvent::FileChooser { chooser, .. } => Some(*chooser),
+        _ => None,
+    });
+    p.files_chosen(chooser.unwrap(), Some(vec![folder.clone()]));
+    pump(&mut p, |_, e| e.iter().any(|e| matches!(e, PageEvent::FolderConfirm { edit: false, .. })));
+    p.folder_confirmed(chooser.unwrap(), true);
+    pump(&mut p, |p, _| said(p, page, "rechazado"));
+    let console = p.console(page).join("\n");
+    for want in ["escritor: NotAllowed", "crear: NotAllowed", "borrar: NotAllowed", "cerrar: InvalidState", "rechazado"] {
+        assert!(console.contains(want), "falta «{want}»:\n{console}");
+    }
+
+    p.set_delivery(page, TestDelivery::Stalled);
+    p.input(page, click);
+    // La primera lista espera para salir y las otras siete, a que salga.
+    pump(&mut p, |p, _| p.fs_listings(page).0 > 1 << 20 && p.fs_listings(page).1 == 7);
+    assert!(p.queued_total() < 3 << 20, "{}", p.queued_total());
+    p.set_delivery(page, TestDelivery::Normal);
+    pump(&mut p, |p, _| said(p, page, "listas 8 de 6000"));
+    assert_eq!(p.fs_listings(page), (0, 0));
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 6000);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn messages_over_the_limits_or_of_another_page_kill_the_renderer() {
     for scenario in ["accept_enorme", "lectura_enorme", "lectura_vacia", "rango_tras_el_cuerpo", "rango_vacio", "pagina_ajena"] {
         let (mut p, page, posts) = start(scenario);
@@ -293,6 +334,7 @@ fn hostile_main() -> ! {
             m @ (ToRenderer::Input { .. }
             | ToRenderer::FileChosen { .. }
             | ToRenderer::FileData { .. }
+            | ToRenderer::FsAnswer { .. }
             | ToRenderer::NetResponse { .. }
             | ToRenderer::NetEnd { .. }) => break m,
             _ => {}
@@ -377,6 +419,45 @@ fn hostile_main() -> ! {
                 }
                 done += 1;
             }
+        }
+        "listas" => {
+            let ask = |request: u32, call: FsCall| {
+                send(&ToBrowser::FsCall { page, doc, request, call });
+            };
+            let answered = || loop {
+                if let ToRenderer::FsAnswer { answer, .. } = next() {
+                    break answer;
+                }
+            };
+            while !matches!(next(), ToRenderer::Input { .. }) {}
+            ask(1, FsCall::OpenDirectory { write: false });
+            let FsAnswer::Picked { entries } = answered() else { std::process::exit(8) };
+            let root = entries[0].id;
+            let (path, name) = (Vec::new(), "nuevo".to_string());
+            for (what, call) in [
+                ("escritor", FsCall::Writer { root, path: vec![name.clone()], keep: false }),
+                ("crear", FsCall::Create { root, path: path.clone(), name: name.clone(), directory: false }),
+                ("borrar", FsCall::Remove { root, path: path.clone(), name: name.clone(), recursive: true }),
+                ("cerrar", FsCall::Commit { writer: 1 }),
+            ] {
+                ask(2, call);
+                if let FsAnswer::Failed { why } = answered() {
+                    say(format!("{what}: {why:?}"));
+                }
+            }
+            say("rechazado".into());
+            while !matches!(next(), ToRenderer::Input { .. }) {}
+            for request in 0..8 {
+                ask(10 + request, FsCall::List { root, path: path.clone() });
+            }
+            let (mut done, mut entries) = (0, 0);
+            while done < 8 {
+                if let FsAnswer::Entries { entries: batch, more } = answered() {
+                    entries += batch.len();
+                    done += u32::from(!more);
+                }
+            }
+            say(format!("listas {done} de {}", entries / 8));
         }
         "accept_enorme" => choose(1, "x".repeat(rsm_protocol::limits::MAX_ACCEPT + 1)),
         "lectura_enorme" => read(1, 1, 0, rsm_protocol::limits::MAX_DATA_CHUNK as u32 + 1),

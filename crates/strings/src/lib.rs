@@ -482,6 +482,7 @@ pub const RESEND: &Text = &Text::new("Reenviar", "Send again");
 pub const UPLOAD: &Text = &Text::new("Subir", "Upload");
 pub const ALL_FILES: &Text = &Text::new("Todos los archivos", "All files");
 pub const VIEW_FILES: &Text = &Text::new("Ver archivos", "View files");
+pub const ALLOW_CHANGES: &Text = &Text::new("Permitir cambios", "Allow changes");
 pub const ACCEPTED_FILES: &Text = &Text::new("Archivos admitidos", "Supported files");
 pub const RESEND_FORM: &Text = &Text::new("Reenviar el formulario", "Send the form again");
 pub const OPEN_ADDRESS: &Text = &Text::new("Abrir la dirección", "Open the address");
@@ -829,6 +830,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("UPLOAD", UPLOAD),
     ("ALL_FILES", ALL_FILES),
     ("VIEW_FILES", VIEW_FILES),
+    ("ALLOW_CHANGES", ALLOW_CHANGES),
     ("ACCEPTED_FILES", ACCEPTED_FILES),
     ("RESEND_FORM", RESEND_FORM),
     ("OPEN_ADDRESS", OPEN_ADDRESS),
@@ -924,6 +926,8 @@ pub const ALL: &[(&str, &Text)] = &[
     ("REFUSED_CREDENTIALS", REFUSED_CREDENTIALS),
     ("REFUSED_DRIVE", REFUSED_DRIVE),
     ("REFUSED_WHOLE", REFUSED_WHOLE),
+    ("REFUSED_REPOSITORY", REFUSED_REPOSITORY),
+    ("REFUSED_TYPE", REFUSED_TYPE),
     ("REFUSED_OTHER", REFUSED_OTHER),
 ];
 
@@ -1062,6 +1066,12 @@ pub fn chooser_title(origin: &str, embedded: bool, multiple: bool, folder: bool)
     }
 }
 
+/// El titulo del dialogo de guardar que pide un script.
+pub fn save_title(origin: &str, embedded: bool) -> String {
+    let who = who(origin, embedded);
+    tr(format!("Guardar un archivo para {who}"), format!("Save a file for {who}"))
+}
+
 pub fn file_count(count: usize) -> String {
     match count {
         1 => tr("1 archivo".into(), "1 file".into()),
@@ -1093,6 +1103,27 @@ pub fn view_folder_title(name: &str) -> String {
     tr(format!("¿Dejar ver «{short}»?"), format!("Let the site view “{short}”?"))
 }
 
+/// Antes de dejar que un script cambie `name`.
+pub fn edit_title(name: &str) -> String {
+    let mut short: String = name.chars().take(28).collect();
+    if short.len() < name.len() {
+        short.push('…');
+    }
+    tr(format!("¿Dejar cambiar «{short}»?"), format!("Let the site change “{short}”?"))
+}
+
+pub fn edit_text(origin: &str, embedded: bool) -> String {
+    let who = who(origin, embedded);
+    tr(
+        format!(
+            "{who} podrá cambiarlo mientras la página siga abierta; si es una carpeta, también crear y borrar lo que haya dentro. Hazlo solo si confías en el sitio."
+        ),
+        format!(
+            "{who} will be able to change it while the page stays open; if it is a folder, also create and delete what is inside. Only do this if you trust the site."
+        ),
+    )
+}
+
 pub fn view_folder_text(origin: &str, embedded: bool) -> String {
     let who = who(origin, embedded);
     tr(
@@ -1114,9 +1145,15 @@ pub const REFUSED_CREDENTIALS: &Text = &Text::new(
     "It may hold keys or settings of this computer, so no page is given it.",
 );
 pub const REFUSED_DRIVE: &Text = &Text::new("Es una unidad entera. Elige una carpeta de dentro.", "It is a whole drive. Choose a folder inside it.");
-pub const REFUSED_WHOLE: &Text = &Text::new(
-    "Es demasiado amplia para que una página escriba en ella. Elige una carpeta de dentro.",
-    "It is too broad for a page to write in. Choose a folder inside it.",
+pub const REFUSED_WHOLE: &Text =
+    &Text::new("Es demasiado amplia para dársela a una página. Elige una carpeta de dentro.", "It is too broad to give to a page. Choose a folder inside it.");
+pub const REFUSED_REPOSITORY: &Text = &Text::new(
+    "Es parte de la configuración de un repositorio de código, que puede ejecutar órdenes, así que no se escribe.",
+    "It is part of a code repository's configuration, which can run commands, so it is not written to.",
+);
+pub const REFUSED_TYPE: &Text = &Text::new(
+    "Es un tipo de archivo que puede ejecutar o cambiar cosas en este equipo, así que no se escribe.",
+    "It is a kind of file that can run or change things on this computer, so it is not written.",
 );
 pub const REFUSED_OTHER: &Text = &Text::new("No se ha podido abrir lo elegido.", "What was chosen could not be opened.");
 

@@ -11,7 +11,18 @@ impl Machine {
     fn new(name: &str) -> Machine {
         let root = std::env::temp_dir().join(format!("rsm-fsaccess-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["home/.ssh", "home/project/sub", "home/Documents/PowerShell", "home/Documents/notes", "home/AppData/Local", "home/bin", "win", "browser"] {
+        for dir in [
+            "home/.ssh",
+            "home/project/sub",
+            "home/Documents/PowerShell",
+            "home/Documents/notes",
+            "home/AppData/Local",
+            "home/bin",
+            "win",
+            "browser",
+            "moved/PowerShell",
+            "moved/notes",
+        ] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         for file in ["home/.ssh/id", "home/.npmrc", "home/project/a.txt", "home/project/sub/.env", "home/loose.txt", "win/system.ini", "browser/cookies"] {
@@ -29,7 +40,7 @@ impl Machine {
                 _ => None,
             }
         };
-        Places::from_env(var, &[self.root.join("browser")])
+        Places::from_env(var, &[self.root.join("browser")], &[self.root.join("moved")])
     }
 
     fn at(&self, path: &str) -> PathBuf {
@@ -47,27 +58,29 @@ impl Drop for Machine {
 fn the_refused_places_are_not_given() {
     let m = Machine::new("refused");
     let places = m.places();
-    let pick = |path: &str, directory, write| places.pick(&m.at(path), directory, write).err();
+    let pick = |path: &str, directory| places.pick(&m.at(path), directory).err();
     for (path, directory) in [("home/.ssh", true), ("home/.ssh/id", false), ("home/.npmrc", false), ("home/bin", true), ("home/Documents/PowerShell", true)] {
-        assert_eq!(pick(path, directory, false), Some(Refusal::Credentials), "{path}");
+        assert_eq!(pick(path, directory), Some(Refusal::Credentials), "{path}");
     }
     for (path, directory) in [("win", true), ("win/system.ini", false), ("home/AppData/Local", true), ("browser/cookies", false)] {
-        assert_eq!(pick(path, directory, false), Some(Refusal::System), "{path}");
+        assert_eq!(pick(path, directory), Some(Refusal::System), "{path}");
     }
     // Las mayusculas no esquivan el veto.
-    assert!(places.pick(&m.at("HOME/.SSH"), true, false).is_err());
-    assert_eq!(pick("home/project", true, true), None);
-    assert_eq!(pick("home/Documents/notes", true, true), None);
-    assert_eq!(pick("home/loose.txt", false, true), None);
+    assert!(places.pick(&m.at("HOME/.SSH"), true).is_err());
+    assert_eq!(pick("home/project", true), None);
+    assert_eq!(pick("home/Documents/notes", true), None);
+    assert_eq!(pick("home/loose.txt", false), None);
     for whole in ["home", "home/Documents"] {
-        assert_eq!(pick(whole, true, true), Some(Refusal::WholeFolder), "{whole}");
-        assert_eq!(pick(whole, true, false), None, "{whole} para leer");
+        assert_eq!(pick(whole, true), Some(Refusal::WholeFolder), "{whole}");
     }
-    assert_eq!(places.pick(&m.root, true, true), Err(Refusal::WholeFolder), "contiene la del usuario");
-    assert_eq!(pick("home/loose.txt", true, false), Some(Refusal::NotFound), "no es una carpeta");
-    assert_eq!(pick("home/gone", false, false), Some(Refusal::NotFound));
+    assert_eq!(places.pick(&m.root, true), Err(Refusal::WholeFolder), "contiene la del usuario");
+    // Una carpeta del usuario movida fuera de la suya, segun el sistema.
+    assert_eq!((pick("moved", true), pick("moved/notes", true)), (Some(Refusal::WholeFolder), None));
+    assert_eq!(pick("moved/PowerShell", true), Some(Refusal::System));
+    assert_eq!(pick("home/loose.txt", true), Some(Refusal::NotFound), "no es una carpeta");
+    assert_eq!(pick("home/gone", false), Some(Refusal::NotFound));
     let drive: PathBuf = m.root.components().take(2).collect();
-    assert_eq!(places.pick(&drive, true, false), Err(if cfg!(windows) { Refusal::DriveRoot } else { Refusal::NotFound }));
+    assert_eq!(places.pick(&drive, true), Err(if cfg!(windows) { Refusal::DriveRoot } else { Refusal::NotFound }));
 }
 
 /// El navegador en las descargas: se veta el, no todo lo descargado.
@@ -80,26 +93,28 @@ fn a_program_in_a_common_folder_does_not_take_it_away() {
     }
     let root = m.root.clone();
     let var = move |name: &str| (name == "USERPROFILE").then(|| root.join("home").into());
-    let places = Places::from_env(var, &[m.at("home/Downloads/browser.exe"), m.at("home/Downloads")]);
-    assert_eq!(places.pick(&m.at("home/Downloads/browser.exe"), false, false), Err(Refusal::System));
-    assert!(places.pick(&m.at("home/Downloads/a.txt"), false, false).is_ok());
-    assert!(places.pick(&m.at("home/Downloads"), true, false).is_ok());
+    let places = Places::from_env(var, &[m.at("home/Downloads/browser.exe"), m.at("home/Downloads")], &[]);
+    assert_eq!(places.pick(&m.at("home/Downloads/browser.exe"), false), Err(Refusal::System));
+    assert!(places.pick(&m.at("home/Downloads/a.txt"), false).is_ok());
+    assert_eq!(places.pick(&m.at("home/Downloads"), true), Err(Refusal::WholeFolder), "entera no, pero no por el programa");
 }
 
 #[cfg(windows)]
 #[test]
 fn network_and_device_paths_are_refused_without_touching_them() {
     let places = Places::default();
-    assert_eq!(places.pick(Path::new(r"\\server\share\a.txt"), false, false), Err(Refusal::Network));
-    assert_eq!(places.pick(Path::new(r"\\?\UNC\server\share"), true, false), Err(Refusal::Network));
-    assert_eq!(places.pick(Path::new(r"\\.\pipe\x"), false, false), Err(Refusal::Device));
+    assert_eq!(places.pick(Path::new(r"\\server\share\a.txt"), false), Err(Refusal::Network));
+    assert_eq!(places.pick(Path::new(r"\\?\UNC\server\share"), true), Err(Refusal::Network));
+    assert_eq!(places.pick(Path::new(r"\\.\pipe\x"), false), Err(Refusal::Device));
+    assert_eq!(places.pick_save(Path::new(r"\\server\share\a.txt")), Err(Refusal::Network));
 }
 
 #[test]
 fn walking_stays_inside_and_hides_what_is_refused() {
     let m = Machine::new("walk");
     let places = m.places();
-    let home = places.pick(&m.at("home"), true, false).unwrap();
+    // La carpeta del usuario no se elige entera; aqui se recorre como si lo fuera.
+    let home = m.at("home");
     let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let listed: Vec<_> = places.list(&home).unwrap().into_iter().map(|e| (e.name, e.directory)).collect();
     assert_eq!(listed, [("Documents".to_string(), true), ("loose.txt".to_string(), false), ("project".to_string(), true)]);
@@ -111,12 +126,48 @@ fn walking_stays_inside_and_hides_what_is_refused() {
     assert_eq!(places.resolve(&home, &names(&["loose.txt"]), true), Err(WalkError::TypeMismatch));
     assert_eq!(places.resolve(&home, &names(&["loose.txt", "x"]), false), Err(WalkError::NotFound));
     assert_eq!(places.resolve(&home, &names(&["nothing"]), false), Err(WalkError::NotFound));
-    for bad in ["..", ".", "", "a/b", "a\\b", "c:", "NUL", "con.txt", "com1", "a.", "a ", "x\u{1}"] {
+    let refused = [
+        "..",
+        ".",
+        "",
+        "..a",
+        "a/b",
+        "a\\b",
+        "c:",
+        "NUL",
+        "con.txt",
+        "com1",
+        "clock$",
+        "a.",
+        "a ",
+        " a",
+        "~a",
+        "a~",
+        "x\u{1}",
+        "exe\u{202e}txt.a",
+        "x.dll",
+        "x.LNK",
+        "a.Ini",
+        "a.url",
+        "a.cfg",
+        "a.scf",
+        "a.manifest",
+        "a.{645ff040-5081-101b-9f08-00aa002f954e}",
+        "desktop.ini",
+        "Thumbs.db",
+    ];
+    for bad in refused {
         assert!(!valid_name(bad), "{bad:?}");
         assert_eq!(places.resolve(&home, &names(&["project", bad]), false), Err(WalkError::Name), "{bad:?}");
     }
-    for good in ["a", ".env", "com0", "console", "null.txt", "a b", "ñandú.txt"] {
+    for good in ["a", ".env", "com0", "console", "null.txt", "a b", "ñandú.txt", ".gitignore", "a.exe", "a.local"] {
         assert!(valid_name(good), "{good:?}");
+    }
+    for read_only in ["a.local", "a.SCR", "a.pif", "a.website", "a.search-ms", "a.library-ms", "a.theme", "AUTORUN.INF"] {
+        assert!(!writable_name(read_only), "{read_only}");
+    }
+    for good in ["a.txt", "a.exe", ".env", "theme.css"] {
+        assert!(writable_name(good), "{good}");
     }
     let project = places.resolve(&home, &names(&["project"]), true).unwrap();
     assert_eq!(relative(&home, &project), Some(names(&["project"])));
@@ -135,13 +186,92 @@ fn a_junction_inside_the_picked_folder_leads_nowhere() {
     #[allow(clippy::disallowed_methods, reason = "prueba: mklink crea la union; no hay renderer que herede nada")]
     let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &plain(&link), &plain(&target)]).output().unwrap();
     assert!(made.status.success(), "{made:?}");
-    let project = places.pick(&m.at("home/project"), true, false).unwrap();
+    let project = places.pick(&m.at("home/project"), true).unwrap();
     let listed: Vec<_> = places.list(&project).unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(listed, ["a.txt", "sub"]);
     let names = ["link".to_string(), "id".to_string()];
     assert_eq!(places.resolve(&project, &names[..1], true), Err(WalkError::NotFound));
     assert_eq!(places.resolve(&project, &names, false), Err(WalkError::NotFound));
     // Elegida ella, se resuelve y cae en lo vetado.
-    assert_eq!(places.pick(&link, true, false), Err(Refusal::Credentials));
-    std::fs::remove_dir(&link).unwrap();
+    assert_eq!(places.pick(&link, true), Err(Refusal::Credentials));
+    // Borrar la carpeta que la contiene quita el enlace sin mirar ni tocar adonde lleva.
+    assert_eq!(places.removable(&project, true), Ok(()));
+    std::fs::remove_dir_all(&project).unwrap();
+    assert!(m.at("home/.ssh/id").exists());
+}
+
+/// Un archivo suelto se lee se llame como se llame: lo eligio el usuario.
+#[test]
+fn a_picked_file_of_a_refused_type_is_read_but_not_written() {
+    let m = Machine::new("picked");
+    let places = m.places();
+    std::fs::write(m.at("home/project/a.ini"), "x").unwrap();
+    let picked = places.pick(&m.at("home/project/a.ini"), false).unwrap();
+    assert_eq!(places.resolve(&picked, &[], false), Ok(picked.clone()));
+    assert_eq!(places.resolve(&picked, &[], true), Err(WalkError::TypeMismatch));
+    assert_eq!(places.writable(&picked, false), Err(Refusal::FileType));
+}
+
+#[test]
+fn saving_is_only_for_files_that_can_be_changed() {
+    let m = Machine::new("save");
+    let places = m.places();
+    let save = |path: &str| places.pick_save(&m.at(path));
+    assert_eq!(save("home/project/new.txt"), Ok(m.at("home/project/new.txt")));
+    assert_eq!(save("home/project/A.TXT"), Ok(m.at("home/project/a.txt")), "lo que hay, con su nombre");
+    assert_eq!(save("home/Documents/loose.txt"), Ok(m.at("home/Documents/loose.txt")), "suelto en una carpeta comun");
+    for (path, why) in [
+        ("home/.profile", Refusal::Credentials),
+        ("home/.ssh/authorized_keys", Refusal::Credentials),
+        ("win/new.txt", Refusal::System),
+        ("browser/new.txt", Refusal::System),
+        ("home/project/a.lnk", Refusal::FileType),
+        ("home/project/a.scr", Refusal::FileType),
+        ("home/project/sub", Refusal::NotFound),
+        ("home/gone/a.txt", Refusal::NotFound),
+    ] {
+        assert_eq!(save(path), Err(why), "{path}");
+    }
+}
+
+#[test]
+fn what_git_and_the_others_run_is_not_written() {
+    let m = Machine::new("vcs");
+    let places = m.places();
+    for dir in [".git/objects/info", ".git/hooks", ".git/refs/heads", ".hg", "nested/.jj"] {
+        std::fs::create_dir_all(m.at("home/project").join(dir)).unwrap();
+    }
+    std::fs::write(m.at("home/project/.git/config"), "x").unwrap();
+    let check = |path: &str, directory| places.writable(&m.at("home/project").join(path), directory);
+    for allowed in [".git/index", ".git/HEAD.lock", ".git/objects/ab/cd", ".git/refs/heads/main", ".git/logs/HEAD", ".gitignore", ".github/x.yml", "a.git/b"] {
+        assert_eq!(check(allowed, false), Ok(()), "{allowed}");
+    }
+    assert_eq!(check(".git/objects", true), Ok(()));
+    for refused in [
+        ".git",
+        ".GIT/config",
+        ".git/config",
+        ".git/hooks/pre-commit",
+        ".git/objects/info/alternates",
+        ".git/objects",
+        ".git/refs/.git/x",
+        ".git/new",
+        ".hg/hgrc",
+        "nested/.jj/x",
+    ] {
+        assert_eq!(check(refused, false), Err(Refusal::Repository), "{refused}");
+    }
+    for refused in [".git", ".git/hooks", ".git/index", ".hg"] {
+        assert_eq!(check(refused, true), Err(Refusal::Repository), "{refused}");
+    }
+    // Ni por un nombre pedido, ni borrando lo que lo contiene.
+    let git = places.resolve(&m.at("home/project"), &[".git".to_string()], true).unwrap();
+    assert_eq!(places.child(&git, "config", false), Err(WalkError::Refused));
+    assert_eq!(places.child(&git, "x.dll", false), Err(WalkError::Name));
+    assert_eq!(places.child(&m.at("home/project"), "sub", false), Err(WalkError::TypeMismatch));
+    assert_eq!(places.child(&m.at("home/project"), "new", true), Ok(m.at("home/project/new")));
+    assert_eq!(places.removable(&m.at("home/project"), true), Err(WalkError::Refused));
+    assert_eq!(places.removable(&m.at("home/project/sub"), false), Err(WalkError::NotEmpty));
+    assert_eq!(places.removable(&m.at("home/project/sub"), true), Ok(()));
+    assert_eq!(places.removable(&m.at("home/project/a.txt"), false), Ok(()));
 }

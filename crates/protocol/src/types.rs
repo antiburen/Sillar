@@ -90,6 +90,21 @@ wire_enum! {
         Child = 4 { root: u64, path: Vec<String>, name: String, directory: bool },
         /// Los nombres de la segunda entrada por debajo de la primera.
         Relate = 5 { root: u64, path: Vec<String>, other: u64, other_path: Vec<String> },
+        /// `showSaveFilePicker`: contesta [`FsAnswer::Picked`].
+        OpenSave = 6 { suggested: String, accept: String },
+        /// Permiso para escribir en lo abierto `root`, que se pide al usuario.
+        Grant = 7 { root: u64 },
+        /// Un escritor de un archivo (`createWritable`), con lo que tiene si `keep`: contesta
+        /// [`FsAnswer::Writer`].
+        Writer = 8 { root: u64, path: Vec<String>, keep: bool },
+        Write = 9 { writer: u64, offset: u64, data: Bytes },
+        Truncate = 10 { writer: u64, size: u64 },
+        /// Sustituye el archivo por lo escrito.
+        Commit = 11 { writer: u64 },
+        Discard = 12 { writer: u64 },
+        /// `getFileHandle` y `getDirectoryHandle` con `create`.
+        Create = 13 { root: u64, path: Vec<String>, name: String, directory: bool },
+        Remove = 14 { root: u64, path: Vec<String>, name: String, recursive: bool },
     }
 }
 
@@ -103,6 +118,8 @@ wire_enum! {
         Found = 3 {},
         Relation = 4 { path: Option<Vec<String>> },
         Failed = 5 { why: FsError },
+        /// El escritor `writer`, de un archivo que hoy mide `size`.
+        Writer = 6 { writer: u64, size: u64 },
     }
 }
 
@@ -116,6 +133,14 @@ wire_unit_enum! {
         Security = 5,
         Name = 6,
         Busy = 7,
+        /// Pasa del tope de escritura o dejaria el disco sin sitio.
+        Quota = 8,
+        /// Es de algo que no se escribe.
+        NoModification = 9,
+        /// Una carpeta con algo dentro que no se pidio borrar.
+        InvalidModification = 10,
+        /// El escritor ya no esta, o el archivo cambio de sitio.
+        InvalidState = 11,
     }
 }
 

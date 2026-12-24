@@ -505,6 +505,8 @@ unsafe extern "system" {
     pub fn LocalFree(h: *mut c_void) -> *mut c_void;
     pub fn ProcessIdToSessionId(pid: u32, session: *mut u32) -> BOOL;
     pub fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> BOOL;
+    pub fn ReplaceFileW(replaced: *const u16, replacement: *const u16, backup: *const u16, flags: u32, exclude: *const c_void, reserved: *const c_void)
+    -> BOOL;
     pub fn MulDiv(a: i32, b: i32, c: i32) -> i32;
     pub fn GetDynamicTimeZoneInformation(tz: *mut DYNAMIC_TIME_ZONE_INFORMATION) -> u32;
     pub fn GetTimeZoneInformationForYear(year: u16, dtzi: *const DYNAMIC_TIME_ZONE_INFORMATION, tzi: *mut TIME_ZONE_INFORMATION) -> BOOL;
