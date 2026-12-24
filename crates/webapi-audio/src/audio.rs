@@ -116,6 +116,8 @@ pub(crate) struct Ctx {
     pub(crate) live: Option<Realtime>,
     /// Sin conexion, la trama que ven los eventos `audioprocess` (`currentTime`).
     shown: Option<u64>,
+    /// Sin conexion, el calculo espera lo que escriba un procesador de worklet.
+    pub(crate) awaiting: bool,
 }
 
 /// Lo que el hilo de los scripts guarda de un contexto en tiempo real.
@@ -131,6 +133,8 @@ pub(crate) struct Realtime {
     /// Salida del integrador (tras la primera reanudacion).
     out: Option<u32>,
     running: bool,
+    /// El worklet que lo calcula, si tiene uno.
+    pub(crate) worklet: Option<u32>,
 }
 
 impl Drop for Realtime {
@@ -140,6 +144,14 @@ impl Drop for Realtime {
 }
 
 impl Realtime {
+    pub(crate) fn threaded(&self) -> bool {
+        self.threaded
+    }
+
+    pub(crate) fn output(&self) -> Option<u32> {
+        self.out
+    }
+
     /// Una llamada mas para el grafo que suena (solo para el).
     pub(crate) fn push(&mut self, f: impl FnOnce(&mut Sound) + Send + 'static) {
         self.ops.push(Box::new(move |s: &mut Sound, _| f(s)));
@@ -180,7 +192,7 @@ impl Ctx {
         let mut graph = Graph::new(rate, channels);
         // Solo crece dentro de `with_room`.
         graph.set_headroom(0);
-        Ctx { graph, channels, live, shown: None }
+        Ctx { graph, channels, live, shown: None, awaiting: false }
     }
 
     /// Una llamada al grafo y, en tiempo real, despues la misma al que suena.
@@ -200,6 +212,19 @@ impl Ctx {
             }));
         }
         done
+    }
+
+    /// El procesador del nodo no se llamara mas (no llego a construirse).
+    pub(crate) fn fail_processor(&mut self, node: NodeId) {
+        self.call(move |g| g.worklet_fail(node));
+    }
+
+    /// Tras cambiar las conexiones: los `ScriptProcessor` sueltan o vuelven a contar sus bloques.
+    fn settle(&mut self) -> bool {
+        if self.graph.has_scripts() {
+            self.call(Graph::settle);
+        }
+        true
     }
 
     /// La llamada siguiente al que suena retiene `bytes`.
@@ -237,6 +262,8 @@ pub(crate) struct State {
     /// los contextos que ya la tienen en marcha.
     pub(crate) hooks: HashMap<u32, rsm_js::Rooted>,
     pub(crate) queued: HashSet<u32>,
+    /// Los `AudioWorklet` de los contextos que llamaron a `addModule`.
+    pub(crate) worklets: HashMap<u32, crate::worklet::Page>,
     next: u32,
     /// Muestras de cada `AudioBuffer` (numero de `audio.js`) tal como se dieron al grafo, con la
     /// huella de su contenido: asignar el mismo buffer a muchos nodos comparte una copia. Sin
@@ -522,6 +549,7 @@ fn kind_of(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> Res<Option<NodeKind>> {
         14 => NodeKind::Convolver,
         15 => NodeKind::Silent { inputs: u(a), outputs: u(b), output_channels: u(cc) },
         16 => NodeKind::ScriptProcessor { size: u(a), inputs: u(b), outputs: u(cc) },
+        17 => crate::worklet::kind(cx, rt, a, b, cc)?,
         _ => return Ok(None),
     }))
 }
@@ -551,11 +579,14 @@ fn deliver(cx: &Cx, st: &RefCell<State>) {
         r.waves.clear();
         // Los tiempos pasados de las llamadas siguientes se recortan con el reloj.
         c.graph.set_frame(r.sound.frame());
-        if r.threaded && r.running && !behind {
+        if r.running && !behind && r.sound.wake_driver() {
+            // Lo calcula el hilo de su worklet, que ya esta avisado.
+        } else if r.threaded && r.running && !behind {
             wake = true;
         } else {
             // Sin hilo, parado (el hilo no lo mira) o atrasado: se aplica ya.
             drop(r.sound.sound(r.now(cx)));
+            r.sound.wake_driver();
         }
     }
     if wake {
@@ -601,6 +632,10 @@ fn advance(cx: &Cx, st: &RefCell<State>, id: Value) {
     if with(st, id, |x| x.live.as_ref().is_none_or(|r| r.threaded)).unwrap_or(true) {
         return;
     }
+    // Con worklet lo calcula su hilo, hasta este instante.
+    if let Some((w, now)) = with(st, id, |x| x.live.as_ref().and_then(|r| r.worklet.map(|w| (w, r.now(cx))))).flatten() {
+        return crate::worklet::drive(cx, w, now);
+    }
     let room = MAX_NATIVE_BYTES.saturating_sub(st.borrow_mut().native());
     with(st, id, |x| {
         let Some(r) = &x.live else { return };
@@ -637,7 +672,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                     let rate = Graph::new(rate, channels).sample_rate();
                     let sound = Live::new(rate, channels);
                     let threaded = cx.with_host(|h, _| h.audio_thread()).is_some_and(|setup| live::attach(&sound, setup));
-                    Realtime { sound, threaded, ops: Vec::new(), held: 0, waves: HashSet::new(), out: None, running: false }
+                    Realtime { sound, threaded, ops: Vec::new(), held: 0, waves: HashSet::new(), out: None, running: false, worklet: None }
                 });
                 s.next = s.next.wrapping_add(1).max(1);
                 let id = s.next;
@@ -680,7 +715,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
             5,
             Box::new(|_, _, c, st| {
                 let (a, b, d, e) = (u(c.arg(1)), u(c.arg(2)), u(c.arg(3)), u(c.arg(4)));
-                Ok(Value::boolean(with_room(st, c.arg(0), |x| x.call_if(move |g| g.connect(a, b, d, e))).unwrap_or(false)))
+                Ok(Value::boolean(with_room(st, c.arg(0), |x| x.call_if(move |g| g.connect(a, b, d, e)) && x.settle()).unwrap_or(false)))
             }),
         ),
         (
@@ -696,7 +731,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
             5,
             Box::new(|_, _, c, st| {
                 let (a, b, d, e) = (u(c.arg(1)), opt(c.arg(2)), opt(c.arg(3)), opt(c.arg(4)));
-                Ok(Value::boolean(with(st, c.arg(0), |x| x.call_if(move |g| g.disconnect(a, b, d, e))).unwrap_or(false)))
+                Ok(Value::boolean(with_room(st, c.arg(0), |x| x.call_if(move |g| g.disconnect(a, b, d, e)) && x.settle()).unwrap_or(false)))
             }),
         ),
         (
@@ -1147,6 +1182,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                 let mut s = st.borrow_mut();
                 s.hooks.remove(&id);
                 s.queued.remove(&id);
+                crate::worklet::stop(cx, &mut s, id);
                 let Some(x) = s.ctxs.remove(&id) else { return Ok(Value::UNDEFINED) };
                 if let Some(o) = x.live.as_ref().and_then(|r| r.out) {
                     cx.with_host(|h, _| h.audio_close(o));
@@ -1170,13 +1206,20 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                 let at = u(c.arg(3)) as usize;
                 let outs = list_from(cx, rt, c.arg(2), rsm_webaudio::MAX_CHANNELS as usize)?;
                 let mut data: Vec<Vec<f32>> = vec![Vec::with_capacity(frames); outs.len()];
-                let (done, blocked, ended) = with_room(st, c.arg(0), |x| {
+                let mut ask = None;
+                let (done, blocked, waiting, ended) = with_room(st, c.arg(0), |x| {
                     let mut done = 0;
                     x.shown = None;
                     // Al pasar el presupuesto, el resto en otra tarea (siempre al menos un cuanto).
                     let w0 = x.graph.work();
-                    while done < frames && (done == 0 || x.graph.work() - w0 < RENDER_WORK && !x.graph.has_script_blocks()) {
-                        let q = x.graph.render_quantum();
+                    while !x.awaiting && done < frames && (done == 0 || x.graph.work() - w0 < RENDER_WORK && !x.graph.has_script_blocks()) {
+                        // Un procesador de worklet: el cuanto se queda a medias hasta que responda.
+                        if let Some(node) = x.graph.step() {
+                            ask = x.graph.worklet_job(node);
+                            x.awaiting = ask.is_some();
+                            continue;
+                        }
+                        let q = x.graph.output();
                         let n = (frames - done).min(QUANTUM);
                         for (k, d) in data.iter_mut().enumerate() {
                             d.extend_from_slice(q.get(k).map_or(&[][..], |c| &c[..n.min(c.len())]));
@@ -1185,15 +1228,30 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                     }
                     // Un `ScriptProcessor` lleno: su evento va antes de seguir. Como en Chrome, ve
                     // `currentTime` al principio del cuanto que lo lleno.
-                    let blocked = x.graph.has_script_blocks();
+                    let blocked = !x.awaiting && x.graph.has_script_blocks();
                     if blocked {
                         x.shown = Some(x.graph.current_frame().saturating_sub(QUANTUM as u64));
                     }
-                    (done, blocked, x.graph.take_ended())
+                    (done, blocked, x.awaiting, x.graph.take_ended())
                 })
-                .unwrap_or((frames, false, Vec::new()));
-                // Primero las tramas calculadas y si hay un bloque; detras, las fuentes que acabaron.
-                let mut list = vec![Value::number(done as f64), Value::boolean(blocked)];
+                .unwrap_or((frames, false, false, Vec::new()));
+                if let Some(job) = ask {
+                    let id = st.borrow().worklets.get(&u(c.arg(0))).map(|w| w.id);
+                    match id {
+                        Some(id) => crate::worklet::offline_process(cx, id, job),
+                        // Sin hilo (se cerro): el procesador calla y el calculo sigue.
+                        None => {
+                            with(st, c.arg(0), |x| {
+                                x.graph.worklet_fail(job.node);
+                                x.awaiting = false;
+                            });
+                        }
+                    }
+                }
+                // Primero las tramas calculadas, si hay un bloque y si se espera a un worklet; detras,
+                // las fuentes que acabaron.
+                let still = waiting && with(st, c.arg(0), |x| x.awaiting).unwrap_or(false);
+                let mut list = vec![Value::number(done as f64), Value::boolean(blocked), Value::boolean(still)];
                 list.extend(ended.into_iter().map(|i| Value::number(f64::from(i))));
                 for (o, d) in outs.into_iter().zip(&data) {
                     if rt.typed_array_type(o) != Some("Float32Array") {
@@ -1450,6 +1508,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
     ];
     list.extend(crate::script::prims());
     list.extend(crate::stream::prims());
+    list.extend(crate::worklet::prims());
     list
 }
 

@@ -72,14 +72,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
         p.service = Some(id);
     }
     let (dtx, drx) = wait::channel();
-    let shared = Arc::new(Shared {
-        closing: AtomicBool::new(false),
-        interrupt: Mutex::new(None),
-        up_bytes: AtomicUsize::new(0),
-        up_count: AtomicUsize::new(0),
-        media_times: AtomicUsize::new(0),
-        busy: AtomicBool::new(true),
-    });
+    let shared = Arc::new(Shared::new());
     let page = cx.page.borrow();
     let init = Init {
         id,
@@ -97,6 +90,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
         source: start.source,
         service: start.service,
         shared_worker,
+        worklet: None,
         up: p.tx.clone(),
         down: drx,
         wake: dtx.clone(),

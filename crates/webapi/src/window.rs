@@ -159,12 +159,17 @@ impl Window {
         // El mismo idioma que anuncia `navigator.language`, no el del sistema.
         rt.set_default_locale(o.languages.first().map_or("en-US", |s| s.as_str()));
         let cx = crate::global::install(&mut rt, host, &o, doc, worker.is_some(), Install::First)?;
+        cx.wk.set_task_limit(o.task_time_limit);
         let mut w = Window::around(Slot(Some(Box::new(rt))), cx, &o);
         if let Some(link) = worker {
             let cx = &w.cx;
             let dedicated = !link.service && !link.shared_worker;
+            let worklet = link.worklet;
             w.rt.hold_values(|rt| {
                 crate::worker::setup_scope(cx, rt, &before, link)?;
+                if worklet {
+                    return Ok(());
+                }
                 if dedicated {
                     rsm_webapi_tasks::dedicated_worker(cx, rt)?;
                 }
@@ -896,6 +901,11 @@ impl Window {
         let kids = crate::blank::descendants(&self.cx).into_iter().filter_map(|c| crate::eventloop::next_wakeup(&c.cx));
         crate::eventloop::next_wakeup(&self.cx).into_iter().chain(kids).chain(waits).reduce(f64::min)
     }
+    /// El contexto de su documento.
+    pub(crate) fn cx(&self) -> &Rc<Cx> {
+        &self.cx
+    }
+
     /// Encola una tarea (lo que llega al hilo de un worker).
     pub(crate) fn queue_task(&mut self, f: Box<dyn FnOnce(&Cx, &mut Runtime) -> crate::cx::Res<()>>) {
         crate::eventloop::queue_task(&self.cx, f);
@@ -1913,6 +1923,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     csp_violation: crate::violation::fire,
     fonts_install: rsm_webapi_fonts::install,
     audio_install: rsm_webapi_audio::install,
+    audio_up: rsm_webapi_audio::up,
     svg_graphics: rsm_webapi_svg::graphics,
     svg_geometry: rsm_webapi_svg::geometry,
     svg_text_content: rsm_webapi_svg::text_content,

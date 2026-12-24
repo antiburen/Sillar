@@ -47,6 +47,9 @@ pub(crate) use service::note_uncaught;
 pub use service::{SERVICE_WORKER_ID, expect_ports, shared_connect, start_service_worker, start_shared_worker, sw_export, sw_ports_arrive, sw_to_worker};
 mod shared;
 pub use shared::fire_connect;
+mod worklet;
+pub(crate) use worklet::is_worklet;
+pub use worklet::{Payload, start_worklet, stop_worklet, worklet_send, worklet_up, worklet_waker};
 
 /// Workers vivos por pagina como maximo.
 pub const MAX_WORKERS: usize = 64;
@@ -783,6 +786,7 @@ pub(crate) fn port_send(cx: &Cx, rt: &mut Runtime, target: u64, data: Value, tra
     let items = serialize(cx, rt, data, transfer)?;
     let size = message_size(&items);
     match child(cx) {
+        Some(c) if c.worklet => worklet::port_up(cx, rt, &c, target, items, size),
         Some(c) => {
             wait_room(cx, &c, size)?;
             c.shared.up_bytes.fetch_add(size, Ordering::SeqCst);
@@ -1062,6 +1066,10 @@ pub enum Up {
     Coord(crate::host::CoordOp),
     /// Del `MediaSource` del worker a su elemento, con los bytes que cuentan en la cola.
     Media(Box<MediaUp>, usize),
+    /// De un `AudioWorklet` a su contexto.
+    Audio(Payload),
+    /// Mensaje de puerto de un `AudioWorklet`, con lo que ocupa en el fondo hasta que se lee.
+    WorkletPort(u64, Vec<Item>, usize, rsm_shmem::pool::Charge),
     Exited,
 }
 
@@ -1113,6 +1121,8 @@ pub enum Down {
     /// Una espera de `Atomics.waitAsync` del worker tiene respuesta.
     Wake,
     Media(MediaDown),
+    /// Del contexto de audio a su `AudioWorklet`, con lo serializado que lo acompana.
+    Audio(Payload, Vec<Item>),
     Terminate,
 }
 
@@ -1164,8 +1174,22 @@ pub struct Shared {
     pub media_times: AtomicUsize,
     /// El hilo esta arrancando, ejecutando o esperando un temporizador cercano.
     pub busy: AtomicBool,
+    /// Ya se aviso de mensajes descartados (`AudioWorklet`).
+    dropped: AtomicBool,
 }
 impl Shared {
+    fn new() -> Shared {
+        Shared {
+            closing: AtomicBool::new(false),
+            interrupt: Mutex::new(None),
+            up_bytes: AtomicUsize::new(0),
+            up_count: AtomicUsize::new(0),
+            media_times: AtomicUsize::new(0),
+            busy: AtomicBool::new(true),
+            dropped: AtomicBool::new(false),
+        }
+    }
+
     fn terminate(&self) {
         self.closing.store(true, Ordering::SeqCst);
         if let Ok(g) = self.interrupt.lock()
@@ -1276,6 +1300,8 @@ pub struct Child {
     pub service: bool,
     /// Es el de un `SharedWorker`.
     pub shared_worker: bool,
+    /// Es el de un `AudioWorklet`.
+    pub worklet: bool,
     pub up: Sender<(u32, Up)>,
     pub down: wait::Receiver<Down>,
     pub shared: Arc<Shared>,
@@ -1333,6 +1359,8 @@ impl Child {
 pub struct Workers {
     parent: RefCell<Option<Parent>>,
     pub child: RefCell<Option<Rc<Child>>>,
+    /// El presupuesto de CPU por tarea de la pagina (0: sin fijar).
+    task_limit: Cell<Duration>,
     /// Cambios de hora de la zona del usuario, para los runtimes de los workers.
     pub time_zone: RefCell<Vec<(i64, i32)>>,
     /// Puertos de este hilo cuyo otro extremo esta (o estuvo) en otro, por identificador.
@@ -1349,6 +1377,18 @@ pub struct Workers {
     /// Objetos `SharedWorker` de este documento, por su numero.
     clients: RefCell<HashMap<u32, Rooted>>,
     next_client: Cell<u32>,
+}
+
+impl Workers {
+    /// El presupuesto de CPU por tarea de la pagina (10 s si no se fijo).
+    #[doc(hidden)] // interno de rsm-webapi
+    pub fn task_limit(&self) -> Duration {
+        Some(self.task_limit.get()).filter(|d| !d.is_zero()).unwrap_or(Duration::from_secs(10))
+    }
+    #[doc(hidden)] // interno de rsm-webapi
+    pub fn set_task_limit(&self, limit: Duration) {
+        self.task_limit.set(limit);
+    }
 }
 
 fn child(cx: &Cx) -> Option<Rc<Child>> {
@@ -1411,6 +1451,8 @@ pub struct Init {
     pub service: Option<Vec<u8>>,
     /// Es el de un `SharedWorker`.
     pub shared_worker: bool,
+    /// Es el de un `AudioWorklet`, con lo que le da `rsm-webapi-audio`.
+    pub worklet: Option<Payload>,
     pub up: Sender<(u32, Up)>,
     pub down: wait::Receiver<Down>,
     /// Para despertar al propio worker cuando otro hilo atiende su `Atomics.waitAsync`.
@@ -1508,14 +1550,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     p.next = p.next.wrapping_add(1).max(1);
     let id = p.next;
     let (dtx, drx) = wait::channel();
-    let shared = Arc::new(Shared {
-        closing: AtomicBool::new(false),
-        interrupt: Mutex::new(None),
-        up_bytes: AtomicUsize::new(0),
-        up_count: AtomicUsize::new(0),
-        media_times: AtomicUsize::new(0),
-        busy: AtomicBool::new(true),
-    });
+    let shared = Arc::new(Shared::new());
     let page = cx.page.borrow();
     let init = Init {
         id,
@@ -1534,6 +1569,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         source,
         service: None,
         shared_worker: false,
+        worklet: None,
         up: p.tx.clone(),
         down: drx,
         wake: dtx.clone(),
@@ -1833,6 +1869,15 @@ pub fn pump(cx: &Cx) -> bool {
                     cx.host().coord_send(id, op);
                 }
             }
+            Up::Audio(msg) => (crate::areas::areas().audio_up)(cx, id, Some(msg)),
+            Up::WorkletPort(target, items, size, charge) => {
+                if let Some(h) = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)) {
+                    h.shared.up_bytes.fetch_sub(size, Ordering::SeqCst);
+                    h.shared.up_count.fetch_sub(1, Ordering::SeqCst);
+                }
+                drop(charge);
+                route_port(cx, id, target, items);
+            }
             Up::Port(target, items, size) => {
                 if let Some(h) = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)) {
                     h.shared.up_bytes.fetch_sub(size, Ordering::SeqCst);
@@ -1910,6 +1955,7 @@ pub fn pump(cx: &Cx) -> bool {
             }
             Up::Exited => {
                 (crate::areas::areas().media_gone)(cx, id);
+                (crate::areas::areas().audio_up)(cx, id, None);
                 let mut gone = None;
                 let aborts = {
                     let mut slot = cx.wk.parent.borrow_mut();
@@ -2370,6 +2416,11 @@ pub(crate) fn is_shared_worker(cx: &Cx) -> bool {
 /// Excepcion sin capturar en un worker: sube a la ventana. Devuelve si este contexto es un worker.
 pub(crate) fn forward_error(cx: &Cx, message: &str, source: &str, line: u32, col: u32) -> bool {
     match child(cx) {
+        // Sin objeto `Worker` que lo oiga: a la consola, como Chrome.
+        Some(c) if c.worklet => {
+            c.send(Up::Console(ConsoleLevel::Error, message.to_string(), source.to_string(), line));
+            true
+        }
         Some(c) => {
             c.send(Up::Error(message.to_string(), source.to_string(), line, col));
             true
@@ -2711,6 +2762,9 @@ pub fn global_names(rt: &mut Runtime) -> Result<Vec<String>, rsm_js::JsError> {
 /// las clases (los del lenguaje).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()> {
+    if link.worklet {
+        return worklet::setup_scope(cx, rt, before, link);
+    }
     let g = rt.global_object();
     // El de un service worker es `ServiceWorkerGlobalScope`, que pone su area sobre
     // `WorkerGlobalScope`.

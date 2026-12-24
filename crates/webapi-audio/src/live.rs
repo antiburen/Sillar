@@ -12,15 +12,16 @@
 //! [`Sound::drive`].
 
 use crate::audio::{LEAD, MAX_BATCH_BYTES, MAX_BATCH_CALLS, MAX_CATCH_UP, MAX_PUMP, RENDER_WORK};
+use crate::worklet::Processed;
 use rsm_webapi_host::host::AudioStream;
-use rsm_webaudio::{Graph, NodeId, QUANTUM, ScriptBlock};
+use rsm_webaudio::{Graph, NodeId, QUANTUM, ScriptBlock, WorkletJob};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 /// Lo que duerme el hilo de audio entre dos vueltas; si la vuelta tardo mas, duerme lo que tardo,
 /// asi que ningun grafo le deja usar mas de medio nucleo.
-const TICK: Duration = Duration::from_millis(5);
+pub(crate) const TICK: Duration = Duration::from_millis(5);
 /// Con un `ScriptProcessor` esperando su respuesta se mira cada tan poco si ya llego: el calculo
 /// no puede pasar de ese bloque sin ella, y un bloque de 256 tramas dura lo mismo que una vuelta.
 const ANSWER_POLL: Duration = Duration::from_millis(1);
@@ -36,6 +37,16 @@ const MAX_LATENCY: f64 = 0.5;
 /// Con un `ScriptProcessor` esperando respuesta, el calculo solo sigue sin ella cuando quedan
 /// menos segundos que estos por sonar: antes seria silencio que aun se puede evitar.
 pub(crate) const SCRIPT_FLOOR: f64 = 0.01;
+
+/// Lo que dio [`Sound::step`].
+enum Step {
+    End,
+    Quantum,
+    Processor(NodeId),
+}
+
+/// Llama a un procesador de worklet (`None`: el hilo se cierra).
+pub(crate) type Process<'a> = dyn FnMut(WorkletJob) -> Option<Processed> + 'a;
 
 /// Despierta al bucle de la pagina.
 pub(crate) type Waker = Box<dyn Fn() + Send + Sync>;
@@ -218,16 +229,22 @@ impl Sound {
         Some(Run { first, target, work: self.graph.work(), ahead: first.saturating_sub(played), hold })
     }
 
-    /// Un cuanto del calculo `run`; falso cuando ya no quedan.
-    fn quantum(&mut self, run: Run, keep: bool) -> bool {
-        if !self.running || self.graph.current_frame() >= run.target || self.graph.work() - run.work >= RENDER_WORK {
-            return false;
+    /// Un paso del calculo `run`: hasta un procesador o hasta acabar el cuanto. Los limites se
+    /// miran al empezar cada cuanto.
+    fn step(&mut self, run: Run, keep: bool) -> Step {
+        if !self.graph.mid_quantum() {
+            if !self.running || self.graph.current_frame() >= run.target || self.graph.work() - run.work >= RENDER_WORK {
+                return Step::End;
+            }
+            if self.graph.current_frame() >= run.hold && self.graph.awaits_script() {
+                return Step::End;
+            }
         }
-        if self.graph.current_frame() >= run.hold && self.graph.awaits_script() {
-            return false;
+        if let Some(id) = self.graph.step() {
+            return Step::Processor(id);
         }
-        let q = self.graph.render_quantum();
         if keep {
+            let q = self.graph.output();
             for i in 0..QUANTUM {
                 for k in 0..self.channels {
                     self.scratch.push(q.get(k).and_then(|x| x.get(i)).copied().unwrap_or(0.0));
@@ -235,7 +252,7 @@ impl Sound {
             }
         }
         self.ended.extend(self.graph.take_ended());
-        true
+        Step::Quantum
     }
 
     /// Entrega lo calculado desde `begin`.
@@ -251,10 +268,15 @@ impl Sound {
         }
     }
 
-    /// Calcula y entrega de una vez (sin hilo de audio).
+    /// Calcula y entrega de una vez (sin hilo de audio), sin procesadores de worklet.
     pub(crate) fn drive(&mut self, now: f64, mut dev: Option<&mut dyn Device>) {
         if let Some(run) = self.begin(now) {
-            while self.quantum(run, dev.is_some()) {}
+            loop {
+                match self.step(run, dev.is_some()) {
+                    Step::End => break,
+                    Step::Quantum | Step::Processor(_) => {}
+                }
+            }
             self.finish(run, now, dev.as_mut().map(|d| &mut **d as &mut dyn Device));
         }
     }
@@ -284,6 +306,9 @@ pub(crate) struct Live {
     /// Hay bloques de `ScriptProcessor` sin recoger, y como avisar a la pagina.
     waiting: AtomicBool,
     waker: OnceLock<Waker>,
+    /// Lo calcula el hilo de su `AudioWorklet`, no el de audio comun, y como despertarlo.
+    external: AtomicBool,
+    driver: Mutex<Option<Waker>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -297,6 +322,8 @@ impl Live {
             inbox: Mutex::new(Inbox::default()),
             pending: AtomicBool::new(false),
             waiting: AtomicBool::new(false),
+            external: AtomicBool::new(false),
+            driver: Mutex::new(None),
             awaiting: AtomicBool::new(false),
             waker: OnceLock::new(),
             frame: AtomicU64::new(0),
@@ -341,6 +368,23 @@ impl Live {
         inbox.held = inbox.held.saturating_add(held);
         self.pending.store(true, Ordering::Release);
         inbox.ops.len() >= MAX_BATCH_CALLS || inbox.held >= MAX_BATCH_BYTES
+    }
+
+    /// Desde ahora lo calcula otro hilo (el de su worklet), que despierta con `wake`.
+    pub(crate) fn take_over(&self, wake: Option<Waker>) {
+        *lock(&self.driver) = wake;
+        self.external.store(true, Ordering::Release);
+    }
+
+    /// Falso si lo calcula el hilo de audio comun.
+    pub(crate) fn wake_driver(&self) -> bool {
+        if !self.external.load(Ordering::Acquire) {
+            return false;
+        }
+        if let Some(wake) = &*lock(&self.driver) {
+            wake();
+        }
+        true
     }
 
     pub(crate) fn set_waker(&self, waker: impl FnOnce() -> Option<Waker>) {
@@ -402,6 +446,11 @@ impl Live {
 
     /// Una vuelta del hilo de audio: falso si no hay que volver a despertar por este contexto.
     fn tick(&self) -> bool {
+        self.tick_with(&mut |_| Some(Processed::Silent))
+    }
+
+    /// Como [`Live::tick`], llamando a cada procesador con `process` (`None`: el hilo se cierra).
+    pub(crate) fn tick_with(&self, process: &mut Process) -> bool {
         let run = {
             let mut s = self.sound(clock_ms());
             if s.stream.as_ref().is_some_and(|x| x.closed()) {
@@ -418,16 +467,7 @@ impl Live {
             s.begin(clock_ms())
         };
         let Some(run) = run else { return false };
-        // Un cuanto por cada vez que se toma el grafo: los scripts leen de el entre dos.
-        loop {
-            let mut s = self.sound(clock_ms());
-            let keep = s.stream.is_some();
-            if self.dead.load(Ordering::Acquire) || !s.quantum(run, keep) {
-                break;
-            }
-            self.frame.store(s.graph.current_frame(), Ordering::Release);
-            self.blocks_ready(&s);
-        }
+        self.compute(run, clock_ms, None, process);
         let mut s = lock(&self.sound);
         self.awaiting.store(s.graph.awaits_script(), Ordering::Release);
         let mut stream = s.stream.take();
@@ -436,7 +476,46 @@ impl Live {
         if (self.ticks.fetch_add(1, Ordering::Relaxed) as u32).is_multiple_of(COUNT_EVERY) {
             self.count(&mut s);
         }
-        true
+        !self.dead.load(Ordering::Acquire)
+    }
+
+    /// Sin hilo de audio: calcula en el hilo que llama hasta `now` y entrega a `dev`.
+    pub(crate) fn drive_with(&self, now: f64, dev: &mut dyn Device, process: &mut Process) {
+        let Some(run) = self.sound(now).begin(now) else { return };
+        self.compute(run, move || now, Some(true), process);
+        let mut s = lock(&self.sound);
+        s.finish(run, now, Some(dev));
+        self.recount(&mut s);
+    }
+
+    /// Los cuantos de `run`. El grafo se toma para cada paso y nunca mientras corre `process`: los
+    /// scripts leen de el entre dos.
+    fn compute(&self, run: Run, now: impl Fn() -> f64, keep: Option<bool>, process: &mut Process) {
+        loop {
+            let mut s = self.sound(now());
+            let keep = keep.unwrap_or_else(|| s.stream.is_some());
+            if self.dead.load(Ordering::Acquire) {
+                return;
+            }
+            match s.step(run, keep) {
+                Step::End => return,
+                Step::Quantum => {
+                    self.frame.store(s.graph.current_frame(), Ordering::Release);
+                    self.blocks_ready(&s);
+                }
+                Step::Processor(id) => {
+                    let Some(job) = s.graph.worklet_job(id) else { continue };
+                    drop(s);
+                    let Some(result) = process(job) else { return };
+                    let mut s = lock(&self.sound);
+                    match result {
+                        Processed::Done { outputs, keep } => s.graph.worklet_done(id, &outputs, keep),
+                        Processed::Silent => {}
+                        Processed::Failed => s.graph.worklet_fail(id),
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -496,7 +575,7 @@ fn run(lives: &Mutex<Vec<Weak<Live>>>) {
     loop {
         let alive: Vec<Arc<Live>> = {
             let mut l = lock(lives);
-            l.retain(|w| w.upgrade().is_some_and(|x| !x.dead.load(Ordering::Acquire)));
+            l.retain(|w| w.upgrade().is_some_and(|x| !x.dead.load(Ordering::Acquire) && !x.external.load(Ordering::Acquire)));
             l.iter().filter_map(Weak::upgrade).collect()
         };
         let start = Instant::now();

@@ -10,6 +10,7 @@ use crate::param::{Conn, Param};
 use crate::script::Script;
 use crate::source::{BufferSource, Constant, Oscillator};
 use crate::stream::{Sink, Source};
+use crate::worklet::Worklet;
 use crate::{ChannelConfig, CountMode, Interpretation, NodeId, PannerSettings, QUANTUM};
 
 /// Estado propio de cada tipo de nodo.
@@ -34,6 +35,7 @@ pub(crate) enum State {
     Script(Box<Script>),
     StreamSource(Box<Source>),
     StreamSink(Box<Sink>),
+    Worklet(Box<Worklet>),
     Silent { channels: u32 },
 }
 
@@ -80,6 +82,7 @@ impl Node {
             State::Script(s) => s.own_bytes(),
             State::StreamSource(s) => s.own_bytes(),
             State::StreamSink(s) => s.own_bytes(),
+            State::Worklet(w) => w.own_bytes(),
             _ => 0,
         };
         size_of::<Node>() + conns + buses + params + state
@@ -238,7 +241,7 @@ pub(crate) fn compute_order(nodes: &[Node], listener: NodeId) -> Order {
 
 /// Marca los `ScriptProcessor` cuya salida llega al destino o a un analizador sin salidas
 /// conectadas (los que Chrome recorre).
-pub(crate) fn mark_pulled(nodes: &mut [Node]) {
+pub(crate) fn mark_pulled(nodes: &mut [Node], headroom: &mut usize) {
     let n = nodes.len();
     let mut used = vec![false; n];
     for c in nodes.iter().flat_map(|x| x.inputs.iter().flatten().chain(x.params.iter().flat_map(|p| &p.inputs))) {
@@ -265,7 +268,7 @@ pub(crate) fn mark_pulled(nodes: &mut [Node]) {
     }
     for (node, r) in nodes.iter_mut().zip(reached) {
         if let State::Script(s) = &mut node.state {
-            s.pulled = r;
+            s.reach(r, headroom);
         }
     }
 }
@@ -409,6 +412,8 @@ pub(crate) fn process_node(nodes: &mut [Node], id: usize, muted: bool, q: &mut Q
         State::Script(s) => s.process(frame, &ins[0], &mut outs[0]),
         State::StreamSource(s) => s.process(rate, &mut outs[0]),
         State::StreamSink(s) => s.process(&ins[0]),
+        // Sus salidas las pone `activity` y luego quien llama al procesador.
+        State::Worklet(_) => {}
         State::Silent { channels } => {
             for o in outs.iter_mut() {
                 o.silence(*channels as usize);
@@ -427,6 +432,61 @@ pub(crate) fn process_node(nodes: &mut [Node], id: usize, muted: bool, q: &mut Q
     let out_chans: usize = node.outputs.iter().map(Bus::channels).sum();
     q.work += ((chans + node.params.len() + per_sample * out_chans) * QUANTUM) as u64;
     ended
+}
+
+/// El nodo `id` es una fuente que suena en el cuanto de `frame`.
+pub(crate) fn source_playing(node: &Node, frame: u64) -> bool {
+    match &node.state {
+        State::Constant(s) => s.sched.playing(frame),
+        State::Oscillator(s) => s.sched.playing(frame),
+        State::Buffer(s) => s.sched.playing(frame),
+        _ => false,
+    }
+}
+
+/// Con procesadores en el grafo: anota hasta que trama esta activo el nodo `id` (una fuente
+/// sonando, un nodo al que le llega algo activo, la cola de un retardo o de una convolucion).
+/// Devuelve si es un procesador al que hay que llamar, con sus salidas ya en silencio.
+pub(crate) fn activity(nodes: &mut [Node], active: &mut [u64], id: usize, frame: u64, playing: bool) -> bool {
+    let end = frame + QUANTUM as u64;
+    let fed = |conns: &[Conn]| conns.iter().any(|c| active.get(c.src as usize).is_some_and(|&until| until > frame));
+    let node = &mut nodes[id];
+    let any = node.inputs.iter().any(|l| fed(l));
+    let tail = match &node.state {
+        State::Constant(_) | State::Oscillator(_) | State::Buffer(_) => {
+            if playing {
+                active[id] = end;
+            }
+            return false;
+        }
+        // Lo de fuera (un `MediaStream`) llega mientras el nodo siga en el grafo.
+        State::StreamSource(_) => {
+            active[id] = end;
+            return false;
+        }
+        State::Delay(d) => d.tail(),
+        State::Convolver(c) => c.tail(),
+        State::Script(s) => {
+            if s.pulled {
+                active[id] = end;
+            }
+            return false;
+        }
+        State::Listener | State::Silent { .. } => return false,
+        State::Worklet(w) => {
+            let per_input: Vec<bool> = node.inputs.iter().map(|l| fed(l)).collect();
+            let call = w.begin(&node.in_bus, &mut node.outputs, &per_input);
+            if call {
+                active[id] = end;
+            }
+            return call;
+        }
+        _ => 0,
+    };
+    if any {
+        active[id] = end + tail;
+    }
+    false
 }
 
 #[cfg(test)]

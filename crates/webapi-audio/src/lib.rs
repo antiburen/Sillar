@@ -3,7 +3,8 @@
 //! el proceso de la senal lo hace `rsm-webaudio` por las primitivas de `audio.rs`; los contextos en
 //! tiempo real se calculan en un hilo de audio (`live.rs`).
 //!
-//! Interno de rsm-webapi: el nucleo lo instala por su enganche (`areas`), solo en ventanas.
+//! Interno de rsm-webapi: el nucleo lo instala por su enganche (`areas`) en las ventanas. El hilo
+//! de un `AudioWorklet` usa `worklet.rs`.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -18,6 +19,8 @@ mod decode;
 mod live;
 mod script;
 mod stream;
+#[doc(hidden)] // interno de rsm-webapi
+pub mod worklet;
 
 #[doc(hidden)] // interno de rsm-webapi
 pub use audio::{install, running};
@@ -25,3 +28,4 @@ pub use audio::{install, running};
 pub use script::{pump, ready};
 #[doc(hidden)] // interno de rsm-webapi
 pub use stream::play;
+pub use worklet::up;

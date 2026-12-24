@@ -52,6 +52,11 @@ impl Sched {
         self.stop = Some(f.max(now));
     }
 
+    /// Suena en el cuanto que empieza en `frame`.
+    pub(crate) fn playing(&self, frame: u64) -> bool {
+        !self.done && self.start.is_some_and(|(s, _)| s < frame + QUANTUM as u64) && self.stop.is_none_or(|e| e > frame)
+    }
+
     /// Rango activo [a, b) dentro del cuanto que empieza en `frame` y si la fuente acaba en el.
     pub(crate) fn window(&mut self, frame: u64) -> (usize, usize, bool) {
         if self.done {

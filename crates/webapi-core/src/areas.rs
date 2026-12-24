@@ -114,6 +114,8 @@ pub struct Areas {
     pub service_evaluated: fn(&Cx, &mut Runtime, bool),
     /// El hilo `ctx` de un service worker termino por su cuenta.
     pub service_exited: fn(&Cx, u32),
+    /// De un `AudioWorklet` (`None`: su hilo acabo).
+    pub audio_up: fn(&Cx, u32, Option<crate::worker::Payload>),
     pub media_element: fn(Cls) -> Cls,
     pub media_video: fn(Cls) -> Cls,
     /// Los miembros de Picture in Picture de `Document` y de `ShadowRoot`.
@@ -319,6 +321,7 @@ static SIN_AREAS: Areas = Areas {
     service_receive: |_, _, _| Ok(()),
     service_evaluated: |_, _, _| {},
     service_exited: |_, _| {},
+    audio_up: |_, _, _| {},
     media_element: |c| c,
     media_video: |c| c,
     media_document: |c| c,

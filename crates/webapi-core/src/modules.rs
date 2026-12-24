@@ -31,6 +31,8 @@ pub struct Options {
     /// Grafo de un worker de modulo (el principal y sus `import` estaticos): se piden como `worker`
     /// y los rige `worker-src`. Solo la raiz va en modo `same-origin`.
     pub worker: bool,
+    /// `credentials: 'omit'` (`addModule`).
+    pub omit: bool,
 }
 
 /// Por que no se puede ejecutar un modulo.
@@ -70,6 +72,8 @@ pub(crate) enum Waiting {
     Import(Rooted),
     /// El script principal de un worker de modulo.
     Worker,
+    /// Un `addModule` de un worklet, con su numero.
+    Worklet(u32),
 }
 
 struct Graph {
@@ -105,6 +109,8 @@ pub struct State {
     classic: HashMap<String, Rc<Options>>,
     /// Importaciones dinamicas listas para terminar.
     imports: Vec<(Rooted, Result<ModuleId, Fail>)>,
+    /// Los `addModule` de un worklet cuyo grafo esta completo.
+    worklet: Vec<(u32, Result<ModuleId, Fail>)>,
     import_map: ImportMap,
     /// Especificadores ya resueltos: un mapa posterior no los cambia.
     resolved: HashSet<String>,
@@ -377,7 +383,14 @@ fn fetch_entry(cx: &Cx, url: &Url, json: bool, options: Rc<Options>, integrity: 
         // El script principal de un worker es `same-origin` (HTML): una redireccion a otro origen no se
         // ejecuta aunque lo permita CORS. Sus importaciones si van con CORS.
         mode: if options.worker && depth == 0 { "same-origin" } else { "cors" }.into(),
-        credentials: if options.include { "include" } else { "same-origin" }.into(),
+        credentials: if options.include {
+            "include"
+        } else if options.omit {
+            "omit"
+        } else {
+            "same-origin"
+        }
+        .into(),
         cache: "default".into(),
         redirect: "follow".into(),
         referrer_policy: options.referrer_policy.clone(),
@@ -519,6 +532,7 @@ fn advance(cx: &Cx, rt: &mut Runtime, g: u32, entry: usize) {
         Waiting::Import(promise) => st.imports.push((promise, outcome)),
         Waiting::Script => p.scripts.module_ready(g, outcome),
         Waiting::Worker => st.worker_main = Some(outcome),
+        Waiting::Worklet(n) => st.worklet.push((n, outcome)),
     }
 }
 
@@ -576,6 +590,104 @@ pub fn run_worker_main(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
     Ok(true)
 }
 
+/// `addModule` numero `n` de un worklet (este hilo): carga el grafo de `url`, que rige
+/// `script-src`, con CORS y las credenciales pedidas. `local` es lo que la pagina leyo de una URL
+/// `blob:` o `data:` (`Some(None)` si no lo tiene), que solo ella puede leer.
+#[doc(hidden)] // para rsm-webapi-audio
+pub fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &str, local: Option<Option<&[u8]>>, n: u32) {
+    let fail = |msg: String| cx.page.borrow_mut().scripts.modules.worklet.push((n, Err(Fail::Fetch(msg))));
+    let Ok(url) = Url::parse(url) else { return fail("Invalid URL".into()) };
+    let options = Rc::new(Options { include: credentials == "include", omit: credentials == "omit", ..Options::default() });
+    let e = match local {
+        None => fetch_entry(cx, &url, false, options, None, 0),
+        Some(source) => {
+            let key = (url.as_str().to_string(), false);
+            let known = cx.page.borrow().scripts.modules.map.get(&key).copied();
+            match (known, source) {
+                (Some(e), _) => e,
+                (None, None) => return fail(format!("Failed to fetch module '{}'.", url.as_str())),
+                (None, Some(source)) => {
+                    let doc = crate::page::policy_url(cx);
+                    if !crate::csp::check(cx, "script-src-elem", url.as_str(), |p| p.allows_url(&url, &doc, "", false)) {
+                        return fail(format!("Refused to load the script '{}' because it violates the Content Security Policy.", url.as_str()));
+                    }
+                    let e = push_entry(cx, Load::Loading, 0, false, options);
+                    let load = compile(cx, rt, e, &String::from_utf8_lossy(source), url);
+                    let st = &mut cx.page.borrow_mut().scripts.modules;
+                    st.entries[e].load = load;
+                    st.map.insert(key, e);
+                    e
+                }
+            }
+        }
+    };
+    let g = new_graph(cx);
+    start(cx, rt, g, e, Waiting::Worklet(n));
+}
+
+/// La URL de un `addModule`, resuelta contra la base del documento.
+#[doc(hidden)] // para rsm-webapi-audio
+pub fn worklet_url(cx: &Cx, input: &str) -> Option<String> {
+    crate::page::base_url(cx).join(input).ok().map(Url::into_string)
+}
+
+/// Lo que hay en una URL `blob:` o `data:` de un `addModule`, que solo la pagina puede leer:
+/// `Some(None)` si no lo tiene, `None` si la URL va por la red.
+#[doc(hidden)] // para rsm-webapi-audio
+pub fn worklet_local(cx: &Cx, rt: &mut Runtime, url: &str) -> Res<Option<Option<Vec<u8>>>> {
+    Ok(match Url::parse(url) {
+        Ok(u) if matches!(u.scheme(), "blob" | "data") => Some(crate::net::local_response(cx, rt, &u)?.map(|(bytes, _)| bytes)),
+        _ => None,
+    })
+}
+
+/// Como acabo un `addModule`: bien, o con el nombre y el mensaje del error con que se rechaza.
+#[doc(hidden)] // para rsm-webapi-audio
+pub type WorkletLoad = (u32, Option<(String, String)>);
+
+/// Hay `addModule` cuyo grafo esta completo.
+#[doc(hidden)] // para rsm-webapi
+pub fn has_worklet_modules(cx: &Cx) -> bool {
+    !cx.page.borrow().scripts.modules.worklet.is_empty()
+}
+
+/// Ejecuta los modulos de worklet cuyo grafo esta completo. Como en la norma, una excepcion al
+/// evaluarlos va a la consola y la carga acaba bien.
+#[doc(hidden)] // para rsm-webapi-audio
+pub fn run_worklet_modules(cx: &Cx, rt: &mut Runtime) -> Res<Vec<WorkletLoad>> {
+    let list = std::mem::take(&mut cx.page.borrow_mut().scripts.modules.worklet);
+    let mut done = Vec::with_capacity(list.len());
+    for (n, outcome) in list {
+        let failed = match outcome {
+            Ok(m) => match rt.link_module(m) {
+                Ok(_) => {
+                    run(cx, rt, m)?;
+                    None
+                }
+                Err(e) => Some(error_text(cx, rt, e.value)?),
+            },
+            Err(Fail::Error(v)) => {
+                let v = v.get(rt);
+                Some(error_text(cx, rt, v)?)
+            }
+            Err(Fail::Fetch(msg)) => Some(("AbortError".to_string(), msg)),
+        };
+        done.push((n, failed));
+    }
+    Ok(done)
+}
+
+fn error_text(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(String, String)> {
+    let mut text = |key: &str| -> Res<String> {
+        if !v.is_object() {
+            return Ok(String::new());
+        }
+        let s = rt.get_property(v, key).map_err(|e| cx.jerr(e))?;
+        rt.value_to_string(s).map_err(|e| cx.jerr(e))
+    };
+    Ok((text("name")?, text("message")?))
+}
+
 /// `<script type=module>` en linea.
 pub(crate) fn start_inline(cx: &Cx, rt: &mut Runtime, g: u32, source: &str, options: Options) {
     let e = push_entry(cx, Load::Loading, 0, false, Rc::new(options));
@@ -600,6 +712,7 @@ pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
         referrer_policy: attr("referrerpolicy").unwrap_or_default(),
         parser_inserted: false,
         worker: false,
+        omit: false,
     };
     let e = fetch_entry(cx, &url, json, Rc::new(options), attr("integrity"), 0);
     let w = cx.wrap(rt, n)?;
@@ -677,6 +790,7 @@ pub(crate) fn note_classic(cx: &Cx, name: &str, n: NodeId) {
             referrer_policy: attr("referrerpolicy").unwrap_or_default(),
             parser_inserted: false,
             worker: false,
+            omit: false,
         }
     };
     if options.nonce.is_empty() && !options.include && options.referrer_policy.is_empty() {
@@ -690,6 +804,16 @@ pub(crate) fn note_classic(cx: &Cx, name: &str, n: NodeId) {
 
 fn dynamic_import(cx: &Cx, rt: &mut Runtime, d: DynamicImport) {
     let promise = rt.root(d.promise);
+    if crate::worker::is_worklet(cx) {
+        let fail = Err(Fail::Fetch("import() is disallowed on WorkletGlobalScope.".into()));
+        cx.page.borrow_mut().scripts.modules.imports.push((promise, fail));
+        let cx2 = cx.self_rc();
+        let f = rt.new_function("", 0, move |rt, _| {
+            finish_imports(&cx2, rt)?;
+            Ok(Value::UNDEFINED)
+        });
+        return rt.enqueue_microtask(f);
+    }
     let (base, options) = {
         let p = cx.page.borrow();
         let st = &p.scripts.modules;

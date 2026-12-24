@@ -426,6 +426,45 @@ fn el_microfono_entra_en_el_grafo_mientras_su_pista_vive_y_esta_encendida() {
     assert_eq!(js(&mut w, "new MediaStreamAudioSourceNode(c, { mediaStream: mic }).numberOfOutputs"), "1");
 }
 
+/// Detras de la fuente del microfono, un procesador de `AudioWorklet` recibe sus dos canales y lo que
+/// suena. El limite solo corta un cuelgue: el procesador va en otro hilo.
+#[test]
+fn el_microfono_llega_a_un_procesador_de_worklet() {
+    let (mut w, sh) = with_streams();
+    js(&mut w, "navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { self.mic = s; }); 0");
+    let request = asked(&sh)[0].0;
+    let device = entry(DeviceKind::AudioInput, "abc", "Micro", "def");
+    event(&mut w, CaptureEvent::Opened { request, stream: 1, device, feed: std::sync::Arc::new(Half) });
+    click(&mut w);
+    js(
+        &mut w,
+        "var c = new AudioContext(), heard = null;
+         const source = `registerProcessor('oye', class extends AudioWorkletProcessor {
+           process(inputs) {
+             const x = inputs[0];
+             this.calls = (this.calls || 0) + 1;
+             const full = x.length === 2 && x[0][0] === 0.5 && x[1][127] === 0.5;
+             if (!full && this.calls < 1000) return true;
+             this.port.postMessage([x.length, full].join());
+             return false;
+           }
+         });`;
+         c.audioWorklet.addModule(URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))).then(() => {
+           const n = new AudioWorkletNode(c, 'oye');
+           n.port.onmessage = e => { heard = e.data; };
+           c.createMediaStreamSource(mic).connect(n);
+         }); 0",
+    );
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(180);
+    while js(&mut w, "heard !== null") != "true" {
+        assert!(std::time::Instant::now() < end, "el procesador no contesta; consola: {:?}", sh.console.borrow());
+        w.run_tasks(100);
+        sh.now.set(sh.now.get() + 2.0);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(js(&mut w, "heard"), "2,true");
+}
+
 #[test]
 fn lo_que_llega_al_destino_de_flujo_sale_por_su_pista() {
     let (mut w, sh) = with_streams();

@@ -236,6 +236,8 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
     let mut streams = std::collections::HashMap::new();
     let mut coord = coord_hub::CoordHub::default();
     let mut idle = 0;
+    // Vueltas desde que algun worker o worklet tenia trabajo, y vueltas que se le han esperado.
+    let (mut quiet, mut waited) = (u32::MAX, 0);
     let start = thread_cpu().unwrap_or_default();
     for _ in 0..200_000 {
         serve(&mut w, &shared, root, &mut served);
@@ -267,6 +269,17 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
         let done = w.eval("typeof __wptStatus === 'number'", "wpt").unwrap_or_default() == "true";
         if done {
             break;
+        }
+        // Con un worker trabajando (o recien hecho: entre un mensaje y el siguiente nadie lo cuenta)
+        // el reloj de la pagina no corre mas que el real: sus plazos vencian antes de que el hilo
+        // respondiera.
+        quiet = if w.workers_busy() { 0 } else { quiet.saturating_add(1) };
+        if quiet < 50 && waited < 10_000 {
+            waited += 1;
+            idle -= 1;
+            shared.now.set(shared.now.get() + 1.0);
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
         }
         match w.next_wakeup() {
             Some(t) if t > shared.now.get() => shared.now.set(t),

@@ -5,6 +5,7 @@ use crate::host::Destination;
 use crate::worker::*;
 use rsm_js::Value;
 use rsm_url::Url;
+use rsm_webapi_core::worker::worklet_up as worker_up;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -30,12 +31,14 @@ pub(crate) fn thread_main(init: Init) {
         name: init.name,
         service: init.service.is_some(),
         shared_worker: init.shared_worker,
+        worklet: init.worklet.is_some(),
         closing: Cell::new(false),
         started: Cell::new(false),
         failed: Cell::new(false),
         canvas_budget: init.canvas_budget,
         csp: RefCell::default(),
     });
+    let worklet = init.worklet.and_then(rsm_webapi_audio::worklet::Thread::new);
     if child.closing() {
         return;
     }
@@ -82,6 +85,16 @@ pub(crate) fn thread_main(init: Init) {
         *g = Some(w.runtime().interrupt_handle());
     }
     if child.closing() {
+        return;
+    }
+    // Un worklet no tiene script principal: pone su global y atiende lo que le manden.
+    if let Some(worklet) = &worklet {
+        w.runtime().set_time_budget(worklet.time_budget());
+        let scope = worklet.scope();
+        if w.run(move |cx, rt| rsm_webapi_audio::worklet::install(&cx.self_rc(), rt, scope).is_ok()) == Some(true) {
+            child.started.set(true);
+            event_loop(&mut w, &child, false, Some(worklet));
+        }
         return;
     }
     // El global de un service worker, antes de su script.
@@ -137,7 +150,7 @@ pub(crate) fn thread_main(init: Init) {
             Err(None) => return,
         }
     }
-    event_loop(&mut w, &child, net_module);
+    event_loop(&mut w, &child, net_module, None);
 }
 
 /// Un service worker dice al navegador si su script principal corrio bien.
@@ -152,7 +165,7 @@ fn service_evaluated(w: &mut crate::Window, child: &Child) {
 /// `net_module`: worker de modulo de red. Su primera peticion es la de su script principal, y la
 /// CSP de esa respuesta lo rige desde que el grafo esta completo (los `import` estaticos se
 /// juzgan con la de quien lo creo, como en el estandar).
-fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool) {
+fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, worklet: Option<&rsm_webapi_audio::worklet::Thread>) {
     let mut held: VecDeque<Down> = VecDeque::new();
     let mut own_csp = None;
     let mut swept = 0;
@@ -232,6 +245,11 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool) {
                 Down::Cache(data) => w.cache_message(0, &data),
                 Down::Coord(ev) => w.coord_event(0, ev),
                 Down::Ws(id, n) => w.ws_notice(id, n),
+                Down::Audio(msg, items) => {
+                    if let Some(worklet) = worklet {
+                        worklet.message(w.cx(), msg, items);
+                    }
+                }
                 Down::Media(m) => {
                     if matches!(m, MediaDown::Time(..)) {
                         child.shared.media_times.fetch_sub(1, Ordering::SeqCst);
@@ -270,6 +288,20 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool) {
             swept = gcs;
             sweep_held();
         }
+        // Un worklet: los `addModule` que ya estan y el sonido que toque.
+        let sound = worklet.and_then(|worklet| {
+            if rsm_webapi_core::modules::has_worklet_modules(w.cx()) {
+                w.run(rsm_webapi_audio::worklet::modules);
+            }
+            let (wait, up) = worklet.render(&mut |job| w.run(move |cx, rt| rsm_webapi_audio::worklet::process(cx, rt, job)));
+            if let Some(up) = up {
+                worker_up(w.cx(), up);
+            }
+            wait
+        });
+        if child.closing() {
+            return;
+        }
         // Espera hasta el proximo temporizador o mensaje.
         let wait = match w.next_wakeup() {
             Some(t) => {
@@ -278,10 +310,25 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool) {
             }
             None => Duration::from_secs(3600),
         };
+        let wait = sound.map_or(wait, |s| s.min(wait));
         if wait.is_zero() || !child.deferred.borrow().is_empty() {
             continue;
         }
         if !held.is_empty() && child.started.get() {
+            continue;
+        }
+        // Con sonido que calcular se duerme sin mirar el canal, como el hilo de audio comun: la
+        // espera precisa insiste antes de dormir, y con el equipo cargado cada insistencia cede el
+        // turno. Lo que llegue se ve a la vuelta, a lo sumo un paso despues.
+        if sound.is_some() {
+            // El sonido no retiene a quien lleve el reloj de la pagina.
+            child.shared.busy.store(false, Ordering::SeqCst);
+            let until = std::time::Instant::now() + wait;
+            while !child.closing()
+                && let Some(left) = until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero())
+            {
+                std::thread::sleep(left.min(Duration::from_millis(5)));
+            }
             continue;
         }
         let precise = wait < rsm_sys::wait::SOON && child.on_screen.load(Ordering::Relaxed);

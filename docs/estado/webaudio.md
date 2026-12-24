@@ -94,6 +94,54 @@
   - Coste (release, 2 canales): 0,05 % de un nucleo mas en el calculo con bloques de 256 (0,3 s por cada
     600 s de audio) y 18 KiB por nodo (233 KiB con 4096; hasta 15 MiB con 16 384 y 32 canales, que
     cuentan en los 512 MiB). Sin nodos de estos no cuesta nada.
+  - Un nodo que deja de llegar al destino suelta sus bloques y los vuelve a contar al reconectarse;
+    uno sin ninguna conexion que el script no guarda se puede recoger (lo mismo los `AudioWorkletNode`).
+- `AudioWorklet`, en tiempo real y sin conexion, como Chrome 159 (nombres, errores y mensajes medidos
+  sin ventana). Solo en contextos seguros.
+  - Cada contexto con `addModule` tiene un hilo y un motor propios (`rsm-worklet`, un worker de otro
+    tipo: `webapi-core/src/worker/worklet.rs`). En un `AudioContext` ese hilo calcula ademas su grafo,
+    que deja de calcular el hilo de audio comun. Un procesador lento o colgado solo calla a su contexto.
+  - El grafo no llama a nadie (`webaudio/src/worklet.rs`): se detiene en cada nodo con procesador,
+    se suelta su cerrojo, se llama a `process` y se sigue. Sin conexion el grafo se queda en el hilo
+    de la pagina y al worklet viaja solo lo que entra en cada procesador (una ida y vuelta por
+    procesador y cuanto).
+  - El global es una lista cerrada (`AudioWorkletGlobalScope`, `registerProcessor`,
+    `AudioWorkletProcessor`, `console`, eventos, `MessagePort`, corrientes y `WebAssembly`): sin
+    temporizadores, red, `navigator`, `location` ni `import()`. El modulo se pide con `script-src`,
+    CORS y las credenciales pedidas, por la red de la pagina. Uno de una URL `blob:` o `data:` lo lee
+    la pagina y viaja entero; desde el no se puede importar otra URL `blob:`.
+  - `currentFrame` y `currentTime`: fuera de `process` (mensajes, constructor), en un contexto que
+    suena son los del contexto, haya o no procesadores; sin conexion, los del cuanto que sigue al
+    ultimo calculado (sin ningun procesador tirado, se quedan en el ultimo).
+  - Un fallo del constructor o de `process` (o `process` que no es funcion) da `processorerror` y
+    silencio de ese procesador; los demas siguen. En tiempo real cada llamada tiene un tope de CPU (el
+    presupuesto por tarea de la pagina, 10 s como mucho); sin conexion, ninguno, como en Chrome: cerrar
+    la pagina o el contexto corta el bucle.
+  - El hilo va con la prioridad normal (ejecuta codigo de la pagina): ni la de audio ni MMCSS. Entre
+    calculos duerme al menos la cuarta parte de lo que tardo: como mucho 0,8 de un nucleo por contexto.
+  - Coste (release, un contexto en marcha): unos 5 MiB de memoria propia por contexto con worklet
+    (hilo, motor y modulo); un `process` que solo copia, unos 20 us por cuanto (0,9 % de un nucleo);
+    un sintetizador de 8 voces que crea basura en cada llamada, 0,5 ms por cuanto (17 % de un nucleo)
+    con pausas del monton de menos de 3 ms. Sin `addModule` no cuesta nada.
+    Sin conexion, la ida y vuelta por cuanto cuesta unos 150 us por procesador: 10 s a 48 kHz con
+    uno, 0,6 s.
+  - Huecos: como el hilo va con prioridad normal, con el equipo saturado (los 16 nucleos al 100 % con
+    compiladores) hay huecos (de decenas de ms, y de mas de 1 s con el sintetizador); con ese mismo
+    hilo en la prioridad del de audio, ninguno. Pendiente de medir con carga corriente.
+  - Limites: 16 contextos con worklet por ventana (y cuentan en los workers y su memoria), 1024
+    nodos por contexto, 1024 parametros por procesador, 32 entradas y 32 salidas. Lo que manda un
+    procesador por sus puertos sin que la pagina lo lea se guarda hasta 64 MiB por contexto (del fondo
+    de los workers) y 2^20 mensajes; lo demas se descarta, con un aviso en la consola.
+  - Diferencias con Chrome: mas de 32 entradas da `NotSupportedError` (Chrome admite 33); `addModule`
+    sobre un contexto cerrado rechaza con `AbortError` (Chrome lo resuelve o no contesta); no hay
+    interfaz `Worklet` (`addModule` esta en `AudioWorklet.prototype`); en un marco en blanco
+    (`about:blank`, `srcdoc`) no hay hilos (tampoco workers) y `addModule` rechaza; sin
+    `UserActivation` ni `DOMException` en el global; un `processorerror` por algo lanzado que no es un
+    `Error` lleva linea y columna 0.
+  - WPT `webaudio/` (arnes de `rsm-webapi`): los archivos de worklet con `AudioContext` caducan en el
+    arnes porque no da activacion del usuario (con ella, a mano, pasan casi todos; quedan
+    `renderSizeHint`, que no existe aqui, `AudioWorklet.port`, que Chrome 159 no tiene, y casos
+    sueltos de `processorerror`).
 - `decodeAudioData` (promesa y retrollamadas, el `ArrayBuffer` queda separado como en Chrome): WAV
   (PCM de 8, 16, 24 y 32 bits y coma flotante de 32 y 64) y Opus en WebM/Matroska y en Ogg, con
   decodificadores propios (`rsm-codecs`, demultiplexores `rsm-media::webm` y `rsm-media::ogg`),
@@ -331,8 +379,6 @@
   crece a pasos y copiarla cuesta decenas de ms en una tarea (archivos de minutos).
 - `MediaElementAudioSourceNode` existe pero no lleva el sonido del elemento al grafo: el elemento sigue
   sonando por su cuenta y el nodo da silencio.
-- `AudioWorklet.addModule` rechaza con `AbortError` y `AudioWorkletNode` falla como con un procesador
-  sin registrar. (Chrome ejecuta el JavaScript del procesador en el hilo de audio; aqui no se ejecuta.)
 - `createMediaStreamSource` y `createMediaStreamDestination` solo valen donde hay `MediaStream` (por
   ahora, con el microfono de mentira del modo de prueba); sin el, la primera da `TypeError` y la segunda
   `NotSupportedError`. La fuente toma la primera pista de audio al crearse (lo que se anada o quite

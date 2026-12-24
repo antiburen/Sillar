@@ -26,6 +26,11 @@ impl Delay {
         Delay { max_frames, len: max_frames + 2 * QUANTUM + 2, rings: Vec::new(), write: 0, channels: 1 }
     }
 
+    /// Tramas que puede seguir sonando tras callar su entrada.
+    pub(crate) fn tail(&self) -> u64 {
+        self.max_frames as u64
+    }
+
     /// Bytes que se cuentan: lo reservado, y al menos dos canales (lo que reservara en cuanto suene).
     pub(crate) fn bytes(&self) -> usize {
         std::mem::size_of::<Delay>() + self.rings.len().max(2).min(MAX_DELAY_SAMPLES / self.len) * self.len * 4

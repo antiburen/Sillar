@@ -24,7 +24,11 @@ pub struct ScriptBlock {
 
 pub(crate) struct Script {
     size: usize,
+    inputs: usize,
     outputs: usize,
+    /// Sus bloques cuentan en el margen: desde que se crea, y vuelven a el cuando deja de estar
+    /// tirado.
+    reserved: bool,
     /// Su salida llega al destino (o a un analizador suelto): como Chrome, solo entonces corre.
     pub(crate) pulled: bool,
     filled: usize,
@@ -38,7 +42,19 @@ pub(crate) struct Script {
 
 impl Script {
     pub(crate) fn new(size: usize, inputs: usize, outputs: usize) -> Script {
-        Script { size, outputs, pulled: false, filled: 0, input: vec![vec![0.0; size]; inputs], playing: None, answer: None, owed: 0, blocks: VecDeque::new() }
+        Script {
+            size,
+            inputs,
+            outputs,
+            reserved: true,
+            pulled: false,
+            filled: 0,
+            input: Vec::new(),
+            playing: None,
+            answer: None,
+            owed: 0,
+            blocks: VecDeque::new(),
+        }
     }
 
     /// Todo lo que puede llegar a ocupar: el bloque en curso, los que esperan, la respuesta y lo
@@ -48,7 +64,27 @@ impl Script {
     }
 
     pub(crate) fn own_bytes(&self) -> usize {
-        std::mem::size_of::<Script>() + Script::bytes(self.size, self.input.len(), self.outputs)
+        std::mem::size_of::<Script>() + if self.reserved { Script::bytes(self.size, self.inputs, self.outputs) } else { 0 }
+    }
+
+    /// `reached`: su salida llega a donde Chrome recorre. Al dejar de llegar suelta los bloques
+    /// (y su margen); al volver los pide otra vez, y sin margen no corre.
+    pub(crate) fn reach(&mut self, reached: bool, headroom: &mut usize) {
+        let bytes = Script::bytes(self.size, self.inputs, self.outputs);
+        if reached {
+            if !self.reserved {
+                if bytes > *headroom {
+                    return;
+                }
+                *headroom -= bytes;
+                self.reserved = true;
+            }
+            self.pulled = true;
+        } else if self.pulled {
+            *headroom = headroom.saturating_add(bytes);
+            let (size, inputs, outputs) = (self.size, self.inputs, self.outputs);
+            *self = Script { reserved: false, ..Script::new(size, inputs, outputs) };
+        }
     }
 
     pub(crate) fn process(&mut self, frame: u64, input: &Bus, out: &mut Bus) {
@@ -57,6 +93,9 @@ impl Script {
             return;
         }
         let at = self.filled;
+        if self.input.len() != self.inputs {
+            self.input = vec![vec![0.0; self.size]; self.inputs];
+        }
         if let Some(p) = &self.playing {
             for (c, data) in p.iter().enumerate() {
                 out.ch_mut(c).copy_from_slice(&data[at..at + QUANTUM]);
@@ -95,6 +134,9 @@ impl Script {
     /// Lo que escribio el script para el bloque mas antiguo sin respuesta. Con otra forma que la
     /// del nodo, silencio.
     pub(crate) fn answer(&mut self, data: Vec<Vec<f32>>) {
+        if !self.pulled {
+            return;
+        }
         self.owed = self.owed.saturating_sub(1);
         self.answer = Some(data).filter(|d| d.len() == self.outputs && d.iter().all(|c| c.len() == self.size));
     }

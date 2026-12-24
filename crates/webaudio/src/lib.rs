@@ -23,6 +23,7 @@ mod source;
 mod stream;
 pub mod wav;
 mod wave;
+mod worklet;
 
 pub use analyser::MAX_FFT_SIZE;
 pub use convolver::MAX_CONVOLVER_FRAMES;
@@ -33,6 +34,7 @@ pub use resample::{MAX_RESAMPLED_SAMPLES, Resampler, resample};
 pub use script::{MAX_SCRIPT_BLOCKS, ScriptBlock};
 pub use stream::{StreamInput, StreamOutput};
 pub use wave::MAX_COEFFICIENTS;
+pub use worklet::{WorkletJob, WorkletParam};
 
 /// Tabla de un oscilador ya calculada, para otro grafo con la misma frecuencia.
 #[derive(Clone)]
@@ -230,8 +232,16 @@ pub enum NodeKind {
         inputs: u32,
         outputs: u32,
     },
+    /// Lo calcula un procesador de fuera (ver [`Graph::step`]). `channels` es `outputChannelCount`
+    /// (vacio si no se dio).
+    Worklet {
+        inputs: u32,
+        outputs: u32,
+        channels: Vec<u32>,
+        params: Vec<WorkletParam>,
+    },
     /// Existe con la forma de Chrome pero da silencio (MediaElementSource, MediaStreamSource,
-    /// MediaStreamDestination, AudioWorkletNode).
+    /// MediaStreamDestination).
     Silent {
         inputs: u32,
         outputs: u32,
@@ -265,6 +275,11 @@ pub struct Graph {
     ended: Vec<NodeId>,
     /// Los `ScriptProcessor` (sin ninguno, no cuestan nada).
     scripts: Vec<NodeId>,
+    /// Hay procesadores: hasta que trama esta activo cada nodo (sin ninguno, no se mira).
+    worklets: bool,
+    active: Vec<u64>,
+    /// Nodos de `order` ya calculados del cuanto en curso (0: ninguno a medias).
+    cursor: usize,
     out: Vec<Vec<f32>>,
     waves: [Option<Arc<WaveTable>>; 4],
     listener: Box<effects::ListenerBlock>,
@@ -325,6 +340,9 @@ impl Graph {
             dirty: true,
             ended: Vec::new(),
             scripts: Vec::new(),
+            worklets: false,
+            active: Vec::new(),
+            cursor: 0,
             out: vec![vec![0.0; QUANTUM]; dch as usize],
             waves: [None, None, None, None],
             listener: Box::new(effects::ListenerBlock::new()),
@@ -546,6 +564,18 @@ impl Graph {
                     cfg(inputs.max(1), CountMode::Explicit, Interpretation::Speakers),
                 )
             }
+            NodeKind::Worklet { inputs, outputs, channels, params } => {
+                let params = params
+                    .iter()
+                    .map(|x| {
+                        let mut v = p(x.default, x.min, x.max);
+                        v.a_rate = x.a_rate;
+                        v
+                    })
+                    .collect();
+                let channels = channels.iter().map(|&c| c.clamp(1, MAX_CHANNELS)).collect();
+                Node::new(State::Worklet(Box::new(worklet::Worklet::new(channels))), inputs.min(MAX_PORTS), outputs.min(MAX_PORTS), params, DEFAULT_CFG)
+            }
             NodeKind::Silent { inputs, outputs, output_channels } => Node::new(
                 State::Silent { channels: output_channels.clamp(1, MAX_CHANNELS) },
                 inputs.min(MAX_PORTS),
@@ -565,6 +595,7 @@ impl Graph {
         if matches!(node.state, State::Script(_)) {
             self.scripts.push(id);
         }
+        self.worklets |= matches!(node.state, State::Worklet(_));
         self.nodes.push(node);
         self.own.push(0);
         self.shared_of.push(0);
@@ -1051,6 +1082,27 @@ impl Graph {
         }
     }
 
+    /// De cada uno de `ids`, si tiene alguna conexion (entra o sale algo).
+    pub fn wired(&self, ids: &[NodeId]) -> Vec<bool> {
+        let mut used = vec![false; self.nodes.len()];
+        for c in self.nodes.iter().flat_map(|n| n.inputs.iter().flatten().chain(n.params.iter().flat_map(|p| &p.inputs))) {
+            if let Some(u) = used.get_mut(c.src as usize) {
+                *u = true;
+            }
+        }
+        ids.iter()
+            .map(|&id| {
+                let i = id as usize;
+                used.get(i) == Some(&true) || self.nodes.get(i).is_some_and(|n| n.inputs.iter().any(|x| !x.is_empty()))
+            })
+            .collect()
+    }
+
+    /// Tiene algun `ScriptProcessor`.
+    pub fn has_scripts(&self) -> bool {
+        !self.scripts.is_empty()
+    }
+
     /// Algun bloque lleno espera a su script.
     pub fn has_script_blocks(&self) -> bool {
         self.scripts.iter().any(|&id| self.script(id).is_some_and(|s| s.oldest().is_some()))
@@ -1074,32 +1126,96 @@ impl Graph {
         self.scripts.iter().any(|&id| self.script(id).is_some_and(script::Script::awaits))
     }
 
-    /// Procesa un cuanto y devuelve los canales del destino (QUANTUM muestras cada uno).
+    /// Suelta los bloques de los `ScriptProcessor` cuya salida ya no llega a ningun sitio y vuelve
+    /// a contar los de los que si. Se llama tras cambiar las conexiones.
+    pub fn settle(&mut self) {
+        if !self.scripts.is_empty() {
+            graph::mark_pulled(&mut self.nodes, &mut self.headroom);
+            self.all_stale = true;
+        }
+    }
+
+    /// Procesa un cuanto y devuelve los canales del destino (QUANTUM muestras cada uno). Sin quien
+    /// llame a los procesadores, suenan a silencio.
     pub fn render_quantum(&mut self) -> &[Vec<f32>] {
-        if self.dirty || self.order.len() != self.nodes.len() {
+        while self.step().is_some() {}
+        &self.out
+    }
+
+    /// Hay un cuanto a medias, detenido en un procesador.
+    pub fn mid_quantum(&self) -> bool {
+        self.cursor != 0
+    }
+
+    /// Los canales del destino del ultimo cuanto acabado.
+    pub fn output(&self) -> &[Vec<f32>] {
+        &self.out
+    }
+
+    /// Sigue el cuanto en curso (o empieza el siguiente) hasta un nodo con procesador, que
+    /// devuelve, o hasta el final (`None`).
+    pub fn step(&mut self) -> Option<NodeId> {
+        if self.cursor == 0 && (self.dirty || self.order.len() != self.nodes.len()) {
             let o = graph::compute_order(&self.nodes, Graph::LISTENER);
             self.order = o.order;
             self.muted = o.muted;
             self.dirty = false;
             if !self.scripts.is_empty() {
-                graph::mark_pulled(&mut self.nodes);
+                graph::mark_pulled(&mut self.nodes, &mut self.headroom);
             }
         }
         let mut q = Quantum { frame: self.frame, rate: self.rate as f64, listener: &mut self.listener, out: &mut self.out, work: 0 };
         let (order, nodes, ended, muted) = (&self.order, &mut self.nodes, &mut self.ended, &self.muted);
+        let (track, active, cursor) = (self.worklets, &mut self.active, &mut self.cursor);
+        if track {
+            active.resize(nodes.len(), 0);
+        }
         // Lo que crezcan los buses y las lineas de retardo sale del margen.
-        let ((), left) = mix::with_growth(self.headroom, || {
-            for &id in order {
-                let m = muted.get(id as usize).copied().unwrap_or(false);
-                if graph::process_node(nodes, id as usize, m, &mut q) {
+        let (stop, left) = mix::with_growth(self.headroom, || {
+            while let Some(&id) = order.get(*cursor) {
+                *cursor += 1;
+                let i = id as usize;
+                let m = muted.get(i).copied().unwrap_or(false);
+                let playing = track && graph::source_playing(&nodes[i], q.frame);
+                if graph::process_node(nodes, i, m, &mut q) {
                     ended.push(id);
                 }
+                if track && !m && graph::activity(nodes, active, i, q.frame, playing) {
+                    return Some(id);
+                }
             }
+            None
         });
         self.headroom = left;
         self.work += q.work;
-        self.all_stale = true;
-        self.frame += QUANTUM as u64;
-        &self.out
+        if stop.is_none() {
+            self.all_stale = true;
+            self.frame += QUANTUM as u64;
+            self.cursor = 0;
+        }
+        stop
+    }
+
+    // ---- procesadores ----
+
+    /// Lo que tiene que calcular el procesador `id`, con el cuanto detenido en el.
+    pub fn worklet_job(&self, id: NodeId) -> Option<WorkletJob> {
+        let node = self.node(id)?;
+        let fed: Vec<bool> = node.inputs.iter().map(|l| l.iter().any(|c| self.active.get(c.src as usize).is_some_and(|&until| until > self.frame))).collect();
+        worklet::job(&self.nodes, id as usize, self.frame, &fed)
+    }
+
+    /// Las salidas que escribio el procesador y lo que devolvio `process`.
+    pub fn worklet_done(&mut self, id: NodeId, outputs: &[Vec<Vec<f32>>], keep: bool) {
+        if let Some(n) = self.nodes.get_mut(id as usize) {
+            worklet::done(n, outputs, keep);
+        }
+    }
+
+    /// El procesador `id` fallo: silencio desde ahora.
+    pub fn worklet_fail(&mut self, id: NodeId) {
+        if let Some(n) = self.nodes.get_mut(id as usize) {
+            worklet::fail(n);
+        }
     }
 }

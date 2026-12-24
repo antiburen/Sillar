@@ -380,6 +380,7 @@ fn prepare_module(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool, source: Re
             referrer_policy: attr("referrerpolicy").unwrap_or_default(),
             parser_inserted: parser,
             worker: false,
+            omit: false,
         };
         (options, attr("integrity"), crate::domcore::has_attr(&d, n, "async"))
     };

@@ -108,6 +108,11 @@ impl Convolver {
         Convolver { stages: Vec::new(), nir: 0, hist: Vec::new(), hist_len: 0, frames: 0, re: Vec::new(), im: Vec::new(), work: 0 }
     }
 
+    /// Tramas que puede seguir sonando tras callar su entrada.
+    pub(crate) fn tail(&self) -> u64 {
+        self.hist_len as u64
+    }
+
     /// Bytes que ocupa (espectros, lineas de retardo y anillos).
     pub(crate) fn bytes(&self) -> usize {
         let cplx = std::mem::size_of::<Cplx>();
