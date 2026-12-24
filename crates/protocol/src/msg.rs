@@ -3,6 +3,7 @@
 use crate::autofill::{AutofillField, FieldRole, SubmittedForm};
 use crate::capture::{CaptureEvent, CaptureOp, MAX_DEVICES};
 use crate::credentials::{CredentialsEvent, CredentialsOp};
+use crate::devices::{DeviceEvent, DeviceOp};
 use crate::types::*;
 use crate::wire::{Bytes, DecodeError, Reader, Wire, Writer};
 use crate::wire_enum;
@@ -29,6 +30,7 @@ wire_enum! {
     // rango 700..=799: SharedWorker
     // rango 800..=899: subidas y archivos
     // rango 900..=999: camara y microfono
+    // rango 1200..=1299: dispositivos
     /// Del navegador al renderer.
     pub enum ToRenderer {
         /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `rsm_text::db::encode_index`.
@@ -79,7 +81,11 @@ wire_enum! {
         PermissionStates = 40 { page: PageId, permissions: u32 },
         /// Lista de dispositivos y `devicechange` del documento `doc`.
         Capture = 900 { page: PageId, doc: DocumentId, event: CaptureEvent },
-        CookieReply = 23 { page: PageId, request: RequestId, cookies: String },
+        /// Lo que el documento ve en `document.cookie`, y los segundos que vale como mucho (hasta que
+        /// caduque la primera cookie; `u32::MAX`, sin tope). Vale mientras no llegue `CookiesChanged`.
+        CookieReply = 23 { page: PageId, request: RequestId, cookies: String, fresh_for: u32 },
+        /// Pudo cambiar lo que dijo algun `CookieReply`: una vez por cada lectura pedida.
+        CookiesChanged = 36 {},
         StorageReply = 24 { page: PageId, request: RequestId, result: StorageResult },
         /// Recorrido del historial dentro del mismo documento (fragmentos, `pushState`). `index`:
         /// posicion de la entrada entre las del documento, empezando por la que lo cargo.
@@ -204,6 +210,9 @@ wire_enum! {
         MessageCredit = 74 { bytes: u64, messages: u32 },
         /// El documento que contiene a este marco dejo de mostrarlo (o volvio a hacerlo).
         FrameRendered = 64 { page: PageId, rendered: bool },
+        /// Donde esta el foco de la pestana visto desde el documento `doc`. Lo decide el navegador;
+        /// un documento nuevo da por hecho que lo tiene si es el de la pestana, y que no en un marco.
+        FrameFocus = 77 { page: PageId, doc: DocumentId, at: FocusAt },
         /// Los marcos de las ventanas ajenas que el documento puede tocar: los nombres, en orden,
         /// de los de la ventana superior, de los de su padre (entre los que el ocupa
         /// `self_index`) y de los de cada marco suyo, por la clave de su elemento.
@@ -259,6 +268,8 @@ wire_enum! {
         Locks = 411 { page: PageId, doc: DocumentId, ctx: u32, event: LockEvent },
         /// Respuesta a una peticion de `navigator.credentials` del documento.
         Credentials = 500 { page: PageId, doc: DocumentId, event: CredentialsEvent },
+        /// Novedad de un dispositivo que pidio el documento.
+        Device = 1200 { page: PageId, doc: DocumentId, event: DeviceEvent },
         /// Fin y tamanos del cuerpo del documento (Navigation Timing), antes de `DocumentEnd`.
         DocumentTiming = 412 { page: PageId, doc: DocumentId, body: BodyTiming },
         /// WebSocket `socket` de este documento: el apreton de manos termino. Estos mensajes
@@ -283,6 +294,11 @@ wire_enum! {
         UploadCredit = 800 { page: PageId, request: RequestId, bytes: u32 },
         /// Van enviados `sent` bytes del cuerpo de la peticion `request` (se pidio con `progress`).
         UploadSent = 801 { page: PageId, doc: DocumentId, request: RequestId, sent: u64 },
+        /// Lo elegido en el selector que pidio `FileChoose` (`None`: se cancelo o no se abrio). Con
+        /// `more`, sigue en otro mensaje.
+        FileChosen = 802 { page: PageId, doc: DocumentId, request: RequestId, files: Option<Vec<FileInfo>>, more: bool },
+        /// Respuesta a `FileRead`; `None`: el archivo no se puede leer.
+        FileData = 803 { page: PageId, doc: DocumentId, request: RequestId, data: Option<Bytes> },
     }
 }
 
@@ -303,6 +319,7 @@ wire_enum! {
     // rango 700..=799: SharedWorker
     // rango 800..=899: subidas y archivos
     // rango 900..=999: camara y microfono
+    // rango 1200..=1299: dispositivos
     /// Del renderer al navegador. Todo se valida como hostil.
     pub enum ToBrowser {
         Hello = 1 { version: u16 },
@@ -329,6 +346,8 @@ wire_enum! {
             /// El cuerpo no va en `body`: numero de la subida y bytes en total, que llegan despues
             /// en `UploadChunk`. La peticion no se atiende hasta tenerlos.
             upload: Option<(RequestId, u64)>,
+            /// Archivos elegidos que van dentro del cuerpo (ver [`FileSpan`]), en orden.
+            files: Vec<FileSpan>,
         },
         Dialog = 9 { page: PageId, doc: DocumentId, dialog: u32, kind: DialogKind, message: String, default_text: String },
         ContextMenu = 10 { page: PageId, doc: DocumentId, info: ContextMenuInfo },
@@ -369,6 +388,8 @@ wire_enum! {
             /// Alguien mira lo que se va enviando del cuerpo (`upload` de XHR): se le cuenta con
             /// `UploadSent`.
             progress: bool,
+            /// Como en `Navigate`.
+            files: Vec<FileSpan>,
         },
         CancelFetch = 19 { page: PageId, request: RequestId },
         /// Bytes del cuerpo de una peticion `paced` que la pagina ya consumio; `u32::MAX`: lo espera
@@ -464,6 +485,7 @@ wire_enum! {
             referrer_policy: ReferrerPolicy,
             /// Como en `Navigate`.
             upload: Option<(RequestId, u64)>,
+            files: Vec<FileSpan>,
         },
         /// Mensaje para un puerto que este documento entrego a otra ventana (o cuyo par recibio).
         PortMessage = 65 { page: PageId, doc: DocumentId, port: u64, data: Bytes, ports: Vec<(u64, u64)> },
@@ -484,6 +506,11 @@ wire_enum! {
         /// Trozo de un cuerpo que no cabia en su peticion, en orden (`offset` bytes van por
         /// delante) y sin pasar de lo admitido con `UploadCredit`.
         UploadChunk = 800 { page: PageId, request: RequestId, offset: u64, data: Bytes },
+        /// Un campo de archivo pide el selector. Hace falta una pulsacion reciente, que se gasta.
+        /// Contesta `FileChosen`.
+        FileChoose = 802 { page: PageId, doc: DocumentId, request: RequestId, multiple: bool, directory: bool, accept: String },
+        /// Lee `len` bytes desde `offset` del archivo del permiso `file`. Contesta `FileData`.
+        FileRead = 803 { page: PageId, doc: DocumentId, request: RequestId, file: u64, offset: u64, len: u32 },
         /// El elemento del marco tiene caja en la pagina, o dejo de tenerla (`display: none`).
         FrameRendered = 67 { page: PageId, doc: DocumentId, frame: u32, rendered: bool },
         /// Videos y lienzos WebGL de la superficie `surface` a partir de su proximo `FrameReady`.
@@ -507,6 +534,8 @@ wire_enum! {
         Credentials = 500 { page: PageId, doc: DocumentId, op: CredentialsOp },
         /// `navigator.mediaDevices` de un documento.
         Capture = 900 { page: PageId, doc: DocumentId, op: CaptureOp },
+        /// Lo que el documento pide a un dispositivo del equipo (`navigator.geolocation`).
+        Device = 1200 { page: PageId, doc: DocumentId, op: DeviceOp },
         /// Termino el worker `ctx` (nunca 0) del documento: se van sus canales, locks y peticiones.
         CoordGone = 412 { page: PageId, doc: DocumentId, ctx: u32 },
         /// Trozo de la corriente de mensajes de los service workers (`rsm_sw::op`) del documento
@@ -589,6 +618,26 @@ fn check_url(s: &str) -> Result<(), DecodeError> {
 fn check_upload(body: &Option<Bytes>, upload: &Option<(RequestId, u64)>) -> Result<(), DecodeError> {
     check(body.as_ref().is_none_or(|b| b.0.len() <= limits::MAX_INLINE_BODY), "cuerpo")?;
     check(upload.is_none_or(|u| body.is_none() && (1..=limits::MAX_UPLOAD_BODY).contains(&u.1)), "subida")
+}
+
+/// Los archivos que van dentro de un cuerpo: en orden, dentro de lo que manda el renderer y sin
+/// pasar entre todo del cuerpo mas grande.
+fn check_spans(body: &Option<Bytes>, upload: &Option<(RequestId, u64)>, files: &[FileSpan]) -> Result<(), DecodeError> {
+    let raw = body.as_ref().map_or_else(|| upload.map_or(0, |u| u.1), |b| b.0.len() as u64);
+    check(files.len() <= limits::MAX_CHOSEN_FILES, "archivos")?;
+    let mut last = 0;
+    for f in files {
+        check(f.len > 0 && f.at >= last && f.at <= raw && f.offset.checked_add(f.len).is_some(), "archivos")?;
+        last = f.at;
+    }
+    Ok(())
+}
+
+/// Lo que se dice de un archivo elegido.
+fn check_file(f: &FileInfo) -> Result<(), DecodeError> {
+    max_len(&f.name, limits::MAX_FILE_NAME, "nombre de archivo")?;
+    max_len(&f.relative, limits::MAX_FILE_NAME, "ruta de archivo")?;
+    max_len(&f.mime, 128, "tipo de archivo")
 }
 
 /// Listas de la CSP de una peticion, dentro de los topes.
@@ -720,6 +769,11 @@ impl ToRenderer {
             Surface { width, height, .. } => check(SurfaceLayout::new(*width, *height).is_some(), "superficie"),
             NetBlocked { blocked, .. } => max_len(blocked, limits::MAX_ORIGIN, "origen negado"),
             SurfaceAck { buffer, .. } => check(*buffer < SurfaceLayout::BUFFERS, "buffer"),
+            FileChosen { files: Some(files), .. } => {
+                check(files.len() <= limits::MAX_CHOSEN_BATCH, "archivos")?;
+                files.iter().try_for_each(check_file)
+            }
+            FileData { data: Some(data), .. } => check(data.0.len() <= limits::MAX_DATA_CHUNK, "datos de archivo"),
             LoadDocument { response, .. } => check_head(response),
             NetResponse { head, timing, .. } => {
                 check_head(head)?;
@@ -831,6 +885,7 @@ impl ToRenderer {
             Capture { event: CaptureEvent::Devices { devices, .. }, .. } => {
                 check(devices.len() <= MAX_DEVICES && devices.iter().all(|d| d.is_valid()), "dispositivos")
             }
+            Capture { event: CaptureEvent::Opened { device, len, .. }, .. } => check(device.is_valid() && *len <= crate::captureproc::MAX_RING, "captura"),
             Cache { data, .. } => check(data.0.len() <= limits::MAX_CACHE_CHUNK && !data.0.is_empty(), "cache storage"),
             ServiceWorker { data, .. } => check(data.0.len() <= limits::MAX_SW_CHUNK && !data.0.is_empty(), "service worker"),
             PortsArrive { ports, .. } => check(!ports.is_empty() && ports.len() <= limits::MAX_MESSAGE_PORTS, "puertos"),
@@ -903,9 +958,14 @@ impl ToBrowser {
                 let end = offset.checked_add(data.0.len() as u64);
                 check(!data.0.is_empty() && data.0.len() <= limits::MAX_DATA_CHUNK && end.is_some_and(|e| e <= limits::MAX_UPLOAD_BODY), "subida")
             }
-            Navigate { url, method, body, content_type, upload, .. } => {
+            FileChoose { accept, .. } => max_len(accept, limits::MAX_ACCEPT, "accept"),
+            FileRead { len, offset, .. } => {
+                check((1..=limits::MAX_DATA_CHUNK as u32).contains(len) && offset.checked_add(u64::from(*len)).is_some(), "lectura de archivo")
+            }
+            Navigate { url, method, body, content_type, upload, files, .. } => {
                 check_url(url)?;
                 check_upload(body, upload)?;
+                check_spans(body, upload, files)?;
                 check(!method.is_empty() && method.len() <= 32 && method.bytes().all(|b| b.is_ascii_alphabetic()), "metodo")?;
                 content_type.as_ref().map_or(Ok(()), |c| {
                     max_len(c, 256, "tipo")?;
@@ -953,7 +1013,8 @@ impl ToBrowser {
                 max_len(name, limits::MAX_WORKER_NAME, "nombre de worker")?;
                 check_csp(csp_src)
             }
-            Fetch { url, method, headers, body, csp_src, upload, request, keepalive, .. } => {
+            Fetch { url, method, headers, body, csp_src, upload, request, keepalive, files, .. } => {
+                check_spans(body, upload, files)?;
                 check_url(url)?;
                 check_csp(csp_src)?;
                 check(!method.is_empty() && method.len() <= 32 && method.bytes().all(|b| b.is_ascii_graphic()), "metodo")?;
@@ -1005,10 +1066,14 @@ impl ToBrowser {
             Broadcast { op, .. } => check(op.is_valid(), "BroadcastChannel"),
             Locks { op, .. } => check(op.is_valid(), "Web Locks"),
             Credentials { op, .. } => check(op.is_valid(), "claves de acceso"),
+            Capture { op: CaptureOp::Open { exact, ideal, .. }, .. } => {
+                check(exact.len() <= crate::capture::MAX_ID && ideal.len() <= crate::capture::MAX_ID, "captura")
+            }
             CoordGone { ctx, .. } => check(*ctx != 0, "worker"),
             Cache { data, .. } => check(data.0.len() <= limits::MAX_CACHE_CHUNK && !data.0.is_empty(), "cache storage"),
             ServiceWorker { data, .. } => check(data.0.len() <= limits::MAX_SW_CHUNK && !data.0.is_empty(), "service worker"),
-            NavigateFrame { name, url, method, body, content_type, window, upload, .. } => {
+            NavigateFrame { name, url, method, body, content_type, window, upload, files, .. } => {
+                check_spans(body, upload, files)?;
                 check(window.as_ref().is_none_or(WindowRef::is_valid), "ventana")?;
                 check_url(url)?;
                 max_len(name, limits::MAX_FRAME_NAME, "nombre de marco")?;

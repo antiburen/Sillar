@@ -29,7 +29,7 @@ const THUMB: Color = Color::rgb(193, 193, 193);
 const BAR: f32 = 15.0;
 /// Filas que muestra como mucho una lista desplegada.
 const POPUP_ROWS: usize = 20;
-use rsm_strings::{FILE_BUTTON, FILE_NONE};
+use rsm_strings::{FILE_BUTTON, FILE_NONE, FILES_BUTTON};
 
 /// Lista desplegada de un `<select>`.
 pub(crate) struct Popup {
@@ -138,7 +138,9 @@ pub(crate) fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper
         }
         // Como en Chrome, un area de texto se apoya en la linea por su borde de abajo.
         Kind::Area => {
-            let bar = if matches!(st.layout.overflow_y, Overflow::Auto | Overflow::Scroll) { BAR } else { 0.0 };
+            // En vertical (aun maquetada en horizontal) no hay hueco que reservar en el ancho.
+            let auto = matches!(st.layout.overflow_y, Overflow::Auto | Overflow::Scroll);
+            let bar = if auto && !st.text.writing_mode.is_vertical() { BAR } else { 0.0 };
             NaturalSize::control((num("cols", 20.0) * average_width(shaper, st)).ceil() + bar, num("rows", 2.0) * lh, None)
         }
         // Sin aspecto nativo no tienen tamano propio (Chrome).
@@ -155,7 +157,10 @@ pub(crate) fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper
         }
         Kind::Range => NaturalSize::control(129.0, 16.0, None),
         Kind::Color => NaturalSize::control(44.0, 23.0, None),
-        Kind::File => NaturalSize::control(measure(shaper, st, FILE_BUTTON) + measure(shaper, st, FILE_NONE) + 22.0, lh + 6.0, Some(base + 3.0)),
+        Kind::File => {
+            let text = measure(shaper, st, file_button(doc, n)) + measure(shaper, st, FILE_NONE);
+            NaturalSize::control(text + 22.0, lh + 6.0, Some(base + 3.0))
+        }
         Kind::Select => {
             let list = forms::choices(doc, n);
             let widest = list.iter().take(2000).map(|c| measure(shaper, st, &c.label) + if c.nested { 16.0 } else { 0.0 }).fold(0.0, f32::max);
@@ -384,7 +389,7 @@ pub(crate) fn scroll_field(v: &mut View, doc: &Document, n: NodeId, to: (f32, f3
     let to = (to.0.clamp(0.0, width - client_width), to.1.clamp(0.0, height - client.h));
     let moved = v.shared.forms.borrow_mut().get_mut(n).is_some_and(|c| std::mem::replace(&mut c.scroll, to) != to);
     if moved {
-        v.box_scrolled(n);
+        v.box_scrolled(doc, n);
     }
     true
 }
@@ -569,6 +574,34 @@ pub(crate) fn paint_box(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedSty
     true
 }
 
+fn file_button(doc: &Document, n: NodeId) -> &'static str {
+    if doc.attr(n, "multiple").is_some() || doc.attr(n, "webkitdirectory").is_some() { FILES_BUTTON } else { FILE_BUTTON }
+}
+
+/// `name` sin pasar de `room`: como Chrome, se quita del medio para que se vea la extension.
+fn elided(name: &str, room: f32, width: impl Fn(&str) -> f32) -> String {
+    // Un nombre llega con 1024 bytes como mucho; lo que no cabe en ningun campo se corta antes de
+    // medirlo varias veces.
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= 512 && width(name) <= room {
+        return name.to_string();
+    }
+    let cut = |keep: usize| -> String {
+        let tail = keep / 2;
+        chars[..keep - tail].iter().chain([&'…']).chain(&chars[chars.len() - tail..]).collect()
+    };
+    let (mut low, mut high) = (0, chars.len().min(512));
+    while low < high {
+        let keep = (low + high).div_ceil(2);
+        if width(&cut(keep)) <= room {
+            low = keep;
+        } else {
+            high = keep - 1;
+        }
+    }
+    cut(low)
+}
+
 /// Dibuja el contenido de un control en su caja de contenido.
 pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedStyle, rect: LRect) {
     let doc = p.doc;
@@ -586,12 +619,16 @@ pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &Compute
             p.rec.border(r, Radii::default(), [BorderSide { width: 1.0, color: EDGE, style: BorderStyle::Solid }; 4]);
         }
         Kind::File => {
-            let w = measure(&shaper, st, FILE_BUTTON) + 14.0;
+            let button = file_button(doc, n);
+            let w = measure(&shaper, st, button) + 14.0;
             let b = p.snap(LRect::new(rect.x, rect.y, w, rect.h));
             p.rec.rounded_rect(b, Radii::uniform(2.0 * p.s), Color::rgb(239, 239, 239));
             p.rec.border(b, Radii::uniform(2.0 * p.s), [BorderSide { width: 1.0, color: EDGE, style: BorderStyle::Solid }; 4]);
-            label(p, st, FILE_BUTTON, rect.x + 7.0, mid + base, Color::BLACK);
-            label(p, st, FILE_NONE, rect.x + w + 5.0, mid + base, color);
+            label(p, st, button, rect.x + 7.0, mid + base, Color::BLACK);
+            let chosen = p.v.shared.forms.borrow().value(doc, n);
+            let room = (rect.w - w - 5.0).max(0.0);
+            let shown = if chosen.is_empty() { FILE_NONE.to_string() } else { elided(&chosen, room, |t| measure(&shaper, st, t)) };
+            label(p, st, &shown, rect.x + w + 5.0, mid + base, color);
         }
         Kind::Select => {
             let list = forms::choices(doc, n);

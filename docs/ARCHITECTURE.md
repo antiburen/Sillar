@@ -86,6 +86,13 @@ The list itself is read by the capture process (`rsm-captureproc`), asked withou
 at a time; a driver that crashes or hangs costs that process. Reading real devices from inside its sandbox is not checked
 yet: only the test mode offers capture, with a made-up list.
 
+`getUserMedia` (audio, test mode only) goes permission, then indicator, then device. The browser keeps each request
+(`rsm_capture::sessions`): one question per document, whose answer lasts only as long as the document; the interface is
+told to show the indicator and the device is opened only once it says it was painted. The renderer receives the ring,
+read only, after the capture process confirms the stream. Revoking the permission, "stop using", leaving or closing the
+page and losing its renderer close the stream. The renderer cannot ask for camera or microphone through the generic
+permission message.
+
 ## Clipboard
 The browser owns the clipboard. `navigator.clipboard` (`rsm-webapi/clipboard.js`) checks what the page can check for itself
 and the browser checks it again (`host/clipboard.rs`): secure context, permissions policy, keyboard focus and, to write, a
@@ -136,6 +143,15 @@ the network response (kept by the HTTP cache), never from the content. What the 
 size plus padding, so that an eviction tells nothing `estimate()` does not: per site first, never one that is being
 read. One copy of each body however many read it (a reader gets the next piece as it consumes the previous one); above
 64 MiB in memory, bodies go to temporary files sealed with an in-memory key (`rsm_sys::scratch`), never in incognito.
+
+## Devices of the machine
+A renderer only says what its document wants (`ToBrowser::Device`): a request number and two flags. The browser
+checks that the document is a secure context inside its `Permissions-Policy`, asks the user for the permission of
+the tab's origin, is the only process that talks to Windows, and answers only documents that are still there and
+visible. Location (`rsm_devices::location`, `rsm_sys::location`) runs the system provider only while a granted
+request is in a visible tab. Game pads need no permission: a document that may use them (`Permissions-Policy:
+gamepad`) hears of them only after a button is pressed while it is visible, and they are read only while one of
+those documents is on screen (`rsm_devices::gamepad`, XInput in `rsm_sys::gamepad`).
 
 ## BroadcastChannel and Web Locks
 The browser distributes them (`rsm_coord::CoordHub`). The scope is that of `localStorage`: profile (normal or
@@ -256,6 +272,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | sw | idb, url | service workers, browser side, without I/O: registrations, job queues, life cycle, clients and messages |
 | cache | sys, idb, cache-wire, protocol | the browser's Cache Storage: caches per partition, queries, batches, quotas and filling, and the thread that serves the renderers (`hub`) |
 | capture | sys, protocol | camera and microphone, browser side: the broker of the capture process, per-site identifiers and what each document may see |
+| devices | sys, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `rsm-sys`, with fake ones for tests |
 | text | codec | TrueType/CFF, shaping, glyph rasterization |
 | gfx | text | display list and rasterizer |
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
@@ -280,6 +297,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi-tasks | js, webapi-core | `scheduler` and `TaskController` (`scheduler.js`), `Observable` and `EventTarget.when` (`observable.js`), `ReportingObserver` (`reporting.js`) and `requestAnimationFrame` in dedicated workers (`frames.js`) |
 | webapi-credentials | codec, js, webapi-host, webapi-core | passkeys (WebAuthn) for scripts: `navigator.credentials`, `PublicKeyCredential`; the browser decides and talks to the authenticator |
 | webapi-capture | js, webapi-host, webapi-core | `navigator.mediaDevices` (`enumerateDevices`, `devicechange`) for scripts; the browser decides what each document sees |
+| webapi-devices | js, webapi-host, webapi-core | devices of the machine for scripts: `navigator.geolocation` (`geolocation.js`) and game pads (`gamepad.js`); the browser checks, asks and is the only one that talks to Windows |
 | webapi-dom | dom, html, js, webapi-core | Loose DOM for scripts: `TreeWalker` and `NodeIterator`, HTML and XML serialization, `DOMParser` and `XMLSerializer`; `ResizeObserver`, `IntersectionObserver` and `DataTransfer` (`datatransfer.js`) |
 | webapi-ws | js, webapi-host, webapi-core | `WebSocket` and `EventSource` (`eventsource.js`) for scripts |
 | webapi-net | url, html, js, webapi-host, webapi-core | `fetch`, `Request`, `Response`, `Headers`, `XMLHttpRequest` and `navigator.sendBeacon` for scripts (their object data and the requests in flight stay in webapi-core) |
@@ -296,12 +314,15 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | compose | gfx, layout, text | display list recording with its damage, and composition of frames (scrolling without the page); no DOM or scripts |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
-| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, mediaproc, gpuproc | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
+| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, gpuhost, mediahost | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
 | profile | sys, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
 | gpuproc | sys, media, protocol, webgl, webgl-gpu | isolated GPU process: window compositing, video with DXVA, WebGL on Direct3D 11 |
 | mediaproc | sys, media, protocol | isolated media process: Media Foundation on hostile data, talks only to the browser |
-| captureproc | sys, protocol | isolated capture process: the only one that talks to camera and microphone drivers; today it lists devices |
+| captureproc | sys, media, protocol | isolated capture process: the only one that talks to camera and microphone drivers; lists devices and writes open streams into shared memory |
+| host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the queue to the interface thread |
+| gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
+| mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
 | rsmium | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |

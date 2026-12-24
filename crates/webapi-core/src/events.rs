@@ -74,7 +74,9 @@ pub struct EventData {
     pub in_passive: bool,
     pub initialized: bool,
     pub dispatching: bool,
-    pub trusted: bool,
+    /// `isTrusted`. Privado: solo lo pone este modulo (`new_event_by`, y lo quita quien lo despacha o
+    /// reinicia a mano).
+    trusted: bool,
     pub phase: u8,
     pub time: f64,
     /// La ruta del despacho en curso sobre un nodo.
@@ -83,6 +85,10 @@ pub struct EventData {
     pub strs: Vec<(&'static str, Option<Rc<str>>)>,
 }
 impl EventData {
+    /// `isTrusted`: lo creo el navegador.
+    pub fn is_trusted(&self) -> bool {
+        self.trusted
+    }
     pub fn num(&self, k: &str) -> f64 {
         self.nums.iter().find(|x| x.0 == k).map_or(0.0, |x| x.1)
     }
@@ -265,6 +271,38 @@ pub fn new_event(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool
     let v = cx.new_event_obj(rt, c, ObjData::Event(Box::new(data)))?;
     let d = cx.obj_data(rt, v).unwrap_or(0);
     Ok((v, d))
+}
+
+/// Un evento del navegador (`isTrusted`), recien creado aqui. Es la unica manera de que un evento
+/// sea de confianza: nada marca un objeto que ya existe, asi que un guion (tampoco los internos)
+/// no puede hacer pasar por del navegador un objeto elegido por la pagina.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn new_trusted_event(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool, cancelable: bool) -> Res<(Value, u64)> {
+    new_event_by(cx, rt, class, ty, bubbles, cancelable, true)
+}
+
+/// Como `new_trusted_event` si `by_browser`; si no, un evento corriente.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn new_event_by(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool, cancelable: bool, by_browser: bool) -> Res<(Value, u64)> {
+    let (v, d) = new_event(cx, rt, class, ty, bubbles, cancelable)?;
+    with_event(cx, d, |e| e.trusted = by_browser);
+    Ok((v, d))
+}
+
+/// Despacha en `target` un evento que ya nacio de confianza: el de las clases escritas en un guion
+/// interno, que lo pide creado aqui y le pone despues su prototipo y sus datos. Uno corriente (o un
+/// objeto que no sea un evento) no se despacha. Devuelve falso si algun oyente lo cancelo.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Value, ev: Value) -> Res<bool> {
+    let Some(d) = cx.obj_data(rt, ev) else { return Ok(true) };
+    if with_event(cx, d, |e| e.trusted) != Some(true) {
+        return Ok(true);
+    }
+    let t = target_of(cx, rt, target)?;
+    let keep = rt.root(ev);
+    let kept = dispatch(cx, rt, t, target, ev, d);
+    drop(keep);
+    kept
 }
 
 /// Constructor de la clase de evento `class` con el diccionario de `members` (ella misma o, para las
@@ -713,6 +751,7 @@ pub(crate) fn add_listener(cx: &Cx, rt: &mut Runtime, target: Value, key: u64, t
     if ty == "change" {
         crate::window_api::hold_mql(cx, rt, target, key)?;
     }
+    watch_devices(cx, key, ty);
     if o.signal.is_object() {
         crate::eventloop::signal_add_listener_removal(cx, rt, o.signal, key, id)?;
     }
@@ -1503,6 +1542,8 @@ pub(crate) const WINDOW_HANDLERS: &[&str] = &[
     "afterprint",
     "beforeprint",
     "beforeunload",
+    "gamepadconnected",
+    "gamepaddisconnected",
     "hashchange",
     "languagechange",
     "message",
@@ -1548,6 +1589,19 @@ fn ensure_handler_listener(cx: &Cx, key: u64, ty: &str) {
             u64::MAX - list.len() as u64
         };
         list.push(Listener { id, ty: ty.into(), capture: false, once: false, passive: false, removed: Rc::new(Cell::new(false)), handler: true });
+    }
+    drop(s);
+    watch_devices(cx, key, ty);
+}
+
+/// Escuchar en la ventana a los mandos es pedirlos: el navegador no dice nada a quien no.
+fn watch_devices(cx: &Cx, key: u64, ty: &str) {
+    if key == 0 && matches!(ty, "gamepadconnected" | "gamepaddisconnected") && !crate::blank::is_blank_frame(cx) {
+        cx.with_host(|h, _| {
+            if h.device_allowed(rsm_webapi_host::devices::Policy::Gamepad) {
+                h.device_send(rsm_webapi_host::devices::DeviceOp::WatchPads {});
+            }
+        });
     }
 }
 fn remove_handler_listener(cx: &Cx, key: u64, ty: &str) {
@@ -1858,9 +1912,8 @@ pub fn report_exception(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
     if depth == 0 {
         cx.reporting.set(1);
         let r = (|| -> Res<bool> {
-            let (ev, d) = new_event(cx, rt, "ErrorEvent", "error", false, true)?;
+            let (ev, d) = new_trusted_event(cx, rt, "ErrorEvent", "error", false, true)?;
             with_event(cx, d, |e| {
-                e.trusted = true;
                 e.set_str("message", Some(message.as_str().into()));
                 e.set_str("filename", Some(source.as_str().into()));
                 e.set_num("lineno", line as f64);
@@ -2183,16 +2236,14 @@ pub fn fire(cx: &Cx, rt: &mut Runtime, target: Tgt, ty: &str, bubbles: bool, can
         Tgt::Node(n) => cx.wrap(rt, n)?,
         Tgt::Obj(_) => return Ok(true),
     };
-    let (ev, d) = new_event(cx, rt, "Event", ty, bubbles, cancelable)?;
-    with_event(cx, d, |e| e.trusted = trusted);
+    let (ev, d) = new_event_by(cx, rt, "Event", ty, bubbles, cancelable, trusted)?;
     dispatch(cx, rt, target, tv, ev, d)
 }
 /// Despacha un evento simple en un objeto JS (XHR, senales...).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn fire_at(cx: &Cx, rt: &mut Runtime, tv: Value, ty: &str, bubbles: bool, cancelable: bool) -> Res<bool> {
     let t = target_of(cx, rt, tv)?;
-    let (ev, d) = new_event(cx, rt, "Event", ty, bubbles, cancelable)?;
-    with_event(cx, d, |e| e.trusted = true);
+    let (ev, d) = new_trusted_event(cx, rt, "Event", ty, bubbles, cancelable)?;
     dispatch(cx, rt, t, tv, ev, d)
 }
 
@@ -2203,8 +2254,7 @@ pub fn unhandled_rejection(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()>
         Some(Err(r)) => r,
         _ => return Ok(()),
     };
-    let (ev, d) = new_event(cx, rt, "PromiseRejectionEvent", "unhandledrejection", false, true)?;
-    with_event(cx, d, |e| e.trusted = true);
+    let (ev, d) = new_trusted_event(cx, rt, "PromiseRejectionEvent", "unhandledrejection", false, true)?;
     cx.slot_set(rt, ev, "promise", promise)?;
     cx.slot_set(rt, ev, "reason", reason)?;
     let g = rt.global_object();

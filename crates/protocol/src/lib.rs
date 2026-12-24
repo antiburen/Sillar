@@ -13,6 +13,7 @@ pub mod autofill;
 pub mod capture;
 pub mod captureproc;
 pub mod credentials;
+pub mod devices;
 pub mod gpu;
 pub mod media;
 pub mod msg;
@@ -24,7 +25,7 @@ pub use types::*;
 pub use wire::{Bytes, DecodeError};
 
 /// Version del protocolo; ambos extremos deben coincidir.
-pub const PROTOCOL_VERSION: u16 = 68;
+pub const PROTOCOL_VERSION: u16 = 72;
 
 /// Codigo de salida de un renderer al que llego del navegador un mensaje que no puede leer: esta
 /// base mas la etiqueta del mensaje (0 si no se llega a leer). Ver
@@ -81,6 +82,13 @@ pub mod limits {
     pub const MAX_UPLOAD_BODY: u64 = 256 << 20;
     /// Trozos de una subida que el navegador admite por delante de los recibidos.
     pub const UPLOAD_WINDOW: u64 = 4 << 20;
+    /// Archivos de una eleccion (`<input type=file>`), y los que van en cada `FileChosen`.
+    pub const MAX_CHOSEN_FILES: usize = 20_000;
+    pub const MAX_CHOSEN_BATCH: usize = 1000;
+    /// Nombre de un archivo, o su ruta desde la carpeta elegida, en bytes.
+    pub const MAX_FILE_NAME: usize = 1024;
+    /// El atributo `accept` que llega con `FileChoose`.
+    pub const MAX_ACCEPT: usize = 4096;
     pub const MAX_DATA_CHUNK: usize = 1 << 20;
     pub const MAX_DAMAGE_RECTS: usize = 64;
     pub const MAX_FAVICON_SIDE: u32 = 256;

@@ -11,18 +11,20 @@ pub mod capture;
 mod clear_on_exit;
 mod clipboard;
 mod coord;
-mod dialogs;
+pub(crate) mod dialogs;
 use crate::delivery;
 #[cfg(feature = "pruebas")]
 pub use crate::delivery::TestDelivery;
 pub use crate::embed;
+use crate::files;
 pub use crate::frames::pip::PipVideo;
 pub use crate::frames::storage_access;
 use crate::frames::{self, ports};
-pub use crate::graphics::gpu;
-use crate::graphics::{vsync, webgl};
+use crate::graphics::webgl;
 use crate::hang::{self, Silence, Unacked, Verdict};
 pub use crate::page_events::{GoneReason, PageEvent, PageNavigation, ProcessInfo, Traversal};
+pub use rsm_gpuhost::gpu;
+use rsm_gpuhost::vsync;
 pub mod fonts;
 mod hints;
 mod idb;
@@ -36,10 +38,10 @@ pub(crate) mod storage_out;
 use crate::keepalive;
 use crate::network::sockets;
 pub use crate::network::{broker, scripts};
-pub use crate::playback::{gpu_memory, media, mixer};
 pub use crate::service_workers::Asker;
 use crate::service_workers::{ServiceWorkers, SwResponse};
 use crate::shared_workers::{self, SharedWorkers};
+pub use rsm_mediahost::{gpu_memory, media, mixer};
 
 use crate::inbox::{Inbox, Waker};
 use crate::storage::LocalStorage;
@@ -140,6 +142,8 @@ pub struct HostConfig {
     pub passkeys: Option<Arc<dyn rsm_sys::webauthn::Authenticator>>,
     /// Camara y microfono. Sin ello, las paginas no ven `navigator.mediaDevices`.
     pub capture: Option<capture::Config>,
+    /// Ubicacion, mandos y demas aparatos del equipo.
+    pub devices: rsm_devices::Providers,
     /// Service workers, con sus plazos (las pruebas los acortan). Sin ellos (por defecto), las
     /// paginas no ven `navigator.serviceWorker`: aun no interceptan peticiones.
     pub service_workers: Option<rsm_sw::Timeouts>,
@@ -182,6 +186,7 @@ impl Default for HostConfig {
             first_paint_hold: Duration::from_secs(4),
             passkeys: None,
             capture: None,
+            devices: Default::default(),
             service_workers: None,
         }
     }
@@ -284,6 +289,8 @@ impl SiteKey {
 }
 
 pub(crate) enum HostMsg {
+    /// Un hilo de lectura de archivos termino.
+    Files(files::FilesDone),
     Renderer {
         host: u32,
         msg: Result<Vec<u8>, String>,
@@ -296,6 +303,14 @@ pub(crate) enum HostMsg {
     },
     /// Termino una peticion con `keepalive` (ver [`keepalive`]).
     KeepaliveDone(u64),
+    /// Lo que pide un reproductor de `page` cuando hay service workers (ver
+    /// [`crate::service_workers::media_source`]).
+    SwMedia {
+        page: PageId,
+        doc: DocumentId,
+        request: Box<rsm_net::Request>,
+        reply: std::sync::mpsc::Sender<rsm_net::Fetch>,
+    },
     /// Termino la descarga de un script de service worker.
     SwFetched {
         token: u64,
@@ -323,6 +338,16 @@ pub(crate) enum HostMsg {
         token: u64,
         result: Result<passkeys::Outcome, rsm_sys::webauthn::Failure>,
     },
+    /// El proveedor de ubicacion dice algo (ver [`crate::devices`]).
+    Location {
+        generation: u64,
+        result: Result<rsm_sys::location::Fix, rsm_sys::location::Failure>,
+    },
+    /// El hilo de los mandos dice lo que hay.
+    Pads {
+        generation: u64,
+        snapshot: rsm_devices::gamepad::Snapshot,
+    },
     /// La respuesta a las consultas de disponibilidad.
     PasskeyAvailable {
         private: bool,
@@ -339,6 +364,8 @@ struct Counters {
 pub(crate) struct RendererHost {
     key: SiteKey,
     pub(crate) process: Arc<SandboxedProcess>,
+    /// Antes que el canal: al irse deja de avisarle.
+    pub(crate) watching: frames::script_cookies::Watching,
     pub(crate) chan: Arc<AsyncChannel>,
     counters: Arc<Counters>,
     hello: bool,
@@ -435,6 +462,8 @@ pub(crate) struct PageState {
     /// Pulsacion (su `last_input`) que ya abrio una ventana emergente: cada una abre como mucho
     /// una, como el bloqueador de Chrome.
     pub(crate) popup_input: Option<Instant>,
+    /// Pulsacion (su `last_input`) que ya abrio un selector de archivos.
+    pub(crate) chooser_input: Option<Instant>,
     /// Pulsacion (su `last_input`) que ya uso la pantalla completa (ver `frames/fullscreen.rs`).
     pub(crate) fullscreen_input: Option<Instant>,
     pub(crate) pointer_lock: crate::frames::pointerlock::Page,
@@ -472,7 +501,7 @@ pub(crate) struct PageState {
     pub(crate) background_window: bool,
     /// En la cache de ida y vuelta: medios que abra o ponga a sonar una pagina congelada son de un
     /// renderer comprometido.
-    frozen: Frozen,
+    pub(crate) frozen: Frozen,
 }
 
 impl PageState {
@@ -491,7 +520,7 @@ impl PageState {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Frozen {
+pub(crate) enum Frozen {
     No,
     /// Pedido (y cuanto se lleva esperando): lo que abriria medios o marcos no se atiende, por si el renderer
     /// no llega a contestar; uno legitimo que lo enviase antes de recibir la orden no pierde nada,
@@ -553,6 +582,8 @@ pub struct Processes {
     pub(crate) uploads: crate::uploads::Uploads,
     /// El de la peticion que se esta atendiendo, si llego asi.
     pub(crate) arrived: Option<crate::uploads::Arrived>,
+    /// Selectores de archivos, permisos de lectura y cuerpos que los llevan.
+    pub(crate) files: files::Files,
     /// Peticiones con `keepalive` de documentos retirados, en vuelo.
     pub(crate) keepalive: keepalive::Keepalive,
     pub(crate) pip: crate::frames::pip::Pip,
@@ -573,7 +604,10 @@ pub struct Processes {
     /// La peticion de `navigator.credentials` en curso (ver [`passkeys`]).
     passkeys: passkeys::Passkeys,
     /// Dispositivos de captura y lo decidido sobre los permisos (ver [`capture`]).
-    captures: capture::Captures,
+    pub(crate) captures: capture::Captures,
+    /// Las peticiones de `navigator.geolocation` (ver [`location`]).
+    pub(crate) location: rsm_devices::location::Location,
+    pub(crate) gamepads: rsm_devices::gamepad::Gamepads,
     /// Cache Storage de los dos perfiles.
     pub cache: crate::cache::CacheHub,
     /// WebSocket de las paginas (ver [`sockets`]).
@@ -618,6 +652,8 @@ impl Processes {
         let mut script_policy = scripts::ScriptPolicy::offering_passkeys(cfg.passkeys.is_some());
         script_policy.service_workers = cfg.service_workers.is_some();
         script_policy.capture = cfg.capture.is_some();
+        script_policy.capture_streams = cfg.capture.as_ref().is_some_and(|c| c.source.captures());
+        script_policy.devices = cfg.devices.any();
         let inbox = Inbox::new(waker.clone());
         let uploads = crate::uploads::Uploads::new(cfg.upload_budget, limits::UPLOAD_WINDOW, {
             let inbox = inbox.clone();
@@ -666,6 +702,7 @@ impl Processes {
             deferred: Vec::new(),
             uploads,
             arrived: None,
+            files: Default::default(),
             keepalive: keepalive::Keepalive::default(),
             pip: Default::default(),
             closed: Default::default(),
@@ -679,6 +716,8 @@ impl Processes {
             coord: crate::coord::CoordHub::new(),
             passkeys: passkeys::Passkeys::default(),
             captures: Default::default(),
+            location: Default::default(),
+            gamepads: Default::default(),
             sockets: sockets::Sockets::default(),
             accounts: Default::default(),
             gl: webgl::GlRoutes::default(),
@@ -795,6 +834,7 @@ impl Processes {
                 hello: false,
                 pages: Vec::new(),
                 closed_pages: HashSet::new(),
+                watching: Default::default(),
                 ping: None,
                 last_ping: now,
                 silence: Silence::new(now),
@@ -870,6 +910,7 @@ impl Processes {
                 last_input: None,
                 zoom_wheels: 0,
                 popup_input: None,
+                chooser_input: None,
                 passkey_input: None,
                 fullscreen_input: None,
                 pointer_lock: Default::default(),
@@ -931,6 +972,7 @@ impl Processes {
         self.keepalive.release(p.host, p.net.incognito, &mut p.fetches);
         self.sockets.close_page(page);
         self.media.forget_page(page);
+        self.tick_capture();
         let _ = self.send(p.host, ToRenderer::ClosePage { page });
         let empty = if let Some(h) = self.hosts.get_mut(&p.host) {
             h.pages.retain(|&x| x != page);
@@ -1001,6 +1043,8 @@ impl Processes {
                 out.push(PageEvent::Gone { page, reason: reason.clone() });
             }
         }
+        // Lo que capturaban sus documentos se cierra ya.
+        self.tick_capture();
     }
 
     pub(crate) fn violation(&mut self, host: u32, what: String, out: &mut Vec<PageEvent>) {
@@ -1214,6 +1258,7 @@ impl Processes {
         self.fullscreen_lost(page);
         // Los marcos del documento anterior se van con el.
         self.drop_frames(page);
+        self.forget_use(page);
         self.ports.forget(page);
         self.document_clients_gone(page);
         let old_csp = self.pages.get(&page).map(|p| p.tree.csp.clone()).unwrap_or_default();
@@ -1297,6 +1342,7 @@ impl Processes {
         let _ = self.send_page(page, context);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         self.sw_document(page, pdf);
+        self.tick_capture();
         sent.then_some(doc)
     }
 
@@ -1315,6 +1361,8 @@ impl Processes {
         // Una pagina en la cache no suena: sin indicador ni silencio de pestana que la alcance.
         // El motor no congela con medios abiertos, pero el renderer no es de fiar.
         self.media.close_page(page);
+        // Ni se captura desde una pagina sin indicador a la vista.
+        self.stop_capture(page);
         self.cancel_dialog(page);
         if let Some(p) = self.pages.get_mut(&page) {
             p.frozen = Frozen::Asked(Silence::new(Instant::now()));
@@ -1389,16 +1437,7 @@ impl Processes {
         if routed {
             return;
         }
-        if let Some(p) = self.pages.get_mut(&page)
-            && matches!(
-                event,
-                InputEvent::MouseDown { .. } | InputEvent::Key { pressed: true, .. } | InputEvent::SystemMediaKey { .. } | InputEvent::Text { .. }
-            )
-            && p.sees_current()
-        {
-            (p.last_input, p.activated) = (Some(Instant::now()), Some(p.doc));
-        }
-        self.send_input(page, event);
+        self.send_user_input(page, event);
     }
 
     /// El documento nuevo lleva demasiado sin pintar: el anterior se quita de la vista y lo que haga
@@ -1544,6 +1583,8 @@ impl Processes {
         self.update_priority(host);
         self.tab_changed(page);
         self.sw_focus(page);
+        self.location_update();
+        self.gamepads_update();
     }
 
     pub fn find(&mut self, page: PageId, find_id: u32, text: &str, forward: bool, match_case: bool, find_next: bool) {
@@ -1763,7 +1804,10 @@ impl Processes {
                     self.start_queued();
                 }
                 HostMsg::Passkey { token, result } => self.on_passkey_done(token, result),
+                HostMsg::Files(done) => self.files_done(done, out),
                 HostMsg::PasskeyAvailable { private, available } => self.on_passkey_available(private, available),
+                HostMsg::Location { generation, result } => self.on_location(generation, result),
+                HostMsg::Pads { generation, snapshot } => self.on_pads(generation, snapshot),
                 HostMsg::FetchDone { page, request, id } => {
                     if let Some(p) = self.pages.get_mut(&page)
                         && p.fetches.get(&request).is_some_and(|f| f.id == id)
@@ -1777,6 +1821,12 @@ impl Processes {
                 HostMsg::Frame { frame, nav, ev } => self.on_frame_event(frame, nav, ev, out),
                 HostMsg::SwFetched { token, result } => self.sw_fetched(token, result),
                 HostMsg::SwFeed { key, feed } => self.sw_feed(key, feed),
+                HostMsg::SwMedia { page, doc, request, reply } => {
+                    // Sin quien lo reciba, al soltarlo se cancela.
+                    if let Some(fetch) = self.sw_fetch_media((page, doc), *request) {
+                        let _ = reply.send(fetch);
+                    }
+                }
             }
         }
         if !self.inbox.is_empty() {
@@ -1784,6 +1834,7 @@ impl Processes {
             self.inbox.wake();
         }
         self.housekeeping(out);
+        self.location_report(out);
         self.sw_tick();
         self.return_credits();
     }
@@ -1808,6 +1859,7 @@ impl Processes {
         self.keepalive.expire(Instant::now());
         self.start_queued();
         self.uploads_tick();
+        self.files_tick();
         let mut retired: Vec<u32> = Vec::new();
         for (&id, h) in self.hosts.iter_mut() {
             if let Some(silence) = &mut h.retiring {
@@ -2241,6 +2293,10 @@ impl Processes {
     /// lo que el navegador sabia de el, con la misma politica que las demas (contenido mixto, red
     /// local) y sin respuesta al renderer. Fuera de sus topes se ignora.
     fn retired_keepalive(&mut self, host_id: u32, page: PageId, doc: DocumentId, m: ToBrowser) {
+        // Con archivos, sin juntarlos no se envia: llegaria otra cosa que la que se mando.
+        if files::has_files(&m) {
+            return;
+        }
         let ToBrowser::Fetch { url, method, headers, body, destination, mode, credentials, cache, redirect, referrer_policy, keepalive: true, csp_src, .. } = m
         else {
             return;
@@ -2287,7 +2343,8 @@ impl Processes {
         }
         // Las que hay en vuelo, acotadas por sitio y por perfil; lo que no cabe espera turno (ver
         // [`keepalive`]).
-        let queued = keepalive::Queued { host: host_id, site, incognito, size, request: req, client: net.client.clone() };
+        let sw = self.sw.registry(incognito).and_then(|r| r.departed(page, doc));
+        let queued = keepalive::Queued { host: host_id, site, incognito, size, request: req, client: net.client.clone(), sw };
         self.keepalive.expire(Instant::now());
         self.start_queued();
         if let Some(q) = self.keepalive.admit(queued) {
@@ -2297,8 +2354,11 @@ impl Processes {
 
     /// Envia una peticion con `keepalive` de un documento retirado.
     fn send_keepalive(&mut self, q: keepalive::Queued) {
-        let fetch = q.client.fetch(q.request);
+        let (fetch, intercepted) = self.sw_fetch_departed(q.sw, q.incognito, &q.client, q.request);
         let id = self.keepalive.start(q.host, q.site, q.incognito, q.size, fetch.canceller());
+        if intercepted {
+            self.keepalive.limit(id);
+        }
         let inbox = self.inbox.clone();
         // Nadie espera la respuesta: basta con que la peticion salga; la descarga se corta al
         // llegar la cabecera.
@@ -2399,6 +2459,7 @@ impl Processes {
             | B::Locks { page, doc, .. }
             | B::Credentials { page, doc, .. }
             | B::Capture { page, doc, .. }
+            | B::Device { page, doc, .. }
             | B::CoordGone { page, doc, .. }
             | B::Cache { page, doc, .. }
             | B::ServiceWorker { page, doc, .. }
@@ -2415,7 +2476,9 @@ impl Processes {
             | B::WsAbort { page, doc, .. }
             | B::NavigateFrame { page, doc, .. }
             | B::AutofillFocus { page, doc, .. }
-            | B::FormSubmitted { page, doc, .. } => (*page, Some(*doc)),
+            | B::FormSubmitted { page, doc, .. }
+            | B::FileChoose { page, doc, .. }
+            | B::FileRead { page, doc, .. } => (*page, Some(*doc)),
             B::FramePlacements { page, .. } => (*page, None),
             // Ya atendidos (los dialogos, al principio).
             B::Hello { .. }
@@ -2477,6 +2540,9 @@ impl Processes {
         {
             p.retired = None;
         }
+        if self.arrived.is_none() && matches!(m, B::Navigate { disposition: Disposition::CurrentTab, .. }) {
+            self.drop_file_navigation(page);
+        }
         if self.arrived.is_none() && !self.uploads.is_empty() {
             self.uploads_superseded(page, &m);
         }
@@ -2486,9 +2552,16 @@ impl Processes {
         {
             return self.upload_begin(host_id, page, d, m, upload, out);
         }
+        // Lleva archivos: se juntan fuera de este hilo y vuelve aqui.
+        if doc.is_some() && files::has_files(&m) {
+            return self.file_body(host_id, page, m);
+        }
         match m {
             B::UploadChunk { request, offset, data, .. } => return self.upload_chunk(host_id, page, request, offset, &data.0, out),
-            B::CancelFetch { request, .. } => self.upload_cancel(page, request),
+            B::CancelFetch { request, .. } => {
+                self.upload_cancel(page, request);
+                self.cancel_file_fetch(page, request);
+            }
             _ => {}
         }
         // Una pagina oculta no tiene `SharedWorker`: solo las ventanas.
@@ -2501,6 +2574,7 @@ impl Processes {
             && matches!(
                 m,
                 B::PermissionRequest { .. }
+                    | B::FileChoose { .. }
                     | B::ClipboardRead { .. }
                     | B::Navigate { .. }
                     | B::HistoryGo { .. }
@@ -2577,6 +2651,7 @@ impl Processes {
             B::Locks { doc, ctx, op, .. } => return self.on_locks(host_id, page, doc, ctx, op, out),
             B::Credentials { doc, op, .. } => return self.on_credentials(host_id, page, doc, op, out),
             B::Capture { doc, op, .. } => return self.on_capture(page, doc, op),
+            B::Device { doc, op, .. } => return self.on_device(host_id, page, doc, op, out),
             B::CoordGone { doc, ctx, .. } => return self.on_coord_gone(host_id, page, doc, ctx),
             B::Cache { doc, ctx, data, .. } => return self.on_cache(host_id, page, doc, ctx, &data.0, out),
             B::ServiceWorker { doc, ctx, data, .. } => return self.on_service_worker(host_id, page, doc, ctx, &data.0, out),
@@ -2585,6 +2660,8 @@ impl Processes {
             B::Fullscreen { doc, request, on, .. } => return self.on_fullscreen(page, doc, request, on, out),
             B::FrameFullscreen { frame, on, .. } => return self.on_frame_fullscreen(page, frame, on),
             B::PointerLock { doc, request, on, unadjusted, .. } => return self.on_pointer_lock(page, doc, request, on, unadjusted, out),
+            m @ B::FileChoose { .. } => return self.on_file_choose(m, out),
+            m @ B::FileRead { .. } => return self.on_file_read(host_id, m),
             B::MediaPanel { doc, ref panel, .. } => self.set_media_panel(page, doc, panel.clone()),
             B::PictureInPicture { doc, player, ask, width, height, .. } => {
                 return self.on_picture_in_picture((page, doc, player), ask, (width, height), out);
@@ -2804,8 +2881,13 @@ impl Processes {
             B::PermissionRequest { request, kind: PermissionKind::StorageAccess, .. } => {
                 let _ = self.send(host_id, ToRenderer::PermissionReply { page, request, granted: Some(true) });
             }
-            // Leer el portapapeles solo se pide con `ClipboardRead`, que comprueba sus condiciones.
-            B::PermissionRequest { request, kind: PermissionKind::ClipboardRead, .. } => {
+            // Leer el portapapeles solo se pide con `ClipboardRead`, que comprueba sus condiciones, y
+            // la ubicacion con `Device`.
+            B::PermissionRequest { request, kind: PermissionKind::ClipboardRead | PermissionKind::Geolocation, .. } => {
+                let _ = self.send(host_id, ToRenderer::PermissionReply { page, request, granted: Some(false) });
+            }
+            // La camara y el microfono solo se preguntan por `getUserMedia` (ver `capture_streams`).
+            B::PermissionRequest { request, kind: PermissionKind::Camera | PermissionKind::Microphone, .. } => {
                 let _ = self.send(host_id, ToRenderer::PermissionReply { page, request, granted: Some(false) });
             }
             B::PermissionRequest { request, kind, .. } => {
@@ -2850,6 +2932,8 @@ impl Processes {
                     true => self.shared.lists(page, (&url, destination, mode), csp_src).unwrap_or_default(),
                     false => p.tree.workers.lists((p.doc, &p.tree.csp, &own), (worker, &url, destination, mode), csp_src),
                 };
+                // El script principal de un worker que el navegador aun no conocia.
+                let new_worker = slot.is_some() && worker != 0;
                 if !lists.is_empty() && Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && !crate::csp::allowed(&lists, &u, &own)) {
                     let _ = self.send(host_id, ToRenderer::NetEnd { page, request, error: Some(NetErrorCode::Blocked), body: None });
                     return;
@@ -2869,6 +2953,7 @@ impl Processes {
                     let _ = self.send(host_id, reply_err(NetErrorCode::TooManyRequests));
                     return;
                 };
+                let range = headers.iter().find(|h| h.0.eq_ignore_ascii_case("range")).map(|h| h.1.clone());
                 let mut req = match broker::build_request(ctx, &url, &method, &headers, body, destination, mode, credentials, cache, redirect, referrer_policy)
                 {
                     Ok(r) => r,
@@ -2887,10 +2972,15 @@ impl Processes {
                     rsm_protocol::FetchPriority::Low => rsm_net::Priority::Low,
                     rsm_protocol::FetchPriority::High => rsm_net::Priority::High,
                 };
-                // El `fetch(event.request)` de una navegacion desde un hilo: sale la peticion del
-                // navegador.
-                if mode == rsm_protocol::RequestMode::Navigate
-                    && let Some(saved) = self.sw.saved_navigation(page, &req.url, req.method.as_str())
+                // El `fetch(event.request)` de una peticion del navegador (una navegacion, un
+                // medio) desde un hilo: sale la suya, con lo que el hilo no puede poner.
+                // La de una precarga ya esta en camino.
+                // (De un hilo, `build_request` deja `navigate` en `same-origin`: se mira lo que pidio.)
+                let navigate = mode == rsm_protocol::RequestMode::Navigate;
+                let marked = navigate && headers.iter().any(|h| h.0.eq_ignore_ascii_case(rsm_sw::op::PRELOAD_HEADER));
+                let early = if marked { self.sw.take_preload(page, &req.url) } else { None };
+                if early.is_none()
+                    && let Some(saved) = self.sw.saved_request(page, &req, navigate, range.as_deref())
                 {
                     req = saved;
                 }
@@ -2919,14 +3009,20 @@ impl Processes {
                 let pace = paced.then(|| broker::Pace::new(h.unread.clone()));
                 // Los de una pestana (y sus marcos) no dejan sin hilos de red a las demas.
                 let client = p.net.client.clone();
-                let doc = (worker == 0 && !keepalive).then_some(page);
+                let asker = match new_worker {
+                    true => Asker::WorkerScript { top, page, worker },
+                    false => Asker::Subresource { top, client: (page, worker) },
+                };
                 // Solo `fetch()` sin CORS deja una opaca que la pagina puede guardar.
                 let script = destination == rsm_protocol::Destination::Empty && mode == rsm_protocol::RequestMode::NoCors && !keepalive;
-                // O la redireccion de una navegacion que el hilo pide por el navegador.
-                let script = script || req.mode == rsm_net::Mode::Navigate;
+                // O la redireccion de una navegacion que el hilo pide por el navegador, o su precarga.
+                let script = script || early.is_some() || req.mode == rsm_net::Mode::Navigate;
                 let place = rsm_parked::Place { incognito: p.net.incognito, key: idb::origin_key(ctx, &p.net) };
                 let park = script.then(|| (self.sw.parked.clone(), (page, p.doc), place));
-                let fetch = self.fetch_as(Asker::Subresource { top, client: doc }, &client, req);
+                let fetch = match early {
+                    Some(fetch) => fetch,
+                    None => self.fetch_as(asker, &client, req),
+                };
                 let Some(p) = self.pages.get_mut(&page) else { return };
                 let id = self.keepalive.number();
                 p.fetches.insert(request, keepalive::PageFetch { id, cancel: fetch.canceller(), beacon, gone: gone.clone(), pace: pace.clone() });
@@ -2994,7 +3090,11 @@ impl Processes {
                 match req {
                     Ok(r) => {
                         let Some(h) = self.hosts.get(&host_id) else { return };
-                        self.media.open(host_id, (page, doc), player, h.process.clone(), h.chan.clone(), p.net.client.clone(), r, mime, h.key.incognito);
+                        let source = match self.cfg.service_workers.is_some() {
+                            true => crate::service_workers::media_source(self.inbox.clone(), (page, doc)),
+                            false => rsm_mediahost::mediastream::Source::Net(p.net.client.clone()),
+                        };
+                        self.media.open(host_id, (page, doc), player, h.process.clone(), h.chan.clone(), source, r, mime, h.key.incognito);
                     }
                     Err(broker::Reject::Policy(why)) => {
                         push_console(p, format!("{}: {why}", crate::strings::FETCH_REJECTED));
@@ -3117,7 +3217,14 @@ impl Processes {
             }
             B::BeforeUnloadListeners { doc, any, .. } => p.before_unload = any.then_some(doc),
             B::BeforeUnloadReply { .. } => {}
-            B::Hello { .. } | B::Pong { .. } | B::Waited { .. } | B::FontRequest { .. } | B::Dialog { .. } | B::UploadChunk { .. } => {}
+            B::Hello { .. }
+            | B::Pong { .. }
+            | B::Waited { .. }
+            | B::FontRequest { .. }
+            | B::Dialog { .. }
+            | B::UploadChunk { .. }
+            | B::FileChoose { .. }
+            | B::FileRead { .. } => {}
             B::FrameNavigate { .. }
             | B::FrameSandbox { .. }
             | B::FrameDetach { .. }
@@ -3141,6 +3248,7 @@ impl Processes {
             | B::CoordGone { .. }
             | B::Credentials { .. }
             | B::Capture { .. }
+            | B::Device { .. }
             | B::Fullscreen { .. }
             | B::PointerLock { .. }
             | B::PictureInPicture { .. }

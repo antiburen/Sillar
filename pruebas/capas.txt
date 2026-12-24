@@ -9,6 +9,7 @@
 crate rsm-sys        0
 crate rsm-arch       0
 crate rsm-strings    0
+crate rsm-files      0
 crate rsm-codec      0
 crate rsm-av1        0
 crate rsm-url        0  dev:rsm-sys
@@ -25,6 +26,8 @@ crate rsm-xtask      0
 crate rsm-css-syntax 0
 
 # Capa 1: red, analizadores y decodificadores.
+# Lo que comparten el broker y los lados del navegador de la GPU y de los medios.
+crate rsm-host-base  1  rsm-sys rsm-protocol
 crate rsm-html       1  rsm-dom rsm-encoding dev:rsm-html
 crate rsm-selectors  1  rsm-css-syntax rsm-dom
 crate rsm-css-values 1  rsm-css-syntax
@@ -34,8 +37,9 @@ crate rsm-text       1  rsm-codec
 crate rsm-webgl-gpu  1  rsm-sys rsm-webgl
 crate rsm-crypto     1  rsm-sys rsm-url
 crate rsm-coord      1  rsm-sys rsm-url rsm-protocol
+crate rsm-devices    1  rsm-sys rsm-url rsm-protocol
 crate rsm-cache-wire 2  rsm-idb
-crate rsm-capture    1  rsm-sys rsm-protocol dev:rsm-captureproc
+crate rsm-capture    1  rsm-sys rsm-media rsm-protocol dev:rsm-captureproc dev:rsm-capture
 crate rsm-sw         2  rsm-idb rsm-url
 crate rsm-cache      3  rsm-sys rsm-url rsm-idb rsm-cache-wire rsm-protocol
 crate rsm-profile    1  rsm-sys rsm-url rsm-protocol
@@ -44,7 +48,7 @@ crate rsm-wasm       1  rsm-shmem
 
 # Capa 2: cascada, pintura, compilador de JS y TLS.
 crate rsm-tls        2  rsm-crypto rsm-sys
-crate rsm-captureproc 2 rsm-sys rsm-protocol
+crate rsm-captureproc 2 rsm-sys rsm-media rsm-protocol
 crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs
 crate rsm-gpuproc    2  rsm-sys rsm-media rsm-protocol rsm-webgl rsm-webgl-gpu
 crate rsm-css        2  rsm-css-syntax rsm-selectors rsm-css-values rsm-dom dev:rsm-sys
@@ -52,6 +56,8 @@ crate rsm-gfx        2  rsm-text
 crate rsm-js-compiler 2 rsm-js-base rsm-js-syntax
 
 # Capa 3: layout, maquina virtual de JS y contratos de la API web con el integrador.
+# El lado del navegador del proceso de GPU.
+crate rsm-gpuhost    3  rsm-sys rsm-protocol rsm-gpuproc rsm-webgl rsm-host-base
 crate rsm-net        3  rsm-sys rsm-codec rsm-url rsm-tls rsm-idb dev:rsm-net
 crate rsm-layout     3  rsm-dom rsm-css rsm-text dev:rsm-sys
 crate rsm-js         3  rsm-js-base rsm-js-syntax rsm-js-compiler rsm-shmem dev:rsm-sys
@@ -61,6 +67,8 @@ crate rsm-webapi-host 3 rsm-url rsm-dom rsm-css rsm-webgl
 crate rsm-pdf        3  rsm-sys rsm-codec rsm-image rsm-text rsm-gfx
 
 # Capa 4: nucleo de la API web y piezas del motor sin JavaScript.
+# El lado del navegador de la reproduccion (sobre el de la GPU).
+crate rsm-mediahost  4  rsm-sys rsm-url rsm-net rsm-protocol rsm-media rsm-profile rsm-mediaproc rsm-gpuhost rsm-host-base
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
 crate rsm-parked     4  rsm-sys rsm-url rsm-net rsm-idb rsm-cache rsm-protocol dev:rsm-sw dev:rsm-cache-wire
 crate rsm-canvas     4  rsm-gfx rsm-image rsm-text rsm-webapi-host
@@ -86,6 +94,7 @@ crate rsm-webapi-streams 5 rsm-codec rsm-js rsm-webapi-core
 crate rsm-webapi-coord 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-tasks 5 rsm-js rsm-webapi-core
 crate rsm-webapi-credentials 5 rsm-codec rsm-js rsm-webapi-host rsm-webapi-core
+crate rsm-webapi-devices 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fonts 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-capture 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-webapi-host rsm-webapi-core
@@ -93,11 +102,12 @@ crate rsm-webapi-svg 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-dom 5 rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-frames 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fullscreen 5 rsm-dom rsm-js rsm-webapi-core
+crate rsm-webapi-files 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
 
 # Capa 6: fachada de la API web.
 crate rsm-webapi-ws 5 rsm-js rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-net 5 rsm-url rsm-html rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-tasks
+crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-tasks rsm-webapi-files
 
 # Capa 7: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
@@ -105,13 +115,13 @@ crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host 
 crate rsm-engine     7  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-svg rsm-compose dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
 
 # Capa 7 (con el motor): broker (ver `prohibido`).
-crate rsm-host       7  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-mediaproc rsm-gpuproc rsm-capture
+crate rsm-host       7  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files
 
 # Capa 8: proceso renderer (en sandbox; ver `prohibido`).
 crate rsm-renderer   8  rsm-sys rsm-url rsm-image rsm-text rsm-gfx rsm-protocol rsm-engine rsm-media rsm-webapi rsm-webgl rsm-strings rsm-pdf
 
 # Capa 9: la aplicacion.
-crate rsmium         9  rsm-sys rsm-url rsm-net rsm-image rsm-text rsm-gfx rsm-protocol rsm-engine rsm-media rsm-strings rsm-mediaproc rsm-gpuproc rsm-renderer rsm-profile rsm-host rsm-capture rsm-captureproc dev:rsm-codec dev:rsm-cache-wire dev:rsm-idb dev:rsm-webapi dev:rsm-webgl dev:rsmium
+crate rsmium         9  rsm-sys rsm-url rsm-net rsm-image rsm-text rsm-gfx rsm-protocol rsm-engine rsm-media rsm-strings rsm-mediaproc rsm-gpuproc rsm-renderer rsm-profile rsm-host rsm-capture rsm-captureproc rsm-devices dev:rsm-codec dev:rsm-cache-wire dev:rsm-idb dev:rsm-webapi dev:rsm-webgl dev:rsmium
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un
@@ -121,10 +131,13 @@ prohibido rsm-canvas     rsm-js rsm-webapi rsm-net
 prohibido rsm-anim       rsm-js rsm-webapi rsm-net
 prohibido rsm-svg        rsm-js rsm-webapi rsm-net
 prohibido rsm-editing    rsm-js rsm-webapi rsm-net
-prohibido rsm-renderer   rsm-net rsm-host rsm-profile rsm-mediaproc rsm-gpuproc
-prohibido rsm-mediaproc  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
-prohibido rsm-captureproc rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
-prohibido rsm-gpuproc    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
+prohibido rsm-renderer   rsm-net rsm-host rsm-profile rsm-mediaproc rsm-gpuproc rsm-host-base rsm-gpuhost rsm-mediahost
+prohibido rsm-mediaproc  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
+prohibido rsm-captureproc rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
+prohibido rsm-gpuproc    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
+prohibido rsm-host-base  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
+prohibido rsm-gpuhost    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
+prohibido rsm-mediahost  rsm-host rsm-renderer rsm-engine rsm-layout rsm-webapi rsm-js
 prohibido rsm-host       rsm-renderer rsm-engine rsm-layout
 prohibido rsm-profile    rsm-renderer rsm-engine rsm-webapi
 prohibido rsm-pdf        rsm-net rsm-js rsm-dom rsm-webapi rsm-engine rsm-protocol rsm-host rsm-renderer rsm-profile
@@ -148,3 +161,6 @@ excepcion rsm-js/builtins       9500  2027-06-30  partir por familias de builtin
 excepcion rsmium/app            8500  2027-06-30  interfaz y orquestacion; partir con rsmium
 excepcion rsm-webgl/glsl        8000  2027-06-30  compilador GLSL propio; candidato a crate aparte
 excepcion rsm-parked            1400  2027-06-30  crate nuevo y pequeno: su tamano al separarlo mas un 10 %
+excepcion rsm-files              560  2027-06-30  crate nuevo y pequeno: su tamano al crearlo mas un 10 %
+excepcion rsm-webapi-files       235  2027-06-30  crate nuevo y pequeno: su tamano al crearlo mas un 10 %
+excepcion rsm-webapi-devices   900  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %

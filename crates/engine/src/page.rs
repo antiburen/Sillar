@@ -354,6 +354,9 @@ impl Page {
             scripting: false,
             composited: o.composited,
             subframe: false,
+            window_behind: false,
+            frame_focus: FrameFocus::Here,
+            autofocus_denied: false,
             no_scrollbars: false,
             autoplay: false,
             frame_margin: (None, None),
@@ -554,6 +557,14 @@ impl Page {
         self.sync(host);
     }
 
+    /// Respuesta o novedad de [`Host::device_send`].
+    pub fn device_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::devices::DeviceEvent) {
+        if let Some(d) = &mut self.doc {
+            d.js(|w| w.device_event(ev));
+        }
+        self.sync(host);
+    }
+
     /// Respuesta del anfitrion a [`Host::fullscreen`] (la peticion `id`) o, con `id` cero,
     /// salida de la pantalla completa que decidio el. El tamano nuevo de la ventana debe llegar
     /// antes.
@@ -618,10 +629,29 @@ impl Page {
         self.sync(host);
     }
 
+    /// Lo elegido en el selector `request` de [`ScriptServices::file_choose`], por lotes;
+    /// `None`: se cerro sin elegir.
+    ///
+    /// [`ScriptServices::file_choose`]: crate::host::ScriptServices::file_choose
+    pub fn files_chosen(&mut self, host: &mut dyn Host, request: u32, files: Option<Vec<crate::host::ChosenFile>>, more: bool) {
+        if let Some(d) = &mut self.doc {
+            d.js(move |w| w.files_chosen(request, files, more));
+        }
+        self.sync(host);
+    }
+
     /// Respuesta del anfitrion a [`Host::capture_send`], o `devicechange`.
     pub fn capture_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::capture::CaptureEvent) {
         if let Some(d) = &mut self.doc {
             d.js(|w| w.capture_event(ev));
+        }
+        self.sync(host);
+    }
+
+    /// El trozo de archivo de la lectura `request`; `None`: no se pudo leer.
+    pub fn file_data(&mut self, host: &mut dyn Host, request: u32, data: Option<Vec<u8>>) {
+        if let Some(d) = &mut self.doc {
+            d.js(move |w| w.file_data(request, data));
         }
         self.sync(host);
     }
@@ -775,6 +805,9 @@ impl Page {
     pub fn load_document(&mut self, host: &mut dyn Host, head: &ResponseHead, script: Option<ScriptOptions>) {
         self.unload_document(host);
         host.set_cursor(Cursor::Arrow);
+        // Un documento nuevo da por hecho que tiene el foco si es el de la pestana, y que no en un
+        // marco; el anfitrion dice despues si es otra cosa.
+        self.env.frame_focus = if self.env.subframe { FrameFocus::Elsewhere } else { FrameFocus::Here };
         let agent = self.agent.as_mut().map(|(a, page)| (a, *page));
         let mut d = Doc::new(self.env.clone(), head, script, None, self.clock, self.frame.clone(), agent);
         d.visited = self.visited.clone();
@@ -1083,6 +1116,9 @@ impl Page {
     }
 
     pub fn input(&mut self, host: &mut dyn Host, event: &InputEvent) {
+        if let InputEvent::Focus(on) = event {
+            self.env.window_behind = !on;
+        }
         if let Some(d) = &mut self.doc {
             d.handle_input(host, event);
             if matches!(event, InputEvent::MouseDown { .. } | InputEvent::KeyDown { .. } | InputEvent::SystemMediaKey { .. } | InputEvent::Wheel { .. }) {
@@ -1092,6 +1128,18 @@ impl Page {
                 d.input_waiting = true;
                 host.request_frame();
             }
+        }
+        self.sync(host);
+    }
+
+    /// El foco de la pestana se movio: donde esta ahora respecto a este documento.
+    pub fn set_frame_focus(&mut self, host: &mut dyn Host, at: FrameFocus) {
+        let old = std::mem::replace(&mut self.env.frame_focus, at);
+        if old == at {
+            return;
+        }
+        if let Some(d) = &mut self.doc {
+            d.frame_focus(old, at);
         }
         self.sync(host);
     }
@@ -1475,6 +1523,11 @@ impl Page {
     /// Imagenes que la pagina guarda en memoria.
     pub fn image_count(&self) -> usize {
         self.doc.as_ref().map_or(0, |d| d.view.shared.images.borrow().len())
+    }
+
+    /// Bytes en uso del heap de los scripts, vivo y aun sin recoger.
+    pub fn script_heap_bytes(&mut self) -> usize {
+        self.doc.as_mut().and_then(|d| d.js(|w| w.lent_runtime().map(|rt| rt.memory_usage()))).flatten().unwrap_or(0)
     }
 
     /// Fuerza una recoleccion del heap de los scripts.

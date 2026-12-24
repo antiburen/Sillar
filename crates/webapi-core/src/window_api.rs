@@ -228,6 +228,7 @@ pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target:
         url: url.as_str().to_string(),
         method: "GET".into(),
         body: None,
+        files: Vec::new(),
         content_type: None,
         target: target.to_string(),
         user_gesture,
@@ -632,9 +633,8 @@ pub fn evaluate_media(cx: &Cx, rt: &mut Runtime) -> Res<()> {
             _ => false,
         };
         if changed {
-            let (ev, ed) = events::new_event(cx, rt, "MediaQueryListEvent", "change", false, false)?;
+            let (ev, ed) = events::new_trusted_event(cx, rt, "MediaQueryListEvent", "change", false, false)?;
             events::with_event(cx, ed, |e| {
-                e.trusted = true;
                 e.set_str("media", Some(media.as_str().into()));
                 e.set_num("matches", if now { 1.0 } else { 0.0 });
             });
@@ -1108,7 +1108,10 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("matchMedia", 1, match_media)
         .method("getSelection", 0, crate::range::get_selection)
         .method("getComputedStyle", 1, |cx, rt, c| (crate::areas::areas().computed_style)(cx, rt, c))
-        .method("focus", 0, |_, _, _| UNDEF)
+        .method("focus", 0, |cx, _, _| {
+            cx.host().focus_wanted(None);
+            UNDEF
+        })
         .method("blur", 0, |_, _, _| UNDEF)
         .method("close", 0, |cx, rt, _| {
             (crate::areas::areas().window_close)(cx, foreign_caller(cx, rt));

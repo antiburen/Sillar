@@ -7,6 +7,7 @@
 //! integrador o el proceso navegador: este crate solo niega antes, nunca
 //! concede.
 
+pub use crate::files::FileSpan;
 use crate::history::HistoryList;
 use rsm_dom::{Document, NodeId};
 use std::rc::Rc;
@@ -490,6 +491,8 @@ pub struct FetchRequest {
     pub priority: Priority,
     /// Hay quien escucha la subida (`XMLHttpRequest.upload`): se avisa de lo enviado.
     pub progress: bool,
+    /// Archivos elegidos que van dentro del cuerpo.
+    pub files: Vec<FileSpan>,
 }
 
 /// `new SharedWorker` de un documento. El navegador decide a que worker lo conecta.
@@ -638,6 +641,8 @@ pub enum WindowOp {
     Focus(WindowRef),
     /// `window.opener = null`.
     Disown,
+    /// `focus()` de la propia ventana o de un elemento suyo sin tener el foco.
+    FocusSelf,
 }
 
 /// Lo que el navegador dice de la ventana del documento y de las que conoce
@@ -846,6 +851,8 @@ pub struct NavigationRequest {
     pub form: bool,
     /// Enlace o formulario que la pide: su `rel` y su `referrerpolicy` la rigen.
     pub source: Option<NodeId>,
+    /// Archivos elegidos que van dentro de `body`.
+    pub files: Vec<FileSpan>,
 }
 /// Lo que dejan hacer los `sandbox` de los marcos en blanco desde los que se pide una navegacion:
 /// el del que la pide y los de los que lo contienen.
@@ -1547,6 +1554,26 @@ pub trait Host {
     fn window_op(&mut self, op: WindowOp) {
         let _ = op;
     }
+
+    // ---- archivos elegidos (ver [`crate::files`]) ----
+    /// Abre el selector de archivos, con la pulsacion del usuario. Contesta
+    /// [`crate::Window::files_chosen`] con el numero devuelto; `None`: no hay selector.
+    fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32> {
+        let _ = (multiple, directory, accept);
+        None
+    }
+    /// Pide `len` bytes (hasta 1 MiB) desde `offset` del archivo `file`. Contesta
+    /// [`crate::Window::file_data`] con el numero devuelto; `None`: aqui no se lee sin esperar.
+    fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32> {
+        let _ = (file, offset, len);
+        None
+    }
+    /// Lo mismo, esperando: para lo que no puede seguir sin los bytes (`FileReaderSync`, lo que se
+    /// guarda o se manda a otro proceso).
+    fn file_read_now(&mut self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
+        let _ = (file, offset, len);
+        None
+    }
     /// Mensaje para el puerto `port`, que esta en otra ventana.
     fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>) {
         let _ = (port, data, ports);
@@ -1652,6 +1679,20 @@ pub trait Host {
     fn credentials_send(&mut self, op: crate::credentials::CredentialsOp) {
         let _ = op;
     }
+    /// El integrador da acceso a los dispositivos del equipo a este documento: sin el,
+    /// `navigator.geolocation` y sus interfaces no existen.
+    fn devices(&mut self) -> bool {
+        false
+    }
+    /// Si la politica de permisos del documento le deja usar `what`.
+    fn device_allowed(&mut self, what: crate::devices::Policy) -> bool {
+        let _ = what;
+        false
+    }
+    /// Lo que el documento pide a un dispositivo; contesta con `Window::device_event`.
+    fn device_send(&mut self, op: crate::devices::DeviceOp) {
+        let _ = op;
+    }
     /// `document.cookie` (solo cookies no `HttpOnly`, decididas por el navegador).
     fn cookie_get(&mut self) -> String {
         String::new()
@@ -1681,6 +1722,10 @@ pub trait Host {
     /// El integrador ofrece camara y microfono a este documento: sin ello,
     /// `navigator.mediaDevices` no existe.
     fn capture(&mut self) -> bool {
+        false
+    }
+    /// El integrador puede abrirlos: con ello existe `getUserMedia`.
+    fn capture_streams(&mut self) -> bool {
         false
     }
     /// Lo que pide `navigator.mediaDevices`; contesta con `Window::capture_event`.
@@ -1755,6 +1800,11 @@ pub trait Host {
     /// El foco del documento cambio por un script.
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
         let _ = (doc, node);
+    }
+    /// Un script llamo a `focus()` en el elemento `node`, o en su ventana (`None`): quien integra
+    /// decide si el teclado de la pestana cambia de documento.
+    fn focus_wanted(&mut self, node: Option<NodeId>) {
+        let _ = node;
     }
     /// `document.hasFocus()`.
     fn has_focus(&mut self) -> bool {
@@ -1974,5 +2024,10 @@ pub trait ThreadServices: Send + Sync {
     fn can_play_type(&self, mime: &str) -> &'static str {
         let _ = mime;
         ""
+    }
+    /// Como [`Host::file_read_now`].
+    fn file_read_now(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
+        let _ = (file, offset, len);
+        None
     }
 }

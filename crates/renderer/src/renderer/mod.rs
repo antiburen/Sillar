@@ -10,13 +10,16 @@ mod autofill;
 use crate::clipboard;
 mod dialogs;
 pub mod engine;
-mod formats;
+use crate::files;
+use crate::formats;
 pub mod page;
 pub use crate::provisional;
 use crate::{fonts, pdf_view};
 pub mod webgl;
 
 use crate::compositor::{self, Msg, Positions};
+use crate::devices;
+use crate::idle_gc::{self, Pace};
 use crate::outbox::Outbox;
 use crate::passkeys;
 use engine::{EngineFactory, EngineHost, EngineInit, Environment, FetchRequest, NavigationRequest, PageEngine, ScriptContext};
@@ -47,8 +50,6 @@ pub const ENGINE_AUTOPLAY: EngineFactory = page::create_with_autoplay;
 const COMMIT_TIMEOUT: Duration = Duration::from_millis(500);
 /// Lo mas que se atienden mensajes seguidos antes de pasar por el motor y la pantalla.
 const DRAIN_BUDGET: Duration = Duration::from_millis(12);
-/// Con menos margen hasta lo siguiente que hacer, el hilo no esta libre para recoger basura.
-const IDLE_SLACK: Duration = Duration::from_millis(8);
 /// Lo mas que la entrada del usuario retrasa el fotograma y las tareas.
 const INPUT_STARVATION: Duration = Duration::from_millis(100);
 /// Presupuesto de fuentes cargadas en el renderer.
@@ -143,11 +144,16 @@ fn read_browser(chan: &Channel, replies: &fonts::FontReplies, comp: &mpsc::Sende
         match ToRenderer::decode(&b) {
             Ok(ToRenderer::FontData { file, shared, frozen }) => replies.deliver(file, shared, frozen),
             Ok(ToRenderer::Gl { ctx, data }) => webgl::deliver(ctx, data.0),
+            // Un hilo la esta esperando.
+            Ok(ToRenderer::FileData { request, data, .. }) if files::waited(request) => files::deliver(request, data.map(|d| d.0)),
+            // Se cuenta aqui, sin esperar al motor: el script que esta corriendo ya lo ve.
+            Ok(ToRenderer::CookiesChanged {}) => crate::jar::changed(),
             // El hilo principal esta esperandola.
             Ok(m @ (ToRenderer::DialogReply { .. } | ToRenderer::CookieReply { .. })) => dialogs::on_message(&m),
             Ok(m) => {
                 dialogs::on_message(&m);
                 webgl::page_message(&m);
+                files::page_message(&m);
                 let m = match incoming(formats::gate(), m) {
                     Incoming::Compositor(m) => {
                         let _ = comp.send(Msg::Browser(m));
@@ -173,6 +179,7 @@ fn read_browser(chan: &Channel, replies: &fonts::FontReplies, comp: &mpsc::Sende
     salida.store(motivo, Ordering::Release);
     webgl::disconnected();
     dialogs::disconnected();
+    files::disconnected();
     let _ = tx.send(Wake::Message(ToRenderer::Shutdown {}));
     None
 }
@@ -211,6 +218,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     webgl::install(chan.clone());
     formats::install(chan.clone());
     dialogs::install(chan.clone());
+    files::install(chan.clone());
     let rcomp = comp.clone();
     let rchan = chan.clone();
     let rrep = replies.clone();
@@ -247,6 +255,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
         formats: Vec::new(),
         agents: Vec::new(),
         outbox: Outbox::default(),
+        gc_pace: Default::default(),
     };
     // Lo recibido y aun sin atender: la entrada del usuario se adelanta al resto (ver `next`).
     let mut backlog: VecDeque<Wake> = VecDeque::new();
@@ -320,6 +329,8 @@ fn next(backlog: &mut VecDeque<Wake>) -> Option<Wake> {
                     | T::Shutdown {}
                     | T::RestoreSameDocument { .. }
                     | T::ClipboardPixels { .. }
+                    // La entrada no lo adelanta: quien recibe una tecla sabe ya que tiene el foco.
+                    | T::FrameFocus { .. }
                     // Solo del modo de prueba: lo que ejecuta vale para la entrada que venga detras.
                     | T::TestEval { .. }
             )
@@ -458,6 +469,7 @@ impl PageCtx {
             headers: req.headers,
             body,
             upload,
+            files: req.files,
             progress: req.progress,
             destination: req.destination,
             mode: req.mode,
@@ -561,6 +573,7 @@ impl EngineHost for PageCtx {
             method: req.method,
             body,
             upload,
+            files: req.files,
             content_type: req.content_type,
             disposition: req.disposition,
             user_gesture: req.user_gesture,
@@ -729,6 +742,9 @@ impl EngineHost for PageCtx {
     fn capture(&mut self, op: rsm_webapi::capture::CaptureOp) {
         self.out.push(ToBrowser::Capture { page: self.id, doc: self.doc, op: crate::capture::to_browser(op) });
     }
+    fn device(&mut self, op: rsm_webapi::devices::DeviceOp) {
+        self.out.push(ToBrowser::Device { page: self.id, doc: self.doc, op: devices::to_browser(op) });
+    }
     fn credentials(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
         if let Some(op) = passkeys::to_browser(op) {
             self.out.push(ToBrowser::Credentials { page: self.id, doc: self.doc, op });
@@ -765,6 +781,7 @@ impl EngineHost for PageCtx {
             method: req.method,
             body,
             upload,
+            files: req.files,
             content_type: req.content_type,
             user_gesture: req.user_gesture,
             replace: req.replace,
@@ -855,8 +872,12 @@ struct Page {
     ws_parts: HashMap<u32, Vec<u8>>,
     /// Sus documentos son de un marco.
     child: bool,
-    /// El documento tras cuya carga ya se recogio basura; 0 ninguno.
+    /// El documento tras cuya carga ya se miro si recoger basura; 0 ninguno.
     collected: DocumentId,
+    /// El documento de la ultima recogida en reposo y lo que ocupaba su heap despues.
+    gc_live: (DocumentId, usize),
+    /// Se acaba de ocultar: toca mirar si recoger.
+    gc_on_hide: bool,
 }
 
 struct Process {
@@ -874,6 +895,8 @@ struct Process {
     agents: Vec<agents::Group>,
     /// Lo que sale hacia otras ventanas.
     outbox: Outbox,
+    /// Cuanto se prevee que tarde recoger.
+    gc_pace: Pace,
 }
 
 impl Process {
@@ -948,7 +971,7 @@ impl Process {
                 self.send(&ToBrowser::Pong { seq: *seq });
                 return true;
             }
-            T::Init { .. } | T::FontData { .. } | T::Gl { .. } => return true,
+            T::Init { .. } | T::FontData { .. } | T::Gl { .. } | T::CookiesChanged {} => return true,
             T::MessageCredit { bytes, messages } => {
                 let chan = &self.chan;
                 self.outbox.credit(*bytes, *messages, &mut |m| {
@@ -1049,6 +1072,8 @@ impl Process {
                         ws_parts: HashMap::new(),
                         child: false,
                         collected: 0,
+                        gc_live: (0, 0),
+                        gc_on_hide: false,
                     },
                 );
                 return true;
@@ -1099,6 +1124,8 @@ impl Process {
             | T::ClipboardPixels { page, .. }
             | T::ClipboardReply { page, .. }
             | T::DialogReply { page, .. }
+            | T::FileChosen { page, .. }
+            | T::FileData { page, .. }
             | T::PermissionReply { page, .. }
             | T::CookieReply { page, .. }
             | T::StorageReply { page, .. }
@@ -1130,7 +1157,9 @@ impl Process {
             | T::Credentials { page, .. }
             | T::PermissionStates { page, .. }
             | T::Capture { page, .. }
+            | T::Device { page, .. }
             | T::FrameRendered { page, .. }
+            | T::FrameFocus { page, .. }
             | T::Fullscreen { page, .. }
             | T::PointerLock { page, .. }
             | T::PictureInPicture { page, .. }
@@ -1245,6 +1274,7 @@ impl Process {
             T::Visibility { visible, .. } => {
                 h.leaving |= !visible;
                 p.visible = visible;
+                p.gc_on_hide = !visible;
                 e.set_visible(h, visible);
                 h.dirty = true;
             }
@@ -1270,6 +1300,8 @@ impl Process {
             }
             // La entrega el hilo lector a quien la espera (ver `dialogs`).
             T::DialogReply { .. } => {}
+            T::FileChosen { doc, request, files, more, .. } if doc == h.doc => e.files_chosen(h, request, files, more),
+            T::FileData { doc, request, data, .. } if doc == h.doc => e.file_data(h, request, data.map(|d| d.0)),
             T::PermissionReply { request, granted, .. } => e.permission_reply(h, request, granted),
             T::PermissionStates { permissions, .. } => e.permission_states(h, permissions),
             T::StorageReply { request, result, .. } => e.storage_reply(h, request, &result),
@@ -1395,8 +1427,17 @@ impl Process {
             }
             T::Locks { doc, ctx, event, .. } if doc == h.doc => e.coord_event(h, ctx, page::lock_event(event)),
             T::Credentials { doc, event, .. } if doc == h.doc => e.credentials_event(h, passkeys::to_page(event)),
-            T::Capture { doc, event, .. } if doc == h.doc => e.capture_event(h, crate::capture::to_page(event)),
+            T::Capture { doc, event, .. } if doc == h.doc => {
+                let (event, answer) = crate::capture::to_page(event);
+                if let Some(op) = answer {
+                    h.capture(op);
+                }
+                e.capture_event(h, event)
+            }
+            T::Device { doc, event, .. } if doc == h.doc => e.device_event(h, devices::to_page(event)),
             T::FrameRendered { rendered, .. } => e.set_rendered(h, rendered),
+            // Puede adelantar a su documento: se guarda hasta que llegue (ver `set_frame_focus`).
+            T::FrameFocus { doc, at, .. } => e.set_frame_focus(h, doc, &at),
             T::AutofillFill { doc, field, values, .. } if doc == h.doc => e.autofill(h, field, &values),
             T::ScriptContext {
                 doc,
@@ -1478,30 +1519,61 @@ impl Process {
         self.pages.values().filter(|p| !p.frozen).filter_map(each).min()
     }
 
-    /// Con el hilo libre (nada en cola ni a punto de vencer), recoge tras `load`.
+    /// Con el hilo libre (nada en cola ni a punto de vencer), recoge lo que toque (ver `idle_gc`).
     fn collect_when_idle(&mut self) {
-        let soon = Instant::now() + IDLE_SLACK;
-        if self.next_deadline().is_none_or(|d| d > soon) {
-            self.collect_loaded();
+        let soon = Instant::now() + idle_gc::IDLE_SLACK;
+        if self.next_deadline().is_none_or(|d| d > soon) && !self.collect_loaded() {
+            self.collect_hidden();
         }
     }
 
     /// Recoge la basura que dejo cargar un documento superior, una vez por documento: el entorno
     /// de JavaScript deja al crearse tanta como lo que ocupa. Los marcos no: el de la pagina que
     /// los contiene recoge el runtime que comparten, y uno tras otro no encadenan recolecciones.
-    /// Dice si recogio.
+    /// Con algo a la vista, solo si no se notara. Dice si recogio.
     fn collect_loaded(&mut self) -> bool {
         let due = self.pages.iter().find(|(_, p)| !p.child && !p.frozen && p.ctx.loaded == p.ctx.doc && p.collected != p.ctx.doc);
         let Some(id) = due.map(|(id, _)| *id) else { return false };
-        self.lend(id);
-        if let Some(p) = self.pages.get_mut(&id) {
+        let seen = self.pages.values().any(|p| p.visible);
+        self.collect_page(id, |p, bytes, pace| {
             p.collected = p.ctx.doc;
-            p.engine.collect_garbage();
-            p.engine.settle(&mut p.ctx);
-            Self::flush(&self.chan, &mut self.outbox, &mut p.ctx);
+            !seen || pace.unnoticed(bytes)
+        })
+    }
+
+    /// La pestana que se acaba de ocultar recoge si crecio bastante: ahi la pausa no se ve. No
+    /// mientras haya algo a la vista en este proceso, que la sufriria. Dice si recogio.
+    fn collect_hidden(&mut self) -> bool {
+        if self.pages.values().any(|p| p.visible) {
+            return false;
+        }
+        let due: Vec<PageId> = self.pages.iter().filter(|(_, p)| !p.child && !p.frozen && p.gc_on_hide).map(|(id, _)| *id).collect();
+        due.into_iter().any(|id| {
+            self.collect_page(id, |p, bytes, _| {
+                p.gc_on_hide = false;
+                idle_gc::grown(bytes, if p.gc_live.0 == p.ctx.doc { p.gc_live.1 } else { 0 })
+            })
+        })
+    }
+
+    /// Presta el agente a la pagina `id` y, si `wanted` (con los bytes de su heap) lo pide, recoge.
+    fn collect_page(&mut self, id: PageId, wanted: impl FnOnce(&mut Page, usize, Pace) -> bool) -> bool {
+        self.lend(id);
+        let mut done = false;
+        if let Some(p) = self.pages.get_mut(&id) {
+            let bytes = p.engine.script_heap_bytes();
+            done = wanted(p, bytes, self.gc_pace);
+            if done {
+                let began = Instant::now();
+                p.engine.collect_garbage();
+                self.gc_pace.learn(bytes, began.elapsed());
+                p.gc_live = (p.ctx.doc, p.engine.script_heap_bytes());
+                p.engine.settle(&mut p.ctx);
+                Self::flush(&self.chan, &mut self.outbox, &mut p.ctx);
+            }
         }
         self.give_back(id);
-        true
+        done
     }
 
     /// Si a algun temporizador de una pagina a la vista le queda poco.
@@ -2169,6 +2241,7 @@ mod tests {
             formats: Vec::new(),
             agents: Vec::new(),
             outbox: Outbox::default(),
+            gc_pace: Default::default(),
         };
         (p, rx, comp_rx)
     }
@@ -2296,6 +2369,46 @@ mod tests {
         assert!(p.collect_loaded());
         assert_eq!((p.pages[&TOP].collected, p.pages[&CHILD].collected), (1, 0));
         assert!(!p.collect_loaded(), "una vez por documento, y el marco nunca");
+    }
+
+    /// Una pagina con un heap grande a la vista no se recoge tras `load` (la pausa se notaria):
+    /// al ocultarse, si crecio, y no mientras se vea otra de su proceso.
+    #[test]
+    fn a_large_heap_is_collected_when_its_tab_hides_not_while_seen() {
+        const PAGE: PageId = 7;
+        const OTHER: PageId = 9;
+        let html = "<!DOCTYPE html><script>var keep = []; for (let i = 0; i < 200000; i++) keep.push({ i, name: 'n' + i });</script>";
+        let hide = |p: &mut Process, page| p.handle(ToRenderer::Visibility { page, visible: false });
+        let loaded = || {
+            let (mut p, out, comp) = process();
+            open(&mut p, Opened { page: PAGE, doc: 1, url: "https://a.ejemplo.test/", agent: 5, isolated: false, frame: None, html });
+            // `load` sale en una tarea.
+            for _ in 0..10_000 {
+                if p.pages[&PAGE].ctx.loaded == 1 {
+                    break;
+                }
+                p.tick_and_paint();
+            }
+            assert_eq!(p.pages[&PAGE].ctx.loaded, 1);
+            (p, out, comp)
+        };
+
+        let (mut p, _out, _comp) = loaded();
+        assert!(!p.collect_loaded(), "a la vista y grande");
+        assert_eq!(p.pages[&PAGE].collected, 1, "ya se miro");
+        p.handle(ToRenderer::CreatePage { page: OTHER, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true });
+        hide(&mut p, PAGE);
+        assert!(!p.collect_hidden(), "hay otra a la vista");
+        hide(&mut p, OTHER);
+        assert!(p.collect_hidden());
+        p.handle(ToRenderer::Visibility { page: PAGE, visible: true });
+        hide(&mut p, PAGE);
+        assert!(!p.collect_hidden(), "no ha crecido");
+
+        // Cargada ya oculta, la pausa no se ve: se recoge tras `load`, del tamano que sea.
+        let (mut p, _out, _comp) = loaded();
+        hide(&mut p, PAGE);
+        assert!(p.collect_loaded());
     }
 
     /// Lo escrito en un marco no espera su plazo si el documento de arriba se va.

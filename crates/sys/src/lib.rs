@@ -2,8 +2,10 @@
 pub mod alloc;
 pub mod capture;
 pub mod crypto;
+pub mod gamepad;
 pub mod gpu;
 pub mod ipc;
+pub mod location;
 pub mod media;
 pub mod net;
 pub mod process;
@@ -17,3 +19,5 @@ mod w32;
 pub mod wait;
 pub mod webauthn;
 pub mod window;
+#[cfg(windows)]
+mod winrt;

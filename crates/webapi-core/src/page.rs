@@ -40,6 +40,9 @@ pub struct PageState {
     pub charset: String,
     /// Se esta atendiendo un gesto de verdad del usuario (tecla o clic).
     pub user_activation: bool,
+    /// Ordenes de edicion en curso (`execCommand`, o lo que escribe el usuario): solo dentro de
+    /// una despachan las nativas de `editing.js` sus eventos de confianza.
+    pub editing: u32,
     /// Activacion transitoria: cuando empezo el ultimo gesto, mientras no se haya consumido (ver
     /// [`transient_activation`]).
     pub last_activation: Option<std::time::Instant>,
@@ -75,7 +78,7 @@ pub struct PageState {
     pub net: crate::net::NetState,
     pub ws: crate::websocket::WsState,
     pub media: crate::areas::Pending,
-    pub blob_urls: std::collections::HashMap<String, (String, std::sync::Arc<[u8]>)>,
+    pub blob_urls: std::collections::HashMap<String, (String, rsm_webapi_host::files::BlobBytes)>,
     /// URL `blob:` de cada `MediaSource` (la URL lo mantiene vivo hasta revocarla).
     pub media_sources: std::collections::HashMap<String, rsm_js::Rooted>,
     /// En la ventana: los `MediaSourceHandle` recibidos de workers, por su numero.
@@ -94,6 +97,10 @@ pub struct PageState {
     pub fullscreen: crate::fullscreen::FullscreenState,
     /// Bloqueo del puntero.
     pub pointer_lock: crate::pointerlock::PointerLockState,
+    /// Selectores de archivos que esperan al navegador.
+    pub choosing: std::collections::HashMap<u32, crate::files::Choosing>,
+    /// Lecturas de archivos elegidos que esperan al navegador.
+    pub reads: std::collections::HashMap<u32, crate::files::Reading>,
 }
 
 impl PageState {
@@ -115,6 +122,7 @@ impl PageState {
             content_type: "text/html".into(),
             charset: "UTF-8".into(),
             user_activation: false,
+            editing: 0,
             last_activation: None,
             has_been_active: false,
             languages: vec!["en-US".into(), "en".into()],
@@ -149,6 +157,8 @@ impl PageState {
             storage_access: Default::default(),
             fullscreen: Default::default(),
             pointer_lock: Default::default(),
+            choosing: Default::default(),
+            reads: Default::default(),
         }
     }
 

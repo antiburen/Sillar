@@ -47,6 +47,8 @@
 //! activa).
 //! Gestor de contrasenas: `autorrelleno <fila>` y `contrasenas <orden>` (ver [`passwords`]); el
 //! dialogo de credenciales de Windows nunca se muestra: `contrasenas reautenticar si|no`.
+//! El selector de archivos de una pagina nunca se muestra: `elegir [ruta|ruta...]` deja la
+//! respuesta del proximo.
 //! El dialogo de salida (`beforeunload`) tampoco: lo contesta `salida salir|cancelar` (por
 //! defecto, salir), `esperar_salida <n> [s]` espera a que haya habido `n` y `salidas <archivo>`
 //! anota cuantos hubo; con `anotar_salidas <archivo>`, cada uno anota al momento una linea con el
@@ -1231,6 +1233,8 @@ impl Runner {
                             // En el aviso de que la pagina no responde: esperar, o cerrarla.
                             Some("permitir") => matches!(h, Hit::PermAllow | Hit::DownloadsAllow | Hit::DialogOk | Hit::HangWait),
                             Some("silenciar") => matches!(h, Hit::DialogMute),
+                            // El boton del indicador de captura.
+                            Some("grabacion") => matches!(h, Hit::Recording),
                             // El boton de la barra de los ajustes sin leer.
                             Some("reintentar") => matches!(h, Hit::RetrySettings),
                             _ => matches!(h, Hit::PermBlock | Hit::DownloadsBlock | Hit::DialogCancel | Hit::HangKill),
@@ -1296,6 +1300,13 @@ impl Runner {
                     };
                     app.exec(el, w, Cmd::Page(PageAction::Setting(SettingChange::Theme(v))));
                 }
+                // `mando <puesto> <botones en hexadecimal>` o `mando <puesto> quitar`, en los de mentira.
+                #[cfg(feature = "pruebas")]
+                "mando" => {
+                    let (slot, what) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let pad = u16::from_str_radix(what, 16).ok().map(|buttons| rsm_sys::gamepad::Pad { buttons, ..Default::default() });
+                    crate::devices::fake_pads().set(slot.parse().unwrap_or(0), pad);
+                }
                 "orden" => {
                     let c = match rest {
                         "continuar_http" => Some(Cmd::Page(PageAction::ContinueHttp)),
@@ -1311,6 +1322,9 @@ impl Runner {
                         "recargar" => Some(Cmd::Reload),
                         "permitir" => Some(Cmd::PermissionReply(true)),
                         "bloquear" => Some(Cmd::PermissionReply(false)),
+                        "restablecer_permisos" => Some(Cmd::ResetPermissions),
+                        "dejar_de_usar" => Some(Cmd::StopCapture),
+                        "bloquear_captura" => Some(Cmd::BlockCapture),
                         "cookies_terceros" => Some(Cmd::ToggleThirdPartyCookies),
                         "scripts_sitio" => Some(Cmd::ToggleSiteScripts),
                         "permitir_cookies_sitio" => Some(Cmd::SiteCookieRule(SiteRule::Allow)),
@@ -1502,7 +1516,7 @@ impl Runner {
                     let mut out = format!("primer fotograma: {t:.1} ms desde el inicio del proceso\n");
                     for (i, tb) in app.windows[w].tabs.iter().enumerate() {
                         out += &format!(
-                            "pestana {i}: vista={:?} cargando={} colgada={} pagina={:?} navegando={} dialogo={} frase={:?} enlace={:?} permiso={} progreso={:.2} zoom={:.2} desde_carga={:?} titulo={:?}\n",
+                            "pestana {i}: vista={:?} cargando={} colgada={} pagina={:?} navegando={} dialogo={} frase={:?} enlace={:?} permiso={} ubicacion={} progreso={:.2} zoom={:.2} desde_carga={:?} titulo={:?}\n",
                             tb.view,
                             tb.loading,
                             tb.hung,
@@ -1512,6 +1526,7 @@ impl Runner {
                             tb.dialog.as_ref().map(|d| d.title(|_| true).join(" ")).unwrap_or_default(),
                             tb.hover_url.as_ref().map(|u| u.as_str()),
                             tb.permission.is_some(),
+                            tb.locating,
                             tb.progress,
                             tb.zoom,
                             tb.load_start.elapsed(),
@@ -1649,6 +1664,18 @@ impl Runner {
                 }
                 #[cfg(feature = "pruebas")]
                 "camaras" => app.s.procs.simulate_cameras(num(0) as u32),
+                // `anillos_seguir`: guarda otra vista de lo que se esta captando.
+                #[cfg(feature = "pruebas")]
+                "anillos_seguir" => app.s.procs.watch_capture_rings(),
+                // `anillos <archivo>`: anota las tramas escritas en cada anillo guardado, y si la
+                // pestana activa lleva indicador.
+                #[cfg(feature = "pruebas")]
+                "anillos" => {
+                    let written: Vec<String> = app.s.procs.watched_capture_rings().iter().map(u64::to_string).collect();
+                    let shown = app.windows[w].tab().recording.is_some();
+                    let line = format!("{} {}", if shown { "indicador" } else { "nada" }, written.join(" "));
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(self.path(rest)).and_then(|mut f| writeln!(f, "{line}"));
+                }
                 // `sitios_decididos <archivo>`: anota de cuantos sitios guarda algo el motor.
                 #[cfg(feature = "pruebas")]
                 "sitios_decididos" => {
@@ -1673,6 +1700,12 @@ impl Runner {
                     let _ = app.s.normal.client.flush();
                 }
                 "salida" => self.leave.0 = rest != "cancelar",
+                // La respuesta del proximo selector de archivos: rutas separadas por `|`
+                // (relativas a la carpeta del guion); sin ninguna, se cancela.
+                "elegir" => {
+                    let paths = rest.split('|').map(str::trim).filter(|p| !p.is_empty()).map(|p| self.path(p)).collect();
+                    app.s.test_files.push_back(paths);
+                }
                 "esperar_salida" => {
                     let secs = args.get(1).and_then(|a| a.parse::<u64>().ok()).unwrap_or(180).clamp(1, 600);
                     self.wait_leave = Some((num(0) as u32, now + Duration::from_secs(secs)));
@@ -1741,7 +1774,7 @@ fn simulate(app: &mut App, w: usize, what: &str) {
         win.tab_mut().dialog = Some(dialog.without_script(app.s.procs.page_doc(page)));
         win.focus = crate::app::window::Focus::Dialog;
     } else if what == "permiso" {
-        win.tab_mut().permission = Some(crate::app::tab::PermissionPrompt { page, request: 1, kind: PermissionKind::Geolocation, origin });
+        win.tab_mut().permission = Some(crate::app::tab::PermissionPrompt { page, request: 1, kind: PermissionKind::Geolocation, origin, capture: None });
     } else if what == "bloqueo" {
         win.tab_mut().hung = true;
     }

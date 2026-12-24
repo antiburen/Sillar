@@ -324,9 +324,8 @@ pub(crate) fn queue_toggle(cx: &Cx, rt: &mut Runtime, el: NodeId, old: &str, new
         Box::new(move |cx, rt| {
             let w = r.get(rt);
             let Some(n) = cx.node_of(rt, w) else { return Ok(()) };
-            let (ev, d) = events::new_event(cx, rt, "ToggleEvent", "toggle", false, false)?;
+            let (ev, d) = events::new_trusted_event(cx, rt, "ToggleEvent", "toggle", false, false)?;
             events::with_event(cx, d, |e| {
-                e.trusted = true;
                 e.set_str("oldState", Some(old.as_str().into()));
                 e.set_str("newState", Some(new.as_str().into()));
             });
@@ -648,9 +647,8 @@ pub(crate) fn deliver_event_ports(
     ports: &[Value],
 ) -> Res<()> {
     let t = events::target_of(cx, rt, target)?;
-    let (ev, d) = events::new_event(cx, rt, "MessageEvent", ty, false, false)?;
+    let (ev, d) = events::new_trusted_event(cx, rt, "MessageEvent", ty, false, false)?;
     events::with_event(cx, d, |e| {
-        e.trusted = true;
         e.set_str("origin", Some(origin.into()));
         e.set_str("lastEventId", Some("".into()));
     });
@@ -802,7 +800,7 @@ fn window_post_message(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 /// `postMessage` que sale por el integrador de la ventana `from` hacia `target`.
 fn relay(from: &Cx, rt: &mut Runtime, target: crate::host::WindowRef, origin: &str, message: Value, transfer: Value) -> HostResult {
     let items = crate::worker::serialize(from, rt, message, transfer)?;
-    let (data, ports) = match crate::worker::export(from, 0, &items, MAX_WINDOW_MESSAGE) {
+    let (data, ports) = match crate::worker::export(from, 0, items, MAX_WINDOW_MESSAGE) {
         Ok(x) => x,
         Err(why) => return Err(dom_err(from, rt, "DataCloneError", why)),
     };

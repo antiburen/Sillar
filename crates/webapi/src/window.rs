@@ -659,13 +659,11 @@ impl Window {
             let doc = cx.doc().root();
             let dv = cx.wrap(rt, doc)?;
             // `load` se despacha en la ventana con el documento como objetivo.
-            let (ev, d) = crate::events::new_event(cx, rt, "Event", "load", false, false)?;
-            crate::events::with_event(cx, d, |e| e.trusted = true);
+            let (ev, d) = crate::events::new_trusted_event(cx, rt, "Event", "load", false, false)?;
             crate::events::set_event_target(cx, rt, ev, dv);
             crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d)?;
             crate::extras::on_load(cx, rt)?;
-            let (ev, d) = crate::events::new_event(cx, rt, "PageTransitionEvent", "pageshow", false, false)?;
-            crate::events::with_event(cx, d, |e| e.trusted = true);
+            let (ev, d) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", "pageshow", false, false)?;
             crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d)?;
             Ok::<(), Value>(())
         });
@@ -886,6 +884,8 @@ impl Window {
             || crate::canvas::has_fresh_frames(&self.cx)
             || crate::scripts::has_compiled(&self.cx)
             || crate::subtle::ready(&self.cx)
+            || rsm_webapi_audio::ready(&self.cx)
+            || crate::blank::descendants(&self.cx).iter().any(|c| rsm_webapi_audio::ready(&c.cx))
             || waits.is_some_and(|d| d.is_zero())
         {
             return Some(0.0);
@@ -910,6 +910,13 @@ impl Window {
         let pumped =
             crate::worker::pump(&self.cx) | crate::canvas::has_fresh_frames(&self.cx) | crate::scripts::pump_compiled(&self.cx) | crate::subtle::pump(&self.cx);
         crate::canvas::poll_placeholders(&self.cx);
+        // Los bloques que el hilo de audio dejo para un `ScriptProcessor`.
+        if let Some(rt) = self.rt.0.as_deref_mut() {
+            rsm_webapi_audio::pump(&self.cx, rt);
+            for c in crate::blank::descendants(&self.cx) {
+                rsm_webapi_audio::pump(&c.cx, rt);
+            }
+        }
         // Un script escrito grande llega compilado desde otro hilo.
         if pumped && crate::scripts::blocking_ready(&self.cx) {
             self.run(|cx, rt| {
@@ -1066,8 +1073,7 @@ impl Window {
         let wants = self
             .run(|cx, rt| {
                 let g = rt.global_object();
-                let (ev, d) = crate::events::new_event(cx, rt, "BeforeUnloadEvent", "beforeunload", false, true).ok()?;
-                crate::events::with_event(cx, d, |e| e.trusted = true);
+                let (ev, d) = crate::events::new_trusted_event(cx, rt, "BeforeUnloadEvent", "beforeunload", false, true).ok()?;
                 let ok = crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d).ok()?;
                 let rv = crate::events::with_event(cx, d, |e| e.str("returnValue")).flatten();
                 Some(!ok || rv.is_some_and(|s| !s.is_empty()))
@@ -1103,9 +1109,8 @@ impl Window {
         self.run(move |cx, rt| {
             let g = rt.global_object();
             let ty = if show { "pageshow" } else { "pagehide" };
-            if let Ok((ev, d)) = crate::events::new_event(cx, rt, "PageTransitionEvent", ty, false, false) {
+            if let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", ty, false, false) {
                 crate::events::with_event(cx, d, |e| {
-                    e.trusted = true;
                     e.set_num("persisted", if persisted { 1.0 } else { 0.0 });
                 });
                 let _ = crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d);
@@ -1120,7 +1125,8 @@ impl Window {
         let areas = rsm_webapi_cache::busy(&self.cx)
             || rsm_webapi_coord::busy(&self.cx)
             || rsm_webapi_audio::running(&self.cx)
-            || rsm_webapi_credentials::busy(&self.cx);
+            || rsm_webapi_credentials::busy(&self.cx)
+            || rsm_webapi_devices::busy(&self.cx);
         // Con el runtime compartido, el documento no se puede congelar aparte.
         let shared_worker = crate::worker::shared_connected(&self.cx);
         unload || self.is_shared() || self.worker_threads() > 0 || self.cx.idb.busy.get() || shared_worker || areas
@@ -1134,9 +1140,8 @@ impl Window {
         self.cx.page.borrow_mut().leaving = Some("unload");
         self.run(move |cx, rt| {
             let g = rt.global_object();
-            if pagehide && let Ok((ev, d)) = crate::events::new_event(cx, rt, "PageTransitionEvent", "pagehide", false, false) {
+            if pagehide && let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", "pagehide", false, false) {
                 crate::events::with_event(cx, d, |e| {
-                    e.trusted = true;
                     e.set_num("persisted", 0.0);
                 });
                 let _ = crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d);
@@ -1355,6 +1360,10 @@ impl Window {
             crate::worker::coord_to_worker(&self.cx, ctx, ev);
         }
     }
+    /// Respuesta o novedad de un dispositivo del equipo (ver [`Host::device_send`]).
+    pub fn device_event(&mut self, ev: crate::devices::DeviceEvent) {
+        rsm_webapi_devices::receive(&self.cx, ev);
+    }
     /// Respuesta a una peticion de claves de acceso (ver [`Host::credentials_send`]).
     pub fn credentials_event(&mut self, ev: crate::credentials::CredentialsEvent) {
         rsm_webapi_credentials::receive(&self.cx, ev);
@@ -1422,6 +1431,20 @@ impl Window {
     pub fn fullscreen_reply(&mut self, id: u32, on: bool) {
         self.run(move |cx, rt| {
             let _ = rsm_webapi_fullscreen::reply(cx, rt, id, on);
+        });
+    }
+
+    /// Lo elegido en el selector que pidio [`crate::Host::file_choose`] con `request`, por lotes
+    /// (`more`: vienen mas); `None` si se cerro sin elegir.
+    pub fn files_chosen(&mut self, request: u32, files: Option<Vec<rsm_webapi_host::files::ChosenFile>>, more: bool) {
+        self.run(move |cx, _| rsm_webapi_files::chosen(cx, request, files, more));
+    }
+
+    /// El trozo de archivo que pidio [`crate::Host::file_read`] con `request`; `None`: no se
+    /// pudo leer.
+    pub fn file_data(&mut self, request: u32, data: Option<Vec<u8>>) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_core::files::data(cx, rt, request, data);
         });
     }
 
@@ -1609,6 +1632,25 @@ impl Window {
             let _ = crate::focus::set_focus(cx, rt, node, true);
         });
     }
+    /// El elemento con foco cambia sin avisos: el foco paso a un marco (su elemento) o volvio de el.
+    pub fn set_focus_silently(&mut self, node: Option<NodeId>) {
+        self.run(move |cx, _| {
+            cx.page.borrow_mut().focused = node;
+            cx.with_host(|h, d| h.focus_changed(d, node));
+        });
+    }
+    /// `focus` o `blur` de la ventana: el documento gana o pierde el foco.
+    pub fn window_focus_event(&mut self, on: bool) {
+        self.run(move |cx, rt| {
+            let _ = crate::focus::window_focus_event(cx, rt, on);
+        });
+    }
+    /// La ventana del sistema se va o vuelve estando el foco en este documento.
+    pub fn window_switched(&mut self, on: bool) {
+        self.run(move |cx, rt| {
+            let _ = crate::focus::window_switched(cx, rt, on);
+        });
+    }
     /// Valor escrito por el usuario en un control. El integrador despacha
     /// despues `input` (y `change` al confirmar) con [`Window::dispatch_event`].
     pub fn set_control_value(&mut self, node: NodeId, value: &str) {
@@ -1781,11 +1823,16 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     hide_unsupported,
     crypto_register: crate::subtle::register,
     plugins_register: crate::plugins::register,
+    files_register: rsm_webapi_files::register,
+    files_input: rsm_webapi_files::input_members,
+    files_choose: rsm_webapi_files::choose,
     wasm_register: crate::wasm::register,
     uadata_register: crate::uadata::register,
     permissions_register: crate::permissions::register,
     credentials_register: rsm_webapi_credentials::register,
     capture_register: rsm_webapi_capture::register,
+    stream_audio: rsm_webapi_capture::audio_of,
+    stream_from_audio: rsm_webapi_capture::from_audio,
     trusted_register: crate::trusted::register,
     trusted_value: crate::trusted::value,
     trusted_types: crate::trusted::trusted_types,
@@ -1800,7 +1847,8 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         rsm_webapi_streams::install_late(cx, rt)?;
         crate::idb::install(cx, rt)?;
         rsm_webapi_coord::install(cx, rt)?;
-        rsm_webapi_tasks::install(cx, rt)
+        rsm_webapi_tasks::install(cx, rt)?;
+        rsm_webapi_devices::install(cx, rt)
     },
     cache_install: rsm_webapi_cache::install,
     cache_relay: rsm_webapi_cache::relay_up,

@@ -166,7 +166,7 @@ agentes (otra ventana de otro proceso, IndexedDB, `history.pushState`) dan `Data
 (`structuredClone`, `postMessage`, `MessageChannel`, `BroadcastChannel`, el historial, IndexedDB y entre una ventana y los
 documentos en blanco de sus marcos, puertos incluidos) se clonan `Blob` y `File` (sin copiar sus bytes dentro del proceso),
 `ImageData`, `ImageBitmap`, `CryptoKey`, `DOMRect`, `DOMPoint` y `DOMMatrix` (y sus versiones de solo lectura),
-`DOMException` y los errores con su `cause`; `DOMQuad`, `FileList` e `input.files` no existen; `Atomics.wait` solo en los
+`DOMException` y los errores con su `cause` (un `FileList` tambien); `DOMQuad` no existe; `Atomics.wait` solo en los
 workers; errores sin capturar llegan al `Worker` como `ErrorEvent`; `terminate()` corta también un bucle infinito o
 una espera de red (y aborta sus peticiones); CSP `worker-src` (con `child-src`, `script-src` y `default-src` de respaldo).
 Límites por página: 64 workers vivos, 64 MiB de heap cada uno y 768 MiB entre todos, contados según se usan: su montón
@@ -487,6 +487,21 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   líneas ni conoce el orden visual de `thead` y `tfoot`.
 - Límites: 2 millones de nodos por ventana y 4 096 niveles de profundidad al insertar desde scripts.
 
+## Archivos del equipo (`<input type=file>`)
+
+- El selector solo se abre con una pulsacion reciente (que se gasta), en la pestana a la vista y de uno en uno; el
+  titulo dice que sitio pide. `accept`, `multiple`, `webkitdirectory` (con pregunta antes de dar la carpeta),
+  `showPicker()`, eventos `input`/`change`/`cancel`, `input.files` (tambien asignable), `FileList`,
+  `webkitRelativePath`, `required`, `FormData` y el nombre o el numero de archivos en el campo. `DataTransfer.files`
+  es un `FileList` que se puede poner en un campo.
+- La pagina no conoce rutas: de cada archivo tiene un permiso del navegador, ligado a su documento. Lee por trozos
+  sin bloquear (`text`, `arrayBuffer`, `stream`, `FileReader`); esperan `FileReaderSync`, el XHR sincrono, resolver
+  un `blob:`, `createImageBitmap`, `WebSocket.send` y clonar a otro proceso o a IndexedDB. Un archivo que cambio
+  despues de elegirlo da `NotReadableError` y no se envia.
+- Al enviar, el cuerpo lo arma el navegador en memoria, con tope de 512 MiB; falta enviarlo leyendo del disco.
+- Faltan: arrastrar desde el Explorador, el selector sin JavaScript, y las API de abrir y guardar
+  (`showOpenFilePicker` y compania), `navigator.share` y `window.print`.
+
 ## Cámara y micrófono
 
 `navigator.mediaDevices` (`rsm-webapi-capture`) con `enumerateDevices()` y `devicechange`, `MediaDeviceInfo` e
@@ -496,10 +511,18 @@ ubicación, notificaciones y portapapeles con el estado de ahora y `change`. La 
 captura (`rsm-captureproc`), sin que el navegador la espere y de una en una; si el proceso muere o no contesta, la
 respuesta es una lista vacía.
 
-Todavía no: `getUserMedia`, `getSupportedConstraints`, `getDisplayMedia` (compartir pantalla no está aprobado) ni
-flujos. Fuera del modo de prueba no se ofrece `navigator.mediaDevices`: la enumeración del sistema
+`getUserMedia({audio})`, `getSupportedConstraints`, `MediaStream`, `MediaStreamTrack` y `OverconstrainedError`, por
+ahora **solo en el modo de prueba** (micrófono de mentira). Orden fijo: permiso, indicador a la vista (punto rojo en la
+pestaña y botón en la barra, con «Dejar de usar el micrófono» y «Bloquear en este sitio») y solo entonces el
+dispositivo; si el indicador no se puede pintar (ventana minimizada o a pantalla completa) no se abre. Lo contestado a
+la pregunta vale para ese documento y no se guarda; solo «Bloquear» desde el indicador se recuerda. De las
+restricciones solo se aplica `deviceId`.
+
+Todavía no: vídeo, `getDisplayMedia` (compartir pantalla no está aprobado), las demás restricciones de audio (no hay
+cancelación de eco, supresión de ruido ni ganancia automática, y `getSettings` lo dice), Web Audio
+(`createMediaStreamSource`), `MediaRecorder` ni reproducir un flujo en `<audio>`. Fuera del modo de prueba no se ofrece `navigator.mediaDevices`: la enumeración del sistema
 (`rsm_sys::capture`, desde el proceso de captura) está escrita y falta comprobar, con el usuario delante, que su
 AppContainer la permita. Por comprobar ahí: nombres
 y entradas `default`/`communications` de Chrome en Windows, agrupación (`groupId`) de micrófono y cámara de un mismo
-aparato y el aviso de cambios. Con permiso, `getCapabilities()` solo dice `deviceId` y `groupId` (Chrome da además los
+aparato y el aviso de cambios. Capturar de un micrófono real no está escrito. Con permiso, `getCapabilities()` solo dice `deviceId` y `groupId` (Chrome da además los
 márgenes de audio y vídeo).

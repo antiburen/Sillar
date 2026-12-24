@@ -260,7 +260,7 @@ impl Doc {
         } else {
             let m = self.view.layout.scroll_metrics(n);
             self.view.stop_glide(n);
-            self.view.scroll_to(doc, n, m.left + dx, m.top + dy);
+            self.view.scroll_gesture |= self.view.scroll_to(doc, n, m.left + dx, m.top + dy);
             // Un gesto preciso (panel tactil) se ajusta al parar.
             if self.view.layout.snaps(n) {
                 let from = self.input.snap_after.filter(|s| s.1 == n).map_or((m.left, m.top), |s| s.2);
@@ -317,7 +317,7 @@ impl Doc {
         }
     }
 
-    fn focus(&mut self, n: Option<NodeId>, keyboard: bool) {
+    pub(crate) fn focus(&mut self, n: Option<NodeId>, keyboard: bool) {
         let old = self.view.ui.focus;
         if old != n {
             self.view.popup = None;
@@ -536,7 +536,7 @@ impl Doc {
                 }
             }
             InputEvent::Focus(on) => {
-                self.view.ui.window_focus = *on;
+                self.window_switched(*on);
                 self.show_caret();
                 if !on {
                     self.view.popup = None;
@@ -874,6 +874,11 @@ impl Doc {
         self.input.drag = if clicks > 1 { Drag::None } else { Drag::Select };
     }
 
+    /// Se esta tirando del pulgar de una barra.
+    pub(crate) fn dragging_bar(&self) -> bool {
+        matches!(self.input.drag, Drag::Bar(..))
+    }
+
     fn drag(&mut self, x: f32, y: f32) {
         if let Drag::Frameset(g) = &self.input.drag {
             let g = g.clone();
@@ -1176,6 +1181,7 @@ impl Doc {
                 url: url.into_string(),
                 method: "GET",
                 body: None,
+                files: Vec::new(),
                 content_type: None,
                 disposition,
                 user_gesture: true,
@@ -1274,6 +1280,7 @@ impl Doc {
             url: s.url,
             method: s.method,
             body: s.body,
+            files: Vec::new(),
             content_type: s.content_type,
             disposition: if blank { Disposition::ForegroundTab } else { Disposition::CurrentTab },
             user_gesture: true,
@@ -1380,7 +1387,7 @@ impl Doc {
                 std::mem::replace(&mut c.scroll.1, to) != to
             });
             if moved {
-                self.view.box_scrolled(n);
+                self.view.box_scrolled(doc, n);
                 return true;
             }
         }
@@ -1801,7 +1808,7 @@ impl Doc {
                 std::mem::replace(&mut c.scroll, to) != to
             });
             if moved {
-                self.view.box_scrolled(n);
+                self.view.box_scrolled(doc, n);
             }
         }
         self.show_caret();

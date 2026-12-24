@@ -166,7 +166,7 @@ impl TransformOp {
         })
     }
 
-    fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
+    pub(crate) fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         let (name, mut f) = p.any_function()?;
         let f = &mut f;
         let name = lower(name);
@@ -260,7 +260,7 @@ impl TransformOp {
         }
     }
 
-    fn write(&self, out: &mut String) {
+    pub(crate) fn write(&self, out: &mut String) {
         let list = |name: &str, v: &[f32], unit: &str, out: &mut String| {
             out.push_str(name);
             for (i, x) in v.iter().enumerate() {
@@ -671,7 +671,7 @@ impl ShapeRadius {
             None => parse_lp(p, cx, Range::NonNegative).map(Self::Length),
         }
     }
-    fn write(&self, out: &mut String) {
+    pub(crate) fn write(&self, out: &mut String) {
         match self {
             Self::Extent(e) => out.push_str(e.as_str()),
             Self::Length(l) => l.write(out),
@@ -724,9 +724,60 @@ fn non_negative(l: LengthPercentage) -> LengthPercentage {
 }
 
 impl BasicShape {
+    /// Lo que va dentro de `inset()`, `circle()`, `ellipse()` o `polygon()`, y si la forma dice
+    /// donde esta (`circle()` y `ellipse()` sin `at` no).
+    pub(crate) fn parse_function(name: &str, f: &mut Parser, cx: &Ctx) -> Option<(Self, bool)> {
+        let lp = |f: &mut Parser| parse_lp(f, cx, Range::All);
+        let mut positioned = !matches!(name, "circle" | "ellipse");
+        let mut at = |f: &mut Parser| {
+            if f.keyword("at") {
+                positioned = true;
+                Point::parse(f, cx)
+            } else {
+                Some(Point::CENTER)
+            }
+        };
+        let closest = ShapeRadius::Extent(Extent::ClosestSide);
+        let shape = match name {
+            "inset" => {
+                let mut v = vec![lp(f)?];
+                while v.len() < 4
+                    && let Some(l) = lp(f)
+                {
+                    v.push(l);
+                }
+                let right = v.get(1).unwrap_or(&v[0]).clone();
+                let sides = [v[0].clone(), right.clone(), v.get(2).unwrap_or(&v[0]).clone(), v.get(3).cloned().unwrap_or(right)];
+                let radii = if f.keyword("round") { Some(parse_radii(f, cx)?.into()) } else { None };
+                BasicShape::Inset { sides, radii }
+            }
+            "circle" => {
+                let radius = ShapeRadius::parse(f, cx).unwrap_or(closest);
+                BasicShape::Circle { radius, at: at(f)? }
+            }
+            "ellipse" => {
+                let (x, y) = match ShapeRadius::parse(f, cx) {
+                    Some(x) => (x, ShapeRadius::parse(f, cx)?),
+                    None => (closest.clone(), closest),
+                };
+                BasicShape::Ellipse { x, y, at: at(f)? }
+            }
+            "polygon" => {
+                let evenodd = f.keyword("evenodd");
+                if (evenodd || f.keyword("nonzero")) && !f.comma() {
+                    return None;
+                }
+                let points = f.comma_list(|f| Some((lp(f)?, lp(f)?)))?;
+                BasicShape::Polygon { evenodd, points }
+            }
+            _ => return None,
+        };
+        Some((shape, positioned))
+    }
+
     /// Las dos formas pieza a pieza: solo si son de la misma funcion y, en `polygon()`, con la
     /// misma regla y los mismos puntos.
-    fn combine(&self, o: &Self, f: Lengths) -> Option<Self> {
+    pub(crate) fn combine(&self, o: &Self, f: Lengths) -> Option<Self> {
         let point = |a: &Point, b: &Point| Some(Point { x: f(&a.x, &b.x)?, y: f(&a.y, &b.y)? });
         Some(match (self, o) {
             (Self::Inset { sides: a, radii: p }, Self::Inset { sides: b, radii: q }) => {
@@ -734,11 +785,18 @@ impl BasicShape {
                 let radii = if p.is_none() && q.is_none() {
                     None
                 } else {
-                    let zero = [Pair::ZERO, Pair::ZERO, Pair::ZERO, Pair::ZERO];
-                    let (p, q) = (p.as_deref().unwrap_or(&zero), q.as_deref().unwrap_or(&zero));
-                    let mut out = zero.clone();
-                    for i in 0..4 {
-                        out[i] = Pair { x: non_negative(f(&p[i].x, &q[i].x)?), y: non_negative(f(&p[i].y, &q[i].y)?) };
+                    // La esquina que falta es cero en las unidades de la otra (`round 0%`).
+                    let zero = |l: &LengthPercentage| match l {
+                        LengthPercentage::Percent(_) => LengthPercentage::Percent(0.0),
+                        _ => LengthPercentage::ZERO,
+                    };
+                    let flat = |c: &Pair| Pair { x: zero(&c.x), y: zero(&c.y) };
+                    let mut out = [Pair::ZERO, Pair::ZERO, Pair::ZERO, Pair::ZERO];
+                    for (i, out) in out.iter_mut().enumerate() {
+                        let (a, b) = (p.as_deref().map(|r| &r[i]), q.as_deref().map(|r| &r[i]));
+                        let a = a.cloned().or_else(|| b.map(flat))?;
+                        let b = b.cloned().unwrap_or_else(|| flat(&a));
+                        *out = Pair { x: non_negative(f(&a.x, &b.x)?), y: non_negative(f(&a.y, &b.y)?) };
                     }
                     Some(Box::new(out))
                 };
@@ -831,45 +889,7 @@ impl CssValue for ClipPath {
         let before = geometry(p);
         let (name, mut f) = p.any_function()?;
         let f = &mut f;
-        let lp = |f: &mut Parser| parse_lp(f, cx, Range::All);
-        let at = |f: &mut Parser| {
-            if f.keyword("at") { Point::parse(f, cx) } else { Some(Point::CENTER) }
-        };
-        let closest = ShapeRadius::Extent(Extent::ClosestSide);
-        let shape = match &*lower(name) {
-            "inset" => {
-                let mut v = vec![lp(f)?];
-                while v.len() < 4
-                    && let Some(l) = lp(f)
-                {
-                    v.push(l);
-                }
-                let right = v.get(1).unwrap_or(&v[0]).clone();
-                let sides = [v[0].clone(), right.clone(), v.get(2).unwrap_or(&v[0]).clone(), v.get(3).cloned().unwrap_or(right)];
-                let radii = if f.keyword("round") { Some(parse_radii(f, cx)?.into()) } else { None };
-                BasicShape::Inset { sides, radii }
-            }
-            "circle" => {
-                let radius = ShapeRadius::parse(f, cx).unwrap_or(closest);
-                BasicShape::Circle { radius, at: at(f)? }
-            }
-            "ellipse" => {
-                let (x, y) = match ShapeRadius::parse(f, cx) {
-                    Some(x) => (x, ShapeRadius::parse(f, cx)?),
-                    None => (closest.clone(), closest),
-                };
-                BasicShape::Ellipse { x, y, at: at(f)? }
-            }
-            "polygon" => {
-                let evenodd = f.keyword("evenodd");
-                if (evenodd || f.keyword("nonzero")) && !f.comma() {
-                    return None;
-                }
-                let points = f.comma_list(|f| Some((lp(f)?, lp(f)?)))?;
-                BasicShape::Polygon { evenodd, points }
-            }
-            _ => return None,
-        };
+        let (shape, _) = BasicShape::parse_function(&lower(name), f, cx)?;
         f.finish()?;
         let reference = before.or_else(|| geometry(p)).unwrap_or(BgBox::BorderBox);
         Some(Self::Shape(shape.into(), reference))
@@ -887,7 +907,8 @@ impl CssValue for ClipPath {
                     out.push_str(if i > 0 { " " } else { "" });
                     s.write(out);
                 }
-                if let Some(r) = radii {
+                // Como Chrome: se omite con todo en `0px`, no en `0%`.
+                if let Some(r) = radii.as_deref().filter(|r| r.iter().any(|p| *p != Pair::ZERO)) {
                     out.push_str(" round ");
                     write_radii(r, out);
                 }
@@ -993,17 +1014,18 @@ impl Easing {
                     };
                     return 1.0 + slope * (t - 1.0);
                 }
-                let bez = |a: f32, b: f32, s: f32| {
+                let bez = |a: f32, b: f32, s: f64| {
                     let u = 1.0 - s;
-                    3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+                    3.0 * u * u * s * f64::from(a) + 3.0 * u * s * s * f64::from(b) + s * s * s
                 };
-                // x(s) es monotona: basta una biseccion.
-                let (mut lo, mut hi) = (0.0f32, 1.0f32);
-                for _ in 0..24 {
+                // x(s) es monotona: basta una biseccion. En doble precision, como Chrome: con
+                // un error de redondeo, varias vueltas enteras ya no dan una matriz plana.
+                let (mut lo, mut hi) = (0.0f64, 1.0f64);
+                for _ in 0..40 {
                     let mid = (lo + hi) / 2.0;
-                    if bez(*x1, *x2, mid) < t { lo = mid } else { hi = mid }
+                    if bez(*x1, *x2, mid) < f64::from(t) { lo = mid } else { hi = mid }
                 }
-                bez(*y1, *y2, (lo + hi) / 2.0)
+                bez(*y1, *y2, (lo + hi) / 2.0) as f32
             }
             Self::Steps(n, pos) => {
                 let n = (*n).max(1) as f32;

@@ -11,9 +11,9 @@
 use rsm_engine::Commit;
 use rsm_engine::host::{Clipboard, ClipboardOutcome};
 use rsm_protocol::{
-    CacheMode, ColorScheme, ConsoleLevel, ContextMenuInfo, Credentials, Cursor, Destination, Disposition, DocumentId, EditCommand, FetchPriority, InputEvent,
-    LoadState, MediaCommand, MediaCors, MediaEvent, MediaMenuAction, NetErrorCode, PageId, PermissionKind, PlayerId, Rect, RedirectMode, ReferrerPolicy,
-    RequestId, RequestMode, ResponseHead, StopFindAction, StorageOp, StorageResult,
+    CacheMode, ColorScheme, ConsoleLevel, ContextMenuInfo, Credentials, Cursor, Destination, Disposition, DocumentId, EditCommand, FetchPriority, FocusAt,
+    InputEvent, LoadState, MediaCommand, MediaCors, MediaEvent, MediaMenuAction, NetErrorCode, PageId, PermissionKind, PlayerId, Rect, RedirectMode,
+    ReferrerPolicy, RequestId, RequestMode, ResponseHead, StopFindAction, StorageOp, StorageResult,
 };
 use rsm_sys::ipc::Channel;
 use rsm_text::FontDb;
@@ -113,6 +113,8 @@ pub struct FetchRequest {
     pub priority: FetchPriority,
     /// Se avisara de lo enviado del cuerpo (ver `ToBrowser::Fetch`).
     pub progress: bool,
+    /// Archivos elegidos que van dentro de `body` (ver `ToBrowser::Fetch`).
+    pub files: Vec<rsm_protocol::FileSpan>,
 }
 
 impl FetchRequest {
@@ -122,6 +124,7 @@ impl FetchRequest {
             method: "GET".into(),
             headers: Vec::new(),
             body: None,
+            files: Vec::new(),
             destination,
             mode: RequestMode::NoCors,
             credentials: Credentials::SameOrigin,
@@ -154,6 +157,8 @@ pub struct NavigationRequest {
     /// Ver `ToBrowser::NavigateFrame`.
     pub opener: bool,
     pub referrer_policy: ReferrerPolicy,
+    /// Como [`FetchRequest::files`].
+    pub files: Vec<rsm_protocol::FileSpan>,
 }
 
 /// Servicios del proceso renderer para el motor. Todo es asincrono: las respuestas llegan
@@ -289,6 +294,10 @@ pub trait EngineHost {
     fn coord(&mut self, ctx: u32, m: CoordMsg) {
         let _ = (ctx, m);
     }
+    /// Lo que el documento pide a un dispositivo del equipo.
+    fn device(&mut self, op: rsm_webapi::devices::DeviceOp) {
+        let _ = op;
+    }
     /// Peticion de claves de acceso del documento.
     fn credentials(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
         let _ = op;
@@ -388,6 +397,10 @@ pub trait PageEngine {
     fn load_document(&mut self, host: &mut dyn EngineHost, doc: DocumentId, response: &ResponseHead, secure_context: bool);
     /// Recoge la basura del heap de sus scripts.
     fn collect_garbage(&mut self) {}
+    /// Bytes en uso de ese heap (ver [`rsm_engine::Page::script_heap_bytes`]).
+    fn script_heap_bytes(&mut self) -> usize {
+        0
+    }
     fn document_data(&mut self, host: &mut dyn EngineHost, data: &[u8]);
     fn document_end(&mut self, host: &mut dyn EngineHost, error: Option<NetErrorCode>);
     fn fetch_response(&mut self, host: &mut dyn EngineHost, id: RequestId, head: &ResponseHead) {}
@@ -437,6 +450,10 @@ pub trait PageEngine {
     /// navegador.
     fn fullscreen_reply(&mut self, host: &mut dyn EngineHost, id: u32, on: bool) {}
     fn pointer_lock_reply(&mut self, host: &mut dyn EngineHost, id: u32, result: u8) {}
+    /// Lo elegido en el selector `request`, por lotes (`None`: se cerro sin elegir).
+    fn files_chosen(&mut self, host: &mut dyn EngineHost, request: u32, files: Option<Vec<rsm_protocol::FileInfo>>, more: bool) {}
+    /// El trozo de archivo de la lectura `request`.
+    fn file_data(&mut self, host: &mut dyn EngineHost, request: u32, data: Option<Vec<u8>>) {}
     fn media_menu(&mut self, host: &mut dyn EngineHost, action: MediaMenuAction) {}
     /// Lo pulsado en los controles de multimedia del sistema.
     fn media_button(&mut self, host: &mut dyn EngineHost, button: rsm_protocol::MediaButton, position_ms: u64) {}
@@ -499,6 +516,8 @@ pub trait PageEngine {
     fn start_service_worker(&mut self, host: &mut dyn EngineHost, url: &str, module: bool, start: &[u8]) {}
     /// Novedad de `BroadcastChannel` o Web Locks para el documento (`ctx` 0) o uno de sus workers.
     fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: rsm_webapi::CoordEvent) {}
+    /// Respuesta o novedad de un dispositivo que pidio el documento.
+    fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {}
     /// Respuesta a una peticion de claves de acceso del documento.
     fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::credentials::CredentialsEvent) {}
     /// Lista de dispositivos pedida, o `devicechange`.
@@ -507,6 +526,9 @@ pub trait PageEngine {
     fn permission_states(&mut self, host: &mut dyn EngineHost, permissions: u32) {}
     /// Quien contiene a este marco dejo de mostrarlo, o volvio a hacerlo.
     fn set_rendered(&mut self, host: &mut dyn EngineHost, rendered: bool) {}
+    /// Donde esta el foco de la pestana respecto al documento `doc`. Puede llegar antes que su
+    /// `load_document`.
+    fn set_frame_focus(&mut self, host: &mut dyn EngineHost, doc: DocumentId, at: &FocusAt) {}
     /// Llega antes del `load_document` del documento `ctx.doc`.
     fn script_context(&mut self, host: &mut dyn EngineHost, ctx: ScriptContext) {}
     /// Fin y tamanos del cuerpo del documento (antes de `document_end`).

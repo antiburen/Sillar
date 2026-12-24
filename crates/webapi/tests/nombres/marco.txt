@@ -122,6 +122,7 @@
 0:Window.EventTarget w-c function
 0:Window.External w-c function
 0:Window.File w-c function
+0:Window.FileList w-c function
 0:Window.FileReader w-c function
 0:Window.FinalizationRegistry w-c function
 0:Window.Float16Array w-c function
@@ -605,6 +606,8 @@
 0:Window.onerror -ec getset
 0:Window.onfocus -ec getset
 0:Window.onformdata -ec getset
+0:Window.ongamepadconnected -ec getset
+0:Window.ongamepaddisconnected -ec getset
 0:Window.ongotpointercapture -ec getset
 0:Window.onhashchange -ec getset
 0:Window.oninput -ec getset

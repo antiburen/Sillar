@@ -67,16 +67,44 @@ pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) 
 }
 fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, related: Option<NodeId>, trusted: bool) -> Res<()> {
     let w = cx.wrap(rt, n)?;
-    let (ev, d) = events::new_event(cx, rt, "FocusEvent", ty, bubbles, false)?;
-    events::with_event(cx, d, |e| {
-        e.trusted = trusted;
-        e.composed = true
-    });
+    let (ev, d) = events::new_event_by(cx, rt, "FocusEvent", ty, bubbles, false, trusted)?;
+    events::with_event(cx, d, |e| e.composed = true);
     let r = cx.wrap_opt(rt, related)?;
     cx.slot_set(rt, ev, "relatedTarget", r)?;
     let g = rt.global_object();
     cx.slot_set(rt, ev, "view", g)?;
     events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
+    Ok(())
+}
+
+/// `focus` o `blur` de la propia ventana: su documento gana o pierde el foco.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn window_focus_event(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
+    let (ev, d) = events::new_trusted_event(cx, rt, "FocusEvent", if on { "focus" } else { "blur" }, false, false)?;
+    events::with_event(cx, d, |e| e.composed = true);
+    let g = rt.global_object();
+    cx.slot_set(rt, ev, "view", g)?;
+    events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
+    Ok(())
+}
+
+/// La ventana del sistema se va o vuelve con este documento teniendo el foco: como en Chrome,
+/// pierden el foco el elemento activo y despues la ventana, y lo recuperan al reves.
+/// `activeElement` no cambia.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn window_switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
+    if on {
+        window_focus_event(cx, rt, true)?;
+    }
+    let focused = cx.page.borrow().focused.filter(|&n| cx.doc().is_connected(n));
+    if let Some(n) = focused {
+        let (own, bubbling) = if on { ("focus", "focusin") } else { ("blur", "focusout") };
+        fire_focus(cx, rt, n, own, false, None, true)?;
+        fire_focus(cx, rt, n, bubbling, true, None, true)?;
+    }
+    if !on {
+        window_focus_event(cx, rt, false)?;
+    }
     Ok(())
 }
 
@@ -93,6 +121,7 @@ pub(crate) fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRe
     let visible = dict_get(cx, rt, call.arg(0), "focusVisible")?;
     focus_node(cx, rt, n)?;
     if cx.page.borrow().focused == Some(n) {
+        cx.host().focus_wanted(Some(n));
         cx.page.borrow_mut().focus_visible = rt.to_boolean(visible);
         if !prevent {
             cx.with_host(|h, d| h.scroll_into_view(d, n, "nearest", "nearest", crate::host::ScrollBehavior::Auto));

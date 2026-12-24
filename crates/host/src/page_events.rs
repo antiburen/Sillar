@@ -105,6 +105,25 @@ pub enum PageEvent {
         /// Banderas `sandbox` que hereda si el usuario la abre.
         sandbox: u32,
     },
+    /// La pestana `page` pide elegir archivos: se contesta con [`Processes::files_chosen`].
+    FileChooser {
+        page: PageId,
+        chooser: u32,
+        multiple: bool,
+        directory: bool,
+        /// El atributo `accept`, tal cual.
+        accept: String,
+        /// Como en [`PageEvent::Dialog`].
+        origin: String,
+        embedded: bool,
+    },
+    /// La carpeta elegida tiene `count` archivos: se contesta con [`Processes::folder_confirmed`].
+    FolderConfirm {
+        page: PageId,
+        chooser: u32,
+        count: usize,
+        origin: String,
+    },
     Dialog {
         page: PageId,
         dialog: u32,
@@ -145,6 +164,18 @@ pub enum PageEvent {
     PasskeyRequest {
         page: PageId,
         token: u64,
+    },
+    /// Un documento de la pestana `page`, del origen `origin`, pide la ubicacion: se contesta, con
+    /// el permiso guardado o preguntando, con [`Processes::location_decision`].
+    LocationRequest {
+        page: PageId,
+        token: RequestId,
+        origin: Origin,
+    },
+    /// La pestana `page` empieza o deja de usar la ubicacion.
+    LocationInUse {
+        page: PageId,
+        on: bool,
     },
     /// El documento de `origin` en el marco `frame` pide acceso a sus cookies de terceros
     /// (`requestStorageAccess`) y hay que preguntar al usuario: se responde con
@@ -238,6 +269,19 @@ pub enum PageEvent {
     Gone {
         page: PageId,
         reason: GoneReason,
+    },
+    /// Un documento pide el microfono (`getUserMedia`): preguntar y contestar con
+    /// [`Processes::capture_permission`]. `page`: la pestana; `origin`: el sitio de arriba.
+    CapturePermission {
+        page: PageId,
+        token: u64,
+        origin: Origin,
+    },
+    /// `Some`: la pestana va a capturar; ensenar que captura y decir si se ve con
+    /// [`Processes::capture_indicator`]. `None`: ya no queda nada capturando en ella.
+    CaptureIndicator {
+        page: PageId,
+        token: Option<u64>,
     },
     /// Respuesta a [`Processes::freeze`].
     Frozen {

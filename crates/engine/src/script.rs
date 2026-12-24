@@ -56,6 +56,8 @@ pub(crate) enum Outgoing {
     ServiceWorker(u32, Vec<u8>),
     /// Abrir, cerrar o enfocar una ventana: en orden con sus mensajes.
     Op(w::WindowOp),
+    /// `focus()` de un elemento, o de la ventana (`None`): en orden con sus mensajes.
+    Focus(Option<NodeId>),
 }
 
 /// Llamadas a `window.stop()` de un mismo turno que separan lo pedido; las demas no.
@@ -107,6 +109,8 @@ pub(crate) struct Queue {
     pub credentials: Vec<w::credentials::CredentialsOp>,
     /// Lo que pide `navigator.mediaDevices`.
     pub capture: Vec<w::capture::CaptureOp>,
+    /// Lo pedido a los dispositivos del equipo.
+    pub devices: Vec<w::devices::DeviceOp>,
     /// Navegaciones de otras ventanas: (destino, URL, reemplaza, con gesto).
     pub window_navs: Vec<(w::WindowRef, String, bool, bool)>,
     pub title: Option<String>,
@@ -490,6 +494,7 @@ struct Threads {
     gl: Option<std::sync::Arc<dyn host::ThreadWebGl>>,
     /// Lo que decodifica el sistema, como lo tenia la pagina al crear el primer worker.
     formats: rsm_media::mime::Formats,
+    files: Option<std::sync::Arc<dyn host::ThreadFiles>>,
 }
 
 impl w::ThreadServices for Threads {
@@ -525,6 +530,9 @@ impl w::ThreadServices for Threads {
     }
     fn mse_webm(&self, mime: &str) -> bool {
         self.formats.mse_webm(mime)
+    }
+    fn file_read_now(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
+        self.files.as_ref()?.read(file, offset, len)
     }
 }
 
@@ -714,7 +722,7 @@ impl Bridge {
                 v.glide_to(doc, n, x, y, now, Duration::from_millis(300));
             } else {
                 v.stop_glide(n);
-                v.scroll_to(doc, n, x, y);
+                v.root_scripted |= v.scroll_to(doc, n, x, y) && doc.document_element() == Some(n);
             }
         });
     }
@@ -1286,6 +1294,9 @@ impl w::Host for Bridge {
     fn post_message(&mut self, target: w::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>) {
         self.q.borrow_mut().messages.push(Outgoing::Window(target, target_origin.to_string(), data, ports));
     }
+    fn focus_wanted(&mut self, node: Option<NodeId>) {
+        self.q.borrow_mut().messages.push(Outgoing::Focus(node));
+    }
     fn window_op(&mut self, op: w::WindowOp) {
         let mut q = self.q.borrow_mut();
         if matches!(op, w::WindowOp::Open { .. }) && q.navigations_first.is_none() {
@@ -1426,6 +1437,19 @@ impl w::Host for Bridge {
     fn passkeys(&mut self) -> bool {
         self.services(false, |s| s.passkeys())
     }
+    fn devices(&mut self) -> bool {
+        self.services(false, |s| s.devices())
+    }
+    fn device_allowed(&mut self, what: w::devices::Policy) -> bool {
+        self.services(false, |s| s.device_allowed(what))
+    }
+    fn device_send(&mut self, op: w::devices::DeviceOp) {
+        let mut q = self.q.borrow_mut();
+        // La API no deja mas peticiones que estas.
+        if q.devices.len() < MAX_QUEUED {
+            q.devices.push(op);
+        }
+    }
     fn credentials_send(&mut self, op: w::credentials::CredentialsOp) {
         let mut q = self.q.borrow_mut();
         // La API no deja mas peticiones sin contestar que estas.
@@ -1435,6 +1459,9 @@ impl w::Host for Bridge {
     }
     fn capture(&mut self) -> bool {
         self.services(false, |s| s.capture())
+    }
+    fn capture_streams(&mut self) -> bool {
+        self.services(false, |s| s.capture_streams())
     }
     fn capture_send(&mut self, op: w::capture::CaptureOp) {
         let mut q = self.q.borrow_mut();
@@ -1622,13 +1649,23 @@ impl w::Host for Bridge {
     fn decode_image(&mut self, bytes: &[u8]) -> Option<w::Bitmap> {
         crate::canvas2d::decode(bytes)
     }
+    fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32> {
+        self.services(None, |s| s.file_choose(multiple, directory, accept))
+    }
+    fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32> {
+        self.services(None, |s| s.file_read(file, offset, len))
+    }
+    fn file_read_now(&mut self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
+        self.services(None, |s| s.thread_files())?.read(file, offset, len)
+    }
     fn thread_services(&mut self) -> Option<std::sync::Arc<dyn w::ThreadServices>> {
         if self.threads.is_none() {
             let crypto = self.services(None, |s| s.thread_crypto())?;
             let kit = self.kit();
             let gl = self.services(None, |s| s.thread_webgl());
             let formats = self.view(Default::default(), |v, _| v.shared.media.borrow().formats());
-            self.threads = Some(std::sync::Arc::new(Threads { crypto, waker: self.waker.clone(), kit, gl, formats }));
+            let files = self.services(None, |s| s.thread_files());
+            self.threads = Some(std::sync::Arc::new(Threads { crypto, waker: self.waker.clone(), kit, gl, formats, files }));
         }
         self.threads.clone()
     }
@@ -1949,7 +1986,7 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
                 false => T::Animation { kind: (*kind).into(), name: name.to_string(), elapsed, pseudo, animation: *id },
             }
         }
-        DomEvent::BoxScroll => T::Simple { kind: "scroll".into(), bubbles: false, cancelable: false },
+        DomEvent::BoxScroll(kind) => T::Simple { kind: (*kind).into(), bubbles: false, cancelable: false },
         DomEvent::Simple("input") => T::Input { kind: "input".into(), data: None, input_type: "insertText".into(), is_composing: false },
         DomEvent::Simple(kind) => {
             let bubbles = !matches!(*kind, "load" | "error" | "toggle");
@@ -1986,6 +2023,7 @@ pub(crate) fn fetch_request(r: &w::FetchRequest) -> host::FetchRequest {
         method: r.method.clone(),
         headers: r.headers.clone(),
         body: r.body.clone(),
+        files: r.files.clone(),
         cache: match r.cache.as_str() {
             "no-store" => C::NoStore,
             "reload" => C::Reload,

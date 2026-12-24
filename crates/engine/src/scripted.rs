@@ -45,6 +45,8 @@ const CONSOLE_RATE: f32 = 50.0;
 const TASK_SLICE: Duration = Duration::from_millis(12);
 /// Separacion minima entre fotogramas de `requestAnimationFrame`.
 const FRAME: Duration = Duration::from_millis(15);
+/// Sin mas noticias de un gesto en este tiempo, ha terminado.
+const SCROLL_SETTLE: Duration = Duration::from_millis(100);
 /// Vueltas de la cola de peticiones de los scripts en una sola llamada.
 const MAX_DRAIN_ROUNDS: usize = 32;
 
@@ -584,13 +586,19 @@ impl Doc {
     fn frame(&mut self, host: &mut dyn Host, now: Instant) {
         self.frame_at = Some(now);
         let scroll = self.view.root_scroll(self.dom.doc());
-        if scroll != self.scroll_seen {
+        // Ir y volver en la misma tarea tambien cuenta (Chrome).
+        if std::mem::take(&mut self.view.root_scripted) || scroll != self.scroll_seen {
             self.scroll_seen = scroll;
             let root = self.dom.doc().root();
             self.dispatch(root, DomEvent::Simple("scroll"));
+            self.expect_scroll_end(root);
         }
-        self.box_scrolls();
-        self.frame_scrolls();
+        self.box_scrolls(now);
+        self.frame_scrolls(now);
+        // Lo que un manejador volvio a mover, y los `scrollend` que esperan, van en el siguiente.
+        if !self.view.moved_boxes.is_empty() || !self.view.scroll_ends.is_empty() || self.view.frames.values().any(|f| f.1.frames_moved()) {
+            host.request_frame();
+        }
         let Some(s) = self.dom.script() else { return };
         let ms = s.now_ms();
         self.video_frame_callbacks(ms);
@@ -876,6 +884,7 @@ impl Doc {
                 script::Outgoing::SharedWorker(request) => host.shared_worker(*request),
                 script::Outgoing::SharedWorkerClosed(failed) => host.shared_worker_closed(failed),
                 script::Outgoing::ServiceWorker(ctx, data) => host.sw_send(ctx, data),
+                script::Outgoing::Focus(node) => self.focus_wanted(host, node),
                 script::Outgoing::Op(op) => {
                     let noreferrer = matches!(op, w::WindowOp::Open { noreferrer: true, .. });
                     host.window_op(op, if noreferrer { Some(ReferrerPolicy::NoReferrer) } else { self.policy });
@@ -897,11 +906,15 @@ impl Doc {
         for op in q.capture {
             host.capture_send(op);
         }
+        for op in q.devices {
+            host.device_send(op);
+        }
         for (target, url, replace, user_gesture) in q.window_navs {
             let req = NavigationRequest {
                 url,
                 method: "GET",
                 body: None,
+                files: Vec::new(),
                 content_type: None,
                 disposition: Disposition::CurrentTab,
                 user_gesture,
@@ -929,6 +942,7 @@ impl Doc {
         }
         if q.scrolled {
             self.view.canvas.stale = true;
+            host.request_frame();
         }
     }
 
@@ -999,6 +1013,7 @@ impl Doc {
             url: request.url,
             method,
             body: request.body,
+            files: request.files,
             content_type: request.content_type,
             disposition,
             user_gesture: request.user_gesture,
@@ -1029,24 +1044,57 @@ impl Doc {
     }
 
     /// El `scroll` de los documentos de dentro que se movieron.
-    fn frame_scrolls(&mut self) {
+    fn frame_scrolls(&mut self, now: Instant) {
         for step in self.frame_steps(crate::view::View::frames_moved) {
             self.in_frame(step, |d| {
                 if std::mem::take(&mut d.view.root_moved) {
                     let root = d.dom.doc().root();
                     d.dispatch(root, DomEvent::Simple("scroll"));
+                    d.expect_scroll_end(root);
                 }
-                d.box_scrolls();
-                d.frame_scrolls();
+                d.box_scrolls(now);
+                d.frame_scrolls(now);
             });
         }
     }
 
-    /// `scroll` de las cajas y campos de este documento que se han desplazado.
-    fn box_scrolls(&mut self) {
-        for n in std::mem::take(&mut self.view.moved_boxes) {
-            if self.dom.doc().is_connected(n) {
-                self.dispatch(n, DomEvent::BoxScroll);
+    /// El documento se desplazo: su `scrollend`, si alguien lo oye (puede haberse apuntado al
+    /// oir el `scroll`).
+    fn expect_scroll_end(&mut self, root: NodeId) {
+        if self.dom.script().is_some_and(|s| s.window.listens_to(&["scrollend"])) {
+            self.view.scroll_ends.push(self.dom.doc(), root);
+        }
+    }
+
+    /// `scroll` de las cajas y campos de este documento que se han desplazado, y `scrollend`
+    /// de lo que ya esta quieto.
+    fn box_scrolls(&mut self, now: Instant) {
+        if std::mem::take(&mut self.view.scroll_gesture) {
+            self.view.scroll_hold = Some(now + SCROLL_SETTLE);
+        }
+        let moved = self.view.moved_boxes.take();
+        if !moved.is_empty() {
+            // Sin quien los oiga no se construye ningun evento.
+            let heard = self.dom.script().is_some_and(|s| s.window.listens_to(&["scroll", "scrollend"]));
+            for n in moved {
+                let doc = self.dom.doc();
+                if doc.is_connected(n) && (heard || doc.attr(n, "onscroll").is_some() || doc.attr(n, "onscrollend").is_some()) {
+                    self.dispatch(n, DomEvent::BoxScroll("scroll"));
+                    self.view.scroll_ends.push(self.dom.doc(), n);
+                }
+            }
+        }
+        if self.view.scroll_hold.is_some_and(|t| now < t) || self.dragging_bar() {
+            return;
+        }
+        for n in self.view.scroll_ends.take() {
+            let doc = self.dom.doc();
+            if self.view.gliding_box(doc, n, now) {
+                self.view.scroll_ends.push(doc, n);
+            } else if n == doc.root() {
+                self.dispatch(n, DomEvent::Simple("scrollend"));
+            } else if doc.is_connected(n) {
+                self.dispatch(n, DomEvent::BoxScroll("scrollend"));
             }
         }
     }
@@ -1073,6 +1121,7 @@ impl Doc {
                 url: n.url,
                 method,
                 body,
+                files: n.files,
                 content_type: n.content_type,
                 disposition,
                 user_gesture: n.user_gesture,
@@ -1211,6 +1260,7 @@ impl Queue {
             && self.coord.is_empty()
             && self.credentials.is_empty()
             && self.capture.is_empty()
+            && self.devices.is_empty()
             && self.window_navs.is_empty()
             && self.title.is_none()
             && !self.frame

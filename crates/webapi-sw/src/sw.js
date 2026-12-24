@@ -26,7 +26,7 @@
 
   // Codigos de `rsm_sw::op`.
   const REGISTER = 300, GET_REGISTRATION = 301, GET_REGISTRATIONS = 302, UNREGISTER = 303, UPDATE = 304, READY = 305,
-    POST = 306, SKIP_WAITING = 310, EVENT_DONE = 311, CLAIM = 314, MATCH_ALL = 315, CLIENT_GET = 316, CLIENT_POST = 317,
+    POST = 306, PRELOAD = 307, SKIP_WAITING = 310, EVENT_DONE = 311, CLAIM = 314, MATCH_ALL = 315, CLIENT_GET = 316, CLIENT_POST = 317,
     R_OK = 350, R_ERROR = 351, REG = 360, STATE = 361, UPDATE_FOUND = 362, CONTROLLER = 363, MESSAGE = 364, CONTROLLER_STATE = 365,
     DISPATCH = 371, CREDIT = 372, ABORT = 373, FALLBACK = 319, FAIL = 323;
   const STATES = ['parsed', 'installing', 'installed', 'activating', 'activated', 'redundant'];
@@ -175,6 +175,39 @@
     });
   });
   handlers(RP, ['updatefound']);
+
+  // `registration.navigationPreload`: se pide al navegador, que lo guarda con el registro.
+  class NavigationPreloadManager {
+    constructor(t = void 0) { illegal(t); }
+  }
+  const NP = NavigationPreloadManager.prototype;
+  getter(RP, 'navigationPreload', function navigationPreload() {
+    const d = own(this, 'reg');
+    if (d.preload === undefined) {
+      d.preload = new NavigationPreloadManager(KEY);
+      bind(d.preload, { kind: 'preload', id: d.id });
+    }
+    return d.preload;
+  });
+  const preload = (id, enabled, value, read) => call(req => [PRELOAD, req, id, enabled, value], read);
+  method(NP, 'enable', function enable() {
+    return run(() => preload(own(this, 'preload').id, true, null, () => undefined));
+  });
+  method(NP, 'disable', function disable() {
+    return run(() => preload(own(this, 'preload').id, false, null, () => undefined));
+  });
+  method(NP, 'setHeaderValue', function setHeaderValue(value) {
+    const got = arguments.length;
+    return run(() => {
+      const d = own(this, 'preload');
+      need(got, 'setHeaderValue', 'NavigationPreloadManager');
+      return preload(d.id, null, StringC(value), () => undefined);
+    });
+  });
+  method(NP, 'getState', function getState() {
+    return run(() => preload(own(this, 'preload').id, null, null, v => ({ enabled: v[0], headerValue: v[1] })));
+  });
+  expose('NavigationPreloadManager', NavigationPreloadManager);
   // `[id, scope, updateViaCache, installing, waiting, active]`, o `undefined`.
   function registration(desc) {
     if (desc === undefined || desc === null) return undefined;
@@ -196,7 +229,7 @@
     return x.pub;
   }
   const registrations = list => array(list, registration);
-  const fire = (target, type) => N.fire(target, new EventC(type));
+  const fire = (target, type) => N.fire(target, type);
 
   // Lo que llega del navegador sin pedirlo y solo importa a un lado: los eventos del service
   // worker, y el controlador y los mensajes de una ventana.
@@ -346,9 +379,12 @@
       constructor(type) {
         need(arguments.length, 'ExtendableEvent', 'ExtendableEvent');
         super(type, arguments.length > 1 ? arguments[1] : undefined);
-        bind(this, { kind: 'ext', live: false, pending: 0, dispatching: false, failed: false, done: null });
+        extend(this);
       }
     }
+    // Lo que cada clase pone en su objeto, aparte del constructor: los eventos del navegador los
+    // crea Rust (ver `made`).
+    const extend = ev => { bind(ev, { kind: 'ext', live: false, pending: 0, dispatching: false, failed: false, done: null }); };
     // Sin nada pendiente, el evento ha terminado.
     const check = d => {
       if (!d.dispatching && d.pending === 0 && d.done !== null) {
@@ -379,16 +415,19 @@
         need(arguments.length, 'ExtendableMessageEvent', 'ExtendableMessageEvent');
         const init = arguments.length > 1 ? arguments[1] : undefined;
         super(type, init);
-        const d = own(this, 'ext');
-        const o = init === undefined || init === null ? { __proto__: null } : init;
-        const data = o.data, origin = o.origin, id = o.lastEventId, source = o.source, ports = o.ports;
-        d.data = data === undefined ? null : data;
-        d.origin = origin === undefined ? '' : StringC(origin);
-        d.lastEventId = id === undefined ? '' : StringC(id);
-        d.source = source === undefined ? null : source;
-        d.ports = freeze(array(ports === undefined ? nil() : ports, p => p));
+        messageData(this, init);
       }
     }
+    const messageData = (ev, init) => {
+      const d = own(ev, 'ext');
+      const o = init === undefined || init === null ? { __proto__: null } : init;
+      const data = o.data, origin = o.origin, id = o.lastEventId, source = o.source, ports = o.ports;
+      d.data = data === undefined ? null : data;
+      d.origin = origin === undefined ? '' : StringC(origin);
+      d.lastEventId = id === undefined ? '' : StringC(id);
+      d.source = source === undefined ? null : source;
+      d.ports = freeze(array(ports === undefined ? nil() : ports, p => p));
+    };
     const names = ['data', 'origin', 'lastEventId', 'source', 'ports'];
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
@@ -407,6 +446,8 @@
     // Por evento: las que el navegador aun espera.
     const answers = new MapC();
     const reqURL = W['Request.url'], respBody = W['Response.body'], stopNow = W['Event.stopImmediatePropagation'];
+    // El `fetch` del global, antes de que corra el script: con el se piden las precargas.
+    const netFetch = g.fetch;
     const settled = p => { then(p, () => {}, () => {}); return p; };
     // La respuesta quedo dada, o ya no se va a dar: cumple `handled` y deja acabar el evento.
     const finish = (d, ok) => {
@@ -490,24 +531,35 @@
       constructor(type, init) {
         if (arguments.length < 2) throw new TE(`Failed to construct 'FetchEvent': 2 arguments required, but only ${arguments.length} present.`);
         super(type, init);
-        const d = own(this, 'ext');
-        const o = init === undefined || init === null ? { __proto__: null } : init;
-        const request = o.request;
-        try {
-          apply(reqURL, request, []);
-        } catch (e) {
-          throw new TE("Failed to construct 'FetchEvent': Failed to read the 'request' property from 'FetchEventInit': The provided value is not of type 'Request'.");
-        }
-        const clientId = o.clientId, resulting = o.resultingClientId, replaces = o.replacesClientId;
-        d.request = request;
-        d.clientId = clientId === undefined ? '' : StringC(clientId);
-        d.resultingClientId = resulting === undefined ? '' : StringC(resulting);
-        d.replacesClientId = replaces === undefined ? '' : StringC(replaces);
-        const preload = o.preloadResponse, handled = o.handled;
-        d.preloadResponse = preload === undefined ? apply(resolveF, PromiseC, [undefined]) : preload;
-        d.handled = handled === undefined ? settled(new PromiseC((res, rej) => { d.resolve = res; d.reject = rej; })) : handled;
+        fetched(this, init);
       }
     }
+    const fetched = (ev, init) => {
+      const d = own(ev, 'ext');
+      const o = init === undefined || init === null ? { __proto__: null } : init;
+      const request = o.request;
+      try {
+        apply(reqURL, request, []);
+      } catch (e) {
+        throw new TE("Failed to construct 'FetchEvent': Failed to read the 'request' property from 'FetchEventInit': The provided value is not of type 'Request'.");
+      }
+      const clientId = o.clientId, resulting = o.resultingClientId, replaces = o.replacesClientId;
+      d.request = request;
+      d.clientId = clientId === undefined ? '' : StringC(clientId);
+      d.resultingClientId = resulting === undefined ? '' : StringC(resulting);
+      d.replacesClientId = replaces === undefined ? '' : StringC(replaces);
+      const preload = o.preloadResponse, handled = o.handled;
+      d.preloadResponse = preload === undefined ? apply(resolveF, PromiseC, [undefined]) : preload;
+      d.handled = handled === undefined ? settled(new PromiseC((res, rej) => { d.resolve = res; d.reject = rej; })) : handled;
+    };
+    // Un evento del navegador de la clase `C`: nace en Rust, ya de confianza. Con su constructor, el
+    // script elegiria con `super()` que objeto sale marcado.
+    const made = (C, type, cancelable) => {
+      const ev = N.event(type, cancelable);
+      W['Object.setPrototypeOf'](ev, C.prototype);
+      extend(ev);
+      return ev;
+    };
     const fields = ['request', 'clientId', 'resultingClientId', 'replacesClientId', 'preloadResponse', 'handled'];
     for (let i = 0; i < fields.length; i++) {
       const name = fields[i];
@@ -644,15 +696,18 @@
       let ev;
       if (type === 'fetch') {
         const init = { __proto__: null, request: m[3], clientId: m[4], resultingClientId: m[5], cancelable: true };
-        ev = new FetchEvent('fetch', init);
+        if (m[6] !== undefined) init.preloadResponse = settled(apply(netFetch, g, [m[6]]));
+        ev = made(FetchEvent, 'fetch', true);
+        fetched(ev, init);
       } else if (type === 'message') {
         const source = m[3], data = m[4];
         const got = N.de(data, m.length > 5 ? m[5] : null);
         const from = source[0] === 'client' ? client(source[1]) : version(source[1]);
         const init = { __proto__: null, data: got === null ? null : got[0], origin: N.origin(), source: from, ports: got === null ? undefined : got[1] };
-        ev = new ExtendableMessageEvent(got === null ? 'messageerror' : 'message', init);
+        ev = made(ExtendableMessageEvent, got === null ? 'messageerror' : 'message', false);
+        messageData(ev, init);
       } else if (type === 'install' || type === 'activate') {
-        ev = new ExtendableEvent(type);
+        ev = made(ExtendableEvent, type, false);
       } else {
         return;
       }
@@ -665,7 +720,7 @@
         d.credit = 0;
         apply(mSet, answers, [id, d]);
       }
-      const kept = N.fire(g, ev);
+      const kept = N.deliver(ev);
       d.dispatching = false;
       if (type === 'fetch' && !d.entered) {
         // Sin `respondWith`: a la red, o error si algun oyente lo cancelo.

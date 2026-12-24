@@ -170,6 +170,7 @@ fn blank_reply(it: &Item) -> Option<Item> {
         op::REGISTER => op::error(req, "InvalidStateError", "Failed to register a ServiceWorker: not supported in the initial document of a frame."),
         op::GET_REGISTRATION => op::ok(req, Item::Null),
         op::GET_REGISTRATIONS => op::ok(req, Item::List(Vec::new())),
+        op::PRELOAD => op::error(req, "InvalidStateError", "The registration does not have an active worker."),
         _ => return None,
     })
 }
@@ -245,7 +246,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
             2,
             Box::new(|cx, rt, call| {
                 let items = rsm_webapi_core::worker::serialize(cx, rt, call.arg(0), call.arg(1))?;
-                let Ok((bytes, ports)) = rsm_webapi_core::worker::sw_export(cx, &items, op::MAX_MESSAGE) else { return Ok(Value::NULL) };
+                let Ok((bytes, ports)) = rsm_webapi_core::worker::sw_export(cx, items, op::MAX_MESSAGE) else { return Ok(Value::NULL) };
                 if bytes.len() > op::MAX_MESSAGE {
                     return Ok(Value::NULL);
                 }
@@ -318,17 +319,39 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
                 rt.string(&origin).map_err(|e| cx.jerr(e))
             }),
         ),
+        // Los eventos de confianza nacen aqui: el guion no pasa uno suyo para que se marque (con
+        // `super()` cambiado, la pagina elegiria que objeto es).
         (
             "fire",
             2,
             Box::new(|cx, rt, call| {
-                let (target, event) = (call.arg(0), call.arg(1));
-                let Some(d) = cx.obj_data(rt, event) else { return Err(cx.type_error(rt, "Illegal invocation")) };
-                crate::events::with_event(cx, d, |e| e.trusted = true);
-                let t = crate::events::target_of(cx, rt, target)?;
-                // Falso si algun oyente lo cancelo.
-                let kept = crate::events::dispatch(cx, rt, t, target, event, d)?;
-                Ok(Value::boolean(kept))
+                let target = call.arg(0);
+                let ty = arg_str(cx, rt, call, 1)?;
+                if crate::events::own_object(cx, rt, target) {
+                    crate::events::fire_at(cx, rt, target, &ty, false, false)?;
+                }
+                Ok(Value::UNDEFINED)
+            }),
+        ),
+        // Uno para las clases escritas en el guion, que le pone su prototipo y sus datos:
+        // (tipo, cancelable).
+        (
+            "event",
+            2,
+            Box::new(|cx, rt, call| {
+                let ty = arg_str(cx, rt, call, 0)?;
+                let cancelable = rt.to_boolean(call.arg(1));
+                let (ev, _) = crate::events::new_trusted_event(cx, rt, "Event", &ty, false, cancelable)?;
+                Ok(ev)
+            }),
+        ),
+        // El de `event`, en el global del service worker. Falso si algun oyente lo cancelo.
+        (
+            "deliver",
+            1,
+            Box::new(|cx, rt, call| {
+                let g = rt.global_object();
+                Ok(Value::boolean(crate::events::dispatch_trusted(cx, rt, g, call.arg(0))?))
             }),
         ),
     ];
@@ -368,10 +391,9 @@ fn deliver(cx: &Cx, rt: &mut Runtime, target: Value, data: &[u8], ports: &[(u64,
     let origin = cx.page.borrow().origin().serialize();
     let value = decode(cx, rt, data, ports)?;
     let Some((v, ports)) = value else {
-        let (ev, d) = crate::events::new_event(cx, rt, "MessageEvent", "messageerror", false, false)?;
+        let (ev, d) = crate::events::new_trusted_event(cx, rt, "MessageEvent", "messageerror", false, false)?;
         let keep = rt.root(ev);
         crate::events::with_event(cx, d, |e| {
-            e.trusted = true;
             e.set_str("origin", Some(origin.as_str().into()));
         });
         cx.slot_set(rt, ev, "source", source)?;
@@ -417,12 +439,12 @@ fn fetch_event(cx: &Cx, rt: &mut Runtime, l: &[Item]) -> Res<Value> {
     let at = |l: &[Item], i: usize| l.get(i).and_then(op::text).unwrap_or_default();
     let parts = l.get(3).and_then(Item::list).unwrap_or(&[]);
     let pairs = parts.get(2).and_then(Item::list).unwrap_or(&[]).iter().filter_map(Item::list);
-    let headers = pairs.map(|h| (at(h, 0), at(h, 1))).collect();
-    let data = RequestData {
+    let headers: Vec<(String, String)> = pairs.map(|h| (at(h, 0), at(h, 1))).collect();
+    let data = || RequestData {
         url: at(parts, 0),
         method: at(parts, 1),
         body: match parts.get(3) {
-            Some(Item::Bytes(b)) => Body::Bytes(b.as_slice().into()),
+            Some(Item::Bytes(b)) => Body::Bytes(b.to_vec().into()),
             _ => Body::None,
         },
         destination: at(parts, 4),
@@ -437,20 +459,33 @@ fn fetch_event(cx: &Cx, rt: &mut Runtime, l: &[Item]) -> Res<Value> {
         priority: Default::default(),
         used: false,
     };
-    let request = fetchobj::request_object(cx, rt, data, HeadersData { list: headers, guard: Guard::Immutable })?;
+    // Con precarga, la peticion que el hilo hace en cuanto llega el evento: la marca dice al
+    // navegador que es la de su precarga, que ya esta en camino.
+    let marked = l.get(6).and_then(Item::bool).unwrap_or(false).then(|| {
+        let mut marked = headers.clone();
+        marked.push((op::PRELOAD_HEADER.into(), "true".into()));
+        marked
+    });
+    let request = fetchobj::request_object(cx, rt, data(), HeadersData { list: headers, guard: Guard::Immutable })?;
     let keep = rt.root(request);
-    let mut out = Vec::with_capacity(6);
-    let mut held = Vec::with_capacity(6);
-    for i in 0..6 {
+    let preload = match marked {
+        Some(list) => fetchobj::request_object(cx, rt, data(), HeadersData { list, guard: Guard::Immutable })?,
+        None => Value::UNDEFINED,
+    };
+    let keep_preload = rt.root(preload);
+    let mut out = Vec::with_capacity(7);
+    let mut held = Vec::with_capacity(7);
+    for i in 0..7 {
         let v = match i {
             3 => request,
+            6 => preload,
             _ => to_js(cx, rt, l.get(i).unwrap_or(&Item::Undef))?,
         };
         held.push(rt.root(v));
         out.push(v);
     }
     let a = rt.array(&out).map_err(|e| cx.jerr(e));
-    drop((held, keep));
+    drop((held, keep, keep_preload));
     a
 }
 

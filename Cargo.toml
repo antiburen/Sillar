@@ -18,6 +18,9 @@ rsm-gpuproc = { path = "crates/gpuproc" }
 rsm-renderer = { path = "crates/renderer" }
 rsm-profile = { path = "crates/profile" }
 rsm-host = { path = "crates/host" }
+rsm-host-base = { path = "crates/host-base" }
+rsm-gpuhost = { path = "crates/gpuhost" }
+rsm-mediahost = { path = "crates/mediahost" }
 rsm-codec = { path = "crates/codec" }
 rsm-av1 = { path = "crates/av1" }
 rsm-codecs = { path = "crates/codecs" }
@@ -58,6 +61,8 @@ rsm-webapi-cssom = { path = "crates/webapi-cssom" }
 rsm-webapi-svg = { path = "crates/webapi-svg" }
 rsm-webapi-frames = { path = "crates/webapi-frames" }
 rsm-webapi-fullscreen = { path = "crates/webapi-fullscreen" }
+rsm-webapi-files = { path = "crates/webapi-files" }
+rsm-files = { path = "crates/files" }
 rsm-webapi-dom = { path = "crates/webapi-dom" }
 rsm-webapi-navigation = { path = "crates/webapi-navigation" }
 rsm-webapi-ws = { path = "crates/webapi-ws" }
@@ -70,6 +75,8 @@ rsm-webapi-credentials = { path = "crates/webapi-credentials" }
 rsm-webapi-capture = { path = "crates/webapi-capture" }
 rsm-capture = { path = "crates/capture" }
 rsm-captureproc = { path = "crates/captureproc" }
+rsm-webapi-devices = { path = "crates/webapi-devices" }
+rsm-devices = { path = "crates/devices" }
 rsm-webapi-fonts = { path = "crates/webapi-fonts" }
 rsm-webapi-audio = { path = "crates/webapi-audio" }
 rsm-webaudio = { path = "crates/webaudio" }

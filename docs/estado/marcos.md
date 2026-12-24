@@ -137,6 +137,29 @@ Medido en release con 5 cargas alternas: una página sin marcos carga en 26-39 m
 82 ms) y su renderer ocupa lo mismo (10,4-10,6 MB; antes 10,4-10,7 MB). Un marco de otro sitio sencillo añade de 2 a 7 MB de
 memoria privada.
 
+## Foco
+
+El teclado va al documento que tiene el foco, y cuál es lo decide el proceso navegador. Al pulsar en un marco, el documento
+que lo tenía recibe `blur` en su elemento y en su ventana (su `activeElement` pasa al `body`), y el nuevo `focus` en su ventana
+y en el elemento pulsado. En cada documento de por medio `activeElement` es el `<iframe>` y `hasFocus()` es `true`, sin
+eventos, como en Chrome; en los demás, `false`. También lo mueven `focus()` del `<iframe>`, de un elemento de dentro, de
+`window`, de `contentWindow` y de `parent`; como pasa por el navegador, llega un instante después de la llamada. Un marco que
+navega con el foco lo conserva, y al quitarlo pasa a quien lo contenía (en Chrome no queda en nadie).
+
+**Diferencia con Chrome, a propósito.** En cuanto el usuario pulsa o escribe en la pestaña, y hasta que navegue el documento
+donde lo hizo, un script solo puede quitarle el foco a un documento si es de ese mismo documento, de uno que lo contiene, de
+uno de su origen, de uno del origen de la pestaña o del marco donde el usuario acaba de pulsar. Los demás (un anuncio de otro
+sitio) no pueden llevárselo, ni a sí mismos ni a otro, y no se enteran de la negativa: no hay error ni aviso, así que no
+sirve para saber dónde se está escribiendo. En Chrome cualquier marco puede.
+
+Al cambiar de ventana del sistema, el documento que tiene el foco recibe `blur` en su elemento activo y en su ventana, y al
+volver `focus` en su ventana y en el elemento, como en Chrome; `activeElement` no cambia. Falta lo mismo al cambiar de pestaña
+y al escribir en la barra de direcciones: la página no se entera.
+
+`autofocus` en un marco solo vale si su documento y los de quienes lo contienen son del origen de la pestaña, como en Chrome.
+En un marco del mismo origen enfoca el campo, pero no lleva el teclado al marco (Chrome sí, si la página no tenía ya nada
+enfocado).
+
 ## Ventanas (`window.open` y `opener`)
 
 `window.open` devuelve la ventana abierta y esta ve `opener`, también entre sitios y procesos: `postMessage` en los dos sentidos
@@ -183,8 +206,8 @@ No soportado o pendiente:
   origen de quien lo guardó) y por `this`, `window`, `self` y `globalThis` recibe `SecurityError`. Chrome no lo ejecuta y da
   `undefined`. Los getters `window`, `self` y `frames` guardados, y `postMessage.call`, tampoco se dejan usar como en Chrome con
   la ventana ajena (los dos primeros lanzan `SecurityError`; `postMessage.call` manda a la ventana propia, como antes).
-- Cada documento tiene su copia de `localStorage` y de las cookies, leída al cargar: lo que escribe uno no lo ve otro ya
-  cargado (tampoco otra pestaña), aunque sea del mismo origen y lo haga llamando a sus funciones.
+- El `localStorage` de un origen es común a sus documentos de un mismo proceso; lo que escribe uno de otro proceso se ve
+  al cargar. `document.cookie` sí dice lo que haya en el navegador, sea quien sea quien lo cambió.
 - Llamando a lo de otro documento del mismo origen: los errores de una tarea se notifican en la ventana que la corre.
   `open` (también con `_self`, `_parent`, `_top` o un nombre) y `location.reload()` de su ventana usan el `sandbox` de ese
   documento, no el de quien llama, como en Chrome 159; `location`, `form.submit()` de sus formularios y sus diálogos, también

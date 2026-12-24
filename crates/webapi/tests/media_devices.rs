@@ -160,3 +160,349 @@ fn la_politica_de_permisos_y_los_marcos() {
     assert_eq!(ask(1, None, Some(true)), "denied");
     assert_eq!(ask(0, None, Some(true)), "granted");
 }
+
+/// Un flujo de mentira.
+#[derive(Debug)]
+struct Quiet;
+
+impl AudioFeed for Quiet {
+    fn rate(&self) -> u32 {
+        48_000
+    }
+    fn read(&self, _: &mut Vec<f32>, _: usize) -> usize {
+        0
+    }
+    fn reader(&self) -> std::sync::Arc<dyn AudioFeed> {
+        std::sync::Arc::new(Quiet)
+    }
+}
+
+fn with_streams() -> (Window, Rc<Shared>) {
+    let shared = Rc::new(Shared { seed: Cell::new(1), ..Default::default() });
+    shared.capture.set(true);
+    shared.capture_streams.set(true);
+    let options = WindowOptions { url: "https://example.test/".into(), ..Default::default() };
+    window_with_shared(HTML, options, shared)
+}
+
+fn event(w: &mut Window, event: CaptureEvent) {
+    w.capture_event(event);
+    w.run_tasks(10);
+}
+
+fn opened(request: u32, stream: u32) -> CaptureEvent {
+    let device = entry(DeviceKind::AudioInput, "abc", "Micro", "def");
+    CaptureEvent::Opened { request, stream, device, feed: std::sync::Arc::new(Quiet) }
+}
+
+/// Las peticiones de abrir: (numero, `exact`, `ideal`).
+fn asked(sh: &Shared) -> Vec<(u32, String, String)> {
+    let open = |o| if let CaptureOp::Open { request, exact, ideal } = o { Some((request, exact, ideal)) } else { None };
+    take(sh).into_iter().filter_map(open).collect()
+}
+
+#[test]
+fn get_user_media_pide_lo_que_se_le_dice() {
+    let (mut w, sh) = with_streams();
+    assert_eq!(js(&mut w, "navigator.mediaDevices.getUserMedia.length"), "0");
+    assert_eq!(js(&mut w, "navigator.mediaDevices.getSupportedConstraints().deviceId"), "true");
+    js(
+        &mut w,
+        "self.log = [];
+         const ask = c => navigator.mediaDevices.getUserMedia(c).then(() => log.push('ok'), e => log.push(e.name + (e.constraint ? ' ' + e.constraint : '')));
+         ask(); ask({}); ask({audio: false, video: false}); ask(1);
+         ask({video: true}); ask({audio: true, video: {}});
+         ask({audio: {deviceId: {exact: ''}}}); ask({audio: {deviceId: {exact: 'x'.repeat(65)}}});
+         navigator.mediaDevices.getUserMedia.call({}, {audio: true}).catch(e => log.push('this ' + e.name));",
+    );
+    w.run_tasks(10);
+    assert_eq!(
+        js(&mut w, "log.join()"),
+        "TypeError,TypeError,TypeError,TypeError,NotReadableError,NotReadableError,OverconstrainedError deviceId,OverconstrainedError deviceId,this TypeError"
+    );
+    assert!(asked(&sh).is_empty());
+    js(
+        &mut w,
+        "ask({audio: true}); ask({audio: {deviceId: 'a'}}); ask({audio: {deviceId: ['b', 'c']}});
+         ask({audio: {deviceId: {exact: ['d']}, echoCancellation: true}}); ask({audio: {deviceId: {ideal: 'e'.repeat(65)}}});",
+    );
+    let got: Vec<(String, String)> = asked(&sh).into_iter().map(|a| (a.1, a.2)).collect();
+    let want = [("", ""), ("", "a"), ("", "b"), ("d", ""), ("", "")];
+    assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
+}
+
+#[test]
+fn las_pistas_paran_el_flujo_cuando_no_queda_ninguna() {
+    let (mut w, sh) = with_streams();
+    js(&mut w, "self.got = null; navigator.mediaDevices.getUserMedia({audio: true}).then(s => { self.got = s; });");
+    let request = asked(&sh)[0].0;
+    event(&mut w, opened(request, 7));
+    assert_eq!(
+        js(&mut w, "[got instanceof MediaStream, got instanceof EventTarget, got.active, got.getTracks().length, got.getVideoTracks().length].join()"),
+        "true,true,true,1,0"
+    );
+    assert_eq!(js(&mut w, "got.id.length + ' ' + (got.getTrackById(got.getTracks()[0].id) === got.getAudioTracks()[0])"), "36 true");
+    assert_eq!(
+        js(
+            &mut w,
+            "self.t = got.getTracks()[0]; [t.kind, t.label, t.enabled, t.muted, t.readyState, t.getSettings().deviceId, t.getSettings().groupId, t.getSettings().sampleRate].join()"
+        ),
+        "audio,Micro,true,false,live,abc,def,48000"
+    );
+    // El flujo sigue mientras quede un clon.
+    js(&mut w, "self.copy = got.clone(); t.stop(); t.stop();");
+    assert_eq!(
+        js(&mut w, "[t.readyState, got.active, copy.active, copy.id === got.id, copy.getTracks()[0].id === t.id].join()"),
+        "ended,false,true,false,false"
+    );
+    assert!(take(&sh).is_empty());
+    js(&mut w, "copy.getTracks()[0].stop();");
+    assert_eq!(take(&sh), [CaptureOp::Stop { stream: 7 }]);
+}
+
+#[test]
+fn lo_que_cierra_el_navegador_acaba_las_pistas() {
+    let (mut w, sh) = with_streams();
+    js(
+        &mut w,
+        "self.log = [];
+         navigator.mediaDevices.getUserMedia({audio: true}).then(s => {
+             const t = s.getTracks()[0];
+             t.onended = () => log.push('ended ' + t.readyState + ' ' + s.active);
+             const other = t.clone();
+             other.addEventListener('ended', () => log.push('clone'));
+         });
+         navigator.mediaDevices.getUserMedia({audio: true}).catch(e => log.push(e.name));",
+    );
+    let requests: Vec<u32> = asked(&sh).iter().map(|a| a.0).collect();
+    event(&mut w, opened(requests[0], 3));
+    event(&mut w, CaptureEvent::Failed { request: requests[1], error: CaptureError::NotAllowed });
+    event(&mut w, CaptureEvent::Ended { stream: 3 });
+    assert_eq!(js(&mut w, "log.join()"), "NotAllowedError,ended ended false,clone");
+    // Ya no hay nada que parar; y lo que llegue para una peticion de nadie se suelta.
+    assert!(take(&sh).is_empty());
+    event(&mut w, opened(999, 9));
+    assert_eq!(take(&sh), [CaptureOp::Stop { stream: 9 }]);
+}
+
+#[test]
+fn get_constraints_devuelve_una_copia_de_lo_que_se_entiende() {
+    let (mut w, sh) = with_streams();
+    js(
+        &mut w,
+        "self.asked = {deviceId: {ideal: ['abc', 'x']}, echoCancellation: true};
+         self.log = [];
+         navigator.mediaDevices.getUserMedia({audio: asked}).then(s => {
+             self.t = s.getTracks()[0];
+             log.push(JSON.stringify(t.getConstraints()));
+             log.push(t.getConstraints() !== t.getConstraints());
+             asked.deviceId.ideal[0] = 'otro';
+             log.push(JSON.stringify(s.clone().getTracks()[0].getConstraints()));
+             return t.applyConstraints({deviceId: 'abc', track: t});
+         }).then(() => {
+             log.push(JSON.stringify(t.getConstraints()));
+             return t.applyConstraints({deviceId: {exact: 'otro'}});
+         }).catch(e => log.push(e.name + ' ' + e.constraint + ' ' + JSON.stringify(t.getConstraints())));",
+    );
+    let request = asked(&sh)[0].0;
+    event(&mut w, opened(request, 1));
+    w.run_tasks(10);
+    let kept = r#"{"deviceId":{"ideal":["abc","x"]}}"#;
+    let applied = r#"{"deviceId":"abc"}"#;
+    assert_eq!(js(&mut w, "log.join(';')"), format!("{kept};true;{kept};{applied};OverconstrainedError deviceId {applied}"));
+}
+
+#[test]
+fn mil_flujos_parados_y_soltados_no_dejan_nada() {
+    let (mut w, sh) = with_streams();
+    js(
+        &mut w,
+        "self.refs = [];
+         self.open = () => navigator.mediaDevices.getUserMedia({audio: {deviceId: 'abc'}}).then(s => {
+             const t = s.getTracks()[0];
+             // Ciclos por todas partes: la pista, su flujo, sus clones y sus manejadores.
+             t.stream = s;
+             t.onended = () => s;
+             const c = s.clone(), twin = c.getTracks()[0];
+             twin.stream = c;
+             const both = new MediaStream([t, twin]);
+             t.both = both;
+             both.onaddtrack = () => t;
+             refs.push(new WeakRef(s), new WeakRef(t), new WeakRef(c), new WeakRef(twin), new WeakRef(both));
+             t.stop();
+             twin.stop();
+         });",
+    );
+    let feed: std::sync::Arc<dyn AudioFeed> = std::sync::Arc::new(Quiet);
+    for stream in 1..=1000 {
+        js(&mut w, "open();");
+        let request = asked(&sh)[0].0;
+        let device = entry(DeviceKind::AudioInput, "abc", "Micro", "def");
+        event(&mut w, CaptureEvent::Opened { request, stream, device, feed: feed.clone() });
+        assert_eq!(take(&sh), [CaptureOp::Stop { stream }]);
+    }
+    w.run_tasks(10);
+    assert_eq!(js(&mut w, "refs.length"), "5000");
+    w.collect_garbage();
+    w.collect_garbage();
+    assert_eq!(js(&mut w, "refs.filter(r => r.deref()).length"), "0");
+    // Ni una pista viva de Rust sujeta el anillo.
+    assert_eq!(std::sync::Arc::strong_count(&feed), 1);
+}
+
+/// Un microfono que siempre da 0,5, un cuanto por lectura.
+#[derive(Debug)]
+struct Half;
+
+impl AudioFeed for Half {
+    fn rate(&self) -> u32 {
+        48_000
+    }
+    fn read(&self, out: &mut Vec<f32>, max: usize) -> usize {
+        let n = max.min(128);
+        out.resize(out.len() + 2 * n, 0.5);
+        n
+    }
+    fn reader(&self) -> std::sync::Arc<dyn AudioFeed> {
+        std::sync::Arc::new(Half)
+    }
+}
+
+/// Corre tareas y adelanta el reloj hasta que `done` se cumple.
+fn run_until(w: &mut Window, sh: &Shared, done: &str) {
+    for _ in 0..10_000 {
+        if js(w, done) == "true" {
+            return;
+        }
+        if w.run_tasks(100) == 0 {
+            match w.next_wakeup() {
+                Some(t) if t > sh.now.get() => sh.now.set(t),
+                Some(_) => {}
+                None => sh.now.set(sh.now.get() + 10.0),
+            }
+        }
+    }
+    panic!("no se cumplio {done}");
+}
+
+/// Un gesto del usuario: sin el, un `AudioContext` no arranca.
+fn click(w: &mut Window) {
+    let root = w.document().root();
+    let data = MouseData { client_x: 1.0, client_y: 1.0, detail: 1, ..Default::default() };
+    w.dispatch_event(Some(root), TrustedEvent::Mouse { kind: "click".into(), data });
+}
+
+/// Un `AudioContext` en marcha, un analizador (`a`) y `heard(v)`: si lo ultimo que le llego vale
+/// `v` entero.
+const LISTENING: &str = "var c = new AudioContext(), a = c.createAnalyser(), data = new Float32Array(64);
+     self.heard = v => { a.getFloatTimeDomainData(data); return data.every(x => Math.abs(x - v) < 1e-6); };
+     0";
+
+#[test]
+fn el_microfono_entra_en_el_grafo_mientras_su_pista_vive_y_esta_encendida() {
+    let (mut w, sh) = with_streams();
+    js(&mut w, "navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { self.mic = s; }); 0");
+    let request = asked(&sh)[0].0;
+    let device = entry(DeviceKind::AudioInput, "abc", "Micro", "def");
+    event(&mut w, CaptureEvent::Opened { request, stream: 1, device, feed: std::sync::Arc::new(Half) });
+    click(&mut w);
+    js(&mut w, LISTENING);
+    js(&mut w, "var s = c.createMediaStreamSource(mic); s.connect(a); var t = mic.getAudioTracks()[0]; 0");
+    assert_eq!(
+        js(
+            &mut w,
+            "[s.constructor.name, s instanceof AudioNode, s.mediaStream === mic, s.numberOfInputs, s.numberOfOutputs, s.channelCount, s.channelCountMode].join()"
+        ),
+        "MediaStreamAudioSourceNode,true,true,0,1,2,max"
+    );
+    run_until(&mut w, &sh, "heard(0.5)");
+    js(&mut w, "t.enabled = false; 0");
+    run_until(&mut w, &sh, "heard(0)");
+    js(&mut w, "t.enabled = true; 0");
+    run_until(&mut w, &sh, "heard(0.5)");
+    js(&mut w, "t.stop(); 0");
+    run_until(&mut w, &sh, "heard(0)");
+    // De una pista ya acabada se puede hacer, y no suena.
+    assert_eq!(js(&mut w, "new MediaStreamAudioSourceNode(c, { mediaStream: mic }).numberOfOutputs"), "1");
+}
+
+#[test]
+fn lo_que_llega_al_destino_de_flujo_sale_por_su_pista() {
+    let (mut w, sh) = with_streams();
+    click(&mut w);
+    js(&mut w, LISTENING);
+    js(
+        &mut w,
+        "var d = c.createMediaStreamDestination(), k = c.createConstantSource(), t = d.stream.getTracks()[0];
+         k.offset.value = 0.25; k.connect(d); k.start();
+         var back = c.createMediaStreamSource(d.stream); back.connect(a); 0",
+    );
+    assert_eq!(
+        js(&mut w, "[d.constructor.name, d.numberOfInputs, d.numberOfOutputs, d.channelCount, d.channelCountMode, d.stream === d.stream].join()"),
+        "MediaStreamAudioDestinationNode,1,0,2,explicit,true"
+    );
+    assert_eq!(
+        js(&mut w, "[t.kind, t.label, t.readyState, t.enabled, t.getSettings().channelCount].join()"),
+        "audio,MediaStreamAudioDestinationNode,live,true,2"
+    );
+    run_until(&mut w, &sh, "heard(0.25)");
+    js(&mut w, "t.enabled = false; 0");
+    run_until(&mut w, &sh, "heard(0)");
+    js(&mut w, "t.enabled = true; 0");
+    run_until(&mut w, &sh, "heard(0.25)");
+    // En otro contexto tambien suena, y un clon sigue vivo cuando se para la original.
+    js(
+        &mut w,
+        "var c2 = new AudioContext(), a2 = c2.createAnalyser(), copy = t.clone(), data2 = new Float32Array(64);
+         c2.createMediaStreamSource(new MediaStream([copy])).connect(a2); c2.resume(); t.stop(); 0",
+    );
+    run_until(&mut w, &sh, "heard(0) && (a2.getFloatTimeDomainData(data2), data2.every(x => x === 0.25))");
+    // Nada que decirle al navegador: el sonido es del documento.
+    js(&mut w, "copy.stop(); 0");
+    w.run_tasks(10);
+    assert!(take(&sh).is_empty());
+}
+
+#[test]
+fn lo_que_no_vale_como_flujo() {
+    let (mut w, sh) = with_streams();
+    js(
+        &mut w,
+        "var c = new AudioContext(), o = new OfflineAudioContext(1, 128, 48000);
+         self.tried = f => { try { f(); return 'no'; } catch (e) { return e.name + ': ' + e.message; } }; 0",
+    );
+    let on = "Failed to execute 'createMediaStreamSource' on 'AudioContext': ";
+    assert_eq!(js(&mut w, "tried(() => c.createMediaStreamSource())"), format!("TypeError: {on}1 argument required, but only 0 present."));
+    assert_eq!(js(&mut w, "tried(() => c.createMediaStreamSource({}))"), format!("TypeError: {on}parameter 1 is not of type 'MediaStream'."));
+    assert_eq!(js(&mut w, "tried(() => c.createMediaStreamSource(new MediaStream()))"), format!("InvalidStateError: {on}MediaStream has no audio track"));
+    assert_eq!(js(&mut w, "'createMediaStreamSource' in o"), "false");
+    assert!(js(&mut w, "tried(() => new MediaStreamAudioDestinationNode(o))").ends_with("is not of type 'AudioContext'."));
+    assert!(js(&mut w, "tried(() => new MediaStreamAudioSourceNode(c, {}))").contains("Required member is undefined."));
+    assert!(take(&sh).is_empty());
+    // Sin flujos en la ventana no hay donde dejar el sonido.
+    let (mut w, _) = page();
+    js(&mut w, "self.tried = f => { try { f(); return 'no'; } catch (e) { return e.name; } }; var c = new AudioContext(); 0");
+    assert_eq!(js(&mut w, "tried(() => c.createMediaStreamDestination())"), "NotSupportedError");
+    assert_eq!(js(&mut w, "tried(() => c.createMediaStreamSource({}))"), "TypeError");
+}
+
+/// `stream.js` se carga cuando la pagina ya ha cambiado todo lo de fabrica, y no usa nada suyo.
+#[test]
+fn los_nodos_de_flujo_no_usan_nada_de_la_pagina() {
+    let (mut w, sh) = with_streams();
+    js(&mut w, "navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { self.mic = s; }); 0");
+    let request = asked(&sh)[0].0;
+    let device = entry(DeviceKind::AudioInput, "abc", "Micro", "def");
+    event(&mut w, CaptureEvent::Opened { request, stream: 1, device, feed: std::sync::Arc::new(Half) });
+    click(&mut w);
+    js(&mut w, &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/tests/common/traps.js")).unwrap());
+    js(
+        &mut w,
+        "spy(); var c = new AudioContext(), s = c.createMediaStreamSource(mic), d = c.createMediaStreamDestination();
+         s.connect(d); var made = [s.mediaStream === mic, d.stream.id.length, new MediaStreamAudioSourceNode(c, { __proto__: null, mediaStream: d.stream }).channelCount];
+         var bad = ''; try { c.createMediaStreamSource({ __proto__: null }); } catch (e) { bad = e.name; } 0",
+    );
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "on = false; made[0] + ' ' + made[1] + ' ' + made[2] + ' ' + bad"), "true 36 2 TypeError");
+    assert_eq!(js(&mut w, "String(seen)"), "");
+}

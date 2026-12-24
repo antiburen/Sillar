@@ -387,8 +387,7 @@ fn queue_on(cx: &Cx, rt: &mut Runtime, on: Value, ty: &'static str, track: Optio
             let on = r.get(rt);
             let target = crate::events::target_of(cx, rt, on)?;
             let class = if t.is_some() { "TrackEvent" } else { "Event" };
-            let (ev, ed) = crate::events::new_event(cx, rt, class, ty, false, false)?;
-            crate::events::with_event(cx, ed, |e| e.trusted = true);
+            let (ev, ed) = crate::events::new_trusted_event(cx, rt, class, ty, false, false)?;
             if let Some(t) = &t {
                 let t = t.get(rt);
                 cx.slot_set(rt, ev, "track", t)?;
@@ -599,6 +598,7 @@ fn load(cx: &Cx, rt: &mut Runtime, tv: Value, t: u64, media: NodeId) -> Res<()> 
             method: "GET".into(),
             headers: Vec::new(),
             body: None,
+            files: Vec::new(),
             // Sin `crossorigin` en el elemento de medios, solo del mismo origen.
             mode: if cors.is_some() { "cors".into() } else { "same-origin".into() },
             credentials: if cors.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("use-credentials")) { "include".into() } else { "same-origin".into() },

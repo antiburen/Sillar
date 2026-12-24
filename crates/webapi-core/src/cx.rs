@@ -196,6 +196,7 @@ fn pure_data(d: &ObjData) -> bool {
         | O::Attr(_)
         | O::Event(_)
         | O::Blob(_)
+        | O::FileList(_)
         | O::Url(_)
         | O::Origin(_)
         | O::Params(_)
@@ -350,6 +351,8 @@ pub struct Cx {
     pub audio: std::cell::OnceCell<Box<dyn std::any::Any>>,
     /// Estado de `BroadcastChannel` y Web Locks; lo maneja `rsm-webapi-coord`.
     pub coord: RefCell<Option<Box<dyn std::any::Any>>>,
+    /// Estado de `rsm-webapi-devices`.
+    pub devices: RefCell<Option<Box<dyn std::any::Any>>>,
     /// Promesas de claves de acceso en espera; las maneja `rsm-webapi-credentials`.
     pub credentials: RefCell<Option<Box<dyn std::any::Any>>>,
     /// Estado de `navigator.mediaDevices`; lo maneja `rsm-webapi-capture`.
@@ -409,6 +412,7 @@ impl Cx {
             sw: std::cell::OnceCell::new(),
             audio: std::cell::OnceCell::new(),
             coord: RefCell::new(None),
+            devices: RefCell::new(None),
             frames: RefCell::new(None),
             credentials: RefCell::new(None),
             capture: RefCell::new(None),

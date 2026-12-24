@@ -10,29 +10,30 @@
 // Modulos de otros crates con sus rutas de siempre (`crate::media`...).
 use rsm_cache::hub as cache;
 use rsm_coord as coord;
-use rsm_gpuproc::gpu;
-use rsm_mediaproc::media;
+use rsm_host_base::hang;
+pub use rsm_host_base::inbox;
 use rsm_profile::storage;
 use rsm_strings as strings;
 
+mod capture_streams;
+/// Las extensiones que admite el atributo `accept`, para el filtro del selector.
+pub use rsm_files::extensions as accepted_extensions;
 mod csp;
 mod delivery;
+mod devices;
 pub mod embed;
+mod files;
 pub mod frame_forms;
 mod frames;
 mod graphics;
-mod hang;
 pub mod host;
 pub mod idb;
-pub mod inbox;
 mod keepalive;
-pub mod netlog;
+pub use rsm_net::netlog;
 mod network;
 pub mod page_events;
-mod playback;
 mod service_workers;
 mod shared_workers;
-mod startup;
 pub mod timing;
 mod uploads;
 mod windows;

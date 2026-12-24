@@ -4,8 +4,8 @@
 //! El motor no conoce `rsm-protocol`. Aqui viven tambien los servicios que los scripts
 //! necesitan con respuesta inmediata ([`Services`]):
 //!
-//! - **Cookies**: `document.cookie` lee una copia que solo vale dentro del turno del motor; en
-//!   otro, la lectura pregunta al navegador y espera ([`crate::jar`]).
+//! - **Cookies**: `document.cookie` lee una copia que vale hasta que el navegador avisa de que pudo
+//!   cambiar; entonces la lectura le pregunta y espera ([`crate::jar`]).
 //! - **`localStorage`**: copia del area del origen, enviada con el documento y comun a los
 //!   documentos del proceso ([`crate::area`]). Las escrituras se aplican a ella con la misma cuota
 //!   que el navegador y se le envian; no hay evento `storage`.
@@ -25,7 +25,7 @@
 use super::engine::{EngineHost, EngineInit, Environment, FetchRequest, NavigationRequest, PageEngine, ScriptContext};
 use crate::area;
 use crate::jar::{self, Jar, is_partitioned};
-use crate::translate::{input, media_update};
+use crate::translate::{incoming_ref, input, media_update, window_ref};
 use rsm_engine::Page;
 use rsm_engine::host as e;
 use rsm_gfx::IRect;
@@ -93,6 +93,7 @@ fn build(init: EngineInit) -> Engine {
         listeners: None,
         scroll: Default::default(),
         forms: Default::default(),
+        focus_ahead: None,
     }
 }
 
@@ -120,6 +121,8 @@ struct Engine {
     listeners: Option<(p::DocumentId, bool)>,
     scroll: crate::history::Scroll,
     forms: crate::history::Forms,
+    /// Donde esta el foco, dicho de un documento que aun no ha llegado.
+    focus_ahead: Option<(p::DocumentId, p::FocusAt)>,
 }
 
 /// Presupuesto de workers y lienzos de una pestana: el mismo para todos sus documentos que
@@ -328,7 +331,27 @@ impl e::ThreadWebGl for ThreadGl {
     }
 }
 
+/// La lectura con espera de los archivos elegidos por el documento, desde cualquier hilo.
+struct ThreadFiles {
+    at: (p::PageId, p::DocumentId),
+}
+
+impl e::ThreadFiles for ThreadFiles {
+    fn read(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
+        super::files::read_now(self.at.0, self.at.1, file, offset, len)
+    }
+}
+
 impl e::ScriptServices for Services {
+    fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32> {
+        super::files::choose(self.gl.0, self.gl.1, multiple, directory, accept)
+    }
+    fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32> {
+        super::files::read(self.gl.0, self.gl.1, file, offset, len)
+    }
+    fn thread_files(&mut self) -> Option<std::sync::Arc<dyn e::ThreadFiles>> {
+        Some(std::sync::Arc::new(ThreadFiles { at: self.gl }))
+    }
     fn fullscreen_allowed(&mut self) -> bool {
         self.features & p::frame_features::FULLSCREEN != 0
     }
@@ -340,6 +363,14 @@ impl e::ScriptServices for Services {
     }
     fn passkeys(&mut self) -> bool {
         self.features & p::frame_features::CREDENTIALS != 0
+    }
+    fn devices(&mut self) -> bool {
+        self.features & p::frame_features::DEVICES != 0
+    }
+    fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool {
+        match what {
+            rsm_webapi::devices::Policy::Gamepad => self.features & p::frame_features::GAMEPAD != 0,
+        }
     }
     fn service_workers(&mut self) -> bool {
         self.features & p::frame_features::SERVICE_WORKERS != 0
@@ -396,7 +427,9 @@ impl e::ScriptServices for Services {
         let (page, doc) = self.gl;
         // Con una escritura aun en la cola, la respuesta no la tendria.
         let queued = self.out.iter().any(|m| matches!(m, Out::SetCookie(_)));
-        self.jar.read(|| (!queued).then(|| super::dialogs::cookies(page, doc)).flatten()).to_string()
+        let now = Instant::now();
+        let ask = || (!queued && jar::may_ask(now)).then(|| super::dialogs::cookies(page, doc)).flatten();
+        self.jar.read(jar::changes(), now, ask).to_string()
     }
     fn set_cookie(&mut self, line: &str) {
         if !self.cookies_allowed || line.len() > p::limits::MAX_COOKIE_LINE || line.chars().any(char::is_control) {
@@ -407,7 +440,7 @@ impl e::ScriptServices for Services {
         if !self.third_party || self.access || is_partitioned(line) {
             self.jar.write(line);
         } else {
-            jar::next_turn();
+            jar::changed();
         }
         self.push(Out::SetCookie(line.to_string()));
     }
@@ -434,6 +467,7 @@ impl e::ScriptServices for Services {
     }
     fn permission_allowed(&mut self, what: e::Permission) -> Option<bool> {
         let bit = match what {
+            e::Permission::Geolocation => p::frame_features::GEOLOCATION,
             e::Permission::Camera => p::frame_features::CAMERA,
             e::Permission::Microphone => p::frame_features::MICROPHONE,
             _ => return None,
@@ -442,6 +476,9 @@ impl e::ScriptServices for Services {
     }
     fn capture(&mut self) -> bool {
         self.features & p::frame_features::CAPTURE != 0
+    }
+    fn capture_streams(&mut self) -> bool {
+        self.features & p::frame_features::CAPTURE_STREAMS != 0
     }
     fn request_permission(&mut self, what: e::Permission, id: u32) -> Option<bool> {
         self.push(Out::Permission(what, id));
@@ -532,6 +569,11 @@ fn rect(r: IRect) -> p::Rect {
     p::Rect::new(r.x, r.y, r.w, r.h)
 }
 
+/// Los rangos de archivo de un cuerpo, en los terminos del protocolo.
+fn spans(files: &[e::FileSpan]) -> Vec<p::FileSpan> {
+    files.iter().map(|f| p::FileSpan { at: f.at, file: f.file, offset: f.offset, len: f.len }).collect()
+}
+
 /// Peticion del motor en los terminos del protocolo.
 fn fetch_request(r: e::FetchRequest) -> FetchRequest {
     let mut req = FetchRequest::get(
@@ -557,6 +599,7 @@ fn fetch_request(r: e::FetchRequest) -> FetchRequest {
     };
     req.headers = r.headers;
     req.body = r.body;
+    req.files = spans(&r.files);
     req.cache = match r.cache {
         e::CacheMode::Default => p::CacheMode::Default,
         e::CacheMode::NoStore => p::CacheMode::NoStore,
@@ -641,6 +684,7 @@ impl e::Host for Bridge<'_> {
             url: r.url,
             method: r.method.to_string(),
             body: r.body,
+            files: spans(&r.files),
             content_type: r.content_type,
             disposition: match r.disposition {
                 e::Disposition::CurrentTab => p::Disposition::CurrentTab,
@@ -950,6 +994,9 @@ impl e::Host for Bridge<'_> {
     fn capture_send(&mut self, op: rsm_webapi::capture::CaptureOp) {
         self.0.capture(op);
     }
+    fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp) {
+        self.0.device(op);
+    }
     fn coord_send(&mut self, ctx: u32, op: rsm_webapi::CoordOp) {
         if let Some(m) = coord_msg(op) {
             self.after_writes().coord(ctx, m);
@@ -960,6 +1007,7 @@ impl e::Host for Bridge<'_> {
             url: r.url,
             method: r.method.to_string(),
             body: r.body,
+            files: spans(&r.files),
             content_type: r.content_type,
             disposition: p::Disposition::CurrentTab,
             user_gesture: r.user_gesture,
@@ -984,6 +1032,7 @@ impl e::Host for Bridge<'_> {
             e::WindowOp::Close(target) => p::WindowOp::Close { target: target.map(window_ref) },
             e::WindowOp::Focus(target) => p::WindowOp::Focus { target: window_ref(target) },
             e::WindowOp::Disown => p::WindowOp::Disown {},
+            e::WindowOp::FocusSelf => p::WindowOp::FocusSelf {},
         };
         self.after_writes().window_op(op);
     }
@@ -994,33 +1043,6 @@ impl e::Host for Bridge<'_> {
 fn remove_op(track: u32, start: i64, end: i64) -> p::MseOp {
     let start = start.clamp(-p::MAX_MEDIA_TICKS, p::MAX_MEDIA_TICKS);
     p::MseOp::Remove { track, start, end: end.clamp(start, p::MAX_MEDIA_TICKS) }
-}
-
-fn window_ref(w: e::WindowRef) -> p::WindowRef {
-    match w {
-        e::WindowRef::Top => p::WindowRef::Top {},
-        e::WindowRef::Parent => p::WindowRef::Parent {},
-        e::WindowRef::Child(frame) => p::WindowRef::Child { frame },
-        e::WindowRef::Frame(id) => p::WindowRef::Frame { id },
-        e::WindowRef::Opener => p::WindowRef::Opener {},
-        e::WindowRef::Popup(key) => p::WindowRef::Popup { key },
-        e::WindowRef::Window(id) => p::WindowRef::Window { id },
-        e::WindowRef::Member(page) => p::WindowRef::Member { page },
-        e::WindowRef::Named(base, sel) => {
-            use p::window_base as b;
-            let (base, id) = match base {
-                e::NamedBase::Top => (b::TOP, 0),
-                e::NamedBase::Parent => (b::PARENT, 0),
-                e::NamedBase::Child(k) => (b::CHILD, k),
-                e::NamedBase::Frame(id) => (b::FRAME, id),
-            };
-            let (index, name) = match sel {
-                e::FrameSel::Index(i) => (i, String::new()),
-                e::FrameSel::Name(n) => (u32::MAX, n.to_string()),
-            };
-            p::WindowRef::Named { base, id, index, name }
-        }
-    }
 }
 
 fn referrer(r: Option<e::ReferrerPolicy>) -> p::ReferrerPolicy {
@@ -1189,6 +1211,9 @@ impl PageEngine for Engine {
     fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: rsm_webapi::CoordEvent) {
         self.page.coord_event(&mut Bridge(host, &self.services), ctx, ev);
     }
+    fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {
+        self.page.device_event(&mut Bridge(host, &self.services), ev);
+    }
     fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::credentials::CredentialsEvent) {
         self.page.credentials_event(&mut Bridge(host, &self.services), ev);
     }
@@ -1198,6 +1223,20 @@ impl PageEngine for Engine {
     fn permission_states(&mut self, host: &mut dyn EngineHost, permissions: u32) {
         self.services.borrow_mut().permissions = permissions;
         self.page.permissions_changed(&mut Bridge(host, &self.services));
+    }
+    fn set_frame_focus(&mut self, host: &mut dyn EngineHost, doc: p::DocumentId, at: &p::FocusAt) {
+        if doc != self.doc {
+            if doc > self.doc {
+                self.focus_ahead = Some((doc, at.clone()));
+            }
+            return;
+        }
+        let at = match *at {
+            p::FocusAt::Here {} => e::FrameFocus::Here,
+            p::FocusAt::Child { frame } => e::FrameFocus::Child(frame),
+            p::FocusAt::Elsewhere {} => e::FrameFocus::Elsewhere,
+        };
+        self.page.set_frame_focus(&mut Bridge(host, &self.services), at);
     }
     fn set_rendered(&mut self, host: &mut dyn EngineHost, rendered: bool) {
         self.page.set_rendered(&mut Bridge(host, &self.services), rendered);
@@ -1315,7 +1354,7 @@ impl PageEngine for Engine {
             (s.storage_allowed, s.cookies_allowed) = (false, false);
             s.session_synced = false;
             (s.third_party, s.access) = (cookies_blocked, false);
-            s.jar.set(String::new());
+            s.jar.load(String::new());
             s.permissions = ctx.as_ref().map_or(0, |c| c.permissions);
             match ctx {
                 Some(c) => {
@@ -1324,7 +1363,7 @@ impl PageEngine for Engine {
                     s.storage_allowed = c.enabled && !c.data_blocked && origin.as_ref().is_some_and(|o| !o.is_opaque());
                     // Bloqueadas por ser de terceros: el navegador solo manda las particionadas.
                     s.cookies_allowed = c.cookies_allowed;
-                    s.jar.set(c.cookies);
+                    s.jar.load(c.cookies);
                     s.history = crate::history::list(c.history);
                     s.history.length = c.history_length;
                     if s.storage_allowed {
@@ -1372,6 +1411,9 @@ impl PageEngine for Engine {
             }
         };
         self.page.load_document(&mut Bridge(host, &self.services), &head(response), script);
+        if let Some((_, at)) = self.focus_ahead.take().filter(|f| f.0 == doc) {
+            self.set_frame_focus(host, doc, &at);
+        }
     }
     fn document_data(&mut self, host: &mut dyn EngineHost, data: &[u8]) {
         self.page.document_data(&mut Bridge(host, &self.services), data);
@@ -1384,6 +1426,17 @@ impl PageEngine for Engine {
     }
     fn upload_sent(&mut self, host: &mut dyn EngineHost, id: p::RequestId, sent: u64) {
         self.page.upload_sent(&mut Bridge(host, &self.services), id, sent);
+    }
+    fn files_chosen(&mut self, host: &mut dyn EngineHost, request: u32, files: Option<Vec<p::FileInfo>>, more: bool) {
+        let files = files.map(|f| {
+            f.into_iter()
+                .map(|f| e::ChosenFile { id: f.id, name: f.name, relative: f.relative, size: f.size, modified: f.modified as f64, mime: f.mime })
+                .collect()
+        });
+        self.page.files_chosen(&mut Bridge(host, &self.services), request, files, more);
+    }
+    fn file_data(&mut self, host: &mut dyn EngineHost, request: u32, data: Option<Vec<u8>>) {
+        self.page.file_data(&mut Bridge(host, &self.services), request, data);
     }
     fn fetch_data(&mut self, host: &mut dyn EngineHost, id: p::RequestId, data: &[u8]) {
         self.page.fetch_data(&mut Bridge(host, &self.services), id, data);
@@ -1469,7 +1522,7 @@ impl PageEngine for Engine {
         }
         // Concedido: la proxima lectura de `document.cookie` ya pregunta con el acceso.
         self.services.borrow_mut().access = true;
-        jar::next_turn();
+        jar::changed();
         self.page.storage_access_reply(&mut Bridge(host, &self.services), sid, true);
     }
     fn resize(&mut self, host: &mut dyn EngineHost, width: u32, height: u32, scale: f32) {
@@ -1641,6 +1694,9 @@ impl PageEngine for Engine {
     fn collect_garbage(&mut self) {
         self.page.collect_garbage();
     }
+    fn script_heap_bytes(&mut self) -> usize {
+        self.page.script_heap_bytes()
+    }
 }
 
 /// Orden de `BroadcastChannel` o Web Locks para el navegador. `None` si no pasaria su
@@ -1695,25 +1751,6 @@ fn mse_codec(c: e::MseCodec) -> u8 {
         e::MseCodec::Mp3 => p::MSE_CODEC_MP3,
         e::MseCodec::Vorbis => p::MSE_CODEC_VORBIS,
     }
-}
-
-/// La ventana de la que habla el navegador, como la conoce el motor.
-fn incoming_ref(r: p::WindowRef) -> Option<e::WindowRef> {
-    Some(match r {
-        p::WindowRef::Top {} => e::WindowRef::Top,
-        p::WindowRef::Parent {} => e::WindowRef::Parent,
-        p::WindowRef::Child { frame } => e::WindowRef::Child(frame),
-        p::WindowRef::Frame { id } => e::WindowRef::Frame(id),
-        // Un hermano con nombre: el mismo objeto que `parent.frames[nombre]`.
-        p::WindowRef::Named { base, index: u32::MAX, name, .. } if base == p::window_base::PARENT => {
-            e::WindowRef::Named(e::NamedBase::Parent, e::FrameSel::Name(name.into()))
-        }
-        p::WindowRef::Named { .. } => return None,
-        p::WindowRef::Opener {} => e::WindowRef::Opener,
-        p::WindowRef::Popup { key } => e::WindowRef::Popup(key),
-        p::WindowRef::Window { id } => e::WindowRef::Window(id),
-        p::WindowRef::Member { page } => e::WindowRef::Member(page),
-    })
 }
 
 #[cfg(test)]

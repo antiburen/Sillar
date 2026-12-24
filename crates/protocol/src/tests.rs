@@ -3,6 +3,7 @@ use crate::capture::{CaptureEvent, CaptureOp, DeviceKind, MediaDevice};
 use crate::credentials::{
     Assertion, Attachment, Attestation, Conveyance, CreateRequest, CredentialsError, CredentialsEvent, CredentialsOp, Descriptor, GetRequest, Requirement,
 };
+use crate::devices::{DeviceEvent, DeviceOp, Fix, LocationError};
 
 fn history_view() -> HistoryView {
     let item = HistoryItem { key: "k".into(), id: "i".into(), url: "https://a.example/".into(), same_document: true, state: Bytes(vec![1]) };
@@ -110,6 +111,30 @@ fn assertion() -> Assertion {
     }
 }
 
+fn fix() -> Fix {
+    Fix {
+        latitude: 40.25,
+        longitude: -3.5,
+        accuracy: 30.0,
+        altitude: Some(650.0),
+        altitude_accuracy: None,
+        heading: Some(90.0),
+        speed: None,
+        timestamp_ms: 1_700_000_000_000,
+    }
+}
+
+/// Una posicion con un numero que no es finito no se decodifica.
+#[test]
+fn a_position_is_made_of_finite_numbers() {
+    let message = |fix: Fix| ToRenderer::Device { page: 1, doc: 1, event: DeviceEvent::Position { id: 1, fix } };
+    let ok = message(fix());
+    assert_eq!(ToRenderer::decode(&ok.encode()).unwrap(), ok);
+    for bad in [Fix { latitude: f64::NAN, ..fix() }, Fix { speed: Some(f64::INFINITY), ..fix() }] {
+        assert!(ToRenderer::decode(&message(bad).encode()).is_err());
+    }
+}
+
 /// Claves de acceso: listas, nombres y bytes acotados en los dos sentidos.
 #[test]
 fn credential_messages_are_bounded() {
@@ -195,7 +220,8 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::FontData { file: 2, shared: Some((0x44, 1234)), frozen: true },
         ToRenderer::DialogReply { page: 1, dialog: 1, accepted: true, text: None },
         ToRenderer::PermissionReply { page: 1, request: 2, granted: None },
-        ToRenderer::CookieReply { page: 1, request: 3, cookies: "a=b".into() },
+        ToRenderer::CookieReply { page: 1, request: 3, cookies: "a=b".into(), fresh_for: u32::MAX },
+        ToRenderer::CookiesChanged {},
         ToRenderer::StorageReply { page: 1, request: 3, result: StorageResult::Keys { keys: vec!["k".into()] } },
         ToRenderer::RestoreSameDocument {
             page: 1,
@@ -294,6 +320,9 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::MessagePart { page: 1, first: true, data: Bytes(vec![5]) },
         ToRenderer::MessageCredit { bytes: 1 << 40, messages: 7 },
         ToRenderer::FrameRendered { page: 1, rendered: false },
+        ToRenderer::FrameFocus { page: 1, doc: 2, at: FocusAt::Child { frame: 3 } },
+        ToRenderer::FrameFocus { page: 1, doc: 2, at: FocusAt::Here {} },
+        ToRenderer::FrameFocus { page: 1, doc: 2, at: FocusAt::Elsewhere {} },
         ToRenderer::Idb { page: 1, doc: 2, ctx: 3, data: Bytes(vec![1, 0, 0, 0, 1]) },
         ToRenderer::ServiceWorker { page: 1, doc: 2, ctx: 1, data: Bytes(vec![1, 0, 0, 0, 1]) },
         ToRenderer::StartServiceWorker { page: 1, doc: 2, url: "https://a.test/sw.js".into(), module: true, start: Bytes(vec![1]) },
@@ -343,6 +372,9 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::Credentials { page: 1, doc: 2, event: CredentialsEvent::Asserted { id: 2, response: assertion() } },
         ToRenderer::Credentials { page: 1, doc: 2, event: CredentialsEvent::Failed { id: 3, error: CredentialsError::Pending } },
         ToRenderer::Credentials { page: 1, doc: 2, event: CredentialsEvent::Available { id: 4, available: true } },
+        ToRenderer::Device { page: 1, doc: 2, event: DeviceEvent::Locating { id: 1 } },
+        ToRenderer::Device { page: 1, doc: 2, event: DeviceEvent::Position { id: 1, fix: fix() } },
+        ToRenderer::Device { page: 1, doc: 2, event: DeviceEvent::LocationFailed { id: 1, error: LocationError::Policy } },
     ]
 }
 
@@ -362,6 +394,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             url: "https://a.example/".into(),
             method: "POST".into(),
             upload: None,
+            files: Vec::new(),
             body: Some(Bytes(b"a=1".to_vec())),
             content_type: Some("application/x-www-form-urlencoded".into()),
             disposition: Disposition::NewBackgroundTab,
@@ -405,6 +438,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             method: "GET".into(),
             headers: vec![("accept".into(), "image/*".into())],
             upload: None,
+            files: Vec::new(),
             progress: false,
             body: None,
             destination: Destination::Image,
@@ -527,6 +561,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             url: "https://a.example/".into(),
             method: "GET".into(),
             upload: None,
+            files: Vec::new(),
             body: None,
             content_type: None,
             user_gesture: true,
@@ -552,6 +587,8 @@ fn samples_to_browser() -> Vec<ToBrowser> {
         ToBrowser::Credentials { page: 1, doc: 2, op: CredentialsOp::Available { id: 3 } },
         ToBrowser::Capture { page: 1, doc: 2, op: CaptureOp::Enumerate { request: 1 } },
         ToBrowser::Capture { page: 1, doc: 2, op: CaptureOp::Watch {} },
+        ToBrowser::Device { page: 1, doc: 2, op: DeviceOp::Locate { id: 1, high_accuracy: true, watch: false, maximum_age_ms: 60_000 } },
+        ToBrowser::Device { page: 1, doc: 2, op: DeviceOp::StopLocating { id: 1 } },
         ToBrowser::CoordGone { page: 1, doc: 2, ctx: 3 },
         ToBrowser::AudioOpen { page: 1, doc: 2, player: 3, sample_rate: 48_000 },
         ToBrowser::Gl { page: 1, doc: 2, ctx: 1, data: Bytes(vec![1, 2, 3]) },
@@ -647,6 +684,7 @@ fn semantic_validation() {
             url: String::new(),
             method: "GET".into(),
             upload: None,
+            files: Vec::new(),
             body: None,
             content_type: None,
             disposition: Disposition::CurrentTab,

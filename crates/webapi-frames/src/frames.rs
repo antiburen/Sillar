@@ -331,9 +331,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
             UNDEF
         }
         11 => {
-            if matches!(r, WindowRef::Popup(_)) {
-                cx.host().window_op(rsm_webapi_host::host::WindowOp::Focus(r.clone()));
-            }
+            cx.host().window_op(rsm_webapi_host::host::WindowOp::Focus(r.clone()));
             UNDEF
         }
         12 => Ok(crate::windows::opener_of(cx, rt, r)),
@@ -649,7 +647,7 @@ fn post(cx: &Cx, rt: &mut Runtime, target: WindowRef, call: &CallInfo) -> HostRe
         },
     };
     let items = rsm_webapi_core::worker::serialize(cx, rt, message, transfer)?;
-    let (data, ports) = match rsm_webapi_core::worker::export(cx, 0, &items, rsm_webapi_core::limits::MAX_WINDOW_MESSAGE) {
+    let (data, ports) = match rsm_webapi_core::worker::export(cx, 0, items, rsm_webapi_core::limits::MAX_WINDOW_MESSAGE) {
         Ok(x) => x,
         Err(why) => return Err(dom_err(cx, rt, "DataCloneError", why)),
     };

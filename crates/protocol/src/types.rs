@@ -44,6 +44,32 @@ impl Rect {
 }
 
 wire_struct! {
+    /// Un archivo que el usuario eligio: `id` es el permiso para leerlo (ver `ToBrowser::FileRead`).
+    pub struct FileInfo {
+        pub id: u64,
+        pub name: String,
+        /// En una carpeta elegida, su ruta desde ella; si no, vacia.
+        pub relative: String,
+        pub size: u64,
+        /// Milisegundos desde 1970.
+        pub modified: i64,
+        pub mime: String,
+    }
+}
+
+wire_struct! {
+    /// Un rango de un archivo elegido que va dentro del cuerpo de una peticion, despues de `at`
+    /// bytes de los que manda el renderer. El navegador lo lee del disco.
+    #[derive(Copy, Eq)]
+    pub struct FileSpan {
+        pub at: u64,
+        pub file: u64,
+        pub offset: u64,
+        pub len: u64,
+    }
+}
+
+wire_struct! {
     /// Teclas modificadoras.
     #[derive(Copy, Default, Eq)]
     pub struct Modifiers {
@@ -56,6 +82,18 @@ wire_struct! {
 
 wire_unit_enum! {
     pub enum MouseButton { Left = 0, Right = 1, Middle = 2, Back = 3, Forward = 4 }
+}
+
+wire_enum! {
+    /// Donde esta el foco de la pestana respecto a un documento (ver `ToRenderer::FrameFocus`).
+    pub enum FocusAt {
+        /// Lo tiene este documento.
+        Here = 1 {},
+        /// Lo tiene el marco `frame` de este documento, o uno de dentro.
+        Child = 2 { frame: u32 },
+        /// Ni el ni sus marcos.
+        Elsewhere = 3 {},
+    }
 }
 
 wire_enum! {
@@ -516,6 +554,8 @@ wire_enum! {
         Focus = 3 { target: WindowRef },
         /// `window.opener = null`.
         Disown = 4 {},
+        /// `focus()` de la propia ventana o de un elemento suyo, sin tener el foco.
+        FocusSelf = 5 {},
     }
 }
 
@@ -539,7 +579,7 @@ impl WindowOp {
             WindowOp::Open { url, name, .. } => !url.is_empty() && url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
             WindowOp::Close { target } => target.as_ref().is_none_or(WindowRef::is_valid),
             WindowOp::Focus { target } => target.is_valid(),
-            WindowOp::Disown {} => true,
+            WindowOp::Disown {} | WindowOp::FocusSelf {} => true,
         }
     }
 }
@@ -594,11 +634,19 @@ pub mod frame_features {
     pub const PUBLICKEY_GET: u32 = 1 << 6;
     /// El integrador ofrece service workers (opcion apagada): `navigator.serviceWorker` existe.
     pub const SERVICE_WORKERS: u32 = 1 << 7;
+    /// El navegador tiene acceso a los dispositivos del equipo: `navigator.geolocation` existe.
+    pub const DEVICES: u32 = 1 << 8;
+    /// La politica de permisos del documento incluye `geolocation`.
+    pub const GEOLOCATION: u32 = 1 << 9;
+    /// La politica de permisos del documento incluye `gamepad`.
+    pub const GAMEPAD: u32 = 1 << 10;
     pub const CAMERA: u32 = 1 << 13;
     pub const MICROPHONE: u32 = 1 << 14;
     /// El navegador ofrece camara y microfono: `navigator.mediaDevices` existe.
     pub const CAPTURE: u32 = 1 << 15;
-    pub const ALL: u32 = 255 | CAMERA | MICROPHONE | CAPTURE;
+    /// El navegador puede abrirlos: `navigator.mediaDevices.getUserMedia` existe.
+    pub const CAPTURE_STREAMS: u32 = 1 << 16;
+    pub const ALL: u32 = 2047 | CAMERA | MICROPHONE | CAPTURE | CAPTURE_STREAMS;
 }
 
 /// Lo que el usuario ya decidio sobre los permisos de un sitio, en una palabra: dos bits por

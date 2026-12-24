@@ -58,6 +58,10 @@ impl Processes {
     pub(super) fn on_coord_gone(&mut self, host: u32, page: PageId, doc: DocumentId, ctx: u32) {
         self.coord.gone(|c| *c == Client { host, page, doc, ctx });
         self.deliver_coord();
+        // Un worker que se va deja de ser cliente; del hilo de un service worker ya se sabe.
+        if !self.sw.is_hidden(page) {
+            self.sw_worker_gone(rsm_idb::Client { host, page, doc, ctx });
+        }
     }
 
     /// Se van los clientes de IndexedDB, Cache Storage, `BroadcastChannel` y Web Locks de la pagina y
@@ -81,6 +85,8 @@ impl Processes {
         self.coord.gone(|c| c.page == page);
         self.shared_gone(|_, p| p == page);
         self.passkeys_page_gone(page);
+        self.location_page_gone(page);
+        self.gamepads_retain(|_, asking| asking != page);
         self.deliver_coord();
     }
 
@@ -92,6 +98,8 @@ impl Processes {
         self.idb.set_backlog(host, 0);
         self.coord.gone(|c| c.host == host);
         self.passkeys_host_gone(host);
+        self.location_host_gone(host);
+        self.gamepads_retain(|asking, _| asking != host);
         self.sw_host_gone(host);
         self.shared_host_gone(host);
         self.deliver_coord();
