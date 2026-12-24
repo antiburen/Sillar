@@ -24,8 +24,8 @@ impl Embedder for Host {
         !self.0.borrow().busy
     }
 
-    fn trace(&mut self, marked: &dyn Fn(Slot) -> bool, keep: &mut Vec<Slot>) {
-        keep.extend(self.0.borrow().edges.iter().filter(|e| marked(e.0)).map(|e| e.1));
+    fn trace(&mut self, reached: &[Slot], keep: &mut Vec<Slot>) {
+        keep.extend(self.0.borrow().edges.iter().filter(|e| reached.contains(&e.0)).map(|e| e.1));
     }
 
     fn sweep(&mut self, _: &dyn Fn(Slot) -> bool, _: &mut Vec<Slot>) {

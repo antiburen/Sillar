@@ -16,14 +16,23 @@ pub struct Slot {
     generation: u32,
 }
 
+impl Slot {
+    /// Su sitio, pequeno y reutilizado al liberarla: para que el anfitrion guarde lo suyo en una tabla.
+    pub fn index(self) -> usize {
+        self.index as usize
+    }
+}
+
 /// Lo que un anfitrion hace en una recoleccion completa. No tiene acceso al `Runtime`.
 pub trait Embedder {
     /// Empieza una recoleccion completa. `false` si ahora no puede mirar lo suyo: sus casillas son
     /// raices y no se le vuelve a llamar en esta.
     fn begin(&mut self) -> bool;
-    /// `marked`: si algo alcanza ya el valor de la casilla. Anade a `keep` las casillas que lo alcanzado
-    /// del anfitrion retiene. Se llama hasta que nada nuevo queda marcado.
-    fn trace(&mut self, marked: &dyn Fn(Slot) -> bool, keep: &mut Vec<Slot>);
+    /// `reached`: las casillas cuyo valor se ha visto alcanzado desde la llamada anterior (cada una una
+    /// vez por recoleccion; pueden ser de otro anfitrion, y las de valores que no son objetos no se
+    /// anuncian). Anade a `keep` las casillas que lo alcanzado del anfitrion retiene. Se llama hasta que
+    /// nada nuevo queda marcado, asi que su coste debe ir con `reached` y no con lo que el anfitrion tenga.
+    fn trace(&mut self, reached: &[Slot], keep: &mut Vec<Slot>);
     /// Tras el punto fijo, antes del barrido: olvida lo no alcanzado y anade a `free` sus casillas. Las
     /// que queden sin marcar se liberan solas.
     fn sweep(&mut self, marked: &dyn Fn(Slot) -> bool, free: &mut Vec<Slot>);
@@ -55,6 +64,8 @@ pub(crate) struct Embed {
     entries: Vec<Entry>,
     free: Vec<u32>,
     next_id: u32,
+    /// En la recoleccion en curso: (objeto, casilla) de las casillas con un objeto, por objeto.
+    watch: Vec<(u32, u32)>,
 }
 
 impl Embed {
@@ -163,6 +174,9 @@ impl Runtime {
                 }
             }
         }
+        e.watch = e.entries.iter().enumerate().filter(|(_, x)| x.used).filter_map(|(i, x)| Some((x.value.as_obj()?.0, i as u32))).collect();
+        e.watch.sort_unstable();
+        self.heap.watch(e.watch.iter().map(|w| w.0));
         for h in &mut e.hosts {
             h.active = h.traces.begin();
             if !h.active {
@@ -173,17 +187,20 @@ impl Runtime {
         }
     }
 
-    /// Marca hasta el punto fijo entre el monton y lo que retienen los anfitriones.
+    /// Marca hasta el punto fijo entre el monton y lo que retienen los anfitriones. Cada vuelta cuesta lo
+    /// recien marcado (una cadena que alterna los dos lados da una vuelta por eslabon).
     pub(crate) fn trace_all(&mut self) {
-        self.heap.trace();
         let Some(mut e) = self.embed.take() else { return };
-        let mut keep = Vec::new();
+        let (mut reached, mut keep) = (Vec::new(), Vec::new());
+        self.heap.drain();
         loop {
-            let Embed { hosts, entries, .. } = &mut *e;
-            let heap = &self.heap;
-            let marked = |s: Slot| entries.get(s.index as usize).is_some_and(|x| x.used && x.generation == s.generation && heap.is_marked(x.value));
-            for h in hosts.iter_mut().filter(|h| h.active) {
-                h.traces.trace(&marked, &mut keep);
+            reached.clear();
+            for o in self.heap.watched_hits() {
+                let from = e.watch.partition_point(|w| w.0 < o);
+                reached.extend(e.watch[from..].iter().take_while(|w| w.0 == o).map(|&(_, i)| Slot { index: i, generation: e.entries[i as usize].generation }));
+            }
+            for h in e.hosts.iter_mut().filter(|h| h.active) {
+                h.traces.trace(&reached, &mut keep);
             }
             let mut any = false;
             for s in keep.drain(..) {
@@ -194,10 +211,11 @@ impl Runtime {
                     any = true;
                 }
             }
-            if !any {
+            // Los `WeakMap` se miran cuando el anfitrion ya no tiene mas: recorrerlos cuesta lo que tengan.
+            if !any && !self.heap.ephemerons() {
                 break;
             }
-            self.heap.trace();
+            self.heap.drain();
         }
         self.embed = Some(e);
     }
@@ -226,6 +244,8 @@ impl Runtime {
             }
         }
         e.hosts.iter_mut().for_each(|h| h.active = false);
+        e.watch = Vec::new();
+        self.heap.watch(std::iter::empty());
         self.embed = Some(e);
     }
 }

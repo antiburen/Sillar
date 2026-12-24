@@ -90,6 +90,8 @@ struct St {
     embedder: Option<EmbedderId>,
     /// Marcado del almacen en la recoleccion en curso.
     marks: Option<Marks>,
+    /// En la recoleccion en curso: lo que hay detras de cada casilla, por su sitio.
+    by_slot: Vec<Option<(Slot, Node)>>,
     /// Reservado desde la ultima recoleccion forzada (ver [`COLLECT_STEP`]).
     since_forced: u64,
 }
@@ -179,6 +181,7 @@ impl St {
             module_bytes: 0,
             embedder: None,
             marks: None,
+            by_slot: Vec::new(),
             since_forced: COLLECT_STEP,
         }
     }
@@ -265,24 +268,30 @@ impl Embedder for Tracer {
         let mut marks = store.mark_start();
         store.mark(&mut marks, Node::Tag(st.js_tag));
         st.marks = Some(marks);
+        // Que hay detras de cada casilla. Alcanzar la funcion importada o el valor de un `externref` no
+        // alcanza nada del almacen.
+        st.by_slot.clear();
+        let wrappers = st.values.iter().filter(|(n, _)| !matches!(n, Node::Extern(_) | Node::Import(_))).map(|(&n, &slot)| (slot, n));
+        for (slot, n) in wrappers.chain(st.bufs.iter().chain(st.sbufs.iter()).map(|(m, slot)| (slot, Node::Memory(m)))) {
+            while st.by_slot.len() <= slot.index() {
+                st.by_slot.push(None);
+            }
+            st.by_slot[slot.index()] = Some((slot, n));
+        }
         true
     }
 
-    fn trace(&mut self, marked: &dyn Fn(Slot) -> bool, keep: &mut Vec<Slot>) {
+    fn trace(&mut self, reached: &[Slot], keep: &mut Vec<Slot>) {
         let Some(st) = self.0.upgrade() else { return };
         let mut st = st.borrow_mut();
         let st = &mut *st;
         let (Some(store), Some(marks)) = (&st.store, &mut st.marks) else { return };
-        // Lo que el script alcanza de WebAssembly. Alcanzar la funcion importada o el valor de un
-        // `externref` no alcanza nada del almacen.
-        for (&n, &slot) in &st.values {
-            if !matches!(n, Node::Extern(_) | Node::Import(_)) && !marks.reached(n) && marked(slot) {
+        // Lo que el script alcanza de WebAssembly.
+        for &s in reached {
+            if let Some(&Some((slot, n))) = st.by_slot.get(s.index())
+                && slot == s
+            {
                 store.mark(marks, n);
-            }
-        }
-        for (m, slot) in st.bufs.iter().chain(st.sbufs.iter()) {
-            if !marks.reached(Node::Memory(m)) && marked(slot) {
-                store.mark(marks, Node::Memory(m));
             }
         }
         store.mark_run(marks);
@@ -301,6 +310,7 @@ impl Embedder for Tracer {
         let mut st = st.borrow_mut();
         let st = &mut *st;
         let (Some(store), Some(marks)) = (&mut st.store, st.marks.take()) else { return };
+        st.by_slot = Vec::new();
         store.sweep(&marks);
         st.forget(&marks, marked, free);
     }

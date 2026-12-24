@@ -333,3 +333,80 @@ fn a_page_that_only_looks_at_webassembly_registers_nothing() {
         "#,
     );
 }
+
+/// Durante una importacion, JS suelta otra memoria que estaba prestada (la creo y miro en una importacion
+/// anterior), recoge y crea otra, que ocupa su hueco: al volver, cada una tiene sus bytes.
+#[test]
+fn a_memory_that_takes_the_place_of_a_lent_one_keeps_its_bytes() {
+    let (_one, mut w) = win();
+    let module = bytes(
+        r#"(module (import "js" "f" (func $f (param i32)))
+             (memory (export "mem") 1) (data (i32.const 0) "\07")
+             (func (export "run") (result i32)
+               (call $f (i32.const 1)) (call $f (i32.const 2)) (call $f (i32.const 3))
+               (i32.store8 (i32.const 1) (i32.const 9))
+               (i32.load8_u (i32.const 0))))"#,
+    );
+    check(
+        &mut w,
+        &format!(
+            r#"
+        const m = new WebAssembly.Module({module});
+        // `late`: la memoria nueva pide su buffer al momento, o en la importacion siguiente.
+        for (const late of [false, true]) {{
+          let other = null;
+          const fill = (v) => new Uint8Array(other.buffer).fill(v);
+          const f = (step) => {{
+            if (step === 1) {{ other = new WebAssembly.Memory({{ initial: 1 }}); fill(11); }}
+            else if (step === 2) {{
+              other = null;
+              gc();
+              other = new WebAssembly.Memory({{ initial: 2 }});
+              if (!late) fill(22);
+            }} else if (late) fill(22);
+          }};
+          const e = new WebAssembly.Instance(m, {{ js: {{ f }} }}).exports;
+          eq(e.run(), 7);
+          gc();
+          const own = new Uint8Array(e.mem.buffer);
+          eq(own.length, 65536);
+          eq(own[0] + ',' + own[1] + ',' + own[2], '7,9,0');
+          const b = new Uint8Array(other.buffer);
+          eq(b.length, 2 * 65536);
+          eq(b[0] + ',' + b[b.length - 1], '22,22');
+          eq(e.run(), 7);
+        }}
+        "#
+        ),
+    );
+}
+
+/// Una cadena larga que alterna los dos lados (tabla, objeto de JS, tabla...) sigue entera.
+#[test]
+fn a_long_chain_across_both_sides_stays() {
+    let (_one, mut w) = win();
+    check(
+        &mut w,
+        r#"
+        globalThis.head = new WebAssembly.Table({ element: 'externref', initial: 1 });
+        let t = head;
+        for (let i = 0; i < 3000; i++) {
+          const next = new WebAssembly.Table({ element: 'externref', initial: 1 });
+          t.set(0, { next, i });
+          t = next;
+        }
+        t.set(0, 'end');
+        "#,
+    );
+    check(
+        &mut w,
+        r#"
+        gc();
+        let t = head, k = 0;
+        for (; typeof t.get(0) !== 'string'; t = t.get(0).next) eq(t.get(0).i, k++);
+        eq(k, 3000);
+        delete globalThis.head;
+        gc();
+        "#,
+    );
+}

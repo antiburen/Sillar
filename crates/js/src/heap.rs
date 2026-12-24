@@ -1319,6 +1319,9 @@ pub(crate) struct Heap {
     pub gc_count: u64,
     gray: Vec<Gray>,
     weak: Vec<ObjId>,
+    /// Objetos que un anfitrion vigila en esta recoleccion (bits) y los ya recorridos.
+    watched: Vec<u64>,
+    watched_hits: Vec<u32>,
     /// Registros de finalizacion con valores pendientes tras la ultima recoleccion.
     pub(crate) fin_ready: Vec<ObjId>,
     epoch: u32,
@@ -1773,6 +1776,8 @@ impl Heap {
             stress: false,
             gc_count: 0,
             gray: Vec::new(),
+            watched: Vec::new(),
+            watched_hits: Vec::new(),
             weak: Vec::new(),
             fin_ready: Vec::new(),
             epoch: 0,
@@ -2888,7 +2893,26 @@ impl Heap {
         self.marks().reaction(r);
     }
 
-    fn drain(&mut self) {
+    /// Los objetos que se quiere saber cuando quedan alcanzados (ninguno: se deja de mirar).
+    pub(crate) fn watch(&mut self, objs: impl Iterator<Item = u32>) {
+        let mut bits = Vec::new();
+        for i in objs {
+            let w = i as usize / 64;
+            while bits.len() <= w {
+                bits.push(0u64);
+            }
+            bits[w] |= 1 << (i % 64);
+        }
+        self.watched = bits;
+        self.watched_hits.clear();
+    }
+
+    /// Los vigilados recorridos desde la ultima llamada (cada uno se recorre una vez por recoleccion).
+    pub(crate) fn watched_hits(&mut self) -> std::vec::Drain<'_, u32> {
+        self.watched_hits.drain(..)
+    }
+
+    pub(crate) fn drain(&mut self) {
         let mut m = Marks {
             objs: &mut self.objs.marks,
             strs: &mut self.strs.marks,
@@ -2913,6 +2937,9 @@ impl Heap {
         while let Some(g) = m.gray.pop() {
             match g {
                 Gray::Obj(o) => {
+                    if self.watched.get(o.0 as usize / 64).is_some_and(|w| w & (1 << (o.0 % 64)) != 0) {
+                        self.watched_hits.push(o.0);
+                    }
                     let ob = &self.objs.items[o.0 as usize];
                     m.object(ob);
                     if matches!(ob.kind, Kind::WeakMap(_) | Kind::WeakSet(_) | Kind::WeakRef(_) | Kind::Finalizer(_)) {
@@ -2979,26 +3006,29 @@ impl Heap {
     /// veces, anadiendo raices entre medias, antes de `finish_gc`.
     pub fn trace(&mut self) {
         self.drain();
-        // Efemerones: el valor de un WeakMap vive solo si vive su clave.
-        loop {
-            let mut found = Vec::new();
-            for &w in &self.weak {
-                if let Kind::WeakMap(m) = &self.objs.items[w.0 as usize].kind {
-                    for (&k, &v) in m.iter() {
-                        if v.is_heap() && self.is_marked(key_value(k)) && !self.is_marked(v) {
-                            found.push(v);
-                        }
+        while self.ephemerons() {
+            self.drain();
+        }
+    }
+
+    /// Efemerones: el valor de un WeakMap vive solo si vive su clave. Una pasada; `true` si ha marcado
+    /// algo (que falta recorrer).
+    pub(crate) fn ephemerons(&mut self) -> bool {
+        let mut found = Vec::new();
+        for &w in &self.weak {
+            if let Kind::WeakMap(m) = &self.objs.items[w.0 as usize].kind {
+                for (&k, &v) in m.iter() {
+                    if v.is_heap() && self.is_marked(key_value(k)) && !self.is_marked(v) {
+                        found.push(v);
                     }
                 }
             }
-            if found.is_empty() {
-                break;
-            }
-            for v in found {
-                self.mark(v);
-            }
-            self.drain();
         }
+        let any = !found.is_empty();
+        for v in found {
+            self.mark(v);
+        }
+        any
     }
 
     /// Para cada realm de `want`, si alguno de sus objetos esta marcado.
