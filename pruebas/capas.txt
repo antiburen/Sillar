@@ -36,10 +36,12 @@ crate rsm-idb        1  rsm-codec dev:rsm-sys
 crate rsm-text       1  rsm-codec
 crate rsm-webgl-gpu  1  rsm-sys rsm-webgl
 crate rsm-crypto     1  rsm-sys rsm-url
+# FFI de la captura (con unsafe): lo que rsm-sys no tiene por que llevar.
+crate rsm-sys-capture 1 rsm-sys
 crate rsm-coord      1  rsm-sys rsm-url rsm-protocol
 crate rsm-devices    1  rsm-sys rsm-url rsm-protocol
 crate rsm-cache-wire 2  rsm-idb
-crate rsm-capture    1  rsm-sys rsm-media rsm-protocol dev:rsm-captureproc dev:rsm-capture
+crate rsm-capture    2  rsm-sys rsm-sys-capture rsm-media rsm-protocol dev:rsm-captureproc dev:rsm-capture
 crate rsm-sw         2  rsm-idb rsm-url
 crate rsm-cache      3  rsm-sys rsm-url rsm-idb rsm-cache-wire rsm-protocol
 crate rsm-profile    1  rsm-sys rsm-url rsm-protocol
@@ -48,7 +50,7 @@ crate rsm-wasm       1  rsm-shmem
 
 # Capa 2: cascada, pintura, compilador de JS y TLS.
 crate rsm-tls        2  rsm-crypto rsm-sys
-crate rsm-captureproc 2 rsm-sys rsm-media rsm-protocol
+crate rsm-captureproc 2 rsm-sys rsm-sys-capture rsm-media rsm-protocol
 crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs
 crate rsm-gpuproc    2  rsm-sys rsm-media rsm-protocol rsm-webgl rsm-webgl-gpu
 crate rsm-css        2  rsm-css-syntax rsm-selectors rsm-css-values rsm-dom dev:rsm-sys
@@ -126,15 +128,15 @@ crate rsmium         9  rsm-sys rsm-url rsm-net rsm-image rsm-text rsm-gfx rsm-p
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un
 # proceso aislado no enlaza el broker, ni al reves. Un crate que aun no existe solo da aviso.
-prohibido rsm-engine     rsm-net rsm-protocol
+prohibido rsm-engine     rsm-net rsm-protocol rsm-sys-capture
 prohibido rsm-canvas     rsm-js rsm-webapi rsm-net
 prohibido rsm-anim       rsm-js rsm-webapi rsm-net
 prohibido rsm-svg        rsm-js rsm-webapi rsm-net
 prohibido rsm-editing    rsm-js rsm-webapi rsm-net
-prohibido rsm-renderer   rsm-net rsm-host rsm-profile rsm-mediaproc rsm-gpuproc rsm-host-base rsm-gpuhost rsm-mediahost
-prohibido rsm-mediaproc  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
+prohibido rsm-renderer   rsm-net rsm-host rsm-profile rsm-mediaproc rsm-gpuproc rsm-host-base rsm-gpuhost rsm-mediahost rsm-sys-capture
+prohibido rsm-mediaproc  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost rsm-sys-capture
 prohibido rsm-captureproc rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
-prohibido rsm-gpuproc    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
+prohibido rsm-gpuproc    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost rsm-sys-capture
 prohibido rsm-host-base  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
 prohibido rsm-gpuhost    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
 prohibido rsm-mediahost  rsm-host rsm-renderer rsm-engine rsm-layout rsm-webapi rsm-js

@@ -211,7 +211,7 @@ impl Broker {
     /// Cambia cuando puede haber cambiado la lista.
     pub fn generation(&self) -> u64 {
         match self.source {
-            Source::System => rsm_sys::capture::changes(),
+            Source::System => rsm_sys_capture::changes(),
             Source::Fake => self.simulated,
         }
     }

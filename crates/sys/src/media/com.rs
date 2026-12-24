@@ -20,7 +20,7 @@ pub struct GUID {
     pub d4: [u8; 8],
 }
 
-pub(crate) const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> GUID {
+pub const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> GUID {
     GUID { d1, d2, d3, d4 }
 }
 
@@ -41,7 +41,7 @@ pub(crate) const E_FAIL: HRESULT = 0x8000_4005u32 as i32;
 pub(crate) const E_INVALIDARG: HRESULT = 0x8007_0057u32 as i32;
 pub(crate) const E_ABORT: HRESULT = 0x8000_4004u32 as i32;
 
-dll_api! { pub(crate) struct Combase from "combase.dll" {
+dll_api! { pub struct Combase from "combase.dll" {
     fn CoInitializeEx(reserved: *mut c_void, flags: u32) -> HRESULT;
     fn CoCreateInstance(clsid: *const GUID, outer: *mut c_void, ctx: u32, iid: *const GUID, out: *mut *mut c_void) -> HRESULT;
 }}
@@ -65,6 +65,8 @@ dll_api! { pub(crate) struct Mfreadwrite from "mfreadwrite.dll" {
 }}
 
 /// Llama al metodo de la posicion `$slot` de la tabla virtual de `$obj`.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! com_call {
     ($obj:expr, $slot:expr, fn($($t:ty),*) $(-> $r:ty)?, $($a:expr),* $(,)?) => {{
         let o: *mut ::std::ffi::c_void = $obj;
@@ -77,7 +79,7 @@ macro_rules! com_call {
 pub(crate) use com_call;
 
 /// Puntero COM con una referencia propia.
-pub(crate) struct ComPtr(NonNull<c_void>);
+pub struct ComPtr(NonNull<c_void>);
 
 // SAFETY: los objetos de Media Foundation y de WASAPI que se guardan aqui son de hilo libre
 // (se crean en el apartamento multihilo) y su contador de referencias es atomico.
@@ -90,7 +92,7 @@ impl ComPtr {
     ///
     /// # Safety
     /// `p` es nulo o un puntero de interfaz COM valido cuya referencia se cede.
-    pub(crate) unsafe fn from_raw(p: *mut c_void) -> Option<ComPtr> {
+    pub unsafe fn from_raw(p: *mut c_void) -> Option<ComPtr> {
         NonNull::new(p).map(ComPtr)
     }
 
@@ -98,17 +100,17 @@ impl ComPtr {
     ///
     /// # Safety
     /// Igual que [`ComPtr::from_raw`].
-    pub(crate) unsafe fn from_out(hr: HRESULT, p: *mut c_void) -> io::Result<ComPtr> {
+    pub unsafe fn from_out(hr: HRESULT, p: *mut c_void) -> io::Result<ComPtr> {
         hr_check(hr)?;
         // SAFETY: lo garantiza quien llama.
         unsafe { ComPtr::from_raw(p) }.ok_or_else(|| hr_error(E_POINTER))
     }
 
-    pub(crate) fn as_ptr(&self) -> *mut c_void {
+    pub fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }
 
-    pub(crate) fn query(&self, iid: &GUID) -> io::Result<ComPtr> {
+    pub fn query(&self, iid: &GUID) -> io::Result<ComPtr> {
         let mut out = std::ptr::null_mut();
         // SAFETY: QueryInterface es la posicion 0 de todo objeto COM; `out` recibe una referencia.
         unsafe {
@@ -137,7 +139,7 @@ pub(crate) fn hr_error(hr: HRESULT) -> io::Error {
     io::Error::from_raw_os_error(hr)
 }
 
-pub(crate) fn hr_check(hr: HRESULT) -> io::Result<()> {
+pub fn hr_check(hr: HRESULT) -> io::Result<()> {
     if hr < 0 { Err(hr_error(hr)) } else { Ok(()) }
 }
 
@@ -147,7 +149,7 @@ pub fn error_code(e: &io::Error) -> u32 {
 }
 
 /// Inicializa COM en el hilo actual (apartamento multihilo). Se puede llamar varias veces.
-pub(crate) fn init_thread() -> io::Result<()> {
+pub fn init_thread() -> io::Result<()> {
     thread_local! {
         static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
@@ -183,6 +185,11 @@ pub(crate) fn mf_startup() -> io::Result<&'static Mfplat> {
     }
 }
 
+/// Lo mismo para quien no usa la API que devuelve [`mf_startup`].
+pub fn start_media_foundation() -> io::Result<()> {
+    mf_startup().map(|_| ())
+}
+
 /// Crea un objeto de una DLL de System32 sin pasar por el registro: `DllGetClassObject` y
 /// `IClassFactory::CreateInstance`. Asi funciona en un proceso que no puede leer el registro.
 pub(crate) fn create_from_dll(dll: &str, clsid: &GUID, iid: &GUID) -> io::Result<ComPtr> {
@@ -210,7 +217,7 @@ pub(crate) fn create_from_dll(dll: &str, clsid: &GUID, iid: &GUID) -> io::Result
 /// PROPVARIANT reducido a los tipos enteros de 64 bits que se usan aqui.
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct PROPVARIANT {
+pub struct PROPVARIANT {
     pub vt: u16,
     pub reserved: [u16; 3],
     pub value: u64,

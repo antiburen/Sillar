@@ -10,6 +10,7 @@ license.workspace = true
 rsm-media.workspace = true
 rsm-protocol.workspace = true
 rsm-sys.workspace = true
+rsm-sys-capture.workspace = true
 
 [features]
 # Frenos y plazos para las pruebas de este crate; nunca en el binario.

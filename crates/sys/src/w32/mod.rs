@@ -86,6 +86,8 @@ pub(crate) fn proc_address(module: HMODULE, name: &str) -> io::Result<*mut c_voi
 
 /// Genera una tabla de funciones resuelta en tiempo de ejecucion desde una DLL de System32.
 /// La DLL no se descarga nunca, por lo que los punteros son validos para siempre.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! dll_api {
     ($vis:vis struct $name:ident from $dll:literal {
         $( fn $f:ident ( $($a:ident : $t:ty),* $(,)? ) $(-> $r:ty)? ; )*
@@ -94,9 +96,9 @@ macro_rules! dll_api {
         $vis struct $name { $( pub $f: unsafe extern "system" fn($($t),*) $(-> $r)?, )* }
         impl $name {
             fn load() -> std::io::Result<Self> {
-                let module = $crate::w32::load_system_library($dll)?;
+                let module = $crate::base::SystemLibrary::load($dll)?;
                 Ok(Self { $( $f: {
-                    let p = $crate::w32::proc_address(module, concat!(stringify!($f), "\0"))?;
+                    let p = module.symbol(concat!(stringify!($f), "\0"))?;
                     // SAFETY: el simbolo exportado tiene exactamente esta firma segun la
                     // documentacion de Win32, y la DLL queda cargada para siempre.
                     unsafe { std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "system" fn($($t),*) $(-> $r)?>(p) }

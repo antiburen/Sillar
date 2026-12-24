@@ -10,7 +10,7 @@ listing them from inside this sandbox has not been checked, so the browser does 
 where the process uses a made-up list and a 440 Hz tone (the `pruebas` feature).
 
 ## Allowed dependencies
-`rsm-media`, `rsm-protocol`, `rsm-sys`.
+`rsm-media`, `rsm-protocol`, `rsm-sys`, `rsm-sys-capture`.
 
 ## Public interface
 `child_entry`.

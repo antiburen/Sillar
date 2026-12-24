@@ -1261,8 +1261,8 @@ impl Processes {
         let names = |p: PageId| -> Vec<String> { kids(p).iter().map(|c| self.frames.get(c).map_or_else(String::new, target)).collect() };
         let own = self.agent_of(page);
         let same = |p: PageId| p != page && own.is_some() && self.agent_of(p) == own;
-        let mut view = TreeView::default();
-        view.alive = self.frames.iter().filter(|(_, f)| f.top == top).map(|(&id, _)| id).collect();
+        let alive = self.frames.iter().filter(|(_, f)| f.top == top).map(|(&id, _)| id).collect();
+        let mut view = TreeView { alive, ..TreeView::default() };
         view.alive.sort_unstable();
         if let Some((id, f)) = self.frame_of(page) {
             view.same_top = same(top).then_some(top);

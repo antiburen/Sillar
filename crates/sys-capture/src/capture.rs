@@ -4,12 +4,15 @@
 //! Las camaras salen de `MFEnumDeviceSources` sin activar sus fuentes; el audio, de los extremos
 //! activos de WASAPI.
 
-use crate::media::com::{self, ComPtr, GUID, PROPVARIANT, com_call, guid, hr_check};
-use crate::w32::{HRESULT, dll_api};
+use rsm_sys::base::{self, ComPtr, GUID, PROPVARIANT, guid, hr_check};
+use rsm_sys::{com_call, dll_api};
 use std::ffi::c_void;
 use std::io;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+#[allow(clippy::upper_case_acronyms)]
+type HRESULT = i32;
 
 /// Clase de un dispositivo.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,7 +74,7 @@ dll_api! { struct Sources from "mf.dll" {
 
 /// Los dispositivos presentes. Los de una clase que no se pueda leer faltan.
 pub fn enumerate() -> io::Result<Vec<Device>> {
-    com::init_thread()?;
+    base::init_thread()?;
     let mut out = Vec::new();
     audio(Kind::AudioInput, &mut out)?;
     if let Err(e) = cameras(&mut out) {
@@ -142,7 +145,7 @@ fn endpoint_id(device: &ComPtr) -> String {
 
 fn audio(kind: Kind, out: &mut Vec<Device>) -> io::Result<()> {
     let flow = i32::from(kind == Kind::AudioInput);
-    let api = com::Combase::get()?;
+    let api = base::Combase::get()?;
     let mut p = std::ptr::null_mut();
     // SAFETY: creacion documentada del enumerador; `p` recibe una referencia.
     let enumerator = unsafe {
@@ -193,7 +196,7 @@ fn attribute(source: &ComPtr, key: &GUID) -> String {
 }
 
 fn cameras(out: &mut Vec<Device>) -> io::Result<()> {
-    com::mf_startup()?;
+    base::start_media_foundation()?;
     let mut a = std::ptr::null_mut();
     let api = Attributes::get()?;
     // SAFETY: MFCreateAttributes entrega una referencia en `a`.
@@ -201,7 +204,8 @@ fn cameras(out: &mut Vec<Device>) -> io::Result<()> {
         let hr = (api.MFCreateAttributes)(&mut a, 1);
         ComPtr::from_out(hr, a)?
     };
-    com::Attrs(&filter).set_guid(&SOURCE_TYPE, &SOURCE_TYPE_VIDCAP)?;
+    // SAFETY: IMFAttributes::SetGUID es la posicion 24.
+    hr_check(unsafe { com_call!(filter.as_ptr(), 24, fn(*const GUID, *const GUID) -> HRESULT, &SOURCE_TYPE, &SOURCE_TYPE_VIDCAP) })?;
     let (mut list, mut count) = (std::ptr::null_mut(), 0u32);
     let api = Sources::get()?;
     // SAFETY: `list` recibe una matriz de `count` interfaces reservada por COM.

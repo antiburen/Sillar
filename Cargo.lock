@@ -57,6 +57,7 @@ dependencies = [
  "rsm-media",
  "rsm-protocol",
  "rsm-sys",
+ "rsm-sys-capture",
 ]
 
 [[package]]
@@ -66,6 +67,7 @@ dependencies = [
  "rsm-media",
  "rsm-protocol",
  "rsm-sys",
+ "rsm-sys-capture",
 ]
 
 [[package]]
@@ -468,6 +470,13 @@ dependencies = [
 [[package]]
 name = "rsm-sys"
 version = "0.1.0"
+
+[[package]]
+name = "rsm-sys-capture"
+version = "0.1.0"
+dependencies = [
+ "rsm-sys",
+]
 
 [[package]]
 name = "rsm-text"

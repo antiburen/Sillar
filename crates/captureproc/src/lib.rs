@@ -56,8 +56,8 @@ impl Source {
 
 /// Los del equipo. Ninguna prueba llega aqui.
 fn system() -> Vec<Device> {
-    use rsm_sys::capture::Kind;
-    let found = rsm_sys::capture::enumerate().unwrap_or_default();
+    use rsm_sys_capture::Kind;
+    let found = rsm_sys_capture::enumerate().unwrap_or_default();
     found
         .into_iter()
         .map(|d| Device {

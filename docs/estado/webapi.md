@@ -528,7 +528,7 @@ restricciones solo se aplica `deviceId`.
 Todavía no: vídeo, `getDisplayMedia` (compartir pantalla no está aprobado), las demás restricciones de audio (no hay
 cancelación de eco, supresión de ruido ni ganancia automática, y `getSettings` lo dice), Web Audio
 (`createMediaStreamSource`), `MediaRecorder` ni reproducir un flujo en `<audio>`. Fuera del modo de prueba no se ofrece `navigator.mediaDevices`: la enumeración del sistema
-(`rsm_sys::capture`, desde el proceso de captura) está escrita y falta comprobar, con el usuario delante, que su
+(`rsm_sys_capture`, desde el proceso de captura) está escrita y falta comprobar, con el usuario delante, que su
 AppContainer la permita. Por comprobar ahí: nombres
 y entradas `default`/`communications` de Chrome en Windows, agrupación (`groupId`) de micrófono y cámara de un mismo
 aparato y el aviso de cambios. Capturar de un micrófono real no está escrito. Con permiso, `getCapabilities()` solo dice `deviceId` y `groupId` (Chrome da además los

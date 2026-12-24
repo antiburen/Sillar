@@ -9,8 +9,8 @@
 //!   `unsafe`). Nada puede bajar los lints: `.cargo/config.toml` solo tiene el alias `x` y los flujos de CI no
 //!   usan `--cap-lints` ni `-A`;
 //! - el texto: `unsafe`, `allow(unsafe_code)`, `proc_macro` y `unsafe` en los ejemplos de la documentacion fuera de
-//!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de `rsm-sys`; y lo vetado de cada crate
-//!   de la lista;
+//!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`rsm-sys` y
+//!   `rsm-sys-capture`); y lo vetado de cada crate de la lista;
 //! - el disco: lo que Cargo compila o enlaza esta todo a la vista. Ningun binario enlazable versionado, ningun `.rs`
 //!   escondido por `.gitignore` ni enlace simbolico en `crates/`, scripts de compilacion solo los de
 //!   [`SCRIPTS_DE_COMPILACION`] (buscados en disco como hace Cargo, y comparados enteros con su copia de aqui);
@@ -38,7 +38,7 @@ pub struct CrateUnsafe {
     pub vetado: &'static [&'static str],
     /// Si ha de ser `#![no_std]` del todo: sin ningun `extern crate`.
     pub no_std: bool,
-    /// Si puede usar FFI (`#[link]`, bloques `extern`): solo el crate del sistema operativo.
+    /// Si puede usar FFI (`#[link]`, bloques `extern`): solo los crates que hablan con el sistema operativo.
     pub ffi: bool,
     /// Si puede usar `#[path]` (solo a un archivo de la misma carpeta).
     pub path: bool,
@@ -82,6 +82,7 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
         ffi: false,
         path: false,
     },
+    CrateUnsafe { dir: "crates/sys-capture", motivo: "captura de camara y microfono (FFI)", vetado: &[], no_std: false, ffi: true, path: false },
 ];
 
 /// Lista legible de las carpetas permitidas.
@@ -605,7 +606,8 @@ pub fn comprobar_rs(rel: &str, texto: &str, codigo: &str, paquetes: &BTreeSet<St
     // FFI solo en el crate del sistema operativo: un `#[link]` a una biblioteca con un inicializador corre codigo
     // nativo sin `unsafe` (en la edicion 2021 los bloques `extern` ni siquiera lo pedian).
     if !lista_de.is_some_and(|c| c.ffi) {
-        let ffi = |p: usize, que: &str| error(rel, rust::linea_de(codigo, p), "unsafe", format!("{que} fuera de rsm-sys (FFI; RULES, regla 3)"));
+        let ffi =
+            |p: usize, que: &str| error(rel, rust::linea_de(codigo, p), "unsafe", format!("{que} fuera de rsm-sys y rsm-sys-capture (FFI; RULES, regla 3)"));
         for (p, _, a) in &attrs {
             if usa_clave(a, "link") {
                 out.push(ffi(*p, "`#[link]`"));
