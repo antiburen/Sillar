@@ -549,3 +549,95 @@ fn stroke_outlines_in_the_list_are_bounded() {
     let p = Picture::of(even);
     assert_eq!([p.at(25, 50), p.at(75, 50)], [RED, WHITE]);
 }
+
+/// Que se ve, en las cuatro esquinas y el centro, de una caja verde de 100x100 recortada por
+/// `url(#c)`, con `defs` en un `<svg>`.
+fn clipped(defs: &str) -> [bool; 5] {
+    let p = Picture::of(&format!("<div style='width:100px;height:100px;background:lime;clip-path:url(#c)'></div><svg width=0 height=0>{defs}</svg>"));
+    [(25, 25), (75, 25), (75, 75), (25, 75), (50, 50)].map(|(x, y)| p.at(x, y) == LIME)
+}
+
+#[test]
+fn clip_path_url_clips_html_boxes() {
+    const ALL: [bool; 5] = [true; 5];
+    const NONE: [bool; 5] = [false; 5];
+    const FIRST: [bool; 5] = [true, false, false, false, false];
+    let half = "<rect width=50 height=50 />";
+    assert_eq!(clipped(&format!("<clipPath id=c>{half}</clipPath>")), FIRST);
+    assert_eq!(clipped("<clipPath id=c clipPathUnits=objectBoundingBox><circle cx=.75 cy=.75 r=.2 /></clipPath>"), [false, false, true, false, false]);
+    // Los hijos se unen: al pisarse no abren un hueco, vayan en el sentido que vayan.
+    assert_eq!(clipped("<clipPath id=c><rect width=60 height=60 /><path d='M40 40V100H100V40Z' /></clipPath>"), [true, false, true, false, true]);
+    assert_eq!(clipped("<clipPath id=c><path clip-rule=evenodd d='M0 0H100V100H0Z M40 40H60V60H40Z' /></clipPath>"), [true, true, true, true, false]);
+    assert_eq!(clipped("<clipPath id=c><use href='#r' x=50 /></clipPath><rect id=r width=50 height=50 />"), [false, true, false, false, false]);
+    // El recorte del `<clipPath>` y el de un hijo se cruzan con lo suyo.
+    let wide = "<clipPath id=w><rect width=100 height=50 /></clipPath>";
+    assert_eq!(clipped(&format!("<clipPath id=c clip-path='url(#w)'><rect width=50 height=100 /></clipPath>{wide}")), FIRST);
+    assert_eq!(
+        clipped(&format!("<clipPath id=c><rect width=50 height=100 clip-path='url(#w)' /><rect x=60 y=60 width=40 height=40 /></clipPath>{wide}")),
+        [true, false, true, false, false]
+    );
+    // Vacio, o solo con lo que no cuenta, no deja ver nada.
+    for nothing in ["", "<g><rect width=100 height=100 /></g>", "<rect width=100 height=100 visibility=hidden />", "<rect width=100 height=100 display=none />"]
+    {
+        assert_eq!(clipped(&format!("<clipPath id=c>{nothing}</clipPath>")), NONE, "{nothing}");
+    }
+    // Lo que no nombra un `<clipPath>` no recorta, ni el que se cita a si mismo por ello.
+    assert_eq!(clipped(&format!("<clipPath id=other>{half}</clipPath>")), ALL);
+    assert_eq!(clipped(&format!("<mask id=c>{half}</mask>")), ALL);
+    assert_eq!(clipped(&format!("<clipPath id=c clip-path='url(#c)'>{half}</clipPath>")), FIRST);
+    // El origen es la esquina de la caja de borde.
+    let p = Picture::of(
+        "<div style='width:80px;height:80px;border:10px solid red;background:lime;clip-path:url(#c)'></div>\
+         <svg width=0 height=0><clipPath id=c><rect width=100 height=50 /></clipPath></svg>",
+    );
+    assert_eq!([p.at(5, 5), p.at(50, 25), p.at(50, 75)], [RED, LIME, WHITE]);
+}
+
+#[test]
+fn clip_paths_can_be_made_of_text() {
+    let text = "<clipPath id=c><text y=80 font-size=80>MMMM</text></clipPath>";
+    let html = format!("<div style='width:100px;height:100px;background:lime;clip-path:url(#c)'></div><svg width=0 height=0>{text}</svg>");
+    let svg = format!("<svg width=100 height=100>{text}<rect width=100 height=100 fill=lime clip-path='url(#c)' /></svg>");
+    for body in [html, svg] {
+        let p = Picture::of(&body);
+        let shown = (0..100).flat_map(|y| (0..100).map(move |x| (x, y))).filter(|&(x, y)| p.at(x, y) == LIME).count();
+        assert!((1000..6000).contains(&shown), "{shown}: {body}");
+        assert_eq!(p.at(50, 5), WHITE);
+    }
+}
+
+#[test]
+fn clip_paths_follow_the_document_and_the_pointer() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>body { margin: 0 } div { position: absolute; top: 0; left: 0; width: 100px; height: 100px }</style>\
+         <div id=under></div><div id=a style='background: lime; clip-path: url(#late)'></div><svg width=0 height=0></svg>\
+         <script>document.addEventListener('click', e => console.log('click ' + e.target.id))</script>",
+    );
+    let at = "[[25, 25], [75, 25]].map(([x, y]) => document.elementFromPoint(x, y).id).join()";
+    // El `<clipPath>` aun no existe.
+    assert_eq!(t.js(at), "a,a");
+    t.js("document.querySelector('svg').innerHTML = '<clipPath id=late><rect width=50 height=50 /></clipPath>'");
+    assert_eq!(t.js(at), "a,under");
+    let green = |t: &mut Test| {
+        let px = raster(&t.paint(), W, H);
+        [(25, 25), (75, 25)].map(|(x, y): (usize, usize)| px[(y * W as usize + x) * 4 + 1] == 255 && px[(y * W as usize + x) * 4] == 0)
+    };
+    assert_eq!(green(&mut t), [true, false]);
+    t.click(75, 25);
+    assert_eq!(t.logs(), ["click under"]);
+    assert_eq!(t.js("document.elementsFromPoint(75, 25).some(e => e.id === 'a')"), "false");
+    t.js("document.querySelector('rect').setAttribute('width', 100)");
+    assert_eq!(t.js(at), "a,a");
+    assert_eq!(green(&mut t), [true, true]);
+    // Dos piezas que se pisan se unen por alfa, y tambien se repinta al cambiar una.
+    t.js("late.innerHTML = '<rect width=40 height=40 /><rect x=20 width=40 height=40 />'");
+    assert_eq!(green(&mut t), [true, false]);
+    t.js("late.lastChild.setAttribute('x', 40)");
+    assert_eq!(green(&mut t), [true, true]);
+    // Las formas basicas tambien cuentan al apuntar.
+    t.js("a.style.clipPath = 'circle(20px at 25px 25px)'");
+    assert_eq!(t.js(at), "a,under");
+    t.js("a.style.clipPath = 'polygon(50px 0, 100px 0, 100px 100px, 50px 100px)'");
+    assert_eq!(t.js(at), "under,a");
+}

@@ -67,9 +67,10 @@ No soportado o pendiente:
 - `content-visibility: auto` contiene como en el estándar, pero no deja de calcular ni pintar lo que está fuera de la
   vista (es una optimización); `hidden` no pinta.
 - `text-emphasis`: en escritura vertical las marcas no cambian de lado.
-- SVG: no hay `vector-effect`, `baseline-shift`, `alignment-baseline`, `flood-*`, `lighting-color` ni
+- SVG: de `vector-effect` solo `non-scaling-stroke`; no hay `baseline-shift`, `alignment-baseline`, `flood-*`, `lighting-color` ni
   `shape-rendering` (`color-interpolation` solo cuenta en los gradientes, como atributo o en `style`); `width` y `height` de CSS no dan tamaño a las formas.
-- `attr()` fuera de `content`, `path()` en `clip-path`, `dir=auto`.
+- `attr()` fuera de `content`, `dir=auto`.
+- `clip-path: url()` de un `<clipPath>` de otro archivo.
 - Estilos encapsulados: hojas por árbol de sombra (`<style>` y `adoptedStyleSheets`), `:host`, `:host()`,
   `:host-context()`, `::slotted()`, `::part()` y orden de los contextos de encapsulado; la herencia sigue el árbol
   aplanado. Sin `exportparts`. Las dependencias de las hojas de sombra no se registran: un cambio en un elemento de un

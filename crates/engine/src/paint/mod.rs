@@ -3,12 +3,13 @@
 //! Todo se emite en pixeles fisicos. Las cajas se ajustan a la rejilla de pixeles y las
 //! transformaciones se aplican encima, como hacen los demas navegadores.
 //!
-//! No soportado: `mask-image` de un `<mask>` de otro archivo y lineas `dashed`/`dotted`
-//! ajustadas a las esquinas.
+//! No soportado: `mask-image` de un `<mask>` y `clip-path` de un `<clipPath>` de otro archivo, y
+//! lineas `dashed`/`dotted` ajustadas a las esquinas.
 
 pub(crate) mod blankframe;
 mod border_image;
 mod boxes;
+pub(crate) mod clip;
 mod gradient;
 mod text;
 
@@ -120,6 +121,8 @@ pub(crate) struct Painter<'a> {
     pub v: &'a View,
     pub doc: &'a Document,
     pub rec: Recorder,
+    /// El alfa que pide el `clip-path` del grupo que se acaba de abrir.
+    cover: Option<clip::Cover>,
     /// Pixeles fisicos por px CSS.
     pub s: f32,
     pub now: Instant,
@@ -226,6 +229,7 @@ impl View {
             v: self,
             doc,
             rec: Recorder::new(view, port, background),
+            cover: None,
             s,
             now,
             canvas: std::mem::take(&mut canvas),
@@ -339,8 +343,9 @@ impl<'a> Painter<'a> {
         let v = self.v;
         // Los grupos abiertos que no se emitieron por quedar fuera.
         let mut skipped = 0usize;
-        // De cada grupo abierto: el elemento con mascara del que es, y si pasa por un filtro.
-        let mut masks: Vec<(Option<&PaintItem>, bool)> = Vec::new();
+        // De cada grupo abierto: el elemento con mascara del que es, si pasa por un filtro, y el
+        // alfa de su `clip-path` si no basta un trazado.
+        let mut masks: Vec<(Option<&PaintItem>, bool, Option<clip::Cover>)> = Vec::new();
         for (at, i) in v.layout.paint().iter().enumerate() {
             let opens = matches!(i.kind, PaintKind::PushTransform(_) | PaintKind::PushClip | PaintKind::PushLayer | PaintKind::PushAnchor(_));
             let closes = matches!(i.kind, PaintKind::PopTransform | PaintKind::PopClip | PaintKind::PopLayer | PaintKind::PopAnchor);
@@ -349,7 +354,7 @@ impl<'a> Painter<'a> {
                 continue;
             }
             if closes {
-                let (mask, filtered) = masks.pop().unwrap_or_default();
+                let (mask, filtered, cover) = masks.pop().unwrap_or_default();
                 if let Some(m) = mask
                     && let Some(st) = v.layout.paint_style(m)
                 {
@@ -357,6 +362,9 @@ impl<'a> Painter<'a> {
                 }
                 self.filtered -= usize::from(filtered);
                 self.rec.pop();
+                if let Some(c) = cover {
+                    self.uncover(c);
+                }
                 continue;
             }
             if opens {
@@ -365,7 +373,7 @@ impl<'a> Painter<'a> {
                     let own = layer.is_some_and(|st| rsm_layout::masked(st) && !mask_is_clip(st));
                     let filtered = layer.is_some_and(|st| !st.effects.filter.is_empty() || !st.effects.backdrop_filter.is_empty());
                     self.filtered += usize::from(filtered);
-                    masks.push((own.then_some(i), filtered));
+                    masks.push((own.then_some(i), filtered, self.cover.take()));
                 } else {
                     skipped = 1;
                 }
@@ -401,7 +409,7 @@ impl<'a> Painter<'a> {
             }
             PaintKind::PushLayer => {
                 let Some(st) = self.v.layout.paint_style(i) else { return false };
-                self.layer(st, i.rect)
+                self.layer(st, i.rect, self.v.layout.paint_source(i).map(|s| s.0))
             }
             PaintKind::PushAnchor(a) => {
                 let space = match a {
@@ -419,7 +427,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn layer(&mut self, st: &ComputedStyle, r: rsm_layout::Rect) -> bool {
+    fn layer(&mut self, st: &ComputedStyle, r: rsm_layout::Rect, node: Option<NodeId>) -> bool {
         let e = &st.effects;
         if e.opacity.0 <= 0.0 {
             return false;
@@ -478,27 +486,43 @@ impl<'a> Painter<'a> {
             let q = self.snap(r);
             self.rec.backdrop(q, outer_radii(st, r, self.s), behind);
         }
-        let blend = blend_mode(e.mix_blend_mode);
+        let mut blend = blend_mode(e.mix_blend_mode);
         let shown = rsm_layout::clip_rect(st, r);
         if shown.is_some_and(|c| c.w <= 0.0 || c.h <= 0.0) {
             return false;
         }
-        let clip = match &e.clip_path {
-            ClipPath::Shape(s, reference) => Some(self.shape(s, st, r, *reference)),
-            // El rectangulo de `clip`, como un trazado mas.
-            _ => shown.map(|c| (Path::rect(self.snap(c)), FillRule::NonZero)),
-        };
+        // El rectangulo de `clip`, como un trazado mas.
+        let clip::Cut { paths, cover } = self
+            .clip_path(st, r, node)
+            .unwrap_or_else(|| clip::Cut { paths: shown.map(|c| (Path::rect(self.snap(c)), FillRule::NonZero)).into_iter().collect(), cover: None });
+        // Un recorte de alfa envuelve al grupo entero, que entonces se mezcla a traves de el.
+        if cover.is_some() {
+            self.rec.push_layer(1.0, blend, Vec::new());
+            blend = BlendMode::Normal;
+        }
         // Una capa se cierra con un solo `pop`: el recorte va dentro de una capa neutra.
-        let group =
-            e.opacity.0 < 1.0 || blend != BlendMode::Normal || !filters.is_empty() || referenced || e.isolation == Isolation::Isolate || rsm_layout::masked(st);
-        match (clip, group) {
-            (Some((p, rule)), false) => self.rec.push_clip_path(p, rule),
-            (Some((p, rule)), true) => {
+        let group = cover.is_some()
+            || e.opacity.0 < 1.0
+            || blend != BlendMode::Normal
+            || !filters.is_empty()
+            || referenced
+            || e.isolation == Isolation::Isolate
+            || rsm_layout::masked(st);
+        self.cover = cover;
+        let mut paths = paths.into_iter();
+        match paths.next() {
+            Some((p, rule)) if !group => self.rec.push_clip_path(p, rule),
+            first => {
                 self.rec.push_layer(e.opacity.0, blend, filters);
-                self.rec.push_clip_path(p, rule);
-                self.rec.join();
+                if let Some((p, rule)) = first {
+                    self.rec.push_clip_path(p, rule);
+                    self.rec.join();
+                }
             }
-            (None, _) => self.rec.push_layer(e.opacity.0, blend, filters),
+        }
+        for (p, rule) in paths {
+            self.rec.push_clip_path(p, rule);
+            self.rec.join();
         }
         // La capa de fuera es la del ultimo filtro que se aplica; un solo `pop` las cierra todas.
         for stage in stages.into_iter().rev() {
@@ -522,59 +546,6 @@ impl<'a> Painter<'a> {
             self.rec.join();
         }
         true
-    }
-
-    /// Trazado de un `clip-path` sobre la caja de borde `r`.
-    fn shape(&self, s: &BasicShape, st: &ComputedStyle, r: rsm_layout::Rect, reference: BgBox) -> (Path, FillRule) {
-        let r = self.scaled(boxes::reference_box(st, r, reference));
-        let k = self.s;
-        // Los porcentajes ya salen en pixeles; las longitudes hay que escalarlas.
-        let len = |l: &rsm_css::LengthPercentage, base: f32| l.resolve(base / k) * k;
-        let at = |p: &rsm_css::values::Point| Point::new(r.x + len(&p.x, r.w), r.y + len(&p.y, r.h));
-        match s {
-            BasicShape::Inset { sides, radii } => {
-                let (t, rt, b, l) = (len(&sides[0], r.h), len(&sides[1], r.w), len(&sides[2], r.h), len(&sides[3], r.w));
-                let q = Rect::new(r.x + l, r.y + t, (r.w - l - rt).max(0.0), (r.h - t - b).max(0.0));
-                let radii = radii.as_ref().map_or(Radii::default(), |c| Radii([0, 1, 2, 3].map(|i| (len(&c[i].x, r.w).max(0.0), len(&c[i].y, r.h).max(0.0)))));
-                (Path::rounded_rect(q, radii.normalized(&q)), FillRule::NonZero)
-            }
-            BasicShape::Circle { radius, at: c } => {
-                let c = at(c);
-                let d = [(c.x - r.x).abs(), (r.right() - c.x).abs(), (c.y - r.y).abs(), (r.bottom() - c.y).abs()];
-                let rad = match radius {
-                    ShapeRadius::Length(l) => len(l, (r.w * r.w + r.h * r.h).sqrt() / std::f32::consts::SQRT_2),
-                    ShapeRadius::Extent(Extent::FarthestSide) => d.into_iter().fold(0.0, f32::max),
-                    ShapeRadius::Extent(_) => d.into_iter().fold(f32::MAX, f32::min),
-                };
-                (Path::ellipse(c, rad, rad), FillRule::NonZero)
-            }
-            BasicShape::Ellipse { x, y, at: c } => {
-                let c = at(c);
-                let one = |s: &ShapeRadius, a: f32, b: f32, base: f32| match s {
-                    ShapeRadius::Length(l) => len(l, base),
-                    ShapeRadius::Extent(Extent::FarthestSide) => a.max(b),
-                    ShapeRadius::Extent(_) => a.min(b),
-                };
-                let rx = one(x, (c.x - r.x).abs(), (r.right() - c.x).abs(), r.w);
-                let ry = one(y, (c.y - r.y).abs(), (r.bottom() - c.y).abs(), r.h);
-                (Path::ellipse(c, rx, ry), FillRule::NonZero)
-            }
-            BasicShape::Path { evenodd, data } => path_in(data, r, k, *evenodd),
-            BasicShape::Shape(s) => path_in(&s.path(r.w / k, r.h / k), r, k, s.evenodd),
-            BasicShape::Polygon { evenodd, points } => {
-                let mut p = Path::new();
-                for (i, (x, y)) in points.iter().enumerate() {
-                    let (x, y) = (r.x + len(x, r.w), r.y + len(y, r.h));
-                    if i == 0 {
-                        p.move_to(x, y);
-                    } else {
-                        p.line_to(x, y);
-                    }
-                }
-                p.close();
-                (p, if *evenodd { FillRule::EvenOdd } else { FillRule::NonZero })
-            }
-        }
     }
 
     fn item(&mut self, i: &PaintItem, at: usize) {
@@ -1033,15 +1004,6 @@ impl<'a> Painter<'a> {
             }
         }
     }
-}
-
-/// Unos datos de `path()`, en px de CSS desde la esquina de `r` y a la escala `k`.
-fn path_in(data: &PathData, r: Rect, k: f32, evenodd: bool) -> (Path, FillRule) {
-    let mut p = rsm_svg::path_from_data(data);
-    for q in &mut p.points {
-        *q = Point::new(r.x + q.x * k, r.y + q.y * k);
-    }
-    (p, if evenodd { FillRule::EvenOdd } else { FillRule::NonZero })
 }
 
 /// Caja de contenido dentro de la caja de borde `r`.

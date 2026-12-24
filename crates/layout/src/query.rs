@@ -795,8 +795,14 @@ impl Layout {
     /// Elemento bajo un punto del viewport. Respeta apilamiento, recortes, transformaciones,
     /// `pointer-events` y `visibility`.
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
+        self.hit_test_within(x, y, &|_, _| true)
+    }
+
+    /// Como [`Self::hit_test`], preguntando a `within` si el punto cae donde deja ver el
+    /// `clip-path` de una caja: el layout no sabe de su forma.
+    pub fn hit_test_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Option<Hit> {
         let mut found: Option<(&PaintItem, (f32, f32))> = None;
-        self.hits(x, y, |i, p| found = Some((i, p)));
+        self.hits(x, y, within, |i, p| found = Some((i, p)));
         let Some((i, p)) = found else {
             // Fuera de toda caja, el evento es de la raiz.
             let node = self.root_at(x, y)?;
@@ -817,8 +823,13 @@ impl Layout {
     /// Los elementos con una caja bajo un punto del viewport, el de encima primero y la raiz al
     /// final (`elementsFromPoint`).
     pub fn elements_at(&self, x: f32, y: f32) -> Vec<NodeId> {
+        self.elements_at_within(x, y, &|_, _| true)
+    }
+
+    /// Como [`Self::elements_at`], con el `clip-path` de [`Self::hit_test_within`].
+    pub fn elements_at_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Vec<NodeId> {
         let mut all = Vec::new();
-        self.hits(x, y, |i, _| all.extend(self.tree.b(i.bx).node.and(self.item_element(i))));
+        self.hits(x, y, within, |i, _| all.extend(self.tree.b(i.bx).node.and(self.item_element(i))));
         all.reverse();
         all.extend(self.root_at(x, y));
         let mut seen = std::collections::HashSet::new();
@@ -843,13 +854,13 @@ impl Layout {
     }
 
     /// Lo pintado que recibe el puntero en un punto, de abajo arriba.
-    fn hits<'a>(&'a self, x: f32, y: f32, mut found: impl FnMut(&'a PaintItem, (f32, f32))) {
+    fn hits<'a>(&'a self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, mut found: impl FnMut(&'a PaintItem, (f32, f32))) {
         // Punto en cada espacio de coordenadas abierto; `None` si la transformacion lo anula.
         let mut spaces = vec![Some((x, y))];
         // Recortes abiertos que dejan fuera el punto.
         let mut outside = 0usize;
         let mut clips: Vec<bool> = Vec::new();
-        // Y lo mismo con los grupos, que recortan si su caja tiene `clip`.
+        // Y lo mismo con los grupos, que recortan si su caja tiene `clip` o `clip-path`.
         let mut groups: Vec<bool> = Vec::new();
         for i in self.paint() {
             let at = spaces.last().copied().flatten();
@@ -873,8 +884,10 @@ impl Layout {
                     continue;
                 }
                 PaintKind::PushLayer => {
-                    let shown = (i.bx != NONE).then(|| clip_rect(self.tree.b(i.bx).paint_style(), i.rect)).flatten();
-                    let out = shown.is_some_and(|r| !at.is_some_and(|p| r.contains(p.0, p.1)));
+                    let st = (i.bx != NONE).then(|| self.tree.b(i.bx).paint_style());
+                    let shown = st.and_then(|s| clip_rect(s, i.rect));
+                    let out = shown.is_some_and(|r| !at.is_some_and(|p| r.contains(p.0, p.1)))
+                        || st.is_some_and(|s| s.effects.clip_path != ClipPath::None) && !at.is_some_and(|p| within(i, p));
                     groups.push(out);
                     outside += usize::from(out);
                     continue;

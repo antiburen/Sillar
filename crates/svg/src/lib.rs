@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod clip;
 mod filter;
 mod geometry;
 mod hit;
@@ -26,9 +27,10 @@ pub mod sprites;
 mod text;
 mod util;
 
+pub use clip::{Clip, html_clip};
 pub use filter::{Reference, Stage, html_filter, stages};
 pub use geometry::{Geometry, ctm, geometry, text_chars, viewport_of};
-pub use hit::hit_test;
+pub use hit::{hit_test, path_contains};
 pub use image::Pictures;
 pub use mask::html_mask;
 pub use path::from_data as path_from_data;
@@ -796,10 +798,8 @@ impl<'a> Renderer<'a> {
         if moved {
             self.push(t);
         }
-        let clip = self.prop(n, "clip-path").and_then(|v| self.clip(&v, n, &st, depth));
-        if let Some((p, rule)) = &clip {
-            self.out.push_clip_path(p.clone(), *rule);
-        }
+        let clip = self.prop(n, "clip-path").and_then(|v| self.clip(&v, &|| self.own_box(n, &st)));
+        let cut = clip.as_ref().and_then(|c| self.begin_clip(c));
         let mask = self.mask_of(n);
         if mask.is_some() {
             self.out.push_layer(1.0, BlendMode::Normal, Vec::new());
@@ -848,8 +848,8 @@ impl<'a> Renderer<'a> {
             self.apply_mask(mask, n, &st, depth);
             self.out.pop_layer();
         }
-        if clip.is_some() {
-            self.out.pop_clip();
+        if let Some(clip) = &clip {
+            self.end_clip(clip, cut);
         }
         if moved {
             self.pop(host);
@@ -1062,40 +1062,6 @@ impl<'a> Renderer<'a> {
                 _ => self.markers(n, &p, st, depth),
             }
         }
-    }
-
-    /// Recorte `url(#id)`, como un solo trazado.
-    fn clip(&self, v: &str, target: NodeId, st: &State, depth: usize) -> Option<(Path, FillRule)> {
-        let c = self.ids.get(&reference_id(v)?)?;
-        self.doc.element(c).filter(|e| e.name == *"clipPath")?;
-        let mut t = self.own_transform(c);
-        if self.doc.attr(c, "clipPathUnits") == Some("objectBoundingBox") {
-            let b = self.own_box(target, st)?;
-            t = Transform::new(b.w, 0.0, 0.0, b.h, b.x, b.y).pre(&t);
-        }
-        let mut out = Path::new();
-        let mut rule = FillRule::NonZero;
-        let up = self.state(c, &State::new(Color::BLACK));
-        for k in self.doc.children(c).take(1024) {
-            let mut n = k;
-            let mut m = t.pre(&self.own_transform(k));
-            if depth < MAX_DEPTH && self.doc.element(k).is_some_and(|e| e.name == *"use") {
-                let Some(r) = self.href(k) else { continue };
-                m = m.pre(&Transform::translate(self.len(k, "x", self.view.0, 16.0), self.len(k, "y", self.view.1, 16.0)));
-                m = m.pre(&self.own_transform(r));
-                n = r;
-            }
-            let s = self.state(n, &up);
-            if let Some(p) = self.shape(n, &s) {
-                if s.clip_even_odd {
-                    rule = FillRule::EvenOdd;
-                }
-                let p = transformed(&p, &m);
-                out.verbs.extend(p.verbs);
-                out.points.extend(p.points);
-            }
-        }
-        Some((out, rule))
     }
 }
 

@@ -8,7 +8,8 @@ use super::hit::within;
 use super::{MAX_DEPTH, Renderer, State, baseline_offset};
 use rsm_css::values::{Direction, WhiteSpaceCollapse};
 use rsm_dom::{Namespace, NodeId};
-use rsm_gfx::{Color, Paint, Point, Rect, Transform};
+use rsm_gfx::{Color, Paint, Path, Point, Rect, Transform};
+use rsm_text::font::OutlineSink;
 use rsm_text::{ShapedRun, TextStyle, VMetrics};
 use std::ops::Range;
 use std::rc::Rc;
@@ -116,6 +117,46 @@ impl TextLayout {
     pub(super) fn corners(&self, node: NodeId) -> impl Iterator<Item = Point> {
         let r = self.range_of(node);
         self.clusters.iter().filter(move |c| r.contains(&c.chars.start)).flat_map(|c| self.quad(c, 0.0, c.width()))
+    }
+
+    /// Los contornos de sus letras, en las coordenadas del texto.
+    pub(super) fn outlines(&self) -> Path {
+        let mut out = Path::new();
+        for c in &self.clusters {
+            let font = &c.run.font;
+            let k = c.run.size / f32::from(font.units_per_em().max(1));
+            let skew = if c.run.synthesis.italic { 0.2 } else { 0.0 };
+            let turned = if c.rotate != 0.0 {
+                let (sin, cos) = c.rotate.to_radians().sin_cos();
+                Transform::new(cos, sin, -sin, cos, c.x - cos * c.x + sin * c.y, c.y - sin * c.x - cos * c.y)
+            } else {
+                Transform::new(c.scale, 0.0, 0.0, 1.0, c.x - c.scale * c.x, 0.0)
+            };
+            let (mut x, mut y) = (c.x, c.y + self.shift(c));
+            for g in &c.run.glyphs[c.glyphs.clone()] {
+                let m = turned.pre(&Transform::new(k, 0.0, skew * k, -k, x + g.x_offset, y + g.y_offset));
+                font.outline(g.id, &mut Outline { out: &mut out, m });
+                x += g.x_advance;
+                y += g.y_advance;
+            }
+        }
+        out
+    }
+
+    /// Las celdas de los caracteres de `node`, como un trazado.
+    pub(super) fn cells(&self, node: NodeId) -> Path {
+        let mut out = Path::new();
+        for (i, p) in self.corners(node).enumerate() {
+            if i % 4 == 0 {
+                out.move_to(p.x, p.y);
+            } else {
+                out.line_to(p.x, p.y);
+            }
+            if i % 4 == 3 {
+                out.close();
+            }
+        }
+        out
     }
 
     /// Caja de todo el texto, para los gradientes.
@@ -376,6 +417,34 @@ impl Renderer<'_> {
                 self.out.pop_transform();
             }
         }
+    }
+}
+
+/// Recibe el contorno de un glifo y lo anade a un trazado, transformado.
+struct Outline<'a> {
+    out: &'a mut Path,
+    m: Transform,
+}
+
+impl OutlineSink for Outline<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let p = self.m.apply_xy(x, y);
+        self.out.move_to(p.0, p.1);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let p = self.m.apply_xy(x, y);
+        self.out.line_to(p.0, p.1);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let (a, p) = (self.m.apply_xy(x1, y1), self.m.apply_xy(x, y));
+        self.out.quad_to(a.0, a.1, p.0, p.1);
+    }
+    fn cubic_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let (a, b, p) = (self.m.apply_xy(x1, y1), self.m.apply_xy(x2, y2), self.m.apply_xy(x, y));
+        self.out.cubic_to(a.0, a.1, b.0, b.1, p.0, p.1);
+    }
+    fn close(&mut self) {
+        self.out.close();
     }
 }
 

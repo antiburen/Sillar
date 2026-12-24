@@ -104,8 +104,9 @@ pub fn from_data(data: &PathData) -> Path {
     }
     let mut joints = Vec::new();
     for s in list.iter() {
-        // Los mismos limites que al leer el atributo.
-        if pen.path.points.len() > MAX_POINTS || !pen.run(s.command, s.args.map(|v| v.clamp(-1e7, 1e7)), &mut joints) {
+        // Los mismos limites que al leer el atributo. Al mezclar dos trazados con un avance
+        // infinito puede salir `NaN`, que acotarlo no quita.
+        if pen.path.points.len() > MAX_POINTS || s.args.iter().any(|v| !v.is_finite()) || !pen.run(s.command, s.args.map(|v| v.clamp(-1e7, 1e7)), &mut joints) {
             break;
         }
     }
@@ -357,6 +358,13 @@ mod tests {
         let p = from_data(&fine);
         assert_eq!((p.points[0].x, p.points[0].y, p.points[1].x), (0.123_456_7, 1_234_567.8, 0.000_012_345_67));
         assert!(from_data(&PathData::None).is_empty());
+        // Un numero no finito para el trazado en su orden, como al leer el texto.
+        for bad in [f32::NAN, f32::INFINITY] {
+            let PathData::Path(list) = PathData::from_data("M0 0 L10 0 L10 10 L0 10").unwrap() else { unreachable!() };
+            let mut list = list.to_vec();
+            list[2].args[1] = bad;
+            assert_eq!(from_data(&PathData::Path(list.into())), parse_path("M0 0 L10 0"));
+        }
     }
 
     #[test]

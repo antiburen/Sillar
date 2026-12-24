@@ -8,6 +8,9 @@ Wikipedia y un blog sencillo se ven prácticamente iguales; MDN pierde varios ic
 SVG en la página: `<use>` toma símbolos del propio documento y de archivos de sprites del mismo origen (como mucho 16
 por página, con las reglas de su `<style>`); a lo que muestra un `<use>` sin tener caja (`<symbol>`, `<defs>`, un
 `<svg>` oculto) se le aplican las hojas, como a la copia en los demás navegadores (hasta 4 096 elementos). Un
+`clip-path: url(#id)` recorta también las cajas HTML, y el clic respeta el recorte (también el de las formas
+básicas). Como en el estándar y a diferencia de Chrome, vale un `<clipPath>` que está dentro de un `<svg>` con
+`display: none`; los porcentajes de sus formas van sobre la caja recortada. Un
 `<image>` se carga como un `<img>` y sigue `preserveAspectRatio`; dentro de un archivo SVG solo valen las URL `data:`.
 Los elementos de un `<svg>` dan su caja a `getBoundingClientRect` y a `IntersectionObserver`. Los colores
 con `light-dark()` siguen el `color-scheme` del elemento. El ratón, `:hover`, el cursor y `elementFromPoint` llegan a

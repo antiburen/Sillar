@@ -1612,13 +1612,13 @@ impl View {
 
     /// Lo que hay bajo un punto del viewport, entrando en los `<svg>` en linea hasta sus formas.
     pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
-        self.layout.hit_test(x, y).map(|h| svg::hit::refine(self, doc, h))
+        self.layout.hit_test_within(x, y, &|i, p| crate::paint::clip::within(self, doc, i, p)).map(|h| svg::hit::refine(self, doc, h))
     }
 
     /// Los elementos bajo un punto, el de encima primero; en un `<svg>` en linea, delante la
     /// forma que hay encima.
     pub(crate) fn elements_at(&self, doc: &Document, x: f32, y: f32) -> Vec<NodeId> {
-        let mut all = self.layout.elements_at(x, y);
+        let mut all = self.layout.elements_at_within(x, y, &|i, p| crate::paint::clip::within(self, doc, i, p));
         if let Some(h) = self.hit_test(doc, x, y)
             && !all.contains(&h.element)
         {

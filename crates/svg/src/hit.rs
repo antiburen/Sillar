@@ -127,8 +127,8 @@ impl Renderer<'_> {
     /// Como [`Self::hit_element`], ya en las coordenadas del elemento.
     fn hit_inside(&mut self, n: NodeId, st: &State, p: Point, depth: usize) -> Option<NodeId> {
         let name = self.doc.element(n)?.name.as_str();
-        if let Some((clip, rule)) = self.prop(n, "clip-path").and_then(|v| self.clip(&v, n, st, depth))
-            && !inside(&clip, rule, p)
+        if let Some(clip) = self.prop(n, "clip-path").and_then(|v| self.clip(&v, &|| self.own_box(n, st)))
+            && !clip.contains(p)
         {
             return None;
         }
@@ -262,8 +262,13 @@ fn hits(p: &Path, st: &State, at: Point, host: Transform) -> bool {
     (fill && inside(p, rule, at)) || (stroke && on_stroke())
 }
 
+/// El punto esta dentro del relleno de `p`, con la regla dada.
+pub fn path_contains(p: &Path, rule: FillRule, at: Point) -> bool {
+    inside(p, rule, at)
+}
+
 /// El punto esta dentro del relleno, con la regla dada. Los subtrazados abiertos se cierran.
-fn inside(p: &Path, rule: FillRule, at: Point) -> bool {
+pub(super) fn inside(p: &Path, rule: FillRule, at: Point) -> bool {
     let mut winding = 0i32;
     for line in flatten(p) {
         let Some(&first) = line.first() else { continue };
