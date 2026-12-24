@@ -1009,7 +1009,6 @@ impl ToBrowser {
                 check(window.as_ref().is_none_or(WindowRef::is_valid), "ventana")?;
                 check_url(url)?;
                 max_len(name, limits::MAX_FRAME_NAME, "nombre de marco")?;
-                no_controls(name, "nombre de marco")?;
                 check(!method.is_empty() && method.len() <= 32 && method.bytes().all(|b| b.is_ascii_alphabetic()), "metodo")?;
                 check_upload(body, upload)?;
                 content_type.as_ref().map_or(Ok(()), |c| {

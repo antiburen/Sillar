@@ -760,7 +760,7 @@ impl EngineHost for PageCtx {
             page: self.id,
             doc: self.doc,
             window,
-            name: name.chars().filter(|c| !c.is_control()).take(256).collect(),
+            name: name.chars().take(256).collect(),
             url: req.url,
             method: req.method,
             body,

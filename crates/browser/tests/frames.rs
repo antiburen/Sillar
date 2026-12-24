@@ -1020,6 +1020,48 @@ fn a_blank_frame_gone_to_another_origin_is_not_shown_as_blank() {
     b.release("/retenido-foto");
 }
 
+/// El nombre que una pagina da a una ventana nunca la cierra: con caracteres de control se admite,
+/// como en Chrome, y el `target` de un elemento con un marcado a medio cerrar (salto de linea y
+/// `<`) va como `_blank`.
+#[test]
+fn a_window_name_never_closes_the_page_that_gives_it() {
+    let a = Site::start("127.0.0.1");
+    a.page("/pop", "<!DOCTYPE html><script>document.title = new URLSearchParams(location.search).get('de') + ' ' + JSON.stringify(window.name);</script>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>pide</title><a id=a href='/pop?de=enlace' rel=opener target='&#10;<x'>a</a>
+        <a id=c href='/pop?de=control' target='Ab&#1;&#10;c'>c</a>
+        <form id=f action=/pop rel=opener target='&#9;<x'><input name=de value=formulario></form>
+        <form id=g action=/pop target='Con&#10;Salto'><input name=de value=envio></form>
+        <script>open('/pop?de=abre', '\\n<x'); a.click(); c.click(); f.submit(); g.submit(); open('/pop?de=largo', '\\u00e9'.repeat(3000));</script>",
+    );
+    let net = net();
+    let mut p = popups();
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let asked = |s: &Seen| {
+        s.events
+            .iter()
+            .filter_map(|e| match e {
+                PageEvent::Window { window, nav: Some(nav), .. } => Some((*window, nav.url.to_string())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| asked(s).len() == 6), "{:?} {:#?}", seen.events, p.console(page));
+    let windows = asked(&seen);
+    for (tab, (window, url)) in (2..).zip(&windows) {
+        p.bind_window(*window, tab);
+        load_in_tab(&mut p, &net, url, tab);
+    }
+    let long = format!("largo \"{}\"", "\u{e9}".repeat(256));
+    for want in ["enlace \"\"", "control \"Ab\\u0001\\nc\"", "formulario \"\"", "envio \"Con\\nSalto\"", "abre \"\\n<x\"", &long] {
+        let prefix = want.split(' ').next().unwrap();
+        assert_eq!(title_starting(&mut p, &mut seen, &format!("{prefix} ")), want);
+    }
+    assert!(p.has_page(page) && p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// El inicio de sesion por sondeo: quien abre una ventana lee su `location` cuando muestra un
 /// documento de su mismo origen exacto, y solo entonces. Ni el paso por otros origenes, ni la
 /// redireccion intermedia, ni otro puerto, ni un documento aislado dejan ver donde esta.
