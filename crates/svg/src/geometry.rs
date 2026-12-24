@@ -58,8 +58,21 @@ fn chain<'a>(
     let color = styles.and_then(|s| s.style(nodes[0])).map_or(Color::BLACK, |s| util::color(s.resolve_color(&s.text.color)));
     let pics = super::Pictures::default();
     let ids = super::Ids::around(doc, node);
-    let mut r =
-        Renderer { doc, styles, hidden, shaper, out: Builder::new(), items: 0, ids, view: viewport, shared, file: None, pics, host: Transform::IDENTITY };
+    let mut r = Renderer {
+        doc,
+        styles,
+        hidden,
+        shaper,
+        out: Builder::new(),
+        items: 0,
+        ids,
+        view: viewport,
+        shared,
+        file: None,
+        pics,
+        host: Transform::IDENTITY,
+        outline_points: 0,
+    };
     let mut st = State::new(color);
     let mut out = Vec::with_capacity(nodes.len());
     for a in nodes {

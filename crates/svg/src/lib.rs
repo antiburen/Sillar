@@ -249,6 +249,8 @@ struct Renderer<'a> {
     pics: Pictures,
     /// De las coordenadas en curso a las del `<svg>` exterior.
     host: Transform,
+    /// Puntos de contorno de trazo ya puestos en la lista.
+    outline_points: usize,
 }
 
 /// El punto de un atributo `transform-origin` en una vista de `w` por `h`.
@@ -297,6 +299,7 @@ pub fn render(
         file: None,
         pics: pics_in,
         host: Transform::IDENTITY,
+        outline_points: 0,
     };
     // El `<svg>` exterior hereda tambien de lo que lo rodea en la pagina.
     let st = r.state_from(node, &State::new(color), true);
@@ -507,6 +510,7 @@ impl<'a> Renderer<'a> {
             file: None,
             pics,
             host: Transform::IDENTITY,
+            outline_points: 0,
         }
     }
 
@@ -952,11 +956,12 @@ impl<'a> Renderer<'a> {
                 file: self.shared.map(|s| (s, sprite.url.clone())),
                 pics: std::mem::take(&mut self.pics),
                 host: self.host,
+                outline_points: self.outline_points,
             };
             if let Some(target) = r.ids.get(id) {
                 r.instance(target, st, size, depth);
             }
-            (self.out, self.items, self.pics) = (r.out, r.items, r.pics);
+            (self.out, self.items, self.pics, self.outline_points) = (r.out, r.items, r.pics, r.outline_points);
         }
         self.pop(host);
     }

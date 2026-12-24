@@ -40,7 +40,21 @@ pub fn hit_test(
     let ids = if refers { Ids::around(doc, node) } else { Ids::None };
     let color = styles.and_then(|s| s.style(node)).map_or(Color::BLACK, |s| util::color(s.resolve_color(&s.text.color)));
     let pics = super::Pictures::default();
-    let mut r = Renderer { doc, styles, hidden, shaper, out: Builder::new(), items: 0, ids, view: (w, h), shared, file: None, pics, host: Transform::IDENTITY };
+    let mut r = Renderer {
+        doc,
+        styles,
+        hidden,
+        shaper,
+        out: Builder::new(),
+        items: 0,
+        ids,
+        view: (w, h),
+        shared,
+        file: None,
+        pics,
+        host: Transform::IDENTITY,
+        outline_points: 0,
+    };
     let st = r.state(node, &State::new(color));
     r.hit_viewport(node, &st, w, h, Point::new(x, y), 0)
 }
@@ -166,6 +180,7 @@ impl Renderer<'_> {
             file: self.shared.map(|s| (s, sprite.url.clone())),
             pics: Default::default(),
             host: self.host,
+            outline_points: 0,
         };
         let found = r.ids.get(id).and_then(|target| r.hit_instance(target, st, size, p, depth));
         self.items = r.items;

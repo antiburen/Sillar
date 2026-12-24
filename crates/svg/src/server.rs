@@ -7,11 +7,11 @@ use super::geometry::flatten;
 use super::path::parse_transform;
 use super::props::{length, opacity, parse_color_in};
 use super::{Ink, MAX_DEPTH, Renderer, State, fit, transformed, view_box};
-use crate::limits::MAX_SVG_ITEMS;
+use crate::limits::{MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
 use rsm_dom::{Namespace, NodeId};
 use rsm_gfx::list::{GradientKind, Spread};
 use rsm_gfx::path::stroke_polygons;
-use rsm_gfx::{Color, FillRule, Gradient, Paint, Path, Point, Rect, Stroke, Transform};
+use rsm_gfx::{Color, FillRule, Gradient, LineCap, LineJoin, Paint, Path, Point, Rect, Stroke, Transform};
 use std::sync::Arc;
 
 /// Teselas de un patron y ordenes de dibujo que pueden sumar como mucho.
@@ -269,6 +269,8 @@ impl Renderer<'_> {
             self.push(transform);
         }
         let mut first: Option<(usize, usize)> = None;
+        // Los puntos de contorno de la primera tesela, que cada repeticion vuelve a poner.
+        let mut outlined = 0;
         let zoom = self.pics.enter(&transform.pre(&inner));
         'rows: for j in 0..rows {
             for i in 0..columns {
@@ -277,13 +279,19 @@ impl Renderer<'_> {
                 self.out.push_clip_rect(Rect::new(0.0, 0.0, w, h));
                 match first {
                     // Las demas teselas repiten las ordenes de la primera.
-                    Some((from, to)) => self.out.replay(from, to),
+                    Some((from, to)) if self.outline_points + outlined <= MAX_SVG_OUTLINE_POINTS => {
+                        self.out.replay(from, to);
+                        self.outline_points += outlined;
+                    }
+                    Some(_) => {}
                     None => {
                         let from = self.out.mark();
+                        let before = self.outline_points;
                         let tile = self.push(inner);
                         self.children(content, &state, depth + 1);
                         self.pop(tile);
                         first = Some((from, self.out.mark()));
+                        outlined = self.outline_points - before;
                     }
                 }
                 self.out.pop_clip();
@@ -316,18 +324,23 @@ impl Renderer<'_> {
         if st.width <= 0.0 || st.width.is_nan() {
             return;
         }
-        let style = Stroke { width: st.width, cap: st.cap, join: st.join, miter_limit: st.miter, dashes: st.dashes.to_vec(), dash_offset: st.dash_offset };
+        let mut style = Stroke { width: st.width, cap: st.cap, join: st.join, miter_limit: st.miter, dashes: st.dashes.to_vec(), dash_offset: st.dash_offset };
         // `non-scaling-stroke`: el contorno se traza en las coordenadas del `<svg>` exterior y
         // vuelve a las del elemento, donde van la pintura y las transformaciones.
-        let host = st.non_scaling.then(|| self.host.invert().map(|back| (self.host, back))).flatten();
+        let mut host = st.non_scaling.then(|| self.host.invert().map(|back| (self.host, back))).flatten();
+        // Con escala uniforme basta un trazo corriente mas fino, que la lista guarda compacto.
+        if let Some(scaled) = host.and_then(|(to, _)| unscaled(&style, &to)) {
+            (style, host) = (scaled, None);
+        }
         let pattern = self.pattern_of(&st.stroke);
-        if pattern.is_none() && host.is_none() {
+        let outlined = if pattern.is_some() || host.is_some() { self.outline(p, &style, host) } else { None };
+        let Some(outline) = outlined else {
+            // Sin patron ni escala que deshacer, o sin sitio en la lista para el contorno.
             if let Some(paint) = self.ink(&st.stroke, st.stroke_opacity, p.bounds()) {
                 self.out.stroke_path(p.clone(), style, paint);
             }
             return;
-        }
-        let outline = outline(p, &style, host);
+        };
         if outline.verbs.is_empty() {
             return;
         }
@@ -341,28 +354,86 @@ impl Renderer<'_> {
             }
         }
     }
+
+    /// El trazo de `p` como contorno que rellenar, contado en lo que queda del tope; sin guiones
+    /// si con ellos no cabe, y `None` si ni asi. Con `host`, la transformacion al espacio donde
+    /// se traza y su inversa.
+    fn outline(&mut self, p: &Path, style: &Stroke, host: Option<(Transform, Transform)>) -> Option<Path> {
+        let moved = host.map(|(to, _)| transformed(p, &to));
+        let lines: Vec<(Vec<(f32, f32)>, bool)> = flatten(moved.as_ref().unwrap_or(p))
+            .into_iter()
+            .map(|l| {
+                let closed = l.len() > 2 && l.first() == l.last();
+                (l.into_iter().map(|q| (q.x, q.y)).collect(), closed)
+            })
+            .collect();
+        let left = MAX_SVG_OUTLINE_POINTS.saturating_sub(self.outline_points) as f64;
+        let mut style = style.clone();
+        // La cuenta va antes: generar lo que no cabe ya costaria lo que se quiere evitar.
+        if outline_size(&lines, &style).partial_cmp(&left).is_none_or(|o| o.is_gt()) {
+            style.dashes.clear();
+            if outline_size(&lines, &style).partial_cmp(&left).is_none_or(|o| o.is_gt()) {
+                return None;
+            }
+        }
+        let mut outline = Path::new();
+        for poly in stroke_polygons(&lines, &style, 0.1) {
+            let mut points = poly.into_iter().map(|(x, y)| host.map_or((x, y), |(_, back)| back.apply_xy(x, y)));
+            let Some((x, y)) = points.next() else { continue };
+            outline.move_to(x, y);
+            for (x, y) in points {
+                outline.line_to(x, y);
+            }
+            outline.close();
+        }
+        self.outline_points += outline.points.len();
+        Some(outline)
+    }
 }
 
-/// El trazo de `p` como contorno que rellenar. Con `host`, la transformacion al espacio donde
-/// se traza y su inversa.
-fn outline(p: &Path, style: &Stroke, host: Option<(Transform, Transform)>) -> Path {
-    let moved = host.map(|(to, _)| transformed(p, &to));
-    let lines: Vec<(Vec<(f32, f32)>, bool)> = flatten(moved.as_ref().unwrap_or(p))
-        .into_iter()
-        .map(|l| {
-            let closed = l.len() > 2 && l.first() == l.last();
-            (l.into_iter().map(|q| (q.x, q.y)).collect(), closed)
-        })
-        .collect();
-    let mut outline = Path::new();
-    for poly in stroke_polygons(&lines, style, 0.1) {
-        let mut points = poly.into_iter().map(|(x, y)| host.map_or((x, y), |(_, back)| back.apply_xy(x, y)));
-        let Some((x, y)) = points.next() else { continue };
-        outline.move_to(x, y);
-        for (x, y) in points {
-            outline.line_to(x, y);
-        }
-        outline.close();
+/// `style` medido en el elemento cuando `host` solo gira, desplaza y escala por igual; `None` si
+/// deforma, o si los guiones quedan tan cortos que ya no se distinguen.
+fn unscaled(style: &Stroke, host: &Transform) -> Option<Stroke> {
+    let Transform { a, b, c, d, .. } = *host;
+    let scale = host.mean_scale();
+    let near = |x: f32, y: f32| (x - y).abs() <= scale * 1e-5;
+    if !(scale > 0.0 && scale.is_finite()) || !(near(a, d) && near(b, -c) || near(a, -d) && near(b, c)) {
+        return None;
     }
-    outline
+    let dashes: Vec<f32> = style.dashes.iter().map(|v| v / scale).collect();
+    // `dash` da por continuo un patron que no llega a una centesima.
+    if !dashes.is_empty() && dashes.iter().sum::<f32>() <= 0.02 && style.dashes.iter().sum::<f32>() > 0.0 {
+        return None;
+    }
+    Some(Stroke { width: style.width / scale, dashes, dash_offset: style.dash_offset / scale, ..style.clone() })
+}
+
+/// Cota de los puntos que tendra el contorno de `lines` trazado con `style`.
+fn outline_size(lines: &[(Vec<(f32, f32)>, bool)], style: &Stroke) -> f64 {
+    // Los de un circulo, como en `stroke_polygons` con la tolerancia de 0,1.
+    let half = f64::from(style.width) / 2.0;
+    let circle = if half > 0.1 { (std::f64::consts::PI / (1.0 - 0.1 / half).acos()).ceil().clamp(8.0, 256.0) } else { 8.0 };
+    let cap = match style.cap {
+        LineCap::Butt => 0.0,
+        LineCap::Square => 4.0,
+        LineCap::Round => circle,
+    };
+    let join = if style.join == LineJoin::Round { circle } else { 4.0 };
+    let segments: usize = lines.iter().map(|(l, closed)| l.len().saturating_sub(usize::from(!closed))).sum();
+    let mut dashes = 0.0;
+    let period: f64 = style.dashes.iter().map(|v| f64::from(v.max(0.0))).sum();
+    if period > 0.01 {
+        let length: f64 = lines
+            .iter()
+            .map(|(l, closed)| {
+                let back = l.first().filter(|_| *closed);
+                l.iter().zip(l.iter().skip(1).chain(back)).map(|(a, b)| f64::from((b.0 - a.0).hypot(b.1 - a.1))).sum::<f64>()
+            })
+            .sum();
+        // Una lista impar se repite: un periodo son dos vueltas con tantos guiones como valores.
+        let (turns, count) = if style.dashes.len() % 2 == 1 { (2.0, style.dashes.len()) } else { (1.0, style.dashes.len() / 2) };
+        dashes = length / (period * turns) * count as f64 + lines.len() as f64;
+    }
+    let pieces = lines.len() as f64 + dashes;
+    (segments as f64 + dashes) * (4.0 + join) + pieces * 2.0 * cap
 }

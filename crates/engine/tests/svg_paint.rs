@@ -518,3 +518,34 @@ fn clip_paths_drawn_with_shape_and_path() {
     assert_eq!([p.at(10, 10), p.at(30, 10)], [RED, WHITE]);
     assert_eq!([p.at(10, 30), p.at(30, 30)], [WHITE, RED]);
 }
+
+#[test]
+fn stroke_outlines_in_the_list_are_bounded() {
+    // Escalas enormes con guiones cortos: cientos de miles de guiones por forma, y muchas formas.
+    let lines: String = (0..100).map(|i| format!("<path d='M0 {}H100' />", 0.0001 * i as f32)).collect();
+    let stretched = format!(
+        "<svg width=100 height=100><g transform='scale(1000, 900)' stroke=red stroke-width=10 stroke-dasharray=10>{}</g></svg>",
+        lines.replace("<path ", "<path vector-effect=non-scaling-stroke ")
+    );
+    // Lo mismo con un patron, que siempre va como contorno.
+    let patterned = format!(
+        "<svg width=100 height=100><pattern id=p patternUnits=userSpaceOnUse width=20000 height=100><rect width=20000 height=100 fill=blue /></pattern>\
+           <g stroke='url(#p)' stroke-width=10 stroke-dasharray=0.01>{}</g></svg>",
+        "<path d='M0 50H10000' />".repeat(100)
+    );
+    // Con escala uniforme no hace falta contorno.
+    let even = "<svg width=100 height=100><line x2=100 y1=0.5 y2=0.5 transform='scale(100)' stroke=red stroke-width=10 \
+        stroke-dasharray=50 vector-effect=non-scaling-stroke /></svg>";
+    for body in [&stretched, &patterned, even] {
+        let mut t = Test::new();
+        t.load(&format!("<!DOCTYPE html><body>{body}"));
+        let bytes = t.paint().bytes();
+        assert!(bytes < 4 << 20, "{bytes}: {body:.60}");
+    }
+    let p = Picture::of(&stretched);
+    // Lo que ya no cabe se sigue pintando, sin guiones.
+    assert_eq!(p.at(50, 5), RED);
+    assert_eq!(p.at(50, 40), WHITE);
+    let p = Picture::of(even);
+    assert_eq!([p.at(25, 50), p.at(75, 50)], [RED, WHITE]);
+}
