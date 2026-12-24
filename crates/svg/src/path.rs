@@ -1,5 +1,6 @@
 //! Datos de trazado (`d`), listas de puntos y transformaciones de SVG.
 
+use rsm_css::values::PathData;
 use rsm_gfx::{Path, Transform};
 
 /// Puntos maximos de un trazado.
@@ -73,16 +74,42 @@ impl<'a> Numbers<'a> {
             _ => None,
         }
     }
-    fn pair(&mut self) -> Option<(f32, f32)> {
-        Some((self.number()?, self.number()?))
+    /// Los numeros de la orden `cmd` (los indicadores de un arco, como 0 o 1); `None` si faltan o
+    /// no es una orden.
+    fn args(&mut self, cmd: u8) -> Option<[f32; 7]> {
+        let count = match cmd.to_ascii_uppercase() {
+            b'Z' => 0,
+            b'H' | b'V' => 1,
+            b'M' | b'L' | b'T' => 2,
+            b'S' | b'Q' => 4,
+            b'C' => 6,
+            b'A' => 7,
+            _ => return None,
+        };
+        let arc = cmd.eq_ignore_ascii_case(&b'A');
+        let mut out = [0.0; 7];
+        for (i, v) in out.iter_mut().enumerate().take(count) {
+            *v = if arc && (i == 3 || i == 4) { f32::from(u8::from(self.flag()?)) } else { self.number()? };
+        }
+        Some(out)
     }
 }
 
-/// El trazado de unos datos de `path()` de CSS.
-pub fn from_data(data: &rsm_css::values::PathData) -> Path {
-    let mut d = String::new();
-    data.write_data(&mut d);
-    parse_path(&d)
+/// El trazado de unos datos de `path()` de CSS, orden a orden y sin pasar por texto.
+pub fn from_data(data: &PathData) -> Path {
+    let mut pen = Pen::default();
+    let PathData::Path(list) = data else { return pen.path };
+    if !list.first().is_some_and(|s| s.command.eq_ignore_ascii_case(&b'M')) {
+        return pen.path;
+    }
+    let mut joints = Vec::new();
+    for s in list.iter() {
+        // Los mismos limites que al leer el atributo.
+        if pen.path.points.len() > MAX_POINTS || !pen.run(s.command, s.args.map(|v| v.clamp(-1e7, 1e7)), &mut joints) {
+            break;
+        }
+    }
+    pen.path
 }
 
 /// Trazado del atributo `d`. Ante un error se conserva lo leido hasta ahi.
@@ -99,22 +126,14 @@ pub(super) fn path_joints(d: &str) -> Vec<usize> {
 }
 
 fn parse_with_joints(d: &str, joints: &mut Vec<usize>) -> Path {
-    let mut p = Path::new();
+    let mut pen = Pen::default();
     let mut n = Numbers::new(d);
-    let (mut x, mut y) = (0.0f32, 0.0f32);
-    let (mut sx, mut sy) = (0.0f32, 0.0f32);
-    // Ultimo punto de control y si era cubica (`true`) o cuadratica.
-    let mut ctrl: Option<(f32, f32, bool)> = None;
-    let mut open = false;
     let mut cmd = match n.command() {
         Some(c @ (b'M' | b'm')) => c,
-        _ => return p,
+        _ => return pen.path,
     };
     let mut first = true;
-    loop {
-        if p.points.len() > MAX_POINTS {
-            return p;
-        }
+    while pen.path.points.len() <= MAX_POINTS {
         if !first {
             match n.command() {
                 Some(c) => cmd = c,
@@ -123,99 +142,94 @@ fn parse_with_joints(d: &str, joints: &mut Vec<usize>) -> Path {
                     cmd = match cmd {
                         b'M' => b'L',
                         b'm' => b'l',
-                        b'Z' | b'z' => return p,
+                        b'Z' | b'z' => break,
                         c => c,
                     };
                 }
             }
         }
         first = false;
-        let rel = cmd.is_ascii_lowercase();
-        let (ox, oy) = if rel { (x, y) } else { (0.0, 0.0) };
+        let Some(v) = n.args(cmd) else { break };
+        if !pen.run(cmd, v, joints) {
+            break;
+        }
+    }
+    pen.path
+}
+
+/// Lo que se recuerda entre una orden y la siguiente al recorrer un trazado.
+#[derive(Default)]
+struct Pen {
+    path: Path,
+    at: (f32, f32),
+    /// Principio del subtrazado, al que vuelve `Z`.
+    start: (f32, f32),
+    /// Ultimo punto de control y si era de una cubica (`true`) o de una cuadratica.
+    ctrl: Option<(f32, f32, bool)>,
+    open: bool,
+}
+
+impl Pen {
+    /// Hace una orden con sus numeros; `false` si no es una orden.
+    fn run(&mut self, cmd: u8, v: [f32; 7], joints: &mut Vec<usize>) -> bool {
+        let (x, y) = self.at;
+        let (ox, oy) = if cmd.is_ascii_lowercase() { (x, y) } else { (0.0, 0.0) };
         let up = cmd.to_ascii_uppercase();
-        if up != b'M' && up != b'Z' && !open {
-            p.move_to(x, y);
-            open = true;
+        if up != b'M' && up != b'Z' && !self.open {
+            self.path.move_to(x, y);
+            self.open = true;
         }
-        let mut next_ctrl = None;
-        let mut step = || -> Option<()> {
-            match up {
-                b'M' => {
-                    let (a, b) = n.pair()?;
-                    (x, y) = (ox + a, oy + b);
-                    (sx, sy) = (x, y);
-                    p.move_to(x, y);
-                    open = true;
-                }
-                b'L' => {
-                    let (a, b) = n.pair()?;
-                    (x, y) = (ox + a, oy + b);
-                    p.line_to(x, y);
-                }
-                b'H' => {
-                    x = ox + n.number()?;
-                    p.line_to(x, y);
-                }
-                b'V' => {
-                    y = oy + n.number()?;
-                    p.line_to(x, y);
-                }
-                b'C' => {
-                    let (a, b, c) = (n.pair()?, n.pair()?, n.pair()?);
-                    p.cubic_to(ox + a.0, oy + a.1, ox + b.0, oy + b.1, ox + c.0, oy + c.1);
-                    next_ctrl = Some((ox + b.0, oy + b.1, true));
-                    (x, y) = (ox + c.0, oy + c.1);
-                }
-                b'S' => {
-                    let (b, c) = (n.pair()?, n.pair()?);
-                    let a = match ctrl {
-                        Some((cx, cy, true)) => (2.0 * x - cx, 2.0 * y - cy),
-                        _ => (x, y),
-                    };
-                    p.cubic_to(a.0, a.1, ox + b.0, oy + b.1, ox + c.0, oy + c.1);
-                    next_ctrl = Some((ox + b.0, oy + b.1, true));
-                    (x, y) = (ox + c.0, oy + c.1);
-                }
-                b'Q' => {
-                    let (a, c) = (n.pair()?, n.pair()?);
-                    p.quad_to(ox + a.0, oy + a.1, ox + c.0, oy + c.1);
-                    next_ctrl = Some((ox + a.0, oy + a.1, false));
-                    (x, y) = (ox + c.0, oy + c.1);
-                }
-                b'T' => {
-                    let c = n.pair()?;
-                    let a = match ctrl {
-                        Some((cx, cy, false)) => (2.0 * x - cx, 2.0 * y - cy),
-                        _ => (x, y),
-                    };
-                    p.quad_to(a.0, a.1, ox + c.0, oy + c.1);
-                    next_ctrl = Some((a.0, a.1, false));
-                    (x, y) = (ox + c.0, oy + c.1);
-                }
-                b'A' => {
-                    let (rx, ry) = n.pair()?;
-                    let rot = n.number()?;
-                    let (large, sweep) = (n.flag()?, n.flag()?);
-                    let (a, b) = n.pair()?;
-                    let to = (ox + a, oy + b);
-                    let before = p.verbs.len();
-                    arc(&mut p, (x, y), (rx, ry), rot, large, sweep, to);
-                    joints.extend(before..p.verbs.len().saturating_sub(1));
-                    (x, y) = to;
-                }
-                b'Z' => {
-                    p.close();
-                    (x, y) = (sx, sy);
-                    open = false;
-                }
-                _ => return None,
-            }
-            Some(())
+        let pair = |i: usize| (ox + v[i], oy + v[i + 1]);
+        // El primer control de `S` y `T`: el reflejo del ultimo, si era del mismo tipo.
+        let last = self.ctrl;
+        let mirrored = |cubic: bool| match last {
+            Some((cx, cy, c)) if c == cubic => (2.0 * x - cx, 2.0 * y - cy),
+            _ => (x, y),
         };
-        if step().is_none() {
-            return p;
+        let mut ctrl = None;
+        match up {
+            b'M' => {
+                self.at = pair(0);
+                self.start = self.at;
+                self.path.move_to(self.at.0, self.at.1);
+                self.open = true;
+            }
+            b'L' | b'H' | b'V' => {
+                self.at = match up {
+                    b'L' => pair(0),
+                    b'H' => (ox + v[0], y),
+                    _ => (x, oy + v[0]),
+                };
+                self.path.line_to(self.at.0, self.at.1);
+            }
+            b'C' | b'S' => {
+                let (a, b, c) = if up == b'C' { (pair(0), pair(2), pair(4)) } else { (mirrored(true), pair(0), pair(2)) };
+                self.path.cubic_to(a.0, a.1, b.0, b.1, c.0, c.1);
+                ctrl = Some((b.0, b.1, true));
+                self.at = c;
+            }
+            b'Q' | b'T' => {
+                let (a, c) = if up == b'Q' { (pair(0), pair(2)) } else { (mirrored(false), pair(0)) };
+                self.path.quad_to(a.0, a.1, c.0, c.1);
+                ctrl = Some((a.0, a.1, false));
+                self.at = c;
+            }
+            b'A' => {
+                let to = pair(5);
+                let before = self.path.verbs.len();
+                arc(&mut self.path, (x, y), (v[0], v[1]), v[2], v[3] != 0.0, v[4] != 0.0, to);
+                joints.extend(before..self.path.verbs.len().saturating_sub(1));
+                self.at = to;
+            }
+            b'Z' => {
+                self.path.close();
+                self.at = self.start;
+                self.open = false;
+            }
+            _ => return false,
         }
-        ctrl = next_ctrl;
+        self.ctrl = ctrl;
+        true
     }
 }
 
@@ -330,6 +344,19 @@ mod tests {
         // Los indicadores del arco pueden ir pegados.
         let b = bounds("M0 5a5 5 0 1010 0a5 5 0 10-10 0");
         assert!(b.0 > -1.0 && b.2 < 11.0 && b.3 > 9.0, "{b:?}");
+    }
+
+    #[test]
+    fn data_without_text() {
+        // Lo mismo que leer el texto, con todas las ordenes, relativas y absolutas.
+        let d = "m1 2 l3 4 5 6 h-2 v3 c1 1 2 2 3 3 s4 4 5 5 q1 0 2 2 t3 3 a5 4 30 1 0 6 6 z l1 1 M2.5-3 H1 V2 A0 1 0 0 1 4 4 Z";
+        let data = PathData::from_data(d).unwrap();
+        assert_eq!(from_data(&data), parse_path(d));
+        // Sin redondeos por el camino.
+        let fine = PathData::from_data("M 0.1234567 1234567.8 L 0.00001234567 1").unwrap();
+        let p = from_data(&fine);
+        assert_eq!((p.points[0].x, p.points[0].y, p.points[1].x), (0.123_456_7, 1_234_567.8, 0.000_012_345_67));
+        assert!(from_data(&PathData::None).is_empty());
     }
 
     #[test]
