@@ -347,6 +347,7 @@ struct Video {
     next_gpu: Option<Remote>,
     /// Muy atrasados seguidos sin mostrar.
     late_run: u8,
+    lag: Lag,
     /// El tamano al abrir y el del ultimo fotograma mostrado: la pagina sabe cuando cambia.
     opened: (u32, u32),
     shown: Option<(u32, u32)>,
@@ -457,6 +458,7 @@ impl Player {
                                 no_data: false,
                                 next_gpu: None,
                                 late_run: 0,
+                                lag: Lag::Synced,
                                 opened: (0, 0),
                                 shown: None,
                                 reconfigured: false,
@@ -624,7 +626,7 @@ impl Player {
             v.dec.flush();
             v.parked.clear();
             v.ready.clear();
-            v.before = None;
+            (v.before, v.lag) = (None, Lag::Synced);
             (v.parked_bytes, v.finished, v.draining, v.drained, v.end, v.no_data) = (0, false, false, false, ticks, false);
             if v.switch.is_some() {
                 // No queda nada de la configuracion anterior que decodificar.
@@ -675,7 +677,7 @@ impl Player {
             Err(e) => return Err(decode_error(e)),
         };
         v.ready.clear();
-        v.before = None;
+        (v.before, v.lag) = (None, Lag::Catching);
         if let Some(k) = v.parked.iter().position(|p| p.keyframe) {
             v.parked_bytes -= v.parked.drain(..k).map(|p| p.size()).sum::<usize>();
             return Ok(true);
@@ -718,7 +720,7 @@ impl Player {
         }
         v.parked.clear();
         v.ready.clear();
-        v.before = None;
+        (v.before, v.lag) = (None, Lag::Catching);
         (v.parked_bytes, v.finished, v.draining, v.drained, v.end, v.no_data) = (0, false, false, false, clock, false);
         self.open_streams = 1 + usize::from(self.audio.as_ref().is_some_and(|a| !a.finished));
         let flags = self.o.control.media_flags();
@@ -1105,11 +1107,34 @@ impl Player {
         Ok(true)
     }
 
+    /// Si el reloj tiene que esperar al decodificador (ver [`Lag`]).
+    fn waits_for_decoder(&mut self, clock: i64) -> bool {
+        let (hidden, settling) = (!self.visible, self.preview || self.seeking.is_some());
+        let Some(v) = &mut self.video else { return false };
+        // Sin verse, o con la GPU aun sin contestar para volver a ella: lo que se atrase lo
+        // alcanza despues sin parar nada.
+        if hidden || v.next_gpu.is_some() {
+            v.lag = Lag::Catching;
+            return false;
+        }
+        // Con la imagen de un salto aun por poner, o nada mas que decodificar (el final, o falta
+        // por anadir), no es el decodificador quien va detras.
+        if settling || v.drained || (v.parked.is_empty() && (v.finished || v.no_data)) {
+            v.lag = Lag::Synced;
+            return false;
+        }
+        let decoded = v.ready.back().map_or(v.end, |f| f.time.saturating_add(f.duration));
+        v.lag = v.lag.next(decoded, clock, v.ready.len() >= VIDEO_AHEAD - 1);
+        v.lag == Lag::Waiting
+    }
+
     /// Con Media Source Extensions, el video puede acabarse antes que el audio (la pagina aun no
     /// ha anadido mas): como en Chrome, el reloj se para al llegar al final de lo que hay de
-    /// imagen, en vez de seguir solo con el sonido mas alla de `buffered`.
-    fn report_starving(&self) {
+    /// imagen, en vez de seguir solo con el sonido mas alla de `buffered`. Y en cualquier video,
+    /// si el decodificador se queda atras.
+    fn report_starving(&mut self) {
         let clock = self.o.control.clock();
+        let slow = self.waits_for_decoder(clock);
         let starving = self.visible
             && !self.preview
             && self.seeking.is_none()
@@ -1118,7 +1143,7 @@ impl Player {
                 .as_ref()
                 .is_some_and(|v| v.no_data && !v.finished && v.switch.is_none() && v.ready.is_empty() && v.parked.is_empty() && clock >= v.end);
         let flags = self.o.control.media_flags();
-        let want = if starving { flags | MEDIA_STARVING } else { flags & !MEDIA_STARVING };
+        let want = if starving || slow { flags | MEDIA_STARVING } else { flags & !MEDIA_STARVING };
         if want != flags {
             self.o.control.set_media_flags(want);
         }
@@ -1373,6 +1398,30 @@ fn forget_next_gpu(v: &mut Video, o: &Shared) {
     }
 }
 
+/// Como va el decodificador respecto al reloj. Atrasado, primero se tiran fotogramas para
+/// alcanzarlo; si ni asi (mas de [`LATE`]), tambien al empezar y tras un salto, el reloj y el
+/// sonido lo esperan hasta que vuelve a tener preparados los siguientes. Al volver a verse o al
+/// cambiar de decodificador a mitad, primero lo alcanza sin parar nada.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lag {
+    Catching,
+    Synced,
+    Waiting,
+}
+
+impl Lag {
+    /// `decoded`: hasta donde hay imagen decodificada; `ready`: preparados los siguientes.
+    fn next(self, decoded: i64, clock: i64, ready: bool) -> Lag {
+        match self {
+            Lag::Waiting if ready && decoded >= clock => Lag::Synced,
+            Lag::Waiting => Lag::Waiting,
+            _ if decoded >= clock => Lag::Synced,
+            Lag::Synced if clock - decoded > LATE => Lag::Waiting,
+            lag => lag,
+        }
+    }
+}
+
 /// Alcanzando al reloj tras un paron (la GPU ocupada), como en Chrome lo muy atrasado no se
 /// muestra y cuenta como perdido. Uno de cada [`MAX_LATE_RUN`] si se muestra, o un decodificador
 /// mas lento que el video dejaria la imagen quieta; y el final, siempre.
@@ -1508,6 +1557,54 @@ mod tests {
         assert_eq!(take_due(&mut q, 0, true, key, low), None);
     }
 
+    /// Un decodificador que se queda atras para el reloj solo si ya iba al dia, y este no sigue
+    /// hasta que vuelven a estar preparados los siguientes.
+    #[test]
+    fn the_clock_waits_only_for_a_decoder_that_was_keeping_up() {
+        let s = TICKS_PER_SECOND;
+        assert_eq!(Lag::Catching.next(0, 2 * s, true), Lag::Catching, "al volver a verse se alcanza sin parar");
+        assert_eq!(Lag::Catching.next(2 * s, 2 * s, false), Lag::Synced);
+        assert_eq!(Lag::Synced.next(2 * s - LATE, 2 * s, false), Lag::Synced, "poco atrasado: se tiran fotogramas");
+        assert_eq!(Lag::Synced.next(s, 2 * s, false), Lag::Waiting);
+        assert_eq!(Lag::Waiting.next(2 * s + 1, 2 * s, false), Lag::Waiting, "aun sin los siguientes");
+        assert_eq!(Lag::Waiting.next(s, 2 * s, true), Lag::Waiting);
+        assert_eq!(Lag::Waiting.next(2 * s + 1, 2 * s, true), Lag::Synced);
+    }
+
+    /// Con la GPU sin devolver fotogramas, el reproductor dice que el reloj espere; al
+    /// devolverlos, que siga, y con el reloj parado se ve el fotograma de ese instante.
+    #[test]
+    fn a_decoder_that_falls_behind_stops_the_clock_until_it_catches_up() {
+        let f = Fake::start(clip_of("atrasado", 0, 90), 0, true);
+        let until = Instant::now() + Duration::from_secs(120);
+        let wait = |f: &Fake, what: &str, done: &dyn Fn(&Fake) -> bool| {
+            while !done(f) {
+                assert!(Instant::now() < until, "{what}: se ve {}", f.gpu.lock().unwrap().shown);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let waiting = |f: &Fake| f.control.media_flags() & MEDIA_STARVING != 0;
+        let shown = |f: &Fake| f.gpu.lock().unwrap().shown;
+        f.control.set_clock(TICKS_PER_SECOND / 5, true);
+        wait(&f, "al dia", &|f| shown(f) >= TICKS_PER_SECOND / 10);
+        assert!(!waiting(&f));
+        f.gpu.lock().unwrap().hold_frames = true;
+        f.control.set_clock(TICKS_PER_SECOND * 3 / 2, true);
+        wait(&f, "el reloj no espera al decodificador", &waiting);
+        // Se para ahi (el navegador, con el aviso) y el decodificador vuelve.
+        let at = f.control.clock();
+        f.control.set_clock(at, false);
+        {
+            let mut g = f.gpu.lock().unwrap();
+            g.hold_frames = false;
+            for frame in std::mem::take(&mut g.frames) {
+                f.shared.frame(frame);
+            }
+        }
+        wait(&f, "no se recupera", &|f| !waiting(f) && shown(f) >= at - TICKS_PER_SECOND / 10);
+        assert!(shown(&f) <= at, "parado, el fotograma de ese instante: {} y {at}", shown(&f));
+    }
+
     fn refused() -> io::Error {
         io::Error::new(io::ErrorKind::Unsupported, "sin proceso de GPU con HEVC")
     }
@@ -1618,15 +1715,38 @@ mod tests {
     /// Un MP4 H.264 de un segundo, sin sonido.
     /// Un segundo de imagen (30 fotogramas) y `sound` segundos de audio AAC (0, sin audio).
     fn clip(name: &str, sound: u32) -> Vec<u8> {
+        clip_of(name, sound, 30)
+    }
+
+    /// Si el reloj ya se ha ido antes de la primera imagen (con MSE corre desde que se anade), al
+    /// ponerla se para a esperar a las siguientes.
+    #[test]
+    fn a_decoder_behind_from_the_start_stops_the_clock() {
+        let f = Fake::start_held(clip_of("tarde", 0, 90), TICKS_PER_SECOND * 2);
+        let until = Instant::now() + Duration::from_secs(120);
+        while f.gpu.lock().unwrap().frames.is_empty() {
+            assert!(Instant::now() < until, "la GPU no recibe nada");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let first = f.gpu.lock().unwrap().frames.remove(0);
+        f.shared.frame(first);
+        while f.control.media_flags() & MEDIA_STARVING == 0 {
+            assert!(Instant::now() < until, "el reloj no espera al decodificador");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// [`clip`] con `frames` fotogramas.
+    fn clip_of(name: &str, sound: u32, frames: u32) -> Vec<u8> {
         let dir = std::env::temp_dir().join(format!("rsm-mediaproc-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("clip.mp4");
         let mut w = rsm_sys::media::MediaWriter::create(&path).unwrap();
         let v = w.add_h264(320, 180, 30, 500_000).unwrap();
         let a = (sound > 0).then(|| w.add_aac(48_000, 2).unwrap());
-        for f in 0..30u32 {
+        for f in 0..frames {
             let mut picture = vec![128u8; 320 * 180 * 3 / 2];
-            picture[..320 * 180].fill(60 + f as u8 * 5);
+            picture[..320 * 180].fill(60 + (f % 30) as u8 * 5);
             w.write(v, &picture, i64::from(f) * FRAME, FRAME).unwrap();
         }
         for tenth in 0..sound * 10 {
@@ -1784,7 +1904,16 @@ mod tests {
             Fake::start_with(data, None, clock, running)
         }
 
+        /// Con el reloj en marcha y la GPU sin devolver ningun fotograma hasta que se le diga.
+        fn start_held(data: Vec<u8>, clock: i64) -> Fake {
+            Fake::start_gpu(data, None, clock, true, FakeGpu { hold_frames: true, ..FakeGpu::default() })
+        }
+
         fn start_with(data: Vec<u8>, mse: Option<Arc<Store>>, clock: i64, running: bool) -> Fake {
+            Fake::start_gpu(data, mse, clock, running, FakeGpu::default())
+        }
+
+        fn start_gpu(data: Vec<u8>, mse: Option<Arc<Store>>, clock: i64, running: bool, fake: FakeGpu) -> Fake {
             let (mine, browser) = Channel::pair().unwrap();
             let mine = Arc::new(mine);
             let shm = |len| Shm(rsm_sys::ipc::SharedMemory::create(len).unwrap());
@@ -1798,7 +1927,7 @@ mod tests {
             let (tx, rx) = wait::channel();
             let (tell, told) = mpsc::channel();
             let gpu = shared.clone();
-            let fake = Arc::new(std::sync::Mutex::new(FakeGpu::default()));
+            let fake = Arc::new(std::sync::Mutex::new(fake));
             let state = fake.clone();
             std::thread::spawn(move || {
                 let mut frame = 0;

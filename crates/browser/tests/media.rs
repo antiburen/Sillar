@@ -806,7 +806,9 @@ fn html(path: &str) -> Option<String> {
              await when('loadedmetadata');
              say('meta ' + v.videoWidth + 'x' + v.videoHeight + ' ' + v.duration.toFixed(1));
              await v.play();
-             while (v.currentTime < 1.2) await new Promise(r => setTimeout(r, 10));
+             // Hasta haber visto la imagen, no solo hasta que lo diga el reloj: con el equipo
+             // cargado puede ir hasta medio segundo por detras.
+             await new Promise(r => { const f = (now, m) => m.mediaTime >= 1.2 ? r() : v.requestVideoFrameCallback(f); v.requestVideoFrameCallback(f); });
              const seen = [];
              for (const n of ['timeupdate', 'pause', 'ended', 'error', 'emptied', 'waiting']) v.addEventListener(n, () => seen.push(n));
              w.terminate();
