@@ -159,6 +159,8 @@ impl Chooser {
 pub(crate) struct Files {
     /// Cada permiso, del documento que pidio elegir.
     pub(crate) grants: rsm_files::Grants<(PageId, DocumentId)>,
+    /// Los documentos que tienen algun permiso, algo abierto o un escritor.
+    pub(crate) holders: HashSet<(PageId, DocumentId)>,
     pub(crate) readers: Readers,
     /// Uno por pestana.
     pub(crate) choosers: HashMap<PageId, Chooser>,
@@ -356,6 +358,7 @@ impl Processes {
             self.send_page(page, ToRenderer::FileChosen { page, doc, request, files: None, more: false });
             return;
         };
+        self.files.holders.insert((page, doc));
         // Un nombre o una ruta que no caben en el mensaje: ese archivo no se da.
         let mut left: Vec<FileInfo> = files
             .iter()
@@ -596,9 +599,13 @@ impl Processes {
                 self.close_chooser(top, None);
             }
         }
-        if !self.files.grants.is_empty() {
-            let pages = &self.pages;
-            self.files.grants.retain(|(page, doc)| pages.get(&page).is_some_and(|p| p.doc == doc));
+        // Lo dado puede ser mucho: solo se recorre cuando se ha ido un documento que tenia algo.
+        let pages = &self.pages;
+        let live = |(page, doc): &(PageId, DocumentId)| pages.get(page).is_some_and(|p| p.doc == *doc);
+        if !self.files.holders.iter().all(live) {
+            self.files.holders.retain(live);
+            self.files.grants.retain(|owner| live(&owner));
+            self.fs_forget_gone();
         }
         self.files.pending.retain(|host, _| self.hosts.contains_key(host));
         self.files.reads.retain(|host, _| self.hosts.contains_key(host));

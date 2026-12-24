@@ -12,7 +12,7 @@
 
 use rsm_net::{Client, Config, Request};
 use rsm_protocol::{
-    CacheMode, ConsoleLevel, Credentials, Destination, FetchPriority, FileSpan, FsAnswer, FsCall, InputEvent, Modifiers, MouseButton, RedirectMode,
+    CacheMode, ConsoleLevel, Credentials, Destination, FetchPriority, FileSpan, FsAnswer, FsCall, FsError, InputEvent, Modifiers, MouseButton, RedirectMode,
     ReferrerPolicy, RequestMode, ToBrowser, ToRenderer,
 };
 use rsm_sys::sandbox;
@@ -288,6 +288,42 @@ fn a_folder_opened_to_read_is_not_written_and_its_listings_wait_their_turn() {
 }
 
 #[test]
+fn a_document_reads_no_more_files_than_the_cap() {
+    let dir = std::env::temp_dir().join(format!("rsmium-lecturas-{}", std::process::id()));
+    let folder = dir.join("carpeta");
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..=20_000 {
+        std::fs::write(folder.join(format!("{n:05}")), b"").unwrap();
+    }
+    let user = dir.join("usuario");
+    let (mut p, page, _) = start_with("lecturas", Arc::new((Mutex::new(usize::MAX), Condvar::new())), move |c| c.fs.user_dir = Some(user));
+    let click = InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() };
+    p.input(page, click);
+    let evs = pump(&mut p, |_, e| e.iter().any(|e| matches!(e, PageEvent::FileChooser { .. })));
+    let chooser = evs.iter().find_map(|e| match e {
+        PageEvent::FileChooser { chooser, .. } => Some(*chooser),
+        _ => None,
+    });
+    p.files_chosen(chooser.unwrap(), Some(vec![folder.clone()]));
+    pump(&mut p, |_, e| e.iter().any(|e| matches!(e, PageEvent::FolderConfirm { .. })));
+    p.folder_confirmed(chooser.unwrap(), true);
+    // Las 20000 se dan, la siguiente no, y volver a pedir una ya dada no cuenta.
+    pump(&mut p, |p, _| said(p, page, "leidos 20000 de mas false repetido true"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_renderer_that_does_not_wait_has_a_cap_of_bytes_to_be_written() {
+    let (mut p, page, _) = start_with("pendientes", Arc::new((Mutex::new(usize::MAX), Condvar::new())), |_| {});
+    let release = p.fs_stall();
+    p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() });
+    // Con el disco parado esperan 32 MiB; el siguiente trozo se rechaza en el momento.
+    pump(&mut p, |p, _| said(p, page, "rechazado 32"));
+    release.send(()).unwrap();
+    pump(&mut p, |p, _| said(p, page, "atendidos 32"));
+}
+
+#[test]
 fn messages_over_the_limits_or_of_another_page_kill_the_renderer() {
     for scenario in ["accept_enorme", "lectura_enorme", "lectura_vacia", "rango_tras_el_cuerpo", "rango_vacio", "pagina_ajena"] {
         let (mut p, page, posts) = start(scenario);
@@ -458,6 +494,52 @@ fn hostile_main() -> ! {
                 }
             }
             say(format!("listas {done} de {}", entries / 8));
+        }
+        "lecturas" => {
+            while !matches!(next(), ToRenderer::Input { .. }) {}
+            send(&ToBrowser::FsCall { page, doc, request: 1, call: FsCall::OpenDirectory { write: false } });
+            let root = loop {
+                if let ToRenderer::FsAnswer { answer: FsAnswer::Picked { entries }, .. } = next() {
+                    break entries[0].id;
+                }
+            };
+            // Cuantas de `names` se dan, por tandas para no tener demasiadas pendientes.
+            let read = |names: std::ops::Range<u32>| {
+                let mut given = 0;
+                for batch in names.clone().step_by(2000) {
+                    let batch = batch..names.end.min(batch + 2000);
+                    for n in batch.clone() {
+                        send(&ToBrowser::FsCall { page, doc, request: 10 + n, call: FsCall::File { root, path: vec![format!("{n:05}")] } });
+                    }
+                    let mut left = batch.len();
+                    while left > 0 {
+                        if let ToRenderer::FsAnswer { answer, .. } = next() {
+                            given += u32::from(matches!(answer, FsAnswer::File { .. }));
+                            left -= 1;
+                        }
+                    }
+                }
+                given
+            };
+            let (first, over, again) = (read(0..20_000), read(20_000..20_001), read(0..1));
+            say(format!("leidos {first} de mas {} repetido {}", over > 0, again > 0));
+        }
+        "pendientes" => {
+            while !matches!(next(), ToRenderer::Input { .. }) {}
+            for request in 1..=33 {
+                let data = rsm_protocol::Bytes(vec![0; rsm_protocol::limits::MAX_DATA_CHUNK]);
+                send(&ToBrowser::FsCall { page, doc, request, call: FsCall::Write { writer: 1, offset: 0, data } });
+            }
+            let failed = || loop {
+                if let ToRenderer::FsAnswer { request, answer: FsAnswer::Failed { why }, .. } = next() {
+                    break (request, why);
+                }
+            };
+            let (request, why) = failed();
+            say(format!("rechazado {}", if why == FsError::Quota { request - 1 } else { 0 }));
+            // El escritor no existe: es lo que contestan los que esperaban.
+            let served = (0..32).filter(|_| failed().1 == FsError::InvalidState).count();
+            say(format!("atendidos {served}"));
         }
         "accept_enorme" => choose(1, "x".repeat(rsm_protocol::limits::MAX_ACCEPT + 1)),
         "lectura_enorme" => read(1, 1, 0, rsm_protocol::limits::MAX_DATA_CHUNK as u32 + 1),

@@ -5,7 +5,7 @@
 
 use crate::delivery::Payer;
 use crate::files::{Chooser, FilesDone, Found, Unsent, info};
-use crate::fs_write::{Answer, Desk, Where, Writer, name_of, walk_error};
+use crate::fs_write::{Answer, Desk, Reply, Where, Writer, name_of, walk_error};
 use crate::host::{HostMsg, PageEvent, Processes};
 use rsm_files::{Chosen, Source};
 use rsm_fsaccess::{Entry, Places, Refusal};
@@ -188,8 +188,10 @@ impl Processes {
             }
             FsCall::Writer { root, path, keep } => {
                 let Some(at) = self.place_of(a, root, path, true) else { return self.fs_fail(a, FsError::NotAllowed) };
+                self.files.holders.insert((page, doc));
                 self.fs.writing.insert((page, doc));
-                self.fs_change(host, a, move |desk, places| desk.writer(places, (page, doc), &at, keep));
+                let private = self.private(page);
+                self.fs_change_later(host, a, move |desk, places, done| desk.writer(places, (page, doc), &at, keep, private, done));
             }
             FsCall::Write { writer, offset, data } => {
                 let unwritten = self.fs.unwritten.entry(host).or_default().clone();
@@ -210,7 +212,8 @@ impl Processes {
             FsCall::Create { root, path, name, directory } => {
                 // En un archivo suelto no hay carpeta: `resolve` lo dice.
                 let Some(at) = self.place_of(a, root, path, true) else { return self.fs_fail(a, FsError::NotAllowed) };
-                self.fs_change(host, a, move |desk, places| desk.create(places, &at, &name, directory));
+                let private = self.private(page);
+                self.fs_change(host, a, move |desk, places| desk.create(places, &at, &name, directory, private));
             }
             FsCall::Remove { root, path, name, recursive } => {
                 let Some(at) = self.place_of(a, root, path, true) else { return self.fs_fail(a, FsError::NotAllowed) };
@@ -251,17 +254,27 @@ impl Processes {
         true
     }
 
+    /// Si la pagina es de una ventana de incognito (o ya no esta).
+    fn private(&self, page: PageId) -> bool {
+        self.pages.get(&page).is_none_or(|p| p.net.incognito)
+    }
+
     /// Hace `job` en el hilo de escritura, detras de lo ya pedido.
     fn fs_change(&mut self, host: u32, asker: Asker, job: impl FnOnce(&mut Desk, &Places) -> Answer + Send + 'static) {
+        self.fs_change_later(host, asker, move |desk, places, done| done(job(desk, places)));
+    }
+
+    /// `fs_change` de algo que puede contestar mas tarde.
+    fn fs_change_later(&mut self, host: u32, asker: Asker, job: impl FnOnce(&mut Desk, &Places, Reply) + Send + 'static) {
         if !self.file_job(host) {
             return self.fs_fail(asker, FsError::Busy);
         }
         let places = self.places();
         let inbox = self.inbox.clone();
-        let sent = self.fs.writer.run(self.cfg.fs.journal.as_deref(), move |desk| {
-            let outcome = answer(job(desk, &places));
-            inbox.push(HostMsg::Files(FilesDone::Fs(FsDone::Run { host, asker, outcome })));
+        let done: Reply = Box::new(move |result| {
+            inbox.push(HostMsg::Files(FilesDone::Fs(FsDone::Run { host, asker, outcome: answer(result) })));
         });
+        let sent = self.fs.writer.run(self.cfg.fs.journal.as_deref(), move |desk| job(desk, &places, done));
         if !sent {
             self.file_job_done(host);
             self.fs_fail(asker, FsError::NoModification);
@@ -345,8 +358,9 @@ impl Processes {
                 reply(paths.iter().map(|p| places.pick(p, directory).map(|real| (real, directory))).collect());
             });
         }
+        let private = self.chooser_of(chooser).is_none_or(|(top, _, _)| self.private(top));
         let sent = self.fs.writer.run(self.cfg.fs.journal.as_deref(), move |desk| {
-            reply(paths.iter().map(|p| desk.save(&places, p).map(|real| (real, false))).collect());
+            reply(paths.iter().map(|p| desk.save(&places, p, private).map(|real| (real, false))).collect());
         });
         if !sent && let Some((top, _, _)) = self.chooser_of(chooser) {
             self.close_chooser(top, None);
@@ -380,6 +394,7 @@ impl Processes {
             }
             self.fs.last += 1;
             let write = matches!(pick, Pick::Edit | Pick::Save);
+            self.files.holders.insert((page, doc));
             self.fs.roots.insert(self.fs.last, Root { owner: (page, doc), path: Arc::new(path), directory, write });
             entries.push(FsEntry { id: self.fs.last, name, directory });
         }
@@ -440,6 +455,7 @@ impl Processes {
                     None if *count >= rsm_files::MAX_FILES => return self.fs_fail(a, FsError::NotReadable),
                     None => *count += 1,
                 }
+                self.files.holders.insert((a.page, a.doc));
                 let id = self.files.grants.add((a.page, a.doc), chosen);
                 self.fs.reads.insert(key, (id, chosen.source.clone()));
                 id
@@ -472,11 +488,8 @@ impl Processes {
         }
     }
 
-    /// En cada vuelta: fuera lo de los documentos que ya no estan y adelante lo que espera.
-    pub(crate) fn fs_tick(&mut self) {
-        if !std::mem::replace(&mut self.fs.cleaned, true) && self.cfg.fs.journal.as_ref().is_some_and(|j| j.is_dir()) {
-            self.fs.writer.run(self.cfg.fs.journal.as_deref(), Desk::clean);
-        }
+    /// Se ha ido un documento que tenia algo: fuera lo suyo.
+    pub(crate) fn fs_forget_gone(&mut self) {
         let pages = &self.pages;
         let live = |(page, doc): &(PageId, DocumentId)| pages.get(page).is_some_and(|p| p.doc == *doc);
         self.fs.roots.retain(|_, r| live(&r.owner));
@@ -487,6 +500,13 @@ impl Processes {
         for owner in gone {
             self.fs.writing.remove(&owner);
             self.fs.writer.run(self.cfg.fs.journal.as_deref(), move |desk| desk.drop_owner(owner));
+        }
+    }
+
+    /// En cada vuelta: adelante lo que espera.
+    pub(crate) fn fs_tick(&mut self) {
+        if !std::mem::replace(&mut self.fs.cleaned, true) && self.cfg.fs.journal.as_ref().is_some_and(|j| j.is_dir()) {
+            self.fs.writer.run(self.cfg.fs.journal.as_deref(), Desk::clean);
         }
         let hosts = &self.hosts;
         self.fs.lists.retain(|host, _| hosts.contains_key(host));
@@ -506,5 +526,14 @@ impl Processes {
     pub fn fs_listings(&self, page: PageId) -> (usize, usize) {
         let lists = self.pages.get(&page).and_then(|p| self.fs.lists.get(&p.host));
         lists.map_or((0, 0), |l| (l.unsent.load(Ordering::Relaxed), l.waiting.len()))
+    }
+
+    /// Para el hilo de escritura hasta que se suelte lo devuelto.
+    pub fn fs_stall(&mut self) -> std::sync::mpsc::Sender<()> {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        self.fs.writer.run(self.cfg.fs.journal.as_deref(), move |_| {
+            let _ = held.recv();
+        });
+        release
     }
 }
