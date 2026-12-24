@@ -75,6 +75,7 @@ pub enum Hit {
     DialogMute,
     PermAllow,
     PermBlock,
+    PermOnce,
     /// Pregunta de descargas automaticas: permitir o bloquear.
     DownloadsAllow,
     DownloadsBlock,
@@ -1031,7 +1032,7 @@ impl BrowserWindow {
     pub fn activate(&mut self, s: &Shared, h: Hit, new_tab: bool, out: &mut Vec<Cmd>) {
         match h {
             // Ni recien aparecida ni otra que la que habia bajo el boton (tampoco con teclado).
-            Hit::PermAllow | Hit::PermBlock | Hit::DownloadsAllow | Hit::DownloadsBlock | Hit::DialogOk | Hit::DialogCancel
+            Hit::PermAllow | Hit::PermBlock | Hit::PermOnce | Hit::DownloadsAllow | Hit::DownloadsBlock | Hit::DialogOk | Hit::DialogCancel
                 if !self.question.release(self.tab().question()) => {}
             Hit::TabClose(i) => {
                 self.frozen_tab_w = self.layout.tabs.get(i).map(|r| r.w);
@@ -1056,7 +1057,7 @@ impl BrowserWindow {
                 self.redraw();
             }
             Hit::Popup => out.push(Cmd::OpenPopup),
-            Hit::Recording => self.toggle_recording_menu(),
+            Hit::Recording => self.toggle_recording_menu(s),
             Hit::ThirdParty => {
                 self.overlay = if matches!(self.overlay, Some(Overlay::ThirdParty)) { None } else { Some(Overlay::ThirdParty) };
                 self.blur_omnibox();
@@ -1124,6 +1125,7 @@ impl BrowserWindow {
             Hit::DialogMute => self.toggle_mute(),
             Hit::PermAllow => out.push(Cmd::PermissionReply(true)),
             Hit::PermBlock => out.push(Cmd::PermissionReply(false)),
+            Hit::PermOnce => out.push(Cmd::PermissionOnce),
             Hit::DownloadsAllow => out.push(Cmd::DownloadsReply(true)),
             Hit::DownloadsBlock => out.push(Cmd::DownloadsReply(false)),
             Hit::HangKill => out.push(Cmd::KillHung),
@@ -1298,7 +1300,7 @@ impl BrowserWindow {
             return self.dialog_key(s, k, out);
         }
         // Alt+Mayus+A lleva a la pregunta a la vista, como en Chrome.
-        if m.alt && m.shift && k.key == 0x41 && self.focus_question(0) {
+        if m.alt && m.shift && k.key == 0x41 && self.focus_question(false) {
             return;
         }
         self.keep_question_focus();
@@ -1347,7 +1349,7 @@ impl BrowserWindow {
                     // Con Ctrl cambia de pestana, como en Chrome.
                     vk::TAB if !m.ctrl => {
                         self.blur_omnibox();
-                        if m.shift || !self.focus_question(0) {
+                        if m.shift || !self.focus_question(false) {
                             self.focus = Focus::Toolbar(5);
                         }
                         self.redraw();
@@ -1399,7 +1401,7 @@ impl BrowserWindow {
             }
             Focus::Toolbar(i) => match k.key {
                 // Los botones de la pregunta van entre la informacion del sitio y el marcador.
-                vk::TAB if i == if m.shift { 5 } else { 4 } && self.focus_question(u8::from(m.shift)) => return,
+                vk::TAB if i == if m.shift { 5 } else { 4 } && self.focus_question(m.shift) => return,
                 vk::TAB => {
                     let n = TOOLBAR_ORDER.len();
                     let mut j = i;

@@ -79,6 +79,8 @@ pub enum Cmd {
     StopCapture,
     /// Lo cierra y lo bloquea en el sitio.
     BlockCapture,
+    /// Del indicador: olvidar que el sitio puede capturar.
+    ForgetCapture,
     ReopenClosed,
     SelectTab(usize),
     NextTab,
@@ -138,6 +140,8 @@ pub enum Cmd {
         text: Option<String>,
     },
     PermissionReply(bool),
+    /// «Permitir esta vez»: la de la camara y el microfono, sin recordarlo para el sitio.
+    PermissionOnce,
     /// Cerrar sin contestar la pregunta de permiso o de descargas a la vista.
     QuestionDismiss,
     /// Respuesta a la pregunta de descargas automaticas de la pestana activa.

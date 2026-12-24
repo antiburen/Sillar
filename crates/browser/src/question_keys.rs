@@ -7,8 +7,22 @@ use crate::commands::Cmd;
 use rsm_sys::window::{KeyEvent, vk};
 
 impl BrowserWindow {
-    /// Lleva el foco a un boton de la pregunta de la barra (0 bloquear, 1 permitir), si la hay.
-    pub(crate) fn focus_question(&mut self, button: u8) -> bool {
+    /// Los botones de la pregunta de la barra en el orden del tabulador: 0 bloquear, 1 permitir,
+    /// 2 permitir esta vez (solo camara y microfono, apilados con ese primero).
+    fn question_buttons(&self) -> &'static [u8] {
+        match &self.tab().permission {
+            Some(p) if p.capture.is_some() => &[1, 2, 0],
+            _ => &[0, 1],
+        }
+    }
+
+    /// Lleva el foco al primer boton de la pregunta de la barra (o al ultimo), si la hay.
+    pub(crate) fn focus_question(&mut self, last: bool) -> bool {
+        let order = self.question_buttons();
+        self.focus_button(if last { order[order.len() - 1] } else { order[0] })
+    }
+
+    fn focus_button(&mut self, button: u8) -> bool {
         let tab = self.tab();
         if tab.dialog.is_some() {
             return false;
@@ -32,9 +46,12 @@ impl BrowserWindow {
     pub(crate) fn question_key(&mut self, s: &Shared, k: &KeyEvent, i: u8, out: &mut Vec<Cmd>) -> bool {
         match k.key {
             vk::TAB => {
-                // Entre los dos botones; fuera de ellos, a la barra de herramientas.
-                if k.mods.shift == (i == 1) {
-                    self.focus_question(1 - i);
+                // Entre los botones; fuera de ellos, a la barra de herramientas.
+                let order = self.question_buttons();
+                let at = order.iter().position(|&b| b == i).unwrap_or(0);
+                let next = if k.mods.shift { at.checked_sub(1) } else { Some(at + 1) };
+                if let Some(&button) = next.and_then(|n| order.get(n)) {
+                    self.focus_button(button);
                 } else {
                     self.focus = Focus::Toolbar(if k.mods.shift { 4 } else { 5 });
                     self.redraw();
@@ -44,6 +61,7 @@ impl BrowserWindow {
                 self.question.press_key(s.clock.now(), k.repeat);
                 let answer = match (self.tab().permission.is_none(), i) {
                     (false, 0) => Hit::PermBlock,
+                    (false, 2) => Hit::PermOnce,
                     (false, _) => Hit::PermAllow,
                     (true, 0) => Hit::DownloadsBlock,
                     (true, _) => Hit::DownloadsAllow,

@@ -2115,6 +2115,7 @@ impl App {
             }
             Cmd::StopCapture => self.stop_capture(w),
             Cmd::BlockCapture => self.block_capture(w),
+            Cmd::ForgetCapture => self.forget_capture(w),
             Cmd::MuteTab(i) => {
                 if let Some(tb) = self.windows[w].tabs.get_mut(i) {
                     tb.muted = !tb.muted;
@@ -2402,7 +2403,8 @@ impl App {
             Cmd::PermissionReply(g) if self.windows[w].tab().permission.is_none() && self.windows[w].tab().download_prompt.is_some() => {
                 self.download_prompt_reply(w, g)
             }
-            Cmd::PermissionReply(g) => self.answer_permission(w, g),
+            Cmd::PermissionReply(g) => self.answer_permission(w, g, false),
+            Cmd::PermissionOnce => self.answer_permission(w, true, true),
             Cmd::DownloadsReply(allow) => self.download_prompt_reply(w, allow),
             Cmd::QuestionDismiss => self.dismiss_question(w),
             Cmd::KillHung => {

@@ -520,10 +520,12 @@ respuesta es una lista vacía.
 
 `getUserMedia({audio})`, `getSupportedConstraints`, `MediaStream`, `MediaStreamTrack` y `OverconstrainedError`, por
 ahora **solo en el modo de prueba** (micrófono de mentira). Orden fijo: permiso, indicador a la vista (punto rojo en la
-pestaña y botón en la barra, con «Dejar de usar el micrófono» y «Bloquear en este sitio») y solo entonces el
-dispositivo; si el indicador no se puede pintar (ventana minimizada o a pantalla completa) no se abre. Lo contestado a
-la pregunta vale para ese documento y no se guarda; solo «Bloquear» desde el indicador se recuerda. De las
-restricciones solo se aplica `deviceId`.
+pestaña y botón en la barra, con «Dejar de usar el micrófono», «Bloquear en este sitio» y, si el sitio lo tiene
+concedido, «Quitar el permiso de este sitio») y solo entonces el dispositivo; si el indicador no se puede pintar
+(ventana minimizada o a pantalla completa) no se abre. Como en Chrome, la pregunta ofrece «Permitir mientras visitas el
+sitio» (se guarda por el sitio de la pestaña; en incógnito, solo en memoria), «Permitir esta vez» (vale para ese
+documento) y «No permitir» (se guarda), y cerrarla tres veces sin contestar bloquea el sitio una semana; un marco de
+otro origen necesita además `Permissions-Policy`. De las restricciones solo se aplica `deviceId`.
 
 Todavía no: vídeo, `getDisplayMedia` (compartir pantalla no está aprobado), las demás restricciones de audio (no hay
 cancelación de eco, supresión de ruido ni ganancia automática, y `getSettings` lo dice), Web Audio

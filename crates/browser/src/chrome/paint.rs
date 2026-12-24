@@ -360,7 +360,9 @@ impl BrowserWindow {
         self.page_actions = actions;
         self.hits = std::mem::take(&mut p.hits);
         // Tapada (algo encima de sus botones, o las sugerencias del omnibox), no cuenta como vista.
-        let answer = |h: &Hit| matches!(h, Hit::PermAllow | Hit::PermBlock | Hit::DownloadsAllow | Hit::DownloadsBlock | Hit::DialogOk | Hit::DialogCancel);
+        let answer = |h: &Hit| {
+            matches!(h, Hit::PermAllow | Hit::PermBlock | Hit::PermOnce | Hit::DownloadsAllow | Hit::DownloadsBlock | Hit::DialogOk | Hit::DialogCancel)
+        };
         let on_top = |(r, h): &(Rect, Hit)| self.hit_at(r.x + r.w / 2.0, r.y + r.h / 2.0) == Some(*h);
         let covered = self.omni.focused && self.omni.popup || !self.hits.iter().filter(|x| answer(&x.1)).all(on_top);
         self.question.painted(self.tab().question().filter(|_| !covered), sh.clock.now());
@@ -856,21 +858,24 @@ impl BrowserWindow {
                 }
                 (k, _) => s::permission_name(k).to_string(),
             };
-            self.paint_question(p, t, &pp.origin.serialize(), &what, [Hit::PermAllow, Hit::PermBlock]);
+            let once = pp.capture.map(|_| Hit::PermOnce);
+            self.paint_question(p, t, &pp.origin.serialize(), &what, [Hit::PermAllow, Hit::PermBlock], once);
         } else if let Some(dp) = &tab.download_prompt {
-            self.paint_question(p, t, &dp.origin, s::MULTIPLE_DOWNLOADS, [Hit::DownloadsAllow, Hit::DownloadsBlock]);
+            self.paint_question(p, t, &dp.origin, s::MULTIPLE_DOWNLOADS, [Hit::DownloadsAllow, Hit::DownloadsBlock], None);
         }
     }
 
-    /// La barra de una pregunta: quien pide, que pide y las respuestas (permitir y bloquear).
-    fn paint_question(&self, p: &mut P, t: &Theme, origin: &str, what: &str, [allow, block]: [Hit; 2]) {
+    /// La barra de una pregunta: quien pide, que pide y las respuestas (permitir y bloquear). Con
+    /// `once`, las tres de la camara y el microfono, una debajo de otra.
+    fn paint_question(&self, p: &mut P, t: &Theme, origin: &str, what: &str, [allow, block]: [Hit; 2], once: Option<Hit>) {
         let o = self.layout.omnibox;
         let fonts = p.fonts;
         let title = origin::lines(origin, s::wants, |l| fonts.measure(l, 13.0, true) <= 300.0);
         let fits = |l: &str| fonts.measure(l, 13.0, false) <= 274.0;
         let what: Vec<String> = crate::ui::wrap(fonts, what, 13.0, 274.0).iter().flat_map(|l| origin::break_line(l, fits)).collect();
         let above = 20.0 * (title.len() - 1) as f32;
-        let r = Rect::new(o.x, o.bottom() + 6.0, 340.0, 140.0 + above + 20.0 * what.len().saturating_sub(2) as f32);
+        let stacked = if once.is_some() { 84.0 } else { 0.0 };
+        let r = Rect::new(o.x, o.bottom() + 6.0, 340.0, 140.0 + above + stacked + 20.0 * what.len().saturating_sub(2) as f32);
         p.shadow(r, 10.0, 18.0, t.shadow);
         p.rrect(r, 10.0, t.menu);
         p.hit(r, Hit::Overlay);
@@ -881,8 +886,17 @@ impl BrowserWindow {
         for (i, line) in what.iter().enumerate() {
             p.text_in(line, Rect::new(r.x + 46.0, r.y + 46.0 + above + i as f32 * 20.0, 274.0, 22.0), 13.0, t.text, false, Align::Left);
         }
-        for (i, label, hit, x) in [(1, s::ALLOW, allow, 96.0), (0, s::BLOCK, block, 200.0)] {
-            let b = Rect::new(r.right() - 20.0 - x, r.bottom() - 48.0, 96.0, 34.0);
+        // (indice del foco, texto, respuesta, desde la derecha, desde abajo, ancho)
+        let buttons = match once {
+            Some(once) => vec![
+                (1, s::ALLOW_WHILE_VISITING, allow, 300.0, 132.0, 300.0),
+                (2, s::ALLOW_THIS_TIME, once, 300.0, 90.0, 300.0),
+                (0, s::DONT_ALLOW, block, 300.0, 48.0, 300.0),
+            ],
+            None => vec![(1, s::ALLOW, allow, 96.0, 48.0, 96.0), (0, s::BLOCK, block, 200.0, 48.0, 96.0)],
+        };
+        for (i, label, hit, x, y, w) in buttons {
+            let b = Rect::new(r.right() - 20.0 - x, r.bottom() - y, w, 34.0);
             self.button(p, t, b, label, hit, false);
             if self.focus == Focus::Question(i) {
                 ring(p, b, b.h / 2.0, t);

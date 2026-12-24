@@ -54,7 +54,7 @@ impl Tab {
     }
 
     /// Saca de la cola las que piden lo mismo que `p`: se contestan a la vez. Las de captura no:
-    /// cada respuesta vale solo para el documento que pregunto.
+    /// cada una espera su turno, y entonces vale lo que se haya decidido recordar del sitio.
     fn take_same(&mut self, p: &PermissionPrompt) -> Vec<PermissionPrompt> {
         let (same, rest) =
             self.permission_queue.drain(..).partition(|q| q.kind == p.kind && q.origin == p.origin && q.capture.is_none() && p.capture.is_none());
@@ -171,16 +171,25 @@ impl App {
 
     /// El usuario contesta la pregunta a la vista de la pestana activa: vale tambien para las
     /// iguales que esperaban, y sale la siguiente.
-    pub(super) fn answer_permission(&mut self, w: usize, granted: bool) {
+    /// `once`: «Permitir esta vez», que no se recuerda para el sitio.
+    pub(super) fn answer_permission(&mut self, w: usize, granted: bool, once: bool) {
         let incognito = self.windows[w].incognito;
         let t = self.windows[w].active;
         let tb = &mut self.windows[w].tabs[t];
+        // Solo la camara y el microfono tienen «esta vez».
+        if once && tb.permission.as_ref().is_none_or(|p| p.capture.is_none()) {
+            return;
+        }
         let Some(first) = tb.permission.take() else { return };
         let same = tb.take_same(&first);
         for p in std::iter::once(first).chain(same) {
             if let Some(token) = p.capture {
-                // Vale para ese documento; en el sitio no se guarda nada.
                 self.s.procs.capture_permission(token, Some(granted));
+                // Como Chrome: por el sitio de la pestana; en incognito, solo en memoria.
+                if !once && !p.origin.is_opaque() {
+                    let (normal, private) = (&mut self.s.profile.settings, &mut self.s.incog_permissions);
+                    self.s.profile.dirty_settings |= remember(normal, private, incognito, &p.origin.serialize(), p.kind as u32, granted);
+                }
             } else if p.kind == PermissionKind::StorageAccess {
                 if let Some((embedded, top)) = self.s.procs.storage_access_reply(p.page, p.request, Some(granted))
                     && !incognito
@@ -210,7 +219,7 @@ impl App {
         if let Some(first) = tb.permission.take() {
             let same = tb.take_same(&first);
             // Cuenta para bloquear el origen (ver `permission_policy`).
-            if first.kind != PermissionKind::StorageAccess && first.capture.is_none() {
+            if first.kind != PermissionKind::StorageAccess {
                 let (normal, private) = (&mut self.s.profile.settings, &mut self.s.incog_permissions);
                 self.s.profile.dirty_settings |= dismissed(normal, private, incognito, &first.origin.serialize(), first.kind as u32, today());
             }

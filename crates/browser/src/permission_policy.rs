@@ -102,6 +102,15 @@ pub(crate) fn remember(normal: &mut Settings, private: &mut Settings, incognito:
     false
 }
 
+/// Olvida lo decidido sobre `origin` para `kind` (en incognito, solo lo decidido alli). `true` si
+/// cambio el perfil.
+pub(crate) fn forget(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32) -> bool {
+    let s = if incognito { private } else { normal };
+    forget_dismissals(s, origin, kind);
+    s.set_permission(origin, kind, None);
+    !incognito
+}
+
 /// Las decisiones que valen para `origin` en la ventana: (tipo, concedido).
 pub(crate) fn listed(normal: &Settings, private: &Settings, incognito: bool, origin: &str) -> Vec<(u32, bool)> {
     let own = incognito.then_some(&private.permissions);
@@ -191,6 +200,20 @@ mod tests {
             remember(&mut normal, &mut private, true, &format!("https://{i}.example"), NOTIF, false);
         }
         assert_eq!(private.permissions.len(), MAX_INCOGNITO);
+    }
+
+    /// Olvidar deja el origen sin decidir, en su perfil y no en el otro.
+    #[test]
+    fn forgetting_leaves_the_origin_undecided() {
+        let (mut normal, mut private) = (Settings::default(), Settings::default());
+        let (site, mic) = ("https://a.example", PermissionKind::Microphone as u32);
+        remember(&mut normal, &mut private, false, site, mic, true);
+        remember(&mut normal, &mut private, true, site, mic, true);
+        assert!(!forget(&mut normal, &mut private, true, site, mic));
+        assert_eq!(saved(&normal, &private, true, site, mic), None);
+        assert_eq!(saved(&normal, &private, false, site, mic), Some(true));
+        assert!(forget(&mut normal, &mut private, false, site, mic));
+        assert_eq!(saved(&normal, &private, false, site, mic), None);
     }
 
     #[test]

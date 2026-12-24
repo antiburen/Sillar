@@ -87,8 +87,10 @@ at a time; a driver that crashes or hangs costs that process. Reading real devic
 yet: only the test mode offers capture, with a made-up list.
 
 `getUserMedia` (audio, test mode only) goes permission, then indicator, then device. The browser keeps each request
-(`rsm_capture::sessions`): one question per document, whose answer lasts only as long as the document; the interface is
-told to show the indicator and the device is opened only once it says it was painted. The renderer receives the ring,
+(`rsm_capture::sessions`): one question per document. As in Chrome the user may allow it while visiting the site (kept
+by the site of the tab, in memory only in incognito, removed from the site panel or the recording indicator), allow it this
+time (lasts as long as the document) or refuse (kept too); a frame of another origin also needs `Permissions-Policy`. A
+grant never skips the indicator: the interface is told to show the indicator and the device is opened only once it says it was painted. The renderer receives the ring,
 read only, after the capture process confirms the stream. Revoking the permission, "stop using", leaving or closing the
 page and losing its renderer close the stream. The renderer cannot ask for camera or microphone through the generic
 permission message.

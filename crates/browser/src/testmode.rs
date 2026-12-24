@@ -1232,6 +1232,7 @@ impl Runner {
                             Some(entry) if cmd == "clic_menu" => matches!(h, Hit::MenuItem(i) if menu_entry(win, *i).contains(entry)),
                             // En el aviso de que la pagina no responde: esperar, o cerrarla.
                             Some("permitir") => matches!(h, Hit::PermAllow | Hit::DownloadsAllow | Hit::DialogOk | Hit::HangWait),
+                            Some("permitir_vez") => matches!(h, Hit::PermOnce),
                             Some("silenciar") => matches!(h, Hit::DialogMute),
                             // El boton del indicador de captura.
                             Some("grabacion") => matches!(h, Hit::Recording),
@@ -1329,6 +1330,7 @@ impl Runner {
                         "nueva_incognito" => Some(Cmd::NewIncognito),
                         "recargar" => Some(Cmd::Reload),
                         "permitir" => Some(Cmd::PermissionReply(true)),
+                        "permitir_vez" => Some(Cmd::PermissionOnce),
                         "bloquear" => Some(Cmd::PermissionReply(false)),
                         "restablecer_permisos" => Some(Cmd::ResetPermissions),
                         "dejar_de_usar" => Some(Cmd::StopCapture),

@@ -1,11 +1,12 @@
 //! La captura vista por la interfaz. Mientras una pestana captura (o va a hacerlo) lleva un
-//! punto rojo y un boton en la barra, desde el que se detiene o se bloquea en el sitio. El
+//! punto rojo y un boton en la barra, desde el que se detiene, se bloquea en el sitio o se le quita
+//! el permiso que se le recordaba. El
 //! dispositivo no se abre hasta que el punto se ha pintado; si no se puede pintar, no se abre.
 
-use crate::app::App;
 use crate::app::window::{BrowserWindow, Hit, Menu, MenuKind, Overlay};
+use crate::app::{App, Shared};
 use crate::commands::{Cmd, MenuItem};
-use crate::permission_policy::remember;
+use crate::permission_policy::{forget, remember, saved};
 use crate::strings as s;
 use rsm_gfx::{Color, Rect};
 use rsm_protocol::{PageId, PermissionKind};
@@ -42,6 +43,11 @@ impl BrowserWindow {
         }
     }
 
+    /// El sitio de la pestana activa, si se le puede recordar algo.
+    fn capture_site(&self) -> Option<String> {
+        self.tab().url().map(|u| u.origin()).filter(|o| !o.is_opaque()).map(|o| o.serialize())
+    }
+
     /// El boton de la barra.
     pub(crate) fn paint_recording_button(&self, p: &mut crate::app::pages::P, r: Rect, hover: Color) {
         if self.hover == Some(Hit::Recording) {
@@ -60,14 +66,20 @@ impl BrowserWindow {
         }
     }
 
-    /// El menu del boton (o lo cierra si ya esta abierto).
-    pub(crate) fn toggle_recording_menu(&mut self) {
+    /// El menu del boton (o lo cierra si ya esta abierto). Si el sitio puede capturar sin
+    /// preguntar, ofrece tambien quitarle ese permiso.
+    pub(crate) fn toggle_recording_menu(&mut self, sh: &Shared) {
         if matches!(&self.overlay, Some(Overlay::Menu(m)) if m.kind == MenuKind::Recording) {
             self.close_overlay();
             return;
         }
         let Some(r) = self.layout.recording else { return };
-        let items = vec![MenuItem::new(s::STOP_CAPTURE.get(), "", Cmd::StopCapture), MenuItem::new(s::BLOCK_CAPTURE.get(), "", Cmd::BlockCapture)];
+        let mut items = vec![MenuItem::new(s::STOP_CAPTURE.get(), "", Cmd::StopCapture), MenuItem::new(s::BLOCK_CAPTURE.get(), "", Cmd::BlockCapture)];
+        let kind = PermissionKind::Microphone as u32;
+        let remembered = |origin: String| saved(&sh.profile.settings, &sh.incog_permissions, self.incognito, &origin, kind);
+        if self.capture_site().and_then(remembered) == Some(true) {
+            items.push(MenuItem::new(s::FORGET_CAPTURE.get(), "", Cmd::ForgetCapture));
+        }
         self.blur_omnibox();
         self.overlay = Some(Overlay::Menu(Menu { kind: MenuKind::Recording, items, x: r.right() - 340.0, y: r.bottom() + 4.0, selected: None }));
         self.redraw();
@@ -150,12 +162,21 @@ impl App {
         self.s.procs.stop_capture(page);
     }
 
+    /// «Quitar el permiso de este sitio»: se cierra lo que capta y la proxima vez se pregunta.
+    pub(crate) fn forget_capture(&mut self, w: usize) {
+        self.stop_capture(w);
+        let incognito = self.windows[w].incognito;
+        let Some(origin) = self.windows[w].capture_site() else { return };
+        let (normal, private) = (&mut self.s.profile.settings, &mut self.s.incog_permissions);
+        self.s.profile.dirty_settings |= forget(normal, private, incognito, &origin, PermissionKind::Microphone as u32);
+        self.send_site_permissions(incognito, &origin);
+    }
+
     /// «Bloquear en este sitio»: se cierra y se recuerda.
     pub(crate) fn block_capture(&mut self, w: usize) {
         self.stop_capture(w);
         let incognito = self.windows[w].incognito;
-        let Some(origin) = self.windows[w].tab().url().map(|u| u.origin()).filter(|o| !o.is_opaque()) else { return };
-        let origin = origin.serialize();
+        let Some(origin) = self.windows[w].capture_site() else { return };
         let (normal, private) = (&mut self.s.profile.settings, &mut self.s.incog_permissions);
         self.s.profile.dirty_settings |= remember(normal, private, incognito, &origin, PermissionKind::Microphone as u32, false);
         self.send_site_permissions(incognito, &origin);

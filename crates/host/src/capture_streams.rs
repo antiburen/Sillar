@@ -2,7 +2,9 @@
 //! se le manda a cada documento. El orden y el estado de cada peticion los lleva
 //! `rsm_capture::sessions`.
 //!
-//! Lo contestado a la pregunta del microfono no se guarda: vale mientras dure el documento.
+//! Aqui lo contestado a la pregunta del microfono vale mientras dure el documento. Lo que el
+//! usuario quiere recordar del sitio lo guarda el navegador, que contesta con ello sin preguntar;
+//! el indicador sigue saliendo antes de abrir el dispositivo.
 
 use crate::host::Processes;
 use crate::page_events::PageEvent;

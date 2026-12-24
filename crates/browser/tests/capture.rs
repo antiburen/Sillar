@@ -309,9 +309,9 @@ const OPEN: &str = "abierto,audio,Microfono de prueba,64,48000,live,true";
 /// Anota dos veces las posiciones de los anillos guardados.
 const LOOK: &str = "esperar 700\nanillos titulos.txt\nesperar 700\nanillos titulos.txt\n";
 
-/// Pide el microfono en la pestana y lo permite.
+/// Pide el microfono en la pestana y lo permite, sin que quede recordado para el sitio.
 fn open(port: u16, order: &str) -> String {
-    format!("navegar http://localhost:{port}/?{order}\nesperar_permiso 120\norden permitir\nesperar_titulo abierto 120\n")
+    format!("navegar http://localhost:{port}/?{order}\nesperar_permiso 120\norden permitir_vez\nesperar_titulo abierto 120\n")
 }
 
 /// Las tramas de cada anillo en una linea de `anillos`.
@@ -336,13 +336,13 @@ fn nothing_is_opened_before_the_permission_and_the_indicator() {
     let port = server(STREAM.into());
     let script = [
         format!("navegar http://localhost:{port}/?pedir\nesperar_permiso 120\nesperar 700\nanillos_seguir\nanillos titulos.txt\n"),
-        "orden permitir\nesperar_titulo abierto 120\ntitulo titulos.txt\nanillos_seguir\n".into(),
+        "orden permitir_vez\nesperar_titulo abierto 120\ntitulo titulos.txt\nanillos_seguir\n".into(),
         LOOK.into(),
         // Sin donde ensenar el indicador no se abre: minimizada y a pantalla completa.
-        format!("navegar http://localhost:{port}/?pedir\nesperar_permiso 120\nminimizar\nesperar 300\norden permitir\n"),
+        format!("navegar http://localhost:{port}/?pedir\nesperar_permiso 120\nminimizar\nesperar 300\norden permitir_vez\n"),
         "esperar_titulo fallo 120\nrestaurar\nesperar 300\ntitulo titulos.txt\nanillos_seguir\nanillos titulos.txt\n".into(),
         format!("tecla f11\nnavegar http://localhost:{port}/?nada\nesperar_titulo lista 120\n"),
-        format!("navegar http://localhost:{port}/?pedir\nesperar_permiso 120\norden permitir\nesperar_titulo fallo 120\ntitulo titulos.txt\nsalir\n"),
+        format!("navegar http://localhost:{port}/?pedir\nesperar_permiso 120\norden permitir_vez\nesperar_titulo fallo 120\ntitulo titulos.txt\nsalir\n"),
     ]
     .concat();
     let (lines, log) = run("orden", &script);
@@ -426,7 +426,7 @@ fn the_indicator_stops_or_blocks_and_the_script_lets_go() {
         LOOK.into(),
         menu("StopCapture"),
         LOOK.into(),
-        format!("{click}esperar_permiso 120\norden permitir\n{released}"),
+        format!("{click}esperar_permiso 120\norden permitir_vez\n{released}"),
         // «Bloquear en este sitio»: no se vuelve a preguntar, tampoco en otro documento.
         "anillos_seguir\n".into(),
         LOOK.into(),
@@ -478,4 +478,78 @@ fn an_audio_element_plays_a_stream_until_its_tracks_end() {
         format!("navegar http://localhost:{port}/?sonar\nesperar_permiso 120\norden permitir\nesperar_titulo terminado 180\ntitulo titulos.txt\nsalir\n");
     let (lines, log) = run("sonar", &script);
     assert_eq!(lines, ["terminado loadedmetadata,canplay,playing,ended Infinity,4,false,true,true true,false,true"], "{log}");
+}
+
+#[test]
+fn a_site_is_remembered_only_when_the_user_says_so() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let port = server(STREAM.into());
+    let ask = format!("navegar http://localhost:{port}/?pedir\nesperar_permiso 120\n");
+    // Otro documento del mismo sitio que pide el microfono.
+    let again = format!("navegar http://localhost:{port}/?nada\nesperar_titulo lista 120\nnavegar http://localhost:{port}/?pedir\n");
+    let opened = "esperar_titulo abierto 120\ntitulo titulos.txt\n";
+    let script = [
+        // «Permitir esta vez», con el teclado: el siguiente documento vuelve a preguntar.
+        ask.clone(),
+        format!("esperar 800\ntecla alt+shift+a\ntecla tab\ntecla enter\n{opened}{again}esperar_permiso 120\n"),
+        // «Permitir mientras visitas el sitio»: ya no pregunta, y el indicador sigue saliendo.
+        format!("esperar 800\nclic_pregunta permitir\n{opened}{again}{opened}anillos_seguir\n{LOOK}"),
+        // Incognito no hereda lo concedido y recuerda lo suyo mientras dura.
+        format!("orden nueva_incognito\nventana 1\n{ask}esperar 800\nclic_pregunta permitir\n{opened}{again}{opened}"),
+        "cerrar_ventana\nventana 0\n".into(),
+        // Desde el indicador se quita: lo que capta se cierra y se vuelve a preguntar.
+        "clic_pregunta grabacion\nesperar_menu\nclic_menu ForgetCapture\nesperar_titulo acabada 120\ntitulo titulos.txt\n".into(),
+        format!("{again}esperar_permiso 120\norden permitir\n{opened}"),
+        // Y desde los ajustes del sitio.
+        format!("orden restablecer_permisos\nesperar_titulo acabada 120\ntitulo titulos.txt\n{again}esperar_permiso 120\nsalir\n"),
+    ]
+    .concat();
+    let (lines, log) = run("recordar", &script);
+    assert_eq!(lines.len(), 10, "{lines:?}\n{log}");
+    assert!(lines[..3].iter().all(|l| l == OPEN), "{lines:?}\n{log}");
+    let (a, b) = (frames(&lines[3]), frames(&lines[4]));
+    assert!(lines[3].starts_with("indicador ") && a.len() == 1 && b[0] > a[0], "{lines:?}\n{log}");
+    assert!(lines[5] == OPEN && lines[6] == OPEN, "{lines:?}\n{log}");
+    assert_eq!(lines[7], "acabada ended", "{log}");
+    assert_eq!(lines[8], OPEN, "{log}");
+    assert_eq!(lines[9], "acabada ended", "{log}");
+}
+
+/// Un marco de otro origen: pide el microfono y lo cuenta al de arriba.
+const FRAMED: &str = r#"<!doctype html><script>
+navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'abierto', e => e.name)
+  .then(r => parent.postMessage(location.hash.slice(1) + ' ' + r, '*'));
+</script>"#;
+
+#[test]
+fn a_frame_of_another_origin_uses_the_grant_of_the_site_only_with_allow() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let child = server(FRAMED.into());
+    let top = server(format!(
+        r#"<!doctype html><title>lista</title><script>
+const got = [];
+function add(name, allow) {{
+  const f = document.createElement('iframe');
+  f.src = 'http://localhost:{child}/#' + name;
+  f.allow = allow;
+  document.documentElement.appendChild(f);
+}}
+onmessage = e => {{
+  got.push(e.data);
+  if (got.length === 1) add('con', 'microphone');
+  else document.title = 'marcos ' + got.join(' | ');
+}};
+if (location.search === '?marcos') add('sin', '');
+</script>"#
+    ));
+    let script = format!(
+        "navegar http://localhost:{top}/\nesperar_titulo lista 120\npermiso_sitio microfono permitir\n\
+         navegar http://localhost:{top}/?marcos\nesperar_titulo marcos 120\ntitulo titulos.txt\nsalir\n"
+    );
+    let (lines, log) = run("delegado", &script);
+    assert_eq!(lines, ["marcos sin NotAllowedError | con abierto"], "{log}");
 }

@@ -191,6 +191,7 @@ pub const MUTE_TAB: &Text = &Text::new("Silenciar pestaña", "Mute tab");
 pub const UNMUTE_TAB: &Text = &Text::new("Activar el sonido de la pestaña", "Unmute tab");
 pub const STOP_CAPTURE: &Text = &Text::new("Dejar de usar el micrófono", "Stop using the microphone");
 pub const BLOCK_CAPTURE: &Text = &Text::new("Bloquear el micrófono en este sitio", "Block the microphone on this site");
+pub const FORGET_CAPTURE: &Text = &Text::new("Quitar el permiso de este sitio", "Remove this site's permission");
 pub const CLOSE: &Text = &Text::new("Cerrar", "Close");
 pub const CLOSE_OTHERS: &Text = &Text::new("Cerrar otras pestañas", "Close other tabs");
 pub const CLOSE_RIGHT: &Text = &Text::new("Cerrar pestañas a la derecha", "Close tabs to the right");
@@ -270,6 +271,9 @@ pub const ALLOWED: &Text = &Text::new("permitido", "allowed");
 pub const BLOCKED: &Text = &Text::new("bloqueado", "blocked");
 pub const ALLOW: &Text = &Text::new("Permitir", "Allow");
 pub const BLOCK: &Text = &Text::new("Bloquear", "Block");
+pub const ALLOW_WHILE_VISITING: &Text = &Text::new("Permitir mientras visitas el sitio", "Allow while visiting the site");
+pub const ALLOW_THIS_TIME: &Text = &Text::new("Permitir esta vez", "Allow this time");
+pub const DONT_ALLOW: &Text = &Text::new("No permitir", "Don't allow");
 /// Lo que pide un sitio que quiere seguir descargando sin gesto del usuario.
 pub const MULTIPLE_DOWNLOADS: &Text = &Text::new("Descargar varios archivos automáticamente", "Download multiple files automatically");
 
@@ -629,6 +633,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("UNMUTE_TAB", UNMUTE_TAB),
     ("STOP_CAPTURE", STOP_CAPTURE),
     ("BLOCK_CAPTURE", BLOCK_CAPTURE),
+    ("FORGET_CAPTURE", FORGET_CAPTURE),
     ("CLOSE", CLOSE),
     ("CLOSE_OTHERS", CLOSE_OTHERS),
     ("CLOSE_RIGHT", CLOSE_RIGHT),
@@ -691,6 +696,9 @@ pub const ALL: &[(&str, &Text)] = &[
     ("BLOCKED", BLOCKED),
     ("ALLOW", ALLOW),
     ("BLOCK", BLOCK),
+    ("ALLOW_WHILE_VISITING", ALLOW_WHILE_VISITING),
+    ("ALLOW_THIS_TIME", ALLOW_THIS_TIME),
+    ("DONT_ALLOW", DONT_ALLOW),
     ("MULTIPLE_DOWNLOADS", MULTIPLE_DOWNLOADS),
     ("THIRD_PARTY_COOKIES", THIRD_PARTY_COOKIES),
     ("TP_BLOCKED_TITLE", TP_BLOCKED_TITLE),
