@@ -20,4 +20,4 @@ None for embedders: `canvas2d` (`CanvasKit`, `GfxCanvas`, `decode`, `image_of`) 
 Through `rsm-engine` and `rsm-webapi` (canvas tests) and the `wpt-engine` suite.
 
 ## Key files
-`src/canvas2d.rs`.
+`src/canvas2d.rs`; `src/mix.rs`, the compositing of a drawn layer over the canvas (integers for Porter-Duff at global alpha 1, floating point otherwise, same bytes).

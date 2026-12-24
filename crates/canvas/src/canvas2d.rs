@@ -8,11 +8,10 @@
 //!
 //! Sin `unsafe`; los buffers temporales se acotan al lienzo.
 
-use rsm_gfx::blend::{apply_color_filter, blend_px, blur};
+use crate::mix::{self, Mix, Rows};
+use rsm_gfx::blend::{apply_color_filter, blur};
 use rsm_gfx::path::stroke_polygons;
-use rsm_gfx::{
-    BlendMode, Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Point, Rect, Renderer, Stroke, Transform,
-};
+use rsm_gfx::{Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Point, Rect, Renderer, Stroke, Transform};
 use rsm_text::font::OutlineSink;
 use rsm_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use rsm_webapi_host::canvas_api as w;
@@ -44,11 +43,28 @@ pub struct GfxCanvas {
     image: Option<Arc<Image>>,
     width: u32,
     height: u32,
+    /// En las pruebas, componer como antes de `mix` y sin atajos, para comparar.
+    #[cfg(test)]
+    old_way: bool,
 }
 
 impl GfxCanvas {
     pub fn new(kit: Arc<CanvasKit>) -> GfxCanvas {
-        GfxCanvas { kit, image: None, width: 0, height: 0 }
+        GfxCanvas {
+            kit,
+            image: None,
+            width: 0,
+            height: 0,
+            #[cfg(test)]
+            old_way: false,
+        }
+    }
+
+    fn old_way(&self) -> bool {
+        #[cfg(test)]
+        return self.old_way;
+        #[cfg(not(test))]
+        false
     }
 
     /// Pixeles para escribir: se copian solo si la pagina aun usa la instantanea anterior.
@@ -177,6 +193,36 @@ fn area_of(r: Rect, w: u32, h: u32) -> Option<Area> {
 fn intersect(a: Area, b: Area) -> Option<Area> {
     let r = (a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3));
     (r.2 > r.0 && r.3 > r.1).then_some(r)
+}
+
+/// Los operadores que tambien cambian lo que queda fuera de la forma dibujada.
+fn unbounded(op: w::CompositeOp) -> bool {
+    use w::CompositeOp as C;
+    matches!(op, C::SourceIn | C::SourceOut | C::DestinationIn | C::DestinationAtop | C::Copy)
+}
+
+/// Un trozo de imagen que cae pixel a pixel sobre el lienzo.
+#[derive(Clone, Copy)]
+struct Copy1To1 {
+    /// Primer pixel de la imagen.
+    from: (i32, i32),
+    /// Donde cae en el lienzo (puede quedar fuera).
+    at: (i32, i32),
+    size: (i32, i32),
+}
+
+/// Si `drawImage` solo desplaza pixeles enteros de dentro de la imagen.
+fn copy_1_to_1(t: &Transform, src: [f32; 4], dst: [f32; 4], image: &Image) -> Option<Copy1To1> {
+    // Lejos de este limite las sumas de enteros en `f32` son exactas.
+    let whole = |v: f32| (v.fract() == 0.0 && v.abs() < 1_000_000.0).then_some(v as i32);
+    if [t.a, t.b, t.c, t.d] != [1.0, 0.0, 0.0, 1.0] || [src[2], src[3]] != [dst[2], dst[3]] {
+        return None;
+    }
+    let from = (whole(src[0])?, whole(src[1])?);
+    let size = (whole(src[2])?, whole(src[3])?);
+    let at = (whole(dst[0])? + whole(t.e)?, whole(dst[1])? + whole(t.f)?);
+    let inside = |from: i32, size: i32, len: u32| from >= 0 && size > 0 && i64::from(from) + i64::from(size) <= i64::from(len);
+    (inside(from.0, size.0, image.width) && inside(from.1, size.1, image.height)).then_some(Copy1To1 { from, at, size })
 }
 
 /// Sumidero de contornos de glifos a un `Path` de `rsm-gfx`, ya colocado.
@@ -327,10 +373,7 @@ impl GfxCanvas {
             return;
         }
         let Some(clip_area) = self.clip_bounds(&st.clip) else { return };
-        let unbounded = matches!(
-            st.op,
-            w::CompositeOp::SourceIn | w::CompositeOp::SourceOut | w::CompositeOp::DestinationIn | w::CompositeOp::DestinationAtop | w::CompositeOp::Copy
-        );
+        let unbounded = unbounded(st.op);
         // Lo que alcanzan el desenfoque de los filtros.
         let mut reach = 0.0f32;
         for f in &st.filters {
@@ -419,70 +462,50 @@ impl GfxCanvas {
         }
     }
 
-    /// Compone una capa (BGRA premultiplicado) sobre el lienzo.
+    /// Compone una capa (BGRA premultiplicado) del tamano de `area` sobre el lienzo.
     fn composite(&mut self, layer: &[u8], area: Area, mask: Option<&[u8]>, alpha: f32, op: w::CompositeOp) {
-        let width = self.width as usize;
-        let Some(px) = self.pixels() else { return };
         let lw = (area.2 - area.0) as usize;
-        let alpha = alpha.clamp(0.0, 1.0);
-        let blend = match op {
-            w::CompositeOp::Multiply => Some(BlendMode::Multiply),
-            w::CompositeOp::Screen => Some(BlendMode::Screen),
-            w::CompositeOp::Overlay => Some(BlendMode::Overlay),
-            w::CompositeOp::Darken => Some(BlendMode::Darken),
-            w::CompositeOp::Lighten => Some(BlendMode::Lighten),
-            w::CompositeOp::ColorDodge => Some(BlendMode::ColorDodge),
-            w::CompositeOp::ColorBurn => Some(BlendMode::ColorBurn),
-            w::CompositeOp::HardLight => Some(BlendMode::HardLight),
-            w::CompositeOp::SoftLight => Some(BlendMode::SoftLight),
-            w::CompositeOp::Difference => Some(BlendMode::Difference),
-            w::CompositeOp::Exclusion => Some(BlendMode::Exclusion),
-            w::CompositeOp::Hue => Some(BlendMode::Hue),
-            w::CompositeOp::Saturation => Some(BlendMode::Saturation),
-            w::CompositeOp::Color => Some(BlendMode::Color),
-            w::CompositeOp::Luminosity => Some(BlendMode::Luminosity),
-            _ => None,
-        };
-        for y in area.1..area.3 {
-            let ly = (y - area.1) as usize;
-            for x in area.0..area.2 {
-                let lx = (x - area.0) as usize;
-                let li = (ly * lw + lx) * 4;
-                let cov = mask.map_or(1.0, |m| m[ly * lw + lx] as f32 / 255.0);
-                if cov <= 0.0 {
-                    continue;
-                }
-                let di = (y as usize * width + x as usize) * 4;
-                let s: [f32; 4] = [0, 1, 2, 3].map(|k| layer[li + k] as f32 / 255.0 * alpha);
-                let d: [f32; 4] = [0, 1, 2, 3].map(|k| px[di + k] as f32 / 255.0);
-                if op == w::CompositeOp::SourceOver && s[3] <= 0.0 {
-                    continue;
-                }
-                let (sa, da) = (s[3], d[3]);
-                let r: [f32; 4] = if let Some(m) = blend {
-                    blend_px(m, s, d)
-                } else {
-                    let (fa, fb) = match op {
-                        w::CompositeOp::SourceOver => (1.0, 1.0 - sa),
-                        w::CompositeOp::SourceIn => (da, 0.0),
-                        w::CompositeOp::SourceOut => (1.0 - da, 0.0),
-                        w::CompositeOp::SourceAtop => (da, 1.0 - sa),
-                        w::CompositeOp::DestinationOver => (1.0 - da, 1.0),
-                        w::CompositeOp::DestinationIn => (0.0, sa),
-                        w::CompositeOp::DestinationOut => (0.0, 1.0 - sa),
-                        w::CompositeOp::DestinationAtop => (1.0 - da, sa),
-                        w::CompositeOp::Lighter => (1.0, 1.0),
-                        w::CompositeOp::Copy => (1.0, 0.0),
-                        _ => (1.0 - da, 1.0 - sa),
-                    };
-                    [0, 1, 2, 3].map(|k| (s[k] * fa + d[k] * fb).min(1.0))
-                };
-                for k in 0..4 {
-                    let v = r[k] * cov + d[k] * (1.0 - cov);
-                    px[di + k] = (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
-                }
-            }
+        self.composite_from(Rows { data: layer, stride: lw * 4 }, area, mask.map(|data| Rows { data, stride: lw }), alpha, op);
+    }
+
+    /// Compone `src` sobre la caja `area` del lienzo, con la cobertura `mask` del recorte.
+    fn composite_from(&mut self, src: Rows<'_>, area: Area, mask: Option<Rows<'_>>, alpha: f32, op: w::CompositeOp) {
+        #[cfg(test)]
+        let old_way = self.old_way;
+        let stride = self.width as usize * 4;
+        let start = area.1 as usize * stride + area.0 as usize * 4;
+        let Some(dst) = self.pixels().and_then(|px| px.get_mut(start..)) else { return };
+        let (width, height) = ((area.2 - area.0) as usize, (area.3 - area.1) as usize);
+        let (mix, alpha) = (Mix { dst, dst_stride: stride, src, mask, width, height }, alpha.clamp(0.0, 1.0));
+        #[cfg(test)]
+        if old_way {
+            return mix::tests::old_composite(mix, alpha, op);
         }
+        mix::composite(mix, alpha, op);
+    }
+
+    /// `drawImage` sin escalar ni girar y en pixeles enteros, sin sombra ni filtros: la capa
+    /// seria la imagen tal cual, asi que se compone directamente desde ella. Los operadores que
+    /// borran fuera de la forma no pasan por aqui; los demas no tocan nada donde la capa es
+    /// transparente.
+    fn paint_copy(&mut self, st: &w::DrawState, bounds: Rect, image: &Image, copy: Copy1To1) {
+        if self.image.is_none() || st.alpha <= 0.0 {
+            return;
+        }
+        let Some(clip_area) = self.clip_bounds(&st.clip) else { return };
+        // La misma caja que `paint`, para que la cobertura del recorte sea la misma.
+        let shape = bounds.inflate(1.0, 1.0);
+        let Some(area) = area_of(shape, self.width, self.height).and_then(|a| intersect(a, clip_area)) else { return };
+        let (x, y) = copy.at;
+        let Some(part) = intersect(area, (x, y, x + copy.size.0, y + copy.size.1)) else { return };
+        let mask = self.clip_mask(&st.clip, area);
+        let stride = image.width as usize * 4;
+        let first = (copy.from.1 + part.1 - y) as usize * stride + (copy.from.0 + part.0 - x) as usize * 4;
+        let Some(data) = image.data.get(first..) else { return };
+        let lw = (area.2 - area.0) as usize;
+        let skip = (part.1 - area.1) as usize * lw + (part.0 - area.0) as usize;
+        let mask = mask.as_deref().and_then(|m| m.get(skip..)).map(|data| Rows { data, stride: lw });
+        self.composite_from(Rows { data, stride }, part, mask, st.alpha, st.op);
     }
 
     /// Anade a `b` el relleno de `path` (espacio de usuario de `t`) con una pintura cualquiera.
@@ -624,6 +647,14 @@ impl w::CanvasBackend for GfxCanvas {
                     ImageQuality::High
                 };
                 let s = Rect::new(src[0], src[1], src[2], src[3]);
+                if !self.old_way()
+                    && st.shadow.is_none()
+                    && st.filters.is_empty()
+                    && !unbounded(st.op)
+                    && let Some(copy) = copy_1_to_1(&t, src, dst, &img)
+                {
+                    return self.paint_copy(st, bounds, &img, copy);
+                }
                 self.paint(st, bounds, &|b| {
                     b.push_transform(t);
                     b.draw_image_part(&img, s, d, q);
@@ -830,3 +861,6 @@ pub fn decode(bytes: &[u8]) -> Option<w::Bitmap> {
     }
     w::Bitmap::new(img.width, img.height, img.rgba.into())
 }
+
+#[cfg(test)]
+mod tests;

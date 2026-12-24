@@ -1,0 +1,150 @@
+//! Lienzos enteros al azar, dibujados a la vez por el camino de ahora y por el de antes de
+//! `mix` (la composicion en coma flotante y sin copia directa): los pixeles tienen que salir
+//! iguales despues de cada orden.
+
+use super::*;
+use rsm_text::db::{DirSource, FontDb};
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+    fn one_in(&mut self, n: u64) -> bool {
+        self.below(n) == 0
+    }
+    fn int(&mut self, from: i32, to: i32) -> f32 {
+        (from + self.below((to - from + 1) as u64) as i32) as f32
+    }
+    /// Casi siempre entero, para que el dibujo caiga en pixeles.
+    fn coordinate(&mut self, from: i32, to: i32) -> f32 {
+        let v = self.int(from, to);
+        if self.one_in(5) { v + self.below(8) as f32 / 8.0 } else { v }
+    }
+    fn colour(&mut self) -> [u8; 4] {
+        let a = match self.below(3) {
+            0 => 255,
+            _ => self.below(256) as u8,
+        };
+        [self.below(256) as u8, self.below(256) as u8, self.below(256) as u8, a]
+    }
+}
+
+/// Imagen BGRA premultiplicada con zonas opacas, transparentes y translucidas.
+fn bitmap(rng: &mut Rng, w: u32, h: u32) -> w::Bitmap {
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let a = match (x / 7 + y / 5) % 3 {
+                0 => 255,
+                1 => 0,
+                _ => rng.below(256) as u32,
+            };
+            data.extend([0, 1, 2].map(|_| (rng.below(256) as u32 * a / 255) as u8));
+            data.push(a as u8);
+        }
+    }
+    w::Bitmap { width: w, height: h, data: data.into() }
+}
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> w::CanvasPath {
+    use w::PathVerb as V;
+    w::CanvasPath { verbs: vec![V::Move, V::Line, V::Line, V::Line, V::Close], points: vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]] }
+}
+
+fn any_rect(rng: &mut Rng) -> w::CanvasPath {
+    let (x, y) = (rng.coordinate(-8, 40), rng.coordinate(-8, 32));
+    rect(x, y, rng.coordinate(1, 48), rng.coordinate(1, 40))
+}
+
+fn state(rng: &mut Rng) -> w::DrawState {
+    let (e, f) = (rng.coordinate(-6, 6) as f64, rng.coordinate(-6, 6) as f64);
+    let transform = match rng.below(10) {
+        0..5 => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        5..8 => [1.0, 0.0, 0.0, 1.0, e, f],
+        8 => [1.5, 0.0, 0.0, 0.75, e, f],
+        _ => [0.8, 0.6, -0.6, 0.8, e, f],
+    };
+    let clip = match rng.below(8) {
+        0 => Some(Arc::new(vec![(any_rect(rng), false)])),
+        1 => Some(Arc::new(vec![(rect(3.0, 2.0, 30.0, 28.0), false), (rect(9.5, 4.25, 30.0, 20.5), true)])),
+        _ => None,
+    };
+    w::DrawState {
+        transform,
+        alpha: match rng.below(8) {
+            0 => rng.below(1000) as f32 / 1000.0,
+            1 => 0.5,
+            _ => 1.0,
+        },
+        op: if rng.one_in(2) { w::CompositeOp::SourceOver } else { w::CompositeOp::NAMES[rng.below(26) as usize].1 },
+        shadow: rng.one_in(10).then(|| w::Shadow { color: rng.colour(), blur: rng.int(0, 6), dx: rng.coordinate(-9, 9), dy: rng.coordinate(-9, 9) }),
+        filters: if rng.one_in(12) { vec![w::CanvasFilter::Blur(1.5), w::CanvasFilter::Brightness(1.3)] } else { Vec::new() },
+        smoothing: !rng.one_in(4),
+        quality: rng.below(3) as u8,
+        clip,
+    }
+}
+
+fn canvas(kit: &Arc<CanvasKit>, width: u32, height: u32, old_way: bool) -> GfxCanvas {
+    let mut c = GfxCanvas::new(kit.clone());
+    c.old_way = old_way;
+    assert!(w::CanvasBackend::resize(&mut c, width, height));
+    c
+}
+
+#[test]
+fn whole_canvases_are_the_same_as_without_the_integer_mixing_and_the_direct_copy() {
+    use w::CanvasBackend;
+    let kit = CanvasKit::new(Arc::new(FontDb::new(Vec::new(), Arc::new(DirSource::new(std::path::Path::new("no-fonts"))), 1 << 16)));
+    let (width, height) = (48, 40);
+    let mut direct = 0;
+    for seed in 0..600 {
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D + seed * 2);
+        let images = [bitmap(&mut rng, 24, 20), bitmap(&mut rng, 64, 48), bitmap(&mut rng, 5, 7)];
+        let (mut new, mut old) = (canvas(&kit, width, height, false), canvas(&kit, width, height, true));
+        let background: Vec<u8> = (0..width * height).flat_map(|_| rng.colour()).collect();
+        for c in [&mut new, &mut old] {
+            c.write(0, 0, width, height, &background);
+        }
+        for step in 0..12 {
+            let st = state(&mut rng);
+            let image = &images[rng.below(3) as usize];
+            let (iw, ih) = (image.width as i32, image.height as i32);
+            let src = if rng.one_in(2) {
+                [0.0, 0.0, iw as f32, ih as f32]
+            } else {
+                let (x, y) = (rng.coordinate(0, iw - 2), rng.coordinate(0, ih - 2));
+                [x, y, rng.coordinate(1, iw - x as i32), rng.coordinate(1, ih - y as i32)]
+            };
+            let mut dst = [rng.coordinate(-20, 44), rng.coordinate(-20, 36), src[2], src[3]];
+            if rng.one_in(4) {
+                (dst[2], dst[3]) = (rng.coordinate(1, 60), rng.coordinate(1, 50));
+            }
+            let paint = w::CanvasPaint::Color(rng.colour());
+            let path = any_rect(&mut rng);
+            let kind = rng.below(8);
+            for c in [&mut new, &mut old] {
+                let op = match kind {
+                    0 => w::DrawOp::Fill { path: &path, even_odd: false, paint: &paint },
+                    1 => w::DrawOp::Clear { path: &path },
+                    _ => w::DrawOp::Image { image, src, dst },
+                };
+                c.draw(&st, op);
+            }
+            if kind >= 2 && st.shadow.is_none() && st.filters.is_empty() && !unbounded(st.op) {
+                direct += usize::from(copy_1_to_1(&matrix(&st.transform), src, dst, &image_of(image).unwrap()).is_some());
+            }
+            assert!(
+                new.image.as_ref().map(|i| &i.data) == old.image.as_ref().map(|i| &i.data),
+                "seed {seed} step {step}: {st:?} kind {kind} src {src:?} dst {dst:?}"
+            );
+        }
+    }
+    // Que la copia directa se haya probado de verdad.
+    assert!(direct > 1000, "{direct}");
+}

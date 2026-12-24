@@ -8,3 +8,4 @@
 
 #[doc(hidden)]
 pub mod canvas2d;
+mod mix;
