@@ -941,9 +941,16 @@ impl Runtime {
     }
 
     // ---- valores ----
-    /// Objeto global.
+    /// Objeto global del realm activo: el suyo, tambien si la identidad de su ventana ya muestra
+    /// otro documento. Es donde el anfitrion define y guarda lo del realm.
     pub fn global_object(&self) -> Value {
         Value::obj(self.global)
+    }
+
+    /// Lo que el codigo del realm activo tiene por `window`: lo que se le devuelve cuando pide su
+    /// ventana (ver `window.rs`).
+    pub fn window_object(&self) -> Value {
+        Value::obj(self.window)
     }
 
     /// Hace de `global` el global de una ventana (`WindowProxy` en HTML): su prototipo ya no
@@ -965,7 +972,7 @@ impl Runtime {
     /// clases del anfitrion ya registradas (que no se publican en su global). `None` si se
     /// alcanzo [`crate::MAX_REALMS`].
     pub fn create_realm(&mut self) -> Option<RealmId> {
-        self.new_realm().map(|r| self.realm_id(r))
+        self.new_realm(None).map(|r| self.realm_id(r))
     }
     /// Activa `realm` y devuelve el que estaba activo, para volver a el despues. `None` (sin
     /// cambiar nada) si `realm` no existe o se retiro.
@@ -1005,6 +1012,14 @@ impl Runtime {
     /// interno); el activo si no hay JS en marcha. Es lo que la web llama realm "incumbent".
     pub fn caller_realm(&self) -> RealmId {
         self.realm_id(self.frames.last().map_or(self.heap.realm, |f| self.heap.obj(f.func).realm))
+    }
+    /// Como [`Runtime::caller_realm`], pasando por alto los guiones del navegador: el realm del
+    /// codigo de la pagina que esta llamando, tambien a traves de uno de ellos. `None` si no hay
+    /// ninguno en marcha.
+    pub fn author_realm(&self) -> Option<RealmId> {
+        let mut running = self.frames.iter().rev().map(|f| f.func);
+        let found = running.find(|&f| self.heap.func(f).is_some_and(|d| d.code.consts.source.shared.is_none()))?;
+        Some(self.realm_id(self.heap.obj(found).realm))
     }
     /// HostGetCodeForEval: `f` recibe el objeto que se pasa a `eval` y devuelve su codigo (una
     /// cadena) si es un objeto "con codigo" del anfitrion (`TrustedScript`), o `None` si no lo es
@@ -1087,8 +1102,8 @@ impl Runtime {
             return None;
         }
         match self.realms.get(realm.0 as usize)? {
-            crate::runtime::RealmSlot::Active => Some(Value::obj(self.global)),
-            crate::runtime::RealmSlot::Parked(st) => Some(Value::obj(st.global)),
+            crate::runtime::RealmSlot::Active => Some(Value::obj(self.window)),
+            crate::runtime::RealmSlot::Parked(st) => Some(Value::obj(st.window)),
             crate::runtime::RealmSlot::Gone => None,
         }
     }
@@ -1262,7 +1277,7 @@ impl Runtime {
     /// es un objeto.
     pub fn builtin_class(&mut self, v: Value) -> Option<&'static str> {
         let o = v.as_obj()?;
-        if o == self.global {
+        if o == self.global || o == self.window && !self.is_foreign_window(v) {
             return Some("Global");
         }
         let ob = self.heap.obj(o);

@@ -25,7 +25,7 @@ pub use types::*;
 pub use wire::{Bytes, DecodeError};
 
 /// Version del protocolo; ambos extremos deben coincidir.
-pub const PROTOCOL_VERSION: u16 = 73;
+pub const PROTOCOL_VERSION: u16 = 74;
 
 /// Codigo de salida de un renderer al que llego del navegador un mensaje que no puede leer: esta
 /// base mas la etiqueta del mensaje (0 si no se llega a leer). Ver
@@ -118,6 +118,8 @@ pub mod limits {
 
     /// Marcos de un documento y profundidad del arbol de marcos de una pestana.
     pub const MAX_FRAMES_PER_DOCUMENT: usize = 256;
+    /// Marcos que puede haber en una pestana.
+    pub const MAX_FRAMES_PER_TAB: usize = 256;
     pub const MAX_FRAME_DEPTH: u32 = 12;
     /// Zonas que tapan un marco; si hay mas, el renderer las une.
     pub const MAX_FRAME_COVERS: usize = 32;

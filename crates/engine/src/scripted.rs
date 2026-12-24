@@ -22,6 +22,7 @@
 //! envio lo inicia un clic (si el evento `invalid`).
 
 use crate::clipboard::ClipboardOp;
+use crate::frames::element_target;
 use crate::hooks::DomEvent;
 use crate::host::*;
 use crate::input::Align;
@@ -963,7 +964,7 @@ impl Doc {
     /// sitio, con lo que le deja su `sandbox`, y sale como de esta pagina.
     fn send_blank_navigation(&mut self, host: &mut dyn Host, n: w::BlankNavigation) {
         let w::BlankNavigation { request, frame, depth, rel, referrer_policy, sandbox, background } = n;
-        let target = trim(&request.target);
+        let target = element_target(&request.target);
         let has = |want: &str| rel.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case(want));
         let may_top = sandbox.top || (sandbox.top_by_user && request.user_gesture);
         // Destino: el marco `frame` (`None`) o lo que diga `go`.
@@ -1102,8 +1103,8 @@ impl Doc {
     fn send_navigations(&mut self, host: &mut dyn Host, navigations: Vec<w::NavigationRequest>) {
         for n in navigations {
             let method = if n.method.eq_ignore_ascii_case("post") { "POST" } else { "GET" };
-            let target = trim(&n.target).to_ascii_lowercase();
-            let disposition = self.disposition(n.user_gesture, target == "_blank");
+            let target = element_target(&n.target);
+            let disposition = self.disposition(n.user_gesture, target.eq_ignore_ascii_case("_blank"));
             // Sin parte del cuerpo no se envia nada: llegaria otra cosa que la que se mando.
             if n.body.as_ref().is_some_and(|b| b.len() > MAX_FORM_BODY) {
                 host.warn("envio de formulario bloqueado: demasiado grande", "");
@@ -1115,7 +1116,7 @@ impl Doc {
                 continue;
             }
             let req = NavigationRequest {
-                opener: self.keeps_opener(n.source, &target),
+                opener: self.keeps_opener(n.source, target),
                 referrer_policy: self.navigation_policy(n.source),
                 url: n.url,
                 method,
@@ -1127,7 +1128,7 @@ impl Doc {
                 replace: n.replace,
                 form: n.form,
             };
-            self.go(host, Some(&target), req);
+            self.go(host, Some(target), req);
         }
     }
 

@@ -387,6 +387,10 @@ impl Runtime {
         let PropKey::Str(id) = code.keys[k] else { return Ok(Value::UNDEFINED) };
         let v = self.get_global(id, type_of)?;
         let g = self.global;
+        // En un realm sin su ventana (ver `window.rs`) no se cachea: el valor depende de quien lee.
+        if self.window != g {
+            return Ok(v);
+        }
         if let Some(&slot) = self.lex.get(&id) {
             if let Some(ics) = self.warm_ics(code) {
                 ics[k].put(Ic { shape: LEX_SHAPE, slot, proto: ProtoRef::NONE, holder: g, epoch: 0, kind: IcKind::Own, bucket: 0 });

@@ -331,7 +331,8 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         if !done.replace(true) {
             ensure(&c, rt, call.arg(0))?;
         }
-        Ok(Value::UNDEFINED)
+        // El global de su documento, aunque la ventana ya muestre otro.
+        Ok(rt.global_object())
     });
     let boot = rt.eval_internal(include_str!("audio_boot.js"), "rsm:audio-boot").map_err(|e| cx.jerr(e))?;
     let names: Vec<Value> = NAMES.iter().map(|n| rt.string(n)).collect::<Result<_, _>>()?;

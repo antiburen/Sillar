@@ -1027,9 +1027,9 @@ pub(crate) fn atob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let w = Cls::new(cx, "Window")
         .parent(reg.get("EventTarget"))
-        .getter("window", |_, rt, _| Ok(rt.global_object()))
-        .getter("self", |_, rt, _| Ok(rt.global_object()))
-        .getter("frames", |_, rt, _| Ok(rt.global_object()))
+        .getter("window", |_, rt, _| Ok(rt.window_object()))
+        .getter("self", |_, rt, _| Ok(rt.window_object()))
+        .getter("frames", |_, rt, _| Ok(rt.window_object()))
         .getter("top", |cx, rt, _| (crate::areas::areas().window_top)(cx, rt))
         .getter("parent", |cx, rt, _| (crate::areas::areas().window_parent)(cx, rt))
         .accessor("opener", |cx, rt, _| (crate::areas::areas().window_opener)(cx, rt), |cx, rt, c| (crate::areas::areas().set_window_opener)(cx, rt, c))

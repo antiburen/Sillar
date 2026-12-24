@@ -370,6 +370,8 @@ pub struct FrameContext {
     pub name: String,
     pub cookies_blocked: bool,
     pub look: rsm_protocol::FrameLook,
+    /// Que marco es (ver [`rsm_engine::host::FrameLink`]).
+    pub link: Option<rsm_engine::host::FrameLink>,
 }
 
 /// Motor de una pagina. Los metodos por defecto no hacen nada.

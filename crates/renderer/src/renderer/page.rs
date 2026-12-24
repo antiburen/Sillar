@@ -1363,6 +1363,7 @@ impl PageEngine for Engine {
                 name: f.name,
                 no_scrollbars: f.look.no_scrollbars,
                 margin: f.look.margin,
+                link: f.link,
             });
         }
         // El `sandbox` del documento lo dice el navegador; tambien el de nivel superior.

@@ -219,7 +219,9 @@ pub struct NavigationRequest {
 pub use rsm_webapi::{ChosenFile, FileSpan};
 
 pub use crate::clipboard::{Clipboard, ClipboardImage, ClipboardOutcome};
-pub use rsm_webapi::{FrameSel, FrameTree, NamedBase, PageBudget, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice, validate_message};
+pub use rsm_webapi::{
+    FrameLink, FrameSel, FrameTree, NamedBase, PageBudget, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice, validate_message,
+};
 
 /// Lo que un documento pide cargar en uno de sus marcos.
 #[derive(Debug, Clone)]
@@ -260,6 +262,8 @@ pub struct FrameOptions {
     pub no_scrollbars: bool,
     /// `marginwidth` y `marginheight` del elemento del marco: margenes de `body`, en px CSS.
     pub margin: (Option<u32>, Option<u32>),
+    /// Que marco es, para que sus documentos tengan la misma ventana.
+    pub link: Option<FrameLink>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

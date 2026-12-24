@@ -51,6 +51,8 @@ pub struct WindowOptions {
     pub ancestor_origins: Vec<String>,
     /// `window.name` inicial (el atributo `name` del marco).
     pub frame_name: String,
+    /// El contexto de navegacion del marco, si es uno (ver [`rsm_webapi_host::host::FrameLink`]).
+    pub frame_link: Option<rsm_webapi_host::host::FrameLink>,
     /// Origen serializado que el navegador fijo para el documento, si no es el de su URL
     /// (`about:srcdoc`, `about:blank`, marcos aislados); `null` es un origen opaco.
     pub origin: Option<String>,
@@ -93,6 +95,7 @@ impl Default for WindowOptions {
             frame_depth: 0,
             ancestor_origins: Vec::new(),
             frame_name: String::new(),
+            frame_link: None,
             origin: None,
             base_url: None,
             budget: crate::PageBudget::default(),
@@ -359,6 +362,7 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     page.frame.depth = o.frame_depth;
     page.frame.ancestor_origins = o.ancestor_origins.clone();
     page.window_name = o.frame_name.clone();
+    page.frame.link = o.frame_link;
     page.frame.base = o.base_url.as_deref().and_then(|b| Url::parse(b).ok());
     page.frame.origin = o.origin.as_deref().map(|s| Url::parse(s).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin()));
     page.scripts.policies = o.csp.iter().flat_map(|h| crate::csp::Policy::parse_list(h)).collect();

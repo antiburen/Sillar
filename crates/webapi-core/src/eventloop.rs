@@ -728,6 +728,10 @@ pub(crate) fn port_start(cx: &Cx, rt: &mut Runtime, port: Value) -> Res<()> {
 
 fn window_post_message(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "postMessage")?;
+    // Guardado de un documento cuyo marco ya es de otro origen: se le puede mandar, a lo que haya.
+    if let Some(done) = crate::blank::foreign_method(cx, rt, "postMessage", call) {
+        return done;
+    }
     let (target_origin, transfer) = if call.arg(1).is_object() {
         (dict_str(cx, rt, call.arg(1), "targetOrigin")?.unwrap_or_else(|| "/".into()), dict_get(cx, rt, call.arg(1), "transfer")?)
     } else {
@@ -1092,7 +1096,8 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) {
     let reg = |rt: &mut Runtime, name: &str, n: u32, f: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult| {
         let c = cx.clone();
-        rt.register_function(name, n, move |rt, call| f(&c, rt, call));
+        // Como los metodos: actuan sobre la ventana que se les de como `this`.
+        rt.register_function(name, n, move |rt, call| crate::blank::as_owner(&c, rt, call.this, |cx, rt| f(cx, rt, call)));
     };
     reg(rt, "setTimeout", 1, |cx, rt, call| set_timer(cx, rt, call, false));
     reg(rt, "setInterval", 1, |cx, rt, call| set_timer(cx, rt, call, true));
@@ -1106,7 +1111,9 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) {
     reg(rt, "requestIdleCallback", 1, request_idle);
     reg(rt, "cancelIdleCallback", 1, cancel_idle);
     reg(rt, "queueMicrotask", 1, queue_microtask);
-    reg(rt, "postMessage", 1, window_post_message);
+    // Este no: `postMessage.call(otraVentana, ...)` no cambia de dueno.
+    let c = cx.clone();
+    rt.register_function("postMessage", 1, move |rt, call| window_post_message(&c, rt, call));
     reg(rt, "structuredClone", 1, |cx, rt, call| {
         need(cx, rt, call, 1, "structuredClone")?;
         let t = dict_get(cx, rt, call.arg(1), "transfer")?;

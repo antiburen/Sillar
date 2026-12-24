@@ -69,8 +69,14 @@ impl Cls {
     }
     fn add_method(&mut self, name: &str, arity: u32, f: Native) {
         let cx = self.cx.clone();
-        self.b = std::mem::take(&mut self.b)
-            .method(name, arity, move |rt, call| crate::blank::as_owner(&cx, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| f(cx, rt, call))));
+        // Las que la norma deja llamar en una ventana de otro origen.
+        let open = ["focus", "blur", "close"].into_iter().find(|n| *n == name);
+        self.b = std::mem::take(&mut self.b).method(name, arity, move |rt, call| {
+            if let Some(done) = open.and_then(|n| crate::blank::foreign_method(&cx, rt, n, call)) {
+                return done;
+            }
+            crate::blank::as_owner(&cx, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| f(cx, rt, call)))
+        });
     }
     fn add_static_method(&mut self, name: &str, arity: u32, f: Native) {
         let cx = self.cx.clone();

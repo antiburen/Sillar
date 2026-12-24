@@ -148,7 +148,7 @@ pub fn set_opener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 /// `popup.opener` visto desde quien la abrio.
 pub(crate) fn opener_of(cx: &Cx, rt: &mut Runtime, r: &WindowRef) -> Value {
     let mine = matches!(r, WindowRef::Popup(k) if with(cx, |s| s.windows.opened.iter().any(|o| o.0 == *k)));
-    if mine { rt.global_object() } else { Value::NULL }
+    if mine { rt.window_object() } else { Value::NULL }
 }
 
 #[doc(hidden)] // para rsm-webapi
@@ -272,11 +272,11 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let lower = target.to_ascii_lowercase();
     // A esta ventana, a una que la contiene o a un marco del documento: solo se navega.
     let existing = match lower.as_str() {
-        "_self" => Some(rt.global_object()),
+        "_self" => Some(rt.window_object()),
         "_parent" => Some(crate::frames::parent(cx, rt)?),
         "_top" => Some(crate::frames::top(cx, rt)?),
         "_blank" => None,
-        _ if target == cx.page.borrow().window_name => Some(rt.global_object()),
+        _ if target == cx.page.borrow().window_name => Some(rt.window_object()),
         _ => crate::frames::named_child(cx, rt, &target)?,
     };
     if let Some(w) = existing {

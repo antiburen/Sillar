@@ -247,7 +247,7 @@ impl Doc {
     pub(crate) fn keeps_opener(&self, element: Option<NodeId>, target: &str) -> bool {
         let rel = element.and_then(|n| self.dom.doc().attr(n, "rel")).unwrap_or_default();
         let has = |want: &str| rel.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case(want));
-        !has("noopener") && !has("noreferrer") && (has("opener") || !trim(target).eq_ignore_ascii_case("_blank"))
+        !has("noopener") && !has("noreferrer") && (has("opener") || !element_target(target).eq_ignore_ascii_case("_blank"))
     }
 
     /// Politica de referente de una navegacion que pide `element` (un enlace o un formulario):
@@ -352,7 +352,7 @@ impl Doc {
     /// Navega segun `target`: este documento, una pestana nueva u otro marco. `blank` es la
     /// disposicion de una pestana nueva.
     pub(crate) fn go(&mut self, host: &mut dyn Host, target: Option<&str>, mut req: NavigationRequest) {
-        let t = target.map(trim).unwrap_or("");
+        let t = target.map(element_target).unwrap_or("");
         let blank = t.eq_ignore_ascii_case("_blank");
         let named = !t.is_empty() && !t.eq_ignore_ascii_case("_self") && !blank;
         // `target=_blank rel=opener`: la abre el navegador como una ventana con nombre.
@@ -370,6 +370,12 @@ impl Doc {
         }
         host.navigate(req);
     }
+}
+
+/// El destino que pide un elemento: con un salto de linea o una tabulacion y un `<` es un marcado
+/// a medio cerrar, que no sale como nombre de ventana (HTML, "get an element's target").
+pub(crate) fn element_target(t: &str) -> &str {
+    if t.contains(['\t', '\n', '\r']) && t.contains('<') { "_blank" } else { trim(t) }
 }
 
 /// El `name` de un marco, entero mientras quepa: un reproductor lee de el su configuracion.

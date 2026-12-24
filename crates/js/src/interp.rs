@@ -828,7 +828,7 @@ impl Runtime {
                         };
                         tri!(self.define_or_throw(g, key, d));
                     }
-                    Op::GlobalThis(d) => reg!(d) = Value::obj(self.global),
+                    Op::GlobalThis(d) => reg!(d) = Value::obj(self.window),
                     Op::Callee(d) => reg!(d) = Value::obj(func),
                     Op::NewTarget(d) => {
                         let nt = self.frames[fi].new_target;
@@ -845,7 +845,7 @@ impl Runtime {
                         reg!(d) = if strict || t.is_object() {
                             t
                         } else if t.is_nullish() || t.is_empty() {
-                            Value::obj(self.global)
+                            Value::obj(self.window)
                         } else {
                             Value::obj(tri!(self.to_object(t)))
                         };
@@ -1904,6 +1904,11 @@ impl Runtime {
                 return Err(self.uninit_err(PropKey::Str(id)));
             }
             return Ok(v);
+        }
+        // Aunque la ventana del realm ya muestre otro documento, los guiones del navegador tienen
+        // por `globalThis` el suyo: lo que carguen tarde no puede caer en el nuevo.
+        if self.window != self.global && PropKey::Str(id) == atom::GLOBAL_THIS && self.in_internal_script() {
+            return Ok(Value::obj(self.global));
         }
         let (g, key) = (self.global, PropKey::Str(id));
         // Un solo recorrido para datos y accesores: muchos globales (`document`, por ejemplo) son

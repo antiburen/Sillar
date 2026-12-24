@@ -13,6 +13,7 @@
 
 use crate::controls::{self, Bar, Popup};
 use crate::forms::{self, Kind};
+use crate::frames::element_target;
 use crate::hooks::DomEvent;
 use crate::host::*;
 use crate::mediaui::Part;
@@ -1091,7 +1092,7 @@ impl Doc {
             }
             if let Some((a, url)) = self.link_of(n).filter(|l| l.0 == n && self.editing_host_of(l.0).is_none()) {
                 let target = doc.attr(a, "target").or(self.default_target.as_deref()).map(str::to_string);
-                let blank = target.as_deref().is_some_and(|t| trim(t).eq_ignore_ascii_case("_blank"));
+                let blank = target.as_deref().is_some_and(|t| element_target(t).eq_ignore_ascii_case("_blank"));
                 let d = if mods.ctrl {
                     Disposition::BackgroundTab
                 } else if mods.shift {
@@ -1272,7 +1273,7 @@ impl Doc {
                 return;
             }
         }
-        let blank = target.as_deref().is_some_and(|t| trim(t).eq_ignore_ascii_case("_blank"));
+        let blank = target.as_deref().is_some_and(|t| element_target(t).eq_ignore_ascii_case("_blank"));
         let req = NavigationRequest {
             referrer_policy: self.navigation_policy(Some(form)),
             opener: self.keeps_opener(Some(form), target.as_deref().unwrap_or_default()),

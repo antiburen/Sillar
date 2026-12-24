@@ -61,7 +61,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Marcos por pestana, contando todos los niveles.
-pub const MAX_FRAMES_PER_TAB: usize = 256;
+pub const MAX_FRAMES_PER_TAB: usize = rsm_protocol::limits::MAX_FRAMES_PER_TAB;
 /// Bytes de un documento de marco.
 const MAX_FRAME_DOCUMENT: usize = 64 << 20;
 /// Tamano de un marco que aun no se sabe donde va.
@@ -118,6 +118,8 @@ struct TreeView {
     same_siblings: Vec<(u32, PageId)>,
     same_children: Vec<(u32, PageId)>,
     same_grandchildren: Vec<(u32, (u32, PageId))>,
+    /// Los marcos de la pestana, en orden.
+    alive: Vec<FrameId>,
 }
 
 /// Paginas del mismo agente que un documento: la superior, la que lo contiene, sus hermanas y
@@ -976,7 +978,7 @@ impl Processes {
         inherits_process: bool,
     ) -> Option<(PageId, DocumentId)> {
         let f = self.frames.get(&id)?;
-        let (parent, top, depth, name, old, look) = (f.parent, f.top, f.depth, f.name.clone(), f.page, f.look);
+        let (parent, top, depth, name, old, look, element) = (f.parent, f.top, f.depth, f.name.clone(), f.page, f.look, f.key);
         // Las del marco y las de la directiva de CSP de este documento.
         let flags = sandbox::inherit(f.loading, sandbox::from_csp(csp.iter().map(String::as_str)));
         ctx.sandbox = flags;
@@ -1130,7 +1132,24 @@ impl Processes {
         self.send_page(page, context);
         // Los origenes de sus antepasados, del mas cercano a la pestana: solo los pone el navegador.
         let ancestors = self.ancestor_origins(parent).iter().map(Origin::serialize).collect();
-        self.send_page(page, ToRenderer::FrameContext { page, doc, tab: top, depth, ancestors, origin, base, name, cookies_blocked: third_party, look });
+        self.send_page(
+            page,
+            ToRenderer::FrameContext {
+                page,
+                doc,
+                tab: top,
+                depth,
+                ancestors,
+                origin,
+                base,
+                name,
+                cookies_blocked: third_party,
+                look,
+                parent,
+                key: element,
+                frame: id,
+            },
+        );
         self.window_frame_document(page, doc, flags);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         self.sw_document(page, pdf);
@@ -1202,9 +1221,21 @@ impl Processes {
             if unchanged {
                 continue;
             }
-            let TreeView { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren } = view.clone();
-            let message =
-                ToRenderer::FrameTree { page, doc, self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren };
+            let TreeView { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, alive } = view.clone();
+            let message = ToRenderer::FrameTree {
+                page,
+                doc,
+                self_index,
+                top,
+                parent,
+                children,
+                same_top,
+                same_parent,
+                same_siblings,
+                same_children,
+                same_grandchildren,
+                alive,
+            };
             // Lo que no sale no se da por dicho: se repite en el siguiente cambio.
             if self.send_page(page, message)
                 && let Some(p) = self.pages.get_mut(&page)
@@ -1223,6 +1254,8 @@ impl Processes {
         let own = self.agent_of(page);
         let same = |p: PageId| p != page && own.is_some() && self.agent_of(p) == own;
         let mut view = TreeView::default();
+        view.alive = self.frames.iter().filter(|(_, f)| f.top == top).map(|(&id, _)| id).collect();
+        view.alive.sort_unstable();
         if let Some((id, f)) = self.frame_of(page) {
             view.same_top = same(top).then_some(top);
             view.same_parent = same(f.parent).then_some((f.parent, f.key));

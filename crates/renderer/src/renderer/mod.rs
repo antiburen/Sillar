@@ -774,7 +774,7 @@ impl EngineHost for PageCtx {
             page: self.id,
             doc: self.doc,
             window,
-            name: name.chars().filter(|c| !c.is_control()).take(256).collect(),
+            name: name.chars().take(256).collect(),
             url: req.url,
             method: req.method,
             body,
@@ -1382,10 +1382,11 @@ impl Process {
                 h.dirty = true;
                 p.next_tick = Some(Instant::now());
             }
-            T::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, .. } => {
+            T::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, parent, key, frame, .. } => {
+                let link = Some(rsm_engine::host::FrameLink { parent, key, frame });
                 p.claim.frame = Some((doc, origin.clone()));
                 p.child = true;
-                e.frame_context(h, engine::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look })
+                e.frame_context(h, engine::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, link })
             }
             T::Fullscreen { doc, request, on, .. } if doc == h.doc => e.fullscreen_reply(h, request, on),
             T::PointerLock { doc, request, result, .. } if doc == h.doc => e.pointer_lock_reply(h, request, result as u8),
@@ -1405,11 +1406,21 @@ impl Process {
                 let data = joined(&mut p.parts, data);
                 e.frame_message(h, source, &origin, &data.0, &ports)
             }
-            T::FrameTree { doc, self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, .. }
+            T::FrameTree { doc, self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, alive, .. }
                 if doc == h.doc =>
             {
-                let tree =
-                    rsm_engine::host::FrameTree { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren };
+                let tree = rsm_engine::host::FrameTree {
+                    self_index,
+                    top,
+                    parent,
+                    children,
+                    same_top,
+                    same_parent,
+                    same_siblings,
+                    same_children,
+                    same_grandchildren,
+                    alive,
+                };
                 e.frame_tree(h, tree)
             }
             T::PortMessage { doc, port, data, ports, .. } if doc == h.doc => {
@@ -1909,6 +1920,7 @@ mod tests {
                     name: String::new(),
                     cookies_blocked: false,
                     look: Default::default(),
+                    link: None,
                 },
             );
         }
@@ -2313,6 +2325,9 @@ mod tests {
                 name: String::new(),
                 cookies_blocked: false,
                 look: Default::default(),
+                parent: tab,
+                key: 0,
+                frame: page,
             });
         }
         let response = ResponseHead {
@@ -2478,6 +2493,7 @@ mod tests {
             same_siblings: Vec::new(),
             same_children: Vec::new(),
             same_grandchildren: Vec::new(),
+            alive: Vec::new(),
         };
         let mut tree = empty(PARENT, 1, 0);
         if let ToRenderer::FrameTree { children, same_children, .. } = &mut tree {

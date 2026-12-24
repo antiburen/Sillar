@@ -9,7 +9,7 @@
 
 use crate::cx::Cx;
 use crate::host::Host;
-use rsm_js::{RealmId, Runtime};
+use rsm_js::{RealmId, Rooted, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -29,7 +29,13 @@ pub struct Registry {
     retired: RefCell<Vec<Member>>,
     /// Realms de ventanas que se soltaron sin el runtime a mano: se retiran en la siguiente tarea.
     orphans: RefCell<Vec<RealmId>>,
+    /// Por marco del navegador, la ventana de los marcos que han tenido aqui un documento: para
+    /// cuando quien los contiene no es del agente.
+    contexts: RefCell<Vec<(u32, Rooted)>>,
 }
+
+/// Ventanas de marcos que un registro recuerda (ver [`Registry::context`]).
+const MAX_CONTEXTS: usize = 512;
 
 impl Registry {
     /// Apunta la ventana `cx`, ya instalada, como el documento de la pagina `page`.
@@ -37,6 +43,32 @@ impl Registry {
         let Some(realm) = cx.realm.get() else { return };
         *cx.agent.borrow_mut() = Some((Rc::downgrade(self), page));
         self.live.borrow_mut().push(Member { page, realm, cx: cx.clone() });
+    }
+    /// La ventana del marco `frame`, si tuvo aqui un documento.
+    pub fn context(&self, frame: u32, rt: &Runtime) -> Option<Value> {
+        self.contexts.borrow().iter().find(|c| c.0 == frame).map(|c| c.1.get(rt)).filter(|w| w.is_object())
+    }
+    /// Apunta la ventana del marco `frame`, o la olvida.
+    pub fn set_context(&self, frame: u32, window: Option<Rooted>) {
+        let mut all = self.contexts.borrow_mut();
+        all.retain(|c| c.0 != frame);
+        // Por si el navegador aun no ha dicho cuales quedan: las mas viejas se olvidan.
+        if all.len() >= MAX_CONTEXTS {
+            all.remove(0);
+        }
+        all.extend(window.map(|w| (frame, w)));
+    }
+    /// Olvida las ventanas de los marcos que no estan en `alive`, y las devuelve.
+    pub fn forget_contexts(&self, alive: &[u32], rt: &Runtime) -> Vec<Value> {
+        let mut gone = Vec::new();
+        self.contexts.borrow_mut().retain(|c| {
+            let kept = alive.contains(&c.0);
+            if !kept {
+                gone.push(c.1.get(rt));
+            }
+            kept
+        });
+        gone
     }
     /// Los documentos vivos del agente.
     pub fn live(&self) -> Vec<Member> {

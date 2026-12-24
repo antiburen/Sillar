@@ -184,7 +184,8 @@ pub(crate) fn return_this(_: &mut Runtime, a: Args) -> Res<Value> {
     Ok(a.this)
 }
 
-pub(crate) fn init(rt: &mut Runtime) {
+/// Con `window`, el global del realm es ese objeto (ver `window.rs`).
+pub(crate) fn init(rt: &mut Runtime, window: Option<ObjId>) {
     // Todos los prototipos existen antes de poblarlos.
     let op = rt.heap.alloc_obj(Object { proto: ProtoRef::NONE, flags: oflags::EXTENSIBLE, ..Object::default() });
     rt.protos[P::Object as usize] = op;
@@ -193,6 +194,13 @@ pub(crate) fn init(rt: &mut Runtime) {
         rt.protos[i] = rt.heap.alloc_obj(Object { proto: proto.into(), flags: oflags::EXTENSIBLE, ..Object::default() });
     }
     rt.global = rt.new_object();
+    if let Some(window) = window {
+        // Antes de poblarlo: nada llega a nombrar el objeto recien hecho.
+        let fresh = rt.global;
+        rt.vacate(window, fresh);
+        rt.global = window;
+    }
+    rt.window = rt.global;
     function::init(rt);
     object::init(rt);
     error::init(rt);

@@ -177,7 +177,7 @@ wire_enum! {
         /// decide el navegador). `tab` agrupa los documentos de una pestana que
         /// comparten proceso, para sus limites.
         /// `look`: lo que el elemento del marco dice de como se ve (`scrolling`, margenes).
-        FrameContext = 60 { page: PageId, doc: DocumentId, tab: PageId, depth: u8, ancestors: Vec<String>, origin: String, base: String, name: String, cookies_blocked: bool, look: FrameLook },
+        FrameContext = 60 { page: PageId, doc: DocumentId, tab: PageId, depth: u8, ancestors: Vec<String>, origin: String, base: String, name: String, cookies_blocked: bool, look: FrameLook, parent: PageId, key: u32, frame: FrameId },
         /// Pantalla completa del documento `doc`. `request` distinto de cero contesta a su
         /// peticion: concedida o negada (`on`), o hecha la salida. Cero: el navegador saca el
         /// documento de la pantalla completa (Esc, otra pestana, un dialogo...).
@@ -229,6 +229,8 @@ wire_enum! {
             same_top: Option<PageId>, same_parent: Option<(PageId, u32)>,
             same_siblings: Vec<(u32, PageId)>, same_children: Vec<(u32, PageId)>,
             same_grandchildren: Vec<(u32, (u32, PageId))>,
+            /// Los marcos que sigue habiendo en la pestana: lo guardado de los demas se olvida.
+            alive: Vec<FrameId>,
         },
         /// Trozo de la corriente de respuestas de IndexedDB para el documento (`ctx` 0) o uno
         /// de sus workers.
@@ -854,13 +856,14 @@ impl ToRenderer {
                 max_len(name, limits::MAX_WINDOW_NAME, "nombre de marco")?;
                 check(u32::from(*depth) <= limits::MAX_FRAME_DEPTH && look.is_valid(), "marco")
             }
-            FrameTree { top, parent, children, same_siblings, same_children, same_grandchildren, .. } => {
+            FrameTree { top, parent, children, same_siblings, same_children, same_grandchildren, alive, .. } => {
                 let ok = |n: &[String]| n.len() <= limits::MAX_FRAMES_PER_DOCUMENT && n.iter().all(|s| s.len() <= limits::MAX_FRAME_NAME);
                 check(
                     ok(top)
                         && ok(parent)
                         && children.len() <= limits::MAX_FRAMES_PER_DOCUMENT
                         && children.iter().all(|c| ok(&c.1))
+                        && alive.len() <= limits::MAX_FRAMES_PER_TAB
                         && same_siblings.len() <= parent.len()
                         && same_children.len() <= children.len()
                         && same_grandchildren.len() <= limits::MAX_FRAMES_PER_DOCUMENT,
@@ -1085,7 +1088,6 @@ impl ToBrowser {
                 check(window.as_ref().is_none_or(WindowRef::is_valid), "ventana")?;
                 check_url(url)?;
                 max_len(name, limits::MAX_FRAME_NAME, "nombre de marco")?;
-                no_controls(name, "nombre de marco")?;
                 check(!method.is_empty() && method.len() <= 32 && method.bytes().all(|b| b.is_ascii_alphabetic()), "metodo")?;
                 check_upload(body, upload)?;
                 content_type.as_ref().map_or(Ok(()), |c| {

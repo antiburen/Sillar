@@ -1011,6 +1011,242 @@ fn title_starting(p: &mut Processes, seen: &mut Seen, prefix: &str) -> String {
     find(seen).unwrap()
 }
 
+/// Un marco sin `src` que se va a otro origen deja de verse como su documento en blanco en cuanto
+/// escribe, aunque no haya terminado de cargar: `source` es su `contentWindow`, sin documento, y
+/// lo que se le conteste le llega. Tambien cuando termina de cargar sin haber escrito.
+#[test]
+fn a_blank_frame_gone_to_another_origin_is_not_shown_as_blank() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page(
+        "/hijo",
+        "<!DOCTYPE html><script>onmessage = e => parent.postMessage('oido ' + e.data, '*'); parent.postMessage('listo', '*');</script><img src=/retenido-foto>",
+    );
+    b.page("/callado", "callado");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=f></iframe><iframe id=g></iframe><script>
+            onmessage = e => {{ document.title += [e.data, e.source === f.contentWindow, f.contentDocument === null] + ';';
+                if (e.data === 'listo') e.source.postMessage('ya', '*'); }};
+            f.contentWindow.location.href = '{}';
+            g.onload = () => {{ if (g.contentDocument === null) document.title += 'callado;'; }};
+            g.contentWindow.location.href = '{}';
+            </script>",
+            b.url("/hijo"),
+            b.url("/callado"),
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    load_in_tab(&mut p, &net, &a.url("/"), 1);
+    for want in ["listo,true,true;", "oido ya,true,true;", "callado;"] {
+        wait_title(&mut p, &mut seen, want);
+    }
+    b.release("/retenido-foto");
+}
+
+/// El nombre que una pagina da a una ventana nunca la cierra: con caracteres de control se admite,
+/// como en Chrome, y el `target` de un elemento con un marcado a medio cerrar (salto de linea y
+/// `<`) va como `_blank`.
+#[test]
+fn a_window_name_never_closes_the_page_that_gives_it() {
+    let a = Site::start("127.0.0.1");
+    a.page("/pop", "<!DOCTYPE html><script>document.title = new URLSearchParams(location.search).get('de') + ' ' + JSON.stringify(window.name);</script>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>pide</title><a id=a href='/pop?de=enlace' rel=opener target='&#10;<x'>a</a>
+        <a id=c href='/pop?de=control' target='Ab&#1;&#10;c'>c</a>
+        <form id=f action=/pop rel=opener target='&#9;<x'><input name=de value=formulario></form>
+        <form id=g action=/pop target='Con&#10;Salto'><input name=de value=envio></form>
+        <script>open('/pop?de=abre', '\\n<x'); a.click(); c.click(); f.submit(); g.submit(); open('/pop?de=largo', '\\u00e9'.repeat(3000));</script>",
+    );
+    let net = net();
+    let mut p = popups();
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let asked = |s: &Seen| {
+        s.events
+            .iter()
+            .filter_map(|e| match e {
+                PageEvent::Window { window, nav: Some(nav), .. } => Some((*window, nav.url.to_string())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| asked(s).len() == 6), "{:?} {:#?}", seen.events, p.console(page));
+    let windows = asked(&seen);
+    for (tab, (window, url)) in (2..).zip(&windows) {
+        p.bind_window(*window, tab);
+        load_in_tab(&mut p, &net, url, tab);
+    }
+    let long = format!("largo \"{}\"", "\u{e9}".repeat(256));
+    for want in ["enlace \"\"", "control \"Ab\\u0001\\nc\"", "formulario \"\"", "envio \"Con\\nSalto\"", "abre \"\\n<x\"", &long] {
+        let prefix = want.split(' ').next().unwrap();
+        assert_eq!(title_starting(&mut p, &mut seen, &format!("{prefix} ")), want);
+    }
+    assert!(p.has_page(page) && p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Una ventana de otro origen que un documento guarda, y que otro del mismo usa, hace lo que este
+/// le pida en nombre de este: `source` es quien llama, y navega con su `sandbox`, no con el de
+/// quien la guarda.
+#[test]
+fn a_kept_window_acts_for_whoever_calls_it() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page(
+        "/x",
+        "<!DOCTYPE html><script>onmessage = e => { let who = 'otro';
+            if (e.source === parent) who = 'arriba';
+            else for (let i = 0; i < parent.length; i++) if (e.source === parent.frames[i]) who = 'marco' + i;
+            parent.postMessage(e.data + ' de ' + who, '*'); };
+          parent.postMessage('x lista', '*');</script>",
+    );
+    b.page("/y", "<!DOCTYPE html><script>parent.postMessage('y lista', '*')</script>");
+    a.page("/s", "<!DOCTYPE html><script>parent.postMessage(name + ' lista', '*')</script>");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=x src='{}'></iframe><iframe name=libre src=/s></iframe>
+            <iframe name=preso sandbox='allow-scripts allow-same-origin' src=/s></iframe><script>
+            let n = 0; onmessage = e => {{ document.title += e.data + ';'; if (++n === 3) {{ window.guardada = frames[0]; document.title += 'listas;'; }} }};
+            </script>",
+            b.url("/x"),
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    wait_title(&mut p, &mut seen, "listas;");
+    p.test_eval(page, "frames[1].eval(\"parent.guardada.postMessage('uno', '*')\")");
+    wait_title(&mut p, &mut seen, "uno de marco1;");
+    let y = b.url("/y");
+    p.test_eval(page, &format!("frames[2].eval(\"parent.guardada.postMessage('dos', '*'); parent.guardada.location = '{y}'\")"));
+    wait_title(&mut p, &mut seen, "dos de marco2;");
+    let refused = |p: &Processes| p.console(page).iter().any(|l| l.contains("el marco no es de quien lo quiere navegar"));
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |p, _| refused(p)), "{:#?}", p.console(page));
+    assert!(b.requests("/y").is_empty());
+    p.test_eval(page, &format!("frames[1].eval(\"parent.guardada.location = '{y}'\")"));
+    wait_title(&mut p, &mut seen, "y lista;");
+}
+
+/// Lo guardado de un documento que su marco dejo: como en Chrome, con el marco en el mismo origen
+/// llega al que haya; en otro, `alert`, `confirm` y `prompt` se niegan, `focus` y `close` no hacen
+/// nada y `postMessage` entrega como el de la ventana.
+#[test]
+fn window_methods_kept_from_a_document_do_not_speak_for_another_origin() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/c1", "c1");
+    a.page("/c2", "<!DOCTYPE html><script>parent.postMessage('c2', '*')</script>");
+    b.page("/c3", "<!DOCTYPE html><script>onmessage = e => parent.postMessage('c3 oye ' + e.data, '*'); parent.postMessage('c3', '*')</script>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>:</title><body><iframe id=f src=/c1></iframe><script>
+        onmessage = e => document.title += e.data + ';';
+        f.onload = () => { f.onload = null; const w = f.contentWindow;
+            window.kept = { alert: w.alert, confirm: w.confirm, prompt: w.prompt, focus: w.focus, close: w.close, postMessage: w.postMessage };
+            document.title += 'guardadas;'; };</script>",
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    wait_title(&mut p, &mut seen, "guardadas;");
+    p.test_eval(page, "f.src = '/c2'");
+    wait_title(&mut p, &mut seen, "c2;");
+    p.test_eval(page, "const same = kept.alert; same('guardado')");
+    let dialog = |s: &Seen| {
+        s.events.iter().find_map(|e| match e {
+            PageEvent::Dialog { dialog, message, .. } => Some((*dialog, message.clone())),
+            _ => None,
+        })
+    };
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| dialog(s).is_some()), "{:#?}", p.console(page));
+    let (id, message) = dialog(&seen).unwrap();
+    assert_eq!(message, "guardado");
+    p.dialog_reply(page, id, true, None);
+    seen.events.clear();
+    p.test_eval(page, &format!("f.src = '{}'", b.url("/c3")));
+    wait_title(&mut p, &mut seen, "c3;");
+    p.test_eval(
+        page,
+        "const said = [];
+        for (const name of ['alert', 'confirm', 'prompt', 'focus', 'close', 'postMessage']) {
+            const method = kept[name];
+            try { said.push(name + ' ' + method(name === 'postMessage' ? 'hola' : 'ajeno', '*')); }
+            catch (e) { said.push(name + ' ' + e.name); }
+        }
+        document.title += said.join() + ';';",
+    );
+    wait_title(&mut p, &mut seen, "alert SecurityError,confirm SecurityError,prompt SecurityError,focus undefined,close undefined,postMessage undefined;");
+    wait_title(&mut p, &mut seen, "c3 oye hola;");
+    assert!(dialog(&seen).is_none(), "{:?}", seen.events);
+}
+
+/// Lo que una pagina pone para saber si algo se recogio: `vigila(nombre, objeto)` y `apura()`, que
+/// reserva memoria en tandas hasta que no quede nada vigilado, o se rinde.
+const VIGIA: &str = "<script>
+    const faltan = new Set(), registro = new FinalizationRegistry(n => faltan.delete(n));
+    function vigila(nombre, objeto) { faltan.add(nombre); registro.register(objeto, nombre); }
+    function apura(etiqueta, vueltas = 0) {
+        if (!faltan.size) return parent.postMessage(etiqueta + ' suelto', '*');
+        if (vueltas === 400) return parent.postMessage(etiqueta + ' retenido ' + [...faltan], '*');
+        for (let i = 0; i < 20; i++) new Array(20000).fill({});
+        setTimeout(apura, 0, etiqueta, vueltas + 1);
+    }
+</script>";
+
+/// Un marco quitado y que nadie mas guarda se suelta: en la pagina que lo contenia y, con un padre
+/// de otro origen, en el hermano que seguia viendo su ventana despues de que navegara.
+#[test]
+fn a_removed_frame_is_not_kept() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/hijo", "<!DOCTYPE html><script>parent.postMessage('hijo', '*')</script>");
+    a.page(
+        "/con",
+        &format!(
+            "<!DOCTYPE html>{VIGIA}<body><iframe src=/hijo></iframe><script>
+        onmessage = e => {{ if (e.data !== 'hijo') return parent.postMessage(e.data, '*');
+            const f = document.querySelector('iframe');
+            vigila('ventana', f.contentWindow); vigila('dentro', f.contentWindow.eval('globalThis.grande = {{}}'));
+            f.remove(); setTimeout(apura, 0, 'padre'); }};
+        </script>"
+        ),
+    );
+    b.page("/uno", &format!("<!DOCTYPE html>{VIGIA}<script>parent.postMessage('uno', '*'); onmessage = e => {{
+        if (e.data === 'vigila') {{ const w = parent.frames[1]; vigila('ventana', w); vigila('dentro', w.eval('globalThis.grande = {{}}')); parent.postMessage('vigilado', '*'); }}
+        else apura('hermano'); }};</script>"));
+    for path in ["/dos", "/tres"] {
+        b.page(path, "<!DOCTYPE html><script>parent.postMessage(location.pathname.slice(1), '*')</script>");
+    }
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=uno src='{}'></iframe><iframe id=dos src='{}'></iframe><script>
+            onmessage = e => {{ document.title += e.data + ';';
+                if (e.data === 'dos') dos.src = '{}';
+                if (e.data === 'tres') uno.contentWindow.postMessage('vigila', '*');
+                if (e.data === 'vigilado') {{ dos.remove(); uno.contentWindow.postMessage('apura', '*'); }} }};
+            </script>",
+            b.url("/uno"),
+            b.url("/dos"),
+            b.url("/tres"),
+        ),
+    );
+    a.page("/marco", "<!DOCTYPE html><title>:</title><script>onmessage = e => document.title += e.data + ';';</script><iframe src=/con></iframe>");
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    load_in_tab(&mut p, &net, &a.url("/marco"), 1);
+    wait_title(&mut p, &mut seen, "padre ");
+    assert!(seen.title().contains("padre suelto;"), "{}", seen.title());
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 2);
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title().contains("hermano ")), "{:?}", seen.titles);
+    assert!(seen.title().contains("hermano suelto;"), "{}", seen.title());
+}
+
 /// El inicio de sesion por sondeo: quien abre una ventana lee su `location` cuando muestra un
 /// documento de su mismo origen exacto, y solo entonces. Ni el paso por otros origenes, ni la
 /// redireccion intermedia, ni otro puerto, ni un documento aislado dejan ver donde esta.
@@ -4155,7 +4391,7 @@ fn what_is_kept_from_a_frame_does_not_reach_a_cross_origin_successor() {
     let mut seen = Seen::default();
     let page = load(&mut p, &net(), &a.url("/"));
     pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title().starts_with("fin "));
-    assert_eq!(seen.title(), "fin del primero|false|del primero|undefined|true|null|SecurityError", "{:#?}", p.console(page));
+    assert_eq!(seen.title(), "fin SecurityError|false|del primero|SecurityError|true|null|SecurityError", "{:#?}", p.console(page));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
@@ -5138,7 +5374,10 @@ fn a_sandbox_changed_on_a_live_frame_rules_from_the_next_navigation_on() {
             if (!veces++) { n.setAttribute('sandbox', 'allow-scripts allow-same-origin'); n.contentWindow.postMessage('/nieto2', '*'); }
         };</script>",
     );
-    for path in ["/b2", "/b3", "/m1", "/m2", "/m3", "/retenido-m4", "/m5", "/m6", "/nieto", "/nieto2"] {
+    // `b` es el unico que empieza en blanco: su carga se retiene para que cuanto sigue lo pille
+    // cargando todavia.
+    a.page("/b2", &format!("{HIJO}<img src=/retenido-foto>"));
+    for path in ["/b3", "/m1", "/m2", "/m3", "/retenido-m4", "/m5", "/m6", "/nieto", "/nieto2"] {
         a.page(path, HIJO);
     }
     for path in ["/c", "/o1", "/o2", "/o3", "/o4", "/o5", "/o6", "/o7"] {
@@ -5198,6 +5437,7 @@ fn a_sandbox_changed_on_a_live_frame_rules_from_the_next_navigation_on() {
         for (const f of [b, m, o]) f.contentWindow.postMessage('quien', '*');",
     );
     said(&mut p, &mut seen, &["/b2 nulo sigue", "/m2 nulo sigue", "/o2 nulo sigue"]);
+    a.release("/retenido-foto");
     // Y la siguiente, la pida el marco o quien lo contiene, recupera origen y proceso.
     p.test_eval(
         page,
@@ -5466,6 +5706,166 @@ fn past_the_process_limit_only_documents_without_their_origin_share() {
     assert!(pid(&p, c1) != pid(&p, g[0]) && pid(&p, c1) != pid(&p, page));
     add(&mut p, page, &e.url("/uno"), false);
     blocked(&mut p, &mut seen, page, &e.url("/uno"));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Lo que quien contiene un marco comprueba de su ventana mientras el marco navega.
+const SAME_WINDOW: &str = "<!DOCTYPE html><title>espera</title><body><script>let listo; const cargado = new Promise(ok => listo = ok);</script>
+<iframe id=f onload='listo()'></iframe><script>
+const f = document.getElementById('f'), out = [];
+const t = e => { try { return String(e()); } catch (x) { return x.name; } };
+const paso = (nombre, ...v) => out.push(nombre + '=' + v.join(','));
+const go = src => new Promise(ok => { f.onload = ok; f.src = src; });
+const msg = () => new Promise(ok => { onmessage = e => ok(e); });
+(async () => {
+  const w = f.contentWindow;
+  w.puesto = 1;
+  paso('inicial', w === frames[0], w === window[0], w.location.href);
+  // El `load` del documento inicial llega aparte: antes de navegar, para no tomarlo por el de `/a`.
+  await cargado;
+  await go('/a');
+  paso('a', w === f.contentWindow, w === frames[0], w === window[0], w.window === w, w.self === w, w.marca, w.puesto,
+    w.eval('this === window && self === window && globalThis === window && frames === window'));
+  const old = { leer: w.leer, nombre: Object.getOwnPropertyDescriptor(w, 'name').get, add: w.addEventListener, st: w.setTimeout,
+    ev: w.eval, Fn: w.Function };
+  const map = new WeakMap([[w, 'clave']]);
+  // Los nombres sueltos de la ventana, leidos por el codigo del documento que hay.
+  const sueltos = Object.getOwnPropertyNames(w).filter(n => /^[a-z]/.test(n));
+  const fallan = () => sueltos.filter(n => { try { old.ev(n); return false; } catch (x) { return true; } });
+  // El almacenamiento, antes: un documento que se fue ya no lo abre.
+  old.ev('localStorage; sessionStorage');
+  await go('/b');
+  const nuevos = fallan();
+  // Lo que ese codigo cargue ahora no puede quedarse en el documento nuevo.
+  const ajenas = Object.getOwnPropertyNames(w).filter(n => { const v = Object.getOwnPropertyDescriptor(w, n).value; return typeof v === 'function' && !(v instanceof w.Function); });
+  const suyas = t(() => old.ev('indexedDB instanceof IDBFactory && IDBFactory !== window.IDBFactory')) + '+' + t(() => w.indexedDB instanceof w.IDBFactory);
+  const escribe = t(() => old.ev('onmessage = null; onload = null; onerror = null; onfocus = () => 1; name = name; status = status; 1'));
+  const oye = () => { let n = 0; old.add.call(w, 'p', () => n++); w.dispatchEvent(new w.Event('p')); return n; };
+  const suelta = () => { let n = 0; const add = old.add; add('q', () => n++); w.dispatchEvent(new w.Event('q')); return n; };
+  paso('suelta', t(suelta));
+  paso('b', w === f.contentWindow, w === frames[0], w.marca, old.leer(), old.ev('marca'), old.ev('this.marca'), old.ev('window.marca'),
+    old.ev('globalThis.marca'), old.ev('self.marca'), old.Fn('return [marca, this.marca, window.marca].join(\"/\")')(), t(() => old.nombre.call(w)),
+    t(oye), Reflect.get(w, 'marca', {}), map.get(w));
+  const tic = msg();
+  old.st.call(w, () => parent.postMessage('tic', '*'), 0);
+  paso('temporizador', (await tic).data);
+  // `console` se crea al leerla: la que nadie habia leido sale en el documento de quien la pide.
+  const consola = t(() => old.ev('console') !== w.console && old.ev('console instanceof Object') && w.console instanceof w.Object);
+  paso('sueltos', sueltos.length > 100, nuevos.join('+'), escribe, ajenas.join('+'), suyas, consola);
+  for (const [nombre, url] of [['otro-puerto', OTRO_PUERTO], ['otro-sitio', OTRO_SITIO]]) {
+    await go(url);
+    paso(nombre, w === f.contentWindow, w === frames[0], w.closed, t(() => w.marca), t(() => w.document), t(() => old.nombre.call(w)),
+      t(() => old.add.call(w, 'y', () => {})), t(() => old.st.call(w, () => {}, 0)), t(() => Reflect.get(w, 'marca', {})), t(() => old.ev('marca')),
+      t(() => old.ev('this.marca')), t(() => old.ev('window.marca')), t(() => old.ev('globalThis.marca')), t(() => old.ev('self.marca')),
+      t(() => old.Fn('return this.marca')()), t(() => { const add = old.add; add('z', () => {}) }), t(() => { const st = old.st; st(() => {}, 0) }));
+    const llega = msg();
+    w.postMessage('hola', '*');
+    const e = await llega;
+    paso(nombre + '-mensaje', e.data, e.source === w, e.source === f.contentWindow);
+  }
+  await go('/a');
+  paso('vuelta', w === f.contentWindow, w === frames[0], w.marca, t(() => old.ev('this.marca')), old.leer(), map.get(w));
+  await go('about:blank');
+  paso('blanco', w === f.contentWindow, w === frames[0], t(() => w.marca), w.location.href, t(() => old.ev('this === window')));
+  await go('/b');
+  f.remove();
+  paso('quitado', w.closed, t(() => w.marca), f.contentWindow);
+  document.body.append(f);
+  paso('repuesto', f.contentWindow === w, w.closed);
+  document.title = 'fin ' + out.join(' ');
+})().catch(e => document.title = 'fin error ' + e + ' ' + out.join(' '));
+</script>";
+
+/// `window`, `self`, `frames[i]` y `contentWindow` de un marco son el mismo objeto en todos sus
+/// documentos, y de un documento de otro origen no se alcanza nada por el: tampoco con lo que se
+/// guardo de los anteriores.
+#[test]
+fn a_frame_keeps_its_window_object_across_its_documents() {
+    let a = Site::start("127.0.0.1");
+    let puerto = Site::start("127.0.0.1");
+    let sitio = Site::start("127.0.0.2");
+    for marca in ["a", "b"] {
+        a.page(&format!("/{marca}"), &format!("<!DOCTYPE html><script>var marca = '{marca}'; function leer() {{ return marca }}</script>"));
+    }
+    for s in [&puerto, &sitio] {
+        s.page("/c", "<!DOCTYPE html><script>var marca = 'ajena'; onmessage = e => e.source.postMessage('soy-otro', '*');</script>");
+    }
+    let script = SAME_WINDOW.replace("OTRO_PUERTO", &format!("'{}'", puerto.url("/c"))).replace("OTRO_SITIO", &format!("'{}'", sitio.url("/c")));
+    a.page("/", &script);
+    let mut p = popups();
+    let mut seen = Seen::default();
+    load(&mut p, &net(), &a.url("/"));
+    let got = title_starting(&mut p, &mut seen, "fin ");
+    let steps: Vec<&str> = got.split(' ').skip(1).collect();
+    let denied = "true,true,false,SecurityError,SecurityError,SecurityError,SecurityError,SecurityError,SecurityError,a,SecurityError,SecurityError,SecurityError,SecurityError,SecurityError,SecurityError,SecurityError";
+    let denied = |name: &str| format!("{name}={denied}");
+    assert_eq!(
+        steps,
+        [
+            "inicial=true,true,about:blank".to_string(),
+            "a=true,true,true,true,true,a,,true".to_string(),
+            "suelta=1".to_string(),
+            "b=true,true,b,a,a,b,b,b,b,a/b/b,,1,b,clave".to_string(),
+            "temporizador=tic".to_string(),
+            "sueltos=true,,1,,true+true,true".to_string(),
+            denied("otro-puerto"),
+            "otro-puerto-mensaje=soy-otro,true,true".to_string(),
+            denied("otro-sitio"),
+            "otro-sitio-mensaje=soy-otro,true,true".to_string(),
+            "vuelta=true,true,a,a,a,clave".to_string(),
+            "blanco=true,true,undefined,about:blank,true".to_string(),
+            "quitado=true,b,".to_string(),
+            "repuesto=false,true".to_string(),
+        ],
+        "{got}"
+    );
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Lo mismo entre hermanos cuando quien contiene los marcos es de otro origen: la ventana que uno
+/// tomo de `parent.frames[i]` sigue siendo la del otro al navegar.
+#[test]
+fn a_sibling_keeps_the_window_object_when_their_parent_is_another_origin() {
+    let a = Site::start("127.0.0.1");
+    let b = Site::start("127.0.0.2");
+    for marca in ["dos", "tres"] {
+        b.page(&format!("/{marca}"), &format!("<!DOCTYPE html><script>var marca = '{marca}'; parent.frames[0].postMessage('cargado', '*');</script>"));
+    }
+    a.page("/ajena", "<!DOCTYPE html><script>var marca = 'ajena'; parent.frames[0].postMessage('cargado', '*');</script>");
+    b.page(
+        "/uno",
+        "<!DOCTYPE html><script>
+        const t = e => { try { return String(e()); } catch (x) { return x.name; } };
+        const llega = () => new Promise(ok => { onmessage = e => ok(e); });
+        (async () => {
+          let m = llega(); parent.postMessage('/dos', '*'); let e = await m;
+          const w = parent.frames[1], out = [[w === e.source, w.marca].join()];
+          for (const url of ['/tres', 'AJENA', '/dos']) {
+            m = llega(); parent.postMessage(url, '*'); e = await m;
+            // De un hermano de otro origen, `source` es otro objeto (ver docs/estado/marcos.md).
+            out.push([w === parent.frames[1], url === 'AJENA' || w === e.source, t(() => w.marca)].join());
+          }
+          parent.postMessage('fin ' + out.join(' '), '*');
+        })().catch(x => parent.postMessage('fin error ' + x, '*'));
+        </script>"
+            .replace("'AJENA', '/dos'", &format!("'{}', '/dos'", a.url("/ajena")))
+            .replace("url === 'AJENA'", &format!("url === '{}'", a.url("/ajena")))
+            .as_str(),
+    );
+    let top = "<!DOCTYPE html><title>espera</title><body><iframe src='URL_UNO'></iframe><script>
+        let dos;
+        onmessage = e => {
+          if (e.data.startsWith('fin ')) { document.title = e.data; return; }
+          const url = e.data.startsWith('/') ? 'BASE_B' + e.data : e.data;
+          if (!dos) { dos = document.createElement('iframe'); dos.src = url; document.body.append(dos); } else dos.src = url;
+        };
+        </script>";
+    a.page("/", &top.replace("URL_UNO", &b.url("/uno")).replace("BASE_B", &b.base));
+    let mut p = popups();
+    let mut seen = Seen::default();
+    load(&mut p, &net(), &a.url("/"));
+    let got = title_starting(&mut p, &mut seen, "fin ");
+    assert_eq!(got, "fin true,dos true,true,tres true,true,SecurityError true,true,dos");
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 

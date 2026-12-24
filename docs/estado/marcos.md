@@ -95,6 +95,15 @@ temporizadores). Lo que se hace a través de la ventana de otro sigue siendo de 
 navegarla con `location` pasa por su `sandbox`, su gesto y su base. Compartir entorno ahorra memoria: en compilación de
 pruebas, una página con 20 marcos sencillos del mismo origen ocupa unos 62 MB de renderer en vez de 117.
 
+La ventana de un marco es **el mismo objeto** en todos sus documentos (`WindowProxy` en la norma): `contentWindow`, `frames[i]`,
+`window` y `self` siguen siendo iguales al navegarlo, también yendo a otro origen y volviendo. No hay un objeto que reenvíe: el
+identificador es el del global y al navegar cambia lo que hay en él, así que leer no cuesta más. Con el mismo origen, lo guardado
+de antes (`const f = w.alert`, getters, `addEventListener`, `eval`, `setTimeout`) actúa sobre el documento nuevo si se llama con
+esa ventana como `this`; los nombres sueltos y las clausuras del documento anterior siguen viendo lo suyo. Con otro origen se ve
+desde fuera y lo de antes lanza `SecurityError`. Un heap solo tiene documentos del mismo origen exacto, y al documento que llega
+se le da la ventana solo si lo es. Un marco quitado del documento conserva su ventana con lo último que tuvo; vuelto a poner, es
+otra.
+
 `frames[i]`, `frames[nombre]` y `window[nombre]` dan las ventanas de los marcos del documento (el nombre de un marco va antes que
 el `id` de un elemento). Una ventana ajena (de otro origen) y su `location` son los objetos de origen cruzado de la norma: sin prototipo, con los marcos por posición o nombre,
 `postMessage`, `location`, `parent`, `top`, `frames`, `closed`, `focus`, `blur`, `close`, `length`, `opener`, `window`, `self`
@@ -188,8 +197,15 @@ No soportado o pendiente:
   aislamiento (`allow="cross-origin-isolated 'none'"`). Las ventanas de `window.open` no comparten entorno. Cuando lo
   compartan las del mismo origen, un marco de otro sitio que abra una ventana de su propio origen seguirá sin compartirlo (van
   en procesos distintos; Chrome sí).
-- No hay `WindowProxy`: la ventana que se tomó de un marco antes de que cargara, o de antes de navegarlo, no pasa a ser la
-  del documento nuevo. Un marco que aún carga un `src` de otro origen no muestra el `about:blank`.
+- Un marco que aún carga un `src` de otro origen no muestra el `about:blank`.
+- La identidad de la ventana solo la da quien contiene el marco. Otro documento que vea de otro origen la ventana de un marco
+  (un hermano por `parent.frames[i]`) tiene su propio objeto, distinto del `contentWindow` de quien lo contiene, y el que tomó
+  así no pasa a ser la ventana de verdad si el marco vuelve a su origen (en Chrome es siempre el mismo objeto). Las ventanas de
+  `window.open` y la de la pestaña no la conservan al navegar.
+- Tras navegar un marco a otro origen, el `eval` de antes todavía corre, en el documento que se fue: ve sus nombres (es del
+  origen de quien lo guardó) y por `this`, `window`, `self` y `globalThis` recibe `SecurityError`. Chrome no lo ejecuta y da
+  `undefined`. Los getters `window`, `self` y `frames` guardados, y `postMessage.call`, tampoco se dejan usar como en Chrome con
+  la ventana ajena (los dos primeros lanzan `SecurityError`; `postMessage.call` manda a la ventana propia, como antes).
 - El `localStorage` de un origen es común a sus documentos; lo que escribe uno de otro proceso llega por el navegador,
   con su evento `storage`. `document.cookie` sí dice lo que haya en el navegador, sea quien sea quien lo cambió.
 - Llamando a lo de otro documento del mismo origen: los errores de una tarea se notifican en la ventana que la corre.
