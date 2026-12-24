@@ -354,7 +354,7 @@ fn next(backlog: &mut VecDeque<Wake>) -> Option<Wake> {
 }
 
 fn is_input(w: &Wake) -> bool {
-    let user = |m: &ToRenderer| matches!(m, ToRenderer::Input { .. } | ToRenderer::Edit { .. } | ToRenderer::MediaMenu { .. });
+    let user = |m: &ToRenderer| matches!(m, ToRenderer::Input { .. } | ToRenderer::Edit { .. } | ToRenderer::MediaMenu { .. } | ToRenderer::TabEnter { .. });
     matches!(w, Wake::Message(m) if user(m)) || matches!(w, Wake::Wheel(..) | Wake::Scrolled(_))
 }
 
@@ -1207,6 +1207,7 @@ impl Process {
             | T::Device { page, .. }
             | T::FrameRendered { page, .. }
             | T::FrameFocus { page, .. }
+            | T::TabEnter { page, .. }
             | T::Fullscreen { page, .. }
             | T::PointerLock { page, .. }
             | T::PictureInPicture { page, .. }
@@ -1307,7 +1308,14 @@ impl Process {
             }
             T::NetBlocked { request, blocked, .. } => e.fetch_blocked(h, request, &blocked),
             T::UploadSent { doc, request, sent, .. } if doc == h.doc => e.upload_sent(h, request, sent),
-            T::Input { doc, event, .. } if doc == h.doc || !event.acts_on_document() => e.input(h, &event),
+            T::Input { doc, event, .. } if doc == h.doc || !event.acts_on_document() => {
+                let done = crate::tab_walk::input(e.as_mut(), h, doc, &event);
+                h.out.extend(done)
+            }
+            T::TabEnter { doc, entry, .. } if doc == h.doc => {
+                let done = crate::tab_walk::enter(e.as_mut(), h, doc, entry);
+                h.out.extend(done)
+            }
             T::Resize { width, height, scale, .. } => {
                 (p.geometry.0, p.geometry.1, p.geometry.2) = (width, height, scale);
                 e.resize(h, width, height, scale);
@@ -1472,7 +1480,7 @@ impl Process {
                 let data = joined(&mut p.parts, data);
                 e.coord_event(h, ctx, rsm_webapi::CoordEvent::Message { channels, data: data.0 });
             }
-            T::Locks { doc, ctx, event, .. } if doc == h.doc => e.coord_event(h, ctx, page::lock_event(event)),
+            T::Locks { doc, ctx, event, .. } if doc == h.doc => e.coord_event(h, ctx, crate::translate::lock_event(event)),
             T::Credentials { doc, event, .. } if doc == h.doc => e.credentials_event(h, passkeys::to_page(event)),
             T::Capture { doc, event, .. } if doc == h.doc => {
                 let (event, answer) = crate::capture::to_page(event);

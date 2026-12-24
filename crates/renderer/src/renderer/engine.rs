@@ -13,7 +13,7 @@ use rsm_engine::host::{Clipboard, ClipboardOutcome};
 use rsm_protocol::{
     CacheMode, ColorScheme, ConsoleLevel, ContextMenuInfo, Credentials, Cursor, Destination, Disposition, DocumentId, EditCommand, FetchPriority, FocusAt,
     InputEvent, LoadState, MediaCommand, MediaCors, MediaEvent, MediaMenuAction, NetErrorCode, PageId, PermissionKind, PlayerId, Rect, RedirectMode,
-    ReferrerPolicy, RequestId, RequestMode, ResponseHead, StopFindAction, StorageOp, StorageResult,
+    ReferrerPolicy, RequestId, RequestMode, ResponseHead, StopFindAction, StorageOp, StorageResult, TabEntry, TabStep,
 };
 use rsm_sys::ipc::Channel;
 use rsm_text::FontDb;
@@ -537,6 +537,10 @@ pub trait PageEngine {
     /// Donde esta el foco de la pestana respecto al documento `doc`. Puede llegar antes que su
     /// `load_document`.
     fn set_frame_focus(&mut self, host: &mut dyn EngineHost, doc: DocumentId, at: &FocusAt) {}
+    /// Sin `enter`, adonde llevo el ultimo Tab; con el, el recorrido entra (ver `tab_walk`).
+    fn tab_walk(&mut self, host: &mut dyn EngineHost, enter: Option<TabEntry>) -> TabStep {
+        enter.map_or(TabStep::Stayed {}, |_| TabStep::Out {})
+    }
     /// Llega antes del `load_document` del documento `ctx.doc`.
     fn script_context(&mut self, host: &mut dyn EngineHost, ctx: ScriptContext) {}
     /// Fin y tamanos del cuerpo del documento (antes de `document_end`).

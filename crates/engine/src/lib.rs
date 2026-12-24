@@ -54,6 +54,7 @@ mod script;
 mod scripted;
 mod shadow;
 mod svg;
+mod tab;
 mod util;
 mod view;
 mod webaudio;

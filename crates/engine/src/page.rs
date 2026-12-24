@@ -357,6 +357,7 @@ impl Page {
             window_behind: false,
             frame_focus: FrameFocus::Here,
             autofocus_denied: false,
+            tab_leaves: false,
             no_scrollbars: false,
             autoplay: false,
             frame_margin: (None, None),
@@ -1146,6 +1147,25 @@ impl Page {
             }
         }
         self.sync(host);
+    }
+
+    /// El tabulador no da la vuelta: sale del documento y entra en sus marcos, y el anfitrion lo
+    /// recoge con [`Page::take_tab_step`].
+    pub fn tab_leaves(&mut self) {
+        self.env.tab_leaves = true;
+    }
+
+    /// Adonde llevo el ultimo Tab; `None` si no movio el recorrido (la pagina lo cancelo, o cerro
+    /// un desplegable).
+    pub fn take_tab_step(&mut self) -> Option<TabStep> {
+        self.doc.as_mut().and_then(|d| d.input.tab_step.take())
+    }
+
+    /// El recorrido entra en el documento (ver `Doc::tab_enter`).
+    pub fn tab_enter(&mut self, host: &mut dyn Host, after: Option<u32>, forward: bool, commit: bool) -> TabStep {
+        let step = self.doc.as_mut().map_or(TabStep::Out, |d| d.tab_enter(after, forward, commit));
+        self.sync(host);
+        step
     }
 
     /// El foco de la pestana se movio: donde esta ahora respecto a este documento.

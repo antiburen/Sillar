@@ -105,6 +105,8 @@ pub(crate) struct InputState {
     pub field_synced: Option<(NodeId, std::ops::Range<usize>, bool)>,
     /// Columna que conserva el cursor al subir o bajar por un editable.
     pub goal_x: Option<f32>,
+    /// Adonde llevo el ultimo Tab, hasta que el anfitrion lo recoge (ver `tab`).
+    pub tab_step: Option<crate::host::TabStep>,
     /// El marco con documento en blanco sobre el que esta el raton.
     inside: Option<rsm_webapi::FrameStep>,
     /// Aquel en el que se pulso el boton izquierdo: recibe el raton hasta que se suelte.
@@ -189,7 +191,7 @@ impl Doc {
         Some((a, self.join_in_doc_encoding(&self.base, trim(href))?))
     }
 
-    fn focusable(&self, n: NodeId) -> bool {
+    pub(crate) fn focusable(&self, n: NodeId) -> bool {
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return false };
         if let Some(k) = self.kind(n) {
@@ -1000,7 +1002,7 @@ impl Doc {
     }
 
     /// Un `<details>` sin `<summary>`, al que el navegador pone uno.
-    fn bare_details(&self, n: NodeId) -> bool {
+    pub(crate) fn bare_details(&self, n: NodeId) -> bool {
         let doc = self.dom.doc();
         let is = |n: NodeId, name: &str| doc.element(n).is_some_and(|e| e.is_html(name));
         is(n, "details") && !doc.children(n).any(|c| is(c, "summary"))
@@ -1635,59 +1637,6 @@ impl Doc {
             Key::Escape if self.editing_root().is_none() && self.view.selection.take().is_some() => self.view.canvas.stale = true,
             _ => {}
         }
-    }
-
-    /// Lleva el foco al elemento siguiente o anterior en el orden de tabulacion.
-    fn tab(&mut self, forward: bool) {
-        self.flush();
-        let doc = self.dom.doc();
-        let index = |n: NodeId| doc.attr(n, "tabindex").and_then(|t| trim(t).parse::<i32>().ok()).unwrap_or(0);
-        let mut order: Vec<(i32, usize, NodeId)> = Vec::new();
-        for (i, n) in doc.descendants(doc.root()).enumerate() {
-            if doc.element(n).is_none() || !(self.focusable(n) || self.bare_details(n)) || index(n) < 0 {
-                continue;
-            }
-            // De cada grupo de botones de opcion solo se visita el marcado.
-            if self.kind(n) == Some(Kind::Radio) {
-                let forms = self.view.shared.forms.borrow();
-                let group = forms.group(doc, n);
-                let on = group.iter().copied().find(|o| forms.checked(doc, *o));
-                if on.or(group.first().copied()) != Some(n) && Some(n) != self.view.ui.focus {
-                    continue;
-                }
-            }
-            let visible = self.view.styles.style(n).is_some_and(|s| s.inherited.visibility == rsm_css::values::Visibility::Visible)
-                && self.view.layout.bounding_client_rect(n).is_some();
-            if visible {
-                let t = index(n);
-                order.push((if t > 0 { t } else { i32::MAX }, i, n));
-            }
-        }
-        order.sort_unstable();
-        if order.is_empty() {
-            return;
-        }
-        let at = self.view.ui.focus.and_then(|f| order.iter().position(|o| o.2 == f));
-        let next = match (at, forward) {
-            (Some(i), true) => (i + 1) % order.len(),
-            (Some(i), false) => (i + order.len() - 1) % order.len(),
-            (None, true) => 0,
-            (None, false) => order.len() - 1,
-        };
-        let n = order[next].2;
-        self.focus(Some(n), true);
-        if self.kind(n).is_some_and(|k| matches!(k, Kind::Text | Kind::Password))
-            && let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n)
-        {
-            c.edit.select_all();
-        }
-        // En un editable la ventana ya puso el cursor.
-        if self.kind(n).is_some_and(Kind::is_text) {
-            self.view.selection = Point::before(self.dom.doc(), n).map(Selection::caret);
-        } else if self.editing_host_of(n) != Some(n) {
-            self.view.selection = None;
-        }
-        self.reveal(n, Align::Nearest);
     }
 
     // --- Edicion ---

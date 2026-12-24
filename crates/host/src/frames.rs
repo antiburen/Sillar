@@ -22,7 +22,8 @@
 //! - **Entrada**: el raton va al marco que el navegador ve bajo el puntero, y solo donde
 //!   nada del documento contenedor lo tapa. Lo que el usuario ve es lo que recibe el clic: un
 //!   renderer no puede tapar un marco ajeno y hacer que el clic le llegue, ni inventar
-//!   entrada para el. El teclado va al documento que tiene el foco (ver [`focus`]).
+//!   entrada para el. El teclado va al documento que tiene el foco (ver [`focus`]), y el
+//!   tabulador pasa de uno a otro (ver [`walk`]).
 //! - **Caidas y bloqueos**: si cae el renderer de un marco, el marco queda vacio y la pagina
 //!   sigue; un renderer que solo aloja marcos y deja de responder se termina.
 //!
@@ -30,8 +31,8 @@
 //! ([`SiteKey::for_frame`]), y la politica de contenido de quien escribe un documento sin red
 //! rige tambien para el.
 //!
-//! No soportado: historial conjunto (navegar dentro de un marco no anade entradas), mover el
-//! foco entre marcos con el tabulador, buscar dentro de los marcos,
+//! No soportado: historial conjunto (navegar dentro de un marco no anade entradas), buscar
+//! dentro de los marcos,
 //! transformaciones, opacidad y esquinas del elemento del marco (se muestra recto y opaco), rueda
 //! encadenada al padre, permisos en
 //! marcos (se deniegan) y descargas iniciadas en un marco.
@@ -44,6 +45,7 @@ pub(crate) mod pointerlock;
 pub(crate) mod ports;
 pub(crate) mod script_cookies;
 pub mod storage_access;
+pub(crate) mod walk;
 
 use crate::delivery::Credit;
 use crate::host::isolation::Isolation;
@@ -1161,9 +1163,7 @@ impl Processes {
         self.window_frame_document(page, doc, flags);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         self.sw_document(page, pdf);
-        if self.pages.get(&top).is_some_and(|t| t.background_window) {
-            self.send_input(page, InputEvent::Focus { focused: false });
-        }
+        self.tell_keyboard(page, top);
         self.sync_frame_trees(top);
         sent.then_some((page, doc))
     }

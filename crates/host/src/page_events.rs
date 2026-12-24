@@ -3,7 +3,7 @@
 
 #[cfg(doc)]
 use crate::host::Processes;
-use rsm_protocol::{ContextMenuInfo, Cursor, DialogKind, Disposition, DocumentId, LoadState, PageId, PermissionKind, Rect, RequestId};
+use rsm_protocol::{ContextMenuInfo, Cursor, DialogKind, Disposition, DocumentId, InputEvent, LoadState, PageId, PermissionKind, Rect, RequestId};
 use rsm_url::{Origin, Url};
 use std::sync::Arc;
 /// Por que una pagina perdio su renderer.
@@ -246,6 +246,13 @@ pub enum PageEvent {
         page: PageId,
         editable: bool,
         caret: Rect,
+    },
+    /// El tabulador paso del ultimo elemento de la pestana (`forward`) o del primero: el teclado
+    /// es de la barra del navegador, y para ella lo `typed` mientras se sabia.
+    TabOut {
+        page: PageId,
+        forward: bool,
+        typed: Vec<InputEvent>,
     },
     Unresponsive {
         page: PageId,

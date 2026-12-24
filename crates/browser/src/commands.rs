@@ -65,6 +65,8 @@ pub enum PageAction {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
+    /// El tabulador vuelve de la barra a la pagina: por el principio o, sin esto, por el final.
+    TabInto(bool),
     /// Volver a leer los ajustes, desde la barra que avisa de que no se puede.
     RetrySettings,
     NewTab,

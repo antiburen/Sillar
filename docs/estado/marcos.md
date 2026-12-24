@@ -153,8 +153,20 @@ sitio) no pueden llevárselo, ni a sí mismos ni a otro, y no se enteran de la n
 sirve para saber dónde se está escribiendo. En Chrome cualquier marco puede.
 
 Al cambiar de ventana del sistema, el documento que tiene el foco recibe `blur` en su elemento activo y en su ventana, y al
-volver `focus` en su ventana y en el elemento, como en Chrome; `activeElement` no cambia. Falta lo mismo al cambiar de pestaña
-y al escribir en la barra de direcciones: la página no se entera.
+volver `focus` en su ventana y en el elemento, como en Chrome; `activeElement` no cambia. Lo mismo al cambiar de pestaña y al
+escribir en la barra de direcciones o en la de búsqueda.
+
+El tabulador recorre los campos en el orden del documento y entra y sale de los marcos, también los de otro proceso. Cada
+documento solo dice adónde sigue (se queda, entra en un marco suyo o sale); el siguiente lo elige el navegador con su árbol,
+atiende solo al documento al que se lo pregunta y solo tras una tecla del usuario (un `keydown` fabricado no mueve nada). Lo
+tecleado mientras tanto se retiene (128 entradas como mucho) y va a quien acabe con el foco; si no contesta en 3 s, muere o el
+usuario pulsa en otro sitio, se descarta, sin llegar al documento de antes. Se saltan los marcos con `tabindex=-1`, `inert` u
+ocultos y los que no tienen nada que enfocar. Pasado el último campo el foco va a la barra de direcciones, y antes del primero,
+al último botón de la barra; seguir tabulando por ella vuelve a la página por el otro lado (a pantalla completa, sin barra, da
+la vuelta).
+
+Pendiente: los documentos en blanco que viven dentro del motor se saltan (el teclado dentro de ellos es tarea aparte), y el
+tabulador no entra en los árboles de sombra.
 
 `autofocus` en un marco solo vale si su documento y los de quienes lo contienen son del origen de la pestaña, como en Chrome.
 En un marco del mismo origen enfoca el campo, pero no lleva el teclado al marco (Chrome sí, si la página no tenía ya nada
@@ -254,7 +266,7 @@ No soportado o pendiente:
 - `<frameset>`: los bordes se pintan lisos y no en relieve; si los píxeles fijos no caben, se salen en vez de encogerse.
 - El marco se compone recto y opaco: no se aplican transformaciones, opacidad ni esquinas redondeadas de su elemento. Lo que la
   página pinta encima de un marco se respeta por rectángulos.
-- La rueda no pasa a la página al llegar al final de un marco; el tabulador no cruza de un marco a otro; la búsqueda no entra en
+- La rueda no pasa a la página al llegar al final de un marco; la búsqueda no entra en
   los marcos.
 - Política de permisos (`allow`, `allowfullscreen` y la cabecera `Permissions-Policy`, con la de cada documento de arriba):
   solo `fullscreen`, `picture-in-picture`, `cross-origin-isolated`, `clipboard-read` y `clipboard-write`. Se analizan 4 KiB de `allow`, en directivas enteras.

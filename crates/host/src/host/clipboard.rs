@@ -188,6 +188,7 @@ impl Processes {
 
     /// Ejecuta una orden de edicion; `contents` es el portapapeles al pegar.
     pub fn edit(&mut self, page: PageId, command: EditCommand, contents: Option<Contents>) {
+        let Some(contents) = self.edit_for_tab(page, command, contents) else { return };
         // Las ordenes de edicion van al marco que tiene el teclado.
         let page = self.focus_page(page);
         let id = self.next_edit;

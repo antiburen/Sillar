@@ -218,6 +218,9 @@ wire_enum! {
         /// Donde esta el foco de la pestana visto desde el documento `doc`. Lo decide el navegador;
         /// un documento nuevo da por hecho que lo tiene si es el de la pestana, y que no en un marco.
         FrameFocus = 77 { page: PageId, doc: DocumentId, at: FocusAt },
+        /// El tabulador entra en el documento `doc`. Solo lo manda el navegador, detras de un Tab
+        /// del usuario.
+        TabEnter = 78 { page: PageId, doc: DocumentId, entry: TabEntry },
         /// Los marcos de las ventanas ajenas que el documento puede tocar: los nombres, en orden,
         /// de los de la ventana superior, de los de su padre (entre los que el ocupa
         /// `self_index`) y de los de cada marco suyo, por la clave de su elemento.
@@ -463,6 +466,9 @@ wire_enum! {
         PictureInPicture = 70 { page: PageId, doc: DocumentId, player: PlayerId, ask: PipAsk, width: u32, height: u32 },
         /// Cambio lo que suena en el documento; `None`, ya nada.
         MediaPanel = 72 { page: PageId, doc: DocumentId, panel: Option<MediaPanelInfo> },
+        /// Adonde lleva el Tab que se le entrego a `doc`, o lo que hay al entrar en el. Solo vale
+        /// si el navegador lo esta esperando.
+        TabDone = 84 { page: PageId, doc: DocumentId, step: TabStep },
         /// La `Content-Security-Policy` de un `<meta>` del documento, para lo que decide el navegador
         /// (que entra en sus marcos y que heredan los que no vienen de la red). Solo restringe.
         MetaPolicy = 82 { page: PageId, doc: DocumentId, policy: String },

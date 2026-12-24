@@ -85,6 +85,30 @@ wire_unit_enum! {
 }
 
 wire_enum! {
+    /// Adonde lleva el tabulador desde un documento (ver `ToBrowser::TabDone`).
+    pub enum TabStep {
+        /// Se queda en el, o alli hay donde entrar.
+        Stayed = 1 {},
+        /// Sigue dentro de su marco `frame`.
+        Child = 2 { frame: u32 },
+        /// Sigue fuera: pasado el ultimo, o antes del primero.
+        Out = 3 {},
+    }
+}
+
+wire_struct! {
+    /// Como entra el tabulador en un documento (ver `ToRenderer::TabEnter`).
+    #[derive(Copy, Eq)]
+    pub struct TabEntry {
+        /// Se sigue desde su marco `after`; sin el, desde un extremo.
+        pub after: Option<u32>,
+        pub forward: bool,
+        /// Enfocar ya lo que toque, sin contestar; sin esto solo se pregunta que hay.
+        pub commit: bool,
+    }
+}
+
+wire_enum! {
     /// Donde esta el foco de la pestana respecto a un documento (ver `ToRenderer::FrameFocus`).
     pub enum FocusAt {
         /// Lo tiene este documento.
@@ -122,6 +146,14 @@ wire_enum! {
 }
 
 impl InputEvent {
+    /// El Tab del usuario que recorre la pagina: hacia delante o hacia atras.
+    pub fn walks_focus(&self) -> Option<bool> {
+        match self {
+            InputEvent::Key { key: 9, pressed: true, mods, .. } if !mods.ctrl && !mods.alt && !mods.meta => Some(!mods.shift),
+            _ => None,
+        }
+    }
+
     /// Hace algo en el documento que se esta viendo (teclas, texto, botones, rueda). Seguir al raton
     /// y el foco valen para cualquiera.
     pub fn acts_on_document(&self) -> bool {

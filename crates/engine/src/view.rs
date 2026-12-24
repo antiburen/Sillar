@@ -110,6 +110,8 @@ pub(crate) struct Env {
     pub frame_focus: FrameFocus,
     /// Marco de otro origen que la pestana, o dentro de uno: `autofocus` no vale.
     pub autofocus_denied: bool,
+    /// El anfitrion recoge adonde lleva el tabulador (ver [`crate::Page::tab_leaves`]).
+    pub tab_leaves: bool,
     /// Marco con `scrolling="no"`: el viewport no tiene barras.
     pub no_scrollbars: bool,
     /// Reproducir sin gesto del usuario (ver [`crate::Page::allow_autoplay`]).

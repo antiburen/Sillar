@@ -138,6 +138,41 @@ pub(crate) fn incoming_ref(r: p::WindowRef) -> Option<e::WindowRef> {
     })
 }
 
+pub(crate) fn tab_step(step: Option<e::TabStep>) -> p::TabStep {
+    match step {
+        Some(e::TabStep::Child(frame)) => p::TabStep::Child { frame },
+        Some(e::TabStep::Out) => p::TabStep::Out {},
+        _ => p::TabStep::Stayed {},
+    }
+}
+
+/// Novedad de Web Locks del navegador, para la pagina.
+pub(crate) fn lock_event(ev: p::LockEvent) -> rsm_webapi::CoordEvent {
+    use rsm_webapi::CoordEvent as C;
+    let entries = |l: Vec<p::LockInfo>| l.into_iter().map(|i| rsm_webapi::LockEntry { name: i.name, exclusive: i.exclusive, client: i.client }).collect();
+    match ev {
+        p::LockEvent::Granted { id } => C::Granted(id),
+        p::LockEvent::NotAvailable { id } => C::NotAvailable(id),
+        p::LockEvent::Stolen { id } => C::Stolen(id),
+        p::LockEvent::Failed { id } => C::Failed(id),
+        p::LockEvent::Snapshot { id, held, pending } => C::Snapshot { id, held: entries(held), pending: entries(pending) },
+    }
+}
+
+/// Codec de una pista de Media Source Extensions en el protocolo.
+pub(crate) fn mse_codec(c: e::MseCodec) -> u8 {
+    match c {
+        e::MseCodec::H264 => p::MSE_CODEC_H264,
+        e::MseCodec::Hevc => p::MSE_CODEC_HEVC,
+        e::MseCodec::Aac => p::MSE_CODEC_AAC,
+        e::MseCodec::Vp9 => p::MSE_CODEC_VP9,
+        e::MseCodec::Opus => p::MSE_CODEC_OPUS,
+        e::MseCodec::Flac => p::MSE_CODEC_FLAC,
+        e::MseCodec::Mp3 => p::MSE_CODEC_MP3,
+        e::MseCodec::Vorbis => p::MSE_CODEC_VORBIS,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

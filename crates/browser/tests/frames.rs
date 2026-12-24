@@ -6,7 +6,9 @@
 #![forbid(unsafe_code)]
 
 use rsm_net::{Client, Config, Request};
-use rsm_protocol::{Bytes, FramePlacement, InputEvent, LoadState, Modifiers, MouseButton, Rect, ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef};
+use rsm_protocol::{
+    Bytes, EditCommand, FramePlacement, InputEvent, LoadState, Modifiers, MouseButton, Rect, ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef,
+};
 use rsm_sys::sandbox;
 use rsm_url::Url;
 use rsmium::host::fonts::FontShare;
@@ -4977,7 +4979,7 @@ const ATAQUES: [&str; 16] = [
 /// son el 1.
 fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<Vec<u8>>) -> ! {
     use rsm_idb::tlv::{Item, frame};
-    use rsm_protocol::{Credentials, Destination, FetchPriority, RequestMode, StorageOp, sandbox as flags};
+    use rsm_protocol::{Credentials, Destination, FetchPriority, RequestMode, StorageOp, TabStep, sandbox as flags};
     let case = std::env::var("RSM_CASO").unwrap_or_default();
     let (who, what) = case.split_once(':').unwrap_or_default();
     let site = std::env::var("RSM_ARRIBA").unwrap_or_default();
@@ -5032,6 +5034,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
     let mut framed = std::collections::HashSet::new();
     let mut scripts = HashMap::new();
     let mut me = None::<(u32, u64)>;
+    let mut top = None::<(u32, u64)>;
     let say = |me: Option<(u32, u64)>, text: String| {
         if let Some((page, doc)) = me {
             send(&ToBrowser::Console { page, doc, level: rsm_protocol::ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
@@ -5057,6 +5060,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
                 None
             }
             Ok(ToRenderer::LoadDocument { page, doc, .. }) if page == 1 && !framed.contains(&page) => {
+                top = Some((page, doc));
                 send(&child(page, doc, 7, target.clone(), framed_flags));
                 None
             }
@@ -5156,8 +5160,29 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
                     "marco" => _ = send(&child(t, d, 8, format!("{site}/libre"), 0)),
                     _ => {}
                 }
+                if what == "tab" {
+                    say(me, "hecho listo".into());
+                }
                 // Lo que no tiene respuesta: al leer esto, el navegador ya atendio lo anterior.
                 (who == "padre" && matches!(what, "permiso" | "post" | "portapapeles")).then(|| "enviado".to_string())
+            }
+            // Contestar a un Tab que se le pregunto a otro: la pagina de arriba lo tiene pendiente
+            // (no contesta) y el marco lo da por suyo.
+            Ok(ToRenderer::TestEval { .. }) if what == "tab" => match me {
+                Some((page, doc)) => {
+                    for step in [TabStep::Out {}, TabStep::Child { frame: 7 }, TabStep::Stayed {}] {
+                        send(&ToBrowser::TabDone { page, doc, step });
+                    }
+                    Some("contestado".into())
+                }
+                None => {
+                    say(top, "eco".into());
+                    None
+                }
+            },
+            Ok(ToRenderer::TabEnter { .. }) => {
+                say(top, "preguntado".into());
+                None
             }
             Ok(ToRenderer::CookieReply { request: 2, cookies, .. }) => Some(format!("cookies={cookies}.")),
             Ok(ToRenderer::StorageReply { request, result, .. }) => {
@@ -5307,6 +5332,28 @@ fn hostile_isolated_frames_cannot_act_for_their_site() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Solo contesta a un Tab el documento al que se le pregunto, y una vez: lo que diga otro (un
+/// anuncio) no mueve el foco, ni suelta lo tecleado, ni expulsa a nadie.
+#[test]
+fn a_frame_cannot_answer_a_tab_it_was_not_asked() {
+    let mut t = atacar("propio:tab", "src");
+    let frame = t.p.frame_pages(1)[0].0;
+    tab_key(&mut t.p, 1, false);
+    let waited = |p: &mut Processes, seen: &mut Seen, line: &str| {
+        let ok = pump_progress(p, seen, 1, Duration::from_secs(40), |p, _| p.console(1).iter().any(|l| l.ends_with(line)));
+        assert!(ok, "falta {line:?} en {:#?}; {:?}", p.console(1), p.violations);
+    };
+    t.p.test_eval(frame, "contesta");
+    waited(&mut t.p, &mut t.seen, "hecho contestado");
+    // Lo que el navegador hubiera mandado a la pagina de arriba le llega antes que esto.
+    t.p.test_eval(1, "eco");
+    waited(&mut t.p, &mut t.seen, "eco");
+    let console = t.p.console(1);
+    assert!(!console.iter().any(|l| l.ends_with("preguntado")), "{console:#?}");
+    assert!(!t.seen.events.iter().any(|e| matches!(e, PageEvent::TabOut { .. })));
+    assert!(t.p.violations.is_empty(), "{:?}", t.p.violations);
 }
 
 /// Espera a que los marcos de `page` tengan esas rutas y devuelve su pagina, en el orden pedido.
@@ -5969,6 +6016,11 @@ impl Foco {
         self.p.input(self.page, InputEvent::Text { text: t.to_string() });
     }
 
+    /// Tab (o Mayus+Tab) del usuario.
+    fn tab(&mut self, shift: bool) {
+        tab_key(&mut self.p, self.page, shift);
+    }
+
     /// `estado()` de la pagina de arriba y de cada marco.
     fn state(&mut self, marcos: &[u32]) {
         self.p.test_eval(self.page, "estado()");
@@ -5976,6 +6028,291 @@ impl Foco {
             self.p.test_eval(*m, "estado()");
         }
     }
+}
+
+fn tab_key(p: &mut Processes, page: u32, shift: bool) {
+    for pressed in [true, false] {
+        let mods = Modifiers { shift, ..Modifiers::default() };
+        p.input(page, InputEvent::Key { key: 9, scancode: 0, pressed, repeat: false, mods });
+    }
+}
+
+/// Un campo `z` detras de los marcos de [`foco_arriba`].
+const DETRAS: &str = "<input id=z style='position:absolute;top:330px;left:0;width:150px;height:30px'><script>
+z.addEventListener('focus', () => di('top z+'));
+z.addEventListener('blur', () => di('top z-'));
+z.addEventListener('input', () => di('top z=' + z.value));
+</script>";
+
+/// Los tres campos de un pago, cada uno en un marco de otro sitio: se recorren con Tab en el orden
+/// del documento, se sale al campo de despues y se vuelve con Mayus+Tab. Cada tecla llega solo al
+/// documento que tiene el foco, y los avisos son los de Chrome.
+#[test]
+fn tab_walks_across_frames_in_document_order() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    let marcos = [("n", b.url("/marco?n")), ("c", b.url("/marco?c")), ("k", b.url("/marco?k"))];
+    a.page("/", &format!("{}{DETRAS}", foco_arriba(&marcos)));
+    let (mut f, m) = Foco::start(processes("engine_child_entry", vec![]), &a.url("/"), &marcos);
+    f.click_at(15);
+    f.said(&["top in+"]);
+    f.tab(false);
+    f.said(&["top tecla true", "top in-", "top win-", "n win+", "n in+"]);
+    f.text("4242");
+    f.said(&["n texto=4242"]);
+    f.tab(false);
+    f.said(&["n tecla true", "n in-", "n win-", "c win+", "c in+"]);
+    f.state(&m);
+    f.said(&["top es true/c", "n es false/BODY", "c es true/INPUT", "k es false/BODY"]);
+    f.tab(false);
+    f.said(&["c tecla true", "c in-", "c win-", "k win+", "k in+"]);
+    f.tab(false);
+    f.said(&["k tecla true", "k in-", "k win-", "top win+", "top z+"]);
+    f.tab(true);
+    f.said(&["top tecla true", "top z-", "top win-", "k win+", "k in+"]);
+    f.tab(true);
+    f.said(&["k tecla true", "k in-", "k win-", "c win+", "c in+"]);
+    f.tab(true);
+    f.said(&["c tecla true", "c in-", "c win-", "n win+", "n in+"]);
+    f.tab(true);
+    f.said(&["n tecla true", "n in-", "n win-", "top win+", "top in+"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// El numero de una tarjeta lleva al siguiente campo al completarse: el marco avisa a la pagina y
+/// ella pasa el foco al otro, sin que el usuario pulse nada.
+#[test]
+fn a_payment_field_moves_on_to_the_next_frame_by_itself() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    let marcos = [("n", b.url("/marco?n")), ("c", b.url("/marco?c"))];
+    let salto = "<script>addEventListener('message', e => { if (e.data === 'n texto=4242') c.contentWindow.focus(); });</script>";
+    a.page("/", &format!("{}{salto}", foco_arriba(&marcos)));
+    let (mut f, _) = Foco::start(processes("engine_child_entry", vec![]), &a.url("/"), &marcos);
+    f.click_at(60);
+    f.said(&["n win+", "n in+", "top win-"]);
+    f.text("4242");
+    f.said(&["n texto=4242", "n in-", "n win-", "c win+"]);
+    f.tab(false);
+    f.said(&["c tecla true", "c in+"]);
+    f.text("12");
+    f.said(&["c texto=12"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Lo que se teclea mientras el Tab aun no ha llegado a su destino espera y va a el, tambien lo
+/// pegado; con dos Tab seguidos, al segundo destino. Al documento de antes no le llega nada.
+#[test]
+fn keys_typed_during_a_tab_follow_it() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    let marcos = [("n", b.url("/marco?n")), ("c", b.url("/marco?c")), ("k", b.url("/marco?k"))];
+    a.page("/", &foco_arriba(&marcos));
+    let (mut f, _) = Foco::start(processes("engine_child_entry", vec![]), &a.url("/"), &marcos);
+    f.click_at(15);
+    f.said(&["top in+"]);
+    f.tab(false);
+    f.text("12");
+    f.said(&["top tecla true", "top in-", "top win-", "n win+", "n in+", "n texto=12"]);
+    f.tab(false);
+    f.tab(false);
+    f.text("7");
+    f.said(&["n tecla true", "n in-", "n win-", "c win+", "c in+", "c tecla true", "c in-", "c win-", "k win+", "k in+", "k texto=7"]);
+    f.tab(true);
+    f.p.edit(f.page, EditCommand::Paste, Some(rsm_sys::window::clipboard::Contents { text: Some("pegado".into()), ..Default::default() }));
+    f.said(&["k tecla true", "k in-", "k win-", "c win+", "c in+", "c texto=pegado"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Un marco que no contesta, o que desaparece a medias, no se queda con lo tecleado: ni se le
+/// entrega a destiempo ni llega a quien tenia el foco antes.
+#[test]
+fn a_tab_that_is_not_answered_keeps_no_keys() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    b.page("/gira", &format!("{FOCO_MARCO}<script>addEventListener('keydown', e => {{ if (e.key === 'Tab') for (;;); }});</script>"));
+    let start = |path: &str, tope: Duration| {
+        let marcos = [("n", b.url(path))];
+        a.page("/", &format!("{}{DETRAS}", foco_arriba(&marcos)));
+        let cfg = HostConfig {
+            launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+            tab_wait: tope,
+            gpu: gpu_on(),
+            log_console: true,
+            ..HostConfig::default()
+        };
+        let (mut f, m) = Foco::start(Processes::new(cfg, fonts(), Arc::new(|| {})), &a.url("/"), &marcos);
+        f.click_at(60);
+        f.said(&["n win+", "n in+", "top win-"]);
+        (f, m[0])
+    };
+
+    // Vence el tope antes de atender la respuesta: lo retenido se descarta y ya no mueve nada.
+    let (mut f, n) = start("/marco?n", Duration::from_millis(50));
+    f.tab(false);
+    f.text("secreto");
+    std::thread::sleep(Duration::from_millis(60));
+    f.text("tarde");
+    f.said(&["n tecla true", "n in-"]);
+    f.p.test_eval(n, "di('valor=' + i.value)");
+    f.said(&["n valor="]);
+    f.p.test_eval(f.page, "di('top z=' + z.value)");
+    f.said(&["top z="]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+
+    // Se quita el marco que no contesta: las teclas van a quien tenga ahora el foco.
+    let (mut f, _) = start("/gira?n", Duration::from_secs(3600));
+    f.tab(false);
+    f.text("secreto");
+    f.p.test_eval(f.page, "document.getElementById('n').remove()");
+    f.said(&["top win+"]);
+    f.key();
+    f.said(&["top tecla true"]);
+    f.text("x");
+    f.p.test_eval(f.page, "estado()");
+    f.said(&["top es true/BODY"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+
+    // Pulsar en otro sitio tambien lo corta.
+    let (mut f, n) = start("/marco?n", Duration::from_secs(3600));
+    f.tab(false);
+    f.text("secreto");
+    f.click_at(15);
+    f.text("fin");
+    f.said(&["n tecla true", "n in-", "n win-", "top win+", "top in+", "top texto=fin"]);
+    f.p.test_eval(n, "di('valor=' + i.value)");
+    f.said(&["n valor="]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Lo que no se puede recorrer se salta sin avisos ni vueltas: `tabindex=-1`, `inert`, oculto, en
+/// blanco o sin nada que enfocar, tambien anidado. Pasado el ultimo, el navegador recibe el foco.
+#[test]
+fn tab_skips_frames_it_cannot_enter() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    b.page(
+        "/nada",
+        "<!DOCTYPE html><body>sin campos<script>
+addEventListener('focus', () => top.postMessage('s foco', '*'), true);
+top.postMessage(location.search.slice(1) + ' listo', '*');
+</script>",
+    );
+    b.page(
+        "/medio",
+        "<!DOCTYPE html><iframe src=about:blank></iframe><iframe src='/nada?v'></iframe><script>
+addEventListener('focus', () => top.postMessage('s foco', '*'), true);
+top.postMessage('w listo', '*');
+</script>",
+    );
+    let marco = |attrs: &str, src: &str| format!("<iframe {attrs} style='width:200px;height:30px' src='{src}'></iframe>");
+    let html = [
+        "<!DOCTYPE html><title></title><style>input,iframe{display:block}</style><body style='margin:0'><input id=t>".to_string(),
+        marco("tabindex=-1", &b.url("/marco?m")),
+        marco("inert", &b.url("/marco?i")),
+        format!("<div inert>{}</div>", marco("", &b.url("/marco?d"))),
+        marco("", "about:blank"),
+        marco("", &b.url("/nada?s")),
+        marco("", &b.url("/medio")),
+        "<iframe style='visibility:hidden' src='".to_string() + &b.url("/marco?o") + "'></iframe>",
+        "<iframe style='display:none' src='".to_string() + &b.url("/marco?y") + "'></iframe>",
+        marco("", &b.url("/marco?g")),
+        "<input id=z><script>
+const di = s => document.title += s + ';';
+onmessage = e => di(e.data);
+t.addEventListener('focus', () => di('top in+'));
+t.addEventListener('blur', () => di('top in-'));
+z.addEventListener('focus', () => di('top z+'));
+z.addEventListener('blur', () => di('top z-'));
+</script>"
+            .to_string(),
+    ]
+    .concat();
+    a.page("/", &html);
+    let mut p = processes("engine_child_entry", vec![]);
+    let page = load_in_tab(&mut p, &net(), &a.url("/"), 1);
+    let mut f = Foco { p, seen: Seen::default(), page, read: 0 };
+    let listos = ["m", "i", "d", "s", "w", "v", "o", "y", "g"];
+    let ok = pump_progress(&mut f.p, &mut f.seen, page, Duration::from_secs(40), |_, s| {
+        listos.iter().all(|x| s.title().split(';').any(|e| e == format!("{x} listo")))
+    });
+    assert!(ok, "{}", f.seen.title());
+    f.read = listos.len();
+    click(&mut f.p, page, 20, 10);
+    f.said(&["top in+"]);
+    f.tab(false);
+    f.said(&["top in-", "g win+", "g in+"]);
+    f.tab(false);
+    f.said(&["g tecla true", "g in-", "g win-", "top z+"]);
+    f.tab(true);
+    f.said(&["top z-", "g win+", "g in+"]);
+    f.tab(true);
+    f.said(&["g tecla true", "g in-", "g win-", "top in+"]);
+    f.tab(false);
+    f.said(&["top in-", "g win+", "g in+"]);
+    f.tab(false);
+    f.said(&["g tecla true", "g in-", "g win-", "top z+"]);
+    let out = |s: &Seen| {
+        s.events
+            .iter()
+            .filter_map(|e| match e {
+                PageEvent::TabOut { forward, .. } => Some(*forward),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(out(&f.seen).is_empty(), "{:?}", out(&f.seen));
+    f.tab(false);
+    f.said(&["top z-"]);
+    assert!(pump_progress(&mut f.p, &mut f.seen, page, Duration::from_secs(40), |_, s| out(s) == [true]), "{:?}", out(&f.seen));
+    // Vuelve por el otro lado: desde la barra, hacia atras, al ultimo.
+    f.p.tab_into(page, false);
+    f.said(&["top z+"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Con el teclado en la barra del navegador, el marco que carga despues tambien lo sabe: aunque se
+/// le pase el foco, `hasFocus()` es `false` hasta que la pagina lo recupera.
+#[test]
+fn a_frame_loaded_without_the_keyboard_knows_it() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    a.page("/", &format!("{}<script>onload = () => di('top listo')</script>", foco_arriba(&[])));
+    let (mut f, _) = Foco::start(processes("engine_child_entry", vec![]), &a.url("/"), &[]);
+    f.said(&["top listo"]);
+    f.p.set_keyboard(f.page, false);
+    f.said(&["top win-"]);
+    let src = b.url("/marco?d");
+    f.p.test_eval(f.page, &format!("const n = document.createElement('iframe'); n.id = 'd'; n.src = '{src}'; document.body.append(n)"));
+    f.said(&["d listo"]);
+    let d = frames_at(&mut f.p, &mut f.seen, f.page, &[src])[0];
+    // Lo contado tras pedirlo llega despues de que el navegador lo atienda.
+    f.p.test_eval(d, "intenta(() => window.focus())");
+    f.said(&["d hecho"]);
+    f.p.test_eval(d, "estado()");
+    f.said(&["d es false/BODY"]);
+    f.p.set_keyboard(f.page, true);
+    f.said(&["d win+"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
+/// Un `keydown` fabricado por la pagina no mueve el foco: solo la tecla del usuario.
+#[test]
+fn a_made_up_tab_moves_nothing() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    let marcos = [("n", b.url("/marco?n"))];
+    a.page("/", &foco_arriba(&marcos));
+    let (mut f, m) = Foco::start(processes("engine_child_entry", vec![]), &a.url("/"), &marcos);
+    f.click_at(15);
+    f.said(&["top in+"]);
+    f.p.test_eval(f.page, "t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true })); estado()");
+    f.said(&["top tecla true", "top es true/t"]);
+    f.p.test_eval(m[0], "i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true })); estado()");
+    f.said(&["n tecla false", "n es false/BODY"]);
+    f.text("x");
+    f.said(&["top texto=x"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
 }
 
 /// El foco sigue a las pulsaciones y a `focus()` entre marcos de otros procesos, con los avisos,

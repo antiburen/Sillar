@@ -4,6 +4,7 @@ mod bfcache;
 pub use crate::cmdline::{ChildLaunch, Options, parse_args};
 pub use crate::commands as cmd;
 mod files;
+mod keyboard;
 mod legacy;
 pub mod nav;
 mod passkeys;
@@ -544,6 +545,7 @@ impl App {
             }
         }
         self.settle_dialogs();
+        self.keyboard_sync();
         self.pip_sync();
         if self.exiting {
             // Lo que llegue ya no se atendera: quien lo envie abrira su propio navegador.
@@ -586,6 +588,8 @@ impl App {
         let id = self.windows[w].win.id();
         let mut cmds = Vec::new();
         self.windows[w].on_event(&self.s, &ev, &mut cmds);
+        // Antes de las ordenes: una pulsacion en la pagina llega a quien ya sabe que la tiene.
+        self.keyboard_sync();
         for c in cmds {
             // Una orden puede cerrar ventanas: se vuelve a buscar la de origen.
             let Some(w) = self.windows.iter().position(|x| x.win.id() == id) else { return };
@@ -1743,6 +1747,7 @@ impl App {
             | PageEvent::Clipboard { page, .. }
             | PageEvent::SameDocument { page, .. }
             | PageEvent::TextInput { page, .. }
+            | PageEvent::TabOut { page, .. }
             | PageEvent::Unresponsive { page, .. }
             | PageEvent::HistoryGo { page, .. }
             | PageEvent::HistoryTraverse { page, .. }
@@ -2029,6 +2034,7 @@ impl App {
             PageEvent::Scrolled { x, y, .. } => self.windows[w].tabs[t].note_scroll(page, (x, y)),
             PageEvent::Form { state, .. } => self.windows[w].tabs[t].note_forms(page, *state),
             PageEvent::FrameForm { doc, frame, fresh, .. } => self.windows[w].tabs[t].note_frame_form((page, doc), *frame, fresh),
+            PageEvent::TabOut { forward, typed, .. } => self.tab_out(el, w, t, forward, typed),
             PageEvent::TextInput { editable, caret, .. } => {
                 if active {
                     let win = &self.windows[w];
@@ -2280,6 +2286,11 @@ impl App {
             Cmd::Fullscreen => self.toggle_fullscreen(w),
             Cmd::ExitPageFullscreen => self.leave_page_fullscreen(w),
             Cmd::ReleasePointer => self.release_pointer(w),
+            Cmd::TabInto(forward) => {
+                if let Some(p) = page {
+                    self.s.procs.tab_into(p, forward);
+                }
+            }
             Cmd::EscapePointer => self.escape_pointer(w),
             // Pasa antes por `leave_first`, que pregunta a las pestanas.
             Cmd::Exit => self.quit_now(),

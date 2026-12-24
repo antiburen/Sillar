@@ -142,6 +142,8 @@ pub struct HostConfig {
     /// hasta entonces lo que hace el usuario es para el anterior. Como Chrome
     /// (`kNewContentRenderingDelay`): pasado, se quita de la vista y la entrada va al nuevo.
     pub first_paint_hold: Duration,
+    /// Cuanto se retiene lo tecleado esperando a saber adonde lleva un Tab; pasado, se descarta.
+    pub tab_wait: Duration,
     /// Quien crea y usa las claves de acceso. Sin el, las paginas no ven
     /// `navigator.credentials`; la aplicacion pone el del sistema.
     pub passkeys: Option<Arc<dyn rsm_sys::webauthn::Authenticator>>,
@@ -192,6 +194,7 @@ impl Default for HostConfig {
             launch_failures: 0,
             net_log: None,
             first_paint_hold: Duration::from_secs(4),
+            tab_wait: Duration::from_secs(3),
             passkeys: None,
             capture: None,
             devices: Default::default(),
@@ -505,6 +508,8 @@ pub(crate) struct PageState {
     background_at_create: Option<bool>,
     /// Su ventana no esta en primer plano (ver [`Processes::set_window_focused`]).
     pub(crate) background_window: bool,
+    /// Lo que se teclea no es para su pestana (ver [`Processes::set_keyboard`]).
+    pub(crate) keyboard_away: bool,
     /// En la cache de ida y vuelta: medios que abra o ponga a sonar una pagina congelada son de un
     /// renderer comprometido.
     pub(crate) frozen: Frozen,
@@ -920,6 +925,7 @@ impl Processes {
                 retired: None,
                 background_at_create: None,
                 background_window: false,
+                keyboard_away: false,
                 frozen: Frozen::No,
             },
         );
@@ -1330,6 +1336,7 @@ impl Processes {
         self.note_data_blocked(page, &context);
         let _ = self.send_page(page, context);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
+        self.tell_keyboard(page, page);
         self.sw_document(page, pdf);
         self.tick_capture();
         sent.then_some(doc)
@@ -1420,13 +1427,17 @@ impl Processes {
         {
             event = InputEvent::SystemMediaKey { key, mods };
         }
+        let Some(event) = self.hold_for_tab(page, event) else { return };
+        let tab = event.walks_focus();
         let mut deferred = std::mem::take(&mut self.deferred);
         let routed = self.route_input(page, &event, &mut deferred);
         self.deferred = deferred;
-        if routed {
-            return;
+        if !routed {
+            self.send_user_input(page, event);
         }
-        self.send_user_input(page, event);
+        if let Some(forward) = tab {
+            self.walk_from(page, forward);
+        }
     }
 
     /// El documento nuevo lleva demasiado sin pintar: el anterior se quita de la vista y lo que haga
@@ -2469,7 +2480,8 @@ impl Processes {
             | B::AutofillFocus { page, doc, .. }
             | B::FormSubmitted { page, doc, .. }
             | B::FileChoose { page, doc, .. }
-            | B::FileRead { page, doc, .. } => (*page, Some(*doc)),
+            | B::FileRead { page, doc, .. }
+            | B::TabDone { page, doc, .. } => (*page, Some(*doc)),
             B::FramePlacements { page, .. } => (*page, None),
             // Ya atendidos (los dialogos, al principio).
             B::Hello { .. }
@@ -2679,6 +2691,7 @@ impl Processes {
             B::AutofillFocus { doc, field, .. } => return self.on_autofill_focus(page, doc, field, out),
             B::BeforeUnloadReply { doc, request, wants, .. } => return self.before_unload_reply(page, doc, request, wants, out),
             B::FormSubmitted { form, .. } => return self.on_form_submitted(page, form, out),
+            B::TabDone { doc, step, .. } => return self.tab_done(page, doc, step, out),
             _ => {}
         }
         let p = self.pages.get_mut(&page).expect("pagina existe");
@@ -3243,7 +3256,7 @@ impl Processes {
             | B::PictureInPicture { .. }
             | B::MediaPanel { .. }
             | B::FrameFullscreen { .. } => {}
-            B::AutofillFocus { .. } | B::FormSubmitted { .. } => {}
+            B::AutofillFocus { .. } | B::FormSubmitted { .. } | B::TabDone { .. } => {}
             // Se atienden antes (`on_message`).
             B::BodyLater {} | B::MessageBody { .. } => {}
         }

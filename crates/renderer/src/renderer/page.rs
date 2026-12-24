@@ -25,7 +25,7 @@
 use super::engine::{EngineHost, EngineInit, Environment, FetchRequest, NavigationRequest, PageEngine, ScriptContext};
 use crate::area;
 use crate::jar::{self, Jar, is_partitioned};
-use crate::translate::{incoming_ref, input, media_update, window_ref};
+use crate::translate::{incoming_ref, input, media_update, mse_codec, window_ref};
 use rsm_engine::Page;
 use rsm_engine::host as e;
 use rsm_gfx::IRect;
@@ -79,6 +79,7 @@ fn build(init: EngineInit) -> Engine {
     };
     let mut page = Page::new(options);
     page.set_video_overlay(true);
+    page.tab_leaves();
     Engine {
         waker: init.waker,
         page,
@@ -1257,6 +1258,13 @@ impl PageEngine for Engine {
         };
         self.page.set_frame_focus(&mut Bridge(host, &self.services), at);
     }
+    fn tab_walk(&mut self, host: &mut dyn EngineHost, enter: Option<p::TabEntry>) -> p::TabStep {
+        let step = match enter {
+            Some(t) => Some(self.page.tab_enter(&mut Bridge(host, &self.services), t.after, t.forward, t.commit)),
+            None => self.page.take_tab_step(),
+        };
+        crate::translate::tab_step(step)
+    }
     fn set_rendered(&mut self, host: &mut dyn EngineHost, rendered: bool) {
         self.page.set_rendered(&mut Bridge(host, &self.services), rendered);
     }
@@ -1737,33 +1745,6 @@ fn coord_msg(op: rsm_webapi::CoordOp) -> Option<super::engine::CoordMsg> {
         M::Gone => true,
     };
     ok.then_some(m)
-}
-
-/// Novedad de Web Locks del navegador, para la pagina.
-pub(super) fn lock_event(ev: p::LockEvent) -> rsm_webapi::CoordEvent {
-    use rsm_webapi::CoordEvent as C;
-    let entries = |l: Vec<p::LockInfo>| l.into_iter().map(|i| rsm_webapi::LockEntry { name: i.name, exclusive: i.exclusive, client: i.client }).collect();
-    match ev {
-        p::LockEvent::Granted { id } => C::Granted(id),
-        p::LockEvent::NotAvailable { id } => C::NotAvailable(id),
-        p::LockEvent::Stolen { id } => C::Stolen(id),
-        p::LockEvent::Failed { id } => C::Failed(id),
-        p::LockEvent::Snapshot { id, held, pending } => C::Snapshot { id, held: entries(held), pending: entries(pending) },
-    }
-}
-
-/// Codec de una pista de Media Source Extensions en el protocolo.
-fn mse_codec(c: e::MseCodec) -> u8 {
-    match c {
-        e::MseCodec::H264 => p::MSE_CODEC_H264,
-        e::MseCodec::Hevc => p::MSE_CODEC_HEVC,
-        e::MseCodec::Aac => p::MSE_CODEC_AAC,
-        e::MseCodec::Vp9 => p::MSE_CODEC_VP9,
-        e::MseCodec::Opus => p::MSE_CODEC_OPUS,
-        e::MseCodec::Flac => p::MSE_CODEC_FLAC,
-        e::MseCodec::Mp3 => p::MSE_CODEC_MP3,
-        e::MseCodec::Vorbis => p::MSE_CODEC_VORBIS,
-    }
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 //! sin que la pagina se entere, si se lo quitaria a otro origen mientras el usuario escribe (ver
 //! [`Processes::may_take_focus`]).
 
+use crate::frames::walk::Walk;
 use crate::host::{PageEvent, Processes};
 use rsm_protocol::{FocusAt, InputEvent, PageId, Rect, ToRenderer};
 use std::time::Instant;
@@ -17,6 +18,8 @@ pub(crate) struct Tab {
     /// La ultima que recibio una pulsacion, una tecla o texto del usuario: mientras la haya, el
     /// usuario esta usando la pestana. Se olvida cuando su documento navega.
     pub used: Option<PageId>,
+    /// Un Tab que aun no se sabe adonde lleva (ver `walk`).
+    pub walk: Option<Box<Walk>>,
 }
 
 impl Processes {
@@ -36,6 +39,22 @@ impl Processes {
             }
         }
         self.send_input(page, event);
+    }
+
+    /// La pestana de `page` tiene o deja de tener el teclado de su ventana (se escribe en la barra
+    /// del navegador, hay otra pestana delante u otra ventana): su documento con el foco se entera.
+    pub fn set_keyboard(&mut self, page: PageId, here: bool) {
+        let Some(p) = self.pages.get_mut(&page).filter(|p| p.keyboard_away == here) else { return };
+        p.keyboard_away = !here;
+        self.input(page, InputEvent::Focus { focused: here });
+    }
+
+    /// Un documento nuevo de la pestana `top` da por hecho que su ventana tiene el teclado: si no
+    /// es asi, se le dice.
+    pub(crate) fn tell_keyboard(&mut self, page: PageId, top: PageId) {
+        if self.pages.get(&top).is_some_and(|t| t.background_window || t.keyboard_away) {
+            self.send_input(page, InputEvent::Focus { focused: false });
+        }
     }
 
     /// `page` estrena documento: lo que el usuario hizo en el, o en sus marcos, ya no cuenta.

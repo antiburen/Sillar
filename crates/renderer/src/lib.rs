@@ -28,5 +28,6 @@ mod passkeys;
 pub mod pdf_view;
 pub mod provisional;
 pub mod renderer;
+mod tab_walk;
 mod translate;
 pub mod wasm_memory;

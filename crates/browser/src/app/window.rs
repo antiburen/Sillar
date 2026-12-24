@@ -556,6 +556,11 @@ impl BrowserWindow {
         (px - self.layout.content_px.0, py - self.layout.content_px.1)
     }
 
+    /// Lo que se teclea en esta ventana es para la pagina de su pestana activa.
+    pub(crate) fn page_has_keyboard(&self) -> bool {
+        self.focused && matches!(self.focus, Focus::Content | Focus::Dialog) && matches!(self.tab().view, View::Web)
+    }
+
     fn page_input_allowed(&self) -> bool {
         let t = self.tab();
         matches!(t.view, View::Web) && t.dialog.is_none() && !t.hung
@@ -684,9 +689,6 @@ impl BrowserWindow {
                 if *f {
                     self.focus_seq = crate::dialogs::next_focus();
                     self.question.restart(s.clock.now());
-                }
-                if self.focus == Focus::Content && self.page_input_allowed() {
-                    out.push(Cmd::PageInput(InputEvent::Focus { focused: *f }));
                 }
                 self.damage_strip();
             }
@@ -1408,6 +1410,11 @@ impl BrowserWindow {
                         }
                     }
                     self.focus = Focus::Toolbar(j);
+                    // Pasado el extremo de la barra se vuelve a la pagina, por el otro lado.
+                    if matches!(self.tab().view, View::Web) && if m.shift { j >= i } else { j <= i } {
+                        self.focus = Focus::Content;
+                        out.push(Cmd::TabInto(!m.shift));
+                    }
                     self.redraw();
                     return;
                 }

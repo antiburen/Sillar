@@ -406,6 +406,17 @@ pub enum Key {
     Other,
 }
 
+/// Adonde lleva el tabulador desde un documento ([`crate::Page::take_tab_step`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabStep {
+    /// Se queda en el documento.
+    Stayed,
+    /// Sigue dentro del marco de clave `0`.
+    Child(u32),
+    /// Sigue fuera: pasado el ultimo, o antes del primero.
+    Out,
+}
+
 /// Donde esta el foco de la pestana respecto a un documento ([`crate::Page::set_frame_focus`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameFocus {

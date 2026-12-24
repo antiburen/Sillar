@@ -318,6 +318,18 @@ document.title = 'listo';
 </script>"#
         ),
         "/direccion_hija" => "<!doctype html><title>hija</title><script>onpageshow = e => { if (e.persisted) document.title = 'guardada'; };</script>".into(),
+        // Lo que la pagina ve de quien tiene el teclado, en el titulo.
+        "/teclado" => r#"<!doctype html><title>listo</title><input id=a><input id=b><script>
+const di = s => document.title = (document.title === 'listo' ? '' : document.title) + s + '.';
+addEventListener('focus', e => { if (e.target === window) di('w+'); });
+addEventListener('blur', e => { if (e.target === window) di('w-'); });
+for (const i of [a, b]) {
+  i.addEventListener('focus', () => di(i.id + '+'));
+  i.addEventListener('blur', () => di(i.id + '-'));
+}
+</script>"#
+            .into(),
+        "/llego" => "<!doctype html><title>llego</title>".into(),
         "/otra" => "<!doctype html><title>otra</title>".into(),
         _ => "<!doctype html><title>nada</title>".into(),
     };
@@ -413,6 +425,38 @@ fn frames_reload_and_navigations_carry_their_referrer() {
     assert_eq!(s.requests("/ref?2"), ["/ref?2 -"], "{log}");
     let answers: Vec<String> = s.answers().into_iter().filter(|a| !a.starts_with("hijo/")).collect();
     assert_eq!(answers, ["ajena/SecurityError/SecurityError".to_string(), format!("referente/1/{origin}/"), "referente/2/".to_string()], "{log}");
+}
+
+/// La pagina sabe cuando deja de tener el teclado y cuando vuelve: con la barra de direcciones,
+/// al cambiar de pestana o de ventana y al salir de ella con el tabulador, que sigue por la barra y entra por
+/// el otro lado. Lo tecleado justo detras del Tab que sale va ya a la barra.
+#[test]
+fn the_page_learns_when_the_keyboard_leaves_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let mut log = String::new();
+    let mut step = |script: &mut String, keys: &str, adds: &str| {
+        log.push_str(adds);
+        script.push_str(&format!("{keys}\nesperar_titulo {log} 60\n"));
+    };
+    let mut script = open(s.port, "/teclado", "listo");
+    step(&mut script, "tecla tab", "a+.");
+    step(&mut script, "tecla ctrl+l", "a-.w-.");
+    step(&mut script, "tecla escape", "w+.a+.");
+    // Con la otra delante no se lee su titulo: se mira al volver.
+    step(&mut script, "tecla ctrl+t\ntecla ctrl+1", "a-.w-.w+.a+.");
+    step(&mut script, "desenfocar", "a-.w-.");
+    step(&mut script, "enfocar", "w+.a+.");
+    // Hacia atras desde el primero: a la barra, y el Tab siguiente vuelve al principio.
+    step(&mut script, "tecla shift+tab", "a-.w-.");
+    step(&mut script, "tecla tab", "w+.a+.");
+    step(&mut script, "tecla tab", "a-.b+.");
+    // Pasado el ultimo, a la barra de direcciones: ahi se escribe.
+    script.push_str(&format!("tecla tab\nteclear http://127.0.0.1:{}/llego\ntecla enter\nesperar_titulo llego 60\nsalir\n", s.port));
+    let log = run("teclado", &script);
+    assert_eq!(s.requests("/llego").len(), 1, "{log}");
 }
 
 /// Quien abrio una ventana deja de leer su direccion cuando ella ensena una pagina de error o va
