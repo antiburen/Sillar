@@ -170,6 +170,16 @@ impl Document {
         cur
     }
 
+    /// Los anfitriones en cuyos arboles de sombra esta `n`, de dentro afuera.
+    pub fn shadow_hosts_of(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::successors(Some(n), |&a| self.shadow_including_parent(a)).filter_map(|a| self.shadow_host(a))
+    }
+
+    /// El nodo y lo que lo contiene en el arbol aplanado; lo que no se pinta, por sus anfitriones.
+    pub fn flat_chain(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::successors(Some(n), |&a| self.flat_parent(a).or_else(|| self.shadow_including_parent(a)))
+    }
+
     /// Ancestros incluyendo sombras (del padre hacia arriba; de una raiz de sombra al anfitrion).
     pub fn shadow_including_parent(&self, n: NodeId) -> Option<NodeId> {
         match self.get(n)?.parent() {

@@ -26,19 +26,24 @@ pub fn element_state(cx: &Cx, node: NodeId) -> StateFlags {
         Ok(h) => h.interaction_state(node).0,
         Err(_) => 0,
     };
-    // El foco lo decide este crate.
+    // El foco lo decide este crate; el integrador solo sabe si se llego a el con el teclado.
+    let keyboard = f & StateFlags::FOCUS_VISIBLE.0 != 0;
     f &= !(StateFlags::FOCUS.0 | StateFlags::FOCUS_WITHIN.0 | StateFlags::FOCUS_VISIBLE.0);
     let focused = cx.page.try_borrow().ok().and_then(|p| p.focused);
     if let Some(fo) = focused {
         if fo == node {
             f |= StateFlags::FOCUS.0 | StateFlags::FOCUS_WITHIN.0;
-            if cx.page.try_borrow().is_ok_and(|p| p.focus_visible) {
+            if keyboard || cx.page.try_borrow().is_ok_and(|p| p.focus_visible) {
                 f |= StateFlags::FOCUS_VISIBLE.0;
             }
-        } else if let Ok(d) = cx.doc.try_borrow()
-            && d.get().ancestors(fo).any(|a| a == node)
-        {
-            f |= StateFlags::FOCUS_WITHIN.0;
+        } else if let Ok(d) = cx.doc.try_borrow() {
+            // El anfitrion de la sombra donde esta el foco tambien es `:focus`.
+            if d.get().shadow_hosts_of(fo).any(|a| a == node) {
+                f |= StateFlags::FOCUS.0;
+            }
+            if d.get().flat_chain(fo).any(|a| a == node) {
+                f |= StateFlags::FOCUS_WITHIN.0;
+            }
         }
     }
     if cx.page.try_borrow().is_ok_and(|p| p.media.pip.as_ref().is_some_and(|s| s.node == node)) {

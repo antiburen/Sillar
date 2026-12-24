@@ -6250,6 +6250,42 @@ fn keys_typed_during_a_tab_follow_it() {
     assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
 }
 
+/// Un marco de otro sitio dentro de un arbol de sombra esta en el recorrido donde esta su anfitrion.
+#[test]
+fn tab_reaches_a_frame_inside_a_shadow_tree() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/marco", FOCO_MARCO);
+    let marcos = [("n", b.url("/marco?n"))];
+    let campo = "position:absolute;left:0;width:150px;height:30px";
+    a.page("/", &format!("<!DOCTYPE html><title></title><body style='margin:0;height:390px'>
+<input id=t style='{campo};top:0'>
+<div id=h><template shadowrootmode=open><iframe style='position:absolute;top:50px;left:0;width:300px;height:50px;border:0' src='{}'></iframe><input id=s style='{campo};top:200px'></template></div>
+<input id=z style='{campo};top:330px'><script>
+const di = x => document.title += x + ';';
+onmessage = e => di(e.data);
+const s = h.shadowRoot.getElementById('s');
+t.addEventListener('focus', () => di('top t+'));
+s.addEventListener('focus', () => di('top s+'));
+z.addEventListener('focus', () => di('top z+'));
+</script>", marcos[0].1));
+    let (mut f, _) = Foco::start(processes("engine_child_entry", vec![]), &a.url("/"), &marcos);
+    f.click_at(15);
+    f.said(&["top t+"]);
+    f.tab(false);
+    f.said(&["n win+", "n in+"]);
+    f.tab(false);
+    f.said(&["n tecla true", "n in-", "n win-", "top s+"]);
+    f.tab(false);
+    f.said(&["top z+"]);
+    f.tab(true);
+    f.said(&["top s+"]);
+    f.tab(true);
+    f.said(&["n win+", "n in+"]);
+    f.tab(true);
+    f.said(&["n tecla true", "n in-", "n win-", "top t+"]);
+    assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
+}
+
 /// Al documento que ya tenia el teclado se le espera sin plazo: una pagina ocupada mas de lo que
 /// se le da a un marco no pierde ni mezcla lo tecleado detras del Tab.
 #[test]

@@ -1574,6 +1574,9 @@ impl w::Host for Bridge {
         if v.ui.target == Some(node) {
             f = f | StateFlags::TARGET;
         }
+        if v.ui.focus == Some(node) && v.ui.focus_visible {
+            f = f | StateFlags::FOCUS_VISIBLE;
+        }
         f
     }
 

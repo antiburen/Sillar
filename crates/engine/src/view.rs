@@ -303,6 +303,9 @@ pub(crate) struct Ui {
     pub hover: Vec<NodeId>,
     pub active: Vec<NodeId>,
     pub focus: Option<NodeId>,
+    /// Desde donde sigue el tabulador cuando nada tiene el foco: lo ultimo enfocado, pulsado o
+    /// senalado por el fragmento de la direccion.
+    pub tab_start: Option<NodeId>,
     /// El foco se muestra con su contorno: llego con el teclado o es un campo de texto.
     pub focus_visible: bool,
     /// La ventana tiene el foco.
@@ -341,6 +344,8 @@ pub(crate) struct State<'a> {
     doc: &'a Document,
     /// El foco y sus ancestros: pocos, y se consulta por cada elemento.
     within: Vec<NodeId>,
+    /// Los anfitriones en cuya sombra esta el foco.
+    hosts: Vec<NodeId>,
 }
 
 impl ElementState for State<'_> {
@@ -363,6 +368,7 @@ impl ElementState for State<'_> {
         on(ui.pip == Some(n), StateFlags::PICTURE_IN_PICTURE);
         on(self.within.contains(&n), StateFlags::FOCUS_WITHIN);
         on(!self.doc.is_defined(n), StateFlags::UNDEFINED);
+        on(self.hosts.contains(&n), StateFlags::FOCUS);
         if ui.focus == Some(n) {
             on(true, StateFlags::FOCUS);
             on(ui.focus_visible, StateFlags::FOCUS_VISIBLE);
@@ -376,8 +382,9 @@ impl ElementState for State<'_> {
 }
 
 pub(crate) fn state<'a>(ui: &'a Ui, shared: &'a Shared, doc: &'a Document) -> State<'a> {
-    let within = ui.focus.into_iter().flat_map(|n| std::iter::once(n).chain(doc.ancestors(n))).collect();
-    State { ui, forms: shared.forms.borrow(), doc, within }
+    let within = ui.focus.into_iter().flat_map(|n| doc.flat_chain(n)).collect();
+    let hosts = ui.focus.into_iter().flat_map(|n| doc.shadow_hosts_of(n)).collect();
+    State { ui, forms: shared.forms.borrow(), doc, within, hosts }
 }
 
 /// Desplazamiento suave en curso.
@@ -1693,9 +1700,12 @@ impl View {
         if n == self.ui.focus && visible == self.ui.focus_visible {
             return;
         }
-        let old = Self::chain(doc, self.ui.focus);
-        let new = Self::chain(doc, n);
+        // El foco contiene por el arbol aplanado, y los anfitriones de su sombra tambien son `:focus`.
+        let chain = |f: Option<NodeId>| f.into_iter().flat_map(|f| doc.flat_chain(f)).filter(|&a| doc.element(a).is_some()).collect::<Vec<_>>();
+        let (old, new) = (chain(self.ui.focus), chain(n));
+        let hosts = self.ui.focus.into_iter().chain(n).flat_map(|f| doc.shadow_hosts_of(f)).collect::<Vec<_>>();
         let same = self.ui.focus == n;
+        self.ui.tab_start = n.or(self.ui.tab_start);
         if !same
             && let Some(old) = self.ui.focus
             && self
@@ -1709,6 +1719,9 @@ impl View {
         }
         (self.ui.focus, self.ui.focus_visible) = (n, visible);
         self.restate(doc, &old, &new, StateFlags::FOCUS_WITHIN);
+        for h in hosts {
+            self.styles.state_changed(doc, h, StateFlags::FOCUS);
+        }
         for n in old.first().into_iter().chain(new.first()) {
             let f = if same { StateFlags::FOCUS_VISIBLE } else { StateFlags::FOCUS | StateFlags::FOCUS_VISIBLE | StateFlags::FOCUS_WITHIN };
             self.styles.state_changed(doc, *n, f);

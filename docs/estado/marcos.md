@@ -171,8 +171,18 @@ se descarta. Se saltan también los marcos con `tabindex=-1`, `inert` u ocultos 
 al último botón de la barra; seguir tabulando por ella vuelve a la página por el otro lado (a pantalla completa, sin barra, da
 la vuelta).
 
-Pendiente: los documentos en blanco que viven dentro del motor se saltan (el teclado dentro de ellos es tarea aparte), y el
-tabulador no entra en los árboles de sombra.
+Dentro de cada documento sigue el árbol aplanado. Cada raíz de sombra y cada ranura se recorren aparte, con su propio orden
+de `tabindex`, donde está su anfitrión. Con `tabindex=-1` en el anfitrión o en la ranura se salta todo lo suyo, salvo que el
+foco ya esté dentro; y desde un elemento o un recorrido con `tabindex` negativo se sigue por el orden del árbol. Con un
+`<dialog>` modal abierto no se visita nada de fuera. Sin nada enfocado se sigue desde donde se pulsó o desde el fragmento de
+la dirección. Cada árbol tiene sus propios grupos de botones de opción.
+
+Con `delegatesFocus`, enfocar el anfitrión (con `focus()` o al pulsar en él) enfoca el primero de su sombra que lo admita, o
+el que lleve `autofocus`, salvo que el foco ya esté dentro; `blur()` en él lo suelta. El anfitrión de la sombra donde está el
+foco es también `:focus`.
+
+Pendiente: los documentos en blanco que viven dentro del motor se saltan (el teclado dentro de ellos es tarea aparte). Los
+contenedores con desplazamiento no se visitan con el tabulador (Chrome sí). Un elemento que deja de pintarse no pierde el foco.
 
 `autofocus` en un marco solo vale si su documento y los de quienes lo contienen son del origen de la pestaña, como en Chrome.
 En un marco del mismo origen enfoca el campo, pero no lleva el teclado al marco (Chrome sí, si la página no tenía ya nada

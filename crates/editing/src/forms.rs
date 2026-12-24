@@ -548,10 +548,12 @@ impl Forms {
             return vec![n];
         }
         let form = owner(doc, n);
+        // Cada raiz de sombra es otro arbol, con sus propios grupos.
+        let tree = doc.containing_shadow_root(n);
         let mut v: Vec<NodeId> = self.controls.iter().filter(|(_, c)| c.kind == Kind::Radio).map(|(n, _)| *n).collect();
-        v.retain(|o| doc.attr(*o, "name") == Some(name) && owner(doc, *o) == form);
+        v.retain(|o| doc.attr(*o, "name") == Some(name) && doc.containing_shadow_root(*o) == tree && owner(doc, *o) == form);
         if v.len() > 1 {
-            let order: HashMap<NodeId, usize> = doc.descendants(doc.root()).enumerate().map(|(i, n)| (n, i)).collect();
+            let order: HashMap<NodeId, usize> = doc.descendants(tree.unwrap_or(doc.root())).enumerate().map(|(i, n)| (n, i)).collect();
             v.sort_by_key(|n| order.get(n).copied());
         }
         v

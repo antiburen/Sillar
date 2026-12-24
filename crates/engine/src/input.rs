@@ -709,12 +709,15 @@ impl Doc {
             return self.blur_page();
         }
         // El foco va al primer ancestro que lo admite; una etiqueta lo cede a su control.
-        let chain: Vec<NodeId> = std::iter::once(h.element).chain(doc.ancestors(h.element)).collect();
+        let chain: Vec<NodeId> = doc.flat_chain(h.element).collect();
         // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
         let summary = (h.part == rsm_layout::Part::Summary).then_some(h.element);
-        let target = chain.iter().copied().find(|n| self.focusable(*n) || (summary == Some(*n) && self.bare_details(*n)));
+        let target = chain.iter().copied().find_map(|n| self.click_focus(n).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
         let label = chain.iter().copied().find_map(|n| labeled(doc, n));
         self.focus(target, false);
+        if target.is_none() {
+            self.view.ui.tab_start = Some(h.element);
+        }
         if self.input.media.is_some() {
             return;
         }
@@ -1215,6 +1218,7 @@ impl Doc {
         };
         let target = if raw.is_empty() { None } else { by(raw).or_else(|| by(&name)) };
         self.view.set_target(doc, target);
+        self.view.ui.tab_start = target.or(self.view.ui.tab_start);
         match target {
             Some(t) => {
                 self.view.stop_glide(root);

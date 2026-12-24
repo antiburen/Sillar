@@ -22,7 +22,8 @@ pub(crate) fn active_element(cx: &Cx, doc: NodeId) -> Option<NodeId> {
 fn focusable(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n) else { return false };
-    if !d.is_connected(n) || crate::domcore::has_attr(&d, n, "inert") || d.ancestors(n).any(|a| crate::domcore::has_attr(&d, a, "inert")) {
+    // `inert` se hereda por el arbol aplanado; lo que no se pinta, por sus anfitriones.
+    if !d.is_connected(n) || d.flat_chain(n).any(|a| crate::domcore::has_attr(&d, a, "inert")) {
         return false;
     }
     if e.namespace == Namespace::Html && matches!(&*e.name.as_str(), "button" | "input" | "select" | "textarea") && crate::domcore::has_attr(&d, n, "disabled")
@@ -108,19 +109,44 @@ pub fn window_switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
     Ok(())
 }
 
-pub(crate) fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
-    if !focusable(cx, n) {
-        return Ok(());
+/// Quien recibe el foco que se pide para `n`: el mismo o, con `delegatesFocus`, de su sombra el que
+/// lleve `autofocus` o el primero que lo admita. Si el foco ya esta dentro, se queda.
+fn focus_target(cx: &Cx, n: NodeId) -> Option<NodeId> {
+    let root = {
+        let d = cx.doc();
+        d.shadow_root(n).filter(|&r| d.shadow_info(r).is_some_and(|i| i.delegates_focus))
+    };
+    let Some(root) = root else { return focusable(cx, n).then_some(n) };
+    let focused = cx.page.borrow().focused;
+    let inside = {
+        let d = cx.doc();
+        focused.filter(|&f| d.is_connected(f) && d.shadow_hosts_of(f).any(|h| h == n))
+    };
+    if inside.is_some() {
+        return inside;
     }
-    set_focus(cx, rt, Some(n), false)
+    let (first, rest): (Vec<NodeId>, Vec<NodeId>) = {
+        let d = cx.doc();
+        d.descendants(root).partition(|&c| crate::domcore::has_attr(&d, c, "autofocus"))
+    };
+    first.into_iter().chain(rest).find_map(|c| focus_target(cx, c))
+}
+
+/// Lleva el foco a `n`, o a quien delega, si algo lo admite. Devuelve quien.
+pub(crate) fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
+    let Some(target) = focus_target(cx, n) else { return Ok(None) };
+    set_focus(cx, rt, Some(target), false)?;
+    Ok(Some(target))
 }
 
 pub(crate) fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let prevent = dict_bool(cx, rt, call.arg(0), "preventScroll", false)?;
     let visible = dict_get(cx, rt, call.arg(0), "focusVisible")?;
-    focus_node(cx, rt, n)?;
-    if cx.page.borrow().focused == Some(n) {
+    let target = focus_node(cx, rt, n)?;
+    if let Some(n) = target
+        && cx.page.borrow().focused == Some(n)
+    {
         cx.host().focus_wanted(Some(n));
         cx.page.borrow_mut().focus_visible = rt.to_boolean(visible);
         if !prevent {
@@ -132,7 +158,14 @@ pub(crate) fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRe
 }
 pub(crate) fn blur_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
-    if cx.page.borrow().focused == Some(n) {
+    let focused = cx.page.borrow().focused;
+    // En un anfitrion que delega, tambien suelta lo que tiene el foco dentro de su sombra.
+    let holds = focused.is_some_and(|f| {
+        let d = cx.doc();
+        let delegates = d.shadow_root(n).and_then(|r| d.shadow_info(r)).is_some_and(|i| i.delegates_focus);
+        f == n || (delegates && d.shadow_hosts_of(f).any(|h| h == n))
+    });
+    if holds {
         set_focus(cx, rt, None, false)?;
     }
     UNDEF
