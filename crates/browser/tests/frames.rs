@@ -1059,6 +1059,40 @@ fn a_blank_frame_gone_to_another_origin_is_not_shown_as_blank() {
     b.release("/retenido-foto");
 }
 
+/// Un marco en blanco que se fue a otro origen deja de verse como su documento en blanco en cuanto
+/// esta el documento nuevo, aunque este no haya escrito ni terminado de cargar: lo que le manden le
+/// llega, tambien con su `targetOrigin`. Vuelto a `about:blank`, muestra otra vez el suyo.
+#[test]
+fn a_silent_document_that_replaced_a_blank_frame_gets_its_messages() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/mudo", "<!DOCTYPE html><script>onmessage = e => parent.postMessage('oido ' + e.data, '*');</script><img src=/retenido-foto>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>:</title><body><iframe id=f></iframe><iframe id=g></iframe>
+        <script>onmessage = e => document.title += e.data + ';';</script>",
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title() == ":"), "{:?}", p.console(page));
+    // La ventana en blanco de cada uno ya existe cuando se van.
+    let go = format!("for (const x of [f, g]) x.contentWindow.location.href = '{}'", b.url("/mudo"));
+    p.test_eval(page, &go);
+    // La imagen se pide despues de correr el guion: el documento nuevo ya escucha.
+    assert!(pump(&mut p, &mut seen, Duration::from_secs(60), |_, _| b.requests("/retenido-foto").len() == 2), "{:?}", p.console(page));
+    p.test_eval(page, "document.title += [f.contentDocument === null, g.contentDocument === null] + ';'");
+    wait_title(&mut p, &mut seen, "true,true;");
+    p.test_eval(page, "f.contentWindow.postMessage('uno', '*')");
+    wait_title(&mut p, &mut seen, "oido uno;");
+    p.test_eval(page, &format!("g.contentWindow.postMessage('dos', '{}')", b.url("")));
+    wait_title(&mut p, &mut seen, "oido dos;");
+    p.test_eval(page, "f.onload = () => document.title += 'vuelto ' + !!f.contentDocument + ';'; f.src = 'about:blank'");
+    wait_title(&mut p, &mut seen, "vuelto true;");
+    b.release("/retenido-foto");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// El nombre que una pagina da a una ventana nunca la cierra: con caracteres de control se admite,
 /// como en Chrome, y el `target` de un elemento con un marcado a medio cerrar (salto de linea y
 /// `<`) va como `_blank`.

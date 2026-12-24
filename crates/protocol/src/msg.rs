@@ -234,6 +234,9 @@ wire_enum! {
             same_top: Option<PageId>, same_parent: Option<(PageId, u32)>,
             same_siblings: Vec<(u32, PageId)>, same_children: Vec<(u32, PageId)>,
             same_grandchildren: Vec<(u32, (u32, PageId))>,
+            /// Las claves de los marcos suyos que muestran un documento de fuera del agente: de
+            /// ellos no se ve el documento en blanco inicial.
+            elsewhere: Vec<u32>,
             /// Los marcos que hay en la pestana y el numero que tendra el proximo: lo guardado de
             /// otro anterior que no este se olvida.
             alive: Vec<FrameId>, next_frame: FrameId,
@@ -918,7 +921,7 @@ impl ToRenderer {
                 max_len(name, limits::MAX_WINDOW_NAME, "nombre de marco")?;
                 check(u32::from(*depth) <= limits::MAX_FRAME_DEPTH && look.is_valid(), "marco")
             }
-            FrameTree { top, parent, children, same_siblings, same_children, same_grandchildren, alive, .. } => {
+            FrameTree { top, parent, children, same_siblings, same_children, same_grandchildren, elsewhere, alive, .. } => {
                 let ok = |n: &[String]| n.len() <= limits::MAX_FRAMES_PER_DOCUMENT && n.iter().all(|s| s.len() <= limits::MAX_FRAME_NAME);
                 check(
                     ok(top)
@@ -928,7 +931,8 @@ impl ToRenderer {
                         && alive.len() <= limits::MAX_FRAMES_PER_TAB
                         && same_siblings.len() <= parent.len()
                         && same_children.len() <= children.len()
-                        && same_grandchildren.len() <= limits::MAX_FRAMES_PER_DOCUMENT,
+                        && same_grandchildren.len() <= limits::MAX_FRAMES_PER_DOCUMENT
+                        && elsewhere.len() <= children.len(),
                     "arbol de marcos",
                 )
             }

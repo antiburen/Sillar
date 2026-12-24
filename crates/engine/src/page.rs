@@ -459,8 +459,10 @@ impl Page {
     }
 
     fn apply_frame_tree(&mut self) {
-        if let (Some(s), Some(tree)) = (self.doc.as_mut().and_then(|d| d.dom.script_mut()), &self.frame_tree) {
-            s.window.set_frame_tree(tree.clone());
+        let (Some(d), Some(tree)) = (&mut self.doc, &self.frame_tree) else { return };
+        let Some(moved) = d.dom.script_mut().map(|s| s.window.set_frame_tree(tree.clone())) else { return };
+        if !moved.is_empty() {
+            d.js(|w| w.frames_moved(&moved));
         }
     }
 

@@ -27,6 +27,8 @@ struct State {
     windows: windows::WindowsState,
     /// Las dos funciones de los intermediarios: crear un objeto y reconocerlo.
     maker: Option<(Rooted, Rooted)>,
+    /// Las URL `javascript:` que esperan su tarea, por marco (ver `javascript`).
+    javascript_due: std::collections::HashMap<rsm_dom::NodeId, javascript::Due>,
 }
 
 fn with<R>(cx: &Cx, f: impl FnOnce(&mut State) -> R) -> R {

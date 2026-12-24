@@ -1065,6 +1065,7 @@ fn frame_trees_are_bounded() {
         same_children: (0..kids.min(1)).map(|i| (i as u32, 2)).collect(),
         same_grandchildren: Vec::new(),
         alive: vec![1, 2],
+        elsewhere: Vec::new(),
         next_frame: 3,
     };
     let ok = tree(vec![String::new(), "uno".into()], 2);

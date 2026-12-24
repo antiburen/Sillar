@@ -121,6 +121,8 @@ struct TreeView {
     same_siblings: Vec<(u32, PageId)>,
     same_children: Vec<(u32, PageId)>,
     same_grandchildren: Vec<(u32, (u32, PageId))>,
+    /// Las claves de sus marcos cuyo documento es de fuera del agente.
+    elsewhere: Vec<u32>,
 }
 
 /// El ultimo arbol que se le mando a un documento.
@@ -1275,7 +1277,8 @@ impl Processes {
             if unchanged {
                 continue;
             }
-            let TreeView { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren } = view.clone();
+            let TreeView { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, elsewhere } =
+                view.clone();
             let message = ToRenderer::FrameTree {
                 page,
                 doc,
@@ -1288,6 +1291,7 @@ impl Processes {
                 same_siblings,
                 same_children,
                 same_grandchildren,
+                elsewhere,
                 alive: alive.clone(),
                 next_frame,
             };
@@ -1324,6 +1328,7 @@ impl Processes {
         }
         view.children = kids(page).iter().filter_map(|c| self.frames.get(c)).map(|f| (f.key, f.page.map_or_else(Vec::new, names))).collect();
         view.same_children = kids(page).iter().filter_map(|c| self.frames.get(c)).filter_map(|f| Some((f.key, f.page.filter(|p| same(*p))?))).collect();
+        view.elsewhere = kids(page).iter().filter_map(|c| self.frames.get(c)).filter(|f| f.page.is_some_and(|p| !same(p))).map(|f| f.key).collect();
         // Los nietos del agente, tambien bajo un hijo de otro origen (`frames[0].frames[0]`).
         view.same_grandchildren = kids(page)
             .iter()

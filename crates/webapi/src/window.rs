@@ -1276,6 +1276,9 @@ impl Window {
         // Un marco que ya cargo una vez no vuelve a mostrar su documento inicial.
         let again = self.cx.doc().element(node).is_some_and(rsm_webapi_core::frames::hosts_frame) && !self.cx.page.borrow_mut().frame.loaded.insert(node);
         self.run(move |cx, rt| {
+            if !rsm_webapi_frames::javascript::flush(cx, rt, node) {
+                return;
+            }
             rsm_webapi_frames::blank::loaded(cx, rt, node, again);
             crate::eventloop::settle_decodes(cx, rt, node, ok);
             if ok
@@ -1291,10 +1294,21 @@ impl Window {
             }
         });
     }
-    /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador.
-    pub fn set_frame_tree(&mut self, tree: crate::FrameTree) {
+    /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador. Devuelve
+    /// las claves de los marcos propios que pasan a mostrar algo de fuera del agente, o dejan de
+    /// hacerlo: con el documento delante, hay que darselas a [`Window::frames_moved`].
+    pub fn set_frame_tree(&mut self, tree: crate::FrameTree) -> Vec<u32> {
         rsm_webapi_frames::identity::forget_gone(&self.cx, &mut self.rt, &tree.alive, tree.next_frame);
-        self.cx.page.borrow_mut().frame.tree = Some(tree);
+        let mut page = self.cx.page.borrow_mut();
+        let before = page.frame.tree.as_ref().map(|t| t.elsewhere.clone()).unwrap_or_default();
+        let now = &tree.elsewhere;
+        let moved = before.iter().filter(|k| !now.contains(k)).chain(now.iter().filter(|k| !before.contains(k))).copied().collect();
+        page.frame.tree = Some(tree);
+        moved
+    }
+    /// Las ventanas de esos marcos propios, como se ven ahora (ver [`Window::set_frame_tree`]).
+    pub fn frames_moved(&mut self, keys: &[u32]) {
+        rsm_webapi_frames::blank::moved(&self.cx, &mut self.rt, keys);
     }
     /// El navegador avisa de que las cookies de este documento pudieron cambiar (una vez por
     /// lectura, ver `document.cookie`): aqui lo atiende quien las escucha. `true` si dejo algo por

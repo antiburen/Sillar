@@ -103,6 +103,7 @@ pub(crate) fn frame_tree(m: p::ToRenderer) -> Option<e::FrameTree> {
         same_siblings,
         same_children,
         same_grandchildren,
+        elsewhere,
         alive,
         next_frame,
         ..
@@ -110,7 +111,20 @@ pub(crate) fn frame_tree(m: p::ToRenderer) -> Option<e::FrameTree> {
     else {
         return None;
     };
-    Some(e::FrameTree { self_index, top, parent, children, same_top, same_parent, same_siblings, same_children, same_grandchildren, alive, next_frame })
+    Some(e::FrameTree {
+        self_index,
+        top,
+        parent,
+        children,
+        same_top,
+        same_parent,
+        same_siblings,
+        same_children,
+        same_grandchildren,
+        elsewhere,
+        alive,
+        next_frame,
+    })
 }
 
 /// La ventana de la que habla un script, para el navegador.

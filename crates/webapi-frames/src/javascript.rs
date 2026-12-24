@@ -9,13 +9,26 @@
 use crate::{blank, written};
 use rsm_dom::NodeId;
 use rsm_js::{Runtime, Value};
-use rsm_webapi_core::blank::{frame_sandbox, kid, note_javascript, up};
+use rsm_webapi_core::blank::{frame_sandbox, in_realm, kid, note_javascript, up};
 use rsm_webapi_core::csp::{Trusted, requires_trusted, trusted_text};
 use rsm_webapi_core::cx::{Cx, DocSlot, Res};
 use rsm_webapi_core::eventloop;
 use rsm_webapi_core::scripts::javascript_url_allowed;
 use rsm_webapi_host::host::{ConsoleLevel, WindowRef};
 use std::rc::Rc;
+
+/// Una URL `javascript:` por ejecutar: como se pidio, como la ve la politica y el documento en
+/// blanco (su direccion) al que iba.
+pub(crate) struct Due {
+    url: String,
+    parsed: String,
+    expected: usize,
+}
+
+/// Olvida lo pendiente de los marcos que ya no estan en el documento.
+pub(crate) fn forget_disconnected(cx: &Cx) {
+    crate::with(cx, |s| s.javascript_due.retain(|&n, _| cx.doc().is_connected(n)));
+}
 
 /// `src` como URL `javascript:`, si lo es (sin los blancos de alrededor).
 pub(crate) fn url_of(src: &str) -> Option<&str> {
@@ -50,15 +63,53 @@ pub fn frame(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool) -> Res<()> {
     let Some(child) = blank::child(cx, rt, n)? else { return Ok(()) };
     let parsed = rsm_url::Url::parse(&url).map(|u| u.as_str().to_string()).unwrap_or(url.clone());
     let Some(parsed) = trusted_url(cx, rt, parsed)? else { return Ok(()) };
-    let expected = Rc::as_ptr(&child.cx);
-    eventloop::queue_task(&child.cx, Box::new(move |cx, rt| run(cx, rt, expected, &url, &parsed)));
+    let expected = Rc::as_ptr(&child.cx) as usize;
+    crate::with(cx, |s| s.javascript_due.insert(n, Due { url, parsed, expected }));
+    let parent = cx.me.borrow().clone();
+    eventloop::queue_task(
+        &child.cx,
+        Box::new(move |_, rt| match parent.upgrade() {
+            Some(parent) => run_due(&parent, rt, n).map(|_| ()),
+            None => Ok(()),
+        }),
+    );
     Ok(())
 }
 
-fn run(cx: &Cx, rt: &mut Runtime, expected: *const Cx, url: &str, parsed: &str) -> Res<()> {
-    // Sigue siendo la ventana del marco y el marco sigue pidiendo lo mismo.
+/// Antes del `load` del marco `n`: ejecuta lo que tenga por ejecutar, que el aviso no adelanta a
+/// su tarea. Devuelve si el aviso aun debe darse: no, si el corte por tiempo llego a la mitad (la
+/// tarea acaba ahi, como cuando llega en el propio `load`) o si el codigo quito el marco o se llevo
+/// el documento que lo contiene.
+#[doc(hidden)] // para rsm-webapi
+pub fn flush(cx: &Cx, rt: &mut Runtime, n: NodeId) -> bool {
+    match run_due(cx, rt, n) {
+        Ok(false) => true,
+        Ok(true) => !cx.dead.get() && cx.doc().is_connected(n),
+        Err(e) if cx.is_term(e) => {
+            // Quien ejecuta la tarea lo apunta en la consola y levanta la interrupcion.
+            cx.terminated.set(true);
+            false
+        }
+        Err(e) => {
+            // Como lo que falla en su tarea.
+            let _ = rsm_webapi_core::events::report_exception(cx, rt, e);
+            !cx.dead.get() && cx.doc().is_connected(n)
+        }
+    }
+}
+
+/// Ejecuta, en su documento, la URL `javascript:` pendiente del marco `n`; `false` si no la habia.
+fn run_due(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<bool> {
+    let Some(due) = crate::with(cx, |s| s.javascript_due.remove(&n)) else { return Ok(false) };
+    let Some(child) = kid(cx, n).filter(|c| Rc::as_ptr(&c.cx) as usize == due.expected) else { return Ok(false) };
+    in_realm(rt, child.realm, |rt| run(&child.cx, rt, &due.url, &due.parsed))?;
+    Ok(true)
+}
+
+fn run(cx: &Cx, rt: &mut Runtime, url: &str, parsed: &str) -> Res<()> {
+    // El marco sigue pidiendo lo mismo.
     let Some((parent, n)) = up(cx) else { return Ok(()) };
-    if !kid(&parent, n).is_some_and(|c| std::ptr::eq(Rc::as_ptr(&c.cx), expected)) || wanted(&parent, n).as_deref() != Some(url) {
+    if wanted(&parent, n).as_deref() != Some(url) {
         return Ok(());
     }
     // Decide quien contiene al marco, y alli sale el aviso; la del marco solo anade su `sandbox`.

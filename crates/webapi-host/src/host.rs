@@ -714,6 +714,8 @@ pub struct FrameTree {
     pub same_siblings: Vec<(u32, u32)>,
     pub same_children: Vec<(u32, u32)>,
     pub same_grandchildren: Vec<(u32, (u32, u32))>,
+    /// Las claves de los marcos suyos que muestran un documento de fuera del agente.
+    pub elsewhere: Vec<u32>,
     /// Numeros de los marcos que sigue habiendo en la pestana ([`FrameLink::frame`]).
     pub alive: Vec<u32>,
     /// El numero que tendra el proximo marco de la pestana.

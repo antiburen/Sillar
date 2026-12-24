@@ -2037,6 +2037,7 @@ mod tests {
             same_grandchildren: Vec::new(),
             alive: Vec::new(),
             next_frame: 1,
+            elsewhere: Vec::new(),
         };
         let mut tree = empty(PARENT, 1, 0);
         if let ToRenderer::FrameTree { children, same_children, .. } = &mut tree {

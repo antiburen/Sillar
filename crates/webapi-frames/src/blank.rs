@@ -48,11 +48,17 @@ const MAX_BLANK: usize = 32;
 /// Profundidad maxima del arbol de marcos (la misma que aplica el navegador).
 const MAX_DEPTH: u8 = 12;
 
+/// El marco `n` muestra un documento de fuera: escribio desde el, o lo dice el arbol.
+fn gone(cx: &Cx, n: NodeId) -> bool {
+    let page = cx.page.borrow();
+    page.frame.replaced.contains(&n) || page.frame.tree.as_ref().is_some_and(|t| t.elsewhere.contains(&rsm_webapi_core::frames::frame_key(n)))
+}
+
 /// El elemento es un marco conectado que muestra su documento inicial, del mismo origen.
 fn shows_blank(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n).filter(|e| rsm_webapi_core::frames::hosts_frame(e)) else { return false };
-    if !d.is_connected(n) || e.attr("srcdoc").is_some() || cx.page.borrow().frame.replaced.contains(&n) {
+    if !d.is_connected(n) || e.attr("srcdoc").is_some() || gone(cx, n) {
         return false;
     }
     // Aislado sin `allow-same-origin`: su origen es opaco y se ve como de otro origen. Si es
@@ -261,9 +267,24 @@ pub(crate) fn replaced(cx: &Cx, rt: &mut Runtime, n: NodeId) {
     loaded(cx, rt, n, false);
 }
 
+/// Los marcos de esas claves dejaron de mostrar algo del agente, o dejaron de mostrar algo de fuera
+/// (lo dice el arbol del navegador, hayan escrito o terminado de cargar o no): sus ventanas pasan a
+/// ser lo que ahora se ve.
+#[doc(hidden)] // para rsm-webapi
+pub fn moved(cx: &Cx, rt: &mut Runtime, keys: &[u32]) {
+    for &k in keys {
+        let Some(n) = cx.doc().node_at(k as usize) else { continue };
+        if kid(cx, n).is_some() && !shows_blank(cx, n) {
+            close(cx, rt, n);
+        }
+        crate::identity::refresh(cx, rt, n);
+    }
+}
+
 /// Retira las ventanas de marcos que ya no muestran su documento inicial.
 #[doc(hidden)] // para rsm-webapi
 pub fn prune(cx: &Cx, rt: &mut Runtime) {
+    crate::javascript::forget_disconnected(cx);
     for n in kid_nodes(cx) {
         if !shows_blank(cx, n) {
             close(cx, rt, n);

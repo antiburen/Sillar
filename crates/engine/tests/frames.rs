@@ -592,6 +592,57 @@ fn a_blank_frame_obeys_the_inherited_policy() {
     }
 }
 
+/// El `load` de un marco con una URL `javascript:` ve ya su resultado, aunque el aviso del
+/// anfitrion llegue antes de que corra la tarea que la ejecuta.
+#[test]
+fn a_frame_load_sees_the_result_of_its_javascript_url() {
+    let mut t = Test::scripted();
+    open(&mut t, "<!DOCTYPE html><body>");
+    t.js(r#"window.seen = []; const f = document.createElement('iframe'); f.src = 'javascript:"foo"';
+        f.onload = () => seen.push(f.contentDocument.body.textContent); document.body.append(f)"#);
+    let k = t.host.frame_loads.last().expect("pide el marco").0;
+    // Sin ningun `tick` entre pedirlo y darlo por cargado.
+    t.page.frame_loaded(&mut t.host, k);
+    t.settle();
+    assert_eq!(t.js("seen.join('|')"), "foo");
+}
+
+/// Una URL `javascript:` que, al ejecutarse antes del `load`, quita su marco o lo que lo contiene
+/// no deja aviso para un marco que ya no esta, devuelva o no un documento, ni rompe nada.
+#[test]
+fn a_javascript_url_that_removes_its_frame_gets_no_load() {
+    let remove = ["frameElement.remove()", "parent.document.getElementById('caja').remove()", "parent.document.body.innerHTML = ''"];
+    for code in remove.iter().flat_map(|c| [format!("{c}; void 0"), format!("{c}; 'x'")]) {
+        let mut t = Test::scripted();
+        open(&mut t, "<!DOCTYPE html><body><div id=caja></div>");
+        t.js(&format!(
+            r#"window.seen = []; const f = document.createElement('iframe'); f.src = "javascript:{code}";
+            f.onload = () => seen.push('load'); document.getElementById('caja').append(f)"#
+        ));
+        let k = t.host.frame_loads.last().expect("pide el marco").0;
+        t.page.frame_loaded(&mut t.host, k);
+        t.settle();
+        assert_eq!(t.js("[seen.join(), document.getElementsByTagName('iframe').length, 'sigue'].join('|')"), "|0|sigue", "{code}");
+    }
+}
+
+/// Si el plazo corta la URL `javascript:` que se adelanta al `load`, la tarea acaba ahi: no hay
+/// aviso, como cuando el corte llega en el propio aviso, y la pagina sigue.
+#[test]
+fn a_javascript_url_cut_before_load_ends_its_task() {
+    let mut t = Test::scripted();
+    // El plazo cuenta CPU del hilo: un bucle sin fin lo agota en cualquier maquina.
+    t.script.as_mut().unwrap().task_time = Duration::from_millis(300);
+    open(&mut t, "<!DOCTYPE html><body>");
+    t.js(r#"window.seen = []; const f = document.createElement('iframe'); f.src = 'javascript:for(;;){}';
+        f.onload = () => seen.push('load'); document.body.append(f)"#);
+    let k = t.host.frame_loads.last().expect("pide el marco").0;
+    t.page.frame_loaded(&mut t.host, k);
+    t.settle();
+    assert!(t.errors().iter().any(|e| e.starts_with("A script exceeded its time budget")), "{:?}", t.errors());
+    assert_eq!(t.js("[seen.join(), 'sigue'].join('|')"), "|sigue");
+}
+
 /// Lo pedido por un marco que se quita antes de la respuesta no avisa a nadie.
 #[test]
 fn a_removed_blank_frame_hears_nothing() {

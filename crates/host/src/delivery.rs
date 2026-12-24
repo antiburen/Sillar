@@ -723,6 +723,7 @@ mod tests {
             same_grandchildren,
             alive: Vec::new(),
             next_frame: 1,
+            elsewhere: Vec::new(),
         }
     }
 
