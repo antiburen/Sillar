@@ -240,8 +240,7 @@ pub enum NodeKind {
         channels: Vec<u32>,
         params: Vec<WorkletParam>,
     },
-    /// Existe con la forma de Chrome pero da silencio (MediaElementSource, MediaStreamSource,
-    /// MediaStreamDestination).
+    /// Existe con la forma de Chrome pero da silencio (MediaElementSource).
     Silent {
         inputs: u32,
         outputs: u32,

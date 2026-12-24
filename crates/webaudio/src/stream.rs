@@ -29,6 +29,53 @@ pub trait StreamOutput: Send {
 const PRIME: f64 = 0.02;
 /// Tramas guardadas sin sonar como mucho (unas decimas de segundo); lo mas viejo se tira.
 const MAX_QUEUE: usize = 1 << 14;
+// Quien produce tiene su propio reloj, y no va igual que el del audio: la cola se guarda entre dos
+// margenes leyendo un poco mas deprisa o mas despacio. Lo que se mira es lo minimo que ha quedado
+// sin leer en un rato, asi que da igual a rafagas de que tamano llegue.
+/// Con menos de esto (segundos) se lee mas despacio; con mas de [`HIGH`], mas deprisa.
+const LOW: f64 = 0.005;
+const HIGH: f64 = 0.040;
+/// El rato (segundos).
+const WINDOW: f64 = 0.5;
+/// Cuanto se desvia la velocidad como mucho: 0,5 %, menos de 9 centesimas de semitono.
+const DRIFT: f64 = 0.005;
+/// Cuanto cambia de un cuanto al siguiente: sin escalones que se oigan.
+const SLEW: f64 = 0.0001;
+
+/// La velocidad de lectura respecto a la nominal.
+struct Clock {
+    now: f64,
+    wanted: f64,
+    /// Lo menos que ha quedado sin leer en este rato, y las tramas de salida que lleva.
+    lowest: f64,
+    elapsed: usize,
+}
+
+impl Default for Clock {
+    fn default() -> Clock {
+        Clock { now: 1.0, wanted: 1.0, lowest: f64::INFINITY, elapsed: 0 }
+    }
+}
+
+impl Clock {
+    /// Tras un cuanto: `left`, las tramas sin leer; `from` y `rate`, las frecuencias de entrada y de
+    /// salida.
+    fn after(&mut self, left: f64, from: f64, rate: f64) {
+        self.lowest = self.lowest.min(left);
+        self.elapsed += QUANTUM;
+        if self.elapsed as f64 >= rate * WINDOW {
+            self.wanted = if self.lowest > HIGH * from {
+                1.0 + DRIFT
+            } else if self.lowest < LOW * from {
+                1.0 - DRIFT
+            } else {
+                1.0
+            };
+            (self.lowest, self.elapsed) = (f64::INFINITY, 0);
+        }
+        self.now += (self.wanted - self.now).clamp(-SLEW, SLEW);
+    }
+}
 
 pub(crate) struct Source {
     input: Box<dyn StreamInput>,
@@ -38,6 +85,7 @@ pub(crate) struct Source {
     /// Posicion en `queue` de la siguiente trama que sale (con otra frecuencia cae entre dos).
     pos: f64,
     playing: bool,
+    clock: Clock,
     scratch: Vec<f32>,
 }
 
@@ -54,6 +102,7 @@ impl Source {
             // Se lee igual: al volver no suena lo atrasado.
             self.queue.clear();
             (self.pos, self.playing) = (0.0, false);
+            self.clock = Clock::default();
             return;
         }
         self.queue.extend(self.scratch.as_chunks::<2>().0.iter().take(MAX_QUEUE));
@@ -64,14 +113,14 @@ impl Source {
         if from <= 0.0 {
             return;
         }
-        let step = from / rate;
         if !self.playing {
-            let need = (from * PRIME).max(QUANTUM as f64 * step + 1.0);
+            let need = (from * PRIME).max(QUANTUM as f64 * from / rate + 1.0);
             if (self.queue.len() as f64) < need.min(MAX_QUEUE as f64) {
                 return;
             }
             self.playing = true;
         }
+        let step = from / rate * self.clock.now;
         for i in 0..QUANTUM {
             let k = self.pos as usize;
             let Some(&a) = self.queue.get(k) else {
@@ -88,6 +137,11 @@ impl Source {
         let used = (self.pos as usize).min(self.queue.len());
         self.queue.drain(..used);
         self.pos = if self.queue.is_empty() { 0.0 } else { self.pos - used as f64 };
+        if self.playing {
+            self.clock.after(self.queue.len() as f64 - self.pos, from, rate);
+        } else {
+            self.clock = Clock::default();
+        }
     }
 }
 
@@ -109,7 +163,7 @@ impl Sink {
 impl Graph {
     /// El nodo de un `MediaStreamAudioSourceNode`: sin entradas y una salida estereo.
     pub fn create_stream_source(&mut self, input: Box<dyn StreamInput>, audible: Arc<AtomicBool>) -> Option<NodeId> {
-        let source = Source { input, audible, queue: VecDeque::new(), pos: 0.0, playing: false, scratch: Vec::new() };
+        let source = Source { input, audible, queue: VecDeque::new(), pos: 0.0, playing: false, clock: Clock::default(), scratch: Vec::new() };
         let config = ChannelConfig { count: 2, mode: CountMode::Max, interpretation: Interpretation::Speakers };
         self.add(Node::new(State::StreamSource(Box::new(source)), 0, 1, Vec::new(), config))
     }
@@ -208,6 +262,102 @@ mod tests {
         // Cada cuanto se queda con lo ultimo: lo que suena va como mucho `MAX_QUEUE` por detras.
         let last = left[left.len() - 1];
         assert!(last > (3 * MAX_QUEUE) as f32, "{last}");
+    }
+
+    /// Un productor con su propio reloj: entrega de `burst` en `burst` tramas lo que le toca a `skew`
+    /// veces el ritmo del audio. `signal` da la trama `n`.
+    struct Skewed {
+        skew: f64,
+        burst: usize,
+        owed: f64,
+        next: usize,
+        signal: fn(usize) -> f32,
+    }
+
+    impl StreamInput for Skewed {
+        fn rate(&self) -> u32 {
+            48_000
+        }
+        fn read(&mut self, out: &mut Vec<f32>, _: usize) -> usize {
+            self.owed += QUANTUM as f64 * self.skew;
+            let n = (self.owed / self.burst as f64) as usize * self.burst;
+            self.owed -= n as f64;
+            for i in self.next..self.next + n {
+                out.extend_from_slice(&[(self.signal)(i), (self.signal)(i)]);
+            }
+            self.next += n;
+            n
+        }
+    }
+
+    fn skewed(skew: f64, burst: usize, signal: fn(usize) -> f32, seconds: usize) -> Vec<f32> {
+        let mut g = Graph::new(48_000.0, 2);
+        let input = Skewed { skew, burst, owed: 0.0, next: 0, signal };
+        let source = g.create_stream_source(Box::new(input), Arc::new(AtomicBool::new(true))).unwrap();
+        assert!(g.connect(source, 0, Graph::DESTINATION, 0));
+        let [left, _] = render(&mut g, seconds * 48_000 / QUANTUM);
+        left
+    }
+
+    #[test]
+    fn a_producer_with_another_clock_neither_piles_up_nor_leaves_gaps() {
+        // Muy por encima de lo que se separan dos relojes de verdad (unas 100 ppm).
+        for (skew, burst) in [(1.002, 480), (0.998, 480), (1.0001, 960), (0.9999, 960), (1.0, 960)] {
+            // La trama `n` vale `n + 1`: se sabe de cuando es lo que suena.
+            let left = skewed(skew, burst, |n| (n + 1) as f32, 60);
+            let start = left.iter().position(|&x| x != 0.0).unwrap();
+            // Tras acomodarse no vuelve a haber huecos.
+            let settled = start + 3 * 48_000;
+            assert!(left[settled..].iter().all(|&x| x != 0.0), "{skew} {burst}");
+            // Ni se va quedando atras: lo que suena al final entro hace menos de 80 ms.
+            let produced = (left.len() as f64 * skew) as f32;
+            let late = (produced - left[left.len() - 1]) / 48.0;
+            assert!((0.0..80.0).contains(&late), "{skew} {burst}: {late} ms");
+        }
+    }
+
+    /// Nivel en dB, respecto al mayor, de lo que hay a mas de 40 Hz del tono de 1 kHz.
+    fn away_from_the_tone(samples: &[f32]) -> (f64, f64) {
+        const N: usize = 1 << 13;
+        let fft = crate::fft::Fft::new(N);
+        let (mut peak_hz, mut worst) = (0.0, f64::NEG_INFINITY);
+        for block in samples.as_chunks::<N>().0 {
+            // Ventana de Blackman-Harris: sus lobulos quedan por debajo de -90 dB.
+            let mut re: Vec<f64> = block
+                .iter()
+                .enumerate()
+                .map(|(i, &x)| {
+                    let t = std::f64::consts::TAU * i as f64 / N as f64;
+                    f64::from(x) * (0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos())
+                })
+                .collect();
+            let mut im = vec![0.0; N];
+            fft.forward(&mut re, &mut im);
+            let power: Vec<f64> = (0..N / 2).map(|k| re[k] * re[k] + im[k] * im[k]).collect();
+            let top = (0..N / 2).max_by(|&a, &b| power[a].total_cmp(&power[b])).unwrap();
+            let hz = top as f64 * 48_000.0 / N as f64;
+            if (hz - 1000.0_f64).abs() > (peak_hz - 1000.0_f64).abs() || peak_hz == 0.0 {
+                peak_hz = hz;
+            }
+            for (k, &p) in power.iter().enumerate() {
+                if (k as f64 * 48_000.0 / N as f64 - 1000.0).abs() > 40.0 {
+                    worst = worst.max(10.0 * (p / power[top]).log10());
+                }
+            }
+        }
+        (peak_hz, worst)
+    }
+
+    #[test]
+    fn a_tone_stays_clean_while_the_speed_is_corrected() {
+        let tone = |n: usize| (std::f64::consts::TAU * 1000.0 * n as f64 / 48_000.0).sin() as f32;
+        for skew in [1.002, 0.998] {
+            let left = skewed(skew, 480, tone, 40);
+            // Desde que ya suena seguido: entran los cambios de velocidad.
+            let (hz, worst) = away_from_the_tone(&left[3 * 48_000..]);
+            assert!((hz - 1000.0).abs() < 8.0, "{skew}: {hz} Hz");
+            assert!(worst < -60.0, "{skew}: {worst} dB");
+        }
     }
 
     /// Guarda lo escrito.
