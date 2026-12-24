@@ -158,9 +158,9 @@ No soportado o pendiente:
 - Formularios: `pattern`, selectores de archivo y color, `datalist`; texto de los campos sin bidi. Las fechas y horas se
   escriben por partes con el formato del primer idioma del usuario (los meses y «semana», solo en español e inglés).
   Su selector (calendario, rejilla de meses y columnas de hora) lo dibuja el motor dentro de la página: no se abre si no
-  cabe entero en la ventana o el marco, no tiene botones de «hoy» y «borrar», ni lista de meses y años en la cabecera,
-  ni nodos de accesibilidad, y `showPicker()` no lo abre en un marco en blanco (`about:blank`). El de `<select>` es
-  siempre claro: no sigue `color-scheme`.
+  cabe entero en la ventana o el marco, la lista de meses de la cabecera enseña un año cada vez (no hay lista de años),
+  no tiene nodos de accesibilidad y `showPicker()` no lo abre en un marco en blanco (`about:blank`). El de `<select>`
+  es siempre claro: no sigue `color-scheme`.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento

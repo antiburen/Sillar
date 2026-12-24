@@ -6,8 +6,10 @@
 //! buscar el siguiente valor admitido es una cuenta, con `step` enorme o sin ninguno que valga.
 
 mod layout;
+mod nav;
 
 pub use layout::{Act, Item, Shown};
+pub use nav::{End, Outcome, Press, State, Stop};
 use rsm_formvalue::{Kind, Limits, MAX_YEAR, MomentType, Part, Style, days_from_civil, days_in_month};
 
 const DAY: f64 = 86_400_000.0;
@@ -40,6 +42,8 @@ pub struct Cell {
     pub today: bool,
     /// Dia de otro mes que el que se ve.
     pub outside: bool,
+    /// Es donde estan las flechas: el valor, o hoy.
+    pub cursor: bool,
 }
 
 /// Un campo de fecha u hora con su selector abierto, tal como esta ahora.
@@ -163,7 +167,7 @@ impl Model {
         let day = (self.now / DAY).floor();
         match self.ty {
             MomentType::Date => day * DAY,
-            MomentType::Week => (day - (day + 3.0).rem_euclid(7.0)) * DAY,
+            MomentType::Week => monday(day * DAY),
             MomentType::Month => {
                 let (y, m, _) = rsm_formvalue::civil_from_days(day as i64);
                 ((y - 1970) * 12 + i64::from(m) - 1) as f64
@@ -218,8 +222,7 @@ impl Model {
                     _ => self.go_days(x, m),
                 };
                 // El lunes de la semana en la que cae el destino.
-                let day = (to / DAY).floor();
-                ((day - (day + 3.0).rem_euclid(7.0)) * DAY, to > x)
+                (monday(to), to > x)
             }
             _ => {
                 let to = match m {
@@ -246,20 +249,23 @@ impl Model {
     /// Re Pag y Av Pag cambian de mes, e Inicio y Fin van a sus extremos.
     fn go_days(&self, x: f64, m: Move) -> f64 {
         let day = (x / DAY).floor() as i64;
-        let (y, mo, d) = rsm_formvalue::civil_from_days(day);
         let rest = x - day as f64 * DAY;
-        let at = |month: i64, d: u32| {
-            let (y, mo) = (1970 + month.div_euclid(12), month.rem_euclid(12) as u32 + 1);
-            days_from_civil(y, mo, d.min(days_in_month(y.max(0) as u32, mo))) as f64 * DAY + rest
-        };
-        let month = (y - 1970) * 12 + i64::from(mo) - 1;
+        let month = month_of(day);
         match m {
-            Move::PageUp => at(month - 1, d),
-            Move::PageDown => at(month + 1, d),
-            Move::Home => at(month, 1),
-            Move::End => at(month, 31),
+            Move::PageUp => self.same_day(x, month - 1),
+            Move::PageDown => self.same_day(x, month + 1),
+            Move::Home => month_start(month) + rest,
+            Move::End => month_start(month + 1) - DAY + rest,
             _ => x,
         }
+    }
+
+    /// El dia del mes y la hora de `x` en el mes `month`, o su ultimo dia si no llega.
+    fn same_day(&self, x: f64, month: i64) -> f64 {
+        let day = (x / DAY).floor() as i64;
+        let (_, _, d) = rsm_formvalue::civil_from_days(day);
+        let (y, mo) = (1970 + month.div_euclid(12), month.rem_euclid(12) as u32 + 1);
+        days_from_civil(y, mo, d.min(days_in_month(y.max(0) as u32, mo))) as f64 * DAY + (x - day as f64 * DAY)
     }
 
     fn go_month_grid(&self, x: f64, m: Move) -> f64 {
@@ -326,7 +332,7 @@ impl Model {
                     Part::Hour if self.style.twelve => format!("{:02}", if j == 0 { 12 } else { j }),
                     _ => format!("{j:02}"),
                 };
-                Cell { text, value: self.bucket(part, at), selected: j == now, today: false, outside: false }
+                Cell { text, value: self.bucket(part, at), selected: j == now, today: false, outside: false, cursor: j == now }
             })
             .collect()
     }
@@ -365,6 +371,7 @@ impl Model {
         let start = first - (first + 3 - self.first_weekday()).rem_euclid(7);
         let (today, selected) = ((self.now / DAY).floor() as i64, self.value.map(|v| (v / DAY).floor() as i64));
         let (lo, hi) = (days_from_civil(1, 1, 1), days_from_civil(i64::from(MAX_YEAR), 9, 13));
+        let cursor = (self.cursor() / DAY).floor() as i64;
         (0..6)
             .map(|row| {
                 let monday = start + row * 7;
@@ -388,6 +395,7 @@ impl Model {
                         selected: selected.is_some_and(|s| s == day || in_week(s)),
                         today: today == day,
                         outside: (cy, cm) != (y, m),
+                        cursor: cursor == day || in_week(cursor),
                     }
                 });
                 (week, cells)
@@ -407,6 +415,7 @@ impl Model {
                 selected: self.value == Some(x),
                 today: self.ty == MomentType::Month && x == self.today(),
                 outside: false,
+                cursor: self.ty == MomentType::Month && x == self.cursor(),
             }
         })
     }
@@ -415,6 +424,17 @@ impl Model {
 fn month_of(day: i64) -> i64 {
     let (y, m, _) = rsm_formvalue::civil_from_days(day);
     (y - 1970) * 12 + i64::from(m) - 1
+}
+
+/// El primer instante del mes `month`, contado desde enero de 1970.
+fn month_start(month: i64) -> f64 {
+    days_from_civil(1970 + month.div_euclid(12), month.rem_euclid(12) as u32 + 1, 1) as f64 * DAY
+}
+
+/// El lunes a medianoche de la semana de `x`.
+fn monday(x: f64) -> f64 {
+    let day = (x / DAY).floor();
+    (day - (day + 3.0).rem_euclid(7.0)) * DAY
 }
 
 #[cfg(test)]

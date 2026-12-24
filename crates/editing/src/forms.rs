@@ -515,14 +515,17 @@ impl Forms {
     /// El selector de fecha u hora puso un valor: las partes se vuelven a sacar de el. `true`
     /// si cambio.
     pub fn pick_moment(&mut self, doc: &Document, n: NodeId, value: &str) -> bool {
-        let Some(c) = self.controls.get_mut(&n).filter(|c| matches!(c.kind, Kind::Moment(_)) && c.edit.text() != value) else {
+        let Some(c) = self.controls.get_mut(&n).filter(|c| matches!(c.kind, Kind::Moment(_))) else { return false };
+        // Al borrar se va tambien lo escrito a medias, aunque no hubiera valor.
+        let changed = c.edit.text() != value;
+        if !changed && !value.is_empty() {
             return false;
-        };
+        }
         c.edit.set(value.to_string());
         c.moment.empty();
         self.revision += 1;
         self.validate(doc, n);
-        true
+        changed
     }
 
     // --- Casillas y botones de opcion ---

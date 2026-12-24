@@ -14,7 +14,7 @@ use rsm_css::{ComputedStyle, PropertyValue};
 use rsm_dom::{Document, NodeId};
 use rsm_editing::forms::{self, Kind};
 use rsm_editing::moment::{self, MomentType};
-use rsm_editing::picker::{Act, Model, Move, Shown};
+use rsm_editing::picker::{End, Model, Move, Outcome, Press, Shown, State};
 use rsm_gfx::{BorderSide, BorderStyle, Color, Point, Radii};
 
 /// El selector abierto en un campo de fecha u hora.
@@ -25,10 +25,8 @@ pub(crate) struct Open {
     /// El valor al abrirlo, que Escape devuelve, y el del ultimo `change`.
     original: String,
     changed: String,
-    /// Mes que se ve si se paso de pagina sin cambiar el valor.
-    month: Option<i64>,
-    /// Parte en la que esta el teclado: la rejilla o una columna.
-    section: usize,
+    /// Donde esta el teclado y que se ve.
+    state: State,
     /// Rueda acumulada: una muesca pasa una pagina.
     wheel: f32,
 }
@@ -67,7 +65,7 @@ fn shown(v: &View, doc: &Document, popup: &Popup) -> Option<Shown> {
     let model = model(v, doc, popup)?;
     let rect = model.place(v.layout.bounding_client_rect(popup.node)?, v.env.css_size())?;
     let open = popup.picker.as_ref()?;
-    Some(model.show(rect, open.month, open.section))
+    Some(model.show(rect, &open.state))
 }
 
 pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
@@ -112,10 +110,9 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
         let x = item.rect.x + ((item.rect.w - measure(&shaper, &st, &item.text)) / 2.0).floor();
         label(p, &st, &item.text, x, item.rect.y + ((item.rect.h - a - d) / 2.0).floor() + a, color);
     }
-    if let Some(section) = shown.section {
-        let at = p.snap(section);
-        p.rec.border(at, Radii::uniform(3.0 * p.s), line(p, edge));
-    }
+    // El anillo del teclado, del color del texto: se ve tambien sobre la casilla elegida.
+    let at = p.snap(shown.focus).inflate(p.s, p.s);
+    p.rec.border(at, Radii::uniform(4.0 * p.s), [BorderSide { width: p.line(2.0), color: ink, style: BorderStyle::Solid }; 4]);
 }
 
 impl Doc {
@@ -128,7 +125,7 @@ impl Doc {
         self.flush();
         let Some(Kind::Moment(ty)) = self.kind(n) else { return };
         let value = self.view.shared.forms.borrow().get(n).map_or_else(String::new, |c| c.edit.text().to_string());
-        let open = Open { ty, focus: self.view.ui.focus, original: value.clone(), changed: value, month: None, section: 0, wheel: 0.0 };
+        let open = Open { ty, focus: self.view.ui.focus, original: value.clone(), changed: value, state: State::default(), wheel: 0.0 };
         let popup = Popup { node: n, hover: None, top: 0, picker: Some(open) };
         if shown(&self.view, self.dom.doc(), &popup).is_some() {
             self.view.popup = Some(popup);
@@ -177,89 +174,58 @@ impl Doc {
         }
     }
 
-    /// Una tecla con el selector abierto: ninguna llega a la pagina.
+    /// Hace en el campo `n` lo que pide el selector tras una tecla, un clic o la rueda.
+    fn picker_apply(&mut self, n: NodeId, out: Outcome) {
+        self.view.canvas.stale = true;
+        if let Some(value) = out.set {
+            self.picker_set(n, &value);
+        }
+        // Lo que se hizo al oir `input` puede haberlo cerrado ya.
+        let original = match self.view.popup.as_mut().filter(|p| p.node == n).and_then(|p| p.picker.as_mut()) {
+            Some(open) if out.end == Some(End::Restore) => {
+                open.changed.clone_from(&open.original);
+                std::mem::take(&mut open.original)
+            }
+            Some(_) if out.end == Some(End::Commit) => return self.close_popup(true),
+            _ => return,
+        };
+        self.picker_set(n, &original);
+        self.close_popup(false);
+    }
+
+    /// Una tecla con el selector abierto: ninguna llega a la pagina ni mueve su foco.
     pub(crate) fn picker_key(&mut self, key: Key, mods: Modifiers) {
         let Some((n, model, open)) = self.picker() else { return self.close_popup(false) };
         if mods.ctrl || mods.alt || mods.meta {
             return;
         }
-        let grid = usize::from(model.has_grid());
-        let column = open.section >= grid;
-        let m = match key {
-            Key::Escape => {
-                let original = std::mem::take(&mut open.original);
-                open.changed.clone_from(&original);
-                self.picker_set(n, &original);
-                return self.close_popup(false);
-            }
-            Key::Enter | Key::Space => return self.close_popup(true),
-            Key::Tab => {
-                // En fecha y hora recorre la rejilla y las columnas antes de salir.
-                let next = if mods.shift { open.section.checked_sub(1) } else { Some(open.section + 1) };
-                match next.filter(|s| model.ty == MomentType::DateTime && *s < model.sections()) {
-                    Some(s) => open.section = s,
-                    None => return self.close_popup(true),
-                }
-                self.view.canvas.stale = true;
-                return;
-            }
-            Key::Left if column => {
-                open.section = open.section.saturating_sub(1).max(grid);
-                self.view.canvas.stale = true;
-                return;
-            }
-            Key::Right if column => {
-                open.section = (open.section + 1).min(model.sections() - 1);
-                self.view.canvas.stale = true;
-                return;
-            }
-            Key::Left => Move::Left,
-            Key::Right => Move::Right,
-            Key::Up => Move::Up,
-            Key::Down => Move::Down,
-            Key::PageUp => Move::PageUp,
-            Key::PageDown => Move::PageDown,
-            Key::Home => Move::Home,
-            Key::End => Move::End,
+        let press = match key {
+            Key::Escape => Press::Escape,
+            Key::Enter => Press::Enter,
+            Key::Space => Press::Space,
+            Key::Tab => Press::Tab { back: mods.shift },
+            Key::Left => Press::Move(Move::Left),
+            Key::Right => Press::Move(Move::Right),
+            Key::Up => Press::Move(Move::Up),
+            Key::Down => Press::Move(Move::Down),
+            Key::PageUp => Press::Move(Move::PageUp),
+            Key::PageDown => Press::Move(Move::PageDown),
+            Key::Home => Press::Move(Move::Home),
+            Key::End => Press::Move(Move::End),
             _ => return,
         };
-        open.month = None;
-        let section = open.section;
-        self.view.canvas.stale = true;
-        if let Some(value) = model.go(section, m).and_then(|x| model.string(x)) {
-            self.picker_set(n, &value);
-        }
+        let out = model.press(&mut open.state, press);
+        self.picker_apply(n, out);
     }
 
     /// Un boton del raton con el selector abierto: fuera de el, lo cierra.
     pub(crate) fn picker_press(&mut self, x: f32, y: f32, left: bool) {
         let shown = self.view.popup.as_ref().and_then(|p| shown(&self.view, self.dom.doc(), p));
         let Some(shown) = shown.filter(|s| s.rect.contains(x, y)) else { return self.close_popup(true) };
-        let act = shown.at(x, y).map(|(_, act)| act).filter(|_| left);
+        let Some((_, act)) = shown.at(x, y).filter(|_| left) else { return };
         let Some((n, model, open)) = self.picker() else { return };
-        let value = match act {
-            Some(Act::Page(by)) => {
-                open.month = Some(open.month.unwrap_or_else(|| model.month()) + by);
-                None
-            }
-            Some(Act::Pick(v)) => {
-                (open.month, open.section) = (None, 0);
-                Some(v)
-            }
-            Some(Act::Time(section, v)) => {
-                open.section = section;
-                Some(v)
-            }
-            None => None,
-        };
-        self.view.canvas.stale = true;
-        if let Some(value) = value.and_then(|v| model.string(v)) {
-            self.picker_set(n, &value);
-            // Con la fecha elegida no queda nada que hacer en el calendario.
-            if matches!(act, Some(Act::Pick(_))) && model.ty != MomentType::DateTime {
-                self.close_popup(true);
-            }
-        }
+        let out = model.act(&mut open.state, act);
+        self.picker_apply(n, out);
     }
 
     /// La rueda: sobre la rejilla pasa de pagina y sobre una columna la mueve. Fuera no hace nada.
@@ -275,16 +241,8 @@ impl Doc {
         }
         let down = open.wheel < 0.0;
         open.wheel = 0.0;
-        if let Some(section) = column {
-            open.section = section;
-            if let Some(value) = model.go(section, if down { Move::Down } else { Move::Up }).and_then(|x| model.string(x)) {
-                self.picker_set(n, &value);
-            }
-        } else if model.has_grid() {
-            let (lo, hi) = Model::month_bounds();
-            let by = if model.ty == MomentType::Month { 12 } else { 1 } * if down { 1 } else { -1 };
-            open.month = Some((open.month.unwrap_or_else(|| model.month()) + by).clamp(lo, hi));
-        }
+        let out = model.wheel(&mut open.state, column, down);
+        self.picker_apply(n, out);
     }
 
     /// El raton se movio sobre el selector: `false` si no esta sobre el.

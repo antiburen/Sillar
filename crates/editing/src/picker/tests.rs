@@ -165,9 +165,133 @@ fn it_is_placed_inside_the_viewport() {
         for language in ["es", "en-US"] {
             let m = model(ty, language, value, [None; 3]);
             let (w, h) = m.size();
-            let shown = m.show(Rect::new(0.0, 0.0, w, h), None, 0);
+            let shown = m.show(Rect::new(0.0, 0.0, w, h), &State::default());
             let inside = |r: &Rect| r.x >= 0.0 && r.y >= 0.0 && r.right() <= w && r.bottom() <= h;
-            assert!(shown.items.iter().all(|i| inside(&i.rect)) && shown.section.iter().all(inside), "{ty:?} {language}");
+            assert!(shown.items.iter().all(|i| inside(&i.rect)) && inside(&shown.focus), "{ty:?} {language}");
         }
     }
+}
+
+/// Los sitios por los que pasa el tabulador desde el primero hasta volver a el.
+fn round(m: &Model, back: bool) -> Vec<Stop> {
+    let mut st = State::default();
+    let mut out = Vec::new();
+    loop {
+        m.press(&mut st, Press::Tab { back });
+        out.push(st.stop);
+        if out.len() > 12 || st.stop == m.stop(&State::default()) {
+            return out;
+        }
+    }
+}
+
+#[test]
+fn tab_goes_round_as_in_chrome() {
+    use Stop::{Clear, Column, Grid, Next, Prev, Title, Today};
+    let day = date("2024-03-15");
+    assert_eq!(round(&day, false), [Clear, Today, Title, Prev, Next, Grid]);
+    assert_eq!(round(&day, true), [Next, Prev, Title, Today, Clear, Grid]);
+    let week = model(MomentType::Week, "es", "2024-W11", [None; 3]);
+    assert_eq!(round(&week, false), [Clear, Today, Title, Prev, Next, Grid]);
+    let month = model(MomentType::Month, "es", "2024-03", [None; 3]);
+    assert_eq!(round(&month, false), [Clear, Today, Prev, Next, Grid]);
+    let time = model(MomentType::Time, "es", "10:00", [None; 3]);
+    assert_eq!(round(&time, false), [Column(1), Column(0)]);
+    let both = model(MomentType::DateTime, "es", "2024-03-15T10:00", [None; 3]);
+    assert_eq!(round(&both, false), [Clear, Today, Column(0), Column(1), Title, Prev, Next, Grid]);
+    // Lo desactivado se salta: hoy pasa de `max` y antes de marzo no hay nada.
+    let tight = model(MomentType::Date, "es", "2024-03-15", [Some("2024-03-10"), Some("2024-04-30"), None]);
+    assert_eq!(round(&tight, false), [Clear, Title, Next, Grid]);
+}
+
+#[test]
+fn today_only_when_today_is_allowed() {
+    // Hoy es jueves 24 de diciembre de 2026.
+    for (attrs, on) in [
+        ([None, None, None], true),
+        ([Some("2026-12-25"), None, None], false),
+        ([None, Some("2026-12-23"), None], false),
+        ([Some("2026-12-24"), Some("2026-12-24"), None], true),
+        ([Some("2026-12-01"), None, Some("7")], false),
+        ([Some("2026-12-03"), None, Some("7")], true),
+    ] {
+        let m = model(MomentType::Date, "es", "2026-12-10", attrs);
+        let mut st = State::default();
+        let out = m.act(&mut st, Act::Today);
+        assert_eq!(out.set.as_deref(), on.then_some("2026-12-24"), "{attrs:?}");
+        assert_eq!(out.end, on.then_some(End::Commit), "{attrs:?}");
+        let (w, h) = m.size();
+        let shown = m.show(rsm_layout::Rect::new(0.0, 0.0, w, h), &st);
+        let button = shown.items.iter().find(|i| i.text == "Hoy").unwrap();
+        assert_eq!((button.act.is_some(), button.muted), (on, !on), "{attrs:?}");
+    }
+    // En fecha y hora se queda la hora, y el selector sigue abierto.
+    let m = model(MomentType::DateTime, "es", "2024-03-15T10:00", [None; 3]);
+    let out = m.act(&mut State::default(), Act::Today);
+    assert_eq!((out.set.as_deref(), out.end), (Some("2026-12-24T10:00"), None));
+}
+
+#[test]
+fn the_buttons_of_the_header_move_the_value_by_a_month() {
+    let turn = |mut m: Model, by: i64| {
+        let mut st = State::default();
+        let out = m.act(&mut st, Act::Page(by));
+        m.value = out.set.as_deref().and_then(|v| rsm_formvalue::number(Kind::Moment(m.ty), v)).or(m.value);
+        (out.set.unwrap_or_default(), m.title(m.shown_month(&st)))
+    };
+    assert_eq!(turn(date("2024-03-16"), -1), ("2024-02-16".into(), "febrero de 2024".into()));
+    assert_eq!(turn(date("2024-01-31"), 1), ("2024-02-29".into(), "febrero de 2024".into()));
+    assert_eq!(turn(date(""), -1).0, "2026-11-24");
+    let week = model(MomentType::Week, "es", "2024-W12", [None; 3]);
+    assert_eq!((turn(week, -1).0, turn(week, 1).0), ("2024-W08".into(), "2024-W16".into()));
+    // Sin salirse de `min`; y una rejilla de meses solo pasa de año.
+    let m = model(MomentType::Date, "es", "2024-03-15", [Some("2024-02-20"), None, None]);
+    assert_eq!(turn(m, -1).0, "2024-02-20");
+    let month = model(MomentType::Month, "es", "2024-03", [None; 3]);
+    assert_eq!(turn(month, -12), (String::new(), "2023".into()));
+}
+
+#[test]
+fn the_list_of_months_shows_one_year() {
+    use Move::*;
+    let m = date("2024-03-15");
+    let mut st = State { stop: Stop::Title, ..State::default() };
+    assert_eq!(m.press(&mut st, Press::Enter), Outcome::default());
+    let (w, h) = m.size();
+    let rect = rsm_layout::Rect::new(0.0, 0.0, w, h);
+    let shown = m.show(rect, &st);
+    // El año, las dos flechas y sus doce meses, haya los que haya.
+    assert_eq!(shown.items.len(), 15);
+    assert_eq!(shown.items[0].text, "2024");
+    assert_eq!(shown.items.iter().filter(|i| i.selected).map(|i| i.text.as_str()).collect::<Vec<_>>(), ["mar"]);
+    // Las flechas recorren la lista sin tocar el valor, e Intro elige.
+    for k in [Down, Right, PageDown] {
+        assert_eq!(m.press(&mut st, Press::Move(k)), Outcome::default());
+    }
+    assert_eq!(m.show(rect, &st).items[0].text, "2025");
+    assert_eq!(m.press(&mut st, Press::Enter).set.as_deref(), Some("2025-08-15"));
+    assert_eq!((st.list, st.stop), (None, Stop::Grid));
+    // Escape y Espacio la cierran sin elegir.
+    for (close, stop) in [(Press::Escape, Stop::Grid), (Press::Space, Stop::Title)] {
+        m.act(&mut st, Act::Title);
+        assert_eq!(m.press(&mut st, close), Outcome::default());
+        assert_eq!((st.list, st.stop), (None, stop));
+    }
+    // En los extremos no se sale, y los meses que no admiten nada quedan apagados.
+    let last = date("275760-09-13");
+    let mut st = State::default();
+    last.act(&mut st, Act::Title);
+    last.press(&mut st, Press::Move(PageDown));
+    assert_eq!(st.list, Some(Model::month_bounds().1));
+    assert_eq!(last.show(rect, &st).items.iter().filter(|i| i.act.is_some()).count(), 1 + 1 + 9);
+}
+
+#[test]
+fn space_leaves_the_grid_alone_and_clear_empties() {
+    let m = date("2024-03-15");
+    let mut st = State::default();
+    assert_eq!(m.press(&mut st, Press::Space), Outcome::default());
+    assert_eq!(m.press(&mut st, Press::Enter), Outcome { set: None, end: Some(End::Commit) });
+    m.press(&mut st, Press::Tab { back: false });
+    assert_eq!(m.press(&mut st, Press::Space), Outcome { set: Some(String::new()), end: Some(End::Commit) });
 }

@@ -583,12 +583,11 @@ fn date_picker_with_the_keyboard() {
     t.key(Key::Enter).key(Key::Right);
     assert_eq!(t.js("d.value"), "2024-04-23");
     heard(&mut t);
-    // El tabulador lo cierra con lo elegido, sin mover el foco.
+    // Espacio sobre el calendario no hace nada: sigue abierto.
     t.key(Key::Space);
     heard(&mut t);
-    t.key(Key::Down).key(Key::Tab);
-    assert_eq!(heard(&mut t), ("input 2024-04-30,change 2024-04-30".into(), String::new()));
-    assert_eq!(t.js("document.activeElement.id"), "d");
+    t.key(Key::Down).key(Key::Space).key(Key::Right).key(Key::Enter);
+    assert_eq!(heard(&mut t), ("input 2024-04-30,input 2024-05-01,change 2024-05-01".into(), String::new()));
 
     // La hora: izquierda y derecha cambian de columna, arriba y abajo de numero.
     t.js("h.focus(); 0");
@@ -620,12 +619,12 @@ fn the_page_sees_nothing_of_the_picker() {
     assert_eq!(heard(&mut t), ("input 2024-04-22,change 2024-04-22".into(), String::new()));
     assert!(t.paint().items.len() < closed + 10, "elegir un dia lo cierra");
 
-    // Las flechas de la cabecera.
+    // Las flechas de la cabecera: como en Chrome, pasar de mes lleva el valor consigo.
     t.click(icon.0, icon.1);
     heard(&mut t);
     let head = (r[1] + r[3]) as i32 + 8 + 14;
     t.click(r[0] as i32 + 8 + 7 * 30 - 14, head);
-    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    assert_eq!(heard(&mut t), ("input 2024-05-22".into(), String::new()));
     let (x, y) = day_cell(&mut t, 0, 2);
     t.click(x, y);
     assert_eq!(heard(&mut t).0, "input 2024-05-01,change 2024-05-01");
@@ -720,8 +719,8 @@ fn the_picker_stays_inside_the_viewport() {
     t.key(Key::Tab).key(Key::Space);
     assert!(t.paint().items.len() > closed + 30);
     let r = t.rect("d");
-    // Encima del campo y pegado al borde derecho: 226 x 220.
-    let (x, y) = (800 - 226 + 8 + 15, r[1] as i32 - 220 + 8 + 28 + 20 + 13);
+    // Encima del campo y pegado al borde derecho: 226 x 250.
+    let (x, y) = (800 - 226 + 8 + 15, r[1] as i32 - 250 + 8 + 28 + 20 + 13);
     t.click(x, y);
     assert_eq!(t.value("d"), "2024-02-26");
 }
@@ -758,4 +757,95 @@ fn ranges_need_a_readable_limit_and_scripts_leave_fields() {
     t.js("z.focus(); 0");
     t.settle();
     assert_eq!(t.js("d.value"), "2024-03-01");
+}
+
+/// El tabulador recorre lo del selector sin cerrarlo y sin mover el foco de la pagina, que no
+/// recibe nada; la flecha de la cabecera y «Today» se activan con Espacio o Intro.
+#[test]
+fn tab_stays_inside_the_picker() {
+    let mut t = picking();
+    t.js("window.moved = []; for (const e of ['focus', 'blur', 'focusin', 'focusout']) addEventListener(e, () => moved.push(e), true); d.focus(); moved.length = 0; 0");
+    t.key(Key::Space);
+    heard(&mut t);
+    let back = Modifiers { shift: true, ..Modifiers::default() };
+    let before = t.paint().items.len();
+    // Borrar, Today, el titulo, las dos flechas y otra vez el calendario.
+    for _ in 0..6 {
+        t.key(Key::Tab);
+        assert_eq!(t.paint().items.len(), before, "sigue abierto");
+    }
+    for _ in 0..6 {
+        t.key_with(Key::Tab, back);
+    }
+    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    assert_eq!(t.js("[document.activeElement.id, moved.join()].join()"), "d,");
+    // La flecha del mes anterior, con Mayus+Tab: un mes atras, y sigue ahi.
+    t.key_with(Key::Tab, back).key_with(Key::Tab, back).key(Key::Space).key(Key::Enter);
+    assert_eq!(heard(&mut t), ("input 2024-02-15,input 2024-01-15".into(), String::new()));
+    // Escape devuelve el valor de antes.
+    t.key(Key::Escape);
+    assert_eq!(heard(&mut t), ("input 2024-03-15".into(), String::new()));
+    // Today: el dia de hoy, `input` y `change`, y se cierra.
+    let today = t.js("new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)");
+    t.key(Key::Space).key(Key::Tab).key(Key::Tab).key(Key::Enter);
+    assert_eq!(heard(&mut t).0, format!("input {today},change {today}"));
+    t.key(Key::Right);
+    assert_eq!(heard(&mut t).1, "keydown,keyup");
+}
+
+/// «Clear» vacia tambien un campo `required`, que deja de valer y no deja enviar el formulario.
+#[test]
+fn clear_empties_a_required_field() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><form id=f><input type=date id=d value=2024-03-15 required></form>");
+    t.js("window.log = []; for (const e of ['input', 'change', 'invalid']) d.addEventListener(e, () => log.push(e + ' ' + d.value));
+          f.addEventListener('submit', e => { log.push('submit'); e.preventDefault(); }); d.focus(); 0");
+    t.key(Key::Space).key(Key::Tab).key(Key::Space);
+    assert_eq!(t.js("log.join()"), "input ,change ");
+    assert_eq!(t.js("[d.value, d.validity.valueMissing, d.matches(':invalid'), d.matches(':valid')].join()"), ",true,true,false");
+    assert_eq!(t.js("log.length = 0; f.requestSubmit(); log.join()"), "invalid ");
+}
+
+/// Con el raton: el titulo abre los doce meses de un año, se elige uno y vuelve el calendario;
+/// «Clear» vacia el campo.
+#[test]
+fn the_month_list_and_the_buttons_with_the_mouse() {
+    let mut t = picking();
+    let r = t.rect("d");
+    let icon = ((r[0] + r[2]) as i32 - 8, (r[1] + r[3] / 2.0) as i32);
+    let top = (r[1] + r[3]) as i32 + 8;
+    t.click(icon.0, icon.1);
+    heard(&mut t);
+    let open = t.paint().items.len();
+    t.click(r[0] as i32 + 40, top + 14);
+    assert!(t.paint().items.len() + 20 < open, "doce meses, no las seis semanas");
+    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    // Julio: tercera casilla de la segunda fila.
+    t.click(r[0] as i32 + 8 + 2 * 52 + 26, top + 28 + 34 + 17);
+    assert_eq!(heard(&mut t), ("input 2024-07-15".into(), String::new()));
+    // «Clear», abajo a la izquierda, bajo las seis semanas.
+    t.click(r[0] as i32 + 8 + 36, top + 28 + 20 + 6 * 26 + 15);
+    assert_eq!(heard(&mut t), ("input ,change ".into(), String::new()));
+}
+
+/// El boton que se quedo el selector se recuerda aunque se pulse otro antes de soltarlo: la
+/// pagina no recibe un soltar sin su pulsacion.
+#[test]
+fn a_second_button_does_not_free_the_first() {
+    let mut t = picking();
+    t.js("window.buttons = []; for (const e of ['mousedown', 'mouseup', 'contextmenu']) addEventListener(e, ev => buttons.push(ev.type + ev.button), true);
+          d.focus(); 0");
+    t.key(Key::Space);
+    heard(&mut t);
+    let (x, y) = (700, 500);
+    let mods = Modifiers::default();
+    let down = |button| InputEvent::MouseDown { x, y, button, clicks: 1, mods };
+    let up = |button| InputEvent::MouseUp { x, y, button, mods };
+    t.input(down(MouseButton::Left)).input(down(MouseButton::Right)).input(up(MouseButton::Right)).input(up(MouseButton::Left));
+    // Del izquierdo no llega ni el soltar.
+    assert_eq!(t.js("buttons.join()"), "contextmenu2");
+    // Y el siguiente clic ya es de la pagina.
+    t.js("buttons.length = 0; 0");
+    t.click(x, y);
+    assert_eq!(t.js("buttons.join()"), "mousedown0,mouseup0");
 }

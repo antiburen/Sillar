@@ -75,8 +75,8 @@ pub(crate) struct InputState {
     media: Option<(NodeId, Part)>,
     /// Tecla que se quedo el selector de fecha u hora: tampoco su `keyup` llega a la pagina.
     eaten: Option<Key>,
-    /// El boton que se pulso se lo quedo el selector: soltarlo tampoco llega a la pagina.
-    swallow_up: bool,
+    /// Los botones cuya pulsacion se quedo el selector: soltarlos tampoco llega a la pagina.
+    swallowed: u8,
     /// El `<details>` cuyo `<summary>` del navegador se esta activando con el teclado.
     summary_key: Option<NodeId>,
     /// El medio sobre el que se abrio el ultimo menu contextual.
@@ -598,11 +598,13 @@ impl Doc {
         self.input.cancelled = None;
         self.input.mouse = Some((x, y));
         self.hover(host, x, y);
-        self.input.swallow_up = self.picker_open();
-        if self.input.swallow_up {
+        let bit = 1u8 << button as u8;
+        if self.picker_open() {
+            self.input.swallowed |= bit;
             (self.input.pressed, self.input.drag) = (None, Drag::None);
             return self.picker_press(x, y, button == MouseButton::Left);
         }
+        self.input.swallowed &= !bit;
         // Una lista desplegada de la pagina se queda con el clic, tambien sobre un marco.
         if self.view.popup.is_none()
             && let hit = self.view.hit_test(self.dom.doc(), x, y)
@@ -623,7 +625,9 @@ impl Doc {
     }
 
     fn mouse_up(&mut self, host: &mut dyn Host, button: MouseButton, x: f32, y: f32, mods: Modifiers) {
-        if std::mem::take(&mut self.input.swallow_up) {
+        let bit = 1u8 << button as u8;
+        if self.input.swallowed & bit != 0 {
+            self.input.swallowed &= !bit;
             return;
         }
         // A quien se pulso le llega el soltar; sin pulsacion, a lo que haya debajo.

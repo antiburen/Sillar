@@ -1,7 +1,7 @@
 //! Donde va el selector en el viewport y donde va cada casilla dentro de el, en px CSS. Sirve
 //! igual para pintarlo y para saber que hay bajo el raton.
 
-use super::{Cell, Model};
+use super::{Cell, Model, State, Stop};
 use rsm_formvalue::MomentType;
 use rsm_layout::Rect;
 
@@ -13,6 +13,9 @@ const DAY: f32 = 30.0;
 const MONTH: (f32, f32) = (52.0, 34.0);
 const COLUMN: f32 = 44.0;
 const TIMES: i64 = 7;
+/// Alto de la fila de «Borrar» y «Hoy» y ancho de cada boton.
+const FOOT: f32 = 30.0;
+const BUTTON: f32 = 84.0;
 
 /// Lo que hace un clic en una casilla.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -21,8 +24,14 @@ pub enum Act {
     Page(i64),
     /// Elegir un dia, una semana o un mes.
     Pick(f64),
-    /// Elegir un numero de la columna de esa seccion.
+    /// Elegir un numero de la columna.
     Time(usize, f64),
+    /// Abrir o cerrar la lista de meses.
+    Title,
+    /// Ir a un mes de la lista.
+    Month(i64),
+    Clear,
+    Today,
 }
 
 /// Algo que se pinta: una casilla, un rotulo o una flecha.
@@ -40,8 +49,8 @@ pub struct Item {
 pub struct Shown {
     pub rect: Rect,
     pub items: Vec<Item>,
-    /// La parte en la que esta el teclado, si hay mas de una.
-    pub section: Option<Rect>,
+    /// Donde esta el teclado, para el anillo.
+    pub focus: Rect,
 }
 
 impl Shown {
@@ -50,10 +59,10 @@ impl Shown {
         self.items.iter().enumerate().find(|(_, i)| i.rect.contains(x, y)).and_then(|(n, i)| Some((n, i.act?)))
     }
 
-    /// La seccion de la columna de hora que pasa por `x`.
+    /// La columna de hora que pasa por `x`.
     pub fn column(&self, x: f32) -> Option<usize> {
         self.items.iter().find_map(|i| match i.act {
-            Some(Act::Time(section, _)) if i.rect.x <= x && x < i.rect.right() => Some(section),
+            Some(Act::Time(column, _)) if i.rect.x <= x && x < i.rect.right() => Some(column),
             _ => None,
         })
     }
@@ -64,8 +73,8 @@ impl Model {
     fn grid_size(&self) -> (f32, f32) {
         match self.ty {
             MomentType::Time => (0.0, 0.0),
-            MomentType::Month => (4.0 * MONTH.0, HEAD + 3.0 * MONTH.1),
-            ty => (if ty == MomentType::Week { 8.0 } else { 7.0 } * DAY, HEAD + NAMES + 6.0 * ROW),
+            MomentType::Month => (4.0 * MONTH.0, HEAD + 3.0 * MONTH.1 + FOOT),
+            ty => (if ty == MomentType::Week { 8.0 } else { 7.0 } * DAY, HEAD + NAMES + 6.0 * ROW + FOOT),
         }
     }
 
@@ -86,34 +95,62 @@ impl Model {
         Some(Rect::new(field.x.min(vw - w).max(0.0), y.min(vh - h).max(0.0), w, h))
     }
 
-    /// Lo que se ve puesto en `rect`, con la pagina del mes `month` (el del valor si no se paso)
-    /// y el teclado en la seccion `section`.
-    pub fn show(&self, rect: Rect, month: Option<i64>, section: usize) -> Shown {
+    /// Lo que se ve puesto en `rect` con el selector como esta en `st`.
+    pub fn show(&self, rect: Rect, st: &State) -> Shown {
         let mut items = Vec::new();
-        let month = month.unwrap_or_else(|| self.month());
+        let (month, stop) = (self.shown_month(st), self.stop(st));
         let (gw, gh) = self.grid_size();
         let (x0, y0) = (rect.x + PAD, rect.y + PAD);
+        let top = y0 + HEAD;
+        // Sin casilla en la que esten las flechas (otra pagina), el anillo rodea la rejilla.
+        let mut focus = Rect::new(x0, top, gw, (gh - HEAD - FOOT).max(0.0));
+        let mut ring = |on: bool, at: Rect| {
+            if on {
+                focus = at;
+            }
+        };
         let label = |rect: Rect, text: String| Item { rect, text, muted: true, ..Item::default() };
-        let cell =
-            |rect: Rect, c: Cell, act: Option<Act>| Item { rect, act, selected: c.selected, today: c.today, muted: c.outside || act.is_none(), text: c.text };
+        let cell = |rect: Rect, c: &Cell, act: Option<Act>| Item {
+            rect,
+            act,
+            selected: c.selected,
+            today: c.today,
+            muted: c.outside || act.is_none(),
+            text: c.text.clone(),
+        };
+        let button = |rect: Rect, text: &str, act: Act, on: bool| Item { rect, text: text.to_string(), act: on.then_some(act), muted: !on, ..Item::default() };
         if self.has_grid() {
-            let (lo, hi) = Model::month_bounds();
-            let step = if self.ty == MomentType::Month { 12 } else { 1 };
-            items.push(Item { rect: Rect::new(x0, y0, gw - 2.0 * HEAD, HEAD), text: self.title(month), ..Item::default() });
-            let arrows = [(-step, "‹", month - step >= lo - lo.rem_euclid(12)), (step, "›", month + step <= hi)];
-            for (i, (by, name, on)) in arrows.into_iter().enumerate() {
+            let title = Rect::new(x0, y0, gw - 2.0 * HEAD, HEAD);
+            let text = if st.list.is_some() { (1970 + month.div_euclid(12)).to_string() } else { self.title(month) };
+            let act = (self.ty != MomentType::Month).then_some(Act::Title);
+            items.push(Item { rect: title, text, act, ..Item::default() });
+            ring(stop == Stop::Title, title);
+            let step = self.page_step(st);
+            for (i, (by, name, at)) in [(-step, "‹", Stop::Prev), (step, "›", Stop::Next)].into_iter().enumerate() {
                 let rect = Rect::new(x0 + gw - (2.0 - i as f32) * HEAD, y0, HEAD, HEAD);
-                items.push(Item { rect, text: name.to_string(), act: on.then_some(Act::Page(by)), muted: !on, ..Item::default() });
+                items.push(button(rect, name, Act::Page(by), self.turn(month, by).is_some()));
+                ring(stop == at, rect);
             }
         }
-        let top = y0 + HEAD;
+        let months = |i: usize| Rect::new(x0 + (i % 4) as f32 * MONTH.0, top + (i / 4) as f32 * MONTH.1, MONTH.0, MONTH.1);
         match self.ty {
             MomentType::Time => {}
+            // La lista: solo los doce meses del año que se ve.
+            _ if st.list.is_some() => {
+                let year = month - month.rem_euclid(12);
+                let (first, last) = self.page_bounds();
+                for i in 0..12 {
+                    let at = year + i as i64;
+                    let on = (first..=last).contains(&at) && self.in_month(at).is_some();
+                    let name = self.style.month_name(i as u32 + 1).chars().take(3).collect::<String>();
+                    items.push(Item { selected: at == month, ..button(months(i), &name, Act::Month(at), on) });
+                    ring(stop == Stop::Grid && at == month, months(i));
+                }
+            }
             MomentType::Month => {
-                for (i, c) in self.months(month).into_iter().enumerate() {
-                    let rect = Rect::new(x0 + (i % 4) as f32 * MONTH.0, top + (i / 4) as f32 * MONTH.1, MONTH.0, MONTH.1);
-                    let act = c.value.map(Act::Pick);
-                    items.push(cell(rect, c, act));
+                for (i, c) in self.months(month).iter().enumerate() {
+                    items.push(cell(months(i), c, c.value.map(Act::Pick)));
+                    ring(stop == Stop::Grid && c.cursor, months(i));
                 }
             }
             ty => {
@@ -130,30 +167,46 @@ impl Model {
                         let mut number = label(Rect::new(x0, y, DAY, ROW), week.to_string());
                         number.act = days[0].value.map(Act::Pick);
                         items.push(number);
+                        // En una semana, la fila entera.
+                        ring(stop == Stop::Grid && days[0].cursor, Rect::new(x0 + weeks, y, 7.0 * DAY, ROW));
                     }
-                    for (i, c) in days.into_iter().enumerate() {
-                        let act = c.value.map(Act::Pick);
-                        items.push(cell(Rect::new(x0 + weeks + i as f32 * DAY, y, DAY, ROW), c, act));
+                    for (i, c) in days.iter().enumerate() {
+                        let at = Rect::new(x0 + weeks + i as f32 * DAY, y, DAY, ROW);
+                        items.push(cell(at, c, c.value.map(Act::Pick)));
+                        ring(stop == Stop::Grid && c.cursor && !c.outside && weeks == 0.0, at);
                     }
                 }
             }
         }
-        let first = usize::from(self.has_grid());
+        if self.has_grid() && st.list.is_none() {
+            let (clear, today) = match (self.style.spanish, self.ty) {
+                (true, MomentType::Week) => ("Borrar", "Esta semana"),
+                (true, MomentType::Month) => ("Borrar", "Este mes"),
+                (true, _) => ("Borrar", "Hoy"),
+                (false, MomentType::Week) => ("Clear", "This week"),
+                (false, MomentType::Month) => ("Clear", "This month"),
+                (false, _) => ("Clear", "Today"),
+            };
+            let y = y0 + gh - FOOT + 2.0;
+            let buttons = [(x0, clear, Act::Clear, Stop::Clear, true), (x0 + gw - BUTTON, today, Act::Today, Stop::Today, self.today_value().is_some())];
+            for (x, text, act, at, on) in buttons {
+                let rect = Rect::new(x, y, BUTTON, FOOT - 4.0);
+                items.push(button(rect, text, act, on));
+                ring(stop == at, rect);
+            }
+        }
         let tall = TIMES as f32 * ROW;
         let column_top = rect.y + ((rect.h - tall) / 2.0).floor();
         for (i, part) in self.columns().into_iter().enumerate() {
             let cells = self.column(part, TIMES);
             let mut y = column_top + ((tall - cells.len() as f32 * ROW) / 2.0).floor();
-            for c in cells {
-                let act = c.value.map(|v| Act::Time(first + i, v));
-                items.push(cell(Rect::new(x0 + gw + i as f32 * COLUMN, y, COLUMN, ROW), c, act));
+            for c in &cells {
+                let at = Rect::new(x0 + gw + i as f32 * COLUMN, y, COLUMN, ROW);
+                items.push(cell(at, c, c.value.map(|v| Act::Time(i, v))));
+                ring(stop == Stop::Column(i) && c.cursor, at);
                 y += ROW;
             }
         }
-        let focus = (self.sections() > 1).then(|| match section.checked_sub(first) {
-            None => Rect::new(x0, top, gw, gh - HEAD),
-            Some(i) => Rect::new(x0 + gw + i as f32 * COLUMN, column_top, COLUMN, tall),
-        });
-        Shown { rect, items, section: focus }
+        Shown { rect, items, focus }
     }
 }
