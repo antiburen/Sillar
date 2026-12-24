@@ -1135,6 +1135,12 @@ impl Fetcher {
                     storage_access: self.storage_access(&url),
                 };
                 self.inner.cookies.store_response(&cctx, resp.headers.get_all("set-cookie"));
+                // Como las cookies (Chrome tampoco lo atiende sin ellas), y solo desde un origen
+                // seguro.
+                let origin = url.origin();
+                if origin.is_potentially_trustworthy() && crate::clear::asks_storage(resp.headers.get_all("clear-site-data")) {
+                    self.inner.note_storage_clear(origin, top.clone());
+                }
             }
             if url.scheme() == "https"
                 && let (Some(v), Some(h)) = (resp.headers.get("strict-transport-security"), url.host_str())

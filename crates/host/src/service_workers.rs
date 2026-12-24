@@ -20,7 +20,7 @@ pub use fetch::Asker;
 pub(crate) use fetch::media_source;
 
 use crate::cache::{INCOGNITO_QUOTA, SharedUsage};
-use crate::frames::storage_access::storage_partition;
+use crate::frames::storage_access::{partition_of, storage_partition};
 use crate::host::{DocContext, HostMsg, NetContext, PageEvent, PageOptions, PageState, Processes, SiteKey};
 use crate::network::broker;
 use rsm_idb::Client;
@@ -135,8 +135,25 @@ impl ServiceWorkers {
         self.profiles[usize::from(incognito)].as_mut().map(|p| &mut p.reg)
     }
 
+    /// Quita lo que `Clear-Site-Data` pidio borrar en las respuestas de `net`, antes de volver a
+    /// usar el registro: los registros de ese origen en la particion desde la que se pidio.
+    fn forget_cleared(&mut self, net: &NetContext, usage: &SharedUsage) {
+        for (origin, top) in net.client.take_storage_clears() {
+            let key: Key = (partition_of(&origin, &top, net), origin.serialize());
+            usage.set_sw(&key, 0);
+            if let Some(p) = self.profiles[usize::from(net.incognito)].as_mut() {
+                p.reg.clear(|k| *k == key);
+                p.sites.remove(&key);
+            }
+            if let Some(store) = self.store.as_ref().filter(|_| !net.incognito) {
+                store.forget(key);
+            }
+        }
+    }
+
     /// El perfil de `net`, con lo guardado de `key` ya leido.
     fn profile(&mut self, net: &NetContext, timeouts: Timeouts, key: &Key, usage: SharedUsage) -> &mut Profile {
+        self.forget_cleared(net, &usage);
         let p = self.profiles[usize::from(net.incognito)].get_or_insert_with(|| {
             let mut reg = Registry::new();
             reg.set_timeouts(timeouts);
@@ -749,6 +766,8 @@ impl Processes {
     pub(crate) fn sw_tick(&mut self) {
         let now = Instant::now();
         for incognito in [false, true] {
+            let Some(net) = self.sw.profiles[usize::from(incognito)].as_ref().map(|p| p.net.clone()) else { continue };
+            self.sw.forget_cleared(&net, &self.cache.usage(incognito));
             let Some(reg) = self.sw.registry(incognito) else { continue };
             reg.tick(now);
             self.sw_run(incognito);
@@ -797,11 +816,17 @@ impl Processes {
         for incognito in [false, true] {
             let Some(p) = self.sw.profiles[usize::from(incognito)].as_mut().filter(|p| p.reg.is_dirty()) else { continue };
             let usage = self.cache.usage(incognito);
+            let mut grew = false;
             for (key, items) in p.reg.take_dirty() {
                 usage.set_sw(&key, items.iter().map(Item::size).sum::<usize>() as u64);
                 if let Some(store) = self.sw.store.as_mut().filter(|_| !incognito) {
+                    grew |= !items.is_empty();
                     store.save(key, items);
                 }
+            }
+            // Lo que esta en memoria no se quita.
+            if let Some(store) = self.sw.store.as_ref().filter(|_| grew) {
+                store.keep_within(p.loaded.clone());
             }
             self.sw.last_flush = Some(Instant::now());
         }

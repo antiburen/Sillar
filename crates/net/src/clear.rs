@@ -73,9 +73,24 @@ impl ClearFilter {
     }
 }
 
+/// Si `Clear-Site-Data` pide borrar lo que guarda el sitio: `"storage"` o `"*"`. Como en Chrome,
+/// solo entre comillas, y lo que no sea ASCII no vale.
+pub(crate) fn asks_storage<'a>(values: impl Iterator<Item = &'a str>) -> bool {
+    let values: Vec<&str> = values.collect();
+    values.iter().all(|v| v.is_ascii()) && values.iter().flat_map(|v| v.split(',')).any(|t| matches!(t.trim(), "\"storage\"" | "\"*\""))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_asks_to_clear_storage() {
+        let asks = |v: &[&str]| asks_storage(v.iter().copied());
+        assert!(asks(&["\"storage\""]) && asks(&["\"cache\", \"*\""]) && asks(&["\"cookies\"", " \"storage\" "]));
+        assert!(!asks(&["storage"]) && !asks(&["*"]) && !asks(&["\"cookies\", \"cache\""]) && !asks(&["\"storage:caja\""]));
+        assert!(!asks(&["\"storage\"", "\u{f1}"]) && !asks(&[]));
+    }
 
     #[test]
     fn matching() {

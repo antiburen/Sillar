@@ -52,6 +52,7 @@ impl Disk {
                             Ok(job) => job,
                             Err(RecvTimeoutError::Timeout) => {
                                 store.step();
+                                store.trim();
                                 next = Instant::now() + SWEEP_PAUSE;
                                 continue;
                             }
@@ -62,6 +63,8 @@ impl Disk {
                         job
                     };
                     job(&mut store);
+                    // Lo pedido pudo ser lo ultimo que faltaba por mirar.
+                    store.trim();
                 }
             })
             .ok()?;
@@ -80,6 +83,18 @@ impl Disk {
         }
         let key = key.clone();
         self.ask(move |s| s.load(&key))
+    }
+
+    /// Deja en la cola borrar lo de `key`, si hay algo.
+    pub fn forget(&self, key: Key) {
+        if self.may_have(&key) {
+            self.post(move |s| s.remove(&key));
+        }
+    }
+
+    /// Deja en la cola recortar a los topes, sin quitar lo de `open`.
+    pub fn keep_within(&self, open: HashSet<Key>) {
+        self.post(move |s| s.keep_within(open));
     }
 
     /// Deja en la cola guardar lo de `key`.

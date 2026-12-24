@@ -5,7 +5,8 @@
 //! nuevo va a otro, y se va al borrar el sitio.
 //!
 //! Formato: firma, un byte de cifrado y dos registros (`u32` de longitud, `u32` de CRC-32 y
-//! contenido): de que particion y origen es, y sus registros (`rsm_sw`).
+//! contenido): de que particion y origen es y cuando se escribio, y sus registros (`rsm_sw`). La
+//! fecha del archivo es la de su ultimo uso: con ella se elige cual se quita al pasar de los topes.
 //!
 //! Abrirlo solo lista los nombres. De cada clave se lee lo suyo cuando se pide, por el principio del
 //! nombre (`base_name`); el resto, despues y sin prisa ([`Store::step`]), o de golpe en cuanto algo
@@ -32,6 +33,11 @@ const MAX_HEADER: usize = 64 << 10;
 /// Archivo mas grande que se lee: por encima de la cuota de un sitio.
 const MAX_FILE: u64 = 1 << 30;
 
+/// Topes de lo guardado. Chrome no cuenta sitios y deja a todo lo guardado junto el 80 % del disco;
+/// al pasarse quita enteros los sitios menos usados, sin tocar los abiertos, que es lo que se hace
+/// aqui con topes menores (el de bytes, el de IndexedDB).
+const MAX_SITES: usize = 1000;
+
 /// El cifrado del perfil.
 pub(super) struct Dpapi;
 
@@ -53,8 +59,9 @@ impl Cipher for Dpapi {
 struct Entry {
     path: PathBuf,
     size: u64,
-    /// Ultima escritura, en segundos desde 1970.
+    /// Ultima escritura y ultimo uso, en segundos desde 1970.
     modified: i64,
+    used: i64,
 }
 
 /// A quien se cuenta lo que ocupa una clave.
@@ -71,6 +78,13 @@ pub(super) struct Store {
     unseen: BTreeSet<String>,
     /// A quien se cuenta lo que ocupa cada clave segun se lee.
     found_entry: Option<Tell>,
+    /// Sitios y bytes como mucho.
+    caps: (usize, u64),
+    /// Las claves que no se quitan: las que dijo [`Self::keep_within`] y las leidas o guardadas
+    /// desde entonces.
+    open: HashSet<Key>,
+    /// Falta recortar.
+    trim_due: bool,
     /// Los borrados que no se han podido hacer.
     erase: Erase,
     /// Los que no se leen: no se sabe si estan borrados, o no se han podido leer al arrancar.
@@ -143,8 +157,20 @@ impl Store {
     /// guardar.
     pub fn open(dir: &Path, cipher: Option<Arc<dyn Cipher>>) -> Store {
         let erase = Erase::open(dir, cipher.clone());
-        let (files, names, unseen) = Default::default();
-        let mut s = Store { dir: dir.to_path_buf(), cipher, files, names, unseen, found_entry: None, erase, hidden: Vec::new(), failed: HashSet::new() };
+        let mut s = Store {
+            dir: dir.to_path_buf(),
+            cipher,
+            files: HashMap::new(),
+            names: HashMap::new(),
+            unseen: BTreeSet::new(),
+            found_entry: None,
+            caps: (MAX_SITES, rsm_idb::Quota::default().total),
+            open: HashSet::new(),
+            trim_due: true,
+            erase,
+            hidden: Vec::new(),
+            failed: HashSet::new(),
+        };
         let Ok(rd) = std::fs::read_dir(dir) else { return s };
         for e in rd.flatten() {
             let path = e.path();
@@ -177,6 +203,38 @@ impl Store {
         }
     }
 
+    /// Recorta a los topes sin quitar las claves de `open`, en cuanto todo este mirado.
+    pub fn keep_within(&mut self, open: HashSet<Key>) {
+        self.open = open;
+        self.trim_due = true;
+        self.trim();
+    }
+
+    /// Si toca y ya se sabe todo lo que hay, quita enteras las claves menos usadas que sobren.
+    pub fn trim(&mut self) {
+        if !self.trim_due || self.has_unseen() {
+            return;
+        }
+        self.trim_due = false;
+        let (mut sites, mut bytes) = (self.files.len(), self.files.values().map(|e| e.size).sum::<u64>());
+        if sites <= self.caps.0 && bytes <= self.caps.1 {
+            return;
+        }
+        let idle = self.files.iter().filter(|(k, _)| !self.open.contains(*k));
+        let mut idle: Vec<(i64, Key, u64)> = idle.map(|(k, e)| (e.used, k.clone(), e.size)).collect();
+        idle.sort_unstable();
+        for (_, key, size) in idle {
+            if sites <= self.caps.0 && bytes <= self.caps.1 {
+                break;
+            }
+            self.remove(&key);
+            if let Some(tell) = &self.found_entry {
+                tell(&key, 0);
+            }
+            (sites, bytes) = (sites - 1, bytes - size);
+        }
+    }
+
     /// Mira todo lo que falta.
     fn sweep(&mut self) {
         while self.has_unseen() {
@@ -203,7 +261,7 @@ impl Store {
             }
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             match self.header(&path) {
-                Ok(key) => self.keep_newest(key, Entry { path, size: meta.len(), modified: mtime(&meta) }),
+                Ok((key, written)) => self.keep_newest(key, Entry { path, size: meta.len(), modified: written, used: mtime(&meta) }),
                 Err(Bad::Unread) => self.hidden.push(path),
                 Err(Bad::Damaged) => {
                     self.found(&path);
@@ -232,7 +290,7 @@ impl Store {
     fn files_of(&self, key: &Key) -> Vec<PathBuf> {
         let base = base_name(key);
         let names = self.names.get(&base).into_iter().flatten().filter(|n| number(n, &base).is_some());
-        names.map(|n| self.dir.join(n)).filter(|p| p.exists() && self.header(p).ok().is_none_or(|other| other == *key)).collect()
+        names.map(|n| self.dir.join(n)).filter(|p| p.exists() && self.header(p).ok().is_none_or(|other| other.0 == *key)).collect()
     }
 
     fn found(&self, path: &Path) {
@@ -261,7 +319,7 @@ impl Store {
     pub fn older(&mut self, since: i64) -> HashSet<Key> {
         self.sweep();
         let before = |p: &PathBuf| std::fs::metadata(p).is_ok_and(|m| mtime(&m) < since);
-        let hidden = self.hidden.iter().filter(|p| before(p)).filter_map(|p| self.header(p).ok());
+        let hidden = self.hidden.iter().filter_map(|p| self.header(p).ok()).filter(|h| h.1 < since).map(|h| h.0);
         let failed = self.failed.iter().filter(|k| self.files_of(k).iter().all(before)).cloned();
         let seen = self.files.iter().filter(|(_, e)| e.modified < since).map(|(k, _)| k.clone());
         seen.chain(hidden).chain(failed).collect()
@@ -275,7 +333,7 @@ impl Store {
             self.remove(&key);
         }
         for path in std::mem::take(&mut self.hidden) {
-            if pred(&self.header(&path).ok().unwrap_or_default()) {
+            if pred(&self.header(&path).map(|h| h.0).unwrap_or_default()) {
                 self.delete(&path);
             } else {
                 self.hidden.push(path);
@@ -293,14 +351,16 @@ impl Store {
         Item::decode(&plain).ok_or(Bad::Damaged)
     }
 
-    fn key_of(&self, flag: u8, body: &[u8]) -> Result<Key, Bad> {
+    /// La clave de una cabecera y cuando se escribio.
+    fn key_of(&self, flag: u8, body: &[u8]) -> Result<(Key, i64), Bad> {
         let it = self.opened(flag, body)?;
-        let l = it.list().filter(|l| l.len() == 2).ok_or(Bad::Damaged)?;
+        let l = it.list().filter(|l| l.len() == 3).ok_or(Bad::Damaged)?;
         let s = |i: usize| l[i].as_str().and_then(|s| String::from_utf16(s).ok()).ok_or(Bad::Damaged);
-        Ok((s(0)?, s(1)?))
+        let Item::Num(written) = l[2] else { return Err(Bad::Damaged) };
+        Ok(((s(0)?, s(1)?), written as i64))
     }
 
-    fn header(&self, path: &Path) -> Result<Key, Bad> {
+    fn header(&self, path: &Path) -> Result<(Key, i64), Bad> {
         // Que se acabe antes de tiempo es del archivo; lo demas, de este momento.
         let failed = |e: std::io::Error| if e.kind() == std::io::ErrorKind::UnexpectedEof { Bad::Damaged } else { Bad::Unread };
         let mut f = File::open(path).map_err(failed)?;
@@ -325,7 +385,7 @@ impl Store {
         let flag = *data.get(8).filter(|_| data.starts_with(MAGIC)).ok_or(Bad::Damaged)?;
         let (head, rest) = record(&data[9..]).ok_or(Bad::Damaged)?;
         let (body, _) = record(rest).ok_or(Bad::Damaged)?;
-        if self.counted(path, &data, self.key_of(flag, head))? != *key {
+        if self.counted(path, &data, self.key_of(flag, head))?.0 != *key {
             return Err(Bad::Damaged);
         }
         let items = self.counted(path, &data, self.opened(flag, body))?.list().map(<[Item]>::to_vec).ok_or(Bad::Damaged)?;
@@ -336,6 +396,7 @@ impl Store {
     /// Lo guardado de una clave; vacio si no hay nada, no se puede leer o esta estropeado (y
     /// entonces se borra).
     pub fn load(&mut self, key: &Key) -> Vec<Item> {
+        self.open.insert(key.clone());
         self.look(&base_name(key));
         let Some(e) = self.files.get(key) else {
             if !self.hidden.is_empty() && !self.files_of(key).is_empty() {
@@ -345,7 +406,10 @@ impl Store {
         };
         let path = e.path.clone();
         match self.read(key, &path) {
-            Ok(items) => return items,
+            Ok(items) => {
+                self.mark_used(key);
+                return items;
+            }
             Err(Bad::Unread) => {
                 self.failed.insert(key.clone());
             }
@@ -355,10 +419,19 @@ impl Store {
         Vec::new()
     }
 
+    /// Apunta que se usa ahora, tambien para la proxima vez que se abra.
+    fn mark_used(&mut self, key: &Key) {
+        let Some(e) = self.files.get_mut(key) else { return };
+        e.used = now();
+        // Sin poder, se queda con la fecha de antes.
+        let _ = File::options().write(true).open(&e.path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    }
+
     /// Guarda los registros de una clave, o borra su archivo si no le queda ninguno. Con mas
     /// archivos de la clave se deja el vigente vacio: quitarlo haria volver a otro.
     pub fn save(&mut self, key: &Key, items: &[Item]) {
         // Se escribe sobre el vigente: hay que saber cual es.
+        self.open.insert(key.clone());
         self.look(&base_name(key));
         if items.is_empty() {
             // Sin vigente no hay nada que tocar.
@@ -369,7 +442,7 @@ impl Store {
                 return;
             }
         }
-        let header = Item::List(vec![Item::str(&key.0), Item::str(&key.1)]);
+        let header = Item::List(vec![Item::str(&key.0), Item::str(&key.1), Item::Num(now() as f64)]);
         let mut data = MAGIC.to_vec();
         data.push(u8::from(self.cipher.is_some()));
         for it in [header, Item::List(items.to_vec())] {
@@ -395,7 +468,7 @@ impl Store {
                     names.push(name.to_string());
                 }
             }
-            self.files.insert(key.clone(), Entry { path, size: data.len() as u64, modified: now() });
+            self.files.insert(key.clone(), Entry { path, size: data.len() as u64, modified: now(), used: now() });
         }
     }
 
@@ -425,7 +498,7 @@ impl Store {
     /// Las claves de todo lo que hay, se lea o no; la vacia, de lo que no se sabe de quien es.
     pub fn keys(&mut self) -> Vec<Key> {
         self.sweep();
-        let hidden = self.hidden.iter().map(|p| self.header(p).ok().unwrap_or_default());
+        let hidden = self.hidden.iter().map(|p| self.header(p).map(|h| h.0).unwrap_or_default());
         self.files.keys().cloned().chain(hidden).chain(self.failed.iter().cloned()).collect()
     }
 
@@ -546,6 +619,40 @@ mod tests {
         s.save(&a, &[]);
         assert_eq!(files(&d).len(), 1);
         assert!(s.load(&a).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Al pasar de los topes se quitan enteros los menos usados, nunca uno abierto.
+    #[test]
+    fn al_pasar_de_los_topes_se_va_lo_menos_usado() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let d = temp("topes");
+        let keys: Vec<Key> = (0..4).map(|i| key(&format!("https://s{i}.example"))).collect();
+        let mut s = Store::open(&d, None);
+        for k in &keys {
+            s.save(k, &[Item::str("x")]);
+        }
+        // El ultimo uso es la fecha del archivo: el primero, el mas viejo.
+        for (i, k) in keys.iter().enumerate() {
+            let at = UNIX_EPOCH + Duration::from_secs(1000 + i as u64);
+            File::options().write(true).open(&s.files[k].path).unwrap().set_modified(at).unwrap();
+        }
+        // Usarlo se apunta en disco: la vez siguiente es el ultimo.
+        assert_eq!(Store::open(&d, None).load(&keys[0]), [Item::str("x")]);
+        let mut s = Store::open(&d, None);
+        s.caps = (2, u64::MAX);
+        s.keep_within([keys[1].clone()].into());
+        assert_eq!(files(&d).len(), 4, "sin haberlo mirado todo no se quita nada");
+        s.sweep();
+        s.trim();
+        let kept = |s: &mut Store| s.keys().into_iter().collect::<BTreeSet<_>>();
+        assert_eq!(kept(&mut s), [keys[0].clone(), keys[1].clone()].into(), "el usado y el abierto");
+        assert_eq!(files(&d).len(), 2);
+        // Por bytes, sin nada abierto.
+        let one = s.files[&keys[0]].size;
+        s.caps = (10, one);
+        s.keep_within(HashSet::new());
+        assert_eq!(kept(&mut s), [keys[0].clone()].into());
         let _ = std::fs::remove_dir_all(&d);
     }
 

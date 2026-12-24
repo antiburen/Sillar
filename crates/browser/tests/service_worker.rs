@@ -1170,6 +1170,16 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
         "/sw/dos" => page(DOS),
         "/sw/registra" => page(REGISTRA),
         "/sw/cuenta" => page(CUENTA),
+        "/fuera/borra" => ("200 OK", "text/html; charset=utf-8", "Clear-Site-Data: \"storage\"\r\n", format!("{HELPERS}{CUENTA}")),
+        "/fuera/otras" => ("200 OK", "text/html; charset=utf-8", "Clear-Site-Data: \"cookies\", \"cache\", storage\r\n", format!("{HELPERS}{CUENTA}")),
+        "/fuera/pide" => page(&pide("include")),
+        "/fuera/pide-sin" => page(&pide("omit")),
+        "/fuera/borra-api" => (
+            "200 OK",
+            "text/plain",
+            "Access-Control-Allow-Origin: http://127.0.0.1:PORT\r\nAccess-Control-Allow-Credentials: true\r\nClear-Site-Data: \"*\"\r\n",
+            String::new(),
+        ),
         "/sw/prohibido" => page(PROHIBIDO),
         "/sw/marco" => ("200 OK", "text/html", "", MARCO.to_string()),
         "/sw/aislado" => page(AISLADO),
@@ -1944,6 +1954,68 @@ fn clearing_data_removes_the_files_of_that_data() {
     t.p.clear_on_exit(&n);
     assert_eq!(saved(&dir), 1);
     assert_eq!(count(&mut t), "hay 1");
+    drop(t);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pide a `localhost` algo cuya respuesta manda borrar sus datos.
+fn pide(credentials: &str) -> String {
+    format!(
+        "<script>run(async () => {{
+  await fetch('http://localhost:' + location.port + '/fuera/borra-api', {{ credentials: '{credentials}' }});
+  return 'pedido';
+}});</script>"
+    )
+}
+
+/// `Clear-Site-Data` con `"storage"` o `"*"` quita los registros del origen en la particion desde la
+/// que se pidio, tambien los del disco; lo demas que diga, no.
+#[test]
+fn clear_site_data_forgets_the_registrations_of_its_partition() {
+    let (port, _) = server();
+    let dir = profile_dir("cabecera");
+    let (mine, other) = (format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}"));
+    let n = net(false);
+    let register = |t: &mut Tabs, origin: &str| assert_eq!(t.result(&n, &format!("{origin}/sw/registra")), "registrado 1");
+    let left = |t: &mut Tabs| {
+        t.p.flush_service_workers();
+        saved(&dir)
+    };
+    let third = |t: &mut Tabs| assert_eq!(t.result(&n, &format!("{mine}/sw/tercero")), "marco 1");
+    let mut t = on_disk(&dir);
+    register(&mut t, &mine);
+    register(&mut t, &other);
+    // Y el de `localhost` dentro de `127.0.0.1`, aparte del suyo de primera parte.
+    third(&mut t);
+    assert_eq!(left(&mut t), 3);
+    // Otras directivas, y sin comillas: no tocan los registros.
+    assert_eq!(t.result(&n, &format!("{mine}/fuera/otras")), "hay 1");
+    assert_eq!(left(&mut t), 3);
+    // Sin credenciales no se atiende, como las cookies.
+    assert_eq!(t.result(&n, &format!("{mine}/fuera/pide-sin")), "pedido");
+    assert_eq!(left(&mut t), 3);
+    // Lo que pide otro sitio es de su particion: lo de la primera parte se queda.
+    assert_eq!(t.result(&n, &format!("{mine}/fuera/pide")), "pedido");
+    assert_eq!(left(&mut t), 2);
+    assert_eq!(t.result(&n, &format!("{other}/sw/cuenta")), "hay 1");
+    // Y al reves: lo de la primera parte no alcanza a lo de dentro de otro sitio.
+    third(&mut t);
+    assert_eq!(t.result(&n, &format!("{other}/fuera/borra")), "hay 0");
+    assert_eq!(left(&mut t), 2);
+    // En una navegacion, su documento ya no los ve.
+    assert_eq!(t.result(&n, &format!("{mine}/fuera/borra")), "hay 0");
+    assert_eq!(left(&mut t), 1);
+    assert_eq!(t.result(&n, &format!("{mine}/fuera/pide")), "pedido");
+    assert_eq!((left(&mut t), t.p.service_worker_registrations(false)), (0, 0));
+    // Lo de otra sesion, sin haber llegado a leerlo.
+    register(&mut t, &mine);
+    t.clean();
+    drop(t);
+    assert_eq!(saved(&dir), 1);
+    let mut t = on_disk(&dir);
+    assert_eq!(t.result(&n, &format!("{mine}/fuera/borra")), "hay 0");
+    assert_eq!(left(&mut t), 0);
+    t.clean();
     drop(t);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -368,6 +368,9 @@ pub(crate) struct Inner {
     pub http_allowed: Mutex<HashSet<String>>,
     /// Origenes iniciadores autorizados a pedir a la red local.
     pub local_allowed: Mutex<HashSet<String>>,
+    /// Lo que `Clear-Site-Data` pidio borrar y el integrador aun no ha recogido: de que origen, y
+    /// bajo que sitio.
+    cleared: Mutex<Vec<(rsm_url::Origin, rsm_url::Site)>>,
     pub preflight: Mutex<Vec<PreflightEntry>>,
     /// Client Hints de alta entropia que pidio cada origen con `Accept-CH`.
     pub accept_ch: crate::client_hints::AcceptCh,
@@ -388,6 +391,9 @@ pub(crate) struct PreflightEntry {
     pub headers: Vec<String>,
     pub expires: i64,
 }
+
+/// Borrados de `Clear-Site-Data` sin recoger.
+const MAX_PENDING_CLEARS: usize = 256;
 
 /// Entradas maximas de la cache de preflight.
 pub(crate) const MAX_PREFLIGHT_ENTRIES: usize = 1024;
@@ -440,6 +446,15 @@ impl Inner {
         match self.http_allowed.lock() {
             Ok(g) => g.contains(host),
             Err(p) => p.into_inner().contains(host),
+        }
+    }
+
+    /// Apunta un borrado pedido. Sin repetir, y hasta un tope si nadie los recoge.
+    pub(crate) fn note_storage_clear(&self, origin: rsm_url::Origin, top: rsm_url::Site) {
+        let mut pending = self.cleared.lock().unwrap_or_else(PoisonError::into_inner);
+        let asked = (origin, top);
+        if pending.len() < MAX_PENDING_CLEARS && !pending.contains(&asked) {
+            pending.push(asked);
         }
     }
 
@@ -504,6 +519,7 @@ impl Client {
                 preconnects: Arc::default(),
                 http_allowed: Mutex::new(HashSet::new()),
                 local_allowed: Mutex::new(HashSet::new()),
+                cleared: Mutex::default(),
                 preflight: Mutex::new(Vec::new()),
                 accept_ch: Default::default(),
                 last_save: Mutex::new(Instant::now()),
@@ -611,6 +627,12 @@ impl Client {
         if let Ok(mut g) = self.inner.local_allowed.lock() {
             g.insert(initiator.serialize());
         }
+    }
+
+    /// Lo que las respuestas pidieron borrar con `Clear-Site-Data` desde la ultima vez. Lo recoge
+    /// quien guarda los datos, antes de volver a usarlos.
+    pub fn take_storage_clears(&self) -> Vec<(rsm_url::Origin, rsm_url::Site)> {
+        std::mem::take(&mut *self.inner.cleared.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub fn cookies(&self) -> &CookieJar {
