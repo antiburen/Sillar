@@ -31,16 +31,39 @@ pub(crate) fn state(cx: &Cx, rt: &mut Runtime) -> Res<String> {
     if blocked {
         return Ok("denied".into());
     }
-    let g = rt.global_object();
-    let v = cx.slot_get(rt, g, "notifPerm")?;
-    if v.is_string() {
-        return rt.value_to_string(v).map_err(|e| cx.jerr(e));
+    if let Some(s) = answered(cx, rt)? {
+        return Ok(s);
     }
     Ok(match cx.host().permission_state(Permission::Notifications) {
         Some(true) => "granted".into(),
         Some(false) => "denied".into(),
         None => "default".into(),
     })
+}
+
+/// Lo contestado a este documento, mientras el navegador siga diciendo lo mismo que entonces; si
+/// cambia (lo revoca el usuario, o guarda la respuesta) se olvida y manda el. Se mira tambien en
+/// cada cambio de permisos, aunque nadie lea.
+pub(crate) fn answered(cx: &Cx, rt: &mut Runtime) -> Res<Option<String>> {
+    let g = rt.global_object();
+    let v = cx.slot_get(rt, g, "notifPerm")?;
+    if !v.is_string() {
+        return Ok(None);
+    }
+    if cx.slot_get(rt, g, "notifHost")?.as_number() != Some(decided(cx)) {
+        cx.slot_set(rt, g, "notifPerm", Value::UNDEFINED)?;
+        return Ok(None);
+    }
+    rt.value_to_string(v).map(Some).map_err(|e| cx.jerr(e))
+}
+
+/// Lo decidido segun el navegador, como numero para guardarlo en una ranura.
+fn decided(cx: &Cx) -> f64 {
+    match cx.host().permission_state(Permission::Notifications) {
+        None => 0.0,
+        Some(false) => 1.0,
+        Some(true) => 2.0,
+    }
 }
 
 /// Cumple la promesa y llama a la funcion (la forma antigua) con el estado.
@@ -110,12 +133,14 @@ fn request_permission(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult 
     Ok(p)
 }
 
-/// Guarda la respuesta del navegador para el resto del documento.
+/// Guarda la respuesta del navegador (ver [`answered`]).
 fn remember(cx: &Cx, rt: &mut Runtime, granted: bool) -> Res<&'static str> {
     let s = if granted { "granted" } else { "denied" };
     let g = rt.global_object();
     let v = rt.string(s)?;
     cx.slot_set(rt, g, "notifPerm", v)?;
+    let then = Value::number(decided(cx));
+    cx.slot_set(rt, g, "notifHost", then)?;
     Ok(s)
 }
 

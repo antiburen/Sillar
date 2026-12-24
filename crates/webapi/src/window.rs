@@ -1416,6 +1416,10 @@ impl Window {
     /// Cambio lo decidido sobre los permisos ([`Host::permission_state`]): `change` en los
     /// `PermissionStatus` cuyo estado cambie.
     pub fn permissions_changed(&mut self) {
+        // En el momento, no en una tarea: dos cambios seguidos no se anulan.
+        self.run(|cx, rt| {
+            let _ = crate::compat::notification_answered(cx, rt);
+        });
         crate::permissions::changed(&self.cx);
     }
     /// Mensaje de otra ventana para un puerto que esta aqui (ver [`Host::port_message`]).

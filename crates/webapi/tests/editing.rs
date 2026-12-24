@@ -281,3 +281,92 @@ fn los_espacios_seguidos_se_siguen_viendo_al_borrar_y_al_insertar() {
         "#,
     );
 }
+
+#[test]
+fn design_mode_es_de_cada_documento() {
+    let (mut w, _) = editor("x");
+    check(
+        &mut w,
+        r#"
+        const d = document.implementation.createHTMLDocument('');
+        d.designMode = 'on';
+        eq(d.designMode, 'on'); eq(document.designMode, 'off'); eq(document.body.isContentEditable, false);
+        d.designMode = 'off';
+        document.designMode = 'on';
+        eq(d.designMode, 'off'); eq(d.body.isContentEditable, false, 'la del otro no cambia');
+        const { get, set } = Object.getOwnPropertyDescriptor(Document.prototype, 'designMode');
+        throws(() => get.call(document.body), 'TypeError');
+        throws(() => set.call({}, 'on'), 'TypeError');
+        "#,
+    );
+}
+
+/// Un pegado de muchos nodos se deshace entero; un paso que aun asi no cabe vacia la pila, para no
+/// deshacer nunca a medias.
+#[test]
+fn deshacer_muchos_cambios() {
+    let (mut w, _) = editor("a");
+    check(
+        &mut w,
+        r#"
+        sel(e.firstChild, 1);
+        eq(run('insertHTML', '<i>b</i>'.repeat(12000)), true); eq(e.querySelectorAll('i').length, 12000);
+        eq(run('undo'), true); eq(e.innerHTML, 'a');
+        eq(run('redo'), true); eq(e.querySelectorAll('i').length, 12000);
+        eq(run('selectAll'), true); eq(run('delete'), true);
+        eq(run('undo'), true); eq(e.querySelectorAll('i').length, 12000);
+        "#,
+    );
+    let (mut w, _) = editor(&"<div>x</div>".repeat(10_001));
+    check(
+        &mut w,
+        r#"
+        sel(e.firstChild.firstChild, 1); run('insertText', 'y');
+        getSelection().selectAllChildren(e);
+        eq(run('justifyCenter'), true); eq(e.querySelectorAll('[style]').length, 10001);
+        eq(run('undo'), false);
+        eq(e.querySelectorAll('[style]').length, 10001, 'nada a medias');
+        eq(e.firstChild.textContent, 'xy');
+        "#,
+    );
+}
+
+/// La seleccion que el usuario deja dentro de una sombra cerrada: la pagina no alcanza su rango ni
+/// borra ni estira desde alli.
+#[test]
+fn seleccion_en_una_sombra_cerrada() {
+    let (mut w, _) = editor("fuera");
+    js(
+        &mut w,
+        "const host = document.body.appendChild(document.createElement('div')); host.id = 'host';
+        host.attachShadow({ mode: 'closed' }).innerHTML = '<p id=p>secreto</p>';
+        globalThis.leaked = null;
+        Range.prototype.deleteContents = function () { leaked = this.startContainer.nodeValue; }; 'ok'",
+    );
+    let text = {
+        let d = w.document();
+        let root = d.shadow_root(d.element_by_id("host").expect("anfitrion")).expect("sombra");
+        let p = d.element_by_id_in(root, "p").expect("p");
+        d.get(p).and_then(|n| n.first_child()).expect("texto")
+    };
+    w.set_selection((text, 0), (text, 7));
+    check(
+        &mut w,
+        r#"
+        const s = getSelection();
+        eq(s.anchorNode, document.body);
+        s.deleteFromDocument();
+        eq(leaked, null, 'el rango de dentro no sale');
+        "#,
+    );
+    let kept = w.document().get(text).and_then(|n| n.as_text().map(str::to_string));
+    assert_eq!(kept.as_deref(), Some("secreto"));
+    check(
+        &mut w,
+        r#"
+        const s = getSelection(), out = e.firstChild;
+        s.extend(out, 2);
+        eq(s.anchorNode, out, 'hacia otro arbol queda plegada alli'); eq(s.anchorOffset, 2); eq(s.isCollapsed, true); eq(s.toString(), '');
+        "#,
+    );
+}

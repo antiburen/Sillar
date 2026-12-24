@@ -76,8 +76,8 @@ opcional, que vendrá más adelante, podrá recortarlo; por defecto se comporta 
   las notificaciones se deniegan sin preguntar tras 1 o 2 segundos con la pestaña a la vista, y lo decidido allí se
   olvida al cerrar su última ventana. Una pestaña muestra sus preguntas de una en una (hasta cuatro esperando). Revela la
   decisión del usuario para ese origen, como en Chrome. `new Notification()` valida como Chrome y lanza `error`: aún no
-  se muestran notificaciones. Pendiente: que un documento ya cargado note lo decidido después en otra pestaña o al
-  restablecer los permisos (hasta recargarlo).
+  se muestran notificaciones. Lo que cambie después (en otra pestaña o al restablecer los permisos) lo ven también los
+  documentos ya cargados, con su evento `change` en `PermissionStatus`.
 - `chrome.loadTimes()`, `chrome.csi()` y `chrome.app` (solo con `window.chrome`): formas de Chrome, `tran` 15 y `app`
   no instalada, fijos; el protocolo, la clase de navegación (`"Reload"`, `"BackForward"` u `"Other"`) y los instantes
   son los mismos que dan `performance` y su entrada de navegación, así que no revelan nada nuevo.
@@ -460,7 +460,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   y `relatedTarget` se redirige. Difiere de Chrome: nodos de dentro puestos por un script con `document.getSelection()` no
   se devuelven y mover el `Range` redirigido no mueve la selección. No está: arrastrar el texto seleccionado; escribir con JavaScript
   desactivado; el texto bidireccional (el cursor va en orden lógico); en texto girado o inclinado el cursor se pinta
-  vertical (con `translate` y `scale`, cursor y pulsación van donde se ve). El deshacer propio es uno por documento y guarda 100 pasos.
+  vertical (con `translate` y `scale`, cursor y pulsación van donde se ve). El deshacer propio es uno por documento y guarda 100 pasos; lo que entra o sale seguido
+  de un mismo sitio (un pegado, un borrado) es un solo cambio, y un paso de más de 10.000 cambios no se puede deshacer:
+  vacía las pilas, nunca deshace a medias. `designMode` es de cada documento (el de uno sin ventana no hace editable
+  nada). Con la selección del usuario dentro de una sombra, `deleteFromDocument` desde fuera no hace nada y `extend`
+  hacia otro árbol la pliega allí; `getSelection().toString()` sí devuelve ese texto (sin dar ningún nodo).
 - Documento y globales de otras ventanas (ver Marcos, en rsmium).
 - Interfaces de SVG: existen las de cada elemento (`SVGPathElement`, `SVGRectElement`, `SVGTextElement`...), con su
   herencia. Están `getBBox` (con el texto, `use` de la misma página e `<image>`; sin las opciones de relleno, trazo o recorte),

@@ -501,3 +501,40 @@ fn dom_exception_es_un_error() {
         "true,HierarchyRequestError,true,false"
     );
 }
+
+/// Lo contestado a este documento vale mientras el navegador diga lo mismo que entonces: revocado
+/// en ajustes, se lee lo nuevo y `permissions.query` avisa.
+#[test]
+fn notificaciones_revocadas() {
+    let (mut w, s) = window();
+    s.permission_answer.set(Some(true));
+    check(
+        &mut w,
+        "globalThis.heard = []; Notification.requestPermission();
+        navigator.permissions.query({ name: 'notifications' }).then(p => { globalThis.p = p; p.onchange = () => heard.push(p.state); });",
+    );
+    w.run_tasks(100);
+    // Un cambio de otro permiso, con esta respuesta sin guardar: sigue lo contestado.
+    w.permissions_changed();
+    w.run_tasks(100);
+    check(&mut w, "eq(Notification.permission, 'granted'); eq(p.state, 'granted');");
+    // El navegador guarda la decision y la manda; despues el usuario la cambia en ajustes.
+    for (saved, expected) in [(Some(true), "granted"), (None, "default"), (Some(false), "denied")] {
+        s.permission_saved.set(saved);
+        w.permissions_changed();
+        w.run_tasks(100);
+        assert_eq!(js(&mut w, "Notification.permission"), expected);
+    }
+    check(&mut w, "eq(heard.join(), 'prompt,denied');");
+
+    // Sin que nadie lea entre la decision guardada y la revocacion.
+    let (mut w, s) = window();
+    s.permission_answer.set(Some(true));
+    check(&mut w, "Notification.requestPermission();");
+    w.run_tasks(100);
+    for saved in [Some(true), None] {
+        s.permission_saved.set(saved);
+        w.permissions_changed();
+    }
+    assert_eq!(js(&mut w, "Notification.permission"), "default");
+}

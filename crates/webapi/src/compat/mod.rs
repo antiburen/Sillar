@@ -11,7 +11,7 @@ mod memory;
 mod notification;
 mod shape;
 
-pub(crate) use notification::{permission_reply, state as notification_state};
+pub(crate) use notification::{answered as notification_answered, permission_reply, state as notification_state};
 
 use rsm_js::{Runtime, Value};
 use rsm_webapi_core::bind::*;

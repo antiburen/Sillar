@@ -714,3 +714,46 @@ fn el_array_de_hojas_adoptadas_sujeta_su_raiz() {
     }
     check(&mut w, "a.push(new CSSStyleSheet()); eq(a.length, 1);");
 }
+
+/// El realm de edicion se va con su documento aunque el runtime siga para otros, y sigue en su
+/// sitio (con su pila de deshacer) mientras el documento vive.
+#[test]
+fn el_realm_de_edicion_se_va_con_su_documento() {
+    let o = WindowOptions { url: "https://example.test/a".into(), ..Default::default() };
+    let edit = |w: &mut Window, text: &str| {
+        let code = format!(
+            "if (!window.e) {{ const d = document; if (!d.body) d.appendChild(d.createElement('html')).appendChild(d.createElement('body')); \
+             d.body.innerHTML = '<div contenteditable>x</div>'; window.e = d.body.firstChild; getSelection().setBaseAndExtent(e.firstChild, 1, e.firstChild, 1); }} \
+             document.execCommand('insertText', false, '{text}'); e.textContent"
+        );
+        js(w, &code)
+    };
+    let (mut a, _) = window_with("<!DOCTYPE html><body></body>", o.clone());
+    assert_eq!(edit(&mut a, "y"), "xy");
+    let mut agent = a.share(1).expect("comparte");
+    let mut after = |a: &mut Window, from: u32, to: u32| {
+        for page in from..to {
+            let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+            parser.feed_str("<!DOCTYPE html><body></body>");
+            parser.finish();
+            let host = Box::new(TestHost(Rc::new(Shared { seed: Cell::new(1), ..Default::default() })));
+            let Ok(Ok(mut b)) = Window::new_in(&mut agent, page, host, o.clone(), parser) else { panic!("fuera del agente") };
+            assert_eq!(edit(&mut b, "z"), "xz");
+            b.unlend(&mut agent);
+        }
+        a.lend(&mut agent);
+        for _ in 0..4 {
+            a.collect_garbage();
+        }
+        let used = a.runtime().memory_usage();
+        a.unlend(&mut agent);
+        used
+    };
+    let first = after(&mut a, 2, 4);
+    let later = after(&mut a, 4, 24);
+    // Cada realm de edicion retenido pesa unos 80 KB.
+    assert!(later < first + 200_000, "{first} -> {later}");
+    a.lend(&mut agent);
+    assert_eq!(edit(&mut a, "w"), "xyw");
+    assert_eq!(js(&mut a, "document.execCommand('undo'); e.textContent"), "xy");
+}

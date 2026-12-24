@@ -174,6 +174,32 @@ fn remove_range(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     kept(cx, rt, "sel.removeRange", c.this, &[c.arg(0)])
 }
 
+/// Como la norma, borra solo con los dos extremos en el arbol de la seleccion, y sin pasar por lo
+/// que la pagina haya puesto en `Range`: le daria el rango y, con el, una sombra cerrada.
+fn delete_from_document(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
+    // La original rechaza lo que no es un `Selection`.
+    kept(cx, rt, "sel.rangeCount", c.this, &[])?;
+    let scope = scope_of(cx, rt, c.this)?.unwrap_or_else(|| cx.doc().root());
+    let inside = selected(cx).is_some_and(|(a, f)| cx.doc().root_of(a.0) == scope && cx.doc().root_of(f.0) == scope);
+    if !inside {
+        return Ok(Value::UNDEFINED);
+    }
+    let range = kept(cx, rt, "sel.getRangeAt", c.this, &[Value::number(0.0)])?;
+    kept(cx, rt, "sel.deleteContents", range, &[])
+}
+
+/// Como la norma, hacia un nodo de otro arbol la seleccion queda plegada alli: estirada, iria de
+/// dentro de una sombra hasta fuera.
+fn extend(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
+    let args = [c.arg(0), c.arg(1)];
+    if let (Some(n), Some((anchor, _))) = (cx.node_of(rt, args[0]), selected(cx))
+        && cx.doc().root_of(n) != cx.doc().root_of(anchor.0)
+    {
+        return kept(cx, rt, "sel.collapse", c.this, &args);
+    }
+    kept(cx, rt, "sel.extend", c.this, &args)
+}
+
 fn composed_ranges(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let mut roots = Vec::new();
     if c.arg(0).is_object() {
@@ -280,15 +306,19 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     }
     replace(cx, rt, selection, "getRangeAt", "sel.getRangeAt", false, get_range_at)?;
     replace(cx, rt, selection, "removeRange", "sel.removeRange", false, remove_range)?;
-    let all = get(cx, rt, selection, "removeAllRanges")?;
-    cx.set_misc(rt, "sel.removeAllRanges", all);
+    replace(cx, rt, selection, "deleteFromDocument", "sel.deleteFromDocument", false, delete_from_document)?;
+    replace(cx, rt, selection, "extend", "sel.extend", false, extend)?;
+    for (method, name) in [("removeAllRanges", "sel.removeAllRanges"), ("collapse", "sel.collapse")] {
+        let v = get(cx, rt, selection, method)?;
+        cx.set_misc(rt, name, v);
+    }
     let g = rt.global_object();
     for (class, name) in [("Range", "sel.Range"), ("StaticRange", "sel.StaticRange")] {
         let v = get(cx, rt, g, class)?;
         cx.set_misc(rt, name, v);
     }
     let range = prototype(cx, rt, "Range")?;
-    for (method, name) in [("setStart", "sel.setStart"), ("setEnd", "sel.setEnd")] {
+    for (method, name) in [("setStart", "sel.setStart"), ("setEnd", "sel.setEnd"), ("deleteContents", "sel.deleteContents")] {
         let v = get(cx, rt, range, method)?;
         cx.set_misc(rt, name, v);
     }

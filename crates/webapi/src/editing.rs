@@ -50,21 +50,39 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     Ok(())
 }
 
-/// `document.designMode`.
+/// El documento de `this`: `None`, el de la ventana; `Some`, uno sin ella.
+fn other_document(cx: &Cx, rt: &mut Runtime, this: Value) -> Res<Option<Value>> {
+    let Some(node) = cx.node_of(rt, this).filter(|&n| cx.doc().get(n).is_some_and(|x| matches!(x.data, rsm_dom::NodeData::Document))) else {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    };
+    Ok((node != cx.doc().root()).then_some(this))
+}
+
+/// `document.designMode`, de cada documento: el de uno sin ventana no hace editable nada.
 fn install_design_mode(cx: &Rc<Cx>, rt: &mut Runtime, proto: Value) -> Res<()> {
     let c = cx.clone();
-    let get = rt.new_function("get designMode", 0, move |rt, _| {
-        let on = c.doc().design_mode;
+    let get = rt.new_function("get designMode", 0, move |rt, call| {
+        let on = match other_document(&c, rt, call.this)? {
+            Some(other) => {
+                let v = c.slot_get(rt, other, "designMode")?;
+                rt.to_boolean(v)
+            }
+            None => c.doc().design_mode,
+        };
         sv(rt, if on { "on" } else { "off" })
     });
     let keep = rt.root(get);
     let c = cx.clone();
     let set = rt.new_function("set designMode", 1, move |rt, call| {
-        let v = arg_str(&c, rt, call, 0)?;
-        match v.to_ascii_lowercase().as_str() {
-            "on" => c.doc_mut().design_mode = true,
-            "off" => c.doc_mut().design_mode = false,
-            _ => {}
+        let other = other_document(&c, rt, call.this)?;
+        let on = match arg_str(&c, rt, call, 0)?.to_ascii_lowercase().as_str() {
+            "on" => true,
+            "off" => false,
+            _ => return Ok(Value::UNDEFINED),
+        };
+        match other {
+            Some(other) => c.slot_set(rt, other, "designMode", Value::boolean(on))?,
+            None => c.doc_mut().design_mode = on,
         }
         Ok(Value::UNDEFINED)
     });
@@ -135,10 +153,9 @@ fn api(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let originals = crate::originals::table(cx, rt)?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[natives, originals])?;
     cx.slot_set(rt, holder, "editApi", api)?;
-    // La ventana en blanco de un marco se descarta con el: el realm de edicion, con ella.
-    if cx.page.borrow().frame.depth > 0 {
-        rt.remove_realm(realm);
-    }
+    // Retirado: lo sujeta la ranura y se va con su documento, tambien en un runtime que sigue
+    // para otros (un marco que se quita, una navegacion dentro del mismo agente).
+    rt.remove_realm(realm);
     drop((keep, keep_init));
     Ok(api)
 }

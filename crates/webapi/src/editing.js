@@ -1154,20 +1154,38 @@
   const snapshot = () => { const r = current(); return r === null ? null : [startC(r), startO(r), endC(r), endO(r)]; };
   const samePoints = (a, b) => a !== null && b !== null && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
   const restore = at => { if (at !== null && isConnected(at[0]) && isConnected(at[2])) select(at[0], Math.min(at[1], length(at[0])), at[2], Math.min(at[3], length(at[2]))); };
+  // Los nodos que entran o salen seguidos de un mismo sitio son un solo cambio (un pegado, un
+  // borrado). `null` si ni asi caben: a medias no se deshace nada.
   const changesOf = records => {
     const out = [];
-    for (let i = 0; i < records.length && i < MAX_CHANGES; i++) {
+    let run = null;
+    for (let i = 0; i < records.length; i++) {
       const r = records[i], type = rType(r), t = rTarget(r);
-      if (type === 'childList') out[out.length] = { type, t, added: nodes(rAdded(r)), removed: nodes(rRemoved(r)), next: rNext(r) };
-      else out[out.length] = { type, t, name: type === 'attributes' ? rName(r) : null, old: rOld(r), now: null };
+      if (type !== 'childList') {
+        run = null;
+        out[out.length] = { type, t, name: type === 'attributes' ? rName(r) : null, old: rOld(r), now: null };
+      } else {
+        const added = nodes(rAdded(r)), removed = nodes(rRemoved(r)), next = rNext(r);
+        if (run !== null && run.t === t && removed.length === 0 && run.removed.length === 0 && run.next === next) {
+          for (let k = 0; k < added.length; k++) run.added[run.added.length] = added[k];
+        } else if (run !== null && run.t === t && added.length === 0 && run.added.length === 0 && run.next === removed[0]) {
+          for (let k = 0; k < removed.length; k++) run.removed[run.removed.length] = removed[k];
+          run.next = next;
+        } else {
+          run = out[out.length] = { type, t, added, removed, next };
+        }
+      }
+      if (out.length > MAX_CHANGES) return null;
     }
     // El valor nuevo de cada cambio es el anterior del siguiente en el mismo sitio.
-    for (let i = 0; i < out.length; i++) {
+    const later = new Map();
+    for (let i = out.length - 1; i >= 0; i--) {
       const c = out[i];
       if (c.type === 'childList') continue;
-      let j = i + 1;
-      while (j < out.length && !(out[j].type === c.type && out[j].t === c.t && out[j].name === c.name)) j++;
-      c.now = j < out.length ? out[j].old : c.type === 'attributes' ? getAttr(c.t, c.name) : textData(c.t);
+      let seen = later.get(c.t);
+      if (seen === undefined) later.set(c.t, seen = new Map());
+      c.now = seen.has(c.name) ? seen.get(c.name) : c.type === 'attributes' ? getAttr(c.t, c.name) : textData(c.t);
+      seen.set(c.name, c.old);
     }
     return out;
   };
@@ -1193,7 +1211,9 @@
     } finally {
       const changes = changesOf(takeRecords(observer));
       disconnect(observer);
-      if (changes.length > 0) push({ host, kind, before, after: snapshot(), changes });
+      // Un paso que no cabe deja sin sentido los de antes: se olvida todo.
+      if (changes === null) undoStack.length = redoStack.length = 0;
+      else if (changes.length > 0) push({ host, kind, before, after: snapshot(), changes });
     }
   };
   const replay = (changes, forward) => {
