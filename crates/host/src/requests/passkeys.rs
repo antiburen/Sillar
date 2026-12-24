@@ -11,7 +11,7 @@ mod response;
 #[cfg(any(test, feature = "pruebas"))]
 pub mod fake;
 
-use super::{HostMsg, PageEvent, Processes};
+use crate::host::{HostMsg, PageEvent, Processes};
 use rsm_net::permissions_policy::Feature;
 use rsm_protocol::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
 use rsm_protocol::{DocumentId, PageId, ToRenderer};
@@ -189,7 +189,7 @@ impl Processes {
         let _ = h.chan.send_control(lost.encode());
     }
 
-    pub(super) fn on_credentials(&mut self, host: u32, page: PageId, doc: DocumentId, op: CredentialsOp, out: &mut Vec<PageEvent>) {
+    pub(crate) fn on_credentials(&mut self, host: u32, page: PageId, doc: DocumentId, op: CredentialsOp, out: &mut Vec<PageEvent>) {
         let id = match &op {
             CredentialsOp::Create { id, .. } | CredentialsOp::Get { id, .. } | CredentialsOp::Available { id } => *id,
             CredentialsOp::Abort { id } => {
@@ -240,7 +240,7 @@ impl Processes {
     }
 
     /// Contesta las consultas de ese modo y sigue con las que queden.
-    pub(super) fn on_passkey_available(&mut self, private: bool, available: bool) {
+    pub(crate) fn on_passkey_available(&mut self, private: bool, available: bool) {
         self.passkeys.querying = false;
         let (ready, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.passkeys.queries).into_iter().partition(|q| q.private == private);
         self.passkeys.queries = waiting;
@@ -361,7 +361,7 @@ impl Processes {
         }
     }
 
-    pub(super) fn on_passkey_done(&mut self, token: u64, result: Result<Outcome, Failure>) {
+    pub(crate) fn on_passkey_done(&mut self, token: u64, result: Result<Outcome, Failure>) {
         // Cancelada o de un documento que ya no esta: no hay a quien contestar.
         let Some(p) = self.passkeys.pending.take_if(|p| p.token == token) else { return };
         // Como Chrome: un alta que acaba con la pestana oculta no se entrega (aunque la clave

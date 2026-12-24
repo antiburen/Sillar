@@ -6,12 +6,8 @@
 //! navegador al confirmar la navegacion) y que peticiones tiene abiertas. Un mensaje
 //! malformado o imposible expulsa al renderer.
 
-mod autofill;
-pub mod capture;
 mod clear_on_exit;
-mod clipboard;
 mod coord;
-pub(crate) mod dialogs;
 use crate::delivery;
 #[cfg(feature = "pruebas")]
 pub use crate::delivery::TestDelivery;
@@ -23,6 +19,9 @@ use crate::frames::{self, ports};
 use crate::graphics::webgl;
 use crate::hang::{self, Silence, Unacked, Verdict};
 pub use crate::page_events::{GoneReason, PageEvent, PageNavigation, ProcessInfo, Traversal};
+use crate::requests::clipboard;
+pub(crate) use crate::requests::dialogs;
+pub use crate::requests::{capture, passkeys};
 pub use rsm_gpuhost::gpu;
 use rsm_gpuhost::vsync;
 pub mod fonts;
@@ -31,7 +30,6 @@ mod idb;
 mod media_panel;
 pub use media_panel::{MediaPanelSource, clean_shown};
 pub mod isolation;
-pub mod passkeys;
 /// Plazos de los service workers ([`HostConfig::service_workers`]).
 pub use rsm_sw::Timeouts as ServiceWorkerTimeouts;
 pub(crate) mod storage_out;
@@ -377,7 +375,7 @@ pub(crate) struct RendererHost {
     counters: Arc<reader::Counters>,
     hello: bool,
     pub(crate) pages: Vec<PageId>,
-    closed_pages: HashSet<PageId>,
+    pub(crate) closed_pages: HashSet<PageId>,
     ping: Option<(u32, Instant)>,
     last_ping: Instant,
     /// Cuanto lleva sin contestar lo que se espera de el (el saludo o un Ping).
@@ -564,7 +562,7 @@ pub struct Processes {
     /// `window.open`, `opener` y lo que cada ventana puede hacer con las demas.
     pub(crate) windows: crate::windows::Windows,
     next_surface: u32,
-    next_edit: u32,
+    pub(crate) next_edit: u32,
     /// Las pestanas por la ultima vez que empezaron a sonar.
     sounded: Vec<PageId>,
     /// Ver [`Processes::set_system_media_keys`].
@@ -607,7 +605,7 @@ pub struct Processes {
     pub idb: crate::idb::IdbHub,
     pub coord: crate::coord::CoordHub,
     /// La peticion de `navigator.credentials` en curso (ver [`passkeys`]).
-    passkeys: passkeys::Passkeys,
+    pub(crate) passkeys: passkeys::Passkeys,
     /// Dispositivos de captura y lo decidido sobre los permisos (ver [`capture`]).
     pub(crate) captures: capture::Captures,
     /// Lo que las paginas tienen en marcha de los aparatos del equipo.

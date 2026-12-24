@@ -2,7 +2,7 @@
 //! seguro, la politica de permisos, el foco del teclado y la pulsacion, y leer acaba siempre en
 //! una decision del usuario (la toma la aplicacion, con [`PageEvent::Permission`]).
 
-use super::{PageEvent, Processes};
+use crate::host::{PageEvent, Processes};
 use rsm_net::permissions_policy::Feature;
 use rsm_protocol::{ClipboardData, ClipboardStatus, DocumentId, EditCommand, MediaMenuAction, PageId, PermissionKind, RequestId, ToRenderer, limits};
 use rsm_sys::window::Image;

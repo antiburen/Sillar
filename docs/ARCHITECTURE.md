@@ -80,7 +80,7 @@ bits (`ScriptContext::features`) to answer its scripts.
 The browser keeps what the user decided per top-level origin and sends each document only what it may see: the tab gets its
 own origin's decisions and a frame only the ones the permissions policy can delegate (geolocation, camera, microphone), in
 `ScriptContext::permissions` and, when they change, `PermissionStates` (`permissions.query` and its `change`). The device
-list is filtered in the browser (`rsm-host`, `host/capture.rs`, with `rsm-capture`): a renderer never receives the name or
+list is filtered in the browser (`rsm-host`, `requests/capture.rs`, with `rsm-capture`): a renderer never receives the name or
 identifier of a device its document may not show. Without permission there is one blank entry per class that is present.
 The list itself is read by the capture process (`rsm-captureproc`), asked without waiting on the browser thread, one read
 at a time; a driver that crashes or hangs costs that process. Reading real devices from inside its sandbox is not checked
@@ -95,7 +95,7 @@ permission message.
 
 ## Clipboard
 The browser owns the clipboard. `navigator.clipboard` (`rsm-webapi/clipboard.js`) checks what the page can check for itself
-and the browser checks it again (`host/clipboard.rs`): secure context, permissions policy, keyboard focus and, to write, a
+and the browser checks it again (`requests/clipboard.rs`): secure context, permissions policy, keyboard focus and, to write, a
 recent user input (at most 16 writes per input). Reading always ends in a user decision: the browser turns the request into a
 `ClipboardRead` permission question and only then reads; a renderer cannot ask for that permission any other way. Keyboard
 Copy and Cut are answered by the page with the command number the browser gave it, once. Text and HTML travel in the message

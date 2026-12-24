@@ -33,6 +33,7 @@ pub use rsm_net::netlog;
 mod network;
 pub mod page_events;
 mod reader;
+mod requests;
 mod service_workers;
 mod shared_workers;
 mod storage_events;

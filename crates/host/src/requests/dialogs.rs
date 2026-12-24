@@ -2,7 +2,7 @@
 //! renderer: **todo** `Dialog` recibido se contesta, se muestre o no, y el que estuviera abierto
 //! se cancela cuando su pagina se cierra o carga otro documento.
 
-use super::{PageEvent, Processes};
+use crate::host::{PageEvent, Processes};
 use rsm_protocol::{DialogKind, DocumentId, PageId, ToBrowser, ToRenderer, limits, sandbox};
 use rsm_url::{Origin, Url};
 
@@ -31,7 +31,7 @@ impl Processes {
     }
 
     /// Un dialogo que pide la pagina `page` del renderer `host_id`.
-    pub(super) fn on_dialog(&mut self, host_id: u32, m: ToBrowser, out: &mut Vec<PageEvent>) {
+    pub(crate) fn on_dialog(&mut self, host_id: u32, m: ToBrowser, out: &mut Vec<PageEvent>) {
         let ToBrowser::Dialog { page, doc, dialog, kind, message, default_text } = m else { return };
         let refuse = ToRenderer::DialogReply { page, dialog, accepted: false, text: None };
         let Some(p) = self.pages.get(&page) else {
@@ -71,7 +71,7 @@ impl Processes {
         let ctx = p.ctx.as_ref()?;
         // Ni de un documento ya retirado, ni mientras se le pregunta si se puede salir, ni
         // congelado; el de salida solo lo abre el navegador.
-        if doc < p.doc || self.leave.waiting(page) || p.frozen != super::Frozen::No || kind == DialogKind::BeforeUnload {
+        if doc < p.doc || self.leave.waiting(page) || p.frozen != crate::host::Frozen::No || kind == DialogKind::BeforeUnload {
             return None;
         }
         // Uno a la vez por pestana.

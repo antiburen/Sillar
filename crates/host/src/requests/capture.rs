@@ -6,7 +6,7 @@
 //! dispositivos la da el proceso de captura, sin que este hilo la espere, y se filtra aqui: al
 //! renderer no le llega el nombre ni el identificador de nada que su documento no pueda ensenar.
 
-use super::Processes;
+use crate::host::Processes;
 use rsm_capture::broker::{Broker, Source};
 use rsm_capture::listing::{Exposure, Listing};
 use rsm_capture::sessions::Sessions;
@@ -115,7 +115,7 @@ impl Processes {
     }
 
     /// Se cerro la sesion de incognito: ni lo decidido en ella ni sus identificadores quedan.
-    pub(super) fn forget_private_capture(&mut self) {
+    pub(crate) fn forget_private_capture(&mut self) {
         self.new_private_capture_key();
         self.captures.sites.retain(|(incognito, _), _| !incognito);
     }
@@ -161,7 +161,7 @@ impl Processes {
         }
     }
 
-    pub(super) fn on_capture(&mut self, page: PageId, doc: DocumentId, op: CaptureOp) {
+    pub(crate) fn on_capture(&mut self, page: PageId, doc: DocumentId, op: CaptureOp) {
         if self.pages.get(&page).is_none_or(|p| p.doc != doc) {
             return;
         }
