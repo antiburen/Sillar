@@ -409,6 +409,8 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     };
     let slots = rt.new_host_slot_key();
     let slots = rt.root(slots);
+    let owner = rt.new_host_slot_key();
+    let owner = rt.root(owner);
     let target = rt.new_host_slot_key();
     let target = rt.root(target);
     let current_target = rt.new_host_slot_key();
@@ -422,7 +424,7 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
         Ok(Value::UNDEFINED)
     });
     let tramp = rt.root(tramp);
-    cx.h.set(Helpers { slots, target, current_target, terminate, trampoline: tramp, misc: RefCell::new(Default::default()) })
+    cx.h.set(Helpers { slots, owner, target, current_target, terminate, trampoline: tramp, misc: RefCell::new(Default::default()) })
         .map_err(|_| "helpers".to_string())?;
     for name in HELPER_NAMES {
         let v = get(rt, name)?;

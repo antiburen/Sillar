@@ -273,9 +273,9 @@ fn moved(o: &ObjData, n: NodeId) -> Option<(ObjData, &'static str)> {
     match o {
         ObjData::TokenList { attr, .. } => Some((ObjData::TokenList { el: n, attr }, "DOMTokenList")),
         ObjData::Dataset(_) => Some((ObjData::Dataset(n), "DOMStringMap")),
+        ObjData::InlineStyle(_) => Some((ObjData::InlineStyle(n), "CSSStyleDeclaration")),
         ObjData::Attributes(_) => Some((ObjData::Attributes(n), "NamedNodeMap")),
         ObjData::Collection(c) => c.moved(n),
-        o @ ObjData::Area(_) => (crate::areas::areas().moved_to)(o, n),
         _ => None,
     }
 }
@@ -349,7 +349,7 @@ fn movable(owner: &Cx, rt: &mut Runtime, root: NodeId, nodes: &[NodeId]) -> bool
             let hit = match o {
                 ObjData::Range(r) => cites(&r.start.0) || cites(&r.end.0),
                 ObjData::TokenList { el, .. } => cites(el),
-                ObjData::Dataset(n) | ObjData::Attributes(n) | ObjData::Validity(n) => cites(n),
+                ObjData::Dataset(n) | ObjData::InlineStyle(n) | ObjData::Attributes(n) | ObjData::Validity(n) => cites(n),
                 ObjData::Attr(a) => a.owner.as_ref().is_some_and(cites),
                 ObjData::NodeList(l) => match l {
                     NodeListData::Static(v) => v.iter().any(cites),

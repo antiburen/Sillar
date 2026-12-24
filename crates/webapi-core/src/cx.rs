@@ -192,6 +192,7 @@ fn pure_data(d: &ObjData) -> bool {
         | O::Collection(_)
         | O::TokenList { .. }
         | O::Dataset(_)
+        | O::InlineStyle(_)
         | O::Attributes(_)
         | O::Attr(_)
         | O::Event(_)
@@ -296,6 +297,9 @@ impl State {
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Helpers {
     pub slots: Rooted,
+    /// Nombre privado del objeto al que sujeta otro que no necesita almacen (ver
+    /// [`Cx::new_owned_obj`]).
+    pub owner: Rooted,
     /// Nombres privados del `target` y el `currentTarget` de los eventos: cambian en cada
     /// despacho y no pasan por el almacen privado.
     pub target: Rooted,
@@ -530,6 +534,20 @@ impl Cx {
         let v = rt.new_host_object(class, data);
         self.stamp(rt, v)?;
         Ok(v)
+    }
+    /// Como [`Cx::new_obj`] para un objeto que solo necesita mantener vivo a `owner`: lo sujeta un
+    /// nombre privado suyo, sin un almacen entero (que crea la primera ranura que se escriba).
+    pub fn new_owned_obj(&self, rt: &mut Runtime, class: ClassId, d: ObjData, owner: Value) -> Value {
+        let data = self.insert_obj(d);
+        let v = rt.new_host_object(class, data);
+        let k = self.hp().owner.get(rt);
+        rt.set_host_slot(v, k, owner);
+        v
+    }
+    /// Lo que sujeta un objeto de [`Cx::new_owned_obj`] (`undefined` si no es de esos).
+    pub fn held_owner(&self, rt: &mut Runtime, o: Value) -> Value {
+        let k = self.hp().owner.get(rt);
+        rt.host_slot(o, k)
     }
     /// Evento nuevo sin almacen privado, que crea la primera ranura que se escriba: la mayoria
     /// de los eventos no escriben ninguna.

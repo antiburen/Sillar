@@ -466,3 +466,23 @@ fn font_family_names_are_quoted_only_when_needed() {
         assert_eq!(read(&mut t, value), format!("{shown} {shown}"), "{value}");
     }
 }
+
+#[test]
+fn an_inline_style_object_is_small_and_keeps_its_element() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body></body>");
+    t.js("var cells = Array.from({ length: 2000 }, () => document.createElement('div')); 0");
+    t.page.collect_garbage();
+    let before = t.page.script_heap_bytes();
+    t.js("for (const d of cells) d.style; 0");
+    t.page.collect_garbage();
+    // El objeto de estilo y, en el elemento, el almacen que lo guarda: ni uno mas para que el
+    // estilo sujete a su elemento. Las cuentas del recolector son exactas.
+    let each = (t.page.script_heap_bytes() - before) / 2000;
+    assert!(each <= 240, "{each} bytes de heap por elemento");
+    // Con solo el estilo a mano, el elemento suelto sigue vivo.
+    t.js("var s = (() => document.createElement('p').style)(); 0");
+    t.page.collect_garbage();
+    t.js("for (let i = 0; i < 100; i++) document.createElement('p').style.color = 'blue'; s.color = 'red'; 0");
+    assert_eq!(t.js("[s.color, s.cssText, s.parentRule].map(String).join()"), "red,color: red;,null");
+}

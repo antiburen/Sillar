@@ -1887,7 +1887,6 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     media_audio_ctor: crate::media::audio_ctor,
     is_media_source: crate::mse::is_media_source,
     cites_node: |o, cites| crate::media::cites_node(o, cites) || rsm_webapi_cssom::cites_node(o, cites) || rsm_webapi_dom::traversal::cites_node(o, cites),
-    moved_to: rsm_webapi_cssom::moved_to,
     cssom_register: rsm_webapi_cssom::register,
     cssom_install: rsm_webapi_cssom::install,
     style_mixin: rsm_webapi_cssom::style_mixin,

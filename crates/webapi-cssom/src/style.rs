@@ -276,8 +276,7 @@ fn camel_to_kebab(name: &str) -> String {
 }
 
 fn style_data(cx: &Cx, rt: &Runtime, v: Value) -> Option<StyleData> {
-    let d = cx.obj_data(rt, v)?;
-    cx.s.borrow().objs.get(d)?.area::<StyleData>().cloned()
+    data_of(cx, cx.obj_data(rt, v)?)
 }
 fn this_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<StyleData> {
     match style_data(cx, rt, call.this) {
@@ -552,8 +551,11 @@ pub(crate) fn style_object(cx: &Cx, rt: &mut Runtime, data: StyleData, owner: Va
         }
     }
     let c = cx.c().get("CSSStyleDeclaration");
-    let v = cx.new_obj(rt, c, ObjData::area_new(data))?;
-    cx.slot_set(rt, v, "owner", owner)?;
+    let data = match data {
+        StyleData::Inline(n) => ObjData::InlineStyle(n),
+        other => ObjData::area_new(other),
+    };
+    let v = cx.new_owned_obj(rt, c, data, owner);
     if let Some(k) = cache {
         cx.slot_set(rt, owner, k, v)?;
     }
@@ -649,7 +651,10 @@ fn named_property(cx: &Cx, d: u64, name: &str) -> Option<(StyleData, String)> {
 }
 
 fn data_of(cx: &Cx, d: u64) -> Option<StyleData> {
-    cx.s.borrow().objs.get(d)?.area::<StyleData>().cloned()
+    match cx.s.borrow().objs.get(d)? {
+        ObjData::InlineStyle(n) => Some(StyleData::Inline(*n)),
+        other => other.area::<StyleData>().cloned(),
+    }
 }
 
 /// `CSS.escape`: serializa un identificador.
@@ -810,7 +815,7 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .getter("parentRule", |cx, rt, call| {
             let s = this_style(cx, rt, call)?;
             match s {
-                StyleData::Rule(_) | StyleData::Descriptors(_) => cx.slot_get(rt, call.this, "owner"),
+                StyleData::Rule(_) | StyleData::Descriptors(_) => Ok(cx.held_owner(rt, call.this)),
                 _ => Ok(Value::NULL),
             }
         })

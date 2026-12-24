@@ -22,6 +22,8 @@ pub enum ObjData {
         attr: &'static str,
     },
     Dataset(NodeId),
+    /// El `style` de un elemento. Hay uno por cada elemento del que se lee, asi que va sin caja.
+    InlineStyle(NodeId),
     Attributes(NodeId),
     Attr(Box<AttrData>),
     Event(Box<crate::events::EventData>),
