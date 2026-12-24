@@ -212,6 +212,35 @@ fn a_loose_image_is_used_again_without_asking() {
 /// `<object>` sin complementos ni documentos anidados: si `data` es una imagen (por `type`, por
 /// el tipo de una URL `data:` o por la extension) se muestra como un `<img>`; si no, o si falla,
 /// su contenido alternativo. Es lo que necesitan los ojos de Acid2.
+/// `drawImage` de imagenes que la pantalla ya ha encargado a los hilos de decodificacion: se queda con el
+/// encargo, este en cola, en marcha o hecho y sin recoger, y despues se ven igual en la pagina.
+#[test]
+fn draw_image_takes_a_decode_under_way() {
+    let mut t = Test::scripted();
+    // Mas imagenes que hilos de decodificacion hay como mucho: alguna tiene que estar en cola.
+    let mut body = String::from("<!DOCTYPE html><style>img{position:absolute;left:0;top:0;display:none}canvas{display:none}</style><canvas id=c width=6 height=1></canvas>");
+    for n in 0..6u8 {
+        t.resource(&format!("{BASE}{n}.png"), "image/png", png(600, 600, [n * 40, 100, 0, 255]));
+        body += &format!("<img src={n}.png>");
+    }
+    t.load_as(&format!("{BASE}page.html"), "text/html", body.as_bytes());
+    t.settle();
+    // Cargadas sin verse, para que nada las haya decodificado: se muestran y se pinta sin dar vueltas.
+    t.js("document.querySelectorAll('img').forEach(i => i.style.display = 'block'); 0");
+    t.paint();
+    assert!(!t.page.idle(), "pintar encarga las decodificaciones");
+    let drawn = t.js("const g = document.getElementById('c').getContext('2d');
+        document.querySelectorAll('img').forEach((i, n) => g.drawImage(i, n, 0, 1, 1));
+        Array.from(g.getImageData(0, 0, 6, 1).data).filter((_, i) => i % 4 == 0).join()");
+    assert_eq!(drawn, "0,40,80,120,160,200");
+    // Sin haber dado una vuelta: ya no queda nada encargado, o se habrian decodificado dos veces.
+    assert!(t.page.idle(), "drawImage se queda con los encargos");
+    t.settle();
+    let list = t.paint();
+    assert_eq!(images(&list), 6);
+    assert_eq!(pixel(&raster(&list, 800, 600), 800, 300, 300), (200, 100, 0));
+}
+
 #[test]
 fn object_shows_an_image_or_its_fallback() {
     let mut t = Test::new();

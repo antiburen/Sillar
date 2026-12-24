@@ -157,6 +157,35 @@ const SIN_RED: &str = "<script>run(async () => {
   return out.join('|');
 });</script>";
 
+/// Una opaca que pide no guardarse llega al renderer con ese `cache-control` (ver `filter_head`). Ni la
+/// pagina ni el service worker ven ninguna cabecera, tampoco al sacarla de Cache Storage.
+const CALLADA: &str = "<script>run(async () => {
+  const other = 'http://localhost:' + location.port + '/sw/api/efimera';
+  const seen = r => [r.type, r.status, [...r.headers].length, r.headers.get('cache-control'), r.headers.has('cache-control')].join(',');
+  const ask = () => fetch(other, { mode: 'no-cors' });
+  const out = [seen(await ask())];
+  await sw().register('/sw/callada.js');
+  if (!sw().controller) await new Promise(r => sw().addEventListener('controllerchange', r));
+  const r = await ask();
+  out.push(seen(r), seen(r.clone()));
+  out.push(await fetch('api/vista').then(r => r.text()));
+  const c = await caches.open('c');
+  await c.put(other, r);
+  out.push(seen(await c.match(other)));
+  return out.join('|');
+});</script>";
+
+/// Pasa las peticiones; a `vista` contesta con lo que el mismo ve de una opaca.
+const SW_CALLADA: &str = "
+addEventListener('activate', e => e.waitUntil(clients.claim()));
+addEventListener('fetch', e => {
+  const u = e.request.url;
+  if (!u.endsWith('/vista')) return e.respondWith(fetch(e.request));
+  const other = u.replace('127.0.0.1', 'localhost').replace('/vista', '/efimera');
+  const seen = r => [r.type, [...r.headers].length, r.headers.get('cache-control'), [...r.clone().headers].length].join(',');
+  e.respondWith(fetch(other, { mode: 'no-cors' }).then(r => new Response(seen(r))));
+});";
+
 const ABANDONA: &str = "<script>run(async () => {
   await sw().register('/sw/abandona.js');
   if (!sw().controller) await new Promise(r => sw().addEventListener('controllerchange', r));
@@ -1340,6 +1369,9 @@ fn route(path: &str, state: &Mutex<Served>) -> (&'static str, &'static str, &'st
         "/sw/api/gorda" => ("200 OK", "text/plain", "", "a".repeat(200_000)),
         "/sw/api/foto.svg" => ("200 OK", "image/svg+xml", "", FOTO.to_string()),
         "/sw/api/ajena" => ("200 OK", "text/plain", "", "secreto".into()),
+        "/sw/callada" => page(CALLADA),
+        "/sw/callada.js" => js(SW_CALLADA),
+        "/sw/api/efimera" => ("200 OK", "text/plain", "Cache-Control: no-store\r\nX-Secreta: 1\r\n", "secreto".into()),
         "/sw/dato" => ("200 OK", "text/plain", "", "red".into()),
         "/sw/precarga" => page(PRECARGA),
         "/sw/precarga-fuera" => page(PRECARGA_FUERA),
@@ -3022,6 +3054,17 @@ fn an_opaque_answer_from_cache_storage_works_without_the_network() {
     let got = t.result(&net(false), &format!("http://127.0.0.1:{port}/sw/sin-red"));
     assert_eq!(got, "7x5|opaque 0|TypeError", "consola: {:?}", t.p.console(t.mine[0]));
     assert_eq!(asked(&served, "/sw/api/foto.svg"), 1, "solo al instalar");
+    t.clean();
+}
+
+#[test]
+fn an_opaque_answer_shows_no_headers_even_if_one_reaches_the_renderer() {
+    let (port, served) = server();
+    let mut t = Tabs::on();
+    let got = t.result(&net(false), &format!("http://127.0.0.1:{port}/sw/callada"));
+    let hidden = "opaque,0,0,,false";
+    assert_eq!(got, [hidden, hidden, hidden, "opaque,0,,0", hidden].join("|"), "consola: {:?}", t.p.console(t.mine[0]));
+    assert_eq!(asked(&served, "/sw/api/efimera"), 3);
     t.clean();
 }
 
