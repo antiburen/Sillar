@@ -980,19 +980,19 @@ struct Idct1 {
 #[inline(always)]
 fn idct_1d(s: [i32; 8]) -> Idct1 {
     let (p2, p3) = (s[2], s[6]);
-    let p1 = (p2 + p3).wrapping_mul(f2f(0.541_196_1));
+    let p1 = p2.wrapping_add(p3).wrapping_mul(f2f(0.541_196_1));
     let t2 = p1.wrapping_add(p3.wrapping_mul(f2f(-1.847_759)));
     let t3 = p1.wrapping_add(p2.wrapping_mul(f2f(0.765_366_9)));
     let (p2, p3) = (s[0], s[4]);
-    let t0 = (p2 + p3).wrapping_mul(4096);
-    let t1 = (p2 - p3).wrapping_mul(4096);
+    let t0 = p2.wrapping_add(p3).wrapping_mul(4096);
+    let t1 = p2.wrapping_sub(p3).wrapping_mul(4096);
     let x = [t0.wrapping_add(t3), t1.wrapping_add(t2), t1.wrapping_sub(t2), t0.wrapping_sub(t3)];
     let (mut t0, mut t1, mut t2, mut t3) = (s[7], s[5], s[3], s[1]);
-    let mut p3 = t0 + t2;
-    let mut p4 = t1 + t3;
-    let p1 = t0 + t3;
-    let p2 = t1 + t2;
-    let p5 = (p3 + p4).wrapping_mul(f2f(1.175_875_6));
+    let mut p3 = t0.wrapping_add(t2);
+    let mut p4 = t1.wrapping_add(t3);
+    let p1 = t0.wrapping_add(t3);
+    let p2 = t1.wrapping_add(t2);
+    let p5 = p3.wrapping_add(p4).wrapping_mul(f2f(1.175_875_6));
     t0 = t0.wrapping_mul(f2f(0.298_631_34));
     t1 = t1.wrapping_mul(f2f(2.053_12));
     t2 = t2.wrapping_mul(f2f(3.072_711));

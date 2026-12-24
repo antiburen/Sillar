@@ -821,3 +821,41 @@ fn decode_threads_setting() {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     assert_eq!(n, cores.min(DEFAULT_MAX_DECODE_THREADS));
 }
+
+/// JPEG gris de 8x8 con los 64 coeficientes a +-32767 (`negative` dice cuales) y una tabla de
+/// cuantizacion de 16 bits toda a 65535: lo mas grande que puede llegar a la IDCT.
+fn loudest_jpeg(negative: impl Fn(usize) -> bool) -> Vec<u8> {
+    let mut d = vec![0xff, 0xd8, 0xff, 0xdb, 0, 131, 0x10];
+    d.extend([0xff; 128]);
+    d.extend([0xff, 0xc0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]);
+    // Un codigo de un bit por tabla: en la de DC, 15 bits de valor; en la de AC, sin ceros
+    // delante y 15 bits de valor.
+    for (class, symbol) in [(0x00u8, 15u8), (0x10, 0x0f)] {
+        d.extend([0xff, 0xc4, 0, 20, class, 1]);
+        d.extend([0; 15]);
+        d.push(symbol);
+    }
+    d.extend([0xff, 0xda, 0, 8, 1, 1, 0x00, 0, 63, 0]);
+    // Cada coeficiente son 16 bits, el codigo `0` y su valor, con un 00 tras cada FF. La DC
+    // empieza en cero: su diferencia es el propio valor.
+    for k in 0..64 {
+        d.extend_from_slice(if negative(k) { &[0x00, 0x00] } else { &[0x7f, 0xff, 0x00] });
+    }
+    d.extend([0xff, 0xd9]);
+    d
+}
+
+#[test]
+fn jpeg_coefficients_at_their_limit_wrap_in_the_idct() {
+    // Las sumas de la IDCT se salen de 32 bits: dan la vuelta, como sus productos, y la imagen se
+    // decodifica igual con las comprobaciones de desbordamiento puestas o quitadas.
+    let patterns: [fn(usize) -> bool; 6] = [|_| false, |_| true, |k| k % 2 == 1, |k| k / 3 % 2 == 1, |k| k % 7 == 3, |k| k / 8 % 2 == 1];
+    for (i, negative) in patterns.into_iter().enumerate() {
+        let data = loudest_jpeg(negative);
+        for denom in [1, 2, 4, 8] {
+            let img = decode_scaled(&data, &lim(), denom).unwrap();
+            let side = 8 / denom as u32;
+            assert_eq!((img.width, img.height, img.complete), (side, side, true), "patron {i}, 1/{denom}");
+        }
+    }
+}
