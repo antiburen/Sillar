@@ -338,6 +338,13 @@ textarea {
   cursor: text;
   overflow: clip;
 }
+/* Fechas y horas: se editan por partes, en letra de ancho fijo como en Chrome. */
+input:is([type=date i], [type=month i], [type=week i], [type=time i], [type=datetime-local i]) {
+  font-family: monospace;
+  padding: 0 0 0 1px;
+  cursor: default;
+  white-space: pre;
+}
 [contenteditable="" i], [contenteditable=true i] { overflow-wrap: break-word; }
 [contenteditable=plaintext-only i] { overflow-wrap: break-word; white-space: pre-wrap; }
 textarea {

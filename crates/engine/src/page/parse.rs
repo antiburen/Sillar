@@ -91,6 +91,12 @@ impl Doc {
             None => Dom::plain(parser(false)),
         };
         env.scripting = dom.scripted();
+        let language = script.as_ref().and_then(|o| o.languages.first().cloned());
+        let view = View::new(env, about_base.as_ref().unwrap_or(&url));
+        // Las fechas y horas se escriben como el primer idioma del usuario.
+        if let Some(language) = language {
+            view.shared.forms.borrow_mut().set_language(&language);
+        }
         Doc {
             clock,
             script_options: script,
@@ -112,7 +118,7 @@ impl Doc {
             draining: false,
             visited: Rc::default(),
             dom,
-            view: Lent::new(View::new(env, about_base.as_ref().unwrap_or(&url))),
+            view: Lent::new(view),
             base: about_base.unwrap_or_else(|| url.clone()),
             url,
             default_target: None,

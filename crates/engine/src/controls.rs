@@ -57,7 +57,7 @@ fn average_width(shaper: &TextShaper, st: &ComputedStyle) -> f32 {
 }
 
 /// Lo que sube y baja la fuente, en pixeles enteros.
-fn ascent_descent(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f32) {
+pub(crate) fn ascent_descent(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f32) {
     let m = shaper.metrics(&style_of(st));
     (m.ascent.round(), m.descent.round())
 }
@@ -95,7 +95,7 @@ pub(crate) fn raised_line_height(doc: &Document, n: NodeId, st: &ComputedStyle, 
     (used > line(shaper, st).0).then_some(used)
 }
 
-fn measure(shaper: &TextShaper, st: &ComputedStyle, text: &str) -> f32 {
+pub(crate) fn measure(shaper: &TextShaper, st: &ComputedStyle, text: &str) -> f32 {
     shaper.measure(text, &style_of(st))
 }
 
@@ -157,6 +157,7 @@ pub(crate) fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper
         }
         Kind::Range => NaturalSize::control(129.0, 16.0, None),
         Kind::Color => NaturalSize::control(44.0, 23.0, None),
+        Kind::Moment(_) => return crate::moments::natural_size(doc, n, st, shaper, forms, lh),
         Kind::File => {
             let text = measure(shaper, st, file_button(doc, n)) + measure(shaper, st, FILE_NONE);
             NaturalSize::control(text + 22.0, lh + 6.0, Some(base + 3.0))
@@ -611,6 +612,7 @@ pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &Compute
     let mid = rect.y + ((rect.h - lh) / 2.0).floor();
     match kind {
         Kind::Text | Kind::Password | Kind::Area => paint_field(p, n, st, rect, color),
+        Kind::Moment(_) => crate::moments::paint(p, n, st, rect, color),
         Kind::Color => {
             let value = p.v.shared.forms.borrow().value(doc, n);
             let c = crate::svg::parse_color(&value, Color::BLACK).unwrap_or(Color::BLACK);

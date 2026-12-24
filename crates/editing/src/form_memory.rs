@@ -172,7 +172,7 @@ fn excluded(doc: &Document, forms: &Forms, n: NodeId, kind: Kind) -> bool {
         || forms.was_password(n)
         || std::iter::once(n).chain(hosts(doc, n)).any(kept_out)
         || forms::disabled(doc, n)
-        || doc.attr(n, "readonly").is_some() && matches!(kind, Kind::Text | Kind::Area)
+        || doc.attr(n, "readonly").is_some() && matches!(kind, Kind::Text | Kind::Area | Kind::Moment(_))
 }
 
 /// Si alguna palabra del nombre (`cardCvc`, `cc_cvv2`, `IBAN`) es la de un codigo de tarjeta o

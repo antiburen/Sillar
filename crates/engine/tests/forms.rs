@@ -405,3 +405,53 @@ fn default_summary_works_with_the_keyboard() {
     assert_eq!(t.js("a.open"), "false");
     assert_eq!(t.logs(), ["a a"]);
 }
+
+/// Los campos de fecha y hora se editan por partes, como se escriben en el idioma del usuario.
+#[test]
+fn dates_and_times_are_typed_part_by_part() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><form><input type=date id=d name=d><br><input type=time id=h><br>
+        <input type=datetime-local id=dt><br><input type=month id=m><br><input type=week id=w><br><input type=time step=1 id=s><br>
+        <input type=date id=r value=2024-03-05 readonly><br><input id=after></form>",
+    );
+    t.js("window.log = []; for (const e of ['input', 'change']) d.addEventListener(e, () => log.push(e + ' ' + d.value)); 0");
+    let size = "[d, h, dt, m, w, s].map(e => e.offsetWidth + 'x' + e.offsetHeight).join(' ')";
+    // Como los de Chrome.
+    assert_eq!(t.js(size), "116x21 74x24 164x21 173x21 151x21 98x24");
+    // Un clic al principio elige la primera parte; las cifras pasan solas a la siguiente.
+    let [x, y, _, height] = t.rect("d");
+    t.click(x as i32 + 6, (y + height / 2.0) as i32);
+    t.text("0").text("5").text("0").text("3").text("202");
+    assert_eq!(t.value("d"), "0202-03-05");
+    t.text("4");
+    assert_eq!(t.value("d"), "2024-03-05");
+    assert_eq!(t.js("d.value"), "2024-03-05");
+    assert_eq!(t.js("log.slice(-2).join()"), "input 2024-03-05,change 2024-03-05");
+    // Las flechas cambian la parte elegida (el año) y pasan a otra.
+    t.key(Key::Up);
+    assert_eq!(t.js("d.value"), "2025-03-05");
+    t.key(Key::Left).key(Key::Left).key(Key::Down);
+    assert_eq!(t.js("d.value"), "2025-03-04");
+    // Borrar una parte deja el campo sin valor, y escribirla lo devuelve.
+    t.key(Key::Backspace);
+    assert_eq!(t.js("d.value + '|' + log.at(-1)"), "|change ");
+    t.text("9");
+    assert_eq!(t.js("d.value"), "2025-03-09");
+    // Lo que pone un script es lo que se sigue editando.
+    t.js("d.value = '1999-12-31'; 0");
+    t.settle();
+    t.key(Key::Up);
+    assert_eq!(t.js("d.value"), "1999-01-31");
+    // El tabulador recorre las partes antes de salir del campo, y entra por la primera.
+    t.key(Key::Tab);
+    assert_eq!(t.js("document.activeElement.id"), "d");
+    t.key(Key::Tab);
+    assert_eq!(t.js("document.activeElement.id"), "h");
+    t.text("1").text("4").text("0").text("7");
+    assert_eq!(t.js("h.value"), "14:07");
+    // Uno de solo lectura no cambia.
+    t.js("r.focus(); 0");
+    t.key(Key::Up).text("7");
+    assert_eq!(t.js("r.value"), "2024-03-05");
+}

@@ -3,11 +3,12 @@
 //! Con scripts, el estado pasara a ser el de `rsm-webapi`; por eso nada fuera de este modulo
 //! guarda valores de controles.
 //!
-//! `pattern` lo comprueba quien integra ([`Forms::with_pattern_test`]). No soportado: selectores de
-//! fecha, hora y archivo y `datalist`.
+//! `pattern` lo comprueba quien integra ([`Forms::with_pattern_test`]). Las fechas y horas se
+//! editan por partes ([`crate::moment`]). No soportado: calendario desplegable y `datalist`.
 
 use crate::edit::TextEdit;
 use crate::limits::*;
+use crate::moment::{self, Moment, MomentType, Part, Style};
 use crate::util::{collapse, trim};
 use rsm_css::StateFlags;
 use rsm_dom::{Document, NodeId};
@@ -36,6 +37,8 @@ pub enum Kind {
     Range,
     Color,
     Hidden,
+    /// Fecha u hora, que se edita por partes.
+    Moment(MomentType),
 }
 
 impl Kind {
@@ -70,7 +73,7 @@ impl Kind {
             "range" => Kind::Range,
             "color" => Kind::Color,
             "hidden" => Kind::Hidden,
-            _ => Kind::Text,
+            _ => MomentType::of(&ty).map_or(Kind::Text, Kind::Moment),
         })
     }
 
@@ -94,6 +97,8 @@ pub struct Control {
     selected: Option<Vec<usize>>,
     /// Desplazamiento del texto dentro del campo, en px CSS.
     pub scroll: (f32, f32),
+    /// Las partes de un campo de fecha u hora; puede haber escrito algo sin dar aun un valor.
+    pub moment: Moment,
     /// El usuario lo uso o intento enviarlo: muestra su validez.
     interacted: bool,
     invalid: bool,
@@ -135,6 +140,8 @@ pub struct Forms {
     revision: u64,
     /// Si un valor cumple un `pattern`.
     pattern_test: Option<PatternTest>,
+    /// Como se escriben las fechas y horas.
+    style: Style,
 }
 
 /// Si `value` entero cumple el `pattern`; `None` si costaba demasiado saberlo.
@@ -169,6 +176,7 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
             format_number(snap(doc, n, v))
         }
         Kind::File => String::new(),
+        Kind::Moment(ty) => moment::sanitize(ty, doc.attr(n, "value").unwrap_or("")),
         _ => doc.attr(n, "value").unwrap_or("").to_string(),
     }
 }
@@ -263,6 +271,7 @@ impl Forms {
             checked: None,
             selected: None,
             scroll: (0.0, 0.0),
+            moment: Moment::default(),
             interacted: false,
             invalid: false,
             out_of_range: false,
@@ -332,7 +341,7 @@ impl Forms {
                 changed
             }
             // En un campo de archivo, `value` es lo que se pinta: el nombre o cuantos son.
-            k if k.is_text() || matches!(k, Kind::Range | Kind::Color | Kind::File) => {
+            k if k.is_text() || matches!(k, Kind::Range | Kind::Color | Kind::File | Kind::Moment(_)) => {
                 let changed = c.edit.text() != value;
                 if changed {
                     c.edit.set(value.to_string());
@@ -393,7 +402,7 @@ impl Forms {
                     f = f | StateFlags::CHECKED;
                 }
             }
-            Kind::Text | Kind::Password | Kind::Area => {
+            Kind::Text | Kind::Password | Kind::Area | Kind::Moment(_) => {
                 f = f | StateFlags::VALUE_DIRTY;
                 if !c.edit.text().is_empty() {
                     f = f | StateFlags::HAS_VALUE;
@@ -427,6 +436,44 @@ impl Forms {
         let list = choices(doc, s);
         let on = self.selected(doc, s, &list).iter().any(|i| list[*i].node == n);
         if on { StateFlags::CHECKED_DIRTY | StateFlags::CHECKED } else { StateFlags::CHECKED_DIRTY }
+    }
+
+    // --- Fechas y horas ---
+
+    /// Como se escriben las fechas y horas: segun el primer idioma del usuario.
+    pub fn set_language(&mut self, language: &str) {
+        self.style = Style::of(language);
+    }
+
+    pub fn moment_style(&self) -> Style {
+        self.style
+    }
+
+    /// Las partes de un campo tal como deben verse, el tipo y si lleva segundos.
+    pub fn moment(&self, doc: &Document, n: NodeId) -> Option<(Moment, MomentType, bool)> {
+        let c = self.controls.get(&n)?;
+        let Kind::Moment(ty) = c.kind else { return None };
+        let value = c.edit.text();
+        let mut m = c.moment.clone();
+        m.sync(ty, &self.style, value);
+        Some((m, ty, moment::wants_seconds(doc.attr(n, "step"), value)))
+    }
+
+    /// Cambia las partes con `change`. `true` si con ello cambio el valor del campo.
+    pub fn edit_moment(&mut self, doc: &Document, n: NodeId, change: impl FnOnce(&mut Moment, &Style, &[Part])) -> bool {
+        let Some((mut m, ty, seconds)) = self.moment(doc, n) else { return false };
+        let style = self.style;
+        let parts = Moment::parts(ty, &style, seconds);
+        change(&mut m, &style, &parts);
+        let value = m.value(ty, &style, seconds);
+        m.remember(&value);
+        let Some(c) = self.controls.get_mut(&n) else { return false };
+        c.moment = m;
+        if c.edit.text() == value {
+            return false;
+        }
+        c.edit.set(value);
+        true
     }
 
     // --- Casillas y botones de opcion ---
@@ -836,7 +883,7 @@ impl Forms {
         if let Some(b) = button {
             return (Some(b), !disabled(doc, b));
         }
-        let fields = all.iter().filter(|n| matches!(self.kind(**n), Some(Kind::Text | Kind::Password))).count();
+        let fields = all.iter().filter(|n| matches!(self.kind(**n), Some(Kind::Text | Kind::Password | Kind::Moment(_)))).count();
         (None, fields <= 1)
     }
 

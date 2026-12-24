@@ -20,7 +20,7 @@
 // Animaciones con su ruta de siempre (`crate::anim`).
 use rsm_anim::anim;
 // Edicion de texto con sus rutas de siempre (`crate::forms`...).
-use rsm_editing::{edit, fieldtext, forms, selection};
+use rsm_editing::{edit, fieldtext, forms, moment, selection};
 pub mod autofill;
 mod editable;
 // Rasterizador del lienzo 2D con su ruta de siempre (`crate::canvas2d`).
@@ -29,6 +29,7 @@ mod clipboard;
 pub use rsm_compose as compose;
 mod controls;
 mod cues;
+mod moments;
 use rsm_compose::display;
 mod dom;
 mod focus;

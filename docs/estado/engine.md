@@ -131,7 +131,9 @@ No soportado o pendiente:
 - SVG: `foreignObject`, `textPath`, animaciones y patrones en el relleno de texto. Un `<image>` dentro de
   un archivo de símbolos ajeno solo se ve si es una URL `data:`. Los marcadores no dan puntería. Un patrón o degradado heredado con `context-fill` o `context-stroke` usa la caja de cada forma, no la del
   elemento que da el contexto. Un archivo `.svg` abierto directamente se muestra como una imagen: sin DOM ni scripts.
-- Formularios: `pattern`, selectores de archivo, fecha y color, `datalist`; texto de los campos sin bidi.
+- Formularios: `pattern`, selectores de archivo y color, `datalist`; texto de los campos sin bidi. Las fechas y horas se
+  escriben por partes con el formato del primer idioma del usuario (los meses y «semana», solo en español e inglés);
+  falta el calendario desplegable.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento

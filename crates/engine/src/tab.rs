@@ -61,9 +61,13 @@ impl Doc {
         next.map(|o| o.2)
     }
 
-    /// Lleva el foco al elemento `n` como lo hace el tabulador.
-    fn tab_focus(&mut self, n: NodeId) {
+    /// Lleva el foco al elemento `n` como lo hace el tabulador, hacia delante o hacia atras.
+    fn tab_focus(&mut self, n: NodeId, forward: bool) {
         self.focus(Some(n), true);
+        // A un campo de fecha u hora se entra por su primera parte, o por la ultima hacia atras.
+        if matches!(self.kind(n), Some(Kind::Moment(_))) {
+            self.edit_moment(n, |m, _, parts| m.choose(if forward { 0 } else { parts.len() }, parts.len()));
+        }
         if self.kind(n).is_some_and(|k| matches!(k, Kind::Text | Kind::Password))
             && let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n)
         {
@@ -83,14 +87,14 @@ impl Doc {
         let next = self.tab_next(self.view.ui.focus, forward);
         if !self.view.env.tab_leaves {
             if let Some(n) = next.or_else(|| self.tab_next(None, forward)) {
-                self.tab_focus(n);
+                self.tab_focus(n, forward);
             }
             return;
         }
         self.input.tab_step = Some(match next {
             Some(n) if self.frames.node(key(n)) == Some(n) => TabStep::Child(key(n)),
             Some(n) => {
-                self.tab_focus(n);
+                self.tab_focus(n, forward);
                 TabStep::Stayed
             }
             None => {
@@ -115,7 +119,7 @@ impl Doc {
             Some(n) if self.frames.node(key(n)) == Some(n) => TabStep::Child(key(n)),
             Some(n) => {
                 if commit {
-                    self.tab_focus(n);
+                    self.tab_focus(n, forward);
                     self.push_selection();
                     self.push_field_selection();
                 }

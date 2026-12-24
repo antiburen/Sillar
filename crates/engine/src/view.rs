@@ -576,7 +576,12 @@ impl View {
             images: RefCell::new(Images::new(env.fonts.clone(), env.waker.clone(), env.visible)),
             nodes: RefCell::default(),
             dirty_images: RefCell::default(),
-            forms: RefCell::new(Forms::with_pattern_test(rsm_js::pattern_matches)),
+            forms: RefCell::new({
+                let mut forms = Forms::with_pattern_test(rsm_js::pattern_matches);
+                // Sin scripts no hay idiomas del usuario: el de la interfaz.
+                forms.set_language(rsm_strings::lang().code());
+                forms
+            }),
             cue_styles: Default::default(),
             media: {
                 let mut media = crate::media::Medias::new(env.formats.clone());

@@ -211,7 +211,7 @@ impl Doc {
         let doc = self.dom.doc();
         let forms = self.view.shared.forms.borrow();
         match forms.kind(n)? {
-            k if k.is_text() || matches!(k, Kind::Range | Kind::Color) => Some(forms.value(doc, n)),
+            k if k.is_text() || matches!(k, Kind::Range | Kind::Color | Kind::Moment(_)) => Some(forms.value(doc, n)),
             Kind::Select => {
                 let list = crate::forms::choices(doc, n);
                 let first = forms.selected(doc, n, &list).first().and_then(|i| list.get(*i)).map(|c| c.node)?;

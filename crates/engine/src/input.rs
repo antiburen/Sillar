@@ -326,7 +326,7 @@ impl Doc {
         }
         // Con scripts, el foco y sus eventos son de la ventana; un oyente puede llevarselo.
         let n = if old != n { self.script_focus(n) } else { n };
-        let visible = keyboard || n.is_some_and(|n| self.kind(n).is_some_and(Kind::is_text));
+        let visible = keyboard || n.is_some_and(|n| self.kind(n).is_some_and(|k| k.is_text() || matches!(k, Kind::Moment(_))));
         self.view.set_focus(self.dom.doc(), n, visible);
         if old != n {
             self.show_caret();
@@ -756,6 +756,11 @@ impl Doc {
                 self.view.selection = Point::before(self.dom.doc(), n).map(Selection::caret);
                 self.input.drag = Drag::Field(n);
                 self.show_caret();
+            }
+            Some(Kind::Moment(_)) if !forms::disabled(doc, n) => {
+                if let Some(part) = crate::moments::part_at(&self.view, doc, n, x) {
+                    self.edit_moment(n, |m, _, parts| m.choose(part, parts.len()));
+                }
             }
             Some(Kind::Range) => {
                 self.input.drag = Drag::Range(n);
@@ -1513,6 +1518,14 @@ impl Doc {
             self.view.canvas.stale = true;
             return;
         }
+        if let Some(n) = focus
+            && !mods.ctrl
+            && !mods.alt
+            && !mods.meta
+            && self.moment_key(n, key, mods.shift)
+        {
+            return;
+        }
         if key == Key::Tab && !mods.ctrl && !mods.alt {
             self.close_captions_menus(None);
             return self.tab(!mods.shift);
@@ -1538,7 +1551,7 @@ impl Doc {
                     }
                     return;
                 }
-                (Some(Kind::Check | Kind::Radio | Kind::Text | Kind::Password), Key::Enter) => {
+                (Some(Kind::Check | Kind::Radio | Kind::Text | Kind::Password | Kind::Moment(_)), Key::Enter) => {
                     if let Some(f) = forms::owner(doc, n) {
                         let (button, go) = self.view.shared.forms.borrow().default_button(doc, f);
                         if go {
@@ -1695,6 +1708,16 @@ impl Doc {
     }
 
     fn type_text(&mut self, text: &str) {
+        if let Some(n) = self.view.ui.focus
+            && matches!(self.kind(n), Some(Kind::Moment(_)))
+        {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                if self.dispatch(n, DomEvent::KeyPress(c)) && !self.fixed_field(n) {
+                    self.edit_moment(n, |m, style, parts| m.type_char(c, style, parts));
+                }
+            }
+            return;
+        }
         let field = self.editing();
         let Some(n) = field.or_else(|| self.view.ui.focus.filter(|_| self.editing_root().is_some()).or_else(|| self.editing_root())) else {
             return;
@@ -1716,6 +1739,44 @@ impl Doc {
             }
         } else if self.editing_root().is_some() {
             self.user_edit("insertText", Some(truncate(&clean, MAX_COMPOSITION).to_string()), None, None);
+        }
+    }
+
+    /// No admite cambios del usuario.
+    fn fixed_field(&self, n: NodeId) -> bool {
+        let doc = self.dom.doc();
+        forms::disabled(doc, n) || doc.attr(n, "readonly").is_some()
+    }
+
+    /// Tecla en un campo de fecha u hora. `false` si no la usa.
+    fn moment_key(&mut self, n: NodeId, key: Key, shift: bool) -> bool {
+        let doc = self.dom.doc();
+        let Some((m, ty, seconds)) = self.view.shared.forms.borrow().moment(doc, n) else { return false };
+        let count = crate::moment::Moment::parts(ty, &self.view.shared.forms.borrow().moment_style(), seconds).len();
+        let fixed = self.fixed_field(n);
+        match key {
+            // El tabulador recorre las partes antes de salir del campo.
+            Key::Tab if shift && m.active > 0 => self.edit_moment(n, |m, _, _| m.choose(m.active - 1, count)),
+            Key::Tab if !shift && m.active + 1 < count => self.edit_moment(n, |m, _, _| m.choose(m.active + 1, count)),
+            Key::Left => self.edit_moment(n, |m, _, _| m.choose(m.active.saturating_sub(1), count)),
+            Key::Right => self.edit_moment(n, |m, _, _| m.choose(m.active + 1, count)),
+            Key::Up | Key::Down if !fixed => self.edit_moment(n, |m, style, parts| m.step(key == Key::Up, style, parts)),
+            Key::Backspace | Key::Delete if !fixed => self.edit_moment(n, |m, _, parts| m.clear(parts)),
+            Key::Up | Key::Down => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// Cambia las partes de un campo de fecha u hora; si con ello cambia su valor, lo avisa como
+    /// Chrome.
+    pub(crate) fn edit_moment(&mut self, n: NodeId, change: impl FnOnce(&mut crate::moment::Moment, &crate::moment::Style, &[crate::moment::Part])) {
+        let doc = self.dom.doc();
+        let changed = self.view.shared.forms.borrow_mut().edit_moment(doc, n, change);
+        self.view.canvas.stale = true;
+        if changed {
+            self.after_edit_as(n, true, DomEvent::Simple("input"));
+            self.dispatch(n, DomEvent::Simple("change"));
         }
     }
 
