@@ -52,7 +52,7 @@ const MAX_DEPTH: u8 = 12;
 fn shows_blank(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n).filter(|e| rsm_webapi_core::frames::hosts_frame(e)) else { return false };
-    if !d.is_connected(n) || e.attr("srcdoc").is_some() {
+    if !d.is_connected(n) || e.attr("srcdoc").is_some() || cx.page.borrow().frame.replaced.contains(&n) {
         return false;
     }
     // Aislado sin `allow-same-origin`: su origen es opaco y se ve como de otro origen. Si es
@@ -239,10 +239,27 @@ pub fn prepare_paint(cx: &Cx) {
 /// inicial, o el que carga se rige por otro `sandbox`, la ventana en blanco se retira.
 #[doc(hidden)] // para rsm-webapi
 pub fn loaded(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool) {
+    // Un marco sin direccion que carga otra vez es que se fue: si lo que hay no es un documento
+    // del agente, es de fuera y el inicial ya no esta.
+    let bare = |e: &rsm_dom::Element| e.attr("srcdoc").is_none() && e.attr("src").is_none_or(|s| s.trim().is_empty());
+    if again && cx.doc().element(n).is_some_and(bare) && !crate::frames::member_loaded(cx, n) {
+        cx.page.borrow_mut().frame.replaced.insert(n);
+    }
     if renew_sandbox(cx, n, again) || kid(cx, n).is_some() && !shows_blank(cx, n) {
         close(cx, rt, n);
     }
     crate::identity::refresh(cx, rt, n);
+}
+
+/// Desde el marco `n` escribio un documento de fuera (lo dice el navegador, con su origen): ya es
+/// el que hay, aunque aun cargue, y quien conteste a `source` tiene que llegar a el.
+pub(crate) fn replaced(cx: &Cx, rt: &mut Runtime, n: NodeId) {
+    {
+        let mut page = cx.page.borrow_mut();
+        page.frame.loaded.insert(n);
+        page.frame.replaced.insert(n);
+    }
+    loaded(cx, rt, n, false);
 }
 
 /// Retira las ventanas de marcos que ya no muestran su documento inicial.

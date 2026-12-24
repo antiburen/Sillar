@@ -26,6 +26,9 @@ pub struct FrameState {
     /// Elementos de marco cuyo documento ya termino de cargar alguna vez: antes, uno con un
     /// `src` del mismo origen muestra su documento inicial.
     pub loaded: std::collections::HashSet<NodeId>,
+    /// Elementos de marco desde los que ya escribio un documento de fuera: se ve ese y no el
+    /// inicial, haya terminado de cargar o no.
+    pub replaced: std::collections::HashSet<NodeId>,
     /// Este es el documento inicial de un marco que aun carga su `src`: un `postMessage` que
     /// le llegue va por el navegador al marco de esa clave.
     pub forward: Option<u32>,

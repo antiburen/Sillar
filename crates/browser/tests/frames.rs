@@ -985,6 +985,41 @@ fn title_starting(p: &mut Processes, seen: &mut Seen, prefix: &str) -> String {
     find(seen).unwrap()
 }
 
+/// Un marco sin `src` que se va a otro origen deja de verse como su documento en blanco en cuanto
+/// escribe, aunque no haya terminado de cargar: `source` es su `contentWindow`, sin documento, y
+/// lo que se le conteste le llega. Tambien cuando termina de cargar sin haber escrito.
+#[test]
+fn a_blank_frame_gone_to_another_origin_is_not_shown_as_blank() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page(
+        "/hijo",
+        "<!DOCTYPE html><script>onmessage = e => parent.postMessage('oido ' + e.data, '*'); parent.postMessage('listo', '*');</script><img src=/retenido-foto>",
+    );
+    b.page("/callado", "callado");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>:</title><body><iframe id=f></iframe><iframe id=g></iframe><script>
+            onmessage = e => {{ document.title += [e.data, e.source === f.contentWindow, f.contentDocument === null] + ';';
+                if (e.data === 'listo') e.source.postMessage('ya', '*'); }};
+            f.contentWindow.location.href = '{}';
+            g.onload = () => {{ if (g.contentDocument === null) document.title += 'callado;'; }};
+            g.contentWindow.location.href = '{}';
+            </script>",
+            b.url("/hijo"),
+            b.url("/callado"),
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    load_in_tab(&mut p, &net, &a.url("/"), 1);
+    for want in ["listo,true,true;", "oido ya,true,true;", "callado;"] {
+        wait_title(&mut p, &mut seen, want);
+    }
+    b.release("/retenido-foto");
+}
+
 /// El inicio de sesion por sondeo: quien abre una ventana lee su `location` cuando muestra un
 /// documento de su mismo origen exacto, y solo entonces. Ni el paso por otros origenes, ni la
 /// redireccion intermedia, ni otro puerto, ni un documento aislado dejan ver donde esta.
@@ -5100,7 +5135,10 @@ fn a_sandbox_changed_on_a_live_frame_rules_from_the_next_navigation_on() {
             if (!veces++) { n.setAttribute('sandbox', 'allow-scripts allow-same-origin'); n.contentWindow.postMessage('/nieto2', '*'); }
         };</script>",
     );
-    for path in ["/b2", "/b3", "/m1", "/m2", "/m3", "/retenido-m4", "/m5", "/m6", "/nieto", "/nieto2"] {
+    // `b` es el unico que empieza en blanco: su carga se retiene para que cuanto sigue lo pille
+    // cargando todavia.
+    a.page("/b2", &format!("{HIJO}<img src=/retenido-foto>"));
+    for path in ["/b3", "/m1", "/m2", "/m3", "/retenido-m4", "/m5", "/m6", "/nieto", "/nieto2"] {
         a.page(path, HIJO);
     }
     for path in ["/c", "/o1", "/o2", "/o3", "/o4", "/o5", "/o6", "/o7"] {
@@ -5160,6 +5198,7 @@ fn a_sandbox_changed_on_a_live_frame_rules_from_the_next_navigation_on() {
         for (const f of [b, m, o]) f.contentWindow.postMessage('quien', '*');",
     );
     said(&mut p, &mut seen, &["/b2 nulo sigue", "/m2 nulo sigue", "/o2 nulo sigue"]);
+    a.release("/retenido-foto");
     // Y la siguiente, la pida el marco o quien lo contiene, recupera origen y proceso.
     p.test_eval(
         page,

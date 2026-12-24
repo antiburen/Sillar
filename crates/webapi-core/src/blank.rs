@@ -82,6 +82,8 @@ pub fn requested_sandbox(cx: &Cx, n: NodeId) -> Option<String> {
 #[doc(hidden)] // para rsm-webapi
 pub fn note_frame_request(cx: &Cx, n: NodeId) {
     let now = attribute(cx, n);
+    // Lo que se pide ahora puede volver a ser un documento en blanco.
+    cx.page.borrow_mut().frame.replaced.remove(&n);
     if let Some(f) = cx.blank.frozen.borrow_mut().get_mut(&n) {
         f.asked = Some(now);
     }
@@ -239,6 +241,8 @@ pub(crate) fn close_disconnected(cx: &Cx, rt: &mut Runtime) {
     // Vuelto a insertar, el marco toma el `sandbox` que tenga entonces.
     cx.blank.frozen.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
     cx.blank.contexts.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
+    // Vuelto a insertar, el marco empieza por su documento inicial.
+    cx.page.borrow_mut().frame.replaced.retain(|&n| cx.doc().is_connected(n));
     let gone: Vec<NodeId> = {
         let kids = cx.blank.kids.borrow();
         if kids.is_empty() {

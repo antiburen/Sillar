@@ -659,7 +659,7 @@ pub fn receive(cx: &Cx, rt: &mut Runtime, source: WindowRef, origin: &str, items
     if let WindowRef::Child(key) = source {
         let shown = cx.doc().node_at(key as usize).filter(|&n| is_frame_element(cx, n));
         if let Some(n) = shown {
-            cx.page.borrow_mut().frame.loaded.insert(n);
+            crate::blank::replaced(cx, rt, n);
         }
     }
     let src = remote(cx, rt, source)?;
