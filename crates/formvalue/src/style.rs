@@ -32,6 +32,8 @@ pub struct Style {
     /// Reloj de 12 horas.
     pub twelve: bool,
     pub spanish: bool,
+    /// Las semanas del calendario empiezan en domingo.
+    pub sunday_first: bool,
 }
 
 impl Default for Style {
@@ -54,7 +56,8 @@ impl Style {
             "de" | "ru" | "pl" | "cs" | "da" | "fi" | "nb" | "tr" | "uk" => ([Day, Month, Year], "."),
             _ => ([Day, Month, Year], "/"),
         };
-        Style { order, separator, twelve: american, spanish: primary == "es" }
+        let sunday_first = american || matches!(primary, "he" | "ja" | "ko") || matches!(tag.as_str(), "en-ca" | "pt-br" | "zh-tw");
+        Style { order, separator, twelve: american, spanish: primary == "es", sunday_first }
     }
 
     /// Lo que se ve en un campo, de izquierda a derecha.

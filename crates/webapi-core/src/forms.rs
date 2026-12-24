@@ -899,12 +899,12 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
             if (x.is_some_and(|x| !x.custom_validity.is_empty()) || bad_input(d, s, n)) && will_validate(d, n) {
                 f |= StateFlags::INVALID.0;
             }
-            if let Some(kind) = Kind::of(&t)
-                && let Some(val) = rsm_formvalue::number(kind, &control_value_in(d, s, n))
-            {
+            if let Some(kind) = Kind::of(&t) {
                 let limits = limits(d, n, kind);
-                if limits.underflow(val) || limits.overflow(val) {
-                    f |= StateFlags::OUT_OF_RANGE.0;
+                if kind == Kind::Range || limits.min.is_some() || limits.max.is_some() {
+                    let value = rsm_formvalue::number(kind, &control_value_in(d, s, n));
+                    let out = kind != Kind::Range && value.is_some_and(|x| limits.underflow(x) || limits.overflow(x));
+                    f |= if out { StateFlags::OUT_OF_RANGE.0 } else { StateFlags::IN_RANGE.0 };
                 }
             }
         }

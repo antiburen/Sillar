@@ -762,9 +762,20 @@ impl Doc {
             }
         }
         if q.focus.is_some() {
-            self.view.popup = None;
+            // Lo que quedaba a medias en el campo de fecha u hora que el foco dejo.
+            for n in q.left_moments {
+                self.edit_moment(n, |m, _, _| m.leave());
+            }
+            let kept = self.view.popup.as_ref().is_some_and(|p| p.picker.as_ref().is_some_and(|o| o.kept(self.view.ui.focus)));
+            if !kept {
+                self.close_popup(true);
+            }
             self.show_caret();
         }
+        if let Some(n) = q.picker {
+            self.open_picker(n);
+        }
+        self.sync_picker();
         // Lienzos WebGL que muestran una capa del anfitrion (o la dejan): cambia la lista.
         if !q.canvas_layers.is_empty() {
             let mut map = self.view.shared.gl_layers.borrow_mut();
@@ -1288,6 +1299,7 @@ impl Queue {
             && self.style_attrs.is_empty()
             && self.csp.is_empty()
             && self.focus.is_none()
+            && self.picker.is_none()
             && self.reveal.is_empty()
             && !self.scrolled
     }

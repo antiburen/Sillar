@@ -73,6 +73,10 @@ pub(crate) struct InputState {
     pub snap_after: Option<(Instant, NodeId, (f32, f32))>,
     /// Parte de los controles de un medio sobre la que se pulso.
     media: Option<(NodeId, Part)>,
+    /// Tecla que se quedo el selector de fecha u hora: tampoco su `keyup` llega a la pagina.
+    eaten: Option<Key>,
+    /// El boton que se pulso se lo quedo el selector: soltarlo tampoco llega a la pagina.
+    swallow_up: bool,
     /// El `<details>` cuyo `<summary>` del navegador se esta activando con el teclado.
     summary_key: Option<NodeId>,
     /// El medio sobre el que se abrio el ultimo menu contextual.
@@ -322,7 +326,7 @@ impl Doc {
     pub(crate) fn focus(&mut self, n: Option<NodeId>, keyboard: bool) {
         let old = self.view.ui.focus;
         if old != n {
-            self.view.popup = None;
+            self.close_popup(true);
             // Al salir de un campo de fecha u hora, lo que quedaba a medias en su parte.
             if let Some(old) = old.filter(|o| matches!(self.kind(*o), Some(Kind::Moment(_)))) {
                 self.edit_moment(old, |m, _, _| m.leave());
@@ -397,8 +401,11 @@ impl Doc {
             }
         }
         self.media_hover(hit.map(|h| h.element));
+        if self.picker_open() && self.picker_hover(x, y) {
+            return self.set_cursor(host, Cursor::Arrow, None);
+        }
         let doc = self.dom.doc();
-        let over_popup = self.view.popup.as_ref().and_then(|p| controls::popup_row(&self.view, doc, p, x, y));
+        let over_popup = self.view.popup.as_ref().filter(|p| p.picker.is_none()).and_then(|p| controls::popup_row(&self.view, doc, p, x, y));
         if let (Some(row), Some(p)) = (over_popup, &mut self.view.popup) {
             if row.is_some() && p.hover != row {
                 p.hover = row;
@@ -455,6 +462,7 @@ impl Doc {
             // Gesto del usuario: a partir de aqui la pagina puede reproducir con sonido.
             self.view.shared.media.borrow_mut().activated = true;
         }
+        self.sync_picker();
         match event {
             InputEvent::MouseMove { mods, left, .. } | InputEvent::MouseMotion { mods, left, .. } => (self.input.mods, self.input.left) = (*mods, *left),
             InputEvent::MouseDown { mods, button, .. } => (self.input.mods, self.input.left) = (*mods, *button == MouseButton::Left || self.input.left),
@@ -505,11 +513,16 @@ impl Doc {
             InputEvent::SystemMediaKey { key, mods, .. } => self.key(host, *key, *mods, true),
             InputEvent::KeyUp { key, vk, .. } => {
                 self.input.cancelled = None;
+                let eaten = self.input.eaten.take_if(|k| *k == *key).is_some();
                 let target = self.view.ui.focus.or(self.dom.doc().document_element());
-                if let Some(t) = target {
+                if let Some(t) = target.filter(|_| !eaten && !self.picker_open()) {
                     self.dispatch(t, DomEvent::Key { kind: "keyup", key: *key, vk: *vk });
                 }
             }
+            // Lo que se escriba con el selector abierto es suyo, y el caracter del Espacio que lo
+            // cerro, tambien.
+            InputEvent::Text(t) if self.picker_open() || self.input.eaten == Some(Key::Space) && t == " " => {}
+            InputEvent::ImePreedit { .. } | InputEvent::ImeCommit(_) | InputEvent::ImeEnd if self.picker_open() => {}
             InputEvent::Text(t) => self.type_text(t),
             InputEvent::ImePreedit { text, cursor } => {
                 if let Some(n) = self.editing() {
@@ -545,7 +558,7 @@ impl Doc {
                 self.window_switched(*on);
                 self.show_caret();
                 if !on {
-                    self.view.popup = None;
+                    self.close_popup(true);
                     self.view.set_active(self.dom.doc(), None);
                 }
             }
@@ -585,6 +598,11 @@ impl Doc {
         self.input.cancelled = None;
         self.input.mouse = Some((x, y));
         self.hover(host, x, y);
+        self.input.swallow_up = self.picker_open();
+        if self.input.swallow_up {
+            (self.input.pressed, self.input.drag) = (None, Drag::None);
+            return self.picker_press(x, y, button == MouseButton::Left);
+        }
         // Una lista desplegada de la pagina se queda con el clic, tambien sobre un marco.
         if self.view.popup.is_none()
             && let hit = self.view.hit_test(self.dom.doc(), x, y)
@@ -605,6 +623,9 @@ impl Doc {
     }
 
     fn mouse_up(&mut self, host: &mut dyn Host, button: MouseButton, x: f32, y: f32, mods: Modifiers) {
+        if std::mem::take(&mut self.input.swallow_up) {
+            return;
+        }
         // A quien se pulso le llega el soltar; sin pulsacion, a lo que haya debajo.
         let into = if button == MouseButton::Left && self.input.held.is_some() {
             let held = self.held_point(x, y);
@@ -767,6 +788,8 @@ impl Doc {
             Some(Kind::Moment(_)) if !forms::disabled(doc, n) => {
                 if let Some(part) = crate::moments::part_at(&self.view, doc, n, x) {
                     self.edit_moment(n, |m, _, parts| m.choose(part, parts.len()));
+                } else if self.on_picker_icon(n, x) {
+                    self.open_picker(n);
                 }
             }
             Some(Kind::Range) => {
@@ -779,7 +802,7 @@ impl Doc {
                 } else {
                     let list = forms::choices(doc, n);
                     let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1) });
+                    self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), picker: None });
                 }
             }
             Some(_) => {}
@@ -1315,6 +1338,9 @@ impl Doc {
     /// La rueda ya la atendio el compositor: solo falta que la vean los scripts.
     pub(crate) fn wheel_seen(&mut self, event: &InputEvent) {
         let InputEvent::Wheel { x, y, dx, dy, mods, .. } = event else { return };
+        if self.picker_open() {
+            return;
+        }
         self.input.mods = *mods;
         if self.dom.script().is_some_and(|s| s.window.listens_to(&["wheel", "mousewheel"])) {
             let (x, y) = self.css(*x, *y);
@@ -1341,6 +1367,15 @@ impl Doc {
     #[allow(clippy::too_many_arguments)]
     /// `false` si nada de este documento ni de los de dentro la uso.
     fn wheel(&mut self, host: &mut dyn Host, x: f32, y: f32, dx: f32, dy: f32, precise: bool, mods: Modifiers) -> bool {
+        if self.picker_open() {
+            // El zoom sigue valiendo; lo demas es del selector.
+            if !mods.ctrl {
+                self.picker_wheel(x, y, dy);
+            } else if !precise && dy != 0.0 {
+                host.wheel_zoom(dy > 0.0);
+            }
+            return true;
+        }
         // Sobre un marco con documento en blanco la rueda es de ese documento; lo que no use
         // desplaza a quien lo contiene, desde el marco y sin otro aviso.
         let mut unused = None;
@@ -1483,6 +1518,11 @@ impl Doc {
     fn key(&mut self, host: &mut dyn Host, key: Key, mods: Modifiers, delivered: bool) {
         self.view.bubble = None;
         self.input.cancelled = None;
+        let media = (0xB0..=0xB3).contains(&self.input.vk);
+        if self.picker_open() && !media {
+            self.input.eaten = Some(key);
+            return self.picker_key(key, mods);
+        }
         let doc = self.dom.doc();
         let focus = self.view.ui.focus;
         if let Some(t) = focus.or(doc.document_element())
@@ -1494,7 +1534,12 @@ impl Doc {
             }
             return;
         }
-        if (0xB0..=0xB3).contains(&self.input.vk) && (delivered || self.hardware_media_key(host, self.input.vk)) {
+        if media && (delivered || self.hardware_media_key(host, self.input.vk)) {
+            return;
+        }
+        // Un oyente de la tecla pudo abrir el selector con `showPicker()`, o la abre ella.
+        if self.picker_open() || self.picker_shortcut(key, mods) {
+            self.input.eaten = Some(key);
             return;
         }
         let doc = self.dom.doc();
@@ -1592,7 +1637,7 @@ impl Doc {
                 (Some(Kind::Select), Key::Space | Key::Enter | Key::F4) if forms::rows(doc, n) == 1 => {
                     let list = forms::choices(doc, n);
                     let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1) });
+                    self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), picker: None });
                     self.view.canvas.stale = true;
                     return;
                 }

@@ -1,8 +1,8 @@
 # rsm-editing
 
 The engine's text editing: a field's editor with undo (`edit`), its line layout
-(`fieldtext`), the state of form controls and form submission (`forms`), and selection, find
-in page and copy (`selection`). Split out of `rsm-engine` (docs/CRATE-SPLIT.md); the engine uses it
+(`fieldtext`), the state of form controls and form submission (`forms`), date and time fields
+(`moment`) and their pickers (`picker`), and selection, find in page and copy (`selection`). Split out of `rsm-engine` (docs/CRATE-SPLIT.md); the engine uses it
 through its usual paths (`crate::forms`...) and re-exports its limits in `rsm_engine::limits`.
 
 ## Allowed dependencies

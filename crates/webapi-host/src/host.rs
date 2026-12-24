@@ -1829,6 +1829,11 @@ pub trait Host {
         let _ = (doc, node, id, animation);
     }
 
+    /// Un script pidio con `showPicker()` el selector del campo de fecha u hora `node`.
+    fn show_picker(&mut self, doc: &Document, node: NodeId) {
+        let _ = (doc, node);
+    }
+
     // ---- foco ----
     /// El foco del documento cambio por un script.
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {

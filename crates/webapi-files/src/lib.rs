@@ -130,14 +130,29 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() cannot be used on immutable controls.",
         ));
     }
+    // Como la norma: en un marco de otro origen que la pestaña solo abren el de archivos y el de
+    // color.
+    let kind = rsm_webapi_core::domcore::get_attr(&cx.doc(), n, "type").map(|t| t.to_ascii_lowercase());
+    if !matches!(kind.as_deref(), Some("file" | "color")) && in_foreign_frame(cx) {
+        return Err(dom_err(cx, rt, "SecurityError", "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() called from cross-origin iframe."));
+    }
     if !rsm_webapi_core::page::transient_activation(cx) {
         return Err(dom_err(cx, rt, "NotAllowedError", "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() requires a user gesture."));
     }
-    // Los demas tipos no tienen selector propio aqui.
+    // El de fecha y hora lo abre el motor; los demas tipos no tienen selector propio aqui.
     if is_file(cx, n) {
         choose(cx, rt, n)?;
+    } else if rsm_webapi_core::blank::up(cx).is_none() {
+        cx.with_host(|h, d| h.show_picker(d, n));
     }
     UNDEF
+}
+
+/// El documento es un marco de otro origen que el de la pestaña.
+fn in_foreign_frame(cx: &Cx) -> bool {
+    let page = cx.page.borrow();
+    let own = page.origin().serialize();
+    page.frame.ancestor_origins.last().is_some_and(|top| own == "null" || *top != own)
 }
 
 /// Pide el selector para el campo `n`: activarlo (un clic, Intro, su etiqueta) o `showPicker()`.

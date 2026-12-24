@@ -521,3 +521,241 @@ fn a_form_with_a_bad_date_is_not_sent() {
         assert_eq!(!t.host.navigations.is_empty(), sent, "{keys}");
     }
 }
+
+const ALT: Modifiers = Modifiers { ctrl: false, shift: false, alt: true, meta: false };
+
+/// Una pagina con un campo de fecha arriba a la izquierda, que anota en `log` sus `input` y
+/// `change` y en `seen` todo lo que la pagina ve del teclado y del raton.
+fn picking() -> Test {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><input type=date id=d value=2024-03-15><br>
+         <input type=time id=h value=10:00><input id=after><p id=under style='height:300px;margin:0'>debajo</p>",
+    );
+    t.js("window.log = []; window.seen = [];
+          for (const e of ['input', 'change']) for (const f of [d, h]) f.addEventListener(e, () => log.push(e + ' ' + f.value));
+          for (const e of ['keydown', 'keypress', 'keyup', 'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'mousedown',
+                           'mouseup', 'mousemove', 'mouseover', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel'])
+              addEventListener(e, ev => seen.push(ev.type), true); 0");
+    t
+}
+
+/// El centro de la casilla de la fila y columna dadas del calendario de `#d`.
+fn day_cell(t: &mut Test, row: i32, column: i32) -> (i32, i32) {
+    let r = t.rect("d");
+    (r[0] as i32 + 8 + column * 30 + 15, (r[1] + r[3]) as i32 + 8 + 28 + 20 + row * 26 + 13)
+}
+
+/// `log` y `seen`, que se vacian.
+fn heard(t: &mut Test) -> (String, String) {
+    let out = (t.js("log.join()"), t.js("[...new Set(seen)].join()"));
+    t.js("log.length = 0; seen.length = 0; 0");
+    out
+}
+
+/// El calendario se abre con Espacio y Alt+Abajo (no con Intro), se maneja con el teclado y la
+/// pagina no ve las teclas: solo `input` al moverse y `change` al elegir.
+#[test]
+fn date_picker_with_the_keyboard() {
+    let mut t = picking();
+    t.js("d.focus(); 0");
+    t.key(Key::Space);
+    assert_eq!(heard(&mut t), (String::new(), "keydown".into()), "solo la tecla que lo abre");
+    t.text(" ");
+    t.key(Key::Right).key(Key::Down).key(Key::PageDown).key(Key::Home).key(Key::End).key(Key::Left).key(Key::Up);
+    t.text("7");
+    let (log, seen) = heard(&mut t);
+    assert_eq!(log, "input 2024-03-16,input 2024-03-23,input 2024-04-23,input 2024-04-01,input 2024-04-30,input 2024-04-29,input 2024-04-22");
+    assert_eq!(seen, "");
+    t.key(Key::Enter);
+    assert_eq!(heard(&mut t), ("change 2024-04-22".into(), String::new()));
+    // Cerrado, las teclas vuelven al campo.
+    t.key(Key::Up);
+    assert_eq!(heard(&mut t).1, "keydown,keyup");
+    assert_eq!(t.js("d.value"), "2024-04-23");
+
+    // Escape deja el valor de antes, sin `change`.
+    t.key_with(Key::Down, ALT);
+    heard(&mut t);
+    t.key(Key::Right).key(Key::Escape);
+    assert_eq!(heard(&mut t), ("input 2024-04-24,input 2024-04-23".into(), String::new()));
+    // Intro no lo abre.
+    t.key(Key::Enter).key(Key::Right);
+    assert_eq!(t.js("d.value"), "2024-04-23");
+    heard(&mut t);
+    // El tabulador lo cierra con lo elegido, sin mover el foco.
+    t.key(Key::Space);
+    heard(&mut t);
+    t.key(Key::Down).key(Key::Tab);
+    assert_eq!(heard(&mut t), ("input 2024-04-30,change 2024-04-30".into(), String::new()));
+    assert_eq!(t.js("document.activeElement.id"), "d");
+
+    // La hora: izquierda y derecha cambian de columna, arriba y abajo de numero.
+    t.js("h.focus(); 0");
+    t.key(Key::Space);
+    t.key(Key::Down).key(Key::Right).key(Key::Down).key(Key::Down).key(Key::Left).key(Key::Up).key(Key::Enter);
+    assert_eq!(heard(&mut t).0, "input 11:00,input 11:01,input 11:02,input 10:02,change 10:02");
+}
+
+/// Ni el raton sobre el calendario llega a la pagina, ni `elementFromPoint` lo ve.
+#[test]
+fn the_page_sees_nothing_of_the_picker() {
+    let mut t = picking();
+    let r = t.rect("d");
+    let icon = ((r[0] + r[2]) as i32 - 8, (r[1] + r[3] / 2.0) as i32);
+    let closed = t.paint().items.len();
+    t.click(icon.0, icon.1);
+    assert!(t.paint().items.len() > closed + 30, "el calendario se dibuja");
+    heard(&mut t);
+
+    let (x, y) = day_cell(&mut t, 3, 0);
+    t.move_to(x, y).click_with(x, y, MouseButton::Right, Modifiers::default()).click_with(x, y, MouseButton::Middle, Modifiers::default());
+    assert_eq!(t.js(&format!("document.elementFromPoint({x}, {y}).id")), "under");
+    assert_eq!(t.js("under.matches(':hover')"), "false");
+    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    // La rueda pasa de mes sin cambiar el valor: la misma casilla es ahora de abril.
+    t.input(InputEvent::Wheel { x, y, dx: 0.0, dy: -1.0, precise: false, mods: Modifiers::default() });
+    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    t.click(x, y);
+    assert_eq!(heard(&mut t), ("input 2024-04-22,change 2024-04-22".into(), String::new()));
+    assert!(t.paint().items.len() < closed + 10, "elegir un dia lo cierra");
+
+    // Las flechas de la cabecera.
+    t.click(icon.0, icon.1);
+    heard(&mut t);
+    let head = (r[1] + r[3]) as i32 + 8 + 14;
+    t.click(r[0] as i32 + 8 + 7 * 30 - 14, head);
+    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    let (x, y) = day_cell(&mut t, 0, 2);
+    t.click(x, y);
+    assert_eq!(heard(&mut t).0, "input 2024-05-01,change 2024-05-01");
+
+    // Un clic fuera lo cierra y no llega a la pagina.
+    t.click(icon.0, icon.1);
+    heard(&mut t);
+    t.click(700, 500);
+    assert_eq!(heard(&mut t), (String::new(), String::new()));
+    assert!(t.paint().items.len() < closed + 10);
+}
+
+/// Lo que le pasa al campo con el calendario abierto: se cierra y las teclas vuelven a la pagina.
+#[test]
+fn the_picker_closes_with_its_field() {
+    for change in [
+        "d.remove()",
+        "d.style.display = 'none'",
+        "d.style.visibility = 'hidden'",
+        "d.disabled = true",
+        "d.readOnly = true",
+        "d.type = 'text'",
+        "d.type = 'month'",
+        "h.focus()",
+    ] {
+        let mut t = picking();
+        t.js("window.field = d; d.focus(); 0");
+        t.key(Key::Space);
+        t.js(&format!("{change}; 0"));
+        t.settle();
+        let value = t.js("field.value");
+        heard(&mut t);
+        t.key(Key::Right);
+        assert_eq!(heard(&mut t).1, "keydown,keyup", "{change}");
+        assert_eq!(t.js("field.value"), value, "{change}");
+    }
+    // Lo que se quita desde el propio `input`, y otro documento.
+    let mut t = picking();
+    t.js("d.addEventListener('input', () => d.remove()); d.focus(); 0");
+    t.key(Key::Space).key(Key::Right);
+    heard(&mut t);
+    t.key(Key::Right);
+    assert_eq!(heard(&mut t).1, "keydown,keyup");
+    let mut t = picking();
+    t.js("d.focus(); 0");
+    t.key(Key::Space);
+    t.load("<!DOCTYPE html><input id=otra><script>window.seen = []; addEventListener('keydown', e => seen.push(e.key))</script>");
+    t.key(Key::Right);
+    assert_eq!(t.js("seen.join()"), "ArrowRight");
+}
+
+/// `showPicker()` abre el calendario con un gesto del usuario; en un marco de otro origen que la
+/// pestaña, `SecurityError`.
+#[test]
+fn show_picker_opens_it() {
+    let page = "<!DOCTYPE html><body style='margin:0'><input type=date id=d value=2024-03-15><button id=b>abrir</button>
+        <script>window.log = []; b.onclick = () => { try { d.showPicker(); log.push('abre') } catch (e) { log.push(e.name) } };
+        d.oninput = () => log.push(d.value)</script>";
+    let mut t = Test::scripted();
+    t.load(page);
+    assert_eq!(t.js("try { d.showPicker(); 'abre' } catch (e) { e.name }"), "NotAllowedError");
+    t.click_on("b");
+    t.key(Key::Right);
+    assert_eq!(t.js("log.join()"), "abre,2024-03-16");
+
+    for (top, said) in [("https://otra.test", "SecurityError,"), ("https://example.test", "abre,2024-03-16")] {
+        let mut t = Test::scripted();
+        t.page.set_frame(FrameOptions { depth: 1, origin: "https://example.test".into(), ancestor_origins: vec![top.into()], ..FrameOptions::default() });
+        t.load(page);
+        t.click_on("b");
+        t.key(Key::Right);
+        assert_eq!(t.js("log.join() + (log.length == 1 ? ',' : '')"), said);
+    }
+}
+
+/// Donde no cabe no se abre, y el teclado sigue en el campo; en una esquina se queda dentro.
+#[test]
+fn the_picker_stays_inside_the_viewport() {
+    let mut t = Test::sized(100, 50, 1.0);
+    t.load("<!DOCTYPE html><body style='margin:0'><input type=date id=d value=2024-03-15><input id=after>");
+    t.key(Key::Tab);
+    let shown = t.paint().items.len();
+    t.key(Key::Space);
+    t.key_with(Key::Down, ALT);
+    assert_eq!(t.paint().items.len(), shown);
+    t.key(Key::Tab).key(Key::Tab).key(Key::Tab).text("x");
+    assert_eq!(t.value("after"), "x");
+
+    let mut t = Test::new();
+    t.load("<!DOCTYPE html><body style='margin:0'><input type=date id=d value=2024-03-15 style='position:absolute;right:0;bottom:0'>");
+    let closed = t.paint().items.len();
+    t.key(Key::Tab).key(Key::Space);
+    assert!(t.paint().items.len() > closed + 30);
+    let r = t.rect("d");
+    // Encima del campo y pegado al borde derecho: 226 x 220.
+    let (x, y) = (800 - 226 + 8 + 15, r[1] as i32 - 220 + 8 + 28 + 20 + 13);
+    t.click(x, y);
+    assert_eq!(t.value("d"), "2024-02-26");
+}
+
+/// El selector sigue `color-scheme` del campo.
+#[test]
+fn the_picker_follows_the_colour_scheme() {
+    for (scheme, paper) in [("light", Color::WHITE), ("dark", Color::rgb(41, 42, 45))] {
+        let mut t = Test::new();
+        t.load(&format!("<!DOCTYPE html><input type=week id=d style='color-scheme:{scheme}'>"));
+        t.key(Key::Tab).key(Key::Space);
+        let drawn = format!("{:?}", t.paint().items);
+        assert!(drawn.contains(&format!("{paper:?}")), "{scheme}");
+    }
+}
+
+/// `:in-range` pide un `min` o un `max` que se entienda, y lo que quedaba a medias se completa
+/// tambien cuando es un script quien se lleva el foco.
+#[test]
+fn ranges_need_a_readable_limit_and_scripts_leave_fields() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><input type=date id=d value=2024-03-15><input type=date id=z min=zz><input type=number id=n min=1>
+         <input id=x min=1><input type=date id=m max=2024-01-01 value=2023-01-01><input type=range id=r>",
+    );
+    let both = "[z, n, x, m, r].map(e => (e.matches(':in-range') ? 'i' : '') + (e.matches(':out-of-range') ? 'o' : '')).join()";
+    assert_eq!(t.js(both), ",i,,i,i");
+    t.js("n.value = '0'; m.value = '2025-01-01'; 0");
+    assert_eq!(t.js(both), ",o,,o,i");
+
+    t.js("d.focus(); 0");
+    t.text("0");
+    assert_eq!(t.js("d.value"), "");
+    t.js("z.focus(); 0");
+    t.settle();
+    assert_eq!(t.js("d.value"), "2024-03-01");
+}

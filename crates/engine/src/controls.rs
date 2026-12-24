@@ -31,12 +31,15 @@ const BAR: f32 = 15.0;
 const POPUP_ROWS: usize = 20;
 use rsm_strings::{FILE_BUTTON, FILE_NONE, FILES_BUTTON};
 
-/// Lista desplegada de un `<select>`.
+/// Lo desplegado de un control: la lista de un `<select>` o el selector de un campo de fecha u
+/// hora.
 pub(crate) struct Popup {
     pub node: NodeId,
+    /// Fila o casilla bajo el raton.
     pub hover: Option<usize>,
-    /// Primera fila visible.
+    /// Primera fila visible de la lista.
     pub top: usize,
+    pub picker: Option<crate::picker::Open>,
 }
 
 pub(crate) fn selection_color(focused: bool) -> Color {
@@ -924,7 +927,10 @@ fn paint_edit_caret(p: &mut Painter) {
 pub(crate) fn paint_overlays(p: &mut Painter) {
     paint_edit_caret(p);
     let (v, doc) = (p.v, p.doc);
-    if let Some(popup) = &v.popup
+    if let Some(popup) = v.popup.as_ref().filter(|p| p.picker.is_some()) {
+        crate::picker::paint(p, popup);
+    }
+    if let Some(popup) = v.popup.as_ref().filter(|p| p.picker.is_none())
         && let Some((r, row, list)) = popup_layout(v, doc, popup)
         && let Some(st) = v.styles.style(popup.node)
     {

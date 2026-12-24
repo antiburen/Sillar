@@ -19,7 +19,7 @@ impl Doc {
         let (was, now) = (element(self, old), element(self, at));
         let in_front = !self.view.env.window_behind;
         if old == FrameFocus::Here {
-            self.view.popup = None;
+            self.close_popup(true);
             self.view.set_active(self.dom.doc(), None);
             if self.view.ui.focus.is_some() && self.view.ui.focus != now {
                 self.focus(None, false);

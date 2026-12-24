@@ -41,6 +41,8 @@ impl StateFlags {
     /// Elemento personalizado aun sin definir.
     pub const UNDEFINED: Self = Self(1 << 20);
     pub const PICTURE_IN_PICTURE: Self = Self(1 << 21);
+    /// El control tiene un `min` o un `max` que se entiende y su valor no los pasa.
+    pub const IN_RANGE: Self = Self(1 << 22);
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -717,10 +719,8 @@ impl<'a> MatchContext<'a> {
             P::Valid => form_control() && !has(StateFlags::INVALID),
             P::UserInvalid => form_control() && has(StateFlags::INVALID) && has(StateFlags::USER_INTERACTED),
             P::UserValid => form_control() && !has(StateFlags::INVALID) && has(StateFlags::USER_INTERACTED),
-            P::InRange | P::OutOfRange => {
-                let ranged = html(&["input"]) && (e.attr("min").is_some() || e.attr("max").is_some());
-                ranged && has(StateFlags::OUT_OF_RANGE) == (p == P::OutOfRange)
-            }
+            P::InRange => has(StateFlags::IN_RANGE),
+            P::OutOfRange => has(StateFlags::OUT_OF_RANGE),
             P::Root => self.doc.document_element() == Some(node),
             P::Scope => self.is_scope(node),
             P::Empty => !self.doc.children(node).any(|c| match self.doc.get(c).map(|n| &n.data) {

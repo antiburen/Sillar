@@ -441,8 +441,10 @@ pub(crate) struct View {
     pub(crate) script_goal: Option<((NodeId, u32), f32)>,
     pub find: Find,
     pub canvas: Canvas,
-    /// Lista desplegada abierta.
+    /// Lista o selector desplegado.
     pub popup: Option<crate::controls::Popup>,
+    /// Lo que la hora local se adelanta a UTC, para el hoy de los calendarios.
+    pub utc_offset_ms: f64,
     /// Aviso de validacion junto a un control.
     pub bubble: Option<(NodeId, String)>,
     /// Imagenes y fuentes que hay que pedir.
@@ -620,6 +622,7 @@ impl View {
             find: Find::default(),
             canvas: Canvas::default(),
             popup: None,
+            utc_offset_ms: 0.0,
             bubble: None,
             want_images: Vec::new(),
             want_fonts: Vec::new(),
@@ -1272,6 +1275,7 @@ impl View {
             | StateFlags::INDETERMINATE
             | StateFlags::HAS_VALUE
             | StateFlags::INVALID
+            | StateFlags::IN_RANGE
             | StateFlags::OUT_OF_RANGE
             | StateFlags::USER_INTERACTED
             | StateFlags::UNDEFINED

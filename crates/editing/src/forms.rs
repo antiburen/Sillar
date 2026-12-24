@@ -102,8 +102,8 @@ pub struct Control {
     /// El usuario lo uso o intento enviarlo: muestra su validez.
     interacted: bool,
     invalid: bool,
-    /// Numero por debajo de `min` o por encima de `max`.
-    out_of_range: bool,
+    /// Con un `min` o un `max` que se entienda, si el valor los pasa.
+    out_of_range: Option<bool>,
     /// Lo que solo saben los scripts: `indeterminate` y `setCustomValidity`.
     script: StateFlags,
     /// Lo ultimo que dio su `pattern`: no se vuelve a buscar mientras no cambien patron ni valor.
@@ -245,12 +245,18 @@ fn ranged_kind(doc: &Document, n: NodeId) -> Option<rsm_formvalue::Kind> {
     rsm_formvalue::Kind::of(&doc.attr(n, "type")?.to_ascii_lowercase())
 }
 
-/// Un campo con un valor fuera de `min` y `max`.
-fn outside_range(doc: &Document, n: NodeId, value: &str) -> bool {
-    let Some(kind) = ranged_kind(doc, n).filter(|k| *k != rsm_formvalue::Kind::Range) else { return false };
-    let Some(x) = rsm_formvalue::number(kind, value) else { return false };
+/// Si un campo con `min` o `max` tiene un valor fuera de ellos; `None` si no los tiene o no se
+/// entienden. Un deslizador los tiene siempre, y su valor nunca se sale.
+fn outside_range(doc: &Document, n: NodeId, value: &str) -> Option<bool> {
+    let kind = ranged_kind(doc, n)?;
+    if kind == rsm_formvalue::Kind::Range {
+        return Some(false);
+    }
     let limits = limits(doc, n, kind);
-    limits.underflow(x) || limits.overflow(x)
+    if limits.min.is_none() && limits.max.is_none() {
+        return None;
+    }
+    Some(rsm_formvalue::number(kind, value).is_some_and(|x| limits.underflow(x) || limits.overflow(x)))
 }
 
 /// Formulario al que pertenece un control.
@@ -284,7 +290,7 @@ impl Forms {
             moment: Moment::default(),
             interacted: false,
             invalid: false,
-            out_of_range: false,
+            out_of_range: None,
             script: StateFlags::NONE,
             tested: RefCell::default(),
         };
@@ -307,7 +313,7 @@ impl Forms {
     pub fn refresh(&mut self, doc: &Document, n: NodeId) -> bool {
         let Some(c) = self.controls.get_mut(&n) else {
             self.register(doc, n);
-            return self.controls.get(&n).is_some_and(|c| c.invalid || c.out_of_range);
+            return self.controls.get(&n).is_some_and(|c| c.invalid || c.out_of_range == Some(true));
         };
         let was = (c.invalid, c.out_of_range);
         match Kind::of(doc, n) {
@@ -402,8 +408,10 @@ impl Forms {
             };
         };
         let mut f = c.script;
-        if c.out_of_range {
-            f = f | StateFlags::OUT_OF_RANGE;
+        match c.out_of_range {
+            Some(true) => f = f | StateFlags::OUT_OF_RANGE,
+            Some(false) => f = f | StateFlags::IN_RANGE,
+            None => {}
         }
         match c.kind {
             Kind::Check | Kind::Radio => {
@@ -502,6 +510,19 @@ impl Forms {
         }
         self.validate(doc, n);
         changed
+    }
+
+    /// El selector de fecha u hora puso un valor: las partes se vuelven a sacar de el. `true`
+    /// si cambio.
+    pub fn pick_moment(&mut self, doc: &Document, n: NodeId, value: &str) -> bool {
+        let Some(c) = self.controls.get_mut(&n).filter(|c| matches!(c.kind, Kind::Moment(_)) && c.edit.text() != value) else {
+            return false;
+        };
+        c.edit.set(value.to_string());
+        c.moment.empty();
+        self.revision += 1;
+        self.validate(doc, n);
+        true
     }
 
     // --- Casillas y botones de opcion ---
@@ -663,7 +684,8 @@ impl Forms {
 
     fn validate(&mut self, doc: &Document, n: NodeId) {
         let bad = self.problem(doc, n).is_some();
-        let out = self.controls.get(&n).is_some_and(|c| matches!(c.kind, Kind::Text | Kind::Moment(_)) && outside_range(doc, n, c.edit.text()));
+        let out = self.controls.get(&n).filter(|c| matches!(c.kind, Kind::Text | Kind::Moment(_) | Kind::Range));
+        let out = out.and_then(|c| outside_range(doc, n, c.edit.text()));
         if let Some(c) = self.controls.get_mut(&n) {
             c.invalid = bad;
             c.out_of_range = out;

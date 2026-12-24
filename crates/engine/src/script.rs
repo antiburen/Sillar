@@ -149,6 +149,10 @@ pub(crate) struct Queue {
     /// Controles cuyo valor o marca cambiaron los scripts.
     pub controls: Vec<NodeId>,
     pub focus: Option<Option<NodeId>>,
+    /// Campos de fecha u hora de los que un script se llevo el foco.
+    pub left_moments: Vec<NodeId>,
+    /// El campo cuyo selector pidio `showPicker()`.
+    pub picker: Option<NodeId>,
     /// (elemento, alineacion vertical).
     pub reveal: Vec<(NodeId, crate::input::Align)>,
     pub scrolled: bool,
@@ -1550,9 +1554,18 @@ impl w::Host for Bridge {
         self.view((), |v, now| v.script_animation(doc, node, id, animation, now));
     }
 
+    fn show_picker(&mut self, _: &Document, node: NodeId) {
+        self.q.borrow_mut().picker = Some(node);
+    }
+
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
         self.q.borrow_mut().focus = Some(node);
+        let q = self.q.clone();
         self.view((), |v, _| {
+            let left = v.ui.focus.filter(|old| Some(*old) != node);
+            if let Some(old) = left.filter(|o| matches!(v.shared.forms.borrow().kind(*o), Some(crate::forms::Kind::Moment(_)))) {
+                q.borrow_mut().left_moments.push(old);
+            }
             let text = node.is_some_and(|n| v.shared.forms.borrow().kind(n).is_some_and(crate::forms::Kind::is_text));
             let visible = text || (v.ui.focus_visible && v.ui.focus.is_some());
             v.set_focus(doc, node, visible);

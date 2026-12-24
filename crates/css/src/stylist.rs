@@ -592,7 +592,7 @@ impl Deps {
                     self.add_state(F::INVALID | F::USER_INTERACTED, scope);
                 }
                 P::InRange | P::OutOfRange => {
-                    self.add_state(F::OUT_OF_RANGE, scope);
+                    self.add_state(F::IN_RANGE | F::OUT_OF_RANGE, scope);
                     self.add_attrs(&["min", "max"], scope);
                 }
                 P::Defined => self.add_state(F::UNDEFINED, scope),
