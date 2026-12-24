@@ -1377,7 +1377,7 @@ impl App {
             // La interfaz se salta lo que la pagina anadio sin gesto, y sus gestos anteriores
             // dejan de valer para anadir mas.
             let Some(j) = tab.interface_target(delta) else { return };
-            tab.activated = false;
+            (tab.activated, tab.frame_gesture) = (false, false);
             j
         } else {
             let j = i as i64 + i64::from(delta);
@@ -1401,6 +1401,7 @@ impl App {
 
     /// Recorre el historial hasta la entrada `j`.
     fn traverse_to(&mut self, w: usize, t: usize, j: usize, user: bool) {
+        let Some(j) = self.traverse_frames(w, t, j, user) else { return };
         let tab = &self.windows[w].tabs[t];
         // A otro documento: el que se deja ve `navigate` (`history.back()` ya lo aviso el).
         if user && tab.same_document_index(j).is_none() {
@@ -1422,8 +1423,9 @@ impl App {
             let view = tab.history_view_at(j);
             if self.s.procs.restore_same_document(page, doc, &url, index, view, crate::host::Traversal { user, cancelable }) {
                 let tab = &mut self.windows[w].tabs[t];
-                tab.index = Some(j);
+                let from = tab.index.replace(j).unwrap_or(j);
                 tab.loading = tab.nav.is_some();
+                self.restore_frames(w, t, from, j, user);
                 self.windows[w].redraw();
                 return;
             }
@@ -1726,6 +1728,8 @@ impl App {
             win.win.set_title(&win.tabs[t].window_title());
         }
         win.redraw();
+        // Para sus marcos, antes de que lleguen: el documento ya trae lo suyo.
+        self.tell_joint_history(w, t, Some(page));
         self.prune_bfcache();
     }
 
@@ -1766,6 +1770,8 @@ impl App {
             | PageEvent::StorageAccess { page, .. }
             | PageEvent::Clipboard { page, .. }
             | PageEvent::SameDocument { page, .. }
+            | PageEvent::FrameEntry { page, .. }
+            | PageEvent::FrameTraverse { page, .. }
             | PageEvent::TextInput { page, .. }
             | PageEvent::TabOut { page, .. }
             | PageEvent::Unresponsive { page, .. }
@@ -1847,7 +1853,9 @@ impl App {
         }
         let leaves = match &e {
             PageEvent::Navigate { nav, .. } => nav.disposition == rsm_protocol::Disposition::CurrentTab,
-            PageEvent::HistoryGo { .. } | PageEvent::HistoryTraverse { .. } | PageEvent::Reload { .. } => true,
+            // Dentro del documento (tambien lo que solo cambia un marco) no se deja nada.
+            PageEvent::HistoryGo { delta, .. } => !self.windows[w].tabs[t].stays_in_document(*delta),
+            PageEvent::HistoryTraverse { .. } | PageEvent::Reload { .. } => true,
             _ => false,
         };
         if leaves && !std::mem::take(&mut self.leave_replay) && self.page_leave_asks(w, t, &e) {
@@ -2030,13 +2038,20 @@ impl App {
             PageEvent::Clipboard { data, reply, .. } => self.page_copies(w, t, data, reply),
             PageEvent::SameDocument { url, replace, key, id, state, history_state, .. } => {
                 let state = crate::history::EntryState { key, id, state, history_state, ..Default::default() };
+                let cut = if replace { Vec::new() } else { self.windows[w].tabs[t].frames_ahead() };
                 self.windows[w].tabs[t].commit_same_document(url, replace, state);
+                self.tell_joint_history(w, t, Some(page));
+                cut.into_iter().for_each(|f| self.sync_history(w, t, Some(f), None));
                 self.windows[w].damage_strip();
             }
+            PageEvent::FrameEntry { frame, change, .. } => self.frame_entry(w, t, frame, *change),
+            PageEvent::FrameTraverse { frame, key, .. } => self.frame_traverse(w, t, frame, &key),
             PageEvent::HistoryTraverse { key, .. } => {
                 let tab = &self.windows[w].tabs[t];
-                if let (Some(at), Some(to)) = (tab.index, tab.entry_with_key(&key)) {
-                    self.go_history(w, t, to as i32 - at as i32, false);
+                match tab.index.zip(tab.entry_with_key(&key)) {
+                    Some((at, to)) => self.go_history(w, t, to as i32 - at as i32, false),
+                    // Quitada (el tope, el historial borrado): la promesa de la pagina se rechaza.
+                    None => self.sync_history(w, t, None, Some(key)),
                 }
             }
             PageEvent::HistoryTraverseCanceled { key, .. } => {

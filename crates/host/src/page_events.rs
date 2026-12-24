@@ -236,6 +236,18 @@ pub enum PageEvent {
         state: Vec<u8>,
         history_state: Vec<u8>,
     },
+    /// Un marco de la pestana `page` cambio de entrada dentro de su documento.
+    FrameEntry {
+        page: PageId,
+        frame: crate::FrameDoc,
+        change: Box<crate::FrameChange>,
+    },
+    /// `navigation.traverseTo(key)`, `back()` y `forward()` en un marco de la pestana `page`.
+    FrameTraverse {
+        page: PageId,
+        frame: crate::FrameDoc,
+        key: String,
+    },
     /// `navigation.traverseTo(key)`, `back()` y `forward()` de la pagina.
     HistoryTraverse {
         page: PageId,

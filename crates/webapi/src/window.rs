@@ -1219,9 +1219,14 @@ impl Window {
     }
     /// El navegador cambio el historial sin recorrerlo (vuelta de la cache de ida y vuelta).
     pub fn history_listed(&mut self, list: HistoryList) {
-        self.run(move |cx, _| {
+        self.run(move |cx, rt| {
             history::ensure(cx);
+            let synced = list.kind == rsm_webapi_host::history::SYNC;
+            let refused = list.from.as_ref().filter(|_| synced).map(|e| e.key.clone());
             cx.page.borrow_mut().history.load(list);
+            if synced {
+                let _ = history::synced(cx, rt, refused);
+            }
         });
     }
     /// Un enlace del documento lleva a un fragmento suyo: navega como `location.href = url`.
@@ -1971,6 +1976,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     javascript_navigation: rsm_webapi_frames::javascript::navigation,
     navigation_form: rsm_webapi_navigation::document::form_navigation,
     navigation_reload: rsm_webapi_navigation::document::reload,
+    navigation_detached: rsm_webapi_navigation::history::detached,
     window_stop,
     perf_request: rsm_webapi_perf::resource::request,
     csp_violation: crate::violation::fire,

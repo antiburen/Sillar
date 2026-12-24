@@ -3163,10 +3163,12 @@ impl Processes {
                 if !ctx.may_become(&url) {
                     return self.violation(host_id, "navegacion en el documento a otro origen".into(), out);
                 }
-                ctx.url = url.clone();
+                let left = std::mem::replace(&mut ctx.url, url.clone());
                 if !framed {
                     out.push(PageEvent::SameDocument { page, url, replace, key, id, state: state.0, history_state: history_state.0 });
                     self.page_address_changed(page);
+                } else {
+                    self.frame_same_document(page, (&left, url), replace, (key, id), (state.0, history_state.0), out);
                 }
             }
             B::TextInputState { editable, mut caret, .. } => {
@@ -3181,10 +3183,11 @@ impl Processes {
                     out.push(PageEvent::HistoryGo { page: top, delta });
                 }
             }
-            // Los marcos no tienen entradas propias en la pestaña.
             B::HistoryTraverse { key, .. } => {
                 if !framed {
                     out.push(PageEvent::HistoryTraverse { page, key });
+                } else {
+                    self.frame_history_traverse(page, key, out);
                 }
             }
             B::HistoryTraverseCanceled { key, .. } => {

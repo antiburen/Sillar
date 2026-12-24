@@ -32,6 +32,8 @@ pub use rsm_fsaccess::Refusal as FsRefusal;
 mod graphics;
 pub mod host;
 pub mod idb;
+mod joint_history;
+pub use joint_history::{FrameChange, FrameDoc, FrameLeft, new_entry_id};
 mod keepalive;
 pub use rsm_net::netlog;
 mod network;

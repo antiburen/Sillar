@@ -213,8 +213,9 @@ pub fn commit(cx: &Cx, rt: &mut Runtime, c: Commit) -> Res<()> {
     let entry = HistoryEntry { key: key.clone(), id: id.clone(), url: url.clone(), same_document: true, state: c.state.clone() };
     {
         let mut p = cx.page.borrow_mut();
-        // En un marco no hay entradas propias: la pestaña no las lleva.
-        if c.kind == NavKind::Push && p.frame.depth == 0 {
+        // En el documento en blanco de un marco, como en Chrome, se sustituye.
+        let blank = p.frame.depth > 0 && p.url.as_str().starts_with("about:blank");
+        if c.kind == NavKind::Push && !blank {
             p.history.push(entry, c.history_state.clone());
         } else {
             p.history.replace(entry, c.history_state.clone());
@@ -332,6 +333,16 @@ pub fn traversed(cx: &Cx, rt: &mut Runtime, url: &str, index: u32, list: Option<
         hash_changed(cx, &old, &new);
     }
     Ok(())
+}
+
+/// El navegador mando su lista sin recorrido: `refused` es la clave a la que no puede ir.
+pub fn synced(cx: &Cx, rt: &mut Runtime, refused: Option<String>) -> Res<()> {
+    crate::synced(cx, rt, refused.as_deref())
+}
+
+/// El marco del documento se quita: lo que esperaba contestacion se abandona.
+pub fn detached(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    crate::detached(cx, rt)
 }
 
 /// Se abandona la navegacion en curso (ver `window.stop()`).

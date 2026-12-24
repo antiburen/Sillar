@@ -155,6 +155,8 @@ pub(crate) struct Node {
     pub link: Option<FrameId>,
     /// Lo de los formularios de sus marcos (ver `crate::frame_forms`).
     pub(crate) forms: crate::frame_forms::State,
+    /// El historial conjunto (ver `crate::joint_history`).
+    pub(crate) joint: crate::joint_history::Joint,
     /// Marcos de su documento.
     pub children: Vec<FrameId>,
     /// Agente de su documento (ver `Processes::agent_for`).
@@ -1167,6 +1169,7 @@ impl Processes {
         }
         self.note_data_blocked(page, &context);
         self.frame_document(page, &mut context);
+        self.frame_history(page, &mut context);
         if let ToRenderer::ScriptContext { enabled: true, session, .. } = &mut context
             && let Some(view) = self.pages.get(&page).and_then(|p| p.session_view())
         {

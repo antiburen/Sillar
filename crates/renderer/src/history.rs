@@ -24,7 +24,7 @@ pub(crate) fn list(v: rsm_protocol::HistoryView) -> rsm_webapi::HistoryList {
         length: v.length,
         history_state: v.history_state.0,
         from: v.from.map(entry),
-        kind: v.kind.min(3) as u8,
+        kind: v.kind.min(u32::from(rsm_webapi::SYNC)) as u8,
     }
 }
 

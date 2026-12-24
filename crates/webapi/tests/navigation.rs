@@ -245,6 +245,32 @@ fn the_browser_list_gives_entries_length_and_state() {
     assert!(sh.history_commands.borrow().contains(&HistoryCommand::Traverse { key: "b".into() }));
 }
 
+/// Una lista que el navegador manda sin recorrer nada: lo quitado se desecha y el recorrido a la
+/// clave que no puede hacer se rechaza.
+#[test]
+fn a_synced_list_disposes_entries_and_refuses_the_traversal() {
+    let page = "https://example.test/dir/page.html";
+    let list = HistoryList { entries: vec![entry("a", page, true), entry("b", page, true)], current: 1, position: 1, length: 2, ..Default::default() };
+    let (mut w, sh) = window_listed(list);
+    check(
+        &mut w,
+        r#"
+        window.log = [];
+        const a = navigation.entries()[0]; a.ondispose = () => log.push('dispose:' + a.key);
+        const r = navigation.traverseTo('a');
+        r.committed.catch(e => log.push('committed:' + e.name)); r.finished.catch(e => log.push('finished:' + e.name));
+        "#,
+    );
+    settle(&mut w);
+    assert!(sh.history_commands.borrow().contains(&HistoryCommand::Traverse { key: "a".into() }));
+    assert_eq!(js(&mut w, "log.join(' ')"), "");
+    let from = Some(entry("a", "", false));
+    w.history_listed(HistoryList { entries: vec![entry("b", page, true)], length: 1, kind: SYNC, from, ..Default::default() });
+    settle(&mut w);
+    assert_eq!(js(&mut w, "log.join(' ')"), "dispose:a committed:InvalidStateError finished:InvalidStateError");
+    assert_eq!(js(&mut w, "navigation.entries().map(e => e.key).join() + navigation.canGoBack + history.length"), "bfalse1");
+}
+
 /// Lo mismo que hace Chrome: ir a un fragmento dispara `popstate` al momento y `hashchange`
 /// despues; `pushState` no es un cambio de fragmento.
 #[test]
@@ -309,7 +335,7 @@ fn traversals_announce_before_moving_and_can_be_cancelled_or_intercepted() {
 }
 
 #[test]
-fn opaque_origins_and_frames_see_no_more_than_their_entry() {
+fn opaque_origins_see_no_entries_and_frames_see_their_own() {
     let (mut w, _) = window_with("<!DOCTYPE html><body></body>", WindowOptions { url: "data:text/html,x".into(), ..Default::default() });
     check(
         &mut w,
@@ -326,7 +352,7 @@ fn opaque_origins_and_frames_see_no_more_than_their_entry() {
         &mut w,
         r#"
         history.pushState(null, '', '?a'); history.pushState(null, '', '?b');
-        eq(navigation.entries().length, 1); eq(navigation.canGoBack, false); eq(navigation.currentEntry.url, location.href);
+        eq(navigation.entries().length, 3); eq(navigation.canGoBack, true); eq(navigation.currentEntry.url, location.href);
         "#,
     );
 }

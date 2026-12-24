@@ -105,6 +105,10 @@ wpt-browser html/browsers/origin 362
 wpt-browser html/browsers/the-windowproxy-exotic-object 32
 wpt-browser html/semantics/embedded-content/the-iframe-element 126
 wpt-browser webmessaging 250
+# En `html/browsers/history`, cinco de `same-hash.html` caen con la maquina cargada (dan 10 ms al desplazamiento):
+# el minimo no los cuenta.
+wpt-browser html/browsers/history 237
+wpt-browser navigation-api 328
 
 # Suites de Khronos de WebGL a traves del motor, en WARP (crates/engine/tests/webgl_cts.rs):
 # comprobaciones superadas y archivos sin fallos.

@@ -466,7 +466,35 @@ impl Tab {
             return Err("no se pudo enviar el documento".into());
         }
         self.procs.document_end(page, doc, None);
+        self.tell_joint(tab, Some(page));
         Ok(())
+    }
+
+    /// Los documentos de la pestana `tab`, menos `except`, se enteran de cuantas entradas hay.
+    fn tell_joint(&mut self, tab: u64, except: Option<u32>) {
+        if let Some((history, _)) = self.sessions.get(&tab)
+            && let Some((page, (at, length))) = history.page.zip(history.joint_place())
+        {
+            self.procs.joint_history(page, at, length, except);
+        }
+    }
+
+    /// Manda su lista a un documento de la pestana `tab`, como la aplicacion.
+    fn sync_history(&mut self, tab: u64, frame: Option<rsm_host::FrameDoc>, refused: Option<String>) {
+        let Some((history, _)) = self.sessions.get(&tab) else { return };
+        let Some(view) = history.sync_view(frame, refused) else { return };
+        if let Some((page, doc)) = frame.map(|f| (f.page, f.doc)).or_else(|| history.entry().and_then(|e| e.doc)) {
+            self.procs.history_listed(page, doc, view);
+        }
+    }
+
+    /// Los marcos que cambian al ir de la entrada `from` a `to`.
+    fn restore_frames(&mut self, tab: u64, from: usize, to: usize) {
+        let Some((history, _)) = self.sessions.get(&tab) else { return };
+        for r in history.frame_restores(from, to, |f| self.procs.frame_alive(f)) {
+            let by = Traversal { user: false, cancelable: false };
+            self.procs.restore_same_document(r.frame.page, r.frame.doc, &r.url, r.index, r.view, by);
+        }
     }
 
     /// Carga lo pendiente. Una navegacion que falla en otra ventana no es del archivo que se prueba.
@@ -489,14 +517,22 @@ impl Tab {
     /// `history.back()` y los demas recorridos que pide una pagina, a la entrada `j`.
     fn traverse(&mut self, tab: u64, j: usize) {
         let Some((history, _)) = self.sessions.get_mut(&tab) else { return };
+        let (j, from) = history.plan_traversal(j, false, |f| self.procs.frame_alive(f));
         let Some(url) = history.entries.get(j).map(|e| e.url.clone()) else { return };
         self.pending.remove(&tab);
+        if let Some(from) = from {
+            history.move_frames(from, j);
+            self.restore_frames(tab, from, j);
+            self.tell_joint(tab, None);
+            return;
+        }
         // Otra entrada del mismo documento: sin recargar nada.
         if let Some((page, doc, index)) = history.same_document_index(j) {
             let cancelable = history.ask_traversal(j, false);
             let view = history.history_view_at(j);
             if self.procs.restore_same_document(page, doc, &url, index, view, Traversal { user: false, cancelable }) {
-                history.index = Some(j);
+                let from = history.index.replace(j).unwrap_or(j);
+                self.restore_frames(tab, from, j);
                 return;
             }
         }
@@ -531,7 +567,28 @@ impl Tab {
                 if let Some((history, _)) = self.tab_of(*page).and_then(|t| self.sessions.get_mut(&t)) {
                     let state =
                         EntryState { key: key.clone(), id: id.clone(), state: state.clone(), history_state: history_state.clone(), ..Default::default() };
+                    let cut = if *replace { Vec::new() } else { history.frames_ahead() };
                     history.commit_same_document(url.clone(), *replace, state);
+                    if let Some(tab) = self.tab_of(*page) {
+                        self.tell_joint(tab, Some(*page));
+                        cut.into_iter().for_each(|f| self.sync_history(tab, Some(f), None));
+                    }
+                }
+            }
+            PageEvent::FrameEntry { page, frame, change } => {
+                if let Some(tab) = self.tab_of(*page)
+                    && let Some(cut) = self.sessions.get_mut(&tab).and_then(|s| s.0.frame_changed(*frame, (**change).clone()))
+                {
+                    self.tell_joint(tab, Some(frame.page));
+                    cut.into_iter().for_each(|f| self.sync_history(tab, Some(f), None));
+                }
+            }
+            PageEvent::FrameTraverse { page, frame, key } => {
+                if let Some(tab) = self.tab_of(*page) {
+                    match self.sessions.get(&tab).and_then(|s| s.0.frame_entry_with_key(*frame, key)) {
+                        Some(j) => self.traverse(tab, j),
+                        None => self.sync_history(tab, Some(*frame), Some(key.clone())),
+                    }
                 }
             }
             PageEvent::NavigationState { page, state } => {
@@ -548,10 +605,11 @@ impl Tab {
                 }
             }
             PageEvent::HistoryTraverse { page, key } => {
-                if let Some(tab) = self.tab_of(*page)
-                    && let Some(j) = self.sessions.get(&tab).and_then(|s| s.0.entry_with_key(key))
-                {
-                    self.traverse(tab, j);
+                if let Some(tab) = self.tab_of(*page) {
+                    match self.sessions.get(&tab).and_then(|s| s.0.entry_with_key(key)) {
+                        Some(j) => self.traverse(tab, j),
+                        None => self.sync_history(tab, None, Some(key.clone())),
+                    }
                 }
             }
             PageEvent::HistoryTraverseCanceled { page, key } => {

@@ -59,6 +59,18 @@ marcos ni ventanas que ya existan. Como en Chrome, al documento en blanco lo rig
 (o al pedir ese documento con `src` o `srcdoc`): cambiar el atributo no lo cambia hasta que llegue otro, y uno `javascript:`
 corre en el que hay.
 
+**Historial conjunto**, como en Chrome: lo que un marco cambia dentro de su documento (`pushState`, `replaceState`, un
+fragmento, `intercept()`) es una entrada de la pestaña; atrás, adelante, `history.go` y la Navigation API del marco (que ve
+solo sus entradas) la recorren sin salir de la página, y `history.length` cuenta todas. Contra quien atrapa: por cada gesto
+del usuario, los marcos dejan como mucho una entrada en la que se paran atrás y adelante; guardan a la vez 50 como mucho
+por documento de arriba, no quitan entradas del usuario para hacer sitio y sin gesto no cortan las de delante; atrás no
+sale de la página solo porque el marco de una entrada ya no esté. Un recorrido a una entrada que el navegador ya no tiene
+(el tope, el historial borrado) se rechaza con `InvalidStateError` y el documento recibe la lista que queda; quitar el
+marco rechaza con `AbortError` lo que esperaba. Se apunta el estado de 32 marcos por entrada. No
+soportado: cargar otro documento en un marco no añade entrada; al volver a una página, restaurar la sesión o duplicar la
+pestaña, sus marcos empiezan de nuevo; un recorrido pedido por un marco con `sandbox` no se le deniega; y `navigate` en la
+página puede avisar de un recorrido a otro documento que solo va a cambiar un marco.
+
 **El `sandbox` de un marco con URL**, como en la especificación y en Chrome, es el que había al pedir cada documento (al
 insertarlo o al ponerle `src` o `srcdoc`; con `loading=lazy`, cuando por fin carga), aunque la página lo cambie en la misma
 tarea. El navegador lo une al de quien lo incrusta y lo fija para esa carga al recibirla: ni el renderer del marco ni un cambio
@@ -282,8 +294,8 @@ No soportado o pendiente:
 - Las cookies `SameSite` solo miran el sitio de arriba y el del marco, no los antepasados intermedios: en A→B→A, el
   marco A de dentro recibe las `Strict` y `Lax` de A (Chrome no).
 - Los límites de workers y lienzos son comunes a la página y a sus marcos del mismo proceso; los marcos de otro sitio tienen los suyos.
-- Historial: navegar un marco no añade entradas, y `history.back()` desde un marco recorre las de la pestaña (si no hay
-  otra, no pasa nada). `<object>` y `<embed>` con documentos.
+- Historial: cargar otro documento en un marco no añade entrada (atrás no lo deshace). `<object>` y `<embed>` con
+  documentos.
 - `<frameset>`: los bordes se pintan lisos y no en relieve; si los píxeles fijos no caben, se salen en vez de encogerse.
 - El marco se compone recto y opaco: no se aplican transformaciones, opacidad ni esquinas redondeadas de su elemento. Lo que la
   página pinta encima de un marco se respeta por rectángulos.

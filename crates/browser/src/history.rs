@@ -1,10 +1,14 @@
 //! El historial de sesion de una pestaña como lo ven los documentos (`history`, Navigation API):
 //! la identidad y los estados de cada entrada, el tramo del mismo origen que se le cuenta a un
 //! documento y los recorridos que puede cancelar. Lo que de ellas va a disco lo lleva
-//! `session_store`.
+//! `session_store`. Las entradas que anaden los marcos, en [`marcos`].
+
+pub(crate) mod marcos;
+pub use marcos::FrameRestore;
 
 use crate::app::tab::{Entry, Tab, Transition};
 use rsm_host::frame_forms::{self, FrameForm};
+use rsm_host::new_entry_id;
 use rsm_protocol::{Bytes, DocumentId, FormState, HistoryItem, HistoryView, PageId};
 use rsm_url::{Origin, Url};
 use std::ops::{Deref, DerefMut};
@@ -34,6 +38,10 @@ pub struct EntryState {
     /// Atras y adelante de la interfaz no se paran en ella: la pagina anadio otra entrada sin que
     /// el usuario hubiera hecho nada en su documento (como Chrome, contra quien atrapa el boton).
     pub skip: bool,
+    /// En que estado estaban los marcos que han cambiado dentro de su documento.
+    pub subframes: marcos::Subframes,
+    /// La abandono un marco sin gesto para ello: atras y adelante de la interfaz no vuelven.
+    pub frame_skip: bool,
     /// Desplazamiento del documento, para volver a el.
     pub scroll: (f32, f32),
     /// Cuando se confirmo por ultima vez (segundos Unix): al borrar historial de un periodo se
@@ -160,19 +168,6 @@ fn same_origin(a: &Entry, b: &Entry) -> bool {
     matches!((origin_of(a), origin_of(b)), (Some(x), Some(y)) if x.same_origin(&y))
 }
 
-/// Un identificador de entrada (UUID v4).
-pub(crate) fn new_id() -> String {
-    let mut b = [0u8; 16];
-    // Sin azar del sistema no se inventa: la entrada queda sin nombre.
-    if rsm_sys::crypto::random_bytes(&mut b).is_err() {
-        return String::new();
-    }
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let h: Vec<String> = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", h[0..4].concat(), h[4..6].concat(), h[6..8].concat(), h[8..10].concat(), h[10..16].concat())
-}
-
 impl Tab {
     /// Pone a `e` la identidad y los estados que le tocan al confirmarla asi. No cambia los que
     /// ya trae.
@@ -217,10 +212,10 @@ impl Tab {
             }
         }
         if e.state.key.is_empty() {
-            e.state.key = new_id();
+            e.state.key = new_entry_id();
         }
         if e.state.id.is_empty() {
-            e.state.id = new_id();
+            e.state.id = new_entry_id();
         }
         if let Some((origin, state)) = &self.pending_state
             && e.state.state.is_empty()
@@ -240,6 +235,8 @@ impl Tab {
         state.form = current.and_then(|e| e.state.form.clone());
         state.frames = current.map(|e| e.state.frames.clone()).unwrap_or_default();
         state.no_store = current.is_some_and(|e| e.state.no_store);
+        // Los marcos siguen como estaban.
+        state.subframes = current.map(|e| e.state.subframes.clone()).unwrap_or_default();
         state.scroll = current.map_or((0.0, 0.0), |e| e.state.scroll);
         state.group = current.map_or(0, |e| e.state.group);
         match current {
@@ -268,15 +265,19 @@ impl Tab {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_by_key(|&i| i.abs_diff(at));
         let mut used = 0;
+        // Las entradas que solo cambian en marcos repiten lo de la pagina: cuenta una vez.
         for i in order {
+            let repeats = i > 0 && marcos::same_item(&self.entries[i - 1], &self.entries[i]);
             let s = &mut self.entries[i].state;
-            used += s.state.len() + s.history_state.len() + s.form.as_ref().map_or(0, |f| f.size());
+            used += s.subframes.size();
+            used += if repeats { 0 } else { s.state.len() + s.history_state.len() + s.form.as_ref().map_or(0, |f| f.size()) };
             used += s.frames.iter().map(|f| f.form.size()).sum::<usize>();
             if used > MAX_TAB_STATE && i != at {
                 s.state = Vec::new();
                 s.history_state = Vec::new();
                 s.form = None;
                 s.frames = Arc::default();
+                s.subframes = Default::default();
             }
         }
     }
@@ -284,7 +285,13 @@ impl Tab {
     /// Lo que se le cuenta del historial al documento de la entrada `at` de `entries`: solo las
     /// contiguas de su origen.
     fn view_of(entries: &[Entry], at: usize) -> HistoryView {
-        let Some(current) = entries.get(at) else { return HistoryView::default() };
+        Tab::view_and_places(entries, at).0
+    }
+
+    /// Como [`Tab::view_of`], con el sitio en `entries` de cada entrada de la vista. Las que solo
+    /// cambian en marcos no son otra entrada para la pagina.
+    fn view_and_places(entries: &[Entry], at: usize) -> (HistoryView, Vec<usize>) {
+        let Some(current) = entries.get(at) else { return Default::default() };
         let mut view = HistoryView {
             position: at as u32,
             length: entries.len().clamp(1, 50) as u32,
@@ -292,27 +299,30 @@ impl Tab {
             ..Default::default()
         };
         if origin_of(current).is_none() {
-            return view;
+            return (view, Vec::new());
         }
+        let places = marcos::top_entries(entries, at);
+        let Ok(here) = places.binary_search(&at) else { return (view, Vec::new()) };
+        let entry = |k: usize| &entries[places[k]];
         let size = |e: &Entry| e.url.as_str().len() + e.state.state.len();
-        let (mut low, mut high, mut used) = (at, at, 0);
+        let (mut low, mut high, mut used) = (here, here, 0);
         // Hacia atras y hacia delante a la vez: si no caben todas, las mas cercanas.
         let (mut back, mut forward) = (true, true);
         while back || forward {
-            back = back && low > 0 && same_origin(&entries[low - 1], current) && used + size(&entries[low - 1]) <= MAX_VIEW;
+            back = back && low > 0 && same_origin(entry(low - 1), current) && used + size(entry(low - 1)) <= MAX_VIEW;
             if back {
                 low -= 1;
-                used += size(&entries[low]);
+                used += size(entry(low));
             }
-            forward = forward && high + 1 < entries.len() && same_origin(&entries[high + 1], current) && used + size(&entries[high + 1]) <= MAX_VIEW;
+            forward = forward && high + 1 < places.len() && same_origin(entry(high + 1), current) && used + size(entry(high + 1)) <= MAX_VIEW;
             if forward {
                 high += 1;
-                used += size(&entries[high]);
+                used += size(entry(high));
             }
         }
-        view.entries = entries[low..=high].iter().map(|e| item(e, e.doc.is_some() && e.doc == current.doc)).collect();
-        view.current = (at - low) as u32;
-        view
+        view.entries = (low..=high).map(|k| item(entry(k), entry(k).doc.is_some() && entry(k).doc == current.doc)).collect();
+        view.current = (here - low) as u32;
+        (view, places[low..=high].to_vec())
     }
 
     /// El documento de `page` esta desplazado hasta `at`: es lo de la entrada actual.
@@ -346,6 +356,8 @@ impl Tab {
         self.entries.clear();
         self.entries.extend(from.entries.iter().map(|e| Entry { doc: None, ..e.clone() }));
         self.index = from.index;
+        // La copia carga sus documentos: los marcos son otros.
+        marcos::collapse(&mut self.entries, &mut self.index, |_| true);
     }
 
     /// Quita del atras y adelante las entradas que no son la actual y cumplen `gone`.
@@ -394,6 +406,8 @@ impl Tab {
             for e in self.entries.iter_mut().filter(|e| e.state.group == group) {
                 (e.doc, e.state.no_store) = (Some(doc), no_store);
             }
+            // Los marcos del documento nuevo son otros.
+            marcos::collapse(&mut self.entries, &mut self.index, |e| e.state.group == group);
         }
     }
 
@@ -401,17 +415,16 @@ impl Tab {
     pub fn history_view_after(&self, e: &Entry, transition: Transition, replace: bool) -> HistoryView {
         let mut entries = self.entries.clone();
         let mut index = self.index;
-        place(&mut entries, &mut index, e.clone(), transition, replace);
+        place(&mut entries, &mut index, e.clone(), transition, replace, self.max_entries);
         let Some(at) = index else { return HistoryView::default() };
         // El documento aun no tiene identidad: son suyas la entrada nueva y las que ya compartian
         // el documento que se vuelve a cargar.
-        let mut view = Tab::view_of(&entries, at);
+        let (mut view, places) = Tab::view_and_places(&entries, at);
         if let Some(form) = entries[at].state.form.as_deref().filter(|f| f.url == e.url.as_str()) {
             view.form = form.clone();
         }
-        let low = at - view.current as usize;
         for (i, item) in view.entries.iter_mut().enumerate() {
-            item.same_document = i == view.current as usize || e.state.group != 0 && entries[low + i].state.group == e.state.group;
+            item.same_document = i == view.current as usize || e.state.group != 0 && entries[places[i]].state.group == e.state.group;
         }
         view.scroll = matches!(transition, Transition::Reload | Transition::BackForward(_)).then_some(e.state.scroll);
         view.kind = match transition {
@@ -432,15 +445,16 @@ impl Tab {
 
     /// La entrada de clave `key` entre las que ve el documento actual.
     pub fn entry_with_key(&self, key: &str) -> Option<usize> {
-        let view = self.history_view();
         let at = self.index?;
-        let found = view.entries.iter().position(|e| e.key == key)?;
-        (at + found).checked_sub(view.current as usize)
+        let (view, places) = Tab::view_and_places(&self.entries, at);
+        let found = *places.get(view.entries.iter().position(|e| e.key == key)?)?;
+        // De las que solo cambian en marcos, la mas cercana.
+        marcos::run_of(&self.entries, found).min_by_key(|i| i.abs_diff(at))
     }
 
     /// El usuario hizo algo en la pagina: sus entradas vuelven a contar para atras y adelante.
     pub(crate) fn user_activates(&mut self) {
-        self.activated = true;
+        (self.activated, self.frame_gesture) = (true, true);
         self.set_skip(false);
     }
 
@@ -474,7 +488,8 @@ impl Tab {
         let mut at = self.index?;
         loop {
             at = at.checked_add_signed(delta.signum() as isize)?;
-            if !self.entries.get(at)?.state.skip {
+            let state = &self.entries.get(at)?.state;
+            if !state.skip && !state.frame_skip {
                 return Some(at);
             }
         }
@@ -506,7 +521,7 @@ impl Tab {
 }
 
 /// Pone la entrada confirmada en su sitio.
-pub(crate) fn place(entries: &mut Vec<Entry>, index: &mut Option<usize>, e: Entry, transition: Transition, replace: bool) {
+pub(crate) fn place(entries: &mut Vec<Entry>, index: &mut Option<usize>, e: Entry, transition: Transition, replace: bool, max: usize) {
     let current = index.filter(|&i| i < entries.len());
     match (transition, current) {
         (Transition::BackForward(i), _) if i < entries.len() => {
@@ -535,7 +550,7 @@ pub(crate) fn place(entries: &mut Vec<Entry>, index: &mut Option<usize>, e: Entr
             let at = current.map_or(0, |i| i + 1);
             entries.truncate(at);
             entries.push(e);
-            if entries.len() > MAX_ENTRIES {
+            if entries.len() > max {
                 entries.remove(0);
             }
             *index = Some(entries.len() - 1);

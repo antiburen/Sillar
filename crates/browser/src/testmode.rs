@@ -1300,6 +1300,10 @@ impl Runner {
                         app.discard(w, t);
                     }
                 }
+                "tope_historial" => {
+                    let t = app.windows[w].active;
+                    app.windows[w].tabs[t].max_entries = (num(0) as usize).max(1);
+                }
                 "cerrar_ventana" => app.exec(el, w, Cmd::CloseWindow),
                 "colgar" => {
                     // `colgar <archivo>`: lo escribe y deja de atender a nadie, como colgado.

@@ -377,7 +377,7 @@ fn first_load_hash_changes_and_intercepted_traversals() {
     assert_eq!(run("primera", &s.0), ["act_push_null_true", "pop_/p?1#h", "vino0_manejo_traverse_pop_/p?1", "vino1_manejo_traverse_pop_/p?1#h", "uno"]);
 }
 
-/// Un marco aislado (origen opaco) no ve entradas; uno del mismo origen ve solo la suya. En
+/// Un marco aislado (origen opaco) no ve entradas; uno del mismo origen ve solo las suyas. En
 /// incognito funciona igual.
 #[test]
 fn sandboxed_frames_and_incognito() {
@@ -390,7 +390,7 @@ fn sandboxed_frames_and_incognito() {
     s.line("orden nueva_incognito").line("ventana 1");
     s.go(&format!("{a}/p?i1"), "listo_/p?i1").go(&format!("{a}/p?i2"), "listo_/p?i2").report("i");
     s.line("orden salir_navegador");
-    assert_eq!(run("marcos", &s.0), ["marcos aislado:0:true:false propio:1:false:false", "i_/p?i1,/p?i2 @1 n3"]);
+    assert_eq!(run("marcos", &s.0), ["marcos aislado:0:true:false propio:2:false:true", "i_/p?i1,/p?i2 @1 n3"]);
 }
 
 /// `window.stop()` cancela la navegacion que la pagina habia pedido: si siguiera en curso, la

@@ -248,7 +248,7 @@ fn drop_child(rt: &mut Runtime, c: Child) {
 
 /// Retira las ventanas de los marcos de esta ventana que han salido del documento.
 pub(crate) fn close_disconnected(cx: &Cx, rt: &mut Runtime) {
-    detach_members(cx);
+    detach_members(cx, rt);
     // Vuelto a insertar, el marco toma el `sandbox` que tenga entonces.
     cx.blank.frozen.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
     cx.blank.contexts.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
@@ -273,7 +273,7 @@ pub(crate) fn close_disconnected(cx: &Cx, rt: &mut Runtime) {
 
 /// Los marcos del agente cuyo elemento salio del documento quedan inertes en el acto, como en
 /// los navegadores: el integrador los desecha despues (con sus oyentes de salida).
-fn detach_members(cx: &Cx) {
+fn detach_members(cx: &Cx, rt: &mut Runtime) {
     let gone: Vec<(u32, u32)> = {
         let page = cx.page.borrow();
         let children = page.frame.tree.as_ref().map_or(&[][..], |t| &t.same_children);
@@ -290,6 +290,7 @@ fn detach_members(cx: &Cx) {
         let d = cx.doc();
         cx.page.borrow_mut().frame.loaded.retain(|&n| d.is_connected(n));
     }
+    let mut left = Vec::new();
     for (key, page) in gone {
         let Some(m) = crate::agent::member(cx, page) else { continue };
         // Tambien los del agente que cuelgan de el.
@@ -300,9 +301,15 @@ fn detach_members(cx: &Cx) {
         let inside: Vec<u32> = m.cx.page.borrow().frame.tree.as_ref().map_or_else(Vec::new, |t| t.same_children.iter().map(|x| x.1).collect());
         for other in below.into_iter().chain(inside).filter_map(|p| crate::agent::member(cx, p)) {
             crate::agent::detach(&other.cx);
+            left.push(other);
         }
         crate::agent::detach(&m.cx);
         cx.host().frame_removed(key);
+        left.push(m);
+    }
+    // Con todo ya desprendido: corren oyentes de la pagina.
+    for m in left {
+        let _ = (crate::areas::areas().navigation_detached)(&m.cx, rt);
     }
 }
 

@@ -429,6 +429,32 @@ function stop() {
   if (o !== null) abort(o, aborted(), true);
 }
 
+// El navegador quito entradas sin recorrer nada: se desechan, y el recorrido a `key`, que no puede
+// hacer, se rechaza.
+function synced(key) {
+  const gone = sync();
+  for (let i = 0; i < gone.length; i++) send(gone[i], N.event('dispose', false));
+  const api = key === undefined ? undefined : apply(W.mapGet, pending, [key]);
+  if (api === undefined) return;
+  apply(W.mapDelete, pending, [key]);
+  // El anunciado a otro documento tampoco se hara.
+  if (crossing !== null && crossing.kind === TRAVERSE && destinationData(crossing.destination).key === key) crossing = null;
+  const error = domError('Invalid key', 'InvalidStateError');
+  api.committed.reject(error);
+  api.finished.reject(error);
+}
+
+// El marco sale del documento: como en Chrome, lo que esperaba contestacion se abandona.
+function detached() {
+  stop();
+  apply(W.mapForEach, pending, [(api, key) => {
+    apply(W.mapDelete, pending, [key]);
+    const error = aborted();
+    api.committed.reject(error);
+    api.finished.reject(error);
+  }]);
+}
+
 function success(o) {
   if (ongoing !== o) return;
   if (o.intercepted) {
@@ -754,5 +780,7 @@ return {
   },
   changed,
   stop,
+  synced,
+  detached,
 };
 })

@@ -41,6 +41,7 @@ const VALUES: &[(&str, &str)] = &[
     ("mapGet", "Map.prototype.get"),
     ("mapSet", "Map.prototype.set"),
     ("mapDelete", "Map.prototype.delete"),
+    ("mapForEach", "Map.prototype.forEach"),
     ("WeakMap", "WeakMap"),
     ("wmGet", "WeakMap.prototype.get"),
     ("wmSet", "WeakMap.prototype.set"),
@@ -208,6 +209,22 @@ fn announce(cx: &cx::Cx, rt: &mut Runtime, a: &Announce) -> cx::Res<Outcome> {
 /// `window.stop()`: sin la interfaz instalada no hay nada en curso.
 fn stop(cx: &cx::Cx, rt: &mut Runtime) -> cx::Res<()> {
     let Some((module, f)) = hook(cx, rt, "stop")? else { return Ok(()) };
+    bind::call(cx, rt, f, module, &[])?;
+    Ok(())
+}
+
+fn synced(cx: &cx::Cx, rt: &mut Runtime, refused: Option<&str>) -> cx::Res<()> {
+    let Some((module, f)) = hook(cx, rt, "synced")? else { return Ok(()) };
+    let key = match refused {
+        Some(k) => rt.string(k).map_err(|e| cx.jerr(e))?,
+        None => Value::UNDEFINED,
+    };
+    bind::call(cx, rt, f, module, &[key])?;
+    Ok(())
+}
+
+fn detached(cx: &cx::Cx, rt: &mut Runtime) -> cx::Res<()> {
+    let Some((module, f)) = hook(cx, rt, "detached")? else { return Ok(()) };
     bind::call(cx, rt, f, module, &[])?;
     Ok(())
 }

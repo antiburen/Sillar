@@ -388,7 +388,8 @@ wire_struct! {
         /// restaurar la sesion.
         pub scroll: Option<(f32, f32)>,
         /// `navigation.activation`: de donde se venia y como (0 `push`, 1 `replace`, 2 `reload`,
-        /// 3 `traverse`).
+        /// 3 `traverse`). Con 4, un aviso sin entradas que solo trae la longitud y la posicion; con 5, una
+        /// lista mandada sin recorrido (`from`, la clave del que no se puede hacer).
         pub from: Option<HistoryItem>,
         pub kind: u32,
         /// Lo que se dejo en los formularios de la actual, al volver a ella con un documento
@@ -410,7 +411,7 @@ impl HistoryView {
     pub fn is_valid(&self) -> bool {
         self.entries.len() <= crate::limits::MAX_HISTORY_ENTRIES
             && (self.current as usize) < self.entries.len().max(1)
-            && self.kind <= 3
+            && self.kind <= 5
             && self.history_state.0.len() <= crate::limits::MAX_HISTORY_STATE
             && self.form.is_valid()
             && self.entries.iter().chain(&self.from).all(HistoryItem::is_valid)

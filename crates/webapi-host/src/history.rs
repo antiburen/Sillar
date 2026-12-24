@@ -8,6 +8,12 @@ pub const MAX_STATE_BYTES: usize = 1 << 20;
 pub const MAX_ENTRIES: usize = 200;
 /// Tope de `history.length`, como Chrome.
 pub const MAX_LENGTH: u32 = 50;
+/// [`HistoryList::kind`] de un aviso que solo trae la longitud y la posicion: otro documento de
+/// la pestana anadio o recorrio entradas.
+pub const LENGTH_ONLY: u8 = 4;
+/// [`HistoryList::kind`] de una lista que el navegador manda sin haber recorrido nada: quito
+/// entradas, o no puede hacer el recorrido pedido (la clave de `from`).
+pub const SYNC: u8 = 5;
 
 /// Una entrada que la pagina puede ver en `navigation.entries()`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,7 +38,7 @@ pub struct HistoryList {
     /// `history.state` de la entrada actual, serializado (vacio: `null`).
     pub history_state: Vec<u8>,
     /// `navigation.activation`: de donde se venia (si era del mismo origen) y como (0 `push`,
-    /// 1 `replace`, 2 `reload`, 3 `traverse`).
+    /// 1 `replace`, 2 `reload`, 3 `traverse`). O [`LENGTH_ONLY`] o [`SYNC`].
     pub from: Option<HistoryEntry>,
     pub kind: u8,
 }
@@ -145,13 +151,25 @@ impl SessionHistory {
 
     /// Lo que dice el navegador. Sin entradas solo cambian la longitud y el `history.state`.
     pub fn load(&mut self, list: HistoryList) {
+        if list.kind == LENGTH_ONLY {
+            self.length = list.length.clamp(1, MAX_LENGTH);
+            self.before = list.position.saturating_sub(self.current as u32);
+            return;
+        }
+        // Si el documento ya cambio de entrada, la lista es vieja: llegara otra.
+        let current = list.current as usize;
+        if list.kind == SYNC && list.entries.get(current).is_none_or(|e| e.id != self.slots[self.current].entry.id) {
+            self.length = list.length.clamp(1, MAX_LENGTH);
+            self.before = list.position.saturating_sub(self.current as u32);
+            return;
+        }
         self.version += 1;
-        if self.activation.is_none()
+        if list.kind != SYNC
+            && self.activation.is_none()
             && let Some(entry) = list.entries.get(list.current as usize)
         {
             self.activation = Some(Activation { entry: entry.clone(), from: list.from.clone(), kind: list.kind });
         }
-        let current = list.current as usize;
         if current >= list.entries.len() || list.entries.len() > MAX_ENTRIES {
             self.set_length(list.length);
             self.slots[self.current].history_state = list.history_state;
@@ -195,6 +213,30 @@ mod tests {
         assert_eq!((h.current().entry.key.as_str(), h.current().entry.url.as_str()), ("a", "c"));
         h.push(entry("d"), Vec::new());
         assert_eq!((h.slots().len(), h.length()), (3, 3));
+    }
+
+    #[test]
+    fn a_synced_list_applies_only_to_the_entry_the_document_is_on() {
+        let mut h = SessionHistory::default();
+        h.start(entry("a"));
+        h.push(entry("b"), vec![]);
+        h.push(entry("c"), vec![]);
+        let list = |id: &str| HistoryList { entries: vec![entry(id)], length: 2, position: 1, kind: SYNC, ..Default::default() };
+        // De una entrada que el documento ya dejo: solo la longitud.
+        h.load(list("b"));
+        assert_eq!((h.slots().len(), h.length(), h.activation().is_none()), (3, 2, true));
+        h.load(list("c"));
+        assert_eq!((h.slots().len(), h.current().entry.key.as_str(), h.activation().is_none()), (1, "c", true));
+    }
+
+    #[test]
+    fn a_length_only_notice_keeps_the_entries_and_their_state() {
+        let mut h = SessionHistory::default();
+        h.push(entry("a"), vec![1]);
+        let version = h.version();
+        h.load(HistoryList { position: 6, length: 8, kind: LENGTH_ONLY, ..Default::default() });
+        assert_eq!((h.length(), h.position(), h.current_index(), h.version()), (8, 6, 1, version));
+        assert_eq!((h.current().entry.key.as_str(), h.current().history_state.as_slice()), ("a", [1u8].as_slice()));
     }
 
     #[test]

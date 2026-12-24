@@ -173,6 +173,9 @@ fn entry_from(e: &SessionEntry, url: Url) -> Entry {
         history_state: state(&e.history_state),
         scroll: (finite(e.scroll.0), finite(e.scroll.1)),
         skip: e.skip,
+        // Las columnas de los marcos no se guardan.
+        subframes: Default::default(),
+        frame_skip: false,
         visited: e.visited,
         form: None,
         frames: Arc::default(),
@@ -189,9 +192,9 @@ fn entry_from(e: &SessionEntry, url: Url) -> Entry {
 /// sitios cuyo estado no se guarda. `None` si no cabe ni la actual.
 fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Option<(Vec<SessionEntry>, u32)> {
     let at = tab.index?;
-    let first = at.saturating_sub(SAVED_AROUND);
     let (mut entries, mut current) = (Vec::new(), None);
-    for (k, e) in tab.entries.iter().enumerate().skip(first).take(at - first + 1 + SAVED_AROUND) {
+    for k in tab.places_around(SAVED_AROUND) {
+        let e = &tab.entries[k];
         let origin = e.state.origin.as_ref().map(Origin::serialize);
         let base = e.url.as_str().len() + e.title.len();
         if base > *room {
@@ -289,8 +292,7 @@ impl App {
             let cookies = self.s.normal.client.cookies();
             for (w, (_, kept)) in self.kept_tabs().into_iter().enumerate() {
                 for (i, tab) in kept.into_iter().enumerate() {
-                    let first = tab.index.unwrap_or(0).saturating_sub(SAVED_AROUND);
-                    let saved = tab.entries.iter().skip(first).take(2 * SAVED_AROUND + 1).enumerate();
+                    let saved = tab.places_around(SAVED_AROUND).into_iter().map(|i| &tab.entries[i]).enumerate();
                     let forgotten = saved.filter(|(_, e)| e.url.host_str().is_some_and(|h| cookies.clears_on_exit(h))).fold(0, |m, (k, _)| m | 1 << k);
                     stamps.push(BackStamp { window: w as u32, tab: i as u32, id: tab.id, version: tab.entries.version(), index: tab.index, forgotten });
                     scrolls.push(tab.entries.scrolls());

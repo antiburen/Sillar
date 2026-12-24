@@ -243,6 +243,10 @@ pub struct Tab {
     /// El usuario hizo algo en el documento actual desde que llego o desde el ultimo atras o
     /// adelante de la interfaz (ver `page_adds_entry`).
     pub(crate) activated: bool,
+    /// Tope de entradas del historial: `history::MAX_ENTRIES`; las pruebas lo bajan.
+    pub(crate) max_entries: usize,
+    /// Gesto del usuario que aun no ha dado a ningun marco su entrada no saltable.
+    pub(crate) frame_gesture: bool,
     /// Pulsacion (valor de `input_seq`) que ya se gasto en una navegacion con gesto.
     pub download_gesture: Option<u64>,
     /// Pulsacion (valor de `input_seq`) que ya dio una descarga, con gesto o gratis.
@@ -306,6 +310,8 @@ impl Tab {
             download_prompt: None,
             input_seq: 0,
             activated: false,
+            max_entries: crate::history::MAX_ENTRIES,
+            frame_gesture: false,
             download_gesture: None,
             download_click: None,
             scroll: 0.0,
@@ -395,7 +401,9 @@ impl Tab {
             return None;
         }
         let first = (0..=j).rev().take_while(|&k| self.entries[k].doc == Some(d)).last()?;
-        Some((d.0, d.1, (j - first) as u32))
+        // Las que solo cambian en marcos no son otra entrada para la pagina.
+        let index = (first + 1..=j).filter(|&k| !crate::history::marcos::same_item(&self.entries[k - 1], &self.entries[k])).count();
+        Some((d.0, d.1, index as u32))
     }
 
     /// Si atras (o adelante) de la interfaz llevan a alguna parte: lo que se salta no cuenta.
@@ -420,8 +428,13 @@ impl Tab {
         if !replace {
             self.page_adds_entry();
         }
+        // Al sustituir, tambien las que solo cambian en marcos ven lo nuevo.
+        let shared = self.index.filter(|&i| replace && i < self.entries.len()).map(|i| crate::history::marcos::run_of(&self.entries, i));
         let entry = self.same_document_entry(url, replace, state);
         self.commit_entry(entry, Transition::Link, replace);
+        if let (Some(run), Some(at)) = (shared, self.index) {
+            run.for_each(|i| self.copy_top(at, i));
+        }
     }
 
     /// Anade (o sustituye) la entrada confirmada.
@@ -441,10 +454,10 @@ impl Tab {
         // Con otro documento, lo que el usuario hizo en el anterior no vale.
         let current = self.index.and_then(|i| self.entries.get(i)).and_then(|c| c.doc);
         if e.doc.is_none() || current != e.doc {
-            self.activated = false;
+            (self.activated, self.frame_gesture) = (false, false);
         }
         e.state.visited = crate::profile::now();
-        crate::history::place(&mut self.entries, &mut self.index, e, transition, replace);
+        crate::history::place(&mut self.entries, &mut self.index, e, transition, replace, self.max_entries);
         self.settle_document();
         self.trim_states();
     }
