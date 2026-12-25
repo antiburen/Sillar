@@ -19,6 +19,7 @@ const SHAPED: &[&str] = &[
     "DOMMatrixReadOnly",
     "DOMPoint",
     "DOMPointReadOnly",
+    "DOMQuad",
     "DataTransfer",
     "DataTransferItem",
     "DataTransferItemList",

@@ -95,6 +95,7 @@
 0:Window.DOMParser w-c function
 0:Window.DOMPoint w-c function
 0:Window.DOMPointReadOnly w-c function
+0:Window.DOMQuad w-c function
 0:Window.DOMRect w-c function
 0:Window.DOMRectList w-c function
 0:Window.DOMRectReadOnly w-c function

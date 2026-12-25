@@ -166,7 +166,7 @@ agentes (otra ventana de otro proceso, IndexedDB, `history.pushState`) dan `Data
 (`structuredClone`, `postMessage`, `MessageChannel`, `BroadcastChannel`, el historial, IndexedDB y entre una ventana y los
 documentos en blanco de sus marcos, puertos incluidos) se clonan `Blob` y `File` (sin copiar sus bytes dentro del proceso),
 `ImageData`, `ImageBitmap`, `CryptoKey`, `DOMRect`, `DOMPoint` y `DOMMatrix` (y sus versiones de solo lectura),
-`DOMException` y los errores con su `cause` (un `FileList` tambien); `DOMQuad` no existe; `Atomics.wait` solo en los
+`DOMQuad`, `DOMException` y los errores con su `cause` (un `FileList` tambien); `Atomics.wait` solo en los
 workers; errores sin capturar llegan al `Worker` como `ErrorEvent`; `terminate()` corta también un bucle infinito o
 una espera de red (y aborta sus peticiones); CSP `worker-src` (con `child-src`, `script-src` y `default-src` de respaldo).
 Límites por página: 64 workers vivos, 64 MiB de heap cada uno y 768 MiB entre todos, contados según se usan: su montón

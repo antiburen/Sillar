@@ -46,11 +46,13 @@ pub enum Kind {
     PointReadOnly,
     Matrix,
     MatrixReadOnly,
+    /// `DOMQuad`: sus cuatro puntos.
+    Quad,
 }
 
 impl Kind {
     /// En el orden del numero con el que cada una viaja (y el que usa `matrix.rs`).
-    const ALL: [Kind; 6] = [Kind::Rect, Kind::RectReadOnly, Kind::Point, Kind::PointReadOnly, Kind::Matrix, Kind::MatrixReadOnly];
+    const ALL: [Kind; 7] = [Kind::Rect, Kind::RectReadOnly, Kind::Point, Kind::PointReadOnly, Kind::Matrix, Kind::MatrixReadOnly, Kind::Quad];
 
     pub fn code(self) -> u8 {
         self as u8
@@ -64,6 +66,7 @@ impl Kind {
     pub fn takes(self, n: usize) -> bool {
         match self {
             Kind::Matrix | Kind::MatrixReadOnly => n == 6 || n == 16,
+            Kind::Quad => n == 16,
             _ => n == 4,
         }
     }
@@ -175,6 +178,13 @@ fn rect_field(cx: &Cx, rt: &mut Runtime, v: Value, k: &str) -> Res<f64> {
         None => Err(cx.type_error(rt, "Illegal invocation")),
     }
 }
+/// El menor y el mayor de un lado de un `DOMRect`: con un `NaN`, `NaN`.
+fn low(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+}
+fn high(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+}
 fn rect_get(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
         let x = rect_field(cx, rt, call.this, "x")?;
@@ -186,10 +196,10 @@ fn rect_get(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> Hos
             "y" => y,
             "width" => w,
             "height" => h,
-            "top" => y.min(y + h),
-            "bottom" => y.max(y + h),
-            "left" => x.min(x + w),
-            _ => x.max(x + w),
+            "top" => low(y, y + h),
+            "bottom" => high(y, y + h),
+            "left" => low(x, x + w),
+            _ => high(x, x + w),
         })
     }
 }

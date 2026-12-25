@@ -252,6 +252,19 @@ fn planificador_y_avisos_en_cada_hilo() {
     }
 }
 
+/// En un worker no hay cadenas de CSS en las matrices: ni se leen ni se escriben.
+#[test]
+fn geometria_en_cada_hilo() {
+    const PROBE: &str = "(() => {
+      let texto = 'cadena';
+      try { new DOMMatrix('matrix(1,0,0,1,0,0)'); } catch (e) { texto = e.name; }
+      return [texto, String(new DOMMatrix()), 'setMatrixValue' in DOMMatrix.prototype, typeof WebKitCSSMatrix, typeof DOMQuad].join();
+    })()";
+    for kind in [Thread::Dedicated, Thread::Module, Thread::Shared, Thread::Service] {
+        assert_eq!(in_thread(kind, "", PROBE), "TypeError,[object DOMMatrix],false,undefined,function");
+    }
+}
+
 // ---- las clases se construyen al pedirlas ----
 
 const HTTPS: &str = "https://example.test/dir/page.html";

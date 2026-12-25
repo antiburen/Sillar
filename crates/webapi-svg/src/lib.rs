@@ -143,7 +143,7 @@ pub fn text_content(c: Cls) -> Cls {
 
 /// Define las clases de valores de SVG y sus propiedades en los elementos.
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    matrix::install(cx, rt)?;
+    let geometry = matrix::install(cx, rt)?;
     let element = |cx: &Cx, rt: &mut Runtime, v: Value| -> Res<NodeId> {
         match cx.node_of(rt, v).filter(|n| cx.doc().element(*n).is_some_and(|e| e.namespace == Namespace::Svg)) {
             Some(n) => Ok(n),
@@ -168,7 +168,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let f = rt.eval_internal(include_str!("svgdom.js"), "rsm:svgdom").map_err(|e| cx.jerr(e))?;
     let [later, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
     let [class_of, member, constants, capture] = rsm_webapi_core::deferred::completers(cx, rt);
-    rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture])?;
+    rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture, geometry])?;
     Ok(())
 }
 

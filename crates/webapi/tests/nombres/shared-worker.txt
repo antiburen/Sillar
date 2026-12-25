@@ -23,6 +23,7 @@
 0:SharedWorkerGlobalScope.DOMMatrixReadOnly w-c function
 0:SharedWorkerGlobalScope.DOMPoint w-c function
 0:SharedWorkerGlobalScope.DOMPointReadOnly w-c function
+0:SharedWorkerGlobalScope.DOMQuad w-c function
 0:SharedWorkerGlobalScope.DOMRect w-c function
 0:SharedWorkerGlobalScope.DOMRectReadOnly w-c function
 0:SharedWorkerGlobalScope.DOMStringList w-c function

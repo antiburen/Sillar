@@ -2,11 +2,11 @@
 // transformaciones, todos sobre el atributo (leer lo interpreta, escribir lo cambia). Sin
 // animaciones SMIL, `animVal` es lo mismo que `baseVal`, de solo lectura.
 // No soportado: `points` y `marker.orient`.
-(viewport, animString, later, ran, classOf, member, constantsOf, capture) => {
+(viewport, animString, later, ran, classOf, member, constantsOf, capture, geometry) => {
   'use strict';
   const g = globalThis;
   const getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute, delAttr = Element.prototype.removeAttribute;
-  const TE = TypeError, DE = g.DOMException, Matrix = g.DOMMatrix, apply = Reflect.apply;
+  const TE = TypeError, DE = g.DOMException, apply = Reflect.apply;
   // Los miembros se llaman cuando ya ha corrido la pagina: lo que usan se toma ahora, y los estados
   // y las listas internas no pasan por nada que ella pueda cambiar.
   const call = f => (o, ...a) => apply(f, o, a);
@@ -63,7 +63,8 @@
   };
 
   const PARTS = ['a', 'b', 'c', 'd', 'e', 'f'];
-  const NATIVE = PARTS.map(k => gopd(Matrix.prototype, k)), multiply = Matrix.prototype.multiply;
+  // La `DOMMatrix` de Geometry, que no se crea hasta que algo de aqui la necesita.
+  let Matrix, NATIVE, multiply;
   // Las interfaces propias. Con sus prototipos se crean al primer uso de cualquiera (ver `build`):
   // estan en el global desde ahora, en este orden.
   const NAMES = ['SVGLength', 'SVGNumber', 'SVGAnimatedLength', 'SVGAnimatedNumber', 'SVGAnimatedEnumeration', 'SVGPreserveAspectRatio',
@@ -76,6 +77,10 @@
   // Las clases. Corre cuando ya ha corrido la pagina: nada de `for of`, desestructurar ni buscar
   // metodos en prototipos que ella pueda cambiar.
   const build = () => {
+    Matrix = geometry().DOMMatrix;
+    multiply = Matrix.prototype.multiply;
+    NATIVE = bare();
+    each(PARTS, (k, i) => { NATIVE[i] = gopd(Matrix.prototype, k); });
     const classes = { __proto__: null };
     const iface = name => {
       const C = { [name]: class { constructor() { throw new TE('Illegal constructor'); } } }[name];

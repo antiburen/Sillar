@@ -26,6 +26,7 @@
 0:ServiceWorkerGlobalScope.DOMMatrixReadOnly w-c function
 0:ServiceWorkerGlobalScope.DOMPoint w-c function
 0:ServiceWorkerGlobalScope.DOMPointReadOnly w-c function
+0:ServiceWorkerGlobalScope.DOMQuad w-c function
 0:ServiceWorkerGlobalScope.DOMRect w-c function
 0:ServiceWorkerGlobalScope.DOMRectReadOnly w-c function
 0:ServiceWorkerGlobalScope.DOMStringList w-c function
