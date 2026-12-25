@@ -43,6 +43,19 @@ impl Doc {
         !self.levels.is_empty()
     }
 
+    /// Donde esta el raton en la pantalla, en DIP. El punto del suceso (`at`) es el de la pagina
+    /// tambien dentro de sus marcos en blanco, y el origen lo da el integrador: `None` sin el.
+    pub(crate) fn screen_point(&self) -> Option<(f64, f64)> {
+        let top: &View = match self.levels.first() {
+            Some(l) => &l.view,
+            None => &self.view,
+        };
+        let env = &top.env;
+        let view = env.screen?.view;
+        let scale = f64::from(env.scale);
+        Some(((view.x + f64::from(self.input.at.0)) / scale, (view.y + f64::from(self.input.at.1)) / scale))
+    }
+
     /// Atiende `f` en el documento del marco `step`. `false` si ya no se muestra.
     pub(crate) fn in_frame(&mut self, step: FrameStep, f: impl FnOnce(&mut Doc)) -> bool {
         if !self.dive(step) {

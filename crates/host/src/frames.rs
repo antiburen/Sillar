@@ -206,9 +206,11 @@ pub(crate) struct Node {
     pub(crate) pointer_lock: pointerlock::Tab,
     /// El usuario silencio la pestana.
     muted: bool,
-    /// Pantalla, area de trabajo y ventana de la pestana (ver `ToRenderer::Screen`).
-    screen: Option<(Rect, Rect, Rect)>,
+    /// Pantalla, area de trabajo, ventana y viewport de la pestana (ver `ToRenderer::Screen`).
+    screen: Option<(Rect, Rect, Rect, Rect)>,
     // --- En cualquier pagina ---
+    /// En un marco, el ultimo sitio de la pantalla que se le dijo que ocupa.
+    told_view: Option<Rect>,
     /// Lo ultimo que se le dijo de donde esta el foco, y a que documento.
     told_focus: Option<(DocumentId, FocusAt)>,
     /// Esta sonando.
@@ -1166,9 +1168,7 @@ impl Processes {
                 if self.pages.get(&top).is_some_and(|t| t.tree.muted) {
                     self.media.set_page_muted(page, true);
                 }
-                if let Some((screen, avail, window)) = self.pages.get(&top).and_then(|t| t.tree.screen) {
-                    self.send_page(page, ToRenderer::Screen { page, screen, avail, window });
-                }
+                self.place_view(top, page);
                 self.layout_children(parent);
                 page
             }
@@ -1794,21 +1794,39 @@ impl Processes {
         self.devices_update();
     }
 
-    /// Pantalla, area de trabajo y ventana de una pestana, en pixeles fisicos de pantalla: van a
-    /// su pagina y a todos sus marcos, presentes y futuros, para que todos vean las mismas. Solo
-    /// se envian si cambian. Lo que el renderer no admitiria (una ventana minimizada esta en
+    /// Pantalla, area de trabajo, ventana y viewport de una pestana, en pixeles fisicos de
+    /// pantalla: van a su pagina y a todos sus marcos, presentes y futuros, para que todos vean
+    /// las mismas. Solo se envian si cambian. Lo que el renderer no admitiria (una ventana minimizada esta en
     /// (-32000, -32000)) no se envia: se quedan con lo ultimo que vieron.
-    pub fn set_tab_screen(&mut self, top: PageId, screen: Rect, avail: Rect, window: Rect) {
-        if !(screen.is_sane() && avail.is_sane() && window.is_sane()) {
+    pub fn set_tab_screen(&mut self, top: PageId, screen: Rect, avail: Rect, window: Rect, view: Rect) {
+        if ![screen, avail, window, view].iter().all(Rect::is_sane) {
             return;
         }
-        let now = Some((screen, avail, window));
+        let now = Some((screen, avail, window, view));
         let Some(t) = self.pages.get_mut(&top).filter(|t| t.tree.screen != now) else { return };
         t.tree.screen = now;
+        self.send_page(top, ToRenderer::Screen { page: top, screen, avail, window, view });
         let frames: Vec<PageId> = self.frames.values().filter(|f| f.top == top).filter_map(|f| f.page).collect();
-        for page in std::iter::once(top).chain(frames) {
-            self.send_page(page, ToRenderer::Screen { page, screen, avail, window });
+        for page in frames {
+            if let Some(p) = self.pages.get_mut(&page) {
+                p.tree.told_view = None;
+            }
+            self.place_view(top, page);
         }
+    }
+
+    /// Dice a un marco donde esta su documento en la pantalla, si cambio: se desplaza o se
+    /// recoloca sin que la ventana se mueva, asi que se mira tambien antes de darle el raton.
+    fn place_view(&mut self, top: PageId, page: PageId) {
+        if page == top {
+            return;
+        }
+        let Some((screen, avail, window, view)) = self.pages.get(&top).and_then(|t| t.tree.screen) else { return };
+        let (x, y) = self.origin_in_top(page).unwrap_or((0, 0));
+        let view = Rect::new(view.x.saturating_add(x), view.y.saturating_add(y), view.width, view.height);
+        let Some(p) = self.pages.get_mut(&page).filter(|p| view.is_sane() && p.tree.told_view != Some(view)) else { return };
+        p.tree.told_view = Some(view);
+        self.send_page(page, ToRenderer::Screen { page, screen, avail, window, view });
     }
 
     /// El elemento de un marco perdio su caja o la recupero.
@@ -2308,6 +2326,7 @@ impl Processes {
             InputEvent::MouseMove { x, y, buttons, mods } => {
                 let page = capture.unwrap_or_else(|| self.page_at(top, x, y).0);
                 enter(self, page, out);
+                self.place_view(top, page);
                 let (x, y) = shift(self, page, x, y);
                 self.send_user_input(page, InputEvent::MouseMove { x, y, buttons, mods });
             }
@@ -2318,6 +2337,7 @@ impl Processes {
                     t.tree.capture = Some(page);
                 }
                 self.move_focus(top, page, out);
+                self.place_view(top, page);
                 let (x, y) = shift(self, page, x, y);
                 self.send_user_input(page, InputEvent::MouseDown { button, x, y, clicks, mods });
             }
@@ -2326,6 +2346,7 @@ impl Processes {
                 if let Some(t) = self.pages.get_mut(&top) {
                     t.tree.capture = None;
                 }
+                self.place_view(top, page);
                 let (x, y) = shift(self, page, x, y);
                 self.send_user_input(page, InputEvent::MouseUp { button, x, y, mods });
             }
@@ -2337,6 +2358,7 @@ impl Processes {
             }
             InputEvent::Wheel { x, y, dx, dy, precise, mods } => {
                 let page = self.page_at(top, x, y).0;
+                self.place_view(top, page);
                 let (x, y) = shift(self, page, x, y);
                 self.send_user_input(page, InputEvent::Wheel { x, y, dx, dy, precise, mods });
             }

@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use rsm_net::{Client, Config, Request};
-use rsm_protocol::Rect;
+use rsm_protocol::{InputEvent, Modifiers, MouseButton, Rect};
 use rsm_sys::sandbox;
 use rsm_url::Url;
 use rsmium::host::fonts::FontShare;
@@ -115,7 +115,7 @@ fn frames_see_the_window_of_their_tab() {
         .unwrap();
     let screen = Rect::new(0, 0, 2880, 1620);
     let avail = Rect::new(0, 0, 2880, 1548);
-    p.set_tab_screen(page, screen, avail, Rect::new(150, 75, 1950, 1200));
+    p.set_tab_screen(page, screen, avail, Rect::new(150, 75, 1950, 1200), Rect::new(162, 225, 1926, 1038));
     let doc = p.load_document(page, &head, String::new(), 1).unwrap();
     assert!(p.document_data(page, doc, &body));
     p.document_end(page, doc, None);
@@ -123,9 +123,70 @@ fn frames_see_the_window_of_their_tab() {
     wait_title(&mut p, page, "1920,1080,1920,1032,0,0,1300,800,100,50,true");
     assert_eq!(p.frame_pages(page).len(), 2);
     // Windows pone una ventana minimizada en (-32000, -32000): ni llega a las paginas ni las cierra.
-    p.set_tab_screen(page, screen, avail, Rect::new(-32000, -32000, 237, 42));
+    p.set_tab_screen(page, screen, avail, Rect::new(-32000, -32000, 237, 42), Rect::new(-32000, -32000, 237, 42));
     // La ventana se mueve y crece: lo ven todos, tambien el marco del otro proceso.
-    p.set_tab_screen(page, screen, avail, Rect::new(-12, 0, 2904, 1560));
+    p.set_tab_screen(page, screen, avail, Rect::new(-12, 0, 2904, 1560), Rect::new(0, 150, 2880, 1398));
     wait_title(&mut p, page, "1920,1080,1920,1032,0,0,1936,1040,-8,0,true");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// El raton sobre un marco de otro sitio (otro proceso) dice donde esta en la pantalla contando
+/// donde esta el marco, aunque el proceso del marco no lo sepa por si mismo.
+#[test]
+fn the_mouse_over_a_frame_is_where_the_frame_is() {
+    let child = "<!DOCTYPE html><body><script>onmousedown = e => parent.postMessage([e.clientX, e.clientY, e.screenX, e.screenY].join(), '*');</script>";
+    let b = server("127.0.0.2", HashMap::from([("/marco", child.to_string())]));
+    let top = format!(
+        "<!DOCTYPE html><title>espera</title><body style='margin:0'>
+        <iframe src='{b}/marco' style='position:absolute;left:300px;top:200px;width:200px;height:100px;border:0'></iframe>
+        <script>addEventListener('message', e => document.title = e.data);</script>"
+    );
+    let a = server("127.0.0.1", HashMap::from([("/", top)]));
+    let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
+    client.allow_http("127.0.0.1");
+    client.allow_http("127.0.0.2");
+    let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
+    let cfg = HostConfig {
+        launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+        log_console: true,
+        ..HostConfig::default()
+    };
+    let mut p = Processes::new(cfg, Arc::new(FontShare::system()), Arc::new(|| {}));
+    let (head, body, _) = net.client.fetch(Request::navigate(Url::parse(&format!("{a}/")).unwrap())).collect().unwrap();
+    let page = p
+        .create_page(PageOptions { key: SiteKey::for_url(&head.url, true), net: net.clone(), width: 900, height: 600, scale: 1.5, zoom: 1.0, visible: true })
+        .unwrap();
+    let screen = Rect::new(0, 0, 2880, 1620);
+    p.set_tab_screen(page, screen, screen, Rect::new(150, 75, 1950, 1200), Rect::new(162, 225, 900, 600));
+    let doc = p.load_document(page, &head, String::new(), 1).unwrap();
+    assert!(p.document_data(page, doc, &body));
+    p.document_end(page, doc, None);
+    // (600, 390) fisicos: en el marco, que empieza en (450, 300), son (100, 60) en px CSS, y en la
+    // pantalla (162 + 600) / 1,5 y (225 + 390) / 1,5.
+    let want = "100,60,508,410";
+    let (end, mut title) = (Instant::now() + Duration::from_secs(60), String::new());
+    while title != want && Instant::now() < end {
+        for event in [
+            InputEvent::MouseMove { x: 600, y: 390, buttons: 0, mods: Modifiers::default() },
+            InputEvent::MouseDown { button: MouseButton::Left, x: 600, y: 390, clicks: 1, mods: Modifiers::default() },
+            InputEvent::MouseUp { button: MouseButton::Left, x: 600, y: 390, mods: Modifiers::default() },
+        ] {
+            p.input(page, event);
+        }
+        let until = Instant::now() + Duration::from_millis(200);
+        while Instant::now() < until {
+            let mut out = Vec::new();
+            p.poll(&mut out);
+            for e in out {
+                if let PageEvent::Title { page: tp, title: t } = e
+                    && tp == page
+                {
+                    title = t;
+                }
+            }
+            p.wait(Duration::from_millis(30));
+        }
+    }
+    assert_eq!(title, want, "consola: {:#?}", p.console(page));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }

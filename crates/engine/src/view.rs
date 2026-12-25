@@ -557,8 +557,8 @@ fn device(env: &Env, shaper: &Rc<TextShaper>) -> Device {
         width,
         height,
         // `device-width` y `device-height` son las de `screen` (px CSS).
-        screen_width: env.screen.map_or(width.max(1280.0), |s| (s.screen.width as f32 / env.px()).round().max(1.0)),
-        screen_height: env.screen.map_or(height.max(720.0), |s| (s.screen.height as f32 / env.px()).round().max(1.0)),
+        screen_width: env.screen.map_or(width.max(1280.0), |s| (s.screen.width as f32 / env.scale).round().max(1.0)),
+        screen_height: env.screen.map_or(height.max(720.0), |s| (s.screen.height as f32 / env.scale).round().max(1.0)),
         dppx: env.px(),
         prefers_dark: env.dark,
         prefers_reduced_motion: env.reduced_motion,

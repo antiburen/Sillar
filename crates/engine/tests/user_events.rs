@@ -606,3 +606,56 @@ fn un_arrastre_que_nadie_lleva_se_cancela_al_empezar() {
     // La pagina tampoco puede escribir ya en el.
     assert_eq!(t.js("dt.setData('text/plain', 'y'); dt.getData('text/plain')"), "");
 }
+
+// ---- donde esta el raton en la pantalla ----
+
+/// Pantalla de 1920x1080, ventana en (200, 100) y el viewport del documento en (210, 180), en px
+/// fisicos.
+fn on_screen(t: &mut Test) {
+    let r = |x, y, width, height| rsm_webapi::Rect { x, y, width, height };
+    let screen = r(0.0, 0.0, 1920.0, 1080.0);
+    let info = rsm_webapi::ScreenInfo { screen, avail: screen, window: r(200.0, 100.0, 1000.0, 800.0), view: r(210.0, 180.0, 800.0, 600.0), zoom: 0.0 };
+    t.page.set_screen(&mut t.host, info);
+}
+
+const PLACES: &str = "const n = v => +v.toFixed(2);
+    for (const k of ['pointerdown', 'pointermove', 'mousemove', 'mousedown', 'click', 'wheel'])
+      addEventListener(k, e => L.push(k + ':' + [e.clientX, e.clientY, e.screenX, e.screenY].map(n)));";
+
+fn visit(t: &mut Test, (x, y): (i32, i32)) -> String {
+    down(t, (x, y), 1);
+    up(t, (x, y));
+    t.input(InputEvent::Wheel { x, y, dx: 0.0, dy: -1.0, precise: false, mods: Modifiers::default() });
+    // Cada suceso una vez: aqui cuenta donde dice estar, no cuantas veces se mueve.
+    let mut seen: Vec<String> = Vec::new();
+    for e in log(t).split(' ') {
+        if !seen.iter().any(|s| s == e) {
+            seen.push(e.into());
+        }
+    }
+    seen.join(" ")
+}
+
+/// Como Chrome: `screenX` es la posicion en la pantalla en DIP (no la del documento), los
+/// `MouseEvent` y el clic llevan enteros y los de puntero decimales, y el zoom de la pagina no
+/// cambia nada de la pantalla.
+#[test]
+fn screen_x_es_la_posicion_en_la_pantalla() {
+    let mut t = loaded("</style>", PLACES);
+    on_screen(&mut t);
+    let same = |p: &str, m: &str| format!("pointermove:{p} mousemove:{m} pointerdown:{p} mousedown:{m} click:{m} wheel:{m}");
+    assert_eq!(visit(&mut t, (101, 91)), same("101,91,311,271", "101,91,311,271"));
+    assert_eq!(t.js("[screenX, screenY, screen.width]"), "200,100,1920");
+
+    let mut t = Test { page: Test::sized(800, 600, 1.5).page, ..Test::scripted() };
+    t.load(&format!("<!DOCTYPE html><style>body{{margin:0}}</style><script>var L = [];\n{PLACES}</script>"));
+    on_screen(&mut t);
+    assert_eq!(visit(&mut t, (100, 91)), same("66.67,60.67,206.67,180.67", "66,60,206,180"));
+    assert_eq!(t.js("[screenX, screenY, screen.width]"), "133,67,1280");
+
+    let mut t = loaded("</style>", PLACES);
+    on_screen(&mut t);
+    t.page.set_zoom(&mut t.host, 2.0);
+    assert_eq!(visit(&mut t, (101, 91)), same("50.5,45.5,311,271", "50,45,311,271"));
+    assert_eq!(t.js("[screenX, screenY, screen.width, matchMedia('(device-width: 1920px)').matches]"), "200,100,1920,true");
+}

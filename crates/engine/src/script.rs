@@ -831,7 +831,7 @@ impl w::Host for Bridge {
     }
 
     fn screen_info(&mut self) -> Option<w::ScreenInfo> {
-        self.view(None, |v, _| v.env.screen)
+        self.view(None, |v, _| v.env.screen.map(|s| w::ScreenInfo { zoom: f64::from(v.env.zoom), ..s }))
     }
     fn viewport(&mut self) -> w::Viewport {
         self.view(w::Viewport::default(), |v, _| {
@@ -2019,6 +2019,26 @@ pub(crate) fn moved(mut ev: w::TrustedEvent, (x, y): (f32, f32)) -> w::TrustedEv
         && matches!(kind.as_str(), "mousemove" | "pointermove")
     {
         (data.movement_x, data.movement_y) = (f64::from(x), f64::from(y));
+    }
+    ev
+}
+
+/// Pone en un suceso de raton o de puntero donde esta en la pantalla (`screen`, en DIP; `None`
+/// sin ventana: la del documento) y, como Chrome, deja enteros los `MouseEvent`, `click`,
+/// `auxclick` y `contextmenu`; los de puntero llevan decimales.
+pub(crate) fn placed(mut ev: w::TrustedEvent, screen: Option<(f64, f64)>) -> w::TrustedEvent {
+    use w::TrustedEvent as T;
+    let (data, whole) = match &mut ev {
+        T::Mouse { data, .. } | T::Wheel { data, .. } => (data, true),
+        // El clic del teclado no viene de ningun sitio.
+        T::Pointer { kind, data, pointer_id: 0.., .. } => (data, !kind.starts_with("pointer")),
+        _ => return ev,
+    };
+    (data.screen_x, data.screen_y) = screen.unwrap_or((data.client_x, data.client_y));
+    if whole {
+        for v in [&mut data.client_x, &mut data.client_y, &mut data.screen_x, &mut data.screen_y] {
+            *v = v.floor();
+        }
     }
     ev
 }

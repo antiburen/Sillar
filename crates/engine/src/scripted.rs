@@ -286,10 +286,11 @@ impl Doc {
             }
             _ => None,
         };
+        let screen = self.screen_point();
         let mut released = None;
         if let Some(p) = pointer {
             let down = matches!(p, DomEvent::Mouse { kind: "pointerdown", .. });
-            let ev = script::moved(script::trusted(&p, mods, left), self.input.movement);
+            let ev = script::placed(script::moved(script::trusted(&p, mods, left), self.input.movement), screen);
             // Quien tenga la captura del puntero recibe este y los del raton.
             target = self.capture(ev.clone(), false).unwrap_or(target);
             if matches!(p, DomEvent::Mouse { kind: "pointerup", .. }) {
@@ -307,7 +308,7 @@ impl Doc {
             self.input.no_mouse = false;
         }
         let click = matches!(event, DomEvent::Mouse { kind: "click", .. });
-        let ev = script::moved(script::trusted(&event, mods, left), self.input.movement);
+        let ev = script::placed(script::moved(script::trusted(&event, mods, left), self.input.movement), screen);
         let go = !muted && self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
         // El `<summary>` que pone el navegador no es un elemento: la ventana no sabe que se pulso.
         if click && go && self.on_default_summary(target) {

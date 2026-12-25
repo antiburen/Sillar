@@ -166,8 +166,9 @@ wire_enum! {
         MediaFormats = 33 { formats: Vec<String> },
         /// Pantalla de la ventana de la pestana (`screen`), su area de trabajo y la ventana entera
         /// con la interfaz, en pixeles fisicos y coordenadas de pantalla. Va a todas las paginas de
-        /// la pestana, marcos incluidos.
-        Screen = 34 { page: PageId, screen: Rect, avail: Rect, window: Rect },
+        /// la pestana, marcos incluidos. `view` es donde esta el viewport del documento de `page`
+        /// (cambia al desplazar su marco: se vuelve a enviar antes de darle el raton).
+        Screen = 34 { page: PageId, screen: Rect, avail: Rect, window: Rect, view: Rect },
         /// Cache de ida y vuelta: la pagina deja de ejecutar tareas, temporizadores y red hasta
         /// `Thaw`, si su documento lo admite (responde con `Frozen`).
         Freeze = 48 { page: PageId },
@@ -894,7 +895,7 @@ impl ToRenderer {
             DocumentData { data, .. } | NetData { data, .. } => check(data.0.len() <= limits::MAX_DATA_CHUNK, "trozo"),
             Input { event, .. } => check_input(event),
             Resize { width, height, scale, .. } => check_size(*width, *height, *scale),
-            Screen { screen, avail, window, .. } => check(screen.is_sane() && avail.is_sane() && window.is_sane(), "pantalla"),
+            Screen { screen, avail, window, view, .. } => check([screen, avail, window, view].iter().all(|r| r.is_sane()), "pantalla"),
             Find { text, .. } => max_len(text, limits::MAX_FIND_TEXT, "busqueda"),
             TestEval { code, .. } => max_len(code, limits::MAX_TEST_CODE, "codigo de prueba"),
             Zoom { factor, .. } => check_zoom(*factor),

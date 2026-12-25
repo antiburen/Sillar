@@ -859,9 +859,9 @@ impl Process {
                 e.resize(h, width, height, scale);
                 h.dirty = true;
             }
-            T::Screen { screen, avail, window, .. } => {
+            T::Screen { screen, avail, window, view, .. } => {
                 let r = |r: Rect| rsm_webapi::Rect { x: f64::from(r.x), y: f64::from(r.y), width: f64::from(r.width), height: f64::from(r.height) };
-                e.set_screen(h, rsm_webapi::ScreenInfo { screen: r(screen), avail: r(avail), window: r(window) });
+                e.set_screen(h, rsm_webapi::ScreenInfo { screen: r(screen), avail: r(avail), window: r(window), view: r(view), zoom: 0.0 });
                 h.dirty = true;
             }
             T::Visibility { visible, .. } => {

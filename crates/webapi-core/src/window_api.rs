@@ -660,6 +660,8 @@ fn geometry(cx: &Cx) -> Geometry {
     let vp = cx.host().viewport();
     let info = cx.host().screen_info();
     let dpr = if vp.device_pixel_ratio.is_finite() && vp.device_pixel_ratio > 0.0 { vp.device_pixel_ratio } else { 1.0 };
+    // Lo de la pantalla no cambia con el zoom de la pagina, como en Chrome.
+    let dpr = dpr / info.map(|s| s.zoom).filter(|z| *z > 0.0).unwrap_or(1.0);
     let css =
         |r: Rect| Rect { x: (r.x / dpr).round(), y: (r.y / dpr).round(), width: (r.width / dpr).round().max(0.0), height: (r.height / dpr).round().max(0.0) };
     match info {

@@ -1048,8 +1048,13 @@ impl Page {
         if self.env.screen == Some(screen) {
             return;
         }
+        // Si solo se movio el documento (se desplazo su marco) no hay nada que recalcular.
+        let moved = self.env.screen.is_some_and(|s| rsm_webapi::ScreenInfo { view: screen.view, ..s } == screen);
         self.env.screen = Some(screen);
-        self.env_changed(host);
+        match &mut self.doc {
+            Some(d) if moved => d.view.env.screen = Some(screen),
+            _ => self.env_changed(host),
+        }
     }
 
     /// Preferencia de movimiento reducido del usuario.

@@ -651,7 +651,10 @@ impl App {
         }
         let r = |r: rsm_sys::window::Rect| rsm_protocol::Rect::new(r.x, r.y, r.width, r.height);
         let (screen, avail, window) = (r(win.win.monitor_rect()), r(win.win.monitor_work_area()), r(win.win.frame_rect()));
-        self.s.procs.set_tab_screen(page, screen, avail, window);
+        let (cx, cy, cw, ch) = win.layout.content_px;
+        let (x, y) = win.win.client_to_screen(cx, cy);
+        let view = rsm_protocol::Rect::new(x, y, cw as i32, ch as i32);
+        self.s.procs.set_tab_screen(page, screen, avail, window, view);
     }
 
     /// Ajusta el tamano de la pagina activa y pinta.

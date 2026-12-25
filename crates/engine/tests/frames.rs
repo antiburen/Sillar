@@ -2718,3 +2718,25 @@ fn fields_in_a_blank_frame_get_no_password_and_are_not_remembered() {
     let saved = format!("{:?}", t.page.save_forms());
     assert!(!saved.contains("secreto"), "{saved}");
 }
+
+/// Lo de un marco en blanco esta en la pantalla donde este el marco: `clientX` es suyo y
+/// `screenX` el de la ventana.
+#[test]
+fn a_blank_frame_reports_where_it_is_on_screen() {
+    let mut t = Test::scripted();
+    open_with_frames(
+        &mut t,
+        "<!DOCTYPE html><body style='margin:0'><iframe id=f style='position:absolute;left:100px;top:50px;width:200px;height:100px;border:0'></iframe><script>
+        window.log = [];
+        const d = document.getElementById('f').contentDocument;
+        for (const k of ['pointerdown', 'mousedown']) d.addEventListener(k, e => log.push([k, e.clientX, e.clientY, e.screenX, e.screenY]));
+        </script>",
+    );
+    let r = |x, y, width, height| rsm_webapi::Rect { x, y, width, height };
+    let screen = r(0.0, 0.0, 1920.0, 1080.0);
+    let info = rsm_webapi::ScreenInfo { screen, avail: screen, window: r(200.0, 100.0, 1000.0, 800.0), view: r(210.0, 180.0, 800.0, 600.0), zoom: 0.0 };
+    t.page.set_screen(&mut t.host, info);
+    t.paint();
+    t.click(130, 60);
+    assert_eq!(t.js("log.join(' ')"), "pointerdown,30,10,340,240 mousedown,30,10,340,240");
+}

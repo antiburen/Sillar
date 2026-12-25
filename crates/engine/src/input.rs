@@ -553,6 +553,7 @@ impl Doc {
                 self.mouse_up(host, *button, x, y, *mods);
             }
             InputEvent::Wheel { x, y, dx, dy, precise, mods } => {
+                self.input.at = (*x, *y);
                 let (x, y) = self.css(*x, *y);
                 self.wheel(host, x, y, *dx, *dy, *precise, *mods);
                 self.rehover(host);

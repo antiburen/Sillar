@@ -117,6 +117,11 @@ pub struct ScreenInfo {
     pub avail: Rect,
     /// La ventana entera, con la interfaz del navegador.
     pub window: Rect,
+    /// Donde esta en la pantalla el viewport de este documento: de su esquina salen `screenX` y
+    /// `screenY` de los sucesos de raton.
+    pub view: Rect,
+    /// Zoom de la pagina, que no escala lo de la pantalla; lo pone el motor (0: sin zoom).
+    pub zoom: f64,
 }
 
 /// Geometria de un elemento de SVG en sus unidades de usuario.
