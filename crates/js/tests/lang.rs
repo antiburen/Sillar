@@ -609,3 +609,46 @@ fn sitio_de_un_error_de_codigo_dinamico() {
         assert!(e.column.abs_diff(columna) <= 1, "{src}: {e:?}");
     }
 }
+
+/// Los marcos se nombran como en Chrome: la propiedad `name`, el nombre inferido de donde se
+/// guardo la funcion y el tipo del receptor solo delante de un identificador.
+#[test]
+fn nombres_de_marco_como_v8() {
+    let casos = [
+        ("var w = {}; w.x = function () { return new Error().stack }; return w.x()", "w.x"),
+        ("var w = {}; w.x = function () { return new Error().stack }; var g = w.x; return g()", "w.x"),
+        ("function P() {} P.prototype.bar = function () { return new Error().stack }; return new P().bar()", "P.bar"),
+        ("function Q() { this.zz = function () { return new Error().stack } } return new Q().zz()", "Q.zz"),
+        ("function Up() { var i = () => { this.in2 = () => new Error().stack }; i() } return new Up().in2()", "Up.in2"),
+        ("var arr = [function () { return new Error().stack }]; var g = arr[0]; return g()", "arr"),
+        ("var arr = [function () { return new Error().stack }]; return arr[0]()", "Array.arr"),
+        ("return [function () { return new Error().stack }][0]()", "Array.<anonymous>"),
+        ("var o = {}; o[0] = function () { return new Error().stack }; return o[0]()", "o.<computed>"),
+        ("var k = 'dyn', o = {}; o[k] = function () { return new Error().stack }; return o[k]()", "o.<computed> [as dyn]"),
+        ("var p = {}; p.q = p.r = function () { return new Error().stack }; return p.q()", "p.q.p.r"),
+        ("var z = { list: [function () { return new Error().stack }] }; var g = z.list[0]; return g()", "z.list"),
+        ("var ns = { a: {} }; ns.a.fn = function () { return new Error().stack }; return ns.a.fn()", "ns.a.fn"),
+        ("var w = {}; w.x = true ? function () { return new Error().stack } : 0; return w.x()", "w.x"),
+        ("var w = {}; w['e f'] = function () { return new Error().stack }; return w['e f']()", "w.e f"),
+        ("var o = { 'a b': function () { return new Error().stack } }; return o['a b']()", "a b"),
+        ("var o = { 5() { return new Error().stack } }; return o[5]()", "5"),
+        ("var o = { ['a' + 'b']() { return new Error().stack } }; return o.ab()", "Object.ab"),
+        ("function fn() { return new Error().stack } Object.defineProperty(fn, 'name', { value: 'zzz' }); return fn()", "zzz"),
+        ("class K { static name() {} m() { return new Error().stack } } return new K().m()", "K.m"),
+        ("class C { #h() { return new Error().stack } h() { return this.#h() } } return new C().h()", "#h"),
+        // Argumento de una llamada: no se guarda en ningun sitio.
+        ("var v = [1].map(function () { return new Error().stack }); return v[0]", "<anonymous>"),
+        ("return (function () { return new Error().stack })()", "<anonymous>"),
+    ];
+    let mal: Vec<_> = casos
+        .iter()
+        .map(|(c, e)| {
+            let marco = common::ev(&format!(
+                "var s = (function () {{ {c} }})(); var l = s.split('\\n')[1].trim().slice(3); var i = l.lastIndexOf(' (test.js'); i < 0 ? '<anonymous>' : l.slice(0, i)"
+            ));
+            (c, marco, e)
+        })
+        .filter(|(_, r, e)| r != *e)
+        .collect();
+    assert!(mal.is_empty(), "{mal:#?}");
+}

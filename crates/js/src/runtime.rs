@@ -1418,27 +1418,45 @@ impl Runtime {
             let src = &code.consts.source;
             let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
             let (l, c) = src.line_col(pos.max(code.src.0));
-            let name = self.heap.str_flat(code.name).map(|s| s.to_string()).unwrap_or_default();
+            // Como V8: la propiedad `name` si es de datos, si no el nombre con que se declaro, y
+            // para lo que queda sin nombre, el inferido de donde se guardo (`obj.metodo`).
+            let text = |s: Option<&crate::strings::Str>| s.map(|s| clip(s.view(), ERR_KEY_MAX)).unwrap_or_default();
+            let mut name = match self.own_data(func, atom::NAME).and_then(|v| v.as_str()) {
+                Some(s) => text(self.heap.str_flat(s)),
+                None => text(self.heap.str_flat(code.name)),
+            };
             // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
             // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
             let at = match (&src.eval_origin, &src.url) {
                 (Some(o), None) => format!("{}, <anonymous>:{l}:{c}", o.at),
                 _ => format!("{}:{l}:{c}", src.shown()),
             };
-            let unnamed = src.eval_origin.is_some() && (name.is_empty() || name == "anonymous" && code.src.0 == 0 && src.name == "<function>");
-            if unnamed {
-                out.push_str(&format!("    at eval ({at})\n"));
-            } else if name.is_empty() {
-                out.push_str(&format!("    at {at}\n"));
-            } else if flags & F_CONSTRUCT != 0 {
+            let dynamic_root = src.eval_origin.is_some() && code.src.0 == 0 && src.name == "<function>";
+            if name.is_empty() || dynamic_root && name == "anonymous" {
+                name = text(code.inferred.and_then(|s| self.heap.str_flat(s)));
+                if name.is_empty() && src.eval_origin.is_some() {
+                    out.push_str(&format!("    at eval ({at})\n"));
+                    continue;
+                }
+            }
+            if flags & F_CONSTRUCT != 0 {
+                let name = if name.is_empty() { "<anonymous>" } else { &name };
                 out.push_str(&format!("    at new {name} ({at})\n"));
-            } else if let Some(acc) = self.data_name(func).filter(|n| (n.starts_with("get ") || n.starts_with("set ")) && n[4..] == name) {
+                continue;
+            }
+            if let Some(acc) = self.data_name(func).filter(|n| (n.starts_with("get ") || n.starts_with("set ")) && *n == name) {
                 // Los accesores, como V8: `at get x`, sin el tipo del receptor.
                 out.push_str(&format!("    at {acc} ({at})\n"));
-            } else {
-                let ty = self.receiver_type(this).map(|t| t + ".").unwrap_or_default();
-                let alias = self.method_alias(this, func, &name).map(|k| format!(" [as {k}]")).unwrap_or_default();
-                out.push_str(&format!("    at {ty}{name}{alias} ({at})\n"));
+                continue;
+            }
+            // El tipo del receptor solo va delante de un identificador (`Object.m`, pero `w.x`).
+            let ty = if name.is_empty() || identifier(&name) { self.receiver_type(this) } else { None };
+            let alias = self.method_alias(this, func, &name).map(|k| format!(" [as {k}]")).unwrap_or_default();
+            match ty {
+                Some(ty) if name.is_empty() => out.push_str(&format!("    at {ty}.<anonymous>{alias} ({at})\n")),
+                Some(ty) => out.push_str(&format!("    at {ty}.{name}{alias} ({at})\n")),
+                None if name.is_empty() => out.push_str(&format!("    at {at}\n")),
+                None => out.push_str(&format!("    at {name}{alias} ({at})\n")),
             }
         }
         (out, hidden)
@@ -1475,6 +1493,8 @@ impl Runtime {
             PropKey::Str(s) => self.heap.str_flat(s).map(|s| s.to_string()),
             _ => None,
         }
+        // Un nombre que ya acaba en la clave (`w.x`, `get x`) no la repite.
+        .filter(|k| name != k && !name.strip_suffix(k.as_str()).is_some_and(|head| head.ends_with(['.', ' '])))
     }
     /// Linea de una funcion de la biblioteca, como V8: `at Array.map (<anonymous>)`, `at new Map
     /// (<anonymous>)`, `at JSON.parse (<anonymous>)`. Las que solo pasan la llamada (`call`,
@@ -1543,7 +1563,8 @@ impl Runtime {
         for _ in 0..32 {
             let Some(p) = cur else { break };
             if let Some(c) = self.own_data(p, atom::CONSTRUCTOR) {
-                return c.as_obj().and_then(|c| self.data_name(c)).or_else(|| Some("Object".into()));
+                // Sin `name` propio de cadena (una clase con un estatico `name`), el declarado.
+                return c.as_obj().and_then(|c| self.data_name(c).or_else(|| self.declared_name(c))).or_else(|| Some("Object".into()));
             }
             cur = self.heap.obj(p).proto.as_obj();
         }
@@ -1556,6 +1577,11 @@ impl Runtime {
             return None;
         }
         self.heap.obj(o).slots.get(slot as usize).copied()
+    }
+    /// El nombre con el que se declaro una funcion del script.
+    fn declared_name(&mut self, f: ObjId) -> Option<String> {
+        let code = self.heap.func(f)?.code.clone();
+        self.heap.str_flat(code.name).map(|s| clip(s.view(), ERR_KEY_MAX)).filter(|s| !s.is_empty())
     }
     /// `name` propio de datos, si es una cadena no vacia.
     pub(crate) fn data_name(&mut self, f: ObjId) -> Option<String> {
@@ -2137,4 +2163,10 @@ fn callee_text(text: &crate::heap::SrcText, pos: usize) -> Option<String> {
     let s = s.trim_start_matches(['.', '?']);
     let first = s.chars().next()?;
     (first.is_alphabetic() || matches!(first, '$' | '_' | '#' | '(' | '[')).then(|| s.to_string())
+}
+
+/// Si `name` sirve de identificador, como lo mira V8 para anteponer el tipo del receptor.
+fn identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$') && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }

@@ -183,7 +183,7 @@ impl Compiler<'_> {
         self.enter()?;
         let m = self.mark();
         self.at(n);
-        let r = self.expr_void_inner(n);
+        let r = self.inferring(n, |c| c.expr_void_inner(n));
         self.release(m);
         self.leave();
         r
@@ -489,10 +489,34 @@ impl Compiler<'_> {
         }
     }
 
+    /// Compila `n` sabiendo donde se guardan las funciones que escriba: en el destino de una
+    /// asignacion; en ninguno, si son argumentos o lo llamado.
+    fn inferring<T>(&mut self, n: N, f: impl FnOnce(&mut Self) -> CResult<T>) -> CResult<T> {
+        match *self.ast.get(n) {
+            Node::Assign(target, _) | Node::OpAssign(_, target, _) => {
+                let part = match *self.ast.get(target) {
+                    Node::Ident(name) => Infer::Var(name),
+                    _ => Infer::Target(target),
+                };
+                self.infer.push(part);
+                let r = f(self);
+                self.infer.pop();
+                r
+            }
+            Node::Call(..) | Node::New(..) | Node::SuperCall(..) | Node::Tagged(..) if !self.infer.is_empty() => {
+                let outer = std::mem::take(&mut self.infer);
+                let r = f(self);
+                self.infer = outer;
+                r
+            }
+            _ => f(self),
+        }
+    }
+
     #[doc(hidden)] // interno de rsm-js
     pub fn expr(&mut self, n: N, dst: R) -> CResult<()> {
         self.enter()?;
-        let r = self.expr_inner(n, dst);
+        let r = self.inferring(n, |c| c.expr_inner(n, dst));
         self.leave();
         r
     }
@@ -1258,13 +1282,18 @@ impl Compiler<'_> {
                     self.expr(p.value, v)?;
                     self.emit(Op::SetProto(obj, v));
                 }
-                (PropKind::Init | PropKind::Shorthand | PropKind::Method, Key::Name(_) | Key::Num(_)) => {
+                // Una funcion con clave numerica toma su nombre de ella, como con una calculada.
+                (PropKind::Init | PropKind::Shorthand | PropKind::Method, Key::Name(_) | Key::Num(_))
+                    if !matches!(p.key, Key::Num(_)) || !matches!(self.ast.get(p.value), Node::Func(_) | Node::Class(_)) =>
+                {
                     let k = match p.key {
                         Key::Name(n) => {
                             if let Node::Ident(_) = self.ast.get(p.value) {
                                 v = self.operand(p.value)?.0;
                             } else {
+                                self.infer.push(Infer::Key(n));
                                 self.named(p.value, v, Some(n))?;
+                                self.infer.pop();
                             }
                             self.key(n)?
                         }
@@ -1498,6 +1527,8 @@ impl Compiler<'_> {
             self.emit(Op::LoadEmpty(h));
         }
         let cname = c.name.or(name).unwrap_or(K_EMPTY);
+        let enclosing = self.enclosing.len();
+        self.enter_ctor(cname);
         let ctor = if c.ctor != NO_FUNC {
             let f = self.function(c.ctor, Some(cname))?;
             self.unit.funcs[f as usize].src = (c.start + self.base, c.end + self.base);
@@ -1578,6 +1609,7 @@ impl Compiler<'_> {
             self.release(base);
         }
         self.emit(Op::Move(dst, ctor_r));
+        self.enclosing.truncate(enclosing);
         self.exit_scope();
         self.release(m);
         Ok(())

@@ -393,6 +393,9 @@ pub struct FnOut {
     pub length: u16,
     pub flags: u16,
     pub name: u32,
+    /// Constante con el nombre que V8 infiere para una funcion sin nombre (`obj.metodo`): solo
+    /// para las pilas de errores.
+    pub inferred: Option<u32>,
     /// Registro de `arguments` y del parametro resto.
     pub args_reg: R,
     pub rest_reg: R,

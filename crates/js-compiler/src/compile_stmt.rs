@@ -99,7 +99,10 @@ impl Compiler<'_> {
             Node::Var(kind, decls) => {
                 for &(target, init) in decls.iter() {
                     self.at(target);
+                    // Entre sentencias no queda nada apuntado.
+                    self.infer.clear();
                     if let &Node::Ident(name) = self.ast.get(target) {
+                        self.infer.push(Infer::Var(name));
                         if init == NIL {
                             if *kind != VarKind::Var {
                                 let t = self.tmp()?;
@@ -146,6 +149,7 @@ impl Compiler<'_> {
                         self.release(t);
                     }
                 }
+                self.infer.clear();
             }
             &Node::FuncDecl(f) => {
                 // Anexo B: la funcion de bloque se copia a la variable de la funcion contenedora.

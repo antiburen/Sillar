@@ -494,6 +494,10 @@ impl Runtime {
                 Some((_, o)) => (o.name, o.src, o.upvals.clone()),
                 None => (as_str(f.name), f.src, f.upvals.into()),
             };
+            let inferred = match old {
+                Some((_, o)) => o.inferred,
+                None => f.inferred.map(as_str),
+            };
             let lazy = f.lazy.map(|l| *l);
             // La cabecera es la misma con lo compilado o sin ello.
             macro_rules! code {
@@ -503,6 +507,7 @@ impl Runtime {
                         upvals,
                         lazy,
                         name,
+                        inferred,
                         src,
                         nparams: f.nparams,
                         nregs: f.nregs.max(1),
