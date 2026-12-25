@@ -651,3 +651,13 @@ fn canvas_filters_see_beyond_the_edge() {
     let a = [20, 40, 59].map(|cx| px(&mut t, "x", cx, 40)[3]);
     assert!((a[0] - 140).abs() <= 10 && a[1] >= 254 && (a[2] - 140).abs() <= 10, "{a:?}");
 }
+
+/// `shadowBlur` junto al borde del lienzo cuenta la forma que sigue fuera de el.
+#[test]
+fn shadow_blur_sees_beyond_the_edge() {
+    let mut t = page("<canvas id=c width=150 height=80></canvas><script>window.x = c.getContext('2d');</script>");
+    t.js("x.shadowColor = 'red'; x.shadowBlur = 12; x.shadowOffsetX = 30; x.fillRect(0, -100, 30, 300);");
+    let top = px(&mut t, "x", 42, 0)[3];
+    let middle = px(&mut t, "x", 42, 40)[3];
+    assert!((top - middle).abs() <= 2 && middle > 240, "{top} {middle}");
+}

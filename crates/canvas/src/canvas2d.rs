@@ -492,8 +492,13 @@ impl GfxCanvas {
             let sigma = (sh.blur / 2.0).min(MAX_SIGMA);
             let sb = shape.translate(sh.dx, sh.dy).inflate(3.0 * sigma + 1.0, 3.0 * sigma + 1.0);
             if let Some(sa) = area_of(sb, self.width, self.height).and_then(|a| intersect(a, clip_area)) {
-                // La capa de la forma, en la caja de la sombra desplazada.
-                let src = (sa.0 - sh.dx.round() as i32, sa.1 - sh.dy.round() as i32, sa.2 - sh.dx.round() as i32, sa.3 - sh.dy.round() as i32);
+                // La capa de la forma, en la caja de la sombra desplazada y lo que el desenfoque
+                // toma de alrededor, tambien fuera del lienzo.
+                let m = (3.0 * sigma).ceil() as i32;
+                let wide = (sa.0 - m, sa.1 - m, sa.2 + m, sa.3 + m);
+                // Con tope: la caja no puede desbordar.
+                let (dx, dy) = (sh.dx.round().clamp(-1e9, 1e9) as i32, sh.dy.round().clamp(-1e9, 1e9) as i32);
+                let src = (wide.0 - dx, wide.1 - dy, wide.2 - dx, wide.3 - dy);
                 let mut layer = self.render_layer(src, items);
                 self.filter(&mut layer, src, &st.filters);
                 let c = color(sh.color);
@@ -503,7 +508,8 @@ impl GfxCanvas {
                     *px = [m(c.b), m(c.g), m(c.r), a as u8];
                 }
                 if sigma > 0.0 {
-                    blur(&mut layer, (sa.2 - sa.0) as usize, (sa.3 - sa.1) as usize, 4, sigma);
+                    blur(&mut layer, (wide.2 - wide.0) as usize, (wide.3 - wide.1) as usize, 4, sigma);
+                    layer = crop(&layer, wide, sa);
                 }
                 let mask = self.clip_mask(&st.clip, sa);
                 self.composite(&layer, sa, mask.as_deref(), st.alpha, st.op);
