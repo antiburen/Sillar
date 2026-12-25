@@ -174,7 +174,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             let t = a_u32(cx, rt, call, 0)?;
             num(with(cx, d, |g| {
                 if g.lost {
-                    return 0;
+                    return FRAMEBUFFER_UNSUPPORTED;
                 }
                 match t {
                     FRAMEBUFFER => g.st.fb_status(),
@@ -268,11 +268,10 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             need_n(cx, rt, call, 1, "createShader")?;
             let ty = a_u32(cx, rt, call, 0)?;
             let id = with(cx, d, |g| {
-                if g.lost {
-                    return None;
-                }
                 let id = g.alloc()?;
-                g.call(Cmd::CreateShader(id, ty)).ok()?;
+                if !g.lost {
+                    g.call(Cmd::CreateShader(id, ty)).ok()?;
+                }
                 Some(id)
             })
             .flatten();

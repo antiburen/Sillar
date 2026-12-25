@@ -874,8 +874,10 @@ fn call_fn(cx: &Cx, rt: &mut Runtime, f: Value, args: &[Value]) -> HostResult {
 
 fn create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind) -> HostResult {
     let d = this(cx, rt, call)?;
-    let id = with(cx, d, |g| if g.lost { None } else { g.alloc() }).flatten();
-    let Some(id) = id else { return Ok(Value::NULL) };
+    let Some((id, lost)) = with(cx, d, |g| g.alloc().map(|id| (id, g.lost))).flatten() else { return Ok(Value::NULL) };
+    if lost {
+        return new_wrapper(cx, rt, d, kind, id);
+    }
     let cmd = match kind {
         GlKind::Buffer => Cmd::CreateBuffer(id),
         GlKind::Texture => Cmd::CreateTexture(id),
@@ -894,12 +896,17 @@ fn create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind) -> HostResul
     new_wrapper(cx, rt, d, kind, id)
 }
 
+/// Con el contexto perdido el objeto se entrega igual, como en los navegadores, pero no vale
+/// para nada, tampoco cuando el contexto vuelva: lleva una epoca que no es la de ninguno.
 fn new_wrapper(cx: &Cx, rt: &mut Runtime, d: u64, kind: GlKind, id: u32) -> HostResult {
-    let (epoch, v2) = with(cx, d, |g| (g.epoch, g.st.exts.webgl2)).unwrap_or((0, false));
+    let (epoch, v2, lost) = with(cx, d, |g| (g.epoch, g.st.exts.webgl2, g.lost)).unwrap_or((0, false, false));
+    let epoch = if lost { epoch.wrapping_sub(1) } else { epoch };
     let c = cx.c().get(if kind == GlKind::VertexArray && v2 { "WebGLVertexArrayObject" } else { kind.class() });
     let o = cx.new_obj(rt, c, ObjData::area_new(GlObj { ctx: d, kind, id, epoch, deleted: false }))?;
-    let r = rt.root(o);
-    with(cx, d, |g| g.objs.insert((kind, id), r));
+    if !lost {
+        let r = rt.root(o);
+        with(cx, d, |g| g.objs.insert((kind, id), r));
+    }
     Ok(o)
 }
 

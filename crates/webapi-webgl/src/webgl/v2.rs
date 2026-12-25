@@ -111,10 +111,11 @@ fn constants32(rt: &mut Runtime, class: rsm_js::ClassId, list: Vec<(&'static str
 /// Sincronizacion: solo existe en el renderer.
 fn create_local(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind) -> HostResult {
     let d = this(cx, rt, call)?;
-    let id = with(cx, d, |g| if g.lost { None } else { g.alloc() }).flatten();
-    let Some(id) = id else { return Ok(Value::NULL) };
+    let Some(id) = with(cx, d, GlCtx::alloc).flatten() else { return Ok(Value::NULL) };
     with(cx, d, |g| {
-        g.x2.syncs.insert(id, g.x2.tasks);
+        if !g.lost {
+            g.x2.syncs.insert(id, g.x2.tasks);
+        }
     });
     new_wrapper(cx, rt, d, kind, id)
 }
@@ -122,6 +123,10 @@ fn create_local(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind) -> Hos
 /// Id de un objeto de este contexto; los ajenos o borrados dan `INVALID_OPERATION`.
 fn live_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, d: u64, kind: GlKind, what: &str) -> Res<Option<u32>> {
     let a = obj_arg(cx, rt, call.arg(i), d, kind, what)?;
+    // Las sincronizaciones no admiten `null`.
+    if kind == GlKind::Sync && matches!(a, ObjArg::Null) {
+        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGL2RenderingContext': parameter {} is not of type 'WebGLSync'.", i + 1)));
+    }
     Ok(match a {
         ObjArg::Ok(id) => Some(id),
         ObjArg::Null => Some(0),

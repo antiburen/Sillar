@@ -176,7 +176,11 @@ fn lose_and_restore_context() {
         ext.loseContext();
         eq(gl.isContextLost(), true);
         eq(gl.getError(), gl.CONTEXT_LOST_WEBGL); eq(gl.getError(), gl.NO_ERROR);
-        eq(gl.createBuffer(), null);
+        const dead = gl.createBuffer(); window.dead = dead;
+        assert(dead instanceof WebGLBuffer && !gl.isBuffer(dead));
+        assert(gl.createShader(gl.VERTEX_SHADER) instanceof WebGLShader && gl.createProgram() instanceof WebGLProgram);
+        gl.bindBuffer(gl.ARRAY_BUFFER, dead);
+        eq(gl.checkFramebufferStatus(gl.FRAMEBUFFER), gl.FRAMEBUFFER_UNSUPPORTED);
         eq(gl.getParameter(gl.VIEWPORT), null);
         gl.clear(gl.COLOR_BUFFER_BIT); eq(gl.getError(), gl.NO_ERROR);
         "#,
@@ -186,6 +190,8 @@ fn lose_and_restore_context() {
     w.run_tasks(100);
     w.run_tasks(100);
     check(&mut w, "eq(events.join(), 'lost,restored'); eq(gl.isContextLost(), false); assert(gl.createBuffer());");
+    // Lo creado mientras estaba perdido no vale en el contexto recuperado.
+    check(&mut w, "eq(gl.getError(), gl.NO_ERROR); assert(!gl.isBuffer(dead)); gl.bindBuffer(gl.ARRAY_BUFFER, dead); eq(gl.getError(), gl.INVALID_OPERATION);");
 }
 
 /// Regresion: si una orden descubre la perdida a mitad de una tarea (aqui `readPixels`, que

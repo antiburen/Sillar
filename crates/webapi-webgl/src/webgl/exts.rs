@@ -29,11 +29,10 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
         .method("createVertexArrayOES", 0, |cx, rt, call| {
             let d = ext_ctx(cx, rt, call, "OES_vertex_array_object")?;
             let id = with(cx, d, |g| {
-                if g.lost {
-                    return None;
-                }
                 let id = g.alloc()?;
-                g.call(Cmd::CreateVertexArray(id)).ok()?;
+                if !g.lost {
+                    g.call(Cmd::CreateVertexArray(id)).ok()?;
+                }
                 Some(id)
             })
             .flatten();
