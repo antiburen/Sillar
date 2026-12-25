@@ -559,7 +559,7 @@ fn mql_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
 fn match_media(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "matchMedia")?;
     let q = arg_str(cx, rt, call, 0)?;
-    let media = normalize_media(&q);
+    let media = rsm_css::MediaList::parse_str(&q).text.to_string();
     let matches = cx.host().media_matches(&media);
     let c = cx.c().get("MediaQueryList");
     let v = cx.new_obj(rt, c, ObjData::Mql(Box::new(MqlData { media, matches })))?;
@@ -570,15 +570,6 @@ fn match_media(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let r = crate::bind::call(cx, rt, wr, Value::UNDEFINED, &[v])?;
     define(cx, rt, list, &d.to_string(), r)?;
     Ok(v)
-}
-fn normalize_media(q: &str) -> String {
-    let q = q.trim();
-    if q.is_empty() {
-        return String::new();
-    }
-    let l = rsm_css::MediaList::parse_str(q);
-    let _ = l;
-    q.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 /// Una `MediaQueryList` con oyentes de `change` sigue viva aunque el script la suelte, como en
 /// Chrome: `mqls` solo la tiene en una `WeakRef`, y esta otra tabla de la ventana, de verdad.

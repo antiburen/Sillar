@@ -5,7 +5,7 @@ use crate::context::{Ctx, ElementCx};
 use crate::device::{Contrast, Device, MediaType};
 use crate::parser::Parser;
 use crate::token::Token;
-use crate::util::lower;
+use crate::util::{lower, write_number};
 
 /// Condicion booleana con logica de tres valores: lo desconocido no es ni cierto ni falso.
 #[derive(Clone, Debug, PartialEq)]
@@ -189,7 +189,11 @@ impl MediaFeature {
             Some((v, Self::cmp(p)?))
         });
         let name = lower(p.ident()?);
-        let name = name.strip_prefix("-webkit-").unwrap_or(&name);
+        // `-webkit-transform-3d` solo existe con su prefijo; las demas valen sin el.
+        let name = match &*name {
+            WEBKIT_3D => WEBKIT_3D,
+            n => n.strip_prefix("-webkit-").unwrap_or(n),
+        };
         let mut tests = Vec::new();
         if let Some((v, c)) = leading {
             tests.push((c.flipped(), v));
@@ -246,6 +250,10 @@ impl Device {
     pub(crate) fn feature(&self, name: &str) -> Option<FeatureValue> {
         let num = |v: f32| Some(FeatureValue::Number(v));
         let id = |s: &str| Some(FeatureValue::Ident(s.into()));
+        // Las transformaciones en 3D se dibujan: las webs viejas lo preguntan antes de usarlas.
+        if name == WEBKIT_3D {
+            return num(1.0);
+        }
         let name = name.strip_prefix("-webkit-").unwrap_or(name);
         match name {
             "width" => num(self.width),
@@ -296,7 +304,8 @@ pub struct MediaQuery {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct MediaList {
     pub queries: Vec<MediaQuery>,
-    /// Texto original, para CSSOM.
+    /// Como lo escribe el CSSOM: en minusculas, con los espacios fijos y `not all` por cada
+    /// consulta mal formada.
     pub text: Box<str>,
 }
 
@@ -360,7 +369,7 @@ impl MediaQuery {
 
 impl MediaList {
     pub fn parse(p: &mut Parser) -> Self {
-        let text = p.rest().into();
+        let text = serialize_list(p.clone()).into();
         let mut queries = Vec::new();
         while !p.at_end() {
             let mut item = p.until(|t| *t == Token::Comma);
@@ -379,6 +388,121 @@ impl MediaList {
     pub fn matches(&self, device: &Device) -> bool {
         self.queries.is_empty() || self.queries.iter().any(|q| q.matches(device))
     }
+}
+
+const WEBKIT_3D: &str = "-webkit-transform-3d";
+
+/// Texto de una lista de medios como lo dan Chrome y Firefox (CSSOM, `media` y `mediaText`).
+fn serialize_list(mut p: Parser) -> String {
+    let mut out = Vec::new();
+    if p.at_end() {
+        return String::new();
+    }
+    loop {
+        let item = p.until(|t| *t == Token::Comma);
+        out.push(serialize_query(item));
+        if !p.comma() {
+            break;
+        }
+    }
+    out.join(", ")
+}
+
+fn serialize_query(mut p: Parser) -> String {
+    if MediaQuery::parse(&mut p.clone()).is_none() {
+        return "not all".into();
+    }
+    let mut words = Vec::new();
+    serialize_components(&mut p, &mut words);
+    // `all and` se calla si no lleva `not` ni `only`.
+    if words.len() > 2 && words[0] == "all" && words[1] == "and" {
+        words.drain(..2);
+    }
+    words.join(" ")
+}
+
+/// Palabras y parentesis de una consulta. Lo que no se reconoce queda como se escribio.
+fn serialize_components(p: &mut Parser, words: &mut Vec<String>) {
+    while !p.at_end() {
+        let mut whole = p.clone();
+        match p.next_raw() {
+            Some(Token::Ident(i)) => words.push(lower(i).to_string()),
+            Some(t) => {
+                let parens = *t == Token::ParenOpen;
+                let inner = t.is_open().then(|| p.nested());
+                whole.truncate(p.pos());
+                let known = inner.filter(|_| parens).and_then(serialize_parens);
+                words.push(known.unwrap_or_else(|| whole.rest().to_string()));
+            }
+            None => break,
+        }
+    }
+}
+
+/// El contenido de un parentesis: una condicion anidada o una caracteristica conocida.
+fn serialize_parens(mut p: Parser) -> Option<String> {
+    let mut look = p.clone();
+    if matches!(look.peek(), Some(Token::ParenOpen)) || look.keyword("not") {
+        let mut words = Vec::new();
+        serialize_components(&mut p, &mut words);
+        return Some(format!("({})", words.join(" ")));
+    }
+    let device = Device::default();
+    let (mut words, mut known, mut ratio, mut slash): (Vec<String>, bool, bool, bool) = (Vec::new(), false, false, false);
+    while !p.at_end() {
+        let mut whole = p.clone();
+        let word = match p.next_raw()? {
+            Token::Ident(i) => {
+                let name = lower(i).to_string();
+                let base = name.strip_prefix("-webkit-").filter(|_| name != WEBKIT_3D).unwrap_or(&name);
+                let base = base.strip_prefix("min-").or_else(|| base.strip_prefix("max-")).unwrap_or(base);
+                known |= device.feature(base).is_some();
+                ratio |= base.ends_with("aspect-ratio");
+                name
+            }
+            Token::Colon => {
+                words.last_mut()?.push(':');
+                continue;
+            }
+            Token::Delim(c @ ('<' | '>')) => {
+                if matches!(p.peek_raw(), Some(Token::Delim('='))) {
+                    p.next_raw();
+                    format!("{c}=")
+                } else {
+                    c.to_string()
+                }
+            }
+            Token::Delim('/') => {
+                slash = true;
+                "/".into()
+            }
+            Token::Delim('=') => "=".into(),
+            Token::Number { value, .. } => number(*value, ""),
+            Token::Dimension { value, unit } => number(*value, &lower(unit)),
+            Token::Function(_) => {
+                p.nested();
+                whole.truncate(p.pos());
+                whole.rest().to_string()
+            }
+            _ => return None,
+        };
+        words.push(word);
+    }
+    if !known {
+        return None;
+    }
+    // Una proporcion de un solo numero se escribe entera.
+    if ratio && !slash && words.last().is_some_and(|w| w.parse::<f32>().is_ok()) {
+        words.extend(["/".into(), "1".into()]);
+    }
+    Some(format!("({})", words.join(" ")))
+}
+
+fn number(value: f32, unit: &str) -> String {
+    let mut out = String::new();
+    write_number(value, &mut out);
+    out.push_str(unit);
+    out
 }
 
 /// Condicion de `@container`: caracteristicas de tamano del contenedor.

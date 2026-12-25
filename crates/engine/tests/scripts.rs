@@ -1691,6 +1691,37 @@ fn images_created_from_markup_wait_to_decode() {
     assert_eq!(t.js("log.slice(4).sort().join()"), "adjacent decoded 40,inner decoded 40,template decoded 40");
 }
 
+/// `matchMedia` y `mediaText` escriben las consultas como Chrome y Firefox, y
+/// `(-webkit-transform-3d)` es cierta.
+#[test]
+fn media_queries_serialize_like_chrome() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><style>@media  SCREEN and (Min-Width:1PX){p{color:red}}</style><p>x</p>");
+    for (written, media) in [
+        ("(min-width:1px)", "(min-width: 1px)"),
+        ("  SCREEN  AND (Min-Width : 1PX)  ", "screen and (min-width: 1px)"),
+        ("screen,, print", "screen, not all, print"),
+        ("all and (color)", "(color)"),
+        ("only all and (color)", "only all and (color)"),
+        ("(aspect-ratio:16/10)", "(aspect-ratio: 16 / 10)"),
+        ("(aspect-ratio:2)", "(aspect-ratio: 2 / 1)"),
+        ("(600px<=width<=900px)", "(600px <= width <= 900px)"),
+        ("((color) and (hover)) or (pointer:fine)", "((color) and (hover)) or (pointer: fine)"),
+        ("(orientation:PORTRAIT)", "(orientation: portrait)"),
+        ("(max-width: 100.50px)", "(max-width: 100.5px)"),
+        ("screen and (-ms-high-contrast:none)", "screen and (-ms-high-contrast:none)"),
+        ("screen and", "not all"),
+        ("", ""),
+    ] {
+        assert_eq!(t.js(&format!("matchMedia('{written}').media")), media, "{written:?}");
+    }
+    assert_eq!(t.js("['(-webkit-transform-3d)', '(transform-3d)', '(-webkit-transform-3d:1)'].map(q => matchMedia(q).matches).join()"), "true,false,true");
+    assert_eq!(
+        t.js("const r = document.styleSheets[0].cssRules[0]; [r.media.mediaText, r.conditionText, r.cssText.split('{')[0].trim()].join('|')"),
+        "screen and (min-width: 1px)|screen and (min-width: 1px)|@media screen and (min-width: 1px)"
+    );
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.
