@@ -413,7 +413,8 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   crates in `SCRIPTS_DE_COMPILACION` (same file; today `crates/browser`, to embed the Windows manifest), whose script
   must equal, word for word, the approved copy kept there; no `build =` key.
 The allowed crates declare their own lints instead:
-`rsm-arch` adds `unsafe_op_in_unsafe_fn` and clippy's `undocumented_unsafe_blocks` and `missing_safety_doc` as errors.
+each one adds `unsafe_op_in_unsafe_fn` and clippy's `undocumented_unsafe_blocks` as errors in its manifest, which
+`cargo x comprobar` requires, and none may turn them off from the code; `rsm-arch` also `missing_safety_doc`.
 Each one exposes a small safe API, documents every block with `// SAFETY:`, has its own tests and gets a security
 review on every change. Unsafe code is never moved into a general-purpose crate "because it is convenient": a new
 reason is a new entry in the list, approved by the coordinator.

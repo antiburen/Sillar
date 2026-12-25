@@ -15,3 +15,7 @@ pruebas = []
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]
 unused_must_use = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

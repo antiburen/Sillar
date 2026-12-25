@@ -743,8 +743,9 @@ mod pruebas {
         assert_eq!(pruebas("[target.'cfg(windows)'.dependencies]\nrsm-d = { path = \"../d\", features = [\"pruebas\"] }\n"), ["pruebas"]);
         // El crate de unsafe tiene sus propios lints.
         let e = "\nedition.workspace = true\n";
-        assert!(comprobar_manifiesto("crates/sys/Cargo.toml", &format!("[package]\nname = \"rsm-sys\"{e}")).is_empty());
-        assert!(comprobar_manifiesto("crates/arch/Cargo.toml", &format!("[package]\nname = \"rsm-arch\"{e}")).is_empty());
+        let suyos = format!("{e}[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\n[lints.clippy]\nundocumented_unsafe_blocks = \"deny\"\n");
+        assert!(comprobar_manifiesto("crates/sys/Cargo.toml", &format!("[package]\nname = \"rsm-sys\"{suyos}")).is_empty());
+        assert!(comprobar_manifiesto("crates/arch/Cargo.toml", &format!("[package]\nname = \"rsm-arch\"{suyos}")).is_empty());
         assert_eq!(comprobar_manifiesto("crates/jit-mem/Cargo.toml", &format!("[package]\nname = \"rsm-jit-mem\"{e}"))[0].regla, "lints");
         // El workspace prohibe `unsafe` con `forbid` (un `deny` se podria levantar con `allow`).
         let ws = |v: &str| {

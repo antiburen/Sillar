@@ -15,6 +15,7 @@ pub struct Counting;
 // SAFETY: delega en `System` con los mismos argumentos; solo anade contadores atomicos.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        // SAFETY: quien llama cumple el contrato de `GlobalAlloc::alloc` (`l` de tamano no nulo), que es el de `System`.
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
             let now = LIVE.fetch_add(l.size(), Ordering::Relaxed) + l.size();
@@ -24,6 +25,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        // SAFETY: mismo contrato que `alloc`, y se pasa `l` tal cual.
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
             let now = LIVE.fetch_add(l.size(), Ordering::Relaxed) + l.size();
@@ -33,11 +35,13 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        // SAFETY: `p` salio de este asignador, es decir de `System`, con esta misma `l` (contrato de quien llama).
         unsafe { System.dealloc(p, l) };
         LIVE.fetch_sub(l.size(), Ordering::Relaxed);
     }
 
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        // SAFETY: `p` es un bloque vivo de `System` con `l`, y quien llama da un `new` no nulo que no desborda al alinear.
         let q = unsafe { System.realloc(p, l, new) };
         if !q.is_null() {
             LIVE.fetch_sub(l.size(), Ordering::Relaxed);
@@ -80,6 +84,7 @@ fn add(bytes: isize) {
 // SAFETY: delega en `System` con los mismos argumentos; solo anade un contador del hilo.
 unsafe impl GlobalAlloc for ThreadCounting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        // SAFETY: quien llama cumple el contrato de `GlobalAlloc::alloc` (`l` de tamano no nulo), que es el de `System`.
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
             add(l.size() as isize);
@@ -88,6 +93,7 @@ unsafe impl GlobalAlloc for ThreadCounting {
     }
 
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        // SAFETY: mismo contrato que `alloc`, y se pasa `l` tal cual.
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
             add(l.size() as isize);
@@ -96,11 +102,13 @@ unsafe impl GlobalAlloc for ThreadCounting {
     }
 
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        // SAFETY: `p` salio de este asignador, es decir de `System`, con esta misma `l` (contrato de quien llama).
         unsafe { System.dealloc(p, l) };
         add(-(l.size() as isize));
     }
 
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        // SAFETY: `p` es un bloque vivo de `System` con `l`, y quien llama da un `new` no nulo que no desborda al alinear.
         let q = unsafe { System.realloc(p, l, new) };
         if !q.is_null() {
             add(new as isize - l.size() as isize);

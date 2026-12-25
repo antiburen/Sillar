@@ -85,6 +85,10 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
     CrateUnsafe { dir: "crates/sys-capture", motivo: "captura de camara y microfono (FFI)", vetado: &[], no_std: false, ffi: true, path: false },
 ];
 
+/// Los lints que cada crate de la lista pone como error en su manifiesto: un bloque `unsafe` sin su `// SAFETY:` no
+/// compila, y dentro de una `unsafe fn` cada operacion peligrosa va en su bloque. Tabla y nombre del lint.
+const LINTS_DE_LA_LISTA: &[(&str, &str)] = &[("rust", "unsafe_op_in_unsafe_fn"), ("clippy", "undocumented_unsafe_blocks")];
+
 /// Lista legible de las carpetas permitidas.
 pub fn lista() -> String {
     CRATES_UNSAFE.iter().map(|c| c.dir).collect::<Vec<_>>().join(", ")
@@ -712,6 +716,14 @@ pub fn comprobar_rs(rel: &str, texto: &str, codigo: &str, paquetes: &BTreeSet<St
 
         return out;
     };
+    for (p, _, a) in &attrs {
+        let baja = ["allow(", "expect(", "warn("].iter().any(|x| a.contains(x));
+        for (_, lint) in LINTS_DE_LA_LISTA {
+            if baja && rust::palabras(a, lint).next().is_some() {
+                out.push(error(rel, linea(*p), "unsafe", format!("`{lint}` no se apaga en {}: escribe el `// SAFETY:` o el bloque", c.dir)));
+            }
+        }
+    }
     let comp = compacto(codigo);
     for v in c.vetado {
         for p in buscar_compacto(&comp, v) {
@@ -829,6 +841,13 @@ pub fn comprobar_manifiesto(rel: &str, texto: &str, e: &[toml::Entrada]) -> Vec<
         }
         if !de_la_lista && !hay(&["lints", "workspace"], &Valor::Bool(true)) {
             out.push(error(rel, 1, "lints", "falta `[lints] workspace = true` (los lints del workspace prohiben `unsafe`)".into()));
+        }
+        if de_la_lista {
+            for (tabla, lint) in LINTS_DE_LA_LISTA {
+                if !["deny", "forbid"].iter().any(|n| hay(&["lints", tabla, lint], &Valor::Cadena((*n).into()))) {
+                    out.push(error(rel, 1, "lints", format!("falta `{lint} = \"deny\"` en `[lints.{tabla}]` (RULES, regla 3)")));
+                }
+            }
         }
     }
     if rel == "Cargo.toml" && planas.iter().any(|(k, _, _)| k.first().is_some_and(|t| t == "workspace")) {

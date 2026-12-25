@@ -174,8 +174,8 @@ pub(crate) fn mf_startup() -> io::Result<&'static Mfplat> {
     // En un proceso aislado COM puede no inicializarse (sin acceso al servicio de activacion):
     // no hace falta, porque los objetos se crean directamente desde su DLL.
     let _ = init_thread();
-    // SAFETY: MF_VERSION (0x00020070) y MFSTARTUP_LITE (1) son los valores documentados.
     let r = STARTED.get_or_init(|| {
+        // SAFETY: MF_VERSION (0x00020070) y MFSTARTUP_LITE (1) son los valores documentados.
         let hr = unsafe { (api.MFStartup)(0x0002_0070, 1) };
         if hr < 0 { Err(hr) } else { Ok(()) }
     });

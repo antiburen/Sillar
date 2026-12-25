@@ -15,6 +15,9 @@ fn man(rel: &str, texto: &str) -> Vec<Problema> {
     comprobar_manifiesto(rel, texto, &toml::leer(texto))
 }
 
+/// Lo que el manifiesto de un crate de la lista tiene de mas.
+const LINTS_SAFETY: &str = "[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\n[lints.clippy]\nundocumented_unsafe_blocks = \"deny\"\n";
+
 /// Un paquete correcto fuera de la lista, con `extra` en medio.
 fn paquete(extra: &str) -> String {
     format!("[package]\nname = \"x\"\nedition.workspace = true\n{extra}\n[lints]\nworkspace = true\n")
@@ -87,7 +90,7 @@ fn proc_macro_fuera_de_la_lista() {
     let e = man("crates/x/Cargo.toml", "package = { name = \"x\", edition.workspace = true }\nlib = { proc-macro = true }\n[lints]\nworkspace = true\n");
     assert_eq!(e.len(), 1, "{e:#?}");
     // Tambien en los crates de la lista.
-    let e = man("crates/arch/Cargo.toml", "[package]\nname = \"rsm-arch\"\nedition.workspace = true\n[lib]\nproc-macro = true\n");
+    let e = man("crates/arch/Cargo.toml", &format!("[package]\nname = \"rsm-arch\"\nedition.workspace = true\n[lib]\nproc-macro = true\n{LINTS_SAFETY}"));
     assert_eq!(e.len(), 1);
 }
 
@@ -152,7 +155,8 @@ fn codigo_nativo_sin_unsafe() {
     assert!(man("crates/x/Cargo.toml", &paquete("")).is_empty());
     let sin = "[package]\nname = \"x\"\nedition = \"2021\"\n[lints]\nworkspace = true\n";
     assert_eq!(man("crates/x/Cargo.toml", sin).iter().map(|p| p.regla).collect::<Vec<_>>(), ["edicion"]);
-    assert_eq!(man("crates/sys/Cargo.toml", "[package]\nname = \"rsm-sys\"\n").iter().map(|p| p.regla).collect::<Vec<_>>(), ["edicion"]);
+    let sys = format!("[package]\nname = \"rsm-sys\"\n{LINTS_SAFETY}");
+    assert_eq!(man("crates/sys/Cargo.toml", &sys).iter().map(|p| p.regla).collect::<Vec<_>>(), ["edicion"]);
     assert!(man("Cargo.toml", WS).is_empty(), "{:#?}", man("Cargo.toml", WS));
     let ws21 = WS.replace("2024", "2021");
     assert_eq!(man("Cargo.toml", &ws21).iter().map(|p| p.regla).collect::<Vec<_>>(), ["edicion"]);
@@ -563,5 +567,21 @@ fn compilador_cambiado_en_ci_o_toolchain() {
     let d = disco(&t.0);
     for r in ["rust-toolchain.toml", "rust-toolchain", "crates/x/Rust-Toolchain.TOML"] {
         assert!(errores_en(&d, r) >= 1, "{r}: {d:#?}");
+    }
+}
+
+/// Un crate de la lista sin los lints de SAFETY, o que los apaga desde el codigo, es un error.
+#[test]
+fn los_de_la_lista_exigen_safety() {
+    let manifiesto = |lints: &str| format!("[package]\nname = \"x\"\nedition.workspace = true\n{lints}");
+    for dir in CRATES_UNSAFE.iter().map(|c| c.dir) {
+        let rel = format!("{dir}/Cargo.toml");
+        assert!(man(&rel, &manifiesto(LINTS_SAFETY)).is_empty(), "{dir}");
+        assert_eq!(man(&rel, &manifiesto("")).len(), 2, "{dir}");
+        let flojo = LINTS_SAFETY.replace("undocumented_unsafe_blocks = \"deny\"", "undocumented_unsafe_blocks = \"warn\"");
+        assert_eq!(man(&rel, &manifiesto(&flojo)).len(), 1, "{dir}");
+        let p = paq(&[dir]);
+        let src = "#![allow(clippy::undocumented_unsafe_blocks)]\n#[expect(unsafe_op_in_unsafe_fn)]\nfn f() {}\n";
+        assert_eq!(rs(&format!("{dir}/src/a.rs"), src, &p), [1, 2], "{dir}");
     }
 }
