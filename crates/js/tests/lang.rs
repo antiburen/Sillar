@@ -475,3 +475,25 @@ fn new_de_un_nombre_muy_largo() {
         assert_eq!(msg("a".repeat(n)), "undefined is not a constructor", "{n}");
     }
 }
+
+#[test]
+fn eval_entre_parentesis_es_directo() {
+    check(&[
+        ("(function () { var x = 'l'; return (eval)('x') })()", "l"),
+        ("(function () { var x = 'l'; return ((eval))('x') })()", "l"),
+        ("(function () { var x = 'l'; return (/* a */ eval /* b */)('x') })()", "l"),
+        ("(function () { var x = 'l'; return (eval)(...['x']) })()", "l"),
+        ("(function () { (eval)('var w = 3'); return w + ' ' + typeof globalThis.w })()", "3 undefined"),
+        ("(function () { 'use strict'; var x = 'l'; return (eval)('x') })()", "l"),
+        ("var o = { x: 'w' }; (function () { var x = 'l'; with (o) { return (eval)('x') } })()", "w"),
+        ("var o = { eval: function (s) { return this === o && s } }; (function () { with (o) { return (eval)('mio') } })()", "mio"),
+        ("(function () { var x = 'l'; return ((a) => (eval)(a))('x') })()", "l"),
+        ("(function () { var x = 'l'; return ((a = (eval)('x')) => a)() })()", "l"),
+        ("(function () { var x = 'l'; return (function () { return (eval)('x') })() })()", "l"),
+        // Con coma, con `?.` o por otro nombre sigue siendo indirecto.
+        ("var x = 'g'; (function () { var x = 'l'; return (0, eval)('x') })()", "g"),
+        ("var x = 'g'; (function () { var x = 'l'; return eval?.('x') })()", "g"),
+        ("var x = 'g'; (function () { var x = 'l'; return (eval)?.('x') })()", "g"),
+        ("var x = 'g'; (function () { var x = 'l'; var e = eval; return (e)('x') })()", "g"),
+    ]);
+}

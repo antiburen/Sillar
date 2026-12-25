@@ -724,7 +724,7 @@ impl Compiler<'_> {
                 if *opt {
                     self.opt_exit(base);
                 }
-                let is_eval = matches!(self.ast.get(*callee), Node::Ident(K_EVAL)) && !self.ast.is_paren(*callee) && !*opt;
+                let is_eval = matches!(self.ast.get(*callee), Node::Ident(K_EVAL)) && !*opt;
                 if no_this && (is_eval || args.iter().any(|&a| matches!(self.ast.get(a), Node::Spread(_)))) {
                     self.emit(Op::LoadUndef(base + 1));
                 }

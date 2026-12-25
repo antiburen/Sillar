@@ -2589,7 +2589,8 @@ impl Parser<'_> {
                     e = self.node(Node::Index(e, i, false), pos);
                 }
                 T::LParen if calls => {
-                    let is_eval = matches!(self.ast.get(e), Node::Ident(K_EVAL)) && !self.ast.is_paren(e);
+                    // Los parentesis no quitan que el `eval` sea directo; `(0, eval)` es otro nodo.
+                    let is_eval = matches!(self.ast.get(e), Node::Ident(K_EVAL));
                     let a = self.args()?;
                     if is_eval {
                         self.no_lazy()?;
