@@ -5,6 +5,7 @@
 use crate::convolve::{Convolution, Edge, MAX_KERNEL};
 use crate::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
 use crate::geom::{Color, Point, Rect, Transform};
+use crate::lighting::{Light, Lighting};
 use crate::list::*;
 use crate::noise::{MAX_OCTAVES, Turbulence};
 use crate::path::{LineCap, LineJoin, MAX_DASHES, Path, Radii, Stroke, Verb};
@@ -457,6 +458,32 @@ impl W {
                     self.u8(c.edge as u8);
                     self.u8(u8::from(c.preserve_alpha));
                 }
+                Primitive::Lighting { input, lighting } => {
+                    self.u8(16);
+                    self.input(*input);
+                    match lighting.light {
+                        Light::Distant(d) => {
+                            self.u8(0);
+                            d.into_iter().for_each(|v| self.f(v));
+                        }
+                        Light::Point(p) => {
+                            self.u8(1);
+                            p.into_iter().for_each(|v| self.f(v));
+                        }
+                        Light::Spot { from, to, exponent, cone } => {
+                            self.u8(2);
+                            from.into_iter().for_each(|v| self.f(v));
+                            to.into_iter().for_each(|v| self.f(v));
+                            self.f(exponent);
+                            self.f(cone);
+                        }
+                    }
+                    self.f(lighting.surface_scale);
+                    self.f(lighting.constant);
+                    self.u8(u8::from(lighting.specular.is_some()));
+                    self.f(lighting.specular.unwrap_or(0.0));
+                    self.color(lighting.color);
+                }
             }
         }
     }
@@ -722,6 +749,22 @@ impl R<'_> {
                     let edge = *Edge::ALL.get(usize::from(self.u8()?)).ok_or(DecodeError::BadValue)?;
                     let convolution = Convolution { order, kernel, divisor, bias, target, edge, preserve_alpha: self.flag()? };
                     Primitive::Convolve { input, convolution: Box::new(convolution) }
+                }
+                16 => {
+                    let input = self.input(i)?;
+                    let light = match self.u8()? {
+                        0 => Light::Distant([self.f()?, self.f()?, self.f()?]),
+                        1 => Light::Point([self.f()?, self.f()?, self.f()?]),
+                        2 => {
+                            let (from, to) = ([self.f()?, self.f()?, self.f()?], [self.f()?, self.f()?, self.f()?]);
+                            Light::Spot { from, to, exponent: self.f()?, cone: self.f()? }
+                        }
+                        _ => return Err(DecodeError::BadValue),
+                    };
+                    let (surface_scale, constant) = (self.f()?, self.f()?);
+                    let (shiny, exponent) = (self.flag()?, self.f()?);
+                    let lighting = Lighting { light, surface_scale, constant, specular: shiny.then_some(exponent), color: self.color()? };
+                    Primitive::Lighting { input, lighting: Box::new(lighting) }
                 }
                 _ => return Err(DecodeError::BadValue),
             };

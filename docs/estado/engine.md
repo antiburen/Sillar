@@ -149,7 +149,7 @@ No soportado o pendiente:
   `backdrop-filter` no se aplica
   dentro de un grupo con opacidad, mezcla o filtro propios, ni a más de dos niveles.
 - `scroll-padding` y `scroll-margin` se aplican al saltar a un fragmento, en `scrollIntoView()` y con `scroll-snap`.
-- Filtros SVG (`filter`, `url(#id)` en SVG y en HTML): sin las primitivas de luz (con alguna, el `<filter>` entero no se aplica), sin `<filter>` de otro
+- Filtros SVG (`filter`, `url(#id)` en SVG y en HTML): sin `<filter>` de otro
   archivo y sin `backdrop-filter: url()`. Bajo un giro o un sesgo se calculan en ejes del dispositivo. En HTML la caja
   de referencia es la de borde del elemento, como dice la norma (Chrome le suma sus descendientes posicionados o
   transformados); en un elemento en línea partido, cada trozo lleva la suya, y un

@@ -389,7 +389,9 @@
 0:Window.SVGFEComponentTransferElement w-c function
 0:Window.SVGFECompositeElement w-c function
 0:Window.SVGFEConvolveMatrixElement w-c function
+0:Window.SVGFEDiffuseLightingElement w-c function
 0:Window.SVGFEDisplacementMapElement w-c function
+0:Window.SVGFEDistantLightElement w-c function
 0:Window.SVGFEDropShadowElement w-c function
 0:Window.SVGFEFloodElement w-c function
 0:Window.SVGFEFuncAElement w-c function
@@ -402,6 +404,9 @@
 0:Window.SVGFEMergeNodeElement w-c function
 0:Window.SVGFEMorphologyElement w-c function
 0:Window.SVGFEOffsetElement w-c function
+0:Window.SVGFEPointLightElement w-c function
+0:Window.SVGFESpecularLightingElement w-c function
+0:Window.SVGFESpotLightElement w-c function
 0:Window.SVGFETileElement w-c function
 0:Window.SVGFETurbulenceElement w-c function
 0:Window.SVGFilterElement w-c function

@@ -1574,6 +1574,42 @@ fn svg_convolution_filter() {
     assert_eq!(at(&raster(&t.paint(), W, H), 49), red);
 }
 
+/// Las dos luces con las tres fuentes, en los niveles de Chrome 159 salvo dos.
+#[test]
+fn svg_lighting_filters() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0;background:black'><svg width=100 height=100><filter id=f color-interpolation-filters=sRGB filterUnits=userSpaceOnUse x=0 y=0 width=100 height=100>\
+         <feDiffuseLighting id=l surfaceScale=5><feDistantLight id=s azimuth=45 elevation=30 /></feDiffuseLighting></filter>\
+         <g filter='url(#f)'><rect x=30 y=30 width=20 height=20 fill='rgb(200,40,40)'/><rect x=50 y=30 width=20 height=20 fill='rgb(0,0,255)' opacity=0.5 />\
+         <rect x=40 y=50 width=20 height=20 fill='rgb(40,160,90)'/></g></svg>",
+    );
+    fn check(t: &mut Test, what: &str, want: &[(i32, i32, u8)]) {
+        let px = raster(&t.paint(), W, H);
+        for &(x, y, level) in want {
+            let got = pixel(&px, W, x as _, y as _).0;
+            assert!(got.abs_diff(level) <= 2, "{what} ({x}, {y}): {got} en vez de {level}");
+        }
+    }
+    check(&mut t, "lejana", &[(20, 20, 128), (30, 30, 0), (31, 31, 128), (49, 49, 146), (69, 40, 192)]);
+    t.js("s.setAttribute('elevation', '90'); 0");
+    check(&mut t, "desde arriba", &[(20, 20, 255)]);
+    let light = |name: &str, attrs: &str| {
+        format!(
+            "{{ const n = document.createElementNS('http://www.w3.org/2000/svg', '{name}'); for (const [k, v] of Object.entries({attrs})) n.setAttribute(k, v); l.replaceChildren(n) }} 0"
+        )
+    };
+    t.js(&light("fePointLight", "{x: 40, y: 35, z: 20}"));
+    check(&mut t, "punto", &[(20, 20, 162), (31, 31, 217), (49, 49, 32)]);
+    t.js(&light("feSpotLight", "{x: 20, y: 20, z: 30, pointsAtX: 50, pointsAtY: 50, specularExponent: 4, limitingConeAngle: 30}"));
+    check(&mut t, "foco", &[(20, 20, 0), (30, 30, 117), (31, 31, 159)]);
+    // Especular blanca sobre negro: lo que se ve es su alfa.
+    t.js("f.innerHTML = '<feSpecularLighting surfaceScale=\"5\" specularExponent=\"4\"><feDistantLight azimuth=\"45\" elevation=\"30\"/></feSpecularLighting>'; 0");
+    check(&mut t, "especular", &[(20, 20, 143), (30, 30, 0)]);
+    t.js("f.innerHTML = '<feDiffuseLighting/>'; 0");
+    check(&mut t, "sin luz", &[(20, 20, 0), (31, 31, 0)]);
+}
+
 /// La imagen de un `feImage` se pide con las reglas de las imagenes: `img-src` la puede negar.
 #[test]
 fn svg_filter_images_obey_the_policy() {

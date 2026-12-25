@@ -4,6 +4,7 @@
 use crate::blend::{self, composite_row_steady};
 use crate::convolve::{Convolution, Edge};
 use crate::geom::{Color, IRect, Point, Rect, Transform};
+use crate::lighting::{Light, Lighting};
 use crate::list::{BlendMode, DisplayList, Item};
 use crate::noise::Turbulence;
 use crate::render::{RenderOptions, Renderer};
@@ -127,6 +128,11 @@ pub enum Primitive {
         input: Input,
         convolution: Box<Convolution>,
     },
+    /// Ilumina el relieve que dice el alfa de `input`.
+    Lighting {
+        input: Input,
+        lighting: Box<Lighting>,
+    },
     /// Mueve cada pixel de `input` segun dos canales (0 rojo, 1 verde, 2 azul, 3 alfa) de `map`.
     Displace {
         input: Input,
@@ -187,7 +193,8 @@ impl Primitive {
             | Self::Transfer { input, .. }
             | Self::Morphology { input, .. }
             | Self::Tile { input, .. }
-            | Self::Convolve { input, .. } => vec![*input],
+            | Self::Convolve { input, .. }
+            | Self::Lighting { input, .. } => vec![*input],
             Self::Displace { input, map, .. } => vec![*input, *map],
             Self::Blend { top, bottom, .. } | Self::Composite { top, bottom, .. } | Self::Arithmetic { top, bottom, .. } => vec![*top, *bottom],
             Self::Merge(v) => v.clone(),
@@ -233,6 +240,24 @@ impl Graph {
                     // Sin inversa no se ve nada de todos modos.
                     n.to_user = n.to_user.pre(&t.invert().unwrap_or(Transform::scale(0.0, 0.0)));
                 }
+                Primitive::Lighting { lighting, .. } => {
+                    // Las alturas crecen como las medidas; las direcciones giran con ellas.
+                    let grow = (sx + sy) / 2.0;
+                    let place = |p: [f32; 3]| {
+                        let at = t.apply(Point::new(p[0], p[1]));
+                        [finite(at.x), finite(at.y), finite(p[2] * grow)]
+                    };
+                    lighting.surface_scale = finite(lighting.surface_scale * grow);
+                    match &mut lighting.light {
+                        Light::Distant(d) => {
+                            let flat = turn(d[0], d[1]);
+                            let k = if grow > 0.0 { 1.0 / grow } else { 0.0 };
+                            (d[0], d[1]) = (finite(flat.x * k), finite(flat.y * k));
+                        }
+                        Light::Point(p) => *p = place(*p),
+                        Light::Spot { from, to, .. } => (*from, *to) = (place(*from), place(*to)),
+                    }
+                }
                 Primitive::Displace { by, .. } => {
                     let (x, y) = (turn(by[0], by[1]), turn(by[2], by[3]));
                     *by = [x.x, x.y, y.x, y.y];
@@ -257,6 +282,7 @@ impl Graph {
                 // El canal va de -1/2 a 1/2.
                 Primitive::Displace { by, .. } => far((by[0].abs() + by[2].abs()) / 2.0).max(far((by[1].abs() + by[3].abs()) / 2.0)),
                 Primitive::Convolve { convolution, .. } => f32::from(convolution.order.0.max(convolution.order.1)),
+                Primitive::Lighting { .. } => 1.0,
                 _ => 0.0,
             };
         }
@@ -310,6 +336,7 @@ impl Graph {
         let weight = |s: &Step| match &s.primitive {
             Primitive::Turbulence(n) => 2 * n.octaves.min(crate::noise::MAX_OCTAVES) as usize + 1,
             Primitive::Convolve { convolution, .. } => convolution.kernel.len().max(1),
+            Primitive::Lighting { .. } => 8,
             _ => 1,
         };
         let work = self.steps.iter().map(weight).sum::<usize>();
@@ -376,6 +403,17 @@ impl Graph {
                     (tile(&get(&values, *input, is), at, *from), is)
                 }
                 Primitive::Turbulence(noise) => (noise.pixels(at), linear),
+                Primitive::Lighting { input, lighting } => {
+                    // El color de la luz, en el espacio en que se trabaja.
+                    let mut lighting = lighting.clone();
+                    if linear {
+                        let c = lighting.color;
+                        let t = &CURVES[0];
+                        lighting.color = Color::rgba(t[usize::from(c.r)], t[usize::from(c.g)], t[usize::from(c.b)], c.a);
+                    }
+                    let relief = get(&values, *input, space(*input));
+                    (lighting.apply(&relief, at, step.area), linear)
+                }
                 Primitive::Convolve { input, convolution } => (convolution.apply(&get(&values, *input, linear), at, step.area), linear),
                 Primitive::Displace { input, map, by, channels } => {
                     let data = get(&values, *input, linear);

@@ -18,6 +18,7 @@ pub mod convolve;
 pub mod filter;
 pub mod geom;
 pub mod idle;
+pub mod lighting;
 pub mod list;
 pub mod noise;
 pub mod paint;

@@ -929,6 +929,18 @@
   on(n, 'preserveAlpha', el => make(loaded().SVGAnimatedBoolean, { __proto__: null, el, name: 'preserveAlpha' }));
   region(n);
   numbered(n, 'SVG_EDGEMODE_', ['DUPLICATE', 'WRAP', 'NONE']);
+  const plain = (n, defs) => { for (let i = 0; i < defs.length; i++) value(n, defs[i][0], defs[i][0], defs[i][1], -1); };
+  const lit = (n, more) => {
+    animated(n, 'in1', 'in'); plain(n, more);
+    value(n, 'kernelUnitLengthX', 'kernelUnitLength', 0, 0); value(n, 'kernelUnitLengthY', 'kernelUnitLength', 0, 1);
+    region(n);
+  };
+  lit('SVGFEDiffuseLightingElement', [['surfaceScale', 1], ['diffuseConstant', 1]]);
+  lit('SVGFESpecularLightingElement', [['surfaceScale', 1], ['specularConstant', 1], ['specularExponent', 1]]);
+  plain('SVGFEDistantLightElement', [['azimuth', 0], ['elevation', 0]]);
+  plain('SVGFEPointLightElement', [['x', 0], ['y', 0], ['z', 0]]);
+  plain('SVGFESpotLightElement', [['x', 0], ['y', 0], ['z', 0], ['pointsAtX', 0], ['pointsAtY', 0], ['pointsAtZ', 0], ['specularExponent', 1],
+    ['limitingConeAngle', 0]]);
   n = 'SVGFEDisplacementMapElement';
   animated(n, 'in1', 'in'); animated(n, 'in2', 'in2'); value(n, 'scale', 'scale', 0, -1);
   enumeration(n, 'xChannelSelector', ['', 'R', 'G', 'B', 'A'], 4);

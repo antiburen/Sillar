@@ -1,6 +1,6 @@
 //! `filter`: las funciones de CSS y los `<filter>` que cita, que pasan a ser grafos de rsm-gfx en
-//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (las de luz) el `<filter>`
-//! no se aplica: el elemento se pinta sin el.
+//! las coordenadas del elemento. Con una primitiva que no se conoce el `<filter>` no se aplica: el
+//! elemento se pinta sin el.
 
 use crate::props::{length, parse_color_in, reference_id};
 use crate::{Hidden, Renderer, Resources, State, fit, util};
@@ -9,6 +9,7 @@ use rsm_css::{ComputedStyle, DeclarationBlock, ParseOptions, PropertyValue, Styl
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::convolve::{Convolution, Edge, MAX_KERNEL};
 use rsm_gfx::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
+use rsm_gfx::lighting::{Light, Lighting};
 use rsm_gfx::noise::{MAX_OCTAVES, Turbulence};
 use rsm_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Item, Point, Rect, Transform};
 use rsm_text::TextShaper;
@@ -280,6 +281,10 @@ impl Renderer<'_> {
                     let area = place(region);
                     (self.turbulence(c, area), area)
                 }
+                Some("feDiffuseLighting" | "feSpecularLighting") => {
+                    let area = place(region);
+                    (self.lighting(c, input(c, "in"), by_box.then_some(bbox), st), area)
+                }
                 // Repite la subregion de su entrada por la suya, que de partida es toda la region.
                 Some("feTile") => {
                     let from = input(c, "in");
@@ -392,6 +397,50 @@ impl Renderer<'_> {
             preserve_alpha: text("preserveAlpha") == Some("true"),
         };
         Some(Primitive::Convolve { input, convolution: Box::new(convolution) })
+    }
+
+    /// Un `feDiffuseLighting` o `feSpecularLighting` con la primera luz que lleve; sin ninguna,
+    /// transparente. Con `bbox`, la luz se coloca en proporcion a esa caja.
+    fn lighting(&self, n: NodeId, input: Input, bbox: Option<Rect>, st: &State) -> Primitive {
+        let number = |node: NodeId, name: &str, default: f32| self.doc.attr(node, name).and_then(|v| v.trim().parse().ok()).map(bounded).unwrap_or(default);
+        let point = |node: NodeId, names: [&str; 3]| {
+            let [x, y, z] = names.map(|name| number(node, name, 0.0));
+            match bbox {
+                Some(b) => [b.x + x * b.w, b.y + y * b.h, z * ((b.w * b.w + b.h * b.h) / 2.0).sqrt()],
+                None => [x, y, z],
+            }
+        };
+        let light = self.doc.children(n).find_map(|c| {
+            let e = self.doc.element(c).filter(|e| e.namespace == Namespace::Svg)?;
+            Some(match e.name.as_str().to_string().as_str() {
+                "feDistantLight" => {
+                    let (azimuth, elevation) = (number(c, "azimuth", 0.0).to_radians(), number(c, "elevation", 0.0).to_radians());
+                    Light::Distant([azimuth.cos() * elevation.cos(), azimuth.sin() * elevation.cos(), elevation.sin()])
+                }
+                "fePointLight" => Light::Point(point(c, ["x", "y", "z"])),
+                "feSpotLight" => {
+                    let cone = self.doc.attr(c, "limitingConeAngle").and_then(|v| v.trim().parse().ok()).map(bounded);
+                    Light::Spot {
+                        from: point(c, ["x", "y", "z"]),
+                        to: point(c, ["pointsAtX", "pointsAtY", "pointsAtZ"]),
+                        exponent: number(c, "specularExponent", 1.0).clamp(1.0, 128.0),
+                        cone: cone.map_or(-1.0, |a| a.abs().min(180.0).to_radians().cos()),
+                    }
+                }
+                _ => return None,
+            })
+        });
+        let Some(light) = light else { return Primitive::Flood(Color::TRANSPARENT) };
+        let shiny = self.doc.element(n).is_some_and(|e| e.name == *"feSpecularLighting");
+        let color = self.prop(n, "lighting-color").and_then(|v| parse_color_in(&v, st.color, st.dark)).unwrap_or(Color::WHITE);
+        let lighting = Lighting {
+            light,
+            surface_scale: number(n, "surfaceScale", 1.0),
+            constant: number(n, if shiny { "specularConstant" } else { "diffuseConstant" }, 1.0),
+            specular: shiny.then(|| number(n, "specularExponent", 1.0).clamp(1.0, 128.0)),
+            color,
+        };
+        Primitive::Lighting { input, lighting: Box::new(lighting) }
     }
 
     /// Un `feTurbulence` con la subregion `area`.

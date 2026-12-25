@@ -141,8 +141,15 @@ fn las_primitivas_que_se_pintan_reflejan_sus_atributos() {
             .map(t => tag(add(t)));
         eq(made.join(), 'SVGFEBlendElement,SVGFEColorMatrixElement,SVGFEComponentTransferElement,SVGFECompositeElement,SVGFEDropShadowElement,SVGFEFloodElement,SVGFEGaussianBlurElement,SVGFEMergeElement,SVGFEMergeNodeElement,SVGFEMorphologyElement,SVGFEOffsetElement,SVGFEFuncRElement,SVGFEFuncAElement');
         assert(mk('feFuncG') instanceof SVGComponentTransferFunctionElement);
-        eq(['SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
-        eq(tag(mk('feDiffuseLighting')), 'SVGElement');
+        const d = add('feDiffuseLighting', {}), sp = add('feSpecularLighting', { kernelUnitLength: '2 3' });
+        const dl = mk('feDistantLight'), pl = mk('fePointLight'), sl = mk('feSpotLight');
+        eq([tag(d), tag(sp), tag(dl), tag(pl), tag(sl)].join(),
+            'SVGFEDiffuseLightingElement,SVGFESpecularLightingElement,SVGFEDistantLightElement,SVGFEPointLightElement,SVGFESpotLightElement');
+        eq([d.surfaceScale.baseVal, d.diffuseConstant.baseVal, sp.specularExponent.baseVal, sp.specularConstant.baseVal, sp.kernelUnitLengthY.baseVal,
+            dl.azimuth.baseVal, pl.z.baseVal, sl.limitingConeAngle.baseVal, sl.pointsAtZ.baseVal].join(), '1,1,1,1,3,0,0,0,0');
+        dl.elevation.baseVal = 30; sl.specularExponent.baseVal = 4;
+        eq([dl.getAttribute('elevation'), sl.getAttribute('specularExponent')].join(), '30,4');
+        d.remove(); sp.remove();
         const k = add('feConvolveMatrix', { order: '5 2', kernelMatrix: '1 2 3', targetY: '-1' });
         eq([tag(k), k.orderX.baseVal, k.orderY.animVal, k.targetX.baseVal, k.targetY.baseVal, k.divisor.baseVal, k.bias.baseVal, k.edgeMode.baseVal,
             k.preserveAlpha.baseVal, k.kernelMatrix.baseVal.length, k.kernelUnitLengthX.baseVal].join(), 'SVGFEConvolveMatrixElement,5,2,0,-1,1,0,1,false,3,0');

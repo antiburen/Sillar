@@ -2,7 +2,9 @@
 //! codec y mutaciones aleatorias de display lists.
 #![forbid(unsafe_code)]
 
+use rsm_gfx::convolve::{Convolution, Edge};
 use rsm_gfx::filter::{Drawing, Graph, Input, Porter, Primitive, Step};
+use rsm_gfx::lighting::{Light, Lighting};
 use rsm_gfx::list::{Gradient, ImageId};
 use rsm_gfx::noise::Turbulence;
 use rsm_gfx::*;
@@ -337,6 +339,43 @@ fn hostile_filter_drawings_and_tiles() {
             }
         }
     }
+    // Luces y nucleos con numeros disparatados.
+    let surface = |primitive| {
+        filtered(primitive, |b| {
+            b.rect(Rect::new(4.0, 4.0, 20.0, 20.0), Color::rgba(0, 0, 0, 200));
+        })
+    };
+    for value in [f32::NAN, f32::INFINITY, -f32::INFINITY, f32::MAX, -1.0e30, 1.0e-40, 0.0] {
+        let spot = Light::Spot { from: [value; 3], to: [-value; 3], exponent: value, cone: value };
+        for light in [Light::Distant([value; 3]), Light::Point([value; 3]), spot] {
+            for specular in [None, Some(value)] {
+                let lit = Lighting { surface_scale: value, constant: value, ..lighting(light, specular) };
+                let list = surface(Primitive::Lighting { input: Input::Source, lighting: Box::new(lit) });
+                draw(&list);
+                if let Ok(list) = read(&list) {
+                    draw(&list);
+                }
+            }
+        }
+        for edge in [Edge::Duplicate, Edge::Wrap, Edge::None] {
+            let bad = Convolution { divisor: value, bias: value, kernel: vec![value; 9], ..kernel(3, edge) };
+            let list = surface(Primitive::Convolve { input: Input::Source, convolution: Box::new(bad) });
+            draw(&list);
+            if let Ok(list) = read(&list) {
+                draw(&list);
+            }
+        }
+    }
+    // Un nucleo que no cuadra con sus medidas o pasa del tope no llega a aplicarse.
+    let mismatched = Convolution { order: (u16::MAX, u16::MAX), ..kernel(3, Edge::Wrap) };
+    let outside = Convolution { target: (9, 9), ..kernel(3, Edge::None) };
+    for bad in [mismatched, outside, kernel(17, Edge::Duplicate)] {
+        let list = surface(Primitive::Convolve { input: Input::Source, convolution: Box::new(bad) });
+        draw(&list);
+        if let Ok(list) = read(&list) {
+            draw(&list);
+        }
+    }
     for far in [-1.0e7, -3.0, 0.0, 1.0e-9, 1.0e7] {
         for from in [Rect::new(far, far, 8.0, 8.0), Rect::new(0.0, 0.0, far, far), Rect::new(far, 0.0, far, 8.0)] {
             if let Ok(list) = read(&tile(from)) {
@@ -344,6 +383,16 @@ fn hostile_filter_drawings_and_tiles() {
             }
         }
     }
+}
+
+fn kernel(n: u16, edge: Edge) -> Convolution {
+    let values = (0..n * n).map(|i| f32::from(i % 3)).collect::<Vec<_>>();
+    let divisor = values.iter().sum::<f32>().max(1.0);
+    Convolution { order: (n, n), kernel: values, divisor, bias: 0.0, target: (n / 2, n / 2), edge, preserve_alpha: false }
+}
+
+fn lighting(light: Light, specular: Option<f32>) -> Lighting {
+    Lighting { light, surface_scale: 4.0, constant: 1.0, specular, color: Color::rgb(255, 200, 100) }
 }
 
 /// Un grafo de filtro con todas las primitivas.
@@ -364,7 +413,10 @@ fn every_primitive() -> Arc<Graph> {
         Primitive::Drawing(Drawing { list: Arc::new(small_drawing()), transform: Transform::IDENTITY, private: false }),
         Primitive::Turbulence(Turbulence { frequency: (0.1, 0.1), octaves: 2, seed: 3, fractal: true, stitch: None, to_user: Transform::IDENTITY }),
         Primitive::Displace { input: R(10), map: R(12), by: [6.0, 0.0, 0.0, 6.0], channels: (0, 1) },
-        Primitive::Merge(vec![R(3), R(9), R(11), R(13), Source]),
+        Primitive::Convolve { input: R(13), convolution: Box::new(kernel(3, Edge::Duplicate)) },
+        Primitive::Lighting { input: SourceAlpha, lighting: Box::new(lighting(Light::Point([20.0, 20.0, 15.0]), Some(4.0))) },
+        Primitive::Lighting { input: R(0), lighting: Box::new(lighting(Light::Distant([0.5, 0.5, 0.7]), None)) },
+        Primitive::Merge(vec![R(3), R(9), R(11), R(13), R(14), R(15), R(16), Source]),
     ];
     let region = Rect::new(2.0, 2.0, 58.0, 56.0);
     let steps = primitives.into_iter().enumerate().map(|(i, primitive)| Step { primitive, area: region, linear: i % 2 == 0 }).collect();
