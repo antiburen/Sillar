@@ -58,6 +58,8 @@ pub struct Forms {
     pub popover_removed: fn(&Cx, &mut Runtime) -> Res<()>,
     pub popover_attribute: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
     pub hide_for_fullscreen: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+    /// El `change` de un campo de texto que el usuario deja cambiado.
+    pub commit_value: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
 }
 
 impl Forms {
@@ -87,6 +89,7 @@ impl Forms {
         popover_removed: |_, _| Ok(()),
         popover_attribute: |_, _, _| Ok(()),
         hide_for_fullscreen: |_, _, _| Ok(()),
+        commit_value: |_, _, _| Ok(()),
     };
 }
 

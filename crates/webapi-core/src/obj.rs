@@ -137,6 +137,8 @@ pub struct NodeExtra {
     pub bad_input: bool,
     /// Un script fijo el valor y el integrador aun no lo ha leido.
     pub value_set: bool,
+    /// Lo que un campo de texto tenia antes de que el usuario lo cambiara desde su ultimo `change`.
+    pub before_edit: Option<String>,
     pub sel_start: u32,
     pub sel_end: u32,
     pub sel_backward: bool,

@@ -1631,6 +1631,9 @@ impl Doc {
                     return;
                 }
                 (Some(Kind::Check | Kind::Radio | Kind::Text | Kind::Password | Kind::Moment(_)), Key::Enter) => {
+                    // El `change` de lo escrito va delante del envio implicito.
+                    self.js(move |w| w.commit_value(n));
+                    let doc = self.dom.doc();
                     if let Some(f) = forms::owner(doc, n) {
                         let (button, go) = self.view.shared.forms.borrow().default_button(doc, f);
                         if go {

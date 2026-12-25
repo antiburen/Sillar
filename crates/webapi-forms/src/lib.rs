@@ -54,6 +54,7 @@ pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
     popover_removed: popover::removed,
     popover_attribute: popover::attribute_changed,
     hide_for_fullscreen: popover::hide_for_fullscreen,
+    commit_value,
 };
 
 fn is_submittable(d: &Document, n: NodeId) -> bool {
@@ -1640,9 +1641,33 @@ pub fn restore_state(cx: &Cx, rt: &mut Runtime, n: NodeId, value: Option<&str>, 
 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn set_value_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
+    // Antes del primer cambio desde el ultimo `change`, lo que habia. Lo que un script ponga
+    // despues no lo mueve (como Chrome).
+    let first = commits(&cx.doc(), n) && cx.s.borrow().node_extra.get(&n).is_none_or(|x| x.before_edit.is_none());
+    if first {
+        let before = control_value(cx, &cx.doc(), n);
+        cx.s.borrow_mut().node_extra.entry(n).or_default().before_edit = Some(before);
+    }
     set_value(cx, rt, n, v)?;
     if let Some(x) = cx.s.borrow_mut().node_extra.get_mut(&n) {
         x.value_set = false;
+    }
+    Ok(())
+}
+
+/// Un campo cuyo `change` llega al confirmar lo escrito, no con cada cambio.
+fn commits(d: &Document, n: NodeId) -> bool {
+    html_is(d, n, "textarea")
+        || (html_is(d, n, "input") && matches!(input_type(d, n).as_str(), "text" | "search" | "url" | "tel" | "email" | "password" | "number"))
+}
+
+/// El usuario confirma lo escrito en `n` (deja el campo, pulsa Intro o lo rellena): `change` si
+/// no es lo que habia antes de cambiarlo.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn commit_value(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
+    let before = cx.s.borrow_mut().node_extra.get_mut(&n).and_then(|x| x.before_edit.take());
+    if before.is_some_and(|before| commits(&cx.doc(), n) && control_value(cx, &cx.doc(), n) != before) {
+        events::fire(cx, rt, Tgt::Node(n), "change", true, false, true)?;
     }
     Ok(())
 }

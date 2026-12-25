@@ -1772,6 +1772,13 @@ impl Window {
             let _ = rsm_webapi_forms::set_value_from_user(cx, rt, node, &v);
         });
     }
+    /// El usuario confirma lo escrito en un campo de texto con Intro, o se rellena solo: da su
+    /// `change` si cambio. Al perder el foco ya lo da el propio foco.
+    pub fn commit_value(&mut self, node: NodeId) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_forms::commit_value(cx, rt, node);
+        });
+    }
     /// El usuario dejo (o no) a medias un campo de fecha u hora.
     pub fn set_bad_input(&mut self, node: NodeId, bad: bool) {
         self.run(move |cx, rt| rsm_webapi_forms::set_bad_input(cx, rt, node, bad));

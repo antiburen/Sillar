@@ -48,6 +48,8 @@ pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) 
     cx.page.borrow_mut().focused = new;
     cx.with_host(|h, d| h.focus_changed(d, new));
     if let Some(o) = old.filter(|&o| cx.doc().is_connected(o)) {
+        // Como Chrome, el `change` de lo escrito va delante.
+        (crate::areas::areas().forms.commit_value)(cx, rt, o)?;
         fire_focus(cx, rt, o, "blur", false, new, trusted)?;
         fire_focus(cx, rt, o, "focusout", true, new, trusted)?;
     }

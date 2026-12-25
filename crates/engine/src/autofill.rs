@@ -385,7 +385,8 @@ impl Doc {
                 self.view.shared.forms.borrow_mut().edited(doc, *n);
                 self.view.control_changed(doc, *n);
                 self.dispatch(*n, crate::hooks::DomEvent::Simple("input"));
-                self.dispatch(*n, crate::hooks::DomEvent::Simple("change"));
+                let n = *n;
+                self.js(move |w| w.commit_value(n));
             }
             filled += 1;
         }
