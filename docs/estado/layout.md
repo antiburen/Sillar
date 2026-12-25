@@ -35,6 +35,8 @@ Se quedan en horizontal, con todo su contenido, como sin `writing-mode` (lo deci
 - Si dentro hay un contenedor con desplazamiento (`overflow` distinto de `visible` y `clip`), una tabla con
   `border-collapse: collapse`, multicolumna o `::first-letter`.
 - Donde cambia el eje, una subrejilla (o algo dentro de ella) y una rejilla con `repeat(auto-fill)` o `auto-fit`.
+- A partir del octavo cambio de eje anidado (`MAX_AXIS_CHANGES`), lo de más adentro sigue en el eje de su
+  contenedor: cada cambio copia todo lo que lleva dentro.
 - En una tabla con bordes colapsados, una celda con un modo de escritura distinto va como la tabla (filas y
   columnas no tienen uno propio).
 

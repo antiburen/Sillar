@@ -312,3 +312,33 @@ fn odd_trees() {
     let stale: Vec<NodeId> = vec![e];
     assert!(l.bounding_client_rect(stale[0]).is_none());
 }
+
+/// Cuarenta raices ortogonales anidadas, cada una en el otro eje que la anterior: cada nivel se
+/// coloca un numero de veces que crece como mucho con la profundidad, no se dobla en cada uno, y
+/// pasados unos cuantos cambios de eje ya no se gira.
+#[test]
+fn nested_orthogonal_roots_are_not_exponential() {
+    const DEPTH: usize = 40;
+    for style in ["", "display:flex", "display:flex;flex-direction:column", "display:grid", "display:table", "width:50%", "height:50%"] {
+        let mut body = String::new();
+        for i in 0..DEPTH {
+            let mode = if i % 2 == 0 { "vertical-rl" } else { "horizontal-tb" };
+            body.push_str(&format!("<div id=l{i} style='writing-mode:{mode};{style}'>ab "));
+        }
+        body.push_str(&"</div>".repeat(DEPTH));
+        let doc = dom(&format!("<html><head></head><body>{body}<div style='height:900px'></div></body></html>"));
+        let (mut layout, device) = new_layout();
+        let mut styles = engine_for(&doc, device);
+        styles.restyle(&doc, &NoState);
+        let stats = layout.update(&doc, &styles, StyleChange::Unknown);
+        assert!(stats.laid_out <= 20 * DEPTH, "{style}: {stats:?}");
+        let rect = |i: usize| layout.bounding_client_rect(doc.element_by_id(&format!("l{i}")).unwrap()).unwrap();
+        // El de dentro tiene caja: no se quedo sin colocar.
+        rect(DEPTH - 1);
+        if style.is_empty() {
+            // Arriba se gira (el hijo va a la izquierda, a la misma altura); abajo del todo, ya no.
+            assert_eq!(rect(3).y, rect(2).y);
+            assert!(rect(DEPTH - 1).y > rect(DEPTH - 2).y, "{:?} {:?}", rect(DEPTH - 2), rect(DEPTH - 1));
+        }
+    }
+}

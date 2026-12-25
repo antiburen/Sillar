@@ -8,6 +8,9 @@ pub const MAX_BOX_DEPTH: u32 = 150;
 /// con una medida que ya tenga, aunque fuera con otro alto. Solo lo alcanzan muchas cajas con
 /// `overflow: auto` y altos porcentuales anidadas.
 pub const LAYOUT_BUDGET: usize = 20_000;
+/// Cambios de eje de escritura anidados que se giran. Cada uno vuelve a copiar todo lo que lleva
+/// dentro; los de mas adentro siguen en el eje de su contenedor.
+pub const MAX_AXIS_CHANGES: u8 = 8;
 /// Pistas maximas de una rejilla en cada eje.
 pub const MAX_GRID_TRACKS: usize = 10_000;
 /// Columnas maximas de una tabla.

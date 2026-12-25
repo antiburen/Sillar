@@ -9,6 +9,7 @@ use crate::classify::is_scroller;
 use crate::engine::{Engine, margins};
 use crate::fragment::{Constraint, Edge, Extra, Frag, Lines, Link, Oof, frag_flag};
 use crate::geom::{Rect, Sides};
+use crate::limits::MAX_AXIS_CHANGES;
 use crate::tree::{Kind, NONE, Part, Tree, flag::*};
 use rsm_css::ComputedStyle;
 use rsm_css::values::*;
@@ -90,6 +91,8 @@ struct Axes {
     fixed: bool,
     /// Dentro de un subarbol que se queda entero en un eje.
     barred: Option<bool>,
+    /// Cuantas veces ha cambiado el eje hasta aqui.
+    changes: u8,
 }
 
 impl Tree {
@@ -112,7 +115,7 @@ impl Tree {
         }
         // El de `html` o `body` es el del documento entero, que aun no se gira.
         let barred = [Some(self.root), self.body].into_iter().flatten().any(|b| self.paint_style(b).text.writing_mode.is_vertical());
-        let mut stack = vec![(self.root, Axes { flow: false, abs: false, fixed: false, barred: barred.then_some(false) })];
+        let mut stack = vec![(self.root, Axes { flow: false, abs: false, fixed: false, barred: barred.then_some(false), changes: 0 })];
         let mut kids = Vec::new();
         let mut changed = Vec::new();
         let mut any = false;
@@ -136,7 +139,7 @@ impl Tree {
                 // Con bordes colapsados una celda va como su tabla, con todo lo que tiene.
                 axes.barred = Some(outer);
                 outer
-            } else if !boundary || own == outer {
+            } else if !boundary || own == outer || axes.changes >= MAX_AXIS_CHANGES {
                 outer
             } else if own && self.unsupported(doc, b).is_some() {
                 axes.barred = Some(false);
@@ -148,7 +151,13 @@ impl Tree {
                 changed.push(b);
             }
             let x = self.b(b);
-            let below = Axes { flow: inner, abs: if x.is(CB_ABS) { inner } else { axes.abs }, fixed: if x.is(CB_FIXED) { inner } else { axes.fixed }, ..axes };
+            let below = Axes {
+                flow: inner,
+                abs: if x.is(CB_ABS) { inner } else { axes.abs },
+                fixed: if x.is(CB_FIXED) { inner } else { axes.fixed },
+                changes: axes.changes.saturating_add(u8::from(inner != outer)),
+                ..axes
+            };
             kids.clear();
             self.descendants_of(b, &mut kids);
             stack.extend(kids.iter().map(|&c| (c, below)));
