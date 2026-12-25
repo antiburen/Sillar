@@ -641,7 +641,8 @@ pub(crate) fn set_is_value(cx: &Cx, el: NodeId, is: &str) {
 // ---- constructor de los elementos HTML ----
 
 /// "HTML element constructor" de `HTMLElement` y sus subclases.
-pub(crate) fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     // Las de elementos dicen de quien es el constructor, al reves que las demas interfaces.
     const ILLEGAL: &str = "Failed to construct 'HTMLElement': Illegal constructor";
     let Some(nt) = call.new_target else { return Err(cx.type_error(rt, "Illegal constructor")) };

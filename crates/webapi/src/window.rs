@@ -2318,6 +2318,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     fullscreen_run_events: rsm_webapi_fullscreen::run_events,
     fullscreen_shadow_element: rsm_webapi_fullscreen::shadow_element,
     traversal_register: rsm_webapi_dom::traversal::register,
+    elements_register: rsm_webapi_dom::elements::register,
     range_register: rsm_webapi_dom::range::register,
     observers_register: |cx, rt, reg| {
         rsm_webapi_dom::observers::register(cx, rt, reg)?;

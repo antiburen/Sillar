@@ -396,7 +396,8 @@ fn offset(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
         }
     }
 }
-pub(crate) fn offset_mixin(c: Cls) -> Cls {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn offset_mixin(c: Cls) -> Cls {
     c.getter("offsetParent", offset(0))
         .getter("offsetTop", offset(1))
         .getter("offsetLeft", offset(2))

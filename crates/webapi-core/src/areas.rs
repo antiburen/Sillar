@@ -17,6 +17,9 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
+/// Como [`Register`], y devuelve la clase de cada etiqueta.
+pub(crate) type ElementsRegister = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<std::collections::HashMap<&'static str, rsm_js::ClassId>>;
+
 /// Registro de clases de un area, en el punto del registro general donde estaba.
 pub(crate) type Register = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<()>;
 
@@ -130,6 +133,8 @@ impl PointerLock {
 pub struct Areas {
     pub forms: Forms,
     pub pointer_lock: PointerLock,
+    /// `HTMLElement` y sus subclases, las de SVG y MathML. Devuelve etiqueta -> clase.
+    pub elements_register: ElementsRegister,
     pub media_register: Register,
     pub mse_register: Register,
     /// `Blob`, `File`, `FileReader`, `URL`, `FormData`, `TextDecoder` y `Storage`.
@@ -417,6 +422,7 @@ pub fn areas() -> &'static Areas {
 static SIN_AREAS: Areas = Areas {
     forms: Forms::NONE,
     pointer_lock: PointerLock::NONE,
+    elements_register: |_, _, _| Ok(Default::default()),
     media_register: |_, _, _| Ok(()),
     mse_register: |_, _, _| Ok(()),
     data_register: |_, _, _| Ok(()),

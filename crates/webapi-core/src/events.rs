@@ -1431,7 +1431,7 @@ fn invoke_listeners(cx: &Cx, rt: &mut Runtime, t: Tgt, tv: Value, ev: Value, d: 
 // ---- manejadores on* ----
 
 /// Manejadores globales (de `GlobalEventHandlers`) que exponen elementos, documento y ventana.
-pub(crate) const GLOBAL_HANDLERS: &[&str] = &[
+pub const GLOBAL_HANDLERS: &[&str] = &[
     "abort",
     "auxclick",
     "beforeinput",
@@ -1584,7 +1584,7 @@ fn legacy_type(ty: &str) -> Option<&'static str> {
     }
 }
 /// Manejadores de ventana (`WindowEventHandlers`), reflejados tambien en `<body>`.
-pub(crate) const WINDOW_HANDLERS: &[&str] = &[
+pub const WINDOW_HANDLERS: &[&str] = &[
     "afterprint",
     "beforeprint",
     "beforeunload",
@@ -1607,7 +1607,7 @@ pub(crate) const WINDOW_HANDLERS: &[&str] = &[
     "pageswap",
 ];
 /// Manejadores de `<body>` que en realidad son de la ventana.
-pub(crate) const BODY_FORWARDED: &[&str] = &["blur", "error", "focus", "load", "resize", "scroll"];
+pub const BODY_FORWARDED: &[&str] = &["blur", "error", "focus", "load", "resize", "scroll"];
 
 fn handler_store(cx: &Cx, rt: &mut Runtime, tv: Value) -> Res<Value> {
     cx.slot_obj(rt, tv, slot::HANDLERS)

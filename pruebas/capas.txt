@@ -122,7 +122,7 @@ crate rsm-webapi-capture 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-codecs 5 rsm-codecs rsm-opus rsm-image rsm-js rsm-webapi-core
 crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-opus rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-svg 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-dom 5 rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-webapi-host
+crate rsm-webapi-dom 5 rsm-url rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-frames 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fsaccess 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fullscreen 5 rsm-dom rsm-js rsm-webapi-core

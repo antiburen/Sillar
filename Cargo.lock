@@ -866,6 +866,7 @@ dependencies = [
  "rsm-html",
  "rsm-js",
  "rsm-js-base",
+ "rsm-url",
  "rsm-webapi-core",
  "rsm-webapi-host",
 ]

@@ -562,7 +562,8 @@ fn dataset_el(cx: &Cx, data: u64) -> Option<NodeId> {
         _ => None,
     }
 }
-pub(crate) fn dataset_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn dataset_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
     if let Some(v) = cx.kept(rt, call.this, Kept::Dataset)? {
         return Ok(v);

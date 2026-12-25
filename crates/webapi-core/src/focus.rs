@@ -164,7 +164,8 @@ pub fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
     Ok(Some(target))
 }
 
-pub(crate) fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let prevent = dict_bool(cx, rt, call.arg(0), "preventScroll", false)?;
     let visible = dict_get(cx, rt, call.arg(0), "focusVisible")?;
@@ -181,7 +182,8 @@ pub(crate) fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRe
     let _ = forms::is_listed;
     UNDEF
 }
-pub(crate) fn blur_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn blur_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let focused = cx.page.borrow().focused;
     // En un anfitrion que delega, tambien suelta lo que tiene el foco dentro de su sombra.

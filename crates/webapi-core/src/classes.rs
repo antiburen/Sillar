@@ -183,7 +183,7 @@ pub(crate) fn register_all(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Classes> {
     crate::attrs::register(cx, rt, &mut reg)?;
     crate::element::register(cx, rt, &mut reg)?;
     (crate::areas::areas().forms.register)(cx, rt, &mut reg)?;
-    let tags = crate::elements::register(cx, rt, &mut reg)?;
+    let tags = (crate::areas::areas().elements_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().media_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().mse_register)(cx, rt, &mut reg)?;
     crate::document::register(cx, rt, &mut reg)?;

@@ -88,7 +88,8 @@ pub(crate) fn arg_text<'b>(cx: &Cx, rt: &mut Runtime, v: Value, buf: &'b mut [u8
 }
 
 /// Primer atributo con ese nombre cualificado: (espacio, prefijo, local, valor).
-pub(crate) fn find_attr<'d>(d: &'d Document, n: NodeId, qname: &str) -> Option<&'d rsm_dom::Attribute> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn find_attr<'d>(d: &'d Document, n: NodeId, qname: &str) -> Option<&'d rsm_dom::Attribute> {
     let e = d.element(n)?;
     e.attributes.iter().find(|a| match a.prefix {
         Some(p) => {

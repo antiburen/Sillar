@@ -115,7 +115,9 @@ stay in the core (`net.rs`); the core and `rsm-webapi-cache` call it through the
 to `rsm-pool`, both out of `rsm-engine`.
 
 **Later (done, move only):** the script API of `Range`, `StaticRange` and `Selection` went to `rsm-webapi-dom`; the
-live ranges, their updates on every mutation and the selection points stay in the core (`range.rs`).
+live ranges, their updates on every mutation and the selection points stay in the core (`range.rs`). The `HTML*Element`,
+`SVGElement` and `MathMLElement` classes, their reflected attribute tables, links and tables followed; attribute
+reflection itself, focus, editing and element text stay in the core (`elements.rs`).
 
 **Second round (planned, not executed):** with the same hooks pattern, move out of `rsm-webapi-core`
 `net` + `websocket` + `eventsource.js` (about 2 400), `canvas.rs` (done: the 2D context and its

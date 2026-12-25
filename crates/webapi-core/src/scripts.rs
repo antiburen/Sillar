@@ -1022,7 +1022,8 @@ pub(crate) fn current_script(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
     cx.wrap_opt(rt, c)
 }
 
-pub(crate) fn script_mixin(c: Cls) -> Cls {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn script_mixin(c: Cls) -> Cls {
     c.accessor(
         "async",
         |cx, rt, call| {

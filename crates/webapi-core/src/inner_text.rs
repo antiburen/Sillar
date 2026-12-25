@@ -110,7 +110,8 @@ fn style_of(cx: &Cx, n: NodeId) -> Option<Rc<ComputedStyle>> {
 
 /// `innerText` de `n`. Sin motor de estilos (un anfitrion que no los da) queda la aproximacion
 /// por etiquetas.
-pub(crate) fn inner_text(cx: &Cx, n: NodeId) -> String {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn inner_text(cx: &Cx, n: NodeId) -> String {
     let root = cx.doc().document_element();
     if root.is_none_or(|r| style_of(cx, r).is_none()) {
         return approximate_text(&cx.doc(), n);
