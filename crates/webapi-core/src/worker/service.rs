@@ -82,6 +82,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
         credentials: start.credentials.to_string(),
         languages: page.languages.clone(),
         time_origin: page.time_origin + now,
+        started: std::time::Instant::now(),
         cross_origin_isolated: false,
         data_blocked: page.data_blocked,
         time_zone: cx.wk.time_zone.borrow().clone(),

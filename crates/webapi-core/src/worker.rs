@@ -1509,6 +1509,9 @@ pub struct Init {
     pub credentials: String,
     pub languages: Vec<String>,
     pub time_origin: f64,
+    /// El instante de `time_origin`: el reloj del worker cuenta desde que lo crean, no desde que su
+    /// hilo arranca, o `timeOrigin + performance.now()` se quedaria atras de `Date.now()`.
+    pub started: Instant,
     /// El de quien lo crea (un worker dedicado esta en su mismo grupo).
     pub cross_origin_isolated: bool,
     /// El de quien lo crea: el sitio tiene bloqueados sus datos.
@@ -1638,6 +1641,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         credentials,
         languages: page.languages.clone(),
         time_origin: page.time_origin,
+        started: Instant::now(),
         // Un worker `data:` (origen opaco) nunca esta aislado (HTML, "run a worker").
         cross_origin_isolated: page.cross_origin_isolated && url.scheme() != "data",
         data_blocked: page.data_blocked,
@@ -1663,7 +1667,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     };
     drop(page);
     let now = cx.host().now();
-    let init = Init { time_origin: init.time_origin + now, ..init };
+    let init = Init { time_origin: init.time_origin + now, started: Instant::now(), ..init };
     p.budget.live.fetch_add(1, Ordering::SeqCst);
     let budget = p.budget.clone();
     let spawned = std::thread::Builder::new().name("rsm-worker".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));

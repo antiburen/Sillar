@@ -46,7 +46,7 @@ pub(crate) fn thread_main(init: Init) {
     if child.closing() {
         return;
     }
-    let host = WorkerHost { child: child.clone(), start: Instant::now() };
+    let host = WorkerHost { child: child.clone(), start: init.started };
     let options = crate::WindowOptions {
         url: init.url.clone(),
         referrer: String::new(),

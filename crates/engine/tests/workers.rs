@@ -27,6 +27,32 @@ fn worker_con_red_del_motor() {
     assert!(t.urls().contains(&"https://example.test/dir/n.txt"), "{:?}", t.urls());
 }
 
+/// `timeOrigin + performance.now()` de un worker da la fecha: su reloj cuenta desde que lo crean,
+/// tarde lo que tarde su hilo en arrancar.
+#[test]
+fn the_clock_of_a_worker_agrees_with_the_date() {
+    let mut t = Test::scripted();
+    t.system_clock();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as f64;
+    t.script.as_mut().unwrap().time_origin_ms = now;
+    let script = t.script.clone();
+    t.page.load_document(&mut t.host, &common::head("https://example.test/", "text/html"), script);
+    // La fecha se lee entre dos lecturas del reloj: tarde lo que tarde la maquina, cae entre ellas.
+    let html = "<!DOCTYPE html><script>const read = 'const c = () => performance.timeOrigin + performance.now(), a = c(), d = Date.now(), b = c();\
+        postMessage(a - 3 <= d && d <= b + 3 ? \\'si\\' : [d - a, d - b].join())';\
+        new Worker(URL.createObjectURL(new Blob([read]))).onmessage = e => { document.title = e.data; };</script>";
+    t.page.document_data(&mut t.host, html.as_bytes());
+    t.page.document_end(&mut t.host, false);
+    let end = Instant::now() + Duration::from_secs(20);
+    while t.host.titles.is_empty() {
+        assert!(Instant::now() < end, "consola {:?}", t.host.console);
+        t.serve();
+        t.tick(2);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(t.host.titles.last().map(String::as_str), Some("si"));
+}
+
 #[test]
 fn worker_colgado_se_termina() {
     let mut t = Test::scripted();
