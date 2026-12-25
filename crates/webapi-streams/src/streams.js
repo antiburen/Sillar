@@ -132,7 +132,7 @@
   Object.setPrototypeOf(Queue.prototype, null);
   const enqueueWithSize = (queue, value, size) => {
     if (typeof size !== 'number' || !(size >= 0) || size === Infinity) throw new RE('The return value of a queuing strategy\'s size function must be a finite, non-NaN, non-negative number');
-    queue.push({ value, size });
+    queue.push({ __proto__: null, value, size });
     queue.total += size;
   };
   const dequeueValue = queue => {
@@ -142,10 +142,24 @@
   };
 
   // ---- Marcas ----
-  const RS = new WeakMap(), DR = new WeakMap(), BR = new WeakMap(), DC = new WeakMap(), BC = new WeakMap(), RQ = new WeakMap();
-  const WS = new WeakMap(), WW = new WeakMap(), WC = new WeakMap(), TS = new WeakMap(), TC = new WeakMap(), IT = new WeakMap();
+  const MARKS = list();
+  const marks = () => {
+    const m = new WeakMap();
+    define(m, 'index', { __proto__: null, value: MARKS.length });
+    return (MARKS[MARKS.length] = m);
+  };
+  const RS = marks(), DR = marks(), BR = marks(), DC = marks(), BC = marks(), RQ = marks();
+  const WS = marks(), WW = marks(), WC = marks(), TS = marks(), TC = marks(), IT = marks();
+  // Lo que hizo otro documento del mismo origen esta en las suyas, que van en el mismo orden.
+  const find = (map, o) => {
+    let s = map.get(o);
+    if (s !== undefined || !isObject(o)) return s;
+    const others = native.peers();
+    for (let i = 0; s === undefined && i < others.length; i++) s = others[i].mark(map.index, o);
+    return s;
+  };
   const slots = (map, o) => {
-    const s = map.get(o);
+    const s = find(map, o);
     if (s === undefined) throw new TE('Illegal invocation');
     return s;
   };
@@ -938,7 +952,7 @@
     next: {
       __proto__: null,
       value: { next() {
-        const it = IT.get(this);
+        const it = find(IT, this);
         if (it === undefined) return rejected(new TE('Illegal invocation'));
         const step = () => iteratorNext(it);
         it.ongoing = it.ongoing ? upon(it.ongoing, step, step) : step();
@@ -949,7 +963,7 @@
     return: {
       __proto__: null,
       value: { return(value) {
-        const it = IT.get(this);
+        const it = find(IT, this);
         if (it === undefined) return rejected(new TE('Illegal invocation'));
         const step = () => iteratorReturn(it, value);
         it.ongoing = it.ongoing ? upon(it.ongoing, step, step) : step();
@@ -1017,9 +1031,9 @@
       const s = slots(RS, this);
       if (!isObject(transform)) throw new TE('Failed to execute \'pipeThrough\' on \'ReadableStream\': The transform is not an object');
       const readable = transform.readable;
-      if (!RS.has(readable)) throw new TE('Failed to execute \'pipeThrough\' on \'ReadableStream\': readable is not a ReadableStream');
+      if (find(RS, readable) === undefined) throw new TE('Failed to execute \'pipeThrough\' on \'ReadableStream\': readable is not a ReadableStream');
       const writable = transform.writable;
-      const dest = WS.get(writable);
+      const dest = find(WS, writable);
       if (dest === undefined) throw new TE('Failed to execute \'pipeThrough\' on \'ReadableStream\': writable is not a WritableStream');
       const o = pipeOptions(options);
       if (isLocked(s)) throw new TE('Failed to execute \'pipeThrough\' on \'ReadableStream\': Cannot pipe a locked stream');
@@ -1030,7 +1044,7 @@
     pipeTo(destination, options = undefined) {
       return promised(() => {
         const s = slots(RS, this);
-        const dest = WS.get(destination);
+        const dest = find(WS, destination);
         if (dest === undefined) return rejected(new TE('Failed to execute \'pipeTo\' on \'ReadableStream\': parameter 1 is not of type \'WritableStream\'.'));
         const o = pipeOptions(options);
         if (isLocked(s)) return rejected(new TE('Failed to execute \'pipeTo\' on \'ReadableStream\': Cannot pipe a locked stream'));
@@ -1051,11 +1065,11 @@
   const releasedError = () => new TE('This readable stream reader has been released and cannot be used to read');
   class ReadableStreamDefaultReader {
     constructor(stream) {
-      const s = RS.get(stream);
+      const s = find(RS, stream);
       if (s === undefined) throw new TE('Failed to construct \'ReadableStreamDefaultReader\': parameter 1 is not of type \'ReadableStream\'.');
       acquireDefault(s, this, 'Failed to construct \'ReadableStreamDefaultReader\': ');
     }
-    get closed() { const r = DR.get(this); return r === undefined ? rejected(new TE('Illegal invocation')) : r.closed.promise; }
+    get closed() { const r = find(DR, this); return r === undefined ? rejected(new TE('Illegal invocation')) : r.closed.promise; }
     cancel(reason = undefined) {
       return promised(() => {
         const r = slots(DR, this);
@@ -1082,11 +1096,11 @@
   }
   class ReadableStreamBYOBReader {
     constructor(stream) {
-      const s = RS.get(stream);
+      const s = find(RS, stream);
       if (s === undefined) throw new TE('Failed to construct \'ReadableStreamBYOBReader\': parameter 1 is not of type \'ReadableStream\'.');
       acquireByob(s, this, 'Failed to construct \'ReadableStreamBYOBReader\': ');
     }
-    get closed() { const r = BR.get(this); return r === undefined ? rejected(new TE('Illegal invocation')) : r.closed.promise; }
+    get closed() { const r = find(BR, this); return r === undefined ? rejected(new TE('Illegal invocation')) : r.closed.promise; }
     cancel(reason = undefined) {
       return promised(() => {
         const r = slots(BR, this);
@@ -1175,7 +1189,6 @@
   }
 
   // ======== WritableStream ========
-  const CLOSE = Symbol('close');
   const newWritable = () => ({
     obj: null, state: 'writable', error: undefined, writer: undefined, controller: null, writes: new Queue(),
     inFlightWrite: undefined, closeRequest: undefined, inFlightClose: undefined, abort: undefined, backpressure: false,
@@ -1200,7 +1213,7 @@
     const d = deferred();
     s.closeRequest = d;
     if (s.writer !== undefined && s.backpressure && s.state === 'writable') s.writer.ready.resolve(undefined);
-    s.controller.queue.push({ value: CLOSE, size: 0 });
+    s.controller.queue.push({ __proto__: null, value: undefined, size: 0, close: true });
     advance(s.controller);
     return d.promise;
   };
@@ -1256,8 +1269,8 @@
     if (!c.started || s.inFlightWrite !== undefined) return;
     if (s.state === 'erroring') { finishErroring(s); return; }
     if (c.queue.length === 0) return;
-    const { value } = c.queue.peek();
-    if (value === CLOSE) {
+    const { value, close } = c.queue.peek();
+    if (close === true) {
       s.inFlightClose = s.closeRequest;
       s.closeRequest = undefined;
       dequeueValue(c.queue);
@@ -1450,18 +1463,18 @@
   const gone = what => rejected(new TE(`Failed to execute '${what}' on 'WritableStreamDefaultWriter': This writer has been released`));
   class WritableStreamDefaultWriter {
     constructor(stream) {
-      const s = WS.get(stream);
+      const s = find(WS, stream);
       if (s === undefined) throw new TE('Failed to construct \'WritableStreamDefaultWriter\': parameter 1 is not of type \'WritableStream\'.');
       acquireWriter(s, this);
     }
-    get closed() { const w = WW.get(this); return w === undefined ? rejected(new TE('Illegal invocation')) : w.closed.promise; }
+    get closed() { const w = find(WW, this); return w === undefined ? rejected(new TE('Illegal invocation')) : w.closed.promise; }
     get desiredSize() {
       const w = slots(WW, this);
       if (w.stream === undefined) throw new TE('This writer has been released');
       const s = w.stream;
       return s.state === 'errored' || s.state === 'erroring' ? null : s.state === 'closed' ? 0 : s.controller.desiredSize();
     }
-    get ready() { const w = WW.get(this); return w === undefined ? rejected(new TE('Illegal invocation')) : w.ready.promise; }
+    get ready() { const w = find(WW, this); return w === undefined ? rejected(new TE('Illegal invocation')) : w.ready.promise; }
     abort(reason = undefined) {
       return promised(() => {
         const w = slots(WW, this);
@@ -1852,17 +1865,17 @@
   const transfers = {
     // 0 si no es un flujo; -1 si esta bloqueado.
     kind: v => {
-      const r = RS.get(v), w = WS.get(v), t = TS.get(v);
+      const r = find(RS, v), w = find(WS, v), t = find(TS, v);
       if (r !== undefined) return isLocked(r) ? -1 : 1;
       if (w !== undefined) return w.writer !== undefined ? -1 : 2;
       if (t !== undefined) return isLocked(t.readable) || t.writable.writer !== undefined ? -1 : 3;
       return 0;
     },
     export: v => {
-      const r = RS.get(v), w = WS.get(v);
+      const r = find(RS, v), w = find(WS, v);
       if (r !== undefined) return [1, exportReadable(r)];
       if (w !== undefined) return [2, exportWritable(w)];
-      const t = TS.get(v);
+      const t = find(TS, v);
       return [3, exportReadable(t.readable), exportWritable(t.writable)];
     },
     import: (kind, ports) => {
@@ -1909,6 +1922,7 @@
   };
   const bodyReaders = { __proto__: null, text: resText, arrayBuffer: resArrayBuffer, json: resJson, blob: resBlob, bytes: resBytes, formData: resFormData };
   return {
+    mark: (index, o) => MARKS[index].get(o),
     classes,
     streamTransfer: transfers,
     // Un flujo de bytes que alimenta el anfitrion.

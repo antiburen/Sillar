@@ -303,6 +303,51 @@ fn the_module_loads_on_first_use() {
     assert_eq!(js(&mut w, "log.join('|')"), "text:abctrue|native:1btrue|stream:6false0|kept:mine");
 }
 
+/// Un flujo, un lector o un escritor de otro documento del mismo origen (un marco en blanco) sirven
+/// como los propios, en las dos direcciones; lo que no es un flujo sigue sin serlo.
+#[test]
+fn streams_of_another_document_of_the_origin() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.log = [];
+        const f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        // Lo que se carga al usarlo desde fuera es del realm de su ventana.
+        log.push('suyo ' + (Object.getPrototypeOf(cw.ReadableStream.prototype) === cw.Object.prototype));
+        const theirs = () => new cw.ReadableStream({ start(c) { c.enqueue(new cw.Uint8Array([104, 105])); c.close(); } });
+        const mine = () => new ReadableStream({ start(c) { c.enqueue('x'); c.close(); } });
+        (async () => {
+          log.push('respuesta ' + await new Response(theirs()).text());
+          log.push('lector ' + (await ReadableStream.prototype.getReader.call(theirs()).read()).value.length);
+          log.push('construido ' + (await new ReadableStreamDefaultReader(theirs()).read()).value.length);
+          const got = [];
+          await theirs().pipeTo(new WritableStream({ write(c) { got.push(c.length); } }));
+          log.push('a la ventana ' + got);
+          const seen = [];
+          await mine().pipeTo(new cw.WritableStream({ write(c) { seen.push(c); }, close() { seen.push('fin'); } }));
+          log.push('al marco ' + seen);
+          const out = mine().pipeThrough(new cw.TransformStream({ transform(c, t) { t.enqueue(c + c); } }));
+          log.push('transformado ' + (await out.getReader().read()).value);
+          // El cierre queda detras de una escritura en curso: lo atiende el otro documento.
+          const order = [];
+          const slow = c => Promise.resolve().then(() => {}).then(() => { order.push(c); });
+          const writer = new WritableStreamDefaultWriter(new cw.WritableStream({ write: slow, close() { order.push('fin'); } }));
+          writer.write('a');
+          await writer.close();
+          log.push('orden ' + order);
+          try { new ReadableStreamDefaultReader(cw.document); log.push('aceptado'); } catch (e) { log.push(e.name); }
+        })().catch(e => log.push('fallo ' + e));
+        "#,
+    );
+    for _ in 0..3 {
+        w.run_tasks(100);
+        js(&mut w, "1");
+    }
+    assert_eq!(js(&mut w, "log.join('|')"), "suyo true|respuesta hi|lector 2|construido 2|a la ventana 2|al marco x,fin|transformado xx|orden a,fin|TypeError");
+}
+
 /// El modulo se carga con la pagina ya en marcha: lo que ella haya puesto en `Object.prototype` no
 /// puede romper su definicion.
 #[test]

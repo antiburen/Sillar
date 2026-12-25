@@ -267,7 +267,8 @@ Flujos (`rsm-webapi-streams`, escritos en JavaScript): `ReadableStream` (tambié
 `WritableStream`, `TransformStream`, estrategias de colas, contrapresión, `pipeTo`/`pipeThrough` (con sus opciones y
 `signal`), `tee`, iteración asíncrona, `TextEncoderStream`, `TextDecoderStream`, `CompressionStream` y
 `DecompressionStream` (`deflate`, `deflate-raw`, `gzip`; sin `brotli`, como Chrome 159) y transferencia por
-`postMessage` (ventana, puerto y worker). Límites: la compresión sale entera al cerrar (la descompresión, trozo a trozo),
+`postMessage` (ventana, puerto y worker). Un flujo, lector o escritor de otro documento del mismo origen sirve como el
+propio (el motor no cambia de realm al llamar entre documentos: lo que se crea así queda en el de quien llama). Límites: la compresión sale entera al cerrar (la descompresión, trozo a trozo),
 con tope de 256 MiB; `structuredClone` no transfiere flujos; sin `ReadableStream.from` (Chrome 159 no lo tiene); llamar
 al constructor sin `new` da el mensaje del motor, no el de Chrome. web-platform-tests de `streams`, `compression`,
 `encoding/streams`, cuerpos de `fetch` y `FileAPI/blob`: 4 700 de 5 555 subpruebas (antes 2 237 de 5 454).

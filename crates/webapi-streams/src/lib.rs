@@ -12,7 +12,7 @@ mod intrinsics;
 
 use rsm_codec::{Decoder, Format, deflate};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::{bind, cx};
+use rsm_webapi_core::{bind, blank, cx};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -111,7 +111,11 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     let intrinsics = intrinsics::capture(cx, rt)?;
     cx.set_misc(rt, "streamIntrinsics", intrinsics);
     let c = cx.clone();
-    let loader = rt.new_function("", 0, move |rt, _| load(&c, rt));
+    // En su realm: el primer uso puede venir de quien lo contiene, y lo que crea el modulo es suyo.
+    let loader = rt.new_function("", 0, move |rt, _| match c.realm.get() {
+        Some(realm) => blank::in_realm(rt, realm, |rt| load(&c, rt)),
+        None => load(&c, rt),
+    });
     cx.set_misc(rt, "loadStreams", loader);
     let boot = rt.eval_internal(include_str!("boot.js"), "rsm:streams-boot").map_err(|e| cx.jerr(e))?;
     let names = CLASSES.iter().map(|n| rt.string(n)).collect::<Result<Vec<_>, _>>().map_err(|e| cx.jerr(e))?;
@@ -125,6 +129,20 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
 pub fn install_late(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     let intrinsics = cx.misc(rt, "streamIntrinsics");
     intrinsics::capture_late(cx, rt, intrinsics)
+}
+
+/// Los enganches de los demas documentos del mismo origen que ya cargaron el modulo: los de esta
+/// familia (marcos en blanco y quien los contiene) y los de las demas ventanas de su agente.
+/// Se buscan todos porque un objeto creado por codigo de otro realm lleva el del que corria.
+fn peers(cx: &cx::Cx, rt: &Runtime) -> Vec<Value> {
+    let mut all = blank::family(cx);
+    if let Some((agent, _)) = rsm_webapi_core::agent::of(&all[0]) {
+        all.extend(agent.live().iter().flat_map(|m| blank::family(&m.cx)));
+    }
+    let origin = cx.page.borrow().origin();
+    let mine = cx.realm.get();
+    all.retain(|other| other.realm.get() != mine && other.page.borrow().origin().same_origin(&origin));
+    all.iter().map(|other| other.misc(rt, "streamHooks")).filter(|h| !h.is_undefined()).collect()
 }
 
 /// Evalua `streams.js` la primera vez que hace falta (en el realm de la ventana o el worker),
@@ -149,6 +167,15 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
         Box::new(move |rt, call| match rt.detach_array_buffer(call.arg(0)) {
             Some(bytes) => buffer(&shared, rt, bytes),
             None => Err(shared.type_error(rt, "The ArrayBuffer cannot be transferred")),
+        }),
+    )?;
+    let shared = cx.clone();
+    add(
+        rt,
+        "peers",
+        Box::new(move |rt, _| {
+            let hooks = peers(&shared, rt);
+            rt.array(&hooks).map_err(|e| shared.jerr(e))
         }),
     )?;
     add(rt, "isDetached", Box::new(|rt, call| Ok(Value::boolean(rt.buffer_bytes(call.arg(0)).is_none()))))?;
