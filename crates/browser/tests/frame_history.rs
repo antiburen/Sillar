@@ -242,7 +242,12 @@ impl Browser {
             "navegar http://127.0.0.1:{port}/antes\nesperar_carga\nesperar_titulo antes 180\n\
              navegar http://127.0.0.1:{port}/{page}\nesperar_titulo {first} 180\n"
         );
-        std::fs::write(self.dir.join("guion.txt"), format!("{start}{script}salir\n")).unwrap();
+        self.launch(&format!("{start}{script}"));
+    }
+
+    /// Arranca con el perfil (con «continuar», restaura la sesion), ejecuta `script` y sale.
+    fn launch(&self, script: &str) {
+        std::fs::write(self.dir.join("guion.txt"), format!("{script}salir\n")).unwrap();
         let options = Options {
             profile_dir: Some(self.dir.join("perfil")),
             custom_profile: true,
@@ -715,5 +720,101 @@ fn a_frame_inside_a_frame_comes_back_too() {
         key("alt+left", "en_a_5_back_forward"),
     ];
     b.open("anidado", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Tras salir y volver a abrir, con «continuar donde lo dejaste», el marco esta como estaba, atras
+/// solo le mueve a el y cada cosa la pide quien la pidio.
+#[test]
+fn a_restored_session_brings_back_what_the_frames_added() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("sesion");
+    let port = b.port;
+    let script = [
+        "orden inicio_continuar\n".into(),
+        CLICK.into(),
+        inner(&format!("location.href = 'http://localhost:{port}/pag?l'"), "en_l_4_navigate"),
+        CLICK.into(),
+        inner(&format!("location.href = 'http://127.0.0.1:{port}/cab'"), "cab_localhost_cross-site_-_5_new"),
+    ];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    let script = [
+        "esperar_titulo cab_localhost_cross-site_- 180\n".into(),
+        top("window.marca = 1; document.title = 'marcada'", "marcada"),
+        key("alt+left", "en_l"),
+        key("alt+left", "en_a"),
+        top("document.title = ['marca', window.marca].join('_')", "marca_1"),
+        key("alt+right", "en_l"),
+    ];
+    b.launch(&script.concat());
+    b.remove();
+}
+
+/// Las direcciones que hay en el disco de lo que mostraron los marcos, y quien pidio cada una.
+fn frames_on_disk(b: &Browser) -> Vec<(String, Option<String>)> {
+    let (_, frames) = rsmium::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
+    frames.into_iter().flat_map(|f| f.steps).flatten().map(|f| (f.url, f.asked.initiator)).collect()
+}
+
+/// Lo de una ventana de incognito no llega al disco, tampoco las direcciones de sus marcos; y al
+/// borrar los datos de un sitio se van sus marcos, esten dentro de la pagina que esten.
+#[test]
+fn private_frames_and_those_of_a_deleted_site_are_not_on_disk() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("borrado");
+    let port = b.port;
+    let other = format!("http://localhost:{port}");
+    let script = [
+        "orden inicio_continuar\n".into(),
+        CLICK.into(),
+        inner(&format!("location.href = '{other}/pag?l'"), "en_l_4_navigate"),
+        "orden nueva_incognito\nventana 1\n".into(),
+        format!("navegar http://127.0.0.1:{port}/fijo\nesperar_titulo en_a 180\n"),
+        CLICK.into(),
+        inner("location.href = '/pag?privado'", "en_privado"),
+    ];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    let saved = frames_on_disk(&b);
+    assert!(saved.iter().any(|f| f.0 == format!("{other}/pag?l")), "{saved:?}");
+    assert!(saved.iter().all(|f| !f.0.contains("privado")), "{saved:?}");
+    let (back, _) = rsmium::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
+    assert!(back.iter().flat_map(|t| &t.entries).all(|e| !e.url.contains("privado")));
+    // Otra pestana, del otro sitio, borra sus datos.
+    let script = ["esperar_titulo en_l 180\n".into(), format!("tecla ctrl+t\nnavegar {other}/antes\nesperar_titulo antes 180\norden borrar_sitio\n")];
+    b.launch(&script.concat());
+    let saved = frames_on_disk(&b);
+    assert!(saved.iter().any(|f| f.0.ends_with("/pag?a")), "{saved:?}");
+    assert!(saved.iter().all(|f| !f.0.contains("localhost")), "{saved:?}");
+    b.remove();
+}
+
+/// De un sitio que se borra al salir no queda ni el marco que lo mostraba ni su nombre como quien
+/// pidio otra cosa.
+#[test]
+fn frames_of_a_site_cleared_on_exit_are_not_on_disk() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("al-salir");
+    let port = b.port;
+    let other = format!("http://localhost:{port}");
+    let script = [
+        "orden inicio_continuar\n".into(),
+        format!("navegar {other}/antes\nesperar_carga\norden borrar_al_salir_sitio\n"),
+        format!("navegar http://127.0.0.1:{port}/fijo\nesperar_titulo en_a 180\n"),
+        CLICK.into(),
+        inner(&format!("location.href = '{other}/pag?l'"), "en_l"),
+        CLICK.into(),
+        inner(&format!("location.href = 'http://127.0.0.1:{port}/pag?v'"), "en_v"),
+    ];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    let saved = frames_on_disk(&b);
+    let back = saved.iter().find(|f| f.0.ends_with("/pag?v"));
+    assert_eq!(back.map(|f| f.1.as_deref()), Some(Some("null")), "{saved:?}");
+    assert!(saved.iter().all(|f| !f.0.contains("localhost")), "{saved:?}");
     b.remove();
 }

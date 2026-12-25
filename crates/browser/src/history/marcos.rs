@@ -18,7 +18,10 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
+mod disco;
 mod volver;
+
+pub(crate) use disco::{Wanted, frames_for_disk, run_from_disk};
 
 /// Marcos cuyo estado se apunta en una entrada; lo que hagan los demas no crea entrada.
 const MAX_SUBFRAMES: usize = 32;
@@ -41,20 +44,21 @@ pub struct FrameItem {
     pub url: String,
     pub state: Vec<u8>,
     pub history_state: Vec<u8>,
+    pub no_store: bool,
     /// Donde esta el marco, si puede volver a ponerse en otro documento de arriba.
     pub place: Option<Arc<Place>>,
 }
 
 impl FrameItem {
     fn new(shown: FrameShown, state: Vec<u8>, history_state: Vec<u8>, place: Option<Arc<Place>>) -> FrameItem {
-        let FrameShown { doc, url, origin, source, key, id } = shown;
-        FrameItem { doc, origin, source, key, id, url, state, history_state, place }
+        let FrameShown { doc, url, origin, source, key, id, no_store } = shown;
+        FrameItem { doc, origin, source, key, id, url, state, history_state, no_store, place }
     }
 
     /// Lo que el host necesita para volver a ponerlo.
     fn shown(&self) -> FrameShown {
         let (url, origin, source) = (self.url.clone(), self.origin.clone(), self.source.clone());
-        FrameShown { doc: self.doc, url, origin, source, key: self.key.clone(), id: self.id.clone() }
+        FrameShown { doc: self.doc, url, origin, source, key: self.key.clone(), id: self.id.clone(), no_store: self.no_store }
     }
 
     fn same(&self, other: &FrameItem) -> bool {
@@ -92,14 +96,24 @@ impl Subframes {
         self.0.iter().find(|(f, _)| *f == frame).map(|(_, item)| item)
     }
 
-    /// Falso si no cabe otro marco.
+    /// Falso si no cabe otro marco. A uno de la pagina le hace sitio la columna apartada mas
+    /// antigua, de un marco que no ha vuelto.
     fn set(&mut self, frame: FrameId, item: Arc<FrameItem>) -> bool {
-        match self.0.iter().position(|(f, _)| *f == frame) {
-            Some(i) => self.0[i].1 = item,
-            None if self.0.len() < MAX_SUBFRAMES => self.0.push((frame, item)),
-            None => return false,
+        if let Some(i) = self.0.iter().position(|(f, _)| *f == frame) {
+            self.0[i].1 = item;
+            return true;
         }
-        true
+        if self.0.len() >= MAX_SUBFRAMES
+            && !volver::is_aside(frame)
+            && let Some(unclaimed) = self.0.iter().position(|(f, _)| volver::is_aside(*f))
+        {
+            self.0.remove(unclaimed);
+        }
+        let fits = self.0.len() < MAX_SUBFRAMES;
+        if fits {
+            self.0.push((frame, item));
+        }
+        fits
     }
 
     /// Lo que ocupan las columnas que aun no estan en `seen`: las entradas las comparten.
@@ -123,6 +137,14 @@ pub(crate) fn run_of(entries: &[Entry], at: usize) -> Range<usize> {
         high += 1;
     }
     low..high
+}
+
+impl Tab {
+    /// Si en la entrada `at`, o en las que solo cambian en sus marcos, alguno es de un sitio que
+    /// cumple `goes`.
+    pub(crate) fn frames_of_sites(&self, at: usize, goes: &dyn Fn(&Url) -> bool) -> bool {
+        run_of(&self.entries, at).any(|i| self.entries[i].state.subframes.any_of_sites(goes))
+    }
 }
 
 /// Las entradas como las ve el documento de arriba: de cada tramo que solo cambia en sus marcos,
@@ -260,7 +282,7 @@ impl Tab {
         for i in 0..self.entries.len() {
             let Some(item) = self.entries[i].state.subframes.get(frame).filter(|item| item.doc == old.doc).cloned() else { continue };
             let next = made.iter().find(|(was, _)| Arc::ptr_eq(was, &item)).map(|(_, now)| now.clone()).unwrap_or_else(|| {
-                let mut next = FrameItem { doc: new.doc, origin: new.origin.clone(), ..(*item).clone() };
+                let mut next = FrameItem { doc: new.doc, origin: new.origin.clone(), no_store: new.no_store, ..(*item).clone() };
                 // Lo recorrido queda con lo que de verdad llego (tras una redireccion, otra cosa).
                 if item.key == old.key && item.id == old.id {
                     (next.url, next.key, next.id) = (new.url.clone(), new.key.clone(), new.id.clone());

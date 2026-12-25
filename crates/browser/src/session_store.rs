@@ -8,7 +8,8 @@ use crate::app::App;
 use crate::app::tab::{Entry, Tab, Transition};
 use crate::app::window::BrowserWindow;
 use crate::form_privacy;
-use crate::profile::{self, Profile, SessionArea, SessionAsked, SessionBack, SessionEntry, SessionForm, SessionScroll, SessionTab};
+use crate::history::marcos::{Wanted, frames_for_disk, run_from_disk};
+use crate::profile::{self, Profile, SessionArea, SessionAsked, SessionBack, SessionEntry, SessionForm, SessionFrames, SessionScroll, SessionTab};
 use crate::storage::LocalStorage;
 use rsm_host::Asked;
 use rsm_host::frame_forms::{self, FrameForm};
@@ -21,6 +22,8 @@ use std::sync::Arc;
 const SAVED_AROUND: usize = 6;
 /// Bytes que se guardan como mucho del historial de todas las pestanas.
 const MAX_SAVED_HISTORY: usize = 16 << 20;
+/// Bytes que se guardan como mucho de las entradas de los marcos, de todas.
+const MAX_SAVED_FRAMES: usize = 4 << 20;
 /// Bytes que se guardan como mucho de lo escrito en formularios, de todas.
 const MAX_SAVED_FORMS: usize = 4 << 20;
 
@@ -67,7 +70,7 @@ struct Pending {
     stamps: Vec<BackStamp>,
     scrolls: Vec<u64>,
     forms: Vec<u64>,
-    back: Option<Vec<SessionBack>>,
+    back: Option<(Vec<SessionBack>, Vec<SessionFrames>)>,
     moved: Option<Vec<SessionScroll>>,
     typed: Option<Vec<SessionForm>>,
 }
@@ -81,7 +84,7 @@ impl Written {
     // Lo que no se pueda escribir (disco lleno, archivo ocupado) se queda sin marcar, y asi se
     // reintenta en la siguiente vuelta.
     fn write_history(&mut self, profile: &mut Profile, pending: Pending) {
-        let back = pending.back.is_none_or(|b| profile.save_session_back(&b));
+        let back = pending.back.is_none_or(|(b, frames)| profile.save_session_history(&b, &frames));
         let moved = pending.moved.is_none_or(|m| profile.save_session_scroll(&m));
         let typed = pending.typed.is_none_or(|t| profile.save_session_forms(&t));
         if back {
@@ -108,6 +111,7 @@ impl Written {
 pub(crate) struct SavedTabs {
     storage: Vec<SessionArea>,
     history: Vec<SessionBack>,
+    frames: Vec<SessionFrames>,
     scrolls: Vec<SessionScroll>,
     forms: Vec<SessionForm>,
 }
@@ -130,12 +134,17 @@ impl SavedTabs {
             return tab.commit_entry(entry, Transition::Generated, false);
         };
         let mut current = 0;
+        // Donde queda cada entrada guardada que tiene entradas de marcos.
+        let mut framed = Vec::new();
         for (k, e) in b.entries.iter().enumerate().take(2 * SAVED_AROUND + 1) {
             let Ok(url) = Url::parse(&e.url) else { continue };
             if k == b.current as usize {
                 current = tab.entries.len();
             }
             tab.commit_entry(entry_from(e, url), Transition::Generated, false);
+            if let Some(f) = self.frames.iter().find(|f| same(f.window, f.tab, &f.url) && f.entry as usize == k) {
+                framed.push((tab.entries.len() - 1, f));
+            }
             // Restaurar no es volver a visitarla.
             if let Some(restored) = tab.entries.last_mut() {
                 restored.state.visited = e.visited;
@@ -146,6 +155,29 @@ impl SavedTabs {
                     frame_forms::keep(&mut restored.state.frames, FrameForm { path: f.frame.clone(), form: f.form.clone() }, false);
                 }
             }
+        }
+        // De la ultima a la primera: lo que se inserta no mueve las que faltan.
+        for (at, saved) in framed.into_iter().rev() {
+            let steps = run_from_disk(&saved.steps, saved.entry as usize);
+            let (Some(entry), Some(mine)) = (tab.entries.get(at).cloned(), steps.get(saved.current as usize).cloned()) else { continue };
+            let with = |subframes| {
+                let mut e = entry.clone();
+                e.state.subframes = subframes;
+                e
+            };
+            let after: Vec<Entry> = steps.iter().skip(saved.current as usize + 1).cloned().map(with).collect();
+            let before: Vec<Entry> = steps.into_iter().take(saved.current as usize).map(with).collect();
+            if tab.entries.len() + before.len() + after.len() > tab.max_entries {
+                continue;
+            }
+            if at < current {
+                current += before.len() + after.len();
+            } else if at == current {
+                current += before.len();
+            }
+            tab.entries[at].state.subframes = mine;
+            tab.entries.splice(at + 1..at + 1, after);
+            tab.entries.splice(at..at, before);
         }
         tab.index = Some(current);
         // El desplazamiento que cambio despues de escribir el historial.
@@ -205,9 +237,9 @@ const POLICIES: [ReferrerPolicy; 8] = [
 ];
 const SPACES: [AddressSpace; 3] = [AddressSpace::Local, AddressSpace::Private, AddressSpace::Public];
 
-fn asked_from(a: &SessionAsked) -> Asked {
+pub(crate) fn asked_from(a: &SessionAsked) -> Asked {
     // Uno que no se entiende ("null") es opaco.
-    let origin = |o: &String| Url::parse(o).map_or_else(|_| Origin::new_opaque(), |u| u.origin());
+    let origin = |o: &String| Url::parse(o).ok().filter(|_| o.len() <= limits::MAX_URL).map_or_else(Origin::new_opaque, |u| u.origin());
     Asked {
         initiator: a.initiator.as_ref().map(origin),
         space: SPACES.get(usize::from(a.space)).copied().unwrap_or(AddressSpace::Public),
@@ -218,7 +250,7 @@ fn asked_from(a: &SessionAsked) -> Asked {
 
 /// Lo que se guarda de quien pidio una entrada. De los sitios cuyo estado no se guarda no queda
 /// rastro: ni como iniciador ni en el `Referer`.
-fn asked_for_disk(a: &Asked, forgotten: impl Fn(&str) -> bool) -> SessionAsked {
+pub(crate) fn asked_for_disk(a: &Asked, forgotten: impl Fn(&str) -> bool) -> SessionAsked {
     let gone = |u: &Url| u.host_str().is_some_and(&forgotten);
     let initiator = a.initiator.as_ref().map(|o| {
         let text = o.serialize();
@@ -232,11 +264,12 @@ fn asked_for_disk(a: &Asked, forgotten: impl Fn(&str) -> bool) -> SessionAsked {
     }
 }
 
-/// Las entradas de alrededor de la actual. `room`: lo que queda del tope; `forgotten`: los
-/// sitios cuyo estado no se guarda. `None` si no cabe ni la actual.
-fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Option<(Vec<SessionEntry>, u32)> {
+/// Las entradas de alrededor de la actual, cual es ella y donde esta cada una en la pestana.
+/// `room`: lo que queda del tope; `forgotten`: los sitios cuyo estado no se guarda. `None` si no
+/// cabe ni la actual.
+fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Option<(Vec<SessionEntry>, u32, Vec<usize>)> {
     let at = tab.index?;
-    let (mut entries, mut current) = (Vec::new(), None);
+    let (mut entries, mut current, mut places) = (Vec::new(), None, Vec::new());
     for k in tab.places_around(SAVED_AROUND) {
         let e = &tab.entries[k];
         let origin = e.state.origin.as_ref().map(Origin::serialize);
@@ -257,6 +290,7 @@ fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Opt
         if k == at {
             current = Some(entries.len() as u32);
         }
+        places.push(k);
         entries.push(SessionEntry {
             url: e.url.as_str().into(),
             title: e.title.clone(),
@@ -273,7 +307,7 @@ fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Opt
             post: e.post,
         });
     }
-    current.map(|c| (entries, c))
+    current.map(|c| (entries, c, places))
 }
 
 /// Lo escrito en las entradas que se guardan de cada pestana: la actual de cada una primero y,
@@ -322,7 +356,8 @@ impl App {
     pub(crate) fn saved_tab_data(&self) -> SavedTabs {
         let profile = &self.s.profile;
         let forms = if profile.keep_form_text { profile.read_session_forms() } else { Vec::new() };
-        SavedTabs { storage: profile.read_session_storage(), history: profile.read_session_back(), scrolls: profile.read_session_scroll(), forms }
+        let (history, frames) = profile.read_session_history();
+        SavedTabs { storage: profile.read_session_storage(), history, frames, scrolls: profile.read_session_scroll(), forms }
     }
 
     /// Pone al dia lo que hay en disco de las pestanas.
@@ -339,8 +374,10 @@ impl App {
             let cookies = self.s.normal.client.cookies();
             for (w, (_, kept)) in self.kept_tabs().into_iter().enumerate() {
                 for (i, tab) in kept.into_iter().enumerate() {
-                    let saved = tab.places_around(SAVED_AROUND).into_iter().map(|i| &tab.entries[i]).enumerate();
-                    let forgotten = saved.filter(|(_, e)| e.url.host_str().is_some_and(|h| cookies.clears_on_exit(h))).fold(0, |m, (k, _)| m | 1 << k);
+                    let leaves = |u: &Url| u.host_str().is_some_and(|h| cookies.clears_on_exit(h));
+                    let saved = tab.places_around(SAVED_AROUND).into_iter().enumerate();
+                    let gone = saved.filter(|&(_, i)| leaves(&tab.entries[i].url) || tab.frames_of_sites(i, &leaves));
+                    let forgotten = gone.fold(0, |m, (k, _)| m | 1 << k);
                     stamps.push(BackStamp { window: w as u32, tab: i as u32, id: tab.id, version: tab.entries.version(), index: tab.index, forgotten });
                     scrolls.push(tab.entries.scrolls());
                     forms.push(tab.entries.forms());
@@ -360,17 +397,24 @@ impl App {
         } else {
             (!keep && self.s.profile.has_session_forms()).then(Vec::new)
         };
-        let back: Option<Vec<SessionBack>> = rebuild.then(|| {
+        let back = rebuild.then(|| {
             let mut room = MAX_SAVED_HISTORY;
-            stamps
+            let mut wanted = Vec::new();
+            let back = stamps
                 .iter()
                 .zip(&tabs)
                 .filter_map(|(stamp, tab)| {
-                    let url = tab.url()?.as_str().into();
-                    let (entries, current) = back_of(tab, &mut room, forgotten)?;
-                    Some(SessionBack { window: stamp.window, tab: stamp.tab, url, entries, current })
+                    let url: String = tab.url()?.as_str().into();
+                    let (entries, current, places) = back_of(tab, &mut room, forgotten)?;
+                    let (window, t) = (stamp.window, stamp.tab);
+                    for (entry, at) in places.into_iter().enumerate() {
+                        let saved = SessionFrames { window, tab: t, url: url.clone(), entry: entry as u32, steps: Vec::new(), current: 0 };
+                        wanted.push(Wanted { tab, at, far: (entry as u32).abs_diff(current), saved });
+                    }
+                    Some(SessionBack { window, tab: t, url, entries, current })
                 })
-                .collect()
+                .collect();
+            (back, frames_for_disk(wanted, MAX_SAVED_FRAMES, &forgotten))
         });
         let moved: Option<Vec<SessionScroll>> = (!rebuild && scrolls != self.written.scrolls).then(|| {
             stamps
@@ -417,8 +461,12 @@ impl App {
             for e in tab.entries.iter_mut().filter(|e| e.url.host_str() == Some(host)) {
                 (e.state.state, e.state.history_state, e.state.form) = (Vec::new(), Vec::new(), None);
             }
-            // Lo de los marcos es del mismo sitio que la entrada: se va con el sitio entero.
+            // Lo de los marcos se va con el sitio entero, este en la entrada que este.
             let site = rsm_net::ClearFilter::site(host);
+            let of_site = |u: &Url| u.host_str().is_some_and(|h| site.site_matches(h));
+            for e in &mut tab.entries {
+                e.state.subframes.forget_sites(&of_site);
+            }
             let framed = |e: &Entry| !e.state.frames.is_empty() && e.url.host_str().is_some_and(|h| site.site_matches(h));
             if tab.entries.iter().any(framed) {
                 tab.entries.iter_mut().filter(|e| framed(e)).for_each(|e| e.state.frames = Arc::default());
@@ -433,6 +481,7 @@ impl App {
             for e in &mut tab.entries {
                 (e.state.state, e.state.history_state, e.state.form) = (Vec::new(), Vec::new(), None);
                 e.state.frames = Arc::default();
+                e.state.subframes = Default::default();
             }
         }
     }
@@ -528,7 +577,7 @@ mod tests {
         assert_eq!(opaque.initiator.as_deref(), Some("null"));
         assert!(asked_from(&opaque).initiator.is_some_and(|o| o.is_opaque()));
         // De una sesion sin historial guardado no se sabe quien pidio la pagina.
-        let data = SavedTabs { storage: Vec::new(), history: Vec::new(), scrolls: Vec::new(), forms: Vec::new() };
+        let data = SavedTabs { storage: Vec::new(), history: Vec::new(), frames: Vec::new(), scrolls: Vec::new(), forms: Vec::new() };
         let session = SessionTab { url: "https://a.test/".into(), title: String::new(), pinned: false };
         let mut tab = Tab::new(1);
         data.restore(&mut tab, 0, 0, &session, &url(&session.url));
@@ -540,7 +589,7 @@ mod tests {
         let mut entries = vec![saved("data:text/plain,vieja", 100), saved("https://a.test/reciente", 200), saved("https://a.test/actual", 300)];
         entries[1].skip = true;
         let back = SessionBack { window: 0, tab: 0, url: "https://a.test/actual".into(), entries, current: 2 };
-        let data = SavedTabs { storage: Vec::new(), history: vec![back], scrolls: Vec::new(), forms: Vec::new() };
+        let data = SavedTabs { storage: Vec::new(), history: vec![back], frames: Vec::new(), scrolls: Vec::new(), forms: Vec::new() };
         let session = SessionTab { url: "https://a.test/actual".into(), title: String::new(), pinned: false };
         let mut tab = Tab::new(1);
         data.restore(&mut tab, 0, 0, &session, &Url::parse(&session.url).unwrap());
@@ -579,7 +628,14 @@ mod tests {
             let form = rsm_protocol::FormState { url: "https://a.test/".into(), controls: Vec::new() };
             SessionForm { window: 0, tab: 0, tab_url: "https://a.test/".into(), key: "k".into(), frame: Vec::new(), form }
         };
-        let whole = || Pending { stamps: vec![mark()], scrolls: vec![1], forms: vec![1], back: Some(vec![entries()]), moved: None, typed: Some(vec![typed()]) };
+        let whole = || Pending {
+            stamps: vec![mark()],
+            scrolls: vec![1],
+            forms: vec![1],
+            back: Some((vec![entries()], Vec::new())),
+            moved: None,
+            typed: Some(vec![typed()]),
+        };
         let scroll = || {
             let at = SessionScroll { window: 0, tab: 0, url: "https://a.test/".into(), at: (0.0, 9.0) };
             Pending { stamps: vec![mark()], scrolls: vec![2], forms: vec![1], back: None, moved: Some(vec![at]), typed: None }
@@ -609,7 +665,7 @@ mod tests {
     fn a_later_scroll_wins_and_scrolling_is_not_a_change_of_the_entries() {
         let back = SessionBack { window: 0, tab: 0, url: "https://a.test/".into(), entries: vec![saved("https://a.test/", 100)], current: 0 };
         let later = SessionScroll { window: 0, tab: 0, url: "https://a.test/".into(), at: (0.0, 50.0) };
-        let data = SavedTabs { storage: Vec::new(), history: vec![back], scrolls: vec![later], forms: Vec::new() };
+        let data = SavedTabs { storage: Vec::new(), history: vec![back], frames: Vec::new(), scrolls: vec![later], forms: Vec::new() };
         let session = SessionTab { url: "https://a.test/".into(), title: String::new(), pinned: false };
         let mut tab = Tab::new(1);
         data.restore(&mut tab, 0, 0, &session, &Url::parse(&session.url).unwrap());

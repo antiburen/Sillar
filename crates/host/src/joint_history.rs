@@ -89,6 +89,8 @@ pub struct FrameShown {
     /// Clave e identificador de la entrada.
     pub key: String,
     pub id: String,
+    /// Llego con `no-store`: sus estados no van a disco.
+    pub no_store: bool,
 }
 
 /// Un marco deja `left` y ahora muestra `new`: otra entrada de su documento o un documento nuevo.
@@ -247,7 +249,8 @@ impl Processes {
         let shown = |p: &Self| {
             let n = p.pages.get(&page?)?;
             let (ctx, (key, id)) = (n.ctx.as_ref()?, n.tree.joint.first.clone());
-            Some(FrameShown { doc: n.doc, url: ctx.url.as_str().into(), origin: ctx.origin.serialize(), source, key, id })
+            let no_store = n.tree.forms.no_store;
+            Some(FrameShown { doc: n.doc, url: ctx.url.as_str().into(), origin: ctx.origin.serialize(), source, key, id, no_store })
         };
         let new = match shown(self) {
             Some(new) => new,
@@ -259,7 +262,7 @@ impl Processes {
                     Entering::Restore(to) => (to.0.key.clone(), to.0.id.clone()),
                     _ => (new_entry_id(), new_entry_id()),
                 };
-                FrameShown { doc: 0, url: "about:blank".into(), origin, source: FrameSource::Blank, key, id }
+                FrameShown { doc: 0, url: "about:blank".into(), origin, source: FrameSource::Blank, key, id, no_store: false }
             }
         };
         let Some(f) = self.frames.get_mut(&frame) else { return };

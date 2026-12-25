@@ -104,6 +104,15 @@ fn encode<T: Wire>(v: &T) -> Vec<u8> {
     w.buf
 }
 
+/// El atras y adelante del formato de ahora. Lo de los marcos va detras: si no se entiende
+/// (cortado, o con una cuenta imposible), se pierde eso y nada mas.
+fn read_back(data: &[u8]) -> Option<(Vec<SessionBack>, Vec<SessionFrames>)> {
+    let mut r = Reader::new(data);
+    let back = (r.u16() == Ok(SESSION_BACK_FORMAT)).then(|| Vec::<SessionBack>::get(&mut r).ok())??;
+    let frames = Vec::<SessionFrames>::get(&mut r).ok().filter(|_| r.finish().is_ok());
+    Some((back, frames.unwrap_or_default()))
+}
+
 /// Listas de mas de `MAX_LIST` elementos se guardan por trozos.
 fn encode_chunks<T: Wire + Clone>(items: &[T]) -> Vec<u8> {
     let chunks: Vec<Vec<T>> = items.chunks(rsm_protocol::wire::MAX_LIST).map(|c| c.to_vec()).collect();
@@ -470,6 +479,40 @@ wire_struct! {
 }
 
 wire_struct! {
+    /// Lo que un marco mostraba en un estado de una entrada guardada (ver [`SessionFrames`]).
+    pub struct SessionFrame {
+        /// Que marco es: su numero de orden en cada nivel, su nombre y, si esta dentro de otro, la
+        /// direccion del documento de ese.
+        pub path: Vec<u32>,
+        pub name: String,
+        pub parent: String,
+        /// Los que comparten numero eran del mismo documento.
+        pub doc: u32,
+        pub url: String,
+        pub origin: String,
+        pub key: String,
+        pub id: String,
+        pub state: Bytes,
+        pub history_state: Bytes,
+        pub asked: SessionAsked,
+    }
+}
+
+wire_struct! {
+    /// Los estados por los que pasaron los marcos sin cambiar el documento de la entrada `entry`
+    /// (su posicion en las del [`SessionBack`] de la pestana).
+    pub struct SessionFrames {
+        pub window: u32,
+        pub tab: u32,
+        pub url: String,
+        pub entry: u32,
+        pub steps: Vec<Vec<SessionFrame>>,
+        /// Cual es el de la entrada.
+        pub current: u32,
+    }
+}
+
+wire_struct! {
     /// Atras y adelante de la pestana `tab` de la ventana `window` de la sesion, que estaba en
     /// `url`: la entrada `current`.
     pub struct SessionBack {
@@ -670,10 +713,14 @@ impl Profile {
 
     /// El atras y adelante de las pestanas de la sesion guardada.
     pub fn read_session_back(&self) -> Vec<SessionBack> {
+        self.read_session_history().0
+    }
+
+    /// El atras y adelante, con las entradas de sus marcos.
+    pub fn read_session_history(&self) -> (Vec<SessionBack>, Vec<SessionFrames>) {
         let data = self.tabs_file(F_SESSION_BACK, E_SESSION_BACK, reread::BACK);
-        let Some(data) = data else { return Vec::new() };
-        let file = decode::<(u16, Vec<SessionBack>)>(&data).ok().filter(|f| f.0 == SESSION_BACK_FORMAT);
-        file.map(|f| f.1).or_else(|| before_asked::read(&data)).unwrap_or_default()
+        let Some(data) = data else { return Default::default() };
+        read_back(&data).unwrap_or_else(|| (before_asked::read(&data).unwrap_or_default(), Vec::new()))
     }
 
     /// Hay archivo del atras y adelante.
@@ -685,8 +732,14 @@ impl Profile {
     /// Los desplazamientos sueltos que hubiera quedan atras y se borran. Si no se pudo (disco
     /// lleno, archivo ocupado), `false`: queda lo que habia.
     pub fn save_session_back(&mut self, back: &[SessionBack]) -> bool {
+        self.save_session_history(back, &[])
+    }
+
+    /// [`Self::save_session_back`] con las entradas de los marcos, en el mismo archivo: lo que lo
+    /// borra, las borra.
+    pub fn save_session_history(&mut self, back: &[SessionBack], frames: &[SessionFrames]) -> bool {
         let Some(dir) = self.dir.clone() else { return true };
-        let data = (!back.is_empty()).then(|| encode(&(SESSION_BACK_FORMAT, back.to_vec())));
+        let data = (!back.is_empty()).then(|| encode(&(SESSION_BACK_FORMAT, (back.to_vec(), frames.to_vec()))));
         let keeps = self.keeps_tabs_file(reread::BACK);
         let written = self.put(F_SESSION_BACK, E_SESSION_BACK, reread::BACK.into(), keeps, data);
         if written {
@@ -874,6 +927,58 @@ mod tests {
         }
         assert_eq!(Profile::open(&d).settings.search_engine, 0);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_cannot_be_read_of_the_frames_does_not_take_the_history_with_it() {
+        let entry = SessionEntry {
+            url: "https://a.example/".into(),
+            title: String::new(),
+            key: "k".into(),
+            id: "i".into(),
+            origin: None,
+            state: Bytes(Vec::new()),
+            history_state: Bytes(Vec::new()),
+            scroll: (0.0, 0.0),
+            skip: false,
+            visited: 1,
+            group: 1,
+            post: false,
+            asked: None,
+        };
+        let back = vec![SessionBack { window: 0, tab: 0, url: entry.url.clone(), entries: vec![entry], current: 0 }];
+        let frame = SessionFrame {
+            path: vec![0],
+            name: "m".into(),
+            parent: String::new(),
+            doc: 0,
+            url: "https://b.example/".into(),
+            origin: "https://b.example".into(),
+            key: "k".into(),
+            id: "i".into(),
+            state: Bytes(vec![1]),
+            history_state: Bytes(Vec::new()),
+            asked: SessionAsked { initiator: Some("null".into()), space: 2, referrer: None, policy: None },
+        };
+        let frames = vec![SessionFrames { window: 0, tab: 0, url: back[0].url.clone(), entry: 0, steps: vec![vec![frame]], current: 0 }];
+        let whole = encode(&(SESSION_BACK_FORMAT, (back.clone(), frames.clone())));
+        assert_eq!(read_back(&whole), Some((back.clone(), frames)));
+        let frames_at = encode(&(SESSION_BACK_FORMAT, back.clone())).len();
+        let lost = Some((back, Vec::new()));
+        for cut in [frames_at, frames_at + 2, frames_at + 20, whole.len() - 1] {
+            assert_eq!(read_back(&whole[..cut]), lost, "cortado en {cut}");
+        }
+        // Una cuenta imposible: de pestanas con marcos, y del camino de un marco.
+        let mut many = whole.clone();
+        many[frames_at..frames_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(read_back(&many), lost);
+        let path = encode(&vec![0u32]);
+        let at = frames_at + whole[frames_at..].windows(path.len()).position(|w| w == path).unwrap();
+        let mut long = whole.clone();
+        long[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(read_back(&long), lost);
+        // Cortado antes de los marcos no queda historial: la sesion vuelve sin el.
+        assert_eq!(read_back(&whole[..frames_at - 1]), None);
     }
 
     #[test]

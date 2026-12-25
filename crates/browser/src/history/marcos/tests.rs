@@ -1,6 +1,8 @@
 use super::*;
 use crate::app::tab::Transition;
 use crate::history::MAX_ENTRIES;
+use crate::profile::SessionFrames;
+use rsm_host::Asked;
 
 const FRAME: FrameId = 7;
 
@@ -213,4 +215,90 @@ fn the_page_replacing_its_state_changes_the_entries_its_frames_added() {
     t.commit_same_document(Url::parse("https://a.test/mas").unwrap(), false, EntryState::default());
     assert_eq!((t.history_view().entries.len(), t.history_view().position), (2, 2));
     assert_eq!(column(&t), (vec!["".into(), "#1".into()], 1));
+}
+
+/// El marco `frame`, escrito en el HTML como numero `n` dentro de `parent` y cargado desde la
+/// red a peticion de `from`, anade una entrada con un gesto.
+fn add(t: &mut Tab, frame: FrameId, url: &str, parent: &str, from: &str) -> bool {
+    let asked = Asked { initiator: Some(Url::parse(from).unwrap().origin()), ..Asked::unknown() };
+    let origin = Url::parse(url).unwrap().origin().serialize();
+    let left = FrameShown { source: FrameSource::Url(Arc::new(asked)), origin, ..shown("primera", url) };
+    let place = Arc::new(Place { path: vec![frame], name: String::new(), parent: parent.into() });
+    let change = within(left, &format!("{url}#1"), &format!("k{frame}"), &format!("i{frame}"), false);
+    t.user_activates();
+    t.frame_changed(frame, FrameChange { place: Some(place), ..change }).is_some()
+}
+
+#[test]
+fn the_columns_of_frames_that_never_came_back_make_room_for_new_ones() {
+    let mut t = tab(&["https://a.test/"]);
+    for frame in 1..=MAX_SUBFRAMES as FrameId {
+        assert!(add(&mut t, frame, "https://m.test/", "", "https://a.test/"));
+    }
+    // Se vuelve al documento y ninguno de sus marcos vuelve.
+    for e in &mut t.entries {
+        e.state.subframes.set_aside();
+    }
+    // Los de ahora siguen anadiendo entradas, aunque sean tantos como columnas caben.
+    for frame in 101..=100 + MAX_SUBFRAMES as FrameId {
+        assert!(add(&mut t, frame, "https://m.test/", "", "https://a.test/"), "marco {frame}");
+        assert_eq!(t.entries[t.index.unwrap()].state.subframes.get(frame).map(|i| i.url.as_str()), Some("https://m.test/#1"));
+    }
+    // Con todas de marcos de la pagina ya no cabe otra.
+    assert!(!add(&mut t, 200, "https://m.test/", "", "https://a.test/"));
+}
+
+/// Lo que se escribiria de la entrada actual de cada pestana, con su distancia a la actual.
+fn saved_frames(tabs: &[(&Tab, u32)], room: usize, forgotten: &dyn Fn(&str) -> bool) -> Vec<SessionFrames> {
+    let wanted = tabs.iter().enumerate().map(|(i, &(tab, far))| {
+        let saved = SessionFrames { window: 0, tab: i as u32, url: "https://a.test/".into(), entry: 0, steps: Vec::new(), current: 0 };
+        Wanted { tab, at: tab.index.unwrap(), far, saved }
+    });
+    frames_for_disk(wanted.collect(), room, forgotten)
+}
+
+#[test]
+fn the_frames_of_forgotten_sites_do_not_reach_the_disk_and_the_others_do_not_name_them() {
+    let mut t = tab(&["https://a.test/"]);
+    assert!(add(&mut t, 1, "https://m.test/", "", "https://b.test/"));
+    assert!(add(&mut t, 2, "https://www.b.test/secreto", "", "https://a.test/"));
+    assert!(add(&mut t, 3, "https://m.test/dentro", "https://b.test/p", "https://a.test/"));
+    let got = saved_frames(&[(&t, 0)], 1 << 20, &|h| h.ends_with("b.test"));
+    let frames: Vec<_> = got.iter().flat_map(|s| s.steps.iter().flatten()).collect();
+    assert!(!frames.is_empty());
+    assert!(frames.iter().all(|f| f.url.starts_with("https://m.test/#") || f.url == "https://m.test/"), "{frames:?}");
+    assert!(frames.iter().all(|f| f.asked.initiator.as_deref() == Some("null") && !format!("{f:?}").contains("b.test")));
+    // Al restaurar, quien los pidio es un origen opaco, no el navegador.
+    for (_, item) in run_from_disk(&got[0].steps, 0).iter().flat_map(|c| &c.0) {
+        let FrameSource::Url(asked) = &item.source else { panic!("{:?}", item.source) };
+        assert!(asked.initiator.as_ref().is_some_and(|o| o.is_opaque()));
+    }
+}
+
+#[test]
+fn what_does_not_fit_on_disk_is_the_frames_of_the_entries_farthest_from_the_current_one() {
+    let (mut near, mut far) = (tab(&["https://a.test/"]), tab(&["https://a.test/"]));
+    assert!(add(&mut near, 1, "https://cerca.test/", "", "https://a.test/"));
+    assert!(add(&mut far, 1, "https://lejos.test/", "", "https://a.test/"));
+    let all = saved_frames(&[(&far, 1), (&near, 0)], 1 << 20, &|_| false);
+    assert_eq!(all.iter().map(|s| s.tab).collect::<Vec<_>>(), [1, 0]);
+    let one = saved_frames(&[(&far, 1), (&near, 0)], 400, &|_| false);
+    assert_eq!(one.iter().map(|s| s.tab).collect::<Vec<_>>(), [1]);
+    assert!(saved_frames(&[(&near, 0)], 40, &|_| false).is_empty());
+    // Lo restaurado de dos entradas no comparte documentos ni columnas.
+    let (a, b) = (run_from_disk(&all[0].steps, 0), run_from_disk(&all[0].steps, 1));
+    assert!(a[0].0[0].0 != b[0].0[0].0 && a[0].0[0].1.doc != b[0].0[0].1.doc);
+}
+
+#[test]
+fn deleting_the_data_of_a_site_removes_its_frames_from_every_entry() {
+    let mut t = tab(&["https://a.test/"]);
+    assert!(add(&mut t, 1, "https://m.test/", "", "https://a.test/"));
+    assert!(add(&mut t, 2, "https://b.test/", "", "https://a.test/"));
+    assert!(add(&mut t, 3, "https://m.test/dentro", "https://b.test/p", "https://a.test/"));
+    for e in &mut t.entries {
+        e.state.subframes.forget_sites(&|u| u.host_str() == Some("b.test"));
+    }
+    let left: Vec<FrameId> = t.entries.iter().flat_map(|e| e.state.subframes.0.iter().map(|(f, _)| *f)).collect();
+    assert!(!left.is_empty() && left.iter().all(|&f| f == 1), "{left:?}");
 }

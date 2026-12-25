@@ -14,12 +14,38 @@ use rsm_url::Url;
 /// Marca de una columna apartada: el host numera los marcos desde 1 y no llega tan arriba.
 const ASIDE: FrameId = 1 << 31;
 
+/// La columna apartada numero `n`.
+pub(super) fn aside(n: FrameId) -> FrameId {
+    n | ASIDE
+}
+
+pub(super) fn is_aside(frame: FrameId) -> bool {
+    frame & ASIDE != 0
+}
+
 impl Subframes {
+    /// Se borraron datos de los sitios que cumplen `goes`: no queda nada de sus marcos, ni de los
+    /// que estaban dentro de un documento suyo.
+    pub(crate) fn forget_sites(&mut self, goes: &dyn Fn(&Url) -> bool) {
+        self.0.retain(|(_, item)| !of_sites(item, goes));
+    }
+
+    /// Si algun marco es de un sitio que cumple `goes`.
+    pub(crate) fn any_of_sites(&self, goes: &dyn Fn(&Url) -> bool) -> bool {
+        self.0.iter().any(|(_, item)| of_sites(item, goes))
+    }
+
     /// Aparta las columnas de los marcos que pueden volver; las demas se quitan.
     pub(in crate::history) fn set_aside(&mut self) {
         self.0.retain(|(_, item)| item.place.is_some() && matches!(item.source, FrameSource::Url(_)));
         self.0.iter_mut().for_each(|(frame, _)| *frame |= ASIDE);
     }
+}
+
+/// El marco es de uno de esos sitios, o esta dentro de un documento de uno.
+fn of_sites(item: &super::FrameItem, goes: &dyn Fn(&Url) -> bool) -> bool {
+    let gone = |url: &str| Url::parse(url).is_ok_and(|u| goes(&u));
+    gone(&item.url) || gone(&item.origin) || item.place.as_ref().is_some_and(|p| gone(&p.parent))
 }
 
 impl Tab {
