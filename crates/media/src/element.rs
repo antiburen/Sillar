@@ -349,7 +349,8 @@ impl Element {
         match clock {
             // Parado manda la posicion anotada al parar: la orden tarda en llegar al reproductor
             // y su reloj avanza un poco mas.
-            Some(c) if self.running && !self.seeking && self.ready >= 1 && !self.ended => {
+            // Con solo metadatos (nada que ensenar en la posicion) no avanza, como en Chrome.
+            Some(c) if self.running && !self.seeking && self.ready >= 2 && !self.ended => {
                 // El reloj del reproductor acumula el del sistema a 100 ns: se da de 100 en
                 // 100 us, como `performance.now()`. Llegado al final, el final justo.
                 let exact = self.clamp(to_seconds(c));
@@ -1272,6 +1273,21 @@ mod tests {
     }
 
     /// Mientras el reloj anda, `currentTime` va de 100 en 100 us; lo escrito se lee tal cual.
+    /// `play()` con solo metadatos: la posicion no sigue al reloj del reproductor.
+    #[test]
+    fn current_time_holds_without_data_at_the_position() {
+        let m = src("a");
+        let mut e = Element::default();
+        e.load(None);
+        e.stable(&m);
+        e.update(meta(), &m, false, None);
+        e.play(None, true, Some(0));
+        assert!(e.ready == 1 && e.running);
+        assert_eq!(e.current_time(Some(TICKS)), 0.0);
+        e.update(Update::Ready(4), &m, true, Some(TICKS));
+        assert_eq!(e.current_time(Some(TICKS)), 1.0);
+    }
+
     #[test]
     fn current_time_is_coarse_while_the_clock_runs() {
         let m = src("a");

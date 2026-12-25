@@ -19,8 +19,10 @@ const MAX_BYTES: usize = 512 << 20;
 const MAX_PENDING: usize = 64 << 20;
 /// Muestras por pista.
 const MAX_FRAMES: usize = 1 << 20;
-/// Tras un salto, distancia maxima a la que se acepta empezar por una muestra posterior.
+/// Hueco que la imagen cruza sin parar el reloj ([`Store::video_limit`]).
 const SNAP: i64 = 5_000_000;
+/// Como Chrome: datos que empiezan a menos de un segundo del principio valen como principio.
+const START_FUDGE: i64 = 10_000_000;
 /// Espera por datos antes de devolver el control al reproductor.
 const WAIT: Duration = Duration::from_millis(50);
 /// Configuraciones guardadas por pista: la actual, la del decodificador y las que aun usa alguna
@@ -51,6 +53,18 @@ struct Config {
     avc: Option<(usize, Vec<Vec<u8>>)>,
 }
 
+/// Hasta donde se ha entregado una pista, para saber si lo siguiente deja un hueco.
+#[derive(Clone, Copy, Default)]
+enum Reach {
+    /// Nada aun: se reproduce desde el principio.
+    #[default]
+    Start,
+    /// Tras un salto resuelto: vale la muestra elegida.
+    Any,
+    /// Fin de presentacion de lo entregado.
+    To(i64),
+}
+
 struct Track {
     id: u32,
     video: bool,
@@ -72,9 +86,43 @@ struct Track {
     /// entregadas desde el salto.
     skip: Option<(i64, u32)>,
     end_sent: bool,
+    reach: Reach,
+    /// La muestra mas larga anadida.
+    longest: i64,
 }
 
 impl Track {
+    /// Como Chrome al saltar: hasta dos muestras entre dos no es un hueco.
+    fn fudge(&self) -> i64 {
+        (2 * self.longest).clamp(100_000, 2 * START_FUDGE)
+    }
+
+    /// Si entregar `f` pasaria por encima de un hueco en el que hay que esperar: al principio,
+    /// datos que empiezan lejos; reproduciendo, solo el sonido (la imagen cruza, como en Chrome).
+    fn gap_before(&self, f: &Stored) -> bool {
+        match self.reach {
+            Reach::Start => f.pts >= START_FUDGE,
+            Reach::Any => false,
+            Reach::To(end) => !self.video && f.pts > end.saturating_add(self.fudge()),
+        }
+    }
+
+    /// Si desde la muestra `i` los datos llegan seguidos hasta `at`. Un hueco solo puede empezar
+    /// delante de una muestra clave (quitar se lleva lo que dependia, y tras el se anade desde una).
+    fn reaches(&self, i: usize, at: i64) -> bool {
+        let mut end = self.frames[i].pts;
+        for f in &self.frames[i..] {
+            if f.key && f.pts > end.saturating_add(self.fudge()) {
+                return false;
+            }
+            end = end.max(f.pts.saturating_add(f.duration.max(0)));
+            if end >= at {
+                return true;
+            }
+        }
+        false
+    }
+
     fn config(&self, serial: u32) -> Option<&Config> {
         self.configs.iter().find(|c| c.serial == serial)
     }
@@ -180,6 +228,8 @@ impl Store {
                                 seek: None,
                                 skip: None,
                                 end_sent: false,
+                                reach: Reach::Start,
+                                longest: 0,
                             })
                         }
                     }
@@ -211,6 +261,7 @@ impl Store {
                     if at < t.next && t.seek.is_none() {
                         t.next += 1;
                     }
+                    t.longest = t.longest.max(duration.clamp(0, START_FUDGE));
                     t.frames.insert(at, Stored { pts, dts, duration, key: key || !t.video, discard, config: t.current, data });
                     t.end_sent = false;
                 }
@@ -441,12 +492,16 @@ fn next(t: &mut Track, ended: bool) -> io::Result<Option<Demuxed>> {
         t.next = preroll(t, i, at);
         t.seek = None;
         t.skip = t.video.then_some((at, 0));
+        t.reach = Reach::Any;
     }
     if t.seek.is_some() {
         return Ok(None);
     }
     skip_disposable(t);
     if let Some(f) = t.frames.get(t.next) {
+        if t.gap_before(f) {
+            return Ok(None);
+        }
         // Otra calidad (u otro codec): el reproductor vacia el decodificador que tiene y crea
         // otro con la configuracion de esta muestra antes de pedirla de nuevo.
         if f.config != t.given {
@@ -457,6 +512,11 @@ fn next(t: &mut Track, ended: bool) -> io::Result<Option<Demuxed>> {
         if let Some((_, n)) = &mut t.skip {
             *n += 1;
         }
+        let end = f.pts.saturating_add(f.duration.max(0));
+        t.reach = Reach::To(match t.reach {
+            Reach::To(before) => before.max(end),
+            _ => end,
+        });
         let config = t.config(f.config);
         // VP9 dice cuales son clave; el audio, todo.
         let vp9 = config.is_some_and(|c| c.cfg.codec == rsm_protocol::MSE_CODEC_VP9);
@@ -540,8 +600,7 @@ fn disposable_h264(data: &[u8], length: usize) -> bool {
 /// Primera muestra que entregar tras resolver un salto a `at` en `i`: en Opus, Vorbis (cada paquete
 /// se solapa con el anterior) y MP3 (que toma bits de las tramas anteriores), la que contiene el
 /// punto 80 ms antes, sin pasar del principio de lo guardado ni de un cambio de configuracion.
-/// Los huecos que hay por medio no cortan: dentro de 80 ms no cabe uno mayor que [`SNAP`], y
-/// `resolve` ya decidio que el tramo llega seguido hasta `at`.
+/// Sin cruzar un hueco.
 fn preroll(t: &Track, i: usize, at: i64) -> usize {
     let needs = [rsm_protocol::MSE_CODEC_OPUS, rsm_protocol::MSE_CODEC_MP3, rsm_protocol::MSE_CODEC_VORBIS];
     if !t.frames.get(i).and_then(|f| t.config(f.config)).is_some_and(|c| needs.contains(&c.cfg.codec)) {
@@ -550,7 +609,8 @@ fn preroll(t: &Track, i: usize, at: i64) -> usize {
     let mut j = i;
     while j > 0 {
         let (prev, cur) = (&t.frames[j - 1], &t.frames[j]);
-        if prev.pts + prev.duration.max(0) <= at - OPUS_PREROLL || prev.config != cur.config {
+        let end = prev.pts + prev.duration.max(0);
+        if end <= at - OPUS_PREROLL || prev.config != cur.config || cur.pts > end.saturating_add(t.fudge()) {
             break;
         }
         j -= 1;
@@ -558,24 +618,26 @@ fn preroll(t: &Track, i: usize, at: i64) -> usize {
     j
 }
 
-/// Muestra por la que empezar tras saltar a `at`: el ultimo fotograma clave que no pasa de
-/// `at` (o la ultima muestra, en audio); si no lo hay, una que empiece poco despues. `None`:
-/// aun no hay datos alli.
+/// Muestra por la que empezar tras saltar a `at`: el ultimo fotograma clave que no pasa de `at`
+/// si los datos llegan seguidos hasta alli; si no, una que empiece a menos de dos muestras, o la
+/// primera si todo empieza en el primer segundo. `None`: aun no hay datos alli.
 fn resolve(t: &Track, at: i64, ended: bool) -> Option<usize> {
-    let before = t.frames.iter().enumerate().filter(|(_, f)| f.key && f.pts <= at).max_by_key(|(_, f)| f.pts);
-    if let Some((i, f)) = before {
-        // Que el tramo llegue de verdad hasta `at`, sin un hueco por medio.
-        let reach = t.frames[i..].iter().filter(|g| g.pts >= f.pts).map(|g| g.pts + g.duration).max().unwrap_or(f.pts);
-        if reach >= at || ended {
-            return Some(i);
-        }
+    let keys = || t.frames.iter().enumerate().filter(|(_, f)| f.key);
+    let past_the_end = ended && t.frames.iter().all(|f| f.pts <= at);
+    let before = keys().filter(|(_, f)| f.pts <= at).max_by_key(|(_, f)| f.pts);
+    if let Some((i, _)) = before
+        && (past_the_end || t.reaches(i, at))
+    {
+        return Some(i);
     }
-    let after = t.frames.iter().enumerate().filter(|(_, f)| f.key && f.pts > at && f.pts - at <= SNAP).min_by_key(|(_, f)| f.pts);
-    if let Some((i, _)) = after {
+    let next = keys().filter(|(_, f)| f.pts > at).min_by_key(|(_, f)| f.pts);
+    if let Some((i, f)) = next
+        && (f.pts - at <= t.fudge() || (before.is_none() && f.pts < START_FUDGE))
+    {
         return Some(i);
     }
     // Al final del medio, sin nada mas que vaya a llegar.
-    (ended && t.frames.last().is_none_or(|f| f.pts + f.duration <= at)).then_some(t.frames.len())
+    past_the_end.then_some(t.frames.len())
 }
 
 #[cfg(test)]
@@ -605,6 +667,8 @@ mod tests {
             seek: None,
             skip: at.map(|a| (a, 0)),
             end_sent: false,
+            reach: Reach::Any,
+            longest: 1,
         };
         let mut out = Vec::new();
         loop {
@@ -895,5 +959,80 @@ mod tests {
             append(&store, i * 2..i * 2 + 2, i * 2);
         }
         assert!(failed && lock(&store.st).tracks[0].configs.len() <= MAX_CONFIGS + 1);
+    }
+
+    /// Como Chrome: un salto a un hueco espera a que se tape, el sonido para donde hay un hueco,
+    /// la imagen lo cruza, y datos que empiezan a un segundo o mas no son el principio.
+    #[test]
+    fn holes_are_waited_for_like_chrome() {
+        const MS20: i64 = 200_000;
+        let audio =
+            MseTrack { id: 1, video: false, codec: rsm_protocol::MSE_CODEC_AAC, a: 48000, b: 2, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        // Muestras de 20 ms; `every` marca las clave (la imagen, una de cada diez).
+        let add = |store: &Store, frames: std::ops::Range<i64>, every: i64| {
+            let list: Vec<MseFrame> =
+                frames.clone().map(|i| MseFrame { pts: i * MS20, dts: i * MS20, duration: MS20, size: 6, key: i % every == 0, discard: 0 }).collect();
+            let data: Vec<u8> = frames.flat_map(|i| if i % every == 0 { [0, 0, 0, 2, 0x65, 0x88] } else { [0, 0, 0, 2, 0x41, 0x9a] }).collect();
+            store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+            store.apply(MseOp::Frames { track: 1, frames: list }).unwrap();
+        };
+        let read = |store: &Store| {
+            let mut g = lock(&store.st);
+            let t = g.tracks.iter_mut().find(|t| t.id == 1).unwrap();
+            let mut out = Vec::new();
+            while let Some(d) = next(t, false).unwrap() {
+                if let Demuxed::Packet(p) = d {
+                    out.push(p.time / MS20);
+                }
+            }
+            out.first().copied().zip(out.last().copied())
+        };
+        let new = |track: MseTrack| {
+            let store = Store::default();
+            store.apply(MseOp::Tracks { tracks: vec![track] }).unwrap();
+            store
+        };
+        // El sonido se para en el hueco (de 200 ms) y sigue cuando se tapa.
+        let store = new(audio.clone());
+        add(&store, 0..10, 1);
+        add(&store, 20..30, 1);
+        assert_eq!(read(&store), Some((0, 9)));
+        add(&store, 10..20, 1);
+        assert_eq!(read(&store), Some((10, 29)));
+        // Falta una sola muestra: no es un hueco.
+        let store = new(audio.clone());
+        add(&store, 0..10, 1);
+        add(&store, 11..20, 1);
+        assert_eq!(read(&store), Some((0, 19)));
+        // La imagen lo cruza reproduciendo, pero no se salta a el.
+        let store = new(quality(1, 320));
+        add(&store, 0..10, 10);
+        add(&store, 20..30, 10);
+        assert_eq!(read(&store), Some((0, 29)));
+        store.seek(15 * MS20);
+        assert_eq!(read(&store), None, "en el hueco no hay datos");
+        add(&store, 10..20, 10);
+        assert_eq!(read(&store), Some((10, 29)));
+        // Hasta dos muestras antes del tramo siguiente vale; mas, no.
+        let store = new(audio.clone());
+        add(&store, 0..10, 1);
+        add(&store, 100..110, 1);
+        store.seek(97 * MS20);
+        assert_eq!(read(&store), None);
+        store.seek(98 * MS20);
+        assert_eq!(read(&store), Some((100, 109)));
+        // Desde el principio: a menos de un segundo, si; a un segundo o mas, hay que ir alli.
+        let store = new(audio.clone());
+        add(&store, 45..55, 1);
+        assert_eq!(read(&store), Some((45, 54)));
+        store.seek(0);
+        assert_eq!(read(&store), Some((45, 54)));
+        let store = new(audio);
+        add(&store, 100..110, 1);
+        assert_eq!(read(&store), None);
+        store.seek(0);
+        assert_eq!(read(&store), None);
+        store.seek(100 * MS20);
+        assert_eq!(read(&store), Some((100, 109)));
     }
 }

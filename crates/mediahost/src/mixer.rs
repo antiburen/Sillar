@@ -271,7 +271,9 @@ impl Voice {
             }
         }
         self.control.set_clock(to_ticks(self.clock), !self.starved);
-        (was != self.starved).then_some(!self.starved)
+        // Sin el primer tramo de sonido no hay nada que contar: el elemento sigue en lo que diga
+        // el reproductor (con datos que empiezan lejos, solo los metadatos).
+        (was != self.starved && (!self.has_audio || self.begun)).then_some(!self.starved)
     }
 
     /// Olvida lo leido y sin sonar (cambio de tramo).
@@ -777,6 +779,24 @@ mod tests {
     /// Sin imagen para el instante actual (Media Source Extensions con el video por detras del
     /// audio), el reloj espera aunque quede sonido; con o sin pista de audio. Al llegar la
     /// imagen, sigue.
+    /// Antes del primer tramo de sonido la voz espera sin avisar; cuando llega, avisa de que hay.
+    #[test]
+    fn no_notice_before_the_first_audio_segment() {
+        let t0 = Instant::now();
+        let control = SharedMemory::create(CONTROL_LEN).unwrap();
+        let ring = SharedMemory::create(ring_len(48_000 * 4)).unwrap();
+        let writer = twin(&ring);
+        let mut v = Voice::new(Arc::new(Shm(control)), Shm(ring), t0).unwrap();
+        (v.has_audio, v.playing) = (true, true);
+        assert_eq!(v.tick(true, t0 + Duration::from_millis(20)), None);
+        assert!(v.starved);
+        let mut w = RingWriter::new(writer).unwrap();
+        w.begin(48_000, 0);
+        assert!(w.write(&vec![0.0; 48_000 * 2]) > 0);
+        let notices: Vec<bool> = (2..20).filter_map(|i| v.tick(true, t0 + Duration::from_millis(20 * i))).collect();
+        assert_eq!(notices, [true]);
+    }
+
     #[test]
     fn the_clock_waits_for_missing_video_even_with_audio() {
         for audio in [false, true] {

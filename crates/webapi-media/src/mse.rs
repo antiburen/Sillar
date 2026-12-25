@@ -727,6 +727,7 @@ fn run_append(cx: &Cx, rt: &mut Runtime, sb: Value, b: u64, generation: u32) -> 
     }
     sb_data(cx, b, |x| x.parser.push(&data));
     let mut failure: Option<&'static str> = None;
+    let mut activated = false;
     let mut highest = 0.0f64;
     let mut batches: Vec<Batch> = Vec::new();
     loop {
@@ -747,6 +748,7 @@ fn run_append(cx: &Cx, rt: &mut Runtime, sb: Value, b: u64, generation: u32) -> 
                     // Pasa a `activeSourceBuffers`.
                     Ok(true) => {
                         sb_data(cx, b, |x| x.active = true);
+                        activated = true;
                         let ms = ms_value_of(cx, rt, sb)?;
                         refresh_lists(cx, rt, ms, d, tracks_of(cx, d).len())?;
                         fire_list(cx, rt, ms, "active", &["addsourcebuffer"])?;
@@ -798,8 +800,13 @@ fn run_append(cx: &Cx, rt: &mut Runtime, sb: Value, b: u64, generation: u32) -> 
         send(cx, media, MseRequest::Duration(highest));
     }
     report_buffered(cx, d);
-    crate::events::fire_at(cx, rt, sb, "update", false, false)?;
-    crate::events::fire_at(cx, rt, sb, "updateend", false, false)?;
+    if activated {
+        // `addsourcebuffer` de `activeSourceBuffers` esta en la cola: van detras, como en Chrome.
+        queue_fire(cx, rt, sb, &["update", "updateend"]);
+    } else {
+        crate::events::fire_at(cx, rt, sb, "update", false, false)?;
+        crate::events::fire_at(cx, rt, sb, "updateend", false, false)?;
+    }
     Ok(())
 }
 
@@ -923,7 +930,17 @@ fn open(cx: &Cx, rt: &mut Runtime, ms: Value, d: u64, to: impl FnOnce(&mut MsDat
     })
     .unwrap_or(false);
     if ok {
-        queue_fire(cx, rt, ms, &["sourceopen"]);
+        // Una tarea de por medio: el `loadstart` del elemento, que se encola al acabar la vuelta en
+        // la que se adjunta, sale antes, como en Chrome.
+        let r = rt.root(ms);
+        crate::eventloop::queue_task(
+            cx,
+            Box::new(move |cx, rt| {
+                let ms = r.get(rt);
+                queue_fire(cx, rt, ms, &["sourceopen"]);
+                Ok(())
+            }),
+        );
     }
     ok
 }
