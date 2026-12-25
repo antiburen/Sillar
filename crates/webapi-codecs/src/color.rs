@@ -143,10 +143,119 @@ impl Matrix {
     }
 }
 
+/// Pares de pixeles que se convierten a la vez en la via rapida.
+const PAIRS: usize = 8;
+
+impl Matrix {
+    /// `2 * PAIRS` pixeles opacos de 8 bits con los mismos valores que [`Matrix::rgb`] (todo cabe en
+    /// 32 bits). Cada bucle hace una sola cosa sobre arreglos de tamano fijo, para que el compilador
+    /// los vectorice.
+    #[inline(always)]
+    fn block(&self, y: &[u8; 2 * PAIRS], u: &[u8; PAIRS], v: &[u8; PAIRS], bgr: bool, out: &mut [u8; 8 * PAIRS]) {
+        let (mut r, mut g, mut b) = ([0i32; 2 * PAIRS], [0i32; 2 * PAIRS], [0i32; 2 * PAIRS]);
+        for i in 0..PAIRS {
+            let (u, v) = (i32::from(u[i]) - self.c_zero, i32::from(v[i]) - self.c_zero);
+            let chroma = (v * self.rv, -u * self.gu - v * self.gv, u * self.bu);
+            (r[2 * i], g[2 * i], b[2 * i]) = chroma;
+            (r[2 * i + 1], g[2 * i + 1], b[2 * i + 1]) = chroma;
+        }
+        let mut l = [0i32; 2 * PAIRS];
+        for i in 0..2 * PAIRS {
+            l[i] = (i32::from(y[i]) - self.y_zero) * self.y + (1 << 15);
+        }
+        let (first, third) = if bgr { (&b, &r) } else { (&r, &b) };
+        let mut pixels = [0u32; 2 * PAIRS];
+        for i in 0..2 * PAIRS {
+            let byte = |n: i32| (n >> 16).clamp(0, 255) as u32;
+            pixels[i] = byte(l[i] + first[i]) | byte(l[i] + g[i]) << 8 | byte(l[i] + third[i]) << 16 | 0xff00_0000;
+        }
+        for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
+            *o = p.to_le_bytes();
+        }
+    }
+
+    /// Los bloques enteros de una fila con un plano `U` y otro `V`. Sin expandir donde se llama:
+    /// asi el compilador vectoriza el bucle entero.
+    #[inline(never)]
+    fn planar_blocks(&self, y: &[u8], u: &[u8], v: &[u8], bgr: bool, out: &mut [u8]) {
+        let blocks = out.as_chunks_mut::<{ 8 * PAIRS }>().0.iter_mut().zip(y.as_chunks::<{ 2 * PAIRS }>().0);
+        for ((o, y), (u, v)) in blocks.zip(u.as_chunks::<PAIRS>().0.iter().zip(v.as_chunks::<PAIRS>().0)) {
+            self.block(y, u, v, bgr, o);
+        }
+    }
+
+    /// Lo mismo con `U` y `V` entrelazados (NV12).
+    #[inline(never)]
+    fn nv12_blocks(&self, y: &[u8], uv: &[u8], bgr: bool, out: &mut [u8]) {
+        let blocks = out.as_chunks_mut::<{ 8 * PAIRS }>().0.iter_mut().zip(y.as_chunks::<{ 2 * PAIRS }>().0);
+        for ((o, y), uv) in blocks.zip(uv.as_chunks::<{ 2 * PAIRS }>().0) {
+            let (mut u, mut v) = ([0u8; PAIRS], [0u8; PAIRS]);
+            for i in 0..PAIRS {
+                (u[i], v[i]) = (uv[2 * i], uv[2 * i + 1]);
+            }
+            self.block(y, &u, &v, bgr, o);
+        }
+    }
+}
+
+/// La via rapida: 8 bits sin alfa con crominancia cada dos pixeles (I420, I422 y NV12), derecho a
+/// `out` (RGBA, o BGRA con `bgr`; la fila `i` empieza en `offset + i * stride`). Da los mismos
+/// valores que el camino general. `false`, sin escribir nada, si el caso no es de estos.
+#[allow(clippy::too_many_arguments)]
+pub fn yuv_into(format: &Format, w: u32, h: u32, data: &[u8], r: Rect, cs: &ColorSpace, bgr: bool, out: &mut [u8], offset: usize, stride: usize) -> bool {
+    let (Some(c), true) = (format.planes.get(1), format.bits == 8 && format.planes.len() <= 3) else { return false };
+    if c.sub_x != 2 || !r.x.is_multiple_of(2) || r.w == 0 || r.h == 0 {
+        return false;
+    }
+    let (width, chroma_w, row_w) = (w as usize, w.div_ceil(2) as usize, r.w as usize);
+    let (y_size, c_size) = (width * h as usize, chroma_w * h.div_ceil(c.sub_y) as usize);
+    let end = offset + (r.h as usize - 1) * stride + row_w * 4;
+    if data.len() < y_size + 2 * c_size || out.len() < end || r.x as usize + row_w > width || r.y + r.h > h {
+        return false;
+    }
+    let matrix = Matrix::new(cs, 8);
+    let nv12 = format.kind == Kind::Nv12;
+    for row in 0..r.h as usize {
+        let y = r.y as usize + row;
+        let luma = &data[y * width + r.x as usize..][..row_w];
+        // En pares de pixeles desde el principio del plano de crominancia.
+        let at = (y / c.sub_y as usize) * chroma_w + r.x as usize / 2;
+        let out = &mut out[offset + row * stride..][..row_w * 4];
+        // Los bloques enteros, y en uno aparte lo que no llena otro.
+        let (done, pairs) = (row_w - row_w % (2 * PAIRS), (row_w % (2 * PAIRS)).div_ceil(2));
+        let (mut y, mut o) = ([0u8; 2 * PAIRS], [0u8; 8 * PAIRS]);
+        y[..row_w - done].copy_from_slice(&luma[done..]);
+        if nv12 {
+            let uv = &data[y_size + 2 * at..][..2 * row_w.div_ceil(2)];
+            matrix.nv12_blocks(&luma[..done], &uv[..done], bgr, &mut out[..done * 4]);
+            if pairs > 0 {
+                let mut tail = [0u8; 2 * PAIRS];
+                tail[..2 * pairs].copy_from_slice(&uv[done..]);
+                matrix.nv12_blocks(&y, &tail, bgr, &mut o);
+            }
+        } else {
+            let u = &data[y_size + at..][..row_w.div_ceil(2)];
+            let v = &data[y_size + c_size + at..][..row_w.div_ceil(2)];
+            matrix.planar_blocks(&luma[..done], &u[..done / 2], &v[..done / 2], bgr, &mut out[..done * 4]);
+            if pairs > 0 {
+                let (mut tail_u, mut tail_v) = ([0u8; PAIRS], [0u8; PAIRS]);
+                tail_u[..pairs].copy_from_slice(&u[done / 2..]);
+                tail_v[..pairs].copy_from_slice(&v[done / 2..]);
+                matrix.planar_blocks(&y, &tail_u, &tail_v, bgr, &mut o);
+            }
+        }
+        out[done * 4..].copy_from_slice(&o[..(row_w - done) * 4]);
+    }
+    true
+}
+
 /// El rectangulo `r` de un fotograma de `w`x`h` (planos sin huecos en `data`) como RGBA sin
 /// huecos. `r` cabe en el fotograma y `data` tiene su tamano.
 pub fn to_rgba(format: &Format, w: u32, h: u32, data: &[u8], r: Rect, cs: &ColorSpace) -> Vec<u8> {
     let mut out = vec![255u8; r.w as usize * r.h as usize * 4];
+    if yuv_into(format, w, h, data, r, cs, false, &mut out, 0, r.w as usize * 4) {
+        return out;
+    }
     let mut base = [0usize; 4];
     let mut stride = [0usize; 4];
     let mut at = 0;
@@ -278,5 +387,50 @@ mod tests {
         let mut red = [255, 0, 0, 255, 255, 255, 255, 255];
         srgb_to_p3(&mut red);
         assert_eq!(red, [234, 51, 35, 255, 255, 255, 255, 255]);
+    }
+
+    /// La via rapida da lo mismo que mirar cada pixel con `Matrix::rgb`: con cada matriz y rango,
+    /// en los tres formatos, con anchos impares, recorte, hueco entre filas y orden BGRA.
+    #[test]
+    fn the_fast_path_gives_the_same_values() {
+        let formats = ["I420", "I422", "NV12"].map(|n| Format::by_name(n).expect("existe"));
+        let (w, h) = (261u32, 9u32);
+        let data: Vec<u8> = (0..w * h * 4).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        for (format, matrix, full) in
+            formats.iter().flat_map(|f| ["bt709", "smpte170m", "bt2020-ncl"].into_iter().flat_map(move |m| [false, true].map(|r| (*f, m, r))))
+        {
+            let cs = ColorSpace { matrix: Some(matrix), full_range: Some(full), ..ColorSpace::default() };
+            let m = Matrix::new(&cs, 8);
+            let c = format.planes[1];
+            let (cw, ch) = (w.div_ceil(2) as usize, h.div_ceil(c.sub_y) as usize);
+            let y_size = (w * h) as usize;
+            for r in [Rect { x: 0, y: 0, w, h }, Rect { x: 2, y: 2, w: 7, h: 5 }, Rect { x: 4, y: 0, w: 1, h: 1 }] {
+                for bgr in [false, true] {
+                    let stride = r.w as usize * 4 + 12;
+                    let mut out = vec![7u8; 3 + stride * r.h as usize];
+                    assert!(yuv_into(format, w, h, &data, r, &cs, bgr, &mut out, 3, stride));
+                    for (row, col) in (0..r.h).flat_map(|row| (0..r.w).map(move |col| (row, col))) {
+                        let (x, y) = ((r.x + col) as usize, (r.y + row) as usize);
+                        let at = (y / c.sub_y as usize) * cw + x / 2;
+                        let (u, v) = match format.kind {
+                            Kind::Nv12 => (data[y_size + 2 * at], data[y_size + 2 * at + 1]),
+                            _ => (data[y_size + at], data[y_size + cw * ch + at]),
+                        };
+                        let [red, green, blue] = m.rgb(i32::from(data[y * w as usize + x]), i32::from(u), i32::from(v));
+                        let want = if bgr { [blue, green, red, 255] } else { [red, green, blue, 255] };
+                        let got = &out[3 + row as usize * stride + col as usize * 4..][..4];
+                        assert_eq!(got, want, "{} {matrix} {full} {bgr} {r:?} en {x},{y}", format.name);
+                    }
+                    // Ni lo de antes ni los huecos entre filas se tocan.
+                    assert!(out[..3].iter().chain(&out[3 + r.w as usize * 4..3 + stride]).all(|b| *b == 7));
+                }
+            }
+        }
+        // Lo que no es de la via rapida no escribe nada.
+        let i444 = Format::by_name("I444").expect("existe");
+        let mut out = vec![7u8; 64];
+        assert!(!yuv_into(i444, 4, 4, &data, Rect { x: 0, y: 0, w: 4, h: 4 }, &ColorSpace::default(), false, &mut out, 0, 16));
+        assert!(!yuv_into(formats[0], 4, 4, &data, Rect { x: 0, y: 0, w: 4, h: 4 }, &ColorSpace::default(), false, &mut out[..63], 0, 16));
+        assert!(out.iter().all(|b| *b == 7));
     }
 }

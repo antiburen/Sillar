@@ -1,8 +1,8 @@
 //! `VideoFrame`: una referencia a unos pixeles que no cambian, con su rectangulo visible, su
 //! tamano de presentacion, su marca de tiempo, su color, su giro y su espejo.
 
-use crate::color::{ColorSpace, order_channels, srgb_to_p3, to_rgba};
-use crate::layout::{Format, Layout, PlaneLayout, Rect, compute, copy_planes};
+use crate::color::{ColorSpace, order_channels, srgb_to_p3, to_rgba, yuv_into};
+use crate::layout::{Format, Kind, Layout, PlaneLayout, Rect, compute, copy_planes};
 use crate::memory::{Account, Charge, MAX_BUFFER};
 use crate::{MAX_SAFE, detach, dictionary, enforce, missing, transfer_list};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
@@ -465,6 +465,14 @@ fn copy_into(f: &Frame, px: &Pixels, c: &Copy, noise: Option<u64>, out: &mut [u8
             // El cuarto byte de `RGBX` y `BGRX` es relleno: sale opaco.
             if !(dst.is_rgb() && (c.to.is_some_and(|t| t != f.format) || c.p3 || !f.format.has_alpha())) {
                 copy_planes(px.format, px.width, px.height, &c.layout, data, out, false);
+                return;
+            }
+            // Lo corriente en video va derecho al destino, sin copia intermedia.
+            let bgr = matches!(dst.kind, Kind::Rgb { bgr: true, .. });
+            if !c.p3
+                && let Some(at) = c.layout.planes.first()
+                && yuv_into(f.format_of(px), px.width, px.height, data, r, &f.color, bgr, out, at.at.offset as usize, at.at.stride as usize)
+            {
                 return;
             }
             to_rgba(f.format_of(px), px.width, px.height, data, r, &f.color)
