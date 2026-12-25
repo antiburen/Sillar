@@ -14,6 +14,7 @@
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
+use rsm_webapi_core::events;
 use rsm_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
@@ -47,12 +48,36 @@ fn fonts_obj(cx: &Cx, rt: &mut Runtime) -> HostResult {
     let c = cx.c().get("FontFaceSet");
     let v = cx.new_obj(rt, c, ObjData::Plain)?;
     let p = rt.create_promise();
-    if cx.page.borrow().ready_state == "complete" {
+    if cx.page.borrow().ready_state == "complete" && !cx.with_host(|h, _| h.fonts_loading()) {
         rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e))?;
     }
     cx.slot_set(rt, v, "ready", p)?;
     cx.slot_set(rt, g, "fontSet", v)?;
     Ok(v)
+}
+
+/// Empezo o termino una carga de fuentes, o cargo el documento: resuelve las promesas de las
+/// caras, dispara `loading`, `loadingdone` y `loadingerror` y cumple `ready`.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn changed(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    let g = rt.global_object();
+    let notify = cx.ex.fonts_notify.borrow().as_ref().map(|f| f.get(rt));
+    let Some(notify) = notify else { return Ok(()) };
+    let progress = cx.with_host(|h, d| h.font_progress(d));
+    let set = cx.slot_get(rt, g, "fontSet")?;
+    let loaded = keys(cx, rt, &progress.loaded)?;
+    let failed = keys(cx, rt, &progress.failed)?;
+    let loading = if progress.loading { Value::TRUE } else { Value::FALSE };
+    call(cx, rt, notify, Value::UNDEFINED, &[set, loading, loaded, failed])?;
+    Ok(())
+}
+
+fn keys(cx: &Cx, rt: &mut Runtime, list: &[usize]) -> Res<Value> {
+    let mut out = Vec::with_capacity(list.len());
+    for k in list {
+        out.push(Value::number(*k as f64));
+    }
+    rt.array(&out).map_err(|e| cx.jerr(e))
 }
 
 /// Las caras `@font-face` del documento: `[clave, familia, estilo, peso, anchura, rango, display,
@@ -71,14 +96,40 @@ fn face_data(cx: &Cx, rt: &mut Runtime) -> HostResult {
 }
 
 /// Operaciones de las caras creadas por scripts: `op(0, css)` crea (clave o -1), `op(1, clave)`
-/// da el estado, `op(2, clave)` y `op(3, clave)` la meten y la sacan de `document.fonts` y
-/// `op(4, clave)` la descarga.
+/// da el estado, `op(2, clave)` y `op(3, clave)` la meten y la sacan de `document.fonts`,
+/// `op(4, clave)` la descarga, `op(5, css, buffer)` crea una con esos bytes, `op(6, font, text)`
+/// carga las que haria falta (sus claves, o -1 si `font` no vale), `op(7, avisar)` guarda a
+/// quien avisar de los cambios, `op(8, tipo, vestir)` dispara un suceso de `document.fonts`,
+/// `op(9)` renueva `ready` si ya se cumplio y hay una carga y `op(10)` lo cumple si el documento cargo.
 fn face_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let which = c.arg(0).as_number().unwrap_or(-1.0);
     if which == 0.0 {
         let css = arg_str(cx, rt, c, 1)?;
         let key = cx.with_host(|h, d| h.font_face_create(d, &css));
         return num(key.map_or(-1.0, |k| k as f64));
+    }
+    match which {
+        5.0 => {
+            let css = arg_str(cx, rt, c, 1)?;
+            let bytes = rt.buffer_bytes(c.arg(2)).map(<[u8]>::to_vec).unwrap_or_default();
+            let key = cx.with_host(|h, d| h.font_face_binary(d, &css, &bytes));
+            return num(key.map_or(-1.0, |k| k as f64));
+        }
+        6.0 => {
+            let font = arg_str(cx, rt, c, 1)?;
+            let text = arg_str(cx, rt, c, 2)?;
+            return match cx.with_host(|h, d| h.fonts_load(d, &font, &text)) {
+                Some(found) => keys(cx, rt, &found),
+                None => num(-1.0),
+            };
+        }
+        7.0 => {
+            let notify = rt.root(c.arg(1));
+            *cx.ex.fonts_notify.borrow_mut() = Some(notify);
+            return Ok(Value::UNDEFINED);
+        }
+        8.0..=10.0 => return set_op(cx, rt, c, which),
+        _ => {}
     }
     let key = c.arg(1).as_number().filter(|k| *k >= 0.0).map_or(0, |k| k as usize);
     match which {
@@ -95,21 +146,48 @@ fn face_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     }
 }
 
+/// `op(8, tipo, vestir)`, `op(9)` y `op(10)`, sobre `document.fonts`.
+fn set_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo, which: f64) -> HostResult {
+    let g = rt.global_object();
+    let set = cx.slot_get(rt, g, "fontSet")?;
+    if !set.is_object() {
+        return Ok(Value::UNDEFINED);
+    }
+    let ready = cx.slot_get(rt, set, "ready")?;
+    let pending = rt.promise_state(ready).is_none();
+    if which == 8.0 {
+        let kind = arg_str(cx, rt, c, 1)?;
+        let target = events::target_of(cx, rt, set)?;
+        let (ev, d) = events::new_trusted_event(cx, rt, "Event", &kind, false, false)?;
+        call(cx, rt, c.arg(2), Value::UNDEFINED, &[ev])?;
+        events::dispatch(cx, rt, target, set, ev, d)?;
+    } else if which == 9.0 && !pending && cx.with_host(|h, _| h.fonts_loading()) {
+        let next = rt.create_promise();
+        cx.slot_set(rt, set, "ready", next)?;
+    } else if which == 10.0 && pending && cx.page.borrow().ready_state == "complete" {
+        rt.fulfill_promise(ready, set).map_err(|e| cx.jerr(e))?;
+    }
+    Ok(Value::UNDEFINED)
+}
+
 /// `FontFace` y `document.fonts` como conjunto (setlike) de caras: la misma regla da siempre el
 /// mismo objeto. Estan las de las hojas del documento y, detras, las que los scripts crean con
-/// `new FontFace(familia, 'url(...)', descriptores)` y anaden. Los origenes binarios
-/// (`ArrayBuffer`) no se cargan: la cara queda en `error`. `loaded` de una cara creada por un
-/// script se resuelve mirando su estado cada poco mientras se descarga.
+/// `new FontFace(familia, origen, descriptores)` y anaden. El origen es una lista de `url()` y
+/// `local()` o los bytes de la fuente. Las promesas de las caras y los sucesos del conjunto se
+/// atienden cuando la pagina avisa de un cambio (`changed`).
 const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R = Reflect.apply, DP = Object.defineProperty, OC = Object.create, Str = String, Prom = Promise, DOMEx = DOMException;
   const MG = Map.prototype.get, MS = Map.prototype.set, MD = Map.prototype.delete, WG = WeakMap.prototype.get, WS = WeakMap.prototype.set, WH = WeakMap.prototype.has;
-  const MapC = Map, ObjectC = Object, PThen = Promise.prototype.then, isView = ArrayBuffer.isView, AB = ArrayBuffer, later = globalThis.setTimeout;
+  const MapC = Map, ObjectC = Object, PThen = Promise.prototype.then, isView = ArrayBuffer.isView, AB = ArrayBuffer;
+  const Ev = Event, construct = Reflect.construct, freeze = Object.freeze;
   const setProto = ObjectC.setPrototypeOf, toStringTag = Symbol.toStringTag, iterator = Symbol.iterator, FFS = FontFaceSet;
   const Iter = ObjectC.getPrototypeOf([][iterator]());
   // La clase corre despues que la pagina: sus descriptores no heredan lo que ella haya puesto.
   const dp = (o, k, desc) => DP(o, k, setProto(desc, null));
   const mget = (m, k) => R(MG, m, [k]), mset = (m, k, v) => R(MS, m, [k, v]), mdel = (m, k) => R(MD, m, [k]);
   const wget = (m, k) => R(WG, m, [k]), wset = (m, k, v) => R(WS, m, [k, v]), whas = (m, k) => R(WH, m, [k]);
-  const S = new WeakMap(), mine = new WeakMap(), loaded = new WeakMap(), added = new MapC(); let sheet = new MapC();
+  const S = new WeakMap(), mine = new WeakMap(), promises = new WeakMap(), events = new WeakMap(), added = new MapC(); let sheet = new MapC();
+  // Caras con una promesa por resolver, y lo terminado de la tanda de cargas en curso.
+  let waiting = [], active = false, done = [], failed = [];
   const d = (o, k, v) => DP(o, k, { __proto__: null, value: v, writable: true, configurable: true });
   // `FontFace` y lo que hace `document.fonts`, al primer uso de cualquiera de ellos.
   const build = () => {
@@ -124,36 +202,35 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
       let css = '@font-face{font-family:' + quote(family) + ';';
       for (let i = 0; i < DESC.length; i++) { const v = ds[DESC[i][0]]; if (v !== undefined) { r[i + 2] = Str(v); css += DESC[i][1] + ':' + Str(v) + ';'; } }
       const binary = source instanceof AB || isView(source);
-      if (!binary) { r[0] = op(0, css + 'src:' + Str(source) + '}'); if (r[0] >= 0) r[8] = 'unloaded'; }
+      r[0] = binary ? op(5, css, source) : op(0, css + 'src:' + Str(source) + '}');
+      if (r[0] >= 0) r[8] = binary ? 'loaded' : 'unloaded';
       wset(S, this, r);
-      let ok, ko; const p = new Prom((a, b) => { ok = a; ko = b; });
-      // Que el rechazo no se informe, sin que `then` consulte la especie de la pagina.
-      dp(p, 'constructor', { __proto__: null, value: undefined, configurable: true }); R(PThen, p, [undefined, () => {}]); delete p.constructor;
-      wset(mine, this, { p, ok, ko, polling: false, settled: r[0] < 0 });
-      if (r[0] < 0) ko(binary ? netErr() : new DOMEx(`Failed to construct 'FontFace': The source provided ('${source}') could not be parsed as a value list.`, 'SyntaxError'));
+      wset(mine, this, true);
+      if (r[0] < 0) { const m = promiseOf(this); m.settled = true; m.ko(new DOMEx(binary ? 'Invalid font data in ArrayBuffer.' : `Failed to construct 'FontFace': The source provided ('${source}') could not be parsed as a value list.`, 'SyntaxError')); }
     }
     const P = FontFace.prototype;
     // Lo de `document.fonts`, para los miembros que ya estan en su prototipo.
     const M = { __proto__: null };
     dp(FontFace, 'prototype', { writable: false });
     const row = f => { const r = wget(S, f); if (!r) throw new TE('Illegal invocation'); return r; };
-    const settle = (f, st) => { const m = wget(mine, f); if (!m || m.settled) return; if (st === 'loaded') { m.settled = true; m.ok(f); }
+    const promiseOf = f => { let m = wget(promises, f); if (m) return m;
+      let ok, ko; const p = new Prom((a, b) => { ok = a; ko = b; });
+      // Que el rechazo no se informe, sin que `then` consulte la especie de la pagina.
+      dp(p, 'constructor', { __proto__: null, value: undefined, configurable: true }); R(PThen, p, [undefined, () => {}]); delete p.constructor;
+      m = { __proto__: null, p, ok, ko, settled: false, queued: false }; wset(promises, f, m); return m; };
+    const settle = (f, st) => { const m = wget(promises, f); if (!m || m.settled) return; if (st === 'loaded') { m.settled = true; m.ok(f); }
       else if (st === 'error') { m.settled = true; m.ko(netErr()); } };
-    const statusOf = f => { const r = row(f); if (!whas(mine, f)) return r[8]; const st = r[0] < 0 ? 'error' : op(1, r[0]); r[8] = st; settle(f, st); return st; };
-    // Mira el estado cada 50 ms mientras se descarga, como mucho un minuto; sin descarga en marcha,
-    // `patience` vueltas.
-    const watch = (f, patience) => { const m = wget(mine, f); if (!m || m.polling || m.settled || !later) return; m.polling = true; let n = 0, total = 0;
-      const tick = () => { const st = statusOf(f); if (m.settled || ++total > 1200 || (st === 'unloaded' && ++n > patience)) { m.polling = false; return; } later(tick, 50); };
-      later(tick, 0); };
+    const statusOf = f => { const r = row(f); const st = r[0] < 0 ? 'error' : op(1, r[0]); r[8] = st; settle(f, st); return st; };
     const NAMES = ['family', 'style', 'weight', 'stretch', 'unicodeRange', 'display', 'featureSettings'];
     for (let i = 0; i < NAMES.length; i++) dp(P, NAMES[i], { get() { return row(this)[i + 1]; }, enumerable: true, configurable: true });
     dp(P, 'status', { get() { return statusOf(this); }, enumerable: true, configurable: true });
     const NORMAL = ['variant', 'variationSettings', 'ascentOverride', 'descentOverride', 'lineGapOverride'];
     for (let i = 0; i < NORMAL.length; i++) dp(P, NORMAL[i], { get() { row(this); return 'normal'; }, enumerable: true, configurable: true });
-    const loadedOf = f => { const r = row(f); const m = wget(mine, f); if (m) { statusOf(f); return m.p; } let p = wget(loaded, f);
-      if (!p) { p = R(PThen, document.fonts.ready, [() => { if (r[8] === 'error') throw netErr(); return f; }]); wset(loaded, f, p); } return p; };
+    const loadedOf = f => { row(f); const m = promiseOf(f); statusOf(f);
+      if (!m.settled && !m.queued) { m.queued = true; dp(waiting, waiting.length, { __proto__: null, value: f, writable: true, enumerable: true, configurable: true }); }
+      return m.p; };
     dp(P, 'loaded', { get() { return loadedOf(this); }, enumerable: true, configurable: true });
-    d(P, 'load', function load() { const r = row(this); if (r[0] >= 0) op(4, r[0]); if (whas(mine, this)) watch(this, 40); return loadedOf(this); });
+    d(P, 'load', function load() { const r = row(this); if (r[0] >= 0) op(4, r[0]); op(9); return loadedOf(this); });
     dp(P, toStringTag, { value: 'FontFace', configurable: true });
     // Las caras de las hojas se guardan solo mientras siguen en ellas; las de los scripts, mientras
     // estan en el conjunto.
@@ -175,16 +252,60 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
     d(M, 'values', function values() { return iter(this, false); });
     d(M, 'keys', function keys() { return iter(this, false); });
     d(M, 'entries', function entries() { return iter(this, true); });
-    d(M, 'add', function add(f) { self(this); face(f, 'add'); const r = wget(S, f); if (whas(mine, f) && r[0] >= 0 && op(2, r[0])) { mset(added, r[0], f); watch(f, 40); } return this; });
+    d(M, 'add', function add(f) { self(this); face(f, 'add'); const r = wget(S, f); if (whas(mine, f) && r[0] >= 0 && op(2, r[0])) mset(added, r[0], f); return this; });
     d(M, 'delete', ({ delete(f) { self(this); face(f, 'delete'); const r = wget(S, f); if (!whas(mine, f) || r[0] < 0 || !op(3, r[0])) return false; mdel(added, r[0]); return true; } }).delete);
     d(M, 'clear', function clear() { self(this); const a = list(); for (let i = 0; i < a.length; i++) { const r = wget(S, a[i]); if (whas(mine, a[i]) && op(3, r[0])) mdel(added, r[0]); } });
-    ran('fonts', { __proto__: null, FontFace });
-    return { __proto__: null, FontFace, M };
+    const push = (a, v) => dp(a, a.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+    // Las caras del conjunto con esas claves, en el orden de las claves.
+    const pick = keys => { const a = list(), out = [];
+      for (let k = 0; k < keys.length; k++) for (let i = 0; i < a.length; i++) if (wget(S, a[i])[0] === keys[k]) { push(out, a[i]); break; }
+      return out; };
+    M.load = function (set, args) { return new Prom((ok, ko) => { self(set);
+      if (args.length < 1) throw new TE("Failed to execute 'load' on 'FontFaceSet': 1 argument required, but only 0 present.");
+      const font = Str(args[0]), keys = op(6, font, args[1] === undefined ? ' ' : Str(args[1]));
+      if (keys === -1) throw new DOMEx(`Failed to execute 'load' on 'FontFaceSet': Could not resolve '${font}' as a font.`, 'SyntaxError');
+      // `ready` es otra promesa desde que empieza la carga, como en Chrome.
+      op(9);
+      const found = pick(keys); let left = found.length;
+      if (!left) ok(found);
+      for (let i = 0; i < found.length; i++) R(PThen, loadedOf(found[i]), [() => { if (!--left) ok(found); }, ko]); }); };
+    function FontFaceSetLoadEvent(type) { const init = arguments.length > 1 ? arguments[1] : undefined;
+      if (!new.target) throw new TE("Failed to construct 'FontFaceSetLoadEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+      if (arguments.length < 1) throw new TE("Failed to construct 'FontFaceSetLoadEvent': 1 argument required, but only 0 present.");
+      const faces = []; if (init != null && init.fontfaces !== undefined) for (const f of init.fontfaces) push(faces, f);
+      const e = construct(Ev, [type, init], new.target); wset(events, e, freeze(faces)); return e; }
+    const EP = FontFaceSetLoadEvent.prototype;
+    setProto(FontFaceSetLoadEvent, Ev); setProto(EP, Ev.prototype);
+    dp(FontFaceSetLoadEvent, 'prototype', { writable: false });
+    dp(EP, 'fontfaces', { get() { const f = wget(events, this); if (!f) throw new TE('Illegal invocation'); return f; }, enumerable: true, configurable: true });
+    dp(EP, toStringTag, { value: 'FontFaceSetLoadEvent', configurable: true });
+    const fire = (type, faces) => op(8, type, e => { setProto(e, EP); wset(events, e, freeze(faces)); });
+    M.changed = function (set, loading, ok, ko) {
+      const rest = [];
+      for (let i = 0; i < waiting.length; i++) { const f = waiting[i]; statusOf(f); if (!wget(promises, f).settled) push(rest, f); }
+      waiting = rest;
+      if (!set) return;
+      for (let i = 0; i < ok.length; i++) push(done, ok[i]);
+      for (let i = 0; i < ko.length; i++) push(failed, ko[i]);
+      if (!active && (loading || done.length || failed.length)) { active = true; op(9); fire('loading', []); }
+      if (active && !loading) { active = false; const a = pick(done), b = pick(failed); done = []; failed = [];
+        fire('loadingdone', a); if (b.length) fire('loadingerror', b); }
+      if (!loading) op(10);
+    };
+    ran('fonts', { __proto__: null, FontFace, FontFaceSetLoadEvent });
+    return { __proto__: null, FontFace, FontFaceSetLoadEvent, M };
   };
   const FP = FFS.prototype;
   let built;
   const made = () => built || (built = build());
   lazy(globalThis, 'FontFace', () => made().FontFace);
+  lazy(globalThis, 'FontFaceSetLoadEvent', () => made().FontFaceSetLoadEvent);
+  // Sin nada que contar no hace falta construir las clases: solo se cumple `ready`.
+  op(7, (set, loading, ok, ko) => {
+    if (!built) { if (!set) return; if (!loading && !ok.length && !ko.length) { op(10); return; } }
+    made().M.changed(set, loading, ok, ko);
+  });
+  d(FP, 'load', function load(font) { return made().M.load(this, arguments); });
   const via = (name, self, args) => R(made().M[name], self, args);
   dp(FP, 'size', { get() { return via('size', this, []); }, enumerable: true, configurable: true });
   d(FP, 'has', function has(f) { return via('has', this, [f]); });

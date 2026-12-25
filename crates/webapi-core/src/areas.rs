@@ -288,6 +288,9 @@ pub struct Areas {
     pub constructed_sheet: fn(&ObjData) -> Option<u64>,
     /// `document.fonts` y `FontFace` en la ventana.
     pub fonts_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
+    /// Empezo o termino una carga de fuentes, o cargo el documento: sucesos y promesas de
+    /// `document.fonts` y `FontFace`.
+    pub fonts_changed: fn(&Cx, &mut Runtime) -> Res<()>,
     /// Web Audio (`AudioContext` y los suyos), solo en ventanas.
     pub audio_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
     /// DOM de SVG: los miembros de `SVGGraphicsElement`, `SVGGeometryElement` y
@@ -477,6 +480,7 @@ static SIN_AREAS: Areas = Areas {
     perf_waited: |_, _, _, _| Ok(()),
     csp_violation: |_, _, _| Ok(()),
     fonts_install: |_, _| Ok(()),
+    fonts_changed: |_, _| Ok(()),
     audio_install: |_, _| Ok(()),
     svg_graphics: |c| c,
     svg_geometry: |c| c,

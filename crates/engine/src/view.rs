@@ -841,10 +841,55 @@ impl View {
         if self.sync_font_rules() {
             self.rebuild_fonts(doc);
         }
-        match self.fonts.force(&rule, now) {
-            Some(r) => self.want_fonts.push(r),
-            None => self.check_fonts = true,
+        let (request, local) = self.fonts.force(&rule, now);
+        self.want_fonts.extend(request);
+        if local {
+            self.rebuild_fonts(doc);
+        } else {
+            self.check_fonts = true;
         }
+    }
+
+    /// `document.fonts.load(font, text)`: empieza a cargar las caras que harian falta y da sus
+    /// claves. `None` si `font` no es un atajo valido.
+    pub fn load_fonts(&mut self, doc: &Document, font: &str, text: &str, now: Instant) -> Option<Vec<usize>> {
+        let faces = self.matching_faces(doc, font, text)?;
+        let rules: Vec<_> = faces.into_iter().filter_map(|i| self.fonts.rule_at(i)).collect();
+        let keys: Vec<usize> = rules.iter().map(|r| self.face_key(r) as usize).collect();
+        for &key in &keys {
+            self.load_font_face(doc, key, now);
+        }
+        Some(keys)
+    }
+
+    /// `new FontFace(familia, buffer)`: la cara con esos bytes, ya cargada. `css` es su regla sin
+    /// `src` ni la llave final. `None` si no es una fuente, no cabe o ya hay demasiadas.
+    pub fn create_binary_font_face(&mut self, doc: &Document, css: &str, bytes: &[u8]) -> Option<usize> {
+        if bytes.len() >= MAX_FONT_BYTES {
+            return None;
+        }
+        let font = rsm_text::Font::from_bytes(bytes.to_vec(), 0).ok()?;
+        // Un origen propio de cada una: dos reglas iguales serian la misma cara.
+        let css = format!("{css}src:url(rsm-binary:{})}}", self.script_faces.len());
+        let key = self.create_font_face(doc, &css)?;
+        if self.sync_font_rules() {
+            self.rebuild_fonts(doc);
+        }
+        let rule = self.face_rule(key)?;
+        self.fonts.adopt(&rule, font).then_some(key)
+    }
+
+    /// Las caras de `document.fonts` que terminaron de cargar desde la ultima llamada y si queda
+    /// alguna cargando. Busca antes las que hagan falta.
+    pub fn font_progress(&mut self, doc: &Document, now: Instant) -> rsm_webapi::FontProgress {
+        self.flush(doc, now);
+        let mut progress = rsm_webapi::FontProgress::default();
+        for (rule, ok) in self.fonts.finished() {
+            let key = self.face_key(&rule) as usize;
+            if ok { &mut progress.loaded } else { &mut progress.failed }.push(key);
+        }
+        progress.loading = self.fonts.set_loading();
+        progress
     }
 
     /// Adopta las fuentes web que ya llegaron. El layout se rehace entero.

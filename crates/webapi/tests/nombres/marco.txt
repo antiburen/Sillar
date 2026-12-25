@@ -137,6 +137,7 @@
 0:Window.FocusEvent w-c function
 0:Window.FontFace w-c function
 0:Window.FontFaceSet w-c function
+0:Window.FontFaceSetLoadEvent w-c function
 0:Window.FormData w-c function
 0:Window.FormDataEvent w-c function
 0:Window.Function w-c function

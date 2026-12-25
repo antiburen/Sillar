@@ -57,6 +57,17 @@ pub struct FontFaceEntry {
     pub status: &'static str,
 }
 
+/// Lo que paso con las fuentes de `document.fonts` desde la ultima vez que se pregunto.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FontProgress {
+    /// Queda alguna cara cargando.
+    pub loading: bool,
+    /// Claves de las caras que terminaron de cargar.
+    pub loaded: Vec<usize>,
+    /// Claves de las que no se pudieron cargar.
+    pub failed: Vec<usize>,
+}
+
 /// Medidas de desplazamiento y cliente de un elemento (o del documento).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollMetrics {
@@ -1268,6 +1279,27 @@ pub trait Host {
     /// `FontFace.load()`: empieza a descargar la cara.
     fn font_face_load(&mut self, doc: &Document, key: usize) {
         let _ = (doc, key);
+    }
+    /// `new FontFace(familia, buffer)`: la cara con esos bytes. `css` es su regla `@font-face`
+    /// sin `src` ni la llave final. `None` si no vale (la cara queda en `error`).
+    fn font_face_binary(&mut self, doc: &Document, css: &str, bytes: &[u8]) -> Option<usize> {
+        let _ = (doc, css, bytes);
+        None
+    }
+    /// `document.fonts.load(font, text)`: empieza a cargar las caras que harian falta y da sus
+    /// claves. `None` si `font` no es un atajo valido.
+    fn fonts_load(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>> {
+        let _ = (doc, font, text);
+        Some(Vec::new())
+    }
+    /// Alguna cara de `document.fonts` se esta cargando.
+    fn fonts_loading(&mut self) -> bool {
+        false
+    }
+    /// Lo que paso con las fuentes desde la ultima llamada.
+    fn font_progress(&mut self, doc: &Document) -> FontProgress {
+        let _ = doc;
+        FontProgress::default()
     }
     /// Medidas de desplazamiento. `None` es el elemento de desplazamiento del documento.
     fn scroll_metrics(&mut self, doc: &Document, node: Option<NodeId>) -> ScrollMetrics {

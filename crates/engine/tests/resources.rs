@@ -280,6 +280,87 @@ fn script_font_faces_load_and_apply_when_added() {
     assert_eq!(t.urls().len(), 1);
 }
 
+/// `document.fonts.load()` carga las caras que pide su texto y las da; dispara `loading`,
+/// `loadingdone` y `loadingerror` (`FontFaceSetLoadEvent`), y `ready` espera a que terminen. Los
+/// sitios esperan esa promesa antes de dibujar en un lienzo.
+#[test]
+fn document_fonts_load_fetches_faces_and_fires_events() {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(arial) = std::fs::read(dir.join("arial.ttf")) else {
+        omitida("sin Arial en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/a.ttf", "font/ttf", arial);
+    t.load("<!DOCTYPE html><style>@font-face{font-family:W;src:url(a.ttf)} @font-face{font-family:V;src:url(no.woff2)} @font-face{font-family:L;src:local(Arial)} @font-face{font-family:M;src:local(NoExiste)}</style><p>x</p>");
+    assert_eq!(t.js("document.fonts.status"), "loaded");
+    t.js(
+        "window.ev = []; window.r = {}; const F = document.fonts, note = e => ev.push([e.type, e.constructor.name, e.isTrusted, e.fontfaces.map(f => f.family + ':' + f.status).join('+')].join(' '));\
+         F.onloading = note; F.onloadingdone = note; F.addEventListener('loadingerror', note); window.before = F.ready;\
+         F.load('16px W').then(l => r.w = [l.length, l[0] === [...F][0], l[0].status].join(), e => r.w = e.name);\
+         r.sync = [F.status, F.ready === before].join(); F.ready.then(s => r.ready = [s === F, F.status].join())",
+    );
+    for _ in 0..5 {
+        t.settle().tick(100);
+    }
+    assert_eq!(t.js("[r.sync, r.w, r.ready].join(' ')"), "loading,false 1,true,loaded true,loaded");
+    assert_eq!(t.js("ev.splice(0).join(' / ')"), "loading FontFaceSetLoadEvent true  / loadingdone FontFaceSetLoadEvent true W:loaded");
+    t.js("const G = document.fonts; G.load('16px V').catch(e => r.v = e.name); G.load('16px L').then(l => r.l = l.map(f => f.status).join());\
+         G.load('16px M').catch(e => r.m = e.name); G.load('nada').catch(e => r.bad = e.name); G.load('16px Arial').then(l => r.sys = l.length)");
+    for _ in 0..5 {
+        t.settle().tick(100);
+    }
+    assert_eq!(t.js("[r.v, r.l, r.m, r.bad, r.sys, document.fonts.check('16px L')].join()"), "NetworkError,loaded,NetworkError,SyntaxError,0,true");
+    let ev = t.js("ev.splice(0).join(' / ')");
+    assert!(ev.contains("loadingdone") && ev.contains("loadingerror FontFaceSetLoadEvent true V:error"), "{ev}");
+}
+
+/// Una fuente que la hoja pide al pintar tambien cuenta: `ready` la espera y el conjunto avisa.
+#[test]
+fn fonts_used_by_the_page_delay_ready_and_fire_loadingdone() {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(arial) = std::fs::read(dir.join("arial.ttf")) else {
+        omitida("sin Arial en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/a.ttf", "font/ttf", arial);
+    t.load(
+        "<!DOCTYPE html><style>@font-face{font-family:W;src:url(a.ttf)} p{font-family:W}</style><p>texto</p><script>\
+         window.ev = []; document.fonts.onloadingdone = e => ev.push(e.fontfaces.map(f => f.family).join()); document.fonts.ready.then(() => window.done = [...document.fonts][0].status)</script>",
+    );
+    for _ in 0..5 {
+        t.settle().tick(100);
+    }
+    assert_eq!(t.js("[window.done, ev.join('/')].join()"), "loaded,W");
+}
+
+/// `new FontFace` con los bytes de la fuente (`ArrayBuffer` o una vista) queda cargada al momento
+/// y se usa al anadirla; con `local()`, `load()` se cumple o se rechaza en vez de quedar pendiente.
+#[test]
+fn font_faces_from_bytes_and_local_sources_settle() {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(arial) = std::fs::read(dir.join("arial.ttf")) else {
+        omitida("sin Arial en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/a.ttf", "font/ttf", arial);
+    t.load("<!DOCTYPE html><p style='font-family:Bin,\"Times New Roman\";font-size:20px'>Home</p>");
+    t.js(
+        "window.r = {}; fetch('a.ttf').then(x => x.arrayBuffer()).then(b => { window.f = new FontFace('Bin', b); r.now = f.status; const v = new FontFace('Vista', new Uint8Array(b)); r.view = v.status;\
+         f.loaded.then(x => r.loaded = x === f); document.fonts.add(f); });\
+         const g = new FontFace('Mala', new Uint8Array([1, 2, 3])); r.bad = g.status; g.loaded.catch(e => r.badname = e.name);\
+         new FontFace('A', 'local(\"Arial\")').load().then(x => r.local = x.status);\
+         new FontFace('N', 'local(\"NoExiste\")').load().catch(e => r.nolocal = e.name)",
+    );
+    for _ in 0..5 {
+        t.settle().tick(100);
+    }
+    assert_eq!(t.js("[r.now, r.view, r.loaded, r.bad, r.badname, r.local, r.nolocal].join()"), "loaded,loaded,true,error,SyntaxError,loaded,NetworkError");
+    assert_eq!(painted_fonts(&t.paint()).into_iter().map(|f| f.0).collect::<Vec<_>>(), ["Arial"]);
+}
+
 /// Cambiar las hojas con fuentes a medio descargar no repite las descargas ni deja la carga colgada.
 #[test]
 fn web_fonts_survive_style_sheet_changes() {

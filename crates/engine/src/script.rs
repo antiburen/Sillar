@@ -921,6 +921,21 @@ impl w::Host for Bridge {
     fn font_face_load(&mut self, doc: &Document, key: usize) {
         self.view((), |v, now| v.load_font_face(doc, key, now))
     }
+    fn font_face_binary(&mut self, doc: &Document, css: &str, bytes: &[u8]) -> Option<usize> {
+        self.view(None, |v, _| v.create_binary_font_face(doc, css, bytes))
+    }
+    fn fonts_load(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>> {
+        self.view(Some(Vec::new()), |v, now| {
+            v.flush_for_script(doc, now);
+            v.load_fonts(doc, font, text, now)
+        })
+    }
+    fn fonts_loading(&mut self) -> bool {
+        self.view(false, |v, _| v.fonts.set_loading())
+    }
+    fn font_progress(&mut self, doc: &Document) -> w::FontProgress {
+        self.view(w::FontProgress::default(), |v, now| v.font_progress(doc, now))
+    }
     fn scroll_metrics(&mut self, doc: &Document, node: Option<NodeId>) -> w::ScrollMetrics {
         self.fresh(doc, w::ScrollMetrics::default(), |v| {
             let root = doc.document_element();

@@ -1355,6 +1355,12 @@ impl Window {
         let Ok(u) = Url::parse(url) else { return true };
         self.run(move |cx, rt| rsm_webapi_navigation::document::user_navigation(cx, rt, u, source, post)).and_then(Result::ok).unwrap_or(true)
     }
+    /// Empezo o termino la carga de alguna fuente de la pagina.
+    pub fn fonts_changed(&mut self) {
+        self.run(|cx, rt| {
+            let _ = (rsm_webapi_core::areas::areas().fonts_changed)(cx, rt);
+        });
+    }
     /// Cambio el viewport o las preferencias: reevalua `matchMedia`.
     pub fn media_changed(&mut self) {
         self.run(|cx, rt| {
@@ -2179,6 +2185,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     perf_waited: rsm_webapi_perf::resource::waited,
     csp_violation: crate::violation::fire,
     fonts_install: rsm_webapi_fonts::install,
+    fonts_changed: rsm_webapi_fonts::changed,
     audio_install: rsm_webapi_audio::install,
     audio_up: rsm_webapi_audio::up,
     svg_graphics: rsm_webapi_svg::graphics,

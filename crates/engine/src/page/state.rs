@@ -189,6 +189,9 @@ impl Doc {
         if fonts || dropped || !retry_empty {
             self.view.canvas.stale = true;
         }
+        if self.view.fonts.take_progressed() {
+            self.js(|w| w.fonts_changed());
+        }
         self.report(host);
         let doc = self.dom.doc();
         // Lo que mueve la vista se ve desde la pagina: va en la rejilla de sus relojes. Los

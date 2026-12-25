@@ -1,7 +1,7 @@
 //! API pequenas que los sitios esperan: elementos con nombre como propiedades de la
 //! ventana, `PerformanceObserver` y la entrada de navegacion, `navigator.sendBeacon` y
-//! `visualViewport`. `document.fonts` y `FontFace` viven en `rsm-webapi-fonts`; aqui queda que
-//! `document.fonts.ready` se cumpla con la carga.
+//! `visualViewport`. `document.fonts` y `FontFace` viven en `rsm-webapi-fonts`; aqui queda la
+//! clase `FontFaceSet` y avisarle de que el documento cargo.
 //!
 //! Contra la huella digital: `visualViewport` da lo mismo que `innerWidth`/`innerHeight`
 //! (escala 1).
@@ -38,6 +38,8 @@ pub struct Extras {
     pub load_end: Cell<f64>,
     /// Hay una entrega a los `PerformanceObserver` encolada (la lleva `rsm-webapi-perf`).
     pub observer_task: Cell<bool>,
+    /// A quien avisa `rsm-webapi-fonts` de que cambiaron las fuentes: su funcion interna.
+    pub fonts_notify: RefCell<Option<rsm_js::Rooted>>,
 }
 
 // ---- elementos con nombre en la ventana ----
@@ -65,20 +67,13 @@ pub fn born_loaded(cx: &Cx) {
     }
 }
 
-/// El documento termino de cargar: `document.fonts.ready` se cumple.
+/// El documento termino de cargar: `document.fonts.ready` se cumple si no queda ninguna fuente
+/// cargando.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn on_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
-    let v = cx.slot_get(rt, g, "fontSet")?;
-    if !v.is_object() {
-        return Ok(());
-    }
-    let p = cx.slot_get(rt, v, "ready")?;
-    if rt.promise_state(p).is_none() {
-        rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e))?;
-        let t = events::target_of(cx, rt, v)?;
-        let (ev, d) = events::new_event(cx, rt, "Event", "loadingdone", false, false)?;
-        events::dispatch(cx, rt, t, v, ev, d)?;
+    if cx.slot_get(rt, g, "fontSet")?.is_object() {
+        (crate::areas::areas().fonts_changed)(cx, rt)?;
     }
     Ok(())
 }
@@ -132,8 +127,8 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .parent(reg.get("EventTarget"))
         .getter("ready", |cx, rt, c| cx.slot_get(rt, c.this, "ready"))
         .getter("status", |cx, rt, _| {
-            let done = cx.page.borrow().ready_state == "complete";
-            sv(rt, if done { "loaded" } else { "loading" })
+            let loading = cx.with_host(|h, _| h.fonts_loading());
+            sv(rt, if loading { "loading" } else { "loaded" })
         })
         .method("check", 1, |cx, rt, c| {
             need(cx, rt, c, 1, "check")?;
@@ -147,14 +142,6 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                     Err(dom_err(cx, rt, "SyntaxError", &msg))
                 }
             }
-        })
-        .method("load", 1, |cx, rt, c| {
-            need(cx, rt, c, 1, "load")?;
-            arg_str(cx, rt, c, 0)?;
-            let p = rt.create_promise();
-            let a = rt.array(&[])?;
-            rt.fulfill_promise(p, a).map_err(|e| cx.jerr(e))?;
-            Ok(p)
         });
     let fonts = events::handler_props(fonts, &["loading", "loadingdone", "loadingerror"]);
     fonts.obj(rt, reg);

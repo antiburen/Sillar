@@ -46,6 +46,21 @@ struct Face {
     buf: Vec<u8>,
     /// Cara de un `FontFace` que se carga sin estar en `document.fonts`: no se usa para pintar.
     hidden: bool,
+    /// Un script pidio cargarla: entonces su estado dice tambien si una fuente `local()` estaba.
+    asked: bool,
+    /// Ya se conto a `document.fonts` como terminada.
+    reported: bool,
+}
+
+impl Face {
+    fn done(&self) -> bool {
+        matches!(self.state, State::Ready { .. } | State::Failed)
+    }
+
+    /// Una cara solo con `local()` que ningun script pidio no dice que fue de ella.
+    fn silent(&self) -> bool {
+        !self.asked && self.rule.sources.iter().all(|s| matches!(s, CssSource::Local(_)))
+    }
 }
 
 struct PageSource {
@@ -126,22 +141,22 @@ pub(crate) struct WebFonts {
     waker: Waker,
     /// Estilos de fuente ya revisados en la ultima pasada, para no repetir el trabajo.
     stale: bool,
+    /// Alguna cara cambio de estado desde que se aviso a los scripts.
+    progressed: bool,
 }
 
 impl WebFonts {
     pub fn new(base: Arc<FontDb>, waker: Waker) -> Self {
         let (tx, rx) = channel();
-        Self { base, faces: Vec::new(), by_family: HashMap::new(), next_id: 0, bytes: 0, tx, rx, waker, stale: false }
+        Self { base, faces: Vec::new(), by_family: HashMap::new(), next_id: 0, bytes: 0, tx, rx, waker, stale: false, progressed: false }
     }
 
     /// Estado de la cara de `rule` como lo da `FontFace.status`. Una cara que solo tiene origenes
-    /// `local()` se queda en `unloaded`: su exito o su fallo diria que fuentes tiene instaladas el
-    /// sistema (huella digital).
+    /// `local()` se queda en `unloaded` mientras ningun script pida cargarla (huella digital);
+    /// al pedirla dice si la fuente estaba, como en Chrome.
     pub fn status(&self, rule: &Rc<FontFaceRule>) -> &'static str {
-        if rule.sources.iter().all(|s| matches!(s, CssSource::Local(_))) {
-            return "unloaded";
-        }
-        match self.faces.iter().find(|f| Rc::ptr_eq(&f.rule, rule) || *f.rule == **rule).map(|f| &f.state) {
+        let face = self.faces.iter().find(|f| Rc::ptr_eq(&f.rule, rule) || *f.rule == **rule);
+        match face.filter(|f| !f.silent()).map(|f| &f.state) {
             Some(State::Loading { .. }) => "loading",
             Some(State::Ready { .. }) => "loaded",
             Some(State::Failed) => "error",
@@ -149,17 +164,51 @@ impl WebFonts {
         }
     }
 
-    /// Empieza a descargar la cara de `rule` aunque ningun texto la pida (`FontFace.load()`).
-    pub fn force(&mut self, rule: &Rc<FontFaceRule>, now: Instant) -> Option<FontRequest> {
-        let i = self.faces.iter().position(|f| Rc::ptr_eq(&f.rule, rule) || *f.rule == **rule)?;
+    /// Empieza a cargar la cara de `rule` aunque ningun texto la pida (`FontFace.load()`). Da la
+    /// descarga que haga falta y si una fuente `local()` en uso quedo ya disponible.
+    pub fn force(&mut self, rule: &Rc<FontFaceRule>, now: Instant) -> (Option<FontRequest>, bool) {
+        let Some(i) = self.faces.iter().position(|f| Rc::ptr_eq(&f.rule, rule) || *f.rule == **rule) else { return (None, false) };
+        if !std::mem::replace(&mut self.faces[i].asked, true) {
+            self.progressed = true;
+            (self.waker)();
+        }
         if !matches!(self.faces[i].state, State::Idle) {
-            return None;
+            return (None, false);
         }
         let r = self.start(i, now);
-        if r.is_none() {
-            self.stale = true;
-        }
-        r
+        let f = &self.faces[i];
+        (r, !f.hidden && matches!(f.state, State::Ready { .. }))
+    }
+
+    /// Una cara creada desde un `ArrayBuffer`: su fuente ya esta abierta. `false` si no cabe.
+    pub fn adopt(&mut self, rule: &Rc<FontFaceRule>, font: Font) -> bool {
+        let fits = self.bytes + font.data_bytes() <= FONT_BUDGET;
+        let Some(f) = self.faces.iter_mut().find(|f| Rc::ptr_eq(&f.rule, rule)).filter(|_| fits) else { return false };
+        self.bytes += font.data_bytes();
+        let info = describe(file_info(&font), &f.rule, Some(&font));
+        f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: rsm_text::font::fresh_key() };
+        (f.asked, f.reported) = (true, true);
+        true
+    }
+
+    /// Hay algo que contar a los scripts desde la ultima llamada.
+    pub fn take_progressed(&mut self) -> bool {
+        std::mem::take(&mut self.progressed)
+    }
+
+    /// Alguna cara de `document.fonts` se esta cargando (`FontFaceSet.status`).
+    pub fn set_loading(&self) -> bool {
+        self.faces.iter().any(|f| !f.hidden && matches!(f.state, State::Loading { .. }))
+    }
+
+    /// Las caras de `document.fonts` que terminaron desde la ultima llamada, con si cargaron.
+    pub fn finished(&mut self) -> Vec<(Rc<FontFaceRule>, bool)> {
+        let new = self.faces.iter_mut().filter(|f| !f.hidden && !f.reported && f.done() && !f.silent());
+        new.map(|f| {
+            f.reported = true;
+            (f.rule.clone(), matches!(f.state, State::Ready { .. }))
+        })
+        .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -176,6 +225,11 @@ impl WebFonts {
             r.is_empty() || text.chars().any(|c| r.iter().any(|r| (r.0..=r.1).contains(&(c as u32))))
         };
         best.filter(covers).collect()
+    }
+
+    /// La regla de la cara `i` de [`WebFonts::matching`].
+    pub fn rule_at(&self, i: usize) -> Option<Rc<FontFaceRule>> {
+        self.faces.get(i).map(|f| f.rule.clone())
     }
 
     /// `FontFace.status` de la cara `i` de [`WebFonts::matching`].
@@ -203,12 +257,15 @@ impl WebFonts {
             let same = |f: &&mut Option<Face>| f.as_ref().is_some_and(|f| Rc::ptr_eq(&rule, &f.rule) || *rule == *f.rule);
             let mut face = old.iter_mut().find(same).and_then(Option::take).unwrap_or_else(|| {
                 self.next_id += 1;
-                Face { id: self.next_id, family: rule.family.trim().to_lowercase(), rule, state: State::Idle, next: 0, buf: Vec::new(), hidden: !shown }
+                let family = rule.family.trim().to_lowercase();
+                Face { id: self.next_id, family, rule, state: State::Idle, next: 0, buf: Vec::new(), hidden: !shown, asked: false, reported: false }
             });
             if face.hidden == shown {
                 // Una cara ya cargada que empieza o deja de usarse cambia la base de fuentes.
                 lost |= matches!(face.state, State::Ready { .. });
                 face.hidden = !shown;
+                // Lo que entra al conjunto ya terminado no se cuenta como una carga suya.
+                face.reported |= shown && face.done();
             }
             self.faces.push(face);
         }
@@ -223,6 +280,7 @@ impl WebFonts {
             self.by_family.entry(f.family.clone()).or_default().push(i);
         }
         self.stale = true;
+        self.progressed = true;
         lost
     }
 
@@ -348,6 +406,8 @@ impl WebFonts {
 
     /// Prueba el siguiente origen de una cara. `None` si no hay nada que descargar.
     fn start(&mut self, i: usize, now: Instant) -> Option<FontRequest> {
+        self.progressed = true;
+        (self.waker)();
         let base = self.base.clone();
         let f = &mut self.faces[i];
         f.buf = Vec::new();
@@ -423,30 +483,14 @@ impl WebFonts {
                 (State::Loading { since }, FontDisplay::Optional) => now - *since > SHORT_BLOCK,
                 _ => false,
             };
+            self.progressed = true;
             if late {
                 f.state = State::Failed;
                 dropped = true;
                 continue;
             }
-            let m = font.style();
-            let info = FaceInfo {
-                file: 0,
-                index: 0,
-                family: String::new(),
-                families: Vec::new(),
-                full_name: String::new(),
-                postscript_name: String::new(),
-                weight: (m.weight, m.weight),
-                stretch: (m.stretch, m.stretch),
-                style: FontStyle::Normal,
-                monospace: m.monospace,
-                color: font.has_color_glyphs(),
-                variable: font.is_variable(),
-                unicode_ranges: [0; 4],
-                system: None,
-            };
             self.bytes += font.data_bytes();
-            let info = describe(info, &f.rule, Some(&font));
+            let info = describe(file_info(&font), &f.rule, Some(&font));
             f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: rsm_text::font::fresh_key() };
             changed = true;
         }
@@ -542,6 +586,27 @@ fn block(d: FontDisplay) -> Duration {
         FontDisplay::Auto | FontDisplay::Block => LONG_BLOCK,
         FontDisplay::Swap => Duration::ZERO,
         FontDisplay::Fallback | FontDisplay::Optional => SHORT_BLOCK,
+    }
+}
+
+/// Datos de una cara de pagina que salen del propio archivo.
+fn file_info(font: &Font) -> FaceInfo {
+    let m = font.style();
+    FaceInfo {
+        file: 0,
+        index: 0,
+        family: String::new(),
+        families: Vec::new(),
+        full_name: String::new(),
+        postscript_name: String::new(),
+        weight: (m.weight, m.weight),
+        stretch: (m.stretch, m.stretch),
+        style: FontStyle::Normal,
+        monospace: m.monospace,
+        color: font.has_color_glyphs(),
+        variable: font.is_variable(),
+        unicode_ranges: [0; 4],
+        system: None,
     }
 }
 
