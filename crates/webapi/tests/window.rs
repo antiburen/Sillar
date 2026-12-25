@@ -367,7 +367,13 @@ fn pantalla_y_ventana_reales() {
     let (mut w, sh) = window();
     let r = |x, y, width, height| Rect { x, y, width, height };
     sh.viewport.set(Some(Viewport { width: 1280.0, height: 640.0, scroll_x: 0.0, scroll_y: 0.0, device_pixel_ratio: 1.5 }));
-    sh.screen.set(Some(ScreenInfo { screen: r(0.0, 0.0, 2880.0, 1620.0), avail: r(0.0, 0.0, 2880.0, 1548.0), window: r(150.0, 75.0, 1950.0, 1200.0) }));
+    sh.screen.set(Some(ScreenInfo {
+        screen: r(0.0, 0.0, 2880.0, 1620.0),
+        avail: r(0.0, 0.0, 2880.0, 1548.0),
+        window: r(150.0, 75.0, 1950.0, 1200.0),
+        view: r(162.0, 225.0, 1920.0, 960.0),
+        zoom: 0.0,
+    }));
     check(
         &mut w,
         r#"
