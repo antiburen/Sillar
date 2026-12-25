@@ -4,7 +4,7 @@
 //! Las propiedades de SVG (`fill`, `stroke`, `cx`...) son propiedades CSS de `rsm-css`; los
 //! atributos de presentacion entran en la cascada con especificidad cero.
 //!
-//! No soportado: `<foreignObject>`, `textPath` y animaciones; de `filter`, lo que dice el modulo `filter`.
+//! No soportado: `<foreignObject>` y animaciones; de `filter`, lo que dice el modulo `filter`.
 //!
 //! No conoce el motor: lo que un `<svg>` en linea toma de su pagina lo da [`Resources`].
 #![forbid(unsafe_code)]
@@ -12,6 +12,7 @@
 
 mod clip;
 mod filter;
+mod follow;
 mod geometry;
 mod hit;
 mod image;

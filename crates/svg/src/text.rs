@@ -1,9 +1,11 @@
 //! Colocacion del texto de SVG: cada grupo de glifos con su posicion, giro y avance. La usan el
 //! pintado, la punteria, las cajas y las medidas que piden los scripts, para que coincidan.
 //!
-//! No soportado: `textPath` (no se dibuja ni se mide), `baseline-shift`, texto vertical y el trazo
-//! de los glifos.
+//! Un `<textPath>` coloca sus letras como si fuera una linea recta y despues la dobla sobre su
+//! trazado. No soportado: `method="stretch"`, `baseline-shift`, texto vertical y el trazo de los
+//! glifos.
 
+use super::follow::{Follow, MAX_SEGMENTS};
 use super::hit::within;
 use super::{MAX_DEPTH, Renderer, State, baseline_offset};
 use rsm_css::values::{Direction, WhiteSpaceCollapse};
@@ -32,6 +34,8 @@ pub(super) struct Cluster {
     /// Grados.
     rotate: f32,
     element: usize,
+    /// Cae fuera de su trazado: ni se dibuja ni ocupa, aunque sigue contando.
+    hidden: bool,
 }
 
 struct Element {
@@ -50,6 +54,8 @@ struct Element {
     stretch: bool,
     preserve: bool,
     rtl: bool,
+    /// Si es un `<textPath>`, con su trazado; sin trazado que seguir, lo suyo no se dibuja.
+    follow: Option<Option<Follow>>,
 }
 
 pub(super) struct TextLayout {
@@ -84,6 +90,16 @@ impl Cluster {
         self.advance * self.scale
     }
 
+    /// Lo que gira y estrecha sus glifos, alrededor de su punto de alineacion.
+    fn turned(&self) -> Transform {
+        let (sin, cos) = self.rotate.to_radians().sin_cos();
+        let around = Transform::new(cos, sin, -sin, cos, self.x - cos * self.x + sin * self.y, self.y - sin * self.x - cos * self.y);
+        if self.scale == 1.0 {
+            return around;
+        }
+        around.pre(&Transform::new(self.scale, 0.0, 0.0, 1.0, self.x - self.scale * self.x, 0.0))
+    }
+
     /// Esquinas de la celda entre `from` y `from + w`, con la linea base bajada `shift`.
     fn quad(&self, m: &VMetrics, shift: f32, from: f32, w: f32) -> [Point; 4] {
         let (top, bottom) = (shift - m.ascent, shift + m.descent);
@@ -116,22 +132,17 @@ impl TextLayout {
     /// Esquinas de las celdas de los caracteres de `node`.
     pub(super) fn corners(&self, node: NodeId) -> impl Iterator<Item = Point> {
         let r = self.range_of(node);
-        self.clusters.iter().filter(move |c| r.contains(&c.chars.start)).flat_map(|c| self.quad(c, 0.0, c.width()))
+        self.clusters.iter().filter(move |c| !c.hidden && r.contains(&c.chars.start)).flat_map(|c| self.quad(c, 0.0, c.width()))
     }
 
     /// Los contornos de sus letras, en las coordenadas del texto.
     pub(super) fn outlines(&self) -> Path {
         let mut out = Path::new();
-        for c in &self.clusters {
+        for c in self.clusters.iter().filter(|c| !c.hidden) {
             let font = &c.run.font;
             let k = c.run.size / f32::from(font.units_per_em().max(1));
             let skew = if c.run.synthesis.italic { 0.2 } else { 0.0 };
-            let turned = if c.rotate != 0.0 {
-                let (sin, cos) = c.rotate.to_radians().sin_cos();
-                Transform::new(cos, sin, -sin, cos, c.x - cos * c.x + sin * c.y, c.y - sin * c.x - cos * c.y)
-            } else {
-                Transform::new(c.scale, 0.0, 0.0, 1.0, c.x - c.scale * c.x, 0.0)
-            };
+            let turned = c.turned();
             let (mut x, mut y) = (c.x, c.y + self.shift(c));
             for g in &c.run.glyphs[c.glyphs.clone()] {
                 let m = turned.pre(&Transform::new(k, 0.0, skew * k, -k, x + g.x_offset, y + g.y_offset));
@@ -177,14 +188,9 @@ impl TextLayout {
                 let from = w * j as f32;
                 let units = self.chars.get(c.chars.start + j).map_or(1, |k| k.0.len_utf16());
                 for u in 0..units {
-                    out.push(CharBox {
-                        start: c.world(from, 0.0),
-                        end: c.world(from + w, 0.0),
-                        extent: bounds(&self.quad(c, from, w)),
-                        rotate: c.rotate,
-                        advance: w,
-                        trailing: u > 0,
-                    });
+                    let nowhere = (Point::new(0.0, 0.0), Point::new(0.0, 0.0), Rect::default());
+                    let (start, end, extent) = if c.hidden { nowhere } else { (c.world(from, 0.0), c.world(from + w, 0.0), bounds(&self.quad(c, from, w))) };
+                    out.push(CharBox { start, end, extent, rotate: c.rotate, advance: w, trailing: u > 0 });
                 }
             }
         }
@@ -193,7 +199,7 @@ impl TextLayout {
 
     /// El primer estado de `states` cuya celda contiene `p` y que `accepts` admite.
     pub(super) fn hit(&self, p: Point, accepts: impl Fn(&State) -> bool) -> bool {
-        self.clusters.iter().any(|c| {
+        self.clusters.iter().filter(|c| !c.hidden).any(|c| {
             // Se deshace el giro del punto y se compara con la celda recta.
             let (s, k) = (-c.rotate).to_radians().sin_cos();
             let (dx, dy) = (p.x - c.x, p.y - c.y);
@@ -218,6 +224,10 @@ impl Renderer<'_> {
             let words = v.split(|c: char| c == ',' || c.is_ascii_whitespace()).filter(|s| !s.is_empty()).take(MAX_CHARS);
             words.map_while(|w| w.parse::<f32>().ok().filter(|v| v.is_finite())).collect()
         });
+        let along = self.doc.element(n).is_some_and(|x| x.name == *"textPath");
+        // Un `<textPath>` no tiene listas de posiciones propias.
+        let list = |name: &str, base: f32| if along { Vec::new() } else { list(name, base) };
+        let rotate = if along { Vec::new() } else { rotate };
         let computed = self.computed(n);
         let xml_space = self.doc.element(n).and_then(|e| e.attributes.iter().find(|a| a.name == *"space" && a.prefix.is_some_and(|p| p == *"xml")));
         let collapse = computed.as_ref().map(|s| s.text.white_space_collapse);
@@ -238,6 +248,7 @@ impl Renderer<'_> {
             stretch: self.doc.attr(n, "lengthAdjust") == Some("spacingAndGlyphs"),
             preserve,
             rtl,
+            follow: along.then(|| self.follow(n, em)),
             metrics: self.shaper.metrics(&state.text_style()),
             state,
         }
@@ -259,12 +270,21 @@ impl Renderer<'_> {
                 }
                 continue;
             }
-            let span = node.as_element().is_some_and(|x| x.namespace == Namespace::Svg && (x.name == *"tspan" || x.name == *"a"));
+            // Un `<textPath>` solo cuenta si cuelga del propio `<text>`.
+            let span =
+                node.as_element().is_some_and(|x| x.namespace == Namespace::Svg && (x.name == *"tspan" || x.name == *"a" || e == 0 && x.name == *"textPath"));
             if !span || depth >= MAX_DEPTH || t.elements.len() >= MAX_CHARS || self.excluded(c) || self.prop(c, "display").is_some_and(|v| v.trim() == "none") {
                 continue;
             }
             let state = self.state(c, &t.elements[e].state);
-            let child = self.text_element(c, state, e, t.elements[e].preserve, t.chars.len());
+            let mut child = self.text_element(c, state, e, t.elements[e].preserve, t.chars.len());
+            // Tope entre todos los de un `<text>`: cada uno aplana su trazado.
+            let used: usize = t.elements.iter().filter_map(|e| e.follow.as_ref()?.as_ref()).map(Follow::segments).sum();
+            if used >= 4 * MAX_SEGMENTS
+                && let Some(f) = &mut child.follow
+            {
+                *f = None;
+            }
             t.elements.push(child);
             let i = t.elements.len() - 1;
             self.collect_text(i, t, depth + 1);
@@ -288,6 +308,7 @@ impl Renderer<'_> {
         let chunks = self.place(&mut t);
         fit_lengths(&mut t, &chunks);
         anchor(&mut t, &chunks);
+        bend(&mut t);
         t
     }
 
@@ -297,17 +318,35 @@ impl Renderer<'_> {
         let mut chunks = Vec::new();
         let (mut x, mut y) = (0.0, 0.0);
         let mut i = 0;
+        // El `<textPath>` en que se esta y donde quedo el texto al entrar.
+        let mut on = None;
+        let mut before = (0.0, 0.0);
         while i < t.chars.len() {
             let e = t.chars[i].1;
+            let path = path_of(&t.elements, e);
+            let moved = path != on;
+            if moved {
+                // Al salir se sigue donde acaba el trazado.
+                if let Some(Element { follow: Some(f), .. }) = on.and_then(|p: usize| t.elements.get(p)) {
+                    (x, y) = f.as_ref().map_or(before, |f| (f.end().x, f.end().y));
+                }
+                if path.is_some() {
+                    before = (x, y);
+                    (x, y) = (0.0, 0.0);
+                }
+                on = path;
+            }
+            // Dentro de un `<textPath>`, `x` es la distancia por el trazado (tambien la de una
+            // lista del `<text>`, como en Chrome) e `y` no cuenta.
             let at = |f: fn(&Element) -> &Vec<f32>, i: usize| lookup(&t.elements, t.chars[i].1, i, f);
-            let (ax, ay) = (at(|e| &e.x, i), at(|e| &e.y, i));
+            let (ax, ay) = (at(|e| &e.x, i), if path.is_some() { None } else { at(|e| &e.y, i) });
             if i == 0 || ax.is_some() || ay.is_some() {
                 x = ax.unwrap_or(x);
                 y = ay.unwrap_or(y);
             }
             x += at(|e| &e.dx, i).unwrap_or(0.0);
             y += at(|e| &e.dy, i).unwrap_or(0.0);
-            if i == 0 || ax.is_some() || ay.is_some() {
+            if i == 0 || moved || ax.is_some() || ay.is_some() {
                 chunks.push((t.clusters.len(), x));
             }
             // El tramo que se compone de una vez acaba donde cambia el elemento o se fija posicion.
@@ -315,7 +354,7 @@ impl Renderer<'_> {
             while j < t.chars.len()
                 && t.chars[j].1 == e
                 && at(|e| &e.x, j).is_none()
-                && at(|e| &e.y, j).is_none()
+                && (path.is_some() || at(|e| &e.y, j).is_none())
                 && at(|e| &e.dx, j).is_none()
                 && at(|e| &e.dy, j).is_none()
             {
@@ -355,13 +394,14 @@ impl Renderer<'_> {
                     let chars = i + index[from]..i + index[next.max(from)];
                     from = next;
                     let rotate = rotation(&t.elements, t.chars.get(chars.start).map_or(e, |c| c.1), chars.start);
-                    t.clusters.push(Cluster { run: run.clone(), glyphs, chars, x: x + width + off, y, advance, scale: 1.0, rotate, element: e });
+                    t.clusters.push(Cluster { run: run.clone(), glyphs, chars, x: x + width + off, y, advance, scale: 1.0, rotate, element: e, hidden: false });
                 }
                 width += run.width;
             }
             x += width;
             i = j;
         }
+        // Un `<textPath>` al final deja el texto donde acaba su trazado: no queda nada que poner.
         chunks
     }
 
@@ -389,6 +429,9 @@ impl Renderer<'_> {
                 j += 1;
             }
             i = j;
+            if c.hidden {
+                continue;
+            }
             let s = &t.elements[c.element].state;
             let color = match self.ink(&s.fill, s.fill_opacity, bbox) {
                 Some(Paint::Solid(c)) => c,
@@ -406,11 +449,8 @@ impl Renderer<'_> {
                 &part
             };
             let y = c.y + t.shift(c);
-            if c.rotate != 0.0 {
-                let (sin, cos) = c.rotate.to_radians().sin_cos();
-                self.out.push_transform(Transform::new(cos, sin, -sin, cos, c.x - cos * c.x + sin * c.y, c.y - sin * c.x - cos * c.y));
-            } else if c.scale != 1.0 {
-                self.out.push_transform(Transform::new(c.scale, 0.0, 0.0, 1.0, c.x - c.scale * c.x, 0.0));
+            if c.rotate != 0.0 || c.scale != 1.0 {
+                self.out.push_transform(c.turned());
             }
             self.out.shaped_run(run, Point::new(left, y), color);
             if c.rotate != 0.0 || c.scale != 1.0 {
@@ -459,6 +499,35 @@ fn lookup(elements: &[Element], mut e: usize, i: usize, list: fn(&Element) -> &V
             return None;
         }
         e = el.parent;
+    }
+}
+
+/// El `<textPath>` que contiene al elemento `e`, o el mismo.
+fn path_of(elements: &[Element], mut e: usize) -> Option<usize> {
+    while e != 0 {
+        let el = elements.get(e)?;
+        if el.follow.is_some() {
+            return Some(e);
+        }
+        e = el.parent;
+    }
+    None
+}
+
+/// Dobla sobre su trazado lo de cada `<textPath>`: el centro de cada letra va a su distancia, y
+/// ella se inclina con la tangente. Lo que no cae dentro se oculta.
+fn bend(t: &mut TextLayout) {
+    for c in &mut t.clusters {
+        let Some(follow) = path_of(&t.elements, c.element).and_then(|p| t.elements[p].follow.as_ref()) else { continue };
+        let half = c.width() / 2.0;
+        match follow.as_ref().and_then(|f| f.at(f.start + c.x + half)) {
+            Some((p, angle)) => {
+                let turn = angle + c.rotate.to_radians();
+                let (sin, cos) = turn.sin_cos();
+                (c.x, c.y, c.rotate) = (p.x - cos * half - sin * c.y, p.y - sin * half + cos * c.y, turn.to_degrees());
+            }
+            None => (c.x, c.y, c.rotate, c.hidden) = (0.0, 0.0, 0.0, true),
+        }
     }
 }
 

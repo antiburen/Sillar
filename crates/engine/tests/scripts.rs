@@ -1610,6 +1610,76 @@ fn svg_lighting_filters() {
     check(&mut t, "sin luz", &[(20, 20, 0), (31, 31, 0)]);
 }
 
+/// `<textPath>` coloca, mide y pinta como Chrome 159 (`tpath.js`), en anchos de la propia letra.
+#[test]
+fn svg_text_on_a_path() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg id=s width=400 height=300 style='font:20px monospace'><defs><path id=h d='M10 100 H210'/><path id=v d='M50 10 V210'/>\
+         <path id=c d='M0 0 H100' transform='scale(2)' pathLength=50 /><path id=short d='M10 20 H40'/></defs>\
+         <text id=a><textPath href='#h'>abcd</textPath></text><text id=b><textPath href='#v' startOffset=20>abcd</textPath></text>\
+         <text id=r><textPath href='#h' side=right>abcd</textPath></text><text id=p><textPath href='#c' startOffset=10>ab</textPath></text>\
+         <text id=o><textPath href='#nada' path='M0 50 H100'>ab</textPath></text><text id=x y=9><textPath href='#h' x=5>ab<tspan x=100 y=7>cd</tspan></textPath>ef</text>\
+         <text id=l><textPath href='#short'>abcdef</textPath>gh</text><text id=n><tspan><textPath href='#h'>ab</textPath></tspan>ef</text><text id=y x=5 y=7><textPath href='#h' x=30>ab</textPath></text></svg>\
+         <script>const a0 = a.getComputedTextLength() / 4;\
+         const at = (e, k) => { const p = e.getStartPositionOfChar(k); return [Math.round(p.x), Math.round(p.y), Math.round(e.getRotationOfChar(k))].join(); };\
+         const w = n => Math.round(n * a0);</script>",
+    );
+    let both = |t: &mut Test, got: &str, want: &str| assert_eq!(t.js(got), t.js(want), "{got}");
+    both(&mut t, "at(a, 0) + ' ' + at(a, 2)", "'10,100,0 ' + (10 + w(2)) + ',100,0'");
+    both(&mut t, "at(b, 0) + ' ' + at(b, 2)", "'50,30,90 50,' + (30 + w(2)) + ',90'");
+    both(&mut t, "at(r, 0) + ' ' + at(r, 2)", "'210,100,180 ' + (210 - w(2)) + ',100,180'");
+    both(&mut t, "at(p, 0)", "'40,0,0'");
+    both(&mut t, "at(o, 0)", "'0,50,0'");
+    both(&mut t, "[at(x, 0), at(x, 2), at(x, 4)].join(' ')", "'10,100,0 110,100,0 210,100,0'");
+    both(&mut t, "[at(l, 0), at(l, 5), at(l, 6), l.getNumberOfChars()].join(' ')", "'10,20,0 0,0,0 40,20,0 8'");
+    both(&mut t, "n.getNumberOfChars()", "2");
+    // La `x` del `<text>` corre el texto por el trazado; la del propio `<textPath>` y la `y`, no.
+    both(&mut t, "at(y, 0)", "'15,100,0'");
+    // La caja de un texto que baja es la de uno tumbado, puesta de pie.
+    both(&mut t, "[Math.round(b.getBBox().height), b.getBBox().width > 15].join()", "[w(4), true].join()");
+    let inked = |px: &[u8], x0: i32, y0: i32| {
+        (x0..x0 + 30).flat_map(|x| (y0..y0 + 30).map(move |y| (x, y))).any(|(x, y)| pixel(px, W, x as _, y as _) != (255, 255, 255))
+    };
+    t.load("<!DOCTYPE html><body style='margin:0'><svg width=300 height=300 style='font:20px monospace'><path id=v d='M50 10 V290' fill=none /><text><textPath id=tp href='#v'>MM</textPath></text></svg>");
+    let px = raster(&t.paint(), W, H);
+    assert!(inked(&px, 45, 10) && !inked(&px, 45, 110));
+    t.js("tp.setAttribute('startOffset', '100'); 0");
+    let px = raster(&t.paint(), W, H);
+    assert!(!inked(&px, 45, 10) && inked(&px, 45, 110));
+    // Cambiar el trazado citado lo vuelve a colocar y a pintar.
+    t.js("v.setAttribute('d', 'M150 10 V290'); 0");
+    let px = raster(&t.paint(), W, H);
+    assert!(inked(&px, 145, 110) && !inked(&px, 45, 110));
+    // Sin longitud o sin trazado al que seguir no se pinta nada, y las letras siguen contando.
+    for change in ["v.setAttribute('d', 'M150 10')", "v.setAttribute('d', '')", "v.remove()"] {
+        t.js(change);
+        let px = raster(&t.paint(), W, H);
+        assert!(!inked(&px, 145, 110), "{change}");
+        assert_eq!(
+            t.js("{ const t = tp.parentNode, p = t.getStartPositionOfChar(1); [t.getNumberOfChars(), p.x, p.y, t.getComputedTextLength() > 0].join() }"),
+            "2,0,0,true"
+        );
+    }
+    // Con la vista muy ampliada las letras siguen sobre la curva, no sobre sus cuerdas.
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg viewBox='0 0 4 4' width=400 height=400 style='font:0.15px monospace'><path id=h d='M1 2 A1 1 0 0 1 3 2' fill=none />\
+         <text id=a><textPath href='#h'>abcdefghijklmnopqrstuvwxyz</textPath></text><text id=e><textPath href='#h'>\u{1f600}ffi</textPath></text></svg>",
+    );
+    assert_eq!(
+        t.js("let far = 0, lost = 0; for (let i = 0; i < a.getNumberOfChars(); i++) { const p = a.getStartPositionOfChar(i), q = a.getEndPositionOfChar(i);\
+              far = Math.max(far, Math.abs(Math.hypot((p.x + q.x) / 2 - 2, (p.y + q.y) / 2 - 2) - 1));\
+              const b = a.getExtentOfChar(i), m = a.ownerSVGElement.createSVGPoint(); m.x = b.x + b.width / 2; m.y = b.y + b.height / 2;\
+              if (a.getCharNumAtPosition(m) < 0) lost++; } [far < 0.002, lost].join()"),
+        "true,0"
+    );
+    // Un par sustituto es un solo glifo: sus dos unidades miden lo mismo y giran igual.
+    assert_eq!(
+        t.js("const s = k => { const p = e.getStartPositionOfChar(k); return [p.x, p.y, e.getRotationOfChar(k)].join(); }; [e.getNumberOfChars(), s(0) === s(1), s(1) !== s(2)].join()"),
+        "5,true,true"
+    );
+}
+
 /// La imagen de un `feImage` se pide con las reglas de las imagenes: `img-src` la puede negar.
 #[test]
 fn svg_filter_images_obey_the_policy() {

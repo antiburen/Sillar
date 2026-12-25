@@ -832,7 +832,7 @@
   lists('SVGGraphicsElement', 'transform', 'SVGAnimatedTransformList', 'o');
   lists('SVGGradientElement', 'gradientTransform', 'SVGAnimatedTransformList', 'o');
   lists('SVGPatternElement', 'patternTransform', 'SVGAnimatedTransformList', 'o');
-  for (const n of ['SVGGradientElement', 'SVGPatternElement', 'SVGUseElement', 'SVGImageElement', 'SVGAElement', 'SVGTextPathElement',
+  for (const n of ['SVGGradientElement', 'SVGPatternElement', 'SVGUseElement', 'SVGImageElement', 'SVGAElement',
     'SVGMPathElement', 'SVGAnimationElement', 'SVGScriptElement', 'SVGFilterElement']) on(n, 'href', el => animString(el, 'href'));
   on('SVGAElement', 'target', el => animString(el, 'target'));
   for (const n of ['SVGSVGElement', 'SVGSymbolElement', 'SVGMarkerElement', 'SVGPatternElement', 'SVGViewElement']) {
@@ -918,6 +918,15 @@
   region(n);
   constantsOf(n, { SVG_TURBULENCE_TYPE_UNKNOWN: 0, SVG_TURBULENCE_TYPE_FRACTALNOISE: 1, SVG_TURBULENCE_TYPE_TURBULENCE: 2,
     SVG_STITCHTYPE_UNKNOWN: 0, SVG_STITCHTYPE_STITCH: 1, SVG_STITCHTYPE_NOSTITCH: 2 });
+  n = 'SVGTextPathElement';
+  lengths(n, [['startOffset', 'x', '0']]);
+  enumeration(n, 'method', ['', 'align', 'stretch'], 1);
+  enumeration(n, 'spacing', ['', 'auto', 'exact'], 2);
+  on(n, 'href', el => animString(el, 'href'));
+  numbered(n, 'TEXTPATH_METHODTYPE_', ['ALIGN', 'STRETCH']);
+  numbered(n, 'TEXTPATH_SPACINGTYPE_', ['AUTO', 'EXACT']);
+  numbered(n, 'TEXTPATH_SIDETYPE_', ['LEFT', 'RIGHT']);
+  enumeration(n, 'side', ['', 'left', 'right'], 1);
   n = 'SVGFEConvolveMatrixElement';
   animated(n, 'in1', 'in');
   integer(n, 'orderX', 3, 'order', 0); integer(n, 'orderY', 3, 'order', 1);

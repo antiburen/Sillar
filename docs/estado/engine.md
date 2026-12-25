@@ -165,7 +165,10 @@ No soportado o pendiente:
   `kernelUnitLength`).
 - `filter` en un contenedor no afecta a los `<iframe>` que tiene dentro (se componen aparte), a diferencia de Chrome.
   Sí llega a imágenes de otro origen y a vídeos y WebGL dentro de la capa.
-- SVG: `foreignObject`, `textPath`, animaciones y patrones en el relleno de texto. Un `<image>` dentro de
+- `<textPath>`: el trazado de `path` o de un `<path>` citado, con `startOffset` y `side`, como Chrome; `method="stretch"` y
+  `spacing` se reflejan pero no cambian nada (tampoco en Chrome). Las letras que caen fuera miden (0, 0) y no entran en la
+  caja (Chrome las cuenta en el origen).
+- SVG: `foreignObject`, animaciones y patrones en el relleno de texto. Un `<image>` dentro de
   un archivo de símbolos ajeno solo se ve si es una URL `data:`. Los marcadores no dan puntería. Un patrón o degradado heredado con `context-fill` o `context-stroke` usa la caja de cada forma, no la del
   elemento que da el contexto. Un archivo `.svg` abierto directamente se muestra como una imagen: sin DOM ni scripts.
 - Formularios: `pattern`, selectores de archivo y color, `datalist`; texto de los campos sin bidi. Las fechas y horas se

@@ -225,6 +225,20 @@ fn el_giro_de_un_marcador_y_svg_angle() {
 }
 
 #[test]
+fn el_texto_sobre_un_trazado_refleja_sus_atributos() {
+    svg(r#"
+        const t = mk('textPath', { href: '#a', startOffset: '50%' });
+        eq(tag(t), 'SVGTextPathElement');
+        eq(Object.getOwnPropertyNames(SVGTextPathElement.prototype).filter(k => !k.startsWith('TEXTPATH_') && k !== 'constructor').join(), 'startOffset,method,spacing,href,side');
+        eq([t.startOffset.baseVal.unitType, t.startOffset.baseVal.valueAsString, t.method.baseVal, t.spacing.baseVal, t.side.baseVal, t.href.baseVal].join(), '2,50%,1,2,1,#a');
+        t.startOffset.baseVal.value = 12; t.method.baseVal = SVGTextPathElement.TEXTPATH_METHODTYPE_STRETCH; t.spacing.baseVal = 1; t.side.baseVal = 2;
+        eq(['method', 'spacing', 'side'].map(a => t.getAttribute(a)).join(), 'stretch,auto,right');
+        eq(SVGTextPathElement.TEXTPATH_SIDETYPE_RIGHT, 2);
+        assert(t instanceof SVGTextContentElement && !(t instanceof SVGTextPositioningElement));
+    "#);
+}
+
+#[test]
 fn las_listas_de_palabras_reflejan_sus_atributos() {
     svg(r#"
         const r = mk('rect', { requiredExtensions: '  a \n b ', systemLanguage: ' a , ,b,' });
