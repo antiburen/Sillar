@@ -302,7 +302,6 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
             }
         }
         if backlog.is_empty() {
-            // Sin nada en la cola no queda entrada: la cuenta no puede irse arrastrando.
             rsm_webapi::pending_input::clear();
             let timeout = p.next_deadline().map_or(Duration::from_secs(5), |d| d.saturating_duration_since(Instant::now()));
             // Con un temporizador a punto de vencer, la espera se afina.
@@ -400,20 +399,20 @@ fn continuous(e: &InputEvent) -> Option<bool> {
 
 /// La entrada `m` recien leida del navegador queda pendiente hasta que la atiende el hilo principal.
 fn input_arrived(m: &ToRenderer) {
-    if let ToRenderer::Input { event, .. } = m
+    if let ToRenderer::Input { page, doc, event } = m
         && let Some(c) = continuous(event)
     {
-        rsm_webapi::pending_input::arrived(c);
+        rsm_webapi::pending_input::arrived(*page, *doc, c);
     }
 }
 
 fn input_handled(w: &Wake) {
-    let event = match w {
-        Wake::Message(ToRenderer::Input { event, .. }) | Wake::Wheel(_, event) => event,
+    let (page, event) = match w {
+        Wake::Message(ToRenderer::Input { page, event, .. }) | Wake::Wheel(page, event) => (*page, event),
         _ => return,
     };
     if let Some(c) = continuous(event) {
-        rsm_webapi::pending_input::handled(c);
+        rsm_webapi::pending_input::handled(page, c);
     }
 }
 
@@ -719,6 +718,7 @@ impl Process {
                 // de salida corren con su plazo y solo sale lo que puede enviar un documento
                 // retirado. Uno congelado ya recibio `pagehide`.
                 self.retire_from_agent(*page);
+                rsm_webapi::pending_input::forget(*page);
                 if let Some(mut p) = self.pages.remove(page)
                     && !p.frozen
                 {
@@ -826,6 +826,10 @@ impl Process {
             self.enter_agent(page_id);
         }
         self.lend(page_id);
+        // Al cargar otro documento el que sale puede ser de otro origen: no ve ninguna.
+        if matches!(m, T::LoadDocument { .. }) {
+            rsm_webapi::pending_input::leave();
+        }
         self.handle_page(page_id, m);
         self.give_back(page_id);
         self.report_left_behind();

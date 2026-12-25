@@ -109,7 +109,9 @@ pestaña corriente, un marco o una ventana maximizada no hacen nada. Quien abri�
 moverla (no tiene aún su documento).
 
 `navigator.scheduling.isInputPending()` dice si el renderer tiene entrada sin atender: teclas, botones y texto y, con
-`includeContinuous`, también movimientos y rueda.
+`includeContinuous`, también movimientos y rueda. Solo de la entrada que va al documento que pregunta o a otro de su
+misma pestaña y origen (los que comparten su guion): de la de otro origen o de otra pestaña no sabe nada, aunque vayan
+por el mismo proceso.
 
 Lo que una colección da por índice o por nombre no lo puede cambiar el script (`rsm-js`, para toda clase con interceptor
 de lectura y sin escritor, y para las que llevan sus índices puestos): escribir se ignora (en estricto, `TypeError`),

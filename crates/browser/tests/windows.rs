@@ -334,6 +334,58 @@ setTimeout(() => {{
 }}, 500);
 </script>"#
         ),
+        // Marcos de otro origen del mismo sitio (el puerto va en el fragmento) y del mismo origen.
+        "/pend_arriba" => format!(
+            r#"<!doctype html><title>cargando</title><style>iframe{{position:fixed;top:0;width:50%;height:100%;border:0}}</style><script>{DIO}
+const s = navigator.scheduling;
+let ready = 0, turn = 0;
+addEventListener('message', e => {{
+  if (e.data === 'listo') {{ if (++ready === 2) document.title = 'listo'; return; }}
+  if (e.data.startsWith('marco/')) {{ dio('marco', e.data.slice(6)).then(() => document.title = 'fin'); return; }}
+  const n = ++turn;
+  document.title = 'ocupa' + n;
+  if (n === 3) {{ e.source.postMessage('mira', '*'); return; }}
+  setTimeout(() => {{
+    const t = performance.now(), limit = n === 1 ? 6000 : 60000;
+    let seen = false;
+    while (!seen && performance.now() - t < limit) seen = s.isInputPending();
+    dio(n === 1 ? 'ajeno' : 'propio', seen).then(() => document.title = 'hecho' + n);
+  }}, 300);
+}});
+for (const [src, left] of [['http://127.0.0.1:' + location.hash.slice(1) + '/pend_marco', 0], ['/pend_marco', '50%']]) {{
+  const f = document.createElement('iframe');
+  f.style.left = left;
+  f.src = src;
+  document.documentElement.append(f);
+}}
+</script>"#
+        ),
+        "/pend_marco" => r#"<!doctype html><title>marco</title><body onload="parent.postMessage('listo', '*')"><script>
+onmouseup = () => parent.postMessage('clic', '*');
+onmessage = () => setTimeout(() => {
+  const t = performance.now();
+  let seen = false;
+  while (!seen && performance.now() - t < 60000) seen = navigator.scheduling.isInputPending();
+  parent.postMessage('marco/' + seen, '*');
+}, 300);
+</script>"#
+            .into(),
+        "/pend_pestana" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+let w;
+go.onclick = () => w = window.open('/pend_otra');
+onmessage = () => setTimeout(() => {{
+  const t = performance.now();
+  let seen = false;
+  while (!seen && performance.now() - t < 6000) seen = navigator.scheduling.isInputPending();
+  dio('otra', seen).then(() => w.postMessage('fin', '*'));
+}}, 300);
+</script>"#
+        ),
+        "/pend_otra" => r#"<!doctype html><title>cargando</title><body onload="opener.postMessage('abierta', '*'); document.title = 'abierta'"><script>
+onmessage = () => document.title = 'fin';
+</script>"#
+            .into(),
         "/cierra_libre" => "<!doctype html><script>top.close();</script>".into(),
         // Con una pregunta nuestra a la vista no sale otra ventana ni pestana que la tape.
         "/pregunta" => format!(
@@ -757,6 +809,39 @@ fn input_typed_during_a_long_task_is_seen_as_pending() {
     let script = [open(s.port, "/pendiente", "listo"), "esperar 1500\ntecla a\nesperar_titulo fin 120\nsalir\n".into()].concat();
     let log = run("pendiente", &script);
     assert_eq!(s.answers(), ["antes/false/true", "despues/false"], "{log}");
+}
+
+/// Un guion solo sabe de la entrada de los documentos a los que llega: no la de un marco de otro
+/// origen del mismo sitio, aunque vaya por su mismo hilo.
+#[test]
+fn pending_input_of_a_frame_of_another_origin_is_not_told() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (s, other) = (sites(), sites());
+    let script = [
+        open(s.port, &format!("/pend_arriba#{}", other.port), "listo"),
+        "clic 150 300\nesperar_titulo ocupa1 120\nesperar 1500\ntecla a\nesperar_titulo hecho1 120\n".into(),
+        "clic 700 300\nesperar_titulo ocupa2 120\nesperar 1500\ntecla b\nesperar_titulo hecho2 120\n".into(),
+        "clic 150 300\nesperar_titulo ocupa3 120\nesperar 1500\ntecla c\nesperar_titulo fin 120\nsalir\n".into(),
+    ]
+    .concat();
+    let log = run("pendiente-marcos", &script);
+    assert_eq!(s.answers(), ["ajeno/false", "propio/true", "marco/true"], "{log}");
+}
+
+/// Ni la de otra pestana del mismo sitio que comparta proceso.
+#[test]
+fn pending_input_of_another_tab_is_not_told() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script =
+        [open(s.port, "/pend_pestana", "listo"), "clic 200 300\nesperar_titulo abierta 120\nesperar 1500\ntecla c\nesperar_titulo fin 120\nsalir\n".into()]
+            .concat();
+    let log = run("pendiente-pestanas", &script);
+    assert_eq!(s.answers(), ["otra/false"], "{log}");
 }
 
 /// Como Chrome: la ventana que conoce a quien la abrio (`window.open`, `rel=opener`) estrena una

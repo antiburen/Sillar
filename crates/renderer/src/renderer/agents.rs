@@ -118,6 +118,7 @@ impl Process {
     /// Deja la pagina lista para atender algo suyo. Lo que se presta vuelve con
     /// [`Process::give_back`].
     pub(super) fn lend(&mut self, page: PageId) {
+        self.show_input(page);
         let Some(at) = self.group_of(page) else { return };
         let order = self.agents[at].order.clone();
         for other in self.agents[at].members.iter().filter(|m| **m != page) {
@@ -128,6 +129,14 @@ impl Process {
         if let Some(p) = self.pages.get_mut(&page) {
             p.engine.lend_agent(&mut self.agents[at].agent, page, &order);
         }
+    }
+
+    /// Lo que corra ahora ve la entrada pendiente de su documento y de los de su agente, y de
+    /// ninguno mas (`isInputPending`).
+    fn show_input(&self, page: PageId) {
+        let group = self.group_of(page).map(|at| &self.agents[at].members[..]);
+        let members = group.unwrap_or(std::slice::from_ref(&page));
+        rsm_webapi::pending_input::enter(members.iter().filter_map(|m| Some((*m, self.pages.get(m)?.ctx.doc))));
     }
 
     /// Devuelve lo prestado y atiende, en su orden, lo que se apartara mientras tanto.
@@ -172,6 +181,7 @@ impl Process {
 
     /// Recoge lo prestado con [`Process::lend`]; devuelve la lista de su agente.
     fn return_lent(&mut self, page: PageId) -> Option<AgentOrder> {
+        rsm_webapi::pending_input::leave();
         let id = self.pages.get(&page).and_then(|p| p.group)?;
         let at = self.agents.iter().position(|g| g.id == id)?;
         let p = self.pages.get_mut(&page)?;
