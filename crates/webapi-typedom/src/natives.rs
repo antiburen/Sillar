@@ -27,6 +27,7 @@ pub(crate) fn object(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
         ("computed", 2, computed),
         ("kind", 1, kind),
         ("matrix", 1, matrix),
+        ("make", 1, make),
         ("number", 1, |cx, rt, c| {
             let v = to_num(cx, rt, c.arg(0))?;
             Ok(rt.string(&number_text(v))?)
@@ -72,6 +73,13 @@ fn matrix(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     let found = rt.call_raw(read, Value::UNDEFINED, &[v])?;
     Ok(if found.is_object() { found } else { Value::NULL })
+}
+
+/// `make(numeros)`: la `DOMMatrix` de 6 numeros (plana) o de 16.
+fn make(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let make = cx.misc(rt, "domMake");
+    // El tipo 4 de `domRead` y `domMake`: una `DOMMatrix`, que se puede cambiar.
+    rt.call_raw(make, Value::UNDEFINED, &[Value::number(4.0), call.arg(0)])
 }
 
 /// El texto del argumento, o `None` si es demasiado largo para analizarlo.

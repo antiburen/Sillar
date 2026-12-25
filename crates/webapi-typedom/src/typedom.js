@@ -10,7 +10,7 @@
   const dp = O['Object.defineProperty'], setProto = O['Object.setPrototypeOf'], getProto = O['Object.getPrototypeOf'], create = O['Object.create'];
   const TE = O.TypeError, RE = O.RangeError, DOMEx = O.DOMException, Num = O.Number;
   const WM = O.WeakMap, wmGet = O['WeakMap.get'], wmSet = O['WeakMap.set'];
-  const ProxyC = O.Proxy, MatrixC = O.DOMMatrix, computedStyle = O.getComputedStyle;
+  const ProxyC = O.Proxy, computedStyle = O.getComputedStyle;
   const tagKey = O.Symbol.toStringTag, iterKey = O.Symbol.iterator;
   const cos = O['Math.cos'], sin = O['Math.sin'], tan = O['Math.tan'], sqrt = O['Math.sqrt'];
   const lowerM = O['String.toLowerCase'], splitM = O['String.split'];
@@ -960,9 +960,8 @@
     }
     return m;
   };
-  // Sin su propio `@@iterator`, `DOMMatrix` lee la lista por indice.
-  const byIndex = list => dp(list, iterKey, { __proto__: null, value: undefined, configurable: true });
-  const domMatrix = (m, flat) => new MatrixC(byIndex(flat ? [m[0], m[1], m[4], m[5], m[12], m[13]] : m));
+  // La `DOMMatrix` la hace la via interna de `rsm-webapi-svg`, sin pasar por su constructor.
+  const domMatrix = (m, flat) => N.make(flat ? [m[0], m[1], m[4], m[5], m[12], m[13]] : m);
   // `[tipo, numeros...]` (6 si es plana, 16 si no) de una `DOMMatrix(ReadOnly)`, o `null`.
   const matrixRead = v => {
     const r = v !== null && typeof v === 'object' ? N.matrix(v) : null;
@@ -1228,7 +1227,7 @@
       case 'matrix3d': {
         const values = [];
         for (let i = 0; i < n; i++) own(values, stateOf(args[i]).v);
-        return mkComponent(CSSMatrixComponent, 'matrix', list([new MatrixC(byIndex(values))]), name === 'matrix');
+        return mkComponent(CSSMatrixComponent, 'matrix', list([N.make(values)]), name === 'matrix');
       }
       default: return null;
     }

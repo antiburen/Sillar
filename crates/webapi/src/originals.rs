@@ -34,7 +34,6 @@ const WANTED: &[(&str, &str)] = &[
     ("RangeError", ""),
     ("Uint8Array", ""),
     ("Proxy", ""),
-    ("DOMMatrix", ""),
     ("DOMException", ""),
     ("QuotaExceededError", ""),
     ("Event", "preventDefault stopImmediatePropagation"),
