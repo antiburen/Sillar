@@ -482,8 +482,13 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `points`, `orientType` y `orientAngle` de los marcadores, `isPointInFill`, `isPointInStroke` y las medidas de `textPath`.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay
   arrastrar y soltar (tampoco `dragstart` del usuario), y `setDragImage` no hace nada.
-- XHR síncrono en la ventana (lanza `InvalidAccessError`: bloquearía la página). En los workers sí: bloquea solo su hilo,
-  como mucho 60 s o su `timeout`, sin `loadstart` ni `progress`; un fallo de red lanza `NetworkError`.
+- XHR síncrono, sin `loadstart` ni `progress`; un fallo de red lanza `NetworkError`. En los workers bloquea solo su
+  hilo, como mucho 60 s o su `timeout`. En la ventana el hilo de la página espera sin ejecutar nada suyo, como mucho
+  55 s (Chrome no tiene tope propio); hay política `sync-xhr`; durante `beforeunload`, `pagehide` y `unload` lanza sin
+  pedir nada; no pasa por el service worker (como Chrome). Un `fetch()` o `sendBeacon` hecho antes en el mismo turno
+  sale **después** que el síncrono (Chrome lo manda antes). Ante un 401 `Basic` no se abre el diálogo de usuario y
+  contraseña, porque el hilo de la página está parado: si ya se contestaron (o van en `open`), se usan como en
+  cualquier petición; si no, llega el 401.
 - El constructor y el prototipo de las interfaces nativas se crean la primera vez que algo los usa (la página, un guion
   interno o el propio navegador al crear un objeto suyo), no al abrir el documento; lo que un guion ve es lo mismo.
 - Las interfaces escritas en JavaScript o con miembros puestos a mano toman la forma de WebIDL al terminar de instalar

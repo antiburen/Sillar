@@ -9,7 +9,7 @@ use crate::isolation::{Bare, Sf};
 use rsm_url::{Origin, Url};
 
 /// Cuantos rasgos hay.
-const COUNT: usize = 14;
+const COUNT: usize = 15;
 
 /// Los rasgos que se aplican.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum Feature {
     Accelerometer,
     Gyroscope,
     Magnetometer,
+    /// `XMLHttpRequest` sincrono en la ventana.
+    SyncXhr,
 }
 
 impl Feature {
@@ -46,6 +48,7 @@ impl Feature {
         Feature::Accelerometer,
         Feature::Gyroscope,
         Feature::Magnetometer,
+        Feature::SyncXhr,
     ];
 
     pub fn name(self) -> &'static str {
@@ -64,13 +67,14 @@ impl Feature {
             Feature::Accelerometer => "accelerometer",
             Feature::Gyroscope => "gyroscope",
             Feature::Magnetometer => "magnetometer",
+            Feature::SyncXhr => "sync-xhr",
         }
     }
 
     /// Sin decir nada llega a los marcos de cualquier origen (lista por defecto `*`); los demas,
     /// solo a los del mismo (`self`).
     fn everywhere(self) -> bool {
-        matches!(self, Feature::PictureInPicture | Feature::Gamepad)
+        matches!(self, Feature::PictureInPicture | Feature::Gamepad | Feature::SyncXhr)
     }
 }
 

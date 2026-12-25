@@ -2057,6 +2057,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     navigation_detached: rsm_webapi_navigation::history::detached,
     window_stop,
     perf_request: rsm_webapi_perf::resource::request,
+    perf_waited: rsm_webapi_perf::resource::waited,
     csp_violation: crate::violation::fire,
     fonts_install: rsm_webapi_fonts::install,
     audio_install: rsm_webapi_audio::install,

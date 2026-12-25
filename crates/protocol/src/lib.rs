@@ -93,6 +93,12 @@ pub mod limits {
     pub const MAX_DRAG_ITEMS: usize = 64;
     pub const MAX_DRAG_TYPE: usize = 256;
     pub const MAX_DRAG_BYTES: usize = 4 << 20;
+    /// Lo mas que se espera a un proceso que no responde antes de matarlo sin preguntar (el que
+    /// solo aloja marcos).
+    pub const HANG_CAP: std::time::Duration = std::time::Duration::from_secs(60);
+    /// Lo mas que la ventana bloquea su hilo en un `XMLHttpRequest` sincrono: menos que
+    /// [`HANG_CAP`], para que la espera no parezca un cuelgue.
+    pub const MAX_SYNC_WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(HANG_CAP.as_secs() - 5);
     /// Cuerpo de una peticion que va dentro de su mensaje; uno mayor llega detras, en trozos.
     pub const MAX_INLINE_BODY: usize = 1 << 20;
     /// Cuerpo mas grande que puede enviar una pagina (el de un `Blob`).

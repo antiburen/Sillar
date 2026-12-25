@@ -177,7 +177,7 @@ impl Default for HostConfig {
             hang_timeout: Duration::from_secs(8),
             input_hang_timeout: Duration::from_secs(15),
             hang_probe_timeout: Duration::from_secs(1),
-            hang_cap: Duration::from_secs(60),
+            hang_cap: limits::HANG_CAP,
             freeze_timeout: Duration::from_secs(30),
             max_pending: 4096,
             message_burst: 20_000,
@@ -2997,13 +2997,20 @@ impl Processes {
                 paced,
                 priority,
                 progress,
+                window_sync,
                 ..
             } => {
                 let body = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| rsm_net::Body::from(b.0)));
                 if p.fetches.contains_key(&request) {
                     return self.violation(host_id, format!("peticion {request} repetida"), out);
                 }
-                let Some(ctx) = &p.ctx else { return };
+                let Some(ctx) = &p.ctx else {
+                    // Quien espera bloqueado no puede quedarse sin respuesta.
+                    if window_sync {
+                        let _ = self.send(host_id, ToRenderer::NetEnd { page, request, error: Some(NetErrorCode::Failed), body: None });
+                    }
+                    return;
+                };
                 // CSP: las listas de sus cabeceras, que el navegador conoce, mas las que manda el
                 // renderer (las de `<meta>`). Todas solo restringen.
                 let own = ctx.network_url().unwrap_or_else(|| ctx.url.clone());
@@ -3014,7 +3021,11 @@ impl Processes {
                 };
                 // El script principal de un worker que el navegador aun no conocia.
                 let new_worker = slot.is_some() && worker != 0;
-                let early = self.sw.early_preload(page, mode, &headers, &url);
+                // El `XMLHttpRequest` sincrono de la ventana no pasa por el service worker, como en
+                // Chrome (y su relevo usa el hilo principal de un renderer, que puede ser el que
+                // espera). Quien lo diga sin serlo solo se salta el suyo.
+                let skips_worker = window_sync && !keepalive && destination == rsm_protocol::Destination::Empty && mode == rsm_protocol::RequestMode::Cors;
+                let early = if skips_worker { None } else { self.sw.early_preload(page, mode, &headers, &url) };
                 let checked = early.is_none() && !lists.is_empty();
                 if checked && Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && !crate::csp::allowed(&lists, &u, &own)) {
                     let _ = self.send(host_id, ToRenderer::NetEnd { page, request, error: Some(NetErrorCode::Blocked), body: None });
@@ -3061,6 +3072,7 @@ impl Processes {
                 // (De un hilo, `build_request` deja `navigate` en `same-origin`: se mira lo que pidio.)
                 let navigate = mode == rsm_protocol::RequestMode::Navigate;
                 if early.is_none()
+                    && !skips_worker
                     && let Some(saved) = self.sw.saved_request(page, &req, navigate, range.as_deref())
                 {
                     req = saved;
@@ -3106,8 +3118,11 @@ impl Processes {
                 let park = script.then(|| (self.sw.parked.clone(), (page, p.doc), place));
                 // Solo preguntan los subrecursos de un documento del mismo origen que el de arriba; ni
                 // los de workers, ni lo que sigue al documento, ni lo que se pide por adelantado.
+                // Tampoco el `XMLHttpRequest` sincrono: con el hilo de la pagina parado, el dialogo
+                // saldria a la vez que el aviso de que no responde. Lo ya contestado va igual.
                 use rsm_protocol::Destination as D;
                 let asks = early.is_none()
+                    && !window_sync
                     && !keepalive
                     && worker == 0
                     && !self.shared.is_hidden(page)
@@ -3119,6 +3134,7 @@ impl Processes {
                 let ask = held.as_ref().map(|h| h.ask.clone());
                 let fetch = match early {
                     Some(fetch) => fetch,
+                    None if skips_worker => client.fetch_for(u64::from(top), req),
                     None => self.fetch_as(asker, &client, req),
                 };
                 let Some(p) = self.pages.get_mut(&page) else { return };

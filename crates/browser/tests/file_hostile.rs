@@ -402,6 +402,7 @@ fn hostile_main() -> ! {
             referrer_policy: ReferrerPolicy::Default,
             referrer: None,
             integrity: String::new(),
+            window_sync: false,
             keepalive: false,
             csp_src: Vec::new(),
             worker: 0,

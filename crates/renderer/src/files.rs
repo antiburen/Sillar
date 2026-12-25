@@ -3,6 +3,9 @@
 //! contesta toda lectura; la espera acaba tambien si la pagina se cierra, si le llega otro
 //! documento o si se corta el canal.
 
+mod fetch;
+pub(crate) use fetch::{Answer, Ask};
+
 use rsm_protocol::{self as p, DocumentId, PageId, ToBrowser, ToRenderer, limits};
 use rsm_sys::ipc::Channel;
 use rsm_webapi::fsaccess as w;
@@ -20,6 +23,8 @@ struct Link {
     chan: Arc<Channel>,
     state: Mutex<State>,
     changed: Condvar,
+    /// Las peticiones de red que un hilo espera (ver `fetch`).
+    fetches: fetch::Waits,
 }
 
 /// La pagina que lee y, al llegar, lo leido (`None` dentro: no se pudo).
@@ -40,7 +45,7 @@ impl Link {
 
 /// Lo llama el proceso al arrancar con su canal.
 pub(crate) fn install(chan: Arc<Channel>) {
-    let _ = LINK.set(Link { chan, state: Mutex::default(), changed: Condvar::new() });
+    let _ = LINK.set(Link { chan, state: Mutex::default(), changed: Condvar::new(), fetches: Default::default() });
 }
 
 fn number() -> u32 {
@@ -194,9 +199,29 @@ pub(crate) fn page_message(m: &ToRenderer) {
     l.changed.notify_all();
 }
 
+/// Numero para una peticion de red que un hilo va a esperar.
+pub(crate) fn waited_request() -> u32 {
+    number() | WAITED
+}
+
+/// Manda la peticion de `ask` y espera su respuesta. Desde cualquier hilo menos el que lee el canal.
+pub(crate) fn fetch_now(ask: Ask) -> Answer {
+    LINK.get().map(|l| l.fetches.wait(ask, send)).unwrap_or_default()
+}
+
+/// Lo llama el hilo lector con cada mensaje: se queda con lo de las peticiones esperadas y devuelve
+/// los demas.
+pub(crate) fn deliver_fetch(m: ToRenderer) -> Option<ToRenderer> {
+    match LINK.get() {
+        Some(l) => l.fetches.deliver(m),
+        None => Some(m),
+    }
+}
+
 /// El canal se corto.
 pub(crate) fn disconnected() {
     let Some(l) = LINK.get() else { return };
+    l.fetches.close();
     l.lock().closed = true;
     l.changed.notify_all();
 }

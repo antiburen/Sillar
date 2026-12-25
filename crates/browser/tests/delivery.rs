@@ -368,8 +368,8 @@ w.onmessage = e => {
     }
 }
 
-/// Lo que un script escribe ya esta en la peticion de un worker al que avisa despues (con el
-/// `XMLHttpRequest` sincrono, que la ventana no tiene) y en el navegador cuando el script se queda
+/// Lo que un script escribe ya esta en la peticion de un worker al que avisa despues (con su
+/// `XMLHttpRequest` sincrono) y en el navegador cuando el script se queda
 /// parado en un dialogo.
 #[test]
 fn what_a_script_writes_is_sent_before_a_worker_or_a_wait_needs_it() {

@@ -94,6 +94,7 @@ impl DocContext {
             | bit(Feature::Accelerometer, p::frame_features::ACCELEROMETER)
             | bit(Feature::Gyroscope, p::frame_features::GYROSCOPE)
             | bit(Feature::Magnetometer, p::frame_features::MAGNETOMETER)
+            | bit(Feature::SyncXhr, p::frame_features::SYNC_XHR)
     }
 
     /// URL con la que el documento usa la red, las cookies y las politicas: la suya o, si no

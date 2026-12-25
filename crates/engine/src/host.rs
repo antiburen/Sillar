@@ -862,6 +862,22 @@ pub trait ThreadFiles: Send + Sync {
 /// responde con lo que ya tiene (una cache que el navegador valida y corrige despues). Salvo
 /// [`ScriptServices::dialog`], que espera al usuario como manda HTML.
 pub trait ScriptServices {
+    /// El `XMLHttpRequest` sincrono: pide y no vuelve hasta el final (ver
+    /// `rsm_webapi::Host::fetch_blocking`). `None`: no hay quien lo pida.
+    fn fetch_blocking(
+        &mut self,
+        request: FetchRequest,
+        csp_src: Vec<Vec<String>>,
+        limit: std::time::Duration,
+        max_bytes: usize,
+    ) -> Option<rsm_webapi::BlockingResponse> {
+        let _ = (request, csp_src, limit, max_bytes);
+        None
+    }
+    /// La politica de permisos concede `sync-xhr` al documento.
+    fn sync_xhr_allowed(&mut self) -> bool {
+        true
+    }
     /// `document.pictureInPictureEnabled`: el documento puede pedir la ventana flotante.
     fn picture_in_picture_allowed(&mut self) -> bool {
         true

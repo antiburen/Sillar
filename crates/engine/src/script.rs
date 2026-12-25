@@ -1258,6 +1258,13 @@ impl w::Host for Bridge {
     fn fetch(&mut self, request: w::FetchRequest) -> Option<w::RequestId> {
         self.fetch_from_worker(request, 0)
     }
+    fn fetch_blocking(&mut self, request: w::FetchRequest, limit: std::time::Duration, max_bytes: usize) -> Option<w::BlockingResponse> {
+        let (host_request, csp_src) = (fetch_request(&request), request.csp_src);
+        self.services(None, |s| s.fetch_blocking(host_request, csp_src, limit, max_bytes))
+    }
+    fn sync_xhr_allowed(&mut self) -> bool {
+        self.services(false, |s| s.sync_xhr_allowed())
+    }
     fn fetch_from_worker(&mut self, request: w::FetchRequest, worker: u32) -> Option<w::RequestId> {
         let mut q = self.out();
         if q.used.fetches + q.fetches.len() >= MAX_QUEUED {
@@ -2141,7 +2148,7 @@ pub(crate) fn fetch_request(r: &w::FetchRequest) -> host::FetchRequest {
 }
 
 /// Cabecera de respuesta tal como la ve el script.
-pub(crate) fn response_head(h: &host::ResponseHead) -> w::ResponseHead {
+pub fn response_head(h: &host::ResponseHead) -> w::ResponseHead {
     let mut headers = h.headers.clone();
     if !h.opaque && !h.content_type.is_empty() && !headers.iter().any(|x| x.0.eq_ignore_ascii_case("content-type")) {
         headers.push(("content-type".into(), h.content_type.clone()));

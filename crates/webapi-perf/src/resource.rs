@@ -13,7 +13,7 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::events;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::window_api::{coarse, coarse_now};
-use rsm_webapi_host::host::{BodyTiming, RequestId, ResourceTiming};
+use rsm_webapi_host::host::{BlockingResponse, BodyTiming, RequestId, ResourceTiming};
 
 /// Tamano del bufer por defecto (el del estandar) y el que se admite como mucho.
 pub const DEFAULT_BUFFER: u32 = 250;
@@ -154,6 +154,20 @@ pub fn body(cx: &Cx, rt: &mut Runtime, id: RequestId, b: &BodyTiming) -> Res<()>
         cx.slot_set(rt, p, k, Value::number(v.min(1 << 53) as f64))?;
     }
     Ok(())
+}
+
+/// La peticion que el hilo espero bloqueado termino: lo que las demas van contando, de una vez.
+pub fn waited(cx: &Cx, rt: &mut Runtime, id: RequestId, r: &BlockingResponse) -> Res<()> {
+    if let Some(h) = &r.head {
+        status(cx, rt, id, h.status, false)?;
+    }
+    if let Some(t) = &r.timing {
+        timing(cx, rt, id, t)?;
+    }
+    if let Some(b) = &r.body_timing {
+        body(cx, rt, id, b)?;
+    }
+    finished(cx, rt, id, r.ok)
 }
 
 /// La peticion termino (`ok` falso: error de red): crea su entrada, la pone en el bufer y la da

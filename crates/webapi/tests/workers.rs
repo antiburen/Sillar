@@ -585,7 +585,7 @@ fn al_irse_el_documento_no_queda_ningun_hilo() {
 /// `XMLHttpRequest` sincrono: en un worker bloquea su hilo (no la pagina) hasta la respuesta;
 /// un fallo de red y el `timeout` lanzan; en la ventana sigue sin admitirse.
 #[test]
-fn xhr_sincrono_solo_en_workers() {
+fn xhr_sincrono_en_un_worker_y_sin_quien_espere_en_la_ventana() {
     let (mut w, sh) = window();
     let mut net = Net::new();
     let code = "const log = []; let n = 0; setTimeout(() => n++, 0);
@@ -602,7 +602,11 @@ fn xhr_sincrono_solo_en_workers() {
     let r = wait_log(&mut w, &sh, &net, &mut served, 1);
     // Ni `loadstart` ni estados intermedios; el temporizador no corre mientras espera.
     assert_eq!(r, "rs1,rs4,load,200:hola:text/plain:0,NetworkError:4:0,TimeoutError,abc");
-    check(&mut w, "const x = new XMLHttpRequest(); throws(() => x.open('GET', 'a', false), 'InvalidAccessError');");
+    // Sin un integrador que pare el hilo de la ventana, el suyo es un error de red.
+    check(
+        &mut w,
+        "const x = new XMLHttpRequest(); x.open('GET', 'a', false); throws(() => x.send(), 'NetworkError'); eq(x.readyState, 4); throws(() => x.timeout = 1, 'InvalidAccessError');",
+    );
 }
 
 /// Un worker puede reservar la memoria inicial de un programa de Emscripten sin WebAssembly

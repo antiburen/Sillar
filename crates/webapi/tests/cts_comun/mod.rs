@@ -43,7 +43,7 @@ pub fn list(root: &Path, dir: &str, out: &mut Vec<String>, webgl2: bool) {
     }
 }
 
-/// El motor no tiene XHR sincrono, que la suite usa para leer sombreadores y textos pequenos:
+/// Sin navegador nadie contesta un XHR sincrono, que la suite usa para leer sombreadores y textos pequenos:
 /// solo en esta prueba, se precargan esos archivos y se atienden desde un mapa.
 pub fn sync_xhr_shim(root: &Path) -> String {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {

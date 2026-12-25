@@ -13,7 +13,7 @@ pub use rsm_dom::Priority;
 use rsm_dom::{Document, NodeId};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Rectangulo en px CSS, relativo al viewport salvo que se indique otra cosa.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -566,6 +566,20 @@ pub struct BodyTiming {
     pub transfer_size: u64,
     pub encoded_body_size: u64,
     pub decoded_body_size: u64,
+}
+
+/// Respuesta de una peticion que el hilo espero bloqueado (`XMLHttpRequest` sincrono).
+#[derive(Debug, Default)]
+pub struct BlockingResponse {
+    pub head: Option<ResponseHead>,
+    pub body: Vec<u8>,
+    pub ok: bool,
+    /// Vencio el tope de espera.
+    pub timed_out: bool,
+    /// Origen de la redireccion que la CSP no dejo seguir.
+    pub blocked: Option<String>,
+    pub timing: Option<Box<ResourceTiming>>,
+    pub body_timing: Option<BodyTiming>,
 }
 
 /// Tiempos de la peticion del propio documento (Navigation Timing). El origen de tiempo de la
@@ -1523,6 +1537,17 @@ pub trait Host {
     fn fetch_from_worker(&mut self, request: FetchRequest, worker: u32) -> Option<RequestId> {
         let _ = worker;
         self.fetch(request)
+    }
+    /// El `XMLHttpRequest` sincrono de una ventana: pide y no vuelve hasta que termina o pasa
+    /// `limit` (el integrador puede acortarlo); del cuerpo, `max_bytes` como mucho. `None` si no
+    /// se puede pedir.
+    fn fetch_blocking(&mut self, request: FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
+        let _ = (request, limit, max_bytes);
+        None
+    }
+    /// La politica de permisos concede `sync-xhr` al documento.
+    fn sync_xhr_allowed(&mut self) -> bool {
+        true
     }
     /// La pagina consumio `bytes` del cuerpo de una peticion [`FetchRequest::paced`];
     /// `usize::MAX`: lo quiere entero, sin esperar mas avisos.

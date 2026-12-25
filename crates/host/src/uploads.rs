@@ -74,7 +74,12 @@ impl Processes {
         if crate::files::has_files(&message) {
             return self.file_body(host, page, doc, message, Some((request, length)));
         }
-        let Some(ctx) = &p.ctx else { return };
+        let Some(ctx) = &p.ctx else {
+            if let ToBrowser::Fetch { window_sync: true, .. } = &message {
+                let _ = self.send(host, ToRenderer::NetEnd { page, request, error: Some(NetErrorCode::Failed), body: None });
+            }
+            return;
+        };
         let site = Site::from_origin(&ctx.origin);
         let gesture = p.last_input.is_some_and(|t| t.elapsed() < self.cfg.user_activation);
         if self.uploads.count(|k| k.0 == page) >= broker::MAX_FETCHES_PER_PAGE || !self.uploads.fits(length) {

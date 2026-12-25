@@ -185,7 +185,7 @@ struct Services {
 }
 
 /// Tiempos del protocolo (decimas de milisegundo) a los de la linea de tiempo (milisegundos).
-fn web_timing(t: &p::ResourceTiming) -> rsm_webapi::ResourceTiming {
+pub(super) fn web_timing(t: &p::ResourceTiming) -> rsm_webapi::ResourceTiming {
     rsm_webapi::ResourceTiming {
         marks: t.marks.iter().map(|m| f64::from(*m) / 10.0).collect(),
         next_hop_protocol: t.next_hop_protocol.clone(),
@@ -197,7 +197,7 @@ fn web_timing(t: &p::ResourceTiming) -> rsm_webapi::ResourceTiming {
     }
 }
 
-fn web_body_timing(b: &p::BodyTiming) -> rsm_webapi::BodyTiming {
+pub(super) fn web_body_timing(b: &p::BodyTiming) -> rsm_webapi::BodyTiming {
     rsm_webapi::BodyTiming {
         response_end: f64::from(b.response_end) / 10.0,
         transfer_size: b.transfer_size,
@@ -291,7 +291,8 @@ impl Services {
     /// Las escrituras que esperaban turno salen ya, en su orden, antes de lo que el documento va a
     /// pedir: detras, la peticion iria sin la cookie recien puesta. Gastan cupo aunque no quede,
     /// hasta [`OUT_DEBT`]; agotado, salen [`OUT_AHEAD`] por peticion.
-    fn write_ahead(&mut self, host: &mut dyn EngineHost) {
+    /// Sin `host`, lo que no puede ir por el canal se queda en la cola.
+    fn write_ahead(&mut self, mut host: Option<&mut dyn EngineHost>) {
         if self.out.is_empty() {
             return;
         }
@@ -302,7 +303,11 @@ impl Services {
             && self.out.front().is_some_and(|m| area::spend(m.weight(), area::BYTE_DEBT, Instant::now()))
             && let Some(m) = self.out.pop_front()
         {
-            match self.deliver(m, host) {
+            let left = match &mut host {
+                Some(host) => self.deliver(m, *host),
+                None => (!self.wired(&m)).then_some(m),
+            };
+            match left {
                 Some(other) => waiting.push_back(other),
                 None => {
                     room -= 1;
@@ -407,6 +412,17 @@ impl e::ScriptServices for Services {
     }
     fn thread_files(&mut self) -> Option<std::sync::Arc<dyn e::ThreadFiles>> {
         Some(std::sync::Arc::new(ThreadFiles { at: self.gl }))
+    }
+    fn fetch_blocking(&mut self, r: e::FetchRequest, csp_src: Vec<Vec<String>>, limit: Duration, max_bytes: usize) -> Option<rsm_webapi::BlockingResponse> {
+        // La cookie o lo de `localStorage` recien puesto tiene que ir delante.
+        self.write_ahead(None);
+        let response = super::sync_xhr::fetch(self.gl, FetchRequest { csp_src, ..fetch_request(r) }, limit, max_bytes);
+        // Un `Set-Cookie` de la respuesta se ve en la linea siguiente.
+        jar::changed();
+        Some(response)
+    }
+    fn sync_xhr_allowed(&mut self) -> bool {
+        self.features & p::frame_features::SYNC_XHR != 0
     }
     fn fullscreen_allowed(&mut self) -> bool {
         self.features & p::frame_features::FULLSCREEN != 0
@@ -600,7 +616,7 @@ impl Bridge<'_> {
     fn after_writes(&mut self) -> &mut dyn EngineHost {
         // Los servicios no llaman al proceso: nunca estan prestados aqui.
         if let Ok(mut s) = self.1.try_borrow_mut() {
-            s.write_ahead(&mut *self.0);
+            s.write_ahead(Some(&mut *self.0));
         }
         &mut *self.0
     }
@@ -1123,7 +1139,7 @@ fn referrer(r: Option<e::ReferrerPolicy>) -> p::ReferrerPolicy {
     }
 }
 
-fn head(h: &p::ResponseHead) -> e::ResponseHead {
+pub(super) fn head(h: &p::ResponseHead) -> e::ResponseHead {
     e::ResponseHead {
         url: h.url.clone(),
         status: h.status,

@@ -15,6 +15,7 @@ use crate::formats;
 pub mod page;
 mod print;
 pub use crate::provisional;
+mod sync_xhr;
 use crate::{fonts, pdf_view, wasm_memory};
 pub mod webgl;
 
@@ -142,7 +143,13 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
             Err(IpcError::TooLarge { .. }) => return Some(ToRenderer::unreadable_exit(&[])),
             Err(e) => break salida_por(&e),
         };
-        match ToRenderer::decode(&b) {
+        // Lo de una peticion que un hilo espera bloqueado es suyo; lo demas sigue como siempre.
+        let decoded = match ToRenderer::decode(&b).map(files::deliver_fetch) {
+            Ok(None) => continue,
+            Ok(Some(m)) => Ok(m),
+            Err(e) => Err(e),
+        };
+        match decoded {
             Ok(ToRenderer::FontData { file, shared, frozen }) => waiting.fonts.deliver(file, shared, frozen),
             Ok(ToRenderer::WasmMemoryReply { id, granted }) => waiting.memory.deliver(id, granted),
             Ok(ToRenderer::Gl { ctx, data }) => webgl::deliver(ctx, data.0),

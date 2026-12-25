@@ -149,6 +149,11 @@ fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String
               go('/p/dir/uno?sin').then(c => document.title = 'xhr-' + a + '-' + b + '-' + c)));\
             </script>"
             .to_string(),
+        // Pide con `XMLHttpRequest` sincrono la ruta de su consulta.
+        "/sinc" => "<!doctype html><title>cargando</title><script>\
+            const x = new XMLHttpRequest(); x.open('GET', location.search.slice(1), false); x.send();\
+            document.title = 'sinc-' + x.status;</script>"
+            .to_string(),
         "/borra" => return ("200 OK\r\nClear-Site-Data: \"cookies\"".into(), "<!doctype html><title>borrado</title>".into()),
         r if r.starts_with("/p/") => format!("<!doctype html><title>dentro-{query}</title>dentro{}", tells(&format!("dentro-{query}"))),
         _ => format!("<!doctype html><title>listo-{query}</title>"),
@@ -283,6 +288,34 @@ fn a_protected_page_asks_once_and_keeps_the_login_to_itself() {
         let got = s.asked(path);
         assert!(!got.is_empty() && got.iter().all(|l| l.ends_with(" -")), "{got:?}\n{log}");
     }
+}
+
+/// Con el hilo de la pagina parado no se pregunta: el `XMLHttpRequest` sincrono recibe el 401, y
+/// con lo ya contestado entra como cualquier otra peticion.
+#[test]
+fn a_synchronous_request_does_not_ask_and_uses_what_was_answered() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/sinc?/p/dir/antes"),
+        title("sinc-401"),
+        "informe informe.txt\n".into(),
+        go(s.port, "/p/dir/pagina?entra"),
+        sign_in("u", "clave"),
+        title("dentro-entra"),
+        "esperar_carga\n".into(),
+        // Fuera del directorio donde valio: primero sin ella, y el 401 se contesta solo.
+        go(s.port, "/sinc?/p/despues"),
+        title("sinc-200"),
+        "informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("sincrono", &script);
+    assert_eq!(said, ["", ""], "{log}");
+    assert_eq!(s.asked("/p/dir/antes"), ["A /p/dir/antes -"], "{log}");
+    assert_eq!(s.asked("/p/despues"), ["A /p/despues -".to_string(), format!("A /p/despues {FIRST}")], "{log}");
 }
 
 /// Cancelar ensena el 401 del servidor. Lo que navegue la pagina despues no vuelve a preguntar; lo

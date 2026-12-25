@@ -139,7 +139,7 @@ fn xhr() {
         x.onload = () => log.push('load:' + x.status + ':' + x.responseText + ':' + x.getResponseHeader('x-uno'));
         x.onloadend = () => log.push('end');
         x.open('GET', '/datos'); x.setRequestHeader('X-A', '1'); x.send();
-        try { new XMLHttpRequest().open('GET', '/', false); } catch (e) { log.push(e.name); }
+        try { const s = new XMLHttpRequest(); s.open('GET', '/', false); s.send(); } catch (e) { log.push(e.name); }
         const j = new XMLHttpRequest(); j.responseType = 'json'; j.onload = () => log.push('json:' + j.response.n); j.open('GET', 'data:application/json,%7B%22n%22%3A5%7D'); j.send();
         "#,
     );
@@ -147,7 +147,23 @@ fn xhr() {
     respond(&mut w, id, 200, "text/plain", b"hola mundo");
     w.run_tasks(10);
     let log = js(&mut w, "log.join('|')");
-    assert_eq!(log, "rs1|InvalidAccessError|rs2|rs3|rs3|rs4|load:200:hola mundo:1|end|json:5");
+    assert_eq!(log, "rs1|NetworkError|rs2|rs3|rs3|rs4|load:200:hola mundo:1|end|json:5");
+}
+
+#[test]
+fn xhr_open_avisa_al_abrirse_y_un_blob_solo_se_lee_con_get() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        let n = 0; const x = new XMLHttpRequest(); x.onreadystatechange = () => n++;
+        x.open('GET', '/a'); x.open('POST', '/b'); eq(n, 1);
+        const u = URL.createObjectURL(new Blob(['hi']));
+        const y = new XMLHttpRequest(); y.open('POST', u); y.onload = () => window.got = 'load'; y.onerror = () => window.got = 'error'; y.send();
+        "#,
+    );
+    w.run_tasks(10);
+    assert_eq!(js(&mut w, "got"), "error");
 }
 
 #[test]

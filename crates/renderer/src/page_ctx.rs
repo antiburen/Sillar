@@ -66,21 +66,21 @@ impl PageCtx {
     }
 
     fn id(&mut self) -> u32 {
-        self.next_id = self.next_id.wrapping_add(1).max(1);
+        // Sin el bit alto: esos numeros son de las peticiones que un hilo espera (`files`).
+        self.next_id = (self.next_id.wrapping_add(1) & (u32::MAX >> 1)).max(1);
         self.next_id
     }
 
     /// Lo que va del cuerpo de la peticion `request` dentro de su mensaje y, si no cabe, el
     /// anuncio de que sale detras, a medida que el navegador lo admita.
     fn body(&mut self, request: RequestId, body: Option<Arc<[u8]>>) -> (Option<Bytes>, Option<(RequestId, u64)>) {
-        match body {
-            Some(body) if body.len() > limits::MAX_INLINE_BODY => {
-                let length = body.len() as u64;
-                self.uploads.insert(request, Upload { body, sent: 0 });
-                (None, Some((request, length)))
-            }
-            body => (body.map(|b| Bytes(b.to_vec())), None),
-        }
+        let (inline, later) = split_body(body);
+        let upload = later.map(|body| {
+            let length = body.len() as u64;
+            self.uploads.insert(request, Upload { body, sent: 0 });
+            (request, length)
+        });
+        (inline, upload)
     }
 
     /// Los bytes de la fuente `blob:` del reproductor `player`, como el cuerpo de una peticion.
@@ -125,35 +125,56 @@ impl PageCtx {
 
     fn send_fetch(&mut self, req: FetchRequest) -> RequestId {
         let request = self.id();
-        let (body, upload) = self.body(request, req.body);
-        self.out.push(ToBrowser::Fetch {
-            page: self.id,
-            doc: self.doc,
-            request,
-            url: req.url,
-            method: req.method,
-            headers: req.headers,
-            body,
-            upload,
-            files: req.files,
-            progress: req.progress,
-            destination: req.destination,
-            mode: req.mode,
-            credentials: req.credentials,
-            cache: req.cache,
-            redirect: req.redirect,
-            referrer_policy: req.referrer_policy,
-            referrer: req.referrer,
-            integrity: req.integrity,
-            keepalive: req.keepalive,
-            // Dentro de los topes del mensaje: sin las fuentes que no caben (mas estricto); con mas
-            // politicas de las que caben, una lista vacia, que lo niega todo.
-            csp_src: csp_within_limits(req.csp_src),
-            worker: req.worker,
-            paced: req.paced,
-            priority: req.priority,
-        });
+        let mut req = req;
+        let (body, upload) = self.body(request, req.body.take());
+        self.out.push(fetch_message((self.id, self.doc), request, req, (body, upload), false));
         request
+    }
+}
+
+/// Lo que va del cuerpo dentro de su mensaje y lo que, por no caber, sale detras en trozos.
+pub(crate) fn split_body(body: Option<Arc<[u8]>>) -> (Option<Bytes>, Option<Arc<[u8]>>) {
+    match body {
+        Some(body) if body.len() > limits::MAX_INLINE_BODY => (None, Some(body)),
+        body => (body.map(|b| Bytes(b.to_vec())), None),
+    }
+}
+
+/// El `Fetch` de `req`, con su cuerpo aparte (ver [`split_body`]).
+pub(crate) fn fetch_message(
+    (page, doc): (PageId, DocumentId),
+    request: RequestId,
+    req: FetchRequest,
+    (body, upload): (Option<Bytes>, Option<(RequestId, u64)>),
+    window_sync: bool,
+) -> ToBrowser {
+    ToBrowser::Fetch {
+        page,
+        doc,
+        request,
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        body,
+        upload,
+        files: req.files,
+        progress: req.progress,
+        destination: req.destination,
+        mode: req.mode,
+        credentials: req.credentials,
+        cache: req.cache,
+        redirect: req.redirect,
+        referrer_policy: req.referrer_policy,
+        referrer: req.referrer,
+        integrity: req.integrity,
+        keepalive: req.keepalive,
+        // Dentro de los topes del mensaje: sin las fuentes que no caben (mas estricto); con mas
+        // politicas de las que caben, una lista vacia, que lo niega todo.
+        csp_src: csp_within_limits(req.csp_src),
+        worker: req.worker,
+        paced: req.paced,
+        priority: req.priority,
+        window_sync,
     }
 }
 

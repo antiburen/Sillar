@@ -2369,25 +2369,20 @@ pub fn fetch_sync(
     }
 }
 
-/// Respuesta de una peticion que el worker espero bloqueado (XHR sincrono).
 #[doc(hidden)] // interno de rsm-webapi
-pub struct BlockingResponse {
-    pub head: Option<ResponseHead>,
-    pub body: Vec<u8>,
-    pub ok: bool,
-    pub timed_out: bool,
-}
+pub use crate::host::BlockingResponse;
 
 /// Peticion que bloquea el hilo del worker hasta que termina, como pide `XMLHttpRequest` sincrono.
 /// Solo espera en el canal propio del worker (la ventana sigue a lo suyo) y como mucho `limit`;
-/// lo demas que llegue mientras tanto queda para el bucle de eventos. `None` fuera de un worker.
+/// lo demas que llegue mientras tanto queda para el bucle de eventos. En la ventana es el
+/// integrador quien para el hilo (ver `Host::fetch_blocking`).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn fetch_blocking(cx: &Cx, request: crate::host::FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
-    let child = child(cx)?;
+    let Some(child) = child(cx) else { return cx.host().fetch_blocking(request, limit, max_bytes) };
     let id = child.next_id();
     child.send(Up::Fetch(id, Box::new(request.into())));
     let end = std::time::Instant::now() + limit;
-    let mut out = BlockingResponse { head: None, body: Vec::new(), ok: false, timed_out: false };
+    let mut out = BlockingResponse::default();
     loop {
         let now = std::time::Instant::now();
         if child.closing() || now >= end {

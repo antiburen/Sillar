@@ -1368,11 +1368,26 @@ fn xhr_done(cx: &Cx, rt: &mut Runtime, x: Value, ok: bool) -> Res<()> {
     xhr_progress(cx, rt, x, "loadend", len, len)
 }
 
-/// Espera maxima de un XHR sincrono sin `timeout` propio.
+/// Lo que XHR resuelve sin red: `data:`, y `blob:` solo con `GET` (con otro metodo es un error).
+fn local(u: &Url, method: &str) -> bool {
+    u.scheme() == "data" || u.scheme() == "blob" && method == "GET"
+}
+
+/// Tras `open(..., false)` en la ventana no se puede poner plazo ni `responseType`.
+fn window_sync_refuses(cx: &Cx, rt: &mut Runtime, d: u64) -> Res<()> {
+    if !crate::worker::is_worker(cx) && with_xhr(cx, d, |r| r.sync).unwrap_or(false) {
+        return Err(dom_err(cx, rt, "InvalidAccessError", "Synchronous requests from a document must not set a timeout or a response type."));
+    }
+    Ok(())
+}
+
+/// Espera maxima de un XHR sincrono sin `timeout` propio; el integrador puede acortarla (en la
+/// ventana lo hace).
 const MAX_SYNC_XHR_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// `send()` sincrono en un worker: bloquea su hilo hasta el final. Sin eventos intermedios (ni
-/// `loadstart` ni `progress`); un fallo de red o el limite de espera lanzan, como en el estandar.
+/// `send()` sincrono: bloquea el hilo (el del worker o el de la pagina) hasta el final. Sin eventos
+/// intermedios (ni `loadstart` ni `progress`); un fallo de red o el limite de espera lanzan, como en
+/// el estandar.
 #[allow(clippy::too_many_arguments)]
 fn xhr_send_sync(
     cx: &Cx,
@@ -1397,6 +1412,11 @@ fn xhr_send_sync(
         });
         Err(dom_err(cx, rt, name, msg))
     };
+    let window = !crate::worker::is_worker(cx);
+    // La pagina no bloquea mientras se va el documento ni sin la politica `sync-xhr`.
+    if window && (cx.page.borrow().leaving.is_some() || !cx.host().sync_xhr_allowed()) {
+        return fail(cx, rt, "NetworkError", &format!("Failed to execute 'send' on 'XMLHttpRequest': Failed to load '{url}'."));
+    }
     let u = Url::parse(&url).ok();
     let mark = crate::csp::mark(cx);
     let refused = u.as_ref().is_some_and(|u| !crate::csp::check_connect(cx, u));
@@ -1404,7 +1424,7 @@ fn xhr_send_sync(
     if refused {
         return fail(cx, rt, "NetworkError", &format!("Failed to execute 'send' on 'XMLHttpRequest': Failed to load '{url}'."));
     }
-    let (head, bytes, ok) = if let Some(u) = u.as_ref().filter(|u| matches!(u.scheme(), "data" | "blob")) {
+    let (head, bytes, ok) = if let Some(u) = u.as_ref().filter(|u| local(u, &method)) {
         match local_response(cx, rt, u)? {
             Some((bytes, mime)) => (
                 Some(ResponseHead {
@@ -1432,7 +1452,8 @@ fn xhr_send_sync(
             credentials: if creds { "include".into() } else { "same-origin".into() },
             cache: "default".into(),
             redirect: "follow".into(),
-            referrer: Default::default(),
+            // La URL de ahora: un `pushState` de este turno aun no le llego al integrador.
+            referrer: Referrer { source: window.then(|| cx.page.borrow().url.without_fragment().as_str().to_string()), policy: String::new() },
             integrity: String::new(),
             keepalive: false,
             destination: Destination::Empty,
@@ -1442,10 +1463,19 @@ fn xhr_send_sync(
             progress: false,
         };
         let limit = if timeout > 0 { std::time::Duration::from_millis(u64::from(timeout)).min(MAX_SYNC_XHR_WAIT) } else { MAX_SYNC_XHR_WAIT };
-        let Some(r) = crate::worker::fetch_blocking(cx, req, limit, MAX_BLOB_BYTES) else {
-            return fail(cx, rt, "NetworkError", "Failed to execute 'send' on 'XMLHttpRequest'.");
-        };
-        if r.timed_out {
+        // Su entrada de Resource Timing, que empieza antes de esperar.
+        if window {
+            (crate::areas::areas().perf_request)(cx, rt, RequestId::MAX, &url, "xmlhttprequest")?;
+        }
+        let r = crate::worker::fetch_blocking(cx, req, limit, MAX_BLOB_BYTES).unwrap_or_default();
+        if window {
+            (crate::areas::areas().perf_waited)(cx, rt, RequestId::MAX, &r)?;
+        }
+        if let Some(blocked) = &r.blocked {
+            crate::csp::report_redirect_blocked(cx, blocked);
+        }
+        // Solo quien puso `timeout` sabe de plazos; en la ventana no se puede poner.
+        if r.timed_out && !window {
             return fail(cx, rt, "TimeoutError", "Failed to execute 'send' on 'XMLHttpRequest': the request timed out.");
         }
         (r.head, r.body, r.ok)
@@ -1495,12 +1525,17 @@ fn xhr_open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             u.set_password(&arg_str(cx, rt, call, 4)?);
         }
     }
-    // En la ventana bloquearia la pagina entera: solo los workers lo admiten.
-    if sync && !crate::worker::is_worker(cx) {
-        return Err(dom_err(cx, rt, "InvalidAccessError", "Synchronous XMLHttpRequest is not supported."));
+    // En la ventana el sincrono bloquea la pagina entera: ni plazo ni `responseType`.
+    if sync && !crate::worker::is_worker(cx) && with_xhr(cx, d, |r| r.timeout != 0 || !r.response_type.is_empty()).unwrap_or(false) {
+        return Err(dom_err(
+            cx,
+            rt,
+            "InvalidAccessError",
+            "Failed to execute 'open' on 'XMLHttpRequest': Synchronous requests from a document must not set a timeout or a response type.",
+        ));
     }
-    let old = with_xhr(cx, d, |r| {
-        let old = r.request.take();
+    let (old, opened) = with_xhr(cx, d, |r| {
+        let (old, opened) = (r.request.take(), r.state != 1);
         r.state = 1;
         r.method = method;
         r.url = u.without_fragment().as_str().to_string();
@@ -1513,14 +1548,16 @@ fn xhr_open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         r.error = false;
         r.sync = sync;
         r.upload = None;
-        old
+        (old, opened)
     })
-    .flatten();
+    .unwrap_or_default();
     if let Some(id) = old {
         cx.host().abort_fetch(id);
         cx.page.borrow_mut().net.inflight.remove(&id);
     }
-    events::fire_at(cx, rt, call.this, "readystatechange", false, false)?;
+    if opened {
+        events::fire_at(cx, rt, call.this, "readystatechange", false, false)?;
+    }
     UNDEF
 }
 fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -1572,7 +1609,7 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let mark = crate::csp::mark(cx);
     let u = u.filter(|u| crate::csp::check_connect(cx, u));
     crate::csp::locate(cx, rt, mark);
-    if let Some(u) = u.as_ref().filter(|u| matches!(u.scheme(), "data" | "blob")) {
+    if let Some(u) = u.as_ref().filter(|u| local(u, &method)) {
         let r = local_response(cx, rt, u)?;
         let me = rt.root(call.this);
         crate::eventloop::queue_task(
@@ -2204,6 +2241,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 if with_xhr(cx, d, |r| r.state).unwrap_or(0) >= 3 {
                     return Err(dom_err(cx, rt, "InvalidStateError", "The response type cannot be set if the object's state is LOADING or DONE."));
                 }
+                window_sync_refuses(cx, rt, d)?;
                 with_xhr(cx, d, |r| r.response_type = v);
                 UNDEF
             },
@@ -2217,6 +2255,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             |cx, rt, call| {
                 let d = this_xhr(cx, rt, call)?;
                 let v = to_u32(cx, rt, call.arg(0))?;
+                window_sync_refuses(cx, rt, d)?;
                 with_xhr(cx, d, |r| r.timeout = v);
                 UNDEF
             },

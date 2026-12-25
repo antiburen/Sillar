@@ -796,7 +796,9 @@ pub mod frame_features {
     pub const MAGNETOMETER: u32 = 1 << 17;
     /// El navegador admite arrastrar y soltar.
     pub const DRAG: u32 = 1 << 18;
-    pub const ALL: u32 = (1 << 19) - 1;
+    /// La politica de permisos del documento incluye `sync-xhr`.
+    pub const SYNC_XHR: u32 = 1 << 20;
+    pub const ALL: u32 = ((1 << 19) - 1) | SYNC_XHR;
 }
 
 /// Lo que el usuario ya decidio sobre los permisos de un sitio, en una palabra: dos bits por

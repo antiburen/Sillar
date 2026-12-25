@@ -13,6 +13,7 @@ use common::*;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use wptserve::files::{collect, variants};
 
@@ -289,6 +290,19 @@ fn serve(t: &mut Test, server: &wptserve::Server, served: &mut Served) -> usize 
     })
 }
 
+/// El `XMLHttpRequest` sincrono de la pagina `page`: la respuesta entera, de una vez.
+fn waited(server: Rc<wptserve::Server>, page: String) -> common::SyncFetch {
+    Box::new(move |request, csp_src| {
+        let mut out = rsm_webapi::BlockingResponse::default();
+        match server.fetch(&page, &request, &csp_src) {
+            wptserve::Outcome::Response(head, body) => (out.head, out.body, out.ok) = (Some(rsm_engine::response_head(&head)), body, true),
+            wptserve::Outcome::CspBlocked(origin) => out.blocked = Some(origin),
+            wptserve::Outcome::NetworkError | wptserve::Outcome::Endless(..) => {}
+        }
+        out
+    })
+}
+
 /// Las cabeceras que wptserve pone a lo que genera de un `.any.js`, `.window.js` o `.worker.js`: las
 /// de ese archivo (`.headers`, `__dir__.headers` y `?pipe=`).
 fn source_headers(server: &wptserve::Server, url: &str) -> Vec<(String, String)> {
@@ -326,7 +340,7 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
     t.host.players.frames = true;
     // Las pruebas `.https.` se cargan en un origen seguro, como en wptserve.
     let origin = if url_path.contains(".https.") { ORIGIN.replace("http:", "https:") } else { ORIGIN.to_string() };
-    let server = wptserve::Server::new(root);
+    let server = Rc::new(wptserve::Server::new(root));
     let mut served = Served::default();
     // Se mide la conformidad sin la perturbacion de lecturas (que cambia algun bit menos
     // significativo, y las pruebas comparan pixeles exactos).
@@ -364,6 +378,7 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
     // Como `Test::load_as`, sin servir nada: lo que pida la pagina lo sirve `serve`.
     h.status = 200;
     t.host.doc_url = url.clone();
+    t.services.borrow_mut().sync = Some(waited(server.clone(), url.clone()));
     t.services.borrow_mut().passkeys = url_path.starts_with("/webauthn/") || url_path.starts_with("/credential-management/");
     let script = t.script.clone();
     // Como wptrunner, que arranca Chrome con `--autoplay-policy=no-user-gesture-required`.

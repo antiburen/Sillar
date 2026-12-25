@@ -29,8 +29,8 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   `beforeunload` solo pregunta con activación del usuario y nunca retiene (ver abajo).
 - Usuario y contraseña (401 con `Basic`, ver net.md): pregunta la navegación de la pestaña, y los subrecursos y marcos
   del mismo origen que el documento de arriba (no los de otro origen, los aislados sin `allow-same-origin`, los workers,
-  los medios, `keepalive`, lo pedido sin credenciales, lo que trae su `Authorization`, ni las subidas con archivos o
-  cuerpos grandes, que no se retienen para repetirlas). Lo que espera no ocupa hilo de
+  los medios, `keepalive`, el `XMLHttpRequest` síncrono, lo pedido sin credenciales, lo que trae su `Authorization`, ni
+  las subidas con archivos o cuerpos grandes, que no se retienen para repetirlas). Lo que espera no ocupa hilo de
   red ni conexión, y un solo diálogo contesta a todo lo del mismo ámbito. El diálogo es del navegador, cuelga de la
   barra, dice el origen y no el `realm`, avisa si la contraseña va sin cifrar y saca la página de pantalla completa. En
   una navegación no se ve mientras tanto la página anterior, y barra y título son de quien pregunta. Se puede cambiar de

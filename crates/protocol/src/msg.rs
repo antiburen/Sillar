@@ -424,6 +424,9 @@ wire_enum! {
             referrer: Option<String>,
             /// `integrity` de la peticion, para que un service worker la vea.
             integrity: String,
+            /// `XMLHttpRequest` sincrono de la ventana: el hilo de la pagina espera la respuesta. No
+            /// pasa por el service worker (como en Chrome) y el navegador la contesta siempre.
+            window_sync: bool,
         },
         CancelFetch = 19 { page: PageId, request: RequestId },
         /// Bytes del cuerpo de una peticion `paced` que la pagina ya consumio; `u32::MAX`: lo espera

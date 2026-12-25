@@ -2769,16 +2769,21 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
     let (mut document, thread) = ((0, 0), Cell::new((0, 0)));
     let mut streams: HashMap<u32, Stream> = HashMap::new();
     let report = |(page, doc): (u32, u64), text: String| {
-        if matches!(scenario, "fetch_ajena" | "fetch_inventada") || scenario.starts_with("fetch_nav_") {
+        if matches!(scenario, "fetch_ajena" | "fetch_inventada") || scenario.starts_with("fetch_nav_") || scenario.starts_with("fetch_espera") {
             send(&ToBrowser::Console { page, doc, level: ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
         }
     };
     let ask = |(page, doc): (u32, u64)| {
         let (host, mode) = if scenario == "fetch_inventada" { ("localhost", RequestMode::NoCors) } else { ("127.0.0.1", RequestMode::Cors) };
-        send(&ToBrowser::Fetch {
+        // Lo que dice un renderer que miente: que el hilo de la pagina espera esta peticion, con el
+        // bit de esos numeros, sea o no la de un `XMLHttpRequest`.
+        let window_sync = scenario.starts_with("fetch_espera");
+        let destination = if scenario == "fetch_espera_script" { Destination::Script } else { Destination::Empty };
+        let mode = if scenario == "fetch_espera_sin_cors" { RequestMode::NoCors } else { mode };
+        let message = ToBrowser::Fetch {
             page,
             doc,
-            request: 9,
+            request: if window_sync { 1 << 31 | 9 } else { 9 },
             url: format!("http://{host}:{port}/sw/dato"),
             method: "GET".into(),
             headers: Vec::new(),
@@ -2786,7 +2791,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             files: Vec::new(),
             progress: false,
             body: None,
-            destination: Destination::Empty,
+            destination,
             mode,
             credentials: Credentials::SameOrigin,
             cache: CacheMode::NoStore,
@@ -2794,13 +2799,19 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             referrer_policy: ReferrerPolicy::Default,
             referrer: None,
             integrity: String::new(),
-            keepalive: false,
+            window_sync,
+            keepalive: scenario == "fetch_espera_despedida",
             csp_src: Vec::new(),
             worker: 0,
             // Sin avisar nunca de lo leido: el navegador deja de leer pronto.
             paced: scenario == "fetch_sin_credito",
             priority: rsm_protocol::FetchPriority::Auto,
-        });
+        };
+        send(&message);
+        // Dos esperas con el mismo numero a la vez.
+        if scenario == "fetch_espera_repetida" {
+            send(&message);
+        }
     };
     // Lo que pide el hilo como `fetch(event.request)` de la navegacion.
     let take = |request: u32, method: &str| {
@@ -2824,6 +2835,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             referrer_policy: ReferrerPolicy::Default,
             referrer: None,
             integrity: String::new(),
+            window_sync: false,
             keepalive: false,
             csp_src: Vec::new(),
             // El contexto del hilo: de otro, una pagina oculta no pide nada.
@@ -2844,6 +2856,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
         let body = |bytes: usize| _ = sw(thread.get(), 1, vec![n(321), event.clone(), Item::Bytes(vec![0; bytes])]);
         match scenario {
             "fetch_sin_respuesta" => body(1),
+            s if s.starts_with("fetch_espera") => respond("default", "", ""),
             "fetch_dos" => {
                 respond("default", "", "");
                 respond("default", "", "");
@@ -3021,6 +3034,7 @@ fn hostile_sockets(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<
             referrer_policy: ReferrerPolicy::Default,
             referrer: None,
             integrity: String::new(),
+            window_sync: false,
             keepalive: false,
             csp_src: Vec::new(),
             worker,
@@ -3220,27 +3234,46 @@ fn giving_up_on_a_request_reaches_the_worker() {
     t.clean();
 }
 
+/// Que pasa con lo que pide el documento de un renderer que miente como `scenario`: la violacion o
+/// la primera linea de la respuesta, y cuantas veces llego al servidor.
+fn lie(scenario: &str) -> (String, usize) {
+    let (port, served) = server();
+    let env = vec![("RSM_HOSTIL_SW".into(), scenario.into()), ("RSM_HOSTIL_SW_PORT".into(), port.to_string().into())];
+    let mut p = config("hostile_sw_entry", Some(ServiceWorkerTimeouts::default()), env);
+    // Bajo el ambito del registro, para que `claim` la controle.
+    let page = load(&mut p, &net(false), &format!("http://127.0.0.1:{port}/sw/aislado"));
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        p.wait(Duration::from_millis(20));
+        p.poll(&mut Vec::new());
+        if let Some(v) = p.violations.first() {
+            break (v.clone(), asked(&served, "/sw/dato"));
+        }
+        if let Some(line) = p.console(page).into_iter().find(|l| l.contains("respuesta")) {
+            break (line, asked(&served, "/sw/dato"));
+        }
+        assert!(Instant::now() < end, "{scenario}: ni expulsion ni respuesta");
+    }
+}
+
+/// Decir que el hilo de la pagina espera, como con el `XMLHttpRequest` sincrono, solo salta el
+/// service worker propio y solo para lo que ese puede ser: un `cors` sin destino ni despedida.
+#[test]
+fn claiming_to_wait_skips_the_worker_only_for_what_a_window_xhr_can_be() {
+    let (got, asked) = lie("fetch_espera");
+    assert!(got.contains("respuesta cabecera Basic"), "{got}");
+    assert_eq!(asked, 1);
+    for scenario in ["fetch_espera_sin_cors", "fetch_espera_script", "fetch_espera_despedida"] {
+        let (got, asked) = lie(scenario);
+        assert!(got.contains("respuesta cabecera Default"), "{scenario}: {got}");
+        assert_eq!(asked, 0, "{scenario}");
+    }
+    let (got, _) = lie("fetch_espera_repetida");
+    assert!(got.contains("repetida"), "{got}");
+}
+
 #[test]
 fn a_lying_worker_thread_is_cut_or_ignored() {
-    let lie = |scenario: &str| {
-        let (port, served) = server();
-        let env = vec![("RSM_HOSTIL_SW".into(), scenario.into()), ("RSM_HOSTIL_SW_PORT".into(), port.to_string().into())];
-        let mut p = config("hostile_sw_entry", Some(ServiceWorkerTimeouts::default()), env);
-        // Bajo el ambito del registro, para que `claim` la controle.
-        let page = load(&mut p, &net(false), &format!("http://127.0.0.1:{port}/sw/aislado"));
-        let end = Instant::now() + Duration::from_secs(60);
-        loop {
-            p.wait(Duration::from_millis(20));
-            p.poll(&mut Vec::new());
-            if let Some(v) = p.violations.first() {
-                break (v.clone(), asked(&served, "/sw/dato"));
-            }
-            if let Some(line) = p.console(page).into_iter().find(|l| l.contains("respuesta")) {
-                break (line, asked(&served, "/sw/dato"));
-            }
-            assert!(Instant::now() < end, "{scenario}: ni expulsion ni respuesta");
-        }
-    };
     for (scenario, why) in [("fetch_sin_respuesta", "fuera de orden"), ("fetch_dos", "fuera de orden"), ("fetch_sin_credito", "sin credito")] {
         let (got, _) = lie(scenario);
         assert!(got.contains(why), "{scenario}: {got}");

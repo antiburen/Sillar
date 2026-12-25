@@ -500,6 +500,7 @@ fn fetch(page: u32, doc: u64, request: u32, url: &str, headers: Vec<(String, Str
         referrer_policy: ReferrerPolicy::UnsafeUrl,
         referrer: None,
         integrity: String::new(),
+        window_sync: false,
         keepalive: false,
         csp_src: Vec::new(),
         worker: 0,

@@ -347,7 +347,11 @@ pub struct Services {
     pub webgl: bool,
     /// Se ofrecen claves de acceso.
     pub passkeys: bool,
+    /// Quien contesta un `XMLHttpRequest` sincrono; sin el, error de red.
+    pub sync: Option<SyncFetch>,
 }
+
+pub type SyncFetch = Box<dyn FnMut(FetchRequest, Vec<Vec<String>>) -> rsm_webapi::BlockingResponse>;
 
 /// El arnes de WPT pide resumenes de verdad (hashes de CSP y `integrity`); a las demas pruebas les
 /// basta uno de mentira, con el que comprueban que se compara.
@@ -392,6 +396,9 @@ impl rsm_engine::host::ThreadCrypto for TestCrypto {
 }
 
 impl ScriptServices for Services {
+    fn fetch_blocking(&mut self, request: FetchRequest, csp_src: Vec<Vec<String>>, _: std::time::Duration, _: usize) -> Option<rsm_webapi::BlockingResponse> {
+        self.sync.as_mut().map(|answer| answer(request, csp_src))
+    }
     fn passkeys(&mut self) -> bool {
         self.passkeys
     }
