@@ -1855,3 +1855,34 @@ fn past_the_blank_window_cap_a_frame_has_no_window() {
         "#,
     );
 }
+
+#[test]
+fn lo_que_construye_una_funcion_de_otro_documento_es_de_su_realm() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.Oyente = class { handleEvent(e) { window.visto = window.event === e && 'aqui' } };
+        const marco = () => { const f = document.createElement('iframe'); document.body.appendChild(f); return f; };
+        const avisa = o => { const t = new EventTarget(); t.addEventListener('a', o); window.visto = 'no'; t.dispatchEvent(new Event('a')); };
+        // El `prototype` de una funcion del marco es suyo aunque se pida primero desde aqui.
+        const f = marco(), cw = f.contentWindow;
+        cw.eval('function F() {} function G() {} window.Suyo = class { handleEvent() { parent.visto = "suyo" } }');
+        eq(Object.getPrototypeOf(cw.F.prototype), cw.Object.prototype);
+        new cw.G();
+        assert(cw.eval('G.prototype instanceof Object'), 'construida desde fuera');
+        // Lo que un marco construye con una clase de aqui sigue siendo de aqui sin el.
+        const mio = cw.eval('new parent.Oyente()'), suyo = new cw.Suyo();
+        avisa(mio);
+        eq(window.visto, 'aqui');
+        avisa(suyo);
+        eq(window.visto, 'suyo');
+        f.remove();
+        avisa(mio);
+        eq(window.visto, 'aqui');
+        // Y lo que se construye aqui con una clase del marco se va con el.
+        avisa(suyo);
+        eq(window.visto, 'no');
+        "#,
+    );
+}

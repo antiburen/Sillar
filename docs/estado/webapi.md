@@ -16,7 +16,10 @@ Eventos a través de sombras, como el DOM y Chrome: lo que ve cada punto del cam
 `AT_TARGET` en los anfitriones aunque no burbujee) se fija al despachar, `composedPath()` solo oculta las sombras
 cerradas y el camino se corta donde objetivo y `relatedTarget` se ven igual; entrar y salir con el ratón sigue el árbol
 aplanado y llega al documento al entrar y salir de la ventana. `window.event` es el evento del oyente en marcha de cada
-ventana (dentro de una sombra no cambia). `elementsFromPoint` sigue el orden de pintado; en un `<svg>` en línea solo
+ventana (dentro de una sombra no cambia); con un oyente objeto, la de la ventana que lo creó (la de la clase, si es
+`new` de una de otro documento). Entre documentos hay dos diferencias: si el `handleEvent` de un oyente objeto es una
+función de un marco ya quitado, aquí corre y en Chrome no; y un método de plataforma prestado que lanza, lanza con el
+error del realm de su `this` y no con el de la función. `elementsFromPoint` sigue el orden de pintado; en un `<svg>` en línea solo
 da la forma de encima.
 
 `document.open()`, `write()` y `close()` actúan como en Chrome también sobre el documento ya cargado de la página: `open`
@@ -287,7 +290,7 @@ Flujos (`rsm-webapi-streams`, escritos en JavaScript): `ReadableStream` (tambié
 `signal`), `tee`, iteración asíncrona, `TextEncoderStream`, `TextDecoderStream`, `CompressionStream` y
 `DecompressionStream` (`deflate`, `deflate-raw`, `gzip`; sin `brotli`, como Chrome 159) y transferencia por
 `postMessage` (ventana, puerto y worker). Un flujo, lector o escritor de otro documento del mismo origen sirve como el
-propio (el motor no cambia de realm al llamar entre documentos: lo que se crea así queda en el de quien llama). Límites: la compresión sale entera al cerrar (la descompresión, trozo a trozo),
+propio; un `read()` prestado da una promesa del realm de su función, no del de su `this` como Chrome. Límites: la compresión sale entera al cerrar (la descompresión, trozo a trozo),
 con tope de 256 MiB; `structuredClone` no transfiere flujos; sin `ReadableStream.from` (Chrome 159 no lo tiene); llamar
 al constructor sin `new` da el mensaje del motor, no el de Chrome. web-platform-tests de `streams`, `compression`,
 `encoding/streams`, cuerpos de `fetch` y `FileAPI/blob`: 4 700 de 5 555 subpruebas (antes 2 237 de 5 454).

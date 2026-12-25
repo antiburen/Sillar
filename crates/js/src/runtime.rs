@@ -840,6 +840,20 @@ impl Runtime {
         }
     }
 
+    /// El cuerpo de un constructor derivado ya acabo: lo que falle desde aqui es del realm de
+    /// quien construye.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn leave_callee_realm(&mut self) {
+        if let Some(f) = self.frames.last_mut()
+            && f.flags & F_REALM != 0
+        {
+            f.flags &= !F_REALM;
+            let to = f.realm;
+            self.restore_realm(to);
+        }
+    }
+
     /// Retira el marco superior, volviendo al realm de quien lo llamo.
     #[inline]
     pub(crate) fn pop_frame(&mut self) -> Option<Frame> {

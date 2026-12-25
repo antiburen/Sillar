@@ -524,3 +524,84 @@ fn the_compile_guard_learns_whether_the_code_was_trusted() {
     assert_eq!(got, "2,2,3,4,5,6,7,");
     assert_eq!(*seen.borrow(), [(false, true), (false, true), (false, false), (true, true), (true, true), (true, false), (true, false), (true, false)]);
 }
+
+#[test]
+fn el_prototype_de_una_funcion_es_de_su_realm_lo_pida_quien_lo_pida() {
+    let (mut rt, _, other) = two();
+    in_realm(&mut rt, other, "for (var i = 0; i < 9; i++) globalThis['f' + i] = function () {}; function* g() {} async function* a() {}");
+    // El objeto se crea al primer acceso: desde el otro realm y por cada camino.
+    let de_otro = "p => Object.getPrototypeOf(p) === otro.Object.prototype";
+    let src = format!(
+        "const d = {de_otro}; const x = {{ __proto__: null }};
+         x.leer = d(otro.f0.prototype);
+         x.descriptor = d(Object.getOwnPropertyDescriptor(otro.f1, 'prototype').value);
+         x.reflect = d(Reflect.getOwnPropertyDescriptor(otro.f2, 'prototype').value);
+         Reflect.ownKeys(otro.f3); Object.getOwnPropertyNames(otro.f3); x.claves = d(otro.f3.prototype);
+         x.instancia = !({{}} instanceof otro.f4) && d(otro.f4.prototype);
+         x.nuevo = d(Object.getPrototypeOf(new otro.f5()));
+         x.definir = (Object.defineProperty(otro.f6, 'prototype', {{ writable: false }}), d(otro.f6.prototype));
+         x.congelar = d(Object.freeze(otro.f7).prototype);
+         x.ligada = d(Object.getPrototypeOf(new (otro.f8.bind())()));
+         x.constructor = otro.f0.prototype.constructor === otro.f0;
+         const gp = otro.eval('Object.getPrototypeOf(function* () {{}}).prototype');
+         const ap = otro.eval('Object.getPrototypeOf(async function* () {{}}).prototype');
+         x.generador = Object.getPrototypeOf(otro.g.prototype) === gp;
+         x.asincrono = Object.getPrototypeOf(otro.a.prototype) === ap;
+         Object.keys(x).filter(k => !x[k]).join()"
+    );
+    assert_eq!(ev_in(&mut rt, &src), "");
+    // Y el primer acceso tras una recoleccion, desde el anfitrion y sin entrar en su realm.
+    in_realm(&mut rt, other, "function h() {}");
+    rt.collect_garbage();
+    let h = rt.eval("otro.h", "h.js").unwrap();
+    let p = rt.get_property(h, "prototype").unwrap();
+    assert_eq!(rt.realm_of(p), Some(other));
+}
+
+#[test]
+fn lo_que_construye_una_funcion_es_de_su_realm() {
+    let (mut rt, main, other) = two();
+    ev_in(&mut rt, "function X() {} var C = class {}; var D = class extends C {}; var T = Function.prototype.bind.call(X); var P = new Proxy(X, {})");
+    assert_eq!(
+        in_realm(
+            &mut rt,
+            other,
+            "var hechos = [new uno.X(), new uno.C(), new uno.D(), new uno.T(), new uno.P(), Reflect.construct(uno.X, [], function () {})]; class E extends uno.C {} var e = new E(); hechos.length"
+        ),
+        "6"
+    );
+    let g = rt.realm_global(other).unwrap();
+    let hechos = rt.get_property(g, "hechos").unwrap();
+    for i in 0..6 {
+        let o = rt.get_property(hechos, &i.to_string()).unwrap();
+        assert_eq!(rt.realm_of(o), Some(main), "{i}");
+    }
+    // Una derivada del otro realm sobre una base de este: el `this` lo crea la base.
+    let e = rt.get_property(g, "e").unwrap();
+    assert_eq!(rt.realm_of(e), Some(main));
+}
+
+#[test]
+fn un_realm_que_construyo_con_las_funciones_de_otro_se_suelta() {
+    let (mut rt, main, other) = two();
+    ev_in(&mut rt, "function X() { this.v = [1] } var C = class {}; var guardados = []");
+    assert_eq!(in_realm(&mut rt, other, "uno.guardados.push(new uno.X(), new uno.C())"), "2");
+    ev_in(&mut rt, "otro = undefined");
+    assert!(rt.remove_realm(other));
+    rt.collect_garbage();
+    rt.collect_garbage();
+    assert_eq!(rt.take_released_realms(), [other]);
+    assert_eq!(ev_in(&mut rt, "guardados[0].v + ' ' + (guardados[1] instanceof C)"), "1 true");
+    assert_eq!(rt.current_realm(), main);
+}
+
+#[test]
+fn los_errores_de_un_constructor_derivado_son_del_realm_de_quien_construye() {
+    let (mut rt, _, _) = two();
+    let src = "const D = otro.eval('(class extends Object { constructor() { return 1 } })');
+               const S = otro.eval('(class extends Object { constructor() {} })');
+               const lanza = C => { try { new C() } catch (e) { return [e.constructor.name, e instanceof Error].join() } };
+               const P = otro.eval('(class extends Object { constructor() { let e; try { this } catch (x) { e = x } super(); this.dentro = e instanceof ReferenceError } })');
+               [lanza(D), lanza(S), new P().dentro].join(' ')";
+    assert_eq!(ev_in(&mut rt, src), "TypeError,true ReferenceError,true true");
+}

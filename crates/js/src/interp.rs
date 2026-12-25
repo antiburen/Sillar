@@ -128,6 +128,13 @@ impl Runtime {
         if let Some(p) = self.enter_fn_realm(func)? {
             fl |= F_REALM;
             prev = p;
+            // El `this` de `new` se reservo antes de cambiar, y lo construido es del realm de la
+            // funcion: lo miran el anfitrion y el recolector.
+            if fl & F_CONSTRUCT != 0
+                && let Some(o) = this.as_obj()
+            {
+                self.heap.obj_mut(o).realm = self.heap.realm;
+            }
         }
         let np = code.nparams as usize;
         let n = argc.min(np);
@@ -1521,6 +1528,7 @@ impl Runtime {
                             ret!(v);
                         }
                         if !v.is_undefined() {
+                            self.leave_callee_realm();
                             throw!(self.type_err("Derived constructors may only return object or undefined"));
                         }
                     }
@@ -1884,6 +1892,13 @@ impl Runtime {
     // ---- auxiliares de las instrucciones ----
     pub(crate) fn uninit_err(&mut self, key: PropKey) -> Value {
         if key == atom::THIS {
+            // Sin `super()` se nota al devolver, con el cuerpo ya acabado: lo que sigue a
+            // `RetCtor`.
+            let done =
+                |f: &Frame| self.heap.func(f.func).is_some_and(|d| d.code.ops[..f.pc as usize].iter().rev().take(4).any(|o| matches!(o, Op::RetCtor(_))));
+            if self.frames.last().is_some_and(|f| f.flags & F_REALM != 0 && done(f)) {
+                self.leave_callee_realm();
+            }
             return self.err(ErrKind::Reference, "Must call super constructor in derived class before accessing 'this' or returning from derived constructor");
         }
         let k = self.key_value(key);

@@ -129,8 +129,9 @@ prometen que `Collator` ordene con `emoji`, `eor` o `phonebk` ni que `NumberForm
   respuesta la primera vez, y el navegador carga entonces `icu.dll`). La base es la que traiga Windows: a `America/Coyhaique`,
   `Antarctica/Vostok` y `Asia/Urumqi`, que hoy no están, se les da su desplazamiento actual en cualquier fecha. Sin ICU o
   sin fuente, solo unas sesenta zonas con la regla de hoy.
-- Varios realms por runtime, cada uno con su global e intrínsecos; una función corre en el suyo. Las pruebas `cross-realm`
-  de test262 (que la cifra de arriba omite): 156 de 164 y las de `intl402`, 10 de 10. Hasta 4 096 realms a la vez: los huecos de
+- Varios realms por runtime, cada uno con su global e intrínsecos; una función corre en el suyo, y de él salen su
+  `prototype` (aunque lo pida primero otro) y lo que `new` construye con ella. Las pruebas `cross-realm`
+  de test262 (que la cifra de arriba omite): 178 de 187 y las de `intl402`, 10 de 10. Hasta 4 096 realms a la vez: los huecos de
   los que se sueltan (y los de sus clases del anfitrión) se reutilizan, con una generación que invalida los identificadores
   viejos. Uno retirado sigue funcionando mientras se alcance algo suyo desde fuera y el recolector lo suelta cuando no; lo que
   el anfitrión guarda de él (raíces y clases) no lo mantiene vivo.
@@ -144,8 +145,11 @@ No soportado o pendiente:
   y variantes de colación; fuera de latín, griego y cirílico se ordena por punto de código. `Segmenter` no usa diccionarios
   (chino, japonés, tailandés). Sin las mayúsculas propias del turco, azerí y lituano.
 - `ShadowRealm`. `SharedArrayBuffer`
-  solo existe si el anfitrion lo publica (`crossOriginIsolated`, como Chrome); `Atomics` siempre. `FinalizationRegistry` limpia en una microtarea tras la recolección. Con varios realms: el prototipo de generadores
-  y funciones cuando `prototype` no es un objeto, y el realm de algunos errores de constructores derivados.
+  solo existe si el anfitrion lo publica (`crossOriginIsolated`, como Chrome); `Atomics` siempre. `FinalizationRegistry` limpia en una microtarea tras la recolección.
+- Diferencias conocidas entre realms, de uso raro: un constructor de la plataforma al que `Reflect.construct` da un
+  `newTarget` de otro realm sin `prototype` objeto toma el de su clase (no el del realm de `newTarget`); el resultado de
+  `next()` de un generador asíncrono y las funciones de resolver que recibe un `then` ajeno son del realm de quien
+  llama; y los accesores heredados de `RegExp` y `compile` no miran el realm.
 - `Atomics.waitAsync` resuelve su promesa como tarea del anfitrion (`settle_async_waits`): ventanas y workers lo hacen;
   `evaluate` y las pruebas sin bucle tienen que llamarlo ellos.
 - `DataView.prototype.byteLength` y `byteOffset` devuelven 0 con el buffer separado o la vista fuera de el, como pide hoy

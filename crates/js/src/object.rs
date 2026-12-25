@@ -160,23 +160,24 @@ impl Runtime {
         Own::Data(v, attrs)
     }
 
-    /// Crea bajo demanda el objeto `prototype` de una funcion ordinaria.
+    /// Crea bajo demanda el objeto `prototype` de una funcion ordinaria. Es del realm de la
+    /// funcion, este activo o no: el primero en pedirlo puede ser el codigo de otro.
     fn make_prototype(&mut self, f: ObjId, slot: u32) -> Value {
-        let is_gen = match &self.heap.obj(f).kind {
-            Kind::Func(d) => d.code.flags & crate::bytecode::flags::GEN != 0,
-            _ => false,
+        use crate::bytecode::flags;
+        let ob = self.heap.obj(f);
+        let realm = ob.realm;
+        let fl = if let Kind::Func(d) = &ob.kind { d.code.flags } else { 0 };
+        let is_gen = fl & flags::GEN != 0;
+        let parent = match (is_gen, fl & flags::ASYNC != 0) {
+            (false, _) => P::Object,
+            (true, false) => P::Generator,
+            (true, true) => P::AsyncGenerator,
         };
-        let is_async = match &self.heap.obj(f).kind {
-            Kind::Func(d) => d.code.flags & crate::bytecode::flags::ASYNC != 0,
-            _ => false,
-        };
-        let p = if is_gen {
-            self.new_obj(if is_async { P::AsyncGenerator } else { P::Generator }, Kind::Plain)
-        } else {
-            let p = self.new_object();
+        let p = self.new_obj_proto(Value::obj(self.intrinsic_in(realm, parent)), Kind::Plain);
+        self.heap.obj_mut(p).realm = realm;
+        if !is_gen {
             self.heap.add_prop(p, atom::CONSTRUCTOR, A_WC, Value::obj(f));
-            p
-        };
+        }
         self.heap.obj_mut(f).slots[slot as usize] = Value::obj(p);
         Value::obj(p)
     }
