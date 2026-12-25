@@ -302,7 +302,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("close", 0, |cx, rt, call| {
             this(cx, rt, call)?;
             crate::update::<Audio>(cx, rt, call.this, |a| a.samples = None);
-            crate::audio_decoder::wake(cx, rt)?;
+            (rsm_webapi_core::areas::areas().media_freed)(cx, rt)?;
             Ok(Value::UNDEFINED)
         })
         .method("copyTo", 2, copy_to)

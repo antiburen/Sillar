@@ -228,6 +228,8 @@ pub struct Areas {
     pub fs_directory: fn(&Rc<Cx>, &mut Runtime, bool) -> Res<Value>,
     pub fs_export: fn(&Cx, &mut Runtime, Value) -> Res<Option<Vec<u8>>>,
     pub fs_import: fn(&Rc<Cx>, &mut Runtime, &[u8]) -> Res<Value>,
+    /// Se ha soltado memoria de medios: los decodificadores que la esperaban vuelven a intentarlo.
+    pub media_freed: fn(&Cx, &mut Runtime) -> Res<()>,
     /// Llamadas de Cache Storage del worker `ctx`, que la ventana reenvia; y su final.
     pub cache_relay: fn(&Cx, u32, Vec<u8>),
     pub cache_relay_gone: fn(&Cx, u32),
@@ -476,6 +478,7 @@ static SIN_AREAS: Areas = Areas {
     fs_directory: |_, _, _| Ok(Value::UNDEFINED),
     fs_export: |_, _, _| Ok(None),
     fs_import: |cx, rt, _| Err(cx.type_error(rt, "Illegal invocation")),
+    media_freed: |_, _| Ok(()),
     cache_relay: |_, _, _| {},
     cache_relay_gone: |_, _| {},
     cache_retired: |_| {},

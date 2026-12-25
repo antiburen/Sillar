@@ -618,7 +618,8 @@ indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen
 
 `VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
 ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList`, `ImageTrack` y `AudioDecoder` en contextos seguros;
-`VideoDecoder`, en contextos seguros, en ventanas, marcos y workers dedicados. No hay codificadores, y por eso esos
+`VideoDecoder`, en contextos seguros, en ventanas, marcos y workers dedicados (los decodificadores, en
+`rsm-webapi-decoders`). No hay codificadores, y por eso esos
 nombres no existen.
 
 - `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de

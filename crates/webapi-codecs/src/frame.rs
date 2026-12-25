@@ -147,12 +147,14 @@ fn quarter(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u16> {
 }
 
 /// Al multiplo de 90 mas cercano (finito); a igual distancia, al mayor.
-pub(crate) fn quarter_of(deg: f64) -> u16 {
+#[doc(hidden)] // interno de rsm-webapi-decoders
+pub fn quarter_of(deg: f64) -> u16 {
     (((deg.rem_euclid(360.0) / 90.0 + 0.5).floor() % 4.0) as u16) * 90
 }
 
 /// Un fotograma que acaba de dar un decodificador de video.
-pub(crate) struct Decoded {
+#[doc(hidden)] // interno de rsm-webapi-decoders
+pub struct Decoded {
     /// Tamano codificado, con los planos NV12 sin huecos en `data` (contada en `charge`).
     pub size: (u32, u32),
     pub data: Vec<u8>,
@@ -166,7 +168,8 @@ pub(crate) struct Decoded {
     pub color: ColorSpace,
 }
 
-pub(crate) fn decoded(d: Decoded) -> Frame {
+#[doc(hidden)] // interno de rsm-webapi-decoders
+pub fn decoded(d: Decoded) -> Frame {
     let format = Format::by_name("NV12").unwrap_or(&crate::layout::FORMATS[0]);
     let pixels = Pixels { format, width: d.size.0, height: d.size.1, data: Data::Packed(d.data), _charge: d.charge };
     Frame {
@@ -670,7 +673,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("close", 0, |cx, rt, call| {
             this(cx, rt, call)?;
             crate::update::<Frame>(cx, rt, call.this, Frame::close);
-            crate::audio_decoder::wake(cx, rt)?;
+            (rsm_webapi_core::areas::areas().media_freed)(cx, rt)?;
             Ok(Value::UNDEFINED)
         })
         .obj(rt, reg);

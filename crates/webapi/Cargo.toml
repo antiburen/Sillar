@@ -33,6 +33,7 @@ rsm-webapi-view-transition.workspace = true
 rsm-webapi-credentials.workspace = true
 rsm-webapi-capture.workspace = true
 rsm-webapi-codecs.workspace = true
+rsm-webapi-decoders.workspace = true
 rsm-webapi-devices.workspace = true
 rsm-webapi-fsaccess.workspace = true
 rsm-webapi-fonts.workspace = true

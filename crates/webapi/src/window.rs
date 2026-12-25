@@ -1323,7 +1323,7 @@ impl Window {
             || rsm_webapi_credentials::busy(&self.cx)
             || rsm_webapi_devices::busy(&self.cx)
             // Se mira con el runtime puesto: el de un agente esta prestado al congelar.
-            || self.rt.0.as_deref().is_some_and(|rt| rsm_webapi_codecs::busy(&self.cx, rt));
+            || self.rt.0.as_deref().is_some_and(|rt| rsm_webapi_decoders::busy(&self.cx, rt));
         // Con otro documento vivo en su runtime, el documento no se puede congelar aparte.
         let company = rsm_webapi_core::agent::of(&self.cx).is_some_and(|(r, _)| r.live().iter().filter(|m| !m.cx.dead.get()).count() > 1);
         let shared_worker = crate::worker::shared_connected(&self.cx);
@@ -1509,7 +1509,7 @@ impl Window {
         self.run(move |cx, rt| {
             // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
             let _ = match done {
-                rsm_webapi_host::canvas_api::CanvasDone::Ran(out) => rsm_webapi_codecs::offloaded(cx, rt, id, out),
+                rsm_webapi_host::canvas_api::CanvasDone::Ran(out) => rsm_webapi_decoders::offloaded(cx, rt, id, out),
                 done => rsm_webapi_canvas::canvas2d::offloaded(cx, rt, id, done),
             };
         });
@@ -1675,7 +1675,7 @@ impl Window {
         self.run(move |cx, rt| {
             let Some(event) = rsm_webapi_core::worker::codec_to_worker(cx, decoder, event) else { return };
             // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
-            let _ = rsm_webapi_codecs::codec_event(cx, rt, decoder, event);
+            let _ = rsm_webapi_decoders::codec_event(cx, rt, decoder, event);
         });
     }
     /// Respuesta a una peticion de claves de acceso (ver [`Host::credentials_send`]).
@@ -2222,7 +2222,7 @@ fn hide_unsupported(cx: &Cx, rt: &mut Runtime) -> crate::cx::Res<()> {
     }
     crate::canvas::hide_if_unsupported(cx, rt)?;
     crate::webgl::hide_disabled(cx, rt)?;
-    rsm_webapi_codecs::hide_if_insecure(cx, rt)?;
+    rsm_webapi_decoders::hide_if_insecure(cx, rt)?;
     crate::subtle::hide_if_insecure(cx, rt)
 }
 
@@ -2264,6 +2264,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     credentials_register: rsm_webapi_credentials::register,
     capture_register: |cx, rt, reg| {
         rsm_webapi_codecs::register(cx, rt, reg)?;
+        rsm_webapi_decoders::register(cx, rt, reg)?;
         rsm_webapi_capture::register(cx, rt, reg)
     },
     codec_kind: rsm_webapi_codecs::kind,
@@ -2271,6 +2272,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     codec_import: rsm_webapi_codecs::import,
     codec_image: rsm_webapi_codecs::image_of,
     bitmap_released: rsm_webapi_codecs::released,
+    media_freed: rsm_webapi_decoders::wake,
     stream_play: rsm_webapi_audio::play,
     stream_audio: rsm_webapi_capture::audio_of,
     stream_from_audio: rsm_webapi_capture::from_audio,

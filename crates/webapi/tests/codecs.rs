@@ -474,9 +474,9 @@ fn run_held(sh: &Shared) -> (u32, CanvasDone, u64) {
     assert_eq!(held.len(), 1);
     let (id, work) = held.remove(0);
     let CanvasWork::Run { job, .. } = work else { panic!("otro trabajo: {work:?}") };
-    let before = rsm_webapi_codecs::frames_made();
+    let before = rsm_webapi_decoders::frames_made();
     let done = CanvasDone::Ran((job.0)());
-    (id, done, rsm_webapi_codecs::frames_made() - before)
+    (id, done, rsm_webapi_decoders::frames_made() - before)
 }
 
 /// Lo que otro hilo esta descomprimiendo deja de hacerse al cerrar, al reiniciar, al cambiar de
