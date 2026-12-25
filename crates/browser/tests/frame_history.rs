@@ -70,7 +70,8 @@ const PAG: &str = "<!doctype html><title>pag</title><body><script>\
 const CHAIN: &str = "<!doctype html><title>cadena</title><body><script>\
     var n = +location.search.slice(1);\
     onload = function () { setTimeout(function () {\
-        if (n < 100) location.href = '/cadena?' + (n + 1); else parent.postMessage('fin_' + history.length, '*') }, 0) };\
+        parent.postMessage(n < 100 ? 'paso_' + n : 'fin_' + history.length, '*');\
+        if (n < 100) location.href = '/cadena?' + (n + 1) }, 0) };\
     </script>";
 
 /// La pagina de arriba con el marco en lo que diga su consulta, contando sus `load`.
@@ -453,7 +454,13 @@ fn a_hundred_documents_in_a_frame_leave_one_back_to_get_out() {
         return;
     }
     let b = Browser::new("cadena");
-    b.open("marco?cadena?0", "fin_50", &key("alt+left", "antes"));
+    let port = b.port;
+    // Cada documento dice por donde va, y el plazo es de cada navegacion, no de las cien juntas.
+    b.launch(&format!(
+        "navegar http://127.0.0.1:{port}/antes\nesperar_carga\nesperar_titulo antes 180\n\
+         navegar http://127.0.0.1:{port}/marco?cadena?0\nesperar_titulo fin_50 60 avance\n{}",
+        key("alt+left", "antes")
+    ));
     b.remove();
 }
 
