@@ -1158,14 +1158,15 @@ const INUNDA: &str = "<script>run(async () => {
   return 'pedido';
 });</script>";
 
-/// Con un numero, contesta con tantos mensajes de 1 MiB; con 0, manda 150 pasado un rato, sin
-/// esperar a nadie, y lo dice pidiendo `inundado`.
+/// Con un numero, contesta con tantos mensajes de 1 MiB; con 0, pide `inundando`, manda 150 pasado
+/// un rato sin esperar a nadie, y lo dice pidiendo `inundado`.
 const SW_INUNDA: &str = "
 addEventListener('activate', e => e.waitUntil(clients.claim()));
 addEventListener('message', e => {
   const src = e.source, data = new ArrayBuffer(1 << 20);
   const post = count => { for (let i = 0; i < count; i++) src.postMessage(data); };
   if (e.data) return post(e.data);
+  fetch('inundando');
   e.waitUntil(new Promise(res => setTimeout(() => { post(150); fetch('inundado').then(res, res); }, 1500)));
 });
 ";
@@ -2231,9 +2232,17 @@ fn a_flooding_worker_does_not_grow_the_browser() {
     let mut t = Tabs::on();
     let page = t.load(&net(false), &format!("http://127.0.0.1:{port}/sw/inunda"));
     assert_eq!(t.title(page), "pedido");
+    let asked = |path: &str| served.lock().unwrap().log.iter().any(|(p, _)| p == path);
+    // El worker vive en el renderer de la pagina y el titulo puede llegar antes que su mensaje:
+    // atascarlo antes de que lo tenga lo dejaria sin el.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !asked("/sw/inundando") {
+        assert!(Instant::now() < end, "el worker no recibio el encargo; violaciones: {:?}", t.p.violations);
+        t.pump();
+    }
     t.p.set_delivery(page, TestDelivery::Stalled);
     let end = Instant::now() + Duration::from_secs(60);
-    while !served.lock().unwrap().log.iter().any(|(p, _)| p == "/sw/inundado") {
+    while !asked("/sw/inundado") {
         assert!(Instant::now() < end, "el worker no termino de mandar; violaciones: {:?}", t.p.violations);
         t.pump();
     }
