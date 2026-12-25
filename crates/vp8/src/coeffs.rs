@@ -12,40 +12,52 @@ const CAT6: [u8; 11] = [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129];
 /// Lee un bloque desde la posicion `first` y devuelve donde termina (`first` si no hay ninguno).
 /// `ty` es la clase de bloque: 0 luma sin DC, 1 los DC, 2 color, 3 luma entera.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn read_coefs(t: &mut Bool, probs: &[u8; 1056], ty: usize, ctx0: usize, first: usize, dcq: i32, acq: i32, out: &mut [i16]) -> usize {
-    let pr = |ty: usize, n: usize, ctx: usize| -> usize { ((ty * 8 + BANDS[n]) * 3 + ctx) * 11 };
+pub(crate) fn read_coefs(t: &mut Bool, probs: &[u8; 1056], ty: usize, ctx0: usize, first: usize, dcq: i32, acq: i32, out: &mut [i16; 16]) -> usize {
+    // El decodificador, en una copia local: asi vive en registros.
+    let mut br = *t;
+    let end = coefficients(&mut br, probs, ty, ctx0, first, dcq, acq, out);
+    *t = br;
+    end
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn coefficients(t: &mut Bool, probs: &[u8; 1056], ty: usize, ctx0: usize, first: usize, dcq: i32, acq: i32, out: &mut [i16; 16]) -> usize {
+    // Las once probabilidades de cada banda y contexto.
+    let (sets, _) = probs.as_chunks::<11>();
+    let pr = |n: usize, ctx: usize| -> &[u8; 11] { &sets[((ty * 8 + BANDS[n]) * 3 + ctx).min(sets.len() - 1)] };
     let mut n = first;
-    let mut p = pr(ty, n, ctx0);
+    let mut p = pr(n, ctx0);
     while n < 16 {
-        if !t.get(probs[p]) {
+        if !t.get(p[0]) {
             return n;
         }
-        while !t.get(probs[p + 1]) {
+        while !t.get(p[1]) {
             n += 1;
             if n == 16 {
                 return 16;
             }
-            p = pr(ty, n, 0);
+            p = pr(n, 0);
         }
         let v: i32;
         let next_ctx;
-        if !t.get(probs[p + 2]) {
+        if !t.get(p[2]) {
             v = 1;
             next_ctx = 1;
         } else {
             next_ctx = 2;
-            if !t.get(probs[p + 3]) {
-                v = if !t.get(probs[p + 4]) { 2 } else { 3 + t.bit(probs[p + 5]) as i32 };
-            } else if !t.get(probs[p + 6]) {
-                if !t.get(probs[p + 7]) {
+            if !t.get(p[3]) {
+                v = if !t.get(p[4]) { 2 } else { 3 + t.bit(p[5]) as i32 };
+            } else if !t.get(p[6]) {
+                if !t.get(p[7]) {
                     v = 5 + t.bit(159) as i32;
                 } else {
                     let a = t.bit(165) as i32;
                     v = 7 + 2 * a + t.bit(145) as i32;
                 }
             } else {
-                let b1 = t.bit(probs[p + 8]);
-                let b0 = t.bit(probs[p + 9 + b1 as usize]);
+                let b1 = t.bit(p[8]);
+                let b0 = t.bit(p[9 + b1 as usize]);
                 let (tab, base): (&[u8], i32) = match 2 * b1 + b0 {
                     0 => (&CAT3, 11),
                     1 => (&CAT4, 19),
@@ -61,9 +73,9 @@ pub(crate) fn read_coefs(t: &mut Bool, probs: &[u8; 1056], ty: usize, ctx0: usiz
         }
         let neg = t.flag();
         let q = if n == 0 { dcq } else { acq };
-        out[ZIGZAG[n]] = (if neg { -v } else { v }).wrapping_mul(q) as i16;
+        out[ZIGZAG[n] & 15] = (if neg { -v } else { v }).wrapping_mul(q) as i16;
         n += 1;
-        p = pr(ty, n.min(16), next_ctx);
+        p = pr(n.min(16), next_ctx);
     }
     16
 }

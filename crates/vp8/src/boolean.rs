@@ -1,6 +1,7 @@
 //! Decodificador booleano (RFC 6386, seccion 7). Pasado el final de los datos sigue con ceros,
 //! como si el fichero estuviera relleno; `eof` dice si eso llego a pasar.
 
+#[derive(Clone, Copy)]
 pub(crate) struct Bool<'a> {
     d: &'a [u8],
     pos: usize,
@@ -18,13 +19,10 @@ impl<'a> Bool<'a> {
     }
 
     fn load(&mut self) {
-        if let Some(s) = self.d.get(self.pos..self.pos + 7) {
-            let mut v = 0u64;
-            for &x in s {
-                v = (v << 8) | x as u64;
-            }
+        // De siete en siete bytes mientras queden ocho: una sola lectura.
+        if let Some(s) = self.d.get(self.pos..).and_then(|rest| rest.first_chunk::<8>()) {
             self.pos += 7;
-            self.value = (self.value << 56) | v;
+            self.value = (self.value << 56) | (u64::from_be_bytes(*s) >> 8);
             self.bits += 56;
         } else if let Some(&x) = self.d.get(self.pos) {
             self.value = (self.value << 8) | x as u64;

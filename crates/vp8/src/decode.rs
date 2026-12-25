@@ -1,9 +1,11 @@
 //! Los macrobloques de un fotograma, en orden de barrido: modos, coeficientes, prediccion, residuo y,
 //! al final, el filtro de bucle.
 
+use rsm_arch::simd::Ssse3;
+
 use crate::boolean::Bool;
 use crate::coeffs::read_coefs;
-use crate::filter::{MbFilter, Settings, loop_filter};
+use crate::filter::{MbFilter, Settings, filter_row};
 use crate::frame::{Frame, Plane};
 use crate::header::{Carried, Header};
 use crate::intra::{predict_block, predict4};
@@ -42,11 +44,36 @@ pub(crate) struct FrameDecode<'a> {
 /// Coeficientes de un macrobloque: 16 bloques de luma y 4 de cada color.
 type Coefs = [[i16; 16]; 24];
 
+/// El residuo de un macrobloque y, un bit por bloque, cuales suman algo y cuales tienen mas que el DC.
+struct Residue {
+    coefs: Coefs,
+    any: u32,
+    full: u32,
+}
+
+impl Residue {
+    /// Anota el bloque `i`, leido hasta la posicion `n` de los coeficientes.
+    fn note(&mut self, i: usize, n: usize) {
+        let full = u32::from(n > 1) << i;
+        self.full |= full;
+        self.any |= full | u32::from(self.coefs[i][0] != 0) << i;
+    }
+
+    /// Suma el bloque `i` en `dst[base..]`.
+    #[inline]
+    fn add(&self, i: usize, dst: &mut [u8], stride: usize, base: usize, simd: Option<Ssse3>) {
+        if self.any >> i & 1 != 0 {
+            add_block(&self.coefs[i], dst, stride, base, self.full >> i & 1 != 0, simd);
+        }
+    }
+}
+
 impl FrameDecode<'_> {
     /// Decodifica en `frame`. En un fotograma suelto se para donde se acaban los datos y devuelve las
     /// filas de macrobloques completas; en video sigue con ceros, como la referencia.
     pub(crate) fn decode(&self, br: &mut Bool, tokens: &mut [Bool], frame: &mut Frame, segments: &mut [u8], work: &mut Work) -> usize {
         let (mbw, mbh) = (work.mbw, work.mbh);
+        let simd = Ssse3::detect();
         let stride = mbw + 2;
         let still = self.still;
         let header = self.header;
@@ -61,7 +88,9 @@ impl FrameDecode<'_> {
         }
         work.above_nz.fill([0; 9]);
         let mut done = 0;
-        let mut coefs: Coefs = [[0; 16]; 24];
+        // El filtro va una fila por detras: la prediccion intra ve los pixeles sin filtrar y la fila aun esta a mano.
+        let set = (header.level != 0).then(|| Settings { sharpness: header.sharpness, simple: header.simple, key: self.references.is_none() });
+        let mut residue = Residue { coefs: [[0; 16]; 24], any: 0, full: 0 };
         'rows: for my in 0..mbh {
             let mut left_nz = [0u8; 9];
             let partition = my % tokens.len();
@@ -87,7 +116,8 @@ impl FrameDecode<'_> {
                 let above_nz = &mut work.above_nz[mx];
                 let mut some = false;
                 if !skip {
-                    coefs.fill([0; 16]);
+                    residue.coefs.fill([0; 16]);
+                    (residue.any, residue.full) = (0, 0);
                     let q = &quants[segment];
                     let t = &mut tokens[partition];
                     let probs = &self.carried.probs.coeff;
@@ -104,7 +134,8 @@ impl FrameDecode<'_> {
                         }
                     }
                     let (ty, first) = if has_y2 { (0, 1) } else { (3, 0) };
-                    for (i, block) in coefs.iter_mut().enumerate() {
+                    for i in 0..24 {
+                        let block = &mut residue.coefs[i];
                         // Contextos: luma 0..4, U 4..6 y V 6..8, por columna arriba y por fila a la izquierda.
                         let (a, l, ty, first, dcq, acq) = match i {
                             0..16 => (i % 4, i / 4, ty, first, q[0], q[1]),
@@ -122,6 +153,7 @@ impl FrameDecode<'_> {
                         }
                         // En un fotograma suelto cuenta como libwebp; en video, cualquier simbolo leido.
                         some |= if still { n > 1 || block[0] != 0 } else { n > first };
+                        residue.note(i, n);
                     }
                     if still && t.eof() {
                         break 'rows;
@@ -134,15 +166,15 @@ impl FrameDecode<'_> {
                         left_nz[8] = 0;
                     }
                 }
-                let residue = (!skip).then_some(&coefs);
+                let added = (!skip).then_some(&residue);
                 match &self.references {
                     Some(r) if mb.reference != INTRA => self.inter(&mb, r[(mb.reference - 1) as usize], frame, mx, my),
-                    _ => intra(&mb, frame, mx, my, residue),
+                    _ => intra(&mb, frame, mx, my, added, simd),
                 }
                 if mb.reference != INTRA
-                    && let Some(c) = residue
+                    && let Some(c) = added
                 {
-                    add_all(c, frame, mx, my);
+                    add_all(c, frame, mx, my, simd);
                 }
                 // Nivel del filtro de este macrobloque (seccion 9.6).
                 let mut level = match (seg.enabled, seg.absolute) {
@@ -172,10 +204,16 @@ impl FrameDecode<'_> {
             let v = frame.y.buf[last];
             frame.y.buf[last + 1..last + 5].fill(v);
             done = my + 1;
+            if let Some(set) = &set
+                && my > 0
+            {
+                filter_row(set, &work.filters, mbw, my - 1, frame, simd);
+            }
         }
-        if header.level != 0 {
-            let set = Settings { sharpness: header.sharpness, simple: header.simple, key: self.references.is_none() };
-            loop_filter(&set, &work.filters, mbw, done, frame);
+        if let Some(set) = &set
+            && done > 0
+        {
+            filter_row(set, &work.filters, mbw, done - 1, frame, simd);
         }
         done
     }
@@ -205,6 +243,7 @@ impl FrameDecode<'_> {
     /// La prediccion de un macrobloque desde un fotograma anterior.
     fn inter(&self, mb: &Mb, from: &Frame, frame: &mut Frame, mx: usize, my: usize) {
         // Las versiones 4 a 7 estan reservadas y, como libvpx, se tratan como la 0 (FFmpeg las hace bilineales).
+        let simd = Ssse3::detect();
         let bilinear = matches!(self.version, 1..=3);
         let whole_chroma = self.version == 3;
         let (x, y) = (mx * 16, my * 16);
@@ -215,10 +254,10 @@ impl FrameDecode<'_> {
         };
         if mb.mode != SPLIT_MV {
             let mv = mb.mvs[0];
-            mc::predict(&mut frame.y, &from.y, x, y, 16, 16, mv.c as i32 * 2, mv.r as i32 * 2, bilinear);
+            mc::predict(&mut frame.y, &from.y, x, y, 16, 16, mv.c as i32 * 2, mv.r as i32 * 2, bilinear, simd);
             let (dx, dy) = (chroma(mv.c as i32 * 4), chroma(mv.r as i32 * 4));
             for (dst, src) in [(&mut frame.u, &from.u), (&mut frame.v, &from.v)] {
-                mc::predict(dst, src, mx * 8, my * 8, 8, 8, dx, dy, bilinear);
+                mc::predict(dst, src, mx * 8, my * 8, 8, 8, dx, dy, bilinear, simd);
             }
             return;
         }
@@ -229,43 +268,46 @@ impl FrameDecode<'_> {
             let mvs = [mb.mvs[first], mb.mvs[first + 1], mb.mvs[first + 4], mb.mvs[first + 5]];
             if mvs.iter().all(|&m| m == mvs[0]) {
                 let (dx, dy) = e8(mvs[0]);
-                mc::predict(&mut frame.y, &from.y, x + qx * 8, y + qy * 8, 8, 8, dx, dy, bilinear);
+                mc::predict(&mut frame.y, &from.y, x + qx * 8, y + qy * 8, 8, 8, dx, dy, bilinear, simd);
             } else {
                 for (i, &m) in mvs.iter().enumerate() {
                     let (dx, dy) = e8(m);
-                    mc::predict(&mut frame.y, &from.y, x + qx * 8 + (i % 2) * 4, y + qy * 8 + (i / 2) * 4, 4, 4, dx, dy, bilinear);
+                    mc::predict(&mut frame.y, &from.y, x + qx * 8 + (i % 2) * 4, y + qy * 8 + (i / 2) * 4, 4, 4, dx, dy, bilinear, simd);
                 }
             }
             let dx = chroma(mvs.iter().map(|m| m.c as i32).sum());
             let dy = chroma(mvs.iter().map(|m| m.r as i32).sum());
             for (dst, src) in [(&mut frame.u, &from.u), (&mut frame.v, &from.v)] {
-                mc::predict(dst, src, mx * 8 + qx * 4, my * 8 + qy * 4, 4, 4, dx, dy, bilinear);
+                mc::predict(dst, src, mx * 8 + qx * 4, my * 8 + qy * 4, 4, 4, dx, dy, bilinear, simd);
             }
         }
     }
 }
 
 /// Suma el residuo de un macrobloque entero.
-fn add_all(c: &Coefs, frame: &mut Frame, mx: usize, my: usize) {
+fn add_all(c: &Residue, frame: &mut Frame, mx: usize, my: usize, simd: Option<Ssse3>) {
     let p = &mut frame.y;
     let (at, stride) = (p.at(mx * 16, my * 16), p.stride);
-    for (i, block) in c[..16].iter().enumerate() {
-        add_block(block, &mut p.buf, stride, at + (i / 4) * 4 * stride + (i % 4) * 4);
+    let mut luma = c.any & 0xffff;
+    while luma != 0 {
+        let i = luma.trailing_zeros() as usize;
+        luma &= luma - 1;
+        c.add(i, &mut p.buf, stride, at + (i / 4) * 4 * stride + (i % 4) * 4, simd);
     }
-    for (p, blocks) in [(&mut frame.u, &c[16..20]), (&mut frame.v, &c[20..24])] {
-        add_chroma(blocks, p, mx, my);
+    for (p, first) in [(&mut frame.u, 16), (&mut frame.v, 20)] {
+        add_chroma(c, first, p, mx, my, simd);
     }
 }
 
-fn add_chroma(blocks: &[[i16; 16]], p: &mut Plane, mx: usize, my: usize) {
+fn add_chroma(c: &Residue, first: usize, p: &mut Plane, mx: usize, my: usize, simd: Option<Ssse3>) {
     let (at, stride) = (p.at(mx * 8, my * 8), p.stride);
-    for (i, block) in blocks.iter().enumerate() {
-        add_block(block, &mut p.buf, stride, at + (i / 2) * 4 * stride + (i % 2) * 4);
+    for i in 0..4 {
+        c.add(first + i, &mut p.buf, stride, at + (i / 2) * 4 * stride + (i % 2) * 4, simd);
     }
 }
 
 /// Prediccion intra de un macrobloque con su residuo (los subbloques predicen de los ya sumados).
-fn intra(mb: &Mb, frame: &mut Frame, mx: usize, my: usize, residue: Option<&Coefs>) {
+fn intra(mb: &Mb, frame: &mut Frame, mx: usize, my: usize, residue: Option<&Residue>, simd: Option<Ssse3>) {
     let (x0, y0) = (mx * 16, my * 16);
     let stride = frame.y.stride;
     let origin = frame.y.at(x0, y0);
@@ -274,7 +316,7 @@ fn intra(mb: &Mb, frame: &mut Frame, mx: usize, my: usize, residue: Option<&Coef
         // Los cuatro pixeles de encima y a la derecha del macrobloque valen para toda la columna derecha.
         let mut top_right = [0u8; 4];
         top_right.copy_from_slice(&y[origin - stride + 16..origin - stride + 20]);
-        for i in 0..16 {
+        for (i, &sub_mode) in mb.sub_modes.iter().enumerate() {
             let at = origin + (i / 4) * 4 * stride + (i % 4) * 4;
             let mut above = [0u8; 8];
             above[..4].copy_from_slice(&y[at - stride..at - stride + 4]);
@@ -284,19 +326,19 @@ fn intra(mb: &Mb, frame: &mut Frame, mx: usize, my: usize, residue: Option<&Coef
                 above[4..].copy_from_slice(&y[at - stride + 4..at - stride + 8]);
             }
             let left = [y[at - 1], y[at + stride - 1], y[at + 2 * stride - 1], y[at + 3 * stride - 1]];
-            let block = predict4(mb.sub_modes[i], &above, &left, y[at - stride - 1]);
+            let block = predict4(sub_mode, &above, &left, y[at - stride - 1]);
             for (r, row) in block.iter().enumerate() {
                 y[at + r * stride..at + r * stride + 4].copy_from_slice(row);
             }
             if let Some(c) = residue {
-                add_block(&c[i], y, stride, at);
+                c.add(i, y, stride, at, simd);
             }
         }
     } else {
         predict_block::<16>(y, stride, origin, mb.mode, my > 0, mx > 0);
         if let Some(c) = residue {
-            for (i, block) in c[..16].iter().enumerate() {
-                add_block(block, y, stride, origin + (i / 4) * 4 * stride + (i % 4) * 4);
+            for i in 0..16 {
+                c.add(i, y, stride, origin + (i / 4) * 4 * stride + (i % 4) * 4, simd);
             }
         }
     }
@@ -304,7 +346,7 @@ fn intra(mb: &Mb, frame: &mut Frame, mx: usize, my: usize, residue: Option<&Coef
         let (at, stride) = (p.at(mx * 8, my * 8), p.stride);
         predict_block::<8>(&mut p.buf, stride, at, mb.uv_mode, my > 0, mx > 0);
         if let Some(c) = residue {
-            add_chroma(&c[16 + pl * 4..20 + pl * 4], p, mx, my);
+            add_chroma(c, 16 + pl * 4, p, mx, my, simd);
         }
     }
 }

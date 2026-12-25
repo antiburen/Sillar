@@ -21,8 +21,10 @@ None (`rsm-sys` in tests, for MD5).
 
 ## Key files
 `src/lib.rs` (interface and references), `src/decode.rs` (macroblocks), `src/header.rs`, `src/modes.rs`,
-`src/coeffs.rs`, `src/intra.rs`, `src/mc.rs`, `src/filter.rs`, `src/tables.rs`.
+`src/coeffs.rs`, `src/intra.rs`, `src/mc.rs`, `src/filter.rs`, `src/tables.rs`. The `*_simd.rs` files are the same
+kernels with SSE (through `rsm_arch::simd`); the scalar code stays as the reference and the tests compare both.
 
 ## How to test
 `cargo test -p rsm-vp8` (hostile input; the official vectors if `RSM_VP8_VECTORES` is set) and
-`cargo test -p rsm-image` (lossy WebP). Performance: `crates/image/examples/imgtool.rs`.
+`cargo test -p rsm-image` (lossy WebP). Performance: `examples/vp8bench.rs` (video, on an IVF file) and
+`crates/image/examples/imgtool.rs` (WebP).

@@ -13,7 +13,7 @@ crate rsm-files      0
 crate rsm-fsaccess   0
 crate rsm-codec      0
 crate rsm-av1        0
-crate rsm-vp8        0  dev:rsm-sys
+crate rsm-vp8        1  rsm-arch dev:rsm-sys
 crate rsm-url        0  dev:rsm-sys
 crate rsm-encoding   0  dev:rsm-sys
 crate rsm-dom        0
@@ -35,7 +35,7 @@ crate rsm-host-base  1  rsm-sys rsm-protocol
 crate rsm-html       1  rsm-dom rsm-encoding dev:rsm-html
 crate rsm-selectors  1  rsm-css-syntax rsm-dom
 crate rsm-css-values 1  rsm-css-syntax
-crate rsm-image      1  rsm-arch rsm-codec rsm-av1 rsm-vp8 dev:rsm-sys
+crate rsm-image      2  rsm-arch rsm-codec rsm-av1 rsm-vp8 dev:rsm-sys
 crate rsm-idb        1  rsm-codec dev:rsm-sys
 crate rsm-text       1  rsm-codec
 crate rsm-webgl-gpu  1  rsm-sys rsm-webgl

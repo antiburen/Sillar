@@ -7,13 +7,16 @@ mod boolean;
 mod coeffs;
 mod decode;
 mod filter;
+mod filter_simd;
 mod frame;
 mod header;
 mod intra;
 mod mc;
+mod mc_simd;
 mod modes;
 mod tables;
 mod transform;
+mod transform_simd;
 
 use std::sync::Arc;
 

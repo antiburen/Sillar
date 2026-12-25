@@ -14,7 +14,8 @@ pub(crate) struct Plane {
 impl Plane {
     fn new(width: usize, height: usize) -> Plane {
         let stride = width + 2 * BORDER;
-        Plane { buf: vec![0; stride * (height + 2 * BORDER)], stride, width, height }
+        // Con unos bytes de mas al final: las cargas de 16 en 16 de `mc_simd.rs` pueden pasar de la ultima fila.
+        Plane { buf: vec![0; stride * (height + 2 * BORDER) + 16], stride, width, height }
     }
 
     /// Indice de un pixel de la imagen.

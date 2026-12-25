@@ -578,6 +578,7 @@ dependencies = [
 name = "rsm-vp8"
 version = "0.1.0"
 dependencies = [
+ "rsm-arch",
  "rsm-sys",
 ]
 

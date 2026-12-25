@@ -1,9 +1,12 @@
 //! Filtro de bucle (RFC 6386, seccion 15).
 
+use rsm_arch::simd::Ssse3;
+
+use crate::filter_simd::{self as fast, Limits};
 use crate::frame::{Frame, Plane};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Simple,
     /// Filo entre bloques de dentro del macrobloque.
     Inner,
@@ -129,40 +132,41 @@ fn filter_edge(p: &mut [u8], pos: usize, along: usize, across: usize, len: usize
     }
 }
 
-/// Filtra las primeras `rows` filas de macrobloques; `mbs` va por filas de `mbw`.
-pub(crate) fn loop_filter(set: &Settings, mbs: &[MbFilter], mbw: usize, rows: usize, frame: &mut Frame) {
-    for my in 0..rows {
-        for mx in 0..mbw {
-            let Some(m) = mbs.get(my * mbw + mx) else { return };
-            let level = m.level as i32;
-            if level == 0 {
-                continue;
+/// Filtra la fila `my` de macrobloques, con las de encima ya filtradas; `mbs` va por filas de `mbw`. Sin `simd`,
+/// pixel a pixel.
+pub(crate) fn filter_row(set: &Settings, mbs: &[MbFilter], mbw: usize, my: usize, frame: &mut Frame, simd: Option<Ssse3>) {
+    for mx in 0..mbw {
+        let Some(m) = mbs.get(my * mbw + mx) else { return };
+        let level = m.level as i32;
+        if level == 0 {
+            continue;
+        }
+        let mut il = level;
+        if set.sharpness > 0 {
+            il >>= if set.sharpness > 4 { 2 } else { 1 };
+            il = il.min(9 - set.sharpness);
+        }
+        let il = il.max(1);
+        let limit = 2 * level + il;
+        let hev = if set.key {
+            match level {
+                40.. => 2,
+                15.. => 1,
+                _ => 0,
             }
-            let mut il = level;
-            if set.sharpness > 0 {
-                il >>= if set.sharpness > 4 { 2 } else { 1 };
-                il = il.min(9 - set.sharpness);
+        } else {
+            match level {
+                40.. => 3,
+                20.. => 2,
+                15.. => 1,
+                _ => 0,
             }
-            let il = il.max(1);
-            let limit = 2 * level + il;
-            let hev = if set.key {
-                match level {
-                    40.. => 2,
-                    15.. => 1,
-                    _ => 0,
-                }
-            } else {
-                match level {
-                    40.. => 3,
-                    20.. => 2,
-                    15.. => 1,
-                    _ => 0,
-                }
-            };
-            let edges = Edges { left: mx > 0, top: my > 0, inner: m.inner, limit, il, hev };
-            if set.simple {
-                edges.plane(&mut frame.y, mx, my, 16, Kind::Simple, Kind::Simple);
-            } else {
+        };
+        let edges = Edges { left: mx > 0, top: my > 0, inner: m.inner, limit, il, hev };
+        match simd {
+            Some(t) => edges.wide(t, frame, mx, my, set.simple),
+            None if set.simple => edges.plane(&mut frame.y, mx, my, 16, Kind::Simple, Kind::Simple),
+            None => {
                 edges.plane(&mut frame.y, mx, my, 16, Kind::Macroblock, Kind::Inner);
                 edges.plane(&mut frame.u, mx, my, 8, Kind::Macroblock, Kind::Inner);
                 edges.plane(&mut frame.v, mx, my, 8, Kind::Macroblock, Kind::Inner);
@@ -202,5 +206,95 @@ impl Edges {
                 filter_edge(&mut p.buf, at + k * stride, 1, stride, n, inner, limit, il, hev);
             }
         }
+    }
+
+    /// Como [`Edges::plane`], en los tres planos y de 16 en 16 pixeles.
+    fn wide(&self, t: Ssse3, frame: &mut Frame, mx: usize, my: usize, simple: bool) {
+        let (outer, inner) = if simple { (Kind::Simple, Kind::Simple) } else { (Kind::Macroblock, Kind::Inner) };
+        let limits = Limits { thresh: self.limit, ilimit: self.il, hev: self.hev };
+        let edge = Limits { thresh: self.limit + 4, ..limits };
+        let (at, stride) = (frame.y.at(mx * 16, my * 16), frame.y.stride);
+        let y = &mut frame.y.buf;
+        if self.left {
+            fast::luma_across_columns(t, y, stride, at, outer, edge);
+        }
+        if self.inner {
+            for k in [4, 8, 12] {
+                fast::luma_across_columns(t, y, stride, at + k, inner, limits);
+            }
+        }
+        if self.top {
+            fast::luma_across_rows(t, y, stride, at, outer, edge);
+        }
+        if self.inner {
+            for k in [4, 8, 12] {
+                fast::luma_across_rows(t, y, stride, at + k * stride, inner, limits);
+            }
+        }
+        // El filtro simple no toca el color.
+        if simple {
+            return;
+        }
+        let (at, stride) = (frame.u.at(mx * 8, my * 8), frame.u.stride);
+        let (u, v) = (&mut frame.u.buf, &mut frame.v.buf);
+        if self.left {
+            fast::chroma_across_columns(t, u, v, stride, at, outer, edge);
+        }
+        if self.inner {
+            fast::chroma_across_columns(t, u, v, stride, at + 4, inner, limits);
+        }
+        if self.top {
+            fast::chroma_across_rows(t, u, v, stride, at, outer, edge);
+        }
+        if self.inner {
+            fast::chroma_across_rows(t, u, v, stride, at + 4 * stride, inner, limits);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El filtro de 16 en 16 da los mismos bytes que el escalar, en los tres tipos de filo.
+    #[test]
+    fn wide_filter_matches_the_scalar_one() {
+        let t = Ssse3::detect().expect("la comparacion necesita SSSE3");
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mbw, mbh) = (4, 3);
+        let mut changed = 0;
+        for round in 0..400 {
+            let mut plain = Frame::new(mbw, mbh);
+            // Casi planos o con saltos, para que cada umbral se cumpla y no se cumpla.
+            let (base, noise, step) = (next() % 256, 1 + next() % [2, 8, 32, 256][round % 4], next() % 80);
+            for plane in [&mut plain.y, &mut plain.u, &mut plain.v] {
+                let stride = plane.stride;
+                for (i, p) in plane.buf.iter_mut().enumerate() {
+                    let block = ((i % stride) / 4 + (i / stride) / 4) as u64 % 2;
+                    *p = (base + block * step + next() % noise).min(255) as u8;
+                }
+            }
+            let mut wide = Frame::new(mbw, mbh);
+            for (to, from) in [(&mut wide.y, &plain.y), (&mut wide.u, &plain.u), (&mut wide.v, &plain.v)] {
+                to.buf.copy_from_slice(&from.buf);
+            }
+            let before = plain.y.buf.clone();
+            let set = Settings { sharpness: (next() % 8) as i32, simple: round % 5 == 0, key: next() % 2 == 0 };
+            let mbs: Vec<MbFilter> = (0..mbw * mbh).map(|_| MbFilter { level: (next() % 64) as u8, inner: next() % 2 == 0 }).collect();
+            for my in 0..mbh {
+                filter_row(&set, &mbs, mbw, my, &mut plain, None);
+                filter_row(&set, &mbs, mbw, my, &mut wide, Some(t));
+            }
+            assert!(plain.y.buf == wide.y.buf, "luma, vuelta {round}");
+            assert!(plain.u.buf == wide.u.buf && plain.v.buf == wide.v.buf, "color, vuelta {round}");
+            changed += usize::from(before != plain.y.buf);
+        }
+        assert!(changed > 200, "{changed}");
     }
 }
