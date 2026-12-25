@@ -1716,6 +1716,50 @@ impl Runtime {
         self.trace_view(skip, limit, false);
         self.sites.take().map(|s| s.list).unwrap_or_default()
     }
+    /// Los datos de los `CallSite` de una pila capturada sin `prepareStackTrace` y leida con el,
+    /// sacados del texto guardado: sin funcion ni receptor, como en codigo estricto.
+    pub(crate) fn sites_from_text(&mut self, text: &str) -> Vec<Value> {
+        let lines: Vec<&str> = text.lines().collect();
+        let first = lines.iter().rposition(|l| !l.starts_with("    at ")).map_or(0, |i| i + 1);
+        self.sites = Some(Sites::default());
+        for line in &lines[first..] {
+            let mut site = Site::library();
+            let mut rest = &line[7..];
+            if let Some(r) = rest.strip_prefix("async ") {
+                (site.is_async, rest) = (true, r);
+            }
+            if let Some(r) = rest.strip_prefix("new ") {
+                (site.is_constructor, rest) = (true, r);
+            }
+            let (name, at) = rest.split_once(" (").map_or(("", rest), |(n, a)| (n, a.strip_suffix(')').unwrap_or(a)));
+            if let Some(i) = at.strip_prefix("index ").and_then(|i| i.parse().ok()) {
+                (site.promise_index, site.is_promise_all) = (Value::number(i), name == "Promise.all");
+            } else {
+                // `fichero:linea:columna`, detras de quien pidio el codigo si es de `eval`.
+                let (origin, at) = match at.rsplit_once(", ") {
+                    Some((o, a)) if o.starts_with("eval at ") => (Some(o), a),
+                    _ => (None, at),
+                };
+                let mut parts = at.rsplitn(3, ':').map(|p| (p, p.parse::<f64>()));
+                if let (Some((_, Ok(c))), Some((_, Ok(l))), Some((file, _))) = (parts.next(), parts.next(), parts.next()) {
+                    (site.line, site.column) = (Value::number(l), Value::number(c));
+                    site.is_eval = origin.is_some();
+                    site.eval_origin = origin.map_or(Value::UNDEFINED, |o| self.str(o));
+                    site.file = if site.is_eval { Value::UNDEFINED } else { self.str(file) };
+                    site.script_name = site.file;
+                }
+            }
+            // `Tipo.metodo [as clave]`.
+            let (name, alias) = name.split_once(" [as ").map_or((name, None), |(n, a)| (n, a.strip_suffix(']')));
+            let (ty, function) = name.rsplit_once('.').map_or((None, name), |(t, f)| (Some(t), f));
+            site.function_name = self.name_or_null(Some(function.into()));
+            site.method_name = self.name_or_null(ty.map(|_| alias.unwrap_or(function).into()));
+            site.type_name = self.name_or_null(ty.map(Into::into));
+            site.is_toplevel = ty.is_none() && !site.is_constructor;
+            self.push_site(site, line, true);
+        }
+        self.sites.take().map(|s| s.list).unwrap_or_default()
+    }
     fn push_site(&mut self, mut site: Site, line: &str, strict: bool) {
         let Some(sites) = &mut self.sites else { return };
         // V8 no da funciones ni receptores de codigo estricto (las nativas lo son), ni de nada

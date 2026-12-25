@@ -96,21 +96,32 @@ fn capture_stack_trace(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 /// El getter de `stack`: el texto guardado de `this`, sin buscarlo en su cadena de prototipos.
-/// Si al capturarlo habia un `Error.prepareStackTrace`, la primera lectura lo llama y guarda lo
-/// que devuelva.
+/// Como V8, se formatea en la primera lectura: con el `Error.prepareStackTrace` que haya
+/// entonces, y ya no cambia (`undefined` en la ranura de los sitios).
 fn stack_get(rt: &mut Runtime, a: Args) -> Res<Value> {
     let Some(o) = a.this.as_obj() else { return Ok(Value::UNDEFINED) };
     if !rt.preparing
-        && let Some(sym) = rt.frames_sym
-        && let Some(sites) = rt.own_data(o, PropKey::Sym(sym)).filter(|v| v.as_obj().is_some())
-        && let Some(hook) = prepare_hook(rt)
+        && let Some(sym) = rt.frames_sym.map(PropKey::Sym)
+        && let Some(text) = rt.stack_value(o).and_then(Value::as_str)
+        && let saved = rt.own_data(o, sym)
+        && saved != Some(Value::UNDEFINED)
     {
-        let ctor = Value::obj(rt.proto(P::ErrorCtor));
-        rt.preparing = true;
-        let out = rt.call(hook, ctor, &[a.this, sites]);
-        rt.preparing = false;
-        rt.set_stack(o, out?);
-        rt.def(o, PropKey::Sym(sym), Value::UNDEFINED, A_WC);
+        if let Some(hook) = prepare_hook(rt) {
+            let sites = match saved.filter(|v| v.as_obj().is_some()) {
+                Some(sites) => sites,
+                None => {
+                    let text = rt.s(text).to_string();
+                    let fields = rt.sites_from_text(&text);
+                    call_sites(rt, fields)
+                }
+            };
+            let ctor = Value::obj(rt.proto(P::ErrorCtor));
+            rt.preparing = true;
+            let out = rt.call(hook, ctor, &[a.this, sites]);
+            rt.preparing = false;
+            rt.set_stack(o, out?);
+        }
+        rt.def(o, sym, Value::UNDEFINED, A_WC);
     }
     Ok(rt.stack_value(o).unwrap_or(Value::UNDEFINED))
 }
@@ -129,13 +140,20 @@ fn prepare_hook(rt: &mut Runtime) -> Option<Value> {
 pub(crate) fn attach_sites(rt: &mut Runtime, o: ObjId, skip: usize) {
     let Some(sym) = rt.frames_sym.map(PropKey::Sym) else { return };
     if rt.preparing || prepare_hook(rt).is_none() {
+        // Recien capturada: aun sin leer.
         if rt.own_data(o, sym).is_some() {
-            rt.def(o, sym, Value::UNDEFINED, A_WC);
+            rt.def(o, sym, Value::NULL, A_WC);
         }
         return;
     }
+    let fields = rt.stack_sites(skip);
+    let list = call_sites(rt, fields);
+    rt.def(o, sym, list, A_WC);
+}
+
+/// El array de `CallSite` con esos datos.
+fn call_sites(rt: &mut Runtime, sites: Vec<Value>) -> Value {
     let proto = call_site_proto(rt);
-    let sites = rt.stack_sites(skip);
     let list = sites
         .into_iter()
         .map(|fields| {
@@ -146,8 +164,7 @@ pub(crate) fn attach_sites(rt: &mut Runtime, o: ObjId, skip: usize) {
             Value::obj(site)
         })
         .collect();
-    let list = Value::obj(rt.new_array(list));
-    rt.def(o, sym, list, A_WC);
+    Value::obj(rt.new_array(list))
 }
 
 /// Los metodos de un `CallSite`, en el orden de V8, que es tambien el de sus datos.
@@ -243,9 +260,7 @@ fn stack_set(rt: &mut Runtime, a: Args) -> Res<Value> {
     {
         let v = rt.arg(&a, 0);
         rt.set_stack(o, v);
-        if let Some(sym) = rt.frames_sym.map(PropKey::Sym)
-            && rt.own_data(o, sym).is_some()
-        {
+        if let Some(sym) = rt.frames_sym.map(PropKey::Sym) {
             rt.def(o, sym, Value::UNDEFINED, A_WC);
         }
     }

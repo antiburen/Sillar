@@ -914,7 +914,19 @@ fn prepare_stack_trace_como_v8() {
             "let n = 0; let visto; Error.prepareStackTrace = function (e, s) { n++; visto = [this === Error, e.message, Array.isArray(s)]; return { n } }; const e = new Error('m'); const antes = n; const r = [antes, e.stack.n, e.stack === e.stack, n]; r.concat(visto).join()",
             "0,1,true,1,true,m,true",
         ),
-        ("const e = new Error('tarde'); Error.prepareStackTrace = () => 'L'; e.stack.split('\\n')[0]", "Error: tarde"),
+        // Puesto despues de capturar tambien vale, hasta la primera lectura.
+        ("const e = new Error('tarde'); Error.prepareStackTrace = () => 'L'; e.stack", "L"),
+        ("const o = {}; Error.captureStackTrace(o); Error.prepareStackTrace = () => 'C'; o.stack", "C"),
+        ("const e = new Error('leido'); e.stack; Error.prepareStackTrace = () => 'X'; e.stack.split('\\n')[0]", "Error: leido"),
+        ("const e = new Error(); e.stack = 'mio'; Error.prepareStackTrace = () => 'X'; e.stack", "mio"),
+        (
+            "function f() { return new Error() } class K { m() { return f() } } function C() { this.e = f() } \
+             const dar = () => [f(), new K().m(), eval('f()'), [0].map(() => f())[0], new C().e]; const see = e => e.stack.map(c => [String(c), c.getLineNumber(), \
+             c.getColumnNumber(), c.getFileName(), c.getFunctionName(), c.getTypeName(), c.getMethodName(), c.isEval(), c.isConstructor(), c.isToplevel()].join()).join(';'); \
+             const hook = (e, s) => s; const [antes, tarde] = [true, false].map(pronto => { if (pronto) Error.prepareStackTrace = hook; else delete Error.prepareStackTrace; \
+             const errores = dar(); Error.prepareStackTrace = hook; return errores.map(see); }); tarde.map((s, i) => s === antes[i] || s + ' != ' + antes[i]).join()",
+            "true,true,true,true,true",
+        ),
         ("Error.prepareStackTrace = () => 'A'; const e = new Error('q'); delete Error.prepareStackTrace; e.stack.split('\\n')[0]", "Error: q"),
         ("Error.prepareStackTrace = () => 'P'; const o = {}; Error.captureStackTrace(o); try { null.x } catch (e) { o.stack + e.stack }", "PP"),
         ("Error.prepareStackTrace = () => new Error('dentro').stack.split('\\n')[0]; new Error('m').stack", "Error: dentro"),
