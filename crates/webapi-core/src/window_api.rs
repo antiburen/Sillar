@@ -355,7 +355,16 @@ pub(crate) fn loc_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallIn
             return UNDEF;
         }
         match which {
-            "protocol" => u.set_protocol(&v),
+            "protocol" => {
+                // Un esquema mal escrito es un error; uno que no es de http(s), nada.
+                if !is_scheme_setter_value(&v) {
+                    return Err(dom_err(cx, rt, "SyntaxError", &format!("'{v}' is an invalid protocol.")));
+                }
+                u.set_protocol(&v);
+                if !matches!(u.scheme(), "http" | "https") {
+                    return UNDEF;
+                }
+            }
             "host" => u.set_host(&v),
             "hostname" => u.set_hostname(&v),
             "port" => u.set_port_str(&v),
@@ -373,6 +382,13 @@ pub(crate) fn loc_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallIn
         location_navigate(cx, rt, u, false)?;
         UNDEF
     }
+}
+
+/// Si el analizador de URL acepta `v` como esquema nuevo: hasta el primer `:`, una letra ASCII
+/// y luego letras, cifras, `+`, `-` o `.`, sin contar tabuladores ni saltos de linea.
+fn is_scheme_setter_value(v: &str) -> bool {
+    let mut s = v.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).take_while(|c| *c != ':');
+    s.next().is_some_and(|c| c.is_ascii_alphabetic()) && s.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 // ---- consola ----
