@@ -187,5 +187,5 @@ excepcion rsm-webapi-forms    3080  2027-06-30  crate nuevo: su tamano al separa
 excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
 excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
-excepcion rsm-webapi-codecs   3693  2027-06-30  crate nuevo, crece por entregas: su tamano actual mas 300
+excepcion rsm-webapi-codecs   3773  2027-06-30  crate nuevo, crece por entregas: su tamano actual mas 300
 excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de rsm-host mas un 10 %

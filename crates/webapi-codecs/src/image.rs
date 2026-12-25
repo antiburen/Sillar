@@ -22,10 +22,11 @@ use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_core::{Bitmap, CanvasWork, Job};
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Los tipos que se admiten, los de Chrome con un decodificador aqui.
 const TYPES: [(&str, Format); 9] = [
@@ -81,6 +82,15 @@ struct Decoder {
     stream: Option<(Rooted, Rooted)>,
     /// Hay una tarea encolada para mirar lo que ha llegado.
     scheduled: bool,
+    /// Para el trabajo que esta en el otro hilo, cuando ya no hace falta.
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Decoder {
+    /// El documento se va: nadie va a recoger lo que se este descomprimiendo.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 type Shared = Rc<RefCell<Decoder>>;
@@ -150,8 +160,10 @@ struct Work {
     index: u32,
     animated: bool,
     desired: Option<(u32, u32)>,
+    stop: Arc<AtomicBool>,
 }
 
+#[derive(Default)]
 struct Out {
     /// Los pixeles y si son opacos.
     frame: Option<(Bitmap, bool)>,
@@ -181,26 +193,54 @@ fn scale_of(data: &[u8], desired: Option<(u32, u32)>) -> u8 {
     [8u8, 4, 2].into_iter().find(|d| info.width.div_ceil(u32::from(*d)) >= w && info.height.div_ceil(u32::from(*d)) >= h).unwrap_or(1)
 }
 
+thread_local! {
+    static MADE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Fotogramas descomprimidos en este hilo desde que nacio. Para las pruebas: cuenta lo que hace un
+/// trabajo que ya no se espera.
+#[doc(hidden)]
+pub fn frames_made() -> u64 {
+    MADE.get()
+}
+
+fn made() {
+    MADE.set(MADE.get() + 1);
+}
+
 fn decode(w: Work) -> Out {
+    let stop = w.stop.clone();
+    decode_until(w, move || stop.load(Ordering::Relaxed))
+}
+
+/// Descomprime el fotograma pedido, preguntando antes de cada uno si aun hace falta. Parado, no
+/// deja nada: tampoco por donde iba.
+fn decode_until(w: Work, mut stopped: impl FnMut() -> bool) -> Out {
     if !w.animated {
+        if stopped() {
+            return Out::default();
+        }
         let denom = scale_of(&w.data, w.desired);
         // Una imagen fija a medias no se da.
         let image = rsm_image::decode_scaled(&w.data, &limits(), denom).ok().filter(|i| i.complete);
+        made();
         return Out { frame: image.and_then(|i| bitmap(i.width, i.height, i.rgba)), resume: None };
     }
     let resumed = match w.resume {
         Some(r) if r.position() <= w.index as usize => Animation::resume(&w.data, &limits(), r),
         _ => Animation::new(&w.data, &limits()),
     };
-    let Ok(mut a) = resumed else { return Out { frame: None, resume: None } };
-    loop {
+    let Ok(mut a) = resumed else { return Out::default() };
+    while !stopped() {
         let found = a.position() == w.index as usize;
-        let Ok(Some(f)) = a.next_frame() else { return Out { frame: None, resume: None } };
+        let Ok(Some(f)) = a.next_frame() else { break };
+        made();
         if found {
             let frame = bitmap(f.width, f.height, f.rgba.to_vec());
             return Out { frame, resume: Some(a.suspend()) };
         }
     }
+    Out::default()
 }
 
 // ---- Avanzar ----
@@ -241,8 +281,10 @@ fn reject_all(cx: &Cx, rt: &mut Runtime, wants: Vec<Want>, name: &str, message: 
     Ok(())
 }
 
+/// Deja sin atender todo lo pedido, y para lo que se este descomprimiendo para ello.
 fn take_wants(d: &Shared) -> Vec<Want> {
     let mut s = d.borrow_mut();
+    s.stop.store(true, Ordering::Relaxed);
     let running = s.running.take();
     running.into_iter().chain(std::mem::take(&mut s.waiting)).collect()
 }
@@ -350,7 +392,9 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
                 r
             });
             let animated = s.info.as_ref().is_some_and(|i| i.animated);
-            let work = Work { data: s.data.clone(), resume, index: want.index, animated, desired: s.desired };
+            // Cada trabajo con su aviso: el anterior pudo quedar parado.
+            s.stop = Arc::default();
+            let work = Work { data: s.data.clone(), resume, index: want.index, animated, desired: s.desired, stop: s.stop.clone() };
             (s.busy, s.running) = (true, Some(want));
             work
         };
@@ -684,6 +728,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         spare: None,
         stream: None,
         scheduled: false,
+        stop: Arc::default(),
     }));
     let object = cx.new_obj_for(rt, call, cx.c().get("ImageDecoder"), ObjData::area_new(Main(d.clone())))?;
     let object = rt.root(object);
@@ -883,4 +928,39 @@ pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         rt.delete_property(g, n).map_err(|e| cx.jerr(e))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un GIF de 2 x 1 con `n` fotogramas.
+    fn gif(n: usize) -> Vec<u8> {
+        let mut out = b"GIF89a\x02\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff".to_vec();
+        for _ in 0..n {
+            out.extend_from_slice(&[0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0, 2, 2, 0x04, 0x0a, 0]);
+        }
+        out.push(0x3b);
+        out
+    }
+
+    fn work(index: u32) -> Work {
+        Work { data: Arc::new(gif(100)), resume: None, index, animated: true, desired: None, stop: Arc::default() }
+    }
+
+    #[test]
+    fn a_job_told_to_stop_half_way_makes_no_more_frames() {
+        let before = frames_made();
+        let whole = decode(work(99));
+        assert_eq!(frames_made() - before, 100);
+        assert!(whole.frame.is_some() && whole.resume.is_some());
+        let before = frames_made();
+        let mut asked = 0;
+        let cut = decode_until(work(99), || {
+            asked += 1;
+            asked > 3
+        });
+        assert_eq!(frames_made() - before, 3);
+        assert!(cut.frame.is_none() && cut.resume.is_none());
+    }
 }

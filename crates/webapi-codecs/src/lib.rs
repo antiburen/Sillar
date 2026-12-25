@@ -24,7 +24,7 @@ mod memory;
 mod source;
 mod transfer;
 
-pub use image::{hide_if_insecure, offloaded};
+pub use image::{frames_made, hide_if_insecure, offloaded};
 pub use memory::{holding, released};
 pub use source::image_of;
 pub use transfer::{export, import, kind};

@@ -5,6 +5,7 @@ pub mod coord_hub;
 
 use rsm_dom::{Document, NodeId};
 use rsm_webapi::*;
+use rsm_webapi_host::canvas_api::CanvasWork;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -15,6 +16,9 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 pub struct Shared {
     pub now: Cell<f64>,
+    /// El integrador se queda con el trabajo para otro hilo, y la prueba decide cuando corre.
+    pub hold_offload: Cell<bool>,
+    pub held: RefCell<Vec<(u32, CanvasWork)>>,
     /// El integrador ofrece lienzos (en blanco: no dibujan).
     pub canvas: Cell<bool>,
     /// El integrador ofrece service workers.
@@ -220,6 +224,14 @@ fn gl_format(s: rsm_webgl::gl::formats::Storage) -> GlPixelFormat {
 }
 
 impl Host for TestHost {
+    /// Con `hold_offload`, el trabajo se queda en `held` hasta que la prueba lo corra.
+    fn offload(&mut self, id: u32, work: CanvasWork) -> Result<(), CanvasWork> {
+        if !self.0.hold_offload.get() {
+            return Err(work);
+        }
+        self.0.held.borrow_mut().push((id, work));
+        Ok(())
+    }
     fn screen_info(&mut self) -> Option<ScreenInfo> {
         self.0.screen.get()
     }

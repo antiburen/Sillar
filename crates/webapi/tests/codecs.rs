@@ -6,6 +6,7 @@
 mod common;
 use common::*;
 use rsm_webapi::Window;
+use rsm_webapi_host::canvas_api::{CanvasDone, CanvasWork};
 use std::sync::{Mutex, MutexGuard};
 
 /// Las pruebas que llenan la memoria van de una en una: el tope del proceso es de todas.
@@ -446,5 +447,71 @@ fn a_closed_document_releases_its_frames() {
         js(&mut w, COUNT);
         let n: u32 = js(&mut w, "String(fill())").parse().expect("un numero");
         assert!((28..=32).contains(&n), "vuelta {round}: {n}");
+    }
+}
+
+/// `gif(n)` es un GIF de 2 x 1 con `n` fotogramas y `bmp` una imagen fija de un pixel; `ask` pide un
+/// fotograma y apunta como acaba.
+const DECODING: &str = "
+self.gif = n => { const b = [...'GIF89a'].map(c => c.charCodeAt(0)); b.push(2, 0, 1, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 255); for (let i = 0; i < n; i++) b.push(0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0, 2, 2, 0x04, 0x0a, 0); b.push(0x3b); return new Uint8Array(b); };
+self.bmp = () => { const b = new Uint8Array(58), v = new DataView(b.buffer); b.set([66, 77]); v.setUint32(2, 58, true); v.setUint32(10, 54, true); v.setUint32(14, 40, true); v.setUint32(18, 1, true); v.setUint32(22, 1, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true); return b; };
+self.open = (data, type) => self.d = new ImageDecoder({ data, type });
+self.ask = frameIndex => { run(d.decode({ frameIndex }), r => 'ok ' + r.image.timestamp); };
+";
+
+/// Corre lo que la ventana mando a otro hilo (un trabajo) y dice cuantos fotogramas costo.
+fn run_held(sh: &Shared) -> (u32, CanvasDone, u64) {
+    let mut held = std::mem::take(&mut *sh.held.borrow_mut());
+    assert_eq!(held.len(), 1);
+    let (id, work) = held.remove(0);
+    let CanvasWork::Run { job, .. } = work else { panic!("otro trabajo: {work:?}") };
+    let before = rsm_webapi_codecs::frames_made();
+    let done = CanvasDone::Ran((job.0)());
+    (id, done, rsm_webapi_codecs::frames_made() - before)
+}
+
+/// Lo que otro hilo esta descomprimiendo deja de hacerse al cerrar, al reiniciar, al cambiar de
+/// pista y al irse el documento.
+#[test]
+fn a_decode_that_is_no_longer_wanted_makes_no_frames() {
+    let start = |data: &str, index: u32| {
+        let (mut w, sh) = window();
+        js(&mut w, PRELUDE);
+        js(&mut w, DECODING);
+        sh.hold_offload.set(true);
+        js(&mut w, &format!("open({data}); ask({index}); 0"));
+        w.run_tasks(100);
+        (w, sh)
+    };
+    // Sin anular nada se hacen todos hasta el pedido.
+    let (mut w, sh) = start("gif(100), 'image/gif'", 99);
+    let (id, done, frames) = run_held(&sh);
+    assert_eq!(frames, 100);
+    w.offloaded(id, done);
+    assert_eq!(log(&mut w), "ok 0");
+    for (data, index) in [("gif(100), 'image/gif'", 99), ("bmp(), 'image/bmp'", 0)] {
+        for stop in ["d.close()", "d.reset()", "d.tracks[0].selected = false"] {
+            let (mut w, sh) = start(data, index);
+            js(&mut w, &format!("{stop}; 0"));
+            let (id, done, frames) = run_held(&sh);
+            assert_eq!(frames, 0, "{data}: {stop}");
+            w.offloaded(id, done);
+            let out = log(&mut w);
+            assert!(out.starts_with("AbortError: "), "{data}: {stop}: {out}");
+            if stop == "d.close()" {
+                continue;
+            }
+            // El decodificador sigue valiendo, y empieza de nuevo: de lo parado no quedo nada.
+            let next = index.min(9);
+            js(&mut w, &format!("d.tracks[0].selected = true; ask({next}); 0"));
+            w.run_tasks(100);
+            let (id, done, frames) = run_held(&sh);
+            assert_eq!(frames, u64::from(next) + 1, "{data}: {stop}");
+            w.offloaded(id, done);
+            assert_eq!(log(&mut w), "ok 0", "{data}: {stop}");
+        }
+        let (w, sh) = start(data, index);
+        drop(w);
+        assert_eq!(run_held(&sh).2, 0, "{data}: documento cerrado");
     }
 }

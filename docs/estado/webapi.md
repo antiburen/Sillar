@@ -570,7 +570,8 @@ decodificadores de vídeo y audio ni codificadores, y por eso esos nombres no ex
   una imagen de la página y con la orientación de Exif ya aplicada.
 - **Topes:** 64 MiB de entrada (búfer o flujo; al pasarlos el decodificador se cierra), 32 millones de píxeles y 16384
   de lado por fotograma, 1024 `decode()` pendientes, y la cuenta de memoria de arriba (entrada, lienzo de la animación
-  y fotogramas). `close()` suelta lo que retiene y cancela el flujo.
+  y fotogramas). `close()` suelta lo que retiene y cancela el flujo. `close()`, `reset()`, el cambio de pista y el
+  cierre del documento paran además lo que otro hilo esté descomprimiendo, entre un fotograma y el siguiente.
 - Diferencias con Chrome:
   - Un JPEG, WebP o AVIF con color submuestreado sale en RGB, no en `I420`/`I422`/`I444` (Chrome con GPU); tampoco hay
     AVIF de 10 o 12 bits como tal.
