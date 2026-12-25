@@ -1610,6 +1610,21 @@ fn svg_lighting_filters() {
     check(&mut t, "sin luz", &[(20, 20, 0), (31, 31, 0)]);
 }
 
+/// Un patron cuyo contenido es texto que se traza con el mismo patron no se repite sin fin: antes
+/// el texto olvidaba la profundidad y el proceso se quedaba sin pila.
+#[test]
+fn svg_text_in_its_own_pattern_stops() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=100 style='font:bold 40px sans-serif'>\
+         <pattern id=p width=20 height=20 patternUnits=userSpaceOnUse><rect width=10 height=10 fill=red />\
+         <text y=18 fill=none stroke='url(#p)' stroke-width=8>I</text></pattern>\
+         <text x=10 y=60 fill=none stroke='url(#p)' stroke-width=12>WWW</text></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert!((0..150).any(|x| (0..80).any(|y| pixel(&px, W, x, y) == (255, 0, 0))));
+}
+
 /// El trazo de las letras de `<text>`, con su orden, su gradiente y sobre un trazado.
 #[test]
 fn svg_text_is_stroked() {

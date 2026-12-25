@@ -861,7 +861,7 @@ impl<'a> Renderer<'a> {
                 self.pop(host);
             }
             "use" => self.reference(n, &st, depth),
-            "text" => self.text(n, &st),
+            "text" => self.text(n, &st, depth),
             "image" => self.image(n, &st),
             _ => {
                 if st.visible

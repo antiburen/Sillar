@@ -412,16 +412,16 @@ impl Renderer<'_> {
 
     /// El trazo de unas letras. Sus puntos cuentan en el tope de los contornos de trazo, que
     /// comparten con las formas: lo que no cabe no se traza.
-    fn stroke_text(&mut self, letters: &Path, bbox: Rect, st: &State) {
+    fn stroke_text(&mut self, letters: &Path, bbox: Rect, st: &State, depth: usize) {
         if letters.verbs.is_empty() || letters.points.len() > MAX_SVG_OUTLINE_POINTS.saturating_sub(self.outline_points) {
             return;
         }
         self.outline_points += letters.points.len();
-        self.stroke_in(letters, bbox, st, 0);
+        self.stroke_in(letters, bbox, st, depth);
     }
 
     /// Dibuja el `<text>` `n`.
-    pub(super) fn text(&mut self, n: NodeId, st: &State) {
+    pub(super) fn text(&mut self, n: NodeId, st: &State, depth: usize) {
         let t = self.layout_text(n, st);
         let bbox = t.bbox();
         let mut i = 0;
@@ -480,7 +480,7 @@ impl Renderer<'_> {
                         self.out.pop_transform();
                     }
                 } else if step == 1 && stroked {
-                    self.stroke_text(&t.outlines_of(first..j), bbox, s);
+                    self.stroke_text(&t.outlines_of(first..j), bbox, s, depth);
                 }
             }
         }
