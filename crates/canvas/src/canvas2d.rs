@@ -246,6 +246,18 @@ fn intersect(a: Area, b: Area) -> Option<Area> {
     (r.2 > r.0 && r.3 > r.1).then_some(r)
 }
 
+/// La capa que hay que dibujar para desenfocar `area`: hasta `m` pixeles mas por cada lado, y
+/// solo hasta donde llega `shape`. Sin recorte del lienzo es la propia `area`.
+fn with_margin(area: Area, m: i32, shape: Rect) -> Area {
+    let grown = (area.0 - m, area.1 - m, area.2 + m, area.3 + m);
+    if m == 0 || !shape.is_finite() {
+        return grown;
+    }
+    let edge = |v: f32| v.clamp(-1e9, 1e9) as i32;
+    let reach = (edge(shape.x.floor()), edge(shape.y.floor()), edge((shape.x + shape.w).ceil()), edge((shape.y + shape.h).ceil()));
+    intersect(grown, reach).map_or(area, |r| (r.0.min(area.0), r.1.min(area.1), r.2.max(area.2), r.3.max(area.3)))
+}
+
 /// La parte `area` de una capa de cuatro bytes por pixel que cubre `from`, que la contiene.
 fn crop(layer: &[u8], from: Area, area: Area) -> Vec<u8> {
     let row = (from.2 - from.0) as usize * 4;
@@ -480,6 +492,14 @@ impl GfxCanvas {
             }
         }
         let shape = bounds.inflate(reach + 1.0, reach + 1.0);
+        // Lo que ocupa la capa antes de su ultimo paso: con un solo filtro, la forma y, si es
+        // `drop-shadow`, lo que se extiende su sombra antes de desplazarse.
+        let drawn = match st.filters[..] {
+            [] => bounds.inflate(1.0, 1.0),
+            [w::CanvasFilter::DropShadow { blur, .. }] => bounds.inflate(3.0 * blur.min(MAX_SIGMA) + 1.0, 3.0 * blur.min(MAX_SIGMA) + 1.0),
+            [_] => bounds.inflate(1.0, 1.0),
+            _ => shape,
+        };
         let area = if unbounded { Some(clip_area) } else { area_of(shape, self.width, self.height).and_then(|a| intersect(a, clip_area)) };
         // La sombra se dibuja aunque la forma caiga fuera del lienzo.
         if let Some(sh) = st.shadow {
@@ -489,7 +509,8 @@ impl GfxCanvas {
                 // La capa de la forma, en la caja de la sombra desplazada y lo que el desenfoque
                 // toma de alrededor, tambien fuera del lienzo.
                 let m = (3.0 * sigma).ceil() as i32;
-                let wide = (sa.0 - m, sa.1 - m, sa.2 + m, sa.3 + m);
+                let content = if st.filters.is_empty() { drawn } else { shape };
+                let wide = with_margin(sa, m, content.translate(sh.dx, sh.dy));
                 // Con tope: la caja no puede desbordar.
                 let (dx, dy) = (sh.dx.round().clamp(-1e9, 1e9) as i32, sh.dy.round().clamp(-1e9, 1e9) as i32);
                 let src = (wide.0 - dx, wide.1 - dy, wide.2 - dx, wide.3 - dy);
@@ -516,7 +537,7 @@ impl GfxCanvas {
         // El desenfoque y la sombra toman tambien de lo que cae fuera del lienzo: la capa se
         // dibuja y filtra con ese margen y despues se queda la parte de dentro.
         let m = reach.ceil().clamp(0.0, FILTER_MARGIN) as i32;
-        let wide = (area.0 - m, area.1 - m, area.2 + m, area.3 + m);
+        let wide = with_margin(area, m, drawn);
         let mut layer = self.render_layer(wide, items);
         self.filter(&mut layer, wide, &st.filters);
         if m > 0 {
@@ -616,7 +637,7 @@ impl GfxCanvas {
                     let src = layer.to_vec();
                     for y in 0..h as i64 {
                         for x in 0..w as i64 {
-                            let (sx, sy) = (x - ox, y - oy);
+                            let (sx, sy) = (x.saturating_sub(ox), y.saturating_sub(oy));
                             let s = if sx >= 0 && sy >= 0 && sx < w as i64 && sy < h as i64 {
                                 let i = (sy as usize * w + sx as usize) * 4;
                                 [shadow[i], shadow[i + 1], shadow[i + 2], shadow[i + 3]]

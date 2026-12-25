@@ -837,17 +837,40 @@ fn text_op(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResu
     UNDEF
 }
 
-/// Un largo de `letterSpacing` o `wordSpacing` en sus partes: numero y unidad.
-fn spacing_parts(s: &str) -> Option<(f32, &str)> {
-    let number = s.trim_end_matches(|c: char| c.is_ascii_lowercase());
-    let unit = &s[number.len()..];
-    let n: f32 = number.parse().ok().filter(|n: &f32| n.is_finite())?;
-    crate::style::length_px(n, unit, 1.0).map(|_| (n, unit))
+/// Lo mas que Chrome separa dos letras o dos palabras al colocar el texto, en pixeles.
+const MAX_SPACING: f32 = 32768.0;
+
+/// Numero y unidad de un largo de CSS, sin espacios alrededor y con la unidad en minusculas.
+fn spacing_parts(s: &str) -> Option<(f32, String)> {
+    let number = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = s[number.len()..].to_ascii_lowercase();
+    // Un punto lleva cifras detras.
+    if number.split('.').skip(1).any(|f| !f.starts_with(|c: char| c.is_ascii_digit())) {
+        return None;
+    }
+    // Lo que no cabe se queda en el mayor `float`.
+    let n = number.parse::<f64>().ok()?.clamp(f64::from(f32::MIN), f64::from(f32::MAX)) as f32;
+    crate::style::length_px(n, &unit, 1.0).map(|_| (n, unit))
 }
 
 /// En pixeles; lo relativo, al tamano de la letra de ahora.
 fn spacing_px(s: &str, font_size: f32) -> f32 {
-    spacing_parts(s).and_then(|(n, unit)| crate::style::length_px(n, unit, font_size)).unwrap_or(0.0)
+    spacing_parts(s).and_then(|(n, unit)| crate::style::length_px(n, &unit, font_size)).map_or(0.0, |v| v.clamp(-MAX_SPACING, MAX_SPACING))
+}
+
+/// Un numero como lo escribe CSS: seis cifras, y con exponente si es muy grande o muy pequeno.
+fn css_number(v: f32) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    let short = format!("{v:.5e}");
+    let Some((mantissa, exp)) = short.split_once('e') else { return short };
+    let exp: i32 = exp.parse().unwrap_or(0);
+    if !(-6..6).contains(&exp) {
+        return format!("{mantissa}e{exp:+}");
+    }
+    let text = format!("{:.*}", (5 - exp) as usize, f64::from(v));
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').into() } else { text }
 }
 
 fn anchor(align: u8, rtl: bool) -> TextAnchor {
@@ -2073,9 +2096,8 @@ fn spacing_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo, word: bool) -> HostRe
 fn spacing_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo, word: bool) -> HostResult {
     let d = this_ctx(cx, rt, call)?;
     let s = arg_str(cx, rt, call, 0)?;
-    let t = s.trim();
-    if let Some((v, unit)) = spacing_parts(if t == "0" { "0px" } else { t }) {
-        let text = format!("{}{unit}", crate::window_api::fmt_num(v as f64));
+    if let Some((v, unit)) = spacing_parts(&s) {
+        let text = format!("{}{unit}", css_number(v));
         with_ctx(cx, d, |c| if word { c.st.word_spacing = text } else { c.st.letter_spacing = text });
     }
     UNDEF

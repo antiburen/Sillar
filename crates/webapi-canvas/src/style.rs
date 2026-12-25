@@ -31,6 +31,9 @@ pub fn color_string(c: [u8; 4]) -> String {
 const SIZE_KEYWORDS: [(&str, f32); 8] =
     [("xx-small", 9.0), ("x-small", 10.0), ("small", 13.0), ("medium", 16.0), ("large", 18.0), ("x-large", 24.0), ("xx-large", 32.0), ("xxx-large", 48.0)];
 
+/// La letra mas grande que da Chrome, en pixeles.
+const MAX_SIZE: f32 = 10000.0;
+
 /// `n` de la unidad de largo `unit` en pixeles; `base` es el tamano de la letra, para las
 /// relativas a ella. `None`: la unidad no se entiende.
 pub(crate) fn length_px(n: f32, unit: &str, base: f32) -> Option<f32> {
@@ -126,8 +129,9 @@ pub fn parse_font(s: &str, base: f32) -> Option<(FontSpec, String)> {
     let tok_end = rest.find(|c: char| c.is_whitespace() || c == '/').unwrap_or(rest.len());
     let tok = rest[..tok_end].to_ascii_lowercase();
     let px = |v: &str, unit: &str| -> Option<f32> {
-        let n: f32 = v.parse().ok()?;
-        if !n.is_finite() || n < 0.0 {
+        // Lo que no cabe en un `float` sigue siendo un numero enorme.
+        let n = v.parse::<f64>().ok()?.min(f64::from(f32::MAX)) as f32;
+        if n.is_nan() || n < 0.0 {
             return None;
         }
         match unit {
@@ -135,14 +139,16 @@ pub fn parse_font(s: &str, base: f32) -> Option<(FontSpec, String)> {
             "" => (n == 0.0).then_some(0.0),
             _ => length_px(n, unit, base),
         }
+        .map(|v| v.min(MAX_SIZE))
     };
     if let Some(k) = SIZE_KEYWORDS.iter().find(|k| k.0 == tok) {
         size = Some((k.1, format!("{}px", k.1)));
     } else if tok == "smaller" || tok == "larger" {
-        let v = if tok == "smaller" { base / 1.2 } else { base * 1.2 };
+        let v = if tok == "smaller" { base / 1.2 } else { (base * 1.2).min(MAX_SIZE) };
         size = Some((v, format!("{}px", crate::window_api::fmt_num(v as f64))));
     } else {
-        let split = tok.find(|c: char| c.is_ascii_alphabetic() || c == '%').unwrap_or(tok.len());
+        // La unidad va al final: el numero puede llevar exponente.
+        let split = tok.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%').len();
         let (n, u) = tok.split_at(split);
         if let Some(v) = px(n, u) {
             size = Some((v, format!("{}px", crate::window_api::fmt_num(v as f64))));

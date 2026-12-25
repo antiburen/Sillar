@@ -691,3 +691,73 @@ fn text_metrics_of_the_font_are_whole_pixels() {
         const a = read(); x.textBaseline = 'top'; a + ' | ' + read()");
     assert_eq!(read, "14 3 11.2 -3 | 1.594 15.406 -1.206 -15.406");
 }
+
+/// Un desplazamiento de sombra enorme o un desenfoque grande no desbordan la capa (con las
+/// comprobaciones de las pruebas seria un panico).
+#[test]
+fn enormous_shadow_offsets_do_not_overflow() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d');</script>");
+    let out = t.js(r#"
+        for (const v of [1e12, -1e12, 1e38, -1e38]) {
+            x.shadowColor = 'red'; x.shadowBlur = 200; x.shadowOffsetX = v; x.shadowOffsetY = v;
+            x.fillRect(10, 10, 20, 20); x.fillRect(-50, -50, 300, 300);
+            x.shadowColor = 'transparent';
+            for (const f of [`drop-shadow(${v}px 0px 200px red)`, `drop-shadow(0px ${v}px 200px red)`, `drop-shadow(${v}px ${v}px red) blur(200px)`]) {
+                x.filter = f; x.fillRect(10, 10, 20, 20); x.fillRect(-50, -50, 300, 300);
+            }
+            x.filter = 'none';
+        }
+        x.fillStyle = 'blue'; x.fillRect(0, 0, 100, 100); x.getImageData(50, 50, 1, 1).data[3]
+    "#);
+    assert_eq!(out, "255");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+/// Una sombra desenfocada de `filter` sale entera aunque su forma quede fuera del lienzo, a un
+/// borde de el.
+#[test]
+fn drop_shadow_of_a_shape_outside_the_canvas_keeps_its_blur() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d');</script>");
+    // La misma forma y sombra, dentro del lienzo y con todo corrido 60 px a la izquierda.
+    let inside = t.js("x.filter = 'drop-shadow(30px 0px 8px black)'; x.fillRect(50, 40, 20, 20); Array.from({length: 40}, (_, i) => x.getImageData(70 + i % 30, 50, 1, 1).data[3]).join()");
+    let outside = t.js("x.clearRect(0, 0, 100, 100); x.filter = 'drop-shadow(90px 0px 8px black)'; x.fillRect(-10, 40, 20, 20); Array.from({length: 40}, (_, i) => x.getImageData(70 + i % 30, 50, 1, 1).data[3]).join()");
+    assert_eq!(inside, outside);
+}
+
+/// Las unidades valen en cualquier caja y se leen en minusculas; los numeros enormes se guardan,
+/// pero ni la separacion ni la letra llegan a infinito al colocar el texto.
+#[test]
+fn text_lengths_ignore_case_and_stay_finite() {
+    let mut t = page("<canvas id=c></canvas><script>window.x = c.getContext('2d');</script>");
+    let out = t.js(r#"
+        x.font = '20px serif';
+        const base = x.measureText('aaaaaaaaaa').width;
+        const read = (v) => { x.letterSpacing = '7px'; x.letterSpacing = v; return x.letterSpacing; };
+        ['10PX', '1EM', '4Q', '1.5E1Px', '12345.678px', '1234567px', '1e39px', ' 2px', '2px ', '0', '5.px', 'infpx', 'nanpx'].map(read).join(' ')
+    "#);
+    assert_eq!(out, "10px 1em 4q 15px 12345.7px 1.23457e+6px 3.40282e+38px 7px 7px 7px 7px 7px 7px");
+    let out = t.js(r#"
+        const huge = [];
+        for (const v of ['1e38px', '1e38in', '-1e38in', '1e30em', '1e400px']) {
+            for (const [font, word] of [['20px serif', false], ['10000px serif', true]]) {
+                x.font = font; x.letterSpacing = '0px'; x.wordSpacing = '0px';
+                if (word) x.wordSpacing = v; else x.letterSpacing = v;
+                for (const align of ['left', 'center', 'right']) {
+                    x.textAlign = align;
+                    const m = x.measureText('a a a');
+                    huge.push(m.width, m.actualBoundingBoxLeft, m.actualBoundingBoxRight);
+                    x.fillText('a a a', 100, 100); x.strokeText('a a a', 100, 100);
+                }
+            }
+        }
+        x.textAlign = 'left'; x.letterSpacing = '1e38px'; x.wordSpacing = '0px'; x.font = '20px serif';
+        [huge.every(Number.isFinite), Math.round(x.measureText('aaaaaaaaaa').width - base)].join()
+    "#);
+    assert_eq!(out, "true,327680");
+    let out = t.js(r#"
+        const size = (v) => { x.font = '20px serif'; x.font = v; return x.font; };
+        ['10001px serif', '1E2PX serif', '1e30px serif', '400000000000000000000000000000000000000in serif', '1e400em serif'].map(size).join('|')
+    "#);
+    assert_eq!(out, "10000px serif|100px serif|10000px serif|10000px serif|10000px serif");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
