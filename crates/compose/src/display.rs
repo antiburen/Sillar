@@ -85,7 +85,7 @@ impl Hash {
                 for (x, y) in v {
                     self.f(x).f(y);
                 }
-                self.k(t.a).k(t.b).k(t.c).k(t.d).u(g.spread as u32);
+                self.k(t.a).k(t.b).k(t.c).k(t.d).u(g.spread as u32 | u32::from(g.premultiplied) << 8);
                 for (p, c) in &g.stops {
                     self.k(*p).c(*c);
                 }

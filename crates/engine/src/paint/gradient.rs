@@ -115,7 +115,7 @@ pub(super) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<
         Geo::Conic(p, from) => (Kind::Conic { center: p, start_angle: from + 360.0 * first, end_angle: from + 360.0 * last }, Transform::IDENTITY),
     };
     let spread = if matches!(kind, Kind::Conic { .. }) && !g.repeating && span < 1.0 { Spread::Pad } else { spread };
-    Some(Paint::Gradient(Arc::new(Out { kind, stops, spread, transform })))
+    Some(Paint::Gradient(Arc::new(Out { kind, stops, spread, transform, premultiplied: true })))
 }
 
 /// Paradas con su posicion como fraccion de la linea, en orden.

@@ -161,6 +161,7 @@ impl ColorPainter for Painter<'_> {
                     stops: stops.iter().map(|s| (s.offset, to_color(s.color))).collect(),
                     spread: spread(*extend),
                     transform: Transform::IDENTITY,
+                    premultiplied: true,
                 };
                 norm_stops(g, &t)
             }
@@ -170,6 +171,7 @@ impl ColorPainter for Painter<'_> {
                     stops: stops.iter().map(|s| (s.offset, to_color(s.color))).collect(),
                     spread: spread(*extend),
                     transform: Transform::IDENTITY,
+                    premultiplied: true,
                 };
                 norm_stops(g, &t)
             }
@@ -181,6 +183,7 @@ impl ColorPainter for Painter<'_> {
                     stops: stops.iter().map(|s| (s.offset, to_color(s.color))).collect(),
                     spread: spread(*extend),
                     transform: Transform::IDENTITY,
+                    premultiplied: true,
                 };
                 norm_stops(g, &t)
             }

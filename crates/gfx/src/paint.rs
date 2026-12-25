@@ -48,10 +48,13 @@ pub fn pack(c: [f32; 4]) -> u32 {
     q(c[0]).min(a) | (q(c[1]).min(a) << 8) | (q(c[2]).min(a) << 16) | (a << 24)
 }
 
-/// Tabla de 256 colores premultiplicados interpolados en espacio premultiplicado.
-pub fn gradient_lut(stops: &[(f32, Color)]) -> ([u32; 256], bool) {
+/// Tabla de 256 colores premultiplicados, interpolados en espacio premultiplicado o, si no,
+/// sin premultiplicar y con el alfa aparte.
+pub fn gradient_lut(stops: &[(f32, Color)], premultiplied: bool) -> ([u32; 256], bool) {
     let mut lut = [0u32; 256];
-    let mut st: Vec<(f32, [f32; 4])> = stops.iter().filter(|s| s.0.is_finite()).map(|s| (s.0, premul_f(s.1))).collect();
+    let straight = |c: Color| [c.b, c.g, c.r, c.a].map(|v| f32::from(v) / 255.0);
+    let color = |c: Color| if premultiplied { premul_f(c) } else { straight(c) };
+    let mut st: Vec<(f32, [f32; 4])> = stops.iter().filter(|s| s.0.is_finite()).map(|s| (s.0, color(s.1))).collect();
     if st.is_empty() {
         return (lut, true);
     }
@@ -82,7 +85,7 @@ pub fn gradient_lut(stops: &[(f32, Color)]) -> ([u32; 256], bool) {
             }
             c
         };
-        *l = pack(c);
+        *l = pack(if premultiplied { c } else { [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]] });
     }
     (lut, translucent)
 }
@@ -98,7 +101,7 @@ impl PGradient {
         {
             kind = GradientKind::Conic { center, start_angle, end_angle: start_angle + 360.0 };
         }
-        let (lut, translucent) = gradient_lut(&g.stops);
+        let (lut, translucent) = gradient_lut(&g.stops, g.premultiplied);
         Some(PGradient { kind, spread: g.spread, inv, lut, translucent })
     }
 

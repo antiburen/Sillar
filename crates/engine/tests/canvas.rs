@@ -591,3 +591,26 @@ fn full_turns_in_both_directions() {
         "#);
     assert_eq!(r, "110000 001111 true true 255 false false true");
 }
+
+#[test]
+fn gradients_towards_transparent_keep_their_colour() {
+    let mut t = Test::scripted();
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='101' height='10'><linearGradient id='g'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue' stop-opacity='0'/></linearGradient><rect width='101' height='10' fill='url(#g)'/></svg>";
+    t.resource("https://example.test/dir/fade.svg", "image/svg+xml", svg.as_bytes());
+    t.load("<!DOCTYPE html><body style='margin:0'><canvas id=c width=101 height=10 style='display:block'></canvas><div style='width:101px;height:10px;background:linear-gradient(to right,red,rgba(0,0,255,0))'></div>");
+    t.js("window.x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 101, 0); g.addColorStop(0, 'red'); g.addColorStop(1, 'rgba(0,0,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 101, 10);");
+    // Lienzo y SVG: el color y el alfa van cada uno por su lado.
+    for (at, want) in [(10, [228, 0, 27, 228]), (50, [128, 0, 128, 128]), (90, [28, 0, 227, 27])] {
+        let got = px(&mut t, "x", at, 5);
+        assert!(near(got, want, 5), "canvas {at}: {got:?}");
+    }
+    t.js("window.i = new Image(); i.src = 'fade.svg'; window.ready = false; i.onload = () => ready = true;");
+    t.settle();
+    assert_eq!(t.js("ready"), "true");
+    t.js("x.clearRect(0, 0, 101, 10); x.drawImage(i, 0, 0);");
+    let got = px(&mut t, "x", 50, 5);
+    assert!(near(got, [128, 0, 128, 128], 5), "svg: {got:?}");
+    // CSS interpola premultiplicado: hacia transparente no asoma el azul.
+    let got = pixel(&raster(&t.paint(), 101, 20), 101, 50, 15);
+    assert!(got.0 == 255 && (125..=129).contains(&got.1) && (125..=129).contains(&got.2), "css: {got:?}");
+}

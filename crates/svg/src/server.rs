@@ -200,7 +200,7 @@ impl Renderer<'_> {
             t = Transform::new(b.w, 0.0, 0.0, b.h, b.x, b.y).pre(&t);
         }
         let stops = if self.linear_rgb(n) { linear_stops(&stops) } else { stops };
-        Some(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform: t })))
+        Some(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform: t, premultiplied: false })))
     }
 
     /// Rellena `area` (en unidades de usuario, con caja `b`) con el patron `n`: se recorta a ella

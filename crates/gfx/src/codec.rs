@@ -108,6 +108,7 @@ impl W {
                     }
                 }
                 self.u8(g.spread as u8);
+                self.u8(u8::from(g.premultiplied));
                 self.t(&g.transform);
                 self.u16(g.stops.len().min(MAX_STOPS) as u16);
                 for (p, c) in g.stops.iter().take(MAX_STOPS) {
@@ -521,6 +522,7 @@ impl<'a> R<'a> {
                     2 => Spread::Reflect,
                     _ => return Err(DecodeError::BadValue),
                 };
+                let premultiplied = self.flag()?;
                 let transform = self.t()?;
                 let n = self.u16()? as usize;
                 if n > MAX_STOPS {
@@ -530,7 +532,7 @@ impl<'a> R<'a> {
                 for _ in 0..n {
                     stops.push((self.f()?, self.color()?));
                 }
-                Ok(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform })))
+                Ok(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform, premultiplied })))
             }
             _ => Err(DecodeError::BadValue),
         }

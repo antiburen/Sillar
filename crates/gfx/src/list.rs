@@ -96,11 +96,15 @@ pub struct Gradient {
     pub spread: Spread,
     /// Transformacion adicional del gradiente (espacio del gradiente -> usuario).
     pub transform: Transform,
+    /// Los colores se interpolan con el alfa ya aplicado (CSS). Si no, el color por un lado
+    /// y el alfa por otro (lienzo y SVG).
+    pub premultiplied: bool,
 }
 
 impl Gradient {
     pub fn linear(start: Point, end: Point, stops: Vec<(f32, Color)>) -> Gradient {
-        Gradient { kind: GradientKind::Linear { start, end }, stops, spread: Spread::Pad, transform: Transform::IDENTITY }
+        let kind = GradientKind::Linear { start, end };
+        Gradient { kind, stops, spread: Spread::Pad, transform: Transform::IDENTITY, premultiplied: true }
     }
     /// Radial CSS: elipse de radios (rx, ry) centrada en `c`.
     pub fn radial(c: Point, rx: f32, ry: f32, stops: Vec<(f32, Color)>) -> Gradient {
@@ -111,6 +115,7 @@ impl Gradient {
             stops,
             spread: Spread::Pad,
             transform: t,
+            premultiplied: true,
         }
     }
     pub fn conic(center: Point, start_angle: f32, stops: Vec<(f32, Color)>) -> Gradient {
@@ -119,6 +124,7 @@ impl Gradient {
             stops,
             spread: Spread::Repeat,
             transform: Transform::IDENTITY,
+            premultiplied: true,
         }
     }
     pub fn repeating(mut self) -> Gradient {

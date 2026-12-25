@@ -178,7 +178,7 @@ fn gradient(g: &w::GradientSpec) -> Option<Paint> {
         }
     };
     let spread = if matches!(g.shape, w::GradientShape::Conic { .. }) { rsm_gfx::list::Spread::Repeat } else { rsm_gfx::list::Spread::Pad };
-    Some(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform: Transform::IDENTITY })))
+    Some(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform: Transform::IDENTITY, premultiplied: false })))
 }
 
 /// Imagen de `rsm-gfx` sobre los pixeles de un `Bitmap` (sin copia).
