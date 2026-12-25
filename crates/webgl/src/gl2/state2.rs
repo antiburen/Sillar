@@ -12,7 +12,7 @@ use crate::gl::formats::{self, Storage};
 use crate::gl::formats2::{self, Class, Render};
 use crate::gl::s3tc;
 use crate::gl::state::*;
-use crate::gl::{Exts, GlError};
+use crate::gl::{self, Exts, GlError};
 use crate::glsl::ir::{Kind, Scalar};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -188,6 +188,16 @@ fn attachment_samples(a: &Attachment) -> u32 {
     match a {
         Attachment::Renderbuffer(r) => r.borrow().samples,
         Attachment::Texture { .. } => 0,
+    }
+}
+
+impl State {
+    /// Muestras por pixel del destino de dibujo (`SAMPLES`; 0 sin multimuestreo).
+    pub fn draw_samples(&self) -> u32 {
+        match &self.framebuffer {
+            None => gl::canvas_samples(&self.attrs, self.width, self.height),
+            Some(f) => f.borrow().att.iter().flatten().map(attachment_samples).max().unwrap_or(0),
+        }
     }
 }
 
@@ -1192,7 +1202,7 @@ impl State {
         let stencil = |f: &FramebufferObj| f.att[ATT_DEPTH_STENCIL].clone().or_else(|| f.att[ATT_STENCIL].clone());
         // Imagen de color de lectura y de cada destino de dibujo (`None`: el lienzo).
         let (read_att, read_samples) = match &self.read_framebuffer {
-            None => (None, 0),
+            None => (None, gl::canvas_samples(&self.attrs, self.width, self.height)),
             Some(r) => {
                 let r = r.borrow();
                 let a = self.fb_read_index(&r).and_then(|i| r.att.get(i).cloned().flatten());
@@ -1226,16 +1236,18 @@ impl State {
             }
             _ => {}
         }
-        // Destino con multimuestreo: no (el lienzo no lo tiene: `antialias` no se admite).
-        if let Some(d) = &self.framebuffer {
-            check(d.borrow().att.iter().flatten().all(|a| attachment_samples(a) == 0), GlError::InvalidOperation)?;
-        }
+        // Destino con multimuestreo (tambien el lienzo con `antialias`): no.
+        check(self.draw_samples() == 0, GlError::InvalidOperation)?;
         if read_samples > 0 {
             check(src == dst, GlError::InvalidOperation)?;
             if mask & COLOR_BUFFER_BIT != 0 {
-                let ri = read_att.as_ref().and_then(|a| a.info()).map(|i| i.3);
+                let canvas = if self.attrs.alpha { RGBA8 } else { RGB8 };
+                let ri = match &self.read_framebuffer {
+                    None => Some(canvas),
+                    Some(_) => read_att.as_ref().and_then(|a| a.info()).map(|i| i.3),
+                };
                 let draw_formats: Vec<u32> = match &self.framebuffer {
-                    None => vec![if self.attrs.alpha { RGBA8 } else { RGB8 }],
+                    None => vec![canvas],
                     Some(d) => {
                         let d = d.borrow();
                         d.draw_buffers

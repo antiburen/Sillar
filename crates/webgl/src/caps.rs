@@ -28,5 +28,9 @@ pub const MAX_FRAGMENT_INPUT_COMPONENTS: u32 = 120;
 pub const MIN_PROGRAM_TEXEL_OFFSET: i32 = -8;
 pub const MAX_PROGRAM_TEXEL_OFFSET: i32 = 7;
 pub const MAX_SAMPLES: u32 = 4;
+/// Muestras por pixel del lienzo con `antialias`, como Chrome.
+pub const DEFAULT_SAMPLES: u32 = 4;
+/// Lienzo mas grande (en pixeles) que se suaviza: sus muestras no pasan de 512 MiB.
+pub const MAX_ANTIALIAS_PIXELS: u64 = 4096 * 4096;
 pub const MAX_UNIFORM_BUFFER_BINDINGS: u32 = 24;
 pub const MAX_UNIFORM_BLOCK_SIZE: u32 = 65536;

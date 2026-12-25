@@ -6,10 +6,11 @@ use rsm_sys::gpu::gl::{
     Address, BlendDesc, BlendFactor, BlendOp, BufferKind, Call, Compare, Cull, DepthDesc, Device, Driver, Format, RasterDesc, SamplerDesc, StencilFace,
     StencilOp, TextureDesc, Topology, VertexFormat,
 };
+use rsm_webgl::caps::DEFAULT_SAMPLES;
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::formats::{self, Storage};
 use rsm_webgl::gl::s3tc;
-use rsm_webgl::gl::{Attachment, Cmd, DrawInfo, LinkedProgram, Reader, State, TextureObj, TfDraw};
+use rsm_webgl::gl::{Attachment, Cmd, DrawInfo, LinkedProgram, Reader, State, TextureObj, TfDraw, canvas_samples};
 use rsm_webgl::glsl::{hlsl, ir::Kind};
 use std::collections::HashMap;
 
@@ -81,16 +82,30 @@ pub const DEFAULT_BUDGET: u64 = 2 << 30;
 pub struct Budget {
     limit: u64,
     used: std::sync::atomic::AtomicU64,
+    /// Lo que ocupan las muestras de `antialias`, con su propio tope (un cuarto de `limit`) para
+    /// que no quiten sitio a lo que cabe sin ellas.
+    sampled: std::sync::atomic::AtomicU64,
 }
 
 impl Budget {
     pub fn new(limit: u64) -> std::sync::Arc<Budget> {
-        std::sync::Arc::new(Budget { limit, used: std::sync::atomic::AtomicU64::new(0) })
+        std::sync::Arc::new(Budget { limit, used: Default::default(), sampled: Default::default() })
     }
 
     /// Bytes en uso.
     pub fn used(&self) -> u64 {
         self.used.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Cuenta `n` bytes de muestras si caben en su tope.
+    fn try_charge_samples(&self, n: u64) -> bool {
+        use std::sync::atomic::Ordering;
+        self.sampled.try_update(Ordering::AcqRel, Ordering::Acquire, |u| u.checked_add(n).filter(|t| *t <= self.limit / 4)).is_ok()
+    }
+
+    fn release_samples(&self, n: u64) {
+        use std::sync::atomic::Ordering;
+        let _ = self.sampled.try_update(Ordering::AcqRel, Ordering::Acquire, |u| Some(u.saturating_sub(n)));
     }
 
     fn charge(&self, n: u64) {
@@ -123,6 +138,14 @@ pub struct Executor {
     progs: HashMap<u64, Option<GpuProg>>,
     default_color: Option<GpuTex>,
     default_depth: Option<d3d::Texture>,
+    /// Con `antialias`, donde se dibuja: `default_color` es su resolucion, hecha al leer.
+    default_ms: Option<d3d::Texture>,
+    /// Lo contado por las muestras del lienzo.
+    held_samples: u64,
+    /// Hay dibujo en `default_ms` sin resolver.
+    ms_dirty: std::cell::Cell<bool>,
+    /// Resoluciones hechas (para las pruebas).
+    resolves: std::cell::Cell<u64>,
     /// Copia del lienzo por defecto de la ultima presentacion sin lectura ([`Executor::snapshot`]):
     /// la compone el proceso de GPU bajo la pagina.
     shown: Option<d3d::Texture>,
@@ -133,7 +156,7 @@ pub struct Executor {
     ubos: HashMap<(usize, u32), d3d::Buffer>,
     blends: HashMap<Vec<BlendDesc>, d3d::BlendState>,
     depths: HashMap<DepthDesc, d3d::DepthState>,
-    rasters: HashMap<(Cull, bool, i32, u32, bool), d3d::RasterState>,
+    rasters: HashMap<RasterKey, d3d::RasterState>,
     samplers: HashMap<SamplerKey, d3d::Sampler>,
     clear: Option<ClearProg>,
     /// Errores del traductor o del compilador de HLSL (diagnostico).
@@ -338,6 +361,9 @@ struct O { float4 c0 : SV_Target0; float4 c1 : SV_Target1; float4 c2 : SV_Target
 O ps() { O o; o.c0 = color; o.c1 = color; o.c2 = color; o.c3 = color; o.c4 = color; o.c5 = color; o.c6 = color; o.c7 = color; return o; }
 ";
 
+/// Cara eliminada, sentido, desplazamiento de profundidad y su pendiente, tijera y muestras.
+type RasterKey = (Cull, bool, i32, u32, bool, bool);
+
 /// Destino de dibujo resuelto.
 struct Target {
     rtvs: Vec<Option<d3d::Rtv>>,
@@ -346,6 +372,8 @@ struct Target {
     h: u32,
     has_depth: bool,
     has_stencil: bool,
+    /// Con varias muestras por pixel.
+    multisampled: bool,
     /// El lienzo por defecto sin alfa: el alfa no se escribe.
     no_alpha: bool,
 }
@@ -353,6 +381,7 @@ struct Target {
 impl Drop for Executor {
     fn drop(&mut self) {
         self.budget.release(self.held.0 + self.held.1);
+        self.budget.release_samples(self.held_samples);
     }
 }
 
@@ -408,6 +437,10 @@ impl Executor {
             default_color: None,
             shown: None,
             default_depth: None,
+            default_ms: None,
+            held_samples: 0,
+            ms_dirty: Default::default(),
+            resolves: Default::default(),
             dr_cb,
             blacks,
             ubos: HashMap::new(),
@@ -818,7 +851,7 @@ impl Executor {
 
     fn texture_by_serial(&self, s: u64) -> Option<&d3d::Texture> {
         if s == 0 {
-            return self.default_color.as_ref().map(|t| &t.tex);
+            return self.default_image();
         }
         self.texs.get(&s).map(|t| &t.tex)
     }
@@ -838,13 +871,37 @@ impl Executor {
         }
     }
 
+    /// El color del lienzo por defecto listo para leer: con `antialias`, lo resuelve antes.
+    fn default_image(&self) -> Option<&d3d::Texture> {
+        let c = &self.default_color.as_ref()?.tex;
+        if let Some(ms) = &self.default_ms
+            && self.ms_dirty.replace(false)
+        {
+            let _ = self.dev.resolve(c, ms);
+            self.resolves.set(self.resolves.get() + 1);
+        }
+        Some(c)
+    }
+
+    /// Cuantas veces se ha resuelto el multimuestreo del lienzo.
+    pub fn resolves(&self) -> u64 {
+        self.resolves.get()
+    }
+
+    /// Donde se dibuja y se borra el lienzo por defecto.
+    fn default_target(&self) -> Option<&d3d::Texture> {
+        self.default_ms.as_ref().or(self.default_color.as_ref().map(|c| &c.tex))
+    }
+
     fn resize_default(&mut self) -> Result<(), Lost> {
         let (w, h) = (self.st.width, self.st.height);
         self.default_color = None;
         self.default_depth = None;
+        self.default_ms = None;
         // La imagen presentada era del tamano anterior: ya no es lo que se ve.
         self.drop_shown();
         self.budget.release(std::mem::take(&mut self.held.0));
+        self.budget.release_samples(std::mem::take(&mut self.held_samples));
         if w == 0 || h == 0 {
             return Ok(());
         }
@@ -862,28 +919,42 @@ impl Executor {
             sampled: true,
             samples: 1,
         }))?;
+        // Con `antialias`, si las muestras no caben el lienzo queda sin ellas.
+        let needs_depth = self.st.attrs.depth || self.st.attrs.stencil;
+        let depth = |samples| TextureDesc { sampled: false, samples, ..TextureDesc::plain(w, h, Format::D24S8) };
+        let mut many = None;
+        if canvas_samples(&self.st.attrs, w, h) > 0 {
+            let images = if needs_depth { 2 } else { 1 };
+            let bytes = u64::from(w) * u64::from(h) * 4 * u64::from(DEFAULT_SAMPLES) * images;
+            if self.budget.try_charge_samples(bytes) {
+                let color = TextureDesc { sampled: false, samples: DEFAULT_SAMPLES, ..TextureDesc::plain(w, h, Format::Rgba8) };
+                let color = self.dev.texture(color).ok();
+                let deep = if needs_depth { self.dev.texture(depth(DEFAULT_SAMPLES)).ok() } else { None };
+                if color.is_some() && deep.is_some() == needs_depth {
+                    many = color.map(|c| (c, deep));
+                    self.held_samples = bytes;
+                } else {
+                    self.budget.release_samples(bytes);
+                }
+            }
+        }
+        let (ms, ms_depth) = many.map_or((None, None), |(c, d)| (Some(c), d));
         if !self.st.attrs.alpha {
-            let rtv = io(self.dev.rtv(&tex, 0, 0))?;
-            self.dev.clear(&rtv, [0.0, 0.0, 0.0, 1.0]);
+            for t in std::iter::once(&tex).chain(&ms) {
+                let rtv = io(self.dev.rtv(t, 0, 0))?;
+                self.dev.clear(&rtv, [0.0, 0.0, 0.0, 1.0]);
+            }
         }
         self.default_color = Some(GpuTex { tex, srv: None, w, h, levels: 1, storage: Storage::Rgba8, cube: false, layered: false });
+        self.default_ms = ms;
+        self.ms_dirty.set(false);
         self.held.0 = u64::from(w) * u64::from(h) * 4;
         self.budget.charge(self.held.0);
-        if self.st.attrs.depth || self.st.attrs.stencil {
-            self.default_depth = Some(io(self.dev.texture(TextureDesc {
-                array: false,
-                depth: 1,
-                three_d: false,
-                width: w,
-                height: h,
-                levels: 1,
-                layers: 1,
-                cube: false,
-                format: Format::D24S8,
-                render: true,
-                sampled: false,
-                samples: 1,
-            }))?);
+        if needs_depth {
+            self.default_depth = match ms_depth {
+                Some(d) => Some(d),
+                None => Some(io(self.dev.texture(depth(1)))?),
+            };
         }
         Ok(())
     }
@@ -892,7 +963,11 @@ impl Executor {
         match self.st.framebuffer.clone() {
             None => {
                 let Some(c) = &self.default_color else { return Ok(None) };
-                let rtv = if self.st.default_draw_buffer == NONE { None } else { Some(io(self.dev.rtv(&c.tex, 0, 0))?) };
+                if self.default_ms.is_some() {
+                    self.ms_dirty.set(true);
+                }
+                let image = self.default_target().unwrap_or(&c.tex);
+                let rtv = if self.st.default_draw_buffer == NONE { None } else { Some(io(self.dev.rtv(image, 0, 0))?) };
                 let dsv = match &self.default_depth {
                     Some(d) => Some(io(self.dev.dsv(d, 0, 0))?),
                     None => None,
@@ -904,6 +979,7 @@ impl Executor {
                     h: c.h,
                     has_depth: self.st.attrs.depth,
                     has_stencil: self.st.attrs.stencil,
+                    multisampled: self.default_ms.is_some(),
                     no_alpha: !self.st.attrs.alpha,
                 }))
             }
@@ -948,7 +1024,8 @@ impl Executor {
                         has_stencil = (both || f.att[rsm_webgl::gl::ATT_STENCIL].is_some()) && g.storage.has_stencil();
                     }
                 }
-                Ok(Some(Target { rtvs, dsv, w, h, has_depth, has_stencil, no_alpha: false }))
+                let multisampled = f.att.iter().flatten().any(|a| self.texs.get(&a.serial()).is_some_and(|g| g.tex.desc().samples > 1));
+                Ok(Some(Target { rtvs, dsv, w, h, has_depth, has_stencil, multisampled, no_alpha: false }))
             }
         }
     }
@@ -1051,7 +1128,7 @@ impl Executor {
             back: keep,
         };
         let ds = self.depth_state(dd)?;
-        let rs = self.raster_state(Cull::None, false, 0, 0.0, scissor_test)?;
+        let rs = self.raster_state((Cull::None, false, 0, 0, scissor_test, t.multisampled))?;
         let cp = self.clear.as_ref().expect("creado");
         io(self.dev.write_buffer(&cp.cb, 0, &cbd))?;
         let rtv_refs: Vec<Option<&d3d::Rtv>> = t.rtvs.iter().map(|r| if color { r.as_ref() } else { None }).collect();
@@ -1092,13 +1169,15 @@ impl Executor {
         Ok(d)
     }
 
-    fn raster_state(&mut self, cull: Cull, front_ccw: bool, bias: i32, slope: f32, scissor: bool) -> Result<(Cull, bool, i32, u32, bool), Lost> {
-        let key = (cull, front_ccw, bias, slope.to_bits(), scissor);
+    fn raster_state(&mut self, key: RasterKey) -> Result<RasterKey, Lost> {
         if !self.rasters.contains_key(&key) {
             if self.rasters.len() > 4096 {
                 self.rasters.clear();
             }
-            let s = io(self.dev.raster_state(&RasterDesc { cull, front_ccw, depth_bias: bias, slope_bias: slope, scissor, multisample: false }))?;
+            let (cull, front_ccw, depth_bias, slope, scissor, multisample) = key;
+            // Solo con muestras: pedirlo tambien cambia como se trazan las lineas sin ellas.
+            let desc = RasterDesc { cull, front_ccw, depth_bias, slope_bias: f32::from_bits(slope), scissor, multisample };
+            let s = io(self.dev.raster_state(&desc))?;
             self.rasters.insert(key, s);
         }
         Ok(key)
@@ -1450,7 +1529,7 @@ impl Executor {
         let dr_bytes: Vec<u8> = dr.iter().flat_map(|f| f.to_le_bytes()).collect();
         io(self.dev.write_buffer(&self.dr_cb, 0, &dr_bytes))?;
         let dkey = self.depth_state(dd)?;
-        let rkey = self.raster_state(cull, front_ccw, bias, slope, scissor_on)?;
+        let rkey = self.raster_state((cull, front_ccw, bias, slope.to_bits(), scissor_on, t.multisampled))?;
         self.blend_state(vec![bd; n_rt])?;
         // Texturas.
         let mut tex_keys: [Vec<TexKey>; 2] = [Vec::new(), Vec::new()];
@@ -1700,7 +1779,7 @@ impl Executor {
         }
         let (serial, level, layer) = self.read_source()?;
         let (tex, storage) = if serial == 0 {
-            (&self.default_color.as_ref()?.tex, Storage::Rgba8)
+            (self.default_image()?, Storage::Rgba8)
         } else {
             let g = self.texs.get(&serial)?;
             (&g.tex, g.storage)
@@ -1743,8 +1822,8 @@ impl Executor {
         if w == 0 || h == 0 {
             return None;
         }
-        let c = self.default_color.as_ref()?;
-        let data = self.dev.read_texture(&c.tex, 0, 0, [0, y, w, h]).ok()?;
+        let c = self.default_image()?;
+        let data = self.dev.read_texture(c, 0, 0, [0, y, w, h]).ok()?;
         Some(ReadBack { width: w, height: h, storage: Storage::Rgba8, data })
     }
 
@@ -1768,7 +1847,7 @@ impl Executor {
             self.held.1 = bytes;
             self.shown = self.dev.texture(TextureDesc::plain(w, h, Format::Rgba8)).ok();
         }
-        let c = self.default_color.as_ref().map(|c| &c.tex);
+        let c = self.default_image();
         let ok = self.shown.as_ref().zip(c).is_some_and(|(s, c)| self.dev.copy_region(s, 0, 0, 0, 0, c, 0, 0, [0, 0, w, h]).is_ok());
         if !ok {
             self.drop_shown();
@@ -1802,9 +1881,10 @@ impl Executor {
 
     /// Fin de la presentacion: sin `preserveDrawingBuffer`, el lienzo se borra.
     pub fn end_frame(&mut self) {
-        let Some(c) = self.default_color.as_ref() else { return };
+        let Some(image) = self.default_target() else { return };
         if !self.st.attrs.preserve_drawing_buffer {
-            if let Ok(rtv) = self.dev.rtv(&c.tex, 0, 0) {
+            self.ms_dirty.set(self.default_ms.is_some());
+            if let Ok(rtv) = self.dev.rtv(image, 0, 0) {
                 self.dev.clear(&rtv, [0.0, 0.0, 0.0, if self.st.attrs.alpha { 0.0 } else { 1.0 }]);
             }
             if let Some(d) = &self.default_depth

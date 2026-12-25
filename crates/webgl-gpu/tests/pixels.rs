@@ -2,10 +2,10 @@
 //! comprueba lo dibujado.
 #![forbid(unsafe_code)]
 
-use rsm_sys::gpu::gl::Driver;
+use rsm_sys::gpu::gl::{Device, Driver};
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::{Attrs, Cmd, UKind};
-use rsm_webgl_gpu::Executor;
+use rsm_webgl_gpu::{Budget, Executor};
 
 const W: u32 = 16;
 const H: u32 = 16;
@@ -229,4 +229,121 @@ fn hostile_streams_lose_the_context() {
         }
         let _ = e.submit(&b);
     }
+}
+
+/// Sin muestras, una linea sigue siendo la de un pixel por columna (Bresenham), en el lienzo y
+/// en un framebuffer.
+#[test]
+fn lines_without_samples_light_one_pixel_per_column() {
+    let mut e = exec();
+    let mut c = program(1, VS, FS);
+    // Cuatro pendientes; las columnas 2..14 caen dentro de todas.
+    let mut v = Vec::new();
+    for (y0, y1) in [(-0.93f32, -0.55f32), (-0.41, -0.22), (0.07, 0.13), (0.31, 0.93)] {
+        v.extend([-1.0, y0, 1.0, 0.0, 0.0, 1.0, 1.0, y1, 1.0, 0.0, 0.0, 1.0]);
+    }
+    c.extend(quad_buffer(10, &v));
+    c.extend([
+        Cmd::VertexAttribPointer { index: 0, size: 2, ty: FLOAT, normalized: false, stride: 24, offset: 0 },
+        Cmd::VertexAttribPointer { index: 1, size: 4, ty: FLOAT, normalized: false, stride: 24, offset: 8 },
+        Cmd::EnableVertexAttribArray(0),
+        Cmd::EnableVertexAttribArray(1),
+        Cmd::Uniform { leaf: 0, elem: 0, kind: UKind::Float(1), data: vec![1.0f32.to_bits()] },
+        Cmd::DrawArrays { mode: LINES, first: 0, count: 8, instances: 0 },
+    ]);
+    e.submit(&enc(&c)).unwrap();
+    let lit = |e: &mut Executor| -> Vec<usize> {
+        let r = e.read_pixels(0, 0, W, H).unwrap();
+        (2..14).map(|x| (0..H as usize).filter(|y| r.data[(y * W as usize + x) * 4 + 3] != 0).count()).collect()
+    };
+    assert_eq!(lit(&mut e), [4; 12], "lienzo");
+    e.submit(&enc(&[
+        Cmd::CreateTexture(1),
+        Cmd::BindTexture(TEXTURE_2D, 1),
+        Cmd::TexImage2D { target: TEXTURE_2D, level: 0, internal: RGBA, width: W as i32, height: H as i32, format: RGBA, ty: UNSIGNED_BYTE, data: None },
+        Cmd::CreateFramebuffer(1),
+        Cmd::BindFramebuffer(FRAMEBUFFER, 1),
+        Cmd::FramebufferTexture2D { target: FRAMEBUFFER, attachment: COLOR_ATTACHMENT0, textarget: TEXTURE_2D, tex: 1, level: 0 },
+        Cmd::DrawArrays { mode: LINES, first: 0, count: 8, instances: 0 },
+    ]))
+    .unwrap();
+    assert!(e.errors.is_empty(), "{:?}", e.errors);
+    assert_eq!(lit(&mut e), [4; 12], "framebuffer");
+}
+
+/// Un lienzo suavizado de `side` x `side` sobre un presupuesto de `limit` bytes.
+fn smooth(side: u32, limit: u64) -> (Executor, std::sync::Arc<Budget>) {
+    let budget = Budget::new(limit);
+    let mut e = Executor::with_budget(Device::new(Driver::Warp).expect("WARP"), budget.clone()).unwrap();
+    let attrs = Attrs { alpha: true, depth: true, stencil: false, antialias: true, premultiplied_alpha: true, preserve_drawing_buffer: true, webgl2: false };
+    e.submit(&enc(&[Cmd::Init { attrs, width: side, height: side }])).unwrap();
+    (e, budget)
+}
+
+fn half_triangle() -> Vec<Cmd> {
+    let mut c = program(1, VS, FS);
+    c.extend(quad_buffer(10, &[-1.0, -1.0, 0.0, 1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 1.0, 0.0, 1.0, -1.0, 1.0, 0.0, 1.0, 0.0, 1.0]));
+    c.extend([
+        Cmd::VertexAttribPointer { index: 0, size: 2, ty: FLOAT, normalized: false, stride: 24, offset: 0 },
+        Cmd::VertexAttribPointer { index: 1, size: 4, ty: FLOAT, normalized: false, stride: 24, offset: 8 },
+        Cmd::EnableVertexAttribArray(0),
+        Cmd::EnableVertexAttribArray(1),
+        Cmd::Uniform { leaf: 0, elem: 0, kind: UKind::Float(1), data: vec![1.0f32.to_bits()] },
+        Cmd::DrawArrays { mode: TRIANGLES, first: 0, count: 3, instances: 0 },
+    ]);
+    c
+}
+
+fn half_covered(e: &mut Executor) -> usize {
+    let r = e.read_pixels(0, 0, W, H).unwrap();
+    r.data.iter().skip(3).step_by(4).filter(|a| **a > 0 && **a < 255).count()
+}
+
+/// Leer muchas veces un lienzo suavizado lo resuelve una sola vez por cada vez que se dibuja.
+#[test]
+fn an_antialiased_canvas_resolves_once_per_change() {
+    let (mut e, _) = smooth(W, 1 << 30);
+    for _ in 0..3 {
+        px(&mut e, 1, 1);
+    }
+    assert_eq!(e.resolves(), 0, "sin dibujar no hay nada que resolver");
+    e.submit(&enc(&half_triangle())).unwrap();
+    for x in 0..20 {
+        px(&mut e, x % 16, 1);
+    }
+    e.frame_rows(0, H).unwrap();
+    assert_eq!(e.resolves(), 1);
+    assert!(half_covered(&mut e) > 0);
+    e.submit(&enc(&[Cmd::Clear(COLOR_BUFFER_BIT)])).unwrap();
+    assert_eq!((px(&mut e, 1, 1), e.resolves()), ([0, 0, 0, 0], 2));
+    // Presentar sin conservar borra las muestras: la siguiente lectura resuelve otra vez.
+    let mut e2 = exec_antialias_dropping();
+    e2.submit(&enc(&half_triangle())).unwrap();
+    assert!(e2.snapshot());
+    assert_eq!((px(&mut e2, 1, 1), e2.resolves()), ([0, 0, 0, 0], 2));
+}
+
+fn exec_antialias_dropping() -> Executor {
+    let mut e = Executor::new(Driver::Warp).expect("WARP");
+    let attrs = Attrs { alpha: true, depth: true, stencil: false, antialias: true, premultiplied_alpha: true, preserve_drawing_buffer: false, webgl2: false };
+    e.submit(&enc(&[Cmd::Init { attrs, width: W, height: H }])).unwrap();
+    e
+}
+
+/// Si las muestras no caben, el lienzo queda sin ellas y dibuja; lo demas cabe como antes.
+#[test]
+fn samples_that_do_not_fit_are_left_out() {
+    // 16x16 con profundidad pide 8 KiB de muestras; su tope es un cuarto del presupuesto.
+    let (mut fits, budget) = smooth(W, 32 << 10);
+    let (mut tight, small) = smooth(W, 16 << 10);
+    for e in [&mut fits, &mut tight] {
+        e.submit(&enc(&half_triangle())).unwrap();
+        assert!(e.errors.is_empty(), "{:?}", e.errors);
+        assert_eq!(px(e, 1, 1), [0, 255, 0, 255]);
+    }
+    assert!(half_covered(&mut fits) > 0);
+    assert_eq!(half_covered(&mut tight), 0);
+    assert_eq!((fits.resolves(), tight.resolves()), (1, 0));
+    // El presupuesto general cuenta lo mismo con muestras que sin ellas.
+    assert_eq!((budget.used(), small.used()), (1024, 1024));
 }

@@ -14,8 +14,7 @@
 //!
 //! Las texturas S3TC se descomprimen al subirlas: ocupan en la GPU como RGBA de 8 bits.
 //!
-//! No soportado: WebGL en workers, texturas comprimidas que no sean S3TC, `antialias`
-//! (el lienzo no tiene multimuestreo y `getContextAttributes` lo dice), `gl_PointSize` (los
+//! No soportado: WebGL en workers, texturas comprimidas que no sean S3TC, `gl_PointSize` (los
 //! puntos miden un pixel), muestrear texturas de profundidad (WEBGL_depth_texture solo sirve como
 //! destino), y los objetos de GL no se liberan por recoleccion: viven hasta `delete*` o hasta que
 //! desaparece el contexto.
@@ -271,8 +270,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
     let fail_major = dict_bool(cx, rt, opts, "failIfMajorPerformanceCaveat", false)?;
     let _ = fail_major;
     let Some(backend) = cx.with_host(|h, _| h.webgl_backend()) else { return Ok(Value::NULL) };
-    // Sin multimuestreo: el atributo efectivo es falso.
-    let attrs = Attrs { antialias: false, ..req };
+    let attrs = req;
     let (w, h) = match n {
         Some(n) => crate::canvas::canvas_size(cx, n),
         None => crate::canvas::offscreen_dims(cx, rt, el).unwrap_or((300, 150)),

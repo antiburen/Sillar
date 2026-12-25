@@ -17,6 +17,14 @@ pub use cmd::{Attrs, Cmd, Malformed, Reader, UKind, decode_all};
 pub use cmd2::Cmd2;
 pub use state::*;
 
+/// Muestras por pixel del lienzo por defecto: con `antialias`, salvo que sea tan grande que no
+/// caben. Si no caben porque otros lienzos ocupan el tope, eso solo lo sabe el proceso de GPU y
+/// aqui se sigue contando que las tiene.
+pub fn canvas_samples(attrs: &Attrs, width: u32, height: u32) -> u32 {
+    let fits = u64::from(width) * u64::from(height) <= crate::caps::MAX_ANTIALIAS_PIXELS;
+    if attrs.antialias && fits { crate::caps::DEFAULT_SAMPLES } else { 0 }
+}
+
 /// Error de GL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlError {

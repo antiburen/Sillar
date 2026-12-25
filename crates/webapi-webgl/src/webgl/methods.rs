@@ -22,12 +22,12 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         .getter("unpackColorSpace", |_, rt, _| sv(rt, "srgb"))
         .method("getContextAttributes", 0, |cx, rt, call| {
             let d = this(cx, rt, call)?;
-            let a = with(cx, d, |g| (!g.lost).then_some(g.attrs)).flatten();
-            let Some(a) = a else { return Ok(Value::NULL) };
+            let a = with(cx, d, |g| (!g.lost).then_some((g.attrs, g.width, g.height))).flatten();
+            let Some((a, w, h)) = a else { return Ok(Value::NULL) };
             let o = rt.object();
             for (k, v) in [
                 ("alpha", a.alpha),
-                ("antialias", a.antialias),
+                ("antialias", gl::canvas_samples(&a, w, h) > 0),
                 ("depth", a.depth),
                 ("failIfMajorPerformanceCaveat", false),
                 ("powerPreference", false),

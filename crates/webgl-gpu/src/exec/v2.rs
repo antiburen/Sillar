@@ -253,6 +253,10 @@ impl Executor {
         if sx0 == sx1 || sy0 == sy1 || dx0 == dx1 || dy0 == dy1 {
             return Ok(());
         }
+        // Del lienzo con `antialias` se lee su resolucion.
+        if s_serial == 0 {
+            self.default_image();
+        }
         for (d_serial, d_level, d_layer) in dsts {
             let (Some(s), Some(d)) = (self.gpu_tex(s_serial), self.gpu_tex(d_serial)) else { continue };
             let (sd, dd) = (*s.tex.desc(), *d.tex.desc());

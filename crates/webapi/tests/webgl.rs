@@ -77,7 +77,7 @@ fn context_basics_and_generic_parameters() {
         eq(gl.getParameter(gl.VIEWPORT).join(), '0,0,16,16');
         eq(gl.getError(), gl.NO_ERROR);
         gl.enable(0x1234); eq(gl.getError(), gl.INVALID_ENUM); eq(gl.getError(), gl.NO_ERROR);
-        eq(gl.getContextAttributes().antialias, false);
+        eq(gl.getContextAttributes().antialias, true);
         assert(gl.getSupportedExtensions().indexOf('OES_vertex_array_object') >= 0);
         const vao = gl.getExtension('OES_vertex_array_object'); assert(vao); eq(gl.getExtension('oes_vertex_array_object'), vao);
         const b = gl.createBuffer(); eq(gl.isBuffer(b), false); gl.bindBuffer(gl.ARRAY_BUFFER, b); eq(gl.isBuffer(b), true);

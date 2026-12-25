@@ -641,3 +641,54 @@ fn s3tc_textures_sample_like_their_blocks() {
     let black = "0-0-0 0-0-0 0-0-0 0-0-0";
     assert_eq!(r, format!("0 255-255-255 | {black} | 0 {quads} | 0 {quads} | 1282 | 0 255-0-0 0-255-0 | 0 255-0-0 0-0-255"));
 }
+
+/// Con `antialias` (lo que se pide si no se dice nada) los bordes del lienzo salen suavizados.
+#[test]
+fn antialias_smooths_the_edges_of_the_canvas() {
+    let mut t = gl2();
+    t.js(r#"
+        const green = (attrs) => {
+          const c = document.createElement('canvas'); c.width = c.height = 8;
+          const g = c.getContext('webgl2', attrs);
+          const sh = (k, s) => { const x = g.createShader(k); g.shaderSource(x, s); g.compileShader(x); return x; };
+          const p = g.createProgram();
+          g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\nin vec2 p; void main(){ gl_Position = vec4(p, 0, 1); }'));
+          g.attachShader(p, sh(g.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 o; void main(){ o = vec4(0, 1, 0, 1); }'));
+          g.linkProgram(p); g.useProgram(p);
+          g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+          g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1]), g.STATIC_DRAW);
+          g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+          g.drawArrays(g.TRIANGLES, 0, 3);
+          return g;
+        };
+        // La diagonal del triangulo: cuantos pixeles quedan a medias y los dos lados.
+        const edge = (g) => {
+          const b = new Uint8Array(8 * 8 * 4); g.readPixels(0, 0, 8, 8, g.RGBA, g.UNSIGNED_BYTE, b);
+          let half = 0; for (let i = 3; i < b.length; i += 4) if (b[i] > 0 && b[i] < 255) half++;
+          return [half > 0, b[3], b[b.length - 1]].join();
+        };
+        const state = (g) => [g.getContextAttributes().antialias, g.getParameter(g.SAMPLES), g.getParameter(g.SAMPLE_BUFFERS), g.getError()].join();
+        const soft = green({}), hard = green({ antialias: false });
+        // El lienzo se lee resuelto tambien al pasarlo a otro lienzo y a una textura.
+        const two = document.createElement('canvas').getContext('2d'); two.canvas.width = two.canvas.height = 8;
+        two.drawImage(soft.canvas, 0, 0);
+        const a = two.getImageData(0, 0, 8, 8).data; let half2d = 0; for (let i = 3; i < a.length; i += 4) if (a[i] > 0 && a[i] < 255) half2d++;
+        const fbo = soft.createFramebuffer(), t = soft.createTexture();
+        soft.bindTexture(soft.TEXTURE_2D, t); soft.texStorage2D(soft.TEXTURE_2D, 1, soft.RGBA8, 8, 8);
+        soft.bindFramebuffer(soft.DRAW_FRAMEBUFFER, fbo);
+        soft.framebufferTexture2D(soft.DRAW_FRAMEBUFFER, soft.COLOR_ATTACHMENT0, soft.TEXTURE_2D, t, 0);
+        soft.blitFramebuffer(0, 0, 8, 8, 0, 0, 8, 8, soft.COLOR_BUFFER_BIT, soft.NEAREST);
+        soft.bindFramebuffer(soft.READ_FRAMEBUFFER, fbo);
+        const copy = edge(soft) + ',' + soft.getError();
+        // Escribir por copia en un lienzo con muestras no se puede, como en los demas.
+        soft.bindFramebuffer(soft.DRAW_FRAMEBUFFER, null);
+        soft.blitFramebuffer(0, 0, 8, 8, 0, 0, 8, 8, soft.COLOR_BUFFER_BIT, soft.NEAREST);
+        const into = soft.getError();
+        soft.bindFramebuffer(soft.FRAMEBUFFER, null);
+        // Mas grande de lo que se puede suavizar: lo dice en vez de decir que si.
+        const big = document.createElement('canvas'); big.width = 4100; big.height = 4100;
+        window.out = [edge(soft), edge(hard), state(soft), state(hard), half2d > 0, copy, into === soft.INVALID_OPERATION, state(big.getContext('webgl2'))].join(' ');
+        'ok'
+    "#);
+    assert_eq!(t.js("out"), "true,255,0 false,255,0 true,4,1,0 false,0,0,0 true true,255,0,0 true false,0,0,0");
+}
