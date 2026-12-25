@@ -14,7 +14,7 @@ binario-crate rsm-canvas 50777
 binario-crate rsm-capture 32348
 binario-crate rsm-captureproc 5209
 binario-crate rsm-codec 193992
-binario-crate rsm-codecs 736052
+binario-crate rsm-codecs 460988
 binario-crate rsm-compose 59787
 binario-crate rsm-coord 89531
 binario-crate rsm-crypto 211649
@@ -44,6 +44,7 @@ binario-crate rsm-media 245600
 binario-crate rsm-mediahost 210223
 binario-crate rsm-mediaproc 115278
 binario-crate rsm-net 633036
+binario-crate rsm-opus 292160
 binario-crate rsm-parked 50318
 binario-crate rsm-pdf 487925
 binario-crate rsm-profile 199742
