@@ -43,11 +43,13 @@ fn table() -> Table {
 impl Table {
     fn push(&self, cp: u32, out: &mut Vec<Ce>) {
         if cp <= 0xFFFF {
+            let at = |i: usize| u32::from(u16::from_le_bytes([self.cps[i * 2], self.cps[i * 2 + 1]]));
             let (mut lo, mut hi) = (0, self.n);
+            // La tabla empieza por todo el ASCII, cada caracter en su posicion: sin buscarlo.
+            let direct = (cp as usize) < self.n && at(cp as usize) == cp;
             while lo < hi {
-                let mid = (lo + hi) / 2;
-                let v = u16::from_le_bytes([self.cps[mid * 2], self.cps[mid * 2 + 1]]) as u32;
-                match v.cmp(&cp) {
+                let mid = if direct { cp as usize } else { (lo + hi) / 2 };
+                match at(mid).cmp(&cp) {
                     Ordering::Equal => {
                         let e = data::word(self.index, mid);
                         for i in 0..(e & 7) as usize {
