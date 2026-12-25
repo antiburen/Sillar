@@ -9,7 +9,7 @@ pub(crate) use rsm_svg::{
 use crate::view::{Shared, View, allowed};
 use rsm_dom::{Document, NodeId};
 use rsm_engine_svg::Page;
-use rsm_layout::Hit;
+use rsm_layout::{Hit, PaintItem};
 use rsm_url::Url;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,10 +20,19 @@ pub(crate) fn page<'a>(v: &'a View, doc: &'a Document) -> Page<'a> {
     Page { doc, styles: &v.styles, hidden: &v.svg_hidden.1, layout: &v.layout, shaper: v.shared.shaper(), resources: &*v.shared }
 }
 
-/// Afina lo que encontro el layout hasta las formas de un `<svg>` en linea.
-pub(crate) fn refine(v: &View, doc: &Document, h: Hit) -> Hit {
-    page(v, doc).refine(h, crate::paint::padding_box, crate::paint::content_box)
+/// Afina lo que encontro el layout en el punto `at`: hasta las formas de un `<svg>` en linea y, si
+/// la de debajo es un `<foreignObject>`, hasta lo que tenga dentro.
+pub(crate) fn refine(v: &View, doc: &Document, mut h: Hit, at: (f32, f32), within: &Within, accept: &dyn Fn(NodeId) -> bool) -> Hit {
+    for _ in 0..=rsm_layout::limits::MAX_ISLAND_DEPTH {
+        h = page(v, doc).refine(h, crate::paint::padding_box, crate::paint::content_box);
+        let Some(inner) = v.layout.hit_island(h.element, at.0, at.1, within, accept) else { break };
+        h = inner;
+    }
+    h
 }
+
+/// Si un punto cae donde deja ver el `clip-path` de lo pintado.
+type Within<'a> = dyn Fn(&PaintItem, (f32, f32)) -> bool + 'a;
 
 impl rsm_svg::Resources for Shared {
     fn language(&self) -> String {

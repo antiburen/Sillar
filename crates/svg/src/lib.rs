@@ -259,6 +259,8 @@ struct Renderer<'a> {
     outline_points: usize,
     /// Se esta dibujando un elemento para un `feImage`, que no puede traer otro dentro.
     in_drawing: bool,
+    /// Se apunta a la copia que hace un `<use>`.
+    copy: bool,
 }
 
 /// El punto de un atributo `transform-origin` en una vista de `w` por `h`.
@@ -309,6 +311,7 @@ pub fn render(
         host: Transform::IDENTITY,
         outline_points: 0,
         in_drawing: false,
+        copy: false,
     };
     // El `<svg>` exterior hereda tambien de lo que lo rodea en la pagina.
     let st = r.state_from(node, &State::new(color), true);
@@ -521,6 +524,7 @@ impl<'a> Renderer<'a> {
             host: Transform::IDENTITY,
             outline_points: 0,
             in_drawing: false,
+            copy: false,
         }
     }
 
@@ -1004,6 +1008,7 @@ impl<'a> Renderer<'a> {
                 host: self.host,
                 outline_points: self.outline_points,
                 in_drawing: self.in_drawing,
+                copy: false,
             };
             if let Some(target) = r.ids.get(id) {
                 r.instance(target, st, size, depth);

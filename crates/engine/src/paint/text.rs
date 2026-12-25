@@ -117,7 +117,9 @@ impl Painter<'_> {
             && let Some(list) = self.highlights.remove(&n)
         {
             for (r, c) in list {
-                if let Some(r) = self.v.layout.in_item_space(i, r) {
+                // Vienen del viewport; lo de un `<foreignObject>` se pinta en sus coordenadas.
+                let own = self.island.as_ref().map_or(Some(r), |fo| self.v.layout.in_island_space(fo.0, r));
+                if let Some(r) = own.and_then(|r| self.v.layout.in_item_space(i, r)) {
                     let q = self.snap(r);
                     self.rec.rect(q, c);
                 }

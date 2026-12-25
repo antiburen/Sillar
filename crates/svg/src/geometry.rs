@@ -73,6 +73,7 @@ fn chain<'a>(
         host: Transform::IDENTITY,
         outline_points: 0,
         in_drawing: false,
+        copy: false,
     };
     let mut st = State::new(color);
     let mut out = Vec::with_capacity(nodes.len());
@@ -128,6 +129,8 @@ pub fn geometry(
     }
     let bbox = match r.doc.element(node).map(|e| e.name.as_str()).as_deref() {
         Some("image") => r.own_box(node, &st),
+        // La caja que declara, tenga lo que tenga dentro.
+        Some("foreignObject") => Some(r.foreign_rect(node, st.font_size)),
         // Lo que muestra, que es lo que el apunta.
         Some("use") => r.object_box(node, &st, 0),
         _ => {
@@ -305,6 +308,14 @@ pub(super) fn collect(r: &mut Renderer, n: NodeId, st: &State, t: Transform, dep
                     *out = bounds(corners.into_iter().map(|(x, y)| tc.apply(Point::new(x, y))), *out);
                 }
             }
+            // Uno vacio no ensancha la caja de quien lo contiene.
+            "foreignObject" => {
+                let b = r.foreign_rect(c, st.font_size);
+                if b.w > 0.0 && b.h > 0.0 {
+                    let corners = [(b.x, b.y), (b.x + b.w, b.y), (b.x, b.y + b.h), (b.x + b.w, b.y + b.h)];
+                    *out = bounds(corners.into_iter().map(|(x, y)| tc.apply(Point::new(x, y))), *out);
+                }
+            }
             _ => {
                 if let Some(p) = r.shape(c, &st) {
                     let lines = flatten(&p);
@@ -355,11 +366,7 @@ impl Renderer<'_> {
                 let half = if outline { st.width / 2.0 } else { 0.0 };
                 Some(Rect::new(b.x - half, b.y - half, b.w + 2.0 * half, b.h + 2.0 * half))
             }
-            "foreignObject" => {
-                let (x, y) = (self.len(n, "x", self.view.0, st.font_size), self.len(n, "y", self.view.1, st.font_size));
-                let (w, h) = (self.len(n, "width", self.view.0, st.font_size), self.len(n, "height", self.view.1, st.font_size));
-                Some(Rect::new(x, y, w, h))
-            }
+            "foreignObject" => Some(self.foreign_rect(n, st.font_size)),
             "image" => self.own_box(n, st),
             _ => {
                 let path = self.shape(n, st)?;

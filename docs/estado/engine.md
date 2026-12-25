@@ -168,7 +168,12 @@ No soportado o pendiente:
 - `<textPath>`: el trazado de `path` o de un `<path>` citado, con `startOffset` y `side`, como Chrome; `method="stretch"` y
   `spacing` se reflejan pero no cambian nada (tampoco en Chrome). Las letras que caen fuera miden (0, 0) y no entran en la
   caja (Chrome las cuenta en el origen).
-- SVG: `foreignObject` y animaciones. El trazo de las letras y su relleno con gradiente o patron van por contornos, con un
+- `<foreignObject>`: su HTML se maqueta, se pinta entre sus hermanos, recibe el puntero y responde a los guiones. No sale
+  dentro de `<pattern>`, `<mask>`, `<clipPath>` ni `<marker>`, ni repetido por `<use>` o `feImage` (tampoco en Chrome con
+  `<use>`), ni en un SVG usado como imagen (`<img>`, fondo). Dentro no hay vídeo, marcos ni WebGL en capa aparte. Se anidan
+  hasta 4 y hay como mucho 4096 por documento; el resto queda sin pintar. Un SVG con alguno se vuelve a convertir en cada
+  fotograma que se graba.
+- SVG: animaciones. El trazo de las letras y su relleno con gradiente o patron van por contornos, con un
   tope de puntos que comparten con los trazos de las formas: lo que no cabe no se traza, o se rellena con un solo color. Un `<image>` dentro de
   un archivo de símbolos ajeno solo se ve si es una URL `data:`. Los marcadores no dan puntería. Un patrón o degradado heredado con `context-fill` o `context-stroke` usa la caja de cada forma, no la del
   elemento que da el contexto. Un archivo `.svg` abierto directamente se muestra como una imagen: sin DOM ni scripts.

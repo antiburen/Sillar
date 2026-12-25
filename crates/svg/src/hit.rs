@@ -55,6 +55,7 @@ pub fn hit_test(
         host: Transform::IDENTITY,
         outline_points: 0,
         in_drawing: false,
+        copy: false,
     };
     let st = r.state(node, &State::new(color));
     r.hit_viewport(node, &st, w, h, Point::new(x, y), 0)
@@ -106,7 +107,20 @@ impl Renderer<'_> {
         let name = e.name.as_str();
         let drawn = matches!(
             &*name,
-            "g" | "a" | "svg" | "switch" | "use" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "text" | "image"
+            "g" | "a"
+                | "svg"
+                | "switch"
+                | "use"
+                | "path"
+                | "rect"
+                | "circle"
+                | "ellipse"
+                | "line"
+                | "polyline"
+                | "polygon"
+                | "text"
+                | "image"
+                | "foreignObject"
         );
         if !drawn || self.excluded(n) || self.prop(n, "display").is_some_and(|v| v.trim() == "none") {
             return None;
@@ -145,6 +159,12 @@ impl Renderer<'_> {
             }
             "use" => self.hit_reference(n, st, p, depth).then_some(n),
             "text" => self.hit_text(n, st, p).then_some(n),
+            // Lo de dentro lo apunta el integrador; aqui cuenta toda su caja. Lo que repite un
+            // `<use>` no lo lleva.
+            "foreignObject" => {
+                let b = self.foreign_rect(n, st.font_size);
+                (!self.copy && mode(st).is_some() && p.x >= b.x && p.y >= b.y && p.x < b.x + b.w && p.y < b.y + b.h).then_some(n)
+            }
             // Toda su caja, tambien donde la proporcion deja hueco.
             "image" => {
                 let b = self.own_box(n, st)?;
@@ -166,7 +186,10 @@ impl Renderer<'_> {
         // Lo repone quien llama.
         self.host = self.host.pre(&Transform::translate(x, y));
         if let Some(target) = self.href(n) {
-            return self.hit_instance(target, st, size, p, depth).is_some();
+            let outer = std::mem::replace(&mut self.copy, true);
+            let found = self.hit_instance(target, st, size, p, depth).is_some();
+            self.copy = outer;
+            return found;
         }
         let Some((sprite, id)) = self.external(n) else { return false };
         let mut r = Renderer {
@@ -184,6 +207,7 @@ impl Renderer<'_> {
             host: self.host,
             outline_points: 0,
             in_drawing: false,
+            copy: true,
         };
         let found = r.ids.get(id).and_then(|target| r.hit_instance(target, st, size, p, depth));
         self.items = r.items;

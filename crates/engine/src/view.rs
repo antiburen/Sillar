@@ -257,6 +257,11 @@ pub(crate) fn allowed(u: &Url) -> bool {
 }
 
 impl ReplacedContent for Shared {
+    /// El HTML que un `<svg>` lleva dentro.
+    fn islands(&self, doc: &Document, node: NodeId) -> Vec<NodeId> {
+        if doc.element(node).is_some_and(|e| e.namespace == Namespace::Svg) { rsm_svg::foreign_objects(doc, node) } else { Vec::new() }
+    }
+
     fn default_text(&self, what: DefaultText) -> &'static str {
         match what {
             DefaultText::Submit => rsm_strings::SUBMIT_BUTTON.get(),
@@ -1596,6 +1601,7 @@ impl View {
         let was = self.root_scroll(doc);
         let stats = self.layout.update(doc, &self.styles, if first { StyleChange::Unknown } else { change });
         self.boxes_laid_out += stats.laid_out as u64;
+        self.place_foreign(doc);
         // `scroll-snap` pudo mover el documento: el compositor tiene que seguirlo.
         let at = self.root_scroll(doc);
         if at != was
@@ -1606,6 +1612,7 @@ impl View {
         }
         self.containers(doc);
         self.canvas.stale = true;
+        self.place_foreign(doc);
         if !self.scrolled.is_empty() && first {
             for (n, (x, y)) in std::mem::take(&mut self.scrolled) {
                 self.scroll_to(doc, n, x, y);
@@ -1641,6 +1648,13 @@ impl View {
             self.rebuild_fonts(doc);
             self.check_fonts = false;
             self.flush(doc, now);
+        }
+    }
+
+    /// Los `<foreignObject>` van donde diga su `<svg>`, que se sabe despues de colocar este.
+    pub(crate) fn place_foreign(&mut self, doc: &Document) {
+        if self.layout.has_islands() {
+            self.boxes_laid_out += rsm_engine_svg::place_foreign(doc, &self.styles, &self.svg_hidden.1, &self.shared.shaper(), &mut self.layout);
         }
     }
 
@@ -1783,7 +1797,8 @@ impl View {
     pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
         let modal = self.modal_dialog(doc);
         let within = |i: &_, p| crate::paint::clip::within(self, doc, i, p);
-        let hit = self.layout.hit_test_where(x, y, &within, &|n| !doc.is_inert(n, modal)).map(|h| svg::refine(self, doc, h));
+        let accept = |n| !doc.is_inert(n, modal);
+        let hit = self.layout.hit_test_where(x, y, &within, &accept).map(|h| svg::refine(self, doc, h, (x, y), &within, &accept));
         match self.transition_hit(doc, x, y) {
             Some(cover) if hit.as_ref().is_none_or(|h| !h.scrollbar) => Some(cover),
             _ => hit,

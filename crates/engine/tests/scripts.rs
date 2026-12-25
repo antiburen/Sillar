@@ -1610,6 +1610,110 @@ fn svg_lighting_filters() {
     check(&mut t, "sin luz", &[(20, 20, 0), (31, 31, 0)]);
 }
 
+/// El HTML de un `<foreignObject>` se maqueta, se pinta entre sus hermanos, recibe el puntero y
+/// responde a los guiones. La forma es la de los rotulos de mermaid: sin tamano, se mide y despues
+/// se le pone. Los numeros son los de Chrome.
+#[test]
+fn svg_foreign_object_holds_html() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0}.l{display:table-cell;white-space:nowrap;background:lime}</style><body>\
+         <svg id=s width=400 height=300 style='display:block'><g transform='translate(200,50)'><rect x=-60 y=-20 width=120 height=40 fill=red />\
+         <g transform='translate(-40,-12)'><foreignObject id=f width=0 height=0><div id=d class=l><span id=p style='display:inline-block;width:80px;height:20px'></span></div></foreignObject></g></g>\
+         <circle cx=170 cy=45 r=3 fill=blue /></svg>",
+    );
+    let rect = |t: &mut Test, id: &str| t.js(&format!("var r = {id}.getBoundingClientRect(); [r.x, r.y, r.width, r.height].join(' ')"));
+    assert_eq!(rect(&mut t, "f"), "160 38 0 0");
+    let size =
+        t.js("var b = d.getBoundingClientRect(); f.setAttribute('width', b.width); f.setAttribute('height', b.height); b.width + ' ' + (b.height >= 20)");
+    assert_eq!(size, "80 true");
+    assert_eq!(rect(&mut t, "p"), "160 38 80 20");
+    assert_eq!(
+        t.js("var q = f.getBBox(), c = f.getBoundingClientRect(); [q.x, q.y, q.width, q.height >= 20, c.x, c.y, c.width].join(' ')"),
+        "0 0 80 true 160 38 80"
+    );
+    assert_eq!(t.js("[d.offsetWidth, p.offsetWidth, getComputedStyle(f).display].join(' ')"), "80 80 block");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!(pixel(&px, W, 165, 50), (0, 255, 0), "el HTML va encima del rectangulo");
+    assert_eq!(pixel(&px, W, 170, 45), (0, 0, 255), "y debajo de su hermano siguiente");
+    assert_eq!(pixel(&px, W, 250, 50), (255, 0, 0));
+    let at = |t: &mut Test, x: u32, y: u32| t.js(&format!("var e = document.elementFromPoint({x}, {y}); e.id || e.localName"));
+    assert_eq!((at(&mut t, 165, 45), at(&mut t, 170, 45), at(&mut t, 250, 50)), ("p".into(), "circle".into(), "rect".into()));
+    // Recorta a su tamano: fuera no se pinta ni se pulsa.
+    t.js("f.setAttribute('width', 30); f.setAttribute('height', 10); 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 165, 44), pixel(&px, W, 200, 44), pixel(&px, W, 165, 55)), ((0, 255, 0), (255, 0, 0), (255, 0, 0)));
+    assert_eq!((at(&mut t, 165, 44), at(&mut t, 200, 44)), ("p".into(), "rect".into()));
+    // Donde el HTML no llega, el propio `<foreignObject>`.
+    t.js("f.setAttribute('width', 100); f.setAttribute('height', 40); 0");
+    assert_eq!((at(&mut t, 250, 50), at(&mut t, 170, 70)), ("f".into(), "f".into()));
+    // Lo de dentro cambia, la opacidad la pone el SVG una sola vez, y sin el no queda nada.
+    t.js("f.setAttribute('width', 100); f.setAttribute('height', 40); f.setAttribute('opacity', '0.5'); d.style.background = 'blue'; 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!(pixel(&px, W, 230, 50), (127, 0, 128));
+    t.js("f.remove(); 0");
+    assert_eq!(pixel(&raster(&t.paint(), W, H), W, 165, 50), (255, 0, 0));
+}
+
+/// Cambiar lo de dentro de un `<foreignObject>` coloca lo suyo: ni la pagina ni los demas.
+#[test]
+fn svg_foreign_object_changes_lay_out_their_own() {
+    let mut t = Test::scripted();
+    let cards: String = (0..100).map(|i| format!("<div><span>t{i}</span></div>")).collect();
+    let labels: String = (0..100)
+        .map(|i| format!("<foreignObject x={i} width=80 height=20><div style='display:table-cell'><span id=s{i}>a</span></div></foreignObject>"))
+        .collect();
+    t.load(&format!("<!DOCTYPE html><body style='margin:0'><svg width=400 height=100 style='display:block'>{labels}</svg>{cards}"));
+    t.paint();
+    let laid = t.page.boxes_laid_out();
+    assert_eq!(t.js("var before = s7.getBoundingClientRect().width; s7.textContent = 'abcabc'; s7.getBoundingClientRect().width > before"), "true");
+    let spent = t.page.boxes_laid_out() - laid;
+    assert!(spent < 20, "{spent}");
+    let laid = t.page.boxes_laid_out();
+    t.js("s7.style.color = 'red'; s7.offsetWidth");
+    t.paint();
+    assert_eq!(t.page.boxes_laid_out(), laid);
+}
+
+/// Con `viewBox`, giro y porcentajes; lo fijo de dentro es de su `<foreignObject>`; y lo que no se
+/// dibuja donde esta o se repite con `<use>` sale sin ello. Anidar sin fin no cuelga.
+#[test]
+fn svg_foreign_object_transforms_and_limits() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=100 viewBox='0 0 100 50' style='display:block'><g transform='rotate(10)'>\
+         <foreignObject id=f x=10 y=5 width=50% height=20><div id=d style='width:100%;height:100%;background:red;position:relative'>\
+         <div id=x style='position:fixed;left:2px;top:3px;width:4px;height:4px'></div></div></foreignObject></g></svg>",
+    );
+    let rect = |t: &mut Test, id: &str| t.js(&format!("var r = {id}.getBoundingClientRect(); [r.x, r.y, r.width, r.height].map(Math.round).join(' ')"));
+    assert_eq!((rect(&mut t, "f"), rect(&mut t, "d")), ("11 13 105 57".into(), "11 13 105 57".into()));
+    assert_eq!(rect(&mut t, "x"), "19 20 9 9");
+    assert_eq!(t.js("[d.offsetWidth, d.clientHeight].join(' ')"), "50 20");
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=100 style='display:block'><defs><g id=g><foreignObject width=50 height=50><div style='width:50px;height:50px;background:red'></div></foreignObject></g></defs>\
+         <pattern id=q width=1 height=1><foreignObject width=50 height=50><div style='height:50px;background:red'></div></foreignObject></pattern>\
+         <use href='#g' x=100 /><rect width=50 height=50 fill='url(#q)' /></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert!(!(0..200).any(|x| pixel(&px, W, x, 25) == (255, 0, 0)));
+    assert_eq!(t.js("document.elementFromPoint(125, 25).localName"), "svg");
+    // Lo seleccionado dentro se marca donde esta el texto.
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0;font:20px/30px monospace}::selection{background:rgb(0,0,255);color:white}</style><body>\
+         <svg width=200 height=100 style='display:block'><g transform='translate(100,40)'><foreignObject width=80 height=30><div id=d>MMMM</div></foreignObject></g></svg>",
+    );
+    t.js("getSelection().selectAllChildren(d); 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 101, 45), pixel(&px, W, 1, 45)), ((0, 0, 255), (255, 255, 255)));
+    let mut deep = String::from("<div style='height:9px;background:red'></div>");
+    for _ in 0..60 {
+        deep = format!("<svg width=100 height=100><foreignObject width=100 height=100>{deep}</foreignObject></svg>");
+    }
+    t.load(&format!("<!DOCTYPE html><body style='margin:0'>{deep}"));
+    t.paint();
+    assert_eq!(t.js("var e = document.elementFromPoint(5, 5); e.localName"), "foreignObject");
+}
+
 /// El relleno de las letras con gradiente y patron, sobre la caja de todo el texto.
 #[test]
 fn svg_text_is_filled_with_paint_servers() {

@@ -138,6 +138,8 @@ pub(crate) struct Painter<'a> {
     decorations: HashMap<NodeId, Rc<[text::Decoration]>>,
     /// Capas abiertas cuyos pixeles pasan por un filtro.
     filtered: usize,
+    /// El `<foreignObject>` que se esta pintando y su lista, si no es la de la pagina.
+    island: Option<(NodeId, Rc<[PaintItem]>)>,
 }
 
 impl View {
@@ -242,6 +244,7 @@ impl View {
             hidden_fonts: HashMap::new(),
             decorations: HashMap::new(),
             filtered: 0,
+            island: None,
         };
         p.run_document();
         let Painter { rec, canvas: c, missing, .. } = p;
@@ -303,6 +306,7 @@ impl View {
             hidden_fonts: HashMap::new(),
             decorations: HashMap::new(),
             filtered: 0,
+            island: None,
         };
         paint(&mut p);
         let Painter { rec, canvas, .. } = p;
@@ -394,8 +398,9 @@ impl<'a> Painter<'a> {
         // De cada grupo abierto: el elemento con mascara del que es, si pasa por un filtro, y el
         // alfa de su `clip-path` si no basta un trazado.
         let mut masks: Vec<(Option<&PaintItem>, bool, Option<clip::Cover>)> = Vec::new();
+        let island = self.island.clone();
         // Lo que `keep` deja fuera son grupos enteros.
-        for (at, i) in v.layout.paint().iter().enumerate().filter(|i| keep(i.0)) {
+        for (at, i) in island.as_ref().map(|i| &*i.1).unwrap_or_else(|| v.layout.paint()).iter().enumerate().filter(|i| keep(i.0)) {
             let opens = matches!(i.kind, PaintKind::PushTransform(_) | PaintKind::PushClip | PaintKind::PushLayer | PaintKind::PushAnchor(_));
             let closes = matches!(i.kind, PaintKind::PopTransform | PaintKind::PopClip | PaintKind::PopLayer | PaintKind::PopAnchor);
             if skipped > 0 {
@@ -675,7 +680,7 @@ impl<'a> Painter<'a> {
     /// Contorno de las letras que pinta la caja que empieza en la posicion `at` de la lista.
     fn letters(&self, at: usize) -> Path {
         let l = &self.v.layout;
-        let items = l.paint();
+        let items = self.island.as_ref().map(|i| &*i.1).unwrap_or_else(|| l.paint());
         let owner = l.paint_source(&items[at]).map(|n| n.0);
         let mut out = Path::new();
         let mut depth = 0i32;
@@ -751,6 +756,10 @@ impl<'a> Painter<'a> {
         if e.namespace == Namespace::Svg {
             return self.inline_svg(n, i.rect);
         }
+        // Dentro de un `<foreignObject>` no hay video ni otros documentos: van en capas aparte.
+        if self.island.is_some() && ["video", "iframe", "frame", "object", "embed"].iter().any(|t| e.is_html(t)) {
+            return;
+        }
         let kind = shared.forms.borrow().kind(n);
         if let Some(k) = kind.filter(|k| *k != Kind::ImageButton) {
             return controls::paint_content(self, n, k, st, i.rect);
@@ -761,7 +770,7 @@ impl<'a> Painter<'a> {
         if e.is_html("canvas") {
             // La imagen de un lienzo WebGL la pone el anfitrion por debajo, por un hueco (si tiene
             // alfa, sobre el color liso que haya debajo: ver `Recorder::gl_hole`).
-            let layer = shared.gl_layers.borrow().get(&n).copied().filter(|_| self.v.env.gl_overlay);
+            let layer = shared.gl_layers.borrow().get(&n).copied().filter(|_| self.v.env.gl_overlay && self.island.is_none());
             if let Some(l) = layer {
                 let natural = rsm_layout::NaturalSize::fixed(l.width as f32, l.height as f32);
                 let (dest, frame, radii) = self.fit(natural, i, st);
@@ -928,18 +937,45 @@ impl<'a> Painter<'a> {
         (self.snap(rsm_layout::Rect::new(x, y, w, h)), self.snap(i.rect), boxes::content_radii(st, i.rect, self.s))
     }
 
+    /// El HTML de cada `<foreignObject>` del `<svg>` `n`, pintado en sus coordenadas (px CSS):
+    /// `rsm-svg` lo pone en su sitio.
+    fn foreign(&mut self, n: NodeId) -> HashMap<NodeId, Arc<DisplayList>> {
+        let mut out = HashMap::new();
+        if !self.v.layout.has_islands() {
+            return out;
+        }
+        for fo in rsm_svg::foreign_objects(self.doc, n) {
+            let items = self.v.layout.paint_island(fo);
+            if items.is_empty() {
+                continue;
+            }
+            let all = Rect::new(-FAR, -FAR, 2.0 * FAR, 2.0 * FAR);
+            let rec = std::mem::replace(&mut self.rec, Recorder::new(all, all, Color::TRANSPARENT));
+            let (s, island) = (std::mem::replace(&mut self.s, 1.0), self.island.replace((fo, items.into())));
+            // Como sin visitar: la lista puede acabar pasando por un filtro del `<svg>`.
+            self.filtered += 1;
+            self.run_items(&|_| true);
+            self.filtered -= 1;
+            (self.s, self.island) = (s, island);
+            out.insert(fo, std::mem::replace(&mut self.rec, rec).finish().list);
+        }
+        out
+    }
+
     fn inline_svg(&mut self, n: NodeId, r: rsm_layout::Rect) {
         let key = (self.v.style_gen, self.doc.version());
         let size = (r.w.to_bits(), r.h.to_bits());
         let dest = self.scaled(r);
-        let cached = self.canvas.vectors.get(&n).filter(|c| (c.0, c.1) == key && c.2 == size).map(|c| c.3.clone());
+        // Con HTML dentro se convierte en cada fotograma: puede cambiar sin que cambie el documento.
+        let foreign = self.foreign(n);
+        let cached = self.canvas.vectors.get(&n).filter(|c| foreign.is_empty() && (c.0, c.1) == key && c.2 == size).map(|c| c.3.clone());
         let list = cached.unwrap_or_else(|| {
             let shaper = self.v.shared.shaper();
-            let mut pics = svg::Pictures { zoom: self.s, ..Default::default() };
+            let mut pics = svg::Pictures { zoom: self.s, foreign, ..Default::default() };
             let l = Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w, r.h), Some(&*self.v.shared), &mut pics));
             // Con imagenes puede cambiar sin que cambie el documento (otro fotograma, pixeles que
             // llegan): se convierte en cada fotograma, que ademas dice que siguen a la vista.
-            let key = if pics.used { (u64::MAX, u64::MAX) } else { key };
+            let key = if pics.used || !pics.foreign.is_empty() { (u64::MAX, u64::MAX) } else { key };
             let old = self.canvas.vectors.insert(n, (key.0, key.1, size, l.clone()));
             // Si sale igual, se conserva la anterior para no repintarla.
             let same =

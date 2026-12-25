@@ -9,6 +9,7 @@
 //! estan, y un cambio dentro solo rehace lo suyo.
 
 use crate::Layout;
+use crate::Rect;
 use crate::fragment::{Frag, Link};
 use crate::geom::Affine;
 use crate::paint::PaintItem;
@@ -27,6 +28,11 @@ pub struct Island {
 }
 
 impl Layout {
+    /// Hay alguna raiz aparte.
+    pub fn has_islands(&self) -> bool {
+        !self.tree.islands.is_empty()
+    }
+
     /// Las raices aparte que tienen caja: su nodo, el de quien la aloja y el ancho y alto de la
     /// caja de contenido de este, a los que hay que responder con [`Layout::set_island`].
     pub fn islands(&self) -> Vec<(NodeId, NodeId, (f32, f32))> {
@@ -77,6 +83,13 @@ impl Layout {
         let (px, py) = self.to_viewport(self.geo(), i).inverse()?.apply(x, y);
         let list = self.build_paint_from(i);
         self.hit_in(&list, (px, py), within, accept)
+    }
+
+    /// Un rectangulo del viewport en las coordenadas de la raiz de `node`. `None` si esta girada o
+    /// sesgada, que no hay rectangulo que valga.
+    pub fn in_island_space(&self, node: NodeId, r: Rect) -> Option<Rect> {
+        let m = self.to_viewport(self.geo(), self.island_frag(node)?);
+        (m.b == 0.0 && m.c == 0.0).then(|| m.inverse()).flatten().map(|m| m.bounds(r))
     }
 
     /// La transformacion que el anfitrion pone a la raiz aparte de la caja `b`.

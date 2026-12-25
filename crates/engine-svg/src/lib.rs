@@ -7,11 +7,38 @@
 use rsm_css::{ComputedStyle, StyleEngine};
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::{Point, Transform};
-use rsm_layout::{Hit, Layout, Part, Rect};
-use rsm_svg::{Hidden, Resources};
+use rsm_layout::{Affine, Hit, Island, Layout, Part, Rect, StyleChange};
+use rsm_svg::{ForeignPlace, Hidden, Resources};
 use rsm_text::TextShaper;
 use rsm_webapi_host::host as w;
+use std::collections::HashMap;
 use std::rc::Rc;
+
+/// Pone cada `<foreignObject>` donde dice su `<svg>` y vuelve a colocar mientras cambie alguno
+/// (los anidados se conocen al colocar el de fuera). Devuelve las cajas colocadas.
+pub fn place_foreign(doc: &Document, styles: &StyleEngine, hidden: &Hidden, shaper: &TextShaper, layout: &mut Layout) -> u64 {
+    let mut laid_out = 0;
+    for _ in 0..=rsm_layout::limits::MAX_ISLAND_DEPTH {
+        let found = layout.islands();
+        // Cada `<svg>` se recorre una vez, tenga los que tenga.
+        let mut places: HashMap<NodeId, HashMap<NodeId, ForeignPlace>> = HashMap::new();
+        let mut changed = false;
+        for (node, host, size) in found {
+            let of = places
+                .entry(host)
+                .or_insert_with(|| rsm_svg::foreign_places(doc, Some((styles, hidden)), shaper, host, size).into_iter().map(|p| (p.node, p)).collect());
+            if let Some(p) = of.get(&node) {
+                let Transform { a, b, c, d, e, f } = p.matrix;
+                changed |= layout.set_island(node, Island { width: p.width, height: p.height, matrix: Affine { a, b, c, d, e, f } });
+            }
+        }
+        if !changed {
+            break;
+        }
+        laid_out += layout.update(doc, styles, StyleChange::None).laid_out as u64;
+    }
+    laid_out
+}
 
 /// La pagina ya colocada.
 pub struct Page<'a> {

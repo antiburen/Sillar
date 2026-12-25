@@ -14,7 +14,7 @@ use crate::{Hidden, MAX_DEPTH, Renderer, State, fit, length, view_box};
 use rsm_css::StyleEngine;
 use rsm_css::values::Display;
 use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::{Color, DisplayList, Item, Transform};
+use rsm_gfx::{Color, DisplayList, Item, Rect, Transform};
 use rsm_text::TextShaper;
 
 /// Los `<foreignObject>` que dibuja el `<svg>` `svg`, en orden de documento. No baja dentro de
@@ -96,9 +96,8 @@ impl Renderer<'_> {
                 }
             }
             "foreignObject" => {
-                let (x, y) = (self.len(n, "x", self.view.0, st.font_size), self.len(n, "y", self.view.1, st.font_size));
-                let (w, h) = (self.len(n, "width", self.view.0, st.font_size), self.len(n, "height", self.view.1, st.font_size));
-                out.push(ForeignPlace { node: n, width: w.max(0.0), height: h.max(0.0), matrix: t.pre(&Transform::translate(x, y)) });
+                let r = self.foreign_rect(n, st.font_size);
+                out.push(ForeignPlace { node: n, width: r.w.max(0.0), height: r.h.max(0.0), matrix: t.pre(&Transform::translate(r.x, r.y)) });
             }
             _ => {
                 let (old, mut t) = (self.view, t);
@@ -118,6 +117,12 @@ impl Renderer<'_> {
                 self.view = old;
             }
         }
+    }
+
+    /// La caja que declara el `<foreignObject>` `n`, en las coordenadas en que esta.
+    pub(super) fn foreign_rect(&self, n: NodeId, em: f32) -> Rect {
+        let at = |name: &str, base: f32| self.len(n, name, base, em);
+        Rect::new(at("x", self.view.0), at("y", self.view.1), at("width", self.view.0), at("height", self.view.1))
     }
 
     /// Inserta en lo que se dibuja la lista que el integrador pinto de un `<foreignObject>`.

@@ -103,6 +103,7 @@ impl View {
             self.layout.update(doc, &self.styles, StyleChange::Unknown);
         }
         drop(st);
+        self.place_foreign(doc);
         if stop() {
             return Err(PrintError::Cancelled);
         }
