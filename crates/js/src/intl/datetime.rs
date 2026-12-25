@@ -1218,7 +1218,7 @@ pub(crate) fn local_zone_label(rt: &mut Runtime, t: f64) -> String {
 
 /// `Date.prototype.toLocaleString` (2), `toLocaleDateString` (0) y `toLocaleTimeString` (1).
 pub(crate) fn to_locale_string(rt: &mut Runtime, t: f64, locales: Value, options: Value, what: u8) -> Res<Value> {
-    let f = create(rt, locales, options, what, what)?;
+    let f = rt.intl_cached(what, locales, options, |rt, l, o| create(rt, l, o, what, what))?;
     let s = join(&f.parts(rt, t));
     Ok(rt.str(&s))
 }

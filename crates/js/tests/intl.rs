@@ -253,3 +253,62 @@ fn date_to_string_names_local_zone() {
     assert_eq!(ev(&mut rt, "new Date(0).toTimeString()"), "05:45:00 GMT+0545 (GMT+05:45)");
     assert_eq!(ev(&mut rt, "new Date(NaN).toString()"), "Invalid Date");
 }
+
+/// `localeCompare` y los `toLocale*` guardan el formateador: lo que la pagina puede ver, igual.
+#[test]
+fn cached_formatters_follow_the_page_and_the_host() {
+    let mut rt = Runtime::new(Limits::default());
+    rt.set_default_locale("es-ES");
+    for (src, want) in [
+        // La segunda vez es la guardada; otras opciones u otro idioma, otro formateador.
+        (
+            "const n = 12345.5; [n.toLocaleString(), n.toLocaleString(), n.toLocaleString('en'), n.toLocaleString()].join(';')",
+            "12.345,5;12.345,5;12,345.5;12.345,5",
+        ),
+        (
+            "const o = { minimumFractionDigits: 2 }; const a = n.toLocaleString('es', o); o.minimumFractionDigits = 3; [a, n.toLocaleString('es', o), n.toLocaleString('es')].join(';')",
+            "12.345,50;12.345,500;12.345,5",
+        ),
+        // Los getters se leen en cada llamada.
+        ("let reads = 0; const g = { get style() { reads++; return 'percent' } }; n.toLocaleString('es', g); n.toLocaleString('es', g); reads", "2"),
+        ("const p = new Proxy({}, { get(t, k) { reads++ } }); n.toLocaleString('es', p); const r = reads; n.toLocaleString('es', p); reads > r", "true"),
+        // Heredadas, y no enumerables: tambien cuentan.
+        ("const h = Object.create({ style: 'percent' }); [(0.5).toLocaleString('es', {}), (0.5).toLocaleString('es', h)].join(';')", "0,5;50\u{a0}%"),
+        ("const i = Object.defineProperty({}, 'style', { value: 'percent' }); (0.5).toLocaleString('es', i)", "50\u{a0}%"),
+        (
+            "Object.prototype.style = 'percent'; const q = (0.5).toLocaleString('es', {}); delete Object.prototype.style; q + (0.5).toLocaleString('es', {})",
+            "50\u{a0}%0,5",
+        ),
+        // Un error no se guarda.
+        ("[1, 2].map(() => { try { n.toLocaleString('es', { style: 'x' }) } catch (e) { return e.name } }).join()", "RangeError,RangeError"),
+        ("new Date(0).toLocaleDateString() + new Date(0).toLocaleTimeString() + new Date(0).toLocaleDateString()", "1/1/19700:00:001/1/1970"),
+        ("123456789n.toLocaleString() + ['b', 'a', 'ñ', 'n', 'o'].sort((a, b) => a.localeCompare(b)).join('')", "123.456.789abnño"),
+    ] {
+        assert_eq!(ev(&mut rt, src), want, "{src}");
+    }
+    // El anfitrion cambia la zona o el idioma: se rehace.
+    rt.set_timezone_offset(60);
+    assert_eq!(ev(&mut rt, "new Date(0).toLocaleTimeString()"), "1:00:00");
+    rt.set_default_locale("en-US");
+    assert_eq!(ev(&mut rt, "new Date(0).toLocaleTimeString() + ';' + n.toLocaleString()"), "1:00:00 AM;12,345.5");
+}
+
+/// El atajo de la colacion (la primera diferencia primaria) da lo mismo que el camino completo,
+/// que es el que toma un texto que empieza por una letra de fuera del latin.
+#[test]
+fn collation_shortcut_matches_the_full_comparison() {
+    let mut rt = Runtime::new(Limits::default());
+    let src = "let s = 9; const rnd = n => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) % n;
+        const letters = 'aAbBcnNñÑzáÁàéÉüçøØßæđłŁ -_.,:$&\\u0001\\u00A0\\u00AD012349½ǅǈɐ';
+        const word = () => Array.from({ length: rnd(5) }, () => letters[rnd(letters.length)]).join('');
+        const bad = [];
+        for (const loc of ['es', 'en']) for (const o of [{}, { sensitivity: 'base' }, { sensitivity: 'accent' }, { sensitivity: 'case' }, { numeric: true }, { caseFirst: 'upper' }, { ignorePunctuation: true }]) {
+            const c = new Intl.Collator(loc, o);
+            for (let i = 0; i < 1500; i++) {
+                const a = word(), b = rnd(3) ? word() : a.slice(0, rnd(a.length + 1)) + word();
+                if (c.compare(a, b) !== c.compare('α' + a, 'α' + b)) bad.push([loc, JSON.stringify(o), a, b]);
+            }
+        }
+        bad.slice(0, 5).join(';') + bad.length";
+    assert_eq!(ev(&mut rt, src), "0");
+}

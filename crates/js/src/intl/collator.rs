@@ -5,6 +5,7 @@
 
 use super::data;
 use super::*;
+use crate::strings::View;
 use std::cmp::Ordering;
 
 pub(crate) struct Collator {
@@ -137,8 +138,29 @@ impl Collator {
         out
     }
 
+    /// La primera diferencia de peso primario, que en textos latinos sin combinantes sueltos ya es
+    /// la respuesta: se encuentra sin convertir ni recorrer los textos enteros. `None`: iguales en
+    /// ese nivel, o hay algo que solo sabe mirar [`Self::elements`].
+    fn first_primary(&self, t: &Table, a: View, b: View) -> Option<Ordering> {
+        if self.ignore_punctuation {
+            return None;
+        }
+        let walk = |s| Primaries { s, at: 0, ces: Vec::with_capacity(4), next: 0 };
+        let (mut a, mut b) = (walk(a), walk(b));
+        loop {
+            match (a.next(self, t)?, b.next(self, t)?) {
+                (None, None) => return None,
+                (x, y) if x != y => return Some(x.cmp(&y)),
+                _ => {}
+            }
+        }
+    }
+
     pub fn compare(&self, a: &Str, b: &Str) -> Ordering {
         let t = table();
+        if let Some(o) = self.first_primary(&t, a.view(), b.view()) {
+            return o;
+        }
         let (x, y) = (self.elements(&t, a), self.elements(&t, b));
         let level = |f: &dyn Fn(&Ce) -> u32| x.iter().map(f).filter(|v| *v != 0).cmp(y.iter().map(f).filter(|v| *v != 0));
         let o = level(&|c| c.0);
@@ -166,6 +188,54 @@ impl Collator {
             return o;
         }
         level(&|c| c.2 as u32)
+    }
+}
+
+/// Los pesos primarios de un texto, de uno en uno.
+struct Primaries<'a> {
+    s: View<'a>,
+    at: usize,
+    ces: Vec<Ce>,
+    next: usize,
+}
+
+impl Primaries<'_> {
+    /// El siguiente que no es cero (`Some(None)` al acabar). `None` ante un caracter que hay que
+    /// mirar con sus vecinos.
+    fn next(&mut self, c: &Collator, t: &Table) -> Option<Option<u32>> {
+        loop {
+            if let Some(ce) = self.ces.get(self.next) {
+                self.next += 1;
+                if ce.0 != 0 {
+                    return Some(Some(ce.0));
+                }
+                continue;
+            }
+            let Some(u) = self.s.at(self.at).map(u32::from) else { return Some(None) };
+            // A partir de U+0250 puede haber combinantes, que se reordenan.
+            if u >= 0x250 || (c.numeric && u.is_ascii_digit_cp()) {
+                return None;
+            }
+            self.at += 1;
+            self.ces.clear();
+            self.next = 0;
+            if u < 0xC0 {
+                t.push(u, &mut self.ces);
+                continue;
+            }
+            let d = crate::unicode::normalize(std::iter::once(u), false, false);
+            if c.enye && matches!(d[..], [0x6E | 0x4E, 0x303]) {
+                t.push(d[0], &mut self.ces);
+                self.ces.truncate(1);
+                if let Some(first) = self.ces.first_mut() {
+                    first.0 += 1;
+                }
+            } else {
+                for c in d {
+                    t.push(c, &mut self.ces);
+                }
+            }
+        }
     }
 }
 
@@ -250,20 +320,7 @@ fn resolved_options(rt: &mut Runtime, a: Args) -> Res<Value> {
 
 /// `String.prototype.localeCompare`.
 pub(crate) fn locale_compare(rt: &mut Runtime, s: &Str, that: &Str, locales: Value, options: Value) -> Res<Ordering> {
-    let c = if locales.is_undefined() && options.is_undefined() {
-        let (locale, tag) = rt.default_locale();
-        Collator {
-            locale,
-            usage: "sort",
-            sensitivity: "variant",
-            ignore_punctuation: false,
-            numeric: false,
-            case_first: "false",
-            enye: data::locale(tag).get_str("col.t") == Some("n"),
-        }
-    } else {
-        create(rt, locales, options)?
-    };
+    let c = rt.intl_cached(4, locales, options, create)?;
     rt.work((s.len() + that.len()) * 4)?;
     Ok(c.compare(s, that))
 }

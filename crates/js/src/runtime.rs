@@ -595,6 +595,8 @@ pub struct Runtime {
     pub(crate) tz_labels: Vec<(i32, String)>,
     /// Idioma por defecto de `Intl`, tal como lo dio el anfitrion.
     pub(crate) default_locale: String,
+    /// Formateadores ya creados para `localeCompare` y los `toLocale*`.
+    pub(crate) intl_cache: crate::intl::Cache,
     pub(crate) modules: crate::modules::Modules,
     /// Realms por identificador; el activo es `heap.realm`.
     pub(crate) realms: Vec<RealmSlot>,
@@ -738,6 +740,7 @@ impl Runtime {
             temporal_zone: None,
             tz_labels: Vec::new(),
             default_locale: String::new(),
+            intl_cache: Vec::new(),
             modules: Default::default(),
             realms: vec![RealmSlot::Active],
             detached: Vec::new(),

@@ -1279,7 +1279,7 @@ fn resolved_options(rt: &mut Runtime, a: Args) -> Res<Value> {
 
 /// `Number.prototype.toLocaleString` y `BigInt.prototype.toLocaleString`.
 pub(crate) fn to_locale_string(rt: &mut Runtime, x: Value, locales: Value, options: Value) -> Res<Value> {
-    let nf = create(rt, locales, options)?;
+    let nf = rt.intl_cached(3, locales, options, create)?;
     let d = to_dec(rt, x)?;
     rt.work(d.digits.len() + 16)?;
     Ok(rt.str(&nf.format(&d)))

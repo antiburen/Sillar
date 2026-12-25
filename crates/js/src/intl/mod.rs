@@ -23,6 +23,26 @@ pub(crate) mod zones;
 use data::Node;
 use locale::Tag;
 
+/// Los formateadores guardados y su clave ([`Runtime::intl_cached`]).
+pub(crate) type Cache = Vec<(String, Rc<dyn std::any::Any>)>;
+/// Cuantos se guardan como mucho.
+const CACHE: usize = 8;
+/// Las claves propias de un `Object.prototype` intacto: ninguna es una opcion de `Intl`.
+const OBJECT_PROTO: [&str; 12] = [
+    "constructor",
+    "__defineGetter__",
+    "__defineSetter__",
+    "hasOwnProperty",
+    "__lookupGetter__",
+    "__lookupSetter__",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toString",
+    "valueOf",
+    "__proto__",
+    "toLocaleString",
+];
+
 /// Estado interno de un objeto de `Intl`.
 pub(crate) struct IntlData {
     /// Valor del heap asociado: la funcion `format` o `compare` ya enlazada, o la cadena
@@ -129,6 +149,77 @@ impl Runtime {
         self.heap.charge(256);
         self.new_obj_proto(proto, Kind::Intl(Box::new(IntlData { held: Value::UNDEFINED, state })))
     }
+    /// El formateador de `localeCompare` o de un `toLocale*`: el guardado si ya se creo uno igual,
+    /// o el de `make`. `kind` distingue quien pregunta.
+    pub(crate) fn intl_cached<T: 'static>(
+        &mut self,
+        kind: u8,
+        locales: Value,
+        options: Value,
+        make: impl FnOnce(&mut Runtime, Value, Value) -> Res<T>,
+    ) -> Res<Rc<T>> {
+        let key = self.intl_key(kind, locales, options);
+        if let Some(k) = &key
+            && let Some(found) = self.intl_cache.iter().find(|e| e.0 == *k).and_then(|e| e.1.clone().downcast::<T>().ok())
+        {
+            return Ok(found);
+        }
+        let made = Rc::new(make(self, locales, options)?);
+        if let Some(k) = key {
+            if self.intl_cache.len() >= CACHE {
+                self.intl_cache.remove(0);
+            }
+            self.intl_cache.push((k, made.clone()));
+        }
+        Ok(made)
+    }
+    /// La clave con la que guardar un formateador. Solo la hay si leer `locales` y `options` no
+    /// puede ejecutar nada de la pagina: una cadena, y un objeto corriente con datos primitivos
+    /// cuyo prototipo es un `Object.prototype` sin nada anadido (o ninguno).
+    fn intl_key(&mut self, kind: u8, locales: Value, options: Value) -> Option<String> {
+        fn add(key: &mut String, text: &str) {
+            key.push_str(&format!("{}:{text}", text.len()));
+        }
+        let mut key = String::from(char::from(kind));
+        if let Some(s) = locales.as_str() {
+            add(&mut key, &self.s(s).view().to_utf8());
+        } else if !locales.is_undefined() {
+            return None;
+        }
+        if options.is_undefined() {
+            return Some(key);
+        }
+        let o = options.as_obj()?;
+        let (base, object) = (self.proto(P::Object), self.heap.obj(o));
+        let proto = object.proto.as_obj();
+        if !matches!(object.kind, Kind::Plain) || proto.is_some_and(|p| p != base) {
+            return None;
+        }
+        if proto.is_some() {
+            for k in self.ordinary_keys(base, true, false, false) {
+                let PropKey::Str(s) = k else { continue };
+                let name = self.s(s);
+                if !OBJECT_PROTO.iter().any(|n| name.eq_ascii(n)) {
+                    return None;
+                }
+            }
+        }
+        for k in self.ordinary_keys(o, true, false, false) {
+            let PropKey::Str(s) = k else { continue };
+            let value = match self.own_data(o, k)?.v() {
+                V::Str(v) => format!("s{}", self.s(v).view().to_utf8()),
+                V::Num(n) => format!("n{n}"),
+                V::Bool(b) => format!("b{b}"),
+                V::Undef => "u".into(),
+                V::Null => "z".into(),
+                _ => return None,
+            };
+            add(&mut key, &self.s(s).view().to_utf8());
+            add(&mut key, &value);
+        }
+        Some(key)
+    }
+
     /// Constructor colgado del objeto `Intl`.
     pub(crate) fn intl_ctor(&mut self, intl: ObjId, name: &str, len: u32, f: NativeFn, proto: ObjId) -> ObjId {
         let c = self.native_fn(name, len, f);
