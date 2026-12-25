@@ -107,6 +107,26 @@ fn request_built_on_another() {
     assert_eq!(js(&mut w, "res"), "hola");
 }
 
+/// `referrerPolicy` es una enumeracion: otro valor es `TypeError`, y `fetch` no pide nada.
+#[test]
+fn an_unknown_referrer_policy_is_a_type_error() {
+    let (mut w, sh) = window();
+    check(
+        &mut w,
+        r#"
+        const validas = ['', 'no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin',
+            'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url'];
+        for (const p of validas) eq(new Request('/a', { referrerPolicy: p }).referrerPolicy, p);
+        for (const p of ['never', 'always', 'Origin']) throws(() => new Request('/a', { referrerPolicy: p }), 'TypeError');
+        window.res = '';
+        fetch('/a', { referrerPolicy: 'never' }).catch(e => window.res = e.name);
+        "#,
+    );
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "res"), "TypeError");
+    assert!(sh.fetches.borrow().is_empty());
+}
+
 #[test]
 fn xhr() {
     let (mut w, sh) = window();

@@ -74,12 +74,18 @@ fn tells(what: &str) -> String {
     format!("<script>parent !== window && parent.postMessage('{what}', '*')</script>")
 }
 
+/// Como `tells`, con el documento ya cargado: navegar antes el marco lo sustituiria sin entrada.
+fn tells_loaded(what: &str) -> String {
+    format!("<script>onload = () => setTimeout(() => parent.postMessage('{what}', '*'))</script>")
+}
+
 /// Todo lo de `/p/` pide `Basic` (realm "casa", `u:clave`). El titulo dice si se entro, y la
 /// consulta.
 fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String) {
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
     if route.starts_with("/p/") && auth != FIRST {
-        let body = format!("<!doctype html><title>sin-clave-{query}</title>no{}", tells(&format!("sin-clave-{query}")));
+        let says = if query == "vuelta" { tells_loaded } else { tells };
+        let body = format!("<!doctype html><title>sin-clave-{query}</title>no{}", says(&format!("sin-clave-{query}")));
         let session = if route == "/p/galleta" { "\r\nSet-Cookie: paso=1" } else { "" };
         return (format!("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"casa\"{session}"), body);
     }
@@ -125,6 +131,15 @@ fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String
              add('/p/dir/pagina?aislado', 'allow-scripts');\
              add('/p/dir/pagina?propio');</script>"
         ),
+        // Un marco que otro sitio manda a una pagina protegida, y una hoja donde llevarlo despues.
+        "/historia" => format!(
+            "<!doctype html><title>cargando</title><script>\
+             let n = 0; onmessage = e => document.title = 'historia-' + ++n + '-' + e.data;\
+             const f = document.createElement('iframe'); f.src = 'http://127.0.0.2:{port}/manda';\
+             document.documentElement.append(f);</script>"
+        ),
+        "/manda" => format!("<!doctype html><script>location.href = 'http://127.0.0.1:{port}/p/dir/pagina?vuelta'</script>"),
+        "/hoja" => format!("<!doctype html><title>hoja</title>{}", tells_loaded("hoja")),
         "/xhr" => "<!doctype html><title>cargando</title><script>\
             const go = (p, u, w) => new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', p, true, u, w);\
               x.onload = () => r(x.status + (x.responseURL.includes('@') ? 'x' : '')); x.send(); });\
@@ -476,6 +491,29 @@ fn only_a_frame_of_the_top_origin_asks() {
         let asked: Vec<String> = s.asked("/p/dir/pagina").into_iter().filter(|l| l.contains(query)).collect();
         assert!(asked.len() == 1 && asked[0].starts_with(mark) && asked[0].ends_with(" -"), "{asked:?}\n{log}");
     }
+}
+
+/// Al volver atras en un marco cuenta quien lo pidio la primera vez, no quien recorre el historial:
+/// lo que mando pedir otro sitio sigue sin preguntar.
+#[test]
+fn a_frame_that_goes_back_asks_as_who_requested_it_first() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/historia"),
+        title("historia-1-sin-clave-vuelta"),
+        "js document.querySelector('iframe').src = '/hoja'\n".into(),
+        title("historia-2-hoja"),
+        "js history.back()\n".into(),
+        title("historia-3-sin-clave-vuelta"),
+        "informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("historia", &script);
+    assert_eq!(said, [""], "{log}");
+    assert_eq!(s.asked("/p/dir/pagina"), ["A /p/dir/pagina?vuelta -"; 2], "{log}");
 }
 
 /// El usuario y la contrasena de `XMLHttpRequest.open` se usan sin preguntar, y no salen en la

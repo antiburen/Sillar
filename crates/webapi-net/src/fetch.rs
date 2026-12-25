@@ -374,6 +374,19 @@ const INIT_MEMBERS: [&str; 15] = [
     "window",
 ];
 
+/// Los valores de `referrerPolicy`; vacio es la del documento.
+const REFERRER_POLICIES: [&str; 9] = [
+    "",
+    "no-referrer",
+    "no-referrer-when-downgrade",
+    "origin",
+    "origin-when-cross-origin",
+    "same-origin",
+    "strict-origin",
+    "strict-origin-when-cross-origin",
+    "unsafe-url",
+];
+
 /// El `referrer` de un `init`: ninguno (vacio), la URL si es del origen de quien pide, y si no
 /// (o `about:client`), el de quien pide.
 fn init_referrer(cx: &Cx, rt: &mut Runtime, given: &str) -> Res<String> {
@@ -476,11 +489,13 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
                     1 => matches!(v.as_str(), "omit" | "same-origin" | "include"),
                     2 => matches!(v.as_str(), "default" | "no-store" | "reload" | "no-cache" | "force-cache" | "only-if-cached"),
                     3 => matches!(v.as_str(), "follow" | "error" | "manual"),
+                    4 => REFERRER_POLICIES.contains(&v.as_str()),
                     _ => true,
                 };
                 if !ok {
+                    let kind = if field == 4 { "ReferrerPolicy".to_string() } else { format!("Request{k}") };
                     return Err(
-                        cx.type_error(rt, &format!("Failed to construct 'Request': The provided value '{v}' is not a valid enum value of type Request{k}."))
+                        cx.type_error(rt, &format!("Failed to construct 'Request': The provided value '{v}' is not a valid enum value of type {kind}."))
                     );
                 }
                 match field {
