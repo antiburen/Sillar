@@ -267,16 +267,14 @@ fn un_marco_en_blanco_comparte_canales_y_locks_con_la_pagina() {
     let (mut w, sh) = window();
     fn until(hub: &mut coord_hub::CoordHub, w: &mut Window, sh: &Shared, want: &str) {
         let end = Instant::now() + Duration::from_secs(180);
-        loop {
+        let mut log = String::new();
+        while log != want {
+            assert!(Instant::now() < end, "quiero {want}; hay {log}; consola: {:?}", sh.console.borrow());
+            std::thread::sleep(Duration::from_millis(1));
             let ops = take(sh);
             hub.serve(w, ops);
             w.run_tasks(100);
-            let log = js(w, "log.sort().join('|')");
-            if log == want {
-                return;
-            }
-            assert!(Instant::now() < end, "quiero {want}; hay {log}; consola: {:?}", sh.console.borrow());
-            std::thread::sleep(Duration::from_millis(1));
+            log = js(w, "log.sort().join('|')");
         }
     }
     let mut hub = coord_hub::CoordHub::default();
