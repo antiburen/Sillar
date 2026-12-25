@@ -1,9 +1,19 @@
 use super::*;
 use crate::app::tab::Transition;
 use crate::history::MAX_ENTRIES;
-use rsm_host::FrameLeft;
 
-const FRAME: FrameDoc = FrameDoc { page: 7, doc: 70 };
+const FRAME: FrameId = 7;
+
+/// Lo que mostraba un marco antes de un cambio dentro de su documento.
+fn shown(name: &str, url: &str) -> FrameShown {
+    FrameShown { url: url.into(), key: name.into(), id: name.into(), ..Default::default() }
+}
+
+/// Un cambio dentro del documento de `left`.
+fn within(left: FrameShown, url: &str, key: &str, id: &str, replace: bool) -> FrameChange {
+    let new = FrameShown { url: url.into(), key: key.into(), id: id.into(), ..left.clone() };
+    FrameChange { left, new, replace, restored: false, state: Vec::new(), history_state: Vec::new() }
+}
 
 fn entry(url: &str, doc: u64) -> Entry {
     Entry { url: Url::parse(url).unwrap(), title: String::new(), favicon: None, post: false, doc: Some((1, doc)), state: Default::default() }
@@ -24,11 +34,10 @@ fn push(t: &mut Tab, n: u32) -> bool {
     change(t, FRAME, n, false)
 }
 
-fn change(t: &mut Tab, frame: FrameDoc, n: u32, replace: bool) -> bool {
-    let left = FrameLeft { key: "primera".into(), id: "primera".into(), url: "https://m.test/".into() };
-    let url = format!("https://m.test/#{n}");
-    let (key, id) = (format!("k{n}"), format!("i{n}"));
-    t.frame_changed(frame, FrameChange { url, replace, key, id, state: Vec::new(), history_state: vec![n as u8], left }).is_some()
+fn change(t: &mut Tab, frame: FrameId, n: u32, replace: bool) -> bool {
+    let left = shown("primera", "https://m.test/");
+    let change = within(left, &format!("https://m.test/#{n}"), &format!("k{n}"), &format!("i{n}"), replace);
+    t.frame_changed(frame, FrameChange { history_state: vec![n as u8], ..change }).is_some()
 }
 
 /// Los fragmentos de las entradas que ve el marco estando en la actual, y en cual esta.
@@ -62,7 +71,10 @@ fn what_a_frame_adds_counts_in_the_tab_and_only_the_frame_sees_it() {
     // Atras: el marco vuelve a `#1` y la pagina no se entera.
     let restores = t.frame_restores(3, 2, |_| true);
     assert_eq!(restores.len(), 1);
-    assert_eq!((restores[0].url.as_str(), restores[0].index, restores[0].view.history_state.0.as_slice()), ("https://m.test/#1", 1, [1u8].as_slice()));
+    assert_eq!(
+        (restores[0].item.url.as_str(), restores[0].view.current, restores[0].view.history_state.0.as_slice()),
+        ("https://m.test/#1", 1, [1u8].as_slice())
+    );
     assert!(same_item(&t.entries[3], &t.entries[2]));
     assert_eq!(t.past_unchanged(2, true, |_| true), 2);
     // Un reemplazo vale para todas las entradas que compartian ese estado.
@@ -70,7 +82,7 @@ fn what_a_frame_adds_counts_in_the_tab_and_only_the_frame_sees_it() {
     assert!(change(&mut t, FRAME, 9, true));
     assert_eq!(column(&t), (vec!["".into(), "#9".into(), "#2".into()], 1));
     // Otro marco del mismo documento tiene su columna, sin tocar la del primero.
-    let other = FrameDoc { page: 8, doc: 80 };
+    let other: FrameId = 8;
     t.user_activates();
     assert!(change(&mut t, other, 5, false));
     assert_eq!((t.entries.len(), column(&t)), (4, (vec!["".into(), "#9".into()], 1)));
@@ -124,7 +136,7 @@ fn frames_never_drop_the_entries_of_the_user() {
 /// Cortar entradas por delante cambia la lista de los marcos que estaban en ellas, y solo la suya.
 #[test]
 fn cutting_forward_entries_names_the_frames_that_lose_theirs() {
-    let other = FrameDoc { page: 8, doc: 80 };
+    let other: FrameId = 8;
     let mut t = tab(&["https://a.test/", "https://b.test/"]);
     t.user_activates();
     push(&mut t, 1);
@@ -132,9 +144,7 @@ fn cutting_forward_entries_names_the_frames_that_lose_theirs() {
     t.index = Some(1);
     assert_eq!(t.frames_ahead(), [FRAME]);
     // Lo anade otro marco: se corta la entrada del primero.
-    let left = FrameLeft { key: "o".into(), id: "o".into(), url: "https://o.test/".into() };
-    let push_other =
-        FrameChange { url: "https://o.test/#1".into(), replace: false, key: "o1".into(), id: "o1".into(), state: Vec::new(), history_state: Vec::new(), left };
+    let push_other = within(shown("o", "https://o.test/"), "https://o.test/#1", "o1", "o1", false);
     t.user_activates();
     assert_eq!(t.frame_changed(other, push_other), Some(vec![FRAME]));
     assert_eq!(column(&t), (vec![String::new()], 0));
@@ -146,9 +156,7 @@ fn cutting_forward_entries_names_the_frames_that_lose_theirs() {
 fn a_full_tab_replaces_and_every_unknown_key_gets_the_same_answer() {
     let mut t = tab(&["https://a.test/", "https://b.test/"]);
     t.max_entries = 2;
-    let left = FrameLeft { key: "primera".into(), id: "primera".into(), url: "https://m.test/".into() };
-    let change =
-        FrameChange { url: "https://m.test/#1".into(), replace: false, key: "k1".into(), id: "i1".into(), state: Vec::new(), history_state: Vec::new(), left };
+    let change = within(shown("primera", "https://m.test/"), "https://m.test/#1", "k1", "i1", false);
     t.user_activates();
     assert_eq!(t.frame_changed(FRAME, change), Some(vec![FRAME]));
     assert_eq!((t.entries.len(), column(&t)), (2, (vec!["#1".to_string()], 0)));
@@ -158,10 +166,8 @@ fn a_full_tab_replaces_and_every_unknown_key_gets_the_same_answer() {
         (v.kind, v.position, v.length, v.current, v.entries.into_iter().map(|e| (e.key, e.url)).collect::<Vec<_>>(), v.from.unwrap().key)
     };
     // La de otro marco: se la anade este y aquel la pide.
-    let other = FrameDoc { page: 8, doc: 80 };
-    let left = FrameLeft { key: "ajena".into(), id: "ajena".into(), url: "https://o.test/".into() };
-    let push_other =
-        FrameChange { url: "https://o.test/#1".into(), replace: false, key: "o1".into(), id: "o1".into(), state: Vec::new(), history_state: Vec::new(), left };
+    let other: FrameId = 8;
+    let push_other = within(shown("ajena", "https://o.test/"), "https://o.test/#1", "o1", "o1", false);
     t.user_activates();
     assert!(t.frame_changed(other, push_other).is_some());
     assert_eq!(t.frame_entry_with_key(FRAME, "ajena"), None);
@@ -180,6 +186,8 @@ fn going_back_over_a_frame_that_is_gone_does_not_leave_the_document() {
         t.user_activates();
         push(&mut t, n);
     }
+    // `history.go` gasta un paso por entrada aunque no cambie nada.
+    assert_eq!(t.past_unchanged(3, false, |_| false), 3);
     // Con el marco, un paso; sin el, ninguno cambia nada y se queda en el documento.
     assert_eq!(t.past_unchanged(3, true, |_| true), 3);
     assert_eq!(t.past_unchanged(3, true, |_| false), 1);

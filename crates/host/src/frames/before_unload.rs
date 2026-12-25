@@ -39,6 +39,8 @@ pub(crate) struct FrameLoad {
     pub gesture: bool,
     /// Las banderas `sandbox` de quien lo pidio, fijadas al recibirlo.
     pub sandbox: u32,
+    /// Como entra en el historial (ver `crate::joint_history`).
+    pub entering: crate::joint_history::Entering,
 }
 
 /// Que se hace al saber si preguntar.

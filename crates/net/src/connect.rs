@@ -65,6 +65,15 @@ pub fn test_public_port(port: u16) {
     }
 }
 
+/// Solo pruebas: el servidor de `port` vuelve a contar como de este equipo, como un nombre que
+/// pasa a resolver dentro.
+#[cfg(any(test, feature = "pruebas"))]
+pub fn test_local_port(port: u16) {
+    if let Ok(mut g) = PUBLIC_PORTS.lock() {
+        g.retain(|p| *p != port);
+    }
+}
+
 /// Solo pruebas (caracteristica `pruebas`): al servidor de 127.0.0.1 en `port` se le habla
 /// HTTP/2 sin TLS, para probar de punta a punta con un servidor propio.
 #[cfg(any(test, feature = "pruebas"))]

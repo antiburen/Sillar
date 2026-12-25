@@ -1,5 +1,6 @@
-//! El historial de la pestana cuenta lo que los marcos hacen dentro de su documento (`pushState`,
-//! `replaceState`, fragmentos): el navegador entero, con el renderer real en su sandbox.
+//! El historial de la pestana cuenta lo que los marcos hacen, dentro de su documento (`pushState`,
+//! `replaceState`, fragmentos) o cargando otro: el navegador entero, con el renderer real en su
+//! sandbox.
 //!
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
@@ -9,6 +10,7 @@ use rsmium::app::{ChildLaunch, Options};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 #[test]
@@ -55,6 +57,61 @@ const INNER: &str = "<!doctype html><title>dentro</title><script>\
 
 const BEFORE: &str = "<!doctype html><title>antes</title>";
 
+/// Un documento de marco que dice quien es (`?a`), cuantas entradas hay y como se llego a el.
+const PAG: &str = "<!doctype html><title>pag</title><body><script>\
+    var n = location.search.slice(1);\
+    function di(how) { parent.postMessage([how, n, history.length, performance.getEntriesByType('navigation')[0].type].join('_'), '*') }\
+    function cuantas() { parent.postMessage(['ve', n, navigation.entries().length].join('_'), '*') }\
+    onmessage = function (e) { (0, eval)(e.data) };\
+    onload = function () { di('en') };\
+    </script>";
+
+/// Cien documentos seguidos en el marco, cada uno tras cargar el anterior y sin gesto de nadie.
+const CHAIN: &str = "<!doctype html><title>cadena</title><body><script>\
+    var n = +location.search.slice(1);\
+    onload = function () { setTimeout(function () {\
+        if (n < 100) location.href = '/cadena?' + (n + 1); else parent.postMessage('fin_' + history.length, '*') }, 0) };\
+    </script>";
+
+/// La pagina de arriba con el marco en lo que diga su consulta, contando sus `load`.
+const HOLDER: &str = "<!doctype html><title>fuera</title><iframe style='width:600px;height:400px'></iframe><script>\
+    var loads = 0; addEventListener('load', function () { loads++ });\
+    onmessage = function (e) { document.title = e.data };\
+    document.querySelector('iframe').src = '/' + location.search.slice(1);\
+    </script>";
+
+/// Un marco que empieza con lo que la pagina le escribe.
+const WRITTEN: &str = "<!doctype html><title>fuera</title><iframe style='width:600px;height:400px'></iframe><script>\
+    onmessage = function (e) { document.title = e.data };\
+    document.querySelector('iframe').srcdoc = \"<script>parent.postMessage('escrito_' + history.length, '*')<\\/script>\";\
+    </script>";
+
+/// Un marco aislado (sin `allow-top-navigation`) y un hermano suyo.
+const SANDBOXED: &str = "<!doctype html><title>fuera</title><iframe sandbox='allow-scripts' src='/pag?a'></iframe><iframe></iframe><script>\
+    var sibling = false;\
+    onmessage = function (e) { document.title = e.data;\
+        if (!sibling && e.data.indexOf('en_a') === 0) { sibling = true; frames[1].location = '/pag?s' } };\
+    </script>";
+
+/// Los envios que ha recibido el servidor, y las veces que se le pidio `/cab?red`.
+static POSTS: AtomicUsize = AtomicUsize::new(0);
+static FAR: AtomicUsize = AtomicUsize::new(0);
+
+/// Un documento que cuenta con que cabeceras se le pidio: el anfitrion del `Referer`,
+/// `Sec-Fetch-Site`, si llego la cookie `SameSite=Strict`, cuantas entradas hay y si se llego
+/// recorriendo el historial.
+fn report(head: &str) -> String {
+    let header = |name: &str| head.lines().find_map(|l| l.split_once(':').filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()));
+    let from = header("referer").map_or("-".into(), |r| r.split('/').nth(2).unwrap_or("").split(':').next().unwrap_or("").to_string());
+    let site = header("sec-fetch-site").unwrap_or_else(|| "-".into());
+    let strict = if header("cookie").is_some_and(|c| c.contains("s=1")) { "s" } else { "-" };
+    format!(
+        "<!doctype html><title>cab</title><body><script>onmessage = function (e) {{ (0, eval)(e.data) }};\
+         onload = function () {{ parent.postMessage(['cab', '{from}', '{site}', '{strict}', history.length, \
+         performance.getEntriesByType('navigation')[0].type == 'back_forward' ? 'back' : 'new'].join('_'), '*') }};</script>"
+    )
+}
+
 fn serve(mut s: TcpStream) {
     let mut buf = Vec::new();
     let mut b = [0u8; 4096];
@@ -68,20 +125,65 @@ fn serve(mut s: TcpStream) {
         let end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0) + 4;
         let head = String::from_utf8_lossy(&buf[..end]).into_owned();
         buf.drain(..end);
+        if head.starts_with("POST ") {
+            POSTS.fetch_add(1, Ordering::SeqCst);
+            let length = head.lines().filter_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok()).next();
+            while buf.len() < length.unwrap_or(0) {
+                match s.read(&mut b) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => buf.extend_from_slice(&b[..n]),
+                }
+            }
+            buf.drain(..length.unwrap_or(0));
+        }
         let target = head.split(' ').nth(1).unwrap_or("/");
         let path = target.split(['?', '#']).next().unwrap_or("/");
+        if target == "/cab?red" {
+            FAR.fetch_add(1, Ordering::SeqCst);
+        }
+        // Su puerto vuelve a ser de este equipo (ver `rsm_net::test_local_port`).
+        if path == "/local" {
+            rsm_net::test_local_port(s.local_addr().map_or(0, |a| a.port()));
+        }
+        let reported;
         let body = match path {
+            "/cab" => {
+                reported = report(&head);
+                reported.as_str()
+            }
+            "/local" => "ok",
             "/antes" => BEFORE,
             "/fuera" => OUTER,
             "/dentro" => INNER,
+            "/pag" => PAG,
+            "/cadena" => CHAIN,
+            "/marco" => HOLDER,
+            "/escrito" => WRITTEN,
+            "/aislado" => SANDBOXED,
             _ => "",
         };
         let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
-        let answer = format!("HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nCache-Control: max-age=600\r\n\r\n{body}", body.len());
+        // Lo que cuenta sus cabeceras se pide siempre; la de arriba deja una cookie solo de su sitio.
+        let cache = if path == "/cab" { "no-store" } else { "max-age=600" };
+        let cookie = if path == "/marco" { "Set-Cookie: s=1; SameSite=Strict; Path=/\r\n" } else { "" };
+        let answer = format!("HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nCache-Control: {cache}\r\n{cookie}\r\n{body}", body.len());
         if s.write_all(answer.as_bytes()).is_err() {
             return;
         }
     }
+}
+
+/// Un servidor en 127.0.0.1; devuelve su puerto.
+fn listen() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(s) = s else { continue };
+            std::thread::spawn(move || serve(s));
+        }
+    });
+    port
 }
 
 struct Browser {
@@ -94,24 +196,21 @@ impl Browser {
         let dir = std::env::temp_dir().join(format!("rsmium-marcos-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for s in l.incoming() {
-                let Ok(s) = s else { continue };
-                std::thread::spawn(move || serve(s));
-            }
-        });
-        Browser { dir, port }
+        Browser { dir, port: listen() }
     }
 
     /// Carga `/antes` y despues `/fuera` y ejecuta `script`, cuyas esperas de titulo son lo que se
     /// comprueba: el titulo lo pone la pagina, con lo que le dice su marco.
     fn run(&self, query: &str, script: &str) {
+        self.open(&format!("fuera{query}"), "lista_-_-_", script);
+    }
+
+    /// Carga `/antes` y despues `/page`, espera el titulo `first` y sigue con `script`.
+    fn open(&self, page: &str, first: &str, script: &str) {
         let port = self.port;
         let start = format!(
             "navegar http://127.0.0.1:{port}/antes\nesperar_carga\nesperar_titulo antes 180\n\
-             navegar http://127.0.0.1:{port}/fuera{query}\nesperar_titulo lista_-_-_ 180\n"
+             navegar http://127.0.0.1:{port}/{page}\nesperar_titulo {first} 180\n"
         );
         std::fs::write(self.dir.join("guion.txt"), format!("{start}{script}salir\n")).unwrap();
         let options = Options {
@@ -269,5 +368,200 @@ fn what_a_frame_adds_without_a_gesture_does_not_hold_the_user() {
     let b = Browser::new("sin-gesto");
     let script = [inner("for (var n = 1; n < 4; n++) history.pushState({ n: n }, '', '#' + n); di('puso')", "puso_3_3_6_4"), key("alt+left", "antes")];
     b.run("?otro", &script.concat());
+    b.remove();
+}
+
+/// Una orden en la pagina de arriba y el titulo que se espera despues.
+fn top(code: &str, want: &str) -> String {
+    format!("js {code}\nesperar_titulo {want} 60\n")
+}
+
+/// Que el marco, que no tiene guion, termino de cargar en blanco.
+const BLANKED: &str = "var f = document.querySelector('iframe'); f.onload = function () { f.onload = null; document.title = 'vacio' };";
+
+/// Cargar otro documento en un marco anade una entrada; atras y adelante lo vuelven a cargar en el
+/// marco, sin tocar la pagina de arriba ni su `load`. Las direcciones de otro origen no se ven.
+#[test]
+fn a_frame_that_loads_another_document_adds_an_entry_and_goes_back_to_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("documentos");
+    let other = format!("http://localhost:{}/pag?c", b.port);
+    let script = [
+        CLICK.into(),
+        inner("location.href = '/pag?b'", "en_b_4_navigate"),
+        inner("cuantas()", "ve_b_2"),
+        key("alt+left", "en_a_4_back_forward"),
+        inner("cuantas()", "ve_a_2"),
+        key("alt+right", "en_b_4_back_forward"),
+        inner("history.back()", "en_a_4_back_forward"),
+        top("history.forward()", "en_b_4_back_forward"),
+        // De otro origen no se entera de lo de antes, ni el de antes de el.
+        inner(&format!("location.href = '{other}'"), "en_c_5_navigate"),
+        inner("cuantas()", "ve_c_1"),
+        inner("history.back()", "en_b_5_back_forward"),
+        inner("cuantas()", "ve_b_2"),
+        top("document.title = ['arriba', history.length, navigation.entries().length, loads].join('_')", "arriba_5_2_1"),
+        // Con los botones: a lo que habia al hacer el gesto, y de ahi fuera de la pagina.
+        key("alt+left", "en_a_5_back_forward"),
+        key("alt+left", "antes"),
+    ];
+    b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Cien cambios de documento de un marco sin gesto del usuario no le atrapan.
+#[test]
+fn a_hundred_documents_in_a_frame_leave_one_back_to_get_out() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("cadena");
+    b.open("marco?cadena?0", "fin_50", &key("alt+left", "antes"));
+    b.remove();
+}
+
+/// `location.replace` no anade; `about:blank` si, y se vuelve a el y de el.
+#[test]
+fn a_frame_replaces_without_an_entry_and_goes_back_from_and_to_a_blank_document() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("vacio");
+    let script = [
+        inner("location.replace('/pag?b')", "en_b_3_navigate"),
+        CLICK.into(),
+        top(&format!("{BLANKED} frames[0].location = 'about:blank'"), "vacio"),
+        top("history.back()", "en_b_4_back_forward"),
+        top(&format!("{BLANKED} history.forward()"), "vacio"),
+        key("alt+left", "en_b_4_back_forward"),
+    ];
+    b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Un `srcdoc` y un `blob:` se vuelven a poner con lo que se guardo, aunque la pagina ya no los
+/// tenga.
+#[test]
+fn written_documents_come_back_from_what_was_kept() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("escrito");
+    let script = [
+        CLICK.into(),
+        top("frames[0].location = '/pag?b'", "en_b_4_navigate"),
+        top(&format!("{BLANKED} document.querySelector('iframe').removeAttribute('srcdoc')"), "vacio"),
+        top("history.go(-2)", "escrito_5"),
+    ];
+    b.open("escrito", "escrito_3", &script.concat());
+    b.remove();
+    let b = Browser::new("blob");
+    let make = "var u = URL.createObjectURL(new Blob(['<script>parent.postMessage(\\'blob_\\' + history.length, \\'*\\')<\\/script>'], { type: 'text/html' }));\
+        document.querySelector('iframe').src = u";
+    let script = [
+        CLICK.into(),
+        top(make, "blob_4"),
+        CLICK.into(),
+        top("URL.revokeObjectURL(u); frames[0].location = '/pag?b'", "en_b_5_navigate"),
+        top("history.back()", "blob_5"),
+    ];
+    b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Volver a lo que llego de un envio no lo reenvia: el marco se queda sin nada que mostrar.
+#[test]
+fn going_back_to_a_form_answer_in_a_frame_never_sends_it_again() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("envio");
+    let send = "var f = document.createElement('form'); f.method = 'post'; f.action = '/pag?p'; document.body.appendChild(f); f.submit()";
+    let script = [
+        CLICK.into(),
+        inner(send, "en_p_4_navigate"),
+        CLICK.into(),
+        inner("location.href = '/pag?b'", "en_b_5_navigate"),
+        top(&format!("{BLANKED} history.back()"), "vacio"),
+        top("history.forward()", "en_b_5_back_forward"),
+    ];
+    b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
+    assert_eq!(POSTS.load(Ordering::SeqCst), 1);
+    b.remove();
+}
+
+/// Un marco aislado sin `allow-top-navigation` no recorre lo que moveria la pagina o a un hermano;
+/// lo suyo si.
+#[test]
+fn a_sandboxed_frame_only_traverses_what_is_its_own() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("aislado");
+    let script = [
+        top("history.pushState(null, '', '#arriba'); document.title = 'puso_' + history.length", "puso_4"),
+        inner("history.back(); di('pidio')", "pidio_a_4_navigate"),
+        top("document.title = 'arriba_' + location.hash.slice(1)", "arriba_arriba"),
+        top("frames[1].location = '/pag?t'", "en_t_5_navigate"),
+        inner("history.back(); di('pidio')", "pidio_a_5_navigate"),
+        top("frames[1].postMessage(\"di('sigue')\", '*')", "sigue_t_5_navigate"),
+        inner("location.href = '/pag?b'", "en_b_6_navigate"),
+        inner("history.back()", "en_a_6_back_forward"),
+    ];
+    b.open("aislado", "en_s_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Volver a lo que un marco de otro sitio pidio lo pide como la primera vez: sin ser del mismo
+/// origen ni llevar la cookie `Strict`, aunque lo recorra quien lo contiene.
+#[test]
+fn a_frame_entry_is_requested_again_as_whoever_first_asked_for_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("iniciador");
+    let port = b.port;
+    let script = [
+        CLICK.into(),
+        inner(&format!("location.href = 'http://localhost:{port}/pag?l'"), "en_l_4_navigate"),
+        CLICK.into(),
+        inner(&format!("location.href = 'http://127.0.0.1:{port}/cab'"), "cab_localhost_cross-site_-_5_new"),
+        CLICK.into(),
+        top("frames[0].location = '/pag?b'", "en_b_6_navigate"),
+        top("history.back()", "cab_localhost_cross-site_-_6_back"),
+        // Al recargarlo lo pide el mismo, y eso es lo que se repite despues.
+        inner("location.reload()", "cab_127.0.0.1_same-origin_s_6_new"),
+        CLICK.into(),
+        top("frames[0].location = '/pag?c'", "en_c_6_navigate"),
+        top("history.back()", "cab_127.0.0.1_same-origin_s_6_back"),
+    ];
+    b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Lo que pidio un documento de la red publica sigue sin alcanzar la red local al volver a ello,
+/// tambien si su direccion lleva ahora dentro.
+#[test]
+fn a_frame_entry_asked_from_the_public_network_does_not_reach_the_local_one_later() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("red");
+    let far = listen();
+    rsm_net::test_public_port(far);
+    let script = [
+        CLICK.into(),
+        inner(&format!("location.href = 'http://127.0.0.1:{far}/pag?p'"), "en_p_4_navigate"),
+        CLICK.into(),
+        inner(&format!("location.href = 'http://127.0.0.1:{far}/cab?red'"), "cab_127.0.0.1_same-origin_s_5_new"),
+        CLICK.into(),
+        top("frames[0].location = '/pag?b'", "en_b_6_navigate"),
+        top(&format!("fetch('http://127.0.0.1:{far}/local', {{ mode: 'no-cors' }}).then(function () {{ document.title = 'dentro' }})"), "dentro"),
+        top(&format!("{BLANKED} history.back()"), "vacio"),
+    ];
+    b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
+    assert_eq!(FAR.load(Ordering::SeqCst), 1);
     b.remove();
 }

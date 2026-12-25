@@ -34,7 +34,7 @@ mod graphics;
 pub mod host;
 pub mod idb;
 mod joint_history;
-pub use joint_history::{FrameChange, FrameDoc, FrameLeft, new_entry_id};
+pub use joint_history::{Asked, FrameChange, FrameShown, FrameSource, new_entry_id};
 mod keepalive;
 pub use rsm_net::netlog;
 mod network;

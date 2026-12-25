@@ -2672,8 +2672,8 @@ impl Processes {
             }
         }
         match m {
-            B::FrameNavigate { frame, url, srcdoc, name, sandbox, referrer_policy, look, allow, allowfullscreen, .. } => {
-                return self.on_frame_navigate(page, frame, &url, srcdoc, (name, look), (allow, allowfullscreen), sandbox, referrer_policy);
+            B::FrameNavigate { frame, url, srcdoc, name, sandbox, referrer_policy, look, allow, allowfullscreen, replace, .. } => {
+                return self.on_frame_navigate(page, frame, &url, srcdoc, (name, look), (allow, allowfullscreen), sandbox, referrer_policy, replace);
             }
             B::FrameSandbox { frame, sandbox, .. } => return self.on_frame_sandbox(page, frame, sandbox),
             B::MetaPolicy { policy, .. } => {
@@ -2844,7 +2844,7 @@ impl Processes {
                 if framed && disposition == Disposition::CurrentTab {
                     // Un marco que navega se navega a si mismo: la pestana no se entera.
                     let source = frames::Source::Net { url, method, body, content_type, check, referrer_policy: Some(referrer_policy) };
-                    return self.navigate_own_frame(page, source, gesture);
+                    return self.navigate_own_frame(page, source, gesture, replace);
                 }
                 if disposition != Disposition::CurrentTab && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::POPUPS) {
                     return;
@@ -3213,7 +3213,7 @@ impl Processes {
             }
             B::HistoryGo { delta, .. } => {
                 if delta != 0 {
-                    out.push(PageEvent::HistoryGo { page: top, delta });
+                    out.push(PageEvent::HistoryGo { page: top, by: page, delta });
                 }
             }
             B::HistoryTraverse { key, .. } => {

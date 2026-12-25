@@ -2121,7 +2121,7 @@ impl App {
                     }
                 }
             }
-            PageEvent::HistoryGo { delta, .. } => self.go_history(w, t, delta, false),
+            PageEvent::HistoryGo { delta, by, .. } => self.page_go_history(w, t, delta, by),
             PageEvent::Reload { .. } => self.reload(w, t, false),
             PageEvent::Download { url, .. } => self.download_url(w, url),
             PageEvent::Frozen { .. } => {}

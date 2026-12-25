@@ -55,7 +55,7 @@ pub use connect::address_space;
 #[cfg(feature = "pruebas")]
 pub use connect::test_h2c_port;
 #[cfg(feature = "pruebas")]
-pub use connect::test_public_port;
+pub use connect::{test_local_port, test_public_port};
 pub use error::{BlockReason, CertErrorKind, NetError, TimeoutPhase};
 pub use fed::{Feed, Feeder};
 pub use follow::Chain;

@@ -265,11 +265,12 @@ impl Tab {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_by_key(|&i| i.abs_diff(at));
         let mut used = 0;
+        let mut seen = std::collections::HashSet::new();
         // Las entradas que solo cambian en marcos repiten lo de la pagina: cuenta una vez.
         for i in order {
             let repeats = i > 0 && marcos::same_item(&self.entries[i - 1], &self.entries[i]);
             let s = &mut self.entries[i].state;
-            used += s.subframes.size();
+            used += s.subframes.size(&mut seen);
             used += if repeats { 0 } else { s.state.len() + s.history_state.len() + s.form.as_ref().map_or(0, |f| f.size()) };
             used += s.frames.iter().map(|f| f.form.size()).sum::<usize>();
             if used > MAX_TAB_STATE && i != at {
@@ -551,7 +552,12 @@ pub(crate) fn place(entries: &mut Vec<Entry>, index: &mut Option<usize>, e: Entr
             entries.truncate(at);
             entries.push(e);
             if entries.len() > max {
-                entries.remove(0);
+                // Antes que una pagina del usuario, una entrada que solo cambio en sus marcos.
+                let repeat = |i: usize| marcos::same_item(&entries[i - 1], &entries[i]);
+                let skipped = |i: usize| entries[i].state.skip || entries[i].state.frame_skip;
+                let old = || (1..entries.len() - 1).filter(|&i| repeat(i));
+                let gone = old().find(|&i| skipped(i)).or_else(|| old().next()).unwrap_or(0);
+                entries.remove(gone);
             }
             *index = Some(entries.len() - 1);
         }

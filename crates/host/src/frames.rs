@@ -50,6 +50,7 @@ pub(crate) mod walk;
 use crate::delivery::Credit;
 use crate::host::isolation::Isolation;
 use crate::host::{GoneReason, HostMsg, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, embed, image_bytes_mut, push_console};
+use crate::joint_history::{Asked, Entering};
 use crate::network::broker::{self, DocContext};
 use crate::service_workers::Asker;
 use rsm_net::permissions_policy::Container;
@@ -77,22 +78,22 @@ const MAX_AREA_RATIO: u64 = 12;
 /// Un marco de un documento.
 pub(crate) struct Frame {
     /// Pagina del documento que lo contiene, y clave que eligio para el.
-    parent: PageId,
+    pub(crate) parent: PageId,
     key: u32,
-    top: PageId,
+    pub(crate) top: PageId,
     depth: u8,
     /// Que numero de orden tuvo al crearse entre los marcos de ese documento.
     ordinal: u32,
     name: String,
     /// Permisos efectivos: los del atributo, limitados por los de quien lo contiene. Los de la
     /// ultima navegacion que pidio; las que el marco empiece despues parten de ellos.
-    sandbox: u32,
+    pub(crate) sandbox: u32,
     /// Los de la carga en curso: los que habia al recibir el navegador su navegacion. Lo que el
     /// renderer pida despues es otra navegacion y no cambia esta.
     loading: u32,
     referrer_policy: ReferrerPolicy,
     /// Pagina que muestra su documento; `None` si esta vacio (`about:blank`, bloqueado, caido).
-    page: Option<PageId>,
+    pub(crate) page: Option<PageId>,
     /// Navegacion en curso.
     nav: Option<(u64, Canceller)>,
     /// Bytes entregados del documento en curso.
@@ -107,6 +108,15 @@ pub(crate) struct Frame {
     look: rsm_protocol::FrameLook,
     /// Lo que su elemento concede (`allow`, `allowfullscreen`) a la politica de permisos.
     container: Container,
+    /// Para el historial (ver `crate::joint_history`): lo que muestra (`None` antes de su primer
+    /// documento), si termino de cargarlo, como entra lo que carga y si aun se quiere lo que pidio
+    /// un recorrido.
+    pub(crate) shown: Option<Box<crate::FrameShown>>,
+    pub(crate) settled: bool,
+    pub(crate) entering: Entering,
+    pub(crate) restoring: bool,
+    /// Lo de la peticion de la red en curso, para volver a pedirla igual.
+    asked: Option<Asked>,
 }
 
 /// Lo que un documento sabe de los marcos de las ventanas ajenas (ver `ToRenderer::FrameTree`).
@@ -235,6 +245,17 @@ pub(crate) enum Source {
         /// elemento del marco (`src`) y vale la suya.
         referrer_policy: Option<ReferrerPolicy>,
     },
+}
+
+impl Source {
+    /// La direccion del documento que traera.
+    fn url(&self) -> &str {
+        match self {
+            Source::Blank => "about:blank",
+            Source::Srcdoc(_) => "about:srcdoc",
+            Source::Blob { url, .. } | Source::Net { url, .. } => url.as_str(),
+        }
+    }
 }
 
 fn irect(r: &Rect) -> rsm_gfx::IRect {
@@ -466,7 +487,7 @@ impl Processes {
     // ---- vida de los marcos ----
 
     /// Se ha pedido cargar otra cosa en el marco: el documento que lo contiene espera su fin.
-    fn expect_load(&mut self, id: FrameId) {
+    pub(crate) fn expect_load(&mut self, id: FrameId) {
         let doc = self.frames.get(&id).and_then(|f| f.page).and_then(|p| self.pages.get(&p)).map(|p| p.doc);
         let until = Instant::now() + self.cfg.frame_load_priority;
         if let Some(f) = self.frames.get_mut(&id) {
@@ -496,6 +517,7 @@ impl Processes {
     fn notify_loaded(&mut self, id: FrameId) {
         self.sw_loaded(crate::service_workers::navigate::Slot::Frame(id));
         let Some(f) = self.frames.get_mut(&id) else { return };
+        f.settled = true;
         if !std::mem::take(&mut f.pending_load) {
             return;
         }
@@ -666,6 +688,7 @@ impl Processes {
         allow: (String, bool),
         flags: u32,
         policy: ReferrerPolicy,
+        replace: bool,
     ) {
         let (name, look) = name;
         let Some(p) = self.pages.get(&page) else { return };
@@ -715,6 +738,11 @@ impl Processes {
                         replaced: None,
                         look,
                         container: Container::default(),
+                        shown: None,
+                        settled: false,
+                        entering: Entering::default(),
+                        restoring: false,
+                        asked: None,
                     },
                 );
                 if let Some(p) = self.pages.get_mut(&page) {
@@ -759,7 +787,10 @@ impl Processes {
             }
             _ => Source::Blank,
         };
-        self.start_frame_load(id, source, page, false);
+        // Un `srcdoc` no tiene otra direccion que `about:srcdoc`, lo que se pida en `url`.
+        let to = if matches!(source, Source::Srcdoc(_)) { "about:srcdoc" } else { url };
+        let entering = self.frame_entering(id, to, replace, false);
+        self.start_frame_load(id, source, page, false, entering);
     }
 
     pub(crate) fn on_frame_detach(&mut self, page: PageId, key: u32, out: &mut Vec<PageEvent>) {
@@ -780,6 +811,7 @@ impl Processes {
         let Some((parent, top, policy)) = self.frames.get(&id).map(|f| (f.parent, f.top, f.referrer_policy)) else { return };
         let Some(pp) = self.pages.get(&parent) else { return };
         let Some(pctx) = pp.ctx.as_ref() else { return };
+        let written = Self::written_source(&text);
         // La politica de quien lo escribio rige tambien para el: si no, un `srcdoc` inyectado
         // serviria para saltarsela.
         let csp = pp.tree.policies();
@@ -810,12 +842,13 @@ impl Processes {
             self.sync_frame_trees(top);
             return self.notify_loaded(id);
         };
+        self.frame_entered(id, Some(page), written);
         self.document_data(page, doc, text.as_bytes());
         self.document_end(page, doc, None);
     }
 
     /// Bloquea la carga de un marco: queda vacio y la consola de la pestana dice por que.
-    fn block_frame(&mut self, id: FrameId, url: &str, why: &str) {
+    pub(crate) fn block_frame(&mut self, id: FrameId, url: &str, why: &str) {
         let Some(top) = self.frames.get(&id).map(|f| f.top) else { return };
         self.empty_frame(id);
         self.sync_frame_trees(top);
@@ -836,7 +869,7 @@ impl Processes {
 
     /// Lo pedido para el marco no cambia su documento: quien lo contiene deja de esperarlo, sin
     /// `load` en el elemento.
-    fn keep_frame(&mut self, id: FrameId) {
+    pub(crate) fn keep_frame(&mut self, id: FrameId) {
         let Some(f) = self.frames.get_mut(&id) else { return };
         if let Some((_, c)) = f.nav.take() {
             c.cancel();
@@ -885,20 +918,27 @@ impl Processes {
     /// Empieza a cargar `source` en el marco, por encargo del documento de `initiator`.
     /// Carga `source` en el marco `id`; si ya tiene documento, tras su `beforeunload` (ver
     /// `before_unload`).
-    fn start_frame_load(&mut self, id: FrameId, source: Source, initiator: PageId, gesture: bool) {
-        let sandbox = self.frames.get(&id).map_or(0, |f| f.sandbox);
-        if let Some(l) = self.hold_frame_load(before_unload::FrameLoad { id, source, initiator, gesture, sandbox }) {
+    fn start_frame_load(&mut self, id: FrameId, source: Source, initiator: PageId, gesture: bool, entering: Entering) {
+        let sandbox = self.frames.get_mut(&id).map_or(0, |f| {
+            f.restoring = false;
+            f.sandbox
+        });
+        if let Some(l) = self.hold_frame_load(before_unload::FrameLoad { id, source, initiator, gesture, sandbox, entering }) {
             self.load_frame_now(l);
         }
     }
 
     pub(crate) fn load_frame_now(&mut self, l: before_unload::FrameLoad) {
-        let before_unload::FrameLoad { id, source, initiator, gesture: user_gesture, sandbox } = l;
+        let before_unload::FrameLoad { id, source, initiator, gesture: user_gesture, sandbox, entering } = l;
         let Some(f) = self.frames.get_mut(&id) else { return };
+        // Otro recorrido dejo entretanto el marco donde esta.
+        if matches!(entering, Entering::Restore(_)) && !f.restoring {
+            return;
+        }
         if let Some((_, c)) = f.nav.take() {
             c.cancel();
         }
-        (f.received, f.loading) = (0, sandbox);
+        (f.received, f.loading, f.entering) = (0, sandbox, entering);
         let (parent, top, policy) = (f.parent, f.top, f.referrer_policy);
         let Some(pp) = self.pages.get(&parent) else { return };
         let Some(pctx) = pp.ctx.as_ref() else { return };
@@ -908,6 +948,7 @@ impl Processes {
                 self.empty_frame(id);
                 self.sync_frame_trees(top);
                 self.notify_loaded(id);
+                self.frame_entered(id, None, crate::FrameSource::Blank);
             }
             Source::Srcdoc(text) => self.load_written(id, Url::parse("about:srcdoc").expect("valida"), text),
             Source::Blob { url, text } => {
@@ -959,6 +1000,13 @@ impl Processes {
                 }
                 if let Some(ct) = &ct {
                     r.headers.set("content-type", ct);
+                }
+                // Volver a una entrada repite quien la pidio, no quien lo contiene.
+                if let Some(before) = self.asked_before(id) {
+                    before.repeat(&mut r);
+                }
+                if let Some(f) = self.frames.get_mut(&id) {
+                    f.asked = Some(Asked::of(&r));
                 }
                 let log = self.cfg.net_log.as_ref().map(|l| {
                     let who = format!("marco {id:?} pedido por {initiator:?} {}", ictx.url.as_str().chars().take(300).collect::<String>());
@@ -1097,6 +1145,9 @@ impl Processes {
         }
         let doc = self.next_doc;
         self.next_doc += 1;
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.settled = false;
+        }
         let scripts_allowed = sandbox::allows(flags, sandbox::SCRIPTS);
         // Lo que decide el usuario sobre scripts sigue al documento de la red; los que no
         // vienen de ella siguen al que los contiene.
@@ -1429,8 +1480,11 @@ impl Processes {
                     csp = parent_csp;
                 }
                 let timing = (crate::timing::navigation_timing(&head), crate::timing::redirect_count(&head));
-                if self.commit_frame(id, ctx, &head.headers, (doc_head, head.referrer.clone()), timing, csp, inherits).is_none() {
-                    self.block_frame(id, url.as_str(), "sin proceso");
+                let asked = self.frames.get_mut(&id).and_then(|f| f.asked.take()).filter(|_| !head.posted);
+                let source = asked.map_or(crate::FrameSource::Gone, |a| a.sent(head.referrer.as_deref()));
+                match self.commit_frame(id, ctx, &head.headers, (doc_head, head.referrer.clone()), timing, csp, inherits) {
+                    Some((page, _)) => self.frame_entered(id, Some(page), source),
+                    None => self.block_frame(id, url.as_str(), "sin proceso"),
                 }
                 self.recompose_all(self.frames.get(&id).map_or(parent, |f| f.top), out);
             }
@@ -1758,10 +1812,11 @@ impl Processes {
     }
 
     /// Navegacion de un marco pedida por su propio documento (`location`, enlaces, envios).
-    pub(crate) fn navigate_own_frame(&mut self, page: PageId, source: Source, gesture: bool) {
+    pub(crate) fn navigate_own_frame(&mut self, page: PageId, source: Source, gesture: bool, replace: bool) {
         let Some((id, _)) = self.frame_of(page) else { return };
+        let entering = self.frame_entering(id, source.url(), replace, gesture);
         self.expect_load(id);
-        self.start_frame_load(id, source, page, gesture);
+        self.start_frame_load(id, source, page, gesture, entering);
     }
 
     /// Navegacion de otra ventana, por referencia o por nombre.
@@ -1932,8 +1987,9 @@ impl Processes {
                     "about" => Source::Blank,
                     _ => return,
                 };
+                let entering = self.frame_entering(id, source.url(), replace, gesture);
                 self.expect_load(id);
-                self.start_frame_load(id, source, page, gesture);
+                self.start_frame_load(id, source, page, gesture, entering);
             }
         }
     }
@@ -2296,7 +2352,7 @@ impl Processes {
         let Some(url) = self.pages.get(&page).and_then(|p| p.ctx.as_ref()).map(|c| c.url.clone()) else { return };
         if matches!(url.scheme(), "http" | "https" | "data") {
             let source = Source::Net { url, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None };
-            self.navigate_own_frame(page, source, false);
+            self.navigate_own_frame(page, source, false, true);
         }
     }
 }

@@ -239,13 +239,13 @@ pub enum PageEvent {
     /// Un marco de la pestana `page` cambio de entrada dentro de su documento.
     FrameEntry {
         page: PageId,
-        frame: crate::FrameDoc,
+        frame: rsm_protocol::FrameId,
         change: Box<crate::FrameChange>,
     },
     /// `navigation.traverseTo(key)`, `back()` y `forward()` en un marco de la pestana `page`.
     FrameTraverse {
         page: PageId,
-        frame: crate::FrameDoc,
+        frame: rsm_protocol::FrameId,
         key: String,
     },
     /// `navigation.traverseTo(key)`, `back()` y `forward()` de la pagina.
@@ -283,9 +283,10 @@ pub enum PageEvent {
         page: PageId,
         hung: bool,
     },
-    /// `history.go(delta)` de la pagina.
+    /// `history.go(delta)` de la pagina o de uno de sus marcos (`by`, el documento que lo pide).
     HistoryGo {
         page: PageId,
+        by: PageId,
         delta: i32,
     },
     /// `location.reload()` de la pagina.

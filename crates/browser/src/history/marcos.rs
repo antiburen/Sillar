@@ -1,5 +1,5 @@
 //! El historial conjunto de la pestana: las entradas que anaden los marcos al cambiar dentro de
-//! su documento (`pushState`, `replaceState`, fragmentos).
+//! su documento (`pushState`, `replaceState`, fragmentos) o al cargar otro.
 //!
 //! Una entrada asi repite lo del documento de arriba y cambia en que estado esta un marco
 //! ([`Subframes`]). Cada documento ve solo su columna: el de arriba, sus entradas sin las
@@ -9,9 +9,11 @@
 use super::{Entries, EntryState, MAX_VIEW};
 use crate::app::App;
 use crate::app::tab::{Entry, Tab};
-use rsm_host::{FrameChange, FrameDoc};
-use rsm_protocol::{Bytes, HistoryItem, HistoryView};
+use crate::host::{Processes, Traversal};
+use rsm_host::{FrameChange, FrameShown, FrameSource};
+use rsm_protocol::{Bytes, DocumentId, FrameId, HistoryItem, HistoryView, PageId};
 use rsm_url::Url;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -25,8 +27,12 @@ const SYNC: u32 = 5;
 const MAX_SKIPPED: usize = MAX_FRAME_ENTRIES;
 
 /// El estado de un marco en una entrada: su columna.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct FrameItem {
+    /// El documento que lo tenia (0: el documento en blanco), su origen y como volver a ponerlo.
+    pub doc: DocumentId,
+    pub origin: String,
+    pub source: FrameSource,
     pub key: String,
     pub id: String,
     pub url: String,
@@ -35,32 +41,54 @@ pub struct FrameItem {
 }
 
 impl FrameItem {
+    fn new(shown: FrameShown, state: Vec<u8>, history_state: Vec<u8>) -> FrameItem {
+        let FrameShown { doc, url, origin, source, key, id } = shown;
+        FrameItem { doc, origin, source, key, id, url, state, history_state }
+    }
+
+    /// Lo que el host necesita para volver a ponerlo.
+    fn shown(&self) -> FrameShown {
+        let (url, origin, source) = (self.url.clone(), self.origin.clone(), self.source.clone());
+        FrameShown { doc: self.doc, url, origin, source, key: self.key.clone(), id: self.id.clone() }
+    }
+
     fn same(&self, other: &FrameItem) -> bool {
         self.key == other.key && self.id == other.id
     }
 
     fn size(&self) -> usize {
-        self.url.len() + self.state.len() + self.history_state.len()
+        let kept = match &self.source {
+            FrameSource::Written(text) => text.len(),
+            FrameSource::Url(asked) => asked.size(),
+            _ => 0,
+        };
+        self.url.len() + self.state.len() + self.history_state.len() + kept
     }
 
-    fn view(&self) -> HistoryItem {
+    /// Como lo ve el documento `doc` del marco.
+    fn view(&self, doc: DocumentId) -> HistoryItem {
         let (key, id, url, state) = (self.key.clone(), self.id.clone(), self.url.clone(), Bytes(self.state.clone()));
-        HistoryItem { key, id, url, same_document: true, state }
+        HistoryItem { key, id, url, same_document: self.doc == doc, state }
+    }
+
+    /// Los dos documentos se ven entre si en la lista del marco.
+    fn listed_with(&self, other: &FrameItem) -> bool {
+        self.doc == other.doc || (self.origin == other.origin && self.origin != "null")
     }
 }
 
 /// Las columnas de una entrada: las de los marcos que han cambiado dentro de su documento. Las
 /// entradas que no tocan un marco comparten la suya.
 #[derive(Clone, Debug, Default)]
-pub struct Subframes(Vec<(FrameDoc, Arc<FrameItem>)>);
+pub struct Subframes(Vec<(FrameId, Arc<FrameItem>)>);
 
 impl Subframes {
-    fn get(&self, frame: FrameDoc) -> Option<&Arc<FrameItem>> {
+    fn get(&self, frame: FrameId) -> Option<&Arc<FrameItem>> {
         self.0.iter().find(|(f, _)| *f == frame).map(|(_, item)| item)
     }
 
     /// Falso si no cabe otro marco.
-    fn set(&mut self, frame: FrameDoc, item: Arc<FrameItem>) -> bool {
+    fn set(&mut self, frame: FrameId, item: Arc<FrameItem>) -> bool {
         match self.0.iter().position(|(f, _)| *f == frame) {
             Some(i) => self.0[i].1 = item,
             None if self.0.len() < MAX_SUBFRAMES => self.0.push((frame, item)),
@@ -69,8 +97,9 @@ impl Subframes {
         true
     }
 
-    pub(super) fn size(&self) -> usize {
-        self.0.iter().map(|(_, item)| item.size()).sum()
+    /// Lo que ocupan las columnas que aun no estan en `seen`: las entradas las comparten.
+    pub(super) fn size(&self, seen: &mut HashSet<*const FrameItem>) -> usize {
+        self.0.iter().filter(|(_, item)| seen.insert(Arc::as_ptr(item))).map(|(_, item)| item.size()).sum()
     }
 }
 
@@ -142,30 +171,35 @@ pub(super) fn collapse(entries: &mut Entries, index: &mut Option<usize>, gone: i
     *index = keep.binary_search(&at).ok();
 }
 
-/// Lo que hay que decirle al documento de un marco para recorrer a otra entrada.
+/// Un marco que un recorrido cambia: a que estado va y la lista que le toca.
 pub struct FrameRestore {
-    pub frame: FrameDoc,
-    pub url: Url,
-    /// La posicion de la entrada entre las de su documento.
-    pub index: u32,
+    pub frame: FrameId,
+    pub item: Arc<FrameItem>,
     pub view: HistoryView,
 }
 
 impl Tab {
-    /// Un marco del documento actual cambio dentro del suyo: entrada nueva o sustituida. Falso si
-    /// no es del documento actual.
-    pub fn frame_changed(&mut self, frame: FrameDoc, change: FrameChange) -> Option<Vec<FrameDoc>> {
+    /// Un marco del documento actual cambio, dentro del suyo o cargando otro: entrada nueva o
+    /// sustituida. Devuelve los marcos a los que mandar su lista; `None` si no es del documento
+    /// actual.
+    pub fn frame_changed(&mut self, frame: FrameId, change: FrameChange) -> Option<Vec<FrameId>> {
         let at = self.index.filter(|&i| i < self.entries.len())?;
         if self.entries[at].doc.is_none_or(|d| Some(d.0) != self.page) {
             return None;
         }
+        if change.restored {
+            self.frame_reloaded(frame, &change.left, change.new);
+            return Some(Vec::new());
+        }
         let document = document_of(&self.entries, at);
         let known = self.entries[at].state.subframes.get(frame).cloned();
-        let left = change.left;
-        let base = known.clone().unwrap_or_else(|| {
-            let (key, id, url) = (left.key, left.id, left.url);
-            Arc::new(FrameItem { key, id, url, ..Default::default() })
-        });
+        // Un documento nuevo recibe su lista aunque no anada nada.
+        let fresh = change.new.doc != change.left.doc;
+        // Sustituir el documento de un marco sin columna no cambia nada que recorrer.
+        if fresh && change.replace && known.is_none() {
+            return Some(Vec::new());
+        }
+        let base = known.unwrap_or_else(|| Arc::new(FrameItem::new(change.left, Vec::new(), Vec::new())));
         // Las entradas del documento que aun no tenian columna de este marco estaban como el.
         for i in document.clone() {
             if self.entries[i].state.subframes.get(frame).is_none() && !self.entries[i].state.subframes.set(frame, base.clone()) {
@@ -175,8 +209,12 @@ impl Tab {
         // Sin sitio se sustituye: el marco, que anadio, recibe la lista que queda.
         let full = !change.replace && !self.may_add_frame_entry(&document, at);
         let replace = change.replace || full;
-        let key = if replace { base.key.clone() } else { change.key };
-        let item = Arc::new(FrameItem { key, id: change.id, url: change.url, state: change.state, history_state: change.history_state });
+        let mut item = FrameItem::new(change.new, change.state, change.history_state);
+        if replace {
+            item.key = base.key.clone();
+        }
+        let item = Arc::new(item);
+        let own = (fresh || full).then_some(frame);
         if replace {
             // Las entradas que compartian el estado sustituido ven el nuevo.
             for i in document {
@@ -185,10 +223,10 @@ impl Tab {
                 }
             }
             self.trim_states();
-            return Some(full.then_some(frame).into_iter().collect());
+            return Some(own.into_iter().collect());
         }
         // Los otros marcos con entradas por delante, que se cortan.
-        let cut: Vec<FrameDoc> = self.frames_ahead().into_iter().filter(|&f| f != frame).collect();
+        let cut: Vec<FrameId> = self.frames_ahead().into_iter().filter(|&f| f != frame).collect();
         let mut entry = self.entries[at].clone();
         entry.state.subframes.set(frame, item);
         entry.state.visited = crate::profile::now();
@@ -203,12 +241,32 @@ impl Tab {
         self.index = Some(at + 1);
         self.drop_frame_entries(document.start);
         self.trim_states();
-        Some(cut)
+        Some(own.into_iter().chain(cut).collect())
+    }
+
+    /// Un recorrido volvio a cargar en el marco lo que era `old`: los estados de aquel documento
+    /// son ahora del nuevo.
+    fn frame_reloaded(&mut self, frame: FrameId, old: &FrameShown, new: FrameShown) {
+        let mut made: Vec<(Arc<FrameItem>, Arc<FrameItem>)> = Vec::new();
+        for i in 0..self.entries.len() {
+            let Some(item) = self.entries[i].state.subframes.get(frame).filter(|item| item.doc == old.doc).cloned() else { continue };
+            let next = made.iter().find(|(was, _)| Arc::ptr_eq(was, &item)).map(|(_, now)| now.clone()).unwrap_or_else(|| {
+                let mut next = FrameItem { doc: new.doc, origin: new.origin.clone(), ..(*item).clone() };
+                // Lo recorrido queda con lo que de verdad llego (tras una redireccion, otra cosa).
+                if item.key == old.key && item.id == old.id {
+                    (next.url, next.key, next.id) = (new.url.clone(), new.key.clone(), new.id.clone());
+                }
+                let next = Arc::new(next);
+                made.push((item.clone(), next.clone()));
+                next
+            });
+            self.entries[i].state.subframes.set(frame, next);
+        }
     }
 
     /// Los marcos que estan en otra cosa en alguna entrada de delante del mismo documento: cortarlas
     /// cambia su lista.
-    pub fn frames_ahead(&self) -> Vec<FrameDoc> {
+    pub fn frames_ahead(&self) -> Vec<FrameId> {
         let mut frames = Vec::new();
         let Some((at, here)) = self.index.and_then(|i| Some((i, self.entries.get(i)?))) else { return frames };
         for e in self.entries.iter().skip(at + 1).take_while(|e| e.doc == here.doc) {
@@ -224,7 +282,7 @@ impl Tab {
     /// La lista que se manda a un documento sin que haya recorrido nada: a `frame`, o al de arriba.
     /// `refused`: la clave de un recorrido que no se puede hacer. Una clave que no existe, de otro o
     /// ya quitada se contesta igual, con lo que el documento puede ver.
-    pub fn sync_view(&self, frame: Option<FrameDoc>, refused: Option<String>) -> Option<HistoryView> {
+    pub fn sync_view(&self, frame: Option<FrameId>, refused: Option<String>) -> Option<HistoryView> {
         let at = self.index.filter(|&i| i < self.entries.len())?;
         let mut view = match frame {
             // Sin columna no hay entradas suyas que contarle.
@@ -267,14 +325,14 @@ impl Tab {
 
     /// La entrada (de las del documento actual) a la que lleva un recorrido que pide el marco por
     /// su `key`: la mas cercana que la tiene.
-    pub fn frame_entry_with_key(&self, frame: FrameDoc, key: &str) -> Option<usize> {
+    pub fn frame_entry_with_key(&self, frame: FrameId, key: &str) -> Option<usize> {
         let at = self.index?;
         let document = document_of(&self.entries, at);
         document.filter(|&i| self.entries[i].state.subframes.get(frame).is_some_and(|item| item.key == key)).min_by_key(|&i| i.abs_diff(at))
     }
 
     /// Lo que ve el documento de `frame` estando en la entrada `at`; `None` si no tiene columna.
-    pub(crate) fn frame_view(&self, frame: FrameDoc, at: usize) -> Option<HistoryView> {
+    pub(crate) fn frame_view(&self, frame: FrameId, at: usize) -> Option<HistoryView> {
         let current = self.entries.get(at)?.state.subframes.get(frame)?;
         let (mut items, mut used): (Vec<&Arc<FrameItem>>, usize) = (Vec::new(), 0);
         let mut now = 0;
@@ -292,9 +350,12 @@ impl Tab {
                 now = items.len() - 1;
             }
         }
+        // De otros documentos solo se ven las contiguas de su mismo origen.
+        let low = now - items[..now].iter().rev().take_while(|item| item.listed_with(current)).count();
+        let high = now + items[now..].iter().take_while(|item| item.listed_with(current)).count();
         Some(HistoryView {
-            entries: items.iter().map(|item| item.view()).collect(),
-            current: now as u32,
+            entries: items[low..high].iter().map(|item| item.view(current.doc)).collect(),
+            current: (now - low) as u32,
             position: at as u32,
             length: self.entries.len().clamp(1, 50) as u32,
             history_state: Bytes(current.history_state.clone()),
@@ -303,17 +364,17 @@ impl Tab {
         })
     }
 
-    /// Los marcos que cambian al ir de la entrada `from` a `to`, del mismo documento. `alive`: su
-    /// documento sigue en la pagina.
-    pub fn frame_restores(&self, from: usize, to: usize, alive: impl Fn(FrameDoc) -> bool) -> Vec<FrameRestore> {
+    /// Los marcos que cambian al ir de la entrada `from` a `to`, del mismo documento. `alive`: el
+    /// marco sigue en la pagina.
+    pub fn frame_restores(&self, from: usize, to: usize, alive: impl Fn(FrameId) -> bool) -> Vec<FrameRestore> {
         let (Some(a), Some(b)) = (self.entries.get(from), self.entries.get(to)) else { return Vec::new() };
         if a.doc.is_none() || a.doc != b.doc {
             return Vec::new();
         }
-        let changed = |(frame, item): &(FrameDoc, Arc<FrameItem>)| {
+        let changed = |(frame, item): &(FrameId, Arc<FrameItem>)| {
             let moves = a.state.subframes.get(*frame).is_some_and(|old| !old.same(item)) && alive(*frame);
             let view = moves.then(|| self.frame_view(*frame, to)).flatten()?;
-            Some(FrameRestore { frame: *frame, url: Url::parse(&item.url).ok()?, index: view.current, view })
+            Some(FrameRestore { frame: *frame, item: item.clone(), view })
         };
         b.state.subframes.0.iter().filter_map(changed).collect()
     }
@@ -332,10 +393,11 @@ impl Tab {
         j.filter(|_| delta != 0).is_some_and(|j| self.same_document_index(j).is_some())
     }
 
-    /// `to`, o mas alla si ir a ella no cambia nada (su marco ya no esta). No sale del documento
-    /// de arriba por ese motivo: en el ultimo caso se queda en su entrada mas lejana.
-    fn past_unchanged(&self, to: usize, user: bool, alive: impl Fn(FrameDoc) -> bool) -> usize {
-        let Some(from) = self.index.filter(|&i| i != to && to < self.entries.len()) else { return to };
+    /// Para los botones: `to`, o mas alla si ir a ella no cambia nada a la vista (su marco ya no
+    /// esta). No sale del documento de arriba por ese motivo: en el ultimo caso se queda en su
+    /// entrada mas lejana. `history.go` gasta un paso por entrada, como en Chrome.
+    fn past_unchanged(&self, to: usize, user: bool, alive: impl Fn(FrameId) -> bool) -> usize {
+        let Some(from) = self.index.filter(|&i| user && i != to && to < self.entries.len()) else { return to };
         let step: isize = if to > from { 1 } else { -1 };
         let unchanged =
             |j: usize| self.entries[j].doc.is_some() && same_item(&self.entries[from], &self.entries[j]) && self.frame_restores(from, j, &alive).is_empty();
@@ -346,7 +408,6 @@ impl Tab {
             }
             let mut next = at.checked_add_signed(step);
             while let Some(n) = next
-                && user
                 && self.entries.get(n).is_some_and(|e| e.state.skip || e.state.frame_skip)
             {
                 next = n.checked_add_signed(step);
@@ -367,7 +428,7 @@ impl Tab {
 
     /// La entrada a la que se va de verdad al pedir `to` y, si ir a ella solo cambia marcos, desde
     /// cual: entonces se pasa con [`Self::move_frames`], sin tocar el documento de arriba.
-    pub fn plan_traversal(&self, to: usize, user: bool, alive: impl Fn(FrameDoc) -> bool) -> (usize, Option<usize>) {
+    pub fn plan_traversal(&self, to: usize, user: bool, alive: impl Fn(FrameId) -> bool) -> (usize, Option<usize>) {
         let to = self.past_unchanged(to, user, alive);
         let only_frames = |from: usize| same_item(&self.entries[from], &self.entries[to]) && self.same_document_index(to).is_some();
         (to, self.index.filter(|&from| to < self.entries.len() && only_frames(from)))
@@ -377,6 +438,55 @@ impl Tab {
     pub fn move_frames(&mut self, from: usize, to: usize) {
         self.carry_top(from, to);
         self.index = Some(to);
+    }
+
+    /// Lo que cambia al ir de la entrada actual a `to`: si la pagina de arriba, y que marcos.
+    pub fn traversal_changes(&self, to: usize, alive: impl Fn(FrameId) -> bool) -> Option<(bool, Vec<FrameId>)> {
+        let from = self.index.filter(|&i| i < self.entries.len() && to < self.entries.len() && i != to)?;
+        let top = !same_item(&self.entries[from], &self.entries[to]);
+        Some((top, self.frame_restores(from, to, alive).iter().map(|r| r.frame).collect()))
+    }
+
+    /// Si el documento de `by` puede pedir `history.go(delta)`: lo decide el navegador con su
+    /// `sandbox` y con lo que de verdad cambiaria.
+    pub fn may_page_go(&self, delta: i32, by: PageId, procs: &Processes) -> bool {
+        let Some(to) = self.index.and_then(|i| usize::try_from(i as i64 + i64::from(delta)).ok()) else { return false };
+        let changes = self.traversal_changes(to, |f| procs.frame_showing(f).is_some());
+        changes.is_some_and(|(top, frames)| procs.may_traverse(by, top, &frames))
+    }
+
+    /// Lleva los marcos a como estan en la entrada `to` viniendo de `from`: a otra entrada del
+    /// documento que muestran, o cargando el que tenian.
+    pub fn move_frame_documents(&self, from: usize, to: usize, user: bool, procs: &mut Processes) {
+        for r in self.frame_restores(from, to, |f| procs.frame_showing(f).is_some()) {
+            let shows = procs.frame_showing(r.frame).flatten();
+            if r.item.doc != shows.map_or(0, |s| s.1) {
+                procs.frame_load_entry(r.frame, &r.item.shown(), r.view);
+                continue;
+            }
+            procs.frame_stay(r.frame);
+            if let Some(((page, doc), url)) = shows.zip(Url::parse(&r.item.url).ok()) {
+                procs.restore_same_document(page, doc, &url, r.view.current, r.view, Traversal { user, cancelable: false });
+            }
+        }
+    }
+
+    /// Manda su lista a `frame`, o al documento de arriba (ver [`Tab::sync_view`]).
+    pub fn send_history(&self, frame: Option<FrameId>, refused: Option<String>, procs: &mut Processes) {
+        let Some(view) = self.sync_view(frame, refused) else { return };
+        let target = match frame {
+            Some(f) => procs.frame_showing(f).flatten(),
+            None => self.entry().and_then(|e| e.doc),
+        };
+        if let Some((page, doc)) = target {
+            procs.history_listed(page, doc, view);
+        }
+    }
+
+    /// El documento de un marco que ya lleva la cuenta de `change`: el que cambio dentro del suyo.
+    pub fn knows_change(frame: FrameId, change: &FrameChange, procs: &Processes) -> Option<PageId> {
+        let own = change.new.doc == change.left.doc && !change.restored;
+        own.then(|| procs.frame_showing(frame).flatten().map(|(page, _)| page)).flatten()
     }
 
     /// Posicion y longitud del historial conjunto, lo que saben los documentos de la pestana.
@@ -397,7 +507,7 @@ impl App {
     /// Antes de recorrer a la entrada `j`: si solo cambian marcos, se hace aqui. Si no, devuelve a
     /// que entrada ir.
     pub(crate) fn traverse_frames(&mut self, w: usize, t: usize, j: usize, user: bool) -> Option<usize> {
-        let (j, from) = self.windows[w].tabs[t].plan_traversal(j, user, |f| self.s.procs.frame_alive(f));
+        let (j, from) = self.windows[w].tabs[t].plan_traversal(j, user, |f| self.s.procs.frame_showing(f).is_some());
         let Some(from) = from else { return Some(j) };
         self.cancel_nav(w, t);
         let tab = &mut self.windows[w].tabs[t];
@@ -409,31 +519,39 @@ impl App {
         None
     }
 
-    /// Un marco de la pestana cambio dentro de su documento.
-    pub(crate) fn frame_entry(&mut self, w: usize, t: usize, frame: FrameDoc, change: FrameChange) {
-        if let Some(cut) = self.windows[w].tabs[t].frame_changed(frame, change) {
-            self.tell_joint_history(w, t, Some(frame.page));
-            cut.into_iter().for_each(|f| self.sync_history(w, t, Some(f), None));
+    /// Un marco de la pestana cambio, dentro de su documento o cargando otro.
+    pub(crate) fn frame_entry(&mut self, w: usize, t: usize, frame: FrameId, change: FrameChange) {
+        let knows = Tab::knows_change(frame, &change, &self.s.procs);
+        if let Some(lists) = self.windows[w].tabs[t].frame_changed(frame, change) {
+            self.tell_joint_history(w, t, knows);
+            lists.into_iter().for_each(|f| self.sync_history(w, t, Some(f), None));
             self.windows[w].damage_strip();
         }
     }
 
     /// Manda su lista a un documento de la pestana (ver [`Tab::sync_view`]).
-    pub(crate) fn sync_history(&mut self, w: usize, t: usize, frame: Option<FrameDoc>, refused: Option<String>) {
-        let tab = &self.windows[w].tabs[t];
-        let Some(view) = tab.sync_view(frame, refused) else { return };
-        let target = frame.map(|f| (f.page, f.doc)).or_else(|| tab.entry().and_then(|e| e.doc));
-        if let Some((page, doc)) = target {
-            self.s.procs.history_listed(page, doc, view);
-        }
+    pub(crate) fn sync_history(&mut self, w: usize, t: usize, frame: Option<FrameId>, refused: Option<String>) {
+        self.windows[w].tabs[t].send_history(frame, refused, &mut self.s.procs);
     }
 
     /// `navigation.back`, `forward` o `traverseTo` en un marco.
-    pub(crate) fn frame_traverse(&mut self, w: usize, t: usize, frame: FrameDoc, key: &str) {
+    pub(crate) fn frame_traverse(&mut self, w: usize, t: usize, frame: FrameId, key: &str) {
         let tab = &self.windows[w].tabs[t];
         match tab.index.zip(tab.frame_entry_with_key(frame, key)) {
-            Some((at, to)) if to != at => self.go_history(w, t, to as i32 - at as i32, false),
+            Some((at, to)) if to != at => {
+                if let Some((by, _)) = self.s.procs.frame_showing(frame).flatten() {
+                    self.page_go_history(w, t, to as i32 - at as i32, by);
+                }
+            }
             _ => self.sync_history(w, t, Some(frame), Some(key.to_string())),
+        }
+    }
+
+    /// `history.go(delta)` que pide el documento de `by`. Lo que no puede mover no se mueve, sin
+    /// decirle por que.
+    pub(crate) fn page_go_history(&mut self, w: usize, t: usize, delta: i32, by: PageId) {
+        if self.windows[w].tabs[t].may_page_go(delta, by, &self.s.procs) {
+            self.go_history(w, t, delta, false);
         }
     }
 
@@ -446,11 +564,7 @@ impl App {
 
     /// Los marcos que cambian con el recorrido de la entrada `from` a `to`.
     pub(crate) fn restore_frames(&mut self, w: usize, t: usize, from: usize, to: usize, user: bool) {
-        let restores = self.windows[w].tabs[t].frame_restores(from, to, |f| self.s.procs.frame_alive(f));
-        for r in restores {
-            let by = crate::host::Traversal { user, cancelable: false };
-            self.s.procs.restore_same_document(r.frame.page, r.frame.doc, &r.url, r.index, r.view, by);
-        }
+        self.windows[w].tabs[t].move_frame_documents(from, to, user, &mut self.s.procs);
     }
 }
 
