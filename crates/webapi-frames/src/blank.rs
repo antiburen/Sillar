@@ -61,7 +61,7 @@ fn gone(cx: &Cx, n: NodeId) -> bool {
 fn shows_blank(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n).filter(|e| rsm_webapi_core::frames::hosts_frame(e)) else { return false };
-    if !d.is_connected(n) || e.attr("srcdoc").is_some() || gone(cx, n) {
+    if !d.is_connected(n) || gone(cx, n) {
         return false;
     }
     // Aislado sin `allow-same-origin`: su origen es opaco y se ve como de otro origen. Si es
@@ -79,9 +79,10 @@ fn shows_blank(cx: &Cx, n: NodeId) -> bool {
     blank || pending(cx, &d, n)
 }
 
-/// El marco aun carga su primer documento y este sera del mismo origen (`srcdoc`, o un `src`
-/// de ese origen): hasta entonces muestra el inicial, como en los navegadores. Si el `src` es de
-/// otro origen aun no, aunque la ventana ya se conserva al navegar.
+/// El marco aun carga su primer documento (`srcdoc`, o un `src` que se pide, sea del origen que
+/// sea): hasta entonces muestra el inicial, con el origen de quien lo creo, como en los
+/// navegadores. Al llegar el suyo, `loaded` y `moved` lo retiran, y la ventana pasa a verse como
+/// ese documento deje.
 fn pending(cx: &Cx, d: &rsm_dom::Document, n: NodeId) -> bool {
     let Some(e) = d.element(n) else { return false };
     if cx.dead.get() || is_blank_frame(cx) || cx.page.borrow().frame.loaded.contains(&n) {
@@ -96,7 +97,7 @@ fn pending(cx: &Cx, d: &rsm_dom::Document, n: NodeId) -> bool {
     let Some(src) = e.attr("src").map(str::trim).filter(|s| !s.is_empty()) else { return false };
     let page = cx.page.borrow();
     let base = page.frame.base.as_ref().unwrap_or(&page.url);
-    base.join(src).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.origin().same_origin(&page.origin()))
+    base.join(src).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "data" | "blob"))
 }
 
 /// El documento de `n` con el que se esta, `c`, aun espera al que carga: lo que le manden va

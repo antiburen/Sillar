@@ -4834,7 +4834,7 @@ fn a_frame_that_fails_to_load_has_no_document() {
     let mut seen = Seen::default();
     let page = load(&mut p, &net(), &a.url("/"));
     pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title().starts_with("fin "));
-    let expected = "fin basura=null,SecurityError cerrado=null,SecurityError cortada=null,SecurityError antes=true,true,false";
+    let expected = "fin basura=null,SecurityError cerrado=null,SecurityError cortada=null,SecurityError antes=true,true,true";
     assert_eq!(seen.title(), expected, "{:#?}", p.console(page));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }

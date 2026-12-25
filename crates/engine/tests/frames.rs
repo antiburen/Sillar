@@ -126,7 +126,12 @@ fn iframes_ask_the_host_for_their_documents() {
     t.js("const s = document.createElement('iframe'); s.src = 'https://otro.test/x'; window.suelto = document.createElement('iframe'); suelto.src = '/nunca'; document.body.append(s)");
     assert_eq!(frame_url(&t, n + 1), "https://otro.test/x");
     assert_eq!(t.host.frame_loads.len(), n + 2);
-    assert_eq!(t.js("String(suelto.contentWindow) + ' ' + (s.contentWindow !== null) + ' ' + s.contentDocument + ' ' + length"), "null true null 6");
+    // Hasta que llega lo que pide, el marco muestra su documento inicial.
+    assert_eq!(t.js("String(suelto.contentWindow) + ' ' + (s.contentWindow !== null) + ' ' + s.contentDocument.URL + ' ' + length"), "null true about:blank 6");
+    let k = t.host.frame_loads[n + 1].0;
+    t.page.frame_loaded(&mut t.host, k);
+    t.settle();
+    assert_eq!(t.js("String(s.contentDocument) + ' ' + (s.contentWindow !== null)"), "null true");
 }
 
 /// `<embed>` y `<object>` son marcos solo para un PDF: por su `type` o, sin el, por la ruta.
@@ -1137,10 +1142,14 @@ fn a_blank_frame_has_its_own_style_and_layout() {
     // Al retirar el marco se suelta.
     t.js("const el = f; el.remove(); 0");
     assert_eq!(t.js("%frameviews"), "0");
-    // Tambien cuando el marco pasa a mostrar otra cosa.
+    // Tambien cuando el marco pasa a mostrar otra cosa: el inicial sigue hasta que esta llega.
     assert_eq!(t.js("document.body.appendChild(el); el.contentDocument.body.offsetWidth; 0"), "0");
     assert_eq!(t.js("%frameviews"), "1");
     t.js("el.srcdoc = 'x'; el.contentDocument; 0");
+    assert_eq!(t.js("%frameviews"), "1");
+    let k = t.host.frame_loads.last().expect("la carga del srcdoc").0;
+    t.page.frame_loaded(&mut t.host, k);
+    t.settle();
     assert_eq!(t.js("%frameviews"), "0");
 }
 

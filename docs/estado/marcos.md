@@ -113,8 +113,9 @@ Un marco con una URL `blob:` de HTML carga como uno `srcdoc`: el navegador solo 
 Los documentos de una pestaña con el mismo origen exacto y el mismo aislamiento comparten el entorno de JavaScript y se
 alcanzan en la misma tarea, en los dos sentidos: `iframe.contentDocument` y `contentWindow`, `parent`, `top`, `frames[i]`, por
 nombre y `frameElement`, con sus globales y su DOM (cada uno en su realm: `d.body instanceof HTMLElement` es falso desde
-fuera). Lo decide el proceso navegador, y el renderer además no junta documentos cuyo origen no coincida. Un `srcdoc`, o un
-marco con un `src` del mismo origen que aún no cargó, muestra mientras un `about:blank`. Un documento que se va (su marco se
+fuera). Lo decide el proceso navegador, y el renderer además no junta documentos cuyo origen no coincida. Un marco con
+`srcdoc`, o con un `src` que aún no cargó (del origen que sea, también `data:` y `blob:`), muestra mientras un `about:blank` del
+origen de quien lo creó; aislado sin `allow-same-origin`, no. Un documento que se va (su marco se
 navega o se quita) deja lo que se tomó de él, pero inerte: ya no sale nada suyo (red, almacenamiento, mensajes,
 temporizadores). Lo que se hace a través de la ventana de otro sigue siendo de quien lo hace: lo que manda sale en su nombre y
 navegarla con `location` pasa por su `sandbox`, su gesto y su base. Compartir entorno ahorra memoria: en compilación de
@@ -252,7 +253,8 @@ No soportado o pendiente:
   aislamiento (`allow="cross-origin-isolated 'none'"`). Las ventanas de `window.open` no comparten entorno. Cuando lo
   compartan las del mismo origen, un marco de otro sitio que abra una ventana de su propio origen seguirá sin compartirlo (van
   en procesos distintos; Chrome sí).
-- Un marco que aún carga un `src` de otro origen no muestra el `about:blank`.
+- El `about:blank` de un marco que carga algo de otro origen se retira cuando termina de cargar o cuando su documento escribe
+  a quien lo contiene; en Chrome, en cuanto llega el documento.
 - La ventana ajena que un documento guarda y usa otro del mismo origen actúa en nombre de quien la usa (`source` y
   `sandbox`). Excepciones: su `opener`, las ventanas que abrió con `window.open` y las que solo se le presentaron a él como
   `source` se atienden como si las usara el dueño (el navegador solo se las admite a él): el mensaje llega con su `source`

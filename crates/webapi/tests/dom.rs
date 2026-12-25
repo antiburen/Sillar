@@ -1604,7 +1604,7 @@ fn receptores_de_nodo_y_de_elemento() {
         const f = document.createElement('iframe');
         document.body.appendChild(f);
         const cross = document.createElement('iframe');
-        cross.src = 'https://other.test/';
+        cross.sandbox = '';
         document.body.appendChild(cross);
         const bad = [{}, null, undefined, 1, 'x', window, location, Node.prototype, Element.prototype, Object.create(el), new Proxy(el, {}), Object.create(attr)];
         // Con la ventana de otro origen, la comprobacion de origen va antes que la de tipo.

@@ -116,28 +116,42 @@ fn blank_windows_go_away_with_their_frame() {
         eq(g(), 1);
         eq(viejo.Function('return 2')(), 2);
         eq(viejo.document.createElement('b').outerHTML, '<b></b>');
-        // Con `src` o `srcdoc`, o aislado, el marco es de otra ventana.
-        const a = document.createElement('iframe'); a.src = 'https://otro.test/'; document.body.appendChild(a);
+        // Con `src` o `srcdoc`, hasta que llega su documento el marco muestra el inicial.
+        window.a = document.createElement('iframe'); a.src = 'https://otro.test/'; document.body.appendChild(a);
+        eq(a.contentDocument.URL, 'about:blank');
+        window.rw = a.contentWindow;
+        window.b = document.createElement('iframe'); b.srcdoc = '<p>x</p>'; document.body.appendChild(b);
+        eq(b.contentDocument.URL, 'about:blank');
+        // Aislado sin `allow-same-origin`, su origen es otro desde el principio.
+        const c = document.createElement('iframe'); c.sandbox = 'allow-scripts'; document.body.appendChild(c);
+        eq(c.contentDocument, null);
+        const d = document.createElement('iframe'); d.sandbox = 'allow-same-origin'; document.body.appendChild(d);
+        assert(d.contentDocument !== null, 'aislado pero del mismo origen');
+        // Un marco en blanco que pide otra cosa antes de darse por cargado sigue en el inicial.
+        window.e = document.createElement('iframe'); document.body.appendChild(e);
+        assert(e.contentDocument, 'antes');
+        e.src = 'https://otro.test/';
+        eq(e.contentDocument.URL, 'about:blank');
+        "#,
+    );
+    // Llega lo que pedian `a`, `b` y `e` (en esta prueba, de fuera).
+    for n in [0, 1, 4] {
+        let node = iframe(&w, n);
+        w.element_loaded(node, true);
+    }
+    check(
+        &mut w,
+        r#"
         eq(a.contentDocument, null);
-        assert(a.contentWindow && a.contentWindow.postMessage, 'ventana remota');
+        eq(a.contentWindow, rw);
         // De otro origen solo se tocan unas pocas cosas; el resto lanza SecurityError.
-        const rw = a.contentWindow;
         throws(() => rw.eval('1'), 'SecurityError');
         throws(() => rw.document, 'SecurityError');
         throws(() => { rw.x = 1; }, 'SecurityError');
         eq(typeof rw.postMessage, 'function');
         eq(rw.then, undefined);
         eq(rw.window, rw);
-        const b = document.createElement('iframe'); b.srcdoc = '<p>x</p>'; document.body.appendChild(b);
         eq(b.contentDocument, null);
-        const c = document.createElement('iframe'); c.sandbox = 'allow-scripts'; document.body.appendChild(c);
-        eq(c.contentDocument, null);
-        const d = document.createElement('iframe'); d.sandbox = 'allow-same-origin'; document.body.appendChild(d);
-        assert(d.contentDocument !== null, 'aislado pero del mismo origen');
-        // Un marco en blanco que pasa a cargar otra cosa deja de ser accesible.
-        const e = document.createElement('iframe'); document.body.appendChild(e);
-        assert(e.contentDocument, 'antes');
-        e.src = 'https://otro.test/';
         eq(e.contentDocument, null);
         "#,
     );
@@ -201,7 +215,7 @@ fn frames_by_index_and_name() {
         &mut w,
         r#"
         const a = document.createElement('iframe'); a.name = 'uno'; document.body.appendChild(a);
-        const b = document.createElement('iframe'); b.name = 'dos'; b.src = 'https://otro.test/'; document.body.appendChild(b);
+        window.b = document.createElement('iframe'); b.name = 'dos'; b.src = 'https://otro.test/'; document.body.appendChild(b);
         const div = document.createElement('div'); div.id = 'uno'; document.body.appendChild(div);
         eq(length, 2);
         eq(frames[0], a.contentWindow);
@@ -210,6 +224,14 @@ fn frames_by_index_and_name() {
         // El nombre de un marco va antes que el id de un elemento.
         eq(window.uno, a.contentWindow);
         eq(frames.dos, b.contentWindow);
+        "#,
+    );
+    // Llega lo que pedia `b`: hasta entonces mostraba su documento inicial.
+    let b = iframe(&w, 1);
+    w.element_loaded(b, true);
+    check(
+        &mut w,
+        r#"
         // De una ventana de otro origen: sus marcos por nombre o posicion, pero no su API.
         const rw = b.contentWindow;
         const hijo = rw.frames.ctl;
@@ -1656,4 +1678,35 @@ fn fetch_llamado_sobre_un_marco_pide_por_el() {
     w.run_tasks(100);
     assert_eq!(sh.aborted.borrow().len(), 2, "solo las del marco: {:?}", sh.aborted.borrow());
     assert_eq!(js(&mut w, "log.join()"), "cortada,cortada");
+}
+
+/// Todo marco recien insertado tiene en el acto su `about:blank`, del origen de quien lo crea,
+/// pida lo que pida; aislado sin `allow-same-origin`, no.
+#[test]
+fn un_marco_recien_insertado_tiene_su_documento_inicial() {
+    let (mut w, _) = window_with("<!DOCTYPE html><body></body>", WindowOptions { url: "https://example.test/".into(), ..Default::default() });
+    check(
+        &mut w,
+        r#"
+        const sources = [['srcdoc', '<p>x</p>'], ['src', 'https://otro.test/'], ['src', '/propia'], ['src', 'data:text/html,x'],
+                         ['src', URL.createObjectURL(new Blob(['x'], { type: 'text/html' }))]];
+        for (const [name, value] of sources) {
+          const f = document.createElement('iframe'); f.setAttribute(name, value); document.body.appendChild(f);
+          const cw = f.contentWindow;
+          eq(f.contentDocument.URL, 'about:blank', value);
+          eq(cw.location.href, 'about:blank', value);
+          eq(cw.origin, origin, value);
+          eq(cw.document, f.contentDocument, value);
+          eq(cw.parent, window, value);
+          eq(cw.frameElement, f, value);
+          eq(cw.navigator.userAgent, navigator.userAgent, value);
+          assert(cw.Array !== Array, value);
+          f.remove();
+          const g = document.createElement('iframe'); g.sandbox = ''; g.setAttribute(name, value); document.body.appendChild(g);
+          eq(g.contentDocument, null, 'aislado ' + value);
+          throws(() => g.contentWindow.location.href, 'SecurityError', 'aislado ' + value);
+          g.remove();
+        }
+        "#,
+    );
 }

@@ -640,11 +640,14 @@ fn las_trazas_de_la_pagina_no_llevan_los_guiones_del_navegador() {
     assert!(log.iter().any(|l| l.contains("rsm:svgdom") && l.contains("non-finite")), "{log:?}");
 }
 
-/// Una pagina con un marco de otro origen en `f`, puesto despues de cargar: se prueba sin
-/// `settle`, que con un marco que no llega a cargar no encuentra la pagina en reposo.
+/// Una pagina con un marco de otro origen en `f`, puesto despues de cargar y ya cargado (hasta
+/// entonces mostraria su documento inicial, del mismo origen).
 fn page_with_remote_frame() -> Test {
     let mut t = page("");
     t.js("var f = document.createElement('iframe'); f.src = 'https://otro.test/'; document.body.appendChild(f); ''");
+    let k = t.host.frame_loads.last().expect("la carga del marco").0;
+    t.page.frame_loaded(&mut t.host, k);
+    t.settle();
     t
 }
 
