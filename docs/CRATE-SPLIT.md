@@ -91,6 +91,10 @@ controls, the pure queries over the document (form owner, selected options, disa
 body, and calls the rest through `areas.rs` (`Forms`). Pointer Lock went to `rsm-webapi-fullscreen` the same way
 (`PointerLock`).
 
+**Later (done, move only):** `rsm-webapi-dialogs` (about 900): `dialog`, popover, command buttons and the close
+watcher stack, out of `rsm-webapi-forms`, which had passed its budget. Both fill `Forms` in `areas.rs`
+(`rsm_webapi_dialogs::hooks`) and reach each other only through it.
+
 **Later (done, move only):** `rsm-webapi-net` (about 2 100): `fetch`, `Request`, `Response`, `Headers`,
 `XMLHttpRequest` and `sendBeacon`. The object data, the requests in flight and the reading of `data:` and `blob:`
 stay in the core (`net.rs`); the core and `rsm-webapi-cache` call it through the hooks.

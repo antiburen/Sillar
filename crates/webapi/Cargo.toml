@@ -39,6 +39,7 @@ rsm-sys.workspace = true
 rsm-webapi-svg.workspace = true
 rsm-webapi-frames.workspace = true
 rsm-webapi-forms.workspace = true
+rsm-webapi-dialogs.workspace = true
 rsm-webapi-fullscreen.workspace = true
 rsm-webapi-files.workspace = true
 rsm-webapi-dom.workspace = true

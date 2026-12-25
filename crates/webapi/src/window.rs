@@ -2149,7 +2149,7 @@ fn hide_unsupported(cx: &Cx, rt: &mut Runtime) -> crate::cx::Res<()> {
 
 /// Las areas que el nucleo llama por enganche (ver `areas`).
 const AREAS: crate::areas::Areas = crate::areas::Areas {
-    forms: rsm_webapi_forms::HOOKS,
+    forms: rsm_webapi_dialogs::hooks(rsm_webapi_forms::HOOKS),
     pointer_lock: rsm_webapi_core::areas::PointerLock {
         element: rsm_webapi_fullscreen::pointerlock::element_extras,
         document: rsm_webapi_fullscreen::pointerlock::document_extras,

@@ -1,4 +1,4 @@
-//! Lo que el nucleo sabe de popover sin `rsm-webapi-forms`, que tiene el comportamiento.
+//! Lo que el nucleo sabe de popover sin `rsm-webapi-dialogs`, que tiene el comportamiento.
 
 use crate::cx::Cx;
 use rsm_dom::NodeId;

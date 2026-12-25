@@ -5,16 +5,12 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-mod closewatch;
-mod command;
-mod popover;
-
-use closewatch::Watch;
 use rsm_css::StateFlags;
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_formvalue::{Kind, Limits, MomentType, Style, civil_from_days, days_from_civil};
 use rsm_html::encoding::Encoding;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use rsm_webapi_core::areas::areas;
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res, State, UNDEF};
 use rsm_webapi_core::data::BlobData;
@@ -34,11 +30,8 @@ use rsm_webapi_host::host::ConsoleLevel;
 pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
     register,
     install: install_named_constructors,
-    popover_members: popover::element_members,
     click: click_method,
     image_members: image_extras,
-    dialog_members: dialog_details_extras,
-    invoker_members: popover::invoker_members,
     control_members: form_extras,
     set_checked,
     set_length: options_set_length,
@@ -52,12 +45,9 @@ pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
     sync_controls,
     state_flags,
     dispatch_click,
-    light_dismiss: popover::light_dismiss,
-    close_request: closewatch::close_request,
-    popover_removed: popover::removed,
-    popover_attribute: popover::attribute_changed,
-    hide_for_fullscreen: popover::hide_for_fullscreen,
     commit_value,
+    // Lo demas lo pone `rsm-webapi-dialogs`.
+    ..rsm_webapi_core::areas::Forms::NONE
 };
 
 fn is_submittable(d: &Document, n: NodeId) -> bool {
@@ -432,7 +422,7 @@ fn will_validate(d: &Document, n: NodeId) -> bool {
             let t = input_type(d, n);
             !matches!(t.as_str(), "hidden" | "reset" | "button") && !has_attr(d, n, "readonly")
         }
-        "button" => command::button_type(d, n) == "submit",
+        "button" => (areas().forms.button_type)(d, n) == "submit",
         "textarea" => !has_attr(d, n, "readonly"),
         _ => true,
     }
@@ -895,7 +885,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
         let dialog = cx.doc().ancestors(form).find(|&a| html_is(&cx.doc(), a, "dialog"));
         if let Some(dl) = dialog {
             let rv = submitter.map(|s| get_attr(&cx.doc(), s, "value").unwrap_or_default());
-            close_dialog(cx, rt, dl, rv, None)?;
+            (areas().forms.close_dialog)(cx, rt, dl, rv, None)?;
         }
         return Ok(());
     }
@@ -1175,13 +1165,13 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
             if is_disabled(&cx.doc(), a) {
                 return Ok(());
             }
-            let t = command::button_type(&cx.doc(), a);
+            let t = (areas().forms.button_type)(&cx.doc(), a);
             let form = form_owner(cx, &cx.doc(), a);
             // Sin formulario que enviar o restablecer, su orden o su popover.
             match (t, form) {
                 ("reset", Some(f)) => reset_form(cx, rt, f)?,
                 ("submit", Some(f)) => submit_form(cx, rt, f, Some(a), false, aside)?,
-                _ => command::activate(cx, rt, a)?,
+                _ => (areas().forms.activate_command)(cx, rt, a)?,
             }
         }
         "input" => {
@@ -1209,7 +1199,7 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
                 }
                 "file" => (rsm_webapi_core::areas::areas().files_choose)(cx, rt, a)?,
                 "button" => {
-                    crate::popover::invoke(cx, rt, a)?;
+                    (areas().forms.invoke_popover)(cx, rt, a)?;
                 }
                 _ => {}
             }
@@ -1247,182 +1237,6 @@ pub fn toggle_details(cx: &Cx, rt: &mut Runtime, details: NodeId) -> Res<()> {
     } else {
         domcore::set_attribute(cx, rt, details, None, None, "open", "")
     }
-}
-
-// ---- dialog ----
-
-/// Cierra un dialogo abierto, con `rv` en `returnValue`; `source` es el boton que lo pide.
-pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<String>, source: Option<NodeId>) -> Res<()> {
-    if !has_attr(&cx.doc(), dl, "open") {
-        return Ok(());
-    }
-    popover::toggle_event(cx, rt, dl, "open", "closed", false, source)?;
-    if !has_attr(&cx.doc(), dl, "open") {
-        return Ok(());
-    }
-    popover::queue_toggle(cx, rt, dl, "open", "closed", source)?;
-    domcore::remove_attribute(cx, rt, dl, None, "open")?;
-    {
-        let mut s = cx.s.borrow_mut();
-        let x = s.node_extra.entry(dl).or_default();
-        x.dialog_modal = false;
-        if let Some(v) = rv {
-            x.return_value = Some(v);
-        }
-    }
-    cx.s.borrow_mut().modals.retain(|&x| x != dl);
-    closewatch::remove(cx, rt, Watch::Dialog(dl))?;
-    state_changed(cx, rt, dl);
-    rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(dl), "close", false, false)?;
-    Ok(())
-}
-
-/// Pide cerrar un dialogo abierto: `cancel` y, si nadie lo impide, se cierra. Falso si se impidio.
-pub(crate) fn dialog_request_close(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<String>, by_user: bool, source: Option<NodeId>) -> Res<bool> {
-    if !has_attr(&cx.doc(), dl, "open") || !cx.doc().is_connected(dl) {
-        return Ok(true);
-    }
-    if !closewatch::cancel_dialog(cx, rt, dl, by_user)? {
-        return Ok(false);
-    }
-    close_dialog(cx, rt, dl, rv, source)?;
-    Ok(true)
-}
-
-/// `closedBy`: el del atributo o, sin uno conocido, `closerequest` si es modal y `none` si no.
-pub(crate) fn closed_by(cx: &Cx, dl: NodeId) -> &'static str {
-    let d = cx.doc();
-    let v = d.attr(dl, "closedby").unwrap_or_default();
-    match ["any", "closerequest", "none"].into_iter().find(|k| v.eq_ignore_ascii_case(k)) {
-        Some(k) => k,
-        None if cx.s.borrow().node_extra.get(&dl).is_some_and(|x| x.dialog_modal) && has_attr(&d, dl, "open") => "closerequest",
-        None => "none",
-    }
-}
-
-/// Pulsar fuera del dialogo `closedby=any` de encima pide cerrarlo.
-pub(crate) fn dialog_light_dismiss(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
-    let Some(top) = closewatch::top_dialog(cx, rt)? else { return Ok(()) };
-    let mut inside = target.is_some_and(|t| t == top || cx.doc().flat_chain(t).any(|a| a == top));
-    // Su telon tambien da el suceso al dialogo: se distingue porque cae fuera de su caja.
-    if target == Some(top)
-        && let Some((x, y)) = at
-        && let Some(r) = cx.with_host(|h, d| h.client_rects(d, top)).first()
-    {
-        inside = x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
-    }
-    if !inside && closed_by(cx, top) == "any" {
-        dialog_request_close(cx, rt, top, None, true, None)?;
-    }
-    Ok(())
-}
-
-/// `show()` y `showModal()` de un dialogo cerrado.
-pub(crate) fn show_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, modal: bool, source: Option<NodeId>) -> Res<()> {
-    if !popover::toggle_event(cx, rt, n, "closed", "open", true, source)? {
-        return Ok(());
-    }
-    // Un oyente de `beforetoggle` pudo cambiarlo todo.
-    if has_attr(&cx.doc(), n, "open") || modal && (!cx.doc().is_connected(n) || rsm_webapi_core::popover::is_open(cx, n)) {
-        return Ok(());
-    }
-    popover::queue_toggle(cx, rt, n, "closed", "open", source)?;
-    domcore::set_attribute(cx, rt, n, None, None, "open", "")?;
-    if modal {
-        let d = cx.doc();
-        let mut s = cx.s.borrow_mut();
-        s.enter_layer(n);
-        s.node_extra.entry(n).or_default().dialog_modal = true;
-        // Los que se quitaron del documento o perdieron `open` sin `close()` salen aqui: la lista
-        // no crece sin fin.
-        s.modals.retain(|&x| x != n && d.is_connected(x) && d.attr(x, "open").is_some());
-        s.modals.push(n);
-    }
-    // Uno que no es modal solo lo cierran Escape o un clic fuera si `closedby` lo dice.
-    if modal || closed_by(cx, n) != "none" {
-        closewatch::add(cx, rt, Watch::Dialog(n))?;
-    }
-    if !modal {
-        return Ok(());
-    }
-    state_changed(cx, rt, n);
-    let target = {
-        let d = cx.doc();
-        d.descendants(n).find(|&x| has_attr(&d, x, "autofocus")).or_else(|| d.descendants(n).find(|&x| rsm_webapi_core::elements::default_focusable(&d, x)))
-    };
-    rsm_webapi_core::focus::focus_node(cx, rt, target.unwrap_or(n))?;
-    Ok(())
-}
-
-pub(crate) fn dialog_details_extras(name: &str, c: Cls) -> Cls {
-    if name == "HTMLDetailsElement" {
-        return c;
-    }
-    c.accessor(
-        "closedBy",
-        |cx, rt, call| {
-            let n = this_element(cx, rt, call)?;
-            let v = closed_by(cx, n);
-            sv(rt, v)
-        },
-        |cx, rt, call| {
-            let n = this_element(cx, rt, call)?;
-            let v = arg_str(cx, rt, call, 0)?;
-            domcore::set_attribute(cx, rt, n, None, None, "closedby", &v)?;
-            UNDEF
-        },
-    )
-    .accessor(
-        "returnValue",
-        |cx, rt, call| {
-            let n = this_element(cx, rt, call)?;
-            let v = cx.s.borrow().node_extra.get(&n).and_then(|x| x.return_value.clone()).unwrap_or_default();
-            sv(rt, &v)
-        },
-        |cx, rt, call| {
-            let n = this_element(cx, rt, call)?;
-            let v = arg_str(cx, rt, call, 0)?;
-            cx.s.borrow_mut().node_extra.entry(n).or_default().return_value = Some(v.into());
-            UNDEF
-        },
-    )
-    .method("show", 0, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        if has_attr(&cx.doc(), n, "open") {
-            if cx.s.borrow().node_extra.get(&n).is_some_and(|x| x.dialog_modal) {
-                return Err(dom_err(cx, rt, "InvalidStateError", "The dialog is already open as a modal dialog."));
-            }
-            return UNDEF;
-        }
-        show_dialog(cx, rt, n, false, None)?;
-        UNDEF
-    })
-    .method("showModal", 0, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        if has_attr(&cx.doc(), n, "open") {
-            if cx.s.borrow().node_extra.get(&n).is_some_and(|x| x.dialog_modal) {
-                return UNDEF;
-            }
-            return Err(dom_err(cx, rt, "InvalidStateError", "The dialog is already open as a non-modal dialog."));
-        }
-        if !cx.doc().is_connected(n) {
-            return Err(dom_err(cx, rt, "InvalidStateError", "The element is not in a Document."));
-        }
-        show_dialog(cx, rt, n, true, None)?;
-        UNDEF
-    })
-    .method("close", 0, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        let rv = opt_str(cx, rt, call.arg(0))?;
-        close_dialog(cx, rt, n, rv, None)?;
-        UNDEF
-    })
-    .method("requestClose", 0, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        let rv = opt_str(cx, rt, call.arg(0))?;
-        dialog_request_close(cx, rt, n, rv, false, None)?;
-        UNDEF
-    })
 }
 
 pub(crate) fn image_extras(c: Cls) -> Cls {
@@ -2141,7 +1955,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 },
             )
         }
-        "HTMLButtonElement" => command::button_members(constraint_mixin(c)).accessor(
+        "HTMLButtonElement" => (areas().forms.button_members)(constraint_mixin(c)).accessor(
             "formAction",
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
@@ -2389,7 +2203,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 if let Some(s) = sub {
                     let ok = {
                         let d = cx.doc();
-                        let is_submit = (html_is(&d, s, "button") && command::button_type(&d, s) == "submit")
+                        let is_submit = (html_is(&d, s, "button") && (areas().forms.button_type)(&d, s) == "submit")
                             || (html_is(&d, s, "input") && matches!(input_type(&d, s).as_str(), "submit" | "image"));
                         if !is_submit { None } else { Some(form_owner(cx, &d, s) == Some(n)) }
                     };

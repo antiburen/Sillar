@@ -316,7 +316,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi-svg | dom, js, webapi-host, webapi-core | SVG DOM for scripts: geometry, `getCTM`, text metrics and the animated value classes (`svgdom.js`) |
 | webapi-frames | dom, html, js, url, webapi-host, webapi-core | other windows for scripts: `parent`, `top`, `contentWindow`, cross-origin objects, `postMessage`, `window.open`, `opener` and the initial blank document of frames |
 | webapi-fullscreen | dom, js, webapi-core | Fullscreen API and Pointer Lock for scripts: requests, events and the `webkit` names |
-| webapi-forms | dom, css, html, js, url, strings, formvalue, webapi-host, webapi-core | forms and popover for scripts: values, constraint validation, submission and reset, activation (`click`), `dialog`, `details`, `select` and the `popover` attribute |
+| webapi-forms | dom, css, html, js, url, strings, formvalue, webapi-host, webapi-core | forms for scripts: values, constraint validation, submission and reset, activation (`click`), `details` and `select` |
+| webapi-dialogs | dom, js, webapi-core | `dialog`, the `popover` attribute and command buttons (`commandfor`) for scripts, and what Escape or a click outside closes |
 | webapi | url, dom, html, css, js, webapi-host, webapi-core and the areas | facade: `Window`, worker thread, hook table; re-exports the interface of all of them; geometry, network and storage are provided by the embedder |
 | webgl | - | GLSL ES to HLSL, validated WebGL GL state, commands and messages with the GPU process |
 | webgl-gpu | sys, webgl | WebGL command executor on Direct3D 11 and context server (GPU process) |

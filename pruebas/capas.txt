@@ -115,6 +115,7 @@ crate rsm-webapi-frames 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-host rsm-we
 crate rsm-webapi-fsaccess 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fullscreen 5 rsm-dom rsm-js rsm-webapi-core
 crate rsm-webapi-forms 5 rsm-dom rsm-css rsm-html rsm-js rsm-url rsm-strings rsm-formvalue rsm-webapi-host rsm-webapi-core
+crate rsm-webapi-dialogs 5 rsm-dom rsm-js rsm-webapi-core
 crate rsm-webapi-files 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
 
 # Capa 6: fachada de la API web.
@@ -124,7 +125,7 @@ crate rsm-webapi-net 5 rsm-url rsm-html rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-pictures   5  rsm-gfx rsm-image rsm-svg rsm-text
 # Generador de PDF de lo que se imprime (rsm-pdf solo en pruebas, para abrir lo que sale).
 crate rsm-print      5  rsm-codec rsm-gfx rsm-text rsm-compose dev:rsm-css dev:rsm-image dev:rsm-pdf
-crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-codecs rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess rsm-webapi-forms
+crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-codecs rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess rsm-webapi-forms rsm-webapi-dialogs
 
 # El audio y el video de un documento sin el documento: encima de la API web de medios, debajo del motor.
 crate rsm-engine-media 6 rsm-compose rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-media rsm-strings rsm-text rsm-url rsm-webapi-host rsm-webapi-media
@@ -185,7 +186,7 @@ excepcion rsm-webgl/glsl        8000  2027-06-30  compilador GLSL propio; candid
 excepcion rsm-parked            1400  2027-06-30  crate nuevo y pequeno: su tamano al separarlo mas un 10 %
 excepcion rsm-files              755  2027-06-30  crate pequeno: con la lectura para enviar desde disco, su tamano mas un 10 %
 excepcion rsm-webapi-files       235  2027-06-30  crate nuevo y pequeno: su tamano al crearlo mas un 10 %
-excepcion rsm-webapi-forms    3080  2027-06-30  crate nuevo: su tamano al separarlo del nucleo mas un 5 %
+excepcion rsm-webapi-forms    2655  2027-06-30  sin los dialogos (rsm-webapi-dialogs): su tamano al separarlos mas un 5 %
 excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
 excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300

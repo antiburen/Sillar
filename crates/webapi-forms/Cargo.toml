@@ -1,6 +1,6 @@
 [package]
 name = "rsm-webapi-forms"
-description = "Formularios y popover para los scripts"
+description = "Formularios para los scripts"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

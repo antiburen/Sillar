@@ -156,10 +156,10 @@ pub(crate) fn close_request(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
                 popover::hide(cx, rt, n, true, false)?;
             }
             // Con `closedby=none` Escape no hace nada, ni cierra lo de debajo.
-            Watch::Dialog(n) if crate::closed_by(cx, n) == "none" => {}
+            Watch::Dialog(n) if crate::dialog::closed_by(cx, n) == "none" => {}
             Watch::Dialog(n) => {
                 handled = true;
-                if !crate::dialog_request_close(cx, rt, n, None, true, None)? {
+                if !crate::dialog::dialog_request_close(cx, rt, n, None, true, None)? {
                     break;
                 }
             }

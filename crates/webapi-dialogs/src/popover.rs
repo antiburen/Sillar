@@ -254,7 +254,7 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
 /// Pulsacion del usuario en `target`: cierra los `auto` que no lo contienen.
 pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, event: &str, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
     if event == "pointerdown" {
-        crate::dialog_light_dismiss(cx, rt, target, at)?;
+        crate::dialog::dialog_light_dismiss(cx, rt, target, at)?;
     }
     let stack = auto_stack(cx);
     if stack.is_empty() {

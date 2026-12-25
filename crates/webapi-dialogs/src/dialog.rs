@@ -1,0 +1,189 @@
+//! `<dialog>` (HTML): `show`, `showModal`, `close` y `requestClose`, `returnValue`, `closedBy` y
+//! el cierre por clic fuera.
+
+use crate::closewatch::{self, Watch};
+use crate::popover;
+use rsm_dom::NodeId;
+use rsm_js::Runtime;
+use rsm_webapi_core::bind::*;
+use rsm_webapi_core::cx::{Cx, Res, UNDEF};
+use rsm_webapi_core::domcore::{self, has_attr};
+use rsm_webapi_core::element::this_element;
+use rsm_webapi_core::events::Tgt;
+use rsm_webapi_core::exc::dom_err;
+use rsm_webapi_core::forms::state_changed;
+
+/// Cierra un dialogo abierto, con `rv` en `returnValue`; `source` es el boton que lo pide.
+pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<String>, source: Option<NodeId>) -> Res<()> {
+    if !has_attr(&cx.doc(), dl, "open") {
+        return Ok(());
+    }
+    popover::toggle_event(cx, rt, dl, "open", "closed", false, source)?;
+    if !has_attr(&cx.doc(), dl, "open") {
+        return Ok(());
+    }
+    popover::queue_toggle(cx, rt, dl, "open", "closed", source)?;
+    domcore::remove_attribute(cx, rt, dl, None, "open")?;
+    {
+        let mut s = cx.s.borrow_mut();
+        let x = s.node_extra.entry(dl).or_default();
+        x.dialog_modal = false;
+        if let Some(v) = rv {
+            x.return_value = Some(v);
+        }
+    }
+    cx.s.borrow_mut().modals.retain(|&x| x != dl);
+    closewatch::remove(cx, rt, Watch::Dialog(dl))?;
+    state_changed(cx, rt, dl);
+    rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(dl), "close", false, false)?;
+    Ok(())
+}
+
+/// Pide cerrar un dialogo abierto: `cancel` y, si nadie lo impide, se cierra. Falso si se impidio.
+pub(crate) fn dialog_request_close(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<String>, by_user: bool, source: Option<NodeId>) -> Res<bool> {
+    if !has_attr(&cx.doc(), dl, "open") || !cx.doc().is_connected(dl) {
+        return Ok(true);
+    }
+    if !closewatch::cancel_dialog(cx, rt, dl, by_user)? {
+        return Ok(false);
+    }
+    close_dialog(cx, rt, dl, rv, source)?;
+    Ok(true)
+}
+
+/// `closedBy`: el del atributo o, sin uno conocido, `closerequest` si es modal y `none` si no.
+pub(crate) fn closed_by(cx: &Cx, dl: NodeId) -> &'static str {
+    let d = cx.doc();
+    let v = d.attr(dl, "closedby").unwrap_or_default();
+    match ["any", "closerequest", "none"].into_iter().find(|k| v.eq_ignore_ascii_case(k)) {
+        Some(k) => k,
+        None if cx.s.borrow().node_extra.get(&dl).is_some_and(|x| x.dialog_modal) && has_attr(&d, dl, "open") => "closerequest",
+        None => "none",
+    }
+}
+
+/// Pulsar fuera del dialogo `closedby=any` de encima pide cerrarlo.
+pub(crate) fn dialog_light_dismiss(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
+    let Some(top) = closewatch::top_dialog(cx, rt)? else { return Ok(()) };
+    let mut inside = target.is_some_and(|t| t == top || cx.doc().flat_chain(t).any(|a| a == top));
+    // Su telon tambien da el suceso al dialogo: se distingue porque cae fuera de su caja.
+    if target == Some(top)
+        && let Some((x, y)) = at
+        && let Some(r) = cx.with_host(|h, d| h.client_rects(d, top)).first()
+    {
+        inside = x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+    }
+    if !inside && closed_by(cx, top) == "any" {
+        dialog_request_close(cx, rt, top, None, true, None)?;
+    }
+    Ok(())
+}
+
+/// `show()` y `showModal()` de un dialogo cerrado.
+pub(crate) fn show_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, modal: bool, source: Option<NodeId>) -> Res<()> {
+    if !popover::toggle_event(cx, rt, n, "closed", "open", true, source)? {
+        return Ok(());
+    }
+    // Un oyente de `beforetoggle` pudo cambiarlo todo.
+    if has_attr(&cx.doc(), n, "open") || modal && (!cx.doc().is_connected(n) || rsm_webapi_core::popover::is_open(cx, n)) {
+        return Ok(());
+    }
+    popover::queue_toggle(cx, rt, n, "closed", "open", source)?;
+    domcore::set_attribute(cx, rt, n, None, None, "open", "")?;
+    if modal {
+        let d = cx.doc();
+        let mut s = cx.s.borrow_mut();
+        s.enter_layer(n);
+        s.node_extra.entry(n).or_default().dialog_modal = true;
+        // Los que se quitaron del documento o perdieron `open` sin `close()` salen aqui: la lista
+        // no crece sin fin.
+        s.modals.retain(|&x| x != n && d.is_connected(x) && d.attr(x, "open").is_some());
+        s.modals.push(n);
+    }
+    // Uno que no es modal solo lo cierran Escape o un clic fuera si `closedby` lo dice.
+    if modal || closed_by(cx, n) != "none" {
+        closewatch::add(cx, rt, Watch::Dialog(n))?;
+    }
+    if !modal {
+        return Ok(());
+    }
+    state_changed(cx, rt, n);
+    let target = {
+        let d = cx.doc();
+        d.descendants(n).find(|&x| has_attr(&d, x, "autofocus")).or_else(|| d.descendants(n).find(|&x| rsm_webapi_core::elements::default_focusable(&d, x)))
+    };
+    rsm_webapi_core::focus::focus_node(cx, rt, target.unwrap_or(n))?;
+    Ok(())
+}
+
+/// Miembros de `HTMLDialogElement`; `HTMLDetailsElement` pasa por el mismo enganche y no anade nada.
+pub(crate) fn members(name: &str, c: Cls) -> Cls {
+    if name == "HTMLDetailsElement" {
+        return c;
+    }
+    c.accessor(
+        "closedBy",
+        |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            let v = closed_by(cx, n);
+            sv(rt, v)
+        },
+        |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            let v = arg_str(cx, rt, call, 0)?;
+            domcore::set_attribute(cx, rt, n, None, None, "closedby", &v)?;
+            UNDEF
+        },
+    )
+    .accessor(
+        "returnValue",
+        |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            let v = cx.s.borrow().node_extra.get(&n).and_then(|x| x.return_value.clone()).unwrap_or_default();
+            sv(rt, &v)
+        },
+        |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            let v = arg_str(cx, rt, call, 0)?;
+            cx.s.borrow_mut().node_extra.entry(n).or_default().return_value = Some(v.into());
+            UNDEF
+        },
+    )
+    .method("show", 0, |cx, rt, call| {
+        let n = this_element(cx, rt, call)?;
+        if has_attr(&cx.doc(), n, "open") {
+            if cx.s.borrow().node_extra.get(&n).is_some_and(|x| x.dialog_modal) {
+                return Err(dom_err(cx, rt, "InvalidStateError", "The dialog is already open as a modal dialog."));
+            }
+            return UNDEF;
+        }
+        show_dialog(cx, rt, n, false, None)?;
+        UNDEF
+    })
+    .method("showModal", 0, |cx, rt, call| {
+        let n = this_element(cx, rt, call)?;
+        if has_attr(&cx.doc(), n, "open") {
+            if cx.s.borrow().node_extra.get(&n).is_some_and(|x| x.dialog_modal) {
+                return UNDEF;
+            }
+            return Err(dom_err(cx, rt, "InvalidStateError", "The dialog is already open as a non-modal dialog."));
+        }
+        if !cx.doc().is_connected(n) {
+            return Err(dom_err(cx, rt, "InvalidStateError", "The element is not in a Document."));
+        }
+        show_dialog(cx, rt, n, true, None)?;
+        UNDEF
+    })
+    .method("close", 0, |cx, rt, call| {
+        let n = this_element(cx, rt, call)?;
+        let rv = opt_str(cx, rt, call.arg(0))?;
+        close_dialog(cx, rt, n, rv, None)?;
+        UNDEF
+    })
+    .method("requestClose", 0, |cx, rt, call| {
+        let n = this_element(cx, rt, call)?;
+        let rv = opt_str(cx, rt, call.arg(0))?;
+        dialog_request_close(cx, rt, n, rv, false, None)?;
+        UNDEF
+    })
+}

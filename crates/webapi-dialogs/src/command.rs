@@ -179,9 +179,9 @@ fn run(cx: &Cx, rt: &mut Runtime, button: NodeId, target: NodeId, command: &str)
                 popover::show(cx, rt, target, false, source)?;
             }
         }
-        "close" => crate::close_dialog(cx, rt, target, value, source)?,
+        "close" => crate::dialog::close_dialog(cx, rt, target, value, source)?,
         "request-close" => {
-            crate::dialog_request_close(cx, rt, target, value, false, source)?;
+            crate::dialog::dialog_request_close(cx, rt, target, value, false, source)?;
         }
         "show-modal" => {
             let usable = {
@@ -189,7 +189,7 @@ fn run(cx: &Cx, rt: &mut Runtime, button: NodeId, target: NodeId, command: &str)
                 !has_attr(&d, target, "open") && d.is_connected(target)
             };
             if usable && !is_open(cx, target) {
-                crate::show_dialog(cx, rt, target, true, source)?;
+                crate::dialog::show_dialog(cx, rt, target, true, source)?;
             }
         }
         _ => {}

@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock};
 /// Registro de clases de un area, en el punto del registro general donde estaba.
 pub(crate) type Register = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<()>;
 
-/// Enganches de formularios y popover (`rsm-webapi-forms`).
+/// Enganches de formularios (`rsm-webapi-forms`), dialogos y popover (`rsm-webapi-dialogs`).
 #[derive(Clone, Copy)]
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Forms {
@@ -60,10 +60,17 @@ pub struct Forms {
     pub hide_for_fullscreen: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
     /// El `change` de un campo de texto que el usuario deja cambiado.
     pub commit_value: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+    /// Lo que los formularios piden a `rsm-webapi-dialogs`: el tipo y los miembros de un boton, lo
+    /// que hace al pulsarlo y el cierre de un dialogo al enviar su formulario.
+    pub button_type: fn(&Document, NodeId) -> &'static str,
+    pub button_members: fn(Cls) -> Cls,
+    pub activate_command: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+    pub invoke_popover: fn(&Cx, &mut Runtime, NodeId) -> Res<bool>,
+    pub close_dialog: fn(&Cx, &mut Runtime, NodeId, Option<String>, Option<NodeId>) -> Res<()>,
 }
 
 impl Forms {
-    const NONE: Forms = Forms {
+    pub const NONE: Forms = Forms {
         register: |_, _, _| Ok(()),
         install: |_, _| Ok(()),
         popover_members: |c| c,
@@ -90,6 +97,11 @@ impl Forms {
         popover_attribute: |_, _, _| Ok(()),
         hide_for_fullscreen: |_, _, _| Ok(()),
         commit_value: |_, _, _| Ok(()),
+        button_type: |_, _| "submit",
+        button_members: |c| c,
+        activate_command: |_, _, _| Ok(()),
+        invoke_popover: |_, _, _| Ok(false),
+        close_dialog: |_, _, _, _, _| Ok(()),
     };
 }
 
