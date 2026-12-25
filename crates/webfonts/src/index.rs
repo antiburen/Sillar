@@ -1,6 +1,7 @@
 //! Que caras de una familia cubren un caracter, sin recorrerlas todas, y las claves con que las
 //! ven los scripts.
 
+use crate::limits::MAX_GROUP_RANGES;
 use rsm_css::FontFaceRule;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
@@ -21,15 +22,35 @@ pub(crate) struct Group {
 }
 
 impl Group {
-    /// Llama a `hit` con cada cara con un rango que contiene `c`.
-    pub fn covering(&self, c: u32, mut hit: impl FnMut(usize)) {
-        let mut k = self.spans.partition_point(|s| s.0 <= c);
-        while k > 0 && self.reach[k - 1] >= c {
-            k -= 1;
-            if self.spans[k].1 >= c {
-                hit(self.spans[k].2);
+    /// Llama a `hit` (quiza varias veces) con cada cara con un rango que contiene alguno de
+    /// `chars`, ordenados y sin repetir. Devuelve los pasos dados, que estan acotados: del orden
+    /// de los rangos mas los caracteres, aunque todos los rangos se solapen.
+    pub fn covered(&self, chars: &[u32], mut hit: impl FnMut(usize)) -> usize {
+        // Caracter a caracter mientras salga mas barato que pasar una vez por todos los rangos.
+        let mut steps = 0;
+        for &c in chars {
+            let mut k = self.spans.partition_point(|s| s.0 <= c);
+            steps += 1;
+            while k > 0 && self.reach[k - 1] >= c && steps <= self.spans.len() {
+                k -= 1;
+                steps += 1;
+                if self.spans[k].1 >= c {
+                    hit(self.spans[k].2);
+                }
+            }
+            if steps > self.spans.len() {
+                // Rangos y caracteres van ordenados: basta una pasada por los dos.
+                let mut next = 0;
+                for &(lo, hi, i) in &self.spans {
+                    next += chars[next..].iter().take_while(|&&c| c < lo).count();
+                    if chars.get(next).is_some_and(|&c| c <= hi) {
+                        hit(i);
+                    }
+                }
+                return steps + self.spans.len() + next;
             }
         }
+        steps
     }
 }
 
@@ -45,10 +66,11 @@ pub(crate) fn groups<'a>(faces: impl Iterator<Item = (usize, &'a FontFaceRule)>)
         });
         let g = &mut out[n];
         g.faces.push(i);
-        if rule.unicode_range.is_empty() {
+        if rule.unicode_range.is_empty() || g.spans.len() + rule.unicode_range.len() > MAX_GROUP_RANGES {
             g.any.push(i);
+        } else {
+            g.spans.extend(rule.unicode_range.iter().map(|r| (r.0, r.1, i)));
         }
-        g.spans.extend(rule.unicode_range.iter().map(|r| (r.0, r.1, i)));
     }
     for g in &mut out {
         g.spans.sort_unstable();
@@ -110,15 +132,35 @@ mod tests {
         let sheet = rsm_css::StyleSheet::parse(&css, Default::default());
         let rules = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some(&**f) } else { None });
         let groups = groups(rules.enumerate());
-        let covering = |c| {
+        let covering = |chars: &[u32]| {
             let mut found = Vec::new();
-            groups[0].covering(c, |i| found.push(i));
+            groups[0].covered(chars, |i| found.push(i));
             found.sort_unstable();
+            found.dedup();
             found
         };
         assert_eq!(groups.len(), 1);
         for (c, want) in [(0, vec![0]), (0x0f, vec![0, 1]), (0x37, vec![0, 2]), (0x64, vec![0]), (0x65, vec![]), (0x70, vec![2]), (0x71, vec![])] {
-            assert_eq!(covering(c), want, "U+{c:X}");
+            assert_eq!(covering(&[c]), want, "U+{c:X}");
         }
+        // Muchos a la vez: la misma respuesta por la pasada unica.
+        assert_eq!(covering(&[0, 0x0f, 0x37, 0x70, 0x71]), [0, 1, 2]);
+        assert_eq!(covering(&[0x65, 0x71]), [] as [usize; 0]);
+    }
+
+    /// Con miles de caras de rangos anchos solapados y un texto largo, los pasos no son el
+    /// producto de las dos cosas sino su suma.
+    #[test]
+    fn a_search_takes_steps_for_the_ranges_plus_the_characters() {
+        let ranges: Vec<String> = (0..50).map(|k| format!("U+{:X}-{:X}", k * 2, 0x2_0000 + k)).collect();
+        let css: String = (0..1000).map(|_| format!("@font-face{{font-family:f;src:url(a);unicode-range:{}}}", ranges.join(","))).collect();
+        let sheet = rsm_css::StyleSheet::parse(&css, Default::default());
+        let rules = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some(&**f) } else { None });
+        let groups = groups(rules.enumerate());
+        let chars: Vec<u32> = (0x100..0x100 + 100_000).collect();
+        let mut hits = vec![false; 1000];
+        let steps = groups[0].covered(&chars, |i| hits[i] = true);
+        assert!(hits.iter().all(|&h| h));
+        assert!(steps <= 2 * 50_000 + chars.len() + 2, "{steps}");
     }
 }

@@ -5,6 +5,9 @@
 pub const MAX_WEB_FONTS: usize = 4096;
 /// Caras cargadas o cargandose a la vez, que son las que cuestan memoria: la que pasa falla.
 pub const MAX_LOADED_FONTS: usize = 512;
+/// Rangos de `unicode-range` que se indexan por familia y peso (la mayor familia real pasa de
+/// largo sin llegar): una cara que ya no cabe vale para cualquier caracter.
+pub const MAX_GROUP_RANGES: usize = 1 << 18;
 /// Caras que pueden crear los scripts con `new FontFace(...)`.
 pub const MAX_SCRIPT_FONT_FACES: usize = 128;
 /// Bytes descargados de una fuente web.

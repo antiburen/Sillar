@@ -81,6 +81,10 @@ struct Family {
     groups: OnceCell<Vec<Group>>,
 }
 
+/// Los grupos que usa cada fuente calculada y, por grupo, los caracteres que se pintan con el.
+type GroupsByFont<'a> = HashMap<*const CssFont, Vec<&'a Group>>;
+type CharsByGroup<'a> = HashMap<*const Group, (&'a Group, HashSet<u32>)>;
+
 struct PageSource {
     base: Arc<FontDb>,
     /// Alguna cara de cada archivo de la base.
@@ -268,11 +272,14 @@ impl WebFonts {
     /// cada familia, las del peso y estilo mas cercanos cuyo `unicode-range` toca el texto.
     pub fn matching(&self, query: &FontQuery, text: &str) -> Vec<usize> {
         let mut out = Vec::new();
+        let mut chars: Vec<u32> = text.chars().map(u32::from).collect();
+        chars.sort_unstable();
+        chars.dedup();
         for family in query.families.iter().filter_map(|n| self.by_family.get(n)) {
             let mut found = Vec::new();
             for g in self.best(family, query.italic, query.weight) {
                 found.extend_from_slice(&g.any);
-                text.chars().for_each(|c| g.covering(c as u32, |i| found.push(i)));
+                g.covered(&chars, |i| found.push(i));
             }
             found.sort_unstable();
             found.dedup();
@@ -374,19 +381,19 @@ impl WebFonts {
     /// el texto que no se pinta (`display: none`, el de `<script>` y `<style>`) no pide fuentes.
     pub fn needed(&mut self, doc: &Document, styles: &StyleEngine, now: Instant) -> (Vec<FontRequest>, bool) {
         let mut out = Vec::new();
-        let idle = self.faces.iter().filter(|f| matches!(f.state, State::Idle)).count();
-        if idle == 0 {
+        if !self.faces.iter().any(|f| matches!(f.state, State::Idle)) {
             return (out, false);
         }
-        let mut wanted: HashSet<usize> = HashSet::new();
+        // Los caracteres de cada grupo se juntan en toda la pasada y sus caras se buscan una vez.
         let mut groups = HashMap::new();
+        let mut seen = HashMap::new();
         let mut next = doc.get(doc.root()).and_then(|n| n.first_child());
         while let Some(n) = next {
             let Some(node) = doc.get(n) else { break };
             let mut descend = false;
             if let Some(t) = node.as_text() {
                 if let Some(st) = node.parent().and_then(|p| styles.style(p)) {
-                    self.want(&st.font, t, &mut groups, &mut wanted);
+                    self.want(&st.font, t, &mut groups, &mut seen);
                 }
             } else if node.as_element().is_some() {
                 let st = styles.style(n);
@@ -398,21 +405,18 @@ impl WebFonts {
                         if let Content::Items(items) = &pst.misc.content {
                             for i in items.iter() {
                                 if let ContentItem::Text(s) = i {
-                                    self.want(&pst.font, s, &mut groups, &mut wanted);
+                                    self.want(&pst.font, s, &mut groups, &mut seen);
                                 }
                             }
                         }
                     }
                     let control = node.as_element().is_some_and(|e| e.is_html("input") || e.is_html("textarea") || e.is_html("select"));
                     if control && let Some(st) = &st {
-                        self.want(&st.font, "a", &mut groups, &mut wanted);
+                        self.want(&st.font, "a", &mut groups, &mut seen);
                     }
                 }
             } else {
                 descend = true;
-            }
-            if wanted.len() >= idle {
-                break;
             }
             next = if descend { node.first_child() } else { None };
             // Siguiente en orden de documento sin bajar.
@@ -429,8 +433,15 @@ impl WebFonts {
             }
         }
         let mut ready = false;
-        let mut wanted: Vec<usize> = wanted.into_iter().collect();
+        let mut wanted = Vec::new();
+        for (g, chars) in seen.into_values() {
+            let mut chars: Vec<u32> = chars.into_iter().collect();
+            chars.sort_unstable();
+            wanted.extend_from_slice(&g.any);
+            g.covered(&chars, |i| wanted.push(i));
+        }
         wanted.sort_unstable();
+        wanted.dedup();
         for i in wanted {
             if matches!(self.faces[i].state, State::Idle) {
                 match self.start(i, now) {
@@ -442,29 +453,25 @@ impl WebFonts {
         (out, ready)
     }
 
-    /// Anota las caras que hacen falta para pintar `text` con `font`. Solo mira las que aun no
-    /// se han pedido: las demas ya no cambian nada.
-    fn want<'a>(&'a self, font: &Rc<CssFont>, text: &str, groups: &mut HashMap<*const CssFont, Vec<&'a Group>>, out: &mut HashSet<usize>) {
+    /// Junta en `seen` los caracteres de `text` para cada grupo que `font` usaria y al que le
+    /// quede alguna cara sin pedir.
+    fn want<'a>(&'a self, font: &Rc<CssFont>, text: &str, groups: &mut GroupsByFont<'a>, seen: &mut CharsByGroup<'a>) {
         let lists = groups.entry(Rc::as_ptr(font)).or_insert_with(|| {
             let named = font.font_family.iter().filter_map(|f| match f {
                 FontFamily::Named(n) => self.by_family.get(&n.trim().to_lowercase()),
                 FontFamily::Generic(_) => None,
             });
             let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
-            named.flat_map(|l| self.best(l, italic, font.font_weight.0)).collect()
+            let idle = |g: &&Group| g.faces.iter().any(|&i| matches!(self.faces[i].state, State::Idle));
+            named.flat_map(|l| self.best(l, italic, font.font_weight.0)).filter(idle).collect()
         });
         if lists.is_empty() || text.trim().is_empty() {
             return;
         }
-        let mut add = |i: usize| {
-            if matches!(self.faces[i].state, State::Idle) {
-                out.insert(i);
-            }
-        };
-        for g in lists.iter() {
-            g.any.iter().for_each(|&i| add(i));
+        for &g in lists.iter() {
+            let chars = &mut seen.entry(std::ptr::from_ref(g)).or_insert_with(|| (g, HashSet::new())).1;
             // Un espacio entre palabras tambien se pinta con su cara, como en Chrome.
-            text.chars().for_each(|c| g.covering(if c.is_ascii_whitespace() { 0x20 } else { c as u32 }, &mut add));
+            chars.extend(text.chars().map(|c| if c.is_ascii_whitespace() { 0x20 } else { u32::from(c) }));
         }
     }
 
