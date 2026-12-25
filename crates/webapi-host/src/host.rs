@@ -309,6 +309,9 @@ pub struct MediaState {
     /// Fotogramas de video decodificados y perdidos por llegar tarde (`getVideoPlaybackQuality`).
     pub decoded_frames: u32,
     pub dropped_frames: u32,
+    /// Bytes comprimidos de audio y de video que han entrado en los decodificadores.
+    pub decoded_audio_bytes: u64,
+    pub decoded_video_bytes: u64,
 }
 impl Default for MediaState {
     fn default() -> Self {
@@ -331,6 +334,8 @@ impl Default for MediaState {
             height: 0,
             decoded_frames: 0,
             dropped_frames: 0,
+            decoded_audio_bytes: 0,
+            decoded_video_bytes: 0,
         }
     }
 }

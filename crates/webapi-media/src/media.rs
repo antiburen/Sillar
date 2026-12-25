@@ -207,6 +207,8 @@ pub fn element(c: Cls) -> Cls {
         if v.is_undefined() { sv(rt, "") } else { Ok(v) }
     })
     .method("setSinkId", 1, set_sink_id)
+    .getter("webkitAudioDecodedByteCount", |cx, rt, call| num(state(cx, rt, call)?.decoded_audio_bytes as f64))
+    .getter("webkitVideoDecodedByteCount", |cx, rt, call| num(state(cx, rt, call)?.decoded_video_bytes as f64))
     .getter("buffered", ranges(MediaRanges::Buffered))
     .getter("played", ranges(MediaRanges::Played))
     .getter("seekable", ranges(MediaRanges::Seekable))

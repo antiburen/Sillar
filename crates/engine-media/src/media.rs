@@ -612,6 +612,7 @@ impl Medias {
         let m = self.map.get(&n)?;
         let e = &m.el;
         let (decoded_frames, dropped_frames) = m.control.as_ref().map_or((0, 0), Control::video_frames);
+        let (decoded_audio_bytes, decoded_video_bytes) = m.control.as_ref().map_or((0, 0), Control::decoded_bytes);
         Some(w::MediaState {
             paused: e.paused,
             ended: e.ended,
@@ -631,6 +632,8 @@ impl Medias {
             height: e.height,
             decoded_frames,
             dropped_frames,
+            decoded_audio_bytes,
+            decoded_video_bytes,
         })
     }
 

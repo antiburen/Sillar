@@ -872,6 +872,7 @@ impl Player {
                 None => {
                     if let Some(p) = a.parked.front() {
                         if a.dec.push(p).map_err(decode_error)? {
+                            self.o.control.bytes_decoded(false, p.size());
                             a.parked_bytes -= a.parked.pop_front().map_or(0, |p| p.size());
                             return Ok(true);
                         }
@@ -959,6 +960,7 @@ impl Player {
                             r => r.map_err(decode_error)?,
                         };
                         if pushed {
+                            self.o.control.bytes_decoded(true, p.size());
                             v.parked_bytes -= v.parked.pop_front().map_or(0, |p| p.size());
                             if let Some(n) = &mut v.switch {
                                 *n = n.saturating_sub(1);

@@ -323,6 +323,8 @@ Pistas de texto, fotogramas, tono y sesión de medios:
   del propio fotograma (no se da `processingDuration`) y `presentedFrames` cuenta los que ha visto la página.
 - `controlsList` y `disableRemotePlayback` reflejan su atributo. De `controlsList`, `nofullscreen` quita el botón de
   pantalla completa (salvo estando ya en ella); los controles no tienen descarga, velocidad ni envío a otro aparato.
+- `webkitAudioDecodedByteCount` y `webkitVideoDecodedByteCount` cuentan los bytes comprimidos entregados a cada
+  decodificador desde la última carga (no cuentan las cabeceras del contenedor).
 - `preservesPitch` (encendido por defecto): a otra velocidad el sonido se estira solapando trozos (WSOLA) en el mezclador
   del navegador. No hay `webkitPreservesPitch`, como en Chrome.
 - `navigator.mediaSession` guarda `metadata` (`MediaMetadata` con `artwork` y capítulos), `playbackState`,

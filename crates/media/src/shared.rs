@@ -163,6 +163,9 @@ const C_FRAMES_DECODED: usize = 104;
 const C_FRAMES_DROPPED: usize = 108;
 const C_FRAME_SIZE: usize = 112;
 const C_FRAME_TIME: usize = 120;
+/// Bytes comprimidos entregados a cada decodificador (`webkitAudioDecodedByteCount`).
+const C_AUDIO_BYTES: usize = 128;
+const C_VIDEO_BYTES: usize = 136;
 
 /// Contadores del bucle del reproductor (diagnostico de CPU): vueltas, vueltas sin esperar,
 /// lecturas de muestras, fotogramas de video decodificados, y microsegundos (de reloj) dentro de
@@ -308,6 +311,17 @@ impl<M: SharedBytes> Control<M> {
 
     pub fn frame_decoded(&self) {
         self.0.store_u32(C_FRAMES_DECODED, self.0.load_u32(C_FRAMES_DECODED).wrapping_add(1));
+    }
+
+    /// Bytes comprimidos que han entrado en el decodificador de audio y en el de video. Los
+    /// escribe solo el proceso de medios.
+    pub fn decoded_bytes(&self) -> (u64, u64) {
+        (self.0.load_u64(C_AUDIO_BYTES), self.0.load_u64(C_VIDEO_BYTES))
+    }
+
+    pub fn bytes_decoded(&self, video: bool, n: usize) {
+        let at = if video { C_VIDEO_BYTES } else { C_AUDIO_BYTES };
+        self.0.store_u64(at, self.0.load_u64(at).saturating_add(n as u64));
     }
 
     pub fn frames_dropped(&self, n: u32) {

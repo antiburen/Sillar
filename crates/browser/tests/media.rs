@@ -549,6 +549,11 @@ fn html(path: &str) -> Option<String> {
              const t0 = performance.now(); const c = v.getVideoPlaybackQuality().creationTime; say('creada ' + (c >= t0 && c <= performance.now()));
              await when('canplaythrough'); await v.play(); await when('ended'); say('CALIDAD ' + q());",
         ),
+        "/bytes" => page(
+            "<video id=v src=/clip.mp4 muted width=320 height=180></video>",
+            "const n = () => [v.webkitAudioDecodedByteCount, v.webkitVideoDecodedByteCount].join('/');
+             await when('canplaythrough'); await v.play(); await when('ended'); say(n()); v.load(); say('BYTES ' + n());",
+        ),
         // Lo que usan las paginas con video: pistas de texto, `requestVideoFrameCallback`,
         // `preservesPitch`, `srcObject` y `mediaSession`.
         "/pistas" => page(
@@ -1784,6 +1789,20 @@ fn video_playback_quality_counts_frames() {
     assert!(n[0] >= frames && n[0] < 2 * frames, "{said:?}");
     assert!(n[1] < n[0] && n[2] == 0, "{said:?}");
     assert_eq!((n[3], n[4]), (n[0], n[1]), "{said:?}");
+}
+
+/// `webkitAudioDecodedByteCount` y `webkitVideoDecodedByteCount` cuentan lo comprimido que entro
+/// en cada decodificador: reproducido entero, casi todo el archivo y nunca mas que el; al volver a
+/// cargar empiezan de cero.
+#[test]
+fn decoded_byte_counts_are_those_of_the_file() {
+    let mut r = open("/bytes");
+    let said = r.until("BYTES");
+    let n: Vec<usize> = said[0].split('/').map(|x| x.parse().unwrap()).collect();
+    let file = clip().len();
+    assert!(n[0] > 0 && n[1] > 0, "{said:?}");
+    assert!(n[0] + n[1] <= file && n[0] + n[1] > file / 2, "{said:?} de {file}");
+    assert_eq!(said[1], "BYTES 0/0");
 }
 
 /// Un `<track>` cargado de la red: las entradas entran y salen segun avanza el video de verdad,
