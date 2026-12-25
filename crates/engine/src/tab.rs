@@ -14,7 +14,6 @@ use crate::input::Align;
 use crate::page::Doc;
 use crate::selection::Selection;
 use crate::util::trim;
-use rsm_css::StateFlags;
 use rsm_dom::{Document, NodeId};
 use rsm_editing::point::Point;
 
@@ -86,7 +85,7 @@ impl Doc {
         // lo pendiente con el recorrido de cada uno.
         let mut scopes: Vec<(Place, Vec<usize>)> = vec![(Vec::new(), Vec::new())];
         // Con un dialogo modal abierto, lo de fuera no se visita.
-        let mut pending: Vec<(NodeId, usize)> = match self.modal_dialog() {
+        let mut pending: Vec<(NodeId, usize)> = match self.view.modal_dialog(self.dom.doc()) {
             Some(m) => vec![(m, 0)],
             None => doc.flat_children(doc.root()).map(|c| (c, 0)).collect(),
         };
@@ -154,18 +153,6 @@ impl Doc {
         }
         self.view.styles.style(n).is_some_and(|s| s.inherited.visibility == rsm_css::values::Visibility::Visible)
             && self.view.layout.bounding_client_rect(n).is_some()
-    }
-
-    /// El dialogo modal que esta encima, si hay alguno abierto.
-    fn modal_dialog(&self) -> Option<NodeId> {
-        let doc = self.dom.doc();
-        let open = self
-            .view
-            .ui
-            .layer
-            .iter()
-            .filter(|&(&n, &(flags, _))| flags.contains(StateFlags::MODAL) && doc.is_connected(n) && doc.element(n).is_some_and(|e| e.is_html("dialog")));
-        open.map(|(&n, _)| n).max_by_key(|n| self.view.ui.layer_order.get(n).copied().unwrap_or(0))
     }
 
     /// Lo que enfoca pulsar en `n`: el mismo si lo admite; de un anfitrion con `delegatesFocus`, lo

@@ -1270,6 +1270,7 @@ pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<Str
             x.return_value = Some(v);
         }
     }
+    cx.s.borrow_mut().modals.retain(|&x| x != dl);
     closewatch::remove(cx, rt, Watch::Dialog(dl))?;
     state_changed(cx, rt, dl);
     rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(dl), "close", false, false)?;
@@ -1328,9 +1329,14 @@ pub(crate) fn show_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, modal: bool, sou
     popover::queue_toggle(cx, rt, n, "closed", "open", source)?;
     domcore::set_attribute(cx, rt, n, None, None, "open", "")?;
     if modal {
+        let d = cx.doc();
         let mut s = cx.s.borrow_mut();
         s.enter_layer(n);
         s.node_extra.entry(n).or_default().dialog_modal = true;
+        // Los que se quitaron del documento o perdieron `open` sin `close()` salen aqui: la lista
+        // no crece sin fin.
+        s.modals.retain(|&x| x != n && d.is_connected(x) && d.attr(x, "open").is_some());
+        s.modals.push(n);
     }
     // Uno que no es modal solo lo cierran Escape o un clic fuera si `closedby` lo dice.
     if modal || closed_by(cx, n) != "none" {

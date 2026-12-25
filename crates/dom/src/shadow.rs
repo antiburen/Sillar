@@ -180,6 +180,20 @@ impl Document {
         std::iter::successors(Some(n), |&a| self.flat_parent(a).or_else(|| self.shadow_including_parent(a)))
     }
 
+    /// Si `n` es inerte (HTML): esta bajo un `inert` o, con el dialogo modal `modal` abierto,
+    /// fuera de el. El propio modal escapa al `inert` de sus antepasados.
+    pub fn is_inert(&self, n: NodeId, modal: Option<NodeId>) -> bool {
+        for a in self.flat_chain(n) {
+            if self.attr(a, "inert").is_some() {
+                return true;
+            }
+            if Some(a) == modal {
+                return false;
+            }
+        }
+        modal.is_some()
+    }
+
     /// Ancestros incluyendo sombras (del padre hacia arriba; de una raiz de sombra al anfitrion).
     pub fn shadow_including_parent(&self, n: NodeId) -> Option<NodeId> {
         match self.get(n)?.parent() {

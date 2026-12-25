@@ -82,7 +82,7 @@ impl Doc {
             && (style(n).is_some_and(|s| s.inherited.visibility != Visibility::Visible)
                 || doc.flat_chain(n).any(|a| style(a).is_some_and(|s| s.layout.display == Display::None)));
         let by_nature = ["dialog", "iframe", "object", "embed", "frame"].iter().any(|t| e.is_html(t));
-        !hidden && !doc.flat_chain(n).any(|a| doc.attr(a, "inert").is_some()) && (by_nature || self.focusable(n) || self.bare_details(n))
+        !hidden && !doc.is_inert(n, self.view.modal_dialog(doc)) && (by_nature || self.focusable(n) || self.bare_details(n))
     }
 
     fn focus_silently(&mut self, n: Option<NodeId>) {

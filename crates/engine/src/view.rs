@@ -1709,13 +1709,28 @@ impl View {
 
     /// Lo que hay bajo un punto del viewport, entrando en los `<svg>` en linea hasta sus formas.
     pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
-        self.layout.hit_test_within(x, y, &|i, p| crate::paint::clip::within(self, doc, i, p)).map(|h| svg::hit::refine(self, doc, h))
+        let modal = self.modal_dialog(doc);
+        let within = |i: &_, p| crate::paint::clip::within(self, doc, i, p);
+        self.layout.hit_test_where(x, y, &within, &|n| !doc.is_inert(n, modal)).map(|h| svg::hit::refine(self, doc, h))
+    }
+
+    /// El dialogo modal que esta encima, si hay alguno abierto.
+    pub(crate) fn modal_dialog(&self, doc: &Document) -> Option<NodeId> {
+        let open = self
+            .ui
+            .layer
+            .iter()
+            .filter(|&(&n, &(flags, _))| flags.contains(StateFlags::MODAL) && doc.is_connected(n) && doc.element(n).is_some_and(|e| e.is_html("dialog")));
+        open.map(|(&n, _)| n).max_by_key(|n| self.ui.layer_order.get(n).copied().unwrap_or(0))
     }
 
     /// Los elementos bajo un punto, el de encima primero; en un `<svg>` en linea, delante la
     /// forma que hay encima.
     pub(crate) fn elements_at(&self, doc: &Document, x: f32, y: f32) -> Vec<NodeId> {
         let mut all = self.layout.elements_at_within(x, y, &|i, p| crate::paint::clip::within(self, doc, i, p));
+        // Lo inerte no esta; la raiz, siempre.
+        let modal = self.modal_dialog(doc);
+        all.retain(|&n| !doc.is_inert(n, modal) || Some(n) == doc.document_element());
         if let Some(h) = self.hit_test(doc, x, y)
             && !all.contains(&h.element)
         {

@@ -274,6 +274,8 @@ pub struct State {
     pub listener_serial: u64,
     /// Entradas en la capa superior hasta ahora (dialogos modales y popovers).
     pub layer_entries: u32,
+    /// Dialogos abiertos con `showModal`, el de encima al final.
+    pub modals: Vec<NodeId>,
     pub node_extra: FastMap<NodeId, crate::obj::NodeExtra>,
     /// Documentos secundarios (DOMParser, createHTMLDocument...): datos propios.
     pub docs: FastMap<NodeId, crate::obj::DocInfo>,
@@ -286,6 +288,13 @@ pub struct State {
 }
 
 impl State {
+    /// El dialogo modal que esta encima: el ultimo de `modals` que sigue abierto y en el
+    /// documento.
+    pub fn modal_dialog(&self, d: &Document) -> Option<NodeId> {
+        let open = |&n: &NodeId| d.is_connected(n) && d.attr(n, "open").is_some() && self.node_extra.get(&n).is_some_and(|x| x.dialog_modal);
+        self.modals.iter().rev().copied().find(open)
+    }
+
     /// `n` entra en la capa superior: queda por encima de lo que ya este en ella.
     pub fn enter_layer(&mut self, n: NodeId) {
         self.layer_entries = self.layer_entries.saturating_add(1);
@@ -415,6 +424,7 @@ impl Cx {
                 listeners: Default::default(),
                 listener_serial: 0,
                 layer_entries: 0,
+                modals: Vec::new(),
                 node_extra: Default::default(),
                 docs: Default::default(),
                 written: Default::default(),

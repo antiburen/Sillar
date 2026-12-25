@@ -823,9 +823,15 @@ impl Layout {
     /// Como [`Self::hit_test`], preguntando a `within` si el punto cae donde deja ver el
     /// `clip-path` de una caja: el layout no sabe de su forma.
     pub fn hit_test_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Option<Hit> {
-        let mut found: Option<(&PaintItem, (f32, f32))> = None;
-        self.hits(x, y, within, |i, p| found = Some((i, p)));
-        let Some((i, p)) = found else {
+        self.hit_test_where(x, y, within, &|_| true)
+    }
+
+    /// Como [`Self::hit_test_within`], sin contar con los elementos que `accept` rechaza (los
+    /// inertes): el punto es de lo que tengan debajo.
+    pub fn hit_test_where(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit> {
+        let mut under: Vec<(&PaintItem, (f32, f32))> = Vec::new();
+        self.hits(x, y, within, |i, p| under.push((i, p)));
+        let Some((i, p)) = under.into_iter().rev().find(|(i, _)| self.item_element(i).is_none_or(accept)) else {
             // Fuera de toda caja, el evento es de la raiz.
             let node = self.root_at(x, y)?;
             return Some(Hit { node, element: node, part: Part::Element, x, y, scrollbar: false });

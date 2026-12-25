@@ -22,8 +22,8 @@ pub(crate) fn active_element(cx: &Cx, doc: NodeId) -> Option<NodeId> {
 fn focusable(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n) else { return false };
-    // `inert` se hereda por el arbol aplanado; lo que no se pinta, por sus anfitriones.
-    if !d.is_connected(n) || d.flat_chain(n).any(|a| crate::domcore::has_attr(&d, a, "inert")) {
+    // Lo inerte se hereda por el arbol aplanado; lo que no se pinta, por sus anfitriones.
+    if !d.is_connected(n) || d.is_inert(n, cx.s.borrow().modal_dialog(&d)) {
         return false;
     }
     if e.namespace == Namespace::Html && matches!(&*e.name.as_str(), "button" | "input" | "select" | "textarea") && crate::domcore::has_attr(&d, n, "disabled")
