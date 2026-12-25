@@ -331,14 +331,14 @@ pub(crate) fn add_text_track(cx: &Cx, rt: &mut Runtime, n: NodeId, call: &CallIn
         let m = format!("Failed to execute 'addTextTrack' on 'HTMLMediaElement': The provided value '{kind}' is not a valid enum value of type TextTrackKind.");
         return Err(cx.type_error(rt, &m));
     }
-    let label = if call.arg(1).is_undefined() { String::new() } else { to_str(cx, rt, call.arg(1))? };
-    let language = if call.arg(2).is_undefined() { String::new() } else { to_str(cx, rt, call.arg(2))? };
+    let label = if call.arg(1).is_undefined() { String::new() } else { to_str(cx, rt, call.arg(1))?.into() };
+    let language = if call.arg(2).is_undefined() { String::new() } else { to_str(cx, rt, call.arg(2))?.into() };
     let list = text_tracks(cx, rt, n)?;
     let ld = this::<ListData>(cx, rt, list)?;
     if data::<ListData, _>(cx, ld, |l| l.added.len()).unwrap_or(0) >= MAX_ADDED_TRACKS {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Too many text tracks."));
     }
-    let t = new_track(cx, rt, None, Some(n), [kind, label, language], Mode::Hidden)?;
+    let t = new_track(cx, rt, None, Some(n), [kind.into(), label, language], Mode::Hidden)?;
     let td = this::<TrackData>(cx, rt, t)?;
     data::<ListData, _>(cx, ld, |l| l.added.push(td));
     cx.slot_set(rt, list, &format!("t{td}"), t)?;
@@ -1097,7 +1097,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             },
             |cx, rt, call| {
                 let s = to_str(cx, rt, call.arg(0))?;
-                edit(cx, rt, call.this, |c| c.id = s)?;
+                edit(cx, rt, call.this, |c| c.id = s.into())?;
                 UNDEF
             },
         )
@@ -1136,7 +1136,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         let start = time(cx, rt, call.arg(0), false, "construct 'VTTCue'")?;
         let end = time(cx, rt, call.arg(1), true, "construct 'VTTCue'")?;
         let text = to_str(cx, rt, call.arg(2))?;
-        let data = CueData { id: String::new(), start, end, pause_on_exit: false, settings: vtt::Settings::default(), text, track: 0, serial: 0 };
+        let data = CueData { id: String::new(), start, end, pause_on_exit: false, settings: vtt::Settings::default(), text: text.into(), track: 0, serial: 0 };
         let c = cx.c().get("VTTCue");
         cx.new_obj_for(rt, call, c, ObjData::area_new(data))
     });
@@ -1234,7 +1234,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             },
             |cx, rt, call| {
                 let s = to_str(cx, rt, call.arg(0))?;
-                edit(cx, rt, call.this, |c| c.text = s)?;
+                edit(cx, rt, call.this, |c| c.text = s.into())?;
                 UNDEF
             },
         )

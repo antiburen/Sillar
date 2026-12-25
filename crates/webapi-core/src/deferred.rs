@@ -87,7 +87,7 @@ pub fn helpers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 2] {
     let c = cx.clone();
     let ran = rt.new_function("ran", 2, move |rt, call| {
         let name = to_str(&c, rt, call.arg(0))?;
-        c.s.borrow_mut().ran.push(name);
+        c.s.borrow_mut().ran.push(name.into());
         if call.arg(1).is_object() {
             (crate::areas::areas().idl_apply)(&c, rt, call.arg(1))?;
         }

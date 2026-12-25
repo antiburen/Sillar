@@ -277,7 +277,7 @@ fn options(cx: &Cx, rt: &mut Runtime, v: Value, at: &str, dict: &str) -> Res<Opt
             let here = convert::reading(at, "mediation", dict);
             return Err(cx.type_error(rt, &format!("{here}The provided value '{m}' is not a valid enum value of type CredentialMediationRequirement.")));
         }
-        Some(m)
+        Some(m.into())
     };
     let password = dict_get(cx, rt, v, "password")?;
     let password = if password.is_undefined() { false } else { rt.to_boolean(password) };

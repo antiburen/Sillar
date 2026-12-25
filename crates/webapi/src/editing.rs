@@ -189,7 +189,7 @@ fn run(cx: &Rc<Cx>, rt: &mut Runtime, call_: &CallInfo, name: &str, function: &s
         } else if given.is_undefined() {
             Some(String::new())
         } else {
-            Some(arg_str(cx, rt, call_, 2)?)
+            Some(arg_str(cx, rt, call_, 2)?.into())
         }
     } else {
         None
@@ -365,7 +365,7 @@ fn copy(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
     }
     let kind = if arg_str(cx, rt, call_, 0)? == "cut" { "cut" } else { "copy" };
     let target = cx.node_of(rt, call_.arg(1));
-    let selected = arg_str(cx, rt, call_, 2)?;
+    let selected: String = arg_str(cx, rt, call_, 2)?.into();
     let (prevented, set) = clipboard::event(cx, rt, target, kind, &ClipboardData::default())?;
     let data = if prevented { set } else { ClipboardData { text: Some(selected).filter(|t| !t.is_empty()), ..ClipboardData::default() } };
     if data != ClipboardData::default() {

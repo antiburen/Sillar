@@ -233,7 +233,7 @@ fn normalize(cx: &Cx, rt: &mut Runtime, alg: Value, op: Op) -> R<Normalized> {
                 let h = normalize(cx, rt, v, Op::Digest)?;
                 c::Value::Hash(h.alg.hash().ok_or(c::Error::NotSupported("Algorithm: Unrecognized name"))?)
             }
-            Ty::Str => c::Value::Str(to_str(cx, rt, v)?),
+            Ty::Str => c::Value::Str(to_str(cx, rt, v)?.into()),
             Ty::Key => c::Value::Key(key_arg(cx, rt, v)?),
             Ty::BigInt => {
                 if rt.typed_array_type(v) != Some("Uint8Array") {
@@ -283,7 +283,7 @@ fn key_data(cx: &Cx, rt: &mut Runtime, f: Format, v: Value) -> R<KeyData> {
             "key_ops" => {
                 let mut ops = Vec::new();
                 for o in list_from(cx, rt, m, MAX_LIST)? {
-                    ops.push(to_str(cx, rt, o)?);
+                    ops.push(to_str(cx, rt, o)?.into());
                 }
                 j.key_ops = Some(ops);
             }
@@ -298,7 +298,7 @@ fn key_data(cx: &Cx, rt: &mut Runtime, f: Format, v: Value) -> R<KeyData> {
                 }
                 let s = to_str(cx, rt, m)?;
                 if let Some(f) = j.field_mut(n) {
-                    *f = Some(s);
+                    *f = Some(s.into());
                 }
             }
         }

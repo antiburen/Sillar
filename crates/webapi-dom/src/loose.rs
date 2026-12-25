@@ -338,7 +338,7 @@ fn body_color(c: Cls, name: &'static str, attribute: &'static str) -> Cls {
     };
     let set = move |cx: &Cx, rt: &mut Runtime, call: &CallInfo| {
         let n = this_document(cx, rt, call)?;
-        let value = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)? };
+        let value = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
         if let Some(body) = body_of(cx, n) {
             domcore::set_attribute(cx, rt, body, None, None, attribute, &value)?;
         }

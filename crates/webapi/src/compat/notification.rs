@@ -226,7 +226,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if call.args.is_empty() {
         return Err(cx.type_error(rt, "Failed to construct 'Notification': 1 argument required, but only 0 present."));
     }
-    let title = to_str(cx, rt, call.arg(0))?;
+    let title = to_str(cx, rt, call.arg(0))?.into_string();
     let opts = call.arg(1);
     if !opts.is_nullish() && !opts.is_object() {
         return Err(cx.type_error(rt, "Failed to construct 'Notification': The provided value is not of type 'NotificationOptions'."));

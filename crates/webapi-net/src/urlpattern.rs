@@ -60,7 +60,7 @@ fn this(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Rc<Compiled>> {
 
 fn read_input(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Input> {
     if !(v.is_undefined() || v.is_null() || v.is_object()) {
-        return to_str(cx, rt, v).map(Input::Text);
+        return to_str(cx, rt, v).map(|s| Input::Text(s.into()));
     }
     let mut init = Init::default();
     for (name, component) in MEMBERS {

@@ -80,7 +80,7 @@ pub(crate) fn perf_notify(cx: &Cx, rt: &mut Runtime, entry: Value) -> Res<()> {
         return Ok(());
     }
     let ty = cx.slot_get(rt, entry, "entryType")?;
-    let ty = to_str(cx, rt, ty)?;
+    let ty: String = to_str(cx, rt, ty)?.into();
     let mut any = false;
     for k in keys {
         let o = get(cx, rt, list, &k)?;
@@ -156,7 +156,7 @@ fn list_filter(cx: &Cx, rt: &mut Runtime, c: &CallInfo, by_name: bool, by_type: 
     }
     let name = if by_name { Some(arg_str(cx, rt, c, 0)?) } else { None };
     let ty = if by_type {
-        Some(arg_str(cx, rt, c, 0)?)
+        Some(arg_str(cx, rt, c, 0)?.into())
     } else if by_name {
         opt_str(cx, rt, c.arg(1))?
     } else {
@@ -245,7 +245,7 @@ fn observe(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
         None => {
             let mut v = Vec::new();
             for t in list_from(cx, rt, many, 64)? {
-                v.push(to_str(cx, rt, t)?);
+                v.push(to_str(cx, rt, t)?.into());
             }
             v
         }

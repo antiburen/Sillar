@@ -36,7 +36,7 @@ fn link_origin(cx: &Cx, n: NodeId) -> Option<Origin> {
         if !(*name == *"a" || *name == *"area" && e.namespace == Namespace::Html) {
             return None;
         }
-        e.attributes.iter().find(|a| *a.name.as_str() == *"href")?.value.to_string()
+        e.attributes.iter().find(|a| *a.name.as_str() == *"href")?.value.clone()
     };
     crate::page::resolve(cx, &href).map(|u| u.origin())
 }

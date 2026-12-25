@@ -85,7 +85,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
                         if p == 0 {
                             g.set_error(GlError::InvalidValue);
                         } else {
-                            let _ = g.call(Cmd::BindAttribLocation(p, index, name));
+                            let _ = g.call(Cmd::BindAttribLocation(p, index, name.into()));
                         }
                     }
                 });
@@ -580,7 +580,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
                         if id == 0 {
                             g.set_error(GlError::InvalidValue);
                         } else {
-                            let _ = g.call(Cmd::ShaderSource(id, src));
+                            let _ = g.call(Cmd::ShaderSource(id, src.into()));
                         }
                     }
                 });

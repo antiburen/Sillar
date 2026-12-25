@@ -280,7 +280,7 @@ fn string(cx: &cx::Cx, rt: &mut Runtime, s: &str) -> HostResult {
 }
 
 fn text(cx: &cx::Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> cx::Res<String> {
-    bind::to_str(cx, rt, call.arg(i))
+    bind::to_str(cx, rt, call.arg(i)).map(Into::into)
 }
 
 fn url_arg(cx: &cx::Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> cx::Res<rsm_url::Url> {

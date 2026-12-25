@@ -597,7 +597,7 @@ fn config(cx: &Cx, rt: &mut Runtime, v: Value, method: &str) -> Res<Config> {
     };
     match wrong {
         Some(m) => Err(cx.type_error(rt, &format!("Failed to {what}: {m}"))),
-        None => Ok(Config { codec, rate, channels, description }),
+        None => Ok(Config { codec: codec.into(), rate, channels, description }),
     }
 }
 

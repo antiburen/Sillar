@@ -299,7 +299,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 },
                 |cx, rt, call| {
                     let t = to_str(cx, rt, call.arg(0))?;
-                    metadata(cx, rt, call.this, |m| m.$f = t)?;
+                    metadata(cx, rt, call.this, |m| m.$f = t.into())?;
                     UNDEF
                 },
             );

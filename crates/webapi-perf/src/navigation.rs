@@ -135,7 +135,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 return Ok(made);
             }
             let header = cx.slot_get(rt, c.this, "serverTimingHeader")?;
-            let header = if header.is_string() { to_str(cx, rt, header)? } else { String::new() };
+            let header = if header.is_string() { to_str(cx, rt, header)?.into() } else { String::new() };
             let list = crate::server::list(cx, rt, &header)?;
             cx.slot_set(rt, c.this, "serverTiming", list)?;
             Ok(list)

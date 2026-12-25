@@ -415,6 +415,10 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     let target = rt.root(target);
     let current_target = rt.new_host_slot_key();
     let current_target = rt.root(current_target);
+    let kept = crate::cx::Kept::ALL.map(|_| {
+        let k = rt.new_host_slot_key();
+        rt.root(k)
+    });
     let c2 = cx.clone();
     let tramp = rt.new_function("", 0, move |rt, _| {
         let job = c2.job.borrow_mut().take();
@@ -424,7 +428,7 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
         Ok(Value::UNDEFINED)
     });
     let tramp = rt.root(tramp);
-    cx.h.set(Helpers { slots, owner, target, current_target, terminate, trampoline: tramp, misc: RefCell::new(Default::default()) })
+    cx.h.set(Helpers { slots, owner, target, current_target, kept, terminate, trampoline: tramp, misc: RefCell::new(Default::default()) })
         .map_err(|_| "helpers".to_string())?;
     for name in HELPER_NAMES {
         let v = get(rt, name)?;

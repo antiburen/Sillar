@@ -293,6 +293,35 @@ impl State {
     }
 }
 
+/// Objetos que un envoltorio da siempre iguales (`el.style`, `el.classList`...). Ademas de en su
+/// almacen privado, que es el que vale y el que viaja al adoptarlo, cada uno va en un nombre privado
+/// propio del envoltorio, para leerlo con una sola busqueda.
+#[doc(hidden)] // interno de rsm-webapi
+#[derive(Clone, Copy)]
+pub enum Kept {
+    Style,
+    ClassList,
+    Dataset,
+    Attributes,
+    ChildNodes,
+    Children,
+}
+
+impl Kept {
+    pub(crate) const ALL: [Kept; 6] = [Kept::Style, Kept::ClassList, Kept::Dataset, Kept::Attributes, Kept::ChildNodes, Kept::Children];
+    /// Su nombre en el almacen privado.
+    fn name(self) -> &'static str {
+        match self {
+            Kept::Style => "style",
+            Kept::ClassList => "classList",
+            Kept::Dataset => "dataset",
+            Kept::Attributes => "attributes",
+            Kept::ChildNodes => "childNodes",
+            Kept::Children => "children",
+        }
+    }
+}
+
 /// Funciones JS internas y valores fijos.
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Helpers {
@@ -304,6 +333,8 @@ pub struct Helpers {
     /// despacho y no pasan por el almacen privado.
     pub target: Rooted,
     pub current_target: Rooted,
+    /// Nombres privados de lo que dice [`Kept`].
+    pub kept: [Rooted; Kept::ALL.len()],
     pub terminate: Value,
     pub trampoline: Rooted,
     pub misc: RefCell<FastMap<&'static str, Rooted>>,
@@ -510,6 +541,30 @@ impl Cx {
             None => rt.get_property(s, key).map_err(|e| self.jerr(e)),
         }
     }
+    /// El objeto de `which` que el envoltorio `w` ya tiene, si lo tiene.
+    pub fn kept(&self, rt: &mut Runtime, w: Value, which: Kept) -> Res<Option<Value>> {
+        let k = self.hp().kept[which as usize].get(rt);
+        let v = rt.host_slot(w, k);
+        if v.is_object() {
+            return Ok(Some(v));
+        }
+        let v = self.slot_get(rt, w, which.name())?;
+        if !v.is_object() {
+            return Ok(None);
+        }
+        rt.set_host_slot(w, k, v);
+        Ok(Some(v))
+    }
+    /// Quita de `w` los nombres privados de [`Cx::kept`], que retendrian lo de esta ventana.
+    fn forget_kept(&self, rt: &mut Runtime, w: Value) {
+        for which in Kept::ALL {
+            let k = self.hp().kept[which as usize].get(rt);
+            let v = rt.host_slot(w, k);
+            if v.is_object() {
+                rt.drop_private_holding(w, v);
+            }
+        }
+    }
     pub fn slot_set(&self, rt: &mut Runtime, o: Value, key: &str, v: Value) -> Res<()> {
         let s = self.slots_or_stamp(rt, o)?;
         rt.define_property(s, key, v, true).map_err(|e| self.jerr(e))
@@ -714,6 +769,7 @@ impl Cx {
         };
         self.take(rt, v);
         self.leave(rt, v);
+        self.forget_kept(rt, v);
         let ws = self.slots(rt, v)?;
         if ws.is_object() {
             for key in rt.own_property_names(ws).map_err(|e| self.jerr(e))? {

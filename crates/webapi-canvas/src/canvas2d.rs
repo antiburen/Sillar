@@ -525,7 +525,7 @@ fn create_pattern(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     this_ctx(cx, rt, call)?;
     need(cx, rt, call, 2, "createPattern")?;
     let src = shown_source(cx, rt, call.arg(0), "createPattern")?;
-    let rep = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)? };
+    let rep = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)?.into() };
     let (rx, ry) = match rep.as_str() {
         "" | "repeat" => (true, true),
         "repeat-x" => (true, false),
@@ -2101,7 +2101,7 @@ fn str_prop(c: Cls, name: &'static str, values: &'static [&'static str], field: 
             let d = this_ctx(cx, rt, call)?;
             let s = arg_str(cx, rt, call, 0)?;
             if values.contains(&s.as_str()) {
-                with_ctx(cx, d, |c| *field(&mut c.st) = s);
+                with_ctx(cx, d, |c| *field(&mut c.st) = s.into());
             }
             UNDEF
         },

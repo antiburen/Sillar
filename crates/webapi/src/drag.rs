@@ -91,7 +91,7 @@ fn dispatch(cx: &Cx, rt: &mut Runtime, target: NodeId, event: &DragEvent) -> Res
     keep.push(rt.root(out));
     let text = |rt: &mut Runtime, i: u32| -> Res<String> {
         let v = rt.get_index(out, i).map_err(|e| e.value)?;
-        to_str(cx, rt, v)
+        to_str(cx, rt, v).map(Into::into)
     };
     let mut outcome = DragOutcome { cancelled: !go, allowed: text(rt, 0)?, drop: text(rt, 1)?, items: Vec::new() };
     if event.kind == "dragstart" {

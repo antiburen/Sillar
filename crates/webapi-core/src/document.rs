@@ -545,12 +545,12 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("createTextNode", 1, |cx, rt, call| {
             need(cx, rt, call, 1, "createTextNode")?;
             let t = arg_str(cx, rt, call, 0)?;
-            create_simple(cx, rt, call, NodeData::Text(t))
+            create_simple(cx, rt, call, NodeData::Text(t.into()))
         })
         .method("createComment", 1, |cx, rt, call| {
             need(cx, rt, call, 1, "createComment")?;
             let t = arg_str(cx, rt, call, 0)?;
-            create_simple(cx, rt, call, NodeData::Comment(t))
+            create_simple(cx, rt, call, NodeData::Comment(t.into()))
         })
         .method("createCDATASection", 1, |cx, rt, call| {
             let doc = this_doc(cx, rt, call)?;
@@ -578,7 +578,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             if !crate::element::valid_name(&name) {
                 return Err(dom_err(cx, rt, "InvalidCharacterError", "The localName provided is not a valid name."));
             }
-            let name = if is_html_document(cx, &cx.doc(), doc) { name.to_ascii_lowercase() } else { name };
+            let name = if is_html_document(cx, &cx.doc(), doc) { name.to_ascii_lowercase() } else { name.into() };
             crate::attrs::new_attr(
                 cx,
                 rt,
@@ -763,7 +763,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("createDocument", 2, |cx, rt, call| {
             need(cx, rt, call, 2, "createDocument")?;
             let ns = to_str_nullable(cx, rt, call.arg(0))?.filter(|s| !s.is_empty());
-            let q = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)? };
+            let q = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)?.into() };
             let dt = cx.node_of(rt, call.arg(2));
             let ct = match ns.as_deref() {
                 Some(crate::element::HTML_NS) => "application/xhtml+xml",

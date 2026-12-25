@@ -16,7 +16,7 @@ pub fn html_is(d: &Document, n: NodeId, name: &str) -> bool {
     d.element(n).is_some_and(|e| e.is_html(name))
 }
 pub fn local(d: &Document, n: NodeId) -> String {
-    d.element(n).filter(|e| e.namespace == Namespace::Html).map(|e| e.name.as_str().to_string()).unwrap_or_default()
+    d.element(n).filter(|e| e.namespace == Namespace::Html).map(|e| String::from(&*e.name.as_str())).unwrap_or_default()
 }
 
 /// Como [`local`] sin copiar el nombre: lo que cada `click` pregunta por cada antepasado.

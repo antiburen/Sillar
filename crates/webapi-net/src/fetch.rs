@@ -2242,7 +2242,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                     return Err(dom_err(cx, rt, "InvalidStateError", "The response type cannot be set if the object's state is LOADING or DONE."));
                 }
                 window_sync_refuses(cx, rt, d)?;
-                with_xhr(cx, d, |r| r.response_type = v);
+                with_xhr(cx, d, |r| r.response_type = v.into());
                 UNDEF
             },
         )
@@ -2292,7 +2292,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("overrideMimeType", 1, |cx, rt, call| {
             let d = this_xhr(cx, rt, call)?;
             let v = arg_str(cx, rt, call, 0)?;
-            with_xhr(cx, d, |r| r.mime_override = Some(v));
+            with_xhr(cx, d, |r| r.mime_override = Some(v.into()));
             UNDEF
         })
         .getter("upload", |cx, rt, call| cx.slot_get(rt, call.this, "upload"));

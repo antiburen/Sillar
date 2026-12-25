@@ -548,7 +548,7 @@ pub fn remove_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<rsm_do
     let old = {
         let d = cx.doc();
         let Some(e) = d.element(el) else { return Ok(None) };
-        e.attributes.iter().find(|a| a.name == local_atom && a.namespace == ns).map(|a| a.value.to_string())
+        e.attributes.iter().find(|a| a.name == local_atom && a.namespace == ns).map(|a| String::from(&*a.value))
     };
     let Some(old) = old else { return Ok(None) };
     crate::mutation::queue_attribute(cx, rt, el, local, ns, Some(&old))?;
@@ -591,7 +591,7 @@ fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Opt
 /// Valor de un atributo sin espacio de nombres (por nombre local).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn get_attr(doc: &Document, el: NodeId, name: &str) -> Option<String> {
-    doc.element(el)?.attributes.iter().find(|a| a.namespace.is_none() && a.name == *name).map(|a| a.value.to_string())
+    doc.attr(el, name).map(str::to_string)
 }
 pub fn has_attr(doc: &Document, el: NodeId, name: &str) -> bool {
     doc.element(el).is_some_and(|e| e.attributes.iter().any(|a| a.namespace.is_none() && a.name == *name))

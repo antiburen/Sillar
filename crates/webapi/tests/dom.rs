@@ -1584,3 +1584,73 @@ fn insertar_un_elemento_que_si_hace_algo() {
         "#,
     );
 }
+
+/// Los miembros de `Node` y `Element` miran quien los llama: un nodo, tambien de otro documento o de
+/// un marco, contesta lo suyo; un `Attr` solo lo de `Node`; cualquier otra cosa es un TypeError.
+#[test]
+fn receptores_de_nodo_y_de_elemento() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const get = (p, n) => Object.getOwnPropertyDescriptor(p, n).get;
+        const nodeGetters = ['nodeType', 'nodeName', 'nodeValue', 'textContent', 'parentNode', 'parentElement', 'childNodes', 'firstChild', 'isConnected', 'ownerDocument'];
+        const nodeMethods = ['hasChildNodes', 'getRootNode', 'cloneNode', 'contains', 'isEqualNode'];
+        const elementGetters = ['tagName', 'localName', 'namespaceURI', 'prefix', 'id', 'className', 'classList', 'children'];
+        const elementMethods = ['getAttribute', 'hasAttribute', 'getAttributeNS', 'hasAttributeNS'];
+        const el = document.createElement('div');
+        el.setAttribute('id', 'a');
+        const attr = el.getAttributeNode('id'), text = document.createTextNode('t');
+        const f = document.createElement('iframe');
+        document.body.appendChild(f);
+        const cross = document.createElement('iframe');
+        cross.src = 'https://other.test/';
+        document.body.appendChild(cross);
+        const bad = [{}, null, undefined, 1, 'x', window, location, Node.prototype, Element.prototype, Object.create(el), new Proxy(el, {}), Object.create(attr), cross.contentWindow];
+        for (const b of bad) {
+            for (const n of nodeGetters) throws(() => get(Node.prototype, n).call(b), 'TypeError', n);
+            for (const n of nodeMethods) throws(() => Node.prototype[n].call(b, el), 'TypeError', n);
+            for (const n of elementGetters) throws(() => get(Element.prototype, n).call(b), 'TypeError', n);
+            for (const n of elementMethods) throws(() => Element.prototype[n].call(b, 'id', 'id'), 'TypeError', n);
+        }
+        for (const n of elementGetters) {
+            throws(() => get(Element.prototype, n).call(attr), 'TypeError', n + ' de un Attr');
+            // `children` es de `ParentNode` y hoy tambien contesta a un texto.
+            if (n !== 'children') throws(() => get(Element.prototype, n).call(text), 'TypeError', n + ' de un texto');
+        }
+        for (const n of elementMethods) throws(() => Element.prototype[n].call(text, 'id', 'id'), 'TypeError', n + ' de un texto');
+        const read = (n, x) => get(Node.prototype, n).call(x);
+        eq(read('nodeType', attr), 2);
+        eq(read('nodeName', attr), 'id');
+        eq(read('nodeValue', attr), 'a');
+        eq(read('textContent', attr), 'a');
+        eq(read('parentNode', attr), null);
+        eq(read('parentElement', attr), null);
+        eq(read('childNodes', attr).length, 0);
+        eq(read('firstChild', attr), null);
+        eq(read('isConnected', attr), false);
+        eq(read('ownerDocument', attr), document);
+        eq(attr.hasChildNodes(), false);
+        eq(attr.getRootNode(), attr);
+        eq(attr.contains(attr), true);
+        eq(attr.contains(el), false);
+        eq(attr.isEqualNode(attr.cloneNode()), true);
+        eq(attr.isEqualNode(el), false);
+        eq(el.isEqualNode(attr), false);
+        const other = document.implementation.createHTMLDocument('x'), o = other.createElement('p');
+        eq(read('nodeType', o), 1);
+        eq(read('ownerDocument', o), other);
+        eq(get(Element.prototype, 'tagName').call(o), 'P');
+        eq(Element.prototype.hasAttribute.call(o, 'id'), false);
+        const fw = f.contentWindow, body = fw.document.body;
+        body.setAttribute('id', 'b');
+        eq(read('nodeType', body), 1);
+        eq(read('ownerDocument', body), fw.document);
+        eq(get(Element.prototype, 'id').call(body), 'b');
+        eq(get(fw.Node.prototype, 'nodeType').call(el), 1);
+        eq(get(fw.Element.prototype, 'id').call(el), 'a');
+        eq(fw.Element.prototype.getAttribute.call(el, 'id'), 'a');
+        for (const b of bad) throws(() => get(fw.Node.prototype, 'nodeType').call(b), null, 'de otro marco');
+        "#,
+    );
+}

@@ -595,7 +595,7 @@ pub(crate) fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
             prop,
             move |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                let v = get_attr(&cx.doc(), n, a).and_then(|s| parse_int(&s)).filter(|v| *v >= i32::MIN as i64 && *v <= i32::MAX as i64);
+                let v = cx.doc().attr(n, a).and_then(parse_int).filter(|v| *v >= i32::MIN as i64 && *v <= i32::MAX as i64);
                 let v = match v {
                     Some(v) if def == -1 && v < 0 => -1,
                     Some(v) => v,
@@ -619,7 +619,7 @@ pub(crate) fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
                 prop,
                 move |cx, rt, call| {
                     let n = this_element(cx, rt, call)?;
-                    let v = get_attr(&cx.doc(), n, a).and_then(|s| parse_int(&s)).filter(|v| *v >= if positive { 1 } else { 0 } && *v <= i32::MAX as i64);
+                    let v = cx.doc().attr(n, a).and_then(parse_int).filter(|v| *v >= if positive { 1 } else { 0 } && *v <= i32::MAX as i64);
                     num(v.unwrap_or(def as i64) as f64)
                 },
                 move |cx, rt, call| {
@@ -638,10 +638,9 @@ pub(crate) fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
             prop,
             move |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                let v = get_attr(&cx.doc(), n, a);
-                let out = match v {
+                let out = match cx.doc().attr(n, a) {
                     None => missing,
-                    Some(s) => values.iter().find(|x| x.eq_ignore_ascii_case(&s)).copied().unwrap_or(invalid),
+                    Some(s) => values.iter().find(|x| x.eq_ignore_ascii_case(s)).copied().unwrap_or(invalid),
                 };
                 sv(rt, out)
             },
@@ -669,10 +668,11 @@ pub(crate) fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
             prop,
             move |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                match get_attr(&cx.doc(), n, a) {
+                let cors = cx.doc().attr(n, a).map(|s| s.eq_ignore_ascii_case("use-credentials"));
+                match cors {
                     None => Ok(Value::NULL),
-                    Some(s) if s.eq_ignore_ascii_case("use-credentials") => sv(rt, "use-credentials"),
-                    Some(_) => sv(rt, "anonymous"),
+                    Some(true) => sv(rt, "use-credentials"),
+                    Some(false) => sv(rt, "anonymous"),
                 }
             },
             move |cx, rt, call| {
@@ -907,7 +907,7 @@ pub(crate) fn approximate_text(d: &Document, n: NodeId) -> String {
 
 fn inner_text_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
-    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)? };
+    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
     set_inner_text(cx, rt, n, &v)
 }
 
@@ -1668,14 +1668,14 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<Hash
         let el = cx.slot_get(rt, call.this, "el")?;
         let Some(n) = cx.node_of(rt, el) else { return Err(cx.type_error(rt, "Illegal invocation")) };
         let attr = cx.slot_get(rt, call.this, "attr")?;
-        let attr = if attr == Value::UNDEFINED { "class".to_string() } else { crate::bind::to_str(cx, rt, attr)? };
+        let attr = if attr == Value::UNDEFINED { "class".to_string() } else { crate::bind::to_str(cx, rt, attr)?.into() };
         Ok((n, attr))
     };
     // `href` sin prefijo manda sobre `xlink:href`, y se escribe donde estuviera.
     let found = |cx: &Cx, n: NodeId, attr: &str| {
         let d = cx.doc();
         let xlink = || (attr == "href").then(|| find_attr(&d, n, "xlink:href")).flatten();
-        find_attr(&d, n, attr).or_else(xlink).map(|a| (a.namespace, a.prefix, a.name, a.value.to_string()))
+        find_attr(&d, n, attr).or_else(xlink).map(|a| (a.namespace, a.prefix, a.name, String::from(&*a.value)))
     };
     let read = move |cx: &Cx, rt: &mut Runtime, call: &CallInfo| {
         let (n, attr) = anim(cx, rt, call)?;
@@ -1689,7 +1689,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<Hash
             // El `href` de un `<script>` de SVG es un sumidero.
             let v = match crate::csp::trusted_attr(cx, rt, n, ns.map(rsm_dom::Atom::as_str).as_deref(), &local.as_str(), call.arg(0))? {
                 Some(v) => v,
-                None => arg_str(cx, rt, call, 0)?,
+                None => arg_str(cx, rt, call, 0)?.into(),
             };
             domcore::set_attribute(cx, rt, n, ns, prefix, &local.as_str(), &v)?;
             UNDEF

@@ -116,7 +116,7 @@ fn blob_parts(cx: &Cx, rt: &mut Runtime, parts: Value, native_endings: bool) -> 
             }
             None => {
                 let s = to_str(cx, rt, it)?;
-                let s = if native_endings { s.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n") } else { s };
+                let s = if native_endings { s.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n") } else { s.into() };
                 out.extend_from_slice(s.as_bytes());
             }
         }
@@ -479,12 +479,13 @@ fn this_fd(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 }
 fn fd_value(cx: &Cx, rt: &mut Runtime, v: Value, filename: Value) -> Res<FdValue> {
     if let Some(mut b) = blob_of(cx, rt, v) {
-        let name = if !filename.is_undefined() { to_str(cx, rt, filename)? } else { b.file.as_ref().map_or_else(|| "blob".to_string(), |f| f.0.clone()) };
+        let name =
+            if !filename.is_undefined() { to_str(cx, rt, filename)?.into() } else { b.file.as_ref().map_or_else(|| "blob".to_string(), |f| f.0.clone()) };
         let lm = b.file.as_ref().map_or_else(|| (cx.page.borrow().time_origin + cx.now()).floor(), |f| f.1);
         b.file = Some((name, lm));
         return Ok(FdValue::File(b));
     }
-    Ok(FdValue::Str(to_str(cx, rt, v)?))
+    Ok(FdValue::Str(to_str(cx, rt, v)?.into()))
 }
 /// `append` y `set`: con tres argumentos, el segundo ha de ser un `Blob`.
 fn fd_argument(cx: &Cx, rt: &mut Runtime, call: &CallInfo, method: &str) -> Res<FdValue> {
@@ -811,7 +812,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let lm = lm.unwrap_or_else(|| (cx.page.borrow().time_origin + cx.now()).floor());
             hold_blob(cx, rt, &bytes)?;
             let c = cx.c().get("File");
-            cx.new_obj_for(rt, call, c, ObjData::Blob(Box::new(BlobData { bytes, ty: normalize_type(&ty), file: Some((name, lm.trunc())), path: None })))
+            cx.new_obj_for(rt, call, c, ObjData::Blob(Box::new(BlobData { bytes, ty: normalize_type(&ty), file: Some((name.into(), lm.trunc())), path: None })))
         })
         .getter("name", |cx, rt, call| {
             let b = this_blob(cx, rt, call)?;
@@ -953,9 +954,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         })
         .static_method("revokeObjectURL", 1, |cx, rt, call| {
             let s = arg_str(cx, rt, call, 0)?;
-            let gone = cx.page.borrow_mut().media_sources.remove(&s);
+            let gone = cx.page.borrow_mut().media_sources.remove(s.as_str());
             for w in crate::blank::family(cx) {
-                w.page.borrow_mut().blob_urls.remove(&s);
+                w.page.borrow_mut().blob_urls.remove(s.as_str());
             }
             drop(gone);
             UNDEF
@@ -1064,7 +1065,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let v = fd_argument(cx, rt, call, "append")?;
             with_fd(cx, d, |e| {
                 if e.len() < 1 << 20 {
-                    e.push((k, v))
+                    e.push((k.into(), v))
                 }
             });
             UNDEF
@@ -1086,7 +1087,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                         }
                     }
                 }
-                None => e.push((k, v)),
+                None => e.push((k.into(), v)),
             });
             UNDEF
         })
@@ -1139,7 +1140,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         })
         .getter("encoding", |_, rt, _| sv(rt, "utf-8"))
         .method("encode", 0, |cx, rt, call| {
-            let s = if call.arg(0).is_undefined() { String::new() } else { arg_str(cx, rt, call, 0)? };
+            let s = if call.arg(0).is_undefined() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
             uint8(cx, rt, s.as_bytes())
         })
         .method("encodeInto", 2, |cx, rt, call| {

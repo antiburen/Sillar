@@ -811,7 +811,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let mut names = Vec::new();
             for i in 0..n {
                 let v = get(cx, rt, list, &i.to_string())?;
-                names.push(to_str(cx, rt, v)?);
+                names.push(to_str(cx, rt, v)?.into());
             }
             let mode = a_u32(cx, rt, call, 2)?;
             if !matches!(mode, INTERLEAVED_ATTRIBS | SEPARATE_ATTRIBS) {
@@ -1171,10 +1171,10 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let list = call.arg(1);
             let lv = get(cx, rt, list, "length")?;
             let n = to_u32(cx, rt, lv)?.min(4096);
-            let mut names = Vec::new();
+            let mut names: Vec<String> = Vec::new();
             for i in 0..n {
                 let v = get(cx, rt, list, &i.to_string())?;
-                names.push(to_str(cx, rt, v)?);
+                names.push(to_str(cx, rt, v)?.into());
             }
             let r = with(cx, d, |g| {
                 let Some(l) = linked(g, p) else {

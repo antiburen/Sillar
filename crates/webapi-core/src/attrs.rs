@@ -1,8 +1,8 @@
 //! `Attr`, `NamedNodeMap`, `DOMTokenList` y `DOMStringMap` (`dataset`).
 
 use crate::bind::*;
-use crate::cx::{Cx, Res, UNDEF};
-use crate::domcore::{self, get_attr};
+use crate::cx::{Cx, Kept, Res, UNDEF};
+use crate::domcore::{self};
 use crate::element::{arg_text, attr_lookup_name, find_attr, this_element};
 use crate::exc::dom_err;
 use crate::obj::{AttrData, ObjData};
@@ -35,7 +35,7 @@ pub(crate) fn attr_owner(cx: &Cx, a: u64) -> Option<NodeId> {
 pub(crate) fn attr_qname(cx: &Cx, a: u64) -> String {
     with_attr(cx, a, |x| match x.prefix {
         Some(p) => format!("{p}:{}", x.local),
-        None => x.local.as_str().to_string(),
+        None => String::from(&*x.local.as_str()),
     })
     .unwrap_or_default()
 }
@@ -46,7 +46,7 @@ pub fn attr_value(cx: &Cx, a: u64) -> String {
         if let Some(e) = d.element(o)
             && let Some(at) = e.attributes.iter().find(|at| at.name == local && at.namespace == ns)
         {
-            return at.value.to_string();
+            return String::from(&*at.value);
         }
     }
     own
@@ -54,7 +54,7 @@ pub fn attr_value(cx: &Cx, a: u64) -> String {
 /// El valor `v`, del script, de un `Attr`: puesto en un elemento, pasa antes por Trusted Types.
 pub(crate) fn set_attr_value(cx: &Cx, rt: &mut Runtime, a: u64, v: Value) -> Res<()> {
     // `value`, `nodeValue` y `textContent` son DOMString: un valor de confianza pasa antes a cadena.
-    let mut v = to_str(cx, rt, v)?;
+    let mut v = to_str(cx, rt, v)?.into_string();
     if crate::csp::requires_trusted(cx)
         && let Some((o, ns, local)) = attr_place(cx, a)
     {
@@ -155,7 +155,7 @@ pub(crate) fn get_attribute_node_ns(cx: &Cx, rt: &mut Runtime, call: &CallInfo) 
     let found = {
         let d = cx.doc();
         d.element(n).and_then(|e| {
-            e.attributes.iter().find(|a| a.name == *local && a.namespace.map(|x| x.as_str().to_string()) == ns).map(|a| (a.namespace, a.prefix, a.name))
+            e.attributes.iter().find(|a| a.name == *local && a.namespace.map(Atom::as_str).as_deref() == ns.as_deref()).map(|a| (a.namespace, a.prefix, a.name))
         })
     };
     match found {
@@ -190,7 +190,7 @@ fn set_attr_node(cx: &Cx, rt: &mut Runtime, n: NodeId, a: u64, av: Value) -> Hos
     let Some((ns, prefix, local, value)) = with_attr(cx, a, |x| (x.namespace, x.prefix, x.local, x.value.clone())) else { return Ok(Value::NULL) };
     let old = {
         let d = cx.doc();
-        d.element(n).and_then(|e| e.attributes.iter().find(|x| x.name == local && x.namespace == ns).map(|x| (x.prefix, x.value.to_string())))
+        d.element(n).and_then(|e| e.attributes.iter().find(|x| x.name == local && x.namespace == ns).map(|x| (x.prefix, String::from(&*x.value))))
     };
     let old_obj = match &old {
         Some((p, _)) => attr_object(cx, rt, n, ns, *p, local)?,
@@ -227,9 +227,9 @@ fn attr_field(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult 
     move |cx, rt, call| {
         let a = this_attr(cx, rt, call)?;
         let v = match which {
-            0 => with_attr(cx, a, |x| x.namespace.map(|n| n.as_str().to_string())).flatten(),
-            1 => with_attr(cx, a, |x| x.prefix.map(|n| n.as_str().to_string())).flatten(),
-            2 => with_attr(cx, a, |x| x.local.as_str().to_string()),
+            0 => with_attr(cx, a, |x| x.namespace.map(|n| String::from(&*n.as_str()))).flatten(),
+            1 => with_attr(cx, a, |x| x.prefix.map(|n| String::from(&*n.as_str()))).flatten(),
+            2 => with_attr(cx, a, |x| String::from(&*x.local.as_str())),
             _ => Some(attr_qname(cx, a)),
         };
         match v {
@@ -243,8 +243,7 @@ fn attr_field(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult 
 
 pub(crate) fn attributes_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
-    let v = cx.slot_get(rt, call.this, "attributes")?;
-    if v.is_object() {
+    if let Some(v) = cx.kept(rt, call.this, Kept::Attributes)? {
         return Ok(v);
     }
     let c = cx.c().get("NamedNodeMap");
@@ -360,9 +359,9 @@ fn check_token(cx: &Cx, rt: &mut Runtime, t: &str) -> Res<()> {
 }
 /// Los argumentos de `add` y `remove`: se convierten todos y despues se comprueban.
 fn token_args(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Vec<String>> {
-    let mut out = Vec::with_capacity(call.args.len());
+    let mut out: Vec<String> = Vec::with_capacity(call.args.len());
     for i in 0..call.args.len() {
-        out.push(arg_str(cx, rt, call, i)?);
+        out.push(arg_str(cx, rt, call, i)?.into());
     }
     for t in &out {
         check_token(cx, rt, t)?;
@@ -394,7 +393,7 @@ fn tl_remove(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn tl_toggle(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let (el, attr) = this_tokens(cx, rt, call)?;
     need(cx, rt, call, 1, "toggle")?;
-    let t = arg_str(cx, rt, call, 0)?;
+    let t: String = arg_str(cx, rt, call, 0)?.into();
     check_token(cx, rt, &t)?;
     let force = if call.arg(1).is_undefined() { None } else { Some(to_bool(rt, call.arg(1))) };
     let mut present = false;
@@ -427,7 +426,7 @@ fn tl_contains(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn tl_replace(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let (el, attr) = this_tokens(cx, rt, call)?;
     need(cx, rt, call, 2, "replace")?;
-    let both = [arg_str(cx, rt, call, 0)?, arg_str(cx, rt, call, 1)?];
+    let both: [String; 2] = [arg_str(cx, rt, call, 0)?.into(), arg_str(cx, rt, call, 1)?.into()];
     if both.iter().any(|t| t.is_empty()) {
         return Err(dom_err(cx, rt, "SyntaxError", "The token provided must not be empty."));
     }
@@ -564,8 +563,7 @@ fn dataset_el(cx: &Cx, data: u64) -> Option<NodeId> {
 }
 pub(crate) fn dataset_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
-    let v = cx.slot_get(rt, call.this, "dataset")?;
-    if v.is_object() {
+    if let Some(v) = cx.kept(rt, call.this, Kept::Dataset)? {
         return Ok(v);
     }
     let c = cx.c().get("DOMStringMap");
@@ -628,7 +626,10 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let found = {
                 let d = cx.doc();
                 d.element(n).and_then(|e| {
-                    e.attributes.iter().find(|a| a.name == *local && a.namespace.map(|x| x.as_str().to_string()) == ns).map(|a| (a.namespace, a.prefix, a.name))
+                    e.attributes
+                        .iter()
+                        .find(|a| a.name == *local && a.namespace.map(Atom::as_str).as_deref() == ns.as_deref())
+                        .map(|a| (a.namespace, a.prefix, a.name))
                 })
             };
             match found {
@@ -662,7 +663,10 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let found = {
                 let d = cx.doc();
                 d.element(n).and_then(|e| {
-                    e.attributes.iter().find(|a| a.name == *local && a.namespace.map(|x| x.as_str().to_string()) == ns).map(|a| (a.namespace, a.prefix, a.name))
+                    e.attributes
+                        .iter()
+                        .find(|a| a.name == *local && a.namespace.map(Atom::as_str).as_deref() == ns.as_deref())
+                        .map(|a| (a.namespace, a.prefix, a.name))
                 })
             };
             let Some((ns, p, l)) = found else { return Err(dom_err(cx, rt, "NotFoundError", "No item with that name was found.")) };
@@ -696,8 +700,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             "value",
             |cx, rt, call| {
                 let (el, attr) = this_tokens(cx, rt, call)?;
-                let v = get_attr(&cx.doc(), el, attr).unwrap_or_default();
-                sv(rt, &v)
+                sv(rt, cx.doc().attr(el, attr).unwrap_or(""))
             },
             |cx, rt, call| {
                 let (el, attr) = this_tokens(cx, rt, call)?;
@@ -708,8 +711,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         )
         .method("toString", 0, |cx, rt, call| {
             let (el, attr) = this_tokens(cx, rt, call)?;
-            let v = get_attr(&cx.doc(), el, attr).unwrap_or_default();
-            sv(rt, &v)
+            sv(rt, cx.doc().attr(el, attr).unwrap_or(""))
         })
         .method("item", 1, |cx, rt, call| {
             let (el, attr) = this_tokens(cx, rt, call)?;

@@ -1261,7 +1261,7 @@ pub(crate) fn dialog_details_extras(name: &str, c: Cls) -> Cls {
         |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
             let v = arg_str(cx, rt, call, 0)?;
-            cx.s.borrow_mut().node_extra.entry(n).or_default().return_value = Some(v);
+            cx.s.borrow_mut().node_extra.entry(n).or_default().return_value = Some(v.into());
             UNDEF
         },
     )
@@ -1434,7 +1434,7 @@ fn constraint_mixin(c: Cls) -> Cls {
         let n = this_element(cx, rt, call)?;
         need(cx, rt, call, 1, "setCustomValidity")?;
         let m = arg_str(cx, rt, call, 0)?;
-        cx.s.borrow_mut().node_extra.entry(n).or_default().custom_validity = m;
+        cx.s.borrow_mut().node_extra.entry(n).or_default().custom_validity = m.into();
         state_changed(cx, rt, n);
         UNDEF
     })
@@ -1878,7 +1878,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 },
                 |cx, rt, call| {
                     let n = this_control(cx, rt, call, &["input"])?;
-                    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)? };
+                    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
                     set_value(cx, rt, n, &v)?;
                     UNDEF
                 },
@@ -2022,7 +2022,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 },
                 |cx, rt, call| {
                     let n = this_control(cx, rt, call, &["textarea"])?;
-                    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)? };
+                    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
                     set_value(cx, rt, n, &v)?;
                     UNDEF
                 },
@@ -2334,7 +2334,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                     let v = arg_str(cx, rt, call, 0)?;
                     let dirty = cx.s.borrow().node_extra.get(&n).and_then(|x| x.return_value.clone()).is_some();
                     if dirty {
-                        cx.s.borrow_mut().node_extra.entry(n).or_default().return_value = Some(v);
+                        cx.s.borrow_mut().node_extra.entry(n).or_default().return_value = Some(v.into());
                     } else {
                         domcore::string_replace_all(cx, rt, n, &v)?;
                     }

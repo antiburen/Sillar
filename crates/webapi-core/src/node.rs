@@ -2,7 +2,7 @@
 //! `DocumentType`, `DocumentFragment` y las mezclas `ParentNode` y `ChildNode`.
 
 use crate::bind::*;
-use crate::cx::{Cx, Res, UNDEF, node_type};
+use crate::cx::{Cx, Kept, Res, UNDEF, node_type};
 use crate::domcore::{self, char_data, is_document, utf16_len};
 use crate::exc::dom_err;
 use crate::obj::NodeListData;
@@ -17,6 +17,24 @@ pub fn this_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
         Some(n) if cx.doc().get(n).is_some() => Ok(n),
         _ => Err(cx.type_error(rt, "Illegal invocation")),
     }
+}
+/// El `this` de un miembro de `Node` que tambien vale para un `Attr`.
+enum This<R> {
+    Node(NodeId, R),
+    Attr(u64),
+}
+/// Si `this` es un nodo, lo que `read` saca de el; si es un `Attr`, su dato; cualquier otra cosa es
+/// un TypeError. Se mira primero el nodo, que es lo corriente, y el documento una vez.
+fn this_or_attr<R>(cx: &Cx, rt: &mut Runtime, call: &CallInfo, read: impl FnOnce(&Document, NodeId) -> Option<R>) -> Res<This<R>> {
+    if let Some(n) = cx.node_of(rt, call.this)
+        && let Some(r) = read(&cx.doc(), n)
+    {
+        return Ok(This::Node(n, r));
+    }
+    crate::attrs::attr_of(cx, rt, call.this).map(This::Attr).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))
+}
+fn exists(d: &Document, n: NodeId) -> Option<()> {
+    d.get(n).map(|_| ())
 }
 /// `v` es un nodo de otra ventana.
 #[doc(hidden)] // interno de rsm-webapi
@@ -80,7 +98,7 @@ pub(crate) fn text_content(d: &Document, n: NodeId) -> Option<String> {
 }
 
 pub(crate) fn set_text_content(cx: &Cx, rt: &mut Runtime, n: NodeId, v: Value) -> Res<()> {
-    let text = if v.is_nullish() { String::new() } else { to_str(cx, rt, v)? };
+    let text = if v.is_nullish() { String::new() } else { to_str(cx, rt, v)?.into() };
     let kind = cx.doc().get(n).map(|x| matches!(x.data, NodeData::Element(_) | NodeData::DocumentFragment));
     match kind {
         Some(true) => domcore::string_replace_all(cx, rt, n, &text),
@@ -103,12 +121,14 @@ pub(crate) fn owner_document(cx: &Cx, n: NodeId) -> NodeId {
 }
 
 fn get_owner_document(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let o = crate::attrs::attr_owner(cx, a);
-        let doc = o.map(|e| owner_document(cx, e)).unwrap_or_else(|| cx.doc().root());
-        return cx.wrap(rt, doc);
-    }
-    let n = this_node(cx, rt, call)?;
+    let n = match this_or_attr(cx, rt, call, exists)? {
+        This::Node(n, ()) => n,
+        This::Attr(a) => {
+            let o = crate::attrs::attr_owner(cx, a);
+            let doc = o.map(|e| owner_document(cx, e)).unwrap_or_else(|| cx.doc().root());
+            return cx.wrap(rt, doc);
+        }
+    };
     if is_document(&cx.doc(), n) {
         return Ok(Value::NULL);
     }
@@ -172,99 +192,87 @@ fn convert_nodes(cx: &Cx, rt: &mut Runtime, args: &[Value], check: impl Fn(&Cx, 
 // ---- Node ----
 
 fn node_type_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
-        return num(2.0);
+    // `node_type` da 0 para un nodo que ya no esta.
+    match this_or_attr(cx, rt, call, |d, n| Some(node_type(d, n)).filter(|&t| t != 0))? {
+        This::Node(_, t) => num(t as f64),
+        This::Attr(_) => num(2.0),
     }
-    let n = this_node(cx, rt, call)?;
-    num(node_type(&cx.doc(), n) as f64)
 }
 fn node_name_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let q = crate::attrs::attr_qname(cx, a);
-        return sv(rt, &q);
-    }
-    let n = this_node(cx, rt, call)?;
-    let name = node_name(cx, &cx.doc(), n);
+    let name = match this_or_attr(cx, rt, call, |d, n| d.get(n).map(|_| node_name(cx, d, n)))? {
+        This::Node(_, name) => name,
+        This::Attr(a) => crate::attrs::attr_qname(cx, a),
+    };
     sv(rt, &name)
 }
 fn node_value_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let v = crate::attrs::attr_value(cx, a);
-        return sv(rt, &v);
-    }
-    let n = this_node(cx, rt, call)?;
-    let v = char_data(&cx.doc(), n);
+    let v = match this_or_attr(cx, rt, call, |d, n| d.get(n).map(|_| char_data(d, n)))? {
+        This::Node(_, v) => v,
+        This::Attr(a) => Some(crate::attrs::attr_value(cx, a)),
+    };
     match v {
         Some(s) => sv(rt, &s),
         None => Ok(Value::NULL),
     }
 }
 fn node_value_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let v = if call.arg(0).is_null() { rt.string("")? } else { call.arg(0) };
-        crate::attrs::set_attr_value(cx, rt, a, v)?;
-        return UNDEF;
-    }
-    let n = this_node(cx, rt, call)?;
+    let n = match this_or_attr(cx, rt, call, exists)? {
+        This::Node(n, ()) => n,
+        This::Attr(a) => {
+            let v = if call.arg(0).is_null() { rt.string("")? } else { call.arg(0) };
+            crate::attrs::set_attr_value(cx, rt, a, v)?;
+            return UNDEF;
+        }
+    };
     if domcore::is_chardata(&cx.doc(), n) {
         set_text_content(cx, rt, n, call.arg(0))?;
     }
     UNDEF
 }
 pub(crate) fn text_content_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let v = crate::attrs::attr_value(cx, a);
-        return sv(rt, &v);
-    }
-    let n = this_node(cx, rt, call)?;
-    let t = text_content(&cx.doc(), n);
+    let t = match this_or_attr(cx, rt, call, |d, n| d.get(n).map(|_| text_content(d, n)))? {
+        This::Node(_, t) => t,
+        This::Attr(a) => Some(crate::attrs::attr_value(cx, a)),
+    };
     match t {
         Some(s) => sv(rt, &s),
         None => Ok(Value::NULL),
     }
 }
 fn text_content_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let v = if call.arg(0).is_null() { rt.string("")? } else { call.arg(0) };
-        crate::attrs::set_attr_value(cx, rt, a, v)?;
-        return UNDEF;
-    }
-    let n = this_node(cx, rt, call)?;
+    let n = match this_or_attr(cx, rt, call, exists)? {
+        This::Node(n, ()) => n,
+        This::Attr(a) => {
+            let v = if call.arg(0).is_null() { rt.string("")? } else { call.arg(0) };
+            crate::attrs::set_attr_value(cx, rt, a, v)?;
+            return UNDEF;
+        }
+    };
     set_text_content(cx, rt, n, call.arg(0))?;
     UNDEF
 }
 
 fn rel(f: fn(&rsm_dom::Node) -> Option<NodeId>) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
-    move |cx, rt, call| {
-        if crate::attrs::attr_of(cx, rt, call.this).is_some() {
-            return Ok(Value::NULL);
-        }
-        let n = this_node(cx, rt, call)?;
-        let r = cx.doc().get(n).and_then(f);
-        cx.wrap_opt(rt, r)
+    move |cx, rt, call| match this_or_attr(cx, rt, call, |d, n| d.get(n).map(f))? {
+        This::Node(_, r) => cx.wrap_opt(rt, r),
+        This::Attr(_) => Ok(Value::NULL),
     }
 }
 
 fn parent_element(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
-        return Ok(Value::NULL);
+    let parent = |d: &Document, n| d.get(n).map(|x| x.parent().filter(|&p| d.element(p).is_some()));
+    match this_or_attr(cx, rt, call, parent)? {
+        This::Node(_, p) => cx.wrap_opt(rt, p),
+        This::Attr(_) => Ok(Value::NULL),
     }
-    let n = this_node(cx, rt, call)?;
-    let p = {
-        let d = cx.doc();
-        d.get(n).and_then(|x| x.parent()).filter(|&p| d.element(p).is_some())
-    };
-    cx.wrap_opt(rt, p)
 }
 
 fn child_nodes(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
+    let This::Node(n, ()) = this_or_attr(cx, rt, call, exists)? else {
         let c = cx.c().get("NodeList");
         return cx.new_obj(rt, c, crate::obj::ObjData::NodeList(NodeListData::Empty));
-    }
-    let n = this_node(cx, rt, call)?;
-    let v = cx.slot_get(rt, call.this, "childNodes")?;
-    if v.is_object() {
+    };
+    if let Some(v) = cx.kept(rt, call.this, Kept::ChildNodes)? {
         return Ok(v);
     }
     let l = crate::collections::live_list(cx, rt, n, crate::collections::CollKind::ChildNodes)?;
@@ -273,19 +281,17 @@ fn child_nodes(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 fn has_child_nodes(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
-        return boolean(false);
+    match this_or_attr(cx, rt, call, |d, n| d.get(n).map(|x| x.first_child().is_some()))? {
+        This::Node(_, has) => boolean(has),
+        This::Attr(_) => boolean(false),
     }
-    let n = this_node(cx, rt, call)?;
-    boolean(cx.doc().get(n).and_then(|x| x.first_child()).is_some())
 }
 
 fn is_connected(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
-        return boolean(false);
+    match this_or_attr(cx, rt, call, |d, n| d.get(n).map(|_| d.is_connected(n)))? {
+        This::Node(_, connected) => boolean(connected),
+        This::Attr(_) => boolean(false),
     }
-    let n = this_node(cx, rt, call)?;
-    boolean(cx.doc().is_connected(n))
 }
 
 fn base_uri(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
@@ -294,10 +300,9 @@ fn base_uri(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
 }
 
 fn get_root_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
+    let This::Node(n, ()) = this_or_attr(cx, rt, call, exists)? else {
         return Ok(call.this);
-    }
-    let n = this_node(cx, rt, call)?;
+    };
     let composed = dict_bool(cx, rt, call.arg(0), "composed", false)?;
     let r = crate::shadow::root_node(cx, n, composed);
     cx.wrap(rt, r)
@@ -354,10 +359,10 @@ fn normalize(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 fn clone_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        return crate::attrs::clone_attr(cx, rt, a);
-    }
-    let n = this_node(cx, rt, call)?;
+    let n = match this_or_attr(cx, rt, call, exists)? {
+        This::Node(n, ()) => n,
+        This::Attr(a) => return crate::attrs::clone_attr(cx, rt, a),
+    };
     let deep = to_bool(rt, call.arg(0));
     let c = domcore::clone_node(cx, rt, n, deep)?;
     let w = cx.wrap(rt, c)?;
@@ -400,11 +405,13 @@ pub(crate) fn nodes_equal(cx: &Cx, d: &Document, a: NodeId, b: NodeId) -> bool {
 }
 
 fn is_equal_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = crate::attrs::attr_of(cx, rt, call.this) {
-        let Some(b) = crate::attrs::attr_of(cx, rt, call.arg(0)) else { return boolean(false) };
-        return boolean(crate::attrs::attrs_equal(cx, a, b));
-    }
-    let n = this_node(cx, rt, call)?;
+    let n = match this_or_attr(cx, rt, call, exists)? {
+        This::Node(n, ()) => n,
+        This::Attr(a) => {
+            let Some(b) = crate::attrs::attr_of(cx, rt, call.arg(0)) else { return boolean(false) };
+            return boolean(crate::attrs::attrs_equal(cx, a, b));
+        }
+    };
     if call.arg(0).is_nullish() {
         return boolean(false);
     }
@@ -513,10 +520,9 @@ fn compare_document_position(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
 }
 
 fn contains(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if crate::attrs::attr_of(cx, rt, call.this).is_some() {
+    let This::Node(n, ()) = this_or_attr(cx, rt, call, exists)? else {
         return boolean(rt.strict_equals(call.this, call.arg(0)));
-    }
-    let n = this_node(cx, rt, call)?;
+    };
     if call.arg(0).is_nullish() {
         return boolean(false);
     }
@@ -598,7 +604,7 @@ fn lookup_ns(cx: &Cx, d: &Document, n: NodeId, prefix: Option<&str>) -> Option<S
                     None => a.prefix.is_none() && a.name == *"xmlns",
                 };
                 if matches {
-                    return if a.value.is_empty() { None } else { Some(a.value.to_string()) };
+                    return if a.value.is_empty() { None } else { Some(String::from(&*a.value)) };
                 }
             }
         }
@@ -638,7 +644,7 @@ fn lookup_prefix(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             if let Some(el) = d.element(e)
                 && let Some(a) = el.attributes.iter().find(|a| a.prefix.is_some_and(|x| x == *"xmlns") && *a.value == *ns)
             {
-                out = Some(a.name.as_str().to_string());
+                out = Some(String::from(&*a.name.as_str()));
                 break;
             }
             cur = d.get(e).and_then(|x| x.parent()).filter(|&p| d.element(p).is_some());
@@ -661,6 +667,9 @@ fn is_default_namespace(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
 
 fn children(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_node(cx, rt, call)?;
+    if let Some(v) = cx.kept(rt, call.this, Kept::Children)? {
+        return Ok(v);
+    }
     crate::collections::cached_collection(cx, rt, n, "children", crate::collections::CollKind::Children)
 }
 fn first_element_child(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -910,7 +919,7 @@ fn data_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 fn data_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let (n, s) = this_chardata(cx, rt, call)?;
-    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)? };
+    let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
     domcore::replace_data(cx, rt, n, 0, utf16_len(&s), &v)?;
     UNDEF
 }

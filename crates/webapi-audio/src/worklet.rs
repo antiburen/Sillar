@@ -188,7 +188,7 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
             Box::new(|cx, rt, c, st| {
                 let (url, credentials) = (to_str(cx, rt, c.arg(2))?, to_str(cx, rt, c.arg(3))?);
                 let local = rsm_webapi_core::modules::worklet_local(cx, rt, &url)?;
-                send(cx, st, c.arg(0), ToWorklet::Module { n: u(c.arg(1)), url, credentials, local }, Vec::new());
+                send(cx, st, c.arg(0), ToWorklet::Module { n: u(c.arg(1)), url: url.into(), credentials: credentials.into(), local }, Vec::new());
                 Ok(Value::UNDEFINED)
             }),
         ),
@@ -208,7 +208,7 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
                 let transfer = rt.root(transfer);
                 let value = pair.get(rt);
                 let items = worker::serialize(cx, rt, value, transfer.get(rt))?;
-                let msg = ToWorklet::Construct { node: u(c.arg(1)), name: to_str(cx, rt, c.arg(2))? };
+                let msg = ToWorklet::Construct { node: u(c.arg(1)), name: to_str(cx, rt, c.arg(2))?.into() };
                 if let Some(w) = st.borrow_mut().worklets.get_mut(&u(c.arg(0))) {
                     w.processors += 1;
                 }
@@ -680,9 +680,9 @@ fn side_prims() -> Vec<(&'static str, u32, SidePrim)> {
                     let mut at = |j: usize| -> Res<Value> { rt.get_index(flat, (k * 5 + j) as u32).map_err(|e| cx.jerr(e)) };
                     let (pname, d, min, max, a) = (at(0)?, at(1)?, at(2)?, at(3)?, at(4)?);
                     let p = WorkletParam { default: num(d) as f32, min: num(min) as f32, max: num(max) as f32, a_rate: a == Value::TRUE };
-                    params.push((to_str(cx, rt, pname)?, p));
+                    params.push((to_str(cx, rt, pname)?.into(), p));
                 }
-                worker::worklet_up(cx, Box::new(ToPage::Registered { name, params }));
+                worker::worklet_up(cx, Box::new(ToPage::Registered { name: name.into(), params }));
                 Ok(Value::UNDEFINED)
             }),
         ),

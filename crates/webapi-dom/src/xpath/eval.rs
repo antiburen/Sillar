@@ -155,7 +155,7 @@ impl<'a> Eval<'a> {
     fn string_value(&mut self, n: XNode) -> Result<String, Error> {
         let doc = self.t.doc;
         let s = match n {
-            XNode::Attr(el, i) => doc.element(el).and_then(|e| e.attributes.get(i as usize)).map(|a| a.value.to_string()).unwrap_or_default(),
+            XNode::Attr(el, i) => doc.element(el).and_then(|e| e.attributes.get(i as usize)).map(|a| String::from(&*a.value)).unwrap_or_default(),
             XNode::Tree(n) => match doc.get(n).map(|x| &x.data) {
                 Some(NodeData::Text(t) | NodeData::Comment(t)) => t.clone(),
                 Some(NodeData::ProcessingInstruction { data, .. }) => data.to_string(),

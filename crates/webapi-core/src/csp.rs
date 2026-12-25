@@ -103,7 +103,7 @@ pub fn trusted_text(cx: &Cx, rt: &mut Runtime, v: Value, kind: Trusted, sink: &s
     {
         return Ok(s);
     }
-    crate::bind::to_str(cx, rt, v)
+    crate::bind::to_str(cx, rt, v).map(Into::into)
 }
 
 /// Como [`trusted_text`] para un atributo; `None` si no hay nada que mirar y vale la conversion normal.

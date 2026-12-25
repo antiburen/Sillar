@@ -117,7 +117,7 @@ fn policy_create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: TrustedKind) 
     let mut args = vec![rt.string(&input)?];
     args.extend(call.args.iter().skip(1).copied());
     let r = rsm_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &args)?;
-    let text = if r.is_nullish() { String::new() } else { rsm_webapi_core::bind::to_str(cx, rt, r)? };
+    let text = if r.is_nullish() { String::new() } else { rsm_webapi_core::bind::to_str(cx, rt, r)?.into() };
     new_trusted(cx, rt, kind, &text)
 }
 
@@ -184,14 +184,14 @@ fn create_policy(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         fns.push((kind, f));
     }
     let c = cx.c().get("TrustedTypePolicy");
-    let p = cx.new_obj(rt, c, ObjData::area_new(PolicyData { name: name.clone() }))?;
+    let p = cx.new_obj(rt, c, ObjData::area_new(PolicyData { name: name.clone().into() }))?;
     for (kind, f) in fns {
         cx.slot_set(rt, p, kind.method(), f)?;
     }
     if let Some(d) = cx.obj_data(rt, call.this)
         && let Some(fd) = cx.s.borrow_mut().objs.get_mut(d).and_then(ObjData::area_mut::<FactoryData>)
     {
-        fd.names.push(name.clone());
+        fd.names.push(name.clone().into());
     }
     if name == "default" {
         cx.slot_set(rt, g, DEFAULT_SLOT, p)?;
@@ -253,7 +253,7 @@ fn type_or_null(rt: &mut Runtime, t: Option<&str>) -> HostResult {
 }
 
 fn opt_ns(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
-    if v.is_nullish() { Ok(None) } else { rsm_webapi_core::bind::to_str(cx, rt, v).map(Some) }
+    if v.is_nullish() { Ok(None) } else { rsm_webapi_core::bind::to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
@@ -322,7 +322,7 @@ fn compliant(cx: &Cx, rt: &mut Runtime, v: Value, kind: TrustedKind, sink: &str)
     {
         return Ok(s.to_string());
     }
-    let input = to_str(cx, rt, v)?;
+    let input: String = to_str(cx, rt, v)?.into();
     if !requires_trusted(cx) {
         return Ok(input);
     }
@@ -335,7 +335,7 @@ fn compliant(cx: &Cx, rt: &mut Runtime, v: Value, kind: TrustedKind, sink: &str)
             let args = [rt.string(&input)?, rt.string(kind.class())?, rt.string(sink)?];
             let out = rsm_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &args)?;
             if !out.is_nullish() {
-                return to_str(cx, rt, out);
+                return to_str(cx, rt, out).map(Into::into);
             }
             failed = " and the 'default' policy failed to execute";
         }

@@ -168,7 +168,7 @@ fn make_record(cx: &Cx, rt: &mut Runtime, target: NodeId, kind: &Kind<'_>, want_
         }
         Kind::Attributes { name, ns, old } => {
             r.ty = "attributes";
-            let ns = ns.as_ref().map(|n| n.as_str().to_string());
+            let ns = ns.as_ref().map(|n| String::from(&*n.as_str()));
             r.attr = Some((text(&mut big, "attributeName", name.to_string()), ns.map(|n| text(&mut big, "attributeNamespace", n))));
             r.old = old.filter(|_| want_old).map(|o| text(&mut big, "oldValue", o.to_string()));
         }
@@ -394,7 +394,7 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         let items = list_from(cx, rt, filter, 1 << 16)?;
         let mut names = Vec::new();
         for v in items {
-            names.push(to_str(cx, rt, v)?);
+            names.push(to_str(cx, rt, v)?.into());
         }
         o.attribute_filter = Some(names.into());
     }

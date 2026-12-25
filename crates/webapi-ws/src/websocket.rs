@@ -154,10 +154,10 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if !p.is_undefined() {
         if p.is_object() && is_iterable(cx, rt, p)? {
             for v in list_from(cx, rt, p, MAX_PROTOCOLS + 1)? {
-                protocols.push(to_str(cx, rt, v)?);
+                protocols.push(to_str(cx, rt, v)?.into());
             }
         } else {
-            protocols.push(to_str(cx, rt, p)?);
+            protocols.push(to_str(cx, rt, p)?.into());
         }
     }
     for (i, s) in protocols.iter().enumerate() {
@@ -297,7 +297,7 @@ fn send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     } else if let Some(b) = rt.buffer_bytes(v) {
         WsPayload::Binary(b.to_vec())
     } else {
-        WsPayload::Text(to_str(cx, rt, v)?)
+        WsPayload::Text(to_str(cx, rt, v)?.into())
     };
     let n = match &payload {
         WsPayload::Text(s) => s.len(),
@@ -337,7 +337,7 @@ fn close(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
         code = Some(c);
     }
-    let reason = if call.arg(1).is_undefined() { String::new() } else { arg_str(cx, rt, call, 1)? };
+    let reason = if call.arg(1).is_undefined() { String::new() } else { arg_str(cx, rt, call, 1)?.into() };
     if reason.len() > MAX_REASON {
         return Err(dom_err(cx, rt, "SyntaxError", "The message must not be greater than 123 bytes."));
     }

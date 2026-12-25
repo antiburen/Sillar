@@ -108,7 +108,7 @@ fn is_list(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<bool> {
 }
 
 fn text(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<String> {
-    let mut s = to_str(cx, rt, v)?;
+    let mut s = to_str(cx, rt, v)?.into_string();
     s.truncate(s.floor_char_boundary(MAX_KEPT));
     Ok(s)
 }

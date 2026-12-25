@@ -116,7 +116,7 @@ fn sequence(cx: &Cx, rt: &mut Runtime, v: Value, at: &str) -> Res<Vec<Value>> {
 
 fn optional_string(cx: &Cx, rt: &mut Runtime, o: Value, name: &str) -> Res<Option<String>> {
     let v = dict_get(cx, rt, o, name)?;
-    if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(Some) }
+    if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 
 fn optional_u32(cx: &Cx, rt: &mut Runtime, o: Value, name: &str) -> Res<Option<u32>> {
@@ -366,11 +366,11 @@ pub(crate) fn creation(cx: &Cx, rt: &mut Runtime, o: Value, at: &str) -> Res<Cre
         extensions,
         algorithms,
         rp_id,
-        rp_name,
+        rp_name: rp_name.into(),
         timeout,
         user_id,
-        user_name,
-        user_display_name,
+        user_name: user_name.into(),
+        user_display_name: user_display_name.into(),
     })
 }
 

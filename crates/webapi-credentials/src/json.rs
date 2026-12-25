@@ -202,7 +202,7 @@ impl Parse<'_> {
     /// Cadena opcional, con su valor por defecto si lo tiene.
     fn string(&self, rt: &mut Runtime, name: &str, default: Option<&str>) -> Res<()> {
         let v = self.get(rt, name)?;
-        let text = if v.is_undefined() { default.map(str::to_string) } else { Some(to_str(self.cx, rt, v)?) };
+        let text = if v.is_undefined() { default.map(str::to_string) } else { Some(to_str(self.cx, rt, v)?.into()) };
         if let Some(t) = text {
             set_str(self.cx, rt, self.to, name, &t)?;
         }
@@ -211,7 +211,7 @@ impl Parse<'_> {
 
     fn required_string(&self, rt: &mut Runtime, name: &str) -> Res<String> {
         let v = self.required(rt, name)?;
-        to_str(self.cx, rt, v)
+        to_str(self.cx, rt, v).map(Into::into)
     }
 
     fn number(&self, rt: &mut Runtime, name: &str) -> Res<()> {

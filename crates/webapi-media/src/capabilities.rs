@@ -46,7 +46,7 @@ fn track(cx: &Cx, rt: &mut Runtime, m: &str, config: Value, video: bool) -> Res<
     let v = required(cx, rt, m, d, "contentType", dict, &pre)?;
     let mime = to_str(cx, rt, v)?;
     if !video {
-        return Ok(Some(Track { mime, pixels: 0.0 }));
+        return Ok(Some(Track { mime: mime.into(), pixels: 0.0 }));
     }
     let mut num = |name: &str| -> Res<f64> {
         let v = required(cx, rt, m, d, name, dict, &pre)?;
@@ -56,7 +56,7 @@ fn track(cx: &Cx, rt: &mut Runtime, m: &str, config: Value, video: bool) -> Res<
     if !(framerate.is_finite() && framerate > 0.0) {
         return Err(fail(cx, rt, m, "The video configuration dictionary is not valid."));
     }
-    Ok(Some(Track { mime, pixels: w.max(0.0) * h.max(0.0) }))
+    Ok(Some(Track { mime: mime.into(), pixels: w.max(0.0) * h.max(0.0) }))
 }
 
 /// Tipo MIME de la familia pedida (`video/...` o `audio/...`) y sus codecs; `None` si no lo es.
@@ -130,7 +130,7 @@ fn kind(cx: &Cx, rt: &mut Runtime, m: &str, config: Value, dict: &str, en: &str,
             &format!("Failed to read the 'type' property from '{dict}': The provided value '{s}' is not a valid enum value of type {en}."),
         ));
     }
-    Ok(s)
+    Ok(s.into())
 }
 
 fn decoding(cx: &Cx, rt: &mut Runtime, m: &str, config: Value) -> HostResult {

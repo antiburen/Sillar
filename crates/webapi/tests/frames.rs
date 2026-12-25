@@ -1433,3 +1433,56 @@ fn un_marco_aislado_no_gana_nada_con_los_objetos_de_otro() {
         "#,
     );
 }
+
+/// Lo que un elemento da siempre igual (`style`, `classList`...) sigue siendo el mismo objeto, y
+/// sigue al elemento, tambien despues de haberlo leido varias veces y de cambiarlo de ventana.
+#[test]
+fn los_objetos_de_un_elemento_van_con_el_entre_ventanas() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const f = document.createElement('iframe');
+        document.body.appendChild(f);
+        const cd = f.contentWindow.document;
+        const d = document.createElement('div');
+        d.innerHTML = '<b></b>';
+        document.body.appendChild(d);
+        const names = ['style', 'classList', 'dataset', 'attributes', 'childNodes', 'children'];
+        const first = names.map(n => d[n]);
+        const same = (when) => names.forEach((n, i) => {
+            for (let k = 0; k < 3; k++) eq(d[n], first[i], n + ' ' + when);
+        });
+        same('al crearlo');
+        const use = (mark) => {
+            d.style.left = mark + 'px';
+            d.classList.add('c' + mark);
+            d.dataset['k' + mark] = 'v';
+            d.appendChild(d.ownerDocument.createElement('i'));
+            eq(first[0].left, mark + 'px');
+            eq(first[1].contains('c' + mark), true);
+            eq(d.getAttribute('data-k' + mark), 'v');
+            // Sin pedir un `Attr` suelto: un elemento con uno todavia no cambia de ventana.
+            eq(first[3].length, d.getAttributeNames().length);
+            eq(first[4].length, d.childNodes.length);
+            eq(first[5].length, d.children.length);
+            eq(first[4].length >= 2, true);
+        };
+        use(1);
+        for (let turn = 2; turn < 6; turn += 2) {
+            cd.body.appendChild(d);
+            eq(d.ownerDocument, cd);
+            same('en el marco');
+            use(turn);
+            document.body.appendChild(d);
+            eq(d.ownerDocument, document);
+            same('de vuelta');
+            use(turn + 1);
+        }
+        "#,
+    );
+    for _ in 0..3 {
+        w.collect_garbage();
+    }
+    check(&mut w, "eq(document.body.lastChild.style.left, '5px');");
+}

@@ -14,3 +14,12 @@ nodos suyos que iban dentro, y el rango, el árbol nuevo de sus extremos (`webap
 
 El texto de los nodos y los atributos se guarda en UTF-8: un surrogate suelto que escriba un script (atributo, nodo de
 texto) se convierte en U+FFFD, y en otros navegadores se conserva. Pendiente.
+
+Probado y descartado: un atajo al insertar para elementos sin hijos ni atributos que hagan algo, que saltaba los pasos de
+inserción. En crear e insertar no se distingue del ruido y habría que tenerlo al día con cada paso de inserción nuevo.
+
+Coste de cruzar del script al árbol: un argumento de texto ASCII de hasta 46 bytes llega sin reservar memoria
+(`ArgStr`); el nombre y el valor de un atributo pasan al script sin copia intermedia; `style`, `classList`, `dataset`,
+`attributes`, `childNodes` y `children` se leen de un nombre privado del envoltorio a partir de la segunda vez (el
+almacén privado sigue siendo el que vale y el que viaja al adoptar el nodo). `Element.prototype.children` contesta
+todavía a un nodo de texto, donde debería lanzar.

@@ -1728,7 +1728,7 @@ fn ensure_attribute_handler(cx: &Cx, rt: &mut Runtime, t: Tgt, tv: Value, key: u
                 e.attributes
                     .iter()
                     .find(|a| a.namespace.is_none() && a.name.as_str().strip_prefix("on").is_some_and(|s| handler_type(s) == ty))
-                    .map(|a| a.value.to_string())
+                    .map(|a| String::from(&*a.value))
             })
         }
         Tgt::Window => {
@@ -1738,7 +1738,7 @@ fn ensure_attribute_handler(cx: &Cx, rt: &mut Runtime, t: Tgt, tv: Value, key: u
             let d = cx.doc();
             // Como `attr("on{ty}")`, sin formar el nombre.
             let on = |e: &rsm_dom::Element| {
-                e.attributes.iter().find(|a| a.namespace.is_none() && a.name.as_str().strip_prefix("on") == Some(ty)).map(|a| a.value.to_string())
+                e.attributes.iter().find(|a| a.namespace.is_none() && a.name.as_str().strip_prefix("on") == Some(ty)).map(|a| String::from(&*a.value))
             };
             crate::document::body_of(&d, d.root()).and_then(|b| d.element(b).and_then(on))
         }

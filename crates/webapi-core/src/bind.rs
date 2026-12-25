@@ -232,16 +232,122 @@ pub fn boolean(b: bool) -> HostResult {
     Ok(Value::boolean(b))
 }
 
-/// ToString de WebIDL (DOMString).
+/// Bytes de un argumento de texto que van en la pila.
+const SHORT_ARG: usize = 46;
+
+/// El texto de un argumento `DOMString`. El ASCII corto, lo corriente (nombres, clases, tipos), va en
+/// la pila sin reservar memoria; lo demas es un `String`.
+#[derive(Clone)]
+pub struct ArgStr(ArgText);
+
+#[derive(Clone)]
+enum ArgText {
+    Short(u8, [u8; SHORT_ARG]),
+    Long(String),
+}
+
+impl ArgStr {
+    pub fn as_str(&self) -> &str {
+        self
+    }
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.into_string().into_bytes()
+    }
+    /// El texto como `String`, para quien se lo queda.
+    pub fn into_string(self) -> String {
+        match self.0 {
+            ArgText::Long(s) => s,
+            short => ArgStr(short).as_str().to_owned(),
+        }
+    }
+}
+impl std::ops::Deref for ArgStr {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match &self.0 {
+            // Lo puso `short_ascii`: es ASCII.
+            ArgText::Short(n, b) => std::str::from_utf8(&b[..usize::from(*n)]).unwrap_or_default(),
+            ArgText::Long(s) => s,
+        }
+    }
+}
+/// Quien se queda el texto, lo convierte; comparar y buscar no piden nada.
+macro_rules! keeps {
+    ($($t:ty),*) => {$(
+        impl From<ArgStr> for $t {
+            fn from(a: ArgStr) -> $t {
+                match a.0 {
+                    ArgText::Long(s) => s.into(),
+                    short => ArgStr(short).as_str().into(),
+                }
+            }
+        }
+    )*};
+}
+keeps!(String, Box<str>, Rc<str>);
+impl std::fmt::Display for ArgStr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self)
+    }
+}
+impl std::fmt::Debug for ArgStr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&**self, f)
+    }
+}
+macro_rules! compares {
+    ($($t:ty),*) => {$(
+        impl PartialEq<$t> for ArgStr {
+            fn eq(&self, other: &$t) -> bool {
+                self.as_str() == AsRef::<str>::as_ref(other)
+            }
+        }
+    )*};
+}
+compares!(str, &str, String, ArgStr);
+
+impl AsRef<str> for ArgStr {
+    fn as_ref(&self) -> &str {
+        self
+    }
+}
+impl Eq for ArgStr {}
+impl PartialEq<ArgStr> for String {
+    fn eq(&self, other: &ArgStr) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+impl PartialEq<ArgStr> for &str {
+    fn eq(&self, other: &ArgStr) -> bool {
+        *self == other.as_str()
+    }
+}
+impl std::hash::Hash for ArgStr {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
+impl std::borrow::Borrow<str> for ArgStr {
+    fn borrow(&self) -> &str {
+        self
+    }
+}
+
+/// ToString de WebIDL (DOMString). Una cadena primitiva ASCII corta no ejecuta codigo ni reserva; lo
+/// demas (objetos con su `toString`, sustitutos sueltos) sigue el camino de la maquina.
 #[doc(hidden)] // interno de rsm-webapi
-pub fn to_str(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<String> {
+pub fn to_str(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<ArgStr> {
+    let mut short = [0; SHORT_ARG];
+    if let Some(n) = rt.short_ascii(v, &mut short).map(str::len) {
+        return Ok(ArgStr(ArgText::Short(n as u8, short)));
+    }
     if v.is_symbol() {
         return Err(cx.type_error(rt, "Cannot convert a Symbol value to a string"));
     }
-    rt.value_to_string(v).map_err(|e| cx.jerr(e))
+    rt.value_to_string(v).map(|s| ArgStr(ArgText::Long(s))).map_err(|e| cx.jerr(e))
 }
 #[doc(hidden)] // interno de rsm-webapi
-pub fn arg_str(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<String> {
+pub fn arg_str(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<ArgStr> {
     to_str(cx, rt, call.arg(i))
 }
 /// Argumento obligatorio: TypeError si falta.
@@ -254,12 +360,12 @@ pub fn need(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, what: &str) ->
 }
 /// `DOMString?`: null y undefined pasan a `None` solo si `null` (undefined se convierte).
 pub(crate) fn to_str_nullable(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
-    if v.is_null() { Ok(None) } else { to_str(cx, rt, v).map(Some) }
+    if v.is_null() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 /// Argumento opcional: undefined es `None`.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn opt_str(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
-    if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(Some) }
+    if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 #[doc(hidden)] // interno de rsm-webapi
 pub fn to_num(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<f64> {

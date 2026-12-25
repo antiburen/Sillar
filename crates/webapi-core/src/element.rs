@@ -2,8 +2,8 @@
 
 use crate::bind::*;
 use crate::csp::{Trusted, trusted_text};
-use crate::cx::{Cx, Res, UNDEF};
-use crate::domcore::{self, get_attr};
+use crate::cx::{Cx, Kept, Res, UNDEF};
+use crate::domcore::{self};
 use crate::exc::dom_err;
 use crate::node::{arg_node, this_node};
 use rsm_dom::{Atom, Document, Namespace, NodeData, NodeId};
@@ -56,21 +56,23 @@ pub(crate) fn qualified_name(cx: &Cx, d: &Document, n: NodeId) -> String {
     let Some(e) = d.element(n) else { return String::new() };
     match prefix_of(cx, d, n) {
         Some(p) => format!("{p}:{}", e.name),
-        None => e.name.as_str().to_string(),
+        None => String::from(&*e.name.as_str()),
     }
 }
 pub(crate) fn tag_name(cx: &Cx, d: &Document, n: NodeId) -> String {
-    let q = qualified_name(cx, d, n);
-    if is_html_element(cx, d, n) && crate::document::is_html_document(cx, d, n) { q.to_ascii_uppercase() } else { q }
+    let mut q = qualified_name(cx, d, n);
+    if is_html_element(cx, d, n) && crate::document::is_html_document(cx, d, n) {
+        q.make_ascii_uppercase();
+    }
+    q
 }
 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn this_element(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
-    let n = this_node(cx, rt, call)?;
-    if cx.doc().element(n).is_none() {
-        return Err(cx.type_error(rt, "Illegal invocation"));
+    match cx.node_of(rt, call.this) {
+        Some(n) if cx.doc().element(n).is_some() => Ok(n),
+        _ => Err(cx.type_error(rt, "Illegal invocation")),
     }
-    Ok(n)
 }
 
 /// Nombre de atributo a buscar: en minusculas para elementos HTML de documentos HTML.
@@ -80,9 +82,9 @@ pub(crate) fn attr_lookup_name<'a>(cx: &Cx, n: NodeId, name: &'a str) -> Cow<'a,
     if lower { name.to_ascii_lowercase().into() } else { name.into() }
 }
 
-/// Texto de un argumento `DOMString`; el ASCII corto, sin reservar memoria.
+/// Texto de un argumento `DOMString` que solo se mira: el ASCII corto, prestado de la pila.
 pub(crate) fn arg_text<'b>(cx: &Cx, rt: &mut Runtime, v: Value, buf: &'b mut [u8; 64]) -> Res<Cow<'b, str>> {
-    Ok(if let Some(s) = rt.short_ascii(v, buf) { s.into() } else { to_str(cx, rt, v)?.into() })
+    Ok(if let Some(s) = rt.short_ascii(v, buf) { s.into() } else { to_str(cx, rt, v)?.into_string().into() })
 }
 
 /// Primer atributo con ese nombre cualificado: (espacio, prefijo, local, valor).
@@ -191,13 +193,13 @@ fn set_attribute_ns(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let q = arg_str(cx, rt, call, 1)?;
     let v = call.arg(2);
     // Con Trusted Types de por medio, la cadena se saca despues de validar el nombre.
-    let value = if v.is_object() || crate::csp::requires_trusted(cx) { None } else { Some(arg_str(cx, rt, call, 2)?) };
+    let value = if v.is_object() || crate::csp::requires_trusted(cx) { None } else { Some(arg_str(cx, rt, call, 2)?.into()) };
     let (ns, prefix, local) = validate_and_extract(cx, rt, ns, &q, false)?;
     let value = match value {
         Some(value) => value,
         None => match crate::csp::trusted_attr(cx, rt, n, ns.as_deref(), &local, v)? {
             Some(value) => value,
-            None => arg_str(cx, rt, call, 2)?,
+            None => arg_str(cx, rt, call, 2)?.into(),
         },
     };
     domcore::set_attribute(cx, rt, n, ns.as_deref().map(Atom::new), prefix.as_deref().map(Atom::new), &local, &value)?;
@@ -227,13 +229,13 @@ fn get_attribute_ns(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 2, "getAttributeNS")?;
     let ns = ns_arg(cx, rt, call.arg(0))?;
     let local = arg_str(cx, rt, call, 1)?;
-    let v = attr_ns_value(&cx.doc(), n, ns.as_deref(), &local);
-    match v {
-        Some(s) => sv(rt, &s),
+    let d = cx.doc();
+    match attr_ns_value(&d, n, ns.as_deref(), &local) {
+        Some(s) => sv(rt, s),
         None => Ok(Value::NULL),
     }
 }
-pub(crate) fn attr_ns_value(d: &Document, n: NodeId, ns: Option<&str>, local: &str) -> Option<String> {
+pub(crate) fn attr_ns_value<'d>(d: &'d Document, n: NodeId, ns: Option<&str>, local: &str) -> Option<&'d str> {
     let e = d.element(n)?;
     e.attributes
         .iter()
@@ -245,7 +247,7 @@ pub(crate) fn attr_ns_value(d: &Document, n: NodeId, ns: Option<&str>, local: &s
                     _ => false,
                 }
         })
-        .map(|a| a.value.to_string())
+        .map(|a| &*a.value)
 }
 fn has_attribute(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
@@ -293,7 +295,7 @@ fn get_attribute_names(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
                     .iter()
                     .map(|a| match a.prefix {
                         Some(p) => format!("{p}:{}", a.name),
-                        None => a.name.as_str().to_string(),
+                        None => String::from(&*a.name.as_str()),
                     })
                     .collect()
             })
@@ -312,8 +314,7 @@ pub(crate) fn reflect_str(attr: &'static str) -> (impl Fn(&Cx, &mut Runtime, &Ca
     (
         move |cx: &Cx, rt: &mut Runtime, call: &CallInfo| {
             let n = this_element(cx, rt, call)?;
-            let v = get_attr(&cx.doc(), n, attr).unwrap_or_default();
-            sv(rt, &v)
+            sv(rt, cx.doc().attr(n, attr).unwrap_or(""))
         },
         move |cx: &Cx, rt: &mut Runtime, call: &CallInfo| {
             let n = this_element(cx, rt, call)?;
@@ -565,18 +566,25 @@ fn insert_adjacent_html(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
 
 fn class_list(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
+    if let Some(v) = cx.kept(rt, call.this, Kept::ClassList)? {
+        return Ok(v);
+    }
     crate::attrs::token_list(cx, rt, n, "class", "classList")
 }
 
 fn element_names(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
+        if which == 2 {
+            // `localName`: el nombre internado ya es la cadena.
+            let name = cx.doc().element(n).map(|e| e.name.as_str());
+            return name.map_or(Ok(Value::NULL), |s| sv(rt, &s));
+        }
         let v = {
             let d = cx.doc();
             match which {
                 0 => namespace_uri(cx, &d, n),
                 1 => prefix_of(cx, &d, n),
-                2 => d.element(n).map(|e| e.name.as_str().to_string()),
                 _ => Some(tag_name(cx, &d, n)),
             }
         };

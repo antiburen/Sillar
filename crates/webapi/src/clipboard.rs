@@ -66,7 +66,7 @@ fn check(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> rsm_js::HostResult {
 }
 
 fn optional(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
-    if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(Some) }
+    if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 
 fn write(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> rsm_js::HostResult {

@@ -361,7 +361,7 @@ pub(crate) fn loc_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallIn
             "pathname" => u.set_pathname(&v),
             "search" => u.set_search(&v),
             "hash" => {
-                let h = if v.is_empty() || v.starts_with('#') { v.clone() } else { format!("#{v}") };
+                let h = if v.is_empty() || v.starts_with('#') { v.into_string() } else { format!("#{v}") };
                 u.set_hash(&h);
                 if u.fragment().is_none() {
                     u.set_fragment(Some(""));
@@ -380,10 +380,10 @@ fn format_args(cx: &Cx, rt: &mut Runtime, args: &[Value]) -> Res<String> {
     let inspect = cx.misc(rt, "inspect");
     let show = |rt: &mut Runtime, v: Value| -> Res<String> {
         if v.is_string() {
-            return to_str(cx, rt, v);
+            return to_str(cx, rt, v).map(Into::into);
         }
         let r = crate::bind::call(cx, rt, inspect, Value::UNDEFINED, &[v])?;
-        to_str(cx, rt, r)
+        to_str(cx, rt, r).map(Into::into)
     };
     let mut out = String::new();
     let mut i = 0;
@@ -416,7 +416,7 @@ fn format_args(cx: &Cx, rt: &mut Runtime, args: &[Value]) -> Res<String> {
                                 fmt_num(n.trunc())
                             }
                             'f' => fmt_num(to_num(cx, rt, v)?),
-                            's' if !v.is_object() => to_str(cx, rt, v)?,
+                            's' if !v.is_object() => to_str(cx, rt, v)?.into(),
                             _ => show(rt, v)?,
                         };
                         out.push_str(&s);
@@ -964,7 +964,7 @@ pub fn uuid(mut b: [u8; 16]) -> String {
 
 fn dialog(kind: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
-        let msg = if call.args.is_empty() { String::new() } else { arg_str(cx, rt, call, 0)? };
+        let msg = if call.args.is_empty() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
         let leaving = cx.page.borrow().leaving;
         if let Some(event) = leaving {
             let name = ["alert", "confirm", "prompt"][usize::from(kind.min(2))];
@@ -1045,7 +1045,7 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             },
             |cx, rt, call| {
                 let v = arg_str(cx, rt, call, 0)?;
-                cx.page.borrow_mut().window_name = v;
+                cx.page.borrow_mut().window_name = v.into();
                 UNDEF
             },
         )
@@ -1057,7 +1057,7 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             },
             |cx, rt, call| {
                 let v = arg_str(cx, rt, call, 0)?;
-                cx.page.borrow_mut().window_status = v;
+                cx.page.borrow_mut().window_status = v.into();
                 UNDEF
             },
         )

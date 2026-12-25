@@ -90,7 +90,7 @@ fn speak(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> Res<Value> {
     if silent(cx) {
         receive(cx, DeviceEvent::SpeechFailed { id, error: SpeechError::SynthesisFailed });
     } else {
-        send(cx, DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume });
+        send(cx, DeviceOp::Speak { id, text: text.into(), voice: voice.into(), lang: lang.into(), rate, pitch, volume });
     }
     Ok(Value::UNDEFINED)
 }

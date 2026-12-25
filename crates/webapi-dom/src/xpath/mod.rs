@@ -109,7 +109,7 @@ fn resolve(cx: &Cx, rt: &mut Runtime, resolver: Value, prefix: &str) -> Res<Opti
         };
         let prefix = rt.string(prefix).map_err(|e| cx.jerr(e))?;
         let uri = rt.call_function(f, this, &[prefix]).map_err(|e| cx.jerr(e))?;
-        if uri.is_nullish() { Ok(None) } else { to_str(cx, rt, uri).map(Some) }
+        if uri.is_nullish() { Ok(None) } else { to_str(cx, rt, uri).map(|s| Some(s.into())) }
     };
     match ask(rt) {
         Ok(uri) => Ok(uri),
@@ -275,7 +275,7 @@ fn expression_evaluate(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     let mut spaces = Vec::new();
     for name in rt.own_property_names(map).map_err(|e| cx.jerr(e))? {
         let uri = rt.get_property(map, &name).map_err(|e| cx.jerr(e))?;
-        spaces.push((name, to_str(cx, rt, uri)?));
+        spaces.push((name, String::from(to_str(cx, rt, uri)?)));
     }
     let e = parser::parse(&source, &mut |p| spaces.iter().find(|x| x.0 == p).map(|x| x.1.clone()));
     let Ok(e) = e else {

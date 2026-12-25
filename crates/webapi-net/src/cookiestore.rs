@@ -193,7 +193,7 @@ fn read(cx: &Cx, rt: &mut Runtime, call: &CallInfo, method: &str, first: bool) -
         let name = dict_str(cx, rt, arg, "name")?;
         (name, dict_str(cx, rt, arg, "url")?)
     } else {
-        (Some(to_str(cx, rt, arg)?), None)
+        (Some(to_str(cx, rt, arg)?.into()), None)
     };
     if first && name.is_none() && url.is_none() {
         return Err(refused(cx, rt, method, "CookieStoreGetOptions must not be empty."));
@@ -330,7 +330,7 @@ fn write(cx: &Cx, rt: &mut Runtime, method: &str, open: bool, w: &Write) -> Res<
 /// Un miembro `USVString? = null`.
 fn optional(cx: &Cx, rt: &mut Runtime, dict: Value, name: &str) -> Res<Option<String>> {
     let v = dict_get(cx, rt, dict, name)?;
-    if v.is_nullish() { Ok(None) } else { to_str(cx, rt, v).map(Some) }
+    if v.is_nullish() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 
 fn required(cx: &Cx, rt: &mut Runtime, dict: Value, name: &str, method: &str) -> Res<String> {
@@ -345,8 +345,8 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<()> {
     let open = access(cx, rt, call.this, "set")?;
     let mut w = Write { name: String::new(), value: String::new(), domain: None, path: "/".into(), same_site: "Strict", max_age: None, partitioned: false };
     if call.args.len() >= 2 {
-        w.name = to_str(cx, rt, call.arg(0))?;
-        w.value = to_str(cx, rt, call.arg(1))?;
+        w.name = to_str(cx, rt, call.arg(0))?.into();
+        w.value = to_str(cx, rt, call.arg(1))?.into();
     } else {
         let o = call.arg(0);
         if !o.is_nullish() && !o.is_object() {
@@ -404,7 +404,7 @@ fn delete(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<()> {
             w.path = path;
         }
     } else {
-        w.name = to_str(cx, rt, o)?;
+        w.name = to_str(cx, rt, o)?.into();
     }
     // Sin nombre hace falta un valor para que la linea diga algo.
     if trim(&w.name).is_empty() {

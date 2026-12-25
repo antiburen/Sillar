@@ -333,7 +333,7 @@ fn upgrade(cx: &Cx, rt: &mut Runtime, el: NodeId, idx: usize) -> Res<()> {
         let d = cx.doc();
         let Some(e) = d.element(el) else { return Ok(()) };
         let attrs: Vec<(String, String, Option<String>)> =
-            e.attributes.iter().map(|a| (a.name.to_string(), a.value.to_string(), a.namespace.as_ref().map(|n| n.to_string()))).collect();
+            e.attributes.iter().map(|a| (String::from(&*a.name.as_str()), String::from(&*a.value), a.namespace.map(|n| String::from(&*n.as_str())))).collect();
         (d.custom_state(el), d.is_connected(el), attrs)
     };
     if !matches!(state, CustomState::Undefined | CustomState::Uncustomized) {
@@ -405,7 +405,7 @@ fn try_upgrade(cx: &Cx, rt: &mut Runtime, el: NodeId) {
     let local = {
         let d = cx.doc();
         match d.element(el) {
-            Some(e) if e.namespace == Namespace::Html => e.name.to_string(),
+            Some(e) if e.namespace == Namespace::Html => String::from(&*e.name.as_str()),
             _ => return,
         }
     };
@@ -494,10 +494,10 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &s
     }
     let new = {
         let d = cx.doc();
-        d.element(el).and_then(|e| e.attributes.iter().find(|a| a.name == *local && a.namespace == ns).map(|a| a.value.to_string()))
+        d.element(el).and_then(|e| e.attributes.iter().find(|a| a.name == *local && a.namespace == ns).map(|a| String::from(&*a.value)))
     };
     let s = |v: Option<&str>| v.map_or(Arg::Null, |v| Arg::Str(v.to_string()));
-    let ns = ns.map(|n| n.as_str().to_string());
+    let ns = ns.map(|n| String::from(&*n.as_str()));
     enqueue_callback(cx, rt, el, ATTRIBUTE, vec![Arg::Str(local.to_string()), s(old), s(new.as_deref()), s(ns.as_deref())]);
 }
 
@@ -624,7 +624,7 @@ pub(crate) fn shadow_disabled(cx: &Cx, el: NodeId) -> bool {
         return false;
     }
     let local = match cx.doc().element(el) {
-        Some(e) if e.namespace == Namespace::Html => e.name.to_string(),
+        Some(e) if e.namespace == Namespace::Html => String::from(&*e.name.as_str()),
         _ => return false,
     };
     let is = is_value(cx, el);
@@ -731,7 +731,7 @@ fn registry_define(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     if n_defs >= MAX_DEFINITIONS {
         return Err(dom_err(cx, rt, "NotSupportedError", "Too many custom element definitions."));
     }
-    let mut local = name.clone();
+    let mut local: String = name.clone().into();
     let extends = dict_str(cx, rt, c.arg(2), "extends")?;
     if let Some(ext) = extends {
         if is_valid_custom_element_name(&ext) {
@@ -755,7 +755,7 @@ fn registry_define(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let first = !cx.ce.on.get();
     {
         let mut s = cx.ce.st.borrow_mut();
-        s.defs.push(Def { name: name.clone(), local: local.clone(), observed, has, disable_internals, disable_shadow, stack: Vec::new() });
+        s.defs.push(Def { name: name.clone().into(), local: local.clone(), observed, has, disable_internals, disable_shadow, stack: Vec::new() });
         if first {
             s.watermark = cx.doc().slot_count();
         }
@@ -812,7 +812,7 @@ fn read_definition(cx: &Cx, rt: &mut Runtime, ctor: Value) -> Res<(Value, DefFla
         let v = get(cx, rt, ctor, "observedAttributes")?;
         if !v.is_undefined() {
             for x in list_from(cx, rt, v, MAX_OBSERVED)? {
-                observed.push(to_str(cx, rt, x)?);
+                observed.push(to_str(cx, rt, x)?.into());
             }
         }
     }
@@ -926,7 +926,7 @@ fn attach_internals(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let el = crate::element::this_element(cx, rt, c)?;
     let (local, is) = {
         let d = cx.doc();
-        (d.element(el).map(|e| e.name.to_string()).unwrap_or_default(), cx.ce.st.borrow().is_value.get(&el).cloned())
+        (d.element(el).map(|e| String::from(&*e.name.as_str())).unwrap_or_default(), cx.ce.st.borrow().is_value.get(&el).cloned())
     };
     if is.is_some() {
         return Err(dom_err(cx, rt, "NotSupportedError", "Unable to attach ElementInternals to a customized built-in element."));

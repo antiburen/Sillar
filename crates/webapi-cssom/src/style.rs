@@ -2,7 +2,7 @@
 //! `CSS`. Las hojas y las reglas estan en `rules`.
 
 use crate::bind::*;
-use crate::cx::{Cx, Res, UNDEF};
+use crate::cx::{Cx, Kept, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::rules::{ItemMut, ItemRef, RuleNode};
@@ -569,6 +569,9 @@ pub fn style_mixin(c: Cls) -> Cls {
         "style",
         |cx, rt, call| {
             let n = crate::element::this_element(cx, rt, call)?;
+            if let Some(v) = cx.kept(rt, call.this, Kept::Style)? {
+                return Ok(v);
+            }
             style_object(cx, rt, StyleData::Inline(n), call.this, Some("style"))
         },
         |cx, rt, call| {
@@ -788,7 +791,7 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("setProperty", 2, |cx, rt, call| {
             let s = this_style(cx, rt, call)?;
             let name = arg_str(cx, rt, call, 0)?;
-            let value = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)? };
+            let value = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)?.into() };
             let pri = opt_str(cx, rt, call.arg(2))?.unwrap_or_default();
             set_value(cx, rt, &s, &name, &value, &pri)?;
             UNDEF

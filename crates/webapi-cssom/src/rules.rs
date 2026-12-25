@@ -1008,7 +1008,7 @@ fn register_lists(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
             },
             |cx, rt, call| {
                 let m = this_media(cx, rt, call)?;
-                let t = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)? };
+                let t = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
                 set_media(cx, &m, &t);
                 UNDEF
             },
@@ -1126,7 +1126,9 @@ fn register_sheets(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         })
         .method("addRule", 0, |cx, rt, call| {
             this_sheet(cx, rt, call)?;
-            let part = |cx: &Cx, rt: &mut Runtime, i: usize| if call.arg(i).is_undefined() { Ok("undefined".to_string()) } else { arg_str(cx, rt, call, i) };
+            let part = |cx: &Cx, rt: &mut Runtime, i: usize| {
+                if call.arg(i).is_undefined() { Ok("undefined".to_string()) } else { arg_str(cx, rt, call, i).map(Into::into) }
+            };
             let (selector, style) = (part(cx, rt, 0)?, part(cx, rt, 1)?);
             let index = if call.arg(2).is_undefined() {
                 let list = rule_list(cx, rt, call.this)?;

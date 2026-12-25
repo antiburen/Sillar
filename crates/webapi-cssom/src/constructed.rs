@@ -24,7 +24,7 @@ pub(crate) fn sheet_ctor(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult 
         return Err(cx.type_error(rt, "Failed to construct 'CSSStyleSheet': Please use the 'new' operator."));
     }
     let media = dict_get(cx, rt, c.arg(0), "media")?;
-    let media = if media.is_undefined() { String::new() } else { to_str(cx, rt, media)? };
+    let media = if media.is_undefined() { String::new() } else { to_str(cx, rt, media)?.into() };
     let disabled = dict_bool(cx, rt, c.arg(0), "disabled", false)?;
     let sheet = rsm_css::StyleSheet { media: rsm_css::MediaList::parse_str(&media), disabled, ..Default::default() };
     let id = add_constructed_sheet(cx, rt, sheet)?;
