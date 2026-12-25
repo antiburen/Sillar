@@ -1,12 +1,12 @@
 // `DataTransfer`, `DataTransferItemList` y `DataTransferItem`: los que crean los scripts
-// (`new DataTransfer()`) y los de los eventos del portapapeles. No hay arrastrar y soltar.
-// Devuelve lo que el navegador necesita para estos ultimos (`make`, `seal`, `read`).
+// (`new DataTransfer()`) y los de los eventos del portapapeles y de arrastrar. Devuelve lo que
+// el navegador necesita para estos (`make`, `drag`, `push`, `state`, `seal`, `read`).
 (lazy, ran, fileList) => {
   'use strict';
   // Nada se busca al usarlo (la pagina podria cambiarlo y ver los datos): se toma al cargar.
   const g = globalThis, O = Object, create = O.create, freeze = O.freeze, dp = O.defineProperty, setProto = O.setPrototypeOf, apply = Reflect.apply, rget = Reflect.get, rhas = Reflect.has;
   const S = new WeakMap(), TE = TypeError, DOMEx = g.DOMException, Str = String, FileC = g.File, U8 = g.Uint8Array, ProxyC = Proxy, later = g.queueMicrotask, iterator = Symbol.iterator;
-  const lower = Str.prototype.toLowerCase, exec = RegExp.prototype.exec, DIGITS = /^\d+$/; S.get = S.get; S.set = S.set;
+  const lower = Str.prototype.toLowerCase, slice = Str.prototype.slice, exec = RegExp.prototype.exec, DIGITS = /^\d+$/; S.get = S.get; S.set = S.set;
   // Un `File`, tambien de otro documento del agente (`instanceof` no vale entre realms): la marca la
   // mira el getter, y la etiqueta lo distingue de un `Blob` a secas.
   const blobSize = O.getOwnPropertyDescriptor(g.Blob.prototype, 'size').get, tagOf = O.prototype.toString;
@@ -21,7 +21,26 @@
   const shown = (l, f) => { const out = []; for (let i = 0; i < l.length; i++) dp(out, i, { __proto__: null, value: f(l[i]), enumerable: true }); return freeze(out); };
   const one = v => ({ __proto__: null, [iterator]() { let n = 0; return { __proto__: null, next: () => ({ __proto__: null, done: n++ > 0, value: v }) }; } });
   const st = o => { const s = S.get(o); if (!s) throw new TE('Illegal invocation'); return s; };
-  const norm = t => { t = apply(lower, Str(t), []); return t === 'text' ? 'text/plain' : t === 'url' ? 'text/uri-list' : t; };
+  // El formato pedido, en minusculas y sin espacios alrededor.
+  const space = c => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+  const format = t => {
+    t = apply(lower, Str(t), []);
+    let a = 0, z = t.length;
+    while (a < z && space(t[a])) a++;
+    while (z > a && space(t[z - 1])) z--;
+    return apply(slice, t, [a, z]);
+  };
+  const full = t => t === 'text' ? 'text/plain' : t === 'url' ? 'text/uri-list' : t, norm = t => full(format(t));
+  // `getData('url')`: la primera direccion de la lista, sin comentarios (sin expresiones
+  // regulares, que la pagina puede interceptar).
+  const firstUrl = v => {
+    for (let i = 0, start = 0; i <= v.length; i++) {
+      if (i < v.length && v[i] !== '\n' && v[i] !== '\r') continue;
+      if (i > start && v[start] !== '#') return apply(slice, v, [start, i]);
+      start = i + 1;
+    }
+    return '';
+  };
   const toStringTag = Symbol.toStringTag;
   const tag = (C, n) => dp(C.prototype, toStringTag, { __proto__: null, value: n, configurable: true });
 
@@ -34,17 +53,25 @@
   const build = () => {
     class DataTransferItem {
       constructor() { throw new TE('Illegal constructor'); }
-      get kind() { return st(this).kind; }
-      get type() { return st(this).type; }
+      get kind() { const s = st(this); return off(s) ? '' : s.kind; }
+      get type() { const s = st(this); return off(s) ? '' : s.type; }
       getAsString(cb) {
         const s = st(this);
-        if (s.kind !== 'string' || typeof cb !== 'function') return;
+        if (off(s) || s.kind !== 'string' || s.hidden || typeof cb !== 'function') return;
         const v = s.data;
         later(() => cb(v));
       }
-      getAsFile() { const s = st(this); return s.kind === 'file' ? s.data : null; } }
-    const item = (kind, type, data) => { const i = create(DataTransferItem.prototype); S.set(i, { kind, type, data }); return i; };
-    const isString = i => S.get(i).kind === 'string', textOf = (l, t) => first(l, i => isString(i) && S.get(i).type === t), append = (s, i) => { add(s.list, i); return i; };
+      getAsFile() { const s = st(this); return !off(s) && s.kind === 'file' ? s.data : null; } }
+    // Desactivado: ya no esta en la lista o sus datos ya no se ven.
+    const off = s => s.gone || s.owner.mode === 'none';
+    const item = (owner, kind, type, data, hidden) => { const i = create(DataTransferItem.prototype); S.set(i, { owner, kind, type, data, hidden, gone: false }); return i; };
+    // Quita de la lista lo que cumple `f`; `seen` son los `types` ya dados, hasta que algo cambie.
+    const drop = (s, f) => {
+      const n = s.list.length;
+      s.list = keep(s.list, (i, k) => !f(i, k) || !(S.get(i).gone = true));
+      if (s.list.length !== n) s.seen = null;
+    };
+    const isString = i => S.get(i).kind === 'string', textOf = (l, t) => first(l, i => isString(i) && S.get(i).type === t), append = (s, i) => { add(s.list, i); s.seen = null; return i; };
 
     class DataTransferItemList {
       constructor() { throw new TE('Illegal constructor'); }
@@ -52,14 +79,18 @@
       add(data, type) {
         const s = st(this);
         if (s.mode !== 'rw') return null;
-        if (isFile(data)) return append(s, item('file', data.type, data));
+        if (isFile(data)) return append(s, item(s, 'file', data.type, data));
         if (type === undefined) throw new TE("Failed to execute 'add' on 'DataTransferItemList': 2 arguments required.");
         const t = norm(type);
         if (textOf(s.list, t)) throw new DOMEx(`An item already exists for type '${t}'.`, 'NotSupportedError');
-        return append(s, item('string', t, Str(data)));
+        return append(s, item(s, 'string', t, Str(data)));
       }
-      remove(i) { const s = st(this), at = i >>> 0; if (s.mode === 'rw') s.list = keep(s.list, (_, k) => k !== at); }
-      clear() { const s = st(this); if (s.mode === 'rw') s.list.length = 0; } }
+      remove(i) {
+        const s = st(this), at = i >>> 0;
+        if (s.mode !== 'rw') throw new DOMEx("Failed to execute 'remove' on 'DataTransferItemList': The list is not writable.", 'InvalidStateError');
+        drop(s, (_, k) => k === at);
+      }
+      clear() { const s = st(this); if (s.mode === 'rw') drop(s, () => true); } }
     // La lista se indexa como un array (`items[0]`).
     const listFor = s => {
       const l = create(DataTransferItemList.prototype), index = k => typeof k === 'string' && apply(exec, DIGITS, [k]) !== null;
@@ -76,15 +107,16 @@
     const EFFECTS = ['none', 'copy', 'link', 'move'], ALLOWED = ['none', 'copy', 'copyLink', 'copyMove', 'link', 'linkMove', 'move', 'all', 'uninitialized'];
     class DataTransfer {
       constructor() {
-        S.set(this, { list: nil(), drop: 'none', allowed: 'none', items: null, mode: 'rw' });
+        S.set(this, { list: nil(), drop: 'none', allowed: 'none', items: null, mode: 'rw', drag: false, seen: null });
       }
       get items() { const s = st(this); return s.items || (s.items = listFor(s)); }
       get types() {
         const s = st(this);
         if (s.mode === 'none') return freeze([]);
+        if (s.seen) return s.seen;
         const t = keep(s.list, isString);
         for (let i = 0; i < t.length; i++) t[i] = S.get(t[i]).type;
-        if (first(s.list, i => !isString(i))) add(t, 'Files'); return shown(t, x => x);
+        if (first(s.list, i => !isString(i))) add(t, 'Files'); return s.seen = shown(t, x => x);
       }
       get files() {
         const s = st(this), l = s.mode === 'none' ? nil() : keep(s.list, i => !isString(i));
@@ -94,19 +126,26 @@
       get dropEffect() { return st(this).drop; }
       set dropEffect(v) { if (first(EFFECTS, e => e === v)) st(this).drop = v; }
       get effectAllowed() { return st(this).allowed; }
-      set effectAllowed(v) { if (first(ALLOWED, e => e === v)) st(this).allowed = v; }
-      getData(type) { const s = st(this), t = norm(type); const i = s.mode !== 'none' && textOf(s.list, t); return i ? S.get(i).data : ''; }
+      set effectAllowed(v) {
+        const s = st(this);
+        // Al arrastrar, solo al empezar (`dragstart`).
+        if ((!s.drag || s.mode === 'rw') && first(ALLOWED, e => e === v)) s.allowed = v;
+      }
+      getData(type) {
+        const s = st(this), raw = format(type), t = full(raw), i = s.mode !== 'none' && textOf(s.list, t), v = i ? S.get(i).data : '';
+        return raw === 'url' ? firstUrl(v) : v;
+      }
       setData(type, data) {
         const s = st(this), t = norm(type);
         if (s.mode !== 'rw') return;
-        s.list = keep(s.list, i => !(isString(i) && S.get(i).type === t));
-        add(s.list, item('string', t, Str(data)));
+        drop(s, i => isString(i) && S.get(i).type === t);
+        append(s, item(s, 'string', t, Str(data)));
       }
       clearData(type) {
         const s = st(this);
         if (s.mode !== 'rw') return;
         const t = type === undefined ? null : norm(type);
-        s.list = keep(s.list, i => !isString(i) || (t !== null && S.get(i).type !== t));
+        drop(s, i => isString(i) && (t === null || S.get(i).type === t));
       }
       setDragImage() {} }
 
@@ -115,13 +154,31 @@
     // El `clipboardData` de un evento (`readonly`: el de `paste`); `png`: la imagen, como `image.png`.
     const make = (text, html, png, readonly) => {
       const d = new DataTransfer(), s = S.get(d);
-      if (typeof text === 'string') add(s.list, item('string', 'text/plain', text));
-      if (typeof html === 'string') add(s.list, item('string', 'text/html', html));
-      if (png !== undefined) add(s.list, item('file', 'image/png', new FileC(one(new U8(png)), 'image.png', { __proto__: null, type: 'image/png' })));
+      if (typeof text === 'string') add(s.list, item(s, 'string', 'text/plain', text));
+      if (typeof html === 'string') add(s.list, item(s, 'string', 'text/html', html));
+      if (png !== undefined) add(s.list, item(s, 'file', 'image/png', new FileC(one(new U8(png)), 'image.png', { __proto__: null, type: 'image/png' })));
       s.mode = readonly ? 'ro' : 'rw';
       return d;
     };
     const seal = d => { S.get(d).mode = 'none'; }; // Terminado el evento, sus datos dejan de verse.
+    // El `dataTransfer` de un suceso de arrastre. `mode`: 'rw' al empezar, 'ro' al soltar y 'pr'
+    // en los demas, que solo ven los tipos (los datos ni llegan).
+    const drag = (allowed, drop, mode) => {
+      const d = new DataTransfer(), s = S.get(d);
+      s.allowed = allowed; s.drop = drop; s.mode = mode; s.drag = true;
+      return d;
+    };
+    const push = (d, type, data) => { const s = S.get(d); append(s, item(s, 'string', type, data, s.mode === 'pr')); };
+    // Como quedo: [effectAllowed, dropEffect, tipo, datos, tipo, datos...].
+    const state = d => {
+      const s = S.get(d), out = nil();
+      add(out, s.allowed); add(out, s.drop);
+      for (let i = 0; i < s.list.length; i++) {
+        const x = S.get(s.list[i]);
+        if (x.kind === 'string') { add(out, x.type); add(out, x.data); }
+      }
+      return out;
+    };
     // Lo que los oyentes de `copy` o `cut` pusieron: (texto, HTML), `undefined` lo que no.
     const read = d => {
       const out = [undefined, undefined];
@@ -134,7 +191,7 @@
     const is = d => S.has(d);
       for (let i = 0; i < NAMES.length; i++) tag(classes[NAMES[i]], NAMES[i]);
       ran('datatransfer', classes);
-      return { __proto__: null, classes, make, seal, read, is };
+      return { __proto__: null, classes, make, drag, push, state, seal, read, is };
   };
   for (let i = 0; i < NAMES.length; i++) {
     const name = NAMES[i];
@@ -144,6 +201,9 @@
   return {
     __proto__: null,
     make: (text, html, png, readonly) => loaded().make(text, html, png, readonly),
+    drag: (allowed, drop, mode) => loaded().drag(allowed, drop, mode),
+    push: (d, type, data) => loaded().push(d, type, data),
+    state: d => loaded().state(d),
     seal: d => loaded().seal(d),
     read: d => loaded().read(d),
     is: d => built !== undefined && built.is(d),

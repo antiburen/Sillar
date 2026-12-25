@@ -1,5 +1,5 @@
-//! `DataTransfer` y los eventos del portapapeles: `datatransfer.js` y lo que el anfitrion usa de
-//! el (crear el objeto, sellarlo y leerlo).
+//! `DataTransfer` y los eventos del portapapeles y de arrastrar: `datatransfer.js` y lo que el
+//! anfitrion usa de el (crear el objeto, sellarlo y leerlo).
 
 use rsm_js::{Runtime, Value};
 use rsm_webapi_core::cx::{Cx, Res};
@@ -22,7 +22,9 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     });
     let natives = [later, ran, file_list];
     let clip = rt.call_raw(setup, Value::UNDEFINED, &natives)?;
-    for (name, key) in [("make", "clipMake"), ("seal", "clipSeal"), ("read", "clipRead"), ("is", "clipIs")] {
+    for (name, key) in
+        [("make", "clipMake"), ("seal", "clipSeal"), ("read", "clipRead"), ("is", "clipIs"), ("drag", "dragMake"), ("push", "dragPush"), ("state", "dragState")]
+    {
         let v = rt.get_property(clip, name).map_err(|e| cx.jerr(e))?;
         cx.set_misc(rt, key, v);
     }

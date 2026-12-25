@@ -149,6 +149,8 @@ pub struct HostConfig {
     pub capture: Option<capture::Config>,
     /// Ubicacion, mandos y demas aparatos del equipo.
     pub devices: rsm_devices::Providers,
+    /// Quien arrastra ante el sistema. Sin el, las paginas no arrastran nada.
+    pub drag: Option<Arc<dyn rsm_drag::Provider>>,
     /// Service workers, con sus plazos (las pruebas los acortan). Sin ellos (por defecto), las
     /// paginas no ven `navigator.serviceWorker`: aun no interceptan peticiones.
     pub service_workers: Option<rsm_sw::Timeouts>,
@@ -198,6 +200,7 @@ impl Default for HostConfig {
             passkeys: None,
             capture: None,
             devices: Default::default(),
+            drag: None,
             service_workers: None,
             fs: Default::default(),
         }
@@ -615,6 +618,7 @@ pub struct Processes {
     pub(crate) captures: capture::Captures,
     /// Lo que las paginas tienen en marcha de los aparatos del equipo.
     pub(crate) devices: rsm_devices::Devices,
+    pub(crate) drags: crate::drag::Drags,
     /// Cache Storage de los dos perfiles.
     pub cache: crate::cache::CacheHub,
     /// WebSocket de las paginas (ver [`sockets`]).
@@ -661,6 +665,7 @@ impl Processes {
         script_policy.capture = cfg.capture.is_some();
         script_policy.capture_streams = cfg.capture.as_ref().is_some_and(|c| c.source.captures());
         script_policy.devices = cfg.devices.any();
+        script_policy.drag = cfg.drag.is_some();
         let inbox = Inbox::new(waker.clone());
         let uploads = crate::uploads::Uploads::new(cfg.upload_budget, limits::UPLOAD_WINDOW, {
             let inbox = inbox.clone();
@@ -727,6 +732,7 @@ impl Processes {
             passkeys: passkeys::Passkeys::default(),
             captures: Default::default(),
             devices: Default::default(),
+            drags: Default::default(),
             sockets: sockets::Sockets::default(),
             accounts: Default::default(),
             gl: webgl::GlRoutes::default(),
@@ -1436,6 +1442,9 @@ impl Processes {
         {
             event = InputEvent::SystemMediaKey { key, mods };
         }
+        if self.drag_input(page, &event) {
+            return;
+        }
         let Some(event) = self.hold_for_tab(page, event) else { return };
         let tab = event.walks_focus();
         let mut deferred = std::mem::take(&mut self.deferred);
@@ -1774,6 +1783,7 @@ impl Processes {
         self.storage_cleared();
         self.idb.tick();
         self.tick_capture();
+        self.tick_drag();
         self.pump_storage(out);
         self.retry_gl(out);
         let msgs = self.inbox.drain(MAX_MESSAGES_PER_POLL);
@@ -2492,6 +2502,7 @@ impl Processes {
             | B::Credentials { page, doc, .. }
             | B::Capture { page, doc, .. }
             | B::Device { page, doc, .. }
+            | B::Drag { page, doc, .. }
             | B::CoordGone { page, doc, .. }
             | B::Cache { page, doc, .. }
             | B::ServiceWorker { page, doc, .. }
@@ -2691,6 +2702,7 @@ impl Processes {
             B::Credentials { doc, op, .. } => return self.on_credentials(host_id, page, doc, op, out),
             B::Capture { doc, op, .. } => return self.on_capture(page, doc, op),
             B::Device { doc, op, .. } => return self.on_device(host_id, page, doc, op, out),
+            B::Drag { doc, ask, .. } => return self.on_drag(page, doc, ask),
             B::CoordGone { doc, ctx, .. } => return self.on_coord_gone(host_id, page, doc, ctx),
             B::Cache { doc, ctx, data, .. } => return self.on_cache(host_id, page, doc, ctx, &data.0, out),
             B::ServiceWorker { doc, ctx, data, .. } => return self.on_service_worker(host_id, page, doc, ctx, &data.0, out),
@@ -3293,6 +3305,7 @@ impl Processes {
             | B::Credentials { .. }
             | B::Capture { .. }
             | B::Device { .. }
+            | B::Drag { .. }
             | B::Fullscreen { .. }
             | B::PointerLock { .. }
             | B::PictureInPicture { .. }

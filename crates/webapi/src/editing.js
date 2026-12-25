@@ -1597,7 +1597,7 @@
     }
   };
   const remove_ = (type, host, target) => {
-    const back = type.indexOf('Backward') > 0 || type === 'deleteByCut';
+    const back = type.indexOf('Backward') > 0 || type === 'deleteByCut' || type === 'deleteByDrag';
     if (target !== null) select(target[0], target[1], target[2], target[3]);
     let r = current();
     const hidden = hiddenSpaces(host);
@@ -1660,7 +1660,7 @@
       if (type === 'insertParagraph') type = 'insertLineBreak';
     }
     const was = snapshot(), at = target === null ? was : target;
-    const transfer = type === 'insertFromPaste' ? N.transfer(data === null ? undefined : data, plain || html === null ? undefined : html) : null;
+    const transfer = type === 'insertFromPaste' || type === 'insertFromDrop' ? N.transfer(data === null ? undefined : data, plain || html === null ? undefined : html) : null;
     const value = type === 'insertText' ? data : null;
     const ranges = plain ? [] : [new StaticRange({ startContainer: at[0], startOffset: at[1], endContainer: at[2], endOffset: at[3] })];
     if (!N.before(host, type, value, true, ranges, transfer)) return true;
@@ -1684,6 +1684,7 @@
         case 'insertParagraph': carrying(() => paragraph(host)); break;
         case 'insertLineBreak': carrying(() => { if (plain || preserves(startC(current()))) newline(host); else lineBreak(); }); break;
         case 'insertFromPaste':
+        case 'insertFromDrop':
           if (!plain && html !== null) {
             const t = make('template');
             apply(setHTML, t, [html]);

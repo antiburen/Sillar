@@ -39,6 +39,8 @@ pub struct ScriptPolicy {
     /// El navegador da acceso a los dispositivos del equipo: los documentos ven
     /// `navigator.geolocation`.
     pub(crate) devices: bool,
+    /// Admite arrastrar y soltar.
+    pub(crate) drag: bool,
     /// Y ademas puede abrirlos: ven `getUserMedia`.
     pub(crate) capture_streams: bool,
     /// El navegador ofrece service workers: los documentos ven `navigator.serviceWorker`.
@@ -66,6 +68,7 @@ impl Default for ScriptPolicy {
             passkeys: false,
             capture: false,
             devices: false,
+            drag: false,
             capture_streams: false,
             service_workers: false,
             time_zone: zone_table(now - span, now + span, &|t| rsm_sys::time::offsets_at(t).map(|o| o.total_minutes).unwrap_or(0)),
@@ -292,6 +295,7 @@ impl ScriptPolicy {
                 | if self.passkeys { rsm_protocol::frame_features::CREDENTIALS } else { 0 }
                 | if self.capture { rsm_protocol::frame_features::CAPTURE } else { 0 }
                 | if self.devices { rsm_protocol::frame_features::DEVICES } else { 0 }
+                | if self.drag { rsm_protocol::frame_features::DRAG } else { 0 }
                 | if self.capture_streams { rsm_protocol::frame_features::CAPTURE_STREAMS } else { 0 }
                 | if self.service_workers { rsm_protocol::frame_features::SERVICE_WORKERS } else { 0 },
             // Lo pone quien conoce el arbol de la pestana (`Processes::set_agent`).

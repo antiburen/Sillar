@@ -2020,7 +2020,9 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
             char_code: *c as u32,
         },
         DomEvent::BeforeInput(text, input_type) => {
-            T::Input { kind: "beforeinput".into(), data: Some(text.clone()), input_type: (*input_type).into(), is_composing: false }
+            // Al quitar no hay texto que insertar.
+            let data = (!input_type.starts_with("delete")).then(|| text.clone());
+            T::Input { kind: "beforeinput".into(), data, input_type: (*input_type).into(), is_composing: false }
         }
         DomEvent::Input(input_type) => T::Input { kind: "input".into(), data: None, input_type: (*input_type).into(), is_composing: false },
         // Al milisegundo, como lo dan los demas navegadores (0.1 y no 0.10000000149).

@@ -14,6 +14,7 @@ pub mod capture;
 pub mod captureproc;
 pub mod credentials;
 pub mod devices;
+pub mod drag;
 pub mod gpu;
 pub mod media;
 pub mod msg;
@@ -88,6 +89,10 @@ pub mod limits {
     pub const MAX_HEADER_VALUE: usize = 8192;
     /// Politica `Content-Security-Policy` de un `<meta>`.
     pub const MAX_META_CSP: usize = 64 << 10;
+    /// Elementos de un arrastre, bytes de cada tipo y de todos los datos.
+    pub const MAX_DRAG_ITEMS: usize = 64;
+    pub const MAX_DRAG_TYPE: usize = 256;
+    pub const MAX_DRAG_BYTES: usize = 4 << 20;
     /// Cuerpo de una peticion que va dentro de su mensaje; uno mayor llega detras, en trozos.
     pub const MAX_INLINE_BODY: usize = 1 << 20;
     /// Cuerpo mas grande que puede enviar una pagina (el de un `Blob`).

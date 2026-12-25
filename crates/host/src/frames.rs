@@ -439,7 +439,7 @@ impl Processes {
     }
 
     /// Esquina del contenido de `page` dentro de la pagina de nivel superior.
-    fn origin_in_top(&self, mut page: PageId) -> Option<(i32, i32)> {
+    pub(crate) fn origin_in_top(&self, mut page: PageId) -> Option<(i32, i32)> {
         let (mut x, mut y) = (0i32, 0i32);
         for _ in 0..=limits::MAX_FRAME_DEPTH {
             let Some((_, f)) = self.frame_of(page) else { return Some((x, y)) };

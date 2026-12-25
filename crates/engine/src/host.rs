@@ -562,6 +562,14 @@ pub trait Host {
     /// Icono RGBA no premultiplicado, de 64x64 como mucho.
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>);
     fn set_cursor(&mut self, cursor: Cursor);
+    /// El integrador admite arrastrar y soltar (ver [`crate::Page::drag`]).
+    fn drag_enabled(&self) -> bool {
+        false
+    }
+    /// El usuario empieza a arrastrar `offer`.
+    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+        let _ = offer;
+    }
     /// Ctrl+rueda que la pagina no ha cancelado: el navegador da un paso de zoom.
     fn wheel_zoom(&mut self, zoom_in: bool);
     fn set_hover_link(&mut self, url: Option<&str>);

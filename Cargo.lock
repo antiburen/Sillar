@@ -146,6 +146,14 @@ name = "rsm-dom"
 version = "0.1.0"
 
 [[package]]
+name = "rsm-drag"
+version = "0.1.0"
+dependencies = [
+ "rsm-dom",
+ "rsm-html",
+]
+
+[[package]]
 name = "rsm-editing"
 version = "0.1.0"
 dependencies = [
@@ -178,6 +186,7 @@ dependencies = [
  "rsm-compose",
  "rsm-css",
  "rsm-dom",
+ "rsm-drag",
  "rsm-editing",
  "rsm-engine-media",
  "rsm-gfx",
@@ -270,6 +279,7 @@ dependencies = [
  "rsm-codec",
  "rsm-coord",
  "rsm-devices",
+ "rsm-drag",
  "rsm-encoding",
  "rsm-files",
  "rsm-fsaccess",
@@ -474,6 +484,7 @@ version = "0.1.0"
 name = "rsm-renderer"
 version = "0.1.0"
 dependencies = [
+ "rsm-drag",
  "rsm-engine",
  "rsm-gfx",
  "rsm-image",
@@ -968,6 +979,7 @@ dependencies = [
  "rsm-captureproc",
  "rsm-codec",
  "rsm-devices",
+ "rsm-drag",
  "rsm-engine",
  "rsm-gfx",
  "rsm-gpuproc",

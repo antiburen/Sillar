@@ -30,6 +30,8 @@ use rsm_layout::{Rect, TextPosition};
 use rsm_url::Url;
 use std::time::{Duration, Instant};
 
+mod dnd;
+pub(crate) use dnd::Dnd;
 pub(crate) mod frame;
 
 /// Desplazamiento de una muesca de rueda o de una flecha, en px CSS.
@@ -482,7 +484,10 @@ impl Doc {
             InputEvent::MouseMove { x, y, left, .. } => {
                 self.input.at = (*x, *y);
                 let (x, y) = self.css(*x, *y);
-                self.mouse_moved(host, x, y, *left);
+                self.dnd.at = (x, y);
+                if !self.drag_moved(host, *left) {
+                    self.mouse_moved(host, x, y, *left);
+                }
             }
             InputEvent::MouseMotion { .. } => {}
             InputEvent::MouseLeave => {
@@ -497,6 +502,8 @@ impl Doc {
             InputEvent::MouseDown { button, x, y, clicks, mods } => {
                 self.input.at = (*x, *y);
                 let (x, y) = self.css(*x, *y);
+                self.dnd.at = (x, y);
+                self.dnd.pressed(host.drag_enabled());
                 self.mouse_down(host, *button, x, y, *clicks, *mods);
             }
             InputEvent::MouseUp { button, x, y, mods } => {
@@ -746,6 +753,13 @@ impl Doc {
         if self.input.media.is_some() {
             return;
         }
+        // Arrastrar un enlace, una imagen, algo `draggable` o lo seleccionado no selecciona.
+        if clicks == 1 && !mods.shift && !target.and_then(|n| self.kind(n)).is_some_and(Kind::is_text) {
+            let selected = self.over_selection(x, y);
+            if self.arm_drag(h.element, selected) {
+                return;
+            }
+        }
         let doc = self.dom.doc();
         let Some(n) = target.filter(|n| *n == h.element || self.kind(*n).is_some()) else {
             if label.is_none() {
@@ -771,6 +785,10 @@ impl Doc {
                     return;
                 }
                 let at = f.hit(x, y);
+                let selected = self.view.shared.forms.borrow().get(n).is_some_and(|c| c.edit.selection().contains(&at));
+                if selected && clicks == 1 && !mods.shift && k != Kind::Password && self.arm_drag(n, true) {
+                    return;
+                }
                 if let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n) {
                     match clicks {
                         2 => {
@@ -985,6 +1003,10 @@ impl Doc {
         let outside = under.is_none() && self.in_blank_frame() && !matches!(self.input.drag, Drag::Bar(..));
         let outside = doc.document_element().filter(|_| outside);
         let hit = under.filter(|h| !h.scrollbar).map(|h| h.element);
+        if button == MouseButton::Left {
+            self.disarm_drag(x, y);
+        }
+        let doc = self.dom.doc();
         match button {
             MouseButton::Left => {
                 self.view.set_active(doc, None);

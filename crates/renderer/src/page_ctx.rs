@@ -201,6 +201,9 @@ impl EngineHost for PageCtx {
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         self.out.push(ToBrowser::FaviconChanged { page: self.id, doc: self.doc, width, height, rgba: Bytes(rgba) });
     }
+    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+        self.out.push(ToBrowser::Drag { page: self.id, doc: self.doc, ask: crate::drag::start(offer) });
+    }
     fn set_cursor(&mut self, cursor: Cursor) {
         self.out.push(ToBrowser::CursorChanged { page: self.id, cursor });
     }

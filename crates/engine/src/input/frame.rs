@@ -115,9 +115,14 @@ impl Doc {
         wanted.map(|(n, f)| FrameStep { element: *n, document: f.0 }).collect()
     }
 
+    /// Los marcos por los que se ha bajado.
+    pub(crate) fn frame_path(&self) -> Vec<FrameStep> {
+        self.levels.iter().map(|l| l.step).collect()
+    }
+
     /// Vuelve a la pagina, para ejecutar un script. Devuelve por donde se iba.
     pub(crate) fn surface(&mut self) -> Vec<FrameStep> {
-        let path = self.levels.iter().map(|l| l.step).collect();
+        let path = self.frame_path();
         while self.in_blank_frame() {
             self.rise();
         }

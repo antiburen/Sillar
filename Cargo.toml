@@ -85,6 +85,7 @@ rsm-captureproc = { path = "crates/captureproc" }
 rsm-webapi-devices = { path = "crates/webapi-devices" }
 rsm-webapi-fsaccess = { path = "crates/webapi-fsaccess" }
 rsm-devices = { path = "crates/devices" }
+rsm-drag = { path = "crates/drag" }
 rsm-webapi-fonts = { path = "crates/webapi-fonts" }
 rsm-webapi-audio = { path = "crates/webapi-audio" }
 rsm-webaudio = { path = "crates/webaudio" }

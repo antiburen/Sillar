@@ -113,3 +113,24 @@ antes de que salga del navegador.
 ### Pruebas
 Con sensores de mentira (`rsm_devices::sensors::fake`, orden `sensor` del modo de prueba). Sin probar con un equipo
 que tenga sensores.
+
+## Arrastrar y soltar
+La pagina pone los elementos y los sucesos (`rsm-engine`, con el modelo de `rsm-drag`); la sesion la lleva el
+proceso navegador (`rsm-host`, `drag.rs`), que solo cree a un renderer que dice que arrastra si el vio la
+pulsacion, y cada una vale una vez. Sin proveedor no se arrastra nada y la pagina no ve ningun cambio: **el
+navegador de verdad aun no tiene ninguno** (falta OLE); el modo de prueba y el corredor de WPT usan uno de mentira.
+
+### Soportado (con proveedor)
+- `draggable`, enlaces, imagenes y texto seleccionado (de la pagina, de un campo o de un editable).
+  Donde se escribe (campos, listas y editables) no se arrastra ni con `draggable`.
+- `dragstart`, `drag`, `dragenter`, `dragover`, `dragleave`, `drop`, `dragend` y `DataTransfer` con sus modos:
+  los datos solo al empezar y al soltar.
+- Soltar texto en campos y editables (`insertFromDrop`), moverlo (`deleteByDrag`), Escape, y desplazar al acercarse
+  al borde. Los dos con `beforeinput` cancelable: la pagina puede quedarse el texto que se iba a mover.
+- Entre documentos del mismo origen de la pestana; un marco de otro origen no se entera, como en Chrome.
+- Un documento que no contesta en un segundo no acepta, y soltar sobre el cancela.
+
+### No soportado
+- Arrastrar desde o hacia fuera de la pagina (otra pestana, otra ventana, Windows): necesita OLE.
+- Archivos, `setDragImage` (no se pinta imagen), la marca de donde caeria el texto y los cursores de arrastre.
+- En un campo, el `beforeinput` de lo que se borra con el teclado (tampoco lo habia antes).

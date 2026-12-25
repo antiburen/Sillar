@@ -38,6 +38,7 @@ impl Processes {
                 t.tree.focus.used = Some(page);
             }
         }
+        self.drag_press(page, &event);
         self.send_input(page, event);
     }
 

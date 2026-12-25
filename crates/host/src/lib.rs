@@ -21,6 +21,7 @@ pub use rsm_files::extensions as accepted_extensions;
 mod csp;
 mod delivery;
 mod devices;
+mod drag;
 pub mod embed;
 mod files;
 pub mod frame_forms;

@@ -15,6 +15,7 @@ mod capture;
 mod clipboard;
 pub mod compositor;
 mod devices;
+mod drag;
 pub mod engine;
 mod files;
 pub mod fonts;

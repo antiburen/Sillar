@@ -729,6 +729,7 @@ impl Process {
             | T::PermissionStates { page, .. }
             | T::Capture { page, .. }
             | T::Device { page, .. }
+            | T::Drag { page, .. }
             | T::FrameRendered { page, .. }
             | T::FrameFocus { page, .. }
             | T::TabEnter { page, .. }
@@ -1003,6 +1004,11 @@ impl Process {
                 e.capture_event(h, event)
             }
             T::Device { doc, event, .. } if doc == h.doc => e.device_event(h, devices::to_page(event)),
+            T::Drag { doc, tell, .. } if doc == h.doc => {
+                if let Some(ask) = e.drag(h, tell) {
+                    h.out.push(ToBrowser::Drag { page: h.id, doc, ask });
+                }
+            }
             T::FrameRendered { rendered, .. } => e.set_rendered(h, rendered),
             // Puede adelantar a su documento: se guarda hasta que llegue (ver `set_frame_focus`).
             T::FrameFocus { doc, at, .. } => e.set_frame_focus(h, doc, &at),

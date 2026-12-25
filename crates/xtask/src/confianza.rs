@@ -51,6 +51,7 @@ pub const PERMITIDOS: &[&str] = &[
     "crates/webapi-ws/src/eventsource.rs",
     "crates/webapi-ws/src/websocket.rs",
     "crates/webapi/src/clipboard.rs",
+    "crates/webapi/src/drag.rs",
     "crates/webapi/src/editing.rs",
     "crates/webapi/src/permissions.rs",
     "crates/webapi/src/violation.rs",

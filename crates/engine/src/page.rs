@@ -110,6 +110,8 @@ pub(crate) struct Doc {
     /// Mientras la entrada se atiende en el documento en blanco de un marco, lo de quien lo
     /// contiene (ver `input/frame.rs`).
     pub(crate) levels: Vec<crate::input::frame::Level>,
+    /// Arrastrar y soltar (ver `input/dnd.rs`).
+    pub(crate) dnd: crate::input::Dnd,
     /// Con lo que se crean los scripts, por si hay que volver a empezar el documento.
     script_options: Option<ScriptOptions>,
     /// Prestado a su ventana mientras corre otro documento de su agente: el reloj que habia.
@@ -1143,6 +1145,14 @@ impl Page {
             d.media_tick(host, now);
         }
         self.sync(host);
+    }
+
+    /// Un paso de un arrastre (ver [`crate::host::Host::start_drag`]). Devuelve el efecto con el
+    /// que se contesta.
+    pub fn drag(&mut self, host: &mut dyn Host, tell: rsm_drag::Tell) -> rsm_drag::Effect {
+        let effect = self.doc.as_mut().map(|d| d.drag_tell(tell)).unwrap_or_default();
+        self.sync(host);
+        effect
     }
 
     pub fn input(&mut self, host: &mut dyn Host, event: &InputEvent) {

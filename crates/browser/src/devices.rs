@@ -24,6 +24,17 @@ pub(crate) fn providers(test: bool) -> Providers {
     Providers::default()
 }
 
+/// Quien arrastra ante el sistema. Sin OLE aun no hay quien lo haga: el navegador de verdad no
+/// arrastra; en las pruebas, uno que no sale a Windows.
+pub(crate) fn drag(test: bool) -> Option<std::sync::Arc<dyn rsm_drag::Provider>> {
+    #[cfg(feature = "pruebas")]
+    if test {
+        return Some(std::sync::Arc::new(rsm_drag::Fake));
+    }
+    let _ = test;
+    None
+}
+
 /// Los mandos de mentira del modo de prueba, que el guion mueve (`mando`).
 #[cfg(feature = "pruebas")]
 pub(crate) fn fake_pads() -> std::sync::Arc<rsm_devices::gamepad::fake::Fake> {

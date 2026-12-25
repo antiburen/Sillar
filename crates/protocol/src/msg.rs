@@ -4,6 +4,7 @@ use crate::autofill::{AutofillField, FieldRole, SubmittedForm};
 use crate::capture::{CaptureEvent, CaptureOp, MAX_DEVICES};
 use crate::credentials::{CredentialsEvent, CredentialsOp};
 use crate::devices::{DeviceEvent, DeviceOp};
+use crate::drag::{DragAsk, DragItem, DragTell};
 use crate::types::*;
 use crate::wire::{Bytes, DecodeError, Reader, Wire, Writer};
 use crate::wire_enum;
@@ -31,6 +32,7 @@ wire_enum! {
     // rango 800..=899: subidas y archivos
     // rango 900..=999: camara y microfono
     // rango 1200..=1299: dispositivos
+    // rango 1300..=1399: arrastrar y soltar
     /// Del navegador al renderer.
     pub enum ToRenderer {
         /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `rsm_text::db::encode_index`.
@@ -282,6 +284,8 @@ wire_enum! {
         Credentials = 500 { page: PageId, doc: DocumentId, event: CredentialsEvent },
         /// Novedad de un dispositivo que pidio el documento.
         Device = 1200 { page: PageId, doc: DocumentId, event: DeviceEvent },
+        /// Novedad de un arrastre.
+        Drag = 1300 { page: PageId, doc: DocumentId, tell: DragTell },
         /// Fin y tamanos del cuerpo del documento (Navigation Timing), antes de `DocumentEnd`.
         DocumentTiming = 412 { page: PageId, doc: DocumentId, body: BodyTiming },
         /// WebSocket `socket` de este documento: el apreton de manos termino. Estos mensajes
@@ -334,6 +338,7 @@ wire_enum! {
     // rango 800..=899: subidas y archivos
     // rango 900..=999: camara y microfono
     // rango 1200..=1299: dispositivos
+    // rango 1300..=1399: arrastrar y soltar
     /// Del renderer al navegador. Todo se valida como hostil.
     pub enum ToBrowser {
         Hello = 1 { version: u16 },
@@ -565,6 +570,8 @@ wire_enum! {
         Capture = 900 { page: PageId, doc: DocumentId, op: CaptureOp },
         /// Lo que el documento pide a un dispositivo del equipo (`navigator.geolocation`).
         Device = 1200 { page: PageId, doc: DocumentId, op: DeviceOp },
+        /// Arrastrar y soltar.
+        Drag = 1300 { page: PageId, doc: DocumentId, ask: DragAsk },
         /// Termino el worker `ctx` (nunca 0) del documento: se van sus canales, locks y peticiones.
         CoordGone = 412 { page: PageId, doc: DocumentId, ctx: u32 },
         /// Trozo de la corriente de mensajes de los service workers (`rsm_sw::op`) del documento
@@ -624,6 +631,12 @@ wire_enum! {
         /// para con `Pause` y se cierra con `MediaClose`. `sample_rate`: el de las muestras.
         AudioOpen = 35 { page: PageId, doc: DocumentId, player: PlayerId, sample_rate: u32 },
     }
+}
+
+fn check_drag_items(items: &[DragItem]) -> Result<(), DecodeError> {
+    check(items.len() <= limits::MAX_DRAG_ITEMS, "arrastre")?;
+    let data: usize = items.iter().map(|i| i.data.len()).sum();
+    check(data <= limits::MAX_DRAG_BYTES && items.iter().all(|i| i.kind.len() <= limits::MAX_DRAG_TYPE), "arrastre")
 }
 
 fn check(ok: bool, what: &'static str) -> Result<(), DecodeError> {
@@ -1048,6 +1061,7 @@ impl ToBrowser {
                 check(!data.0.is_empty() && data.0.len() <= limits::MAX_DATA_CHUNK && end.is_some_and(|e| e <= limits::MAX_UPLOAD_BODY), "subida")
             }
             FileChoose { accept, .. } => max_len(accept, limits::MAX_ACCEPT, "accept"),
+            Drag { ask: DragAsk::Start { items, .. }, .. } => check_drag_items(items),
             FsCall { call, .. } => check_fs_call(call),
             FileRead { len, offset, .. } => {
                 check((1..=limits::MAX_DATA_CHUNK as u32).contains(len) && offset.checked_add(u64::from(*len)).is_some(), "lectura de archivo")

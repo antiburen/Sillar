@@ -1,6 +1,7 @@
 //! Lo que todo mensaje a un renderer pasa antes de salir (que sea valido) y por que camino va.
 
 use rsm_protocol::ToRenderer;
+use rsm_protocol::drag::DragTell;
 use rsm_sys::ipc::{AsyncChannel, IpcError};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -45,6 +46,8 @@ pub fn is_control(m: &ToRenderer) -> bool {
         | R::BeforeUnload { .. }
         // Hay script parado esperandola.
         | R::DialogReply { .. } => true,
+        // Los pasos de un arrastre tienen plazo. Al soltar van los datos, que pueden ser muchos.
+        R::Drag { tell, .. } => !matches!(tell, DragTell::Drop { .. }),
         // El de una peticion rechazada: no hay datos suyos que no deba adelantar.
         R::NetEnd { error, body, .. } => error.is_some() && body.is_none(),
         // Documentos, datos y respuestas: en su orden y sin reserva.

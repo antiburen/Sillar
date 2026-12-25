@@ -393,6 +393,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         // En las pruebas el proceso de captura entra por la misma puerta que el de medios.
         capture: crate::capture::config(opts.test_script.is_some(), profile.dir.as_deref(), opts.child_launch.as_ref().map(|l| l.media.clone())),
         devices: crate::devices::providers(opts.test_script.is_some()),
+        drag: crate::devices::drag(opts.test_script.is_some()),
         // El formulario local de las pruebas va por http://127.0.0.1.
         autofill_loopback_http: opts.test_script.is_some(),
         gpu: gpu_config(&opts, &profile),

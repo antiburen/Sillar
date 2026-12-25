@@ -102,7 +102,8 @@ pub enum TrustedEvent {
     },
 }
 
-fn mouse_fields(e: &mut events::EventData, m: &MouseData) {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn mouse_fields(e: &mut events::EventData, m: &MouseData) {
     e.set_num("clientX", m.client_x);
     e.set_num("clientY", m.client_y);
     e.set_num("screenX", m.screen_x);

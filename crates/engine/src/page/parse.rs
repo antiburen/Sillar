@@ -105,6 +105,7 @@ impl Doc {
             script_options: script,
             frames: Default::default(),
             peer: None,
+            dnd: Default::default(),
             levels: Vec::new(),
             csp,
             csp_report_only,

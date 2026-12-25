@@ -218,6 +218,10 @@ pub trait EngineHost {
     /// Icono RGBA no premultiplicado (maximo 256x256).
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>);
     fn set_cursor(&mut self, cursor: Cursor);
+    /// El usuario empieza a arrastrar algo del documento.
+    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+        let _ = offer;
+    }
     /// Ctrl+rueda que la pagina no ha cancelado: el navegador da un paso de zoom.
     fn zoom_wheel(&mut self, zoom_in: bool);
     fn set_hover_link(&mut self, url: Option<&str>);
@@ -533,6 +537,10 @@ pub trait PageEngine {
     fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: rsm_webapi::CoordEvent) {}
     /// Respuesta o novedad de un dispositivo que pidio el documento.
     fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {}
+    /// Un paso de un arrastre. Devuelve lo que se contesta, si espera respuesta.
+    fn drag(&mut self, host: &mut dyn EngineHost, tell: rsm_protocol::drag::DragTell) -> Option<rsm_protocol::drag::DragAsk> {
+        None
+    }
     /// Respuesta a una peticion de claves de acceso del documento.
     fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::credentials::CredentialsEvent) {}
     /// Lista de dispositivos pedida, o `devicechange`.

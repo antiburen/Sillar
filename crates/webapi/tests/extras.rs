@@ -538,3 +538,23 @@ fn notificaciones_revocadas() {
     }
     assert_eq!(js(&mut w, "Notification.permission"), "default");
 }
+
+#[test]
+fn data_transfer_desactiva_lo_quitado_y_conserva_types() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const dt = new DataTransfer();
+        const a = dt.items.add('uno', 'text/plain'), types = dt.types;
+        eq(dt.types, types); dt.items.remove(7); eq(dt.types, types);
+        dt.setData('text/plain', 'dos'); assert(dt.types !== types);
+        eq(a.kind + a.type, ''); eq(dt.items[0].kind, 'string');
+        const b = dt.items[0], f = dt.items.add(new File(['x'], 'x.txt', { type: 'text/plain' }));
+        dt.clearData(); eq(b.type, ''); eq(f.kind, 'file');
+        dt.items.clear(); eq(f.kind, ''); eq(f.getAsFile(), null);
+        dt.setData('text/uri-list', '# c\r\nhttps://a.example/1\r\nhttps://b.example/2');
+        eq(dt.getData(' URL\n'), 'https://a.example/1'); eq(dt.getData('text/uri-list').split('\r\n').length, 3);
+        "#,
+    );
+}

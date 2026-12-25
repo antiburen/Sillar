@@ -705,6 +705,12 @@ impl e::Host for Bridge<'_> {
     fn wheel_zoom(&mut self, zoom_in: bool) {
         self.0.zoom_wheel(zoom_in);
     }
+    fn drag_enabled(&self) -> bool {
+        self.1.borrow().features & p::frame_features::DRAG != 0
+    }
+    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+        self.0.start_drag(offer);
+    }
     fn set_cursor(&mut self, c: e::Cursor) {
         use e::Cursor as C;
         self.0.set_cursor(match c {
@@ -1283,6 +1289,11 @@ impl PageEngine for Engine {
     }
     fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {
         self.page.device_event(&mut Bridge(host, &self.services), ev);
+    }
+    fn drag(&mut self, host: &mut dyn EngineHost, tell: p::drag::DragTell) -> Option<p::drag::DragAsk> {
+        let (seq, tell) = crate::drag::to_page(tell);
+        let effect = self.page.drag(&mut Bridge(host, &self.services), tell);
+        seq.map(|seq| p::drag::DragAsk::Answer { seq, effect: effect as u8 })
     }
     fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::credentials::CredentialsEvent) {
         self.page.credentials_event(&mut Bridge(host, &self.services), ev);

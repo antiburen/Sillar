@@ -1,0 +1,20 @@
+[package]
+name = "rsm-drag"
+description = "Arrastrar y soltar: el modelo de pasos, los efectos y la sesion que lleva el navegador, sin motor ni procesos"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# El proveedor de mentira para las pruebas; nunca en el binario.
+pruebas = []
+
+[dependencies]
+rsm-dom.workspace = true
+
+[dev-dependencies]
+rsm-html.workspace = true
+
+[lints]
+workspace = true
