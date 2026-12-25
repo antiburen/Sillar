@@ -581,3 +581,43 @@ fn window_wide_backdrop_blur_repaints_little_extra() {
     assert!(stats.filtered_px > 0 && stats.filtered_px <= area * 5 / 4, "repintado para el filtro: {} px para {area}", stats.filtered_px);
     assert!(one == draw(4).0, "mismo resultado con varios hilos");
 }
+
+/// Un `drop-shadow` desplazado miles de pixeles trae la sombra de lo que esta fuera (el truco de
+/// recolorear un icono) y nunca hace desaparecer el contenido.
+#[test]
+fn drop_shadow_from_far_away() {
+    let draw_one = |content: Rect, offset: Point, blur: f32| {
+        let mut b = white();
+        b.push_layer(1.0, BlendMode::Normal, vec![Filter::DropShadow { offset, blur, color: Color::rgb(255, 0, 0) }]);
+        b.rect(content, Color::BLACK);
+        b.pop_layer();
+        draw(&b.finish())
+    };
+    let (red, black, white_px) = ([0, 0, 255, 255], [0, 0, 0, 255], [255, 255, 255, 255]);
+    let here = Rect::new(10.0, 10.0, 20.0, 20.0);
+    for (dx, dy) in [(5000.0, 0.0), (-5000.0, 0.0), (0.0, 9000.0), (10000.0, 0.0), (-3000.0, -3000.0)] {
+        // La forma fuera y su sombra dentro.
+        let px = draw_one(here.translate(-dx, -dy), Point::new(dx, dy), 0.0);
+        assert_eq!(at(&px, 20, 20), red, "sombra desde {dx} {dy}");
+        assert_eq!(at(&px, 40, 20), white_px, "junto a la sombra {dx} {dy}");
+        // La forma dentro y su sombra fuera.
+        let px = draw_one(here, Point::new(dx, dy), 4.0);
+        assert_eq!(at(&px, 20, 20), black, "forma con sombra a {dx} {dy}");
+    }
+    // Desplazamientos que no caben en ninguna capa: la forma sale igual.
+    for v in [1e9, -1e9, 1e38, -1e38, f32::INFINITY] {
+        for offset in [Point::new(v, 0.0), Point::new(0.0, v), Point::new(v, v)] {
+            let px = draw_one(here, offset, 200.0);
+            assert_eq!(at(&px, 20, 20), black, "forma con sombra a {offset:?}");
+        }
+    }
+    // Con desenfoque despues de la sombra, el desenfoque toma tambien de la sombra traida.
+    let mut b = white();
+    let shadow = Filter::DropShadow { offset: Point::new(5000.0, 0.0), blur: 0.0, color: Color::rgb(255, 0, 0) };
+    b.push_layer(1.0, BlendMode::Normal, vec![shadow, Filter::Blur(2.0)]);
+    b.rect(here.translate(-5000.0, 0.0), Color::BLACK);
+    b.pop_layer();
+    let px = draw(&b.finish());
+    assert_eq!(at(&px, 20, 20), red);
+    assert!(at(&px, 9, 20)[0] < 255, "el borde desenfocado");
+}

@@ -733,9 +733,9 @@ fn text_lengths_ignore_case_and_stay_finite() {
         x.font = '20px serif';
         const base = x.measureText('aaaaaaaaaa').width;
         const read = (v) => { x.letterSpacing = '7px'; x.letterSpacing = v; return x.letterSpacing; };
-        ['10PX', '1EM', '4Q', '1.5E1Px', '12345.678px', '1234567px', '1e39px', ' 2px', '2px ', '0', '5.px', 'infpx', 'nanpx'].map(read).join(' ')
+        ['10PX', '1EM', '4Q', '1.5E1Px', '12345.678px', '1234567px', '1000000px', '0.0000001px', '1e39px', ' 2px', '2px ', '0', '5.px', 'infpx', 'nanpx'].map(read).join(' ')
     "#);
-    assert_eq!(out, "10px 1em 4q 15px 12345.7px 1.23457e+6px 3.40282e+38px 7px 7px 7px 7px 7px 7px");
+    assert_eq!(out, "10px 1em 4q 15px 12345.7px 1.23457e+6px 1.00000e+6px 1.00000e-7px 3.40282e+38px 7px 7px 7px 7px 7px 7px");
     let out = t.js(r#"
         const huge = [];
         for (const v of ['1e38px', '1e38in', '-1e38in', '1e30em', '1e400px']) {

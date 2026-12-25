@@ -499,6 +499,8 @@ impl Renderer {
                             },
                             other => other,
                         };
+                        // Lo que se extiende, para el alto de las baldosas; lo que hay que
+                        // pintar lo dice `source_region`.
                         match f {
                             Filter::Blur(s) => outset += (3.0 * s).ceil() as i32,
                             Filter::DropShadow { offset, blur, .. } => {
@@ -1134,6 +1136,20 @@ fn shade_tile(geo: &Geo, image: &PImage, area: IRect, sc: &mut Scratch, out: &mu
     }
 }
 
+/// Pixeles que puede tener el lienzo aparte de una capa.
+const MAX_LAYER_AREA: i64 = 1 << 26;
+
+/// Lo que hay que pintar de una capa para que sus filtros den `want`: eso y lo que cada filtro
+/// toma de alrededor; `drop-shadow`, ademas, de donde viene la sombra, este lo lejos que este.
+fn source_region(want: IRect, filters: &[Filter]) -> IRect {
+    let edge = |v: f32| v.clamp(-(1 << 24) as f32, (1 << 24) as f32).round() as i32;
+    filters.iter().rev().fold(want, |need, f| match *f {
+        Filter::Blur(s) => need.inflate((3.0 * s).ceil() as i32),
+        Filter::DropShadow { offset, blur, .. } => need.union(&need.translate(-edge(offset.x), -edge(offset.y)).inflate((3.0 * blur).ceil() as i32)),
+        _ => need,
+    })
+}
+
 /// Si la operacion puede dejar algo en `tile`. Las que no dibujan dicen que no; las dudosas, que si.
 fn may_paint(op: &Op, tile: IRect) -> bool {
     match op {
@@ -1422,7 +1438,14 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                 }
             }
             Op::PushLayer { opacity, blend: bm, filters, outset, graph } => {
-                let mut region = clip.scissor.inflate(*outset);
+                let mut filters = filters.clone();
+                let mut region = if graph.is_some() { clip.scissor.inflate(*outset) } else { source_region(clip.scissor, &filters) };
+                if graph.is_none() && region.w as i64 * region.h as i64 > MAX_LAYER_AREA {
+                    // La sombra viene de demasiado lejos para pintarla: la capa sale sin ella, no
+                    // desaparece.
+                    filters.retain(|f| !matches!(f, Filter::DropShadow { .. }));
+                    region = source_region(clip.scissor, &filters);
+                }
                 let mut graph = graph.as_ref();
                 if let Some(g) = graph {
                     // Nada sale de la region del filtro, ni entra de fuera de ella.
@@ -1439,7 +1462,7 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                         graph = None;
                     }
                 }
-                if clip.scissor.is_empty() || region.is_empty() || region.w as i64 * region.h as i64 > 1 << 26 {
+                if clip.scissor.is_empty() || region.is_empty() || region.w as i64 * region.h as i64 > MAX_LAYER_AREA {
                     skip_depth = 1;
                     continue;
                 }
@@ -1450,7 +1473,7 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                 let clip_base = clips.len();
                 clips.push(Clip { scissor: region, mask: None, mregion: region });
                 let graph = graph.cloned();
-                layers.push(Layer { buf, region, opacity: *opacity, blend: *bm, filters: filters.clone(), graph, images: false, clip_base, steady: false });
+                layers.push(Layer { buf, region, opacity: *opacity, blend: *bm, filters, graph, images: false, clip_base, steady: false });
             }
             Op::PopLayer => {
                 let Some(mut l) = layers.pop() else { continue };
@@ -1472,7 +1495,7 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                             let mut out = vec![0u8; w * h * 4];
                             for y in 0..h as i32 {
                                 for x in 0..w as i32 {
-                                    let (sx, sy) = (x - ox, y - oy);
+                                    let (sx, sy) = (x.saturating_sub(ox), y.saturating_sub(oy));
                                     if sx < 0 || sy < 0 || sx >= w as i32 || sy >= h as i32 {
                                         continue;
                                     }
