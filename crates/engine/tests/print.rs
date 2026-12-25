@@ -303,11 +303,19 @@ fn printed_tests(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Los reftests de impresion de una copia local de WPT (`RSM_WPT_DIR`; sin ella no hace nada).
+/// Lo que no se ha podido probar se dice (sin la captura de `cargo test`): asi se ve en el registro.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+}
+
+/// Los reftests de impresion de una copia local de WPT (`RSM_WPT_DIR`; sin ella se omite).
 /// Carpetas en `RSM_WPT_DIRS`, separadas por comas. Con `RSM_WPT_VERBOSE` dice los que fallan.
 #[test]
 fn wpt_print_reftests() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else { return };
+    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
+        return omitida("sin RSM_WPT_DIR");
+    };
     let root = Path::new(&root);
     let dirs = std::env::var("RSM_WPT_DIRS").unwrap_or_else(|_| "css/css-break,css/css-page,css/printing".into());
     for dir in dirs.split(',') {
