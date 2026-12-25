@@ -61,8 +61,8 @@ impl Doc {
     }
 
     /// Adelanta las peticiones de lo que encontro el escaner.
-    fn preload(&mut self, host: &mut dyn Host, found: Vec<crate::preload::Found>) {
-        use crate::preload::Found;
+    fn preload(&mut self, host: &mut dyn Host, found: Vec<rsm_html::preload::Found>) {
+        use rsm_html::preload::Found;
         for f in found {
             let mut nonce_of = String::new();
             let mut priority = Priority::Auto;

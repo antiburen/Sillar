@@ -8,7 +8,7 @@
 //! se equivoca a favor de pedir de menos (`srcset`, `<picture>`, `loading=lazy`, `referrerpolicy` y
 //! modulos no se adelantan).
 
-use crate::host::Priority;
+use rsm_dom::Priority;
 use std::borrow::Cow;
 
 /// Bytes de una etiqueta a medias que se guardan entre trozos; mas, y se descarta.
@@ -16,7 +16,7 @@ const MAX_PENDING: usize = 16 << 10;
 
 /// Recurso que el documento pedira.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Found {
+pub enum Found {
     Base(String),
     /// `<meta http-equiv=Content-Security-Policy>`: rige lo que se adelante despues, como en
     /// Chrome (aunque el parser aun no haya llegado).
@@ -54,13 +54,13 @@ enum Mode {
 }
 
 #[derive(Default)]
-pub(crate) struct Scanner {
+pub struct Scanner {
     mode: Mode,
     pending: Vec<u8>,
     /// Dentro de `<picture>`: la imagen la elige un `<source>`.
     picture: u32,
     /// Codificacion del documento, si ya se sabe: con ella se leen los valores de los atributos.
-    pub encoding: Option<rsm_html::Encoding>,
+    pub encoding: Option<crate::Encoding>,
 }
 
 impl Scanner {
@@ -259,7 +259,7 @@ fn tag_len(s: &[u8]) -> Option<usize> {
     None
 }
 
-fn attributes(mut s: &[u8], encoding: Option<rsm_html::Encoding>) -> Vec<(String, String)> {
+fn attributes(mut s: &[u8], encoding: Option<crate::Encoding>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     while out.len() < 64 {
         while let [b, rest @ ..] = s
@@ -297,7 +297,7 @@ fn attributes(mut s: &[u8], encoding: Option<rsm_html::Encoding>) -> Vec<(String
                 }
             };
             value = match encoding {
-                Some(e) if !v.is_ascii() => Cow::Owned(rsm_html::encoding::decode_without_bom(v, e)),
+                Some(e) if !v.is_ascii() => Cow::Owned(crate::encoding::decode_without_bom(v, e)),
                 _ => String::from_utf8_lossy(v),
             };
             s = rest;

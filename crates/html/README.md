@@ -9,6 +9,8 @@ encodings come from `rsm-encoding` (re-exported as `rsm_html::encoding`).
 ## Public interface
 - Incremental `Parser` (bytes or text in chunks; it stops at each `<script>` for `document.write`).
 - `parse_document`, `parse_bytes`, `parse_fragment`.
+- `preload::Scanner`: looks ahead in the bytes that the parser has not reached and lists the style
+  sheets, scripts and images to request early.
 - `serialize`, `serialize_outer`, `Encoding`, `encoding` (re-exported from `rsm-encoding`).
 - `ParserOptions::detection`: content-based detection when there is no BOM, header or `<meta>`.
 
@@ -21,5 +23,5 @@ encodings come from `rsm-encoding` (re-exported as `rsm_html::encoding`).
 `html5lib` suite of `cargo x suites`). Smoke: `-p rsm-html --test api`.
 
 ## Key files
-`src/tokenizer.rs`, `src/tree_builder.rs`, `src/parser.rs`, `src/serialize.rs`.
+`src/tokenizer.rs`, `src/tree_builder.rs`, `src/parser.rs`, `src/serialize.rs`, `src/preload.rs`.
 Generated: `src/entities_data.rs`.

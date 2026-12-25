@@ -13,6 +13,7 @@ mod entities;
 mod fast;
 mod input;
 mod parser;
+pub mod preload;
 mod serialize;
 mod tags;
 pub mod tokenizer;

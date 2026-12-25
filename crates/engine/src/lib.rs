@@ -52,7 +52,6 @@ mod perfwatch;
 mod picker;
 mod pictures;
 mod pool;
-mod preload;
 mod script;
 mod scripted;
 mod shadow;

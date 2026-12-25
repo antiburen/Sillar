@@ -177,7 +177,7 @@ impl Doc {
             restored_at: None,
             moved: false,
             caret_at: now + CARET_BLINK,
-            scanner: (kind == DocKind::Html).then(crate::preload::Scanner::default),
+            scanner: (kind == DocKind::Html).then(rsm_html::preload::Scanner::default),
             scan_base: None,
             scan_policy: None,
             preloads: Vec::new(),

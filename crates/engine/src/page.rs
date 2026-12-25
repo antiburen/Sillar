@@ -218,7 +218,7 @@ pub(crate) struct Doc {
     pub caret_at: Instant,
     pub(crate) clock: DocTime,
     /// Analisis especulativo del HTML que el parser aun no ha alcanzado (ver `preload`).
-    scanner: Option<crate::preload::Scanner>,
+    scanner: Option<rsm_html::preload::Scanner>,
     /// Base que fijaria un `<base>` visto por el escaner.
     scan_base: Option<Url>,
     /// La de `<meta name=referrer>` que el escaner vio por delante del parser.
