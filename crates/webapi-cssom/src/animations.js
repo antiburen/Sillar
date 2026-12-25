@@ -3,8 +3,10 @@
 // solo muestrea los fotogramas clave con el tiempo local que se le da en cada cambio
 // (`RsmAnimHost.set`). Las de CSS (`CSSAnimation`, `CSSTransition`) las lleva el motor: su objeto
 // copia aqui su estado antes de leerlo (`get`) y le envia lo que el script cambia (`control`).
-// No soportado: composicion distinta de `replace`, `iterationStart` en el pintado, linea de tiempo
-// distinta de la del documento y el estado "pendiente" (`pending`).
+// "Pendiente" (`pending`) es lo que ve el script hasta el fotograma siguiente a `play()` o
+// `pause()`: `startTime` sin fijar y `ready` sin cumplir. El tiempo se cuenta desde la llamada.
+// No soportado: composicion distinta de `replace`, `iterationStart` en el pintado y linea de tiempo
+// distinta de la del documento.
 (later, ran) => {
   'use strict';
   const g = globalThis, H = g.RsmAnimHost;
@@ -398,9 +400,41 @@
     let pending = bare();
     const raf = f => apply(frame, g, [f]);
     const noop = () => {};
+    // Las que esperan a este fotograma para cumplir `ready`.
+    let waiting = bare();
+    // `start` es lo que dice `startTime` entretanto; `rate`, la velocidad que aun no se ha puesto.
+    const wait = (s, start) => {
+      if (!s.pend) {
+        s.ready = deferred();
+        quiet(s.ready.p);
+        s.pend = { __proto__: null, start, rate: null };
+        waiting[waiting.length] = s;
+        if (waiting.length === 1) raf(noop);
+      } else s.pend.start = start;
+    };
+    // Deja de estar pendiente: hecha, o abortada (`cancel()`).
+    const settle = (s, done) => {
+      const p = s.pend;
+      if (!p) return;
+      s.pend = null;
+      if (!done) { s.ready.rej(new DE('The user aborted a request.', 'AbortError')); s.ready = null; return; }
+      if (p.rate !== null) changeRate(s, p.rate);
+      s.ready.res(s.self);
+    };
+    const changeRate = (s, v) => {
+      const ct = currentTime(s);
+      s.rate = v;
+      if (ct !== null) setCurrent(s, ct);
+      update(s, true);
+      mark(s);
+      sync(s.self);
+    };
     apply(H.onFrame, H, [() => {
       // La linea de tiempo avanza con cada fotograma, se la consulte o no mientras dura.
       now();
+      const ready = waiting;
+      waiting = bare();
+      for (let i = 0; i < ready.length; i++) settle(ready[i], true);
       const due = pending;
       pending = bare();
       for (let i = 0; i < due.length; i += 2) apply(dispatch, due[i], [due[i + 1]]);
@@ -504,7 +538,7 @@
     const EVENTS = ['finish', 'cancel', 'remove'];
     // Lo que hace el constructor de `Animation` con el objeto ya creado.
     const init = (self, effect) => {
-      const s = { __proto__: null, self, n: ++seq, id: seq, name: '', effect: null, start: null, hold: null, exact: null, rate: 1, paused: false, notified: false, timer: 0, replace: 'active', finished: deferred(), handlers: { __proto__: null }, css: null, cssName: '' };
+      const s = { __proto__: null, self, n: ++seq, id: seq, name: '', effect: null, start: null, hold: null, exact: null, rate: 1, paused: false, notified: false, timer: 0, replace: 'active', pend: null, ready: null, finished: deferred(), handlers: { __proto__: null }, css: null, cssName: '' };
       quiet(s.finished.p);
       A.set(self, s);
       // Un efecto que pasa a otra animacion deja a la anterior sin el; la de CSS deja de serlo.
@@ -538,6 +572,7 @@
     const own = e => { if (e.anim) detach(st(e.anim)); };
     const doCancel = s => {
       if (playState(s) !== 'idle') {
+        settle(s, false);
         sync(s.self, true);
         if (!s.finished.done) s.finished.rej(new DE('The user aborted a request.', 'AbortError'));
         s.finished = deferred();
@@ -629,7 +664,9 @@
           apply(hostOnCss, H, [() => mapEach(cssMap, a => { const s = A.get(a); if (s.css) refresh(s); })]);
         }
       }
-      take(A.get(o), r);
+      const s = A.get(o), fresh = s.css.rev === -1;
+      take(s, r);
+      if (fresh && s.css && r[5] === 0 && !r[15] && !r[16]) wait(s, null);
       return o;
     };
 
@@ -656,9 +693,10 @@
       }
       get timeline() { st(this); return timeline; }
       set timeline(v) { st(this); }
-      get startTime() { const s = st(this); return s.paused ? null : s.start; }
+      get startTime() { const s = st(this); return s.pend ? s.pend.start : s.paused ? null : s.start; }
       set startTime(v) {
         const s = st(this), was = playState(s) === 'paused';
+        settle(s, true);
         if (v === null) { s.hold = currentTime(s); s.start = null; if (s.css) s.paused = s.hold !== null; }
         else { s.start = Num(v); s.hold = null; s.paused = false; track(this); }
         update(s, true);
@@ -670,18 +708,31 @@
         const s = st(this);
         if (v === null) { if (currentTime(s) !== null) throw new TE('currentTime may not be changed from resolved to unresolved'); return; }
         setCurrent(s, Num(v));
+        // Una pausa pendiente se completa; un `play()` pendiente sigue.
+        if (s.paused) settle(s, true);
         track(this);
         update(s, true);
         mark(s);
         sync(this);
       }
       get playbackRate() { return st(this).rate; }
-      set playbackRate(v) { const s = st(this), ct = currentTime(s); s.rate = Num(v); if (ct !== null) setCurrent(s, ct); update(s, true); mark(s); sync(this); }
-      updatePlaybackRate(v) { setRate(this, v); }
+      set playbackRate(v) { const s = st(this); if (s.pend) s.pend.rate = null; changeRate(s, Num(v)); }
+      updatePlaybackRate(v) {
+        const s = st(this);
+        // En marcha, la velocidad nueva llega con `ready`.
+        if (playState(s) !== 'running') { setRate(this, v); return; }
+        const rate = Num(v);
+        wait(s, s.pend ? s.pend.start : s.start);
+        s.pend.rate = rate;
+      }
       get playState() { return playState(st(this)); }
-      get pending() { st(this); return false; }
+      get pending() { return st(this).pend !== null; }
       get replaceState() { return st(this).replace; }
-      get ready() { st(this); return apply(resolve, P, [this]); }
+      get ready() {
+        const s = st(this);
+        if (!s.ready) { s.ready = deferred(); s.ready.res(this); }
+        return s.ready.p;
+      }
       get finished() { return st(this).finished.p; }
       get onfinish() { return st(this).handlers.finish ?? null; }
       set onfinish(v) { st(this).handlers.finish = v; }
@@ -693,6 +744,7 @@
       pause() {
         const s = st(this);
         if (s.paused) { mark(s, true); sync(this); return; }
+        const started = s.pend ? s.pend.start : s.start;
         let ct = currentTime(s);
         if (ct === null) {
           if (s.rate < 0 && effEnd(s) === Infinity) throw new DE("Failed to execute 'pause' on 'Animation': Cannot pause reversed Animation with infinite target effect end.", 'InvalidStateError');
@@ -705,6 +757,7 @@
         update(s, false);
         mark(s, true);
         sync(this);
+        wait(s, started);
       }
       cancel() {
         const s = st(this), c = s.css;
@@ -719,6 +772,7 @@
         const s = st(this), end = effEnd(s);
         if (s.rate === 0 || (s.rate > 0 && end === Infinity)) throw new DE("Failed to execute 'finish' on 'Animation': Cannot finish Animation with a playbackRate of 0 or an infinite target effect end.", 'InvalidStateError');
         const limit = s.rate > 0 ? end : 0;
+        settle(s, true);
         s.paused = false;
         startFor(s, limit);
         s.hold = limit;
@@ -766,6 +820,8 @@
         at = end;
       } else if (s.rate === 0 && ct === null) at = 0;
       const t = at === null ? ct : at;
+      // Solo espera si cambia algo: `play()` de una en marcha no hace nada.
+      const waits = at !== null || s.paused;
       s.paused = false;
       if (s.rate !== 0) { startFor(s, t); s.hold = null; }
       else { s.start = now(); s.hold = t; }
@@ -773,6 +829,7 @@
       update(s, at !== null);
       mark(s, takes);
       sync(s.self);
+      if (waits) wait(s, null);
     };
     // Los metodos publicos que se usan por dentro: una subclase o la pagina pueden cambiarlos.
     const play = call(Animation.prototype.play);

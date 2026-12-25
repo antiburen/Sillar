@@ -3615,3 +3615,40 @@ fn css_font_names_that_windows_serves_with_another_family() {
     t.settle();
     assert_eq!(t.js("read"), "NetworkError");
 }
+
+/// Como en Chrome: hasta el fotograma siguiente a `play()` o `pause()` una animacion esta
+/// pendiente, sin `startTime` (salvo al pausar, que conserva el que tenia) y con `ready` sin cumplir.
+#[test]
+fn animations_are_pending_until_the_next_frame() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><style>.k { animation: k 10s } @keyframes k { to { opacity: 0 } }</style><div id=d></div><div id=e></div>");
+    t.js("window.log = [];
+        window.s = a => [a.playState, a.pending, a.startTime === null ? 'null' : 'num'].join(' ');
+        window.anim = () => d.animate({ opacity: [0, 1] }, 10000);
+        window.a = anim(); e.className = 'k'; window.c = e.getAnimations()[0];
+        log.push(s(a), s(c));
+        a.ready.then(x => log.push('ready ' + (x === a) + ' ' + s(a)));
+        c.ready.then(() => log.push('css ' + s(c)));");
+    frames(&mut t);
+    assert_eq!(t.js("log.join()"), "running true null,running true null,ready true running false num,css running false num");
+    t.js("log = []; const done = a.ready; a.pause(); log.push(s(a) + ' ' + (a.ready === done)); a.ready.then(() => log.push(s(a)));");
+    frames(&mut t);
+    assert_eq!(t.js("log.join()"), "paused true num false,paused false null");
+    t.js("log = []; a.play(); log.push(s(a)); a.ready.then(() => log.push(s(a)));");
+    frames(&mut t);
+    assert_eq!(t.js("log.join()"), "running true null,running false num");
+    // `cancel()` rechaza el `ready` pendiente; fijar `startTime` o `finish()` la dan por hecha.
+    t.js("log = [];
+        const b = anim(); b.ready.catch(x => log.push(x.name)); b.cancel(); log.push(s(b));
+        const f = anim(); f.startTime = document.timeline.currentTime; log.push(s(f));
+        const g = anim(); g.finish(); log.push(s(g));
+        const h = anim(); h.pause(); log.push(s(h));
+        const i = anim(); i.currentTime = 500; log.push(s(i));
+        a.updatePlaybackRate(2); log.push(s(a) + ' ' + a.playbackRate);
+        a.ready.then(() => log.push('rate ' + a.playbackRate));");
+    frames(&mut t);
+    assert_eq!(
+        t.js("log.join()"),
+        "idle false null,running false num,finished false num,paused true null,running true null,running true num 1,AbortError,rate 2"
+    );
+}
