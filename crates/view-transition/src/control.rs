@@ -71,6 +71,8 @@ pub struct Controller {
     ended: bool,
     state: State,
     events: Vec<(u32, Event)>,
+    /// La que el guion retiene (`waitUntil`).
+    held: Option<u32>,
 }
 
 impl Controller {
@@ -97,6 +99,8 @@ impl Controller {
             },
             // Solo cambia lo que casa con `:active-view-transition`; de eso se ocupa el motor.
             Request::Marked => {}
+            Request::Hold(id, true) => self.held = Some(id),
+            Request::Hold(id, false) => self.held = self.held.filter(|held| *held != id),
             Request::Skip(id) => {
                 if self.state.id() == Some(id) {
                     self.end(doc, styles);
@@ -147,7 +151,7 @@ impl Controller {
     pub fn wants_frame(&self, animating: bool) -> bool {
         match self.stage() {
             Stage::Capture | Stage::Activate => true,
-            Stage::Animate => !animating,
+            Stage::Animate => !animating && !self.held(),
             Stage::Idle | Stage::Frozen => false,
         }
     }
@@ -235,9 +239,13 @@ impl Controller {
         transition.style(doc, styles);
     }
 
+    fn held(&self) -> bool {
+        self.held.is_some() && self.held == self.state.id()
+    }
+
     /// Las animaciones del arbol acabaron.
     pub fn finish(&mut self, doc: &Document, styles: &mut StyleEngine) {
-        if self.stage() == Stage::Animate {
+        if self.stage() == Stage::Animate && !self.held() {
             self.abort(doc, styles, Event::Finished);
         }
     }

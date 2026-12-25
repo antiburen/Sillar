@@ -11,6 +11,8 @@ pub enum ViewTransitionRequest {
     Skip(u32),
     /// La transicion en curso, o sus tipos, cambiaron para los selectores (estan en el documento).
     Marked,
+    /// `waitUntil`: con `true`, aunque acaben las animaciones no termina hasta el `false`.
+    Hold(u32, bool),
 }
 
 /// Lo que se le contesta.

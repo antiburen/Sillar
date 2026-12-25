@@ -75,7 +75,7 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let init = rt.eval_internal(include_str!("view_transition.js"), "rsm:view-transition").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    for (name, arity, f) in [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("mark", 2, mark), ("later", 1, later)] {
+    for (name, arity, f) in [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("mark", 2, mark), ("hold", 2, hold), ("later", 1, later)] {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
         define_native(cx, rt, n, name, v, false)?;
@@ -99,7 +99,7 @@ fn start(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let hidden = node != cx.doc().root() || cx.page.borrow().hidden || cx.dead.get() || rsm_webapi_core::blank::is_blank_frame(cx);
     let api = load(cx, rt)?;
     let f = get(cx, rt, api, "start")?;
-    call(cx, rt, f, Value::UNDEFINED, &[c.arg(0), Value::boolean(hidden)])
+    call(cx, rt, f, Value::UNDEFINED, &[c.arg(0), Value::boolean(hidden), c.this])
 }
 
 /// Lo que miran `:active-view-transition` y `:active-view-transition-type()`: con 0 se quita la
@@ -136,6 +136,10 @@ fn updated(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
 
 fn skip(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
     send(cx, ViewTransitionRequest::Skip(id(c)))
+}
+
+fn hold(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
+    send(cx, ViewTransitionRequest::Hold(id(c), c.arg(1).as_bool() == Some(true)))
 }
 
 /// Encola la llamada a la funcion como una tarea.

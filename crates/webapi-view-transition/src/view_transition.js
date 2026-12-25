@@ -16,6 +16,7 @@
     const x = of(o);
     return x === undefined ? apply(reject, P, [new TE("Failed to read the '" + name + "' property from 'ViewTransition': Illegal invocation")]) : x[name].promise;
   };
+  const rootOf = W['Document.documentElement'];
   let making = null;
 
   // `ViewTransitionTypeSet`: las cadenas que mira `:active-view-transition-type()`.
@@ -128,10 +129,22 @@
       if (x === undefined) throw new TE('Illegal invocation');
       return x.typeSet;
     }
+    get transitionRoot() {
+      const x = of(this);
+      if (x === undefined) throw new TE('Illegal invocation');
+      return apply(rootOf, x.doc, []);
+    }
     skipTransition() {
       const x = of(this);
       if (x === undefined) throw new TE('Illegal invocation');
       skip(x, abort('skipTransition() called'));
+    }
+    waitUntil(promise) {
+      const x = of(this);
+      if (x === undefined) throw new TE('Illegal invocation');
+      if (arguments.length === 0) throw new TE("Failed to execute 'waitUntil' on 'ViewTransition': 1 argument required, but only 0 present.");
+      // Acabada o saltada, ya no retiene nada.
+      if (x.phase !== 'done') hold(x, promise);
     }
   }
   // `constructor`, detras de los miembros, como en Chrome.
@@ -155,6 +168,14 @@
     if (!s.skipped || o === null) return;
     if (o.failed) s.finished.reject(o.why);
     else s.finished.resolve();
+  };
+
+  // `waitUntil`: el arbol se queda hasta que todas acaben, bien o mal.
+  const hold = async (s, promise) => {
+    if (s.waits++ === 0) N.hold(s.id, true);
+    try { await promise; }
+    catch (e) { /* Un rechazo tambien la suelta. */ }
+    if (--s.waits === 0) N.hold(s.id, false);
   };
 
   // La que esta en marcha, el numero de la ultima y los cambios de las saltadas sin hacer.
@@ -198,9 +219,9 @@
     settle(s);
   };
 
-  const start = (arg, hidden) => {
+  const start = (arg, hidden, doc) => {
     const types = new SetC(), update = options(arg, types);
-    const s = setProto({ id: ++last, phase: 'capture', update, types, typeSet: null, called: false, skipped: false, outcome: null, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+    const s = setProto({ id: ++last, phase: 'capture', update, types, doc, typeSet: null, waits: 0, called: false, skipped: false, outcome: null, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
     makingSet = s;
     s.typeSet = new ViewTransitionTypeSet();
     making = s;

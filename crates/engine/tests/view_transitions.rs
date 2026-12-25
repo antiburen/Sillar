@@ -328,3 +328,51 @@ fn the_callbacks_of_skipped_transitions_run_before_the_next_one_is_captured() {
     assert_eq!(log(&mut t), "150px,200px,updateCallbackDone,ready");
     assert_eq!(t.js("document.getAnimations().find(a => a.effect.pseudoElement === '::view-transition-group(box)').effect.getKeyframes()[0].height"), "200px");
 }
+
+#[test]
+fn match_element_names_follow_the_element_and_the_page_does_not_see_them() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>.i{width:50px;height:50px;background:red;view-transition-name:match-element}</style>\
+         <div id=l><div class=i id=a></div><div class=i id=b></div></div>",
+    );
+    t.paint();
+    assert_eq!(
+        t.js("[getComputedStyle(a).viewTransitionName, CSS.supports('view-transition-name: MATCH-ELEMENT'), CSS.supports('view-transition-name: auto')].join()"),
+        "match-element,true,false"
+    );
+    // `b` cambia de sitio y `a` se sustituye por una copia, que es otro elemento.
+    t.js("var t = document.startViewTransition(() => { l.prepend(b); a.replaceWith(a.cloneNode()) })");
+    turns(&mut t, 3, 0);
+    t.js("var of = (part, name) => document.getAnimations().filter(x => x.effect.pseudoElement === '::view-transition-' + part + '(match-element)' && x.animationName.includes(name)).length");
+    assert_eq!(t.js("[of('group', 'group-anim'), of('old', 'fade-out'), of('new', 'fade-in')].join()"), "1,2,2");
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}
+
+#[test]
+fn wait_until_keeps_the_tree_and_the_transition_root_is_the_document_element() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.paint();
+    t.js("var release; t = document.startViewTransition(move); watch(t); t.waitUntil(new Promise(r => release = r)); t.waitUntil(Promise.reject(1))");
+    assert_eq!(
+        t.js("[t.transitionRoot === document.documentElement, t.waitUntil.length, Object.keys(ViewTransition.prototype).join()].join(' ')"),
+        "true 1 finished,ready,updateCallbackDone,types,transitionRoot,skipTransition,waitUntil"
+    );
+    turns(&mut t, 40, 16);
+    assert_eq!(log(&mut t), "update,updateCallbackDone,ready");
+    assert_eq!(t.js("document.documentElement.matches(':active-view-transition')"), "true");
+    t.js("release()");
+    turns(&mut t, 4, 16);
+    assert_eq!(log(&mut t), "update,updateCallbackDone,ready,finished");
+    // Acabada, no retiene nada ni es un error.
+    assert_eq!(t.js("String(t.waitUntil(new Promise(() => {})))"), "undefined");
+    assert_eq!(
+        t.js("try { t.waitUntil() } catch (e) { e.message }"),
+        "Failed to execute 'waitUntil' on 'ViewTransition': 1 argument required, but only 0 present."
+    );
+    // Saltada, acaba sin esperar a nadie.
+    t.js("log = []; t = document.startViewTransition(); watch(t); t.waitUntil(new Promise(() => {})); t.skipTransition()");
+    turns(&mut t, 4, 16);
+    assert_eq!(t.js("log.includes('finished')"), "true");
+}

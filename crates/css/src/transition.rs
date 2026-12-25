@@ -12,6 +12,8 @@ pub struct TransitionName {
     pub name: Rc<str>,
     /// Los de `view-transition-class`.
     pub classes: Vec<Rc<str>>,
+    /// Con `match-element`: `name` no lo ve la pagina, que solo lee `match-element`.
+    pub auto: bool,
     /// Si habia un elemento con el nombre antes del cambio y si lo hay despues.
     pub old: bool,
     pub new: bool,
@@ -62,7 +64,8 @@ impl StyleEngine {
             E::ViewTransitionGroup(i) | E::ViewTransitionImagePair(i) | E::ViewTransitionOld(i) | E::ViewTransitionNew(i) => i,
             _ => return None,
         };
-        let name = &self.transition.as_ref()?.names.get(usize::from(index))?.name;
+        let entry = self.transition.as_ref()?.names.get(usize::from(index))?;
+        let name = if entry.auto { "match-element" } else { &*entry.name };
         let mut out = format!("::{}(", pseudo.name());
         rsm_css_syntax::util::write_ident(name, &mut out);
         out.push(')');
@@ -78,7 +81,7 @@ impl StyleEngine {
         }
         let (kind, name) = text.strip_suffix(')')?.split_once('(')?;
         let names = &self.transition.as_ref()?.names;
-        let i = u16::try_from(names.iter().position(|n| *n.name == *name.trim())?).ok()?;
+        let i = u16::try_from(names.iter().position(|n| !n.auto && *n.name == *name.trim())?).ok()?;
         named(i).into_iter().find(|p| p.name() == kind)
     }
 }

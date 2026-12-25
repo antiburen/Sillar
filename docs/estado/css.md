@@ -58,8 +58,8 @@ que van en la cascada como las demás; los atributos de presentación de SVG ent
 no: lo lee quien lo dibuja).
 
 Transiciones de vista del mismo documento (`document.startViewTransition`, `ViewTransition` con
-`updateCallbackDone`, `ready`, `finished`, `skipTransition` y `types`; `:active-view-transition` y `-type()`;
-`view-transition-name`, `view-transition-class` y los pseudoelementos `::view-transition*` con sus animaciones por
+`updateCallbackDone`, `ready`, `finished`, `skipTransition`, `types`, `transitionRoot` y `waitUntil`; `:active-view-transition` y `-type()`;
+`view-transition-name` (con `match-element`), `view-transition-class` y los pseudoelementos `::view-transition*` con sus animaciones por
 defecto). Las fases, la hoja y la composición están en `rsm-view-transition`; el guion, en
 `rsm-webapi-view-transition`. La imagen de antes no es un mapa de bits sino las órdenes de pintado del elemento,
 grabadas quietas (el vídeo como imagen, los lienzos WebGL que van como capa, copiados) y sin los efectos ni recortes
@@ -68,8 +68,8 @@ se queda como está (como mucho 4 s) y el ratón va a la raíz; se descartan las
 más de 256, al cambiar el tamaño de la ventana o al ocultarse la página. Un documento que no las usa no calcula ni
 guarda nada suyo. Durante la transición, `getComputedStyle`, `element.animate()` (la transición espera también a esas
 animaciones), `getAnimations()` y los sucesos de animación ven los pseudoelementos con su nombre. Pendiente:
-- `transitionRoot` y `waitUntil`; `view-transition-name: auto` y `match-element`; las transiciones entre documentos.
-  De `types`, a los selectores llegan 1024 como mucho.
+- Las transiciones entre documentos y las de un elemento (`Element.startViewTransition`); `view-transition-name: auto`
+  (Chrome tampoco lo admite). De `types`, a los selectores llegan 1024 como mucho.
 - Fuera de una transición `getComputedStyle` no da nada de `::view-transition*` (los demás navegadores dan los
   valores de su hoja).
 - En la imagen de antes, un `<iframe>` y un vídeo que se decodifica en la GPU salen en blanco, y lo que pinta a más

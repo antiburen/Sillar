@@ -968,7 +968,8 @@ impl CssValue for NameList {
     }
 }
 
-/// `view-transition-name`: un nombre o `none`. `auto` y `match-element` no se admiten.
+/// `view-transition-name`: un nombre, `none` o `match-element` (se guarda como ese nombre, que
+/// como propio no puede escribirse). `auto` no se admite, como en Chrome.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ViewTransitionName(pub Option<Ident>);
 
@@ -976,6 +977,9 @@ impl CssValue for ViewTransitionName {
     fn parse(p: &mut Parser, _: &Ctx) -> Option<Self> {
         if p.keyword("none") {
             return Some(Self(None));
+        }
+        if p.keyword("match-element") {
+            return Some(Self(Some(Ident("match-element".into()))));
         }
         Ident::custom(p, &["none", "auto", "match-element"]).map(|i| Self(Some(i)))
     }

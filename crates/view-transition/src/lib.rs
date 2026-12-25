@@ -18,8 +18,9 @@ use rsm_css::{StyleEngine, TransitionName};
 use rsm_dom::{Document, NodeId};
 use rsm_gfx::DisplayList;
 use rsm_layout::{Layout, PaintKind};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
+use std::hash::{BuildHasher, BuildHasherDefault, Hash};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -32,6 +33,15 @@ pub struct Named {
     pub node: NodeId,
     pub name: Rc<str>,
     pub classes: Vec<Rc<str>>,
+    /// Con `match-element`: el nombre es el del propio elemento y la pagina no lo ve.
+    pub auto: bool,
+}
+
+/// El nombre de un elemento con `view-transition-name: match-element`, el mismo antes y despues
+/// del cambio mientras sea el mismo nodo.
+fn element_name(node: NodeId) -> Rc<str> {
+    let id = BuildHasherDefault::<DefaultHasher>::default().hash_one(node);
+    format!("-ua-auto-{id:016x}").into()
 }
 
 /// Por que no se puede capturar.
@@ -81,6 +91,7 @@ pub struct Live {
 pub struct Group {
     pub name: Rc<str>,
     pub classes: Vec<Rc<str>>,
+    pub auto: bool,
     pub old: Option<Shot>,
     pub new: Option<Live>,
 }
@@ -108,7 +119,9 @@ pub fn named(doc: &Document, styles: &StyleEngine, layout: &Layout) -> Result<Ve
             return Err(Refused::TooMany);
         }
         let classes = st.misc.view_transition_class.0.iter().map(|c| c.0.clone()).collect();
-        found.push(Named { node, name: name.clone(), classes });
+        let auto = &**name == "match-element";
+        let name = if auto { element_name(node) } else { name.clone() };
+        found.push(Named { node, name, classes, auto });
     }
     let mut seen = HashSet::new();
     if let Some(twice) = found.iter().find(|n| !seen.insert(n.name.clone())) {
@@ -251,7 +264,7 @@ pub fn place(doc: &Document, layout: &Layout, node: NodeId, viewport: (f32, f32)
 impl Transition {
     /// Empieza con las imagenes de antes.
     pub fn new(viewport: (f32, f32), old: Vec<(Named, Shot)>) -> Self {
-        let groups = old.into_iter().map(|(n, shot)| Group { name: n.name, classes: n.classes, old: Some(shot), new: None }).collect();
+        let groups = old.into_iter().map(|(n, shot)| Group { name: n.name, classes: n.classes, auto: n.auto, old: Some(shot), new: None }).collect();
         Self { groups, viewport, sheet: String::new() }
     }
 
@@ -265,7 +278,7 @@ impl Transition {
             let live = Live { node: n.node, place, items };
             match self.groups.iter_mut().find(|g| g.name == n.name) {
                 Some(g) => (g.new, g.classes) = (Some(live), n.classes.clone()),
-                None => self.groups.push(Group { name: n.name.clone(), classes: n.classes.clone(), old: None, new: Some(live) }),
+                None => self.groups.push(Group { name: n.name.clone(), classes: n.classes.clone(), auto: n.auto, old: None, new: Some(live) }),
             }
         }
         split.rest
@@ -274,8 +287,11 @@ impl Transition {
     /// Vuelve a mirar, tras un layout, donde estan los elementos vivos y que pintan. Devuelve las
     /// ordenes que no son de ninguno.
     pub fn follow(&mut self, doc: &Document, layout: &Layout) -> Vec<bool> {
-        let named: Vec<Named> =
-            self.groups.iter().filter_map(|g| Some(Named { node: g.new.as_ref()?.node, name: g.name.clone(), classes: Vec::new() })).collect();
+        let named: Vec<Named> = self
+            .groups
+            .iter()
+            .filter_map(|g| Some(Named { node: g.new.as_ref()?.node, name: g.name.clone(), classes: Vec::new(), auto: g.auto }))
+            .collect();
         let split = split(doc, layout, &named);
         for (live, items) in self.groups.iter_mut().filter_map(|g| g.new.as_mut()).zip(split.of) {
             live.place = place(doc, layout, live.node, self.viewport).unwrap_or(live.place);
@@ -293,7 +309,7 @@ impl Transition {
         let names = self
             .groups
             .iter()
-            .map(|g| TransitionName { name: g.name.clone(), classes: g.classes.clone(), old: g.old.is_some(), new: g.new.is_some() })
+            .map(|g| TransitionName { name: g.name.clone(), classes: g.classes.clone(), auto: g.auto, old: g.old.is_some(), new: g.new.is_some() })
             .collect();
         styles.set_transition(doc, Some((names, &sheet)));
         self.sheet = sheet;
