@@ -209,8 +209,9 @@ fn named_stringify_error(cx: &Cx, rt: &mut Runtime, e: Value) -> Res<Value> {
     if cx.is_term(e) || !e.is_object() {
         return Ok(e);
     }
-    let message = get(cx, rt, e, "message")?;
-    let message: String = to_str(cx, rt, message)?.into();
+    // Solo su propiedad de datos: leer `message` sin mas ejecutaria un accesor de la pagina.
+    let Some(message) = rt.own_data_property(e, "message").filter(|m| m.is_string()) else { return Ok(e) };
+    let message = rt.value_to_string(message).unwrap_or_default();
     let own = message.starts_with("Converting circular structure") || message == "Do not know how to serialize a BigInt";
     Ok(if own { cx.type_error(rt, &message) } else { e })
 }

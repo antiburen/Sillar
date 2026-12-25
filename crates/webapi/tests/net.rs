@@ -639,6 +639,10 @@ fn errores_de_cabeceras_y_peticiones_como_en_chrome() {
         t(() => Response.json());
         t(() => Response.json(1n));
         t(() => Response.json({ toJSON() { throw new TypeError('mio'); } }));
+        // El nombre de sus errores no se saca ejecutando nada de la pagina.
+        let leidas = 0;
+        try { Response.json({ toJSON() { throw { get message() { leidas++; return 'Converting circular structure'; } }; } }); } catch {}
+        log.push('leidas ' + leidas);
         t(() => { const r = new Response('x'); r.body.getReader().read(); new Response(r.body); });
         fetch().then(() => log.push('nada'), e => log.push(e.message));
         const r = new Response('x');
@@ -661,6 +665,7 @@ fn errores_de_cabeceras_y_peticiones_como_en_chrome() {
          1 argument required, but only 0 present.\n\
          Do not know how to serialize a BigInt\n\
          mio\n\
+         leidas 0\n\
          Response body object should not be disturbed or locked\n\
          Failed to execute 'fetch' on 'Window': 1 argument required, but only 0 present.\n\
          Failed to execute 'blob' on 'Response': body stream already read"

@@ -323,6 +323,7 @@ return {
   copyBytes: (dst, src) => { apply(taSet, new U8(apply(taBuf, dst, []), apply(taOff, dst, []), apply(taLen, dst, [])), [new U8(src)]); },
   inspect: v => inspect(v, 0),
   clone,
+  subject,
   setCloneHooks: (err, host, det, copy, nodet, track, exc, cls) => { classOf = cls; excRecord = exc; cloneError = err; isHost = host; detach = det; cloneHost = copy; noDetach = nodet; tracking = track; DomError = DOMException; QuotaError = QuotaExceededError; },
   bufferLen: b => apply(abLen, b, []),
 };
@@ -345,6 +346,7 @@ const HELPER_NAMES: &[&str] = &[
     "copyBytes",
     "inspect",
     "clone",
+    "subject",
     "setCloneHooks",
     "bufferLen",
 ];

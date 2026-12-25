@@ -247,23 +247,9 @@ const ctors = { __proto__: null, Int8Array, Uint8Array, Uint8ClampedArray, Int16
 const errors = { __proto__: null, Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 function push(a, v) { defProp(a, a.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true }); }
 let kindOf = null, fail = null, tracking = null, excRecord = null, classOf = null, isGeometry = null;
-const fnText = Function.prototype.toString, symText = Symbol.prototype.toString, protoOf = O.getPrototypeOf, strIncludes = String.prototype.includes, TypeErrorC = TypeError;
-// Como nombra Chrome lo que no se puede clonar (`subject` en `global.rs`).
-function subject(x) {
-  if (typeof x === 'function') return apply(fnText, x, []);
-  if (typeof x === 'symbol') return apply(symText, x, []);
-  if (classOf(x) === 'Proxy') return '#<Object>';
-  let name = 'Object';
-  for (let p = protoOf(x), i = 0; p !== null && i < 8 && classOf(p) !== 'Proxy'; p = protoOf(p), i++) {
-    const c = gopd(p, 'constructor');
-    if (c === undefined || typeof c.value !== 'function') continue;
-    const n = gopd(c.value, 'name');
-    if (n !== undefined && typeof n.value === 'string' && n.value !== '') { name = n.value; break; }
-  }
-  return name !== 'Window' && (kindOf(x) !== 0 || classOf(x) === 'Platform') ? name + ' object' : '#<' + name + '>';
-}
-// `streams`: lo que sabe transferir flujos (su area), o `undefined`.
-function ser(v, transfer, streams, pre) {
+const strIncludes = String.prototype.includes, TypeErrorC = TypeError;
+// `subject`: como nombra Chrome lo que no se puede clonar (la de `global.rs`).
+function ser(v, transfer, streams, pre, subject) {
   pre = pre || '';
   const no = msg => fail(pre + msg);
   const out = [], memo = new MapC(), tset = new MapC(), sset = new MapC(), tl = [];
@@ -517,7 +503,8 @@ pub fn serialize(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> Res<Ve
     let streams = cx.misc(rt, "streamTransfer");
     let prefix = crate::cx::member_prefix(rt);
     let prefix = rt.string(&prefix)?;
-    let r = call(cx, rt, f, Value::UNDEFINED, &[v, transfer, streams, prefix])?;
+    let subject = cx.misc(rt, "subject");
+    let r = call(cx, rt, f, Value::UNDEFINED, &[v, transfer, streams, prefix, subject])?;
     let keep = rt.root(r);
     let flat = rt.get_index(r, 0).map_err(|e| cx.jerr(e))?;
     let tl = rt.get_index(r, 1).map_err(|e| cx.jerr(e))?;
