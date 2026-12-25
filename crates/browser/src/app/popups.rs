@@ -173,17 +173,42 @@ impl App {
     /// se saca de la pantalla por mucho que se pida.
     fn place_window(&mut self, w: usize, resize: bool, relative: bool, to: (i32, i32)) {
         let b = &self.windows[w];
-        if !b.popup || b.tabs.len() != 1 || b.win.is_minimized() || b.win.is_maximized() {
+        if !b.popup || b.tabs.len() != 1 || b.win.is_minimized() || b.win.is_maximized() || self.offers_a_click(w) {
             return;
         }
         // Lo que ve la pagina (`screenX`, `outerWidth`) es el marco visible, sin los bordes
         // invisibles de la ventana: se pide sobre el y se le devuelven.
         let (scale, outer, seen) = (b.scale, b.win.outer_rect(), b.win.frame_rect());
         let to = place(b.win.monitor_work_area(), requested(seen, resize, relative, to, scale), None, None);
-        if to != seen {
-            let (x, y) = (to.x + outer.x - seen.x, to.y + outer.y - seen.y);
-            b.win.set_outer_rect(Rect::new(x, y, to.width + outer.width - seen.width, to.height + outer.height - seen.height));
+        if to == seen {
+            return;
         }
+        let (x, y) = (to.x + outer.x - seen.x, to.y + outer.y - seen.y);
+        b.win.set_outer_rect(Rect::new(x, y, to.width + outer.width - seen.width, to.height + outer.height - seen.height));
+        // Lo que tapaba queda a la vista de golpe: esas preguntas empiezan su plazo de nuevo.
+        let now = self.s.clock.now();
+        for (i, other) in self.windows.iter_mut().enumerate() {
+            if i != w && other.win.frame_rect().intersect(&seen).is_some() {
+                other.question.restart(now);
+            }
+        }
+    }
+
+    /// Si la ventana `w` ensena algo del navegador que se contesta con un clic (una pregunta, un
+    /// dialogo, un menu, una burbuja, sugerencias o un dialogo de Windows): moverla podria poner
+    /// ese boton bajo el raton. Lo que aparezca despues tiene su plazo (`question_guard`).
+    fn offers_a_click(&self, w: usize) -> bool {
+        let b = &self.windows[w];
+        let tab = &b.tabs[b.active];
+        let autofill = &self.s.autofill;
+        tab.question().is_some()
+            || tab.hung
+            || b.overlay.is_some()
+            || b.pressed.is_some()
+            || b.omni.focused && b.omni.popup
+            || autofill.bubbles.contains_key(&tab.id)
+            || autofill.suggest.as_ref().is_some_and(|s| s.tab == tab.id)
+            || tab.page.is_some_and(|p| self.s.procs.system_ask_open(p))
     }
 
     /// Una ventana del tamano y en el sitio que pide la pagina, siempre entera dentro de la

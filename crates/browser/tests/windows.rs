@@ -277,7 +277,7 @@ onmessage = async () => {{ await dio('pestana', tab() === before); document.titl
         "/movida" => format!(
             r#"<!doctype html><title>movida</title><script>{DIO}
 const near = (a, b) => Math.abs(a - b) <= 2;
-const settle = async done => {{ for (let i = 0; i < 100 && !done(); i++) await new Promise(r => setTimeout(r, 30)); }};
+const settle = async done => {{ for (let i = 0; i < 400 && !done(); i++) await new Promise(r => setTimeout(r, 30)); }};
 (async () => {{
   resizeTo(700, 560);
   await settle(() => near(outerWidth, 700));
@@ -293,6 +293,33 @@ const settle = async done => {{ for (let i = 0; i < 100 && !done(); i++) await n
   await dio('chica', near(outerWidth, 480), near(outerHeight, 320));
   opener.postMessage('hecho', '*');
 }})();
+</script>"#
+        ),
+        "/medidas2" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>
+go.onclick = () => window.open('/tapada', 't', 'popup,width=600,height=500,left=40,top=30');
+</script>"#
+        ),
+        "/tapada" => format!(
+            r#"<!doctype html><title>tapada</title><script>{DIO}
+const near = (a, b) => Math.abs(a - b) <= 2;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const box = () => [screenX, screenY, outerWidth, outerHeight].join();
+const probe = async () => {{
+  const before = box();
+  moveTo(60, 50);
+  resizeTo(700, 560);
+  await wait(700);
+  await dio('quieta', box() === before);
+  document.title = 'preguntada';
+}};
+const free = async () => {{
+  moveTo(60, 50);
+  for (let i = 0; i < 100 && !near(screenX, 60); i++) await wait(30);
+  await dio('libre', near(screenX, 60), near(screenY, 50));
+  document.title = 'fin';
+}};
+navigator.geolocation.getCurrentPosition(free, free);
 </script>"#
         ),
         "/cierra_libre" => "<!doctype html><script>top.close();</script>".into(),
@@ -689,6 +716,23 @@ fn a_script_opened_popup_moves_and_resizes_itself() {
     let script = [open(s.port, "/medidas", "listo"), "clic 200 300\nesperar_titulo fin 120\nsalir\n".into()].concat();
     let log = run("medidas", &script);
     assert_eq!(s.answers(), ["grande/true/true", "movida/10/20", "chica/true/true", "pestana/true"], "{log}");
+}
+
+/// Con una pregunta a la vista la emergente no se mueve ni cambia de tamano: el boton de permitir
+/// no puede acabar bajo el raton.
+#[test]
+fn a_popup_does_not_move_while_it_asks() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        open(s.port, "/medidas2", "listo"),
+        "clic 200 300\nventana 1\nesperar_permiso 120\njs probe()\nesperar_titulo preguntada 120\norden bloquear\nesperar_titulo fin 120\nsalir\n".into(),
+    ]
+    .concat();
+    let log = run("preguntada", &script);
+    assert_eq!(s.answers(), ["quieta/true", "libre/true/true"], "{log}");
 }
 
 /// Como Chrome: la ventana que conoce a quien la abrio (`window.open`, `rel=opener`) estrena una

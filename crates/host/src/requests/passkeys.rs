@@ -70,6 +70,12 @@ pub(crate) struct Passkeys {
     querying: bool,
 }
 
+impl Passkeys {
+    pub(crate) fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 fn requirement(r: wire::Requirement) -> Requirement {
     match r {
         wire::Requirement::Required => Requirement::Required,

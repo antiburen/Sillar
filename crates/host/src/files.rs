@@ -310,6 +310,12 @@ impl Processes {
         self.files.choosers.iter().find(|(_, c)| c.id == id).map(|(top, c)| (*top, c))
     }
 
+    /// Si hay abierto un dialogo de Windows pedido por una pagina de la pestana `top` (elegir
+    /// archivos) o una llave de acceso.
+    pub fn system_ask_open(&self, top: PageId) -> bool {
+        self.files.choosers.contains_key(&top) || self.passkeys.waiting()
+    }
+
     /// Si el selector `chooser` sigue esperando: su documento no se ha ido.
     pub fn file_chooser_waiting(&self, chooser: u32) -> bool {
         self.chooser(chooser).is_some()
