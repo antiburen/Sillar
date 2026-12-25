@@ -17,6 +17,9 @@ pub const RETURNS_PROMISE: u8 = 1;
 pub const LENIENT_THIS: u8 = 2;
 
 const PRESENT: u32 = 1 << 31;
+/// El miembro es de `Window` o de `EventTarget`: una ventana de otro origen tambien lo es, y lo que
+/// pase con ella lo decide ella.
+const WINDOWISH: u32 = 1 << 26;
 const FLAG_SHIFT: u32 = 24;
 /// Una funcion propia del global (`setTimeout`): vale el global de cualquier realm, sea ventana o
 /// worker, sin mirar de que interfaz es.
@@ -78,7 +81,8 @@ impl Runtime {
     pub(crate) fn member_need(&self, class: u32, flags: u8) -> u32 {
         let Some(chain) = self.class_ref(class).map(|c| &c.chain) else { return 0 };
         let Some(&own) = chain.last() else { return 0 };
-        PRESENT | u32::from(flags) << FLAG_SHIFT | ((chain.len() - 1).min(255) as u32) << 16 | u32::from(own)
+        let windowish = if self.brands.is("Window", own) || self.brands.is("EventTarget", own) { WINDOWISH } else { 0 };
+        PRESENT | windowish | u32::from(flags) << FLAG_SHIFT | ((chain.len() - 1).min(255) as u32) << 16 | u32::from(own)
     }
 
     /// Las funciones que `class` tiene puestas a mano en su prototipo (despues de construirlo)
@@ -243,7 +247,7 @@ impl Runtime {
             return None;
         }
         let flags = (need >> FLAG_SHIFT & 3) as u8;
-        if self.is_window_view(this) {
+        if need & WINDOWISH != 0 && self.is_window_view(this) {
             let args = self.stack[args..args + argc].to_vec();
             let done = self.through_foreign_window(callee, this, &args);
             return Some(match done {
