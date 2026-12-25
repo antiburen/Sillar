@@ -718,6 +718,7 @@ pub trait Host {
     /// Como [`Self::media_open`], con las listas de `media-src` de la CSP que cada redireccion
     /// tiene que cumplir (como [`Self::fetch_csp`]) y, si `url` es de un `Blob`, su tipo y bytes.
     /// `audio`: es de un `<audio>`, y se pide con ese destino.
+    #[allow(clippy::too_many_arguments)]
     fn media_open_csp(
         &mut self,
         player: u32,
