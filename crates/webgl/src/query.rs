@@ -91,7 +91,7 @@ impl State {
             BLEND_SRC_RGB => Param::Num(s.blend_func[0] as f64),
             COLOR_CLEAR_VALUE => Param::F32(s.clear_color.to_vec()),
             COLOR_WRITEMASK => Param::Bools(s.color_mask.to_vec()),
-            COMPRESSED_TEXTURE_FORMATS => Param::U32(Vec::new()),
+            COMPRESSED_TEXTURE_FORMATS => Param::U32(s.exts.compressed_formats()),
             CULL_FACE => bit(s.caps.cull_face),
             CULL_FACE_MODE => Param::Num(s.cull_face as f64),
             CURRENT_PROGRAM => Param::Obj(ObjKind::Program, s.program.as_ref().map(|p| p.borrow().track.serial)),

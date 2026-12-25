@@ -4,6 +4,7 @@ use super::cmd::{Attrs, Cmd, UKind};
 use super::consts::*;
 use super::consts2::*;
 use super::formats::{self, Storage};
+use super::s3tc;
 use super::{Exts, GlError};
 use crate::caps;
 use crate::glsl::{self, ir::Kind, ir::Scalar, link::Program as Linked};
@@ -79,6 +80,10 @@ impl Level {
     /// Nivel de un formato sin tamano (WebGL 1).
     pub fn v1(w: u32, h: u32, format: u32, ty: u32) -> Level {
         Level { w, h, d: 1, format, ty, internal: format, storage: formats::storage_of(format, ty) }
+    }
+    /// Un nivel comprimido: se guarda descomprimido y sin tipo (nada lo escribe sin comprimir).
+    pub fn compressed(w: u32, h: u32, d: u32, internal: u32) -> Level {
+        Level { w, h, d, format: internal, ty: 0, internal, storage: s3tc::storage(internal) }
     }
     pub fn bytes(&self) -> u64 {
         self.storage.bytes() as u64 * self.w as u64 * self.h as u64 * self.d as u64
@@ -834,7 +839,32 @@ impl State {
                 check(Some(data.len()) == formats::image_bytes(*format, *ty, *width as u32, *height as u32), GlError::InvalidValue)?;
                 tt.version += 1;
             }
-            CompressedTexImage2D { .. } => return Err(GlError::InvalidEnum),
+            CompressedTexImage2D { target, level, internal, width, height, data } => {
+                let t = self.tex_for_image(*target)?;
+                self.check_compressed(*internal)?;
+                let (w, h, lv) = self.check_image_dims(*target, *level, *width, *height)?;
+                check(s3tc::valid_size(lv, w, h), GlError::InvalidOperation)?;
+                check(data.len() == s3tc::image_bytes(*internal, w, h), GlError::InvalidValue)?;
+                check(t.borrow().immutable.is_none(), GlError::InvalidOperation)?;
+                self.set_level(&t, face_index(*target), lv, Some(Level::compressed(w, h, 1, *internal)))?;
+            }
+            CompressedTexSubImage2D { target, level, x, y, width, height, format, data } => {
+                let t = self.tex_for_image(*target)?;
+                self.check_compressed_sub(&t, face_index(*target), *level, [*x, *y, 0], [*width, *height, 1], *format, data.len())?;
+            }
+            CompressedTexImage3D { target, level, internal, width, height, depth, data } => {
+                let t = self.compressed_array(*target)?;
+                self.check_compressed(*internal)?;
+                let (w, h, d, lv) = self.check_dims_v2(*target, *level, *width, *height, *depth)?;
+                check(s3tc::valid_size(lv, w, h), GlError::InvalidOperation)?;
+                check(data.len() == s3tc::image_bytes(*internal, w, h) * d as usize, GlError::InvalidValue)?;
+                check(t.borrow().immutable.is_none(), GlError::InvalidOperation)?;
+                self.set_level(&t, 0, lv, Some(Level::compressed(w, h, d, *internal)))?;
+            }
+            CompressedTexSubImage3D { target, level, x, y, z, width, height, depth, format, data } => {
+                let t = self.compressed_array(*target)?;
+                self.check_compressed_sub(&t, 0, *level, [*x, *y, *z], [*width, *height, *depth], *format, data.len())?;
+            }
             CopyTexImage2D { target, level, internal, x: _, y: _, width, height } if self.exts.webgl2 => {
                 let t = self.tex_for_image(*target)?;
                 let (w, h, lv) = self.check_image_dims(*target, *level, *width, *height)?;
@@ -876,6 +906,7 @@ impl State {
                 check(*level >= 0 && *xoff >= 0 && *yoff >= 0 && *width >= 0 && *height >= 0, GlError::InvalidValue)?;
                 let l = t.borrow().levels.get(*level as usize).and_then(|l| l[face_index(*target)]).ok_or(GlError::InvalidOperation)?;
                 check(*xoff as u64 + *width as u64 <= l.w as u64 && *yoff as u64 + *height as u64 <= l.h as u64, GlError::InvalidValue)?;
+                check(!s3tc::is_s3tc(l.internal), GlError::InvalidOperation)?;
                 let base_fmt = matches!(l.internal, ALPHA | LUMINANCE | LUMINANCE_ALPHA | RGB | RGBA);
                 self.check_copy_v2(l.internal, l.storage, base_fmt, &t, *level as u32, *target)?;
                 t.borrow_mut().version += 1;
@@ -906,7 +937,7 @@ impl State {
                 } else {
                     check(b.w.is_power_of_two() && b.h.is_power_of_two(), GlError::InvalidOperation)?;
                 }
-                check(!matches!(b.format, DEPTH_COMPONENT | DEPTH_STENCIL), GlError::InvalidOperation)?;
+                check(!matches!(b.format, DEPTH_COMPONENT | DEPTH_STENCIL) && !s3tc::is_s3tc(b.internal), GlError::InvalidOperation)?;
                 let faces = tt.faces();
                 if faces == 6 {
                     check((0..6).all(|f| tt.levels[0][f] == Some(b)) && b.w == b.h, GlError::InvalidOperation)?;
@@ -1469,6 +1500,34 @@ impl State {
             t if (TEXTURE_CUBE_MAP_POSITIVE_X..=TEXTURE_CUBE_MAP_NEGATIVE_Z).contains(&t) => self.bound_tex(TEXTURE_CUBE_MAP),
             _ => Err(GlError::InvalidEnum),
         }
+    }
+
+    /// El formato comprimido es de una extension activada.
+    fn check_compressed(&self, format: u32) -> R<()> {
+        check(self.exts.compressed_formats().contains(&format), GlError::InvalidEnum)
+    }
+
+    /// Destino de `compressedTexImage3D`: matrices 2D (S3TC no vale para texturas 3D).
+    fn compressed_array(&self, target: u32) -> R<Shared<TextureObj>> {
+        check(target != TEXTURE_3D, GlError::InvalidOperation)?;
+        check(target == TEXTURE_2D_ARRAY, GlError::InvalidEnum)?;
+        self.tex_for_target(target)
+    }
+
+    /// Un rectangulo de `compressedTexSubImage*`: bloques enteros salvo en el borde del nivel.
+    #[allow(clippy::too_many_arguments)]
+    fn check_compressed_sub(&self, t: &Shared<TextureObj>, face: usize, level: i32, at: [i32; 3], size: [i32; 3], format: u32, n: usize) -> R<()> {
+        self.check_compressed(format)?;
+        check(level >= 0 && at.iter().chain(&size).all(|v| *v >= 0), GlError::InvalidValue)?;
+        let l = t.borrow().levels.get(level as usize).and_then(|l| l[face]).ok_or(GlError::InvalidOperation)?;
+        check(l.internal == format, GlError::InvalidOperation)?;
+        let end = |i: usize| at[i] as u64 + size[i] as u64;
+        check(end(0) <= l.w as u64 && end(1) <= l.h as u64 && end(2) <= l.d as u64, GlError::InvalidValue)?;
+        let whole = |i: usize, side: u32| at[i] % 4 == 0 && (size[i] % 4 == 0 || end(i) == side as u64);
+        check(whole(0, l.w) && whole(1, l.h), GlError::InvalidOperation)?;
+        check(n == s3tc::image_bytes(format, size[0] as u32, size[1] as u32) * size[2] as usize, GlError::InvalidValue)?;
+        t.borrow_mut().version += 1;
+        Ok(())
     }
 
     fn check_image_dims(&self, target: u32, level: i32, w: i32, h: i32) -> R<(u32, u32, u32)> {

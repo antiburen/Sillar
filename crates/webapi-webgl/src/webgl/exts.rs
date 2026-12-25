@@ -137,7 +137,7 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
     }
     let db_ref: Vec<(&str, u32)> = db.iter().map(|(n, v)| (n.as_str(), *v)).collect();
     consts(rt, reg, "WEBGL_draw_buffers", &db_ref)?;
-    let simple_exts: [(&str, &[(&str, u32)]); 14] = [
+    let simple_exts: [(&str, &[(&str, u32)]); 16] = [
         ("EXT_blend_minmax", &[("MIN_EXT", MIN_EXT), ("MAX_EXT", MAX_EXT)]),
         (
             "EXT_color_buffer_half_float",
@@ -166,6 +166,24 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
                 ("RGBA32F_EXT", RGBA32F_EXT),
                 ("FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT", FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT),
                 ("UNSIGNED_NORMALIZED_EXT", UNSIGNED_NORMALIZED_EXT),
+            ],
+        ),
+        (
+            "WEBGL_compressed_texture_s3tc",
+            &[
+                ("COMPRESSED_RGB_S3TC_DXT1_EXT", COMPRESSED_RGB_S3TC_DXT1_EXT),
+                ("COMPRESSED_RGBA_S3TC_DXT1_EXT", COMPRESSED_RGBA_S3TC_DXT1_EXT),
+                ("COMPRESSED_RGBA_S3TC_DXT3_EXT", COMPRESSED_RGBA_S3TC_DXT3_EXT),
+                ("COMPRESSED_RGBA_S3TC_DXT5_EXT", COMPRESSED_RGBA_S3TC_DXT5_EXT),
+            ],
+        ),
+        (
+            "WEBGL_compressed_texture_s3tc_srgb",
+            &[
+                ("COMPRESSED_SRGB_S3TC_DXT1_EXT", COMPRESSED_SRGB_S3TC_DXT1_EXT),
+                ("COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT", COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT),
+                ("COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT", COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT),
+                ("COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT", COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT),
             ],
         ),
         ("WEBGL_depth_texture", &[("UNSIGNED_INT_24_8_WEBGL", UNSIGNED_INT_24_8_WEBGL)]),

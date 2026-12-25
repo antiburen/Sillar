@@ -10,6 +10,7 @@ use crate::gl::consts::*;
 use crate::gl::consts2::*;
 use crate::gl::formats::{self, Storage};
 use crate::gl::formats2::{self, Class, Render};
+use crate::gl::s3tc;
 use crate::gl::state::*;
 use crate::gl::{Exts, GlError};
 use crate::glsl::ir::{Kind, Scalar};
@@ -403,7 +404,7 @@ impl State {
         }
     }
 
-    fn check_dims_v2(&self, target: u32, level: i32, w: i32, h: i32, d: i32) -> R<(u32, u32, u32, u32)> {
+    pub(crate) fn check_dims_v2(&self, target: u32, level: i32, w: i32, h: i32, d: i32) -> R<(u32, u32, u32, u32)> {
         let (max_wh, max_d) = match target {
             TEXTURE_3D => (caps::MAX_3D_TEXTURE_SIZE, caps::MAX_3D_TEXTURE_SIZE),
             TEXTURE_2D_ARRAY => (caps::MAX_TEXTURE_SIZE, caps::MAX_ARRAY_TEXTURE_LAYERS),
@@ -422,7 +423,7 @@ impl State {
     }
 
     /// Textura de un destino de imagen (`TEXTURE_2D`, caras del cubo, 3D, matriz).
-    fn tex_for_target(&self, target: u32) -> R<Shared<TextureObj>> {
+    pub(crate) fn tex_for_target(&self, target: u32) -> R<Shared<TextureObj>> {
         match target {
             TEXTURE_2D | TEXTURE_3D | TEXTURE_2D_ARRAY => self.bound_tex(target),
             t if (TEXTURE_CUBE_MAP_POSITIVE_X..=TEXTURE_CUBE_MAP_NEGATIVE_Z).contains(&t) => self.bound_tex(TEXTURE_CUBE_MAP),
@@ -430,7 +431,7 @@ impl State {
         }
     }
 
-    fn set_level(&mut self, t: &Shared<TextureObj>, face: usize, lv: u32, l: Option<Level>) -> R<()> {
+    pub(crate) fn set_level(&mut self, t: &Shared<TextureObj>, face: usize, lv: u32, l: Option<Level>) -> R<()> {
         let old = t.borrow().levels.get(lv as usize).and_then(|x| x[face]).map_or(0, |x| x.bytes());
         let new = l.map_or(0, |x| x.bytes());
         self.charge(old, new)?;
@@ -641,7 +642,15 @@ impl State {
                 let three = matches!(*target, TEXTURE_3D | TEXTURE_2D_ARRAY);
                 check(matches!(*target, TEXTURE_2D | TEXTURE_CUBE_MAP) || three, GlError::InvalidEnum)?;
                 let t = self.bound_tex(*target)?;
-                let s = *formats2::sized(*internal).ok_or(GlError::InvalidEnum)?;
+                let (storage, format, ty, depthy) = if s3tc::is_s3tc(*internal) {
+                    check(self.exts.compressed_formats().contains(internal), GlError::InvalidEnum)?;
+                    let fits = *target != TEXTURE_3D && s3tc::valid_size(0, *width as u32, *height as u32);
+                    check(fits, GlError::InvalidOperation)?;
+                    (s3tc::storage(*internal), *internal, 0, false)
+                } else {
+                    let s = formats2::sized(*internal).ok_or(GlError::InvalidEnum)?;
+                    (s.storage, s.format, s.types[0], s.class == Class::Depth)
+                };
                 check(*levels >= 1 && *width >= 1 && *height >= 1 && *depth >= 1, GlError::InvalidValue)?;
                 check(three || *depth == 1, GlError::InvalidValue)?;
                 check(t.borrow().immutable.is_none(), GlError::InvalidOperation)?;
@@ -649,7 +658,7 @@ impl State {
                 let side = if *target == TEXTURE_3D { w.max(h).max(d) } else { w.max(h) };
                 check(*levels as u32 <= max_level(side) + 1, GlError::InvalidOperation)?;
                 self.check_dims_v2(if *target == TEXTURE_CUBE_MAP { TEXTURE_CUBE_MAP_POSITIVE_X } else { *target }, 0, *width, *height, *depth)?;
-                if s.class == Class::Depth {
+                if depthy {
                     check(*target != TEXTURE_3D, GlError::InvalidOperation)?;
                 }
                 let faces = if *target == TEXTURE_CUBE_MAP { 6 } else { 1 };
@@ -657,7 +666,7 @@ impl State {
                 for lv in 0..*levels as u32 {
                     let (lw, lh) = ((w >> lv).max(1), (h >> lv).max(1));
                     let ld = if *target == TEXTURE_3D { (d >> lv).max(1) } else { d };
-                    total += s.storage.bytes() as u64 * lw as u64 * lh as u64 * ld as u64 * faces as u64;
+                    total += storage.bytes() as u64 * lw as u64 * lh as u64 * ld as u64 * faces as u64;
                 }
                 let old = t.borrow().bytes;
                 self.charge(old, total)?;
@@ -671,7 +680,7 @@ impl State {
                         let (lw, lh) = ((w >> lv).max(1), (h >> lv).max(1));
                         let ld = if *target == TEXTURE_3D { (d >> lv).max(1) } else { d };
                         for f in slot.iter_mut().take(faces) {
-                            *f = Some(Level { w: lw, h: lh, d: ld, format: s.format, ty: s.types[0], internal: *internal, storage: s.storage });
+                            *f = Some(Level { w: lw, h: lh, d: ld, format, ty, internal: *internal, storage });
                         }
                     }
                 }
@@ -690,7 +699,7 @@ impl State {
                 )?;
                 check(self.read_fb_status() == FRAMEBUFFER_COMPLETE, GlError::InvalidFramebufferOperation)?;
                 let (st, _) = self.read_format().ok_or(GlError::InvalidOperation)?;
-                check(storage_class(st) == storage_class(l.storage) && !st.is_depth(), GlError::InvalidOperation)?;
+                check(storage_class(st) == storage_class(l.storage) && !st.is_depth() && !s3tc::is_s3tc(l.internal), GlError::InvalidOperation)?;
                 t.borrow_mut().version += 1;
             }
             CreateSampler(id) => {

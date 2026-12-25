@@ -3,7 +3,7 @@
 //!
 //! No soportado: retroalimentacion de transformaciones (`beginTransformFeedback` da
 //! `INVALID_OPERATION`), buffers de pixeles (`PIXEL_PACK_BUFFER`/`PIXEL_UNPACK_BUFFER`: las
-//! subidas y lecturas por desplazamiento dan `INVALID_OPERATION`), texturas comprimidas y subir
+//! subidas y lecturas por desplazamiento dan `INVALID_OPERATION`), subir
 //! imagenes del DOM a texturas 3D. Las consultas de oclusion responden si hubo algun dibujo
 //! mientras estaban activas (no cuentan muestras), y la sincronizacion se da por cumplida en la
 //! tarea siguiente, como en Chrome.
@@ -1082,14 +1082,8 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             run(cx, d, Cmd::V2(c));
             UNDEF
         })
-        .method("compressedTexImage3D", 8, |cx, rt, call| {
-            let d = this(cx, rt, call)?;
-            err(cx, d, GlError::InvalidEnum)
-        })
-        .method("compressedTexSubImage3D", 10, |cx, rt, call| {
-            let d = this(cx, rt, call)?;
-            err(cx, d, GlError::InvalidEnum)
-        })
+        .method("compressedTexImage3D", 8, |cx, rt, call| compressed::compressed(cx, rt, call, false, true))
+        .method("compressedTexSubImage3D", 10, |cx, rt, call| compressed::compressed(cx, rt, call, true, true))
         .method("readPixels", 7, read_pixels2)
         // Programas.
         .method("getFragDataLocation", 2, |cx, rt, call| {
@@ -1411,7 +1405,7 @@ fn tex_storage(cx: &Cx, rt: &mut Runtime, call: &CallInfo, three: bool) -> HostR
 }
 
 /// El buffer del destino generico `target` esta tambien en la retroalimentacion enlazada.
-fn tf_conflict(cx: &Cx, d: u64, target: u32) -> bool {
+pub(super) fn tf_conflict(cx: &Cx, d: u64, target: u32) -> bool {
     with(cx, d, |g| g.st.v2.bound.get(&target).is_some_and(|b| g.st.tf_conflict(b))).unwrap_or(false)
 }
 

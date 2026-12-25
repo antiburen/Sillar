@@ -350,6 +350,7 @@ impl Executor {
             Cmd2::TexStorage { target, .. } => {
                 let tex = self.image_tex(*target);
                 self.ensure_texture(&tex)?;
+                self.clear_compressed(&tex)?;
             }
             Cmd2::CopyTexSubImage3D { target, level, xoff, yoff, zoff, x, y, width, height } => {
                 let tex = self.image_tex(*target);

@@ -8,6 +8,7 @@ use rsm_sys::gpu::gl::{
 };
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::formats::{self, Storage};
+use rsm_webgl::gl::s3tc;
 use rsm_webgl::gl::{Attachment, Cmd, DrawInfo, LinkedProgram, Reader, State, TextureObj, TfDraw};
 use rsm_webgl::glsl::{hlsl, ir::Kind};
 use std::collections::HashMap;
@@ -550,6 +551,19 @@ impl Executor {
                     self.write_level(serial, *level as u32, face(*target), [*x as u32, *y as u32, *width as u32, *height as u32], &b)?;
                 }
             }
+            Cmd::CompressedTexImage2D { target, level, internal, width, height, data } => {
+                self.upload_compressed(*target, *level as u32, [0, 0, 0], [*width as u32, *height as u32, 1], *internal, data)?;
+            }
+            Cmd::CompressedTexImage3D { target, level, internal, width, height, depth, data } => {
+                self.upload_compressed(*target, *level as u32, [0, 0, 0], [*width as u32, *height as u32, *depth as u32], *internal, data)?;
+            }
+            Cmd::CompressedTexSubImage2D { target, level, x, y, width, height, format, data } => {
+                self.upload_compressed(*target, *level as u32, [*x as u32, *y as u32, 0], [*width as u32, *height as u32, 1], *format, data)?;
+            }
+            Cmd::CompressedTexSubImage3D { target, level, x, y, z, width, height, depth, format, data } => {
+                let (at, size) = ([*x as u32, *y as u32, *z as u32], [*width as u32, *height as u32, *depth as u32]);
+                self.upload_compressed(*target, *level as u32, at, size, *format, data)?;
+            }
             Cmd::CopyTexImage2D { target, level, x, y, width, height, .. } => {
                 let tex = self.image_tex(*target);
                 self.ensure_texture(&tex)?;
@@ -713,6 +727,37 @@ impl Executor {
         }))?;
         let srv = Some(io(self.dev.srv(&tex))?);
         self.texs.insert(serial, GpuTex { tex, srv, w: b.w, h: b.h, levels, storage, cube, layered });
+        Ok(())
+    }
+
+    /// Sube bloques S3TC ya descomprimidos: cada capa de una matriz por separado.
+    fn upload_compressed(&mut self, target: u32, level: u32, at: [u32; 3], size: [u32; 3], format: u32, data: &[u8]) -> Result<(), Lost> {
+        let tex = self.image_tex(target);
+        self.ensure_texture(&tex)?;
+        let serial = tex.borrow().track.serial;
+        let layer = s3tc::image_bytes(format, size[0], size[1]).max(1);
+        for (z, blocks) in data.chunks_exact(layer).take(size[2] as usize).enumerate() {
+            let rgba = s3tc::decode(format, size[0], size[1], blocks);
+            let slice = if target == rsm_webgl::gl::consts2::TEXTURE_2D_ARRAY { at[2] + z as u32 } else { face(target) };
+            self.write_level(serial, level, slice, [at[0], at[1], size[0], size[1]], &rgba)?;
+        }
+        Ok(())
+    }
+
+    /// Lo que `texStorage*` deja sin escribir en DXT1 son bloques a cero: negro opaco.
+    fn clear_compressed(&mut self, t: &rsm_webgl::gl::Shared<TextureObj>) -> Result<(), Lost> {
+        let (serial, levels, faces) = {
+            let tt = t.borrow();
+            let levels: Vec<_> = tt.levels.iter().map(|l| l[0]).take_while(Option::is_some).flatten().collect();
+            (tt.track.serial, levels, tt.faces() as u32)
+        };
+        for (i, l) in levels.iter().enumerate().filter(|(_, l)| s3tc::is_s3tc(l.internal)) {
+            let zeros = vec![0u8; s3tc::image_bytes(l.internal, l.w, l.h)];
+            let rgba = s3tc::decode(l.internal, l.w, l.h, &zeros);
+            for slice in 0..faces.max(l.d) {
+                self.write_level(serial, i as u32, slice, [0, 0, l.w, l.h], &rgba)?;
+            }
+        }
         Ok(())
     }
 

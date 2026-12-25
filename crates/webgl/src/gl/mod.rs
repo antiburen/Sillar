@@ -6,6 +6,7 @@ pub mod cmd;
 pub mod consts;
 pub mod formats;
 pub mod remote;
+pub mod s3tc;
 pub(crate) mod state;
 
 // Lo de WebGL 2 vive en su propio modulo; se ve tambien desde aqui con las mismas rutas.
@@ -56,6 +57,8 @@ pub const EXTENSIONS: &[&str] = &[
     "OES_texture_half_float_linear",
     "OES_vertex_array_object",
     "WEBGL_color_buffer_float",
+    "WEBGL_compressed_texture_s3tc",
+    "WEBGL_compressed_texture_s3tc_srgb",
     "WEBGL_depth_texture",
     "WEBGL_draw_buffers",
     "WEBGL_lose_context",
@@ -69,6 +72,8 @@ pub const EXTENSIONS2: &[&str] = &[
     "EXT_texture_filter_anisotropic",
     "KHR_parallel_shader_compile",
     "OES_texture_float_linear",
+    "WEBGL_compressed_texture_s3tc",
+    "WEBGL_compressed_texture_s3tc_srgb",
     "WEBGL_lose_context",
 ];
 
@@ -100,6 +105,9 @@ pub struct Exts {
     pub float_blend: bool,
     /// `KHR_parallel_shader_compile`.
     pub parallel_shader_compile: bool,
+    /// `WEBGL_compressed_texture_s3tc` y `WEBGL_compressed_texture_s3tc_srgb`.
+    pub s3tc: bool,
+    pub s3tc_srgb: bool,
 }
 
 impl Exts {
@@ -149,12 +157,26 @@ impl Exts {
             "OES_texture_half_float_linear" => self.texture_half_float_linear = true,
             "OES_vertex_array_object" => self.vertex_array_object = true,
             "WEBGL_color_buffer_float" => self.color_buffer_float = true,
+            "WEBGL_compressed_texture_s3tc" => self.s3tc = true,
+            "WEBGL_compressed_texture_s3tc_srgb" => self.s3tc_srgb = true,
             "WEBGL_depth_texture" => self.depth_texture = true,
             "WEBGL_draw_buffers" => self.draw_buffers = true,
             "WEBGL_lose_context" => self.lose_context = true,
             _ => return false,
         }
         true
+    }
+
+    /// Formatos comprimidos activados (`COMPRESSED_TEXTURE_FORMATS`).
+    pub fn compressed_formats(&self) -> Vec<u32> {
+        let mut v = Vec::new();
+        if self.s3tc {
+            v.extend(s3tc::FORMATS);
+        }
+        if self.s3tc_srgb {
+            v.extend(s3tc::SRGB_FORMATS);
+        }
+        v
     }
 
     /// Opciones del compilador de GLSL que dependen de las extensiones.

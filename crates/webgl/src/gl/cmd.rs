@@ -114,6 +114,37 @@ pub enum Cmd {
         height: i32,
         data: Vec<u8>,
     },
+    CompressedTexSubImage2D {
+        target: u32,
+        level: i32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        data: Vec<u8>,
+    },
+    CompressedTexImage3D {
+        target: u32,
+        level: i32,
+        internal: u32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        data: Vec<u8>,
+    },
+    CompressedTexSubImage3D {
+        target: u32,
+        level: i32,
+        x: i32,
+        y: i32,
+        z: i32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        format: u32,
+        data: Vec<u8>,
+    },
     CopyTexImage2D {
         target: u32,
         level: i32,
@@ -530,6 +561,37 @@ impl<'a> Reader<'a> {
             75 => DrawArrays { mode: self.u32()?, first: self.i32()?, count: self.i32()?, instances: self.i32()? },
             76 => DrawElements { mode: self.u32()?, count: self.i32()?, ty: self.u32()?, offset: self.i64()?, instances: self.i32()? },
             77 => V2(super::cmd2::Cmd2::decode(self)?),
+            78 => CompressedTexSubImage2D {
+                target: self.u32()?,
+                level: self.i32()?,
+                x: self.i32()?,
+                y: self.i32()?,
+                width: self.i32()?,
+                height: self.i32()?,
+                format: self.u32()?,
+                data: self.bytes(MAX_PAYLOAD)?,
+            },
+            79 => CompressedTexImage3D {
+                target: self.u32()?,
+                level: self.i32()?,
+                internal: self.u32()?,
+                width: self.i32()?,
+                height: self.i32()?,
+                depth: self.i32()?,
+                data: self.bytes(MAX_PAYLOAD)?,
+            },
+            80 => CompressedTexSubImage3D {
+                target: self.u32()?,
+                level: self.i32()?,
+                x: self.i32()?,
+                y: self.i32()?,
+                z: self.i32()?,
+                width: self.i32()?,
+                height: self.i32()?,
+                depth: self.i32()?,
+                format: self.u32()?,
+                data: self.bytes(MAX_PAYLOAD)?,
+            },
             _ => return Err(Malformed),
         })
     }
@@ -825,6 +887,34 @@ impl Cmd {
             V2(c) => {
                 w.u8(77);
                 c.encode(&mut w);
+            }
+            CompressedTexSubImage2D { target, level, x, y, width, height, format, data } => {
+                w.u8(78);
+                w.u32(*target);
+                for v in [*level, *x, *y, *width, *height] {
+                    w.i32(v);
+                }
+                w.u32(*format);
+                w.bytes(data);
+            }
+            CompressedTexImage3D { target, level, internal, width, height, depth, data } => {
+                w.u8(79);
+                w.u32(*target);
+                w.i32(*level);
+                w.u32(*internal);
+                for v in [*width, *height, *depth] {
+                    w.i32(v);
+                }
+                w.bytes(data);
+            }
+            CompressedTexSubImage3D { target, level, x, y, z, width, height, depth, format, data } => {
+                w.u8(80);
+                w.u32(*target);
+                for v in [*level, *x, *y, *z, *width, *height, *depth] {
+                    w.i32(v);
+                }
+                w.u32(*format);
+                w.bytes(data);
             }
         }
     }

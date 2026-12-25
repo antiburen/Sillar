@@ -223,26 +223,8 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             }
             UNDEF
         })
-        .method("compressedTexImage2D", 7, |cx, rt, call| {
-            let d = this(cx, rt, call)?;
-            need_n(cx, rt, call, 7, "compressedTexImage2D")?;
-            with(cx, d, |g| {
-                if !g.lost {
-                    g.set_error(GlError::InvalidEnum)
-                }
-            });
-            UNDEF
-        })
-        .method("compressedTexSubImage2D", 8, |cx, rt, call| {
-            let d = this(cx, rt, call)?;
-            need_n(cx, rt, call, 8, "compressedTexSubImage2D")?;
-            with(cx, d, |g| {
-                if !g.lost {
-                    g.set_error(GlError::InvalidEnum)
-                }
-            });
-            UNDEF
-        })
+        .method("compressedTexImage2D", 7, |cx, rt, call| compressed::compressed(cx, rt, call, false, false))
+        .method("compressedTexSubImage2D", 8, |cx, rt, call| compressed::compressed(cx, rt, call, true, false))
         .method("copyTexImage2D", 8, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 8, "copyTexImage2D")?;

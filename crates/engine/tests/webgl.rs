@@ -536,3 +536,108 @@ fn parallel_compile_and_float_blend_work() {
     let one = "true | null 1280 | 37297 true true true 0 | true | 1.5,1.5,1.5,1.5 0";
     assert_eq!(r, format!("{one} | {one}"));
 }
+
+#[test]
+fn s3tc_textures_sample_like_their_blocks() {
+    let mut t = gl2();
+    t.js(r#"
+        const block = c => [c & 255, c >> 8, 0, 0, 0, 0, 0, 0];
+        window.DXT1 = new Uint8Array([...block(0xF800), ...block(0x07E0), ...block(0x001F), ...block(0xFFFF)]);
+        window.setup = kind => {
+          const c = document.createElement('canvas'); c.width = c.height = 8;
+          const g = c.getContext(kind, { antialias: false });
+          const sh = (k, s) => { const x = g.createShader(k); g.shaderSource(x, s); g.compileShader(x); return x; };
+          const p = g.createProgram();
+          g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0, 1); }'));
+          g.attachShader(p, sh(g.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v; uniform sampler2D s; uniform float k; void main(){ vec4 t = texture2D(s, v); gl_FragColor = vec4(mix(t.rgb, vec3(t.a), k), 1); }'));
+          g.linkProgram(p); g.useProgram(p);
+          g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+          g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), g.STATIC_DRAW);
+          g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+          const tex = () => { const x = g.createTexture(); g.bindTexture(g.TEXTURE_2D, x);
+            for (const n of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_2D, n, g.NEAREST);
+            return x; };
+          const k = v => g.uniform1f(g.getUniformLocation(p, 'k'), v);
+          const at = (x, y) => { const b = new Uint8Array(4); g.readPixels(x, y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, b); return b.slice(0, 3).join('-'); };
+          const quads = () => { g.drawArrays(g.TRIANGLES, 0, 3); return [at(1, 1), at(5, 1), at(1, 5), at(5, 5)].join(' '); };
+          return { g, tex, k, at, quads };
+        };
+        'ok'
+    "#);
+    let r = t.js(r#"(() => {
+        const out = [];
+        for (const kind of ['webgl', 'webgl2']) {
+          const { g, tex, k, at, quads } = setup(kind);
+          tex();
+          g.compressedTexImage2D(g.TEXTURE_2D, 0, 0x83F0, 8, 8, 0, DXT1);
+          out.push(g.getError() + ' ' + g.getParameter(g.COMPRESSED_TEXTURE_FORMATS).length);
+          const e = g.getExtension('WEBGL_compressed_texture_s3tc');
+          out.push(g.getParameter(g.COMPRESSED_TEXTURE_FORMATS).join());
+          g.compressedTexImage2D(g.TEXTURE_2D, 0, e.COMPRESSED_RGB_S3TC_DXT1_EXT, 8, 8, 0, DXT1);
+          out.push(g.getError() + ' ' + quads());
+          g.compressedTexSubImage2D(g.TEXTURE_2D, 0, 4, 0, 4, 4, e.COMPRESSED_RGB_S3TC_DXT1_EXT, DXT1.subarray(24));
+          out.push(g.getError() + ' ' + quads());
+          // Errores: datos de otro largo, nivel 0 que no es multiplo de 4, y escribir sin comprimir.
+          const errors = [];
+          g.compressedTexImage2D(g.TEXTURE_2D, 0, e.COMPRESSED_RGBA_S3TC_DXT5_EXT, 8, 8, 0, DXT1); errors.push(g.getError());
+          g.compressedTexImage2D(g.TEXTURE_2D, 0, e.COMPRESSED_RGB_S3TC_DXT1_EXT, 6, 6, 0, DXT1); errors.push(g.getError());
+          g.compressedTexSubImage2D(g.TEXTURE_2D, 0, 2, 0, 4, 4, e.COMPRESSED_RGB_S3TC_DXT1_EXT, DXT1.subarray(24)); errors.push(g.getError());
+          g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); errors.push(g.getError());
+          g.generateMipmap(g.TEXTURE_2D); errors.push(g.getError());
+          g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 0, 0, 4, 4); errors.push(g.getError());
+          g.bindFramebuffer(g.FRAMEBUFFER, g.createFramebuffer());
+          g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, g.getParameter(g.TEXTURE_BINDING_2D), 0);
+          errors.push(g.checkFramebufferStatus(g.FRAMEBUFFER) !== g.FRAMEBUFFER_COMPLETE);
+          g.bindFramebuffer(g.FRAMEBUFFER, null);
+          out.push(errors.join());
+          // Alfa de DXT5 y negro transparente de DXT1 (solo en el formato con alfa).
+          k(1);
+          const dxt5 = new Uint8Array([128, 128, 0,0,0,0,0,0, 0,0xF8, 0,0, 0,0,0,0]);
+          const punch = new Uint8Array([0,0, 1,0, 255,255,255,255]);
+          for (const [f, data] of [[e.COMPRESSED_RGBA_S3TC_DXT5_EXT, dxt5], [e.COMPRESSED_RGBA_S3TC_DXT1_EXT, punch], [e.COMPRESSED_RGB_S3TC_DXT1_EXT, punch]]) {
+            g.compressedTexImage2D(g.TEXTURE_2D, 0, f, 4, 4, 0, data); g.drawArrays(g.TRIANGLES, 0, 3); out.push(at(1, 1));
+          }
+          // sRGB: el gris 132 se muestrea lineal.
+          k(0);
+          const s = g.getExtension('WEBGL_compressed_texture_s3tc_srgb');
+          g.compressedTexImage2D(g.TEXTURE_2D, 0, s.COMPRESSED_SRGB_S3TC_DXT1_EXT, 4, 4, 0, new Uint8Array(block(0x8410)));
+          g.drawArrays(g.TRIANGLES, 0, 3); const grey = at(1, 1).split('-').map(Number);
+          out.push(g.getError() + ' ' + grey.every(v => v >= 55 && v <= 61));
+        }
+        return out.join(' | ');
+    })()"#);
+    let v1 = "1280 0 | 33776,33777,33778,33779 | 0 255-0-0 0-255-0 0-0-255 255-255-255 | 0 255-0-0 255-255-255 0-0-255 255-255-255 \
+              | 1281,1282,1282,1282,1282,1282,true | 128-128-128 | 0-0-0 | 255-255-255 | 0 true";
+    assert_eq!(r, format!("{v1} | {v1}"));
+    // Lo de WebGL 2: `texStorage2D`, matrices de texturas y el buffer de pixeles.
+    let r = t.js(r#"(() => {
+        const { g, tex, k, at, quads } = setup('webgl2');
+        const e = g.getExtension('WEBGL_compressed_texture_s3tc');
+        const F = e.COMPRESSED_RGB_S3TC_DXT1_EXT, out = [];
+        tex(); g.texStorage2D(g.TEXTURE_2D, 1, F, 8, 8);
+        k(1); g.drawArrays(g.TRIANGLES, 0, 3); out.push(g.getError() + ' ' + at(1, 1)); k(0);
+        out.push(quads());
+        g.compressedTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, 8, 8, F, DXT1); out.push(g.getError() + ' ' + quads());
+        const b = g.createBuffer(); g.bindBuffer(g.PIXEL_UNPACK_BUFFER, b);
+        g.bufferData(g.PIXEL_UNPACK_BUFFER, new Uint8Array([9,9,9,9,9,9,9,9, ...DXT1]), g.STATIC_DRAW);
+        tex(); g.compressedTexImage2D(g.TEXTURE_2D, 0, F, 8, 8, 0, 32, 8); out.push(g.getError() + ' ' + quads());
+        g.compressedTexImage2D(g.TEXTURE_2D, 0, F, 8, 8, 0, DXT1); out.push(g.getError());
+        g.bindBuffer(g.PIXEL_UNPACK_BUFFER, null);
+        const arr = g.createTexture(); g.bindTexture(g.TEXTURE_2D_ARRAY, arr);
+        for (const n of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_2D_ARRAY, n, g.NEAREST);
+        g.compressedTexImage3D(g.TEXTURE_2D_ARRAY, 0, F, 4, 4, 2, 0, DXT1.subarray(0, 16));
+        const p = g.createProgram();
+        const sh = (kind, s) => { const x = g.createShader(kind); g.shaderSource(x, s); g.compileShader(x); return x; };
+        g.attachShader(p, sh(g.VERTEX_SHADER, '#version 300 es\nlayout(location = 0) in vec2 p; void main(){ gl_Position = vec4(p, 0, 1); }'));
+        g.attachShader(p, sh(g.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; precision mediump sampler2DArray; uniform sampler2DArray s; uniform float layer; out vec4 c; void main(){ c = texture(s, vec3(0.5, 0.5, layer)); }'));
+        g.linkProgram(p); g.useProgram(p);
+        const read = layer => { g.uniform1f(g.getUniformLocation(p, 'layer'), layer); g.drawArrays(g.TRIANGLES, 0, 3); return at(1, 1); };
+        out.push(g.getError() + ' ' + read(0) + ' ' + read(1));
+        g.compressedTexSubImage3D(g.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 4, 4, 1, F, DXT1.subarray(16, 24));
+        out.push(g.getError() + ' ' + read(0) + ' ' + read(1));
+        return out.join(' | ');
+    })()"#);
+    let quads = "255-0-0 0-255-0 0-0-255 255-255-255";
+    let black = "0-0-0 0-0-0 0-0-0 0-0-0";
+    assert_eq!(r, format!("0 255-255-255 | {black} | 0 {quads} | 0 {quads} | 1282 | 0 255-0-0 0-255-0 | 0 255-0-0 0-0-255"));
+}

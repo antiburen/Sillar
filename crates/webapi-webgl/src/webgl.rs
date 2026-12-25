@@ -12,7 +12,9 @@
 //!   lienzo WebGL nunca queda contaminado.
 //! - Sin integrador no hay contexto (`getContext('webgl')` da null), como Chrome sin GPU.
 //!
-//! No soportado: WebGL en workers, texturas comprimidas, `antialias`
+//! Las texturas S3TC se descomprimen al subirlas: ocupan en la GPU como RGBA de 8 bits.
+//!
+//! No soportado: WebGL en workers, texturas comprimidas que no sean S3TC, `antialias`
 //! (el lienzo no tiene multimuestreo y `getContextAttributes` lo dice), `gl_PointSize` (los
 //! puntos miden un pixel), muestrear texturas de profundidad (WEBGL_depth_texture solo sirve como
 //! destino), y los objetos de GL no se liberan por recoleccion: viven hasta `delete*` o hasta que
@@ -35,6 +37,7 @@ pub(crate) use rsm_webgl::pixels::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+mod compressed;
 mod exts;
 mod methods;
 mod params;
