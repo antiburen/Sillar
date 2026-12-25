@@ -93,7 +93,7 @@ impl Shared {
     /// El fuente de un runtime: mismo texto para todos, con el nombre que pida cada uno.
     fn source(self: &Arc<Self>, name: &str) -> Source {
         let (name, text, lines, shared) = (name.into(), self.text.clone(), self.lines.clone(), Some(self.clone()));
-        Source { name, origin: (0, 0), url: None, referrer: None, module: None, text, lines, pre: None, shared }
+        Source { name, origin: (0, 0), url: None, referrer: None, module: None, text, lines, pre: None, shared, eval_origin: None }
     }
 
     /// La funcion aplazada que empieza en `pos`. Si ningun runtime la llamo, se compila con el

@@ -664,6 +664,15 @@ pub(crate) struct Source {
     pub pre: Option<std::sync::Arc<crate::eval::PreMap>>,
     /// Lo compilado de un guion del navegador, comun a todos los runtimes.
     pub shared: Option<Arc<crate::internal::Shared>>,
+    /// De codigo de `eval` o `new Function`: quien lo pidio.
+    pub eval_origin: Option<Box<EvalOrigin>>,
+}
+/// De donde salio un codigo dinamico, para nombrarlo en las pilas como V8.
+pub(crate) struct EvalOrigin {
+    /// `eval at f (URL:4:28)`; desde otro codigo dinamico, `eval at f (eval at g (URL:4:28))`.
+    pub at: Box<str>,
+    /// El script de partida: el fichero que ven `onerror` y la consola.
+    pub file: Box<str>,
 }
 impl Source {
     /// Un guion del navegador (`rsm:nombre`, menos `rsm:eval`, que es lo que pide quien lo
@@ -686,7 +695,7 @@ impl Source {
         }
         let url = if name.starts_with("rsm:") { None } else { source_url(text) };
         let text = SrcText::new(text);
-        Source { name: name.into(), origin: (0, 0), url, referrer: None, module: None, text, lines: lines.into(), pre: None, shared: None }
+        Source { name: name.into(), origin: (0, 0), url, referrer: None, module: None, text, lines: lines.into(), pre: None, shared: None, eval_origin: None }
     }
     /// El nombre con el que sale en pilas y mensajes.
     pub fn shown(&self) -> &str {

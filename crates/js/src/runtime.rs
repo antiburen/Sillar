@@ -413,6 +413,10 @@ pub struct Runtime {
     /// Trazas completas de los ultimos errores a cuya `stack` se le quitaron lineas de guiones
     /// del navegador: para la consola de diagnostico. Sin raiz: se vacia al recoger.
     pub(crate) full_traces: Vec<(Value, String)>,
+    /// Donde estan los ultimos errores de sintaxis de `eval`: su `stack` empieza en quien lo
+    /// llamo, pero `onerror` y la consola senalan dentro del texto evaluado. Sin raiz, como
+    /// `full_traces`.
+    pub(crate) eval_error_sites: Vec<(Value, Box<str>, u32, u32)>,
     pub(crate) native_depth: u32,
     /// Preparativos del anfitrion en curso ([`Runtime::hold_values`]).
     pub(crate) held: u32,
@@ -568,6 +572,7 @@ impl Runtime {
             stop: None,
             stop_trace: String::new(),
             full_traces: Vec::new(),
+            eval_error_sites: Vec::new(),
             native_depth: 0,
             held: 0,
             host_fns: Vec::new(),
@@ -1048,6 +1053,7 @@ impl Runtime {
         });
         self.in_gc = true;
         self.full_traces.clear();
+        self.eval_error_sites.clear();
         // Menor si no toca la completa: la completa cuando el heap supera su umbral, cuando
         // se pide y, en estres, una de cada tres.
         let full = self.heap.want_full || self.heap.bytes > self.heap.threshold || self.heap.stress && self.heap.gc_count.is_multiple_of(3);
@@ -1411,17 +1417,26 @@ impl Runtime {
             let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
             let (l, c) = src.line_col(pos.max(code.src.0));
             let name = self.heap.str_flat(code.name).map(|s| s.to_string()).unwrap_or_default();
-            if name.is_empty() {
-                out.push_str(&format!("    at {}:{l}:{c}\n", src.shown()));
+            // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
+            // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
+            let at = match (&src.eval_origin, &src.url) {
+                (Some(o), None) => format!("{}, <anonymous>:{l}:{c}", o.at),
+                _ => format!("{}:{l}:{c}", src.shown()),
+            };
+            let unnamed = src.eval_origin.is_some() && (name.is_empty() || name == "anonymous" && code.src.0 == 0 && src.name == "<function>");
+            if unnamed {
+                out.push_str(&format!("    at eval ({at})\n"));
+            } else if name.is_empty() {
+                out.push_str(&format!("    at {at}\n"));
             } else if flags & F_CONSTRUCT != 0 {
-                out.push_str(&format!("    at new {name} ({}:{l}:{c})\n", src.shown()));
+                out.push_str(&format!("    at new {name} ({at})\n"));
             } else if let Some(acc) = self.data_name(func).filter(|n| (n.starts_with("get ") || n.starts_with("set ")) && n[4..] == name) {
                 // Los accesores, como V8: `at get x`, sin el tipo del receptor.
-                out.push_str(&format!("    at {acc} ({}:{l}:{c})\n", src.shown()));
+                out.push_str(&format!("    at {acc} ({at})\n"));
             } else {
                 let ty = self.receiver_type(this).map(|t| t + ".").unwrap_or_default();
                 let alias = self.method_alias(this, func, &name).map(|k| format!(" [as {k}]")).unwrap_or_default();
-                out.push_str(&format!("    at {ty}{name}{alias} ({}:{l}:{c})\n", src.shown()));
+                out.push_str(&format!("    at {ty}{name}{alias} ({at})\n"));
             }
         }
         (out, hidden)

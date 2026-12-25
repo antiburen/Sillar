@@ -87,6 +87,28 @@ pub struct RealmId(pub(crate) u16, pub(crate) u16);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ClassId(pub(crate) u32);
 
+/// Columna, linea y fuente de una linea de pila `at nombre (fuente:l:c)` o `at fuente:l:c`. En
+/// codigo de `eval`, `(eval at f (URL:4:28), <anonymous>:1:6)`: la posicion es la de dentro y el
+/// fichero, el del script que lo pidio.
+fn first_frame_site(line: &str) -> Option<(u32, u32, String)> {
+    let t = line.trim().trim_start_matches("at ");
+    if let Some((head, tail)) = t.rsplit_once(", <anonymous>:") {
+        let (l, c) = tail.trim_end_matches(')').split_once(':')?;
+        let origin = head.rsplit_once('(')?.1.split(')').next()?;
+        let mut parts = origin.rsplitn(3, ':');
+        let file = match (parts.next(), parts.next(), parts.next()) {
+            (Some(a), Some(b), Some(url)) if a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok() => url,
+            _ => origin,
+        };
+        return Some((c.parse().ok()?, l.parse().ok()?, file.to_string()));
+    }
+    let t = t.trim_end_matches(')');
+    let t = t.rsplit_once('(').map_or(t, |x| x.1);
+    let mut parts = t.rsplitn(3, ':');
+    let (c, l, source) = (parts.next()?, parts.next()?, parts.next()?);
+    Some((c.parse().ok()?, l.parse().ok()?, source.to_string()))
+}
+
 /// El nombre de una propiedad para los ganchos del anfitrion, sin copiarlo si es ASCII.
 fn name_text(s: &crate::strings::Str) -> Cow<'_, str> {
     match s.view() {
@@ -941,16 +963,12 @@ impl Runtime {
                 _ => self.show(e),
             };
         }
-        // La primera linea de la traza termina en `fuente:linea:columna`.
-        if let Some(first) = err.stack.lines().next() {
-            let t = first.trim().trim_start_matches("at ").trim_end_matches(')');
-            let t = t.rsplit_once('(').map_or(t, |x| x.1);
-            let mut parts = t.rsplitn(3, ':');
-            if let (Some(c), Some(l), Some(src)) = (parts.next(), parts.next(), parts.next())
-                && let (Ok(c), Ok(l)) = (c.parse(), l.parse())
-            {
-                (err.column, err.line, err.source) = (c, l, src.to_string());
-            }
+        // El sitio es el del primer marco con posicion: los de la biblioteca no la tienen.
+        if let Some((column, line, source)) = err.stack.lines().find_map(first_frame_site) {
+            (err.column, err.line, err.source) = (column, line, source);
+        }
+        if let Some((_, file, line, column)) = self.eval_error_sites.iter().rev().find(|(v, ..)| *v == e) {
+            (err.column, err.line, err.source) = (*column, *line, file.to_string());
         }
         // El sitio es el de la pagina; el texto para la consola, con los guiones del navegador.
         if let Some((_, full)) = self.full_traces.iter().rev().find(|(v, _)| *v == e) {

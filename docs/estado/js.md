@@ -15,8 +15,10 @@ Contando como fallo las 5 781 omitidas por características no soportadas, 87,99
 el renderer prohíbe el código dinámico, así que el cálculo intensivo será bastante más lento que en Chrome.
 
 La pila de los errores (`stack`) lista las funciones de la biblioteca como V8 (`at Array.map (<anonymous>)`,
-`at g.next (<anonymous>)`), sin las del anfitrión ni las que solo pasan la llamada. Difiere de Chrome: el código de
-`eval` y `Function` se nombra de otra forma, `'' + array` muestra `join` y `toString` cuando V8 no los muestra, y
+`at g.next (<anonymous>)`), sin las del anfitrión ni las que solo pasan la llamada. El código de `eval` y
+`Function` sale como en V8 (`at eval (eval at f (URL:4:28), <anonymous>:1:6)`), y un error de sintaxis al compilarlo
+lleva los marcos de quien lo pidió. Difiere de Chrome: en esos errores la columna del que llama a `eval` es la de
+la llamada, y un `setTimeout` con texto se nombra `<eval>`; `'' + array` muestra `join` y `toString` cuando V8 no los muestra, y
 `x is not a constructor` nombra por su valor lo que no es una cadena de nombres e índices simples (el `super` sin
 constructor dice otra cosa que V8).
 

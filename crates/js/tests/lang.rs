@@ -561,3 +561,51 @@ fn arguments_de_una_funcion_activa() {
         ("var o = new Function('return function f() { return f.arguments[0] }')(); o(7)", "7"),
     ]);
 }
+
+/// El codigo de `eval` y `new Function` sale en las pilas como en Chrome: `eval` si no tiene
+/// nombre, y quien lo pidio.
+#[test]
+fn pilas_de_codigo_dinamico() {
+    let pila = |cuerpo: &str| {
+        common::ev(&format!(
+            "function fuera(s) {{ return eval(s) }}\nfunction S() {{ return new Error('x').stack }}\nvar r;\ntry {{ r = {cuerpo} }} catch (e) {{ r = e.stack }}\nr.split('\\n    at ').slice(1, 3).join('|')"
+        ))
+    };
+    let casos = [
+        ("fuera('null.x')", "eval (eval at fuera (test.js:1:28), <anonymous>:1:6)|fuera (test.js:1:28)"),
+        (
+            "fuera('(function dentro() { return undefined.y })()')",
+            "dentro (eval at fuera (test.js:1:28), <anonymous>:1:39)|eval (eval at fuera (test.js:1:28), <anonymous>:1:43)",
+        ),
+        (
+            "fuera('eval(\"null.z\")')",
+            "eval (eval at <anonymous> (eval at fuera (test.js:1:28)), <anonymous>:1:6)|eval (eval at fuera (test.js:1:28), <anonymous>:1:1)",
+        ),
+        ("fuera('(function () { return S() })()')", "S (test.js:2:23)|eval (eval at fuera (test.js:1:28), <anonymous>:1:23)"),
+        ("fuera('S()\\n//# sourceURL=mio.js')", "S (test.js:2:23)|eval (mio.js:1:1)"),
+        ("new Function('return new Error(1).stack')()", "eval (eval at <anonymous> (test.js:4:11), <anonymous>:3:8)|test.js:4:52"),
+        // Un error de sintaxis: solo los marcos de quien pidio compilar.
+        ("fuera('var 1x')", "fuera (test.js:1:28)|test.js:4:11"),
+        ("new Function('}')", "new Function (<anonymous>)|test.js:4:11"),
+    ];
+    let mal: Vec<_> = casos.iter().map(|(c, e)| (c, pila(c), e)).filter(|(_, r, e)| r != *e).collect();
+    assert!(mal.is_empty(), "{mal:#?}");
+}
+
+/// El sitio que se da al anfitrion para un error de `eval`: dentro del texto, con el fichero del
+/// script que lo pidio.
+#[test]
+fn sitio_de_un_error_de_codigo_dinamico() {
+    for (src, linea, columna) in [
+        ("JSON.parse('{')", 1, 6),
+        ("\n  new Function('}')", 2, 3),
+        ("eval('null.x')", 1, 6),
+        ("eval('\\n var 1x')", 2, 7),
+        ("eval(\"eval('\\\\n null.x')\")", 2, 7),
+    ] {
+        let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+        let e = rt.eval(src, "http://a/b.js").unwrap_err();
+        assert_eq!((e.source.as_str(), e.line), ("http://a/b.js", linea), "{src}: {e:?}");
+        assert!(e.column.abs_diff(columna) <= 1, "{src}: {e:?}");
+    }
+}

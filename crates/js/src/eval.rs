@@ -419,6 +419,17 @@ impl Runtime {
         let kind = if e.too_deep { ErrKind::Range } else { ErrKind::Syntax };
         let v = self.err(kind, &e.msg);
         if let Some(o) = v.as_obj() {
+            // En codigo dinamico, como V8, `stack` son los marcos de quien lo pidio (los que
+            // ya lleva el error); el sitio dentro del texto queda para `onerror` y la consola.
+            if let Some(origin) = &src.eval_origin {
+                if src.name == "<eval>" {
+                    if self.eval_error_sites.len() == 8 {
+                        self.eval_error_sites.remove(0);
+                    }
+                    self.eval_error_sites.push((v, src.url.clone().unwrap_or_else(|| origin.file.clone()), l, c));
+                }
+                return v;
+            }
             let s = format!("{}    at {}:{l}:{c}", self.stack_header(o), src.shown());
             let s = self.str(&s);
             self.def(o, atom::STACK, s, A_WC);
@@ -606,6 +617,9 @@ impl Runtime {
         let body = if matches!(goal, Goal::Function(_)) { &text[..text.len().saturating_sub(1)] } else { text };
         let mut source = Source { url: Source::new(name, body).url, ..Source::new(name, text) };
         source.origin = std::mem::take(&mut self.next_origin);
+        if matches!(goal, Goal::Eval(_) | Goal::Function(_)) {
+            source.eval_origin = self.eval_origin();
+        }
         source.pre = pre;
         if !matches!(goal, Goal::Script) {
             // El codigo dinamico importa en nombre de quien lo ejecuta.
@@ -623,6 +637,36 @@ impl Runtime {
         };
         let (id, code) = self.load_unit(unit, source, is_eval, None, None)?;
         Ok(self.make_closure(id, code, ups))
+    }
+
+    /// Quien esta pidiendo compilar codigo dinamico: el marco del script en curso. Nada si no lo
+    /// hay o es un guion del navegador, que la pagina no debe ver.
+    fn eval_origin(&mut self) -> Option<Box<EvalOrigin>> {
+        /// Un `eval` dentro de otro alarga el texto: mas alla se corta la cadena.
+        const MAX: usize = 1024;
+        let f = self.frames.last()?;
+        let (func, pc) = (f.func, f.pc);
+        let code = self.heap.func(func)?.code.clone();
+        let src = &code.consts.source;
+        if src.is_builtin() {
+            return None;
+        }
+        let root = src.eval_origin.is_some() && code.src.0 == 0;
+        let name = self.heap.str_flat(code.name).map(|s| s.to_string()).filter(|n| !n.is_empty() && !(root && src.name == "<eval>"));
+        let name = name.unwrap_or_else(|| "<anonymous>".into());
+        let (at, file): (String, Box<str>) = match &src.eval_origin {
+            Some(o) => match &src.url {
+                Some(url) => (url.to_string(), url.clone()),
+                None => (o.at.to_string(), o.file.clone()),
+            },
+            None => {
+                let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
+                let (l, c) = src.line_col(pos.max(code.src.0));
+                (format!("{}:{l}:{c}", src.shown()), src.shown().into())
+            }
+        };
+        let at = if at.len() > MAX { format!("eval at {name}") } else { format!("eval at {name} ({at})") };
+        Some(Box::new(EvalOrigin { at: at.into(), file }))
     }
 
     /// Compila codigo de `eval`; con `env` es un eval directo.
@@ -697,8 +741,9 @@ impl Runtime {
         let mut probe: Vec<u16> = format!("({prefix} anonymous(\n) {{\n").encode_utf16().collect();
         probe.extend_from_slice(&b);
         probe.extend("\n})".encode_utf16());
-        let src = Source::new("<function>", &probe);
         if let Err(e) = parse_only(&probe, &Goal::Script, self.limits.parse_depth) {
+            let mut src = Source::new("<function>", &probe);
+            src.eval_origin = self.eval_origin();
             return Err(self.syntax_err(&e, &src));
         }
         text.extend_from_slice(&b);
