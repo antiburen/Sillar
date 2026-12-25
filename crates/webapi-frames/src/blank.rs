@@ -46,8 +46,9 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-/// Documentos en blanco vivos por ventana.
-const MAX_BLANK: usize = 32;
+/// Documentos en blanco vivos en una pagina (su ventana y las de sus marcos): cada uno cuesta unos
+/// 2 MB. Pasado el tope, el marco se queda sin ventana.
+const MAX_BLANK: usize = 256;
 /// Profundidad maxima del arbol de marcos (la misma que aplica el navegador).
 const MAX_DEPTH: u8 = 12;
 
@@ -58,7 +59,7 @@ fn gone(cx: &Cx, n: NodeId) -> bool {
 }
 
 /// El elemento es un marco conectado que muestra su documento inicial, del mismo origen.
-fn shows_blank(cx: &Cx, n: NodeId) -> bool {
+pub(crate) fn shows_blank(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n).filter(|e| rsm_webapi_core::frames::hosts_frame(e)) else { return false };
     if !d.is_connected(n) || gone(cx, n) {
@@ -119,7 +120,7 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
         mark_forward(cx, n, &c);
         return Ok(Some(c));
     }
-    if kid_nodes(cx).len() >= MAX_BLANK || cx.page.borrow().frame.depth >= MAX_DEPTH || cx.realm.get().is_none() {
+    if rsm_webapi_core::blank::family(cx).len() > MAX_BLANK || cx.page.borrow().frame.depth >= MAX_DEPTH || cx.realm.get().is_none() {
         return Ok(None);
     }
     let (made, taken) = crate::identity::blank_realm(cx, rt, n);

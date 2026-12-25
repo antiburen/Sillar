@@ -1829,3 +1829,29 @@ fn a_frame_is_named_by_its_context() {
         "#,
     );
 }
+
+/// Una pagina tiene 256 ventanas en blanco como mucho: al marco que pasa de ahi le falta la suya,
+/// sin fingirla de otro origen, y al quitar uno vuelve a haber sitio.
+#[test]
+fn past_the_blank_window_cap_a_frame_has_no_window() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const add = () => document.body.appendChild(document.createElement('iframe'));
+        const all = Array.from({ length: 300 }, add);
+        for (let i = 0; i < 256; i++) eq(typeof all[i].contentWindow.Array, 'function', 'marco ' + i);
+        for (let i = 256; i < 300; i++) { eq(all[i].contentWindow, null, 'ventana ' + i); eq(all[i].contentDocument, null, 'documento ' + i); }
+        eq(length, 256);
+        eq(window[255], all[255].contentWindow);
+        // Los de dentro de un marco cuentan para la misma pagina.
+        const inner = all[0].contentDocument;
+        eq(inner.body.appendChild(inner.createElement('iframe')).contentWindow, null);
+        all[0].remove();
+        const last = add();
+        eq(typeof last.contentWindow.Array, 'function');
+        eq(window[255], undefined);
+        eq(add().contentWindow, null);
+        "#,
+    );
+}

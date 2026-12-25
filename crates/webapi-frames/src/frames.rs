@@ -549,6 +549,11 @@ pub fn content_window(cx: &Cx, rt: &mut Runtime, n: NodeId) -> HostResult {
     if let Some(c) = crate::blank::child(cx, rt, n)? {
         return Ok(rt.realm_global(c.realm).unwrap_or(Value::NULL));
     }
+    // Uno en blanco al que no se le pudo dar ventana (los topes) no tiene ninguna: la de otro origen
+    // daria un `SecurityError` que no es verdad.
+    if crate::blank::shows_blank(cx, n) {
+        return Ok(Value::NULL);
+    }
     seen_by_caller(cx, rt, WindowRef::Child(frame_key(n)))
 }
 

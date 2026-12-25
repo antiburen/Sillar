@@ -55,7 +55,8 @@ pub(crate) fn nth_frame(cx: &Cx, rt: &mut Runtime, i: u32) -> Res<Option<Value>>
         d.descendants(d.root()).filter(|n| d.element(*n).is_some_and(hosts_frame)).take(crate::limits::MAX_FRAMES).nth(i as usize)
     };
     match n {
-        Some(n) => (crate::areas::areas().content_window)(cx, rt, n).map(Some),
+        // Uno sin ventana no da propiedad.
+        Some(n) => (crate::areas::areas().content_window)(cx, rt, n).map(|w| (w != Value::NULL).then_some(w)),
         None => Ok(None),
     }
 }
