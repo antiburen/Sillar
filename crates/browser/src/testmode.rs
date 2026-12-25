@@ -36,7 +36,7 @@
 //! `silenciar <pestana>`, `medios <archivo>` (reloj, nivel de audio y procesos de medios),
 //! `consola <archivo>` (mensajes de consola de la pagina activa), `js <expresion>` (la evalua en el
 //! documento activo y escribe en su consola `[js] resultado` o la excepcion),
-//! `reposo_copia <ms>|no` (tras cuanto sin pintar suelta una ventana su copia de GPU; en este modo,
+//! `reposo_copia <ms>|no` (tras cuanto sin pintar mucho suelta una ventana su copia de GPU; en este modo,
 //! nunca mientras no se pida), `esperar_copia_suelta`,
 //! `portapapeles <texto>` y `portapapeles_ver <archivo>` (el portapapeles en memoria que usan las
 //! paginas en este modo; nunca el del sistema),

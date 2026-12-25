@@ -370,6 +370,46 @@ salir
     assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
 }
 
+/// Con el cursor parpadeando en un campo la ventana tambien suelta su copia: un pintado pequeno solo
+/// lo retrasa mientras llegan. Lo que se pinta despues, leyendo de la memoria compartida solo sus
+/// trozos, es lo mismo que pintandolo todo.
+#[test]
+fn a_blinking_caret_does_not_keep_the_window_copy() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let Some(_) = hardware() else {
+        omitida("sin GPU de hardware");
+        return;
+    };
+    // El cursor parpadea cada 500 ms, menos que el plazo. Con `tab` deja el campo antes de comparar:
+    // sin cursor, las dos capturas no dependen de cuando se hagan.
+    let script = "esperar_gpu
+esperar_carga
+esperar_pixeles gpu
+teclear hola
+esperar 1000
+esperar_pixeles gpu
+reposo_copia 1500
+esperar_copia_suelta
+gpu gpu.txt
+teclear adios
+tecla tab
+esperar 1000
+esperar_pixeles gpu
+capturar_tal_cual a-trozos.png
+capturar entera.png
+salir
+";
+    let page = "data:text/html,<body style='margin:0;background:%23246'><input autofocus style='font:30px sans-serif;width:500px'>";
+    let o = run_app_with("copia-con-cursor", script, None, None, false, |o| o.urls = vec![page.to_string()]);
+    assert_not_hung(&o);
+    let r = o.reports();
+    assert_eq!(r.len(), 1);
+    assert_eq!(window_pixels(&r[0]).1, 0, "{}", r[0]);
+    assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
+}
+
 /// Con el proceso de GPU confirmando tarde, lo que se pinta mientras tanto se sube al confirmar: lo
 /// presentado es lo mismo que pintandolo todo. Poco (el raton entra, sale y vuelve a un cuadro) y
 /// tanto que ya no se lleva la cuenta: quince cajas animadas, mas de 64 rectangulos, despues de un

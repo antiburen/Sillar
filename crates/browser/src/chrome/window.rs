@@ -7,6 +7,7 @@ use crate::app::tab::{Internal, Tab, View};
 use crate::ui::edit::TextEdit;
 use crate::ui::{contains, theme, theme::Theme};
 use rsm_gfx::Rect;
+use rsm_gfx::idle::Paints;
 use rsm_net::cookies::SiteRule;
 use rsm_protocol::{InputEvent, Modifiers, MouseButton as PB};
 use rsm_sys::window::{Cursor, HitArea, HitTestConfig, KeyEvent, MouseButton, Rect as SRect, SizeState, Window, WindowEvent, vk};
@@ -289,7 +290,8 @@ pub struct BrowserWindow {
     pub content_buttons: u8,
     pub cursor: Cursor,
     pub dark: bool,
-    pub last_paint: Option<Instant>,
+    /// Lo pintado de la ventana: cuando soltar la copia que sube a la GPU.
+    pub paints: Paints,
     pub minimized: bool,
     /// Recien restaurada: hasta que la pagina vuelva a pintar (con tope) se deja lo que habia.
     pub restoring: Option<Instant>,
@@ -367,7 +369,7 @@ impl BrowserWindow {
             content_buttons: 0,
             cursor: Cursor::Arrow,
             dark,
-            last_paint: None,
+            paints: Paints::new(Instant::now()),
             minimized: false,
             restoring: None,
             gpu: None,

@@ -16,6 +16,7 @@ pub mod codec;
 pub mod colrpaint;
 pub mod filter;
 pub mod geom;
+pub mod idle;
 pub mod list;
 pub mod paint;
 pub mod path;

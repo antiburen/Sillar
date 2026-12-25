@@ -75,7 +75,8 @@ fn float_over(raster: &rsm_gfx::Renderer, list: &DisplayList, from: usize, px: &
     }
 }
 
-/// Sin pintar este tiempo, una ventana presentada por GPU suelta su copia.
+/// Sin pintar mucho este tiempo (ver [`rsm_gfx::idle`]), una ventana presentada por GPU suelta su
+/// copia.
 pub(crate) const IDLE_COPY: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Tras un fallo del proceso de GPU con una ventana, lo que tarda en volver a intentarse.
@@ -283,7 +284,8 @@ impl BrowserWindow {
             }
         }
         self.release_covered_surface();
-        self.last_paint = Some(Instant::now());
+        let area = changed.iter().map(|r| r.width.max(0) as u64 * r.height.max(0) as u64).sum();
+        self.paints.painted(area, w, h, Instant::now());
     }
 
     /// Con la ventana entera ya presentada por la GPU, la superficie de GDI queda tapada y no
@@ -294,10 +296,10 @@ impl BrowserWindow {
         }
     }
 
-    /// Tras `after` sin pintar, suelta la copia que se sube a la GPU: la memoria compartida guarda
-    /// lo mismo y de ahi vuelve al pintar, sin repintarlo todo.
+    /// Tras `after` sin pintar mucho (ver [`rsm_gfx::idle`]), suelta la copia que se sube a la GPU: la
+    /// memoria compartida guarda lo mismo y de ahi vuelve al pintar, sin repintarlo todo.
     pub fn release_idle_copy(&mut self, after: std::time::Duration) {
-        if self.last_paint.is_some_and(|t| t.elapsed() >= after)
+        if Instant::now() >= self.paints.release_at(after)
             && let Some(g) = &mut self.gpu
         {
             g.release_idle_copy();
