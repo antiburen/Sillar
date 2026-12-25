@@ -388,3 +388,24 @@ fn con_codigo_de_la_pagina_debajo_las_microtareas_esperan() {
     js(&mut w, "log.length = 0; Promise.resolve().then(d.click.bind(d)); Promise.resolve().then(() => log.push('antes'));");
     assert_eq!(js(&mut w, "log.join(' ')"), "l1 l2 antes m1 m2");
 }
+
+#[test]
+fn las_microtareas_corren_entre_los_callbacks_de_un_fotograma_y_del_reposo() {
+    // Chrome, Firefox y Ladybird: r1, sus microtareas, r2. Lo que pidan ellas, al fotograma
+    // siguiente.
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        for (const i of [1, 2]) {
+            requestAnimationFrame(() => { log.push('r' + i); queueMicrotask(() => { log.push('rm' + i); requestAnimationFrame(() => log.push('otro')); }); });
+            requestIdleCallback(() => { log.push('i' + i); Promise.resolve().then(() => log.push('im' + i)); });
+        }
+        "#,
+    );
+    w.run_animation_frame(16.0);
+    assert_eq!(js(&mut w, "log.join(' ')"), "r1 rm1 r2 rm2");
+    w.run_idle_callbacks(40.0);
+    assert_eq!(js(&mut w, "log.join(' ')"), "r1 rm1 r2 rm2 i1 im1 i2 im2");
+}
