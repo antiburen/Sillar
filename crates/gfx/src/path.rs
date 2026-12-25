@@ -9,6 +9,8 @@ pub const MAX_FLAT_POINTS: usize = 1 << 22;
 pub const MAX_DASHES: usize = 64;
 /// Maximo de segmentos discontinuos generados.
 const MAX_DASH_SEGMENTS: usize = 1 << 18;
+/// Tramo mas largo de un patron discontinuo: mas que cualquier trazo que se vea.
+const MAX_DASH: f32 = 1e9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -332,7 +334,8 @@ impl Default for Stroke {
 
 /// Divide polilineas segun un patron discontinuo.
 pub fn dash(polys: &[(Vec<(f32, f32)>, bool)], pattern: &[f32], offset: f32) -> Vec<(Vec<(f32, f32)>, bool)> {
-    let pat: Vec<f32> = pattern.iter().take(MAX_DASHES).map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 }).collect();
+    // Acotados: con tramos cuya suma no cabe en `f32` el desfase salia infinito y no se acababa.
+    let pat: Vec<f32> = pattern.iter().take(MAX_DASHES).map(|v| if v.is_finite() { v.clamp(0.0, MAX_DASH) } else { 0.0 }).collect();
     let total: f32 = pat.iter().sum();
     if pat.is_empty() || total <= 0.01 {
         return polys.to_vec();

@@ -525,7 +525,7 @@ impl Recorder {
             let mut i = i.clone();
             match &mut i {
                 Item::Glyphs { font, .. } => *font = fonts.get(font.0 as usize).copied().unwrap_or_default(),
-                Item::Image { image, .. } => *image = images.get(image.0 as usize).copied().unwrap_or_default(),
+                Item::Image { image, .. } | Item::Pattern { image, .. } => *image = images.get(image.0 as usize).copied().unwrap_or_default(),
                 _ => {}
             }
             self.b.push(i);

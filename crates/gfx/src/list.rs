@@ -302,6 +302,15 @@ pub enum Item {
         src: Rect,
         quality: ImageQuality,
     },
+    /// `area` pintada con la imagen puesta en el origen, a un pixel por unidad, y repetida en los
+    /// ejes que se pidan.
+    Pattern {
+        image: ImageId,
+        area: Rect,
+        repeat_x: bool,
+        repeat_y: bool,
+        quality: ImageQuality,
+    },
     Glyphs {
         font: FontId,
         size: f32,
@@ -352,6 +361,7 @@ impl Item {
                 path.bounds().inflate(e, e)
             }
             Item::Image { dest, .. } => *dest,
+            Item::Pattern { area, .. } => *area,
             Item::Backdrop { rect, .. } => *rect,
             Item::Glyphs { size, glyphs, .. } => {
                 let of = |g: &GlyphInstance| Rect::new(g.x, g.y, 0.0, 0.0).inflate(*size * 2.0, *size * 2.0);
@@ -500,6 +510,11 @@ impl Builder {
     pub fn draw_image_part(&mut self, img: &Arc<Image>, src: Rect, dest: Rect, quality: ImageQuality) -> &mut Self {
         let id = self.image(img);
         self.push(Item::Image { image: id, dest, src, quality })
+    }
+    /// Ver [`Item::Pattern`].
+    pub fn pattern(&mut self, img: &Arc<Image>, area: Rect, repeat: (bool, bool), quality: ImageQuality) -> &mut Self {
+        let id = self.image(img);
+        self.push(Item::Pattern { image: id, area, repeat_x: repeat.0, repeat_y: repeat.1, quality })
     }
     pub fn glyphs(&mut self, font: &Font, size: f32, color: Color, glyphs: Vec<GlyphInstance>) -> &mut Self {
         let f = self.font(font);

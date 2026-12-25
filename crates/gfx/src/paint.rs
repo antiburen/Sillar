@@ -33,6 +33,8 @@ pub struct PImage {
     /// Rectangulo fuente en pixeles de imagen (se recorta el muestreo).
     pub src: (f32, f32, f32, f32),
     pub opacity: u32,
+    /// Un patron: que ejes se repiten, en x y en y.
+    pub wrap: Option<(bool, bool)>,
 }
 
 #[inline]
@@ -386,6 +388,9 @@ rsm_arch::simd_fn! {
 
 impl PImage {
     pub fn shade(&self, x: i32, y: i32, out: &mut [u32]) {
+        if let Some(wrap) = self.wrap {
+            return self.shade_pattern(wrap, x, y, out);
+        }
         let img = &*self.image;
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
         let (mut u, mut v) = self.inv.apply_xy(px, py);
@@ -465,6 +470,158 @@ impl PImage {
     }
 }
 
+impl PImage {
+    /// Muestrea un patron: en los ejes que se repiten los vecinos salen del otro lado de la
+    /// imagen (sin costuras entre copias); en los demas, del borde.
+    fn shade_pattern(&self, repeat: (bool, bool), x: i32, y: i32, out: &mut [u32]) {
+        let img = &*self.image;
+        if img.width == 0 || img.height == 0 {
+            return out.fill(0);
+        }
+        let nearest = self.quality == ImageQuality::Pixelated;
+        let half = if nearest { 0.0 } else { 0.5 };
+        let (u, v) = self.inv.apply_xy(x as f32 + 0.5, y as f32 + 0.5);
+        let across = Axis::new(u - half, self.inv.a, img.width, repeat.0);
+        let down = Axis::new(v - half, self.inv.b, img.height, repeat.1);
+        let row = PatternRow { data: &img.data, wide: img.width as usize * 4, across, down, op: self.opacity };
+        if nearest {
+            return row.nearest(out);
+        }
+        #[cfg(target_arch = "x86_64")]
+        if let Some(cpu) = rsm_arch::simd::Ssse3::detect() {
+            return pattern_simd(cpu, row, out);
+        }
+        row.bilinear(out);
+    }
+}
+
+/// Una coordenada de un patron a lo largo de una fila, en 16.16. En los ejes que se repiten se
+/// queda siempre dentro de la imagen: no hay divisiones por pixel.
+#[derive(Clone, Copy)]
+struct Axis {
+    at: i64,
+    step: i64,
+    last: i64,
+    /// El tamano del eje si se repite, o 0.
+    period: i64,
+}
+
+impl Axis {
+    /// `len` no es 0.
+    fn new(at: f32, step: f32, len: u32, repeat: bool) -> Self {
+        let period = if repeat { i64::from(len) << 16 } else { 0 };
+        let wrap = |x: i64| if period > 0 { x.rem_euclid(period) } else { x };
+        let at = wrap((f64::from(at) * 65536.0).floor() as i64);
+        let step = wrap((f64::from(step) * 65536.0).round() as i64);
+        Self { at, step, last: i64::from(len) - 1, period }
+    }
+
+    /// Los dos pixeles vecinos y el peso del segundo, y avanza.
+    #[inline(always)]
+    fn next(&mut self) -> (usize, usize, u32) {
+        let (i, t) = (self.at >> 16, ((self.at >> 8) & 255) as u32);
+        let (first, second) =
+            if self.period > 0 { (i, if i >= self.last { 0 } else { i + 1 }) } else { (i.clamp(0, self.last), i.saturating_add(1).clamp(0, self.last)) };
+        self.at = self.at.saturating_add(self.step);
+        if self.period > 0 && self.at >= self.period {
+            self.at -= self.period;
+        }
+        (first as usize, second as usize, t)
+    }
+}
+
+/// Una fila de un patron.
+struct PatternRow<'a> {
+    data: &'a [u8],
+    /// Bytes de una fila de la imagen.
+    wide: usize,
+    across: Axis,
+    down: Axis,
+    op: u32,
+}
+
+#[inline(always)]
+fn texel(row: &[u8], x: usize) -> u32 {
+    row.get(x * 4..).and_then(|r| r.first_chunk::<4>()).map_or(0, |p| u32::from_le_bytes(*p))
+}
+
+/// Los dos vecinos de una fila: seguidos salvo al dar la vuelta o en el borde.
+#[inline(always)]
+fn texels(row: &[u8], x0: usize, x1: usize) -> u64 {
+    if x1 == x0 + 1
+        && let Some(p) = row.get(x0 * 4..).and_then(|r| r.first_chunk::<8>())
+    {
+        return u64::from_le_bytes(*p);
+    }
+    u64::from(texel(row, x0)) | u64::from(texel(row, x1)) << 32
+}
+
+impl<'a> PatternRow<'a> {
+    #[inline(always)]
+    fn line(data: &'a [u8], wide: usize, y: usize) -> &'a [u8] {
+        data.get(y * wide..).and_then(|d| d.get(..wide)).unwrap_or(&[])
+    }
+
+    fn nearest(mut self, out: &mut [u32]) {
+        for o in out.iter_mut() {
+            let ((x, ..), (y, ..)) = (self.across.next(), self.down.next());
+            let px = texel(Self::line(self.data, self.wide, y), x);
+            *o = if self.op < 255 { scale_px(px, self.op) } else { px };
+        }
+    }
+
+    fn bilinear(mut self, out: &mut [u32]) {
+        // Dos canales por palabra: cada producto cabe en 16 bits.
+        let mix = |p: u64, t: u32| {
+            let (a, b) = (p as u32, (p >> 32) as u32);
+            let even = (a & 0x00FF_00FF) * (256 - t) + (b & 0x00FF_00FF) * t;
+            let odd = ((a >> 8) & 0x00FF_00FF) * (256 - t) + ((b >> 8) & 0x00FF_00FF) * t;
+            (even, odd)
+        };
+        for o in out.iter_mut() {
+            let ((x0, x1, ax), (y0, y1, ay)) = (self.across.next(), self.down.next());
+            let (te, to) = mix(texels(Self::line(self.data, self.wide, y0), x0, x1), ax);
+            let (be, bo) = mix(texels(Self::line(self.data, self.wide, y1), x0, x1), ax);
+            let join = |a: u32, b: u32, shift: u32| (((a >> shift) & 0xFFFF) * (256 - ay) + ((b >> shift) & 0xFFFF) * ay + (1 << 15)) >> 16;
+            let px = join(te, be, 0) | (join(to, bo, 0) << 8) | (join(te, be, 16) << 16) | (join(to, bo, 16) << 24);
+            *o = if self.op < 255 { scale_px(px, self.op) } else { px };
+        }
+    }
+}
+
+// La cuenta de `upright_simd`, con las filas y el peso vertical de cada pixel.
+#[cfg(target_arch = "x86_64")]
+rsm_arch::simd_fn! {
+    fn pattern_simd(Ssse3; row: PatternRow<'_>, out: &mut [u32]) {
+        let PatternRow { data, wide, mut across, mut down, op } = row;
+        let spread = _mm_set_epi8(-1, 7, -1, 3, -1, 6, -1, 2, -1, 5, -1, 1, -1, 4, -1, 0);
+        let bias = _mm_set1_epi16(i16::MIN);
+        let back = _mm_set1_epi32(32768 * 256 + 32768);
+        // Sin giro toda la fila sale de las mismas dos filas de la imagen y con el mismo peso.
+        let level = down.step == 0;
+        let rows = |(y0, y1, ay): (usize, usize, u32)| {
+            let (above, below) = (_mm_set1_epi16((256 - ay) as i16), _mm_set1_epi16(ay as i16));
+            (PatternRow::line(data, wide, y0), PatternRow::line(data, wide, y1), above, below)
+        };
+        let mut held = rows(down.next());
+        for (i, o) in out.iter_mut().enumerate() {
+            if !level && i > 0 {
+                held = rows(down.next());
+            }
+            let (first, second, above, below) = held;
+            let (x0, x1, ax) = across.next();
+            let t = _mm_shuffle_epi8(_mm_cvtsi64_si128(texels(first, x0, x1) as i64), spread);
+            let b = _mm_shuffle_epi8(_mm_cvtsi64_si128(texels(second, x0, x1) as i64), spread);
+            let v = _mm_add_epi16(_mm_mullo_epi16(t, above), _mm_mullo_epi16(b, below));
+            let weights = _mm_set1_epi32(((ax << 16) | (256 - ax)) as i32);
+            let sum = _mm_add_epi32(_mm_madd_epi16(_mm_xor_si128(v, bias), weights), back);
+            let words = _mm_packs_epi32(_mm_srli_epi32::<16>(sum), _mm_setzero_si128());
+            let px = _mm_cvtsi128_si32(_mm_packus_epi16(words, words)) as u32;
+            *o = if op < 255 { scale_px(px, op) } else { px };
+        }
+    }
+}
+
 /// Multiplica un pixel premultiplicado por `s`/255.
 #[inline]
 pub fn scale_px(p: u32, s: u32) -> u32 {
@@ -506,11 +663,56 @@ mod tests {
                 quality: ImageQuality::Low,
                 src: (1.0, 1.0, 3.0, 3.0),
                 opacity: 255,
+                wrap: None,
             };
             for y in 0..16 {
                 let mut out = [0u32; 16];
                 part.shade(0, y, &mut out);
                 assert!(out.iter().all(|p| *p == 0xFF00_FF00), "fila {y}: {out:x?}");
+            }
+        }
+    }
+
+    /// El patron mezcla los vecinos del otro lado de la imagen, con giro o sin el, y las dos
+    /// cuentas (con SIMD o sin el) dan lo mismo que la de referencia.
+    #[test]
+    fn pattern_samples_wrap_around() {
+        let data: Vec<u8> = (0..5 * 3 * 4u32).map(|i| if i % 4 == 3 { 255 } else { (i * 37 % 251) as u8 }).collect();
+        let image = Image::new(5, 3, data.clone()).unwrap();
+        for (a, b, e, f) in [(1.0f32, 0.0f32, 0.5f32, 0.25f32), (0.875, 0.5, -20.0, 7.0), (-0.375, -1.25, 1e3, -1e3), (7.5, 0.0, 0.0, 0.0)] {
+            for repeat in [(true, true), (true, false), (false, false)] {
+                let paint = PImage {
+                    image: image.clone(),
+                    inv: Transform { a, b, c: -b, d: a, e, f },
+                    quality: ImageQuality::Low,
+                    src: (0.0, 0.0, 5.0, 3.0),
+                    opacity: 255,
+                    wrap: Some(repeat),
+                };
+                let mut out = [0u32; 64];
+                paint.shade(-9, 4, &mut out);
+                let (u0, v0) = paint.inv.apply_xy(-8.5, 4.5);
+                // La referencia, en coma flotante y con su propia vuelta.
+                let near = |u: f32, len: i32, repeat: bool| {
+                    let (i, t) = ((u - 0.5).floor(), u - 0.5 - (u - 0.5).floor());
+                    let wrap = |i: i32| if repeat { i.rem_euclid(len) as usize } else { i.clamp(0, len - 1) as usize };
+                    (wrap(i as i32), wrap(i as i32 + 1), t)
+                };
+                let mut scalar = [0u32; 64];
+                PatternRow { data: &data, wide: 20, across: Axis::new(u0 - 0.5, a, 5, repeat.0), down: Axis::new(v0 - 0.5, b, 3, repeat.1), op: 255 }
+                    .bilinear(&mut scalar);
+                assert_eq!(out, scalar);
+                for (i, got) in out.iter().enumerate() {
+                    let (x0, x1, ax) = near(u0 + a * i as f32, 5, repeat.0);
+                    let (y0, y1, ay) = near(v0 + b * i as f32, 3, repeat.1);
+                    let at = |x: usize, y: usize, k: usize| f32::from(data[(y * 5 + x) * 4 + k]);
+                    let mix = |p: f32, q: f32, t: f32| p + (q - p) * t;
+                    for k in 0..4 {
+                        let want = mix(mix(at(x0, y0, k), at(x1, y0, k), ax), mix(at(x0, y1, k), at(x1, y1, k), ax), ay);
+                        let got = ((got >> (8 * k)) & 255) as f32;
+                        assert!((got - want).abs() <= 2.0, "{a} {b} {repeat:?} pixel {i} canal {k}: {got} y {want}");
+                    }
+                }
             }
         }
     }
@@ -529,6 +731,7 @@ mod tests {
                     quality: ImageQuality::Low,
                     src: (0.0, 0.0, w as f32, h as f32),
                     opacity,
+                    wrap: None,
                 };
                 // Una inclinacion inapreciable obliga a usar la via general.
                 let (fast, slow) = (make(0.0), make(1e-12));

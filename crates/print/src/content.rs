@@ -401,7 +401,7 @@ impl<W: Write> Document<W> {
                         self.raster(sheet, i, i, state, out)?;
                     }
                 }
-                Item::FillPath { .. } | Item::StrokePath { .. } | Item::BoxShadow { .. } => {
+                Item::FillPath { .. } | Item::StrokePath { .. } | Item::BoxShadow { .. } | Item::Pattern { .. } => {
                     self.raster(sheet, i, i, state, out)?;
                 }
                 Item::Border { rect, radii, sides } => {

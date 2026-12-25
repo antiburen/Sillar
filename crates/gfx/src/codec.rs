@@ -202,6 +202,13 @@ impl W {
                     w.rect(src);
                     w.u8(*quality as u8);
                 }
+                Item::Pattern { image, area, repeat_x, repeat_y, quality } => {
+                    w.u8(18);
+                    w.u32(image.0);
+                    w.rect(area);
+                    w.u8(u8::from(*repeat_x) | u8::from(*repeat_y) << 1);
+                    w.u8(*quality as u8);
+                }
                 Item::Glyphs { font, size, color, bold, italic, glyphs } => {
                     w.u8(6);
                     w.u32(font.0);
@@ -886,6 +893,24 @@ fn decode_at(data: &[u8], fonts: &dyn Fn(u64) -> Option<Font>, depth: u8) -> Res
                     _ => return Err(DecodeError::BadValue),
                 };
                 Item::Image { image: ImageId(id), dest, src, quality }
+            }
+            18 => {
+                let id = r.u32()?;
+                if id as usize >= list.images.len() {
+                    return Err(DecodeError::BadIndex);
+                }
+                let area = r.rect()?;
+                let repeat = r.u8()?;
+                let quality = match r.u8()? {
+                    0 => ImageQuality::Pixelated,
+                    1 => ImageQuality::Low,
+                    2 => ImageQuality::High,
+                    _ => return Err(DecodeError::BadValue),
+                };
+                if repeat > 3 {
+                    return Err(DecodeError::BadValue);
+                }
+                Item::Pattern { image: ImageId(id), area, repeat_x: repeat & 1 != 0, repeat_y: repeat & 2 != 0, quality }
             }
             6 => {
                 let font = r.u32()?;

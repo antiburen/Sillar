@@ -442,6 +442,7 @@ fn rich_list() -> DisplayList {
     b.box_shadow(Rect::new(10.0, 10.0, 20.0, 20.0), Radii::uniform(3.0), Point::new(2.0, 2.0), 4.0, 1.0, Color::rgba(0, 0, 0, 100), false);
     let img = Image::from_rgba(2, 1, &[255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
     b.draw_image(&img, Rect::new(0.0, 0.0, 20.0, 20.0), ImageQuality::High);
+    b.pattern(&img, Rect::new(2.0, 24.0, 40.0, 8.0), (true, false), ImageQuality::Low);
     b.pop_transform();
     b.pop_clip();
     b.pop_layer();
@@ -507,6 +508,22 @@ fn decode_rejects_bad_input() {
     let mut b = Builder::new();
     b.push(Item::Image { image: ImageId(3), dest: Rect::new(0.0, 0.0, 1.0, 1.0), src: Rect::new(0.0, 0.0, 1.0, 1.0), quality: ImageQuality::High });
     assert_eq!(codec::decode(&codec::encode(&b.finish()), &|_| None).err(), Some(codec::DecodeError::BadIndex));
+    // Un patron: indice fuera de rango, ejes repetidos o calidad que no existen.
+    let pattern = |id| Item::Pattern { image: ImageId(id), area: Rect::new(0.0, 0.0, 8.0, 8.0), repeat_x: true, repeat_y: true, quality: ImageQuality::Low };
+    let mut b = Builder::new();
+    b.push(pattern(3));
+    assert_eq!(codec::decode(&codec::encode(&b.finish()), &|_| None).err(), Some(codec::DecodeError::BadIndex));
+    let mut b = Builder::new();
+    b.image(&Image::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap());
+    b.push(pattern(0));
+    let good = codec::encode(&b.finish());
+    assert!(codec::decode(&good, &|_| None).is_ok());
+    for (from_the_end, value) in [(2, 4), (1, 9)] {
+        let mut bad = good.clone();
+        let at = bad.len() - from_the_end;
+        bad[at] = value;
+        assert_eq!(codec::decode(&bad, &|_| None).err(), Some(codec::DecodeError::BadValue));
+    }
     // Pila desequilibrada.
     let mut b = Builder::new();
     b.push(Item::PopLayer);
@@ -563,6 +580,22 @@ fn fuzz_display_lists() {
     b.push_layer(f32::NAN, BlendMode::Hue, vec![Filter::Blur(1e9), Filter::DropShadow { offset: Point::new(1e9, -1e9), blur: 1e9, color: Color::BLACK }]);
     b.stroke_path(Path::rect(Rect::new(0.0, 0.0, 5.0, 5.0)), Stroke { width: 1e6, dashes: vec![0.0, 0.0], ..Default::default() }, Color::BLACK);
     b.pop_layer();
+    // Patrones: areas y transformaciones que no caben, tambien tras pasar por el codec.
+    let tile = Image::from_rgba(2, 2, &[255; 16]).unwrap();
+    for scale in [1.0, 1e-38, 1e38, f32::INFINITY, f32::NAN] {
+        for area in [
+            Rect::new(0.0, 0.0, 8.0, 8.0),
+            Rect::new(-1e38, -1e38, 2e38, 2e38),
+            Rect::new(f32::NEG_INFINITY, 0.0, f32::INFINITY, 8.0),
+            Rect::new(0.0, f32::NAN, 8.0, 8.0),
+            Rect::new(1e38, 1e38, 1e38, 1e38),
+        ] {
+            b.push_transform(Transform::new(scale, 0.1, -0.1, scale, 3.0, 3.0));
+            b.pattern(&tile, area, (true, true), ImageQuality::Low);
+            b.pattern(&tile, area, (false, false), ImageQuality::Pixelated);
+            b.pop_transform();
+        }
+    }
     let mut px = vec![0u8; 32 * 32 * 4];
     r.render(&b.finish(), &mut px, 32, 32, 128, &[]);
 }

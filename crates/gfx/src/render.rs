@@ -395,8 +395,26 @@ impl Renderer {
                         quality: *quality,
                         src: (src.x.max(0.0), src.y.max(0.0), src.right().min(iw), src.bottom().min(ih)),
                         opacity: 255,
+                        wrap: None,
                     };
                     let g = rect_geo(*dest, &t);
+                    ops.push(Op::Fill { bbox: geo_bbox(&g), geo: g, paint: PPaint::Image(Arc::new(pi)) });
+                }
+                Item::Pattern { image, area, repeat_x, repeat_y, quality } => {
+                    let Some(img) = list.images.get(image.0 as usize) else { continue };
+                    if !area.is_finite() || area.is_empty() {
+                        continue;
+                    }
+                    let Some(inv) = t.invert() else { continue };
+                    let pi = PImage {
+                        image: img.clone(),
+                        inv,
+                        quality: *quality,
+                        src: (0.0, 0.0, img.width as f32, img.height as f32),
+                        opacity: 255,
+                        wrap: Some((*repeat_x, *repeat_y)),
+                    };
+                    let g = rect_geo(*area, &t);
                     ops.push(Op::Fill { bbox: geo_bbox(&g), geo: g, paint: PPaint::Image(Arc::new(pi)) });
                 }
                 Item::Glyphs { font, size, color, bold, italic, glyphs } => {

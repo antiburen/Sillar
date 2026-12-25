@@ -169,6 +169,16 @@ fn shapes_images_and_layers_look_the_same() {
 }
 
 #[test]
+fn a_pattern_comes_out_as_an_image() {
+    let mut b = white();
+    b.push_transform(Transform::new(0.9, 0.3, -0.3, 0.9, 40.0, 30.0));
+    b.pattern(&checker(16), Rect::new(0.0, 0.0, 90.0, 70.0), (true, true), ImageQuality::Low);
+    b.pop_transform();
+    let (_, report) = looks_within(b.finish(), "patron", (W * H) as usize / 100, 4.0);
+    assert_eq!(report.rasterized, 1);
+}
+
+#[test]
 fn what_pdf_cannot_say_comes_out_as_an_image() {
     let mut b = white();
     let stops = vec![(0.0, RED), (1.0, BLUE)];

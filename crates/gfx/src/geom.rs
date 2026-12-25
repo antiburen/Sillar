@@ -84,13 +84,13 @@ impl IRect {
         IRect { x, y, w, h }
     }
     pub fn from_ltrb(l: i32, t: i32, r: i32, b: i32) -> IRect {
-        IRect { x: l, y: t, w: (r - l).max(0), h: (b - t).max(0) }
+        IRect { x: l, y: t, w: r.saturating_sub(l).max(0), h: b.saturating_sub(t).max(0) }
     }
     pub fn right(&self) -> i32 {
-        self.x + self.w
+        self.x.saturating_add(self.w)
     }
     pub fn bottom(&self) -> i32 {
-        self.y + self.h
+        self.y.saturating_add(self.h)
     }
     pub fn is_empty(&self) -> bool {
         self.w <= 0 || self.h <= 0
@@ -111,7 +111,7 @@ impl IRect {
         IRect { x: self.x.saturating_add(dx), y: self.y.saturating_add(dy), ..*self }
     }
     pub fn inflate(&self, d: i32) -> IRect {
-        IRect::from_ltrb(self.x - d, self.y - d, self.right() + d, self.bottom() + d)
+        IRect::from_ltrb(self.x.saturating_sub(d), self.y.saturating_sub(d), self.right().saturating_add(d), self.bottom().saturating_add(d))
     }
     pub fn intersects(&self, o: &IRect) -> bool {
         !self.intersect(o).is_empty()

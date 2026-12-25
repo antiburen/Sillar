@@ -747,9 +747,22 @@ fn pattern_tiles(b: &mut Builder, p: &w::PatternSpec, t: &Transform, area: Rect)
     // Caja del area en el espacio del patron.
     let r = inv.map_rect(&area);
     let (iw, ih) = (img.width as f32, img.height as f32);
+    // Copiada pixel a pixel (sin giro ni escala, en pixeles enteros) la union de las baldosas no
+    // se nota, y como imagenes es lo mas rapido. Si no, una sola pintura que repite la imagen:
+    // baldosa a baldosa quedaban costuras.
+    let m = t.pre(&pt);
+    if !(m.b == 0.0 && m.c == 0.0 && m.a.abs() == 1.0 && m.d.abs() == 1.0 && m.e.fract() == 0.0 && m.f.fract() == 0.0) {
+        let (x, w) = if p.repeat_x { (r.x, r.w) } else { (0.0, iw) };
+        let (y, h) = if p.repeat_y { (r.y, r.h) } else { (0.0, ih) };
+        b.push_transform(pt);
+        b.pattern(&img, Rect::new(x, y, w, h), (p.repeat_x, p.repeat_y), ImageQuality::Low);
+        b.pop_transform();
+        return;
+    }
     let (x0, x1) = if p.repeat_x { ((r.x / iw).floor() as i64, ((r.x + r.w) / iw).ceil() as i64) } else { (0, 1) };
     let (y0, y1) = if p.repeat_y { ((r.y / ih).floor() as i64, ((r.y + r.h) / ih).ceil() as i64) } else { (0, 1) };
-    let count = (x1 - x0).max(0) as u64 * (y1 - y0).max(0) as u64;
+    // Con un area enorme los indices se saturan y la resta no cabria.
+    let count = (x1.saturating_sub(x0).max(0) as u64).saturating_mul(y1.saturating_sub(y0).max(0) as u64);
     if count == 0 || count > MAX_TILES as u64 {
         return;
     }

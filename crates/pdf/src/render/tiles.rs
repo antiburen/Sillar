@@ -151,6 +151,11 @@ impl Painter<'_> {
                             let id = *ids.entry(image.0).or_insert_with(|| self.b.image(img));
                             Item::Image { image: id, dest: *dest, src: *src, quality: *quality }
                         }
+                        Item::Pattern { image, area, repeat_x, repeat_y, quality } => {
+                            let Some(img) = cell.images.get(image.0 as usize) else { continue };
+                            let id = *ids.entry(image.0).or_insert_with(|| self.b.image(img));
+                            Item::Pattern { image: id, area: *area, repeat_x: *repeat_x, repeat_y: *repeat_y, quality: *quality }
+                        }
                         Item::Glyphs { .. } => continue,
                         other => other.clone(),
                     };

@@ -837,3 +837,58 @@ fn a_point_in_a_path_of_infinite_curves_is_answered_at_once() {
     assert!(got == "false,false" || got == "false,true", "{got}");
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Un patron girado o escalado no deja costuras entre sus copias.
+#[test]
+fn a_rotated_pattern_has_no_seams() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d');</script>");
+    let got = t.js("const tile = document.createElement('canvas'); tile.width = tile.height = 8;
+        const g = tile.getContext('2d'); g.fillStyle = '#f00'; g.fillRect(0, 0, 8, 8);
+        const holes = () => { const d = x.getImageData(0, 0, 100, 100).data; let n = 0;
+            for (let i = 0; i < d.length; i += 4) n += d[i] < 250 || d[i + 3] < 250; return n; };
+        const out = [];
+        for (const repeat of ['repeat', 'repeat-x', 'no-repeat']) {
+            const pattern = x.createPattern(tile, repeat);
+            pattern.setTransform(new DOMMatrix().rotate(30).scale(1.5));
+            x.clearRect(0, 0, 100, 100); x.fillStyle = pattern; x.fillRect(0, 0, 100, 100);
+            out.push(holes());
+        }
+        x.clearRect(0, 0, 100, 100); x.save(); x.translate(50.5, 50); x.rotate(Math.PI / 5);
+        x.fillStyle = x.createPattern(tile, 'repeat'); x.fillRect(-100, -100, 200, 200); x.restore();
+        out.push(holes());
+        out.join()");
+    let got: Vec<u32> = got.split(',').map(|n| n.parse().unwrap()).collect();
+    assert_eq!((got[0], got[3]), (0, 0), "{got:?}");
+    // Con un solo eje o ninguno queda hueco fuera de las copias, y algo pintado dentro.
+    assert!(got[1] > got[0] && got[2] > got[1] && got[2] < 10_000, "{got:?}");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+/// Numeros enormes en guiones, escalas y patrones: se contesta y no se cuelga.
+#[test]
+fn huge_dashes_scales_and_patterns_end_at_once() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d');</script>");
+    let started = Instant::now();
+    t.js("const line = () => { x.beginPath(); x.moveTo(5, 50); x.lineTo(95, 50); x.stroke(); x.isPointInStroke(10, 50); };
+        x.lineWidth = 3; x.lineCap = 'round'; x.lineJoin = 'round';
+        for (const dash of [[3e38, 3e38], [3e38], [1e-30, 3e38], [0, 3e38], [1e39, 1]]) {
+            x.setLineDash(dash);
+            for (const offset of [-1, 0, 1, -3e38, 3e38, 1e39]) { x.lineDashOffset = offset; line(); }
+        }
+        x.setLineDash([]);
+        for (const s of [1e38, 1e-38, 1e3, NaN]) {
+            x.save(); x.scale(s, s); line(); x.beginPath(); x.arc(0, 0, 30, 0, 7); x.isPointInStroke(10, 10); x.fill(); x.restore();
+        }
+        const curves = new Path2D(); curves.moveTo(0, 0);
+        for (let i = 0; i < 200; i++) curves.bezierCurveTo(1e38, -1e38, -1e38, 1e38, i, 0);
+        x.isPointInStroke(curves, 10, 10);
+        const tile = document.createElement('canvas'); tile.width = tile.height = 4;
+        tile.getContext('2d').fillRect(0, 0, 4, 4);
+        for (const m of [[1e38, 0, 0, 1e38, 0, 0], [1e-38, 0, 0, 1e-38, 0, 0], [1, 0, 0, 1, 1e38, -1e38], [1, 1, 1, 1, 0, 0], [1e3, 1, 0, 1e-3, 5, 5]]) {
+            const pattern = x.createPattern(tile, 'repeat');
+            pattern.setTransform({ a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] });
+            x.fillStyle = pattern; x.fillRect(0, 0, 100, 100); x.fillRect(-3e38, -3e38, 6e38, 6e38);
+        }");
+    assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
