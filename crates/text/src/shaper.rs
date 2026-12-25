@@ -55,6 +55,9 @@ pub struct VMetrics {
     pub ascent: f32,
     pub descent: f32,
     pub line_gap: f32,
+    /// La parte del cuadratin que queda sobre la linea base (`textBaseline = "top"` de un lienzo):
+    /// el tamano repartido segun las metricas tipograficas, en pasos de 1/64 como Chrome.
+    pub em_ascent: f32,
     pub x_height: f32,
     pub cap_height: f32,
     pub underline_position: f32,
@@ -67,10 +70,13 @@ impl VMetrics {
     pub fn from_font(font: &Font, size: f32) -> VMetrics {
         let m = font.metrics();
         let s = size / m.units_per_em as f32;
+        let (above, below) = if m.typo_ascent + m.typo_descent > 0.0 { (m.typo_ascent, m.typo_descent) } else { (m.ascent, m.descent) };
+        let em_ascent = if above + below > 0.0 { (size * above / (above + below) * 64.0).round() / 64.0 } else { size * 0.8 };
         VMetrics {
             ascent: m.ascent * s,
             descent: m.descent * s,
             line_gap: m.line_gap * s,
+            em_ascent,
             x_height: m.x_height * s,
             cap_height: m.cap_height * s,
             underline_position: -m.underline_position * s,
@@ -256,7 +262,7 @@ impl TextShaper {
     pub fn metrics(&self, style: &TextStyle) -> VMetrics {
         match self.primary_face(style).and_then(|f| self.instance(f, style)) {
             Some((f, _)) => VMetrics::from_font(&f, style.size),
-            None => VMetrics { ascent: style.size * 0.8, descent: style.size * 0.2, ..Default::default() },
+            None => VMetrics { ascent: style.size * 0.8, descent: style.size * 0.2, em_ascent: style.size * 0.8, ..Default::default() },
         }
     }
 

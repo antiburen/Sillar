@@ -148,6 +148,10 @@ pub struct FontMetrics {
     /// Positivo hacia abajo.
     pub descent: f32,
     pub line_gap: f32,
+    /// `sTypoAscender` y `sTypoDescender` de OS/2 (este, positivo hacia abajo), que reparten el
+    /// cuadratin aunque el alto de linea salga de otras. Cero sin OS/2.
+    pub typo_ascent: f32,
+    pub typo_descent: f32,
     pub x_height: f32,
     pub cap_height: f32,
     pub underline_position: f32,
@@ -318,6 +322,7 @@ impl Font {
             let win_asc = u16_at(o, 74).unwrap_or(0) as f32;
             let win_desc = u16_at(o, 76).unwrap_or(0) as f32;
             let fs_sel = u16_at(o, 62).unwrap_or(0);
+            (m.typo_ascent, m.typo_descent) = (typo_asc, -typo_desc);
             if fs_sel & (1 << 7) != 0 && typo_asc - typo_desc > 0.0 {
                 m.ascent = typo_asc;
                 m.descent = -typo_desc;

@@ -327,8 +327,10 @@ fn text_style(f: &w::FontSpec) -> TextStyle {
 struct Laid {
     runs: Vec<(rsm_text::ShapedRun, f32)>,
     width: f32,
+    /// El alto y el bajo de la fuente, en pixeles enteros como los da Chrome.
     ascent: f32,
     descent: f32,
+    em_ascent: f32,
 }
 
 fn lay_out(shaper: &TextShaper, text: &str, font: &w::FontSpec, rtl: bool) -> Laid {
@@ -346,28 +348,20 @@ fn lay_out(shaper: &TextShaper, text: &str, font: &w::FontSpec, rtl: bool) -> La
         x += wd;
     }
     let m = shaper.metrics(&style);
-    Laid { runs: out, width: x, ascent: m.ascent, descent: m.descent }
+    Laid { runs: out, width: x, ascent: m.ascent.round(), descent: m.descent.round(), em_ascent: m.em_ascent }
 }
 
 /// Desplazamiento vertical de la linea base alfabetica respecto a la pedida.
-fn baseline_shift(b: w::TextBaseline, ascent: f32, descent: f32, size: f32) -> f32 {
-    let (em_a, em_d) = em(ascent, descent, size);
+fn baseline_shift(b: w::TextBaseline, laid: &Laid, size: f32) -> f32 {
+    let (em_a, em_d) = (laid.em_ascent, size - laid.em_ascent);
     match b {
         w::TextBaseline::Top => em_a,
-        w::TextBaseline::Hanging => ascent * 0.8,
+        w::TextBaseline::Hanging => laid.ascent * 0.8,
         w::TextBaseline::Middle => (em_a - em_d) / 2.0,
         w::TextBaseline::Alphabetic => 0.0,
-        w::TextBaseline::Ideographic => -descent,
+        w::TextBaseline::Ideographic => -laid.descent,
         w::TextBaseline::Bottom => -em_d,
     }
-}
-
-fn em(ascent: f32, descent: f32, size: f32) -> (f32, f32) {
-    let total = ascent + descent;
-    if total <= 0.0 {
-        return (size * 0.8, size * 0.2);
-    }
-    (size * ascent / total, size * descent / total)
 }
 
 /// Contornos del texto colocado en (0, 0) = origen de la linea base.
@@ -866,7 +860,7 @@ impl w::CanvasBackend for GfxCanvas {
                     w::TextAnchor::Center => -laid.width * sx / 2.0,
                     w::TextAnchor::Right => -laid.width * sx,
                 };
-                let dy = baseline_shift(baseline, laid.ascent, laid.descent, font.size);
+                let dy = baseline_shift(baseline, &laid, font.size);
                 let tt = t.pre(&Transform::translate(x + dx, y + dy)).pre(&Transform::scale(sx, 1.0));
                 let outline = text_outline(&laid);
                 let sw = stroke.map_or(0.0, |s| s.width * s.miter_limit.max(1.0));
@@ -975,13 +969,12 @@ impl w::CanvasBackend for GfxCanvas {
 
     fn measure_text(&mut self, text: &str, font: &w::FontSpec) -> w::TextMeasure {
         let laid = lay_out(&self.kit.shaper, text, font, false);
-        let (em_a, em_d) = em(laid.ascent, laid.descent, font.size);
         let mut m = w::TextMeasure {
             width: laid.width,
             font_ascent: laid.ascent,
             font_descent: laid.descent,
-            em_ascent: em_a,
-            em_descent: em_d,
+            em_ascent: laid.em_ascent,
+            em_descent: font.size - laid.em_ascent,
             hanging: laid.ascent * 0.8,
             alphabetic: 0.0,
             ideographic: -laid.descent,

@@ -679,3 +679,15 @@ fn text_spacing_takes_css_lengths() {
     "#);
     assert_eq!(out, "1em=200 12pt=160 1rem=200 15px=150 2q=19 0px=0 0px=0 0px=0 0px=0|400|1em|80");
 }
+
+/// Como en Chrome: el alto y el bajo de la fuente en pixeles enteros, y la linea base `top`
+/// repartiendo el cuadratin segun las metricas tipograficas.
+#[test]
+fn text_metrics_of_the_font_are_whole_pixels() {
+    let mut t = Test::scripted();
+    t.load("<canvas id=c></canvas>");
+    let read = t.js("const x = c.getContext('2d'); x.font = '16px Arial'; \
+        const read = () => { const m = x.measureText('Hg'); return [m.fontBoundingBoxAscent, m.fontBoundingBoxDescent, m.hangingBaseline, m.ideographicBaseline].map(v => +v.toFixed(3)).join(' ') }; \
+        const a = read(); x.textBaseline = 'top'; a + ' | ' + read()");
+    assert_eq!(read, "14 3 11.2 -3 | 1.594 15.406 -1.206 -15.406");
+}
