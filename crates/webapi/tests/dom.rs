@@ -1615,8 +1615,7 @@ fn receptores_de_nodo_y_de_elemento() {
         }
         for (const n of elementGetters) {
             throws(() => get(Element.prototype, n).call(attr), 'TypeError', n + ' de un Attr');
-            // `children` es de `ParentNode` y hoy tambien contesta a un texto.
-            if (n !== 'children') throws(() => get(Element.prototype, n).call(text), 'TypeError', n + ' de un texto');
+            throws(() => get(Element.prototype, n).call(text), 'TypeError', n + ' de un texto');
         }
         for (const n of elementMethods) throws(() => Element.prototype[n].call(text, 'id', 'id'), 'TypeError', n + ' de un texto');
         const read = (n, x) => get(Node.prototype, n).call(x);

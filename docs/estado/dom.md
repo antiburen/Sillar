@@ -21,5 +21,9 @@ inserción. En crear e insertar no se distingue del ruido y habría que tenerlo 
 Coste de cruzar del script al árbol: un argumento de texto ASCII de hasta 46 bytes llega sin reservar memoria
 (`ArgStr`); el nombre y el valor de un atributo pasan al script sin copia intermedia; `style`, `classList`, `dataset`,
 `attributes`, `childNodes` y `children` se leen de un nombre privado del envoltorio a partir de la segunda vez (el
-almacén privado sigue siendo el que vale y el que viaja al adoptar el nodo). `Element.prototype.children` contesta
-todavía a un nodo de texto, donde debería lanzar.
+almacén privado sigue siendo el que vale y el que viaja al adoptar el nodo).
+
+Probado y descartado: no serializar el atributo `style` hasta que alguien lo lea. Se midió el techo, quitando la
+serialización entera de las escrituras sin poner nada en su lugar: 8 % menos con una declaración y 25 % con ocho. Hecho de
+verdad habría que restarle decidir en cada escritura si el texto volvería a dar el mismo bloque, así que no compensa tocar
+el tipo del valor de los atributos.

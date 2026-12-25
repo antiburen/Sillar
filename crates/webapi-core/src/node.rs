@@ -667,6 +667,10 @@ fn is_default_namespace(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
 
 fn children(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_node(cx, rt, call)?;
+    // `ParentNode`: un nodo de texto o un doctype no lo son.
+    if !matches!(cx.doc().get(n).map(|x| &x.data), Some(NodeData::Element(_) | NodeData::Document | NodeData::DocumentFragment)) {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    }
     if let Some(v) = cx.kept(rt, call.this, Kept::Children)? {
         return Ok(v);
     }
