@@ -1255,8 +1255,8 @@ pub(crate) enum Kind {
     RegExp(Box<RegExpData>),
     Map(Box<MapData>),
     Set(Box<MapData>),
-    WeakMap(Box<HashMap<u64, Value>>),
-    WeakSet(Box<HashMap<u64, Value>>),
+    WeakMap(Box<WeakEntries>),
+    WeakSet(Box<WeakEntries>),
     WeakRef(Value),
     /// `FinalizationRegistry`: limpieza, celdas (objetivo debil, valor, testigo debil) y
     /// valores de objetivos ya recogidos que esperan a la limpieza.
@@ -1398,6 +1398,8 @@ pub(crate) struct Heap {
     remembered: Vec<Value>,
     /// Colecciones debiles vivas: sus entradas se revisan en cada recoleccion.
     weak_all: Vec<ObjId>,
+    /// (mapa, clave) escritos en `WeakMap` y `WeakSet` viejos desde la ultima recoleccion.
+    written: Vec<(u32, u64)>,
     /// Marcas de la menor guardadas durante la verificacion.
     saved_marks: Option<Box<[Vec<u64>; 3]>>,
     saved_weak: Vec<ObjId>,
@@ -1839,6 +1841,7 @@ impl Heap {
             young_syms: Vec::new(),
             remembered: Vec::new(),
             weak_all: Vec::new(),
+            written: Vec::new(),
             saved_marks: None,
             saved_weak: Vec::new(),
             marked_bytes: 0,
@@ -1853,6 +1856,43 @@ impl Heap {
     /// Si se ha reservado memoria desde la ultima recoleccion completa.
     pub fn grown_since_full(&self) -> bool {
         self.bytes > self.after_full
+    }
+
+    /// La unica forma de escribir en un `WeakMap` o un `WeakSet`: anota lo escrito en uno viejo,
+    /// que es lo que la siguiente menor tiene que mirar de el. `true` si la clave es nueva.
+    pub(crate) fn weak_insert(&mut self, o: ObjId, key: u64, v: Value) -> bool {
+        if self.objs.is_old(o.0) && self.written.len() <= MAX_WRITTEN {
+            self.written.push((o.0, key));
+        }
+        match &mut self.obj_mut(o).kind {
+            Kind::WeakMap(m) | Kind::WeakSet(m) => m.0.insert(key, v).is_none(),
+            _ => false,
+        }
+    }
+
+    /// De un mapa viejo, en una menor, basta mirar su tramo de `written` (ordenado): lo que
+    /// sobrevive a una recoleccion pasa a viejo. `None`: hay que mirarlo entero.
+    fn fresh(&self, w: u32) -> Option<std::ops::Range<usize>> {
+        (self.minor && self.written.len() <= MAX_WRITTEN && self.objs.is_old(w)).then(|| {
+            let from = self.written.partition_point(|x| x.0 < w);
+            from..from + self.written[from..].partition_point(|x| x.0 == w)
+        })
+    }
+
+    /// Lo que da por hecho [`Self::fresh`]: en un mapa viejo, solo lo escrito desde la ultima
+    /// recoleccion puede tener una clave o un valor nuevos.
+    fn only_written_is_young(&self) -> bool {
+        let young = |v: Value| match v.v() {
+            V::Obj(o) => !self.objs.is_old(o.0),
+            V::Str(s) => !self.strs.is_old(s.0),
+            _ => false,
+        };
+        self.weak_all.iter().filter(|w| self.objs.is_live(w.0)).all(|w| match (&self.objs.items[w.0 as usize].kind, self.fresh(w.0)) {
+            (Kind::WeakMap(m) | Kind::WeakSet(m), Some(r)) => {
+                m.iter().all(|(&k, &v)| self.written[r.clone()].binary_search(&(w.0, k)).is_ok() || !young(key_value(k)) && !young(v))
+            }
+            _ => true,
+        })
     }
 
     /// El recolector en estres (ver `Runtime::set_gc_stress`): cada recoleccion menor se
@@ -3026,6 +3066,12 @@ impl Heap {
         self.marked_bytes = 0;
         self.seen_realms.fill(0);
         if minor {
+            // Pasado el tope se miran enteros: entonces no se toca, para que siga pasado.
+            if self.written.len() <= MAX_WRITTEN {
+                self.written.sort_unstable();
+                self.written.dedup();
+            }
+            debug_assert!(!self.verify || self.only_written_is_young(), "recolector: algo nuevo en un mapa viejo sin anotar");
             self.seed_minor();
         }
         for i in 0..self.pinned {
@@ -3066,7 +3112,10 @@ impl Heap {
         loop {
             while maps < self.weak.len() {
                 if let Kind::WeakMap(m) = &self.objs.items[self.weak[maps].0 as usize].kind {
-                    for (&k, &v) in m.iter() {
+                    let fresh = self.fresh(self.weak[maps].0);
+                    let whole = fresh.is_none().then(|| m.iter().map(|(&k, &v)| (k, v)));
+                    let some = fresh.into_iter().flatten().filter_map(|i| Some((self.written[i].1, *m.get(&self.written[i].1)?)));
+                    for (k, v) in whole.into_iter().flatten().chain(some) {
                         if !v.is_heap() || self.is_marked(v) {
                             continue;
                         }
@@ -3154,7 +3203,10 @@ impl Heap {
         for w in std::mem::take(&mut self.weak) {
             let mut kind = std::mem::take(&mut self.objs.items[w.0 as usize].kind);
             match &mut kind {
-                Kind::WeakMap(m) | Kind::WeakSet(m) => m.retain(|&k, _| self.is_marked(key_value(k))),
+                Kind::WeakMap(m) | Kind::WeakSet(m) => match self.fresh(w.0) {
+                    Some(r) => self.written[r].iter().filter(|x| !self.is_marked(key_value(x.1))).for_each(|x| _ = m.0.remove(&x.1)),
+                    None => m.0.retain(|&k, _| self.is_marked(key_value(k))),
+                },
                 Kind::WeakRef(t) if !self.is_marked(*t) => *t = Value::UNDEFINED,
                 Kind::Finalizer(f) => {
                     let before = f.pending.len();
@@ -3273,6 +3325,7 @@ impl Heap {
         self.young_codes.clear();
         self.young_syms.clear();
         self.remembered.clear();
+        self.written.clear();
         self.minor = false;
         let young = self.bytes.saturating_sub(self.after_gc);
         self.bytes = self.bytes.saturating_sub(freed);
@@ -3491,6 +3544,7 @@ impl Heap {
         self.young_codes.clear();
         self.young_syms.clear();
         self.remembered.clear();
+        self.written.clear();
         let objs = &self.objs;
         self.weak_all.retain(|w| objs.is_live(w.0));
         self.gc_count += 1;
@@ -3597,6 +3651,27 @@ pub(crate) fn key_value(bits: u64) -> Value {
     let id = bits as u32;
     if bits >> 32 == 1 { Value::sym(SymId(id)) } else { Value::obj(ObjId(id)) }
 }
+/// Las entradas de un `WeakMap` o un `WeakSet`. Fuera de este fichero se leen y se borran; se
+/// escriben con [`Heap::weak_insert`].
+#[derive(Default)]
+pub struct WeakEntries(HashMap<u64, Value>);
+
+impl std::ops::Deref for WeakEntries {
+    type Target = HashMap<u64, Value>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl WeakEntries {
+    pub(crate) fn remove(&mut self, k: u64) -> bool {
+        self.0.remove(&k).is_some()
+    }
+}
+
+/// Pares que guarda `written`; pasados, la siguiente menor mira los mapas enteros.
+const MAX_WRITTEN: usize = 1 << 16;
+
 pub(crate) fn weak_key(v: Value) -> Option<u64> {
     match v.v() {
         V::Obj(o) => Some(o.0 as u64),
@@ -3610,6 +3685,28 @@ mod tests {
     use super::*;
     use crate::runtime::{P, atom};
     use crate::{Limits, Runtime};
+
+    /// Una menor mira de un mapa viejo solo lo anotado (antes lo leia entero): quita de ahi las
+    /// claves muertas y, si se borra la anotacion a mano, pierde el valor nuevo.
+    #[test]
+    fn de_un_mapa_viejo_solo_se_mira_lo_escrito() {
+        let mut rt = Runtime::new(Limits::default());
+        let m = rt.eval("var m = new WeakMap(), k = {}; m", "t.js").unwrap().as_obj().unwrap();
+        rt.collect_garbage();
+        let first = |rt: &Runtime| match &rt.heap.obj(m).kind {
+            Kind::WeakMap(d) => d.values().next().copied(),
+            _ => None,
+        };
+        rt.eval("m.set({}, 1)", "t.js").unwrap();
+        assert_eq!((rt.heap.written.len(), first(&rt).is_some()), (1, true));
+        rt.gc();
+        assert_eq!((rt.heap.written.len(), first(&rt).is_some()), (0, false));
+        rt.eval("m.set(k, {})", "t.js").unwrap();
+        let v = first(&rt).unwrap().as_obj().unwrap();
+        rt.heap.written.clear();
+        rt.gc();
+        assert!(!rt.heap.objs.is_live(v.0));
+    }
 
     fn full(rt: &mut Runtime) {
         rt.tmp.clear();

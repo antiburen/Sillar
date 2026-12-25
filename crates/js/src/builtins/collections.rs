@@ -240,11 +240,7 @@ fn get_or_insert(rt: &mut Runtime, a: Args) -> Res<Value> {
     // Lo que el callback haya puesto entretanto se sobrescribe.
     match weak_key {
         Some(w) => {
-            let grows = found(rt).is_none();
-            if let Kind::WeakMap(d) = &mut rt.heap.obj_mut(m).kind {
-                d.insert(w, v);
-            }
-            if grows {
+            if rt.heap.weak_insert(m, w, v) {
                 rt.charge(32)?;
             }
         }
@@ -374,9 +370,7 @@ fn weak_op(rt: &mut Runtime, a: Args) -> Res<Value> {
             return Err(rt.type_err(if set { "Invalid value used in weak set" } else { "Invalid value used as weak map key" }));
         };
         let v = if set { Value::TRUE } else { rt.arg(&a, 1) };
-        if let Kind::WeakMap(m) | Kind::WeakSet(m) = &mut rt.heap.obj_mut(o).kind {
-            m.insert(key, v);
-        }
+        rt.heap.weak_insert(o, key, v);
         rt.charge(32)?;
         return Ok(a.this);
     }
@@ -385,7 +379,7 @@ fn weak_op(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(match op {
         0 => m.get(&key).copied().unwrap_or(Value::UNDEFINED),
         1 => Value::boolean(m.contains_key(&key)),
-        _ => Value::boolean(m.remove(&key).is_some()),
+        _ => Value::boolean(m.remove(key)),
     })
 }
 fn weakref_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {

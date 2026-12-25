@@ -80,6 +80,63 @@ fn colecciones_debiles() {
     assert_eq!(ev_in(&mut rt, "typeof r.deref() + w.get(viva).v + w.get(w.get(c))"), "undefined1fin");
 }
 
+/// Una menor solo mira de un mapa viejo lo escrito desde la anterior: nada nuevo se pierde. En
+/// estres cada menor se comprueba con un marcado completo.
+#[test]
+fn escrituras_en_colecciones_debiles_viejas_bajo_estres() {
+    let src = "var m = new WeakMap(), s = new WeakSet(), k = {}, sym = Symbol('s'), out = [];
+        const churn = () => { for (let i = 0; i < 20; i++) ({ i }) };
+        churn();
+        m.set(k, { t: 'valor' }); churn(); out.push(m.get(k).t);
+        const k2 = {}; m.set(k2, { t: 'clave' }); s.add(k2); churn(); out.push(m.get(k2).t, s.has(k2));
+        m.set(sym, { t: 'simbolo' }); churn(); out.push(m.get(sym).t);
+        m.set(k, { t: 'a' }); m.set(k, { t: 'b' + 'c'.repeat(20) }); churn(); out.push(m.get(k).t.slice(0, 2));
+        const k3 = {}, k4 = {}; m.getOrInsert(k3, { t: 'dado' }); m.getOrInsertComputed(k4, () => { churn(); return { t: 'calculado' } });
+        churn(); out.push(m.get(k3).t, m.get(k4).t);
+        const de = new WeakMap([[{}, 1], [k, { t: 'lista' }]]); churn(); de.set(k2, { t: 'otra' }); churn(); out.push(de.get(k).t, de.get(k2).t);
+        out.join()";
+    assert_eq!(stress(src), "valor,clave,true,simbolo,bc,dado,calculado,lista,otra");
+}
+
+/// En estres lo escrito suele haber pasado ya a viejo cuando se escribe: aqui es nuevo. Y los
+/// huecos se reutilizan, y se escribe mas de lo que se anota entre dos recolecciones (entonces la
+/// menor vuelve a mirar el mapa entero, y la siguiente ya no).
+#[test]
+fn escrituras_en_un_mapa_viejo() {
+    let mut rt = runtime();
+    rt.eval(
+        "var m = new WeakMap(), s = new WeakSet(), k = {}, sym = Symbol('s'), keys = []; for (let i = 0; i < 100; i++) keys.push({});
+         function churn() { for (let i = 0; i < 200000; i++) ({ i }) }",
+        "t.js",
+    )
+    .unwrap();
+    rt.collect_garbage();
+    let mut run = |src: &str| {
+        let before = rt.gc_count();
+        let r = ev_in(&mut rt, src);
+        assert!(rt.gc_count() > before, "no ha habido recoleccion: {src}");
+        r
+    };
+    assert_eq!(run("m.set(k, { t: 'valor' }); churn(); m.get(k).t"), "valor");
+    assert_eq!(run("var k2 = {}; m.set(k2, { t: 'clave' }); s.add(k2); churn(); [m.get(k2).t, s.has(k2)].join()"), "clave,true");
+    assert_eq!(run("m.set(sym, { t: 'simbolo' }); churn(); m.get(sym).t"), "simbolo");
+    assert_eq!(run("m.set(k, { t: 'a' }); m.set(k, { t: 'b' }); churn(); m.get(k).t"), "b");
+    assert_eq!(
+        run("m.getOrInsert(keys[2], { t: 'dado' }); m.getOrInsertComputed(keys[3], () => ({ t: 'calculado' })); churn(); m.get(keys[2]).t + m.get(keys[3]).t"),
+        "dadocalculado"
+    );
+    assert_eq!(
+        run("for (let i = 0; i < 70000; i++) m.set(keys[i % 100], i); m.set(keys[0], { t: 'tope' }); churn(); m.get(keys[0]).t + m.get(keys[99])"),
+        "tope69999"
+    );
+    assert_eq!(run("m.set(keys[1], { t: 'despues' }); churn(); m.get(keys[1]).t"), "despues");
+    // Escrita, borrada y muerta: quien ocupe su hueco no esta en el mapa.
+    assert_eq!(
+        run("(() => { const d = {}; m.set(d, 1); m.delete(d) })(); churn(); var n = []; for (let i = 0; i < 200000; i++) n.push({}); n.some(o => m.has(o))"),
+        "false"
+    );
+}
+
 #[test]
 fn raices_y_finalizadores() {
     let mut rt = Runtime::new(Limits::default());
