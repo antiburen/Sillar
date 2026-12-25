@@ -12,7 +12,7 @@
 //!   pidio (u opaco si el marco esta aislado); el sitio de nivel superior, del de la pestana.
 //!   Cookies, almacenamiento y peticiones del marco usan esos datos, no los del renderer.
 //! - **Incrustacion**: `X-Frame-Options`, `frame-ancestors` y `frame-src` se comprueban aqui
-//!   (ver [`crate::embed`]) antes de entregar un solo byte al renderer.
+//!   (ver [`rsm_headerpolicy::embed`]) antes de entregar un solo byte al renderer.
 //! - **Mensajes**: un `postMessage` nombra a su destino con una referencia relativa
 //!   ([`WindowRef`]) que se resuelve contra este arbol; el origen del remitente lo pone el
 //!   navegador y el origen exigido al destino se compara con el que el navegador conoce.
@@ -49,10 +49,11 @@ pub(crate) mod walk;
 
 use crate::delivery::Credit;
 use crate::host::isolation::Isolation;
-use crate::host::{GoneReason, HostMsg, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, embed, image_bytes_mut, push_console};
+use crate::host::{GoneReason, HostMsg, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, image_bytes_mut, push_console};
 use crate::joint_history::{Asked, Entering};
 use crate::network::broker::{self, DocContext};
 use crate::service_workers::Asker;
+use rsm_headerpolicy::embed;
 use rsm_net::permissions_policy::Container;
 use rsm_net::{Canceller, Event, Fetch, Request};
 use rsm_protocol::{

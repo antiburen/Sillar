@@ -73,6 +73,8 @@ crate rsm-webapi-host 3 rsm-url rsm-dom rsm-css rsm-webgl rsm-arch
 crate rsm-pdf        3  rsm-sys rsm-codec rsm-image rsm-text rsm-gfx
 
 # Capa 4: nucleo de la API web y piezas del motor sin JavaScript.
+# Lo que el navegador decide con las cabeceras, sin E/S ni red.
+crate rsm-headerpolicy 4 rsm-url rsm-protocol rsm-webapi-host
 # El lado del navegador de la reproduccion (sobre el de la GPU).
 crate rsm-mediahost  4  rsm-sys rsm-url rsm-net rsm-protocol rsm-media rsm-profile rsm-mediaproc rsm-gpuhost rsm-host-base
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
@@ -132,7 +134,7 @@ crate rsm-engine-media 6 rsm-compose rsm-css rsm-dom rsm-editing rsm-gfx rsm-lay
 crate rsm-engine     7  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-svg rsm-compose rsm-pictures rsm-engine-media rsm-drag dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
 
 # Capa 7 (con el motor): broker (ver `prohibido`).
-crate rsm-host       7  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-drag
+crate rsm-host       7  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-drag rsm-headerpolicy
 
 # Capa 8: proceso renderer (en sandbox; ver `prohibido`).
 crate rsm-renderer   8  rsm-sys rsm-url rsm-image rsm-text rsm-gfx rsm-protocol rsm-engine rsm-media rsm-webapi rsm-webgl rsm-strings rsm-pdf rsm-drag rsm-print
@@ -157,6 +159,7 @@ prohibido rsm-host-base  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rs
 prohibido rsm-gpuhost    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
 prohibido rsm-mediahost  rsm-host rsm-renderer rsm-engine rsm-layout rsm-webapi rsm-js
 prohibido rsm-host       rsm-renderer rsm-engine rsm-layout
+prohibido rsm-headerpolicy rsm-net rsm-js rsm-webapi rsm-engine rsm-renderer rsm-host rsm-profile
 prohibido rsm-profile    rsm-renderer rsm-engine rsm-webapi
 prohibido rsm-pdf        rsm-net rsm-js rsm-dom rsm-webapi rsm-engine rsm-protocol rsm-host rsm-renderer rsm-profile
 prohibido rsm-cache      rsm-js rsm-webapi rsm-webapi-core
@@ -185,3 +188,4 @@ excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano
 excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-webapi-codecs   2803  2027-06-30  crate nuevo, crece por entregas: su tamano actual mas 300
+excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de rsm-host mas un 10 %

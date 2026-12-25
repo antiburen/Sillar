@@ -166,7 +166,8 @@ process loads the whole binary; the split guarantees at compile time that its co
 **Cut of `rsm-host` (done, move only), when it passed its 25 000 lines:** `rsm-host-base` (startup, hang, sending
 to a renderer, inbox), `rsm-gpuhost` (the browser's side of the GPU process, without the WebGL contexts of pages,
 which are part of the broker's `Processes`) and `rsm-mediahost` (playback). What playback asked the broker about
-opaque responses moved to `rsm_net::orb::withheld`.
+opaque responses moved to `rsm_net::orb::withheld`. Later, at 97 % of the budget: `rsm-headerpolicy` (`embed.rs` and the
+header and list half of `csp.rs`; the redirect checks and workers, which use `rsm-net`, stay).
 
 **Next work (noted, not done):**
 - Separate executables per process (renderer, media, GPU), so that the broker's code is not even

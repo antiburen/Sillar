@@ -1,0 +1,15 @@
+[package]
+name = "rsm-headerpolicy"
+description = "Lo que el navegador decide con las cabeceras de una respuesta, sin E/S: quien puede mostrar a quien en un marco y las listas de la CSP"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-protocol.workspace = true
+rsm-url.workspace = true
+rsm-webapi-host.workspace = true
+
+[lints]
+workspace = true

@@ -60,7 +60,7 @@ nothing, and its realm lives while something reaches it. A message between membe
 (`WindowRef::Member`, only between pages of one agent), which sets its origin.
 
 The browser sets each document's origin, its top-level site and its isolation, and applies the embedding policy
-(`host/embed.rs`) before delivering anything. A renderer names another window with a relative reference that the browser
+(`rsm-headerpolicy`, `embed.rs`) before delivering anything. A renderer names another window with a relative reference that the browser
 resolves; the browser sets the origin of a message itself. Speaking on behalf of another page gets the renderer killed.
 
 Messages use the workers' format (`webapi-core/worker.rs`), serialized to bytes by `webapi-core/message.rs`; the browser checks their
@@ -330,7 +330,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | engine-media | compose, css, dom, editing, gfx, layout, media, strings, text, url, webapi-host, webapi-media | `<audio>` and `<video>`: player state, audio outputs, native controls and subtitles, without the engine's document |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
-| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, gpuhost, mediahost | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
+| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, gpuhost, mediahost, headerpolicy | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
+| headerpolicy | url, protocol, webapi-host | what the browser decides from response headers, without I/O: who may show whom in a frame (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) and the CSP lists it applies to each request (`rsm-host` adds the redirect checks and workers) |
 | profile | sys, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
 | gpuproc | sys, media, protocol, webgl, webgl-gpu | isolated GPU process: window compositing, video with DXVA, WebGL on Direct3D 11 |

@@ -12,7 +12,6 @@ mod coord;
 use crate::delivery;
 #[cfg(feature = "pruebas")]
 pub use crate::delivery::TestDelivery;
-pub use crate::embed;
 use crate::files;
 pub use crate::frames::pip::PipVideo;
 pub use crate::frames::storage_access;
