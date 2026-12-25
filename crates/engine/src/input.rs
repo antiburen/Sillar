@@ -11,7 +11,7 @@
 //! No soportado: arrastrar y soltar, desplazamiento automatico al seleccionar mas alla del
 //! borde, `accesskey` y la busqueda dentro de los campos de formulario.
 
-use crate::controls::{self, Bar, Popup};
+use crate::controls::{self, Bar};
 use crate::forms::{self, Kind};
 use crate::frames::element_target;
 use crate::hooks::DomEvent;
@@ -943,10 +943,7 @@ impl Doc {
                 if forms::rows(doc, n) > 1 {
                     self.pick_list_row(n, y, mods);
                 } else {
-                    let list = forms::choices(doc, n);
-                    let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    self.view.popup =
-                        Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), keyed: None, picker: None });
+                    self.open_list(n);
                 }
             }
             Some(_) => {}
@@ -1905,14 +1902,7 @@ impl Doc {
                     }
                     return;
                 }
-                (Some(Kind::Select), Key::Space | Key::Enter | Key::F4) if forms::rows(doc, n) == 1 => {
-                    let list = forms::choices(doc, n);
-                    let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    self.view.popup =
-                        Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), keyed: None, picker: None });
-                    self.view.canvas.stale = true;
-                    return;
-                }
+                (Some(Kind::Select), Key::Space | Key::Enter | Key::F4) if forms::rows(doc, n) == 1 => return self.open_list(n),
                 // Como Chrome, Escape vacia un campo de busqueda con texto.
                 (Some(Kind::Text), Key::Escape)
                     if doc.attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("search"))

@@ -1324,6 +1324,32 @@ fn validity_obj(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     Ok(o)
 }
 
+/// `select.showPicker()`: despliega la lista, con un gesto del usuario.
+fn show_select_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let n = this_control(cx, rt, call, &["select"])?;
+    let fail = |cx: &Cx, rt: &mut Runtime, name: &str, why: &str| {
+        Err(dom_err(cx, rt, name, &format!("Failed to execute 'showPicker' on 'HTMLSelectElement': showPicker() {why}.")))
+    };
+    if is_disabled(&cx.doc(), n) {
+        return fail(cx, rt, "InvalidStateError", "cannot be used on immutable controls");
+    }
+    let foreign = {
+        let page = cx.page.borrow();
+        let own = page.origin().serialize();
+        page.frame.ancestor_origins.last().is_some_and(|top| own == "null" || *top != own)
+    };
+    if foreign {
+        return fail(cx, rt, "SecurityError", "called from cross-origin iframe");
+    }
+    if !rsm_webapi_core::page::transient_activation(cx) {
+        return fail(cx, rt, "NotAllowedError", "requires user activation");
+    }
+    if rsm_webapi_core::blank::up(cx).is_none() {
+        cx.with_host(|h, d| h.show_picker(d, n));
+    }
+    UNDEF
+}
+
 fn constraint_mixin(c: Cls) -> Cls {
     c.getter("willValidate", |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
@@ -2003,6 +2029,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 num(rsm_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n)) as f64)
             }),
         "HTMLSelectElement" => constraint_mixin(c)
+            .method("showPicker", 0, show_select_picker)
             .getter("type", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["select"])?;
                 sv(rt, if has_attr(&cx.doc(), n, "multiple") { "select-multiple" } else { "select-one" })

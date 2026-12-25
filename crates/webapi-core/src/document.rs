@@ -563,7 +563,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             need(cx, rt, call, 2, "createProcessingInstruction")?;
             let target = arg_str(cx, rt, call, 0)?;
             let data = arg_str(cx, rt, call, 1)?;
-            if !crate::element::valid_name(&target) || target.contains(':') && false {
+            if !crate::element::valid_name(&target) || !target.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == ':') {
                 return Err(dom_err(cx, rt, "InvalidCharacterError", "The target provided is not a valid name."));
             }
             if data.contains("?>") {

@@ -1446,9 +1446,10 @@ fn local(u: &Url, method: &str) -> bool {
 }
 
 /// Tras `open(..., false)` en la ventana no se puede poner plazo ni `responseType`.
-fn window_sync_refuses(cx: &Cx, rt: &mut Runtime, d: u64) -> Res<()> {
+fn window_sync_refuses(cx: &Cx, rt: &mut Runtime, d: u64, property: &str, why: &str) -> Res<()> {
     if !crate::worker::is_worker(cx) && with_xhr(cx, d, |r| r.sync).unwrap_or(false) {
-        return Err(dom_err(cx, rt, "InvalidAccessError", "Synchronous requests from a document must not set a timeout or a response type."));
+        let message = format!("Failed to set the '{property}' property on 'XMLHttpRequest': {why} for synchronous requests made from a document.");
+        return Err(dom_err(cx, rt, "InvalidAccessError", &message));
     }
     Ok(())
 }
@@ -1593,13 +1594,10 @@ fn xhr_open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
     }
     // En la ventana el sincrono bloquea la pagina entera: ni plazo ni `responseType`.
-    if sync && !crate::worker::is_worker(cx) && with_xhr(cx, d, |r| r.timeout != 0 || !r.response_type.is_empty()).unwrap_or(false) {
-        return Err(dom_err(
-            cx,
-            rt,
-            "InvalidAccessError",
-            "Failed to execute 'open' on 'XMLHttpRequest': Synchronous requests from a document must not set a timeout or a response type.",
-        ));
+    let (timed, typed) = with_xhr(cx, d, |r| (r.timeout != 0, !r.response_type.is_empty())).unwrap_or_default();
+    if sync && !crate::worker::is_worker(cx) && (timed || typed) {
+        let why = if timed { "Synchronous requests must not set a timeout" } else { "Synchronous requests from a document must not set a response type" };
+        return Err(dom_err(cx, rt, "InvalidAccessError", &format!("Failed to execute 'open' on 'XMLHttpRequest': {why}.")));
     }
     let (old, opened) = with_xhr(cx, d, |r| {
         let (old, opened) = (r.request.take(), r.state != 1);
@@ -1618,6 +1616,7 @@ fn xhr_open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         (old, opened)
     })
     .unwrap_or_default();
+    cx.slot_set(rt, call.this, "document", Value::UNDEFINED)?;
     if let Some(id) = old {
         cx.host().abort_fetch(id);
         cx.page.borrow_mut().net.inflight.remove(&id);
@@ -1807,6 +1806,35 @@ fn xhr_body_text(cx: &Cx, d: u64) -> String {
         decode_bytes(&r.body, enc).0
     })
     .unwrap_or_default()
+}
+
+/// El documento de la respuesta ya completa (XHR, «document response»): se analiza la primera
+/// vez que se pide y despues es el mismo.
+fn xhr_document(cx: &Cx, rt: &mut Runtime, this: Value, d: u64) -> HostResult {
+    let held = cx.slot_get(rt, this, "document")?;
+    if !held.is_undefined() {
+        return Ok(held);
+    }
+    let Some((ty, mime, url, empty, failed)) = with_xhr(cx, d, |r| {
+        let mime = r.mime_override.clone().or_else(|| r.response_headers.iter().find(|h| h.0 == "content-type").map(|h| h.1.clone()));
+        (r.response_type.clone(), mime, r.response_url.clone(), r.body.is_empty(), r.error)
+    }) else {
+        return Ok(Value::NULL);
+    };
+    // Sin tipo se toma por XML; HTML solo se analiza si se pidio un documento.
+    let essence = mime.as_deref().map_or_else(|| "text/xml".into(), |m| m.split(';').next().unwrap_or_default().trim().to_ascii_lowercase());
+    let html = essence == "text/html" && ty == "document";
+    let xml = essence == "text/xml" || essence == "application/xml" || essence.ends_with("+xml");
+    let doc = if failed || empty || !(html || xml) {
+        Value::NULL
+    } else {
+        let parse = cx.misc(rt, "responseDocument");
+        let text = xhr_body_text(cx, d);
+        let args = [rt.string(&text)?, Value::boolean(html), rt.string(&essence)?, rt.string(&url)?];
+        call(cx, rt, parse, Value::UNDEFINED, &args)?
+    };
+    cx.slot_set(rt, this, "document", doc)?;
+    Ok(doc)
 }
 
 #[doc(hidden)] // para la fachada
@@ -2274,7 +2302,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let d = this_xhr(cx, rt, call)?;
             let ty = with_xhr(cx, d, |r| r.response_type.clone()).unwrap_or_default();
             if !ty.is_empty() && ty != "text" {
-                return Err(dom_err(cx, rt, "InvalidStateError", "The value is only accessible if the object's 'responseType' is '' or 'text'."));
+                let message = format!("Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text' (was '{ty}').");
+                return Err(dom_err(cx, rt, "InvalidStateError", &message));
             }
             let s = xhr_body_text(cx, d);
             sv(rt, &s)
@@ -2289,6 +2318,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 return Ok(Value::NULL);
             }
             match ty.as_str() {
+                "document" => xhr_document(cx, rt, call.this, d),
                 "arraybuffer" => rt.array_buffer(&body).map_err(|e| cx.jerr(e)),
                 "blob" => {
                     let ct =
@@ -2319,13 +2349,14 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             |cx, rt, call| {
                 let d = this_xhr(cx, rt, call)?;
                 let v = arg_str(cx, rt, call, 0)?;
-                if !matches!(v.as_str(), "" | "text" | "arraybuffer" | "blob" | "json") {
+                // En un worker no hay documentos: `document` se ignora.
+                if !matches!(v.as_str(), "" | "text" | "arraybuffer" | "blob" | "json" | "document") || v.as_str() == "document" && crate::worker::is_worker(cx) {
                     return UNDEF;
                 }
                 if with_xhr(cx, d, |r| r.state).unwrap_or(0) >= 3 {
                     return Err(dom_err(cx, rt, "InvalidStateError", "The response type cannot be set if the object's state is LOADING or DONE."));
                 }
-                window_sync_refuses(cx, rt, d)?;
+                window_sync_refuses(cx, rt, d, "responseType", "The response type cannot be changed")?;
                 with_xhr(cx, d, |r| r.response_type = v.into());
                 UNDEF
             },
@@ -2339,7 +2370,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             |cx, rt, call| {
                 let d = this_xhr(cx, rt, call)?;
                 let v = to_u32(cx, rt, call.arg(0))?;
-                window_sync_refuses(cx, rt, d)?;
+                window_sync_refuses(cx, rt, d, "timeout", "Timeouts cannot be set")?;
                 with_xhr(cx, d, |r| r.timeout = v);
                 UNDEF
             },
@@ -2380,6 +2411,19 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         })
         .getter("upload", |cx, rt, call| cx.slot_get(rt, call.this, "upload"));
+    let xhr = if crate::worker::is_worker(cx) {
+        xhr
+    } else {
+        xhr.getter("responseXML", |cx, rt, call| {
+            let d = this_xhr(cx, rt, call)?;
+            let (ty, state) = with_xhr(cx, d, |r| (r.response_type.clone(), r.state)).unwrap_or_default();
+            if !ty.is_empty() && ty != "document" {
+                let message = format!("Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '{ty}').");
+                return Err(dom_err(cx, rt, "InvalidStateError", &message));
+            }
+            if state != 4 { Ok(Value::NULL) } else { xhr_document(cx, rt, call.this, d) }
+        })
+    };
     let xhr = events::handler_props(xhr, &["readystatechange"]).obj(rt, reg);
     crate::classes::constants(rt, xhr, &[("UNSENT", 0), ("OPENED", 1), ("HEADERS_RECEIVED", 2), ("LOADING", 3), ("DONE", 4)])?;
     Ok(())

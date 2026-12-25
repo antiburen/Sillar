@@ -201,6 +201,8 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
       const r = [-1, family, 'normal', 'normal', 'normal', 'U+0-10FFFF', 'auto', 'normal', 'error'];
       let css = '@font-face{font-family:' + quote(family) + ';';
       for (let i = 0; i < DESC.length; i++) { const v = ds[DESC[i][0]]; if (v !== undefined) { r[i + 2] = Str(v); css += DESC[i][1] + ':' + Str(v) + ';'; } }
+      // `width` es el nombre nuevo de `stretch`.
+      if (ds.width !== undefined && ds.stretch === undefined) { r[4] = Str(ds.width); css += 'font-stretch:' + r[4] + ';'; }
       const binary = source instanceof AB || isView(source);
       r[0] = binary ? op(5, css, source) : op(0, css + 'src:' + Str(source) + '}');
       if (r[0] >= 0) r[8] = binary ? 'loaded' : 'unloaded';
@@ -222,7 +224,10 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
       else if (st === 'error') { m.settled = true; m.ko(netErr()); } };
     const statusOf = f => { const r = row(f); const st = r[0] < 0 ? 'error' : op(1, r[0]); r[8] = st; settle(f, st); return st; };
     const NAMES = ['family', 'style', 'weight', 'stretch', 'unicodeRange', 'display', 'featureSettings'];
-    for (let i = 0; i < NAMES.length; i++) dp(P, NAMES[i], { get() { return row(this)[i + 1]; }, enumerable: true, configurable: true });
+    for (let i = 0; i < NAMES.length; i++) {
+      if (NAMES[i] === 'stretch') dp(P, 'width', { get() { return row(this)[i + 1]; }, enumerable: true, configurable: true });
+      dp(P, NAMES[i], { get() { return row(this)[i + 1]; }, enumerable: true, configurable: true });
+    }
     dp(P, 'status', { get() { return statusOf(this); }, enumerable: true, configurable: true });
     const NORMAL = ['variant', 'variationSettings', 'ascentOverride', 'descentOverride', 'lineGapOverride'];
     for (let i = 0; i < NORMAL.length; i++) dp(P, NORMAL[i], { get() { row(this); return 'normal'; }, enumerable: true, configurable: true });

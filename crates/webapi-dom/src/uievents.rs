@@ -212,8 +212,135 @@ fn init_text_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     Ok(Value::UNDEFINED)
 }
 
+/// El argumento `n` como `DOMString?` (por omision, `null`).
+fn nullable(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize) -> Res<Option<Rc<str>>> {
+    let v = call.arg(n);
+    Ok(if v.is_nullish() { None } else { Some((&*to_str(cx, rt, v)?).into()) })
+}
+
+fn is_window(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
+    v == rt.global_object() || v == rt.window_object() || (rsm_webapi_core::areas::areas().is_window_proxy)(cx, rt, v)
+}
+
+/// Comun a los `init*Event` de abajo: comprueba el receptor y que venga el tipo.
+fn init_of(cx: &Cx, rt: &mut Runtime, call: &CallInfo, class: &str, method: &str) -> Res<u64> {
+    if !is_a(cx, rt, call.this, class) {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    }
+    if call.args.is_empty() {
+        let message = format!("Failed to execute '{method}' on '{class}': 1 argument required, but only 0 present.");
+        return Err(cx.type_error(rt, &message));
+    }
+    this_event(cx, rt, call)
+}
+
+/// `initMessageEvent(type, bubbles, cancelable, data, origin, lastEventId, source, ports)`.
+/// Como todos los `init*Event`, durante su despacho no hace nada.
+fn init_message_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let d = init_of(cx, rt, call, "MessageEvent", "initMessageEvent")?;
+    let fail = |cx: &Cx, rt: &mut Runtime, n: u32, what: &str| {
+        let message = format!("Failed to execute 'initMessageEvent' on 'MessageEvent': parameter {n} is not of type '{what}'.");
+        cx.type_error(rt, &message)
+    };
+    let text = |cx: &Cx, rt: &mut Runtime, v: Value| Ok::<Rc<str>, Value>(if v.is_undefined() { "".into() } else { (&*to_str(cx, rt, v)?).into() });
+    let origin = text(cx, rt, call.arg(4))?;
+    let last_id = text(cx, rt, call.arg(5))?;
+    let source = call.arg(6);
+    if !(source.is_nullish() || is_window(cx, rt, source) || is_a(cx, rt, source, "MessagePort") || is_a(cx, rt, source, "ServiceWorker")) {
+        return Err(fail(cx, rt, 7, "EventTarget"));
+    }
+    let ports = if call.arg(7).is_undefined() { Vec::new() } else { list_from(cx, rt, call.arg(7), MAX_TOUCHES)? };
+    if ports.iter().any(|&p| !is_a(cx, rt, p, "MessagePort")) {
+        return Err(fail(cx, rt, 8, "MessagePort"));
+    }
+    init_event(cx, rt, call)?;
+    if with_event(cx, d, |e| e.dispatching).unwrap_or(true) {
+        return Ok(Value::UNDEFINED);
+    }
+    let data = if call.arg(3).is_undefined() { Value::NULL } else { call.arg(3) };
+    let ports = rt.array(&ports).map_err(|e| cx.jerr(e))?;
+    let freeze = cx.misc(rt, "freeze");
+    let ports = rsm_webapi_core::bind::call(cx, rt, freeze, Value::UNDEFINED, &[ports])?;
+    for (name, v) in [("data", data), ("source", if source.is_undefined() { Value::NULL } else { source }), ("ports", ports)] {
+        cx.slot_set(rt, call.this, name, v)?;
+    }
+    with_event(cx, d, |e| {
+        e.set_str("origin", Some(origin));
+        e.set_str("lastEventId", Some(last_id));
+    });
+    Ok(Value::UNDEFINED)
+}
+
+/// `initStorageEvent(type, bubbles, cancelable, key, oldValue, newValue, url, storageArea)`.
+fn init_storage_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let d = init_of(cx, rt, call, "StorageEvent", "initStorageEvent")?;
+    let key = nullable(cx, rt, call, 3)?;
+    let old = nullable(cx, rt, call, 4)?;
+    let new = nullable(cx, rt, call, 5)?;
+    let url: Rc<str> = if call.arg(6).is_undefined() { "".into() } else { (&*to_str(cx, rt, call.arg(6))?).into() };
+    let area = call.arg(7);
+    if !(area.is_nullish() || is_a(cx, rt, area, "Storage")) {
+        return Err(cx.type_error(rt, "Failed to execute 'initStorageEvent' on 'StorageEvent': parameter 8 is not of type 'Storage'."));
+    }
+    init_event(cx, rt, call)?;
+    if with_event(cx, d, |e| e.dispatching).unwrap_or(true) {
+        return Ok(Value::UNDEFINED);
+    }
+    cx.slot_set(rt, call.this, "storageArea", if area.is_undefined() { Value::NULL } else { area })?;
+    with_event(cx, d, |e| {
+        for (name, v) in [("key", key), ("oldValue", old), ("newValue", new), ("url", Some(url))] {
+            e.set_str(name, v);
+        }
+    });
+    Ok(Value::UNDEFINED)
+}
+
+/// `initCompositionEvent(type, bubbles, cancelable, view, data)`.
+fn init_composition_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let d = init_of(cx, rt, call, "CompositionEvent", "initCompositionEvent")?;
+    let view = call.arg(3);
+    if !(view.is_nullish() || is_window(cx, rt, view)) {
+        return Err(cx.type_error(rt, "Failed to execute 'initCompositionEvent' on 'CompositionEvent': parameter 4 is not of type 'Window'."));
+    }
+    // Sin `data` queda la cadena "undefined", como en Chrome.
+    let data: Rc<str> = (&*to_str(cx, rt, call.arg(4))?).into();
+    init_event(cx, rt, call)?;
+    if with_event(cx, d, |e| e.dispatching).unwrap_or(true) {
+        return Ok(Value::UNDEFINED);
+    }
+    cx.slot_set(rt, call.this, "view", if view.is_undefined() { Value::NULL } else { view })?;
+    with_event(cx, d, |e| {
+        e.set_num("detail", 0.0);
+        e.set_str("data", Some(data));
+    });
+    Ok(Value::UNDEFINED)
+}
+
+type Method = fn(&Cx, &mut Runtime, &CallInfo) -> HostResult;
+
+/// `init*Event` de clases que registra el nucleo: se crean y se ponen en su prototipo cuando
+/// se construye la clase, asi que un documento que no las usa no paga nada.
+fn legacy_inits(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
+    let list: [(&'static str, &'static str, Method); 3] = [
+        ("MessageEvent", "initMessageEvent", init_message_event),
+        ("StorageEvent", "initStorageEvent", init_storage_event),
+        ("CompositionEvent", "initCompositionEvent", init_composition_event),
+    ];
+    for (class, name, f) in list {
+        let c = cx.clone();
+        rt.when_built(reg.get(class), move |rt, _, proto| {
+            let method = rt.new_function(name, 1, move |rt, call| f(&c, rt, call));
+            let method = rt.root(method);
+            // En un prototipo recien hecho no puede fallar.
+            let m = method.get(rt);
+            let _ = rt.define_property(proto, name, m, true);
+        });
+    }
+}
+
 /// `TextEvent`, `TouchEvent`, `Touch`, `TouchList` e `InputDeviceCapabilities`.
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
+    legacy_inits(cx, rt, reg);
     // Sin constructor: solo la da `createEvent`.
     Cls::new(cx, "TextEvent")
         .parent(reg.get("UIEvent"))

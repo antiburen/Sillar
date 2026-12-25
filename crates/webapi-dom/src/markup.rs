@@ -271,6 +271,24 @@ pub(crate) fn parse_html(cx: &Cx, text: &str, url: String, shadows: bool) -> Nod
     doc
 }
 
+/// El documento de `XMLHttpRequest.responseXML`: sin ventana y con la URL de la respuesta; `None`
+/// si no se puede analizar.
+fn response_document(cx: &Cx, rt: &mut Runtime, text: &str, html: bool, ty: &str, url: String) -> Res<Option<NodeId>> {
+    if text.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
+        return Ok(None);
+    }
+    domcore::check_capacity(cx, rt, text.len() / 2 + 8)?;
+    if html {
+        return Ok(Some(parse_html(cx, text, url, false)));
+    }
+    let doc = rsm_webapi_core::document::new_document(cx, rt, DocInfo { html: false, content_type: ty.into(), url: url.into(), quirks: false })?;
+    let parsed = parse_xml_into(&mut cx.doc_mut(), XmlParser::document(text, doc));
+    Ok(parsed.ok().map(|extras| {
+        apply_extras(cx, extras);
+        doc
+    }))
+}
+
 pub fn parse_from_string(cx: &Cx, rt: &mut Runtime, text: &str, ty: &str) -> Res<NodeId> {
     if text.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Markup too large."));
@@ -307,6 +325,19 @@ pub fn parse_from_string(cx: &Cx, rt: &mut Runtime, text: &str, ty: &str) -> Res
 }
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
+    // Para `rsm-webapi-net`, que no conoce el analizador: `(texto, es_html, tipo, url)`.
+    let c = cx.clone();
+    let parse = rt.new_function("", 4, move |rt, call| {
+        let text = to_str(&c, rt, call.arg(0))?;
+        let html = call.arg(1) == Value::TRUE;
+        let ty = to_str(&c, rt, call.arg(2))?;
+        let url = to_str(&c, rt, call.arg(3))?;
+        match response_document(&c, rt, &text, html, &ty, url.to_string())? {
+            Some(doc) => c.wrap(rt, doc),
+            None => Ok(Value::NULL),
+        }
+    });
+    cx.set_misc(rt, "responseDocument", parse);
     Cls::new(cx, "DOMParser")
         .ctor(|cx, rt, call| {
             let c = cx.c().get("DOMParser");

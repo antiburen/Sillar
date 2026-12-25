@@ -3,7 +3,7 @@
 //! [`rsm_editing::picker`]. Como la lista de un `<select>`, lo dibuja el motor encima de la
 //! pagina, que no ve nada de lo que pasa dentro: solo `input` y `change` en su campo.
 
-use crate::controls::{Popup, ascent_descent, label, measure};
+use crate::controls::{POPUP_PAGE, Popup, ascent_descent, label, measure};
 use crate::hooks::DomEvent;
 use crate::host::{Key, Modifiers};
 use crate::page::Doc;
@@ -116,14 +116,24 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
 }
 
 impl Doc {
-    /// Abre el selector del campo de fecha u hora `n`, si puede tenerlo y cabe.
+    pub(crate) fn open_list(&mut self, n: NodeId) {
+        if self.kind(n) != Some(Kind::Select) || forms::rows(self.dom.doc(), n) != 1 {
+            return;
+        }
+        let list = forms::choices(self.dom.doc(), n);
+        let on = self.view.shared.forms.borrow().selected(self.dom.doc(), n, &list).first().copied();
+        self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(POPUP_PAGE - 1), keyed: None, picker: None });
+        self.view.canvas.stale = true;
+    }
+
+    /// Abre el selector de un campo de fecha u hora, o la lista de un `<select>` de una fila ([`Doc::open_list`]).
     pub(crate) fn open_picker(&mut self, n: NodeId) {
         // Ya abierto en ese campo (una pagina llama a `showPicker()` al pulsarlo): sigue como esta.
         if self.view.popup.as_ref().is_some_and(|p| p.node == n && p.picker.is_some()) {
             return;
         }
         self.flush();
-        let Some(Kind::Moment(ty)) = self.kind(n) else { return };
+        let Some(Kind::Moment(ty)) = self.kind(n) else { return self.open_list(n) };
         let value = self.view.shared.forms.borrow().get(n).map_or_else(String::new, |c| c.edit.text().to_string());
         let open = Open { ty, focus: self.view.ui.focus, original: value.clone(), changed: value, state: State::default(), wheel: 0.0 };
         let popup = Popup { node: n, hover: None, top: 0, keyed: None, picker: Some(open) };

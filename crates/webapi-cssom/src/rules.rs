@@ -970,7 +970,42 @@ fn grouping(c: Cls) -> Cls {
     })
 }
 
+/// La hoja que pone el `<style>` que es `this`, si la tiene.
+fn style_element_sheet(cx: &Cx, rt: &mut Runtime, this: Value) -> Res<Option<Rc<SheetRec>>> {
+    let n = cx.node_of(rt, this).filter(|&n| cx.doc().element(n).is_some_and(|e| e.is_html("style")));
+    let Some(n) = n else { return Err(cx.type_error(rt, "Illegal invocation")) };
+    let infos = cx.with_host(|h, d| h.style_sheets(d));
+    Ok(infos.iter().find(|i| i.owner == Some(n)).map(|i| SheetRec::by_id(i.id)))
+}
+
+/// `HTMLStyleElement.disabled`: el de su hoja; sin ella se lee falso y ponerlo no hace nada. La
+/// clase la registra el nucleo, asi que se crea y se le pone cuando se construye.
+fn style_disabled(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
+    let cx = cx.clone();
+    rt.when_built(reg.get("HTMLStyleElement"), move |rt, _, proto| {
+        let c = cx.clone();
+        let get = rt.new_function("get disabled", 0, move |rt, call| {
+            let sheet = style_element_sheet(&c, rt, call.this)?;
+            boolean(sheet.is_some_and(|s| s.read(&c, |s| s.disabled).unwrap_or(false)))
+        });
+        // Con raiz antes de reservar nada mas.
+        let get = rt.root(get);
+        let set = rt.new_function("set disabled", 1, move |rt, call| {
+            let v = to_bool(rt, call.arg(0));
+            if let Some(sheet) = style_element_sheet(&cx, rt, call.this)? {
+                sheet.write(&cx, |s| s.disabled = v);
+            }
+            UNDEF
+        });
+        let set = rt.root(set);
+        // En un prototipo recien hecho no puede fallar.
+        let (g, s) = (get.get(rt), set.get(rt));
+        let _ = rt.define_accessor(proto, "disabled", g, s);
+    });
+}
+
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
+    style_disabled(cx, rt, reg);
     register_lists(cx, rt, reg);
     register_sheets(cx, rt, reg);
     register_rules(cx, rt, reg)

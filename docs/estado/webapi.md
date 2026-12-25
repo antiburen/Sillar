@@ -381,7 +381,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - `document.fonts` enumera como conjunto las caras `@font-face`
   del documento (`size`, `forEach`, iteración, `has`), con su estado; las que solo tienen `local()` se quedan en `unloaded`
   (huella digital), pero con `local()` y `url()` juntos el estado sí deja ver si la fuente local está instalada, como en
-  Chrome. `new FontFace(familia, 'url(...)', descriptores)` crea caras: `load()` las descarga y
+  Chrome. `new FontFace(familia, 'url(...)', descriptores)` (con `width` o `stretch`; `size-adjust` no se interpreta,
+  así que no hay `sizeAdjust`) crea caras: `load()` las descarga y
   `document.fonts.add`/`delete`/`clear` las ponen o quitan de uso (las de las hojas no se pueden quitar). Los
   orígenes binarios (`ArrayBuffer`) no se cargan (la cara queda en `error`), `loaded` de una cara de script se
   resuelve mirando su estado cada 50 ms (como mucho un minuto; después, al volver a pedir el estado), no hay eventos `loading`/`loadingdone` por cara y como mucho hay 128 caras
@@ -513,6 +514,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `systemLanguage` (`SVGStringList`) deciden lo que se dibuja, tambien en `<switch>`; no en los patrones ni las mascaras.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay
   arrastrar y soltar (tampoco `dragstart` del usuario), y `setDragImage` no hace nada.
+- `XMLHttpRequest.responseXML` y `responseType = 'document'`: XML (`text/xml`, `application/xml`, `+xml` o sin tipo) y,
+  solo pidiendo un documento, HTML; el documento no tiene ventana. A diferencia de Chrome, una URL `data:` de otro tipo
+  no se analiza como XML.
+- Clases sin más miembros que los de la norma vieja: `initMessageEvent`, `initStorageEvent` e `initCompositionEvent`.
+  `MessageEvent` no tiene `userActivation`, y `ProcessingInstruction` no tiene `sheet` ni métodos de atributos.
 - XHR síncrono, sin `loadstart` ni `progress`; un fallo de red lanza `NetworkError`. En los workers bloquea solo su
   hilo, como mucho 60 s o su `timeout`. En la ventana el hilo de la página espera sin ejecutar nada suyo, como mucho
   55 s (Chrome no tiene tope propio); hay política `sync-xhr`; durante `beforeunload`, `pagehide` y `unload` lanza sin

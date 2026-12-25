@@ -127,7 +127,7 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             cx,
             rt,
             "InvalidStateError",
-            "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() cannot be used on immutable controls.",
+            "Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() cannot be used on immutable controls.",
         ));
     }
     // Como la norma: en un marco de otro origen que la pestaña solo abren el de archivos y el de
@@ -137,7 +137,12 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return Err(dom_err(cx, rt, "SecurityError", "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() called from cross-origin iframe."));
     }
     if !rsm_webapi_core::page::transient_activation(cx) {
-        return Err(dom_err(cx, rt, "NotAllowedError", "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() requires a user gesture."));
+        return Err(dom_err(
+            cx,
+            rt,
+            "NotAllowedError",
+            "Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires user activation.",
+        ));
     }
     // El de fecha y hora lo abre el motor; los demas tipos no tienen selector propio aqui.
     if is_file(cx, n) {
