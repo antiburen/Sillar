@@ -7,7 +7,7 @@ use crate::controls;
 use crate::display::Recorder;
 use crate::page::Doc;
 use crate::view::View;
-use rsm_css::ComputedStyle;
+use rsm_css::{ComputedStyle, StateFlags};
 use rsm_dom::{Document, NodeId};
 use rsm_gfx::{Color, DisplayList, Rect, Transform};
 use rsm_layout::{Affine, Hit, Part};
@@ -107,6 +107,12 @@ impl View {
 
     /// Lo que pide el guion.
     pub(crate) fn transition_request(&mut self, doc: &Document, request: rsm_webapi::view_transition::ViewTransitionRequest) {
+        // La transicion en curso, o sus tipos, cambian lo que casa en la raiz.
+        if request == rsm_webapi::view_transition::ViewTransitionRequest::Marked
+            && let Some(root) = doc.document_element()
+        {
+            self.styles.state_changed(doc, root, StateFlags::ACTIVE_VIEW_TRANSITION);
+        }
         self.transition.request(doc, &mut self.styles, request);
         self.transition_changed();
         self.canvas.stale = true;

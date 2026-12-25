@@ -267,3 +267,48 @@ fn scripts_read_and_animate_the_pseudo_elements_by_name() {
     assert_eq!(t.js("style('::view-transition-new(box)', 'zIndex')"), "auto");
     assert_eq!(t.errors(), Vec::<&str>::new());
 }
+
+#[test]
+fn types_and_the_active_pseudo_classes_follow_the_transition() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.js("const root = document.documentElement; const sheet = document.createElement('style');\
+          sheet.textContent = 'html:active-view-transition { color: rgb(1, 2, 3) } html:active-view-transition-type(uno, dos) { background-color: rgb(4, 5, 6) }\
+              html:active-view-transition-type(lenta)::view-transition-group(*) { animation-duration: 3s } :active-view-transition .box { outline: 1px solid red }';\
+          document.head.append(sheet);\
+          const seen = () => [root.matches(':active-view-transition'), root.matches(':active-view-transition-type(tres, dos)'),\
+              getComputedStyle(root).color, getComputedStyle(root).backgroundColor, getComputedStyle(a).outlineStyle].join(' ')");
+    t.paint();
+    let off = "false false rgb(0, 0, 0) rgb(255, 255, 255) none";
+    let on = "true true rgb(1, 2, 3) rgb(4, 5, 6) solid";
+    let plain = "true false rgb(1, 2, 3) rgb(255, 255, 255) solid";
+    assert_eq!(t.js("seen()"), off);
+    // Los selectores casan desde la llamada, antes de capturar.
+    t.js("t = document.startViewTransition({ types: ['lenta', 'dos', 'dos'], update: move }); watch(t)");
+    assert_eq!(t.js("seen()"), on);
+    assert_eq!(
+        t.js("[String(t.types), t.types === t.types, t.types.size, [...t.types], t.types.has('dos'), t.types.add('x')].join()"),
+        "[object ViewTransitionTypeSet],true,2,lenta,dos,true,"
+    );
+    turns(&mut t, 2, 0);
+    assert_eq!(log(&mut t), "update,updateCallbackDone,ready");
+    assert_eq!(t.js("getComputedStyle(root, '::view-transition-group(box)').animationDuration"), "3s");
+    // Cambiar los tipos se nota en los estilos.
+    t.js("t.types.delete('dos')");
+    assert_eq!(t.js("seen()"), plain);
+    t.js("t.types.add('uno')");
+    assert_eq!(t.js("[root.matches(':active-view-transition-type(uno)'), getComputedStyle(root).backgroundColor].join(' ')"), "true rgb(4, 5, 6)");
+    t.js("t.skipTransition()");
+    assert_eq!(t.js("seen()"), off);
+    // Otra encima: cuentan los suyos y no los de la anterior.
+    t.js("var old = document.startViewTransition({ types: ['dos'] }); watch(old); t = document.startViewTransition(); old.types.add('uno'); watch(t)");
+    assert_eq!(t.js("seen()"), plain);
+    turns(&mut t, 30, 16);
+    assert_eq!(t.js("seen()"), off);
+    assert_eq!(t.js("[t.types.size, document.body.matches(':active-view-transition'), CSS.supports('selector(:active-view-transition-type(a, b))'), CSS.supports('selector(:active-view-transition-type())')].join()"), "0,false,true,false");
+    assert_eq!(
+        t.js("try { document.startViewTransition({ types: 'ab' }) } catch (e) { e.message }"),
+        "Failed to execute 'startViewTransition' on 'Document': Failed to read the 'types' property from 'ViewTransitionOptions': The provided value cannot be converted to a sequence."
+    );
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}

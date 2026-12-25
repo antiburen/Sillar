@@ -95,6 +95,8 @@ impl Controller {
                 State::Updating { id: own, viewport, old, .. } if own == id => self.state = State::Activating { id, viewport, old },
                 other => self.state = other,
             },
+            // Solo cambia lo que casa con `:active-view-transition`; de eso se ocupa el motor.
+            Request::Marked => {}
             Request::Skip(id) => {
                 if self.state.id() == Some(id) {
                     self.end(doc, styles);

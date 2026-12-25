@@ -7,7 +7,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{call, define_native, get, is_callable};
+use rsm_webapi_core::bind::{call, define_native, get, to_str};
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_host::view_transition::{ViewTransitionEvent, ViewTransitionRequest};
 use std::rc::Rc;
@@ -25,12 +25,14 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if rsm_webapi_core::worker::is_worker(cx) || !rt.has_property(global, "Document").map_err(|e| cx.jerr(e))? {
         return Ok(());
     }
-    let c = cx.clone();
-    rt.define_lazy_property(global, "ViewTransition", false, move |rt, _| {
-        let api = load(&c, rt)?;
-        get(&c, rt, api, "ViewTransition")
-    })
-    .map_err(|e| cx.jerr(e))?;
+    for name in ["ViewTransition", "ViewTransitionTypeSet"] {
+        let c = cx.clone();
+        rt.define_lazy_property(global, name, false, move |rt, _| {
+            let api = load(&c, rt)?;
+            get(&c, rt, api, name)
+        })
+        .map_err(|e| cx.jerr(e))?;
+    }
     let c = cx.clone();
     rt.when_built(cx.c().get("Document"), move |rt, _, proto| {
         let c = c.clone();
@@ -73,7 +75,7 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let init = rt.eval_internal(include_str!("view_transition.js"), "rsm:view-transition").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    for (name, arity, f) in [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("later", 1, later)] {
+    for (name, arity, f) in [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("mark", 2, mark), ("later", 1, later)] {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
         define_native(cx, rt, n, name, v, false)?;
@@ -81,39 +83,38 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
-    let class = get(cx, rt, api, "ViewTransition")?;
-    rt.shape_interface(class).map_err(|e| cx.jerr(e))?;
+    for name in ["ViewTransition", "ViewTransitionTypeSet"] {
+        let class = get(cx, rt, api, name)?;
+        rt.shape_interface(class).map_err(|e| cx.jerr(e))?;
+    }
     cx.set_misc(rt, MISC, api);
     drop(keep);
     Ok(api)
 }
 
-/// `startViewTransition(cambio)` o `({ update, types })`.
+/// `startViewTransition(cambio)` o `({ update, types })`; el argumento lo entiende el guion.
 fn start(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let node = rsm_webapi_core::document::this_doc(cx, rt, c)?;
-    let arg = c.arg(0);
-    let update = if is_callable(rt, arg) {
-        arg
-    } else if arg.is_undefined() || arg == Value::NULL {
-        Value::NULL
-    } else if arg.is_object() {
-        let update = get(cx, rt, arg, "update")?;
-        if update.is_undefined() { Value::NULL } else { update }
-    } else {
-        return Err(failed(cx, rt, "Overload resolution failed."));
-    };
-    if update != Value::NULL && !is_callable(rt, update) {
-        return Err(failed(cx, rt, "Failed to read the 'update' property from 'ViewTransitionOptions': The given value is not a function."));
-    }
     // Sin pantalla que mirar (documento oculto, en blanco o hecho por un script), solo cambia.
     let hidden = node != cx.doc().root() || cx.page.borrow().hidden || cx.dead.get() || rsm_webapi_core::blank::is_blank_frame(cx);
     let api = load(cx, rt)?;
     let f = get(cx, rt, api, "start")?;
-    call(cx, rt, f, Value::UNDEFINED, &[update, Value::boolean(hidden)])
+    call(cx, rt, f, Value::UNDEFINED, &[c.arg(0), Value::boolean(hidden)])
 }
 
-fn failed(cx: &Cx, rt: &mut Runtime, why: &str) -> Value {
-    cx.type_error(rt, &format!("Failed to execute 'startViewTransition' on 'Document': {why}"))
+/// Lo que miran `:active-view-transition` y `:active-view-transition-type()`: con 0 se quita la
+/// transicion, con 1 queda sin tipos, con 2 se anade uno y con 3 se quita.
+fn mark(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> Res<Value> {
+    let op = c.arg(0).as_number().map_or(0, |n| n as u8);
+    if op > 1 {
+        let name = to_str(cx, rt, c.arg(1))?;
+        if !cx.doc_mut().set_view_transition_type(&name, op == 2) {
+            return Ok(Value::UNDEFINED);
+        }
+    } else {
+        cx.doc_mut().set_view_transition(op == 1);
+    }
+    send(cx, ViewTransitionRequest::Marked)
 }
 
 fn id(c: &CallInfo) -> u32 {

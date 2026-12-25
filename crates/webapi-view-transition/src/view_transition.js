@@ -18,6 +18,101 @@
   };
   let making = null;
 
+  // `ViewTransitionTypeSet`: las cadenas que mira `:active-view-transition-type()`.
+  const SetC = W.Set, sizeOf = W['Set.size'], sAdd = W['Set.add'], sHas = W['Set.has'], sDelete = W['Set.delete'];
+  const sClear = W['Set.clear'], sValues = W['Set.values'], sEntries = W['Set.entries'], sForEach = W['Set.forEach'];
+  const next = W['SetIterator.next'], create = W['Object.create'], protoOf = W['Object.getPrototypeOf'];
+  const ITERATOR = W.Symbol.iterator;
+  const T = new WM(), I = new WM();
+  const state = o => {
+    const x = o !== null && typeof o === 'object' ? apply(wmGet, T, [o]) : undefined;
+    if (x === undefined) throw new TE('Illegal invocation');
+    return x;
+  };
+  const need = (n, m) => { if (!n) throw new TE("Failed to execute '" + m + "' on 'ViewTransitionTypeSet': 1 argument required, but only 0 present."); };
+  // Como en Chrome, el iterador hereda del de `Set`.
+  const IP = create(protoOf(apply(sValues, new SetC(), [])));
+  dp(IP, 'next', { value: ({ next() {
+    const it = apply(wmGet, I, [this]);
+    if (it === undefined) throw new TE('Illegal invocation');
+    return apply(next, it, []);
+  } }).next, writable: true, enumerable: true, configurable: true });
+  dp(IP, tagSym, { value: 'ViewTransitionTypeSet Iterator', configurable: true });
+  const iterate = (o, f) => {
+    const x = state(o), it = create(IP);
+    apply(wmSet, I, [it, apply(f, x.types, [])]);
+    return it;
+  };
+  let makingSet = null;
+
+  class ViewTransitionTypeSet {
+    constructor() {
+      const x = makingSet;
+      if (x === null) throw new TE("Failed to construct 'ViewTransitionTypeSet': Illegal constructor");
+      makingSet = null;
+      apply(wmSet, T, [this, x]);
+    }
+    get size() { return apply(sizeOf, state(this).types, []); }
+    // Como en Chrome, `add` no devuelve el conjunto.
+    add(value) {
+      const x = state(this); need(arguments.length, 'add');
+      const v = `${value}`;
+      apply(sAdd, x.types, [v]);
+      if (current === x) N.mark(2, v);
+    }
+    clear() {
+      const x = state(this);
+      apply(sClear, x.types, []);
+      if (current === x) N.mark(1);
+    }
+    delete(value) {
+      const x = state(this); need(arguments.length, 'delete');
+      const v = `${value}`, was = apply(sDelete, x.types, [v]);
+      if (was && current === x) N.mark(3, v);
+      return was;
+    }
+    entries() { return iterate(this, sEntries); }
+    forEach(callback) {
+      const x = state(this); need(arguments.length, 'forEach');
+      if (typeof callback !== 'function') throw new TE("Failed to execute 'forEach' on 'ViewTransitionTypeSet': parameter 1 is not of type 'Function'.");
+      const self = this, to = arguments.length > 1 ? arguments[1] : undefined;
+      apply(sForEach, x.types, [v => { apply(callback, to, [v, v, self]); }]);
+    }
+    has(value) { const x = state(this); need(arguments.length, 'has'); return apply(sHas, x.types, [`${value}`]); }
+    keys() { return iterate(this, sValues); }
+    values() { return iterate(this, sValues); }
+  }
+  delete ViewTransitionTypeSet.prototype.constructor;
+  dp(ViewTransitionTypeSet.prototype, 'constructor', { value: ViewTransitionTypeSet, writable: true, configurable: true });
+  dp(ViewTransitionTypeSet.prototype, tagSym, { value: 'ViewTransitionTypeSet', configurable: true });
+  dp(ViewTransitionTypeSet.prototype, ITERATOR, { value: ViewTransitionTypeSet.prototype.values, writable: true, configurable: true });
+
+  // Lo que mira la cascada de la transicion `s` al empezar.
+  const mark = s => {
+    N.mark(1);
+    apply(sForEach, s.types, [v => { N.mark(2, v); }]);
+  };
+
+  // El argumento de `startViewTransition`: el cambio, o `{ types, update }`, leidos en ese orden.
+  const options = (arg, types) => {
+    const where = "Failed to execute 'startViewTransition' on 'Document': ";
+    if (typeof arg === 'function') return arg;
+    if (arg === undefined || arg === null) return null;
+    if (typeof arg !== 'object') throw new TE(where + 'Overload resolution failed.');
+    const read = "Failed to read the '";
+    const list = arg.types;
+    if (list !== undefined && list !== null) {
+      if (typeof list !== 'object' && typeof list !== 'function' || typeof list[ITERATOR] !== 'function') {
+        throw new TE(where + read + "types' property from 'ViewTransitionOptions': The provided value cannot be converted to a sequence.");
+      }
+      for (const t of list) apply(sAdd, types, [`${t}`]);
+    }
+    const update = arg.update;
+    if (update === undefined || update === null) return null;
+    if (typeof update !== 'function') throw new TE(where + read + "update' property from 'ViewTransitionOptions': The given value is not a function.");
+    return update;
+  };
+
   class ViewTransition {
     constructor() {
       const x = making;
@@ -28,6 +123,11 @@
     get finished() { return promise(this, 'finished'); }
     get ready() { return promise(this, 'ready'); }
     get updateCallbackDone() { return promise(this, 'updateCallbackDone'); }
+    get types() {
+      const x = of(this);
+      if (x === undefined) throw new TE('Illegal invocation');
+      return x.typeSet;
+    }
     skipTransition() {
       const x = of(this);
       if (x === undefined) throw new TE('Illegal invocation');
@@ -62,7 +162,9 @@
 
   const end = s => {
     s.phase = 'done';
-    if (current === s) current = null;
+    if (current !== s) return;
+    current = null;
+    N.mark(0);
   };
 
   // El cambio del documento, una sola vez. Con `await` y no con `then`, que buscaria la especie en
@@ -93,14 +195,22 @@
     settle(s);
   };
 
-  const start = (update, hidden) => {
-    const s = setProto({ id: ++last, phase: 'capture', update, called: false, skipped: false, outcome: null, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+  const start = (arg, hidden) => {
+    const types = new SetC(), update = options(arg, types);
+    const s = setProto({ id: ++last, phase: 'capture', update, types, typeSet: null, called: false, skipped: false, outcome: null, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+    makingSet = s;
+    s.typeSet = new ViewTransitionTypeSet();
     making = s;
     const transition = new ViewTransition();
     if (current !== null) skip(current, abort('New ViewTransition started'));
     current = s;
-    if (hidden) skip(s, invalid(''));
-    else N.start(s.id);
+    if (hidden) {
+      skip(s, invalid(''));
+    } else {
+      // Antes de capturar: la pagina pone nombres solo mientras dura.
+      mark(s);
+      N.start(s.id);
+    }
     return transition;
   };
 
@@ -128,5 +238,5 @@
     }
   };
 
-  return setProto({ ViewTransition, start, event }, null);
+  return setProto({ ViewTransition, ViewTransitionTypeSet, start, event }, null);
 })

@@ -211,6 +211,8 @@ pub struct Document {
     custom: FastMap<NodeId, CustomState>,
     /// Los nombres de `ElementInternals.states` de cada elemento que tiene alguno.
     states: FastMap<NodeId, std::collections::HashSet<Box<str>>>,
+    /// Los tipos de la transicion de vista en curso; `None` si no hay (`:active-view-transition`).
+    view_transition: Option<Vec<Box<str>>>,
     /// Raiz de sombra -> sus datos.
     shadows: FastMap<NodeId, ShadowRoot>,
     /// Anfitrion -> raiz de sombra.
@@ -260,6 +262,7 @@ impl Document {
             form_owners: Default::default(),
             custom: Default::default(),
             states: Default::default(),
+            view_transition: None,
             shadows: Default::default(),
             shadow_of: Default::default(),
             assigned: Default::default(),

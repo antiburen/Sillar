@@ -217,4 +217,4 @@ excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separa
 excepcion rsm-webapi-typedom  2380  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
 excepcion rsm-temporal        6724  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
 excepcion rsm-view-transition        909  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
-excepcion rsm-webapi-view-transition 313  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
+excepcion rsm-webapi-view-transition 435  2027-06-30  con sus tipos (ViewTransitionTypeSet): su tamano mas un 10 %

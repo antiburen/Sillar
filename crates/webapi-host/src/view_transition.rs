@@ -9,6 +9,8 @@ pub enum ViewTransitionRequest {
     Updated(u32),
     /// Dejarla: la pantalla vuelve a pintar lo que hay.
     Skip(u32),
+    /// La transicion en curso, o sus tipos, cambiaron para los selectores (estan en el documento).
+    Marked,
 }
 
 /// Lo que se le contesta.

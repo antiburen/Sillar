@@ -516,6 +516,7 @@ impl Deps {
             Simple::Dir(_) => self.add_attrs(&["dir"], scope | DEP_SUBTREE),
             // No hay tal atributo: es el aviso de que cambio el `CustomStateSet`.
             Simple::State(_) => self.add_attrs(&[":state"], scope),
+            Simple::ActiveViewTransitionType(_) => self.add_state(F::ACTIVE_VIEW_TRANSITION, scope),
             Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) => {
                 self.list(l, scope);
             }
@@ -601,6 +602,7 @@ impl Deps {
                 P::Fullscreen => self.add_state(F::FULLSCREEN, scope),
                 P::PictureInPicture => self.add_state(F::PICTURE_IN_PICTURE, scope),
                 P::Modal => self.add_state(F::MODAL, scope),
+                P::ActiveViewTransition => self.add_state(F::ACTIVE_VIEW_TRANSITION, scope),
                 P::PopoverOpen => self.add_state(F::POPOVER_OPEN, scope),
                 P::Autofill => self.add_state(F::AUTOFILL, scope),
                 P::Playing | P::Paused => self.add_state(F::PLAYING, scope),
@@ -844,6 +846,7 @@ fn is_state(p: PseudoClass) -> bool {
             | P::Fullscreen
             | P::PictureInPicture
             | P::Modal
+            | P::ActiveViewTransition
             | P::PopoverOpen
             | P::Open
             | P::Autofill

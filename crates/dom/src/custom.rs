@@ -83,6 +83,31 @@ impl Document {
         self.states.remove(&id);
     }
 
+    /// Los tipos de la transicion de vista en curso, si hay alguna.
+    pub fn view_transition_types(&self) -> Option<&[Box<str>]> {
+        self.view_transition.as_deref()
+    }
+
+    /// Pone, sin tipos, o quita la transicion de vista en curso. No cambia el arbol: quien
+    /// calcula estilos se entera aparte.
+    pub fn set_view_transition(&mut self, active: bool) {
+        self.view_transition = active.then(Vec::new);
+    }
+
+    /// Anade o quita un tipo de la transicion en curso y dice si algo cambio. Se guardan hasta
+    /// 1024: los de mas no casan.
+    pub fn set_view_transition_type(&mut self, name: &str, on: bool) -> bool {
+        let Some(types) = &mut self.view_transition else { return false };
+        match (types.iter().position(|t| &**t == name), on) {
+            (None, true) if types.len() < 1024 => types.push(name.into()),
+            (Some(i), false) => {
+                types.remove(i);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// `:defined`: el elemento no es personalizado o ya se construyo.
     pub fn is_defined(&self, id: NodeId) -> bool {
         matches!(self.custom_state(id), CustomState::Uncustomized | CustomState::Custom)

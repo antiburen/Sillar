@@ -147,7 +147,7 @@ pseudo_classes! {
     OnlyChild = "only-child", FirstOfType = "first-of-type", LastOfType = "last-of-type",
     OnlyOfType = "only-of-type", Scope = "scope", Defined = "defined",
     Fullscreen = "fullscreen" | "-webkit-full-screen", Modal = "modal",
-    PopoverOpen = "popover-open", Open = "open", Autofill = "autofill" | "-webkit-autofill",
+    PopoverOpen = "popover-open", ActiveViewTransition = "active-view-transition", Open = "open", Autofill = "autofill" | "-webkit-autofill",
     Playing = "playing", Paused = "paused", PictureInPicture = "picture-in-picture",
     // Solo dentro de `::cue()` (WebVTT).
     Past = "past", Future = "future",
@@ -215,6 +215,8 @@ pub enum Simple {
     Dir(bool),
     /// `:state()`: un nombre del `CustomStateSet` del elemento, tal cual se escribe.
     State(Box<str>),
+    /// `:active-view-transition-type()`: la raiz, si la transicion en curso tiene alguno.
+    ActiveViewTransitionType(Box<[Box<str>]>),
     Is(SelectorList),
     Where(SelectorList),
     Not(SelectorList),
@@ -317,7 +319,7 @@ impl Simple {
             Self::Universal | Self::Namespace(_) | Self::DefaultNamespace(_) | Self::Where(_) | Self::HasAnchor | Self::Scoped => 0,
             Self::Type { .. } => 1,
             Self::Id(_) => 1 << 20,
-            Self::Class(_) | Self::Attr(_) | Self::Pseudo(_) | Self::Lang(_) | Self::Dir(_) | Self::State(_) => 1 << 10,
+            Self::Class(_) | Self::Attr(_) | Self::Pseudo(_) | Self::Lang(_) | Self::Dir(_) | Self::State(_) | Self::ActiveViewTransitionType(_) => 1 << 10,
             Self::Is(l) | Self::Not(l) => l.max_specificity(),
             Self::Host(l) => add_specificity(1 << 10, l.as_ref().map_or(0, SelectorList::max_specificity)),
             Self::HostContext(l) => add_specificity(1 << 10, l.max_specificity()),
@@ -392,6 +394,14 @@ impl Simple {
             Self::State(name) => {
                 out.push_str(":state(");
                 write_ident(name, out);
+                out.push(')');
+            }
+            Self::ActiveViewTransitionType(types) => {
+                out.push_str(":active-view-transition-type(");
+                for (i, x) in types.iter().enumerate() {
+                    out.push_str(if i > 0 { ", " } else { "" });
+                    write_ident(x, out);
+                }
                 out.push(')');
             }
             Self::Is(l) => list(":is(", l, out),
@@ -1149,6 +1159,7 @@ impl<'a> SelectorParser<'a> {
                 _ => return None,
             },
             "state" => Simple::State(p.ident()?.into()),
+            "active-view-transition-type" => Simple::ActiveViewTransitionType(p.comma_list(|p| p.ident().map(Into::into))?.into()),
             "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
                 let kind = match name {
                     "nth-child" => NthKind::Child,

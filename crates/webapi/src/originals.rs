@@ -23,7 +23,7 @@ const WANTED: &[(&str, &str)] = &[
     ("ArrayBuffer", "isView byteLength slice"),
     ("Date", "getTime"),
     ("Map", "get set has delete forEach clear size entries"),
-    ("Set", "add has delete clear values size"),
+    ("Set", "add has delete clear values entries forEach size"),
     ("AbstractRange", "startContainer startOffset endContainer endOffset"),
     ("WeakMap", "get set"),
     ("Math", "min trunc cos sin tan sqrt"),

@@ -43,6 +43,9 @@ impl StateFlags {
     pub const PICTURE_IN_PICTURE: Self = Self(1 << 21);
     /// El control tiene un `min` o un `max` que se entiende y su valor no los pasa.
     pub const IN_RANGE: Self = Self(1 << 22);
+    /// La raiz con una transicion de vista en curso. Lo responde el documento; la marca es para
+    /// saber que recalcular al cambiar.
+    pub const ACTIVE_VIEW_TRANSITION: Self = Self(1 << 23);
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -485,6 +488,10 @@ impl<'a> MatchContext<'a> {
                 dir.eq_ignore_ascii_case("rtl") == *rtl
             }
             Simple::State(name) => self.doc.has_state(node, name),
+            Simple::ActiveViewTransitionType(any) => {
+                let on = self.doc.view_transition_types().filter(|_| self.doc.document_element() == Some(node));
+                on.is_some_and(|types| any.iter().any(|t| types.contains(t)))
+            }
             Simple::Is(l) | Simple::Where(l) | Simple::Parent(Some(l)) => self.any(l, node, depth),
             Simple::Not(l) => !self.any(l, node, depth),
             Simple::Parent(None) | Simple::Scoped => self.is_scope(node),
@@ -758,6 +765,7 @@ impl<'a> MatchContext<'a> {
             P::Fullscreen => has(StateFlags::FULLSCREEN),
             P::PictureInPicture => has(StateFlags::PICTURE_IN_PICTURE),
             P::Modal => has(StateFlags::MODAL),
+            P::ActiveViewTransition => self.doc.view_transition_types().is_some() && self.doc.document_element() == Some(node),
             P::PopoverOpen => has(StateFlags::POPOVER_OPEN),
             P::Open => html(&["details", "dialog"]) && e.attr("open").is_some(),
             P::Autofill => has(StateFlags::AUTOFILL),
