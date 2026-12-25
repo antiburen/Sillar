@@ -111,7 +111,7 @@ pub(crate) fn collapse(e: &Engine, table: u32, m: &Model) -> (Grid, Sides) {
     }
     g.ver = vec![EMPTY; rows * (cols + 1)];
     g.hor = vec![EMPTY; (rows + 1) * cols];
-    let style = |b: u32| &*e.t.b(b).style;
+    let style = |b: u32| e.t.b(b).style();
     // De mayor a menor prioridad de origen.
     for c in &m.cells {
         let (st, z, r) = (style(c.bx), c.row + c.rows, c.col + c.cols);

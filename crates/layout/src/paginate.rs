@@ -63,7 +63,7 @@ impl Layout {
         let f = self.store.get(id);
         if let Some(l) = &f.lines {
             // `orphans` y `widows`: las primeras y las ultimas lineas van juntas.
-            let st = &self.tree.b(f.bx).style.inherited;
+            let st = &self.tree.paint_style(f.bx).inherited;
             let (head, tail) = (st.orphans.0.max(1) as usize, st.widows.0.max(1) as usize);
             let n = l.lines.len();
             let mut i = 0;
@@ -90,7 +90,7 @@ impl Layout {
                 continue;
             }
             let (top, bottom) = (y + k.y, y + k.y + child.h);
-            let st = &x.style;
+            let st = self.tree.paint_style(child.bx);
             let empty = child.kids.is_empty() && child.lines.is_none();
             // El margen de lo ultimo se queda dentro de `html` o `body` y no saca una hoja: de
             // ellos solo cuenta el alto propio.

@@ -185,7 +185,7 @@ impl Engine<'_> {
 
     /// Margen, borde y relleno de un extremo de una caja en linea. `before` es el izquierdo.
     fn inline_edge(&self, bx: u32, cb_w: f32, left: bool) -> f32 {
-        let st = &self.t.b(bx).style;
+        let st = &self.t.b(bx).style();
         let (m, p, b) = (margins(st, cb_w).used(), padding(st, cb_w), style_border(st));
         if left { m.l + p.l + b.l } else { m.r + p.r + b.r }
     }
@@ -195,7 +195,7 @@ impl Engine<'_> {
         if !it.edge {
             return 0.0;
         }
-        let rtl = rtl(&self.t.b(it.bx).style);
+        let rtl = rtl(self.t.b(it.bx).style());
         self.inline_edge(it.bx, cb_w, (it.ty == ItemType::Open) != rtl)
     }
 
@@ -278,7 +278,7 @@ impl Engine<'_> {
     }
 
     fn breaks_anywhere(&self, bx: u32, for_min: bool) -> bool {
-        let st = &self.t.b(bx).style;
+        let st = &self.t.b(bx).style();
         wraps(st)
             && (st.text.overflow_wrap == OverflowWrap::Anywhere
                 || st.text.word_break == WordBreak::BreakWord
@@ -697,6 +697,7 @@ impl Engine<'_> {
         if strict {
             v.grow(0, -ra, rd);
         }
+        let central = self.central(b);
         let mut content = fit.forced;
         if fit.forced && !strict {
             v.grow(0, -ra, rd);
@@ -718,7 +719,7 @@ impl Engine<'_> {
                     }
                     // Las marcas de enfasis piden sitio encima o debajo de las letras (medido en
                     // Chrome 159: medio `em` debajo y cuatro decimas encima).
-                    let own = &self.t.b(it.bx).style;
+                    let own = &self.t.b(it.bx).style();
                     if own.rare.text_emphasis_style.mark().is_some() {
                         let size = own.font.font_size.0;
                         if own.rare.text_emphasis_position.under {
@@ -751,13 +752,14 @@ impl Engine<'_> {
                     let Some(&(_, frag, m, _)) = k.atom(l.seg.item) else {
                         continue;
                     };
-                    let base = self.atomic_baseline(it.bx, frag, &m);
                     let h = self.f.get(frag).h + m.ver();
                     let st = self.st(it.bx);
                     let parent = match up {
                         Some(u) => (v.boxes[u].shift, v.boxes[u].group, v.boxes[u].font.clone()),
                         None => (0.0, 0, root_font.clone()),
                     };
+                    let middle = central.then_some(parent.2.ascent - parent.2.descent);
+                    let base = self.atomic_baseline(it.bx, frag, &m, middle);
                     let (shift, group) = v.align(&st, (base, h - base), &parent);
                     v.grow(group, shift - base, shift + h - base);
                     atoms.entry(l.seg.item).or_insert((l.seg.item, shift - base, group, usize::MAX));
@@ -962,14 +964,20 @@ impl Engine<'_> {
         Some(up)
     }
 
-    /// Distancia del borde de margen superior a la linea base de una caja atomica.
-    fn atomic_baseline(&self, bx: u32, frag: u32, m: &Sides) -> f32 {
+    /// Distancia del borde de margen superior a la linea base de una caja atomica. Sin linea base
+    /// propia, en una linea alineada por el centro (`middle`, ascenso menos descenso de la letra
+    /// del padre) es la que deja la caja centrada.
+    fn atomic_baseline(&self, bx: u32, frag: u32, m: &Sides, middle: Option<f32>) -> f32 {
         let f = self.f.get(frag);
         let x = self.t.b(bx);
         let block = x.kind == crate::tree::Kind::Block;
         let base = if block { f.last } else { f.first };
         let clipped = block && self.scrolls(bx) && !x.is(BUTTON);
-        if base.is_nan() || clipped { f.h + m.ver() } else { m.t + base }
+        match middle {
+            _ if !base.is_nan() && !clipped => m.t + base,
+            Some(middle) => snap((f.h + m.ver() + middle) / 2.0),
+            None => f.h + m.ver(),
+        }
     }
 
     /// Tramo horizontal visible cuando hay que poner puntos suspensivos: (izq., der., forzado).
@@ -996,7 +1004,7 @@ impl Engine<'_> {
     /// la linea siguiente.
     fn was_block(&self, bx: u32) -> bool {
         let x = self.t.b(bx);
-        x.part == Part::Element && !x.style.original_display.is_inline_level()
+        x.part == Part::Element && !x.style().original_display.is_inline_level()
     }
 }
 

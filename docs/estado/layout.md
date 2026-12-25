@@ -22,8 +22,32 @@ entraron, cada uno con su `::backdrop` justo debajo. La raíz a pantalla complet
 desbordan o `line-clamp` que corte. Diferencia conocida: Chrome no corta justo después de un `span` con `nowrap`
 al equilibrar; aquí sí.
 
+Escritura vertical: `vertical-rl` y `sideways-rl` en bloques, texto, flex, rejilla, flotados, posicionados y tablas
+sin bordes fundidos. El subárbol vertical se coloca girado un cuarto de vuelta con los algoritmos de siempre
+(`vertical.rs`: las cajas guardan el estilo girado y el computado aparte) y se pasa a coordenadas físicas; una raíz
+ortogonal con tamaño `auto` se ajusta a su contenido. El texto va tumbado y sus decoraciones, sombras, cursor,
+selección, clic y `Range` siguen a la línea.
+
+Se quedan en horizontal, con todo su contenido, como sin `writing-mode` (lo decide `Tree::unsupported`):
+- El modo del documento (`writing-mode` de `html` o `body`).
+- `vertical-lr`, `sideways-lr` y `text-orientation: upright`.
+- Con `vertical-rl` y `text-orientation: mixed`, un subárbol con texto CJK, que iría de pie.
+- Si dentro hay un contenedor con desplazamiento (`overflow` distinto de `visible` y `clip`), una tabla con
+  `border-collapse: collapse`, multicolumna o `::first-letter`.
+- Donde cambia el eje, una subrejilla (o algo dentro de ella) y una rejilla con `repeat(auto-fill)` o `auto-fit`.
+- En una tabla con bordes colapsados, una celda con un modo de escritura distinto va como la tabla (filas y
+  columnas no tienen uno propio).
+
 No soportado o pendiente:
-- Modos de escritura verticales, `::first-line`, `::first-letter` y guionado automático.
+- Lo anterior de la escritura vertical; además, los campos de formulario no se giran, y el contorno de una caja en
+  línea partida y `background-clip: text` de un bloque pueden quedar mal en ella. Una selección sobre texto vertical
+  dentro de una caja con `transform` no se pinta, como en horizontal.
+- En una línea vertical con `text-orientation: mixed` se centran las cajas sin línea base propia; los textos de
+  distinto tamaño se apoyan en la alfabética, no en la central. Las flechas del teclado mueven el cursor como en
+  horizontal.
+- Un elemento flexible en el otro eje se mide con el alto al que se estira solo si el contenedor lo sabe al
+  repartir; al calcular el ancho de un `inline-flex` con alto en porcentaje, no.
+- `::first-line`, `::first-letter` y guionado automático.
 - `column-span` y partir flex, grid o tablas entre columnas.
 - Anotaciones `ruby`, perspectiva y 3D (se aplanan a 2D).
 - Al partir una palabra no se vuelve a dar forma a sus letras (se nota en árabe).

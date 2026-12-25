@@ -93,7 +93,7 @@ impl Tree {
         // La letra es parte de la caja en linea que la contiene: lo que la regla no cambia es lo de
         // esa caja (el color de un enlace, la negrita).
         if up != NONE && self.b(up).kind == Kind::Inline {
-            let (own, from) = (self.b(block).style.clone(), self.b(up).style.clone());
+            let (own, from) = (self.paint_style(block).clone(), self.paint_style(up).clone());
             if style.text.color == own.text.color {
                 Rc::make_mut(&mut style.text).color = from.text.color.clone();
             }

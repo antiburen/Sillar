@@ -286,7 +286,7 @@ impl Engine<'_> {
     }
 
     fn prepare_inline(&mut self, b: u32) -> InlineContent {
-        let base = self.t.b(b).style.clone();
+        let base = self.t.b(b).style().clone();
         let mut w = Builder { c: InlineContent::default(), open: Vec::new(), after_space: true, in_word: false, mask: None, skipped: 0 };
         // Las cajas de las primeras letras, que no estan en la secuencia.
         let mut letters = Vec::new();
@@ -307,7 +307,7 @@ impl Engine<'_> {
                         t = &t[..letter_len(t)];
                     }
                     let Some(l) = self.t.letters.get(&s.bx) else {
-                        w.text(s.bx, t, &x.style);
+                        w.text(s.bx, t, x.style());
                         continue;
                     };
                     let (letter, piece, n) = (l.bx, l.piece, letter_len(t));
@@ -319,24 +319,24 @@ impl Engine<'_> {
                         let me = w.c.items.len() as u32;
                         w.item(ItemType::Open, letter, at);
                         w.open.push(me);
-                        w.text(piece, &t[..n], &self.t.b(piece).style);
+                        w.text(piece, &t[..n], self.t.b(piece).style());
                         let end = w.c.text.len() as u32;
                         w.item(ItemType::Close, letter, end);
                         w.open.pop();
                     }
                     w.skipped = n;
-                    w.text(s.bx, &t[n..], &x.style);
+                    w.text(s.bx, &t[n..], x.style());
                     w.skipped = 0;
                 }
                 SeqKind::Open | SeqKind::Reopen => {
-                    w.c.text.push_str(bidi_controls(&x.style).0);
+                    w.c.text.push_str(bidi_controls(x.style()).0);
                     let me = w.c.items.len() as u32;
                     let item = w.item(ItemType::Open, s.bx, at);
                     item.edge = s.kind == SeqKind::Open;
                     w.open.push(me);
                 }
                 SeqKind::Close | SeqKind::Suspend => {
-                    w.c.text.push_str(bidi_controls(&x.style).1);
+                    w.c.text.push_str(bidi_controls(x.style()).1);
                     let item = w.item(ItemType::Close, s.bx, at);
                     item.edge = s.kind == SeqKind::Close;
                     w.open.pop();
@@ -404,14 +404,14 @@ impl Engine<'_> {
             let it = c.items[i];
             let (s, e) = (it.start as usize, it.end as usize);
             let style = match it.ty {
-                ItemType::Text | ItemType::Tab => self.t.b(it.bx).style.clone(),
+                ItemType::Text | ItemType::Tab => self.t.b(it.bx).style().clone(),
                 ItemType::Atomic if it.parent == NONE => {
                     if !wraps(base) {
                         c.set_break(e, false);
                     }
                     continue;
                 }
-                ItemType::Atomic => self.t.b(c.items[it.parent as usize].bx).style.clone(),
+                ItemType::Atomic => self.t.b(c.items[it.parent as usize].bx).style().clone(),
                 _ => continue,
             };
             if !wraps(&style) {
@@ -476,7 +476,7 @@ impl Engine<'_> {
             if it.ty != ItemType::Text {
                 continue;
             }
-            let font = self.t.b(it.bx).style.font.clone();
+            let font = self.t.b(it.bx).style().font.clone();
             let info = self.text.style(&font, self.t.lang.as_deref());
             let first = c.runs.len() as u32;
             let mut a = s;

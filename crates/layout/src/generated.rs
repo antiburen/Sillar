@@ -207,7 +207,7 @@ impl Scopes {
                 && !x.is(flag::SPILLED)
                 && tree.b(c).part == part
             {
-                self.apply(&tree.b(c).style, level);
+                self.apply(tree.b(c).style(), level);
             }
         }
         let Some(list) = tree.generated.by_node.get(&n) else {
@@ -218,7 +218,7 @@ impl Scopes {
             if up == NONE || tree.b(up).part != part {
                 continue;
             }
-            let style = &tree.b(*b).style;
+            let style = &tree.b(*b).style();
             let mut text = match what {
                 What::Marker(t) => {
                     let v = *self.current(&"list-item".into(), level);

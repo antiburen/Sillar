@@ -161,7 +161,7 @@ impl Engine<'_> {
         if x.is(MULTICOL) {
             return self.multicol(b, cs);
         }
-        let st = x.style.clone();
+        let st = x.style().clone();
         let o = self.overflow(b);
         let bar = self.bar_of(&st);
         let mut gutter = Self::initial_gutter(&st, o, bar);
@@ -185,7 +185,7 @@ impl Engine<'_> {
         if o.1 == Overflow::Auto && f.overflow.bottom() > p.bottom() + 0.05 {
             g.0 = bar;
         }
-        let left = f.bx != NONE && rtl(&self.t.b(f.bx).style) && f.overflow.x < p.x - 0.05;
+        let left = f.bx != NONE && rtl(self.t.b(f.bx).style()) && f.overflow.x < p.x - 0.05;
         if o.0 == Overflow::Auto && (left || f.overflow.right() > p.right() + 0.05) {
             g.1 = bar;
         }
@@ -195,7 +195,7 @@ impl Engine<'_> {
     /// Quirks 3.7: un `<body>` en flujo y de alto automatico llena a `<html>`.
     fn fills_html(&self, b: u32) -> bool {
         let x = self.t.b(b);
-        self.quirks && self.t.body == Some(b) && !x.is(FLOAT | OOF | INLINE_LEVEL | ITEM) && x.style.layout.height == Size::Auto
+        self.quirks && self.t.body == Some(b) && !x.is(FLOAT | OOF | INLINE_LEVEL | ITEM) && x.style().layout.height == Size::Auto
     }
 
     /// Alto de borde minimo de ese `<body>`; `cb_h` es el que le ofrece `<html>`.
@@ -203,7 +203,7 @@ impl Engine<'_> {
         if cs.h.is_some() || !self.fills_html(b) {
             return None;
         }
-        Some((cs.cb_h? - margins(&self.t.b(b).style, cs.cb_w).used().ver()).max(0.0))
+        Some((cs.cb_h? - margins(self.t.b(b).style(), cs.cb_w).used().ver()).max(0.0))
     }
 
     /// Alto de borde impuesto o especificado.
@@ -345,7 +345,7 @@ impl Engine<'_> {
             if self.t.b(c.bx).is(OOF) {
                 continue;
             }
-            let m = margins(&self.t.b(c.bx).style, 0.0).used();
+            let m = margins(self.t.b(c.bx).style(), 0.0).used();
             // Una caja vacia cuyos margenes se atraviesan ya los dejo en la posicion de la siguiente
             // (o en el alto del padre): sumar su margen inferior lo contaria dos veces.
             let mb = if c.h == 0.0 && self.t.b(c.bx).is(EMPTY) { 0.0 } else { m.b.max(0.0) };
@@ -383,7 +383,7 @@ impl Engine<'_> {
         let x = match st.flex.justify_self.kind {
             AlignKind::Center => free / 2.0,
             AlignKind::Right | AlignKind::End | AlignKind::FlexEnd => free,
-            _ if rtl(&self.t.b(b).style) => free,
+            _ if rtl(self.t.b(b).style()) => free,
             _ => 0.0,
         };
         let y = ((bt - h) / 2.0).max(0.0);
@@ -406,7 +406,7 @@ impl Engine<'_> {
         if f.first.is_nan() {
             // Sin lineas, la vineta da alto al elemento.
             let (asc, desc) = info.strut();
-            if f.h < a.y + asc + desc && self.t.b(f.bx).style.layout.height == Size::Auto {
+            if f.h < a.y + asc + desc && self.t.b(f.bx).style().layout.height == Size::Auto {
                 f.h += a.y + asc + desc - f.h;
             }
             return Link { frag, x, y: a.y + asc - base };
@@ -443,7 +443,7 @@ impl Engine<'_> {
                 let r = rtl(st);
                 // Una caja que era en linea iria en una linea vacia: su posicion estatica es
                 // donde `text-align` empezaria esa linea (el centro con `center`), como en Chrome.
-                let inline = x.part == Part::Element && x.style.original_display.is_inline_level();
+                let inline = x.part == Part::Element && x.style().original_display.is_inline_level();
                 let start = if inline {
                     self.empty_line_start(b, a.x, a.w, r)
                 } else if r {
@@ -552,7 +552,7 @@ impl Engine<'_> {
 
     /// Posicion horizontal de un hijo de ancho `w`, con sus margenes automaticos resueltos.
     fn block_x(&self, host: u32, m: &crate::engine::Margins, cb_w: f32, w: f32) -> f32 {
-        let pst = &*self.t.b(host).style;
+        let pst = self.t.b(host).style();
         let u = m.used();
         let free = cb_w - w - u.hor();
         match (m.l, m.r) {
@@ -587,7 +587,8 @@ impl Engine<'_> {
             // Los margenes pueden quedar bajo los flotados; la caja de borde, no.
             let (ml, mr) = if free { (u.l, u.r) } else { (u.l.max(l - l0) - (l - l0), u.r.max(r0 - r) - (r0 - r)) };
             let avail = (r - l - ml - mr).max(0.0);
-            let w = if replaced { self.replaced_size(c, a.w, a.cb_h, avail).0 } else { self.used_width(c, avail, self.t.b(c).is(FIT), (a.w, a.cb_h)) };
+            let w =
+                if replaced { self.replaced_size(c, a.w, a.cb_h, avail).0 } else { self.used_width(c, avail, self.t.b(c).is(FIT | FLIPPED), (a.w, a.cb_h)) };
             let id = self.layout(c, &Constraint::new(w, a.w, a.cb_h));
             let w = self.f.get(id).w;
             if !free
@@ -677,11 +678,11 @@ impl Engine<'_> {
                     floats = true;
                     continue;
                 }
-                if floats && x.style.layout.clear != Clear::None {
+                if floats && x.style().layout.clear != Clear::None {
                     return;
                 }
                 // Sin el alto del contenedor a mano, un porcentaje no se da por `auto`.
-                if x.is(EMPTY) && !x.is(BFC) && !pct_height(&x.style) {
+                if x.is(EMPTY) && !x.is(BFC) && !pct_height(x.style()) {
                     self.empty_strut(c, inner, s);
                     continue;
                 }
@@ -699,7 +700,7 @@ impl Engine<'_> {
     /// `height`, `max-height` y `min-height` es cero (10.5: un porcentaje de un alto sin definir
     /// cuenta como `auto`, `none` o `0`).
     fn collapses_now(&self, b: u32, cb_w: f32, cb_h: Option<f32>) -> bool {
-        let l = &self.t.b(b).style.layout;
+        let l = &self.t.b(b).style().layout;
         let value = |s: &Size| self.height_value(b, s, cb_w, cb_h);
         let capped = value(&l.height).map(|h| value(&l.max_height).map_or(h, |max| h.min(max)));
         capped.is_none_or(|h| h <= 0.0) && value(&l.min_height).is_none_or(|h| h <= 0.0) && !self.fills_html(b)
@@ -713,7 +714,7 @@ impl Engine<'_> {
             if x.is(OOF | FLOAT) {
                 continue;
             }
-            let m = margins(&x.style, cb_w).used();
+            let m = margins(x.style(), cb_w).used();
             s.add(m.t);
             s.add(m.b);
             stack.extend(x.flow.iter());
@@ -722,10 +723,10 @@ impl Engine<'_> {
 
     /// Desplazamiento `relative` de una caja, con el de las cajas en linea que la contienen.
     fn relative_shift(&self, c: u32, cs: (f32, Option<f32>)) -> (f32, f32) {
-        let mut rel = relative_offset(&self.t.b(c).style, cs.0, cs.1);
+        let mut rel = relative_offset(self.t.b(c).style(), cs.0, cs.1);
         let mut p = self.t.b(c).parent;
         while p != NONE && self.t.b(p).kind == Kind::Inline {
-            let r = relative_offset(&self.t.b(p).style, cs.0, cs.1);
+            let r = relative_offset(self.t.b(p).style(), cs.0, cs.1);
             rel = (rel.0 + r.0, rel.1 + r.1);
             p = self.t.b(p).parent;
         }
@@ -758,7 +759,7 @@ impl Engine<'_> {
     pub fn place_float(&mut self, c: u32, bfc: &mut Bfc, span: (f32, f32, f32), cs: (f32, Option<f32>)) -> Link {
         let st = self.st(c);
         let host = self.t.b(c).host;
-        let host_rtl = host != NONE && rtl(&self.t.b(host).style);
+        let host_rtl = host != NONE && rtl(self.t.b(host).style());
         let (w, h, m) = self.float_size(c, cs);
         let frag = self.layout(c, &Constraint::new(w, cs.0, cs.1).height(h));
         let (fw, fh) = (self.f.get(frag).w, self.f.get(frag).h);
@@ -788,7 +789,7 @@ impl Engine<'_> {
             if x.is(OOF | MARKER_OUT) {
                 continue;
             }
-            let cst = x.style.clone();
+            let cst = x.style().clone();
             let (is_float, is_bfc) = (x.is(FLOAT), x.is(BFC));
             let (mn, mx) = self.outer_contribution(c);
             min = min.max(mn);
@@ -824,7 +825,7 @@ impl Engine<'_> {
     /// Donde empieza una linea vacia del bloque `b` de ancho `w` desde `x`: la unica linea es la
     /// ultima, asi que manda `text-align-last` si lo hay.
     fn empty_line_start(&self, b: u32, x: f32, w: f32, rtl: bool) -> f32 {
-        let st = &self.t.b(b).style;
+        let st = &self.t.b(b).style();
         let align = match st.text.text_align_last {
             TextAlignLast::Auto => self.text_align(b),
             TextAlignLast::Start => TextAlign::Start,

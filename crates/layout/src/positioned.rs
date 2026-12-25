@@ -123,17 +123,17 @@ impl Engine<'_> {
     /// `b` es bloque contenedor de la clase que busca la caja fuera de flujo `bx`.
     pub fn contains_oof(&self, b: u32, bx: u32) -> bool {
         // Lo de la capa superior lo contiene siempre el bloque contenedor inicial.
-        if self.t.b(bx).style.top_layer > 0 {
+        if self.t.b(bx).style().top_layer > 0 {
             return false;
         }
-        let fixed = self.t.b(bx).style.layout.position == Position::Fixed;
+        let fixed = self.t.b(bx).style().layout.position == Position::Fixed;
         self.t.b(b).is(if fixed { CB_FIXED } else { CB_ABS })
     }
 
     /// Caja en linea de `b` que contiene a `bx`, si la hay. Las cajas en linea nunca contienen
     /// a las fijas.
     fn inline_holder(&self, b: u32, bx: u32) -> Option<u32> {
-        if self.t.b(bx).style.layout.position == Position::Fixed || self.t.b(bx).style.top_layer > 0 {
+        if self.t.b(bx).style().layout.position == Position::Fixed || self.t.b(bx).style().top_layer > 0 {
             return None;
         }
         let mut p = self.t.b(bx).parent;
@@ -170,11 +170,11 @@ impl Engine<'_> {
             i += 1;
             let holder = if inline && !viewport { self.inline_holder(b, o.bx) } else { None };
             let (cb, reverse) = match holder {
-                Some(h) => (self.inline_cb(f, h).unwrap_or_else(|| f.padding_box()), rtl(&self.t.b(h).style)),
+                Some(h) => (self.inline_cb(f, h).unwrap_or_else(|| f.padding_box()), rtl(self.t.b(h).style())),
                 None if viewport => (f.padding_box(), false),
                 None if self.contains_oof(b, o.bx) => {
-                    let own = zones.and_then(|z| z.of(&self.t.b(o.bx).style, f.padding_box()));
-                    (own.unwrap_or_else(|| f.padding_box()), rtl(&self.t.b(b).style))
+                    let own = zones.and_then(|z| z.of(self.t.b(o.bx).style(), f.padding_box()));
+                    (own.unwrap_or_else(|| f.padding_box()), rtl(self.t.b(b).style()))
                 }
                 None => {
                     rest.push(o);
@@ -182,7 +182,7 @@ impl Engine<'_> {
                 }
             };
             let mut k = self.place_oof(&o, cb, reverse);
-            let fixed = viewport && self.t.b(o.bx).style.layout.position == Position::Fixed;
+            let fixed = viewport && self.t.b(o.bx).style().layout.position == Position::Fixed;
             if fixed {
                 self.f.get_mut(k.frag).flags |= frag_flag::FIXED;
             }
@@ -204,7 +204,7 @@ impl Engine<'_> {
         let mut it = l.items.iter().filter(|i| i.bx == bx && matches!(i.kind, ItemKind::Box { .. }));
         let first = it.next()?.rect;
         let last = it.next_back().map_or(first, |i| i.rect);
-        let b = crate::engine::style_border(&self.t.b(bx).style);
+        let b = crate::engine::style_border(self.t.b(bx).style());
         let (x, y) = (first.x + b.l, first.y + b.t);
         Some(Rect::new(x, y, (last.right() - b.r - x).max(0.0), (last.bottom() - b.b - y).max(0.0)))
     }
@@ -279,10 +279,10 @@ impl Engine<'_> {
         };
         let o = (auto(o.0), auto(o.1));
         // `scrollbar-width` y `scrollbar-gutter` del elemento raiz valen para el viewport.
-        let bar = if root != NONE { self.bar_of(&self.t.b(root).style) } else { self.bar };
+        let bar = if root != NONE { self.bar_of(self.t.b(root).style()) } else { self.bar };
         let mut gutter = (if o.1 == Overflow::Scroll { bar } else { 0.0 }, if o.0 == Overflow::Scroll { bar } else { 0.0 });
         if root != NONE {
-            gutter = Self::initial_gutter(&self.t.b(root).style.clone(), o, bar);
+            gutter = Self::initial_gutter(&self.t.b(root).style().clone(), o, bar);
         }
         // Como Blink, que conserva las barras entre pasadas: una pagina larga se coloca ya con las
         // suyas. Empezar sin ellas colocaba dos veces, a dos anchos, todo lo que habia cambiado.

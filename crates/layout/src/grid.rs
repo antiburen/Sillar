@@ -367,7 +367,7 @@ impl Engine<'_> {
         let wants: Vec<(Place, Place)> = boxes
             .iter()
             .map(|&c| {
-                let g = &self.t.b(c).style.grid;
+                let g = &self.t.b(c).style().grid;
                 // Sin decir cuantas pistas abarca, una subrejilla toma las que nombra.
                 let wide = |p: Place, t: &GridTemplate, auto: bool| match (p, t) {
                     (Place::Auto(1), GridTemplate::Subgrid(names)) if auto => Place::Auto((names.len() as i32 - 1).max(1)),
@@ -414,7 +414,7 @@ impl Engine<'_> {
             .zip(found)
             .map(|(bx, a)| Item {
                 bx,
-                st: self.t.b(bx).style.clone(),
+                st: self.t.b(bx).style().clone(),
                 area: (a.0 - lo.0, a.1 - lo.0, a.2 - lo.1, a.3 - lo.1),
                 min: 0.0,
                 min_c: 0.0,
@@ -589,7 +589,7 @@ impl Engine<'_> {
                 (i.min, i.min_c) = (floor, floor);
             }
             if base {
-                let v = m.t + if f.first.is_nan() { f.h } else { f.first };
+                let v = m.t + if f.first.is_nan() { self.synthesized_baseline(b, f.h) } else { f.first };
                 own_base[n] = v;
                 let r = &mut bases[i.area.0 as usize];
                 *r = (r.0.max(v), r.1.max(h - v));
@@ -654,12 +654,16 @@ impl Engine<'_> {
             let link = self.grid_item(i, st, (left, top, aw, bottom - top), iw_, base);
             let f = self.f.get(link.frag);
             let (x, y) = (link.x + e.l, link.y + e.t);
-            let fb = if f.first.is_nan() { f.h } else { f.first };
+            let (mut fb, mut lb, h) = (f.first, f.last, f.h);
+            if fb.is_nan() || lb.is_nan() {
+                let made = self.synthesized_baseline(b, h);
+                (fb, lb) = (if fb.is_nan() { made } else { fb }, if lb.is_nan() { made } else { lb });
+            }
             if i.area.0 == 0 && first.is_nan() {
                 first = y + fb;
             }
             if i.area.1 as usize == rows.len() {
-                last = y + if f.last.is_nan() { f.h } else { f.last };
+                last = y + lb;
             }
             let rel = relative_offset(&i.st, aw, Some(bottom - top));
             kids.push(Link { frag: link.frag, x: x + rel.0, y: y + rel.1 });
@@ -687,7 +691,7 @@ impl Engine<'_> {
     /// El elemento de rejilla toma las pistas de su contenedor en ese eje.
     fn is_subgrid(&self, b: u32, rows: bool) -> bool {
         let x = self.t.b(b);
-        let g = &x.style.grid;
+        let g = &x.style().grid;
         let t = if rows { &g.grid_template_rows } else { &g.grid_template_columns };
         x.kind == Kind::Grid && matches!(t, GridTemplate::Subgrid(_))
     }

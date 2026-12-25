@@ -111,7 +111,7 @@ impl Engine<'_> {
     /// Elementos en flujo, ordenados por `order`.
     pub fn ordered_items(&self, b: u32) -> Vec<u32> {
         let mut v: Vec<u32> = self.t.b(b).flow.iter().copied().filter(|&c| !self.t.b(c).is(OOF)).collect();
-        let order = |c: u32| self.t.b(c).style.flex.order.0;
+        let order = |c: u32| self.t.b(c).style().flex.order.0;
         if v.iter().any(|&c| order(c) != 0) {
             v.sort_by_key(|&c| order(c));
         }
@@ -227,7 +227,7 @@ impl Engine<'_> {
             if ax.row {
                 it.main = f.w;
                 let base = if it.align == AlignKind::LastBaseline { f.last } else { f.first };
-                it.baseline = it.m.t.unwrap_or(0.0) + if base.is_nan() { f.h } else { base };
+                it.baseline = it.m.t.unwrap_or(0.0) + if base.is_nan() { self.synthesized_baseline(b, f.h) } else { base };
             }
         }
 
@@ -319,7 +319,7 @@ impl Engine<'_> {
                 let rel = relative_offset(&it.st, iw, cb_h);
                 let (x, y) = (x + e.l, y + e.t);
                 let f = self.f.get(it.frag);
-                let base = if f.first.is_nan() { f.h } else { f.first };
+                let base = if f.first.is_nan() { self.synthesized_baseline(b, f.h) } else { f.first };
                 if i == 0 || (ax.row && is_baseline(it) && n == 0 && first.is_nan()) {
                     line_first = y + base;
                 }
@@ -367,7 +367,7 @@ impl Engine<'_> {
     fn flex_oofs(&self, b: u32, st: &ComputedStyle, ax: Axes, area: Rect, f: &Frag) -> Vec<Oof> {
         let mut oofs = self.inherited_oofs(f);
         for &c in self.t.b(b).flow.iter().filter(|&&c| self.t.b(c).is(OOF)) {
-            let cst = &self.t.b(c).style;
+            let cst = &self.t.b(c).style();
             let edge = |start: f32, len: f32, (p, _): (f32, f32)| {
                 if p < 0.25 {
                     (start, Edge::Start)
@@ -500,6 +500,9 @@ impl Engine<'_> {
                     if l.width == Size::Auto { w } else { self.min_max(c).1 }
                 });
                 (w, w)
+            } else if let Some(h) = tall.filter(|_| self.t.b(c).is(FLIPPED)) {
+                // Estirada, una raiz ortogonal ocupa lo que pida su contenido con ese tamano.
+                self.orthogonal_widths(c, Some(h))
             } else if self.t.b(c).kind == Kind::Table {
                 self.table_contribution(c)
             } else {
@@ -566,14 +569,14 @@ impl Engine<'_> {
 
     /// Alto que pide el contenido de un fragmento, sin el `height` de la caja.
     fn content_height(&self, c: u32, f: u32, cb_w: f32) -> f32 {
-        let l = &self.t.b(c).style.layout;
+        let l = &self.t.b(c).style().layout;
         let f = self.f.get(f);
         let free = !matches!(l.height, Size::Length(_)) && !matches!(l.min_height, Size::Length(_)) && !matches!(l.max_height, Size::Length(_));
         if free {
             return f.h;
         }
         // Las cajas fuera de flujo no son contenido: una absoluta al 100 % lo doblaria.
-        let out = |bx: u32| bx != NONE && matches!(self.t.b(bx).style.layout.position, Position::Absolute | Position::Fixed);
+        let out = |bx: u32| bx != NONE && matches!(self.t.b(bx).style().layout.position, Position::Absolute | Position::Fixed);
         let flowing = |k: &&Link| !out(self.f.get(k.frag).bx);
         let bottom = f.kids.iter().filter(flowing).map(|k| k.y + self.f.get(k.frag).h);
         let lines = f.lines.iter().flat_map(|l| &l.lines).map(|l| l.rect.bottom());
@@ -591,7 +594,7 @@ impl Engine<'_> {
         match s {
             Size::Auto | Size::Content | Size::None => None,
             s => {
-                let m = margins(&self.t.b(c).style, cb.0).used().hor();
+                let m = margins(self.t.b(c).style(), cb.0).used().hor();
                 self.used_length(c, s, cb.0, (cb.0 - m).max(0.0))
             }
         }

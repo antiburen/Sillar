@@ -918,7 +918,9 @@ fn paint_edit_caret(p: &mut Painter) {
         p.rec.push_space(Space::Fixed);
     }
     let c = p.scaled(c);
-    p.rec.rect(Rect::new(c.x.round(), c.y.round(), p.line(1.0), c.h.round()), ink);
+    // En una linea de escritura vertical el cursor va tumbado: tiene ancho y no alto.
+    let (w, h) = if c.h == 0.0 && c.w > 0.0 { (c.w.round(), p.line(1.0)) } else { (p.line(1.0), c.h.round()) };
+    p.rec.rect(Rect::new(c.x.round(), c.y.round(), w, h), ink);
     if fixed {
         p.rec.pop();
     }

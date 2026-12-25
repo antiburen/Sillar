@@ -1,11 +1,12 @@
 //! Correspondencia entre posiciones del texto del DOM y coordenadas, para el cursor y la
 //! seleccion. Las posiciones son bytes UTF-8 dentro del nodo de texto.
 
-use crate::Layout;
-use crate::fragment::{ItemKind, Line, LineItem};
-use crate::geom::Rect;
+use crate::fragment::{Frag, ItemKind, Line, LineItem, frag_flag};
+use crate::geom::{Affine, Rect};
 use crate::inline::{InlineContent, Run};
+use crate::query::Geometry;
 use crate::tree::{NONE, Part, flag::*};
+use crate::{Layout, PaintItem};
 use rsm_dom::{Document, NodeId};
 use rsm_text::unicode::segment::grapheme_boundaries;
 use std::ops::Range;
@@ -117,6 +118,29 @@ impl Layout {
         None
     }
 
+    /// De las coordenadas en las que se miden las lineas de un fragmento a las del viewport.
+    pub(crate) fn line_space(&self, g: &Geometry, placed: u32) -> Affine {
+        let f = self.frag_in(g, placed);
+        let m = self.to_viewport(g, placed);
+        if f.flags & frag_flag::TURNED_LINES == 0 {
+            return m;
+        }
+        m.then_outer(Affine { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: f.w, f: 0.0 })
+    }
+
+    /// Un rectangulo del viewport en las coordenadas en las que se pinta el texto de `i`, que en
+    /// una linea de escritura vertical van giradas. `None` si ademas la caja esta transformada,
+    /// que no hay rectangulo que valga.
+    pub fn in_item_space(&self, i: &PaintItem, r: Rect) -> Option<Rect> {
+        if !self.turned(i) {
+            return Some(r);
+        }
+        let g = self.geo();
+        let m = self.to_viewport(g, i.placed);
+        let moved = (m.a, m.b, m.c, m.d) == (1.0, 0.0, 0.0, 1.0);
+        self.line_space(g, i.placed).inverse().filter(|_| moved).map(|m| m.bounds(r))
+    }
+
     /// Rectangulo del cursor en una posicion de un nodo de texto, en el viewport.
     pub fn caret_rect(&self, pos: TextPosition) -> Option<Rect> {
         let b = self.tree.box_of(pos.node).filter(|&b| self.tree.b(b).part == Part::Text)?;
@@ -128,11 +152,13 @@ impl Layout {
         let mut fallback: Option<(u32, Rect)> = None;
         let g = self.geo_for(&[host]);
         for i in g.fragments(host) {
-            let Some(l) = &self.frag_in(g, i).lines else {
+            let f = self.frag_in(g, i);
+            let Some(l) = &f.lines else {
                 continue;
             };
             for line in &l.lines {
                 for it in l.items_of(line).iter().filter(|k| k.bx == b) {
+                    let it = &LineItem { rect: in_line_space(f, it.rect), ..*it };
                     let Some(x) = self.x_at(c, it, line.justify, at) else {
                         continue;
                     };
@@ -143,16 +169,19 @@ impl Layout {
                         fallback = Some((i, r));
                         continue;
                     }
-                    return Some(self.to_viewport(g, i).bounds(r));
+                    return Some(self.line_space(g, i).bounds(r));
                 }
                 if line.text.contains(&at) && fallback.is_none() {
                     // Espacio que cuelga al final de la linea.
                     let own = l.items_of(line).iter().rfind(|k| k.bx == b);
-                    fallback = own.map(|k| (i, Rect::new(k.rect.right(), k.rect.y, 0.0, k.rect.h)));
+                    fallback = own.map(|k| {
+                        let r = in_line_space(f, k.rect);
+                        (i, Rect::new(r.right(), r.y, 0.0, r.h))
+                    });
                 }
             }
         }
-        fallback.map(|(i, r)| self.to_viewport(g, i).bounds(r))
+        fallback.map(|(i, r)| self.line_space(g, i).bounds(r))
     }
 
     /// Rectangulos de un intervalo de un nodo de texto, uno por linea y tramo.
@@ -190,12 +219,14 @@ impl Layout {
         };
         let g = self.geo_for(&[host]);
         for i in g.fragments(host) {
-            let Some(l) = &self.frag_in(g, i).lines else {
+            let f = self.frag_in(g, i);
+            let Some(l) = &f.lines else {
                 continue;
             };
-            let m = self.to_viewport(g, i);
+            let m = self.line_space(g, i);
             for line in &l.lines {
                 for it in l.items_of(line).iter().filter(|k| k.bx == b) {
+                    let it = &LineItem { rect: in_line_space(f, it.rect), ..*it };
                     let ItemKind::Text { run, start, end } = it.kind else {
                         continue;
                     };
@@ -238,17 +269,18 @@ impl Layout {
     fn nearest(&self, doc: &Document, top: u32, p: (f32, f32)) -> Option<TextPosition> {
         let g = self.geo();
         // (distancia vertical, horizontal) del mejor elemento de texto.
-        type Best<'a> = ((f32, f32), u32, &'a Line, &'a LineItem, f32);
+        type Best<'a> = ((f32, f32), u32, &'a Line, LineItem, f32);
         let mut best: Option<Best> = None;
         for i in top..g.subtree_end(top) {
             let f = self.frag(i);
             let Some(l) = &f.lines else { continue };
-            let Some(m) = self.to_viewport(g, i).inverse() else {
+            let Some(m) = self.line_space(g, i).inverse() else {
                 continue;
             };
             let (x, y) = m.apply(p.0, p.1);
             for line in &l.lines {
-                let dy = (line.rect.y - y).max(y - line.rect.bottom()).max(0.0);
+                let area = in_line_space(f, line.rect);
+                let dy = (area.y - y).max(y - area.bottom()).max(0.0);
                 if best.as_ref().is_some_and(|b| b.0.0 < dy) {
                     continue;
                 }
@@ -260,6 +292,7 @@ impl Layout {
                     if !text || (b.part != Part::Text && !letter) {
                         continue;
                     }
+                    let it = LineItem { rect: in_line_space(f, it.rect), ..*it };
                     let d = (dy, (it.rect.x - x).max(x - it.rect.right()).max(0.0));
                     if best.as_ref().is_none_or(|b| d < b.0) {
                         best = Some((d, i, line, it, x));
@@ -276,7 +309,7 @@ impl Layout {
         let r = &c.runs[run as usize];
         let range = c.text_range(r, (start, end));
         let mut at = if (x < it.rect.x) != r.rtl() { range.start } else { range.end };
-        for (text, left, w) in self.clusters(c, it, line.justify) {
+        for (text, left, w) in self.clusters(c, &it, line.justify) {
             if x < left || x >= left + w {
                 continue;
             }
@@ -307,4 +340,10 @@ impl Layout {
         }
         Some(TextPosition { node, offset })
     }
+}
+
+/// Donde queda un rectangulo de una linea en las coordenadas en las que se mide: las mismas del
+/// fragmento, o giradas en una de escritura vertical.
+fn in_line_space(f: &Frag, r: Rect) -> Rect {
+    if f.flags & frag_flag::TURNED_LINES == 0 { r } else { Rect::new(r.y, f.w - r.x - r.w, r.h, r.w) }
 }

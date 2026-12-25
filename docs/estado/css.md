@@ -66,7 +66,8 @@ No soportado o pendiente:
   las transformaciones ni el `writing-mode` de `body` para el documento. `scrollIntoView` se aplica en la siguiente pasada del motor, no de inmediato.
 - `content-visibility: auto` contiene como en el estándar, pero no deja de calcular ni pintar lo que está fuera de la
   vista (es una optimización); `hidden` no pinta.
-- `text-emphasis`: en escritura vertical las marcas no cambian de lado.
+- `text-emphasis`: en escritura vertical la marca sigue `over`/`under`; `left` y `right` de `text-emphasis-position`
+  no se miran.
 - SVG: de `vector-effect` solo `non-scaling-stroke`; no hay `baseline-shift`, `alignment-baseline`, `flood-*`, `lighting-color` ni
   `shape-rendering` (`color-interpolation` solo cuenta en los gradientes, como atributo o en `style`); `width` y `height` de CSS no dan tamaño a las formas.
 - `attr()` fuera de `content`, `dir=auto`.

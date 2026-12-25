@@ -1118,15 +1118,17 @@ impl w::Host for Bridge {
         if pseudo.is_some() {
             return None;
         }
-        // Las logicas que no dependen del sentido del texto, con el modo de escritura horizontal
-        // que usa la maqueta.
+        // Las logicas pasan a la fisica que toca con el modo de escritura del elemento. En
+        // horizontal, solo las que no dependen del sentido del texto.
         let property = match property {
-            "block-size" => "height",
-            "inline-size" => "width",
-            "min-block-size" => "min-height",
-            "min-inline-size" => "min-width",
-            "margin-block-start" => "margin-top",
-            "margin-block-end" => "margin-bottom",
+            p if p.contains("block") || p.contains("inline") => {
+                let st = self.computed_style(doc, node, None)?;
+                let (mode, dir) = (st.text.writing_mode, st.text.direction);
+                match rsm_css::LonghandId::from_name(p) {
+                    Some(id) if mode.is_vertical() || !p.starts_with("margin-inline") => id.physical(mode, dir).name(),
+                    _ => p,
+                }
+            }
             p => p,
         };
         if matches!(property, "transform" | "min-width" | "min-height") {

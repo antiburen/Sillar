@@ -146,7 +146,7 @@ pub(crate) fn intrinsic_size(st: &ComputedStyle) -> (f32, f32) {
 
 impl Engine<'_> {
     pub fn st(&self, b: u32) -> Rc<ComputedStyle> {
-        self.t.b(b).style.clone()
+        self.t.b(b).style().clone()
     }
 
     pub fn font(&mut self, st: &ComputedStyle) -> Rc<FontStyleInfo> {
@@ -161,7 +161,7 @@ impl Engine<'_> {
         if matches!(x.kind, Kind::Row | Kind::RowGroup | Kind::Col | Kind::ColGroup) {
             return Sides::default();
         }
-        style_border(&x.style)
+        style_border(x.style())
     }
 
     /// Borde mas relleno.
@@ -170,8 +170,8 @@ impl Engine<'_> {
         if matches!(x.kind, Kind::Row | Kind::RowGroup) {
             return Sides::default();
         }
-        let collapsed = x.kind == Kind::Table && x.style.inherited.border_collapse == BorderCollapse::Collapse;
-        self.border(b) + if collapsed { Sides::default() } else { padding(&x.style, cb_w) }
+        let collapsed = x.kind == Kind::Table && x.style().inherited.border_collapse == BorderCollapse::Collapse;
+        self.border(b) + if collapsed { Sides::default() } else { padding(x.style(), cb_w) }
     }
 
     /// Desbordamiento efectivo de la caja.
@@ -180,7 +180,7 @@ impl Engine<'_> {
         if x.is(OVERFLOW_TO_VIEWPORT) || x.kind == Kind::Inline {
             return (Overflow::Visible, Overflow::Visible);
         }
-        let l = &x.style.layout;
+        let l = &x.style().layout;
         if x.kind == Kind::Table {
             // Una tabla solo puede recortar, no desplazar su contenido.
             let cut = |o| matches!(o, Overflow::Hidden | Overflow::Clip);
@@ -192,7 +192,7 @@ impl Engine<'_> {
 
     pub fn scrolls(&self, b: u32) -> bool {
         let x = self.t.b(b);
-        is_scroller(&x.style) && !x.is(OVERFLOW_TO_VIEWPORT) && x.kind != Kind::Table
+        is_scroller(x.style()) && !x.is(OVERFLOW_TO_VIEWPORT) && x.kind != Kind::Table
     }
 
     /// `text-align` usado. `rsm-css` ya resuelve `match-parent`; aqui se cubren los estilos
@@ -201,12 +201,12 @@ impl Engine<'_> {
         let mut i = b;
         loop {
             let x = self.t.b(i);
-            let a = x.style.text.text_align;
+            let a = x.style().text.text_align;
             match a {
                 TextAlign::MatchParent if x.parent != crate::tree::NONE => i = x.parent,
                 // El inicio es el del elemento del que se toma el valor.
                 TextAlign::Start | TextAlign::End if i != b => {
-                    let own = rtl(&x.style);
+                    let own = rtl(x.style());
                     return if own == (a == TextAlign::End) { TextAlign::Left } else { TextAlign::Right };
                 }
                 a => return a,
@@ -281,21 +281,21 @@ impl Engine<'_> {
         let x = self.t.b(b);
         let extra = self.edges(b, cb_w).ver();
         if *s == Size::Stretch {
-            let m = margins(&x.style, cb_w).used();
+            let m = margins(x.style(), cb_w).used();
             return cb_h.map(|h| (h - m.ver()).max(extra));
         }
-        s.resolve(cb_h).map(|v| self.to_border_box(&x.style, v, extra))
+        s.resolve(cb_h).map(|v| self.to_border_box(x.style(), v, extra))
     }
 
     /// Alto especificado, ya acotado por `min-height` y `max-height`.
     pub fn definite_height(&self, b: u32, cb_w: f32, cb_h: Option<f32>) -> Option<f32> {
-        let st = &self.t.b(b).style;
+        let st = &self.t.b(b).style();
         let h = self.height_value(b, &st.layout.height, cb_w, cb_h)?;
         Some(self.clamp_height(b, h, cb_w, cb_h))
     }
 
     pub fn clamp_height(&self, b: u32, h: f32, cb_w: f32, cb_h: Option<f32>) -> f32 {
-        let l = &self.t.b(b).style.layout;
+        let l = &self.t.b(b).style().layout;
         let mut h = h;
         if let Some(m) = self.height_value(b, &l.max_height, cb_w, cb_h) {
             h = h.min(m);
@@ -359,6 +359,11 @@ impl Engine<'_> {
     pub fn min_max(&mut self, b: u32) -> (f32, f32) {
         if let Some(m) = self.t.b(b).cache.as_ref().and_then(|c| c.min_max) {
             return m;
+        }
+        if self.t.b(b).is(FLIPPED) {
+            let r = self.orthogonal_widths(b, None);
+            self.t.bm(b).cache.get_or_insert_with(Box::<Cache>::default).min_max = Some(r);
+            return r;
         }
         let st = self.st(b);
         let (mn, mx) = match self.t.b(b).kind {
@@ -476,7 +481,7 @@ impl Engine<'_> {
 
     /// Contribucion con margenes.
     pub fn outer_contribution(&mut self, b: u32) -> (f32, f32) {
-        let m = margins(&self.t.b(b).style, 0.0).used().hor();
+        let m = margins(self.t.b(b).style(), 0.0).used().hor();
         let (mn, mx) = self.contribution(b);
         ((mn + m).max(0.0), (mx + m).max(0.0))
     }
@@ -489,7 +494,7 @@ impl Engine<'_> {
         let n = self.natural_of(b);
         let cb_w = cb.unwrap_or(0.0);
         let e = self.edges(b, cb_w);
-        let st = &x.style;
+        let st = &x.style();
         let inner = |v: Option<f32>, extra: f32| v.map(|v| (v - extra).max(0.0));
         let w = match &st.layout.width {
             Size::Length(l) if cb.is_some() || !l.has_percent() => inner(Some(self.to_border_box(st, l.resolve_non_negative(cb_w), e.hor())), e.hor()),
@@ -499,10 +504,19 @@ impl Engine<'_> {
         self.complete_replaced(st, n, w, h)
     }
 
+    /// Las medidas propias del contenido, en el eje de la caja: en una girada, cambiadas.
+    fn own_size(&self, b: u32) -> NaturalSize {
+        let n = self.t.natural.get(&b).copied().unwrap_or_default();
+        if !self.t.b(b).is(TURNED) {
+            return n;
+        }
+        NaturalSize { width: n.height, height: n.width, aspect_ratio: n.aspect_ratio.map(f32::recip), baseline: None, ..n }
+    }
+
     /// Medidas propias de un elemento reemplazado; con contencion de tamano, las que declara.
     fn natural_of(&self, b: u32) -> NaturalSize {
-        let n = self.t.natural.get(&b).copied().unwrap_or_default();
-        let st = &self.t.b(b).style;
+        let n = self.own_size(b);
+        let st = &self.t.b(b).style();
         let (inline, block) = contained(st);
         if !inline && !block {
             return n;
@@ -515,19 +529,20 @@ impl Engine<'_> {
 
     /// Alto del contenido de una caja con contencion de tamano, que no depende de lo que tiene.
     pub fn contained_height(&self, b: u32) -> Option<f32> {
-        let st = &self.t.b(b).style;
+        let st = &self.t.b(b).style();
         contained(st).1.then(|| intrinsic_size(st).1)
     }
 
     /// El alto por ancho de una caja, salvo que la contencion de tamano lo ignore.
     fn wrapped(&self, b: u32) -> Option<crate::WrappedHeight> {
-        let st = &self.t.b(b).style;
-        self.t.wrapped.get(&b).filter(|_| !contained(st).1).cloned()
+        let st = &self.t.b(b).style();
+        // El texto que se reparte en lineas mide su alto por su ancho, que girado no lo es.
+        self.t.wrapped.get(&b).filter(|_| !contained(st).1 && !self.t.b(b).is(TURNED)).cloned()
     }
 
     pub fn replaced_ratio(&self, b: u32) -> Option<f32> {
         let n = self.natural_of(b);
-        let a = &self.t.b(b).style.layout.aspect_ratio;
+        let a = &self.t.b(b).style().layout.aspect_ratio;
         match (n.ratio(), a.value()) {
             (Some(r), _) if a.auto => Some(r),
             (n, own) => own.or(n),
@@ -585,7 +600,7 @@ impl Engine<'_> {
         {
             h = w / r;
         }
-        let natural = self.t.natural.get(&b).copied().unwrap_or_default();
+        let natural = self.own_size(b);
         if auto_w && auto_h && natural.width.is_none() && natural.height.is_none() && natural.ratio().is_some() && avail < 1e6 {
             // Solo hay proporcion: ocupa el ancho disponible.
             w = (avail - e.hor()).max(0.0);
@@ -635,8 +650,8 @@ impl Engine<'_> {
         };
         let mut f = Frag::new(b, cs.w, h);
         f.border = self.border(b);
-        f.padding = padding(&self.t.b(b).style, cs.cb_w);
-        let natural = self.t.natural.get(&b).copied().unwrap_or_default();
+        f.padding = padding(self.t.b(b).style(), cs.cb_w);
+        let natural = self.own_size(b);
         if let Some(mut n) = natural.baseline {
             if let Some(own) = natural.height.filter(|_| natural.centered) {
                 // La mitad que no es entera va arriba, como en Chrome.
@@ -689,11 +704,22 @@ impl Engine<'_> {
         {
             return f;
         }
+        if self.t.b(b).is(FLIPPED) {
+            self.stats.laid_out += 1;
+            let f = self.orthogonal(b, cs);
+            return self.remember(b, cs, f);
+        }
         if let Some(f) = self.stretched(b, cs) {
             return self.remember(b, cs, f);
         }
         self.stats.laid_out += 1;
-        let f = match self.t.b(b).kind {
+        let f = self.lay(b, cs);
+        self.remember(b, cs, f)
+    }
+
+    /// Coloca una caja segun su tipo, sin mirar ni guardar medidas.
+    pub(crate) fn lay(&mut self, b: u32, cs: &Constraint) -> Frag {
+        match self.t.b(b).kind {
             Kind::Flex => self.flex(b, cs),
             Kind::Grid => self.grid(b, cs),
             Kind::Table => self.table(b, cs),
@@ -704,8 +730,7 @@ impl Engine<'_> {
                 Frag { first: h, last: h, ..Frag::new(b, w, h) }
             }
             _ => self.block(b, cs),
-        };
-        self.remember(b, cs, f)
+        }
     }
 
     /// Guarda una medida. Su tamano se ajusta a 1/64 px: asi las posiciones que dependen de el
@@ -780,7 +805,7 @@ impl Engine<'_> {
         if clip.1 {
             (r.y, r.h) = (0.0, f.h);
         }
-        let st = &self.t.b(f.bx).style;
+        let st = self.t.paint_style(f.bx);
         if crate::classify::has_transform(st) && self.t.b(f.bx).kind != Kind::Inline {
             let motion = self.t.motion(f, (k.x, k.y), parent);
             r = crate::paint::transform_of(st, crate::paint::reference_box(st, f), motion).bounds(r);

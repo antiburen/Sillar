@@ -170,7 +170,7 @@ impl Engine<'_> {
     }
 
     fn new_row(&self, bx: u32, group: u32) -> Row {
-        let hidden = |b: u32| b != NONE && self.t.b(b).style.inherited.visibility == Visibility::Collapse;
+        let hidden = |b: u32| b != NONE && self.t.b(b).style().inherited.visibility == Visibility::Collapse;
         Row { bx, cells: 0..0, collapsed: hidden(bx) || hidden(group) }
     }
 
@@ -252,8 +252,8 @@ impl Engine<'_> {
         let mut t = vec![Track::default(); m.columns];
         for (i, c) in m.cols.iter().enumerate() {
             let Some(c) = c else { continue };
-            let w = match &self.t.b(c.bx).style.layout.width {
-                Size::Auto if c.group != NONE => &self.t.b(c.group).style.layout.width,
+            let w = match &self.t.b(c.bx).style().layout.width {
+                Size::Auto if c.group != NONE => &self.t.b(c.group).style().layout.width,
                 w => w,
             };
             match w {
@@ -392,7 +392,7 @@ impl Engine<'_> {
         for c in m.rows.first().map_or(&[][..], |r| &m.cells[r.cells.clone()]) {
             let (w, p) = value(self, &self.st(c.bx), self.edges(c.bx, 0.0).hor());
             let w = w.map(|w| (w - m.spacing.0 * (c.cols - 1) as f32).max(0.0));
-            if p.is_some() && self.t.b(c.bx).style.layout.box_sizing == BoxSizing::ContentBox {
+            if p.is_some() && self.t.b(c.bx).style().layout.box_sizing == BoxSizing::ContentBox {
                 plus[c.col] = self.edges(c.bx, 0.0).hor();
             }
             apply(&mut t, c.col, c.cols, w, p);
@@ -498,7 +498,7 @@ impl Engine<'_> {
                         ..Constraint::new(cw, w, None).height(Some(h))
                     };
                     let frag = self.layout(c.bx, &con);
-                    let rel = relative_offset(&self.t.b(c.bx).style, w, None);
+                    let rel = relative_offset(self.t.b(c.bx).style(), w, None);
                     cells.push(Link { frag, x: flip(xs[c.col], cw) - gx + rel.0, y: rel.1 });
                 }
                 let mut f = Frag::new(row.bx, inner_w, heights[r]);
@@ -552,7 +552,7 @@ impl Engine<'_> {
         let id = self.f.add(grid);
         let mut kids = Vec::new();
         let mut y = 0.0;
-        let (below, above): (Vec<u32>, Vec<u32>) = m.captions.iter().partition(|&&c| self.t.b(c).style.inherited.caption_side == CaptionSide::Bottom);
+        let (below, above): (Vec<u32>, Vec<u32>) = m.captions.iter().partition(|&&c| self.t.b(c).style().inherited.caption_side == CaptionSide::Bottom);
         let mut caption = |e: &mut Self, c: u32, y: &mut f32, kids: &mut Vec<Link>| {
             let st = e.st(c);
             let mg = margins(&st, w).used();
@@ -599,7 +599,7 @@ impl Engine<'_> {
         self.finish_overflow(&mut f);
         let oofs = self.inherited_oofs(&f);
         let f = self.settle_oofs(b, f, oofs);
-        let rel = relative_offset(&self.t.b(b).style, f.w, None);
+        let rel = relative_offset(self.t.b(b).style(), f.w, None);
         Link { frag: self.f.add(f), x: at.0 + rel.0, y: at.1 + rel.1 }
     }
 
@@ -630,7 +630,7 @@ impl Engine<'_> {
     }
 
     fn cell_baseline(&self, c: u32) -> bool {
-        !matches!(self.t.b(c).style.layout.vertical_align, VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom)
+        !matches!(self.t.b(c).style().layout.vertical_align, VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom)
     }
 
     /// Cuanto hay que bajar una celda para alinear su linea base con la de la fila.
@@ -654,7 +654,7 @@ impl Engine<'_> {
         let mut pct: Vec<Option<f32>> = vec![None; n];
         let mut spanning = Vec::new();
         for (r, row) in m.rows.iter().enumerate() {
-            match &self.t.b(row.bx).style.layout.height {
+            match &self.t.b(row.bx).style().layout.height {
                 Size::Length(rsm_css::LengthPercentage::Px(v)) if *v > 0.0 => {
                     heights[r] = snap(*v);
                     fixed[r] = true;
@@ -682,7 +682,7 @@ impl Engine<'_> {
                 } else if c.rows == 1 {
                     plain = plain.max(h);
                 }
-                match &self.t.b(c.bx).style.layout.height {
+                match &self.t.b(c.bx).style().layout.height {
                     Size::Length(p) if p.has_percent() && c.rows == 1 => {
                         pct[r] = Some(pct[r].unwrap_or(0.0).max(p.resolve(100.0)));
                     }

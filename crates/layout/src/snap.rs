@@ -43,12 +43,12 @@ impl Layout {
     /// El estilo que decide el ajuste de `node`: el de su caja (para la raiz, el del elemento).
     fn snap_style(&self, node: NodeId) -> Option<&ComputedStyle> {
         let b = self.tree.box_of(node)?;
-        Some(self.tree.b(b).paint_style())
+        Some(self.tree.paint_style(b))
     }
 
     /// El documento ajusta sus desplazamientos.
     pub fn root_snaps(&self) -> bool {
-        self.tree.root != NONE && self.tree.b(self.tree.root).paint_style().misc.scroll_snap_type.axis.is_some()
+        self.tree.root != NONE && self.tree.paint_style(self.tree.root).misc.scroll_snap_type.axis.is_some()
     }
 
     /// El contenedor `node` ajusta sus desplazamientos.
@@ -118,9 +118,9 @@ impl Layout {
             }
             let b = self.tree.b(f.bx);
             // Las areas de dentro de otro contenedor de desplazamiento son suyas.
-            let nested = is_scroller(b.paint_style()) && !b.is(OVERFLOW_TO_VIEWPORT);
+            let nested = is_scroller(self.tree.paint_style(f.bx)) && !b.is(OVERFLOW_TO_VIEWPORT);
             i = if nested { geo.subtree_end(i) } else { next };
-            let align = b.paint_style().misc.scroll_snap_align;
+            let align = self.tree.paint_style(f.bx).misc.scroll_snap_align;
             let (Some(node), Part::Element) = (b.node, b.part) else { continue };
             if align.block == SnapAlign::None && align.inline == SnapAlign::None {
                 continue;
@@ -132,7 +132,7 @@ impl Layout {
                 (x, y) = (x + p.x, y + p.y);
                 k = p.parent;
             }
-            let s = &b.paint_style().misc;
+            let s = &self.tree.paint_style(f.bx).misc;
             let area = [
                 (x - s.scroll_margin_left.0, f.w + s.scroll_margin_left.0 + s.scroll_margin_right.0),
                 (y - s.scroll_margin_top.0, f.h + s.scroll_margin_top.0 + s.scroll_margin_bottom.0),
@@ -206,7 +206,7 @@ impl Layout {
     /// `mandatory` quedan en una posicion de ajuste.
     pub(crate) fn resnap(&mut self) {
         let root = self.tree.root;
-        let root_node = (root != NONE && self.tree.b(root).paint_style().misc.scroll_snap_type.axis.is_some()).then(|| self.tree.b(root).node).flatten();
+        let root_node = (root != NONE && self.tree.paint_style(root).misc.scroll_snap_type.axis.is_some()).then(|| self.tree.b(root).node).flatten();
         let mut containers: Vec<(NodeId, u32)> = self
             .tree
             .snaps
@@ -214,7 +214,10 @@ impl Layout {
             .filter_map(|&n| Some((n, self.tree.box_of(n)?)))
             .filter(|&(_, i)| {
                 let b = self.tree.b(i);
-                i != root && b.paint_style().misc.scroll_snap_type.axis.is_some() && is_scroller(b.paint_style()) && !b.is(OVERFLOW_TO_VIEWPORT)
+                i != root
+                    && self.tree.paint_style(i).misc.scroll_snap_type.axis.is_some()
+                    && is_scroller(self.tree.paint_style(i))
+                    && !b.is(OVERFLOW_TO_VIEWPORT)
             })
             .collect();
         containers.extend(root_node.map(|n| (n, root)));

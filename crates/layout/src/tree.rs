@@ -100,6 +100,14 @@ pub(crate) mod flag {
     /// Campo de formulario: es reemplazado, pero en una cuadricula se estira como una caja
     /// normal (con `justify-self` y `align-self` en `normal`).
     pub const CONTROL: u32 = 1 << 25;
+    /// El estilo que lee el diseno esta girado: la caja va en un subarbol de escritura vertical.
+    pub const TURNED: u32 = 1 << 26;
+    /// Su contenido va en el otro eje que su bloque contenedor (raiz ortogonal).
+    pub const FLIPPED: u32 = 1 << 27;
+    /// `BFC` se lo dio ser una raiz ortogonal, no su estilo.
+    pub const FLIP_BFC: u32 = 1 << 28;
+    /// Lo que pone la orientacion y sobrevive a que la caja se rehaga.
+    pub const ORIENTED: u32 = TURNED | FLIPPED;
 }
 use flag::*;
 
@@ -163,13 +171,21 @@ impl Cache {
     }
 }
 
+/// Lo que [`Tree::enter_flow`] guarda para deshacerse.
+pub(crate) struct Flow {
+    cache: Option<Box<Cache>>,
+    flags: u32,
+}
+
 pub(crate) struct LBox {
     /// Elemento o nodo de texto; en las generadas, el elemento que las origina.
     pub node: Option<NodeId>,
     pub part: Part,
     pub kind: Kind,
     pub flags: u32,
-    pub style: Rc<ComputedStyle>,
+    /// El estilo que lee el diseno. En una caja girada ([`flag::TURNED`]) es el girado, y el
+    /// computado esta en `Tree::physical`: solo se cambian juntos, con [`Tree::set_style`].
+    style: Rc<ComputedStyle>,
     /// Padre en la lista `raw`.
     pub parent: u32,
     /// Caja en cuyo `flow` o `seq` aparece.
@@ -191,9 +207,9 @@ impl LBox {
         self.flags & f != 0
     }
 
-    /// El estilo con el que se pinta y se consulta la geometria. El diseno lee `style`: en un
-    /// subarbol de escritura vertical seran distintos.
-    pub fn paint_style(&self) -> &Rc<ComputedStyle> {
+    /// El estilo con el que se coloca. Para pintar y para lo que ve un script,
+    /// [`Tree::paint_style`].
+    pub fn style(&self) -> &Rc<ComputedStyle> {
         &self.style
     }
 }
@@ -239,6 +255,10 @@ pub(crate) struct Tree {
     pub wrapped: HashMap<u32, WrappedHeight>,
     /// Bordes colapsados de las celdas y tablas, que deciden sus vecinas.
     pub borders: HashMap<u32, Sides>,
+    /// El estilo computado de las cajas giradas.
+    physical: HashMap<u32, Rc<ComputedStyle>>,
+    /// Alguna caja ha tenido escritura vertical: hay que mirar la orientacion.
+    pub(crate) vertical: bool,
     pub generated: Generated,
     /// Contenedores de consultas, para informar de sus tamanos.
     pub containers: HashSet<u32>,
@@ -309,6 +329,8 @@ impl Tree {
             natural: HashMap::new(),
             wrapped: HashMap::new(),
             borders: HashMap::new(),
+            physical: HashMap::new(),
+            vertical: false,
             generated: Generated::default(),
             containers: HashSet::new(),
             paths: Default::default(),
@@ -338,6 +360,54 @@ impl Tree {
     }
 
     // --- Avisos ---
+
+    /// El estilo computado de la caja: con el se pinta y se consulta la geometria.
+    pub fn paint_style(&self, i: u32) -> &Rc<ComputedStyle> {
+        let b = self.b(i);
+        debug_assert_eq!(b.is(flag::TURNED), self.physical.contains_key(&i));
+        if !b.is(flag::TURNED) {
+            return &b.style;
+        }
+        self.physical.get(&i).unwrap_or(&b.style)
+    }
+
+    /// El unico sitio donde cambia el estilo de una caja: el que lee el diseno y el computado
+    /// van juntos.
+    pub(crate) fn set_style(&mut self, i: u32, computed: Rc<ComputedStyle>) {
+        self.vertical |= computed.text.writing_mode.is_vertical();
+        if self.b(i).is(flag::TURNED) {
+            self.bm(i).style = crate::vertical::turned(&computed);
+            self.physical.insert(i, computed);
+        } else {
+            self.bm(i).style = computed;
+            self.physical.remove(&i);
+        }
+    }
+
+    /// Gira o endereza el estilo que lee el diseno.
+    pub(crate) fn set_turned(&mut self, i: u32, turn: bool) {
+        if self.b(i).is(flag::TURNED) != turn {
+            let computed = self.paint_style(i).clone();
+            self.bm(i).flags ^= flag::TURNED;
+            self.set_style(i, computed);
+        }
+    }
+
+    /// Prepara una raiz ortogonal para colocar su contenido: pasa a verse en el otro eje, sin
+    /// las medidas que guarda para su bloque contenedor. Se deshace con [`Self::leave_flow`].
+    pub(crate) fn enter_flow(&mut self, i: u32) -> Flow {
+        let flags = self.b(i).flags;
+        self.set_turned(i, flags & flag::TURNED == 0);
+        let x = self.bm(i);
+        x.flags &= !flag::FLIPPED;
+        Flow { cache: x.cache.take(), flags }
+    }
+
+    pub(crate) fn leave_flow(&mut self, i: u32, flow: Flow) {
+        self.set_turned(i, flow.flags & flag::TURNED != 0);
+        let x = self.bm(i);
+        (x.cache, x.flags) = (flow.cache, flow.flags);
+    }
 
     pub fn mark_all(&mut self) {
         self.all_dirty = true;
@@ -472,7 +542,8 @@ impl Tree {
                 return None;
             }
             let raw = &self.b(bx).raw;
-            raw.iter().map(|&c| self.b(c)).find(|c| c.part == part && c.node == Some(node)).map(|c| &c.style)
+            let c = raw.iter().copied().find(|&c| self.b(c).part == part && self.b(c).node == Some(node));
+            c.map(|c| self.paint_style(c))
         };
         // El estilo guardado de una vineta lleva ajustes propios: se miran sus partes.
         let marker = old(Part::Marker).is_some_and(|a| {
@@ -485,7 +556,7 @@ impl Tree {
             (Some(a), Some(b)) => !Rc::ptr_eq(a, &b) && **a != *b,
             _ => true,
         };
-        let backdrop = self.backdrops.get(&node).map(|&b| &self.b(b).style);
+        let backdrop = self.backdrops.get(&node).map(|&b| self.paint_style(b));
         let wanted = styles.style(node).and_then(|s| shown_backdrop(styles, node, &s));
         marker
             || letter
@@ -508,23 +579,24 @@ impl Tree {
 
     /// Cambia el estilo de una caja y de las que comparten el suyo (texto y anonimas).
     fn repaint_style(&mut self, bx: u32, new: &Rc<ComputedStyle>) {
-        let old = std::mem::replace(&mut self.bm(bx).style, new.clone());
+        let old = self.paint_style(bx).clone();
+        self.set_style(bx, new.clone());
         let kids: Vec<u32> = {
             let b = self.b(bx);
             b.raw.iter().chain(b.flow.iter()).copied().collect()
         };
         let anon = Rc::new(anonymous(new));
         for k in kids {
-            let b = self.bm(k);
-            match b.part {
+            let b = self.b(k);
+            let shares = Rc::ptr_eq(self.paint_style(k), &old);
+            let style = match b.part {
                 // El texto de un hijo `display: contents` tiene el estilo de este.
-                Part::Text if Rc::ptr_eq(&b.style, &old) => b.style = new.clone(),
-                Part::Anonymous if b.host == bx && b.kind != Kind::Text => b.style = anon.clone(),
-                Part::Anonymous if b.kind == Kind::Text && Rc::ptr_eq(&b.style, &old) => {
-                    b.style = new.clone();
-                }
-                _ => {}
-            }
+                Part::Text if shares => new.clone(),
+                Part::Anonymous if b.host == bx && b.kind != Kind::Text => anon.clone(),
+                Part::Anonymous if b.kind == Kind::Text && shares => new.clone(),
+                _ => continue,
+            };
+            self.set_style(k, style);
         }
     }
 
@@ -543,6 +615,8 @@ impl Tree {
             self.natural.clear();
             self.wrapped.clear();
             self.borders.clear();
+            self.physical.clear();
+            self.vertical = false;
             self.generated = Generated::default();
             self.containers.clear();
             self.loose.clear();
@@ -568,6 +642,9 @@ impl Tree {
             self.free_subtree(old_root);
         }
         self.propagate_overflow(doc);
+        if self.vertical {
+            self.orient(doc);
+        }
         self.all_dirty = false;
         self.any_dirty = false;
         for b in Generated::resolve(self, doc) {
@@ -628,6 +705,7 @@ impl Tree {
 
     pub(crate) fn alloc(&mut self, b: LBox) -> u32 {
         self.rebuilt += 1;
+        self.vertical |= b.style.text.writing_mode.is_vertical();
         if let Some(i) = self.free.pop() {
             self.boxes[i as usize] = b;
             return i;
@@ -669,6 +747,7 @@ impl Tree {
             x.seq = Box::default();
             (x.inline, x.cache, x.text) = (None, None, None);
             x.flags = FREE;
+            self.physical.remove(&i);
             stack.extend(raw.iter().copied().filter(|&c| self.b(c).parent == i));
             stack.extend(flow.iter().copied().filter(|&c| self.is_wrapper(c, i)));
             self.free.push(i);
@@ -746,12 +825,13 @@ impl Tree {
             return;
         }
         let b = if old != NONE && self.b(old).parent == up_box {
-            let x = self.bm(old);
-            x.seen = stamp;
-            if dirty || force || !Rc::ptr_eq(&x.style, &style) {
-                x.style = style;
+            self.bm(old).seen = stamp;
+            if dirty || force || !Rc::ptr_eq(self.paint_style(old), &style) {
+                let blank = all_collapsible(text, &style);
+                self.set_style(old, style);
+                let x = self.bm(old);
                 x.touched = stamp;
-                x.flags = INLINE_LEVEL | if all_collapsible(text, &x.style) { EMPTY } else { 0 } | if only_white_space(text) { BLANK } else { 0 };
+                x.flags = (x.flags & ORIENTED) | INLINE_LEVEL | if blank { EMPTY } else { 0 } | if only_white_space(text) { BLANK } else { 0 };
             }
             old
         } else {
@@ -831,7 +911,7 @@ impl Tree {
         }
         // Los descendientes con `match-parent` dependen de este valor sin cambiar de estilo.
         let realigned = old != NONE && {
-            let t = &self.b(old).style.text;
+            let t = &self.paint_style(old).text;
             t.text_align != style.text.text_align || t.direction != style.text.direction
         };
         let same_parent = old != NONE && self.b(old).parent == up_box;
@@ -863,16 +943,16 @@ impl Tree {
         let flags = flags | if spilled { SPILLED } else { 0 };
         // Un cambio propio rehace la caja; si solo cambio algo dentro, se conserva.
         let reuse = old != NONE && same_parent && self.b(old).kind == kind;
-        let own_change = force || dirty || !reuse || !Rc::ptr_eq(&self.b(old).style, &style);
+        let own_change = force || dirty || !reuse || !Rc::ptr_eq(self.paint_style(old), &style);
         let b = if reuse {
             let x = self.bm(old);
             x.seen = stamp;
             x.cache = None;
-            x.flags = flags | (x.flags & (IFC | EMPTY | PCT_KIDS | OVERFLOW_TO_VIEWPORT));
+            x.flags = flags | (x.flags & (IFC | EMPTY | PCT_KIDS | OVERFLOW_TO_VIEWPORT | ORIENTED));
             if own_change {
                 x.touched = stamp;
             }
-            x.style = style.clone();
+            self.set_style(old, style.clone());
             old
         } else {
             let mut x = self.new_box(Some(node), Part::Element, kind, style.clone());
@@ -1155,7 +1235,7 @@ impl Tree {
     }
 
     fn anon(&mut self, host: u32, kind: Kind, flags: u32, kids: &[u32]) -> u32 {
-        let (node, st) = (self.b(host).node, self.b(host).style.clone());
+        let (node, st) = (self.b(host).node, self.paint_style(host).clone());
         let style = self.anon_style_of(&st);
         let mut x = self.new_box(node, Part::Anonymous, kind, style);
         x.flags = flags;
@@ -1364,16 +1444,18 @@ impl Tree {
 
     /// Caja anonima con lineas; reutiliza la anterior si su contenido no cambio.
     fn seq_box(&mut self, host: u32, seq: Vec<Seq>, flags: u32, old: &mut HashMap<Seq, u32>) -> u32 {
-        let st = self.b(host).style.clone();
+        let st = self.paint_style(host).clone();
         let style = self.anon_style_of(&st);
         let b = match seq.first().and_then(|s| old.remove(s)) {
             Some(b) => {
-                let x = self.bm(b);
-                if x.style.font != style.font || x.style.text != style.text {
+                let was = self.paint_style(b);
+                if was.font != style.font || was.text != style.text {
+                    let x = self.bm(b);
                     (x.inline, x.cache) = (None, None);
                 }
-                x.style = style;
-                x.flags = flags;
+                self.set_style(b, style);
+                let x = self.bm(b);
+                x.flags = flags | (x.flags & ORIENTED);
                 b
             }
             None => {
@@ -1472,7 +1554,7 @@ impl Tree {
     }
 
     /// Calcula los indicadores que dependen de los hijos.
-    fn summarize(&mut self, b: u32) {
+    pub(crate) fn summarize(&mut self, b: u32) {
         let x = self.b(b);
         let atomic = x.seq.iter().filter(|s| matches!(s.kind, SeqKind::Atomic | SeqKind::Float)).map(|s| s.bx);
         let pct = x.flow.iter().copied().chain(atomic).any(|c| {
@@ -1517,6 +1599,8 @@ impl Tree {
     /// Cajas vivas y bytes aproximados que ocupa el arbol.
     pub fn memory(&self) -> (usize, usize) {
         let mut bytes = self.boxes.capacity() * size_of::<LBox>() + self.slots.capacity() * size_of::<Option<Slot>>();
+        // El girado de cada caja girada, con los grupos que no comparte con el computado.
+        bytes += self.physical.len() * (size_of::<(u32, Rc<ComputedStyle>)>() + 2 * size_of::<ComputedStyle>());
         for b in &self.boxes {
             bytes += (b.raw.len() + b.flow.len()) * 4 + b.seq.len() * size_of::<Seq>();
             if let Some(i) = &b.inline {

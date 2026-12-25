@@ -117,6 +117,9 @@ pub(crate) mod frag_flag {
     pub const DEAD: u8 = 4;
     /// Fragmento raiz: no corresponde a ninguna caja.
     pub const VIEWPORT: u8 = 16;
+    /// Sus lineas son de escritura vertical: estan en coordenadas fisicas y su texto se pinta
+    /// girado.
+    pub const TURNED_LINES: u8 = 8;
 }
 
 #[derive(Debug, PartialEq)]

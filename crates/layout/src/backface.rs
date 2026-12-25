@@ -75,7 +75,7 @@ impl Layout {
     pub(crate) fn back_faces(&self) -> Vec<bool> {
         let g = self.geo();
         // Hay fragmentos sin caja propia (`NONE`).
-        let style = |frag: u32| Some(self.store.get(frag).bx).filter(|bx| *bx != NONE).map(|bx| &**self.tree.b(bx).paint_style());
+        let style = |frag: u32| Some(self.store.get(frag).bx).filter(|bx| *bx != NONE).map(|bx| &**self.tree.paint_style(bx));
         let asks = |p: &crate::query::Placed| style(p.frag).is_some_and(|st| st.effects.backface_visibility == BackfaceVisibility::Hidden);
         if !g.placed.iter().any(asks) {
             return Vec::new();

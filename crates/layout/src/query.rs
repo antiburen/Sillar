@@ -235,7 +235,7 @@ impl Layout {
             let p = g.placed[i as usize];
             let f = self.store.get(p.frag);
             if f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) == 0 {
-                let st = self.tree.b(f.bx).paint_style();
+                let st = self.tree.paint_style(f.bx);
                 if has_transform(st) {
                     m = transform_of(st, reference_box(st, f), self.motion(g, i)).then_outer(m);
                 }
@@ -252,7 +252,7 @@ impl Layout {
     pub(crate) fn motion(&self, g: &Geometry, i: u32) -> Option<Motion> {
         let p = g.placed[i as usize];
         let f = self.store.get(p.frag);
-        if self.tree.b(f.bx).paint_style().effects.offset_path.is_none() || p.parent == NONE {
+        if self.tree.paint_style(f.bx).effects.offset_path.is_none() || p.parent == NONE {
             return None;
         }
         let (mut at, mut up) = ((p.x, p.y), p.parent);
@@ -279,8 +279,7 @@ impl Layout {
     pub(crate) fn sticky_rule(&self, g: &Geometry, placed: u32) -> Option<(Sticky, (f32, f32), bool)> {
         let p = g.placed[placed as usize];
         let f = self.store.get(p.frag);
-        let b = self.tree.b(f.bx);
-        let l = &b.paint_style().layout;
+        let l = &self.tree.paint_style(f.bx).layout;
         if l.position != Position::Sticky || f.flags & frag_flag::TABLE_GRID != 0 {
             return None;
         }
@@ -298,9 +297,9 @@ impl Layout {
                 // Bloque contenedor, visto desde la caja.
                 limit = Some(c.content_box().shift(-x, -y));
             }
-            if root || (is_scroller(host.paint_style()) && !host.is(OVERFLOW_TO_VIEWPORT)) {
+            if root || (is_scroller(self.tree.paint_style(c.bx)) && !host.is(OVERFLOW_TO_VIEWPORT)) {
                 let (port, s) = (c.padding_box(), self.scroll_of(c));
-                let m = margins(b.paint_style(), port.w).used();
+                let m = margins(self.tree.paint_style(f.bx), port.w).used();
                 let lim = limit.unwrap_or(Rect::new(-x, -y, c.overflow.w, c.overflow.h));
                 let x = StickyAxis {
                     pos: (x, f.w),
@@ -327,7 +326,7 @@ impl Layout {
         let mut dx = 0.0;
         let mut p = self.tree.b(b).parent;
         while p != NONE && self.tree.b(p).kind == Kind::Inline {
-            dx += relative_offset(self.tree.b(p).paint_style(), cb_w, None).0;
+            dx += relative_offset(self.tree.paint_style(p), cb_w, None).0;
             p = self.tree.b(p).parent;
         }
         dx
@@ -370,7 +369,7 @@ impl Layout {
                         let p = g.placed[i as usize];
                         let c = self.frag_in(g, p.parent).content_box();
                         let x = c.x + self.inline_shift(h, c.w) - p.x;
-                        let own = relative_offset(self.tree.b(h).paint_style(), c.w, None).1;
+                        let own = relative_offset(self.tree.paint_style(h), c.w, None).1;
                         out.push((i, Rect::new(x, -own, c.w, self.frag_in(g, i).h)));
                     }
                 }
@@ -439,15 +438,24 @@ impl Layout {
         }
         let parent = self.frag_in(g, p.parent);
         let kind = self.tree.b(parent.bx).kind;
-        let cb = parent.content_box();
-        let m = margins(x.paint_style(), cb.w);
+        let content = parent.content_box();
+        // En una caja girada se cuenta en el espacio girado, en el que el eje en linea es el
+        // horizontal: su izquierda es lo de arriba.
+        let turned = x.is(TURNED);
+        let (side, cb_w, start) = match turned {
+            true => ((side + 3) % 4, content.h, p.y - content.y),
+            false => (side, content.w, p.x - content.x),
+        };
+        let st = x.style();
+        let m = margins(st, cb_w);
         let set = [m.t, m.r, m.b, m.l][side];
         match (kind, set) {
             (Kind::Block | Kind::Flex, Some(v)) => Some(v),
-            (Kind::Block, None) if !float && !x.paint_style().layout.display.is_inline_level() => {
-                let left = p.x - cb.x - relative_offset(x.paint_style(), cb.w, None).0;
+            (Kind::Block, None) if !float && !st.layout.display.is_inline_level() => {
+                let left = start - relative_offset(st, cb_w, None).0;
+                let frag = self.frag_in(g, i);
                 Some(match side {
-                    1 => cb.w - self.frag_in(g, i).w - left,
+                    1 => cb_w - if turned { frag.h } else { frag.w } - left,
                     3 => left,
                     _ => 0.0,
                 })
@@ -566,12 +574,12 @@ impl Layout {
 
     /// `offsetParent`.
     pub fn offset_parent(&self, doc: &Document, node: NodeId) -> Option<NodeId> {
-        let b = self.tree.b(self.tree.box_of(node)?);
+        let at = self.tree.box_of(node)?;
         let is = |n: NodeId, names: &[&str]| doc.element(n).is_some_and(|e| names.iter().any(|t| e.is_html(t)));
-        if is(node, &["html", "body"]) || b.paint_style().layout.position == Position::Fixed {
+        if is(node, &["html", "body"]) || self.tree.paint_style(at).layout.position == Position::Fixed {
             return None;
         }
-        let fixed = b.paint_style().layout.position != Position::Static;
+        let fixed = self.tree.paint_style(at).layout.position != Position::Static;
         doc.ancestors(node).find(|&a| {
             let Some(p) = self.tree.box_of(a) else {
                 return false;
@@ -654,7 +662,7 @@ impl Layout {
             let mut m = self.scroll_metrics_of(f, self.root_scroll, false);
             // La direccion del documento sale del `<body>` si lo hay, como en Chrome (Writing
             // Modes 3, 8): `<html dir=rtl>` con `<body dir=ltr>` se desplaza hacia la derecha.
-            if crate::engine::rtl(self.tree.b(self.tree.body.unwrap_or(self.tree.root)).paint_style()) {
+            if crate::engine::rtl(self.tree.paint_style(self.tree.body.unwrap_or(self.tree.root))) {
                 // De derecha a izquierda, lo que sobresale por la derecha (el principio) no se
                 // alcanza desplazando. Lo que sobresale por la izquierda tampoco, de momento: el
                 // documento solo se desplaza hacia valores positivos (ver docs/estado).
@@ -667,23 +675,25 @@ impl Layout {
             return ScrollMetrics::default();
         };
         let at = self.scroll.get(&node).copied().unwrap_or_default();
-        self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.b(f.bx).paint_style()))
+        self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.paint_style(f.bx)))
     }
 
     /// Elementos que muestran solo una parte de su contenido y pueden desplazarla, sin contar
     /// el documento.
     pub fn scroll_boxes(&self) -> Vec<NodeId> {
-        let boxes = self.tree.boxes.iter().filter(|b| {
-            b.part == Part::Element
-                && !b.is(OVERFLOW_TO_VIEWPORT)
-                && (matches!(b.paint_style().layout.overflow_x, Overflow::Auto | Overflow::Scroll)
-                    || matches!(b.paint_style().layout.overflow_y, Overflow::Auto | Overflow::Scroll))
+        let boxes = self.tree.boxes.iter().enumerate().filter(|&(i, b)| {
+            let scrolls = |o| matches!(o, Overflow::Auto | Overflow::Scroll);
+            // Un hueco libre no tiene estilo que mirar.
+            b.part == Part::Element && !b.is(FREE | OVERFLOW_TO_VIEWPORT) && {
+                let l = &self.tree.paint_style(i as u32).layout;
+                scrolls(l.overflow_x) || scrolls(l.overflow_y)
+            }
         });
         let moves = |n: &NodeId| {
             let m = self.scroll_metrics(*n);
             m.max_top > 0.5 || m.max_left - m.min_left > 0.5
         };
-        boxes.filter_map(|b| b.node).filter(|n| !self.is_root(*n)).filter(moves).collect()
+        boxes.filter_map(|(_, b)| b.node).filter(|n| !self.is_root(*n)).filter(moves).collect()
     }
 
     /// A que sigue un elemento cuando se desplaza el documento; `None` si se mueve con el.
@@ -716,7 +726,7 @@ impl Layout {
         } else {
             let scrolls = self.block_frag(node).map(|f| {
                 let b = self.tree.b(f.bx);
-                is_scroller(b.paint_style()) && !b.is(OVERFLOW_TO_VIEWPORT)
+                is_scroller(self.tree.paint_style(f.bx)) && !b.is(OVERFLOW_TO_VIEWPORT)
             });
             if scrolls != Some(true) {
                 // Con caja y sin desplazar pierde el que tuviera, como en Chrome.
@@ -753,7 +763,7 @@ impl Layout {
         };
         let f = self.frag_in(g, i);
         let at = self.scroll.get(&node).copied().unwrap_or_default();
-        self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.b(f.bx).paint_style()))
+        self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.paint_style(f.bx)))
     }
 
     /// Devuelve a su rango los desplazamientos tras un cambio de tamano del contenido.
@@ -777,8 +787,8 @@ impl Layout {
                     continue;
                 };
                 let b = self.tree.b(f.bx);
-                let at = (is_scroller(b.paint_style()) && !b.is(OVERFLOW_TO_VIEWPORT)).then(|| {
-                    let m = self.scroll_metrics_of(f, (x, y), crate::engine::rtl(b.paint_style()));
+                let at = (is_scroller(self.tree.paint_style(f.bx)) && !b.is(OVERFLOW_TO_VIEWPORT)).then(|| {
+                    let m = self.scroll_metrics_of(f, (x, y), crate::engine::rtl(self.tree.paint_style(f.bx)));
                     (x.clamp(m.min_left, m.max_left), y.clamp(0.0, m.max_top))
                 });
                 match at.filter(|&at| at != (0.0, 0.0)) {
@@ -817,7 +827,12 @@ impl Layout {
             Part::FirstLetter if b.kind == Kind::Text => Part::Text,
             p => p,
         };
-        Some(Hit { node, element, part, x: p.0 - i.rect.x, y: p.1 - i.rect.y, scrollbar: i.kind == PaintKind::Scrollbars })
+        let (mut x, mut y) = (p.0 - i.rect.x, p.1 - i.rect.y);
+        // Dentro de un texto girado, el punto se da como en la pagina.
+        if i.kind == PaintKind::Text && self.turned(i) {
+            (x, y) = (i.rect.h - y, x);
+        }
+        Some(Hit { node, element, part, x, y, scrollbar: i.kind == PaintKind::Scrollbars })
     }
 
     /// Los elementos con una caja bajo un punto del viewport, el de encima primero y la raiz al
@@ -884,7 +899,7 @@ impl Layout {
                     continue;
                 }
                 PaintKind::PushLayer => {
-                    let st = (i.bx != NONE).then(|| self.tree.b(i.bx).paint_style());
+                    let st = (i.bx != NONE).then(|| self.tree.paint_style(i.bx));
                     let shown = st.and_then(|s| clip_rect(s, i.rect));
                     let out = shown.is_some_and(|r| !at.is_some_and(|p| r.contains(p.0, p.1)))
                         || st.is_some_and(|s| s.effects.clip_path != ClipPath::None) && !at.is_some_and(|p| within(i, p));
@@ -911,7 +926,7 @@ impl Layout {
             if !target || i.bx == NONE {
                 continue;
             }
-            let st = self.tree.b(i.bx).paint_style();
+            let st = self.tree.paint_style(i.bx);
             let bar = i.kind == PaintKind::Scrollbars;
             if bar {
                 let f = self.frag_at(i.placed);
@@ -946,7 +961,7 @@ impl Layout {
         if i.bx == NONE || r.w > crate::MAX_LEN || r.h > crate::MAX_LEN {
             return true;
         }
-        let s = &self.tree.b(i.bx).paint_style().surround;
+        let s = &self.tree.paint_style(i.bx).surround;
         let radii = [&s.border_top_left_radius, &s.border_top_right_radius, &s.border_bottom_right_radius, &s.border_bottom_left_radius];
         if radii.iter().all(|r| r.x.is_zero() || r.y.is_zero()) {
             return true;

@@ -594,14 +594,15 @@ impl<'a> Painter<'a> {
                 }
                 let clip_text = st.background.background_clip.contains(&BgBox::Text);
                 let letters = clip_text.then(|| self.letters(at));
-                self.decorate(st, i.rect, node.map(|n| n.0), (true, true), on_canvas, letters);
+                self.decorate(st, i.rect, node.map(|n| n.0), [true; 4], on_canvas, letters);
             }
             PaintKind::InlineBox { open, close } => {
                 let r = self.snap(i.rect);
                 if self.rec.visible(&self.reach(st, r)) {
                     let clip_text = st.background.background_clip.contains(&BgBox::Text);
                     let letters = clip_text.then(|| self.letters(at));
-                    self.decorate(st, i.rect, l.paint_source(i).map(|n| n.0), (open, close), false, letters);
+                    let ends = if l.turned(i) { [open, true, close, true] } else { [true, close, true, open] };
+                    self.decorate(st, i.rect, l.paint_source(i).map(|n| n.0), ends, false, letters);
                     // El layout solo anuncia los contornos de las cajas de bloque.
                     self.outline(i, st);
                 }

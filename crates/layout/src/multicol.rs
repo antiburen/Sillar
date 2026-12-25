@@ -165,14 +165,14 @@ impl Engine<'_> {
     /// Un bloque corriente se puede cortar entre sus lineas y entre sus hijos.
     fn breakable(&self, f: u32) -> bool {
         let x = self.t.b(self.f.get(f).bx);
-        x.kind == Kind::Block && !x.is(BFC | FLOAT | OOF) && x.style.misc.break_inside == BreakInside::Auto
+        x.kind == Kind::Block && !x.is(BFC | FLOAT | OOF) && x.style().misc.break_inside == BreakInside::Auto
     }
 
     /// Intervalos verticales que no se pueden cortar.
     fn atoms(&self, f: &Frag, y: f32, out: &mut Vec<(f32, f32)>) {
         if let Some(l) = &f.lines {
             // `orphans` y `widows`: las primeras y las ultimas lineas van juntas.
-            let st = &self.t.b(f.bx).style.inherited;
+            let st = &self.t.b(f.bx).style().inherited;
             let (head, tail) = (st.orphans.0.max(1) as usize, st.widows.0.max(1) as usize);
             let n = l.lines.len();
             let mut i = 0;

@@ -38,6 +38,7 @@ mod snap;
 mod table;
 mod text;
 mod tree;
+mod vertical;
 
 pub use caret::TextPosition;
 pub use engine::LayoutStats;

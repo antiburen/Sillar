@@ -129,19 +129,17 @@ impl Painter<'_> {
         self.background(st, area, Some(n), Some(whole), None, Radii::default());
     }
 
-    /// Sombras, fondo y bordes. `ends` indica si la caja tiene sus bordes izquierdo y derecho.
-    pub(super) fn decorate(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, ends: (bool, bool), on_canvas: bool, letters: Option<Path>) {
+    /// Sombras, fondo y bordes. `ends` indica que lados tiene la caja (arriba, derecha, abajo, izquierda).
+    pub(super) fn decorate(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, ends: [bool; 4], on_canvas: bool, letters: Option<Path>) {
         let r = self.snap(rect);
         // Una caja sin tamano aun puede tener imagen de borde, con `outset`.
         if r.w <= 0.0 && r.h <= 0.0 && st.surround.border_image_source == Image::None {
             return;
         }
         let mut radii = outer_radii(st, rect, self.s);
-        if !ends.0 {
-            (radii.0[0], radii.0[3]) = ((0.0, 0.0), (0.0, 0.0));
-        }
-        if !ends.1 {
-            (radii.0[1], radii.0[2]) = ((0.0, 0.0), (0.0, 0.0));
+        // Sin un lado (una caja en linea partida) no hay sus dos esquinas.
+        for side in (0..4).filter(|&k| !ends[k]) {
+            (radii.0[side], radii.0[(side + 1) % 4]) = ((0.0, 0.0), (0.0, 0.0));
         }
         for sh in st.effects.box_shadow.iter().rev().filter(|s| !s.inset).take(MAX_LAYERS) {
             let c = util::color(st.resolve_color(&sh.color));
@@ -152,11 +150,8 @@ impl Painter<'_> {
         }
         let b = border_widths(st);
         let mut w = [self.line(b.t), self.line(b.r), self.line(b.b), self.line(b.l)];
-        if !ends.0 {
-            w[3] = 0.0;
-        }
-        if !ends.1 {
-            w[1] = 0.0;
+        for side in (0..4).filter(|&k| !ends[k]) {
+            w[side] = 0.0;
         }
         let pad = Rect::new(r.x + w[3], r.y + w[0], (r.w - w[1] - w[3]).max(0.0), (r.h - w[0] - w[2]).max(0.0));
         for sh in st.effects.box_shadow.iter().rev().filter(|s| s.inset).take(MAX_LAYERS) {

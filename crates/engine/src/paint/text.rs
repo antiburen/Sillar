@@ -113,12 +113,14 @@ impl Painter<'_> {
         let node = source.map(|n| n.0);
         let is_text = source.is_some_and(|n| n.1 == Part::Text);
         // Los resaltados de un nodo se pintan enteros con su primer tramo.
-        if let Some(n) = node.filter(|_| is_text && self.rec.plain())
+        if let Some(n) = node.filter(|_| is_text && (self.rec.plain() || self.v.layout.turned(i)))
             && let Some(list) = self.highlights.remove(&n)
         {
             for (r, c) in list {
-                let q = self.snap(r);
-                self.rec.rect(q, c);
+                if let Some(r) = self.v.layout.in_item_space(i, r) {
+                    let q = self.snap(r);
+                    self.rec.rect(q, c);
+                }
             }
         }
         if !self.rec.visible(&area.inflate(st.font.font_size.0 * self.s, st.font.font_size.0 * self.s)) || self.waiting(st) {
@@ -170,7 +172,9 @@ impl Painter<'_> {
             if c.a == 0 {
                 continue;
             }
-            let (dx, dy) = (sh.x * s, sh.y * s);
+            // En un texto girado el desplazamiento sigue siendo el de la pagina.
+            let (x, y) = if self.v.layout.turned(i) { (sh.y, -sh.x) } else { (sh.x, sh.y) };
+            let (dx, dy) = (x * s, y * s);
             let blurred = sh.blur > 0.0;
             if blurred {
                 self.rec.push_layer(1.0, BlendMode::Normal, vec![Filter::Blur(sh.blur * s / 2.0)]);
