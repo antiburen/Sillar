@@ -11,7 +11,8 @@ None.
 - `inflate`, `zlib_decompress`, `gzip_decompress`, `brotli_decompress`, `zstd_decompress`.
 - `is_zstd_window_error`: tells apart a zstd window larger than 8 MiB (Chrome gives
   `ERR_ZSTD_WINDOW_SIZE_TOO_BIG`).
-- `deflate` (compressor), `base64`, `crc32`, `adler32`.
+- `deflate` (compressor; level 1 looks at one candidate per position and is several times faster, for PNG export),
+  `base64`, `crc32`, `adler32`.
 
 ## Security invariants
 - The output never exceeds `max_output`; there is no recursion.

@@ -109,6 +109,15 @@ fn filtered_rows(width: usize, height: usize, rgba: &[u8], format: PixelFormat, 
     raw
 }
 
+/// El nivel de DEFLATE segun las filas filtradas. El rapido ahorra casi todo el tiempo en fotos
+/// y degradados. En los dibujos planos (texto, interfaces, graficos: casi todo ceros), donde el
+/// nivel 4 ya es rapido, el rapido daba archivos bastante mayores si los pixeles leidos llevan
+/// alguno suelto cambiado, como los de un lienzo.
+fn effort(raw: &[u8]) -> u8 {
+    let zeros = raw.iter().filter(|&&b| b == 0).count();
+    if zeros > raw.len() / 4 * 3 { 4 } else { 1 }
+}
+
 /// Codifica `rgba` (`width * height * 4` bytes) como PNG. Si todos los pixeles son opacos
 /// escribe RGB; si no, RGBA.
 pub fn encode_png(width: u32, height: u32, rgba: &[u8], format: PixelFormat) -> Result<Vec<u8>, Error> {
@@ -123,7 +132,7 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8], format: PixelFormat) -> 
     let (ct, bpp) = if opaque { (2u8, 3usize) } else { (6u8, 4usize) };
     let raw = filtered_rows(width as usize, height as usize, rgba, format, bpp);
     let mut z = vec![0x78, 0x5e];
-    z.extend_from_slice(&deflate::compress_level(&raw, 4));
+    z.extend_from_slice(&deflate::compress_level(&raw, effort(&raw)));
     z.extend_from_slice(&adler32(&raw).to_be_bytes());
     let mut out = Vec::with_capacity(z.len() + 64);
     out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
@@ -183,6 +192,22 @@ mod tests {
                 if x & 0x300 == 0 { if x & 1 == 0 { 0 } else { 255 } } else { (x >> 24) as u8 }
             })
             .collect()
+    }
+
+    #[test]
+    fn flat_drawings_keep_the_thorough_level_and_the_rest_take_the_fast_one() {
+        let (w, h) = (64, 32);
+        let flat: Vec<u8> = (0..w * h).flat_map(|i| [(i % w / 16 * 60) as u8, 30, 90, 255]).collect();
+        let mut grain = noise(9, w * h * 4);
+        grain.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+        for (rgba, level) in [(flat, 4), (grain, 1)] {
+            let raw = filtered_rows(w, h, &rgba, PixelFormat::Straight, 3);
+            assert_eq!(effort(&raw), level);
+            let png = encode_png(w as u32, h as u32, &rgba, PixelFormat::Straight).unwrap();
+            let limits = crate::Limits { max_pixels: 1 << 20, max_bytes: 16 << 20, max_dimension: 1024 };
+            let back = crate::decode(&png, &limits).unwrap();
+            assert_eq!(back.rgba, rgba);
+        }
     }
 
     #[test]

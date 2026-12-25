@@ -153,6 +153,40 @@ fn compressor_roundtrip() {
     }
 }
 
+/// El nivel 1 en sus limites: coincidencias de largos y distancias en los bordes de cada
+/// simbolo y de la ventana, hasta el ultimo byte, tramos sin nada que repetir y mas de un bloque.
+#[test]
+fn fast_level_reads_back_at_every_edge() {
+    let mut rng = Rng(0x0bad_5eed_0bad_5eed);
+    let noise = |rng: &mut Rng, n: usize| (0..n).map(|_| rng.next() as u8).collect::<Vec<u8>>();
+    let distances = [1, 2, 3, 4, 7, 8, 9, 255, 256, 257, 258, 384, 385, 513, 4096, 32767, 32768, 32769];
+    let lengths = [3, 4, 5, 8, 12, 257, 258, 259, 600];
+    for d in distances {
+        for len in lengths {
+            // `len` bytes que repiten lo de `d` bytes atras, justo al final y con cola.
+            let mut data = noise(&mut rng, d);
+            for k in 0..len {
+                data.push(data[k]);
+            }
+            for tail in [0, 1, 9] {
+                let mut with = data.clone();
+                with.extend(noise(&mut rng, tail));
+                let c = deflate::compress_level(&with, 1);
+                assert_eq!(inflate(&c, with.len() + 1).unwrap(), with, "distancia {d} largo {len} cola {tail}");
+            }
+        }
+    }
+    // Sin repeticiones (se salta cada vez mas) y despues muy repetido, por varios bloques.
+    let mut data = noise(&mut rng, 100_000);
+    data.extend(std::iter::repeat_n(7u8, 500_000));
+    data.extend(noise(&mut rng, 100_000));
+    data.extend_from_within(670_000..);
+    let c = deflate::compress_level(&data, 1);
+    assert_eq!(inflate(&c, data.len() + 1).unwrap(), data);
+    // Lo repetido tiene que notarse, lo demas como mucho crece en las cabeceras de bloque.
+    assert!(c.len() < 215_000, "{}", c.len());
+}
+
 #[test]
 fn mutation_fuzz_fixed_seed() {
     let mut rng = Rng(0xdead_beef_cafe_f00d);

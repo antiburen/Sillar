@@ -1,5 +1,7 @@
 //! Compresor DEFLATE sencillo: LZ77 con cadenas de hash, emision perezosa y bloques
 //! Huffman dinamicos/fijos (o almacenados si no compensa). Pensado para la cache y PNG.
+//! El nivel 1 busca mucho menos (una candidata y nada de cadenas) para quien mira el tiempo
+//! antes que el tamano, como PNG al exportar un lienzo.
 
 use crate::checksum::{adler32, crc32};
 
@@ -17,12 +19,15 @@ const DBASE: [u16; 30] =
 const DEXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 const CL_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
+/// Tamano de la tabla del nivel 1.
+const FAST_BITS: u32 = 15;
+
 /// DEFLATE crudo con nivel por defecto (6).
 pub fn compress(data: &[u8]) -> Vec<u8> {
     compress_level(data, 6)
 }
 
-/// DEFLATE crudo. `level` 0 (almacenado) a 9 (mas esfuerzo de busqueda).
+/// DEFLATE crudo. `level` 0 (almacenado), 1 (rapido) o de 2 a 9 (mas esfuerzo de busqueda).
 pub fn compress_level(data: &[u8], level: u8) -> Vec<u8> {
     let level = level.min(9);
     let mut w = BitWriter { out: Vec::with_capacity(data.len() / 2 + 16), acc: 0, n: 0 };
@@ -63,22 +68,22 @@ struct BitWriter {
 }
 
 impl BitWriter {
+    /// Anade los `k` (<= 32) bits bajos de `v`; los escribe de cuatro en cuatro bytes.
     #[inline]
     fn bits(&mut self, v: u32, k: u32) {
         self.acc |= (v as u64) << self.n;
         self.n += k;
-        while self.n >= 8 {
-            self.out.push(self.acc as u8);
-            self.acc >>= 8;
-            self.n -= 8;
+        if self.n >= 32 {
+            self.out.extend_from_slice(&(self.acc as u32).to_le_bytes());
+            self.acc >>= 32;
+            self.n -= 32;
         }
     }
     fn align(&mut self) {
-        if self.n > 0 {
-            self.out.push(self.acc as u8);
-            self.acc = 0;
-            self.n = 0;
-        }
+        let left = self.n.div_ceil(8) as usize;
+        self.out.extend_from_slice(&self.acc.to_le_bytes()[..left]);
+        self.acc = 0;
+        self.n = 0;
     }
     fn finish(mut self) -> Vec<u8> {
         self.align();
@@ -91,12 +96,48 @@ fn hash3(d: &[u8], i: usize) -> usize {
     (v.wrapping_mul(0x9E37_79B1) >> (32 - HASH_BITS)) as usize
 }
 
+/// El simbolo de cada longitud (menos 3).
+static LEN_SYMS: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let (mut len, mut s) = (0, 0);
+    while len < 256 {
+        while s + 1 < 29 && LBASE[s + 1] as usize <= len + MIN_MATCH {
+            s += 1;
+        }
+        t[len] = s as u8;
+        len += 1;
+    }
+    t
+};
+
+/// El simbolo de cada distancia menos 1: las de hasta 256 directas y, desde ahi, de 128 en 128
+/// (a partir de 256 todos los simbolos empiezan en multiplo de 128).
+static DIST_SYMS: [u8; 512] = {
+    let mut t = [0u8; 512];
+    let (mut i, mut s) = (0, 0);
+    while i < 512 {
+        let d = if i < 256 { i } else { (i - 256) << 7 } + 1;
+        if i == 256 {
+            s = 0;
+        }
+        while s + 1 < 30 && DBASE[s + 1] as usize <= d {
+            s += 1;
+        }
+        t[i] = s as u8;
+        i += 1;
+    }
+    t
+};
+
+#[inline]
 fn len_sym(len: usize) -> usize {
-    LBASE.partition_point(|&b| b as usize <= len) - 1
+    LEN_SYMS[(len - MIN_MATCH) & 0xff] as usize
 }
 
+#[inline]
 fn dist_sym(d: usize) -> usize {
-    DBASE.partition_point(|&b| b as usize <= d) - 1
+    let d = d - 1;
+    DIST_SYMS[if d < 256 { d } else { 256 + (d >> 7) }] as usize
 }
 
 struct Matcher<'a> {
@@ -151,9 +192,81 @@ impl Matcher<'_> {
     }
 }
 
+/// Los `N` bytes que empiezan en `i`, o ceros si no caben.
+#[inline]
+fn take<const N: usize>(d: &[u8], i: usize) -> [u8; N] {
+    d.get(i..).and_then(|s| s.first_chunk()).copied().unwrap_or([0; N])
+}
+
+/// Cuantos bytes coinciden a partir de `a` y de `b` (`a < b`), como mucho `max`.
+fn common(d: &[u8], a: usize, b: usize, max: usize) -> usize {
+    let max = max.min(d.len() - b);
+    let mut n = 0;
+    while n + 8 <= max {
+        let x = u64::from_le_bytes(take(d, a + n)) ^ u64::from_le_bytes(take(d, b + n));
+        if x != 0 {
+            return n + (x.trailing_zeros() / 8) as usize;
+        }
+        n += 8;
+    }
+    while n < max && d[a + n] == d[b + n] {
+        n += 1;
+    }
+    n
+}
+
+fn hash4(v: u32) -> usize {
+    (v.wrapping_mul(0x9E37_79B1) >> (32 - FAST_BITS)) as usize
+}
+
+/// El nivel 1. Cada posicion mira una sola candidata (la ultima con los mismos 4 bytes de
+/// hash) y se queda la coincidencia que salga. Cuantas mas posiciones seguidas fallan, mas
+/// bytes pasan como literales sin mirarlos: en los datos sin repeticiones no se pierde tiempo.
+fn compress_fast(d: &[u8], last: bool, w: &mut BitWriter) {
+    // Posicion + 1; 0 es que no hay.
+    let mut table = vec![0u32; 1 << FAST_BITS];
+    let mut tokens: Vec<u32> = Vec::with_capacity(MAX_TOKENS + MAX_MATCH);
+    let (mut i, mut block_start, mut misses) = (0, 0, 0usize);
+    while i < d.len() {
+        let v = u32::from_le_bytes(take(d, i));
+        let slot = &mut table[hash4(v)];
+        let seen = *slot as usize;
+        *slot = i as u32 + 1;
+        let fits = i + 4 <= d.len();
+        if fits && seen != 0 && i < seen + WSIZE && u32::from_le_bytes(take(d, seen - 1)) == v {
+            let c = seen - 1;
+            let l = 4 + common(d, c + 4, i + 4, MAX_MATCH - 4);
+            tokens.push(0x8000_0000 | ((l - MIN_MATCH) as u32) << 15 | (i - c - 1) as u32);
+            i += l;
+            misses = 0;
+            // Tambien el final de la coincidencia, para que la siguiente lo encuentre.
+            if i + 3 <= d.len() {
+                table[hash4(u32::from_le_bytes(take(d, i - 1)))] = i as u32;
+            }
+        } else {
+            let step = (1 + (misses >> 5)).min(d.len() - i);
+            misses += 1;
+            tokens.extend(d[i..i + step].iter().map(|&b| u32::from(b)));
+            i += step;
+        }
+        if tokens.len() >= MAX_TOKENS {
+            write_block(&tokens, &d[block_start..i], last && i == d.len(), w);
+            tokens.clear();
+            block_start = i;
+        }
+    }
+    if !tokens.is_empty() {
+        write_block(&tokens, &d[block_start..], last, w);
+    }
+}
+
 fn compress_segment(d: &[u8], level: u8, last: bool, w: &mut BitWriter) {
     if level == 0 {
         write_stored(d, last, w);
+        return;
+    }
+    if level == 1 {
+        compress_fast(d, last, w);
         return;
     }
     let chain = [0, 4, 8, 16, 32, 64, 128, 256, 512, 1024][level as usize];
@@ -420,9 +533,20 @@ fn write_block(tokens: &[u32], raw: &[u8], last: bool, w: &mut BitWriter) {
     }
     let lc = make_codes(&lens_l);
     let dc = make_codes(&lens_d);
-    for &t in tokens {
+    let mut rest = tokens;
+    while let Some((&t, after)) = rest.split_first() {
+        rest = after;
         if t & 0x8000_0000 == 0 {
-            w.bits(lc[t as usize] as u32, lens_l[t as usize] as u32);
+            let (code, len) = (u32::from(lc[t as usize]), u32::from(lens_l[t as usize]));
+            // Dos literales seguidos caben de una vez: ningun codigo pasa de 15 bits.
+            match after.split_first() {
+                Some((&u, after)) if u & 0x8000_0000 == 0 => {
+                    let (next, more) = (u32::from(lc[u as usize]), u32::from(lens_l[u as usize]));
+                    w.bits(code | next << len, len + more);
+                    rest = after;
+                }
+                _ => w.bits(code, len),
+            }
         } else {
             let len = ((t >> 15) & 0xff) as usize + MIN_MATCH;
             let dist = (t & 0x7fff) as usize + 1;
@@ -435,4 +559,22 @@ fn write_block(tokens: &[u32], raw: &[u8], last: bool, w: &mut BitWriter) {
         }
     }
     w.bits(lc[256] as u32, lens_l[256] as u32);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Las tablas dicen lo mismo que las bases de la especificacion, para todo lo que hay.
+    #[test]
+    fn length_and_distance_symbols_match_their_bases() {
+        for len in MIN_MATCH..=MAX_MATCH {
+            let want = LBASE.iter().rposition(|&b| usize::from(b) <= len);
+            assert_eq!(Some(len_sym(len)), want, "longitud {len}");
+        }
+        for d in 1..=WSIZE {
+            let want = DBASE.iter().rposition(|&b| usize::from(b) <= d);
+            assert_eq!(Some(dist_sym(d)), want, "distancia {d}");
+        }
+    }
 }
