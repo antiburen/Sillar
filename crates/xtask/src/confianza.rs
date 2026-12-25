@@ -28,6 +28,7 @@ pub const PERMITIDOS: &[&str] = &[
     "crates/webapi-core/src/window_api.rs",
     "crates/webapi-core/src/worker.rs",
     "crates/webapi-core/src/worker/shared.rs",
+    "crates/webapi-data/src/lib.rs",
     "crates/webapi-devices/src/lib.rs",
     "crates/webapi-dialogs/src/command.rs",
     "crates/webapi-dialogs/src/popover.rs",

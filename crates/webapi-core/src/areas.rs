@@ -132,6 +132,8 @@ pub struct Areas {
     pub pointer_lock: PointerLock,
     pub media_register: Register,
     pub mse_register: Register,
+    /// `Blob`, `File`, `FileReader`, `URL`, `FormData`, `TextDecoder` y `Storage`.
+    pub data_register: Register,
     pub webgl_register: Register,
     /// Contexto 2D, `Path2D`, gradientes, patrones, `ImageData`, `ImageBitmap` y `OffscreenCanvas`.
     pub canvas_register: Register,
@@ -410,6 +412,7 @@ static SIN_AREAS: Areas = Areas {
     pointer_lock: PointerLock::NONE,
     media_register: |_, _, _| Ok(()),
     mse_register: |_, _, _| Ok(()),
+    data_register: |_, _, _| Ok(()),
     webgl_register: |_, _, _| Ok(()),
     canvas_register: |_, _, _| Ok(()),
     canvas_install: |_, _| Ok(()),

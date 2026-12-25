@@ -197,7 +197,7 @@ pub(crate) fn register_all(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Classes> {
     (crate::areas::areas().dom_register)(cx, rt, &mut reg)?;
     crate::eventloop::register(cx, rt, &mut reg)?;
     (crate::areas::areas().observers_register)(cx, rt, &mut reg)?;
-    crate::data::register(cx, rt, &mut reg)?;
+    (crate::areas::areas().data_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().files_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().net_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().websocket_register)(cx, rt, &mut reg)?;

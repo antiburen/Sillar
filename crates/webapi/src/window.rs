@@ -2158,6 +2158,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     },
     media_register: crate::media::register,
     mse_register: crate::mse::register,
+    data_register: rsm_webapi_data::register,
     media_handle_is: rsm_webapi_media::remote::is_handle,
     media_handle_export: rsm_webapi_media::remote::export,
     media_handle_import: rsm_webapi_media::remote::import,
