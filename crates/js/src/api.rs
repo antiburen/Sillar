@@ -1236,6 +1236,10 @@ impl Runtime {
     pub fn caller_location(&self) -> Option<(String, u32)> {
         self.caller_position().map(|(name, line, _)| (name, line))
     }
+    /// Si el marco JS mas interno es de un guion del navegador y no de la pagina.
+    pub fn caller_is_internal(&self) -> bool {
+        self.frames.last().and_then(|f| self.heap.func(f.func)).is_some_and(|d| d.code.consts.source.is_builtin())
+    }
     /// Como [`Runtime::caller_location`], con la columna (desde 1).
     pub fn caller_position(&self) -> Option<(String, u32, u32)> {
         let f = self.frames.last()?;

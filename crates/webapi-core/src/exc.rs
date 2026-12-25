@@ -169,7 +169,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let c = cx.c().get("DOMException");
             let head = (name.clone(), message.clone());
             let v = cx.new_obj_for(rt, call, c, ObjData::DomException { name: name.into(), message, quota: None })?;
-            Ok(with_stack(rt, v, &head.0, &head.1, false))
+            // Las que lanzan los guiones del navegador son de la plataforma.
+            let visible = rt.caller_is_internal();
+            Ok(with_stack(rt, v, &head.0, &head.1, visible))
         })
         .getter("code", |cx, rt, call| {
             let x = this_data(cx, rt, call.this)?;
