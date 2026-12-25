@@ -968,7 +968,11 @@ impl Runtime {
         if let Some(o) = e.as_obj() {
             err.name = self.data_string(o, atom::NAME).unwrap_or_default();
             err.message = self.data_string(o, atom::MESSAGE).unwrap_or_default();
-            let stack = self.data_string(o, atom::STACK).unwrap_or_default();
+            let stack = match self.stack_value(o).and_then(|v| v.as_str()) {
+                Some(s) => self.s(s).to_string(),
+                // Un objeto lanzado que no es un error: su `stack`, si la tiene como dato.
+                None => self.data_string(o, atom::STACK).unwrap_or_default(),
+            };
             // Sin la cabecera `Nombre: mensaje`, que puede ocupar varias lineas.
             err.stack = match stack.find("    at ") {
                 Some(i) => stack[i..].to_string(),
@@ -1209,6 +1213,18 @@ impl Runtime {
         let s = v.as_str()?;
         self.keep(v);
         Some(s)
+    }
+    /// Pone la `stack` de una excepcion del anfitrion (`DOMException`): con `visible`, la
+    /// propiedad propia que tienen en Chrome las que lanza la plataforma; sin el, el texto se
+    /// guarda solo para la consola y `onerror` (las de `new DOMException` no la tienen).
+    pub fn set_exception_stack(&mut self, v: Value, stack: Value, visible: bool) {
+        let Some(o) = v.as_obj() else { return };
+        if visible {
+            self.add_stack(o);
+        } else {
+            self.add_stack_slot(o);
+        }
+        self.set_stack(o, stack);
     }
     /// Lineas `    at nombre (fuente:linea:columna)` de la pila JS actual, como las de `stack` en
     /// los errores: para los errores del anfitrion (`DOMException`).

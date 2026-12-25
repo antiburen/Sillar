@@ -28,6 +28,13 @@ la llamada, y un `setTimeout` con texto se nombra `<eval>`; `'' + array` muestra
 `x is not a constructor` nombra por su valor lo que no es una cadena de nombres e índices simples (el `super` sin
 constructor dice otra cosa que V8).
 
+`stack` es, como en V8, un accesor propio que va antes que `message`; las `DOMException` que lanza la plataforma lo
+tienen y las de `new DOMException` no. `Error.captureStackTrace`, `Error.stackTraceLimit` y
+`Error.prepareStackTrace` con sus `CallSite` funcionan como en Chrome: el último solo cuesta si la página lo pone, y
+no entrega funciones ni receptores de código estricto, de guiones del navegador ni de guiones de otro origen sin CORS.
+Difiere: `prepareStackTrace` tiene que estar puesto al capturar el error (V8 basta con que lo esté al leer), la
+cabecera se escribe al capturar (V8 lee `name` en la primera lectura) y `getScriptHash` devuelve la cadena vacía.
+
 Compilación fuera del hilo que ejecuta (`Prepared`): el análisis y la compilación no dependen del heap, así que un
 script o módulo se prepara en otro hilo y el runtime solo lo carga y lo ejecuta, con el mismo resultado y los mismos
 errores. El motor lo usa con los scripts y módulos externos de 4 KiB o más: hasta que se compilan no están listos y la

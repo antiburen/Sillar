@@ -10,7 +10,7 @@ mod array;
 mod collections;
 pub(crate) use collections::schedule_cleanup;
 pub(crate) mod date;
-mod error;
+pub(crate) mod error;
 mod from_async;
 mod function;
 mod global;

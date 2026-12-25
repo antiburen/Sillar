@@ -866,3 +866,85 @@ fn columnas_de_error_como_v8() {
         .collect();
     assert!(mal.is_empty(), "{mal:#?}");
 }
+
+/// `stack` es un accesor propio, como en V8: antes que `message`, sin heredarse y escribible.
+#[test]
+fn propiedad_stack_como_v8() {
+    let casos: &[(&str, &str)] = &[
+        ("Object.getOwnPropertyNames(new Error('x', { cause: 1 })).join()", "stack,message,cause"),
+        ("try { null.x } catch (e) { Object.getOwnPropertyNames(e).join() }", "stack,message"),
+        ("Object.getOwnPropertyNames(new AggregateError([], 'x')).join()", "stack,message,errors"),
+        (
+            "const a = Object.getOwnPropertyDescriptor(new Error(), 'stack'), b = Object.getOwnPropertyDescriptor(new TypeError(), 'stack'); [a.get === b.get, a.set === b.set, a.enumerable, a.configurable, a.get.name, a.set.length].join()",
+            "true,true,false,true,,1",
+        ),
+        ("const e = new Error('p'); [Object.create(e).stack, typeof e.stack].join()", ",string"),
+        ("const e = Object.freeze(new Error('f')); e.stack = 'n'; e.stack", "n"),
+        (
+            "const d = Object.getOwnPropertyDescriptor(new Error(), 'stack'); const o = {}; d.set.call(o, 1); [d.get.call(o), d.get.call(1), Object.keys(o).length].join()",
+            ",,0",
+        ),
+        (
+            "const o = { name: 'N', message: 'M' }; Error.captureStackTrace(o); [o.stack.split('\\n')[0], typeof Object.getOwnPropertyDescriptor(o, 'stack').get].join()",
+            "N: M,function",
+        ),
+        (
+            "const l = Error.stackTraceLimit; Error.stackTraceLimit = undefined; const e = new Error('z'); Error.stackTraceLimit = l; [e.stack, Object.getOwnPropertyNames(e)].join()",
+            ",stack,message",
+        ),
+    ];
+    for (src, want) in casos {
+        assert_eq!(common::ev(src), *want, "{src}");
+    }
+}
+
+/// `Error.prepareStackTrace` recibe los `CallSite` de V8 la primera vez que se lee `stack`.
+#[test]
+fn prepare_stack_trace_como_v8() {
+    let puesto = "Error.prepareStackTrace = (e, s) => s; ";
+    let casos: &[(&str, &str)] = &[
+        (
+            "let n = 0; let visto; Error.prepareStackTrace = function (e, s) { n++; visto = [this === Error, e.message, Array.isArray(s)]; return { n } }; const e = new Error('m'); const antes = n; const r = [antes, e.stack.n, e.stack === e.stack, n]; r.concat(visto).join()",
+            "0,1,true,1,true,m,true",
+        ),
+        ("const e = new Error('tarde'); Error.prepareStackTrace = () => 'L'; e.stack.split('\\n')[0]", "Error: tarde"),
+        ("Error.prepareStackTrace = () => 'A'; const e = new Error('q'); delete Error.prepareStackTrace; e.stack.split('\\n')[0]", "Error: q"),
+        ("Error.prepareStackTrace = () => 'P'; const o = {}; Error.captureStackTrace(o); try { null.x } catch (e) { o.stack + e.stack }", "PP"),
+        ("Error.prepareStackTrace = () => new Error('dentro').stack.split('\\n')[0]; new Error('m').stack", "Error: dentro"),
+        ("Error.prepareStackTrace = () => { throw new TypeError('no') }; const e = new Error(); try { e.stack } catch (x) { x.message }", "no"),
+        ("Error.prepareStackTrace = 5; typeof new Error().stack", "string"),
+    ];
+    for (src, want) in casos {
+        assert_eq!(common::ev(src), *want, "{src}");
+    }
+    let sitios: &[(&str, &str)] = &[
+        (
+            "function f() { return new Error().stack } const c = f()[0]; [c.getFunctionName(), c.getMethodName(), c.getTypeName(), c.isToplevel(), c.getLineNumber(), c.getColumnNumber(), typeof c.getThis(), c.getFunction() === f, c.isEval(), c.isNative()].join()",
+            "f,,,true,1,62,object,true,false,false",
+        ),
+        (
+            "class K { m() { return new Error().stack } } const o = { a: function () { return new Error().stack } }; const c = new K().m()[0], d = o.a()[0]; [c.getTypeName(), c.getMethodName(), d.getTypeName(), d.getMethodName(), d.getFunctionName(), String(d).startsWith('Object.a (')].join()",
+            "K,m,Object,a,a,true",
+        ),
+        (
+            "const s = [1].map(function cb() { return new Error().stack })[0]; s.map(c => [c.getFunctionName(), typeof c.getThis(), typeof c.getFunction()].join(':')).join()",
+            "cb:object:function,map:undefined:undefined,:undefined:undefined",
+        ),
+        (
+            "function laxa() { return new Error().stack } function estricta() { 'use strict'; return laxa() } estricta().map(c => [c.getFunctionName(), typeof c.getFunction()].join(':')).join()",
+            "laxa:function,estricta:undefined,:undefined",
+        ),
+        (
+            "const c = eval('new Error().stack')[0]; [c.isEval(), c.getFunctionName(), c.getFileName(), c.getEvalOrigin().startsWith('eval at ')].join()",
+            "true,eval,,true",
+        ),
+        (
+            "const c = new Error().stack[0], P = Object.getPrototypeOf(c); const r = [P.constructor.name, Object.getOwnPropertyNames(P).length, Object.getOwnPropertyNames(c).length]; try { P.getLineNumber.call({}) } catch (e) { r.push(e.message) } try { new P.constructor() } catch (e) { r.push(e.name) } r.join()",
+            "CallSite,23,0,CallSite method getLineNumber expects CallSite as receiver,TypeError",
+        ),
+    ];
+    for (src, want) in sitios {
+        let src = format!("{puesto}{src}");
+        assert_eq!(common::ev(&src), *want, "{src}");
+    }
+}

@@ -174,6 +174,9 @@ pub(crate) enum P {
     FinRegistry,
     /// El constructor `Error` (de el se lee `Error.stackTraceLimit`).
     ErrorCtor,
+    /// Getter y setter de la `stack` propia de los errores del realm.
+    StackGet,
+    StackSet,
     /// %IteratorHelperPrototype% y %WrapForValidIteratorPrototype%.
     IteratorHelper,
     WrapIterator,
@@ -242,6 +245,63 @@ fn clip(v: View<'_>, max: usize) -> String {
         return v.to_utf8();
     }
     format!("{}...<omitted>...{}", v.slice(0, ERR_CLIP_SIDE).to_utf8(), v.slice(n - ERR_CLIP_SIDE, n).to_utf8())
+}
+
+/// Los marcos recogidos para `prepareStackTrace`.
+#[derive(Default)]
+struct Sites {
+    list: Vec<Value>,
+    /// Ya salio uno estricto.
+    strict: bool,
+}
+
+/// Lo que responde un `CallSite`.
+struct Site {
+    function: Value,
+    this: Value,
+    function_name: Value,
+    method_name: Value,
+    type_name: Value,
+    file: Value,
+    script_name: Value,
+    eval_origin: Value,
+    line: Value,
+    column: Value,
+    position: u32,
+    /// Linea y columna donde empieza la funcion.
+    enclosing: (Value, Value),
+    promise_index: Value,
+    is_toplevel: bool,
+    is_eval: bool,
+    is_constructor: bool,
+    is_async: bool,
+    is_promise_all: bool,
+}
+
+impl Site {
+    /// Sin fuente: una nativa o un combinador.
+    fn library() -> Site {
+        Site {
+            function: Value::UNDEFINED,
+            this: Value::UNDEFINED,
+            function_name: Value::NULL,
+            method_name: Value::NULL,
+            type_name: Value::NULL,
+            file: Value::NULL,
+            script_name: Value::NULL,
+            eval_origin: Value::UNDEFINED,
+            line: Value::NULL,
+            column: Value::NULL,
+            position: 0,
+            enclosing: (Value::NULL, Value::NULL),
+            promise_index: Value::NULL,
+            is_toplevel: false,
+            is_eval: false,
+            is_constructor: false,
+            is_async: false,
+            is_promise_all: false,
+        }
+    }
 }
 
 pub(crate) struct Thrown {
@@ -439,6 +499,15 @@ pub struct Runtime {
     pub(crate) full_traces: Vec<(Value, String)>,
     /// El ultimo valor lanzado y donde.
     pub(crate) thrown: Option<Thrown>,
+    /// Ranura privada con el texto de `stack` (la misma para todos los realms).
+    pub(crate) stack_sym: Option<SymId>,
+    /// Ranuras privadas de los `CallSite` por dar a `prepareStackTrace` y de cada `CallSite`.
+    pub(crate) frames_sym: Option<SymId>,
+    pub(crate) site_sym: Option<SymId>,
+    /// Mientras se recogen los marcos como `CallSite`.
+    sites: Option<Sites>,
+    /// Dentro de `Error.prepareStackTrace`: V8 no lo llama otra vez.
+    pub(crate) preparing: bool,
     /// Se esta pasando a una promesa derivada el rechazo de una silenciada.
     pub(crate) passing_muted: bool,
     pub(crate) native_depth: u32,
@@ -601,6 +670,11 @@ impl Runtime {
             stop_trace: String::new(),
             full_traces: Vec::new(),
             thrown: None,
+            stack_sym: None,
+            frames_sym: None,
+            site_sym: None,
+            sites: None,
+            preparing: false,
             passing_muted: false,
             native_depth: 0,
             held: 0,
@@ -1330,6 +1404,7 @@ impl Runtime {
             ErrKind::Eval => P::EvalError,
         };
         let o = self.new_obj(p, Kind::Error);
+        self.add_stack(o);
         let m = self.str(msg);
         self.heap.add_prop(o, atom::MESSAGE, A_WC, m);
         self.capture_stack(o);
@@ -1368,10 +1443,42 @@ impl Runtime {
             _ => format!("{name}\n"),
         }
     }
-    /// Anade la propiedad `stack` con la descripcion del error y la traza actual.
+    /// Guarda en `stack` la descripcion del error y la traza actual, anadiendo la propiedad si
+    /// no la tiene.
     pub(crate) fn capture_stack(&mut self, o: ObjId) {
+        if self.stack_value(o).is_none() {
+            self.add_stack(o);
+        }
         let s = self.stack_text(o, 0);
-        self.heap.add_prop(o, atom::STACK, A_WC, s);
+        self.set_stack(o, s);
+        crate::builtins::error::attach_sites(self, o, 0);
+    }
+    /// Anade a `o`, que no la tiene, la propiedad `stack` como V8: un accesor propio, con el
+    /// texto aparte en una ranura privada. Se llama antes de poner `message` para que las claves
+    /// salgan en su orden.
+    pub(crate) fn add_stack(&mut self, o: ObjId) {
+        let get = Value::obj(self.proto(P::StackGet));
+        let set = Value::obj(self.proto(P::StackSet));
+        self.add_stack_slot(o);
+        let cell = self.heap.alloc_cell(get, set);
+        self.heap.add_prop(o, atom::STACK, A_C | A_ACC, Value::cell(cell));
+    }
+    /// La ranura del texto, sin propiedad que la muestre.
+    pub(crate) fn add_stack_slot(&mut self, o: ObjId) {
+        if let Some(sym) = self.stack_sym {
+            self.heap.add_prop(o, PropKey::Sym(sym), A_WC, Value::UNDEFINED);
+        }
+    }
+    /// El texto de `stack` que se guarda aparte, si `o` lo tiene propio.
+    pub(crate) fn stack_value(&mut self, o: ObjId) -> Option<Value> {
+        let sym = self.stack_sym?;
+        self.own_data(o, PropKey::Sym(sym))
+    }
+    /// Cambia el texto guardado de `o`, que ya tiene la ranura.
+    pub(crate) fn set_stack(&mut self, o: ObjId, v: Value) {
+        if let Some(sym) = self.stack_sym {
+            self.def(o, PropKey::Sym(sym), v, A_WC);
+        }
     }
     /// Texto de `stack` para `o`: cabecera y las lineas de la pila (sin las `skip` de arriba),
     /// tantas como diga `Error.stackTraceLimit` del realm, como V8. Si no es un numero, no hay
@@ -1436,6 +1543,9 @@ impl Runtime {
                     && self.data_name(ObjId(natives[k].f)).is_some_and(|name| name.starts_with("[Symbol."))
                     && self.native_line(natives[k - 1]).is_some();
                 if let Some(l) = self.native_line(natives[k]).filter(|_| !hide && !delegated && n - i > skip && lines < limit) {
+                    if self.sites.is_some() {
+                        self.native_site(natives[k], &l);
+                    }
                     out.push_str(&l);
                     lines += 1;
                 }
@@ -1447,12 +1557,32 @@ impl Runtime {
                 break;
             }
             let (func, pc, flags, this) = (self.frames[i].func, self.frames[i].pc, self.frames[i].flags, self.frames[i].this);
+            let start = out.len();
             if self.frame_line(&mut out, "", func, pc, flags, this) {
                 lines += 1;
+                if self.sites.is_some() {
+                    self.frame_site(func, pc, flags, this, &out[start..], false);
+                }
             }
         }
         self.async_frames(&mut out, lines, limit, internal);
         (out, hidden)
+    }
+    /// Como V8: la propiedad `name` si es de datos, si no el nombre con que se declaro, y para
+    /// lo que queda sin nombre, el inferido de donde se guardo (`obj.metodo`).
+    fn frame_name(&mut self, func: ObjId, code: &Code) -> String {
+        let text = |s: Option<&crate::strings::Str>| s.map(|s| clip(s.view(), ERR_KEY_MAX)).unwrap_or_default();
+        let name = match self.own_data(func, atom::NAME).and_then(|v| v.as_str()) {
+            Some(s) => text(self.heap.str_flat(s)),
+            None => text(self.heap.str_flat(code.name)),
+        };
+        let source = &code.consts.source;
+        let dynamic_root = source.eval_origin.is_some() && code.src.0 == 0 && source.name == "<function>";
+        if !(name.is_empty() || dynamic_root && name == "anonymous") {
+            return name;
+        }
+        let parts: Vec<String> = code.inferred.iter().map(|&s| text(self.heap.str_flat(s))).filter(|p| !p.is_empty()).collect();
+        parts.join(".")
     }
     /// La linea de un marco del script, como V8, con `prefix` delante (`async `). Falso si no hay
     /// tal funcion.
@@ -1461,27 +1591,16 @@ impl Runtime {
         let src = &code.consts.source;
         let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
         let (l, c) = src.line_col(pos.max(code.src.0));
-        // Como V8: la propiedad `name` si es de datos, si no el nombre con que se declaro, y
-        // para lo que queda sin nombre, el inferido de donde se guardo (`obj.metodo`).
-        let text = |s: Option<&crate::strings::Str>| s.map(|s| clip(s.view(), ERR_KEY_MAX)).unwrap_or_default();
-        let mut name = match self.own_data(func, atom::NAME).and_then(|v| v.as_str()) {
-            Some(s) => text(self.heap.str_flat(s)),
-            None => text(self.heap.str_flat(code.name)),
-        };
         // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
         // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
         let at = match (&src.eval_origin, &src.url) {
             (Some(o), None) => format!("{}, <anonymous>:{l}:{c}", o.at),
             _ => format!("{}:{l}:{c}", src.shown()),
         };
-        let dynamic_root = src.eval_origin.is_some() && code.src.0 == 0 && src.name == "<function>";
-        if name.is_empty() || dynamic_root && name == "anonymous" {
-            let parts: Vec<String> = code.inferred.iter().map(|&s| text(self.heap.str_flat(s))).filter(|p| !p.is_empty()).collect();
-            name = parts.join(".");
-            if name.is_empty() && src.eval_origin.is_some() {
-                out.push_str(&format!("    at {prefix}eval ({at})\n"));
-                return true;
-            }
+        let name = self.frame_name(func, &code);
+        if name.is_empty() && src.eval_origin.is_some() {
+            out.push_str(&format!("    at {prefix}eval ({at})\n"));
+            return true;
         }
         if flags & F_CONSTRUCT != 0 {
             let name = if name.is_empty() { "<anonymous>" } else { &name };
@@ -1533,14 +1652,22 @@ impl Runtime {
                     let Kind::Gen(g) = &self.heap.obj(co).kind else { break };
                     let (func, pc, this) = (g.func, g.pc, g.this);
                     let hide = !internal && self.heap.func(func).is_some_and(|d| d.code.consts.source.is_builtin());
+                    let start = out.len();
                     if !hide && self.frame_line(out, "async ", func, pc, 0, this) {
                         lines += 1;
+                        if self.sites.is_some() {
+                            self.frame_site(func, pc, 0, this, &out[start..], true);
+                        }
                     }
                     coroutine(self, co)
                 }
                 Cap::Promise(derived) => match self.combinator_element(r.on_ok).or_else(|| self.combinator_element(r.on_err)) {
                     Some((name, index, all)) => {
-                        out.push_str(&format!("    at async Promise.{name} (index {index})\n"));
+                        let line = format!("    at async Promise.{name} (index {index})\n");
+                        if self.sites.is_some() {
+                            self.combinator_site(name, index, &line);
+                        }
+                        out.push_str(&line);
                         lines += 1;
                         Some(all)
                     }
@@ -1549,6 +1676,179 @@ impl Runtime {
                 Cap::Funcs(..) => break,
             };
         }
+    }
+    /// Las lineas de la pila (sin las `skip` de arriba) como los datos de sus `CallSite`, para
+    /// `Error.prepareStackTrace`.
+    pub(crate) fn stack_sites(&mut self, skip: usize) -> Vec<Value> {
+        let Some(limit) = self.stack_trace_limit() else { return Vec::new() };
+        self.sites = Some(Sites::default());
+        self.trace_view(skip, limit, false);
+        self.sites.take().map(|s| s.list).unwrap_or_default()
+    }
+    fn push_site(&mut self, mut site: Site, line: &str, strict: bool) {
+        let Some(sites) = &mut self.sites else { return };
+        // V8 no da funciones ni receptores de codigo estricto (las nativas lo son), ni de nada
+        // que haya por debajo en la pila.
+        sites.strict |= strict;
+        if sites.strict {
+            site.function = Value::UNDEFINED;
+            site.this = Value::UNDEFINED;
+        }
+        let text = self.str(line.trim_end().trim_start().trim_start_matches("at "));
+        let hash = self.str("");
+        let fields = vec![
+            site.column,
+            site.enclosing.1,
+            site.enclosing.0,
+            site.eval_origin,
+            site.file,
+            site.function,
+            site.function_name,
+            site.line,
+            site.method_name,
+            Value::number(site.position as f64),
+            site.promise_index,
+            site.script_name,
+            hash,
+            site.this,
+            site.type_name,
+            Value::boolean(site.is_async),
+            Value::boolean(site.is_constructor),
+            Value::boolean(site.is_eval),
+            Value::boolean(false),
+            Value::boolean(site.is_promise_all),
+            Value::boolean(site.is_toplevel),
+            text,
+        ];
+        let fields = Value::obj(self.new_array(fields));
+        if let Some(sites) = &mut self.sites {
+            sites.list.push(fields);
+        }
+    }
+    fn name_or_null(&mut self, name: Option<String>) -> Value {
+        match name.filter(|n| !n.is_empty()) {
+            Some(n) => self.str(&n),
+            None => Value::NULL,
+        }
+    }
+    fn frame_site(&mut self, func: ObjId, pc: u32, flags: u8, this: Value, line: &str, is_async: bool) {
+        let Some(code) = self.heap.func(func).map(|d| d.code.clone()) else { return };
+        let src = &code.consts.source;
+        let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1)).max(code.src.0);
+        let (l, c) = src.line_col(pos);
+        let (start_line, start_column) = src.line_col(code.src.0);
+        let is_eval = src.eval_origin.is_some();
+        let strict = code.flags & crate::bytecode::flags::STRICT != 0;
+        // El codigo de un guion es del motor: su funcion no se entrega.
+        let root = code.flags & crate::bytecode::flags::TOPLEVEL != 0;
+        let is_toplevel = this.is_nullish() || this.as_obj().is_some_and(|o| o == self.global || o == self.window);
+        let is_constructor = flags & F_CONSTRUCT != 0;
+        let mut name = self.frame_name(func, &code);
+        if name.is_empty() && is_eval {
+            name = "eval".into();
+        }
+        // Ni funciones ni receptores de un guion de otro origen sin CORS.
+        let open = !src.muted;
+        // En codigo laxo el receptor es un objeto: el global por `undefined`, o el primitivo envuelto.
+        let receiver = match this.is_nullish() {
+            _ if strict => this,
+            true => Value::obj(self.window),
+            false => self.to_object(this).map_or(Value::UNDEFINED, Value::obj),
+        };
+        let file = if is_eval { Value::UNDEFINED } else { self.str(&src.name) };
+        let script_name = match &src.url {
+            Some(url) => self.str(url),
+            None => file,
+        };
+        let eval_origin = match &src.eval_origin {
+            Some(o) => self.str(&o.at),
+            None => Value::UNDEFINED,
+        };
+        let (mut method, mut ty) = (None, None);
+        if !is_toplevel && !is_constructor {
+            method = self.holder_key(this, func, &name);
+            ty = self.type_of_receiver(this);
+        }
+        let site = Site {
+            function: if open && !root { Value::obj(func) } else { Value::UNDEFINED },
+            this: if open { receiver } else { Value::UNDEFINED },
+            function_name: self.name_or_null(Some(name)),
+            method_name: self.name_or_null(method),
+            type_name: self.name_or_null(ty),
+            file,
+            script_name,
+            eval_origin,
+            line: Value::number(l as f64),
+            column: Value::number(c as f64),
+            position: pos,
+            enclosing: (Value::number(start_line as f64), Value::number(start_column as f64)),
+            promise_index: Value::NULL,
+            is_toplevel,
+            is_eval,
+            is_constructor,
+            is_async,
+            is_promise_all: false,
+        };
+        self.push_site(site, line, strict);
+    }
+    /// Una linea de una nativa o de un combinador de promesas, sin fuente.
+    fn library_site(&mut self, name: String, ty: Option<String>, line: &str, site: Site) {
+        let function_name = self.name_or_null(Some(name));
+        let type_name = self.name_or_null(ty);
+        let site = Site { function_name, method_name: function_name, type_name, ..site };
+        self.push_site(site, line, true);
+    }
+    fn native_site(&mut self, at: NativeAt, line: &str) {
+        let name = self.data_name(ObjId(at.f)).unwrap_or_default();
+        let ty = if at.ctor { None } else { self.type_of_receiver(at.this) };
+        self.library_site(name, ty, line, Site { is_constructor: at.ctor, ..Site::library() });
+    }
+    fn combinator_site(&mut self, name: &str, index: usize, line: &str) {
+        let site =
+            Site { position: index as u32, promise_index: Value::number(index as f64), is_async: true, is_promise_all: name == "all", ..Site::library() };
+        self.library_site(name.into(), Some("Promise".into()), line, site);
+    }
+    fn type_of_receiver(&mut self, this: Value) -> Option<String> {
+        match this.v() {
+            V::Str(_) => Some("String".into()),
+            V::Num(_) => Some("Number".into()),
+            V::Bool(_) => Some("Boolean".into()),
+            V::Sym(_) => Some("Symbol".into()),
+            V::Big(_) => Some("BigInt".into()),
+            _ => self.receiver_type(this),
+        }
+    }
+    /// La clave bajo la que el receptor (o sus prototipos) guarda la funcion, como metodo o
+    /// como accesor: `getMethodName`.
+    fn holder_key(&mut self, this: Value, func: ObjId, name: &str) -> Option<String> {
+        let f = Value::obj(func);
+        let short = name.strip_prefix("get ").or_else(|| name.strip_prefix("set ")).unwrap_or(name);
+        let own = self.key(short);
+        let mut cur = match this.v() {
+            V::Str(_) => Some(self.proto(P::String)),
+            V::Num(_) => Some(self.proto(P::Number)),
+            V::Bool(_) => Some(self.proto(P::Boolean)),
+            _ => this.as_obj(),
+        };
+        for _ in 0..32 {
+            let p = cur?;
+            if matches!(self.heap.obj(p).kind, Kind::Proxy(..)) {
+                return None;
+            }
+            match self.own(p, own) {
+                Own::Data(v, _) if v == f => return Some(short.to_string()),
+                Own::Acc(g, s, _) if g == f || s == f => return Some(short.to_string()),
+                _ => {}
+            }
+            let keys = self.heap.own_shape_keys(p);
+            if keys.len() <= 256
+                && let Some(PropKey::Str(k)) = keys.into_iter().map(|(k, _)| k).find(|&k| matches!(k, PropKey::Str(_)) && self.own_data(p, k) == Some(f))
+            {
+                return self.heap.str_flat(k).map(|s| s.to_string());
+            }
+            cur = self.heap.obj(p).proto.as_obj();
+        }
+        None
     }
     /// Clave con la que se llamo a un metodo si no es su nombre, como el `[as toString]` de V8:
     /// la propiedad de datos del receptor (o de sus prototipos) que guarda la funcion, si la que

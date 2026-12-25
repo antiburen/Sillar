@@ -472,7 +472,7 @@ impl Runtime {
             }
             let s = format!("{}    at {}:{l}:{c}", self.stack_header(o), src.shown());
             let s = self.str(&s);
-            self.def(o, atom::STACK, s, A_WC);
+            self.set_stack(o, s);
         }
         v
     }

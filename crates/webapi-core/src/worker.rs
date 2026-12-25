@@ -229,6 +229,8 @@ fn message_size(items: &[Item]) -> usize {
 const SER_JS: &str = r#"(function () {
 'use strict';
 const O = Object, gopd = O.getOwnPropertyDescriptor, defProp = O.defineProperty, ownKeys = Reflect.ownKeys, apply = Reflect.apply, from = Array.from, ArrayC = Array;
+// El accesor `stack` del motor. Los descriptores se miran sin heredar: la pagina puede ensuciar `Object.prototype`.
+const errStack = gopd(Error(), 'stack'), hasOwnDesc = O.prototype.hasOwnProperty;
 const toStr = O.prototype.toString, tag = v => apply(toStr, v, []);
 const MapC = Map, mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapHas = Map.prototype.has, mapForEach = Map.prototype.forEach;
 const SetC = Set, setAdd = Set.prototype.add, setForEach = Set.prototype.forEach;
@@ -346,9 +348,10 @@ function ser(v, transfer, streams) {
       case 'Error': {
         let name = StringC(x.name); if (!(name in errors)) name = 'Error';
         const md = gopd(x, 'message'), sd = gopd(x, 'stack'), cd = gopd(x, 'cause');
+        const st = sd && (apply(hasOwnDesc, sd, ['value']) ? sd.value : sd.get === errStack.get ? apply(errStack.get, x, []) : undefined);
         const cause = cd !== undefined && 'value' in cd;
         // La etiqueta 19 es la de los errores sin causa, como se guardaron siempre.
-        push(out, cause ? 35 : 19); push(out, name); push(out, md && 'value' in md ? StringC(md.value) : undefined); push(out, sd && 'value' in sd ? StringC(sd.value) : undefined);
+        push(out, cause ? 35 : 19); push(out, name); push(out, md && 'value' in md ? StringC(md.value) : undefined); push(out, st === undefined ? undefined : StringC(st));
         if (cause) go(cd.value, depth + 1);
         return;
       }
@@ -416,7 +419,7 @@ function deser(a, streams) {
       case 19: case 35: {
         const name = rd(), msg = rd(), stack = rd(); const C = errors[name] || ErrorC;
         const o = reg(msg === undefined ? new C() : new C(msg));
-        if (stack !== undefined) defProp(o, 'stack', { __proto__: null, value: stack, writable: true, configurable: true });
+        if (stack !== undefined) apply(errStack.set, o, [stack]);
         if (t === 35) defProp(o, 'cause', { __proto__: null, value: go(depth + 1), writable: true, configurable: true });
         return o;
       }

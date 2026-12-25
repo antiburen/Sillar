@@ -110,7 +110,10 @@ impl Default for WindowOptions {
 const HELPERS: &str = r#"(function (FunctionC, evalC) {
 'use strict';
 const O = Object, create = O.create, setProto = O.setPrototypeOf, freeze = O.freeze, gopd = O.getOwnPropertyDescriptor, defProp = O.defineProperty;
+// El accesor `stack` del motor: las copias leen y escriben el texto sin cambiar la propiedad.
+const errStack = gopd(Error(), 'stack');
 const apply = Reflect.apply, ownKeys = Reflect.ownKeys, hasOwn = Object.prototype.hasOwnProperty;
+const stackOf = x => { const d = gopd(x, 'stack'); return d && (apply(hasOwn, d, ['value']) ? d.value : d.get === errStack.get ? apply(errStack.get, x, []) : undefined); };
 const isProto = O.prototype.isPrototypeOf;
 const ArrayC = Array, from = Array.from, isArray = Array.isArray;
 const WeakRefC = WeakRef, deref = WeakRef.prototype.deref;
@@ -192,7 +195,7 @@ function clone(v, transfer, storage) {
         const C = errors[name] || ErrorC;
         const md = gopd(x, 'message');
         out = md && 'value' in md ? new C(StringC(md.value)) : new C();
-        const sd = gopd(x, 'stack'); if (sd && 'value' in sd) defProp(out, 'stack', { __proto__: null, value: StringC(sd.value), writable: true, configurable: true });
+        const st = stackOf(x); if (st !== undefined) apply(errStack.set, out, [StringC(st)]);
         const cd = gopd(x, 'cause');
         if (cd !== undefined && 'value' in cd) { apply(mapSet, memo, [x, out]); defProp(out, 'cause', { __proto__: null, value: go(cd.value, depth + 1), writable: true, configurable: true }); }
         break;
@@ -244,7 +247,7 @@ function inspect(v, depth) {
   if (v === null || t !== 'object') return StringC(v);
   try {
     const k = tag(v);
-    if (k === '[object Error]' || k === '[object DOMException]' || k === '[object QuotaExceededError]') { const d = gopd(v, 'stack'); return d && 'value' in d ? StringC(d.value) : StringC(v); }
+    if (k === '[object Error]' || k === '[object DOMException]' || k === '[object QuotaExceededError]') { const st = stackOf(v); return StringC(st === undefined ? v : st); }
     if (depth > 2 || inspectLeft <= 0) return k === '[object Array]' ? '[Array]' : '[Object]';
     if (k === '[object Array]') {
       const parts = []; const n = v.length > 100 ? 100 : v.length;

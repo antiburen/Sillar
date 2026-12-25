@@ -37,6 +37,7 @@ fn error_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     let nt = if a.new_target.is_empty() { Value::obj(a.callee) } else { a.new_target };
     let proto = rt.proto_from_ctor(nt, KINDS[kind as usize].0)?;
     let o = rt.new_obj_proto(proto, Kind::Error);
+    rt.add_stack(o);
     let msg = rt.arg(&a, 0);
     if !msg.is_undefined() {
         let m = rt.to_string(msg)?;
@@ -53,6 +54,7 @@ fn aggregate_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     let nt = if a.new_target.is_empty() { Value::obj(a.callee) } else { a.new_target };
     let proto = rt.proto_from_ctor(nt, P::AggregateError)?;
     let o = rt.new_obj_proto(proto, Kind::Error);
+    rt.add_stack(o);
     let msg = rt.arg(&a, 1);
     if !msg.is_undefined() {
         let m = rt.to_string(msg)?;
@@ -80,8 +82,157 @@ fn capture_stack_trace(rt: &mut Runtime, a: Args) -> Res<Value> {
     };
     rt.hide_native();
     let s = rt.stack_text(o, skip);
-    if !rt.define(o, atom::STACK, Desc::data(s, A_WC))? {
+    let get = Value::obj(rt.proto(P::StackGet));
+    let set = Value::obj(rt.proto(P::StackSet));
+    if !rt.define(o, atom::STACK, Desc::accessor(get, set, A_C))? {
         return Err(rt.type_err("Cannot define property stack, object is not extensible"));
+    }
+    if rt.stack_value(o).is_none() {
+        rt.add_stack_slot(o);
+    }
+    rt.set_stack(o, s);
+    attach_sites(rt, o, skip);
+    Ok(Value::UNDEFINED)
+}
+
+/// El getter de `stack`: el texto guardado de `this`, sin buscarlo en su cadena de prototipos.
+/// Si al capturarlo habia un `Error.prepareStackTrace`, la primera lectura lo llama y guarda lo
+/// que devuelva.
+fn stack_get(rt: &mut Runtime, a: Args) -> Res<Value> {
+    let Some(o) = a.this.as_obj() else { return Ok(Value::UNDEFINED) };
+    if !rt.preparing
+        && let Some(sym) = rt.frames_sym
+        && let Some(sites) = rt.own_data(o, PropKey::Sym(sym)).filter(|v| v.as_obj().is_some())
+        && let Some(hook) = prepare_hook(rt)
+    {
+        let ctor = Value::obj(rt.proto(P::ErrorCtor));
+        rt.preparing = true;
+        let out = rt.call(hook, ctor, &[a.this, sites]);
+        rt.preparing = false;
+        rt.set_stack(o, out?);
+        rt.def(o, PropKey::Sym(sym), Value::UNDEFINED, A_WC);
+    }
+    Ok(rt.stack_value(o).unwrap_or(Value::UNDEFINED))
+}
+
+/// `Error.prepareStackTrace` del realm, si es una funcion (leida sin ejecutar codigo).
+fn prepare_hook(rt: &mut Runtime) -> Option<Value> {
+    let error = rt.proto(P::ErrorCtor);
+    let k = rt.key("prepareStackTrace");
+    let f = rt.own_data(error, k)?;
+    let o = f.as_obj()?;
+    (rt.heap.obj(o).flags & oflags::CALLABLE != 0).then_some(f)
+}
+
+/// Al capturar la pila de `o` con `prepareStackTrace` puesto, guarda sus `CallSite` para
+/// llamarlo al leer `stack`; sin el, no cuesta mas que mirarlo.
+pub(crate) fn attach_sites(rt: &mut Runtime, o: ObjId, skip: usize) {
+    let Some(sym) = rt.frames_sym.map(PropKey::Sym) else { return };
+    if rt.preparing || prepare_hook(rt).is_none() {
+        if rt.own_data(o, sym).is_some() {
+            rt.def(o, sym, Value::UNDEFINED, A_WC);
+        }
+        return;
+    }
+    let proto = call_site_proto(rt);
+    let sites = rt.stack_sites(skip);
+    let list = sites
+        .into_iter()
+        .map(|fields| {
+            let site = rt.new_obj_proto(Value::obj(proto), Kind::Plain);
+            if let Some(s) = rt.site_sym {
+                rt.heap.add_prop(site, PropKey::Sym(s), 0, fields);
+            }
+            Value::obj(site)
+        })
+        .collect();
+    let list = Value::obj(rt.new_array(list));
+    rt.def(o, sym, list, A_WC);
+}
+
+/// Los metodos de un `CallSite`, en el orden de V8, que es tambien el de sus datos.
+const SITE_METHODS: [&str; 22] = [
+    "getColumnNumber",
+    "getEnclosingColumnNumber",
+    "getEnclosingLineNumber",
+    "getEvalOrigin",
+    "getFileName",
+    "getFunction",
+    "getFunctionName",
+    "getLineNumber",
+    "getMethodName",
+    "getPosition",
+    "getPromiseIndex",
+    "getScriptNameOrSourceURL",
+    "getScriptHash",
+    "getThis",
+    "getTypeName",
+    "isAsync",
+    "isConstructor",
+    "isEval",
+    "isNative",
+    "isPromiseAll",
+    "isToplevel",
+    "toString",
+];
+
+/// El prototipo de `CallSite` del realm, que se crea la primera vez que hace falta y se guarda
+/// con el getter de `stack`.
+fn call_site_proto(rt: &mut Runtime) -> ObjId {
+    let get = rt.proto(P::StackGet);
+    let data = match &rt.heap.obj(get).kind {
+        Kind::NativeData(_, d) => d.1.as_obj(),
+        _ => None,
+    };
+    if let Some(p) = data.and_then(|d| rt.heap.obj(d).elems().get(3)?.as_obj()) {
+        return p;
+    }
+    let proto = rt.new_obj(P::Object, Kind::Plain);
+    if let Some(d) = data {
+        rt.def(d, PropKey::Index(3), Value::obj(proto), A_WEC);
+    }
+    let ctor = rt.native_data("CallSite", 0, call_site_ctor, 0, Value::UNDEFINED);
+    rt.heap.obj_mut(ctor).flags |= oflags::CTOR;
+    rt.heap.add_prop(ctor, atom::PROTOTYPE, 0, Value::obj(proto));
+    rt.def(proto, atom::CONSTRUCTOR, Value::obj(ctor), A_WC);
+    for (i, name) in SITE_METHODS.iter().enumerate() {
+        let f = rt.native_data(name, 0, site_field, i as i32, Value::UNDEFINED);
+        let k = rt.key(name);
+        rt.def(proto, k, Value::obj(f), 0);
+    }
+    proto
+}
+
+fn call_site_ctor(rt: &mut Runtime, _: Args) -> Res<Value> {
+    Err(rt.type_err("Not supported"))
+}
+
+fn site_field(rt: &mut Runtime, a: Args) -> Res<Value> {
+    let (i, _) = rt.fn_data(&a);
+    let fields = match (a.this.as_obj(), rt.site_sym) {
+        (Some(o), Some(s)) => rt.own_data(o, PropKey::Sym(s)).and_then(|v| v.as_obj()),
+        _ => None,
+    };
+    match fields.and_then(|f| rt.heap.obj(f).elems().get(i as usize).copied()) {
+        Some(v) => Ok(v),
+        None => {
+            let name = SITE_METHODS.get(i as usize).copied().unwrap_or_default();
+            Err(rt.type_err(&format!("CallSite method {name} expects CallSite as receiver")))
+        }
+    }
+}
+
+fn stack_set(rt: &mut Runtime, a: Args) -> Res<Value> {
+    if let Some(o) = a.this.as_obj()
+        && rt.stack_value(o).is_some()
+    {
+        let v = rt.arg(&a, 0);
+        rt.set_stack(o, v);
+        if let Some(sym) = rt.frames_sym.map(PropKey::Sym)
+            && rt.own_data(o, sym).is_some()
+        {
+            rt.def(o, sym, Value::UNDEFINED, A_WC);
+        }
     }
     Ok(Value::UNDEFINED)
 }
@@ -100,6 +251,22 @@ fn error_to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 pub(super) fn init(rt: &mut Runtime) {
+    let mut syms = [rt.stack_sym, rt.frames_sym, rt.site_sym];
+    for s in &mut syms {
+        if s.is_none()
+            && let V::Sym(new) = rt.new_symbol(None, true).v()
+        {
+            *s = Some(new);
+        }
+    }
+    [rt.stack_sym, rt.frames_sym, rt.site_sym] = syms;
+    // El getter lleva los simbolos como dato (con el viven mientras viva un realm) y un hueco
+    // para el prototipo de `CallSite`.
+    let mut data: Vec<Value> = syms.iter().flatten().map(|&s| Value::sym(s)).collect();
+    data.push(Value::UNDEFINED);
+    let data = Value::obj(rt.new_array(data));
+    rt.protos[P::StackGet as usize] = rt.native_data("", 0, stack_get, 0, data);
+    rt.protos[P::StackSet as usize] = rt.native_data("", 1, stack_set, 0, Value::UNDEFINED);
     let base = rt.proto(P::Error);
     let mut base_ctor = None;
     for (i, (p, name)) in KINDS.into_iter().enumerate() {

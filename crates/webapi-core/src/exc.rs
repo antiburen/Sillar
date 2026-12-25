@@ -49,19 +49,19 @@ pub fn dom_err(cx: &Cx, rt: &mut Runtime, name: &str, msg: &str) -> Value {
     let quota = (name == QUOTA).then(|| Box::new([None; 2]));
     let c = cx.c().get(if quota.is_some() { QUOTA } else { "DOMException" });
     match cx.new_obj(rt, c, ObjData::DomException { name: name.into(), message: msg.to_string(), quota }) {
-        Ok(v) => with_stack(rt, v, name, msg),
+        Ok(v) => with_stack(rt, v, name, msg, true),
         Err(e) => e,
     }
 }
 
-/// `stack` propia, como la de los errores de JS y las `DOMException` de Chrome: la consola la
-/// muestra y las paginas la registran.
-fn with_stack(rt: &mut Runtime, v: Value, name: &str, msg: &str) -> Value {
+/// `stack` como en Chrome: las que lanza la plataforma la tienen propia, como los errores de JS;
+/// las de `new DOMException` no (`visible`), aunque la consola sepa de donde salieron.
+fn with_stack(rt: &mut Runtime, v: Value, name: &str, msg: &str, visible: bool) -> Value {
     let head = if msg.is_empty() { name.to_string() } else { format!("{name}: {}", msg.chars().take(4096).collect::<String>()) };
     let trace = rt.stack_trace();
     let s = format!("{head}\n{trace}");
     if let Ok(s) = rt.string(s.trim_end()) {
-        let _ = rt.define_property(v, "stack", s, false);
+        rt.set_exception_stack(v, s, visible);
     }
     v
 }
@@ -169,7 +169,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let c = cx.c().get("DOMException");
             let head = (name.clone(), message.clone());
             let v = cx.new_obj_for(rt, call, c, ObjData::DomException { name: name.into(), message, quota: None })?;
-            Ok(with_stack(rt, v, &head.0, &head.1))
+            Ok(with_stack(rt, v, &head.0, &head.1, false))
         })
         .getter("code", |cx, rt, call| {
             let x = this_data(cx, rt, call.this)?;
