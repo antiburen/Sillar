@@ -601,7 +601,12 @@ pub fn get_computed_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRes
         return Err(cx.type_error(rt, "Failed to execute 'getComputedStyle' on 'Window': parameter 1 is not of type 'Element'."));
     };
     let second = if call.arg(1).is_null() { None } else { opt_str(cx, rt, call.arg(1))? };
-    let pseudo = second.filter(|p| !p.is_empty()).map(|p| if p.starts_with(":::") { &p[..] } else { p.trim_start_matches(':') }.to_ascii_lowercase());
+    // El argumento de un pseudoelemento (un nombre de `view-transition-name`) distingue mayusculas.
+    let pseudo = second.filter(|p| !p.is_empty()).map(|p| {
+        let text = if p.starts_with(":::") { &p[..] } else { p.trim_start_matches(':') };
+        let (name, argument) = text.split_at(text.find('(').unwrap_or(text.len()));
+        name.to_ascii_lowercase() + argument
+    });
     style_object(cx, rt, StyleData::Computed { node: n, pseudo, window }, call.arg(0), None)
 }
 

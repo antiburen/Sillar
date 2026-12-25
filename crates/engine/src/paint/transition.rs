@@ -11,7 +11,7 @@ use rsm_css::ComputedStyle;
 use rsm_dom::{Document, NodeId};
 use rsm_gfx::{Color, DisplayList, Rect, Transform};
 use rsm_layout::{Affine, Hit, Part};
-use rsm_view_transition::{Named, Shot, Stage, Surface};
+use rsm_view_transition::{Shot, Stage, Surface};
 use std::time::Instant;
 
 /// Lo que se graba alrededor de la caja de una imagen (sombras, contornos), en px CSS.
@@ -51,8 +51,17 @@ impl View {
         }
     }
 
-    fn restyle_transition(&mut self, doc: &Document, now: Instant) {
+    /// El arbol se puso o se quito: los estilos se rehacen y lo que un guion animaba de una
+    /// transicion que acabo se va.
+    fn transition_changed(&mut self) {
+        if self.transition.take_ended() {
+            self.anims.end_view_transition();
+        }
         self.invalidate_styles();
+    }
+
+    fn restyle_transition(&mut self, doc: &Document, now: Instant) {
+        self.transition_changed();
         self.flush(doc, now);
     }
 
@@ -64,7 +73,9 @@ impl View {
         self.record_frame(doc, now);
         match self.transition.to_capture(doc, &mut self.styles, &self.layout) {
             Some(named) => {
-                let old = named.iter().zip(0u64..).filter_map(|(n, i)| Some((n.clone(), self.shoot(doc, now, &named, (n.node, i), viewport)?))).collect();
+                let split = rsm_view_transition::split(doc, &self.layout, &named);
+                let images = named.iter().zip(split.of).zip(0u64..);
+                let old = images.filter_map(|((n, items), i)| Some((n.clone(), self.shoot(doc, now, (n.node, i), &items, viewport)?))).collect();
                 self.transition.captured(viewport, old, now);
             }
             // No se puede: el siguiente fotograma, como siempre.
@@ -73,8 +84,8 @@ impl View {
         (self.env.composited, self.env.video_overlay, self.env.gl_overlay, self.printing) = was;
     }
 
-    /// La imagen de `node`: sus ordenes, con el origen de su caja en (`margin`, `margin`).
-    fn shoot(&mut self, doc: &Document, now: Instant, named: &[Named], (node, index): (NodeId, u64), viewport: (f32, f32)) -> Option<Shot> {
+    /// La imagen de `node`: sus ordenes (`items`), con el origen de su caja en (`margin`, `margin`).
+    fn shoot(&mut self, doc: &Document, now: Instant, (node, index): (NodeId, u64), items: &[u32], viewport: (f32, f32)) -> Option<Shot> {
         let px = self.env.px();
         let place = rsm_view_transition::place(doc, &self.layout, node, viewport)?;
         let margin = MARGIN * px;
@@ -88,8 +99,7 @@ impl View {
             rec.rect(Rect::new(margin, margin, size.0, size.1), self.backdrop(doc));
         }
         rec.push_transform(Transform::translate(margin, margin).pre(&Transform::new(back.a, back.b, back.c, back.d, back.e, back.f)));
-        let keep = rsm_view_transition::keep(doc, &self.layout, named, Some(node));
-        let rec = self.paint_with(doc, now, rec, &mut |p| p.run_items(&|i| keep.get(i).copied().unwrap_or(false)));
+        let rec = self.paint_with(doc, now, rec, &mut |p| p.live(items));
         // Distinto en cada transicion: es lo que dice si la imagen cambio.
         let id = (self.canvas.records << 16) | index;
         Some(Shot { place, list: rec.finish().list, margin, id })
@@ -98,7 +108,7 @@ impl View {
     /// Lo que pide el guion.
     pub(crate) fn transition_request(&mut self, doc: &Document, request: rsm_webapi::view_transition::ViewTransitionRequest) {
         self.transition.request(doc, &mut self.styles, request);
-        self.invalidate_styles();
+        self.transition_changed();
         self.canvas.stale = true;
     }
 
@@ -107,6 +117,14 @@ impl View {
         let wants = self.transition.wants_frame(self.anims.view_transition_pending());
         self.canvas.stale |= wants;
         wants
+    }
+
+    /// El `width` o `height` usado de una imagen del arbol (`pseudo` es `view-transition-old(x)`).
+    pub(crate) fn transition_used_size(&self, doc: &Document, pseudo: &str, property: &str) -> Option<String> {
+        let pseudo = self.styles.transition_pseudo(pseudo)?;
+        let (width, height) = self.transition.image_size(&self.styles, doc.document_element()?, pseudo)?;
+        let px = if property == "width" { width } else { height };
+        Some(format!("{}px", (f64::from(px) * 1000.0).round() / 1000.0))
     }
 
     /// Lo que hay bajo el raton mientras una transicion tapa el documento: la raiz.
@@ -136,7 +154,7 @@ impl Doc {
         let doc = self.dom.doc();
         let view: &mut View = &mut self.view;
         if view.transition.expire(doc, &mut view.styles, view.env.visible, now) {
-            view.invalidate_styles();
+            view.transition_changed();
             view.canvas.stale = true;
         }
         for (id, event) in self.view.transition.take_events() {
@@ -187,7 +205,7 @@ impl Surface for Painter<'_> {
         self.rec.embed(list, Rect::new(dest.x, dest.y, dest.w, dest.h), (1.0, 1.0), id);
     }
 
-    fn live(&mut self, keep: &[bool]) {
-        self.run_items(&|i| keep.get(i).copied().unwrap_or(false));
+    fn live(&mut self, items: &[u32]) {
+        self.run_items(&|i| u32::try_from(i).is_ok_and(|i| items.binary_search(&i).is_ok()));
     }
 }

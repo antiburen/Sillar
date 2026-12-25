@@ -269,6 +269,12 @@ impl Animations {
         }) || self.scripted.iter().any(|s| s.anim.moving())
     }
 
+    /// Quita las que un guion puso en una transicion de vista que acabo: sus pseudoelementos ya no
+    /// existen, y sus numeros serian de otros nombres en la siguiente.
+    pub fn end_view_transition(&mut self) {
+        self.scripted.retain(|s| !s.pseudo.is_some_and(PseudoElement::of_transition));
+    }
+
     /// Queda alguna animacion sin acabar (en marcha o en pausa) en un pseudoelemento de una
     /// transicion de vista: mientras, la transicion sigue.
     pub fn view_transition_pending(&self) -> bool {

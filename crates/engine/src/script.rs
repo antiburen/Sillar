@@ -1208,7 +1208,7 @@ impl w::Host for Bridge {
                         "marker" => PseudoElement::Marker,
                         "backdrop" => PseudoElement::Backdrop,
                         "placeholder" => PseudoElement::Placeholder,
-                        _ => return None,
+                        _ => v.styles.transition_pseudo(p)?,
                     };
                     v.styles.pseudo_style(node, p)
                 }
@@ -1231,7 +1231,7 @@ impl w::Host for Bridge {
                 "placeholder" => Some(PseudoElement::Placeholder),
                 "first-line" => Some(PseudoElement::FirstLine),
                 "first-letter" => Some(PseudoElement::FirstLetter),
-                _ => None,
+                _ => v.styles.transition_pseudo(p),
             };
             let rendered = element.is_some();
             let element = match element {
@@ -1247,8 +1247,10 @@ impl w::Host for Bridge {
         })
     }
     fn used_value(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>, property: &str) -> Option<String> {
-        if pseudo.is_some() {
-            return None;
+        if let Some(pseudo) = pseudo {
+            // De los pseudoelementos, solo las imagenes de una transicion de vista.
+            let size = matches!(property, "width" | "height");
+            return size.then(|| self.view(None, |v, _| v.transition_used_size(doc, pseudo, property))).flatten();
         }
         // Las logicas pasan a la fisica que toca con el modo de escritura del elemento. En
         // horizontal, solo las que no dependen del sentido del texto.
@@ -1699,6 +1701,12 @@ impl w::Host for Bridge {
     }
     fn request_animation_frame(&mut self) {
         self.q.borrow_mut().frame = true;
+    }
+    fn transition_pseudo(&mut self, text: &str) -> Option<PseudoElement> {
+        self.view(None, |v, _| v.styles.transition_pseudo(text))
+    }
+    fn transition_pseudo_text(&mut self, pseudo: PseudoElement) -> Option<String> {
+        self.view(None, |v, _| v.styles.transition_pseudo_text(pseudo))
     }
     fn css_animations(&mut self, doc: &Document, target: Option<NodeId>, subtree: bool) -> Vec<w::CssAnimation> {
         self.view(Vec::new(), |v, now| v.css_animations(doc, target, subtree, now))

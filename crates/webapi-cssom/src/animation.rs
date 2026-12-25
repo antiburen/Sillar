@@ -96,11 +96,23 @@ fn pseudo_of(text: &str) -> Option<PseudoElement> {
     (p != PseudoElement::Unknown && (!short || old)).then_some(p)
 }
 
+/// `::view-transition-group(nombre)` y sus hermanos. Que numero es cada nombre solo lo sabe la
+/// transicion en curso.
+fn named_transition(text: &str) -> bool {
+    let inner = text.strip_prefix("::view-transition-").and_then(|t| t.strip_suffix(')'));
+    inner.and_then(|t| t.split_once('(')).is_some_and(|(kind, name)| {
+        matches!(kind, "group" | "image-pair" | "old" | "new")
+            && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
+            && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii())
+    })
+}
+
 /// `RsmAnimHost.pseudo(texto)`: el `pseudoElement` normalizado, o `null` si no lo es.
 fn pseudo_selector(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let text = to_str(cx, rt, call.arg(0))?;
     match pseudo_of(&text) {
         Some(p) => Ok(rt.string(&format!("::{}", p.name()))?),
+        None if named_transition(&text) => Ok(rt.string(&text)?),
         None => Ok(Value::NULL),
     }
 }
@@ -118,7 +130,11 @@ fn record(cx: &Cx, rt: &mut Runtime, a: &CssAnimation) -> Res<Value> {
         Value::number(a.id as f64),
         cx.wrap(rt, a.node)?,
         match a.pseudo {
-            Some(p) => rt.string(&format!("::{}", p.name()))?,
+            Some(p) => {
+                // Los de una transicion de vista, con su nombre.
+                let named = if p.of_transition() { cx.with_host(|h, _| h.transition_pseudo_text(p)) } else { None };
+                rt.string(&named.unwrap_or_else(|| format!("::{}", p.name())))?
+            }
             None => Value::NULL,
         },
         Value::boolean(a.transition),
@@ -261,8 +277,19 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
     let pseudo = prop_str(cx, rt, spec, "pe")?;
+    let target = match pseudo_of(&pseudo) {
+        None if named_transition(&pseudo) => match cx.with_host(|h, _| h.transition_pseudo(&pseudo)) {
+            // Sin transicion con ese nombre no hay a quien animar (y no es al elemento).
+            None => {
+                cx.with_host(|h, d| h.script_animation(d, node, id as u64, None));
+                return UNDEF;
+            }
+            found => found,
+        },
+        known => known,
+    };
     let anim = ScriptAnimation {
-        pseudo: pseudo_of(&pseudo),
+        pseudo: target,
         keyframes,
         duration: finite(prop_num(cx, rt, spec, "d")?),
         delay: finite(prop_num(cx, rt, spec, "de")?),

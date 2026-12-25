@@ -72,10 +72,11 @@ impl StyleEngine {
     /// El pseudoelemento de la transicion en curso que escribe `text` (`animate()`,
     /// `getComputedStyle`).
     pub fn transition_pseudo(&self, text: &str) -> Option<PseudoElement> {
-        if text == "::view-transition" {
+        let text = text.strip_prefix("::").unwrap_or(text);
+        if text == "view-transition" {
             return self.transition.as_ref().map(|_| PseudoElement::ViewTransition);
         }
-        let (kind, name) = text.strip_prefix("::")?.strip_suffix(')')?.split_once('(')?;
+        let (kind, name) = text.strip_suffix(')')?.split_once('(')?;
         let names = &self.transition.as_ref()?.names;
         let i = u16::try_from(names.iter().position(|n| *n.name == *name.trim())?).ok()?;
         named(i).into_iter().find(|p| p.name() == kind)

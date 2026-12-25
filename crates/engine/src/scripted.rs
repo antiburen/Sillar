@@ -327,7 +327,14 @@ impl Doc {
         }
         let click = matches!(event, DomEvent::Mouse { kind: "click", .. });
         let ev = script::placed(script::moved(script::trusted(&event, mods, buttons), self.input.movement), screen);
-        let ev = script::keyed(ev, self.input.down, self.input.detail, mods.shift);
+        let mut ev = script::keyed(ev, self.input.down, self.input.detail, mods.shift);
+        // Los de una transicion de vista dicen de que nombre son.
+        if let DomEvent::Anim { pseudo: Some(p), .. } = event
+            && let Some(text) = self.view.styles.transition_pseudo_text(p)
+            && let w::TrustedEvent::Animation { pseudo, .. } | w::TrustedEvent::Transition { pseudo, .. } = &mut ev
+        {
+            *pseudo = text;
+        }
         let go = !muted && self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
         // El `<summary>` que pone el navegador no es un elemento: la ventana no sabe que se pulso.
         if click && go && self.on_default_summary(target) {

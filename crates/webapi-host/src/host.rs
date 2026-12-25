@@ -1915,6 +1915,17 @@ pub trait Host {
     }
     /// Hay callbacks de `requestAnimationFrame` pendientes: pedir un fotograma.
     fn request_animation_frame(&mut self) {}
+    /// El pseudoelemento de la transicion de vista en curso que escribe `text`
+    /// (`::view-transition-old(nombre)`).
+    fn transition_pseudo(&mut self, text: &str) -> Option<rsm_css::PseudoElement> {
+        let _ = text;
+        None
+    }
+    /// Como se escribe, con su nombre, un pseudoelemento de la transicion de vista en curso.
+    fn transition_pseudo_text(&mut self, pseudo: rsm_css::PseudoElement) -> Option<String> {
+        let _ = pseudo;
+        None
+    }
     /// Las transiciones y animaciones de CSS de `target` (con `subtree`, tambien las de sus
     /// pseudoelementos y descendientes), o de todo el documento, en su orden de composicion.
     fn css_animations(&mut self, doc: &Document, target: Option<NodeId>, subtree: bool) -> Vec<CssAnimation> {

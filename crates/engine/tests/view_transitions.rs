@@ -223,3 +223,44 @@ fn the_frames_of_a_transition_are_rigid_for_the_compositor() {
     t.js("t.skipTransition()");
     assert_eq!(rigid(&mut t), Some(false));
 }
+
+#[test]
+fn scripts_read_and_animate_the_pseudo_elements_by_name() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.js("var events = new Set(); document.documentElement.addEventListener('animationstart', e => events.add(e.pseudoElement));\
+          const style = (p, ...names) => { const s = getComputedStyle(document.documentElement, p); return names.map(n => s[n]).join() };\
+          const pseudos = () => [...new Set(document.getAnimations().map(a => a.effect.pseudoElement))].sort().join();\
+          const animate = (pseudoElement, frames, more) => { try { return document.documentElement.animate(frames, { duration: 600, pseudoElement, ...more }).effect.pseudoElement } catch (e) { return e.name } }");
+    t.paint();
+    t.js("go()");
+    turns(&mut t, 2, 0);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready");
+    assert_eq!(t.js("style('::view-transition-group(box)', 'width', 'height', 'position', 'animationDuration')"), "100px,100px,absolute,0.25s");
+    assert_eq!(t.js("style('::view-transition', 'position')"), "absolute");
+    // De las imagenes, lo que miden y no lo que dice la hoja.
+    assert_eq!(t.js("[style('::view-transition-old(box)', 'width', 'height'), style('::view-transition-new(box)', 'width', 'height')].join()"), "100px,100px,100px,100px");
+    assert_eq!(t.js("style('::view-transition-group(nadie)', 'position')"), "");
+    // El nombre del pseudoelemento da igual como se escriba; el del argumento, no.
+    assert_eq!(t.js("[style('::View-Transition-Group(box)', 'width'), style('::view-transition-group(Box)', 'width')].join()"), "100px,");
+    let all = "::view-transition-group(box),::view-transition-group(root),::view-transition-new(box),::view-transition-new(root),::view-transition-old(box),::view-transition-old(root)";
+    assert_eq!(t.js("pseudos()"), all);
+    assert_eq!(t.js("animate('::view-transition-group', { opacity: [0, 1] })"), "SyntaxError");
+    // Sin ese nombre no hace nada, y menos al elemento.
+    assert_eq!(t.js("animate('::view-transition-new(nadie)', { opacity: [0, 0] })"), "::view-transition-new(nadie)");
+    assert_eq!(t.js("animate('::view-transition-new(box)', { zIndex: [5, 5] }, { fill: 'forwards' })"), "::view-transition-new(box)");
+    turns(&mut t, 1, 0);
+    assert_eq!(t.js("[style('::view-transition-new(box)', 'zIndex'), getComputedStyle(document.documentElement).opacity].join()"), "5,1");
+    // La transicion espera tambien a la del guion.
+    turns(&mut t, 30, 16);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready");
+    turns(&mut t, 15, 16);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready,finished");
+    assert_eq!(t.js("[...events].sort().join()"), all);
+    assert_eq!(t.js("style('::view-transition-group(box)', 'position')"), "");
+    // La que se quedaba puesta no pasa a la siguiente.
+    t.js("log.length = 0; go(() => { document.body.className = '' })");
+    turns(&mut t, 3, 0);
+    assert_eq!(t.js("style('::view-transition-new(box)', 'zIndex')"), "auto");
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}

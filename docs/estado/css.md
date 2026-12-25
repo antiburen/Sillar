@@ -66,11 +66,13 @@ pseudoelementos `::view-transition*` con sus animaciones por defecto). Las fases
 copiados) y sin los efectos ni recortes de sus antepasados; los elementos vivos de después se pintan en su grupo.
 Mientras se cambia el documento la pantalla se queda como está (como mucho 4 s) y el ratón va a la raíz; se
 descartan las transiciones con nombres repetidos o más de 256, al cambiar el tamaño de la ventana o al ocultarse la
-página. Un documento que no las usa no calcula ni guarda nada suyo. Pendiente:
+página. Un documento que no las usa no calcula ni guarda nada suyo. Durante la transición, `getComputedStyle`,
+`element.animate()` (la transición espera también a esas animaciones), `getAnimations()` y los sucesos de animación
+ven los pseudoelementos con su nombre. Pendiente:
 - `types`, `:active-view-transition` y `:active-view-transition-type()`; `transitionRoot` y `waitUntil`;
   `view-transition-name: auto` y `match-element`; las transiciones entre documentos.
-- `element.animate()` y `getComputedStyle` sobre `::view-transition*`, y el `(nombre)` en el `pseudoElement` de
-  `getAnimations()` y de los sucesos de animación.
+- Fuera de una transición `getComputedStyle` no da nada de `::view-transition*` (los demás navegadores dan los
+  valores de su hoja).
 - En la imagen de antes, un `<iframe>` y un vídeo que se decodifica en la GPU salen en blanco, y lo que pinta a más
   de 64 px de la caja (sombras muy grandes) se corta. Durante la animación la página no se desplaza sola en el
   compositor.

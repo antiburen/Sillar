@@ -1,7 +1,7 @@
 //! Las fases de una transicion vistas desde el motor: que toca en cada fotograma y que se le
 //! contesta al guion.
 
-use crate::{Named, Shot, Surface, Transition, keep, named};
+use crate::{Named, Shot, Surface, Transition, named};
 use rsm_css::values::PointerEvents;
 use rsm_css::{PseudoElement, StyleEngine};
 use rsm_dom::{Document, NodeId};
@@ -67,6 +67,8 @@ impl State {
 /// La transicion de un documento, si hay alguna.
 #[derive(Default)]
 pub struct Controller {
+    /// Se quito un arbol puesto y nadie lo ha recogido (ver [`Controller::take_ended`]).
+    ended: bool,
     state: State,
     events: Vec<(u32, Event)>,
 }
@@ -104,7 +106,13 @@ impl Controller {
     fn end(&mut self, doc: &Document, styles: &mut StyleEngine) {
         if matches!(std::mem::take(&mut self.state), State::Animating { .. }) {
             styles.set_transition(doc, None);
+            self.ended = true;
         }
+    }
+
+    /// El arbol de una transicion dejo de existir desde la ultima vez que se pregunto.
+    pub fn take_ended(&mut self) -> bool {
+        std::mem::take(&mut self.ended)
     }
 
     fn event(&mut self, id: u32, event: Event) {
@@ -209,8 +217,7 @@ impl Controller {
         };
         let State::Activating { viewport, old, .. } = std::mem::take(&mut self.state) else { return };
         let mut transition = Transition::new(viewport, old);
-        let rest = keep(doc, layout, &new, None);
-        transition.activate(doc, layout, new);
+        let rest = transition.activate(doc, layout, new);
         transition.style(doc, styles);
         self.state = State::Animating { id, transition, rest, seen: generation };
         self.event(id, Event::Ready);
@@ -237,6 +244,14 @@ impl Controller {
     pub fn rest(&self) -> Option<&[bool]> {
         match &self.state {
             State::Animating { rest, .. } => Some(rest),
+            _ => None,
+        }
+    }
+
+    /// Lo que mide una de las imagenes del arbol puesto.
+    pub fn image_size(&self, styles: &StyleEngine, root: NodeId, pseudo: PseudoElement) -> Option<(f32, f32)> {
+        match &self.state {
+            State::Animating { transition, .. } => transition.image_size(styles, root, pseudo),
             _ => None,
         }
     }

@@ -19,6 +19,7 @@ use rsm_dom::{Document, NodeId};
 use rsm_gfx::DisplayList;
 use rsm_layout::{Layout, PaintKind};
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -73,8 +74,8 @@ pub struct Shot {
 pub struct Live {
     pub node: NodeId,
     pub place: Place,
-    /// Sus ordenes de pintado (ver [`keep`]).
-    pub keep: Vec<bool>,
+    /// Sus ordenes de pintado (ver [`split`]).
+    pub items: Vec<u32>,
 }
 
 pub struct Group {
@@ -124,50 +125,118 @@ pub fn named(doc: &Document, styles: &StyleEngine, layout: &Layout) -> Result<Ve
     Ok(found)
 }
 
-/// Que ordenes de pintado son de la imagen del elemento `target` de `named`: las suyas y las de
-/// sus descendientes sin nombre, sin los efectos ni los recortes de sus antepasados (si sus
-/// transformaciones, que lo dejan donde se ve). Con `None`, las que no son de ninguno.
-pub fn keep(doc: &Document, layout: &Layout, named: &[Named], target: Option<NodeId>) -> Vec<bool> {
-    let names: HashSet<NodeId> = named.iter().map(|n| n.node).collect();
-    let mut owners: HashMap<NodeId, Option<NodeId>> = HashMap::new();
-    let mut owner = |node: NodeId| {
-        let mut path = Vec::new();
-        let mut at = Some(node);
-        let found = loop {
-            let Some(n) = at else { break None };
-            if let Some(&known) = owners.get(&n) {
-                break known;
-            }
-            if names.contains(&n) {
-                break Some(n);
-            }
-            path.push(n);
-            at = doc.flat_parent(n);
+/// El reparto de las ordenes de pintado entre las imagenes, calculado de una vez para todos los
+/// nombres.
+pub struct Split {
+    /// Las que no son de ningun elemento capturado.
+    pub rest: Vec<bool>,
+    /// Las de cada imagen, en el orden de `named`: sus indices, crecientes.
+    pub of: Vec<Vec<u32>>,
+}
+
+/// Una orden vista por el reparto.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    /// Abre una transformacion o un ancla, que mueven tambien a lo de dentro de su elemento.
+    Move,
+    /// Abre un recorte o una capa.
+    Open,
+    /// Cierra lo ultimo abierto.
+    Close,
+    Draw,
+}
+
+/// De cada imagen son las ordenes de su elemento y de sus descendientes sin nombre, sin los efectos
+/// ni los recortes de sus antepasados (si sus transformaciones, que lo dejan donde se ve).
+pub fn split(doc: &Document, layout: &Layout, named: &[Named]) -> Split {
+    let items = layout.paint().iter().map(|item| {
+        let step = match item.kind {
+            PaintKind::PopTransform | PaintKind::PopClip | PaintKind::PopLayer | PaintKind::PopAnchor => Step::Close,
+            PaintKind::PushTransform(_) | PaintKind::PushAnchor(_) => Step::Move,
+            PaintKind::PushClip | PaintKind::PushLayer => Step::Open,
+            _ => Step::Draw,
         };
-        owners.extend(path.into_iter().map(|n| (n, found)));
-        found
-    };
-    let above: HashSet<NodeId> = std::iter::successors(target.and_then(|t| doc.flat_parent(t)), |&n| doc.flat_parent(n)).collect();
-    // De cada grupo abierto: si se queda y de quien es, para las cajas sin nodo de dentro.
-    let mut open: Vec<(bool, Option<NodeId>)> = Vec::new();
-    let root = doc.document_element().filter(|r| names.contains(r));
-    layout
-        .paint()
-        .iter()
-        .map(|item| {
-            if matches!(item.kind, PaintKind::PopTransform | PaintKind::PopClip | PaintKind::PopLayer | PaintKind::PopAnchor) {
-                return open.pop().is_some_and(|o| o.0);
+        (step, layout.paint_source(item).map(|s| s.0))
+    });
+    let nodes: Vec<NodeId> = named.iter().map(|n| n.node).collect();
+    distribute(items, &nodes, doc.document_element(), |n| doc.flat_parent(n))
+}
+
+/// [`split`] sin documento ni layout. Pregunta el padre de cada nodo una sola vez, tengan cuantos
+/// nombres tengan por encima.
+fn distribute<N: Copy + Eq + Hash>(
+    items: impl Iterator<Item = (Step, Option<N>)>,
+    named: &[N],
+    root: Option<N>,
+    mut parent: impl FnMut(N) -> Option<N>,
+) -> Split {
+    let index: HashMap<N, usize> = named.iter().copied().zip(0..).collect();
+    let mut parents: HashMap<N, Option<N>> = HashMap::new();
+    let mut up = |n| *parents.entry(n).or_insert_with(|| parent(n));
+    // De cada antepasado de un capturado, cuales tiene debajo.
+    let mut below: HashMap<N, Vec<usize>> = HashMap::new();
+    for (&node, i) in named.iter().zip(0..) {
+        let mut at = up(node);
+        while let Some(n) = at {
+            below.entry(n).or_default().push(i);
+            at = up(n);
+        }
+    }
+    let mut owners: HashMap<N, Option<usize>> = HashMap::new();
+    let mut path = Vec::new();
+    let root = root.and_then(|r| index.get(&r).copied());
+    let mut split = Split { rest: Vec::new(), of: vec![Vec::new(); named.len()] };
+    // De cada grupo abierto: de quien es y, si mueve, su nodo.
+    let mut open: Vec<(Option<usize>, Option<Option<N>>)> = Vec::new();
+    for (at, (step, node)) in (0u32..).zip(items) {
+        let (own, moved) = if step == Step::Close {
+            let Some(group) = open.pop() else {
+                split.rest.push(false);
+                continue;
+            };
+            group
+        } else {
+            let own = match node {
+                // Las cajas sin nodo son de quien las contiene.
+                None => open.last().map_or(root, |o| o.0),
+                Some(node) => {
+                    let mut at = Some(node);
+                    let found = loop {
+                        let Some(n) = at else { break None };
+                        if let Some(&i) = index.get(&n) {
+                            break Some(i);
+                        }
+                        if let Some(&known) = owners.get(&n) {
+                            break known;
+                        }
+                        path.push(n);
+                        at = up(n);
+                    };
+                    owners.extend(path.drain(..).map(|n| (n, found)));
+                    found
+                }
+            };
+            let moved = (step == Step::Move).then_some(node);
+            if matches!(step, Step::Move | Step::Open) {
+                open.push((own, moved));
             }
-            let node = layout.paint_source(item).map(|s| s.0);
-            let own = node.map_or_else(|| open.last().map_or(root, |o| o.1), &mut owner);
-            let moves = matches!(item.kind, PaintKind::PushTransform(_) | PaintKind::PushAnchor(_));
-            let keep = own == target || (target.is_some() && moves && node.is_none_or(|n| above.contains(&n)));
-            if moves || matches!(item.kind, PaintKind::PushClip | PaintKind::PushLayer) {
-                open.push((keep, own));
+            (own, moved)
+        };
+        split.rest.push(own.is_none());
+        if let Some(i) = own {
+            split.of[i].push(at);
+        }
+        match moved {
+            Some(Some(n)) => {
+                for &i in below.get(&n).into_iter().flatten().filter(|&&i| own != Some(i)) {
+                    split.of[i].push(at);
+                }
             }
-            keep
-        })
-        .collect()
+            Some(None) => split.of.iter_mut().enumerate().filter(|l| own != Some(l.0)).for_each(|l| l.1.push(at)),
+            None => {}
+        }
+    }
+    split
 }
 
 /// Donde esta `node` ahora. La raiz es el viewport.
@@ -188,15 +257,18 @@ impl Transition {
 
     /// Junta lo de despues (`new`, ya sin nombres repetidos) con lo de antes: los que siguen,
     /// en su sitio; los nuevos, detras.
-    pub fn activate(&mut self, doc: &Document, layout: &Layout, new: Vec<Named>) {
-        for n in &new {
+    /// Devuelve las ordenes que no son de ninguno.
+    pub fn activate(&mut self, doc: &Document, layout: &Layout, new: Vec<Named>) -> Vec<bool> {
+        let split = split(doc, layout, &new);
+        for (n, items) in new.iter().zip(split.of) {
             let Some(place) = place(doc, layout, n.node, self.viewport) else { continue };
-            let live = Live { node: n.node, place, keep: keep(doc, layout, &new, Some(n.node)) };
+            let live = Live { node: n.node, place, items };
             match self.groups.iter_mut().find(|g| g.name == n.name) {
                 Some(g) => (g.new, g.classes) = (Some(live), n.classes.clone()),
                 None => self.groups.push(Group { name: n.name.clone(), classes: n.classes.clone(), old: None, new: Some(live) }),
             }
         }
+        split.rest
     }
 
     /// Vuelve a mirar, tras un layout, donde estan los elementos vivos y que pintan. Devuelve las
@@ -204,11 +276,12 @@ impl Transition {
     pub fn follow(&mut self, doc: &Document, layout: &Layout) -> Vec<bool> {
         let named: Vec<Named> =
             self.groups.iter().filter_map(|g| Some(Named { node: g.new.as_ref()?.node, name: g.name.clone(), classes: Vec::new() })).collect();
-        for live in self.groups.iter_mut().filter_map(|g| g.new.as_mut()) {
+        let split = split(doc, layout, &named);
+        for (live, items) in self.groups.iter_mut().filter_map(|g| g.new.as_mut()).zip(split.of) {
             live.place = place(doc, layout, live.node, self.viewport).unwrap_or(live.place);
-            live.keep = keep(doc, layout, &named, Some(live.node));
+            live.items = items;
         }
-        keep(doc, layout, &named, None)
+        split.rest
     }
 
     /// Pone en los estilos el arbol de pseudoelementos, si cambio desde la ultima vez.
@@ -224,5 +297,51 @@ impl Transition {
             .collect();
         styles.set_transition(doc, Some((names, &sheet)));
         self.sheet = sheet;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Step, distribute};
+
+    #[test]
+    fn each_node_is_walked_once_whatever_the_number_of_names() {
+        // Raiz 0, cuerpo 1 y, debajo, 200 con nombre con cinco hijos sin el.
+        let named: Vec<u32> = (0..200).map(|i| 2 + 6 * i).collect();
+        let items = named.iter().flat_map(|&n| (1..=5).map(move |k| (Step::Draw, Some(n + k))));
+        let mut asked = 0;
+        let split = distribute(items, &named, Some(0), |n| {
+            asked += 1;
+            match n {
+                0 => None,
+                1 => Some(0),
+                n => Some(if (n - 2) % 6 == 0 { 1 } else { n - (n - 2) % 6 }),
+            }
+        });
+        assert_eq!(asked, 2 + 200 * 6);
+        assert_eq!(split.of.len(), 200);
+        assert_eq!(split.of[1], [5, 6, 7, 8, 9]);
+        assert!(split.rest.iter().all(|r| !r));
+    }
+
+    #[test]
+    fn transforms_of_an_ancestor_go_with_what_they_move_and_effects_do_not() {
+        // 0 > 1 > (2 con nombre > 3, 4).
+        let parent = |n: u32| [None, Some(0), Some(1), Some(2), Some(1)][n as usize];
+        let items = [
+            (Step::Move, Some(1)),
+            (Step::Open, Some(1)),
+            (Step::Draw, Some(3)),
+            (Step::Draw, Some(4)),
+            (Step::Open, Some(2)),
+            (Step::Draw, None),
+            (Step::Close, None),
+            (Step::Close, None),
+            (Step::Close, None),
+            (Step::Close, None),
+        ];
+        let split = distribute(items.into_iter(), &[2], Some(0), parent);
+        assert_eq!(split.of, [vec![0, 2, 4, 5, 6, 8]]);
+        assert_eq!(split.rest, [true, true, false, true, false, false, false, true, true, false]);
     }
 }

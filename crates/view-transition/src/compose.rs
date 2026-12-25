@@ -21,8 +21,8 @@ pub trait Surface {
     fn effects(&mut self, st: &ComputedStyle, r: Rect) -> bool;
     /// La imagen de antes, con su origen en `dest`.
     fn snapshot(&mut self, list: &DisplayList, dest: Rect, id: u64);
-    /// Las ordenes actuales del layout marcadas en `keep`.
-    fn live(&mut self, keep: &[bool]);
+    /// Las ordenes actuales del layout que dice `items`: sus indices, crecientes.
+    fn live(&mut self, items: &[u32]);
 }
 
 /// Lo que mide una caja con `st`: lo que diga o, sin decirlo, `auto`.
@@ -72,6 +72,25 @@ fn open(s: &mut dyn Surface, st: &ComputedStyle, (w, h): (f32, f32), px: f32) ->
 }
 
 impl Transition {
+    /// Lo que mide la imagen de `pseudo` (`::view-transition-old()` o `-new()`), en px CSS: lo que
+    /// `getComputedStyle` da como `width` y `height`.
+    pub(crate) fn image_size(&self, styles: &StyleEngine, root: NodeId, pseudo: PseudoElement) -> Option<(f32, f32)> {
+        let (i, old) = match pseudo {
+            PseudoElement::ViewTransitionOld(i) => (i, true),
+            PseudoElement::ViewTransitionNew(i) => (i, false),
+            _ => return None,
+        };
+        let group = self.groups.get(usize::from(i))?;
+        let natural = match old {
+            true => group.old.as_ref().map(|o| &o.place),
+            false => group.new.as_ref().map(|n| &n.place),
+        }?;
+        let outer = styles.matched_pseudo_style(root, PseudoElement::ViewTransitionGroup(i))?;
+        let at = group.place();
+        let box_ = size(&outer, self.viewport, (at.width, at.height));
+        Some(size(&*styles.matched_pseudo_style(root, pseudo)?, box_, (natural.width, natural.height)))
+    }
+
     /// Pinta el arbol de `::view-transition` de `root` con los estilos calculados. `px` son los
     /// pixeles del dispositivo por px CSS.
     pub fn compose(&self, styles: &StyleEngine, root: NodeId, px: f32, s: &mut dyn Surface) {
@@ -140,7 +159,7 @@ impl Transition {
                     && let Some(mark) = open(s, st, image, px)
                 {
                     s.transform(scale(image, natural).then_outer(back));
-                    s.live(&live.keep);
+                    s.live(&live.items);
                     s.close(mark);
                 }
             }
