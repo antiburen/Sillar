@@ -12,7 +12,10 @@ use crate::host::Waker;
 use crate::limits::*;
 use crate::pool;
 use rsm_css::values::{ContentItem, Display, FontFamily};
-use rsm_css::{Font as CssFont, FontDisplay, FontFaceRule, FontSource as CssSource, PseudoElement, StyleEngine, values::Content};
+use rsm_css::{
+    DeclarationBlock, Font as CssFont, FontDisplay, FontFaceRule, FontSource as CssSource, ParseOptions, PropertyValue, PseudoElement, StyleEngine,
+    values::Content,
+};
 use rsm_dom::Document;
 use rsm_text::{FaceInfo, Font, FontBytes, FontDb, FontSource, FontStyle};
 use std::collections::{HashMap, HashSet};
@@ -77,6 +80,40 @@ pub(crate) struct FontRequest {
 
 type Opened = (usize, Option<Font>);
 
+/// Lo que pide un atajo `font` en `document.fonts`: familias con nombre, peso e inclinacion.
+pub(crate) struct FontQuery {
+    families: Vec<String>,
+    weight: f32,
+    italic: bool,
+}
+
+impl FontQuery {
+    /// `None` si no es un atajo `font` valido; `inherit` y `var()` tampoco lo son aqui.
+    pub fn parse(font: &str, opts: &ParseOptions) -> Option<Self> {
+        let mut block = DeclarationBlock::default();
+        if !block.set_property("font", font, false, opts) {
+            return None;
+        }
+        let (mut families, mut weight, mut italic) = (None, 400.0, false);
+        for d in block.declarations() {
+            let rsm_css::Value::Parsed(v) = &d.value else { continue };
+            match v {
+                PropertyValue::font_family(list) => {
+                    let named = list.iter().filter_map(|f| match f {
+                        FontFamily::Named(n) => Some(n.trim().to_lowercase()),
+                        FontFamily::Generic(_) => None,
+                    });
+                    families = Some(named.collect());
+                }
+                PropertyValue::font_weight(w) => weight = w.0,
+                PropertyValue::font_style(s) => italic = !matches!(s, rsm_css::values::FontStyle::Normal),
+                _ => {}
+            }
+        }
+        Some(Self { families: families?, weight, italic })
+    }
+}
+
 pub(crate) struct WebFonts {
     base: Arc<FontDb>,
     faces: Vec<Face>,
@@ -127,6 +164,23 @@ impl WebFonts {
 
     pub fn is_empty(&self) -> bool {
         self.faces.is_empty()
+    }
+
+    /// Caras de `document.fonts` que harian falta para pintar `text` con lo que pide `query`: de
+    /// cada familia, las del peso y estilo mas cercanos cuyo `unicode-range` toca el texto.
+    pub fn matching(&self, query: &FontQuery, text: &str) -> Vec<usize> {
+        let lists = query.families.iter().filter_map(|n| self.by_family.get(n));
+        let best = lists.flat_map(|l| self.best(l, query.italic, query.weight));
+        let covers = |i: &usize| {
+            let r = &self.faces[*i].rule.unicode_range;
+            r.is_empty() || text.chars().any(|c| r.iter().any(|r| (r.0..=r.1).contains(&(c as u32))))
+        };
+        best.filter(covers).collect()
+    }
+
+    /// `FontFace.status` de la cara `i` de [`WebFonts::matching`].
+    pub fn status_at(&self, i: usize) -> &'static str {
+        self.faces.get(i).map_or("error", |f| self.status(&f.rule))
     }
 
     /// Alguna cara sin pedir tiene un origen `local()`, que se carga sin esperar a la red.
@@ -252,7 +306,8 @@ impl WebFonts {
                 FontFamily::Named(n) => self.by_family.get(&n.trim().to_lowercase()),
                 FontFamily::Generic(_) => None,
             });
-            named.map(|l| self.best(l, font)).collect()
+            let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
+            named.map(|l| self.best(l, italic, font.font_weight.0)).collect()
         });
         if lists.is_empty() || text.trim().is_empty() {
             return;
@@ -272,9 +327,7 @@ impl WebFonts {
     }
 
     /// Caras de una familia con el estilo y el peso mas cercanos a los pedidos.
-    fn best(&self, list: &[usize], font: &CssFont) -> Vec<usize> {
-        let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
-        let weight = font.font_weight.0;
+    fn best(&self, list: &[usize], italic: bool, weight: f32) -> Vec<usize> {
         let score = |i: usize| {
             let r = &self.faces[i].rule;
             let slanted = !matches!(r.style, rsm_css::values::FontStyle::Normal);
@@ -449,7 +502,8 @@ impl WebFonts {
                 }
                 return false;
             };
-            for i in self.best(list, font) {
+            let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
+            for i in self.best(list, italic, font.font_weight.0) {
                 match &self.faces[i].state {
                     State::Ready { .. } => return false,
                     State::Loading { since } if now < *since + block(self.faces[i].rule.display) => return true,

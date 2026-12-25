@@ -1537,6 +1537,31 @@ fn document_fonts_lists_the_document_font_faces() {
     assert_eq!(f(&mut t, "return F.size"), "2");
 }
 
+/// `document.fonts.check()`: `true` si no falta ninguna cara de las que pediria el texto (las del
+/// sistema y las familias sin `@font-face` no faltan nunca), `false` si alguna esta sin cargar y
+/// `SyntaxError` con un atajo `font` que no vale. Los detectores de fuentes lo llaman.
+#[test]
+fn document_fonts_check_reports_the_missing_faces() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>\
+         @font-face{font-family:W;src:url(w.woff2)}\
+         @font-face{font-family:R;src:url(r.woff2);unicode-range:U+41-5A}\
+         </style><p>x</p>",
+    );
+    assert_eq!(
+        t.js("const F = document.fonts; [F.check('16px Arial'), F.check('1px serif'), F.check('bold italic 12px/2 system-ui', 'hola'), F.check('16px NoExiste')].join()"),
+        "true,true,true,true"
+    );
+    assert_eq!(
+        t.js("[F.check('16px W'), F.check('16px \"W\", serif'), F.check('16px R', 'abc'), F.check('16px R', 'ABC'), F.check('16px R')].join()"),
+        "false,false,true,false,true"
+    );
+    for bad in ["'Arial'", "''", "'inherit'", "'16px var(--x)'", "'16px A; color: red'"] {
+        assert_eq!(t.js(&format!("try {{ F.check({bad}); 'no' }} catch (e) {{ e.name }}")), "SyntaxError", "{bad}");
+    }
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.

@@ -1242,6 +1242,12 @@ pub trait Host {
         let _ = doc;
         Vec::new()
     }
+    /// `document.fonts.check(font, text)`: si estan cargadas todas las caras de `document.fonts`
+    /// que harian falta para pintar `text` con el atajo `font`. `None` si `font` no es valido.
+    fn font_check(&mut self, doc: &Document, font: &str, text: &str) -> Option<bool> {
+        let _ = (doc, font, text);
+        Some(true)
+    }
     /// `new FontFace(...)`, con el texto de la regla `@font-face` equivalente. Devuelve su clave,
     /// o `None` si la regla no vale (la cara queda en `error`).
     fn font_face_create(&mut self, doc: &Document, css: &str) -> Option<usize> {

@@ -9,7 +9,7 @@ use crate::anim::Animations;
 use crate::compose::{OwnWheel, Space};
 use crate::controls;
 
-use crate::fonts::{FontRequest, WebFonts};
+use crate::fonts::{FontQuery, FontRequest, WebFonts};
 use crate::forms::{Forms, Kind};
 use crate::host::{FrameFocus, Priority, Waker};
 use crate::images::{Images, Status};
@@ -816,6 +816,23 @@ impl View {
         f.1 = added;
         self.check_fonts = true;
         true
+    }
+
+    /// `document.fonts.check(font, text)`: estan cargadas todas las caras que harian falta.
+    /// `None` si `font` no es un atajo valido.
+    pub fn font_check(&mut self, doc: &Document, font: &str, text: &str) -> Option<bool> {
+        let faces = self.matching_faces(doc, font, text)?;
+        Some(faces.into_iter().all(|i| self.fonts.status_at(i) == "loaded"))
+    }
+
+    /// Las caras de `document.fonts` (indices de [`WebFonts`]) para `text` con el atajo `font`.
+    fn matching_faces(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>> {
+        let base = self.shared.base.borrow().as_str().to_string();
+        let query = FontQuery::parse(font, &Self::parse_options(doc, &base))?;
+        if self.sync_font_rules() {
+            self.rebuild_fonts(doc);
+        }
+        Some(self.fonts.matching(&query, text))
     }
 
     /// `FontFace.load()`: descarga la cara aunque ningun texto la use.

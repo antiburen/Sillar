@@ -9,6 +9,7 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::events::{self, Tgt};
+use crate::exc::dom_err;
 use crate::obj::ObjData;
 use rsm_dom::NodeId;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
@@ -118,8 +119,16 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         })
         .method("check", 1, |cx, rt, c| {
             need(cx, rt, c, 1, "check")?;
-            arg_str(cx, rt, c, 0)?;
-            boolean(cx.page.borrow().ready_state == "complete")
+            let font = arg_str(cx, rt, c, 0)?;
+            // El texto por defecto es un espacio, como manda CSS Font Loading.
+            let text = opt_str(cx, rt, c.arg(1))?.unwrap_or_else(|| " ".into());
+            match cx.with_host(|h, d| h.font_check(d, &font, &text)) {
+                Some(all) => boolean(all),
+                None => {
+                    let msg = format!("Failed to execute 'check' on 'FontFaceSet': Could not resolve '{}' as a font.", &*font);
+                    Err(dom_err(cx, rt, "SyntaxError", &msg))
+                }
+            }
         })
         .method("load", 1, |cx, rt, c| {
             need(cx, rt, c, 1, "load")?;

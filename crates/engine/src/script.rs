@@ -906,6 +906,9 @@ impl w::Host for Bridge {
             faces.iter().map(|r| crate::fonts::entry(r, v.face_key(r), v.fonts.status(r))).collect()
         })
     }
+    fn font_check(&mut self, doc: &Document, font: &str, text: &str) -> Option<bool> {
+        self.fresh(doc, Some(true), |v| v.font_check(doc, font, text))
+    }
     fn font_face_create(&mut self, doc: &Document, css: &str) -> Option<usize> {
         self.view(None, |v, _| v.create_font_face(doc, css))
     }
