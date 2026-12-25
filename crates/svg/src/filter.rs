@@ -321,8 +321,11 @@ impl Renderer<'_> {
                     let up = self.inherited_state(target);
                     let host = self.push(Transform::translate(area.x, area.y));
                     self.in_drawing = true;
+                    // Sin el HTML de los `<foreignObject>`, como lo que repite un `<use>`.
+                    let foreign = std::mem::take(&mut self.pics.foreign);
                     self.element(target, &up, depth + 1);
                     self.in_drawing = false;
+                    self.pics.foreign = foreign;
                     self.pop(host);
                 }
             }

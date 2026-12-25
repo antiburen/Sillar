@@ -8,8 +8,9 @@ use super::{Renderer, State, SvgSize, fit, load_nested};
 use crate::pixels::{decode, looks_like_svg, rasterize};
 use rsm_css::values::ImageRendering;
 use rsm_dom::NodeId;
-use rsm_gfx::{Image, ImageQuality, Rect, Transform};
+use rsm_gfx::{DisplayList, Image, ImageQuality, Rect, Transform};
 use rsm_url::Url;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -26,11 +27,13 @@ pub struct Pictures {
     pub used: bool,
     /// Archivos SVG entre este y el del documento.
     pub nesting: u8,
+    /// Lo que el integrador pinto de cada `<foreignObject>`, en sus coordenadas.
+    pub foreign: HashMap<NodeId, Arc<DisplayList>>,
 }
 
 impl Default for Pictures {
     fn default() -> Self {
-        Self { zoom: 1.0, used: false, nesting: 0 }
+        Self { zoom: 1.0, used: false, nesting: 0, foreign: HashMap::new() }
     }
 }
 

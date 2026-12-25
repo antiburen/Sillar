@@ -4,7 +4,8 @@
 //! Las propiedades de SVG (`fill`, `stroke`, `cx`...) son propiedades CSS de `rsm-css`; los
 //! atributos de presentacion entran en la cascada con especificidad cero.
 //!
-//! No soportado: `<foreignObject>` y animaciones; de `filter`, lo que dice el modulo `filter`.
+//! De `<foreignObject>` se encarga el integrador (modulo `foreign`). No soportado: animaciones;
+//! de `filter`, lo que dice el modulo `filter`.
 //!
 //! No conoce el motor: lo que un `<svg>` en linea toma de su pagina lo da [`Resources`].
 #![forbid(unsafe_code)]
@@ -13,6 +14,7 @@
 mod clip;
 mod filter;
 mod follow;
+mod foreign;
 mod geometry;
 mod hit;
 mod image;
@@ -30,6 +32,7 @@ mod util;
 
 pub use clip::{Clip, html_clip};
 pub use filter::{Reference, Stage, html_filter, stages};
+pub use foreign::{ForeignPlace, foreign_objects, foreign_places};
 pub use geometry::{Geometry, ctm, geometry, point_in, text_chars, text_span, viewport_of};
 pub use hit::{hit_test, path_contains};
 pub use image::Pictures;
@@ -804,7 +807,7 @@ impl<'a> Renderer<'a> {
         let drawn = matches!(
             &*name,
             "g" | "a" | "svg" | "switch" | "use" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "text" | "image"
-        );
+        ) || (&*name == "foreignObject" && self.pics.foreign.contains_key(&n));
         if !drawn || self.excluded(n) || self.prop(n, "display").is_some_and(|v| v.trim() == "none") {
             return;
         }
@@ -863,6 +866,14 @@ impl<'a> Renderer<'a> {
             "use" => self.reference(n, &st, depth),
             "text" => self.text(n, &st, depth),
             "image" => self.image(n, &st),
+            "foreignObject" => {
+                if let Some(list) = self.pics.foreign.get(&n).cloned() {
+                    let (x, y) = (self.len(n, "x", self.view.0, st.font_size), self.len(n, "y", self.view.1, st.font_size));
+                    let host = self.push(Transform::translate(x, y));
+                    self.splice(&list);
+                    self.pop(host);
+                }
+            }
             _ => {
                 if st.visible
                     && let Some(p) = self.shape(n, &st)
@@ -973,6 +984,8 @@ impl<'a> Renderer<'a> {
         let (x, y) = (self.len(n, "x", self.view.0, st.font_size), self.len(n, "y", self.view.1, st.font_size));
         let host = self.push(Transform::translate(x, y));
         let st = &State { context: Some(Rc::new((st.fill.clone(), st.stroke.clone()))), ..st.clone() };
+        // Una copia sale sin el HTML de los `<foreignObject>`.
+        let foreign = std::mem::take(&mut self.pics.foreign);
         if let Some(target) = self.href(n) {
             self.instance(target, st, size, depth);
         } else if let Some((sprite, id)) = self.external(n) {
@@ -997,6 +1010,7 @@ impl<'a> Renderer<'a> {
             }
             (self.out, self.items, self.pics, self.outline_points) = (r.out, r.items, r.pics, r.outline_points);
         }
+        self.pics.foreign = foreign;
         self.pop(host);
     }
 
