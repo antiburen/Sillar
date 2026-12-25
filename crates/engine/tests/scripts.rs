@@ -3100,3 +3100,21 @@ fn transform_box_chooses_the_box_of_a_css_element() {
     assert_eq!(t.js("[a, b].map(e => e.getBoundingClientRect().x + ' ' + e.getBoundingClientRect().width).join()"), "10 20,0 20");
     assert_eq!(t.js("getComputedStyle(c).transform"), "matrix(1, 0, 0, 1, 10, 0)");
 }
+
+#[test]
+fn the_page_clock_and_the_date_agree_however_late_the_document_starts() {
+    let mut t = Test::scripted();
+    t.system_clock();
+    // El navegador anoto el principio de la navegacion hace cinco segundos; el documento empieza ahora.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as f64;
+    t.script.as_mut().unwrap().time_origin_ms = now - 5000.0;
+    // Sin `load`, que pone el reloj manual.
+    let script = t.script.clone();
+    t.page.load_document(&mut t.host, &common::head("https://example.test/", "text/html"), script);
+    let html =
+        "<!DOCTYPE html><script>const a = performance.now(), d = Date.now() - performance.timeOrigin, b = performance.now(); window.r = [a, d, b];</script>";
+    t.page.document_data(&mut t.host, html.as_bytes());
+    t.page.document_end(&mut t.host, false);
+    // La fecha se lee entre las dos lecturas del reloj: tarde lo que tarde la maquina, cae entre ellas.
+    assert_eq!(t.js("r[0] >= 5000 && r[0] - 2 <= r[1] && r[1] <= r[2] + 2 || r.join()"), "true");
+}

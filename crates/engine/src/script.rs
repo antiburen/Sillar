@@ -268,6 +268,14 @@ impl DocTime {
     }
 }
 
+/// Milisegundos que han pasado en el reloj del sistema desde `origin_ms`. Mas de una hora no es una
+/// carga, es un reloj que han cambiado (o un origen inventado): 0.
+fn since_ms(origin_ms: f64) -> f64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    let since = now - origin_ms;
+    if (0.0..=3_600_000.0).contains(&since) { since } else { 0.0 }
+}
+
 struct Clock {
     start: Instant,
     time: Cell<DocTime>,
@@ -335,6 +343,9 @@ impl Script {
         // El reloj de la pagina cuenta desde que se pidio el documento: lo que tardo la respuesta ya
         // ha pasado. `responseStart` es la ultima marca.
         let waited = o.navigation.response.marks.last().copied().unwrap_or(0.0).clamp(0.0, 3_600_000.0);
+        // Y tambien lo que paso desde entonces (el viaje hasta aqui, un proceso que arranca): sin eso
+        // `timeOrigin + performance.now()` se queda atras de `Date.now()` para siempre.
+        let waited = if time.fixed.is_none() { waited.max(since_ms(o.time_origin_ms)) } else { waited };
         let start = start.checked_sub(std::time::Duration::from_secs_f64(waited / 1000.0)).unwrap_or(start);
         let time = time.with_grid(start, o.cross_origin_isolated);
         let clock = Rc::new(Clock { start, time: Cell::new(time), held: Cell::new(None) });
