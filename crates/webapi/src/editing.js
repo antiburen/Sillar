@@ -238,12 +238,13 @@
     } else {
       walk(host);
     }
-    const out = [];
+    // Un bloque sale una vez aunque se toque por varios puntos, seguidos o no.
+    const out = [], seen = new Set();
     for (const p of points) {
       if (p === host) continue;
       let b = blockOf(p, host);
       if (b === null) b = name === null ? null : wrapRun(run(p, host), name);
-      if (b !== null && out.indexOf(b) < 0) out[out.length] = b;
+      if (b !== null && !seen.has(b)) { seen.add(b); out[out.length] = b; }
     }
     // Los movimientos conservan los nodos de los extremos: se vuelve a seleccionar lo mismo.
     if (contains(host, sn) && contains(host, en)) select(sn, Math.min(so, length(sn)), en, Math.min(eo, length(en)));

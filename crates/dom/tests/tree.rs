@@ -411,3 +411,41 @@ fn subtree_walk_reaches_templates_and_shadows() {
         assert!(d.get(n).is_none());
     }
 }
+
+#[test]
+fn index_of_follows_every_change() {
+    let mut d = Document::new();
+    let p = d.create_element("div");
+    d.append(d.root(), p).unwrap();
+    let mut kids: Vec<NodeId> = (0..100)
+        .map(|_| {
+            let n = d.create_element("i");
+            d.append(p, n).unwrap();
+            n
+        })
+        .collect();
+    // En orden, al reves y a saltos, entre preguntas por un texto de dentro (que va el primero).
+    let check = |d: &Document, kids: &[NodeId]| {
+        for i in (0..kids.len()).chain((0..kids.len()).rev()).chain([70, 20, 71, 99, 0, 50]) {
+            assert_eq!(d.index_of(kids[i]), i as u32, "hijo {i}");
+        }
+    };
+    check(&d, &kids);
+    // Lo guardado no sobrevive a un cambio: delante, en medio, al quitar y al mover.
+    d.index_of(kids[60]);
+    let n = d.create_element("b");
+    d.insert_before(p, n, Some(kids[0])).unwrap();
+    assert_eq!(d.index_of(kids[60]), 61);
+    kids.insert(0, n);
+    check(&d, &kids);
+    d.index_of(kids[80]);
+    d.detach(kids.remove(30));
+    assert_eq!(d.index_of(kids[79]), 79);
+    check(&d, &kids);
+    d.index_of(kids[40]);
+    let moved = kids.pop().unwrap();
+    d.insert_before(p, moved, Some(kids[10])).unwrap();
+    assert_eq!(d.index_of(kids[40]), 41);
+    kids.insert(10, moved);
+    check(&d, &kids);
+}

@@ -29,13 +29,7 @@ pub fn parent(doc: &Document, n: NodeId) -> Option<NodeId> {
     doc.get(n).and_then(|x| x.parent())
 }
 pub(crate) fn index_of(doc: &Document, n: NodeId) -> u32 {
-    let mut i = 0;
-    let mut c = doc.get(n).and_then(|x| x.prev_sibling());
-    while let Some(p) = c {
-        i += 1;
-        c = doc.get(p).and_then(|x| x.prev_sibling());
-    }
-    i
+    doc.index_of(n)
 }
 pub(crate) fn child_count(doc: &Document, n: NodeId) -> u32 {
     doc.children(n).count() as u32

@@ -69,6 +69,35 @@ impl Document {
         self.shadow_after_link(parent, child);
     }
 
+    /// Cuantos hermanos van delante de `id`. Se cuentan uno a uno, pero el ultimo indice largo
+    /// se guarda mientras el documento no cambie: preguntar por los hijos de un nodo seguidos,
+    /// como hace quien recorre un rango, no cuesta el cuadrado de cuantos son.
+    pub fn index_of(&self, id: NodeId) -> u32 {
+        /// Por debajo se vuelve a contar: asi los textos de cada hijo no pisan lo guardado.
+        const KEPT_FROM: u32 = 16;
+        let (version, known, at) = self.indexed.get();
+        let known = (version == self.version).then_some(known);
+        let index = if known == Some(id) {
+            at
+        } else if known.is_some() && self.get(id).and_then(|x| x.next) == known {
+            at - 1
+        } else {
+            let (mut node, mut steps) = (id, 0);
+            loop {
+                let Some(prev) = self.get(node).and_then(|x| x.prev) else { break steps };
+                steps += 1;
+                if known == Some(prev) {
+                    break at + steps;
+                }
+                node = prev;
+            }
+        };
+        if index >= KEPT_FROM {
+            self.indexed.set((self.version, id, index));
+        }
+        index
+    }
+
     /// Separa el nodo de su padre conservando su subarbol. No libera memoria.
     pub fn detach(&mut self, id: NodeId) {
         let Some(node) = self.node_mut(id) else { return };

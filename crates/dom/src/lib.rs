@@ -200,6 +200,8 @@ pub struct Document {
     freeing: Vec<NodeId>,
     root: NodeId,
     version: u64,
+    /// El ultimo indice largo contado por `index_of`: (version, nodo, indice).
+    indexed: std::cell::Cell<(u64, NodeId, u32)>,
     stamps: stamps::Stamps,
     /// Formulario que el parser asocio a cada control. Aparte porque pocos nodos lo tienen.
     form_owners: FastMap<NodeId, NodeId>,
@@ -249,6 +251,7 @@ impl Document {
             freeing: Vec::new(),
             root,
             version: 0,
+            indexed: std::cell::Cell::new((u64::MAX, root, 0)),
             stamps: Default::default(),
             form_owners: Default::default(),
             custom: Default::default(),
