@@ -606,9 +606,7 @@
 0:Window.oncontextlost -ec getset
 0:Window.oncontextmenu -ec getset
 0:Window.oncontextrestored -ec getset
-0:Window.oncopy -ec getset
 0:Window.oncuechange -ec getset
-0:Window.oncut -ec getset
 0:Window.ondblclick -ec getset
 0:Window.ondrag -ec getset
 0:Window.ondragend -ec getset
@@ -654,7 +652,6 @@
 0:Window.onpagereveal -ec getset
 0:Window.onpageshow -ec getset
 0:Window.onpageswap -ec getset
-0:Window.onpaste -ec getset
 0:Window.onpause -ec getset
 0:Window.onplay -ec getset
 0:Window.onplaying -ec getset
