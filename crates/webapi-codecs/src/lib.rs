@@ -22,6 +22,7 @@ mod memory;
 mod source;
 mod transfer;
 
+pub use memory::{holding, released};
 pub use source::image_of;
 pub use transfer::{export, import, kind};
 

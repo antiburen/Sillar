@@ -2321,7 +2321,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("close", 0, |cx, rt, call| {
             let d = bitmap_of(cx, rt, call.this)?;
             if let Some(ObjData::Bitmap(b)) = cx.s.borrow_mut().objs.get_mut(d) {
-                b.image = None;
+                b.release();
             }
             UNDEF
         })

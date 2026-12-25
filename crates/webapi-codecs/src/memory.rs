@@ -74,6 +74,24 @@ fn sweep(force: bool) {
     }
 }
 
+/// Alguien que compartia `bytes` ya no los quiere: si era el ultimo, su cargo y su reserva se sueltan
+/// ya, sin esperar a la siguiente pasada.
+pub fn released(bytes: Arc<[u8]>) {
+    let at = Arc::as_ptr(&bytes).cast::<u8>() as usize;
+    drop(bytes);
+    let gone = lock(&LOOSE).as_mut().and_then(|l| {
+        let dead = l.held.get(&at).is_some_and(|(w, _)| w.strong_count() == 0);
+        if dead { l.held.remove(&at) } else { None }
+    });
+    // El cargo repasa la lista al soltarse: fuera del cerrojo.
+    drop(gone);
+}
+
+/// Cuantos buferes compartidos de `len` bytes hay reservados (para las pruebas).
+pub fn holding(len: usize) -> usize {
+    lock(&LOOSE).as_ref().map_or(0, |l| l.held.values().filter(|(_, c)| c.bytes == len + ENTRY).count())
+}
+
 fn loose_insert(bytes: &Arc<[u8]>, charge: Charge) {
     let at = Arc::as_ptr(bytes).cast::<u8>() as usize;
     lock(&LOOSE).get_or_insert_default().held.insert(at, (Arc::downgrade(bytes), charge));

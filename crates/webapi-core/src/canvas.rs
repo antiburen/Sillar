@@ -259,6 +259,21 @@ pub struct BitmapData {
     pub straight: Option<Arc<Vec<u8>>>,
 }
 
+impl BitmapData {
+    /// Suelta los pixeles y avisa a quien comparta su reserva.
+    pub fn release(&mut self) {
+        if let Some(i) = self.image.take() {
+            (crate::areas::areas().bitmap_released)(i.data);
+        }
+    }
+}
+
+impl Drop for BitmapData {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 /// `premultiplyAlpha` de un `ImageBitmap` y sus pixeles sin premultiplicar si los guarda (`None`
 /// si `v` no es un `ImageBitmap`).
 #[doc(hidden)] // interno de rsm-webapi

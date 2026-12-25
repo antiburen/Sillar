@@ -1977,6 +1977,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     codec_export: rsm_webapi_codecs::export,
     codec_import: rsm_webapi_codecs::import,
     codec_image: rsm_webapi_codecs::image_of,
+    bitmap_released: rsm_webapi_codecs::released,
     stream_play: rsm_webapi_audio::play,
     stream_audio: rsm_webapi_capture::audio_of,
     stream_from_audio: rsm_webapi_capture::from_audio,

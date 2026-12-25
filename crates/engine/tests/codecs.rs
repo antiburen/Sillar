@@ -318,6 +318,28 @@ fn no_frames_from_another_origin() {
     );
 }
 
+/// Un `ImageBitmap` hecho de un fotograma, el ultimo en soltar sus pixeles, no los deja reservados:
+/// ni al cerrarlo ni al irse su documento.
+#[test]
+fn a_bitmap_released_last_frees_what_it_shared() {
+    let _one = heavy();
+    // Un tamano que no usa ninguna otra prueba: se cuentan los buferes de esa longitud.
+    let len = 331 * 77 * 4;
+    let held = || rsm_webapi::media_buffers_held(len);
+    let mut t = page();
+    let make = "const c = new OffscreenCanvas(331, 77); c.getContext('2d').fillRect(0, 0, 9, 9);
+        const f = new VideoFrame(c, { timestamp: 0 }); window.bmp = await createImageBitmap(f); f.close();
+        c.width = 1; c.getContext('2d').getImageData(0, 0, 1, 1);";
+    later(&mut t, make);
+    assert_eq!(held(), 1, "el ImageBitmap aun lo tiene");
+    t.js("bmp.close(); ''");
+    assert_eq!(held(), 0, "cerrado");
+    later(&mut t, make);
+    assert_eq!(held(), 1);
+    drop(t);
+    assert_eq!(held(), 0, "documento cerrado");
+}
+
 /// Tambien lo capturado de un lienzo, que no se cierra, se suelta con su documento.
 #[test]
 fn a_closed_document_releases_its_canvas_frames() {

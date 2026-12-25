@@ -157,6 +157,9 @@ pub struct Areas {
     pub codec_export: fn(&Cx, &mut Runtime, Value, bool) -> Res<Option<Arc<dyn std::any::Any + Send + Sync>>>,
     pub codec_import: fn(&Cx, &mut Runtime, Arc<dyn std::any::Any + Send + Sync>) -> Res<Value>,
     pub codec_image: fn(&Cx, &mut Runtime, Value, &str) -> Res<Option<crate::canvas::Source>>,
+    /// Un `ImageBitmap` suelta sus pixeles (`close()`, recogido, o se va su documento): quien cuenta
+    /// datos compartidos con el lo mira en el acto.
+    pub bitmap_released: fn(Arc<[u8]>),
     /// Lo que hace sonar un `MediaStream` en un elemento multimedia (ver `webapi-audio`).
     pub stream_play: fn(&Cx, &mut Runtime, Value) -> Res<Option<Value>>,
     /// La pista de audio de un valor que puede ser un `MediaStream`.
@@ -398,6 +401,7 @@ static SIN_AREAS: Areas = Areas {
     codec_export: |_, _, _, _| Ok(None),
     codec_import: |_, _, _| Ok(Value::UNDEFINED),
     codec_image: |_, _, _, _| Ok(None),
+    bitmap_released: |_| {},
     stream_play: |_, _, _| Ok(None),
     stream_audio: |_, _, _| Ok(rsm_webapi_host::capture::StreamAudio::NotAStream),
     stream_from_audio: |_, _, _, _| Ok(None),
