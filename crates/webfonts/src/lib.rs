@@ -11,7 +11,11 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod index;
 pub mod limits;
+
+pub use index::FaceKeys;
+use index::Group;
 
 use limits::*;
 use rsm_css::values::{ContentItem, Display, FontFamily};
@@ -22,6 +26,7 @@ use rsm_css::{
 use rsm_dom::Document;
 use rsm_pool::{self as pool, Waker};
 use rsm_text::{FaceInfo, Font, FontBytes, FontDb, FontSource, FontStyle};
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -48,6 +53,8 @@ struct Face {
     /// Siguiente origen que probar.
     next: usize,
     buf: Vec<u8>,
+    /// La descarga no cupo: no vale.
+    overflow: bool,
     /// Cara de un `FontFace` que se carga sin estar en `document.fonts`: no se usa para pintar.
     hidden: bool,
     /// Un script pidio cargarla: entonces su estado dice tambien si una fuente `local()` estaba.
@@ -65,6 +72,13 @@ impl Face {
     fn silent(&self) -> bool {
         !self.asked && self.rule.sources.iter().all(|s| matches!(s, CssSource::Local(_)))
     }
+}
+
+/// Las caras visibles de una familia; sus grupos se montan la primera vez que un texto la pide.
+#[derive(Default)]
+struct Family {
+    faces: Vec<usize>,
+    groups: OnceCell<Vec<Group>>,
 }
 
 struct PageSource {
@@ -148,7 +162,12 @@ impl FontQuery {
 pub struct WebFonts {
     base: Arc<FontDb>,
     faces: Vec<Face>,
-    by_family: HashMap<String, Vec<usize>>,
+    by_family: HashMap<String, Family>,
+    /// La posicion de cada cara por la direccion de su regla y por su identificador.
+    by_rule: HashMap<*const FontFaceRule, usize>,
+    by_id: HashMap<usize, usize>,
+    /// Bytes de las descargas en curso.
+    buffered: usize,
     /// Ultimo identificador de cara repartido: una descarga cuya cara ya no existe se ignora.
     next_id: usize,
     bytes: usize,
@@ -164,14 +183,28 @@ pub struct WebFonts {
 impl WebFonts {
     pub fn new(base: Arc<FontDb>, waker: Waker) -> Self {
         let (tx, rx) = channel();
-        Self { base, faces: Vec::new(), by_family: HashMap::new(), next_id: 0, bytes: 0, tx, rx, waker, stale: false, progressed: false }
+        Self {
+            base,
+            faces: Vec::new(),
+            by_family: HashMap::new(),
+            by_rule: HashMap::new(),
+            by_id: HashMap::new(),
+            buffered: 0,
+            next_id: 0,
+            bytes: 0,
+            tx,
+            rx,
+            waker,
+            stale: false,
+            progressed: false,
+        }
     }
 
     /// Estado de la cara de `rule` como lo da `FontFace.status`. Una cara que solo tiene origenes
     /// `local()` se queda en `unloaded` mientras ningun script pida cargarla (huella digital);
     /// al pedirla dice si la fuente estaba, como en Chrome.
     pub fn status(&self, rule: &Rc<FontFaceRule>) -> &'static str {
-        let face = self.faces.iter().find(|f| Rc::ptr_eq(&f.rule, rule) || *f.rule == **rule);
+        let face = self.position(rule).map(|i| &self.faces[i]);
         match face.filter(|f| !f.silent()).map(|f| &f.state) {
             Some(State::Loading { .. }) => "loading",
             Some(State::Ready { .. }) => "loaded",
@@ -183,7 +216,7 @@ impl WebFonts {
     /// Empieza a cargar la cara de `rule` aunque ningun texto la pida (`FontFace.load()`). Da la
     /// descarga que haga falta y si una fuente `local()` en uso quedo ya disponible.
     pub fn force(&mut self, rule: &Rc<FontFaceRule>, now: Instant) -> (Option<FontRequest>, bool) {
-        let Some(i) = self.faces.iter().position(|f| Rc::ptr_eq(&f.rule, rule) || *f.rule == **rule) else { return (None, false) };
+        let Some(i) = self.position(rule) else { return (None, false) };
         if !std::mem::replace(&mut self.faces[i].asked, true) {
             self.progressed = true;
             (self.waker)();
@@ -234,13 +267,23 @@ impl WebFonts {
     /// Caras de `document.fonts` que harian falta para pintar `text` con lo que pide `query`: de
     /// cada familia, las del peso y estilo mas cercanos cuyo `unicode-range` toca el texto.
     pub fn matching(&self, query: &FontQuery, text: &str) -> Vec<usize> {
-        let lists = query.families.iter().filter_map(|n| self.by_family.get(n));
-        let best = lists.flat_map(|l| self.best(l, query.italic, query.weight));
-        let covers = |i: &usize| {
-            let r = &self.faces[*i].rule.unicode_range;
-            r.is_empty() || text.chars().any(|c| r.iter().any(|r| (r.0..=r.1).contains(&(c as u32))))
-        };
-        best.filter(covers).collect()
+        let mut out = Vec::new();
+        for family in query.families.iter().filter_map(|n| self.by_family.get(n)) {
+            let mut found = Vec::new();
+            for g in self.best(family, query.italic, query.weight) {
+                found.extend_from_slice(&g.any);
+                text.chars().for_each(|c| g.covering(c as u32, |i| found.push(i)));
+            }
+            found.sort_unstable();
+            found.dedup();
+            out.append(&mut found);
+        }
+        out
+    }
+
+    /// La posicion de la cara de `rule`, o de una igual.
+    fn position(&self, rule: &Rc<FontFaceRule>) -> Option<usize> {
+        self.by_rule.get(&Rc::as_ptr(rule)).copied().or_else(|| self.faces.iter().position(|f| *f.rule == **rule))
     }
 
     /// La regla de la cara `i` de [`WebFonts::matching`].
@@ -276,12 +319,29 @@ impl WebFonts {
         let mut lost = false;
         // Las caras que siguen, esten donde esten, conservan su estado y su descarga.
         let mut old: Vec<Option<Face>> = std::mem::take(&mut self.faces).into_iter().map(Some).collect();
-        for (rule, shown) in rules.into_iter().take(MAX_WEB_FONTS) {
-            let same = |f: &&mut Option<Face>| f.as_ref().is_some_and(|f| Rc::ptr_eq(&rule, &f.rule) || *rule == *f.rule);
-            let mut face = old.iter_mut().find(same).and_then(Option::take).unwrap_or_else(|| {
+        let at: HashMap<*const FontFaceRule, usize> = old.iter().enumerate().filter_map(|(i, f)| Some((Rc::as_ptr(&f.as_ref()?.rule), i))).collect();
+        // Las reglas leidas de nuevo son otras pero iguales: suelen seguir en su sitio y, si no,
+        // se buscan entre las de su familia, su primer rango y su peso.
+        let key = |r: &FontFaceRule| (r.family.to_string(), r.unicode_range.first().copied(), r.weight.0.to_bits());
+        let mut alike: Option<HashMap<_, Vec<usize>>> = None;
+        for (n, (rule, shown)) in rules.into_iter().take(MAX_WEB_FONTS).enumerate() {
+            let equal = |f: &Option<Face>| f.as_ref().is_some_and(|f| *rule == *f.rule);
+            let found =
+                at.get(&Rc::as_ptr(&rule)).copied().filter(|&i| old[i].is_some()).or_else(|| Some(n).filter(|&n| old.get(n).is_some_and(equal))).or_else(
+                    || {
+                        let alike = alike.get_or_insert_with(|| {
+                            let mut map: HashMap<_, Vec<usize>> = HashMap::new();
+                            old.iter().enumerate().filter_map(|(i, f)| Some((key(&f.as_ref()?.rule), i))).for_each(|(k, i)| map.entry(k).or_default().push(i));
+                            map
+                        });
+                        alike.get(&key(&rule))?.iter().copied().find(|&i| equal(&old[i]))
+                    },
+                );
+            let mut face = found.and_then(|i| old[i].take()).unwrap_or_else(|| {
                 self.next_id += 1;
                 let family = rule.family.trim().to_lowercase();
-                Face { id: self.next_id, family, rule, state: State::Idle, next: 0, buf: Vec::new(), hidden: !shown, asked: false, reported: false }
+                let (state, buf) = (State::Idle, Vec::new());
+                Face { id: self.next_id, family, rule, state, next: 0, buf, overflow: false, hidden: !shown, asked: false, reported: false }
             });
             if face.hidden == shown {
                 // Una cara ya cargada que empieza o deja de usarse cambia la base de fuentes.
@@ -293,6 +353,7 @@ impl WebFonts {
             self.faces.push(face);
         }
         for f in old.into_iter().flatten() {
+            self.buffered = self.buffered.saturating_sub(f.buf.len());
             if let State::Ready { data, .. } = f.state {
                 lost = true;
                 self.bytes = self.bytes.saturating_sub(data.map_or(0, |d| d.len()));
@@ -300,8 +361,10 @@ impl WebFonts {
         }
         self.by_family.clear();
         for (i, f) in self.faces.iter().enumerate().filter(|(_, f)| !f.hidden) {
-            self.by_family.entry(f.family.clone()).or_default().push(i);
+            self.by_family.entry(f.family.clone()).or_default().faces.push(i);
         }
+        self.by_rule = self.faces.iter().enumerate().map(|(i, f)| (Rc::as_ptr(&f.rule), i)).collect();
+        self.by_id = self.faces.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
         self.stale = true;
         self.progressed = true;
         lost
@@ -316,7 +379,7 @@ impl WebFonts {
             return (out, false);
         }
         let mut wanted: HashSet<usize> = HashSet::new();
-        let mut groups: HashMap<*const CssFont, Vec<Vec<usize>>> = HashMap::new();
+        let mut groups = HashMap::new();
         let mut next = doc.get(doc.root()).and_then(|n| n.first_child());
         while let Some(n) = next {
             let Some(node) = doc.get(n) else { break };
@@ -381,38 +444,35 @@ impl WebFonts {
 
     /// Anota las caras que hacen falta para pintar `text` con `font`. Solo mira las que aun no
     /// se han pedido: las demas ya no cambian nada.
-    fn want(&self, font: &Rc<CssFont>, text: &str, groups: &mut HashMap<*const CssFont, Vec<Vec<usize>>>, out: &mut HashSet<usize>) {
+    fn want<'a>(&'a self, font: &Rc<CssFont>, text: &str, groups: &mut HashMap<*const CssFont, Vec<&'a Group>>, out: &mut HashSet<usize>) {
         let lists = groups.entry(Rc::as_ptr(font)).or_insert_with(|| {
             let named = font.font_family.iter().filter_map(|f| match f {
                 FontFamily::Named(n) => self.by_family.get(&n.trim().to_lowercase()),
                 FontFamily::Generic(_) => None,
             });
             let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
-            named.map(|l| self.best(l, italic, font.font_weight.0)).collect()
+            named.flat_map(|l| self.best(l, italic, font.font_weight.0)).collect()
         });
         if lists.is_empty() || text.trim().is_empty() {
             return;
         }
-        for l in lists.iter() {
-            for &i in l {
-                if !matches!(self.faces[i].state, State::Idle) || out.contains(&i) {
-                    continue;
-                }
-                let r = &self.faces[i].rule.unicode_range;
-                let covers = r.is_empty() || text.chars().any(|c| !c.is_whitespace() && r.iter().any(|r| (r.0..=r.1).contains(&(c as u32))));
-                if covers {
-                    out.insert(i);
-                }
+        let mut add = |i: usize| {
+            if matches!(self.faces[i].state, State::Idle) {
+                out.insert(i);
             }
+        };
+        for g in lists.iter() {
+            g.any.iter().for_each(|&i| add(i));
+            // Un espacio entre palabras tambien se pinta con su cara, como en Chrome.
+            text.chars().for_each(|c| g.covering(if c.is_ascii_whitespace() { 0x20 } else { c as u32 }, &mut add));
         }
     }
 
-    /// Caras de una familia con el estilo y el peso mas cercanos a los pedidos.
-    fn best(&self, list: &[usize], italic: bool, weight: f32) -> Vec<usize> {
-        let score = |i: usize| {
-            let r = &self.faces[i].rule;
-            let slanted = !matches!(r.style, rsm_css::values::FontStyle::Normal);
-            let (a, b) = r.weight;
+    /// Los grupos de una familia con el estilo y el peso mas cercanos a los pedidos.
+    fn best<'a>(&'a self, family: &'a Family, italic: bool, weight: f32) -> Vec<&'a Group> {
+        let groups = family.groups.get_or_init(|| index::groups(family.faces.iter().map(|&i| (i, &*self.faces[i].rule))));
+        let score = |g: &Group| {
+            let (a, b) = g.weight;
             let d = if (a..=b).contains(&weight) {
                 0.0
             } else {
@@ -421,10 +481,10 @@ impl WebFonts {
                 let wrong = (weight >= 500.0) != (near > weight);
                 (near - weight).abs() + if wrong { 1000.0 } else { 0.0 }
             };
-            (u8::from(slanted != italic), d)
+            (u8::from(g.slanted != italic), d)
         };
-        let Some(top) = list.iter().map(|&i| score(i)).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))) else { return Vec::new() };
-        list.iter().copied().filter(|&i| score(i) == top).collect()
+        let Some(top) = groups.iter().map(score).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))) else { return Vec::new() };
+        groups.iter().filter(|g| score(g) == top).collect()
     }
 
     /// Prueba el siguiente origen de una cara. `None` si no hay nada que descargar.
@@ -432,8 +492,15 @@ impl WebFonts {
         self.progressed = true;
         (self.waker)();
         let base = self.base.clone();
+        let busy = |f: &&Face| matches!(f.state, State::Loading { .. } | State::Ready { .. });
+        let full = !matches!(self.faces[i].state, State::Loading { .. }) && self.faces.iter().filter(busy).count() >= MAX_LOADED_FONTS;
         let f = &mut self.faces[i];
+        self.buffered = self.buffered.saturating_sub(f.buf.len());
         f.buf = Vec::new();
+        f.overflow = false;
+        if full {
+            f.next = f.rule.sources.len();
+        }
         while let Some(s) = f.rule.sources.get(f.next) {
             f.next += 1;
             match s {
@@ -465,20 +532,23 @@ impl WebFonts {
     }
 
     pub fn receive(&mut self, id: usize, data: &[u8]) {
-        if let Some(f) = self.faces.iter_mut().find(|f| f.id == id)
-            && f.buf.len() + data.len() <= MAX_FONT_BYTES
-        {
-            f.buf.extend_from_slice(data);
+        let Some(f) = self.by_id.get(&id).map(|&i| &mut self.faces[i]) else { return };
+        if f.overflow || f.buf.len() + data.len() > MAX_FONT_BYTES || self.buffered + data.len() > FONT_BUDGET {
+            f.overflow = true;
+            return;
         }
+        self.buffered += data.len();
+        f.buf.extend_from_slice(data);
     }
 
     /// Fin de una descarga. Si fallo, devuelve la del siguiente origen.
     pub fn finish(&mut self, id: usize, ok: bool, now: Instant) -> Option<FontRequest> {
-        let i = self.faces.iter().position(|f| f.id == id)?;
+        let i = *self.by_id.get(&id)?;
         let f = &mut self.faces[i];
-        if !ok || f.buf.is_empty() || f.buf.len() >= MAX_FONT_BYTES {
+        if !ok || f.overflow || f.buf.is_empty() || f.buf.len() >= MAX_FONT_BYTES {
             return self.start(i, now);
         }
+        self.buffered = self.buffered.saturating_sub(f.buf.len());
         let (buf, tx, waker) = (std::mem::take(&mut f.buf), self.tx.clone(), self.waker.clone());
         pool::spawn(move || {
             if tx.send((id, Font::from_bytes(buf, 0).ok())).is_ok() {
@@ -493,7 +563,7 @@ impl WebFonts {
     pub fn poll(&mut self, now: Instant) -> (Vec<FontRequest>, bool, bool) {
         let (mut retry, mut changed, mut dropped) = (Vec::new(), false, false);
         while let Ok((id, font)) = self.rx.try_recv() {
-            let Some(i) = self.faces.iter().position(|f| f.id == id) else { continue };
+            let Some(&i) = self.by_id.get(&id) else { continue };
             let fits = font.as_ref().is_some_and(|f| self.bytes + f.data_bytes() <= FONT_BUDGET);
             let Some(font) = font.filter(|_| fits) else {
                 retry.extend(self.start(i, now));
@@ -570,7 +640,7 @@ impl WebFonts {
                 return false;
             };
             let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
-            for i in self.best(list, italic, font.font_weight.0) {
+            for &i in self.best(list, italic, font.font_weight.0).into_iter().flat_map(|g| &g.faces) {
                 match &self.faces[i].state {
                     State::Ready { .. } => return false,
                     State::Loading { since } if now < *since + block(self.faces[i].rule.display) => return true,
@@ -702,5 +772,19 @@ mod tests {
         assert!(fonts.take_stale());
         fonts.set_rules(rules);
         assert!(!fonts.take_stale());
+    }
+
+    /// Las caras que pasan del tope de cargadas fallan sin pedirse.
+    #[test]
+    fn faces_past_the_loaded_limit_are_not_fetched() {
+        let css: String = (0..MAX_LOADED_FONTS + 10).map(|i| format!("@font-face{{font-family:f{i};src:url(a.woff2)}}")).collect();
+        let sheet = rsm_css::StyleSheet::parse(&css, ParseOptions::default());
+        let rules: Vec<_> = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some(f.clone()) } else { None }).collect();
+        let none = rsm_text::db::DirSource::new(std::path::Path::new("no-fonts"));
+        let mut fonts = WebFonts::new(Arc::new(FontDb::new(Vec::new(), Arc::new(none), 1 << 16)), Arc::new(|| {}));
+        fonts.set_rules(rules.iter().map(|r| (r.clone(), true)).collect());
+        let asked = rules.iter().filter(|r| fonts.force(r, Instant::now()).0.is_some()).count();
+        assert_eq!(asked, MAX_LOADED_FONTS);
+        assert_eq!(fonts.status(&rules[MAX_LOADED_FONTS]), "error");
     }
 }

@@ -1573,3 +1573,47 @@ fn canvas_text_uses_the_fonts_of_its_document() {
     }
     assert_eq!(t.js("String(window.w === fallback)"), "true");
 }
+
+/// Una familia repartida por `unicode-range` en cientos de caras pide las que cubren el texto, y
+/// solo esas, tambien las declaradas mucho despues de la primera.
+#[test]
+fn of_hundreds_of_faces_only_those_the_text_needs_are_fetched() {
+    let mut t = Test::scripted();
+    let css: String = (0..600).map(|i| format!("@font-face{{font-family:Partes;src:url(p{i}.woff2);unicode-range:U+{:X}}}", 0x4E00 + i)).collect();
+    let text: String = [5, 300, 599].iter().filter_map(|i| char::from_u32(0x4E00 + i)).collect();
+    let two = "@font-face{font-family:Dos;src:url(espacio.woff2);unicode-range:U+20}@font-face{font-family:Dos;src:url(a.woff2);unicode-range:U+61}";
+    t.load(&format!("<!DOCTYPE html><style>{css}{two}</style><p style='font-family:Partes'>{text}</p>\n<p style='font-family:Dos'>a\na</p>"));
+    let mut urls = t.urls();
+    urls.sort();
+    let want = ["a", "espacio", "p300", "p5", "p599"].map(|n| format!("https://example.test/dir/{n}.woff2"));
+    assert_eq!(urls, want);
+}
+
+/// Como Chrome, un lienzo y `FontFace.load()` cuentan con las hojas que acaban de cambiar, sin
+/// esperar al layout: una cara declarada en el mismo turno ya se pide, y anadir una hoja
+/// cualquiera no pierde las cargadas.
+#[test]
+fn fonts_asked_by_scripts_see_the_sheets_just_changed() {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(mono) = std::fs::read(dir.join("consola.ttf")) else {
+        omitida("sin Consolas en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/m.ttf", "font/ttf", mono);
+    t.load("<!DOCTYPE html><style>@font-face{font-family:Hoja;src:url(m.ttf)}</style><body>");
+    t.js("const ctx = document.createElement('canvas').getContext('2d');\
+         window.cv = font => { ctx.font = font; return ctx.measureText('iiiiiiiiii').width.toFixed(1); };\
+         window.add = css => { const s = document.createElement('style'); s.textContent = css; document.head.append(s); };\
+         cv('20px Hoja')");
+    t.settle().tick(100);
+    assert_eq!(t.js("cv('20px Hoja')"), "110.0");
+    let changed = "document.styleSheets[0].insertRule('p { color: red }', 1); new FontFace('Otra', 'url(m.ttf)').load(); cv('20px Hoja')";
+    assert_eq!(t.js(changed), "110.0");
+    t.settle().tick(100);
+    let before = t.urls().len();
+    t.js("add('@font-face{font-family:Nueva;src:url(n.ttf);font-display:swap}'); cv('20px Nueva'); ''");
+    assert_eq!(t.urls()[before..], ["https://example.test/dir/n.ttf"]);
+    // Las dos pedidas al principio, una por cara: ninguna se volvio a pedir.
+    assert_eq!(before, 2);
+}

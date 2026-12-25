@@ -1,7 +1,10 @@
 //! Limites de las fuentes web de una pagina.
 
-/// Fuentes web por documento.
-pub const MAX_WEB_FONTS: usize = 128;
+/// Caras `@font-face` que un documento puede declarar. Declararlas es barato (una familia grande,
+/// repartida por `unicode-range`, trae mas de cien por cada peso); las que pasan no cuentan.
+pub const MAX_WEB_FONTS: usize = 4096;
+/// Caras cargadas o cargandose a la vez, que son las que cuestan memoria: la que pasa falla.
+pub const MAX_LOADED_FONTS: usize = 512;
 /// Caras que pueden crear los scripts con `new FontFace(...)`.
 pub const MAX_SCRIPT_FONT_FACES: usize = 128;
 /// Bytes descargados de una fuente web.

@@ -214,6 +214,8 @@ pub struct StyleEngine {
     owners: FastMap<SheetId, NodeId>,
     implicit: ImplicitRoots,
     stylist: Option<Rc<Stylist>>,
+    /// Ver [`StyleEngine::rules_built`].
+    builds: u64,
     /// El indice anterior mientras falta rehacerlo por hojas cuyas reglas exigen nombres: sus
     /// dependencias siguen sirviendo para lo que cambie en el documento, porque al rehacerlo se
     /// marcan todos los elementos con esos nombres.
@@ -1019,6 +1021,7 @@ impl StyleEngine {
             implicit: ImplicitRoots::default(),
             next_sheet: 0,
             stylist: None,
+            builds: 0,
             stale: None,
             appended: None,
             grown: 0,
@@ -1165,6 +1168,7 @@ impl StyleEngine {
             let same = old_media.as_ref() == Some(&new.media_results);
             self.update_registry(&new);
             self.stylist = Some(Rc::new(new));
+            self.builds += 1;
             if same && !self.dirty.all {
                 return;
             }
@@ -1282,6 +1286,7 @@ impl StyleEngine {
                 }
                 None => self.build_stylist(quirks),
             }));
+            self.builds += 1;
             self.stale = None;
             self.stylist_quirks = quirks;
             self.loose.styles.clear();
@@ -2803,6 +2808,21 @@ impl StyleEngine {
     /// Reglas `@font-face` activas, en orden de aparicion. Disponible tras `restyle`.
     pub fn font_faces(&self) -> Vec<Rc<FontFaceRule>> {
         self.stylist.as_ref().map(|s| s.font_faces.clone()).unwrap_or_default()
+    }
+
+    /// Cambia cada vez que se rehace la tabla de reglas, y con ella [`StyleEngine::font_faces`].
+    pub fn rules_built(&self) -> u64 {
+        self.builds
+    }
+
+    /// Pone al dia la tabla de reglas si cambiaron las hojas, sin recalcular ningun estilo (lo
+    /// que hay que recalcular queda anotado). `true` si hizo algo.
+    pub fn update_rules(&mut self, doc: &Document) -> bool {
+        let due = self.stylist.is_none();
+        if due {
+            self.ensure_stylist(doc);
+        }
+        due
     }
 
     /// URL de las imagenes que usan los estilos calculados, sin repetir.

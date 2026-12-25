@@ -525,8 +525,10 @@ pub(crate) struct View {
     /// (pasada de estilos, version del documento, estilos).
     unrendered: (u64, u64, HashMap<NodeId, Rc<ComputedStyle>>),
     /// Clave opaca de cada cara que han visto los scripts (un contador, nunca una direccion).
-    face_keys: Vec<(std::rc::Weak<rsm_css::FontFaceRule>, u32)>,
-    next_face_key: u32,
+    face_keys: crate::fonts::FaceKeys,
+    /// Las reglas que tienen las fuentes web: (tabla de estilos, cambios de las de los scripts).
+    synced_faces: (u64, u64),
+    script_faces_changes: u64,
     /// La pasada en curso la pidio un script: ver [`View::flush_for_script`].
     script_flush: bool,
     /// Cuenta los cambios de estilo, para las caches de pintura.
@@ -691,8 +693,9 @@ impl View {
             script_faces: Vec::new(),
             pending_styles: Vec::new(),
             unrendered: (0, 0, HashMap::new()),
-            face_keys: Vec::new(),
-            next_face_key: 0,
+            face_keys: Default::default(),
+            synced_faces: (0, 0),
+            script_faces_changes: 0,
             script_flush: false,
             style_gen: 0,
             scrolls: 0,
@@ -797,9 +800,23 @@ impl View {
         }
     }
 
+    /// Lee las hojas que cambiaron y aun esperaban a la siguiente pasada de estilos, como Chrome
+    /// al poner la fuente de un lienzo o al pedir una fuente. Sin cambios no cuesta nada.
+    fn update_font_sheets(&mut self, doc: &Document) {
+        self.install_pending_styles(doc);
+        if self.styles.update_rules(doc) {
+            self.check_fonts = true;
+        }
+    }
+
     /// Pasa a las fuentes web las caras de las hojas y las de los scripts. `true` si cambio alguna
     /// que ya se usaba.
-    fn sync_font_rules(&mut self) -> bool {
+    fn sync_font_rules(&mut self, doc: &Document) -> bool {
+        self.update_font_sheets(doc);
+        let now = (self.styles.rules_built(), self.script_faces_changes);
+        if std::mem::replace(&mut self.synced_faces, now) == now {
+            return false;
+        }
         let sheets = self.styles.font_faces().into_iter().map(|r| (r, true));
         self.fonts.set_rules(sheets.chain(self.script_faces.iter().cloned()).collect())
     }
@@ -824,24 +841,17 @@ impl View {
             return None;
         }
         self.script_faces.push((rule.clone(), false));
+        self.script_faces_changes += 1;
         Some(self.face_key(rule) as usize)
     }
 
     /// Clave que ven los scripts para una cara: la misma mientras la cara exista.
     pub(crate) fn face_key(&mut self, rule: &Rc<rsm_css::FontFaceRule>) -> u32 {
-        if let Some(k) = self.face_keys.iter().find(|f| f.0.upgrade().is_some_and(|r| Rc::ptr_eq(&r, rule))).map(|f| f.1) {
-            return k;
-        }
-        if self.face_keys.len() >= 256 {
-            self.face_keys.retain(|f| f.0.strong_count() > 0);
-        }
-        self.next_face_key += 1;
-        self.face_keys.push((Rc::downgrade(rule), self.next_face_key));
-        self.next_face_key
+        self.face_keys.key(rule)
     }
 
     fn face_rule(&self, key: usize) -> Option<Rc<rsm_css::FontFaceRule>> {
-        self.face_keys.iter().find(|f| f.1 as usize == key).and_then(|f| f.0.upgrade())
+        self.face_keys.rule(key)
     }
 
     /// Estado de una cara (`FontFace.status`).
@@ -855,6 +865,7 @@ impl View {
         let Some(rule) = self.face_rule(key) else { return false };
         let Some(f) = self.script_faces.iter_mut().find(|f| Rc::ptr_eq(&f.0, &rule) && f.1 != added) else { return false };
         f.1 = added;
+        self.script_faces_changes += 1;
         self.check_fonts = true;
         true
     }
@@ -870,7 +881,7 @@ impl View {
     fn matching_faces(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>> {
         let base = self.shared.base.borrow().as_str().to_string();
         let query = FontQuery::parse(font, &Self::parse_options(doc, &base))?;
-        if self.sync_font_rules() {
+        if self.sync_font_rules(doc) {
             self.rebuild_fonts(doc);
         }
         Some(self.fonts.matching(&query, text))
@@ -887,7 +898,8 @@ impl View {
             self.canvas_kit = Some(kit.clone());
         }
         // Una cara puesta o quitada de `document.fonts` rige ya, sin esperar al siguiente layout.
-        if self.check_fonts && self.sync_font_rules() {
+        self.update_font_sheets(doc);
+        if self.check_fonts && self.sync_font_rules(doc) {
             self.rebuild_fonts(doc);
         }
         if !self.fonts.has_idle() {
@@ -909,7 +921,7 @@ impl View {
     /// `FontFace.load()`: descarga la cara aunque ningun texto la use.
     pub fn load_font_face(&mut self, doc: &Document, key: usize, now: Instant) {
         let Some(rule) = self.face_rule(key) else { return };
-        if self.sync_font_rules() {
+        if self.sync_font_rules(doc) {
             self.rebuild_fonts(doc);
         }
         let (request, local) = self.fonts.force(&rule, now);
@@ -943,7 +955,7 @@ impl View {
         // Un origen propio de cada una: dos reglas iguales serian la misma cara.
         let css = format!("{css}src:url(rsm-binary:{})}}", self.script_faces.len());
         let key = self.create_font_face(doc, &css)?;
-        if self.sync_font_rules() {
+        if self.sync_font_rules(doc) {
             self.rebuild_fonts(doc);
         }
         let rule = self.face_rule(key)?;
@@ -1636,7 +1648,7 @@ impl View {
         if self.script_flush || !std::mem::take(&mut self.check_fonts) {
             return;
         }
-        if self.sync_font_rules() {
+        if self.sync_font_rules(doc) {
             // Se retiro una fuente en uso.
             self.rebuild_fonts(doc);
             return self.flush(doc, now);
