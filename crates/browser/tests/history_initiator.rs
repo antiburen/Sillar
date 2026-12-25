@@ -12,7 +12,6 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 #[test]
@@ -43,12 +42,19 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 /// Lo que se pidio de `/v`: la consulta, `Sec-Fetch-Site`, las cookies `SameSite` que llegaron
 /// (`s`: `Strict`; `l`: `Lax`) y el anfitrion del `Referer`.
 static SEEN: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-/// La siguiente peticion de `/v` recibe algo que no es HTTP.
-static BREAK: AtomicBool = AtomicBool::new(false);
+/// Los servidores cuya siguiente peticion de `/v` recibe algo que no es HTTP. Por puerto: las
+/// pruebas corren a la vez y lo que rompe una no es para otra.
+static BREAK: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
 /// Abre `/v` en una ventana emergente al hacer clic.
 const OPENER: &str =
     "<!doctype html><title>otro</title><body style='height:2000px' onclick=\"window.open('http://127.0.0.1:' + location.port + '/v' + location.search)\">";
+
+/// Si tocaba romper la respuesta de este servidor; solo una vez.
+fn broke(port: u16) -> bool {
+    let mut broken = BREAK.lock().unwrap();
+    broken.iter().position(|p| *p == port).map(|i| broken.remove(i)).is_some()
+}
 
 fn serve(mut s: TcpStream) {
     let mut buf = Vec::new();
@@ -75,7 +81,7 @@ fn serve(mut s: TcpStream) {
                 "<!doctype html><title>puesto</title>".to_string()
             }
             "/v" => {
-                if BREAK.swap(false, Ordering::SeqCst) {
+                if broke(port) {
                     let _ = s.write_all(b"esto no es HTTP\r\n\r\n");
                     return;
                 }
@@ -92,7 +98,7 @@ fn serve(mut s: TcpStream) {
             "/fin" => "<!doctype html><title>fin</title><body style='height:2000px'>fin".to_string(),
             "/otro" => OPENER.to_string(),
             "/romper" => {
-                BREAK.store(true, Ordering::SeqCst);
+                BREAK.lock().unwrap().push(port);
                 "ok".to_string()
             }
             // Su puerto vuelve a ser de este equipo (ver `rsm_net::test_local_port`).
