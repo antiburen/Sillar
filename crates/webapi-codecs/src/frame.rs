@@ -4,7 +4,7 @@
 use crate::color::{ColorSpace, order_channels, srgb_to_p3, to_rgba, yuv_into};
 use crate::layout::{Format, Kind, Layout, PlaneLayout, Rect, compute, copy_planes};
 use crate::memory::{Account, Charge, MAX_BUFFER};
-use crate::{MAX_SAFE, detach, dictionary, enforce, missing, transfer_list};
+use crate::{MAX_SAFE, detach, dictionary, enforce, missing, needs_argument, transfer_list};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::Bitmap;
 use rsm_webapi_core::bind::*;
@@ -563,7 +563,7 @@ fn open(f: &Frame, v: u32) -> HostResult {
 }
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
-    Cls::new(cx, "VideoFrame")
+    needs_argument(Cls::new(cx, "VideoFrame"))
         .ctor(construct)
         .getter("format", |cx, rt, call| {
             let f = this(cx, rt, call)?;

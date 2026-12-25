@@ -1,7 +1,7 @@
 //! `AudioData`: un bloque de audio sin comprimir, y la conversion entre sus formatos.
 
 use crate::memory::{Account, Charge, MAX_BUFFER};
-use crate::{MAX_SAFE, detach, dictionary, enforce, missing, transfer_list};
+use crate::{MAX_SAFE, detach, dictionary, enforce, missing, needs_argument, transfer_list};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
@@ -269,7 +269,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
     fn open(a: &Audio, v: f64) -> HostResult {
         num(if a.samples.is_some() { v } else { 0.0 })
     }
-    Cls::new(cx, "AudioData")
+    needs_argument(Cls::new(cx, "AudioData"))
         .ctor(construct)
         .getter("format", |cx, rt, call| {
             let a = this(cx, rt, call)?;

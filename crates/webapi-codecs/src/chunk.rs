@@ -2,7 +2,7 @@
 //! interfaces son iguales salvo el nombre.
 
 use crate::memory::{Account, Charge, MAX_BUFFER};
-use crate::{MAX_SAFE, detach, dictionary, enforce, missing, transfer_list};
+use crate::{MAX_SAFE, detach, dictionary, enforce, missing, needs_argument, transfer_list};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
@@ -103,7 +103,7 @@ fn copy_to(cx: &Cx, rt: &mut Runtime, call: &CallInfo, video: bool) -> HostResul
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
     for video in [false, true] {
-        Cls::new(cx, Chunk::interface(video))
+        needs_argument(Cls::new(cx, Chunk::interface(video)))
             .ctor(move |cx, rt, call| construct(cx, rt, call, video))
             .getter("type", move |cx, rt, call| {
                 let key = this(cx, rt, call, video)?.key;

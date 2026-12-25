@@ -15,7 +15,7 @@ use crate::audio::{Audio, Samples};
 use crate::audio_codec::{Block, Config, Engine, Fail};
 use crate::chunk::{Bytes, Chunk};
 use crate::memory::{Account, Charge};
-use crate::{dictionary, is_buffer, missing};
+use crate::{dictionary, is_buffer, missing, needs_argument};
 use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::Job;
 use rsm_webapi_core::bind::*;
@@ -772,8 +772,7 @@ fn is_config_supported(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 }
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
-    let mut class = Cls::new(cx, NAME).parent(reg.get("EventTarget"));
-    class.b = class.b.constructor_length(1);
+    let class = needs_argument(Cls::new(cx, NAME).parent(reg.get("EventTarget")));
     rsm_webapi_core::events::handler_props(class, &["dequeue"])
         .ctor(construct)
         .static_method("isConfigSupported", 1, is_config_supported)

@@ -38,6 +38,15 @@ fn log(w: &mut Window) -> String {
 }
 
 #[test]
+fn constructors_that_need_an_argument_say_so_in_their_length() {
+    let mut w = page();
+    check(
+        &mut w,
+        "eq([VideoFrame, AudioData, EncodedVideoChunk, EncodedAudioChunk, ImageDecoder, AudioDecoder, VideoColorSpace].map(c => c.length).join(), '1,1,1,1,1,1,0');",
+    );
+}
+
+#[test]
 fn video_frame_from_a_buffer() {
     let mut w = page();
     check(

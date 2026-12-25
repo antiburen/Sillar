@@ -13,7 +13,7 @@ use crate::color::ColorSpace;
 use crate::frame::{Data, Frame, MAX_SIDE, Pixels};
 use crate::layout::{Format as PixelFormat, Rect};
 use crate::memory::{Account, Charge, MAX_BUFFER};
-use crate::{detach, dictionary, enforce, is_buffer, made, missing, transfer_list};
+use crate::{detach, dictionary, enforce, is_buffer, made, missing, needs_argument, transfer_list};
 use rsm_image::{Animation, Format, Limits, Resume, Timeline};
 use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
@@ -781,7 +781,7 @@ fn list_of(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Shared> {
 }
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
-    Cls::new(cx, "ImageDecoder")
+    needs_argument(Cls::new(cx, "ImageDecoder"))
         .ctor(construct)
         .static_method("isTypeSupported", 1, |cx, rt, call| {
             need(cx, rt, call, 1, "isTypeSupported' on 'ImageDecoder")?;

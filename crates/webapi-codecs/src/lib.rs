@@ -74,6 +74,12 @@ struct Jobs {
     stalled: Vec<Rooted>,
 }
 
+/// Como en Chrome, un constructor que pide un argumento lo dice en su `length`.
+fn needs_argument(mut class: Cls) -> Cls {
+    class.b = class.b.constructor_length(1);
+    class
+}
+
 fn with_jobs<R>(cx: &Cx, rt: &mut Runtime, f: impl FnOnce(&mut Jobs) -> R) -> Res<Option<R>> {
     let mut holder = cx.misc(rt, "codecJobs");
     if holder.is_undefined() {
