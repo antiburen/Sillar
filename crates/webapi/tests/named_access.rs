@@ -21,8 +21,8 @@ fn document_names_forms_images_objects_embeds_and_frames() {
         eq(document.hasOwnProperty('f'), true);
         const d = Object.getOwnPropertyDescriptor(document, 'f');
         eq([d.value === document.f, d.writable, d.enumerable, d.configurable].join(), 'true,true,true,true');
-        // Como en Chrome, de un elemento va antes su `id` que su `name`.
-        eq(Object.keys(document).join(), 'f,iid,i,em,ob,fr');
+        // Como en Chrome, `location` es suya, y de un elemento va antes su `id` que su `name`.
+        eq(Object.keys(document).join(), 'location,f,iid,i,em,ob,fr');
         // Varios: una coleccion viva, la misma en cada acceso.
         set('<form name=d id=d1></form><img name=d id=d2><div id=d></div>');
         const c = document.d;
