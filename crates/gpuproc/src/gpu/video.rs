@@ -10,8 +10,8 @@
 
 use rsm_media::{hevc, vp9};
 use rsm_protocol::gpu::{FromGpu, MAX_VIDEO_IN_FLIGHT, ToGpu, VIDEO_AHEAD, VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
-use rsm_sys::gpu::{Device, HwCodec, HwDecoder, VideoTexture, hw_buffer, yuv_matrix};
 use rsm_sys::media::{ColorMatrix, Packet, VideoDecoder, VideoFrame};
+use rsm_sys_gpu::{Device, HwCodec, HwDecoder, VideoDecoderGpu, VideoFrameGpu, VideoTexture, hw_buffer, yuv_matrix};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 
@@ -750,7 +750,7 @@ mod tests {
     #[test]
     fn packets_and_drains_rebudget_their_stream() {
         const G: u64 = 1 << 30;
-        let Ok(dev) = Device::create(rsm_sys::gpu::Driver::Warp, false) else {
+        let Ok(dev) = Device::create(rsm_sys_gpu::Driver::Warp, false) else {
             omitida("sin WARP");
             return;
         };
@@ -791,7 +791,7 @@ mod tests {
     /// tiraba y, sin ninguno mostrado, el video quedaba en negro.
     #[test]
     fn frames_the_player_may_still_show_are_kept() {
-        let Ok(dev) = Device::create(rsm_sys::gpu::Driver::Warp, false) else {
+        let Ok(dev) = Device::create(rsm_sys_gpu::Driver::Warp, false) else {
             omitida("sin WARP");
             return;
         };

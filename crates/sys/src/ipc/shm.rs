@@ -160,13 +160,16 @@ impl SharedMemory {
         self.access
     }
 
-    /// Inicio de la vista para quien copia directamente de ella (la GPU sube texturas desde
-    /// aqui). Solo dentro de este crate y con el rango comprobado con [`Self::check_range`].
-    pub(crate) fn base_ptr(&self) -> *const u8 {
+    /// Inicio de la vista para quien copia directamente de ella: `rsm-sys-gpu` sube texturas desde aqui, y por eso es
+    /// `pub` y `#[doc(hidden)]`. El rango se comprueba antes con [`Self::check_range`]; leer por el puntero exige `unsafe`.
+    #[doc(hidden)]
+    pub fn base_ptr(&self) -> *const u8 {
         self.ptr.as_ptr()
     }
 
-    pub(crate) fn check_range(&self, offset: usize, n: usize) -> io::Result<()> {
+    /// Error si `n` bytes desde `offset` se salen de la vista.
+    #[doc(hidden)]
+    pub fn check_range(&self, offset: usize, n: usize) -> io::Result<()> {
         self.range(offset, n)
     }
 

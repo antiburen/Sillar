@@ -37,6 +37,7 @@ Chromium is a reference for architecture and behavior, never a dependency.
    Randomness comes from the operating system through `rsm-sys`. Certificate validation is never disabled or made optional.
 3. **`unsafe` only in a few isolated crates, one per reason**, listed in `CRATES_UNSAFE` (`crates/xtask/src/confinamiento.rs`):
    - `rsm-sys`: operating system calls (FFI), and nothing else.
+   - `rsm-sys-gpu`: Direct3D 11, DXGI and DirectComposition. No network, files, processes or registry in its code.
    - `rsm-sys-ffi`: the raw FFI those calls are built on (Win32 types, `kernel32`, COM, loading system libraries). Only
      crates of this list depend on it, none re-exports it, and its types appear in their public signatures only under
      `#[doc(hidden)]`; `cargo x comprobar` checks all three.
@@ -48,7 +49,7 @@ Chromium is a reference for architecture and behavior, never a dependency.
    Every other crate inherits `unsafe_code = "forbid"` from the workspace lints, and `cargo x comprobar` rejects
    `unsafe` (and any `allow(unsafe_code)`) outside the list; every target root outside the list also carries
    `#![forbid(unsafe_code)]` (and each `lib.rs` `#![doc(test(attr(forbid(unsafe_code))))]`). FFI (`#[link]`, `extern`
-   blocks) only in `rsm-sys`, `rsm-sys-ffi` and `rsm-sys-capture`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
+   blocks) only in `rsm-sys`, `rsm-sys-ffi`, `rsm-sys-gpu` and `rsm-sys-capture`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
    undefined behavior with valid Rust arguments), a `// SAFETY:` comment on every block, its own tests, and a security
    review on every change. Adding a crate to the list, or a new reason to an existing one, is a coordinator decision.
    SIMD only through `rsm_arch::simd`: a witness token that exists after the CPU has been detected, `simd_fn!` to declare

@@ -12,6 +12,7 @@ license = "GPL-3.0-only"
 [workspace.dependencies]
 rsm-sys = { path = "crates/sys" }
 rsm-sys-ffi = { path = "crates/sys-ffi" }
+rsm-sys-gpu = { path = "crates/sys-gpu" }
 rsm-sys-capture = { path = "crates/sys-capture" }
 rsm-arch = { path = "crates/arch" }
 rsm-strings = { path = "crates/strings" }

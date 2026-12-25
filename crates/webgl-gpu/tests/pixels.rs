@@ -2,7 +2,7 @@
 //! comprueba lo dibujado.
 #![forbid(unsafe_code)]
 
-use rsm_sys::gpu::gl::{Device, Driver};
+use rsm_sys_gpu::gl::{Device, Driver};
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::{Attrs, Cmd, UKind};
 use rsm_webgl_gpu::{Budget, Executor};

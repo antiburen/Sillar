@@ -4,7 +4,7 @@ WebGL without a GPU: GLSL ES compiler (preprocessor, parsing, WebGL validation, 
 GL state with all its validation, the command format and the messages between the renderer and the GPU process.
 
 ## Allowed dependencies
-None (in tests, `rsm-sys` to compile the HLSL with `d3dcompiler_47`).
+None (in tests, `rsm-sys-gpu` to compile the HLSL with `d3dcompiler_47`).
 
 ## Public interface
 - `glsl`: `compile`, `link::link`, `hlsl::emit` and the typed representation (`ir`).

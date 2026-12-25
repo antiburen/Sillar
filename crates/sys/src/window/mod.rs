@@ -1693,8 +1693,9 @@ impl Window {
         self.st.hwnd()
     }
 
-    /// HWND para otros modulos de este crate (composicion por GPU).
-    pub(crate) fn raw_hwnd(&self) -> HWND {
+    /// HWND para la composicion por GPU (`rsm-sys-gpu`).
+    #[doc(hidden)]
+    pub fn raw_hwnd(&self) -> HWND {
         self.st.hwnd()
     }
 

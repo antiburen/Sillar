@@ -212,7 +212,7 @@ impl WebGlBackend for WarpGl {
         Some(GlPixels { width: r.width, height: r.height, format: gl_format(r.storage), data: r.data })
     }
     fn reset(&mut self) -> bool {
-        self.0 = rsm_webgl_gpu::Executor::new(rsm_sys::gpu::gl::Driver::Warp).ok();
+        self.0 = rsm_webgl_gpu::Executor::new(rsm_sys_gpu::gl::Driver::Warp).ok();
         self.0.is_some()
     }
 }
@@ -265,7 +265,7 @@ impl Host for TestHost {
             return None;
         }
         // Por mensajes, como con el proceso de GPU, con su servidor en el propio proceso.
-        let mut server = rsm_webgl_gpu::Server::new(rsm_sys::gpu::gl::Driver::Warp);
+        let mut server = rsm_webgl_gpu::Server::new(rsm_sys_gpu::gl::Driver::Warp);
         let s = self.0.clone();
         Some(Box::new(RemoteGl::new(Box::new(move |m| (!s.gl_dead.get()).then(|| server.handle(m))))))
     }

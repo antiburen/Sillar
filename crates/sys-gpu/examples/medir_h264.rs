@@ -9,6 +9,7 @@
 
 use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, Packet, StreamKind, VideoDecoder};
 use rsm_sys::process::current_cpu_time;
+use rsm_sys_gpu::VideoDecoderGpu;
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -53,7 +54,7 @@ fn main() -> io::Result<()> {
     } else {
         threads.to_string()
     };
-    let device = if gpu { Some(rsm_sys::gpu::Device::create(rsm_sys::gpu::Driver::Hardware, true)?) } else { None };
+    let device = if gpu { Some(rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true)?) } else { None };
     let (_, width, height, header) = demux.video_config(info.index)?;
     println!("{}x{}, {} muestras, {:?}; hilos {used}, baja latencia {low}", info.width, info.height, packets.len(), info.codec);
 

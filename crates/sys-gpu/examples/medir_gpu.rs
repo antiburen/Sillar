@@ -6,10 +6,11 @@
 //! un H.264 de 1080p30 a 8 Mb/s con contenido en movimiento y ruido. Abre una ventana propia sin
 //! activarla durante unos segundos y la cierra al acabar.
 
-use rsm_sys::gpu::{Device, Driver, Presenter, Program};
 use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use rsm_sys::process::{cpu_cycles, current_process, cycles_per_second};
 use rsm_sys::window::{Event, EventLoop, Frame, Window, WindowAttributes};
+use rsm_sys_gpu::DemuxerGpu;
+use rsm_sys_gpu::{Device, Driver, Presenter, Program};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

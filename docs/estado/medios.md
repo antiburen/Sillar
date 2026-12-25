@@ -176,7 +176,7 @@ VP9 por DXVA:
   analiza y guarda el propio hardware, así que el lado de la CPU no decodifica entropía.
 - Con el controlador real (RTX 2060), contra los 296 vectores oficiales de libvpx con su MD5 por fotograma
   (`crates/browser/tests/vp9.rs`, con `RSM_VP9_VECTORES`): 227 exactos al bit, inter incluidos. Los que fallan:
-  64 de `vp90-2-02-size-*` (8 a 66 px), para los que el controlador no ofrece configuración y `rsm-sys` responde
+  64 de `vp90-2-02-size-*` (8 a 66 px), para los que el controlador no ofrece configuración y `rsm-sys-gpu` responde
   `Unsupported` (lo que deberá ir a la CPU); `vp90-2-13-largescaling` (19200 px, más que el límite de 16384); y cuatro
   `vp90-2-21-resize_inter_*` que bajan a la mitad (160x90) con el decodificador ya creado: el controlador rechaza esos
   fotogramas (`E_INVALIDARG`). El cambio de tamaño en fotogramas inter con referencias escaladas funciona por encima
@@ -247,7 +247,7 @@ VP9 en Media Source Extensions:
   `vp9_mse_plays_on_gpu_and_falls_back_to_software` (`crates/browser/tests/gpu.rs`, con `RSM_VP9_VECTORES`).
 - El VP9 de archivos WebM sigue por Media Foundation (perfil de extensiones), no por `rsm-codecs`.
 - Si el controlador ofrece configuraciones pero alguna no se puede leer (`GetVideoDecoderConfig` falla; se vio una vez
-  con VP9 4K en la RTX 2060), `rsm-sys` las vuelve a leer hasta tres veces antes de responder `Unsupported`. Sin
+  con VP9 4K en la RTX 2060), `rsm-sys-gpu` las vuelve a leer hasta tres veces antes de responder `Unsupported`. Sin
   configuraciones (tamaños por debajo del mínimo) no se reintenta: crear el decodificador con superficies mayores
   (64, 128 o 256 px) sí da configuración, pero el controlador rechaza después esos fotogramas (`E_INVALIDARG` en los 64
   vectores `vp90-2-02-size-*`), así que siguen yendo a software.

@@ -14,5 +14,8 @@ rsm-codecs.workspace = true
 rsm-opus.workspace = true
 rsm-protocol.workspace = true
 
+[dev-dependencies]
+rsm-sys-gpu.workspace = true
+
 [lints]
 workspace = true

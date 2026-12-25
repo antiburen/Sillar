@@ -8,8 +8,8 @@
 #![forbid(unsafe_code)]
 
 use rsm_media::hevc;
-use rsm_sys::gpu::{Compositor, Device, Driver, HwCodec, HwDecoder, Quad, Source, hw_buffer, yuv_matrix};
 use rsm_sys::media::{ByteSource, Codec, Container, Demuxed, Demuxer, StreamKind, TICKS_PER_SECOND};
+use rsm_sys_gpu::{Compositor, Device, Driver, HwCodec, HwDecoder, Quad, Source, hw_buffer, yuv_matrix};
 use std::sync::Arc;
 use std::time::Duration;
 

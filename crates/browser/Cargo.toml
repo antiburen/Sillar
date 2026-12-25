@@ -40,6 +40,7 @@ rsm-idb.workspace = true
 rsm-webapi.workspace = true
 rsm-webgl.workspace = true
 rsmium = { path = ".", features = ["pruebas"] }
+rsm-sys-gpu.workspace = true
 
 [lints]
 workspace = true

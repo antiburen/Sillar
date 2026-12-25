@@ -3,7 +3,7 @@
 //! `blitFramebuffer` con multimuestreo.
 #![forbid(unsafe_code)]
 
-use rsm_sys::gpu::gl::Driver;
+use rsm_sys_gpu::gl::Driver;
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::consts2::*;
 use rsm_webgl::gl::{Attrs, Cmd, Cmd2};

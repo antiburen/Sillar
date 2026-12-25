@@ -288,6 +288,7 @@ dependencies = [
  "rsm-host-base",
  "rsm-protocol",
  "rsm-sys",
+ "rsm-sys-gpu",
  "rsm-webgl",
 ]
 
@@ -298,6 +299,7 @@ dependencies = [
  "rsm-media",
  "rsm-protocol",
  "rsm-sys",
+ "rsm-sys-gpu",
  "rsm-webgl",
  "rsm-webgl-gpu",
 ]
@@ -453,6 +455,7 @@ dependencies = [
  "rsm-opus",
  "rsm-protocol",
  "rsm-sys",
+ "rsm-sys-gpu",
 ]
 
 [[package]]
@@ -636,6 +639,14 @@ name = "rsm-sys-ffi"
 version = "0.1.0"
 
 [[package]]
+name = "rsm-sys-gpu"
+version = "0.1.0"
+dependencies = [
+ "rsm-sys",
+ "rsm-sys-ffi",
+]
+
+[[package]]
 name = "rsm-temporal"
 version = "0.1.0"
 
@@ -701,6 +712,7 @@ dependencies = [
  "rsm-js",
  "rsm-strings",
  "rsm-sys",
+ "rsm-sys-gpu",
  "rsm-url",
  "rsm-webapi-audio",
  "rsm-webapi-cache",
@@ -1152,6 +1164,7 @@ name = "rsm-webgl"
 version = "0.1.0"
 dependencies = [
  "rsm-sys",
+ "rsm-sys-gpu",
 ]
 
 [[package]]
@@ -1159,6 +1172,7 @@ name = "rsm-webgl-gpu"
 version = "0.1.0"
 dependencies = [
  "rsm-sys",
+ "rsm-sys-gpu",
  "rsm-webgl",
 ]
 
@@ -1190,6 +1204,7 @@ dependencies = [
  "rsm-renderer",
  "rsm-strings",
  "rsm-sys",
+ "rsm-sys-gpu",
  "rsm-text",
  "rsm-url",
  "rsm-webapi",

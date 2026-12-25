@@ -2,12 +2,12 @@
 //! (formato de [`rsm_webgl::gl::remote`]) y devuelve el contenido de `FromGpu::GlReply`.
 
 use crate::Executor;
-use rsm_sys::gpu::gl::Driver;
+use rsm_sys_gpu::gl::Driver;
 use rsm_webgl::gl::formats::Storage;
 use rsm_webgl::gl::remote::{Assembler, PixelFormat, Reply, Request};
 
 /// Dibuja un fotograma de video: (flujo, fotograma, destino, ancho, alto, voltear) -> hecho.
-pub type VideoDraw<'a> = dyn FnMut(u32, u32, &rsm_sys::gpu::gl::Rtv, u32, u32, bool) -> bool + 'a;
+pub type VideoDraw<'a> = dyn FnMut(u32, u32, &rsm_sys_gpu::gl::Rtv, u32, u32, bool) -> bool + 'a;
 
 pub struct Server {
     make: Box<dyn FnMut() -> Option<Executor>>,
@@ -38,14 +38,14 @@ impl Server {
     /// Contexto sobre el dispositivo de la composicion (mismo dispositivo y contexto inmediato,
     /// mismo hilo), con la memoria de video contada en `budget` (el del proceso). `Reset` crea el
     /// ejecutor de nuevo sobre el mismo dispositivo.
-    pub fn shared(dev: &rsm_sys::gpu::Device, budget: std::sync::Arc<crate::Budget>) -> Server {
-        let gl = rsm_sys::gpu::gl::Device::share(dev).ok();
+    pub fn shared(dev: &rsm_sys_gpu::Device, budget: std::sync::Arc<crate::Budget>) -> Server {
+        let gl = rsm_sys_gpu::gl::Device::share(dev).ok();
         Server::with_factory(Box::new(move || gl.as_ref().and_then(|g| Executor::with_budget(g.clone(), budget.clone()).ok())))
     }
 
     /// Contexto con dispositivo propio, con la memoria de video contada en `budget`.
     pub fn with_budget(driver: Driver, budget: std::sync::Arc<crate::Budget>) -> Server {
-        Server::with_factory(Box::new(move || rsm_sys::gpu::gl::Device::new(driver).and_then(|d| Executor::with_budget(d, budget.clone())).ok()))
+        Server::with_factory(Box::new(move || rsm_sys_gpu::gl::Device::new(driver).and_then(|d| Executor::with_budget(d, budget.clone())).ok()))
     }
 
     fn with_factory(mut make: Box<dyn FnMut() -> Option<Executor>>) -> Server {
@@ -56,16 +56,16 @@ impl Server {
     /// Imagen presentada que el proceso de GPU compone bajo la pagina (ver
     /// [`Request::Snapshot`]) y como lleva el alfa, segun los atributos del propio contexto (no
     /// los que diga nadie de fuera). Solo de un contexto vivo.
-    pub fn layer(&self) -> Option<(&rsm_sys::gpu::gl::Texture, rsm_sys::gpu::GlAlpha)> {
+    pub fn layer(&self) -> Option<(&rsm_sys_gpu::gl::Texture, rsm_sys_gpu::GlAlpha)> {
         let e = self.exec.as_ref()?;
         if e.is_lost() {
             return None;
         }
         let a = e.state().attrs;
         let alpha = match (a.alpha, a.premultiplied_alpha) {
-            (false, _) => rsm_sys::gpu::GlAlpha::Opaque,
-            (true, true) => rsm_sys::gpu::GlAlpha::Premultiplied,
-            (true, false) => rsm_sys::gpu::GlAlpha::Straight,
+            (false, _) => rsm_sys_gpu::GlAlpha::Opaque,
+            (true, true) => rsm_sys_gpu::GlAlpha::Premultiplied,
+            (true, false) => rsm_sys_gpu::GlAlpha::Straight,
         };
         Some((e.shown()?, alpha))
     }

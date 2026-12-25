@@ -195,7 +195,7 @@ header and list half of `csp.rs`; the redirect checks and workers, which use `rs
 - Split `rsm-sys`: the renderer links it for IPC, sandbox, windows and processes, and with that also TLS and
   networking. Today `rsm-engine` reaches `rsm-sys` through `rsm-webapi-core -> rsm-crypto`. Done so far: the raw FFI
   that `rsm-sys` shares with the other crates with `unsafe` (Win32 types and `kernel32`, COM, loading system libraries)
-  is `rsm-sys-ffi`.
+  is `rsm-sys-ffi`, and Direct3D 11 and DirectComposition are `rsm-sys-gpu`.
 - The leaf `rsm-clone` (structured clone format), so that the broker can validate messages and extract
   IndexedDB keys without linking the `rsm-webapi` core. Until then, `rsm-host` can use
   `rsm-webapi-core` (and the IndexedDB area) instead of the `rsm-webapi` facade for `validate_message`,

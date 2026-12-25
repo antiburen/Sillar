@@ -257,13 +257,14 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
   go in strips that fit in one message. The embedder provides a `WebGlBackend` (`Host::webgl_backend`); `RemoteGl`
   implements it on top of a function that sends a message and waits for its reply, and the GPU process creates one
   `rsm_webgl_gpu::Server` per context and hands it the contents of each `GlCommands` (details in `docs/GPU.md`, 5.4).
-- Direct3D is in a single place: `rsm_sys::gpu` (`gpu::gl` is what WebGL adds on top of the same device).
+- Direct3D is in a single place: `rsm-sys-gpu` (`rsm_sys_gpu::gl` is what WebGL adds on top of the same device).
 
 ## Crates (each one only depends on the earlier ones listed)
 | Crate | Depends on | Role |
 |---|---|---|
 | sys | - | operating system calls (one of the `unsafe` crates): Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
 | sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to Windows: Win32 types and `kernel32`, COM, system libraries |
+| sys-gpu | sys, sys-ffi | Direct3D 11, DXGI and DirectComposition: devices, textures, composition, presentation, DXVA, the GL layer of WebGL |
 | sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture and captureproc |
 | arch | - | CPU instructions (one of the `unsafe` crates, no operating system): prefetch hints (`prefetch_read`) and safe SIMD (`simd`) |
 | codec | - | inflate, gzip, zlib, brotli, zstd, checksums, base64 |
@@ -376,6 +377,7 @@ own and the rest of the code is safe Rust by construction:
 |---|---|---|
 | sys | operating system calls (FFI) | with sys-capture, the only crates that know the OS; a Linux port replaces their insides, not their API |
 | sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit |
+| sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `rsm-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
 | sys-ffi | the raw FFI of the two above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `rsm-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
@@ -397,8 +399,8 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   examples (fenced or indented blocks in `///`, `//!`, `#[doc]` and Markdown; `doc = <macro>!` only as `include_str!` of
   a `.md`) only in files that belong exactly to a listed package (not to a package
   nested inside it). File extensions are compared case-insensitively (`a.RS` is `a.rs` on NTFS). FFI (`#[link]`,
-  `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `rsm-sys`, `rsm-sys-ffi` and
-  `rsm-sys-capture`. Only the listed crates depend on `rsm-sys-ffi`, none re-exports it, and its types appear in their
+  `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `rsm-sys`, `rsm-sys-ffi`,
+  `rsm-sys-gpu` and `rsm-sys-capture`. Only the listed crates depend on `rsm-sys-ffi`, none re-exports it, and its types appear in their
   public signatures only under `#[doc(hidden)]`.
   Each listed crate also
   has its own banned constructs: `rsm-arch` is `#![no_std]` with no `extern crate` at all (it detects the CPU itself),
@@ -424,6 +426,12 @@ each one adds `unsafe_op_in_unsafe_fn` and clippy's `undocumented_unsafe_blocks`
 Each one exposes a small safe API, documents every block with `// SAFETY:`, has its own tests and gets a security
 review on every change. Unsafe code is never moved into a general-purpose crate "because it is convenient": a new
 reason is a new entry in the list, approved by the coordinator.
+
+`rsm-sys-gpu` draws into windows and uploads from shared memory that `rsm-sys` owns, so `Window::raw_hwnd`,
+`SharedMemory::base_ptr` and `check_range` are public and `#[doc(hidden)]`: reading through the pointer still takes
+`unsafe`, which only the listed crates can write. In the other direction, the Media Foundation decoders of `rsm-sys`
+receive the Direct3D device as a COM object (`video_decoder_dxva`, `h264_dxva`) and check with `QueryInterface` that
+it is one before using it.
 
 System fonts reach the renderers without a copy (RAM): only files of the Windows font folder on a fixed local disk,
 which the broker keeps open without sharing writes or deletes for as long as it lives, are borrowed by the renderer

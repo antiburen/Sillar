@@ -2,9 +2,9 @@
 //! `LoadLibrary*`), y donde hay un controlador de NVIDIA se comprueba en un proceso aislado como
 //! el de GPU que el sistema ya no rechaza ninguna carga al crear el dispositivo.
 
-use rsm_sys::gpu::{self, Device, Driver};
 use rsm_sys::ipc::{Channel, Limits};
 use rsm_sys::sandbox::{self, SandboxConfig};
+use rsm_sys_gpu::{self as gpu, Device, Driver};
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};

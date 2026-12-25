@@ -13,9 +13,9 @@ mod video;
 
 use rsm_protocol::Rect;
 use rsm_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_GPU_DAMAGE, MAX_GPU_MESSAGE, ToGpu, VideoLayer};
-use rsm_sys::gpu::{Compositor, Device, Driver, GlAlpha, Quad, Source, SurfaceProducer, Texture};
 use rsm_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
 use rsm_sys::sandbox;
+use rsm_sys_gpu::{Compositor, Device, Driver, GlAlpha, Quad, Source, SurfaceProducer, Texture, VideoDecoderGpu};
 use std::collections::HashMap;
 use std::os::windows::io::AsRawHandle;
 use std::time::Duration;
@@ -134,7 +134,7 @@ fn child_main(test: Option<String>) -> ! {
             // El controlador de NVIDIA pide, dos veces por dispositivo, su gancho de captura, que
             // no es de Microsoft: el sistema lo rechaza pero puede tardar minutos en hacerlo
             // (docs/GPU.md). Se contesta antes que no esta. Si no se puede, sigue como antes.
-            let _ = rsm_sys::gpu::refuse_library_load("nvwgf2umx.dll", "nvspcap64.dll");
+            let _ = rsm_sys_gpu::refuse_library_load("nvwgf2umx.dll", "nvspcap64.dll");
             Device::create(Driver::Hardware, true).map_err(|e| e.to_string())
         }
     };
@@ -150,15 +150,15 @@ fn child_main(test: Option<String>) -> ! {
     // Pruebas: `sin-dxva` hace como si la GPU no decodificara video (se decodifica en el proceso de medios).
     let sin_dxva = test == Some("sin-dxva");
     let dxva_h264 = !sin_dxva && rsm_sys::media::VideoDecoder::h264_gpu(1280, 720, &[], &device, true).is_ok();
-    let dxva_hevc = !sin_dxva && device.supports_hw_codec(rsm_sys::gpu::HwCodec::HevcMain);
+    let dxva_hevc = !sin_dxva && device.supports_hw_codec(rsm_sys_gpu::HwCodec::HevcMain);
     let vp9_max = |c| if sin_dxva { (0, 0) } else { device.hw_codec_max(c).unwrap_or((0, 0)) };
-    let (dxva_vp9, dxva_vp9_10) = (vp9_max(rsm_sys::gpu::HwCodec::Vp9Profile0), vp9_max(rsm_sys::gpu::HwCodec::Vp9Profile2));
+    let (dxva_vp9, dxva_vp9_10) = (vp9_max(rsm_sys_gpu::HwCodec::Vp9Profile0), vp9_max(rsm_sys_gpu::HwCodec::Vp9Profile2));
     let error = match (&adapter, &compositor) {
         (None, _) => "adaptador desconocido".to_string(),
         (_, Err(e)) => format!("compositor: {e}"),
         _ => String::new(),
     };
-    let a = adapter.unwrap_or(rsm_sys::gpu::AdapterInfo {
+    let a = adapter.unwrap_or(rsm_sys_gpu::AdapterInfo {
         description: String::new(),
         vendor_id: 0,
         device_id: 0,
@@ -489,7 +489,7 @@ impl Gpu {
         // dibujo.
         let device = &self.device;
         let canvas = |l: &GlLayer| -> Vec<Quad<'_>> {
-            let Some((tex, alpha)) = self.gl.get(&l.context).and_then(|s| s.layer()).filter(|(t, _)| rsm_sys::gpu::gl_layer_usable(device, t)) else {
+            let Some((tex, alpha)) = self.gl.get(&l.context).and_then(|s| s.layer()).filter(|(t, _)| rsm_sys_gpu::gl_layer_usable(device, t)) else {
                 return Vec::new();
             };
             let clip = Some([l.area.x, l.area.y, l.area.width, l.area.height]);

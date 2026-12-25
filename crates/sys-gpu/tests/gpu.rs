@@ -5,10 +5,11 @@
 //! corren siempre. `gpu_sandbox_matrix` lanza hijos aislados con cada relajacion del sandbox y
 //! anota que funciona en cada uno: es la medida en que se apoya `docs/GPU.md`.
 
-use rsm_sys::gpu::{self, Device, Driver, Program, ShaderStage};
 use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
 use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use rsm_sys::sandbox::{self, MediaProfile, Relax, SandboxConfig};
+use rsm_sys_gpu::{self as gpu, Device, Driver, Program, ShaderStage};
+use rsm_sys_gpu::{DemuxerGpu, VideoDecoderGpu, VideoFrameGpu};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::windows::io::{AsHandle, AsRawHandle};
 use std::path::PathBuf;

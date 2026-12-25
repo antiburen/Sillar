@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use rsm_media::vp9;
-use rsm_sys::gpu::{Device, Driver, HwCodec, HwDecoder, hw_buffer};
+use rsm_sys_gpu::{Device, Driver, HwCodec, HwDecoder, hw_buffer};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.

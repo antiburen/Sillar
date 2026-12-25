@@ -6,7 +6,7 @@ from its pixels in shared memory, decodes video with DXVA and runs WebGL on Dire
 docs/CRATE-SPLIT.md); `rsmium` re-exports it as `rsmium::gpu` and starts it from `main_entry`.
 
 ## Allowed dependencies
-`rsm-sys`, `rsm-media`, `rsm-protocol`, `rsm-webgl`, `rsm-webgl-gpu`. It must not reach, not even
+`rsm-sys`, `rsm-sys-gpu`, `rsm-media`, `rsm-protocol`, `rsm-webgl`, `rsm-webgl-gpu`. It must not reach, not even
 indirectly, the network, broker, profile, renderer, engine, web API or JavaScript (`prohibido rsm-gpuproc` in
 `pruebas/capas.txt`).
 

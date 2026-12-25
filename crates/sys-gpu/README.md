@@ -1,0 +1,28 @@
+# rsm-sys-gpu
+
+Direct3D 11, DXGI and DirectComposition behind a safe API, one of the few crates allowed to use `unsafe` (RULES,
+rule 3). It is separate from `rsm-sys` so that the renderer, the engine and the rest of what never touches the GPU do
+not link it, and so that the graphics code can be audited on its own. See `docs/GPU.md`.
+
+## Allowed dependencies
+`rsm-sys` (windows, shared memory, Media Foundation decoders) and `rsm-sys-ffi` (COM, `kernel32`, loading system
+libraries).
+
+## Public interface
+- `Device`, `Texture`, `SharedTexture`, `Program`, `compile`, `receive_shared_handle`.
+- `gl`: what WebGL needs on top of the same device.
+- `Compositor`, `Presenter`, `SurfaceProducer`, `SurfaceView`: composition and presentation.
+- `HwDecoder` (HEVC and VP9 by DXVA) and, for the Media Foundation decoders of `rsm-sys`, `DemuxerGpu`,
+  `VideoDecoderGpu` and `VideoFrameGpu`.
+- `refuse_library_load`: keeps overlay DLLs out of the GPU process.
+
+## Security invariants
+- Every `unsafe` block carries `// SAFETY:`.
+- No network, files, processes or registry in `src/` (`cargo x comprobar` checks it).
+- Shader sources, sizes and handles from other processes are checked before they reach Direct3D.
+
+## How to test
+`cargo test -p rsm-sys-gpu` (those that need a real GPU are skipped, saying so).
+
+## Key files
+`src/d3d.rs`, `src/gl.rs`, `src/compose.rs`, `src/present.rs`, `src/vdec.rs`, `src/video.rs`, `src/refuse.rs`.

@@ -18,10 +18,10 @@ Every isolated process starts in silent error mode (`sandbox::QUIET_ERROR_MODE`)
 (`nvspcap64.dll`) injects itself into processes that use Direct3D and the signature policy blocks it; without that mode,
 Windows showed a "Bad Image" dialog (0xC0000428) on the desktop and the process waited for it to be closed.
 
-Prototype: `rsm-sys::gpu` (Direct3D 11, DXGI and DirectComposition with our own FFI), `Demuxer::video_decoder_gpu` (DXVA),
+Prototype: `rsm-sys-gpu` (Direct3D 11, DXGI and DirectComposition with our own FFI), `Demuxer::video_decoder_gpu` (DXVA),
 `sandbox::Relax` with three new relaxations (`win32k`, `dynamic_code`, `non_microsoft_binaries`) and
-`process::cpu_cycles`. Tests: `cargo test -p rsm-sys --test gpu` (those that need a real GPU are skipped, saying so).
-Measurements: `cargo run --release -p rsm-sys --example medir_gpu -- [video.mp4]`.
+`process::cpu_cycles`. Tests: `cargo test -p rsm-sys-gpu --test gpu` (those that need a real GPU are skipped, saying so).
+Measurements: `cargo run --release -p rsm-sys-gpu --example medir_gpu -- [video.mp4]`.
 
 Measurement machine: Windows 11, NVIDIA GeForce RTX 2060 (driver 32.0.16.2147), Core i5-12600KF, 1920×1080 monitor at
 60 Hz. Only one vendor has been tested: AMD and Intel are still to be measured (section 3.4).
@@ -257,7 +257,7 @@ is a paid extension); the GPU process talks directly to `ID3D11VideoDecoder`:
   structures (`DXVA_PicParams_HEVC`, quantization matrices and short slices) written byte by byte. Everything bounded;
   tested with a synthetic stream with B pictures and with 3000 rounds of mutated input and 2000 of garbage, without
   panics.
-- `rsm-sys::gpu::HwDecoder`: creates the decoder (HEVC Main and Main 10 profiles, NV12 or P010; Main 10 not tested with
+- `rsm_sys_gpu::HwDecoder`: creates the decoder (HEVC Main and Main 10 profiles, NV12 or P010; Main 10 not tested with
   a real video: the GPU encoder used in the tests only produces 8 bits), its surfaces, and passes it those bytes;
   `Device::supports_hw_codec` says whether the adapter can do it.
 - The GPU process uses it with `VIDEO_CODEC_HEVC` through the same entry point as H.264
@@ -292,7 +292,7 @@ is a paid extension); the GPU process talks directly to `ID3D11VideoDecoder`:
 
 ## 3. Prototype tests
 
-`cargo test -p rsm-sys --test gpu`:
+`cargo test -p rsm-sys-gpu --test gpu`:
 
 | Test | What it checks |
 |---|---|
@@ -396,11 +396,11 @@ With the final code, on a machine loaded by other builds:
 Removing one restriction at a time (LPAC, restricted token, AppContainer, capabilities, job, dynamic code, each other
 mitigation), only removing the signature mitigation changes anything. The low integrity level was not removed on its own.
 
-**Fix.** Before creating the device, the GPU process calls `rsm_sys::gpu::refuse_library_load`: the `LoadLibrary*`
+**Fix.** Before creating the device, the GPU process calls `rsm_sys_gpu::refuse_library_load`: the `LoadLibrary*`
 entries of `nvwgf2umx.dll`'s import table are redirected, and for that exact full path only the answer is "module not
 found". The outcome is the same as before (the DLL never enters) and nothing of the isolation is relaxed. If the driver
 stops matching (another name, imports that are not there), nothing is changed and the behaviour is the old, slow one;
-`crates/sys/tests/refuse_load.rs` fails on a machine with an NVIDIA driver if a load is rejected during device creation.
+`crates/sys-gpu/tests/refuse_load.rs` fails on a machine with an NVIDIA driver if a load is rejected during device creation.
 
 **Not done on purpose.** Chrome applies that mitigation after the GPU process has started, so injected DLLs load. We do
 not: they would run inside the process that sees what every page draws, incognito included.

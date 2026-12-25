@@ -2,8 +2,8 @@
 //! mensajes hostiles.
 #![forbid(unsafe_code)]
 
-use rsm_sys::gpu::GlAlpha;
-use rsm_sys::gpu::gl::Driver;
+use rsm_sys_gpu::GlAlpha;
+use rsm_sys_gpu::gl::Driver;
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::remote::{MAX_MESSAGE, Reply, Request, command_messages};
 use rsm_webgl::gl::{Attrs, Cmd};

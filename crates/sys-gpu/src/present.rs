@@ -5,9 +5,11 @@
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use super::d3d::{DXGI_FORMAT_B8G8R8A8_UNORM, Device, IID_ID3D11TEXTURE2D, IID_IDXGIDEVICE, IID_IDXGIFACTORY2, Texture};
-use crate::media::com::{ComPtr, GUID, com_call, guid, hr_check};
-use crate::w32::{self, HANDLE, HRESULT, HWND, dll_api};
-use crate::window::Window;
+use rsm_sys::window::Window;
+use rsm_sys_ffi::com::{ComPtr, GUID, guid, hr_check};
+use rsm_sys_ffi::com_call;
+use rsm_sys_ffi::dll_api;
+use rsm_sys_ffi::w32::{HANDLE, HRESULT, HWND};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;
@@ -162,7 +164,7 @@ impl SurfaceProducer {
         let mut h: HANDLE = std::ptr::null_mut();
         // SAFETY: sin descriptor de seguridad (DACL por defecto del token); `h` recibe un handle nuevo.
         hr_check(unsafe { (api.DCompositionCreateSurfaceHandle)(COMPOSITIONOBJECT_ALL_ACCESS, std::ptr::null(), &mut h) })?;
-        let handle = w32::owned_or_null(h)?;
+        let handle = crate::owned_or_null(h)?;
         let media = factory(device)?.query(&IID_IDXGIFACTORYMEDIA)?;
         let mut s = std::ptr::null_mut();
         // SAFETY: IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle es la posicion 3;

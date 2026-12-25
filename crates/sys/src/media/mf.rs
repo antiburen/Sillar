@@ -33,6 +33,7 @@ const IID_IMFBYTESTREAMHANDLER: GUID = guid(0xBB420AA4, 0x765B, 0x4a1f, [0x91, 0
 const IID_IMFMEDIASOURCE: GUID = guid(0x279a808d, 0xaec7, 0x40c8, [0x9c, 0x6b, 0xa6, 0xb4, 0x92, 0xc7, 0x8a, 0x66]);
 /// MF_SA_D3D11_AWARE: la transformada acepta un dispositivo Direct3D 11.
 const MF_SA_D3D11_AWARE: GUID = guid(0x206b4fc8, 0xfcf9, 0x4c51, [0xaf, 0xe3, 0x97, 0x64, 0x36, 0x9e, 0x33, 0xa0]);
+const IID_ID3D11DEVICE: GUID = guid(0xdb6f6ddb, 0xac77, 0x4e88, [0x82, 0x53, 0x81, 0x9d, 0xf9, 0xbb, 0xf1, 0x40]);
 const IID_IMFDXGIBUFFER: GUID = guid(0xe7174cfa, 0x1c9e, 0x48b1, [0x88, 0x66, 0x62, 0x62, 0x26, 0xbf, 0xc2, 0x58]);
 const MFT_MESSAGE_SET_D3D_MANAGER: u32 = 2;
 const IID_IMFTRANSFORM: GUID = guid(0xbf94c121, 0x5b05, 0x4e6f, [0x80, 0x00, 0xba, 0x59, 0x89, 0x61, 0x41, 0x4d]);
@@ -567,9 +568,9 @@ impl Demuxer {
         Ok(d)
     }
 
-    /// Decodificador de video en la GPU de `device` (DXVA). Los fotogramas quedan en texturas
-    /// NV12 de ese dispositivo; `with_data` los copia a memoria (lento: solo para comprobar).
-    pub fn video_decoder_gpu(&self, index: u32, device: &crate::gpu::Device) -> io::Result<VideoDecoder> {
+    /// `rsm_sys_gpu::DemuxerGpu::video_decoder_gpu`, con el dispositivo de Direct3D 11 como objeto COM.
+    #[doc(hidden)]
+    pub fn video_decoder_dxva(&self, index: u32, device: &ComPtr) -> io::Result<VideoDecoder> {
         let info = self.streams.iter().find(|s| s.index == index && s.kind == StreamKind::Video).ok_or_else(|| invalid("flujo de video inexistente"))?;
         if info.width == 0
             || info.height == 0
@@ -842,37 +843,23 @@ impl VideoFrame {
         self.dxgi_buffer().is_some()
     }
 
-    /// Copia un fotograma que esta en la GPU a una textura propia del mismo dispositivo, sin
-    /// pasar por la CPU, y deja libre la superficie del decodificador al soltar el fotograma.
-    pub fn copy_to_gpu(&self, device: &crate::gpu::Device, dst: &crate::gpu::VideoTexture) -> io::Result<()> {
-        let buffer = self.dxgi_buffer().ok_or_else(|| invalid("el fotograma no esta en la GPU"))?;
-        let (mut t, mut sub) = (std::ptr::null_mut(), 0u32);
-        // SAFETY: IMFDXGIBuffer::GetResource (3) e IMFDXGIBuffer::GetSubresourceIndex (4).
-        let tex = unsafe {
-            let tex = ComPtr::from_out(com_call!(buffer.as_ptr(), 3, fn(*const GUID, *mut *mut c_void) -> HRESULT, &crate::gpu::IID_TEXTURE2D, &mut t), t)?;
-            hr_check(com_call!(buffer.as_ptr(), 4, fn(*mut u32) -> HRESULT, &mut sub))?;
-            tex
-        };
-        device.copy_nv12(dst, &tex, sub)
-    }
-
-    /// Copia a memoria un fotograma que esta en la GPU (NV12, `width` bytes por fila, con el
-    /// tamano de la textura). `device` es el del decodificador. Lento: para comprobar.
-    pub fn read_back_gpu(&self, device: &crate::gpu::Device) -> io::Result<(Vec<u8>, u32, u32)> {
+    /// La textura de un fotograma que esta en la GPU y el indice dentro de su matriz (para `rsm-sys-gpu`).
+    #[doc(hidden)]
+    pub fn gpu_texture(&self) -> io::Result<(ComPtr, u32)> {
         let buffer = self.dxgi_buffer().ok_or_else(|| invalid("el fotograma no esta en la GPU"))?;
         let (mut t, mut sub) = (std::ptr::null_mut(), 0u32);
         // SAFETY: IMFDXGIBuffer::GetResource (3) da una referencia a la textura e
         // IMFDXGIBuffer::GetSubresourceIndex (4) el indice dentro de su matriz.
         let tex = unsafe {
-            let tex = ComPtr::from_out(com_call!(buffer.as_ptr(), 3, fn(*const GUID, *mut *mut c_void) -> HRESULT, &crate::gpu::IID_TEXTURE2D, &mut t), t)?;
+            let tex = ComPtr::from_out(com_call!(buffer.as_ptr(), 3, fn(*const GUID, *mut *mut c_void) -> HRESULT, &com::IID_ID3D11TEXTURE2D, &mut t), t)?;
             hr_check(com_call!(buffer.as_ptr(), 4, fn(*mut u32) -> HRESULT, &mut sub))?;
             tex
         };
-        device.read_back_nv12(&tex, sub)
+        Ok((tex, sub))
     }
 
     /// Entrega los planos (segun `format`) sin copiarlos. No sirve para fotogramas en la GPU
-    /// (ver [`Self::read_back_gpu`]): bloquear su buffer se queda esperando al decodificador.
+    /// (ver `rsm_sys_gpu::VideoFrameGpu::read_back_gpu`): bloquear su buffer se queda esperando al decodificador.
     pub fn with_data<R>(&self, f: impl FnOnce(&[u8]) -> R) -> io::Result<R> {
         if self.on_gpu() {
             return Err(invalid("fotograma en la GPU"));
@@ -911,7 +898,7 @@ fn video_threads(width: u32, height: u32) -> u32 {
 }
 
 /// Decodificador de video: por software, o en la GPU si se creo con
-/// [`Demuxer::video_decoder_gpu`].
+/// `rsm_sys_gpu::DemuxerGpu::video_decoder_gpu`.
 pub struct VideoDecoder {
     mft: Transform,
     /// Gestor de dispositivos DXGI cuando decodifica en la GPU (se suelta despues del MFT).
@@ -952,7 +939,9 @@ fn video_format(t: &ComPtr, layout: PixelLayout) -> io::Result<VideoFormat> {
 }
 
 /// Gestor de dispositivos DXGI de Media Foundation sobre `device`.
-fn dxgi_manager(device: &crate::gpu::Device) -> io::Result<ComPtr> {
+fn dxgi_manager(device: &ComPtr) -> io::Result<ComPtr> {
+    // Puede llegar cualquier objeto COM: solo un dispositivo de Direct3D 11 llega a `ResetDevice`.
+    let device = device.query(&IID_ID3D11DEVICE)?;
     let api = com::MfplatDxgi::get()?;
     com::mf_startup()?;
     let (mut token, mut m) = (0u32, std::ptr::null_mut());
@@ -960,7 +949,7 @@ fn dxgi_manager(device: &crate::gpu::Device) -> io::Result<ComPtr> {
     let manager = unsafe { ComPtr::from_out((api.MFCreateDXGIDeviceManager)(&mut token, &mut m), m)? };
     // SAFETY: IMFDXGIDeviceManager::ResetDevice es la posicion 7; el dispositivo se creo con
     // soporte de video y proteccion multihilo.
-    hr_check(unsafe { com_call!(manager.as_ptr(), 7, fn(*mut c_void, u32) -> HRESULT, device.raw().as_ptr(), token) })?;
+    hr_check(unsafe { com_call!(manager.as_ptr(), 7, fn(*mut c_void, u32) -> HRESULT, device.as_ptr(), token) })?;
     Ok(manager)
 }
 
@@ -986,12 +975,13 @@ impl VideoDecoder {
         Self::h264_on(width, height, sequence_header, None, low_latency)
     }
 
-    /// Como [`Self::h264`], decodificando en la GPU de `device` (DXVA).
-    pub fn h264_gpu(width: u32, height: u32, sequence_header: &[u8], device: &crate::gpu::Device, low_latency: bool) -> io::Result<VideoDecoder> {
+    /// `rsm_sys_gpu::VideoDecoderGpu::h264_gpu`, con el dispositivo de Direct3D 11 como objeto COM.
+    #[doc(hidden)]
+    pub fn h264_dxva(width: u32, height: u32, sequence_header: &[u8], device: &ComPtr, low_latency: bool) -> io::Result<VideoDecoder> {
         Self::h264_on(width, height, sequence_header, Some(device), low_latency)
     }
 
-    fn h264_on(width: u32, height: u32, sequence_header: &[u8], device: Option<&crate::gpu::Device>, low_latency: bool) -> io::Result<VideoDecoder> {
+    fn h264_on(width: u32, height: u32, sequence_header: &[u8], device: Option<&ComPtr>, low_latency: bool) -> io::Result<VideoDecoder> {
         if width == 0 || height == 0 || width > MAX_VIDEO_SIDE || height > MAX_VIDEO_SIDE || u64::from(width) * u64::from(height) > MAX_VIDEO_PIXELS {
             return Err(invalid("tamano de video no admitido"));
         }
@@ -1315,5 +1305,17 @@ impl AudioDecoder {
             }
         }
         Err(invalid("el decodificador cambia de formato sin parar"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_com_object_that_is_not_a_d3d11_device_is_refused() {
+        let other = new_type(&MAJOR_VIDEO, &SUB_H264).unwrap();
+        assert!(dxgi_manager(&other).is_err());
+        assert!(VideoDecoder::h264_dxva(640, 360, &[], &other, true).is_err());
     }
 }

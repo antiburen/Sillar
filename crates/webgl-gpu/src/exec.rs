@@ -1,8 +1,8 @@
 //! El ejecutor: estado de GL propio, recursos de Direct3D por objeto y traduccion de cada
 //! orden.
 
-use rsm_sys::gpu::gl as d3d;
-use rsm_sys::gpu::gl::{
+use rsm_sys_gpu::gl as d3d;
+use rsm_sys_gpu::gl::{
     Address, BlendDesc, BlendFactor, BlendOp, BufferKind, Call, Compare, Cull, DepthDesc, Device, Driver, Format, RasterDesc, SamplerDesc, StencilFace,
     StencilOp, TextureDesc, Topology, VertexFormat,
 };

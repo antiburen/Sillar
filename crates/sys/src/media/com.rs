@@ -9,8 +9,8 @@ use std::io;
 use std::sync::OnceLock;
 
 pub(crate) use rsm_sys_ffi::com::{
-    ComPtr, Combase, E_ABORT, E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, GUID, GUID_NULL, IID_IUNKNOWN, PROPVARIANT, S_OK, VT_I8, VT_UI8,
-    create_from_dll, guid, hr_check, hr_error, init_thread,
+    ComPtr, Combase, E_ABORT, E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, GUID, GUID_NULL, IID_ID3D11TEXTURE2D, IID_IUNKNOWN, PROPVARIANT, S_OK,
+    VT_I8, VT_UI8, create_from_dll, guid, hr_check, hr_error, init_thread,
 };
 pub(crate) use rsm_sys_ffi::com_call;
 

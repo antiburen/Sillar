@@ -8,8 +8,9 @@
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use super::d3d::D3dCompiler;
-use crate::media::com::{ComPtr, com_call, hr_check};
-use crate::w32::HRESULT;
+use rsm_sys_ffi::com::{ComPtr, hr_check};
+use rsm_sys_ffi::com_call;
+use rsm_sys_ffi::w32::HRESULT;
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;

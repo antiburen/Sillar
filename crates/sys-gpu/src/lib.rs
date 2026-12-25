@@ -1,4 +1,4 @@
-//! GPU por Direct3D 11, DXGI y DirectComposition, con declaraciones FFI propias.
+//! GPU por Direct3D 11, DXGI y DirectComposition, con declaraciones FFI propias (uno de los crates con unsafe).
 //!
 //! Prototipo de la fase 1 de la aceleracion por GPU (ver `docs/GPU.md`): crear un dispositivo,
 //! compilar sombreadores con el compilador del sistema (`d3dcompiler_47.dll`), dibujar y leer
@@ -16,13 +16,14 @@ pub mod gl;
 mod present;
 mod refuse;
 mod vdec;
+mod video;
 
 pub use compose::{Compositor, GlAlpha, Quad, Source, VideoTexture, gl_layer_usable, yuv_matrix};
-pub(crate) use d3d::IID_ID3D11TEXTURE2D as IID_TEXTURE2D;
 pub use d3d::{AdapterInfo, BLIT_HLSL, Device, Driver, Program, ShaderStage, SharedTexture, Texture, compile, receive_shared_handle};
 pub use present::{Presenter, SurfaceProducer, SurfaceView, composition_device};
 pub use refuse::refuse_library_load;
 pub use vdec::{HwCodec, HwDecoder, buffer as hw_buffer};
+pub use video::{DemuxerGpu, VideoDecoderGpu, VideoFrameGpu};
 
 /// Lado maximo de una textura que se crea aqui (el de Direct3D 11 para nivel 11_0).
 pub const MAX_TEXTURE_SIDE: u32 = 16_384;
@@ -34,7 +35,19 @@ pub fn library_steps() -> Vec<(&'static str, String)> {
     let show = |r: std::io::Result<()>| r.map_or_else(|e| e.to_string(), |_| "ok".into());
     vec![
         ("d3d11.dll", show(d3d::D3d11::get().map(|_| ()))),
-        ("dxgi.dll", show(crate::w32::load_system_library("dxgi.dll").map(|_| ()))),
+        ("dxgi.dll", show(rsm_sys_ffi::w32::load_system_library("dxgi.dll").map(|_| ()))),
         ("d3dcompiler_47.dll", show(d3d::D3dCompiler::get().map(|_| ()))),
     ]
+}
+
+/// Toma posesion de un HANDLE que el sistema acaba de crear para este crate (NULL es un error). Privada: nadie mas
+/// puede pedir que un puntero cualquiera se tome por un handle propio.
+fn owned_or_null(h: rsm_sys_ffi::w32::HANDLE) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    if h.is_null() {
+        Err(std::io::Error::last_os_error())
+    } else {
+        // SAFETY: `h` es un handle valido recien devuelto por el sistema y nadie mas lo posee.
+        Ok(unsafe { OwnedHandle::from_raw_handle(h) })
+    }
 }

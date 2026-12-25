@@ -16,6 +16,9 @@ pub struct GUID {
     pub d4: [u8; 8],
 }
 
+/// `ID3D11Texture2D`: la piden el decodificador de Media Foundation y la GPU.
+pub const IID_ID3D11TEXTURE2D: GUID = guid(0x6f15aaf2, 0xd208, 0x4e89, [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]);
+
 pub const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> GUID {
     GUID { d1, d2, d3, d4 }
 }

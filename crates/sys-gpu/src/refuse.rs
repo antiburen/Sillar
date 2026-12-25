@@ -11,8 +11,9 @@
 //! vuelve a cargarse se desvia otra vez. Ante cualquier cosa inesperada se deja todo como esta
 //! (se pierde el atajo, no otra cosa) y se anota una vez.
 
-use crate::w32::{self, HANDLE, HMODULE, k32};
 use rsm_sys_ffi::SystemLibrary;
+use rsm_sys_ffi::k32;
+use rsm_sys_ffi::w32::{self, HANDLE, HMODULE};
 use std::ffi::c_void;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -52,7 +53,7 @@ pub fn refuse_library_load(importer: &str, library: &str) -> io::Result<()> {
     if !plain(importer) || !plain(library) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "nombre de biblioteca invalido"));
     }
-    let mut path = crate::system::system_directory()?.into_os_string().into_string().unwrap_or_default();
+    let mut path = rsm_sys::system::system_directory()?.into_os_string().into_string().unwrap_or_default();
     if path.is_empty() || !path.is_ascii() {
         return Err(io::Error::new(io::ErrorKind::Unsupported, "carpeta del sistema inesperada"));
     }

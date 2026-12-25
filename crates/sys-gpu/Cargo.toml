@@ -1,0 +1,19 @@
+[package]
+name = "rsm-sys-gpu"
+description = "Direct3D 11, DXGI y DirectComposition tras una API segura (uno de los crates con unsafe)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-sys.workspace = true
+rsm-sys-ffi.workspace = true
+
+# unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
+[lints.rust]
+unused_must_use = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

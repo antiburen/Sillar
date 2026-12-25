@@ -46,7 +46,7 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 }
 
 fn hardware() -> bool {
-    rsm_sys::gpu::Device::create(rsm_sys::gpu::Driver::Hardware, false).ok().and_then(|d| d.adapter().ok()).is_some_and(|a| !a.software)
+    rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, false).ok().and_then(|d| d.adapter().ok()).is_some_and(|a| !a.software)
 }
 
 /// Pagina que dibuja un triangulo rojo que cubre el lienzo, lee el centro y deja en el titulo

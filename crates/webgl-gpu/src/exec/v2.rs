@@ -3,7 +3,7 @@
 //! multimuestreo. Las ordenes ya estan validadas por el estado compartido.
 
 use super::{Executor, GpuTex, Lost, d3d_format, face, io, is_cube_face};
-use rsm_sys::gpu::gl::{Format, TextureDesc, VertexFormat};
+use rsm_sys_gpu::gl::{Format, TextureDesc, VertexFormat};
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::consts2::*;
 use rsm_webgl::gl::formats2;
@@ -142,7 +142,7 @@ impl Executor {
                 let Some(slot) = slot else { continue };
                 let key = (stage, slot);
                 if self.ubos.get(&key).is_none_or(|x| x.size() != size) {
-                    let buf = io(self.dev.buffer(size, rsm_sys::gpu::gl::BufferKind::Constant))?;
+                    let buf = io(self.dev.buffer(size, rsm_sys_gpu::gl::BufferKind::Constant))?;
                     self.ubos.insert(key, buf);
                 }
                 if let Some(buf) = self.ubos.get(&key) {

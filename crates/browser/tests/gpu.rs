@@ -52,7 +52,7 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 }
 
 fn hardware() -> Option<(u32, String)> {
-    let d = rsm_sys::gpu::Device::create(rsm_sys::gpu::Driver::Hardware, false).ok()?;
+    let d = rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, false).ok()?;
     let a = d.adapter().ok().filter(|a| !a.software)?;
     Some((a.vendor_id, a.description))
 }
@@ -1093,7 +1093,7 @@ fn hevc_plays_only_on_gpu() {
         return;
     }
     use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
-    let decodes = rsm_sys::gpu::Device::create(rsm_sys::gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(rsm_sys::gpu::HwCodec::HevcMain));
+    let decodes = rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(rsm_sys_gpu::HwCodec::HevcMain));
     let dir = std::env::temp_dir().join(format!("rsmium-gpu-hevc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("h.mp4");
@@ -1495,7 +1495,7 @@ fn a_remembered_decoder_that_is_gone_ends_in_an_error_and_is_forgotten() {
         omitida("sin GPU de hardware");
         return;
     };
-    if !rsm_sys::gpu::Device::create(rsm_sys::gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(rsm_sys::gpu::HwCodec::HevcMain)) {
+    if !rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(rsm_sys_gpu::HwCodec::HevcMain)) {
         omitida("la GPU no decodifica HEVC");
         return;
     }
@@ -2334,7 +2334,7 @@ fn vp9_mse_plays_on_gpu_and_falls_back_to_software() {
         omitida("sin RSM_VP9_VECTORES");
         return;
     };
-    if !rsm_sys::gpu::Device::create(rsm_sys::gpu::Driver::Hardware, true).is_ok_and(|d| d.hw_codec_max(rsm_sys::gpu::HwCodec::Vp9Profile0).is_some()) {
+    if !rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.hw_codec_max(rsm_sys_gpu::HwCodec::Vp9Profile0).is_some()) {
         omitida("sin VP9 por hardware");
         return;
     }

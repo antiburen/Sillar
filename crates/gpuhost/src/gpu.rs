@@ -19,10 +19,10 @@ use rsm_host_base::hang::{self, Silence};
 use rsm_host_base::inbox::Waker;
 use rsm_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_SURFACE_SIDE, ToGpu, VideoLayer};
 use rsm_protocol::{Bytes, Rect};
-use rsm_sys::gpu::SurfaceView;
 use rsm_sys::ipc::{AsyncChannel, IpcError, SharedAccess, SharedMemory};
 use rsm_sys::sandbox::{self, SandboxedProcess};
 use rsm_sys::window::{Rect as SRect, Window};
+use rsm_sys_gpu::SurfaceView;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::os::windows::io::AsHandle;
@@ -1221,7 +1221,7 @@ impl GpuPending {
         let Some(handle) = answer else { return PendingState::Failed };
         // El handle lo nombra un proceso hostil: se duplica desde el y solo vale si el sistema
         // lo acepta como superficie de composicion.
-        let view = rsm_sys::gpu::receive_shared_handle(self.proc.process.as_handle(), handle).and_then(|h| SurfaceView::new(win, h.as_handle()));
+        let view = rsm_sys_gpu::receive_shared_handle(self.proc.process.as_handle(), handle).and_then(|h| SurfaceView::new(win, h.as_handle()));
         match view {
             Ok(v) => PendingState::Ready(GpuWindow {
                 host: self.host.clone(),

@@ -627,3 +627,22 @@ fn lo_crudo_no_sale_en_las_apis() {
     assert_eq!(e.len(), 2, "{e:#?}");
     assert!(e.iter().any(|x| x.mensaje.contains("fn a")) && e.iter().any(|x| x.mensaje.contains("fn c")), "{e:#?}");
 }
+
+/// El crate de la GPU puede tener `unsafe` y FFI, pero nada de red, archivos, procesos ni registro fuera de sus pruebas.
+#[test]
+fn el_crate_de_la_gpu_no_toca_red_archivos_procesos_ni_registro() {
+    let p = paq(&["crates/sys-gpu", "crates/x"]);
+    let ffi = "unsafe { f() }\nunsafe extern \"system\" {\n    fn g();\n}\n";
+    assert!(rs("crates/sys-gpu/src/a.rs", ffi, &p).is_empty());
+    assert!(!rs("crates/x/src/a.rs", ffi, &p).is_empty());
+    for src in [
+        "use std::fs::File;",
+        "use std::{net::TcpStream};",
+        "use std::process::Command;",
+        "fn f() { rsm_sys::process::current_process(); }",
+        "fn f() { RegOpenKeyExW(); }",
+    ] {
+        assert_eq!(rs("crates/sys-gpu/src/a.rs", src, &p), [1], "{src}");
+        assert!(rs("crates/sys-gpu/tests/a.rs", src, &p).is_empty(), "{src}");
+    }
+}

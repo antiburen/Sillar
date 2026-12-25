@@ -5,8 +5,10 @@
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use super::{MAX_SHADER_SOURCE, MAX_TEXTURE_SIDE};
-use crate::media::com::{ComPtr, GUID, com_call, guid, hr_check, hr_error};
-use crate::w32::{self, HANDLE, HRESULT, dll_api, k32};
+use rsm_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
+use rsm_sys_ffi::com_call;
+use rsm_sys_ffi::w32::{self, HANDLE, HRESULT};
+use rsm_sys_ffi::{dll_api, k32};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;
@@ -26,7 +28,7 @@ const IID_IDXGIADAPTER1: GUID = guid(0x29038f61, 0x3839, 0x4626, [0x91, 0xfd, 0x
 pub(crate) const IID_IDXGIFACTORY2: GUID = guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]);
 const IID_IDXGIRESOURCE1: GUID = guid(0x30961379, 0x4609, 0x4a41, [0x99, 0x8e, 0x54, 0xfe, 0x56, 0x7e, 0xe0, 0xc1]);
 const IID_ID3D11DEVICE1: GUID = guid(0xa04bfb29, 0x08ef, 0x43d6, [0xa4, 0x9c, 0xa9, 0xbd, 0xbd, 0xcb, 0xe6, 0x86]);
-pub(crate) const IID_ID3D11TEXTURE2D: GUID = guid(0x6f15aaf2, 0xd208, 0x4e89, [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]);
+pub(crate) use rsm_sys_ffi::com::IID_ID3D11TEXTURE2D;
 const IID_ID3D10MULTITHREAD: GUID = guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]);
 
 const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
@@ -256,7 +258,7 @@ pub fn receive_shared_handle(process: BorrowedHandle<'_>, value: u64) -> io::Res
     let mut out: HANDLE = std::ptr::null_mut();
     // SAFETY: `process` es valido; el handle se copia con su mismo acceso, no heredable.
     w32::check(unsafe { k32::DuplicateHandle(process.as_raw_handle(), raw, k32::GetCurrentProcess(), &mut out, 0, 0, k32::DUPLICATE_SAME_ACCESS) })?;
-    w32::owned_or_null(out)
+    crate::owned_or_null(out)
 }
 
 impl Device {
@@ -403,7 +405,7 @@ impl Device {
                 &mut h
             )
         })?;
-        Ok(SharedTexture { texture, handle: w32::owned_or_null(h)? })
+        Ok(SharedTexture { texture, handle: crate::owned_or_null(h)? })
     }
 
     /// Abre una textura compartida por handle NT. Se valida como si viniera de un proceso
@@ -465,7 +467,7 @@ impl Device {
     pub fn upload_rect_shared(
         &self,
         tex: &Texture,
-        shm: &crate::ipc::SharedMemory,
+        shm: &rsm_sys::ipc::SharedMemory,
         offset: usize,
         stride: usize,
         x: u32,

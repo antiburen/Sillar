@@ -13,6 +13,7 @@ pruebas = []
 
 [dependencies]
 rsm-sys.workspace = true
+rsm-sys-gpu.workspace = true
 rsm-media.workspace = true
 rsm-protocol.workspace = true
 rsm-webgl.workspace = true

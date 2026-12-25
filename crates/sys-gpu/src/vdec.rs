@@ -10,8 +10,9 @@
 use super::MAX_TEXTURE_SIDE;
 use super::compose::{DXGI_FORMAT_P010, VideoTexture};
 use super::d3d::{DXGI_FORMAT_NV12, Device, TEXTURE2D_DESC, invalid};
-use crate::media::com::{ComPtr, GUID, com_call, guid, hr_check, hr_error};
-use crate::w32::HRESULT;
+use rsm_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
+use rsm_sys_ffi::com_call;
+use rsm_sys_ffi::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 use std::time::{Duration, Instant};

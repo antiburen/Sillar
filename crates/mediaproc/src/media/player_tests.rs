@@ -717,7 +717,7 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
 /// tras un salto (los conjuntos de parametros van detras del delimitador de unidad de acceso).
 #[test]
 fn the_first_picture_of_a_decoder_and_of_a_seek_has_its_time() {
-    use rsm_sys::gpu::{Device, Driver};
+    use rsm_sys_gpu::{Device, Driver, VideoDecoderGpu};
     const FROM: i64 = FRAME * 30;
     let device = Device::create(Driver::Hardware, true).ok();
     let devices: Vec<Option<&Device>> = std::iter::once(None).chain(device.as_ref().map(Some)).collect();

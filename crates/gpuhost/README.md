@@ -6,7 +6,7 @@ video it decodes, the orders of WebGL contexts, and the frame pacing. Split out 
 `rsm-host` (`src/graphics/webgl.rs`).
 
 ## Allowed dependencies
-`rsm-sys`, `rsm-protocol`, `rsm-gpuproc` (its startup contract), `rsm-webgl` (the reply of a lost context),
+`rsm-sys`, `rsm-sys-gpu`, `rsm-protocol`, `rsm-gpuproc` (its startup contract), `rsm-webgl` (the reply of a lost context),
 `rsm-host-base` (`pruebas/capas.txt`). It must not reach the network, broker, profile, renderer or engine.
 
 ## Public interface

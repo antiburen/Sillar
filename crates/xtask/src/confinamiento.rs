@@ -10,7 +10,7 @@
 //!   usan `--cap-lints` ni `-A`;
 //! - el texto: `unsafe`, `allow(unsafe_code)`, `proc_macro` y `unsafe` en los ejemplos de la documentacion fuera de
 //!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`rsm-sys`,
-//!   `rsm-sys-ffi` y `rsm-sys-capture`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
+//!   `rsm-sys-ffi`, `rsm-sys-gpu` y `rsm-sys-capture`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
 //!   `rsm-sys-ffi`, y ninguno la reexporta ni enseña sus tipos sin `#[doc(hidden)]`;
 //! - el disco: lo que Cargo compila o enlaza esta todo a la vista. Ningun binario enlazable versionado, ningun `.rs`
 //!   escondido por `.gitignore` ni enlace simbolico en `crates/`, scripts de compilacion solo los de
@@ -91,6 +91,36 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
         path: false,
     },
     CrateUnsafe { dir: "crates/sys-capture", motivo: "captura de camara y microfono (FFI)", vetado: &[], no_std: false, ffi: true, path: false },
+    CrateUnsafe {
+        dir: "crates/sys-gpu",
+        motivo: "Direct3D 11 y DirectComposition",
+        // Ni red, ni archivos, ni procesos, ni registro (en sus pruebas si: montan lo que el sandbox no debe alcanzar).
+        vetado: &[
+            "::fs",
+            "{fs",
+            ",fs",
+            "::net",
+            "{net",
+            ",net",
+            "::process",
+            "{process",
+            ",process",
+            "rsm_sys::sandbox",
+            "ws2_32",
+            "winhttp",
+            "wininet",
+            "CreateFileW",
+            "CreateProcessW",
+            "ShellExecuteW",
+            "RegOpenKeyExW",
+            "RegCreateKeyExW",
+            "RegSetValueExW",
+            "RegQueryValueExW",
+        ],
+        no_std: false,
+        ffi: true,
+        path: false,
+    },
     CrateUnsafe { dir: CRUDO, motivo: "FFI cruda compartida: kernel32, COM y carga de DLL", vetado: &[], no_std: false, ffi: true, path: false },
 ];
 
@@ -738,13 +768,16 @@ pub fn comprobar_rs(rel: &str, texto: &str, codigo: &str, paquetes: &BTreeSet<St
         }
     }
     let comp = compacto(codigo);
-    for v in c.vetado {
+    // Lo vetado es para el codigo del crate; `sys-gpu` prueba su sandbox con red, archivos y procesos.
+    let de_prueba =
+        c.dir == "crates/sys-gpu" && ["tests/", "examples/"].iter().any(|d| rel.strip_prefix(c.dir).is_some_and(|r| r.trim_start_matches('/').starts_with(d)));
+    for v in c.vetado.iter().filter(|_| !de_prueba) {
         for p in buscar_compacto(&comp, v) {
             out.push(error(rel, linea(p), "unsafe", format!("`{v}` vetado en {} ({})", c.dir, c.motivo)));
         }
     }
     // Su codigo vive en su carpeta: nada de `include!`, ni el identificador (por si se renombra con `use` o se pasa a
-    // otra macro). En `rsm-sys` se admite como nombre de un parametro (`include: *mut c_void`, de `D3DCompile`).
+    // otra macro). En `rsm-sys` y `rsm-sys-gpu` se admite como nombre de un parametro (`include: *mut c_void`, de `D3DCompile`).
     let cb = codigo.as_bytes();
     for p in rust::palabras(codigo, "include") {
         let mut i = p + "include".len();
