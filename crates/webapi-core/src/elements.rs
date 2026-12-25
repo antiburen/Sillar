@@ -1290,7 +1290,10 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
                 UNDEF
             },
         ),
-        "HTMLBodyElement" | "HTMLFrameSetElement" => crate::events::handler_props(c, crate::events::WINDOW_HANDLERS),
+        "HTMLBodyElement" | "HTMLFrameSetElement" => {
+            let c = crate::events::handler_props(c, crate::events::BODY_FORWARDED);
+            crate::events::handler_props(c, crate::events::WINDOW_HANDLERS)
+        }
         "HTMLCanvasElement" => c.method("getContext", 1, |cx, rt, call| {
             this_element(cx, rt, call)?;
             need(cx, rt, call, 1, "getContext")?;

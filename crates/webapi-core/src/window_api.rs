@@ -1139,7 +1139,8 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("atob", 1, atob)
         .getter("localStorage", |cx, rt, _| crate::data::storage(cx, rt, crate::host::StorageKind::Local))
         .getter("sessionStorage", |cx, rt, _| crate::data::storage(cx, rt, crate::host::StorageKind::Session));
-    let w = events::handler_props(w, events::GLOBAL_HANDLERS);
+    // El portapapeles tiene propiedad en elementos y documento, no en la ventana.
+    let w = events::GLOBAL_HANDLERS.split(|t| matches!(*t, "copy" | "cut" | "paste")).fold(w, events::handler_props);
     let mut w = events::handler_props(w, events::WINDOW_HANDLERS);
     if crate::page::secure_context(cx) && cx.host().devices() {
         w = events::handler_props(w, &["devicemotion", "deviceorientation", "deviceorientationabsolute"]);

@@ -1586,7 +1586,7 @@ pub(crate) const WINDOW_HANDLERS: &[&str] = &[
     "pageswap",
 ];
 /// Manejadores de `<body>` que en realidad son de la ventana.
-const BODY_FORWARDED: &[&str] = &["blur", "error", "focus", "load", "resize", "scroll"];
+pub(crate) const BODY_FORWARDED: &[&str] = &["blur", "error", "focus", "load", "resize", "scroll"];
 
 fn handler_store(cx: &Cx, rt: &mut Runtime, tv: Value) -> Res<Value> {
     cx.slot_obj(rt, tv, slot::HANDLERS)

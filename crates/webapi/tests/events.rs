@@ -556,3 +556,31 @@ fn el_atributo_on_va_antes_que_un_oyente_anadido_despues() {
         "#,
     );
 }
+
+/// `body` y `frameset` ofrecen los seis manejadores que en realidad son de la ventana, y la
+/// ventana no tiene propiedad para los del portapapeles (como Chrome).
+#[test]
+fn body_handlers_that_belong_to_the_window() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const names = ['onblur', 'onerror', 'onfocus', 'onload', 'onresize', 'onscroll'];
+        for (const C of [HTMLBodyElement, HTMLFrameSetElement]) {
+            eq(Object.getOwnPropertyNames(C.prototype).filter(n => n.startsWith('on')).slice(0, 6).join(), names.join(), C.name);
+        }
+        const body = document.body, f = () => {};
+        for (const n of names) {
+            body[n] = f;
+            eq([window[n] === f, body[n] === f].join(), 'true,true', n);
+            window[n] = null;
+            eq(body[n], null, n);
+        }
+        let seen;
+        body.onerror = (...a) => { seen = a.length; return true; };
+        window.dispatchEvent(new ErrorEvent('error', { message: 'x', cancelable: true }));
+        eq(seen, 5);
+        eq(['oncopy', 'oncut', 'onpaste'].map(n => [n in window, n in body, n in document].join(' ')).join(), Array(3).fill('false true true').join());
+        "#,
+    );
+}
