@@ -12,8 +12,19 @@
 
 use crate::api::RealmId;
 use crate::heap::{Kind, Object, ProtoRef, oflags};
-use crate::runtime::{MAX_REALMS, RealmSlot, Runtime};
-use crate::value::{ObjId, Value};
+use crate::runtime::{MAX_REALMS, RealmSlot, Res, Runtime};
+use crate::value::{ObjId, PropKey, Value};
+use std::rc::Rc;
+
+type Len = dyn Fn(&mut Runtime) -> u32;
+type Get = dyn Fn(&mut Runtime, u32) -> Result<Option<Value>, Value>;
+
+/// Las propiedades indexadas del global de una ventana (ver [`Runtime::set_window_indices`]).
+#[derive(Clone)]
+pub(crate) struct WindowIndices {
+    len: Rc<Len>,
+    get: Rc<Get>,
+}
 
 /// `len` de un `Proxy` que hace de ventana de otro origen; los demas lo tienen a 0.
 const FOREIGN: u32 = u32::MAX;
@@ -21,6 +32,51 @@ const FOREIGN: u32 = u32::MAX;
 const VIEW: u32 = u32::MAX - 1;
 
 impl Runtime {
+    /// Da al global del realm activo, que es el de una ventana (ver [`Runtime::pin_window`]),
+    /// propiedades propias indexadas: las `len` primeras existen, se enumeran antes que las demas
+    /// y no se pueden escribir, definir ni borrar (WebIDL, `[Global]` con getter indexado).
+    pub fn set_window_indices(
+        &mut self,
+        len: impl Fn(&mut Runtime) -> u32 + 'static,
+        get: impl Fn(&mut Runtime, u32) -> Result<Option<Value>, Value> + 'static,
+    ) {
+        let realm = self.heap.realm;
+        self.window_indices.insert(realm, WindowIndices { len: Rc::new(len), get: Rc::new(get) });
+    }
+
+    /// Las de `o` y su realm, si es el global de una ventana que las tiene.
+    pub(crate) fn window_indexed(&self, o: ObjId) -> Option<(u16, WindowIndices)> {
+        if self.window_indices.is_empty() || self.heap.obj(o).flags & oflags::PINNED == 0 {
+            return None;
+        }
+        let realm =
+            if o == self.global { self.heap.realm } else { self.realms.iter().position(|s| matches!(s, RealmSlot::Parked(st) if st.global == o))? as u16 };
+        Some((realm, self.window_indices.get(&realm)?.clone()))
+    }
+
+    /// Cuantas propiedades indexadas tiene `o`; 0 si no es una ventana que las tenga.
+    pub(crate) fn window_length(&mut self, o: ObjId) -> u32 {
+        let Some((realm, at)) = self.window_indexed(o) else { return 0 };
+        let prev = self.switch_realm(realm);
+        let n = (at.len)(self);
+        if let Ok(p) = prev {
+            let _ = self.switch_realm(p);
+        }
+        n
+    }
+
+    /// La propiedad indexada `i` de la ventana `o`, si la tiene.
+    pub(crate) fn window_index(&mut self, o: ObjId, key: PropKey) -> Res<Option<Value>> {
+        let PropKey::Index(i) = key else { return Ok(None) };
+        let Some((realm, at)) = self.window_indexed(o) else { return Ok(None) };
+        let prev = self.switch_realm(realm);
+        let v = (at.get)(self, i);
+        if let Ok(p) = prev {
+            let _ = self.switch_realm(p);
+        }
+        Ok(v?.map(|v| self.keep(v)))
+    }
+
     /// Como [`Runtime::create_realm`], pero su global es `window`, la ventana de un contexto de
     /// navegacion que ya existe: lo que hubiera en ella se va. `None`, sin cambiar nada, si
     /// `window` no es un objeto o no caben mas realms.

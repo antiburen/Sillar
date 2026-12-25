@@ -487,6 +487,8 @@ pub struct Runtime {
     pub(crate) lex_vals: Vec<(Value, bool)>,
     /// Posicion de cada una en `lex_vals`; nunca se retiran.
     pub(crate) lex: IdMap<StrId, u32>,
+    /// Las propiedades indexadas de los globales de ventana, por realm (ver `window.rs`).
+    pub(crate) window_indices: HashMap<u16, crate::window::WindowIndices>,
     pub(crate) jobs: VecDeque<Job>,
     /// Hay un punto de control de microtareas en marcha.
     pub(crate) in_jobs: bool,
@@ -661,6 +663,7 @@ impl Runtime {
             kept: Vec::new(),
             prof: None,
             code_for_eval: None,
+            window_indices: HashMap::new(),
             compile_guard: None,
             kept_set: IdSet::default(),
             pressure_floor: 0,
@@ -1008,6 +1011,7 @@ impl Runtime {
         for r in 0..n {
             if want[r] && !reached[r] {
                 self.realms[r] = RealmSlot::Gone;
+                self.window_indices.remove(&(r as u16));
                 // Las raices suyas y las que apunten a sus objetos (que se barren ahora) pasan a
                 // `undefined`.
                 for i in 0..self.roots.len() {

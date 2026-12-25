@@ -1751,3 +1751,48 @@ fn the_window_of_a_removed_frame_is_closed_and_alone() {
         "#,
     );
 }
+
+/// Las ventanas de los marcos son ademas propiedades propias indexadas de `window`, como en los
+/// navegadores: se enumeran las primeras, no se escriben, definen ni borran, y desaparecen con
+/// su marco.
+#[test]
+fn frames_are_own_indexed_properties_of_the_window() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        'use strict';
+        const has = k => Object.prototype.hasOwnProperty.call(window, k);
+        eq(Object.getOwnPropertyNames(window).filter(k => /^\d+$/.test(k)).join(), '');
+        eq(has(0), false);
+        const a = document.body.appendChild(document.createElement('iframe'));
+        const b = document.body.appendChild(document.createElement('iframe'));
+        eq(Object.getOwnPropertyNames(window).slice(0, 2).join(), '0,1');
+        eq(Object.keys(window).slice(0, 2).join(), '0,1');
+        const d = Object.getOwnPropertyDescriptor(window, 0);
+        eq([d.value === a.contentWindow, d.writable, d.enumerable, d.configurable].join(), 'true,false,true,true');
+        eq(window[1], b.contentWindow);
+        eq([has('0'), has(1), has(2), 0 in window, 2 in window].join(), 'true,true,false,true,false');
+        throws(() => { window[0] = 1; }, 'TypeError');
+        throws(() => { window[7] = 1; }, 'TypeError');
+        throws(() => { delete window[0]; }, 'TypeError');
+        throws(() => Object.defineProperty(window, 0, { value: 1 }), 'TypeError');
+        eq(Reflect.set(window, 5, 1), false);
+        throws(() => Object.defineProperty(window, 9, { value: 1 }), 'TypeError');
+        eq(window[0], a.contentWindow);
+        // La ventana de un marco tiene las suyas.
+        const inner = a.contentDocument.body.appendChild(a.contentDocument.createElement('iframe'));
+        const cw = a.contentWindow;
+        eq(Object.keys(cw)[0], '0');
+        eq(Object.getOwnPropertyDescriptor(cw, 0).value, inner.contentWindow);
+        a.remove();
+        eq(Object.keys(window)[0], '0');
+        eq(window[0], b.contentWindow);
+        eq(has(1), false);
+        b.remove();
+        eq(has(0), false);
+        throws(() => { window[3] = 1; }, 'TypeError');
+        eq(originAgentCluster, true);
+        "#,
+    );
+}

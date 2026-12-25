@@ -433,6 +433,10 @@ impl Runtime {
 
     /// [[Set]]. Devuelve false si la asignacion no se pudo hacer.
     pub(crate) fn set(&mut self, o: ObjId, key: PropKey, v: Value, receiver: Value) -> Res<bool> {
+        // Los indices de una ventana son de sus marcos: no se escriben, haya marco o no.
+        if matches!(key, PropKey::Index(_)) && receiver.as_obj().is_some_and(|r| self.window_indexed(r).is_some()) {
+            return Ok(false);
+        }
         let mut cur = o;
         loop {
             match self.heap.obj(cur).kind {
@@ -608,7 +612,7 @@ impl Runtime {
             _ => {}
         }
         Ok(match self.own(o, key) {
-            Own::None => None,
+            Own::None => self.window_index(o, key)?.map(|v| Desc::data(v, A_E | A_C)),
             Own::Data(v, _) if v.is_empty() && matches!(self.heap.obj(o).kind, Kind::Namespace(_)) => return Err(self.uninit_err(key)),
             Own::Data(v, a) => Some(Desc::data(v, a)),
             Own::Acc(g, s, a) => Some(Desc::accessor(g, s, a)),
@@ -627,6 +631,9 @@ impl Runtime {
 
     /// [[DefineOwnProperty]] con las validaciones de ValidateAndApplyPropertyDescriptor.
     pub(crate) fn define(&mut self, o: ObjId, key: PropKey, d: Desc) -> Res<bool> {
+        if matches!(key, PropKey::Index(_)) && self.window_indexed(o).is_some() {
+            return Ok(false);
+        }
         if let Kind::Host(class, data, _) = self.heap.obj(o).kind
             && let Some(done) = self.host_define(class, data, o, key, &d)?
         {
@@ -868,7 +875,7 @@ impl Runtime {
             // Como [[GetOwnProperty]], falla si la variable sigue sin inicializar.
             return Ok(self.get_own(o, key)?.is_some());
         }
-        Ok(!matches!(self.own(o, key), Own::None))
+        Ok(!matches!(self.own(o, key), Own::None) || self.window_index(o, key)?.is_some())
     }
     /// [[HasProperty]].
     pub(crate) fn has(&mut self, o: ObjId, key: PropKey) -> Res<bool> {
@@ -917,6 +924,9 @@ impl Runtime {
                 }
             }
             _ => {}
+        }
+        if matches!(key, PropKey::Index(_)) && self.window_indexed(o).is_some() {
+            return Ok(self.window_index(o, key)?.is_none());
         }
         self.delete_ordinary(o, key)
     }
@@ -1030,12 +1040,16 @@ impl Runtime {
                 keys.extend(own);
                 Ok(keys)
             }
-            _ => Ok(self.ordinary_keys(o, true, true, false)),
+            _ => {
+                let mut keys: Vec<PropKey> = (0..self.window_length(o)).map(PropKey::Index).collect();
+                keys.extend(self.ordinary_keys(o, true, true, false));
+                Ok(keys)
+            }
         }
     }
     /// Claves propias enumerables de tipo cadena (Object.keys, for-in, JSON...).
     pub(crate) fn enum_keys(&mut self, o: ObjId) -> Res<Vec<PropKey>> {
-        if !matches!(self.heap.obj(o).kind, Kind::Proxy(..) | Kind::Host(..) | Kind::Namespace(_)) {
+        if !matches!(self.heap.obj(o).kind, Kind::Proxy(..) | Kind::Host(..) | Kind::Namespace(_)) && self.window_indexed(o).is_none() {
             return Ok(self.ordinary_keys(o, true, false, true));
         }
         let keys = self.own_keys(o)?;

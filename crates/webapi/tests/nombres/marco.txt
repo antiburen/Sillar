@@ -741,6 +741,7 @@
 0:Window.open wec function
 0:Window.opener -ec getset
 0:Window.origin -ec getset
+0:Window.originAgentCluster -ec get
 0:Window.outerHeight -ec getset
 0:Window.outerWidth -ec getset
 0:Window.pageXOffset -ec getset

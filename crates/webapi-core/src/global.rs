@@ -517,6 +517,12 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
         own_window_members(&cx, rt).map_err(|v| rt.to_js_error(v).to_string())?;
         // Ya con su prototipo definitivo.
         rt.pin_window(rt.global_object());
+        // `window[i]` es ademas propiedad propia: la ventana del marco i-esimo.
+        let (len, get) = (std::rc::Rc::downgrade(&cx), std::rc::Rc::downgrade(&cx));
+        rt.set_window_indices(
+            move |_| len.upgrade().map_or(0, |cx| crate::frames::frame_count(&cx)),
+            move |rt, i| get.upgrade().map_or(Ok(None), |cx| crate::frames::nth_frame(&cx, rt, i)),
+        );
     }
     if !worker {
         (crate::areas::areas().animation_bind_globals)(&cx, rt).map_err(|v| rt.to_js_error(v).to_string())?;

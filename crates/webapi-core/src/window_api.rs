@@ -1084,6 +1084,8 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .getter("toolbar", win_obj("BarProp", "toolbar"))
         .getter("isSecureContext", |cx, _, _| boolean(crate::page::secure_context(cx)))
         .getter("crossOriginIsolated", |cx, _, _| boolean(cx.page.borrow().cross_origin_isolated))
+        // Cada origen tiene su agente: `document.domain` no relaja nada aqui (ver `set_domain`).
+        .getter("originAgentCluster", |_, _, _| boolean(true))
         .getter("origin", |cx, rt, _| {
             let o = cx.page.borrow().origin().serialize();
             sv(rt, &o)
