@@ -824,3 +824,16 @@ fn points_on_the_edge_are_inside() {
     assert!(px(&mut t, "x", 5, 50)[3] > 200, "sin el primer punto");
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Con una escala que saca los puntos de rango, buscar un punto en un trazado de curvas no se
+/// dispara: antes eran millones de cortes por curva.
+#[test]
+fn a_point_in_a_path_of_infinite_curves_is_answered_at_once() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d');</script>");
+    let got = t.js("x.scale(1e38, 1e38);
+        const p = new Path2D(); p.moveTo(0, 0);
+        for (let i = 0; i < 20000; i++) p.bezierCurveTo(50, 50, -50, -50, 0, 0);
+        [x.isPointInPath(p, 10, 10), x.isPointInPath(new Path2D('M0 0C1 1 2 0 3 3'), 1e30, 1e30)].map(String).join()");
+    assert!(got == "false,false" || got == "false,true", "{got}");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}

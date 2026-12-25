@@ -376,6 +376,10 @@ impl Around {
     /// Una cubica, sin aplanarla entera: solo se parte lo que tiene el punto dentro de su caja.
     fn cubic(&mut self, c: [(f64, f64); 4], split: u32) {
         let [p0, p1, p2, p3] = c;
+        // Una transformacion enorme deja puntos infinitos: partirlos no acaba nunca de acercarse.
+        if c.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+            return;
+        }
         let (min_x, max_x) = (p0.0.min(p1.0).min(p2.0).min(p3.0), p0.0.max(p1.0).max(p2.0).max(p3.0));
         let (min_y, max_y) = (p0.1.min(p1.1).min(p2.1).min(p3.1), p0.1.max(p1.1).max(p2.1).max(p3.1));
         // El rayo va hacia la derecha: lo de arriba, lo de abajo y lo de la izquierda no cuenta.
