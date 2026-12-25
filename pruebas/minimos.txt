@@ -38,7 +38,7 @@ wpt-engine url 10906
 wpt-engine urlpattern 1514
 wpt-engine cookiestore 172
 wpt-engine encoding 240789
-wpt-engine css/cssom 2626
+wpt-engine css/cssom 2836
 wpt-engine css/cssom-view 1283
 wpt-engine pointerevents 578
 wpt-engine uievents 268

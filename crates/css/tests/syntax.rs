@@ -57,7 +57,7 @@ fn unclosed_constructs_at_end_of_file() {
     let r = rules("a { color: red; b { top: calc(1px + (2px");
     let a = style_rule(&r[0]);
     assert_eq!(a.block.css_text(), "color: red;");
-    assert_eq!(style_rule(&a.rules[0]).block.css_text(), "top: 3px;");
+    assert_eq!(style_rule(&a.rules[0]).block.css_text(), "top: calc(3px);");
     assert_eq!(rules("a { color: red").len(), 1);
     assert_eq!(rules("a { content: \"abc").len(), 1);
     assert_eq!(rules("@media screen { a { top: 0").len(), 1);

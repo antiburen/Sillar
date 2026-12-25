@@ -567,3 +567,24 @@ fn hostile_media_lists_serialize_with_a_bounded_stack_and_size() {
     });
     small.unwrap().join().unwrap();
 }
+
+/// Reescribir lo declarado no es cuadratico: anidamientos y listas enormes en valores que el CSSOM
+/// escribe desde lo escrito.
+#[test]
+fn hostile_written_values() {
+    let n = 100_000;
+    let deep = format!("width: {}1in{}", "calc(".repeat(n), ")".repeat(n));
+    let parens = format!("width: calc({}1pt{})", "(".repeat(n), ")".repeat(n));
+    let functions = format!("transform: {}", "translate(1in) ".repeat(n));
+    let list = format!("stroke-dasharray: {}", "1in, ".repeat(n) + "1pt");
+    let reordered = format!("box-shadow: {}", vec!["1in 1pt red"; n / 10].join(", "));
+    let sum = format!("margin-top: calc({}1em)", "1in + ".repeat(n));
+    let digits = format!("height: 1.{}em", "0".repeat(n));
+    for text in [deep, parens, functions, list, reordered, sum, digits] {
+        let text = text.as_str();
+        timed("forma escrita", || {
+            let block = DeclarationBlock::parse(text, &ParseOptions::default());
+            block.css_text().len()
+        });
+    }
+}

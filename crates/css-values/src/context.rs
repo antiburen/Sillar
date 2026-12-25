@@ -43,6 +43,8 @@ pub struct Ctx<'a> {
     dependent: Cell<bool>,
     /// Canales del color de origen que puede nombrar un color relativo (`rgb(from ...)`).
     channels: Option<Channels>,
+    /// Donde una abreviatura apunta que tramo toco a cada longhand, si se le pide.
+    pub(crate) pieces: Option<&'a crate::written::Pieces>,
 }
 
 /// Nombres y valores de los tres canales y, el cuarto, `alpha`.
@@ -54,11 +56,11 @@ pub(crate) struct Channels {
 
 impl<'a> Ctx<'a> {
     pub fn parse_time(quirks: bool, base: Option<&'a Rc<str>>) -> Self {
-        Self { element: None, quirks, base, resolve: None, dependent: Cell::new(false), channels: None }
+        Self { element: None, quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None }
     }
 
     pub fn computed(element: &'a ElementCx<'a>, quirks: bool, base: Option<&'a Rc<str>>) -> Self {
-        Self { element: Some(element), quirks, base, resolve: None, dependent: Cell::new(false), channels: None }
+        Self { element: Some(element), quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None }
     }
 
     /// Marca el valor como dependiente del elemento y devuelve sus datos, si se conocen.
@@ -67,14 +69,35 @@ impl<'a> Ctx<'a> {
         self.element
     }
 
+    /// Mismo contexto apuntando en `pieces` los tramos de las abreviaturas.
+    pub(crate) fn with_pieces(self, pieces: &'a crate::written::Pieces) -> Self {
+        Self { pieces: Some(pieces), ..self }
+    }
+
     /// Mismo contexto sin las tolerancias del modo quirks.
     pub(crate) fn strict(&self) -> Ctx<'a> {
-        Ctx { element: self.element, quirks: false, base: self.base, resolve: self.resolve, dependent: Cell::new(false), channels: self.channels }
+        Ctx {
+            element: self.element,
+            quirks: false,
+            base: self.base,
+            resolve: self.resolve,
+            dependent: Cell::new(false),
+            channels: self.channels,
+            pieces: self.pieces,
+        }
     }
 
     /// Mismo contexto en el que los canales dados tienen nombre.
     pub(crate) fn with_channels(&self, channels: Channels) -> Ctx<'a> {
-        Ctx { element: self.element, quirks: false, base: self.base, resolve: self.resolve, dependent: Cell::new(false), channels: Some(channels) }
+        Ctx {
+            element: self.element,
+            quirks: false,
+            base: self.base,
+            resolve: self.resolve,
+            dependent: Cell::new(false),
+            channels: Some(channels),
+            pieces: None,
+        }
     }
 
     /// Valor del canal `name` si estamos dentro de un color relativo que lo tiene.

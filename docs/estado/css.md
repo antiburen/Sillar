@@ -26,10 +26,9 @@ tiene efecto: no a `::first-line`, `::first-letter`, `::backdrop`, `::file-selec
 entiende de lo que enumera Chrome.
 
 CSS Typed OM (`rsm-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
-`CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que heredan su forma de
-normalizar: `calc()` de constantes simplificado (y recortado si sale negativo), `ms` como `s`, `bold` como `700`,
-`skewX()` como `skew()` y `rotateZ()` como `rotate()`. `computedStyleMap()` da los valores de `getComputedStyle`
-(un borde sin estilo mide 0, no 3px). Escribir, comparar o convertir
+`CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que ven lo
+declarado como él (`1in`, `250ms`, `bold`, `skewX()`), con los `calc()` de constantes simplificados. `computedStyleMap()`
+da los valores de `getComputedStyle` (un borde sin estilo mide 0, no 3px). Escribir, comparar o convertir
 un valor tiene un tope de trabajo (los operandos se comparten y crece en exponencial): pasado, `RangeError`. En un
 worker están solo las clases que Chrome le da (valores y matemáticos, `skewX`/`skewY`), sin `CSS` ni mapas.
 
@@ -111,7 +110,9 @@ No soportado o pendiente:
   aplanado. Sin `exportparts`. Las dependencias de las hojas de sombra no se registran: un cambio en un elemento de un
   árbol de sombra, anfitrión o asignado a un slot recalcula su subárbol; `:host-context()` no se invalida al cambiar
   los ancestros del anfitrión.
-- Los valores se releen normalizados (`red` como `rgb(255, 0, 0)`), no como se escribieron.
+- Lo declarado se relee como en Chrome (`1in`, `250ms`, `bold`, `calc()` simplificado), aunque se compute igual que
+  otra escritura. Falta en `grid`, `grid-template`, `offset` y `border-image`, que dan el valor analizado (`96px` por
+  `1in`).
 - Invalidación acotada: un cambio de clase, id o atributo recalcula solo los elementos que pueden ser sujeto de los
   selectores afectados (`.abierto .menu` en `<html>` recalcula los `.menu`); un estado (`:hover`...) pedido junto a un
   nombre solo afecta a quien lo tiene; dentro de `:has()`, solo a las posibles anclas entre los ancestros y sus hermanos

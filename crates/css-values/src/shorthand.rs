@@ -9,6 +9,7 @@ use crate::properties::{ComputedStyle, LonghandId, PropertyValue, parse_value};
 use crate::token::Token;
 use crate::util::lower;
 use crate::values::*;
+use crate::written::box_index;
 
 use LonghandId as L;
 use PropertyValue as V;
@@ -173,19 +174,41 @@ fn one(id: LonghandId, p: &mut Parser, cx: &Ctx) -> Option<PropertyValue> {
     p.attempt(|p| parse_value(id, p, cx))
 }
 
+/// Apunta, si se pide, que `ids` leyeron de `from` hasta el cursor.
+fn note(cx: &Ctx, ids: &[LonghandId], p: &Parser, from: usize) {
+    if let Some(pieces) = cx.pieces {
+        pieces.borrow_mut().extend(ids.iter().map(|id| (*id, from, p.pos())));
+    }
+}
+
+/// `read`, apuntando para `ids` lo que consume si tiene exito.
+fn noted<T>(cx: &Ctx, ids: &[LonghandId], p: &mut Parser, read: impl FnOnce(&mut Parser) -> Option<T>) -> Option<T> {
+    p.skip_ws();
+    let from = p.pos();
+    let v = p.attempt(read)?;
+    note(cx, ids, p, from);
+    Some(v)
+}
+
 /// De uno a cuatro valores con la regla arriba, derecha, abajo, izquierda.
 fn sides(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
-    let mut v = vec![one(ids[0], p, cx)?];
-    while v.len() < ids.len()
-        && let Some(x) = one(ids[0], p, cx)
-    {
+    let (mut v, mut spans) = (Vec::with_capacity(4), [(0, 0); 4]);
+    while v.len() < ids.len() {
+        p.skip_ws();
+        let from = p.pos();
+        let Some(x) = one(ids[0], p, cx) else { break };
+        if let Some(span) = spans.get_mut(v.len()) {
+            *span = (from, p.pos());
+        }
         v.push(x);
     }
-    let pick = |i: usize| match (i, v.len()) {
-        (i, n) if i < n => i,
-        (3, n) if n >= 2 => 1,
-        _ => 0,
-    };
+    if v.is_empty() {
+        return None;
+    }
+    let pick = |i: usize| box_index(i, v.len());
+    if let Some(pieces) = cx.pieces {
+        pieces.borrow_mut().extend(ids.iter().enumerate().map(|(i, id)| (*id, spans[pick(i)].0, spans[pick(i)].1)));
+    }
     Some(ids.iter().enumerate().map(|(i, id)| (*id, v[pick(i)].clone())).collect())
 }
 
@@ -196,7 +219,7 @@ fn any_order(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     'outer: while !p.at_end() {
         for (i, id) in ids.iter().enumerate() {
             if found[i].is_none()
-                && let Some(v) = one(*id, p, cx)
+                && let Some(v) = noted(cx, &[*id], p, |p| parse_value(*id, p, cx))
             {
                 found[i] = Some(v);
                 any = true;
@@ -326,20 +349,23 @@ fn layers(p: &mut Parser, cx: &Ctx, mask: bool) -> Option<Expanded> {
         let (mut attachment, mut origin, mut clip, mut layer_color) = (None, None, None, None);
         let (mut composite, mut mode) = (None, None);
         let mut any = false;
+        let prop = |background, mask_one| if mask { mask_one } else { background };
         loop {
             if image.is_none()
-                && let Some(i) = p.attempt(|p| Image::parse(p, cx))
+                && let Some(i) = noted(cx, &[prop(L::background_image, L::mask_image)], p, |p| Image::parse(p, cx))
             {
                 image = Some(i);
             } else if pos.is_none()
-                && let Some(pt) = p.attempt(|p| Point::parse(p, cx))
+                && let Some(pt) = noted(cx, &[prop(L::background_position_x, L::mask_position_x), prop(L::background_position_y, L::mask_position_y)], p, |p| {
+                    Point::parse(p, cx)
+                })
             {
                 pos = Some(pt);
                 if p.delim('/') {
-                    size = Some(BgSize::parse(p, cx)?);
+                    size = Some(noted(cx, &[prop(L::background_size, L::mask_size)], p, |p| BgSize::parse(p, cx))?);
                 }
             } else if repeat.is_none()
-                && let Some(r) = p.attempt(|p| RepeatStyle::parse(p, cx))
+                && let Some(r) = noted(cx, &[prop(L::background_repeat, L::mask_repeat)], p, |p| RepeatStyle::parse(p, cx))
             {
                 repeat = Some(r);
             } else if mask
@@ -368,7 +394,7 @@ fn layers(p: &mut Parser, cx: &Ctx, mask: bool) -> Option<Expanded> {
                 }
             } else if layer_color.is_none()
                 && !mask
-                && let Some(c) = p.attempt(|p| Color::parse(p, cx))
+                && let Some(c) = noted(cx, &[L::background_color], p, |p| Color::parse(p, cx))
             {
                 layer_color = Some(c);
             } else {
@@ -466,7 +492,7 @@ fn font(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
         } else if caps.is_none() && p.keyword("small-caps") {
             caps = Some(FontVariantCaps::SmallCaps);
         } else if weight.is_none()
-            && let Some(w) = p.attempt(|p| {
+            && let Some(w) = noted(cx, &[L::font_weight], p, |p| {
                 // Un numero seguido de `/` o de la familia es el tamano en quirks, no el peso.
                 let w = FontWeight::parse(p, cx)?;
                 (!matches!(p.peek(), Some(Token::Delim('/')) | None)).then_some(w)
@@ -474,15 +500,15 @@ fn font(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
         {
             weight = Some(w);
         } else if stretch.is_none()
-            && let Some(s) = FontStretch::keyword(p)
+            && let Some(s) = noted(cx, &[L::font_stretch], p, FontStretch::keyword)
         {
             stretch = Some(s);
         } else {
             break;
         }
     }
-    let size = font_size(p, cx)?;
-    let line_height = if p.delim('/') { LineHeight::parse(p, cx)? } else { LineHeight::Normal };
+    let size = noted(cx, &[L::font_size], p, |p| font_size(p, cx))?;
+    let line_height = if p.delim('/') { noted(cx, &[L::line_height], p, |p| LineHeight::parse(p, cx))? } else { LineHeight::Normal };
     let family = List::<FontFamily>::parse(p, cx)?;
     build(
         style.unwrap_or(FontStyle::Normal),
@@ -505,12 +531,12 @@ fn flex(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     let (mut grow, mut shrink, mut basis) = (None, None, None);
     loop {
         if grow.is_none()
-            && let Some(g) = parse_number(p, cx, Range::NonNegative)
+            && let Some(g) = noted(cx, &[L::flex_grow], p, |p| parse_number(p, cx, Range::NonNegative))
         {
             grow = Some(g);
-            shrink = parse_number(p, cx, Range::NonNegative);
+            shrink = noted(cx, &[L::flex_shrink], p, |p| parse_number(p, cx, Range::NonNegative));
         } else if basis.is_none()
-            && let Some(b) = p.attempt(|p| Size::parse_basis(p, cx))
+            && let Some(b) = noted(cx, &[L::flex_basis], p, |p| Size::parse_basis(p, cx))
         {
             basis = Some(b);
         } else {
@@ -585,9 +611,12 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
                     && single.at_end()
                 {
                     layer[i] = Some(v);
+                    p.skip_ws();
+                    let from = p.pos();
                     while p.pos() < end.max(start) {
                         p.skip_component();
                     }
+                    note(cx, &[ids[i]], p, from);
                     any = true;
                     continue 'component;
                 }
@@ -618,8 +647,18 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
 }
 
 fn pair(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
+    p.skip_ws();
+    let from = p.pos();
     let a = one(ids[0], p, cx)?;
-    let b = one(ids[1], p, cx);
+    let first = p.pos();
+    let b = noted(cx, &[ids[1]], p, |p| parse_value(ids[1], p, cx));
+    if let Some(pieces) = cx.pieces {
+        let mut pieces = pieces.borrow_mut();
+        pieces.push((ids[0], from, first));
+        if b.is_none() {
+            pieces.push((ids[1], from, first));
+        }
+    }
     // El segundo, si falta, repite el primero cuando ambos comparten sintaxis.
     let b = match b {
         Some(b) => b,
@@ -692,9 +731,18 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             let side = any_order(&ids[..3], p, cx)?;
             // `border` restablece ademas border-image.
             let sided = ids.len().min(12);
+            if let Some(pieces) = cx.pieces {
+                let mut pieces = pieces.borrow_mut();
+                let read = pieces.clone();
+                for (i, id) in ids.iter().enumerate().take(sided).skip(3) {
+                    pieces.extend(read.iter().filter(|x| x.0 == ids[i % 3]).map(|x| (*id, x.1, x.2)));
+                }
+            }
             ids.iter().enumerate().map(|(i, id)| (*id, if i < sided { side[i % 3].1.clone() } else { initial(*id) })).collect()
         }
         S::BorderRadius => {
+            // Sus esquinas se reparten sobre lo escrito (ver `written::radius_pieces`).
+            note(cx, &ids[..1], p, p.pos());
             let r = crate::values::parse_radii(p, cx)?;
             let [a, b, c, d] = r;
             vec![
@@ -708,12 +756,12 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
         S::Background => layers(p, cx, false)?,
         S::Mask => layers(p, cx, true)?,
         S::MaskPosition => {
-            let pts = p.comma_list(|p| Point::parse(p, cx))?;
+            let pts = p.comma_list(|p| noted(cx, ids, p, |p| Point::parse(p, cx)))?;
             let (xs, ys): (Vec<_>, Vec<_>) = pts.into_iter().map(|pt| (pt.x, pt.y)).unzip();
             vec![(ids[0], V::mask_position_x(xs.into())), (ids[1], V::mask_position_y(ys.into()))]
         }
         S::BackgroundPosition => {
-            let pts = p.comma_list(|p| Point::parse(p, cx))?;
+            let pts = p.comma_list(|p| noted(cx, ids, p, |p| Point::parse(p, cx)))?;
             let (xs, ys): (Vec<_>, Vec<_>) = pts.into_iter().map(|pt| (pt.x, pt.y)).unzip();
             vec![(ids[0], V::background_position_x(xs.into())), (ids[1], V::background_position_y(ys.into()))]
         }
@@ -843,6 +891,77 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             })
             .collect(),
     )
+}
+
+/// El texto de un shorthand con las formas escritas. De cada longhand, `parts` trae lo que escribe
+/// su valor y como se lee.
+pub(crate) fn written(sh: ShorthandId, serialized: String, parts: &[(String, String)]) -> String {
+    use ShorthandId as S;
+    let ids = sh.longhands();
+    let read = |i: usize| parts.get(i).map_or("", |p| p.1.as_str());
+    let joined = |n: usize| (0..n).map(read).collect::<Vec<_>>().join(" ");
+    match sh {
+        // Los de cuatro lados y los de dos se abrevian comparando textos: `96px 1in` no es `96px`.
+        S::Margin | S::Padding | S::ScrollPadding | S::ScrollMargin | S::Inset | S::BorderWidth | S::BorderStyle | S::BorderColor if parts.len() == 4 => {
+            joined(if read(3) != read(1) {
+                4
+            } else if read(2) != read(0) {
+                3
+            } else if read(1) != read(0) {
+                2
+            } else {
+                1
+            })
+        }
+        S::MarginBlock
+        | S::MarginInline
+        | S::PaddingBlock
+        | S::PaddingInline
+        | S::InsetBlock
+        | S::InsetInline
+        | S::ScrollPaddingBlock
+        | S::ScrollPaddingInline
+        | S::ScrollMarginBlock
+        | S::ScrollMarginInline
+        | S::Gap
+            if parts.len() == 2 =>
+        {
+            joined(if read(0) == read(1) { 1 } else { 2 })
+        }
+        // Las posiciones no se rehacen desde sus porcentajes: se cambia cada `x y` por el escrito.
+        S::Background | S::Mask | S::BackgroundPosition | S::MaskPosition => {
+            let x = ids.iter().position(|id| matches!(id, L::background_position_x | L::mask_position_x));
+            let Some((px, py)) = x.and_then(|x| Some((parts.get(x)?, parts.get(x + 1)?))) else { return serialized };
+            let layers = |s: &str| split_list(s).into_iter().map(str::to_string).collect::<Vec<_>>();
+            let pair = |x: &str, y: &str| -> Vec<String> { layers(x).iter().zip(layers(y)).map(|(x, y)| format!("{} {y}", x.trim())).collect() };
+            let (parsed, read) = (pair(&px.0, &py.0), pair(&px.1, &py.1));
+            if matches!(sh, S::BackgroundPosition | S::MaskPosition) {
+                return read.join(", ");
+            }
+            let mut out = serialized;
+            let mut from = 0;
+            for (old, new) in parsed.iter().zip(&read) {
+                if let Some(at) = out[from..].find(old.as_str()) {
+                    out.replace_range(from + at..from + at + old.len(), new);
+                    from += at + new.len();
+                }
+            }
+            // Las posiciones ya estan puestas: sus palabras no deben caer en un `0%` de un degradado.
+            let texts: Vec<String> = ids
+                .iter()
+                .zip(parts)
+                .map(|(id, p)| {
+                    let position = matches!(id, L::background_position_x | L::background_position_y | L::mask_position_x | L::mask_position_y);
+                    if position { String::new() } else { p.1.clone() }
+                })
+                .collect();
+            crate::written::shorthand(&out, ids, &texts)
+        }
+        _ => {
+            let texts: Vec<String> = parts.iter().map(|p| p.1.clone()).collect();
+            crate::written::shorthand(&serialized, ids, &texts)
+        }
+    }
 }
 
 /// Serializa un shorthand a partir de sus longhands; `None` si no puede representarse.

@@ -249,7 +249,7 @@ fn rule_serialization() {
 @container sidebar (min-width: 400px) {
   d { right: 3px; }
 }
-@page :first { margin: 96px; }
+@page :first { margin: 1in; }
 @property --x { syntax: \"<length>\"; inherits: false; initial-value: 0px; }
 .p { color: blue;
   &:hover { color: red; }

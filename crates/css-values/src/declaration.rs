@@ -8,6 +8,7 @@ use crate::properties::{Logical, LonghandId, PropertyValue, parse_value};
 use crate::shorthand::{self, ShorthandId};
 use crate::token::{Token, tokenize};
 use crate::util::{lower, write_ident};
+use crate::written::{self, Pieces, View, Written};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -65,11 +66,21 @@ pub enum DeclId {
     Custom(Rc<str>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Declaration {
     pub id: DeclId,
     pub value: Value,
     pub important: bool,
+    /// El valor como se escribio, si se lee distinto que `value` (ver `written.rs`).
+    written: Option<Written>,
+}
+
+/// Dos declaraciones que computan lo mismo son iguales se escriban como se escriban: la escritura
+/// solo la lee el CSSOM.
+impl PartialEq for Declaration {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.value == other.value && self.important == other.important
+    }
 }
 
 /// Nombre de propiedad tal como puede escribirse en una hoja.
@@ -285,8 +296,11 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
     let raw = |shorthand, deps: Vec<Box<str>>| {
         Value::Raw(Rc::new(RawValue { text: text.into(), has_vars, shorthand, deps: deps.into(), base: opts.base.clone(), quirks: opts.quirks }))
     };
-    let mut push = |id: LonghandId, value: Value| {
-        out.push(Declaration { id: DeclId::Longhand(id), value, important });
+    // Los tramos de `var()` y las propiedades propias se leen como hasta ahora.
+    let toks = View::new(p.tokens(), p.pos());
+    let src = p.source();
+    let mut push = |id: LonghandId, value: Value, written: Option<Written>| {
+        out.push(Declaration { id: DeclId::Longhand(id), value, important, written });
     };
     match id {
         PropertyId::Custom(name) => {
@@ -294,7 +308,7 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
                 return false;
             }
             let value = wide.map_or_else(|| raw(None, deps), Value::Wide);
-            out.push(Declaration { id: DeclId::Custom(name), value, important });
+            out.push(Declaration { id: DeclId::Custom(name), value, important, written: None });
         }
         _ if wide.is_some() || has_vars => {
             if wide.is_none() && !tokens_are_sane(&p) {
@@ -307,7 +321,7 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
             // Las variables que usa sirven para no recalcularla cuando cambian otras.
             let value = wide.map_or_else(|| raw(shorthand, deps), Value::Wide);
             for l in id.longhands() {
-                push(l, value.clone());
+                push(l, value.clone(), None);
             }
         }
         PropertyId::Longhand(l) => {
@@ -315,19 +329,33 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
             let Some(v) = parse_value(l, &mut p, &cx).filter(|_| p.at_end()) else {
                 return false;
             };
-            push(l, if cx.take_dependent() { raw(None, Vec::new()) } else { Value::Parsed(v) });
+            if cx.take_dependent() {
+                push(l, raw(None, Vec::new()), None);
+            } else {
+                // Lo escrito solo se mira si hay algo que el analisis pueda haber cambiado.
+                let written = if written::may_differ(l, toks) { written::of_parsed(l, src, toks, &v) } else { None };
+                push(l, Value::Parsed(v), written);
+            }
         }
         PropertyId::Shorthand(s) => {
-            let cx = Ctx::parse_time(opts.quirks, opts.base.as_ref());
+            // Si hay algo que escribir distinto, el analizador apunta que tramo toco a cada longhand.
+            let pieces = Pieces::default();
+            let wanted = written::may_differ_in(s, toks);
+            let mut cx = Ctx::parse_time(opts.quirks, opts.base.as_ref());
+            if wanted {
+                cx = cx.with_pieces(&pieces);
+            }
             let Some(expanded) = shorthand::parse(s, &mut p, &cx) else { return false };
             if cx.take_dependent() {
                 let value = raw(Some(s), Vec::new());
                 for l in s.longhands() {
-                    push(*l, value.clone());
+                    push(*l, value.clone(), None);
                 }
             } else {
+                let pieces = pieces.borrow();
                 for (l, v) in expanded {
-                    push(l, Value::Parsed(v));
+                    let written = (wanted && written::may_differ(l, toks)).then(|| written::of_shorthand(s, l, &v, src, toks, &pieces)).flatten();
+                    push(l, Value::Parsed(v), written);
                 }
             }
         }
@@ -349,6 +377,27 @@ impl Value {
 }
 
 impl Declaration {
+    /// El valor como lo lee el CSSOM.
+    fn write(&self, out: &mut String) {
+        if let Some(w) = &self.written {
+            return out.push_str(w);
+        }
+        // Lo que se quedo sin analizar conserva su texto: se reescribe al leerlo.
+        if let (DeclId::Longhand(l), Value::Raw(r)) = (&self.id, &self.value)
+            && !r.has_vars
+            && let Some(w) = written::of_unparsed(*l, r)
+        {
+            return out.push_str(&w);
+        }
+        self.value.write(out);
+    }
+
+    fn text(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out);
+        out
+    }
+
     pub fn name(&self) -> Rc<str> {
         match &self.id {
             DeclId::Longhand(l) => l.name().into(),
@@ -450,12 +499,31 @@ impl DeclarationBlock {
             Value::Wide(k) => parts.iter().all(|d| d.value == *first).then(|| k.as_str().into()),
             Value::Raw(r) => {
                 let same = |d: &&Declaration| matches!(&d.value, Value::Raw(o) if Rc::ptr_eq(o, r));
-                (r.shorthand == Some(sh) && parts.iter().all(same)).then(|| r.text.to_string())
+                (r.shorthand == Some(sh) && parts.iter().all(same)).then(|| {
+                    // Con `var()`, como se escribio.
+                    let rewritten = (!r.has_vars).then(|| written::of_text(&r.text)).flatten();
+                    rewritten.map_or_else(|| r.text.to_string(), |w| w.to_string())
+                })
             }
-            Value::Parsed(_) => shorthand::serialize(sh, &|l| match &self.find(&DeclId::Longhand(l))?.value {
-                Value::Parsed(v) => Some(v.clone()),
-                _ => None,
-            }),
+            Value::Parsed(_) => {
+                let serialized = shorthand::serialize(sh, &|l| match &self.find(&DeclId::Longhand(l))?.value {
+                    Value::Parsed(v) => Some(v.clone()),
+                    _ => None,
+                })?;
+                if parts.iter().all(|d| d.written.is_none()) {
+                    return Some(serialized);
+                }
+                // De cada longhand, lo que escribe su valor y como se lee.
+                let texts: Vec<(String, String)> = parts
+                    .iter()
+                    .map(|d| {
+                        let mut parsed = String::new();
+                        d.value.write(&mut parsed);
+                        (parsed, d.text())
+                    })
+                    .collect();
+                Some(shorthand::written(sh, serialized, &texts))
+            }
         }
     }
 
@@ -467,7 +535,7 @@ impl DeclarationBlock {
             Some(PropertyId::Shorthand(s)) => return self.shorthand_value(s).unwrap_or_default(),
             Some(PropertyId::Longhand(l)) => {
                 if let Some(d) = self.find(&DeclId::Longhand(l)) {
-                    d.value.write(&mut out);
+                    d.write(&mut out);
                 }
             }
             Some(PropertyId::Custom(n)) => {
@@ -610,7 +678,7 @@ impl DeclarationBlock {
                     ordered &= i == at;
                     at += 1;
                     open(&mut out, n);
-                    d.value.write(&mut out);
+                    d.write(&mut out);
                     close(&mut out, d.important);
                     continue;
                 }
@@ -646,9 +714,11 @@ impl DeclarationBlock {
                     let before = out.len();
                     open(&mut out, l.name());
                     let start = out.len();
-                    d.value.write(&mut out);
+                    d.write(&mut out);
                     let empty = out.len() == start;
-                    ordered &= i == at && !empty;
+                    // La pieza de una abreviatura sin analizar, escrita suelta, no se relee como tal.
+                    let piece = matches!(&d.value, Value::Raw(r) if r.shorthand.is_some());
+                    ordered &= i == at && !empty && !piece;
                     at += 1;
                     if empty {
                         // Sin valor no se escribe la declaracion.

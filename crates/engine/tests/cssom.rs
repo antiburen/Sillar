@@ -504,3 +504,43 @@ fn page_rule_y_las_condiciones_de_container() {
         r#"[{"name":"c","query":"(min-width: 1px)"}]|true|true"#
     );
 }
+
+/// Lo declarado se lee como se escribio; lo computado, los que consultan el soporte y las
+/// transiciones no notan como se escribio.
+#[test]
+fn how_a_value_was_written_is_only_seen_through_the_cssom() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><style>#t { transition: width 10s; width: 96px }</style><div id=t></div><div id=d></div>");
+    let got = t.js("d.style.width = '96px'; var before = getComputedStyle(d).width;
+         d.style.width = '1in';
+         [before, getComputedStyle(d).width, d.offsetWidth, d.style.width, d.getAttribute('style'),
+          CSS.supports('width', '1in'), CSS.supports('font-weight', 'bold')].join(' ')");
+    assert_eq!(got, "96px 96px 96 1in width: 1in; true true");
+    // El mismo ancho escrito de otra forma no arranca una transicion.
+    let got = t.js("var x = document.getElementById('t'); getComputedStyle(x).width; x.style.width = '1in';
+         [getComputedStyle(x).width, x.getAnimations().length, document.styleSheets[0].cssRules[0].style.width].join(' ')");
+    assert_eq!(got, "96px 0 96px");
+    // La regla, el estilo en linea y uno con mas declaraciones de las que se guardan analizadas.
+    let got = t.js("var s = new CSSStyleSheet(); s.replaceSync('a { margin: 1in 2pt; font-weight: bold } @supports (width: 1in) { b { width: 1IN } }');
+         var long = 'width: 1in; ' + Array.from({ length: 70 }, (_, i) => '--v' + i + ': 1').join('; ');
+         d.setAttribute('style', long); var first = d.style.width; d.style.color = 'red';
+         [s.cssRules[0].cssText, s.cssRules[1].cssRules[0].style.width, first, d.style.width, d.getAttribute('style').startsWith('width: 1in;')].join(' / ')");
+    assert_eq!(got, "a { margin: 1in 2pt; font-weight: bold; } / 1in / 1in / 1in / true");
+}
+
+/// Escribir el mismo valor de otra forma solo recalcula ese elemento: el valor computado no cambia
+/// y no baja a sus descendientes.
+#[test]
+fn another_spelling_of_the_same_value_restyles_only_that_element() {
+    let mut t = Test::scripted();
+    let mut html = String::from("<!DOCTYPE html><div id=box style='width: 96px'>");
+    for _ in 0..50 {
+        html.push_str("<p><b>x</b></p>");
+    }
+    t.load(&html);
+    t.paint();
+    let before = t.page.restyled_elements();
+    assert_eq!(t.js("box.style.width = '1in'; [box.offsetWidth, box.style.width].join(' ')"), "96 1in");
+    let n = t.page.restyled_elements() - before;
+    assert!(n <= 1, "{n} elementos recalculados");
+}
