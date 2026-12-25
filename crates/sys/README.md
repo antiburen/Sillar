@@ -5,7 +5,7 @@ Operating system calls, one of the few crates allowed to use `unsafe` (RULES, ru
 processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media Foundation and WASAPI.
 
 ## Allowed dependencies
-None (only `std`). It is the base: it cannot depend on any other crate in the workspace.
+`rsm-sys-ffi` (Win32 types, `kernel32`, COM and the loading of system libraries), and nothing else.
 
 ## Public interface
 - `window`: windows with a custom frame, events and system dialogs.
@@ -38,4 +38,4 @@ null sink). Not directly in the smoke level: it is covered by `rsmium --test pro
 
 ## Key files
 `src/sandbox.rs`, `src/process.rs`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/w32/`
-(FFI declarations).
+(window declarations; the rest are in `rsm-sys-ffi`).

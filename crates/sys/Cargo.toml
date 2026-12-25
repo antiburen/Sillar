@@ -11,6 +11,7 @@ license.workspace = true
 pruebas = []
 
 [dependencies]
+rsm-sys-ffi.workspace = true
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]

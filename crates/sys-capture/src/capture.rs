@@ -4,8 +4,9 @@
 //! Las camaras salen de `MFEnumDeviceSources` sin activar sus fuentes; el audio, de los extremos
 //! activos de WASAPI.
 
-use rsm_sys::base::{self, ComPtr, GUID, PROPVARIANT, guid, hr_check};
-use rsm_sys::{com_call, dll_api};
+use rsm_sys::media::start_media_foundation;
+use rsm_sys_ffi::com::{self, ComPtr, GUID, PROPVARIANT, guid, hr_check};
+use rsm_sys_ffi::{com_call, dll_api};
 use std::ffi::c_void;
 use std::io;
 use std::sync::OnceLock;
@@ -74,7 +75,7 @@ dll_api! { struct Sources from "mf.dll" {
 
 /// Los dispositivos presentes. Los de una clase que no se pueda leer faltan.
 pub fn enumerate() -> io::Result<Vec<Device>> {
-    base::init_thread()?;
+    com::init_thread()?;
     let mut out = Vec::new();
     audio(Kind::AudioInput, &mut out)?;
     if let Err(e) = cameras(&mut out) {
@@ -145,7 +146,7 @@ fn endpoint_id(device: &ComPtr) -> String {
 
 fn audio(kind: Kind, out: &mut Vec<Device>) -> io::Result<()> {
     let flow = i32::from(kind == Kind::AudioInput);
-    let api = base::Combase::get()?;
+    let api = com::Combase::get()?;
     let mut p = std::ptr::null_mut();
     // SAFETY: creacion documentada del enumerador; `p` recibe una referencia.
     let enumerator = unsafe {
@@ -196,7 +197,7 @@ fn attribute(source: &ComPtr, key: &GUID) -> String {
 }
 
 fn cameras(out: &mut Vec<Device>) -> io::Result<()> {
-    base::start_media_foundation()?;
+    start_media_foundation()?;
     let mut a = std::ptr::null_mut();
     let api = Attributes::get()?;
     // SAFETY: MFCreateAttributes entrega una referencia en `a`.

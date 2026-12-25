@@ -5,7 +5,7 @@ API. Today it only lists devices and counts arrivals and removals; it does not o
 microphone turns on). Capture itself is not written.
 
 ## Allowed dependencies
-`rsm-sys` (its `base` module: COM, Media Foundation and the loading of system libraries).
+`rsm-sys` (starting Media Foundation) and `rsm-sys-ffi` (COM and the loading of system libraries).
 
 ## Public interface
 `enumerate` (`Device`, `Kind`) and `changes`.

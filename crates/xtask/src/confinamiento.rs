@@ -9,8 +9,9 @@
 //!   `unsafe`). Nada puede bajar los lints: `.cargo/config.toml` solo tiene el alias `x` y los flujos de CI no
 //!   usan `--cap-lints` ni `-A`;
 //! - el texto: `unsafe`, `allow(unsafe_code)`, `proc_macro` y `unsafe` en los ejemplos de la documentacion fuera de
-//!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`rsm-sys` y
-//!   `rsm-sys-capture`); y lo vetado de cada crate de la lista;
+//!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`rsm-sys`,
+//!   `rsm-sys-ffi` y `rsm-sys-capture`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
+//!   `rsm-sys-ffi`, y ninguno la reexporta ni enseña sus tipos sin `#[doc(hidden)]`;
 //! - el disco: lo que Cargo compila o enlaza esta todo a la vista. Ningun binario enlazable versionado, ningun `.rs`
 //!   escondido por `.gitignore` ni enlace simbolico en `crates/`, scripts de compilacion solo los de
 //!   [`SCRIPTS_DE_COMPILACION`] (buscados en disco como hace Cargo, y comparados enteros con su copia de aqui);
@@ -43,6 +44,13 @@ pub struct CrateUnsafe {
     /// Si puede usar `#[path]` (solo a un archivo de la misma carpeta).
     pub path: bool,
 }
+
+/// La FFI cruda que comparten los de la lista: nadie mas depende de ella y sus tipos no salen en sus APIs.
+const CRUDO: &str = "crates/sys-ffi";
+const CRUDO_PAQUETE: &str = "rsm-sys-ffi";
+
+/// Nombres que solo vienen de [`CRUDO`].
+const TIPOS_CRUDOS: &[&str] = &["rsm_sys_ffi", "ComPtr", "Combase", "SystemLibrary", "PROPVARIANT", "GUID", "HANDLE", "HMODULE", "HWND", "PSID"];
 
 /// Crates que pueden usar `unsafe` (RULES, regla 3), uno por motivo y cada uno con una API segura pequena,
 /// `// SAFETY:` en cada bloque, sus pruebas y revision de seguridad en cada cambio. Todos los demas heredan
@@ -83,6 +91,7 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
         path: false,
     },
     CrateUnsafe { dir: "crates/sys-capture", motivo: "captura de camara y microfono (FFI)", vetado: &[], no_std: false, ffi: true, path: false },
+    CrateUnsafe { dir: CRUDO, motivo: "FFI cruda compartida: kernel32, COM y carga de DLL", vetado: &[], no_std: false, ffi: true, path: false },
 ];
 
 /// Los lints que cada crate de la lista pone como error en su manifiesto: un bloque `unsafe` sin su `// SAFETY:` no
@@ -610,8 +619,7 @@ pub fn comprobar_rs(rel: &str, texto: &str, codigo: &str, paquetes: &BTreeSet<St
     // FFI solo en el crate del sistema operativo: un `#[link]` a una biblioteca con un inicializador corre codigo
     // nativo sin `unsafe` (en la edicion 2021 los bloques `extern` ni siquiera lo pedian).
     if !lista_de.is_some_and(|c| c.ffi) {
-        let ffi =
-            |p: usize, que: &str| error(rel, rust::linea_de(codigo, p), "unsafe", format!("{que} fuera de rsm-sys y rsm-sys-capture (FFI; RULES, regla 3)"));
+        let ffi = |p: usize, que: &str| error(rel, rust::linea_de(codigo, p), "unsafe", format!("{que} fuera de los crates con FFI (RULES, regla 3)"));
         for (p, _, a) in &attrs {
             if usa_clave(a, "link") {
                 out.push(ffi(*p, "`#[link]`"));
@@ -724,6 +732,11 @@ pub fn comprobar_rs(rel: &str, texto: &str, codigo: &str, paquetes: &BTreeSet<St
             }
         }
     }
+    if c.dir != CRUDO {
+        for p in reexporta_lo_crudo(codigo) {
+            out.push(error(rel, linea(p), "unsafe", format!("{} no reexporta {CRUDO_PAQUETE}: lo crudo no sale de la lista", c.dir)));
+        }
+    }
     let comp = compacto(codigo);
     for v in c.vetado {
         for p in buscar_compacto(&comp, v) {
@@ -796,6 +809,47 @@ fn nombra_pruebas(v: &Valor) -> bool {
     }
 }
 
+/// Si la entrada de manifiesto anade a un crate la dependencia de la FFI cruda (o, en el del workspace, le pone otro
+/// nombre por el que pedirla).
+fn depende_de_lo_crudo(k: &[String], v: &Valor) -> bool {
+    let texto = if let Valor::Cadena(t) = v { t.as_str() } else { "" };
+    let ultimo = k.last().map(String::as_str).unwrap_or("");
+    let como_otro = (ultimo == "package" && texto == CRUDO_PAQUETE) || (ultimo == "path" && texto.trim_end_matches('/').ends_with("sys-ffi"));
+    let propia = k.iter().position(|t| t == CRUDO_PAQUETE);
+    let en_dependencias = k.iter().any(|t| t.ends_with("dependencies"));
+    if k.first().is_some_and(|t| t == "workspace") {
+        // `[workspace.dependencies]` lo declara con su nombre; otro nombre es un atajo.
+        return como_otro && propia.is_none();
+    }
+    en_dependencias && (como_otro || propia.is_some())
+}
+
+/// Las APIs de los crates de la lista no ensenan la FFI cruda: un tipo suyo en una firma publica lleva
+/// `#[doc(hidden)]` (es para otro crate de la lista).
+pub fn comprobar_api_cruda(raiz: &Path) -> Vec<Problema> {
+    let mut out = Vec::new();
+    for c in CRATES_UNSAFE.iter().filter(|c| c.dir != CRUDO) {
+        for l in crate::api::interfaz_visible(&raiz.join(c.dir)).unwrap_or_default() {
+            if TIPOS_CRUDOS.iter().any(|t| rust::palabras(&l, t).next().is_some()) {
+                let que = format!("la API publica de {} ensena algo de {CRUDO_PAQUETE} sin `#[doc(hidden)]`: {l}", c.dir);
+                out.push(error(&format!("{}/src/lib.rs", c.dir), 1, "unsafe", que));
+            }
+        }
+    }
+    out
+}
+
+/// Posiciones de los `pub use` (no los `pub(..) use`) que nombran la FFI cruda.
+fn reexporta_lo_crudo(codigo: &str) -> Vec<usize> {
+    rust::palabras(codigo, "pub")
+        .filter(|&p| {
+            let resto = codigo[p + 3..].trim_start();
+            let es_use = resto.strip_prefix("use").is_some_and(|r| r.starts_with(|c: char| c.is_whitespace() || c == ':' || c == '{'));
+            es_use && rust::palabras(resto.split(';').next().unwrap_or(""), "rsm_sys_ffi").next().is_some()
+        })
+        .collect()
+}
+
 /// Reglas de `unsafe` de un manifiesto. `texto` es el original (para lo que el lector de TOML no entiende).
 pub fn comprobar_manifiesto(rel: &str, texto: &str, e: &[toml::Entrada]) -> Vec<Problema> {
     let mut out = Vec::new();
@@ -827,6 +881,10 @@ pub fn comprobar_manifiesto(rel: &str, texto: &str, e: &[toml::Entrada]) -> Vec<
         let normal = k.first().is_some_and(|t| t != "features") && !k.iter().any(|t| t == "dev-dependencies");
         if (caracteristica || normal) && !matches!(v, Valor::Tabla(_)) && nombra_pruebas(v) {
             out.push(error(rel, *linea, "pruebas", "la caracteristica `pruebas` solo la activan las dependencias de desarrollo".into()));
+        }
+        // De la FFI cruda solo dependen los de la lista, por su nombre o por cualquier otro.
+        if !de_la_lista && depende_de_lo_crudo(k, v) {
+            out.push(error(rel, *linea, "unsafe", format!("de {CRUDO_PAQUETE} solo dependen los crates de la lista ({}; RULES, regla 3)", lista())));
         }
         // El script de compilacion solo puede ser el `build.rs` por defecto; `build = false` lo apaga y se admite.
         if k == &["package", "build"] && v != &Valor::Bool(false) {

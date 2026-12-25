@@ -240,6 +240,30 @@ fn tiene_attr(item: &Item, f: impl Fn(&str) -> bool) -> bool {
     item.attrs.iter().any(|a| f(&a.split_whitespace().collect::<String>()))
 }
 
+/// La firma de una estructura de tupla sin los campos que no son `pub`: no salen del crate.
+fn sin_campos_privados(firma: &str) -> String {
+    let mut genericos = 0i32;
+    let abre = firma.char_indices().find(|&(i, c)| {
+        match c {
+            '<' => genericos += 1,
+            '>' if !firma[..i].ends_with('-') => genericos -= 1,
+            _ => {}
+        }
+        c == '(' && genericos == 0
+    });
+    match (abre, firma.rfind(')')) {
+        (Some((i, _)), Some(j)) if i < j => {
+            let campos: Vec<String> = partir_comas(&firma[i + 1..j]).into_iter().filter(|c| publico(c) == Some(true)).collect();
+            format!("{}({}){}", &firma[..i], campos.join(", "), &firma[j + 1..])
+        }
+        _ => firma.to_string(),
+    }
+}
+
+fn es_oculto(item: &Item) -> bool {
+    tiene_attr(item, |a| a == "#[doc(hidden)]")
+}
+
 fn es_de_prueba(item: &Item) -> bool {
     tiene_attr(item, |a| a.starts_with("#[cfg(test") || a == "#[test]" || a.starts_with("#[cfg(all(test"))
 }
@@ -259,6 +283,8 @@ struct Crate {
     modulos: BTreeMap<String, Modulo>,
     /// (nombre del tipo, cabecera del impl, metodos publicos)
     impls: Vec<(String, String, Vec<String>)>,
+    /// Solo lo que se ve: ni lo que lleva `#[doc(hidden)]` ni campos privados.
+    sin_ocultos: bool,
 }
 
 fn unir(base: &str, nombre: &str) -> String {
@@ -286,7 +312,7 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
     }
     c.modulos.entry(ruta.to_string()).or_default().publico = publico_mod;
     for item in partir(codigo, crudo) {
-        if es_de_prueba(&item) {
+        if es_de_prueba(&item) || (c.sin_ocultos && es_oculto(&item)) {
             continue;
         }
         let Some((clase_, nombre)) = clase(&item.cabecera) else { continue };
@@ -322,7 +348,7 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
                     && let (Some(cu), Some(cc)) = (&item.cuerpo, &item.cuerpo_crudo)
                 {
                     for m in partir(cu, cc) {
-                        if publico(&m.cabecera) == Some(true) && !es_de_prueba(&m) {
+                        if publico(&m.cabecera) == Some(true) && !es_de_prueba(&m) && !(c.sin_ocultos && es_oculto(&m)) {
                             metodos.push(normalizar(&sin_visibilidad(&m.cabecera)));
                         }
                     }
@@ -343,7 +369,8 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
                 m.items.insert(format!("use {cab}"), vec![cab.clone()]);
             }
             _ => {
-                let mut lineas = vec![quitar_inicializador(&cab, clase_)];
+                let firma = quitar_inicializador(&cab, clase_);
+                let mut lineas = vec![if c.sin_ocultos && clase_ == "struct" { sin_campos_privados(&firma) } else { firma }];
                 if let Some(cu) = &item.cuerpo {
                     match clase_ {
                         "struct" | "union" => {
@@ -476,9 +503,18 @@ fn resolver(c: &Crate, desde: &str, camino: &[String]) -> Option<String> {
 
 /// Interfaz publica de un crate, o `None` si no tiene biblioteca.
 pub fn interfaz(dir_crate: &Path) -> Option<Vec<String>> {
+    interfaz_de(dir_crate, false)
+}
+
+/// Como [`interfaz`], solo lo que se ve desde fuera: sin lo marcado `#[doc(hidden)]` ni campos privados.
+pub fn interfaz_visible(dir_crate: &Path) -> Option<Vec<String>> {
+    interfaz_de(dir_crate, true)
+}
+
+fn interfaz_de(dir_crate: &Path, sin_ocultos: bool) -> Option<Vec<String>> {
     let lib = dir_crate.join("src").join("lib.rs");
     let t = std::fs::read_to_string(&lib).ok()?;
-    let mut c = Crate::default();
+    let mut c = Crate { sin_ocultos, ..Crate::default() };
     leer_modulo(&mut c, "", true, &rust::solo_codigo(&t), &t, &lib, 0);
     let mut out: BTreeSet<String> = BTreeSet::new();
     let mut tipos: BTreeSet<String> = BTreeSet::new();

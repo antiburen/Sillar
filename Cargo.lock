@@ -619,13 +619,21 @@ dependencies = [
 [[package]]
 name = "rsm-sys"
 version = "0.1.0"
+dependencies = [
+ "rsm-sys-ffi",
+]
 
 [[package]]
 name = "rsm-sys-capture"
 version = "0.1.0"
 dependencies = [
  "rsm-sys",
+ "rsm-sys-ffi",
 ]
+
+[[package]]
+name = "rsm-sys-ffi"
+version = "0.1.0"
 
 [[package]]
 name = "rsm-temporal"

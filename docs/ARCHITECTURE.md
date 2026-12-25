@@ -263,7 +263,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | Crate | Depends on | Role |
 |---|---|---|
 | sys | - | operating system calls (one of the `unsafe` crates): Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
-| sys-capture | sys | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture and captureproc |
+| sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to Windows: Win32 types and `kernel32`, COM, system libraries |
+| sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture and captureproc |
 | arch | - | CPU instructions (one of the `unsafe` crates, no operating system): prefetch hints (`prefetch_read`) and safe SIMD (`simd`) |
 | codec | - | inflate, gzip, zlib, brotli, zstd, checksums, base64 |
 | url | - | URL Standard, origins, registrable domain |
@@ -373,7 +374,8 @@ own and the rest of the code is safe Rust by construction:
 | Crate | Reason | Notes |
 |---|---|---|
 | sys | operating system calls (FFI) | with sys-capture, the only crates that know the OS; a Linux port replaces their insides, not their API |
-| sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit; shares COM helpers through `rsm_sys::base` |
+| sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit |
+| sys-ffi | the raw FFI of the two above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `rsm-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
 
@@ -394,7 +396,9 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   examples (fenced or indented blocks in `///`, `//!`, `#[doc]` and Markdown; `doc = <macro>!` only as `include_str!` of
   a `.md`) only in files that belong exactly to a listed package (not to a package
   nested inside it). File extensions are compared case-insensitively (`a.RS` is `a.rs` on NTFS). FFI (`#[link]`,
-  `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `rsm-sys` and `rsm-sys-capture`.
+  `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `rsm-sys`, `rsm-sys-ffi` and
+  `rsm-sys-capture`. Only the listed crates depend on `rsm-sys-ffi`, none re-exports it, and its types appear in their
+  public signatures only under `#[doc(hidden)]`.
   Each listed crate also
   has its own banned constructs: `rsm-arch` is `#![no_std]` with no `extern crate` at all (it detects the CPU itself),
   without `no_mangle`, `export_name`, `link_section`, `global_asm`, `std::fs`, `std::process`, `std::net`...; none of

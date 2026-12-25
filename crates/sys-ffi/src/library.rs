@@ -1,11 +1,8 @@
-//! Lo que comparte con el otro crate de FFI del sistema (`rsm-sys-capture`): COM, Media Foundation y la carga
-//! de bibliotecas del sistema, ademas de las macros `com_call!` y `dll_api!`. Nadie mas lo necesita.
+//! Una DLL de System32 y sus simbolos.
 
 use crate::w32;
 use std::ffi::c_void;
 use std::io;
-
-pub use crate::media::com::{ComPtr, Combase, GUID, PROPVARIANT, guid, hr_check, init_thread, start_media_foundation};
 
 /// Una DLL de System32, cargada mientras viva el proceso.
 #[derive(Clone, Copy)]
@@ -23,6 +20,14 @@ impl SystemLibrary {
         w32::load_system_library(name).map(SystemLibrary)
     }
 
+    /// Un modulo que ya esta cargado, del que se quieren simbolos.
+    ///
+    /// # Safety
+    /// `module` es nulo o el HMODULE de un modulo que no se descarga mientras se use lo que se resuelva de el.
+    pub unsafe fn loaded(module: w32::HMODULE) -> SystemLibrary {
+        SystemLibrary(module)
+    }
+
     /// La direccion de una funcion exportada. `name` acaba en NUL.
     pub fn symbol(&self, name: &str) -> io::Result<*mut c_void> {
         if !name.ends_with('\0') {
@@ -36,7 +41,7 @@ impl SystemLibrary {
     /// # Safety
     /// No se vuelve a usar ninguna direccion que haya dado [`Self::symbol`], ni queda nada vivo
     /// que la biblioteca haya entregado.
-    pub(crate) unsafe fn unload(&self) {
+    pub unsafe fn unload(&self) {
         // SAFETY: lo que promete quien llama a esta.
         unsafe { w32::free_library(self.0) };
     }

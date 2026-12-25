@@ -12,6 +12,7 @@
 //! (se pierde el atajo, no otra cosa) y se anota una vez.
 
 use crate::w32::{self, HANDLE, HMODULE, k32};
+use rsm_sys_ffi::SystemLibrary;
 use std::ffi::c_void;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -85,8 +86,8 @@ fn watch() -> io::Result<()> {
     }
     let ntdll = w32::wide("ntdll.dll")?;
     // SAFETY: cadena terminada en NUL; ntdll esta siempre cargada y no se descarga.
-    let ntdll = unsafe { k32::GetModuleHandleW(ntdll.as_ptr()) };
-    let register = w32::proc_address(ntdll, "LdrRegisterDllNotification\0")?;
+    let ntdll = unsafe { SystemLibrary::loaded(k32::GetModuleHandleW(ntdll.as_ptr())) };
+    let register = ntdll.symbol("LdrRegisterDllNotification\0")?;
     // SAFETY: es la firma documentada de `LdrRegisterDllNotification`.
     let register: unsafe extern "system" fn(u32, unsafe extern "system" fn(u32, *const Loaded, *mut c_void), *mut c_void, *mut *mut c_void) -> i32 =
         unsafe { std::mem::transmute(register) };
@@ -228,9 +229,9 @@ unsafe fn divert(slot: *mut usize, name: usize, delayed: bool) {
     let exported = |dll: &str| -> usize {
         let Ok(w) = w32::wide(dll) else { return 0 };
         // SAFETY: cadena terminada en NUL; estas dos DLL no se descargan nunca.
-        let m: HMODULE = unsafe { k32::GetModuleHandleW(w.as_ptr()) };
+        let m = unsafe { SystemLibrary::loaded(k32::GetModuleHandleW(w.as_ptr())) };
         let Ok(symbol) = std::str::from_utf8(NAMES[name]) else { return 0 };
-        w32::proc_address(m, &format!("{symbol}\0")).map_or(0, |p| p as usize)
+        m.symbol(&format!("{symbol}\0")).map_or(0, |p| p as usize)
     };
     let (in_kernel32, in_kernelbase) = (exported("kernel32.dll"), exported("kernelbase.dll"));
     // Lo que se llamara para las cargas que no son la negada. En una importacion normal tiene que

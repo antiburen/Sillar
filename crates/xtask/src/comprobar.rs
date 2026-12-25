@@ -440,6 +440,7 @@ pub fn ejecutar(raiz: &Path, op: &Opciones) -> bool {
     };
     problemas.extend(confinamiento::comprobar_workspace(raiz, &g, &lista, &paquetes));
     problemas.extend(confinamiento::comprobar_disco(raiz, &g, &lista, &omitidos));
+    problemas.extend(confinamiento::comprobar_api_cruda(raiz));
     let t_api = Instant::now();
     for (ruta, m) in api::comprobar(raiz, &g) {
         problemas.push(error(&ruta, 0, "api", m));

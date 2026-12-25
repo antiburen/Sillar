@@ -585,3 +585,45 @@ fn los_de_la_lista_exigen_safety() {
         assert_eq!(rs(&format!("{dir}/src/a.rs"), src, &p), [1, 2], "{dir}");
     }
 }
+
+/// Un crate fuera de la lista que pide la FFI cruda, por su nombre, por otro o solo en pruebas, es un error.
+#[test]
+fn de_la_ffi_cruda_solo_depende_la_lista() {
+    for extra in [
+        "[dependencies]\nrsm-sys-ffi.workspace = true",
+        "[dependencies]\nrsm-sys-ffi = { path = \"../sys-ffi\" }",
+        "[dev-dependencies]\nrsm-sys-ffi.workspace = true",
+        "[dependencies]\nffi = { path = \"../sys-ffi\" }",
+        "[dependencies]\nffi = { package = \"rsm-sys-ffi\", path = \"../x\" }",
+        "[target.'cfg(windows)'.dependencies]\nrsm-sys-ffi.workspace = true",
+    ] {
+        let e = man("crates/x/Cargo.toml", &paquete(extra));
+        assert!(e.iter().any(|p| p.mensaje.contains("rsm-sys-ffi")), "{extra}: {e:#?}");
+    }
+    let de_la_lista = format!("[package]\nname = \"rsm-sys\"\nedition.workspace = true\n[dependencies]\nrsm-sys-ffi.workspace = true\n{LINTS_SAFETY}");
+    assert!(man("crates/sys/Cargo.toml", &de_la_lista).is_empty());
+    let raiz = |dep: &str| man("Cargo.toml", &format!("{WS}[workspace.dependencies]\n{dep}\n"));
+    assert!(raiz("rsm-sys-ffi = { path = \"crates/sys-ffi\" }").is_empty());
+    assert_eq!(raiz("ffi = { path = \"crates/sys-ffi\" }").len(), 1);
+    assert_eq!(raiz("ffi = { package = \"rsm-sys-ffi\", path = \"crates/x\" }").len(), 1);
+}
+
+/// Los de la lista no reexportan la FFI cruda ni ensenan sus tipos sin `#[doc(hidden)]`.
+#[test]
+fn lo_crudo_no_sale_en_las_apis() {
+    let p = paq(&["crates/sys", "crates/sys-ffi"]);
+    let src = "pub use rsm_sys_ffi::com::ComPtr;\npub use {std::io, rsm_sys_ffi::w32};\npub(crate) use rsm_sys_ffi::k32;\nuse rsm_sys_ffi::SystemLibrary;\n";
+    assert_eq!(rs("crates/sys/src/a.rs", src, &p), [1, 2]);
+    assert!(rs("crates/sys-ffi/src/a.rs", "pub use rsm_sys_ffi::x;", &p).is_empty());
+
+    let t = Temporal::nuevo("api-cruda");
+    escribir(
+        &t.0,
+        "crates/sys/src/lib.rs",
+        "mod privado;\npub struct S;\nimpl S {\n    pub fn a(&self) -> GUID { g() }\n    #[doc(hidden)]\n    pub fn b(&self) -> GUID { g() }\n}\npub fn c(p: &ComPtr) {}\n#[doc(hidden)]\npub fn d(p: &ComPtr) {}\npub(crate) fn e(p: &ComPtr) {}\npub fn f(componente: u32) {}\npub struct T(ComPtr, pub(crate) GUID, pub u8);\npub struct U<F: Fn(u8) -> u8>(F, ComPtr);\n",
+    );
+    escribir(&t.0, "crates/sys/src/privado.rs", "pub fn h() -> ComPtr { x() }\n");
+    let e = comprobar_api_cruda(&t.0);
+    assert_eq!(e.len(), 2, "{e:#?}");
+    assert!(e.iter().any(|x| x.mensaje.contains("fn a")) && e.iter().any(|x| x.mensaje.contains("fn c")), "{e:#?}");
+}
