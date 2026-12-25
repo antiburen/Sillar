@@ -54,6 +54,9 @@ pub enum CaptureError {
     Overconstrained,
 }
 
+/// Nombre del valor del documento (`Cx::misc`) que vale `true` mientras captura.
+pub const CAPTURING: &str = "capturing";
+
 /// Lo que pide el documento (ver [`Host::capture_send`](crate::host::Host::capture_send)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureOp {

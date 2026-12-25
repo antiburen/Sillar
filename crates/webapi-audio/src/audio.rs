@@ -1119,9 +1119,11 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
         (
             "activated",
             0,
-            Box::new(|cx, _, _, _| {
+            Box::new(|cx, rt, _, _| {
+                // Con una pista de captura viva no hace falta gesto.
+                let capturing = cx.misc(rt, rsm_webapi_host::capture::CAPTURING) == Value::TRUE;
                 let p = cx.page.borrow();
-                Ok(Value::boolean(p.user_activation || p.has_been_active))
+                Ok(Value::boolean(capturing || p.user_activation || p.has_been_active))
             }),
         ),
         (

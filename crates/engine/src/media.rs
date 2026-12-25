@@ -179,6 +179,8 @@ pub(crate) struct Medias {
     formats: Option<Formats>,
     /// El usuario toco la pagina: ya puede sonar.
     pub activated: bool,
+    /// El documento tiene una pista de captura viva: mientras, tambien puede.
+    pub capturing: bool,
     orders: Vec<Order>,
     notices: Vec<(NodeId, w::MediaNotice)>,
     pip_notices: Vec<(NodeId, w::PipNotice)>,
@@ -394,7 +396,7 @@ impl Medias {
     /// Aplica `f` al estado del elemento y reparte lo que salga.
     fn with<R>(&mut self, doc: &Document, n: NodeId, base: &Url, f: impl FnOnce(&mut Element, &Markup, bool, Option<i64>) -> R) -> Option<R> {
         let markup = self.markup(doc, n, base);
-        let activated = self.activated;
+        let activated = self.activated || self.capturing;
         let m = self.entry(doc, n)?;
         m.looping = markup.looping;
         let clock = m.clock();

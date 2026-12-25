@@ -551,6 +551,10 @@ concedido, «Quitar el permiso de este sitio») y solo entonces el dispositivo; 
 sitio» (se guarda por el sitio de la pestaña; en incógnito, solo en memoria), «Permitir esta vez» (vale para ese
 documento) y «No permitir» (se guarda), y cerrarla tres veces sin contestar bloquea el sitio una semana; un marco de
 otro origen necesita además `Permissions-Policy`. De las restricciones solo se aplica `deviceId`.
+Mientras el documento tiene alguna pista capturada viva, `AudioContext`, `<audio>` y `<video>` pueden sonar sin gesto
+del usuario, como en Chrome (`DocumentIsCapturingUserMedia`); cuenta solo el documento que capturó, no sus marcos ni
+quien lo contiene, ni el sonido que no sale de `getUserMedia`. Al acabar la captura sigue lo que ya sonaba y lo nuevo
+vuelve a pedir gesto.
 
 Todavía no: vídeo, `getDisplayMedia` (compartir pantalla no está aprobado), las demás restricciones de audio (no hay
 cancelación de eco, supresión de ruido ni ganancia automática, y `getSettings` lo dice), Web Audio

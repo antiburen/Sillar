@@ -39,6 +39,8 @@ struct State {
     opening: Vec<(u32, Rooted, Option<stream::DeviceId>)>,
     /// Los flujos abiertos que aun tienen alguna pista viva.
     sources: Vec<Rc<Source>>,
+    /// Lo ultimo que se dijo de si el documento captura.
+    capturing: bool,
 }
 
 impl Drop for State {

@@ -35,7 +35,7 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
     [entry, "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()
 }
 
-fn read_head(s: &mut TcpStream) -> Option<()> {
+fn read_head(s: &mut TcpStream) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     let mut b = [0u8; 1];
     while !buf.ends_with(b"\r\n\r\n") {
@@ -44,10 +44,24 @@ fn read_head(s: &mut TcpStream) -> Option<()> {
             _ => return None,
         }
     }
-    Some(())
+    Some(buf)
 }
 
-/// Sirve `page` en cualquier ruta.
+/// Un segundo de silencio en WAV (8000 Hz, 16 bits, mono).
+fn silence() -> Vec<u8> {
+    let mut wav = b"RIFF".to_vec();
+    wav.extend(16036u32.to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    for (value, bytes) in [(16u32, 4), (1, 2), (1, 2), (8000, 4), (16000, 4), (2, 2), (16, 2)] {
+        wav.extend(&value.to_le_bytes()[..bytes]);
+    }
+    wav.extend(b"data");
+    wav.extend(16000u32.to_le_bytes());
+    wav.resize(wav.len() + 16000, 0);
+    wav
+}
+
+/// Sirve `page` en cualquier ruta, salvo `/silencio.wav`.
 fn server(page: String) -> u16 {
     let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = l.local_addr().unwrap().port();
@@ -56,9 +70,14 @@ fn server(page: String) -> u16 {
             let Ok(mut s) = s else { continue };
             let page = page.clone();
             std::thread::spawn(move || {
-                while read_head(&mut s).is_some() {
-                    let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n", page.len());
-                    if s.write_all(out.as_bytes()).and_then(|_| s.write_all(page.as_bytes())).is_err() {
+                while let Some(head) = read_head(&mut s) {
+                    let (kind, body) = if head.starts_with(b"GET /silencio.wav ") {
+                        ("audio/wav", silence())
+                    } else {
+                        ("text/html; charset=utf-8", page.clone().into_bytes())
+                    };
+                    let out = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n", body.len());
+                    if s.write_all(out.as_bytes()).and_then(|_| s.write_all(&body)).is_err() {
                         return;
                     }
                 }
@@ -276,6 +295,29 @@ async function ask() {
 const say = async () => document.title = await ask();
 const order = location.search.slice(1);
 if (order === 'pedir') say();
+// Sin ningun gesto: antes de capturar no suena nada solo, mientras si, y despues otra vez no.
+if (order === 'sonido') (async () => {
+  const played = () => new Audio('/silencio.wav').play().then(() => 'suena', e => e.name);
+  const made = () => new AudioContext().state;
+  const before = [made(), await played()];
+  await ask();
+  const running = new AudioContext();
+  const auto = document.createElement('audio');
+  auto.autoplay = auto.loop = true;
+  const started = new Promise(done => auto.onplaying = done);
+  auto.src = '/silencio.wav';
+  document.body.append(auto);
+  await started;
+  // Un marco no captura aunque lo haga quien lo contiene.
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  const during = [running.state, await played(), made(), new frame.contentWindow.AudioContext().state];
+  tracks.at(-1).stop();
+  // Lo que ya sonaba sigue; lo nuevo vuelve a pedir gesto, tambien con sonido propio en un flujo.
+  running.createMediaStreamDestination();
+  const after = [running.state, auto.paused, made(), await played()];
+  document.title = 'sonido ' + [before, during, after].join(' ');
+})().catch(e => document.title = 'sonido ' + e.name + ' ' + e.message);
 // Lo hace sonar en un `<audio>` (en silencio), y para la pista cuando el tiempo avanza.
 if (order === 'sonar') say().then(() => {
   const a = new Audio(), seen = [];
@@ -465,6 +507,19 @@ fn one_question_for_simultaneous_requests_and_none_after_blocking() {
     // Una sola pregunta contesta a las dos, y la tercera no llega a preguntar.
     assert_eq!(lines[0], format!("dos {refused} {refused} tres {refused}"), "{log}");
     assert_eq!(lines[1], "nada ", "{log}");
+}
+
+#[test]
+fn a_document_that_captures_may_start_sound_without_a_gesture() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let port = server(STREAM.to_string());
+    let script =
+        format!("navegar http://localhost:{port}/?sonido\nesperar_permiso 120\norden permitir_vez\nesperar_titulo sonido 120\ntitulo titulos.txt\nsalir\n");
+    let (titles, log) = run("sonido", &script);
+    let want = "sonido suspended,NotAllowedError running,suena,running,suspended running,false,suspended,NotAllowedError";
+    assert_eq!(titles, [want], "{log}");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::capture::{AudioFeed, CaptureError, CaptureOp, DeviceKind, MediaDevice, StreamAudio};
+use rsm_webapi_host::capture::{AudioFeed, CAPTURING, CaptureError, CaptureOp, DeviceKind, MediaDevice, StreamAudio};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -264,6 +264,7 @@ pub(crate) fn opened(cx: &Cx, rt: &mut Runtime, request: u32, stream: u32, devic
     };
     let source = Rc::new(Source { stream: Some(stream), device, feed, live: RefCell::default() });
     state(cx, |s| s.sources.push(source.clone()));
+    tell_capturing(cx, rt);
     let track = new_track(cx, rt, &source, true, constraints)?;
     let list = array(rt, &[track.1])?;
     let media = new_stream(cx, rt, None, list)?;
@@ -285,6 +286,7 @@ pub(crate) fn ended(cx: &Cx, rt: &mut Runtime, stream: u32) -> Res<()> {
         Some(s.sources.remove(at))
     });
     let Some(source) = found else { return Ok(()) };
+    tell_capturing(cx, rt);
     let live = std::mem::take(&mut *source.live.borrow_mut());
     for (track, _) in &live {
         track.ended.set(true);
@@ -325,8 +327,20 @@ fn clone_of(cx: &Cx, rt: &mut Runtime, track: &Track) -> Res<(Rc<Track>, Value)>
     Ok((copy, object))
 }
 
+/// Un documento que captura puede sonar sin gesto (Chrome,
+/// `AutoplayPolicy::DocumentIsCapturingUserMedia`). Solo cuentan los flujos abiertos aqui con
+/// `getUserMedia`, no el sonido propio ni el que llegue de fuera. Se anota para `AudioContext` y se
+/// dice al integrador para `<audio>` y `<video>`.
+fn tell_capturing(cx: &Cx, rt: &mut Runtime) {
+    let now = state(cx, |s| !s.sources.is_empty());
+    if state(cx, |s| std::mem::replace(&mut s.capturing, now)) != now {
+        cx.set_misc(rt, CAPTURING, Value::boolean(now));
+        cx.host().set_capturing(now);
+    }
+}
+
 /// La para el script: sin evento. Con la ultima viva del flujo, se le dice al navegador.
-fn stop(cx: &Cx, track: &Rc<Track>) {
+fn stop(cx: &Cx, rt: &mut Runtime, track: &Rc<Track>) {
     if track.ended.replace(true) {
         return;
     }
@@ -340,6 +354,7 @@ fn stop(cx: &Cx, track: &Rc<Track>) {
     };
     if empty {
         state(cx, |s| s.sources.retain(|x| x.stream != source.stream));
+        tell_capturing(cx, rt);
         cx.host().capture_send(CaptureOp::Stop { stream });
     }
 }
@@ -556,7 +571,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         })
         .method("stop", 0, |cx, rt, call| {
             let t = track_of(cx, rt, call.this)?;
-            stop(cx, &t);
+            stop(cx, rt, &t);
             Ok(Value::UNDEFINED)
         })
         .method("clone", 0, |cx, rt, call| {
