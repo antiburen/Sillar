@@ -137,6 +137,16 @@ workers send theirs up through the window that created them. The partition and t
 connections, transactions and requests are chosen by the renderer and checked by the engine. Index keys and generated keys
 are evaluated on the stored clone with `rsm-webapi` functions that the browser passes to the engine.
 
+## Origin private file system
+`navigator.storage.getDirectory()` lives in the browser (`rsm-opfs`), with one engine per profile (the incognito one only in
+memory) on its own thread; copies and `fsync` go to the reading threads, so that one origin does not stop the others. The
+renderer only names things below its own origin with the `FsCall` messages; the browser sets the partition and the origin.
+The names a page gives live only in a sealed index: on disk each file has a number of ours. Contents are records of 16 KiB
+sealed with AES-256-GCM (one random key per file, kept in the index; a new nonce on every write; file, record, generation and
+length as associated data). `createWritable` writes a separate file and swaps it on close; a synchronous access handle writes in
+place, to the copy of each record that is not the committed one. A dedicated worker waits for each answer on its own thread
+and stops waiting if it is terminated; the window never waits.
+
 ## Opaque responses
 A renderer never needs the body of an opaque response to a script's `fetch()`: the browser keeps it (`rsm-host`,
 `parked.rs`) and the renderer gets the opaque head with a number that only its document can use. With that number a
@@ -276,6 +286,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |
 | store | - | what the browser's data stores share: the message format of lists (`tlv`), the deletion of files that could not be removed yet (`erase`) and the sealing contract |
 | idb | codec, store | IndexedDB: keys, message format and the browser's storage engine |
+| opfs | sys, codec, store, files, protocol | the origin private file system, browser side: tree per partition and origin, sealed records, writers, access handles, quota and the thread that serves the renderers (`hub`) |
 | crypto | sys, url | WebCrypto: algorithms, key formats (DER, JWK) and operations; TLS crypto base (`prim`: own SHA-2, HMAC/HKDF, ChaCha20-Poly1305, AES and AES-GCM, X25519, CNG behind the same interface for the rest; `x509`) |
 | tls | crypto | own TLS 1.3 client without I/O plus a blocking stream: records, handshake, key schedule, verifier interface (used by net only behind `own_tls13`, off) |
 | cache-wire | idb | Cache Storage: format of the messages between renderer and browser (the receiver validates) |

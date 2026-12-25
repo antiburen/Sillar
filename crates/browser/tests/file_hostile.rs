@@ -338,6 +338,21 @@ fn messages_over_the_limits_or_of_another_page_kill_the_renderer() {
     }
 }
 
+#[test]
+fn a_renderer_that_opens_handles_without_end_and_never_answers_does_not_stall_the_browser() {
+    let (mut p, page, _) = start("origen");
+    p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() });
+    // De los miles pedidos se abren los del tope.
+    pump(&mut p, |p, _| said(p, page, "abiertos 256 de 5000"));
+    // Deja de leer y pide cientos de MiB: se le expulsa, y el navegador sigue atendiendo.
+    let evs = pump(&mut p, |_, e| e.iter().any(|e| matches!(e, PageEvent::Gone { .. })));
+    let gone = evs.iter().find_map(|e| match e {
+        PageEvent::Gone { page: x, reason } if *x == page => Some(reason.clone()),
+        _ => None,
+    });
+    assert!(matches!(gone, Some(GoneReason::Killed(_))), "{gone:?}");
+}
+
 fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
@@ -459,6 +474,36 @@ fn hostile_main() -> ! {
                 done += 1;
             }
         }
+        "origen" => {
+            let ask = |request: u32, call: FsCall| {
+                send(&ToBrowser::FsCall { page, doc, request, call });
+            };
+            let answered = || loop {
+                if let ToRenderer::FsAnswer { answer, .. } = next() {
+                    break answer;
+                }
+            };
+            while !matches!(next(), ToRenderer::Input { .. }) {}
+            ask(1, FsCall::Create { root: 0, path: Vec::new(), name: "f".into(), directory: false });
+            answered();
+            for request in 0..5000 {
+                ask(2 + request, FsCall::AccessOpen { path: vec!["f".into()], mode: 2 });
+            }
+            let (mut open, mut handle) = (0, 0);
+            for _ in 0..5000 {
+                if let FsAnswer::Access { handle: h, .. } = answered() {
+                    (open, handle) = (open + 1, h);
+                }
+            }
+            say(format!("abiertos {open} de 5000"));
+            ask(6000, FsCall::AccessWrite { handle, offset: 0, data: rsm_protocol::Bytes(vec![1; 1 << 20]) });
+            answered();
+            for request in 0..400 {
+                ask(7000 + request, FsCall::AccessRead { handle, offset: 0, len: 1 << 20 });
+            }
+            // Ni lee ni contesta.
+            std::thread::sleep(Duration::from_secs(600));
+        }
         "listas" => {
             let ask = |request: u32, call: FsCall| {
                 send(&ToBrowser::FsCall { page, doc, request, call });
@@ -474,7 +519,7 @@ fn hostile_main() -> ! {
             let root = entries[0].id;
             let (path, name) = (Vec::new(), "nuevo".to_string());
             for (what, call) in [
-                ("escritor", FsCall::Writer { root, path: vec![name.clone()], keep: false }),
+                ("escritor", FsCall::Writer { root, path: vec![name.clone()], keep: false, exclusive: false }),
                 ("crear", FsCall::Create { root, path: path.clone(), name: name.clone(), directory: false }),
                 ("borrar", FsCall::Remove { root, path: path.clone(), name: name.clone(), recursive: true }),
                 ("cerrar", FsCall::Commit { writer: 1 }),

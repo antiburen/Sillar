@@ -1821,6 +1821,10 @@ pub trait Host {
     fn file_system(&mut self) -> bool {
         false
     }
+    /// Si hay sistema de archivos privado del origen (`navigator.storage.getDirectory`).
+    fn private_files(&mut self) -> bool {
+        false
+    }
     /// Abre un selector o recorre lo abierto; contesta con `Window::fs_answer` y el numero
     /// devuelto. `None`: no se puede.
     fn fs_call(&mut self, call: crate::fsaccess::FsCall) -> Option<u32> {
@@ -2207,6 +2211,16 @@ pub trait ThreadServices: Send + Sync {
     /// Como [`Host::file_read_now`].
     fn file_read_now(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
         let _ = (file, offset, len);
+        None
+    }
+    /// Como [`Host::private_files`].
+    fn private_files(&self) -> bool {
+        false
+    }
+    /// En un worker: lo que se pide y su respuesta, esperandola hasta que `cancelled` diga que si.
+    /// `None`: no se puede, o el worker se esta cerrando.
+    fn fs_call_now(&self, call: crate::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<crate::fsaccess::FsAnswer> {
+        let _ = (call, cancelled);
         None
     }
 }

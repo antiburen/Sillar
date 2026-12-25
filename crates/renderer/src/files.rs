@@ -5,6 +5,8 @@
 
 mod fetch;
 pub(crate) use fetch::{Answer, Ask};
+mod opfs;
+pub(crate) use opfs::{deliver_fs, fs_call_now};
 
 use rsm_protocol::{self as p, DocumentId, PageId, ToBrowser, ToRenderer, limits};
 use rsm_sys::ipc::Channel;
@@ -34,6 +36,8 @@ type Waiting = (PageId, Option<Option<Vec<u8>>>);
 struct State {
     /// Lecturas con un hilo esperando: de que pagina y, al llegar, lo leido.
     waiting: HashMap<u32, Waiting>,
+    /// Peticiones del sistema de archivos del origen que un worker espera.
+    private: HashMap<u32, opfs::Wait>,
     closed: bool,
 }
 
@@ -65,6 +69,13 @@ pub(crate) fn choose(page: PageId, doc: DocumentId, multiple: bool, directory: b
 /// Pide un selector para scripts o algo de lo abierto con el; la respuesta (`FsAnswer`) lleva el
 /// numero devuelto. No pasa de lo que admite el mensaje.
 pub(crate) fn fs_call(page: PageId, doc: DocumentId, call: w::FsCall) -> Option<u32> {
+    let call = to_wire(call)?;
+    let request = number();
+    send(ToBrowser::FsCall { page, doc, request, call }).then_some(request)
+}
+
+/// La peticion como va en el mensaje; `None` si pasa de lo que admite.
+fn to_wire(call: w::FsCall) -> Option<p::FsCall> {
     use p::FsCall as P;
     let call = match call {
         w::FsCall::OpenFile { multiple, accept } => P::OpenFile { multiple, accept: clip(&accept) },
@@ -75,13 +86,21 @@ pub(crate) fn fs_call(page: PageId, doc: DocumentId, call: w::FsCall) -> Option<
         w::FsCall::Relate { root, path, other, other_path } => P::Relate { root, path, other, other_path },
         w::FsCall::OpenSave { suggested, accept } => P::OpenSave { suggested: clip_name(suggested), accept: clip(&accept) },
         w::FsCall::Grant { root } => P::Grant { root },
-        w::FsCall::Writer { root, path, keep } => P::Writer { root, path, keep },
+        w::FsCall::Writer { root, path, keep, exclusive } => P::Writer { root, path, keep, exclusive },
         w::FsCall::Write { writer, offset, data } => P::Write { writer, offset, data: p::Bytes(data) },
         w::FsCall::Truncate { writer, size } => P::Truncate { writer, size },
         w::FsCall::Commit { writer } => P::Commit { writer },
         w::FsCall::Discard { writer } => P::Discard { writer },
         w::FsCall::Create { root, path, name, directory } => P::Create { root, path, name, directory },
         w::FsCall::Remove { root, path, name, recursive } => P::Remove { root, path, name, recursive },
+        w::FsCall::Move { root, path, to, name } => P::Move { root, path, to, name },
+        w::FsCall::AccessOpen { path, mode } => P::AccessOpen { path, mode },
+        w::FsCall::AccessRead { handle, offset, len } => P::AccessRead { handle, offset, len },
+        w::FsCall::AccessWrite { handle, offset, data } => P::AccessWrite { handle, offset, data: p::Bytes(data) },
+        w::FsCall::AccessTruncate { handle, size } => P::AccessTruncate { handle, size },
+        w::FsCall::AccessSize { handle } => P::AccessSize { handle },
+        w::FsCall::AccessFlush { handle } => P::AccessFlush { handle },
+        w::FsCall::AccessClose { handle } => P::AccessClose { handle },
     };
     let fits = |path: &[String]| path.len() <= limits::MAX_FS_DEPTH && path.iter().all(|n| n.len() <= limits::MAX_FILE_NAME);
     let ok = match &call {
@@ -90,11 +109,14 @@ pub(crate) fn fs_call(page: PageId, doc: DocumentId, call: w::FsCall) -> Option<
         P::Writer { path, .. } => fits(path),
         P::Child { path, name, .. } | P::Create { path, name, .. } | P::Remove { path, name, .. } => fits(path) && name.len() <= limits::MAX_FILE_NAME,
         P::Relate { path, other_path, .. } => fits(path) && fits(other_path),
-        P::Write { data, .. } => data.0.len() <= limits::MAX_DATA_CHUNK,
+        P::Write { data, .. } | P::AccessWrite { data, .. } => data.0.len() <= limits::MAX_DATA_CHUNK,
+        P::Move { path, to, name, .. } => fits(path) && fits(to) && name.len() <= limits::MAX_FILE_NAME,
+        P::AccessOpen { path, mode } => fits(path) && *mode <= 2,
+        P::AccessRead { len, .. } => *len as usize <= limits::MAX_DATA_CHUNK,
         P::OpenSave { .. } | P::Grant { .. } | P::Truncate { .. } | P::Commit { .. } | P::Discard { .. } => true,
+        P::AccessTruncate { .. } | P::AccessSize { .. } | P::AccessFlush { .. } | P::AccessClose { .. } => true,
     };
-    let request = number();
-    (ok && send(ToBrowser::FsCall { page, doc, request, call })).then_some(request)
+    ok.then_some(call)
 }
 
 /// La respuesta del navegador, como la entiende la pagina.
@@ -123,6 +145,9 @@ pub(crate) fn fs_answer(answer: p::FsAnswer) -> w::FsAnswer {
             p::FsError::InvalidState => w::FsError::InvalidState,
         }),
         p::FsAnswer::Writer { writer, size } => w::FsAnswer::Writer { writer, size },
+        p::FsAnswer::Access { handle, size } => w::FsAnswer::Access { handle, size },
+        p::FsAnswer::Size { size } => w::FsAnswer::Size(size),
+        p::FsAnswer::Data { data } => w::FsAnswer::Data(data.0),
     }
 }
 
@@ -195,7 +220,10 @@ pub(crate) fn deliver(request: u32, data: Option<Vec<u8>>) {
 pub(crate) fn page_message(m: &ToRenderer) {
     let (ToRenderer::ClosePage { page } | ToRenderer::LoadDocument { page, .. }) = m else { return };
     let Some(l) = LINK.get() else { return };
-    l.lock().waiting.retain(|_, w| w.0 != *page);
+    let mut s = l.lock();
+    s.waiting.retain(|_, w| w.0 != *page);
+    s.private.retain(|_, w| w.page != *page);
+    drop(s);
     l.changed.notify_all();
 }
 

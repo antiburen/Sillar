@@ -28,7 +28,7 @@ const WANTED: &[(&str, &str)] = &[
     ("WeakMap", "get set"),
     ("Math", "min trunc cos sin tan sqrt"),
     ("Promise", "then resolve reject"),
-    ("String", "split indexOf slice toLowerCase"),
+    ("String", "split indexOf slice toLowerCase toWellFormed"),
     ("Number", ""),
     ("Symbol", ""),
     ("RegExp", "exec"),

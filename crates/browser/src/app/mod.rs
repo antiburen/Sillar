@@ -424,6 +424,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     if let Some(d) = &profile.dir {
         procs.idb.open_profile(&d.join("IndexedDB"), true);
         procs.cache.open_profile(&d.join("Cache Storage"), true);
+        procs.opfs.open_profile(&d.join("Origin Files"), true);
         procs.open_service_workers(&d.join("Service Workers"), true);
     }
     procs.media.remember_gpu(profile.dir.as_deref().and_then(gpu_memory::load));
@@ -1052,6 +1053,7 @@ impl App {
             self.s.incog = None;
             self.s.procs.idb.forget_incognito();
             self.s.procs.cache.forget_incognito();
+            self.s.procs.opfs.forget_incognito();
             for d in self.s.downloads.iter_mut().filter(|d| d.incognito) {
                 if let Some(c) = d.cancel.take() {
                     c.cancel();
@@ -2586,6 +2588,8 @@ impl App {
                     self.s.procs.idb.clear(incog, |p, o, _| crate::idb::host_of(p) == host || crate::idb::host_of(o) == host);
                     let h = host.clone();
                     self.s.procs.cache.clear(incog, move |p, o, _| crate::idb::host_of(p) == h || crate::idb::host_of(o) == h);
+                    let h = host.clone();
+                    self.s.procs.opfs.clear(incog, move |p, o, _| crate::idb::host_of(p) == h || crate::idb::host_of(o) == h);
                     self.s.procs.clear_service_workers(incog, |p, o| crate::idb::host_of(p) == host || crate::idb::host_of(o) == host);
                     self.s.procs.forget_origin(incog, own);
                     self.forget_site_permissions(incog, &origin);
@@ -2851,6 +2855,7 @@ impl App {
             self.clear_tab_data(incognito);
             self.s.procs.idb.clear(incognito, |_, _, modified| modified >= since);
             self.s.procs.cache.clear(incognito, move |_, _, modified| modified >= since);
+            self.s.procs.opfs.clear(incognito, move |_, _, modified| modified >= since);
             self.s.procs.clear_service_workers_since(incognito, since);
             self.s.procs.forget_retired(incognito);
             if incognito {

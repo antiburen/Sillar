@@ -872,6 +872,14 @@ pub enum PictureInPictureEvent {
 pub trait ThreadFiles: Send + Sync {
     /// Los `len` bytes desde `offset`; `None` si no se pueden leer.
     fn read(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>>;
+    /// Si hay archivos privados del origen (`navigator.storage.getDirectory`), y lo que un worker
+    /// pide de ellos, esperando la respuesta mientras `_cancelled` no diga que si.
+    fn private_files(&self) -> bool {
+        false
+    }
+    fn fs(&self, _: rsm_webapi::fsaccess::FsCall, _cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
+        None
+    }
 }
 
 /// Servicios que los scripts necesitan con respuesta inmediata. El motor los llama mientras

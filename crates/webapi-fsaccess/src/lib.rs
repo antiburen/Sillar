@@ -1,20 +1,29 @@
-//! `showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker`, los `FileSystem*Handle` y
-//! `FileSystemWritableFileStream`, en las ventanas de contextos seguros.
+//! `showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker` (ventanas), el sistema de
+//! archivos del origen (`navigator.storage.getDirectory`, tambien en workers), los
+//! `FileSystem*Handle`, `FileSystemWritableFileStream` y `FileSystemSyncAccessHandle` (solo en
+//! workers dedicados), en contextos seguros.
 //!
 //! Las interfaces estan en `fsaccess.js` y se crean la primera vez que se toca uno de sus nombres.
 //! De lo elegido el script solo tiene un numero de permiso y los nombres por debajo
 //! ([`rsm_webapi_host::fsaccess`]); el navegador comprueba cada peticion y contesta por
-//! [`answer`].
+//! [`answer`]. Un worker espera la respuesta en su hilo y la atiende en una tarea.
 //!
 //! Interno de rsm-webapi: la fachada lo engancha y lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod access;
+mod held;
+
+use held::Open;
+/// Si en este contexto hay manejadores sincronos (lo apunta `install`).
+const SYNC: &str = "fsAccessSync";
 use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::{call, get, to_str};
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::data::{BlobData, blob_of, new_blob, reject_shared, stream_hook};
 use rsm_webapi_core::obj::ObjData;
+use rsm_webapi_core::worker;
 use rsm_webapi_host::files::BlobBytes;
 use rsm_webapi_host::fsaccess::{FsAnswer, FsCall, FsEntry, FsError};
 use std::rc::Rc;
@@ -27,11 +36,13 @@ const MAX_DEPTH: usize = 64;
 const CHUNK: u64 = 1 << 20;
 
 const CLASSES: [&str; 4] = ["FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle", "FileSystemWritableFileStream"];
+/// Solo en un worker dedicado.
+const SYNC_CLASS: &str = "FileSystemSyncAccessHandle";
 const FUNCTIONS: [&str; 3] = ["showOpenFilePicker", "showSaveFilePicker", "showDirectoryPicker"];
 
 type Native = fn(&Rc<Cx>, &mut Runtime, &CallInfo) -> Res<Value>;
 
-const NATIVES: [(&str, u32, Native); 18] = [
+const NATIVES: [(&str, u32, Native); 20] = [
     ("gesture", 0, gesture as Native),
     ("streams", 0, streams),
     ("save", 2, save),
@@ -50,16 +61,30 @@ const NATIVES: [(&str, u32, Native); 18] = [
     ("child", 4, child),
     ("relate", 4, relate),
     ("blank", 0, blank),
+    ("moveFile", 4, move_file),
+    ("accessOpen", 2, access::open),
 ];
 
-/// Define los nombres donde hay selectores. No evalua nada hasta que se usan.
+/// Define los nombres donde hay selectores o sistema de archivos del origen. No evalua nada hasta
+/// que se usan.
 #[doc(hidden)]
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    if rsm_webapi_core::worker::is_worker(cx) || !rsm_webapi_core::page::secure_context(cx) || !cx.host().file_system() {
+    let (pickers, private) = {
+        let mut host = cx.host();
+        (host.file_system(), host.private_files())
+    };
+    if !(pickers || private) || !rsm_webapi_core::page::secure_context(cx) {
         return Ok(());
     }
     let global = rt.global_object();
-    for (name, function) in CLASSES.iter().map(|n| (*n, false)).chain(FUNCTIONS.iter().map(|n| (*n, true))) {
+    // Solo el global de un worker dedicado lo tiene (y aun no ha corrido nada de la pagina).
+    let dedicated = !pickers && rt.has_property(global, "DedicatedWorkerGlobalScope").map_err(|e| cx.jerr(e))?;
+    if dedicated {
+        cx.set_misc(rt, SYNC, Value::boolean(true));
+    }
+    let sync = dedicated.then_some((SYNC_CLASS, false));
+    let functions = FUNCTIONS.iter().filter(|_| pickers).map(|n| (*n, true));
+    for (name, function) in CLASSES.iter().map(|n| (*n, false)).chain(sync).chain(functions) {
         let c = cx.clone();
         rt.define_lazy_property(global, name, function, move |rt, _| {
             let api = load(&c, rt)?;
@@ -68,6 +93,56 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         .map_err(|e| cx.jerr(e))?;
     }
     Ok(())
+}
+
+/// `navigator.storage.getDirectory()`: la promesa de la raiz del origen.
+#[doc(hidden)]
+pub fn directory(cx: &Rc<Cx>, rt: &mut Runtime, opaque: bool) -> Res<Value> {
+    let api = load(cx, rt)?;
+    let function = get(cx, rt, api, "getDirectory")?;
+    call(cx, rt, function, Value::UNDEFINED, &[Value::boolean(opaque)])
+}
+
+/// Lo que un mensaje lleva del manejador `v`: `1` si es carpeta, el origen y sus nombres,
+/// separados por `\`, que no cabe en ninguno. `None`: no es un manejador, o es de lo que eligio el
+/// usuario, que no viaja.
+#[doc(hidden)]
+pub fn export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Vec<u8>>> {
+    let api = cx.misc(rt, MISC);
+    if api.is_undefined() {
+        return Ok(None);
+    }
+    let function = get(cx, rt, api, "describe")?;
+    let out = call(cx, rt, function, Value::UNDEFINED, &[v])?;
+    if out.is_undefined() {
+        return Ok(None);
+    }
+    let _keep = rt.root(out);
+    let mut names = path(cx, rt, out)?;
+    let directory = !names.is_empty() && names.remove(0) == "true";
+    let mut out = format!("{}\\{}", u8::from(directory), cx.page.borrow().origin().serialize());
+    for name in names {
+        out.push('\\');
+        out.push_str(&name);
+    }
+    Ok(Some(out.into_bytes()))
+}
+
+/// El manejador del sistema de archivos del origen que llega en un mensaje (ver [`export`]).
+#[doc(hidden)]
+pub fn import(cx: &Rc<Cx>, rt: &mut Runtime, bytes: &[u8]) -> Res<Value> {
+    let mut parts = std::str::from_utf8(bytes).unwrap_or_default().split('\\');
+    let (directory, origin) = (parts.next() == Some("1"), parts.next());
+    let names: Vec<String> = parts.map(str::to_string).collect();
+    // A otro origen no llega: nombraria lo suyo.
+    if origin != Some(cx.page.borrow().origin().serialize().as_str()) || names.len() > MAX_DEPTH || !cx.host().private_files() {
+        return Err(rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "The object could not be cloned."));
+    }
+    let api = load(cx, rt)?;
+    let array = self::names(cx, rt, &names)?;
+    let _keep = rt.root(array);
+    let function = get(cx, rt, api, "restore")?;
+    call(cx, rt, function, Value::UNDEFINED, &[Value::boolean(directory), array])
 }
 
 /// Evalua el guion (una vez) y devuelve su objeto.
@@ -84,10 +159,15 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
         rt.define_property(n, name, v, false).map_err(|e| cx.jerr(e))?;
     }
+    let sync = !cx.misc(rt, SYNC).is_undefined();
+    if let Some(services) = worker::thread_services(cx) {
+        // Lo que un worker deja abierto se suelta cuando su hilo acaba.
+        access::define(cx, rt, keep.get(rt), Open::new(services))?;
+    }
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
-    let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
-    for name in CLASSES {
+    let api = call(cx, rt, init, Value::UNDEFINED, &[keep.get(rt), originals, Value::boolean(sync)])?;
+    for name in CLASSES.iter().chain(sync.then_some(&SYNC_CLASS)) {
         let class = get(cx, rt, api, name)?;
         rt.shape_interface(class).map_err(|e| cx.jerr(e))?;
     }
@@ -107,8 +187,20 @@ fn gesture(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
 
 /// Manda la peticion y devuelve su numero; cero si no sale.
 fn send(cx: &Cx, request: FsCall) -> Res<Value> {
-    // El documento en blanco de un marco no tiene canal con el navegador.
-    let id = if rsm_webapi_core::blank::is_blank_frame(cx) { None } else { cx.host().fs_call(request) };
+    let id = if worker::is_worker(cx) {
+        // El worker espera la respuesta en su hilo y la atiende en una tarea, como las de la
+        // ventana.
+        access::wait(cx, request).map(|a| {
+            let id = held::number();
+            answer(cx, id, a);
+            id
+        })
+    } else if rsm_webapi_core::blank::is_blank_frame(cx) {
+        // El documento en blanco de un marco no tiene canal con el navegador.
+        None
+    } else {
+        cx.host().fs_call(request)
+    };
     Ok(Value::number(f64::from(id.unwrap_or(0))))
 }
 
@@ -175,7 +267,8 @@ fn grant(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
 
 fn writer(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let path = path(cx, rt, call.arg(1))?;
-    send(cx, FsCall::Writer { root: number(call.arg(0)), path, keep: rt.to_boolean(call.arg(2)) })
+    let (keep, exclusive) = (rt.to_boolean(call.arg(2)), rt.to_boolean(call.arg(3)));
+    send(cx, FsCall::Writer { root: number(call.arg(0)), path, keep, exclusive })
 }
 
 /// Lo que se puede escribir de un valor, como `[blob, bytes]`; `null` si es un objeto de otra cosa
@@ -216,7 +309,7 @@ fn write(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
         Box::new(move |cx, rt, bytes| {
             let id = match bytes {
                 Some(bytes) => send(cx, FsCall::Write { writer, offset, data: bytes.to_vec() })?,
-                None => Value::number(0.0),
+                None => Value::number(-1.0),
             };
             let then = then.get(rt);
             rsm_webapi_core::bind::call(cx, rt, then, Value::UNDEFINED, &[id])?;
@@ -226,16 +319,27 @@ fn write(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     Ok(Value::UNDEFINED)
 }
 
+fn move_file(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let from = path(cx, rt, call.arg(1))?;
+    let to = path(cx, rt, call.arg(2))?;
+    let name = to_str(cx, rt, call.arg(3))?.as_str().to_string();
+    send(cx, FsCall::Move { root: number(call.arg(0)), path: from, to, name })
+}
+
 fn truncate(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
     send(cx, FsCall::Truncate { writer: number(call.arg(0)), size: number(call.arg(1)) })
 }
 
 fn commit(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
-    send(cx, FsCall::Commit { writer: number(call.arg(0)) })
+    let writer = number(call.arg(0));
+    held::released(writer);
+    send(cx, FsCall::Commit { writer })
 }
 
 fn discard(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
-    send(cx, FsCall::Discard { writer: number(call.arg(0)) })
+    let writer = number(call.arg(0));
+    held::released(writer);
+    send(cx, FsCall::Discard { writer })
 }
 
 fn create(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
@@ -252,9 +356,12 @@ fn remove(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
 
 /// Un objeto del anfitrion sin datos, al que el guion pone el prototipo de su interfaz: al no ser
 /// un objeto corriente, no se puede clonar.
-fn blank(cx: &Rc<Cx>, rt: &mut Runtime, _: &CallInfo) -> Res<Value> {
+/// Un objeto del anfitrion sin nada propio; con `true`, de un `FileSystemHandle`, que se puede
+/// clonar.
+fn blank(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let class = cx.c().get("EventTarget");
-    cx.new_obj(rt, class, ObjData::Plain)
+    let data = if rt.to_boolean(call.arg(0)) { ObjData::FileSystemHandle } else { ObjData::Plain };
+    cx.new_obj(rt, class, data)
 }
 
 /// Respuesta del navegador a la peticion `request`, que se atiende en una tarea.
@@ -314,10 +421,19 @@ fn deliver(cx: &Cx, rt: &mut Runtime, request: u32, answer: FsAnswer) -> Res<()>
         FsAnswer::Entries { entries: list, more } => ("entries", entries(cx, rt, list)?, more),
         FsAnswer::File(f) => {
             let data = BlobData { bytes: BlobBytes::file(f.id, f.size), ty: f.mime, file: Some((f.name, f.modified)), path: None };
-            ("file", rsm_webapi_core::data::new_blob(cx, rt, data)?, false)
+            ("file", new_blob(cx, rt, data)?, false)
         }
         FsAnswer::Found => ("found", Value::UNDEFINED, false),
-        FsAnswer::Writer { writer, .. } => ("writer", Value::number(writer as f64), false),
+        FsAnswer::Writer { writer, .. } => {
+            held::opened(writer, false);
+            ("writer", Value::number(writer as f64), false)
+        }
+        FsAnswer::Access { handle, .. } => {
+            held::opened(handle, true);
+            ("access", Value::number(handle as f64), false)
+        }
+        // De un manejador sincrono, que las espera en su sitio.
+        FsAnswer::Size(_) | FsAnswer::Data(_) => return Ok(()),
         FsAnswer::Relation(path) => ("relation", path.map_or(Ok(Value::NULL), |p| names(cx, rt, &p))?, false),
         FsAnswer::Failed(why) => ("failed", rt.string(error_name(why)).map_err(|e| cx.jerr(e))?, false),
     };

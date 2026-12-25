@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 const ORIGIN: &str = "http://web-platform.test";
 const SECURE_ORIGIN: &str = "https://web-platform.test";
 /// Las carpetas que corren con los service workers encendidos, y con ellas sus paginas `.https.`.
-const SECURE_DIRS: [&str; 2] = ["service-workers/", "clear-site-data/"];
+const SECURE_DIRS: [&str; 3] = ["service-workers/", "clear-site-data/", "fs/"];
 const MAX_ERRORS: usize = 8;
 /// Sin ninguna novedad durante este tiempo, la pagina no va a avanzar. Solo decide cuanto se
 /// tarda en dar por colgado un archivo que no acaba: uno que acaba no depende de el.

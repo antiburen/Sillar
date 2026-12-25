@@ -108,6 +108,7 @@ rsm-webgl = { path = "crates/webgl" }
 rsm-webgl-gpu = { path = "crates/webgl-gpu" }
 rsm-idb = { path = "crates/idb" }
 rsm-store = { path = "crates/store" }
+rsm-opfs = { path = "crates/opfs" }
 rsm-sw = { path = "crates/sw" }
 rsm-coord = { path = "crates/coord" }
 rsm-shmem = { path = "crates/shmem" }

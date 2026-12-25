@@ -92,6 +92,7 @@ impl Processes {
     /// Lo mismo, para todo un renderer que cae.
     pub(crate) fn host_clients_gone(&mut self, host: u32) {
         self.idb.gone(|c| c.host == host);
+        self.opfs.gone_host(host);
         self.cache.gone(|c| c.host == host);
         // Su cola se va con el; el motor de IndexedDB deja de contarla.
         self.idb.set_backlog(host, 0);

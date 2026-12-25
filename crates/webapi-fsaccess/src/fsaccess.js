@@ -1,11 +1,13 @@
-// Los selectores de archivos, los FileSystem*Handle y el escritor sobre las primitivas de
-// `lib.rs` (N). Lo que se puede abrir, leer y cambiar lo decide el navegador. `W` son las funciones
-// de fabrica (`originals.rs`): se carga cuando la pagina ya ha corrido.
-(function (N, W) {
+// Los selectores de archivos, el sistema de archivos del origen, los FileSystem*Handle, el
+// escritor y el manejador sincrono sobre las primitivas de `lib.rs` y `access.rs` (N). Lo que se
+// puede abrir, leer y cambiar lo decide el navegador. `W` son las funciones de fabrica
+// (`originals.rs`): se carga cuando la pagina ya ha corrido. `SYNC`: es un worker dedicado.
+(function (N, W, SYNC) {
   'use strict';
   const dp = (o, k, d) => W['Object.defineProperty'](o, k, W['Object.setPrototypeOf'](d, null)), apply = W['Reflect.apply'];
   const setProto = W['Object.setPrototypeOf'], create = W['Object.create'], getProto = W['Object.getPrototypeOf'];
   const ownKeys = W['Reflect.ownKeys'], split = W['String.split'], indexOf = W['String.indexOf'];
+  const wellFormed = W['String.toWellFormed'];
   const TE = W.TypeError, P = W.Promise, DOMEx = W.DOMException;
   const resolved = W['Promise.resolve'], rejected = W['Promise.reject'], then = W['Promise.then'];
   const WM = W.WeakMap, wmGet = W['WeakMap.get'], wmSet = W['WeakMap.set'];
@@ -14,8 +16,11 @@
   const streams = N.streams();
   // Lo que se manda de una vez al navegador.
   const CHUNK = 1 << 20, MAX_SAFE = 9007199254740991;
-  // Lo que el usuario dejo cambiar, por numero.
+  // Unidades de un nombre en el origen (`limits::MAX_FILE_NAME`, que va en bytes).
+  const MAX_NAME = 1024;
+  // Lo que el usuario dejo cambiar, por numero. El 0 es el sistema de archivos del origen.
   const writable = new MapC();
+  apply(mSet, writable, [0, true]);
 
   const isObject = v => v !== null && (typeof v === 'object' || typeof v === 'function');
   const promised = f => { try { return f(); } catch (e) { return apply(rejected, P, [e]); } };
@@ -39,18 +44,25 @@
     InvalidModificationError: 'The object can not be modified in this way.',
     InvalidStateError: 'An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.',
   };
-  const failure = name => {
-    if (name === 'TypeError') return new TE('Name is not allowed.');
+  const ORIGIN_QUOTA = 'The operation failed because it would cause the application to exceed its storage quota.';
+  // Como empiezan los mensajes de un metodo.
+  const at = (method, iface) => "Failed to execute '" + method + "' on '" + iface + "': ";
+  // El error `name`; `where` (ver `at`) lo llevan los que Chrome dice asi, y `root` es de que.
+  const failure = (name, where, root) => {
+    if (name === 'TypeError') return new TE((where || '') + 'Name is not allowed.');
     if (name === 'Busy') return new DOMEx('File picker already active.', 'NotAllowedError');
+    if (name === 'QuotaExceededError' && root === 0) return new DOMEx(ORIGIN_QUOTA, name);
+    if (name === 'NoModificationAllowedError' && where !== undefined) return new DOMEx(where + MESSAGES[name], name);
     return new DOMEx(MESSAGES[name], name);
   };
 
   // Peticiones sin contestar, por numero.
   const pending = new MapC();
-  // `on(tipo, valor, mas)` devuelve `[resultado]` cuando esta todo.
-  const ask = (id, on) => new P((res, rej) => {
-    if (id === 0) rej(failure('NotAllowedError'));
-    else apply(mSet, pending, [id, { __proto__: null, res, rej, on }]);
+  // `on(tipo, valor, mas)` devuelve `[resultado]` cuando esta todo; `fail(nombre)` hace el error.
+  const ask = (id, on, fail) => new P((res, rej) => {
+    const error = fail || failure;
+    if (id === 0) rej(error('NotAllowedError'));
+    else apply(mSet, pending, [id, { __proto__: null, res, rej, on, error }]);
   });
 
   const D = new WM();
@@ -74,21 +86,42 @@
     return out;
   };
   const make = (isDirectory, name, root, path) => {
-    const h = N.blank();
+    const h = N.blank(true);
     setProto(h, (isDirectory ? FileSystemDirectoryHandle : FileSystemFileHandle).prototype);
     apply(wmSet, D, [h, { __proto__: null, kind: isDirectory ? 'directory' : 'file', name, root, path }]);
     return h;
   };
 
-  const required = (args, n, method) => {
-    if (args.length < n) throw new TE("Failed to execute '" + method + "': " + n + ' argument required, but only ' + args.length + ' present.');
+  const required = (args, n, where) => {
+    if (args.length < n) throw new TE(where + n + ' argument required, but only ' + args.length + ' present.');
   };
-  const handle = (v, method) => {
+  const handle = (v, where) => {
     const d = isObject(v) ? apply(wmGet, D, [v]) : undefined;
-    if (d === undefined) throw new TE("Failed to execute '" + method + "': parameter 1 is not of type 'FileSystemHandle'.");
+    if (d === undefined) throw new TE(where + "parameter 1 is not of type 'FileSystemHandle'.");
     return d;
   };
-  const relation = (d, o) => ask(N.relate(d.root, d.path, o.root, o.path), (kind, names) => [names]);
+  const dictionaryOf = (v, where, type) => {
+    if (v === undefined || v === null) return { __proto__: null };
+    if (!isObject(v)) throw new TE(where + "The provided value is not of type '" + type + "'.");
+    return v;
+  };
+  // En el origen se comprueban aqui los unicos nombres que no valen.
+  const validName = (name, where) => {
+    if (name === '' || name === '.' || name === '..' || name.length > MAX_NAME || apply(indexOf, name, ['/']) >= 0 || apply(indexOf, name, ['\\']) >= 0) {
+      throw failure('TypeError', where);
+    }
+  };
+  // Los nombres desde `d` hasta `o`, o `null`. En el origen se saben sin preguntar.
+  const relation = (d, o) => {
+    if (d.root !== 0 && o.root !== 0) return ask(N.relate(d.root, d.path, o.root, o.path), (kind, names) => [names]);
+    if (d.root !== o.root || o.path.length < d.path.length) return value(null);
+    for (let i = 0; i < d.path.length; i++) if (d.path[i] !== o.path[i]) return value(null);
+    const names = list();
+    let n = 0;
+    for (let i = d.path.length; i < o.path.length; i++) names[n++] = o.path[i];
+    names.length = n;
+    return value(names);
+  };
   const mode = descriptor => {
     if (descriptor !== undefined && descriptor !== null && !isObject(descriptor)) throw new TE('The provided value is not of type FileSystemHandlePermissionDescriptor.');
     const m = descriptor === undefined || descriptor === null || descriptor.mode === undefined ? 'read' : `${descriptor.mode}`;
@@ -102,9 +135,9 @@
     get name() { return data(this).name; }
     isSameEntry(other) {
       return promised(() => {
-        const d = data(this);
-        required(arguments, 1, 'isSameEntry');
-        const o = handle(arguments.length ? arguments[0] : undefined, 'isSameEntry');
+        const d = data(this), where = at('isSameEntry', 'FileSystemHandle');
+        required(arguments, 1, where);
+        const o = handle(arguments.length ? arguments[0] : undefined, where);
         if (d.kind !== o.kind) return value(false);
         return after(relation(d, o), names => names !== null && names.length === 0);
       });
@@ -114,6 +147,22 @@
         const d = data(this);
         const read = mode(arguments.length ? arguments[0] : undefined) === 'read';
         return value(read || apply(mGet, writable, [d.root]) === true ? 'granted' : 'prompt');
+      });
+    }
+    remove() {
+      return promised(() => {
+        const d = data(this), where = at('remove', 'FileSystemHandle');
+        const options = dictionaryOf(arguments.length ? arguments[0] : undefined, where, 'FileSystemRemoveOptions');
+        const recursive = !!options.recursive;
+        const parent = list();
+        const depth = d.path.length;
+        // Lo elegido por el usuario no se quita a si mismo: no hay de donde.
+        if (depth === 0 && d.root !== 0) throw failure('NoModificationAllowedError', where);
+        for (let i = 0; i + 1 < depth; i++) parent[i] = d.path[i];
+        parent.length = depth ? depth - 1 : 0;
+        const name = depth ? d.path[depth - 1] : '';
+        const fail = e => failure(e, where, d.root);
+        return changing(d.root, () => ask(N.remove(d.root, parent, name, recursive), () => [undefined], fail));
       });
     }
     requestPermission() {
@@ -142,13 +191,28 @@
     if (!(n >= 0 && n <= MAX_SAFE)) throw new TE("Failed to execute 'write' on 'FileSystemWritableFileStream': The value of " + what + ' is out of range.');
     return n - n % 1;
   };
+  const failing = w => name => failure(name, undefined, w.root);
   // Los bytes de `blob` en `at`, trozo a trozo desde el byte `from`.
   const put = (w, at, blob, size, from) => {
     if (from >= size) return value(undefined);
     const sent = new P((res, rej) => {
-      N.write(w.id, at + from, blob, from, id => { after(ask(id, () => [undefined]), res, rej); });
+      // Un numero negativo: el `Blob` ya no se puede leer.
+      N.write(w.id, at + from, blob, from, id => { after(id < 0 ? new P((_, no) => no(failure('NotFoundError'))) : ask(id, () => [undefined], failing(w)), res, rej); });
     });
     return new P((res, rej) => { after(sent, () => { after(put(w, at, blob, size, from + CHUNK), res, rej); }, rej); });
+  };
+  const INVALID_PARAMS = "Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. ";
+  const missing = text => new DOMEx(INVALID_PARAMS + text, 'SyntaxError');
+  const badType = type => new TE("Failed to execute 'write' on 'FileSystemWritableFileStream': Failed to read the 'type' property from 'WriteParams': "
+    + (type === undefined ? 'Required member is undefined.' : "The provided value '" + type + "' is not a valid enum value of type WriteCommandType."));
+  // Lo que `write` recibe, convertido al llamar: los datos tal cual, o una copia del diccionario
+  // con el que no es de su tipo se rechaza sin romper el flujo.
+  const argument = chunk => {
+    if (!isObject(chunk) || N.data(chunk) !== null) return chunk;
+    const data = chunk.data, position = chunk.position, size = chunk.size, given = chunk.type;
+    const type = given === undefined ? undefined : `${given}`;
+    if (type !== 'write' && type !== 'seek' && type !== 'truncate') throw badType(type);
+    return { __proto__: null, type, data, position, size };
   };
   // Lo que hace un `write` con `chunk`: datos o `{type, data, position, size}`.
   const command = (w, chunk) => {
@@ -160,14 +224,15 @@
       size = params.size;
       type = `${params.type}`;
       if (type === 'write') {
-        data = given === undefined || given === null ? null : N.data(given);
-        if (data === null) throw new TE("Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. write requires a data argument");
+        if (given === null) throw new TE(INVALID_PARAMS + 'write requires a non-null data');
+        data = given === undefined ? null : N.data(given);
+        if (data === null) throw missing('write requires a data argument');
       } else if (type === 'seek') {
-        if (position === undefined || position === null) throw new TE("Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. seek requires a position argument");
+        if (position === undefined || position === null) throw missing('seek requires a position argument');
       } else if (type === 'truncate') {
-        if (size === undefined || size === null) throw new TE("Failed to execute 'write' on 'FileSystemWritableFileStream': Invalid params passed. truncate requires a size argument");
+        if (size === undefined || size === null) throw missing('truncate requires a size argument');
       } else {
-        throw new TE("Failed to execute 'write' on 'FileSystemWritableFileStream': The provided value '" + type + "' is not a valid enum value of type WriteCommandType.");
+        throw badType(params.type);
       }
     }
     if (type === 'seek') {
@@ -176,33 +241,39 @@
     }
     if (type === 'truncate') {
       const to = integer(size, 'size');
-      return ask(N.truncate(w.id, to), () => { if (w.at > to) w.at = to; return [undefined]; });
+      return ask(N.truncate(w.id, to), () => { if (w.at > to) w.at = to; return [undefined]; }, failing(w));
     }
     const at = position === undefined || position === null ? w.at : integer(position, 'position');
     const length = data[1];
     return new P((res, rej) => { after(put(w, at, data[0], length, 0), () => { w.at = at + length; res(); }, rej); });
   };
 
+  // El modo de cada escritor.
   const WR = new WM();
   class FileSystemWritableFileStream {
     constructor() { throw new TE('Illegal constructor'); }
-    write(data) {
-      return promised(() => {
-        required(arguments, 1, 'write');
-        return streams.write(this, arguments.length ? arguments[0] : undefined);
-      });
-    }
     seek(position) {
       return promised(() => {
-        required(arguments, 1, 'seek');
+        required(arguments, 1, at('seek', 'FileSystemWritableFileStream'));
         return streams.write(this, { __proto__: null, type: 'seek', position: integer(arguments.length ? arguments[0] : undefined, 'position') });
       });
     }
     truncate(size) {
       return promised(() => {
-        required(arguments, 1, 'truncate');
+        required(arguments, 1, at('truncate', 'FileSystemWritableFileStream'));
         return streams.write(this, { __proto__: null, type: 'truncate', size: integer(arguments.length ? arguments[0] : undefined, 'size') });
       });
+    }
+    write(data) {
+      return promised(() => {
+        required(arguments, 1, at('write', 'FileSystemWritableFileStream'));
+        return streams.write(this, argument(arguments.length ? arguments[0] : undefined));
+      });
+    }
+    get mode() {
+      const m = isObject(this) ? apply(wmGet, WR, [this]) : undefined;
+      if (m === undefined) throw new TE('Illegal invocation');
+      return m;
     }
   }
   setProto(FileSystemWritableFileStream.prototype, streams.base.prototype);
@@ -210,46 +281,91 @@
   dp(FileSystemWritableFileStream.prototype, tagSym, { value: 'FileSystemWritableFileStream', configurable: true });
 
   // El flujo de un escritor ya abierto, que mide `id`. Un fallo al escribir lo descarta.
-  const stream = id => {
-    const w = { __proto__: null, id, at: 0 };
+  const stream = (id, root, how) => {
+    const w = { __proto__: null, id, at: 0, root };
     const nothing = () => [undefined];
     const discard = () => ask(N.discard(id), nothing);
     const write = chunk => sealed(new P((res, rej) => {
       const failed = e => { after(discard(), () => rej(e), () => rej(e)); };
       try { after(command(w, chunk), res, failed); } catch (e) { failed(e); }
     }));
-    return streams.make(FileSystemWritableFileStream.prototype, write, () => sealed(ask(N.commit(id), nothing)), () => sealed(discard()));
+    const commit = () => sealed(ask(N.commit(id), nothing, failing(w)));
+    const out = streams.make(FileSystemWritableFileStream.prototype, write, commit, () => sealed(discard()));
+    apply(wmSet, WR, [out, how]);
+    return out;
   };
 
+  const invalidEnum = (where, member, dictionary, v, type) =>
+    new TE(where + "Failed to read the '" + member + "' property from '" + dictionary + "': The provided value '" + v + "' is not a valid enum value of type " + type + '.');
+
   class FileSystemFileHandle extends FileSystemHandle {
+    createWritable() {
+      return promised(() => {
+        const d = data(this), where = at('createWritable', 'FileSystemFileHandle');
+        if (d.kind !== 'file') throw new TE('Illegal invocation');
+        const options = dictionaryOf(arguments.length ? arguments[0] : undefined, where, 'FileSystemCreateWritableOptions');
+        const keep = !!options.keepExistingData;
+        const given = options.mode;
+        const how = given === undefined ? 'siloed' : `${given}`;
+        if (how !== 'siloed' && how !== 'exclusive') throw invalidEnum(where, 'mode', 'FileSystemCreateWritableOptions', how, 'FileSystemWritableFileStreamMode');
+        const fail = e => failure(e, where, d.root);
+        return changing(d.root, () => ask(N.writer(d.root, d.path, keep, how === 'exclusive'), (kind, id) => [stream(id, d.root, how)], fail));
+      });
+    }
     getFile() {
       return promised(() => {
         const d = data(this);
         if (d.kind !== 'file') throw new TE('Illegal invocation');
-        return ask(N.file(d.root, d.path), (kind, file) => [file]);
+        return ask(N.file(d.root, d.path), (kind, file) => [file], name => failure(name, undefined, d.root));
       });
     }
-    createWritable() {
+    move(first) {
       return promised(() => {
-        const d = data(this);
+        const d = data(this), where = at('move', 'FileSystemFileHandle');
         if (d.kind !== 'file') throw new TE('Illegal invocation');
-        const options = arguments.length ? arguments[0] : undefined;
-        if (options !== undefined && options !== null && !isObject(options)) throw new TE("Failed to execute 'createWritable': The provided value is not of type FileSystemCreateWritableOptions.");
-        const keep = options !== undefined && options !== null && !!options.keepExistingData;
-        return changing(d.root, () => ask(N.writer(d.root, d.path, keep), (kind, id) => [stream(id)]));
+        required(arguments, 1, where);
+        const target = arguments.length ? arguments[0] : undefined;
+        const folder = isObject(target) ? apply(wmGet, D, [target]) : undefined;
+        const depth = d.path.length;
+        let to = list(), name;
+        if (folder !== undefined) {
+          if (folder.kind !== 'directory') throw new TE(where + "parameter 1 is not of type 'FileSystemDirectoryHandle'.");
+          to = folder.path;
+          name = arguments.length > 1 ? `${arguments[1]}` : d.name;
+        } else {
+          name = `${target}`;
+          for (let i = 0; i + 1 < depth; i++) to[i] = d.path[i];
+          to.length = depth ? depth - 1 : 0;
+        }
+        // Solo dentro del sistema de archivos del origen.
+        if (d.root !== 0 || (folder !== undefined && folder.root !== 0)) throw failure('NoModificationAllowedError', where);
+        name = apply(wellFormed, name, []);
+        try { validName(name, where); } catch (e) { throw new TE("Failed to execute 'move' on 'FileSystemFileHandle'"); }
+        const fail = e => e === 'NoModificationAllowedError'
+          ? new DOMEx(where + 'Failed to move ' + d.name + '. A FileSystemHandle cannot be moved while it is locked.', e)
+          : failure(e, where, 0);
+        return ask(N.moveFile(0, d.path, to, name), () => {
+          d.path = below(to, name);
+          d.name = name;
+          return [undefined];
+        }, fail);
       });
     }
   }
 
   const childOf = (self, args, isDirectory, method) => promised(() => {
-    const d = directory(self);
-    required(args, 1, method);
-    const name = `${args[0]}`;
-    const options = args.length > 1 ? args[1] : undefined;
-    if (options !== undefined && options !== null && !isObject(options)) throw new TE("Failed to execute '" + method + "': The provided value is not of type options.");
+    const d = directory(self), where = at(method, 'FileSystemDirectoryHandle');
+    required(args, 1, where);
+    const given = `${args[0]}`;
+    // El origen guarda texto bien formado: un sustituto suelto pasa a U+FFFD.
+    const name = d.root === 0 ? apply(wellFormed, given, []) : given;
+    const options = dictionaryOf(args.length > 1 ? args[1] : undefined, where, isDirectory ? 'FileSystemGetDirectoryOptions' : 'FileSystemGetFileOptions');
+    const create = !!options.create;
+    if (d.root === 0) validName(name, where);
     const found = () => [make(isDirectory, name, d.root, below(d.path, name))];
-    if (options !== undefined && options !== null && options.create) return changing(d.root, () => ask(N.create(d.root, d.path, name, isDirectory), found));
-    return ask(N.child(d.root, d.path, name, isDirectory), found);
+    const fail = e => failure(e, where, d.root);
+    if (create) return changing(d.root, () => ask(N.create(d.root, d.path, name, isDirectory), found, fail));
+    return ask(N.child(d.root, d.path, name, isDirectory), found, fail);
   });
 
   // La iteracion de una carpeta: la lista se pide con el primer `next()`.
@@ -293,17 +409,10 @@
     next() {
       return promised(() => { const s = state(this); return chain(s, () => step(s)); });
     },
-    return() {
-      return promised(() => {
-        const s = state(this), v = arguments.length ? arguments[0] : undefined;
-        return chain(s, () => { s.done = true; return result(v, true); });
-      });
-    },
   };
   // Sin `for of`: el guion se carga cuando la pagina ya ha podido cambiar el iterador.
   const method = fn => ({ value: fn, writable: true, enumerable: true, configurable: true });
   dp(ITERATOR, 'next', method(iteratorMethods.next));
-  dp(ITERATOR, 'return', method(iteratorMethods.return));
   dp(ITERATOR, tagSym, { value: 'FileSystemDirectoryHandle AsyncIterator', configurable: true });
   // `what`: 0 pares, 1 nombres, 2 entradas.
   const iterate = (self, what) => {
@@ -314,24 +423,26 @@
   };
 
   class FileSystemDirectoryHandle extends FileSystemHandle {
-    getFileHandle(name) { return childOf(this, arguments, false, 'getFileHandle'); }
     getDirectoryHandle(name) { return childOf(this, arguments, true, 'getDirectoryHandle'); }
+    getFileHandle(name) { return childOf(this, arguments, false, 'getFileHandle'); }
     removeEntry(name) {
       return promised(() => {
-        const d = directory(this);
-        required(arguments, 1, 'removeEntry');
-        const entry = `${arguments.length ? arguments[0] : undefined}`;
-        const options = arguments.length > 1 ? arguments[1] : undefined;
-        if (options !== undefined && options !== null && !isObject(options)) throw new TE("Failed to execute 'removeEntry': The provided value is not of type FileSystemRemoveOptions.");
-        const recursive = options !== undefined && options !== null && !!options.recursive;
-        return changing(d.root, () => ask(N.remove(d.root, d.path, entry, recursive), () => [undefined]));
+        const d = directory(this), where = at('removeEntry', 'FileSystemDirectoryHandle');
+        required(arguments, 1, where);
+        const given = `${arguments.length ? arguments[0] : undefined}`;
+        const entry = d.root === 0 ? apply(wellFormed, given, []) : given;
+        const options = dictionaryOf(arguments.length > 1 ? arguments[1] : undefined, where, 'FileSystemRemoveOptions');
+        const recursive = !!options.recursive;
+        if (d.root === 0) validName(entry, where);
+        const fail = e => failure(e, where, d.root);
+        return changing(d.root, () => ask(N.remove(d.root, d.path, entry, recursive), () => [undefined], fail));
       });
     }
     resolve(possibleDescendant) {
       return promised(() => {
-        const d = directory(this);
-        required(arguments, 1, 'resolve');
-        const o = handle(arguments.length ? arguments[0] : undefined, 'resolve');
+        const d = directory(this), where = at('resolve', 'FileSystemDirectoryHandle');
+        required(arguments, 1, where);
+        const o = handle(arguments.length ? arguments[0] : undefined, where);
         return after(relation(d, o), names => {
           if (names === null) return null;
           const out = [];
@@ -344,6 +455,16 @@
     keys() { return iterate(this, 1); }
     values() { return iterate(this, 2); }
   }
+  // En Chrome `constructor` va detras de los miembros.
+  const constructorLast = C => {
+    const p = C.prototype;
+    delete p.constructor;
+    dp(p, 'constructor', { value: C, writable: true, configurable: true });
+  };
+  constructorLast(FileSystemHandle);
+  constructorLast(FileSystemFileHandle);
+  constructorLast(FileSystemDirectoryHandle);
+  constructorLast(FileSystemWritableFileStream);
   dp(FileSystemDirectoryHandle.prototype, asyncSym, { value: FileSystemDirectoryHandle.prototype.entries, writable: true, configurable: true });
   dp(FileSystemHandle.prototype, tagSym, { value: 'FileSystemHandle', configurable: true });
   dp(FileSystemFileHandle.prototype, tagSym, { value: 'FileSystemFileHandle', configurable: true });
@@ -354,6 +475,147 @@
     if (!isObject(v)) throw new TE("Failed to execute '" + method + "' on 'Window': The provided value is not of type options.");
     return v;
   };
+
+  // --- Manejadores sincronos (workers dedicados) ---
+  let FileSystemSyncAccessHandle;
+  if (SYNC) {
+    const S = new WM();
+    const state = o => {
+      const s = isObject(o) ? apply(wmGet, S, [o]) : undefined;
+      if (s === undefined) throw new TE('Illegal invocation');
+      return s;
+    };
+    const sync = (method) => at(method, 'FileSystemSyncAccessHandle');
+    const openState = (s, where, what) => {
+      if (s.closed) throw new DOMEx(where + what + ' was already closed', 'InvalidStateError');
+    };
+    const writes = (s, where) => {
+      if (s.mode === 'read-only') throw new DOMEx(where + "Cannot write to access handle in 'read-only' mode", 'NoModificationAllowedError');
+    };
+    // `unsigned long long` con `[EnforceRange]`.
+    const unsigned = (v, where) => {
+      const n = +v, whole = n - n % 1;
+      if (!(whole >= 0 && whole <= MAX_SAFE)) throw new TE(where + "Value is outside the 'unsigned long long' value range.");
+      return whole;
+    };
+    // Lo que contesta el navegador: un numero, o el nombre de un error.
+    const done = (r, where) => {
+      if (typeof r === 'number') return r;
+      if (r === 'QuotaExceededError') throw new DOMEx(where + 'No space available for this operation', r);
+      if (r === 'InvalidStateError') throw new DOMEx(where + 'The access handle was already closed', r);
+      throw failure(r, where, 0);
+    };
+    // Los argumentos de `read` y `write`: el bufer y donde.
+    const io = (self, args, method) => {
+      const s = state(self), where = sync(method);
+      required(args, 1, where);
+      const buffer = args[0];
+      if (!N.isBuffer(buffer)) throw new TE(where + "parameter 1 is not of type 'ArrayBuffer'.");
+      const options = dictionaryOf(args.length > 1 ? args[1] : undefined, where, 'FileSystemReadWriteOptions');
+      const given = options.at;
+      const from = given === undefined ? undefined : unsigned(given, where + "Failed to read the 'at' property from 'FileSystemReadWriteOptions': ");
+      openState(s, where, 'The access handle');
+      return { __proto__: null, s, where, buffer, from: from === undefined ? s.at : from };
+    };
+    FileSystemSyncAccessHandle = class FileSystemSyncAccessHandle {
+      constructor() { throw new TE('Illegal constructor'); }
+      close() {
+        const s = state(this);
+        if (s.closed) return;
+        s.closed = true;
+        N.syncClose(s.id);
+      }
+      flush() {
+        const s = state(this), where = sync('flush');
+        openState(s, where, 'The file');
+        writes(s, where);
+        done(N.syncFlush(s.id), where);
+      }
+      getSize() {
+        const s = state(this), where = sync('getSize');
+        openState(s, where, 'The file');
+        return done(N.syncSize(s.id), where);
+      }
+      read(buffer) {
+        const a = io(this, arguments, 'read');
+        const n = done(N.syncRead(a.s.id, a.buffer, a.from), a.where);
+        a.s.at = a.from + n;
+        return n;
+      }
+      truncate(newSize) {
+        const s = state(this), where = sync('truncate');
+        required(arguments, 1, where);
+        const size = unsigned(arguments.length ? arguments[0] : undefined, where);
+        openState(s, where, 'The file');
+        writes(s, where);
+        done(N.syncTruncate(s.id, size), where);
+        if (s.at > size) s.at = size;
+      }
+      write(buffer) {
+        const a = io(this, arguments, 'write');
+        writes(a.s, a.where);
+        const n = done(N.syncWrite(a.s.id, a.buffer, a.from), a.where);
+        a.s.at = a.from + n;
+        return n;
+      }
+      get mode() { return state(this).mode; }
+    };
+    constructorLast(FileSystemSyncAccessHandle);
+    dp(FileSystemSyncAccessHandle.prototype, tagSym, { value: 'FileSystemSyncAccessHandle', configurable: true });
+
+    const MODES = ['readwrite', 'read-only', 'readwrite-unsafe'];
+    const operations = {
+      createSyncAccessHandle() {
+        return promised(() => {
+          const d = data(this), where = at('createSyncAccessHandle', 'FileSystemFileHandle');
+          if (d.kind !== 'file') throw new TE('Illegal invocation');
+          const options = dictionaryOf(arguments.length ? arguments[0] : undefined, where, 'FileSystemCreateSyncAccessHandleOptions');
+          const given = options.mode;
+          const how = given === undefined ? 'readwrite' : `${given}`;
+          let code = -1;
+          for (let i = 0; i < MODES.length; i++) if (MODES[i] === how) code = i;
+          if (code < 0) throw invalidEnum(where, 'mode', 'FileSystemCreateSyncAccessHandleOptions', how, 'FileSystemSyncAccessHandleMode');
+          if (d.root !== 0) throw failure('InvalidStateError');
+          const fail = e => e === 'NoModificationAllowedError'
+            ? new DOMEx(where + 'Access Handles cannot be created if there is another open Access Handle or Writable stream associated with the same file.', e)
+            : failure(e, where, 0);
+          return ask(N.accessOpen(d.path, code), (kind, id) => {
+            const out = N.blank();
+            setProto(out, FileSystemSyncAccessHandle.prototype);
+            apply(wmSet, S, [out, { __proto__: null, id, mode: how, at: 0, closed: false }]);
+            return [out];
+          }, fail);
+        });
+      },
+    };
+    dp(FileSystemFileHandle.prototype, 'createSyncAccessHandle', method(operations.createSyncAccessHandle));
+  }
+
+  // `navigator.storage.getDirectory()`: la raiz del origen. `opaque`: el documento no tiene origen.
+  const getDirectory = opaque => promised(() => {
+    const where = 'Storage directory access is denied because the context is ';
+    if (opaque) throw new DOMEx(where + "sandboxed and lacks the 'allow-same-origin' flag.", 'SecurityError');
+    const denied = () => new DOMEx('Security error when calling GetDirectory', 'SecurityError');
+    return ask(N.grant(0), () => [make(true, '', 0, list())], denied);
+  });
+
+  // Lo que un mensaje o IndexedDB llevan de un manejador (solo los del origen) y su vuelta.
+  const describe = h => {
+    const d = isObject(h) ? apply(wmGet, D, [h]) : undefined;
+    if (d === undefined || d.root !== 0) return undefined;
+    const out = list();
+    out[0] = d.kind === 'directory' ? 'true' : 'false';
+    for (let i = 0; i < d.path.length; i++) out[i + 1] = d.path[i];
+    out.length = d.path.length + 1;
+    return out;
+  };
+  const restore = (isDirectory, names) => {
+    const path = list();
+    for (let i = 0; i < names.length; i++) path[i] = names[i];
+    path.length = names.length;
+    return make(isDirectory, path.length ? path[path.length - 1] : '', 0, path);
+  };
+
   const invalid = text => new TE("Failed to execute file picker on 'Window': " + text);
   const extension = v => {
     const e = `${v}`;
@@ -438,6 +700,10 @@
     FileSystemFileHandle,
     FileSystemDirectoryHandle,
     FileSystemWritableFileStream,
+    FileSystemSyncAccessHandle,
+    getDirectory,
+    describe,
+    restore,
     showSaveFilePicker: operations.showSaveFilePicker,
     showOpenFilePicker: operations.showOpenFilePicker,
     showDirectoryPicker: operations.showDirectoryPicker,
@@ -446,7 +712,7 @@
       if (r === undefined) return;
       if (kind === 'failed') {
         apply(mDel, pending, [id]);
-        r.rej(failure(v));
+        r.rej(r.error(v));
         return;
       }
       const out = r.on(kind, v, more);

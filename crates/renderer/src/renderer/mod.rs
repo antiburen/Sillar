@@ -169,6 +169,7 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
             Ok(ToRenderer::Gl { ctx, data }) => webgl::deliver(ctx, data.0),
             // Un hilo la esta esperando.
             Ok(ToRenderer::FileData { request, data, .. }) if files::waited(request) => files::deliver(request, data.map(|d| d.0)),
+            Ok(ToRenderer::FsAnswer { request, answer, .. }) if files::waited(request) => files::deliver_fs(request, answer),
             // Se cuenta aqui, sin esperar al motor: el script que esta corriendo ya lo ve. Al motor llega
             // despues, para quien lo escuche.
             Ok(m @ ToRenderer::CookiesChanged {}) => {

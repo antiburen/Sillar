@@ -121,7 +121,10 @@ impl IdbHub {
         let b = self.of(incognito);
         b.set_output_limit(MAX_HOST_OUT);
         let cache = u.clone();
-        b.set_other_usage(Box::new(move |k: &OriginKey| cache.cache_of_site(&k.1) + cache.sw_of_site(&rsm_cache::site_of(&k.1))));
+        b.set_other_usage(Box::new(move |k: &OriginKey| {
+            let site = rsm_cache::site_of(&k.1);
+            cache.cache_of_site(&k.1) + cache.sw_of_site(&site) + cache.files_of_site(&site)
+        }));
         u.replace_idb(b.usages());
     }
 

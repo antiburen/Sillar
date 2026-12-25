@@ -74,6 +74,7 @@ impl Processes {
         self.sw.forget_key(net.incognito, &key, &usage);
         self.sw_run(net.incognito);
         self.idb.forget(net.incognito, &key);
+        self.opfs.forget(net.incognito, key.clone());
         self.cache.forget(net.incognito, key);
     }
 

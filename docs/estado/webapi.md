@@ -576,6 +576,37 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Faltan: arrastrar desde el Explorador, el selector sin JavaScript, `navigator.share` y `window.print`. Las API de
   abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
+## Sistema de archivos del origen (`navigator.storage.getDirectory`)
+
+Ventanas y workers dedicados, en contextos seguros: `FileSystemHandle`, `FileSystemFileHandle`,
+`FileSystemDirectoryHandle` (iteracion asincrona, `getFileHandle`, `getDirectoryHandle`, `removeEntry`, `resolve`,
+`isSameEntry`, `remove`), `move` de archivos, `createWritable` (`keepExistingData`, `mode`) y, solo en workers
+dedicados, `createSyncAccessHandle` (`read`, `write`, `truncate`, `getSize`, `flush`, `close`; modos `readwrite`,
+`read-only` y `readwrite-unsafe`). Los manejadores se clonan con `postMessage`, `BroadcastChannel`, `structuredClone`,
+el historial e IndexedDB, dentro del mismo origen.
+
+El disco lo toca solo el navegador (`rsm-opfs`): por particion y origen, un indice sellado con DPAPI y los archivos con
+nombres propios, cifrados por registros de 16 KiB (AES-256-GCM). Lo escrito con `createWritable` sustituye al archivo
+al cerrar; un corte deja el de antes. Un corte mientras escribe un manejador sincrono puede perder lo que se escribia,
+no el resto; uno a media `truncate` que acorta puede dejar el tamano de antes, con lo de mas alla del corte a ceros o en
+una version anterior. Acortar un archivo desde el final no se distingue de un corte: quien pueda escribir en el perfil
+puede recortarlo o devolver bloques a una version anterior sin que se note (no leerlos ni cambiarlos de sitio). Cuenta en la cuota del sitio con los demas almacenes (`usageDetails.fileSystem`), se borra con los datos
+del sitio y con `Clear-Site-Data: "storage"`, y en incognito vive en memoria.
+
+Topes: 50.000 archivos y carpetas por origen, 64 niveles, nombres de 1024 bytes, archivos de 2 GiB, 256 escritores y
+manejadores abiertos por documento (1024 por renderer, y otras tantas copias o vaciados a disco sin acabar), 512 MiB en memoria en incognito (256 MiB por sitio) y en disco
+un sitio no pasa de una quinta parte del 60 % de lo libre (entre 512 MiB y 10 GiB) ni deja menos de 1 GiB libre.
+
+Diferencias con Chrome y lo que falta: un nombre de mas de 1024 se rechaza con `TypeError`; `move` de carpetas,
+`FileSystemObserver`, `storageBuckets` y el sistema de archivos en `SharedWorker` y service workers no existen; el
+orden de `keys()` es otro (la norma no fija ninguno); en un worker, cada operacion (tambien las que devuelven promesas)
+espera al navegador en su hilo; y los manejadores de lo elegido por el usuario siguen sin clonarse ni se pueden
+mover, y en ellos `mode` no excluye a otro escritor. Una lectura o escritura con un manejador sincrono es una ida y
+vuelta al navegador: decimas de milisegundo, frente a microsegundos en Chrome.
+
+Un hilo del navegador atiende a todos los origenes. Cargar uno con 50.000 entradas lo ocupa cerca de 1 s, reescribir su
+indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen los indices de todos.
+
 ## WebCodecs: datos, `ImageDecoder` y `AudioDecoder`
 
 `VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en

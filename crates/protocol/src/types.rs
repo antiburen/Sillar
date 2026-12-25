@@ -79,6 +79,8 @@ wire_struct! {
 }
 
 wire_enum! {
+    // rango 0..=15: selectores del usuario y lo comun con el sistema de archivos del origen
+    // rango 16..=49: manejadores sincronos del sistema de archivos del origen
     /// Lo que un documento pide a los selectores de archivos y a lo abierto con ellos. Lo de
     /// dentro de lo elegido se nombra con su permiso `root` y los nombres por debajo, nunca con
     /// una ruta.
@@ -95,8 +97,8 @@ wire_enum! {
         /// Permiso para escribir en lo abierto `root`, que se pide al usuario.
         Grant = 7 { root: u64 },
         /// Un escritor de un archivo (`createWritable`), con lo que tiene si `keep`: contesta
-        /// [`FsAnswer::Writer`].
-        Writer = 8 { root: u64, path: Vec<String>, keep: bool },
+        /// [`FsAnswer::Writer`]. `exclusive`: nada mas puede abrir el archivo mientras.
+        Writer = 8 { root: u64, path: Vec<String>, keep: bool, exclusive: bool },
         Write = 9 { writer: u64, offset: u64, data: Bytes },
         Truncate = 10 { writer: u64, size: u64 },
         /// Sustituye el archivo por lo escrito.
@@ -105,6 +107,17 @@ wire_enum! {
         /// `getFileHandle` y `getDirectoryHandle` con `create`.
         Create = 13 { root: u64, path: Vec<String>, name: String, directory: bool },
         Remove = 14 { root: u64, path: Vec<String>, name: String, recursive: bool },
+        /// `move()`: el archivo `path` pasa a la carpeta `to` con el nombre `name`.
+        Move = 15 { root: u64, path: Vec<String>, to: Vec<String>, name: String },
+        /// `createSyncAccessHandle` en el sistema de archivos del origen (`mode`: 0 `readwrite`,
+        /// 1 `read-only`, 2 `readwrite-unsafe`): contesta [`FsAnswer::Access`].
+        AccessOpen = 16 { path: Vec<String>, mode: u8 },
+        AccessRead = 17 { handle: u64, offset: u64, len: u32 },
+        AccessWrite = 18 { handle: u64, offset: u64, data: Bytes },
+        AccessTruncate = 19 { handle: u64, size: u64 },
+        AccessSize = 20 { handle: u64 },
+        AccessFlush = 21 { handle: u64 },
+        AccessClose = 22 { handle: u64 },
     }
 }
 
@@ -120,6 +133,11 @@ wire_enum! {
         Failed = 5 { why: FsError },
         /// El escritor `writer`, de un archivo que hoy mide `size`.
         Writer = 6 { writer: u64, size: u64 },
+        /// El manejador sincrono `handle`, de un archivo que hoy mide `size`.
+        Access = 7 { handle: u64, size: u64 },
+        /// Lo que mide el archivo de un manejador.
+        Size = 8 { size: u64 },
+        Data = 9 { data: Bytes },
     }
 }
 

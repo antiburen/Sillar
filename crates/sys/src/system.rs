@@ -63,6 +63,18 @@ pub fn disk_space(dir: &Path) -> io::Result<(u64, u64)> {
     Ok((free, total))
 }
 
+/// Marca `file` como disperso: lo que se salta al escribir o al alargarlo no se llena de ceros en
+/// disco (en NTFS, escribir a 2 GiB del final tarda cerca de un segundo sin esto). Falla donde el
+/// sistema de archivos no lo admite.
+pub fn set_sparse(file: &File) -> io::Result<()> {
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+    let mut returned = 0;
+    let null = std::ptr::null_mut();
+    // SAFETY: el manejador es de `file`, que sigue abierto; sin datos de entrada ni de salida, y
+    // abierto sin solapamiento.
+    w32::check(unsafe { k32::DeviceIoControl(file.as_raw_handle(), FSCTL_SET_SPARSE, null, 0, null, 0, &mut returned, null) })
+}
+
 /// Version de Windows: (mayor, menor, compilacion). `None` si no se pudo leer.
 pub fn windows_version() -> Option<(u32, u32, u32)> {
     let mut v = k32::OSVERSIONINFOW {

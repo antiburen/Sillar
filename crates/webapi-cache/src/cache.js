@@ -74,12 +74,12 @@
     if (r === null || r[0] !== code) throw ex('UnknownError', 'Unexpected reply from the browser.');
     return r[1];
   }
-  function receive(id, code, a, b) {
+  function receive(id, code, a, b, c) {
     const p = apply(mGet, pending, [id]);
     if (p === undefined) return;
     apply(mDel, pending, [id]);
     if (code === FAILED) { p.rej(a === 'TypeError' ? new TE(b) : ex(a, b)); return; }
-    const r = nil(); r[0] = code; r[1] = a; r[2] = b;
+    const r = nil(); r[0] = code; r[1] = a; r[2] = b; r[3] = c;
     p.res(r);
   }
   function fail() {
@@ -365,10 +365,12 @@
       return run(() => {
         own(this, 'manager'); storageAllowed('estimate');
         return then(call(id => { N.estimate(id); }), r => {
-          const idb = want(r, USAGE), cache = r[2], usage = idb + cache;
+          const idb = want(r, USAGE), cache = r[2], files = r[3], usage = idb + cache + files;
           const usageDetails = {};
-          if (idb > 0) usageDetails.indexedDB = idb;
+          // En orden alfabetico, como Chrome.
           if (cache > 0) usageDetails.caches = cache;
+          if (files > 0) usageDetails.fileSystem = files;
+          if (idb > 0) usageDetails.indexedDB = idb;
           return { quota: usage + QUOTA_EXTRA, usage, usageDetails };
         });
       });
@@ -380,6 +382,21 @@
     persist() {
       return run(() => { own(this, 'manager'); storageAllowed('persist'); return false; });
     }
+  }
+  if (N.hasFiles()) {
+    const files = {
+      getDirectory() {
+        try { own(this, 'manager'); } catch (e) { return run(() => { throw e; }); }
+        return N.getDirectory();
+      },
+    };
+    // En el orden de Chrome: `constructor`, `getDirectory` y `persist`.
+    const p = StorageManager.prototype, persist = gopd(p, 'persist'), ctor = gopd(p, 'constructor');
+    delete p.persist;
+    delete p.constructor;
+    dp(p, 'constructor', ctor);
+    dp(p, 'getDirectory', gopd(files, 'getDirectory'));
+    dp(p, 'persist', persist);
   }
 
   finish(Cache, 'Cache');

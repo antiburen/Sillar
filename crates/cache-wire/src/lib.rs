@@ -252,10 +252,12 @@ pub enum Outcome {
     /// Lote: si cada `delete` borro algo (los `put`, `true`).
     Batch(Vec<bool>),
     Failed(Failure),
-    /// `estimate`: bytes de la particion en IndexedDB y en Cache Storage.
+    /// `estimate`: bytes de la particion en IndexedDB, en Cache Storage y en los archivos del
+    /// origen.
     Usage {
         idb: u64,
         cache: u64,
+        files: u64,
     },
 }
 
@@ -446,7 +448,7 @@ impl Reply {
             ]),
             Outcome::Batch(b) => v.extend([num(4), Item::List(b.iter().map(|x| Item::Bool(*x)).collect())]),
             Outcome::Failed(f) => v.extend([num(5), num(f.code())]),
-            Outcome::Usage { idb, cache } => v.extend([num(6), bytes_num(*idb), bytes_num(*cache)]),
+            Outcome::Usage { idb, cache, files } => v.extend([num(6), bytes_num(*idb), bytes_num(*cache), bytes_num(*files)]),
         }
         Item::List(v)
     }
@@ -479,7 +481,7 @@ impl Reply {
             }
             (4, [b]) => Outcome::Batch(b.list()?.iter().map(Item::bool).collect::<Option<_>>()?),
             (5, [f]) => Outcome::Failed(Failure::from_code(f.u32()?)?),
-            (6, [i, c]) => Outcome::Usage { idb: bytes_of(i)?, cache: bytes_of(c)? },
+            (6, [i, c, f]) => Outcome::Usage { idb: bytes_of(i)?, cache: bytes_of(c)?, files: bytes_of(f)? },
             _ => return None,
         };
         Some(Reply { id, outcome })

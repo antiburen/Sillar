@@ -487,6 +487,16 @@ unsafe extern "system" {
     pub fn GetAppContainerNamedObjectPath(token: HANDLE, sid: PSID, len: u32, path: *mut u16, needed: *mut u32) -> BOOL;
     pub fn K32GetProcessMemoryInfo(h: HANDLE, counters: *mut PROCESS_MEMORY_COUNTERS_EX, cb: u32) -> BOOL;
     pub fn GlobalMemoryStatusEx(status: *mut MEMORYSTATUSEX) -> BOOL;
+    pub fn DeviceIoControl(
+        h: HANDLE,
+        code: u32,
+        input: *const c_void,
+        input_len: u32,
+        out: *mut c_void,
+        out_len: u32,
+        returned: *mut u32,
+        overlapped: *mut c_void,
+    ) -> BOOL;
     pub fn GetDiskFreeSpaceExW(dir: *const u16, free_to_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> BOOL;
     pub fn CreateMemoryResourceNotification(kind: i32) -> HANDLE;
     pub fn QueryMemoryResourceNotification(h: HANDLE, state: *mut BOOL) -> BOOL;

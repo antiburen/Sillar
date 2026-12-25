@@ -1,8 +1,8 @@
-//! Los selectores de archivos y carpetas (`showOpenFilePicker`, `showDirectoryPicker`) y lo que
-//! se hace con lo abierto.
+//! Los selectores de archivos y carpetas (`showOpenFilePicker`, `showDirectoryPicker`), el
+//! sistema de archivos del origen (`navigator.storage.getDirectory`) y lo que se hace con ambos.
 //!
-//! La pagina no conoce rutas: de lo elegido tiene un numero de permiso (`root`) y nombra lo de
-//! dentro por sus nombres. El navegador comprueba cada peticion.
+//! La pagina no conoce rutas: de lo elegido tiene un numero de permiso (`root`; el 0 es la raiz
+//! del origen) y nombra lo de dentro por sus nombres. El navegador comprueba cada peticion.
 
 use crate::files::ChosenFile;
 
@@ -52,11 +52,13 @@ pub enum FsCall {
     Grant {
         root: u64,
     },
-    /// Un escritor de un archivo, con lo que tiene si `keep`.
+    /// Un escritor de un archivo, con lo que tiene si `keep`; `exclusive`: nada mas lo abre
+    /// mientras.
     Writer {
         root: u64,
         path: Vec<String>,
         keep: bool,
+        exclusive: bool,
     },
     Write {
         writer: u64,
@@ -85,6 +87,42 @@ pub enum FsCall {
         name: String,
         recursive: bool,
     },
+    /// El archivo `path` pasa a la carpeta `to` con el nombre `name`.
+    Move {
+        root: u64,
+        path: Vec<String>,
+        to: Vec<String>,
+        name: String,
+    },
+    /// Un manejador sincrono de un archivo del origen (`mode`: 0 `readwrite`, 1 `read-only`, 2
+    /// `readwrite-unsafe`).
+    AccessOpen {
+        path: Vec<String>,
+        mode: u8,
+    },
+    AccessRead {
+        handle: u64,
+        offset: u64,
+        len: u32,
+    },
+    AccessWrite {
+        handle: u64,
+        offset: u64,
+        data: Vec<u8>,
+    },
+    AccessTruncate {
+        handle: u64,
+        size: u64,
+    },
+    AccessSize {
+        handle: u64,
+    },
+    AccessFlush {
+        handle: u64,
+    },
+    AccessClose {
+        handle: u64,
+    },
 }
 
 /// La respuesta a un [`FsCall`].
@@ -105,6 +143,13 @@ pub enum FsAnswer {
         writer: u64,
         size: u64,
     },
+    /// El manejador sincrono `handle`, de un archivo de `size` bytes.
+    Access {
+        handle: u64,
+        size: u64,
+    },
+    Size(u64),
+    Data(Vec<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

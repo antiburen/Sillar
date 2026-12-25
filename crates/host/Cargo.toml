@@ -19,6 +19,7 @@ rsm-net.workspace = true
 rsm-protocol.workspace = true
 rsm-media.workspace = true
 rsm-idb.workspace = true
+rsm-opfs.workspace = true
 rsm-sw.workspace = true
 rsm-coord.workspace = true
 rsm-cache.workspace = true

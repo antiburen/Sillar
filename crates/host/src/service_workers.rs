@@ -955,6 +955,7 @@ impl Processes {
             store.sync();
         }
         self.idb.forget(incognito, &key);
+        self.opfs.forget(incognito, key.clone());
         self.cache.forget(incognito, key);
     }
 

@@ -157,6 +157,9 @@ impl Processes {
     pub(crate) fn on_fs_call(&mut self, host: u32, m: ToBrowser, out: &mut Vec<PageEvent>) {
         let ToBrowser::FsCall { page, doc, request, call } = m else { return };
         let a = Asker { page, doc, request };
+        if rsm_opfs::is_origin_call(&call) {
+            return self.on_opfs(host, (page, doc, request), call);
+        }
         match call {
             FsCall::OpenFile { multiple, accept } => self.fs_pick(a, Pick::Open, (multiple, false), accept, None, out),
             FsCall::OpenDirectory { write } => {
@@ -186,7 +189,16 @@ impl Processes {
                 path.push(name);
                 self.fs_run(host, a, root, path, move |places, at| answer(at.resolve(places, directory).map(|_| FsAnswer::Found {}).map_err(walk_error)));
             }
-            FsCall::Writer { root, path, keep } => {
+            // Solo en el origen.
+            FsCall::Move { .. }
+            | FsCall::AccessOpen { .. }
+            | FsCall::AccessRead { .. }
+            | FsCall::AccessWrite { .. }
+            | FsCall::AccessTruncate { .. }
+            | FsCall::AccessSize { .. }
+            | FsCall::AccessFlush { .. }
+            | FsCall::AccessClose { .. } => self.fs_fail(a, FsError::NotAllowed),
+            FsCall::Writer { root, path, keep, .. } => {
                 let Some(at) = self.place_of(a, root, path, true) else { return self.fs_fail(a, FsError::NotAllowed) };
                 self.files.holders.insert((page, doc));
                 self.fs.writing.insert((page, doc));

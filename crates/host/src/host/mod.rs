@@ -28,8 +28,10 @@ pub mod fonts;
 mod hints;
 mod idb;
 mod media_panel;
+mod opfs;
 mod power;
 pub use media_panel::{MediaPanelSource, clean_shown};
+pub use opfs::OriginFiles;
 pub mod isolation;
 /// Plazos de los service workers ([`HostConfig::service_workers`]).
 pub use rsm_sw::Timeouts as ServiceWorkerTimeouts;
@@ -641,6 +643,8 @@ pub struct Processes {
     pub(crate) drags: crate::drag::Drags,
     /// Cache Storage de los dos perfiles.
     pub cache: crate::cache::CacheHub,
+    /// El sistema de archivos de cada origen (ver [`opfs`]).
+    pub opfs: OriginFiles,
     /// WebSocket de las paginas (ver [`sockets`]).
     sockets: sockets::Sockets,
     /// Lo que se apunta a cada renderer por lo que espera en orden.
@@ -696,6 +700,8 @@ impl Processes {
         cache.set_bodies(sw.parked.profile(false), sw.parked.profile(true));
         let woken = inbox.clone();
         cache.set_waker(Arc::new(move || woken.wake()));
+        let woken = inbox.clone();
+        let opfs = OriginFiles::new([cache.usage(false), cache.usage(true)], Arc::new(move || woken.wake()));
         let events = inbox.clone();
         let media = media::MediaHub::new(cfg.media.clone(), Arc::new(move |e| events.push(HostMsg::Media(e))));
         media.probe();
@@ -748,6 +754,7 @@ impl Processes {
             gpu,
             gpu_incognito,
             idb: crate::idb::IdbHub::with_usage(cache.usage(false), cache.usage(true)),
+            opfs,
             cache,
             coord: crate::coord::CoordHub::new(),
             passkeys: passkeys::Passkeys::default(),
@@ -1812,6 +1819,7 @@ impl Processes {
         self.tick_capture();
         self.tick_drag();
         self.pump_storage(out);
+        self.deliver_opfs(out);
         self.retry_gl(out);
         let msgs = self.inbox.drain(MAX_MESSAGES_PER_POLL);
         for m in msgs {

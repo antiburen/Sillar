@@ -219,6 +219,11 @@ pub struct Areas {
     pub lazy_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
     /// `caches` y las interfaces de Cache Storage (solo en contexto seguro).
     pub cache_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
+    /// Archivos del origen: `getDirectory()` (con origen opaco o no), y lo que un mensaje lleva de un
+    /// manejador y el objeto que sale de ello.
+    pub fs_directory: fn(&Rc<Cx>, &mut Runtime, bool) -> Res<Value>,
+    pub fs_export: fn(&Cx, &mut Runtime, Value) -> Res<Option<Vec<u8>>>,
+    pub fs_import: fn(&Rc<Cx>, &mut Runtime, &[u8]) -> Res<Value>,
     /// Llamadas de Cache Storage del worker `ctx`, que la ventana reenvia; y su final.
     pub cache_relay: fn(&Cx, u32, Vec<u8>),
     pub cache_relay_gone: fn(&Cx, u32),
@@ -462,6 +467,9 @@ static SIN_AREAS: Areas = Areas {
     lazy_is_global: |_| false,
     lazy_install: |_, _| Ok(()),
     cache_install: |_, _| Ok(()),
+    fs_directory: |_, _, _| Ok(Value::UNDEFINED),
+    fs_export: |_, _, _| Ok(None),
+    fs_import: |cx, rt, _| Err(cx.type_error(rt, "Illegal invocation")),
     cache_relay: |_, _, _| {},
     cache_relay_gone: |_, _| {},
     cache_retired: |_| {},

@@ -945,10 +945,10 @@ fn estimacion_de_la_propia_particion() {
     let (c, a, b) = (cl(1), part("https://a.example"), part("https://b.example"));
     let h = t.open(c, &a, "c");
     t.put(c, &a, h, "https://a.example/x", &[1; 300]);
-    let Outcome::Usage { idb, cache } = t.call(c, &a, Call::Estimate) else { panic!() };
+    let Outcome::Usage { idb, cache, .. } = t.call(c, &a, Call::Estimate) else { panic!() };
     assert_eq!((idb, cache), (1000, t.e.usage(&a)));
     assert!(cache >= 300);
-    assert_eq!(t.call(c, &b, Call::Estimate), Outcome::Usage { idb: 7, cache: 0 });
+    assert_eq!(t.call(c, &b, Call::Estimate), Outcome::Usage { idb: 7, cache: 0, files: 0 });
 }
 
 /// `Gone` suelta los manejadores del cliente (un worker que termino) y no tiene respuesta.

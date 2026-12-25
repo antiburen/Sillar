@@ -2222,6 +2222,9 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         rsm_webapi_fsaccess::install(cx, rt)
     },
     cache_install: rsm_webapi_cache::install,
+    fs_directory: rsm_webapi_fsaccess::directory,
+    fs_export: rsm_webapi_fsaccess::export,
+    fs_import: rsm_webapi_fsaccess::import,
     cache_relay: rsm_webapi_cache::relay_up,
     cache_relay_gone: rsm_webapi_cache::relay_gone,
     cache_retired: rsm_webapi_cache::retired,

@@ -90,7 +90,7 @@ fn respuestas_ida_y_vuelta() {
         Outcome::Entries { entries: vec![(req("https://a.example/"), Some(resp())), (req("https://a.example/k"), None)], more: true },
         Outcome::Batch(vec![true, false]),
         Outcome::Failed(Failure::Quota),
-        Outcome::Usage { idb: 0, cache: (1 << 53) },
+        Outcome::Usage { idb: 0, cache: (1 << 53), files: 3 },
     ] {
         let r = Reply { id: 11, outcome: o };
         assert_eq!(Reply::decode(&r.encode()), Some(r));

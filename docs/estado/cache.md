@@ -25,7 +25,7 @@ cierra su corriente y sus caches en el acto (lo que venga detras en esa corrient
 Storage responde con el uso de la particion que fija el navegador (el de Cache Storage, con el relleno de las opacas,
 y el de IndexedDB que le pasa el broker), nunca el de otras. La cuota es la que anuncia Chrome (`CalculateReportedQuota`
 en `quota_manager_impl.cc`): el uso mas 10 GiB, igual en incognito, asi que no delata el modo ni el tamano del disco.
-`usageDetails` lleva `indexedDB` y `caches` solo si no son cero. `persisted()` y `persist()` dan `false`. Sin
+`usageDetails` lleva `caches`, `fileSystem` e `indexedDB` solo si no son cero. `persisted()` y `persist()` dan `false`. Sin
 particion (origen opaco) rechazan con `TypeError`.
 
 API en la pagina (`rsm-webapi-cache`, en JavaScript sobre primitivas de Rust): `caches` (`CacheStorage`: `match`,
@@ -132,7 +132,7 @@ una llamada lo dice el renderer: uno hostil puede saltarse la politica que solo 
 al guardar una sin numero, y en ambos casos solo consigue una opaca vacia.
 
 ## No soportado (por ahora)
-- `navigator.storage.getDirectory()` (OPFS) y `storageBuckets` no existen todavia.
+- `storageBuckets` no existe todavia (`getDirectory()` si: `webapi.md`, «Sistema de archivos del origen»).
 - Chrome, con discos de menos de 10 GiB, anuncia el disco redondeado; aqui siempre 10 GiB.
 - `addAll` no cancela las demas peticiones de red cuando una falla (se descartan sus respuestas).
 - La lista de URL de una respuesta guardada solo conserva la ultima y si hubo redireccion (`url` y `redirected`).

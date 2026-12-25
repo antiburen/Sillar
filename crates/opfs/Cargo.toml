@@ -1,0 +1,17 @@
+[package]
+name = "rsm-opfs"
+description = "El sistema de archivos privado de cada origen (navigator.storage.getDirectory), del lado del navegador"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-codec.workspace = true
+rsm-files.workspace = true
+rsm-protocol.workspace = true
+rsm-store.workspace = true
+rsm-sys.workspace = true
+
+[lints]
+workspace = true

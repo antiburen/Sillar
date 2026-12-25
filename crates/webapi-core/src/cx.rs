@@ -210,6 +210,7 @@ fn pure_data(d: &ObjData) -> bool {
         | O::Rects(_)
         | O::Path2D(_)
         | O::Gradient(_)
+        | O::FileSystemHandle
         | O::ImageData(..) => true,
         O::Selection
         | O::Range(_)

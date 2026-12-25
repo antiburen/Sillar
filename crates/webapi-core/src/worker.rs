@@ -94,6 +94,7 @@ pub enum Item {
 /// Objeto del anfitrion dentro de un mensaje.
 #[doc(hidden)] // interno de rsm-webapi
 pub enum HostItem {
+    FileSystemHandle(Vec<u8>),
     Blob {
         /// Los mismos bytes, sin copiarlos, mientras el mensaje no salga del proceso.
         bytes: rsm_webapi_host::files::BlobBytes,
@@ -214,6 +215,7 @@ impl Item {
             Item::Host(HostItem::Port { pending, .. }) => pending.iter().map(|m| message_size(m)).sum(),
             Item::Host(HostItem::MediaHandle(_)) => 8,
             Item::Host(HostItem::Geometry { values, .. }) => values.len() * 8,
+            Item::Host(HostItem::FileSystemHandle(b)) => b.len(),
             _ => 0,
         }
     }
@@ -476,7 +478,7 @@ fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
         return 1;
     }
     let kind = match cx.s.borrow().objs.get(d) {
-        Some(ObjData::Blob(_) | ObjData::FileList(_) | ObjData::ImageData(..)) => 1,
+        Some(ObjData::FileSystemHandle | ObjData::Blob(_) | ObjData::FileList(_) | ObjData::ImageData(..)) => 1,
         Some(ObjData::Port(_)) => 2,
         Some(ObjData::Bitmap(_)) => 4,
         Some(ObjData::Offscreen(_)) => 5,
@@ -637,6 +639,9 @@ fn host_item(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<Host
     if let Some(data) = (crate::areas::areas().codec_export)(cx, rt, v, transferred)? {
         return Ok(HostItem::Codec(data));
     }
+    if let Some(handle) = (crate::areas::areas().fs_export)(cx, rt, v)? {
+        return Ok(HostItem::FileSystemHandle(handle));
+    }
     Err(dom_err(cx, rt, "DataCloneError", "The object could not be cloned."))
 }
 
@@ -775,6 +780,7 @@ fn build_host(cx: &Cx, rt: &mut Runtime, item: HostItem) -> Res<Value> {
         HostItem::Bitmap { image, clean } => crate::canvas::bitmap_from(cx, rt, image, clean),
         HostItem::CryptoKey(k) => (crate::areas::areas().crypto_wrap_key)(cx, rt, k),
         HostItem::Geometry { kind, values } => crate::geometry::build(cx, rt, kind, &values),
+        HostItem::FileSystemHandle(b) => (crate::areas::areas().fs_import)(&cx.self_rc(), rt, &b),
         HostItem::SharedBuffer(m) => shared_buffer_import(cx, rt, m),
         HostItem::Wasm(w) => wasm_import(cx, rt, w),
         HostItem::MediaHandle(h) => (crate::areas::areas().media_handle_import)(cx, rt, h),
@@ -2361,6 +2367,10 @@ impl Host for WorkerHost {
     // Un worker lee esperando en su hilo (`file_read` sin definir).
     fn file_read_now(&mut self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
         self.child.services.file_read_now(file, offset, len)
+    }
+    // Un `SharedWorker` y un service worker no son de un documento.
+    fn private_files(&mut self) -> bool {
+        !self.child.shared_worker && !self.child.service && self.child.services.private_files()
     }
 }
 

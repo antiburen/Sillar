@@ -42,6 +42,8 @@ const STR8: u8 = 14;
 const GEOMETRY: u8 = 15;
 /// `FileList`: cuantos archivos y, de cada uno, tipo, nombre, fecha y bytes.
 const FILE_LIST: u8 = 16;
+/// `FileSystemHandle` del origen, como lo escribe su area.
+const FS_HANDLE: u8 = 17;
 
 /// Niveles de mensajes pendientes dentro de puertos que viajan en otros mensajes.
 const MAX_NESTING: u32 = 8;
@@ -118,6 +120,10 @@ fn put_items(items: &[Item], out: &mut Vec<u8>, ports: &mut Vec<(u64, u64)>, max
             }
             Item::Bytes(b) => {
                 out.push(BYTES);
+                put_bytes(out, b)?;
+            }
+            Item::Host(HostItem::FileSystemHandle(b)) => {
+                out.push(FS_HANDLE);
                 put_bytes(out, b)?;
             }
             Item::Host(HostItem::Geometry { kind, values }) => {
@@ -255,6 +261,7 @@ enum Raw<'a> {
         data: &'a [u8],
     },
     Key(&'a [u8]),
+    Handle(&'a [u8]),
     Geometry(Kind, &'a [u8]),
     /// Tipo, nombre, fecha y bytes de cada archivo.
     Files(Vec<(&'a str, &'a str, f64, &'a [u8])>),
@@ -286,6 +293,7 @@ fn next<'a>(r: &mut Reader<'a>) -> Option<Raw<'a>> {
         }
         PORT => Raw::Port(r.u32()? as usize),
         CRYPTO_KEY => Raw::Key(r.bytes()?),
+        FS_HANDLE => Raw::Handle(r.bytes()?),
         GEOMETRY => {
             let kind = Kind::from_code(r.u8()?)?;
             let n = usize::from(r.u8()?);
@@ -391,6 +399,7 @@ fn build(r: Raw<'_>, ports: &[(u64, u64)]) -> Option<Item> {
                 .map(|(ty, name, modified, bytes)| (rsm_webapi_host::files::BlobBytes::Mem(bytes.into()), ty.to_string(), Some((name.to_string(), modified))))
                 .collect(),
         )),
+        Raw::Handle(b) => Item::Host(HostItem::FileSystemHandle(b.to_vec())),
         Raw::Key(b) => Item::Host(HostItem::CryptoKey(Arc::new(rsm_crypto::Key::deserialize(b)?))),
     })
 }
@@ -431,6 +440,7 @@ mod tests {
             Item::Host(HostItem::Geometry { kind: Kind::MatrixReadOnly, values: vec![1.5; 6] }),
             Item::Host(HostItem::Geometry { kind: Kind::Point, values: vec![-0.0, f64::INFINITY, 2.0, 1.0] }),
             Item::Host(HostItem::Port { id: 5, peer: 6, pending: Vec::new() }),
+            Item::Host(HostItem::FileSystemHandle("1\\https://a.example\\x\\ñ".into())),
             Item::Host(HostItem::ImageData { width: 1, height: 2, rgba: vec![3; 8] }),
             Item::Host(HostItem::Port { id: 7, peer: 8, pending: Vec::new() }),
         ]

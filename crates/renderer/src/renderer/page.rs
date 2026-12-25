@@ -401,6 +401,12 @@ impl e::ThreadFiles for ThreadFiles {
     fn read(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
         super::files::read_now(self.at.0, self.at.1, file, offset, len)
     }
+    fn private_files(&self) -> bool {
+        true
+    }
+    fn fs(&self, call: rsm_webapi::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
+        super::files::fs_call_now(self.at.0, self.at.1, call, cancelled)
+    }
 }
 
 impl e::ScriptServices for Services {

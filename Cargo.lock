@@ -319,6 +319,7 @@ dependencies = [
  "rsm-media",
  "rsm-mediahost",
  "rsm-net",
+ "rsm-opfs",
  "rsm-parked",
  "rsm-profile",
  "rsm-protocol",
@@ -449,6 +450,17 @@ dependencies = [
  "rsm-sys",
  "rsm-tls",
  "rsm-url",
+]
+
+[[package]]
+name = "rsm-opfs"
+version = "0.1.0"
+dependencies = [
+ "rsm-codec",
+ "rsm-files",
+ "rsm-protocol",
+ "rsm-store",
+ "rsm-sys",
 ]
 
 [[package]]

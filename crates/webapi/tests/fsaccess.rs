@@ -117,7 +117,7 @@ fn the_script_of_the_pickers_uses_nothing_of_the_page() {
     js(&mut w, "then(file.requestPermission({ mode: 'readwrite' }), v => { out += v + ' '; }); ''");
     answer(&mut w, &sh, FsCall::Grant { root: 7 }, FsAnswer::Found);
     js(&mut w, "then(file.createWritable(), s => { ws = s; out += 'escritor '; }); ''");
-    answer(&mut w, &sh, FsCall::Writer { root: 7, path: names(&["a.txt"]), keep: false }, FsAnswer::Writer { writer: 4, size: 0 });
+    answer(&mut w, &sh, FsCall::Writer { root: 7, path: names(&["a.txt"]), keep: false, exclusive: false }, FsAnswer::Writer { writer: 4, size: 0 });
     let written = |offset: u64, data: &[u8]| FsCall::Write { writer: 4, offset, data: data.to_vec() };
     js(&mut w, "then(ws.write('hola'), () => { out += '1 '; }); ''");
     answer(&mut w, &sh, written(0, b"hola"), FsAnswer::Found);
@@ -140,8 +140,10 @@ fn the_script_of_the_pickers_uses_nothing_of_the_page() {
     js(&mut w, "then(showSaveFilePicker({ suggestedName: 'n.txt' }), h => { out += h.kind + ' ' + h.name + ' '; file = h; }); ''");
     answer(&mut w, &sh, FsCall::OpenSave { suggested: "n.txt".into(), accept: String::new() }, FsAnswer::Picked(vec![entry(11, "n.txt", false)]));
     // Un fallo al escribir rompe el flujo y descarta lo escrito.
-    js(&mut w, "then(file.createWritable({ keepExistingData: true }), s => { ws = s; out += 'otro '; }); ''");
-    answer(&mut w, &sh, FsCall::Writer { root: 11, path: vec![], keep: true }, FsAnswer::Writer { writer: 5, size: 0 });
+    // Con `mode` propio: sin el, se leeria el de `Object.prototype`, como hace cualquier navegador al
+    // convertir un diccionario de la pagina.
+    js(&mut w, "then(file.createWritable({ keepExistingData: true, mode: 'siloed' }), s => { ws = s; out += 'otro '; }); ''");
+    answer(&mut w, &sh, FsCall::Writer { root: 11, path: vec![], keep: true, exclusive: false }, FsAnswer::Writer { writer: 5, size: 0 });
     js(&mut w, "then(ws.write('z'), null, e => { out += e.name + ' '; }); ''");
     answer(&mut w, &sh, FsCall::Write { writer: 5, offset: 0, data: b"z".to_vec() }, FsAnswer::Failed(FsError::Quota));
     answer(&mut w, &sh, FsCall::Discard { writer: 5 }, FsAnswer::Found);

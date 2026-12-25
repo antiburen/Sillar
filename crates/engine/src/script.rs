@@ -575,6 +575,12 @@ impl w::ThreadServices for Threads {
     fn file_read_now(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
         self.files.as_ref()?.read(file, offset, len)
     }
+    fn private_files(&self) -> bool {
+        self.files.as_ref().is_some_and(|f| f.private_files())
+    }
+    fn fs_call_now(&self, call: w::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<w::fsaccess::FsAnswer> {
+        self.files.as_ref()?.fs(call, cancelled)
+    }
 }
 
 impl Bridge {
@@ -1858,6 +1864,9 @@ impl w::Host for Bridge {
     }
     fn file_system(&mut self) -> bool {
         self.services(false, |s| s.file_system())
+    }
+    fn private_files(&mut self) -> bool {
+        self.services(false, |s| s.thread_files().is_some_and(|f| f.private_files()))
     }
     fn fs_call(&mut self, call: w::fsaccess::FsCall) -> Option<u32> {
         self.services(None, |s| s.fs_call(call))

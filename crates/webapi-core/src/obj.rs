@@ -33,6 +33,8 @@ pub enum ObjData {
     MutationRecord(Box<crate::mutation::RecData>),
     /// Objeto sin estado propio mas alla de su clase y sus ranuras.
     Plain,
+    /// Un `FileSystemHandle`: lo suyo lo guarda su guion.
+    FileSystemHandle,
     Abort(Box<crate::eventloop::AbortData>),
     Port(Box<crate::eventloop::PortData>),
     Observer(Box<crate::observers::ObsData>),

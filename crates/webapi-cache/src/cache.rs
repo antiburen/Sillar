@@ -173,6 +173,16 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
                 Ok(Value::boolean(!o.is_opaque() && !crate::blank::is_retired(cx) && !cx.page.borrow().data_blocked))
             }),
         ),
+        // `getDirectory` solo existe donde hay archivos del origen.
+        ("hasFiles", 0, Box::new(|cx, _, _| Ok(Value::boolean(cx.host().private_files())))),
+        (
+            "getDirectory",
+            0,
+            Box::new(|cx, rt, _| {
+                let o = cx.page.borrow().origin();
+                (crate::areas::areas().fs_directory)(cx, rt, o.is_opaque())
+            }),
+        ),
         ("isRequest", 1, Box::new(|cx, rt, call| Ok(Value::boolean(crate::fetchobj::request_parts(cx, rt, call.arg(0))?.is_some())))),
         ("isResponse", 1, Box::new(|cx, rt, call| Ok(Value::boolean(crate::fetchobj::response_parts(cx, rt, call.arg(0))?.is_some())))),
         (
@@ -868,7 +878,7 @@ fn settle(s: &State, r: &Reply) -> bool {
     true
 }
 
-/// Argumentos de `receive(id, codigo, a, b)` del JavaScript.
+/// Argumentos de `receive(id, codigo, a, b, c)` del JavaScript.
 fn reply_args(cx: &Cx, rt: &mut Runtime, r: Reply) -> Res<Vec<Value>> {
     let id = Value::number(f64::from(r.id));
     let n = |x: u32| Value::number(f64::from(x));
@@ -917,7 +927,7 @@ fn reply_args(cx: &Cx, rt: &mut Runtime, r: Reply) -> Res<Vec<Value>> {
             };
             vec![id, n(5), rt.string(name)?, rt.string(msg)?]
         }
-        Outcome::Usage { idb, cache } => vec![id, n(6), Value::number(idb as f64), Value::number(cache as f64)],
+        Outcome::Usage { idb, cache, files } => vec![id, n(6), Value::number(idb as f64), Value::number(cache as f64), Value::number(files as f64)],
     })
 }
 
