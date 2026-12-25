@@ -1338,7 +1338,7 @@ fn float_to_int_truncation_limits() {
     let i = instance(&mut s, &mut h, &text, &[]);
     let f32v = |x: f32| Val::F32(x.to_bits());
     let f64v = |x: f64| Val::F64(x.to_bits());
-    let ovf = || Err(TrapKind::IntOverflow);
+    let ovf = || Err(TrapKind::TruncOverflow);
     let nan = || Err(TrapKind::InvalidConversion);
     // (k, argumento, resultado con trampa, resultado saturado)
     let cases: Vec<(usize, Val, Result<Val, TrapKind>, Val)> = vec![

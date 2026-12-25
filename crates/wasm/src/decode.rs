@@ -150,7 +150,7 @@ fn validate_bodies(m: &Module) -> Result<(), Error> {
         let f = m.num_imported_funcs as usize + i;
         let ty = m.funcs[f];
         let (l, s) = validate_body(m, &refs, ty, body).map_err(|mut e| {
-            e.message = format!("{} (funcion {f})", e.message).into();
+            e.message = format!("Compiling function #{f} failed: {}", e.message).into();
             e
         })?;
         legacy |= l;

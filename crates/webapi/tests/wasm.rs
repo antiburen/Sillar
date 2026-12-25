@@ -666,3 +666,81 @@ fn un_grow_que_no_cabe_no_separa_el_buffer() {
         "#,
     );
 }
+
+#[test]
+fn errores_con_las_palabras_de_v8() {
+    let mut w = win();
+    let trap = |code: &str| {
+        bytes(&format!(r#"(module (memory 1) (table 2 funcref) (type $v (func)) (func $n) (elem (i32.const 0) $n) (func (export "f") (result i32) {code}))"#))
+    };
+    let casos = [
+        ("(i32.div_s (i32.const 1) (i32.const 0))", "divide by zero"),
+        ("(i32.rem_u (i32.const 1) (i32.const 0))", "remainder by zero"),
+        ("(i32.div_s (i32.const -2147483648) (i32.const -1))", "divide result unrepresentable"),
+        ("(i32.trunc_f32_s (f32.const 3e10))", "float unrepresentable in integer range"),
+        ("(i32.load (i32.const 70000))", "memory access out of bounds"),
+        ("(call_indirect (result i32) (i32.const 5))", "table index is out of bounds"),
+        ("(call_indirect (result i32) (i32.const 1))", "null function"),
+        ("(call_indirect (result i32) (i32.const 0))", "function signature mismatch"),
+    ];
+    for (code, want) in casos {
+        let src = format!("try {{ new WebAssembly.Instance(new WebAssembly.Module({})).exports.f() }} catch (e) {{ e.message }}", trap(code));
+        assert_eq!(js(&mut w, &src), want, "{code}");
+    }
+    js(
+        &mut w,
+        r#"
+        globalThis.r = [];
+        const m = e => r.push(e.name + ' ' + e.message);
+        try { new WebAssembly.Module(new Uint8Array(0)) } catch (e) { m(e) }
+        try { new WebAssembly.Module(new Uint8Array([1, 2, 3, 4])) } catch (e) { m(e) }
+        try { WebAssembly.Module() } catch (e) { m(e) }
+        WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 2, 0, 0, 0])).catch(m);
+        WebAssembly.instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 2, 8, 1, 1, 101, 1, 103, 3, 127, 0]), { e: { g: 'x' } }).catch(m);
+        "#,
+    );
+    w.run_tasks(100);
+    let got = js(&mut w, "r.join('\\n')");
+    for want in [
+        "CompileError WebAssembly.Module(): BufferSource argument is empty",
+        "CompileError WebAssembly.Module(): expected magic word 00 61 73 6d, found 01 02 03 04 @+0",
+        "TypeError WebAssembly.Module(): WebAssembly.Module must be invoked with 'new'",
+        "CompileError WebAssembly.compile(): expected version 01 00 00 00, found 02 00 00 00 @+4",
+        "LinkError WebAssembly.instantiate(): Import #0 \"e\" \"g\": global import must be a number, valid Wasm reference, or WebAssembly.Global object",
+    ] {
+        assert!(got.contains(want), "{want}\n{got}");
+    }
+}
+
+/// Lo que lanza la funcion `start` llega igual por `new Instance` y por `instantiate`: el nombre
+/// de la funcion llamada solo se pone en los mensajes que lo llevan (contrastado con Chrome).
+#[test]
+fn errores_de_la_funcion_start() {
+    let mut w = win();
+    let trap = bytes("(module (func $s unreachable) (start $s))");
+    let div = bytes("(module (func $s (drop (i32.div_s (i32.const 1) (i32.const 0)))) (start $s))");
+    let host = bytes(r#"(module (import "env" "g" (func $g)) (start $g))"#);
+    js(
+        &mut w,
+        &format!(
+            r#"
+        globalThis.r = [];
+        const env = {{ env: {{ g() {{ throw new Error('WebAssembly: a: b') }} }} }};
+        for (const [b, io] of [[{trap}], [{div}], [{host}, env]]) {{
+            try {{ new WebAssembly.Instance(new WebAssembly.Module(b), io) }} catch (e) {{ r.push('new ' + e.name + ' ' + e.message) }}
+            WebAssembly.instantiate(b, io).catch(e => r.push('instantiate ' + e.name + ' ' + e.message));
+            WebAssembly.instantiate(new WebAssembly.Module(b), io).catch(e => r.push('modulo ' + e.name + ' ' + e.message));
+        }}
+        "#
+        ),
+    );
+    w.run_tasks(100);
+    let got = js(&mut w, "r.sort().join('\\n')");
+    let mut want = Vec::new();
+    for how in ["instantiate", "modulo", "new"] {
+        for what in ["Error WebAssembly: a: b", "RuntimeError divide by zero", "RuntimeError unreachable"] {
+            want.push(format!("{how} {what}"));
+        }
+    }
+    assert_eq!(got, want.join("\n"));
+}

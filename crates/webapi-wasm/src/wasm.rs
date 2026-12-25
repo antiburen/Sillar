@@ -959,8 +959,28 @@ fn trap_to_js(cx: &Cx, st: &S, rt: &mut Runtime, t: Trap) -> HostResult {
         TrapKind::StackExhausted => err(rt, "G:Maximum call stack size exceeded"),
         TrapKind::OutOfMemory => err(rt, "G:Out of memory"),
         TrapKind::Host(m) => err(rt, &format!("R:{m}")),
-        _ => err(rt, &format!("R:{t}")),
+        _ => err(rt, &format!("R:{}", trap_message(&t))),
     }
+}
+
+/// El mensaje de una trampa con las palabras de V8, que son las que las paginas comparan.
+fn trap_message(t: &Trap) -> String {
+    let text = match t.kind {
+        TrapKind::DivByZero => "divide by zero",
+        TrapKind::RemByZero => "remainder by zero",
+        TrapKind::IntOverflow => "divide result unrepresentable",
+        TrapKind::TruncOverflow | TrapKind::InvalidConversion => "float unrepresentable in integer range",
+        TrapKind::MemoryOutOfBounds => "memory access out of bounds",
+        TrapKind::TableOutOfBounds | TrapKind::UndefinedElement => "table index is out of bounds",
+        TrapKind::UninitializedElement => "null function",
+        TrapKind::IndirectCallTypeMismatch => "function signature mismatch",
+        TrapKind::NullFunction | TrapKind::NullReference | TrapKind::NullStruct | TrapKind::NullArray | TrapKind::NullI31 => "dereferencing a null pointer",
+        TrapKind::CastFailure => "illegal cast",
+        TrapKind::ArrayOutOfBounds => "array element access out of bounds",
+        TrapKind::UnalignedAtomic => "operation does not support unaligned accesses",
+        _ => return t.to_string(),
+    };
+    text.to_string()
 }
 
 // ---------- nativas ----------
@@ -1034,9 +1054,23 @@ fn compile(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
         Err(e) => {
             budget().release(guess);
-            err(rt, &format!("C:WebAssembly.Module(): {e}"))
+            err(rt, &format!("C:WebAssembly.Module(): {}", header_error(&bytes).unwrap_or_else(|| e.to_string())))
         }
     }
+}
+
+/// Lo que V8 dice de un modulo sin su cabecera.
+fn header_error(bytes: &[u8]) -> Option<String> {
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    if bytes.is_empty() {
+        return Some("BufferSource argument is empty".into());
+    }
+    let magic = bytes.get(..4)?;
+    if magic != b"\0asm" {
+        return Some(format!("expected magic word 00 61 73 6d, found {} @+0", hex(magic)));
+    }
+    let version = bytes.get(4..8)?;
+    (version != [1, 0, 0, 0]).then(|| format!("expected version 01 00 00 00, found {} @+4", hex(version)))
 }
 
 /// Lo que se cobra antes de compilar `n` bytes: el binario guardado mas el codigo traducido, que suele

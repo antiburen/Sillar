@@ -161,7 +161,7 @@ fn trunc_check(x: f64, lo: f64, hi: f64) -> Result<f64, Trap> {
         return Err(Trap::new(TrapKind::InvalidConversion));
     }
     if !(x > lo && x < hi) {
-        return Err(Trap::new(TrapKind::IntOverflow));
+        return Err(Trap::new(TrapKind::TruncOverflow));
     }
     Ok(x.trunc())
 }
@@ -1323,14 +1323,14 @@ impl Store {
                     Ins::I32RemS(x) => {
                         let (a, b) = (r[ix(x.a)] as u32 as i32, r[ix(x.b)] as u32 as i32);
                         if b == 0 {
-                            trap!(DivByZero);
+                            trap!(RemByZero);
                         }
                         r[ix(x.d)] = a.wrapping_rem(b) as u32 as u64;
                     }
                     Ins::I32RemU(x) => {
                         let (a, b) = (r[ix(x.a)] as u32, r[ix(x.b)] as u32);
                         if b == 0 {
-                            trap!(DivByZero);
+                            trap!(RemByZero);
                         }
                         r[ix(x.d)] = (a % b) as u64;
                     }
@@ -1368,14 +1368,14 @@ impl Store {
                     Ins::I64RemS(x) => {
                         let (a, b) = (r[ix(x.a)] as i64, r[ix(x.b)] as i64);
                         if b == 0 {
-                            trap!(DivByZero);
+                            trap!(RemByZero);
                         }
                         r[ix(x.d)] = a.wrapping_rem(b) as u64;
                     }
                     Ins::I64RemU(x) => {
                         let (a, b) = (r[ix(x.a)], r[ix(x.b)]);
                         if b == 0 {
-                            trap!(DivByZero);
+                            trap!(RemByZero);
                         }
                         r[ix(x.d)] = a % b;
                     }

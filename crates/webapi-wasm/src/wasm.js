@@ -18,7 +18,7 @@
   const iterSym = Symbol.iterator, tagSym = Symbol.toStringTag;
   const objToString = O.prototype.toString;
   const strSplit = StringC.prototype.split, strTrim = StringC.prototype.trim, strLower = StringC.prototype.toLowerCase, strIncludes = StringC.prototype.includes;
-  const strSlice = StringC.prototype.slice;
+  const strSlice = StringC.prototype.slice, strIndexOf = StringC.prototype.indexOf;
   // Los datos internos (arrays de las nativas, registros) se leen siempre por indice o propiedad propia:
   // nada de desestructurar, `...` ni `for of`, que pasan por intrinsecos que la pagina puede cambiar.
 
@@ -55,8 +55,12 @@
   const CompileError = nativeError('CompileError');
   const LinkError = nativeError('LinkError');
   const RuntimeError = nativeError('RuntimeError');
-  function fail(s) {
-    const m = apply(strSlice, s, [2]);
+  // `api` es la funcion que llamo la pagina cuando no es la que nombra el mensaje.
+  function fail(s, api) {
+    let m = apply(strSlice, s, [2]);
+    // Solo se cambia el nombre de funcion que encabeza el mensaje, si lo encabeza uno: las trampas
+    // y los mensajes del anfitrion llegan sin el y pueden llevar sus propios dos puntos.
+    if (api !== undefined && apply(strIndexOf, m, ['WebAssembly.']) === 0) m = api + apply(strSlice, m, [apply(strIndexOf, m, [':'])]);
     switch (s[0]) {
       case 'C': return new CompileError(m);
       case 'L': return new LinkError(m);
@@ -65,7 +69,7 @@
       default: return new TypeErrorC(m);
     }
   }
-  const check = (r) => { if (typeof r === 'string') throw fail(r); return r; };
+  const check = (r, api) => { if (typeof r === 'string') throw fail(r, api); return r; };
 
   // ---------- conversiones ----------
   function enforce(v, what, max) {
@@ -110,7 +114,7 @@
   defProp(ns, tagSym, { value: 'WebAssembly', configurable: true });
   function iface(name, length, ctor) {
     const F = { [name]: function (...args) {
-      if (new.target === undefined) throw new TypeErrorC("WebAssembly." + name + ": Class constructor cannot be invoked without 'new'");
+      if (new.target === undefined) throw new TypeErrorC('WebAssembly.' + name + '(): WebAssembly.' + name + " must be invoked with 'new'");
       let proto = new.target.prototype;
       if (!isObject(proto)) proto = F.prototype;
       return ctor(create(proto), args);
@@ -136,7 +140,7 @@
     if (!N.isBuffer(bytes)) throw new TypeErrorC('WebAssembly.Module(): Argument 0 must be a buffer source');
     return N.copyBytes(bytes);
   }
-  function newModule(obj, bytes) { return mark(obj, { k: 'M', h: check(N.compile(bytes, obj)) }); }
+  function newModule(obj, bytes, api) { return mark(obj, { k: 'M', h: check(N.compile(bytes, obj), api) }); }
   const Module = iface('Module', 1, (o, args) => {
     if (args.length < 1) throw new TypeErrorC('WebAssembly.Module(): Argument 0 must be a buffer source');
     return newModule(o, copyOf(arg(args, 0)));
@@ -307,31 +311,31 @@
   // ---------- Instance ----------
   // Las asas de los argumentos para `N.instantiate`. `items.keep` retiene sus objetos hasta entonces: son
   // lo unico que los sujeta si `importObject` los creo al leerlo.
-  function readImports(h, io) {
+  function readImports(h, io, api = 'WebAssembly.Instance()') {
     const info = check(N.moduleInfo(h))[0];
-    if (info.length > 0 && io === undefined) throw new TypeErrorC('WebAssembly.Instance(): Imports argument must be present and must be an object');
-    if (io !== undefined && !isObject(io)) throw new TypeErrorC('WebAssembly.Instance(): Argument 1 must be an object');
+    if (info.length > 0 && io === undefined) throw new TypeErrorC(api + ': Imports argument must be present and must be an object');
+    if (io !== undefined && !isObject(io)) throw new TypeErrorC(api + ': Argument 1 must be an object');
     const items = [], keep = [];
     defProp(items, 'keep', { value: keep });
     for (let i = 0; i < info.length; i++) {
       const e = info[i];
       const mod = e[0], name = e[1], kind = e[2], type = e[3], mutable = e[4];
       const o = io[mod];
-      if (!isObject(o)) throw new TypeErrorC('WebAssembly.Instance(): Import #' + i + ' "' + mod + '": module is not an object or function');
+      if (!isObject(o)) throw new TypeErrorC(api + ': Import #' + i + ' "' + mod + '": module is not an object or function');
       const v = o[name];
       const r = brand(v);
       if (r !== undefined) push(keep, v);
       switch (kind) {
         case 'function':
-          if (typeof v !== 'function') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": function import requires a callable');
+          if (typeof v !== 'function') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": function import requires a callable');
           push(items, v);
           break;
         case 'global':
           if (r !== undefined && r.k === 'Glob') { push(items, r.h); break; }
-          if (mutable) throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": imported mutable global must be a WebAssembly.Global object');
-          if (type === 'i64' && typeof v !== 'bigint') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": global import must be a BigInt');
-          if (type === 'v128') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": global import of type v128');
-          if ((type === 'i32' || type === 'f32' || type === 'f64') && typeof v !== 'number') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": global import must be a number');
+          if (mutable) throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": imported mutable global must be a WebAssembly.Global object');
+          if (type === 'i64' && typeof v !== 'bigint') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": global import must be a BigInt');
+          if (type === 'v128') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": global import of type v128');
+          if ((type === 'i32' || type === 'f32' || type === 'f64') && typeof v !== 'number') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": global import must be a number, valid Wasm reference, or WebAssembly.Global object');
           {
             const flat = [];
             into(typeCode(type), v, flat);
@@ -342,22 +346,22 @@
           }
           break;
         case 'memory':
-          if (r === undefined || r.k !== 'Mem') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": memory import must be a WebAssembly.Memory object');
+          if (r === undefined || r.k !== 'Mem') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": memory import must be a WebAssembly.Memory object');
           push(items, r.h);
           break;
         case 'table':
-          if (r === undefined || r.k !== 'Tab') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": table import requires a WebAssembly.Table');
+          if (r === undefined || r.k !== 'Tab') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": table import requires a WebAssembly.Table');
           push(items, r.h);
           break;
         default:
-          if (r === undefined || r.k !== 'Tag') throw new LinkError('WebAssembly.Instance(): Import #' + i + ' "' + mod + '" "' + name + '": tag import requires a WebAssembly.Tag');
+          if (r === undefined || r.k !== 'Tag') throw new LinkError(api + ': Import #' + i + ' "' + mod + '" "' + name + '": tag import requires a WebAssembly.Tag');
           push(items, r.h);
       }
     }
     return items;
   }
-  function instantiateCore(h, items, obj) {
-    const list_ = check(N.instantiate(h, items))[1];
+  function instantiateCore(h, items, obj, api) {
+    const list_ = check(N.instantiate(h, items), api)[1];
     const ex = create(null);
     for (let i = 0; i < list_.length; i++) {
       const e = list_[i];
@@ -385,21 +389,22 @@
   method(ns, 'compile', 1, { compile(bytes) {
     let copy;
     try { copy = copyOf(bytes); } catch (e) { return later(() => { throw e; }); }
-    return later(() => newModule(create(Module.prototype), copy));
+    return later(() => newModule(create(Module.prototype), copy, 'WebAssembly.compile()'));
   } }.compile);
+  const API = 'WebAssembly.instantiate()';
   method(ns, 'instantiate', 1, { instantiate(source, importObject) {
     const m = brand(source);
     if (m !== undefined && m.k === 'M') {
       let items;
-      try { items = readImports(m.h, importObject); } catch (e) { return later(() => { throw e; }); }
+      try { items = readImports(m.h, importObject, API); } catch (e) { return later(() => { throw e; }); }
       push(items.keep, source);
-      return later(() => instantiateCore(m.h, items, create(Instance.prototype)));
+      return later(() => instantiateCore(m.h, items, create(Instance.prototype), API));
     }
     let copy;
     try { copy = copyOf(source); } catch (e) { return later(() => { throw e; }); }
     return later(() => {
-      const mod = newModule(create(Module.prototype), copy);
-      const inst = instantiateCore(brand(mod).h, readImports(brand(mod).h, importObject), create(Instance.prototype));
+      const mod = newModule(create(Module.prototype), copy, API);
+      const inst = instantiateCore(brand(mod).h, readImports(brand(mod).h, importObject, API), create(Instance.prototype), API);
       return { module: mod, instance: inst };
     });
   } }.instantiate);

@@ -84,6 +84,10 @@ pub enum TrapKind {
     Unreachable,
     DivByZero,
     IntOverflow,
+    /// Division por cero de un resto: los navegadores la nombran aparte.
+    RemByZero,
+    /// Truncado a entero de un numero fuera de su rango.
+    TruncOverflow,
     InvalidConversion,
     MemoryOutOfBounds,
     TableOutOfBounds,
@@ -132,7 +136,8 @@ impl fmt::Display for Trap {
         let s = match &self.kind {
             TrapKind::Unreachable => "unreachable",
             TrapKind::DivByZero => "integer divide by zero",
-            TrapKind::IntOverflow => "integer overflow",
+            TrapKind::IntOverflow | TrapKind::TruncOverflow => "integer overflow",
+            TrapKind::RemByZero => "integer divide by zero",
             TrapKind::InvalidConversion => "invalid conversion to integer",
             TrapKind::MemoryOutOfBounds => "out of bounds memory access",
             TrapKind::TableOutOfBounds => "out of bounds table access",
