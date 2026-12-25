@@ -98,7 +98,8 @@ impl CssValue for Shadow {
             y: mix(self.y, o.y, t),
             blur: mix(self.blur, o.blur, t).max(0.0),
             spread: mix(self.spread, o.spread, t),
-            inset: self.inset, boxed: self.boxed,
+            inset: self.inset,
+            boxed: self.boxed,
         })
     }
     const APPENDS: bool = true;
@@ -110,7 +111,8 @@ impl CssValue for Shadow {
             y: self.y + o.y,
             blur: self.blur + o.blur,
             spread: self.spread + o.spread,
-            inset: self.inset, boxed: self.boxed,
+            inset: self.inset,
+            boxed: self.boxed,
         })
     }
 

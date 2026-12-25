@@ -270,7 +270,7 @@ fn los_valores_de_svg_no_usan_nada_de_la_pagina() {
             var set = (o, k, v) => { for (var p = o; p; p = protoOf(p)) { var d = gopd(p, k); if (d) return Ap(d.set, o, [v]); } };
             var call = (o, k, ...a) => Ap(fns[k], o, a), fns = { __proto__: null };
             var rx = D(r, 'x'), rw = D(r, 'width'), tr = D(r, 'transform'), tx = D(t, 'x');
-            for (var [o, ks] of [[s, ['createSVGTransform', 'createSVGLength', 'createSVGNumber', 'createSVGPoint', 'createSVGMatrix']], [rx, ['baseVal']], [r, ['getCTM', 'getScreenCTM']], [p, ['getPointAtLength']]]) for (var k of ks) if (k in o && typeof o[k] === 'function') fns[k] = o[k];
+            for (var [o, ks] of [[s, ['createSVGTransform', 'createSVGLength', 'createSVGNumber', 'createSVGPoint', 'createSVGMatrix', 'createSVGRect']], [rx, ['baseVal']], [r, ['getCTM', 'getScreenCTM']], [p, ['getPointAtLength']]]) for (var k of ks) if (k in o && typeof o[k] === 'function') fns[k] = o[k];
             var L = Object.getPrototypeOf(Object.getPrototypeOf(tr).constructor.prototype), list = D(tr, 'baseVal'), LP = Object.getPrototypeOf(list);
             var TL = D(tr, 'baseVal'), xs = D(tx, 'baseVal'), XP = Object.getPrototypeOf(xs);
             for (var k of ['getItem', 'appendItem', 'insertItemBefore', 'replaceItem', 'removeItem', 'consolidate', 'clear', 'createSVGTransformFromMatrix']) if (LP[k]) fns[k] = LP[k];
@@ -279,7 +279,7 @@ fn los_valores_de_svg_no_usan_nada_de_la_pagina() {
             var it = call(TL, 'getItem', 0); var m = D(it, 'matrix'); D(m, 'a'); set(m, 'a', 2); D(TL, 'numberOfItems');
             var nt = call(s, 'createSVGTransform'); call(TL, 'appendItem', nt); call(TL, 'insertItemBefore', call(s, 'createSVGTransform'), 0); call(TL, 'replaceItem', call(s, 'createSVGTransform'), 0);
             call(TL, 'removeItem', 0); call(TL, 'consolidate'); Ap(LL.getItem, xs, [0]); Ap(LL.removeItem, xs, [0]); Ap(LL.appendItem, xs, [call(s, 'createSVGLength')]); D(xs, 'length');
-            var ctm = call(r, 'getCTM'); call(r, 'getScreenCTM'); var at = call(p, 'getPointAtLength', 1); call(s, 'createSVGPoint'); call(s, 'createSVGMatrix')",
+            var ctm = call(r, 'getCTM'); call(r, 'getScreenCTM'); var at = call(p, 'getPointAtLength', 1); call(s, 'createSVGPoint'); call(s, 'createSVGMatrix'); call(s, 'createSVGRect')",
         "D(ctm, 'a') === 2 && D(at, 'x') > 0.7 && s.querySelector('rect').getAttribute('x') === '2px'",
     );
     assert_eq!(got, ("".into(), "true".into()));
