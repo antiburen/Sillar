@@ -205,6 +205,8 @@ pub struct Inflight {
     pub boxed: bool,
     /// Pedida con `keepalive`: los bytes de su cuerpo (ver [`NetState::keepalive_fits`]).
     pub keepalive: usize,
+    /// Pedida con `keepalive` (tambien sin cuerpo): sigue aunque su documento se vaya.
+    pub kept: bool,
     /// Del cuerpo de un `fetch()`: lo que ha llegado y lo que ya se dio por consumido
     /// ([`Host::net_read`]).
     pub received: usize,

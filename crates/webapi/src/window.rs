@@ -732,9 +732,22 @@ impl Window {
     /// niega su destino; `blocked` es su origen. Despues llega su [`Window::fetch_finished`].
     pub fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str) {
         let blocked = blocked.to_string();
-        self.run(move |cx, rt| {
+        let run = move |cx: &Cx, rt: &mut Runtime| {
             let _ = rsm_webapi_net::on_blocked(cx, rt, id, &blocked);
-        });
+        };
+        match crate::blank::forwarded(&self.cx, id, false) {
+            Some(c) => drop(self.in_blank(c, run)),
+            None => drop(self.run(run)),
+        }
+    }
+
+    /// Corre `f` en el documento en blanco `c`, que pidio por esta ventana lo que llega. Si ya
+    /// salio de su marco, nada.
+    fn in_blank<R: 'static>(&mut self, c: crate::blank::Child, f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
+        if crate::blank::is_retired(&c.cx) {
+            return None;
+        }
+        self.run(move |_, rt| crate::blank::in_realm(rt, c.realm, |rt| f(&c.cx, rt)))
     }
 
     /// Cabecera de una respuesta pedida con [`Host::fetch`].
@@ -744,9 +757,15 @@ impl Window {
         }
         let ct = head.headers.iter().find(|h| h.0.eq_ignore_ascii_case("content-type")).map(|h| h.1.clone());
         let final_url = head.redirected.then_some(head.url.as_str()).filter(|u| !u.is_empty());
-        // Un script que pidio por esta la ventana en blanco de un marco.
+        // Lo que pidio por esta la ventana en blanco de un marco.
         if let Some(c) = crate::blank::forwarded(&self.cx, id, false) {
-            crate::scripts::fetch_head(&c.cx, id, head.status, ct.as_deref(), final_url);
+            if !crate::scripts::fetch_head(&c.cx, id, head.status, ct.as_deref(), final_url) {
+                let head = head.clone();
+                self.in_blank(c, move |cx, rt| {
+                    let _ = rsm_webapi_perf::resource::status(cx, rt, id, head.status, head.response_type == "opaque");
+                    let _ = rsm_webapi_net::on_response(cx, rt, id, &head);
+                });
+            }
             return;
         }
         if crate::scripts::fetch_head(&self.cx, id, head.status, ct.as_deref(), final_url)
@@ -767,9 +786,13 @@ impl Window {
             return;
         }
         let t = timing.clone();
-        self.run(move |cx, rt| {
+        let run = move |cx: &Cx, rt: &mut Runtime| {
             let _ = rsm_webapi_perf::resource::timing(cx, rt, id, &t);
-        });
+        };
+        match crate::blank::forwarded(&self.cx, id, false) {
+            Some(c) => drop(self.in_blank(c, run)),
+            None => drop(self.run(run)),
+        }
     }
     /// Fin y tamanos del cuerpo del propio documento (Navigation Timing).
     pub fn navigation_body(&mut self, body: &crate::BodyTiming) {
@@ -784,9 +807,13 @@ impl Window {
             return;
         }
         let b = body.clone();
-        self.run(move |cx, rt| {
+        let run = move |cx: &Cx, rt: &mut Runtime| {
             let _ = rsm_webapi_perf::resource::body(cx, rt, id, &b);
-        });
+        };
+        match crate::blank::forwarded(&self.cx, id, false) {
+            Some(c) => drop(self.in_blank(c, run)),
+            None => drop(self.run(run)),
+        }
     }
     /// Un recurso que pide el integrador por su cuenta (imagenes, hojas, fuentes) y que tendra
     /// su entrada de Resource Timing: `key` lo identifica en las llamadas siguientes y no debe
@@ -814,9 +841,13 @@ impl Window {
         if crate::worker::route_upload(&self.cx, id, sent) {
             return;
         }
-        self.run(move |cx, rt| {
+        let run = move |cx: &Cx, rt: &mut Runtime| {
             let _ = rsm_webapi_net::on_upload(cx, rt, id, sent);
-        });
+        };
+        match crate::blank::forwarded(&self.cx, id, false) {
+            Some(c) => drop(self.in_blank(c, run)),
+            None => drop(self.run(run)),
+        }
     }
     /// Datos del cuerpo de una respuesta.
     pub fn fetch_data(&mut self, id: crate::RequestId, data: &[u8]) {
@@ -824,7 +855,12 @@ impl Window {
             return;
         }
         if let Some(c) = crate::blank::forwarded(&self.cx, id, false) {
-            crate::scripts::fetch_data(&c.cx, id, data);
+            if !crate::scripts::fetch_data(&c.cx, id, data) {
+                let data = data.to_vec();
+                self.in_blank(c, move |cx, rt| {
+                    let _ = rsm_webapi_net::on_data(cx, rt, id, &data);
+                });
+            }
             return;
         }
         if crate::scripts::fetch_data(&self.cx, id, data)
@@ -845,13 +881,14 @@ impl Window {
         }
         if let Some(c) = crate::blank::forwarded(&self.cx, id, true) {
             // Si el marco ya no esta, lo que pidio no corre.
-            if !crate::blank::is_retired(&c.cx) {
-                self.run(move |_, rt| {
-                    crate::blank::in_realm(rt, c.realm, |rt| {
-                        let _ = crate::scripts::fetch_done(&c.cx, rt, id, ok).and_then(|_| rsm_webapi_frames::written::resume(&c.cx, rt));
-                    });
-                });
-            }
+            self.in_blank(c, move |cx, rt| {
+                let _ = rsm_webapi_perf::resource::finished(cx, rt, id, ok);
+                match crate::scripts::fetch_done(cx, rt, id, ok) {
+                    Ok(true) => drop(rsm_webapi_frames::written::resume(cx, rt)),
+                    Ok(false) => drop(rsm_webapi_net::on_finished(cx, rt, id, ok)),
+                    Err(_) => {}
+                }
+            });
             return;
         }
         self.run(move |cx, rt| {
@@ -874,9 +911,14 @@ impl Window {
         if crate::worker::route_ws(&self.cx, id, &notice) {
             return;
         }
-        self.run(move |cx, rt| {
+        let end = matches!(notice, crate::WsNotice::Closed { .. });
+        let run = move |cx: &Cx, rt: &mut Runtime| {
             let _ = rsm_webapi_ws::on_notice(cx, rt, id, notice);
-        });
+        };
+        match crate::blank::forwarded_socket(&self.cx, id, end) {
+            Some(c) => drop(self.in_blank(c, run)),
+            None => drop(self.run(run)),
+        }
     }
     /// Da por fallidas todas las peticiones de scripts pendientes (sin red).
     pub fn fail_pending_fetches(&mut self) {
@@ -1258,7 +1300,12 @@ impl Window {
     }
     /// La peticion `id` se abandona por `window.stop()` o el boton de parar.
     pub fn fetch_stopped(&mut self, id: crate::RequestId) {
-        if self.run(move |cx, rt| matches!(rsm_webapi_net::on_stopped(cx, rt, id), Ok(true))) != Some(true) {
+        let run = move |cx: &Cx, rt: &mut Runtime| matches!(rsm_webapi_net::on_stopped(cx, rt, id), Ok(true));
+        let stopped = match crate::blank::forwarded(&self.cx, id, false) {
+            Some(c) => self.in_blank(c, run),
+            None => self.run(run),
+        };
+        if stopped != Some(true) {
             self.fetch_finished(id, false);
         }
     }
@@ -2164,6 +2211,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     net_register: rsm_webapi_net::register,
     net_install: rsm_webapi_net::install,
     send_beacon: rsm_webapi_net::send_beacon,
+    net_retired: rsm_webapi_net::retired,
     net_read_boxed: rsm_webapi_net::read_boxed,
     net_fetch_boxed: rsm_webapi_net::fetch_boxed,
     animation_register: rsm_webapi_cssom::animation::register,

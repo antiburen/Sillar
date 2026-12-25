@@ -353,6 +353,8 @@ pub struct Areas {
     pub net_register: Register,
     pub net_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
     pub send_beacon: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
+    /// Un documento en blanco salio de su marco: se corta lo que estaba pidiendo.
+    pub net_retired: fn(&Cx, &mut Runtime),
     /// Cache Storage lee y pide como `fetch`, con la respuesta en una caja.
     pub net_read_boxed: fn(&Cx, &mut Runtime, Value) -> HostResult,
     pub net_fetch_boxed: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
@@ -519,6 +521,7 @@ static SIN_AREAS: Areas = Areas {
     net_register: |_, _, _| Ok(()),
     net_install: |_, _| Ok(()),
     send_beacon: |_, _, _| Ok(Value::UNDEFINED),
+    net_retired: |_, _| {},
     net_read_boxed: |_, _, _| Ok(Value::UNDEFINED),
     net_fetch_boxed: |_, _, _| Ok(Value::UNDEFINED),
     animation_register: |_, _, _| Ok(()),

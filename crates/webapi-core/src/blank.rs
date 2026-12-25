@@ -6,7 +6,7 @@
 use crate::cx::{Cx, Res};
 use rsm_dom::NodeId;
 use rsm_js::{CallInfo, HostResult, RealmId, Rooted, Runtime, Value};
-use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId};
+use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId, WsId};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
@@ -28,9 +28,10 @@ pub struct Blank {
     contexts: RefCell<HashMap<NodeId, Rooted>>,
     /// Si esta ventana es el documento en blanco de un marco: quien la contiene y el elemento.
     up: RefCell<Option<(Weak<Cx>, NodeId)>>,
-    /// Peticiones de scripts que hacen las ventanas en blanco por esta, que es quien tiene red:
-    /// la respuesta llega aqui y es de ellas.
+    /// Peticiones que hacen las ventanas en blanco por esta, que es quien tiene red: la
+    /// respuesta llega aqui y es de ellas. Lo mismo sus `WebSocket`.
     forwarded: RefCell<HashMap<RequestId, Child>>,
+    sockets: RefCell<HashMap<WsId, Child>>,
     /// En un documento en blanco: el `sandbox` de su elemento cuando se creo.
     sandbox: Cell<BlankSandbox>,
     /// Marcos cuyo `sandbox` cambio con su documento ya puesto o pedido.
@@ -193,6 +194,25 @@ pub fn forwarded(cx: &Cx, id: RequestId, end: bool) -> Option<Child> {
     if end { m.remove(&id) } else { m.get(&id).cloned() }
 }
 
+/// Lo que llegue de `id` ya no es de ninguna ventana en blanco de `cx`.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn unforward(cx: &Cx, id: RequestId) {
+    cx.blank.forwarded.borrow_mut().remove(&id);
+}
+
+/// Como [`forward`], de un `WebSocket`.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn forward_socket(cx: &Cx, id: WsId, child: Child) {
+    cx.blank.sockets.borrow_mut().insert(id, child);
+}
+
+/// Como [`forwarded`], de un `WebSocket`.
+#[doc(hidden)] // para rsm-webapi
+pub fn forwarded_socket(cx: &Cx, id: WsId, end: bool) -> Option<Child> {
+    let mut m = cx.blank.sockets.borrow_mut();
+    if end { m.remove(&id) } else { m.get(&id).cloned() }
+}
+
 /// Apunta la URL `javascript:` que va a ejecutar el marco `n`; `false` si ya la ejecuto.
 #[doc(hidden)] // para rsm-webapi-frames
 pub fn note_javascript(cx: &Cx, n: NodeId, url: &str) -> bool {
@@ -244,6 +264,11 @@ fn drop_child(rt: &mut Runtime, c: Child) {
     if let Ok(mut h) = c.cx.host.try_borrow_mut() {
         h.retire_frame();
     }
+    // Lo que pedia se corta, y lo que aun llegue ya no es de nadie.
+    let top = root(&c.cx);
+    top.blank.forwarded.borrow_mut().retain(|_, k| k.realm != c.realm);
+    top.blank.sockets.borrow_mut().retain(|_, k| k.realm != c.realm);
+    in_realm(rt, c.realm, |rt| (crate::areas::areas().net_retired)(&c.cx, rt));
     rt.remove_realm(c.realm);
 }
 
@@ -364,13 +389,20 @@ pub fn descendants(cx: &Cx) -> Vec<Child> {
     out
 }
 
-/// La ventana y las que comparten origen con ella por ser una el documento en blanco de un marco
-/// de otra: la de mas arriba y todas las que cuelgan de ella.
-pub fn family(cx: &Cx) -> Vec<Rc<Cx>> {
+/// La ventana de verdad en la que esta `cx`: ella misma si no es un documento en blanco.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn root(cx: &Cx) -> Rc<Cx> {
     let mut top = cx.self_rc();
     while let Some((p, _)) = up(&top) {
         top = p;
     }
+    top
+}
+
+/// La ventana y las que comparten origen con ella por ser una el documento en blanco de un marco
+/// de otra: la de mas arriba y todas las que cuelgan de ella.
+pub fn family(cx: &Cx) -> Vec<Rc<Cx>> {
+    let top = root(cx);
     let below = descendants(&top);
     std::iter::once(top).chain(below.into_iter().map(|c| c.cx)).collect()
 }

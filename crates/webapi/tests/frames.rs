@@ -1532,3 +1532,106 @@ fn los_fotogramas_y_el_reposo_de_un_marco_en_blanco_corren_con_los_de_la_pagina(
     assert!(!w.wants_animation_frame() && !w.wants_idle());
     assert!(errors(&s).is_empty(), "{:?}", errors(&s));
 }
+
+#[test]
+fn la_red_de_un_marco_en_blanco_sale_por_la_pagina() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        "window.log = []; const f = document.body.appendChild(document.createElement('iframe')); window.f = f;
+         window.cw = f.contentWindow;
+         window.gw = cw.document.body.appendChild(cw.document.createElement('iframe')).contentWindow;
+         cw.fetch('/uno').then(r => { log.push('fetch ' + (r instanceof cw.Response)); return r.text() }).then(t => log.push('cuerpo ' + t));
+         const x = new cw.XMLHttpRequest(); x.open('GET', 'dos'); x.onload = () => log.push('xhr ' + x.status + ' ' + x.responseText); x.send();
+         gw.fetch('/tres').then(r => r.text()).then(t => log.push('nieto ' + t));
+         cw.navigator.sendBeacon('/cuatro', 'a'); 1",
+    );
+    let pedidas: Vec<FetchRequest> = sh.fetches.borrow().iter().map(|r| r.1.clone()).collect();
+    let rutas: Vec<&str> = pedidas.iter().map(|r| r.url.trim_start_matches("https://example.test")).collect();
+    assert_eq!(rutas, ["/uno", "/dir/dos", "/tres", "/cuatro"]);
+    // Un documento `about:blank` no es referente de nada.
+    assert!(pedidas.iter().all(|r| r.referrer.source.as_deref() == Some("")), "{pedidas:?}");
+    for (ruta, cuerpo) in [("/uno", "1"), ("/dos", "2"), ("/tres", "3"), ("/cuatro", "4")] {
+        answer(&mut w, &sh, ruta, cuerpo);
+    }
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.sort().join()"), "cuerpo 1,fetch true,nieto 3,xhr 200 2");
+
+    // Lo que esta en vuelo al quitar el marco se corta, tambien lo del marco de dentro.
+    sh.fetches.borrow_mut().clear();
+    js(
+        &mut w,
+        "log.length = 0; const ya = window.z = new cw.XMLHttpRequest(); ya.open('GET', '/seis'); ya.onloadend = ya.onerror = () => log.push('xhr');
+         cw.fetch('/cinco').then(() => log.push('llego'), e => log.push('cortada ' + (e instanceof cw.TypeError)));
+         ya.send(); gw.fetch('/siete').catch(() => log.push('cortada la del nieto'));
+         cw.navigator.sendBeacon('/ocho', 'a');
+         window.s = new cw.WebSocket('/ws'); s.onopen = () => log.push('ws abierto'); 1",
+    );
+    let ids: Vec<RequestId> = sh.fetches.borrow().iter().map(|r| r.0).collect();
+    let socket = ids[3] + 1;
+    assert!(sh.ws.borrow().iter().any(|l| l.starts_with(&format!("open:{socket}:wss://example.test/ws"))), "{:?}", sh.ws.borrow());
+    js(&mut w, "f.remove(); 1");
+    let mut cortadas = sh.aborted.borrow().clone();
+    cortadas.sort_unstable();
+    // La baliza sigue.
+    assert_eq!(cortadas, ids[..3]);
+    assert!(sh.ws.borrow().contains(&format!("abort:{socket}")), "{:?}", sh.ws.borrow());
+    for ruta in ["/cinco", "/seis", "/siete"] {
+        answer(&mut w, &sh, ruta, "tarde");
+    }
+    w.ws_notice(socket, rsm_webapi::WsNotice::Opened { protocol: String::new(), extensions: String::new() });
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.sort().join() + '|' + z.readyState + ' ' + z.status"), "cortada la del nieto,cortada true|1 0");
+    // Una ventana retirada no pide nada mas.
+    let antes = sh.fetches.borrow().len();
+    js(
+        &mut w,
+        "log.length = 0; cw.fetch('/nueve').catch(e => log.push(e.name));
+         const y = new cw.XMLHttpRequest(); y.open('GET', '/diez'); try { y.send() } catch (e) { log.push(e.name) }
+         log.push(cw.navigator.sendBeacon('/once', 'a')); 1",
+    );
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.sort().join()"), "NetworkError,TypeError,false");
+    assert_eq!(sh.fetches.borrow().len(), antes);
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}
+
+#[test]
+fn los_web_socket_de_un_marco_en_blanco_le_llegan_a_el() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        "window.log = []; window.cw = document.body.appendChild(document.createElement('iframe')).contentWindow;
+         const s = window.s = new cw.WebSocket('/ws');
+         s.onopen = e => log.push('open ' + (e instanceof cw.Event)); s.onmessage = e => log.push('message ' + e.data);
+         s.onclose = e => log.push('close ' + e.code); 1",
+    );
+    let id: u64 = sh.ws.borrow()[0].split(':').nth(1).and_then(|n| n.parse().ok()).expect("abierto");
+    w.ws_notice(id, rsm_webapi::WsNotice::Opened { protocol: String::new(), extensions: String::new() });
+    w.ws_notice(id, rsm_webapi::WsNotice::Text("hola".into()));
+    js(&mut w, "s.send('adios'); s.close(1000); 1");
+    assert!(sh.ws.borrow().contains(&format!("send:{id}:text:adios")), "{:?}", sh.ws.borrow());
+    w.ws_notice(id, rsm_webapi::WsNotice::Closed { code: 1000, reason: String::new(), clean: true });
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.join()"), "open true,message hola,close 1000");
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}
+
+#[test]
+fn un_marco_en_blanco_hereda_la_csp_para_sus_peticiones() {
+    let (mut w, sh) = window_with(
+        "<!DOCTYPE html><body></body>",
+        WindowOptions { url: "https://example.test/".into(), csp: vec!["connect-src https://api.test".into()], ..Default::default() },
+    );
+    js(
+        &mut w,
+        "window.log = []; window.cw = document.body.appendChild(document.createElement('iframe')).contentWindow;
+         cw.addEventListener('securitypolicyviolation', e => log.push('marco ' + e.effectiveDirective));
+         addEventListener('securitypolicyviolation', () => log.push('pagina'));
+         cw.fetch('/no').catch(e => log.push(e.name)); cw.fetch('https://api.test/si'); 1",
+    );
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.sort().join()"), "TypeError,marco connect-src");
+    let pedidas: Vec<String> = sh.fetches.borrow().iter().map(|r| r.1.url.clone()).collect();
+    assert_eq!(pedidas, ["https://api.test/si"]);
+}

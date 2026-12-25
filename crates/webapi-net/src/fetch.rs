@@ -868,6 +868,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
             url: u.as_str().to_string(),
             boxed: in_box,
             keepalive: kept,
+            kept: keepalive,
             received: 0,
             acked: 0,
         },
@@ -1157,6 +1158,44 @@ fn data_for(cx: &Cx, rt: &mut Runtime, id: RequestId, resp: Value, bytes: &[u8])
         }
     }
     Ok(())
+}
+
+/// El documento en blanco `cx` salio de su marco: lo que pedia se corta (salvo lo pedido con
+/// `keepalive`) y lo que esperaba se rechaza. Sus `XMLHttpRequest` no avisan (como en Chrome).
+#[doc(hidden)] // interno de rsm-webapi
+pub fn retired(cx: &Cx, rt: &mut Runtime) {
+    let scripts: Vec<RequestId> = cx.page.borrow().scripts.fetches.keys().copied().collect();
+    let sockets: Vec<_> = cx.page.borrow().ws.socks.keys().copied().collect();
+    let mut pending: Vec<_> = cx.page.borrow_mut().net.inflight.drain().collect();
+    pending.sort_unstable_by_key(|p| p.0);
+    for id in scripts {
+        cx.host().abort_fetch(id);
+    }
+    for id in sockets {
+        cx.host().ws_abort(id);
+    }
+    for (id, inf) in pending {
+        if !inf.kept {
+            cx.host().abort_fetch(id);
+        }
+        if let Some(x) = inf.xhr {
+            let x = x.get(rt);
+            if let Some(d) = xhr_of(cx, rt, x) {
+                with_xhr(cx, d, |r| (r.send_flag, r.request) = (false, None));
+            }
+            continue;
+        }
+        let e = network_error(cx, rt);
+        if let Some(p) = inf.promise {
+            let p = p.get(rt);
+            let _ = rt.reject_promise_with(p, e);
+            continue;
+        }
+        for r in inf.response.into_iter().chain(inf.clones) {
+            let r = r.get(rt);
+            let _ = fail_body(cx, rt, r, e);
+        }
+    }
 }
 
 #[doc(hidden)] // interno de rsm-webapi
@@ -1566,6 +1605,11 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if state != 1 || sent {
         return Err(dom_err(cx, rt, "InvalidStateError", "The object's state must be OPENED."));
     }
+    // Un documento en blanco que ya salio de su marco no puede pedir nada (Chrome lanza al enviar).
+    if rsm_webapi_core::blank::is_retired(cx) {
+        let url = with_xhr(cx, d, |r| r.url.clone()).unwrap_or_default();
+        return Err(dom_err(cx, rt, "NetworkError", &format!("Failed to execute 'send' on 'XMLHttpRequest': Failed to load '{url}'.")));
+    }
     let method = with_xhr(cx, d, |r| r.method.clone()).unwrap_or_default();
     let mut body = None;
     if !call.arg(0).is_nullish() && !matches!(method.as_str(), "GET" | "HEAD") {
@@ -1687,6 +1731,7 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             url: u.as_ref().map(|u| u.as_str().to_string()).unwrap_or_default(),
             boxed: false,
             keepalive: 0,
+            kept: false,
             received: 0,
             acked: 0,
         },

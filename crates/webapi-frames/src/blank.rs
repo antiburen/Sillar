@@ -27,20 +27,24 @@
 
 use rsm_dom::{Document, NodeData, NodeId};
 use rsm_js::{RealmId, Runtime, Value};
-use rsm_webapi_core::blank::{Child, adopt, children, close, forward, frame_sandbox, in_realm, is_blank_frame, is_retired, kid, kid_nodes, renew_sandbox, up};
+use rsm_webapi_core::blank::{
+    Child, adopt, children, close, forward, forward_socket, forwarded_socket, frame_sandbox, in_realm, is_blank_frame, is_retired, kid, kid_nodes,
+    renew_sandbox, root, unforward, up,
+};
 use rsm_webapi_core::cx::{Cx, DocSlot, Res};
 use rsm_webapi_core::global::Install;
 use rsm_webapi_host::canvas_api::CanvasBackend;
 use rsm_webapi_host::csp::Policy;
 use rsm_webapi_host::gl_backend::WebGlBackend;
 use rsm_webapi_host::host::{
-    BlankNavigation, BlankSandbox, BoxSizes, Computed, ConsoleLevel, ControlState, Destination, FetchRequest, FrameStep, FrameView, HistoryCommand, Host,
-    ImageState, NavigationRequest, OffsetBox, Rect, RequestId, ScreenInfo, ScrollBehavior, ScrollMetrics, SheetInfo, SheetRules, StorageError, StorageKind,
-    Viewport, WindowOp, WindowRef,
+    BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, Destination, DigestAlgorithm, FetchRequest, FrameStep,
+    FrameView, HistoryCommand, Host, ImageState, NavigationRequest, OffsetBox, Rect, RequestId, ScreenInfo, ScrollBehavior, ScrollMetrics, SheetInfo,
+    SheetRules, StorageError, StorageKind, Viewport, WindowOp, WindowRef, WsData, WsId, WsOpen,
 };
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 /// Documentos en blanco vivos por ventana.
 const MAX_BLANK: usize = 32;
@@ -327,6 +331,14 @@ pub fn content_document(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Value> {
 /// Para distinguir los documentos que un mismo elemento de marco va mostrando.
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 
+/// Un documento `about:blank` no es referente de lo que pide (como en Chrome), salvo que la
+/// peticion diga otro.
+fn no_referrer(request: &mut FetchRequest) {
+    if request.destination == Destination::Empty && request.referrer.source.as_deref().is_none_or(|s| s.starts_with("about:")) {
+        request.referrer.source = Some(String::new());
+    }
+}
+
 /// Integrador de un documento en blanco: lo poco que necesita se lo pide a quien lo contiene,
 /// que es del mismo origen. Su estilo y su geometria salen de una vista que le hace quien lo
 /// contiene, por [`FrameView`]; se crea la primera vez que se le preguntan.
@@ -393,6 +405,14 @@ impl BlankHost {
     fn changed(&mut self, f: impl FnMut(&mut dyn FrameView)) {
         self.tell(f);
         self.with((), |h| h.frame_content_changed());
+    }
+
+    /// Este documento y la ventana de verdad por la que sale lo que pide. `None` si ya salio de
+    /// su marco: entonces no pide nada.
+    fn live(&self) -> Option<(Rc<Cx>, Rc<Cx>)> {
+        let me = self.me.borrow().upgrade().filter(|cx| !is_retired(cx))?;
+        let top = root(&me);
+        Some((me, top))
     }
 
     fn want(&mut self, node: NodeId, forced: bool) {
@@ -686,17 +706,55 @@ impl Host for BlankHost {
             self.with((), |h| h.history_command(HistoryCommand::StopFrame { frame }));
         }
     }
-    /// Solo scripts (los que escribe `document.write` o inserta la pagina): los pide quien lo
-    /// contiene, y la respuesta le llega a el. Una ventana ya retirada no pide nada.
-    fn fetch(&mut self, request: FetchRequest) -> Option<RequestId> {
-        let cx = self.me.borrow().upgrade()?;
-        if request.destination != Destination::Script || is_retired(&cx) {
+    /// `fetch`, `XMLHttpRequest`, balizas y los scripts que escribe o inserta: los pide la ventana
+    /// de verdad (con su origen, sus cookies y su politica) y la respuesta es de este documento.
+    fn fetch(&mut self, mut request: FetchRequest) -> Option<RequestId> {
+        if !matches!(request.destination, Destination::Script | Destination::Empty) {
             return None;
         }
-        let parent = self.up.upgrade()?;
-        let id = parent.host.try_borrow_mut().ok()?.fetch(request)?;
-        forward(&parent, id, Child { cx, realm: self.realm });
+        let (cx, top) = self.live()?;
+        no_referrer(&mut request);
+        let id = top.host.try_borrow_mut().ok()?.fetch(request)?;
+        forward(&top, id, Child { cx, realm: self.realm });
         Some(id)
+    }
+    fn fetch_blocking(&mut self, mut request: FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
+        let (_, top) = self.live()?;
+        no_referrer(&mut request);
+        top.host.try_borrow_mut().ok()?.fetch_blocking(request, limit, max_bytes)
+    }
+    fn sync_xhr_allowed(&mut self) -> bool {
+        self.with(false, |h| h.sync_xhr_allowed())
+    }
+    fn net_read(&mut self, id: RequestId, bytes: usize) {
+        self.with((), |h| h.net_read(id, bytes));
+    }
+    fn abort_fetch(&mut self, id: RequestId) {
+        if let Some(cx) = self.me.borrow().upgrade() {
+            unforward(&root(&cx), id);
+        }
+        self.with((), |h| h.abort_fetch(id));
+    }
+    fn ws_open(&mut self, request: WsOpen) -> Option<WsId> {
+        let (cx, top) = self.live()?;
+        let id = top.host.try_borrow_mut().ok()?.ws_open(request)?;
+        forward_socket(&top, id, Child { cx, realm: self.realm });
+        Some(id)
+    }
+    fn ws_send(&mut self, id: WsId, data: WsData) {
+        self.with((), |h| h.ws_send(id, data));
+    }
+    fn ws_close(&mut self, id: WsId, code: Option<u16>, reason: &str) {
+        self.with((), |h| h.ws_close(id, code, reason));
+    }
+    fn ws_abort(&mut self, id: WsId) {
+        if let Some(cx) = self.me.borrow().upgrade() {
+            forwarded_socket(&root(&cx), id, true);
+        }
+        self.with((), |h| h.ws_abort(id));
+    }
+    fn digest(&mut self, algorithm: DigestAlgorithm, data: &[u8]) -> Option<Vec<u8>> {
+        self.with(None, |h| h.digest(algorithm, data))
     }
     fn passkeys(&mut self) -> bool {
         self.with(false, |h| h.passkeys())
