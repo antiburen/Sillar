@@ -1203,7 +1203,7 @@ pub struct Shared {
     pub turns: AtomicUsize,
 }
 impl Shared {
-    pub fn new() -> Shared {
+    pub fn starting() -> Shared {
         Shared {
             closing: AtomicBool::new(false),
             interrupt: Mutex::new(None),
@@ -1631,7 +1631,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     let id = next_worker(cx);
     let (dtx, drx) = wait::channel();
-    let shared = Arc::new(Shared::new());
+    let shared = Arc::new(Shared::starting());
     let page = cx.page.borrow();
     let init = Init {
         id,

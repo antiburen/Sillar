@@ -72,7 +72,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
         p.service = Some(id);
     }
     let (dtx, drx) = wait::channel();
-    let shared = Arc::new(Shared::new());
+    let shared = Arc::new(Shared::starting());
     let page = cx.page.borrow();
     let init = Init {
         id,

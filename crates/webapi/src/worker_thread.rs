@@ -382,7 +382,7 @@ mod tests {
             id: 1,
             up,
             down,
-            shared: Arc::new(Shared::new()),
+            shared: Arc::new(Shared::starting()),
             on_screen: Default::default(),
             pending: Default::default(),
             services: Arc::new(Silent),

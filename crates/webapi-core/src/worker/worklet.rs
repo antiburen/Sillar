@@ -53,7 +53,7 @@ pub fn start_worklet(cx: &Cx, rt: &mut Runtime, audio: Payload) -> Option<u32> {
     }
     let id = super::next_worker(cx);
     let (dtx, drx) = wait::channel();
-    let shared = Arc::new(Shared::new());
+    let shared = Arc::new(Shared::starting());
     let page = cx.page.borrow();
     let now = cx.host().now();
     let init = Init {
