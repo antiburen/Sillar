@@ -557,3 +557,37 @@ fn omitida(motivo: impl std::fmt::Display) {
     let prueba = std::thread::current().name().unwrap_or("?").to_string();
     let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }
+
+/// Regresion: una vuelta entera de `arc`/`ellipse` en el sentido contrario al de sus angulos no
+/// dibujaba nada. Nada solo si son iguales (tambien con la precision de `f32`, como Chrome).
+#[test]
+fn full_turns_in_both_directions() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d'); x.lineWidth = 2;</script>");
+    let r = t.js(r#"
+        const T = 2 * Math.PI;
+        // Que puntos del circulo (o la elipse) toca el trazo, lejos de su principio y su fin.
+        window.turns = (ctx, a, b, ccw, ry) => {
+          ctx.beginPath();
+          if (ry) ctx.ellipse(50, 50, 40, ry, 0, a, b, ccw); else ctx.arc(50, 50, 40, a, b, ccw);
+          return [0.3, 1.5, 2.5, 3.5, 4.5, 5.5].map(t => +ctx.isPointInStroke(50 + 40 * Math.cos(a + t), 50 + (ry || 40) * Math.sin(a + t))).join('');
+        };
+        const full = [[0, T, true], [T, 0, false], [0, -T, false], [0, 2 * T, true], [1, 1 + T, true], [-Math.PI, Math.PI, true],
+                      [0, T, false], [0, -T, true], [0, T - 1e-10, true], [0, T - 1e-10, false], [0, -T + 1e-10, false],
+                      [1, 1 + T - 1e-15, true], [1000, 1000 + T, true], [0, 1e-7, true], [0, 6 * Math.PI, true]];
+        const none = [[0, 0, false], [0, 0, true], [7, 7, true], [1, 1 + 1e-10, true], [1, 1 - 1e-10, false], [0, 1e-7, false]];
+        const out = [];
+        for (const [a, b, ccw] of full) for (const ry of [0, 20]) if (turns(x, a, b, ccw, ry) !== '111111') out.push('full ' + [a, b, ccw, ry]);
+        for (const [a, b, ccw] of none) for (const ry of [0, 20]) if (turns(x, a, b, ccw, ry) !== '000000') out.push('none ' + [a, b, ccw, ry]);
+        // Un cuarto de vuelta sigue siendo un cuarto en cada sentido.
+        out.push(turns(x, 0, Math.PI / 2, false), turns(x, 0, Math.PI / 2, true));
+        const p = new Path2D(); p.arc(50, 50, 40, 0, T, true);
+        const q = new Path2D(); q.ellipse(50, 50, 40, 20, 0, T, 0, false);
+        const o = new OffscreenCanvas(100, 100).getContext('2d'); o.arc(50, 50, 40, 0, T, true); o.fill();
+        out.push(x.isPointInPath(p, 50, 50), x.isPointInPath(new Path2D(q), 50, 50), o.getImageData(50, 50, 1, 1).data[3]);
+        // `arcTo` casi en linea recta no da la vuelta.
+        x.beginPath(); x.moveTo(10, 50); x.arcTo(50, 50, 90, 50.000001, 20); x.lineTo(90, 90);
+        out.push(x.isPointInPath(50, 30), x.isPointInPath(50, 76), x.isPointInPath(70, 75));
+        out.join(' ')
+        "#);
+    assert_eq!(r, "110000 001111 true true 255 false false true");
+}

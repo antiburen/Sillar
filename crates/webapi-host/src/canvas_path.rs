@@ -51,6 +51,27 @@ pub struct Builder {
     last: [f32; 2],
 }
 
+/// Barrido (con signo) de `arc` y `ellipse` de `start` a `end`. Vuelta entera si en el sentido
+/// pedido hay al menos 2 pi, o si en el contrario difieren en un multiplo de 2 pi; nada solo si
+/// son iguales. Como en Chrome y Firefox, los angulos se distinguen con la precision de `f32`.
+fn sweep(start: f64, end: f64, ccw: bool) -> f64 {
+    if start as f32 == end as f32 {
+        return 0.0;
+    }
+    // Positivo en el sentido pedido.
+    let d = if ccw { start - end } else { end - start };
+    let eps = (f64::from(f32::EPSILON) * start.abs().max(end.abs()).max(TAU)).min(1e-3);
+    let turn = if d >= TAU - eps {
+        TAU
+    } else {
+        let rest = d.rem_euclid(TAU);
+        if d < 0.0 && (rest <= eps || rest >= TAU - eps) { TAU } else { rest }
+    };
+    // Con angulos enormes la resta no es finita.
+    let turn = if turn.is_finite() { turn.min(TAU) } else { TAU };
+    if ccw { -turn } else { turn }
+}
+
 fn finite(v: &[f64]) -> bool {
     v.iter().all(|x| x.is_finite())
 }
@@ -239,16 +260,7 @@ impl Builder {
         if rx < 0.0 || ry < 0.0 {
             return false;
         }
-        let sweep = if !ccw && end - start >= TAU {
-            TAU
-        } else if ccw && start - end >= TAU {
-            -TAU
-        } else if !ccw {
-            (end - start).rem_euclid(TAU)
-        } else {
-            -(start - end).rem_euclid(TAU)
-        };
-        self.ellipse_raw(m, x, y, rx, ry, rot, start, sweep);
+        self.ellipse_raw(m, x, y, rx, ry, rot, start, sweep(start, end, ccw));
         true
     }
     /// `arcTo`. Falso si el radio es negativo.
@@ -284,9 +296,11 @@ impl Builder {
         let (cx, cy) = (t0x + nx * r, t0y + ny * r);
         let a0 = (t0y - cy).atan2(t0x - cx);
         let a1 = (t2y - cy).atan2(t2x - cx);
-        let ccw = cross > 0.0;
         self.line_to(m, t0x, t0y);
-        self.ellipse(m, cx, cy, r, r, 0.0, a0, a1, ccw);
+        // El arco entre las tangentes es el corto, nunca una vuelta entera.
+        let turn = (a1 - a0).rem_euclid(TAU);
+        let turn = if turn > PI { turn - TAU } else { turn };
+        self.ellipse_raw(m, cx, cy, r, r, 0.0, a0, turn);
         true
     }
     /// Anade otro trazado (de un `Path2D`) transformado por `t`.
