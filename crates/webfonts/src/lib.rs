@@ -133,6 +133,15 @@ impl FontQuery {
         }
         Some(Self { families: families?, weight, italic })
     }
+
+    /// La de la fuente de un lienzo, ya interpretada.
+    pub fn of(font: &rsm_webapi_host::canvas_api::FontSpec) -> Self {
+        let named = font.families.iter().filter_map(|f| match rsm_text::FamilyName::parse(f) {
+            rsm_text::FamilyName::Named(n) => Some(n.to_lowercase()),
+            _ => None,
+        });
+        Self { families: named.collect(), weight: font.weight, italic: font.italic }
+    }
 }
 
 #[doc(hidden)]
@@ -242,6 +251,11 @@ impl WebFonts {
     /// `FontFace.status` de la cara `i` de [`WebFonts::matching`].
     pub fn status_at(&self, i: usize) -> &'static str {
         self.faces.get(i).map_or("error", |f| self.status(&f.rule))
+    }
+
+    /// Hay caras de `document.fonts` sin pedir.
+    pub fn has_idle(&self) -> bool {
+        self.faces.iter().any(|f| !f.hidden && matches!(f.state, State::Idle))
     }
 
     /// Alguna cara sin pedir tiene un origen `local()`, que se carga sin esperar a la red.

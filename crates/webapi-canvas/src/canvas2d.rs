@@ -817,6 +817,7 @@ fn text_op(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResu
     let mut font = st.font_spec.clone();
     (font.letter_spacing, font.word_spacing) = (spacing_px(&st.letter_spacing, font.size), spacing_px(&st.word_spacing, font.size));
     let line = st.line.clone();
+    cx.with_host(|h, d| h.canvas_text(d, &font, &text));
     draw(cx, d, |b, s| {
         b.draw(
             s,
@@ -909,6 +910,7 @@ fn measure_text(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let Some((st, surface, rtl)) = with_ctx(cx, d, |c| (c.st.clone(), c.surface.clone(), resolved_rtl(cx, c))) else { return UNDEF };
     let mut font = st.font_spec.clone();
     (font.letter_spacing, font.word_spacing) = (spacing_px(&st.letter_spacing, font.size), spacing_px(&st.word_spacing, font.size));
+    cx.with_host(|h, d| h.canvas_text(d, &font, &text));
     let m = {
         let mut s = surface.borrow_mut();
         match s.backend.as_mut() {

@@ -578,7 +578,7 @@ impl w::ThreadServices for Threads {
 }
 
 impl Bridge {
-    /// Rasterizador de lienzos de la pagina (tambien para sus workers).
+    /// Rasterizador de lienzos de la pagina; sigue las fuentes del documento.
     fn kit(&mut self) -> Option<std::sync::Arc<crate::canvas2d::CanvasKit>> {
         if self.kit.is_none() {
             self.kit = Some(crate::canvas2d::CanvasKit::new(self.fonts.clone()));
@@ -1763,6 +1763,10 @@ impl w::Host for Bridge {
     fn canvas_backend(&mut self) -> Option<Box<dyn w::CanvasBackend>> {
         Some(Box::new(crate::canvas2d::GfxCanvas::new(self.kit()?)))
     }
+    fn canvas_text(&mut self, doc: &Document, font: &w::FontSpec, text: &str) {
+        let Some(kit) = self.kit() else { return };
+        self.view((), |v, now| v.canvas_text(&kit, doc, font, text, now));
+    }
     fn webgl_backend(&mut self) -> Option<Box<dyn w::WebGlBackend>> {
         self.services(None, |s| s.webgl_backend())
     }
@@ -1864,7 +1868,8 @@ impl w::Host for Bridge {
     fn thread_services(&mut self) -> Option<std::sync::Arc<dyn w::ThreadServices>> {
         if self.threads.is_none() {
             let crypto = self.services(None, |s| s.thread_crypto())?;
-            let kit = self.kit();
+            // El de los workers es aparte: las fuentes web del documento no son suyas.
+            let kit = Some(crate::canvas2d::CanvasKit::new(self.fonts.clone()));
             let gl = self.services(None, |s| s.thread_webgl());
             let formats = self.view(Default::default(), |v, _| v.shared.media.borrow().formats());
             let files = self.services(None, |s| s.thread_files());

@@ -1981,6 +1981,9 @@ pub trait Host {
     }
 
     // ---- canvas ----
+    /// Un lienzo del documento va a medir o pintar `text` con `font`: el anfitrion pone al dia
+    /// las fuentes con que lo hara y pide las web que le falten.
+    fn canvas_text(&mut self, _doc: &Document, _font: &crate::canvas_api::FontSpec, _text: &str) {}
     /// Lienzo nuevo para un contexto 2D. Sin el, `getContext('2d')` da un contexto sin pixeles.
     fn canvas_backend(&mut self) -> Option<Box<dyn crate::CanvasBackend>> {
         None

@@ -1514,3 +1514,62 @@ fn resource_entries_say_what_blocks_rendering() {
     );
     assert_eq!(t.js("performance.getEntriesByType('navigation')[0].renderBlockingStatus"), "non-blocking");
 }
+
+/// El texto de un lienzo de la pagina se mide y se pinta con las mismas fuentes web que el del
+/// DOM, de la hoja o de un script, y lo que se pone o quita de `document.fonts` rige en la orden
+/// siguiente. Pedir en el lienzo una cara sin cargar la descarga y entretanto usa la de reserva.
+/// Los workers no ven las del documento. Usa fuentes del sistema servidas como fuentes web.
+#[test]
+fn canvas_text_uses_the_fonts_of_its_document() {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let (Ok(mono), Ok(times)) = (std::fs::read(dir.join("consola.ttf")), std::fs::read(dir.join("times.ttf"))) else {
+        omitida("sin Consolas o Times New Roman en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/m.ttf", "font/ttf", mono).resource("https://example.test/dir/t.ttf", "font/ttf", times);
+    t.load(
+        "<!DOCTYPE html><style>@font-face{font-family:Hoja;src:url(m.ttf)} @font-face{font-family:Mayus;src:url(m.ttf);unicode-range:U+41-5A}\
+         @font-face{font-family:Peso;src:url(t.ttf);font-weight:400} @font-face{font-family:Peso;src:url(m.ttf);font-weight:700}\
+         span{white-space:pre;font-size:20px}</style><body>",
+    );
+    t.js("window.dom = (font, text = 'iiiiiiiiii') => { const s = document.createElement('span'); s.style.font = font; s.textContent = text; \
+         document.body.append(s); const w = s.getBoundingClientRect().width; s.remove(); return w.toFixed(1); };\
+         window.ctx = document.createElement('canvas').getContext('2d');\
+         window.cv = (font, text = 'iiiiiiiiii', c = ctx) => { c.font = font; return c.measureText(text).width.toFixed(1); };\
+         window.fallback = cv('20px Hoja')");
+    // Nada del DOM la usa: la pide el lienzo.
+    assert_eq!(t.urls(), ["https://example.test/dir/m.ttf"]);
+    t.settle();
+    let mono_width = "110.0";
+    assert_ne!(t.js("fallback"), mono_width);
+    assert_eq!(
+        t.js("[cv('20px Hoja'), dom('20px Hoja'), cv('20px Hoja', 'iiiiiiiiii', new OffscreenCanvas(10, 10).getContext('2d'))].join()"),
+        "110.0,110.0,110.0"
+    );
+    // Peso y `unicode-range`, como en el DOM.
+    t.js("cv('20px Mayus', 'A'); cv('20px Peso'); cv('bold 20px Peso')");
+    for _ in 0..3 {
+        t.settle().tick(100);
+    }
+    assert_eq!(t.js("[cv('20px Mayus', 'AAAAAiiiii') === dom('20px Mayus', 'AAAAAiiiii'), cv('20px Peso') === dom('20px Peso'), cv('bold 20px Peso'), dom('bold 20px Peso'), cv('20px Peso') === '110.0'].join()"), "true,true,110.0,110.0,false");
+    // Sin esperar a ningun layout.
+    t.js("window.f = new FontFace('Guion', 'url(m.ttf)'); f.load(); ''");
+    for _ in 0..3 {
+        t.settle().tick(100);
+    }
+    assert_eq!(
+        t.js("const a = cv('20px Guion'); document.fonts.add(f); const b = cv('20px Guion'); document.fonts.delete(f); [f.status, a === fallback, b, cv('20px Guion') === fallback].join()"),
+        "loaded,true,110.0,true"
+    );
+    // Un worker tiene las suyas, no las del documento.
+    t.js("new Worker(URL.createObjectURL(new Blob([\"const c = new OffscreenCanvas(10, 10).getContext('2d'); c.font = '20px Hoja'; postMessage(c.measureText('iiiiiiiiii').width.toFixed(1))\"]))).onmessage = e => window.w = e.data; ''");
+    for _ in 0..50 {
+        t.settle().tick(20);
+        if t.js("typeof window.w") == "string" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(t.js("String(window.w === fallback)"), "true");
+}

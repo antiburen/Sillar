@@ -18,7 +18,7 @@ use rsm_text::font::OutlineSink;
 use rsm_text::raster::Rasterizer;
 use rsm_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use rsm_webapi_host::canvas_api as w;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// Desenfoque maximo (desviacion tipica) de sombras y filtros.
 const MAX_SIGMA: f32 = 100.0;
@@ -38,14 +38,24 @@ const BIG_FILL: f32 = 1_500_000.0;
 #[doc(hidden)] // interno de rsm-engine
 pub struct CanvasKit {
     renderer: Renderer,
-    shaper: TextShaper,
+    /// Cambia cuando cambian las fuentes del documento (ver [`CanvasKit::set_fonts`]).
+    shaper: RwLock<Arc<TextShaper>>,
 }
 
 impl CanvasKit {
     pub fn new(fonts: Arc<FontDb>) -> Arc<CanvasKit> {
         let mut renderer = Renderer::new(rsm_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
         renderer.set_pixels_per_thread(PIXELS_PER_THREAD);
-        Arc::new(CanvasKit { renderer, shaper: TextShaper::new(fonts, 1 << 20) })
+        Arc::new(CanvasKit { renderer, shaper: RwLock::new(Arc::new(TextShaper::new(fonts, 1 << 20))) })
+    }
+
+    /// Las fuentes con las que se mide y se pinta a partir de ahora; lo ya pintado no cambia.
+    pub fn set_fonts(&self, fonts: Arc<FontDb>) {
+        *self.shaper.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(TextShaper::new(fonts, 1 << 20));
+    }
+
+    fn shaper(&self) -> Arc<TextShaper> {
+        self.shaper.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
@@ -868,7 +878,7 @@ impl w::CanvasBackend for GfxCanvas {
                 });
             }
             w::DrawOp::Text { text, font, x, y, max_width, anchor, baseline, rtl, paint, stroke } => {
-                let laid = lay_out(&self.kit.shaper, text, font, rtl);
+                let laid = lay_out(&self.kit.shaper(), text, font, rtl);
                 if laid.runs.is_empty() {
                     return;
                 }
@@ -989,7 +999,7 @@ impl w::CanvasBackend for GfxCanvas {
     }
 
     fn measure_text(&mut self, text: &str, font: &w::FontSpec) -> w::TextMeasure {
-        let laid = lay_out(&self.kit.shaper, text, font, false);
+        let laid = lay_out(&self.kit.shaper(), text, font, false);
         let mut m = w::TextMeasure {
             width: laid.width,
             font_ascent: laid.ascent,

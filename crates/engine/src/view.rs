@@ -9,6 +9,7 @@ use crate::anim::Animations;
 use crate::compose::{OwnWheel, Space};
 use crate::controls;
 
+use crate::canvas2d::CanvasKit;
 use crate::fonts::{FontQuery, FontRequest, WebFonts};
 use crate::forms::{Forms, Kind};
 use crate::host::{FrameFocus, Priority, Waker};
@@ -504,6 +505,10 @@ pub(crate) struct View {
     /// Ya hubo una pasada completa: los avisos del DOM sirven de algo.
     pub(crate) laid_out: bool,
     check_fonts: bool,
+    /// El de los lienzos de la pagina, desde que miden o pintan texto.
+    canvas_kit: Option<Arc<CanvasKit>>,
+    /// La ultima base de fuentes con las web.
+    web_database: Option<Arc<rsm_text::FontDb>>,
     /// Caras creadas con `new FontFace(...)`; `true` si estan en `document.fonts`.
     script_faces: Vec<(Rc<rsm_css::FontFaceRule>, bool)>,
     /// `<style>` cuyo texto cambio un script y aun no se ha vuelto a leer: se leen al hacer falta
@@ -673,6 +678,8 @@ impl View {
             left_images: HashSet::new(),
             laid_out: false,
             check_fonts: true,
+            canvas_kit: None,
+            web_database: None,
             script_faces: Vec::new(),
             pending_styles: Vec::new(),
             unrendered: (0, 0, HashMap::new()),
@@ -861,6 +868,36 @@ impl View {
         Some(self.fonts.matching(&query, text))
     }
 
+    /// Un lienzo de la pagina va a medir o pintar `text` con `font`: `kit`, el suyo, queda con
+    /// las fuentes que rigen ahora, y las caras web que el texto pida y aun no se hayan pedido
+    /// empiezan a descargarse. Entretanto se usa la de reserva: `font-display` no le aplica.
+    pub fn canvas_text(&mut self, kit: &Arc<CanvasKit>, doc: &Document, font: &rsm_webapi::FontSpec, text: &str, now: Instant) {
+        if !self.canvas_kit.as_ref().is_some_and(|k| Arc::ptr_eq(k, kit)) {
+            if let Some(database) = &self.web_database {
+                kit.set_fonts(database.clone());
+            }
+            self.canvas_kit = Some(kit.clone());
+        }
+        // Una cara puesta o quitada de `document.fonts` rige ya, sin esperar al siguiente layout.
+        if self.check_fonts && self.sync_font_rules() {
+            self.rebuild_fonts(doc);
+        }
+        if !self.fonts.has_idle() {
+            return;
+        }
+        let faces = self.fonts.matching(&FontQuery::of(font), text);
+        let rules: Vec<_> = faces.into_iter().filter_map(|i| self.fonts.rule_at(i)).filter(|r| self.fonts.status(r) == "unloaded").collect();
+        let mut ready = false;
+        for rule in rules {
+            let (request, local) = self.fonts.force(&rule, now);
+            self.want_fonts.extend(request);
+            ready |= local;
+        }
+        if ready {
+            self.rebuild_fonts(doc);
+        }
+    }
+
     /// `FontFace.load()`: descarga la cara aunque ningun texto la use.
     pub fn load_font_face(&mut self, doc: &Document, key: usize, now: Instant) {
         let Some(rule) = self.face_rule(key) else { return };
@@ -920,7 +957,12 @@ impl View {
 
     /// Adopta las fuentes web que ya llegaron. El layout se rehace entero.
     pub fn rebuild_fonts(&mut self, doc: &Document) {
-        let shaper = Rc::new(TextShaper::new(self.fonts.database(PAGE_FONT_BUDGET), SHAPE_CACHE));
+        let database = self.fonts.database(PAGE_FONT_BUDGET);
+        if let Some(kit) = &self.canvas_kit {
+            kit.set_fonts(database.clone());
+        }
+        self.web_database = Some(database.clone());
+        let shaper = Rc::new(TextShaper::new(database, SHAPE_CACHE));
         *self.shared.shaper.borrow_mut() = shaper.clone();
         let root = self.root_scroll(doc);
         self.styles.set_device(device(&self.env, &shaper));
