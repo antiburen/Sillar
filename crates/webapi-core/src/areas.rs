@@ -262,6 +262,8 @@ pub struct Areas {
     pub navigation_form: fn(&Cx, &mut Runtime, rsm_url::Url, rsm_dom::NodeId, Option<&[(String, String)]>) -> Res<bool>,
     /// `location.reload()` e `history.go(0)`.
     pub navigation_reload: fn(&Cx, &mut Runtime) -> Res<()>,
+    /// `location.ancestorOrigins` del `Location` dado.
+    pub ancestor_origins: fn(&Cx, &mut Runtime, Value) -> HostResult,
     /// El marco del documento sale del arbol: sus navegaciones pendientes se abandonan.
     pub navigation_detached: fn(&Cx, &Cx, &mut Runtime),
     /// `window.stop()`.
@@ -464,6 +466,7 @@ static SIN_AREAS: Areas = Areas {
     navigation_form: |_, _, _, _, _| Ok(true),
     window_stop: |_, _| Ok(()),
     navigation_detached: |_, _, _| {},
+    ancestor_origins: |_, _, _| Ok(Value::UNDEFINED),
     navigation_reload: |cx, _| {
         cx.host().reload();
         Ok(())

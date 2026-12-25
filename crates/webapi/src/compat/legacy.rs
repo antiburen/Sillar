@@ -2,10 +2,10 @@
 //! `window.external`, `offscreenBuffering` y `location.ancestorOrigins` con su `DOMStringList`,
 //! que es tambien la de IndexedDB. Formas y valores de Chrome 159.
 
-use super::{getter, is_class};
+use super::is_class;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
-use rsm_webapi_core::blank::{as_owner, is_retired};
+use rsm_webapi_core::blank::is_retired;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::obj::ObjData;
 use std::rc::Rc;
@@ -121,8 +121,8 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     Ok(())
 }
 
-/// Los miembros en la ventana y en `Location`.
-pub(super) fn install(cx: &Rc<Cx>, rt: &mut Runtime, def: Value) -> Res<()> {
+/// Los miembros en la ventana.
+pub(super) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     for (alias, name) in [("webkitURL", "URL"), ("WebKitMutationObserver", "MutationObserver")] {
         let v = get(cx, rt, g, name)?;
@@ -161,9 +161,7 @@ pub(super) fn install(cx: &Rc<Cx>, rt: &mut Runtime, def: Value) -> Res<()> {
         call(cx, rt, accessor, Value::UNDEFINED, &[g, k, get, set, Value::boolean(enumerable)])?;
     }
     drop(keep);
-
-    let location = rt.class_prototype(cx.c().get("Location"));
-    getter(cx, rt, def, location, "ancestorOrigins", |cx, rt, this| as_owner(&cx.self_rc(), rt, this, |cx, rt| ancestor_origins(cx, rt, this)))
+    Ok(())
 }
 
 /// `this` es la ventana (o se llamo sin `this`).
@@ -173,7 +171,7 @@ fn window_this(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<()> {
 
 /// Los origenes de quienes contienen al documento, del mas cercano a la pestana, como los dijo el
 /// navegador. Siempre la misma lista; la de un documento retirado es una vacia.
-fn ancestor_origins(cx: &Cx, rt: &mut Runtime, this: Value) -> HostResult {
+pub(crate) fn ancestor_origins(cx: &Cx, rt: &mut Runtime, this: Value) -> HostResult {
     brand(cx, rt, this, "Location")?;
     if is_retired(cx) {
         return string_list(cx, rt, Vec::new());

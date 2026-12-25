@@ -55,6 +55,35 @@ impl Cls {
         self.add_accessor(name, Box::new(g), Box::new(s));
         self
     }
+    /// Metodo `[LegacyUnforgeable]`: propio de cada objeto, no del prototipo.
+    pub fn unforgeable_method(mut self, name: &str, arity: u32, f: impl Hf) -> Self {
+        let cx = self.cx.clone();
+        self.b = std::mem::take(&mut self.b).unforgeable_method(name, arity, move |rt, call| {
+            crate::blank::as_owner(&cx, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| f(cx, rt, call)))
+        });
+        self
+    }
+    /// Lectura `[LegacyUnforgeable]`: propia de cada objeto, no del prototipo.
+    pub fn unforgeable_getter(mut self, name: &str, f: impl Hf) -> Self {
+        let cx = self.cx.clone();
+        self.b = std::mem::take(&mut self.b).unforgeable_getter(name, move |rt, call| crate::blank::as_owner(&cx, rt, call.this, |cx, rt| f(cx, rt, call)));
+        self
+    }
+    /// Como [`Cls::unforgeable_getter`], con escritura.
+    pub fn unforgeable_accessor(mut self, name: &str, g: impl Hf, s: impl Hf) -> Self {
+        let (c1, c2) = (self.cx.clone(), self.cx.clone());
+        self.b = std::mem::take(&mut self.b).unforgeable_accessor(
+            name,
+            move |rt, call| crate::blank::as_owner(&c1, rt, call.this, |cx, rt| g(cx, rt, call)),
+            move |rt, call| crate::blank::as_owner(&c2, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| s(cx, rt, call))),
+        );
+        self
+    }
+    /// `valueOf` y `@@toPrimitive` propios y fijos, como pide HTML a `Location`.
+    pub fn unforgeable_primitive(mut self) -> Self {
+        self.b = std::mem::take(&mut self.b).unforgeable_primitive();
+        self
+    }
     fn add_ctor(&mut self, f: Native) {
         let cx = self.cx.clone();
         let name = self.name.clone();

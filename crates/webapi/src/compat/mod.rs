@@ -11,6 +11,7 @@ mod memory;
 mod notification;
 mod shape;
 
+pub(crate) use legacy::ancestor_origins;
 pub(crate) use notification::{answered as notification_answered, permission_reply, state as notification_state};
 
 use rsm_js::{Runtime, Value};
@@ -46,7 +47,7 @@ fn install_window(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let keep = rt.root(def);
     memory::install(cx, rt, def)?;
     chrome::install(cx, rt)?;
-    legacy::install(cx, rt, def)?;
+    legacy::install(cx, rt)?;
     crate::plugins::install(cx, rt)?;
     crate::clipboard::install(cx, rt)?;
     crate::editing::install(cx, rt)?;

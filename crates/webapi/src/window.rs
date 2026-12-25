@@ -2111,6 +2111,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     javascript_navigation: rsm_webapi_frames::javascript::navigation,
     navigation_form: rsm_webapi_navigation::document::form_navigation,
     navigation_reload: rsm_webapi_navigation::document::reload,
+    ancestor_origins: crate::compat::ancestor_origins,
     navigation_detached: rsm_webapi_navigation::history::detached,
     window_stop,
     perf_request: rsm_webapi_perf::resource::request,

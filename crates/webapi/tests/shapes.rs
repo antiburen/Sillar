@@ -222,3 +222,61 @@ fn what_needs_a_secure_context_is_missing_without_one() {
         assert_eq!(got, format!("{secure},{secure},{secure},function"), "{url}");
     }
 }
+
+/// Lo `[LegacyUnforgeable]` es propio de cada objeto y no se puede tocar. Antes colgaba del
+/// prototipo y `Object.keys(location)` o `JSON.stringify(location)` salian vacios.
+#[test]
+fn the_unforgeable_members_are_own_and_fixed() {
+    let (mut w, sh) = window();
+    check(
+        &mut w,
+        r#"
+        const keys = 'ancestorOrigins,href,origin,protocol,host,hostname,port,pathname,search,hash,assign,reload,replace,toString';
+        eq(Object.keys(location).join(), keys);
+        eq(Object.getOwnPropertyNames(location).join(), 'valueOf,' + keys);
+        eq(Object.getOwnPropertySymbols(location)[0], Symbol.toPrimitive);
+        eq(Object.getOwnPropertyNames(Location.prototype).join(), 'constructor');
+        for (const k of Object.getOwnPropertyNames(location)) {
+            const d = Object.getOwnPropertyDescriptor(location, k);
+            assert(!d.configurable, k); eq(d.enumerable, k !== 'valueOf', k); if ('value' in d) assert(!d.writable, k);
+        }
+        eq(Object.getOwnPropertyDescriptor(location, 'href').get.name, 'get href');
+        eq(JSON.parse(JSON.stringify(location)).href, location.href);
+        eq(Object.assign({}, location).hostname, location.hostname);
+        eq(String(location), location.href); eq(location + '', location.href); eq(location.valueOf(), location);
+        eq(location.ancestorOrigins.length, 0);
+        throws(() => Object.defineProperty(location, 'href', { value: 1 }), 'TypeError');
+        throws(() => { 'use strict'; delete location.assign; }, 'TypeError');
+
+        eq(Object.keys(document).join(), 'location'); eq(document.location, location);
+        const dl = Object.getOwnPropertyDescriptor(document, 'location');
+        assert(dl.enumerable && !dl.configurable && dl.get && dl.set);
+        assert(!Object.prototype.hasOwnProperty.call(Document.prototype, 'location'));
+        document.body.innerHTML = '<img name=location>';
+        eq(document.location, location);
+        const other = new DOMParser().parseFromString('<p>', 'text/html');
+        eq(Object.keys(other).join(), 'location'); eq(other.location, null);
+        eq(Object.getOwnPropertyDescriptor(other, 'location').get, dl.get);
+
+        const first = new Event('a');
+        const t = Object.getOwnPropertyDescriptor(first, 'isTrusted');
+        assert(t.enumerable && !t.configurable && !t.set); eq(t.get.name, 'get isTrusted');
+        eq(Object.getOwnPropertyDescriptor(Event.prototype, 'isTrusted'), undefined);
+        class Mine extends Event {}
+        for (const e of [first, new MouseEvent('click'), new CustomEvent('c'), new Mine('m'), document.createEvent('Event')]) {
+            eq(Object.keys(e).join(), 'isTrusted'); eq(JSON.stringify(e), '{"isTrusted":false}');
+            eq(Object.getOwnPropertyDescriptor(e, 'isTrusted').get, t.get);
+        }
+        throws(() => t.get.call({}), 'TypeError');
+        // La celda que comparten sigue viva aunque mueran todos y se recoja.
+        for (let i = 0; i < 300000; i++) new Event('x');
+        eq(new Event('y').isTrusted, false);
+
+        "#,
+    );
+    // Uno de confianza, creado por el navegador.
+    js(&mut w, "var seen; onmessage = e => seen = [Object.keys(e).join(), e.isTrusted].join(); postMessage(1, '*'); 0");
+    w.run_tasks(100);
+    drop(sh);
+    assert_eq!(js(&mut w, "seen"), "isTrusted,true");
+}

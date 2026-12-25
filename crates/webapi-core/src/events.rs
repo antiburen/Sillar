@@ -2208,7 +2208,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let d = this_event(cx, rt, call)?;
             boolean(with_event(cx, d, |e| e.composed).unwrap_or(false))
         })
-        .getter("isTrusted", |cx, rt, call| {
+        .unforgeable_getter("isTrusted", |cx, rt, call| {
             let d = this_event(cx, rt, call)?;
             boolean(with_event(cx, d, |e| e.trusted).unwrap_or(false))
         })

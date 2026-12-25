@@ -679,7 +679,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let doc = this_doc(cx, rt, call)?;
             Ok(if doc == cx.doc().root() && !cx.dead.get() { rt.global_object() } else { Value::NULL })
         })
-        .accessor(
+        .unforgeable_accessor(
             "location",
             |cx, rt, call| {
                 let doc = this_doc(cx, rt, call)?;

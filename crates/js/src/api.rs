@@ -142,6 +142,15 @@ pub struct ClassBuilder {
     own_indices: bool,
     named_as_data: bool,
     caller: Option<HostFn>,
+    own: Vec<(String, OwnMember)>,
+}
+
+/// Un miembro `[LegacyUnforgeable]` aun sin funciones.
+enum OwnMember {
+    /// `valueOf` y `@@toPrimitive`.
+    Primitive,
+    Method(u32, HostFn),
+    Accessor(HostFn, Option<HostFn>),
 }
 
 /// Lo que se hace con una clase recien construida: recibe su constructor y su prototipo.
@@ -201,6 +210,34 @@ impl ClassBuilder {
         set: impl Fn(&mut Runtime, &CallInfo) -> HostResult + 'static,
     ) -> Self {
         self.push_accessor(name, Rc::new(get), Some(Rc::new(set)));
+        self
+    }
+    /// Metodo `[LegacyUnforgeable]` de WebIDL: propiedad propia de cada objeto de la clase y de
+    /// sus subclases, enumerable, de solo lectura y no configurable.
+    pub fn unforgeable_method(mut self, name: &str, arity: u32, f: impl Fn(&mut Runtime, &CallInfo) -> HostResult + 'static) -> Self {
+        self.own.push((name.into(), OwnMember::Method(arity, Rc::new(f))));
+        self
+    }
+    /// Propiedad `[LegacyUnforgeable]` con getter: propia de cada objeto, enumerable y no
+    /// configurable. Todos comparten las funciones (y, con ellas, la forma).
+    pub fn unforgeable_getter(mut self, name: &str, get: impl Fn(&mut Runtime, &CallInfo) -> HostResult + 'static) -> Self {
+        self.own.push((name.into(), OwnMember::Accessor(Rc::new(get), None)));
+        self
+    }
+    /// Como [`ClassBuilder::unforgeable_getter`], con setter.
+    pub fn unforgeable_accessor(
+        mut self,
+        name: &str,
+        get: impl Fn(&mut Runtime, &CallInfo) -> HostResult + 'static,
+        set: impl Fn(&mut Runtime, &CallInfo) -> HostResult + 'static,
+    ) -> Self {
+        self.own.push((name.into(), OwnMember::Accessor(Rc::new(get), Some(Rc::new(set)))));
+        self
+    }
+    /// Lo que HTML pide ademas a `Location`: `valueOf` (el de `Object.prototype`) y
+    /// `@@toPrimitive` (`undefined`) propios, fijos y no enumerables.
+    pub fn unforgeable_primitive(mut self) -> Self {
+        self.own.push((String::new(), OwnMember::Primitive));
         self
     }
     // Aparte y sin genericos: cada funcion nativa solo anade su propio codigo.
@@ -295,6 +332,7 @@ struct PendingClass {
     // declara miles.
     methods: Box<[(PropKey, u32, HostFn, bool)]>,
     accessors: Box<[PendingAccessor]>,
+    own: Vec<(String, OwnMember)>,
     then: Vec<BuildStep>,
 }
 
@@ -311,6 +349,9 @@ pub(crate) struct HostClass {
     index_len: Option<IndexLen>,
     /// Los accesores de la clase aun sin funciones (ver `lazy`).
     pub lazy: Vec<crate::lazy::LazyMember>,
+    /// Las propiedades que cada objeto lleva como propias (`[LegacyUnforgeable]`), las del padre
+    /// primero: clave, atributos y valor del hueco (la funcion, o la celda del accesor).
+    own: Vec<(PropKey, u8, Value)>,
     pub finalizer: Option<Box<dyn FnMut(u64)>>,
     /// Realm donde se registro ([`crate::runtime::DEAD_REALM`] si ese realm se solto).
     pub realm: u16,
@@ -349,6 +390,12 @@ pub(crate) const CLASS_GENS: u32 = (1 << (32 - CLASS_INDEX_BITS)) - 1;
 impl HostClass {
     /// Lo que la clase sujeta: su prototipo y su constructor, o los nombres pendientes.
     pub(crate) fn mark(&self, heap: &mut Heap) {
+        for &(key, _, v) in &self.own {
+            if let PropKey::Str(s) = key {
+                heap.mark(Value::str(s));
+            }
+            heap.mark(v);
+        }
         if let Some((proto, ctor)) = self.built {
             heap.mark(Value::obj(proto));
             heap.mark(Value::obj(ctor));
@@ -372,6 +419,7 @@ impl HostClass {
         self.index_set = None;
         self.index_len = None;
         self.lazy = Vec::new();
+        self.own = Vec::new();
         self.pending = None;
     }
 }
@@ -2000,6 +2048,7 @@ impl Runtime {
             ctor_length: b.ctor_length,
             methods: b.methods.into_iter().map(|(n, arity, f, is_static)| (self.heap.name_key(&n), arity, f, is_static)).collect(),
             accessors: b.accessors.into_iter().map(|(n, get, set)| (self.heap.name_key(&n), get, set)).collect(),
+            own: b.own,
             then: Vec::new(),
         };
         let (g, k) = (self.global, self.key(&pending.name));
@@ -2014,6 +2063,7 @@ impl Runtime {
             index_set: b.index_set,
             index_len: b.index_len,
             lazy: Vec::new(),
+            own: Vec::new(),
             finalizer: b.finalizer,
             realm: self.heap.realm,
             movable: b.movable,
@@ -2081,6 +2131,7 @@ impl Runtime {
             let name = self.member_name(key);
             self.class_accessor(class, proto, &name, get, set);
         }
+        self.build_own(class, p.parent, p.own);
         for f in p.then {
             f(self, Value::obj(ctor), Value::obj(proto));
         }
@@ -2088,6 +2139,46 @@ impl Runtime {
             let _ = self.switch_realm(r);
         }
         Some((proto, ctor))
+    }
+    /// Las funciones de los miembros `[LegacyUnforgeable]` de `class`, una vez por realm, tras las
+    /// de su padre.
+    fn build_own(&mut self, class: u32, parent: Option<ClassId>, members: Vec<(String, OwnMember)>) {
+        // Cada paso se guarda en la clase antes de reservar mas: desde ahi lo sujeta ella.
+        let inherited = parent.and_then(|p| self.class_ref(p.0)).map(|c| c.own.clone()).unwrap_or_default();
+        let Some(c) = self.class_mut(class) else { return };
+        c.own = inherited;
+        for (name, member) in members {
+            match member {
+                OwnMember::Primitive => {
+                    let value_of = self.heap.name_key("valueOf");
+                    let object = self.intrinsic_in(self.heap.realm, P::Object);
+                    let v = self.get_o(object, value_of).unwrap_or(Value::UNDEFINED);
+                    self.push_own(class, value_of, 0, v);
+                    self.push_own(class, sym::TO_PRIMITIVE, 0, Value::UNDEFINED);
+                }
+                OwnMember::Method(arity, f) => {
+                    let key = self.key(&name);
+                    let f = self.host_fn_object(&name, arity, f, false);
+                    self.push_own(class, key, A_E, Value::obj(f));
+                }
+                OwnMember::Accessor(get, set) => {
+                    let key = self.key(&name);
+                    let g = Value::obj(self.host_fn_object(&format!("get {name}"), 0, get, false));
+                    let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.host_fn_object(&format!("set {name}"), 1, f, false)));
+                    let cell = self.heap.alloc_cell(g, s);
+                    self.push_own(class, key, A_E | A_ACC, Value::cell(cell));
+                }
+            }
+        }
+    }
+    fn push_own(&mut self, class: u32, key: PropKey, attrs: u8, v: Value) {
+        if let Some(c) = self.class_mut(class) {
+            c.own.push((key, attrs, v));
+        }
+    }
+    /// `key` es una propiedad `[LegacyUnforgeable]` de la clase: nada con nombre la tapa.
+    fn unforgeable(&self, class: u32, key: PropKey) -> bool {
+        self.class_ref(class).is_some_and(|c| c.own.iter().any(|m| m.0 == key))
     }
     fn member_name(&mut self, key: PropKey) -> String {
         match key {
@@ -2158,6 +2249,12 @@ impl Runtime {
         // el realm de la clase vive mientras viva el objeto.
         if let Some(r) = self.class_ref(class.0).map(|c| c.realm).filter(|&r| r != crate::runtime::DEAD_REALM) {
             self.heap.obj_mut(o).realm = r;
+        }
+        // Las propias de la interfaz: con las mismas claves y en el mismo orden, todos los objetos
+        // acaban en la misma forma.
+        let own = self.classes.get((class.0 & CLASS_INDEX_MASK) as usize).filter(|c| c.generation == class.0 >> CLASS_INDEX_BITS);
+        for &(key, attrs, v) in own.iter().flat_map(|c| c.own.iter()) {
+            self.heap.add_prop(o, key, attrs, v);
         }
         Value::obj(o)
     }
@@ -2360,7 +2457,7 @@ impl Runtime {
         }
         // Los nombres de `document` van antes que todo; lo que no es uno, ni se pregunta.
         let data_names = c.named_as_data;
-        if data_names && !self.added_name(class, key) || !data_names && !matches!(self.own(o, key), Own::None) {
+        if data_names && (!self.added_name(class, key) || self.unforgeable(class, key)) || !data_names && !matches!(self.own(o, key), Own::None) {
             return Ok(None);
         }
         // Los indices, lo mas leido, van directos.

@@ -717,32 +717,36 @@ pub(crate) fn navigator_common(c: Cls) -> Cls {
 }
 
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
-    let mut loc = Cls::new(cx, "Location");
-    for p in ["href", "protocol", "host", "hostname", "port", "pathname", "search", "hash"] {
-        loc = loc.accessor(p, loc_part(p), loc_set(p));
+    // Todo `[LegacyUnforgeable]`: propio de `location`, no del prototipo, y en el orden de Chrome.
+    let mut loc = Cls::new(cx, "Location")
+        .unforgeable_primitive()
+        .unforgeable_getter("ancestorOrigins", |cx, rt, call| (crate::areas::areas().ancestor_origins)(cx, rt, call.this))
+        .unforgeable_accessor("href", loc_part("href"), loc_set("href"))
+        .unforgeable_getter("origin", loc_part("origin"));
+    for p in ["protocol", "host", "hostname", "port", "pathname", "search", "hash"] {
+        loc = loc.unforgeable_accessor(p, loc_part(p), loc_set(p));
     }
-    loc.getter("origin", loc_part("origin"))
-        .method("toString", 0, loc_part("href"))
-        .method("assign", 1, |cx, rt, call| {
-            own_location(cx, rt, call)?;
-            let v = arg_str(cx, rt, call, 0)?;
-            let Some(u) = location_url(cx, rt, &v) else { return Err(dom_err(cx, rt, "SyntaxError", &format!("'{v}' is not a valid URL."))) };
-            location_navigate(cx, rt, u, false)?;
-            UNDEF
-        })
-        .method("replace", 1, |cx, rt, call| {
-            own_location(cx, rt, call)?;
-            let v = arg_str(cx, rt, call, 0)?;
-            let Some(u) = location_url(cx, rt, &v) else { return Err(dom_err(cx, rt, "SyntaxError", &format!("'{v}' is not a valid URL."))) };
-            location_navigate(cx, rt, u, true)?;
-            UNDEF
-        })
-        .method("reload", 0, |cx, rt, call| {
-            own_location(cx, rt, call)?;
-            (crate::areas::areas().navigation_reload)(cx, rt)?;
-            UNDEF
-        })
-        .obj(rt, reg);
+    loc.unforgeable_method("assign", 1, |cx, rt, call| {
+        own_location(cx, rt, call)?;
+        let v = arg_str(cx, rt, call, 0)?;
+        let Some(u) = location_url(cx, rt, &v) else { return Err(dom_err(cx, rt, "SyntaxError", &format!("'{v}' is not a valid URL."))) };
+        location_navigate(cx, rt, u, false)?;
+        UNDEF
+    })
+    .unforgeable_method("reload", 0, |cx, rt, call| {
+        own_location(cx, rt, call)?;
+        (crate::areas::areas().navigation_reload)(cx, rt)?;
+        UNDEF
+    })
+    .unforgeable_method("replace", 1, |cx, rt, call| {
+        own_location(cx, rt, call)?;
+        let v = arg_str(cx, rt, call, 0)?;
+        let Some(u) = location_url(cx, rt, &v) else { return Err(dom_err(cx, rt, "SyntaxError", &format!("'{v}' is not a valid URL."))) };
+        location_navigate(cx, rt, u, true)?;
+        UNDEF
+    })
+    .unforgeable_method("toString", 0, loc_part("href"))
+    .obj(rt, reg);
     (crate::areas::areas().navigation_register)(cx, rt, reg)?;
     navigator_common(Cls::new(cx, "Navigator"))
         .getter("cookieEnabled", |cx, _, _| boolean(crate::page::cookie_allowed(cx)))
