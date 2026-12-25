@@ -261,3 +261,36 @@ fn trusted_types_en_un_worker() {
     t.load("<!DOCTYPE html><script>new Worker('w.js').onmessage = e => { document.title = e.data; };</script>");
     wait_title(&mut t, "TypeError,TypeError,EvalError,ran,ran,ran");
 }
+
+/// El ambito de un worker tiene la forma del de Chrome: los miembros de su interfaz y las
+/// interfaces en el propio global, los que comparte con la ventana en `WorkerGlobalScope.prototype`,
+/// y `WorkerNavigator` sin lo que solo tiene `Navigator`.
+#[test]
+fn a_worker_scope_has_its_members_where_chrome_has_them() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><script>const code = `\
+         const W = WorkerGlobalScope.prototype, own = k => Object.prototype.hasOwnProperty.call(self, k);\
+         const out = [['name','onmessage','close','postMessage','IDBFactory','BroadcastChannel','CacheStorage','Permissions'].every(own),\
+           ['setTimeout','clearInterval','fetch','structuredClone','indexedDB','caches','scheduler'].every(k => !own(k) && Object.getOwnPropertyDescriptor(W, k).enumerable),\
+           Object.getOwnPropertyNames(DedicatedWorkerGlobalScope.prototype).join(),\
+           ['vendor','vendorSub','productSub'].filter(k => k in navigator).join(),\
+           typeof indexedDB.open, typeof caches.open, own('indexedDB') || own('caches'), typeof IDBKeyRange.only];\
+         navigator.permissions.query({ name: 'geolocation' }).then(s => postMessage(out.concat(s.state).join('|')));`;\
+         new Worker(URL.createObjectURL(new Blob([code]))).onmessage = e => { document.title = e.data; };</script>",
+    );
+    wait_title(&mut t, "true|true|constructor||function|function|false|function|prompt");
+}
+
+/// Lo que un worker manda despues de `close()` en la misma tarea, y en sus microtareas, llega; sus
+/// temporizadores ya no corren.
+#[test]
+fn a_closing_worker_still_delivers_what_its_task_posts() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><script>const code = 'postMessage(1); close(); postMessage(2); setTimeout(() => postMessage(3));\
+         Promise.resolve().then(() => postMessage(4));'; const got = [];\
+         new Worker(URL.createObjectURL(new Blob([code]))).onmessage = e => { got.push(e.data); if (e.data === 4) document.title = got.join(); };</script>",
+    );
+    wait_title(&mut t, "1,2,4");
+}

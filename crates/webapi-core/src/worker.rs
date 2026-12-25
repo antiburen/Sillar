@@ -2630,7 +2630,9 @@ fn scope_post(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "postMessage")?;
     let transfer = transfer_arg(cx, rt, call.arg(1))?;
     let items = serialize(cx, rt, call.arg(0), transfer)?;
-    if c.closing() {
+    // Tras `close()` la tarea en curso (y sus microtareas) aun entrega lo que mande; solo lo corta que
+    // quien lo creo lo termine.
+    if c.shared.closing.load(Ordering::SeqCst) {
         return UNDEF;
     }
     let size = message_size(&items);
@@ -2734,6 +2736,9 @@ const WORKER_GLOBALS: &[&str] = &[
     "WorkerNavigator",
     "WorkerLocation",
     "MediaCapabilities",
+    "Permissions",
+    "PermissionStatus",
+    "NavigatorUAData",
     "NetworkInformation",
     "ImageData",
     "ImageBitmap",
@@ -2823,7 +2828,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         loc = loc.getter(p, crate::window_api::loc_part(p));
     }
     loc.method("toString", 0, crate::window_api::loc_part("href")).obj(rt, reg);
-    crate::window_api::navigator_common(Cls::new(cx, "WorkerNavigator")).obj(rt, reg);
+    crate::window_api::navigator_common(Cls::new(cx, "WorkerNavigator"))
+        .getter("permissions", |cx, rt, _| crate::window_api::plain(cx, rt, "Permissions", "permissions"))
+        .obj(rt, reg);
     let scope = Cls::new(cx, "WorkerGlobalScope")
         .parent(et)
         .getter("self", |_, rt, _| Ok(rt.global_object()))
@@ -2927,6 +2934,43 @@ pub fn global_names(rt: &mut Runtime) -> Result<Vec<String>, rsm_js::JsError> {
     Ok(out)
 }
 
+/// Cada miembro donde lo tiene Chrome (WebIDL, [Global]): los de `DedicatedWorkerGlobalScope` y
+/// `SharedWorkerGlobalScope` y las interfaces, en el propio global; los de
+/// `WindowOrWorkerGlobalScope`, en `WorkerGlobalScope.prototype`.
+const SCOPE_MEMBERS: &str = r#"(function (g, scope, base, own) {
+  'use strict';
+  const dp = Object.defineProperty, gopd = Object.getOwnPropertyDescriptor;
+  const move = (from, to, k, enumerable) => {
+    const d = gopd(from, k);
+    if (d === undefined || !d.configurable) return;
+    delete from[k];
+    if (enumerable) d.enumerable = true;
+    if (gopd(to, k) === undefined) dp(to, k, d);
+  };
+  for (const k of Object.getOwnPropertyNames(scope)) {
+    if (k === 'constructor') continue;
+    if ((k[0] >= 'A' && k[0] <= 'Z') || (own && (k === 'name' || k === 'close' || k === 'postMessage' || k.startsWith('on')))) move(scope, g, k);
+    else if (scope !== base) move(scope, base, k);
+  }
+  for (const k of ['clearInterval', 'clearTimeout', 'createImageBitmap', 'fetch', 'queueMicrotask', 'scheduler', 'setInterval', 'setTimeout', 'structuredClone'])
+    move(g, base, k, true);
+  // Lo que WorkerNavigator no tiene de Navigator.
+  const nav = g.WorkerNavigator.prototype;
+  delete nav.productSub;
+  delete nav.vendor;
+  delete nav.vendorSub;
+})"#;
+
+fn own_scope_members(cx: &Cx, rt: &mut Runtime, scope: &str, service: bool) -> Res<()> {
+    let f = rt.eval_internal(SCOPE_MEMBERS, "rsm:scope-members").map_err(|e| cx.jerr(e))?;
+    let _keep = rt.root(f);
+    let g = rt.global_object();
+    let proto = rt.class_prototype(cx.c().get(scope));
+    let base = rt.class_prototype(cx.c().get("WorkerGlobalScope"));
+    rt.call_raw(f, Value::UNDEFINED, &[g, proto, base, Value::boolean(!service)])?;
+    Ok(())
+}
+
 /// Convierte el global en `DedicatedWorkerGlobalScope`: prototipo nuevo y fuera todo lo que
 /// no existe en un worker. `before` son los nombres propios del global antes de registrar
 /// las clases (los del lenguaje).
@@ -2961,7 +3005,7 @@ pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>
     let gone: &[&str] = match (link.service, link.shared_worker) {
         (true, _) => NOT_IN_SERVICE_WORKERS,
         (_, true) => NOT_IN_SHARED_WORKERS,
-        _ => &["SharedWorkerGlobalScope"],
+        _ => &["SharedWorkerGlobalScope", "TimeRanges"],
     };
     for name in gone {
         rt.delete_property(g, name).map_err(|e| cx.jerr(e))?;
@@ -2969,6 +3013,7 @@ pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>
     // IndexedDB y las demas perezosas, y Cache Storage, se instalan en el prototipo del global, que acaba de cambiar.
     (crate::areas::areas().lazy_install)(&cx.self_rc(), rt)?;
     (crate::areas::areas().cache_install)(&cx.self_rc(), rt)?;
+    own_scope_members(cx, rt, scope, link.service)?;
     cx.cv.set_budget(link.canvas_budget.clone());
     *cx.wk.child.borrow_mut() = Some(link);
     // Lo instalado despues de cambiar de ambito.

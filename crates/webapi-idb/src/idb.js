@@ -1081,7 +1081,9 @@
   }
   finish(IDBRecord, 'IDBRecord');
   finish(IDBFactory, 'IDBFactory');
-  dp(g, 'indexedDB', gopd({ get indexedDB() { if (this !== g && this !== undefined && this !== null) throw new TE('Illegal invocation'); return factory; } }, 'indexedDB'));
+  let home = g;
+  for (let o = g; o !== null; o = W['Object.getPrototypeOf'](o)) if (gopd(o, 'indexedDB') !== undefined) { home = o; break; }
+  dp(home, 'indexedDB', gopd({ get indexedDB() { if (this !== g && this !== undefined && this !== null) throw new TE('Illegal invocation'); return factory; } }, 'indexedDB'));
   // Conexiones abiertas o peticiones en curso: la pagina no se puede congelar.
   const mSize = W['Map.size'], sz = m => apply(mSize, m, []);
   const busy = () => sz(conns) > 0 || sz(reqs) > 0 || sz(txns) > 0 || qHead < Q.length;

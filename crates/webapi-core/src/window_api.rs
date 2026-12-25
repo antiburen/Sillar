@@ -178,7 +178,7 @@ pub fn fmt_num(v: f64) -> String {
     if s.contains('e') { s } else { s.trim_end_matches('0').trim_end_matches('.').to_string() }
 }
 
-fn plain(cx: &Cx, rt: &mut Runtime, class: &str, key: &'static str) -> HostResult {
+pub(crate) fn plain(cx: &Cx, rt: &mut Runtime, class: &str, key: &'static str) -> HostResult {
     let g = rt.global_object();
     let v = cx.slot_get(rt, g, key)?;
     if v.is_object() {
