@@ -86,13 +86,19 @@ fn start(scenario: &str) -> Processes {
 
 /// Una pagina (su propio renderer) de ese perfil.
 fn open(p: &mut Processes, incognito: bool) -> u32 {
+    open_as(p, incognito, None)
+}
+
+/// Lo mismo; con `site`, en el renderer de ese otro sitio (dos paginas del mismo comparten uno).
+fn open_as(p: &mut Processes, incognito: bool, site: Option<&str>) -> u32 {
     let port = server();
     let client = Client::new(Config { incognito, ..Config::default() }).unwrap();
     client.allow_http("127.0.0.1");
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito };
     let url = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
     let (head, body, _) = net.client.fetch(Request::navigate(url)).collect().unwrap();
-    let options = PageOptions { key: SiteKey::for_url(&head.url, incognito), net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true };
+    let site = site.map_or_else(|| head.url.clone(), |s| Url::parse(s).unwrap());
+    let options = PageOptions { key: SiteKey::for_url(&site, incognito), net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true };
     let page = p.create_page(options).unwrap();
     let doc = p.load_document(page, &head, String::new(), 1).unwrap();
     assert!(p.document_data(page, doc, &body));
@@ -174,6 +180,27 @@ fn a_tab_has_a_cap_of_frame_memory() {
     assert_eq!(p.media.codec_use(), (9, 9 * 2 * 4096 * 2304 * 3 / 2));
     p.close_page(page);
     assert_eq!(p.media.codec_use(), (0, 0));
+}
+
+/// Y el navegador entero: con dos pestanas llenas, una tercera no consigue ni un hueco.
+#[test]
+fn all_tabs_together_have_a_cap_too() {
+    let mut p = start("tope");
+    let mut pages = Vec::new();
+    for (site, want) in [
+        ("http://uno.example/", "tope: 9 con fotograma, el 10 con fallo 3"),
+        ("http://dos.example/", "tope: 9 con fotograma, el 10 con fallo 3"),
+        ("http://tres.example/", "tope: 0 con fotograma, el 1 con fallo 3"),
+    ] {
+        let page = open_as(&mut p, false, Some(site));
+        pump(&mut p, "tope", |p, _| said(p, page, "tope:"));
+        let console = p.console(page).join("\n");
+        assert!(console.contains(want), "{}: {console}", pages.len());
+        pages.push(page);
+    }
+    assert_eq!(p.media.codec_use(), (18, 18 * 2 * 4096 * 2304 * 3 / 2));
+    p.close_page(pages[0]);
+    assert_eq!(p.media.codec_use().0, 9);
 }
 
 #[test]
@@ -358,7 +385,7 @@ fn hostile_main() -> ! {
             let total = data.len() as u32;
             let mut frames = 0;
             let mut told = false;
-            for decoder in 1..=10u32 {
+            'all: for decoder in 1..=10u32 {
                 open(decoder);
                 for (i, part) in data.chunks(MAX_CODEC_PART).enumerate() {
                     codec(decoder, CodecOp::Chunk { number: 1, offset: (i * MAX_CODEC_PART) as u32, total, key: true, data: Bytes(part.to_vec()) });
@@ -371,7 +398,7 @@ fn hostile_main() -> ! {
                         (of, CodecEvent::Error { kind }) => {
                             say(format!("tope: {frames} con fotograma, el {of} con fallo {kind}"));
                             told = true;
-                            break;
+                            break 'all;
                         }
                         _ => {}
                     }

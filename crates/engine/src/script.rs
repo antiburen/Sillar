@@ -569,6 +569,9 @@ impl w::ThreadServices for Threads {
     fn webgl2_enabled(&self) -> bool {
         self.gl.as_ref().is_some_and(|g| g.webgl2_enabled())
     }
+    fn video_decodes(&self) -> bool {
+        self.formats.has(rsm_media::mime::codec::H264)
+    }
     fn can_play_type(&self, mime: &str) -> &'static str {
         self.formats.can_play_type(mime)
     }

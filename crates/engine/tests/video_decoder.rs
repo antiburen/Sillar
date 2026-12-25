@@ -552,6 +552,119 @@ fn a_blank_frame_has_it_and_does_not_decode() {
     assert!(d.ops.is_empty(), "{:?}", d.ops);
 }
 
+/// Un worker con los mismos ayudantes que la pagina y, despues, `body`.
+const WORKER: &str = "
+self.run = (helpers, body) => {
+    const src = helpers + 'onmessage = async e => { try { ' + body + ' } catch (error) { postMessage(String(error) + error.stack); } };';
+    return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+};
+self.answer = w => new Promise(done => { w.onmessage = e => done(e.data); });
+";
+
+#[test]
+fn a_dedicated_worker_decodes_beside_the_window() {
+    let mut t = page();
+    t.js(WORKER);
+    let mut d = Decoder::new();
+    later(
+        &mut t,
+        &mut d,
+        &format!(
+            r#"
+        const w = run({helpers:?}, `
+            const v = make();
+            v.configure(base);
+            v.decode(chunk(100, 'key'));
+            v.decode(chunk(101, 'delta'));
+            await v.flush();
+            let kept;
+            const other = make(f => {{ kept = f; }});
+            other.configure(base);
+            other.decode(chunk(102, 'key'));
+            await other.flush();
+            postMessage([log.join(), (await VideoDecoder.isConfigSupported(base)).supported, kept], [kept]);
+        `);
+        // La ventana decodifica a la vez, con sus propios numeros.
+        const mine = make(null, 'window ');
+        mine.configure(base);
+        mine.decode(chunk(7, 'key'));
+        const asked = answer(w);
+        w.postMessage(0);
+        await mine.flush();
+        const [seen, supported, frame] = await asked;
+        eq(seen, 'out 100,out 101,out 102');
+        eq(supported, true);
+        eq([frame.timestamp, frame.format, frame.codedWidth].join(), '102,NV12,320');
+        frame.close();
+        eq(log.join(), 'window out 7');
+        "#,
+            helpers = HELPERS,
+        ),
+    );
+    assert_eq!(d.ops.iter().filter(|o| o.starts_with("open")).count(), 3, "{:?}", d.ops);
+    assert_eq!(d.ops.iter().filter(|o| *o == "free").count(), 4, "{:?}", d.ops);
+}
+
+#[test]
+fn a_worker_that_ends_leaves_no_decoder_open() {
+    let mut t = page();
+    t.js(WORKER);
+    let mut d = Decoder::new();
+    for end in ["w.terminate()", "w.postMessage(1)"] {
+        later(
+            &mut t,
+            &mut d,
+            &format!(
+                r#"
+            const w = run({helpers:?}, `
+                if (e.data) {{ self.close(); return; }}
+                const v = make();
+                v.configure(base);
+                v.decode(chunk(0, 'key'));
+                await v.flush();
+                postMessage('open');
+            `);
+            const asked = answer(w);
+            w.postMessage(0);
+            eq(await asked, 'open');
+            {end};
+            "#,
+                helpers = HELPERS,
+            ),
+        );
+        t.wait_until(|t| {
+            d.serve(t);
+            d.sessions.is_empty()
+        });
+        assert!(d.sessions.is_empty(), "{end}: {:?}", d.ops);
+    }
+    assert_eq!(d.ops.iter().filter(|o| *o == "close").count(), 2, "{:?}", d.ops);
+}
+
+/// Como el marco en blanco, el worker que crea lo tiene y no decodifica.
+#[test]
+fn the_worker_of_a_blank_frame_has_it_and_does_not_decode() {
+    let mut t = page();
+    t.js(WORKER);
+    let mut d = Decoder::new();
+    later(
+        &mut t,
+        &mut d,
+        r#"
+        const f = document.createElement('iframe'); document.body.append(f);
+        const src = `
+            const v = new VideoDecoder({ output() {}, error: e => postMessage(e.name) });
+            VideoDecoder.isConfigSupported({ codec: 'avc1.42001e' }).then(s => { postMessage(String(s.supported)); v.configure({ codec: 'avc1.42001e' }); });
+        `;
+        const w = new f.contentWindow.Worker(f.contentWindow.URL.createObjectURL(new f.contentWindow.Blob([src], { type: 'text/javascript' })));
+        const seen = [];
+        await new Promise(done => { w.onmessage = e => { if (seen.push(e.data) === 2) done(); }; });
+        eq(seen.join(), 'false,NotSupportedError');
+        "#,
+    );
+    assert!(d.ops.is_empty(), "{:?}", d.ops);
+}
+
 /// Con un decodificador abierto la pagina no entra en la cache de ida y vuelta.
 #[test]
 fn an_open_decoder_keeps_the_page_out_of_the_back_forward_cache() {

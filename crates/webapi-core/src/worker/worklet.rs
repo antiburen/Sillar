@@ -85,6 +85,7 @@ pub fn start_worklet(cx: &Cx, rt: &mut Runtime, audio: Payload) -> Option<u32> {
         services: p.services.clone(),
         canvas_budget: cx.cv.budget(),
         canvas_noise: !cx.cv.no_noise.get(),
+        video: None,
         budget_clock: rt.budget_clock(),
     };
     drop(page);

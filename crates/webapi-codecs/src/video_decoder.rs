@@ -259,7 +259,9 @@ type Shared = Rc<RefCell<State>>;
 pub(crate) struct Decoder(Shared);
 
 fn send(cx: &Cx, id: u32, op: CodecOp) {
-    cx.host().codec_send(id, op);
+    if let Some(op) = rsm_webapi_core::worker::codec_up(cx, id, op) {
+        cx.host().codec_send(id, op);
+    }
 }
 
 // ---- Avanzar ----

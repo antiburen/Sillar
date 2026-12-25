@@ -2235,6 +2235,10 @@ pub trait ThreadServices: Send + Sync {
     fn webgl2_enabled(&self) -> bool {
         false
     }
+    /// Como [`Host::video_decodes`], para un worker dedicado.
+    fn video_decodes(&self) -> bool {
+        false
+    }
     /// `canPlayType` para los workers (`navigator.mediaCapabilities`, como [`Host::can_play_type`]).
     fn can_play_type(&self, mime: &str) -> &'static str {
         let _ = mime;

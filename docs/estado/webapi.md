@@ -618,7 +618,7 @@ indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen
 
 `VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
 ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList`, `ImageTrack` y `AudioDecoder` en contextos seguros;
-`VideoDecoder`, en contextos seguros y por ahora solo en ventanas y marcos. No hay codificadores, y por eso esos
+`VideoDecoder`, en contextos seguros, en ventanas, marcos y workers dedicados. No hay codificadores, y por eso esos
 nombres no existen.
 
 - `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de
@@ -699,6 +699,10 @@ de Windows en el proceso de medios aislado (ver [medios](medios.md)):
   frena a su decodificador (y solo a él) hasta que cierra alguno. Los huecos compartidos tienen además su tope en el
   navegador.
 - `isConfigSupported` contesta con lo que el navegador ya anunció que decodifica: no lanza ningún proceso.
+- **Workers dedicados:** sus peticiones pasan por la ventana, que las manda como suyas (van a su pestaña, también
+  desde un marco de otro sitio) y le devuelve los fotogramas; comparten la cola de los mensajes del worker. Al salir
+  su hilo se cierran los que dejara. Si el hilo de la página está ocupado, el decodificador del worker espera (en
+  Chrome no).
 - Diferencias con Chrome:
   - Siempre en baja latencia; `optimizeForLatency` no cambia nada.
   - `prefer-hardware` no se admite (decodifica por software). Ni `avc1.6E…`/`F4…` (10 bits, 4:4:4), VP8, VP9, AV1 ni
@@ -710,7 +714,8 @@ de Windows en el proceso de medios aislado (ver [medios](medios.md)):
     byte de NAL imposible o un NAL vacío sí cierran con `EncodingError`.
   - Como mucho 16 decodificadores abiertos por documento y 32 por pestaña (`QuotaExceededError`); uno configurado y
     sin cerrar no se recoge solo, y mientras tanto la página no entra en la caché de ida y vuelta.
-  - No hay `VideoDecoder` en workers (en uno anidado dará `NotSupportedError`).
+  - En el worker de un marco en blanco `VideoDecoder` existe pero no decodifica (`NotSupportedError`); no hay
+    workers anidados.
 
 ## Cámara y micrófono
 

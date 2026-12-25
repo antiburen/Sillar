@@ -103,6 +103,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
         services: p.services.clone(),
         canvas_budget: cx.cv.budget(),
         canvas_noise: !cx.cv.no_noise.get(),
+        video: None,
         budget_clock: rt.budget_clock(),
     };
     drop(page);

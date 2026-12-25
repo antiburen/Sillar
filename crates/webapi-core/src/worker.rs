@@ -42,6 +42,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod codec;
+pub use codec::{codec_to_worker, codec_up};
 mod service;
 pub(crate) use service::note_uncaught;
 pub use service::{SERVICE_WORKER_ID, expect_ports, shared_connect, start_service_worker, start_shared_worker, sw_export, sw_ports_arrive, sw_to_worker};
@@ -1093,6 +1095,8 @@ pub enum Up {
     Sw(Vec<u8>),
     /// `BroadcastChannel` y Web Locks.
     Coord(crate::host::CoordOp),
+    /// De un `VideoDecoder` del worker (su numero), con los bytes que cuentan en la cola.
+    Codec(u32, Box<rsm_webapi_host::codecs::CodecOp>, usize),
     /// Del `MediaSource` del worker a su elemento, con los bytes que cuentan en la cola.
     Media(Box<MediaUp>, usize),
     /// De un `AudioWorklet` a su contexto.
@@ -1146,6 +1150,8 @@ pub enum Down {
     /// Otro documento se conecta a este `SharedWorker`: su puerto y el par.
     Connect(u64, u64),
     Coord(crate::host::CoordEvent),
+    /// Para un `VideoDecoder` del worker.
+    Codec(u32, rsm_webapi_host::codecs::CodecEvent),
     Ws(u64, crate::host::WsNotice),
     /// Una espera de `Atomics.waitAsync` del worker tiene respuesta.
     Wake,
@@ -1306,6 +1312,8 @@ struct Parent {
     ws_routes: HashMap<crate::host::WsId, (u32, u64)>,
     /// Puerto -> donde esta ahora (0 es la ventana).
     owners: HashMap<u64, u32>,
+    /// Los `VideoDecoder` abiertos de los workers.
+    codecs: codec::Relayed,
     /// Workers que hablaron con IndexedDB (al terminar, el navegador cierra lo suyo).
     idb_users: HashSet<u32>,
     /// Workers que usaron `BroadcastChannel` o Web Locks (lo mismo).
@@ -1353,6 +1361,8 @@ pub struct Child {
     pub failed: Cell<bool>,
     /// Presupuesto de lienzos de la pagina.
     pub canvas_budget: Arc<AtomicUsize>,
+    /// Ver [`Init::video`].
+    pub video: Option<bool>,
     /// CSP de la respuesta del ultimo [`fetch_sync`] (la del script principal rige el worker).
     pub csp: RefCell<Vec<crate::csp::Policy>>,
     /// Si aquella respuesta fue opaca (otro origen sin CORS).
@@ -1547,6 +1557,9 @@ pub struct Init {
     pub services: Arc<dyn ThreadServices>,
     pub canvas_budget: Arc<AtomicUsize>,
     pub canvas_noise: bool,
+    /// Si hay `VideoDecoder` (solo en un worker dedicado) y, si lo hay, si puede decodificar:
+    /// en el de un marco en blanco, no.
+    pub video: Option<bool>,
     /// El reloj del presupuesto de tiempo de quien lo crea (el de CPU del hilo, con el renderer).
     /// Un worker dedicado no tiene presupuesto por tarea; si algo se lo pone, mide con este reloj.
     pub budget_clock: Option<rsm_js::BudgetClock>,
@@ -1564,6 +1577,7 @@ fn new_parent(cx: &Cx, services: Arc<dyn ThreadServices>) -> Parent {
         routes: HashMap::new(),
         ws_routes: HashMap::new(),
         owners: HashMap::new(),
+        codecs: Default::default(),
         idb_users: HashSet::new(),
         service: None,
         shared_thread: None,
@@ -1638,6 +1652,8 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = next_worker(cx);
     let (dtx, drx) = wait::channel();
     let shared = Arc::new(Shared::starting());
+    // Como en quien lo crea, pero el de un marco en blanco no decodifica.
+    let video = cx.host().video_codecs().then(|| !crate::blank::is_blank_frame(cx));
     let page = cx.page.borrow();
     let init = Init {
         id,
@@ -1669,6 +1685,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         services: p.services.clone(),
         canvas_budget: cx.cv.budget(),
         canvas_noise: !cx.cv.no_noise.get(),
+        video,
         budget_clock: rt.budget_clock(),
     };
     drop(page);
@@ -1979,6 +1996,7 @@ pub fn pump(cx: &Cx) -> bool {
                     (crate::areas::areas().cache_relay)(cx, id, data);
                 }
             }
+            Up::Codec(local, op, size) => codec::from_worker(cx, id, local, *op, size),
             Up::Coord(op) => {
                 let alive = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)).is_some_and(|h| !h.shared.closing.load(Ordering::SeqCst));
                 if alive && op != crate::host::CoordOp::Gone {
@@ -2096,6 +2114,7 @@ pub fn pump(cx: &Cx) -> bool {
                     cx.host().idb_send(id, b);
                 }
                 (crate::areas::areas().cache_relay_gone)(cx, id);
+                codec::gone(cx, id);
                 if cx.wk.parent.borrow().as_ref().is_some_and(|p| p.service == Some(id)) {
                     (crate::areas::areas().service_exited)(cx, id);
                 }
@@ -2363,6 +2382,13 @@ impl Host for WorkerHost {
     }
     fn webgl2_enabled(&mut self) -> bool {
         self.child.services.webgl2_enabled()
+    }
+    // Sus peticiones van por `codec_up`, no por `codec_send`.
+    fn video_codecs(&mut self) -> bool {
+        self.child.video.is_some()
+    }
+    fn video_decodes(&mut self) -> bool {
+        self.child.video == Some(true) && self.child.services.video_decodes()
     }
     // Un worker lee esperando en su hilo (`file_read` sin definir).
     fn file_read_now(&mut self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>> {
@@ -2757,6 +2783,7 @@ const WORKER_GLOBALS: &[&str] = &[
     "ImageTrackList",
     "AudioData",
     "AudioDecoder",
+    "VideoDecoder",
     "EncodedAudioChunk",
     "EncodedVideoChunk",
     "VideoColorSpace",
@@ -2786,6 +2813,7 @@ const NOT_IN_SERVICE_WORKERS: &[&str] = &[
     "ImageTrackList",
     "AudioData",
     "AudioDecoder",
+    "VideoDecoder",
     "EncodedAudioChunk",
     "EncodedVideoChunk",
     "VideoColorSpace",
@@ -2804,6 +2832,7 @@ const NOT_IN_SHARED_WORKERS: &[&str] = &[
     "ImageTrackList",
     "AudioData",
     "AudioDecoder",
+    "VideoDecoder",
     "EncodedAudioChunk",
     "EncodedVideoChunk",
     "VideoColorSpace",

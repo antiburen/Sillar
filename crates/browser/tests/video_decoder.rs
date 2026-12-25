@@ -49,7 +49,8 @@ fn read_head(s: &mut TcpStream) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Sirve `clip` en `/v.mp4` (entero: no hay rangos) y `page` en lo demas.
+/// Sirve `clip` en `/v.mp4` (entero: no hay rangos) y `page` en lo demas. En el marco de otro
+/// sitio (`/marco`), la misma pagina hace de marco.
 fn server(page: String, clip: Vec<u8>) -> u16 {
     let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = l.local_addr().unwrap().port();
@@ -247,12 +248,118 @@ run(async () => {
 });
 </script>"#;
 
+/// En un worker dedicado, con el mismo proceso de medios, y a la vez que la ventana.
+const WORKER: &str = r#"<script>
+const inside = `onmessage = async ({ data: { config, list } }) => {
+  const out = [];
+  const d = new VideoDecoder({ output: f => out.push(f), error: e => postMessage(String(e)) });
+  d.configure(config);
+  for (const [key, timestamp, data] of list) d.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp, data }));
+  await d.flush();
+  const got = [];
+  for (const f of out) {
+    const data = new Uint8Array(f.allocationSize());
+    await f.copyTo(data);
+    got.push([f.timestamp, data[0], f.displayWidth, f.displayHeight, f.format].join(':'));
+    f.close();
+  }
+  postMessage(got.join());
+};`;
+run(async () => {
+  const worker = new Worker(URL.createObjectURL(new Blob([inside], { type: 'text/javascript' })));
+  for (const [list, extra] of [[annexb, {}], [avccChunks, { description }]]) {
+    const there = new Promise(done => worker.onmessage = e => done(e.data));
+    worker.postMessage({ config: { ...config, ...extra }, list });
+    const out = [];
+    const d = new VideoDecoder({ output: f => { out.push(shown(f).finally(() => f.close())); }, error: e => { throw e; } });
+    d.configure(config);
+    for (const c of annexb) d.decode(chunk(c));
+    await d.flush();
+    d.close();
+    eq(await there, want, 'en el worker');
+    eq((await Promise.all(out)).join(), want, 'en la ventana');
+  }
+});
+</script>"#;
+
+#[test]
+fn a_dedicated_worker_decodes_with_the_real_decoder() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (title, log) = run("worker", format!("{}{WORKER}", prelude()));
+    assert_eq!(title, "bien", "{log}");
+}
+
 #[test]
 fn frames_come_out_in_presentation_order_from_the_real_decoder() {
     if sandbox::is_sandboxed_child() {
         return;
     }
     let (title, log) = run("orden", format!("{}{ORDERED}", prelude()));
+    assert_eq!(title, "bien", "{log}");
+}
+
+/// Dos marcos de otro sitio con un worker cada uno. El tope de decodificadores de la pestana es 32
+/// y el de un documento 16: con 16 arriba y 16 en el worker de un marco, el worker del otro marco no
+/// puede abrir ninguno mas. Las cuentas de un worker son las de la pestana de arriba.
+const FRAMES: &str = r#"<script>
+const inside = `onmessage = async ({ data: { config, chunk, many } }) => {
+  let open = 0, last = '';
+  for (let i = 0; i < many; i++) {
+    const d = new VideoDecoder({ output: f => f.close(), error: e => last = e.name });
+    d.configure(config);
+    d.decode(new EncodedVideoChunk({ type: 'key', timestamp: 0, data: chunk }));
+    try { await d.flush(); open++; } catch (e) { last = e.name; }
+  }
+  postMessage(open + ' ' + last);
+};`;
+const first = () => ({ config, chunk: annexb[0][2] });
+const inWorker = many => new Promise(done => {
+  const worker = self.kept = new Worker(URL.createObjectURL(new Blob([inside], { type: 'text/javascript' })));
+  worker.onmessage = e => done(e.data);
+  worker.postMessage({ ...first(), many });
+});
+if (location.hash) {
+  onmessage = async e => parent.postMessage(await inWorker(e.data), '*');
+  parent.postMessage('listo', '*');
+} else run(async () => {
+  const frames = [];
+  const next = () => new Promise(done => onmessage = e => done(e.data));
+  for (const n of [1, 2]) {
+    const frame = document.createElement('iframe');
+    const ready = next();
+    frame.src = 'http://localhost:' + location.port + '/#' + n;
+    (document.body || document.documentElement).append(frame);
+    eq(await ready, 'listo', 'marco');
+    frames.push(frame);
+  }
+  const ask = (frame, many) => { const answer = next(); frame.contentWindow.postMessage(many, '*'); return answer; };
+  // Arriba, dieciseis que se quedan abiertos.
+  const top = [];
+  for (let i = 0; i < 16; i++) {
+    const d = new VideoDecoder({ output: f => f.close(), error: e => { throw e; } });
+    d.configure(config);
+    d.decode(chunk(annexb[0]));
+    await d.flush();
+    top.push(d);
+  }
+  eq(await ask(frames[0], 16), '16 ', 'el worker del primer marco');
+  eq(await ask(frames[1], 1), '0 QuotaExceededError', 'el worker del segundo marco');
+  // Lo que se cierra arriba deja sitio abajo (el vaciado de otro dice que el cierre ya llego).
+  top.pop().close();
+  top[0].decode(chunk(annexb[0]));
+  await top[0].flush();
+  eq(await ask(frames[1], 1), '1 ', 'con sitio');
+});
+</script>"#;
+
+#[test]
+fn a_worker_in_a_frame_of_another_site_counts_for_its_tab() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (title, log) = run("marcos", format!("{}{FRAMES}", prelude()));
     assert_eq!(title, "bien", "{log}");
 }
 

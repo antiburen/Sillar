@@ -38,6 +38,7 @@ pub(crate) fn thread_main(init: Init) {
         started: Cell::new(false),
         failed: Cell::new(false),
         canvas_budget: init.canvas_budget,
+        video: init.video,
         csp: RefCell::default(),
         opaque: Default::default(),
         referrer: RefCell::new(ScriptReferrer::new(&init.url)),
@@ -259,6 +260,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                 Down::Idb(data) => w.idb_message(0, &data),
                 Down::Cache(data) => w.cache_message(0, &data),
                 Down::Coord(ev) => w.coord_event(0, ev),
+                Down::Codec(decoder, ev) => w.codec_event(decoder, ev),
                 Down::Ws(id, n) => w.ws_notice(id, n),
                 Down::Audio(msg, items) => {
                     if let Some(worklet) = worklet {
@@ -397,6 +399,7 @@ mod tests {
             started: Cell::new(false),
             failed: Cell::new(false),
             canvas_budget: Default::default(),
+            video: None,
             csp: RefCell::default(),
             opaque: Default::default(),
             referrer: RefCell::new(ScriptReferrer::new(url)),

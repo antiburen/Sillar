@@ -1655,6 +1655,7 @@ impl Window {
     /// Fotograma o novedad del decodificador de video `decoder` (ver [`Host::codec_send`]).
     pub fn codec_event(&mut self, decoder: u32, event: crate::codecs::CodecEvent) {
         self.run(move |cx, rt| {
+            let Some(event) = rsm_webapi_core::worker::codec_to_worker(cx, decoder, event) else { return };
             // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
             let _ = rsm_webapi_codecs::codec_event(cx, rt, decoder, event);
         });

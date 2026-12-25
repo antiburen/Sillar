@@ -3,12 +3,12 @@
 WebCodecs data for scripts, shaped as in Chrome: `VideoFrame`, `AudioData`, `EncodedVideoChunk`,
 `EncodedAudioChunk` and `VideoColorSpace`, in windows and dedicated workers, and, in secure contexts, `ImageDecoder`
 (still and animated pictures, from a buffer or a stream), `AudioDecoder` (Opus, AAC LC, MP3, Vorbis, FLAC, PCM and
-G.711) and, when the embedder decodes video, `VideoDecoder` (H.264, in windows only). A frame comes from a buffer, from
+G.711) and, when the embedder decodes video, `VideoDecoder` (H.264, in windows and dedicated workers). A frame comes from a buffer, from
 another frame or from an image, and is a source for canvas and WebGL. Pixels that came from a canvas, an image or a
 video are read with the same noise as `getImageData`. All the media data a document and its workers keep alive
 counts against one memory cap.
 
-Not supported yet: `VideoDecoder` in workers, other video codecs and the encoders. Their names do not exist. Details and differences
+Not supported yet: other video codecs and the encoders. Their names do not exist. Details and differences
 with Chrome in `docs/estado/webapi.md`.
 
 ## Allowed dependencies
