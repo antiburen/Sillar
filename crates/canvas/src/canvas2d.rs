@@ -857,6 +857,7 @@ pub fn run(work: w::CanvasWork) -> w::CanvasDone {
     match work {
         w::CanvasWork::Decode(bytes) => w::CanvasDone::Decoded(decode(&bytes)),
         w::CanvasWork::Encode { rgba, width, height, mime, quality } => w::CanvasDone::Encoded(encode(&rgba, width, height, &mime, quality)),
+        w::CanvasWork::Run { job, .. } => w::CanvasDone::Ran((job.0)()),
     }
 }
 

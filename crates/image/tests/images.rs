@@ -275,6 +275,7 @@ fn mutation_fuzz_fixed_seed() {
                 assert_eq!(img.rgba.len(), img.width as usize * img.height as usize * 4);
             }
             let _ = decode_scaled(&m, &small, 4);
+            let _ = rsm_image::timeline(&m);
             if let Ok(mut a) = Animation::new(&m, &small) {
                 let mut n = 0;
                 while let Ok(Some(_)) = a.next_frame() {
@@ -306,6 +307,7 @@ fn pure_random_input() {
         v.extend((0..n).map(|_| rng.next() as u8));
         let _ = read_info(&v);
         let _ = decode(&v, &small);
+        let _ = rsm_image::timeline(&v);
     }
 }
 
@@ -866,4 +868,66 @@ fn jpeg_coefficients_at_their_limit_wrap_in_the_idct() {
 fn omitida(motivo: impl std::fmt::Display) {
     let prueba = std::thread::current().name().unwrap_or("?").to_string();
     let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+}
+
+/// La cronologia dice los mismos fotogramas y duraciones que sale de decodificar, y de un archivo a
+/// medias solo cuenta los que ya estan enteros.
+#[test]
+fn a_timeline_lists_the_whole_frames() {
+    for name in ["gif_disp0.gif", "gif_disp1.gif", "gif_disp2.gif", "apng.png", "webp_anim.webp"] {
+        let data = fs::read(dir().join(name)).unwrap();
+        let t = rsm_image::timeline(&data).unwrap();
+        let mut a = Animation::new(&data, &lim()).unwrap();
+        assert_eq!((t.width, t.height), (a.width(), a.height()), "{name}");
+        let mut delays = Vec::new();
+        while let Some(f) = a.next_frame().unwrap() {
+            delays.push(f.delay_ms);
+        }
+        assert!(t.animated && delays.len() > 1, "{name}");
+        assert_eq!(t.delays_ms, delays, "{name}");
+        assert_eq!(t.loops, a.loop_count(), "{name}");
+        // Cada principio del archivo da un principio de la lista, y nunca un fotograma a medias.
+        let mut seen = 0;
+        for n in 0..data.len() {
+            let Some(part) = rsm_image::timeline(&data[..n]) else { continue };
+            let k = part.delays_ms.len();
+            assert!(k >= seen && k <= delays.len() && part.delays_ms == delays[..k], "{name} {n}");
+            if k > seen {
+                let mut a = Animation::new(&data[..n], &lim()).unwrap();
+                let mut whole = Animation::new(&data, &lim()).unwrap();
+                for i in 0..k {
+                    assert_eq!(a.next_frame().unwrap().unwrap().rgba, whole.next_frame().unwrap().unwrap().rgba, "{name} {n} {i}");
+                }
+                seen = k;
+            }
+        }
+        assert!(seen >= delays.len() - 1, "{name}");
+    }
+    let still = rsm_image::timeline(&fs::read(dir().join("png_RGB.png")).unwrap()).unwrap();
+    assert_eq!((still.animated, still.delays_ms), (false, vec![0]));
+}
+
+/// Suspender tras cada fotograma y seguir despues da los mismos pixeles que de una vez, tambien si
+/// entre medias han llegado mas bytes.
+#[test]
+fn a_suspended_animation_goes_on_where_it_was() {
+    for name in ["gif_disp0.gif", "gif_disp1.gif", "gif_disp2.gif", "apng.png", "webp_anim.webp", "png_RGB.png"] {
+        let data = fs::read(dir().join(name)).unwrap();
+        let mut whole = Animation::new(&data, &lim()).unwrap();
+        let mut frames = Vec::new();
+        while let Some(f) = whole.next_frame().unwrap() {
+            frames.push(f.rgba.to_vec());
+        }
+        let mut from = Animation::new(&data, &lim()).unwrap().suspend();
+        for (i, want) in frames.iter().enumerate() {
+            // Lo justo para que el fotograma `i` este entero, si se sabe.
+            let short = (0..data.len()).find(|&n| rsm_image::timeline(&data[..n]).is_some_and(|t| t.delays_ms.len() > i)).unwrap_or(data.len());
+            let short = if frames.len() == 1 { data.len() } else { short };
+            let mut a = Animation::resume(&data[..short], &lim(), from).unwrap();
+            assert_eq!(a.position(), i, "{name}");
+            assert_eq!(a.next_frame().unwrap().unwrap().rgba, &want[..], "{name} {i}");
+            from = a.suspend();
+            assert!(frames.len() == 1 || from.position() == i + 1 && from.bytes() >= want.len(), "{name}");
+        }
+    }
 }

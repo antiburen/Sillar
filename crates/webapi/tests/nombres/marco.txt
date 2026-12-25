@@ -234,6 +234,9 @@
 0:Window.IdleDeadline w-c function
 0:Window.Image w-c function
 0:Window.ImageBitmapRenderingContext w-c function
+0:Window.ImageDecoder w-c function
+0:Window.ImageTrack w-c function
+0:Window.ImageTrackList w-c function
 0:Window.Infinity --- number
 0:Window.InputDeviceCapabilities w-c function
 0:Window.InputEvent w-c function

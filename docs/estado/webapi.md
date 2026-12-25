@@ -534,11 +534,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Faltan: arrastrar desde el Explorador, el selector sin JavaScript, `navigator.share` y `window.print`. Las API de
   abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
-## WebCodecs: datos
+## WebCodecs: datos e `ImageDecoder`
 
 `VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
-ventanas y workers dedicados. No hay todavía `ImageDecoder`, decodificadores ni codificadores, y por eso esos nombres
-no existen.
+ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList` e `ImageTrack` en contextos seguros. No hay todavía
+decodificadores de vídeo y audio ni codificadores, y por eso esos nombres no existen.
 
 - `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de
   otro fotograma o de una imagen (`img`, SVG, `canvas`, `OffscreenCanvas`, `ImageBitmap`, `video`), y sirve de fuente a
@@ -561,6 +561,25 @@ no existen.
   - `copyTo` a `display-p3` no convierte lo que viene de un lienzo (el lienzo tampoco convierte).
   - `texImage2D` de un fotograma cerrado lanza `InvalidStateError` en vez de dar `INVALID_OPERATION`.
   - `metadata()` da `{}`.
+
+`ImageDecoder` (PNG y APNG, JPEG, GIF, WebP, BMP y AVIF; `data` es un búfer o un `ReadableStream`):
+
+- Se descomprime con los decodificadores de las imágenes de la página y fuera de su hilo (en un worker, en el suyo), un
+  fotograma cada vez por decodificador; una animación sigue donde se quedó, y pedir uno anterior la repite desde el
+  principio. Los fotogramas son `VideoFrame` en `BGRA`, o `BGRX` si son opacos, con la misma perturbación al leerlos que
+  una imagen de la página y con la orientación de Exif ya aplicada.
+- **Topes:** 64 MiB de entrada (búfer o flujo; al pasarlos el decodificador se cierra), 32 millones de píxeles y 16384
+  de lado por fotograma, 1024 `decode()` pendientes, y la cuenta de memoria de arriba (entrada, lienzo de la animación
+  y fotogramas). `close()` suelta lo que retiene y cancela el flujo.
+- Diferencias con Chrome:
+  - Un JPEG, WebP o AVIF con color submuestreado sale en RGB, no en `I420`/`I422`/`I444` (Chrome con GPU); tampoco hay
+    AVIF de 10 o 12 bits como tal.
+  - Un AVIF animado, o con imagen fija y animación, da solo la imagen fija: una pista, y `preferAnimation` no hace nada.
+  - Un fotograma se da cuando está entero (`completeFramesOnly: false` no da imágenes a medias), y `frameCount` de un
+    APNG que llega por un flujo va un fotograma por detrás.
+  - `premultiplyAlpha` y `colorSpaceConversion` se comprueban y no hacen nada; con transparencia, los colores de lo del
+    todo transparente se pierden y los de lo translúcido se redondean.
+  - `desiredWidth` y `desiredHeight` solo reducen JPEG, a 1/2, 1/4 u 1/8 (Chrome admite más factores).
 
 ## Cámara y micrófono
 

@@ -1,6 +1,6 @@
 //! PNG y APNG: todos los tipos de color, 8/16 bits, interlazado Adam7, tRNS, gAMA.
 
-use crate::common::{Canvas, Dispose, Image, Limits, alloc_rgba, be32, premul};
+use crate::common::{Canvas, Dispose, Image, Limits, Saved, alloc_rgba, be32, premul};
 use crate::{Error, Format, Info, simd};
 use rsm_arch::simd::Ssse3;
 use rsm_codec::{Crc32, Decoder, Format as Z};
@@ -546,6 +546,17 @@ impl<'a> Anim<'a> {
     }
     pub fn canvas(&self) -> &[u8] {
         &self.canvas.px
+    }
+    pub fn suspend(self) -> Saved {
+        Saved { canvas: self.canvas, idx: self.idx, pos: 0, loops: self.loops, pending: self.pending, ended: self.ended }
+    }
+    /// Sigue donde se quedo `s`, si es de una animacion como esta.
+    pub fn resume(&mut self, s: Saved) -> bool {
+        if (s.canvas.w, s.canvas.h) != (self.canvas.w, self.canvas.h) || s.idx > self.frames.len() {
+            return false;
+        }
+        (self.canvas, self.idx, self.pending, self.ended) = (s.canvas, s.idx, s.pending, s.ended);
+        true
     }
     pub fn rewind(&mut self) {
         self.idx = 0;

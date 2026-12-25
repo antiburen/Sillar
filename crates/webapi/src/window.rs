@@ -1327,7 +1327,10 @@ impl Window {
     pub fn offloaded(&mut self, id: u32, done: rsm_webapi_host::canvas_api::CanvasDone) {
         self.run(move |cx, rt| {
             // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
-            let _ = rsm_webapi_canvas::canvas2d::offloaded(cx, rt, id, done);
+            let _ = match done {
+                rsm_webapi_host::canvas_api::CanvasDone::Ran(out) => rsm_webapi_codecs::offloaded(cx, rt, id, out),
+                done => rsm_webapi_canvas::canvas2d::offloaded(cx, rt, id, done),
+            };
         });
     }
     /// El analizador acaba de insertar `node`: si es un marco que muestra su documento en blanco, su
@@ -1940,6 +1943,7 @@ fn hide_unsupported(cx: &Cx, rt: &mut Runtime) -> crate::cx::Res<()> {
     }
     crate::canvas::hide_if_unsupported(cx, rt)?;
     crate::webgl::hide_disabled(cx, rt)?;
+    rsm_webapi_codecs::hide_if_insecure(cx, rt)?;
     crate::subtle::hide_if_insecure(cx, rt)
 }
 

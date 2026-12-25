@@ -1,5 +1,6 @@
 //! WebCodecs para scripts: los datos (`VideoFrame`, `AudioData`, `EncodedVideoChunk`,
-//! `EncodedAudioChunk` y `VideoColorSpace`). Todavia no hay decodificadores ni codificadores.
+//! `EncodedAudioChunk` y `VideoColorSpace`) y el decodificador de imagenes (`ImageDecoder`, en
+//! `image`). Todavia no hay decodificadores de video y audio ni codificadores.
 //!
 //! Todo lo que llega es hostil: los tamanos se comprueban con aritmetica comprobada antes de
 //! reservar, las opciones se leen enteras antes de tocar ningun bufer (un `valueOf` puede
@@ -17,11 +18,13 @@ mod audio;
 mod chunk;
 mod color;
 mod frame;
+mod image;
 mod layout;
 mod memory;
 mod source;
 mod transfer;
 
+pub use image::{hide_if_insecure, offloaded};
 pub use memory::{holding, released};
 pub use source::image_of;
 pub use transfer::{export, import, kind};
@@ -39,6 +42,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     chunk::register(cx, rt, reg);
     audio::register(cx, rt, reg);
     frame::register(cx, rt, reg);
+    image::register(cx, rt, reg);
     Ok(())
 }
 

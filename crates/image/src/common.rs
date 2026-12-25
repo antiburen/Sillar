@@ -154,6 +154,17 @@ pub(crate) fn orient(rgba: Vec<u8>, w: u32, h: u32, o: u8) -> (Vec<u8>, u32, u32
     (out, nw as u32, nh as u32)
 }
 
+/// Por donde va la composicion de una animacion, sin sus bytes (ver `anim::Resume`).
+pub(crate) struct Saved {
+    pub canvas: Canvas,
+    pub idx: usize,
+    /// Solo GIF, que no tiene lista de fotogramas: donde sigue leyendo y las vueltas vistas.
+    pub pos: usize,
+    pub loops: u32,
+    pub pending: Option<(Dispose, u32, u32, u32, u32)>,
+    pub ended: bool,
+}
+
 /// Lienzo de animacion: compone fotogramas premultiplicados con disposicion y mezcla.
 pub(crate) struct Canvas {
     pub w: u32,
@@ -172,6 +183,11 @@ pub(crate) enum Dispose {
 impl Canvas {
     pub fn new(w: u32, h: u32, limits: &Limits) -> Result<Canvas, Error> {
         Ok(Canvas { w, h, px: alloc_rgba(limits, w, h)?, saved: Vec::new() })
+    }
+
+    /// Bytes que retiene.
+    pub fn bytes(&self) -> usize {
+        self.px.capacity() + self.saved.capacity()
     }
 
     pub fn clear(&mut self) {

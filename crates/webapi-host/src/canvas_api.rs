@@ -4,6 +4,15 @@
 
 use std::sync::Arc;
 
+/// Un trabajo de otra area y lo que deja.
+pub struct Job(pub Box<dyn FnOnce() -> Box<dyn std::any::Any + Send> + Send>);
+
+impl std::fmt::Debug for Job {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Job")
+    }
+}
+
 /// Trabajo de lienzo que se puede hacer fuera del hilo de la pagina (`Host::offload`).
 #[derive(Debug)]
 pub enum CanvasWork {
@@ -11,6 +20,8 @@ pub enum CanvasWork {
     Decode(Arc<[u8]>),
     /// `toBlob` y `convertToBlob`: codificar los pixeles ya leidos (RGBA sin premultiplicar).
     Encode { rgba: Vec<u8>, width: u32, height: u32, mime: String, quality: Option<f64> },
+    /// Otro trabajo (un fotograma de `ImageDecoder`); `bytes` es lo que retiene.
+    Run { bytes: usize, job: Job },
 }
 
 impl CanvasWork {
@@ -19,6 +30,7 @@ impl CanvasWork {
         match self {
             CanvasWork::Decode(bytes) => bytes.len(),
             CanvasWork::Encode { rgba, .. } => rgba.len(),
+            CanvasWork::Run { bytes, .. } => *bytes,
         }
     }
 }
@@ -29,6 +41,8 @@ pub enum CanvasDone {
     Decoded(Option<Bitmap>),
     /// (tipo, bytes) del archivo.
     Encoded(Option<(String, Vec<u8>)>),
+    /// Lo de un [`CanvasWork::Run`].
+    Ran(Box<dyn std::any::Any + Send>),
 }
 
 /// Mapa de bits BGRA8 premultiplicado, compartido sin copiar.

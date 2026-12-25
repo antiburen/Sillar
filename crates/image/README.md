@@ -8,7 +8,9 @@ PNG encoder. Everything to premultiplied RGBA8. AVIF: the HEIF container (`avif.
 `rsm-arch` (SIMD), `rsm-codec`, `rsm-av1`, `rsm-vp8`.
 
 ## Public interface
-`detect`, `read_info`, `decode`, `decode_scaled` (1/2, 1/4, 1/8), `Animation`, `Image`, `Limits`, `encode_png`.
+`detect`, `read_info`, `decode`, `decode_scaled` (1/2, 1/4, 1/8), `Animation` (with `suspend`/`resume`, to go on later
+without keeping the bytes borrowed), `timeline` (the whole frames of a file that may still be arriving, without
+decompressing), `Image`, `Limits`, `encode_png`.
 
 ## Security invariants
 - Declared dimensions are checked against `Limits` before allocating anything.
@@ -24,4 +26,4 @@ PNG in `RSM_AVIF_IMAGENES`). Not part of the smoke tests: it is covered by `rsm-
 Performance: `examples/imgtool.rs`.
 
 ## Key files
-`src/png.rs`, `src/jpeg.rs` (the 8x8 IDCT with AVX2 in `src/jpeg_simd.rs`), `src/gif.rs`, `src/webp.rs`, `src/webp_yuv.rs`, `src/vp8l.rs`, `src/anim.rs`.
+`src/png.rs`, `src/jpeg.rs` (the 8x8 IDCT with AVX2 in `src/jpeg_simd.rs`), `src/gif.rs`, `src/webp.rs`, `src/webp_yuv.rs`, `src/vp8l.rs`, `src/anim.rs`, `src/timeline.rs`.

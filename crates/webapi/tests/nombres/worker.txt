@@ -52,6 +52,9 @@
 0:DedicatedWorkerGlobalScope.Function w-c function
 0:DedicatedWorkerGlobalScope.Headers w-c function
 0:DedicatedWorkerGlobalScope.IDBVersionChangeEvent w-c function
+0:DedicatedWorkerGlobalScope.ImageDecoder w-c function
+0:DedicatedWorkerGlobalScope.ImageTrack w-c function
+0:DedicatedWorkerGlobalScope.ImageTrackList w-c function
 0:DedicatedWorkerGlobalScope.Infinity --- number
 0:DedicatedWorkerGlobalScope.Int16Array w-c function
 0:DedicatedWorkerGlobalScope.Int32Array w-c function

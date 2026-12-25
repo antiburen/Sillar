@@ -38,16 +38,18 @@ mod jpeg_simd;
 mod png;
 mod png_enc;
 mod simd;
+mod timeline;
 mod vp8l;
 mod vp8l_tables;
 mod webp;
 mod webp_yuv;
 mod yuv;
 
-pub use anim::{Animation, Frame};
+pub use anim::{Animation, Frame, Resume};
 pub use common::{Image, Limits};
 pub use jpeg_enc::{DEFAULT_JPEG_QUALITY, encode_jpeg};
 pub use png_enc::{PixelFormat, encode_png};
+pub use timeline::{Timeline, timeline};
 
 /// Formatos reconocidos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 //! Contenedor WebP (RIFF): VP8, VP8L, VP8X, ALPH y animacion (ANIM/ANMF).
 
-use crate::common::{Canvas, Dispose, Image, Limits, alloc_rgba, le16, le32, premul};
+use crate::common::{Canvas, Dispose, Image, Limits, Saved, alloc_rgba, le16, le32, premul};
 use crate::{Error, Format, Info, vp8l, webp_yuv};
 
 const MAX_FRAMES: usize = 100_000;
@@ -292,6 +292,17 @@ impl<'a> Anim<'a> {
     }
     pub fn canvas(&self) -> &[u8] {
         &self.canvas.px
+    }
+    pub fn suspend(self) -> Saved {
+        Saved { canvas: self.canvas, idx: self.idx, pos: 0, loops: self.loops, pending: self.pending, ended: self.ended }
+    }
+    /// Sigue donde se quedo `s`, si es de una animacion como esta.
+    pub fn resume(&mut self, s: Saved) -> bool {
+        if (s.canvas.w, s.canvas.h) != (self.canvas.w, self.canvas.h) || s.idx > self.frames.len() {
+            return false;
+        }
+        (self.canvas, self.idx, self.pending, self.ended) = (s.canvas, s.idx, s.pending, s.ended);
+        true
     }
     pub fn rewind(&mut self) {
         self.idx = 0;

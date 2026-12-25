@@ -1065,7 +1065,7 @@ fn export_later(cx: &Cx, rt: &mut Runtime, s: &Surface, mime: &str, quality: Opt
     let Some((work, wait)) = hand_off(cx, rt, work, wait)? else { return Ok(()) };
     let encoded = match &work {
         CanvasWork::Encode { rgba, width, height, .. } => s.backend.as_ref().and_then(|b| b.encode(rgba, *width, *height, mime, quality)),
-        CanvasWork::Decode(_) => None,
+        _ => None,
     };
     settle(cx, rt, wait, CanvasDone::Encoded(encoded))
 }

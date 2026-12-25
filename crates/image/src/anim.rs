@@ -1,6 +1,6 @@
 //! Animacion bajo demanda: un unico lienzo reutilizado; ningun fotograma se guarda.
 
-use crate::common::{Image, Limits};
+use crate::common::{Image, Limits, Saved};
 use crate::{Error, Format, detect, gif, png, webp};
 
 /// Fotograma compuesto: lienzo completo RGBA8 premultiplicado.
@@ -23,6 +23,25 @@ enum Inner<'a> {
 /// Decodificador de fotogramas. Para imagenes fijas produce un unico fotograma.
 pub struct Animation<'a> {
     inner: Inner<'a>,
+    done: usize,
+}
+
+/// Por donde va una [`Animation`], sin sus bytes: con los mismos (o con los mismos y mas detras)
+/// sigue donde estaba, sin repetir lo anterior. Se puede guardar y llevar a otro hilo.
+pub struct Resume {
+    done: usize,
+    saved: Option<Saved>,
+}
+
+impl Resume {
+    /// Fotogramas entregados desde el principio.
+    pub fn position(&self) -> usize {
+        self.done
+    }
+    /// Bytes que retiene.
+    pub fn bytes(&self) -> usize {
+        self.saved.as_ref().map_or(0, |s| s.canvas.bytes())
+    }
 }
 
 impl<'a> Animation<'a> {
@@ -33,7 +52,39 @@ impl<'a> Animation<'a> {
             Format::WebP => Inner::WebP(webp::Anim::new(data, limits)?),
             _ => Inner::Still { img: crate::decode(data, limits)?, shown: false },
         };
-        Ok(Animation { inner })
+        Ok(Animation { inner, done: 0 })
+    }
+
+    /// Sigue sobre `data` lo que dejo [`Animation::suspend`]; si no casa, desde el principio.
+    pub fn resume(data: &'a [u8], limits: &Limits, from: Resume) -> Result<Animation<'a>, Error> {
+        let mut a = Animation::new(data, limits)?;
+        let Some(saved) = from.saved else { return Ok(a) };
+        let resumed = match &mut a.inner {
+            Inner::Png(x) => x.resume(saved),
+            Inner::Gif(x) => x.resume(saved),
+            Inner::WebP(x) => x.resume(saved),
+            Inner::Still { .. } => false,
+        };
+        if resumed {
+            a.done = from.done;
+        }
+        Ok(a)
+    }
+
+    /// Suelta los bytes y guarda por donde va.
+    pub fn suspend(self) -> Resume {
+        let saved = match self.inner {
+            Inner::Png(x) => Some(x.suspend()),
+            Inner::Gif(x) => Some(x.suspend()),
+            Inner::WebP(x) => Some(x.suspend()),
+            Inner::Still { .. } => None,
+        };
+        Resume { done: if saved.is_some() { self.done } else { 0 }, saved }
+    }
+
+    /// Fotogramas entregados desde el principio.
+    pub fn position(&self) -> usize {
+        self.done
     }
 
     pub fn width(&self) -> u32 {
@@ -83,6 +134,7 @@ impl<'a> Animation<'a> {
             }
         };
         let Some(delay_ms) = delay else { return Ok(None) };
+        self.done += 1;
         let rgba: &[u8] = match &self.inner {
             Inner::Png(a) => a.canvas(),
             Inner::Gif(a) => a.canvas(),
@@ -94,6 +146,7 @@ impl<'a> Animation<'a> {
 
     /// Vuelve al primer fotograma.
     pub fn rewind(&mut self) {
+        self.done = 0;
         match &mut self.inner {
             Inner::Png(a) => a.rewind(),
             Inner::Gif(a) => a.rewind(),

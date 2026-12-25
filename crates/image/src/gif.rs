@@ -1,6 +1,6 @@
 //! GIF87a/89a: LZW, entrelazado, transparencia, animacion con disposal.
 
-use crate::common::{Canvas, Dispose, Image, Limits, le16};
+use crate::common::{Canvas, Dispose, Image, Limits, Saved, le16};
 use crate::{Error, Format, Info};
 
 const MAX_FRAMES: usize = 100_000;
@@ -98,6 +98,17 @@ impl<'a> Anim<'a> {
     }
     pub fn canvas(&self) -> &[u8] {
         &self.canvas.px
+    }
+    pub fn suspend(self) -> Saved {
+        Saved { canvas: self.canvas, idx: self.idx, pos: self.pos, loops: self.loops, pending: self.pending, ended: self.ended }
+    }
+    /// Sigue donde se quedo `s`, si es de una animacion como esta.
+    pub fn resume(&mut self, s: Saved) -> bool {
+        if (s.canvas.w, s.canvas.h) != (self.w, self.h) || s.pos > self.d.len() {
+            return false;
+        }
+        (self.canvas, self.idx, self.pos, self.loops, self.pending, self.ended) = (s.canvas, s.idx, s.pos, s.loops, s.pending, s.ended);
+        true
     }
     pub fn rewind(&mut self) {
         self.pos = self.hdr.body;
