@@ -104,23 +104,41 @@ pub fn offsets_at_local(local_ms: i64) -> io::Result<TimeOffsets> {
     offsets_with(&Zone::Dynamic(Box::new(current_zone()?)), local_ms, true)
 }
 
-/// El nombre IANA de la zona horaria actual de Windows (`Europe/Madrid`), segun su clave y la
-/// region del usuario. `None` si el sistema no sabe traducirla. Con el horario de verano
-/// desactivado a mano, la zona fija equivalente (`Etc/GMT-1`), como Chrome.
-pub fn zone_name() -> Option<String> {
-    let tz = current_zone().ok()?;
-    if tz.DynamicDaylightTimeDisabled != 0 {
-        let minutes = -(tz.Bias + tz.StandardBias);
-        // En `Etc` el signo va al reves: UTC+1 es `Etc/GMT-1`.
-        return (minutes % 60 == 0 && minutes != 0).then(|| format!("Etc/GMT{:+}", -minutes / 60));
-    }
-    zone_for_windows(&from_wide(&tz.TimeZoneKeyName), &user_region())
-}
+/// La base de zonas horarias de Windows (la de su ICU, desde Windows 10 1903). Mientras vive,
+/// `icu.dll` esta cargada; al soltarla se descarga.
+pub struct ZoneDatabase(icu::Icu);
 
-/// El nombre IANA de la zona de Windows `windows` (su nombre de clave, `Romance Standard Time`)
-/// para un usuario de `region` (`ES`, o vacia si no se sabe).
-pub fn zone_for_windows(windows: &str, region: &str) -> Option<String> {
-    icu::zone_for_windows(windows, region)
+impl ZoneDatabase {
+    /// `None` si el sistema no trae ICU.
+    pub fn open() -> Option<ZoneDatabase> {
+        icu::Icu::load().map(ZoneDatabase)
+    }
+
+    /// El nombre IANA de la zona horaria actual de Windows (`Europe/Madrid`), segun su clave y
+    /// la region del usuario. `None` si el sistema no sabe traducirla. Con el horario de verano
+    /// desactivado a mano, la zona fija equivalente (`Etc/GMT-1`), como Chrome.
+    pub fn local_name(&self) -> Option<String> {
+        let tz = current_zone().ok()?;
+        if tz.DynamicDaylightTimeDisabled != 0 {
+            let minutes = -(tz.Bias + tz.StandardBias);
+            // En `Etc` el signo va al reves: UTC+1 es `Etc/GMT-1`.
+            return (minutes % 60 == 0 && minutes != 0).then(|| format!("Etc/GMT{:+}", -minutes / 60));
+        }
+        self.zone_for_windows(&from_wide(&tz.TimeZoneKeyName), &user_region())
+    }
+
+    /// El nombre IANA de la zona de Windows `windows` (su nombre de clave,
+    /// `Romance Standard Time`) para un usuario de `region` (`ES`, o vacia si no se sabe).
+    pub fn zone_for_windows(&self, windows: &str, region: &str) -> Option<String> {
+        icu::zone_for_windows(&self.0, windows, region)
+    }
+
+    /// Los cambios de desplazamiento de la zona IANA `zone`, con su historia, entre `from_ms` y
+    /// `to_ms` (UTC, ms desde 1970): (desde cuando, segundos al este de UTC), a lo sumo `max` y
+    /// el primero en `from_ms`. `None` si ICU no admite el nombre.
+    pub fn changes(&self, zone: &str, from_ms: i64, to_ms: i64, max: usize) -> Option<Vec<(i64, i32)>> {
+        icu::zone_changes(&self.0, zone, from_ms, to_ms, max)
+    }
 }
 
 /// La region que el usuario tiene puesta en Windows, con dos letras; vacia si no consta.

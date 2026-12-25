@@ -137,6 +137,43 @@ fn named_zone_is_announced() {
     assert_eq!(ev(&mut rt, zone), "Etc/Unknown");
 }
 
+/// Con la tabla en segundos y su marca de final: las horas solares de antes de 1900 no son
+/// minutos enteros, y despues de lo calculado cada ano sigue las reglas de uno igual.
+#[test]
+fn zone_history_and_its_rules_past_the_end() {
+    let mut rt = Runtime::new(Limits::default());
+    rt.set_default_locale("es-ES");
+    // Solar hasta 1901; regla europea de 2070 a 2100, calculada hasta 2101.
+    let changes = ev(
+        &mut rt,
+        "const last = (y, m) => { const d = new Date(Date.UTC(y, m + 1, 0, 1)); return d.getTime() - d.getUTCDay() * 864e5 }; \
+         const out = []; for (let y = 2070; y <= 2100; y++) out.push(last(y, 2), 7200, last(y, 9), 3600); out.join()",
+    );
+    let mut table = vec![(-5_364_662_400_000, -884), (-2_177_452_800_000, 3_600)];
+    let numbers: Vec<i64> = changes.split(',').map(|n| n.parse().unwrap()).collect();
+    table.extend(numbers.chunks(2).map(|c| (c[0], c[1] as i32)));
+    table.push((4_133_980_800_000, 3_600));
+    rt.set_timezone_seconds(&table);
+    for (src, want) in [
+        ("new Date(1890, 0, 1).getTimezoneOffset()", "14.733333333333333"),
+        ("new Date(1890, 0, 1).getTime()", "-2524520716000"),
+        ("new Date(1890, 0, 1).toTimeString().slice(0, 17)", "00:00:00 GMT-0014"),
+        ("new Intl.DateTimeFormat('en', { timeZoneName: 'longOffset' }).format(Date.UTC(1890, 0, 15)).split(', ')[1]", "GMT-00:14:44"),
+        // Los anos 2101 (empieza en sabado), 2200 y 2400 no estan en la tabla. 2112 es bisiesto y
+        // empieza en viernes: entre 2073 y 2100 no hay ninguno asi, porque 2100 no lo es.
+        ("[2101, 2200, 2400].map(y => [0, 6].map(m => new Date(Date.UTC(y, m, 15)).getTimezoneOffset())).join()", "-60,-120,-60,-120,-60,-120"),
+        ("new Date(Date.UTC(2112, 8, 1, 22)).getTimezoneOffset()", "-120"),
+        // El cambio de 2101: 27 de marzo a la 01:00 UTC.
+        ("[0, 1].map(s => new Date(Date.UTC(2101, 2, 27, 1) - 1000 + s * 1000).getTimezoneOffset()).join()", "-60,-120"),
+    ] {
+        assert_eq!(ev(&mut rt, src), want, "{src}");
+    }
+    // Sin la marca, despues del ultimo cambio rige su desplazamiento.
+    table.pop();
+    rt.set_timezone_seconds(&table);
+    assert_eq!(ev(&mut rt, "new Date(Date.UTC(2200, 6, 15)).getTimezoneOffset()"), "-60");
+}
+
 /// Lo que no se incluye se declara: idiomas sin datos, zonas desconocidas, otros calendarios.
 #[test]
 fn unsupported_data_is_declared() {

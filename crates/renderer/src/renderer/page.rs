@@ -1514,7 +1514,7 @@ impl PageEngine for Engine {
                             redirects: c.redirects,
                         },
                         cross_origin_isolated: c.cross_origin_isolated,
-                        time_zone: self.environment.time_zone.iter().map(|c| e::TimeChange { from_ms: c.0, offset_min: c.1 }).collect(),
+                        time_zone: self.environment.time_zone.iter().map(|c| e::TimeChange { from_ms: c.0, offset_s: c.1 }).collect(),
                         zone: self.environment.zone.clone(),
                     })
                 }

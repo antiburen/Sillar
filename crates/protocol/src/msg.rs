@@ -114,7 +114,8 @@ wire_enum! {
         Ping = 27 { seq: u32 },
         Shutdown = 28 {},
         /// Preferencias del usuario que ven las paginas. `time_zone`: cambios de desplazamiento
-        /// de su zona horaria, (instante UTC en ms desde 1970, minutos al este de UTC).
+        /// de su zona horaria, (instante UTC en ms desde 1970, segundos al este de UTC). Si la
+        /// ultima entrada repite la anterior, marca hasta donde se calculo.
         /// `zone`: su nombre IANA (vacio si no se sabe).
         /// `pdf_viewer`: el usuario abre los PDF en el navegador (`navigator.pdfViewerEnabled`).
         Environment = 29 { reduced_motion: bool, time_zone: Vec<(i64, i32)>, zone: String, languages: Vec<String>, pdf_viewer: bool },
@@ -917,7 +918,7 @@ impl ToRenderer {
             HistoryList { history, .. } => check(history.is_valid(), "historial"),
             TraversalLeaving { key, .. } => max_len(key, limits::MAX_HISTORY_KEY, "clave de historial"),
             Environment { time_zone, zone, languages, .. } => {
-                check(time_zone.len() <= limits::MAX_TIME_CHANGES && time_zone.iter().all(|c| c.1.abs() <= 24 * 60), "zona horaria")?;
+                check(time_zone.len() <= limits::MAX_TIME_CHANGES && time_zone.iter().all(|c| c.1.unsigned_abs() <= 24 * 3600), "zona horaria")?;
                 check(zone.len() <= limits::MAX_ZONE_NAME && zone.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-/".contains(&b)), "nombre de zona")?;
                 check(languages.len() <= 32 && languages.iter().all(|l| l.len() <= 64), "idiomas")
             }

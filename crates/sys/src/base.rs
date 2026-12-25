@@ -27,4 +27,14 @@ impl SystemLibrary {
         }
         w32::proc_address(self.0, name)
     }
+
+    /// Suelta la biblioteca: sin mas usuarios en el proceso, se descarga.
+    ///
+    /// # Safety
+    /// No se vuelve a usar ninguna direccion que haya dado [`Self::symbol`], ni queda nada vivo
+    /// que la biblioteca haya entregado.
+    pub(crate) unsafe fn unload(&self) {
+        // SAFETY: lo que promete quien llama a esta.
+        unsafe { w32::free_library(self.0) };
+    }
 }

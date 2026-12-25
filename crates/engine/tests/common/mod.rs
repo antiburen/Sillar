@@ -583,9 +583,9 @@ impl Test {
             pdf_viewer: true,
             audio_thread: None,
             time_zone: vec![
-                TimeChange { from_ms: 0, offset_min: 60 },
-                TimeChange { from_ms: 1_711_846_800_000, offset_min: 120 },
-                TimeChange { from_ms: 1_729_990_800_000, offset_min: 60 },
+                TimeChange { from_ms: 0, offset_s: 3_600 },
+                TimeChange { from_ms: 1_711_846_800_000, offset_s: 7_200 },
+                TimeChange { from_ms: 1_729_990_800_000, offset_s: 3_600 },
             ],
             zone: String::new(),
         });

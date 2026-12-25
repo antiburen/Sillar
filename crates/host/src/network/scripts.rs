@@ -3,9 +3,10 @@
 //! la zona horaria del usuario y los enlaces que cada sitio puede ver como visitados.
 //!
 //! - **Zona horaria**: el renderer no puede preguntar a Windows, asi que recibe la tabla de
-//!   cambios de hora de [`ZONE_YEARS`] alrededor del ano en curso, calculada aqui con
-//!   `rsm_sys::time::offsets_at`. Las fechas fuera de ese rango usan el desplazamiento del
-//!   extremo mas cercano.
+//!   cambios de hora calculada aqui ([`user_zone`]): con el ICU del sistema, toda la historia de
+//!   la zona entre [`ZONE_FROM_MS`] y [`ZONE_TO_MS`]; sin el, las reglas de Windows en
+//!   [`ZONE_YEARS`] alrededor del ano en curso. La ultima entrada repite la anterior y marca
+//!   el final de lo calculado: despues, `Date` repite las ultimas reglas.
 //! - **Enlaces visitados**: el renderer nunca ve el historial. Cada sitio solo recibe los
 //!   enlaces que el mismo llevo al usuario a seguir desde sus paginas (particion por sitio de
 //!   nivel superior y origen), algo que ya sabe porque vio el clic. No hay nada que medir por
@@ -18,9 +19,13 @@ use rsm_net::cookies::{CookieContext, SameSiteContext};
 use rsm_protocol::{DocumentId, PageId, StorageOp, StorageResult, ToRenderer, limits};
 use rsm_url::Url;
 use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, OnceLock};
 
-/// Anos antes y despues del actual que cubre la tabla de la zona horaria.
+/// Anos antes y despues del actual que cubre la tabla de la zona horaria sin ICU.
 pub const ZONE_YEARS: i64 = 40;
+/// Principio y fin (1800 y 2101, ms UTC) de la tabla que se calcula con ICU.
+pub const ZONE_FROM_MS: i64 = -5_364_662_400_000;
+pub const ZONE_TO_MS: i64 = 4_133_980_800_000;
 /// Enlaces visitados que se recuerdan por particion, y particiones.
 const MAX_VISITED: usize = 2000;
 const MAX_PARTITIONS: usize = 2000;
@@ -49,9 +54,8 @@ pub struct ScriptPolicy {
     pub reduced_motion: bool,
     /// «Abrir los PDF en RSmium»: si no, se descargan y las paginas no ven el visor.
     pub pdf_viewer: bool,
-    time_zone: Vec<(i64, i32)>,
-    /// Su nombre IANA; vacio si Windows no sabe traducir su zona.
-    zone: String,
+    /// La zona del usuario. Calcularla tarda unos 15 ms y lo hace un hilo al arrancar.
+    zone: Arc<OnceLock<UserZone>>,
     /// Lo que el usuario cambio en incognito, encima de `sites`. Solo en memoria.
     incognito_sites: HashMap<String, bool>,
     visited: HashMap<(String, String), VecDeque<String>>,
@@ -59,8 +63,12 @@ pub struct ScriptPolicy {
 
 impl Default for ScriptPolicy {
     fn default() -> Self {
-        let now = unix_ms();
-        let span = ZONE_YEARS * 366 * DAY_MS;
+        let zone = Arc::new(OnceLock::new());
+        let cell = zone.clone();
+        // Si no se pudiera crear el hilo, la calcula quien la pida.
+        let _ = std::thread::Builder::new().name("zona horaria".into()).spawn(move || {
+            cell.get_or_init(|| user_zone(unix_ms()));
+        });
         ScriptPolicy {
             enabled: true,
             sites: HashMap::new(),
@@ -73,8 +81,7 @@ impl Default for ScriptPolicy {
             drag: false,
             capture_streams: false,
             service_workers: false,
-            time_zone: zone_table(now - span, now + span, &|t| rsm_sys::time::offsets_at(t).map(|o| o.total_minutes).unwrap_or(0)),
-            zone: rsm_sys::time::zone_name().unwrap_or_default(),
+            zone,
             incognito_sites: HashMap::new(),
             visited: HashMap::new(),
         }
@@ -83,6 +90,38 @@ impl Default for ScriptPolicy {
 
 fn unix_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+struct UserZone {
+    /// Nombre IANA; vacio si Windows no sabe traducir su zona.
+    name: String,
+    /// Sus cambios de hora, en segundos al este de UTC, y la marca del final.
+    changes: Vec<(i64, i32)>,
+}
+
+fn user_zone(now: i64) -> UserZone {
+    let database = rsm_sys::time::ZoneDatabase::open();
+    let name = database.as_ref().and_then(|d| d.local_name()).unwrap_or_default();
+    // Un hueco para la marca del final.
+    let history = database.and_then(|d| d.changes(&name, ZONE_FROM_MS, ZONE_TO_MS, limits::MAX_TIME_CHANGES - 1));
+    let (mut table, end) = match history {
+        Some(table) => (table, ZONE_TO_MS),
+        None => {
+            let span = ZONE_YEARS * 366 * DAY_MS;
+            let seconds = |t| rsm_sys::time::offsets_at(t).map_or(0, |o| o.total_minutes * 60);
+            let mut table = zone_table(now - span, now + span, &seconds);
+            table.truncate(limits::MAX_TIME_CHANGES - 1);
+            // Antes de la tabla rige el horario estandar, sea cual sea el mes en que empieza.
+            if let (Some(first), Ok(o)) = (table.first_mut(), rsm_sys::time::offsets_at(now - span)) {
+                first.1 = o.standard_minutes() * 60;
+            }
+            (table, now + span)
+        }
+    };
+    if let Some(&(_, last)) = table.last() {
+        table.push((end, last));
+    }
+    UserZone { name, changes: table }
 }
 
 /// Cambios de desplazamiento entre `from` y `to` (ms UTC), con precision de un minuto.
@@ -206,10 +245,12 @@ impl ScriptPolicy {
     }
 
     pub fn environment(&self) -> ToRenderer {
+        // Espera al hilo del arranque si aun no hubiera acabado.
+        let user = self.zone.get_or_init(|| user_zone(unix_ms()));
         ToRenderer::Environment {
             reduced_motion: self.reduced_motion,
-            time_zone: self.time_zone.clone(),
-            zone: self.zone.clone(),
+            time_zone: user.changes.clone(),
+            zone: user.name.clone(),
             languages: self.languages.iter().take(32).cloned().collect(),
             pdf_viewer: self.pdf_viewer,
         }
@@ -375,8 +416,14 @@ mod tests {
     #[test]
     fn the_real_zone_table_is_small_and_valid() {
         let p = ScriptPolicy::default();
-        assert!(!p.time_zone.is_empty() && p.time_zone.len() <= 4 * ZONE_YEARS as usize + 2);
-        assert!(p.environment().validate().is_ok());
+        let env = p.environment();
+        assert!(env.validate().is_ok());
+        let ToRenderer::Environment { time_zone, .. } = env else { panic!("otro mensaje") };
+        assert!(!time_zone.is_empty() && time_zone.len() <= limits::MAX_TIME_CHANGES);
+        // Acaba en la marca del final, y el ano 2080 aun tiene horario propio.
+        let [.., before, last] = time_zone[..] else { panic!("tabla sin marca") };
+        assert_eq!(before.1, last.1);
+        assert!(last.0 > 3_471_292_800_000, "{}", last.0);
     }
 
     #[test]

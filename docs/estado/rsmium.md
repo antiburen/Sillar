@@ -48,7 +48,9 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   restablecen sus permisos.
 - Portapapeles: que una página lo lea pregunta y la decisión se recuerda para su origen; las preguntas de lectura de
   un marco salen con el origen de la pestaña. En modo de prueba las páginas usan un portapapeles en memoria.
-- Zona horaria: tabla de cambios de hora de 40 años antes y después del actual; fuera de ahí, el desplazamiento del extremo.
+- Zona horaria: nombre IANA e historia de 1800 a 2101 del ICU de Windows (su base de zonas es la que traiga Windows);
+  después, las reglas de un año con el mismo calendario. Sin ICU (antes de Windows 10 1903), las reglas de Windows en los
+  40 años antes y después del actual, sin nombre; antes, el horario estándar.
 - Enlaces visitados: cada sitio solo ve los que él mismo llevó a seguir (por sitio de nivel superior y origen, en memoria).
 - Aleatoriedad y resúmenes: CNG dentro del renderer, comprobado en el sandbox real.
 - Un script colgado se corta a los 20 s, y la consola dice dónde estaba. El aviso «la página no responde» (esperar o

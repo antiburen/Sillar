@@ -248,7 +248,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::Thaw { page: 3, session: Some(vec![("k".into(), "v".into())]) },
         ToRenderer::Environment {
             reduced_motion: true,
-            time_zone: vec![(0, 60), (1_711_846_800_000, 120)],
+            time_zone: vec![(-5_364_662_400_000, -884), (1_711_846_800_000, 7_200)],
             zone: "America/Argentina/Buenos_Aires".into(),
             languages: vec!["es-ES".into(), "es".into()],
             pdf_viewer: true,

@@ -43,7 +43,7 @@ pub struct EngineInit {
 #[derive(Debug, Clone, Default)]
 pub struct Environment {
     pub reduced_motion: bool,
-    /// Cambios de desplazamiento de la zona horaria: (ms UTC desde 1970, minutos al este).
+    /// Cambios de desplazamiento de la zona horaria: (ms UTC desde 1970, segundos al este).
     pub time_zone: Vec<(i64, i32)>,
     /// Nombre IANA de la zona del usuario; vacio si no se sabe.
     pub zone: String,

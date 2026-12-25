@@ -2759,7 +2759,17 @@ impl Runtime {
     /// siguiente. Antes del primero vale el primero. Con la tabla vacia vuelve a regir
     /// [`Runtime::set_timezone_offset`]. Se admiten como mucho 4096 cambios.
     pub fn set_timezone(&mut self, changes: &[(i64, i32)]) {
-        let mut t: Vec<(i64, i32)> = changes.iter().take(4096).map(|c| (c.0, c.1.clamp(-24 * 60, 24 * 60))).collect();
+        let seconds: Vec<(i64, i32)> = changes.iter().take(4096).map(|c| (c.0, c.1.saturating_mul(60))).collect();
+        self.set_timezone_seconds(&seconds);
+    }
+    /// Como [`Runtime::set_timezone`] con los desplazamientos en segundos (las horas solares de
+    /// antes de 1900 no son minutos enteros). Si la ultima entrada repite el desplazamiento de
+    /// la anterior, la tabla esta calculada hasta su instante: despues, cada ano sigue las
+    /// reglas del ultimo ano calculado que empieza en el mismo dia de la semana y es igual de
+    /// largo.
+    pub fn set_timezone_seconds(&mut self, changes: &[(i64, i32)]) {
+        let day = 24 * 3600;
+        let mut t: Vec<(i64, i32)> = changes.iter().take(4096).map(|c| (c.0, c.1.clamp(-day, day))).collect();
         t.sort_by_key(|c| c.0);
         self.tz_table = t;
         self.tz_labels.clear();

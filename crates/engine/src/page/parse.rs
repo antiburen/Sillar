@@ -96,9 +96,9 @@ impl Doc {
         env.scripting = dom.scripted();
         let language = script.as_ref().and_then(|o| o.languages.first().cloned());
         let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-        let offset = script.as_ref().and_then(|o| o.time_zone.iter().rev().find(|c| c.from_ms <= utc).map(|c| c.offset_min));
+        let offset = script.as_ref().and_then(|o| o.time_zone.iter().rev().find(|c| c.from_ms <= utc).map(|c| c.offset_s));
         let mut view = View::new(env, about_base.as_ref().unwrap_or(&url));
-        view.utc_offset_ms = f64::from(offset.unwrap_or(0)) * 60_000.0;
+        view.utc_offset_ms = f64::from(offset.unwrap_or(0)) * 1000.0;
         // Las fechas y horas se escriben como el primer idioma del usuario.
         if let Some(language) = language {
             view.shared.forms.borrow_mut().set_language(&language);

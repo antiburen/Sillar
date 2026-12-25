@@ -106,14 +106,16 @@ fn zone_groups() -> impl Iterator<Item = (i32, i32, u8, &'static str)> {
 impl Runtime {
     /// Firma de la zona local: (estandar, verano, regla) y su nombre.
     fn local_zone(&self) -> (i32, i32, u8, String) {
+        let minutes = |t: f64| self.tz_secs_at(t) / 60;
         let (std, dst, rule) = if self.tz_table.is_empty() {
             (self.tz_offset_min, self.tz_offset_min, b'-')
         } else {
-            let mid = self.tz_table[self.tz_table.len() / 2].0 as f64;
+            // Una tabla con su historia dice hasta donde llega: las reglas que cuentan son las de hoy.
+            let mid = if self.tz_table_end().is_some() { self.now_ms() } else { self.tz_table[self.tz_table.len() / 2].0 as f64 };
             let year = fields(mid)[0];
             let (from, to) = (days_from_civil(year, 1.0, 1.0) * MS_DAY, days_from_civil(year + 1.0, 1.0, 1.0) * MS_DAY);
             let changes: Vec<f64> = self.tz_table.iter().map(|c| c.0 as f64).filter(|t| *t > from && *t < to).collect();
-            let (a, b) = (self.tz_min_at(from + 15.0 * MS_DAY), self.tz_min_at(from + 196.0 * MS_DAY));
+            let (a, b) = (minutes(from + 15.0 * MS_DAY), minutes(from + 196.0 * MS_DAY));
             if changes.is_empty() && a == b {
                 (a, a, b'-')
             } else {
@@ -136,14 +138,15 @@ impl Runtime {
         };
         (std, dst, rule, name)
     }
+    /// Segundos al este de UTC de `zone` en `t`.
     fn zone_offset(&self, zone: Zone, t: f64) -> i32 {
         match zone {
             Zone::Utc => 0,
-            Zone::Offset(m) => m,
-            Zone::Local => self.tz_min_at(t),
+            Zone::Offset(m) => m * 60,
+            Zone::Local => self.tz_secs_at(t),
             Zone::Rule(std, dst, rule) => {
                 let (s, e) = rule_span(rule, std, dst, fields(t)[0]);
-                if t >= s && t < e { dst } else { std }
+                if t >= s && t < e { dst * 60 } else { std * 60 }
             }
         }
     }
@@ -152,9 +155,9 @@ impl Runtime {
         match zone {
             Zone::Local => {
                 let from = days_from_civil(fields(t)[0], 1.0, 1.0) * MS_DAY;
-                self.tz_min_at(from + 15.0 * MS_DAY).min(self.tz_min_at(from + 196.0 * MS_DAY))
+                self.tz_secs_at(from + 15.0 * MS_DAY).min(self.tz_secs_at(from + 196.0 * MS_DAY))
             }
-            Zone::Rule(std, ..) => std,
+            Zone::Rule(std, ..) => std * 60,
             z => self.zone_offset(z, t),
         }
     }
@@ -567,18 +570,23 @@ impl DateFormat {
         }
     }
 
+    /// `off`: segundos al este de UTC.
     fn gmt(&self, off: i32, long: bool) -> String {
         let f = self.node.sub("tz.fmt");
         let (pos, neg) = f.s(0).split_once(';').unwrap_or(("+HH:mm", "-HH:mm"));
         let sign: String = if off < 0 { neg } else { pos }.chars().take_while(|c| !c.is_ascii_alphabetic()).collect();
-        let (h, m) = (off.abs() / 60, off.abs() % 60);
-        let body = if long {
+        let (h, m, s) = (off.abs() / 3600, off.abs() / 60 % 60, off.abs() % 60);
+        let mut body = if long {
             format!("{sign}{h:02}:{m:02}")
-        } else if m == 0 {
+        } else if m == 0 && s == 0 {
             format!("{sign}{h}")
         } else {
             format!("{sign}{h}:{m:02}")
         };
+        // Las horas solares de antes de 1900 llevan segundos.
+        if s != 0 {
+            body.push_str(&format!(":{s:02}"));
+        }
         fill_str(f.s(1), &[&body])
     }
 
@@ -654,7 +662,7 @@ impl DateFormat {
 
     /// Formatea un instante con un patron.
     fn format_with(&self, rt: &Runtime, pattern: &str, t: f64) -> Vec<Part> {
-        let local = t + rt.zone_offset(self.zone, t) as f64 * 60_000.0;
+        let local = t + rt.zone_offset(self.zone, t) as f64 * 1000.0;
         let f = fields(local);
         let (year, month, day, hour, minute, second, ms, weekday) =
             (f[0], f[1] as usize % 12, f[2] as u32, f[3] as u32, f[4] as u32, f[5] as u32, f[6] as u32, f[7] as usize % 7);
@@ -781,8 +789,8 @@ impl DateFormat {
 
     /// Partes de un intervalo y origen de cada una.
     pub fn range_parts(&self, rt: &Runtime, a: f64, b: f64) -> (Vec<Part>, Vec<&'static str>) {
-        let la = fields(a + rt.zone_offset(self.zone, a) as f64 * 60_000.0);
-        let lb = fields(b + rt.zone_offset(self.zone, b) as f64 * 60_000.0);
+        let la = fields(a + rt.zone_offset(self.zone, a) as f64 * 1000.0);
+        let lb = fields(b + rt.zone_offset(self.zone, b) as f64 * 1000.0);
         let diff = if (la[0] > 0.0) != (lb[0] > 0.0) {
             'G'
         } else if la[0] != lb[0] {
@@ -1154,14 +1162,14 @@ fn resolved_options(rt: &mut Runtime, a: Args) -> Res<Value> {
 /// parentesis en `Date.prototype.toString` ("hora estandar de Europa central"). Sin nombre en los
 /// datos, `GMT+hh:mm`. Se guarda por desplazamiento.
 pub(crate) fn local_zone_label(rt: &mut Runtime, t: f64) -> String {
-    let off = rt.tz_min_at(t);
+    let off = rt.tz_secs_at(t);
     if let Some((_, s)) = rt.tz_labels.iter().find(|(o, _)| *o == off) {
         return s.clone();
     }
     let long = rt.str("long");
     let found = rt.plain(&[("timeZoneName", long)]).and_then(|o| create(rt, Value::UNDEFINED, o, 2, 2)).ok();
     let label =
-        found.and_then(|f| f.parts(rt, t).into_iter().find(|p| p.0 == "timeZoneName").map(|p| p.1)).unwrap_or_else(|| format!("GMT{}", offset_name(off)));
+        found.and_then(|f| f.parts(rt, t).into_iter().find(|p| p.0 == "timeZoneName").map(|p| p.1)).unwrap_or_else(|| format!("GMT{}", offset_name(off / 60)));
     if rt.tz_labels.len() < 8 {
         rt.tz_labels.push((off, label.clone()));
     }

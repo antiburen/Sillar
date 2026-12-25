@@ -76,7 +76,7 @@ pub(crate) fn thread_main(init: Init) {
         child.send(Up::LoadError("The worker could not be started: the page's workers use too much memory.".into()));
         return;
     }
-    w.runtime().set_timezone(&init.time_zone);
+    w.runtime().set_timezone_seconds(&init.time_zone);
     w.runtime().set_timezone_name(&init.zone);
     // `Atomics.waitAsync`: el `notify` de otro hilo despierta la espera del canal. El envio
     // tambien mantiene abierto el canal, que la ventana cierra con `Terminate`.

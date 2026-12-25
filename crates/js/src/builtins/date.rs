@@ -76,17 +76,28 @@ pub(crate) fn fields(t: f64) -> [f64; 8] {
 }
 
 impl Runtime {
-    /// Desplazamiento local, en minutos al este de UTC, en el instante UTC `t`.
-    pub(crate) fn tz_min_at(&self, t: f64) -> i32 {
+    /// Desplazamiento local, en segundos al este de UTC, en el instante UTC `t`.
+    pub(crate) fn tz_secs_at(&self, t: f64) -> i32 {
         if self.tz_table.is_empty() || t.is_nan() {
-            return self.tz_offset_min;
+            return self.tz_offset_min * 60;
         }
+        let t = match self.tz_table_end() {
+            Some(end) if t > end => same_calendar(t, end),
+            _ => t,
+        };
         let i = self.tz_table.partition_point(|c| (c.0 as f64) <= t);
         self.tz_table[i.saturating_sub(1)].1
     }
+    /// Hasta donde esta calculada la tabla, si lo dice (ver [`Runtime::set_timezone_seconds`]).
+    pub(crate) fn tz_table_end(&self) -> Option<f64> {
+        match self.tz_table[..] {
+            [.., (_, before), (end, last)] if before == last => Some(end as f64),
+            _ => None,
+        }
+    }
     /// Desplazamiento en ms en el instante UTC `t`.
     fn tz_at(&self, t: f64) -> f64 {
-        self.tz_min_at(t) as f64 * 60_000.0
+        self.tz_secs_at(t) as f64 * 1000.0
     }
     /// Desplazamiento en ms que corresponde a la hora local `local` (ms desde 1970 en hora
     /// local). En una hora repetida o inexistente por el cambio de hora vale el anterior al cambio.
@@ -105,6 +116,21 @@ impl Runtime {
     }
     pub(crate) fn now_ms(&self) -> f64 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)
+    }
+}
+
+/// El mismo dia y hora que `t` en el ultimo ano anterior al de `end` con el mismo calendario
+/// (empieza el mismo dia de la semana y es igual de largo): las reglas por dia de la semana caen
+/// en las mismas fechas. Los catorce calendarios salen en 28 anos, salvo cuando por medio cae un
+/// fin de siglo sin bisiesto (2100): 40 anos bastan siempre.
+fn same_calendar(t: f64, end: f64) -> f64 {
+    let jan1 = |y: f64| days_from_civil(y, 1.0, 1.0);
+    let shape = |y: f64| ((jan1(y) + 4.0).rem_euclid(7.0), jan1(y + 1.0) - jan1(y));
+    let (year, last) = (fields(t)[0], fields(end)[0]);
+    let wanted = shape(year);
+    match (1..=40).map(|back| last - f64::from(back)).find(|y| shape(*y) == wanted) {
+        Some(y) => t - (jan1(year) - jan1(y)) * MS_DAY,
+        None => t,
     }
 }
 
@@ -395,7 +421,7 @@ fn date_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
         let now = rt.now_ms();
         let f = fields(now + rt.tz_at(now));
         let zone = crate::intl::datetime::local_zone_label(rt, now);
-        let s = format!("{} {}:{}:{} {} ({zone})", fmt_date(&f), two(f[3]), two(f[4]), two(f[5]), fmt_tz(rt.tz_min_at(now)));
+        let s = format!("{} {}:{}:{} {} ({zone})", fmt_date(&f), two(f[3]), two(f[4]), two(f[5]), fmt_tz(rt.tz_secs_at(now) / 60));
         return Ok(rt.str(&s));
     }
     let t = match a.argc {
@@ -461,7 +487,7 @@ fn getter(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Ok(Value::number(f64::NAN));
     }
     if which == 17 {
-        return Ok(Value::number(-(rt.tz_min_at(t) as f64) + 0.0));
+        return Ok(Value::number(-(rt.tz_secs_at(t) as f64) / 60.0 + 0.0));
     }
     let local = t + if which & 8 != 0 { 0.0 } else { rt.tz_at(t) };
     let f = fields(local);
@@ -562,7 +588,7 @@ fn to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
         _ => {
             let f = fields(t + rt.tz_at(t));
             let date = fmt_date(&f);
-            let mut time = format!("{}:{}:{} {}", two(f[3]), two(f[4]), two(f[5]), fmt_tz(rt.tz_min_at(t)));
+            let mut time = format!("{}:{}:{} {}", two(f[3]), two(f[4]), two(f[5]), fmt_tz(rt.tz_secs_at(t) / 60));
             if which != 1 {
                 // Como Chrome: el nombre de la zona en el idioma de la interfaz.
                 time = format!("{time} ({})", crate::intl::datetime::local_zone_label(rt, t));

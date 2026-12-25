@@ -76,10 +76,20 @@ pub(crate) fn load_system_library(name: &str) -> io::Result<HMODULE> {
     if m.is_null() { Err(io::Error::last_os_error()) } else { Ok(m) }
 }
 
+/// Suelta una biblioteca cargada con [`load_system_library`].
+///
+/// # Safety
+/// No se vuelve a usar nada que dependa de que siga cargada.
+pub(crate) unsafe fn free_library(module: HMODULE) {
+    // SAFETY: `module` lo devolvio LoadLibrary y quien llama ya no depende de el. Si fallara,
+    // solo se quedaria cargada.
+    unsafe { k32::FreeLibrary(module) };
+}
+
 /// Resuelve un simbolo. `name` debe terminar en NUL.
 pub(crate) fn proc_address(module: HMODULE, name: &str) -> io::Result<*mut c_void> {
     debug_assert!(name.ends_with('\0'));
-    // SAFETY: `module` es un modulo cargado que nunca se descarga y `name` termina en NUL.
+    // SAFETY: `module` es un modulo cargado y `name` termina en NUL.
     let p = unsafe { k32::GetProcAddress(module, name.as_ptr()) };
     if p.is_null() { Err(io::Error::new(io::ErrorKind::Unsupported, format!("falta {}", name.trim_end_matches('\0')))) } else { Ok(p) }
 }
@@ -89,20 +99,31 @@ pub(crate) fn proc_address(module: HMODULE, name: &str) -> io::Result<*mut c_voi
 #[doc(hidden)]
 #[macro_export]
 macro_rules! dll_api {
-    ($vis:vis struct $name:ident from $dll:literal {
+    // Solo la tabla: quien carga la biblioteca decide cuando soltarla, y con ella la tabla.
+    ($vis:vis struct $name:ident {
         $( fn $f:ident ( $($a:ident : $t:ty),* $(,)? ) $(-> $r:ty)? ; )*
     }) => {
         #[allow(non_snake_case)]
         $vis struct $name { $( pub $f: unsafe extern "system" fn($($t),*) $(-> $r)?, )* }
         impl $name {
-            fn load() -> std::io::Result<Self> {
-                let module = $crate::base::SystemLibrary::load($dll)?;
+            fn load_from(module: &$crate::base::SystemLibrary) -> std::io::Result<Self> {
                 Ok(Self { $( $f: {
                     let p = module.symbol(concat!(stringify!($f), "\0"))?;
                     // SAFETY: el simbolo exportado tiene exactamente esta firma segun la
-                    // documentacion de Win32, y la DLL queda cargada para siempre.
+                    // documentacion de Win32, y vale mientras la DLL siga cargada.
                     unsafe { std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "system" fn($($t),*) $(-> $r)?>(p) }
                 }, )* })
+            }
+        }
+    };
+    ($vis:vis struct $name:ident from $dll:literal {
+        $( fn $f:ident ( $($a:ident : $t:ty),* $(,)? ) $(-> $r:ty)? ; )*
+    }) => {
+        $crate::dll_api! { $vis struct $name { $( fn $f ( $($a : $t),* ) $(-> $r)? ; )* } }
+        impl $name {
+            /// La DLL queda cargada para siempre.
+            fn load() -> std::io::Result<Self> {
+                Self::load_from(&$crate::base::SystemLibrary::load($dll)?)
             }
             /// Tabla compartida del proceso; el error de carga se conserva.
             pub fn get() -> std::io::Result<&'static Self> {

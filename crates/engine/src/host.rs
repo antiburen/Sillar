@@ -1031,11 +1031,11 @@ pub trait ScriptServices {
 }
 
 /// Cambio de desplazamiento horario de la zona del usuario: desde `from_ms` (UTC, ms desde
-/// 1970) la hora local es UTC mas `offset_min` minutos.
+/// 1970) la hora local es UTC mas `offset_s` segundos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeChange {
     pub from_ms: i64,
-    pub offset_min: i32,
+    pub offset_s: i32,
 }
 
 /// Lo que hace falta para ejecutar los scripts de un documento. Sin esto, la pagina se
