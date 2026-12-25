@@ -113,3 +113,12 @@ fn watchers_and_dialogs_share_the_stack() {
     assert_eq!(escape(&mut t), "");
     assert_eq!(t.js("dl.open"), "false");
 }
+
+#[test]
+fn a_signal_forgets_the_watchers_that_are_gone() {
+    let mut t = page();
+    t.js("var ac = new AbortController(); for (let i = 0; i < 100; i++) { const w = make('w' + i, { signal: ac.signal }); if (i % 2) w.close(); else w.destroy(); } taken(); 0");
+    assert_eq!(rsm_webapi::abort_algorithms_peak(), 1);
+    // Los que siguen activos caen con ella.
+    assert_eq!(t.js("const a = make('a', { signal: ac.signal }), b = make('b', { signal: ac.signal }); ac.abort(); a.close(); b.requestClose(); taken()"), "");
+}

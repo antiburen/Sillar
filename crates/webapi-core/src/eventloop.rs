@@ -838,6 +838,8 @@ pub enum Algo {
     Listener(u64, u64),
     Dependent(Rooted),
     Callback(Box<dyn FnOnce(&Cx, &mut Runtime) -> Res<()>>),
+    /// Como `Callback`, que quien lo puso quita por su numero si se acaba antes.
+    Removable(u64, Box<dyn FnOnce(&Cx, &mut Runtime) -> Res<()>>),
 }
 #[doc(hidden)] // interno de rsm-webapi
 pub struct AbortData {
@@ -869,17 +871,47 @@ pub fn add_algo(cx: &Cx, rt: &Runtime, signal: Value, a: Algo) {
         && !x.aborted
     {
         x.algos.push(a);
+        ABORT_PEAK.with(|p| p.set(p.get().max(x.algos.len())));
+    }
+}
+
+thread_local! {
+    static ABORT_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Lo mas que ha llegado a apuntar una senal en este hilo (para las pruebas).
+pub fn abort_algorithms_peak() -> usize {
+    ABORT_PEAK.with(std::cell::Cell::get)
+}
+
+/// Apunta en `signal` algo que se puede quitar con [`remove_algo`] y el numero que devuelve.
+#[doc(hidden)] // para los crates de las areas
+pub fn add_removable_algo(cx: &Cx, rt: &Runtime, signal: Value, f: Box<dyn FnOnce(&Cx, &mut Runtime) -> Res<()>>) -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let key = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    add_algo(cx, rt, signal, Algo::Removable(key, f));
+    key
+}
+
+#[doc(hidden)] // para los crates de las areas
+pub fn remove_algo(cx: &Cx, rt: &Runtime, signal: Value, key: u64) {
+    let holder = crate::blank::holder(cx, rt, signal);
+    if let Some(d) = holder.obj_data(rt, signal)
+        && let Some(ObjData::Abort(x)) = holder.s.borrow_mut().objs.get_mut(d)
+    {
+        x.algos.retain(|a| !matches!(a, Algo::Removable(k, _) if *k == key));
     }
 }
 
 /// `a`, para que corra con `cx` aunque la senal sea de otra ventana. Una senal dependiente no lo
 /// necesita: [`signal_abort`] busca la suya.
 fn from_here(cx: &Cx, a: Algo) -> Algo {
-    if matches!(a, Algo::Dependent(_)) {
-        return a;
-    }
+    let key = match &a {
+        Algo::Dependent(_) => return a,
+        Algo::Removable(k, _) => Some(*k),
+        _ => None,
+    };
     let (me, realm) = (cx.me.borrow().clone(), cx.realm.get());
-    Algo::Callback(Box::new(move |_, rt| {
+    let run: Box<dyn FnOnce(&Cx, &mut Runtime) -> Res<()>> = Box::new(move |_, rt| {
         let (Some(cx), Some(realm)) = (me.upgrade(), realm) else { return Ok(()) };
         if cx.dead.get() || !rt.realm_is_alive(realm) {
             return Ok(());
@@ -889,10 +921,14 @@ fn from_here(cx: &Cx, a: Algo) -> Algo {
                 events::remove_listener_id(&cx, k, id);
                 Ok(())
             }
-            Algo::Callback(f) => f(&cx, rt),
+            Algo::Callback(f) | Algo::Removable(_, f) => f(&cx, rt),
             Algo::Dependent(_) => Ok(()),
         })
-    }))
+    });
+    match key {
+        Some(k) => Algo::Removable(k, run),
+        None => Algo::Callback(run),
+    }
 }
 
 /// El motivo con el que aborto `signal`, sea de la ventana que sea.
@@ -930,7 +966,7 @@ fn abort_owned(cx: &Cx, rt: &mut Runtime, signal: Value, reason: Value) -> Res<(
         match a {
             Algo::Listener(k, id) => events::remove_listener_id(cx, k, id),
             Algo::Dependent(r) => dependents.push(r),
-            Algo::Callback(f) => f(cx, rt)?,
+            Algo::Callback(f) | Algo::Removable(_, f) => f(cx, rt)?,
         }
     }
     events::fire_at(cx, rt, signal, "abort", false, false)?;

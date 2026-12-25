@@ -128,6 +128,7 @@ pub use canvas_api::*;
 pub use canvas_path::MAX_PATH_POINTS;
 pub use csp::Policy as CspPolicy;
 pub use custom::candidate_scans;
+pub use eventloop::abort_algorithms_peak;
 pub use cx::DocSlot as Tree;
 pub use frames::frame_key;
 pub use gl_backend::{GlPixelFormat, GlPixels, RemoteGl, WebGlBackend};

@@ -5,7 +5,7 @@ use crate::closewatch::{self, Watch};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::{Cls, Reg, dict_get};
 use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::eventloop::{self, Algo};
+use rsm_webapi_core::eventloop;
 use rsm_webapi_core::events;
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
@@ -50,7 +50,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     closewatch::add_script(cx, rt, id, watcher)?;
     if let Some(s) = signal {
-        eventloop::add_algo(cx, rt, s, Algo::Callback(Box::new(move |cx, rt| closewatch::remove(cx, rt, Watch::Script(id)))));
+        closewatch::follow_signal(cx, rt, id, s)?;
     }
     Ok(watcher)
 }

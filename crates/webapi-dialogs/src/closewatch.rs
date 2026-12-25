@@ -8,6 +8,7 @@ use crate::popover;
 use rsm_dom::NodeId;
 use rsm_js::{Rooted, Runtime, Value};
 use rsm_webapi_core::cx::{Cx, Res};
+use rsm_webapi_core::eventloop;
 use rsm_webapi_core::events::{self, Tgt};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
@@ -43,6 +44,8 @@ struct Manager {
     cancelling: Vec<Watch>,
     /// Los `CloseWatcher` activos, sujetos mientras lo estan.
     scripts: HashMap<u32, Rooted>,
+    /// Lo apuntado en la senal de los que la tienen, para quitarlo cuando se acaban.
+    signals: HashMap<u32, (Rooted, u64)>,
     /// El numero del ultimo `CloseWatcher` creado.
     last_script: u32,
 }
@@ -120,7 +123,22 @@ fn remove_from(m: &Shared, w: Watch) {
 pub(crate) fn remove(cx: &Cx, rt: &mut Runtime, w: Watch) -> Res<()> {
     if let Some(m) = manager(cx, rt, false)? {
         remove_from(&m, w);
+        if let Watch::Script(id) = w {
+            let followed = m.borrow_mut().signals.remove(&id);
+            if let Some((signal, key)) = followed {
+                eventloop::remove_algo(cx, rt, signal.get(rt), key);
+            }
+        }
     }
+    Ok(())
+}
+
+/// Abortar `signal` destruye el `CloseWatcher` `id`.
+pub(crate) fn follow_signal(cx: &Cx, rt: &mut Runtime, id: u32, signal: Value) -> Res<()> {
+    let Some(m) = manager(cx, rt, false)? else { return Ok(()) };
+    let root = rt.root(signal);
+    let key = eventloop::add_removable_algo(cx, rt, signal, Box::new(move |cx, rt| remove(cx, rt, Watch::Script(id))));
+    m.borrow_mut().signals.insert(id, (root, key));
     Ok(())
 }
 
