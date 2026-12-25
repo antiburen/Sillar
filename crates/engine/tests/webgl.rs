@@ -498,3 +498,41 @@ fn too_many_contexts_lose_the_oldest() {
     t.settle();
     assert_eq!(t.js("lost() + '|' + ev.join() + '|' + draws(all[9])"), "0,1,2|2:true|0-255-0-255");
 }
+
+#[test]
+fn parallel_compile_and_float_blend_work() {
+    let mut t = gl2();
+    let r = t.js(r#"
+        const out = [];
+        for (const kind of ['webgl', 'webgl2']) {
+          const c = document.createElement('canvas'); c.width = c.height = 4;
+          const g = c.getContext(kind);
+          const names = g.getSupportedExtensions();
+          out.push(names.includes('KHR_parallel_shader_compile') && names.includes('EXT_float_blend'));
+          const sh = (k, s) => { const x = g.createShader(k); g.shaderSource(x, s); g.compileShader(x); return x; };
+          const vs = sh(g.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0, 1); }');
+          const fs = sh(g.FRAGMENT_SHADER, 'precision mediump float; void main(){ gl_FragColor = vec4(0.75); }');
+          const p = g.createProgram(); g.attachShader(p, vs); g.attachShader(p, fs); g.linkProgram(p);
+          out.push(g.getProgramParameter(p, 0x91B1) + ' ' + g.getError());
+          const e = g.getExtension('KHR_parallel_shader_compile');
+          out.push(e.COMPLETION_STATUS_KHR + ' ' + g.getProgramParameter(p, 0x91B1) + ' ' + g.getShaderParameter(vs, 0x91B1) + ' ' + g.getProgramParameter(p, g.LINK_STATUS) + ' ' + g.getError());
+          // Mezcla sobre un destino de reales: la suma pasa de 1.
+          if (kind === 'webgl') { g.getExtension('OES_texture_float'); g.getExtension('WEBGL_color_buffer_float'); }
+          else g.getExtension('EXT_color_buffer_float');
+          out.push(!!g.getExtension('EXT_float_blend'));
+          const tex = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tex);
+          g.texImage2D(g.TEXTURE_2D, 0, kind === 'webgl' ? g.RGBA : g.RGBA32F, 4, 4, 0, g.RGBA, g.FLOAT, null);
+          g.bindFramebuffer(g.FRAMEBUFFER, g.createFramebuffer()); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0);
+          g.clearColor(0.75, 0.75, 0.75, 0.75); g.clear(g.COLOR_BUFFER_BIT);
+          g.useProgram(p); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+          g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), g.STATIC_DRAW);
+          g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+          g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.drawArrays(g.TRIANGLES, 0, 3);
+          const b = new Float32Array(4); g.readPixels(1, 1, 1, 1, g.RGBA, g.FLOAT, b);
+          out.push(b.join() + ' ' + g.getError());
+        }
+        out.join(' | ')
+    "#);
+    let one = "true | null 1280 | 37297 true true true 0 | true | 1.5,1.5,1.5,1.5 0";
+    assert_eq!(r, format!("{one} | {one}"));
+}

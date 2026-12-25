@@ -43,9 +43,11 @@ pub const EXTENSIONS: &[&str] = &[
     "ANGLE_instanced_arrays",
     "EXT_blend_minmax",
     "EXT_color_buffer_half_float",
+    "EXT_float_blend",
     "EXT_frag_depth",
     "EXT_shader_texture_lod",
     "EXT_texture_filter_anisotropic",
+    "KHR_parallel_shader_compile",
     "OES_element_index_uint",
     "OES_standard_derivatives",
     "OES_texture_float",
@@ -65,6 +67,7 @@ pub const EXTENSIONS2: &[&str] = &[
     "EXT_color_buffer_half_float",
     "EXT_float_blend",
     "EXT_texture_filter_anisotropic",
+    "KHR_parallel_shader_compile",
     "OES_texture_float_linear",
     "WEBGL_lose_context",
 ];
@@ -95,6 +98,8 @@ pub struct Exts {
     pub color_buffer_float2: bool,
     /// `EXT_float_blend`.
     pub float_blend: bool,
+    /// `KHR_parallel_shader_compile`.
+    pub parallel_shader_compile: bool,
 }
 
 impl Exts {
@@ -129,6 +134,7 @@ impl Exts {
         match *n {
             "EXT_color_buffer_float" => self.color_buffer_float2 = true,
             "EXT_float_blend" => self.float_blend = true,
+            "KHR_parallel_shader_compile" => self.parallel_shader_compile = true,
             "ANGLE_instanced_arrays" => self.instanced_arrays = true,
             "EXT_blend_minmax" => self.blend_minmax = true,
             "EXT_color_buffer_half_float" => self.color_buffer_half_float = true,

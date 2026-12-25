@@ -137,7 +137,7 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
     }
     let db_ref: Vec<(&str, u32)> = db.iter().map(|(n, v)| (n.as_str(), *v)).collect();
     consts(rt, reg, "WEBGL_draw_buffers", &db_ref)?;
-    let simple_exts: [(&str, &[(&str, u32)]); 13] = [
+    let simple_exts: [(&str, &[(&str, u32)]); 14] = [
         ("EXT_blend_minmax", &[("MIN_EXT", MIN_EXT), ("MAX_EXT", MAX_EXT)]),
         (
             "EXT_color_buffer_half_float",
@@ -153,6 +153,7 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
             "EXT_texture_filter_anisotropic",
             &[("TEXTURE_MAX_ANISOTROPY_EXT", TEXTURE_MAX_ANISOTROPY_EXT), ("MAX_TEXTURE_MAX_ANISOTROPY_EXT", MAX_TEXTURE_MAX_ANISOTROPY_EXT)],
         ),
+        ("KHR_parallel_shader_compile", &[("COMPLETION_STATUS_KHR", COMPLETION_STATUS_KHR)]),
         ("OES_element_index_uint", &[]),
         ("OES_standard_derivatives", &[("FRAGMENT_SHADER_DERIVATIVE_HINT_OES", FRAGMENT_SHADER_DERIVATIVE_HINT_OES)]),
         ("OES_texture_float", &[]),

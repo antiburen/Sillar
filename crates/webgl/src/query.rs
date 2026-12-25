@@ -362,6 +362,8 @@ impl State {
         let v2 = self.exts.webgl2;
         let linked = |f: &dyn Fn(&crate::glsl::link::Program) -> usize| p.linked.as_ref().map_or(0, |l| f(&l.borrow().prog)) as f64;
         Ok(match pname {
+            // Compilar y enlazar acaban en la propia llamada.
+            COMPLETION_STATUS_KHR if self.exts.parallel_shader_compile => Param::Bool(true),
             DELETE_STATUS => Param::Bool(p.deleted),
             LINK_STATUS | VALIDATE_STATUS => Param::Bool(p.link_status),
             ATTACHED_SHADERS => Param::Num((p.vs.is_some() as u32 + p.fs.is_some() as u32) as f64),
@@ -383,6 +385,7 @@ impl State {
         let s = s.borrow();
         Ok(match pname {
             SHADER_TYPE => Param::Num(s.ty as f64),
+            COMPLETION_STATUS_KHR if self.exts.parallel_shader_compile => Param::Bool(true),
             DELETE_STATUS => Param::Bool(s.deleted),
             COMPILE_STATUS => Param::Bool(s.compile_status),
             _ => return Err(GlError::InvalidEnum),

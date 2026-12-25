@@ -85,6 +85,7 @@ pub const TEXTURE_MAX_ANISOTROPY_EXT: u32 = 0x84FE;
 pub const MAX_TEXTURE_MAX_ANISOTROPY_EXT: u32 = 0x84FF;
 /// `WEBGL_depth_texture`.
 pub const UNSIGNED_INT_24_8_WEBGL: u32 = 0x84FA;
+pub const COMPLETION_STATUS_KHR: u32 = 0x91B1;
 /// `EXT_blend_minmax`.
 pub const MIN_EXT: u32 = 0x8007;
 pub const MAX_EXT: u32 = 0x8008;
