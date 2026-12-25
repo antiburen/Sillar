@@ -16,7 +16,7 @@ use std::rc::Rc;
 fn times(cx: &Cx) -> (f64, f64, f64) {
     let origin = rsm_webapi_core::window_api::coarse(cx.page.borrow().time_origin);
     let at = |t: f64| if t > 0.0 { origin + t } else { 0.0 };
-    (origin, at(cx.ex.interactive.get()), at(cx.ex.complete.get()))
+    (origin, at(cx.ex.content_loaded_end.get()), at(cx.ex.load_end.get()))
 }
 
 fn put(cx: &Cx, rt: &mut Runtime, o: Value, k: &str, v: Value) -> Res<()> {

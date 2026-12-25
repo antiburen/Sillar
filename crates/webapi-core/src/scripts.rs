@@ -793,7 +793,9 @@ pub fn try_finish_defer(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     }
     cx.page.borrow_mut().scripts.dcl_fired = true;
     let root = cx.doc().root();
+    crate::extras::mark(cx, &cx.ex.content_loaded_start);
     events::fire(cx, rt, Tgt::Node(root), "DOMContentLoaded", true, false, true)?;
+    crate::extras::mark(cx, &cx.ex.content_loaded_end);
     Ok(())
 }
 

@@ -244,3 +244,41 @@ fn legacy_timing_and_navigation_are_interfaces() {
         "#,
     );
 }
+
+#[test]
+fn cada_instante_de_la_carga_se_anota_cuando_pasa() {
+    // Como Chrome, Firefox y Ladybird: 0 hasta que pasa; `loadEventEnd` y `duration`, tambien
+    // dentro del propio `load`.
+    let shared = std::rc::Rc::new(Shared::default());
+    shared.now.set(10.0);
+    let html = "<!DOCTYPE html><script>
+        window.r = [];
+        const t = () => { const e = performance.getEntriesByType('navigation')[0];
+            return [e.domInteractive, e.domContentLoadedEventStart, e.domContentLoadedEventEnd, e.domComplete, e.loadEventStart, e.loadEventEnd, e.duration].map(x => x > 0 ? 1 : 0).join(''); };
+        document.addEventListener('readystatechange', () => r.push(document.readyState + ':' + t()));
+        document.addEventListener('DOMContentLoaded', () => r.push('dcl:' + t()));
+        addEventListener('load', () => r.push('load:' + t()));
+        addEventListener('pageshow', () => r.push('show:' + t()));
+        </script>";
+    let (mut w, sh) = window_with_shared(html, WindowOptions { url: "https://example.test/".into(), ..Default::default() }, shared);
+    sh.now.set(30.0);
+    w.fire_load();
+    assert_eq!(js(&mut w, "r.join(' ')"), "interactive:1000000 dcl:1100000 complete:1111000 load:1111100 show:1111111");
+    assert_eq!(
+        js(&mut w, "const p = performance.timing; [p.domInteractive < p.domComplete, p.domContentLoadedEventEnd < p.loadEventStart, p.domLoading > 0].join()"),
+        "true,true,true"
+    );
+}
+
+#[test]
+fn el_documento_en_blanco_de_un_marco_ya_esta_cargado() {
+    let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: "https://example.test/".into(), ..Default::default() });
+    sh.now.set(20.0);
+    let got = js(
+        &mut w,
+        "const f = document.body.appendChild(document.createElement('iframe'));
+         const p = f.contentWindow.performance, t = p.timing, e = p.getEntriesByType('navigation')[0];
+         [t.domInteractive, t.domContentLoadedEventEnd, t.domComplete, t.loadEventEnd, e.domComplete, e.loadEventEnd].map(x => x > 0).join()",
+    );
+    assert_eq!(got, "true,true,true,true,true,true");
+}

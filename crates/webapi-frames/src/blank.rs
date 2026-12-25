@@ -195,6 +195,7 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
         crate::windows::block_popups(&c);
     }
     rsm_webapi_core::blank::set_sandbox(&c, sandbox);
+    rsm_webapi_core::extras::born_loaded(&c);
     *me.borrow_mut() = c.me.borrow().clone();
     if !taken {
         crate::identity::keep(cx, rt, n, realm);

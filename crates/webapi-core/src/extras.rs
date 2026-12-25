@@ -26,9 +26,16 @@ pub struct Extras {
     /// Bloques `style` ya analizados, por elemento, con el texto del que salen y el modo
     /// (`quirks`): leer y escribir `element.style` en una animacion no reanaliza el atributo.
     pub inline_styles: RefCell<HashMap<NodeId, (String, bool, Rc<rsm_css::DeclarationBlock>)>>,
-    /// Instantes (ms desde el origen) en que el documento paso a `interactive` y a `complete`.
+    /// Instantes (ms desde el origen) de la carga del documento, cada uno anotado al pasar (0 si
+    /// aun no ha llegado): empieza, pasa a `interactive`, antes y despues de `DOMContentLoaded`,
+    /// pasa a `complete`, y antes y despues de `load`.
+    pub loading: Cell<f64>,
     pub interactive: Cell<f64>,
+    pub content_loaded_start: Cell<f64>,
+    pub content_loaded_end: Cell<f64>,
     pub complete: Cell<f64>,
+    pub load_start: Cell<f64>,
+    pub load_end: Cell<f64>,
     /// Hay una entrega a los `PerformanceObserver` encolada (la lleva `rsm-webapi-perf`).
     pub observer_task: Cell<bool>,
 }
@@ -40,10 +47,27 @@ fn round(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
+/// Anota en `at` que ha pasado ahora. Vale la primera vez: un documento que un script vuelve a
+/// abrir conserva los de su carga.
+#[doc(hidden)] // para los crates de las areas
+pub fn mark(cx: &Cx, at: &Cell<f64>) {
+    if at.get() == 0.0 {
+        at.set(round(cx.now()));
+    }
+}
+
+/// El documento en blanco de un marco nace ya cargado.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn born_loaded(cx: &Cx) {
+    let e = &cx.ex;
+    for at in [&e.loading, &e.interactive, &e.content_loaded_start, &e.content_loaded_end, &e.complete, &e.load_start, &e.load_end] {
+        mark(cx, at);
+    }
+}
+
 /// El documento termino de cargar: `document.fonts.ready` se cumple.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn on_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
-    cx.ex.complete.set(round(cx.now()));
     let g = rt.global_object();
     let v = cx.slot_get(rt, g, "fontSet")?;
     if !v.is_object() {
@@ -57,12 +81,6 @@ pub fn on_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         events::dispatch(cx, rt, t, v, ev, d)?;
     }
     Ok(())
-}
-
-/// El documento paso a `interactive`.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn on_interactive(cx: &Cx) {
-    cx.ex.interactive.set(round(cx.now()));
 }
 
 // ---- visualViewport ----

@@ -95,8 +95,13 @@ fn timing_value(cx: &Cx, name: &str) -> Option<f64> {
         return None;
     }
     Some(match name {
-        "domInteractive" | "domContentLoadedEventStart" | "domContentLoadedEventEnd" => cx.ex.interactive.get(),
-        "domComplete" | "loadEventStart" | "loadEventEnd" => cx.ex.complete.get(),
+        "domLoading" => cx.ex.loading.get(),
+        "domInteractive" => cx.ex.interactive.get(),
+        "domContentLoadedEventStart" => cx.ex.content_loaded_start.get(),
+        "domContentLoadedEventEnd" => cx.ex.content_loaded_end.get(),
+        "domComplete" => cx.ex.complete.get(),
+        "loadEventStart" => cx.ex.load_start.get(),
+        "loadEventEnd" => cx.ex.load_end.get(),
         "responseEnd" => cx.page.borrow().navigation.body.response_end,
         _ => {
             let n = &cx.page.borrow().navigation.response;

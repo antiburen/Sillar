@@ -207,7 +207,9 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let document: Value = cx.wrap(rt, root)?;
     let (ev, d) = events::new_trusted_event(cx, rt, "Event", "load", false, false)?;
     events::set_event_target(cx, rt, ev, document);
+    rsm_webapi_core::extras::mark(cx, &cx.ex.load_start);
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
+    rsm_webapi_core::extras::mark(cx, &cx.ex.load_end);
     if element_load
         && let Some((parent, n)) = up(cx)
         && let Some(realm) = parent.realm.get()
@@ -224,6 +226,8 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 fn ready_state(cx: &Cx, rt: &mut Runtime, s: &'static str) -> Res<()> {
     cx.page.borrow_mut().ready_state = s;
+    let at = if s == "interactive" { &cx.ex.interactive } else { &cx.ex.complete };
+    rsm_webapi_core::extras::mark(cx, at);
     let root = cx.doc().root();
     events::fire(cx, rt, Tgt::Node(root), "readystatechange", false, false, true)?;
     Ok(())
