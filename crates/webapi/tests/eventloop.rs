@@ -428,3 +428,26 @@ fn el_nivel_de_anidamiento_de_los_temporizadores_pasa_por_las_promesas() {
     assert!(gaps[1..4].iter().all(|g| *g <= 1.01), "{r}");
     assert!(gaps[6..].iter().all(|g| *g >= 3.99), "a partir del quinto anidado, minimo 4 ms: {r}");
 }
+
+#[test]
+fn una_promesa_rechazada_atendida_tarde_da_rejectionhandled() {
+    // Como Chrome, Firefox y Ladybird: solo la que ya se habia anunciado, una vez; la que se atiende
+    // en su propio `unhandledrejection` no, y la que atiende el oyente de otra no llega a anunciarse.
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        onunhandledrejection = e => {
+            log.push('un:' + e.reason); e.preventDefault();
+            if (e.reason === 'c') e.promise.catch(() => {});
+            if (e.reason === 'a') b.catch(() => {});
+        };
+        addEventListener('rejectionhandled', e => log.push('handled:' + e.reason + ':' + (e.promise === d) + ':' + e.cancelable));
+        window.a = Promise.reject('a'); window.b = Promise.reject('b'); Promise.reject('c'); window.d = Promise.reject('d');
+        "#,
+    );
+    assert_eq!(js(&mut w, "log.join(' ')"), "un:a un:c un:d");
+    js(&mut w, "d.catch(() => {}); log.push('sync'); d.catch(() => {});");
+    assert_eq!(js(&mut w, "log.join(' ')"), "un:a un:c un:d sync handled:d:true:false");
+}

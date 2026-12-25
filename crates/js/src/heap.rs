@@ -900,6 +900,8 @@ pub(crate) struct PromiseData {
     pub value: Value,
     pub reactions: Vec<Reaction>,
     pub handled: bool,
+    /// Rechazada sin manejador y ya anunciada a la pagina.
+    pub reported: bool,
     /// Ya se resolvio con otra promesa o thenable.
     pub locked: bool,
 }

@@ -88,13 +88,21 @@ impl Runtime {
     pub(crate) fn promise_then(&mut self, p: ObjId, r: Reaction) {
         let Some(d) = self.promise_data(p) else { return };
         let was_handled = std::mem::replace(&mut d.handled, true);
+        let reported = d.reported;
         match d.state {
             0 => d.reactions.push(r),
             s => {
                 let v = d.value;
                 self.jobs.push_back(Job::Reaction(r, s == 1, v));
                 if s == 2 && !was_handled {
-                    self.unhandled.retain(|&x| x != p);
+                    if !reported {
+                        self.unhandled.retain(|&x| x != p);
+                    } else {
+                        if self.handled_late.len() >= MAX_UNHANDLED {
+                            self.handled_late.drain(..MAX_UNHANDLED / 2);
+                        }
+                        self.handled_late.push(p);
+                    }
                 }
             }
         }

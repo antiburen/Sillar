@@ -20,6 +20,9 @@ use std::time::Duration;
 #[doc(hidden)]
 pub struct HeldMessage(Vec<crate::worker::Item>);
 
+/// Como se anuncia en su ventana lo que ha pasado con una promesa rechazada.
+type Announce = fn(&Cx, &mut Runtime, Value) -> rsm_webapi_core::cx::Res<()>;
+
 /// Ejecuta `f` con el realm de un documento activo, si no es ya el de la ventana.
 fn in_document<R>(rt: &mut Runtime, realm: Option<rsm_js::RealmId>, f: impl FnOnce(&mut Runtime) -> R) -> R {
     match realm {
@@ -392,11 +395,15 @@ impl Window {
 
     fn after_task(&mut self) {
         let rejected = self.rt.take_unhandled_rejections();
-        if !rejected.is_empty() {
-            let roots: Vec<rsm_js::Rooted> = rejected.into_iter().map(|v| self.rt.root(v)).collect();
+        let handled = self.rt.take_handled_rejections();
+        if !rejected.is_empty() || !handled.is_empty() {
+            // Primero las que ya se anunciaron y ahora tienen manejador (`rejectionhandled`).
+            let handled = handled.into_iter().map(|v| (crate::events::rejection_handled as Announce, v));
+            let rejected = rejected.into_iter().map(|v| (crate::events::unhandled_rejection as Announce, v));
+            let roots: Vec<(Announce, rsm_js::Rooted)> = handled.chain(rejected).map(|(f, v)| (f, self.rt.root(v))).collect();
             let cx = self.cx.clone();
             *self.cx.job.borrow_mut() = Some(Box::new(move |rt: &mut Runtime| {
-                for r in roots {
+                for (announce, r) in roots {
                     let p = r.get(rt);
                     // Cada una, a la ventana del realm de su promesa.
                     let owner = rsm_webapi_core::agent::of(&cx).and_then(|(a, _)| a.window(rt.realm_of(p)?));
@@ -404,11 +411,11 @@ impl Window {
                         Some((_, other)) if !Rc::ptr_eq(&other, &cx) => {
                             let realm = other.realm.get();
                             in_document(rt, realm, |rt| {
-                                let _ = crate::events::unhandled_rejection(&other, rt, p);
+                                let _ = announce(&other, rt, p);
                             });
                         }
                         _ => {
-                            let _ = crate::events::unhandled_rejection(&cx, rt, p);
+                            let _ = announce(&cx, rt, p);
                         }
                     }
                 }

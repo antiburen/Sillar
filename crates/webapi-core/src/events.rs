@@ -2299,13 +2299,18 @@ pub fn fire_at(cx: &Cx, rt: &mut Runtime, tv: Value, ty: &str, bubbles: bool, ca
     dispatch(cx, rt, t, tv, ev, d)
 }
 
-/// `unhandledrejection` en la ventana; si nadie lo cancela, a la consola.
+/// `unhandledrejection` en la ventana; si nadie lo cancela, a la consola. La promesa que alguien
+/// atienda desde entonces dara `rejectionhandled` ([`rejection_handled`]).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn unhandled_rejection(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()> {
     let reason = match rt.promise_state(promise) {
         Some(Err(r)) => r,
         _ => return Ok(()),
     };
+    // Atendida mientras tanto (por el oyente de otra): no se anuncia.
+    if rt.is_promise_handled(promise) {
+        return Ok(());
+    }
     let (ev, d) = new_trusted_event(cx, rt, "PromiseRejectionEvent", "unhandledrejection", false, true)?;
     cx.slot_set(rt, ev, "promise", promise)?;
     cx.slot_set(rt, ev, "reason", reason)?;
@@ -2314,5 +2319,22 @@ pub fn unhandled_rejection(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()>
         let (msg, src, line, _, stack) = describe_full(cx, rt, reason);
         cx.host().console(crate::host::ConsoleLevel::Error, &console_text(&format!("Uncaught (in promise) {msg}"), &stack), &src, line);
     }
+    // Despues de despachar: atenderla dentro del propio `unhandledrejection` no cuenta.
+    rt.watch_rejection(promise);
+    Ok(())
+}
+
+/// `rejectionhandled` en la ventana: se ha atendido una promesa ya anunciada.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn rejection_handled(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()> {
+    let reason = match rt.promise_state(promise) {
+        Some(Err(r)) => r,
+        _ => return Ok(()),
+    };
+    let (ev, d) = new_trusted_event(cx, rt, "PromiseRejectionEvent", "rejectionhandled", false, false)?;
+    cx.slot_set(rt, ev, "promise", promise)?;
+    cx.slot_set(rt, ev, "reason", reason)?;
+    let g = rt.global_object();
+    dispatch(cx, rt, Tgt::Window, g, ev, d)?;
     Ok(())
 }

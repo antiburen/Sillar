@@ -2643,6 +2643,29 @@ impl Runtime {
         v
     }
 
+    /// La promesa ya tiene, o ha tenido, quien la atienda.
+    pub fn is_promise_handled(&self, promise: Value) -> bool {
+        promise.as_obj().is_some_and(|o| matches!(&self.heap.obj(o).kind, Kind::Promise(p) if p.handled))
+    }
+    /// El anfitrion ya anuncio esta promesa rechazada: si despues se atiende, sale en
+    /// [`Runtime::take_handled_rejections`]. No la retiene.
+    pub fn watch_rejection(&mut self, promise: Value) {
+        if let Some(o) = promise.as_obj()
+            && let Kind::Promise(p) = &mut self.heap.obj_mut(o).kind
+            && p.state == 2
+            && !p.handled
+        {
+            p.reported = true;
+        }
+    }
+    /// Las anunciadas con [`Runtime::watch_rejection`] que han tenido manejador desde la ultima
+    /// consulta (como mucho, las 1024 mas recientes).
+    pub fn take_handled_rejections(&mut self) -> Vec<Value> {
+        let v: Vec<Value> = std::mem::take(&mut self.handled_late).into_iter().map(Value::obj).collect();
+        self.tmp.extend(v.iter().copied());
+        v
+    }
+
     // ---- limites e interrupcion ----
     /// Presupuesto de tiempo para cada entrada desde el anfitrion (eval, llamada
     /// o vaciado de microtareas). `None` lo desactiva.

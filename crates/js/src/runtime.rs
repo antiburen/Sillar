@@ -437,6 +437,8 @@ pub struct Runtime {
     pub(crate) rng: u64,
     /// Promesas rechazadas sin manejador, para avisar al anfitrion.
     pub(crate) unhandled: Vec<ObjId>,
+    /// Anunciadas como rechazadas sin manejador que despues lo han tenido.
+    pub(crate) handled_late: Vec<ObjId>,
     pub(crate) regex_cache: HashMap<(Vec<u16>, Vec<u16>), Rc<crate::regexp::Regex>>,
     pub(crate) regex_scratch: crate::regexp::Scratch,
     /// Ultima coincidencia, para `RegExp.$1`, `RegExp.lastMatch`... (Annex B de hecho): el
@@ -582,6 +584,7 @@ impl Runtime {
             sym_registry: HashMap::new(),
             rng: seed,
             unhandled: Vec::new(),
+            handled_late: Vec::new(),
             regex_cache: HashMap::new(),
             regex_scratch: Default::default(),
             legacy_match: None,
@@ -1027,7 +1030,7 @@ impl Runtime {
             c.mark(&mut self.heap);
         }
         self.modules.mark(&mut self.heap);
-        for &p in &self.unhandled {
+        for &p in self.unhandled.iter().chain(&self.handled_late) {
             self.heap.mark(Value::obj(p));
         }
         for &s in &self.small_ints {
