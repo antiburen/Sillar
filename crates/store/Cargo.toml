@@ -1,0 +1,12 @@
+[package]
+name = "rsm-store"
+description = "Lo comun de los almacenes del perfil: sellado, borrados pendientes y formato de listas"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

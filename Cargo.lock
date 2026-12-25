@@ -353,6 +353,7 @@ name = "rsm-idb"
 version = "0.1.0"
 dependencies = [
  "rsm-codec",
+ "rsm-store",
  "rsm-sys",
 ]
 
@@ -557,6 +558,10 @@ version = "0.1.0"
 dependencies = [
  "rsm-sys",
 ]
+
+[[package]]
+name = "rsm-store"
+version = "0.1.0"
 
 [[package]]
 name = "rsm-strings"

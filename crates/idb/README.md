@@ -4,10 +4,10 @@ Browser-side IndexedDB: the standard's keys and ranges, a validated message form
 transactions, cursors and versions, and an encrypted on-disk log with compaction and quotas.
 
 ## Allowed dependencies
-`rsm-codec`.
+`rsm-codec`, `rsm-store`.
 
 ## Public interface
-- `tlv`: stream of lists between renderer and browser (and the log format).
+- `tlv` (re-exported from `rsm-store`): stream of lists between renderer and browser (and the log format).
 - `key`: `Key`, `KeyPath`, `Range` and the standard's comparison.
 - `engine`: `Backend`, `Client`, `Extractor`/`Injector` (provided by `rsm-webapi`), `OriginKey`, `Quota`. The
   browser bounds undelivered output with `set_output_limit`, `set_backlog`, `resumable` and `resume`: over the
@@ -24,4 +24,4 @@ transactions, cursors and versions, and an encrypted on-disk log with compaction
 `wpt-webapi IndexedDB` suite) and end to end in `rsmium --test idb`.
 
 ## Key files
-`src/engine.rs`, `src/tlv.rs`, `src/key.rs`, `src/disk.rs`.
+`src/engine.rs`, `src/key.rs`, `src/disk.rs`.

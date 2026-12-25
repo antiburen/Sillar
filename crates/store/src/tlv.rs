@@ -1,4 +1,5 @@
-//! Formato de los mensajes de IndexedDB: una lista de elementos con etiqueta y longitud.
+//! Una lista de elementos con etiqueta y longitud: el formato de los mensajes de IndexedDB y de lo
+//! que los almacenes guardan.
 //!
 //! Lo escriben el renderer (desde las listas que arma el JavaScript de la API) y el navegador,
 //! y tambien es el formato del registro en disco. Decodificar valida todo: etiquetas,

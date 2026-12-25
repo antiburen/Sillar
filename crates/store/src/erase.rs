@@ -9,7 +9,7 @@
 //!
 //! Formato de la lista: firma, `u32` de CRC-32 y contenido (cifrado si el perfil cifra).
 
-use crate::disk::Cipher;
+use crate::Cipher;
 use crate::tlv::Item;
 use std::collections::BTreeSet;
 use std::io::{ErrorKind, Write};
@@ -231,7 +231,7 @@ impl Erase {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err(Unreadable::Busy),
         };
-        let whole = data.strip_prefix(MAGIC).and_then(|d| d.split_at_checked(4)).filter(|(crc, body)| *crc == rsm_codec::crc32(body).to_le_bytes());
+        let whole = data.strip_prefix(MAGIC).and_then(|d| d.split_at_checked(4)).filter(|(crc, body)| *crc == crate::crc32(body).to_le_bytes());
         let Some((_, body)) = whole else {
             let _ = std::fs::remove_file(&path);
             return Ok(Vec::new());
@@ -267,7 +267,7 @@ impl Erase {
         let temp = self.root.join(TEMP);
         let mut f = std::fs::File::create(&temp).ok()?;
         f.write_all(MAGIC).ok()?;
-        f.write_all(&rsm_codec::crc32(&body).to_le_bytes()).ok()?;
+        f.write_all(&crate::crc32(&body).to_le_bytes()).ok()?;
         f.write_all(&body).ok()?;
         f.sync_all().ok()?;
         drop(f);
@@ -335,7 +335,7 @@ mod tests {
                 .unwrap();
         };
         let mut list = MAGIC.to_vec();
-        list.extend_from_slice(&rsm_codec::crc32(b"x").to_le_bytes());
+        list.extend_from_slice(&crate::crc32(b"x").to_le_bytes());
         list.push(b'x');
         std::fs::write(d.join(LIST), list).unwrap();
         at(LIST, 2000);

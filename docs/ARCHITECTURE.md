@@ -274,7 +274,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | wasm | shmem | WebAssembly: decoder, validator and interpreter (no JIT), store and instantiation |
 | webapi-wasm | wasm, js, webapi-core | WebAssembly JS API (web API area) |
 | image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |
-| idb | codec | IndexedDB: keys, message format and the browser's storage engine |
+| store | - | what the browser's data stores share: the message format of lists (`tlv`), the deletion of files that could not be removed yet (`erase`) and the sealing contract |
+| idb | codec, store | IndexedDB: keys, message format and the browser's storage engine |
 | crypto | sys, url | WebCrypto: algorithms, key formats (DER, JWK) and operations; TLS crypto base (`prim`: own SHA-2, HMAC/HKDF, ChaCha20-Poly1305, AES and AES-GCM, X25519, CNG behind the same interface for the rest; `x509`) |
 | tls | crypto | own TLS 1.3 client without I/O plus a blocking stream: records, handshake, key schedule, verifier interface (used by net only behind `own_tls13`, off) |
 | cache-wire | idb | Cache Storage: format of the messages between renderer and browser (the receiver validates) |

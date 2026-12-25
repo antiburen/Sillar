@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 rsm-codec.workspace = true
+rsm-store.workspace = true
 
 [dev-dependencies]
 rsm-sys.workspace = true

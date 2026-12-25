@@ -28,18 +28,7 @@ const RECORD_TARGET: usize = 4 << 20;
 /// Registro maximo al leer.
 const MAX_RECORD: usize = 256 << 20;
 
-/// Cifrado del contenido (DPAPI en el navegador).
-pub trait Cipher: Send + Sync {
-    fn seal(&self, plain: &[u8]) -> Option<Vec<u8>>;
-    fn open(&self, sealed: &[u8]) -> Option<Vec<u8>>;
-    /// Apunta que lo de `path` (`data`, su principio) no se ha descifrado; `true` si ya se da por
-    /// perdido y hay que tratarlo como estropeado. La usan los almacenes de los sitios.
-    fn lost(&self, _path: &Path, _data: &[u8]) -> bool {
-        false
-    }
-    /// Lo de `path` se ha leido, o se borra: se olvida la cuenta de [`Cipher::lost`].
-    fn found(&self, _path: &Path) {}
-}
+pub use rsm_store::Cipher;
 
 /// Cuanto del principio de un archivo se da a [`Cipher::lost`] para reconocerlo.
 pub const MARKED: usize = 64 << 10;

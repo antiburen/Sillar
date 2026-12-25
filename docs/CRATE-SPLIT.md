@@ -277,7 +277,6 @@ Each step leaves the tree compiling, with a clean `cargo x comprobar`, a green `
 suites not dropping below `pruebas/minimos.txt`. If a step forces a change in behavior, it is not a split
 step: it stops and is handled separately.
 
-## Pending: `tlv` in its own leaf
-`rsm_idb::tlv` (tag-length lists and their chunked stream) is used by IndexedDB and Cache Storage. Today
-`rsm-cache-wire` links `rsm-idb` only for that. Moving it to a leaf (`rsm-tlv`, layer 0) would leave `rsm-cache-wire` without the
-IndexedDB engine. Not done yet.
+## Pending: `rsm-cache-wire` without the IndexedDB engine
+`tlv` (tag-length lists and their chunked stream) now lives in `rsm-store` (layer 0), which `rsm-idb` re-exports.
+`rsm-cache-wire` still links `rsm-idb` only for that; depending on `rsm-store` instead is not done yet.
