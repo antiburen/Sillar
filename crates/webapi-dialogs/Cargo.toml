@@ -1,6 +1,6 @@
 [package]
 name = "rsm-webapi-dialogs"
-description = "Dialogos, popover y botones con orden para los scripts"
+description = "Dialogos, popover, CloseWatcher y botones con orden para los scripts"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -2346,6 +2346,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     aria_internals: |c| rsm_webapi_dom::aria::internals_members(rsm_webapi_internals::members(c)),
     dom_register: |cx, rt, reg| {
         rsm_webapi_dom::register(cx, rt, reg)?;
+        rsm_webapi_dialogs::register(cx, rt, reg)?;
         rsm_webapi_internals::register(cx, rt)
     },
     dom_members: rsm_webapi_dom::dom_members,

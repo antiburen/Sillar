@@ -1,7 +1,7 @@
 # rsm-webapi-dialogs
 
-`dialog`, the `popover` attribute with its invokers and command buttons (`command`, `commandfor`) for scripts, and
-the close watcher stack that decides what Escape or a click outside closes.
+`dialog`, the `popover` attribute with its invokers, command buttons (`command`, `commandfor`) and `CloseWatcher` for
+scripts, and the close watcher stack that decides what Escape or a click outside closes.
 Split out of `rsm-webapi-forms` (docs/CRATE-SPLIT.md): the core keeps the state of the document and calls here through
 its hooks (`areas.rs`, `Forms`), and forms reach dialogs the same way; the `rsm-webapi` facade registers them.
 

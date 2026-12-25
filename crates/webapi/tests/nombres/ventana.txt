@@ -104,6 +104,7 @@
 0:Window.ClipboardEvent w-c function
 0:Window.ClipboardItem w-c function
 0:Window.CloseEvent w-c function
+0:Window.CloseWatcher w-c function
 0:Window.CommandEvent w-c function
 0:Window.Comment w-c function
 0:Window.CompositionEvent w-c function

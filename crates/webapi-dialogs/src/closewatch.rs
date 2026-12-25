@@ -1,24 +1,31 @@
 //! La pila de "close watchers" de una ventana (HTML): lo que cierra Escape. La comparten los
-//! dialogos y los popovers `auto`.
+//! dialogos, los popovers `auto` y los `CloseWatcher` de los scripts.
 //!
 //! Contra el abuso, como la norma: los que se abren sin un gesto nuevo del usuario se juntan con
 //! el anterior y un solo Escape los cierra, y `cancel` solo se puede impedir con un gesto reciente.
 
 use crate::popover;
 use rsm_dom::NodeId;
-use rsm_js::Runtime;
+use rsm_js::{Rooted, Runtime, Value};
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::events::{self, Tgt};
+use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_core::popover::is_open;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
+
+/// `CloseWatcher` activos a la vez por ventana: cada uno sujeta su objeto.
+const MAX_SCRIPTS: usize = 10_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Watch {
     Popover(NodeId),
     Dialog(NodeId),
+    /// Un `CloseWatcher`, por su numero.
+    Script(u32),
 }
 
 #[derive(Default)]
@@ -32,8 +39,12 @@ struct Manager {
     seen: Option<Instant>,
     /// Hay un gesto que aun no se ha usado para impedir un cierre.
     history: bool,
-    /// Los dialogos cuyo `cancel` se esta despachando.
-    cancelling: Vec<NodeId>,
+    /// Aquellos cuyo `cancel` se esta despachando.
+    cancelling: Vec<Watch>,
+    /// Los `CloseWatcher` activos, sujetos mientras lo estan.
+    scripts: HashMap<u32, Rooted>,
+    /// El numero del ultimo `CloseWatcher` creado.
+    last_script: u32,
 }
 
 type Shared = Rc<RefCell<Manager>>;
@@ -70,6 +81,8 @@ fn sync(cx: &Cx, m: &Shared) {
     let alive = |w: &Watch| match *w {
         Watch::Popover(n) => d.is_connected(n) && is_open(cx, n),
         Watch::Dialog(n) => d.is_connected(n) && d.attr(n, "open").is_some(),
+        // Salen al cerrarlos o destruirlos.
+        Watch::Script(_) => true,
     };
     for g in &mut m.groups {
         g.retain(alive);
@@ -94,6 +107,9 @@ pub(crate) fn add(cx: &Cx, rt: &mut Runtime, w: Watch) -> Res<()> {
 
 fn remove_from(m: &Shared, w: Watch) {
     let mut m = m.borrow_mut();
+    if let Watch::Script(id) = w {
+        m.scripts.remove(&id);
+    }
     for g in &mut m.groups {
         g.retain(|&x| x != w);
     }
@@ -108,6 +124,36 @@ pub(crate) fn remove(cx: &Cx, rt: &mut Runtime, w: Watch) -> Res<()> {
     Ok(())
 }
 
+/// El numero de un `CloseWatcher` nuevo, si cabe otro.
+pub(crate) fn new_script(cx: &Cx, rt: &mut Runtime) -> Res<u32> {
+    let Some(m) = manager(cx, rt, true)? else { return Ok(0) };
+    let next = {
+        let mut m = m.borrow_mut();
+        (m.scripts.len() < MAX_SCRIPTS).then(|| {
+            m.last_script = m.last_script.wrapping_add(1);
+            m.last_script
+        })
+    };
+    next.ok_or_else(|| dom_err(cx, rt, "QuotaExceededError", "Failed to construct 'CloseWatcher': Too many active CloseWatchers."))
+}
+
+/// Apila el `CloseWatcher` `id`, que es el objeto `watcher`.
+pub(crate) fn add_script(cx: &Cx, rt: &mut Runtime, id: u32, watcher: Value) -> Res<()> {
+    let root = rt.root(watcher);
+    add(cx, rt, Watch::Script(id))?;
+    if let Some(m) = manager(cx, rt, false)? {
+        m.borrow_mut().scripts.insert(id, root);
+    }
+    Ok(())
+}
+
+/// El objeto del `CloseWatcher` `id`, si sigue activo.
+pub(crate) fn script(cx: &Cx, rt: &mut Runtime, id: u32) -> Res<Option<Value>> {
+    let Some(m) = manager(cx, rt, false)? else { return Ok(None) };
+    let v = m.borrow().scripts.get(&id).map(|r| r.get(rt));
+    Ok(v)
+}
+
 /// El dialogo abierto mas reciente de la pila.
 pub(crate) fn top_dialog(cx: &Cx, rt: &mut Runtime) -> Res<Option<NodeId>> {
     let Some(m) = manager(cx, rt, false)? else { return Ok(None) };
@@ -115,27 +161,32 @@ pub(crate) fn top_dialog(cx: &Cx, rt: &mut Runtime) -> Res<Option<NodeId>> {
     let m = m.borrow();
     Ok(m.groups.iter().rev().flat_map(|g| g.iter().rev()).find_map(|w| match *w {
         Watch::Dialog(n) => Some(n),
-        Watch::Popover(_) => None,
+        Watch::Popover(_) | Watch::Script(_) => None,
     }))
 }
 
 /// `cancel` en el dialogo `n`. Falso si un oyente lo impidio y podia hacerlo. `by_user`: lo pide
 /// Escape o un clic fuera, y entonces impedirlo exige un gesto aun sin usar.
 pub(crate) fn cancel_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, by_user: bool) -> Res<bool> {
+    cancel(cx, rt, Watch::Dialog(n), by_user, |rt, can| events::fire(cx, rt, Tgt::Node(n), "cancel", false, can, by_user))
+}
+
+/// El `cancel` de `w`, que lanza `send` diciendole si se puede impedir. Falso si se impidio.
+pub(crate) fn cancel(cx: &Cx, rt: &mut Runtime, w: Watch, by_user: bool, send: impl FnOnce(&mut Runtime, bool) -> Res<bool>) -> Res<bool> {
     let Some(m) = manager(cx, rt, true)? else { return Ok(true) };
     sync(cx, &m);
     let can = {
         let mut m = m.borrow_mut();
         // Pedido otra vez desde su propio `cancel`: no hace nada.
-        if m.cancelling.contains(&n) {
+        if m.cancelling.contains(&w) {
             return Ok(false);
         }
-        m.cancelling.push(n);
+        m.cancelling.push(w);
         !by_user || m.groups.len() <= m.extra && m.history
     };
-    let ok = events::fire(cx, rt, Tgt::Node(n), "cancel", false, can, by_user);
+    let ok = send(rt, can);
     let mut m = m.borrow_mut();
-    m.cancelling.retain(|&x| x != n);
+    m.cancelling.retain(|&x| x != w);
     let go = ok? || !can;
     if !go {
         m.history = false;
@@ -157,6 +208,12 @@ pub(crate) fn close_request(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
             }
             // Con `closedby=none` Escape no hace nada, ni cierra lo de debajo.
             Watch::Dialog(n) if crate::dialog::closed_by(cx, n) == "none" => {}
+            Watch::Script(id) => {
+                handled = true;
+                if !crate::watcher::request_close(cx, rt, id, true)? {
+                    break;
+                }
+            }
             Watch::Dialog(n) => {
                 handled = true;
                 if !crate::dialog::dialog_request_close(cx, rt, n, None, true, None)? {
