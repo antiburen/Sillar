@@ -12,11 +12,28 @@ pub const MAX_FILES: usize = 20_000;
 pub const MAX_DEPTH: usize = 32;
 
 /// El archivo del disco tal como estaba al elegirlo. No sale del proceso navegador.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Source {
     pub path: PathBuf,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// Con que se lee si en disco no esta tal cual; `size` es entonces lo que da.
+    pub content: Option<Arc<dyn Content>>,
+}
+
+/// El mismo archivo sin cambios.
+impl PartialEq for Source {
+    fn eq(&self, other: &Source) -> bool {
+        (&self.path, self.size, self.modified) == (&other.path, other.size, other.modified)
+    }
+}
+
+/// El contenido de un archivo guardado de otra forma (los de un origen van cifrados).
+pub trait Content: std::fmt::Debug + Send + Sync {
+    /// Un lector desde `offset`. `None`, o un error al leer: ya no es el mismo.
+    fn open(&self, offset: u64) -> Option<Box<dyn std::io::Read + Send>>;
+    /// Si aun es el mismo, sin abrirlo.
+    fn unchanged(&self) -> bool;
 }
 
 /// Un archivo elegido: lo que la pagina puede saber de el, y su origen.
@@ -42,7 +59,7 @@ impl Chosen {
 
 fn chosen(path: PathBuf, meta: &Metadata, relative: String) -> Option<Chosen> {
     let name = path.file_name()?.to_string_lossy().into_owned();
-    let source = Source { size: meta.len(), modified: meta.modified().ok(), path };
+    let source = Source { size: meta.len(), modified: meta.modified().ok(), path, content: None };
     Some(Chosen { source: Arc::new(source), name, relative })
 }
 

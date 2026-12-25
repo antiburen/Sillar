@@ -272,6 +272,36 @@ pub fn rc4_legacy_pdf(key: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError> {
 fn gcm(key: &[u8], iv: &[u8], aad: &[u8], data: &[u8], tag: &mut [u8; 16], encrypt: bool) -> Result<Vec<u8>, CryptoError> {
     aes_key_ok(key)?;
     let k = symmetric_key(Prov::AesGcm, key)?;
+    gcm_with(&k, iv, aad, data, tag, encrypt)
+}
+
+/// Clave de AES-GCM preparada, para muchas operaciones seguidas (cifrado por bloques).
+pub struct AesGcmKey(Key);
+
+// SAFETY: CNG permite usar el manejador de una clave desde cualquier hilo; aqui nada mas lo tiene.
+unsafe impl Send for AesGcmKey {}
+
+impl AesGcmKey {
+    pub fn new(key: &[u8]) -> Result<AesGcmKey, CryptoError> {
+        aes_key_ok(key)?;
+        Ok(AesGcmKey(symmetric_key(Prov::AesGcm, key)?))
+    }
+
+    /// Como [`aes_gcm_encrypt`].
+    pub fn encrypt(&self, iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError> {
+        let mut tag = [0u8; 16];
+        let out = gcm_with(&self.0, iv, aad, data, &mut tag, true)?;
+        Ok((out, tag))
+    }
+
+    /// Como [`aes_gcm_decrypt`].
+    pub fn decrypt(&self, iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError> {
+        let mut t = *tag;
+        gcm_with(&self.0, iv, aad, data, &mut t, false)
+    }
+}
+
+fn gcm_with(k: &Key, iv: &[u8], aad: &[u8], data: &[u8], tag: &mut [u8; 16], encrypt: bool) -> Result<Vec<u8>, CryptoError> {
     let mut nonce = iv.to_vec();
     let mut a = aad.to_vec();
     let mut info = ffi::AuthInfo {
@@ -289,7 +319,7 @@ fn gcm(key: &[u8], iv: &[u8], aad: &[u8], data: &[u8], tag: &mut [u8; 16], encry
         cb_data: 0,
         dw_flags: 0,
     };
-    crypt(&k, data, None, &mut info as *mut ffi::AuthInfo as *mut c_void, 0, encrypt)
+    crypt(k, data, None, &mut info as *mut ffi::AuthInfo as *mut c_void, 0, encrypt)
 }
 
 /// AES-GCM: devuelve el texto cifrado y la etiqueta completa de 16 bytes (una etiqueta mas corta es

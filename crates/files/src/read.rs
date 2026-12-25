@@ -41,13 +41,13 @@ pub fn assemble(parts: &[Part]) -> Result<Vec<u8>, ReadError> {
     Ok(out)
 }
 
-fn append(out: &mut Vec<u8>, source: &Source, offset: u64, len: u64) -> Result<(), ReadError> {
+fn append(out: &mut Vec<u8>, source: &Arc<Source>, offset: u64, len: u64) -> Result<(), ReadError> {
     let fail = |_| ReadError::NotReadable;
     let mut file = open(source, offset, len)?;
     let before = out.len();
-    let read = (&mut file).take(len).read_to_end(out).map_err(fail)?;
-    // Cambiado mientras se leia: no vale.
-    if read as u64 != len || !unchanged(&file, source) {
+    let read = (&mut file).take(len).read_to_end(out).map_err(fail);
+    // Cambiado mientras se leia, o mas corto: no vale.
+    if read != Ok(len as usize) {
         out.truncate(before);
         return Err(ReadError::NotReadable);
     }
@@ -55,21 +55,37 @@ fn append(out: &mut Vec<u8>, source: &Source, offset: u64, len: u64) -> Result<(
 }
 
 /// El archivo de `source`, tal como estaba al elegirlo, puesto en `offset` para leer `len` bytes.
-pub(crate) fn open(source: &Source, offset: u64, len: u64) -> Result<File, ReadError> {
+pub(crate) fn open(source: &Arc<Source>, offset: u64, len: u64) -> Result<Box<dyn Read + Send>, ReadError> {
     let fail = |_| ReadError::NotReadable;
     if offset.checked_add(len).is_none_or(|end| end > source.size) {
         return Err(ReadError::NotReadable);
+    }
+    if let Some(content) = &source.content {
+        return content.open(offset).ok_or(ReadError::NotReadable);
     }
     let mut file = File::open(&source.path).map_err(fail)?;
     if !unchanged(&file, source) {
         return Err(ReadError::NotReadable);
     }
     file.seek(SeekFrom::Start(offset)).map_err(fail)?;
-    Ok(file)
+    Ok(Box::new(Checked(file, source.clone())))
 }
 
-pub(crate) fn unchanged(f: &File, source: &Source) -> bool {
+fn unchanged(f: &File, source: &Source) -> bool {
     f.metadata().is_ok_and(|m| m.is_file() && m.len() == source.size && m.modified().ok() == source.modified)
+}
+
+/// Un archivo del usuario: si cambia mientras se lee, lo leido no vale.
+struct Checked(File, Arc<Source>);
+
+impl Read for Checked {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(out)?;
+        if !unchanged(&self.0, &self.1) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(n)
+    }
 }
 
 type Job = Box<dyn FnOnce() + Send>;

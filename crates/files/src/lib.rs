@@ -20,7 +20,7 @@ pub use grants::Grants;
 pub use mime::{extensions, mime};
 pub use read::{Part, ReadError, Readers, assemble};
 pub use stream::{PieceReader, Pieces};
-pub use walk::{Chosen, MAX_DEPTH, MAX_FILES, Source, describe, folder};
+pub use walk::{Chosen, Content, MAX_DEPTH, MAX_FILES, Source, describe, folder};
 
 #[cfg(test)]
 mod tests;

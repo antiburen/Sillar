@@ -1,8 +1,7 @@
 //! Un cuerpo que junta bytes y rangos de archivos y se lee del disco a medida que se pide, sin
 //! tenerlo nunca entero en memoria.
 
-use crate::read::{Part, ReadError, open, unchanged};
-use std::fs::File;
+use crate::read::{Part, ReadError, open};
 use std::io::{self, ErrorKind, Read};
 use std::sync::Arc;
 
@@ -63,7 +62,7 @@ pub struct PieceReader {
     next: usize,
     /// Leido del trozo `next`.
     done: u64,
-    file: Option<File>,
+    file: Option<Box<dyn Read + Send>>,
 }
 
 impl Read for PieceReader {
@@ -87,8 +86,7 @@ impl Read for PieceReader {
                     };
                     let want = usize::try_from(len.saturating_sub(self.done)).map_or(out.len(), |left| left.min(out.len()));
                     let n = file.read(&mut out[..want])?;
-                    // Cambiado mientras se leia: lo leido no vale.
-                    if (n == 0 && want > 0) || !unchanged(file, source) {
+                    if n == 0 && want > 0 {
                         return Err(changed());
                     }
                     (n, *len)
