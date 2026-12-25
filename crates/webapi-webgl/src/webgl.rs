@@ -130,6 +130,8 @@ pub(crate) struct GlCtx {
     ever_bound: HashSet<(GlKind, u32)>,
     exts: Vec<(&'static str, Rooted)>,
     dirty: bool,
+    /// Paso de renderizado (`CanvasState::rendered`) en que se presento por ultima vez.
+    presented: Option<u64>,
     /// Atributos pedidos (para restaurar).
     width: u32,
     height: u32,
@@ -288,6 +290,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
         ever_bound: HashSet::new(),
         exts: Vec::new(),
         dirty: true,
+        presented: None,
         width: w,
         height: h,
         x2: v2::Extra::default(),
@@ -314,12 +317,28 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
     Ok(o)
 }
 
-/// Imagen de un `<canvas>` con contexto WebGL como fuente (`drawImage`, `texImage2D`...): el
-/// dibujo de esta tarea si lo hay (sin presentarlo) y si no lo que se ve. `None`: no es WebGL.
+/// Imagen de un `<canvas>` u `OffscreenCanvas` con contexto WebGL, como fuente (`drawImage`,
+/// `texImage2D`...) o para exportarla (`toDataURL`...): el dibujo de esta tarea si lo hay (sin
+/// presentarlo) y si no lo presentado; vacio si, sin `preserveDrawingBuffer`, ya se compuso a la
+/// vista. `None`: no es WebGL, o el contexto se perdio.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn canvas_snapshot(cx: &Cx, rt: &mut Runtime, el: Value) -> Res<Option<crate::Bitmap>> {
     let ctx = cx.slot_get(rt, el, "ctx")?;
     let Some(d) = ctx_of(cx, rt, ctx) else { return Ok(None) };
+    // El lienzo pudo cambiar de tamano sin ninguna orden de GL despues.
+    sync_size(cx, rt, d);
+    let step = cx.cv.rendered.get();
+    let composed = with(cx, d, |g| {
+        let cleared = !g.lost && !g.dirty && !g.attrs.preserve_drawing_buffer && g.presented.is_some_and(|s| s < step);
+        cleared.then(|| (g.canvas, g.offscreen.as_ref().map(|r| r.get(rt)), g.width, g.height, g.attrs.alpha))
+    })
+    .flatten();
+    if let Some((canvas, off, w, h, alpha)) = composed {
+        let node = canvas.or_else(|| off.and_then(|o| crate::canvas::placeholder_node(cx, rt, o)));
+        if node.is_some_and(|n| painted(cx, n)) {
+            return Ok(cleared_bitmap(w, h, alpha));
+        }
+    }
     Ok(with(cx, d, |g| {
         if g.lost {
             return None;
@@ -333,6 +352,34 @@ pub fn canvas_snapshot(cx: &Cx, rt: &mut Runtime, el: Value) -> Res<Option<crate
         g.shown.clone()
     })
     .flatten())
+}
+
+/// El `<canvas>` se pinta: esta en el documento, con caja dentro de la pagina y visible. Solo
+/// entonces lo compone un paso de renderizado (Chrome y Firefox no borran uno oculto).
+fn painted(cx: &Cx, n: NodeId) -> bool {
+    if !cx.doc().is_connected(n) {
+        return false;
+    }
+    cx.with_host(|h, doc| {
+        let scroll = h.scroll_metrics(doc, None);
+        let Some(r) = h.client_rects(doc, n).first().copied() else { return false };
+        r.width > 0.0
+            && r.height > 0.0
+            && r.x + r.width + scroll.scroll_left > 0.0
+            && r.y + r.height + scroll.scroll_top > 0.0
+            && h.computed_style(doc, n, None).is_some_and(|s| s.resolved_value("visibility") == "visible" && s.resolved_value("opacity") != "0")
+    })
+}
+
+/// El bufer de dibujo recien borrado (BGRA): transparente, o negro sin canal alfa.
+fn cleared_bitmap(w: u32, h: u32, alpha: bool) -> Option<crate::Bitmap> {
+    let mut b = vec![0u8; (w as usize).checked_mul(h as usize)?.checked_mul(4)?];
+    if !alpha {
+        for p in b.as_chunks_mut::<4>().0 {
+            p[3] = 255;
+        }
+    }
+    crate::Bitmap::new(w, h, b.into())
 }
 
 /// `texImage2D(video)` de GPU a GPU: define el nivel con el tamano del video y pide la copia
@@ -380,6 +427,12 @@ pub(super) fn video_gpu_upload(
 /// Contexto de `this`, con el tamano del lienzo al dia.
 fn this(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
     let d = ctx_of(cx, rt, call.this).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))?;
+    sync_size(cx, rt, d);
+    Ok(d)
+}
+
+/// Lleva al contexto el tamano actual de su lienzo (que lo borra).
+fn sync_size(cx: &Cx, rt: &mut Runtime, d: u64) {
     let (canvas, off) = with(cx, d, |g| (g.canvas, g.offscreen.as_ref().map(|r| r.get(rt)))).unwrap_or((None, None));
     let size = match (canvas, off) {
         (Some(n), _) => Some(crate::canvas::canvas_size(cx, n)),
@@ -399,7 +452,6 @@ fn this(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
             }
         });
     }
-    Ok(d)
 }
 
 thread_local! {
@@ -418,6 +470,7 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
     });
     let mut placed = false;
     let layers = !ids.is_empty() && cx.with_host(|h, _| h.gl_layers());
+    let step = cx.cv.rendered.get();
     for d in ids {
         // Un `OffscreenCanvas` solo presenta si esta enlazado a un `<canvas>`; si no, lo dibujado
         // sigue en el lienzo para `transferToImageBitmap`.
@@ -444,6 +497,8 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
             {
                 if g.backend.as_mut().is_some_and(|b| b.snapshot()) {
                     g.dirty = false;
+                    g.presented = Some(step);
+                    cx.cv.unrendered.set(true);
                     g.shown = None;
                     g.shown_stale = true;
                     if g.layered != Some((g.width, g.height)) {
@@ -457,6 +512,8 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
             let on = ctx.is_some() && !g.no_layer;
             let frame = if g.dirty && !g.lost && shows && !on {
                 g.dirty = false;
+                g.presented = Some(step);
+                cx.cv.unrendered.set(true);
                 g.backend.as_mut().and_then(|b| b.frame()).map(|p| to_bitmap(&p, g.attrs))
             } else {
                 None

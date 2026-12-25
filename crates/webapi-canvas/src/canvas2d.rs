@@ -1039,32 +1039,61 @@ fn create_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     new_image_data(cx, rt, w, h, None, None)
 }
 
-/// Los pixeles que exportan `toDataURL` y compania. `None`: no hay nada que exportar.
-fn export_pixels(cx: &Cx, rt: &mut Runtime, s: &Surface, what: &str) -> Res<Option<Vec<u8>>> {
-    if !s.origin_clean {
+/// Los pixeles que exportan `toDataURL` y compania (RGBA sin premultiplicar, ancho, alto) del
+/// lienzo `owner` (el elemento o el `OffscreenCanvas`), cuya superficie es `s`. `None`: no hay
+/// nada que exportar.
+fn export_pixels(cx: &Cx, rt: &mut Runtime, owner: Value, s: &Rc<RefCell<Surface>>, what: &str) -> Res<Option<(Vec<u8>, u32, u32)>> {
+    let (clean, empty, width, height) = {
+        let b = s.borrow();
+        (b.origin_clean, b.width == 0 || b.height == 0 || b.backend.is_none(), b.width, b.height)
+    };
+    if !clean {
         return Err(dom_err(cx, rt, "SecurityError", &format!("Failed to execute '{what}': Tainted canvases may not be exported.")));
     }
     // Un lienzo sin pixeles (vacio o demasiado grande) no se exporta.
-    if s.width == 0 || s.height == 0 || s.backend.is_none() {
+    if empty {
         return Ok(None);
     }
-    read_pixels(cx, rt, s, 0, 0, s.width, s.height, what).map(Some)
+    // Un lienzo WebGL exporta su dibujo: su superficie 2D esta vacia.
+    if let Some(d) = (crate::areas::areas().webgl_snapshot)(cx, rt, owner)? {
+        let mut px = d.read_rgba(0, 0, d.width, d.height);
+        if !cx.cv.no_noise.get() {
+            perturb(&mut px, site_key(&site_of(cx)), 0, 0, d.width);
+        }
+        return Ok(Some((px, d.width, d.height)));
+    }
+    // Contexto WebGL sin imagen (perdido). Chrome rechaza `convertToBlob`; con un `<canvas>` da
+    // una imagen transparente, que es su superficie.
+    if what == "convertToBlob" && cx.slot_get(rt, owner, "mode")?.as_number().is_some_and(|m| m >= 3.0) {
+        return Err(dom_err(cx, rt, "NotReadableError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': Readback of the source image has failed."));
+    }
+    let px = read_pixels(cx, rt, &s.borrow(), 0, 0, width, height, what)?;
+    Ok(Some((px, width, height)))
 }
 
 /// `toDataURL`: (tipo, bytes) del lienzo, en el acto.
-fn encode_surface(cx: &Cx, rt: &mut Runtime, s: &Surface, mime: &str, quality: Option<f64>, what: &str) -> Res<Option<(String, Vec<u8>)>> {
-    let Some(px) = export_pixels(cx, rt, s, what)? else { return Ok(None) };
-    Ok(s.backend.as_ref().and_then(|b| b.encode(&px, s.width, s.height, mime, quality)))
+fn encode_surface(
+    cx: &Cx,
+    rt: &mut Runtime,
+    owner: Value,
+    s: &Rc<RefCell<Surface>>,
+    mime: &str,
+    quality: Option<f64>,
+    what: &str,
+) -> Res<Option<(String, Vec<u8>)>> {
+    let Some((px, w, h)) = export_pixels(cx, rt, owner, s, what)? else { return Ok(None) };
+    Ok(s.borrow().backend.as_ref().and_then(|b| b.encode(&px, w, h, mime, quality)))
 }
 
 /// `toBlob` y `convertToBlob`: los pixeles se leen ahora (lo que se dibuje despues no sale) y se
 /// codifican en otro hilo si se puede.
-fn export_later(cx: &Cx, rt: &mut Runtime, s: &Surface, mime: &str, quality: Option<f64>, what: &str, wait: Wait) -> Res<()> {
-    let Some(rgba) = export_pixels(cx, rt, s, what)? else { return settle(cx, rt, wait, CanvasDone::Encoded(None)) };
-    let work = CanvasWork::Encode { rgba, width: s.width, height: s.height, mime: mime.to_string(), quality };
+#[allow(clippy::too_many_arguments)]
+fn export_later(cx: &Cx, rt: &mut Runtime, owner: Value, s: &Rc<RefCell<Surface>>, mime: &str, quality: Option<f64>, what: &str, wait: Wait) -> Res<()> {
+    let Some((rgba, width, height)) = export_pixels(cx, rt, owner, s, what)? else { return settle(cx, rt, wait, CanvasDone::Encoded(None)) };
+    let work = CanvasWork::Encode { rgba, width, height, mime: mime.to_string(), quality };
     let Some((work, wait)) = hand_off(cx, rt, work, wait)? else { return Ok(()) };
     let encoded = match &work {
-        CanvasWork::Encode { rgba, width, height, .. } => s.backend.as_ref().and_then(|b| b.encode(rgba, *width, *height, mime, quality)),
+        CanvasWork::Encode { rgba, width, height, .. } => s.borrow().backend.as_ref().and_then(|b| b.encode(rgba, *width, *height, mime, quality)),
         _ => None,
     };
     settle(cx, rt, wait, CanvasDone::Encoded(encoded))
@@ -1330,11 +1359,8 @@ fn to_data_url(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let mime = mime_arg(cx, rt, call.arg(0))?;
     let q = quality_arg(call.arg(1));
     let surface = element_surface(cx, n);
-    let r = {
-        let s = surface.borrow();
-        encode_surface(cx, rt, &s, &mime, q, "toDataURL")?
-    };
-    match r {
+    let el = cx.wrap(rt, n)?;
+    match encode_surface(cx, rt, el, &surface, &mime, q, "toDataURL")? {
         Some((ty, bytes)) => sv(rt, &format!("data:{ty};base64,{}", crate::window_api::base64_encode(&bytes))),
         None => sv(rt, "data:,"),
     }
@@ -1349,11 +1375,9 @@ fn to_blob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let mime = mime_arg(cx, rt, call.arg(1))?;
     let q = quality_arg(call.arg(2));
     let surface = element_surface(cx, n);
+    let el = cx.wrap(rt, n)?;
     let wait = Wait::Blob(rt.root(call.arg(0)));
-    {
-        let s = surface.borrow();
-        export_later(cx, rt, &s, &mime, q, "toBlob", wait)?;
-    }
+    export_later(cx, rt, el, &surface, &mime, q, "toBlob", wait)?;
     UNDEF
 }
 
@@ -1451,16 +1475,17 @@ fn convert_to_blob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let mime = dict_str(cx, rt, call.arg(0), "type")?.unwrap_or_else(|| "image/png".into()).to_ascii_lowercase();
     let q = dict_num(cx, rt, call.arg(0), "quality")?.filter(|q| (0.0..=1.0).contains(q));
     let p = rt.create_promise();
-    let r = {
+    let (detached, empty) = {
         let b = s.borrow();
-        if b.detached {
-            Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': OffscreenCanvas object is detached."))
-        } else if b.width == 0 || b.height == 0 {
-            Err(dom_err(cx, rt, "IndexSizeError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': The size of the OffscreenCanvas is 0."))
-        } else {
-            let wait = Wait::Convert(rt.root(p));
-            export_later(cx, rt, &b, &mime, q, "convertToBlob", wait)
-        }
+        (b.detached, b.width == 0 || b.height == 0)
+    };
+    let r = if detached {
+        Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': OffscreenCanvas object is detached."))
+    } else if empty {
+        Err(dom_err(cx, rt, "IndexSizeError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': The size of the OffscreenCanvas is 0."))
+    } else {
+        let wait = Wait::Convert(rt.root(p));
+        export_later(cx, rt, call.this, &s, &mime, q, "convertToBlob", wait)
     };
     match r {
         Ok(()) => {}

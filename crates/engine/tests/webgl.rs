@@ -374,3 +374,93 @@ fn calls_on_the_wasm_heap_copy_only_what_they_read() {
     let copied = rsm_shmem::copied_bytes() - before;
     assert!(copied < 1024, "{copied} bytes copiados");
 }
+
+/// Regresion: `toDataURL`, `toBlob` y `convertToBlob` de un lienzo WebGL exportaban su superficie
+/// 2D, vacia. Como en Chrome, dan lo dibujado; sin `preserveDrawingBuffer`, componer un lienzo a
+/// la vista lo vacia (uno suelto u oculto no se compone).
+#[test]
+fn webgl_canvas_exports_what_it_drew() {
+    let mut t = gl2();
+    t.js(r#"
+        window.out = {};
+        window.read = async s => {
+          if (s === 'data:,' || s === null) return String(s);
+          let src;
+          if (typeof s === 'string') { src = new Image(); src.src = s; await src.decode(); } else src = await createImageBitmap(s);
+          const k = document.createElement('canvas'); k.width = src.width; k.height = src.height;
+          const x = k.getContext('2d'); x.drawImage(src, 0, 0);
+          return src.width + 'x' + src.height + ' ' + x.getImageData(0, 0, 1, 1).data.join();
+        };
+        window.blob = c => new Promise(r => c.toBlob(r));
+        window.make = (how, attrs) => {
+          const c = document.createElement('canvas'); c.width = c.height = 4;
+          if (how === 'none') c.style.display = 'none';
+          if (how === 'hidden') c.style.visibility = 'hidden';
+          if (how !== 'detached') document.body.appendChild(c);
+          const g = c.getContext('webgl', attrs); g.clearColor(0, 1, 0, 1); g.clear(g.COLOR_BUFFER_BIT);
+          return c;
+        };
+        window.all = [make('shown'), make('shown', { preserveDrawingBuffer: true }), make('detached'), make('none'), make('hidden')];
+        (async () => {
+          const now = [all.map(c => c.toDataURL()), all.map(blob)];
+          out.url = (await Promise.all(now[0].map(read))).join(' | ');
+          out.blob = (await Promise.all((await Promise.all(now[1])).map(read))).join(' | ');
+        })();
+        'ok'
+        "#);
+    t.settle();
+    // Un fotograma despues de dibujar (reloj manual).
+    t.tick(20).paint();
+    t.tick(20);
+    t.js("(async () => { out.later = (await Promise.all(all.map(c => c.toDataURL()).map(read))).join(' | '); const x = document.createElement('canvas').getContext('2d'); x.drawImage(all[0], 0, 0); out.draw = x.getImageData(0, 0, 1, 1).data.join(); })(); 'ok'");
+    t.settle();
+    let green = "4x4 0,255,0,255";
+    let empty = "4x4 0,0,0,0";
+    assert_eq!(t.js("out.url"), [green; 5].join(" | "));
+    assert_eq!(t.js("out.blob"), [green; 5].join(" | "));
+    assert_eq!(t.js("out.later"), [empty, green, green, green, green].join(" | "));
+    assert_eq!(t.js("out.draw"), "0,0,0,0");
+}
+
+/// Exportar un lienzo WebGL: sin canal alfa, con alfa sin premultiplicar, tras cambiar de tamano,
+/// con un lado 0, perdido, y desde un `OffscreenCanvas`.
+#[test]
+fn webgl_export_edges() {
+    let mut t = gl2();
+    t.js(r#"
+        window.out = [];
+        const read = async s => {
+          if (s === 'data:,') return s;
+          let src;
+          if (typeof s === 'string') { src = new Image(); src.src = s; await src.decode(); } else src = await createImageBitmap(s);
+          const k = document.createElement('canvas'); k.width = src.width; k.height = src.height;
+          const x = k.getContext('2d'); x.drawImage(src, 0, 0);
+          return src.width + 'x' + src.height + ' ' + x.getImageData(0, 0, 1, 1).data.join();
+        };
+        const make = attrs => { const c = document.createElement('canvas'); c.width = c.height = 4; return [c, c.getContext('webgl', attrs)]; };
+        const fill = (g, r, gr, b, a) => { g.clearColor(r, gr, b, a); g.clear(g.COLOR_BUFFER_BIT); };
+        (async () => {
+          let [c, g] = make({ alpha: false });
+          out.push(await read(c.toDataURL()));
+          [c, g] = make({ premultipliedAlpha: false }); fill(g, 0.2, 0.4, 0.6, 0.4);
+          out.push(await read(c.toDataURL()));
+          [c, g] = make(); fill(g, 0, 1, 0, 1); c.width = 8; c.height = 2;
+          out.push(await read(c.toDataURL()));
+          c.width = 0;
+          out.push(c.toDataURL() + ' ' + await new Promise(r => c.toBlob(r)));
+          [c, g] = make(); fill(g, 0, 1, 0, 1); g.getExtension('WEBGL_lose_context').loseContext();
+          out.push(await read(c.toDataURL()));
+          const o = new OffscreenCanvas(4, 4); g = o.getContext('webgl'); fill(g, 0, 0, 1, 1);
+          out.push(await read(await o.convertToBlob()));
+          out.push(await read(await o.convertToBlob()));
+          g.getExtension('WEBGL_lose_context').loseContext();
+          out.push(await o.convertToBlob().then(() => 'ok', e => e.name));
+        })().catch(e => out.push(e.name + ' ' + e.message));
+        'ok'
+        "#);
+    t.settle();
+    assert_eq!(
+        t.js("out.join(' | ')"),
+        "4x4 0,0,0,255 | 4x4 50,103,153,102 | 8x2 0,0,0,0 | data:, null | 4x4 0,0,0,0 | 4x4 0,0,255,255 | 4x4 0,0,255,255 | NotReadableError"
+    );
+}

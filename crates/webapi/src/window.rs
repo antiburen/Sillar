@@ -1029,6 +1029,15 @@ impl Window {
             let _ = crate::eventloop::run_frames(cx, rt, now);
         });
     }
+    /// Se dio un paso de "actualizar el renderizado" (tambien sin callbacks que correr).
+    pub fn rendered(&self) {
+        self.cx.cv.rendered.set(self.cx.cv.rendered.get().wrapping_add(1));
+        self.cx.cv.unrendered.set(false);
+    }
+    /// Un lienzo WebGL se presento y espera su paso de renderizado.
+    pub fn wants_render_step(&self) -> bool {
+        self.cx.cv.unrendered.get()
+    }
     /// Cambio [`crate::Host::gl_layers`], o el anfitrion no pudo poner la capa de los `<canvas>`
     /// `refused`: los lienzos WebGL que la dejan vuelven a entregar su imagen en el acto.
     pub fn gl_layers_changed(&mut self, refused: &[NodeId]) {

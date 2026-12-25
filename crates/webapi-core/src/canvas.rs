@@ -123,6 +123,11 @@ pub struct CanvasState {
     pub touched: RefCell<Vec<std::rc::Weak<RefCell<Surface>>>>,
     /// Desactiva la perturbacion de lecturas (solo para pruebas de conformidad).
     pub no_noise: std::cell::Cell<bool>,
+    /// Pasos de "actualizar el renderizado" dados: componer un lienzo WebGL sin
+    /// `preserveDrawingBuffer` lo borra, y sus lecturas necesitan saber si ya paso uno.
+    pub rendered: std::cell::Cell<u64>,
+    /// Hay un lienzo WebGL presentado al que aun no ha seguido un paso de renderizado.
+    pub unrendered: std::cell::Cell<bool>,
 }
 
 impl CanvasState {
@@ -192,6 +197,13 @@ pub fn has_fresh_frames(cx: &Cx) -> bool {
 #[doc(hidden)] // interno de rsm-webapi
 pub fn has_placeholder(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     offscreen_of(cx, rt, v).is_ok_and(|s| s.borrow().placeholder.is_some())
+}
+
+/// `<canvas>` que muestra el `OffscreenCanvas` `v`, si esta enlazado a uno de este documento.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn placeholder_node(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<NodeId> {
+    let p = offscreen_of(cx, rt, v).ok()?.borrow().placeholder.clone()?;
+    cx.cv.placeholders.borrow().iter().find(|(_, q)| Arc::ptr_eq(q, &p)).map(|(n, _)| *n)
 }
 
 /// Lleva un fotograma de WebGL del `OffscreenCanvas` `v` a su `<canvas>`. Verdadero si lo tiene.

@@ -520,6 +520,7 @@ impl Doc {
     /// cajas o de marcos), un `scrollend` o el tiempo de respuesta a una entrada se perdian.
     fn step_pending(&self) -> bool {
         self.input_waiting
+            || self.dom.script().is_some_and(|s| s.window.wants_render_step())
             || self.view.root_scripted
             || self.view.root_scroll(self.dom.doc()) != self.scroll_seen
             || !self.view.moved_boxes.is_empty()
@@ -677,6 +678,10 @@ impl Doc {
         if std::mem::take(&mut self.input_waiting) {
             self.js(|w| w.perf_presented());
             self.drain(host);
+        }
+        // Lo presentado hasta aqui ya esta compuesto para los scripts que corran despues.
+        if let Some(s) = self.dom.script() {
+            s.window.rendered();
         }
     }
 
