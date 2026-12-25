@@ -308,7 +308,8 @@ pub struct Limits {
     pub stack_values: usize,
     /// Marcos de llamada JS maximos.
     pub call_depth: usize,
-    /// Reentradas nativas maximas (funciones nativas que llaman a JS).
+    /// Tope de reentradas nativas (funciones nativas que llaman a JS). Lo que normalmente corta
+    /// antes es la pila que gastan ([`crate::set_thread_stack_budget`]).
     pub native_depth: u32,
     /// Pruebas: el runtime recolecta en cada punto seguro desde que se crea
     /// ([`Runtime::set_gc_stress`]).
@@ -319,7 +320,7 @@ pub struct Limits {
 }
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { heap_bytes: 256 << 20, stack_values: 1 << 20, call_depth: 10_000, native_depth: 200, parse_depth: 2000, gc_stress: false }
+        Limits { heap_bytes: 256 << 20, stack_values: 1 << 20, call_depth: 10_000, native_depth: 10_000, parse_depth: 2000, gc_stress: false }
     }
 }
 

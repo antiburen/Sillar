@@ -14,6 +14,10 @@ repetidos en alternativas distintas.
 Contando como fallo las 5 781 omitidas por características no soportadas, 87,99 %. Sin compilación JIT, por seguridad:
 el renderer prohíbe el código dinámico, así que el cálculo intensivo será bastante más lento que en Chrome.
 
+La recursión por funciones nativas (`apply`, `forEach`, getters, conversiones, trampas de `Proxy`, generadores) la
+corta la pila gastada, no un número de niveles: cada hilo que ejecuta scripts dice cuánta pueden gastar
+(`set_thread_stack_budget`; la página y los workers lo dicen). Un hilo que no lo dice se queda en 200 reentradas.
+
 La pila de los errores (`stack`) lista las funciones de la biblioteca como V8 (`at Array.map (<anonymous>)`,
 `at g.next (<anonymous>)`), sin las del anfitrión ni las que solo pasan la llamada. El código de `eval` y
 `Function` sale como en V8 (`at eval (eval at f (URL:4:28), <anonymous>:1:6)`), y un error de sintaxis al compilarlo

@@ -127,9 +127,21 @@ pub fn child_main(factory: EngineFactory) -> ! {
         previous(info);
         std::process::abort()
     }));
-    let code = run(chan, factory);
+    // La pagina corre en un hilo con pila amplia, para la recursion de los scripts: Windows solo
+    // gasta memoria en la que se llega a usar.
+    let page = std::thread::Builder::new().name("rsm-page".into()).stack_size(PAGE_STACK_BYTES).spawn(move || {
+        rsm_engine::set_thread_stack_budget(PAGE_SCRIPT_STACK_BYTES);
+        run(chan, factory)
+    });
+    let code = page.ok().and_then(|p| p.join().ok()).unwrap_or(5);
     std::process::exit(code)
 }
+
+/// Pila reservada para el hilo de la pagina.
+const PAGE_STACK_BYTES: usize = 64 << 20;
+/// La que pueden gastar las recursiones de los scripts que pasan por codigo nativo: miles de niveles
+/// (en release, 2 a 5 KiB cada uno); el resto queda para maquetar y compilar al fondo.
+const PAGE_SCRIPT_STACK_BYTES: usize = 24 << 20;
 
 /// Hilo lector del canal con el navegador: las respuestas de fuentes y de WebGL se entregan sin
 /// pasar por el hilo principal (que puede estar esperandolas); el resto va al compositor o al hilo

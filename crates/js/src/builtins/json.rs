@@ -462,7 +462,7 @@ struct Reviver<'a> {
 
 impl Reviver<'_> {
     fn revive(&self, rt: &mut Runtime, holder: ObjId, key: PropKey, source: Option<&Source>, depth: usize) -> Res<Value> {
-        if depth > MAX_REVIVE {
+        if depth > MAX_REVIVE || crate::eval::stack_exhausted(depth as u32 / 4) {
             return Err(rt.range_err("JSON nesting is too deep"));
         }
         let v = rt.get_o(holder, key)?;
@@ -743,7 +743,7 @@ impl Ser {
                 if self.stack.contains(&o) {
                     return Err(rt.type_err("Converting circular structure to JSON"));
                 }
-                if self.stack.len() > MAX_DEPTH.min(rt.limits.native_depth as usize * 4) {
+                if self.stack.len() > MAX_DEPTH.min(rt.limits.native_depth as usize * 4) || crate::eval::stack_exhausted(self.stack.len() as u32 / 4) {
                     return Err(rt.range_err("JSON nesting is too deep"));
                 }
                 self.stack.push(o);

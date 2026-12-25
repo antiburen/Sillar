@@ -220,7 +220,7 @@ impl Runtime {
         if let Kind::Bound(b) = &self.heap.obj(c).kind {
             let t = b.0;
             // Una cadena de funciones ligadas no debe agotar la pila nativa.
-            if self.native_depth >= self.limits.native_depth {
+            if self.native_full() {
                 return Err(self.range_err("Maximum call stack size exceeded"));
             }
             self.native_depth += 1;

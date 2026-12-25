@@ -15,6 +15,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 pub(crate) fn thread_main(init: Init) {
+    rsm_js::set_thread_stack_budget(rsm_webapi_core::worker::WORKER_SCRIPT_STACK_BYTES);
     let pool = init.budget.pool.clone();
     set_thread_pool(pool.clone());
     let _guard = ExitGuard { id: init.id, budget: init.budget.clone(), pending: init.pending.clone(), up: init.up.clone(), services: init.services.clone() };

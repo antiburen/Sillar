@@ -175,8 +175,9 @@
 //! # Pila nativa
 //!
 //! Las llamadas JS no consumen pila nativa; si las reentradas desde codigo nativo
-//! (callbacks, getters, conversiones), acotadas por [`Limits::native_depth`]. Con
-//! el valor por defecto basta 1 MiB de pila. Los fuentes grandes o muy anidados se
+//! (callbacks, getters, conversiones), acotadas por los bytes de pila que gastan
+//! ([`set_thread_stack_budget`]; un hilo que no lo dice se queda en 200 reentradas) y, como tope, por
+//! [`Limits::native_depth`]. Los fuentes grandes o muy anidados se
 //! analizan en un hilo auxiliar temporal: si el proceso no puede crear hilos, solo
 //! se admite anidamiento moderado.
 #![forbid(unsafe_code)]
@@ -222,7 +223,7 @@ pub use api::{
 pub use brand::{LENIENT_THIS, RETURNS_PROMISE};
 pub use builtins::{Matcher, identifier_char, pattern_matches};
 pub use embed::{Embedder, EmbedderId, Slot};
-pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, spawn_background_compile, spawn_compile};
+pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, set_thread_stack_budget, spawn_background_compile, spawn_compile};
 pub use internal::internal_compiles;
 pub use modules::{DynamicImport, ModuleId, ModuleRequest};
 pub use rsm_shmem::LinearBytes;

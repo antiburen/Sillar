@@ -85,6 +85,12 @@ impl Runtime {
         }
     }
 
+    /// Si no cabe otra reentrada nativa: la pila del hilo o el tope de reentradas.
+    #[inline]
+    pub(crate) fn native_full(&self) -> bool {
+        self.native_depth >= self.limits.native_depth || crate::eval::stack_exhausted(self.native_depth)
+    }
+
     fn overflow(&mut self) -> Value {
         self.range_err("Maximum call stack size exceeded")
     }
@@ -218,7 +224,7 @@ impl Runtime {
             }
             return r;
         };
-        if self.native_depth >= self.limits.native_depth {
+        if self.native_full() {
             return Err(self.overflow());
         }
         self.tick()?;
@@ -264,7 +270,7 @@ impl Runtime {
         if self.heap.obj(fo).flags & oflags::CALLABLE == 0 {
             return Err(self.not_fn(f));
         }
-        if self.native_depth >= self.limits.native_depth {
+        if self.native_full() {
             return Err(self.overflow());
         }
         // Un bucle nativo que solo llama a funciones cortas tambien debe poder cortarse.
@@ -367,7 +373,7 @@ impl Runtime {
                 return Err(self.type_err(&format!("{s} is not a constructor")));
             }
         };
-        if self.native_depth >= self.limits.native_depth || self.stack.len() + args.len() + 2 > self.limits.stack_values {
+        if self.native_full() || self.stack.len() + args.len() + 2 > self.limits.stack_values {
             return Err(self.overflow());
         }
         self.native_depth += 1;
@@ -495,7 +501,7 @@ impl Runtime {
         g.awaiting = false;
         let Kind::Func(d) = &self.heap.obj(func).kind else { return Err(self.type_err("not a generator")) };
         let code = d.code.clone();
-        if self.native_depth >= self.limits.native_depth || self.stack.len() + regs.len() > self.limits.stack_values {
+        if self.native_full() || self.stack.len() + regs.len() > self.limits.stack_values {
             if let Kind::Gen(g) = &mut self.heap.obj_mut(co).kind {
                 g.state = GenState::Done;
             }

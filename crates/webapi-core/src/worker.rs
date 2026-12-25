@@ -62,8 +62,10 @@ pub const WORKER_HEAP_BYTES: usize = 64 << 20;
 pub const WORKERS_TOTAL_HEAP_BYTES: usize = 768 << 20;
 /// Lo que tiene que quedar del total para arrancar otro.
 const WORKER_START_BYTES: usize = 8 << 20;
-/// Pila del hilo de cada worker.
-pub const WORKER_STACK_BYTES: usize = 4 << 20;
+/// Pila reservada para el hilo de cada worker (solo ocupa memoria la que se usa).
+pub const WORKER_STACK_BYTES: usize = 32 << 20;
+/// La que pueden gastar las recursiones de sus scripts que pasan por codigo nativo.
+pub const WORKER_SCRIPT_STACK_BYTES: usize = 16 << 20;
 /// Bytes maximos de un mensaje.
 pub const MAX_MESSAGE_BYTES: usize = 128 << 20;
 /// Bytes de mensajes de un worker sin leer por la ventana a partir de los que el worker espera.

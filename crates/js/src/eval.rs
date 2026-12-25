@@ -29,9 +29,46 @@ const BIG_COMPILE_DEPTH: u32 = 20_000;
 /// las profundidades de arriba pide hasta 300 KiB.
 const INLINE_STACK_USED: usize = 256 << 10;
 
+/// Reentradas nativas en un hilo que no dice cuanta pila tiene ([`set_thread_stack_budget`]):
+/// caben en uno de 768 KiB, menos que el principal de un ejecutable.
+const UNDECLARED_DEPTH: u32 = 200;
+/// Lo que se deja libre al compilar en el hilo actual cuando se sabe que le queda pila.
+const INLINE_STACK_ROOM: usize = 1 << 20;
+
 thread_local! {
     /// La cima de la pila en las entradas al motor de este hilo (la direccion mas alta vista).
     static STACK_BASE: Cell<usize> = const { Cell::new(0) };
+    /// 0 si el hilo no ha dicho cuanta pila pueden gastar los scripts.
+    static STACK_BUDGET: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Cuanta pila nativa pueden gastar en este hilo, por debajo de su entrada al motor, las
+/// recursiones que pasan por codigo nativo (`apply`, callbacks, getters, conversiones...). Quien
+/// crea el hilo con una pila amplia lo dice aqui, dejando margen para lo que se ejecuta al fondo
+/// (maquetar, compilar): el motor no mira cuanta tiene el hilo. Mas alla lanza `RangeError`. Sin
+/// decirlo, el hilo se queda en un numero de reentradas pequeno.
+pub fn set_thread_stack_budget(bytes: usize) {
+    STACK_BUDGET.set(bytes);
+}
+
+/// Pila gastada desde la entrada mas alta al motor.
+#[inline]
+fn stack_spent() -> usize {
+    let here = stack_address();
+    let base = STACK_BASE.get();
+    if here > base {
+        STACK_BASE.set(here);
+    }
+    base.saturating_sub(here)
+}
+
+/// Si este hilo no tiene sitio para otra reentrada nativa cuando ya hay `depth`.
+#[inline]
+pub(crate) fn stack_exhausted(depth: u32) -> bool {
+    match STACK_BUDGET.get() {
+        0 => depth >= UNDECLARED_DEPTH,
+        budget => stack_spent() > budget,
+    }
 }
 
 #[inline(never)]
@@ -47,7 +84,8 @@ pub(crate) fn note_stack_base() {
 
 /// Si al hilo le queda pila para compilar en el.
 fn stack_is_shallow() -> bool {
-    STACK_BASE.get().saturating_sub(stack_address()) <= INLINE_STACK_USED
+    let spent = stack_spent();
+    spent <= INLINE_STACK_USED || STACK_BUDGET.get().saturating_sub(spent) >= INLINE_STACK_ROOM
 }
 
 fn parse_compile(text: &[u16], goal: &Goal, strict: bool, parse_depth: u32, compile_depth: u32, env: Option<Arc<EvalEnv>>, base: u32) -> Result<Unit, SynErr> {

@@ -705,3 +705,87 @@ fn nombre_inferido_de_una_funcion_aplazada_tras_recoger() {
         assert!(pila.contains("at contenedor.metodo_aplazado (test.js"), "estres {estres}: {pila}");
     }
 }
+
+/// Cada forma de volver a entrar en el script desde codigo nativo, llamando a `g` otra vez.
+const REENTRADAS: &[&str] = &[
+    "g.apply(null, [])",
+    "g.call(null)",
+    "Reflect.apply(g, null, [])",
+    "g.bind()()",
+    "g(...[])",
+    "[1].forEach(g)",
+    "[1].map(g)",
+    "[2, 1].sort(g)",
+    "'a'.replace('a', g)",
+    "({ set a(v) { g() } }).a = 1",
+    "+{ valueOf: g }",
+    "String({ toString: g })",
+    "new Proxy({}, { get: g }).x",
+    "new Proxy(g, {})()",
+    "Reflect.construct(function () { g() }, [])",
+    "for (const x of (function* () { yield g() })()) {}",
+    "[...(function* () { yield* (function* () { yield g() })() })()]",
+    "JSON.stringify({ toJSON: g })",
+    "JSON.parse('1', g)",
+    "Array.from([1], g)",
+];
+
+/// Recursion sin fin (`0`) o hasta `hasta` niveles por cada forma, en un hilo de `pila` bytes que
+/// declara `gasto` para los scripts: el nombre del error (o nada) y el nivel alcanzado.
+fn hondo(pila: usize, gasto: Option<usize>, hasta: u32) -> Vec<(&'static str, String)> {
+    std::thread::Builder::new()
+        .stack_size(pila)
+        .spawn(move || {
+            if let Some(g) = gasto {
+                rsm_js::set_thread_stack_budget(g);
+            }
+            REENTRADAS
+                .iter()
+                .map(|&body| {
+                    let src = format!(
+                        "var n = 0, e = ''; function g() {{ n++; if (n !== {hasta}) {{ {body} }} return 1 }} try {{ g() }} catch (x) {{ e = x.name }} e + ' ' + n"
+                    );
+                    (body, common::ev(&src))
+                })
+                .collect()
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn recursion_por_reentradas_nativas_hasta_donde_da_la_pila() {
+    let cortas: Vec<_> = hondo(PAGINA.0, Some(PAGINA.1), 3000).into_iter().filter(|(_, r)| r != " 3000").collect();
+    assert!(cortas.is_empty(), "no llegan a 3000 niveles: {cortas:?}");
+}
+
+/// La pila de los hilos de verdad (lo que reserva el hilo y lo que pueden gastar los scripts):
+/// el de la pagina (`rsm-renderer`) y el de un worker (`WORKER_STACK_BYTES`).
+const PAGINA: (usize, usize) = (64 << 20, 24 << 20);
+const WORKER: (usize, usize) = (32 << 20, 16 << 20);
+
+/// Sin fin, en hilos sin declarar nada (los de prueba, y uno como el principal) y en los que declaran: un
+/// `RangeError` en todas, sin desbordar la pila de verdad.
+#[test]
+fn recursion_sin_fin_por_reentradas_nativas() {
+    for (pila, gasto) in
+        [(2 << 20, None), (1 << 20, None), (1 << 20, Some(256 << 10)), (32 << 20, Some(24 << 20)), (PAGINA.0, Some(PAGINA.1)), (WORKER.0, Some(WORKER.1))]
+    {
+        for (body, r) in hondo(pila, gasto, 0) {
+            assert!(r.starts_with("RangeError "), "{body} con {pila} y {gasto:?}: {r}");
+        }
+    }
+}
+
+/// Las recursiones que no pasan por el script tambien se cortan por la pila: cadenas de proxies y de
+/// funciones ligadas, y estructuras anidadas en `JSON` y `flat`.
+#[test]
+fn recursion_nativa_sin_script() {
+    check(&[
+        ("var f = function () { return 1 }; for (var i = 0; i < 100000; i++) f = new Proxy(f, {}); try { f() } catch (e) { e.name }", "RangeError"),
+        ("var b = function () {}; for (var i = 0; i < 100000; i++) b = b.bind(); try { ({}) instanceof b } catch (e) { e.name }", "RangeError"),
+        ("var a = []; for (var i = 0; i < 100000; i++) a = [a]; try { JSON.stringify(a); 'ok' } catch (e) { e.name }", "RangeError"),
+        ("var a = []; for (var i = 0; i < 100000; i++) a = [a]; try { a.flat(Infinity); 'ok' } catch (e) { e.name }", "RangeError"),
+    ]);
+}

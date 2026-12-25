@@ -6,7 +6,7 @@ use super::*;
 /// de proxies no puede agotar la pila.
 macro_rules! guarded {
     ($rt:expr, $body:expr) => {{
-        if $rt.native_depth >= $rt.limits.native_depth {
+        if $rt.native_full() {
             return Err($rt.range_err("Maximum call stack size exceeded"));
         }
         $rt.native_depth += 1;
