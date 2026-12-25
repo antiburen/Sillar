@@ -127,7 +127,8 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
     let base = rsm_webapi_core::page::base_url(cx);
     let (o, origin) = {
         let p = cx.page.borrow();
-        let name = cx.doc().element(n).and_then(|e| e.attr("name")).unwrap_or_default().to_string();
+        let name =
+            rsm_webapi_core::blank::context_name(cx, n).unwrap_or_else(|| cx.doc().element(n).and_then(|e| e.attr("name")).unwrap_or_default().to_string());
         let o = rsm_webapi_core::global::WindowOptions {
             url: "about:blank".into(),
             referrer: p.url.as_str().to_string(),

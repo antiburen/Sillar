@@ -96,6 +96,7 @@ pub(crate) fn window_named(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<Option<
         let root = d.root();
         (root, d.window_named_in(root, name, true), d.named_in_document(name, |e| window_names(e, name)))
     };
+    let frame = crate::blank::frame_named(cx, name, frame);
     if let Some(n) = frame {
         return (crate::areas::areas().content_window)(cx, rt, n).map(Some);
     }

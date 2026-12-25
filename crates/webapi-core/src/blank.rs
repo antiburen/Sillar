@@ -26,6 +26,9 @@ pub struct Blank {
     /// El objeto `window` del contexto de navegacion de cada elemento de marco, desde que se
     /// entrega por primera vez hasta que el elemento sale del documento.
     contexts: RefCell<HashMap<NodeId, Rooted>>,
+    /// El nombre del contexto de cada marco cuando no es el de su atributo `name`: se le pone al
+    /// insertarlo, y despues solo lo cambia `window.name` desde dentro o desde fuera.
+    renamed: RefCell<HashMap<NodeId, String>>,
     /// Si esta ventana es el documento en blanco de un marco: quien la contiene y el elemento.
     up: RefCell<Option<(Weak<Cx>, NodeId)>>,
     /// Su marco salio del documento: su contexto de navegacion ya no existe.
@@ -112,6 +115,9 @@ pub(crate) fn frame_attribute_changed(cx: &Cx, n: NodeId, name: &str, old: Optio
     let d = cx.doc();
     let Some(e) = d.element(n).filter(|e| e.is_html("iframe") && d.is_connected(n)) else { return };
     match name {
+        "name" => {
+            cx.blank.renamed.borrow_mut().entry(n).or_insert_with(|| old.unwrap_or_default().to_string());
+        }
         "sandbox" => {
             cx.blank.frozen.borrow_mut().entry(n).or_insert_with(|| Frozen { governs: old.map(str::to_string), asked: None });
         }
@@ -265,6 +271,32 @@ pub fn is_discarded(cx: &Cx) -> bool {
     cx.dead.get() || cx.blank.discarded.get()
 }
 
+/// El nombre del contexto del marco `n`, si no es el de su atributo.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn context_name(cx: &Cx, n: NodeId) -> Option<String> {
+    cx.blank.renamed.borrow().get(&n).cloned()
+}
+
+/// El marco que se llama `name`: `indexed`, el primero cuyo atributo lo dice, salvo que su contexto
+/// se llame ya de otra forma, o el primero de los que se llaman asi sin decirlo su atributo.
+pub(crate) fn frame_named(cx: &Cx, name: &str, indexed: Option<NodeId>) -> Option<NodeId> {
+    let renamed = cx.blank.renamed.borrow();
+    if renamed.is_empty() {
+        return indexed;
+    }
+    let by_attribute = indexed.filter(|n| renamed.get(n).is_none_or(|v| v == name));
+    let d = cx.doc();
+    renamed.iter().filter(|(n, v)| *v == name && d.is_connected(**n)).map(|(n, _)| *n).chain(by_attribute).reduce(|a, b| d.earlier(a, b))
+}
+
+/// `window.name` de `cx` acaba de cambiar: si es la ventana de un marco, su contexto se llama ya
+/// asi para quien lo contiene.
+pub(crate) fn renamed(cx: &Cx, name: &str) {
+    if let Some((parent, n)) = up(cx).or_else(|| member_parent(cx)) {
+        parent.blank.renamed.borrow_mut().insert(n, name.to_string());
+    }
+}
+
 /// Ejecuta `f` con `realm` activo. Si el realm ya no existe, en el activo.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn in_realm<R>(rt: &mut Runtime, realm: RealmId, f: impl FnOnce(&mut Runtime) -> R) -> R {
@@ -326,6 +358,7 @@ pub(crate) fn close_disconnected(cx: &Cx, rt: &mut Runtime) {
     // Vuelto a insertar, el marco toma el `sandbox` que tenga entonces.
     cx.blank.frozen.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
     cx.blank.contexts.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
+    cx.blank.renamed.borrow_mut().retain(|&n, _| cx.doc().is_connected(n));
     // Vuelto a insertar, el marco empieza por su documento inicial.
     {
         let mut page = cx.page.borrow_mut();

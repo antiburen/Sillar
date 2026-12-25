@@ -730,9 +730,10 @@ fn elementos_con_nombre_en_la_ventana() {
         eq(window.m, document.querySelector('iframe').contentWindow);
         eq(Array.from(window.f, e => e.localName).join(), 'form,p');
         eq(window.nada, undefined);
+        // El marco sigue llamandose como al insertarlo, como en Chrome.
         document.querySelector('iframe').name = 'n';
-        eq(window.m.textContent, 'd');
-        eq(window.n, document.querySelector('iframe').contentWindow);
+        eq(window.m, document.querySelector('iframe').contentWindow);
+        eq(window.n, undefined);
         // Varios con el mismo nombre: una `HTMLCollection` viva en orden de documento, como en
         // Chrome; si queda uno, el elemento.
         document.body.innerHTML = '<object name="o" id="a"></object><img name="o" id="b"><p id="o">c</p>';

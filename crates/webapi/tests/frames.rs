@@ -1773,10 +1773,10 @@ fn frames_are_own_indexed_properties_of_the_window() {
         eq([d.value === a.contentWindow, d.writable, d.enumerable, d.configurable].join(), 'true,false,true,true');
         eq(window[1], b.contentWindow);
         eq([has('0'), has(1), has(2), 0 in window, 2 in window].join(), 'true,true,false,true,false');
-        throws(() => { window[0] = 1; }, 'TypeError');
-        throws(() => { window[7] = 1; }, 'TypeError');
-        throws(() => { delete window[0]; }, 'TypeError');
-        throws(() => Object.defineProperty(window, 0, { value: 1 }), 'TypeError');
+        throws(() => { window[0] = 1; }, 'TypeError', 'escribir 0');
+        throws(() => { window[7] = 1; }, 'TypeError', 'escribir 7');
+        throws(() => { delete window[0]; }, 'TypeError', 'borrar 0');
+        throws(() => Object.defineProperty(window, 0, { value: 1 }), 'TypeError', 'definir 0');
         eq(Reflect.set(window, 5, 1), false);
         throws(() => Object.defineProperty(window, 9, { value: 1 }), 'TypeError');
         eq(window[0], a.contentWindow);
@@ -1793,6 +1793,40 @@ fn frames_are_own_indexed_properties_of_the_window() {
         eq(has(0), false);
         throws(() => { window[3] = 1; }, 'TypeError');
         eq(originAgentCluster, true);
+        "#,
+    );
+}
+
+/// El nombre de un marco es el de su contexto, como en Chrome: el atributo lo pone al insertarlo,
+/// y despues solo lo cambia `window.name`, desde dentro o desde fuera; `window[nombre]` sigue a
+/// ese nombre.
+#[test]
+fn a_frame_is_named_by_its_context() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const f = document.body.appendChild(document.createElement('iframe'));
+        f.name = 'uno';
+        eq([f.contentWindow.name, 'uno' in window, window.uno].join(), ',false,');
+        f.contentWindow.name = 'dentro';
+        eq(window.dentro, f.contentWindow);
+        eq(f.name, 'uno');
+        const g = document.createElement('iframe'); g.name = 'antes'; document.body.appendChild(g);
+        g.name = 'despues';
+        eq(g.contentWindow.name, 'antes');
+        eq(window.antes, g.contentWindow);
+        eq(window.despues, undefined);
+        // Cambiado antes de mirar nunca su ventana.
+        const h = document.createElement('iframe'); h.name = 'p1'; document.body.appendChild(h);
+        h.name = 'p2';
+        eq(window.p1, h.contentWindow);
+        eq(h.contentWindow.name, 'p1');
+        // Vuelto a insertar, el de su atributo de entonces.
+        g.remove(); document.body.appendChild(g);
+        eq(g.contentWindow.name, 'despues');
+        eq(window.despues, g.contentWindow);
+        eq(window.antes, undefined);
         "#,
     );
 }

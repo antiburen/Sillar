@@ -1047,6 +1047,7 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             },
             |cx, rt, call| {
                 let v = arg_str(cx, rt, call, 0)?;
+                crate::blank::renamed(cx, &v);
                 cx.page.borrow_mut().window_name = v.into();
                 UNDEF
             },
