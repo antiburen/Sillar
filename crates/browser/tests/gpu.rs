@@ -424,7 +424,7 @@ fn an_idle_page_releases_its_copy_and_draws_the_same() {
     let page = "data:text/html,<body style='margin:0;height:3000px;background:linear-gradient(%23258,%23c62)'>\
 <div style='margin-left:40px;width:300px;height:900px;background:linear-gradient(90deg,%230a0,%23ddd)'>Texto</div>\
 <style>div:hover{outline:9px solid %23ff0}</style>";
-    // Mas que lo que tarda en soltarse, o casi nada.
+    // Mas que los diez segundos que tarda en soltarse, o casi nada.
     let shot = |tag: &str, wait: u32| {
         let script = format!(
             "esperar_carga
@@ -444,7 +444,7 @@ salir
         assert_not_hung(&o);
         o
     };
-    let (quiet, busy) = (shot("pagina-quieta", 2500), shot("pagina-seguida", 100));
+    let (quiet, busy) = (shot("pagina-quieta", 11_000), shot("pagina-seguida", 100));
     std::fs::copy(busy.dir.join("pagina.png"), quiet.dir.join("seguida.png")).unwrap();
     assert_eq!(difference(&quiet, "pagina.png", "seguida.png"), 0.0, "{}", quiet.dir.display());
 }

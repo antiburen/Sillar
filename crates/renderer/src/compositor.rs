@@ -25,8 +25,29 @@ use std::time::{Duration, Instant};
 const WHEEL_STEP: f32 = 100.0;
 /// Espera maxima del aviso de refresco: sin el, se sigue a este ritmo.
 const TICK_TIMEOUT: Duration = Duration::from_millis(50);
-/// Sin pintar este tiempo, la copia de la pagina se suelta ([`Surface::release`]).
-const IDLE_COPY: Duration = Duration::from_millis(1500);
+/// Sin pintar mucho este tiempo, la copia de la pagina se suelta ([`Surface::release`]). Es largo a
+/// proposito: recuperarla cuesta unos milisegundos en una pantalla grande, y quien lee se para
+/// menos entre un desplazamiento y otro. Un pintado de poco (el cursor que parpadea, una letra) no
+/// lo aplaza.
+const IDLE_COPY: Duration = Duration::from_secs(10);
+/// Tampoco se suelta antes de este tiempo desde un pintado de cualquier tamano.
+const BUSY_PAINT: Duration = Duration::from_millis(150);
+/// Ni con mas de dos pintados en este tiempo (una animacion, escribir seguido): habria que
+/// reservarla una y otra vez.
+const PAINT_PERIOD: Duration = Duration::from_secs(1);
+/// Un pintado es mucho si lleva al navegador mas de esta fraccion de la pagina.
+const LARGE_PAINT: i64 = 16;
+
+fn large_paint(copy: &[Rect], width: u32, height: u32) -> bool {
+    let area: i64 = copy.iter().map(|r| i64::from(r.width) * i64::from(r.height)).sum();
+    area * LARGE_PAINT > i64::from(width) * i64::from(height)
+}
+
+/// Cuando soltar la copia, segun el ultimo pintado de mucho y los tres ultimos de cualquier
+/// tamano, el mas reciente primero.
+fn release_at(large: Instant, paints: [Instant; 3]) -> Instant {
+    (large + IDLE_COPY).max(paints[0] + BUSY_PAINT).max(paints[2] + PAINT_PERIOD)
+}
 /// Fotogramas entre dos resumenes de tiempos.
 const FRAMES_PER_REPORT: u32 = 60;
 /// Zonas a partir de las cuales se unen en una.
@@ -56,8 +77,12 @@ struct View {
     composer: Composer,
     surface: Option<Surface>,
     pixels: Vec<u8>,
-    /// Ultima vez que se pinto en `pixels`, mientras no se haya soltado.
-    painted: Option<Instant>,
+    /// `pixels` tiene la copia y aun no se ha soltado.
+    held: bool,
+    /// Ultimo pintado de mucho ([`large_paint`]).
+    large: Instant,
+    /// Los tres ultimos pintados, el mas reciente primero.
+    paints: [Instant; 3],
     seq: u32,
     /// Permiso para un fotograma, y cuando se pidio el siguiente.
     token: bool,
@@ -107,8 +132,8 @@ impl Compositor {
         loop {
             let now = Instant::now();
             let due = |v: &View| {
-                let idle = v.painted.filter(|_| v.surface.as_ref().is_some_and(|s| !s.busy[0]));
-                v.asked.map(|a| a + TICK_TIMEOUT).into_iter().chain(idle.map(|t| t + IDLE_COPY)).min()
+                let idle = v.held && v.surface.as_ref().is_some_and(|s| !s.busy[0]);
+                v.asked.map(|a| a + TICK_TIMEOUT).into_iter().chain(idle.then(|| release_at(v.large, v.paints))).min()
             };
             let next = self.views.values().filter_map(due).map(|t| t.saturating_duration_since(now)).min();
             match rx.recv_timeout(next.unwrap_or(Duration::from_secs(60))) {
@@ -182,7 +207,9 @@ impl Compositor {
                     composer: Composer::default(),
                     surface: None,
                     pixels: Vec::new(),
-                    painted: None,
+                    held: false,
+                    large: now,
+                    paints: [now; 3],
                     seq: 0,
                     token: true,
                     asked: None,
@@ -239,7 +266,7 @@ impl Compositor {
                 if !visible {
                     // Sin superficie ni pixeles mientras esta oculta: el navegador enviara otra.
                     v.surface = None;
-                    (v.pixels, v.painted) = (Vec::new(), None);
+                    (v.pixels, v.held) = (Vec::new(), false);
                     v.composer.forget();
                     if std::mem::take(&mut v.unseen) {
                         let _ = self.main.send(Wake::Shown(page));
@@ -292,11 +319,12 @@ impl Compositor {
                 let _ = self.main.send(Wake::Tick(page));
             }
         }
-        if v.painted.is_some_and(|t| now >= t + IDLE_COPY)
+        if v.held
+            && now >= release_at(v.large, v.paints)
             && let Some(s) = v.surface.as_mut().filter(|s| !s.busy[0])
         {
             s.release(&mut v.pixels);
-            v.painted = None;
+            v.held = false;
         }
         let mut ask = v.wants_tick;
         if v.visible && v.token && (v.composer.dirty() || v.composer.gliding()) {
@@ -317,8 +345,8 @@ impl Compositor {
                 }
                 v.placed = placed;
             }
-            let out = paint(&self.raster, page, v);
-            v.painted = (!v.pixels.is_empty()).then_some(now);
+            let out = paint(&self.raster, page, v, now);
+            v.held = !v.pixels.is_empty();
             match out {
                 Painted::Blocked => {}
                 Painted::Same => {
@@ -420,7 +448,7 @@ enum Painted {
 }
 
 /// Pinta lo que cambio en la copia local y lo lleva a un buffer libre de la superficie.
-fn paint(raster: &rsm_gfx::Renderer, page: PageId, v: &mut View) -> Painted {
+fn paint(raster: &rsm_gfx::Renderer, page: PageId, v: &mut View, now: Instant) -> Painted {
     let (w, h) = (v.width, v.height);
     let Some(s) = v.surface.as_mut().filter(|s| s.layout.width == w && s.layout.height == h) else { return Painted::Blocked };
     if v.composer.size() != Some((w, h)) {
@@ -437,19 +465,19 @@ fn paint(raster: &rsm_gfx::Renderer, page: PageId, v: &mut View) -> Painted {
     let mut copy: Vec<IRect> = c.damage.clone();
     copy.extend(c.scroll.map(|s| s.2));
     let copy = coalesce(copy, w, h);
-    // Desplazando se reutilizan pixeles de cualquier parte de la zona.
-    if !s.restore(&mut v.pixels, buffer, &copy, if c.scroll.is_none() { &damage } else { &[] }) {
+    if !s.prepare(&mut v.pixels, buffer, &copy, &damage, c.scroll) {
         v.composer.forget();
         return Painted::Blocked;
-    }
-    if let Some((dx, dy, area)) = c.scroll {
-        rsm_gfx::scroll(&mut v.pixels, w, h, stride, area, dx, dy);
     }
     let part = Part { origin: c.origin, moves: &c.moves, skip: &c.skip };
     raster.render_part(&c.frame.list, part, &mut v.pixels, w, h, stride, &c.damage);
     if !s.write(&v.pixels, buffer, &copy) {
         return Painted::Blocked;
     }
+    if large_paint(&copy, w, h) {
+        v.large = now;
+    }
+    v.paints = [now, v.paints[0], v.paints[1]];
     s.busy[buffer] = true;
     v.seq = v.seq.wrapping_add(1);
     Painted::Done(Box::new(ToBrowser::FrameReady { page, doc: v.doc, surface: s.id, buffer: buffer as u8, seq: v.seq, damage: copy }))
@@ -494,6 +522,39 @@ mod tests {
         assert_eq!(v, vec![Rect::new(0, 0, 100, 80), Rect::new(90, 70, 30, 30)]);
         let many: Vec<IRect> = (0..40).map(|i| IRect::new(i * 3, 0, 1, 1)).collect();
         assert_eq!(coalesce(many, 120, 100), vec![Rect::new(0, 0, 118, 1)]);
+    }
+
+    /// El cursor que parpadea no impide soltar la copia; una animacion o escribir seguido, si.
+    #[test]
+    fn small_paints_delay_the_release_only_while_they_keep_coming() {
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        // Los momentos en que se soltaria pintando cada `every` ms durante 30 s tras uno de mucho.
+        let releases = |every: u64| -> Vec<u64> {
+            let mut paints = [start; 3];
+            let mut at = Vec::new();
+            for n in 1..=30_000 / every {
+                let due = release_at(start, paints);
+                if due < ms(n * every) {
+                    at.push(due.duration_since(start).as_millis() as u64);
+                }
+                paints = [ms(n * every), paints[0], paints[1]];
+            }
+            at
+        };
+        // Sin pintar nada mas, a los diez segundos.
+        assert_eq!(release_at(start, [start; 3]), ms(10_000));
+        // El cursor: a los diez segundos y despues de cada parpadeo.
+        assert_eq!(releases(530)[..3], [10_000, 10_220, 10_750]);
+        // Cinco o diez fotogramas por segundo, o teclas seguidas: nunca.
+        assert!([100, 200, 300].iter().all(|&every| releases(every).is_empty()));
+        // Dos pintados juntos no bastan para retenerla, y se espera 150 ms tras el ultimo.
+        assert_eq!(release_at(start, [ms(20_050), ms(20_000), ms(18_000)]), ms(20_200));
+        let caret = [Rect::new(10, 10, 2, 40)];
+        assert!(!large_paint(&caret, 1920, 992));
+        assert!(!large_paint(&[Rect::new(0, 0, 1920, 62)], 1920, 992));
+        assert!(large_paint(&[Rect::new(0, 0, 1920, 63)], 1920, 992));
+        assert!(!large_paint(&[], 1920, 992));
     }
 
     /// La rueda girada mientras se veia un documento no toca el siguiente: ni lo desplaza ni le llega.

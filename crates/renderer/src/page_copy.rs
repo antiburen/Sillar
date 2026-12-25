@@ -1,7 +1,9 @@
 //! La superficie en la que la pagina entrega sus fotogramas, y la copia propia en la que se pintan.
 //! Quieta un rato, la copia se suelta: el primer bufer de la superficie se queda con la pagina
 //! entera, y antes de cada pintado se leen de el los rectangulos que ese pintado vaya a entregar.
+//! Al desplazar se leen ya desplazados: asi no hay que mover despues lo leido.
 
+use rsm_gfx::IRect;
 use rsm_protocol::{Rect, SurfaceLayout};
 use rsm_sys::ipc::SharedMemory;
 use std::ops::Range;
@@ -40,21 +42,47 @@ impl Surface {
         self.released
     }
 
-    /// Antes de pintar lo que se entregara en `buffer` (`copy`): lee lo que la copia no tiene. Lo
-    /// de `covered` se pinta entero y no hace falta.
-    pub(crate) fn restore(&mut self, pixels: &mut [u8], buffer: usize, copy: &[Rect], covered: &[Rect]) -> bool {
-        if !self.released {
-            return true;
-        }
-        let Some(base) = self.layout.buffer_offset(0) else { return false };
-        if buffer != 0 {
+    /// Antes de pintar lo que se entregara en `buffer` (`copy`): desplaza la copia como pide
+    /// `scroll` (`dx`, `dy`, zona) y lee lo que no tiene. Lo de `damage`, que incluye lo que asoma
+    /// al desplazar, se pinta despues entero.
+    pub(crate) fn prepare(&mut self, pixels: &mut [u8], buffer: usize, copy: &[Rect], damage: &[Rect], scroll: Option<(i32, i32, IRect)>) -> bool {
+        if self.released {
+            let Some(base) = self.layout.buffer_offset(0) else { return false };
+            if buffer == 0 {
+                return self.read_back(base, pixels, copy, damage, scroll);
+            }
             // El primero dejara de estar al dia: la copia vuelve entera.
             self.released = false;
-            return self.shm.read(base, pixels).is_ok();
+            if self.shm.read(base, pixels).is_err() {
+                return false;
+            }
         }
+        if let Some((dx, dy, area)) = scroll {
+            rsm_gfx::scroll(pixels, self.layout.width, self.layout.height, self.layout.stride(), area, dx, dy);
+        }
+        true
+    }
+
+    /// Lee del primer bufer, que empieza en `base`, lo de `copy` que no se vaya a pintar, cada cosa
+    /// en el sitio en que queda tras desplazar.
+    fn read_back(&self, base: usize, pixels: &mut [u8], copy: &[Rect], damage: &[Rect], scroll: Option<(i32, i32, IRect)>) -> bool {
+        let (dx, dy, area) = scroll.unwrap_or_default();
+        let area = area.intersect(&IRect::new(0, 0, self.layout.width as i32, self.layout.height as i32));
+        // Lo que recibe pixeles de otro sitio de la zona, y a cuantos bytes esta ese sitio.
+        let moved = area.intersect(&area.translate(dx, dy));
+        let shift = dy as isize * self.layout.stride() as isize + dx as isize * 4;
         let contains = |o: &Rect, r: &Rect| o.x <= r.x && o.y <= r.y && o.x + o.width >= r.x + r.width && o.y + o.height >= r.y + r.height;
-        let wanted = copy.iter().filter(|r| !covered.iter().any(|c| contains(c, r)));
-        wanted.flat_map(|r| rows(self.layout, *r)).all(|at| self.shm.read(base + at.start, &mut pixels[at]).is_ok())
+        let mut read = |r: IRect, back: isize| {
+            r.is_empty()
+                || rows(self.layout, Rect::new(r.x, r.y, r.w, r.h)).all(|at| {
+                    let Some(source) = (base + at.start).checked_add_signed(-back) else { return false };
+                    self.shm.read(source, &mut pixels[at]).is_ok()
+                })
+        };
+        copy.iter().filter(|r| !damage.iter().any(|d| contains(d, r))).all(|r| {
+            let r = IRect::new(r.x, r.y, r.width, r.height);
+            outside(r, area).into_iter().all(|part| read(part, 0)) && read(r.intersect(&moved), shift)
+        })
     }
 
     /// Lleva `copy` de la copia a `buffer`.
@@ -76,10 +104,23 @@ impl Surface {
     }
 }
 
+/// Lo de `r` que cae fuera de `area`, en cuatro franjas como mucho (las vacias tambien van).
+fn outside(r: IRect, area: IRect) -> [IRect; 4] {
+    let inner = r.intersect(&area);
+    if inner.is_empty() {
+        return [r, IRect::default(), IRect::default(), IRect::default()];
+    }
+    [
+        IRect::from_ltrb(r.x, r.y, r.right(), inner.y),
+        IRect::from_ltrb(r.x, inner.bottom(), r.right(), r.bottom()),
+        IRect::from_ltrb(r.x, inner.y, inner.x, inner.bottom()),
+        IRect::from_ltrb(inner.right(), inner.y, r.right(), inner.bottom()),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_gfx::IRect;
 
     const W: u32 = 61;
     const H: u32 = 43;
@@ -123,7 +164,7 @@ mod tests {
         let full = Rect::new(0, 0, W as i32, H as i32);
         let (mut pixels, mut whole, mut shown) = (Vec::new(), vec![0; len], vec![0; len]);
         let mut random = Random(0x1234_5678_9ABC_DEF1);
-        let (mut releases, mut scrolled, mut second) = (0, 0, 0);
+        let (mut releases, mut scrolled, mut shifted, mut second) = (0, 0, 0, 0);
         for step in 0..20_000 {
             for busy in &mut s.busy {
                 *busy &= random.below(3) == 0;
@@ -155,10 +196,8 @@ mod tests {
             if random.below(6) == 0 {
                 copy.push(random.rect());
             }
-            assert!(s.restore(&mut pixels, buffer, &copy, if scroll.is_none() { &damage } else { &[] }), "paso {step}");
-            if let Some((dx, dy, area)) = scroll {
-                rsm_gfx::scroll(&mut pixels, W, H, stride, area, dx, dy);
-            }
+            shifted += u32::from(s.released && buffer == 0 && scroll.is_some());
+            assert!(s.prepare(&mut pixels, buffer, &copy, &damage, scroll), "paso {step}");
             fill(&mut pixels, layout, &damage, step);
             fill(&mut whole, layout, &damage, step);
             assert!(s.write(&pixels, buffer, &copy), "paso {step}");
@@ -171,6 +210,6 @@ mod tests {
             let different = shown.iter().zip(&whole).filter(|(a, b)| a != b).count();
             assert_eq!(different, 0, "paso {step}");
         }
-        assert!(releases > 500 && scrolled > 1000 && second > 1000, "{releases} {scrolled} {second}");
+        assert!(releases > 500 && scrolled > 1000 && shifted > 100 && second > 1000, "{releases} {scrolled} {shifted} {second}");
     }
 }
