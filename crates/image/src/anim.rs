@@ -54,7 +54,9 @@ impl<'a> Animation<'a> {
         }
     }
 
-    /// Veces que se repite la animacion (0 = infinitamente; 1 = una sola pasada).
+    /// Veces que se muestra la animacion (0 = infinitamente; 1 = una sola pasada), contadas como
+    /// Chrome. En GIF el dato puede ir detras de los primeros fotogramas: solo es definitivo tras
+    /// recorrerlos.
     pub fn loop_count(&self) -> u32 {
         match &self.inner {
             Inner::Png(a) => a.loop_count(),

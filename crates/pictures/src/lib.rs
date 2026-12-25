@@ -730,7 +730,6 @@ fn natural(w: u32, h: u32) -> SvgSize {
 /// Hilo de una imagen animada. Termina cuando la pagina deja de escuchar.
 fn animate(data: &[u8], size: &AtomicU64, tx: &SyncSender<(Bitmap, Duration)>, waker: &Waker) {
     let Ok(mut a) = rsm_image::Animation::new(data, &LIMITS) else { return };
-    let loops = a.loop_count();
     let mut pass = 0;
     loop {
         let mut frames = 0u32;
@@ -745,6 +744,9 @@ fn animate(data: &[u8], size: &AtomicU64, tx: &SyncSender<(Bitmap, Duration)>, w
             waker();
         }
         pass += 1;
+        // Despues de la pasada: un GIF puede decir cuantas veces se repite detras de sus primeros
+        // cuadros, y antes de leerlo cuenta como una.
+        let loops = a.loop_count();
         if frames < 2 || (loops != 0 && pass >= loops) {
             return;
         }
@@ -782,6 +784,74 @@ mod tests {
 
     fn keep(images: &mut Images, used: &[&Rc<str>], now: Instant) {
         images.keep(&used.iter().map(|k| (*k).clone()).collect(), now);
+    }
+
+    /// Cuantos cuadros entrega el hilo de una animacion, mirando como mucho 40.
+    fn delivered(data: Vec<u8>) -> usize {
+        let (tx, frames) = sync_channel(1);
+        let waker: Waker = Arc::new(|| {});
+        let thread = std::thread::spawn(move || animate(&data, &AtomicU64::new(1 << 32 | 1), &tx, &waker));
+        let seen = frames.iter().take(40).count();
+        drop(frames);
+        thread.join().unwrap();
+        seen
+    }
+
+    /// Un GIF de dos cuadros de 1 x 1. `repeat` es la extension NETSCAPE, con las repeticiones que
+    /// pide y si va detras del primer cuadro.
+    fn gif(repeat: Option<(u16, bool)>) -> Vec<u8> {
+        let mut data = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+        let extension = |data: &mut Vec<u8>, late: bool| {
+            if let Some((n, _)) = repeat.filter(|r| r.1 == late) {
+                data.extend_from_slice(b"\x21\xff\x0bNETSCAPE2.0\x03\x01");
+                data.extend_from_slice(&n.to_le_bytes());
+                data.push(0);
+            }
+        };
+        extension(&mut data, false);
+        for pixel in [0x44, 0x4c] {
+            data.extend_from_slice(b"\x21\xf9\x04\0\x02\0\0\0\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02");
+            data.extend_from_slice(&[pixel, 1, 0]);
+            if pixel == 0x44 {
+                extension(&mut data, true);
+            }
+        }
+        data.push(0x3b);
+        data
+    }
+
+    #[test]
+    fn a_gif_repeats_as_many_times_as_it_asks_wherever_it_says_so() {
+        // Sin la extension, una vuelta; con N, la primera y N mas; con 0, sin fin. Como Chrome.
+        assert_eq!(delivered(gif(None)), 2);
+        for late in [false, true] {
+            assert_eq!(delivered(gif(Some((1, late)))), 4, "detras del primer cuadro: {late}");
+            assert_eq!(delivered(gif(Some((3, late)))), 8, "detras del primer cuadro: {late}");
+            assert_eq!(delivered(gif(Some((0, late)))), 40, "detras del primer cuadro: {late}");
+        }
+    }
+
+    /// El CRC de un bloque PNG.
+    fn crc(data: &[u8]) -> u32 {
+        !data.iter().fold(!0u32, |c, &b| (0..8).fold(c ^ u32::from(b), |c, _| (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())))
+    }
+
+    #[test]
+    fn animated_png_and_webp_play_as_many_times_as_they_say() {
+        // Los dos de tres cuadros; aqui N es el total de vueltas y 0, sin fin. Como Chrome.
+        for plays in [0u8, 1, 2] {
+            let expected = if plays == 0 { 40 } else { usize::from(plays) * 3 };
+            let mut png = include_bytes!("../../image/tests/data/apng.png").to_vec();
+            let at = png.windows(4).position(|w| w == b"acTL").unwrap();
+            png[at + 8..at + 12].copy_from_slice(&u32::from(plays).to_be_bytes());
+            let sum = crc(&png[at..at + 12]);
+            png[at + 12..at + 16].copy_from_slice(&sum.to_be_bytes());
+            assert_eq!(delivered(png), expected, "APNG con {plays}");
+            let mut webp = include_bytes!("../../image/tests/data/webp_anim.webp").to_vec();
+            let at = webp.windows(4).position(|w| w == b"ANIM").unwrap();
+            webp[at + 12..at + 14].copy_from_slice(&[plays, 0]);
+            assert_eq!(delivered(webp), expected, "WebP con {plays}");
+        }
     }
 
     #[test]
