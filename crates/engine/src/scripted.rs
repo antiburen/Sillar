@@ -765,7 +765,10 @@ impl Doc {
             for n in q.left_moments {
                 self.edit_moment(n, |m, _, _| m.leave());
             }
-            let kept = self.view.popup.as_ref().is_some_and(|p| p.picker.as_ref().is_some_and(|o| o.kept(self.view.ui.focus)));
+            // La lista de un `<select>` sigue abierta mientras el foco sea suyo: el clic que la abre
+            // se lo da.
+            let focus = self.view.ui.focus;
+            let kept = self.view.popup.as_ref().is_some_and(|p| p.picker.as_ref().map_or(focus == Some(p.node), |o| o.kept(focus)));
             if !kept {
                 self.close_popup(true);
             }

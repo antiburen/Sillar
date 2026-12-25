@@ -849,3 +849,22 @@ fn a_second_button_does_not_free_the_first() {
     t.click(x, y);
     assert_eq!(t.js("buttons.join()"), "mousedown0,mouseup0");
 }
+
+#[test]
+fn a_select_opens_with_one_click_when_the_page_has_scripts() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><select id=s><option>uno</option><option>dos</option></select><input id=x><script>0</script>");
+    let closed = t.paint().items.len();
+    t.click_on("s").settle();
+    assert!(t.paint().items.len() > closed, "la lista sigue abierta");
+    // Las flechas la recorren: nada se elige hasta Intro.
+    t.key(Key::Down).settle();
+    assert_eq!(t.js("s.value"), "uno");
+    t.key(Key::Enter).settle();
+    assert_eq!(t.js("s.value"), "dos");
+    // Si el foco se va, la lista se cierra.
+    t.click_on("s").settle();
+    t.js("x.focus(); 0");
+    t.settle();
+    assert_eq!(t.paint().items.len(), closed);
+}
