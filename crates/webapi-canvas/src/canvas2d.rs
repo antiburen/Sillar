@@ -815,8 +815,7 @@ fn text_op(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResu
     }
     let anchor = anchor(st.align, rtl);
     let mut font = st.font_spec.clone();
-    font.letter_spacing = px_len(&st.letter_spacing);
-    font.word_spacing = px_len(&st.word_spacing);
+    (font.letter_spacing, font.word_spacing) = (spacing_px(&st.letter_spacing, font.size), spacing_px(&st.word_spacing, font.size));
     let line = st.line.clone();
     draw(cx, d, |b, s| {
         b.draw(
@@ -838,8 +837,17 @@ fn text_op(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResu
     UNDEF
 }
 
-fn px_len(s: &str) -> f32 {
-    s.strip_suffix("px").and_then(|v| v.parse().ok()).unwrap_or(0.0)
+/// Un largo de `letterSpacing` o `wordSpacing` en sus partes: numero y unidad.
+fn spacing_parts(s: &str) -> Option<(f32, &str)> {
+    let number = s.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    let unit = &s[number.len()..];
+    let n: f32 = number.parse().ok().filter(|n: &f32| n.is_finite())?;
+    crate::style::length_px(n, unit, 1.0).map(|_| (n, unit))
+}
+
+/// En pixeles; lo relativo, al tamano de la letra de ahora.
+fn spacing_px(s: &str, font_size: f32) -> f32 {
+    spacing_parts(s).and_then(|(n, unit)| crate::style::length_px(n, unit, font_size)).unwrap_or(0.0)
 }
 
 fn anchor(align: u8, rtl: bool) -> TextAnchor {
@@ -877,8 +885,7 @@ fn measure_text(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let text: String = text.chars().map(|c| if matches!(c, '\t' | '\n' | '\u{c}' | '\r') { ' ' } else { c }).collect();
     let Some((st, surface, rtl)) = with_ctx(cx, d, |c| (c.st.clone(), c.surface.clone(), resolved_rtl(cx, c))) else { return UNDEF };
     let mut font = st.font_spec.clone();
-    font.letter_spacing = px_len(&st.letter_spacing);
-    font.word_spacing = px_len(&st.word_spacing);
+    (font.letter_spacing, font.word_spacing) = (spacing_px(&st.letter_spacing, font.size), spacing_px(&st.word_spacing, font.size));
     let m = {
         let mut s = surface.borrow_mut();
         match s.backend.as_mut() {
@@ -2067,9 +2074,8 @@ fn spacing_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo, word: bool) -> HostRe
     let d = this_ctx(cx, rt, call)?;
     let s = arg_str(cx, rt, call, 0)?;
     let t = s.trim();
-    let px = if t == "0" { Some(0.0) } else { t.strip_suffix("px").and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite()) };
-    if let Some(v) = px {
-        let text = format!("{}px", crate::window_api::fmt_num(v as f64));
+    if let Some((v, unit)) = spacing_parts(if t == "0" { "0px" } else { t }) {
+        let text = format!("{}{unit}", crate::window_api::fmt_num(v as f64));
         with_ctx(cx, d, |c| if word { c.st.word_spacing = text } else { c.st.letter_spacing = text });
     }
     UNDEF

@@ -31,6 +31,23 @@ pub fn color_string(c: [u8; 4]) -> String {
 const SIZE_KEYWORDS: [(&str, f32); 8] =
     [("xx-small", 9.0), ("x-small", 10.0), ("small", 13.0), ("medium", 16.0), ("large", 18.0), ("x-large", 24.0), ("xx-large", 32.0), ("xxx-large", 48.0)];
 
+/// `n` de la unidad de largo `unit` en pixeles; `base` es el tamano de la letra, para las
+/// relativas a ella. `None`: la unidad no se entiende.
+pub(crate) fn length_px(n: f32, unit: &str, base: f32) -> Option<f32> {
+    Some(match unit {
+        "px" => n,
+        "pt" => n * 4.0 / 3.0,
+        "pc" => n * 16.0,
+        "in" => n * 96.0,
+        "cm" => n * 96.0 / 2.54,
+        "mm" => n * 96.0 / 25.4,
+        "q" => n * 96.0 / 101.6,
+        "em" | "rem" => n * base,
+        "ex" | "ch" => n * base / 2.0,
+        _ => return None,
+    })
+}
+
 /// Interpreta el atajo `font` de CSS. `base` es el tamano de referencia para `em` y `%`.
 /// Devuelve la fuente y su serializacion (sin `line-height`), o `None` si no es valido.
 pub fn parse_font(s: &str, base: f32) -> Option<(FontSpec, String)> {
@@ -113,21 +130,11 @@ pub fn parse_font(s: &str, base: f32) -> Option<(FontSpec, String)> {
         if !n.is_finite() || n < 0.0 {
             return None;
         }
-        Some(match unit {
-            "px" => n,
-            "pt" => n * 4.0 / 3.0,
-            "pc" => n * 16.0,
-            "in" => n * 96.0,
-            "cm" => n * 96.0 / 2.54,
-            "mm" => n * 96.0 / 25.4,
-            "q" => n * 96.0 / 101.6,
-            "em" | "rem" => n * base,
-            "%" => n * base / 100.0,
-            "ex" => n * base / 2.0,
-            "ch" => n * base / 2.0,
-            "" if n == 0.0 => 0.0,
-            _ => return None,
-        })
+        match unit {
+            "%" => Some(n * base / 100.0),
+            "" => (n == 0.0).then_some(0.0),
+            _ => length_px(n, unit, base),
+        }
     };
     if let Some(k) = SIZE_KEYWORDS.iter().find(|k| k.0 == tok) {
         size = Some((k.1, format!("{}px", k.1)));

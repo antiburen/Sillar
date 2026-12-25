@@ -661,3 +661,21 @@ fn shadow_blur_sees_beyond_the_edge() {
     let middle = px(&mut t, "x", 42, 40)[3];
     assert!((top - middle).abs() <= 2 && middle > 240, "{top} {middle}");
 }
+
+/// `letterSpacing` y `wordSpacing` admiten largos con otras unidades; lo relativo sigue a la
+/// letra del momento.
+#[test]
+fn text_spacing_takes_css_lengths() {
+    let mut t = page("<canvas id=c></canvas><script>window.x = c.getContext('2d');</script>");
+    let out = t.js(r#"
+        x.font = '20px serif';
+        const base = x.measureText('aaaaaaaaaa').width;
+        const extra = (v) => { x.letterSpacing = '0px'; x.letterSpacing = v; return x.letterSpacing + '=' + Math.round(x.measureText('aaaaaaaaaa').width - base); };
+        const set = ['1em', '12pt', '1rem', '1.5e1px', '2q', '10%', 'calc(1px)', '5', 'em'].map(extra).join(' ');
+        x.letterSpacing = '1em'; x.font = '40px serif';
+        const bigger = Math.round(x.measureText('aaaaaaaaaa').width - 2 * base);
+        x.letterSpacing = '0px'; const words = x.measureText('a a a').width; x.wordSpacing = '1em';
+        [set, bigger, x.wordSpacing, Math.round(x.measureText('a a a').width - words)].join('|')
+    "#);
+    assert_eq!(out, "1em=200 12pt=160 1rem=200 15px=150 2q=19 0px=0 0px=0 0px=0 0px=0|400|1em|80");
+}
