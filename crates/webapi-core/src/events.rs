@@ -1080,8 +1080,11 @@ pub fn anyone_listens(cx: &Cx, rt: &mut Runtime, path: &[Value], ty: &str) -> bo
 #[doc(hidden)] // interno de rsm-webapi
 pub fn dispatch_along(cx: &Cx, rt: &mut Runtime, path: &[Value], ev: Value, d: u64) -> Res<bool> {
     let depth = DEPTH.with(|x| x.get());
-    if depth >= crate::limits::MAX_DISPATCH_DEPTH || path.is_empty() {
-        return Err(cx.range_error(rt, "Maximum event dispatch depth exceeded"));
+    if path.is_empty() {
+        return Err(cx.range_error(rt, "Event dispatch without a path"));
+    }
+    if depth >= crate::limits::MAX_DISPATCH_DEPTH {
+        return Ok(true);
     }
     DEPTH.with(|x| x.set(depth + 1));
     let r = (|| -> Res<bool> {
@@ -1138,8 +1141,9 @@ pub fn dispatch_along(cx: &Cx, rt: &mut Runtime, path: &[Value], ev: Value, d: u
 pub fn dispatch(cx: &Cx, rt: &mut Runtime, target: Tgt, target_val: Value, ev: Value, d: u64) -> Res<bool> {
     let depth = DEPTH.with(|x| x.get());
     if depth >= crate::limits::MAX_DISPATCH_DEPTH {
-        // Recursion de eventos sin fin: se corta como lo haria la pila.
-        return Err(cx.range_error(rt, "Maximum event dispatch depth exceeded"));
+        // Recursion de eventos sin fin: como Chrome, los oyentes de mas abajo no se llaman y
+        // quien despacha no se entera (contrastado: ni excepcion ni `onerror`).
+        return Ok(true);
     }
     DEPTH.with(|x| x.set(depth + 1));
     let r = dispatch_inner(cx, rt, target, target_val, ev, d);

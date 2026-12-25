@@ -373,7 +373,7 @@ fn la_ruta_reutilizada_aguanta_despachos_anidados_y_cambios_del_arbol() {
         for (let i = 0; i < 2; i++) {
             veces = 0; fallo = null;
             r.dispatchEvent(new Event('z', { bubbles: true }));
-            eq(veces, 32); eq(fallo, 'RangeError');
+            eq(veces, 43); eq(fallo, null);
         }
         // Un oyente que quita y mueve nodos de la ruta, sin envoltorio los de en medio.
         const h = document.createElement('div');
@@ -581,6 +581,34 @@ fn body_handlers_that_belong_to_the_window() {
         window.dispatchEvent(new ErrorEvent('error', { message: 'x', cancelable: true }));
         eq(seen, 5);
         eq(['oncopy', 'oncut', 'onpaste'].map(n => [n in window, n in body, n in document].join(' ')).join(), Array(3).fill('false true true').join());
+        "#,
+    );
+}
+
+/// Despachos anidados sin fin: se llega a 43 niveles, como en Chrome, y se cortan sin lanzar.
+#[test]
+fn despachos_anidados_como_chrome() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        let n = 0, lanzado = 'nada';
+        // El corte devuelve verdadero, como un despacho sin oyentes.
+        const t = new EventTarget();
+        t.addEventListener('x', () => { n++; try { eq(t.dispatchEvent(new Event('x')), true) } catch (e) { lanzado = e.message } });
+        t.dispatchEvent(new Event('x'));
+        eq(n + ' ' + lanzado, '43 nada');
+        n = 0;
+        const d = document.createElement('div');
+        document.body.append(d);
+        d.addEventListener('y', () => { n++; d.dispatchEvent(new Event('y', { bubbles: true })) });
+        d.dispatchEvent(new Event('y', { bubbles: true }));
+        eq(n, 43);
+        // Al volver, los despachos siguientes corren con normalidad.
+        n = 40;
+        t.addEventListener('z', () => n++);
+        t.dispatchEvent(new Event('z'));
+        eq(n, 41);
         "#,
     );
 }
