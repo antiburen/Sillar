@@ -21,31 +21,92 @@ fn chunk(out: &mut Vec<u8>, ty: &[u8; 4], body: &[u8]) {
     out.extend_from_slice(&c.to_be_bytes());
 }
 
-fn filter_row(f: u8, row: &[u8], prev: &[u8], bpp: usize, out: &mut Vec<u8>) {
-    for i in 0..row.len() {
-        let a = if i >= bpp { row[i - bpp] } else { 0 };
-        let b = prev[i];
-        let c = if i >= bpp { prev[i - bpp] } else { 0 };
-        let p = match f {
-            0 => 0,
-            1 => a,
-            2 => b,
-            3 => ((a as u16 + b as u16) / 2) as u8,
-            _ => {
-                let (ia, ib, ic) = (a as i32, b as i32, c as i32);
-                let pp = ia + ib - ic;
-                let (pa, pb, pc) = ((pp - ia).abs(), (pp - ib).abs(), (pp - ic).abs());
-                if pa <= pb && pa <= pc {
-                    a
-                } else if pb <= pc {
-                    b
-                } else {
-                    c
+/// Deja en `out` cada byte de la fila menos lo que `predict` saca de sus vecinos: el de la
+/// izquierda, el de arriba y el de arriba a la izquierda. Un bucle por filtro, sin decisiones
+/// dentro, para que el compilador lo haga de muchos en muchos bytes.
+#[inline]
+fn filtered(row: &[u8], prev: &[u8], bpp: usize, out: &mut [u8], predict: impl Fn(u8, u8, u8) -> u8) {
+    // El primer pixel no tiene a nadie a la izquierda.
+    let first = bpp.min(row.len());
+    for ((o, &x), &b) in out[..first].iter_mut().zip(row).zip(prev) {
+        *o = x.wrapping_sub(predict(0, b, 0));
+    }
+    let left = &row[..row.len() - first];
+    let corner = &prev[..row.len() - first];
+    for ((((o, &x), &a), &b), &c) in out[first..].iter_mut().zip(&row[first..]).zip(left).zip(&prev[first..]).zip(corner) {
+        *o = x.wrapping_sub(predict(a, b, c));
+    }
+}
+
+fn paeth(a: u8, b: u8, c: u8) -> u8 {
+    let (ia, ib, ic) = (i16::from(a), i16::from(b), i16::from(c));
+    let (pa, pb, pc) = ((ib - ic).abs(), (ia - ic).abs(), (ia + ib - 2 * ic).abs());
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+/// El filtro `f` (0 a 4) de una fila; `prev` es la de encima.
+fn filter_row(f: u8, row: &[u8], prev: &[u8], bpp: usize, out: &mut [u8]) {
+    match f {
+        0 => out.copy_from_slice(row),
+        1 => filtered(row, prev, bpp, out, |a, _, _| a),
+        2 => filtered(row, prev, bpp, out, |_, b, _| b),
+        // La media redondeada hacia abajo sin salir de un byte.
+        3 => filtered(row, prev, bpp, out, |a, b, _| (a & b) + ((a ^ b) >> 1)),
+        _ => filtered(row, prev, bpp, out, paeth),
+    }
+}
+
+/// Suma de los valores absolutos, con signo, de una fila filtrada: con ella se elige filtro.
+fn cost(row: &[u8]) -> u64 {
+    row.chunks(4096).map(|part| u64::from(part.iter().map(|&b| u32::from(b.min(b.wrapping_neg()))).sum::<u32>())).sum()
+}
+
+/// Las filas filtradas, cada una con el filtro que menos suma delante (el primero si empatan).
+fn filtered_rows(width: usize, height: usize, rgba: &[u8], format: PixelFormat, bpp: usize) -> Vec<u8> {
+    let rb = width * bpp;
+    let mut raw = Vec::with_capacity((rb + 1) * height);
+    let (mut prev, mut cur) = (vec![0u8; rb], vec![0u8; rb]);
+    let (mut best_row, mut cand) = (vec![0u8; rb], vec![0u8; rb]);
+    for src in rgba.chunks_exact(width * 4).take(height) {
+        if bpp == 3 {
+            // Sin canal alfa son todos opacos: no hay nada que desmultiplicar.
+            for (p, q) in src.as_chunks::<4>().0.iter().zip(cur.as_chunks_mut::<3>().0) {
+                *q = [p[0], p[1], p[2]];
+            }
+        } else {
+            cur.copy_from_slice(src);
+            if format == PixelFormat::Premultiplied {
+                for p in cur.as_chunks_mut::<4>().0 {
+                    let a = u32::from(p[3]);
+                    if a != 255 && a != 0 {
+                        for c in &mut p[..3] {
+                            *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+                        }
+                    }
                 }
             }
-        };
-        out.push(row[i].wrapping_sub(p));
+        }
+        let (mut best, mut best_cost) = (0u8, u64::MAX);
+        for f in 0..5u8 {
+            filter_row(f, &cur, &prev, bpp, &mut cand);
+            let c = cost(&cand);
+            if c < best_cost {
+                best_cost = c;
+                best = f;
+                std::mem::swap(&mut best_row, &mut cand);
+            }
+        }
+        raw.push(best);
+        raw.extend_from_slice(&best_row);
+        std::mem::swap(&mut prev, &mut cur);
     }
+    raw
 }
 
 /// Codifica `rgba` (`width * height * 4` bytes) como PNG. Si todos los pixeles son opacos
@@ -58,46 +119,9 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8], format: PixelFormat) -> 
     if need != Some(rgba.len() as u64) {
         return Err(Error::Corrupt("tamano del buffer"));
     }
-    let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+    let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
     let (ct, bpp) = if opaque { (2u8, 3usize) } else { (6u8, 4usize) };
-    let w = width as usize;
-    let rb = w * bpp;
-    let mut raw = Vec::with_capacity((rb + 1) * height as usize);
-    let mut prev = vec![0u8; rb];
-    let mut cur = vec![0u8; rb];
-    let mut cand = Vec::with_capacity(rb);
-    for y in 0..height as usize {
-        let src = &rgba[y * w * 4..(y + 1) * w * 4];
-        for (i, p) in src.chunks_exact(4).enumerate() {
-            let a = p[3] as u32;
-            let px = if format == PixelFormat::Premultiplied && a != 255 && a != 0 {
-                [
-                    ((p[0] as u32 * 255 + a / 2) / a).min(255) as u8,
-                    ((p[1] as u32 * 255 + a / 2) / a).min(255) as u8,
-                    ((p[2] as u32 * 255 + a / 2) / a).min(255) as u8,
-                    p[3],
-                ]
-            } else {
-                [p[0], p[1], p[2], p[3]]
-            };
-            cur[i * bpp..i * bpp + bpp].copy_from_slice(&px[..bpp]);
-        }
-        let (mut best, mut best_cost) = (0u8, u64::MAX);
-        let mut best_row: Vec<u8> = Vec::new();
-        for f in 0..5u8 {
-            cand.clear();
-            filter_row(f, &cur, &prev, bpp, &mut cand);
-            let cost: u64 = cand.iter().map(|&b| (b as i8).unsigned_abs() as u64).sum();
-            if cost < best_cost {
-                best_cost = cost;
-                best = f;
-                std::mem::swap(&mut best_row, &mut cand);
-            }
-        }
-        raw.push(best);
-        raw.extend_from_slice(&best_row);
-        std::mem::swap(&mut prev, &mut cur);
-    }
+    let raw = filtered_rows(width as usize, height as usize, rgba, format, bpp);
     let mut z = vec![0x78, 0x5e];
     z.extend_from_slice(&deflate::compress_level(&raw, 4));
     z.extend_from_slice(&adler32(&raw).to_be_bytes());
@@ -113,4 +137,106 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8], format: PixelFormat) -> 
     }
     chunk(&mut out, b"IEND", &[]);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Los filtros segun la especificacion, byte a byte.
+    fn by_the_book(f: u8, row: &[u8], prev: &[u8], bpp: usize) -> Vec<u8> {
+        (0..row.len())
+            .map(|i| {
+                let a = if i >= bpp { row[i - bpp] } else { 0 };
+                let b = prev[i];
+                let c = if i >= bpp { prev[i - bpp] } else { 0 };
+                let p = match f {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                    _ => {
+                        let p = i32::from(a) + i32::from(b) - i32::from(c);
+                        let (pa, pb, pc) = ((p - i32::from(a)).abs(), (p - i32::from(b)).abs(), (p - i32::from(c)).abs());
+                        if pa <= pb && pa <= pc {
+                            a
+                        } else if pb <= pc {
+                            b
+                        } else {
+                            c
+                        }
+                    }
+                };
+                row[i].wrapping_sub(p)
+            })
+            .collect()
+    }
+
+    fn noise(seed: u64, len: usize) -> Vec<u8> {
+        let mut x = seed | 1;
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                // A ratos bytes de los extremos, que son donde fallan las cuentas en un byte.
+                if x & 0x300 == 0 { if x & 1 == 0 { 0 } else { 255 } } else { (x >> 24) as u8 }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn filters_and_their_cost_match_the_specification() {
+        for bpp in [3, 4] {
+            for pixels in 1..=70 {
+                let (row, prev) = (noise(pixels as u64 * 3, pixels * bpp), noise(pixels as u64 * 5, pixels * bpp));
+                for f in 0..5 {
+                    let mut got = vec![0; row.len()];
+                    filter_row(f, &row, &prev, bpp, &mut got);
+                    let want = by_the_book(f, &row, &prev, bpp);
+                    assert_eq!(got, want, "filtro {f}, {pixels} pixeles de {bpp}");
+                    assert_eq!(cost(&got), want.iter().map(|&b| u64::from((b as i8).unsigned_abs())).sum::<u64>());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_row_takes_the_first_of_the_cheapest_filters() {
+        for (seed, format) in [(1, PixelFormat::Straight), (2, PixelFormat::Premultiplied)] {
+            for bpp in [3, 4] {
+                let (w, h) = (37, 9);
+                let mut rgba = noise(seed, w * h * 4);
+                // Filas lisas, donde empatan varios filtros.
+                rgba[w * 4 * 2..w * 4 * 4].fill(if bpp == 3 { 255 } else { 0 });
+                if bpp == 3 {
+                    rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+                }
+                let mut want = Vec::new();
+                let mut prev = vec![0; w * bpp];
+                for src in rgba.chunks_exact(w * 4) {
+                    let row: Vec<u8> = src
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .flat_map(|p| {
+                            let a = u32::from(p[3]);
+                            let straight = |c: u8| match format {
+                                PixelFormat::Premultiplied if a != 0 && a != 255 => ((u32::from(c) * 255 + a / 2) / a).min(255) as u8,
+                                _ => c,
+                            };
+                            [straight(p[0]), straight(p[1]), straight(p[2]), p[3]].into_iter().take(bpp)
+                        })
+                        .collect();
+                    let all: Vec<Vec<u8>> = (0..5).map(|f| by_the_book(f, &row, &prev, bpp)).collect();
+                    let sum = |r: &[u8]| r.iter().map(|&b| u64::from((b as i8).unsigned_abs())).sum::<u64>();
+                    let best = (0..5).min_by_key(|&f| sum(&all[f])).unwrap_or(0);
+                    want.push(best as u8);
+                    want.extend_from_slice(&all[best]);
+                    prev = row;
+                }
+                assert_eq!(filtered_rows(w, h, &rgba, format, bpp), want, "{format:?} {bpp}");
+            }
+        }
+    }
 }
