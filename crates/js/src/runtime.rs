@@ -399,6 +399,9 @@ pub struct Runtime {
     pub(crate) jobs: VecDeque<Job>,
     /// Hay un punto de control de microtareas en marcha.
     pub(crate) in_jobs: bool,
+    /// La promesa que resolvera el trabajo en curso, si es una reaccion: desde ella se sigue
+    /// la cadena de quienes la esperan para la pila (`at async f`).
+    pub(crate) job_promise: Option<ObjId>,
     pub(crate) limits: Limits,
     /// Funciones precompiladas en otros hilos, que se sueltan en la recoleccion en reposo.
     pub(crate) precompiled: Vec<std::sync::Weak<crate::eval::PreMap>>,
@@ -564,6 +567,7 @@ impl Runtime {
             lex: IdMap::default(),
             jobs: VecDeque::new(),
             in_jobs: false,
+            job_promise: None,
             limits,
             precompiled: Vec::new(),
             next_origin: (0, 0),
@@ -1413,53 +1417,108 @@ impl Runtime {
                 break;
             }
             let (func, pc, flags, this) = (self.frames[i].func, self.frames[i].pc, self.frames[i].flags, self.frames[i].this);
-            let Some(code) = self.heap.func(func).map(|d| d.code.clone()) else { continue };
-            lines += 1;
-            let src = &code.consts.source;
-            let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
-            let (l, c) = src.line_col(pos.max(code.src.0));
-            // Como V8: la propiedad `name` si es de datos, si no el nombre con que se declaro, y
-            // para lo que queda sin nombre, el inferido de donde se guardo (`obj.metodo`).
-            let text = |s: Option<&crate::strings::Str>| s.map(|s| clip(s.view(), ERR_KEY_MAX)).unwrap_or_default();
-            let mut name = match self.own_data(func, atom::NAME).and_then(|v| v.as_str()) {
-                Some(s) => text(self.heap.str_flat(s)),
-                None => text(self.heap.str_flat(code.name)),
-            };
-            // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
-            // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
-            let at = match (&src.eval_origin, &src.url) {
-                (Some(o), None) => format!("{}, <anonymous>:{l}:{c}", o.at),
-                _ => format!("{}:{l}:{c}", src.shown()),
-            };
-            let dynamic_root = src.eval_origin.is_some() && code.src.0 == 0 && src.name == "<function>";
-            if name.is_empty() || dynamic_root && name == "anonymous" {
-                name = text(code.inferred.and_then(|s| self.heap.str_flat(s)));
-                if name.is_empty() && src.eval_origin.is_some() {
-                    out.push_str(&format!("    at eval ({at})\n"));
-                    continue;
-                }
-            }
-            if flags & F_CONSTRUCT != 0 {
-                let name = if name.is_empty() { "<anonymous>" } else { &name };
-                out.push_str(&format!("    at new {name} ({at})\n"));
-                continue;
-            }
-            if let Some(acc) = self.data_name(func).filter(|n| (n.starts_with("get ") || n.starts_with("set ")) && *n == name) {
-                // Los accesores, como V8: `at get x`, sin el tipo del receptor.
-                out.push_str(&format!("    at {acc} ({at})\n"));
-                continue;
-            }
-            // El tipo del receptor solo va delante de un identificador (`Object.m`, pero `w.x`).
-            let ty = if name.is_empty() || identifier(&name) { self.receiver_type(this) } else { None };
-            let alias = self.method_alias(this, func, &name).map(|k| format!(" [as {k}]")).unwrap_or_default();
-            match ty {
-                Some(ty) if name.is_empty() => out.push_str(&format!("    at {ty}.<anonymous>{alias} ({at})\n")),
-                Some(ty) => out.push_str(&format!("    at {ty}.{name}{alias} ({at})\n")),
-                None if name.is_empty() => out.push_str(&format!("    at {at}\n")),
-                None => out.push_str(&format!("    at {name}{alias} ({at})\n")),
+            if self.frame_line(&mut out, "", func, pc, flags, this) {
+                lines += 1;
             }
         }
+        self.async_frames(&mut out, lines, limit, internal);
         (out, hidden)
+    }
+    /// La linea de un marco del script, como V8, con `prefix` delante (`async `). Falso si no hay
+    /// tal funcion.
+    fn frame_line(&mut self, out: &mut String, prefix: &str, func: ObjId, pc: u32, flags: u8, this: Value) -> bool {
+        let Some(code) = self.heap.func(func).map(|d| d.code.clone()) else { return false };
+        let src = &code.consts.source;
+        let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
+        let (l, c) = src.line_col(pos.max(code.src.0));
+        // Como V8: la propiedad `name` si es de datos, si no el nombre con que se declaro, y
+        // para lo que queda sin nombre, el inferido de donde se guardo (`obj.metodo`).
+        let text = |s: Option<&crate::strings::Str>| s.map(|s| clip(s.view(), ERR_KEY_MAX)).unwrap_or_default();
+        let mut name = match self.own_data(func, atom::NAME).and_then(|v| v.as_str()) {
+            Some(s) => text(self.heap.str_flat(s)),
+            None => text(self.heap.str_flat(code.name)),
+        };
+        // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
+        // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
+        let at = match (&src.eval_origin, &src.url) {
+            (Some(o), None) => format!("{}, <anonymous>:{l}:{c}", o.at),
+            _ => format!("{}:{l}:{c}", src.shown()),
+        };
+        let dynamic_root = src.eval_origin.is_some() && code.src.0 == 0 && src.name == "<function>";
+        if name.is_empty() || dynamic_root && name == "anonymous" {
+            let parts: Vec<String> = code.inferred.iter().map(|&s| text(self.heap.str_flat(s))).filter(|p| !p.is_empty()).collect();
+            name = parts.join(".");
+            if name.is_empty() && src.eval_origin.is_some() {
+                out.push_str(&format!("    at {prefix}eval ({at})\n"));
+                return true;
+            }
+        }
+        if flags & F_CONSTRUCT != 0 {
+            let name = if name.is_empty() { "<anonymous>" } else { &name };
+            out.push_str(&format!("    at {prefix}new {name} ({at})\n"));
+            return true;
+        }
+        if let Some(acc) = self.data_name(func).filter(|n| (n.starts_with("get ") || n.starts_with("set ")) && *n == name) {
+            // Los accesores, como V8: `at get x`, sin el tipo del receptor.
+            out.push_str(&format!("    at {prefix}{acc} ({at})\n"));
+            return true;
+        }
+        // El tipo del receptor solo va delante de un identificador (`Object.m`, pero `w.x`).
+        let ty = if name.is_empty() || identifier(&name) { self.receiver_type(this) } else { None };
+        let alias = self.method_alias(this, func, &name).map(|k| format!(" [as {k}]")).unwrap_or_default();
+        match ty {
+            Some(ty) if name.is_empty() => out.push_str(&format!("    at {prefix}{ty}.<anonymous>{alias} ({at})\n")),
+            Some(ty) => out.push_str(&format!("    at {prefix}{ty}.{name}{alias} ({at})\n")),
+            None if name.is_empty() => out.push_str(&format!("    at {prefix}{at}\n")),
+            None => out.push_str(&format!("    at {prefix}{name}{alias} ({at})\n")),
+        }
+        true
+    }
+    /// Los marcos `at async f` de V8: tras los de la pila, las funciones que esperan (con
+    /// `await`) a la que corre, siguiendo la promesa que resuelve mientras solo la espere uno.
+    fn async_frames(&mut self, out: &mut String, mut lines: usize, limit: usize, internal: bool) {
+        /// Una cadena de esperas puede ser un ciclo.
+        const MAX: usize = 64;
+        let coroutine = |rt: &Runtime, co: ObjId| match &rt.heap.obj(co).kind {
+            Kind::Gen(g) if g.kind == CoKind::Async => g.promise.as_obj(),
+            Kind::Gen(g) if g.kind == CoKind::AsyncGen => g.queue.front().and_then(|q| q.2.as_obj()),
+            _ => None,
+        };
+        let mut next = match self.frames.first() {
+            Some(f) if f.co.is_some() => f.co.filter(|_| f.flags & F_RESUMED != 0).and_then(|co| coroutine(self, co)),
+            _ => self.job_promise,
+        };
+        for _ in 0..MAX {
+            if lines >= limit {
+                break;
+            }
+            let Some(p) = next else { break };
+            let Kind::Promise(d) = &self.heap.obj(p).kind else { break };
+            if d.state != 0 || d.reactions.len() != 1 {
+                break;
+            }
+            let r = d.reactions[0];
+            next = match r.cap {
+                Cap::Co(co) => {
+                    let Kind::Gen(g) = &self.heap.obj(co).kind else { break };
+                    let (func, pc, this) = (g.func, g.pc, g.this);
+                    let hide = !internal && self.heap.func(func).is_some_and(|d| d.code.consts.source.is_builtin());
+                    if !hide && self.frame_line(out, "async ", func, pc, 0, this) {
+                        lines += 1;
+                    }
+                    coroutine(self, co)
+                }
+                Cap::Promise(derived) => match self.combinator_element(r.on_ok).or_else(|| self.combinator_element(r.on_err)) {
+                    Some((name, index, all)) => {
+                        out.push_str(&format!("    at async Promise.{name} (index {index})\n"));
+                        lines += 1;
+                        Some(all)
+                    }
+                    None => self.resolved_by(r.on_ok).or(Some(derived)),
+                },
+                Cap::Funcs(..) => break,
+            };
+        }
     }
     /// Clave con la que se llamo a un metodo si no es su nombre, como el `[as toString]` de V8:
     /// la propiedad de datos del receptor (o de sus prototipos) que guarda la funcion, si la que

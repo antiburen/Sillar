@@ -652,3 +652,56 @@ fn nombres_de_marco_como_v8() {
         .collect();
     assert!(mal.is_empty(), "{mal:#?}");
 }
+
+/// La pila de un error lanzado tras un `await` lleva a quienes esperan, como en V8.
+#[test]
+fn pilas_asincronas() {
+    let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let src = "var r = [];
+var marcos = e => r.push(e.stack.split('\\n').slice(1).map(l => l.trim().slice(3).replace(/test\\.js:/g, '')).join('|'));
+async function A() { await B() }
+async function B() { await C() }
+async function C() { await 0; throw new Error('x') }
+A().catch(marcos);
+class P { static async todo() { await Promise.all([1, 2].map(async v => { await null; if (v === 2) throw new Error('y') })) } }
+P.todo().catch(marcos);
+async function D() { await Promise.resolve().then(function h() { throw new Error('z') }) }
+D().catch(marcos);
+(async function F() { await Promise.race([(async function G() { await 0; throw new Error('r') })()]) })().catch(marcos);
+var o = { async *g() { await 0; yield 1; throw new Error('g') } };
+(async function E() { for await (const x of o.g()) {} })().catch(marcos);";
+    rt.eval(src, "test.js").unwrap();
+    rt.run_microtasks().unwrap();
+    let v = rt.eval("r.sort().join('\\n')", "r.js").unwrap();
+    let got = rt.value_to_string(v).unwrap();
+    let want = ["C (5:37)|async B (4:22)|async A (3:22)", "h (9:72)|async D (9:22)", "7:106|async Promise.all (index 1)|async P.todo (7:33)"];
+    for w in want {
+        assert!(got.lines().any(|l| l.replace("test.js:", "") == w.replace("test.js:", "")), "falta {w} en:\n{got}");
+    }
+    // El generador asincrono esperado sale tras el; `race` y `then(resolve)` no dejan marco.
+    assert!(got.lines().any(|l| l.starts_with("G (") && l.contains("|async F (")), "{got}");
+    assert!(got.lines().any(|l| l.starts_with("Object.g (") && l.contains("|E (")), "{got}");
+}
+
+/// El nombre inferido de una funcion compilada tarde sigue vivo cuando ya no queda nada de la
+/// unidad en que se escribio.
+#[test]
+fn nombre_inferido_de_una_funcion_aplazada_tras_recoger() {
+    for estres in [false, true] {
+        let mut rt = common::runtime();
+        rt.set_gc_stress(estres);
+        // Mas de 4 KiB de fuente y la funcion de mas de 64 unidades: se aplaza. `contenedor` es una
+        // variable local: su nombre solo esta en las constantes de la unidad de fuera.
+        let src = format!(
+            "var w = (function () {{ var contenedor = {{}}; contenedor.metodo_aplazado = function () {{ var relleno = 'de sobra para pasar del minimo'; return new Error().stack }}; return contenedor }})(); //{}",
+            "-".repeat(5000)
+        );
+        rt.eval(&src, "test.js").unwrap();
+        common::ev_in(&mut rt, "w.metodo_aplazado(); 0");
+        rt.collect_garbage();
+        common::ev_in(&mut rt, "var basura = []; for (var i = 0; i < 200; i++) basura.push('cadena nueva ' + i); basura = null");
+        rt.collect_garbage();
+        let pila = common::ev_in(&mut rt, "w.metodo_aplazado()");
+        assert!(pila.contains("at contenedor.metodo_aplazado (test.js"), "estres {estres}: {pila}");
+    }
+}

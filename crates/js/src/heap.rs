@@ -542,8 +542,9 @@ pub(crate) struct Code<T: ?Sized = [Body]> {
     /// La funcion aun no esta compilada.
     pub lazy: Option<crate::bytecode::LazyOut>,
     pub name: StrId,
-    /// El nombre que V8 infiere para una funcion sin nombre: solo para las pilas.
-    pub inferred: Option<StrId>,
+    /// Partes del nombre que V8 infiere para una funcion sin nombre (la cadena vacia, sin parte):
+    /// solo para las pilas, que las unen con puntos.
+    pub inferred: [StrId; 2],
     pub src: (u32, u32),
     pub nparams: u16,
     pub nregs: u16,
@@ -1717,8 +1718,8 @@ impl Marks<'_> {
     fn code_body(&mut self, code: &Code, epoch: u32) {
         self.mark_str(code.name.0);
         // Como el nombre: en una funcion compilada tarde viene de las constantes de otra unidad.
-        if let Some(s) = code.inferred {
-            self.mark_str(s.0);
+        for part in code.inferred {
+            self.mark_str(part.0);
         }
         for &k in code.compiled().map_or(&[][..], |b| &b.keys) {
             self.key(k);

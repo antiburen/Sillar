@@ -17,7 +17,9 @@ el renderer prohíbe el código dinámico, así que el cálculo intensivo será 
 La pila de los errores (`stack`) lista las funciones de la biblioteca como V8 (`at Array.map (<anonymous>)`,
 `at g.next (<anonymous>)`), sin las del anfitrión ni las que solo pasan la llamada. El código de `eval` y
 `Function` sale como en V8 (`at eval (eval at f (URL:4:28), <anonymous>:1:6)`), y un error de sintaxis al compilarlo
-lleva los marcos de quien lo pidió. Difiere de Chrome: en esos errores la columna del que llama a `eval` es la de
+lleva los marcos de quien lo pidió. Los marcos se
+nombran como en V8, con el nombre inferido de donde se guardó la función (`obj.metodo`, `Clase.metodo`), y tras un
+`await` salen quienes esperan (`at async f`, `at async Promise.all (index 1)`). Difiere de Chrome: en esos errores la columna del que llama a `eval` es la de
 la llamada, y un `setTimeout` con texto se nombra `<eval>`; `'' + array` muestra `join` y `toString` cuando V8 no los muestra, y
 `x is not a constructor` nombra por su valor lo que no es una cadena de nombres e índices simples (el `super` sin
 constructor dice otra cosa que V8).

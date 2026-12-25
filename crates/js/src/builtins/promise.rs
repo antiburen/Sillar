@@ -209,6 +209,7 @@ impl Runtime {
         while let Some(job) = self.jobs.pop_front() {
             let base = self.tmp.len();
             let r = self.run_job(job);
+            self.job_promise = None;
             self.tmp.truncate(base);
             if self.heap.gc_pending && self.frames.is_empty() {
                 self.gc();
@@ -239,6 +240,9 @@ impl Runtime {
                 }
                 if let Cap::Co(co) = r.cap {
                     return self.co_continue(co, if ok { 0 } else { 1 }, v);
+                }
+                if let Cap::Promise(p) = r.cap {
+                    self.job_promise = Some(p);
                 }
                 let h = if ok { r.on_ok } else { r.on_err };
                 let res = if h.is_undefined() { if ok { Ok(v) } else { Err(v) } } else { self.call(h, Value::UNDEFINED, &[v]) };
@@ -484,7 +488,7 @@ fn combinator_body(rt: &mut Runtime, c: Value, cap: &Capability, which: i32, ite
     };
     // Estado compartido: [valores, pendientes, resolve, reject].
     let values = rt.new_array(Vec::new());
-    let state = rt.new_array(vec![Value::obj(values), Value::int(1), cap_res, cap_rej]);
+    let state = rt.new_array(vec![Value::obj(values), Value::int(1), cap_res, cap_rej, cap.promise]);
     let mut index = 0u32;
     loop {
         let v = match rt.iter_step(it, next) {
@@ -552,6 +556,37 @@ fn element_done(rt: &mut Runtime, state: ObjId, which: i32) -> Res<()> {
     }
     Ok(())
 }
+impl Runtime {
+    /// Si `f` es la funcion de un elemento de `Promise.all`, `allSettled` o `any`: el nombre del
+    /// combinador, el indice y la promesa del conjunto. Para las pilas asincronas.
+    pub(crate) fn combinator_element(&self, f: Value) -> Option<(&'static str, usize, ObjId)> {
+        let Kind::NativeData(nf, data) = &self.heap.obj(f.as_obj()?).kind else { return None };
+        if !std::ptr::fn_addr_eq(*nf, element_fn as NativeFn) {
+            return None;
+        }
+        let (magic, d) = (data.0, data.1.as_obj()?);
+        let e = self.heap.obj(d).elems();
+        let state = e.first()?.as_obj()?;
+        let index = e.get(1)?.as_number()? as usize;
+        let all = self.heap.obj(state).elems().get(4)?.as_obj()?;
+        let name = match magic {
+            0 => "all",
+            1 | 2 => "allSettled",
+            _ => "any",
+        };
+        Some((name, index, all))
+    }
+    /// Si `f` es el `resolve` o el `reject` de una promesa (`race`, `then(resolve, reject)`), la
+    /// promesa que cumple.
+    pub(crate) fn resolved_by(&self, f: Value) -> Option<ObjId> {
+        let Kind::NativeData(nf, data) = &self.heap.obj(f.as_obj()?).kind else { return None };
+        if !std::ptr::fn_addr_eq(*nf, resolving_fn as NativeFn) {
+            return None;
+        }
+        self.heap.cells.items[data.1.as_cell()?.0 as usize].0.as_obj()
+    }
+}
+
 fn element_fn(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (magic, data) = rt.fn_data(&a);
     let Some(d) = data.as_obj() else { return Ok(Value::UNDEFINED) };

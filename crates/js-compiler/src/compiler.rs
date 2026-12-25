@@ -153,6 +153,8 @@ pub struct Compiler<'a> {
     pub(crate) infer: Vec<Infer>,
     /// Constructores (funciones y clases con mayuscula) que envuelven lo que se compila.
     pub(crate) enclosing: Vec<Name>,
+    computed: Option<u32>,
+    prefix: Option<(Vec<u16>, u32)>,
 }
 
 /// Una parte del nombre que V8 infiere para una funcion sin nombre, el que sale en las pilas.
@@ -191,6 +193,8 @@ pub fn compile(p: &Parsed, goal: &Goal, env: Option<Arc<EvalEnv>>, base: u32, ma
         max_depth,
         infer: Vec::new(),
         enclosing: Vec::new(),
+        computed: None,
+        prefix: None,
     };
     if matches!(goal, Goal::Lazy(_)) {
         c.function(p.root, None)?;
@@ -1069,7 +1073,7 @@ impl<'a> Compiler<'a> {
     #[doc(hidden)] // interno de rsm-js
     pub fn function(&mut self, id: FuncId, name: Option<Name>) -> CResult<u32> {
         let own = self.ast.funcs[id as usize].name.or(name).unwrap_or(K_EMPTY);
-        let inferred = if own == K_EMPTY { self.inferred_name() } else { None };
+        let inferred = if own == K_EMPTY { self.inferred_name() } else { Vec::new() };
         // Lo de dentro no hereda donde se guarda la funcion.
         let outer = std::mem::take(&mut self.infer);
         let ctor = self.enter_ctor(own);
@@ -1094,75 +1098,109 @@ impl<'a> Compiler<'a> {
     }
 
     /// Como `FuncNameInferrer` de V8: los constructores que envuelven y donde se guarda la
-    /// funcion, unidos con puntos. Nada si no se guarda en ningun sitio.
-    fn inferred_name(&mut self) -> Option<u32> {
+    /// funcion. Nada si no se guarda en ningun sitio. Da dos partes como mucho (lo de delante y
+    /// el ultimo nombre), cadenas que el codigo ya tiene: la union costaria una por funcion.
+    fn inferred_name(&mut self) -> Vec<u32> {
         const MAX: usize = 256;
         if self.infer.is_empty() {
-            return None;
+            return Vec::new();
         }
-        let text = |n: Name| &self.names.list[n as usize][..];
-        let computed: Vec<u16> = "<computed>".encode_utf16().collect();
-        let mut parts: Vec<&[u16]> = self.enclosing.iter().map(|&n| text(n)).collect();
+        // `None` es `<computed>`.
+        let mut parts: Vec<Option<Name>> = self.enclosing.iter().map(|&n| Some(n)).collect();
         for (i, &part) in self.infer.iter().enumerate() {
             match part {
                 Infer::Var(n) => {
                     if !matches!(self.infer.get(i + 1), Some(Infer::Var(_))) {
-                        parts.push(text(n));
+                        parts.push(Some(n));
                     }
                 }
-                Infer::Key(n) => parts.push(text(n)),
+                Infer::Key(n) => parts.push(Some(n)),
                 Infer::Target(mut n) => {
                     // Sin recursion: una cadena de puntos puede ser muy larga.
-                    let mut chain: Vec<&[u16]> = Vec::new();
-                    while chain.len() < 16 {
+                    let start = parts.len();
+                    while parts.len() - start < 16 {
                         match *self.ast.get(n) {
                             Node::Ident(name) => {
-                                chain.push(text(name));
+                                parts.push(Some(name));
                                 break;
                             }
                             Node::Member(o, name, _) => {
-                                if !text(name).iter().copied().eq("prototype".encode_utf16()) {
-                                    chain.push(text(name));
+                                if !self.names.list[name as usize].iter().copied().eq("prototype".encode_utf16()) {
+                                    parts.push(Some(name));
                                 }
                                 n = o;
                             }
                             Node::PrivMember(o, name, _) => {
-                                chain.push(text(name));
+                                parts.push(Some(name));
                                 n = o;
                             }
                             Node::Index(o, k, _) => {
-                                chain.push(match *self.ast.get(k) {
-                                    Node::Str(s) => text(s),
-                                    _ => &computed,
+                                parts.push(match *self.ast.get(k) {
+                                    Node::Str(s) => Some(s),
+                                    _ => None,
                                 });
                                 n = o;
                             }
                             Node::SuperMember(name) => {
-                                chain.push(text(name));
+                                parts.push(Some(name));
                                 break;
                             }
                             _ => break,
                         }
                     }
-                    parts.extend(chain.into_iter().rev());
+                    parts[start..].reverse();
                 }
             }
         }
-        let mut out: Vec<u16> = Vec::new();
-        for p in parts {
-            if p.is_empty() || out.len() + p.len() >= MAX {
-                continue;
+        parts.retain(|&p| p != Some(K_EMPTY));
+        let Some(last) = parts.pop() else { return Vec::new() };
+        let mut out: Vec<u32> = Vec::with_capacity(2);
+        if let [Some(only)] = parts[..] {
+            out.push(self.cstr(only));
+        } else if !parts.is_empty() {
+            let mut text: Vec<u16> = Vec::new();
+            for p in parts {
+                let p: Vec<u16> = p.map_or_else(|| "<computed>".encode_utf16().collect(), |n| self.names.list[n as usize].to_vec());
+                if text.len() + p.len() >= MAX {
+                    break;
+                }
+                if !text.is_empty() {
+                    text.push(u16::from(b'.'));
+                }
+                text.extend(p);
             }
-            if !out.is_empty() {
-                out.push(u16::from(b'.'));
-            }
-            out.extend_from_slice(p);
+            out.push(self.prefix_str(text));
         }
-        if out.is_empty() {
-            return None;
+        out.push(match last {
+            Some(n) => self.cstr(n),
+            None => self.computed_str(),
+        });
+        out
+    }
+
+    /// La constante con `text`, compartida con la anterior si es la misma: los metodos de un
+    /// objeto van seguidos y comparten el principio del nombre.
+    fn prefix_str(&mut self, text: Vec<u16>) -> u32 {
+        if let Some((last, i)) = &self.prefix
+            && *last == text
+        {
+            return *i;
         }
-        self.unit.consts.push(Const::Str(out.into()));
-        Some(self.unit.consts.len() as u32 - 1)
+        self.unit.consts.push(Const::Str(text.as_slice().into()));
+        let i = self.unit.consts.len() as u32 - 1;
+        self.prefix = Some((text, i));
+        i
+    }
+
+    /// La constante `<computed>`, una por unidad.
+    fn computed_str(&mut self) -> u32 {
+        if let Some(i) = self.computed {
+            return i;
+        }
+        self.unit.consts.push(Const::Str("<computed>".encode_utf16().collect::<Vec<u16>>().into()));
+        let i = self.unit.consts.len() as u32 - 1;
+        self.computed = Some(i);
+        i
     }
 
     fn function_body(&mut self, id: FuncId, name: Option<Name>) -> CResult<u32> {

@@ -496,7 +496,7 @@ impl Runtime {
             };
             let inferred = match old {
                 Some((_, o)) => o.inferred,
-                None => f.inferred.map(as_str),
+                None => std::array::from_fn(|k| f.inferred.get(k).map_or_else(|| self.heap.intern(Str::from_u16(&[])), |&c| as_str(c))),
             };
             let lazy = f.lazy.map(|l| *l);
             // La cabecera es la misma con lo compilado o sin ello.
