@@ -2210,6 +2210,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         crate::idb::install(cx, rt)?;
         rsm_webapi_coord::install(cx, rt)?;
         rsm_webapi_tasks::install(cx, rt)?;
+        rsm_webapi_typedom::install(cx, rt)?;
         rsm_webapi_devices::install(cx, rt)?;
         rsm_webapi_fsaccess::install(cx, rt)
     },

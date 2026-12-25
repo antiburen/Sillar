@@ -25,6 +25,14 @@ tiene efecto: no a `::first-line`, `::first-letter`, `::backdrop`, `::file-selec
 `:playing` ni `:paused`, que se analizan pero no hacen nada. `element.style` y `getComputedStyle` enumeran lo que se
 entiende de lo que enumera Chrome.
 
+CSS Typed OM (`rsm-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
+`CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que heredan su forma de
+normalizar: `calc()` de constantes simplificado (y recortado si sale negativo), `ms` como `s`, `bold` como `700`,
+`skewX()` como `skew()` y `rotateZ()` como `rotate()`. `computedStyleMap()` da los valores de `getComputedStyle`
+(un borde sin estilo mide 0, no 3px). Escribir, comparar o convertir
+un valor tiene un tope de trabajo (los operandos se comparten y crece en exponencial): pasado, `RangeError`. En un
+worker están solo las clases que Chrome le da (valores y matemáticos, `skewX`/`skewY`), sin `CSS` ni mapas.
+
 Nombres con prefijo: como Chrome 159, ninguno de `-moz-` (propiedades, valores, selectores ni reglas) y de `-webkit-`
 solo los suyos, con sus gradientes antiguos (`-webkit-linear-gradient`, `-webkit-radial-gradient`,
 `-webkit-gradient()`). `-webkit-font-smoothing`, `-webkit-text-size-adjust` y `-webkit-tap-highlight-color` se

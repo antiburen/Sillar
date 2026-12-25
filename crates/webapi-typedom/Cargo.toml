@@ -1,0 +1,17 @@
+[package]
+name = "rsm-webapi-typedom"
+description = "CSS Typed OM para scripts: CSSStyleValue, CSSNumericValue, transformaciones y StylePropertyMap"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-css.workspace = true
+rsm-css-syntax.workspace = true
+rsm-dom.workspace = true
+rsm-js.workspace = true
+rsm-webapi-core.workspace = true
+
+[lints]
+workspace = true

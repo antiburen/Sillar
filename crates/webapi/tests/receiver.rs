@@ -34,6 +34,16 @@ const EXCEPTIONS: &[&str] = &[
     "RadioNodeList.entries",
     "RadioNodeList.keys",
     "RadioNodeList.values",
+    // Y los de las listas de Typed OM, que se iteran por indice.
+    "CSSNumericArray.entries",
+    "CSSNumericArray.keys",
+    "CSSNumericArray.values",
+    "CSSTransformValue.entries",
+    "CSSTransformValue.keys",
+    "CSSTransformValue.values",
+    "CSSUnparsedValue.entries",
+    "CSSUnparsedValue.keys",
+    "CSSUnparsedValue.values",
 ];
 
 /// `builtins` son los globales del lenguaje, que no son de WebIDL. Deja en `report` cada miembro

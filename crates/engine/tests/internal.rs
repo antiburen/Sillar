@@ -248,6 +248,47 @@ fn las_animaciones_no_usan_nada_de_la_pagina() {
     assert_eq!((got.0.replace("Object.prototype.then", "").trim(), got.1.as_str()), ("", "true"));
 }
 
+/// `typedom.js` se evalua en el primer uso, con la pagina ya cambiada: ni al evaluarse ni despues
+/// llama a nada suyo (valores, fabricas, `parse()`, transformaciones, los tres mapas y sus
+/// iteradores).
+#[test]
+fn typed_om_no_usa_nada_de_la_pagina() {
+    let got = trapped(
+        "<style id=st>#o { width: 1px }</style><div id=o></div><svg id=s></svg><math id=mm></math>",
+        // Los lectores de los elementos, de antes: envueltos, se anotarian ellos.
+        "var C = CSS, ITER = Symbol.iterator, DM = DOMMatrix, rule = st.sheet.cssRules[0], out = { __proto__: null },
+             inHtml = gopd(HTMLElement.prototype, 'attributeStyleMap').get, inSvg = gopd(SVGElement.prototype, 'attributeStyleMap').get,
+             inMath = gopd(MathMLElement.prototype, 'attributeStyleMap').get, computedMap = Element.prototype.computedStyleMap",
+        // Una secuencia propia, para lo que si recorre lo que le den.
+        "var once = function (v) { return { __proto__: null, [ITER]: function () { var i = 0; return { __proto__: null, next: function () {
+                return i++ ? { __proto__: null, done: true, value: 0 } : { __proto__: null, done: false, value: v }; } }; } }; };
+         var px = C.px, one = px(1), mixed = one.add(C.em(2)), deg = C.deg(3);
+         out.sum = '' + mixed; var parsed = CSSNumericValue.parse('calc(1px + 2px)'); out.to = '' + parsed.to('px') + mixed.toSum('px', 'em');
+         mixed.type(); mixed.equals(mixed); mixed.values.length; one.sub(1 === 1 ? px(2) : 0); one.mul(2).div(2).min(C.em(1)).max(C.em(1));
+         out.clamp = '' + new CSSMathClamp(px(1), px(5), px(3)).to('px'); '' + new CSSMathNegate(mixed); '' + new CSSMathInvert(one);
+         try { one.add(C.s(1)); } catch (e) {} try { new CSSUnitValue(1, 'zz'); } catch (e) {}
+         var kw = new CSSKeywordValue('auto'); '' + kw; var pos = new CSSPositionValue(one, one); '' + pos;
+         var t = CSSStyleValue.parse('transform', 'translate(1px, 2px) rotate(3deg) skew(1deg) perspective(5px) matrix(1, 0, 0, 1, 4, 5)');
+         out.transform = '' + t; out.matrix = '' + t[4].matrix.constructor.name; var m3 = t.toMatrix(); t[4].toMatrix(); t[0] = new CSSTranslate(one, one);
+         gopd(t, 0); gopd(t, 'length'); Ap(keys, null, [t]); try { dp(t, 'x', { __proto__: null, value: 1, configurable: true }); } catch (e) {}
+         new CSSMatrixComponent(new DM()).toString(); new CSSSkewX(deg).ax; new CSSScale(2, 3).x.value;
+         var u = CSSStyleValue.parse('--x', 'a var(--y, 1px var(--z)) b'); out.unparsed = '' + u; '' + new CSSUnparsedValue(once('q'));
+         '' + new CSSTransformValue(once(new CSSScale(1, 1))); CSSStyleValue.parseAll('transition-duration', '1s, 2s');
+         try { CSSStyleValue.parse('width', 'nope'); } catch (e) {}
+         var m = Ap(inHtml, o, []); m.set('width', px(3)); m.set('transition-duration', C.s(1)); m.append('transition-duration', C.s(2));
+         m.set('--c', 'x'); m.get('width'); m.getAll('transition-duration'); m.has('width'); m.size; m.delete('--c');
+         var k = m.keys(); k.next(); m.values().next(); m.entries().next(); var n = 0; m.forEach(function () { n++; });
+         for (var x of m) n++; try { m.set('width', 'red'); } catch (e) {} try { m.get('nope'); } catch (e) {}
+         Ap(inSvg, s, []).set('width', px(4)); Ap(inMath, mm, []).set('width', px(5));
+         var cm = Ap(computedMap, o, []); cm.get('width'); cm.getAll('display'); cm.has('color'); cm.size; cm.keys().next();
+         rule.styleMap.set('height', C.em(2)); rule.styleMap.get('height');
+         out.n = n; out.width = o.getAttribute === 0 ? '' : '' + m.get('width'); m.clear()",
+        "out.sum + '|' + out.to + '|' + out.clamp + '|' + out.unparsed + '|' + out.n + '|' + out.width + '|' + out.transform.split(' ').length",
+    );
+    assert_eq!(got.0, "");
+    assert_eq!(got.1, "calc(1px + 2em)|3pxcalc(1px + 2em)|3px|a var(--y, 1px var(--z)) b|4|3px|11");
+}
+
 #[test]
 fn event_source_no_usa_nada_de_la_pagina() {
     let got = trapped(

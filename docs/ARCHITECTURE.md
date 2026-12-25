@@ -303,6 +303,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi-navigation | dom, js, url, webapi-host, webapi-core | the document's history (`history`, fragment and same-window navigations) and the Navigation API: `navigation`, the `navigate` event, `intercept()` (`navigation.js`) |
 | webapi-perf | js, webapi-host, webapi-core | performance timeline: `performance`, `PerformanceObserver` and its entries (navigation, resource, paint, layout shift, long task, user input) |
 | webapi-cssom | css, dom, js, webapi-host, webapi-core | CSSOM: `element.style`, `getComputedStyle`, `CSS`, sheets, rules and `MediaList`; Web Animations (`animations.js`) |
+| webapi-typedom | css, css-syntax, dom, js, webapi-core | CSS Typed OM: `CSSStyleValue` and its family, `CSS.px()`…, `attributeStyleMap`, `computedStyleMap()`, `styleMap` (`typedom.js`) |
 | webapi-fonts | js, webapi-host, webapi-core | `document.fonts` (`FontFaceSet`) and `FontFace` |
 | webapi-audio | js, webaudio, media, codecs, opus, webapi-host, webapi-core | Web Audio for scripts (`audio.js`, `decodeAudioData`) |
 | webapi-coord | js, webapi-host, webapi-core | `BroadcastChannel` and Web Locks for scripts (`coord.js`); the browser does the distribution |

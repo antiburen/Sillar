@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 /// Los que estan mal, uno por linea, y detras cuantas funciones se han mirado. Construyen justo
 /// `constructor` y los nombres de interfaz (con mayuscula, o con `webkit` delante) del global o de un
-/// espacio de nombres (`WebAssembly`, `Intl`), salvo los `webkitRequest*` y `webkitCancel*`.
+/// espacio de nombres (`WebAssembly`, `Intl`), salvo los `webkitRequest*` y `webkitCancel*`, y
+/// `CSS.Hz` y `CSS.Q`, que son unidades y no interfaces.
 const WALK: &str = r#"(function () {
   'use strict';
   const own = Object.prototype.hasOwnProperty;
@@ -33,7 +34,8 @@ const WALK: &str = r#"(function () {
         if (v === null || typeof v !== 'object' && typeof v !== 'function') continue;
         if (typeof v === 'function') {
           // `webkitRequestAnimationFrame` y `webkitCancelAnimationFrame` son funciones, no interfaces.
-          const iface = !kind && (k === 'constructor' || namespace && /^(webkit)?[A-Z]/.test(name) && !/^webkit(Request|Cancel)/.test(name));
+          const unit = o === globalThis.CSS && (name === 'Hz' || name === 'Q');
+          const iface = !kind && !unit && (k === 'constructor' || namespace && /^(webkit)?[A-Z]/.test(name) && !/^webkit(Request|Cancel)/.test(name));
           if (!iface && (own.call(v, 'prototype') || builds(v))) bad.push('construye: ' + kind + at + '.' + name);
           if (iface && !builds(v)) bad.push('no construye: ' + at + '.' + name);
         }
