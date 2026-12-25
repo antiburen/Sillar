@@ -431,32 +431,34 @@ impl App {
     }
 
     /// Tras borrar el historial desde `since`: lo de ese periodo tampoco queda en el atras y
-    /// adelante de las pestanas abiertas, ni en el disco.
+    /// adelante de las pestanas abiertas, ni en las cerradas, ni en el disco.
     pub(crate) fn forget_tab_history(&mut self, since: i64) {
-        for tab in self.normal_tabs_mut() {
+        // Una cerrada que se quedo en algo de ese periodo se va entera.
+        self.s.closed.retain(|t| t.entry().is_some_and(|e| e.state.visited < since));
+        for tab in self.tabs_of(false) {
             tab.forget_since(since);
             // Lo escrito no tiene fecha: se va todo.
-            for e in &mut tab.entries {
-                e.state.form = None;
-                e.state.frames = Arc::default();
-            }
+            tab.drop_form_text();
         }
     }
 
     /// Tras quitar una direccion del historial: tampoco queda en el atras y adelante.
     pub(crate) fn forget_tab_url(&mut self, url: &str) {
-        for tab in self.normal_tabs_mut() {
+        self.s.closed.retain(|t| t.url().is_some_and(|u| u.as_str() != url));
+        for tab in self.tabs_of(false) {
             tab.forget_entries(|e| e.url.as_str() == url);
         }
     }
 
-    fn normal_tabs_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
-        self.windows.iter_mut().filter(|w| !w.incognito).flat_map(|w| &mut w.tabs)
+    /// Las pestanas de ese perfil: las abiertas y, del normal, las que se pueden reabrir.
+    pub(crate) fn tabs_of(&mut self, incognito: bool) -> impl Iterator<Item = &mut Tab> {
+        let closed = self.s.closed.iter_mut().filter(move |_| !incognito);
+        self.windows.iter_mut().filter(move |w| w.incognito == incognito).flat_map(|w| &mut w.tabs).chain(closed)
     }
 
     /// Tras borrar los datos de `host`: ni su `sessionStorage` ni el estado de sus entradas.
     pub(crate) fn forget_tab_data(&mut self, incognito: bool, host: &str) {
-        for tab in self.windows.iter_mut().filter(|w| w.incognito == incognito).flat_map(|w| &mut w.tabs) {
+        for tab in self.tabs_of(incognito) {
             tab.storage.clear_host(host);
             for e in tab.entries.iter_mut().filter(|e| e.url.host_str() == Some(host)) {
                 (e.state.state, e.state.history_state, e.state.form) = (Vec::new(), Vec::new(), None);
@@ -476,7 +478,7 @@ impl App {
 
     /// Tras borrar los datos de todos los sitios.
     pub(crate) fn clear_tab_data(&mut self, incognito: bool) {
-        for tab in self.windows.iter_mut().filter(|w| w.incognito == incognito).flat_map(|w| &mut w.tabs) {
+        for tab in self.tabs_of(incognito) {
             tab.storage.clear();
             for e in &mut tab.entries {
                 (e.state.state, e.state.history_state, e.state.form) = (Vec::new(), Vec::new(), None);

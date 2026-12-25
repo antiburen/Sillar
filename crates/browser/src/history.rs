@@ -319,6 +319,28 @@ impl Tab {
         }
     }
 
+    /// Lo que ocupan su historial y su `sessionStorage`: lo que cuenta de una pestana cerrada.
+    pub(crate) fn kept_bytes(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        let mut icons = std::collections::HashSet::new();
+        let entry = |e: &Entry| {
+            let s = &e.state;
+            let icon = e.favicon.as_ref().filter(|i| icons.insert(Arc::as_ptr(i))).map_or(0, |i| i.data.len());
+            let forms = s.form.as_ref().map_or(0, |f| f.size()) + s.frames.iter().map(|f| f.form.size()).sum::<usize>();
+            let state = s.state.len() + s.history_state.len() + s.asked.as_ref().map_or(0, |a| a.size());
+            e.url.as_str().len() + e.title.len() + icon + forms + state + s.subframes.size(&mut seen)
+        };
+        self.storage.bytes() + self.entries.iter().map(entry).sum::<usize>()
+    }
+
+    /// Olvida lo escrito sin enviar en los formularios de sus documentos.
+    pub(crate) fn drop_form_text(&mut self) {
+        for e in &mut self.entries {
+            e.state.form = None;
+            e.state.frames = Arc::default();
+        }
+    }
+
     /// Lo que se le cuenta del historial al documento de la entrada `at` de `entries`: solo las
     /// contiguas de su origen.
     fn view_of(entries: &[Entry], at: usize) -> HistoryView {

@@ -2,7 +2,7 @@
 //! sitio.
 
 use crate::app::tab::View;
-use crate::app::{App, ClosedTab, Download};
+use crate::app::{App, Download};
 use crate::host::NetContext;
 use crate::profile::{self, DownloadRecord, Profile};
 use rsm_url::Url;
@@ -26,8 +26,9 @@ impl App {
 
     fn keep_as_closed(&mut self, windows: &[profile::SessionWindow]) {
         for tab in windows.iter().flat_map(|w| &w.tabs) {
-            let asked = Some(std::sync::Arc::new(rsm_host::Asked::unknown()));
-            self.s.closed.push(ClosedTab { incognito: false, url: tab.url.clone(), post: false, asked });
+            if let Ok(url) = Url::parse(&tab.url) {
+                self.keep_address_closed(url, tab.title.clone());
+            }
         }
     }
 

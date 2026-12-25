@@ -1,6 +1,7 @@
 //! Aplicacion: ventanas, pestanas, navegacion, descargas, perfil y bucle de eventos.
 
 mod bfcache;
+mod closed;
 pub use crate::cmdline::{ChildLaunch, Options, parse_args};
 pub use crate::commands as cmd;
 mod files;
@@ -57,8 +58,6 @@ pub(crate) struct Counts {
 
 /// Niveles de zoom (como Chrome).
 pub const ZOOM_LEVELS: [f32; 17] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0];
-/// Pestanas cerradas recordadas.
-const MAX_CLOSED: usize = 25;
 pub struct Download {
     pub id: u64,
     pub incognito: bool,
@@ -96,15 +95,6 @@ impl Download {
     }
 }
 
-pub struct ClosedTab {
-    pub incognito: bool,
-    pub url: String,
-    /// Llego de enviar un formulario.
-    pub post: bool,
-    /// Quien la pidio, para pedirla igual al reabrirla.
-    pub asked: Option<Arc<Asked>>,
-}
-
 /// Video por hardware que anuncia cada proceso de GPU (normal, incognito): si ya se sabe (arranco
 /// o no puede), HEVC y el mayor VP9 de 8 y de 10 bits.
 pub type GpuDecoders = [(bool, bool, Option<(u32, u32)>, Option<(u32, u32)>); 2];
@@ -126,7 +116,8 @@ pub struct Shared {
     pub inbox: Arc<Inbox<AppMsg>>,
     pub in_flight: InFlight,
     pub downloads: Vec<Download>,
-    pub closed: Vec<ClosedTab>,
+    /// Las que se pueden reabrir (ver `closed`): sin pagina, solo su historial.
+    pub closed: Vec<Tab>,
     pub next_id: u64,
     pub scale_override: Option<f32>,
     /// Lo ultimo que se anuncio de video por hardware: HEVC y tamanos de VP9 de 8 y 10 bits.
@@ -155,7 +146,7 @@ pub struct Shared {
     /// Gesto de la proxima navegacion de una pagina, ya gastado o no (ver `PageEvent::Navigate`).
     pub(crate) next_nav_gesture: Option<bool>,
     /// Con que volver a pedir la proxima navegacion del navegador: la recarga que pide la pagina
-    /// (suya) o la pestana que se reabre.
+    /// (suya).
     pub(crate) next_nav_asked: Option<Arc<Asked>>,
     /// Decisiones de permisos tomadas en incognito (solo `permissions`): en memoria hasta que se
     /// cierra la ultima ventana de incognito.
@@ -194,7 +185,7 @@ impl Shared {
     }
 
     pub fn can_reopen(&self, incognito: bool) -> bool {
-        self.closed.iter().any(|c| c.incognito == incognito)
+        !incognito && !self.closed.is_empty()
     }
 
     pub(crate) fn id(&mut self) -> u64 {
@@ -1066,7 +1057,6 @@ impl App {
             }
             self.s.downloads.retain(|d| !d.incognito);
             self.waiting.forget(true);
-            self.s.closed.retain(|c| !c.incognito);
             self.s.incog_permissions = Default::default();
             self.s.incog_zoom.clear();
             self.s.auto_downloads[1].clear();
@@ -1164,13 +1154,8 @@ impl App {
             return;
         }
         let tab = win.tabs.remove(i);
-        let incog = win.incognito;
-        if let Some(u) = tab.url().filter(|u| Internal::from_url(u) != Some(Internal::NewTab)) {
-            let asked = tab.entry().and_then(|e| e.state.asked.clone());
-            self.s.closed.push(ClosedTab { incognito: incog, url: u.as_str().into(), post: tab.entry().is_some_and(|e| e.post), asked });
-            if self.s.closed.len() > MAX_CLOSED {
-                self.s.closed.remove(0);
-            }
+        if !win.incognito {
+            self.keep_closed(&tab);
         }
         self.drop_tab_resources(&tab);
         let win = &mut self.windows[w];
@@ -2276,17 +2261,7 @@ impl App {
                 }
             }
             Cmd::CloseTab(i) => self.close_tab(w, i.unwrap_or(active)),
-            Cmd::ReopenClosed => {
-                if let Some(pos) = self.s.closed.iter().rposition(|c| c.incognito == incog) {
-                    let ct = self.s.closed.remove(pos);
-                    let n = self.windows[w].tabs.len();
-                    let t = self.new_tab(w, n, true);
-                    if let Ok(u) = Url::parse(&ct.url) {
-                        self.s.next_nav_asked = ct.asked.filter(|_| !ct.post);
-                        self.reopen(w, t, u, ct.post);
-                    }
-                }
-            }
+            Cmd::ReopenClosed => self.reopen_closed(w),
             Cmd::SelectTab(i) => {
                 if i != active || self.windows[w].tabs.len() == 1 {
                     self.activate_tab(w, i);
@@ -2856,7 +2831,6 @@ impl App {
         }
         if flags & 1 != 0 && !incognito {
             self.s.profile.clear_history_since(since);
-            self.s.closed.retain(|c| c.incognito);
             self.forget_tab_history(since);
         }
         let ctx = self.s.ctx(incognito).clone();

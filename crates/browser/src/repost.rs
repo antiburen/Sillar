@@ -357,19 +357,6 @@ impl App {
         self.windows[w].page_ui.advanced = false;
         self.windows[w].redraw();
     }
-
-    /// Carga en `t` la pestana cerrada que se reabre. Si llego de un envio, tampoco se pide.
-    pub(crate) fn reopen(&mut self, w: usize, t: usize, url: Url, post: bool) {
-        if !post {
-            return self.navigate(w, t, url, Transition::Typed, None);
-        }
-        let entry = Entry { url, title: String::new(), favicon: None, post: true, doc: None, state: Default::default() };
-        let tab = &mut self.windows[w].tabs[t];
-        tab.commit_entry(entry, Transition::Typed, false);
-        if let Some(j) = tab.index {
-            self.show_resubmission(w, t, j);
-        }
-    }
 }
 
 #[cfg(test)]

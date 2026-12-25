@@ -700,7 +700,9 @@ fn a_duplicated_and_a_reopened_tab_bring_their_frames() {
         // guion sigue en ella.
         "tecla ctrl+w\nesperar_titulo en_b_4_navigate 60\n".into(),
         top(shows, "marco_b"),
-        "tecla ctrl+w\ntecla ctrl+shift+t\nesperar_titulo en_b 60\n".into(),
+        // Con otra pestana abierta, para que cerrar esta no cierre el navegador.
+        "tecla ctrl+t\ntecla ctrl+1\ntecla ctrl+w\nesperar_titulo Nueva 60\n".into(),
+        "tecla ctrl+shift+t\nesperar_titulo en_b_4_back_forward 60\n".into(),
         key("alt+left", "en_a_4_back_forward"),
         key("alt+left", "antes"),
     ];

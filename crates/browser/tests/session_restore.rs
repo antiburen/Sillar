@@ -867,6 +867,71 @@ fn restoring_brings_back_the_history_of_each_tab() {
     b.remove();
 }
 
+/// Ctrl+Mayus+T trae la pestana cerrada como estaba: su atras y adelante, `history.state`, el
+/// desplazamiento, su `sessionStorage` y, segun el ajuste, lo escrito en sus formularios.
+#[test]
+fn a_closed_tab_comes_back_as_it_was() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("reabrir");
+    let open = |path: &str, title: &str| format!("navegar http://127.0.0.1:{}/{path}\nesperar_carga\nesperar_titulo {title} 180\n", b.port);
+    // El titulo de `/doc` lleva las veces que se ha cargado (de `sessionStorage`), la parte de la
+    // direccion, `history.state.p` y el desplazamiento: el de la reabierta no es el que se copio.
+    let close = "tecla ctrl+w\nesperar_titulo lista 180\n";
+    let script = [
+        b.go("a"),
+        "tecla ctrl+t\n".into(),
+        open("doc", "d_1_a_-_0"),
+        "clic 200 300\njs history.pushState({ p: 1 }, '', '/doc/b'); scrollTo(0, 300)\n".into(),
+        "esperar_titulo d_1_b_1_300 180\nesperar_desplazamiento 300 180\n".into(),
+        close.into(),
+        "tecla ctrl+shift+t\nesperar_titulo d_2_b_1_300 180\n".into(),
+        "tecla alt+left\nesperar_titulo d_2_a_-_0 180\n".into(),
+        close.into(),
+        "tecla ctrl+t\n".into(),
+        open("formulario", "f___0_a_1__"),
+        "clic 50 100\nteclear Ana\nesperar_formulario Ana 180\n".into(),
+        close.into(),
+        "tecla ctrl+shift+t\nesperar_carga\nesperar_titulo f_Ana__0_a_1__ 180\n".into(),
+        // Con el ajuste apagado no se guarda con ella.
+        close.into(),
+        "orden no_guardar_formularios\ntecla ctrl+shift+t\nesperar_carga\nesperar_titulo f___0_a_1__ 180\nsalir\n".into(),
+    ];
+    b.run(&script.concat());
+    b.remove();
+}
+
+/// Las pestanas de incognito no se guardan para reabrir (ni se traen en una ventana de incognito
+/// las de fuera), y borrar el historial de un periodo vacia las guardadas de ese periodo.
+#[test]
+fn private_and_deleted_tabs_cannot_be_reopened() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("no-reabrir");
+    let tab = |n: &str| format!("tecla ctrl+t\n{}", b.go(n));
+    // Cerrar y reabrir, y las pestanas que quedan (`b` y `a` tienen el mismo titulo).
+    let tabs = |keys: &str, want: &str| format!("tecla {keys}\nesperar_pestanas 180 {want}\n");
+    let script = [
+        b.go("a"),
+        tab("b"),
+        tabs("ctrl+w", "a*"),
+        INCOGNITO.into(),
+        b.go("secreto"),
+        tab("otro"),
+        tabs("ctrl+w", "a* | incognito: secreto*"),
+        tabs("ctrl+shift+t", "a* | incognito: secreto*"),
+        "ventana 0\nenfocar\n".into(),
+        tabs("ctrl+shift+t", "a b* | incognito: secreto*"),
+        tabs("ctrl+w", "a* | incognito: secreto*"),
+        "orden borrar_historial_hora\ntecla ctrl+shift+t\n".into(),
+        seen("a* | incognito: secreto*"),
+    ];
+    assert_eq!(b.run(&script.concat()).join("\n"), "a* | incognito: secreto*");
+    b.remove();
+}
+
 /// Lo escrito a medias en un formulario vuelve al restaurar la sesion y al volver atras, cifrado en
 /// disco, sin nada de lo que no se guarda, y se va al apagar el ajuste.
 #[test]

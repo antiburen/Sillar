@@ -16,7 +16,7 @@ impl App {
         let own = Site::from_origin(&clear.origin) == clear.top;
         let session = rsm_host::site_data::session_area(clear);
         let mut gone = Vec::new();
-        for tab in self.windows.iter_mut().filter(|w| w.incognito == incognito).flat_map(|w| w.tabs.iter_mut()) {
+        for tab in self.tabs_of(incognito) {
             if clear.storage && tab.page.is_none() {
                 tab.storage.clear_area(&session, &origin);
             }

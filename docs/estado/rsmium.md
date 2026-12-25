@@ -251,6 +251,11 @@ No soportado o pendiente:
   con `noopener`, `noreferrer` o un enlace `_blank` sin `rel` empieza vacía, como en Chrome (medido en la 159). La copia se
   hace al cargar, así que también lleva lo que la primera escriba justo después de abrirla (Chrome no). Duplicar pestaña
   la copia y copia su atrás y adelante, con las mismas claves, como hace el código de Chrome.
+- Reabrir una pestaña cerrada (Ctrl+Mayús+T o su menú) la trae como duplicarla: atrás y adelante, marcos, `history.state`,
+  desplazamiento, `sessionStorage` y, si el ajuste de formularios está activo, lo escrito. Se recuerdan las 25 últimas y
+  16 MiB entre todas, solo en memoria; las de incógnito no se guardan y en una ventana de incógnito no se reabre nada.
+  Vuelve al final de la tira y sin fijar (Chrome la devuelve a su sitio). Borrar el historial quita las que se quedaron
+  en una página de ese periodo, y borrar datos las alcanza como a las abiertas.
 - Un navegador por perfil: otro arranque le pasa sus direcciones (o pide una ventana nueva) y termina, como en Chrome.
   Si el abierto no contesta en 20 s se pregunta si cerrarlo y abrir de nuevo (solo entonces se termina, y solo si es
   el mismo ejecutable); si no se le puede cerrar (más privilegios, otro ejecutable) se avisa. Las versiones anteriores
