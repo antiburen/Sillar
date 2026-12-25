@@ -18,6 +18,7 @@ crate rsm-url        0  dev:rsm-sys
 crate rsm-encoding   0  dev:rsm-sys
 crate rsm-dom        0
 crate rsm-js-base    0
+crate rsm-temporal   0
 crate rsm-media      0
 crate rsm-webaudio   0
 crate rsm-protocol   0
@@ -192,3 +193,4 @@ excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engi
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-webapi-codecs   5280  2027-06-30  crate nuevo, crece por entregas: su tamano actual mas 300
 excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de rsm-host mas un 10 %
+excepcion rsm-temporal        6724  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %

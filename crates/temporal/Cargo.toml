@@ -1,0 +1,10 @@
+[package]
+name = "rsm-temporal"
+description = "Temporal de ECMAScript: aritmetica exacta, ISO 8601, calendarios y zonas, sin depender del motor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
