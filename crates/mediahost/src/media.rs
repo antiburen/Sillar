@@ -252,6 +252,8 @@ pub(crate) struct Player {
     pub(crate) blob: crate::blob::Slot,
     closed: AtomicBool,
     errored: AtomicBool,
+    /// Con que fallo (para el diagnostico de las pruebas).
+    error: Mutex<String>,
     /// Longitud del recurso y duracion, para traducir bytes a tiempo.
     pub length: Mutex<Option<u64>>,
     duration: Mutex<i64>,
@@ -352,6 +354,7 @@ impl Player {
     /// Solo se comunica el primer error.
     pub fn fail(&self, code: u8, message: &str) {
         if !self.errored.swap(true, Ordering::AcqRel) {
+            *lock(&self.error) = format!("{code}: {message}");
             self.tell(MediaEvent::Error { code, message: message.chars().take(120).collect() });
         }
     }
@@ -1317,14 +1320,15 @@ impl MediaHub {
             let asked = lock(&p.gpu_switched).map(|t| t.elapsed().as_millis());
             let at = mixer.as_ref().and_then(|m| m.clock(p.key));
             format!(
-                "video {} en_gpu {} solo_gpu {} ventana_por_gpu {} cambio_hace_ms {asked:?} reloj {at:?} en_marcha {} saltando {} fallado {}\n",
+                "video {} en_gpu {} solo_gpu {} ventana_por_gpu {} cambio_hace_ms {asked:?} reloj {at:?} en_marcha {} saltando {} fallado {} {:?}\n",
                 p.key,
                 p.gpu_active.load(Ordering::Acquire),
                 p.gpu_only.load(Ordering::Acquire),
                 self.inner.compositing(p.incognito),
                 mixer.as_ref().is_some_and(|m| m.playing(p.key)),
                 p.seeking.load(Ordering::Acquire),
-                p.errored.load(Ordering::Acquire)
+                p.errored.load(Ordering::Acquire),
+                lock(&p.error)
             )
         };
         players.iter().map(line).collect()
@@ -1511,6 +1515,7 @@ impl MediaHub {
             blob: Default::default(),
             closed: AtomicBool::new(false),
             errored: AtomicBool::new(false),
+            error: Default::default(),
             length: Mutex::new(None),
             duration: Mutex::new(-1),
             seek: AtomicU32::new(0),
@@ -1574,6 +1579,7 @@ impl MediaHub {
             blob: Default::default(),
             closed: AtomicBool::new(false),
             errored: AtomicBool::new(false),
+            error: Default::default(),
             length: Mutex::new(None),
             duration: Mutex::new(-1),
             seek: AtomicU32::new(0),

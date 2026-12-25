@@ -36,8 +36,6 @@ const MAX_PARKED: usize = 48 << 20;
 const LATE: i64 = TICKS_PER_SECOND / 2;
 /// Fotogramas muy atrasados seguidos que no se muestran como mucho (ver [`too_late`]).
 const MAX_LATE_RUN: u8 = 30;
-/// Margen con el que el reloj ya esta en el final del video (ver `fall_back`).
-const END_SLACK: i64 = TICKS_PER_SECOND / 20;
 /// Hueco de audio que se rellena con silencio como maximo.
 const MAX_SILENCE: i64 = 10 * TICKS_PER_SECOND;
 /// Veces que un video sin decodificador aqui (HEVC, VP9 grande) se vuelve a pedir a la GPU tras
@@ -199,13 +197,20 @@ impl Source {
     }
     fn seek(&self, ticks: i64) -> io::Result<()> {
         match self {
-            Source::File(d) => d.seek(ticks),
+            Source::File(d) => seek_file(d, ticks),
             Source::Mse(s) => {
                 s.seek(ticks);
                 Ok(())
             }
         }
     }
+}
+
+/// El demultiplexador de Windows no deja saltar al final de un archivo ni mas alla
+/// (`MF_E_INVALID_POSITION`): se salta justo antes, y lo que quede hasta `ticks` se descarta al
+/// decodificar, como en cualquier salto.
+fn seek_file(d: &Demuxer, ticks: i64) -> io::Result<()> {
+    d.seek(d.duration().map_or(ticks, |end| ticks.min((end - 1).max(0))))
 }
 
 /// Donde se decodifica el video.
@@ -685,24 +690,12 @@ impl Player {
             v.parked_bytes -= v.parked.drain(..k).map(|p| p.size()).sum::<usize>();
             return Ok(true);
         }
-        let read_all = v.finished && v.parked.is_empty();
         // Con un salto a medias se quiere la imagen de su destino (la de un video parado en su
         // final es la del ultimo fotograma, algo antes que el reloj).
         let clock = if self.preview { self.from } else { self.o.control.clock() };
-        let at_end = read_all && self.demux.duration().is_some_and(|d| clock >= d - END_SLACK);
         // Sonando, solo se vuelve atras la imagen.
         let sounding = self.o.control.running() && !self.preview && self.seeking.is_none() && self.audio.as_ref().is_some_and(|a| a.started);
-        let restarted = if sounding { self.restart_video(clock) } else { self.restart_at(clock) };
-        if let Err(e) = restarted {
-            // Con todo leido y el reloj ya en el final o mas alla, adonde el sistema no deja saltar:
-            // no queda nada que mostrar (lo que retenia la GPU se pierde) y el video termina aqui,
-            // en vez de acabar en error. Cualquier otro error del salto es un error.
-            if !at_end {
-                return Err(e);
-            }
-            let v = self.video.as_mut().expect("hay video");
-            (v.draining, v.drained) = (true, true);
-        }
+        if sounding { self.restart_video(clock) } else { self.restart_at(clock) }?;
         Ok(true)
     }
 
@@ -714,7 +707,7 @@ impl Player {
         match &self.demux {
             Source::Mse(store) => store.seek_track(v.stream, clock),
             Source::File(d) => {
-                d.seek(clock).map_err(decode_error)?;
+                seek_file(d, clock).map_err(decode_error)?;
                 // Se releera tambien el sonido: lo ya leido no se repite.
                 if let Some(a) = &mut self.audio {
                     a.resume = a.read_to;

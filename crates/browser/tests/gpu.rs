@@ -64,6 +64,12 @@ struct Outcome {
 }
 
 impl Outcome {
+    /// El registro del guion (en que paso se quedo y con que) y lo que escribio `gpu`.
+    fn script_log(&self) -> String {
+        let read = |name: &str| std::fs::read_to_string(self.dir.join(name)).unwrap_or_default();
+        format!("{}\n{}{}", self.dir.display(), read("prueba.log"), read("gpu.txt"))
+    }
+
     /// Bloques de la orden `gpu`, en orden.
     fn reports(&self) -> Vec<String> {
         std::fs::read_to_string(self.dir.join("gpu.txt"))
@@ -146,7 +152,7 @@ impl Drop for Outcome {
 /// ahi es el hilo sin turno en un equipo cargado, no una espera. No se mide el tiempo total ni
 /// los huecos entre eventos: con el equipo saturado crecen sin que la interfaz espere a nadie.
 fn assert_not_hung(o: &Outcome) {
-    assert_eq!(o.code, 0, "la aplicacion debe terminar bien");
+    assert_eq!(o.code, 0, "la aplicacion debe terminar bien: {}", o.script_log());
     let waited = o.reports().iter().filter_map(|r| r.lines().find_map(|l| l.strip_prefix("espera_gpu_max ")?.parse::<u64>().ok())).max().unwrap_or(0);
     assert!(waited < MAX_GPU_WAIT_MS, "la interfaz espero {waited} ms al proceso de GPU");
 }
@@ -2187,7 +2193,7 @@ fn video_returns_to_the_gpu_after_falling_to_software() {
     let code = rsmium::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
-    assert_eq!(o.code, 0);
+    assert_eq!(o.code, 0, "{}", o.script_log());
     let r = o.reports();
     println!("{r:?}");
     assert_eq!(r.len(), 2);

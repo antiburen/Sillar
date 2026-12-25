@@ -1129,6 +1129,40 @@ fn a_gpu_lost_past_the_last_picture_while_sounding_shows_it() {
     assert_eq!(f.ears.segments, 1);
 }
 
+/// Windows no deja saltar al final de un archivo ni mas alla (`MF_E_INVALID_POSITION`): un salto
+/// a la duracion (arrastrar la barra hasta el final) dejaba el video en error.
+#[test]
+fn a_seek_to_the_end_of_a_file_shows_its_last_picture() {
+    let end = 120 * FRAME;
+    let software = FakeGpu { absent: true, ..FakeGpu::default() };
+    let mut f = Fake::start_gpu(clip_of("salto-final", 0, 120), None, 0, false, software);
+    for (seq, to) in [(1, end), (2, end + TICKS_PER_SECOND)] {
+        f.control.set_clock(to, false);
+        f.tx.send(Cmd::Seek(to, seq)).unwrap();
+        let until = Instant::now() + Duration::from_secs(120);
+        while f.seeked != seq || end - f.soft_shown >= FRAME * 3 / 2 {
+            assert!(Instant::now() < until, "salto {seq}: hecho {}, se ve {}", f.seeked, f.soft_shown);
+            f.pictures();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// La GPU se pierde con el reloj ya en el final o mas alla y el archivo sin leer entero (un
+/// decodificador que se quedo atras): volver atras pedia saltar alli y el video acababa en error.
+#[test]
+fn a_gpu_lost_past_the_end_of_a_half_read_file_shows_its_last_picture() {
+    let end = 120 * FRAME;
+    for to in [end, end + TICKS_PER_SECOND] {
+        let f = Fake::open_clip(clip_of("atras-final", 0, 120), 0);
+        f.wait_decoded(1);
+        f.control.set_clock(to, false);
+        f.shared.lost();
+        let shown = f.software_picture();
+        assert!(shown < end && end - shown < FRAME * 3 / 2, "con el reloj en {to}: se ve {shown}");
+    }
+}
+
 impl Drop for Fake {
     fn drop(&mut self) {
         self.shared.close();
