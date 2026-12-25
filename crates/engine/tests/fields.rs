@@ -427,3 +427,15 @@ fn what_a_script_opens_keeps_its_opener_whatever_keys_are_down() {
     assert!(!last.opener);
     assert_eq!(last.disposition, Disposition::BackgroundTab);
 }
+
+#[test]
+fn options_and_rows_read_one_by_one_follow_the_tree() {
+    let mut t = page("<select id=s multiple><optgroup id=g><option>a</option></optgroup></select><table id=t><tbody id=y><tr></tr></tbody></table>", "");
+    let n = "s.options.length + ' ' + [...s.options].map(o => o.text).join('') + ' ' + t.rows.length";
+    t.js("window.o = s.options; window.r = t.rows; o[0]; r[0]; 0");
+    assert_eq!(t.js(n), "1 a 1");
+    t.js("o[0].selected = true; g.append(new Option('b')); y.insertRow(); 0");
+    assert_eq!(t.js("o.length + ' ' + o[1].text + ' ' + r.length"), "2 b 2");
+    t.js("g.remove(); y.remove(); 0");
+    assert_eq!(t.js("o.length + ' ' + r.length"), "0 0");
+}

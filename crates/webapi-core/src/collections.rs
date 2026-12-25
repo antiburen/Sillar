@@ -96,8 +96,11 @@ impl CollData {
         }
         let changed = |n| d.children_changed_since(n, at);
         // Las filas y opciones estan en los hijos y en los de sus secciones o grupos.
+        // Sin cambios de forma debajo no hace falta mirar los hijos uno a uno: recorrer una lista
+        // larga los miraria todos en cada paso.
         let two_levels = |groups: &[&str]| {
-            !changed(self.root) && d.children(self.root).all(|c| !d.element(c).is_some_and(|e| groups.iter().any(|g| e.is_html(g))) || !changed(c))
+            !d.subtree_changed_since(self.root, at)
+                || !changed(self.root) && d.children(self.root).all(|c| !d.element(c).is_some_and(|e| groups.iter().any(|g| e.is_html(g))) || !changed(c))
         };
         let subtree = |top, deps| !d.subtree_changed_since(top, at) && !d.attrs_changed_since(deps, at);
         match self.kind {
