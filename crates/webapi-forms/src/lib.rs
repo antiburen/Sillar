@@ -1079,7 +1079,17 @@ pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev:
     Ok(ok)
 }
 
+/// El `href` de un `<a>` de SVG o, si no lo tiene, su `xlink:href`.
+fn svg_href(d: &Document, n: NodeId) -> Option<&str> {
+    let e = d.element(n).filter(|e| e.namespace == Namespace::Svg && e.name == *"a")?;
+    let find = |plain: bool| e.attributes.iter().find(|a| a.name == *"href" && a.namespace.is_none() == plain);
+    find(true).or_else(|| find(false)).map(|a| &*a.value)
+}
+
 fn has_activation(d: &Document, n: NodeId) -> bool {
+    if svg_href(d, n).is_some() {
+        return !rsm_webapi_core::elements::is_editable(d, n);
+    }
     match tag(d, n).as_deref().unwrap_or_default() {
         // Un enlace en una zona editable no se sigue: ahi se escribe.
         "a" | "area" => has_attr(d, n, "href") && !rsm_webapi_core::elements::is_editable(d, n),
@@ -1151,10 +1161,11 @@ fn restore_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId, prev: PreState) 
 }
 
 fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -> Res<()> {
-    let name = local(&cx.doc(), a);
+    let svg = svg_href(&cx.doc(), a).map(str::to_string);
+    let name = if svg.is_some() { "a".into() } else { local(&cx.doc(), a) };
     match name.as_str() {
         "a" | "area" => {
-            let href = get_attr(&cx.doc(), a, "href").unwrap_or_default();
+            let href = svg.or_else(|| get_attr(&cx.doc(), a, "href")).unwrap_or_default();
             // Aparte, un enlace `javascript:` no hace nada.
             if let Some(u) = rsm_webapi_core::page::resolve(cx, &href).filter(|u| !aside || u.scheme() != "javascript") {
                 let tgt = if aside { "_blank".into() } else { get_attr(&cx.doc(), a, "target").unwrap_or_default() };

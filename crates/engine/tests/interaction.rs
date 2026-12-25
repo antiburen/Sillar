@@ -537,3 +537,20 @@ var toma = () => L.splice(0).join(' ');
     t.input(InputEvent::MouseLeave);
     assert_eq!(t.js("toma()"), "p-leave@html p-leave@D m-leave@html m-leave@D");
 }
+
+/// Un `<a>` de SVG se sigue como uno de HTML, con `href` o con `xlink:href`.
+#[test]
+fn svg_links_are_followed_with_scripts() {
+    let mut t = Test::scripted();
+    let click = |t: &mut Test, link: &str| {
+        t.load(&format!("<!DOCTYPE html><body style='margin:0'><svg width=40 height=40 style=display:block><a {link}><rect width=40 height=40 /></a></svg>"));
+        t.paint();
+        t.click(20, 20).tick(10);
+        t.js("[location.hash, window.hit].join()")
+    };
+    assert_eq!(click(&mut t, "href=#one"), "#one,");
+    assert_eq!(click(&mut t, "xlink:href=#two"), "#two,");
+    assert_eq!(click(&mut t, "xlink:href=#two href=#one"), "#one,");
+    assert_eq!(click(&mut t, "href=javascript:void(window.hit=1)"), ",1");
+    assert_eq!(click(&mut t, "href=#no onclick=event.preventDefault()"), ",");
+}
