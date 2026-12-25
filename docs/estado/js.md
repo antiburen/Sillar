@@ -153,4 +153,8 @@ No soportado o pendiente:
   navegador como Detectizr), con setters que no hacen nada como en V8 (la propuesta dice que no los haya, y 5 pruebas
   de test262 lo comprueban) y sin su matiz de realms y subclases.
 - `Date` aplica la tabla de cambios de hora que le dé el anfitrión; sin ella, un desplazamiento fijo.
+- Topes de una búsqueda de `RegExp`: 12 millones de pasos, más 16 por unidad del texto cuando la puede cortar la
+  interrupción (se pregunta cada 65 536 pasos), y una pila de retroceso de 4 millones de entradas de 16 bytes (64 MiB),
+  que no cuenta en el montón de la página y no queda reservada. `(?:a|b)*`, `(?:[^"\\]|\\.)*` y otras repeticiones
+  voraces cuyas alternativas empiezan por caracteres distintos no guardan una entrada por iteración.
 - El límite de memoria es una estimación del motor, no contrastada con la RAM real del proceso.

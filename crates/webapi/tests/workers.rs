@@ -340,6 +340,18 @@ fn worker_sin_tope_por_tarea_y_aun_asi_se_para() {
     js(&mut w, "b.terminate(); c.terminate()");
     pump(&mut w, &sh, &net, &mut served, |w| w.worker_threads() == 0);
     assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    // Tambien dentro de una busqueda exponencial, que sin cortarla tarda varios segundos.
+    js(
+        &mut w,
+        "window.log = []; window.r = new Worker('data:text/javascript,const s = \"a\".repeat(60) + \"b\".repeat(3e7); postMessage(1); /^(a|aa)*$/.test(s); postMessage(2)'); r.onmessage = e => log.push(e.data);",
+    );
+    wait_log(&mut w, &sh, &net, &mut served, 1);
+    std::thread::sleep(Duration::from_millis(200));
+    let t = Instant::now();
+    js(&mut w, "r.terminate()");
+    pump(&mut w, &sh, &net, &mut served, |w| w.worker_threads() == 0);
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    assert_eq!(js(&mut w, "log.join()"), "1");
     // Al cerrarse la pagina (o navegar, que la descarta) tambien: sus hilos sueltan los servicios.
     js(&mut w, "window.log = []; window.d = new Worker('data:text/javascript,postMessage(1); for (;;) {}'); d.onmessage = e => log.push(e.data);");
     js(&mut w, &format!("window.e = new Worker(\"{wasm}\"); e.onmessage = e => log.push(e.data);"));

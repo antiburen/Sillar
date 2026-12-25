@@ -7,8 +7,16 @@ use std::collections::{HashMap, HashSet};
 /// Pasos maximos por busqueda: corta los patrones catastroficos.
 #[doc(hidden)] // interno de rsm-js
 pub const STEP_LIMIT: u64 = 12_000_000;
-/// Entradas maximas en la pila de retroceso.
-const STACK_LIMIT: usize = 2_000_000;
+/// Los que se suman por cada unidad del texto cuando quien busca puede cortar la busqueda: lo que
+/// cuesta un patron lineal crece con el.
+const STEPS_PER_UNIT: u64 = 16;
+/// Pasos entre dos preguntas de si hay que dejarlo (un par de milisegundos).
+const POLL_STEPS: u64 = 1 << 16;
+/// Entradas maximas en la pila de retroceso: 64 MiB, a 16 bytes cada una. Algo menos que una
+/// potencia de dos para que el vector no llegue a doblarse otra vez.
+const STACK_LIMIT: usize = (1 << 22) - 1024;
+/// Entradas que la pila conserva de una busqueda a otra.
+const KEPT_STACK: usize = 1 << 16;
 /// Anidamiento maximo de grupos y clases.
 const MAX_DEPTH: u32 = 256;
 /// Tamano maximo del patron en unidades.
@@ -70,7 +78,20 @@ enum I {
     ClearCaps(u32, u32),
     /// Repeticion voraz del caracter de la instruccion siguiente: (min, max).
     Run(u32, u32),
+    /// Repeticion voraz sin retroceso dentro de cada iteracion: su numero en `dets`.
+    Det(u32),
     Match,
+}
+
+/// Cuerpo de una repeticion que no se puede seguir de dos formas: alternativas que son caracteres
+/// seguidos, sin capturas, y que no empiezan por el mismo. Basta con recordar donde acaba cada
+/// iteracion, y las que miden igual ocupan una sola entrada de la pila.
+#[derive(Debug)]
+struct Det {
+    /// Las instrucciones de un caracter de cada alternativa.
+    alts: Vec<Vec<I>>,
+    min: u32,
+    max: u32,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -90,6 +111,7 @@ pub struct Flags {
 #[doc(hidden)] // interno de rsm-js
 pub struct Regex {
     prog: Vec<I>,
+    dets: Vec<Det>,
     sets: Vec<Set>,
     pub ncaps: u32,
     pub names: Vec<(Vec<u16>, u32)>,
@@ -128,6 +150,9 @@ impl Bits {
     }
 }
 
+/// Caracteres por alternativa y alternativas como mucho en una [`Det`].
+const MAX_DET_ATOMS: usize = 16;
+
 const MOD_I: u8 = 1;
 const MOD_M: u8 = 2;
 const MOD_S: u8 = 4;
@@ -138,6 +163,89 @@ fn modified(mut fl: Flags, add: u8, remove: u8) -> Flags {
         *flag = (*flag || add & bit != 0) && remove & bit == 0;
     }
     fl
+}
+
+/// Los caracteres de `n` si es uno solo y siempre uno.
+fn atom_set(n: &Node, fl: Flags, sets: &[Set]) -> Option<Set> {
+    Some(match n {
+        &Node::Char(c) => vec![(c, c)],
+        Node::Any if fl.dot_all => complement(&Set::new()),
+        Node::Any => complement(&vec![(10, 10), (13, 13), (0x2028, 0x2029)]),
+        &Node::Class(i, neg) if neg => complement(&sets[i as usize]),
+        &Node::Class(i, _) => sets[i as usize].clone(),
+        Node::Group(b, None) => atom_set(b, fl, sets)?,
+        _ => return None,
+    })
+}
+
+/// Una alternativa entre caracteres sueltos, como `(?:a|b)` o `(?:.|\n)`, es una clase: casa lo
+/// mismo y no deja retroceso. Con `i` no se toca.
+fn merge_classes(n: &mut Node, fl: Flags, sets: &mut Vec<Set>) {
+    match n {
+        Node::Seq(v) => v.iter_mut().for_each(|x| merge_classes(x, fl, sets)),
+        Node::Alt(v) => {
+            v.iter_mut().for_each(|x| merge_classes(x, fl, sets));
+            if fl.icase {
+                return;
+            }
+            if let Some(all) = v.iter().map(|x| atom_set(x, fl, sets)).collect::<Option<Vec<Set>>>() {
+                sets.push(norm(all.concat()));
+                *n = Node::Class(sets.len() as u32 - 1, false);
+            }
+        }
+        Node::Group(b, _) | Node::Look(_, _, b) | Node::Repeat(b, ..) => merge_classes(b, fl, sets),
+        &mut Node::Modify(add, remove, ref mut b) => merge_classes(b, modified(fl, add, remove), sets),
+        _ => {}
+    }
+}
+
+/// `n` sin los grupos que no capturan que lo envuelven.
+fn ungrouped(n: &Node) -> &Node {
+    match n {
+        Node::Group(b, None) => ungrouped(b),
+        other => other,
+    }
+}
+
+/// Anade a `out` los caracteres sueltos de `n` en orden; false si tiene otra cosa.
+fn sequence_of<'n>(n: &'n Node, out: &mut Vec<&'n Node>) -> bool {
+    match n {
+        Node::Char(_) | Node::Any | Node::Class(..) => {
+            out.push(n);
+            out.len() <= MAX_DET_ATOMS
+        }
+        Node::Seq(v) => v.iter().all(|x| sequence_of(x, out)),
+        Node::Group(b, None) => sequence_of(b, out),
+        _ => false,
+    }
+}
+
+/// Las alternativas de `body`, si con ellas vale una [`Det`].
+fn deterministic<'n>(body: &'n Node, fl: Flags, sets: &[Set]) -> Option<Vec<Vec<&'n Node>>> {
+    let alternatives = match body {
+        Node::Group(b, None) => return deterministic(b, fl, sets),
+        Node::Alt(v) => v.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    if fl.icase || alternatives.len() > MAX_DET_ATOMS {
+        return None;
+    }
+    let mut seen = Set::new();
+    let mut out = Vec::with_capacity(alternatives.len());
+    for alternative in alternatives {
+        let mut atoms = Vec::new();
+        if !sequence_of(alternative, &mut atoms) {
+            return None;
+        }
+        let first = atom_set(atoms.first()?, fl, sets)?;
+        if !intersect(&seen, &first).is_empty() {
+            return None;
+        }
+        seen.extend(first);
+        seen = norm(seen);
+        out.push(atoms);
+    }
+    Some(out)
 }
 
 /// Anade a `out` los comienzos posibles de `n`; true si puede no consumir nada.
@@ -192,8 +300,15 @@ pub struct Scratch {
     stack: Vec<Bt>,
 }
 
+/// Por que una busqueda se queda sin respuesta.
 #[doc(hidden)] // interno de rsm-js
-pub struct Limit;
+#[derive(Debug, PartialEq, Eq)]
+pub enum Halt {
+    /// Agoto los pasos o la pila de retroceso.
+    Limit,
+    /// Lo pidio quien buscaba.
+    Stopped,
+}
 
 struct P<'a> {
     s: &'a [u16],
@@ -989,6 +1104,8 @@ impl P<'_> {
 
 struct C<'a> {
     prog: Vec<I>,
+    dets: Vec<Det>,
+    sets: &'a [Set],
     nregs: u32,
     flags: Flags,
     /// Grupos de cada nombre.
@@ -1087,7 +1204,8 @@ impl C<'_> {
                     return Ok(());
                 }
                 let split = |body: u32, exit: u32| if greedy { I::Split(body, exit) } else { I::Split(exit, body) };
-                let one = matches!(**b, Node::Char(_) | Node::Any | Node::Class(..));
+                let b = ungrouped(b);
+                let one = matches!(b, Node::Char(_) | Node::Any | Node::Class(..));
                 if one && greedy && !back {
                     self.prog.push(I::Run(min, max));
                     return self.emit(b, back);
@@ -1103,6 +1221,22 @@ impl C<'_> {
                         self.prog.push(I::Jmp(at));
                     }
                     self.prog[at as usize] = split(at + 1, self.here());
+                    return Ok(());
+                }
+                if greedy
+                    && !back
+                    && let Some(alternatives) = deterministic(b, self.flags, self.sets)
+                {
+                    let mut alts = Vec::with_capacity(alternatives.len());
+                    for atoms in alternatives {
+                        let start = self.prog.len();
+                        for atom in atoms {
+                            self.emit(atom, false)?;
+                        }
+                        alts.push(self.prog.split_off(start));
+                    }
+                    self.dets.push(Det { alts, min, max });
+                    self.prog.push(I::Det(self.dets.len() as u32 - 1));
                     return Ok(());
                 }
                 let clear = |s: &mut Self| {
@@ -1197,7 +1331,7 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
     }
     let (names, seen, sets) = (Vec::new(), HashSet::new(), Vec::new());
     let mut p = P { s: pattern, i: 0, u: fl.unicode, v, icase: fl.icase, named, ngroups, caps: 0, names, seen, sets, depth: 0 };
-    let root = p.disjunction()?;
+    let mut root = p.disjunction()?;
     if p.i < pattern.len() {
         return e("Unmatched ')'");
     }
@@ -1205,11 +1339,13 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
     for (name, g) in &p.names {
         groups.entry(name.as_slice()).or_default().push(*g);
     }
-    let mut c = C { prog: vec![I::Save(0)], nregs: 0, flags: fl, names: groups, folds: vec![false; p.sets.len()] };
+    merge_classes(&mut root, fl, &mut p.sets);
+    let folds = vec![false; p.sets.len()];
+    let mut c = C { prog: vec![I::Save(0)], dets: Vec::new(), sets: &p.sets, nregs: 0, flags: fl, names: groups, folds };
     c.emit(&root, false)?;
     c.prog.push(I::Save(1));
     c.prog.push(I::Match);
-    let (prog, nregs, folds) = (c.prog, c.nregs, c.folds);
+    let (prog, dets, nregs, folds) = (c.prog, c.dets, c.nregs, c.folds);
     let bits: Vec<Bits> = p.sets.iter().zip(&folds).map(|(s, &icase)| Bits::of(|c| in_set(s, c, Flags { icase, ..fl }))).collect();
     let mut first = Bits::default();
     let first = if starts(&root, fl, &bits, &mut first) { None } else { Some(first) };
@@ -1219,31 +1355,88 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
             Node::Seq(v) => matches!(v.first(), Some(Node::Start)),
             _ => false,
         };
-    Ok(Regex { prog, sets: p.sets, ncaps: p.caps + 1, names: p.names, flags: fl, nregs, first, anchored, bits, folds })
+    Ok(Regex { prog, dets, sets: p.sets, ncaps: p.caps + 1, names: p.names, flags: fl, nregs, first, anchored, bits, folds })
 }
 
+/// Lo que queda por probar o por deshacer. Ocupa 16 bytes: las posiciones caben en 32 bits, que
+/// una cadena no pasa de 2^28 unidades.
 enum Bt {
-    Branch(u32, usize),
-    Cap(u32, usize),
-    Reg(u32, usize),
-    Caps(Vec<usize>),
+    Branch(u32, u32),
+    Cap(u32, u32),
+    Reg(u32, u32),
+    Caps(Box<Snapshot>),
     /// Repeticion voraz: (continuacion, posicion minima, posicion actual).
-    Run(u32, usize, usize),
+    Run(u32, u32, u32),
+    /// Lo mismo cuando cada iteracion mide lo que dice el [`Bt::Stride`] de debajo.
+    Strides(u32, u32, u32),
+    Stride(u32),
+}
+const _: () = assert!(std::mem::size_of::<Bt>() <= 16);
+
+/// Las capturas de antes de una mirada.
+struct Snapshot(Vec<usize>);
+
+/// Una posicion o un contador para la pila; [`NONE`] se conserva.
+#[inline]
+fn pack(v: usize) -> u32 {
+    v.min(u32::MAX as usize) as u32
+}
+#[inline]
+fn unpack(v: u32) -> usize {
+    if v == u32::MAX { NONE } else { v as usize }
 }
 
 #[doc(hidden)] // interno de rsm-js
 pub const NONE: usize = usize::MAX;
 
-struct M<'a> {
+struct M<'a, 'p> {
     re: &'a Regex,
     s: View<'a>,
     caps: Vec<usize>,
     regs: Vec<usize>,
     stack: Vec<Bt>,
     steps: u64,
+    limit: u64,
+    /// Los pasos a los que toca mirar el limite y preguntar.
+    check_at: u64,
+    stop: Option<&'p mut dyn FnMut() -> bool>,
 }
 
-impl M<'_> {
+impl M<'_, '_> {
+    #[cold]
+    fn checkpoint(&mut self) -> Result<(), Halt> {
+        if self.steps > self.limit || self.stack.len() > STACK_LIMIT {
+            return Err(Halt::Limit);
+        }
+        if self.stop.as_mut().is_some_and(|stop| stop()) {
+            return Err(Halt::Stopped);
+        }
+        self.check_at = (self.steps + POLL_STEPS).min(self.limit + 1);
+        Ok(())
+    }
+    /// Si el caracter `c` es el que pide `atom`, una instruccion de un solo caracter.
+    #[inline]
+    fn atom_matches(&self, atom: I, c: u32) -> bool {
+        match atom {
+            I::Char(x, _) => c == x,
+            I::CharFold(x, _) => canon(c, self.re.flags.unicode) == x,
+            I::Any(_, dot_all) => dot_all || !is_nl(c),
+            I::Class(set, neg, _) => self.in_class(set, c) != neg,
+            _ => false,
+        }
+    }
+    /// Donde acaba la secuencia de caracteres `atoms` desde `pos`, si esta.
+    #[inline]
+    fn sequence(&self, atoms: &[I], mut pos: usize) -> Option<usize> {
+        for &atom in atoms {
+            let (c, next) = self.fwd(pos)?;
+            if !self.atom_matches(atom, c) {
+                return None;
+            }
+            pos += next;
+        }
+        Some(pos)
+    }
     #[inline]
     fn fwd(&self, pos: usize) -> Option<(u32, usize)> {
         if self.re.flags.unicode {
@@ -1285,13 +1478,13 @@ impl M<'_> {
     }
 
     /// Ejecuta desde `pc`; al terminar deja la pila en su nivel inicial.
-    fn run(&mut self, mut pc: u32, mut pos: usize) -> Result<Option<usize>, Limit> {
+    fn run(&mut self, mut pc: u32, mut pos: usize) -> Result<Option<usize>, Halt> {
         let base = self.stack.len();
         let fl = self.re.flags;
         loop {
             self.steps += 1;
-            if self.steps > STEP_LIMIT || self.stack.len() > STACK_LIMIT {
-                return Err(Limit);
+            if self.steps >= self.check_at || self.stack.len() > STACK_LIMIT {
+                self.checkpoint()?;
             }
             let ok = match self.re.prog[pc as usize] {
                 I::Char(c, back) => match self.read(pos, back) {
@@ -1329,12 +1522,12 @@ impl M<'_> {
                     (a != self.word_at(pos, icase)) != neg
                 }
                 I::Save(slot) => {
-                    self.stack.push(Bt::Cap(slot, self.caps[slot as usize]));
+                    self.stack.push(Bt::Cap(slot, pack(self.caps[slot as usize])));
                     self.caps[slot as usize] = pos;
                     true
                 }
                 I::Split(a, b) => {
-                    self.stack.push(Bt::Branch(b, pos));
+                    self.stack.push(Bt::Branch(b, pack(pos)));
                     pc = a;
                     continue;
                 }
@@ -1371,7 +1564,7 @@ impl M<'_> {
                         if neg {
                             self.caps = snapshot;
                         } else {
-                            self.stack.push(Bt::Caps(snapshot));
+                            self.stack.push(Bt::Caps(Box::new(Snapshot(snapshot))));
                         }
                         pc = end;
                         continue;
@@ -1402,14 +1595,7 @@ impl M<'_> {
                         while n < max
                             && let Some((c, p)) = self.read(pos, false)
                         {
-                            let hit = match atom {
-                                I::Char(x, _) => c == x,
-                                I::CharFold(x, _) => canon(c, fl.unicode) == x,
-                                I::Any(_, dot_all) => dot_all || !is_nl(c),
-                                I::Class(set, neg, _) => self.in_class(set, c) != neg,
-                                _ => false,
-                            };
-                            if !hit {
+                            if !self.atom_matches(atom, c) {
                                 break;
                             }
                             pos = p;
@@ -1424,19 +1610,45 @@ impl M<'_> {
                         false
                     } else {
                         if pos > lo {
-                            self.stack.push(Bt::Run(pc + 2, lo, pos));
+                            self.stack.push(Bt::Run(pc + 2, pack(lo), pack(pos)));
                         }
                         pc += 2;
                         continue;
                     }
                 }
+                I::Det(d) => {
+                    let re = self.re;
+                    let det = &re.dets[d as usize];
+                    // `floor`: donde acaba la iteracion `min`; `from`: donde empiezan las que miden
+                    // como la ultima.
+                    let (mut n, mut floor, mut from, mut stride) = (0u32, (det.min == 0).then_some(pos), pos, 0usize);
+                    while n < det.max
+                        && let Some(end) = det.alts.iter().find_map(|a| self.sequence(a, pos))
+                    {
+                        if end - pos != stride {
+                            self.push_strides(pc + 1, floor, from, pos, stride);
+                            (from, stride) = (pos, end - pos);
+                        }
+                        pos = end;
+                        n = n.saturating_add(1);
+                        if n == det.min {
+                            floor = Some(pos);
+                        }
+                        self.steps += 1;
+                        if self.steps >= self.check_at || self.stack.len() > STACK_LIMIT {
+                            self.checkpoint()?;
+                        }
+                    }
+                    self.push_strides(pc + 1, floor, from, pos, stride);
+                    n >= det.min
+                }
                 I::SetReg(r, v) => {
-                    self.stack.push(Bt::Reg(r, self.regs[r as usize]));
+                    self.stack.push(Bt::Reg(r, pack(self.regs[r as usize])));
                     self.regs[r as usize] = v as usize;
                     true
                 }
                 I::Mark(r) => {
-                    self.stack.push(Bt::Reg(r, self.regs[r as usize]));
+                    self.stack.push(Bt::Reg(r, pack(self.regs[r as usize])));
                     self.regs[r as usize] = pos;
                     true
                 }
@@ -1448,7 +1660,7 @@ impl M<'_> {
                     }
                     if max != INF && n >= max as usize {
                         // Salida: el destino que no es el cuerpo.
-                        let I::Split(a, b) = self.re.prog[pc as usize + 1] else { return Err(Limit) };
+                        let I::Split(a, b) = self.re.prog[pc as usize + 1] else { return Err(Halt::Limit) };
                         pc = if a == pc + 2 { b } else { a };
                         continue;
                     }
@@ -1459,7 +1671,7 @@ impl M<'_> {
                     if self.regs[mark as usize] == pos && n >= min as usize {
                         false
                     } else {
-                        self.stack.push(Bt::Reg(r, n));
+                        self.stack.push(Bt::Reg(r, pack(n)));
                         self.regs[r as usize] = n + 1;
                         true
                     }
@@ -1468,7 +1680,7 @@ impl M<'_> {
                 I::ClearCaps(a, b) => {
                     for slot in a * 2..b * 2 {
                         if self.caps[slot as usize] != NONE {
-                            self.stack.push(Bt::Cap(slot, self.caps[slot as usize]));
+                            self.stack.push(Bt::Cap(slot, pack(self.caps[slot as usize])));
                             self.caps[slot as usize] = NONE;
                         }
                     }
@@ -1487,21 +1699,33 @@ impl M<'_> {
                 match self.stack.pop() {
                     Some(Bt::Branch(p, s)) => {
                         pc = p;
-                        pos = s;
+                        pos = s as usize;
                         break;
                     }
-                    Some(Bt::Cap(i, v)) => self.caps[i as usize] = v,
-                    Some(Bt::Reg(i, v)) => self.regs[i as usize] = v,
-                    Some(Bt::Caps(c)) => self.caps = c,
+                    Some(Bt::Cap(i, v)) => self.caps[i as usize] = unpack(v),
+                    Some(Bt::Reg(i, v)) => self.regs[i as usize] = unpack(v),
+                    Some(Bt::Caps(c)) => self.caps = c.0,
                     Some(Bt::Run(p, lo, hi)) => {
                         // Se cede un caracter y se prueba la continuacion.
+                        let hi = hi as usize;
                         pos = hi - self.bwd(hi).map_or(1, |x| x.1);
-                        if pos > lo {
-                            self.stack.push(Bt::Run(p, lo, pos));
+                        if pos > lo as usize {
+                            self.stack.push(Bt::Run(p, lo, pack(pos)));
                         }
                         pc = p;
                         break;
                     }
+                    Some(Bt::Strides(p, lo, hi)) => {
+                        // Se cede una iteracion.
+                        let Some(&Bt::Stride(stride)) = self.stack.last() else { return Err(Halt::Limit) };
+                        pos = (hi - stride) as usize;
+                        if pos > lo as usize {
+                            self.stack.push(Bt::Strides(p, lo, pack(pos)));
+                        }
+                        pc = p;
+                        break;
+                    }
+                    Some(Bt::Stride(_)) => {}
                     None => return Ok(None),
                 }
             }
@@ -1509,15 +1733,33 @@ impl M<'_> {
     }
 }
 
+impl M<'_, '_> {
+    /// Apunta las iteraciones de `stride` unidades que van de `from` a `to`, de las que se pueden
+    /// ceder las que no bajen de `floor`.
+    fn push_strides(&mut self, pc: u32, floor: Option<usize>, from: usize, to: usize, stride: usize) {
+        if let Some(floor) = floor
+            && stride > 0
+            && to > floor.max(from)
+        {
+            self.stack.push(Bt::Stride(pack(stride)));
+            self.stack.push(Bt::Strides(pc, pack(floor.max(from)), pack(to)));
+        }
+    }
+}
+
 impl Regex {
     /// Bytes ocupados por el programa.
     pub fn bytes(&self) -> usize {
-        self.prog.len() * std::mem::size_of::<I>() + self.sets.iter().map(|s| s.len() * 8 + 56).sum::<usize>() + 128
+        let dets = self.dets.iter().flat_map(|d| &d.alts).map(|a| a.len() * std::mem::size_of::<I>() + 24).sum::<usize>();
+        self.prog.len() * std::mem::size_of::<I>() + dets + self.sets.iter().map(|s| s.len() * 8 + 56).sum::<usize>() + 128
     }
     /// Busca desde `start`; con `sticky` solo prueba en esa posicion. Si hay
-    /// coincidencia deja las capturas en `sc.caps`.
-    pub fn exec(&self, s: View<'_>, start: usize, sticky: bool, sc: &mut Scratch) -> Result<bool, Limit> {
-        let mut m = M { re: self, s, caps: std::mem::take(&mut sc.caps), regs: std::mem::take(&mut sc.regs), stack: std::mem::take(&mut sc.stack), steps: 0 };
+    /// coincidencia deja las capturas en `sc.caps`. A `stop` se le pregunta cada poco si hay que
+    /// dejarlo; solo entonces crece el presupuesto de pasos con el texto.
+    pub fn exec(&self, s: View<'_>, start: usize, sticky: bool, sc: &mut Scratch, stop: Option<&mut dyn FnMut() -> bool>) -> Result<bool, Halt> {
+        let limit = STEP_LIMIT + if stop.is_some() { s.len() as u64 * STEPS_PER_UNIT } else { 0 };
+        let (caps, regs, stack) = (std::mem::take(&mut sc.caps), std::mem::take(&mut sc.regs), std::mem::take(&mut sc.stack));
+        let mut m = M { re: self, s, caps, regs, stack, steps: 0, limit, check_at: POLL_STEPS.min(limit + 1), stop };
         m.caps.clear();
         m.caps.resize(self.ncaps as usize * 2, NONE);
         m.regs.clear();
@@ -1526,9 +1768,14 @@ impl Regex {
         m.stack.clear();
         m.stack.shrink_to(256);
         (sc.caps, sc.regs, sc.stack) = (m.caps, m.regs, m.stack);
+        // Una pila grande no se queda reservada hasta la siguiente busqueda.
+        if sc.stack.capacity() > KEPT_STACK {
+            sc.stack.clear();
+            sc.stack.shrink_to(KEPT_STACK);
+        }
         r
     }
-    fn search(&self, m: &mut M<'_>, start: usize, sticky: bool) -> Result<bool, Limit> {
+    fn search(&self, m: &mut M<'_, '_>, start: usize, sticky: bool) -> Result<bool, Halt> {
         let s = m.s;
         let mut at = start;
         // En modo Unicode no se empieza en mitad de un par de surrogates.

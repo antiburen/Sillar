@@ -19,7 +19,7 @@ pub fn pattern_matches(pattern: &str, value: &str) -> Option<bool> {
     let units = |s: &str| s.encode_utf16().collect::<Vec<_>>();
     let Ok(re) = crate::regexp::compile(&units(&format!("^(?:{pattern})$")), &units("v")) else { return Some(true) };
     let value = units(value);
-    re.exec(crate::strings::View::U16(&value), 0, false, &mut crate::regexp::Scratch::default()).ok()
+    re.exec(crate::strings::View::U16(&value), 0, false, &mut crate::regexp::Scratch::default(), None).ok()
 }
 
 /// Una expresion compilada para el navegador (`URLPattern`): no es un objeto de la pagina.
@@ -59,10 +59,7 @@ impl Runtime {
     fn captures(&mut self, re: &Regex, text: &str) -> Res<Option<Vec<Option<String>>>> {
         let units: Vec<u16> = text.encode_utf16().collect();
         self.work(units.len() / 4 + 64)?;
-        let hit = match re.exec(crate::strings::View::U16(&units), 0, false, &mut self.regex_scratch) {
-            Ok(hit) => hit,
-            Err(_) => return Err(self.err(ErrKind::Error, "Regular expression too complex: step limit exceeded")),
-        };
+        let hit = self.regex_search(re, crate::strings::View::U16(&units), 0, false)?;
         let caps = &self.regex_scratch.caps;
         Ok(hit.then(|| {
             let group = |i: usize| {
@@ -130,26 +127,44 @@ impl Runtime {
     }
     /// Ejecuta la expresion sobre `s`; las capturas quedan en `regex_scratch`.
     fn regex_run(&mut self, re: &Regex, s: &Str, at: usize, sticky: bool) -> Res<bool> {
-        match re.exec(s.view(), at, sticky, &mut self.regex_scratch) {
-            Ok(hit) => {
-                if hit {
-                    let caps = &self.regex_scratch.caps[..(re.ncaps as usize * 2).min(self.regex_scratch.caps.len())];
-                    match &mut self.legacy_match {
-                        Some((t, c)) => {
-                            *t = s.clone();
-                            c.clear();
-                            c.extend_from_slice(caps);
-                        }
-                        None => self.legacy_match = Some((s.clone(), caps.to_vec())),
-                    }
-                    self.legacy_input = None;
+        let hit = self.regex_search(re, s.view(), at, sticky)?;
+        if hit {
+            let caps = &self.regex_scratch.caps[..(re.ncaps as usize * 2).min(self.regex_scratch.caps.len())];
+            match &mut self.legacy_match {
+                Some((t, c)) => {
+                    *t = s.clone();
+                    c.clear();
+                    c.extend_from_slice(caps);
                 }
-                // Se paga el tramo recorrido.
-                let end = if hit { self.regex_scratch.caps[1] } else { s.len() };
-                self.work(end.saturating_sub(at) / 4 + 64)?;
-                Ok(hit)
+                None => self.legacy_match = Some((s.clone(), caps.to_vec())),
             }
-            Err(_) => Err(self.err(ErrKind::Error, "Regular expression too complex: step limit exceeded")),
+            self.legacy_input = None;
+        }
+        // Se paga el tramo recorrido.
+        let end = if hit { self.regex_scratch.caps[1] } else { s.len() };
+        self.work(end.saturating_sub(at) / 4 + 64)?;
+        Ok(hit)
+    }
+    /// Busca sin tocar nada de la pagina. Se corta como el resto de un guion, por la peticion de
+    /// interrupcion o por su plazo: el motor lo pregunta mientras busca.
+    fn regex_search(&mut self, re: &Regex, s: crate::strings::View<'_>, at: usize, sticky: bool) -> Res<bool> {
+        let mut scratch = std::mem::take(&mut self.regex_scratch);
+        let mut cut = None;
+        let found = re.exec(
+            s,
+            at,
+            sticky,
+            &mut scratch,
+            Some(&mut || {
+                cut = self.check_interrupt().err();
+                cut.is_some()
+            }),
+        );
+        self.regex_scratch = scratch;
+        match (found, cut) {
+            (_, Some(cut)) => Err(cut),
+            (Ok(hit), None) => Ok(hit),
+            (Err(_), None) => Err(self.err(ErrKind::Error, "Regular expression too complex: step limit exceeded")),
         }
     }
     /// Capturas de todas las coincidencias de una expresion global, seguidas.

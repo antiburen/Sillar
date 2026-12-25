@@ -1,0 +1,123 @@
+//! El motor de expresiones con textos largos, sus atajos sin retroceso y su corte.
+#![forbid(unsafe_code)]
+
+use rsm_js::{ErrorKind, Limits, Runtime};
+use std::time::{Duration, Instant};
+
+fn ev(rt: &mut Runtime, src: &str) -> String {
+    match rt.eval(src, "prueba") {
+        Ok(v) => rt.value_to_string(v).unwrap_or_default(),
+        Err(e) => format!("{}: {}", e.name, e.message),
+    }
+}
+
+/// Lo que en un navegador es lineal no se queda sin pasos ni sin pila por largo que sea el texto.
+#[test]
+fn linear_patterns_work_on_long_strings() {
+    let mut rt = Runtime::new(Limits::default());
+    for src in [
+        r#"/"(?:[^"\\]|\\.)*"/.exec('"' + 'ab\\n'.repeat(750000) + '"')[0].length === 3000002"#,
+        r"/^(?:a|b)*c/.test('ab'.repeat(2000000) + 'c')",
+        r"/(?:.|\n)*?x/.test('a\n'.repeat(3000000) + 'x')",
+        r"/<p>([\s\S]*?)<\/p>/.exec('<p>' + 'var a; '.repeat(600000) + '</p>')[1].length === 4200000",
+        r"/[\s\S]*?x/.test('a'.repeat(4000000) + 'x')",
+        r"!/\w+@/.test('abcdefgh '.repeat(400000))",
+        r"/^(?:ab|c)*$/.test('abc'.repeat(1000000))",
+    ] {
+        assert_eq!(ev(&mut rt, src), "true", "{src}");
+    }
+}
+
+/// Juntar alternativas en una clase y no guardar retroceso por iteracion no cambia lo que casa:
+/// lo mismo con capturas, que impiden los dos atajos.
+#[test]
+fn the_shortcuts_match_what_backtracking_matches() {
+    let mut rt = Runtime::new(Limits::default());
+    let src = r#"
+        const patterns = ['(?:a|bc)*', '(?:ab)*', '(?:a|b)*b', '"(?:\\\\.|[^"\\\\])*"', '(?:ab|c){2,3}c', '(?:a|bc)*?c', 'c(?:a|b)*c',
+            '(?:ab|b)*a', '(?:.|\n)*?c', '(?:a|b){0,3}abc', '^(?:ab|c)*$', '(?<=c)(?:ab|c)*', '(?:ab|a)*b', '(?:a[ab]|b)*ab', '(?:(?:a|b)c|a?c)*b',
+            '(?:\\\\a|[ab]c|")*\\\\', '(?=(?:ab|c)*a)(?:abc|b)*', '(?:ab|c)*(?:a|b)*c\\b', '(?:x|y)*', '(?:[^a]a|a)*c'];
+        const units = ['a', 'b', 'c', '"', '\\', '\n', ' '];
+        let seed = 7;
+        const random = n => (seed = (seed * 48271) % 2147483647) % n;
+        const shown = m => m && m.index + ':' + m[0];
+        const bad = [];
+        for (const p of patterns) {
+            for (const flags of ['', 'u', 'g']) {
+                const fast = new RegExp(p, flags), slow = new RegExp(p.replace(/\(\?:/g, '('), flags);
+                for (let i = 0; i < 1500; i++) {
+                    let s = '';
+                    for (let j = random(14); j > 0; j--) s += units[random(i % 2 ? 3 : units.length)];
+                    fast.lastIndex = slow.lastIndex = 0;
+                    const a = shown(fast.exec(s)), b = shown(slow.exec(s));
+                    if (a !== b) bad.push(p + '/' + flags + ' ' + JSON.stringify(s) + ' ' + a + ' ' + b);
+                }
+            }
+        }
+        bad.slice(0, 8).join(' | ') || 'igual'
+    "#;
+    assert_eq!(ev(&mut rt, src), "igual");
+}
+
+/// Un patron exponencial se queda en los pasos de siempre.
+#[test]
+fn catastrophic_patterns_still_run_out_of_steps() {
+    let mut rt = Runtime::new(Limits::default());
+    for src in [r"/^(a+)+$/.test('a'.repeat(40) + 'b')", r"/^(a|aa)*$/.test('a'.repeat(60) + 'b')"] {
+        assert_eq!(ev(&mut rt, src), "Error: Regular expression too complex: step limit exceeded", "{src}");
+    }
+    // Dos alternativas de un caracter son una clase: ya no hay dos caminos que probar.
+    assert_eq!(ev(&mut rt, r"/^(a|a)*$/.test('a'.repeat(40) + 'b')"), "false");
+}
+
+/// Un runtime con un texto en el que `SEARCH` agota su presupuesto, y lo que tarda sin cortarla.
+fn long_search() -> (Runtime, Duration) {
+    let mut rt = Runtime::new(Limits::default());
+    ev(&mut rt, "globalThis.text = 'a'.repeat(30) + 'b'.repeat(20000000)");
+    let start = Instant::now();
+    assert_eq!(ev(&mut rt, SEARCH), "sigue");
+    let full = start.elapsed();
+    (rt, full)
+}
+
+const SEARCH: &str = "try { /^(a+)+$/.test(text) } catch (e) {} 'sigue'";
+
+/// La interrupcion (una pagina colgada, `terminate()` de un worker) corta dentro de una busqueda,
+/// que con un texto largo tiene muchos pasos por delante. Se mide el tiempo: sin corte dentro del
+/// motor el guion tambien acabaria interrumpido, pero al terminar la busqueda.
+#[test]
+fn a_search_can_be_interrupted() {
+    let (mut rt, full) = long_search();
+    let handle = rt.interrupt_handle();
+    let cut = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        handle.interrupt();
+    });
+    let start = Instant::now();
+    let end = rt.eval(SEARCH, "prueba");
+    let took = start.elapsed();
+    cut.join().unwrap();
+    assert_eq!(end.err().map(|e| e.kind), Some(ErrorKind::Interrupted));
+    assert!(took < full / 2, "{took:?} de {full:?}");
+}
+
+/// El plazo de un guion corta igual.
+#[test]
+fn a_search_ends_with_the_time_budget() {
+    let (mut rt, full) = long_search();
+    rt.set_time_budget(Some(Duration::from_millis(30)));
+    let start = Instant::now();
+    let end = rt.eval(SEARCH, "prueba");
+    let took = start.elapsed();
+    assert_eq!(end.err().map(|e| e.kind), Some(ErrorKind::Timeout));
+    assert!(took < full / 2, "{took:?} de {full:?}");
+}
+
+#[test]
+fn normalization_composes_the_same_every_time() {
+    let mut rt = Runtime::new(Limits::default());
+    for _ in 0..3 {
+        assert_eq!(ev(&mut rt, r"'e\u0301 \ufb01 A\u030a'.normalize('NFKC') === '\u00e9 fi \u00c5'"), "true");
+        assert_eq!(ev(&mut rt, r"'\u1100\u1161\u11a8'.normalize() === '\uac01'"), "true");
+    }
+}
