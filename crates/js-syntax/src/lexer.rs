@@ -3,7 +3,7 @@
 use crate::bigint::Big;
 use crate::numconv;
 use crate::strings::{View, is_newline, is_space};
-use std::collections::HashMap;
+use crate::value::SeedMap;
 use std::sync::{Arc, LazyLock};
 
 #[doc(hidden)] // interno de rsm-js
@@ -51,7 +51,7 @@ pub const STRICT_RESERVED: Name = K_AWAIT;
 #[derive(Clone)]
 pub struct Names {
     pub list: Vec<Arc<[u16]>>,
-    map: HashMap<Arc<[u16]>, Name>,
+    map: SeedMap<Arc<[u16]>, Name>,
 }
 
 impl Names {
@@ -60,7 +60,7 @@ impl Names {
     /// aplazada al llamarla por primera vez.
     pub fn new() -> Names {
         static BASE: LazyLock<Names> = LazyLock::new(|| {
-            let mut n = Names { list: Vec::new(), map: HashMap::new() };
+            let mut n = Names { list: Vec::new(), map: SeedMap::default() };
             for s in PREDEF {
                 n.intern_str(s);
             }
@@ -188,6 +188,17 @@ pub fn err<X>(pos: u32, msg: impl Into<String>) -> PResult<X> {
 
 const BAD: &str = "Invalid or unexpected token";
 
+/// Los ASCII que siguen un identificador.
+const ASCII_WORD: [bool; 128] = {
+    let mut t = [false; 128];
+    let mut c = 0;
+    while c < 128 {
+        t[c] = (c as u8).is_ascii_alphanumeric() || c as u8 == b'_' || c as u8 == b'$';
+        c += 1;
+    }
+    t
+};
+
 #[doc(hidden)] // interno de rsm-js
 pub struct Lexer<'a> {
     pub src: &'a [u16],
@@ -248,6 +259,10 @@ impl<'a> Lexer<'a> {
     fn skip_space(&mut self) -> PResult<bool> {
         let mut nl = false;
         while let Some(&c) = self.src.get(self.pos) {
+            // En codigo minificado casi ningun testigo lleva nada delante.
+            if c > 32 && c < 128 && !matches!(c, 45 | 47 | 60) {
+                break;
+            }
             match c {
                 10 | 13 | 0x2028 | 0x2029 => {
                     nl = true;
@@ -383,9 +398,8 @@ impl<'a> Lexer<'a> {
 
     fn word(&mut self, mut tok: Token) -> PResult<Token> {
         let st = self.pos;
-        while self.src.get(self.pos).is_some_and(|&c| c < 128 && is_id_continue(c as u32)) {
-            self.pos += 1;
-        }
+        let rest = &self.src[st..];
+        self.pos += rest.iter().position(|&c| c >= 128 || !ASCII_WORD[c as usize]).unwrap_or(rest.len());
         tok.t = T::Name;
         if !matches!(self.at(0), 92 | 128..=0xFFFF) {
             tok.name = self.names.intern(&self.src[st..self.pos]);
@@ -480,6 +494,25 @@ impl<'a> Lexer<'a> {
     }
 
     fn number(&mut self, mut tok: Token) -> PResult<Token> {
+        // Un entero decimal corto y sin mas, casi todos: exacto y sin reservar memoria.
+        let (mut v, mut n) = (0u64, 0);
+        while let d @ 48..=57 = self.at(n) {
+            v = v * 10 + u64::from(d - 48);
+            n += 1;
+            if n > 15 {
+                break;
+            }
+        }
+        // Solo lo que sigue a un entero en codigo corriente; lo demas, por el camino entero.
+        if n > 0
+            && n <= 15
+            && (n == 1 || self.at(0) != 48)
+            && matches!(self.at(n), u32::MAX | 9 | 10 | 13 | 32..=34 | 37..=45 | 47 | 58..=63 | 91 | 93 | 94 | 124..=126)
+        {
+            self.pos += n;
+            (tok.t, tok.num, tok.end) = (T::Num, v as f64, self.pos as u32);
+            return Ok(tok);
+        }
         let mut d: Vec<u8> = Vec::new();
         let st = self.pos as u32;
         tok.t = T::Num;

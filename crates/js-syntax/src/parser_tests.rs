@@ -244,3 +244,31 @@ fn los_nombres_predefinidos_se_arman_una_vez() {
     assert_eq!(a.list.len(), b.list.len());
     assert!(std::sync::Arc::ptr_eq(&a.list[0], &b.list[0]));
 }
+
+/// Los enteros cortos se leen por un atajo: mismo valor, mismo final y mismos errores.
+#[test]
+fn los_enteros_cortos_como_los_demas_numeros() {
+    use crate::lexer::{Lexer, T};
+    let uno = |s: &str| {
+        let v: Vec<u16> = s.encode_utf16().collect();
+        Lexer::new(&v, false).next().map(|t| (t.t, t.num, t.end, t.legacy)).map_err(|_| ())
+    };
+    for (n, value) in [("0", 0.0), ("7", 7.0), ("42", 42.0), ("999999999999999", 999999999999999.0), ("9007199254740993", 9007199254740992.0)] {
+        for after in [
+            "", " ", "\n", ";", ",", ")", "]", "}", "+1", "-1", "*2", "/2", "<3", "==1", "?1:2", ":", "|0", "&1", "^1", "%5", "!==1", "\"", "'", "(", "[0]",
+            "~",
+        ] {
+            assert_eq!(uno(&format!("{n}{after}")), Ok((T::Num, value, n.len() as u32, false)), "{n}{after}");
+        }
+    }
+    assert_eq!(uno("1.5"), Ok((T::Num, 1.5, 3, false)));
+    assert_eq!(uno("1..toString"), Ok((T::Num, 1.0, 2, false)));
+    assert_eq!(uno("1e3;"), Ok((T::Num, 1000.0, 3, false)));
+    assert_eq!(uno("1_000;"), Ok((T::Num, 1000.0, 5, false)));
+    assert_eq!(uno("017;"), Ok((T::Num, 15.0, 3, true)));
+    assert_eq!(uno("09;"), Ok((T::Num, 9.0, 2, true)));
+    assert_eq!(uno("12n").map(|t| t.0), Ok(T::BigInt));
+    for bad in ["1in", "3a", "1_", "00_1", "12\\u0061", "5\u{e9}"] {
+        assert_eq!(uno(bad), Err(()), "{bad}");
+    }
+}
