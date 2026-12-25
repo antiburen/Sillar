@@ -192,7 +192,8 @@ pub(crate) const EVENT_CLASSES: &[(&str, &str, &[(&str, F)])] = &[
     ("StorageEvent", "Event", &[("key", F::Sn), ("oldValue", F::Sn), ("newValue", F::Sn), ("url", F::S), ("storageArea", F::J)]),
     ("SubmitEvent", "Event", &[("submitter", F::J)]),
     ("FormDataEvent", "Event", &[("formData", F::J)]),
-    ("ToggleEvent", "Event", &[("oldState", F::S), ("newState", F::S)]),
+    ("ToggleEvent", "Event", &[("oldState", F::S), ("newState", F::S), ("source", F::J)]),
+    ("CommandEvent", "Event", &[("source", F::J), ("command", F::S)]),
     ("BeforeUnloadEvent", "Event", &[]),
     ("MediaQueryListEvent", "Event", &[("media", F::S), ("matches", F::B)]),
     ("AnimationEvent", "Event", &[("animation", F::J), ("animationName", F::S), ("elapsedTime", F::N), ("pseudoElement", F::S)]),
@@ -341,6 +342,7 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
                         && let Some(iface) = match name {
                             "dataTransfer" => Some("DataTransfer"),
                             "sourceCapabilities" => Some("InputDeviceCapabilities"),
+                            "source" if matches!(class, "ToggleEvent" | "CommandEvent") => Some("Element"),
                             _ => None,
                         }
                         && !is_platform_object(cx, rt, v, iface)
@@ -547,6 +549,21 @@ fn ev_js(name: &'static str, default_null: bool) -> impl Fn(&Cx, &mut Runtime, &
         let v = cx.slot_get(rt, call.this, name)?;
         Ok(if v.is_undefined() && default_null { Value::NULL } else { v })
     }
+}
+
+/// `source` de `ToggleEvent` y `CommandEvent`, visto desde donde se escucha: no asoma lo que
+/// hay dentro de una sombra.
+fn event_source(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    this_event(cx, rt, call)?;
+    let v = cx.slot_get(rt, call.this, "source")?;
+    let Some(n) = cx.node_of(rt, v) else { return Ok(Value::NULL) };
+    let at = current_target_of_event(cx, rt, call.this);
+    let at = cx.node_of(rt, at);
+    let seen = {
+        let d = cx.doc();
+        crate::shadow::retarget(&d, n, at.unwrap_or(d.root()))
+    };
+    if seen == n { Ok(v) } else { cx.wrap(rt, seen) }
 }
 
 fn modifier_state(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -1423,6 +1440,7 @@ pub(crate) const GLOBAL_HANDLERS: &[&str] = &[
     "change",
     "click",
     "close",
+    "command",
     "contextlost",
     "contextmenu",
     "contextrestored",
@@ -1517,7 +1535,6 @@ const OTHER_HANDLERS: &[&str] = &[
     "beforepaste",
     "beforexrselect",
     "begin",
-    "command",
     "contentvisibilityautostatechange",
     "devicemotion",
     "deviceorientation",
@@ -2268,6 +2285,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         c = match name {
             "CustomEvent" => c.method("initCustomEvent", 1, init_custom_event),
             "UIEvent" => c.method("initUIEvent", 1, init_ui_event),
+            "ToggleEvent" | "CommandEvent" => c.getter("source", event_source),
             "MouseEvent" => c
                 .method("initMouseEvent", 1, init_mouse_event)
                 .method("getModifierState", 1, modifier_state)

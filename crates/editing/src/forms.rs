@@ -55,6 +55,9 @@ impl Kind {
             return Some(match &*ty {
                 "button" => Kind::Button,
                 "reset" => Kind::Reset,
+                "submit" => Kind::Submit,
+                // Con una orden y sin `type` no es de envio.
+                _ if e.attr("command").is_some() || e.attr("commandfor").is_some() => Kind::Button,
                 _ => Kind::Submit,
             });
         }

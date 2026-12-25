@@ -76,6 +76,7 @@
 0:Window.ClipboardEvent w-c function
 0:Window.ClipboardItem w-c function
 0:Window.CloseEvent w-c function
+0:Window.CommandEvent w-c function
 0:Window.Comment w-c function
 0:Window.CompositionEvent w-c function
 0:Window.CompressionStream --c getset
@@ -603,6 +604,7 @@
 0:Window.onchange -ec getset
 0:Window.onclick -ec getset
 0:Window.onclose -ec getset
+0:Window.oncommand -ec getset
 0:Window.oncontextlost -ec getset
 0:Window.oncontextmenu -ec getset
 0:Window.oncontextrestored -ec getset

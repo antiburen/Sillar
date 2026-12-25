@@ -117,7 +117,6 @@ pub(crate) const HTML_CLASSES: &[ClassDef] = &[
             ("formNoValidate", R::B("formnovalidate")),
             ("formTarget", R::S("formtarget")),
             ("name", R::S("name")),
-            ("type", R::E("type", &["submit", "reset", "button"], "submit", "submit")),
             ("value", R::S("value")),
             ("popoverTargetAction", R::E("popovertargetaction", &["toggle", "show", "hide"], "toggle", "toggle")),
         ],

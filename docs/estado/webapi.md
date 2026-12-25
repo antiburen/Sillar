@@ -382,7 +382,9 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   documentos creados por script.
 - Popover: `hint` se trata como `auto`; el ancestro de un popover es el popover abierto que lo
   contiene en el árbol o el de su botón (sin anclaje CSS ni `popovertarget` en marcos); no se devuelve el foco al cerrarlo
-  ni se enfoca al abrirlo; `popoverTargetElement` guarda el `id` del elemento.
+  ni se enfoca al abrirlo.
+- Diálogos, `commandfor` y Escape: el cierre ligero (`closedby=any` y popovers) ocurre al bajar el botón, no al soltarlo;
+  un `<dialog open>` puesto en el HTML o con el atributo (no con `show()`) no se cierra con Escape ni pulsando fuera.
 - `keepalive` y `sendBeacon`, como Chrome: 64 KiB de cuerpos en vuelo por documento entre los dos (`fetch` rechaza con
   `TypeError`, `sendBeacon` devuelve `false`); `sendBeacon` admite texto, `Blob`, búferes, `FormData` y
   `URLSearchParams` (no flujos) y con un tipo fuera de la lista segura de CORS pide permiso antes (preflight). Cómo

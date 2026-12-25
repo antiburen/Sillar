@@ -33,6 +33,7 @@ pub const PERMITIDOS: &[&str] = &[
     "crates/webapi-dom/src/pointer.rs",
     "crates/webapi-files/src/lib.rs",
     "crates/webapi-fonts/src/lib.rs",
+    "crates/webapi-forms/src/command.rs",
     "crates/webapi-forms/src/lib.rs",
     "crates/webapi-forms/src/popover.rs",
     "crates/webapi-frames/src/written.rs",

@@ -7,6 +7,8 @@
 //! popover es el popover abierto mas cercano en el arbol o el de su boton; no se devuelve el
 //! foco al cerrar.
 
+use crate::closewatch::{self, Watch};
+use crate::command;
 use rsm_dom::{Document, NodeId};
 use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::*;
@@ -36,7 +38,8 @@ pub(crate) fn hide_for_fullscreen(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<(
     hide_until(cx, rt, keep, true)
 }
 
-fn set_open(cx: &Cx, rt: &mut Runtime, n: NodeId, open: bool, invoker: Option<NodeId>) {
+fn set_open(cx: &Cx, rt: &mut Runtime, n: NodeId, open: bool, invoker: Option<NodeId>) -> Res<()> {
+    let auto = kind(&cx.doc(), n) == Some(Kind::Auto);
     {
         let mut s = cx.s.borrow_mut();
         if open {
@@ -55,7 +58,12 @@ fn set_open(cx: &Cx, rt: &mut Runtime, n: NodeId, open: bool, invoker: Option<No
     }
     // El estilo depende de `:popover-open`.
     cx.with_host(|h, d| h.attribute_changed(d, n, "", None));
-    let _ = rt;
+    // Los `auto` los cierra tambien Escape.
+    if open && auto { closewatch::add(cx, rt, Watch::Popover(n)) } else { closewatch::remove(cx, rt, Watch::Popover(n)) }
+}
+
+pub(crate) fn is_popover(d: &Document, n: NodeId) -> bool {
+    kind(d, n).is_some()
 }
 
 /// Popovers `auto` abiertos, del mas antiguo al mas reciente.
@@ -95,13 +103,15 @@ fn hide_until(cx: &Cx, rt: &mut Runtime, keep: Option<NodeId>, events: bool) -> 
     }
 }
 
-fn toggle_event(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &str, new: &str, cancelable: bool) -> Res<bool> {
+pub(crate) fn toggle_event(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &str, new: &str, cancelable: bool, source: Option<NodeId>) -> Res<bool> {
     let w = cx.wrap(rt, n)?;
     let (ev, d) = events::new_trusted_event(cx, rt, "ToggleEvent", "beforetoggle", false, cancelable)?;
     events::with_event(cx, d, |e| {
         e.set_str("oldState", Some(old.into()));
         e.set_str("newState", Some(new.into()));
     });
+    let source = cx.wrap_opt(rt, source)?;
+    cx.slot_set(rt, ev, "source", source)?;
     events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)
 }
 
@@ -129,7 +139,7 @@ pub(crate) fn show(cx: &Cx, rt: &mut Runtime, n: NodeId, throw: bool, invoker: O
     if !check(cx, rt, n, false, throw)? {
         return Ok(());
     }
-    if !toggle_event(cx, rt, n, "closed", "open", true)? || !check(cx, rt, n, false, throw)? {
+    if !toggle_event(cx, rt, n, "closed", "open", true, invoker)? || !check(cx, rt, n, false, throw)? {
         return Ok(());
     }
     if kind(&cx.doc(), n) == Some(Kind::Auto) {
@@ -143,14 +153,14 @@ pub(crate) fn show(cx: &Cx, rt: &mut Runtime, n: NodeId, throw: bool, invoker: O
             return Ok(());
         }
     }
-    set_open(cx, rt, n, true, invoker);
-    queue_toggle(cx, rt, n, "closed", "open")?;
+    set_open(cx, rt, n, true, invoker)?;
+    queue_toggle(cx, rt, n, "closed", "open", invoker)?;
     Ok(())
 }
 
 /// `toggle`: los cambios seguidos se funden en uno, con el estado de antes del primero y la
 /// posicion en la cola del ultimo.
-fn queue_toggle(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &'static str, new: &'static str) -> Res<()> {
+pub(crate) fn queue_toggle(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &'static str, new: &'static str, source: Option<NodeId>) -> Res<()> {
     let (seq, old) = {
         let mut s = cx.s.borrow_mut();
         let x = s.node_extra.entry(n).or_default();
@@ -160,6 +170,8 @@ fn queue_toggle(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &'static str, new: &'
     };
     let w = cx.wrap(rt, n)?;
     let r = rt.root(w);
+    let source = cx.wrap_opt(rt, source)?;
+    let source = rt.root(source);
     rsm_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
@@ -178,6 +190,8 @@ fn queue_toggle(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &'static str, new: &'
                 e.set_str("oldState", Some(old.into()));
                 e.set_str("newState", Some(new.into()));
             });
+            let source = source.get(rt);
+            cx.slot_set(rt, ev, "source", source)?;
             events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
             Ok(())
         }),
@@ -187,6 +201,11 @@ fn queue_toggle(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &'static str, new: &'
 
 /// "hide popover".
 pub(crate) fn hide(cx: &Cx, rt: &mut Runtime, n: NodeId, events: bool, throw: bool) -> Res<()> {
+    hide_from(cx, rt, n, events, throw, None)
+}
+
+/// Como [`hide`], a peticion del boton `source`.
+pub(crate) fn hide_from(cx: &Cx, rt: &mut Runtime, n: NodeId, events: bool, throw: bool, source: Option<NodeId>) -> Res<()> {
     if !check(cx, rt, n, true, throw)? {
         return Ok(());
     }
@@ -197,14 +216,14 @@ pub(crate) fn hide(cx: &Cx, rt: &mut Runtime, n: NodeId, events: bool, throw: bo
         }
     }
     if events {
-        toggle_event(cx, rt, n, "open", "closed", false)?;
+        toggle_event(cx, rt, n, "open", "closed", false, source)?;
         if !is_open(cx, n) {
             return Ok(());
         }
     }
-    set_open(cx, rt, n, false, None);
+    set_open(cx, rt, n, false, None)?;
     if events {
-        queue_toggle(cx, rt, n, "open", "closed")?;
+        queue_toggle(cx, rt, n, "open", "closed", source)?;
     }
     Ok(())
 }
@@ -214,7 +233,7 @@ pub(crate) fn removed(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let list = cx.page.borrow().popovers.clone();
     for n in list {
         if !cx.doc().is_connected(n) {
-            set_open(cx, rt, n, false, None);
+            set_open(cx, rt, n, false, None)?;
         }
     }
     Ok(())
@@ -224,7 +243,7 @@ pub(crate) fn removed(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     if is_open(cx, n) {
         if kind(&cx.doc(), n).is_none() {
-            set_open(cx, rt, n, false, None);
+            set_open(cx, rt, n, false, None)?;
             return Ok(());
         }
         hide(cx, rt, n, true, false)?;
@@ -233,7 +252,10 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
 }
 
 /// Pulsacion del usuario en `target`: cierra los `auto` que no lo contienen.
-pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>) -> Res<()> {
+pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, event: &str, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
+    if event == "pointerdown" {
+        crate::dialog_light_dismiss(cx, rt, target, at)?;
+    }
     let stack = auto_stack(cx);
     if stack.is_empty() {
         return Ok(());
@@ -242,36 +264,27 @@ pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>) -
     hide_until(cx, rt, keep, true)
 }
 
-/// Escape: cierra el `auto` de encima.
-pub(crate) fn close_request(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
-    let Some(&top) = auto_stack(cx).last() else { return Ok(false) };
-    hide(cx, rt, top, true, false)?;
-    Ok(true)
-}
-
 /// Activacion de un boton con `popovertarget`. Devuelve si lo atendio.
 pub(crate) fn invoke(cx: &Cx, rt: &mut Runtime, button: NodeId) -> Res<bool> {
-    let Some(target) = target_of(cx, button) else { return Ok(false) };
+    let Some(target) = target_of(cx, rt, button)? else { return Ok(false) };
     let action = get_attr(&cx.doc(), button, "popovertargetaction").unwrap_or_default().to_ascii_lowercase();
     let open = is_open(cx, target);
     match action.as_str() {
         "show" if !open => show(cx, rt, target, false, Some(button))?,
-        "hide" if open => hide(cx, rt, target, true, false)?,
+        "hide" if open => hide_from(cx, rt, target, true, false, Some(button))?,
         "show" | "hide" => {}
-        _ if open => hide(cx, rt, target, true, false)?,
+        _ if open => hide_from(cx, rt, target, true, false, Some(button))?,
         _ => show(cx, rt, target, false, Some(button))?,
     }
     Ok(true)
 }
 
-fn target_of(cx: &Cx, button: NodeId) -> Option<NodeId> {
-    let d = cx.doc();
-    let id = get_attr(&d, button, "popovertarget")?;
-    if id.is_empty() || rsm_webapi_core::forms::is_disabled(&d, button) {
-        return None;
+fn target_of(cx: &Cx, rt: &mut Runtime, button: NodeId) -> Res<Option<NodeId>> {
+    if rsm_webapi_core::forms::is_disabled(&cx.doc(), button) {
+        return Ok(None);
     }
-    let t = d.element_by_id(&id)?;
-    kind(&d, t).map(|_| t)
+    let t = command::reference(cx, rt, button, "popovertarget")?;
+    Ok(t.filter(|&t| is_popover(&cx.doc(), t)))
 }
 
 fn this_popover(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
@@ -352,24 +365,12 @@ pub(crate) fn invoker_members(c: Cls) -> Cls {
         "popoverTargetElement",
         |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
-            let t = {
-                let d = cx.doc();
-                get_attr(&d, n, "popovertarget").filter(|s| !s.is_empty()).and_then(|id| d.element_by_id(&id)).filter(|&t| kind(&d, t).is_some())
-            };
+            let t = command::reference(cx, rt, n, "popovertarget")?.filter(|&t| is_popover(&cx.doc(), t));
             cx.wrap_opt(rt, t)
         },
         |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
-            let v = call.arg(0);
-            if v.is_nullish() {
-                rsm_webapi_core::domcore::remove_attribute(cx, rt, n, None, "popovertarget")?;
-                return UNDEF;
-            }
-            let Some(t) = cx.node_of(rt, v).filter(|&t| cx.doc().element(t).is_some()) else {
-                return Err(cx.type_error(rt, "Failed to set the 'popoverTargetElement' property: The provided value is not of type 'Element'."));
-            };
-            let id = get_attr(&cx.doc(), t, "id").unwrap_or_default();
-            rsm_webapi_core::domcore::set_attribute(cx, rt, n, None, None, "popovertarget", &id)?;
+            command::set_reference(cx, rt, call.this, n, "popoverTargetElement", "popovertarget", call.arg(0))?;
             UNDEF
         },
     )

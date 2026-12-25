@@ -577,9 +577,10 @@ fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Opt
         }
         cx.with_host(|h, d| h.attribute_changed(d, el, local, old));
     }
-    // El atributo manda sobre los elementos que puso el script (`ariaLabelledByElements`...).
+    // El atributo manda sobre los elementos que puso el script (`ariaLabelledByElements`,
+    // `commandForElement`...).
     if ns.is_none()
-        && local.starts_with("aria-")
+        && (local.starts_with("aria-") || local == "commandfor" || local == "popovertarget")
         && let Some(w) = cx.existing_wrapper(rt, el)
     {
         let key = format!("aria!{local}");

@@ -265,13 +265,18 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
             cx.slot_set(rt, v, "sourceCapabilities", mouse)?;
         }
     }
-    // Pulsar fuera de los popovers `auto` abiertos los cierra (cierre ligero).
+    // Pulsar fuera de los popovers `auto` y dialogos `closedby=any` abiertos los cierra (cierre ligero).
     if ty == "pointerdown" || (ty == "mousedown" && !cx.page.borrow().popovers.is_empty()) {
         (crate::areas::areas().forms.light_dismiss)(
             cx,
             rt,
+            &ty,
             match t {
                 Tgt::Node(n) => Some(n),
+                _ => None,
+            },
+            match ev {
+                TrustedEvent::Mouse { data, .. } | TrustedEvent::Pointer { data, .. } => Some((data.client_x, data.client_y)),
                 _ => None,
             },
         )?;
@@ -280,8 +285,8 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         Tgt::Node(n) if ty == "click" => (crate::areas::areas().forms.dispatch_click)(cx, rt, n, tv, v, d),
         _ => events::dispatch(cx, rt, t, tv, v, d),
     };
-    // Escape pide cerrar el popover de encima.
-    if ty == "keydown" && matches!(ev, TrustedEvent::Keyboard { key, .. } if key == "Escape") {
+    // Escape, si la pagina no lo impide, pide cerrar lo de encima.
+    if ty == "keydown" && matches!(ev, TrustedEvent::Keyboard { key, .. } if key == "Escape") && matches!(r, Ok(true)) {
         (crate::areas::areas().forms.close_request)(cx, rt)?;
     }
     cx.page.borrow_mut().user_activation = prev;

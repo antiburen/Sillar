@@ -52,7 +52,7 @@ pub struct Forms {
     pub state_flags: fn(&Cx, &Document, &State, NodeId) -> u32,
     /// La activacion de un `click` del usuario; el cierre ligero y por Escape de popovers.
     pub dispatch_click: fn(&Cx, &mut Runtime, NodeId, Value, Value, u64) -> Res<bool>,
-    pub light_dismiss: fn(&Cx, &mut Runtime, Option<NodeId>) -> Res<()>,
+    pub light_dismiss: fn(&Cx, &mut Runtime, &str, Option<NodeId>, Option<(f64, f64)>) -> Res<()>,
     pub close_request: fn(&Cx, &mut Runtime) -> Res<bool>,
     /// Popover: al quitar nodos, al cambiar su atributo y antes de la pantalla completa.
     pub popover_removed: fn(&Cx, &mut Runtime) -> Res<()>,
@@ -84,7 +84,7 @@ impl Forms {
         sync_controls: |_| {},
         state_flags: |_, _, _, _| 0,
         dispatch_click: |_, _, _, _, _, _| Ok(true),
-        light_dismiss: |_, _, _| Ok(()),
+        light_dismiss: |_, _, _, _, _| Ok(()),
         close_request: |_, _| Ok(false),
         popover_removed: |_, _| Ok(()),
         popover_attribute: |_, _, _| Ok(()),
