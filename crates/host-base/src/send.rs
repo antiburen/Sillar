@@ -53,6 +53,8 @@ pub fn is_control(m: &ToRenderer) -> bool {
         // Documentos, datos y respuestas: en su orden y sin reserva.
         R::Init { .. }
         | R::Environment { .. }
+        // Solo la contesta el hilo lector, por su camino.
+        | R::ZoneRulesReply { .. }
         | R::ScriptContext { .. }
         | R::FrameContext { .. }
         | R::FrameTree { .. }

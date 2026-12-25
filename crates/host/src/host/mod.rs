@@ -2575,6 +2575,7 @@ impl Processes {
             | B::MessagePart { .. }
             | B::BodyLater {}
             | B::WasmMemory { .. }
+            | B::ZoneRules { .. }
             | B::MessageBody { .. } => return,
         };
         let Some(p) = self.pages.get(&page) else {
@@ -3381,6 +3382,7 @@ impl Processes {
             | B::FileChoose { .. }
             | B::FileRead { .. }
             | B::WasmMemory { .. }
+            | B::ZoneRules { .. }
             | B::FsCall { .. } => {}
             B::FrameNavigate { .. }
             | B::FrameSandbox { .. }

@@ -62,6 +62,7 @@ use rsm_webapi_media::{media, mse};
 use rsm_webapi_wasm::wasm;
 use rsm_webapi_webgl::webgl;
 
+pub use rsm_js::set_zone_rules;
 #[doc(hidden)] // para las pruebas de la cuenta de memoria
 pub use rsm_webapi_codecs::holding as media_buffers_held;
 pub use rsm_webapi_core::limits;

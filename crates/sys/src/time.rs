@@ -135,7 +135,7 @@ impl ZoneDatabase {
 
     /// Los cambios de desplazamiento de la zona IANA `zone`, con su historia, entre `from_ms` y
     /// `to_ms` (UTC, ms desde 1970): (desde cuando, segundos al este de UTC), a lo sumo `max` y
-    /// el primero en `from_ms`. `None` si ICU no admite el nombre.
+    /// el primero en `from_ms`. `None` si el nombre no es el de una zona de la base.
     pub fn changes(&self, zone: &str, from_ms: i64, to_ms: i64, max: usize) -> Option<Vec<(i64, i32)>> {
         icu::zone_changes(&self.0, zone, from_ms, to_ms, max)
     }

@@ -4,7 +4,7 @@
 Uso: python gen_intl.py <dir_cldr> <dir_ucd> <dir_crate>
 
 <dir_cldr> contiene, descomprimidos de sus paquetes oficiales (npm `cldr-*`, misma version; hoy la 48.1.0):
-  core/  numbers-full/  dates-full/  localenames-full/  units-full/  misc-full/
+  core/  numbers-full/  dates-full/  localenames-full/  units-full/  misc-full/  bcp47/
   allkeys_CLDR.txt      common/uca/ del repositorio de CLDR
   unicode-license.txt   https://www.unicode.org/license.txt
 <dir_ucd> contiene GraphemeBreakProperty.txt, WordBreakProperty.txt, SentenceBreakProperty.txt,
@@ -387,6 +387,33 @@ def segmentation(ucd):
     return runs(g), runs(w), runs(s)
 
 
+# Zonas POSIX que CLDR 48 da como alias de una ciudad; los navegadores las conservan.
+POSIX_ZONES = ("CST6CDT", "EST5EDT", "MST7MDT", "PST8PDT")
+
+
+def zone_ids(keys):
+    """De bcp47/timezone.json: las zonas con nombre propio (el primer alias de cada clave, el
+    canonico de CLDR) y, para cada nombre en minusculas, `canonico` (el que anuncia `Intl`) o,
+    si escrito como es no es el mismo, `canonico;nombre`."""
+    canonical, ids = set(), {}
+    for entry in keys.values():
+        if not isinstance(entry, dict) or "_alias" not in entry:
+            continue
+        names = entry["_alias"].split()
+        first = names[0]
+        if first == "Etc/Unknown":
+            continue
+        if first in ("Etc/UTC", "Etc/GMT"):
+            first = "UTC"
+        elif not first.startswith("Etc/"):
+            canonical.add(first)
+        for name in names:
+            announced = name if name in POSIX_ZONES else first
+            ids[name.lower()] = announced if announced == name else announced + ";" + name
+    ids["utc"] = "UTC"
+    return sorted(canonical), ids
+
+
 def main():
     cldr, ucd, crate = sys.argv[1:4]
     b = Blob()
@@ -405,20 +432,25 @@ def main():
 
     mzinfo = load(sup, "metaZones.json")["supplemental"]["metaZones"]["metazoneInfo"]["timezone"]
     windows = load(sup, "windowsZones.json")["supplemental"]["windowsZones"]["mapTimezones"]
+    canonical, ids = zone_ids(load(cldr, "bcp47", "bcp47", "timezone.json")["keyword"]["u"]["tz"])
     zones = ["%d,%d,%s;%s" % group for group in ZONES]
     # Los nombres de zona cubren las reconocidas y todas las que puede tener el usuario (las de
     # la tabla de Windows), que el anfitrion anuncia por su nombre.
     named = [z for group in ZONES[1:] for z in group[3].split()]
     mapped = {z for e in windows for z in e["mapZone"]["_type"].split() if not z.startswith("Etc/")}
     named += sorted(mapped - set(named))
+    named += sorted(set(canonical) - set(named))
     tzmeta, metazones = {}, set()
     for z in [z for z in ZONES[0][3].split()] + named:
         node = mzinfo
         for part in z.split("/"):
             node = node.get(part, {}) if isinstance(node, dict) else {}
-        if isinstance(node, list) and node:
+        # La que sigue vigente: una que ya termino deja la zona escrita como desplazamiento.
+        if isinstance(node, list) and node and "_to" not in node[-1]["usesMetazone"]:
             mzname = node[-1]["usesMetazone"]["_mzone"]
-            if mzname == "GMT":  # se escribe como desplazamiento, igual que en otros navegadores
+            # Londres y Dublin, con nombres propios, y las que comparten sus reglas se escriben como
+            # desplazamiento cuando no tienen uno.
+            if mzname == "GMT" and z in ("Europe/London", "Europe/Dublin", "Europe/Guernsey", "Europe/Isle_of_Man", "Europe/Jersey"):
                 continue
             tzmeta[z] = mzname
             metazones.add(mzname)
@@ -442,6 +474,8 @@ def main():
             countries[z] = c
     root["tzcountry"] = b.sm(countries)
     root["zones"] = b.sl(zones)
+    root["tzids"] = b.sm(ids)
+    root["tzcanon"] = b.sl(canonical)
     root["tzmeta"] = b.sm(tzmeta)
 
     cov = load(cldr, "core", "coverageLevels.json")["effectiveCoverageLevels"]

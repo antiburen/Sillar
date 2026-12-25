@@ -79,6 +79,9 @@ wire_enum! {
         FontData = 20 { file: u32, shared: Option<(u64, u64)>, frozen: bool },
         /// Respuesta a `WasmMemory` con `id` distinto de cero.
         WasmMemoryReply = 41 { id: u32, granted: bool },
+        /// Respuesta a `ZoneRules`: los cambios de hora de la zona, como en `Environment`; vacio si
+        /// el sistema no la conoce.
+        ZoneRulesReply = 42 { request: u32, changes: Vec<(i64, i32)> },
         DialogReply = 21 { page: PageId, dialog: u32, accepted: bool, text: Option<String> },
         /// Guardar como PDF: paginar el documento `doc` y mandar el archivo en `PrintData`, con un
         /// `PrintEnd` al final. `backgrounds`: con los graficos de fondo.
@@ -353,6 +356,9 @@ wire_enum! {
         /// Que la memoria de WebAssembly concedida al proceso pase a `total` bytes. Con `id` 0 es una
         /// devolucion y no tiene respuesta.
         WasmMemory = 40 { id: u32, total: u64 },
+        /// Pide los cambios de hora de la zona horaria `name` (`America/Havana`), por los que espera
+        /// un script. Se contesta siempre.
+        ZoneRules = 42 { request: u32, name: String },
         Pong = 2 { seq: u32 },
         /// El hilo de la pagina sigue vivo, parado en algo que tiene que darle el navegador (una
         /// fuente, los formatos de medios, la GPU): no cuenta como cuelgue.
@@ -905,6 +911,7 @@ impl ToRenderer {
             ClipboardReply { data, .. } => check(data.is_valid(), "portapapeles"),
             DialogReply { text, .. } => text.as_ref().map_or(Ok(()), |t| max_len(t, limits::MAX_DIALOG_TEXT, "respuesta")),
             CookieReply { cookies, .. } => max_len(cookies, limits::MAX_COOKIE_STRING, "cookies"),
+            ZoneRulesReply { changes, .. } => check_time_changes(changes),
             StorageChanged { change, .. } => {
                 for text in [&change.key, &change.old, &change.new].into_iter().flatten() {
                     max_len(text, limits::MAX_STORAGE_ITEM, "almacenamiento")?;
@@ -918,8 +925,8 @@ impl ToRenderer {
             HistoryList { history, .. } => check(history.is_valid(), "historial"),
             TraversalLeaving { key, .. } => max_len(key, limits::MAX_HISTORY_KEY, "clave de historial"),
             Environment { time_zone, zone, languages, .. } => {
-                check(time_zone.len() <= limits::MAX_TIME_CHANGES && time_zone.iter().all(|c| c.1.unsigned_abs() <= 24 * 3600), "zona horaria")?;
-                check(zone.len() <= limits::MAX_ZONE_NAME && zone.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-/".contains(&b)), "nombre de zona")?;
+                check_time_changes(time_zone)?;
+                check(is_zone_text(zone), "nombre de zona")?;
                 check(languages.len() <= 32 && languages.iter().all(|l| l.len() <= 64), "idiomas")
             }
             ScriptContext {
@@ -1038,12 +1045,28 @@ impl ToRenderer {
     }
 }
 
+/// Una tabla de cambios de hora: acotada y con desplazamientos de menos de un dia.
+fn check_time_changes(changes: &[(i64, i32)]) -> Result<(), DecodeError> {
+    check(changes.len() <= limits::MAX_TIME_CHANGES && changes.iter().all(|c| c.1.unsigned_abs() <= 24 * 3600), "zona horaria")
+}
+
+/// Los caracteres y el largo de un nombre de zona IANA; vacio vale.
+fn is_zone_text(name: &str) -> bool {
+    name.len() <= limits::MAX_ZONE_NAME && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-/".contains(&b))
+}
+
 impl ToBrowser {
     /// Si `data` es un [`ToBrowser::WasmMemory`] (por su etiqueta): el navegador lo atiende en el hilo
     /// que lee, sin hacer cola.
     pub fn is_wasm_memory(data: &[u8]) -> bool {
         let mut r = Reader::new(data);
         r.u16().is_ok() && matches!(r.u16(), Ok(40))
+    }
+
+    /// Lo mismo con [`ToBrowser::ZoneRules`].
+    pub fn is_zone_rules(data: &[u8]) -> bool {
+        let mut r = Reader::new(data);
+        r.u16().is_ok() && matches!(r.u16(), Ok(42))
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -1077,6 +1100,7 @@ impl ToBrowser {
                 check(damage.len() <= limits::MAX_DAMAGE_RECTS, "zonas danadas")?;
                 check(damage.iter().all(Rect::is_sane), "rectangulo")
             }
+            ZoneRules { name, .. } => check(!name.is_empty() && is_zone_text(name), "nombre de zona"),
             TitleChanged { title, .. } => max_len(title, limits::MAX_TITLE, "titulo"),
             FaviconChanged { width, height, rgba, .. } => {
                 check((1..=limits::MAX_FAVICON_SIDE).contains(width) && (1..=limits::MAX_FAVICON_SIDE).contains(height), "icono")?;

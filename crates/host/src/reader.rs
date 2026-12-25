@@ -1,10 +1,11 @@
 //! Lo que hace el hilo que lee de un renderer con cada cosa que llega: una peticion de memoria de
-//! WebAssembly se contesta ahi mismo, sin esperar a nadie; lo demas va a la bandeja del hilo principal,
-//! con tope de mensajes sin atender.
+//! WebAssembly o de las reglas de una zona horaria se contesta ahi mismo, sin esperar a nadie; lo
+//! demas va a la bandeja del hilo principal, con tope de mensajes sin atender.
 
 use crate::host::{HostConfig, HostMsg, MessageQuota};
 use crate::inbox::Inbox;
 use crate::wasm_memory;
+use crate::zone_rules;
 use rsm_protocol::{ToBrowser, WASM_MEMORY_BURST, WASM_MEMORY_PER_SECOND};
 use rsm_sys::ipc::IpcError;
 use rsm_sys::sandbox::SandboxedProcess;
@@ -36,6 +37,7 @@ pub(crate) fn renderer(
     let grant = Arc::new(wasm_memory::Grant::new(ledger.clone()));
     let granted = grant.clone();
     let mut quota = MessageQuota::new(Instant::now(), WASM_MEMORY_BURST);
+    let mut zones = zone_rules::Requests::default();
     let read = move |r: Read| {
         if counters.flooded.load(Ordering::Relaxed) {
             return None;
@@ -50,6 +52,14 @@ pub(crate) fn renderer(
         }
         if let Some(reply) = granted.serve(&r, &child, base) {
             return reply;
+        }
+        match zones.serve(&r) {
+            Some(Ok(reply)) => return Some(reply),
+            Some(Err(why)) => {
+                flood(why);
+                return None;
+            }
+            None => {}
         }
         if counters.pending.fetch_add(1, Ordering::AcqRel) >= max_pending {
             flood("inundacion de mensajes");

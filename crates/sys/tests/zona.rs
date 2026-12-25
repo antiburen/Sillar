@@ -62,7 +62,9 @@ fn zones_come_with_their_history() {
     assert_eq!(at(&madrid, 1_729_990_800_000), 3_600);
     assert_eq!(zone_changes("Asia/Calcutta", 0, TO, 1024).unwrap(), [(0, 19_800)]);
     assert_eq!(zone_changes("Europe/Madrid", FROM, TO, 3).unwrap().len(), 3);
-    assert_eq!(zone_changes("", FROM, TO, 1024), None);
+    for unknown in ["", "Europe/Nowhere", "GMT+05:00", "europe/madrid", "Europe/Madrid\0"] {
+        assert_eq!(zone_changes(unknown, FROM, TO, 1024), None, "{unknown:?}");
+    }
 }
 
 /// La biblioteca se suelta y se vuelve a cargar.

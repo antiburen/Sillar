@@ -424,7 +424,8 @@ impl Channel {
     }
 
     /// Como [`Channel::spawn`]; lo que `on_message` devuelve se encola de vuelta desde el propio hilo
-    /// lector, como con [`AsyncChannel::send_control`]: quien contesta asi no depende de ningun otro hilo.
+    /// lector: quien contesta asi no depende de ningun otro hilo. Las de hasta 4 KiB entran como con
+    /// [`AsyncChannel::send_control`]; las mayores, como con [`AsyncChannel::send`].
     pub fn spawn_replying<F>(self, mut on_message: F) -> io::Result<AsyncChannel>
     where
         F: FnMut(Result<Vec<u8>, IpcError>) -> Option<Vec<u8>> + Send + 'static,
@@ -439,7 +440,7 @@ impl Channel {
                     Ok(m) => {
                         if let Some(reply) = on_message(Ok(m)) {
                             // Si no cabe, el otro extremo no lee y ya se dara por perdido.
-                            let _ = rq.push_control(&rchan, reply);
+                            let _ = rq.push_reply(&rchan, reply);
                         }
                     }
                     Err(IpcError::Closed) => break,
@@ -542,24 +543,7 @@ impl AsyncChannel {
     /// quien puede esperar (datos en bloque) y asi deja sitio en la cola a los demas. Un mensaje
     /// mayor que `ceiling` entra si la cola esta por debajo. Sin sitio: [`IpcError::QueueFull`].
     pub fn send_below(&self, msg: Vec<u8>, ceiling: usize) -> Result<(), IpcError> {
-        let limits = self.chan.limits();
-        if msg.len() > limits.max_message {
-            return Err(IpcError::TooLarge { len: msg.len(), max: limits.max_message });
-        }
-        let mut st = lock(&self.queue.state);
-        if st.failed {
-            return Err(self.chan.inner.broken_error());
-        }
-        if st.closed {
-            return Err(IpcError::Closed);
-        }
-        if st.bytes >= ceiling || st.bytes.saturating_add(msg.len()) > limits.max_queued_bytes {
-            return Err(IpcError::QueueFull);
-        }
-        st.bytes += msg.len();
-        st.msgs.push_back(msg);
-        self.queue.cv.notify_one();
-        Ok(())
+        self.queue.push(&self.chan, msg, ceiling)
     }
 
     /// Encola, sin bloquear, un mensaje pequeno que el otro extremo no puede perder (hay quien
@@ -580,6 +564,33 @@ impl AsyncChannel {
 }
 
 impl WriteQueue {
+    fn push(&self, chan: &Channel, msg: Vec<u8>, ceiling: usize) -> Result<(), IpcError> {
+        let limits = chan.limits();
+        if msg.len() > limits.max_message {
+            return Err(IpcError::TooLarge { len: msg.len(), max: limits.max_message });
+        }
+        let mut st = lock(&self.state);
+        if st.failed {
+            return Err(chan.inner.broken_error());
+        }
+        if st.closed {
+            return Err(IpcError::Closed);
+        }
+        if st.bytes >= ceiling || st.bytes.saturating_add(msg.len()) > limits.max_queued_bytes {
+            return Err(IpcError::QueueFull);
+        }
+        st.bytes += msg.len();
+        st.msgs.push_back(msg);
+        self.cv.notify_one();
+        Ok(())
+    }
+
+    /// La respuesta de quien lee: una pequena entra como las de control; una mayor, como un envio
+    /// corriente, acotada por la cola.
+    fn push_reply(&self, chan: &Channel, msg: Vec<u8>) -> Result<(), IpcError> {
+        if msg.len() <= MAX_CONTROL_MESSAGE { self.push_control(chan, msg) } else { self.push(chan, msg, usize::MAX) }
+    }
+
     fn push_control(&self, chan: &Channel, msg: Vec<u8>) -> Result<(), IpcError> {
         let limits = chan.limits();
         let max = MAX_CONTROL_MESSAGE.min(limits.max_message);
@@ -791,6 +802,17 @@ mod tests {
         assert_eq!(patience.round(half, start + Duration::from_secs(60)), Duration::ZERO);
         // Lo que llega se devuelve en su tramo.
         assert_eq!(wait_running(Duration::from_secs(20), Instant::now, |_| Some(7)), Some(7));
+    }
+
+    /// Lo que contesta el hilo lector llega, sea pequeno o no.
+    #[test]
+    fn replies_of_any_size_come_back() {
+        let (a, b) = Channel::pair().unwrap();
+        let _a = a.spawn_replying(|m| m.ok().map(|m| vec![m[0]; usize::from(m[0]) * 1024])).unwrap();
+        for kib in [1u8, 4, 5, 64] {
+            b.send(&[kib]).unwrap();
+            assert_eq!(b.recv().unwrap(), vec![kib; usize::from(kib) * 1024]);
+        }
     }
 
     /// Los mensajes de control entran con la cola llena, en su sitio entre los demas; solo si son

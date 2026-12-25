@@ -11,6 +11,9 @@ pub use crate::media::com::{ComPtr, Combase, GUID, PROPVARIANT, guid, hr_check, 
 #[derive(Clone, Copy)]
 pub struct SystemLibrary(*mut c_void);
 
+// SAFETY: un HMODULE vale en todo el proceso, desde cualquier hilo.
+unsafe impl Send for SystemLibrary {}
+
 impl SystemLibrary {
     /// `name` es solo un nombre de archivo (`mf.dll`): una ruta se rechaza.
     pub fn load(name: &str) -> io::Result<SystemLibrary> {

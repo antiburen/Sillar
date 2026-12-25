@@ -8,8 +8,9 @@
 //! antiguas se calculan con la regla actual. El resto de zonas IANA da RangeError.
 
 use super::data::{self, Node};
+use super::zones;
 use super::*;
-use crate::builtins::date::{days_from_civil, fields, time_clip};
+use crate::builtins::date::{days_from_civil, fields, offset_in, table_end, time_clip};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Zone {
@@ -20,6 +21,8 @@ pub(crate) enum Zone {
     Local,
     /// Estandar, verano y regla (`E` europea, `U` estadounidense).
     Rule(i32, i32, u8),
+    /// La tabla `zones[i]` del runtime.
+    Table(u16),
 }
 
 #[derive(Default, Clone)]
@@ -111,7 +114,7 @@ impl Runtime {
             (self.tz_offset_min, self.tz_offset_min, b'-')
         } else {
             // Una tabla con su historia dice hasta donde llega: las reglas que cuentan son las de hoy.
-            let mid = if self.tz_table_end().is_some() { self.now_ms() } else { self.tz_table[self.tz_table.len() / 2].0 as f64 };
+            let mid = if table_end(&self.tz_table).is_some() { self.now_ms() } else { self.tz_table[self.tz_table.len() / 2].0 as f64 };
             let year = fields(mid)[0];
             let (from, to) = (days_from_civil(year, 1.0, 1.0) * MS_DAY, days_from_civil(year + 1.0, 1.0, 1.0) * MS_DAY);
             let changes: Vec<f64> = self.tz_table.iter().map(|c| c.0 as f64).filter(|t| *t > from && *t < to).collect();
@@ -148,14 +151,15 @@ impl Runtime {
                 let (s, e) = rule_span(rule, std, dst, fields(t)[0]);
                 if t >= s && t < e { dst * 60 } else { std * 60 }
             }
+            Zone::Table(i) => self.zones.get(usize::from(i)).map_or(0, |z| offset_in(&z.changes, t)),
         }
     }
     /// Desplazamiento estandar (sin horario de verano) de la zona en torno a `t`.
     fn zone_standard(&self, zone: Zone, t: f64) -> i32 {
         match zone {
-            Zone::Local => {
+            Zone::Local | Zone::Table(_) => {
                 let from = days_from_civil(fields(t)[0], 1.0, 1.0) * MS_DAY;
-                self.tz_secs_at(from + 15.0 * MS_DAY).min(self.tz_secs_at(from + 196.0 * MS_DAY))
+                self.zone_offset(zone, from + 15.0 * MS_DAY).min(self.zone_offset(zone, from + 196.0 * MS_DAY))
             }
             Zone::Rule(std, ..) => std * 60,
             z => self.zone_offset(z, t),
@@ -169,6 +173,11 @@ fn offset_name(min: i32) -> String {
 
 /// Zonas que acepta `timeZone`, con su nombre canonico.
 pub(crate) fn supported_zones(rt: &Runtime) -> Vec<String> {
+    // Con las reglas de todas, las de CLDR, como Chrome.
+    if zones::has_source() {
+        let t = data::table("tzcanon");
+        return (0..t.len()).map(|i| t.s(i).to_string()).collect();
+    }
     let mut out = vec!["UTC".to_string(), rt.local_zone().3];
     for (i, g) in zone_groups().enumerate() {
         if i > 0 {
@@ -182,50 +191,64 @@ pub(crate) fn supported_zones(rt: &Runtime) -> Vec<String> {
 }
 
 /// Interpreta la opcion `timeZone`.
-fn parse_zone(rt: &Runtime, tz: &str) -> Option<(Zone, String)> {
+fn parse_zone(rt: &mut Runtime, tz: &str) -> Option<(Zone, String)> {
+    if tz.starts_with(['+', '-']) {
+        return parse_offset(tz);
+    }
     let local = rt.local_zone();
-    if tz.eq_ignore_ascii_case(&local.3) {
-        return Some((Zone::Local, local.3));
+    let Some((canonical, iana)) = zones::zone_id(tz) else {
+        // Sin horario en CLDR: la local que se dedujo sin nombre del sistema.
+        return tz.eq_ignore_ascii_case(&local.3).then_some((Zone::Local, local.3));
+    };
+    let name = canonical.to_string();
+    if canonical == "UTC" {
+        return Some((Zone::Utc, name));
     }
-    for (i, (std, dst, rule, names)) in zone_groups().enumerate() {
-        if let Some(n) = names.split(' ').find(|n| n.eq_ignore_ascii_case(tz)) {
-            return Some(if i == 0 {
-                (Zone::Utc, "UTC".to_string())
-            } else if (std, dst, rule) == (local.0, local.1, local.2) {
-                (Zone::Local, n.to_string())
+    if let Some(minutes) = zones::fixed_minutes(canonical) {
+        return Some((Zone::Offset(minutes), name));
+    }
+    if zones::zone_id(&local.3).is_some_and(|z| z.0 == canonical) {
+        return Some((Zone::Local, name));
+    }
+    if zones::zone_rules(rt, tz).is_some()
+        && let Some(i) = rt.zones.iter().position(|z| z.canonical == canonical)
+    {
+        return Some((Zone::Table(i as u16), name));
+    }
+    // Sin quien sepa las reglas, las de hoy de las zonas conocidas.
+    for (std, dst, rule, names) in zone_groups() {
+        if names.split(' ').any(|n| n.eq_ignore_ascii_case(canonical) || n.eq_ignore_ascii_case(iana)) {
+            let zone = if (std, dst, rule) == (local.0, local.1, local.2) {
+                Zone::Local
             } else if rule == b'-' {
-                (Zone::Offset(std), n.to_string())
+                Zone::Offset(std)
             } else {
-                (Zone::Rule(std, dst, rule), n.to_string())
-            });
+                Zone::Rule(std, dst, rule)
+            };
+            return Some((zone, name));
         }
-    }
-    let b = tz.as_bytes();
-    if b.len() >= 8 && tz[..7].eq_ignore_ascii_case("Etc/GMT") && (b[7] == b'+' || b[7] == b'-') {
-        let h: i32 = tz[8..].parse().ok()?;
-        if tz[8..].starts_with('0') || h == 0 || h > if b[7] == b'-' { 14 } else { 12 } {
-            return None;
-        }
-        return Some((Zone::Offset(if b[7] == b'-' { h * 60 } else { -h * 60 }), format!("Etc/GMT{}{h}", b[7] as char)));
-    }
-    if !b.is_empty() && (b[0] == b'+' || b[0] == b'-') {
-        let digits = match b.len() {
-            3 => [b[1], b[2], b'0', b'0'],
-            5 => [b[1], b[2], b[3], b[4]],
-            6 if b[3] == b':' => [b[1], b[2], b[4], b[5]],
-            _ => return None,
-        };
-        if !digits.iter().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        let (h, m) = (((digits[0] - b'0') * 10 + digits[1] - b'0') as i32, ((digits[2] - b'0') * 10 + digits[3] - b'0') as i32);
-        if h > 23 || m > 59 {
-            return None;
-        }
-        let min = (h * 60 + m) * if b[0] == b'-' { -1 } else { 1 };
-        return Some((Zone::Offset(min), offset_name(min)));
     }
     None
+}
+
+/// Un desplazamiento fijo escrito como `+05:30`, `-0800` o `+01`.
+fn parse_offset(tz: &str) -> Option<(Zone, String)> {
+    let b = tz.as_bytes();
+    let digits = match b.len() {
+        3 => [b[1], b[2], b'0', b'0'],
+        5 => [b[1], b[2], b[3], b[4]],
+        6 if b[3] == b':' => [b[1], b[2], b[4], b[5]],
+        _ => return None,
+    };
+    if !digits.iter().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (h, m) = (((digits[0] - b'0') * 10 + digits[1] - b'0') as i32, ((digits[2] - b'0') * 10 + digits[3] - b'0') as i32);
+    if h > 23 || m > 59 {
+        return None;
+    }
+    let min = (h * 60 + m) * if b[0] == b'-' { -1 } else { 1 };
+    Some((Zone::Offset(min), offset_name(min)))
 }
 
 // ---- patrones ----
@@ -611,7 +634,7 @@ impl DateFormat {
         }
         // Nombre generico: el de la zona, el estandar si no cambia de hora, o su pais o ciudad.
         let changes = match self.zone {
-            Zone::Local | Zone::Rule(..) => {
+            Zone::Local | Zone::Rule(..) | Zone::Table(_) => {
                 rt.zone_offset(self.zone, t - 183.0 * MS_DAY) != off || rt.zone_offset(self.zone, t + 183.0 * MS_DAY) != off || off != standard
             }
             _ => false,

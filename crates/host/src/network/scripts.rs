@@ -102,10 +102,9 @@ struct UserZone {
 fn user_zone(now: i64) -> UserZone {
     let database = rsm_sys::time::ZoneDatabase::open();
     let name = database.as_ref().and_then(|d| d.local_name()).unwrap_or_default();
-    // Un hueco para la marca del final.
-    let history = database.and_then(|d| d.changes(&name, ZONE_FROM_MS, ZONE_TO_MS, limits::MAX_TIME_CHANGES - 1));
-    let (mut table, end) = match history {
-        Some(table) => (table, ZONE_TO_MS),
+    let history = database.and_then(|d| zone_history(&d, &name));
+    let changes = match history {
+        Some(table) => table,
         None => {
             let span = ZONE_YEARS * 366 * DAY_MS;
             let seconds = |t| rsm_sys::time::offsets_at(t).map_or(0, |o| o.total_minutes * 60);
@@ -115,13 +114,27 @@ fn user_zone(now: i64) -> UserZone {
             if let (Some(first), Ok(o)) = (table.first_mut(), rsm_sys::time::offsets_at(now - span)) {
                 first.1 = o.standard_minutes() * 60;
             }
-            (table, now + span)
+            end_mark(&mut table, now + span);
+            table
         }
     };
+    UserZone { name, changes }
+}
+
+/// La ultima entrada repite el desplazamiento de la anterior: hasta `end` esta calculada.
+fn end_mark(table: &mut Vec<(i64, i32)>, end: i64) {
     if let Some(&(_, last)) = table.last() {
         table.push((end, last));
     }
-    UserZone { name, changes: table }
+}
+
+/// Los cambios de hora de `zone` con su historia (1800 a 2101), en segundos al este de UTC, y la
+/// marca del final. `None` si el sistema no tiene esa zona.
+pub(crate) fn zone_history(database: &rsm_sys::time::ZoneDatabase, zone: &str) -> Option<Vec<(i64, i32)>> {
+    // Un hueco para la marca del final.
+    let mut table = database.changes(zone, ZONE_FROM_MS, ZONE_TO_MS, limits::MAX_TIME_CHANGES - 1)?;
+    end_mark(&mut table, ZONE_TO_MS);
+    Some(table)
 }
 
 /// Cambios de desplazamiento entre `from` y `to` (ms UTC), con precision de un minuto.

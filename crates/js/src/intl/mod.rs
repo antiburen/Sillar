@@ -18,6 +18,7 @@ mod misc;
 pub(crate) mod number;
 mod plural;
 mod segmenter;
+pub(crate) mod zones;
 
 use data::Node;
 use locale::Tag;

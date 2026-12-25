@@ -78,22 +78,10 @@ pub(crate) fn fields(t: f64) -> [f64; 8] {
 impl Runtime {
     /// Desplazamiento local, en segundos al este de UTC, en el instante UTC `t`.
     pub(crate) fn tz_secs_at(&self, t: f64) -> i32 {
-        if self.tz_table.is_empty() || t.is_nan() {
+        if self.tz_table.is_empty() {
             return self.tz_offset_min * 60;
         }
-        let t = match self.tz_table_end() {
-            Some(end) if t > end => same_calendar(t, end),
-            _ => t,
-        };
-        let i = self.tz_table.partition_point(|c| (c.0 as f64) <= t);
-        self.tz_table[i.saturating_sub(1)].1
-    }
-    /// Hasta donde esta calculada la tabla, si lo dice (ver [`Runtime::set_timezone_seconds`]).
-    pub(crate) fn tz_table_end(&self) -> Option<f64> {
-        match self.tz_table[..] {
-            [.., (_, before), (end, last)] if before == last => Some(end as f64),
-            _ => None,
-        }
+        offset_in(&self.tz_table, t)
     }
     /// Desplazamiento en ms en el instante UTC `t`.
     fn tz_at(&self, t: f64) -> f64 {
@@ -117,6 +105,26 @@ impl Runtime {
     pub(crate) fn now_ms(&self) -> f64 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)
     }
+}
+
+/// Hasta donde esta calculada una tabla de cambios, si lo dice (ver
+/// [`Runtime::set_timezone_seconds`]).
+pub(crate) fn table_end(table: &[(i64, i32)]) -> Option<f64> {
+    match table[..] {
+        [.., (_, before), (end, last)] if before == last => Some(end as f64),
+        _ => None,
+    }
+}
+
+/// Los segundos al este de UTC que da la tabla de cambios `table` en el instante `t`: antes de la
+/// primera entrada rige la primera, y despues de lo calculado, las reglas de un ano igual.
+pub(crate) fn offset_in(table: &[(i64, i32)], t: f64) -> i32 {
+    let t = match table_end(table) {
+        Some(end) if t > end => same_calendar(t, end),
+        _ => t,
+    };
+    let i = table.partition_point(|c| (c.0 as f64) <= t);
+    table.get(i.saturating_sub(1)).map_or(0, |c| c.1)
 }
 
 /// El mismo dia y hora que `t` en el ultimo ano anterior al de `end` con el mismo calendario

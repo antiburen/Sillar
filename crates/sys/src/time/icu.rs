@@ -12,6 +12,7 @@ dll_api! { struct Api {
     fn ucal_close(calendar: *mut c_void);
     fn ucal_setMillis(calendar: *mut c_void, millis: f64, status: *mut i32);
     fn ucal_get(calendar: *const c_void, field: i32, status: *mut i32) -> i32;
+    fn ucal_getCanonicalTimeZoneID(zone: *const u16, len: i32, result: *mut u16, capacity: i32, system: *mut i8, status: *mut i32) -> i32;
     fn ucal_getTimeZoneTransitionDate(calendar: *const c_void, kind: i32, transition: *mut f64, status: *mut i32) -> i8;
     fn ucal_getTimeZoneIDForWindowsID(windows: *const u16, len: i32, region: *const u8, id: *mut u16, capacity: i32, status: *mut i32) -> i32;
 }}
@@ -68,6 +69,20 @@ pub(super) fn zone_for_windows(icu: &Icu, windows: &str, region: &str) -> Option
     String::from_utf16(&id[..n]).ok()
 }
 
+/// Si `zone` es una zona de la base de ICU (no una que se invente con `GMT+05:00`, ni una que no
+/// conozca, que al abrirla seria UTC).
+fn is_system_zone(icu: &Icu, zone: &str) -> bool {
+    let id: Vec<u16> = zone.encode_utf16().collect();
+    // ICU lee hasta el primer nulo: un nombre que lo lleva pasaria por el de su principio.
+    let Some(len) = i32::try_from(id.len()).ok().filter(|n| (1..=MAX_ID as i32).contains(n) && !id.contains(&0)) else { return false };
+    let mut canonical = [0u16; MAX_ID];
+    let (mut system, mut status) = (0, 0);
+    // SAFETY: `id` tiene `len` unidades, `canonical` tiene `MAX_ID`, y `system` y `status` son
+    // escribibles; `status` empieza a cero.
+    unsafe { (icu.api.ucal_getCanonicalTimeZoneID)(id.as_ptr(), len, canonical.as_mut_ptr(), MAX_ID as i32, &mut system, &mut status) };
+    status <= 0 && system != 0
+}
+
 /// Un calendario de ICU abierto en una zona.
 struct Calendar<'a> {
     icu: &'a Api,
@@ -117,10 +132,10 @@ impl Drop for Calendar<'_> {
 }
 
 /// Los cambios de la zona IANA `zone` entre `from_ms` y `to_ms` (UTC): desde cada instante rigen
-/// esos segundos al este de UTC. El primero es `from_ms`; como mucho `max` entradas. Un nombre
-/// que ICU no conoce se toma por UTC.
+/// esos segundos al este de UTC. El primero es `from_ms`; como mucho `max` entradas. `None` si
+/// ICU no tiene esa zona.
 pub(super) fn zone_changes(icu: &Icu, zone: &str, from_ms: i64, to_ms: i64, max: usize) -> Option<Vec<(i64, i32)>> {
-    let calendar = Calendar::open(icu, zone)?;
+    let calendar = is_system_zone(icu, zone).then(|| Calendar::open(icu, zone)).flatten()?;
     let mut t = from_ms as f64;
     let mut current = calendar.offset_at(t)?;
     let mut out = vec![(from_ms, current)];

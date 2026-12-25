@@ -18,6 +18,7 @@ pub use crate::provisional;
 mod sync_xhr;
 use crate::{fonts, pdf_view, wasm_memory};
 pub mod webgl;
+mod zones;
 
 use crate::compositor::{self, Msg, Positions};
 use crate::devices;
@@ -164,6 +165,7 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
         match decoded {
             Ok(ToRenderer::FontData { file, shared, frozen }) => waiting.fonts.deliver(file, shared, frozen),
             Ok(ToRenderer::WasmMemoryReply { id, granted }) => waiting.memory.deliver(id, granted),
+            Ok(ToRenderer::ZoneRulesReply { request, changes }) => zones::deliver(request, changes),
             Ok(ToRenderer::Gl { ctx, data }) => webgl::deliver(ctx, data.0),
             // Un hilo la esta esperando.
             Ok(ToRenderer::FileData { request, data, .. }) if files::waited(request) => files::deliver(request, data.map(|d| d.0)),
@@ -207,6 +209,7 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
     webgl::disconnected();
     waiting.memory.close();
     dialogs::disconnected();
+    zones::disconnected();
     files::disconnected();
     let _ = tx.send(Wake::Message(ToRenderer::Shutdown {}));
     None
@@ -248,6 +251,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     webgl::install(chan.clone());
     formats::install(chan.clone());
     dialogs::install(chan.clone());
+    rsm_webapi::set_zone_rules(zones::rules);
     files::install(chan.clone());
     let rcomp = comp.clone();
     let rchan = chan.clone();
@@ -551,7 +555,7 @@ impl Process {
                 self.send(&ToBrowser::Pong { seq: *seq });
                 return true;
             }
-            T::Init { .. } | T::FontData { .. } | T::Gl { .. } | T::WasmMemoryReply { .. } => return true,
+            T::Init { .. } | T::FontData { .. } | T::Gl { .. } | T::WasmMemoryReply { .. } | T::ZoneRulesReply { .. } => return true,
             T::CookiesChanged {} => {
                 for page in self.pages.keys().copied().collect::<Vec<_>>() {
                     self.tell_page(page, |p| !p.frozen && p.engine.cookies_changed(&mut p.ctx));

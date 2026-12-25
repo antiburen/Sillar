@@ -106,15 +106,19 @@ prometen que `Collator` ordene con `emoji`, `eor` o `phonebk` ni que `NumberForm
 - Idiomas: es (es-419, es-MX), en (en-GB), fr, de, it, pt (pt-PT), ca, gl y eu. Una variante regional sin datos usa la más
   cercana; un idioma sin datos, el del navegador o `en-US`, y `supportedLocalesOf` no lo anuncia. Gallego y euskera no
   están contrastados: Chrome no trae sus datos.
-- Datos: CLDR 48.1 y Unicode 17 en 535 832 bytes dentro del ejecutable, generados por `crates/js/tools/gen_intl.py`. Se
+- Datos: CLDR 48.1 y Unicode 17 en 646 044 bytes dentro del ejecutable, generados por `crates/js/tools/gen_intl.py`. Se
   leen sin copiarlos y solo si la página los usa. Los objetos de `Intl` añaden 19 KiB de heap y unos 0,05 ms a cada runtime
   (de 312 a 331 KiB y de 0,54 a 0,60 ms).
 - `Math`: `cbrt`, `expm1` y `log1p` redondeadas correctamente y `asinh`, `acosh` y `atanh` con sus fórmulas sobre ellas
   (bit a bit como Chrome salvo en menos de un argumento de cada 5 000, donde Chrome no redondea bien). El resto son las de
   la biblioteca del sistema: `sin`, `cos`, `tan` y las hiperbólicas difieren de Chrome en el último bit en parte de los
   argumentos, como Firefox.
-- Privacidad: el idioma es el de `navigator.language` y el nombre de la zona se deduce de la tabla de `Date`: se anuncia la
-  primera de las que comparten reglas (`Europe/Madrid` para toda Europa central), o `Etc/Unknown` si no encaja ninguna.
+- Privacidad: el idioma es el de `navigator.language` y la zona, como en Chrome, la de Windows por su nombre IANA.
+- Zonas: las 418 de CLDR y sus alias, con el nombre canónico que anuncia Chrome (`Asia/Kolkata` es `Asia/Calcutta`). Sus
+  cambios de hora, de 1800 a 2101, salen del ICU de Windows a través del navegador (`set_zone_rules`; el script espera la
+  respuesta la primera vez, y el navegador carga entonces `icu.dll`). La base es la que traiga Windows: a `America/Coyhaique`,
+  `Antarctica/Vostok` y `Asia/Urumqi`, que hoy no están, se les da su desplazamiento actual en cualquier fecha. Sin ICU o
+  sin fuente, solo unas sesenta zonas con la regla de hoy.
 - Varios realms por runtime, cada uno con su global e intrínsecos; una función corre en el suyo. Las pruebas `cross-realm`
   de test262 (que la cifra de arriba omite): 156 de 164 y las de `intl402`, 10 de 10. Hasta 4 096 realms a la vez: los huecos de
   los que se sueltan (y los de sus clases del anfitrión) se reutilizan, con una generación que invalida los identificadores
@@ -128,8 +132,7 @@ No soportado o pendiente:
 - Módulos: `import defer`, `import source` y los de texto o bytes. Un módulo vive tanto como el runtime.
 - `Intl`: `v8BreakIterator`, calendarios distintos del gregoriano, dígitos no latinos
   y variantes de colación; fuera de latín, griego y cirílico se ordena por punto de código. `Segmenter` no usa diccionarios
-  (chino, japonés, tailandés). Zonas: la local, UTC, desplazamientos fijos y unas sesenta zonas IANA cuya regla actual se
-  aplica a cualquier fecha; las demás dan RangeError. Sin las mayúsculas propias del turco, azerí y lituano.
+  (chino, japonés, tailandés). Sin las mayúsculas propias del turco, azerí y lituano.
 - `ShadowRealm`. `SharedArrayBuffer`
   solo existe si el anfitrion lo publica (`crossOriginIsolated`, como Chrome); `Atomics` siempre. `FinalizationRegistry` limpia en una microtarea tras la recolección. Con varios realms: el prototipo de generadores
   y funciones cuando `prototype` no es un objeto, y el realm de algunos errores de constructores derivados.

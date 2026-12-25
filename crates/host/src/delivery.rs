@@ -62,6 +62,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::Ping { .. }
         | R::FontData { .. }
         | R::WasmMemoryReply { .. }
+        | R::ZoneRulesReply { .. }
         | R::MediaFormats { .. }
         | R::Environment { .. }
         | R::SetColorScheme { .. }
