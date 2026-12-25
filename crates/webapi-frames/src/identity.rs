@@ -3,7 +3,8 @@
 //! documento nuevo del agente y cuando deja de ser suya porque lo que muestra es de otro origen.
 //!
 //! Quien la guarda es quien contiene el marco (`rsm_webapi_core::blank::context`), que la olvida
-//! al quitarse el elemento; si no esta en el agente, el registro de este.
+//! al quitarse el elemento; si no esta en el agente, el registro de este. La de una ventana la
+//! guardan quien la abrio y las que ella abrio, entre los objetos de otras ventanas.
 
 use crate::frames::{canonical, make_view, remember};
 use rsm_dom::NodeId;
@@ -15,21 +16,34 @@ use rsm_webapi_core::cx::Cx;
 use rsm_webapi_core::frames::frame_key;
 use rsm_webapi_host::host::{FrameLink, FrameSel, NamedBase, WindowRef};
 
-/// Un realm para el documento de `origin` que va a entrar en `registry` como el del marco `link`,
-/// en la ventana que el marco ya tiene aqui, si la tiene. `None` si no caben mas realms.
-pub fn create_realm(registry: &Registry, rt: &mut Runtime, link: Option<FrameLink>, origin: &Origin) -> Option<RealmId> {
+/// Un realm para el documento de `origin` que va a entrar en `registry` como el de la pagina
+/// `page` (la del marco `link`, si es de uno), en la ventana que aqui ya se tiene de ella, si se
+/// tiene. `None` si no caben mas realms.
+pub fn create_realm(registry: &Registry, rt: &mut Runtime, page: u32, link: Option<FrameLink>, origin: &Origin) -> Option<RealmId> {
     // Un heap solo tiene documentos del mismo origen exacto: de ello depende que una ventana
     // pueda pasar de un documento a otro, y que baste una vista de otro origen para todos. Si no
     // casa, ventana nueva.
     let same = registry.live().iter().all(|m| m.cx.page.borrow().origin().same_origin(origin));
-    let held = link.filter(|_| same).and_then(|link| match registry.page(link.parent) {
-        Some(parent) => blank::context(&parent.cx, rt, node(&parent.cx, link.key)?),
-        None => registry.context(link.frame, rt),
+    let held = same.then_some(link).and_then(|link| match link {
+        Some(link) => match registry.page(link.parent) {
+            Some(parent) => blank::context(&parent.cx, rt, node(&parent.cx, link.key)?),
+            None => registry.context(link.frame, rt),
+        },
+        None => window_held(registry, rt, page),
     });
     match held {
         Some(window) => rt.create_realm_in(window),
         None => rt.create_realm(),
     }
+}
+
+/// La ventana que ya tienen de la pagina `page` quien la abrio o las que ella abrio.
+fn window_held(registry: &Registry, rt: &Runtime, page: u32) -> Option<Value> {
+    registry.live().iter().filter(|m| !m.cx.dead.get()).find_map(|m| {
+        let window = crate::frames::cached(&m.cx, rt, &crate::windows::link_to(&m.cx, page)?)?;
+        // Si en ella sigue un documento, no se le quita.
+        (rt.realm_of(window).and_then(|r| rt.realm_global(r)) != Some(window)).then_some(window)
+    })
 }
 
 /// Un realm para el documento en blanco del marco `n`, sobre la ventana que el marco ya tiene.
@@ -80,9 +94,17 @@ pub fn leave(cx: &Cx, rt: &mut Runtime) {
         let p = cx.page.borrow();
         (p.frame.link, p.frame.tree.as_ref().map(|t| t.self_index))
     };
-    let (Some(link), Some(own)) = (link, cx.realm.get()) else { return };
+    let Some(own) = cx.realm.get() else { return };
     // Si la ventana ya no muestra lo de este documento, no es suyo quitarsela a nadie.
     let Some(window) = rt.realm_global(own).filter(|w| rt.realm_of(*w) == Some(own)) else { return };
+    let Some(link) = link else {
+        // Una ventana: quien la abrio, o una que ella abrio, la ve desde fuera.
+        let holder = registry.live().into_iter().filter(|m| m.page != page && !m.cx.dead.get()).find_map(|m| Some((crate::windows::link_to(&m.cx, page)?, m)));
+        if let Some((r, m)) = holder {
+            show(&m.cx, m.realm, rt, r, window);
+        }
+        return;
+    };
     match registry.page(link.parent) {
         Some(parent) => {
             // Quitado del documento, quien lo contiene ya la olvido.

@@ -2194,10 +2194,17 @@ impl App {
             PageEvent::KeyAnswer { page, ask, prevented } => self.key_answered(el, w, t, page, ask, prevented),
             PageEvent::Frozen { .. } => {}
             PageEvent::BeforeUnload { ask, frame, .. } => self.on_before_unload(el, w, t, ask, frame),
-            PageEvent::Unresponsive { hung, .. } => {
+            PageEvent::Unresponsive { page, hung } => {
                 if hung {
                     self.s.counts.hangs.set(self.s.counts.hangs.get() + 1);
                 }
+                let tabs = self.windows.iter().flat_map(|w| &w.tabs);
+                let also: Vec<&tab::Tab> = tabs.filter(|o| o.page.is_some_and(|p| p != page && self.s.procs.same_renderer(p, page))).collect();
+                let mut names: Vec<String> = also.iter().take(4).map(|o| o.title().chars().take(40).collect()).collect();
+                if also.len() > names.len() {
+                    names.push(format!("+{}", also.len() - names.len()));
+                }
+                self.windows[w].tabs[t].hung_with = names.join(", ");
                 self.windows[w].tabs[t].hung = hung;
                 self.windows[w].redraw();
                 // Colgada: el navegador no espera a que diga que hacer con una tecla.

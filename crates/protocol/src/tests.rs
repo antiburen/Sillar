@@ -254,6 +254,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
             languages: vec!["es-ES".into(), "es".into()],
             pdf_viewer: true,
         },
+        ToRenderer::WindowState { page: 1, doc: 2, state: WindowState::Member { window: WindowRef::Popup { key: 3 }, page: 4 } },
         ToRenderer::ScriptContext {
             page: 1,
             doc: 9,

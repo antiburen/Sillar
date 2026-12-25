@@ -823,7 +823,8 @@ impl Process {
                 self.join_agent(page_id, *doc, &response.url);
             }
         }
-        // Una pagina congelada sale de su agente (no se le presta nada) y vuelve al revivir.
+        // Una pagina congelada sale de su agente (no se le presta nada) y vuelve al revivir. La que
+        // queda sola en el se queda: el runtime que se congela es el del agente.
         let freezing = matches!(m, T::Freeze { .. });
         if matches!(m, T::Thaw { .. }) {
             self.enter_agent(page_id);
@@ -836,7 +837,7 @@ impl Process {
         self.handle_page(page_id, m);
         self.give_back(page_id);
         self.report_left_behind();
-        if freezing && self.pages.get(&page_id).is_some_and(|p| p.frozen) {
+        if freezing && self.pages.get(&page_id).is_some_and(|p| p.frozen) && !self.alone_in_agent(page_id) {
             self.leave_agent(page_id);
         }
         true
@@ -2295,6 +2296,15 @@ mod tests {
         assert_eq!(rest, ["7 mensaje", "8 mensaje", "8 mensaje", "7 mensaje", "8 mensaje", "7 va a otra"]);
         let at = |m: &str| sent.iter().position(|s| s == m).unwrap_or_else(|| panic!("falta {m}: {sent:?}"));
         assert!(at("8 cookie b=1") < at("7 va a otra") && at("7 cookie a=2") < at("7 va a otra"), "{sent:?}");
+    }
+
+    /// `window.stop()` alcanza lo que el documento iba a navegar aunque ya estuviera apartado porque
+    /// otro pidio algo despues.
+    #[test]
+    fn stop_reaches_a_navigation_already_set_aside() {
+        let child = "window.hijo = () => fetch('/b1')";
+        let sent = run_in_both(child, "location.assign('/x'); frames[0].hijo(); window.stop(); fetch('/a1')");
+        assert_eq!(sent, ["8 pide b1", "7 pide a1"]);
     }
 
     /// Alternar mil veces entre los dos no pierde ni desordena nada.

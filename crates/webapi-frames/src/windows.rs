@@ -2,13 +2,13 @@
 //! ventana se abre, quien alcanza a quien y cuando se cierra lo decide el navegador
 //! ([`WindowOp`]), que avisa de lo que este documento tiene que saber ([`WindowState`]).
 //!
-//! La ventana abierta se ve como la de un marco ajeno (ver `frames.rs`), tambien si es del mismo
-//! origen: no comparten agente, asi que su `document` no se puede escribir.
+//! La ventana abierta se ve como la de un marco ajeno (ver `frames.rs`) salvo que muestre un
+//! documento del agente de este: entonces es su ventana de verdad.
 
 use crate::with;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, UNDEF};
+use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_host::host::{ConsoleLevel, PopupFeatures, WindowOp, WindowRef, WindowState};
 use std::rc::Rc;
@@ -29,6 +29,8 @@ pub(crate) struct WindowsState {
     addresses: Vec<(WindowRef, Rc<str>)>,
     /// Las que abrio este documento: clave y nombre.
     opened: Vec<(u32, String)>,
+    /// `opener` y las abiertas que muestran una pagina del agente, con esa pagina.
+    members: Vec<(WindowRef, u32)>,
     next_key: u32,
     /// El `sandbox` de su marco no deja abrir ventanas.
     pub popups_blocked: bool,
@@ -97,7 +99,25 @@ pub fn state(cx: &Cx, s: WindowState) {
             mark_closed(cx, r)
         }
         WindowState::Location(r, url) => set_address(cx, r, &url),
+        WindowState::Member(r, page) => with(cx, |s| {
+            let members = &mut s.windows.members;
+            members.retain(|x| x.0 != r);
+            if members.len() >= REMEMBERED {
+                members.remove(0);
+            }
+            members.push((r, page));
+        }),
     }
+}
+
+/// La pagina del agente que muestra `r`, el `opener` de `cx` o una ventana que abrio.
+pub(crate) fn member_of(cx: &Cx, r: &WindowRef) -> Option<u32> {
+    with(&owner(cx), |s| s.windows.members.iter().find(|x| x.0 == *r).map(|x| x.1))
+}
+
+/// Como nombra `cx` la ventana que muestra la pagina `page`, si es su `opener` o la abrio.
+pub(crate) fn link_to(cx: &Cx, page: u32) -> Option<WindowRef> {
+    with(&owner(cx), |s| s.windows.members.iter().find(|x| x.1 == page).map(|x| x.0.clone()))
 }
 
 fn set_address(cx: &Cx, r: WindowRef, url: &str) {
@@ -165,6 +185,13 @@ pub fn close(cx: &Cx, foreign: Option<(u32, Rc<Cx>)>) {
     let allowed = cx.page.borrow().frame.depth == 0 && with(cx, |s| s.windows.script_opened && !s.windows.closing);
     if allowed {
         match foreign {
+            // Quien la abrio la cierra como siempre, y `closed` cambia en el acto.
+            Some((page, sender)) if matches!(link_to(&sender, page), Some(WindowRef::Popup(_))) => {
+                with(cx, |s| s.windows.closing = true);
+                if let Some(r) = link_to(&sender, page) {
+                    close_remote(&sender, &r);
+                }
+            }
             Some((page, sender)) => sender.host().window_op(WindowOp::Close(Some(WindowRef::Member(page)))),
             None => {
                 with(cx, |s| s.windows.closing = true);
@@ -174,6 +201,35 @@ pub fn close(cx: &Cx, foreign: Option<(u32, Rc<Cx>)>) {
     } else if !closing(cx) {
         cx.console(ConsoleLevel::Warn, "Scripts may close only the windows that were opened by them.");
     }
+}
+
+/// Un documento aislado no navega otra ventana que no sea la suya de arriba (las que abre no
+/// comparten su agente), y lo sabe en el acto, como en Chrome: `cx` es la ventana, la de la pagina
+/// `mine`, y `from`, quien lo pide desde otro documento del agente.
+#[doc(hidden)] // para rsm-webapi
+pub fn may_navigate(cx: &Cx, rt: &mut Runtime, from: &Cx, mine: u32) -> Res<()> {
+    let refused = {
+        let page = from.page.borrow();
+        let own_top = page.frame.tree.as_ref().and_then(|t| t.same_top);
+        page.sandbox_navigation.is_some() && cx.page.borrow().frame.depth == 0 && own_top != Some(mine)
+    };
+    if refused {
+        return Err(dom_err(cx, rt, "SecurityError", "Blocked a frame from navigating a window it may not navigate."));
+    }
+    Ok(())
+}
+
+/// `window.focus()`: el teclado deja sus marcos, y la ventana pide el foco. Si lo pide quien la
+/// abrio desde su agente, lo pide el, como siempre.
+#[doc(hidden)] // para rsm-webapi
+pub fn focus(cx: &Cx, rt: &mut Runtime, foreign: Option<(u32, Rc<Cx>)>) -> Res<()> {
+    crate::focus::take(cx, rt)?;
+    let opened = foreign.and_then(|(page, sender)| Some((link_to(&sender, page).filter(|r| matches!(r, WindowRef::Popup(_)))?, sender)));
+    match opened {
+        Some((r, sender)) => sender.host().window_op(WindowOp::Focus(r)),
+        None => cx.host().focus_wanted(None),
+    }
+    Ok(())
 }
 
 /// `popup.close()`: la que abrio este documento.

@@ -228,6 +228,19 @@ abiertas por cada una. La emergente enseña siempre la barra de direcciones, que
 pregunta del navegador a la vista, se abre en una pestaña (detrás, si la pregunta es de la suya) y ningún `focus()` trae
 otra delante.
 
+Las emergentes del mismo origen y quien las abrió comparten agente (mismo proceso, origen exacto y no opaco, mismo
+`crossOriginIsolated` y mismo grupo de ventanas): desde su primer documento se ven `popup.document`, `opener.document` y sus
+variables en el acto, y `opener.w === window`. Nunca lo comparten las de `noopener` o `noreferrer`, las que
+`Cross-Origin-Opener-Policy` separa, una de incógnito con una normal ni las de un marco con `sandbox` (ni las que abran ellas).
+El proceso navegador lo decide y lo comprueba: un renderer que nombre una página de otro grupo que nunca estuvo en su agente se
+cierra; si estuvo y ya no está (se cruzó con sus navegaciones), el mensaje no llega a nadie. Cerrar una libera su documento
+aunque la otra siga abierta.
+
+Mientras otra pestaña tiene un documento vivo de su agente, una página no se guarda para volver atrás: se carga de nuevo
+(Chrome tampoco la guarda con un `opener`). Si la otra ventana ya se cerró, sí; y las pestañas del mismo sitio abiertas por
+separado no comparten agente y se guardan como siempre. Si una ventana que compartiría su agente se abrió después de guardarla,
+tampoco vuelve de la caché. El aviso de una página que no responde dice qué otras pestañas se cerrarán con ella.
+
 Cuando otra ventana navega o cierra una pestaña con `beforeunload` y activación (por su nombre, por `location`, `close()`,
 o la emergente sobre su `opener`), se pregunta antes, como al salir de ella a mano; si el usuario se queda, lo que pidan las
 otras ventanas se descarta sin volver a preguntar hasta que vuelva a usar la página.
@@ -240,8 +253,8 @@ Pendiente:
   sin poder heredarlo no se abre (`null` y aviso en la consola).
 - Ctrl o Mayús+clic en un enlace de un marco con `sandbox` sin `allow-popups` no hace nada; Chrome abre la pestaña o
   la ventana.
-- De la `location` de una ventana del mismo origen no se pueden asignar las partes (`hash = ...`; sí `href`, `assign` y
-  `replace`) ni está `ancestorOrigins`, y `popup.document` sigue dando `SecurityError`. La emergente no lee la de su
+- De la `location` de una ventana del mismo origen que no comparte agente no se pueden asignar las partes (`hash = ...`; sí
+  `href`, `assign` y `replace`) ni está `ancestorOrigins`, `popup.document` da `SecurityError` y la emergente no lee la de su
   `opener`.
 - Una ventana del grupo cuya `Permissions-Policy` le quita `crossOriginIsolated` no deja leer su dirección (Chrome sí).
 - La ventana emergente enseña también la tira de pestañas. Un `window.name` cambiado por el script de la ventana abierta no
@@ -250,9 +263,8 @@ Pendiente:
 No soportado o pendiente:
 - Entre documentos del mismo origen, lo que Chrome deja y aquí no: un marco con `sandbox="allow-same-origin"` sin
   `allow-scripts` (se ve como de otro origen), un `srcdoc` dentro de un documento `data:`, y dos documentos con distinto
-  aislamiento (`allow="cross-origin-isolated 'none'"`). Las ventanas de `window.open` no comparten entorno. Cuando lo
-  compartan las del mismo origen, un marco de otro sitio que abra una ventana de su propio origen seguirá sin compartirlo (van
-  en procesos distintos; Chrome sí).
+  aislamiento (`allow="cross-origin-isolated 'none'"`). Un marco de otro sitio que abre una ventana de su propio origen
+  no comparte agente con ella (van en procesos distintos; Chrome sí).
 - El `about:blank` de un marco que carga algo de otro origen se retira cuando termina de cargar o cuando su documento escribe
   a quien lo contiene; en Chrome, en cuanto llega el documento.
 - La ventana ajena que un documento guarda y usa otro del mismo origen actúa en nombre de quien la usa (`source` y
@@ -261,7 +273,8 @@ No soportado o pendiente:
   (en Chrome, el de quien llama), y un marco con `sandbox` no las navega.
 - La identidad de la ventana solo la da quien contiene el marco. Otro documento que vea de otro origen la ventana de un marco
   (un hermano por `parent.frames[i]`) tiene su propio objeto, distinto del `contentWindow` de quien lo contiene, y el que tomó
-  así no pasa a ser la ventana de verdad si el marco vuelve a su origen (en Chrome es siempre el mismo objeto). Las ventanas de
+  así no pasa a ser la ventana de verdad si el marco vuelve a su origen (en Chrome es siempre el mismo objeto). La que
+  `window.open` da de una emergente que comparte agente se conserva mientras la emergente navega; las demás de
   `window.open` y la de la pestaña no la conservan al navegar.
 - Tras navegar un marco a otro origen, el `eval` de antes todavía corre, en el documento que se fue: ve sus nombres (es del
   origen de quien lo guardó) y por `this`, `window`, `self` y `globalThis` recibe `SecurityError`. Chrome no lo ejecuta y da

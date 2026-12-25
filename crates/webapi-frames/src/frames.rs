@@ -360,6 +360,9 @@ pub(crate) fn member_page(cx: &Cx, r: &WindowRef) -> Option<u32> {
     if let WindowRef::Member(page) = r {
         return Some(*page);
     }
+    if matches!(r, WindowRef::Opener | WindowRef::Popup(_)) {
+        return crate::windows::member_of(cx, r);
+    }
     let page = cx.page.borrow();
     let tree = page.frame.tree.as_ref()?;
     let at = |list: &[(u32, u32)], key: u32| list.iter().find(|x| x.0 == key).map(|x| x.1);
@@ -438,7 +441,7 @@ pub(crate) fn remote(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
         }
         return Ok(window);
     }
-    if let Some(v) = with(cx, |s| s.remotes.iter().find(|x| x.0 == r).map(|x| x.1.get(rt))) {
+    if let Some(v) = cached(cx, rt, &r) {
         return Ok(v);
     }
     let v = make_view(cx, rt, r.clone(), None)?;
@@ -447,6 +450,11 @@ pub(crate) fn remote(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
         remember(cx, r, root);
     }
     Ok(v)
+}
+
+/// El objeto de `r` que este documento ya entrego.
+pub(crate) fn cached(cx: &Cx, rt: &Runtime, r: &WindowRef) -> Option<Value> {
+    with(cx, |s| s.remotes.iter().find(|x| x.0 == *r).map(|x| x.1.get(rt)))
 }
 
 /// El objeto `window` del marco propio que nombra `r`, si ya se entrego.

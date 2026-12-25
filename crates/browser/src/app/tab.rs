@@ -236,6 +236,8 @@ pub struct Tab {
     pub hung: bool,
     /// Su proceso no contesto a tiempo una tecla: hasta que conteste algo no se le espera.
     pub slow_keys: bool,
+    /// Las otras pestanas que se cierran si se sale de la que no responde.
+    pub hung_with: String,
     pub last_active: Instant,
     pub dialog: Option<PageDialog>,
     pub(crate) dialog_log: crate::dialogs::DialogLog,
@@ -315,6 +317,7 @@ impl Tab {
             cursor: Cursor::Arrow,
             hung: false,
             slow_keys: false,
+            hung_with: String::new(),
             last_active: now,
             dialog: None,
             dialog_log: Default::default(),

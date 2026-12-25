@@ -1697,6 +1697,9 @@ impl Runner {
                             tb.load_start.elapsed(),
                             tb.title()
                         );
+                        if tb.hung && !tb.hung_with.is_empty() {
+                            out += &format!("tambien_se_cierran {i}: {:?}\n", tb.hung_with);
+                        }
                     }
                     let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(out.as_bytes()));
                 }

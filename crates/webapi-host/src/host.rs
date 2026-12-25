@@ -706,6 +706,9 @@ pub enum WindowOp {
 /// ([`crate::Window::window_state`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowState {
+    /// La ventana (`opener` o una que abrio) muestra la pagina de ese numero, cuyo documento es
+    /// del agente de este.
+    Member(WindowRef, u32),
     /// La direccion de una ventana que abrio este documento, mientras muestra uno de su mismo
     /// origen; vacia si ya no.
     Location(WindowRef, String),

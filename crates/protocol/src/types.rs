@@ -736,6 +736,9 @@ wire_enum! {
         /// La direccion de una ventana que abrio este documento, mientras muestra uno de su
         /// mismo origen; vacia si ya no.
         Location = 3 { window: WindowRef, url: String },
+        /// La ventana `window` (su `opener` o una que abrio) muestra la pagina `page`, cuyo
+        /// documento es del agente de este.
+        Member = 4 { window: WindowRef, page: PageId },
     }
 }
 

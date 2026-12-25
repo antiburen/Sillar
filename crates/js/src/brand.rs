@@ -300,6 +300,14 @@ impl Runtime {
             }
             return None;
         }
+        // Sin receptor vale la ventana del realm de la funcion: una guardada de una que ya muestra
+        // otro origen se niega como cualquier acceso.
+        if this.is_nullish()
+            && need & FORWARDED != 0
+            && let Some(w) = self.realm_window(self.heap.obj(callee).realm).map(Value::obj).filter(|w| self.is_foreign_window(*w))
+        {
+            return Some(self.get_property(w, "").map_err(|e| e.value));
+        }
         let flags = (need >> FLAG_SHIFT & 3) as u8;
         // Lo de otro origen se mira antes que el tipo, como en los navegadores.
         if self.is_window_view(this) {
@@ -331,6 +339,15 @@ impl Runtime {
         match self.reject_promise_with(promise, reason) {
             Ok(()) => Ok(promise),
             Err(e) => Err(e.value),
+        }
+    }
+
+    /// Lo que el codigo de `realm` tiene por `window`.
+    fn realm_window(&self, realm: u16) -> Option<ObjId> {
+        match self.realms.get(usize::from(realm))? {
+            RealmSlot::Active => Some(self.window),
+            RealmSlot::Parked(state) => Some(state.window),
+            RealmSlot::Gone => None,
         }
     }
 

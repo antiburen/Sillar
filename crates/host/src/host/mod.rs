@@ -1335,7 +1335,9 @@ impl Processes {
             self.window_document(page, doc, &shown, &head.headers, secure);
         }
         self.page_address_changed(page);
-        self.set_agent(page, doc);
+        let agent = self.agent_for(page, page);
+        self.set_agent(page, agent);
+        self.tell_members(page, false);
         self.devices_update();
         if let Some(p) = self.pages.get_mut(&page)
             && let Some(ctx) = &p.ctx
@@ -1349,9 +1351,10 @@ impl Processes {
         self.storage_cleared();
         let p = self.pages.get(&page)?;
         let mut context = self.scripts.context(page, doc, p.ctx.as_ref()?, &p.net, referrer, history_length);
-        // El documento de la pestana estrena agente: sus marcos anteriores ya no estan.
-        if let ToRenderer::ScriptContext { agent, .. } = &mut context {
-            *agent = doc;
+        // El de la pestana estrena agente, salvo que comparta el de otra ventana: sus marcos
+        // anteriores ya no estan.
+        if let ToRenderer::ScriptContext { agent: a, .. } = &mut context {
+            *a = agent;
         }
         if let ToRenderer::ScriptContext { enabled, cookies_allowed, cookies, local, visited, .. } = &mut context
             && pdf
@@ -1382,6 +1385,7 @@ impl Processes {
         self.note_data_blocked(page, &context);
         let _ = self.send_page(page, context);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
+        self.tell_members(page, true);
         self.tell_keyboard(page, page);
         self.sw_document(page, pdf);
         self.tick_capture();
@@ -2260,6 +2264,9 @@ impl Processes {
             None if self.hosts.get(&host_id).is_some_and(|h| h.closed_pages.contains(&page)) => false,
             _ => return self.violation(host_id, format!("pagina {page} ajena"), out),
         };
+        if current && self.names_stranger(page, &m) {
+            return self.violation(host_id, "nombra un documento de otro grupo de ventanas".into(), out);
+        }
         let route = match m {
             _ if !current => frames::Route::Nowhere,
             ToBrowser::PostMessage { target, target_origin, .. } => self.post_route(page, &target, &target_origin, &[]),
@@ -2629,6 +2636,9 @@ impl Processes {
                 self.late_storage(host_id, writer, &m);
                 return;
             }
+        }
+        if self.names_stranger(page, &m) {
+            return self.violation(host_id, "nombra un documento de otro grupo de ventanas".into(), out);
         }
         // El renderer envia todo lo del documento viejo antes que lo del nuevo.
         if doc.is_some()

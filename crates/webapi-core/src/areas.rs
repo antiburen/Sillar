@@ -148,7 +148,6 @@ pub struct Areas {
     /// Quita del global lo que esta ventana no puede ofrecer (tambien en un marco en blanco).
     pub hide_unsupported: fn(&Cx, &mut Runtime) -> Res<()>,
     /// El foco entre documentos en blanco (`rsm-webapi-frames`, `focus`).
-    pub take_focus: fn(&Cx, &mut Runtime) -> Res<()>,
     pub focus_moves: fn(&Cx, &mut Runtime, Option<NodeId>) -> Res<bool>,
     /// `PluginArray`, `MimeTypeArray`, `Plugin` y `MimeType` (los del visor de PDF).
     pub plugins_register: Register,
@@ -347,8 +346,10 @@ pub struct Areas {
     pub window_opener: fn(&Cx, &mut Runtime) -> HostResult,
     pub set_window_opener: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
     pub window_closing: fn(&Cx) -> bool,
-    /// Con la pagina de la ventana y quien la cierra, si es otro documento del agente.
+    /// Con la pagina de la ventana y quien la cierra o pide su foco, si es otro del agente.
     pub window_close: fn(&Cx, Option<(u32, Rc<Cx>)>),
+    pub window_focus: fn(&Cx, &mut Runtime, Option<(u32, Rc<Cx>)>) -> Res<()>,
+    pub may_navigate: fn(&Cx, &mut Runtime, &Cx, u32) -> Res<()>,
     pub window_open: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
     /// Pantalla completa: los metodos de `Element`, `HTMLVideoElement` y `Document`, lo que sale
     /// del documento, los eventos pendientes y `ShadowRoot.fullscreenElement`.
@@ -431,7 +432,6 @@ static SIN_AREAS: Areas = Areas {
     canvas_install: |_, _| Ok(()),
     crypto_register: |_, _, _| Ok(()),
     hide_unsupported: |_, _| Ok(()),
-    take_focus: |_, _| Ok(()),
     focus_moves: |_, _, _| Ok(false),
     plugins_register: |_, _, _| Ok(()),
     files_register: |_, _, _| Ok(()),
@@ -540,6 +540,8 @@ static SIN_AREAS: Areas = Areas {
     set_window_opener: |_, _, _| Ok(Value::UNDEFINED),
     window_closing: |_| false,
     window_close: |_, _| {},
+    window_focus: |_, _, _| Ok(()),
+    may_navigate: |_, _, _, _| Ok(()),
     window_open: |_, _, _| Ok(Value::NULL),
     fullscreen_element: |c| c,
     fullscreen_video: |c| c,

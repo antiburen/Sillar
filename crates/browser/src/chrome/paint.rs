@@ -860,12 +860,16 @@ impl BrowserWindow {
         if let Some(d) = &tab.dialog {
             self.paint_dialog(p, t, c, d);
         } else if tab.hung {
-            let r = Rect::new(x, c.y + 12.0, w, 128.0);
+            let also = !tab.hung_with.is_empty();
+            let r = Rect::new(x, c.y + 12.0, w, if also { 190.0 } else { 128.0 });
             p.shadow(r, 10.0, 18.0, t.shadow);
             p.rrect(r, 10.0, t.menu);
             p.hit(r, Hit::Overlay);
             p.text_in(s::HANG_TITLE, Rect::new(r.x + 24.0, r.y + 16.0, w - 48.0, 24.0), 15.0, t.text, true, Align::Left);
             p.paragraph(s::HANG_TEXT, r.x + 24.0, r.y + 48.0, w - 48.0, 13.0, t.text_dim, 19.0);
+            if also {
+                p.paragraph(&format!("{} {}", s::HANG_ALSO.get(), tab.hung_with), r.x + 24.0, r.y + 78.0, w - 48.0, 13.0, t.text, 19.0);
+            }
             self.button(p, t, Rect::new(r.right() - 24.0 - 150.0, r.bottom() - 50.0, 150.0, 34.0), s::HANG_KILL, Hit::HangKill, true);
             self.button(p, t, Rect::new(r.right() - 24.0 - 250.0, r.bottom() - 50.0, 92.0, 34.0), s::HANG_WAIT, Hit::HangWait, false);
         } else if let Some(pp) = &tab.permission {

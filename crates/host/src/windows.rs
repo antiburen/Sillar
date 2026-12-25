@@ -55,6 +55,9 @@ struct Win {
     origin: Option<Origin>,
     /// Aun no ha cargado ningun documento.
     blank: bool,
+    /// La abrio un marco con `sandbox`, o una asi: sus documentos no comparten agente con los de
+    /// otras ventanas.
+    apart: bool,
 }
 
 #[derive(Default)]
@@ -312,7 +315,7 @@ impl Processes {
     }
 
     /// Ventana de la pestana en la que esta `page`, si participa en alguna relacion.
-    fn window_of(&self, page: PageId) -> Option<u32> {
+    pub(crate) fn window_of(&self, page: PageId) -> Option<u32> {
         let tab = self.windows.pages.get(&self.top_of(page))?;
         self.windows.tabs.get(tab).copied()
     }
@@ -330,8 +333,9 @@ impl Processes {
         let id = self.windows.id();
         let coop = self.windows.coop.get(&top).copied().unwrap_or_default();
         let origin = self.page_origin(top);
+        let name = String::new();
         let w =
-            Win { tab: Some(tab), page: Some(top), group: id, opener: None, name: String::new(), script_opened: false, coop, sandbox: 0, origin, blank: false };
+            Win { tab: Some(tab), page: Some(top), group: id, opener: None, name, script_opened: false, coop, sandbox: 0, origin, blank: false, apart: false };
         self.windows.all.insert(id, w);
         self.windows.tabs.insert(tab, id);
         Some(id)
@@ -401,6 +405,54 @@ impl Processes {
         };
         let group = |w: u32| self.windows.all.get(&w).map(|w| w.group);
         (group(own?) == group(other)).then_some(target)
+    }
+
+    /// Las paginas superiores de las otras ventanas cuyos documentos pueden compartir agente con
+    /// los de la ventana de `page`.
+    pub(crate) fn agent_windows(&self, page: PageId) -> Vec<PageId> {
+        let own = self.window_of(page);
+        let Some(w) = own.and_then(|w| self.windows.all.get(&w)).filter(|w| !w.apart) else { return Vec::new() };
+        let others = self.windows.all.iter().filter(|(id, o)| Some(**id) != own && o.group == w.group && !o.apart);
+        let mut pages: Vec<PageId> = others.filter_map(|(_, o)| o.page).collect();
+        pages.sort_unstable();
+        pages
+    }
+
+    /// El `opener` del documento de `page` y las ventanas que abrio, con la pagina que muestran.
+    fn window_links(&self, page: PageId) -> Vec<(WindowRef, PageId)> {
+        let Some(doc) = self.page_doc(page) else { return Vec::new() };
+        let popups = self.windows.keys.keys().filter(|k| k.0 == page && k.1 == doc).map(|k| WindowRef::Popup { key: k.2 });
+        let refs = std::iter::once(WindowRef::Opener {}).chain(popups);
+        refs.filter_map(|r| self.window_ref_page(page, &r).map(|p| (r, p))).collect()
+    }
+
+    /// Dice que ventanas muestran paginas del agente: a `page` las suyas (`own`), o a los demas
+    /// documentos del agente las que muestran `page`.
+    pub(crate) fn tell_members(&mut self, page: PageId, own: bool) {
+        let Some(agent) = self.agent_of(page) else { return };
+        let others: Vec<PageId> = self.pages.keys().copied().filter(|&p| p != page && self.agent_of(p) == Some(agent)).collect();
+        for other in others {
+            let (to, about) = if own { (page, other) } else { (other, page) };
+            let Some(doc) = self.page_doc(to) else { continue };
+            for (window, member) in self.window_links(to) {
+                if member == about {
+                    self.send_window_state(to, doc, WindowState::Member { window, page: member });
+                }
+            }
+        }
+    }
+
+    /// El agente del documento de `page` tiene documentos de otra pestana: no se puede congelar.
+    pub fn agent_in_other_window(&self, page: PageId) -> bool {
+        let agent = self.agent_of(page);
+        let top = self.top_of(page);
+        agent.is_some() && self.pages.keys().any(|&p| self.agent_of(p) == agent && self.top_of(p) != top)
+    }
+
+    /// Los documentos de `a` y `b` van en el mismo proceso: si se cierra uno, tambien el otro.
+    pub fn same_renderer(&self, a: PageId, b: PageId) -> bool {
+        let host = |p: PageId| self.pages.get(&p).map(|x| x.host);
+        host(a).is_some() && host(a) == host(b)
     }
 
     /// Si `a` y `b` estan en ventanas del mismo grupo.
@@ -614,6 +666,7 @@ impl Processes {
             sandbox: sandbox::inherited_by_popup(self.frame_sandbox(page)),
             origin: self.page_origin(page),
             blank: true,
+            apart: parent.apart || self.frame_sandbox(page) & sandbox::ON != 0,
         };
         self.windows.all.insert(id, w);
         out.push(PageEvent::Window { page: top, window: id, nav: nav.map(Box::new), features });
@@ -629,6 +682,8 @@ impl Processes {
                 match target {
                     Some(t) if !noopener => {
                         self.remember((page, doc, key), t);
+                        // Una que ya esta en el agente (la que se pide por su nombre).
+                        self.tell_members(page, true);
                         if let Target::Window(w) = t {
                             self.watch(page, doc, r, w);
                             // Una que ya muestra algo (la que se pide por su nombre).

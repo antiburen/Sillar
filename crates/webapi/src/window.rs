@@ -79,6 +79,12 @@ impl Agent {
         self.registry.live().len()
     }
 
+    /// Documentos retirados que aun se conservan (diagnostico y pruebas).
+    #[doc(hidden)]
+    pub fn retired(&self) -> usize {
+        self.registry.retired().len()
+    }
+
     /// El limite de monton que toca: el del primer documento, mas un tanto por cada otro, menos
     /// lo que ocupan los arboles de los retirados que aun se conservan.
     fn heap_limit(&self) -> usize {
@@ -218,7 +224,7 @@ impl Window {
         let Some(mut rt) = agent.rt.take() else { return Ok(Err((host, parser))) };
         // El origen del documento, como se fija al instalarlo.
         let origin = rsm_url::Url::parse(o.origin.as_deref().unwrap_or(&o.url)).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin());
-        let Some(realm) = rsm_webapi_frames::identity::create_realm(&agent.registry, &mut rt, o.frame_link, &origin) else {
+        let Some(realm) = rsm_webapi_frames::identity::create_realm(&agent.registry, &mut rt, page, o.frame_link, &origin) else {
             agent.rt = Some(rt);
             return Ok(Err((host, parser)));
         };
@@ -1298,11 +1304,12 @@ impl Window {
             || rsm_webapi_audio::running(&self.cx)
             || rsm_webapi_credentials::busy(&self.cx)
             || rsm_webapi_devices::busy(&self.cx)
-            // Sin runtime esta en un agente, que ya bloquea.
+            // Se mira con el runtime puesto: el de un agente esta prestado al congelar.
             || self.rt.0.as_deref().is_some_and(|rt| rsm_webapi_codecs::busy(&self.cx, rt));
-        // Con el runtime compartido, el documento no se puede congelar aparte.
+        // Con otro documento vivo en su runtime, el documento no se puede congelar aparte.
+        let company = rsm_webapi_core::agent::of(&self.cx).is_some_and(|(r, _)| r.live().iter().filter(|m| !m.cx.dead.get()).count() > 1);
         let shared_worker = crate::worker::shared_connected(&self.cx);
-        unload || self.is_shared() || self.worker_threads() > 0 || self.cx.idb.busy.get() || shared_worker || areas
+        unload || company || self.worker_threads() > 0 || self.cx.idb.busy.get() || shared_worker || areas
     }
     /// Antes de descartar la pagina, como Chrome: `pagehide` (sin `persisted`), `visibilitychange`
     /// a `hidden` si se veia y `unload`, en una sola tarea con `budget` en total. Despues el
@@ -2346,8 +2353,9 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     set_window_opener: rsm_webapi_frames::windows::set_opener,
     window_closing: rsm_webapi_frames::windows::closing,
     window_close: rsm_webapi_frames::windows::close,
-    take_focus: rsm_webapi_frames::focus::take,
     focus_moves: rsm_webapi_frames::focus::moves,
+    window_focus: rsm_webapi_frames::windows::focus,
+    may_navigate: rsm_webapi_frames::windows::may_navigate,
     window_open: rsm_webapi_frames::windows::open,
     fullscreen_element: rsm_webapi_fullscreen::element_extras,
     fullscreen_video: rsm_webapi_fullscreen::video_extras,

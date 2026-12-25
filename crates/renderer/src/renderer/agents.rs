@@ -1,5 +1,6 @@
 //! Los agentes: las paginas de este proceso cuyos documentos comparten el runtime de
-//! JavaScript porque el navegador dice que son de la misma pestana, origen y aislamiento.
+//! JavaScript porque el navegador dice que son de la misma pestana (o de ventanas de un mismo
+//! grupo), origen y aislamiento.
 //!
 //! El numero de agente lo pone el navegador y aqui solo se le cree a medias: un documento cuyo
 //! origen o aislamiento no coincida con el del agente no entra, aunque lo traiga.
@@ -108,6 +109,11 @@ impl Process {
                 self.agents.swap_remove(at);
             }
         }
+    }
+
+    /// La pagina es la unica de su agente y el agente tiene su runtime.
+    pub(super) fn alone_in_agent(&self, page: PageId) -> bool {
+        self.group_of(page).is_some_and(|at| self.agents[at].members == [page])
     }
 
     fn group_of(&self, page: PageId) -> Option<usize> {

@@ -57,8 +57,8 @@ use rsm_headerpolicy::embed;
 use rsm_net::permissions_policy::Container;
 use rsm_net::{Canceller, Event, Fetch, Request};
 use rsm_protocol::{
-    Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, InputEvent, LoadState, NetErrorCode, PageId, Rect, ReferrerPolicy, ToRenderer,
-    WindowRef, limits, sandbox,
+    Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, InputEvent, LoadState, NetErrorCode, PageId, Rect, ReferrerPolicy, ToBrowser,
+    ToRenderer, WindowOp, WindowRef, limits, sandbox,
 };
 use rsm_url::{Origin, Site, Url};
 use std::collections::HashMap;
@@ -176,8 +176,10 @@ pub(crate) struct Node {
     pub(crate) joint: crate::joint_history::Joint,
     /// Marcos de su documento.
     pub children: Vec<FrameId>,
-    /// Agente de su documento (ver `Processes::agent_for`).
+    /// Agente de su documento (ver `Processes::agent_for`), y los que dejo teniendo en ellos
+    /// documentos de otras paginas. Solo los que aun tiene alguna: no pasan de las que hay.
     agent: u64,
+    left_agents: Vec<u64>,
     /// Arboles que se le han enviado.
     #[cfg(feature = "pruebas")]
     trees_sent: u32,
@@ -1215,6 +1217,7 @@ impl Processes {
         self.devices_update();
         let agent = self.agent_for(top, page);
         self.set_agent(page, agent);
+        self.tell_members(page, false);
         let decided = self.page_permissions(page);
         self.storage_cleared();
         // El `sessionStorage` es el de la pestana.
@@ -1285,6 +1288,7 @@ impl Processes {
         );
         self.window_frame_document(page, doc, flags);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
+        self.tell_members(page, true);
         self.sw_document(page, pdf);
         self.tell_keyboard(page, top);
         self.sync_frame_trees(top);
@@ -1294,29 +1298,74 @@ impl Processes {
     // ---- agentes ----
 
     /// Agente del documento que `page` acaba de estrenar en la pestana `top`: el de otro documento
-    /// vivo de ella con su mismo origen exacto, su mismo `crossOriginIsolated` y en su mismo
-    /// proceso, o uno nuevo (su numero de documento). Un origen opaco no comparte con nadie. Solo
+    /// vivo de ella, o de otra ventana de su grupo ([`Self::agent_windows`]), con su mismo origen
+    /// exacto, su mismo `crossOriginIsolated` y en su mismo proceso (y ambos de incognito o
+    /// ninguno), o uno nuevo (su numero de documento). Un origen opaco no comparte con nadie. Solo
     /// cuenta lo que el navegador sabe: el renderer no interviene.
-    fn agent_for(&self, top: PageId, page: PageId) -> u64 {
+    pub(crate) fn agent_for(&self, top: PageId, page: PageId) -> u64 {
         let Some(p) = self.pages.get(&page) else { return 0 };
-        let Some(ctx) = p.ctx.as_ref().filter(|c| !c.origin.is_opaque()) else { return p.doc };
+        // Al navegar la pestana, sus marcos son todavia los del documento que se va.
+        let own = (page != top).then_some(top);
+        let found = self.documents_of(own.into_iter().chain(self.agent_windows(page))).find(|&o| o != page && self.could_share(page, o));
+        found.and_then(|o| self.agent_of(o)).unwrap_or(p.doc)
+    }
+
+    /// Las paginas de arriba `tops` y las de sus marcos.
+    fn documents_of(&self, tops: impl Iterator<Item = PageId>) -> impl Iterator<Item = PageId> {
+        tops.flat_map(|t| std::iter::once(t).chain(self.frames.values().filter(move |f| f.top == t).filter_map(|f| f.page)))
+    }
+
+    /// Los documentos de `a` y `b` pueden compartir agente: mismo proceso, mismo origen exacto y no
+    /// opaco, mismo `crossOriginIsolated` y ambos de incognito o ninguno.
+    fn could_share(&self, a: PageId, b: PageId) -> bool {
+        let (Some(p), Some(q)) = (self.pages.get(&a), self.pages.get(&b)) else { return false };
+        let (Some(x), Some(y)) = (&p.ctx, &q.ctx) else { return false };
         let isolated = |c: &DocContext| c.isolation.capability(&c.policy);
-        std::iter::once(top)
-            .chain(self.frames.values().filter(|f| f.top == top).filter_map(|f| f.page))
-            .filter(|other| *other != page)
-            .find_map(|other| {
-                let q = self.pages.get(&other)?;
-                let c = q.ctx.as_ref()?;
-                let same = q.host == p.host && c.origin.same_origin(&ctx.origin) && isolated(c) == isolated(ctx);
-                same.then_some(q.tree.agent)
-            })
-            .unwrap_or(p.doc)
+        !x.origin.is_opaque() && p.host == q.host && p.net.incognito == q.net.incognito && x.origin.same_origin(&y.origin) && isolated(x) == isolated(y)
+    }
+
+    /// Otra ventana del grupo de la de `shown` tiene un documento que compartiria agente con el de
+    /// `parked` y no lo comparte, porque llego despues de guardarlo: si volviera de la cache, no se
+    /// verian.
+    pub fn agent_elsewhere(&self, shown: PageId, parked: PageId) -> bool {
+        let agent = self.agent_of(parked);
+        let mut others = self.documents_of(self.agent_windows(shown).into_iter());
+        others.any(|o| self.could_share(parked, o) && self.agent_of(o) != agent)
     }
 
     pub(crate) fn set_agent(&mut self, page: PageId, agent: u64) {
-        if let Some(p) = self.pages.get_mut(&page) {
-            p.tree.agent = agent;
+        let Some(node) = self.pages.get(&page).map(|p| &p.tree) else { return };
+        let (old, mut left) = (node.agent, node.left_agents.clone());
+        if old != agent && !left.contains(&old) {
+            left.push(old);
         }
+        // En un agente sin documentos no vuelve a entrar nadie (su numero es de un documento).
+        left.retain(|&a| self.pages.iter().any(|(&other, p)| other != page && p.tree.agent == a));
+        if let Some(p) = self.pages.get_mut(&page) {
+            (p.tree.agent, p.tree.left_agents) = (agent, left);
+        }
+    }
+
+    /// Cuantos agentes que dejo `page` se recuerdan.
+    #[cfg(feature = "pruebas")]
+    pub fn agents_left(&self, page: PageId) -> usize {
+        self.pages.get(&page).map_or(0, |p| p.tree.left_agents.len())
+    }
+
+    /// Un documento nombra como de su agente una pagina de otra pestana y de otro grupo de
+    /// ventanas que nunca estuvo en el: solo un renderer hostil. Una que estuvo y se fue es una
+    /// carrera con sus navegaciones, las que sean: el mensaje no llega a nadie y nada mas.
+    pub(crate) fn names_stranger(&self, page: PageId, m: &ToBrowser) -> bool {
+        let target = match m {
+            ToBrowser::PostMessage { target, .. } | ToBrowser::Window { op: WindowOp::Focus { target }, .. } => Some(target),
+            ToBrowser::NavigateFrame { window, .. } => window.as_ref(),
+            ToBrowser::Window { op: WindowOp::Close { target }, .. } => target.as_ref(),
+            _ => None,
+        };
+        let Some(&WindowRef::Member { page: other }) = target else { return false };
+        let (Some(mine), Some(theirs)) = (self.pages.get(&page), self.pages.get(&other)) else { return false };
+        let was_there = theirs.tree.agent == mine.tree.agent || theirs.tree.left_agents.contains(&mine.tree.agent);
+        self.top_of(page) != self.top_of(other) && !self.same_group(page, other) && !was_there
     }
 
     /// Los dos documentos comparten agente.
@@ -1578,8 +1627,8 @@ impl Processes {
     pub(crate) fn resolve(&self, page: PageId, w: &WindowRef) -> Option<PageId> {
         let own = self.frame_of(page);
         match w {
-            // Solo un documento de la misma pestana que comparte agente con quien lo nombra.
-            WindowRef::Member { page: other } => (self.same_agent(page, *other) && self.top_of(*other) == self.top_of(page)).then_some(*other),
+            // Solo un documento que comparte agente con quien lo nombra.
+            WindowRef::Member { page: other } => self.same_agent(page, *other).then_some(*other),
             WindowRef::Top {} => Some(own.map_or(page, |f| f.1.top)),
             WindowRef::Parent {} => Some(own.map_or(page, |f| f.1.parent)),
             WindowRef::Child { frame } => self.frames.get(&self.child_frame(page, *frame)?)?.page,
@@ -1922,8 +1971,15 @@ impl Processes {
             Some(w) => match self.resolve_frame(page, w) {
                 Some(f) => To::Frame(f),
                 None if matches!(w, WindowRef::Parent {}) => To::Tab,
-                // La pestana, nombrada por el documento de arriba del agente.
-                None if matches!(w, WindowRef::Member { .. }) && self.resolve(page, w) == Some(top) => To::Tab,
+                // La pestana u otra ventana, nombrada por su documento de arriba.
+                None if matches!(w, WindowRef::Member { .. }) => match self.resolve(page, w) {
+                    Some(t) if t == top => To::Tab,
+                    Some(t) if self.top_of(t) == t => match self.window_of(t) {
+                        Some(w) => To::Window(w),
+                        None => return,
+                    },
+                    _ => return,
+                },
                 None => return,
             },
             None if name.eq_ignore_ascii_case("_top") => To::Tab,

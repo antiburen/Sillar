@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{FetchRequest, RequestId, ResponseHead, WindowOptions};
+use rsm_webapi::{Agent, FetchRequest, RequestId, ResponseHead, Window, WindowOptions, WindowRef, WindowState};
 
 #[test]
 fn blank_frames_are_reachable_synchronously() {
@@ -1854,6 +1854,79 @@ fn past_the_blank_window_cap_a_frame_has_no_window() {
         eq(add().contentWindow, null);
         "#,
     );
+}
+
+/// Una ventana emergente del agente: `window.open` da desde el principio el objeto que sera su
+/// ventana, se ven entre si mientras muestre un documento del agente y, cerrada, se suelta aunque
+/// quien la abrio siga.
+#[test]
+fn a_popup_of_the_agent_is_one_window_and_is_released_when_closed() {
+    fn popup(agent: &mut Agent, page: u32, k: u32) -> Window {
+        let o = WindowOptions { url: "https://example.test/h".into(), ..Default::default() };
+        let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+        parser.feed_str("<!DOCTYPE html><title>hija</title><body>");
+        parser.finish();
+        let host = Box::new(TestHost(std::rc::Rc::new(Shared::default())));
+        let mut w = Window::new_in(agent, page, host, o, parser).expect("ventana").ok().expect("en el agente");
+        while !matches!(w.parser().expect("parser").run(), rsm_html::ParseEvent::Done) {}
+        w.finish_parsing();
+        let state = WindowState::Context { opener: true, script_opened: true, name: k.to_string(), popups_blocked: false, unblocked: false };
+        w.window_state(state);
+        w.window_state(WindowState::Member(WindowRef::Opener, 1));
+        w
+    }
+    let (mut opener, sh) = window();
+    let state = WindowState::Context { opener: false, script_opened: false, name: String::new(), popups_blocked: false, unblocked: true };
+    opener.window_state(state);
+    let mut agent = opener.share(1).expect("sin compartir");
+    opener.lend(&mut agent);
+    // Abre la ventana `k`, con lo que el navegador dice antes de que cargue su documento.
+    let open = |opener: &mut Window, agent: &mut Agent, k: u32| {
+        assert_eq!(js(opener, &format!("window.w = window.open('/h', 'n{k}'); typeof w")), "object");
+        opener.window_state(WindowState::Member(WindowRef::Popup(k), k + 1));
+        opener.unlend(agent);
+        popup(agent, k + 1, k)
+    };
+    // Cierra `p` y devuelve el runtime a quien la abrio.
+    let leave = |opener: &mut Window, agent: &mut Agent, mut p: Window| {
+        p.retire();
+        p.unlend(agent);
+        drop(p);
+        opener.lend(agent);
+    };
+    let mut p = open(&mut opener, &mut agent, 1);
+    assert_eq!(js(&mut p, "[opener.document.title, opener.w === window, window.w].join()"), "prueba,true,");
+    p.unlend(&mut agent);
+    opener.lend(&mut agent);
+    assert_eq!(js(&mut opener, "window.first = w; [w.document.title, w.window === w, w.opener === window].join()"), "hija,true,true");
+    // Deja de mostrar un documento del agente: la misma ventana, vista desde fuera.
+    opener.unlend(&mut agent);
+    p.lend(&mut agent);
+    leave(&mut opener, &mut agent, p);
+    assert_eq!(js(&mut opener, "let seen; try { w.document; seen = 'abierta'; } catch (e) { seen = e.name; } [seen, w.closed].join()"), "SecurityError,false");
+    // Y vuelve a el: sigue siendo la misma.
+    opener.unlend(&mut agent);
+    let mut p = popup(&mut agent, 2, 1);
+    p.unlend(&mut agent);
+    opener.lend(&mut agent);
+    assert_eq!(js(&mut opener, "[first === w, w.document.title].join()"), "true,hija");
+    opener.unlend(&mut agent);
+    p.lend(&mut agent);
+    leave(&mut opener, &mut agent, p);
+    // 50 aperturas y cierres: no queda ningun documento.
+    for k in 2..=51 {
+        let mut p = open(&mut opener, &mut agent, k);
+        assert_eq!(js(&mut p, "opener.document.title"), "prueba");
+        leave(&mut opener, &mut agent, p);
+        opener.window_state(WindowState::Closed(WindowRef::Popup(k)));
+    }
+    assert_eq!(js(&mut opener, "w.closed"), "true");
+    for _ in 0..2 {
+        opener.run_tasks(100);
+        opener.collect_garbage();
+        js(&mut opener, "0");
+    }
+    assert_eq!((agent.documents(), agent.retired()), (1, 0), "{:?}", errors(&sh));
 }
 
 #[test]

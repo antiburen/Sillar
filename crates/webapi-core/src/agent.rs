@@ -1,5 +1,5 @@
-//! El agente: los documentos de paginas distintas de una pestana que comparten runtime porque
-//! el navegador dice que son del mismo origen y aislamiento. Cada uno sigue siendo una ventana
+//! El agente: los documentos de paginas distintas (de una pestana, o de las ventanas de un
+//! grupo) que comparten runtime porque el navegador dice que son del mismo origen y aislamiento. Cada uno sigue siendo una ventana
 //! con su realm, su `Cx` y su arbol; aqui se sabe cuales hay, para que un objeto de una alcance
 //! a las demas, y que queda de las que se retiran.
 //!

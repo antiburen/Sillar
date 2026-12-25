@@ -43,8 +43,9 @@ impl App {
         let (Some(page), Some(i)) = (tab.page, tab.index) else { return false };
         let Some(doc) = self.s.procs.page_doc(page) else { return false };
         // Con un permiso sin contestar no se congela: el documento se va y nada se queda esperando.
-        // Ni mientras capta: en la cache no tendria indicador.
-        if tab.awaits_permission() || self.s.procs.capturing(page) {
+        // Ni mientras capta: en la cache no tendria indicador. Ni si otra ventana comparte su
+        // agente y puede llamar a sus funciones.
+        if tab.awaits_permission() || self.s.procs.capturing(page) || self.s.procs.agent_in_other_window(page) {
             return false;
         }
         if !matches!(tab.view, View::Web) || !tab.cacheable || tab.entries.get(i).and_then(|e| e.doc) != Some((page, doc)) || self.s.procs.has_frames(page) {
@@ -75,7 +76,10 @@ impl App {
         if !tab.bfcache.iter().any(|c| c.page == page && c.doc == doc && c.confirmed) {
             return false;
         }
-        if !self.s.procs.has_page(page) || self.s.procs.page_doc(page) != Some(doc) {
+        // Tampoco vuelve si despues de guardarla se abrio una ventana que compartiria su agente:
+        // cargada de nuevo lo comparte, y las dos se ven.
+        let apart = tab.page.is_some_and(|shown| self.s.procs.agent_elsewhere(shown, page));
+        if apart || !self.s.procs.has_page(page) || self.s.procs.page_doc(page) != Some(doc) {
             self.windows[w].tabs[t].bfcache.retain(|c| c.page != page);
             self.s.procs.close_page(page);
             return false;

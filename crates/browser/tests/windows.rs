@@ -322,6 +322,49 @@ const free = async () => {{
 navigator.geolocation.getCurrentPosition(free, free);
 </script>"#
         ),
+        // Quien abre mueve la emergente de su agente.
+        "/mueve" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+let w;
+const near = (a, b) => Math.abs(a - b) <= 2;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const settle = async done => {{ for (let i = 0; i < 400 && !done(); i++) await wait(30); }};
+const box = () => [w.screenX, w.screenY, w.outerWidth, w.outerHeight].join();
+go.onclick = () => w = window.open('/movida_por_otra', 'm', 'popup,width=600,height=500,left=40,top=30');
+var lista = async () => {{
+  w.resizeTo(700, 560);
+  await settle(() => near(w.outerWidth, 700));
+  await dio('grande', near(w.outerWidth, 700), near(w.outerHeight, 560));
+  w.moveTo(60, 50);
+  await settle(() => near(w.screenX, 60));
+  await dio('movida', near(w.screenX, 60), near(w.screenY, 50));
+  w.resizeBy(-5000, -5000);
+  await settle(() => w.outerWidth < 600);
+  await dio('chica', near(w.outerWidth, 480), near(w.outerHeight, 320));
+  document.title = 'movidas';
+  w.pregunta();
+}};
+var intenta = async () => {{
+  const before = box();
+  w.moveTo(200, 150);
+  w.resizeTo(900, 700);
+  await wait(700);
+  await dio('quieta', box() === before);
+  document.title = 'intentada';
+}};
+var libre = async () => {{
+  w.moveTo(200, 150);
+  await settle(() => near(w.screenX, 200));
+  await dio('libre', near(w.screenX, 200), near(w.screenY, 150));
+  document.title = 'fin';
+}};
+</script>"#
+        ),
+        "/movida_por_otra" => r#"<!doctype html><title>movida</title><script>
+var pregunta = () => navigator.geolocation.getCurrentPosition(() => {}, () => {});
+opener.lista();
+</script>"#
+            .into(),
         "/pendiente" => format!(
             r#"<!doctype html><title>listo</title><script>{DIO}
 const s = navigator.scheduling;
@@ -370,20 +413,22 @@ onmessage = () => setTimeout(() => {
 }, 300);
 </script>"#
             .into(),
+        // Con `?agente` la otra conserva la relacion y comparte agente con esta; sin el, no.
         "/pend_pestana" => format!(
             r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
-let w;
-go.onclick = () => w = window.open('/pend_otra');
-onmessage = () => setTimeout(() => {{
-  const t = performance.now();
+const c = new BroadcastChannel('pendiente'), shared = location.search !== '';
+go.onclick = () => window.open('/pend_otra', '_blank', shared ? '' : 'noopener');
+c.onmessage = () => setTimeout(() => {{
+  const t = performance.now(), limit = shared ? 60000 : 6000;
   let seen = false;
-  while (!seen && performance.now() - t < 6000) seen = navigator.scheduling.isInputPending();
-  dio('otra', seen).then(() => w.postMessage('fin', '*'));
+  while (!seen && performance.now() - t < limit) seen = navigator.scheduling.isInputPending();
+  dio('otra', seen).then(() => c.postMessage('fin'));
 }}, 300);
 </script>"#
         ),
-        "/pend_otra" => r#"<!doctype html><title>cargando</title><body onload="opener.postMessage('abierta', '*'); document.title = 'abierta'"><script>
-onmessage = () => document.title = 'fin';
+        "/pend_otra" => r#"<!doctype html><title>cargando</title><body onload="c.postMessage('abierta'); document.title = 'abierta'"><script>
+const c = new BroadcastChannel('pendiente');
+c.onmessage = () => document.title = 'fin';
 </script>"#
             .into(),
         "/cierra_libre" => "<!doctype html><script>top.close();</script>".into(),
@@ -459,6 +504,76 @@ for (const i of [a, b]) {
 }
 </script>"#
             .into(),
+        // Dos ventanas del mismo origen se alcanzan de forma sincrona, por las dos puntas, tambien
+        // despues de irse la abierta a otro origen y volver.
+        "/familia" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+window.madre = 'de_la_madre';
+var w;
+window.mira = () => {{
+  const otro = w.Array.prototype !== Array.prototype && new w.Array() instanceof w.Array;
+  dio('madre_ve', w.document.title, w.hija, w.window === w, w.opener === window, otro);
+}};
+onmessage = e => {{
+  if (e.data === 'fuera') {{
+    let leido;
+    try {{ leido = w.document.title; }} catch (x) {{ leido = x.name; }}
+    dio('fuera', leido, e.source === w, w.closed);
+    w.postMessage('vuelve', '*');
+  }} else if (e.data === 'dentro') {{
+    dio('dentro', e.source === w, w.document.title, w.hija);
+    w.close();
+    dio('cerrada', w.closed).then(() => document.title = 'fin');
+  }}
+}};
+go.onclick = () => {{
+  w = window.open('/familia_hija', 'hija');
+}};
+</script>"#
+        ),
+        "/familia_hija" => format!(
+            r#"<!doctype html><title>hija</title><script>{DIO}
+window.hija = 'de_la_hija';
+dio('hija_ve', opener.madre, opener.document.title, opener.w === window, window.opener === opener);
+opener.mira();
+location = '{b}/familia_paso';
+</script>"#
+        ),
+        "/familia_paso" => format!(
+            r#"<!doctype html><title>paso</title><script>
+onmessage = () => location = '{a}/familia_vuelta';
+opener.postMessage('fuera', '*');
+</script>"#
+        ),
+        "/familia_vuelta" => format!(
+            r#"<!doctype html><title>vuelta</title><script>{DIO}
+window.hija = 'de_vuelta';
+dio('vuelta_ve', opener.madre, opener.w === window).then(() => opener.postMessage('dentro', '*'));
+</script>"#
+        ),
+        // Una pagina que sabe si vuelve viva de la cache (`dato` es el de antes de irse).
+        "/vive" => format!(
+            r#"<!doctype html><title>vive</title>{BIG}<button id=go>abrir</button><script>
+let w, dato = 1;
+onpageshow = e => {{ if (e.persisted) document.title = 'viva_' + dato; }};
+onmessage = () => {{
+  w.close();
+  const t = setInterval(() => {{ if (w.closed) {{ clearInterval(t); document.title = 'cerrada'; }} }}, 50);
+}};
+go.onclick = () => {{ dato = 2; w = window.open('/avisa'); }};
+</script>"#
+        ),
+        // Abre, ya guardada `/vive`, una ventana que espera a verla otra vez.
+        "/abre_despues" => format!(r#"<!doctype html><title>abre_despues</title>{BIG}<button id=go>abrir</button><script>go.onclick = () => window.open('/mira');</script>"#),
+        "/mira" => "<!doctype html><title>mira</title><script>
+const t = setInterval(() => {
+  try { if (opener.document.title === 'vive') { clearInterval(t); document.title = 'la_ve'; } } catch (e) {}
+}, 50);
+</script>"
+            .into(),
+        // La emergente se cuelga al pulsarla: el aviso dice que con ella se cierra quien la abrio.
+        "/traba" => format!(r#"<!doctype html><title>traba</title>{BIG}<button id=go>abrir</button><script>go.onclick = () => window.open('/trabada');</script>"#),
+        "/trabada" => "<!doctype html><title>trabada</title><body style='margin:0;height:100vh' onmousedown='for(;;){}'>pulsa".into(),
         "/llego" => "<!doctype html><title>llego</title>".into(),
         "/otra" => "<!doctype html><title>otra</title>".into(),
         _ => "<!doctype html><title>nada</title>".into(),
@@ -487,8 +602,9 @@ fn sites() -> Sites {
                         let entry = if path.starts_with("/ref") { format!("{path} {}", referrer.map_or("-", |h| h.1.trim())) } else { path.clone() };
                         log.lock().unwrap().push(entry);
                         let (page, more) = page(&path, &a, &b);
-                        // Las de `/direccion` pueden ir a la cache de ida y vuelta.
-                        let store = if path.starts_with("/direccion") { "" } else { "Cache-Control: no-store\r\n" };
+                        // Las de `/direccion` y `/vive` pueden ir a la cache de ida y vuelta.
+                        let kept = path.starts_with("/direccion") || path.starts_with("/vive");
+                        let store = if kept { "" } else { "Cache-Control: no-store\r\n" };
                         let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n{store}{more}Content-Length: {}\r\n\r\n", page.len());
                         if s.write_all(out.as_bytes()).and_then(|_| s.write_all(page.as_bytes())).is_err() {
                             return;
@@ -595,7 +711,8 @@ fn the_page_learns_when_the_keyboard_leaves_it() {
 }
 
 /// Quien abrio una ventana deja de leer su direccion cuando ella ensena una pagina de error o va
-/// a otro sitio, y vuelve a leerla al volver atras, se cargue de nuevo o salga de la cache.
+/// a otro sitio, y vuelve a leerla al volver atras, donde se carga de nuevo: con quien la abrio
+/// vivo, como en Chrome, no sale de la cache.
 #[test]
 fn an_error_page_hides_the_popup_location_and_going_back_shows_it_again() {
     if sandbox::is_sandboxed_child() {
@@ -618,8 +735,8 @@ fn an_error_page_hides_the_popup_location_and_going_back_shows_it_again() {
         // Una pulsacion en la ventana: sin ella la interfaz se salta, al volver, la entrada que
         // deja sin que la pagina haya tenido gesto.
         format!("tecla ctrl+2\n{click}tecla ctrl+1\n{click}esperar_titulo ver_2_SecurityError 120\n"),
-        // Tras otra pagina, el documento sale de la cache de ida y vuelta.
-        back("esperar_titulo otra 120", "guardada"),
+        // Tras otra pagina: tampoco se guardo (si saliera de la cache, se titularia `guardada`).
+        back("esperar_titulo otra 120", "hija"),
         see("ver_2_/direccion_hija"),
         "salir\n".into(),
     ]
@@ -652,6 +769,97 @@ fn a_sign_in_popup_talks_to_its_opener_across_origins() {
     assert_eq!(answers, expected, "{log}");
     // La emergente fue a otra ventana y ya no esta.
     assert_eq!(log.lines().filter(|l| l.starts_with("pestana ")).count(), 1, "{log}");
+}
+
+/// La emergente del mismo origen y quien la abrio se ven los documentos y las variables en el
+/// acto, con `source` igual a lo que devolvio `open`; fuera de su origen no, y al volver otra vez.
+#[test]
+fn a_popup_and_its_opener_reach_each_other_synchronously() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/familia", "listo"), "clic 200 300\nesperar_titulo fin 120\ninforme informe.txt\nsalir\n".into()].concat();
+    let log = run("familia", &script);
+    let mut answers = s.answers();
+    answers.sort();
+    let mut expected: Vec<String> = [
+        "hija_ve/de_la_madre/listo/true/true",
+        "madre_ve/hija/de_la_hija/true/true/true",
+        "fuera/SecurityError/true/false",
+        "vuelta_ve/de_la_madre/true",
+        "dentro/true/vuelta/de_vuelta",
+        "cerrada/true",
+    ]
+    .map(String::from)
+    .to_vec();
+    expected.sort();
+    assert_eq!(answers, expected, "{log}");
+    assert_eq!(log.lines().filter(|l| l.starts_with("pestana ")).count(), 1, "{log}");
+}
+
+/// Una pagina se guarda para volver atras si la ventana que abrio ya se cerro, y las pestanas del
+/// mismo sitio abiertas por separado se guardan como siempre: no comparten agente.
+#[test]
+fn a_page_without_a_live_peer_still_comes_back_from_the_cache() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let away = format!("navegar http://127.0.0.1:{}/otra\nesperar_titulo otra 120\norden volver\n", s.port);
+    let script = [
+        open(s.port, "/vive", "vive"),
+        "clic 200 300\nesperar_titulo cerrada 120\n".into(),
+        format!("{away}esperar_titulo viva_2 120\n"),
+        // Otra pestana, con otra pagina del mismo sitio viva a la vez.
+        "tecla ctrl+t\n".into(),
+        open(s.port, "/vive?otra", "vive"),
+        format!("{away}esperar_titulo viva_1 120\n"),
+        "tecla ctrl+1\nesperar_titulo viva_2 120\n".into(),
+        format!("{away}esperar_titulo viva_2 120\n"),
+        "salir\n".into(),
+    ]
+    .concat();
+    run("vive", &script);
+    assert_eq!((s.requests("/vive").len(), s.requests("/vive?otra").len()), (1, 1));
+}
+
+/// Una ventana abierta despues de guardar una pagina no se queda sin verla: al volver, se carga de
+/// nuevo y las dos se alcanzan.
+#[test]
+fn a_popup_opened_after_a_page_was_cached_still_reaches_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        open(s.port, "/vive", "vive"),
+        open(s.port, "/abre_despues", "abre_despues"),
+        "clic 200 300\nesperar_titulo mira 120\ntecla ctrl+1\nesperar_titulo abre_despues 120\n".into(),
+        "orden volver\nesperar_titulo vive 120\ntecla ctrl+2\nesperar_titulo la_ve 120\nsalir\n".into(),
+    ]
+    .concat();
+    run("despues", &script);
+    assert_eq!(s.requests("/vive").len(), 2);
+}
+
+/// El aviso de una pagina que no responde nombra las otras pestanas que se cerraran con ella.
+#[test]
+fn a_hung_popup_says_its_opener_closes_with_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        open(s.port, "/traba", "traba"),
+        "clic 200 300\nesperar_titulo trabada 120\nclic 400 300\nesperar_colgada\ninforme informe.txt\nclic_pregunta bloquear\nesperar_respuesta\n".into(),
+        "informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let log = run_with("traba", &script, |o| o.input_hang_timeout = Some(std::time::Duration::from_secs(1)));
+    assert!(log.contains("tambien_se_cierran 1: \"traba\""), "{log}");
+    let dead = log.lines().filter(|l| l.starts_with("pestana ") && l.contains("vista=Error(")).count();
+    assert_eq!(dead, 2, "{log}");
 }
 
 /// Sin pulsacion no se abre nada, una pulsacion abre una ventana, `noopener` y `target=_blank` no
@@ -799,6 +1007,24 @@ fn a_popup_does_not_move_while_it_asks() {
     assert_eq!(s.answers(), ["quieta/true", "libre/true/true"], "{log}");
 }
 
+/// Quien abre mueve y cambia de tamano su emergente en el acto, con las reglas de siempre: los
+/// minimos, y nada mientras ella pregunta algo.
+#[test]
+fn an_opener_moves_its_popup_except_while_it_asks() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        open(s.port, "/mueve", "listo"),
+        "clic 200 300\nesperar_titulo movidas 120\nventana 1\nesperar_permiso 120\nventana 0\njs intenta()\nesperar_titulo intentada 120\n".into(),
+        "ventana 1\norden bloquear\nventana 0\njs libre()\nesperar_titulo fin 120\nsalir\n".into(),
+    ]
+    .concat();
+    let log = run("movida-por-otra", &script);
+    assert_eq!(s.answers(), ["grande/true/true", "movida/true/true", "chica/true/true", "quieta/true", "libre/true/true"], "{log}");
+}
+
 /// Una tecla que llega mientras un guion largo ocupa el hilo se ve antes de atenderla.
 #[test]
 fn input_typed_during_a_long_task_is_seen_as_pending() {
@@ -830,18 +1056,32 @@ fn pending_input_of_a_frame_of_another_origin_is_not_told() {
     assert_eq!(s.answers(), ["ajeno/false", "propio/true", "marco/true"], "{log}");
 }
 
+/// Lo que ve del `isInputPending` de la pestana que abre quien la abrio, segun la direccion.
+fn pending_input_of_the_opened_tab(tag: &str, path: &str) -> (Vec<String>, String) {
+    let s = sites();
+    let script = [open(s.port, path, "listo"), "clic 200 300\nesperar_titulo abierta 120\nesperar 1500\ntecla c\nesperar_titulo fin 120\nsalir\n".into()];
+    let log = run(tag, &script.concat());
+    (s.answers(), log)
+}
+
 /// Ni la de otra pestana del mismo sitio que comparta proceso.
 #[test]
 fn pending_input_of_another_tab_is_not_told() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    let s = sites();
-    let script =
-        [open(s.port, "/pend_pestana", "listo"), "clic 200 300\nesperar_titulo abierta 120\nesperar 1500\ntecla c\nesperar_titulo fin 120\nsalir\n".into()]
-            .concat();
-    let log = run("pendiente-pestanas", &script);
-    assert_eq!(s.answers(), ["otra/false"], "{log}");
+    let (answers, log) = pending_input_of_the_opened_tab("pendiente-pestanas", "/pend_pestana");
+    assert_eq!(answers, ["otra/false"], "{log}");
+}
+
+/// La de una ventana que abrio y comparte su agente si: llega a su documento en el acto.
+#[test]
+fn pending_input_of_a_popup_of_the_agent_is_told() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (answers, log) = pending_input_of_the_opened_tab("pendiente-agente", "/pend_pestana?agente");
+    assert_eq!(answers, ["otra/true"], "{log}");
 }
 
 /// Como Chrome: la ventana que conoce a quien la abrio (`window.open`, `rel=opener`) estrena una

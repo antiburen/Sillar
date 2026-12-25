@@ -111,6 +111,16 @@ impl State {
 pub struct AgentOrder(Rc<RefCell<State>>);
 
 impl AgentOrder {
+    /// `window.stop()` del documento de la cola `q`: tampoco sale lo que ya estaba apartado.
+    pub(crate) fn stop(&self, q: &Rc<RefCell<Queue>>) {
+        let held = &mut self.0.borrow_mut().held;
+        held.iter_mut().filter(|h| Rc::ptr_eq(&h.from, q)).for_each(|h| {
+            if let Held::Other(out) = &mut h.what {
+                out.drop_navigations()
+            }
+        });
+    }
+
     /// El documento de `page`, con la cola `q`, va a pedir algo. Devuelve lo que ya cuenta para los
     /// topes de este turno.
     pub(crate) fn turn(&self, page: u32, q: &Rc<RefCell<Queue>>) -> Used {
@@ -146,6 +156,14 @@ impl AgentOrder {
 pub(crate) type Seat = Rc<RefCell<Option<(AgentOrder, u32)>>>;
 
 impl Queue {
+    pub(crate) fn drop_navigations(&mut self) {
+        self.navigations.clear();
+        self.blank_navigations.clear();
+        self.navigations_first = None;
+        self.submitted.clear();
+        self.reload = false;
+    }
+
     /// Saca lo que va al navegador (o a otro) y deja lo que es del propio motor. `None` si no hay.
     pub(crate) fn take_emitted(&mut self) -> Option<Queue> {
         use std::mem::take;

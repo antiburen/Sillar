@@ -314,6 +314,8 @@ fn location_navigate(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool) -> Res<
     let pressed = crate::page::transient_activation(other.as_ref().map_or(cx, |o| &*o.1));
     let replace = replace || !pressed && !cx.page.borrow().completely_loaded;
     if let Some((mine, sender)) = other {
+        // Lo que el `sandbox` de quien lo pide le niega se sabe en el acto.
+        (crate::areas::areas().may_navigate)(cx, rt, &sender, mine)?;
         let fragment = url.fragment().is_some() && url.without_fragment().as_str() == crate::page::doc_url(cx).without_fragment().as_str();
         if !fragment && matches!(url.scheme(), "http" | "https" | "about" | "data") {
             let gesture = crate::page::transient_activation(&sender);
@@ -1134,8 +1136,8 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("getSelection", 0, crate::range::get_selection)
         .method("getComputedStyle", 1, |cx, rt, c| (crate::areas::areas().computed_style)(cx, rt, c))
         .method("focus", 0, |cx, rt, _| {
-            (crate::areas::areas().take_focus)(cx, rt)?;
-            cx.host().focus_wanted(None);
+            let from = foreign_caller(cx, rt);
+            (crate::areas::areas().window_focus)(cx, rt, from)?;
             UNDEF
         })
         .method("blur", 0, |_, _, _| UNDEF)

@@ -191,7 +191,7 @@ fn processes(entry: &str, env: Vec<(OsString, OsString)>) -> Processes {
         },
         // El renderer que miente no pinta, y sus muchos ataques no necesitan proceso de GPU.
         gpu: if env_is(&cfg_env, "aislado") { Default::default() } else { gpu_on() },
-        popups_without_gesture: env_is(&cfg_env, "direccion"),
+        popups_without_gesture: env_is(&cfg_env, "direccion") || env_is(&cfg_env, "extrano"),
         service_workers: env_is(&cfg_env, "aislado").then(rsmium::host::ServiceWorkerTimeouts::default),
         devices: if env_is(&cfg_env, "aparatos") {
             fake_devices()
@@ -1420,7 +1420,8 @@ fn a_frame_reaches_the_other_windows_its_parent_keeps() {
     a.page(
         "/",
         "<!DOCTYPE html><title>:</title><body><script>
-        onmessage = e => document.title += e.data + ' ' + (e.source === w) + ';';
+        const quien = s => s === w ? 'ventana' : s === w.frames[0] ? 'libre' : s === w.frames[1] ? 'preso' : 'otro';
+        onmessage = e => document.title += e.data + ' ' + quien(e.source) + ';';
         const w = window.open('/hija', 'hija');</script>",
     );
     a.page("/otra", "<!DOCTYPE html>otra");
@@ -1434,12 +1435,13 @@ fn a_frame_reaches_the_other_windows_its_parent_keeps() {
     let child = tab.page.as_ref().unwrap().0;
     assert!(pump_progress(&mut p, &mut seen, child, Duration::from_secs(40), |_, s| s.titles.iter().any(|t| t == "hija lista")), "{:#?}", p.console(child));
     p.test_eval(child, "frames[0].eval(\"parent.opener.postMessage('uno', '*')\")");
-    wait_title(&mut p, &mut seen, "uno true;");
+    // Como en Chrome, el mensaje es de quien llama, el marco, y no de la ventana que lo abrio.
+    wait_title(&mut p, &mut seen, "uno libre;");
     p.test_eval(
         child,
         "frames[1].eval(\"parent.opener.postMessage('dos', '*'); try { parent.opener.location = '/otra' } catch (e) { parent.opener.postMessage(e.name, '*') }\")",
     );
-    wait_title(&mut p, &mut seen, "dos true;SecurityError true;");
+    wait_title(&mut p, &mut seen, "dos preso;SecurityError preso;");
     // La pestana del abridor la navega el navegador como ventana; un marco que solo alcanzara la
     // suya pediria `Navigate`.
     let goes = |p: &Processes, s: &Seen| {
@@ -1603,7 +1605,9 @@ fn a_popup_shows_its_location_to_its_opener_only_on_the_same_origin() {
     tab.go(&mut p, &net, &next);
     let origin = &a.base;
     let host = origin.strip_prefix("http://").unwrap();
-    let parts = format!("{origin}|http:|{host}|127.0.0.1|{}|/vuelta|?code=uno||true|true|true|true|true|12|SecurityError", host.split_once(':').unwrap().1);
+    // La del mismo origen es la ventana de verdad: su `document` se lee y su `location` es la suya,
+    // con las 14 claves propias que tiene en Chrome.
+    let parts = format!("{origin}|http:|{host}|127.0.0.1|{}|/vuelta|?code=uno||true|true|true|true|true|14|document", host.split_once(':').unwrap().1);
     expect(&mut p, &mut seen, "vuelta", format!("{origin}/vuelta?code=uno {parts}"));
     expect(&mut p, &mut seen, "empujado", format!("{origin}/vuelta?code=dos"));
     expect(&mut p, &mut seen, "fragmento", format!("{origin}/vuelta?code=dos#tres"));
@@ -2547,6 +2551,14 @@ fn hostile_main() -> ! {
         }
         std::process::exit(7);
     }
+    // "extrano": abre una ventana de su origen y se queda con la pagina que le digan de ella.
+    let mut member = 0;
+    if !framed && scenario == "extrano" {
+        let url = format!("{}/ventana", std::env::var("RSM_ARRIBA").unwrap_or_default());
+        let op =
+            WindowOp::Open { key: 1, url, name: String::new(), features: None, noopener: false, referrer_policy: ReferrerPolicy::Default, user_gesture: true };
+        send(&ToBrowser::Window { page, doc, op });
+    }
     if !framed {
         // "meta_ampliar": intenta abrir con un `<meta>` lo que la cabecera niega. "meta_enorme":
         // una politica que no cabe en el mensaje.
@@ -3003,6 +3015,22 @@ fn hostile_main() -> ! {
             // Con un gesto de verdad del usuario en el marco, pide acceso.
             Ok(ToRenderer::Input { event: InputEvent::MouseDown { .. }, .. }) if framed && scenario == "acceso" => {
                 send(&ToBrowser::PermissionRequest { page, doc, request: 5, kind: rsm_protocol::PermissionKind::StorageAccess });
+            }
+            Ok(ToRenderer::WindowState { page: to, state: rsm_protocol::WindowState::Member { page: other, .. }, .. }) if to == page => {
+                member = other;
+                say("miembro".into());
+            }
+            // Con lo ultimo que sabe: la ventana puede haberse ido ya de su agente.
+            Ok(ToRenderer::Input { event: InputEvent::MouseDown { .. }, .. }) if member != 0 && scenario == "extrano" => {
+                send(&post(page, WindowRef::Member { page: std::mem::take(&mut member) }, "*", "tarde"));
+                say("mandado".into());
+            }
+            // Nombra como de su agente a paginas que no tienen que ver con la suya: alguna es la de
+            // otra pestana.
+            Ok(ToRenderer::Input { event: InputEvent::MouseDown { .. }, .. }) if !framed && scenario == "extrano" => {
+                for other in 2..8 {
+                    send(&post(page, WindowRef::Member { page: other }, "*", "intruso"));
+                }
             }
             Ok(ToRenderer::Input { event: InputEvent::MouseDown { .. }, .. }) if scenario == "pantalla" => {
                 send(&ToBrowser::Fullscreen { page, doc, request: if framed { 2 } else { 3 }, on: true });
@@ -4286,6 +4314,88 @@ fn hostile_renderers_cannot_join_the_tabs_agent() {
     // El `srcdoc` del marco ajeno es del agente del marco.
     assert_eq!(p.agent_of(frame_at(&p, page, 2, "about:srcdoc")), p.agent_of(marco));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Las emergentes del mismo origen que conservan la relacion con quien las abrio comparten su
+/// agente. Nunca las de `noopener` o `noreferrer`, las que COOP separa, las de otro origen ni las de
+/// un marco con `sandbox`, aunque escapen de el. (Una de incognito no se carga fuera de el: el
+/// navegador no crea la pagina.)
+#[test]
+fn only_popups_that_keep_the_relation_share_the_agent() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/h", "<!DOCTYPE html>hija");
+    b.page("/h", "<!DOCTYPE html>ajena");
+    a.page_with("/coop", "Cross-Origin-Opener-Policy: same-origin\r\n", "<!DOCTYPE html>coop");
+    a.page("/abre", "<!DOCTYPE html><script>window.open('/h?marco')</script>");
+    let opens = format!(
+        "<!DOCTYPE html><script>window.open('/h?misma'); window.open('/h?sin', '_blank', 'noopener'); \
+         window.open('/h?ref', '_blank', 'noreferrer'); window.open('/coop'); window.open('{}');</script>\
+         <iframe sandbox='allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox' src='/abre'></iframe>",
+        b.url("/h?ajena")
+    );
+    a.page("/", &opens);
+    let net = net();
+    let mut p = popups();
+    let mut seen = Seen::default();
+    let page = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let windows = |s: &Seen| {
+        let one = |e: &PageEvent| match e {
+            PageEvent::Window { window, nav: Some(n), .. } => Some((*window, n.url.to_string())),
+            _ => None,
+        };
+        s.events.iter().filter_map(one).collect::<Vec<_>>()
+    };
+    assert!(pump(&mut p, &mut seen, Duration::from_secs(60), |_, s| windows(s).len() >= 6), "{:?} {:#?}", seen.events, p.console(page));
+    let agent = p.agent_of(page).unwrap();
+    let mut shared = Vec::new();
+    for (tab, (window, url)) in (2..).zip(windows(&seen)) {
+        p.bind_window(window, tab);
+        let popup = load_in_tab(&mut p, &net, &url, tab);
+        let name = url.rsplit(['/', '?']).next().unwrap().to_string();
+        shared.push((name, p.agent_of(popup).unwrap() == agent));
+    }
+    shared.sort();
+    let want = [("ajena", false), ("coop", false), ("marco", false), ("misma", true), ("ref", false), ("sin", false)];
+    assert_eq!(shared, want.map(|(n, s)| (n.to_string(), s)));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Un renderer que nombra como de su agente una pagina de otro grupo de ventanas que nunca estuvo
+/// en el se expulsa. Nombrar tarde a una que si estuvo y ya navego dos veces es una carrera: el
+/// mensaje no llega a nadie y la pestana sigue.
+#[test]
+fn a_hostile_renderer_that_names_a_stranger_is_expelled() {
+    let net = net();
+    let (mut p, page, a, _b) = hostile_in("extrano", &net, |_| {});
+    p.tab_page(1, page);
+    a.page("/ventana", "hija");
+    a.page_with("/coop", "Cross-Origin-Opener-Policy: same-origin\r\n", "<!DOCTYPE html>coop");
+    a.page("/despues", "despues");
+    let mut seen = Seen::default();
+    opened(&mut p, &mut seen, 2);
+    let mut tab = Tab { id: 2, page: None };
+    tab.go(&mut p, &net, &a.url("/ventana"));
+    let popup = tab.page.as_ref().unwrap().0;
+    assert_eq!(p.agent_of(popup), p.agent_of(page));
+    assert!(console_has(&mut p, &mut seen, page, "miembro"), "{:#?}", p.console(page));
+    // La primera la separa COOP; la segunda es otra mas. La pagina es la misma, y por muchas que
+    // sean solo recuerda el agente que dejo con la otra dentro.
+    for url in ["/coop", "/despues", "/coop", "/despues"] {
+        tab.go(&mut p, &net, &a.url(url));
+        assert_eq!(tab.page.as_ref().unwrap().0, popup, "{url}");
+        assert_ne!(p.agent_of(popup), p.agent_of(page), "{url}");
+        assert_eq!(p.agents_left(popup), 1, "{url}");
+    }
+    click(&mut p, page, 300, 300);
+    assert!(console_has(&mut p, &mut seen, page, "mandado"), "{:#?}", p.console(page));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+    // Las que nunca estuvieron, como la de una pestana abierta aparte: hostil.
+    a.page("/otra-pestana", "otra");
+    let other = load_in_tab(&mut p, &net, &a.url("/otra-pestana"), 3);
+    assert!(p.agent_of(other).is_some() && other < 8, "{other}");
+    click(&mut p, page, 300, 300);
+    assert!(pump(&mut p, &mut seen, Duration::from_secs(40), |p, _| !p.violations.is_empty()));
+    assert!(p.violations[0].contains("otro grupo"), "{:?}", p.violations);
 }
 
 // ---- documentos del mismo agente: se alcanzan de forma sincrona ----

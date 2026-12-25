@@ -1426,11 +1426,10 @@ impl w::Host for Bridge {
         let mut q = self.out();
         // `window.stop()`: lo pedido antes a otro documento ya no sale.
         if matches!(command, w::HistoryCommand::Stop) {
-            q.navigations.clear();
-            q.blank_navigations.clear();
-            q.navigations_first = None;
-            q.submitted.clear();
-            q.reload = false;
+            if let Some((order, _)) = self.seat.borrow().as_ref() {
+                order.stop(&self.q);
+            }
+            q.drop_navigations();
             if q.used.stops + q.stops.len() < MAX_STOPS {
                 let mut stops = std::mem::take(&mut q.stops);
                 stops.push(q.take());

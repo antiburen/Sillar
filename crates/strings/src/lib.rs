@@ -354,6 +354,7 @@ pub const PRINT_FAILED: &Text = &Text::new("No se pudo guardar el PDF.", "The PD
 pub const PDF_FILES: &Text = &Text::new("Documentos PDF", "PDF documents");
 pub const HANG_TITLE: &Text = &Text::new("La página no responde", "Page unresponsive");
 pub const HANG_TEXT: &Text = &Text::new("Puedes esperar a que responda o salir de la página.", "You can wait for it to become responsive or exit the page.");
+pub const HANG_ALSO: &Text = &Text::new("También se cerrarán:", "These will close too:");
 pub const HANG_KILL: &Text = &Text::new("Salir de la página", "Exit page");
 pub const HANG_WAIT: &Text = &Text::new("Esperar", "Wait");
 /// Dialogo del navegador antes de dejar una pagina que pide confirmarlo (`beforeunload`).
@@ -764,6 +765,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("PDF_FILES", PDF_FILES),
     ("HANG_TITLE", HANG_TITLE),
     ("HANG_TEXT", HANG_TEXT),
+    ("HANG_ALSO", HANG_ALSO),
     ("HANG_KILL", HANG_KILL),
     ("HANG_WAIT", HANG_WAIT),
     ("LEAVE_TITLE", LEAVE_TITLE),
