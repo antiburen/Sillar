@@ -13,21 +13,33 @@ use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::element::this_element;
 use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::geometry::dom_rect;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_host::host::{Rect, SvgChar};
 use std::rc::Rc;
+
+/// Un `SVGRect` nuevo con los numeros de `r`.
+fn svg_rect(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResult {
+    let f = cx.misc(rt, "svgRect");
+    rt.call_raw(f, Value::UNDEFINED, &[r.x, r.y, r.width, r.height].map(Value::number))
+}
 
 /// `SVGGraphicsElement.getBBox()`: caja de lo que dibuja, sin trazo. Vacia si no dibuja nada.
 fn get_bbox(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
     let g = cx.with_host(|h, d| h.svg_geometry(d, n, None));
-    let r = g.and_then(|g| g.bbox).unwrap_or(Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
-    dom_rect(cx, rt, r)
+    svg_rect(cx, rt, g.and_then(|g| g.bbox).unwrap_or(Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
+}
+
+/// El principio de los errores de `SVGGeometryElement`.
+fn geometry_error(method: &str, message: &str) -> String {
+    format!("Failed to execute '{method}' on 'SVGGeometryElement': {message}")
 }
 
 fn get_total_length(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
+    if !cx.doc().is_connected(n) {
+        return Err(dom_err(cx, rt, "InvalidStateError", &geometry_error("getTotalLength", "This element is non-rendered element.")));
+    }
     let g = cx.with_host(|h, d| h.svg_geometry(d, n, None));
     Ok(Value::number(g.map_or(0.0, |g| g.length)))
 }
@@ -37,17 +49,40 @@ fn get_point_at_length(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     need(cx, rt, call, 1, "getPointAtLength")?;
     let d = to_num(cx, rt, call.arg(0))?;
     if !d.is_finite() {
-        return Err(cx.type_error(rt, "Failed to execute 'getPointAtLength' on 'SVGGeometryElement': The provided float value is non-finite."));
+        return Err(cx.type_error(rt, &geometry_error("getPointAtLength", "The provided float value is non-finite.")));
+    }
+    if !cx.doc().is_connected(n) {
+        return Err(dom_err(cx, rt, "InvalidStateError", &geometry_error("getPointAtLength", "The element is in an inactive document.")));
     }
     let g = cx.with_host(|h, doc| h.svg_geometry(doc, n, Some(d)));
     let Some((x, y)) = g.and_then(|g| g.point) else {
-        return Err(dom_err(cx, rt, "InvalidStateError", "The element's path is empty."));
+        return Err(dom_err(cx, rt, "InvalidStateError", &geometry_error("getPointAtLength", "The element's path is empty.")));
     };
     point(cx, rt, x, y)
 }
 
+/// `isPointInFill` y `isPointInStroke`, con un `DOMPointInit` en unidades de usuario.
+fn is_point_in(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResult {
+    let n = this_element(cx, rt, call)?;
+    let p = call.arg(0);
+    let mut at = [0.0, 0.0];
+    if p.is_object() {
+        for (slot, name) in at.iter_mut().zip(["x", "y"]) {
+            let v = rt.get_property(p, name).map_err(|e| cx.jerr(e))?;
+            if v != Value::UNDEFINED {
+                *slot = to_num(cx, rt, v)?;
+            }
+        }
+    } else if !(p == Value::UNDEFINED || p == Value::NULL) {
+        let method = if stroke { "isPointInStroke" } else { "isPointInFill" };
+        return Err(cx.type_error(rt, &geometry_error(method, "The provided value is not of type 'DOMPointInit'.")));
+    }
+    let inside = cx.doc().is_connected(n) && cx.with_host(|h, d| h.svg_point_in(d, n, (at[0], at[1]), stroke));
+    Ok(Value::boolean(inside))
+}
+
 fn point(cx: &Cx, rt: &mut Runtime, x: f64, y: f64) -> Res<Value> {
-    let f = cx.misc(rt, "domPoint");
+    let f = cx.misc(rt, "svgPoint");
     rt.call_raw(f, Value::UNDEFINED, &[Value::number(x), Value::number(y)])
 }
 
@@ -57,7 +92,7 @@ fn get_ctm(cx: &Cx, rt: &mut Runtime, call: &CallInfo, screen: bool) -> HostResu
     let Some((near, outer)) = cx.with_host(|h, d| h.svg_ctm(d, n)) else { return Ok(Value::NULL) };
     let values: Vec<Value> = (if screen { outer } else { near }).iter().map(|v| Value::number(*v)).collect();
     let values = array(rt, &values)?;
-    let f = cx.misc(rt, "domMatrix");
+    let f = cx.misc(rt, "svgMatrix");
     rt.call_raw(f, Value::UNDEFINED, &[values])
 }
 
@@ -120,7 +155,7 @@ pub fn text_content(c: Cls) -> Cls {
         })
         .method("getExtentOfChar", 1, |cx, rt, call| {
             let c = one_char(cx, rt, call, "getExtentOfChar")?;
-            dom_rect(cx, rt, c.extent)
+            svg_rect(cx, rt, c.extent)
         })
         .method("getRotationOfChar", 1, |cx, rt, call| Ok(Value::number(one_char(cx, rt, call, "getRotationOfChar")?.rotate)))
         .method("getCharNumAtPosition", 0, |cx, rt, call| {
@@ -143,7 +178,7 @@ pub fn text_content(c: Cls) -> Cls {
 
 /// Define las clases de valores de SVG y sus propiedades en los elementos.
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    let geometry = matrix::install(cx, rt)?;
+    matrix::install(cx, rt)?;
     let element = |cx: &Cx, rt: &mut Runtime, v: Value| -> Res<NodeId> {
         match cx.node_of(rt, v).filter(|n| cx.doc().element(*n).is_some_and(|e| e.namespace == Namespace::Svg)) {
             Some(n) => Ok(n),
@@ -165,13 +200,23 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         c2.slot_set(rt, o, "attr", call.arg(1))?;
         Ok(o)
     });
-    let f = rt.eval_internal(include_str!("svgdom.js"), "rsm:svgdom").map_err(|e| cx.jerr(e))?;
     let [later, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
     let [class_of, member, constants, capture] = rsm_webapi_core::deferred::completers(cx, rt);
-    rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture, geometry])?;
+    // `SVGPoint`, `SVGRect` y `SVGMatrix`, que usan los dos: el anfitrion y `svgdom.js`.
+    let f = rt.eval_internal(include_str!("tipos.js"), "rsm:svgtipos").map_err(|e| cx.jerr(e))?;
+    let types = rt.call_raw(f, Value::UNDEFINED, &[class_of, member, later, ran])?;
+    for (k, name) in [("point", "svgPoint"), ("rect", "svgRect"), ("matrix", "svgMatrix")] {
+        let v = rsm_webapi_core::bind::get(cx, rt, types, k)?;
+        cx.set_misc(rt, name, v);
+    }
+    let f = rt.eval_internal(include_str!("svgdom.js"), "rsm:svgdom").map_err(|e| cx.jerr(e))?;
+    rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture, types])?;
     Ok(())
 }
 
 pub fn geometry(c: Cls) -> Cls {
-    c.method("getTotalLength", 0, get_total_length).method("getPointAtLength", 1, get_point_at_length)
+    c.method("getTotalLength", 0, get_total_length)
+        .method("getPointAtLength", 1, get_point_at_length)
+        .method("isPointInFill", 0, |cx, rt, call| is_point_in(cx, rt, call, false))
+        .method("isPointInStroke", 0, |cx, rt, call| is_point_in(cx, rt, call, true))
 }

@@ -1053,6 +1053,14 @@ impl w::Host for Bridge {
             Some(w::SvgGeometry { bbox: g.bbox.map(r), length: f64::from(g.length), point: g.point.map(|p| (f64::from(p.x), f64::from(p.y))) })
         })
     }
+    fn svg_point_in(&mut self, doc: &Document, node: NodeId, at: (f64, f64), stroke: bool) -> bool {
+        self.fresh(doc, false, |v| {
+            let vp = Bridge::svg_outer(v, doc, node).map_or((0.0, 0.0), |o| o.size);
+            let shaper = v.shared.shaper();
+            let at = rsm_gfx::Point::new(at.0 as f32, at.1 as f32);
+            crate::svg::point_in(doc, Some((&v.styles, &v.svg_hidden.1)), &shaper, node, vp, at, stroke, Some(&*v.shared))
+        })
+    }
     fn svg_text(&mut self, doc: &Document, node: NodeId) -> Vec<w::SvgChar> {
         self.fresh(doc, Vec::new(), |v| {
             let Some(o) = Bridge::svg_outer(v, doc, node) else { return Vec::new() };

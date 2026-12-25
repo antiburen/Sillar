@@ -475,16 +475,17 @@ fn los_guiones_de_carga_tardia_corren_sin_nada_de_la_pagina() {
         animate = Element.prototype.animate, timeline = gopd(Document.prototype, 'timeline').get, clipboard = gopd(Navigator.prototype, 'clipboard').get,
         fonts = document.fonts, add = Object.getPrototypeOf(fonts).add, has = Object.getPrototypeOf(fonts).has, opts = { __proto__: null, duration: 50 }, frames = { __proto__: null, opacity: ['0', '1'] }, items = { __proto__: null, 'text/plain': 'a' }, got = ''; ''");
     assert_eq!(t.js("%guiones"), "");
-    t.js("spy(['Animation', 'KeyframeEffect', 'DataTransfer', 'DataTransferItemList', 'DataTransferItem', 'EventSource', 'FontFace']);
+    t.js("spy(['Animation', 'KeyframeEffect', 'DataTransfer', 'DataTransferItemList', 'DataTransferItem', 'EventSource', 'FontFace', 'DOMMatrix', 'DOMMatrixReadOnly', 'DOMPoint', 'DOMPointReadOnly']);
         var n = Ap(number, s, []); var a = Ap(animate, p, [frames, opts]); var tl = Ap(timeline, document, []);
         var ok = WebAssembly.validate(bytes); new WebAssembly.Module(bytes); var cb = Ap(clipboard, navigator, []); var item = new ClipboardItem(items);
         var dt = new DataTransfer(); dt.items.add('b', 'text/plain'); var es = new EventSource('http://test/sse'); var face = new FontFace('z', 'url(z.woff)'); Ap(add, fonts, [face]);
-        got = typeof n + ' ' + typeof a + ' ' + typeof tl + ' ' + ok + ' ' + typeof cb + ' ' + typeof item + ' ' + typeof dt + ' ' + typeof es + ' ' + Ap(has, fonts, [face]); ''");
+        var gm = new DOMMatrix('translate(1px, 2px) scale(2)'), gp = DOMPoint.fromPoint({ __proto__: null, x: 3 }), gq = DOMQuad.fromRect({ __proto__: null, height: 3 });
+        got = typeof n + ' ' + typeof a + ' ' + typeof tl + ' ' + ok + ' ' + typeof cb + ' ' + typeof item + ' ' + typeof dt + ' ' + typeof es + ' ' + Ap(has, fonts, [face]) + ' ' + gm.e + gm.a + gp.x + gq.p3.y; ''");
     t.settle();
     // La promesa `finished` de la animacion consulta `then`: eso lo manda el lenguaje.
     assert_eq!(t.js("on = false; seen.join(' ').replace('Object.prototype.then', '').trim()"), "");
-    assert_eq!(t.js("got"), "object object object true object object object object true");
-    assert_eq!(t.js("%guiones"), "svgdom animations wasm clipboard datatransfer eventsource fonts");
+    assert_eq!(t.js("got"), "object object object true object object object object true 1233");
+    assert_eq!(t.js("%guiones"), "svgdom animations wasm clipboard datatransfer eventsource fonts matrix");
 }
 
 /// Todos los globales, sus estaticos, sus prototipos y los objetos que cuelgan de ellos, y lo que

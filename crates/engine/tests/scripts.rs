@@ -1302,6 +1302,91 @@ fn svg_geometry_for_scripts() {
     assert_eq!(t.js("try { s.viewBox.animVal.x = 1; 'no' } catch (e) { e.name }"), "NoModificationAllowedError");
 }
 
+/// `isPointInFill` e `isPointInStroke` como Chrome 159: unidades de usuario, el borde cuenta y el
+/// trazo es el que se pintaria (grosor, guiones, extremos), se pinte o no.
+#[test]
+fn svg_hit_testing_for_scripts() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg id=s width=300 height=200><rect id=r x=10 y=10 width=30 height=20 stroke-width=4 />\
+         <circle id=c cx=100 cy=50 r=20 /><path id=p d='M0 0 L50 0 L50 50 L0 50 Z M10 10 L40 10 L40 40 L10 40 Z' fill-rule=evenodd />\
+         <polygon id=g points='0 0 10 0 10 10' /><line id=d x2=100 stroke-width=4 stroke-dasharray=10 />\
+         <line id=k x1=10 x2=20 stroke-width=4 stroke-linecap=square /><rect id=n width=10 height=10 display=none />\
+         <rect id=z x=10 y=10 width=10 height=10 stroke=red stroke-width=4 vector-effect=non-scaling-stroke transform='scale(10)' />\
+         <path id=o d='M0 50 Q5 70 10 50' /></svg>",
+    );
+    t.js(
+        "const hits = (id, list) => list.map(([x, y]) => { const e = document.getElementById(id); return +e.isPointInFill({ x, y }) + '' + +e.isPointInStroke({ x, y }); }).join(' '); 0",
+    );
+    for (id, points, want) in [
+        ("r", "[[11,11],[9,11],[8,11],[25,20],[41,20],[43,20],[10,10]]", "11 01 01 10 01 00 11"),
+        ("c", "[[100,50],[120,50],[121,50],[117,50],[78,50]]", "10 11 00 10 00"),
+        ("p", "[[5,5],[20,20],[10,20],[50,25],[51,25]]", "10 00 11 11 00"),
+        ("g", "[[8,2],[2,8],[5,5]]", "10 00 11"),
+        ("d", "[[5,0],[15,0]]", "01 00"),
+        ("k", "[[9,0],[22.5,0]]", "01 00"),
+        ("n", "[[2,2]]", "00"),
+        ("z", "[[9,15],[9.9,15]]", "00 01"),
+        // El lado con el que se cierra un trazado abierto tambien es borde del relleno.
+        ("o", "[[5,50],[5,49]]", "10 00"),
+    ] {
+        assert_eq!(t.js(&format!("hits('{id}', {points})")), want, "{id}");
+    }
+    let r = t.js("const why = f => { try { return f(); } catch (e) { return e.name + ': ' + e.message; } };
+         const q = document.getElementById('r'), out = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+         out.setAttribute('width', 10); out.setAttribute('height', 10);
+         [q.isPointInFill(), q.isPointInFill(null), q.isPointInFill({ x: NaN }), out.isPointInFill({ x: 1, y: 1 }), why(() => q.isPointInStroke(1))].join()");
+    assert_eq!(
+        r,
+        "false,false,false,false,TypeError: Failed to execute 'isPointInStroke' on 'SVGGeometryElement': The provided value is not of type 'DOMPointInit'."
+    );
+}
+
+/// El contorno de un circulo empieza a las 3 y gira hacia abajo, como manda la norma, y los
+/// errores de las medidas son los de Chrome.
+#[test]
+fn svg_lengths_start_where_the_standard_says() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body style='margin:0'><svg id=s width=200 height=200><circle id=c cx=50 cy=50 r=30 /><ellipse id=e cx=60 cy=60 rx=40 ry=20 /><path id=p d='' /><line id=l x2=30 y2=40 /></svg>");
+    let r = t.js(
+        "const at = (id, f) => { const e = document.getElementById(id), p = e.getPointAtLength(e.getTotalLength() * f); return Math.round(p.x) + ':' + Math.round(p.y); };
+         ['c', 'e'].map(id => [0, 0.25, 0.5, 0.75].map(f => at(id, f)).join(' ')).join(' | ') + ' | ' + at('l', -1) + ' ' + Object.prototype.toString.call(c.getPointAtLength(0))",
+    );
+    assert_eq!(r, "80:50 50:80 20:50 50:20 | 100:60 60:80 20:60 60:40 | 0:0 [object SVGPoint]");
+    let r = t.js("const why = f => { try { return f(); } catch (e) { return e.name + ': ' + e.message; } };
+         const out = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+         [why(() => p.getPointAtLength(1)), why(() => out.getTotalLength()), why(() => out.getPointAtLength(1))].join('\\n')");
+    assert_eq!(
+        r,
+        "InvalidStateError: Failed to execute 'getPointAtLength' on 'SVGGeometryElement': The element's path is empty.\n\
+         InvalidStateError: Failed to execute 'getTotalLength' on 'SVGGeometryElement': This element is non-rendered element.\n\
+         InvalidStateError: Failed to execute 'getPointAtLength' on 'SVGGeometryElement': The element is in an inactive document."
+    );
+}
+
+/// Las listas y los tipos de SVG estan unidos a lo que se pinta: cambiar un punto, una
+/// transformacion o el `viewBox` desde un guion repinta.
+#[test]
+fn svg_live_values_repaint() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg id=s width=200 height=100><polygon id=g fill=red points='0 0 20 0 20 20 0 20' />\
+         <rect id=r fill=blue y=40 width=20 height=20 transform='translate(0 0)' /></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 60, 10), pixel(&px, W, 60, 50)), ((255, 255, 255), (255, 255, 255)));
+    t.js("g.points[1].x = 80; g.points[2].x = 80; r.transform.baseVal[0].matrix.e = 50; 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 60, 10), pixel(&px, W, 60, 50)), ((255, 0, 0), (0, 0, 255)));
+    assert_eq!(
+        t.js("const b = g.getBBox(); [b.width, b.height, Object.prototype.toString.call(b), Object.prototype.toString.call(g.getCTM())].join()"),
+        "80,20,[object SVGRect],[object SVGMatrix]"
+    );
+    t.js("s.setAttribute('viewBox', '0 0 200 100'); s.viewBox.baseVal.x = -100; 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 60, 10), pixel(&px, W, 160, 10)), ((255, 255, 255), (255, 0, 0)));
+}
+
 #[test]
 fn modal_dialogs_paint_in_the_top_layer() {
     // Como el aviso de donaciones de Wikipedia: un dialogo modal con `position: absolute`

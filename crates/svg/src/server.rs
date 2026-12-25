@@ -358,7 +358,7 @@ impl Renderer<'_> {
     /// El trazo de `p` como contorno que rellenar, contado en lo que queda del tope; sin guiones
     /// si con ellos no cabe, y `None` si ni asi. Con `host`, la transformacion al espacio donde
     /// se traza y su inversa.
-    fn outline(&mut self, p: &Path, style: &Stroke, host: Option<(Transform, Transform)>) -> Option<Path> {
+    pub(super) fn outline(&mut self, p: &Path, style: &Stroke, host: Option<(Transform, Transform)>) -> Option<Path> {
         let moved = host.map(|(to, _)| transformed(p, &to));
         let lines: Vec<(Vec<(f32, f32)>, bool)> = flatten(moved.as_ref().unwrap_or(p))
             .into_iter()

@@ -443,8 +443,9 @@ fn instanceof_y_herencia_en_cualquier_orden() {
         for (const C of [SVGRectElement, SVGGeometryElement, SVGGraphicsElement, SVGElement, Element]) eq(r instanceof C, true, C.name);
         eq(r.viewportElement, s);
         s.setAttribute('viewBox', '0 1 2 3'); eq(s.viewBox.baseVal.height, 3);
-        eq(s.createSVGRect() instanceof DOMRect, true); eq(s.createSVGRect() instanceof DOMRectReadOnly, true);
-        eq(s.createSVGPoint() instanceof DOMPoint, true); eq(s.createSVGMatrix() instanceof DOMMatrix, true);
+        // Como en los demas navegadores, son interfaces aparte de las de Geometry.
+        eq(s.createSVGRect() instanceof SVGRect, true); eq(s.createSVGRect() instanceof DOMRectReadOnly, false);
+        eq(s.createSVGPoint() instanceof DOMPoint, false); eq(s.createSVGMatrix() instanceof SVGMatrix, true);
         eq(s.createSVGNumber() instanceof SVGNumber, true); eq(s.createSVGTransform() instanceof SVGTransform, true);
         eq(t.LENGTHADJUST_SPACINGANDGLYPHS, 2); eq(SVGTextContentElement.LENGTHADJUST_SPACING, 1);
         eq(typeof t.textLength.baseVal.value, 'number');

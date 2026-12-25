@@ -1,8 +1,10 @@
 // Valores animables de SVG: `SVGAnimatedLength`, numeros, enumeraciones, listas y
 // transformaciones, todos sobre el atributo (leer lo interpreta, escribir lo cambia). Sin
 // animaciones SMIL, `animVal` es lo mismo que `baseVal`, de solo lectura.
-// No soportado: `points` y `marker.orient`.
-(viewport, animString, later, ran, classOf, member, constantsOf, capture, geometry) => {
+// Las listas estan vivas (SVG 2): cambiar un elemento cambia el atributo, y lo que ya esta en una
+// lista entra en otra como copia. Los puntos, rectangulos y matrices son los de `tipos.js`.
+// No soportado: `marker.orient`.
+(viewport, animString, later, ran, classOf, member, constantsOf, capture, types) => {
   'use strict';
   const g = globalThis;
   const getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute, delAttr = Element.prototype.removeAttribute;
@@ -11,9 +13,9 @@
   // y las listas internas no pasan por nada que ella pueda cambiar.
   const call = f => (o, ...a) => apply(f, o, a);
   const O = Object, dp = O.defineProperty, create = O.create, gopd = O.getOwnPropertyDescriptor, setProto = O.setPrototypeOf, keysOf = O.keys, Sym = Symbol;
-  const Num = Number, Str = String, isFin = Number.isFinite, fround = Math.fround, { cos, sin, tan, sqrt, min, PI } = Math, parseF = parseFloat;
+  const Num = Number, Str = String, isFin = Number.isFinite, { cos, sin, tan, sqrt, min, fround, PI } = Math, parseF = parseFloat;
   const toPrecision = call(Num.prototype.toPrecision), lower = call(Str.prototype.toLowerCase), upper = call(Str.prototype.toUpperCase), codeAt = call(Str.prototype.charCodeAt), slice = call(Str.prototype.slice), trim = call(Str.prototype.trim);
-  const exec = call(RegExp.prototype.exec), values$ = Array.prototype.values, get$ = Reflect.get, MapC = Map, mapGet = call(Map.prototype.get), mapSet = call(Map.prototype.set), P$ = Proxy;
+  const exec = call(RegExp.prototype.exec), values$ = Array.prototype.values, { get: get$, set: set$, has: has$, ownKeys: ownKeys$, defineProperty: define$ } = Reflect, MapC = Map, mapGet = call(Map.prototype.get), mapSet = call(Map.prototype.set), P$ = Proxy;
   const bare = () => setProto([], null);
   const each = (a, f) => { for (let i = 0; i < a.length; i++) f(a[i], i); };
   const push = (a, x) => { a[a.length] = x; };
@@ -62,14 +64,11 @@
     return v;
   };
 
-  const PARTS = ['a', 'b', 'c', 'd', 'e', 'f'];
-  // La `DOMMatrix` de Geometry, que no se crea hasta que algo de aqui la necesita.
-  let Matrix, NATIVE, multiply;
   // Las interfaces propias. Con sus prototipos se crean al primer uso de cualquiera (ver `build`):
   // estan en el global desde ahora, en este orden.
   const NAMES = ['SVGLength', 'SVGNumber', 'SVGAnimatedLength', 'SVGAnimatedNumber', 'SVGAnimatedEnumeration', 'SVGPreserveAspectRatio',
     'SVGAnimatedPreserveAspectRatio', 'SVGLengthList', 'SVGNumberList', 'SVGTransform', 'SVGTransformList', 'SVGAnimatedLengthList',
-    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGUnitTypes'];
+    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes'];
   let built;
   const loaded = () => built || (built = build());
   each(NAMES, name => later(g, name, () => loaded()[name]));
@@ -77,10 +76,6 @@
   // Las clases. Corre cuando ya ha corrido la pagina: nada de `for of`, desestructurar ni buscar
   // metodos en prototipos que ella pueda cambiar.
   const build = () => {
-    Matrix = geometry().DOMMatrix;
-    multiply = Matrix.prototype.multiply;
-    NATIVE = bare();
-    each(PARTS, (k, i) => { NATIVE[i] = gopd(Matrix.prototype, k); });
     const classes = { __proto__: null };
     const iface = name => {
       const C = { [name]: class { constructor() { throw new TE('Illegal constructor'); } } }[name];
@@ -210,29 +205,20 @@
     const AnimatedAspectRatio = pair('SVGAnimatedPreserveAspectRatio', (s, ro) => make(AspectRatio, { el: s.el, ro }));
 
     // --- Listas ---
-    // El elemento de una lista lleva su texto y sabe en que lista esta; la lista se vuelve a leer
-    // cuando el atributo cambia por otra via.
-    const itemText = item => S.get(item).text();
-    const detach = item => {
-      const s = S.get(item), list = s.owner;
-      if (!list) return;
-      const i = indexOf(list.items, item);
-      if (i >= 0) removeAt(list.items, i);
-      s.owner = null;
-      commit(list);
-    };
+    // Cada elemento de lista tiene un estado en `S`: su lista (`owner`), su texto en el atributo y
+    // `attach`, que lo une a ella. La lista se vuelve a leer cuando el atributo cambia por otra via.
     const sync = list => {
       const raw = attr(list.el, list.name);
       if (raw === list.raw) return;
       each(list.items, item => { S.get(item).owner = null; });
       list.raw = raw;
-      list.items = list.type.parse(raw === null ? '' : raw, list);
+      list.items = raw === null ? bare() : list.type.parse(raw, list);
       each(list.items, item => { S.get(item).owner = list; });
     };
     const commit = list => {
       if (list.items.length) {
-        let raw = itemText(list.items[0]);
-        for (let i = 1; i < list.items.length; i++) raw += ' ' + itemText(list.items[i]);
+        let raw = S.get(list.items[0]).text();
+        for (let i = 1; i < list.items.length; i++) raw += ' ' + S.get(list.items[i]).text();
         list.raw = raw;
         apply(setAttr, list.el, [list.name, raw]);
       } else {
@@ -241,75 +227,94 @@
       }
     };
     const only = item => { const a = bare(); a[0] = item; return a; };
-    const listType = (name, Item, parse) => {
+    const failed = (method, name) => "Failed to execute '" + method + "' on '" + name + "': ";
+    const need = (args, n, method, name) => {
+      if (args.length < n) throw new TE(failed(method, name) + n + (n > 1 ? ' arguments' : ' argument') + ' required, but only ' + args.length + ' present.');
+    };
+    // Como lo dicen los demas navegadores: justo en el limite, "or equal to".
+    const outside = (i, len) => 'The index provided (' + i + ') is greater than ' + (i === len ? 'or equal to ' : '') + 'the maximum bound (' + len + ').';
+    const INDEX = /^(0|[1-9]\d*)$/;
+    const indexOfKey = k => typeof k === 'string' && exec(INDEX, k) ? Num(k) : -1;
+    // `kind` dice que son sus elementos: `name` su interfaz, `state(x)` el estado de uno (`null` si
+    // no es de la clase) y `copy(x)` uno suelto con su valor.
+    const listType = (name, kind, parse) => {
       const C = iface(name), P = C.prototype, type = { __proto__: null, C, parse };
       const read = o => { const s = of(o, C); sync(s); return s; };
       const change = o => { const s = read(o); if (s.ro) readOnly(); return s; };
-      const index = (s, i) => {
+      const index = (s, i, method) => {
         i = Num(i) >>> 0;
-        if (i >= s.items.length) fail('IndexSizeError', 'The index provided (' + i + ') is greater than or equal to the maximum bound (' + s.items.length + ').');
+        if (i >= s.items.length) fail('IndexSizeError', failed(method, name) + outside(i, s.items.length));
         return i;
       };
-      // Un elemento que ya esta en una lista sale de ella.
-      const adopt = (s, item) => {
-        if (!(item instanceof Item) || !S.has(item)) throw new TE("parameter 1 is not of type '" + Item.name + "'.");
-        // Un valor que refleja un atributo entra como copia.
-        if (!S.get(item).text) item = textItem(Item, apply(asString, item, []), null);
-        detach(item);
-        const t = S.get(item);
+      // Un valor que ya esta en una lista, o que refleja un atributo, entra como copia.
+      const adopt = (s, item, method) => {
+        let t = kind.state(item);
+        if (!t) throw new TE(failed(method, name) + "parameter 1 is not of type '" + kind.name + "'.");
+        if (t.owner || !t.text) { item = kind.copy(item); t = kind.state(item); }
         t.owner = s;
-        t.ro = false;
         t.attach(s);
+        return item;
+      };
+      const release = item => { S.get(item).owner = null; };
+      const replace = (s, at, item, method) => {
+        item = adopt(s, item, method);
+        release(s.items[at]);
+        s.items[at] = item;
+        commit(s);
         return item;
       };
       const length = function () { return read(this).items.length; };
       getter(P, 'numberOfItems', length);
       getter(P, 'length', function () { return apply(length, this, []); });
-      method(P, 'getItem', function getItem(i) { const s = read(this); return s.items[index(s, i)]; });
-      method(P, 'clear', function clear() {
+      method(P, 'appendItem', function appendItem(newItem) {
         const s = change(this);
-        each(s.items, item => { S.get(item).owner = null; });
-        s.items = bare();
-        commit(s);
-      });
-      method(P, 'initialize', function initialize(item) {
-        const s = change(this);
-        item = adopt(s, item);
-        each(s.items, old => { S.get(old).owner = null; });
-        s.items = only(item);
-        commit(s);
-        return item;
-      });
-      method(P, 'appendItem', function appendItem(item) {
-        const s = change(this);
-        item = adopt(s, item);
+        need(arguments, 1, 'appendItem', name);
+        const item = adopt(s, newItem, 'appendItem');
         push(s.items, item);
         commit(s);
         return item;
       });
-      method(P, 'insertItemBefore', function insertItemBefore(item, i) {
+      method(P, 'clear', function clear() {
         const s = change(this);
-        item = adopt(s, item);
-        insert(s.items, min(Num(i) >>> 0, s.items.length), item);
+        each(s.items, release);
+        s.items = bare();
+        commit(s);
+      });
+      method(P, 'getItem', function getItem(index_) {
+        const s = read(this);
+        need(arguments, 1, 'getItem', name);
+        return s.items[index(s, index_, 'getItem')];
+      });
+      method(P, 'initialize', function initialize(newItem) {
+        const s = change(this);
+        need(arguments, 1, 'initialize', name);
+        const item = adopt(s, newItem, 'initialize');
+        each(s.items, release);
+        s.items = only(item);
         commit(s);
         return item;
       });
-      method(P, 'replaceItem', function replaceItem(item, i) {
-        const s = change(this), at = index(s, i), old = s.items[at];
-        if (old === item) return item;
-        item = adopt(s, item);
-        const now = indexOf(s.items, old);
-        S.get(old).owner = null;
-        s.items[now] = item;
+      method(P, 'insertItemBefore', function insertItemBefore(newItem, index_) {
+        const s = change(this);
+        need(arguments, 2, 'insertItemBefore', name);
+        const item = adopt(s, newItem, 'insertItemBefore');
+        insert(s.items, min(Num(index_) >>> 0, s.items.length), item);
         commit(s);
         return item;
       });
-      method(P, 'removeItem', function removeItem(i) {
-        const s = change(this), at = index(s, i), item = s.items[at];
+      method(P, 'removeItem', function removeItem(index_) {
+        const s = change(this);
+        need(arguments, 1, 'removeItem', name);
+        const at = index(s, index_, 'removeItem'), item = s.items[at];
         removeAt(s.items, at);
-        S.get(item).owner = null;
+        release(item);
         commit(s);
         return item;
+      });
+      method(P, 'replaceItem', function replaceItem(newItem, index_) {
+        const s = change(this);
+        need(arguments, 2, 'replaceItem', name);
+        return replace(s, index(s, index_, 'replaceItem'), newItem, 'replaceItem');
       });
       // La pagina recorre una copia, con su propio iterador.
       method(P, Sym.iterator, function values() {
@@ -317,19 +322,52 @@
         each(items, (item, i) => dp(out, i, { __proto__: null, value: item, writable: true, enumerable: true, configurable: true }));
         return apply(values$, out, []);
       });
-      type.create = (el, name, ro, dir) => {
-        const state = { __proto__: null, el, name, ro, dir, raw: null, items: bare(), type };
-        const target = create(P);
-        const list = new P$(target, {
+      // Los elementos se leen y se cambian tambien por indice.
+      type.create = (el, attribute, ro, dir) => {
+        const state = { __proto__: null, el, name: attribute, ro, dir, raw: null, items: bare(), type };
+        const list = new P$(create(P), {
           __proto__: null,
           get(t, k, r) {
-            if (typeof k === 'string' && exec(/^(0|[1-9]\d*)$/, k)) { sync(state); return state.items[k]; }
-            return get$(t, k, r);
+            const i = indexOfKey(k);
+            if (i < 0) return get$(t, k, r);
+            sync(state);
+            return i < state.items.length ? state.items[i] : undefined;
           },
+          set(t, k, v, r) {
+            const i = indexOfKey(k);
+            if (i < 0) return set$(t, k, v, r);
+            sync(state);
+            if (state.ro) readOnly();
+            const len = state.items.length;
+            if (i >= len) fail('IndexSizeError', 'Failed to set an indexed property [' + i + "] on '" + name + "': " + outside(i, len));
+            replace(state, i, v, 'replaceItem');
+            return true;
+          },
+          has(t, k) {
+            const i = indexOfKey(k);
+            if (i < 0) return has$(t, k);
+            sync(state);
+            return i < state.items.length;
+          },
+          ownKeys(t) {
+            sync(state);
+            const out = bare(), own = ownKeys$(t);
+            for (let i = 0; i < state.items.length; i++) push(out, Str(i));
+            for (let i = 0; i < own.length; i++) push(out, own[i]);
+            return out;
+          },
+          getOwnPropertyDescriptor(t, k) {
+            const i = indexOfKey(k);
+            if (i < 0) return gopd(t, k);
+            sync(state);
+            return i < state.items.length ? { __proto__: null, value: state.items[i], writable: true, enumerable: true, configurable: true } : undefined;
+          },
+          defineProperty(t, k, d) { return indexOfKey(k) < 0 && define$(t, k, d); },
         });
         S.set(list, state);
         return list;
       };
+      type.kind = kind;
       return type;
     };
     // Un elemento de lista de longitud o numero: guarda su texto y avisa a su lista al cambiar.
@@ -338,17 +376,76 @@
       s.read = () => s.value;
       s.write = t => { s.value = t; if (s.owner) commit(s.owner); };
       s.text = s.read;
-      s.attach = l => { s.el = l.el; s.dir = l.dir; };
+      s.attach = l => { s.el = l.el; s.dir = l.dir; s.ro = false; };
       return make(Item, s);
     };
-    const lengthList = listType('SVGLengthList', SVGLength, (raw, list) => {
-      const all = words(raw), out = bare();
-      for (let i = 0; i < all.length && parseLength(all[i]); i++) push(out, textItem(SVGLength, all[i], list));
+    const stateIf = (x, Item) => S.has(x) && x instanceof Item ? S.get(x) : null;
+    // Numeros separados por espacios o por una coma; `1-2` son dos. `null` si algo no lo es.
+    const NUMBER = /[+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?/iy;
+    const numbers = raw => {
+      const out = bare();
+      let i = 0;
+      const skip = () => { while (i < raw.length && space(codeAt(raw, i))) i++; };
+      skip();
+      while (i < raw.length) {
+        NUMBER.lastIndex = i;
+        const m = exec(NUMBER, raw);
+        if (!m) return null;
+        push(out, Num(m[0]));
+        i = NUMBER.lastIndex;
+        skip();
+        if (raw[i] === ',') { i++; skip(); if (raw[i] === ',') return null; }
+      }
+      return out;
+    };
+    // Una coma sin nada delante, o dos seguidas, invalidan la lista.
+    const EMPTY_ITEM = /^\s*,|,\s*,/;
+    const lengthList = listType('SVGLengthList', {
+      __proto__: null, name: 'SVGLength', state: x => stateIf(x, SVGLength),
+      copy: x => textItem(SVGLength, apply(asString, x, []), null),
+    }, (raw, list) => {
+      const out = bare();
+      if (exec(EMPTY_ITEM, raw)) return out;
+      const all = words(raw);
+      for (let i = 0; i < all.length; i++) {
+        if (!parseLength(all[i])) return bare();
+        push(out, textItem(SVGLength, all[i], list));
+      }
       return out;
     });
-    const numberList = listType('SVGNumberList', SVGNumber, (raw, list) => {
-      const out = bare();
-      each(words(raw), w => { if (isFin(Num(w))) push(out, textItem(SVGNumber, w, list)); });
+    const numberList = listType('SVGNumberList', {
+      __proto__: null, name: 'SVGNumber', state: x => stateIf(x, SVGNumber),
+      copy: x => textItem(SVGNumber, S.get(x).read(), null),
+    }, (raw, list) => {
+      const all = numbers(raw), out = bare();
+      for (let i = 0; all && i < all.length; i++) push(out, textItem(SVGNumber, fmt(all[i]), list));
+      return out;
+    });
+    // Los puntos son `SVGPoint`: sus numeros los lleva `tipos.js`; aqui, su lista.
+    const pointItem = (p, t) => {
+      const s = { __proto__: null, owner: null };
+      s.text = () => fmt(t.v[0]) + ' ' + fmt(t.v[1]);
+      s.attach = l => { t.ro = l.ro; };
+      t.store = () => { if (s.owner) commit(s.owner); };
+      S.set(p, s);
+      return s;
+    };
+    const pointState = p => {
+      const t = types.state(p);
+      if (!t || t.kind !== 'SVGPoint') return null;
+      return S.get(p) || pointItem(p, t);
+    };
+    const pointList = listType('SVGPointList', {
+      __proto__: null, name: 'SVGPoint', state: pointState,
+      copy: p => { const v = types.state(p).v; return types.point(v[0], v[1]); },
+    }, (raw, list) => {
+      // Una pareja sin acabar no cuenta; cualquier otra cosa deja la lista vacia.
+      const all = numbers(raw), out = bare();
+      for (let i = 0; all && i + 1 < all.length; i += 2) {
+        const p = types.point(all[i], all[i + 1]);
+        pointState(p).attach(list);
+        push(out, p);
+      }
       return out;
     });
 
@@ -377,28 +474,22 @@
       return out + ')';
     };
     const newTransform = (type, args, owner) => {
-      const s = { __proto__: null, owner: null, ro: owner ? owner.ro : false, type, args: list(args), matrix: null };
+      const s = { __proto__: null, owner: null, ro: owner ? owner.ro : false, type, args: list(args), matrix: null, live: null };
       s.text = () => transformText(s);
-      s.attach = () => {};
+      s.attach = () => { s.ro = false; if (s.live) s.live.ro = false; };
       return make(SVGTransform, s);
     };
     getter(TP, 'type', function () { return of(this, SVGTransform).type; });
     getter(TP, 'angle', function () { const s = of(this, SVGTransform); return s.type >= 4 ? fround(s.args[0]) : 0; });
     // `matrix` es viva: cambiar `a`..`f` la convierte en una transformacion `matrix`.
-    const readPart = (m, i) => apply(NATIVE[i].get, m, []);
-    const writePart = (m, i, v) => apply(NATIVE[i].set, m, [v]);
-    const matrixOf = v => { const m = new Matrix(); for (let i = 0; i < 6; i++) writePart(m, i, v[i]); return m; };
     getter(TP, 'matrix', function () {
       const s = of(this, SVGTransform);
       if (s.matrix) return s.matrix;
-      const m = matrixOf(values(s.type, s.args));
-      each(PARTS, (k, i) => getter(m, k, () => readPart(m, i), v => {
-        if (s.ro) readOnly();
-        writePart(m, i, finite(v));
-        s.type = 1;
-        s.args = list([readPart(m, 0), readPart(m, 1), readPart(m, 2), readPart(m, 3), readPart(m, 4), readPart(m, 5)]);
-        if (s.owner) commit(s.owner);
-      }));
+      const m = types.matrix(values(s.type, s.args)), live = types.state(m);
+      live.load = () => values(s.type, s.args);
+      live.store = v => { s.type = 1; s.args = list(v); if (s.owner) commit(s.owner); };
+      live.ro = s.ro;
+      s.live = live;
       return s.matrix = m;
     });
     const assign = (self, type, args) => {
@@ -406,22 +497,17 @@
       if (s.ro) readOnly();
       s.type = type;
       s.args = list(args);
-      if (s.matrix) { const v = values(s.type, s.args); for (let i = 0; i < 6; i++) writePart(s.matrix, i, v[i]); }
       if (s.owner) commit(s.owner);
     };
-    const need = (args, n) => { if (args.length < n) throw new TE(n + ' arguments required.'); };
-    const fromMatrix = m => {
-      if (m === null || typeof m !== 'object') throw new TE("parameter 1 is not of type 'SVGMatrix'.");
-      const identity = [1, 0, 0, 1, 0, 0], out = [1, 0, 0, 1, 0, 0];
-      for (let i = 0; i < 6; i++) { const v = m[PARTS[i]]; out[i] = v === undefined ? identity[i] : finite(v); }
-      return out;
-    };
-    method(TP, 'setMatrix', function setMatrix(m) { assign(this, 1, fromMatrix(m)); });
-    method(TP, 'setTranslate', function setTranslate(x, y) { need(arguments, 2); assign(this, 2, [finite(x), finite(y)]); });
-    method(TP, 'setScale', function setScale(x, y) { need(arguments, 2); assign(this, 3, [finite(x), finite(y)]); });
-    method(TP, 'setRotate', function setRotate(a, x, y) { need(arguments, 3); assign(this, 4, [finite(a), finite(x), finite(y)]); });
-    method(TP, 'setSkewX', function setSkewX(a) { need(arguments, 1); assign(this, 5, [finite(a)]); });
-    method(TP, 'setSkewY', function setSkewY(a) { need(arguments, 1); assign(this, 6, [finite(a)]); });
+    method(TP, 'setMatrix', function setMatrix(matrix) {
+      need(arguments, 1, 'setMatrix', 'SVGTransform');
+      assign(this, 1, types.valuesOf(matrix, 'setMatrix', 'SVGTransform'));
+    });
+    method(TP, 'setTranslate', function setTranslate(x, y) { need(arguments, 2, 'setTranslate', 'SVGTransform'); assign(this, 2, [finite(x), finite(y)]); });
+    method(TP, 'setScale', function setScale(x, y) { need(arguments, 2, 'setScale', 'SVGTransform'); assign(this, 3, [finite(x), finite(y)]); });
+    method(TP, 'setRotate', function setRotate(a, x, y) { need(arguments, 3, 'setRotate', 'SVGTransform'); assign(this, 4, [finite(a), finite(x), finite(y)]); });
+    method(TP, 'setSkewX', function setSkewX(a) { need(arguments, 1, 'setSkewX', 'SVGTransform'); assign(this, 5, [finite(a)]); });
+    method(TP, 'setSkewY', function setSkewY(a) { need(arguments, 1, 'setSkewY', 'SVGTransform'); assign(this, 6, [finite(a)]); });
     const TRANSFORM = /[\s,]*(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/y;
     // `translate(1-2)` separa los numeros sin espacio.
     const spaced = s => {
@@ -429,7 +515,10 @@
       for (let i = 0; i < s.length; i++) out += s[i] === '-' && i && s[i - 1] >= '0' && s[i - 1] <= '9' ? ' -' : s[i];
       return out;
     };
-    const transformList = listType('SVGTransformList', SVGTransform, (raw, owner) => {
+    const transformList = listType('SVGTransformList', {
+      __proto__: null, name: 'SVGTransform', state: x => stateIf(x, SVGTransform),
+      copy: x => { const s = S.get(x); return newTransform(s.type, s.args, null); },
+    }, (raw, owner) => {
       const out = bare();
       TRANSFORM.lastIndex = 0;
       let end = 0;
@@ -444,15 +533,19 @@
       return blank(slice(raw, end)) ? out : bare();
     });
     const TL = transformList.C.prototype;
-    method(TL, 'createSVGTransformFromMatrix', function createSVGTransformFromMatrix(m) { of(this, transformList.C); return newTransform(1, fromMatrix(m), null); });
+    method(TL, 'createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix) {
+      of(this, transformList.C);
+      need(arguments, 1, 'createSVGTransformFromMatrix', 'SVGTransformList');
+      return newTransform(1, types.valuesOf(matrix, 'createSVGTransformFromMatrix', 'SVGTransformList'), null);
+    });
     method(TL, 'consolidate', function consolidate() {
       const owner = of(this, transformList.C);
       sync(owner);
       if (owner.ro) readOnly();
       if (!owner.items.length) return null;
-      let m = new Matrix();
-      each(owner.items, item => { const s = S.get(item); m = apply(multiply, m, [matrixOf(values(s.type, s.args))]); s.owner = null; });
-      const one = newTransform(1, [readPart(m, 0), readPart(m, 1), readPart(m, 2), readPart(m, 3), readPart(m, 4), readPart(m, 5)], owner);
+      let m = [1, 0, 0, 1, 0, 0];
+      each(owner.items, item => { const s = S.get(item); m = types.mul(m, values(s.type, s.args)); s.owner = null; });
+      const one = newTransform(1, m, owner);
       S.get(one).owner = owner;
       owner.items = only(one);
       commit(owner);
@@ -463,13 +556,29 @@
     const AnimatedNumberList = animatedList('SVGAnimatedNumberList', numberList);
     const AnimatedTransformList = animatedList('SVGAnimatedTransformList', transformList);
 
+    // `viewBox`: un `SVGRect` que refleja el atributo; sin un `viewBox` valido, todo ceros.
+    const viewBoxOf = el => {
+      const w = words(attr(el, 'viewBox') || ''), none = [0, 0, 0, 0];
+      if (w.length !== 4) return none;
+      const p = [fround(Num(w[0])), fround(Num(w[1])), fround(Num(w[2])), fround(Num(w[3]))];
+      return isFin(p[0]) && isFin(p[1]) && isFin(p[2]) && isFin(p[3]) && p[2] >= 0 && p[3] >= 0 ? p : none;
+    };
+    const AnimatedRect = pair('SVGAnimatedRect', (s, ro) => {
+      const rect = types.rect(0, 0, 0, 0), live = types.state(rect);
+      live.load = () => viewBoxOf(s.el);
+      live.store = v => apply(setAttr, s.el, ['viewBox', fmt(v[0]) + ' ' + fmt(v[1]) + ' ' + fmt(v[2]) + ' ' + fmt(v[3])]);
+      live.ro = ro;
+      return rect;
+    });
+
     const units = iface('SVGUnitTypes');
     constants(units, { __proto__: null, SVG_UNIT_TYPE_UNKNOWN: 0, SVG_UNIT_TYPE_USERSPACEONUSE: 1, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX: 2 });
     // Para las fabricas de `<svg>`.
     classes.number = () => textItem(SVGNumber, '0', null);
     classes.length = () => textItem(SVGLength, '0', null);
     classes.transform = () => newTransform(1, [1, 0, 0, 1, 0, 0], null);
-    classes.fromMatrix = m => newTransform(1, fromMatrix(m), null);
+    classes.fromMatrix = m => newTransform(1, types.valuesOf(m, 'createSVGTransformFromMatrix', 'SVGSVGElement'), null);
+    classes.points = (el, ro) => pointList.create(el, 'points', ro);
     ran('svgdom', classes);
     return classes;
   };
@@ -535,6 +644,13 @@
   for (const n of ['SVGGradientElement', 'SVGPatternElement', 'SVGUseElement', 'SVGImageElement', 'SVGAElement', 'SVGTextPathElement',
     'SVGFEImageElement', 'SVGMPathElement', 'SVGAnimationElement', 'SVGScriptElement']) on(n, 'href', el => animString(el, 'href'));
   on('SVGAElement', 'target', el => animString(el, 'target'));
+  for (const n of ['SVGSVGElement', 'SVGSymbolElement', 'SVGMarkerElement', 'SVGPatternElement', 'SVGViewElement']) {
+    on(n, 'viewBox', el => make(loaded().SVGAnimatedRect, { __proto__: null, el, base: null, anim: null }));
+  }
+  for (const n of ['SVGPolylineElement', 'SVGPolygonElement']) {
+    on(n, 'points', el => loaded().points(el, false));
+    on(n, 'animatedPoints', el => loaded().points(el, true));
+  }
   // El `<svg>` que da el viewport; `null` en el mas externo.
   const parentOf = gopd(g.Node.prototype, 'parentElement') || gopd(g.Element.prototype, 'parentElement');
   member('SVGElement', 'viewportElement', false, function () {
@@ -549,5 +665,8 @@
   factory('createSVGNumber', function createSVGNumber() { return loaded().number(); });
   factory('createSVGLength', function createSVGLength() { return loaded().length(); });
   factory('createSVGTransform', function createSVGTransform() { return loaded().transform(); });
-  factory('createSVGTransformFromMatrix', function createSVGTransformFromMatrix(m) { return loaded().fromMatrix(m); });
+  factory('createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix) {
+    if (!arguments.length) throw new TE("Failed to execute 'createSVGTransformFromMatrix' on 'SVGSVGElement': 1 argument required, but only 0 present.");
+    return loaded().fromMatrix(matrix);
+  });
 }

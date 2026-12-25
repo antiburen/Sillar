@@ -476,13 +476,16 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   hacia otro árbol la pliega allí; `getSelection().toString()` sí devuelve ese texto (sin dar ningún nodo).
 - Documento y globales de otras ventanas (ver Marcos, en rsmium).
 - Interfaces de SVG: existen las de cada elemento (`SVGPathElement`, `SVGRectElement`, `SVGTextElement`...), con su
-  herencia. Están `getBBox` (con el texto, `use` de la misma página e `<image>`; sin las opciones de relleno, trazo o recorte),
-  `getCTM` y `getScreenCTM`, `getTotalLength` y `getPointAtLength` (las curvas se miden sobre una poligonal: diferencias
-  por debajo de la milésima), las medidas de `SVGTextContentElement` (`getNumberOfChars`, `getComputedTextLength`,
-  `getSubStringLength`, posiciones, caja y giro de cada carácter, `getCharNumAtPosition`) y los valores animables:
-  longitudes, números, enumeraciones, sus listas, transformaciones y `href`, con `animVal` igual a `baseVal` (no hay
-  animaciones de SVG). Las matrices y puntos son `DOMMatrix`, `DOMPoint` y `DOMRect`. Faltan `selectSubString`,
-  `points`, `orientType` y `orientAngle` de los marcadores, `isPointInFill`, `isPointInStroke` y las medidas de `textPath`.
+  herencia. Están `getBBox` (con el texto, `use` de la misma página e `<image>`; sin las opciones de relleno, trazo o
+  recorte), `getCTM` y `getScreenCTM`, `getTotalLength` y `getPointAtLength` (las curvas se miden sobre una poligonal;
+  Chrome las aproxima de otra manera y en elipses y rectangulos redondeados difieren hasta un 0,3 %), `isPointInFill` e
+  `isPointInStroke` (contra la geometría que se pinta: un punto a menos de una milésima del borde cuenta como dentro),
+  las medidas de `SVGTextContentElement` (`getNumberOfChars`, `getComputedTextLength`, `getSubStringLength`, posiciones,
+  caja y giro de cada carácter, `getCharNumAtPosition`), `SVGPoint`, `SVGRect` y `SVGMatrix`, y los valores animables:
+  longitudes, números, enumeraciones, sus listas, transformaciones, `viewBox`, `points` y `href`, con `animVal` igual a
+  `baseVal` (no hay animaciones de SVG). Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
+  Chrome: `transform.baseVal[0].matrix` es siempre el mismo objeto (como pide la norma). Faltan `selectSubString`,
+  `orientType` y `orientAngle` de los marcadores y las medidas de `textPath`.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay
   arrastrar y soltar (tampoco `dragstart` del usuario), y `setDragImage` no hace nada.
 - XHR síncrono, sin `loadstart` ni `progress`; un fallo de red lanza `NetworkError`. En los workers bloquea solo su

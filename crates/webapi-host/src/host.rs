@@ -1410,6 +1410,12 @@ pub trait Host {
         let _ = (doc, node);
         Vec::new()
     }
+    /// `isPointInFill` y, con `stroke`, `isPointInStroke`: el punto, en unidades de usuario del
+    /// elemento.
+    fn svg_point_in(&mut self, doc: &Document, node: NodeId, at: (f64, f64), stroke: bool) -> bool {
+        let _ = (doc, node, at, stroke);
+        false
+    }
     /// `getCTM()` y `getScreenCTM()`. `None` si no se dibuja.
     fn svg_ctm(&mut self, doc: &Document, node: NodeId) -> Option<(Matrix2d, Matrix2d)> {
         let _ = (doc, node);

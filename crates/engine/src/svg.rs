@@ -3,7 +3,7 @@
 
 pub(crate) use rsm_svg::{
     Clip, Hidden, MAX_TRACKED_USES, Pictures, Reference, Stage, SvgSize, ctm, geometry, html_clip, html_filter, html_mask, natural_size, needs_hidden_styles,
-    page_hidden_styles, parse_color, path_contains, render, sprites, stages, text_chars, viewport_of,
+    page_hidden_styles, parse_color, path_contains, point_in, render, sprites, stages, text_chars, viewport_of,
 };
 
 use crate::view::{Shared, allowed};

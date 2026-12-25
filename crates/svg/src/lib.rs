@@ -29,7 +29,7 @@ mod util;
 
 pub use clip::{Clip, html_clip};
 pub use filter::{Reference, Stage, html_filter, stages};
-pub use geometry::{Geometry, ctm, geometry, text_chars, viewport_of};
+pub use geometry::{Geometry, ctm, geometry, point_in, text_chars, viewport_of};
 pub use hit::{hit_test, path_contains};
 pub use image::Pictures;
 pub use mask::html_mask;
@@ -1009,14 +1009,14 @@ impl<'a> Renderer<'a> {
                 if r <= 0.0 {
                     return None;
                 }
-                p = Path::ellipse(Point::new(l("cx", vw), l("cy", vh)), r, r);
+                p = ellipse(Point::new(l("cx", vw), l("cy", vh)), r, r);
             }
             "ellipse" => {
                 let (rx, ry) = (l("rx", vw), l("ry", vh));
                 if rx <= 0.0 || ry <= 0.0 {
                     return None;
                 }
-                p = Path::ellipse(Point::new(l("cx", vw), l("cy", vh)), rx, ry);
+                p = ellipse(Point::new(l("cx", vw), l("cy", vh)), rx, ry);
             }
             "line" => {
                 p.move_to(l("x1", vw), l("y1", vh)).line_to(l("x2", vw), l("y2", vh));
@@ -1094,4 +1094,13 @@ fn baseline_offset(baseline: DominantBaseline, m: &rsm_text::VMetrics) -> f32 {
         B::TextBeforeEdge => m.ascent,
         B::TextAfterEdge | B::Ideographic => -m.descent,
     }
+}
+
+/// El trazado de un `<circle>` o `<ellipse>`: como manda la norma, empieza a las 3 y gira hacia
+/// abajo, que es lo que cuentan los guiones, los marcadores y `getPointAtLength`.
+fn ellipse(c: Point, rx: f32, ry: f32) -> Path {
+    let mut p = Path::new();
+    p.arc(c, rx, ry, 0.0, std::f32::consts::TAU, false);
+    p.close();
+    p
 }

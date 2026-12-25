@@ -16,7 +16,7 @@ use rsm_css::StyleEngine;
 use rsm_css::values::Display;
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::path::{Stroke, Verb, stroke_polygons};
-use rsm_gfx::{Builder, Color, Path, Point, Rect, Transform};
+use rsm_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
 use rsm_text::TextShaper;
 
 /// Tramos en que se parte cada curva para medirla.
@@ -135,6 +135,49 @@ pub fn geometry(
         }
     };
     Some(Geometry { bbox: found(bbox), length: 0.0, point: None })
+}
+
+/// `isPointInFill` e `isPointInStroke`: si `at`, en unidades de usuario de `node`, cae en el
+/// relleno de su forma o, con `stroke`, en su trazo. No importa si se pintan; el borde cuenta.
+#[allow(clippy::too_many_arguments)]
+pub fn point_in(
+    doc: &Document,
+    styles: Option<(&StyleEngine, &super::Hidden)>,
+    shaper: &TextShaper,
+    node: NodeId,
+    viewport: (f32, f32),
+    at: Point,
+    stroke: bool,
+    shared: Option<&dyn Resources>,
+) -> bool {
+    if !(at.x.is_finite() && at.y.is_finite()) {
+        return false;
+    }
+    let host = ctm(doc, styles, shaper, node, viewport).map(|m| m.1);
+    let Some((mut r, chain)) = chain(doc, styles, shaper, node, viewport, shared) else { return false };
+    if chain.iter().any(|c| r.prop(c.0, "display").is_some_and(|v| v.trim() == "none")) {
+        return false;
+    }
+    let Some(st) = chain.last().map(|c| c.1.clone()) else { return false };
+    let Some(p) = r.shape(node, &st) else { return false };
+    // El borde cuenta si junto a el hay interior (una linea sola no contiene sus propios puntos);
+    // los margenes solo absorben el redondeo.
+    const EDGE: f32 = 1e-3;
+    const STEP: f32 = 1e-2;
+    let covers = |p: &Path, rule| {
+        let inside = |x: f32, y: f32| super::hit::inside(p, rule, Point::new(at.x + x, at.y + y));
+        inside(0.0, 0.0) || super::hit::near_edge(p, EDGE, at) && (inside(-STEP, -STEP) || inside(STEP, -STEP) || inside(-STEP, STEP) || inside(STEP, STEP))
+    };
+    if !stroke {
+        return covers(&p, if st.even_odd { FillRule::EvenOdd } else { FillRule::NonZero });
+    }
+    if st.width.is_nan() || st.width <= 0.0 {
+        return false;
+    }
+    // El mismo contorno que se pinta, con sus guiones, extremos y uniones.
+    let style = Stroke { width: st.width, cap: st.cap, join: st.join, miter_limit: st.miter, dashes: st.dashes.to_vec(), dash_offset: st.dash_offset };
+    let host = st.non_scaling.then(|| host.and_then(|to| to.invert().map(|back| (to, back)))).flatten();
+    r.outline(&p, &style, host).is_some_and(|outline| covers(&outline, FillRule::NonZero))
 }
 
 /// Los caracteres de un `<text>` o `<tspan>`, en unidades de usuario del `<text>`.

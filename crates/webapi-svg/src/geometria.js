@@ -2,7 +2,7 @@
 // calculo puro, sin estado del anfitrion. En un worker no hay cadenas CSS: ni el constructor las
 // admite ni estan `setMatrixValue` ni `toString`, como manda la norma. Las clases se crean al
 // primer uso: una ventana que no las toca no las paga.
-(function (classOf, member, later, ran, isWorker) {
+(function (classOf, later, ran, isWorker) {
   'use strict';
   const g = globalThis;
   const K = ['m11', 'm12', 'm13', 'm14', 'm21', 'm22', 'm23', 'm24', 'm31', 'm32', 'm33', 'm34', 'm41', 'm42', 'm43', 'm44'];
@@ -454,15 +454,11 @@
   const names = ownKeys(classes);
   for (let i = 0; i < names.length; i++) dp(classes[names[i]].prototype, Sym.toStringTag, { __proto__: null, value: names[i], configurable: true });
   ran('matrix', classes);
-  // Para lo que devuelve el anfitrion (`getCTM`, `getPointAtLength`): sin buscar las clases en la
-  // ventana ni recorrer sus numeros con un iterador.
   return {
     __proto__: null,
     classes,
-    matrix: v => made(DOMMatrix, v.length === 6 ? state(from6(v), true) : state(copy(v), false), true),
     // Escribe los 16 de `v` en una `DOMMatrix` que se pueda cambiar (`populateMatrix`).
     write: (o, v) => { const s = S.get(o); if (!s || !MUTABLE.has(o) || s.v.length !== 16) return false; s.v = copy(v); s.flat = false; return true; },
-    point: (x, y) => new DOMPoint(x, y),
     // Para clonar (ver `geometry::Kind`): lo que viaja de un punto, una matriz o un cuadrilatero, y
     // al reves.
     read: o => {
@@ -495,70 +491,11 @@
   for (const name of ['DOMMatrixReadOnly', 'DOMMatrix', 'DOMPointReadOnly', 'DOMPoint', 'DOMQuad']) later(g, name, () => load().classes[name]);
   // En un worker se quita despues, con lo demas que no tiene.
   later(g, 'WebKitCSSMatrix', () => load().classes.DOMMatrix);
-  // Fabricas de `<svg>`: SVGRect es DOMRect, SVGPoint es DOMPoint y SVGMatrix es DOMMatrix.
-  for (const [k, f] of [['createSVGRect', () => new (classOf('DOMRect'))()], ['createSVGPoint', () => new (load().classes.DOMPoint)()], ['createSVGMatrix', () => new (load().classes.DOMMatrix)()]])
-    member('SVGSVGElement', k, true, { [k]() { return f(); } }[k]);
-  // `viewBox`: SVGAnimatedRect con `baseVal` vivo (lee y escribe el atributo) y `animVal` de solo
-  // lectura (no hay animaciones de SVG). Sin `viewBox` valido, todo es 0.
-  const VB = new WeakMap(), getA = Element.prototype.getAttribute, setA = Element.prototype.setAttribute;
-  dp(VB, 'get', { __proto__: null, value: VB.get }); dp(VB, 'set', { __proto__: null, value: VB.set });
-  // Las palabras de `s`, separadas por espacios o comas.
-  const words = s => {
-    const out = [];
-    let from = -1, n = 0;
-    for (let i = 0; i <= s.length; i++) {
-      const c = i < s.length ? codeAt(s, i) : 32;
-      if (c === 44 || space(c)) {
-        if (from >= 0) dp(out, n++, { __proto__: null, value: slice(s, from, i), writable: true, enumerable: true, configurable: true });
-        from = -1;
-      } else if (from < 0) from = i;
-    }
-    return out;
-  };
-  const parseVB = el => {
-    const s = apply(getA, el, ['viewBox']);
-    const w = s === null ? [] : words(Str(s));
-    if (w.length !== 4) return [0, 0, 0, 0];
-    const p = [Num(w[0]), Num(w[1]), Num(w[2]), Num(w[3])];
-    return finite(p[0]) && finite(p[1]) && finite(p[2]) && finite(p[3]) && p[2] >= 0 && p[3] >= 0 ? p : [0, 0, 0, 0];
-  };
-  const rectProto = (ro) => {
-    const o = {};
-    ['x', 'y', 'width', 'height'].forEach((k, i) => dp(o, k, {
-      get() { return parseVB(VB.get(this))[i]; },
-      set(v) {
-        if (ro) throw new DE('The object is read-only.', 'NoModificationAllowedError');
-        const p = parseVB(VB.get(this)); p[i] = Num(v); apply(setA, VB.get(this), ['viewBox', p[0] + ' ' + p[1] + ' ' + p[2] + ' ' + p[3]]);
-      }, enumerable: true, configurable: true }));
-    return o;
-  };
-  const BASE = rectProto(false), ANIM = rectProto(true);
-  class SVGAnimatedRect { constructor() { throw new TE('Illegal constructor'); } }
-  const AR = SVGAnimatedRect.prototype;
-  for (const [k, P] of [['baseVal', BASE], ['animVal', ANIM]]) dp(AR, k, { get() {
-    const s = VB.get(this); if (!s) throw new TE('Illegal invocation');
-    if (!s[k]) { s[k] = create(P); VB.set(s[k], s.el); }
-    return s[k];
-  }, enumerable: true, configurable: true });
-  dp(AR, Sym.toStringTag, { value: 'SVGAnimatedRect', configurable: true });
-  dp(g, 'SVGAnimatedRect', { value: SVGAnimatedRect, writable: true, configurable: true });
-  for (const n of ['SVGSVGElement', 'SVGSymbolElement', 'SVGMarkerElement', 'SVGPatternElement', 'SVGViewElement']) {
-    member(n, 'viewBox', false, { get() {
-      if (!(this instanceof classOf(n))) throw new TE('Illegal invocation');
-      let a = VB.get(this);
-      if (!a) { a = create(AR); VB.set(a, { __proto__: null, el: this, baseVal: undefined, animVal: undefined }); VB.set(this, a); }
-      return a;
-    } }.get);
-  }
-  // Para lo que pide el anfitrion (`getCTM`, `getPointAtLength`, el clonado). Lo que no se ha
-  // creado no puede tener objetos.
+  // Para lo que pide el anfitrion (el clonado y `populateMatrix`). Lo que no se ha creado no puede
+  // tener objetos.
   return {
     __proto__: null,
-    // Las clases, para `svgdom.js`.
-    classes: () => load().classes,
-    matrix: v => load().matrix(v),
     write: (o, v) => built !== undefined && built.write(o, v),
-    point: (x, y) => load().point(x, y),
     read: o => built === undefined ? undefined : built.read(o),
     make: (k, v) => load().make(k, v),
   };

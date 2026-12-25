@@ -1,0 +1,134 @@
+//! El DOM de SVG que no necesita geometria: `SVGPoint`, `SVGRect`, `SVGMatrix` y las listas, con
+//! lo que Chrome 159 responde. Lo que se pinta se prueba en `rsm-engine`.
+#![forbid(unsafe_code)]
+
+mod common;
+use common::*;
+use rsm_webapi::WindowOptions;
+
+/// Con un `<svg id=s>` dentro, `mk(nombre, atributos)` y `caught(f)`.
+const SETUP: &str = r#"
+    const NS = 'http://www.w3.org/2000/svg';
+    const mk = (name, attrs = {}) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return s.appendChild(e); };
+    const s = document.body.appendChild(document.createElementNS(NS, 'svg'));
+    const caught = f => { try { f(); return 'nada'; } catch (e) { return e.name + ': ' + e.message; } };
+    const tag = v => Object.prototype.toString.call(v).slice(8, -1);
+"#;
+
+fn svg(body: &str) {
+    let (mut w, _) = window_with("<!DOCTYPE html><body></body>", WindowOptions { url: "https://example.test/".into(), ..Default::default() });
+    check(&mut w, &format!("{SETUP}{body}"));
+}
+
+#[test]
+fn puntos_rectangulos_y_matrices_son_los_de_svg() {
+    svg(r#"
+        const p = s.createSVGPoint(), r = s.createSVGRect(), m = s.createSVGMatrix();
+        eq([tag(p), tag(r), tag(m), p instanceof DOMPoint, r instanceof DOMRect, m instanceof DOMMatrix].join(), 'SVGPoint,SVGRect,SVGMatrix,false,false,false');
+        eq(Object.getOwnPropertyNames(SVGPoint.prototype).join(), 'constructor,x,y,matrixTransform');
+        eq(Object.getOwnPropertyNames(SVGRect.prototype).join(), 'constructor,x,y,width,height');
+        eq(Object.getOwnPropertyNames(SVGMatrix.prototype).join(), 'constructor,a,b,c,d,e,f,flipX,flipY,inverse,multiply,rotate,rotateFromVector,scale,scaleNonUniform,skewX,skewY,translate');
+        eq(caught(() => new SVGPoint()).split(':')[0], 'TypeError');
+        p.x = 0.1; m.a = 0.1; eq([p.x, m.a].join(), '0.10000000149011612,0.1', 'puntos float, matrices double');
+        r.width = -5; eq(r.width, -5);
+        const t = s.createSVGMatrix().translate(10, 20).scale(2).rotate(90);
+        eq([t.a, t.b, t.c, t.d, t.e, t.f].map(v => Math.round(v * 100) / 100 + 0).join(' '), '0 2 -2 0 10 20');
+        p.x = 1; p.y = 2;
+        const q = p.matrixTransform(s.createSVGMatrix().translate(5, 7));
+        eq([tag(q), q.x, q.y].join(), 'SVGPoint,6,9');
+        eq(new DOMMatrix().multiply(s.createSVGMatrix().translate(1, 2)).toString(), 'matrix(1, 0, 0, 1, 1, 2)');
+        eq(caught(() => p.matrixTransform()), "TypeError: Failed to execute 'matrixTransform' on 'SVGPoint': 1 argument required, but only 0 present.");
+        eq(caught(() => p.matrixTransform(new DOMMatrix())), "TypeError: Failed to execute 'matrixTransform' on 'SVGPoint': parameter 1 is not of type 'SVGMatrix'.");
+        eq(caught(() => s.createSVGMatrix().scale(0).inverse()), "InvalidStateError: Failed to execute 'inverse' on 'SVGMatrix': The matrix is not invertible.");
+        eq(caught(() => s.createSVGMatrix().rotateFromVector(0, 1)), "InvalidAccessError: Failed to execute 'rotateFromVector' on 'SVGMatrix': Arguments cannot be zero.");
+        eq(caught(() => s.createSVGMatrix().translate(1)), "TypeError: Failed to execute 'translate' on 'SVGMatrix': 2 arguments required, but only 1 present.");
+        eq(caught(() => { s.createSVGMatrix().a = NaN; }), "TypeError: Failed to set the 'a' property on 'SVGMatrix': The provided double value is non-finite.");
+        eq(caught(() => { p.x = NaN; }), "TypeError: Failed to set the 'x' property on 'SVGPoint': The provided float value is non-finite.");
+    "#);
+}
+
+#[test]
+fn los_puntos_de_un_poligono_estan_vivos() {
+    svg(r#"
+        const po = mk('polygon', { points: '0 0 10 0,10 10' }), l = po.points;
+        eq([tag(l), tag(l[0]), l === po.points, l === po.animatedPoints, l.getItem(0) === l[0]].join(), 'SVGPointList,SVGPoint,true,false,true');
+        eq([l.length, l.numberOfItems, Object.keys(l).join(''), 2 in l, 3 in l, l[3]].join(), '3,3,012,true,false,');
+        l[1].x = 20; eq(po.getAttribute('points'), '0 0 20 0 10 10');
+        const p = s.createSVGPoint(); p.x = 3; p.y = 4.5;
+        eq(l.appendItem(p), p); eq(po.getAttribute('points'), '0 0 20 0 10 10 3 4.5');
+        p.y = 5; eq(po.getAttribute('points'), '0 0 20 0 10 10 3 5', 'el que entra sigue siendo el mismo');
+        const q = l.appendItem(l[0]); assert(q !== l[0], 'lo que ya esta en la lista entra como copia');
+        const other = mk('polygon'); assert(other.points.appendItem(l[0]) !== l[0]); eq(other.getAttribute('points'), '0 0');
+        l[0] = s.createSVGPoint(); eq(po.getAttribute('points'), '0 0 20 0 10 10 3 5 0 0');
+        const first = l[0];
+        po.setAttribute('points', '7 8 9 10');
+        eq([l.length, l[0].x, l[0] === first].join(), '2,7,false');
+        first.x = 100; eq(po.getAttribute('points'), '7 8 9 10', 'lo que salio de la lista ya no escribe');
+        const gone = l.removeItem(0); gone.x = 50; eq(po.getAttribute('points'), '9 10');
+        l.clear(); eq(po.getAttribute('points'), null);
+        for (const [text, len] of [['1 2 3', 1], ['1 2 3 4 x', 0], ['1,2,,3,4', 0], ['1 2,3 4,', 2], [' 1-2 3-4', 2], ['1e2 .5', 1]]) eq(mk('polyline', { points: text }).points.length, len, text);
+        const two = mk('polyline', { points: '1 2' }).points;
+        eq(caught(() => two.getItem(10)), "IndexSizeError: Failed to execute 'getItem' on 'SVGPointList': The index provided (10) is greater than the maximum bound (1).");
+        eq(caught(() => two.removeItem(1)), "IndexSizeError: Failed to execute 'removeItem' on 'SVGPointList': The index provided (1) is greater than or equal to the maximum bound (1).");
+        eq(caught(() => { two[1] = s.createSVGPoint(); }), "IndexSizeError: Failed to set an indexed property [1] on 'SVGPointList': The index provided (1) is greater than or equal to the maximum bound (1).");
+        eq(caught(() => two.appendItem(new DOMPoint())), "TypeError: Failed to execute 'appendItem' on 'SVGPointList': parameter 1 is not of type 'SVGPoint'.");
+        const fixed = po.animatedPoints; po.setAttribute('points', '1 1');
+        eq(caught(() => { fixed[0].x = 9; }), "NoModificationAllowedError: Failed to set the 'x' property on 'SVGPoint': This object is read-only.");
+        eq(caught(() => fixed.clear()).split(':')[0], 'NoModificationAllowedError');
+    "#);
+}
+
+#[test]
+fn las_demas_listas_copian_y_se_vacian_con_un_valor_malo() {
+    svg(r#"
+        const a = mk('text', { rotate: '1' }), b = mk('text');
+        const item = a.rotate.baseVal.getItem(0), copy = b.rotate.baseVal.appendItem(item);
+        item.value = 9;
+        eq([a.getAttribute('rotate'), b.getAttribute('rotate'), copy === item].join(), '9,1,false');
+        const l = a.rotate.baseVal; l.appendItem(l[0]); eq(a.getAttribute('rotate'), '9 9');
+        const g = mk('g', { transform: 'translate(1)' }), h = mk('g');
+        h.transform.baseVal.appendItem(g.transform.baseVal.getItem(0));
+        eq([g.getAttribute('transform'), h.getAttribute('transform')].join(), 'translate(1),translate(1)');
+        for (const [name, attrs, read] of [['text', { rotate: '1 2 x 4' }, 'rotate'], ['text', { rotate: '1,,2' }, 'rotate'], ['text', { x: '1 2 x 4' }, 'x'], ['g', { transform: 'translate(1) bogus(2)' }, 'transform']])
+            eq(mk(name, attrs)[read].baseVal.length, 0, JSON.stringify(attrs));
+    "#);
+}
+
+#[test]
+fn la_matriz_de_una_transformacion_y_view_box_estan_vivos() {
+    svg(r#"
+        const g = mk('g', { transform: 'translate(1 2)' }), t = g.transform.baseVal[0], m = t.matrix;
+        eq([tag(m), m.e, m.f, t.matrix === m].join(), 'SVGMatrix,1,2,true');
+        m.e = 50; eq(g.getAttribute('transform'), 'matrix(1 0 0 1 50 2)'); eq(t.type, SVGTransform.SVG_TRANSFORM_MATRIX);
+        t.setScale(2, 3); eq([m.a, m.d, m.e].join(), '2,3,0');
+        eq(caught(() => { g.transform.animVal[0].matrix.a = 1; }).split(':')[0], 'NoModificationAllowedError');
+        const moved = s.createSVGTransformFromMatrix(s.createSVGMatrix().translate(3, 4)); eq([moved.type, moved.matrix.e].join(), '1,3');
+        eq(caught(() => s.createSVGTransformFromMatrix(new DOMMatrix())), "TypeError: Failed to execute 'createSVGTransformFromMatrix' on 'SVGSVGElement': parameter 1 is not of type 'SVGMatrix'.");
+        eq(caught(() => moved.setMatrix()), "TypeError: Failed to execute 'setMatrix' on 'SVGTransform': 1 argument required, but only 0 present.");
+        s.setAttribute('viewBox', '1 2 3 4');
+        const vb = s.viewBox.baseVal;
+        eq([tag(vb), vb.x, vb.height, vb === s.viewBox.baseVal].join(), 'SVGRect,1,4,true');
+        vb.width = 30; eq(s.getAttribute('viewBox'), '1 2 30 4');
+        s.setAttribute('viewBox', '0 0 8 9'); eq(vb.width, 8);
+        eq(caught(() => { s.viewBox.animVal.x = 1; }).split(':')[0], 'NoModificationAllowedError');
+    "#);
+}
+
+/// Las clases se crean al primer uso: lo que la pagina haya cambiado antes no les llega.
+#[test]
+fn las_clases_de_svg_no_pasan_por_lo_de_la_pagina() {
+    svg(r#"
+        const po = mk('polygon', { points: '1 2 3 4' });
+        let seen = 0;
+        const hit = () => { seen++; };
+        const trap = (o, k, d) => Object.defineProperty(o, k, Object.assign(Object.create(null), d, { configurable: true }));
+        trap(Object.prototype, 'get', { get: hit });
+        trap(Object.prototype, 'value', { get: hit });
+        trap(Array.prototype, '0', { set: hit });
+        WeakMap.prototype.get = hit; WeakMap.prototype.set = hit; Array.prototype.forEach = hit; Array.prototype[Symbol.iterator] = hit;
+        const x = po.points[1].x, e = s.createSVGMatrix().translate(5, 6).e, y = s.createSVGPoint().y, w = s.createSVGRect().width;
+        po.points[0].x = 8;
+        delete Object.prototype.get; delete Object.prototype.value; delete Array.prototype['0'];
+        eq([x, e, y, w, po.getAttribute('points'), seen].join(), '3,5,0,0,8 2 3 4,0');
+    "#);
+}

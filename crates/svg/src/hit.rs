@@ -290,7 +290,16 @@ pub(super) fn inside(p: &Path, rule: FillRule, at: Point) -> bool {
 }
 
 /// El punto esta a `half` o menos del trazado.
-fn near(p: &Path, half: f32, at: Point) -> bool {
+pub(super) fn near(p: &Path, half: f32, at: Point) -> bool {
+    near_lines(p, half, at, false)
+}
+
+/// Como `near`, contando los lados con los que el relleno cierra cada tramo.
+pub(super) fn near_edge(p: &Path, half: f32, at: Point) -> bool {
+    near_lines(p, half, at, true)
+}
+
+fn near_lines(p: &Path, half: f32, at: Point, closed: bool) -> bool {
     let close = |a: Point, b: Point| {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let len = dx * dx + dy * dy;
@@ -298,7 +307,8 @@ fn near(p: &Path, half: f32, at: Point) -> bool {
         let (cx, cy) = (a.x + t * dx - at.x, a.y + t * dy - at.y);
         cx * cx + cy * cy <= half * half
     };
-    flatten(p).iter().any(|l| l.windows(2).any(|w| close(w[0], w[1])) || (l.len() == 1 && close(l[0], l[0])))
+    let shut = |l: &[Point]| closed && l.len() > 1 && close(l[l.len() - 1], l[0]);
+    flatten(p).iter().any(|l| l.windows(2).any(|w| close(w[0], w[1])) || (l.len() == 1 && close(l[0], l[0])) || shut(l))
 }
 
 #[cfg(test)]
