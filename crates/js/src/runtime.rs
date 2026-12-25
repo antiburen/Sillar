@@ -183,6 +183,17 @@ pub(crate) enum P {
     SuppressedError,
     DisposableStack,
     AsyncDisposableStack,
+    /// El espacio de nombres `Temporal` y sus prototipos, los ultimos: hasta que el realm los usa
+    /// valen `Object.prototype` (ver `temporal.rs`).
+    Temporal,
+    TemporalDuration,
+    TemporalInstant,
+    TemporalPlainDate,
+    TemporalPlainTime,
+    TemporalPlainDateTime,
+    TemporalPlainYearMonth,
+    TemporalPlainMonthDay,
+    TemporalZonedDateTime,
     Count,
 }
 
@@ -528,6 +539,8 @@ pub struct Runtime {
     /// presupuesto cuenta trabajo y no espera (otro proceso con turno, una respuesta sincrona).
     pub(crate) budget_clock: Option<crate::BudgetClock>,
     pub(crate) budget_start: Option<std::time::Duration>,
+    /// Las zonas con nombre que se han usado y sus cambios de hora (ver `intl/zones.rs`).
+    pub(crate) zones: Vec<crate::intl::zones::ZoneRules>,
     // Caja a proposito: la tabla guarda punteros y una clase de mas no vuelve a costar la tabla.
     #[allow(clippy::vec_box)]
     pub(crate) classes: Vec<Box<crate::api::HostClass>>,
@@ -574,8 +587,8 @@ pub struct Runtime {
     pub(crate) tz_table: Vec<(i64, i32)>,
     /// Nombre IANA de esa zona; vacio si no se sabe.
     pub(crate) tz_name: String,
-    /// Las zonas con nombre que se han usado y sus cambios de hora (ver `intl/zones.rs`).
-    pub(crate) zones: Vec<crate::intl::zones::ZoneRules>,
+    /// La zona local como la usa `Temporal`; se rehace si cambia la de `Date`.
+    pub(crate) temporal_zone: Option<rsm_temporal::NamedZone>,
     /// Nombres de la zona local ya calculados para `Date.prototype.toString`, por desplazamiento.
     pub(crate) tz_labels: Vec<(i32, String)>,
     /// Idioma por defecto de `Intl`, tal como lo dio el anfitrion.
@@ -657,6 +670,7 @@ impl Runtime {
             free_roots: Rc::default(),
             embed: None,
             protos: [dummy; P::Count as usize],
+            zones: Vec::new(),
             global: dummy,
             window: dummy,
             lex_vals: Vec::new(),
@@ -718,7 +732,7 @@ impl Runtime {
             tz_offset_min: 0,
             tz_table: Vec::new(),
             tz_name: String::new(),
-            zones: Vec::new(),
+            temporal_zone: None,
             tz_labels: Vec::new(),
             default_locale: String::new(),
             modules: Default::default(),

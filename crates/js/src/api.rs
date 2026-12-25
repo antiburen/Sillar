@@ -2832,6 +2832,7 @@ impl Runtime {
     pub fn set_timezone_offset(&mut self, minutes_east: i32) {
         self.tz_offset_min = minutes_east.clamp(-24 * 60, 24 * 60);
         self.tz_labels.clear();
+        self.temporal_zone = None;
     }
     /// Fija la zona horaria local de `Date` como una tabla de cambios de desplazamiento:
     /// desde cada instante UTC (ms desde 1970) rigen esos minutos al este de UTC, hasta el
@@ -2852,6 +2853,7 @@ impl Runtime {
         t.sort_by_key(|c| c.0);
         self.tz_table = t;
         self.tz_labels.clear();
+        self.temporal_zone = None;
     }
     /// Fija el nombre IANA (`Europe/Madrid`) de la zona de [`Runtime::set_timezone`], el que da
     /// `Intl`. Vacio (o si no parece un nombre): se deduce de los cambios.
@@ -2863,6 +2865,7 @@ impl Runtime {
             _ => String::new(),
         };
         self.tz_labels.clear();
+        self.temporal_zone = None;
     }
     /// Fija el idioma por defecto de `Intl` y de los metodos `toLocale*` (una etiqueta BCP 47,
     /// la que el anfitrion anuncie a las paginas). Si no es valida o no hay datos para ella rige
@@ -2870,6 +2873,7 @@ impl Runtime {
     pub fn set_default_locale(&mut self, tag: &str) {
         self.default_locale = tag.chars().take(64).collect();
         self.tz_labels.clear();
+        self.temporal_zone = None;
     }
     /// Manejador para interrumpir la ejecucion desde otro hilo.
     pub fn interrupt_handle(&self) -> InterruptHandle {

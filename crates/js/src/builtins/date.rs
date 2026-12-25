@@ -676,6 +676,7 @@ pub(super) fn init(rt: &mut Runtime) {
         }
     }
     rt.method(p, "toJSON", 1, to_json);
+    rt.method(p, "toTemporalInstant", 0, crate::temporal::to_temporal_instant);
     let f = rt.native_fn("[Symbol.toPrimitive]", 1, to_primitive);
     rt.def(p, sym::TO_PRIMITIVE, Value::obj(f), A_C);
 }

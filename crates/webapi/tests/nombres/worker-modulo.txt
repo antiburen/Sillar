@@ -118,6 +118,7 @@
 0:DedicatedWorkerGlobalScope.TaskController w-c function
 0:DedicatedWorkerGlobalScope.TaskPriorityChangeEvent w-c function
 0:DedicatedWorkerGlobalScope.TaskSignal w-c function
+0:DedicatedWorkerGlobalScope.Temporal w-c object
 0:DedicatedWorkerGlobalScope.TextDecoder w-c function
 0:DedicatedWorkerGlobalScope.TextDecoderStream --c getset
 0:DedicatedWorkerGlobalScope.TextEncoder w-c function

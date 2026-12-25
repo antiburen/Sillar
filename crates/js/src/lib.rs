@@ -156,7 +156,8 @@
 //! - `SharedArrayBuffer`, `Atomics` y `ShadowRealm`.
 //! - Lo posterior a ES2023, salvo `groupBy`, `Promise.withResolvers` y
 //!   `isWellFormed`: faltan el global `Iterator` y sus ayudantes, las operaciones
-//!   de conjuntos de `Set`, los ArrayBuffer redimensionables y `Temporal`.
+//!   de conjuntos de `Set` y los ArrayBuffer redimensionables. `Temporal` esta (ver
+//!   `rsm-temporal`), sin los calendarios `chinese`, `dangi` e `islamic-umalqura`.
 //! - RegExp: cadenas de varios caracteres en clases `v` y propiedades de
 //!   secuencias (`RGI_Emoji`...). Dan SyntaxError. Un patron que agota el
 //!   presupuesto de pasos lanza Error.
@@ -215,6 +216,7 @@ mod ops;
 mod perfil;
 mod runtime;
 mod stdlib;
+mod temporal;
 mod window;
 
 pub use api::{

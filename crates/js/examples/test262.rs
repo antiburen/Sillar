@@ -18,7 +18,6 @@ use std::time::Duration;
 
 /// Caracteristicas declaradas como no soportadas por el motor.
 const UNSUPPORTED: &[&str] = &[
-    "Temporal",
     "ShadowRealm",
     "decorators",
     "source-phase-imports",
@@ -38,7 +37,6 @@ const UNSUPPORTED: &[&str] = &[
     "export-defer",
     "regexp-buffer-boundaries",
     // Intl: lo que el motor declara como no soportado.
-    "Intl.Era-monthcode",
     "intl-normative-optional",
 ];
 

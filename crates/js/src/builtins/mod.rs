@@ -191,10 +191,12 @@ pub(crate) fn init(rt: &mut Runtime, window: Option<ObjId>) {
     // Todos los prototipos existen antes de poblarlos.
     let op = rt.heap.alloc_obj(Object { proto: ProtoRef::NONE, flags: oflags::EXTENSIBLE, ..Object::default() });
     rt.protos[P::Object as usize] = op;
-    for i in 1..P::Count as usize {
+    for i in 1..P::Temporal as usize {
         let proto = Value::obj(op);
         rt.protos[i] = rt.heap.alloc_obj(Object { proto: proto.into(), flags: oflags::EXTENSIBLE, ..Object::default() });
     }
+    // Los de `Temporal` se crean cuando se usen.
+    rt.protos[P::Temporal as usize..].fill(op);
     rt.global = rt.new_object();
     if let Some(window) = window {
         // Antes de poblarlo: nada llega a nombrar el objeto recien hecho.
@@ -226,4 +228,5 @@ pub(crate) fn init(rt: &mut Runtime, window: Option<ObjId>) {
     crate::buffers::init(rt);
     global::init(rt);
     crate::intl::init(rt);
+    crate::temporal::init(rt);
 }

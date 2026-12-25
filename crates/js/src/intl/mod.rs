@@ -11,7 +11,7 @@ pub(crate) use std::rc::Rc;
 pub(crate) mod collator;
 pub(crate) mod data;
 pub(crate) mod datetime;
-mod duration;
+pub(crate) mod duration;
 pub(crate) mod locale;
 mod locale_info;
 mod misc;

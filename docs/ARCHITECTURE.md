@@ -270,7 +270,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | js-syntax | js-base | JS engine front end: lexer, AST, parser with early errors, regular expressions |
 | js-compiler | js-base, js-syntax | JS engine compiler: AST to bytecode, scopes and captures |
 | temporal | - | `Temporal` without the engine: parsing, exact time arithmetic, calendars and the classes the script sees |
-| js | js-base, js-syntax, js-compiler, shmem | VM, GC, builtins, `Intl` and modules, without knowing about the DOM; re-exports `Value` from js-base |
+| js | js-base, js-syntax, js-compiler, shmem, temporal | VM, GC, builtins, `Intl` and modules, without knowing about the DOM; re-exports `Value` from js-base |
 | wasm | shmem | WebAssembly: decoder, validator and interpreter (no JIT), store and instantiation |
 | webapi-wasm | wasm, js, webapi-core | WebAssembly JS API (web API area) |
 | image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |

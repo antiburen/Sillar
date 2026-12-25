@@ -256,7 +256,8 @@ fn formato_de_duraciones() {
         ("try { new Intl.DurationFormat('en').format({}) } catch (e) { e.name }", "TypeError"),
         ("try { new Intl.DurationFormat('en').format({hours: 1, minutes: -1}) } catch (e) { e.name }", "RangeError"),
         ("try { new Intl.DurationFormat('en').format({seconds: 2 ** 53}) } catch (e) { e.name }", "RangeError"),
-        ("try { new Intl.DurationFormat('en').format('PT1H') } catch (e) { e.name }", "RangeError"),
+        ("new Intl.DurationFormat('en').format('PT1H')", "1 hr"),
+        ("try { new Intl.DurationFormat('en').format('1 hora') } catch (e) { e.name }", "RangeError"),
         ("try { new Intl.DurationFormat('en', {hours: 'numeric', minutes: 'long'}) } catch (e) { e.name }", "RangeError"),
         ("try { Intl.DurationFormat() } catch (e) { e.name }", "TypeError"),
     ]);

@@ -484,6 +484,7 @@
 0:Window.TaskController w-c function
 0:Window.TaskPriorityChangeEvent w-c function
 0:Window.TaskSignal w-c function
+0:Window.Temporal w-c object
 0:Window.Text w-c function
 0:Window.TextDecoder w-c function
 0:Window.TextDecoderStream --c getset

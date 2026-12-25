@@ -207,7 +207,7 @@ impl Runtime {
         self.leave(r)
     }
 
-    fn add_lazy_data(&mut self, obj: Value, key: PropKey, attrs: u8, f: Value) -> Res<()> {
+    pub(crate) fn add_lazy_data(&mut self, obj: Value, key: PropKey, attrs: u8, f: Value) -> Res<()> {
         let Some(o) = obj.as_obj().filter(|&o| !matches!(self.heap.obj(o).kind, Kind::Proxy(..) | Kind::Namespace(_))) else {
             return Err(self.type_err("define_lazy_property called on non-object"));
         };

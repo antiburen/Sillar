@@ -105,8 +105,19 @@ fn create(rt: &mut Runtime, locales: Value, options: Value) -> Res<DurationForma
 /// ToDurationRecord e IsValidDuration.
 fn record(rt: &mut Runtime, input: Value) -> Res<[f64; 10]> {
     let Some(o) = input.as_obj() else {
-        return Err(if input.is_string() { rt.range_err("Invalid duration string") } else { rt.type_err("Duration must be an object") });
+        if !input.is_string() {
+            return Err(rt.type_err("Duration must be an object"));
+        }
+        let text = rt.to_rust_string(input)?;
+        let parsed = rsm_temporal::parse::duration(&text).and_then(|v| rsm_temporal::Duration::new(v).ok());
+        return match parsed {
+            Some(d) => Ok(d.0),
+            None => Err(rt.range_err("Invalid duration string")),
+        };
     };
+    if let Some(rsm_temporal::Slot::Duration(d)) = crate::temporal::slot_of(rt, input) {
+        return Ok(d.0);
+    }
     let mut d = [0.0f64; 10];
     let mut any = false;
     // Las propiedades se leen en orden alfabetico.
@@ -149,6 +160,13 @@ fn combined(d: &[f64; 10], i: usize) -> Dec {
     let scale = NANOS[i - 3].unsigned_abs();
     let text = format!("{}.{:0places$}", total.unsigned_abs() / scale, total.unsigned_abs() % scale);
     Dec::parse(&text, total < 0).unwrap_or_else(|| Dec::from_f64(d[i]))
+}
+
+/// `Temporal.Duration.prototype.toLocaleString`.
+pub(crate) fn to_locale_string(rt: &mut Runtime, d: [f64; 10], locales: Value, options: Value) -> Res<Value> {
+    let f = create(rt, locales, options)?;
+    let (parts, _) = partition(rt, &f, &d)?;
+    Ok(rt.str(&join(&parts)))
 }
 
 /// PartitionDurationFormatPattern: las partes y, para cada una, su unidad (vacia en las

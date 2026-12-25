@@ -7,7 +7,7 @@ front end (lexer, AST, parser, RegExp) in `rsm-js-syntax` and the bytecode compi
 crate re-exports `Value`.
 
 ## Allowed dependencies
-`rsm-js-base`, `rsm-js-syntax`, `rsm-js-compiler`, `rsm-shmem` (`SharedArrayBuffer`).
+`rsm-js-base`, `rsm-js-syntax`, `rsm-js-compiler`, `rsm-shmem` (`SharedArrayBuffer`), `rsm-temporal` (`Temporal`).
 
 ## Public interface
 - `Runtime` with `Limits`: `eval`, modules (`compile_module`, `link_module`, `evaluate_module`), realms,

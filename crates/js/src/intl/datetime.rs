@@ -26,41 +26,46 @@ pub(crate) enum Zone {
 }
 
 #[derive(Default, Clone)]
-struct Want {
-    weekday: Option<&'static str>,
-    era: Option<&'static str>,
-    year: Option<&'static str>,
-    month: Option<&'static str>,
-    day: Option<&'static str>,
-    day_period: Option<&'static str>,
-    hour: Option<&'static str>,
-    minute: Option<&'static str>,
-    second: Option<&'static str>,
-    fraction: Option<u32>,
-    zone_name: Option<&'static str>,
+pub(crate) struct Want {
+    pub(crate) weekday: Option<&'static str>,
+    pub(crate) era: Option<&'static str>,
+    pub(crate) year: Option<&'static str>,
+    pub(crate) month: Option<&'static str>,
+    pub(crate) day: Option<&'static str>,
+    pub(crate) day_period: Option<&'static str>,
+    pub(crate) hour: Option<&'static str>,
+    pub(crate) minute: Option<&'static str>,
+    pub(crate) second: Option<&'static str>,
+    pub(crate) fraction: Option<u32>,
+    pub(crate) zone_name: Option<&'static str>,
 }
 
+#[derive(Clone)]
 pub(crate) struct DateFormat {
     locale: String,
     node: Node,
     data: &'static str,
-    calendar: &'static str,
-    zone: Zone,
+    pub(crate) calendar: &'static str,
+    pub(crate) zone: Zone,
     zone_name: String,
-    hour_cycle: Option<&'static str>,
-    date_style: Option<&'static str>,
-    time_style: Option<&'static str>,
-    want: Want,
+    pub(crate) hour_cycle: Option<&'static str>,
+    /// El ciclo que se usaria si hubiera hora, y lo que se pidio antes de rellenarlo: de ahi
+    /// salen los formatos de `Temporal`.
+    pub(crate) hour_default: &'static str,
+    pub(crate) asked: Want,
+    pub(crate) date_style: Option<&'static str>,
+    pub(crate) time_style: Option<&'static str>,
+    pub(crate) want: Want,
     /// Patrones de fecha y de hora (vacios si no hay) y el que los une.
-    date_pat: String,
-    time_pat: String,
+    pub(crate) date_pat: String,
+    pub(crate) time_pat: String,
     glue: String,
     /// Como `glue`, para un intervalo de horas dentro de un dia.
     range_glue: String,
 }
 
 /// Campos (clase, longitud) de un patron o de un esqueleto.
-type Skeleton = Vec<(char, usize)>;
+pub(crate) type Skeleton = Vec<(char, usize)>;
 /// Candidato: distancia, patron y su esqueleto.
 type Candidate = (usize, &'static str, Skeleton);
 
@@ -107,6 +112,11 @@ fn zone_groups() -> impl Iterator<Item = (i32, i32, u8, &'static str)> {
 }
 
 impl Runtime {
+    /// El nombre de la zona local.
+    pub(crate) fn local_zone_name(&self) -> String {
+        self.local_zone().3
+    }
+
     /// Firma de la zona local: (estandar, verano, regla) y su nombre.
     fn local_zone(&self) -> (i32, i32, u8, String) {
         let minutes = |t: f64| self.tz_secs_at(t) / 60;
@@ -167,7 +177,7 @@ impl Runtime {
     }
 }
 
-fn offset_name(min: i32) -> String {
+pub(crate) fn offset_name(min: i32) -> String {
     format!("{}{:02}:{:02}", if min < 0 { '-' } else { '+' }, min.abs() / 60, min.abs() % 60)
 }
 
@@ -191,7 +201,7 @@ pub(crate) fn supported_zones(rt: &Runtime) -> Vec<String> {
 }
 
 /// Interpreta la opcion `timeZone`.
-fn parse_zone(rt: &mut Runtime, tz: &str) -> Option<(Zone, String)> {
+pub(crate) fn parse_zone(rt: &mut Runtime, tz: &str) -> Option<(Zone, String)> {
     if tz.starts_with(['+', '-']) {
         return parse_offset(tz);
     }
@@ -336,7 +346,7 @@ fn class(c: char) -> char {
 }
 
 /// Campos (clase, longitud) de un esqueleto o de un patron.
-fn skeleton(p: &str) -> Vec<(char, usize)> {
+pub(crate) fn skeleton(p: &str) -> Vec<(char, usize)> {
     let mut out: Vec<(char, usize)> = Vec::new();
     for t in tokenize(p) {
         if let Tok::Field(c, n) = t
@@ -433,7 +443,7 @@ impl DateFormat {
         })
     }
     /// Mejor patron de CLDR para unos campos.
-    fn best(&self, want: &[(char, usize)]) -> String {
+    pub(crate) fn best(&self, want: &[(char, usize)]) -> String {
         if want.is_empty() {
             return String::new();
         }
@@ -476,7 +486,7 @@ impl DateFormat {
     }
 
     /// Construye los patrones a partir de los campos pedidos.
-    fn build_from_fields(&mut self) {
+    pub(crate) fn build_from_fields(&mut self) {
         let w = self.want.clone();
         let text = |v: Option<&str>| match v {
             Some("long") => 4,
@@ -557,7 +567,7 @@ impl DateFormat {
     }
 
     /// Construye los patrones a partir de `dateStyle` y `timeStyle`.
-    fn build_from_styles(&mut self) {
+    pub(crate) fn build_from_styles(&mut self) {
         let idx = |s: &str| ["full", "long", "medium", "short"].iter().position(|x| *x == s).unwrap_or(2);
         if let Some(d) = self.date_style {
             self.date_pat = self.node.sub("d.df").s(idx(d)).to_string();
@@ -929,6 +939,11 @@ const STYLES: [&str; 4] = ["full", "long", "medium", "short"];
 
 /// CreateDateTimeFormat. `required` y `defaults`: 0 fecha, 1 hora, 2 cualquiera o todo.
 pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value, required: u8, defaults: u8) -> Res<DateFormat> {
+    create_in(rt, locales, options, required, defaults, None)
+}
+
+/// [`create`] con la zona de una fecha de `Temporal`, que las opciones no pueden cambiar.
+pub(crate) fn create_in(rt: &mut Runtime, locales: Value, options: Value, required: u8, defaults: u8, fixed: Option<(Zone, String)>) -> Res<DateFormat> {
     let requested = rt.canonical_locales(locales)?;
     let o = rt.coerce_opts(options)?;
     rt.opt_matcher(o)?;
@@ -956,7 +971,12 @@ pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value, required:
     ];
     let r = rt.resolve_locale(&requested, &mut keys);
     let tz = rt.opt_get(o, "timeZone")?;
-    let (zone, zone_name) = if tz.is_undefined() {
+    let (zone, zone_name) = if let Some(fixed) = fixed {
+        if !tz.is_undefined() {
+            return Err(rt.type_err("timeZone option cannot be used with a Temporal.ZonedDateTime"));
+        }
+        fixed
+    } else if tz.is_undefined() {
         (Zone::Local, rt.local_zone().3)
     } else {
         let s = rt.to_rust_string(tz)?;
@@ -982,6 +1002,7 @@ pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value, required:
     rt.opt_enum(o, "formatMatcher", &["basic", "best fit"])?;
     let date_style = rt.opt_enum(o, "dateStyle", &STYLES)?;
     let time_style = rt.opt_enum(o, "timeStyle", &STYLES)?;
+    let asked = w.clone();
     let explicit = w.weekday.is_some()
         || w.era.is_some()
         || w.year.is_some()
@@ -1019,9 +1040,9 @@ pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value, required:
             w.second = Some("numeric");
         }
     }
-    let hour_cycle = if w.hour.is_some() || time_style.is_some() {
+    let hour_default = {
         let locale_default = default_hour_cycle(&r.lang, &r.region);
-        Some(match hour12 {
+        match hour12 {
             Some(true) => {
                 if locale_default == "h11" {
                     "h11"
@@ -1038,10 +1059,9 @@ pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value, required:
             }
             None if keys[1].value.is_empty() => locale_default,
             None => keys[1].value,
-        })
-    } else {
-        None
+        }
     };
+    let hour_cycle = (w.hour.is_some() || time_style.is_some()).then_some(hour_default);
     let mut locale = r.locale.clone();
     if hour12.is_some()
         && let Some(mut t) = locale::Tag::parse(&locale)
@@ -1058,6 +1078,8 @@ pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value, required:
         zone,
         zone_name,
         hour_cycle,
+        hour_default,
+        asked,
         date_style,
         time_style,
         want: w,
@@ -1097,7 +1119,7 @@ fn ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 /// Valor de tiempo de un argumento de `format`.
-fn time_arg(rt: &mut Runtime, v: Value) -> Res<f64> {
+pub(crate) fn time_arg(rt: &mut Runtime, v: Value) -> Res<f64> {
     let t = if v.is_undefined() { rt.now_ms() } else { rt.to_number(v)? };
     let t = time_clip(t);
     if t.is_nan() {
@@ -1109,7 +1131,7 @@ fn time_arg(rt: &mut Runtime, v: Value) -> Res<f64> {
 fn format_bound(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (_, this) = rt.fn_data(&a);
     let f = this_df(rt, this)?;
-    let t = time_arg(rt, rt.arg(&a, 0))?;
+    let (f, t) = crate::temporal::format::value_arg(rt, &f, rt.arg(&a, 0))?;
     let s = join(&f.parts(rt, t));
     Ok(rt.str(&s))
 }
@@ -1121,7 +1143,7 @@ fn format_getter(rt: &mut Runtime, a: Args) -> Res<Value> {
 
 fn format_to_parts(rt: &mut Runtime, a: Args) -> Res<Value> {
     let f = this_df(rt, a.this)?;
-    let t = time_arg(rt, rt.arg(&a, 0))?;
+    let (f, t) = crate::temporal::format::value_arg(rt, &f, rt.arg(&a, 0))?;
     let parts = f.parts(rt, t);
     rt.parts_array(&parts, None)
 }
@@ -1134,12 +1156,7 @@ fn format_range(rt: &mut Runtime, a: Args) -> Res<Value> {
     if s.is_undefined() || e.is_undefined() {
         return Err(rt.type_err("startDate and endDate are required"));
     }
-    let x = rt.to_number(s)?;
-    let y = rt.to_number(e)?;
-    let (x, y) = (time_clip(x), time_clip(y));
-    if x.is_nan() || y.is_nan() {
-        return Err(rt.range_err("Invalid time value"));
-    }
+    let (f, x, y) = crate::temporal::format::range_args(rt, &f, s, e)?;
     let (parts, src) = f.range_parts(rt, x, y);
     if which == 0 { Ok(rt.str(&join(&parts))) } else { rt.parts_array(&parts, Some(("source", &src))) }
 }

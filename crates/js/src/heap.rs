@@ -1250,6 +1250,8 @@ pub(crate) enum Kind {
     /// Envoltorio de primitivo.
     Prim(Value),
     Date(f64),
+    /// Un objeto de `Temporal`.
+    Temporal(Box<rsm_temporal::Slot>),
     RegExp(Box<RegExpData>),
     Map(Box<MapData>),
     Set(Box<MapData>),
@@ -1614,7 +1616,7 @@ impl Marks<'_> {
             self.value(v);
         }
         match &ob.kind {
-            Kind::Plain | Kind::Native(..) | Kind::Error | Kind::RawJson | Kind::Date(_) | Kind::Buffer(_) | Kind::HostFn(_) => {}
+            Kind::Plain | Kind::Native(..) | Kind::Error | Kind::RawJson | Kind::Date(_) | Kind::Temporal(_) | Kind::Buffer(_) | Kind::HostFn(_) => {}
             // El enlace que le puso su anfitrion (`Runtime::set_host_link`).
             Kind::Host(..) => {
                 if let Some(o) = ob.len.checked_sub(1) {
@@ -3535,6 +3537,7 @@ fn obj_bytes(o: &Object) -> usize {
             Kind::Map(m) | Kind::Set(m) => m.bytes(),
             Kind::Array(v) => v.capacity() * 8,
             Kind::Arguments(a) => (a.elems.capacity() + a.map.capacity()) * 8 + 48,
+            Kind::Temporal(_) => size_of::<rsm_temporal::Slot>(),
             Kind::Buffer(b) if b.wasm => 0,
             Kind::Buffer(b) => b.data.capacity(),
             Kind::Gen(g) => g.regs.capacity() * 8 + 96,

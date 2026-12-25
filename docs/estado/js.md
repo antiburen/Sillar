@@ -1,8 +1,8 @@
 # js
 
-**Resumen:** ES2023, y parte de lo posterior, en scripts y módulos ES: parser, bytecode, VM, GC propio, builtins, RegExp e `Intl`; API para clases y funciones del anfitrión.
+**Resumen:** ES2023, y parte de lo posterior (`Temporal` incluido), en scripts y módulos ES: parser, bytecode, VM, GC propio, builtins, RegExp e `Intl`; API para clases y funciones del anfitrión.
 
-Conformidad medida con test262 (`language`, `built-ins` y `annexB`): 43 113 de 43 216 pruebas aplicables (99,76 %),
+Conformidad medida con test262 (`language`, `built-ins` y `annexB`): 47 748 de 47 852 pruebas aplicables (99,78 %),
 incluidas las de módulos, `import()`, `import.meta`, `await` de nivel superior y módulos JSON.
 De lo posterior a ES2023 están los ayudantes de iteradores (con `concat`, `zip`, `join` e `includes`), las operaciones
 de `Set`, `getOrInsert`, `Promise.try`, `RegExp.escape`, `Error.isError` (también con `DOMException`),
@@ -11,7 +11,7 @@ de `Set`, `getOrInsert`, `Promise.try`, `RegExp.escape`, `Error.isError` (tambi�
 leer su tercer argumento; si lo lee, analizar así cuesta más del doble que antes), `using` y `await using` con
 `DisposableStack`, `AsyncDisposableStack` y `SuppressedError`, y en RegExp los modificadores `(?i:…)` y los nombres
 repetidos en alternativas distintas.
-Contando como fallo las 5 781 omitidas por características no soportadas, 87,99 %. Sin compilación JIT, por seguridad:
+Contando como fallo las 1 145 omitidas por características no soportadas, 97,45 %. Sin compilación JIT, por seguridad:
 el renderer prohíbe el código dinámico, así que el cálculo intensivo será bastante más lento que en Chrome.
 
 La recursión por funciones nativas (`apply`, `forEach`, getters, conversiones, trampas de `Proxy`, generadores) la
@@ -96,8 +96,17 @@ Con 3 ranuras el objeto crecia a 72 bytes, con el mismo coste. En paginas reales
 de objetos con 2 ranuras o menos (funciones flecha incluidas) son un 1-3 % del heap JS. Siguiente paso si `objects` sigue por encima de Chrome sin
 JIT: un vivero que copie (la menor movería lo vivo y soltaria el resto de golpe), solo cuando el interprete no de mas.
 
-`Intl` (ECMA-402): 1 185 de 1 256 pruebas aplicables de `intl402` (94,35 %); contando como fallo las 2 165 omitidas (casi
-todas de `Temporal`), 34,64 %. Contrastado además con Chrome 159 en 1 539 expresiones propias: 1 520 coinciden y las
+`Temporal`: completo con los calendarios `iso8601`, `gregory`, `japanese`, `roc`, `buddhist`, `coptic`, `ethiopic`,
+`ethioaa`, `indian`, `islamic-civil`, `islamic-tbla`, `persian` y `hebrew`, con `Date.prototype.toTemporalInstant` y la
+integración con `Intl`; las zonas con nombre son las de `Intl` (ver abajo). test262: `built-ins/Temporal` 4 628 de 4 628;
+`intl402/Temporal` 1 521 de 2 066 (de lo que falla, casi todo son los calendarios sin soporte y las zonas con nombre,
+cuyas reglas pone el navegador y el corredor de test262 no). La lógica está en el crate
+`rsm-temporal`, con aritmética entera de 128 bits en nanosegundos; `Temporal.Now` tiene la resolución de `Date.now`.
+Un runtime que no lo usa solo paga una función y una propiedad del global; la primera lectura de `Temporal` en un realm
+crea sus clases (57 KiB de heap).
+
+`Intl` (ECMA-402): 2 759 de 3 384 pruebas aplicables de `intl402` (81,53 %); contando como fallo las 37 omitidas, 80,65 %.
+La mayoría de los fallos son de `Temporal` con calendarios y zonas que faltan (ver abajo). Contrastado además con Chrome 159 en 1 539 expresiones propias: 1 520 coinciden y las
 otras 19 están en `crates/js/tests/intl/diferencias.txt`. Incluye `Locale`, `Collator`, `NumberFormat`, `DateTimeFormat`,
 `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Segmenter`, `DurationFormat` y los métodos `toLocale*` y
 `localeCompare`. Los `get*` de `Locale` (`getWeekInfo` y compañía) son datos de CLDR sobre lo habitual en cada región e
@@ -140,7 +149,11 @@ No soportado o pendiente:
   `evaluate` y las pruebas sin bucle tienen que llamarlo ellos.
 - `DataView.prototype.byteLength` y `byteOffset` devuelven 0 con el buffer separado o la vista fuera de el, como pide hoy
   test262; Chrome 159 todavia lanza `TypeError`.
-- Posterior a ES2023: falta `Temporal`. De los iteradores no hay `chunks` ni `windows` (Chrome tampoco).
+- Posterior a ES2023: de los iteradores no hay `chunks` ni `windows` (Chrome tampoco).
+- `Temporal`: calendarios `chinese`, `dangi` e `islamic-umalqura` (piden datos astronómicos o tablas que no hay): dan
+  RangeError y no salen en `Intl.supportedValuesOf`. `Intl.DateTimeFormat` (y con él `toLocaleString`) solo escribe en
+  gregoriano: las fechas de calendarios que no sean `gregory` o `iso8601` dan RangeError. Los mensajes de error no son los de
+  Chrome, salvo los de receptor, `valueOf` y constructor sin `new`.
 - `using`: en el nivel superior de un guion (y de `eval`) es error de sintaxis, como en Chrome. Un generador que se abandona
   sin cerrar no libera sus recursos (la especificación tampoco).
 - `f.caller` y `f.arguments` de una función no estricta se leen de la pila, como en Chrome (no son el `%ThrowTypeError%`
