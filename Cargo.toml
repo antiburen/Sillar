@@ -27,6 +27,7 @@ rsm-codec = { path = "crates/codec" }
 rsm-av1 = { path = "crates/av1" }
 rsm-vp8 = { path = "crates/vp8" }
 rsm-codecs = { path = "crates/codecs" }
+rsm-opus = { path = "crates/opus" }
 rsm-url = { path = "crates/url" }
 rsm-encoding = { path = "crates/encoding" }
 rsm-net = { path = "crates/net" }

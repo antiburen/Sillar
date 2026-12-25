@@ -8,7 +8,7 @@ Chromium is a reference for architecture and behavior, never a dependency.
    Operating system APIs are allowed, through our own FFI declarations.
    Exception: third-party data (never code), with its origin and its license next to it:
    - `crates/url/data/public_suffix_list.txt`: Public Suffix List (MPL 2.0).
-   - `crates/codecs/src/opus/{silk,celt}_tables.rs`: numeric tables from RFC 6716 and its reference
+   - `crates/opus/src/{silk,celt}_tables.rs`: numeric tables from RFC 6716 and its reference
      implementation (BSD, notice reproduced in the header of each file).
    - `crates/codecs/src/mp3/tables.rs`: layer III tables of ISO/IEC 11172-3 and 13818-3 (Huffman, band widths,
      `pretab`, antialias, `slen`, MPEG-2 partitions and synthesis window) taken from minimp3 (CC0 1.0) and converted

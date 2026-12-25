@@ -1,5 +1,5 @@
 //! Audio de un reproductor: AAC (y lo de los archivos) con el decodificador del sistema, Opus de
-//! Media Source Extensions con el propio (`rsm-codecs`).
+//! Media Source Extensions con el propio (`rsm-opus`).
 //!
 //! Opus sale siempre a 48 kHz. Como Chrome, al empezar y tras cada salto se descartan las muestras de
 //! `pre_skip` de la cabecera (`OpusHead`), el retardo del codificador, y al final de cada paquete
@@ -7,8 +7,8 @@
 
 use rsm_codecs::flac;
 use rsm_codecs::mp3;
-use rsm_codecs::opus::{Head, MAX_PACKET_SAMPLES, MultiDecoder};
 use rsm_codecs::vorbis;
+use rsm_opus::{Head, MAX_PACKET_SAMPLES, MultiDecoder};
 use rsm_sys::media::{AudioChunk, AudioDecoder, Packet, TICKS_PER_SECOND};
 use std::io;
 

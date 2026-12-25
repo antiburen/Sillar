@@ -161,7 +161,7 @@
     sueltos de `processorerror`).
 - `decodeAudioData` (promesa y retrollamadas, el `ArrayBuffer` queda separado como en Chrome): WAV
   (PCM de 8, 16, 24 y 32 bits y coma flotante de 32 y 64) y Opus en WebM/Matroska y en Ogg, con
-  decodificadores propios (`rsm-codecs`, demultiplexores `rsm-media::webm` y `rsm-media::ogg`),
+  decodificadores propios (`rsm-opus` y `rsm-codecs`, demultiplexores `rsm-media::webm` y `rsm-media::ogg`),
   remuestreado a la frecuencia del contexto. Opus: la primera pista de audio; sin las muestras de
   relleno del principio (en WebM, como Chrome, el mayor entre `CodecDelay` redondeado a la unidad de
   tiempo del archivo, 6,5 ms con la de 1 ms son 7 ms, y el `pre-skip` de `OpusHead`; en Ogg, el

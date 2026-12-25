@@ -12,7 +12,7 @@ Not supported yet: the video decoder and the encoders. Their names do not exist.
 with Chrome in `docs/estado/webapi.md`.
 
 ## Allowed dependencies
-`rsm-codecs`, `rsm-image`, `rsm-js`, `rsm-webapi-core`.
+`rsm-codecs`, `rsm-opus`, `rsm-image`, `rsm-js`, `rsm-webapi-core`.
 
 ## Public interface
 `register` (the core calls it through its hooks, `areas.rs`), `kind`, `export` and `import` (clone and transfer to

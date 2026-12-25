@@ -1,7 +1,7 @@
 //! CELT: FFT y MDCT inversas y filtro peine (RFC 6716, 4.3.5-4.3.7).
 
 use super::*;
-use crate::dsp::audio::{comb_run, fft_butterflies};
+use crate::simd::{comb_run, fft_butterflies};
 use rsm_arch::simd::Avx2;
 
 // ---------------------------------------------------------------------------------------

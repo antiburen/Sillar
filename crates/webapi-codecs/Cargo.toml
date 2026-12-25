@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 rsm-codecs.workspace = true
+rsm-opus.workspace = true
 rsm-image.workspace = true
 rsm-js.workspace = true
 rsm-webapi-core.workspace = true

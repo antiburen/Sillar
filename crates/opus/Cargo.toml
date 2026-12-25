@@ -1,0 +1,18 @@
+[package]
+name = "rsm-opus"
+description = "Decodificador Opus propio (RFC 6716), sin unsafe"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# Solo por la capa SIMD segura (`rsm_arch::simd`).
+rsm-arch.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Asignador que cuenta, para la prueba de memoria.
+rsm-sys.workspace = true

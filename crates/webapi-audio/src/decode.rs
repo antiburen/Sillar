@@ -20,9 +20,9 @@
 use rsm_codecs::aac;
 use rsm_codecs::flac::{self, StreamInfo};
 use rsm_codecs::mp3;
-use rsm_codecs::opus::{self, Head, MultiDecoder};
 use rsm_codecs::vorbis;
 use rsm_media::{adts, mp3 as mp3_file, mp4, ogg, webm};
+use rsm_opus::{self as opus, Head, MultiDecoder};
 #[cfg(test)]
 use rsm_webaudio::AudioData;
 use rsm_webaudio::Resampler;

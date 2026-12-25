@@ -23,7 +23,8 @@ crate rsm-webaudio   0
 crate rsm-protocol   0
 crate rsm-webgl      0  dev:rsm-sys
 crate rsm-shmem      1  rsm-sys
-crate rsm-codecs     1  rsm-arch dev:rsm-sys dev:rsm-media
+crate rsm-codecs     1  rsm-arch dev:rsm-sys dev:rsm-media dev:rsm-opus
+crate rsm-opus       1  rsm-arch dev:rsm-sys
 crate rsm-xtask      0
 crate rsm-css-syntax 0
 
@@ -55,7 +56,7 @@ crate rsm-wasm       2  rsm-shmem
 # Capa 2: cascada, pintura, compilador de JS y TLS.
 crate rsm-tls        2  rsm-crypto rsm-sys
 crate rsm-captureproc 2 rsm-sys rsm-sys-capture rsm-media rsm-protocol
-crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs
+crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs rsm-opus
 crate rsm-gpuproc    2  rsm-sys rsm-media rsm-protocol rsm-webgl rsm-webgl-gpu
 crate rsm-css        2  rsm-css-syntax rsm-selectors rsm-css-values rsm-dom dev:rsm-sys
 crate rsm-gfx        2  rsm-text
@@ -106,8 +107,8 @@ crate rsm-webapi-credentials 5 rsm-codec rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-devices 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fonts 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-capture 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-codecs 5 rsm-codecs rsm-image rsm-js rsm-webapi-core
-crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-webapi-host rsm-webapi-core
+crate rsm-webapi-codecs 5 rsm-codecs rsm-opus rsm-image rsm-js rsm-webapi-core
+crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-opus rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-svg 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-dom 5 rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-frames 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-host rsm-webapi-core

@@ -80,6 +80,7 @@ version = "0.1.0"
 dependencies = [
  "rsm-arch",
  "rsm-media",
+ "rsm-opus",
  "rsm-sys",
 ]
 
@@ -413,6 +414,7 @@ version = "0.1.0"
 dependencies = [
  "rsm-codecs",
  "rsm-media",
+ "rsm-opus",
  "rsm-protocol",
  "rsm-sys",
 ]
@@ -427,6 +429,14 @@ dependencies = [
  "rsm-sys",
  "rsm-tls",
  "rsm-url",
+]
+
+[[package]]
+name = "rsm-opus"
+version = "0.1.0"
+dependencies = [
+ "rsm-arch",
+ "rsm-sys",
 ]
 
 [[package]]
@@ -655,6 +665,7 @@ dependencies = [
  "rsm-codecs",
  "rsm-js",
  "rsm-media",
+ "rsm-opus",
  "rsm-webapi-core",
  "rsm-webapi-host",
  "rsm-webaudio",
@@ -697,6 +708,7 @@ dependencies = [
  "rsm-codecs",
  "rsm-image",
  "rsm-js",
+ "rsm-opus",
  "rsm-webapi-core",
 ]
 

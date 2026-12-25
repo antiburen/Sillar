@@ -3,6 +3,11 @@
 //! Capas: [`range`] (decodificador de rango), [`silk`] (voz, punto fijo), [`celt`]
 //! (transformada, coma flotante) y aqui el empaquetado, los modos hibridos, la redundancia y las
 //! transiciones entre modos. Un paquete invalido es un error; nunca un panico.
+//!
+//! La aritmetica de punto fijo se hace con operaciones envolventes explicitas donde la
+//! especificacion admite desbordamiento. SIMD solo por `rsm_arch::simd`.
+#![doc(test(attr(forbid(unsafe_code))))]
+#![forbid(unsafe_code)]
 
 mod celt;
 mod celt_tables;
@@ -10,6 +15,7 @@ mod fixed;
 pub mod range;
 mod silk;
 mod silk_tables;
+mod simd;
 
 use celt::CeltDecoder;
 use range::RangeDecoder;
@@ -661,3 +667,11 @@ impl MultiDecoder {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+pub(crate) fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+}

@@ -224,7 +224,7 @@ VP9 en Media Source Extensions:
   paquete (RFC 6716; Chrome hace lo mismo); si no, hasta la siguiente de su pista; la última de un cluster, la mayor vista
   (o 63 ms en vídeo y 23 ms en audio), y espera al cierre del cluster.
 - Opus (`audio/webm; codecs="opus"`, también dentro de `video/webm`) se decodifica en el proceso de medios con el
-  decodificador propio (`rsm-codecs::opus`, `media/opus.rs`), a 48 kHz, con la ganancia y el mapa de canales de su
+  decodificador propio (`rsm-opus`, `media/opus.rs`), a 48 kHz, con la ganancia y el mapa de canales de su
   `OpusHead`. Como Chrome (`OpusAudioDecoder`, `AudioDiscardHelper`): al empezar y tras cada salto descarta el
   `pre_skip` del codificador, aunque ocupe varios paquetes, y lo que sale va seguido desde el tiempo del primer paquete
   (lo descartado no cuenta; YouTube pone sus paquetes de 20 ms a 0, 21, 41... ms); el `DiscardPadding` de un

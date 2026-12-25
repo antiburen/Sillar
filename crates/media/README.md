@@ -5,8 +5,8 @@ The parts of media playback that do not need the system: the `HTMLMediaElement` 
 mixing, the shared-memory format and in-house WebM (`webm`), Ogg (`ogg`) and MP3 (`mp3`: frames and gapless trimming) demuxers.
 
 ## Allowed dependencies
-None. The Windows codecs live in `rsm-sys`; the in-house ones in `rsm-codecs` (which depends on this crate only in
-tests, never the other way round).
+None. The Windows codecs live in `rsm-sys`; the in-house ones in `rsm-codecs` and `rsm-opus` (`rsm-codecs` depends on this
+crate only in tests, never the other way round).
 
 ## Public interface
 `element`, `ranges`, `mime` (`canPlayType`), `fmp4`, `yuv`, `scale`, `shared`, `audio`, `webm`, `ogg`, `mp3`.

@@ -238,7 +238,7 @@ code is copied from any third-party project.
   are flagged), simple blocks and block groups, Xiph, fixed and EBML lacing, `DiscardPadding`, segments and clusters of
   unknown size, and seeks via `Cues` or by walking clusters. It has 6000 mutated variants with a fixed seed and reads the
   real files in the `RSM_WEBM_MUESTRAS` folder if it exists. The media process does not use it yet.
-- Done: Opus in the `rsm-codecs` crate (`#![forbid(unsafe_code)]`, no runtime dependencies). It includes the SILK layer in
+- Done: Opus in the `rsm-opus` crate (`#![forbid(unsafe_code)]`; its only dependency is `rsm-arch`, for SIMD). It includes the SILK layer in
   the specification's exact fixed point with its resampling to 48 kHz, the CELT layer in floating point, the hybrid modes,
   redundancy, mode transitions and packet loss concealment. The RFC 8251 corrections are applied. It also reads `OpusHead`
   and decodes multistream (family 1, up to 8 channels): Media Foundation does not decode the 5.1 used by Wikimedia Commons.

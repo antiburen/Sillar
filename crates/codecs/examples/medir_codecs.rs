@@ -7,9 +7,9 @@
 //! Uso: `cargo run --release -p rsm-codecs --example medir_codecs -- <archivo.webm> audio|video [veces] [fotogramas]`.
 #![forbid(unsafe_code)]
 
-use rsm_codecs::opus::{Head, MultiDecoder};
 use rsm_codecs::vp9;
 use rsm_media::webm::{Codec, Demuxer, TrackKind};
+use rsm_opus::{Head, MultiDecoder};
 use rsm_sys::process::current_cpu_time;
 use std::time::Instant;
 
@@ -32,7 +32,7 @@ fn main() -> Result<(), String> {
     let head = Head::parse(&track.codec_private).ok_or("OpusHead no valida")?;
     let channels = head.channels;
     println!("Opus: {} canales, familia {}, {} flujos ({} acoplados)", channels, head.family, head.streams, head.coupled);
-    let mut pcm = vec![0f32; rsm_codecs::opus::MAX_PACKET_SAMPLES * channels];
+    let mut pcm = vec![0f32; rsm_opus::MAX_PACKET_SAMPLES * channels];
     let (mut samples, mut peak) = (0u64, 0f32);
     let cpu0 = current_cpu_time().map_err(|e| e.to_string())?;
     let t0 = Instant::now();

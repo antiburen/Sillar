@@ -288,7 +288,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webaudio | - | Web Audio DSP: node graph, `AudioParam`, channel mixing, resampling (no JavaScript) |
 | layout | dom, css, text | box and fragment tree |
 | vp8 | - | our own VP8 decoder (RFC 6386): lossy WebP and video; planes out, the caller converts colour |
-| codecs | arch (sys and media in tests) | our own decoders (Opus, Vorbis, MP3, FLAC and VP9): media process and, for `decodeAudioData`, renderer |
+| codecs | arch (sys, media and opus in tests) | our own decoders (Vorbis, MP3, FLAC, AAC-LC and VP9): media process and, for `decodeAudioData`, renderer |
+| opus | arch (sys in tests) | our own Opus decoder: media process, `decodeAudioData` and `AudioDecoder` |
 | webapi-host | dom, css, webgl | web API contracts with the embedder: `Host` trait, 2D canvas (`CanvasBackend`, paths), WebGL (`WebGlBackend`) |
 | webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host, sys | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, workers, global setup; calls the areas through hooks (`areas.rs`) |
 | webapi-webgl | dom, js, webgl, webapi-host, webapi-core | WebGL 1 and 2 for scripts |
@@ -302,11 +303,11 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi-perf | js, webapi-host, webapi-core | performance timeline: `performance`, `PerformanceObserver` and its entries (navigation, resource, paint, layout shift, long task, user input) |
 | webapi-cssom | css, dom, js, webapi-host, webapi-core | CSSOM: `element.style`, `getComputedStyle`, `CSS`, sheets, rules and `MediaList`; Web Animations (`animations.js`) |
 | webapi-fonts | js, webapi-host, webapi-core | `document.fonts` (`FontFaceSet`) and `FontFace` |
-| webapi-audio | js, webaudio, media, codecs, webapi-host, webapi-core | Web Audio for scripts (`audio.js`, `decodeAudioData`) |
+| webapi-audio | js, webaudio, media, codecs, opus, webapi-host, webapi-core | Web Audio for scripts (`audio.js`, `decodeAudioData`) |
 | webapi-coord | js, webapi-host, webapi-core | `BroadcastChannel` and Web Locks for scripts (`coord.js`); the browser does the distribution |
 | webapi-tasks | js, webapi-core | `scheduler` and `TaskController` (`scheduler.js`), `Observable` and `EventTarget.when` (`observable.js`), `ReportingObserver` (`reporting.js`) and `requestAnimationFrame` in dedicated workers (`frames.js`) |
 | webapi-credentials | codec, js, webapi-host, webapi-core | passkeys (WebAuthn) for scripts: `navigator.credentials`, `PublicKeyCredential`; the browser decides and talks to the authenticator |
-| webapi-codecs | codecs, image, js, webapi-core | WebCodecs data for scripts: `VideoFrame` (also a source for canvas and WebGL), `AudioData`, the encoded chunks, `VideoColorSpace`, `ImageDecoder` and `AudioDecoder`; clone and transfer to workers; the memory cap of media data |
+| webapi-codecs | codecs, opus, image, js, webapi-core | WebCodecs data for scripts: `VideoFrame` (also a source for canvas and WebGL), `AudioData`, the encoded chunks, `VideoColorSpace`, `ImageDecoder` and `AudioDecoder`; clone and transfer to workers; the memory cap of media data |
 | webapi-capture | js, webapi-host, webapi-core | `navigator.mediaDevices` (`enumerateDevices`, `devicechange`) for scripts; the browser decides what each document sees |
 | webapi-devices | js, webapi-host, webapi-core | devices of the machine for scripts: `navigator.geolocation` (`geolocation.js`), game pads (`gamepad.js`), motion sensors (`sensors.js`) and speech synthesis (`speech.js`); the browser checks, asks and is the only one that talks to Windows |
 | webapi-dom | dom, html, js, webapi-core | Loose DOM for scripts: `TreeWalker` and `NodeIterator`, HTML and XML serialization, `DOMParser` and `XMLSerializer`; `ResizeObserver`, `IntersectionObserver` and `DataTransfer` (`datatransfer.js`) |

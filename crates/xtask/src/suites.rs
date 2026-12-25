@@ -73,7 +73,7 @@ pub const SUITES: &[Suite] = &[
         nombre: "codec-opus",
         variable: "RSM_OPUS_VECTORES",
         descripcion: "vectores oficiales de Opus (RFC 8251): `vectores` conformes; la cifra la dan lineas `SUITE`",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-codecs", "official_vectors", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-opus", "official_vectors", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
