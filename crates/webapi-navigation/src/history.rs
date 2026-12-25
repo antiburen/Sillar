@@ -105,14 +105,20 @@ impl Announce<'_> {
     }
 }
 
-/// `destination` puede cambiarse dentro del documento (`pushState`, `intercept`).
+/// `to` puede cambiarse dentro del documento (`pushState`, `intercept`): «can have its URL
+/// rewritten» de HTML. Compara las direcciones, no los origenes; fuera de http(s) solo puede
+/// cambiar el fragmento (y, en `file:`, tambien la consulta).
 pub fn rewritable(cur: &Url, to: &Url) -> bool {
-    matches!(to.scheme(), "http" | "https")
-        && to.scheme() == cur.scheme()
-        && to.host_str() == cur.host_str()
-        && to.port_or_default() == cur.port_or_default()
+    to.scheme() == cur.scheme()
         && to.username() == cur.username()
         && to.password() == cur.password()
+        && to.host_str() == cur.host_str()
+        && to.port_or_default() == cur.port_or_default()
+        && match to.scheme() {
+            "http" | "https" => true,
+            "file" => to.path() == cur.path(),
+            _ => to.path() == cur.path() && to.query() == cur.query(),
+        }
 }
 
 /// Carga la copia del historial la primera vez que se usa.

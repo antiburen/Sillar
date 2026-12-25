@@ -163,8 +163,7 @@ fn history_state(cx: &Cx, rt: &mut Runtime, call: &CallInfo, replace: bool) -> H
     let url = match opt_str(cx, rt, call.arg(2))?.filter(|_| !call.arg(2).is_null()) {
         Some(s) => {
             let Some(url) = page::resolve(cx, &s) else { return Err(dom_err(cx, rt, "SecurityError", "The URL is invalid.")) };
-            let same = url == cur || url.origin().same_origin(&cur.origin()) && url.username() == cur.username() && url.password() == cur.password();
-            if !same || (url.path() != cur.path() && cur.scheme() == "file") {
+            if !history::rewritable(&cur, &url) {
                 return Err(dom_err(cx, rt, "SecurityError", "A history state object with URL cannot be created in a document with a different origin."));
             }
             url

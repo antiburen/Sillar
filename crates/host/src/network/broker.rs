@@ -113,6 +113,7 @@ impl DocContext {
     pub fn may_become(&self, url: &Url) -> bool {
         match url.scheme() {
             "http" | "https" => url.origin().same_origin(&self.url.origin()),
+            "file" => self.url.scheme() == "file" && url.host_str() == self.url.host_str() && url.path() == self.url.path(),
             _ => url.without_fragment().as_str() == self.url.without_fragment().as_str(),
         }
     }
@@ -1102,6 +1103,9 @@ mod tests {
         let d = DocContext { url: u("about:srcdoc"), ..doc() };
         assert_eq!(d.network_url().unwrap().as_str(), "https://a.example/");
         assert!(d.may_become(&u("about:srcdoc#x")) && !d.may_become(&u("about:blank")) && !d.may_become(&u("data:text/html,x")));
+        // `file:`: cambian la consulta y el fragmento, no la ruta.
+        let d = DocContext { url: u("file:///d/a.html"), ..doc() };
+        assert!(d.may_become(&u("file:///d/a.html?q#x")) && !d.may_become(&u("file:///d/b.html")));
     }
 
     /// Los trozos seguidos se juntan en un mensaje; el primero, y uno tras una pausa, salen ya; lo
