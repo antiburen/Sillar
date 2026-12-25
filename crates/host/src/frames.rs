@@ -578,6 +578,7 @@ impl Processes {
     fn remove_frame(&mut self, id: FrameId) {
         self.empty_frame(id);
         self.sw.forget_reserved(crate::service_workers::navigate::Slot::Frame(id));
+        self.sw_navigation_over(rsm_sw::Browsing::Frame(id), Err(()));
         if let Some(f) = self.frames.remove(&id)
             && let Some(p) = self.pages.get_mut(&f.parent)
         {

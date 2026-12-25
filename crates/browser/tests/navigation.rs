@@ -105,13 +105,15 @@ navigator.serviceWorker.onmessage = e => { told = true; say(location.pathname + 
 const HOLDER: &str = "<!doctype html><title>cargando</title><script>
 const ask = what => navigator.serviceWorker.controller.postMessage(what);
 onmessage = e => document.title = 'marco_' + e.data;
+navigator.serviceWorker.onmessage = onmessage;
 </script><iframe src='/marco'></iframe>";
 
-/// `[url, de]`: navega a `url` a quien lo pide, o al cliente cuya URL acaba en `de`.
+/// `[url, de, a_mi]`: navega a `url` a quien lo pide, o al cliente cuya URL acaba en `de`; lo que
+/// salga se le cuenta a ese o, con `a_mi`, a quien lo pidio.
 const NAVIGATOR: &str = "let last = 'nada';
 onactivate = e => e.waitUntil(clients.claim());
 onmessage = e => e.waitUntil((async () => {
-  const [url, of] = e.data;
+  const [url, of, back] = e.data;
   if (url === 'que') return e.source.postMessage(last);
   const c = of ? (await clients.matchAll()).find(x => x.url.endsWith(of)) : e.source;
   let to = c;
@@ -120,8 +122,10 @@ onmessage = e => e.waitUntil((async () => {
     if (r) to = r;
     last = r ? 'ok:' + new URL(r.url).pathname + ':' + (r.id === c.id) + ':' + r.frameType : 'null';
   } catch (err) { last = err.name; }
-  to.postMessage(last);
+  (back ? e.source : to).postMessage(last);
 })());";
+
+static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `/lenta` no se contesta hasta que alguien pide `/suelta`.
 static RELEASED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -139,6 +143,18 @@ fn serve(mut s: TcpStream, ports: (u16, u16)) {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 PAGE
+            }
+            // No se contesta nunca; `/pedida` espera a que alguien la pida.
+            "/colgada" => {
+                ASKED.store(true, std::sync::atomic::Ordering::Release);
+                std::thread::sleep(std::time::Duration::from_secs(600));
+                return;
+            }
+            "/pedida" => {
+                while !ASKED.load(std::sync::atomic::Ordering::Acquire) {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                ""
             }
             "/suelta" => {
                 RELEASED.store(true, std::sync::atomic::Ordering::Release);
@@ -457,7 +473,7 @@ fn window_stop_cancels_the_navigation_the_page_asked_for() {
 
 /// `WindowClient.navigate()`: la pestana y un marco van a donde dice su worker, que queda de
 /// referente; contesta el cliente nuevo, `null` si es de otro origen y `TypeError` si no hay
-/// documento. A la misma URL no se apunta otra entrada.
+/// documento o se quita el marco. A la misma URL no se apunta otra entrada.
 #[test]
 fn a_worker_navigates_its_window_clients() {
     if sandbox::is_sandboxed_child() {
@@ -477,6 +493,8 @@ fn a_worker_navigates_its_window_clients() {
     s.go(&format!("{a}/cnf"), "marco_mandada/marco");
     s.js("ask(['/marco2', '/marco'])", "marco_/marco2|ok:/marco2:false:nested|true");
     s.js("ask(['/nada', '/marco2'])", "marco_/marco2|TypeError|");
+    // El marco que se quita con la navegacion en camino.
+    s.js("ask(['/colgada', '/marco2', true]); fetch('/pedida').then(() => document.querySelector('iframe').remove())", "marco_TypeError");
     s.line("salir");
     let lengths = run("sw-navigate", &s.0);
     assert_eq!(lengths.len(), 2, "{lengths:?}");
