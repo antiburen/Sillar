@@ -96,6 +96,7 @@ crate rsm-parked     5  rsm-sys rsm-url rsm-net rsm-idb rsm-cache rsm-protocol d
 crate rsm-canvas     4  rsm-gfx rsm-image rsm-text rsm-webapi-host
 crate rsm-compose    4  rsm-css rsm-gfx rsm-layout rsm-text
 crate rsm-anim       4  rsm-css rsm-dom rsm-webapi-host dev:rsm-html
+crate rsm-smil       4  rsm-css rsm-dom dev:rsm-html
 crate rsm-view-transition 4 rsm-css rsm-css-syntax rsm-dom rsm-gfx rsm-layout rsm-webapi-host
 crate rsm-svg        4  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout
 crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings rsm-formvalue dev:rsm-html

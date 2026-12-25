@@ -346,6 +346,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webfonts | css, dom, text, layout, webapi-host, pool | the web fonts of a document: `@font-face`, downloads and `font-display` deadlines |
 | drag | dom | drag and drop without engine or processes: what a press drags, the drag processing model, the effects and the session the browser keeps while the button is down |
 | anim | css, dom, webapi-host | CSS transitions and animations and `Element.animate()` (no JavaScript) |
+| smil | css, dom | SVG animation elements (`<animate>`, `<animateTransform>`, `<set>`): timing, syncbase chains and interpolation, with no clock of its own and no painting |
 | canvas | gfx, image, text, webapi-host | 2D canvas rasterizer (no JavaScript; tainting is decided by webapi) |
 | svg | url, dom, html, css, image, text, gfx, layout | SVG to drawing commands, its geometry and hit testing (no JavaScript) |
 | compose | css, gfx, layout, text | display list recording with its damage, composition of frames (scrolling without the page) and the sheets of paper of printing; no DOM or scripts |

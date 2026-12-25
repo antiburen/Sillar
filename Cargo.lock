@@ -590,6 +590,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsm-smil"
+version = "0.1.0"
+dependencies = [
+ "rsm-css",
+ "rsm-dom",
+ "rsm-html",
+]
+
+[[package]]
 name = "rsm-store"
 version = "0.1.0"
 

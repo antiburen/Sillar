@@ -1,0 +1,17 @@
+[package]
+name = "rsm-smil"
+description = "Animaciones SMIL de SVG: tiempos, sincronia e interpolacion, sin reloj ni pintado"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-css.workspace = true
+rsm-dom.workspace = true
+
+[dev-dependencies]
+rsm-html.workspace = true
+
+[lints]
+workspace = true
