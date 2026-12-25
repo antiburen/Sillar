@@ -810,8 +810,8 @@ impl Doc {
         }
         self.style_attrs(host, q.style_attrs);
         // Antes que los recursos: asi un `src` nuevo navega una sola vez.
-        for (n, srcdoc) in q.sources_set {
-            self.frame_source_set(host, n, if srcdoc { "srcdoc" } else { "src" });
+        for (n, srcdoc, connected) in q.sources_set {
+            self.frame_source_set(host, n, if srcdoc { "srcdoc" } else { "src" }, connected);
         }
         self.resources(host, &q.resources);
         self.texts(host, &q.texts);

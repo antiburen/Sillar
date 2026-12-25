@@ -410,6 +410,32 @@ fn a_frame_showing_text_is_read_by_its_parent() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Las subidas por marco oculto: el `load` del marco en blanco salta al insertarlo, asi que quien
+/// pone el oyente despues y envia hacia el solo oye la respuesta. El de la espera en blanco no llega
+/// nunca: el navegador da el del documento en blanco antes que el de la respuesta.
+#[test]
+fn a_hidden_frame_upload_hears_only_the_response() {
+    let a = Site::start("127.0.0.1");
+    a.page("/subir", "<!DOCTYPE html><p>recibido</p>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>esperando</title><script>var log = [];</script><iframe onload=\"log.push('analizado')\"></iframe>
+        <script>log.push('guion')</script><form id=f method=post action='/subir' target=oculto><input name=x value=1></form><script>
+        onload = () => {
+          const m = document.createElement('iframe'); m.name = 'oculto'; document.body.append(m);
+          m.onload = () => { document.title = 'oido:' + log.join() + ' ' + m.contentWindow.location.pathname; };
+          f.submit();
+        };
+        </script>",
+    );
+    let mut p = processes("engine_child_entry", vec![]);
+    load(&mut p, &net(), &a.url("/"));
+    let mut seen = Seen::default();
+    wait_title(&mut p, &mut seen, "oido:");
+    assert_eq!(seen.title(), "oido:analizado,guion /subir");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// Lo que aun espera su turno en quien lo manda llega aunque el navegador quite entretanto su
 /// documento: la pagina quita el marco cuando lleva recibida mas de una ventana de lo suyo.
 #[test]

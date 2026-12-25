@@ -71,6 +71,12 @@ soportado: cargar otro documento en un marco no añade entrada; al volver a una 
 pestaña, sus marcos empiezan de nuevo; un recorrido pedido por un marco con `sandbox` no se le deniega; y `navigate` en la
 página puede avisar de un recorrido a otro documento que solo va a cambiar un marco.
 
+El `load` de ese documento inicial llega como en Chrome, antes de que vuelva `appendChild` (o `append`, `innerHTML`...), y en
+los marcos del HTML antes del script siguiente. Con varios a la vez, en orden de árbol, mezclados con los scripts; si el oyente
+de uno quita otro, ese no llega. Con `srcdoc` o con otra dirección llega después, y ponerle `src` al marco ya insertado es
+navegar. Diferencias: un oyente que inserta marcos cuyo `load` inserta más solo recibe el aviso en el acto en los 8 primeros
+niveles (después, en una tarea; Chrome llega a más), y con `src="about:blank#..."` llega uno donde Chrome no da ninguno.
+
 **El `sandbox` de un marco con URL**, como en la especificación y en Chrome, es el que había al pedir cada documento (al
 insertarlo o al ponerle `src` o `srcdoc`; con `loading=lazy`, cuando por fin carga), aunque la página lo cambie en la misma
 tarea. El navegador lo une al de quien lo incrusta y lo fija para esa carga al recibirla: ni el renderer del marco ni un cambio

@@ -2,7 +2,6 @@
 //! (scripts, recursos, manejadores `on*`, `details`, foco).
 
 use crate::cx::{Cx, Res};
-use crate::events::Tgt;
 use rsm_dom::{Atom, Namespace, NodeId};
 use rsm_js::Runtime;
 
@@ -52,9 +51,11 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, parent: NodeId, nodes: &[N
             // Con los arboles de sombra: un componente suele llenar el suyo antes de conectarse.
             for x in d.shadow_including_inclusive_descendants(n) {
                 let Some(e) = d.element(x) else { continue };
-                if e.is_script() {
+                // Los marcos van tambien con los scripts: su `load` sigue con ellos el orden del arbol.
+                if e.is_script() || crate::frames::hosts_frame(e) {
                     scripts.push(x);
-                } else if e.is_style() || e.namespace == Namespace::Html && is_resource(&e.name.as_str()) || is_svg_image(e) {
+                }
+                if e.is_style() || e.namespace == Namespace::Html && is_resource(&e.name.as_str()) || is_svg_image(e) {
                     resources.push(x);
                 }
             }
@@ -64,9 +65,9 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, parent: NodeId, nodes: &[N
         // Antes que los scripts del mismo lote: su politica ya los rige.
         meta_policy(cx, r);
         cx.with_host(|h, d| h.resource_element_changed(d, r));
-        (crate::areas::areas().inner_frame)(cx, rt, Some(r))?;
     }
     for s in scripts {
+        (crate::areas::areas().inner_frame)(cx, rt, Some(s))?;
         crate::scripts::on_connected(cx, rt, s)?;
     }
     crate::custom::after_insert(cx, rt, nodes);
@@ -232,7 +233,6 @@ pub(crate) fn attribute_steps(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str
         }
         _ => {}
     }
-    let _ = Tgt::Window;
     Ok(())
 }
 

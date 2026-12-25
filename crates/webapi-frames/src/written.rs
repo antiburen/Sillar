@@ -16,6 +16,7 @@ use rsm_webapi_core::cx::{Cx, DocSlot, Res};
 use rsm_webapi_core::events::{self, Tgt};
 use rsm_webapi_core::frames::hosts_frame;
 use rsm_webapi_core::{agent, eventloop, scripts};
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// Abre el documento para escribir en el. `false` si este documento no lo admite: su ventana ya no
@@ -228,25 +229,80 @@ fn ready_state(cx: &Cx, rt: &mut Runtime, s: &'static str) -> Res<()> {
     Ok(())
 }
 
-/// El `load` de un marco de un documento en blanco, que no tiene quien lo cargue (no hay motor
-/// detras): llega igual, en una tarea, para que quien lo espera no se quede parado. `None`: los que
-/// escribio `document.write`, que no pasan por los pasos de insercion.
+/// Los `load` que caben unos dentro de otros: un oyente que vuelve a insertar su marco pide otro en
+/// el acto, sin fin.
+const MAX_NESTED_LOADS: u8 = 8;
+
+thread_local!(static NESTED_LOADS: Cell<u8> = const { Cell::new(0) });
+
+/// Quien carga los marcos termino con el documento en blanco de `n`. `true` si su `load` ya se dio
+/// al insertarlo: no se repite.
+#[doc(hidden)] // para rsm-webapi
+pub fn blank_loaded(cx: &Cx, rt: &mut Runtime, n: NodeId) -> bool {
+    if !crate::with(cx, |s| s.early.remove(&n)) {
+        return false;
+    }
+    cx.page.borrow_mut().frame.loaded.insert(n);
+    crate::blank::loaded(cx, rt, n, false);
+    true
+}
+
+/// Sin `srcdoc` y sin `src`, con el vacio o con un `about:blank`.
+fn starts_blank(e: &rsm_dom::Element) -> bool {
+    let blank = |s: &str| {
+        s.is_empty() || s.get(..11).is_some_and(|a| a.eq_ignore_ascii_case("about:blank")) && matches!(s.as_bytes().get(11), None | Some(b'?' | b'#'))
+    };
+    !(e.is_html("iframe") && e.attr("srcdoc").is_some()) && e.attr("src").is_none_or(|s| blank(s.trim()))
+}
+
+/// Pasos de un marco que entra en el documento. El que muestra su documento en blanco da su `load` ya,
+/// sin salir de la insercion (HTML, "process the iframe attributes"): quien pone el oyente despues
+/// no lo oye, y el de una navegacion posterior no se confunde con el. Los demas los avisa quien los
+/// carga; los de un documento en blanco no tienen quien (no hay motor detras) y les llega en una tarea,
+/// para que quien lo espera no se quede parado. `None`: los que escribio `document.write`, que no
+/// pasan por los pasos de insercion.
 #[doc(hidden)] // para rsm-webapi
 pub fn inner_frame(cx: &Cx, rt: &mut Runtime, el: Option<NodeId>) -> Res<()> {
-    if !is_blank_frame(cx) || is_retired(cx) {
+    if is_retired(cx) {
         return Ok(());
     }
+    let inert = is_blank_frame(cx);
     let frames: Vec<NodeId> = {
         let d = cx.doc();
         let page = cx.page.borrow();
         let frame = |n: &NodeId| d.element(*n).is_some_and(hosts_frame);
         match el {
             Some(n) => Some(n).filter(frame).into_iter().collect(),
-            None => d.descendants(d.root()).filter(|n| frame(n) && !page.frame.loaded.contains(n)).collect(),
+            None if inert => d.descendants(d.root()).filter(|n| frame(n) && !page.frame.loaded.contains(n)).collect(),
+            None => Vec::new(),
         }
     };
     for n in frames {
-        cx.page.borrow_mut().frame.loaded.insert(n);
+        // Solo al entrar: en un documento en blanco tambien se llega aqui al cambiar su `src`, y con
+        // un `load` ya dado eso es navegar.
+        let now = el.is_some() && !(inert && cx.page.borrow().frame.loaded.contains(&n)) && {
+            let d = cx.doc();
+            d.is_connected(n) && d.element(n).is_some_and(starts_blank)
+        };
+        if inert {
+            cx.page.borrow_mut().frame.loaded.insert(n);
+        } else {
+            // Lo que se sabe de cargado no cambia hasta que quien lo carga lo diga (`blank_loaded`):
+            // hasta entonces, un `src` nuevo sigue mostrando el documento inicial.
+            crate::with(cx, |s| if now { s.early.insert(n) } else { s.early.remove(&n) });
+            if !now {
+                continue;
+            }
+        }
+        let depth = NESTED_LOADS.get();
+        if now && depth < MAX_NESTED_LOADS {
+            crate::blank::loaded(cx, rt, n, false);
+            NESTED_LOADS.set(depth + 1);
+            let fired = events::fire(cx, rt, Tgt::Node(n), "load", false, false, true);
+            NESTED_LOADS.set(depth);
+            fired?;
+            continue;
+        }
         let w = cx.wrap(rt, n)?;
         let element = rt.root(w);
         eventloop::queue_task(

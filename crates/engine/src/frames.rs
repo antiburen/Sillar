@@ -92,6 +92,8 @@ struct Live {
     rendered: bool,
     /// Ya termino de cargar lo que se pidio.
     loaded: bool,
+    /// Sin contestar lo primero que se pidio: si era el blanco, su `load` ya se dio al insertarlo.
+    initial: bool,
 }
 
 /// Marcos del documento que tienen (o esperan) contenido.
@@ -100,6 +102,8 @@ pub(crate) struct Frames {
     live: HashMap<NodeId, Live>,
     /// Con `loading=lazy` y aun lejos de lo visible.
     lazy: Vec<NodeId>,
+    /// A los que un script puso `src` o `srcdoc` ya insertados y antes de pedir nada.
+    renavigated: Vec<NodeId>,
 }
 
 fn is_javascript(src: &str) -> bool {
@@ -192,7 +196,9 @@ impl Doc {
         if wanted.0 == "about:blank" && self.view.blank.elsewhere.remove(&n) {
             self.view.blank.changed();
         }
-        self.frames.live.insert(n, Live { wanted, again: false, loading: true, rendered, loaded: false });
+        let initial = self.frames.live.get(&n).map_or_else(|| !self.frames.renavigated.contains(&n), |l| l.initial);
+        self.frames.renavigated.retain(|x| *x != n);
+        self.frames.live.insert(n, Live { wanted, again: false, loading: true, rendered, loaded: false, initial });
         host.frame_navigate(key(n), req);
     }
 
@@ -224,11 +230,12 @@ impl Doc {
 
     /// Un script puso el atributo `name` (`src` o `srcdoc`) de un marco que ya habia: se vuelve a
     /// cargar aunque el valor sea el mismo (`iframe.src = iframe.src`). Un `src` con `srcdoc` no.
-    pub(crate) fn frame_source_set(&mut self, host: &mut dyn Host, n: NodeId, name: &str) {
+    pub(crate) fn frame_source_set(&mut self, host: &mut dyn Host, n: NodeId, name: &str, connected: bool) {
         let doc = self.dom.doc();
         let shadowed = name == "src" && doc.attr(n, "srcdoc").is_some();
         match self.frames.live.get_mut(&n) {
             Some(l) if !shadowed && doc.is_connected(n) => l.again = true,
+            None if !shadowed && connected && !self.frames.renavigated.contains(&n) => return self.frames.renavigated.push(n),
             _ => return,
         }
         self.frame_changed(host, n, true);
@@ -269,6 +276,7 @@ impl Doc {
     /// Todos los marcos del documento dejan de existir (el documento se descarta o se rehace).
     pub(crate) fn detach_all_frames(&mut self, host: &mut dyn Host) {
         self.frames.lazy.clear();
+        self.frames.renavigated.clear();
         for (n, _) in std::mem::take(&mut self.frames.live) {
             host.frame_detach(key(n));
         }
@@ -304,7 +312,8 @@ impl Doc {
 
     fn load_frame_now(&mut self, host: &mut dyn Host, n: NodeId) {
         // Marcado como vivo para que `frame_changed` no lo vuelva a aplazar.
-        self.frames.live.insert(n, Live { wanted: (String::new(), None), loading: false, rendered: true, again: false, loaded: false });
+        let initial = !self.frames.renavigated.contains(&n);
+        self.frames.live.insert(n, Live { wanted: (String::new(), None), loading: false, rendered: true, again: false, loaded: false, initial });
         // Como en Chrome, uno que esperaba se pide con el `sandbox` que tenga ahora.
         self.js(|w| w.note_frame_request(n));
         self.frame_changed(host, n, false);
@@ -334,17 +343,22 @@ impl Doc {
 
     /// El anfitrion termino de cargar el marco `key` (bien o mal).
     pub(crate) fn frame_loaded(&mut self, key_: u32) {
-        let Some((n, l)) = self.frames.live.iter_mut().find(|(n, _)| key(**n) == key_) else { return };
+        let Some(n) = self.frames.node(key_) else { return };
+        let fired = self.frames.live.get_mut(&n).is_some_and(|l| std::mem::take(&mut l.initial)) && self.js(|w| w.frame_blank_loaded(n)) == Some(true);
+        let Some(l) = self.frames.live.get_mut(&n) else { return };
+        // Si entretanto se pidio otra cosa, este aviso no es el suyo.
+        if fired && l.wanted.0 != "about:blank" {
+            return;
+        }
         l.loading = false;
         // Lo pedido no era el documento en blanco, o el marco cargo otra cosa despues por su
         // cuenta (un formulario, un enlace): su contenido ya no se ve.
         let elsewhere = l.loaded || l.wanted.0 != "about:blank";
         l.loaded = true;
-        let n = *n;
         if elsewhere && self.view.blank.elsewhere.insert(n) && self.view.frames.remove(&n).is_some() {
             self.view.canvas.stale = true;
         }
-        if self.dom.scripted() && self.dom.doc().is_connected(n) {
+        if self.dom.scripted() && self.dom.doc().is_connected(n) && !fired {
             self.loads.push((n, true));
         }
     }

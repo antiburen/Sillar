@@ -29,6 +29,9 @@ struct State {
     maker: Option<(Rooted, Rooted)>,
     /// Las URL `javascript:` que esperan su tarea, por marco (ver `javascript`).
     javascript_due: std::collections::HashMap<rsm_dom::NodeId, javascript::Due>,
+    /// Los marcos que dieron el `load` de su documento en blanco al insertarse y cuyo integrador
+    /// aun no ha terminado de cargarlo (ver `written::blank_loaded`).
+    early: std::collections::HashSet<rsm_dom::NodeId>,
 }
 
 fn with<R>(cx: &Cx, f: impl FnOnce(&mut State) -> R) -> R {

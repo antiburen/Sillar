@@ -1330,6 +1330,18 @@ impl Window {
             let _ = rsm_webapi_canvas::canvas2d::offloaded(cx, rt, id, done);
         });
     }
+    /// El analizador acaba de insertar `node`: si es un marco que muestra su documento en blanco, su
+    /// `load` es ya.
+    pub fn frame_inserted(&mut self, node: NodeId) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_frames::written::inner_frame(cx, rt, Some(node));
+        });
+    }
+    /// Termino de cargar el documento en blanco que entro con el marco `node`. `true` si su `load`
+    /// ya se dio al insertarlo: no se repite.
+    pub fn frame_blank_loaded(&mut self, node: NodeId) -> bool {
+        self.run(move |cx, rt| rsm_webapi_frames::written::blank_loaded(cx, rt, node)) == Some(true)
+    }
     /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador. Devuelve
     /// las claves de los marcos propios que pasan a mostrar algo de fuera del agente, o dejan de
     /// hacerlo: con el documento delante, hay que darselas a [`Window::frames_moved`].

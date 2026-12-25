@@ -110,7 +110,8 @@ fn iframes_ask_the_host_for_their_documents() {
         t.page.frame_loaded(&mut t.host, k);
     }
     t.settle();
-    assert_eq!(t.js("cargas.join()"), "a,b,c,d,e,f,ventana");
+    // El vacio (`c`) lo dio al insertarlo el analizador, antes de que nadie escuchara.
+    assert_eq!(t.js("cargas.join()"), "a,b,d,e,f,ventana");
     assert_eq!(t.host.states.last(), Some(&LoadState::Complete));
 
     // Cambiar `src` vuelve a cargar; otro atributo, no. Quitar el elemento retira el marco.
@@ -695,20 +696,19 @@ fn frames_inside_a_blank_frame_still_fire_load() {
         window.log = [];
         const d = document.getElementById('f').contentDocument;
         const watch = (e, name) => e.addEventListener('load', () => log.push(name));
-        // Sin `src`, creado fuera y metido dentro.
+        // Sin `src`, creado fuera y metido dentro: su `load` salta dentro de `appendChild`.
         window.a = document.createElement('iframe'); watch(a, 'a'); d.body.appendChild(a);
         // Con `src`, creado dentro.
         window.b = d.createElement('iframe'); watch(b, 'b'); b.src = '/x.html'; d.body.appendChild(b);
-        // Con `innerHTML`.
+        // Con `innerHTML`: el oyente llega tarde, como en Chrome.
         const div = d.body.appendChild(d.createElement('div'));
         div.innerHTML = '<iframe id=c></iframe>'; watch(d.getElementById('c'), 'c');
-        // Quitado antes de que llegue: no hay `load`.
-        const gone = d.createElement('iframe'); watch(gone, 'gone'); d.body.appendChild(gone); gone.remove();
-        // Ninguno llega en el acto a un oyente puesto despues de insertarlo sin mas.
+        // Con `src` y quitado antes de que llegue: no hay `load`.
+        const gone = d.createElement('iframe'); watch(gone, 'gone'); gone.src = '/z.html'; d.body.appendChild(gone); gone.remove();
         log.push('fin');
     "#);
     t.settle();
-    assert_eq!(t.js("log.join()"), "fin,a,b,c");
+    assert_eq!(t.js("log.join()"), "a,fin,b");
     // El vacio tiene su documento, con la ventana de arriba como `top`; el de `src` no se carga.
     assert_eq!(t.js("[a.contentWindow.top === window, a.contentDocument !== null, b.contentDocument].join()"), "true,true,");
     // Cambiar `src` avisa otra vez.
@@ -734,6 +734,194 @@ fn frames_inside_a_blank_frame_still_fire_load() {
     t.js("w.write('<iframe id=h></iframe>'); w.getElementById('h').addEventListener('load', () => log.push('h')); w.close()");
     t.settle();
     assert_eq!(t.js("log.join()"), "e,h");
+}
+
+/// Da por cargados los marcos que el anfitrion ha recibido desde el numero `from`.
+fn loaded_from(t: &mut Test, from: usize) {
+    for k in t.host.frame_loads[from..].iter().map(|f| f.0).collect::<Vec<_>>() {
+        t.page.frame_loaded(&mut t.host, k);
+    }
+    turns(t);
+}
+
+/// Unas vueltas de la pagina: con marcos que nadie contesta, `settle` agota su plazo.
+fn turns(t: &mut Test) {
+    for _ in 0..5 {
+        t.serve();
+        t.tick(0);
+    }
+}
+
+/// El marco que muestra su documento en blanco da su `load` sin salir de la insercion, y no lo
+/// repite cuando el anfitrion termina de cargarlo.
+#[test]
+fn a_blank_frame_loads_inside_its_insertion() {
+    let mut t = Test::scripted();
+    open_with_frames(
+        &mut t,
+        "<!DOCTYPE html><body><script>window.log = [];</script><iframe onload=\"log.push('analizado')\"></iframe>
+         <script>log.push('guion')</script>",
+    );
+    assert_eq!(t.js("log.join()"), "analizado,guion");
+    let n = t.host.frame_loads.len();
+    t.js(r#"
+        log = [];
+        window.add = (name, set) => {
+            const f = document.createElement('iframe');
+            for (const k in set) f.setAttribute(k, set[k]);
+            f.onload = () => log.push(name);
+            document.body.append(f);
+            log.push('-');
+            return f;
+        };
+        add('nada', {}); add('vacio', {src: ''}); add('blanco', {src: ' about:blank '}); add('consulta', {src: 'ABOUT:BLANK?x#y'});
+        window.perezoso = add('perezoso', {loading: 'lazy', style: 'margin-top:9000px'});
+        add('srcdoc', {srcdoc: 'x'}); add('url', {src: '/x.html'}); add('guion', {src: 'javascript:void 0'}); add('otro', {src: 'about:blankety'});
+    "#);
+    assert_eq!(t.js("log.join()"), "nada,-,vacio,-,blanco,-,consulta,-,perezoso,-,-,-,-,-");
+    t.js("log = []");
+    loaded_from(&mut t, n);
+    assert_eq!(t.js("log.join()"), "srcdoc,url,guion,otro");
+    // Cambiar `src` es navegar: llega despues, una vez.
+    let n = t.host.frame_loads.len();
+    t.js("window.cambia = add('cambia', {})");
+    loaded_from(&mut t, n);
+    let n = t.host.frame_loads.len();
+    t.js("log = []; cambia.src = 'about:blank'; log.push('-')");
+    assert_eq!(t.js("log.join()"), "-");
+    loaded_from(&mut t, n);
+    assert_eq!(t.js("log.join()"), "-,cambia");
+    // Volver a meterlo es un marco nuevo.
+    t.js("log = []; cambia.removeAttribute('src'); cambia.remove()");
+    let n = t.host.frame_loads.len();
+    t.js("document.body.prepend(cambia); log.push('-')");
+    assert_eq!(t.js("log.join()"), "cambia,-");
+    loaded_from(&mut t, n);
+    assert_eq!(t.js("log.join()"), "cambia,-");
+    // Puesto el `src` recien insertado, antes de que se pida nada: el de entrar y el de navegar.
+    for src in ["about:blank", "/y.html"] {
+        let n = t.host.frame_loads.len();
+        t.js(&format!("log = []; {{ const f = add('f', {{}}); f.src = '{src}'; }}"));
+        loaded_from(&mut t, n);
+        assert_eq!(t.js("log.join()"), "f,-,f", "{src}");
+    }
+    // En otra tarea, con el documento en blanco ya pedido y sin terminar: su aviso no vale por el
+    // de la direccion nueva.
+    let n = t.host.frame_loads.len();
+    t.js("log = []; window.h = add('h', {})");
+    t.js("log = []; h.src = '/z.html'");
+    let (blank, asked) = (t.host.frame_loads[n].0, t.host.frame_loads[n + 1].0);
+    t.page.frame_loaded(&mut t.host, blank);
+    turns(&mut t);
+    assert_eq!(t.js("log.join()"), "");
+    t.page.frame_loaded(&mut t.host, asked);
+    turns(&mut t);
+    assert_eq!(t.js("log.join()"), "h");
+}
+
+/// El oyente de ese `load` corre en mitad de la insercion: puede quitar el marco, lo que lo contiene
+/// o el documento entero, o volver a insertarlo sin fin.
+#[test]
+fn what_the_early_load_takes_away_is_not_loaded() {
+    let mut t = Test::scripted();
+    open_with_frames(&mut t, "<!DOCTYPE html><body><p>hola</p>");
+    let n = t.host.frame_loads.len();
+    t.js(r#"
+        window.log = [];
+        window.frame = (name, then) => {
+            const f = document.createElement('iframe');
+            f.onload = () => { log.push(name); then?.(f); };
+            return f;
+        };
+        // En el orden del arbol, con los scripts en su sitio; lo que un oyente quita ya no carga.
+        const all = document.createDocumentFragment();
+        const s = document.createElement('script'); s.text = "log.push('guion')";
+        all.append(frame('a'), s, frame('b', () => c.remove()), frame('c'), frame('d', f => f.remove()), frame('e'));
+        window.c = all.children[3];
+        document.body.append(all);
+        log.push('-');
+        const box = document.createElement('div');
+        box.append(frame('f', () => box.remove()), frame('g'));
+        document.body.append(box);
+    "#);
+    assert_eq!(t.js("log.join()"), "a,guion,b,d,e,-,f");
+    assert_eq!(t.js("document.querySelectorAll('iframe').length"), "3");
+    // Los quitados no se piden.
+    assert_eq!(t.host.frame_loads.len(), n + 3);
+    t.js("log = []; document.body.append(frame('h', f => document.body.append(f)))");
+    let again: usize = t.js("log.length").parse().unwrap();
+    assert!((2..=16).contains(&again), "{again}");
+    t.js("document.querySelector('iframe:last-child').remove()");
+    turns(&mut t);
+    t.js("log = []; document.body.append(frame('i', () => document.documentElement.remove()), frame('j'))");
+    assert_eq!(t.js("log.join() + ' ' + document.documentElement"), "i null");
+    turns(&mut t);
+}
+
+/// Una pagina puede encadenar marcos desde su `load` sin fin: la pila no crece sin tope.
+#[test]
+fn loads_that_insert_more_frames_are_synchronous_only_so_deep() {
+    let mut t = Test::scripted();
+    open_with_frames(&mut t, "<!DOCTYPE html><body>");
+    let sync = t.js("window.n = 0; (function more() { const f = document.createElement('iframe'); f.onload = () => { if (++n < 20) more(); }; document.body.append(f); })(); n");
+    assert_eq!(sync, "8");
+    turns(&mut t);
+    assert_eq!(t.js("n + ' ' + document.querySelectorAll('iframe').length"), "20 20");
+}
+
+/// El anfitrion contesta primero por el documento en blanco aunque ya se haya pedido otro: ese
+/// aviso no da por cargado el marco.
+#[test]
+fn the_answer_for_the_blank_document_does_not_end_the_next_load() {
+    let mut t = Test::scripted();
+    open(
+        &mut t,
+        "<!DOCTYPE html><iframe id=f></iframe><script>window.log = []; onload = () => log.push('ventana'); f.onload = () => log.push('marco')</script>",
+    );
+    turns(&mut t);
+    t.js("f.src = '/z.html'");
+    assert_eq!(t.host.frame_loads.len(), 2);
+    let key = t.host.frame_loads[0].0;
+    t.page.frame_loaded(&mut t.host, key);
+    turns(&mut t);
+    assert_eq!(t.js("log.join()"), "");
+    t.page.frame_loaded(&mut t.host, key);
+    turns(&mut t);
+    assert_eq!(t.js("log.join()"), "marco,ventana");
+}
+
+#[test]
+fn the_early_load_may_rewrite_the_document() {
+    let mut t = Test::scripted();
+    open_with_frames(&mut t, "<!DOCTYPE html><body><p>hola</p>");
+    let n = t.host.frame_loads.len();
+    t.js(r#"
+        window.log = [];
+        const a = document.createElement('iframe'), b = document.createElement('iframe');
+        a.onload = () => { log.push('a'); document.open(); document.write('<p id=n>nuevo</p>'); document.close(); };
+        b.onload = () => log.push('b');
+        document.body.append(a, b);
+    "#);
+    turns(&mut t);
+    assert_eq!(t.js("log.join() + ' ' + document.body.textContent + ' ' + document.querySelectorAll('iframe').length"), "a nuevo 0");
+    assert_eq!(t.host.frame_loads.len(), n);
+}
+
+/// Las subidas por marco oculto: se inserta, despues se pone el oyente y se envia hacia el. El
+/// unico `load` que oye es el de la respuesta.
+#[test]
+fn a_listener_set_after_inserting_only_hears_the_submission() {
+    let mut t = Test::scripted();
+    open_with_frames(&mut t, "<!DOCTYPE html><body><form id=f method=post action='/subir' target=oculto><input name=x value=1></form>");
+    let n = t.host.frame_loads.len();
+    t.js("window.cargas = 0; const m = document.createElement('iframe'); m.name = 'oculto'; document.body.append(m);
+         m.onload = () => cargas++; f.submit()");
+    turns(&mut t);
+    loaded_from(&mut t, n);
+    assert_eq!(t.js("cargas"), "0");
+    // La respuesta del envio.
+    loaded_from(&mut t, n);
+    assert_eq!(t.js("cargas"), "1");
 }
 
 /// Carga un documento y da por cargados sus marcos sin responder a ninguna peticion, para mirar

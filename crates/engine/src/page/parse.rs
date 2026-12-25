@@ -408,11 +408,19 @@ impl Doc {
                     self.js(move |w| w.set_xml_extras(extras));
                 }
             }
+            let mut frames = Vec::new();
             for n in self.dom.take_notifications() {
                 match n {
-                    Notification::ElementInserted(n) => self.inserted(host, n),
+                    Notification::ElementInserted(n) => {
+                        self.inserted(host, n);
+                        frames.extend(Some(n).filter(|&n| self.dom.doc().element(n).is_some_and(crate::frames::is_frame)));
+                    }
                     Notification::ElementClosed(n) => self.closed(host, n),
                 }
+            }
+            // Con todo lo del trozo ya atendido, y antes del script que venga.
+            for n in frames {
+                self.js(move |w| w.frame_inserted(n));
             }
             match ev {
                 ParseEvent::NeedInput | ParseEvent::InsertionPoint => break,

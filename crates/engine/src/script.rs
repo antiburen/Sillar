@@ -127,8 +127,8 @@ pub(crate) struct Queue {
     pub resources: Vec<NodeId>,
     /// Portapapeles: lo que piden los scripts, en orden.
     pub clipboard: Vec<ClipboardOp>,
-    /// Elementos a los que un script puso `src` o `srcdoc` (ver `Doc::frame_source_set`).
-    pub sources_set: Vec<(NodeId, bool)>,
+    /// A quien puso un script `src` o `srcdoc` (`true`) y si ya estaba dentro (`frame_source_set`).
+    pub sources_set: Vec<(NodeId, bool, bool)>,
     /// `<iframe>` a los que un script cambio o quito el `sandbox` (ver `Doc::frame_sandbox_set`).
     pub sandboxes_set: Vec<NodeId>,
     /// `<img>` cuya imagen puede ser otra, y si la cambiaron sus atributos.
@@ -1790,7 +1790,7 @@ impl w::Host for Bridge {
         }
         if name == "src" || name == "srcdoc" {
             let mut q = self.q.borrow_mut();
-            let e = (node, name == "srcdoc");
+            let e = (node, name == "srcdoc", doc.is_connected(node));
             if q.sources_set.last() != Some(&e) && doc.element(node).is_some_and(crate::frames::is_frame) {
                 q.sources_set.push(e);
             }
