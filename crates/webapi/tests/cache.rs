@@ -693,7 +693,9 @@ fn un_worker_que_termina_suelta_su_cuenta() {
         await new Promise(res => { wk.onmessage = e => res(e.data); });
         self.sent = true;
         wk.terminate();
-        while (!self.go) await new Promise(r => setTimeout(r, 0));
+        // Sin temporizadores: uno anidado espera 4 ms, y el reloj de la prueba no avanza.
+        const turno = new MessageChannel();
+        while (!self.go) await new Promise(r => { turno.port1.onmessage = r; turno.port2.postMessage(0); });
         const c = await caches.open('v');
         await c.put('/ventana', new Response('y'.repeat(2000)));
         log.push((await c.keys()).map(r => new URL(r.url).pathname).join());
