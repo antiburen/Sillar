@@ -1035,6 +1035,15 @@ impl Doc {
         }
     }
 
+    /// Como [`Self::disposition`], para lo que pide un script. Lo que abre en una ventana con nombre,
+    /// o en una nueva que conserva `opener`, va por ahi aunque haya teclas apretadas: en una pestana
+    /// aparte perderia el nombre y el `opener`, que en Chrome conserva.
+    fn scripted_disposition(&self, user_gesture: bool, target: &str, opener: bool) -> Disposition {
+        let blank = target.eq_ignore_ascii_case("_blank");
+        let kept = opener && (blank || !target.is_empty() && !target.starts_with('_'));
+        self.disposition(user_gesture && !kept, blank)
+    }
+
     /// Una navegacion pedida desde el documento en blanco de un marco: se resuelve desde su
     /// sitio, con lo que le deja su `sandbox`, y sale como de esta pagina.
     fn send_blank_navigation(&mut self, host: &mut dyn Host, n: w::BlankNavigation) {
@@ -1072,14 +1081,15 @@ impl Doc {
         if method == "POST" && self.view.env.forms_blocked {
             return host.warn("envio de formulario bloqueado: documento aislado sin allow-forms", "");
         }
-        let disposition = if background { Disposition::BackgroundTab } else { self.disposition(request.user_gesture, to == Some("_blank")) };
         let noreferrer = has("noreferrer");
+        let opener = !request.aside && !has("noopener") && !noreferrer && (has("opener") || to != Some("_blank"));
+        let disposition = if background { Disposition::BackgroundTab } else { self.scripted_disposition(request.user_gesture, to.unwrap_or_default(), opener) };
         // Sin parte del cuerpo no se envia nada: llegaria otra cosa que la que se mando.
         if request.body.as_ref().is_some_and(|b| b.len() > MAX_FORM_BODY) {
             return host.warn("envio de formulario bloqueado: demasiado grande", "");
         }
         let req = NavigationRequest {
-            opener: !has("noopener") && !noreferrer && (has("opener") || to != Some("_blank")),
+            opener,
             referrer_policy: if noreferrer {
                 Some(ReferrerPolicy::NoReferrer)
             } else {
@@ -1179,7 +1189,8 @@ impl Doc {
         for n in navigations {
             let method = if n.method.eq_ignore_ascii_case("post") { "POST" } else { "GET" };
             let target = element_target(&n.target);
-            let disposition = self.disposition(n.user_gesture, target.eq_ignore_ascii_case("_blank"));
+            let opener = !n.aside && self.keeps_opener(n.source, target);
+            let disposition = self.scripted_disposition(n.user_gesture, target, opener);
             // Sin parte del cuerpo no se envia nada: llegaria otra cosa que la que se mando.
             if n.body.as_ref().is_some_and(|b| b.len() > MAX_FORM_BODY) {
                 host.warn("envio de formulario bloqueado: demasiado grande", "");
@@ -1191,7 +1202,7 @@ impl Doc {
                 continue;
             }
             let req = NavigationRequest {
-                opener: self.keeps_opener(n.source, target),
+                opener,
                 referrer_policy: self.navigation_policy(n.source),
                 url: n.url,
                 method,

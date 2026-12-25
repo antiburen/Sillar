@@ -886,6 +886,8 @@ pub struct NavigationRequest {
     pub source: Option<NodeId>,
     /// Archivos elegidos que van dentro de `body`.
     pub files: Vec<FileSpan>,
+    /// La accion propia de un clic de confianza con Ctrl o Mayus: abre aparte y sin `opener`.
+    pub aside: bool,
 }
 /// Lo que dejan hacer los `sandbox` de los marcos en blanco desde los que se pide una navegacion:
 /// el del que la pide y los de los que lo contienen.

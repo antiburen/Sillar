@@ -230,6 +230,8 @@ Pendiente:
   su primer documento, que en Chrome da `about:blank`) y `popup.frames` no se conoce; `top.opener` desde un marco de la emergente es `null`.
 - Un marco con `sandbox` necesita `allow-popups` y `allow-popups-to-escape-sandbox`: el aislamiento no se hereda a una pestaña, y
   sin poder heredarlo no se abre (`null` y aviso en la consola).
+- Ctrl o Mayús+clic en un enlace de un marco con `sandbox` sin `allow-popups` no hace nada; Chrome abre la pestaña o
+  la ventana.
 - De la `location` de una ventana del mismo origen no se pueden asignar las partes (`hash = ...`; sí `href`, `assign` y
   `replace`) ni está `ancestorOrigins`, y `popup.document` sigue dando `SecurityError`. La emergente no lee la de su
   `opener`.

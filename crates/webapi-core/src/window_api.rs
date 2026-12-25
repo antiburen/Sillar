@@ -206,12 +206,12 @@ fn media_devices(cx: &Cx, rt: &mut Runtime) -> HostResult {
 /// Navega (o cambia solo el fragmento en el mismo documento).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn navigate_to(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str) -> Res<()> {
-    navigate_from(cx, rt, url, replace, target, None)
+    navigate_from(cx, rt, url, replace, target, None, false)
 }
 
-/// [`navigate_to`] pedida por `source`, un enlace.
+/// [`navigate_to`] pedida por `source`, un enlace; `aside`, con un clic que lo abre aparte.
 #[doc(hidden)] // para rsm-webapi
-pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str, source: Option<rsm_dom::NodeId>) -> Res<()> {
+pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str, source: Option<rsm_dom::NodeId>, aside: bool) -> Res<()> {
     // No navega: el codigo corre en la ventana de destino, sin evento `navigate` ni historial.
     if url.scheme() == "javascript" {
         // Un enlace navega desde su documento; lo demas lo pide quien llama.
@@ -235,6 +235,7 @@ pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target:
         replace,
         form: false,
         source,
+        aside,
     });
     Ok(())
 }

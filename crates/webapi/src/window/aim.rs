@@ -65,7 +65,7 @@ impl Window {
     pub fn open_link(&mut self, url: &str, link: NodeId) {
         let Ok(url) = rsm_url::Url::parse(url) else { return };
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_core::window_api::navigate_from(cx, rt, url, false, "_blank", Some(link));
+            let _ = rsm_webapi_core::window_api::navigate_from(cx, rt, url, false, "_blank", Some(link), false);
         });
     }
 

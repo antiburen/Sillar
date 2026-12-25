@@ -836,10 +836,10 @@ fn fire_formdata(cx: &Cx, rt: &mut Runtime, form: NodeId, list: Vec<(String, Ent
 /// El usuario envia el formulario sin pulsar su boton (Intro en un campo).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn implicit_submission(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId>) -> Res<()> {
-    submit_form(cx, rt, form, submitter, false)
+    submit_form(cx, rt, form, submitter, false, false)
 }
 
-fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId>, from_method: bool) -> Res<()> {
+fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId>, from_method: bool, aside: bool) -> Res<()> {
     {
         let x = cx.s.borrow().node_extra.get(&form).map_or(0, |x| x.flag);
         if x & 1 != 0 {
@@ -935,6 +935,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             replace: rsm_webapi_core::page::replaces_entry(cx),
             form: true,
             source: Some(form),
+            aside,
         }
     } else {
         if scheme == "http" || scheme == "https" || scheme == "file" {
@@ -952,6 +953,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             replace: rsm_webapi_core::page::replaces_entry(cx),
             form: true,
             source: Some(form),
+            aside,
         }
     };
     // CSP `form-action` (sin respaldo de `default-src`): negada, no se envia.
@@ -1071,12 +1073,14 @@ pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev:
         Some(a) => legacy_pre_activation(cx, rt, a)?,
         None => None,
     };
+    // Un clic con Ctrl o Mayus abre el enlace aparte, tambien el de un ancla.
+    let aside = events::with_event(cx, d, |e| e.is_trusted() && ["ctrlKey", "shiftKey"].iter().any(|k| e.num(k) != 0.0));
     let ok = events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
     if let Some(a) = activation {
         if ok {
             // Un radio que ya estaba marcado no cambia: ni `input` ni `change`.
             if !(pre.is_some_and(|p| p.0) && input_type(&cx.doc(), a) == "radio") {
-                activate(cx, rt, a, n)?;
+                activate(cx, rt, a, n, aside == Some(true))?;
             }
         } else if let Some(prev) = pre {
             restore_pre_activation(cx, rt, a, prev)?;
@@ -1156,14 +1160,15 @@ fn restore_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId, prev: PreState) 
     Ok(())
 }
 
-fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId) -> Res<()> {
+fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -> Res<()> {
     let name = local(&cx.doc(), a);
     match name.as_str() {
         "a" | "area" => {
             let href = get_attr(&cx.doc(), a, "href").unwrap_or_default();
-            if let Some(u) = rsm_webapi_core::page::resolve(cx, &href) {
-                let tgt = get_attr(&cx.doc(), a, "target").unwrap_or_default();
-                rsm_webapi_core::window_api::navigate_from(cx, rt, u, false, &tgt, Some(a))?;
+            // Aparte, un enlace `javascript:` no hace nada.
+            if let Some(u) = rsm_webapi_core::page::resolve(cx, &href).filter(|u| !aside || u.scheme() != "javascript") {
+                let tgt = if aside { "_blank".into() } else { get_attr(&cx.doc(), a, "target").unwrap_or_default() };
+                rsm_webapi_core::window_api::navigate_from(cx, rt, u, false, &tgt, Some(a), aside)?;
             }
         }
         "button" => {
@@ -1179,7 +1184,7 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId) -> Res<()> {
             match (t.as_str(), form) {
                 ("reset", Some(f)) => reset_form(cx, rt, f)?,
                 ("button", _) => {}
-                (_, Some(f)) => submit_form(cx, rt, f, Some(a), false)?,
+                (_, Some(f)) => submit_form(cx, rt, f, Some(a), false, aside)?,
                 _ => {}
             }
         }
@@ -1198,7 +1203,7 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId) -> Res<()> {
                 }
                 "submit" | "image" => {
                     if let Some(f) = form {
-                        submit_form(cx, rt, f, Some(a), false)?;
+                        submit_form(cx, rt, f, Some(a), false, aside)?;
                     }
                 }
                 "reset" => {
@@ -2258,7 +2263,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
             )
             .method("submit", 0, |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["form"])?;
-                submit_form(cx, rt, n, None, true)?;
+                submit_form(cx, rt, n, None, true, false)?;
                 UNDEF
             })
             .method("requestSubmit", 0, |cx, rt, call| {
@@ -2281,7 +2286,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 } else if !call.arg(0).is_nullish() {
                     return Err(cx.type_error(rt, "The specified element is not a submit button."));
                 }
-                submit_form(cx, rt, n, sub, false)?;
+                submit_form(cx, rt, n, sub, false, false)?;
                 UNDEF
             })
             .method("reset", 0, |cx, rt, call| {

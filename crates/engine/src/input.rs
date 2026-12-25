@@ -1301,7 +1301,7 @@ impl Doc {
             }
         }
         let referrer_policy = self.navigation_policy(Some(link));
-        let opener = self.keeps_opener(Some(link), target.unwrap_or_default());
+        let opener = !self.opened_aside() && self.keeps_opener(Some(link), target.unwrap_or_default());
         self.go(
             host,
             target,
@@ -1408,7 +1408,7 @@ impl Doc {
         let blank = target.as_deref().is_some_and(|t| element_target(t).eq_ignore_ascii_case("_blank"));
         let req = NavigationRequest {
             referrer_policy: self.navigation_policy(Some(form)),
-            opener: self.keeps_opener(Some(form), target.as_deref().unwrap_or_default()),
+            opener: !self.opened_aside() && self.keeps_opener(Some(form), target.as_deref().unwrap_or_default()),
             url: s.url,
             method: s.method,
             body: s.body,

@@ -258,6 +258,12 @@ impl Doc {
         !has("noopener") && !has("noreferrer") && (has("opener") || !element_target(target).eq_ignore_ascii_case("_blank"))
     }
 
+    /// El usuario pide abrir aparte (Ctrl o Mayus): lo que se abra no tiene `opener`, diga `rel` lo
+    /// que diga.
+    pub(crate) fn opened_aside(&self) -> bool {
+        self.input.mods.ctrl || self.input.mods.shift
+    }
+
     /// Politica de referente de una navegacion que pide `element` (un enlace o un formulario):
     /// `rel=noreferrer`, su `referrerpolicy` o, si no dice nada, la del documento.
     pub(crate) fn navigation_policy(&self, element: Option<NodeId>) -> Option<ReferrerPolicy> {

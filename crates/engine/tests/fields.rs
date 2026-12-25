@@ -138,3 +138,102 @@ fn choosing_or_sliding_fires_a_plain_input_event() {
     t.settle();
     assert_eq!(t.js("out.join()"), "Event true true");
 }
+
+#[test]
+fn a_modified_click_on_an_anchor_opens_it_aside() {
+    let mut t = page("<a id=a href='#parte'>ir</a><p id=parte>p</p>", "hashchange popstate");
+    let ctrl = Modifiers { ctrl: true, shift: false, alt: false, meta: false };
+    let shift = Modifiers { ctrl: false, shift: true, alt: false, meta: false };
+    let r = t.rect("a");
+    let (x, y) = ((r[0] + r[2] / 2.0) as i32, (r[1] + r[3] / 2.0) as i32);
+    for (mods, disposition) in [(ctrl, Disposition::BackgroundTab), (shift, Disposition::NewWindow)] {
+        t.click_with(x, y, MouseButton::Left, mods);
+        assert_eq!(heard(&mut t), "");
+        let n = t.host.navigations.last().unwrap();
+        assert_eq!((n.url.as_str(), n.disposition), ("https://example.test/dir/page.html#parte", disposition));
+        assert_eq!(t.js("location.hash"), "");
+    }
+    // Sin teclas se queda aqui.
+    t.click_on("a");
+    assert_eq!(heard(&mut t), "popstate:undefined hashchange:undefined");
+    assert_eq!(t.js("location.hash"), "#parte");
+    assert_eq!(t.host.navigations.len(), 2);
+}
+
+#[test]
+fn a_link_opened_aside_runs_no_script_and_has_no_opener() {
+    let mut t = page(
+        "<a id=j href='javascript:void(window.ran = 1)' style='display:block'>js</a>\
+         <a id=o rel=opener target=_blank href=otra style='display:block'>o</a><a id=m href=mas>m</a>",
+        "",
+    );
+    let at = |t: &mut Test, id: &str| {
+        let r = t.rect(id);
+        ((r[0] + 2.0) as i32, (r[1] + r[3] / 2.0) as i32)
+    };
+    let mods = |ctrl, shift, meta| Modifiers { ctrl, shift, alt: false, meta };
+    let (x, y) = at(&mut t, "j");
+    t.click_with(x, y, MouseButton::Left, mods(true, false, false));
+    t.click_with(x, y, MouseButton::Left, mods(false, true, false));
+    assert!(t.host.navigations.is_empty());
+    assert_eq!(t.js("window.ran || 0"), "0");
+    let (x, y) = at(&mut t, "o");
+    t.click(x, y);
+    // Un `_blank` con `rel=opener` lo abre el navegador como una ventana con nombre.
+    assert!(t.host.frame_navigations.last().unwrap().2.opener);
+    for m in [mods(true, false, false), mods(false, true, false)] {
+        t.click_with(x, y, MouseButton::Left, m);
+        assert!(!t.host.navigations.last().unwrap().opener);
+    }
+    // La tecla de Windows no abre aparte.
+    let (x, y) = at(&mut t, "m");
+    t.click_with(x, y, MouseButton::Left, mods(false, false, true));
+    assert_eq!(t.host.navigations.last().unwrap().disposition, Disposition::CurrentTab);
+}
+
+/// Como en Chrome: solo lo que abre el propio clic con Ctrl o Mayus queda sin `opener`, no lo que
+/// pida un script mientras esas teclas siguen apretadas.
+#[test]
+fn what_a_script_opens_keeps_its_opener_whatever_keys_are_down() {
+    let mut t = page(
+        "<style>input, button { display: block }</style><form id=f target=w action=envio><input type=submit id=s></form>\
+         <a id=l target=v href=enlace>l</a><button id=b>b</button><input id=i>\
+         <script>const act = [() => f.submit(), () => f.requestSubmit(), () => l.click()]; let n = 0;\
+         b.onclick = () => act[n++ % 3](); i.onkeydown = () => act[n++ % 3](); \
+         setTimeout(() => {}, 0);</script>",
+        "",
+    );
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let shift = Modifiers { shift: true, ..Modifiers::default() };
+    let kept = |t: &mut Test| {
+        t.settle();
+        std::mem::take(&mut t.host.frame_navigations).last().is_some_and(|n| n.2.opener)
+    };
+    for mods in [ctrl, shift] {
+        for _ in 0..3 {
+            let r = t.rect("b");
+            t.click_with((r[0] + 2.0) as i32, (r[1] + 2.0) as i32, MouseButton::Left, mods);
+            assert!(kept(&mut t));
+        }
+        t.click_on("i");
+        for _ in 0..3 {
+            t.key_with(Key::Other, mods);
+            assert!(kept(&mut t));
+        }
+    }
+    // Mas tarde, con la tecla todavia apretada.
+    t.js("i.onkeydown = () => setTimeout(() => f.submit(), 100); 0");
+    t.input(InputEvent::KeyDown { key: Key::Other, vk: 0, mods: shift });
+    t.tick(200);
+    assert!(kept(&mut t));
+    // El boton de envio pulsado por el usuario con Ctrl si: aparte y sin `opener`.
+    let r = t.rect("s");
+    let (x, y) = ((r[0] + 2.0) as i32, (r[1] + 2.0) as i32);
+    t.click(x, y);
+    assert!(kept(&mut t));
+    t.click_with(x, y, MouseButton::Left, ctrl);
+    t.settle();
+    let last = t.host.navigations.last().expect("se abre aparte");
+    assert!(!last.opener);
+    assert_eq!(last.disposition, Disposition::BackgroundTab);
+}
