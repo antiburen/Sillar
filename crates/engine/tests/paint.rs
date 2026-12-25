@@ -519,3 +519,23 @@ fn background_layers_blend_among_themselves() {
     px!(p, 10, 90, (255, 255, 0));
     px!(p, 30, 10, GREEN);
 }
+
+/// El ancho de `outline` no es cero sin estilo: ni en linea ni en bloque se pinta nada, y con el, si.
+/// Tampoco se pinta la raya entre columnas sin estilo.
+#[test]
+fn an_outline_without_a_style_is_not_painted() {
+    let boxes = "<span>x</span></p><div>x</div><b>x</b></section>";
+    let page = |css: &str| {
+        shot(&format!(
+            "<style>section{{color:red;font:20px sans-serif;margin:20px;columns:2;column-gap:40px}} span,div,b{{color:transparent;outline-color:red}} {css}</style><section><p style='margin:0'>{boxes}"
+        ))
+        .1
+    };
+    let painted = |p: &[u8]| (0..200).any(|y| (0..300).any(|x| !near(pixel(p, 300, x, y), WHITE)));
+    for css in ["", "span,div,b{outline:none}", "span,div,b{outline-width:8px}", "span,div,b{outline:5px none red}", "section{column-rule-width:9px}"] {
+        assert!(!painted(&page(css)), "{css:?}");
+    }
+    for css in ["span{outline-style:solid}", "div{outline-style:solid}", "b{outline-style:dotted}", "section{column-rule-style:solid}"] {
+        assert!(painted(&page(css)), "{css:?}");
+    }
+}

@@ -989,6 +989,10 @@ impl<'a> Painter<'a> {
         let r = self.snap(i.rect);
         let s = &st.surround;
         let node = self.v.layout.paint_source(i).map(|n| n.0);
+        // El ancho calculado no depende del estilo: sin estilo, sigue siendo el de `medium`.
+        if s.outline_style == OutlineStyle::None {
+            return;
+        }
         let auto = s.outline_style == OutlineStyle::Auto;
         let w = if auto { self.line(2.0) } else { self.line(s.outline_width.0) };
         if w <= 0.0 || !self.rec.visible(&r.inflate(64.0, 64.0)) {
