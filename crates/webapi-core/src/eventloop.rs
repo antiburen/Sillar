@@ -507,7 +507,7 @@ pub fn run_frames(cx: &Cx, rt: &mut Runtime, now: f64) -> Res<()> {
     // Los eventos de pantalla completa van antes que los callbacks, que incluyen los que pidan.
     let _ = (crate::areas::areas().fullscreen_run_events)(cx, rt);
     let list = std::mem::take(&mut cx.page.borrow_mut().ev.frames);
-    let ms = crate::window_api::coarse(now);
+    let ms = crate::window_api::coarse(now - cx.ex.started.get());
     let t = Value::number(ms);
     let g = rt.global_object();
     cx.page.borrow_mut().ev.frame_time = Some(ms);
@@ -574,7 +574,7 @@ pub fn run_idle(cx: &Cx, rt: &mut Runtime, deadline: f64) -> Res<()> {
         }
         let c = cx.c().get("IdleDeadline");
         let dl = cx.new_obj(rt, c, ObjData::Plain)?;
-        cx.slot_set(rt, dl, "deadline", Value::number(if timed_out { now } else { deadline }))?;
+        cx.slot_set(rt, dl, "deadline", Value::number(if timed_out { now } else { deadline } - cx.ex.started.get()))?;
         cx.slot_set(rt, dl, "timeout", Value::boolean(timed_out))?;
         let f = cb.get(rt);
         cx.invoke(rt, f, g, &[dl])?;

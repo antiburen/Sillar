@@ -327,3 +327,20 @@ fn los_modulos_tambien_tienen_su_entrada_de_recurso() {
     assert_eq!(served, 2);
     assert_eq!(js(&mut w, "performance.getEntriesByType('resource').map(e => e.name.slice(21) + ':' + e.initiatorType).join()"), "m.js:script,dep.js:script");
 }
+
+#[test]
+fn el_documento_en_blanco_de_un_marco_tiene_su_propio_origen_de_tiempos() {
+    // Como Chrome, Firefox y Ladybird: empieza al crearse el marco.
+    let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: "https://example.test/".into(), ..Default::default() });
+    sh.now.set(500.0);
+    let got = js(
+        &mut w,
+        "const f = document.body.appendChild(document.createElement('iframe')), v = f.contentWindow;
+         const d = v.performance.timeOrigin - performance.timeOrigin;
+         [Math.round(d), Math.round(v.performance.now()), Math.round(new v.Event('x').timeStamp),
+          v.performance.timing.navigationStart - performance.timing.navigationStart].join()",
+    );
+    assert_eq!(got, "500,0,0,500");
+    sh.now.set(530.0);
+    assert_eq!(js(&mut w, "Math.round(v.performance.now()) + ' ' + Math.round(performance.now())"), "30 530");
+}

@@ -138,7 +138,7 @@ pub fn timer_resolution(cx: &Cx) -> f64 {
 
 /// El instante actual con la resolucion del documento.
 pub fn coarse_now(cx: &Cx) -> f64 {
-    clamp_time(cx.now(), timer_resolution(cx))
+    clamp_time(cx.now() - cx.ex.started.get(), timer_resolution(cx))
 }
 
 /// Resolucion `res` con salto aleatorio, como Chrome: dentro de cada intervalo de `res` el valor

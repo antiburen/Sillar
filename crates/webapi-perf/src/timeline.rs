@@ -128,9 +128,14 @@ fn at_start(name: &str) -> bool {
     )
 }
 
+/// El principio de la linea de tiempo del documento, en ms desde la epoca.
+fn time_origin(cx: &Cx) -> f64 {
+    coarse(cx.page.borrow().time_origin + cx.ex.started.get())
+}
+
 /// Un atributo de `performance.timing`: en ms desde la epoca, 0 si no se conoce.
 fn legacy_value(cx: &Cx, name: &str) -> f64 {
-    let origin = coarse(cx.page.borrow().time_origin).floor();
+    let origin = time_origin(cx).floor();
     let v = timing_value(cx, name).unwrap_or(0.0);
     // Sin dato, los de la peticion coinciden con el principio y los demas son 0.
     if v > 0.0 {
@@ -285,7 +290,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let perf = Cls::new(cx, "Performance")
         .parent(reg.get("EventTarget"))
         .method("now", 0, |cx, _, _| num(coarse_now(cx)))
-        .getter("timeOrigin", |cx, _, _| num(coarse(cx.page.borrow().time_origin)))
+        .getter("timeOrigin", |cx, _, _| num(time_origin(cx)))
         .getter("timing", |cx, rt, _| legacy_object(cx, rt, "PerformanceTiming", "perfTiming"))
         .getter("navigation", |cx, rt, _| legacy_object(cx, rt, "PerformanceNavigation", "perfNavigation"))
         .getter("eventCounts", |cx, rt, _| crate::input::event_counts(cx, rt))

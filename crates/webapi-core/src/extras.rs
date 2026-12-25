@@ -26,6 +26,9 @@ pub struct Extras {
     /// Bloques `style` ya analizados, por elemento, con el texto del que salen y el modo
     /// (`quirks`): leer y escribir `element.style` en una animacion no reanaliza el atributo.
     pub inline_styles: RefCell<HashMap<NodeId, (String, bool, Rc<rsm_css::DeclarationBlock>)>>,
+    /// Cuando empezo este documento, en ms del reloj del bucle: 0 salvo en el documento en blanco
+    /// de un marco, cuyo `performance.timeOrigin` es el de su creacion.
+    pub started: Cell<f64>,
     /// Instantes (ms desde el origen) de la carga del documento, cada uno anotado al pasar (0 si
     /// aun no ha llegado): empieza, pasa a `interactive`, antes y despues de `DOMContentLoaded`,
     /// pasa a `complete`, y antes y despues de `load`.
@@ -54,16 +57,18 @@ fn round(v: f64) -> f64 {
 #[doc(hidden)] // para los crates de las areas
 pub fn mark(cx: &Cx, at: &Cell<f64>) {
     if at.get() == 0.0 {
-        at.set(round(cx.now()));
+        at.set(round(cx.now() - cx.ex.started.get()));
     }
 }
 
-/// El documento en blanco de un marco nace ya cargado.
+/// El documento en blanco de un marco empieza ahora y nace ya cargado: todos sus instantes son
+/// el primero que no es 0 (que querria decir "aun no").
 #[doc(hidden)] // para rsm-webapi-frames
 pub fn born_loaded(cx: &Cx) {
     let e = &cx.ex;
+    e.started.set(cx.now());
     for at in [&e.loading, &e.interactive, &e.content_loaded_start, &e.content_loaded_end, &e.complete, &e.load_start, &e.load_end] {
-        mark(cx, at);
+        at.set(0.1);
     }
 }
 
