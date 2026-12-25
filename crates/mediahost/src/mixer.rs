@@ -776,9 +776,6 @@ mod tests {
         Shm(SharedMemory::open_received(h, m.len(), rsm_sys::ipc::SharedAccess::ReadWrite).unwrap())
     }
 
-    /// Sin imagen para el instante actual (Media Source Extensions con el video por detras del
-    /// audio), el reloj espera aunque quede sonido; con o sin pista de audio. Al llegar la
-    /// imagen, sigue.
     /// Antes del primer tramo de sonido la voz espera sin avisar; cuando llega, avisa de que hay.
     #[test]
     fn no_notice_before_the_first_audio_segment() {
@@ -797,6 +794,9 @@ mod tests {
         assert_eq!(notices, [true]);
     }
 
+    /// Sin imagen para el instante actual (Media Source Extensions con el video por detras del
+    /// audio), el reloj espera aunque quede sonido; con o sin pista de audio. Al llegar la
+    /// imagen, sigue.
     #[test]
     fn the_clock_waits_for_missing_video_even_with_audio() {
         for audio in [false, true] {

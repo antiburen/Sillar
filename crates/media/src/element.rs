@@ -1272,7 +1272,6 @@ mod tests {
         assert!(e.take().is_empty());
     }
 
-    /// Mientras el reloj anda, `currentTime` va de 100 en 100 us; lo escrito se lee tal cual.
     /// `play()` con solo metadatos: la posicion no sigue al reloj del reproductor.
     #[test]
     fn current_time_holds_without_data_at_the_position() {
@@ -1288,6 +1287,7 @@ mod tests {
         assert_eq!(e.current_time(Some(TICKS)), 1.0);
     }
 
+    /// Mientras el reloj anda, `currentTime` va de 100 en 100 us; lo escrito se lee tal cual.
     #[test]
     fn current_time_is_coarse_while_the_clock_runs() {
         let m = src("a");
