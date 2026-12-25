@@ -850,8 +850,10 @@ impl Player {
                     v.parked_bytes -= v.parked.drain(..keep).map(|p| p.size()).sum::<usize>();
                     v.dec.flush();
                 }
-                // Sin audio que marque el paso, se lee hasta el reloj.
-                want_video = self.audio.is_none() && self.open_streams > 0 && v.parked.back().is_none_or(|p| p.time < clock);
+                // Sin audio que marque el paso (no hay o ya se leyo entero), se lee hasta el reloj:
+                // si no, nadie llega al final de una imagen mas larga que el sonido y no hay `ended`.
+                let alone = self.audio.as_ref().is_none_or(|a| a.finished);
+                want_video = alone && self.open_streams > 0 && v.parked.back().is_none_or(|p| p.time < clock);
             }
         }
         if let Some(a) = &self.audio {
@@ -1207,7 +1209,7 @@ impl Player {
             if flags & MEDIA_FINISHED == 0 {
                 self.o.control.set_media_flags(flags | MEDIA_FINISHED);
             }
-            let end = self.video.as_ref().map_or(0, |v| v.end.max(v.parked.back().map_or(0, |p| p.time)));
+            let end = self.video.as_ref().map_or(0, |v| v.end.max(v.parked.back().map_or(0, |p| p.time.saturating_add(p.duration()))));
             let quiet = self.audio.as_ref().is_none_or(|a| a.ring.queued() == 0);
             if quiet && self.o.control.running() && self.o.control.clock() >= end {
                 self.ended = true;

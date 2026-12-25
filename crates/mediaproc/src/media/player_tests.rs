@@ -1073,6 +1073,29 @@ fn audio_goes_on_while_the_gpu_is_busy_with_media_source() {
     assert!(f.control.video_frames().1 >= dropped + 10, "{} -> {}", dropped, f.control.video_frames().1);
 }
 
+/// Sin verse (otra pestana, o un video fuera del documento) la imagen no se lee mientras hay
+/// sonido. Con la imagen mas larga que el sonido nadie llegaba a su final y no habia `ended`:
+/// una lista de reproduccion en segundo plano se quedaba en el primer video.
+#[test]
+fn a_hidden_video_longer_than_its_audio_still_ends() {
+    let mut f = Fake::start_with(Vec::new(), Some(mse_store(3, 2)), 0, true);
+    f.tx.send(Cmd::Visible(false)).unwrap();
+    f.listen(TICKS_PER_SECOND * 3 / 2);
+    let until = Instant::now() + Duration::from_secs(60);
+    let mut out = Vec::new();
+    while !f.ended {
+        f.pictures();
+        out.clear();
+        f.ears.ring.read(&mut out, 480);
+        let clock = f.control.clock();
+        f.control.set_clock((clock + FRAME / 2).min(TICKS_PER_SECOND * 7 / 2), true);
+        assert!(Instant::now() < until, "sin final, con el reloj en {} ms", clock / 10_000);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Ni antes de que acabe la imagen.
+    assert!(f.control.clock() >= TICKS_PER_SECOND * 3, "final antes de tiempo, en {} ms", f.control.clock() / 10_000);
+}
+
 /// Un HEVC no tiene otra via que la GPU: si su proceso muere se le vuelve a pedir (mientras se
 /// relanza, el navegador tarda en contestar), con el sonido siguiendo sin cortes. Antes el
 /// video terminaba en error.
