@@ -325,6 +325,9 @@ Pistas de texto, fotogramas, tono y sesión de medios:
   pantalla completa (salvo estando ya en ella); los controles no tienen descarga, velocidad ni envío a otro aparato.
 - `webkitAudioDecodedByteCount` y `webkitVideoDecodedByteCount` cuentan los bytes comprimidos entregados a cada
   decodificador desde la última carga (no cuentan las cabeceras del contenedor).
+- `loading="lazy"` en `<video>` y `<audio>`: hasta estar cerca de lo visible (el margen de las imágenes) no se elige
+  recurso ni se pide nada; sin caja (`<audio>` sin controles, `display:none`, fuera del documento) espera siempre.
+  `play()` no lo adelanta. Un `srcObject` no espera.
 - `preservesPitch` (encendido por defecto): a otra velocidad el sonido se estira solapando trozos (WSOLA) en el mezclador
   del navegador. No hay `webkitPreservesPitch`, como en Chrome.
 - `navigator.mediaSession` guarda `metadata` (`MediaMetadata` con `artwork` y capítulos), `playbackState`,

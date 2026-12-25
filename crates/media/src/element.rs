@@ -76,6 +76,8 @@ pub struct Markup {
     pub autoplay: bool,
     pub looping: bool,
     pub preload_none: bool,
+    /// `loading="lazy"`: hasta que el elemento llegue cerca de lo visible no elige recurso.
+    pub lazy: bool,
 }
 
 /// Orden para el reproductor.
@@ -210,6 +212,8 @@ pub struct Element {
     /// (tras "esperar un estado estable", al acabar el script): hasta [`Element::stable`] la red
     /// sigue en `NETWORK_NO_SOURCE` y un `load()` en la misma tarea no lanza `abort`.
     idle_soon: bool,
+    /// La seleccion de recurso espera a que el elemento se vea ([`Markup::lazy`]).
+    held: bool,
     /// Queda elegir el recurso al alcanzar un estado estable.
     selecting: bool,
     can_autoplay: bool,
@@ -267,6 +271,7 @@ impl Default for Element {
             explicit: false,
             deferred: None,
             idle_soon: false,
+            held: false,
             selecting: false,
             can_autoplay: true,
             by_itself: false,
@@ -454,7 +459,18 @@ impl Element {
         self.selecting = true;
     }
 
+    /// Si tiene de donde cargar y espera, por `loading="lazy"`, a estar cerca de lo visible.
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
     fn select_resource(&mut self, m: &Markup) {
+        // Como Chrome: en `NETWORK_IDLE`, sin `loadstart` ni `currentSrc`.
+        self.held = m.lazy && (m.src.is_some() || !m.sources.is_empty());
+        if self.held {
+            self.network = Network::Idle;
+            return;
+        }
         if let Some(s) = &m.src {
             self.select = Select::Attribute;
             self.network = Network::Loading;
@@ -506,7 +522,7 @@ impl Element {
     }
 
     pub fn stable(&mut self, m: &Markup) {
-        if std::mem::take(&mut self.selecting) {
+        if std::mem::take(&mut self.selecting) || (self.held && !m.lazy) {
             self.select_resource(m);
         }
         if !std::mem::take(&mut self.idle_soon) {

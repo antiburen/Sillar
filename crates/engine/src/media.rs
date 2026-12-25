@@ -16,7 +16,7 @@ use crate::host::Host;
 use crate::page::Doc;
 use rsm_dom::NodeId;
 pub use rsm_engine_media::MediaUpdate;
-pub(crate) use rsm_engine_media::media::{Look, Media, Medias, Order, is_media, playable};
+pub(crate) use rsm_engine_media::media::{Look, Media, Medias, Order, is_media, lazy, playable};
 use rsm_media::element::{Command, Update};
 use rsm_webapi as w;
 use std::time::Instant;
@@ -72,10 +72,31 @@ impl Doc {
         next.into_iter().chain(cue).min()
     }
 
+    /// Los medios con `loading="lazy"` que ya estan cerca de lo visible empiezan a cargar; en un
+    /// documento sin scripts ninguno espera.
+    pub(crate) fn reveal_lazy_media(&mut self, host: &mut dyn Host) {
+        let scripted = self.dom.scripted();
+        let near: Vec<NodeId> = {
+            let g = self.view.shared.media.borrow();
+            g.map.iter().filter(|(n, m)| m.el.held() && (!scripted || self.view.near_viewport(**n))).map(|(n, _)| *n).collect()
+        };
+        if near.is_empty() {
+            return;
+        }
+        let base = self.view.shared.base();
+        for n in near {
+            self.view.shared.media.borrow_mut().reveal(self.dom.doc(), n, &base);
+        }
+        self.media_flush(host);
+    }
+
     /// Entrega las ordenes al anfitrion y los avisos a los scripts. `true` si hubo avisos.
     pub(crate) fn media_flush(&mut self, host: &mut dyn Host) -> bool {
         // Los scripts de esta vuelta ya acabaron: es el "estado estable" de la seleccion de recurso.
-        let waiting: Vec<NodeId> = self.view.shared.media.borrow().map.iter().filter(|(_, m)| m.el.awaits_stable()).map(|(n, _)| *n).collect();
+        let doc = self.dom.doc();
+        let eager = |n: NodeId| !lazy(doc, n);
+        let waiting: Vec<NodeId> =
+            self.view.shared.media.borrow().map.iter().filter(|(n, m)| m.el.awaits_stable() || m.el.held() && eager(**n)).map(|(n, _)| *n).collect();
         if !waiting.is_empty() {
             let base = self.view.shared.base();
             let doc = self.dom.doc();

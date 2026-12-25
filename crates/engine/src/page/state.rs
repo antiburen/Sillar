@@ -152,6 +152,7 @@ impl Doc {
             }
             self.view.flush(self.dom.doc(), now);
         }
+        self.reveal_lazy_media(host);
         if self.frames.has_lazy() {
             self.start_lazy_frames(host);
         }

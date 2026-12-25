@@ -80,6 +80,7 @@ pub(crate) const HTML_CLASSES: &[ClassDef] = &[
             ("loop", R::B("loop")),
             ("controls", R::B("controls")),
             ("defaultMuted", R::B("muted")),
+            ("loading", R::E("loading", &["lazy", "eager"], "eager", "eager")),
             ("controlsList", R::T("controlslist")),
             ("disableRemotePlayback", R::B("disableremoteplayback")),
         ],

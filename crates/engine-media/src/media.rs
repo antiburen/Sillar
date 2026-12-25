@@ -197,6 +197,11 @@ pub fn is_media(doc: &Document, n: NodeId) -> bool {
     doc.element(n).is_some_and(|e| e.is_html("audio") || e.is_html("video"))
 }
 
+/// `loading="lazy"`.
+pub fn lazy(doc: &Document, n: NodeId) -> bool {
+    doc.attr(n, "loading").is_some_and(|l| trim(l).eq_ignore_ascii_case("lazy"))
+}
+
 /// Contenedores y codecs que traen todas las ediciones normales de Windows: vale mientras el
 /// anfitrion averigua los de verdad, al arrancar.
 fn assumed() -> Formats {
@@ -310,6 +315,7 @@ impl Medias {
             autoplay: e.attr("autoplay").is_some(),
             looping: e.attr("loop").is_some(),
             preload_none: e.attr("preload").is_some_and(|p| trim(p).eq_ignore_ascii_case("none")),
+            lazy: lazy(doc, n),
         }
     }
 
@@ -405,6 +411,12 @@ impl Medias {
         let r = f(&mut m.el, &markup, activated, clock);
         self.collect(doc, n);
         Some(r)
+    }
+
+    /// Un elemento con `loading="lazy"` ya esta cerca de lo visible (o no hay que esperar a que
+    /// lo este): elige su recurso.
+    pub fn reveal(&mut self, doc: &Document, n: NodeId, base: &Url) {
+        self.with(doc, n, base, |e, m, _, _| e.stable(&Markup { lazy: false, ..m.clone() }));
     }
 
     /// Traduce lo que pidio la maquina de estados.
