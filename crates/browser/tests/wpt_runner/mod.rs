@@ -81,28 +81,34 @@ const REPORT: &str = r#"
 })();
 "#;
 
-/// `testdriver-vendor.js`: la pagina dice donde pide el clic (en coordenadas de la ventana,
-/// pasando por sus marcos del mismo origen) y el corredor lo da con el raton. Las teclas pedidas
-/// (las de WebDriver) las pulsa igual, como el teclado.
+/// `testdriver-vendor.js`: la pagina dice donde pide el clic o lo que toca en cada paso de una
+/// secuencia de acciones (en coordenadas de la ventana, pasando por sus marcos del mismo origen) y
+/// el corredor lo da con el raton y el teclado. Las teclas sueltas (las de WebDriver) las pulsa
+/// igual, como el teclado.
 const TESTDRIVER: &str = r#"
 (function () {
   if (!window.test_driver_internal) return;
-  var log = console.log.bind(console);
-  test_driver_internal.click = function (element, at) {
-    var x = at.x, y = at.y, w = element.ownerDocument.defaultView;
+  var log = console.log.bind(console), later = window.setTimeout.bind(window);
+  // El punto `(x, y)` de la ventana de `element`, en la de arriba.
+  var up = function (element, x, y) {
+    var w = element.ownerDocument.defaultView;
     while (w !== w.top) {
       var f = w.frameElement;
-      if (!f) return Promise.reject(new Error('test_driver: clic en un marco de otro origen, sin cubrir'));
+      if (!f) throw new Error('test_driver: un marco de otro origen, sin cubrir');
       var r = f.getBoundingClientRect(), s = f.ownerDocument.defaultView.getComputedStyle(f);
       x += r.left + f.clientLeft + (parseFloat(s.paddingLeft) || 0);
       y += r.top + f.clientTop + (parseFloat(s.paddingTop) || 0);
       w = f.ownerDocument.defaultView;
     }
+    return { x: Math.round(x), y: Math.round(y), w: w };
+  };
+  // Lo pide al corredor y espera a que lo de.
+  var ask = function (w, kind, what) {
     var q = w.__rsmClicks || (w.__rsmClicks = {});
     var id = Math.random().toString(36).slice(2);
     return new Promise(function (done) {
       q[id] = done;
-      log('@wpt k ' + id + ' ' + Math.round(x) + ' ' + Math.round(y));
+      log('@wpt ' + kind + ' ' + id + ' ' + what);
     });
   };
   // Cada tecla, `1:codigo` al pulsarla y `0:codigo` al soltarla.
@@ -126,21 +132,114 @@ const TESTDRIVER: &str = r#"
     });
     return keys(element.ownerDocument.defaultView.top, list.concat(held.reverse()));
   };
-  test_driver_internal.action_sequence = function (sources) {
-    var list = [];
-    var ticks = Math.max.apply(null, sources.map(function (s) { return s.actions.length; }));
-    for (var i = 0; i < ticks; i++) {
-      for (var j = 0; j < sources.length; j++) {
-        var a = sources[j].actions[i];
-        if (!a || a.type === 'pause') continue;
-        if (sources[j].type !== 'key') return Promise.reject(new Error('test_driver: acciones de puntero sin cubrir'));
-        list.push((a.type === 'keyDown' ? '1:' : '0:') + a.value.codePointAt(0));
+  test_driver_internal.click = function (element, at) {
+    var p;
+    try { p = up(element, at.x, at.y); } catch (e) { return Promise.reject(e); }
+    return ask(p.w, 'k', p.x + ' ' + p.y);
+  };
+  // El centro de lo que se ve del elemento.
+  var centre = function (element) {
+    var r = element.getBoundingClientRect(), w = element.ownerDocument.defaultView;
+    return [(Math.max(r.left, 0) + Math.min(r.right, w.innerWidth)) / 2, (Math.max(r.top, 0) + Math.min(r.bottom, w.innerHeight)) / 2];
+  };
+  var BITS = [1, 4, 2];
+  // Cada paso lleva a la vez la accion de ese numero de cada fuente.
+  test_driver_internal.action_sequence = async function (actions) {
+    // Solo teclas: como `send_keys`, seguidas y con sus modificadores.
+    if (actions.every(function (s) { return s.type === 'key' || s.type === 'none'; })) {
+      var list = [], ticks = Math.max.apply(null, actions.map(function (s) { return s.actions.length; }));
+      for (var t = 0; t < ticks; t++) {
+        for (var s = 0; s < actions.length; s++) {
+          var k = actions[s].actions[t];
+          if (k && k.type !== 'pause') list.push((k.type === 'keyDown' ? '1:' : '0:') + k.value.codePointAt(0));
+        }
       }
+      return keys(window.top, list);
     }
-    return keys(window.top, list);
+    var pointer = { x: 0, y: 0, buttons: 0 }, top = window.top, length = 0, i, j;
+    for (j = 0; j < actions.length; j++) length = Math.max(length, actions[j].actions.length);
+    for (i = 0; i < length; i++) {
+      var steps = [], wait = 0;
+      for (j = 0; j < actions.length; j++) {
+        var source = actions[j], a = source.actions[i];
+        if (!a) continue;
+        if (a.type === 'pause') { wait = Math.max(wait, a.duration || 0); continue; }
+        if (source.type === 'key') { steps.push('k,' + (a.type === 'keyDown' ? 1 : 0) + ',' + a.value.codePointAt(0)); continue; }
+        if (source.type !== 'pointer') throw new Error('test_driver: acciones de ' + source.type + ' sin cubrir');
+        if (a.type === 'pointerMove') {
+          if (a.origin === 'pointer') { pointer.x += a.x; pointer.y += a.y; }
+          else if (a.origin && a.origin !== 'viewport') {
+            var c = centre(a.origin), p = up(a.origin, c[0] + a.x, c[1] + a.y);
+            pointer.x = p.x; pointer.y = p.y;
+          } else { pointer.x = Math.round(a.x); pointer.y = Math.round(a.y); }
+          steps.push('m,' + pointer.x + ',' + pointer.y + ',' + pointer.buttons);
+        } else {
+          var button = a.button || 0, down = a.type === 'pointerDown';
+          pointer.buttons = down ? pointer.buttons | BITS[button] : pointer.buttons & ~BITS[button];
+          steps.push((down ? 'd,' : 'u,') + pointer.x + ',' + pointer.y + ',' + button);
+        }
+      }
+      await ask(top, 'a', steps.join(';') || '-');
+      if (wait) await new Promise(function (r) { later(r, wait); });
+    }
   };
 })();
 "#;
+
+/// Lo que escribe la tecla de WebDriver `code` al pulsarla o soltarla; `mods`, las que siguen
+/// pulsadas.
+fn key_input(code: u32, pressed: bool, mods: &mut Modifiers) -> Vec<InputEvent> {
+    // Los especiales que usan las pruebas; el resto, el caracter que son.
+    let (key, c): (u16, _) = match code {
+        0xE003 => (8, None),
+        0xE004 => (9, None),
+        0xE006 | 0xE007 => (13, None),
+        0xE008 => (16, None),
+        0xE009 => (17, None),
+        0xE00A => (18, None),
+        0xE00C => (27, None),
+        0xE00D => (32, Some(' ')),
+        0xE010..=0xE015 => ([35, 36, 37, 38, 39, 40][(code - 0xE010) as usize], None),
+        0xE017 => (46, None),
+        _ => match char::from_u32(code) {
+            Some(c) => (if c.is_ascii_alphanumeric() || c == ' ' { u16::from(c.to_ascii_uppercase() as u8) } else { 0 }, Some(c)),
+            None => return Vec::new(),
+        },
+    };
+    match code {
+        0xE008 => mods.shift = pressed,
+        0xE009 => mods.ctrl = pressed,
+        0xE00A => mods.alt = pressed,
+        _ => {}
+    }
+    let mut out = vec![InputEvent::Key { key, scancode: 0, pressed, repeat: false, mods: *mods }];
+    out.extend(c.filter(|_| pressed && !mods.ctrl && !mods.alt).map(|c| InputEvent::Text { text: c.to_string() }));
+    out
+}
+
+/// La entrada de un paso de una secuencia: `m,x,y,botones`, `d,x,y,boton`, `u,x,y,boton` o
+/// `k,abajo,caracter` (los especiales, con los codigos de WebDriver).
+fn input_of(step: &str) -> Option<Vec<InputEvent>> {
+    let mut f = step.split(',');
+    let kind = f.next()?;
+    let mut n = || f.next().and_then(|v| v.parse::<i32>().ok());
+    let mods = Modifiers::default();
+    let button = |b| match b {
+        1 => MouseButton::Middle,
+        2 => MouseButton::Right,
+        _ => MouseButton::Left,
+    };
+    Some(match kind {
+        "m" => vec![InputEvent::MouseMove { x: n()?, y: n()?, buttons: n()? as u8, mods }],
+        "d" => vec![InputEvent::MouseDown { x: n()?, y: n()?, button: button(n()?), clicks: 1, mods }],
+        "u" => vec![InputEvent::MouseUp { x: n()?, y: n()?, button: button(n()?), mods }],
+        "k" => {
+            let pressed = n()? == 1;
+            key_input(u32::try_from(n()?).ok()?, pressed, &mut Modifiers::default())
+        }
+        _ => return None,
+    })
+}
 
 #[derive(Clone, Default)]
 pub struct Options {
@@ -639,21 +738,27 @@ impl Tab {
         true
     }
 
-    /// Da los clics que hayan pedido las paginas de `console` (ver [`TESTDRIVER`]), como el raton:
-    /// por la entrada del navegador a la pagina de la pestana.
+    /// Da los clics y pasos que hayan pedido las paginas de `console` (ver [`TESTDRIVER`]), como
+    /// el raton y el teclado: por la entrada del navegador a la pagina de la pestana.
     fn click(&mut self, page: u32, console: &[String], done: &mut HashSet<String>) {
         for line in console {
-            let Some((_, rest)) = line.split_once("@wpt k ") else { continue };
+            let Some((_, rest)) = line.split_once("@wpt ") else { continue };
             let mut f = rest.split(' ');
-            let (Some(id), Some(x), Some(y)) = (f.next(), f.next().and_then(|v| v.parse().ok()), f.next().and_then(|v| v.parse().ok())) else { continue };
-            if !id.bytes().all(|b| b.is_ascii_alphanumeric()) || !done.insert(id.to_string()) {
-                continue;
-            }
-            let (button, mods) = (MouseButton::Left, Modifiers::default());
+            let (Some(kind @ ("k" | "a")), Some(id)) = (f.next(), f.next()) else { continue };
+            let number = |v: Option<&str>| v.and_then(|v| v.parse::<i32>().ok());
+            let steps = match kind {
+                "a" => f.next().map(str::to_string),
+                _ => number(f.next()).zip(number(f.next())).map(|(x, y)| format!("m,{x},{y},0;d,{x},{y},0;u,{x},{y},0")),
+            };
+            let Some(steps) = steps.filter(|_| id.bytes().all(|b| b.is_ascii_alphanumeric()) && done.insert(id.to_string())) else { continue };
             self.procs.set_window_focused(page, true);
-            self.procs.input(page, InputEvent::MouseMove { x, y, buttons: 0, mods });
-            self.procs.input(page, InputEvent::MouseDown { button, x, y, clicks: 1, mods });
-            self.procs.input(page, InputEvent::MouseUp { button, x, y, mods });
+            for step in steps.split(';') {
+                if let Some(event) = input_of(step) {
+                    for e in event {
+                        self.procs.input(page, e);
+                    }
+                }
+            }
             self.procs.test_eval(page, &format!("var q=window.__rsmClicks,f=q&&q['{id}'];if(f){{delete q['{id}'];f()}}"));
         }
     }
@@ -669,31 +774,9 @@ impl Tab {
             self.procs.set_window_focused(page, true);
             let mut mods = Modifiers::default();
             for (down, code) in list.trim().split(',').filter_map(|k| k.split_once(':')) {
-                let (pressed, Ok(code)) = (down == "1", code.parse::<u32>()) else { continue };
-                // Los de WebDriver que usan las pruebas; el resto, el caracter que son.
-                let (key, c): (u16, _) = match code {
-                    0xE004 => (9, None),
-                    0xE006 | 0xE007 => (13, None),
-                    0xE008 => (16, None),
-                    0xE009 => (17, None),
-                    0xE00A => (18, None),
-                    0xE00C => (27, None),
-                    0xE00D => (32, Some(' ')),
-                    0xE010..=0xE015 => ([35, 36, 37, 38, 39, 40][(code - 0xE010) as usize], None),
-                    _ => match char::from_u32(code) {
-                        Some(c) => (if c.is_ascii_alphanumeric() || c == ' ' { u16::from(c.to_ascii_uppercase() as u8) } else { 0 }, Some(c)),
-                        None => continue,
-                    },
-                };
-                match code {
-                    0xE008 => mods.shift = pressed,
-                    0xE009 => mods.ctrl = pressed,
-                    0xE00A => mods.alt = pressed,
-                    _ => {}
-                }
-                self.procs.input(page, InputEvent::Key { key, scancode: 0, pressed, repeat: false, mods });
-                if let Some(c) = c.filter(|_| pressed && !mods.ctrl && !mods.alt) {
-                    self.procs.input(page, InputEvent::Text { text: c.to_string() });
+                let Ok(code) = code.parse::<u32>() else { continue };
+                for event in key_input(code, down == "1", &mut mods) {
+                    self.procs.input(page, event);
                 }
             }
             // Lo que un Tab retenga va despues a otro documento: un momento antes de darlo por hecho.
@@ -753,6 +836,7 @@ fn run_ours(server: &Server, job: &Job, options: &Options, fonts: &Arc<FontShare
             sensors: Some(Arc::new(rsm_devices::sensors::fake::Fake::default())),
             speech: Some(Arc::new(rsm_devices::speech::fake::Fake::default())),
         },
+        drag: Some(Arc::new(rsm_drag::Fake)),
         service_workers: job.service_workers.then(Default::default),
         media: rsmium::host::media::MediaConfig { null_audio: true, launch_args: Some(options.media_args.clone()), ..Default::default() },
         ..HostConfig::default()
