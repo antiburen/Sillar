@@ -23,7 +23,7 @@
   const MapC = Map, mapGet = call(Map.prototype.get), mapSet = call(Map.prototype.set), mapEach = call(Map.prototype.forEach), mapSize = call(gopd(Map.prototype, 'size').get), mapDelete = call(Map.prototype.delete), mapClear = call(Map.prototype.clear);
   const SetC = Set, setAdd = call(Set.prototype.add), setHas = call(Set.prototype.has), setEach = call(Set.prototype.forEach);
   const Sym = Symbol;
-  const lower = call(Str.prototype.toLowerCase), upper = call(Str.prototype.toUpperCase), trim = call(Str.prototype.trim), codeAt = call(Str.prototype.charCodeAt), slice = call(Str.prototype.slice);
+  const precise = call(Num.prototype.toPrecision), lower = call(Str.prototype.toLowerCase), upper = call(Str.prototype.toUpperCase), trim = call(Str.prototype.trim), codeAt = call(Str.prototype.charCodeAt), slice = call(Str.prototype.slice);
   const exec = call(RegExp.prototype.exec), resolve = P.resolve, El = g.Element;
   const each = (a, f) => { for (let i = 0; i < a.length; i++) f(a[i], i); };
   const bare = () => setProto([], null);
@@ -99,24 +99,100 @@
       return b(y1, y2, (lo + hi) / 2);
     };
     const NAMED = { __proto__: null, linear: t => t, ease: bezier(0.25, 0.1, 0.25, 1), 'ease-in': bezier(0.42, 0, 1, 1), 'ease-out': bezier(0, 0, 0.58, 1), 'ease-in-out': bezier(0.42, 0, 0.58, 1) };
-    const curve = e => {
-      const s = lower(trim(Str(e)));
-      if (NAMED[s]) return NAMED[s];
-      let tight = '';
-      for (let i = 0; i < s.length; i++) { const c = codeAt(s, i); if (!(c === 32 || (c >= 9 && c <= 13) || c === 160)) tight += s[i]; }
-      let m = exec(/^cubic-bezier\(([^,]+),([^,]+),([^,]+),([^)]+)\)$/, tight);
-      if (m) return bezier(+m[1], +m[2], +m[3], +m[4]);
-      m = exec(/^steps\((\d+)(?:,(jump-start|start|jump-end|end|jump-none|jump-both))?\)$/, tight);
-      if (m) {
-        const n = max(1, +m[1]), pos = m[2] || 'end';
-        let off = 0, jumps = n;
-        if (pos === 'start' || pos === 'jump-start') off = 1;
-        else if (pos === 'jump-none') jumps = max(1, n - 1);
-        else if (pos === 'jump-both') { off = 1; jumps = n + 1; }
-        return t => min(1, max(0, ((t >= 1 ? n : floor(max(0, t) * n)) + off) / jumps));
+    // `<easing-function>`: `{ text, f }`, con el texto que devuelve `getTiming()` y la curva, o
+    // `null` si no lo es.
+    const NUMBER = /^[+-]?(\d*\.)?\d+(e[+-]?\d+)?$/;
+    const numberOf = s => (exec(NUMBER, s) ? +s : NaN);
+    const shown = n => '' + +precise(n, 6);
+    // Los trozos de `s` separados por `sep`, sin los blancos de los lados.
+    const pieces = (s, sep) => {
+      const out = bare();
+      let part = '';
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] === sep) { out[out.length] = trim(part); part = ''; }
+        else part += s[i];
       }
-      return NAMED.linear;
+      out[out.length] = trim(part);
+      return out;
     };
+    const STEP_ENDS = { __proto__: null, 'jump-start': 1, start: 1, 'jump-end': 1, end: 1, 'jump-none': 1, 'jump-both': 1 };
+    const steps = (n, pos) => {
+      let off = 0, jumps = n;
+      if (pos === 'start' || pos === 'jump-start') off = 1;
+      else if (pos === 'jump-none') jumps = n - 1;
+      else if (pos === 'jump-both') { off = 1; jumps = n + 1; }
+      const ends = pos === 'end' || pos === 'jump-end';
+      return {
+        __proto__: null,
+        text: 'steps(' + n + (ends ? '' : ', ' + pos) + ')',
+        f: t => min(1, max(0, ((t >= 1 ? n : floor(max(0, t) * n)) + off) / jumps)),
+      };
+    };
+    // `linear()`: cada punto, con su posicion (los que no la dan se reparten).
+    const linearPoints = args => {
+      const xs = bare(), ys = bare();
+      for (let i = 0; i < args.length; i++) {
+        const words = pieces(args[i], ' ');
+        let value = NaN;
+        const places = bare();
+        for (let w = 0; w < words.length; w++) {
+          const word = words[w];
+          if (word === '') continue;
+          if (word[word.length - 1] === '%') places[places.length] = numberOf(slice(word, 0, word.length - 1));
+          else if (value === value) return null;
+          else value = numberOf(word);
+          if (places.length > 2 || (places.length && !isFin(places[places.length - 1]))) return null;
+        }
+        if (!isFin(value)) return null;
+        if (places.length === 0) { ys[ys.length] = value; xs[xs.length] = null; }
+        for (let k = 0; k < places.length; k++) { ys[ys.length] = value; xs[xs.length] = places[k]; }
+      }
+      const n = xs.length;
+      if (n < 2) return null;
+      if (xs[0] === null) xs[0] = 0;
+      if (xs[n - 1] === null) xs[n - 1] = 100;
+      let high = xs[0];
+      for (let i = 1; i < n; i++) if (xs[i] !== null) { if (xs[i] < high) xs[i] = high; high = xs[i]; }
+      for (let i = 1; i < n; i++) {
+        if (xs[i] !== null) continue;
+        let j = i;
+        while (xs[j] === null) j++;
+        for (let k = i; k < j; k++) xs[k] = xs[i - 1] + (xs[j] - xs[i - 1]) * (k - i + 1) / (j - i + 1);
+        i = j;
+      }
+      let text = 'linear(';
+      for (let i = 0; i < n; i++) text += (i ? ', ' : '') + shown(ys[i]) + ' ' + shown(xs[i]) + '%';
+      const f = t => {
+        const x = t * 100;
+        let i = 0;
+        while (i < n - 2 && xs[i + 1] <= x) i++;
+        const span = xs[i + 1] - xs[i];
+        return span === 0 ? ys[i + 1] : ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / span;
+      };
+      return { __proto__: null, text: text + ')', f };
+    };
+    const easingOf = e => {
+      const s = lower(trim(Str(e)));
+      if (NAMED[s]) return { __proto__: null, text: s, f: NAMED[s] };
+      if (s === 'step-start') return steps(1, 'start');
+      if (s === 'step-end') return steps(1, 'end');
+      const open = exec(/^(cubic-bezier|steps|linear)\((.*)\)$/, s);
+      if (!open) return null;
+      const args = pieces(open[2], ',');
+      // Las cuentas de dentro (`calc()`) no se miran aqui: se deja como esta escrita.
+      if (exec(/calc\(|min\(|max\(|clamp\(/, open[2])) return { __proto__: null, text: s, f: NAMED.linear };
+      if (open[1] === 'linear') return linearPoints(args);
+      if (open[1] === 'steps') {
+        const n = numberOf(args[0]), pos = args.length > 1 ? args[1] : 'end';
+        const whole = n === floor(n) && n >= (pos === 'jump-none' ? 2 : 1);
+        return args.length <= 2 && whole && STEP_ENDS[pos] ? steps(n, pos) : null;
+      }
+      if (args.length !== 4) return null;
+      const x1 = numberOf(args[0]), y1 = numberOf(args[1]), x2 = numberOf(args[2]), y2 = numberOf(args[3]);
+      if (!(x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1 && isFin(y1) && isFin(y2))) return null;
+      return { __proto__: null, text: 'cubic-bezier(' + shown(x1) + ', ' + shown(y1) + ', ' + shown(x2) + ', ' + shown(y2) + ')', f: bezier(x1, y1, x2, y2) };
+    };
+    const curve = e => { const found = easingOf(e); return found ? found.f : NAMED.linear; };
 
     // ---- fotogramas clave ----
     // Las listas y los fotogramas son internos, sin prototipo: nada de la pagina los ve.
@@ -225,22 +301,53 @@
 
     // ---- tiempos ----
     const DIRS = { __proto__: null, normal: 1, reverse: 1, alternate: 1, 'alternate-reverse': 1 }, FILLS = { __proto__: null, none: 1, forwards: 1, backwards: 1, both: 1, auto: 1 };
-    const NUMBERS = ['delay', 'endDelay', 'iterationStart', 'iterations'];
-    const timing = (o, base) => {
-      const t = base ? { __proto__: null, ...base } : { __proto__: null, delay: 0, endDelay: 0, fill: 'auto', iterationStart: 0, iterations: 1, duration: 'auto', direction: 'normal', easing: 'linear' };
+    // Los miembros, en el orden en que Chrome los lee y los devuelve.
+    const KEYS = ['delay', 'direction', 'duration', 'easing', 'endDelay', 'fill', 'iterationStart', 'iterations'];
+    const timing = (o, base, prefix) => {
+      // `exact`: la curva como se escribio, para las cuentas; `easing` es la que devuelve `getTiming()`,
+      // con seis cifras.
+      const t = { __proto__: null, delay: 0, direction: 'normal', duration: 'auto', easing: 'linear', endDelay: 0, fill: 'auto', iterationStart: 0, iterations: 1, exact: 'linear' };
+      if (base) { each(KEYS, k => { t[k] = base[k]; }); t.exact = base.exact || base.easing; }
       if (o === undefined || o === null) return t;
-      if (typeof o !== 'object') o = { __proto__: null, duration: Num(o) };
-      each(NUMBERS, k => { if (o[k] !== undefined) t[k] = Num(o[k]); });
-      if (o.duration !== undefined) t.duration = o.duration === 'auto' ? 'auto' : Num(o.duration);
-      if (o.fill !== undefined) t.fill = Str(o.fill);
-      if (o.direction !== undefined) t.direction = Str(o.direction);
-      if (o.easing !== undefined) t.easing = Str(o.easing);
-      if (t.duration !== 'auto' && !(t.duration >= 0)) throw new TE('duration must be non-negative or auto.');
-      if (!(t.iterations >= 0)) throw new TE('iterations must be non-negative.');
-      if (!(t.iterationStart >= 0) || !isFin(t.iterationStart)) throw new TE('iterationStart must be non-negative.');
-      if (!isFin(t.delay) || !isFin(t.endDelay)) throw new TE('delay must be finite.');
-      if (!DIRS[t.direction]) throw new TE(`The provided value '${t.direction}' is not a valid enum value of type PlaybackDirection.`);
-      if (!FILLS[t.fill]) throw new TE(`The provided value '${t.fill}' is not a valid enum value of type FillMode.`);
+      if (typeof o !== 'object' && typeof o !== 'function') {
+        if (base) throw new TE(prefix + "The provided value is not of type 'OptionalEffectTiming'.");
+        o = { __proto__: null, duration: Num(o) };
+      }
+      const dictionary = base ? 'OptionalEffectTiming' : 'EffectTiming';
+      const bad = (key, why) => new TE(prefix + "Failed to read the '" + key + "' property from '" + dictionary + "': " + why);
+      const finite = key => {
+        const v = o[key];
+        if (v === undefined) return;
+        const n = Num(v);
+        if (!isFin(n)) throw bad(key, 'The provided double value is non-finite.');
+        t[key] = n;
+      };
+      const choice = (key, known, type) => {
+        const v = o[key];
+        if (v === undefined) return;
+        const s = Str(v);
+        if (!known[s]) throw bad(key, "The provided value '" + s + "' is not a valid enum value of type " + type + '.');
+        t[key] = s;
+      };
+      finite('delay');
+      choice('direction', DIRS, 'PlaybackDirection');
+      const duration = o.duration;
+      if (duration !== undefined) t.duration = typeof duration === 'number' ? duration : Str(duration) === 'auto' ? 'auto' : NaN;
+      const easing = o.easing, given = easing === undefined ? undefined : Str(easing);
+      finite('endDelay');
+      choice('fill', FILLS, 'FillMode');
+      finite('iterationStart');
+      const iterations = o.iterations;
+      if (iterations !== undefined) t.iterations = Num(iterations);
+      if (t.iterationStart < 0) throw new TE(prefix + 'iterationStart must be non-negative');
+      if (!(t.iterations >= 0)) throw new TE(prefix + 'iterationCount must be non-negative');
+      if (t.duration !== 'auto' && !(t.duration >= 0)) throw new TE(prefix + 'duration must be non-negative or auto');
+      if (given !== undefined) {
+        const found = easingOf(given);
+        if (!found) throw new TE(prefix + "'" + given + "' is not a valid value for easing");
+        t.easing = found.text;
+        t.exact = given;
+      }
       return t;
     };
     const dur = t => t.duration === 'auto' ? 0 : t.duration;
@@ -270,10 +377,32 @@
     const props = s => { const out = new SetC(); each(framesOf(s), f => mapEach(f.props, (v, k) => setAdd(out, k))); return out; };
     class AnimationEffect {
       constructor() { throw new TE('Illegal constructor'); }
+      getComputedTiming() { const s = ef(this); const a = s.anim ? st(s.anim) : null; return computedTiming(s, a ? currentTime(a) : null); }
+      getTiming() {
+        const s = ef(this);
+        if (s.anim) st(s.anim);
+        const t = { ...s.timing };
+        delete t.exact;
+        return t;
+      }
+      updateTiming(o) {
+        const s = ef(this);
+        if (s.anim) st(s.anim);
+        s.timing = timing(o, s.timing, "Failed to execute 'updateTiming' on 'AnimationEffect': ");
+        if (!s.anim) return;
+        const a = A.get(s.anim), t = s.timing;
+        // Las de CSS siguen en sus manos, y sus propiedades ya no cambian estos tiempos.
+        if (a.css) {
+          const given = (key, v) => (o !== null && typeof o === 'object' && key in o ? v : null);
+          apply(hostControl, H, [a.css.id, 'timing', given('delay', t.delay), given('duration', dur(t)), given('iterations', t.iterations), given('direction', t.direction), given('fill', fill(t))]);
+        }
+        update(a, false);
+        sync(s.anim);
+      }
     }
     const computedTiming = (s, lt) => {
       const t = s.timing, d = dur(t), ad = activeDuration(t), end = endTime(t), fm = fill(t);
-      const r = { delay: t.delay, endDelay: t.endDelay, fill: fm, iterationStart: t.iterationStart, iterations: t.iterations, duration: d, direction: t.direction, easing: t.easing, endTime: end, activeDuration: ad, localTime: lt, progress: null, currentIteration: null };
+      const r = { delay: t.delay, direction: t.direction, duration: d, easing: t.easing, endDelay: t.endDelay, fill: fm, iterationStart: t.iterationStart, iterations: t.iterations, activeDuration: ad, currentIteration: null, endTime: end, localTime: lt, progress: null };
       if (lt === null || lt === undefined) { r.localTime = null; return r; }
       const before = lt < min(t.delay, end), after = lt >= min(t.delay + ad, end);
       let active;
@@ -290,11 +419,16 @@
       const odd = iter % 2 === 1;
       const rev = t.direction === 'reverse' || (t.direction === 'alternate' && odd) || (t.direction === 'alternate-reverse' && !odd);
       r.currentIteration = iter;
-      r.progress = curve(t.easing)(rev ? 1 - simple : simple);
+      r.progress = curve(t.exact || t.easing)(rev ? 1 - simple : simple);
       return r;
     };
+    // Quien esta leyendo las opciones: `animate()` lo cambia para su llamada al constructor.
+    const CONSTRUCTING = "Failed to construct 'KeyframeEffect': ";
+    let reading = CONSTRUCTING;
     class KeyframeEffect extends AnimationEffect {
       constructor(target, keyframes, options) {
+        const prefix = reading;
+        reading = CONSTRUCTING;
         const self = create(new.target.prototype);
         if (target instanceof KeyframeEffect && arguments.length === 1) {
           const o = ef(target);
@@ -303,8 +437,14 @@
         }
         if (target !== null && !(target instanceof El)) throw new TE("Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.");
         const pseudo = options !== null && typeof options === 'object' ? pseudoOf(options.pseudoElement) : null;
-        const composite = options !== null && typeof options === 'object' && options.composite !== undefined ? compositeOf(options.composite, false) : 'replace';
-        E.set(self, { __proto__: null, target, pseudo, frames: parseFrames(keyframes), composite, timing: timing(options), anim: null, css: 0 });
+        const times = timing(options, undefined, prefix);
+        let composite = options !== null && typeof options === 'object' ? options.composite : undefined;
+        if (composite === undefined) composite = 'replace';
+        else {
+          composite = Str(composite);
+          if (!COMPOSITES[composite]) throw new TE(prefix + "Failed to read the 'composite' property from 'KeyframeEffectOptions': The provided value '" + composite + "' is not a valid enum value of type CompositeOperation.");
+        }
+        E.set(self, { __proto__: null, target, pseudo, frames: parseFrames(keyframes), composite, timing: times, anim: null, css: 0 });
         return self;
       }
       get target() { return ef(this).target; }
@@ -328,23 +468,13 @@
         return out;
       }
       setKeyframes(kf) { const s = ef(this), frames = parseFrames(kf); own(s); s.frames = frames; if (s.anim) sync(s.anim); }
-      getTiming() { const s = ef(this); if (s.anim) st(s.anim); return { ...s.timing }; }
-      getComputedTiming() { const s = ef(this); const a = s.anim ? st(s.anim) : null; return computedTiming(s, a ? currentTime(a) : null); }
-      updateTiming(o) {
-        const s = ef(this);
-        if (s.anim) st(s.anim);
-        s.timing = timing(o, s.timing);
-        if (!s.anim) return;
-        const a = A.get(s.anim), t = s.timing;
-        // Las de CSS siguen en sus manos, y sus propiedades ya no cambian estos tiempos.
-        if (a.css) {
-          const given = (key, v) => (o !== null && typeof o === 'object' && key in o ? v : null);
-          apply(hostControl, H, [a.css.id, 'timing', given('delay', t.delay), given('duration', dur(t)), given('iterations', t.iterations), given('direction', t.direction), given('fill', fill(t))]);
-        }
-        update(a, false);
-        sync(s.anim);
-      }
     }
+    // `constructor`, detras de los metodos, como en Chrome.
+    each([AnimationEffect, KeyframeEffect], C => {
+      const d = setProto(gopd(C.prototype, 'constructor'), null);
+      delete C.prototype.constructor;
+      dp(C.prototype, 'constructor', d);
+    });
     tag(AnimationEffect, 'AnimationEffect');
     tag(KeyframeEffect, 'KeyframeEffect');
 
@@ -353,6 +483,8 @@
     class AnimationTimeline {
       constructor() { throw new TE('Illegal constructor'); }
       get currentTime() { return now() - origin(this); }
+      // La del documento no tiene fin.
+      get duration() { origin(this); return null; }
     }
     class DocumentTimeline extends AnimationTimeline {
       constructor(options) {
@@ -521,7 +653,7 @@
         if (composite && composite !== 'replace') css += ';animation-composition:' + composite;
         own_(frames, count++, [f.computed, f.easing === 'linear' ? null : f.easing, css]);
       });
-      hostSet(e.target, s.id, { __proto__: null, pe: e.pseudo || '', k: frames, d: dur(t) / 1000, de: t.delay / 1000, it: t.iterations, dir: t.direction, fill: fill(t), e: t.easing, t: ct / 1000, r: s.rate, p: s.paused || s.hold !== null || s.start === null });
+      hostSet(e.target, s.id, { __proto__: null, pe: e.pseudo || '', k: frames, d: dur(t) / 1000, de: t.delay / 1000, it: t.iterations, dir: t.direction, fill: fill(t), e: t.exact || t.easing, t: ct / 1000, r: s.rate, p: s.paused || s.hold !== null || s.start === null });
     };
     const track = o => {
       if (live.has(o)) return;
@@ -597,7 +729,7 @@
       mapSet(past, id, o);
     };
     // Los campos de `record`, en `animation.rs`.
-    const cssTiming = r => ({ __proto__: null, delay: r[9], endDelay: 0, fill: r[13], iterationStart: 0, iterations: r[11], duration: r[10], direction: r[12], easing: r[14] });
+    const cssTiming = r => ({ __proto__: null, delay: r[9], direction: r[12], duration: r[10], easing: r[14], endDelay: 0, fill: r[13], iterationStart: 0, iterations: r[11] });
     const take = (s, r) => {
       // El motor ya no la tiene: cancelada, con lo que el script le hubiera puesto.
       if (r[17]) { gone(s); return; }
@@ -740,6 +872,14 @@
       set oncancel(v) { st(this).handlers.cancel = v; }
       get onremove() { return st(this).handlers.remove ?? null; }
       set onremove(v) { st(this).handlers.remove = v; }
+      // La parte hecha de todo lo que dura el efecto, con sus repeticiones.
+      get overallProgress() {
+        const s = st(this), ct = currentTime(s);
+        if (!s.effect || ct === null) return null;
+        const end = effEnd(s);
+        if (end === 0) return 1;
+        return end === Infinity ? 0 : min(max(ct / end, 0), 1);
+      }
       play() { start(st(this), true); }
       pause() {
         const s = st(this);
@@ -886,6 +1026,7 @@
     };
 
     const animate = (el, keyframes, options) => {
+      reading = "Failed to execute 'animate' on 'Element': ";
       const effect = new KeyframeEffect(el, keyframes, options);
       const a = new Animation(effect, timeline);
       if (options !== null && typeof options === 'object' && options.id !== undefined) setId(a, options.id);

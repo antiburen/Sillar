@@ -391,7 +391,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   terminar, invertir, velocidad, tiempos, `finished`, eventos y retirada de las tapadas), `KeyframeEffect`,
   `document.timeline` y `getAnimations()`, que incluye las de CSS (`CSSAnimation`, `CSSTransition`; con `pause()`,
   `animation-play-state` deja de mandar). Falta la composición `add`/`accumulate`, `iterationStart` al pintar, otras
-  líneas de tiempo y el estado pendiente (`pending` es siempre falso y `ready` ya está cumplida). En las de CSS, dos
+  líneas de tiempo (no hay `ScrollTimeline`, `ViewTimeline` ni `animation-timeline`/`animation-range`, y
+  `CSS.supports` no las admite), `rangeStart`/`rangeEnd`, y el estado pendiente (`pending` es siempre falso y `ready` ya está cumplida). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
   un temporizador y no con el fotograma.
 - Pantalla completa: sin bloqueo del teclado (`navigator.keyboard.lock`, `keyboardLock`), sin elegir pantalla (`screen`),

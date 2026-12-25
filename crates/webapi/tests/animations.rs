@@ -175,3 +175,36 @@ fn composite_llega_con_cada_fotograma() {
     let css: Vec<&str> = m.values().next().unwrap().as_ref().unwrap().keyframes.iter().map(|k| k.2.as_str()).collect();
     assert_eq!(css, ["width:1px;animation-composition:add", "width:2px;animation-composition:accumulate", "width:3px"]);
 }
+
+/// `getTiming()`, `getComputedTiming()` y `updateTiming()`, con los textos de Chrome.
+#[test]
+fn los_tiempos_se_leen_y_se_validan_como_en_chrome() {
+    let (mut w, _s) = window_with("<!DOCTYPE html><div id=a></div>", Default::default());
+    check(
+        &mut w,
+        "var a = document.getElementById('a'), k = new KeyframeEffect(a, null, 100);
+         eq(Object.getOwnPropertyNames(AnimationEffect.prototype).join(), 'getComputedTiming,getTiming,updateTiming,constructor');
+         eq(Object.keys(k.getTiming()).join(), 'delay,direction,duration,easing,endDelay,fill,iterationStart,iterations');
+         eq(Object.keys(k.getComputedTiming()).join(), 'delay,direction,duration,easing,endDelay,fill,iterationStart,iterations,activeDuration,currentIteration,endTime,localTime,progress');
+         var message = function (f) { try { f(); return 'no'; } catch (e) { return e.name + ': ' + e.message; } };
+         var update = function (o) { return message(function () { k.updateTiming(o); }); };
+         var pre = \"TypeError: Failed to execute 'updateTiming' on 'AnimationEffect': \";
+         eq(update({ duration: -1 }), pre + 'duration must be non-negative or auto');
+         eq(update({ duration: '100' }), pre + 'duration must be non-negative or auto');
+         eq(update({ iterations: -1 }), pre + 'iterationCount must be non-negative');
+         eq(update({ easing: 'nope' }), pre + \"'nope' is not a valid value for easing\");
+         eq(update({ delay: Infinity }), pre + \"Failed to read the 'delay' property from 'OptionalEffectTiming': The provided double value is non-finite.\");
+         eq(update(5), pre + \"The provided value is not of type 'OptionalEffectTiming'.\");
+         eq(message(function () { a.animate(null, { easing: 'steps(0)' }); }), \"TypeError: Failed to execute 'animate' on 'Element': 'steps(0)' is not a valid value for easing\");
+         eq(message(function () { new KeyframeEffect(a, null, { fill: 'x' }); }), \"TypeError: Failed to construct 'KeyframeEffect': Failed to read the 'fill' property from 'EffectTiming': The provided value 'x' is not a valid enum value of type FillMode.\");
+         eq(k.getTiming().duration, 100, 'un error no cambia nada');
+         var shown = function (e) { k.updateTiming({ easing: e }); return k.getTiming().easing; };
+         eq(['Ease-In', 'step-start', 'step-end', 'steps(2, end)', 'cubic-bezier(.1, 2, .3, 4)', 'linear(0, 0.5 25% 75%, 1)'].map(shown).join(' | '),
+            'ease-in | steps(1, start) | steps(1) | steps(2) | cubic-bezier(0.1, 2, 0.3, 4) | linear(0 0%, 0.5 25%, 0.5 75%, 1 100%)');
+         var half = a.animate(null, { duration: 100, easing: 'linear(0, 1 25%, 0)' }); half.pause(); half.currentTime = 25;
+         eq(half.effect.getComputedTiming().progress, 1); half.currentTime = 62.5; eq(half.effect.getComputedTiming().progress, 0.5);
+         var two = a.animate(null, { duration: 1000, iterations: 2 }); two.pause(); two.currentTime = 1500; eq(two.overallProgress, 0.75);
+         eq(new Animation(k).overallProgress, null); eq(document.timeline.duration, null);
+         var endless = a.animate(null, { duration: 10, iterations: Infinity }); eq(endless.overallProgress, 0);",
+    );
+}
