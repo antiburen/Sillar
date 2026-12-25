@@ -2155,3 +2155,67 @@ fn what_a_password_got_stays_in_memory_and_goes_with_it() {
     assert!(!holds(b"dentro"), "{before}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Un marco de otro sitio dentro de la pagina comparte particion con ella: lo que se obtuvo con la
+/// contrasena no esta en la cache para quien no la enviaria.
+#[test]
+fn what_a_password_got_is_not_in_the_cache_for_those_who_would_not_send_it() {
+    // Con la contrasena, `dentro`; sin ella, `fuera`: las dos se pueden guardar.
+    let srv = serve(|s, req, _| {
+        let inside = req.header("authorization").as_deref() == Some("Basic dTpjbGF2ZQ==");
+        match inside {
+            true => respond(s, "200 OK", &[("Cache-Control", "max-age=600")], b"dentro"),
+            false if req.line().contains("/mixta") => respond(s, "200 OK", &[("Cache-Control", "max-age=600")], b"fuera"),
+            false => respond(s, "401 Unauthorized", &[("WWW-Authenticate", "Basic realm=\"casa\"")], b"sin clave"),
+        }
+    });
+    let c = http_client();
+    let page = srv.url("/");
+    let other = Url::parse("http://otra.test/").unwrap();
+    assert!(c.remember_login(&srv.url("/p/"), "casa", "u", "clave"));
+    let own = |path: &str| from_page(srv.url(path), &page, &page);
+    let frame = |path: &str, mode: CacheMode| {
+        let mut r = from_page(srv.url(path), &other, &page);
+        (r.credentials, r.cache) = (CredentialsMode::Include, mode);
+        r
+    };
+    let got = |r: Request| {
+        let (head, body, _) = c.fetch(r).collect().unwrap();
+        (head.status, head.from_cache, String::from_utf8(body).unwrap())
+    };
+    let said = |status: u16, cached: bool, body: &str| (status, cached, body.to_string());
+    for path in ["/p/foto", "/p/mixta"] {
+        assert_eq!(got(own(path)), said(200, false, "dentro"));
+        assert_eq!(got(own(path)), said(200, true, "dentro"));
+    }
+    sent_auth(&srv);
+    for mode in [CacheMode::Default, CacheMode::ForceCache, CacheMode::NoCache] {
+        assert_eq!(got(frame("/p/foto", mode)), said(401, false, "sin clave"), "{mode:?}");
+    }
+    assert!(matches!(c.fetch(frame("/p/foto", CacheMode::OnlyIfCached)).collect(), Err(NetError::NotInCache)));
+    // La cabecera propia tampoco sirve para leerlo.
+    let mut mine = own("/p/foto");
+    mine.headers.set("authorization", "Basic cHJvcGlh");
+    assert_eq!(got(mine), said(401, false, "sin clave"));
+    // Lo que el recibe no sustituye a lo guardado.
+    assert_eq!(got(frame("/p/mixta", CacheMode::Default)), said(200, false, "fuera"));
+    assert_eq!(sent_auth(&srv), [None, None, None, Some("Basic cHJvcGlh".to_string()), None]);
+    for path in ["/p/foto", "/p/mixta"] {
+        assert_eq!(got(own(path)), said(200, true, "dentro"));
+    }
+}
+
+/// Las `Set-Cookie` de un 401 se guardan, y la repeticion con la contrasena las lleva (como Chrome).
+#[test]
+fn the_cookies_of_a_refusal_go_with_the_answer() {
+    let srv = serve(|s, req, _| match req.header("authorization") {
+        Some(_) => respond(s, "200 OK", &[("Cache-Control", "no-store")], req.header("cookie").unwrap_or_default().as_bytes()),
+        None => respond(s, "401 Unauthorized", &[("WWW-Authenticate", "Basic realm=\"casa\""), ("Set-Cookie", "sesion=1")], b"sin clave"),
+    });
+    let c = http_client();
+    let page = srv.url("/");
+    assert!(c.remember_login(&srv.url("/p/x"), "casa", "u", "clave"));
+    // Fuera de su directorio: primero el 401 y despues la repeticion.
+    let (head, body, _) = c.fetch(from_page(srv.url("/q/y"), &page, &page)).collect().unwrap();
+    assert_eq!((head.status, body.as_slice()), (200, b"sesion=1".as_slice()));
+}

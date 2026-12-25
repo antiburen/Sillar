@@ -722,13 +722,8 @@ impl Fetcher {
         if !self.author_headers.contains("accept-language") && !cfg.accept_language.is_empty() {
             h.append("accept-language", &cfg.accept_language);
         }
-        if self.include_credentials(url) {
-            let top = self.top_site(url);
-            let cctx =
-                CookieContext { url, top_level_site: &top, same_site: self.same_site_ctx(url), http_api: true, storage_access: self.storage_access(url) };
-            if let Some(c) = self.inner.cookies.cookie_header(&cctx) {
-                h.append("cookie", &c);
-            }
+        if let Some(c) = self.cookies_for(url) {
+            h.append("cookie", &c);
         }
         if self.sends_auth(url)
             && let Some(v) = self.inner.auth.preemptive(url)
@@ -741,6 +736,25 @@ impl Fetcher {
             }
         }
         h
+    }
+
+    fn cookies_for(&self, url: &Url) -> Option<String> {
+        if !self.include_credentials(url) {
+            return None;
+        }
+        let top = self.top_site(url);
+        let cctx = CookieContext { url, top_level_site: &top, same_site: self.same_site_ctx(url), http_api: true, storage_access: self.storage_access(url) };
+        self.inner.cookies.cookie_header(&cctx)
+    }
+
+    /// Las `Set-Cookie` de la respuesta, si la peticion va con credenciales.
+    fn store_cookies(&self, url: &Url, resp: &Resp) {
+        if !self.include_credentials(url) {
+            return;
+        }
+        let top = self.top_site(url);
+        let cctx = CookieContext { url, top_level_site: &top, same_site: self.same_site_ctx(url), http_api: true, storage_access: self.storage_access(url) };
+        self.inner.cookies.store_response(&cctx, resp.headers.get_all("set-cookie"));
     }
 
     /// La contrasena del usuario va con las credenciales y solo en primera parte, como una cookie
@@ -763,6 +777,14 @@ impl Fetcher {
             return Ok(resp);
         }
         send.set("authorization", &known);
+        // Como Chrome (medido), las cookies del 401 se guardan y van en la repeticion: hay quien
+        // abre ahi la sesion.
+        if resp.headers.contains("set-cookie") {
+            self.store_cookies(url, &resp);
+            if let Some(c) = self.cookies_for(url) {
+                send.set("cookie", &c);
+            }
+        }
         drop(resp);
         let method = self.method.clone();
         let resp = self.network(url, &method, send, body, true)?;
@@ -795,9 +817,14 @@ impl Fetcher {
             mode = CacheMode::NoStore;
         }
         let cacheable = self.method == Method::Get;
+        // La particion no distingue a un marco de otro sitio: lo obtenido con la contrasena ni se
+        // lee ni se sustituye desde una peticion que no la llevaria.
+        let with_password = self.sends_auth(url);
+        let mut signed_entry = false;
         let mut revalidate: Option<Arc<CachedResponse>> = None;
         if cacheable && !matches!(mode, CacheMode::NoStore | CacheMode::Reload) {
-            if let Some(entry) = self.inner.cache.lookup(&key).filter(|e| cache::vary_matches(e, &headers)) {
+            if let Some((entry, signed_in)) = self.inner.cache.find(&key, with_password).filter(|(e, _)| cache::vary_matches(e, &headers)) {
+                signed_entry = signed_in;
                 let now = time::now();
                 match mode {
                     CacheMode::ForceCache | CacheMode::OnlyIfCached => return Ok(Resp::from_cache(&entry)),
@@ -822,7 +849,8 @@ impl Fetcher {
         let resp = self.network(url, &method, &send, &body, self.include_credentials(url))?;
         let mut resp = self.answer_challenge(url, &mut send, &body, resp)?;
         // Lo obtenido con la contrasena del usuario no va al disco, y se va con ella.
-        let signed_in = send.contains("authorization") && !self.author_headers.contains("authorization");
+        // Tambien sigue siendo suyo lo que se revalida.
+        let signed_in = (send.contains("authorization") && !self.author_headers.contains("authorization")) || (revalidate.is_some() && signed_entry);
         let response_time = time::now();
         resp.identity = new_identity()?;
         if let Some(entry) = revalidate
@@ -865,6 +893,7 @@ impl Fetcher {
         }
         // Un 401 guardado contestaria tambien despues de tener la contrasena.
         if cacheable
+            && (with_password || !self.inner.cache.is_signed_in(&key))
             && mode != CacheMode::NoStore
             && resp.status != 401
             && cache::is_storable(resp.status, &self.author_headers, &resp.headers, self.author_headers.contains("authorization"))
@@ -1221,16 +1250,9 @@ impl Fetcher {
             self.rec.for_document();
         }
         if !resp.from_cache && matches!(url.scheme(), "http" | "https") {
+            self.store_cookies(&url, &resp);
             if self.include_credentials(&url) {
                 let top = self.top_site(&url);
-                let cctx = CookieContext {
-                    url: &url,
-                    top_level_site: &top,
-                    same_site: self.same_site_ctx(&url),
-                    http_api: true,
-                    storage_access: self.storage_access(&url),
-                };
-                self.inner.cookies.store_response(&cctx, resp.headers.get_all("set-cookie"));
                 // Como las cookies (Chrome tampoco lo atiende sin ellas), y despues de guardarlas:
                 // las de esta misma respuesta tambien se van.
                 if self.clear_site_data(&url, &top, &resp) {

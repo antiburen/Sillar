@@ -4,9 +4,17 @@
 //! como hace Fetch con `ByteString`, asi que no se pierde nada y se pueden volver a emitir tal cual.
 
 /// Lista ordenada de cabeceras; admite nombres repetidos.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Headers {
     list: Vec<(String, String)>,
+}
+
+/// Sin las credenciales: un `{:?}` (de la peticion, por ejemplo) puede acabar en un registro.
+impl std::fmt::Debug for Headers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = self.list.iter().map(|(n, v)| (n, if n.ends_with("authorization") { "<oculto>" } else { v.as_str() }));
+        f.debug_map().entries(shown).finish()
+    }
 }
 
 /// Comprueba que `name` es un token HTTP (RFC 9110, seccion 5.6.2).
@@ -210,6 +218,16 @@ mod tests {
         assert_eq!(h.get_all("x-a").collect::<Vec<_>>(), vec!["3"]);
         h.remove("X-A");
         assert!(!h.contains("x-a"));
+    }
+
+    #[test]
+    fn credentials_do_not_show_when_printed() {
+        let mut h = Headers::new();
+        h.append("Authorization", "Basic c2VjcmV0bw==");
+        h.append("Proxy-Authorization", "Basic c2VjcmV0bw==");
+        h.append("accept", "*/*");
+        let shown = format!("{h:?}");
+        assert!(!shown.contains("c2VjcmV0bw") && shown.contains("*/*"), "{shown}");
     }
 
     #[test]

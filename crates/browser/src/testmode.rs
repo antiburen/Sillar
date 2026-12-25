@@ -1782,6 +1782,14 @@ impl Runner {
                     let path = self.path(rest);
                     let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{}", self.leave.1));
                 }
+                "barra" => {
+                    // La direccion que ensena la barra y si se ve el documento de la pestana.
+                    let path = self.path(rest);
+                    let tab = app.windows[w].tab();
+                    let shown = if tab.shown_page().is_some() { "si" } else { "no" };
+                    let line = format!("{} contenido={shown}", tab.display_url().map_or("", |u| u.as_str()));
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{line}"));
+                }
                 "titulo" => {
                     // Titulo de la pestana activa (las paginas de prueba dejan ahi su resultado).
                     let path = self.path(rest);

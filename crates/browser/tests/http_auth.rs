@@ -71,11 +71,12 @@ impl Sites {
 
 /// Todo lo de `/p/` pide `Basic` (realm "casa", `u:clave`). El titulo dice si se entro, y la
 /// consulta.
-fn answer_to(path: &str, auth: &str, port: u16) -> (String, String) {
+fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String) {
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
     if route.starts_with("/p/") && auth != FIRST {
         let body = format!("<!doctype html><title>sin-clave-{query}</title>no");
-        return ("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"casa\"".into(), body);
+        let session = if route == "/p/galleta" { "\r\nSet-Cookie: paso=1" } else { "" };
+        return (format!("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"casa\"{session}"), body);
     }
     let body = match route {
         "/salta" => return (format!("302 Found\r\nLocation: http://127.0.0.1:{port}/p/dir/pagina?saltada"), String::new()),
@@ -87,6 +88,15 @@ fn answer_to(path: &str, auth: &str, port: u16) -> (String, String) {
              const dato = fetch(u + 'ajena', {{ credentials: 'include', mode: 'no-cors' }});\
              Promise.allSettled([img, dato]).then(() => document.title = 'listo-ajena');</script>"
         ),
+        "/p/galleta" => format!("<!doctype html><title>galleta-{}</title>", if cookie { "si" } else { "no" }),
+        // Se queda con la pantalla y con el raton al pulsarla.
+        "/trampa" => "<!doctype html><title>cargando</title><style>#c{position:fixed;left:0;top:0;width:100%;height:100%}</style>\
+            <canvas id=c></canvas><script>\
+            const say = () => { if (document.fullscreenElement && document.pointerLockElement) document.title = 'atrapada'; };\
+            document.onfullscreenchange = say; document.onpointerlockchange = say;\
+            c.onclick = () => { c.requestFullscreen(); c.requestPointerLock(); };\
+            document.title = 'lista';</script>"
+            .to_string(),
         r if r.starts_with("/p/") => format!("<!doctype html><title>dentro-{query}</title>dentro"),
         _ => format!("<!doctype html><title>listo-{query}</title>"),
     };
@@ -113,7 +123,8 @@ fn sites() -> Sites {
                             .find_map(|l| l.split_once(':').filter(|h| h.0.eq_ignore_ascii_case("authorization")).map(|h| h.1.trim().to_string()))
                             .unwrap_or_else(|| "-".into());
                         log.lock().unwrap().push(format!("{mark} {path} {auth}"));
-                        let (status, page) = answer_to(&path, &auth, port);
+                        let cookie = head.lines().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("paso=1"));
+                        let (status, page) = answer_to(&path, &auth, cookie, port);
                         let out = format!(
                             "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
                             page.len()
@@ -317,4 +328,45 @@ fn incognito_asks_for_itself_and_forgets() {
     .concat();
     run("incognito", &script);
     assert_eq!(s.asked("/p/dir/pagina").iter().filter(|l| l.ends_with(" -")).count(), 3);
+}
+
+/// Mientras pregunta no queda nada de la pagina anterior que pueda hacerse pasar por quien
+/// pregunta: ni la pantalla completa, ni el raton, ni su contenido, ni su direccion o su titulo.
+#[test]
+fn the_page_that_leads_to_the_question_cannot_pass_for_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let port = s.port;
+    let look = "pantalla informe.txt\nbarra informe.txt\ntitulo informe.txt\n";
+    let script = [
+        format!("navegar http://127.0.0.2:{port}/trampa\nesperar_carga\n"),
+        title("lista"),
+        "clic 450 300\n".into(),
+        title("atrapada"),
+        look.into(),
+        format!("js location.href = 'http://127.0.0.1:{port}/p/dir/pagina?trampa'\nesperar_dialogo 120\n"),
+        look.into(),
+        "reloj 500\ntecla escape\n".into(),
+        title("sin-clave-trampa"),
+        look.into(),
+        // Las cookies del 401 van con lo contestado.
+        go(port, "/p/galleta"),
+        sign_in("u", "clave"),
+        title("galleta-si"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("trampa", &script);
+    // Cada vistazo: pantalla, barra y titulo.
+    let seen: Vec<&str> = log.lines().take_while(|l| !l.starts_with("[")).filter(|l| !l.is_empty()).collect();
+    assert!(seen.len() >= 9, "{log}");
+    assert!(seen[0].starts_with("pagina ") && seen[0].contains("sin_barras raton "), "{log}");
+    assert_eq!(seen[1], format!("http://127.0.0.2:{port}/trampa contenido=si"), "{log}");
+    assert_eq!(seen[3], "normal con_barras", "{log}");
+    assert_eq!(seen[4], format!("http://127.0.0.1:{port}/p/dir/pagina?trampa contenido=no"), "{log}");
+    assert!(seen[5].contains("127.0.0.1:") && seen[5].ends_with("/p/dir/pagina?trampa"), "{log}");
+    assert_eq!(seen[7], format!("http://127.0.0.1:{port}/p/dir/pagina?trampa contenido=si"), "{log}");
+    assert_eq!(seen[8], "sin-clave-trampa", "{log}");
 }

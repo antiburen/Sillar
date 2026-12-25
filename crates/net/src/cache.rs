@@ -338,16 +338,26 @@ impl HttpCache {
     }
 
     pub fn lookup(&self, key: &str) -> Option<Arc<CachedResponse>> {
+        self.find(key, true).map(|(resp, _)| resp)
+    }
+
+    /// Lo guardado bajo `key` y si se obtuvo con la contrasena del usuario: eso no existe para quien
+    /// no la enviaria (`with_password` falso). Se mira y se lee en el mismo paso.
+    pub(crate) fn find(&self, key: &str, with_password: bool) -> Option<(Arc<CachedResponse>, bool)> {
         let mut g = self.lock();
         g.tick += 1;
         let t = g.tick;
         if let Some(e) = g.mem.get_mut(key) {
+            let signed_in = e.signed_in;
+            if signed_in && !with_password {
+                return None;
+            }
             let old = e.tick;
             e.tick = t;
             let resp = e.resp.clone();
             g.mem_lru.remove(&old);
             g.mem_lru.insert(t, key.to_string());
-            return Some(resp);
+            return Some((resp, signed_in));
         }
         let dir = self.dir.as_ref()?;
         let name = Self::file_name(key)?;
@@ -370,7 +380,7 @@ impl HttpCache {
                 g.disk_lru.insert(t, name);
                 let r = Arc::new(r);
                 self.insert_mem(&mut g, key, r.clone());
-                Some(r)
+                Some((r, false))
             }
             None => {
                 self.remove_disk(&mut g, &name);
@@ -421,6 +431,11 @@ impl HttpCache {
         if let Some(e) = g.mem.get_mut(key) {
             e.signed_in = true;
         }
+    }
+
+    /// Lo guardado bajo `key` se obtuvo con la contrasena: para quien no la enviaria no existe.
+    pub(crate) fn is_signed_in(&self, key: &str) -> bool {
+        self.lock().mem.get(key).is_some_and(|e| e.signed_in)
     }
 
     pub(crate) fn forget_signed_in(&self) {

@@ -81,11 +81,18 @@ impl AuthWait {
 }
 
 /// Lo que el dialogo tiene ademas del campo de usuario (el de texto de los demas).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Fields {
     pub(crate) password: TextEdit,
     /// Va por HTTP sin cifrar a otra maquina.
     unencrypted: bool,
+}
+
+/// Sin la contrasena: un `{:?}` del dialogo puede acabar en un registro.
+impl std::fmt::Debug for Fields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fields").field("unencrypted", &self.unencrypted).finish_non_exhaustive()
+    }
 }
 
 impl App {
@@ -228,6 +235,13 @@ impl BrowserWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_password_does_not_show_when_printed() {
+        let fields = Fields { password: TextEdit::new("secreto"), unencrypted: false };
+        let shown = format!("{:?}", PageDialog::sign_in(1, 2, "http://a.test".into(), fields));
+        assert!(shown.contains("Fields") && !shown.contains("secreto"), "{shown}");
+    }
 
     #[test]
     fn a_tab_stops_asking_until_the_user_navigates() {

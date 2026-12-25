@@ -118,8 +118,10 @@ directorio: a las rutas de debajo de una ya autenticada se mandan de antemano, y
 `realm` tras el 401, sin preguntar. Más estricto que Chrome: solo van a peticiones del mismo sitio (iniciador y documento
 de arriba) y a navegaciones `GET` de la pestaña desde otro sitio, nunca a subrecursos de otro sitio; tampoco sin
 `credentials` ni cuando la petición trae su `Authorization`. Una credencial que recibe un 401 se olvida. Lo conseguido
-con contraseña se guarda en la caché solo en memoria, y un 401 no se guarda. Se olvida todo al cerrar la última ventana
-de incógnito (la de incógnito es otra) y al salir. Probado solo contra servidores en loopback.
+con contraseña se guarda en la caché solo en memoria y solo existe para las peticiones que la enviarían (un marco de otro
+sitio en la misma página comparte partición, y no lo lee ni lo sustituye); un 401 no se guarda. Las cookies de un 401 se
+guardan y van en la repetición, como en Chrome. Se olvida todo al
+cerrar la última ventana de incógnito (la de incógnito es otra) y al salir. Probado solo contra servidores en loopback.
 
 Cabeceras de petición en el orden de Chrome (pseudo-campos de HTTP/2 incluidos: `:method`, `:authority`, `:scheme`,
 `:path`). Client Hints de agente de usuario (apagadas por defecto, ver webapi.md): las de baja entropía (`Sec-CH-UA`, `-Mobile`, `-Platform`) en toda petición a
