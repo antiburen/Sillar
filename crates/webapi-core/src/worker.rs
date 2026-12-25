@@ -139,6 +139,8 @@ pub enum HostItem {
     /// `MediaSourceHandle` transferido: su numero, con el worker de su `MediaSource` en la mitad
     /// alta. Solo vale entre ese worker y su ventana.
     MediaHandle(u64),
+    /// Un dato de WebCodecs (`VideoFrame`, `AudioData`, un trozo): no sale del proceso.
+    Codec(std::sync::Arc<dyn std::any::Any + Send + Sync>),
 }
 
 /// Objeto de WebAssembly que viaja en un mensaje dentro del grupo de agentes.
@@ -477,7 +479,10 @@ fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
     if kind == -1 && (crate::areas::areas().media_handle_is)(cx, rt, v) {
         return 5;
     }
-    kind
+    match (crate::areas::areas().codec_kind)(cx, rt, v) {
+        k if kind == -1 && k != 0 => k,
+        _ => kind,
+    }
 }
 
 /// Serializa `v` con su lista de transferencia. Los `ArrayBuffer` transferidos quedan separados.
@@ -614,6 +619,9 @@ fn host_item(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<Host
     }
     if (crate::areas::areas().media_handle_is)(cx, rt, v) {
         return (crate::areas::areas().media_handle_export)(cx, rt, v).map(HostItem::MediaHandle);
+    }
+    if let Some(data) = (crate::areas::areas().codec_export)(cx, rt, v, transferred)? {
+        return Ok(HostItem::Codec(data));
     }
     Err(dom_err(cx, rt, "DataCloneError", "The object could not be cloned."))
 }
@@ -756,6 +764,7 @@ fn build_host(cx: &Cx, rt: &mut Runtime, item: HostItem) -> Res<Value> {
         HostItem::SharedBuffer(m) => shared_buffer_import(cx, rt, m),
         HostItem::Wasm(w) => wasm_import(cx, rt, w),
         HostItem::MediaHandle(h) => (crate::areas::areas().media_handle_import)(cx, rt, h),
+        HostItem::Codec(data) => (crate::areas::areas().codec_import)(cx, rt, data),
         HostItem::Offscreen { backend, width, height, clean, placeholder } => {
             crate::canvas::adopt_offscreen(cx, rt, backend, width, height, clean, placeholder)
         }
@@ -2617,6 +2626,11 @@ const WORKER_GLOBALS: &[&str] = &[
     "NetworkInformation",
     "ImageData",
     "ImageBitmap",
+    "AudioData",
+    "EncodedAudioChunk",
+    "EncodedVideoChunk",
+    "VideoColorSpace",
+    "VideoFrame",
     "OffscreenCanvas",
     "OffscreenCanvasRenderingContext2D",
     "Path2D",
@@ -2637,9 +2651,26 @@ const NOT_IN_SERVICE_WORKERS: &[&str] = &[
     "XMLHttpRequestEventTarget",
     "XMLHttpRequestUpload",
     "FileReaderSync",
+    "AudioData",
+    "EncodedAudioChunk",
+    "EncodedVideoChunk",
+    "VideoColorSpace",
+    "VideoFrame",
 ];
 /// Lo que un worker dedicado tiene y uno compartido no.
-const NOT_IN_SHARED_WORKERS: &[&str] = &["DedicatedWorkerGlobalScope", "MediaSource", "MediaSourceHandle", "SourceBuffer", "SourceBufferList", "TimeRanges"];
+const NOT_IN_SHARED_WORKERS: &[&str] = &[
+    "DedicatedWorkerGlobalScope",
+    "MediaSource",
+    "MediaSourceHandle",
+    "SourceBuffer",
+    "SourceBufferList",
+    "TimeRanges",
+    "AudioData",
+    "EncodedAudioChunk",
+    "EncodedVideoChunk",
+    "VideoColorSpace",
+    "VideoFrame",
+];
 
 /// Interfaces que solo existen en los workers.
 const WORKER_ONLY: &[&str] = &[

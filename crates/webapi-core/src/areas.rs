@@ -151,6 +151,12 @@ pub struct Areas {
     pub credentials_register: Register,
     /// `navigator.mediaDevices`, si el integrador ofrece camara y microfono.
     pub capture_register: Register,
+    /// Datos de WebCodecs: clase para el serializador (0, no lo es), lo que viaja, el objeto que
+    /// llega y la imagen de un `VideoFrame`.
+    pub codec_kind: fn(&Cx, &Runtime, Value) -> i32,
+    pub codec_export: fn(&Cx, &mut Runtime, Value, bool) -> Res<Option<Arc<dyn std::any::Any + Send + Sync>>>,
+    pub codec_import: fn(&Cx, &mut Runtime, Arc<dyn std::any::Any + Send + Sync>) -> Res<Value>,
+    pub codec_image: fn(&Cx, &mut Runtime, Value, &str) -> Res<Option<crate::canvas::Source>>,
     /// Lo que hace sonar un `MediaStream` en un elemento multimedia (ver `webapi-audio`).
     pub stream_play: fn(&Cx, &mut Runtime, Value) -> Res<Option<Value>>,
     /// La pista de audio de un valor que puede ser un `MediaStream`.
@@ -388,6 +394,10 @@ static SIN_AREAS: Areas = Areas {
     device_event: |_, _, _| Ok(None),
     credentials_register: |_, _, _| Ok(()),
     capture_register: |_, _, _| Ok(()),
+    codec_kind: |_, _, _| 0,
+    codec_export: |_, _, _, _| Ok(None),
+    codec_import: |_, _, _| Ok(Value::UNDEFINED),
+    codec_image: |_, _, _, _| Ok(None),
     stream_play: |_, _, _| Ok(None),
     stream_audio: |_, _, _| Ok(rsm_webapi_host::capture::StreamAudio::NotAStream),
     stream_from_audio: |_, _, _, _| Ok(None),

@@ -605,6 +605,7 @@ dependencies = [
  "rsm-webapi-cache",
  "rsm-webapi-canvas",
  "rsm-webapi-capture",
+ "rsm-webapi-codecs",
  "rsm-webapi-coord",
  "rsm-webapi-core",
  "rsm-webapi-credentials",
@@ -675,6 +676,14 @@ dependencies = [
  "rsm-js",
  "rsm-webapi-core",
  "rsm-webapi-host",
+]
+
+[[package]]
+name = "rsm-webapi-codecs"
+version = "0.1.0"
+dependencies = [
+ "rsm-js",
+ "rsm-webapi-core",
 ]
 
 [[package]]

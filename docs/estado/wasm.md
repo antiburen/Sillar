@@ -191,7 +191,8 @@
   no). Dan `TypeError`: `TextDecoder`, `TextDecoderStream`, `TextEncoder.encodeInto`, `Blob`/`File`, XHR,
   `WebSocket.send`, `sendBeacon`, `crypto.getRandomValues`, WebCrypto, `ImageData`,
   `SourceBuffer.appendBuffer` y las vistas de WebAudio (`copyToChannel`, `copyFromChannel`, el analizador,
-  `getFrequencyResponse`, `WaveShaperNode.curve`). No hay WebCodecs.
+  `getFrequencyResponse`, `WaveShaperNode.curve`). En WebCodecs
+  (datos y `copyTo`) sí se admiten.
 - API JS (`rsm-webapi-wasm`, area de la API web, en ventanas y workers): `Module`, `Instance`, `Memory`,
   `Table`, `Global`, `Tag`, `Exception`, `JSTag`, `compile`, `instantiate`, `validate`, `compileStreaming` e
   `instantiateStreaming` (exigen `Content-Type: application/wasm`, respuesta CORS legible y estado correcto),

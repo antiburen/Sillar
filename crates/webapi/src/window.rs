@@ -1969,7 +1969,14 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     device_unlisten: rsm_webapi_devices::unlisten,
     device_event: rsm_webapi_devices::create_event,
     credentials_register: rsm_webapi_credentials::register,
-    capture_register: rsm_webapi_capture::register,
+    capture_register: |cx, rt, reg| {
+        rsm_webapi_codecs::register(cx, rt, reg)?;
+        rsm_webapi_capture::register(cx, rt, reg)
+    },
+    codec_kind: rsm_webapi_codecs::kind,
+    codec_export: rsm_webapi_codecs::export,
+    codec_import: rsm_webapi_codecs::import,
+    codec_image: rsm_webapi_codecs::image_of,
     stream_play: rsm_webapi_audio::play,
     stream_audio: rsm_webapi_capture::audio_of,
     stream_from_audio: rsm_webapi_capture::from_audio,

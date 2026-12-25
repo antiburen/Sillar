@@ -575,6 +575,10 @@ fn setup_global(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c3 = cx.clone();
     let copy = rt.new_function("", 2, move |rt, call| {
         let (v, storage) = (call.arg(0), call.arg(1) == Value::TRUE);
+        // Los datos de WebCodecs no se guardan (tampoco en Chrome).
+        if storage && (crate::areas::areas().codec_kind)(&c3, rt, v) != 0 {
+            return Err(crate::exc::dom_err(&c3, rt, "DataCloneError", "WebCodecs data cannot be stored."));
+        }
         if let Some(copy) = crate::worker::copy_host(&c3, rt, v)? {
             return Ok(copy);
         }

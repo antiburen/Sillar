@@ -230,6 +230,49 @@ fn video_frame_callbacks_follow_the_frames() {
     assert_eq!(title(&t), format!("fin|{one}|{one}|{one}|true"));
 }
 
+/// Publica un fotograma gris de 4 x 2 en el ultimo reproductor que abrio la pagina, como el proceso
+/// de medios.
+fn decoded_picture(t: &mut Test) {
+    use common::player::Mem;
+    use rsm_engine::MediaUpdate;
+    use rsm_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameWriter, LocalBytes};
+    use std::sync::Arc;
+    let layout = FrameLayout::new(4, 2).unwrap();
+    let memory = Arc::new(LocalBytes::new(layout.total_len()));
+    let control = Control(Mem(Arc::new(LocalBytes::new(CONTROL_LEN))));
+    FrameWriter::new(Mem(memory.clone()), layout).unwrap().publish(&control, 0, 1, true, |_, _, row| row(&[128; 4]));
+    let player = t.host.players.newest().expect("abierto");
+    t.page.media_event(&mut t.host, player, MediaUpdate::Frames { memory: Box::new(Mem(memory)), width: 4, height: 2 });
+    t.tick(50);
+}
+
+/// `new VideoFrame(video)`: del video propio si; cuando el elemento pasa a otro origen, ya no,
+/// y el fotograma de antes sigue leyendose.
+#[test]
+fn video_frames_stop_when_the_video_changes_origin() {
+    let mut t = Test::scripted();
+    t.host.players.frames = true;
+    t.resource(&format!("{PAGE}v.mp4"), "video/mp4", clip());
+    t.resource("https://other.test/v.mp4", "video/mp4", clip());
+    t.load(
+        "<!DOCTYPE html><body><video muted></video><script>
+        const v = document.querySelector('video');
+        v.onloadeddata = () => document.title = 'cargado|' + v.src;
+        const make = () => { try { window.f = new VideoFrame(v); return [f.codedWidth, f.codedHeight, f.displayWidth, f.displayHeight, f.timestamp >= 0].join(); } catch (e) { return e.name; } };
+        v.src = 'v.mp4'; v.play();
+        </script>",
+    );
+    run(&mut t, "cargado", |t| titled(t, "cargado|"));
+    decoded_picture(&mut t);
+    assert_eq!(t.js("make()"), "4,2,320,180,true");
+    // Sin saber aun de donde viene lo nuevo se niega, aunque lo ultimo visto fuera propio.
+    assert_eq!(t.js("window.own = f; v.src = 'https://other.test/v.mp4'; v.play(); make()"), "SecurityError");
+    run(&mut t, "cargado el otro", |t| title(t).contains("other.test"));
+    decoded_picture(&mut t);
+    assert_eq!(t.js("make()"), "SecurityError");
+    assert_eq!(t.js("const bytes = new Uint8Array(own.allocationSize()); own.copyTo(bytes); [bytes.length, bytes[3], bytes[0] > 100].join()"), "32,255,true");
+}
+
 /// Paginar no toca la pagina en pantalla: ni su desplazamiento, ni su animacion, ni su video, ni
 /// avisa a sus observadores.
 #[test]

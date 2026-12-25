@@ -80,6 +80,7 @@ rsm-webapi-coord = { path = "crates/webapi-coord" }
 rsm-webapi-tasks = { path = "crates/webapi-tasks" }
 rsm-webapi-credentials = { path = "crates/webapi-credentials" }
 rsm-webapi-capture = { path = "crates/webapi-capture" }
+rsm-webapi-codecs = { path = "crates/webapi-codecs" }
 rsm-capture = { path = "crates/capture" }
 rsm-captureproc = { path = "crates/captureproc" }
 rsm-webapi-devices = { path = "crates/webapi-devices" }

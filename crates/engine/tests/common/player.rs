@@ -31,7 +31,7 @@ pub enum Call {
 pub type Fetch<'a> = dyn FnMut(&str, MediaCors) -> Option<(Vec<u8>, bool)> + 'a;
 
 /// El bloque de control, compartido entre el reproductor (que escribe el reloj) y el motor.
-struct Mem(Arc<LocalBytes>);
+pub struct Mem(pub Arc<LocalBytes>);
 
 impl SharedBytes for Mem {
     fn len(&self) -> usize {
@@ -163,6 +163,11 @@ pub struct Players {
 }
 
 impl Players {
+    /// El reproductor abierto mas reciente.
+    pub fn newest(&self) -> Option<u32> {
+        self.players.keys().next_back().copied()
+    }
+
     /// Atiende lo que pidio la pagina y avanza los relojes hasta `now`. Devuelve las novedades
     /// para el motor. `fetch` da los bytes de una URL (y si la respuesta es opaca).
     /// Las muestras (inicio y fin) que tiene la pista `track` del `MediaSource`, ordenadas.

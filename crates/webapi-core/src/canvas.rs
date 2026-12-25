@@ -360,6 +360,9 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
             None => {}
         }
     }
+    if let Some(frame) = (crate::areas::areas().codec_image)(&theirs, rt, v, what)? {
+        return Ok(frame);
+    }
     Err(cx.type_error(rt, &format!("Failed to execute '{what}': The provided value is not of a supported image source type.")))
 }
 

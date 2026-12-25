@@ -683,7 +683,8 @@ impl Test {
                     let mut h = head(&url, &ct);
                     h.redirected = to.is_some() && !self.host.no_renderer_csp;
                     h.headers.extend(self.host.resource_headers.get(&url).cloned().unwrap_or_default());
-                    h.opaque = req.mode == RequestMode::NoCors && origin_of(&req.url) != origin_of(&self.host.doc_url);
+                    // Basta un salto a otro origen para que la respuesta sea opaca.
+                    h.opaque = req.mode == RequestMode::NoCors && [&req.url, &url].iter().any(|u| origin_of(u) != origin_of(&self.host.doc_url));
                     // Tiempos de Resource Timing como los daria el navegador (sin TAO si es opaca).
                     let tao = !h.opaque;
                     let marks = if tao { vec![0.0, 0.0, 0.0, 0.1, 0.2, 0.2, 0.3, 0.0, 0.3, 0.0, 0.5] } else { vec![0.0; 11] };

@@ -534,6 +534,34 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Faltan: arrastrar desde el Explorador, el selector sin JavaScript, `navigator.share` y `window.print`. Las API de
   abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
+## WebCodecs: datos
+
+`VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
+ventanas y workers dedicados. No hay todavía `ImageDecoder`, decodificadores ni codificadores, y por eso esos nombres
+no existen.
+
+- `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de
+  otro fotograma o de una imagen (`img`, SVG, `canvas`, `OffscreenCanvas`, `ImageBitmap`, `video`), y sirve de fuente a
+  `drawImage`, `createImageBitmap`, `createPattern` y `texImage2D`. `copyTo` copia los planos o convierte a RGBA/BGRA.
+- **Huella:** lo que viene de un lienzo, una imagen o un vídeo se lee con la misma perturbación que `getImageData`
+  (también clonado, en un worker o pasado por `createImageBitmap`). Lo que puso la página en un búfer se lee tal cual.
+- **Origen:** se decide al crear; de una fuente de otro origen sin CORS (o que redirige a otro) da `SecurityError`.
+- **Memoria:** 128 MiB por búfer, 512 MiB vivos por documento y sus workers y 1 GiB por proceso; cuenta también lo que
+  está en camino a un worker y lo que retiene un `ImageBitmap`. Al llenarse se recoge lo inalcanzable y, si no basta,
+  `QuotaExceededError`. Chrome 159 sin ventana retuvo 2,3 GiB sin error.
+- **Clonado:** van a un worker dedicado con `postMessage` (con la lista de transferencia, el original se cierra). No se
+  guardan (`history`, `Notification`, IndexedDB: `DataCloneError`) ni van a otra ventana o marco.
+- Los `SharedArrayBuffer` sirven de origen y de destino.
+- Diferencias con Chrome:
+  - La conversión de YUV usa los coeficientes exactos (Chrome recorta alguno; difieren en 2 como mucho).
+  - El cuarto byte de `RGBX`/`BGRX`, como origen o destino, se lee y se escribe como 255 (Chrome 159 conserva lo que
+    hubiera y lo trata como alfa).
+  - A otra ventana o marco, aun del mismo origen, no se envían; `structuredClone` no los transfiere (solo transfiere
+    `ArrayBuffer`).
+  - `copyTo` a `display-p3` no convierte lo que viene de un lienzo (el lienzo tampoco convierte).
+  - `texImage2D` de un fotograma cerrado lanza `InvalidStateError` en vez de dar `INVALID_OPERATION`.
+  - `metadata()` da `{}`.
+
 ## Cámara y micrófono
 
 `navigator.mediaDevices` (`rsm-webapi-capture`) con `enumerateDevices()` y `devicechange`, `MediaDeviceInfo` e

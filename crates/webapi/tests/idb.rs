@@ -287,6 +287,26 @@ fn claves_en_valores_con_errores_y_objetos_del_navegador() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
+/// Lo de WebCodecs se manda a un worker, pero no se guarda.
+#[test]
+fn los_datos_de_webcodecs_no_se_guardan() {
+    let (log, errs) = run(&format!(
+        "{P}
+        const req = indexedDB.open('codecs', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('s');
+        const db = await p(req);
+        const frame = new VideoFrame(new Uint8Array(16), {{ format: 'RGBA', codedWidth: 2, codedHeight: 2, timestamp: 0 }});
+        const chunk = new EncodedAudioChunk({{ type: 'key', timestamp: 0, data: new Uint8Array(4) }});
+        for (const value of [frame, {{ chunk }}]) {{
+          try {{ db.transaction('s', 'readwrite').objectStore('s').put(value, 1); log.push('guardado'); }}
+          catch (e) {{ log.push(e.name); }}
+        }}
+        log.push(String(await p(db.transaction('s').objectStore('s').count())));"
+    ));
+    assert_eq!(log, "DataCloneError\nDataCloneError\n0");
+    assert!(errs.is_empty(), "{errs:?}");
+}
+
 #[test]
 fn many_records_with_prefetching_cursor() {
     let (log, errs) = run(&format!(

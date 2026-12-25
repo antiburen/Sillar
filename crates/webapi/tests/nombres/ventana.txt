@@ -17,6 +17,7 @@
 0:Window.AudioBuffer --c getset
 0:Window.AudioBufferSourceNode --c getset
 0:Window.AudioContext --c getset
+0:Window.AudioData w-c function
 0:Window.AudioDestinationNode --c getset
 0:Window.AudioListener --c getset
 0:Window.AudioNode --c getset
@@ -115,6 +116,8 @@
 0:Window.DynamicsCompressorNode --c getset
 0:Window.Element w-c function
 0:Window.ElementInternals w-c function
+0:Window.EncodedAudioChunk w-c function
+0:Window.EncodedVideoChunk w-c function
 0:Window.Error w-c function
 0:Window.ErrorEvent w-c function
 0:Window.EvalError w-c function
@@ -482,6 +485,8 @@
 0:Window.UserActivation w-c function
 0:Window.VTTCue w-c function
 0:Window.ValidityState w-c function
+0:Window.VideoColorSpace w-c function
+0:Window.VideoFrame w-c function
 0:Window.VideoPlaybackQuality w-c function
 0:Window.VisibilityStateEntry w-c function
 0:Window.VisualViewport w-c function
