@@ -1342,6 +1342,26 @@ pub struct Child {
     pub csp: RefCell<Vec<crate::csp::Policy>>,
     /// Si aquella respuesta fue opaca (otro origen sin CORS).
     pub opaque: std::cell::Cell<bool>,
+    /// El referente de lo que pide el worker (ver [`Child::script_from`]).
+    pub referrer: RefCell<ScriptReferrer>,
+}
+
+/// De donde sale lo que pide un worker: la URL de su script y la `Referrer-Policy` de la
+/// respuesta con que llego, no las del documento que lo creo.
+#[doc(hidden)] // interno de rsm-webapi
+pub struct ScriptReferrer {
+    /// La URL con que se pidio el script principal.
+    asked: String,
+    /// Vacia: ninguno (`blob:` y `data:`, como en Chrome).
+    source: String,
+    policy: String,
+}
+
+impl ScriptReferrer {
+    pub fn new(url: &str) -> ScriptReferrer {
+        let source = if url.starts_with("http:") || url.starts_with("https:") { url.split('#').next().unwrap_or(url) } else { "" };
+        ScriptReferrer { asked: url.to_string(), source: source.to_string(), policy: String::new() }
+    }
 }
 impl Drop for Child {
     fn drop(&mut self) {
@@ -1351,6 +1371,28 @@ impl Drop for Child {
 }
 
 impl Child {
+    /// La respuesta del script principal: su URL, tras las redirecciones, y su politica.
+    pub fn script_from(&self, head: &ResponseHead) {
+        let mut own = self.referrer.borrow_mut();
+        if !own.source.is_empty() && !head.url.is_empty() {
+            own.source = head.url.split('#').next().unwrap_or("").to_string();
+        }
+        let policies = head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("referrer-policy")).map(|h| h.1.as_str());
+        own.policy = policies.collect::<Vec<_>>().join(",");
+    }
+
+    /// Pone el referente del worker a una peticion que no dice otro. El navegador sigue sin
+    /// admitir ninguno de otro origen que el del documento.
+    fn refer(&self, referrer: &mut rsm_webapi_host::host::Referrer) {
+        let own = self.referrer.borrow();
+        if referrer.source.is_none() {
+            referrer.source = Some(own.source.clone());
+        }
+        if referrer.policy.is_empty() {
+            referrer.policy.clone_from(&own.policy);
+        }
+    }
+
     #[doc(hidden)] // interno de rsm-webapi
     pub fn send(&self, m: Up) {
         self.pending.fetch_add(1, Ordering::SeqCst);
@@ -2235,9 +2277,13 @@ impl Host for WorkerHost {
     fn refused_import(&mut self, url: &str, redirected: bool) {
         self.child.send(Up::RefusedImport(url.to_string(), redirected));
     }
-    fn fetch(&mut self, request: FetchRequest) -> Option<RequestId> {
+    fn fetch(&mut self, mut request: FetchRequest) -> Option<RequestId> {
         if self.child.closing() {
             return None;
+        }
+        // El script principal de un worker de modulo tambien pasa por aqui.
+        if !(request.destination == Destination::Worker && request.url == self.child.referrer.borrow().asked) {
+            self.child.refer(&mut request.referrer);
         }
         let id = self.child.next_id();
         self.child.send(Up::Fetch(id, Box::new(request.into())));
@@ -2339,7 +2385,7 @@ pub fn fetch_sync(
     csp_src: Vec<Vec<String>>,
 ) -> Result<String, Option<String>> {
     let id = child.next_id();
-    let req = NetRequest {
+    let mut req = NetRequest {
         url: url.to_string(),
         method: "GET".into(),
         headers: Vec::new(),
@@ -2358,6 +2404,10 @@ pub fn fetch_sync(
         progress: false,
         files: Vec::new(),
     };
+    // El script principal lo pide quien creo el worker, y lleva su referente.
+    if destination != Destination::Worker {
+        child.refer(&mut req.referrer);
+    }
     child.send(Up::Fetch(id, Box::new(req)));
     let (mut status, mut ct, mut bytes, mut too_big) = (0u16, None::<String>, Vec::new(), false);
     let failed = || Some(format!("Failed to load the worker script '{url}'."));
@@ -2373,6 +2423,9 @@ pub fn fetch_sync(
         };
         match m {
             Down::Head(i, h) if i == id => {
+                if destination == Destination::Worker {
+                    child.script_from(&h);
+                }
                 *child.csp.borrow_mut() = rsm_webapi_host::csp::response_policies(&h.headers);
                 child.opaque.set(h.response_type == "opaque");
                 status = h.status;
@@ -2415,8 +2468,9 @@ pub use crate::host::BlockingResponse;
 /// lo demas que llegue mientras tanto queda para el bucle de eventos. En la ventana es el
 /// integrador quien para el hilo (ver `Host::fetch_blocking`).
 #[doc(hidden)] // interno de rsm-webapi
-pub fn fetch_blocking(cx: &Cx, request: crate::host::FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
+pub fn fetch_blocking(cx: &Cx, mut request: crate::host::FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
     let Some(child) = child(cx) else { return cx.host().fetch_blocking(request, limit, max_bytes) };
+    child.refer(&mut request.referrer);
     let id = child.next_id();
     child.send(Up::Fetch(id, Box::new(request.into())));
     let end = std::time::Instant::now() + limit;

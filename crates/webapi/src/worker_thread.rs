@@ -40,6 +40,7 @@ pub(crate) fn thread_main(init: Init) {
         canvas_budget: init.canvas_budget,
         csp: RefCell::default(),
         opaque: Default::default(),
+        referrer: RefCell::new(ScriptReferrer::new(&init.url)),
     });
     let worklet = init.worklet.and_then(rsm_webapi_audio::worklet::Thread::new);
     if child.closing() {
@@ -232,6 +233,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                 Down::Head(id, head) => {
                     if net_module && id == 1 && !child.started.get() {
                         own_csp = Some(rsm_webapi_host::csp::response_policies(&head.headers));
+                        child.script_from(&head);
                     }
                     w.fetch_response(id, &head);
                 }

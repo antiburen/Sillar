@@ -332,10 +332,10 @@ pub fn content_document(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Value> {
 /// Para distinguir los documentos que un mismo elemento de marco va mostrando.
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 
-/// Un documento `about:blank` no es referente de lo que pide (como en Chrome), salvo que la
-/// peticion diga otro.
+/// Un documento `about:blank` no es referente de lo que pide ni de los workers que crea (como en
+/// Chrome), salvo que la peticion diga otro.
 fn no_referrer(request: &mut FetchRequest) {
-    if request.destination == Destination::Empty && request.referrer.source.as_deref().is_none_or(|s| s.starts_with("about:")) {
+    if matches!(request.destination, Destination::Empty | Destination::Worker) && request.referrer.source.as_deref().is_none_or(|s| s.starts_with("about:")) {
         request.referrer.source = Some(String::new());
     }
 }
@@ -733,10 +733,11 @@ impl Host for BlankHost {
         Some(id)
     }
     /// Las de sus workers: el navegador las juzga con la CSP de cada uno.
-    fn fetch_from_worker(&mut self, request: FetchRequest, worker: u32) -> Option<RequestId> {
+    fn fetch_from_worker(&mut self, mut request: FetchRequest, worker: u32) -> Option<RequestId> {
         if worker == 0 {
             return self.fetch(request);
         }
+        no_referrer(&mut request);
         let (cx, top) = self.live()?;
         let id = top.host.try_borrow_mut().ok()?.fetch_from_worker(request, worker)?;
         forward(&top, id, Child { cx, realm: self.realm });

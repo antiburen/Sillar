@@ -336,6 +336,14 @@ fn push_entry(cx: &Cx, load: Load, depth: u32, json: bool, options: Rc<Options>)
     list.len() - 1
 }
 
+/// El referente de un modulo que importa otro: su URL, como en Chrome. El de otro origen que el
+/// documento no lo puede nombrar quien pide, y queda el de siempre.
+fn import_referrer(cx: &Cx, importer: Option<&Url>, policy: &str) -> rsm_webapi_host::host::Referrer {
+    let page = crate::page::policy_url(cx).origin();
+    let own = importer.filter(|u| matches!(u.scheme(), "http" | "https") && u.origin().same_origin(&page));
+    rsm_webapi_host::host::Referrer { source: own.map(|u| u.without_fragment().as_str().to_string()), policy: policy.to_string() }
+}
+
 /// Entrada del modulo `url`, que se pide si aun no se conoce.
 /// `initiator`: el `initiatorType` de su entrada de Resource Timing, si la tiene.
 #[allow(clippy::too_many_arguments)]
@@ -348,6 +356,7 @@ fn fetch_entry(
     integrity: Option<String>,
     depth: u32,
     initiator: Option<&'static str>,
+    importer: Option<&Url>,
 ) -> usize {
     let key = (url.as_str().to_string(), json);
     let known = cx.page.borrow().scripts.modules.map.get(&key).copied();
@@ -409,7 +418,7 @@ fn fetch_entry(
         .into(),
         cache: "default".into(),
         redirect: "follow".into(),
-        referrer: options.referrer_policy.clone().into(),
+        referrer: import_referrer(cx, importer, &options.referrer_policy),
         integrity,
         keepalive: false,
         destination: dest,
@@ -479,7 +488,7 @@ fn compile_with(cx: &Cx, rt: &mut Runtime, entry: usize, source: Result<&str, rs
             }
         }
     }
-    let deps = wanted.into_iter().map(|(u, json)| fetch_entry(cx, rt, &u, json, options.clone(), None, depth + 1, Some("script"))).collect();
+    let deps = wanted.into_iter().map(|(u, json)| fetch_entry(cx, rt, &u, json, options.clone(), None, depth + 1, Some("script"), Some(&base))).collect();
     cx.page.borrow_mut().scripts.modules.entries[entry].deps = deps;
     Load::Ready(m)
 }
@@ -572,14 +581,14 @@ fn start(cx: &Cx, rt: &mut Runtime, g: u32, root: usize, waiting: Waiting) {
 
 /// `<script type=module src>`.
 pub(crate) fn start_external(cx: &Cx, rt: &mut Runtime, g: u32, url: &Url, options: Options, integrity: Option<String>) {
-    let e = fetch_entry(cx, rt, url, false, Rc::new(options), integrity, 0, Some("script"));
+    let e = fetch_entry(cx, rt, url, false, Rc::new(options), integrity, 0, Some("script"), None);
     start(cx, rt, g, e, Waiting::Script);
 }
 /// Script principal de un worker de modulo.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn start_worker(cx: &Cx, rt: &mut Runtime, url: &Url, include: bool) {
     let g = new_graph(cx);
-    let e = fetch_entry(cx, rt, url, false, Rc::new(Options { include, worker: true, ..Options::default() }), None, 0, None);
+    let e = fetch_entry(cx, rt, url, false, Rc::new(Options { include, worker: true, ..Options::default() }), None, 0, None, None);
     start(cx, rt, g, e, Waiting::Worker);
 }
 /// Script principal de un worker de modulo con el fuente ya obtenido (`blob:` y `data:`).
@@ -621,7 +630,7 @@ pub fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &
     let Ok(url) = Url::parse(url) else { return fail("Invalid URL".into()) };
     let options = Rc::new(Options { include: credentials == "include", omit: credentials == "omit", audio_worklet: true, ..Options::default() });
     let e = match local {
-        None => fetch_entry(cx, rt, &url, false, options, None, 0, None),
+        None => fetch_entry(cx, rt, &url, false, options, None, 0, None, None),
         Some(source) => {
             let key = (url.as_str().to_string(), false);
             let known = cx.page.borrow().scripts.modules.map.get(&key).copied();
@@ -737,7 +746,7 @@ pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
         omit: false,
         audio_worklet: false,
     };
-    let e = fetch_entry(cx, rt, &url, json, Rc::new(options), attr("integrity"), 0, Some("other"));
+    let e = fetch_entry(cx, rt, &url, json, Rc::new(options), attr("integrity"), 0, Some("other"), None);
     let w = cx.wrap(rt, n)?;
     let mut p = cx.page.borrow_mut();
     let entry = &mut p.scripts.modules.entries[e];
@@ -854,6 +863,8 @@ fn dynamic_import(cx: &Cx, rt: &mut Runtime, d: DynamicImport) {
             }
         }
     };
+    // Quien importa es el referente; un script en linea, el documento o el script del worker.
+    let importer = base.clone();
     let base = base.unwrap_or_else(|| crate::page::base_url(cx));
     let url = match d.module_type.as_deref() {
         None | Some("json") => resolve(cx, &d.specifier, &base),
@@ -861,7 +872,7 @@ fn dynamic_import(cx: &Cx, rt: &mut Runtime, d: DynamicImport) {
     };
     match url {
         Ok(u) => {
-            let e = fetch_entry(cx, rt, &u, d.module_type.is_some(), options, None, 0, Some("script"));
+            let e = fetch_entry(cx, rt, &u, d.module_type.is_some(), options, None, 0, Some("script"), importer.as_ref());
             let g = new_graph(cx);
             start(cx, rt, g, e, Waiting::Import(promise));
         }

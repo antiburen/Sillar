@@ -117,6 +117,9 @@ pub(crate) struct Queue {
     /// Navegaciones de otras ventanas: (destino, URL, reemplaza, con gesto).
     pub window_navs: Vec<(w::WindowRef, String, bool, bool)>,
     pub title: Option<String>,
+    /// La politica de referente del documento, para lo que no espera a la cola (el
+    /// `XMLHttpRequest` sincrono). No es de un turno: [`Queue::take`] la deja.
+    pub referrer_policy: Option<crate::host::ReferrerPolicy>,
     pub frame: bool,
     /// Pantalla completa: (numero de peticion, entrar).
     pub fullscreen: Vec<(u32, bool)>,
@@ -176,8 +179,8 @@ pub(crate) enum WsOp {
 impl Queue {
     /// Saca lo pendiente. El contador de peticiones sigue: sus identificadores no se repiten.
     pub fn take(&mut self) -> Queue {
-        let (next_fetch, next_ws) = (self.next_fetch, self.next_ws);
-        std::mem::replace(self, Queue { next_fetch, next_ws, ..Queue::default() })
+        let (next_fetch, next_ws, referrer_policy) = (self.next_fetch, self.next_ws, self.referrer_policy);
+        std::mem::replace(self, Queue { next_fetch, next_ws, referrer_policy, ..Queue::default() })
     }
 
     /// Guarda algo para el portapapeles; `false` si hay demasiado pendiente. De las copias que
@@ -1357,7 +1360,8 @@ impl w::Host for Bridge {
         self.fetch_from_worker(request, 0)
     }
     fn fetch_blocking(&mut self, request: w::FetchRequest, limit: std::time::Duration, max_bytes: usize) -> Option<w::BlockingResponse> {
-        let (host_request, csp_src) = (fetch_request(&request), request.csp_src);
+        let (mut host_request, csp_src) = (fetch_request(&request), request.csp_src);
+        host_request.referrer_policy = host_request.referrer_policy.or(self.q.borrow().referrer_policy);
         self.services(None, |s| s.fetch_blocking(host_request, csp_src, limit, max_bytes))
     }
     fn sync_xhr_allowed(&mut self) -> bool {

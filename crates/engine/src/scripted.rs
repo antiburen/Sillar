@@ -460,7 +460,7 @@ impl Doc {
                 }
                 if Url::parse(&r.url).is_ok_and(|u| crate::view::allowed(&u) && matches!(u.scheme(), "http" | "https")) {
                     (n, bytes) = (n + 1, bytes + size);
-                    host.fetch_keepalive(script::fetch_request(&r), r.csp_src.clone());
+                    host.fetch_keepalive(self.document_request(&r, 0), r.csp_src.clone());
                 }
             }
         }
@@ -1241,6 +1241,16 @@ impl Doc {
         }
     }
 
+    /// Lo que pide un script, con la politica de referente del documento si no dice otra. Un
+    /// worker lleva la suya (y el referente ya puesto): solo su script principal es del documento.
+    fn document_request(&self, r: &w::FetchRequest, worker: u32) -> crate::host::FetchRequest {
+        let mut req = script::fetch_request(r);
+        if worker == 0 || r.referrer.source.is_none() {
+            req.referrer_policy = req.referrer_policy.or(self.policy);
+        }
+        req
+    }
+
     /// Lanza una peticion pedida por un script.
     fn script_fetch(&mut self, host: &mut dyn Host, sid: u64, r: w::FetchRequest, worker: u32) {
         // Las URL `blob:` son de la propia pagina: se sirven aqui.
@@ -1274,7 +1284,7 @@ impl Doc {
         let integrity = Some(r.integrity.clone()).filter(|i| !trim(i).is_empty());
         // Con `integrity` el script no ve nada hasta que llega entero: nadie avisaria de lo leido.
         let paced = r.paced && integrity.is_none();
-        let req = crate::host::FetchRequest { worker, paced, ..script::fetch_request(&r) };
+        let req = crate::host::FetchRequest { worker, paced, ..self.document_request(&r, worker) };
         if !r.csp_src.is_empty() {
             self.script_csp.insert(sid, r.csp_src.clone());
         }

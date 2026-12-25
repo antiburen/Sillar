@@ -209,8 +209,17 @@ impl Doc {
         self.clock.now()
     }
 
+    /// La politica de referente del documento, de su cabecera o de un `<meta>`.
+    fn set_policy(&mut self, policy: Option<ReferrerPolicy>) {
+        self.policy = policy;
+        if let Some(s) = self.dom.script() {
+            s.q.borrow_mut().referrer_policy = policy;
+        }
+    }
+
     pub(crate) fn begin(&mut self, host: &mut dyn Host, head: &ResponseHead) {
         self.sync_style_csp();
+        self.set_policy(self.policy);
         if let Some(r) = head.header("refresh") {
             self.set_refresh(r);
         }
@@ -630,7 +639,7 @@ impl Doc {
                         self.js(move |w| w.add_csp(&content));
                     }
                 } else if e.attr("name").is_some_and(|h| trim(h).eq_ignore_ascii_case("referrer")) {
-                    self.policy = ReferrerPolicy::parse(&content).or(self.policy);
+                    self.set_policy(ReferrerPolicy::parse(&content).or(self.policy));
                 }
             }
             "a" | "area" if !self.visited.is_empty() => {
