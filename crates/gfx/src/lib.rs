@@ -18,6 +18,7 @@ pub mod filter;
 pub mod geom;
 pub mod idle;
 pub mod list;
+pub mod noise;
 pub mod paint;
 pub mod path;
 pub mod render;

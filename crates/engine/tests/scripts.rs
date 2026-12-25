@@ -1500,6 +1500,47 @@ fn svg_image_and_tile_filters() {
     assert_eq!((at(&px, 155, 45), at(&px, 170, 60)), ((255, 0, 0), (255, 255, 255)));
 }
 
+/// `feTurbulence` da el ruido de la norma (los pixeles de Chrome 159, con dos niveles de margen) y
+/// `feDisplacementMap` mueve lo que dice su mapa, salvo que salga de algo que la pagina no lee.
+#[test]
+fn svg_noise_and_displacement_filters() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/azul.png", "image/png", png(4, 4, [0, 0, 255, 255]));
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=200 color-interpolation-filters=sRGB><filter id=n filterUnits=userSpaceOnUse x=0 y=0 width=100 height=100>\
+         <feTurbulence id=tu type=fractalNoise baseFrequency=0.05 /></filter>\
+         <filter id=d filterUnits=userSpaceOnUse x=0 y=0 width=200 height=200><feFlood flood-color='rgb(255,0,128)' result=m />\
+         <feDisplacementMap id=dm in=SourceGraphic in2=m scale=10 xChannelSelector=R yChannelSelector=G /></filter>\
+         <rect width=100 height=100 filter='url(#n)' /><g id=grp filter='url(#d)'><rect x=110 y=10 width=20 height=20 fill=blue /></g></svg>",
+    );
+    let first = raster(&t.paint(), W, H);
+    let near = |x, y, want: (u8, u8, u8)| {
+        let got = pixel(&first, W, x, y);
+        assert!(got.0.abs_diff(want.0) <= 2 && got.1.abs_diff(want.1) <= 2 && got.2.abs_diff(want.2) <= 2, "({x}, {y}): {got:?} por {want:?}");
+    };
+    // Sobre blanco: (134, 69, 137, 78) y (138, 127, 102, 122) sin premultiplicar.
+    near(10, 10, (218, 198, 219));
+    near(37, 53, (199, 194, 182));
+    // El rojo entero mueve 5 a la derecha de donde se lee, y el verde a cero, 5 hacia arriba.
+    let at = |px: &[u8], x, y| pixel(px, W, x, y);
+    let blue = (0, 0, 255);
+    let white = (255, 255, 255);
+    assert_eq!((at(&first, 106, 16), at(&first, 124, 34), at(&first, 128, 16), at(&first, 106, 8)), (blue, blue, white, white));
+    // Cambiar la escala repinta. Con el mapa sacado de la propia fuente tambien se mueve: donde
+    // hay cuadro se lee 20 mas alla, y donde no, 20 mas aca...
+    t.js("dm.scale.baseVal = 40; dm.in2.baseVal = 'SourceGraphic'; dm.xChannelSelector.baseVal = SVGFEDisplacementMapElement.SVG_CHANNEL_B; \
+          dm.yChannelSelector.baseVal = SVGFEDisplacementMapElement.SVG_CHANNEL_A; tu.seed.baseVal = 7; 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((at(&px, 140, 40), at(&px, 115, 15)), (blue, white));
+    assert_ne!(at(&px, 10, 10), at(&first, 10, 10));
+    // ...salvo que la fuente lleve una imagen, que podria ser de otro origen: pasa sin mover.
+    t.js("const i = document.createElementNS('http://www.w3.org/2000/svg', 'image'); i.setAttribute('width', 1); i.setAttribute('height', 1); \
+          i.setAttribute('href', 'azul.png'); grp.append(i); 0");
+    t.settle();
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((at(&px, 140, 40), at(&px, 115, 15)), (white, blue));
+}
+
 /// La imagen de un `feImage` se pide con las reglas de las imagenes: `img-src` la puede negar.
 #[test]
 fn svg_filter_images_obey_the_policy() {
@@ -1512,6 +1553,30 @@ fn svg_filter_images_obey_the_policy() {
     t.settle();
     assert_eq!(pixel(&raster(&t.paint(), W, H), W, 20, 20), (255, 255, 255));
     assert!(t.host.requests.iter().all(|r| !r.1.url.ends_with("azul.png")));
+}
+
+/// Un elemento citado por `feImage` cuyo filtro trae otra imagen: la lista llega entera al otro
+/// proceso, y si la imagen es de otro origen un desplazamiento no lo usa de mapa.
+#[test]
+fn svg_filter_image_of_a_filtered_element() {
+    for (from, moved) in [("https://example.test/dir/rojo.png", true), ("https://otro.test/rojo.png", false)] {
+        let mut t = Test::scripted();
+        t.resource(from, "image/png", png(4, 4, [255, 0, 0, 255]));
+        t.load(&format!(
+            "<!DOCTYPE html><body style='margin:0'><svg width=100 height=100 color-interpolation-filters=sRGB>\
+             <filter id=inner x=0 y=0 width=1 height=1><feImage href='{from}' preserveAspectRatio=none /></filter>\
+             <defs><rect id=e width=20 height=20 filter='url(#inner)' /></defs>\
+             <filter id=outer filterUnits=userSpaceOnUse x=0 y=0 width=100 height=100><feImage href='#e' x=40 y=40 result=map />\
+             <feDisplacementMap in=SourceGraphic in2=map scale=40 xChannelSelector=R yChannelSelector=G /></filter>\
+             <rect width=30 height=30 fill='#008000' filter='url(#outer)' /></svg>"
+        ));
+        t.settle();
+        let list = t.paint();
+        let sent = rsm_gfx::codec::decode(&rsm_gfx::codec::encode(&list), &|_| None);
+        assert!(sent.is_ok(), "{:?}", sent.err());
+        // Fuera del mapa se lee 20 mas arriba a la izquierda: en (15, 15) ya no hay nada.
+        assert_eq!(pixel(&raster(&list, W, H), W, 15, 15) == (0, 128, 0), !moved, "{from}");
+    }
 }
 
 /// Un `M` sin nada detras no entra en la caja, como en Chrome 159, salvo que no haya otra cosa.

@@ -4,6 +4,7 @@
 use crate::blend::{self, composite_row_steady};
 use crate::geom::{Color, IRect, Point, Rect, Transform};
 use crate::list::{BlendMode, DisplayList, Item};
+use crate::noise::Turbulence;
 use crate::render::{RenderOptions, Renderer};
 use std::sync::{Arc, LazyLock};
 
@@ -15,6 +16,8 @@ pub const MAX_REACH: i32 = 512;
 pub const MAX_SURFACE: usize = 1 << 22;
 /// Pixeles de todas las superficies que viven a la vez (64 MB).
 pub const MAX_LIVE: usize = 1 << 24;
+/// Trabajo de un grafo: pixeles por el peso de cada paso (una pasada sencilla, 1).
+pub const MAX_WORK: usize = 1 << 27;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Graph {
@@ -22,6 +25,8 @@ pub struct Graph {
     pub region: Rect,
     /// En orden: cada paso solo usa los anteriores. El ultimo es el resultado.
     pub steps: Vec<Step>,
+    /// Lo filtrado puede llevar lo que la pagina no puede leer: no decide de donde se lee.
+    pub private_source: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,6 +121,16 @@ pub enum Primitive {
     },
     /// Un dibujo aparte (`feImage`).
     Drawing(Drawing),
+    Turbulence(Turbulence),
+    /// Mueve cada pixel de `input` segun dos canales (0 rojo, 1 verde, 2 azul, 3 alfa) de `map`.
+    Displace {
+        input: Input,
+        map: Input,
+        /// Lo que se mueve por un canal entero: en `x` y en `y` por el canal de `x`, y en `x` e
+        /// `y` por el de `y`.
+        by: [f32; 4],
+        channels: (u8, u8),
+    },
 }
 
 /// Un dibujo que entra en el filtro como una imagen: la lista y lo que lleva sus coordenadas a
@@ -124,11 +139,17 @@ pub enum Primitive {
 pub struct Drawing {
     pub list: Arc<DisplayList>,
     pub transform: Transform,
+    /// Lleva pixeles que la pagina no puede leer (una imagen de otro origen).
+    pub private: bool,
 }
 
 impl PartialEq for Drawing {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.list, &other.list) && self.transform == other.transform
+        let same = |a: &DisplayList, b: &DisplayList| {
+            let images = || a.images.iter().zip(&b.images).all(|(a, b)| Arc::ptr_eq(a, b) || (a.width, a.height, &a.data) == (b.width, b.height, &b.data));
+            a.items == b.items && a.background == b.background && a.images.len() == b.images.len() && images()
+        };
+        (Arc::ptr_eq(&self.list, &other.list) || same(&self.list, &other.list)) && self.transform == other.transform && self.private == other.private
     }
 }
 
@@ -153,7 +174,7 @@ impl Primitive {
     /// Las entradas que lee, en orden.
     pub fn inputs(&self) -> Vec<Input> {
         match self {
-            Self::Flood(_) | Self::Drawing(_) => Vec::new(),
+            Self::Flood(_) | Self::Drawing(_) | Self::Turbulence(_) => Vec::new(),
             Self::Blur { input, .. }
             | Self::Offset { input, .. }
             | Self::DropShadow { input, .. }
@@ -161,6 +182,7 @@ impl Primitive {
             | Self::Transfer { input, .. }
             | Self::Morphology { input, .. }
             | Self::Tile { input, .. } => vec![*input],
+            Self::Displace { input, map, .. } => vec![*input, *map],
             Self::Blend { top, bottom, .. } | Self::Composite { top, bottom, .. } | Self::Arithmetic { top, bottom, .. } => vec![*top, *bottom],
             Self::Merge(v) => v.clone(),
         }
@@ -201,11 +223,19 @@ impl Graph {
                 Primitive::Morphology { x, y, .. } => (*x, *y) = (finite(*x * sx), finite(*y * sy)),
                 Primitive::Tile { from, .. } => *from = area(*from),
                 Primitive::Drawing(d) => d.transform = t.pre(&d.transform),
+                Primitive::Turbulence(n) => {
+                    // Sin inversa no se ve nada de todos modos.
+                    n.to_user = n.to_user.pre(&t.invert().unwrap_or(Transform::scale(0.0, 0.0)));
+                }
+                Primitive::Displace { by, .. } => {
+                    let (x, y) = (turn(by[0], by[1]), turn(by[2], by[3]));
+                    *by = [x.x, x.y, y.x, y.y];
+                }
                 _ => {}
             }
             Step { primitive, area: area(step.area), linear: step.linear }
         });
-        Graph { region: area(self.region), steps: steps.collect() }
+        Graph { region: area(self.region), steps: steps.collect(), private_source: self.private_source }
     }
 
     /// Cuanto mas alla de lo que se pinta hacen falta pixeles de la fuente.
@@ -218,6 +248,8 @@ impl Graph {
                 Primitive::Offset { dx, dy, .. } => far(*dx).max(far(*dy)),
                 Primitive::DropShadow { offset, x, y, .. } => 3.0 * x.max(*y) + far(offset.x).max(far(offset.y)),
                 Primitive::Morphology { x, y, .. } => far(*x).max(far(*y)),
+                // El canal va de -1/2 a 1/2.
+                Primitive::Displace { by, .. } => far((by[0].abs() + by[2].abs()) / 2.0).max(far((by[1].abs() + by[3].abs()) / 2.0)),
                 _ => 0.0,
             };
         }
@@ -263,11 +295,22 @@ impl Graph {
     /// Si una superficie de `area` cabe en los topes.
     pub(crate) fn fits(&self, area: IRect) -> bool {
         let px = area.w.max(0) as usize * area.h.max(0) as usize;
-        px <= MAX_SURFACE && px.saturating_mul(self.live()) <= MAX_LIVE
+        let weight = |s: &Step| match &s.primitive {
+            Primitive::Turbulence(n) => 2 * n.octaves.min(crate::noise::MAX_OCTAVES) as usize + 1,
+            _ => 1,
+        };
+        let work = self.steps.iter().map(weight).sum::<usize>();
+        px <= MAX_SURFACE && px.saturating_mul(self.live()) <= MAX_LIVE && px.saturating_mul(work) <= MAX_WORK
+    }
+
+    /// Si lo que sale puede llevar pixeles que la pagina no puede leer, aunque debajo no haya
+    /// imagenes.
+    pub fn private(&self) -> bool {
+        self.private_source || self.steps.iter().any(|s| matches!(&s.primitive, Primitive::Drawing(d) if d.private))
     }
 
     /// Aplica el grafo (ya en coordenadas de la superficie) a `source`, que cubre `at`.
-    pub(crate) fn run(&self, source: Vec<u8>, at: IRect) -> Vec<u8> {
+    pub(crate) fn run(&self, source: Vec<u8>, at: IRect, images: bool) -> Vec<u8> {
         let (w, h) = (at.w.max(0) as usize, at.h.max(0) as usize);
         let len = w * h * 4;
         let last = self.last_uses();
@@ -280,6 +323,11 @@ impl Graph {
             values[1] = Some((a, false));
         }
         values[0] = Some((source, false));
+        // Que valores llevan pixeles que la pagina no puede leer: la fuente, si lo dice el grafo o
+        // tiene imagenes, y todo lo que sale de ellos.
+        let mut private = vec![false; self.steps.len() + 2];
+        private[0] = self.private_source || images;
+        private[1] = private[0];
         for (i, step) in self.steps.iter().enumerate() {
             // Lo que ya no usa nadie se suelta antes de reservar mas.
             values.iter_mut().zip(&last).filter(|(_, until)| **until < i).for_each(|(v, _)| *v = None);
@@ -293,6 +341,10 @@ impl Graph {
                     convert(&mut data, linear);
                 }
                 data
+            };
+            private[i + 2] = match &step.primitive {
+                Primitive::Drawing(d) => d.private,
+                p => p.inputs().iter().any(|input| private.get(slot(*input)).copied().unwrap_or(true)),
             };
             // Lo que solo mueve pixeles no los cambia de espacio.
             let space = |input: Input| values.get(slot(input)).and_then(|v| v.as_ref()).is_some_and(|v| v.1);
@@ -309,6 +361,17 @@ impl Graph {
                 Primitive::Tile { input, from } => {
                     let is = space(*input);
                     (tile(&get(&values, *input, is), at, *from), is)
+                }
+                Primitive::Turbulence(noise) => (noise.pixels(at), linear),
+                Primitive::Displace { input, map, by, channels } => {
+                    let data = get(&values, *input, linear);
+                    // Un mapa que la pagina no puede leer no decide de donde se lee: se tardaria mas
+                    // o menos segun lo que hubiera en el.
+                    if private.get(slot(*map)).copied().unwrap_or(true) {
+                        (data, linear)
+                    } else {
+                        (displace(&data, &get(&values, *map, linear), w, h, *by, *channels), linear)
+                    }
                 }
                 Primitive::Drawing(drawing) => {
                     let mut data = drawing.pixels(at);
@@ -530,6 +593,29 @@ fn tile(src: &[u8], at: IRect, from: Rect) -> Vec<u8> {
     out
 }
 
+/// Cada pixel sale del de `src` que dicen los canales de `map`, el mas cercano; lo de fuera es
+/// transparente.
+fn displace(src: &[u8], map: &[u8], w: usize, h: usize, by: [f32; 4], channels: (u8, u8)) -> Vec<u8> {
+    let mut out = vec![0u8; w * h * 4];
+    // Donde esta cada canal en un pixel BGRA.
+    let at = |channel: u8| [2, 1, 0, 3][usize::from(channel.min(3))];
+    let (cx, cy) = (at(channels.0), at(channels.1));
+    // Sin premultiplicar y centrado en cero; el alfa ya lo esta.
+    let value = |p: &[u8; 4], c: usize| (if c == 3 { usize::from(p[3]) } else { straight(p[c], p[3]) }) as f32 / 255.0 - 0.5;
+    let pixels = map.as_chunks::<4>().0;
+    let from = src.as_chunks::<4>().0;
+    for (i, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = ((i % w.max(1)) as f32 + 0.5, (i / w.max(1)) as f32 + 0.5);
+        let Some(m) = pixels.get(i) else { break };
+        let (a, b) = (value(m, cx), value(m, cy));
+        let (sx, sy) = ((x + by[0] * a + by[2] * b).floor(), (y + by[1] * a + by[3] * b).floor());
+        if sx >= 0.0 && sy >= 0.0 && sx < w as f32 && sy < h as f32 {
+            *px = from.get(sy as usize * w + sx as usize).copied().unwrap_or_default();
+        }
+    }
+    out
+}
+
 /// Pixeles que se comparan de golpe, uno de cada una de otras tantas lineas.
 const BUNDLE: usize = 16;
 type Lanes = [u8; BUNDLE * 4];
@@ -696,7 +782,8 @@ mod tests {
 
     fn graph(primitives: Vec<Primitive>) -> Graph {
         let all = Rect::new(0.0, 0.0, 16.0, 16.0);
-        Graph { region: all, steps: primitives.into_iter().map(|primitive| Step { primitive, area: all, linear: false }).collect() }
+        let steps = primitives.into_iter().map(|primitive| Step { primitive, area: all, linear: false }).collect();
+        Graph { region: all, steps, private_source: false }
     }
 
     fn pixel(v: &[u8], x: usize, y: usize) -> [u8; 4] {
@@ -836,7 +923,7 @@ mod tests {
     fn a_shadow_goes_under_its_source() {
         let shadow = Primitive::Offset { input: Input::SourceAlpha, dx: 3.0, dy: 0.0 };
         let merge = Primitive::Merge(vec![Input::Step(0), Input::Source]);
-        let out = graph(vec![shadow, merge]).run(square(16, 4), IRect::new(0, 0, 16, 16));
+        let out = graph(vec![shadow, merge]).run(square(16, 4), IRect::new(0, 0, 16, 16), false);
         assert_eq!(pixel(&out, 4, 4), [0, 0, 255, 255], "la fuente encima");
         assert_eq!(pixel(&out, 9, 4), [0, 0, 0, 255], "la sombra donde no llega la fuente");
         assert_eq!(pixel(&out, 12, 4), [0; 4]);
@@ -846,7 +933,7 @@ mod tests {
     fn flood_composite_and_region() {
         let mut g = graph(vec![Primitive::Flood(RED), Primitive::Composite { top: Input::Step(0), bottom: Input::Source, operator: Porter::Out }]);
         g.region = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let out = g.run(square(16, 4), IRect::new(0, 0, 16, 16));
+        let out = g.run(square(16, 4), IRect::new(0, 0, 16, 16), false);
         assert_eq!(pixel(&out, 0, 0), [0, 0, 255, 255]);
         assert_eq!(pixel(&out, 5, 5), [0; 4], "lo que cubre la fuente");
         assert_eq!(pixel(&out, 11, 0), [0; 4], "fuera de la region");
@@ -855,12 +942,12 @@ mod tests {
     #[test]
     fn morphology_grows_and_shrinks() {
         let dilate = graph(vec![Primitive::Morphology { input: Input::Source, dilate: true, x: 2.0, y: 1.0 }]);
-        let out = dilate.run(square(16, 4), IRect::new(0, 0, 16, 16));
+        let out = dilate.run(square(16, 4), IRect::new(0, 0, 16, 16), false);
         assert_eq!(pixel(&out, 2, 3), [0, 0, 255, 255]);
         assert_eq!(pixel(&out, 1, 3), [0; 4]);
         assert_eq!(pixel(&out, 2, 2), [0; 4]);
         let erode = graph(vec![Primitive::Morphology { input: Input::Source, dilate: false, x: 1.0, y: 1.0 }]);
-        let out = erode.run(square(16, 4), IRect::new(0, 0, 16, 16));
+        let out = erode.run(square(16, 4), IRect::new(0, 0, 16, 16), false);
         assert_eq!(pixel(&out, 5, 5), [0, 0, 255, 255]);
         assert_eq!(pixel(&out, 4, 4), [0; 4]);
     }
@@ -871,10 +958,25 @@ mod tests {
         let half = Primitive::Arithmetic { top: Input::Step(0), bottom: Input::Step(1), k: [0.0, 0.5, 0.5, 0.0] };
         let mut g = graph(vec![Primitive::Flood(Color::WHITE), Primitive::Flood(Color::BLACK), half]);
         let at = IRect::new(0, 0, 16, 16);
-        assert_eq!(pixel(&g.run(Vec::new(), at), 0, 0), [128, 128, 128, 255]);
+        assert_eq!(pixel(&g.run(Vec::new(), at, false), 0, 0), [128, 128, 128, 255]);
         g.steps.iter_mut().for_each(|s| s.linear = true);
-        let v = pixel(&g.run(Vec::new(), at), 0, 0);
+        let v = pixel(&g.run(Vec::new(), at, false), 0, 0);
         assert!(v[0] >= 186 && v[0] <= 189, "{v:?}");
+    }
+
+    #[test]
+    fn a_private_map_does_not_choose_what_is_read() {
+        // Mueve 6 a la izquierda lo que diga el rojo de la fuente (1 donde hay cuadro).
+        let shift = Primitive::Displace { input: Input::Source, map: Input::Source, by: [12.0, 0.0, 0.0, 0.0], channels: (0, 1) };
+        let mut g = graph(vec![shift]);
+        let at = IRect::new(0, 0, 16, 16);
+        let moved = g.run(square(16, 4), at, false);
+        assert_eq!((pixel(&moved, 0, 4), pixel(&moved, 4, 4)), ([0; 4], [0; 4]));
+        assert!(moved != square(16, 4));
+        // Con imagenes debajo, o si el grafo lo dice, la entrada pasa como esta.
+        assert_eq!(g.run(square(16, 4), at, true), square(16, 4));
+        g.private_source = true;
+        assert_eq!(g.run(square(16, 4), at, false), square(16, 4));
     }
 
     #[test]

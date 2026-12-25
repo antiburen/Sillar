@@ -1005,6 +1005,8 @@ struct Layer {
     blend: BlendMode,
     filters: Vec<Filter>,
     graph: Option<Arc<Graph>>,
+    /// Dentro se han pintado imagenes, que pueden ser de las que la pagina no puede leer.
+    images: bool,
     clip_base: usize,
     /// Dentro lleva lo que salio de un filtro: se compone tambien sin atajos.
     steady: bool,
@@ -1217,6 +1219,12 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                     None => Surf { d: &mut *base, stride, ox: base_x, oy: band_y },
                 }
             };
+        }
+        // Lo que entra en la capa con pixeles de otra parte.
+        if matches!(op, Op::Fill { paint: PPaint::Image(_), .. } | Op::Backdrop { .. })
+            && let Some(l) = layers.last_mut()
+        {
+            l.images = true;
         }
         match op {
             Op::Fill { geo, paint, bbox } => {
@@ -1441,14 +1449,17 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                 }
                 let clip_base = clips.len();
                 clips.push(Clip { scissor: region, mask: None, mregion: region });
-                layers.push(Layer { buf, region, opacity: *opacity, blend: *bm, filters: filters.clone(), graph: graph.cloned(), clip_base, steady: false });
+                let graph = graph.cloned();
+                layers.push(Layer { buf, region, opacity: *opacity, blend: *bm, filters: filters.clone(), graph, images: false, clip_base, steady: false });
             }
             Op::PopLayer => {
                 let Some(mut l) = layers.pop() else { continue };
                 clips.truncate(l.clip_base);
                 let (w, h) = (l.region.w as usize, l.region.h as usize);
                 if let Some(g) = &l.graph {
-                    l.buf = g.run(std::mem::take(&mut l.buf), l.region);
+                    l.buf = g.run(std::mem::take(&mut l.buf), l.region, l.images);
+                    // Lo que un filtro trae de fuera sigue sin poder leerse en las capas que lo contienen.
+                    l.images |= g.private();
                 }
                 for f in &l.filters {
                     match *f {
@@ -1485,6 +1496,7 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                 let steady = l.steady || l.graph.is_some() || !l.filters.is_empty();
                 if let Some(below) = layers.last_mut() {
                     below.steady |= steady;
+                    below.images |= l.images;
                 }
                 let Some(parent) = clips.last() else { break };
                 let area = parent.scissor.intersect(&l.region);

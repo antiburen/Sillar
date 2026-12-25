@@ -366,6 +366,7 @@
 0:Window.SVGAnimateTransformElement w-c function
 0:Window.SVGAnimatedAngle w-c function
 0:Window.SVGAnimatedEnumeration w-c function
+0:Window.SVGAnimatedInteger w-c function
 0:Window.SVGAnimatedLength w-c function
 0:Window.SVGAnimatedLengthList w-c function
 0:Window.SVGAnimatedNumber w-c function
@@ -386,6 +387,7 @@
 0:Window.SVGFEColorMatrixElement w-c function
 0:Window.SVGFEComponentTransferElement w-c function
 0:Window.SVGFECompositeElement w-c function
+0:Window.SVGFEDisplacementMapElement w-c function
 0:Window.SVGFEDropShadowElement w-c function
 0:Window.SVGFEFloodElement w-c function
 0:Window.SVGFEFuncAElement w-c function
@@ -399,6 +401,7 @@
 0:Window.SVGFEMorphologyElement w-c function
 0:Window.SVGFEOffsetElement w-c function
 0:Window.SVGFETileElement w-c function
+0:Window.SVGFETurbulenceElement w-c function
 0:Window.SVGFilterElement w-c function
 0:Window.SVGForeignObjectElement w-c function
 0:Window.SVGGElement w-c function

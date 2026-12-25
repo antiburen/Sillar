@@ -501,11 +501,12 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `baseVal` (no hay animaciones de SVG). Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
   Chrome: `transform.baseVal[0].matrix` es siempre el mismo objeto (como pide la norma). De los filtros tienen interfaz
   las primitivas que se pintan (`feBlend`, `feColorMatrix`, `feComponentTransfer` y sus `feFunc*`, `feComposite`,
-  `feDropShadow`, `feFlood`, `feGaussianBlur`, `feImage`, `feMerge`, `feMorphology`, `feOffset` y `feTile`), con sus
+  `feDisplacementMap`, `feDropShadow`, `feFlood`, `feGaussianBlur`, `feImage`, `feMerge`, `feMorphology`, `feOffset`,
+  `feTile` y `feTurbulence`), con sus
   atributos reflejados (como Chrome, `feImage` no tiene `crossOrigin`);
   `setStdDeviation` escribe el atributo (Chrome no). `marker.orient` se ve como `orientType`, `orientAngle` (`SVGAngle`)
-  y `setOrientTo*`. No se pintan `textPath`, `feConvolveMatrix`, `feDiffuseLighting`, `feDisplacementMap`,
-  `feSpecularLighting`, `feTurbulence` ni las luces, y sus interfaces no estan (`SVGTextPathElement` si, sin miembros
+  y `setOrientTo*`. No se pintan `textPath`, `feConvolveMatrix`, `feDiffuseLighting`,
+  `feSpecularLighting` ni las luces, y sus interfaces no estan (`SVGTextPathElement` si, sin miembros
   propios salvo `href`). Falta tambien `selectSubString`. `requiredExtensions` y
   `systemLanguage` (`SVGStringList`) deciden lo que se dibuja, tambien en `<switch>`; no en los patrones ni las mascaras.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay

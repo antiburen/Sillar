@@ -68,7 +68,7 @@
   // estan en el global desde ahora, en este orden.
   const NAMES = ['SVGLength', 'SVGNumber', 'SVGAnimatedLength', 'SVGAnimatedNumber', 'SVGAnimatedEnumeration', 'SVGPreserveAspectRatio',
     'SVGAnimatedPreserveAspectRatio', 'SVGLengthList', 'SVGNumberList', 'SVGTransform', 'SVGTransformList', 'SVGAnimatedLengthList',
-    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle', 'SVGStringList'];
+    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGAnimatedInteger', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle', 'SVGStringList'];
   let built;
   const loaded = () => built || (built = build());
   each(NAMES, name => later(g, name, () => loaded()[name]));
@@ -185,6 +185,30 @@
       apply(setAttr, s.el, [s.name, text]);
     });
     getter(AnimatedNumber.prototype, 'animVal', function () { return apply(animatedNumber, this, []); });
+    // Enteros de un atributo de filtro: uno (`part` -1) o el primero o el segundo de `x [y]`.
+    const AnimatedInteger = iface('SVGAnimatedInteger');
+    const DECIMAL = /[.e]/i;
+    const integersOf = s => {
+      const raw = attr(s.el, s.name), all = raw === null || exec(DECIMAL, raw) ? null : numbers(raw);
+      if (!all || !all.length || all.length > (s.part < 0 ? 1 : 2)) return [s.def, s.def];
+      return [all[0] | 0, (all.length > 1 ? all[1] : all[0]) | 0];
+    };
+    const animatedInteger = function () {
+      const s = of(this, AnimatedInteger);
+      return integersOf(s)[s.part > 0 ? 1 : 0];
+    };
+    getter(AnimatedInteger.prototype, 'baseVal', animatedInteger, function (v) {
+      const s = of(this, AnimatedInteger);
+      v = Num(v) | 0;
+      let text = Str(v);
+      if (s.part >= 0) {
+        const both = integersOf(s);
+        both[s.part] = v;
+        text = both[0] + ' ' + both[1];
+      }
+      apply(setAttr, s.el, [s.name, text]);
+    });
+    getter(AnimatedInteger.prototype, 'animVal', function () { return apply(animatedInteger, this, []); });
     const AnimatedEnum = iface('SVGAnimatedEnumeration');
     const animatedEnum = function () {
       const s = of(this, AnimatedEnum);
@@ -831,6 +855,7 @@
   const region = n => { lengths(n, box('100%', '100%', '0%', '0%')); animated(n, 'result', 'result'); };
   const value = (n, prop, source, def, part) => on(n, prop, el => make(loaded().SVGAnimatedNumber, { __proto__: null, el, name: source, def, part }));
   const both = (n, source, def) => { value(n, source + 'X', source, def, 0); value(n, source + 'Y', source, def, 1); };
+  const integer = (n, prop, def, source = prop, part = -1) => on(n, prop, el => make(loaded().SVGAnimatedInteger, { __proto__: null, el, name: source, def, part }));
   // Las constantes de una enumeracion: `prefijo` y el nombre de cada valor, tras `UNKNOWN`.
   const numbered = (n, prefix, names) => {
     const out = { __proto__: null };
@@ -875,6 +900,20 @@
   region('SVGFEFloodElement');
   region('SVGFEImageElement'); on('SVGFEImageElement', 'href', el => animString(el, 'href'));
   animated('SVGFETileElement', 'in1', 'in'); region('SVGFETileElement');
+  n = 'SVGFETurbulenceElement';
+  value(n, 'baseFrequencyX', 'baseFrequency', 0, 0); value(n, 'baseFrequencyY', 'baseFrequency', 0, 1);
+  integer(n, 'numOctaves', 1); value(n, 'seed', 'seed', 0, -1);
+  enumeration(n, 'stitchTiles', ['', 'stitch', 'noStitch'], 2);
+  enumeration(n, 'type', ['', 'fractalNoise', 'turbulence'], 2);
+  region(n);
+  constantsOf(n, { SVG_TURBULENCE_TYPE_UNKNOWN: 0, SVG_TURBULENCE_TYPE_FRACTALNOISE: 1, SVG_TURBULENCE_TYPE_TURBULENCE: 2,
+    SVG_STITCHTYPE_UNKNOWN: 0, SVG_STITCHTYPE_STITCH: 1, SVG_STITCHTYPE_NOSTITCH: 2 });
+  n = 'SVGFEDisplacementMapElement';
+  animated(n, 'in1', 'in'); animated(n, 'in2', 'in2'); value(n, 'scale', 'scale', 0, -1);
+  enumeration(n, 'xChannelSelector', ['', 'R', 'G', 'B', 'A'], 4);
+  enumeration(n, 'yChannelSelector', ['', 'R', 'G', 'B', 'A'], 4);
+  region(n);
+  numbered(n, 'SVG_CHANNEL_', ['R', 'G', 'B', 'A']);
   n = 'SVGFEGaussianBlurElement';
   animated(n, 'in1', 'in'); both(n, 'stdDeviation', 0); region(n); deviation(n);
   region('SVGFEMergeElement');

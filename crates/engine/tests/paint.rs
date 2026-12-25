@@ -149,6 +149,30 @@ fn a_visited_link_under_a_filter_is_painted_as_unvisited() {
     }
 }
 
+/// Dentro de un `<svg>` un enlace visitado no se pinta distinto, tampoco por `currentColor` en un
+/// filtro ni repetido con `<use>`: nada que un desplazamiento use de mapa delata el historial.
+/// (`<foreignObject>` no se pinta.)
+#[test]
+fn svg_never_paints_visited_colors() {
+    let mut t = Test::sized(300, 200, 1.0);
+    t.load(
+        "<!DOCTYPE html><style>#a{display:block;height:50px;font:40px Arial} a:link,a:link *{color:blue;fill:blue}
+         a:visited,a:visited *{color:red;fill:red;flood-color:red}</style><body style='margin:0'><a id=a href='#x'>MMMM</a>
+         <svg width=300 height=150 style='display:block;font:40px Arial'><a href='#x'><text id=t y=40>MMMM</text>
+         <filter id=f x=0 y=0 width=1 height=1><feFlood flood-color=currentColor /></filter></a>
+         <rect y=50 width=40 height=40 filter='url(#f)' /><g filter='url(#f)' transform='translate(100,50)'><rect width=40 height=40 /></g>
+         <use href='#t' y=100 /></svg>",
+    );
+    t.click_on("a");
+    let p = raster(&t.paint(), 300, 200);
+    let count = |rows: std::ops::Range<u32>, color| (rows.start * 300..rows.end * 300).filter(|i| near(pixel(&p, 300, i % 300, i / 300), color)).count();
+    assert!(count(0..50, RED) > 500, "el enlace de HTML si se ve visitado");
+    assert_eq!(count(50..200, RED), 0);
+    assert!(count(50..100, BLUE) > 500, "{}", count(50..100, BLUE));
+    px!(p, 20, 120, BLUE);
+    px!(p, 120, 120, BLUE);
+}
+
 #[test]
 fn inline_svg_and_svg_images() {
     let mut t = Test::sized(300, 200, 1.0);

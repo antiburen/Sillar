@@ -1,7 +1,6 @@
 //! `filter`: las funciones de CSS y los `<filter>` que cita, que pasan a ser grafos de rsm-gfx en
-//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (`feTurbulence`,
-//! `feDisplacementMap`, `feConvolveMatrix` y las de luz) el `<filter>` no se aplica: el elemento
-//! se pinta sin el.
+//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (`feConvolveMatrix` y las
+//! de luz) el `<filter>` no se aplica: el elemento se pinta sin el.
 
 use crate::props::{length, parse_color_in, reference_id};
 use crate::{Hidden, Renderer, Resources, State, fit, util};
@@ -9,7 +8,8 @@ use rsm_css::values::FilterOp;
 use rsm_css::{ComputedStyle, DeclarationBlock, ParseOptions, PropertyValue, StyleEngine, Value};
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
-use rsm_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Point, Rect, Transform};
+use rsm_gfx::noise::{MAX_OCTAVES, Turbulence};
+use rsm_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Item, Point, Rect, Transform};
 use rsm_text::TextShaper;
 use std::sync::Arc;
 
@@ -52,7 +52,11 @@ pub fn html_filter(
     r.shared = resources;
     let Some(node) = r.ids.get(id).filter(|n| r.is_filter(*n)) else { return Reference::Ignored };
     let state = r.inherited_state(node);
-    r.graph(node, Some(Rect::new(0.0, 0.0, w, h)), &state, 0)
+    match r.graph(node, Some(Rect::new(0.0, 0.0, w, h)), &state, 0) {
+        // De un elemento HTML no se sabe que lleva dentro (enlaces visitados, marcos, ...).
+        Reference::Graph(g) => Reference::Graph(Graph { private_source: true, ..g }),
+        other => other,
+    }
 }
 
 /// Reune en capas una lista de `filter`: `function` traduce las funciones de CSS y `reference`
@@ -270,6 +274,11 @@ impl Renderer<'_> {
                     let area = place(region);
                     (self.drawing(c, area, depth), area)
                 }
+                // El ruido que se repite sin costuras lo hace en su subregion.
+                Some("feTurbulence") => {
+                    let area = place(region);
+                    (self.turbulence(c, area), area)
+                }
                 // Repite la subregion de su entrada por la suya, que de partida es toda la region.
                 Some("feTile") => {
                     let from = input(c, "in");
@@ -287,7 +296,7 @@ impl Renderer<'_> {
             }
             steps.push(Step { primitive, area, linear: self.linear(c) });
         }
-        Reference::Graph(Graph { region, steps })
+        Reference::Graph(Graph { region, steps, private_source: false })
     }
 
     /// Lo que pinta un `feImage` en su subregion `area`: un elemento del documento, colocado
@@ -314,7 +323,38 @@ impl Renderer<'_> {
             None => self.drawn_image(n, area),
         }
         let list = std::mem::replace(&mut self.out, out).finish();
-        Primitive::Drawing(Drawing { list: Arc::new(list), transform: Transform::IDENTITY })
+        // Sus imagenes, salvo la de un `feImage` que se sepa legible, pueden ser de otro origen; y
+        // lo que traigan los filtros de lo citado.
+        let cites = self.href_text(n).is_some_and(|h| h.starts_with('#'));
+        let brought = list.items.iter().any(|i| matches!(i, Item::PushFilter(g) if g.private()));
+        let private = brought || !list.images.is_empty() && (cites || !self.readable(n));
+        Primitive::Drawing(Drawing { list: Arc::new(list), transform: Transform::IDENTITY, private })
+    }
+
+    /// Si la pagina puede leer los pixeles de la imagen de un `feImage`.
+    fn readable(&self, n: NodeId) -> bool {
+        match self.shared {
+            Some(shared) => shared.node_image(n).is_some_and(|i| shared.readable(&i.0)),
+            // En un archivo solo entran las que lleva dentro o las que la pagina pidio con el.
+            None => self.href_text(n).is_some_and(|h| h.starts_with("data:")),
+        }
+    }
+
+    /// Un `feTurbulence` con la subregion `area`.
+    fn turbulence(&self, n: NodeId, area: Rect) -> Primitive {
+        let text = |name: &str| self.doc.attr(n, name).map(str::trim);
+        let frequency = text("baseFrequency").map(numbers).unwrap_or_default();
+        let x = frequency.first().copied().unwrap_or(0.0);
+        let octaves = text("numOctaves").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1).clamp(0, i64::from(MAX_OCTAVES)) as u32;
+        let seed = text("seed").and_then(|v| v.parse::<f32>().ok()).map(bounded).unwrap_or(0.0) as i32;
+        Primitive::Turbulence(Turbulence {
+            frequency: (x, frequency.get(1).copied().unwrap_or(x)),
+            octaves,
+            seed,
+            fractal: text("type") == Some("fractalNoise"),
+            stitch: (text("stitchTiles") == Some("stitch")).then_some(area),
+            to_user: Transform::IDENTITY,
+        })
     }
 
     /// La imagen de un `feImage`.
@@ -398,6 +438,18 @@ impl Renderer<'_> {
             "feMorphology" => {
                 let (x, y) = pair("radius", 0.0);
                 Primitive::Morphology { input: first(), dilate: text("operator") == Some("dilate"), x: x * unit.0, y: y * unit.1 }
+            }
+            "feDisplacementMap" => {
+                let (input, map) = both();
+                let scale = number("scale", 0.0);
+                let channel = |name: &str| match text(name) {
+                    Some("R") => 0,
+                    Some("G") => 1,
+                    Some("B") => 2,
+                    _ => 3,
+                };
+                let channels = (channel("xChannelSelector"), channel("yChannelSelector"));
+                Primitive::Displace { input, map, by: [scale * unit.0, 0.0, 0.0, scale * unit.1], channels }
             }
             "feMerge" => Primitive::Merge(children("feMergeNode").take(MAX_STEPS).map(|c| input(c, "in")).collect()),
             "feBlend" => {

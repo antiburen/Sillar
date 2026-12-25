@@ -60,6 +60,10 @@ impl rsm_svg::Resources for Shared {
         self.images.borrow().info(url).map(|(status, natural)| (status == crate::images::Status::Ready, natural))
     }
 
+    fn readable(&self, url: &str) -> bool {
+        self.images.borrow().origin_clean(url)
+    }
+
     fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<rsm_gfx::Image>> {
         self.images.borrow_mut().bitmap(url, w, h)
     }

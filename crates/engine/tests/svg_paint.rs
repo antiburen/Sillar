@@ -379,7 +379,8 @@ fn filters_that_cannot_be_applied_leave_the_element_alone_and_empty_ones_hide_it
     // Lo que no tiene geometria no se pinta, tampoco el relleno de su filtro.
     assert_eq!(p.at(10, 30), WHITE);
     assert_eq!(p.at(10, 10), RED);
-    assert_eq!(p.at(30, 10), RED);
+    // El ruido sin frecuencia es transparente, como en Chrome.
+    assert_eq!(p.at(30, 10), WHITE);
     assert_eq!(p.at(50, 10), WHITE);
 }
 

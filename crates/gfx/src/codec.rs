@@ -5,6 +5,7 @@
 use crate::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
 use crate::geom::{Color, Point, Rect, Transform};
 use crate::list::*;
+use crate::noise::{MAX_OCTAVES, Turbulence};
 use crate::path::{LineCap, LineJoin, MAX_DASHES, Path, Radii, Stroke, Verb};
 use rsm_text::Font;
 use rsm_text::raster::FillRule;
@@ -326,6 +327,7 @@ impl W {
 
     fn graph(&mut self, g: &Graph) {
         self.rect(&g.region);
+        self.u8(u8::from(g.private_source));
         self.u8(g.steps.len().min(MAX_STEPS) as u8);
         for step in g.steps.iter().take(MAX_STEPS) {
             self.u8(u8::from(step.linear));
@@ -411,10 +413,32 @@ impl W {
                 Primitive::Drawing(drawing) => {
                     self.u8(12);
                     self.t(&drawing.transform);
+                    self.u8(u8::from(drawing.private));
                     let mut inner = W(Vec::new(), self.1);
                     inner.list(&drawing.list);
                     self.u32(inner.0.len() as u32);
                     self.0.extend_from_slice(&inner.0);
+                }
+                Primitive::Turbulence(n) => {
+                    self.u8(13);
+                    self.f(n.frequency.0);
+                    self.f(n.frequency.1);
+                    self.u8(n.octaves.min(MAX_OCTAVES) as u8);
+                    self.u32(n.seed as u32);
+                    self.u8(u8::from(n.fractal));
+                    self.u8(u8::from(n.stitch.is_some()));
+                    self.rect(&n.stitch.unwrap_or_default());
+                    self.t(&n.to_user);
+                }
+                Primitive::Displace { input, map, by, channels } => {
+                    self.u8(14);
+                    self.input(*input);
+                    self.input(*map);
+                    for v in by {
+                        self.f(*v);
+                    }
+                    self.u8(channels.0);
+                    self.u8(channels.1);
                 }
             }
         }
@@ -433,8 +457,8 @@ struct R<'a> {
     d: &'a [u8],
     p: usize,
     fonts: &'a dyn Fn(u64) -> Option<Font>,
-    /// Es la lista de un dibujo de un filtro, que no puede llevar otro dentro.
-    nested: bool,
+    /// Cuantos dibujos de filtro rodean a la lista.
+    depth: u8,
 }
 
 type Res<T> = Result<T, DecodeError>;
@@ -591,6 +615,7 @@ impl R<'_> {
 
     fn graph(&mut self) -> Res<Graph> {
         let region = self.rect()?;
+        let private_source = self.flag()?;
         let n = usize::from(self.u8()?);
         if n > MAX_STEPS {
             return Err(DecodeError::TooLarge);
@@ -646,27 +671,46 @@ impl R<'_> {
                     Primitive::Merge((0..count).map(|_| self.input(i)).collect::<Res<_>>()?)
                 }
                 11 => Primitive::Tile { input: self.input(i)?, from: self.rect()? },
-                12 if !self.nested => {
+                12 if self.depth < MAX_DRAWINGS => {
                     let transform = self.t()?;
+                    let private = self.flag()?;
                     let n = self.u32()? as usize;
-                    let list = decode_at(self.take(n)?, self.fonts, true)?;
-                    Primitive::Drawing(Drawing { list: Arc::new(list), transform })
+                    let list = decode_at(self.take(n)?, self.fonts, self.depth + 1)?;
+                    Primitive::Drawing(Drawing { list: Arc::new(list), transform, private })
+                }
+                13 => {
+                    let frequency = (self.f()?, self.f()?);
+                    let octaves = u32::from(self.u8()?);
+                    if octaves > MAX_OCTAVES {
+                        return Err(DecodeError::TooLarge);
+                    }
+                    let (seed, fractal, stitched, tile) = (self.u32()? as i32, self.flag()?, self.flag()?, self.rect()?);
+                    let stitch = stitched.then_some(tile);
+                    Primitive::Turbulence(Turbulence { frequency, octaves, seed, fractal, stitch, to_user: self.t()? })
+                }
+                14 => {
+                    let (input, map) = (self.input(i)?, self.input(i)?);
+                    let by = [self.f()?, self.f()?, self.f()?, self.f()?];
+                    Primitive::Displace { input, map, by, channels: (self.u8()?.min(3), self.u8()?.min(3)) }
                 }
                 _ => return Err(DecodeError::BadValue),
             };
             steps.push(Step { primitive, area, linear });
         }
-        Ok(Graph { region, steps })
+        Ok(Graph { region, steps, private_source })
     }
 }
 
 /// Decodifica validando todo. `fonts` resuelve claves de fuente a fuentes abiertas.
 pub fn decode(data: &[u8], fonts: &dyn Fn(u64) -> Option<Font>) -> Result<DisplayList, DecodeError> {
-    decode_at(data, fonts, false)
+    decode_at(data, fonts, 0)
 }
 
-fn decode_at(data: &[u8], fonts: &dyn Fn(u64) -> Option<Font>, nested: bool) -> Result<DisplayList, DecodeError> {
-    let mut r = R { d: data, p: 0, fonts, nested };
+/// Dibujos de filtro uno dentro de otro: el de un elemento cuyo filtro trae una imagen.
+const MAX_DRAWINGS: u8 = 2;
+
+fn decode_at(data: &[u8], fonts: &dyn Fn(u64) -> Option<Font>, depth: u8) -> Result<DisplayList, DecodeError> {
+    let mut r = R { d: data, p: 0, fonts, depth };
     if r.take(4)? != MAGIC {
         return Err(DecodeError::BadMagic);
     }

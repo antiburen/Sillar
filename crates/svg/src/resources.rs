@@ -24,6 +24,9 @@ pub trait Resources {
     /// Pixeles para dibujar la imagen `url` con `w` x `h` pixeles fisicos.
     fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<rsm_gfx::Image>>;
 
+    /// Si la pagina puede leer los pixeles de la imagen `url` (es suya o la dio con CORS).
+    fn readable(&self, url: &str) -> bool;
+
     /// Si la pagina puede pedir la imagen `url` que cita un archivo SVG.
     fn allowed(&self, url: &Url) -> bool;
 

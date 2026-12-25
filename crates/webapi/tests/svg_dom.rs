@@ -141,8 +141,20 @@ fn las_primitivas_que_se_pintan_reflejan_sus_atributos() {
             .map(t => tag(add(t)));
         eq(made.join(), 'SVGFEBlendElement,SVGFEColorMatrixElement,SVGFEComponentTransferElement,SVGFECompositeElement,SVGFEDropShadowElement,SVGFEFloodElement,SVGFEGaussianBlurElement,SVGFEMergeElement,SVGFEMergeNodeElement,SVGFEMorphologyElement,SVGFEOffsetElement,SVGFEFuncRElement,SVGFEFuncAElement');
         assert(mk('feFuncG') instanceof SVGComponentTransferFunctionElement);
-        eq(['SVGFETurbulenceElement', 'SVGFEDisplacementMapElement', 'SVGFEConvolveMatrixElement', 'SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
-        eq(tag(mk('feTurbulence')), 'SVGElement');
+        eq(['SVGFEConvolveMatrixElement', 'SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
+        eq(tag(mk('feConvolveMatrix')), 'SVGElement');
+        const noise = add('feTurbulence', { baseFrequency: '1 2', numOctaves: '3.5', seed: '2.5' });
+        eq([tag(noise), noise.baseFrequencyX.baseVal, noise.baseFrequencyY.animVal, noise.numOctaves.baseVal, noise.seed.baseVal, noise.type.baseVal, noise.stitchTiles.baseVal].join(),
+            'SVGFETurbulenceElement,1,2,1,2.5,2,2');
+        noise.baseFrequencyY.baseVal = 5; noise.numOctaves.baseVal = 4.7; noise.type.baseVal = SVGFETurbulenceElement.SVG_TURBULENCE_TYPE_FRACTALNOISE;
+        noise.stitchTiles.baseVal = noise.SVG_STITCHTYPE_STITCH;
+        eq(['baseFrequency', 'numOctaves', 'type', 'stitchTiles'].map(a => noise.getAttribute(a)).join(), '1 5,4,fractalNoise,stitch');
+        assert(noise.numOctaves instanceof SVGAnimatedInteger && noise.numOctaves === noise.numOctaves);
+        const move = add('feDisplacementMap', { in2: 'n', xChannelSelector: 'r' });
+        eq([tag(move), move.in2.baseVal, move.scale.baseVal, move.xChannelSelector.baseVal, move.yChannelSelector.baseVal, SVGFEDisplacementMapElement.SVG_CHANNEL_B].join(),
+            'SVGFEDisplacementMapElement,n,0,4,4,3');
+        move.xChannelSelector.baseVal = 1; eq(move.getAttribute('xChannelSelector'), 'R');
+        noise.remove(); move.remove();
         const tile = add('feTile', { in: 'b' }), image = add('feImage', { preserveAspectRatio: 'none', width: '30' });
         eq([tag(tile), tag(image), tile.in1.baseVal, image.width.baseVal.value, image.preserveAspectRatio.baseVal.align].join(), 'SVGFETileElement,SVGFEImageElement,b,30,1');
         assert(!('crossOrigin' in image), 'como en Chrome, feImage no tiene crossOrigin');

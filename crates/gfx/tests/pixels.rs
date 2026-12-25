@@ -2,8 +2,9 @@
 //! codec y mutaciones aleatorias de display lists.
 #![forbid(unsafe_code)]
 
-use rsm_gfx::filter::{Graph, Input, Porter, Primitive, Step};
+use rsm_gfx::filter::{Drawing, Graph, Input, Porter, Primitive, Step};
 use rsm_gfx::list::{Gradient, ImageId};
+use rsm_gfx::noise::Turbulence;
 use rsm_gfx::*;
 use std::sync::Arc;
 
@@ -248,6 +249,103 @@ fn border_arrow_with_transparent_sides_stays_a_triangle() {
     assert_eq!(at(&px, 47, 27), [255, 255, 255, 255], "fuera del triangulo, abajo a la derecha");
 }
 
+fn small_drawing() -> DisplayList {
+    let mut b = Builder::new();
+    b.rect(Rect::new(4.0, 4.0, 8.0, 8.0), Color::rgb(0, 90, 200));
+    b.finish()
+}
+
+/// Una lista con un filtro que es un solo paso sobre toda la superficie, con `inside` debajo.
+fn filtered(primitive: Primitive, inside: impl FnOnce(&mut Builder)) -> DisplayList {
+    let region = Rect::new(0.0, 0.0, W as f32, H as f32);
+    let mut b = white();
+    b.push_filter(Arc::new(Graph { region, steps: vec![Step { primitive, area: region, linear: false }], private_source: false }));
+    inside(&mut b);
+    b.pop_layer();
+    b.finish()
+}
+
+fn drawing(list: DisplayList, private: bool) -> Primitive {
+    Primitive::Drawing(Drawing { list: Arc::new(list), transform: Transform::IDENTITY, private })
+}
+
+#[test]
+fn what_a_filter_brings_stays_private_in_the_layers_around_it() {
+    // El mapa del de fuera es lo pintado, que mueve 8 a la izquierda lo que tenga rojo.
+    let shift = || Primitive::Displace { input: Input::Source, map: Input::Source, by: [16.0, 0.0, 0.0, 0.0], channels: (0, 1) };
+    let mut red = Builder::new();
+    red.rect(Rect::new(20.0, 20.0, 10.0, 10.0), Color::rgb(255, 0, 0));
+    let red = red.finish();
+    let outer = |private: bool| {
+        draw(&filtered(shift(), |b| {
+            let region = Rect::new(0.0, 0.0, W as f32, H as f32);
+            let step = Step { primitive: drawing(red.clone(), private), area: region, linear: false };
+            b.push_filter(Arc::new(Graph { region, steps: vec![step], private_source: false }));
+            b.pop_layer();
+        }))
+    };
+    let (red_here, white) = ([0, 0, 255, 255], [255, 255, 255, 255]);
+    let (moved, still) = (outer(false), outer(true));
+    assert_eq!((at(&moved, 34, 25), at(&moved, 25, 25)), (red_here, white), "se mueve");
+    assert_eq!((at(&still, 34, 25), at(&still, 25, 25)), (white, red_here), "no se mueve");
+}
+
+#[test]
+fn hostile_filter_drawings_and_tiles() {
+    let read = |list: &DisplayList| codec::decode(&codec::encode(list), &|_| None);
+    // Un dibujo dentro de otro es el maximo.
+    let nested = |levels: u32| {
+        let mut list = small_drawing();
+        for _ in 0..levels {
+            list = filtered(drawing(list, false), |_| ());
+        }
+        list
+    };
+    assert!(read(&nested(1)).is_ok() && read(&nested(2)).is_ok());
+    assert!(read(&nested(3)).is_err() && read(&nested(40)).is_err());
+    // Una longitud que dice mas de lo que hay, en cualquier sitio: error, sin reservar ni fallar.
+    let enc = codec::encode(&nested(2));
+    for i in 0..enc.len() - 3 {
+        for lie in [u32::MAX, 1 << 30, enc.len() as u32] {
+            let mut bad = enc.clone();
+            bad[i..i + 4].copy_from_slice(&lie.to_le_bytes());
+            let _ = codec::decode(&bad, &|_| None);
+        }
+    }
+    let tile = |from: Rect| {
+        filtered(Primitive::Tile { input: Input::Source, from }, |b| {
+            b.rect(Rect::new(0.0, 0.0, 8.0, 8.0), Color::BLACK);
+        })
+    };
+    for bad in [f32::NAN, f32::INFINITY, 3.0e38] {
+        for from in [Rect::new(bad, 0.0, 8.0, 8.0), Rect::new(0.0, 0.0, bad, 8.0), Rect::new(0.0, -bad, 8.0, bad)] {
+            assert!(read(&tile(from)).is_err(), "{from:?}");
+            // Sin pasar por el codigo, tampoco falla.
+            draw(&tile(from));
+        }
+    }
+    // Ruido que se repite con mosaicos y frecuencias disparatados.
+    let noise = |frequency: f32, t: Rect| {
+        let noise =
+            Turbulence { frequency: (frequency, frequency), octaves: u32::MAX, seed: i32::MIN, fractal: false, stitch: Some(t), to_user: Transform::IDENTITY };
+        filtered(Primitive::Turbulence(noise), |_| ())
+    };
+    for value in [f32::NAN, f32::INFINITY, f32::MAX, -f32::MAX, 1.0e30, -1.0e30, -1.0, 0.0, 1.0e-30] {
+        for t in [Rect::new(value, value, 8.0, 8.0), Rect::new(0.0, 0.0, value, value), Rect::new(value, -value, value, 8.0)] {
+            for frequency in [value, 0.3, 1.0e30] {
+                draw(&noise(frequency, t));
+            }
+        }
+    }
+    for far in [-1.0e7, -3.0, 0.0, 1.0e-9, 1.0e7] {
+        for from in [Rect::new(far, far, 8.0, 8.0), Rect::new(0.0, 0.0, far, far), Rect::new(far, 0.0, far, 8.0)] {
+            if let Ok(list) = read(&tile(from)) {
+                draw(&list);
+            }
+        }
+    }
+}
+
 /// Un grafo de filtro con todas las primitivas.
 fn every_primitive() -> Arc<Graph> {
     use Input::{Source, SourceAlpha, Step as R};
@@ -262,11 +360,15 @@ fn every_primitive() -> Arc<Graph> {
         Primitive::Blend { top: R(6), bottom: Source, mode: BlendMode::Multiply },
         Primitive::Arithmetic { top: R(7), bottom: R(3), k: [0.1, 0.8, 0.6, 0.0] },
         Primitive::DropShadow { input: R(8), offset: Point::new(-2.0, 1.0), x: 1.0, y: 0.5, color: Color::BLACK },
-        Primitive::Merge(vec![R(3), R(9), Source]),
+        Primitive::Tile { input: R(9), from: Rect::new(2.0, 2.0, 16.0, 16.0) },
+        Primitive::Drawing(Drawing { list: Arc::new(small_drawing()), transform: Transform::IDENTITY, private: false }),
+        Primitive::Turbulence(Turbulence { frequency: (0.1, 0.1), octaves: 2, seed: 3, fractal: true, stitch: None, to_user: Transform::IDENTITY }),
+        Primitive::Displace { input: R(10), map: R(12), by: [6.0, 0.0, 0.0, 6.0], channels: (0, 1) },
+        Primitive::Merge(vec![R(3), R(9), R(11), R(13), Source]),
     ];
     let region = Rect::new(2.0, 2.0, 58.0, 56.0);
     let steps = primitives.into_iter().enumerate().map(|(i, primitive)| Step { primitive, area: region, linear: i % 2 == 0 }).collect();
-    Arc::new(Graph { region, steps })
+    Arc::new(Graph { region, steps, private_source: false })
 }
 
 fn rich_list() -> DisplayList {
