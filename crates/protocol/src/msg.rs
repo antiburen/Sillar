@@ -497,6 +497,8 @@ wire_enum! {
         PictureInPicture = 70 { page: PageId, doc: DocumentId, player: PlayerId, ask: PipAsk, width: u32, height: u32 },
         /// Cambio lo que suena en el documento; `None`, ya nada.
         MediaPanel = 72 { page: PageId, doc: DocumentId, panel: Option<MediaPanelInfo> },
+        /// Lo que paso con la tecla preguntada `ask`: si la pagina anulo su `keydown`.
+        KeyAnswer = 41 { page: PageId, ask: u32, prevented: bool },
         /// Adonde lleva el Tab que se le entrego a `doc`, o lo que hay al entrar en el. Solo vale
         /// si el navegador lo esta esperando.
         TabDone = 84 { page: PageId, doc: DocumentId, step: TabStep },

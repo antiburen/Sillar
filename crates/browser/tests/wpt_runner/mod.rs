@@ -212,7 +212,7 @@ fn key_input(code: u32, pressed: bool, mods: &mut Modifiers) -> Vec<InputEvent> 
         0xE00A => mods.alt = pressed,
         _ => {}
     }
-    let mut out = vec![InputEvent::Key { key, scancode: 0, pressed, repeat: false, mods: *mods }];
+    let mut out = vec![InputEvent::Key { key, scancode: 0, pressed, repeat: false, mods: *mods, ask: 0 }];
     out.extend(c.filter(|_| pressed && !mods.ctrl && !mods.alt).map(|c| InputEvent::Text { text: c.to_string() }));
     out
 }

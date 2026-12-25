@@ -234,6 +234,8 @@ pub struct Tab {
     pub hover_url: Option<Url>,
     pub cursor: Cursor,
     pub hung: bool,
+    /// Su proceso no contesto a tiempo una tecla: hasta que conteste algo no se le espera.
+    pub slow_keys: bool,
     pub last_active: Instant,
     pub dialog: Option<PageDialog>,
     pub(crate) dialog_log: crate::dialogs::DialogLog,
@@ -312,6 +314,7 @@ impl Tab {
             hover_url: None,
             cursor: Cursor::Arrow,
             hung: false,
+            slow_keys: false,
             last_active: now,
             dialog: None,
             dialog_log: Default::default(),

@@ -7,6 +7,10 @@ use rsm_protocol::{DocumentId, InputEvent, TabEntry, ToBrowser};
 /// Entrega `event` al documento y, si era un Tab del usuario, da lo que hay que contestar.
 pub(crate) fn input(e: &mut dyn PageEngine, host: &mut dyn EngineHost, doc: DocumentId, event: &InputEvent) -> Option<ToBrowser> {
     e.input(host, event);
+    // La tecla que el navegador tambien usa: se le dice si la pagina la anulo.
+    if let InputEvent::Key { ask: ask @ 1.., .. } = *event {
+        return Some(ToBrowser::KeyAnswer { page: host.page(), ask, prevented: e.keydown_cancelled() });
+    }
     event.walks_focus()?;
     let step = e.tab_walk(host, None);
     Some(ToBrowser::TabDone { page: host.page(), doc, step })

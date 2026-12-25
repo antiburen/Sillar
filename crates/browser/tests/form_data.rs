@@ -194,7 +194,7 @@ fn form_data_and_multipart_forms_send_every_byte() {
                 PageEvent::Title { title, .. } if title == "listo" && !enter => {
                     enter = true;
                     for pressed in [true, false] {
-                        p.input(page, InputEvent::Key { key: 13, scancode: 28, pressed, repeat: false, mods: Modifiers::default() });
+                        p.input(page, InputEvent::Key { key: 13, scancode: 28, pressed, repeat: false, mods: Modifiers::default(), ask: 0 });
                     }
                 }
                 _ => {}

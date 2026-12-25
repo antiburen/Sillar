@@ -485,6 +485,8 @@ pub(crate) struct PageState {
     pub(crate) last_input: Option<Instant>,
     /// Ctrl+ruedas mandadas sin contestar: tope de los pasos de zoom que puede pedir.
     zoom_wheels: u8,
+    /// El numero de la ultima tecla preguntada a este proceso y sin contestar (0: ninguna).
+    asked: u32,
     /// Pulsacion (su `last_input`) que ya abrio una ventana emergente: cada una abre como mucho
     /// una, como el bloqueador de Chrome.
     pub(crate) popup_input: Option<Instant>,
@@ -930,6 +932,7 @@ impl Processes {
                 fetch_threads: Default::default(),
                 last_input: None,
                 zoom_wheels: 0,
+                asked: 0,
                 popup_input: None,
                 chooser_input: None,
                 passkey_input: None,
@@ -1516,6 +1519,9 @@ impl Processes {
         let Some(p) = self.pages.get_mut(&page) else { return };
         if matches!(event, InputEvent::Wheel { precise: false, mods, .. } if mods.ctrl) {
             p.zoom_wheels = p.zoom_wheels.saturating_add(1).min(32);
+        }
+        if let InputEvent::Key { ask: ask @ 1.., .. } = event {
+            p.asked = ask;
         }
         // El que ve mientras el actual no pinta; despues, el actual.
         let doc = if p.holding.is_some() { p.shown } else { p.doc };
@@ -2553,7 +2559,7 @@ impl Processes {
             | B::FileRead { page, doc, .. }
             | B::TabDone { page, doc, .. }
             | B::FsCall { page, doc, .. } => (*page, Some(*doc)),
-            B::FramePlacements { page, .. } => (*page, None),
+            B::FramePlacements { page, .. } | B::KeyAnswer { page, .. } => (*page, None),
             // Ya atendidos (los dialogos, al principio).
             B::Hello { .. }
             | B::Pong { .. }
@@ -2769,6 +2775,14 @@ impl Processes {
             B::BeforeUnloadReply { doc, request, wants, .. } => return self.before_unload_reply(page, doc, request, wants, out),
             B::FormSubmitted { form, .. } => return self.on_form_submitted(page, form, out),
             B::TabDone { doc, step, .. } => return self.tab_done(page, doc, step, out),
+            // Solo vale la respuesta de a quien se pregunto, y una vez.
+            B::KeyAnswer { ask, prevented, .. } => {
+                if let Some(p) = self.pages.get_mut(&page).filter(|p| p.asked == ask && ask != 0) {
+                    p.asked = 0;
+                    out.push(PageEvent::KeyAnswer { page: self.top_of(page), ask, prevented });
+                }
+                return;
+            }
             _ => {}
         }
         let p = self.pages.get_mut(&page).expect("pagina existe");
@@ -3393,7 +3407,7 @@ impl Processes {
             | B::PictureInPicture { .. }
             | B::MediaPanel { .. }
             | B::FrameFullscreen { .. } => {}
-            B::AutofillFocus { .. } | B::FormSubmitted { .. } | B::TabDone { .. } => {}
+            B::AutofillFocus { .. } | B::FormSubmitted { .. } | B::TabDone { .. } | B::KeyAnswer { .. } => {}
             // Se atienden antes (`on_message`).
             B::BodyLater {} | B::MessageBody { .. } => {}
         }

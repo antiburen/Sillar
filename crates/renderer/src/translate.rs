@@ -226,7 +226,7 @@ mod tests {
         let m = p::Modifiers::default();
         assert!(matches!(input(&p::InputEvent::MouseMove { x: 1, y: 2, buttons: 5, mods: m }), Some(e::InputEvent::MouseMove { left: true, .. })));
         assert!(matches!(
-            input(&p::InputEvent::Key { key: vk::TAB, scancode: 0, pressed: false, repeat: false, mods: m }),
+            input(&p::InputEvent::Key { key: vk::TAB, scancode: 0, pressed: false, repeat: false, mods: m, ask: 0 }),
             Some(e::InputEvent::KeyUp { key: e::Key::Tab, .. })
         ));
         assert!(input(&p::InputEvent::ImeStart {}).is_none());

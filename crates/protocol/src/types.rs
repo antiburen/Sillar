@@ -204,7 +204,9 @@ wire_enum! {
         MouseLeave = 4 {},
         /// Rueda en muescas (1.0 = una muesca); positivo hacia arriba/izquierda como Windows.
         Wheel = 5 { x: i32, y: i32, dx: f32, dy: f32, precise: bool, mods: Modifiers },
-        Key = 6 { key: u16, scancode: u16, pressed: bool, repeat: bool, mods: Modifiers },
+        /// Con `ask` distinto de cero el navegador tambien la usa: el renderer contesta
+        /// `KeyAnswer` diciendo si la pagina la anulo.
+        Key = 6 { key: u16, scancode: u16, pressed: bool, repeat: bool, mods: Modifiers, ask: u32 },
         Text = 7 { text: String },
         ImeStart = 8 {},
         /// `cursor` en bytes UTF-8 dentro de `text`.

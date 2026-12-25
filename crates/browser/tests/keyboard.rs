@@ -35,7 +35,8 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 }
 
 const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Teclas</title><textarea style='width:100vw;height:100vh'></textarea>\
-    <script>var n = 0; var z = devicePixelRatio; addEventListener('keydown', e => { if (e.ctrlKey && e.altKey) n++; });</script>";
+    <script>var n = 0; var z = devicePixelRatio; addEventListener('keydown', e => { if (e.ctrlKey && e.altKey) n++;\
+    if (location.search && (e.ctrlKey && (e.key === 'l' || e.key === 'w') || e.key === 'F5')) e.preventDefault(); });</script>";
 
 fn serve() -> u16 {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -57,25 +58,13 @@ fn serve() -> u16 {
     port
 }
 
-#[test]
-fn altgr_types_into_the_page() {
+/// El guion en una ventana con la pagina de prueba; si no acaba bien, se ensena lo que dijo.
+fn run(name: &str, script: &str) {
     let port = serve();
-    let dir = std::env::temp_dir().join(format!("rsmium-teclado-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rsmium-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    // Dos pestanas, y en la segunda las teclas de la distribucion espanola: | @ # € ] y la ą de la
-    // polaca (con los atajos de antes: cambiar de pestana, abrir la barra, ampliar y seleccionar todo).
-    let typed: String = [("1", "|"), ("2", "@"), ("3", "#"), ("e", "€"), ("plus", "]"), ("a", "ą")]
-        .iter()
-        .map(|(key, text)| format!("tecla ctrl+alt+{key}\nteclear {text}\n"))
-        .collect();
-    let script = format!(
-        "esperar_titulo Teclas 120\ntecla ctrl+t\nnavegar http://127.0.0.1:{port}/\nesperar_carga\nesperar_titulo Teclas 120\n\
-         clic 300 300\n{typed}\
-         js document.title='v:'+document.querySelector('textarea').value+'/'+(devicePixelRatio===z)+'/'+n\n\
-         esperar_titulo v:|@#€]ą/true/6 60\nsalir\n"
-    );
-    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    std::fs::write(dir.join("guion.txt"), script.replace("PAGINA", &format!("http://127.0.0.1:{port}/"))).unwrap();
     let opts = Options {
         profile_dir: Some(dir.join("perfil")),
         custom_profile: true,
@@ -90,4 +79,37 @@ fn altgr_types_into_the_page() {
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(code, 0, "{log}");
+}
+
+#[test]
+fn the_page_sees_shortcuts_first() {
+    let value = "js document.title='X['+document.querySelector('textarea').value+']'";
+    let check = |mark: &str, text: &str| format!("{}\nesperar_titulo {mark}[{text}] 60\n", value.replace('X', mark));
+    // Sin anularla, Ctrl+L va a la barra y lo que se escribe detras tambien, sin colarse en la pagina.
+    let mut script = String::from("esperar_titulo Teclas 120\nclic 300 300\ntecla ctrl+l\nteclear barra\n");
+    script += &check("a", "");
+    // Anulados: Ctrl+L deja el foco en la pagina y F5 no la recarga; cerrar la pestana no se anula.
+    script += "tecla ctrl+t\nnavegar PAGINA?anular\nesperar_carga\nesperar_titulo Teclas 120\nclic 300 300\ntecla ctrl+l\nteclear si\n";
+    script += &check("b", "si");
+    script += "tecla f5\nesperar_carga\n";
+    script += &check("c", "si");
+    script += "tecla ctrl+w\nesperar_titulo a[] 60\nsalir\n";
+    run("atajos", &script);
+}
+
+#[test]
+fn altgr_types_into_the_page() {
+    // Dos pestanas, y en la segunda las teclas de la distribucion espanola: | @ # € ] y la ą de la
+    // polaca (con los atajos de antes: cambiar de pestana, abrir la barra, ampliar y seleccionar todo).
+    let typed: String = [("1", "|"), ("2", "@"), ("3", "#"), ("e", "€"), ("plus", "]"), ("a", "ą")]
+        .iter()
+        .map(|(key, text)| format!("tecla ctrl+alt+{key}\nteclear {text}\n"))
+        .collect();
+    let script = format!(
+        "esperar_titulo Teclas 120\ntecla ctrl+t\nnavegar PAGINA\nesperar_carga\nesperar_titulo Teclas 120\n\
+         clic 300 300\n{typed}\
+         js document.title='v:'+document.querySelector('textarea').value+'/'+(devicePixelRatio===z)+'/'+n\n\
+         esperar_titulo v:|@#€]ą/true/6 60\nsalir\n"
+    );
+    run("altgr", &script);
 }

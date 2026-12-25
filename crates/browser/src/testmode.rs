@@ -994,6 +994,12 @@ impl Runner {
             if app.windows.is_empty() {
                 return true;
             }
+            // Lo que sigue a un atajo espera a que la pagina diga si lo anula; lo que se escribe no,
+            // para que haga cola como lo del usuario.
+            if cmd != "teclear" && app.windows.iter().any(|w| w.asking.is_some() && w.tab().dialog.is_none()) {
+                self.pc -= 1;
+                return false;
+            }
             // Como tras cada tanda de sucesos: la orden anterior pudo cambiar de pestana o de ventana.
             app.settle_dialogs();
             let w = self.window.min(app.windows.len() - 1);

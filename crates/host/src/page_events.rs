@@ -308,6 +308,12 @@ pub enum PageEvent {
         page: PageId,
         url: Url,
     },
+    /// La respuesta a una tecla preguntada (ver `InputEvent::Key::ask`): si la pagina la anulo.
+    KeyAnswer {
+        page: PageId,
+        ask: u32,
+        prevented: bool,
+    },
     /// Termino de guardarse como PDF (ver `Processes::print_to`).
     Printed {
         page: PageId,

@@ -63,6 +63,14 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   `beforeunload`, y con el proceso de GPU.
   Heap de 384 MB por página. Los errores sin capturar llegan a la consola con su traza, como en Chrome.
 
+Atajos, como en Chrome:
+- Los que abren, cierran, reabren o cambian de pestaña y ventana son del navegador. El resto (buscar, imprimir, la
+  barra, recargar, zoom, F11...) lo ve antes la página y, si anula el `keydown`, el navegador no hace nada; en pantalla
+  completa solo F11 es del navegador, y `Esc` sigue saliendo de ella y soltando el ratón.
+- Mientras la página contesta, lo que iba a ella espera en orden. Pasado 1 s, o con la pestaña colgada, el navegador
+  actúa, y no vuelve a esperar a ese proceso hasta que conteste algo.
+- AltGr (Ctrl+Alt) escribe: no es ningún atajo.
+
 Zoom y cookies por sitio:
 - El zoom se recuerda por host (como Chrome), se ve en la barra y su burbuja lo quita, pone o restablece. El de
   incógnito hereda el del perfil, vive en memoria y se olvida con su última ventana.
@@ -252,8 +260,8 @@ No soportado o pendiente:
 - Arrastrar pestañas entre ventanas; carpetas y edición de marcadores.
 - `blob:` y esquemas externos como `mailto:`.
 - De imprimir solo hay «Guardar como PDF» (menú y Ctrl+P): sin vista previa, sin impresoras, sin elegir papel ni
-  márgenes (A4, o carta según la región del idioma, con 1 cm) y sin imprimir los PDF abiertos en el visor. La página no
-  puede cancelar Ctrl+P (en Chrome sí). Tampoco hay guardar página, ver código fuente ni herramientas de desarrollo.
+  márgenes (A4, o carta según la región del idioma, con 1 cm) y sin imprimir los PDF abiertos en el visor. Tampoco hay
+  guardar página, ver código fuente ni herramientas de desarrollo.
 - Una página que llegó al enviar un formulario (POST) no se vuelve a pedir. Volver a ella o duplicar su pestaña enseña
   la respuesta guardada en memoria (hasta 2 MiB cada una y 16 MiB entre todas; no con `no-store` ni `Clear-Site-Data`).
   Recargarla, también por la propia página, pregunta antes de reenviar lo mismo (guardado en memoria, hasta 2 MiB cada

@@ -1928,7 +1928,7 @@ fn media_keys_reach_the_media_session() {
     let key = |r: &mut Run| {
         let mods = Modifiers::default();
         for pressed in [true, false] {
-            r.p.input(r.page, InputEvent::Key { key: 0xB3, scancode: 0, pressed, repeat: false, mods });
+            r.p.input(r.page, InputEvent::Key { key: 0xB3, scancode: 0, pressed, repeat: false, mods, ask: 0 });
         }
     };
     key(&mut r);
@@ -2177,7 +2177,7 @@ fn media_in_a_frame() {
     assert!(b.clock > a.clock && (b.mean_energy * b.samples as f64 - a.mean_energy * a.samples as f64).abs() < 1.0, "{a:?} {b:?}");
     r.p.set_tab_muted(r.page, false);
     let before = r.said().iter().filter(|l| *l == "pausa").count();
-    let key = InputEvent::Key { key: 0x41, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() };
+    let key = InputEvent::Key { key: 0x41, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 };
     r.click(500, 300);
     r.p.input(r.page, key);
     let end = Instant::now() + Duration::from_secs(10);
@@ -2469,7 +2469,8 @@ fn native_controls_with_mouse_and_keyboard() {
     println!("{said:?}");
     let t: f64 = said.last().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
     assert!(t > 1.0, "{said:?}");
-    let key = |r: &mut Run, vk: u16| r.p.input(r.page, InputEvent::Key { key: vk, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() });
+    let key =
+        |r: &mut Run, vk: u16| r.p.input(r.page, InputEvent::Key { key: vk, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 });
     key(&mut r, 0x24);
     r.until("seeked 0.0");
     key(&mut r, 0x20);

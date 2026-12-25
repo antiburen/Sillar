@@ -265,6 +265,10 @@ pub struct BrowserWindow {
     pub caption_hover: Option<HitArea>,
     pub pressed: Option<Hit>,
     pub(crate) history_press: Option<HistoryPress>,
+    /// La tecla preguntada a la pagina y lo que espera a su respuesta.
+    pub(crate) asking: Option<Box<crate::app::pagekeys::Asking>>,
+    /// Se esta haciendo lo de una tecla que la pagina ya vio y no anulo.
+    answering: bool,
     /// La pregunta pintada: solo se contesta la que ya se ha podido leer.
     pub(crate) question: crate::question_guard::QuestionGuard,
     pub mouse: (f32, f32),
@@ -345,6 +349,8 @@ impl BrowserWindow {
             caption_hover: None,
             pressed: None,
             history_press: None,
+            asking: None,
+            answering: false,
             question: Default::default(),
             mouse: (-1.0, -1.0),
             focus: Focus::Content,
@@ -563,7 +569,7 @@ impl BrowserWindow {
         self.focused && matches!(self.focus, Focus::Content | Focus::Dialog) && matches!(self.tab().view, View::Web)
     }
 
-    fn page_input_allowed(&self) -> bool {
+    pub(crate) fn page_input_allowed(&self) -> bool {
         let t = self.tab();
         matches!(t.view, View::Web) && t.dialog.is_none() && !t.hung
     }
@@ -1258,13 +1264,25 @@ impl BrowserWindow {
         (used, changed)
     }
 
+    /// La pagina no anulo `k`: lo que hace el navegador con ella.
+    pub(crate) fn key_unhandled(&mut self, s: &Shared, k: &KeyEvent, out: &mut Vec<Cmd>) {
+        self.answering = true;
+        self.key(s, k, out);
+        self.answering = false;
+    }
+
     fn key(&mut self, s: &Shared, k: &KeyEvent, out: &mut Vec<Cmd>) {
         if self.fullscreen_key(k, out) {
             return;
         }
+        // Las que el navegador tambien usa van antes a la pagina (ver `app::pagekeys`).
+        if !self.answering && self.page_first(k) {
+            out.push(Cmd::AskPage(*k));
+            return;
+        }
         if !k.pressed {
             if self.focus == Focus::Content && self.page_input_allowed() {
-                out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: false, repeat: false, mods: mods(k.mods) }));
+                out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: false, repeat: false, mods: mods(k.mods), ask: 0 }));
             }
             return;
         }
@@ -1497,14 +1515,14 @@ impl BrowserWindow {
                 // la tecla y detras la orden.
                 let edits = matches!(c, Cmd::Paste | Cmd::Edit(_));
                 if content && edits && self.page_input_allowed() {
-                    out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods: mods(k.mods) }));
+                    out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods: mods(k.mods), ask: 0 }));
                 }
                 out.push(c);
                 return;
             }
         }
-        if content && self.page_input_allowed() {
-            out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods: mods(k.mods) }));
+        if content && self.page_input_allowed() && !self.answering {
+            out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods: mods(k.mods), ask: 0 }));
         }
     }
 

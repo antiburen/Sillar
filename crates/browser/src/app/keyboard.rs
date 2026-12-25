@@ -43,7 +43,7 @@ impl App {
         let id = self.windows[w].win.id();
         for event in typed {
             let event = match event {
-                InputEvent::Key { key, scancode, pressed, repeat, mods } => {
+                InputEvent::Key { key, scancode, pressed, repeat, mods, .. } => {
                     let mods = Modifiers { shift: mods.shift, ctrl: mods.ctrl, alt: mods.alt, win: mods.meta };
                     WindowEvent::Key(KeyEvent { key, scancode, extended: false, pressed, repeat, mods })
                 }

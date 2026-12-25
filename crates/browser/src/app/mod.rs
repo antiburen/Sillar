@@ -7,6 +7,7 @@ mod files;
 mod keyboard;
 mod legacy;
 pub mod nav;
+pub(crate) mod pagekeys;
 mod passkeys;
 pub use crate::omnibox;
 pub(crate) use crate::pages;
@@ -229,6 +230,8 @@ pub struct App {
     pub(crate) waiting: DownloadQueue,
     /// La ventana flotante de un video, si la hay.
     pub floating: Option<Box<crate::page_pip::Floating>>,
+    /// El numero de la ultima tecla preguntada a una pagina.
+    next_ask: u32,
 }
 
 /// Idiomas que se piden a los sitios en esta sesion: siguen al de la interfaz si lo eligio el
@@ -479,6 +482,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         leave_replay: false,
         waiting: DownloadQueue::default(),
         floating: None,
+        next_ask: 0,
         windows: Vec::new(),
         s,
         test: None,
@@ -573,6 +577,9 @@ impl App {
     }
 
     pub fn window_event(&mut self, el: &EventLoop, w: usize, ev: WindowEvent) {
+        if self.hold_for_page(el, w, &ev) {
+            return;
+        }
         match &ev {
             WindowEvent::CloseRequested => {
                 self.close_window_asking(w, 0);
@@ -752,6 +759,7 @@ impl App {
         self.release_held_downloads();
         self.tick_fullscreen();
         self.tick_history_press();
+        self.expire_asks(el);
         self.tick_recording();
         // Con el mismo temporizador que todo lo demas: no hay otro que despierte al equipo.
         if let Some(after) = self.s.idle_copy {
@@ -1860,6 +1868,7 @@ impl App {
             | PageEvent::Reload { page }
             | PageEvent::Download { page, .. }
             | PageEvent::Printed { page, .. }
+            | PageEvent::KeyAnswer { page, .. }
             | PageEvent::Audible { page, .. }
             | PageEvent::FullscreenEnded { page }
             | PageEvent::FullscreenRequest { page, .. }
@@ -2176,6 +2185,7 @@ impl App {
             }
             PageEvent::Download { url, .. } => self.download_url(w, url),
             PageEvent::Printed { page, ok } => self.printed(w, t, page, ok),
+            PageEvent::KeyAnswer { page, ask, prevented } => self.key_answered(el, w, t, page, ask, prevented),
             PageEvent::Frozen { .. } => {}
             PageEvent::BeforeUnload { ask, frame, .. } => self.on_before_unload(el, w, t, ask, frame),
             PageEvent::Unresponsive { hung, .. } => {
@@ -2184,6 +2194,8 @@ impl App {
                 }
                 self.windows[w].tabs[t].hung = hung;
                 self.windows[w].redraw();
+                // Colgada: el navegador no espera a que diga que hacer con una tecla.
+                self.expire_asks(el);
             }
             PageEvent::AutofillFocus { frame, doc, field, origin, .. } => self.autofill_focus(w, t, frame, doc, field, origin),
             PageEvent::FormSubmitted { origin, form, incognito, .. } => self.form_submitted(w, t, origin, form, incognito),
@@ -2429,6 +2441,7 @@ impl App {
             // Pasa antes por `leave_first`, que pregunta a las pestanas.
             Cmd::Exit => self.quit_now(),
             Cmd::Print => self.print_ask(w),
+            Cmd::AskPage(k) => self.ask_page(el, w, k),
             Cmd::CloseWindow => {
                 self.close_window(w);
                 if self.windows.is_empty() {
@@ -2932,7 +2945,7 @@ mod tests {
     #[test]
     fn alt_and_escape_do_not_count_as_a_gesture_for_history() {
         use rsm_protocol::{InputEvent, Modifiers};
-        let key = |key, alt| InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers { alt, ..Default::default() } };
+        let key = |key, alt| InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers { alt, ..Default::default() }, ask: 0 };
         assert!(activates(&key(0x41, false)) && activates(&InputEvent::Text { text: "a".into() }));
         assert!(!activates(&key(0x1B, false)) && !activates(&key(0x12, true)) && !activates(&key(0xA4, false)) && !activates(&key(0x25, true)));
     }

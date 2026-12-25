@@ -514,6 +514,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Child { frame: 3 } },
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Stayed {} },
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Out {} },
+        ToBrowser::KeyAnswer { page: 1, ask: 3, prevented: true },
         ToBrowser::FrameSandbox { page: 1, doc: 2, frame: 3, sandbox: sandbox::parse(Some("allow-scripts")) },
         ToBrowser::Fullscreen { page: 1, doc: 2, request: 3, on: true },
         ToBrowser::PointerLock { page: 1, doc: 2, request: 3, on: true, unadjusted: false },

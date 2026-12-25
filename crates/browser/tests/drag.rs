@@ -280,7 +280,7 @@ fn escape_ends_the_drag_and_the_keys_stay_out_of_the_page() {
     t.start(50, 50);
     t.move_to(250, 50);
     t.wait("dragover z");
-    let key = |key| InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() };
+    let key = |key| InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 };
     t.p.input(t.page, key(0x41));
     t.p.input(t.page, key(0x1B));
     t.wait("dragend");
@@ -518,7 +518,7 @@ fn the_browser_only_believes_a_drag_it_saw_start() {
     t.wait("esperando");
     t.down(50, 50);
     t.wait("paso 1 ");
-    t.p.input(t.page, InputEvent::Key { key: 0x1B, scancode: 1, pressed: true, repeat: false, mods: Modifiers::default() });
+    t.p.input(t.page, InputEvent::Key { key: 0x1B, scancode: 1, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 });
     t.wait("fin 0 de nuevo");
 
     // Uno que no contesta: soltar cancela al segundo.

@@ -170,7 +170,7 @@ impl Browser {
     }
 
     fn key(&mut self, page: u32, key: u16) {
-        self.p.input(page, InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() });
+        self.p.input(page, InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 });
     }
 
     fn gone(&self, page: u32) -> bool {

@@ -1666,6 +1666,9 @@ impl PageEngine for Engine {
     fn set_color_scheme(&mut self, host: &mut dyn EngineHost, scheme: p::ColorScheme) {
         self.page.set_dark(&mut Bridge(host, &self.services), scheme == p::ColorScheme::Dark);
     }
+    fn keydown_cancelled(&self) -> bool {
+        self.page.keydown_cancelled()
+    }
     fn input(&mut self, host: &mut dyn EngineHost, event: &p::InputEvent) {
         if let Some(ev) = input(event) {
             self.page.input(&mut Bridge(host, &self.services), &ev);

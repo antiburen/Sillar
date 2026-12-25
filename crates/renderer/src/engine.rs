@@ -460,6 +460,10 @@ pub trait PageEngine {
     fn set_gl_layers(&mut self, host: &mut dyn EngineHost, on: bool) {}
     fn set_color_scheme(&mut self, host: &mut dyn EngineHost, scheme: ColorScheme) {}
     fn input(&mut self, host: &mut dyn EngineHost, event: &InputEvent) {}
+    /// Si la pagina anulo el ultimo `keydown`.
+    fn keydown_cancelled(&self) -> bool {
+        false
+    }
     fn find(&mut self, host: &mut dyn EngineHost, find_id: u32, text: &str, forward: bool, match_case: bool, find_next: bool) {
         host.find_result(find_id, 0, 0, true);
     }

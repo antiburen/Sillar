@@ -3533,7 +3533,7 @@ fn seen(p: &mut Processes, page: u32, doc: u64) -> Vec<PageEvent> {
 }
 
 fn key(key: u16) -> rsm_protocol::InputEvent {
-    rsm_protocol::InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: rsm_protocol::Modifiers::default() }
+    rsm_protocol::InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: rsm_protocol::Modifiers::default(), ask: 0 }
 }
 
 fn titled(what: &'static str) -> impl Fn(&PageEvent) -> bool {

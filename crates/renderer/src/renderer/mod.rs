@@ -847,6 +847,8 @@ impl Process {
                 let done = crate::tab_walk::input(e.as_mut(), h, doc, &event);
                 h.out.extend(done)
             }
+            // De un documento que ya no esta: no hay quien la anule, y no se hace esperar.
+            T::Input { event: InputEvent::Key { ask: ask @ 1.., .. }, .. } => h.out.push(ToBrowser::KeyAnswer { page: h.id, ask, prevented: false }),
             T::TabEnter { doc, entry, .. } if doc == h.doc => {
                 let done = crate::tab_walk::enter(e.as_mut(), h, doc, entry);
                 h.out.extend(done)
@@ -1307,7 +1309,11 @@ mod tests {
         use rsm_protocol::{Bytes, ClipboardData, EditCommand, InputEvent, Modifiers};
         let msg = |m| Wake::Message(m);
         let key = |key| {
-            msg(ToRenderer::Input { page: 1, doc: 1, event: InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() } })
+            msg(ToRenderer::Input {
+                page: 1,
+                doc: 1,
+                event: InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 },
+            })
         };
         let edit = |command_id| msg(ToRenderer::Edit { page: 1, command: EditCommand::Copy, command_id, data: ClipboardData::default() });
         let net = || msg(ToRenderer::NetData { page: 1, request: 1, data: Bytes(Vec::new()) });

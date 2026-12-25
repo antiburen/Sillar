@@ -67,6 +67,8 @@ pub enum PageAction {
 pub enum Cmd {
     /// El tabulador vuelve de la barra a la pagina: por el principio o, sin esto, por el final.
     TabInto(bool),
+    /// Una tecla que el navegador tambien usa: va antes a la pagina.
+    AskPage(KeyEvent),
     /// Volver a leer los ajustes, desde la barra que avisa de que no se puede.
     RetrySettings,
     NewTab,
@@ -318,6 +320,15 @@ pub fn page_menu(info: &rsm_protocol::ContextMenuInfo, frame: PageId, can_back: 
     v
 }
 
+/// Los que la pagina nunca ve, como en Chrome (cerrar y abrir pestanas y ventanas, reabrir y
+/// cambiar de pestana); en pantalla completa, solo salir de ella.
+pub fn reserved(c: &Cmd, fullscreen: bool) -> bool {
+    if fullscreen {
+        return *c == Cmd::Fullscreen;
+    }
+    matches!(c, Cmd::NewTab | Cmd::ReopenClosed | Cmd::NewWindow | Cmd::NewIncognito | Cmd::CloseTab(_) | Cmd::CloseWindow | Cmd::NextTab | Cmd::PrevTab)
+}
+
 /// Atajos globales de la ventana. `content` indica que el foco esta en la pagina.
 pub fn accelerator(k: &KeyEvent, content: bool) -> Option<Cmd> {
     if !k.pressed {
@@ -345,7 +356,8 @@ pub fn accelerator(k: &KeyEvent, content: bool) -> Option<Cmd> {
         vk::PAGE_DOWN if c => Cmd::NextTab,
         vk::PAGE_UP if c => Cmd::PrevTab,
         0x31..=0x38 if c && !sh => Cmd::SelectTab((key - 0x31) as usize),
-        0x39 if c => Cmd::LastTab,
+        0x61..=0x68 if c && !sh => Cmd::SelectTab((key - 0x61) as usize),
+        0x39 | 0x69 if c => Cmd::LastTab,
         vk::LEFT if a && !c => Cmd::Back,
         vk::RIGHT if a && !c => Cmd::Forward,
         vk::HOME if a => Cmd::Home,
@@ -399,6 +411,41 @@ mod tests {
         use rsm_net::CacheMode;
         assert_eq!(reload_cache(CacheMode::Reload), CacheMode::Reload);
         assert_eq!(reload_cache(CacheMode::Default), CacheMode::NoCache);
+    }
+
+    /// Como `kReservedCommandIds` de Chrome: el resto lo ve antes la pagina.
+    #[test]
+    fn only_tabs_and_windows_are_kept_from_the_page() {
+        let k = |key, shift| KeyEvent {
+            key,
+            scancode: 0,
+            extended: false,
+            pressed: true,
+            repeat: false,
+            mods: Modifiers { shift, ctrl: true, alt: false, win: false },
+        };
+        let kept = |key, shift, fullscreen| accelerator(&k(key, shift), true).is_some_and(|c| reserved(&c, fullscreen));
+        for (key, shift) in [
+            (0x54, false),
+            (0x54, true),
+            (0x4E, false),
+            (0x4E, true),
+            (0x57, false),
+            (0x57, true),
+            (0x73, false),
+            (0x09, false),
+            (0x09, true),
+            (0x21, false),
+            (0x22, false),
+        ] {
+            assert!(kept(key, shift, false), "{key:#x}");
+            assert!(!kept(key, shift, true), "en pantalla completa, {key:#x}");
+        }
+        // Buscar, imprimir, recargar, pestana 1 y la ultima, mover la pestana, ampliar, pantalla completa.
+        for (key, shift) in [(0x46, false), (0x50, false), (0x52, false), (0x31, false), (0x39, false), (0x22, true), (0xBB, false), (0x7A, false)] {
+            assert!(!kept(key, shift, false), "{key:#x}");
+        }
+        assert!(kept(0x7A, false, true));
     }
 
     /// AltGr llega como Ctrl+Alt (tambien con el Ctrl y el Alt izquierdos): escribe, no es un atajo

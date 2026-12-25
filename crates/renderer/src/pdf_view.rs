@@ -738,7 +738,7 @@ mod tests {
     }
 
     fn key(v: &mut PdfView, h: &mut PageCtx, key: u16) {
-        v.input(h, &InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() });
+        v.input(h, &InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 });
     }
 
     fn click(v: &mut PdfView, h: &mut PageCtx, b: Button) {

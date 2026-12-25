@@ -544,7 +544,7 @@ fn cross_site_frame_is_isolated_composited_and_can_talk() {
     assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(20), |p, _| dark(p) > 500), "pixeles de texto: {}", dark(&p));
     // Lo que un documento cambia al recibir un mensaje se pinta, en la pagina y en el marco.
     let child = frames[0].0;
-    p.input(page, InputEvent::Key { key: 0x41, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() });
+    p.input(page, InputEvent::Key { key: 0x41, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 });
     wait_pixel(&mut p, &mut seen, page, 250, 150, GREEN);
     wait_pixel(&mut p, &mut seen, page, 50, 150, GREEN);
     assert_eq!(p.top_of(child), page);
@@ -652,7 +652,7 @@ fn frame_is_clipped_covered_and_input_goes_to_what_is_seen() {
     assert_eq!(p.page_at(page, 360, 150).0, page);
 
     // El teclado va a quien recibio la ultima pulsacion.
-    let key = |pressed| InputEvent::Key { key: 0x41, scancode: 0, pressed, repeat: false, mods: Modifiers::default() };
+    let key = |pressed| InputEvent::Key { key: 0x41, scancode: 0, pressed, repeat: false, mods: Modifiers::default(), ask: 0 };
     p.input(page, key(true));
     p.input(page, key(false));
     wait_title(&mut p, &mut seen, "tecla del padre a");
@@ -1992,7 +1992,7 @@ fn same_site_frames_share_a_process_and_navigate() {
     assert!(!seen.events.iter().any(|e| matches!(e, PageEvent::Navigate { .. })));
 
     // Al quitar el elemento, el marco y su proceso desaparecen.
-    p.input(page, InputEvent::Key { key: 0x41, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default() });
+    p.input(page, InputEvent::Key { key: 0x41, scancode: 0, pressed: true, repeat: false, mods: Modifiers::default(), ask: 0 });
     wait_title(&mut p, &mut seen, "quitado 0");
     assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(20), |p, _| p.frame_pages(page).is_empty() && p.process_count() == 1));
     wait_pixel(&mut p, &mut seen, page, 100, 50, RED);
@@ -5177,7 +5177,7 @@ fn an_isolated_srcdoc_frame_still_talks_resizes_scrolls_and_takes_input() {
     click(&mut p, page, 50, 10);
     wait(&mut p, &mut seen, "clic de null");
     wait(&mut p, &mut seen, "foco de null");
-    p.input(page, InputEvent::Key { key: 0x41, scancode: 0x1e, pressed: true, repeat: false, mods });
+    p.input(page, InputEvent::Key { key: 0x41, scancode: 0x1e, pressed: true, repeat: false, mods, ask: 0 });
     wait(&mut p, &mut seen, "tecla a de null");
     p.input(page, InputEvent::Text { text: "x".into() });
     wait(&mut p, &mut seen, "escrito x de null");
@@ -6247,7 +6247,7 @@ impl Foco {
 
     fn key(&mut self) {
         for pressed in [true, false] {
-            self.p.input(self.page, InputEvent::Key { key: 0x41, scancode: 0, pressed, repeat: false, mods: Modifiers::default() });
+            self.p.input(self.page, InputEvent::Key { key: 0x41, scancode: 0, pressed, repeat: false, mods: Modifiers::default(), ask: 0 });
         }
     }
 
@@ -6272,7 +6272,7 @@ impl Foco {
 fn tab_key(p: &mut Processes, page: u32, shift: bool) {
     for pressed in [true, false] {
         let mods = Modifiers { shift, ..Modifiers::default() };
-        p.input(page, InputEvent::Key { key: 9, scancode: 0, pressed, repeat: false, mods });
+        p.input(page, InputEvent::Key { key: 9, scancode: 0, pressed, repeat: false, mods, ask: 0 });
     }
 }
 
