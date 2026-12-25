@@ -174,6 +174,17 @@ fn remove_range(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     kept(cx, rt, "sel.removeRange", c.this, &[c.arg(0)])
 }
 
+/// La original no mira sobre que se la llama: sobre lo que no es un `Selection` es un `TypeError`.
+/// Lo demas es como en Chrome, que cuenta los nodos de una sombra con la seleccion dentro (la norma
+/// dice `false`, pero quien pregunta ya tiene el nodo en la mano).
+fn contains_node(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
+    let data = cx.obj_data(rt, c.this);
+    if !data.is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(rsm_webapi_core::obj::ObjData::Selection))) {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    }
+    kept(cx, rt, "sel.containsNode", c.this, &[c.arg(0), c.arg(1)])
+}
+
 /// Como la norma, borra solo con los dos extremos en el arbol de la seleccion, y sin pasar por lo
 /// que la pagina haya puesto en `Range`: le daria el rango y, con el, una sombra cerrada.
 fn delete_from_document(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
@@ -305,6 +316,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         replace(cx, rt, selection, name, original, true, move |cx, rt, c| getter(cx, rt, c, which))?;
     }
     replace(cx, rt, selection, "getRangeAt", "sel.getRangeAt", false, get_range_at)?;
+    replace(cx, rt, selection, "containsNode", "sel.containsNode", false, contains_node)?;
     replace(cx, rt, selection, "removeRange", "sel.removeRange", false, remove_range)?;
     replace(cx, rt, selection, "deleteFromDocument", "sel.deleteFromDocument", false, delete_from_document)?;
     replace(cx, rt, selection, "extend", "sel.extend", false, extend)?;

@@ -331,6 +331,30 @@ fn deshacer_muchos_cambios() {
     );
 }
 
+/// Como en Chrome: `containsNode` cuenta los nodos de una sombra con la seleccion dentro, y sobre
+/// lo que no es un `Selection` es un `TypeError`.
+#[test]
+fn contains_node_en_una_sombra_y_sobre_otra_cosa() {
+    let (mut w, _) = editor("fuera");
+    check(
+        &mut w,
+        r#"
+        const host = document.body.appendChild(document.createElement('div'));
+        const root = host.attachShadow({ mode: 'open' });
+        root.innerHTML = '<p>uno <i>dos</i></p>';
+        const i = root.querySelector('i'), s = getSelection();
+        s.setBaseAndExtent(root.firstChild.firstChild, 0, i.firstChild, 3);
+        eq(s.containsNode(i, true), true);
+        eq(s.containsNode(document.body, true), false);
+        s.selectAllChildren(e);
+        eq(s.containsNode(e.firstChild, false), true);
+        throws(() => s.containsNode(), 'TypeError');
+        throws(() => s.containsNode(5), 'TypeError');
+        throws(() => s.containsNode.call({}, e), 'TypeError');
+        "#,
+    );
+}
+
 /// La seleccion que el usuario deja dentro de una sombra cerrada: la pagina no alcanza su rango ni
 /// borra ni estira desde alli.
 #[test]
