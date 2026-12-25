@@ -337,7 +337,18 @@ fn push_entry(cx: &Cx, load: Load, depth: u32, json: bool, options: Rc<Options>)
 }
 
 /// Entrada del modulo `url`, que se pide si aun no se conoce.
-fn fetch_entry(cx: &Cx, url: &Url, json: bool, options: Rc<Options>, integrity: Option<String>, depth: u32) -> usize {
+/// `initiator`: el `initiatorType` de su entrada de Resource Timing, si la tiene.
+#[allow(clippy::too_many_arguments)]
+fn fetch_entry(
+    cx: &Cx,
+    rt: &mut Runtime,
+    url: &Url,
+    json: bool,
+    options: Rc<Options>,
+    integrity: Option<String>,
+    depth: u32,
+    initiator: Option<&'static str>,
+) -> usize {
     let key = (url.as_str().to_string(), json);
     let known = cx.page.borrow().scripts.modules.map.get(&key).copied();
     if let Some(i) = known {
@@ -409,9 +420,15 @@ fn fetch_entry(cx: &Cx, url: &Url, json: bool, options: Rc<Options>, integrity: 
     };
     let Some(id) = cx.host().fetch(req) else { return refuse(format!("Failed to fetch module '{}'.", url.as_str())) };
     let entry = push_entry(cx, Load::Loading, depth, json, options);
-    let st = &mut cx.page.borrow_mut().scripts.modules;
+    let mut page = cx.page.borrow_mut();
+    let st = &mut page.scripts.modules;
     st.map.insert(key, entry);
     st.transfers.insert(id, Transfer { entry, bytes: Vec::new(), status: 0, mime: String::new(), url: url.as_str().to_string(), too_big: false });
+    drop(page);
+    if let Some(initiator) = initiator {
+        // Sin entrada el modulo carga igual.
+        let _ = (crate::areas::areas().perf_request)(cx, rt, id, url.as_str(), initiator);
+    }
     entry
 }
 
@@ -462,7 +479,7 @@ fn compile_with(cx: &Cx, rt: &mut Runtime, entry: usize, source: Result<&str, rs
             }
         }
     }
-    let deps = wanted.into_iter().map(|(u, json)| fetch_entry(cx, &u, json, options.clone(), None, depth + 1)).collect();
+    let deps = wanted.into_iter().map(|(u, json)| fetch_entry(cx, rt, &u, json, options.clone(), None, depth + 1, Some("script"))).collect();
     cx.page.borrow_mut().scripts.modules.entries[entry].deps = deps;
     Load::Ready(m)
 }
@@ -555,14 +572,14 @@ fn start(cx: &Cx, rt: &mut Runtime, g: u32, root: usize, waiting: Waiting) {
 
 /// `<script type=module src>`.
 pub(crate) fn start_external(cx: &Cx, rt: &mut Runtime, g: u32, url: &Url, options: Options, integrity: Option<String>) {
-    let e = fetch_entry(cx, url, false, Rc::new(options), integrity, 0);
+    let e = fetch_entry(cx, rt, url, false, Rc::new(options), integrity, 0, Some("script"));
     start(cx, rt, g, e, Waiting::Script);
 }
 /// Script principal de un worker de modulo.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn start_worker(cx: &Cx, rt: &mut Runtime, url: &Url, include: bool) {
     let g = new_graph(cx);
-    let e = fetch_entry(cx, url, false, Rc::new(Options { include, worker: true, ..Options::default() }), None, 0);
+    let e = fetch_entry(cx, rt, url, false, Rc::new(Options { include, worker: true, ..Options::default() }), None, 0, None);
     start(cx, rt, g, e, Waiting::Worker);
 }
 /// Script principal de un worker de modulo con el fuente ya obtenido (`blob:` y `data:`).
@@ -604,7 +621,7 @@ pub fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &
     let Ok(url) = Url::parse(url) else { return fail("Invalid URL".into()) };
     let options = Rc::new(Options { include: credentials == "include", omit: credentials == "omit", audio_worklet: true, ..Options::default() });
     let e = match local {
-        None => fetch_entry(cx, &url, false, options, None, 0),
+        None => fetch_entry(cx, rt, &url, false, options, None, 0, None),
         Some(source) => {
             let key = (url.as_str().to_string(), false);
             let known = cx.page.borrow().scripts.modules.map.get(&key).copied();
@@ -720,7 +737,7 @@ pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
         omit: false,
         audio_worklet: false,
     };
-    let e = fetch_entry(cx, &url, json, Rc::new(options), attr("integrity"), 0);
+    let e = fetch_entry(cx, rt, &url, json, Rc::new(options), attr("integrity"), 0, Some("link"));
     let w = cx.wrap(rt, n)?;
     let mut p = cx.page.borrow_mut();
     let entry = &mut p.scripts.modules.entries[e];
@@ -844,7 +861,7 @@ fn dynamic_import(cx: &Cx, rt: &mut Runtime, d: DynamicImport) {
     };
     match url {
         Ok(u) => {
-            let e = fetch_entry(cx, &u, d.module_type.is_some(), options, None, 0);
+            let e = fetch_entry(cx, rt, &u, d.module_type.is_some(), options, None, 0, Some("script"));
             let g = new_graph(cx);
             start(cx, rt, g, e, Waiting::Import(promise));
         }

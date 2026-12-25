@@ -304,3 +304,26 @@ fn el_documento_en_blanco_de_un_marco_tambien_da_last_modified() {
     );
     assert_eq!(got, "true");
 }
+
+#[test]
+fn los_modulos_tambien_tienen_su_entrada_de_recurso() {
+    // Como Chrome, Firefox y Ladybird: el `<script type=module>` y lo que importa.
+    let html = "<!DOCTYPE html><script type=module src='https://example.test/m.js'></script>";
+    let (mut w, sh) = window_with(html, WindowOptions { url: "https://example.test/".into(), ..Default::default() });
+    let mut served = 0;
+    for _ in 0..3 {
+        let reqs: Vec<(RequestId, String)> = sh.fetches.borrow()[served..].iter().map(|r| (r.0, r.1.url.clone())).collect();
+        served += reqs.len();
+        for (id, url) in reqs {
+            let mut h = head("basic");
+            h.headers = vec![("Content-Type".into(), "text/javascript".into())];
+            h.url = url.clone();
+            w.fetch_response(id, &h);
+            w.fetch_data(id, if url.ends_with("m.js") { b"import './dep.js';" } else { b"export {};" });
+            w.fetch_finished(id, true);
+            w.run_tasks(10);
+        }
+    }
+    assert_eq!(served, 2);
+    assert_eq!(js(&mut w, "performance.getEntriesByType('resource').map(e => e.name.slice(21) + ':' + e.initiatorType).join()"), "m.js:script,dep.js:script");
+}
