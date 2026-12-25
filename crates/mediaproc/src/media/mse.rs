@@ -273,18 +273,14 @@ impl Store {
             }
             MseOp::Remove { track, start, end } => {
                 let t = st.tracks.iter_mut().find(|x| x.id == track).ok_or("pista desconocida")?;
+                // Como decidio el renderer (y Chrome): en orden de decodificacion, desde la primera
+                // que se presenta desde `start` hasta el primer fotograma clave desde `end`.
                 let mut gone = vec![false; t.frames.len()];
-                let mut last = None;
-                for (i, f) in t.frames.iter().enumerate() {
-                    if f.pts >= start && f.pts < end {
-                        gone[i] = true;
-                        last = Some(i);
-                    }
-                }
-                // Lo que se decodifica a partir de lo quitado, hasta el siguiente fotograma clave.
-                if let Some(l) = last {
-                    for i in l + 1..t.frames.len() {
-                        if t.frames[i].key {
+                if t.frames.iter().any(|f| f.pts >= start && f.pts < end)
+                    && let Some(first) = t.frames.iter().position(|f| f.pts >= start)
+                {
+                    for (i, f) in t.frames.iter().enumerate().skip(first) {
+                        if f.key && f.pts >= end {
                             break;
                         }
                         gone[i] = true;
@@ -1034,5 +1030,22 @@ mod tests {
         assert_eq!(read(&store), None);
         store.seek(100 * MS20);
         assert_eq!(read(&store), Some((100, 109)));
+    }
+
+    /// Quitar va en orden de decodificacion, como en el renderer y en Chrome: desde el P que se
+    /// presenta despues se llevan tambien los B anteriores, hasta el siguiente fotograma clave.
+    #[test]
+    fn removing_takes_what_is_decoded_after_up_to_the_next_key() {
+        let store = Store::default();
+        store.apply(MseOp::Tracks { tracks: vec![quality(1, 320)] }).unwrap();
+        // En orden de decodificacion: I0 P4 B2 b1 b3, y otro grupo I5 P6.
+        let order = [0i64, 4, 2, 1, 3, 5, 6];
+        let frames = order.iter().enumerate().map(|(d, &p)| MseFrame { pts: p, dts: d as i64, duration: 1, size: 6, key: p == 0 || p == 5, discard: 0 });
+        let data = order.iter().flat_map(|&p| if p == 0 || p == 5 { [0, 0, 0, 2, 0x65, 0x88] } else { [0, 0, 0, 2, 0x41, 0x9a] }).collect();
+        store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+        store.apply(MseOp::Frames { track: 1, frames: frames.collect() }).unwrap();
+        store.apply(MseOp::Remove { track: 1, start: 3, end: 4 }).unwrap();
+        let left: Vec<i64> = lock(&store.st).tracks[0].frames.iter().map(|f| f.pts).collect();
+        assert_eq!(left, [0, 5, 6]);
     }
 }

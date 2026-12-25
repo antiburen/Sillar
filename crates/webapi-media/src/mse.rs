@@ -101,6 +101,7 @@ pub(crate) struct MsData {
 #[derive(Clone, Copy, Debug)]
 struct Meta {
     pts: f64,
+    dts: f64,
     end: f64,
     key: bool,
     size: usize,
@@ -602,7 +603,7 @@ fn take_media(cx: &Cx, d: u64, b: u64, frames: Vec<Frame>, data: &[u8], batches:
                     _ => batch.spans.push((from, end)),
                 }
             }
-            batch.meta.push(Meta { pts, end, key: f.key, size: f.size });
+            batch.meta.push(Meta { pts, dts, end, key: f.key, size: f.size });
             batch.data.extend_from_slice(&data[f.offset..f.offset + f.size]);
             // Al reproductor, en orden de decodificacion (el del segmento).
             batch.samples.push(MseSample {
@@ -630,34 +631,32 @@ fn take_media(cx: &Cx, d: u64, b: u64, frames: Vec<Frame>, data: &[u8], batches:
     Ok(highest)
 }
 
-/// Quita de una pista lo que se presenta en [start, end) y lo que depende de ello hasta el
-/// siguiente fotograma clave. Devuelve los bytes liberados.
+/// Quita de una pista lo que se presenta en [start, end) y lo que depende de ello. Devuelve los
+/// bytes liberados.
 fn remove_meta(t: &mut TrackState, start: f64, end: f64) -> usize {
     cut_frames(&mut t.frames, ticks(start), ticks(end))
 }
 
 /// [`remove_meta`] sobre las muestras, ordenadas por `pts` y con los instantes en tics, como quita
-/// el reproductor. Solo recorre desde la primera que puede caer: anadir por el final no toca nada.
+/// el reproductor. Como Chrome, va en orden de decodificacion: de la primera que se presenta desde
+/// `start` hasta el primer fotograma clave desde `end`, con lo que dependa de ella aunque se
+/// presente antes (los B). Solo recorre desde el ultimo clave anterior: anadir por el final no
+/// toca nada.
 fn cut_frames(frames: &mut Vec<Meta>, start: i64, end: i64) -> usize {
     let from = frames.partition_point(|f| ticks(f.pts) < start);
-    if from == frames.len() {
+    if !frames.get(from).is_some_and(|f| ticks(f.pts) < end) {
         return 0;
     }
+    let first = frames[from..].iter().map(|f| f.dts).fold(f64::INFINITY, f64::min);
+    let stop = frames[from..].iter().filter(|f| f.key && ticks(f.pts) >= end).map(|f| f.dts).fold(f64::INFINITY, f64::min);
+    let back = frames[..from].iter().rposition(|f| f.key).unwrap_or(0);
     let mut freed = 0;
-    let mut cut = false;
-    for f in frames.split_off(from) {
-        let pts = ticks(f.pts);
-        if pts < end {
-            cut = true;
+    for f in frames.split_off(back) {
+        if f.dts >= first && f.dts < stop {
             freed += f.size;
-            continue;
+        } else {
+            frames.push(f);
         }
-        if cut && !f.key {
-            freed += f.size;
-            continue;
-        }
-        cut = false;
-        frames.push(f);
     }
     freed
 }
@@ -815,8 +814,10 @@ fn end_of_stream(cx: &Cx, rt: &mut Runtime, ms: Value, d: u64, error: Option<(u8
     match error {
         Some((code, why)) => send(cx, media, MseRequest::Error(code, why)),
         None => {
-            // Sin error: la duracion pasa a ser el final de lo que hay.
-            let end = ms_ranges(cx, d).last().map_or(0.0, |r| r.1);
+            // Sin error: la duracion pasa a ser el final de lo que hay, de la pista que mas llegue.
+            let ends =
+                tracks_of(cx, d).into_iter().filter_map(|b| sb_data(cx, b, |x| x.tracks.iter().flat_map(|t| &t.frames).fold(0.0f64, |m, f| m.max(f.end))));
+            let end = ends.fold(0.0, f64::max);
             let longer = ms_data(cx, d, |m| {
                 let c = (m.duration - end).abs() > 1e-6;
                 m.duration = end;
@@ -1460,22 +1461,46 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 mod tests {
     use super::*;
 
-    /// Lo mismo recorriendo todas las muestras.
+    /// Lo mismo recorriendo todas las muestras en orden de decodificacion, como el reproductor.
     fn cut_all(frames: &mut Vec<Meta>, start: i64, end: i64) -> usize {
-        let mut freed = 0;
-        let mut cut = false;
-        frames.retain(|f| {
-            let pts = ticks(f.pts);
-            if pts >= start && pts < end {
-                cut = true;
-            } else if !(cut && pts >= end && !f.key) {
-                cut &= pts < end;
-                return true;
+        let mut order: Vec<usize> = (0..frames.len()).collect();
+        order.sort_by(|a, b| frames[*a].dts.total_cmp(&frames[*b].dts));
+        let mut gone = vec![false; frames.len()];
+        if frames.iter().any(|f| (start..end).contains(&ticks(f.pts))) {
+            let first = order.iter().position(|i| ticks(frames[*i].pts) >= start).unwrap();
+            for i in &order[first..] {
+                if frames[*i].key && ticks(frames[*i].pts) >= end {
+                    break;
+                }
+                gone[*i] = true;
             }
-            freed += f.size;
-            false
-        });
+        }
+        let freed = frames.iter().zip(&gone).filter(|(_, g)| **g).map(|(f, _)| f.size).sum();
+        let mut gone = gone.into_iter();
+        frames.retain(|_| !gone.next().unwrap());
         freed
+    }
+
+    /// Grupos cerrados de 1 a 8 muestras, la primera clave, las demas en cualquier orden de
+    /// presentacion (fotogramas B), ordenadas por `pts`.
+    fn groups(random: &mut impl FnMut(u64) -> u64) -> Vec<Meta> {
+        let mut frames = Vec::new();
+        let mut at = 0;
+        for _ in 0..random(6) {
+            let n = 1 + random(8);
+            let mut slots: Vec<u64> = (1..n).collect();
+            for i in (1..slots.len()).rev() {
+                slots.swap(i, random(i as u64 + 1) as usize);
+            }
+            for (decoded, slot) in std::iter::once(0).chain(slots).enumerate() {
+                let pts = (at + slot) as f64 / 10.0;
+                let dts = (at + decoded as u64) as f64 / 10.0 - 0.3;
+                frames.push(Meta { pts, dts, end: pts + 0.1, key: decoded == 0, size: frames.len() + 1 });
+            }
+            at += n + random(3);
+        }
+        frames.sort_by(|a, b| a.pts.total_cmp(&b.pts));
+        frames
     }
 
     #[test]
@@ -1487,16 +1512,9 @@ mod tests {
             seed ^= seed << 17;
             seed % n
         };
-        for _ in 0..3000 {
-            let mut at = 0;
-            let frames: Vec<Meta> = (0..random(40))
-                .map(|i| {
-                    // Con repetidos.
-                    at += random(3);
-                    Meta { pts: at as f64 / 10.0, end: (at + 1) as f64 / 10.0, key: random(4) == 0, size: i as usize + 1 }
-                })
-                .collect();
-            let start = random(100) as i64 - 10;
+        for _ in 0..5000 {
+            let frames = groups(&mut random);
+            let start = random(300) as i64 - 10;
             let end = start + random(40) as i64 - 5;
             let (start, end) = (ticks(start as f64 / 10.0), ticks(end as f64 / 10.0));
             let (mut a, mut b) = (frames.clone(), frames);
@@ -1505,5 +1523,18 @@ mod tests {
             let pts = |v: &[Meta]| v.iter().map(|f| (ticks(f.pts), f.size)).collect::<Vec<_>>();
             assert_eq!(pts(&a), pts(&b), "{start} {end}");
         }
+    }
+
+    /// Como Chrome: quitar desde un instante en medio de un grupo con fotogramas B se lleva
+    /// tambien los que se presentan antes pero dependen de lo quitado.
+    #[test]
+    fn removing_takes_the_earlier_b_frames_that_depend_on_what_goes() {
+        // En orden de decodificacion: I0 P4 B2 b1 b3, y otro grupo I5.
+        let order = [(0, true), (4, false), (2, false), (1, false), (3, false), (5, true)];
+        let mut frames: Vec<Meta> =
+            order.iter().enumerate().map(|(d, &(p, key))| Meta { pts: f64::from(p), dts: d as f64, end: f64::from(p + 1), key, size: 1 }).collect();
+        frames.sort_by(|a, b| a.pts.total_cmp(&b.pts));
+        assert_eq!(cut_frames(&mut frames, ticks(3.0), ticks(3.5)), 4, "desde el P: se van 1, 2, 3 y 4");
+        assert_eq!(frames.iter().map(|f| f.pts).collect::<Vec<_>>(), [0.0, 5.0]);
     }
 }
