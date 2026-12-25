@@ -49,6 +49,10 @@ struct St {
     transform: Matrix,
     fill: Style,
     stroke: Style,
+    /// Como se leen `fill`, `stroke` y `shadow_color` cuando no es en hexadecimal.
+    fill_css: Option<Arc<str>>,
+    stroke_css: Option<Arc<str>>,
+    shadow_css: Option<Arc<str>>,
     line: StrokeStyle,
     alpha: f32,
     op: CompositeOp,
@@ -98,6 +102,9 @@ impl Default for St {
             transform: IDENTITY,
             fill: Style::Color([0, 0, 0, 255]),
             stroke: Style::Color([0, 0, 0, 255]),
+            fill_css: None,
+            stroke_css: None,
+            shadow_css: None,
             line: StrokeStyle { width: 1.0, cap: 0, join: 0, miter_limit: 10.0, dashes: Vec::new(), dash_offset: 0.0 },
             alpha: 1.0,
             op: CompositeOp::SourceOver,
@@ -353,9 +360,13 @@ fn matrix_init(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Matrix> {
 
 fn style_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResult {
     let d = this_ctx(cx, rt, call)?;
-    let s = with_ctx(cx, d, |c| if stroke { c.st.stroke } else { c.st.fill }).unwrap_or(Style::Color([0, 0, 0, 255]));
+    let (s, css) = with_ctx(cx, d, |c| if stroke { (c.st.stroke, c.st.stroke_css.clone()) } else { (c.st.fill, c.st.fill_css.clone()) })
+        .unwrap_or((Style::Color([0, 0, 0, 255]), None));
     match s {
-        Style::Color(c) => sv(rt, &color_string(c)),
+        Style::Color(c) => match css {
+            Some(text) => sv(rt, &text),
+            None => sv(rt, &color_string(c)),
+        },
         Style::Obj(_) => cx.slot_get(rt, call.this, if stroke { "ss" } else { "fs" }),
     }
 }
@@ -374,8 +385,9 @@ fn style_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostRe
         return UNDEF;
     }
     let s = to_str(cx, rt, v)?;
-    if let Some(c) = parse_color(&s) {
-        with_ctx(cx, d, |cc| if stroke { cc.st.stroke = Style::Color(c) } else { cc.st.fill = Style::Color(c) });
+    if let Some(c) = parse_css_color(&s) {
+        let (color, text) = (Style::Color(c.to_rgba8()), modern_color_text(c));
+        with_ctx(cx, d, |cc| if stroke { (cc.st.stroke, cc.st.stroke_css) = (color, text) } else { (cc.st.fill, cc.st.fill_css) = (color, text) });
     }
     UNDEF
 }
@@ -2035,14 +2047,17 @@ fn ctx_methods(c: Cls) -> Cls {
         "shadowColor",
         |cx, rt, call| {
             let d = this_ctx(cx, rt, call)?;
-            let c = with_ctx(cx, d, |c| c.st.shadow_color).unwrap_or([0; 4]);
-            sv(rt, &color_string(c))
+            let (c, css) = with_ctx(cx, d, |c| (c.st.shadow_color, c.st.shadow_css.clone())).unwrap_or(([0; 4], None));
+            match css {
+                Some(text) => sv(rt, &text),
+                None => sv(rt, &color_string(c)),
+            }
         },
         |cx, rt, call| {
             let d = this_ctx(cx, rt, call)?;
             let s = arg_str(cx, rt, call, 0)?;
-            if let Some(c) = parse_color(&s) {
-                with_ctx(cx, d, |cc| cc.st.shadow_color = c);
+            if let Some(c) = parse_css_color(&s) {
+                with_ctx(cx, d, |cc| (cc.st.shadow_color, cc.st.shadow_css) = (c.to_rgba8(), modern_color_text(c)));
             }
             UNDEF
         },

@@ -1,19 +1,32 @@
 //! Valores de texto del contexto 2D: colores, `font` y `filter`.
 
 use crate::canvas_api::{CanvasFilter, FontSpec};
+use rsm_css::{AbsColor, ColorSpace};
+use std::sync::Arc;
 
-/// Color CSS a RGBA sin premultiplicar. `currentcolor` es negro (no hay estilo del lienzo).
-pub fn parse_color(s: &str) -> Option<[u8; 4]> {
+/// Color CSS en su espacio. `currentcolor` es negro (no hay estilo del lienzo) y `light-dark()`,
+/// que depende de el, no vale (como en Chrome).
+pub fn parse_css_color(s: &str) -> Option<AbsColor> {
     let t = s.trim();
-    if t.is_empty() || t.contains([';', '{', '}', '!']) || t.len() > 4096 {
+    if t.is_empty() || t.len() > 4096 || t.to_ascii_lowercase().contains("light-dark(") {
         return None;
     }
-    let block = rsm_css::DeclarationBlock::parse(&format!("color:{t}"), &rsm_css::ParseOptions::default());
-    let d = block.declarations().first()?;
-    match &d.value {
-        rsm_css::Value::Parsed(rsm_css::PropertyValue::color(c)) => Some(c.resolve(rsm_css::AbsColor::BLACK).to_rgba8()),
-        _ => None,
-    }
+    Some(rsm_css::Color::parse_detached(t)?.resolve(AbsColor::BLACK))
+}
+
+/// Color CSS a RGBA sin premultiplicar.
+pub fn parse_color(s: &str) -> Option<[u8; 4]> {
+    parse_css_color(s).map(AbsColor::to_rgba8)
+}
+
+/// Como lee Chrome un color de los espacios nuevos (`lab()`, `color()`, una mezcla): como CSS.
+/// `None` para los de siempre, que van en hexadecimal (ver [`color_string`]).
+pub fn modern_color_text(c: AbsColor) -> Option<Arc<str>> {
+    (c.space != ColorSpace::Legacy).then(|| {
+        let mut text = String::new();
+        c.write(&mut text);
+        text.into()
+    })
 }
 
 /// Serializacion de un color como la de los navegadores para `fillStyle`.

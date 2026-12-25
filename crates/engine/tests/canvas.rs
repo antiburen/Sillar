@@ -761,3 +761,41 @@ fn text_lengths_ignore_case_and_stay_finite() {
     assert_eq!(out, "10000px serif|100px serif|10000px serif|10000px serif|10000px serif");
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Como Chrome: un color de los espacios nuevos (y el resultado de `color-mix` o de un color
+/// relativo) se lee como CSS, no en hexadecimal; los de siempre, como siempre.
+#[test]
+fn modern_colors_are_read_back_as_css() {
+    let mut t = page("<canvas id=c width=4 height=4></canvas><script>window.x = c.getContext('2d');</script>");
+    let cases = [
+        ("lab(50 40 59.5)", "lab(50 40 59.5)"),
+        ("lch(50% 70 0.5turn / .3)", "lch(50 70 180 / 0.3)"),
+        ("oklab(60% 25% 25%)", "oklab(0.6 0.1 0.1)"),
+        ("oklch(0.5 0.1 none)", "oklch(0.5 0.1 none)"),
+        ("color(display-p3 1 0 0)", "color(display-p3 1 0 0)"),
+        ("color(xyz 0.2 0.3 0.4)", "color(xyz-d65 0.2 0.3 0.4)"),
+        ("color-mix(in srgb, red, blue)", "color(srgb 0.5 0 0.5)"),
+        ("color-mix(in hsl, red, blue)", "color(srgb 1 0 1)"),
+        ("color-mix(in srgb, currentcolor, blue)", "color(srgb 0 0 0.5)"),
+        ("rgb(from red r g b)", "color(srgb 1 0 0)"),
+        ("hsl(120 100% 25%)", "#008000"),
+        ("hwb(0 0% 0% / 0.5)", "rgba(255, 0, 0, 0.5)"),
+        // Los colores del sistema, en su esquema claro.
+        ("canvastext", "#000000"),
+        // Depende del estilo del lienzo: no vale.
+        ("light-dark(red, blue)", "#010203"),
+    ];
+    for (set, read) in cases {
+        for name in ["fillStyle", "strokeStyle", "shadowColor"] {
+            assert_eq!(t.js(&format!("x.{name} = '#010203'; x.{name} = '{set}'; x.{name}")), read, "{name} = {set}");
+        }
+    }
+    // Lo que no es un color no cambia nada, y `restore` devuelve el anterior con su forma.
+    assert_eq!(
+        t.js("x.fillStyle = 'oklch(0.6 0.2 30)'; x.save(); x.fillStyle = 'red'; x.fillStyle = 'red blue'; x.fillStyle = 'inherit'; const a = x.fillStyle; x.restore(); a + '|' + x.fillStyle"),
+        "#ff0000|oklch(0.6 0.2 30)"
+    );
+    t.js("x.fillStyle = 'color-mix(in srgb, red, blue)'; x.fillRect(0, 0, 4, 4);");
+    assert!(near(px(&mut t, "x", 1, 1), [128, 0, 128, 255], 2));
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}

@@ -483,6 +483,15 @@ impl Color {
         Self::parse_with(p, cx, false)
     }
 
+    /// Un color suelto y entero, sin elemento (lienzos): los colores del sistema van en su
+    /// esquema claro.
+    pub fn parse_detached(text: &str) -> Option<Self> {
+        let toks = tokenize(text);
+        let mut p = Parser::new(text, &toks);
+        let color = Self::parse(&mut p, &Ctx::parse_time(false, None))?;
+        p.finish().map(|()| color)
+    }
+
     /// Con `hashless`, admite el hexadecimal sin `#` del modo quirks.
     pub fn parse_with(p: &mut Parser, cx: &Ctx, hashless: bool) -> Option<Self> {
         p.attempt(|p| match p.next()? {
