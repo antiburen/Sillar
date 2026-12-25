@@ -160,7 +160,8 @@ fn history_state(cx: &Cx, rt: &mut Runtime, call: &CallInfo, replace: bool) -> H
     need(cx, rt, call, 2, if replace { "replaceState" } else { "pushState" })?;
     let state = eventloop::structured_clone_for_storage(cx, rt, call.arg(0))?;
     let cur = page::doc_url(cx);
-    let url = match opt_str(cx, rt, call.arg(2))?.filter(|_| !call.arg(2).is_null()) {
+    // Vacia es la del documento, con su fragmento (no lo que daria resolverla).
+    let url = match opt_str(cx, rt, call.arg(2))?.filter(|s| !call.arg(2).is_null() && !s.is_empty()) {
         Some(s) => {
             let Some(url) = page::resolve(cx, &s) else { return Err(dom_err(cx, rt, "SecurityError", "The URL is invalid.")) };
             if !history::rewritable(&cur, &url) {
