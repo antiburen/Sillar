@@ -160,8 +160,8 @@ impl Window {
             Some(_) => crate::worker::global_names(&mut rt).map_err(|e| e.to_string())?,
             None => Vec::new(),
         };
-        // El mismo idioma que anuncia `navigator.language`, no el del sistema.
-        rt.set_default_locale(o.languages.first().map_or("en-US", |s| s.as_str()));
+        // Sale del mismo idioma que anuncia `navigator.language`, no del sistema.
+        rt.set_default_locale(&ui_locale(o.languages.first().map_or("", |s| s.as_str())));
         let cx = crate::global::install(&mut rt, host, &o, doc, worker.is_some(), Install::First)?;
         cx.wk.set_task_limit(o.task_time_limit);
         let mut w = Window::around(Slot(Some(Box::new(rt))), cx, &o);
@@ -2378,4 +2378,34 @@ fn input_timing(event: &crate::TrustedEvent) -> Option<(&str, bool)> {
         E::Simple { kind, cancelable, .. } => Some((kind, *cancelable)),
         E::Animation { .. } | E::Transition { .. } => None,
     }
+}
+
+/// El idioma por defecto de `Intl` es, como en Chrome, el de su interfaz: una etiqueta de las que
+/// Chrome tiene traducidas, no la del sistema tal cual (`es-ES` da `es`; `es-AR`, `es-419`; `en-IN`,
+/// `en-GB`).
+fn ui_locale(language: &str) -> String {
+    let mut parts = language.split('-');
+    let lang = parts.next().unwrap_or_default().to_ascii_lowercase();
+    let (mut region, mut traditional) = (String::new(), false);
+    for part in parts.take(2) {
+        match part.len() {
+            4 => traditional = part.eq_ignore_ascii_case("Hant"),
+            2 | 3 => region = part.to_ascii_uppercase(),
+            _ => {}
+        }
+    }
+    let tag = match (lang.as_str(), region.as_str()) {
+        ("", _) => "en-US",
+        ("es", "" | "ES") => "es",
+        ("es", _) => "es-419",
+        ("en", "" | "US" | "PH") => "en-US",
+        ("en", _) => "en-GB",
+        ("pt", "" | "BR") => "pt-BR",
+        ("pt", _) => "pt-PT",
+        ("zh", "HK" | "MO" | "TW") => "zh-TW",
+        ("zh", _) if traditional => "zh-TW",
+        ("zh", _) => "zh-CN",
+        _ => return lang,
+    };
+    tag.to_string()
 }

@@ -132,6 +132,7 @@ fn ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     let d = Digits::read(rt, o, 0, 3, notation == "compact")?;
     let r = rt.resolve_locale(&requested, &mut []);
     let mut nf = number::plain(&r);
+    nf.locale = rt.without_region(nf.locale, &["pt-PT"]);
     nf.notation = notation;
     nf.compact_display = compact_display;
     nf.d = d;

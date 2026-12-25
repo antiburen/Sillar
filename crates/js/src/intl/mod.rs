@@ -251,6 +251,18 @@ impl Runtime {
         Ok(out)
     }
 
+    /// El idioma que dan el `Collator` y el `PluralRules` de Chrome: sin region, salvo que la
+    /// etiqueta tenga reglas propias (`own`) o sea el idioma por defecto.
+    pub(crate) fn without_region(&self, locale: String, own: &[&str]) -> String {
+        let Some(mut tag) = Tag::parse(&locale) else { return locale };
+        let base = tag.base_name();
+        if base == self.default_locale().0 || own.contains(&base.as_str()) {
+            return locale;
+        }
+        tag.region.clear();
+        tag.to_string()
+    }
+
     /// ResolveLocale con busqueda por recorte. Rellena el valor de cada clave de `keys`.
     pub(crate) fn resolve_locale(&mut self, requested: &[String], keys: &mut [KeyReq]) -> Resolved {
         let mut found: Option<(String, &'static str, Tag)> = None;

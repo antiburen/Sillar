@@ -197,7 +197,7 @@ pub(crate) fn create(rt: &mut Runtime, locales: Value, options: Value) -> Res<Co
     let sensitivity = rt.opt_enum_or(opts, "sensitivity", &["base", "accent", "case", "variant"], "variant")?;
     let ignore_punctuation = rt.opt_bool(opts, "ignorePunctuation")?.unwrap_or(false);
     Ok(Collator {
-        locale: r.locale,
+        locale: rt.without_region(r.locale, &["en-US"]),
         usage,
         sensitivity,
         ignore_punctuation,

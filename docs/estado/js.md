@@ -122,7 +122,8 @@ prometen que `Collator` ordene con `emoji`, `eor` o `phonebk` ni que `NumberForm
   (bit a bit como Chrome salvo en menos de un argumento de cada 5 000, donde Chrome no redondea bien). El resto son las de
   la biblioteca del sistema: `sin`, `cos`, `tan` y las hiperbólicas difieren de Chrome en el último bit en parte de los
   argumentos, como Firefox.
-- Privacidad: el idioma es el de `navigator.language` y la zona, como en Chrome, la de Windows por su nombre IANA.
+- Privacidad: el idioma sale del de `navigator.language` como en Chrome, que usa el de su interfaz (`es-ES` da `es`;
+  `es-AR`, `es-419`; `en-IN`, `en-GB`), y la zona, como en Chrome, la de Windows por su nombre IANA.
 - Zonas: las 418 de CLDR y sus alias, con el nombre canónico que anuncia Chrome (`Asia/Kolkata` es `Asia/Calcutta`). Sus
   cambios de hora, de 1800 a 2101, salen del ICU de Windows a través del navegador (`set_zone_rules`; el script espera la
   respuesta la primera vez, y el navegador carga entonces `icu.dll`). La base es la que traiga Windows: a `America/Coyhaique`,
