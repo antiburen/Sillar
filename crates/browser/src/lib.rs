@@ -40,6 +40,7 @@ pub mod page_pip;
 pub mod page_pointer;
 mod pages;
 pub(crate) mod permission_policy;
+mod power;
 pub(crate) mod question_guard;
 mod question_keys;
 mod recording;

@@ -9,6 +9,7 @@ pub mod location;
 pub mod media;
 pub mod memory;
 pub mod net;
+pub mod power;
 pub mod process;
 pub mod replace;
 pub mod sandbox;

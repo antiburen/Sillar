@@ -193,9 +193,24 @@ impl Processes {
         }
     }
 
+    /// `navigator.wakeLock`: contexto seguro y la politica del documento. Que se vea lo dice el
+    /// navegador en cada momento ([`Self::power_wanted`]).
+    fn wake_lock(&mut self, page: PageId, doc: DocumentId, held: bool) {
+        let may = held
+            && self
+                .pages
+                .get(&page)
+                .and_then(|p| p.ctx.as_ref())
+                .is_some_and(|c| location::allowed(&c.origin, &self.ancestor_origins(page), c.policy.enabled(Feature::ScreenWakeLock)).is_ok());
+        if let Some(p) = self.pages.get_mut(&page) {
+            p.wake_lock = may.then_some(doc);
+        }
+    }
+
     pub(crate) fn on_device(&mut self, host: u32, page: PageId, doc: DocumentId, op: DeviceOp, out: &mut Vec<PageEvent>) {
         match op {
             DeviceOp::WatchPads {} => self.gamepads_watch(host, page, doc),
+            DeviceOp::WakeLock { held } => self.wake_lock(page, doc, held),
             DeviceOp::Sense { kind, interval_ms } => self.sensor_wanted(host, page, doc, kind, interval_ms),
             DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume } => {
                 // Como Chrome, solo habla quien el usuario ha tocado.

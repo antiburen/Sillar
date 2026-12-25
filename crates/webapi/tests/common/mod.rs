@@ -103,6 +103,8 @@ pub struct Shared {
     pub gamepads_blocked: std::cell::Cell<bool>,
     /// La politica de permisos quita los sensores.
     pub sensors_blocked: std::cell::Cell<bool>,
+    /// La politica de permisos no incluye `screen-wake-lock`.
+    pub wake_lock_blocked: std::cell::Cell<bool>,
     pub device_ops: RefCell<Vec<rsm_webapi::devices::DeviceOp>>,
     /// Error de todos los elementos multimedia (`MediaError`): codigo y mensaje.
     pub media_error: RefCell<Option<(u8, String)>>,
@@ -569,6 +571,7 @@ impl Host for TestHost {
     fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool {
         match what {
             rsm_webapi::devices::Policy::Gamepad => !self.0.gamepads_blocked.get(),
+            rsm_webapi::devices::Policy::ScreenWakeLock => !self.0.wake_lock_blocked.get(),
             _ => !self.0.sensors_blocked.get(),
         }
     }

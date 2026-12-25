@@ -75,6 +75,7 @@ pub enum Policy {
     Accelerometer,
     Gyroscope,
     Magnetometer,
+    ScreenWakeLock,
 }
 
 /// `id` lo elige la API web, unico en su documento.
@@ -90,6 +91,10 @@ pub enum DeviceOp {
     },
     StopLocating {
         id: u32,
+    },
+    /// El documento quiere (o deja de querer) la pantalla encendida (`navigator.wakeLock`).
+    WakeLock {
+        held: bool,
     },
     /// El documento quiere saber de los mandos de juego.
     WatchPads {},

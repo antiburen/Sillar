@@ -328,6 +328,14 @@ Pistas de texto, fotogramas, tono y sesión de medios:
 - `loading="lazy"` en `<video>` y `<audio>`: hasta estar cerca de lo visible (el margen de las imágenes) no se elige
   recurso ni se pide nada; sin caja (`<audio>` sin controles, `display:none`, fuera del documento) espera siempre.
   `play()` no lo adelanta. Un `srcObject` no espera.
+- Pantalla y suspensión: mientras un `<video>` se reproduce a la vista (pestaña activa, ventana sin minimizar, o la
+  ventana flotante) Windows no apaga la pantalla; mientras suena algo, no suspende el equipo. Se pide con
+  `PowerCreateRequest` desde el navegador (se ve en `powercfg /requests`) y no cambia ningún ajuste. En pausa, oculto,
+  solo sonido o con el renderer colgado (se nota al darle entrada) no se sujeta la pantalla. A diferencia de Chrome, un vídeo mudo y pequeño que
+  se vea también la sujeta, y no se sabe si otra ventana tapa la nuestra.
+- `navigator.wakeLock` (solo en contextos seguros, con la política `screen-wake-lock`): la pantalla sigue encendida
+  mientras la página se vea; al ocultarse se sueltan sus `WakeLockSentinel` con `release`. Como mucho 256 a la vez.
+  No la hay en un marco `about:blank`.
 - `preservesPitch` (encendido por defecto): a otra velocidad el sonido se estira solapando trozos (WSOLA) en el mezclador
   del navegador. No hay `webkitPreservesPitch`, como en Chrome.
 - `navigator.mediaSession` guarda `metadata` (`MediaMetadata` con `artwork` y capítulos), `playbackState`,

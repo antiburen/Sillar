@@ -256,6 +256,15 @@ onmessage = e => {
 </script>"#
             .into(),
         "/cierra_aislado" => "<!doctype html><script>parent.close(); top.close(); parent.postMessage('hecho', '*');</script>".into(),
+        // `navigator.wakeLock`: se pide al cargar y al volver a la vista; pulsada, se cuelga.
+        "/despierta" => format!(
+            r#"<!doctype html><title>cargando</title>{BIG}<button id=go>colgar</button><script>
+const take = () => navigator.wakeLock.request().then(() => document.title = 'sujeta', e => document.title = e.name);
+document.onvisibilitychange = () => {{ if (!document.hidden) take(); }};
+go.onclick = () => {{ for (;;) {{}} }};
+take();
+</script>"#
+        ),
         "/cierra_libre" => "<!doctype html><script>top.close();</script>".into(),
         // Con una pregunta nuestra a la vista no sale otra ventana ni pestana que la tape.
         "/pregunta" => format!(
@@ -373,11 +382,15 @@ fn sites() -> Sites {
 
 /// Ejecuta el navegador con `script`; devuelve sus informes y el registro.
 fn run(tag: &str, script: &str) -> String {
+    run_with(tag, script, |_| {})
+}
+
+fn run_with(tag: &str, script: &str, tune: impl FnOnce(&mut Options)) -> String {
     let dir = std::env::temp_dir().join(format!("rsmium-ventanas-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
-    let opts = Options {
+    let mut opts = Options {
         profile_dir: Some(dir.join("perfil")),
         custom_profile: true,
         test_script: Some(dir.join("guion.txt")),
@@ -387,6 +400,7 @@ fn run(tag: &str, script: &str) -> String {
         urls: vec!["rsm://ajustes/".into()],
         ..Options::default()
     };
+    tune(&mut opts);
     assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
     let report = std::fs::read_to_string(dir.join("informe.txt")).unwrap_or_default();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
@@ -605,6 +619,33 @@ fn a_popup_of_a_sandboxed_frame_inherits_its_sandbox() {
     let mut answers = s.answers();
     answers.sort();
     assert_eq!(answers, ["quien/enlace/null", "quien/script/null"], "{log}");
+}
+
+/// Lo que `navigator.wakeLock` sujeta se suelta al ocultar la pestana, al minimizar, al navegar,
+/// al cerrarla, si el renderer se cuelga y si muere. En las pruebas no se llama a Windows.
+#[test]
+fn a_wake_lock_is_let_go_with_its_page() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let take = open(s.port, "/despierta", "sujeta") + "esperar_energia pantalla=true equipo=false\n";
+    let gone = "esperar_energia pantalla=false equipo=false\n";
+    let back = "esperar_energia pantalla=true\n";
+    let script = [
+        take.clone(),
+        // Otra pestana delante, y de vuelta.
+        format!("tecla ctrl+t\n{gone}tecla ctrl+1\n{back}"),
+        format!("minimizar\n{gone}restaurar\n{back}"),
+        format!("navegar http://127.0.0.1:{}/hijo?otra\nesperar_carga\n{gone}", s.port),
+        take.clone(),
+        format!("orden matar_pagina\n{gone}"),
+        take.clone(),
+        format!("tecla ctrl+t\n{gone}tecla ctrl+1\n{back}tecla ctrl+w\n{gone}"),
+        take,
+        format!("clic 200 300\nesperar_colgada\n{gone}salir\n"),
+    ];
+    run_with("despierta", &script.concat(), |o| o.input_hang_timeout = Some(std::time::Duration::from_secs(1)));
 }
 
 /// Como Chrome: la ventana que conoce a quien la abrio (`window.open`, `rel=opener`) estrena una

@@ -82,6 +82,8 @@
 //! Panel multimedia de Windows (en las pruebas no se toca el del sistema): `panel_medios
 //! <archivo>` anota lo que ensenaria, `esperar_panel <texto>` espera a que esa linea lo contenga
 //! y `boton_medios play|pause|stop|siguiente|anterior|ir:<ms>` pulsa un boton suyo.
+//! Energia (en las pruebas no se pide nada a Windows): `energia <archivo>` anota lo que se habria
+//! pedido y `esperar_energia <texto>` espera a que esa linea lo contenga.
 
 use crate::app::App;
 use crate::app::cmd::{Cmd, MenuItem, PageAction, SettingChange};
@@ -169,6 +171,8 @@ pub struct Runner {
     wait_floating_gone: Option<Instant>,
     /// `esperar_panel`: texto que espera en lo que ensenaria el panel multimedia y plazo.
     wait_panel: Option<(String, Instant)>,
+    /// `esperar_energia`: texto que espera en la linea de `energia` y plazo.
+    wait_power: Option<(String, Instant)>,
     /// `esperar_titulo`: prefijo que espera en el titulo de la pestana activa y plazo.
     wait_title: Option<(String, Instant)>,
     /// `esperar_videos_quietos`: plazo (solo un tope contra cuelgues).
@@ -268,6 +272,7 @@ impl Runner {
             wait_floating_frames: None,
             wait_floating_gone: None,
             wait_panel: None,
+            wait_power: None,
             wait_title: None,
             wait_abandoned: None,
             wait_unclaimed: None,
@@ -491,6 +496,15 @@ impl Runner {
                 log(&self.base, &format!("plazo agotado: esperar_panel {text} ({})", panel_line(app)));
             }
             self.wait_panel = None;
+        }
+        if let Some((text, limit)) = &self.wait_power {
+            if !power_line(app).contains(text.as_str()) {
+                if now < *limit {
+                    return false;
+                }
+                log(&self.base, &format!("plazo agotado: esperar_energia {text} ({})", power_line(app)));
+            }
+            self.wait_power = None;
         }
         if let Some(limit) = self.wait_floating_gone {
             if app.floating.is_some() {
@@ -1523,6 +1537,15 @@ impl Runner {
                     self.wait_panel = Some((rest.to_string(), now + Duration::from_secs(60)));
                     return false;
                 }
+                "energia" => {
+                    let path = self.path(rest);
+                    let line = power_line(app) + "\n";
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(line.as_bytes()));
+                }
+                "esperar_energia" => {
+                    self.wait_power = Some((rest.to_string(), now + Duration::from_secs(60)));
+                    return false;
+                }
                 "boton_medios" => {
                     use rsm_sys::window::PanelButton;
                     let b = match rest {
@@ -2143,6 +2166,12 @@ fn parse_key(s: &str) -> (u16, Modifiers) {
         }
     }
     (key, m)
+}
+
+/// Lo que se le habria pedido a Windows, en una linea.
+fn power_line(app: &App) -> String {
+    let (display, system) = app.s.power.wanted;
+    format!("energia pantalla={display} equipo={system}")
 }
 
 /// Lo que ensenaria el panel multimedia de Windows, en una linea.

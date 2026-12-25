@@ -95,6 +95,7 @@ impl DocContext {
             | bit(Feature::Gyroscope, p::frame_features::GYROSCOPE)
             | bit(Feature::Magnetometer, p::frame_features::MAGNETOMETER)
             | bit(Feature::SyncXhr, p::frame_features::SYNC_XHR)
+            | bit(Feature::ScreenWakeLock, p::frame_features::WAKE_LOCK)
     }
 
     /// URL con la que el documento usa la red, las cookies y las politicas: la suya o, si no

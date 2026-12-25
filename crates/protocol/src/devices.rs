@@ -104,6 +104,8 @@ wire_enum! {
         PauseSpeech = 8 { paused: bool },
         /// El documento quiere la lista de voces.
         ListVoices = 9 {},
+        /// El documento quiere (o deja de querer) la pantalla encendida.
+        WakeLock = 10 { held: bool },
     }
 }
 

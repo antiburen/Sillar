@@ -9,6 +9,7 @@ pub(crate) fn to_browser(op: w::DeviceOp) -> p::DeviceOp {
         w::DeviceOp::Locate { id, high_accuracy, watch, maximum_age_ms } => p::DeviceOp::Locate { id, high_accuracy, watch, maximum_age_ms },
         w::DeviceOp::StopLocating { id } => p::DeviceOp::StopLocating { id },
         w::DeviceOp::WatchPads {} => p::DeviceOp::WatchPads {},
+        w::DeviceOp::WakeLock { held } => p::DeviceOp::WakeLock { held },
         w::DeviceOp::Sense { kind, interval_ms } => p::DeviceOp::Sense { kind, interval_ms },
         w::DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume } => p::DeviceOp::Speak { id, text, voice, lang, rate, pitch, volume },
         w::DeviceOp::CancelSpeech {} => p::DeviceOp::CancelSpeech {},

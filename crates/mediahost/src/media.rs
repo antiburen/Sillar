@@ -1339,6 +1339,16 @@ impl MediaHub {
         self.find(page, id).is_some_and(|p| self.inner.mixer().playing(p.key))
     }
 
+    /// Los videos que se reproducen y su elemento ensena: la pagina de cada uno y si es el de la
+    /// ventana flotante.
+    pub fn playing_videos(&self) -> Vec<(PageId, bool)> {
+        let Some(mixer) = lock(&self.inner.mixer).clone() else { return Vec::new() };
+        let floating = *lock(&self.inner.floating);
+        let players: Vec<Arc<Player>> = lock(&self.inner.players).values().cloned().collect();
+        let on = |p: &&Arc<Player>| mixer.playing(p.key) && mixer.has_video(p.key) && !lock(&p.early).hidden;
+        players.iter().filter(on).map(|p| (p.page, floating == Some((p.page, p.id)))).collect()
+    }
+
     /// El video que ensena la ventana flotante: se ve aunque su pagina no, asi que su reloj sigue.
     pub fn set_floating(&self, shown: Option<(PageId, PlayerId)>) {
         let old = std::mem::replace(&mut *lock(&self.inner.floating), shown);

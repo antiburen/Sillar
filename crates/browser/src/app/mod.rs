@@ -133,6 +133,8 @@ pub struct Shared {
     pub gpu_decoders: GpuDecoders,
     pub clipboard: bool,
     pub(crate) page_clipboard: crate::clipboard::PageClipboard,
+    /// Lo que se le pide a Windows que no apague ni suspenda.
+    pub(crate) power: crate::power::Power,
     pub test: bool,
     /// Lo que contestara cada selector de archivos en el modo de prueba (orden `elegir`).
     pub(crate) test_files: std::collections::VecDeque<Vec<PathBuf>>,
@@ -466,6 +468,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         gpu_decoders: [(false, false, None, None); 2],
         clipboard: !test,
         page_clipboard: crate::clipboard::PageClipboard::new(!test),
+        power: Default::default(),
         test,
         test_files: Default::default(),
         window_size: opts.window_size,

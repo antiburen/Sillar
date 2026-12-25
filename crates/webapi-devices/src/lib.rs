@@ -15,6 +15,7 @@ mod location;
 mod motion;
 mod pads;
 mod speech;
+mod wake_lock;
 
 use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::{call, get};
@@ -74,7 +75,14 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     location::install(cx, rt)?;
     pads::install(cx, rt)?;
     motion::install(cx, rt)?;
-    speech::install(cx, rt)
+    speech::install(cx, rt)?;
+    wake_lock::install(cx, rt)
+}
+
+/// El documento se oculta: se sueltan sus `WakeLockSentinel`.
+#[doc(hidden)]
+pub fn release_wake_locks(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    wake_lock::release_all(cx, rt)
 }
 
 /// La pagina escucha en la ventana a `ty` (`devicemotion` o `deviceorientation*`).

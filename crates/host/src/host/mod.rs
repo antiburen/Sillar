@@ -28,6 +28,7 @@ pub mod fonts;
 mod hints;
 mod idb;
 mod media_panel;
+mod power;
 pub use media_panel::{MediaPanelSource, clean_shown};
 pub mod isolation;
 /// Plazos de los service workers ([`HostConfig::service_workers`]).
@@ -521,6 +522,8 @@ pub(crate) struct PageState {
     pub(crate) tree: frames::Node,
     /// Lo que suena en el documento que lo dijo (ver [`Processes::media_panel`]).
     media_panel: Option<(DocumentId, rsm_protocol::MediaPanelInfo)>,
+    /// El documento que pidio la pantalla encendida y no la ha soltado.
+    pub(crate) wake_lock: Option<DocumentId>,
     /// El documento anterior, para sus ultimas escrituras.
     pub(crate) retired: Option<storage_access::Retired>,
     /// Prioridad (`true`: segundo plano) que tenia su proceso al mandarle la pagina.
@@ -953,6 +956,7 @@ impl Processes {
                 console: VecDeque::new(),
                 tree: frames::Node::default(),
                 media_panel: None,
+                wake_lock: None,
                 retired: None,
                 background_at_create: None,
                 background_window: false,

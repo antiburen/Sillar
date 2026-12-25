@@ -9,7 +9,7 @@ use crate::isolation::{Bare, Sf};
 use rsm_url::{Origin, Url};
 
 /// Cuantos rasgos hay.
-const COUNT: usize = 15;
+const COUNT: usize = 16;
 
 /// Los rasgos que se aplican.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub enum Feature {
     Magnetometer,
     /// `XMLHttpRequest` sincrono en la ventana.
     SyncXhr,
+    ScreenWakeLock,
 }
 
 impl Feature {
@@ -49,6 +50,7 @@ impl Feature {
         Feature::Gyroscope,
         Feature::Magnetometer,
         Feature::SyncXhr,
+        Feature::ScreenWakeLock,
     ];
 
     pub fn name(self) -> &'static str {
@@ -68,6 +70,7 @@ impl Feature {
             Feature::Gyroscope => "gyroscope",
             Feature::Magnetometer => "magnetometer",
             Feature::SyncXhr => "sync-xhr",
+            Feature::ScreenWakeLock => "screen-wake-lock",
         }
     }
 

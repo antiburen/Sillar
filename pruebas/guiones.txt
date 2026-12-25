@@ -66,3 +66,4 @@ rsm:plugins | - | solo corre al instalar
 rsm:probe | - | no es un guion interno: un bucle para probar la interrupcion
 rsm:rendimiento | - | solo corre al instalar
 rsm:tiempos | - | no es un guion: origen de un mensaje de consola
+rsm:wake-lock | crates/webapi/tests/wake_lock.rs | the_wake_lock_script_uses_nothing_of_the_page

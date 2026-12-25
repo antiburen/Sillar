@@ -216,7 +216,7 @@ pub(crate) struct Node {
     /// Esta sonando.
     pub(crate) audible: bool,
     /// Esta hablando (`speechSynthesis`).
-    speaking: bool,
+    pub(crate) speaking: bool,
 }
 
 impl Node {

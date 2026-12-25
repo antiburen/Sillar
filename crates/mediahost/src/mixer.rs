@@ -589,6 +589,11 @@ impl Mixer {
         self.inner.lock().get(&player).map(|v| to_ticks(v.clock))
     }
 
+    /// Si `player` tiene imagen.
+    pub(crate) fn has_video(&self, player: u32) -> bool {
+        self.inner.lock().get(&player).is_some_and(|v| v.has_video)
+    }
+
     /// Si el video `player` tiene sonido.
     pub(crate) fn has_audio(&self, player: u32) -> bool {
         self.inner.lock().get(&player).is_some_and(|v| v.has_audio)

@@ -554,6 +554,14 @@ fn html(path: &str) -> Option<String> {
             "const n = () => [v.webkitAudioDecodedByteCount, v.webkitVideoDecodedByteCount].join('/');
              await when('canplaythrough'); await v.play(); await when('ended'); say(n()); v.load(); say('BYTES ' + n());",
         ),
+        "/pantalla" => page(
+            "<video id=v src=/clip.mp4 muted loop width=320 height=180></video><audio id=a src=/clip.mp4 loop muted></audio>",
+            "const step = () => new Promise(r => addEventListener('click', r, { once: true }));
+             await when('canplaythrough'); await v.play(); say('MUDO'); await step();
+             v.muted = false; say('SONORO'); await step();
+             v.pause(); say('PARADO'); await step();
+             a.muted = false; await a.play(); say('SOLO AUDIO');",
+        ),
         // Lo que usan las paginas con video: pistas de texto, `requestVideoFrameCallback`,
         // `preservesPitch`, `srcObject` y `mediaSession`.
         "/pistas" => page(
@@ -1803,6 +1811,38 @@ fn decoded_byte_counts_are_those_of_the_file() {
     assert!(n[0] > 0 && n[1] > 0, "{said:?}");
     assert!(n[0] + n[1] <= file && n[0] + n[1] > file / 2, "{said:?} de {file}");
     assert_eq!(said[1], "BYTES 0/0");
+}
+
+/// Lo que se le pediria a Windows (pantalla, equipo) segun lo que se reproduce y se ve: un video
+/// a la vista sujeta la pantalla, con sonido ademas el equipo; en pausa, oculto o solo audio no
+/// sujeta la pantalla. Cerrada la pagina o muerto su renderer no queda nada.
+#[test]
+fn a_video_in_view_keeps_the_screen_on_and_sound_keeps_the_computer_awake() {
+    let mut r = open("/pantalla");
+    let wants = |r: &mut Run, what: (bool, bool)| {
+        r.settle(&format!("{what:?}"), |r| r.p.power_wanted() == what);
+    };
+    r.until("MUDO");
+    wants(&mut r, (true, false));
+    let page = r.page;
+    r.p.set_visible(page, false);
+    wants(&mut r, (false, false));
+    r.p.set_visible(page, true);
+    wants(&mut r, (true, false));
+    r.click(600, 380);
+    r.until("SONORO");
+    wants(&mut r, (true, true));
+    r.p.set_visible(page, false);
+    wants(&mut r, (false, true));
+    r.p.set_visible(page, true);
+    r.click(600, 380);
+    r.until("PARADO");
+    wants(&mut r, (false, false));
+    r.click(600, 380);
+    r.until("SOLO AUDIO");
+    wants(&mut r, (false, true));
+    r.p.close_page(page);
+    assert_eq!(r.p.power_wanted(), (false, false));
 }
 
 /// Un `<track>` cargado de la red: las entradas entran y salen segun avanza el video de verdad,

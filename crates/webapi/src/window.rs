@@ -1195,6 +1195,9 @@ impl Window {
         self.cx.page.borrow_mut().hidden = hidden;
         self.run(|cx, rt| {
             let _ = rsm_webapi_perf::timeline::visibility_changed(cx, rt);
+            if cx.page.borrow().hidden {
+                let _ = rsm_webapi_devices::release_wake_locks(cx, rt);
+            }
             let root = cx.doc().root();
             let _ = crate::events::fire(cx, rt, crate::events::Tgt::Node(root), "visibilitychange", true, false, true);
         });
