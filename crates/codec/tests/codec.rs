@@ -793,6 +793,81 @@ impl BrBits {
     }
 }
 
+/// Un codigo de deflate: sus bits van del mas alto al mas bajo.
+fn deflate_code(w: &mut BrBits, code: u32, k: u32) {
+    w.put(code.reverse_bits() >> (32 - k), k);
+}
+
+/// Los datos pueden cortarse en cualquier byte. Cada vuelta gasta literales, una longitud y una
+/// distancia con todos sus bits extra: mas de lo que cabe en una recarga del lector, asi que con
+/// la entrada casi acabada no puede empezarse sin mirar si alcanza.
+#[test]
+fn inflate_pieces_cut_at_any_byte_match_one_pass() {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let mut raw: Vec<u8> = (0..20_000).map(|_| rng.next() as u8).collect();
+    let mut w = BrBits { out: Vec::new(), n: 0 };
+    // Un bloque sin comprimir, para tener lejos de donde copiar.
+    w.put(0, 3);
+    w.raw(&20_000u16.to_le_bytes());
+    w.raw(&(!20_000u16).to_le_bytes());
+    w.raw(&raw);
+    let from = w.out.len();
+    // Bloque dinamico con un simbolo de cada largo, de 1 a 14 bits, y dos de 15: el literal 200 y
+    // la longitud 284; la distancia 28, tambien de 15.
+    let mut lens = [0u32; 285 + 29];
+    for i in 0..13 {
+        lens[i] = i as u32 + 1;
+    }
+    (lens[256], lens[200], lens[284]) = (14, 15, 15);
+    for i in 0..15 {
+        lens[285 + i] = i as u32 + 1;
+    }
+    lens[285 + 28] = 15;
+    w.put(0b101, 3);
+    w.put(285 - 257, 5);
+    w.put(29 - 1, 5);
+    w.put(19 - 4, 4);
+    // Los largos van con 4 bits cada uno, sin repeticiones (16, 17 y 18).
+    for i in 0..19 {
+        w.put(if i < 3 { 0 } else { 4 }, 3);
+    }
+    for l in lens {
+        deflate_code(&mut w, l, 4);
+    }
+    for _ in 0..150 {
+        for _ in 0..rng.next() % 6 {
+            let short = rng.next() as u32 % 26;
+            if short < 13 {
+                deflate_code(&mut w, (2 << short) - 2, short + 1);
+                raw.push(short as u8);
+            } else {
+                deflate_code(&mut w, 0x7ffe, 15);
+                raw.push(200);
+            }
+        }
+        let (more, far) = (rng.next() as u32 % 31, rng.next() as u32 % 3000);
+        deflate_code(&mut w, 0x7fff, 15);
+        w.put(more, 5);
+        deflate_code(&mut w, 0x7fff, 15);
+        w.put(far, 13);
+        for _ in 0..227 + more {
+            raw.push(raw[raw.len() - 16_385 - far as usize]);
+        }
+    }
+    deflate_code(&mut w, (1 << 14) - 2, 14);
+    assert!(decompress(Format::Deflate, &w.out, 1 << 20).unwrap() == raw);
+    for cut in from..w.out.len() {
+        let (a, b) = w.out.split_at(cut);
+        let mut d = Decoder::new(Format::Deflate, 1 << 20);
+        let mut out = Vec::new();
+        for piece in [a, b] {
+            d.feed(piece, &mut out).unwrap_or_else(|e| panic!("cortado en {cut}: {e}"));
+        }
+        d.finish(&mut out).unwrap_or_else(|e| panic!("cortado en {cut}: {e}"));
+        assert!(out == raw, "cortado en {cut}");
+    }
+}
+
 /// Brotli con bloques sin comprimir grandes e inserciones de 300 000 y 30 000 literales en una
 /// sola orden (cuatro literales de 2 bits), y lo que debe salir. La de 30 000 lleva detras
 /// entrada de sobra, asi que va por el camino rapido de una orden entera.

@@ -230,9 +230,10 @@ impl Inflater {
     }
 }
 
-/// Entrada que garantiza un simbolo entero tras `refill`: 56 bits o mas en el acumulador (un
-/// literal o longitud de 15 bits, 5 extra, distancia de 15 y 13 extra suman 48).
-const FAST_IN: usize = 8;
+/// Entrada que garantiza una vuelta entera del bucle rapido. Recarga dos veces: con 8 bytes por
+/// delante, `refill` deja 56 bits o mas (lo que sigue a los literales pide 48 como mucho), y la
+/// primera gasta hasta 7 de los que necesita la segunda.
+const FAST_IN: usize = 16;
 
 /// Bucle rapido, como `inflate_fast` de zlib: mientras sobren entrada (`FAST_IN`) y sitio en el
 /// anillo, sin puntos de control (no puede faltar entrada a medias) y con varios literales por
