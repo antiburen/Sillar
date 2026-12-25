@@ -836,18 +836,23 @@ mod tests {
         !data.iter().fold(!0u32, |c, &b| (0..8).fold(c ^ u32::from(b), |c, _| (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())))
     }
 
+    /// Una imagen de las pruebas de rsm-image.
+    fn sample(name: &str) -> Vec<u8> {
+        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../image/tests/data").join(name)).expect("esta en rsm-image")
+    }
+
     #[test]
     fn animated_png_and_webp_play_as_many_times_as_they_say() {
         // Los dos de tres cuadros; aqui N es el total de vueltas y 0, sin fin. Como Chrome.
         for plays in [0u8, 1, 2] {
             let expected = if plays == 0 { 40 } else { usize::from(plays) * 3 };
-            let mut png = include_bytes!("../../image/tests/data/apng.png").to_vec();
+            let mut png = sample("apng.png");
             let at = png.windows(4).position(|w| w == b"acTL").unwrap();
             png[at + 8..at + 12].copy_from_slice(&u32::from(plays).to_be_bytes());
             let sum = crc(&png[at..at + 12]);
             png[at + 12..at + 16].copy_from_slice(&sum.to_be_bytes());
             assert_eq!(delivered(png), expected, "APNG con {plays}");
-            let mut webp = include_bytes!("../../image/tests/data/webp_anim.webp").to_vec();
+            let mut webp = sample("webp_anim.webp");
             let at = webp.windows(4).position(|w| w == b"ANIM").unwrap();
             webp[at + 12..at + 14].copy_from_slice(&[plays, 0]);
             assert_eq!(delivered(webp), expected, "WebP con {plays}");
