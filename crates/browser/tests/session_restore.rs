@@ -987,8 +987,8 @@ fn typed_form_text_just_before_leaving_is_kept() {
         return;
     }
     let b = Browser::new("cerrando");
-    // El guion no acaba antes que la ventana: al cerrarse, el navegador sale.
-    let close = "cerrar_ventana\nesperar_titulo cerrada 180\n";
+    // Al cerrarse la ventana el navegador sale, y el guion lo dice.
+    let close = "cerrar_ventana\nesperar_cierre\n";
     let first = [
         "orden inicio_continuar\n".to_string(),
         format!("navegar http://127.0.0.1:{}/formulario\nesperar_carga\nesperar_titulo f___0_a_1__ 180\n", b.port),

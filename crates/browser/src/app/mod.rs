@@ -516,6 +516,10 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     }
     let r = el.run(|ev| app.event(&el, ev));
     el.stop_listening();
+    // Lo que el guion no llego a hacer antes de que el programa se cerrara no comprobo nada.
+    if app.test.take().is_some_and(|t| t.cut_short()) {
+        app.script_failed = true;
+    }
     app.shutdown();
     if let Err(e) = &r {
         eprintln!("rsmium: bucle de eventos: {e}");
@@ -800,7 +804,8 @@ impl App {
         if let Some(mut r) = self.test.take() {
             let done = r.step(self, el);
             if done {
-                self.script_failed = r.exhausted();
+                let cut = r.cut_short();
+                self.script_failed = r.exhausted() || cut;
                 self.exiting = true;
             } else {
                 self.test = Some(r);

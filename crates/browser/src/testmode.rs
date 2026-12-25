@@ -74,6 +74,9 @@
 //! matar_pagina` termina el renderer de la pagina activa, `guardar` deja en disco lo de la sesion
 //! `esperar_aviso [s]` espera a que un renderer diga que esta parado esperando al navegador y
 //! `esperar_retirados [s]`, a que los que se retiran hayan enviado todo lo suyo.
+//! El guion tiene que acabar: si el programa se cierra con ordenes sin ejecutar, o en medio de una
+//! espera, la prueba falla (un `salir` final no cuenta). `esperar_cierre [s]` declara que lo que
+//! sigue es que el programa se cierre solo.
 //! `pantalla <archivo>` anota si una pagina ocupa la ventana, su origen y si se ve el aviso.
 //! Ventana flotante de un video: `flotante <archivo>` la describe, `flotante_clic
 //! cerrar|volver|play` pulsa un boton suyo, `flotante_tamano <ancho> <alto>` la redimensiona y
@@ -120,6 +123,10 @@ pub struct Runner {
     may_expire: bool,
     /// Un paso agoto su espera sin `quiza`: el guion acabo como fallo.
     exhausted: bool,
+    /// La orden `esperar_...` empezada de la que aun no se ha pasado.
+    blocked: Option<usize>,
+    /// `esperar_cierre`: plazo (solo un tope contra cuelgues).
+    wait_close: Option<Instant>,
     wait_until: Option<Instant>,
     wait_load: Option<Instant>,
     wait_gpu: Option<Instant>,
@@ -247,6 +254,8 @@ impl Runner {
             pc: 0,
             may_expire: false,
             exhausted: false,
+            blocked: None,
+            wait_close: None,
             wait_until: None,
             wait_load: None,
             wait_gpu: None,
@@ -313,6 +322,19 @@ impl Runner {
     /// Si el guion acabo porque un paso agoto su espera.
     pub fn exhausted(&self) -> bool {
         self.exhausted
+    }
+
+    /// El programa se cierra: si al guion le quedaba algo por hacer, lo anota y devuelve `true`.
+    pub fn cut_short(&self) -> bool {
+        let left = left_undone(&self.lines, self.pc, self.blocked);
+        if self.exhausted || left.is_empty() {
+            return false;
+        }
+        let message = format!("el programa se cerro con el guion sin acabar: {} ordenes, desde `{}`", left.len(), left[0]);
+        log(&self.base, &message);
+        let guion = self.base.file_name().unwrap_or_default().to_string_lossy();
+        eprintln!("rsmium: guion de prueba ({guion}): {message}");
+        true
     }
 
     /// El paso en curso agoto su espera (`missing`: lo que no llego). Devuelve si el guion tiene
@@ -410,6 +432,15 @@ impl Runner {
     }
 
     fn step_inner(&mut self, app: &mut App, el: &EventLoop, now: Instant) -> bool {
+        if let Some(limit) = self.wait_close {
+            if now < limit {
+                return false;
+            }
+            self.wait_close = None;
+            if self.gave_up("el programa seguia abierto") {
+                return true;
+            }
+        }
         if let Some(t) = self.wait_until {
             if now < t {
                 return false;
@@ -426,6 +457,7 @@ impl Runner {
                 return true;
             }
             // Margen para el ultimo fotograma.
+            self.blocked = None;
             self.wait_until = Some(now + Duration::from_millis(300));
             return false;
         }
@@ -625,6 +657,7 @@ impl Runner {
             if !off && self.gave_up("la GPU sigue activada") {
                 return true;
             }
+            self.blocked = None;
             self.wait_until = Some(now + Duration::from_millis(300));
             return false;
         }
@@ -637,6 +670,7 @@ impl Runner {
             if !settled && self.gave_up("la ventana no presenta por GPU ni se sabe que no lo hara") {
                 return true;
             }
+            self.blocked = None;
             self.wait_until = Some(now + Duration::from_millis(300));
             return false;
         }
@@ -896,6 +930,7 @@ impl Runner {
                 return true;
             }
             // Margen para que se pinte el fotograma que acompana al titulo.
+            self.blocked = None;
             self.wait_until = Some(now + Duration::from_millis(300));
             return false;
         }
@@ -993,10 +1028,16 @@ impl Runner {
             if !asked && self.gave_up("no llego ninguna pregunta") {
                 return true;
             }
+            self.blocked = None;
             self.wait_until = Some(now + Duration::from_millis(50));
             return false;
         }
+        // Aqui se llega con todo lo esperado cumplido.
+        self.blocked = None;
         while self.pc < self.lines.len() {
+            if app.windows.is_empty() {
+                return true;
+            }
             let line = self.lines[self.pc].clone();
             self.pc += 1;
             let step = line.strip_prefix("quiza ").map(str::trim_start);
@@ -1005,9 +1046,6 @@ impl Runner {
             let (cmd, rest) = line.split_once(' ').unwrap_or((line, ""));
             let args: Vec<&str> = rest.split_whitespace().collect();
             let num = |i: usize| args.get(i).and_then(|a| a.parse::<f32>().ok()).unwrap_or(0.0);
-            if app.windows.is_empty() {
-                return true;
-            }
             // Lo que sigue a un atajo espera a que la pagina diga si lo anula; lo que se escribe no,
             // para que haga cola como lo del usuario.
             if cmd != "teclear" && app.windows.iter().any(|w| w.asking.is_some() && w.tab().dialog.is_none()) {
@@ -1019,7 +1057,15 @@ impl Runner {
             let w = self.window.min(app.windows.len() - 1);
             let scale = app.windows[w].scale;
             let px = |v: f32| (v * scale).round() as i32;
+            if cmd.starts_with("esperar_") {
+                self.blocked = Some(self.pc - 1);
+            }
             match cmd {
+                "esperar_cierre" => {
+                    let secs = args.first().and_then(|a| a.parse::<u64>().ok()).unwrap_or(180).clamp(1, 600);
+                    self.wait_close = Some(now + Duration::from_secs(secs));
+                    return false;
+                }
                 "esperar" => {
                     self.wait_until = Some(now + Duration::from_millis(num(0) as u64));
                     return false;
@@ -1860,6 +1906,15 @@ impl Runner {
     }
 }
 
+/// Las ordenes que quedan sin hacer si el programa se cierra con el guion en la orden `pc` y sin
+/// haber pasado de la espera `blocked`. `salir` y `esperar_cierre` no quedan por hacer: el
+/// programa ya sale.
+fn left_undone(lines: &[String], pc: usize, blocked: Option<usize>) -> &[String] {
+    let left = lines.get(blocked.unwrap_or(pc)..).unwrap_or_default();
+    let ends = left.iter().all(|l| l == "salir" || l.starts_with("esperar_cierre"));
+    if ends { &[] } else { left }
+}
+
 /// Estados de la interfaz que el motor provisional no puede provocar (dialogos, permisos,
 /// pagina que no responde), para revisarlos visualmente.
 fn simulate(app: &mut App, w: usize, what: &str) {
@@ -2209,6 +2264,22 @@ mod tests {
         assert!(super::net_log(&args(&[&script, &arg])).is_some());
         assert!(file.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Si el programa se cierra antes que el guion, lo que quedaba no comprobo nada.
+    #[test]
+    fn a_script_cut_short_leaves_orders_undone() {
+        let lines: Vec<String> = ["tecla ctrl+w", "esperar_titulo b", "salir"].map(str::to_string).into();
+        let left = |pc, blocked| super::left_undone(&lines, pc, blocked).len();
+        // Cerrado antes de la espera, o en medio de ella.
+        assert_eq!((left(1, None), left(2, Some(1))), (2, 2));
+        // Cumplida la espera, solo falta salir.
+        assert_eq!((left(2, None), left(3, None)), (0, 0));
+        // Lo que esperaba el cierre, lo llegara a empezar o no; lo de detras si queda.
+        let lines: Vec<String> = ["cerrar_ventana", "esperar_cierre", "salir"].map(str::to_string).into();
+        assert!(super::left_undone(&lines, 2, Some(1)).is_empty() && super::left_undone(&lines, 1, None).is_empty());
+        let lines: Vec<String> = ["esperar_cierre", "informe x", "salir"].map(str::to_string).into();
+        assert_eq!(super::left_undone(&lines, 1, Some(0)).len(), 3);
     }
 
     #[test]

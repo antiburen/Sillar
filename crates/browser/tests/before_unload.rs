@@ -433,9 +433,9 @@ fn quitting_asks_every_window_in_turn() {
         "navegar http://127.0.0.1:{a}/bu?mode=pd&nombre=uno\nesperar_carga\nesperar_titulo listo 120\n{CLICK_TOP}\n\
          orden nueva_ventana\nventana 1\nnavegar http://127.0.0.1:{a}/bu?mode=pd&nombre=dos\nesperar_carga\nesperar_titulo listo 120\n{CLICK_TOP}\n\
          ventana 0\nanotar_salidas log.txt\nsalida cancelar\norden salir_navegador\nesperar_salida 1 120\ntitulo log.txt\n\
-         salida salir\norden salir_navegador\nesperar_salida 99 120\ntitulo log.txt\nsalir\n"
+         salida salir\norden salir_navegador\nesperar_cierre 120\n"
     );
-    // Si no saliera, el guion seguiria y anotaria otro titulo.
+    // Si no saliera, `esperar_cierre` agotaria su plazo.
     assert_eq!(run_with("salir", &script, "log.txt"), ["listo uno", "listo uno", "listo uno", "listo dos"]);
 }
 
