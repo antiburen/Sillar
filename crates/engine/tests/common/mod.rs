@@ -766,9 +766,10 @@ impl Test {
             if served == 0 && done && self.host.served == self.host.requests.len() && self.page.idle() {
                 break;
             }
-            // Una carga que no puede terminar (un recurso sin servir) se deja pronto; mientras
-            // quede decodificacion en otros hilos se espera, por lenta que sea la maquina.
-            if i >= 200 && served == 0 && self.page.idle() {
+            // Una carga que no puede terminar (un recurso sin servir, o un marco, que nadie crea
+            // aqui y la prueba avisa con `Page::frame_loaded`) se deja pronto; mientras quede
+            // decodificacion en otros hilos se espera, por lenta que sea la maquina.
+            if i >= 200 && served == 0 && (self.page.idle() || !self.host.frame_loads.is_empty()) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
