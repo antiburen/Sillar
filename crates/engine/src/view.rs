@@ -343,6 +343,7 @@ impl Ui {
 pub(crate) struct State<'a> {
     ui: &'a Ui,
     forms: Ref<'a, Forms>,
+    chosen: crate::forms::Chosen,
     doc: &'a Document,
     /// El foco y sus ancestros: pocos, y se consulta por cada elemento.
     within: Vec<NodeId>,
@@ -353,7 +354,7 @@ pub(crate) struct State<'a> {
 impl ElementState for State<'_> {
     fn state(&self, n: NodeId) -> StateFlags {
         let ui = self.ui;
-        let mut f = self.forms.flags(self.doc, n);
+        let mut f = self.forms.flags(self.doc, n, &self.chosen);
         let mut on = |c: bool, b: StateFlags| {
             if c {
                 f = f | b;
@@ -386,7 +387,7 @@ impl ElementState for State<'_> {
 pub(crate) fn state<'a>(ui: &'a Ui, shared: &'a Shared, doc: &'a Document) -> State<'a> {
     let within = ui.focus.into_iter().flat_map(|n| doc.flat_chain(n)).collect();
     let hosts = ui.focus.into_iter().flat_map(|n| doc.shadow_hosts_of(n)).collect();
-    State { ui, forms: shared.forms.borrow(), doc, within, hosts }
+    State { ui, forms: shared.forms.borrow(), chosen: Default::default(), doc, within, hosts }
 }
 
 /// Desplazamiento suave en curso.

@@ -364,6 +364,23 @@ fn enter_in_a_search_field_searches_after_submitting() {
     assert_eq!(heard(&mut t), "keypress:s click:b/0 submit:f search:s");
 }
 
+#[test]
+fn an_option_checked_rule_follows_the_choice() {
+    let mut t = page(
+        "<style>option:checked { font-weight: 700 }</style><select id=m multiple><option>a</option><option>b</option><option>c</option></select>\
+         <select id=s><option>x</option><option id=y>y</option></select>",
+        "",
+    );
+    let bold = "[...document.querySelectorAll('option')].map(o => getComputedStyle(o).fontWeight === '700' ? 1 : 0).join('')";
+    assert_eq!(t.js(bold), "00010");
+    t.click_on("m");
+    assert_eq!(t.js(bold).matches('1').count(), 2);
+    t.js("m.options[0].selected = false; m.options[1].selected = false; m.options[2].selected = true; s.selectedIndex = 1; 0");
+    assert_eq!(t.js(bold), "00101");
+    t.js("m.options[1].remove(); y.remove(); 0");
+    assert_eq!(t.js(bold), "011");
+}
+
 /// Como en Chrome: solo lo que abre el propio clic con Ctrl o Mayus queda sin `opener`, no lo que
 /// pida un script mientras esas teclas siguen apretadas.
 #[test]

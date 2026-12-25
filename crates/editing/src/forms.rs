@@ -145,6 +145,11 @@ pub struct Forms {
     pub(crate) picking: crate::listpick::Picking,
 }
 
+/// Las opciones elegidas de los `<select>` por los que ya se pregunto: cada lista se recorre una
+/// vez, y no una por opcion.
+#[doc(hidden)] // interno de rsm-engine
+pub type Chosen = RefCell<HashMap<NodeId, HashSet<NodeId>>>;
+
 /// Si `value` entero cumple el `pattern`; `None` si costaba demasiado saberlo.
 #[doc(hidden)] // interno de rsm-engine
 pub type PatternTest = fn(&str, &str) -> Option<bool>;
@@ -400,12 +405,13 @@ impl Forms {
         self.controls.get(&n).map(|c| c.kind)
     }
 
-    /// Estado para las pseudoclases de formularios.
-    pub fn flags(&self, doc: &Document, n: NodeId) -> StateFlags {
+    /// Estado para las pseudoclases de formularios. `chosen` guarda entre llamadas, mientras no
+    /// cambie nada, lo elegido de cada `<select>` ya preguntado.
+    pub fn flags(&self, doc: &Document, n: NodeId, chosen: &Chosen) -> StateFlags {
         let Some(c) = self.controls.get(&n) else {
             return match doc.element(n) {
                 Some(e) if e.is_html("form") || e.is_html("fieldset") => self.group_flags(doc, n, e.is_html("form")),
-                _ => self.option_flags(doc, n),
+                _ => self.option_flags(doc, n, chosen),
             };
         };
         let mut f = c.script;
@@ -446,15 +452,18 @@ impl Forms {
         if bad.any(inside) { StateFlags::INVALID } else { StateFlags::NONE }
     }
 
-    fn option_flags(&self, doc: &Document, n: NodeId) -> StateFlags {
+    fn option_flags(&self, doc: &Document, n: NodeId, chosen: &Chosen) -> StateFlags {
         if !doc.element(n).is_some_and(|e| e.is_html("option")) {
             return StateFlags::NONE;
         }
         let select = doc.ancestors(n).take(3).find(|a| self.kind(*a) == Some(Kind::Select));
         let Some(s) = select else { return StateFlags::NONE };
-        let list = choices(doc, s);
-        let on = self.selected(doc, s, &list).iter().any(|i| list[*i].node == n);
-        if on { StateFlags::CHECKED_DIRTY | StateFlags::CHECKED } else { StateFlags::CHECKED_DIRTY }
+        let mut chosen = chosen.borrow_mut();
+        let on = chosen.entry(s).or_insert_with(|| {
+            let list = choices(doc, s);
+            self.selected(doc, s, &list).iter().map(|&i| list[i].node).collect()
+        });
+        if on.contains(&n) { StateFlags::CHECKED_DIRTY | StateFlags::CHECKED } else { StateFlags::CHECKED_DIRTY }
     }
 
     // --- Fechas y horas ---
@@ -1127,7 +1136,7 @@ mod tests {
         }
         assert_eq!(SEARCHES.get(), 1);
         f.mirror(&doc, a, "x", false, &[]);
-        assert!(f.problem(&doc, a).is_some() && f.flags(&doc, a).contains(StateFlags::INVALID));
+        assert!(f.problem(&doc, a).is_some() && f.flags(&doc, a, &Default::default()).contains(StateFlags::INVALID));
         assert_eq!(SEARCHES.get(), 2);
         // Sin respuesta dentro del tope, vale; y tampoco se repite.
         f.register(&doc, b);
