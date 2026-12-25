@@ -799,7 +799,7 @@
   lists('SVGGradientElement', 'gradientTransform', 'SVGAnimatedTransformList', 'o');
   lists('SVGPatternElement', 'patternTransform', 'SVGAnimatedTransformList', 'o');
   for (const n of ['SVGGradientElement', 'SVGPatternElement', 'SVGUseElement', 'SVGImageElement', 'SVGAElement', 'SVGTextPathElement',
-    'SVGFEImageElement', 'SVGMPathElement', 'SVGAnimationElement', 'SVGScriptElement', 'SVGFilterElement']) on(n, 'href', el => animString(el, 'href'));
+    'SVGMPathElement', 'SVGAnimationElement', 'SVGScriptElement', 'SVGFilterElement']) on(n, 'href', el => animString(el, 'href'));
   on('SVGAElement', 'target', el => animString(el, 'target'));
   for (const n of ['SVGSVGElement', 'SVGSymbolElement', 'SVGMarkerElement', 'SVGPatternElement', 'SVGViewElement']) {
     on(n, 'viewBox', el => make(loaded().SVGAnimatedRect, { __proto__: null, el, base: null, anim: null }));
@@ -873,6 +873,8 @@
   value(n, 'stdDeviationX', 'stdDeviation', 2, 0); value(n, 'stdDeviationY', 'stdDeviation', 2, 1);
   region(n); deviation(n);
   region('SVGFEFloodElement');
+  region('SVGFEImageElement'); on('SVGFEImageElement', 'href', el => animString(el, 'href'));
+  animated('SVGFETileElement', 'in1', 'in'); region('SVGFETileElement');
   n = 'SVGFEGaussianBlurElement';
   animated(n, 'in1', 'in'); both(n, 'stdDeviation', 0); region(n); deviation(n);
   region('SVGFEMergeElement');

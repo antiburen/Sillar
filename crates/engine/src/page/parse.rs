@@ -595,7 +595,7 @@ impl Doc {
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return };
         if e.namespace != Namespace::Html {
-            if e.namespace == Namespace::Svg && e.name == *"image" {
+            if e.namespace == Namespace::Svg && (e.name == *"image" || e.name == *"feImage") {
                 self.picture(host, n, false);
             } else if e.namespace == Namespace::Svg && e.name == *"use" {
                 // El archivo de un `<use>` externo se pide al insertarlo: `load` lo espera.

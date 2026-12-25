@@ -1406,6 +1406,54 @@ fn svg_filter_and_marker_values_repaint() {
     assert_eq!((pixel(&px, W, 110, 42), pixel(&px, W, 98, 60)), ((255, 255, 255), (0, 0, 255)));
 }
 
+/// `feImage` (un elemento del documento o una imagen) y `feTile` pintan como en Chrome 159, y
+/// cambiar sus atributos repinta.
+#[test]
+fn svg_image_and_tile_filters() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/azul.png", "image/png", png(4, 4, [0, 0, 255, 255]));
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=100 style='display:block'><defs><rect id=r x=5 y=5 width=20 height=10 fill=red />\
+         <g transform='translate(50,50)' fill=lime><g id=g><rect x=1 y=1 width=9 height=9 /></g></g></defs>\
+         <filter id=a><feImage id=i href='#r' /></filter><filter id=b filterUnits=userSpaceOnUse x=0 y=0 width=200 height=100>\
+         <feFlood id=fl flood-color=blue x=40 y=40 width=5 height=5 /><feTile id=tt x=100 y=40 width=40 height=40 /></filter>\
+         <filter id=c><feImage id=u href=azul.png /></filter>\
+         <rect x=40 y=40 width=40 height=40 filter='url(#a)' /><rect x=100 y=40 width=40 height=40 filter='url(#b)' />\
+         <rect x=150 y=40 width=40 height=40 filter='url(#c)' /></svg>\
+         <div style='width:40px;height:40px;background:black;filter:url(#c)'></div>",
+    );
+    t.settle();
+    let px = raster(&t.paint(), W, H);
+    let at = |px: &[u8], x, y| pixel(px, W, x, y);
+    // El elemento citado sale desde la esquina de la subregion (36, 36).
+    assert_eq!((at(&px, 45, 45), at(&px, 38, 38), at(&px, 70, 70)), ((255, 0, 0), (255, 255, 255), (255, 255, 255)));
+    // El cuadro de 5 x 5, repetido por la subregion del mosaico y solo por ella.
+    assert_eq!((at(&px, 101, 41), at(&px, 138, 78), at(&px, 98, 60), at(&px, 120, 82)), ((0, 0, 255), (0, 0, 255), (255, 255, 255), (255, 255, 255)));
+    // La imagen, ajustada a la region (48 px de lado desde 146, 36), en SVG y en un elemento HTML.
+    assert_eq!((at(&px, 170, 60), at(&px, 20, 120)), ((0, 0, 255), (0, 0, 255)));
+    // El grupo citado hereda de sus antepasados, pero no sus transformaciones.
+    t.js("i.href.baseVal = '#g'; i.setAttribute('x', 70); i.setAttribute('y', 36); fl.setAttribute('flood-color', 'red'); \
+          tt.width.baseVal.value = 20; u.setAttribute('href', '#r'); 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((at(&px, 75, 41), at(&px, 45, 45)), ((0, 255, 0), (255, 255, 255)));
+    assert_eq!((at(&px, 110, 60), at(&px, 130, 60)), ((255, 0, 0), (255, 255, 255)));
+    assert_eq!((at(&px, 155, 45), at(&px, 170, 60)), ((255, 0, 0), (255, 255, 255)));
+}
+
+/// La imagen de un `feImage` se pide con las reglas de las imagenes: `img-src` la puede negar.
+#[test]
+fn svg_filter_images_obey_the_policy() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/azul.png", "image/png", png(4, 4, [0, 0, 255, 255]));
+    t.load(
+        "<!DOCTYPE html><meta http-equiv=Content-Security-Policy content=\"img-src 'none'\"><body style='margin:0'><svg width=100 height=100>\
+         <filter id=c><feImage href=azul.png /></filter><rect width=40 height=40 filter='url(#c)' /></svg>",
+    );
+    t.settle();
+    assert_eq!(pixel(&raster(&t.paint(), W, H), W, 20, 20), (255, 255, 255));
+    assert!(t.host.requests.iter().all(|r| !r.1.url.ends_with("azul.png")));
+}
+
 /// Un `M` sin nada detras no entra en la caja, como en Chrome 159, salvo que no haya otra cosa.
 #[test]
 fn svg_bounding_box_leaves_out_lone_moves() {

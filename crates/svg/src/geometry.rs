@@ -72,6 +72,7 @@ fn chain<'a>(
         pics,
         host: Transform::IDENTITY,
         outline_points: 0,
+        in_drawing: false,
     };
     let mut st = State::new(color);
     let mut out = Vec::with_capacity(nodes.len());

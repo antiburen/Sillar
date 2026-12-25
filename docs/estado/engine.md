@@ -149,12 +149,15 @@ No soportado o pendiente:
   `backdrop-filter` no se aplica
   dentro de un grupo con opacidad, mezcla o filtro propios, ni a más de dos niveles.
 - `scroll-padding` y `scroll-margin` se aplican al saltar a un fragmento, en `scrollIntoView()` y con `scroll-snap`.
-- Filtros SVG (`filter`, `url(#id)` en SVG y en HTML): sin `feImage`, `feTile`, `feTurbulence`, `feDisplacementMap`,
+- Filtros SVG (`filter`, `url(#id)` en SVG y en HTML): sin `feTurbulence`, `feDisplacementMap`,
   `feConvolveMatrix` ni las primitivas de luz (con alguna, el `<filter>` entero no se aplica), sin `<filter>` de otro
   archivo y sin `backdrop-filter: url()`. Bajo un giro o un sesgo se calculan en ejes del dispositivo. En HTML la caja
   de referencia es la de borde del elemento, como dice la norma (Chrome le suma sus descendientes posicionados o
   transformados); en un elemento en línea partido, cada trozo lleva la suya, y un
-  elemento con `visibility: hidden` no pinta su filtro.
+  elemento con `visibility: hidden` no pinta su filtro. `feImage` pinta un elemento del documento (desde la esquina
+  de su subregion, con lo que hereda pero sin las transformaciones de sus antepasados, como Chrome) o una imagen,
+  pedida con las reglas de `<image>`; un elemento pintado asi no admite otro `feImage` citando dentro. Las imagenes
+  ampliadas difieren de Chrome en el borde de cada color, como en `<image>`.
 - `filter` en un contenedor no afecta a los `<iframe>` que tiene dentro (se componen aparte), a diferencia de Chrome.
   Sí llega a imágenes de otro origen y a vídeos y WebGL dentro de la capa.
 - SVG: `foreignObject`, `textPath`, animaciones y patrones en el relleno de texto. Un `<image>` dentro de

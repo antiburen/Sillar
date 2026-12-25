@@ -253,6 +253,8 @@ struct Renderer<'a> {
     host: Transform,
     /// Puntos de contorno de trazo ya puestos en la lista.
     outline_points: usize,
+    /// Se esta dibujando un elemento para un `feImage`, que no puede traer otro dentro.
+    in_drawing: bool,
 }
 
 /// El punto de un atributo `transform-origin` en una vista de `w` por `h`.
@@ -302,6 +304,7 @@ pub fn render(
         pics: pics_in,
         host: Transform::IDENTITY,
         outline_points: 0,
+        in_drawing: false,
     };
     // El `<svg>` exterior hereda tambien de lo que lo rodea en la pagina.
     let st = r.state_from(node, &State::new(color), true);
@@ -513,6 +516,7 @@ impl<'a> Renderer<'a> {
             pics,
             host: Transform::IDENTITY,
             outline_points: 0,
+            in_drawing: false,
         }
     }
 
@@ -985,6 +989,7 @@ impl<'a> Renderer<'a> {
                 pics: std::mem::take(&mut self.pics),
                 host: self.host,
                 outline_points: self.outline_points,
+                in_drawing: self.in_drawing,
             };
             if let Some(target) = r.ids.get(id) {
                 r.instance(target, st, size, depth);

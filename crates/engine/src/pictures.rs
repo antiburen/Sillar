@@ -46,7 +46,9 @@ impl View {
     fn choose(&mut self, doc: &Document, n: NodeId, base: &Url) -> Result<(Rc<str>, f32), bool> {
         let Some(e) = doc.element(n) else { return Err(false) };
         let picked = if e.namespace == Namespace::Svg {
-            svg_href(e).map(|s| (s.to_string(), 1.0))
+            // El `feImage` que cita un elemento del documento no pide nada.
+            let cites = |s: &&str| !(e.name == *"feImage" && trim(s).starts_with('#'));
+            svg_href(e).filter(cites).map(|s| (s.to_string(), 1.0))
         } else if e.is_html("img") {
             pick_source(doc, n, &mut self.styles)
         } else if e.is_html("object") || e.is_html("embed") {

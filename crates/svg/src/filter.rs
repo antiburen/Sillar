@@ -1,16 +1,17 @@
 //! `filter`: las funciones de CSS y los `<filter>` que cita, que pasan a ser grafos de rsm-gfx en
-//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (`feImage`, `feTile`,
-//! `feTurbulence`, `feDisplacementMap`, `feConvolveMatrix` y las de luz) el `<filter>` no se
-//! aplica: el elemento se pinta sin el.
+//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (`feTurbulence`,
+//! `feDisplacementMap`, `feConvolveMatrix` y las de luz) el `<filter>` no se aplica: el elemento
+//! se pinta sin el.
 
 use crate::props::{length, parse_color_in, reference_id};
-use crate::{Hidden, Renderer, State, util};
+use crate::{Hidden, Renderer, Resources, State, fit, util};
 use rsm_css::values::FilterOp;
 use rsm_css::{ComputedStyle, DeclarationBlock, ParseOptions, PropertyValue, StyleEngine, Value};
 use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::filter::{Graph, Input, MAX_STEPS, Porter, Primitive, Step};
-use rsm_gfx::{BlendMode, Color, Filter, Point, Rect};
+use rsm_gfx::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
+use rsm_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Point, Rect, Transform};
 use rsm_text::TextShaper;
+use std::sync::Arc;
 
 /// Cuantos `href` de un `<filter>` a otro se siguen.
 const MAX_CHAIN: usize = 8;
@@ -39,11 +40,19 @@ pub enum Reference {
 
 /// El `<filter>` `id` para un elemento HTML cuya caja de borde mide `size`, en px desde su
 /// esquina. Es su caja de referencia, como dice la norma: lo que se sale de ella no la agranda.
-pub fn html_filter(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, id: &str, (w, h): (f32, f32)) -> Reference {
-    let r = Renderer::detached(doc, styles, shaper, (w, h));
+pub fn html_filter(
+    doc: &Document,
+    styles: Option<(&StyleEngine, &Hidden)>,
+    shaper: &TextShaper,
+    resources: Option<&dyn Resources>,
+    id: &str,
+    (w, h): (f32, f32),
+) -> Reference {
+    let mut r = Renderer::detached(doc, styles, shaper, (w, h));
+    r.shared = resources;
     let Some(node) = r.ids.get(id).filter(|n| r.is_filter(*n)) else { return Reference::Ignored };
     let state = r.inherited_state(node);
-    r.graph(node, Some(Rect::new(0.0, 0.0, w, h)), &state)
+    r.graph(node, Some(Rect::new(0.0, 0.0, w, h)), &state, 0)
 }
 
 /// Reune en capas una lista de `filter`: `function` traduce las funciones de CSS y `reference`
@@ -177,7 +186,7 @@ impl Renderer<'_> {
                 let Some(target) = self.ids.get(id).filter(|f| self.is_filter(*f)) else { return Reference::Ignored };
                 let bbox = self.object_box(n, st, depth);
                 let state = self.inherited_state(target);
-                self.graph(target, bbox, &state)
+                self.graph(target, bbox, &state, depth)
             },
         )
     }
@@ -187,7 +196,8 @@ impl Renderer<'_> {
     }
 
     /// El grafo del elemento `<filter>` sobre algo con la caja `bbox`.
-    fn graph(&self, filter: NodeId, bbox: Option<Rect>, st: &State) -> Reference {
+    fn graph(&mut self, filter: NodeId, bbox: Option<Rect>, st: &State, depth: usize) -> Reference {
+        let doc = self.doc;
         // Lo que un `<filter>` no dice lo toma del que cite con `href`.
         let mut chain = vec![filter];
         while chain.len() < MAX_CHAIN
@@ -197,7 +207,7 @@ impl Renderer<'_> {
         {
             chain.push(next);
         }
-        let attr = |name: &str| chain.iter().find_map(|n| self.doc.attr(*n, name)).map(str::trim);
+        let attr = |name: &str| chain.iter().find_map(|n| doc.attr(*n, name)).map(str::trim);
         let region_by_box = attr("filterUnits") != Some("userSpaceOnUse");
         let by_box = attr("primitiveUnits") == Some("objectBoundingBox");
         let sized = bbox.filter(|b| b.w > 0.0 && b.h > 0.0);
@@ -225,42 +235,104 @@ impl Renderer<'_> {
         if !(region.w > 0.0 && region.h > 0.0) {
             return Reference::Nothing;
         }
-        let primitive = |c: &NodeId| self.doc.element(*c).is_some_and(|e| e.namespace == Namespace::Svg && e.name.as_str().starts_with("fe"));
+        let primitive = |c: &NodeId| doc.element(*c).is_some_and(|e| e.namespace == Namespace::Svg && e.name.as_str().starts_with("fe"));
         // Sin primitivas no se ve nada.
-        let Some(content) = chain.iter().find(|n| self.doc.children(**n).any(|c| primitive(&c))) else { return Reference::Nothing };
+        let Some(content) = chain.iter().find(|n| doc.children(**n).any(|c| primitive(&c))) else { return Reference::Nothing };
         let unit = if by_box { (bbox.w, bbox.h) } else { (1.0, 1.0) };
         let mut steps: Vec<Step> = Vec::new();
         let mut names: Vec<(&str, u16)> = Vec::new();
-        for c in self.doc.children(*content).filter(primitive) {
+        for c in doc.children(*content).filter(primitive) {
             if steps.len() >= MAX_STEPS {
                 return Reference::Ignored;
             }
             let previous = steps.len().checked_sub(1).map_or(Input::Source, |i| Input::Step(i as u16));
-            let input = |n: NodeId, name: &str| match self.doc.attr(n, name).map(str::trim) {
+            let input = |n: NodeId, name: &str| match doc.attr(n, name).map(str::trim) {
                 Some("SourceGraphic") => Input::Source,
                 Some("SourceAlpha") => Input::SourceAlpha,
                 Some(v) => names.iter().rev().find(|x| x.0 == v).map_or(previous, |x| Input::Step(x.1)),
                 None => previous,
             };
-            let Some(primitive) = self.primitive(c, &input, unit, st) else { return Reference::Ignored };
-            // Sin decir otra cosa, un resultado ocupa lo que ocupan sus entradas.
-            let inputs = primitive.inputs();
             let of = |i: &Input| match i {
                 Input::Step(s) => steps.get(usize::from(*s)).map_or(region, |s| s.area),
                 _ => region,
             };
-            let mut area = inputs.iter().map(of).reduce(union).unwrap_or(region);
-            let own = |name: &str, axis: (f32, f32, f32)| along(self.doc.attr(c, name).map(str::trim), by_box, axis);
-            area.x = own("x", (bbox.x, bbox.w, vw)).unwrap_or(area.x);
-            area.y = own("y", (bbox.y, bbox.h, vh)).unwrap_or(area.y);
-            area.w = own("width", (0.0, bbox.w, vw)).unwrap_or(area.w).max(0.0);
-            area.h = own("height", (0.0, bbox.h, vh)).unwrap_or(area.h).max(0.0);
-            if let Some(name) = self.doc.attr(c, "result").map(str::trim).filter(|v| !v.is_empty()) {
+            // Lo que la primitiva declara de su subregion, sobre lo que le toca de partida.
+            let place = |mut area: Rect| {
+                let own = |name: &str, axis: (f32, f32, f32)| along(doc.attr(c, name).map(str::trim), by_box, axis);
+                area.x = own("x", (bbox.x, bbox.w, vw)).unwrap_or(area.x);
+                area.y = own("y", (bbox.y, bbox.h, vh)).unwrap_or(area.y);
+                area.w = own("width", (0.0, bbox.w, vw)).unwrap_or(area.w).max(0.0);
+                area.h = own("height", (0.0, bbox.h, vh)).unwrap_or(area.h).max(0.0);
+                area
+            };
+            let (primitive, area) = match doc.element(c).map(|e| e.name.as_str().to_string()).as_deref() {
+                Some("feImage") => {
+                    let area = place(region);
+                    (self.drawing(c, area, depth), area)
+                }
+                // Repite la subregion de su entrada por la suya, que de partida es toda la region.
+                Some("feTile") => {
+                    let from = input(c, "in");
+                    (Primitive::Tile { input: from, from: of(&from) }, place(region))
+                }
+                _ => {
+                    let Some(primitive) = self.primitive(c, &input, unit, st) else { return Reference::Ignored };
+                    // Sin decir otra cosa, un resultado ocupa lo que ocupan sus entradas.
+                    let area = primitive.inputs().iter().map(of).reduce(union).unwrap_or(region);
+                    (primitive, place(area))
+                }
+            };
+            if let Some(name) = doc.attr(c, "result").map(str::trim).filter(|v| !v.is_empty()) {
                 names.push((name, steps.len() as u16));
             }
             steps.push(Step { primitive, area, linear: self.linear(c) });
         }
         Reference::Graph(Graph { region, steps })
+    }
+
+    /// Lo que pinta un `feImage` en su subregion `area`: un elemento del documento, colocado
+    /// desde su esquina, o una imagen ajustada a ella. Sin nada que pintar, transparente.
+    fn drawing(&mut self, n: NodeId, area: Rect, depth: usize) -> Primitive {
+        // Lo que llegue despues (una imagen) cambia lo dibujado sin que cambie el documento.
+        self.pics.used = true;
+        let out = std::mem::replace(&mut self.out, Builder::new());
+        match self.href_text(n).and_then(|h| h.strip_prefix('#')) {
+            Some(id) => {
+                if let Some(target) = self.ids.get(id)
+                    && !self.in_drawing
+                    && area.w > 0.0
+                    && area.h > 0.0
+                {
+                    let up = self.inherited_state(target);
+                    let host = self.push(Transform::translate(area.x, area.y));
+                    self.in_drawing = true;
+                    self.element(target, &up, depth + 1);
+                    self.in_drawing = false;
+                    self.pop(host);
+                }
+            }
+            None => self.drawn_image(n, area),
+        }
+        let list = std::mem::replace(&mut self.out, out).finish();
+        Primitive::Drawing(Drawing { list: Arc::new(list), transform: Transform::IDENTITY })
+    }
+
+    /// La imagen de un `feImage`.
+    fn drawn_image(&mut self, n: NodeId, area: Rect) {
+        let (natural, source) = self.source(n);
+        let Some((nw, nh)) = natural.map(|s| s.concrete()).filter(|s| s.0 > 0.0 && s.1 > 0.0) else { return };
+        if !(area.w > 0.0 && area.h > 0.0) {
+            return;
+        }
+        let t = fit(Rect::new(0.0, 0.0, nw, nh), area.w, area.h, self.doc.attr(n, "preserveAspectRatio"));
+        let Some(pixels) = self.pixels(source, (nw * t.a.abs(), nh * t.d.abs())) else { return };
+        self.out.push_transform(Transform::translate(area.x, area.y));
+        self.out.push_clip_rect(Rect::new(0.0, 0.0, area.w, area.h));
+        self.out.push_transform(t);
+        self.out.draw_image(&pixels, Rect::new(0.0, 0.0, nw, nh), ImageQuality::High);
+        self.out.pop_transform();
+        self.out.pop_clip();
+        self.out.pop_transform();
     }
 
     /// `color-interpolation-filters`, que se hereda; de partida, lineal.

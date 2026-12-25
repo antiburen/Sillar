@@ -72,6 +72,7 @@ const SHAPED: &[&str] = &[
     "SVGFEMergeNodeElement",
     "SVGFEMorphologyElement",
     "SVGFEOffsetElement",
+    "SVGFETileElement",
     "SVGFilterElement",
     "SVGForeignObjectElement",
     "SVGGeometryElement",

@@ -398,6 +398,7 @@
 0:Window.SVGFEMergeNodeElement w-c function
 0:Window.SVGFEMorphologyElement w-c function
 0:Window.SVGFEOffsetElement w-c function
+0:Window.SVGFETileElement w-c function
 0:Window.SVGFilterElement w-c function
 0:Window.SVGForeignObjectElement w-c function
 0:Window.SVGGElement w-c function

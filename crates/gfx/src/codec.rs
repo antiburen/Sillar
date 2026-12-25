@@ -2,7 +2,7 @@
 //! entrada como hostil: valida cada indice, numero, enumerado y el equilibrio de pilas, y
 //! nunca reserva memoria segun un tamano declarado sin comprobar antes que caben los bytes.
 
-use crate::filter::{Graph, Input, MAX_STEPS, Porter, Primitive, Step};
+use crate::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
 use crate::geom::{Color, Point, Rect, Transform};
 use crate::list::*;
 use crate::path::{LineCap, LineJoin, MAX_DASHES, Path, Radii, Stroke, Verb};
@@ -33,7 +33,7 @@ pub enum DecodeError {
     MissingFont,
 }
 
-struct W(Vec<u8>);
+struct W(Vec<u8>, bool);
 impl W {
     fn u8(&mut self, v: u8) {
         self.0.push(v);
@@ -122,190 +122,200 @@ impl W {
 
 /// Serializa una display list.
 pub fn encode(list: &DisplayList) -> Vec<u8> {
-    let mut w = W(Vec::with_capacity(64 + list.items.len() * 24));
-    w.0.extend_from_slice(MAGIC);
-    w.u32(VERSION);
-    w.color(list.background);
-    w.u32(list.fonts.len() as u32);
-    w.u32(list.images.len() as u32);
-    w.u32(list.items.len() as u32);
-    for f in &list.fonts {
-        w.u64(f.key());
-    }
-    for i in &list.images {
-        w.u32(i.width);
-        w.u32(i.height);
-        w.0.extend_from_slice(&i.data);
-    }
-    for it in &list.items {
-        match it {
-            Item::Rect { rect, paint } => {
-                w.u8(0);
-                w.rect(rect);
-                w.paint(paint);
-            }
-            Item::RoundedRect { rect, radii, paint } => {
-                w.u8(1);
-                w.rect(rect);
-                w.radii(radii);
-                w.paint(paint);
-            }
-            Item::Border { rect, radii, sides } => {
-                w.u8(2);
-                w.rect(rect);
-                w.radii(radii);
-                for s in sides {
-                    w.f(s.width);
-                    w.color(s.color);
-                    w.u8(s.style as u8);
-                }
-            }
-            Item::FillPath { path, rule, paint } => {
-                w.u8(3);
-                w.path(path);
-                w.u8(*rule as u8);
-                w.paint(paint);
-            }
-            Item::StrokePath { path, stroke, paint } => {
-                w.u8(4);
-                w.path(path);
-                w.f(stroke.width);
-                w.u8(stroke.cap as u8);
-                w.u8(stroke.join as u8);
-                w.f(stroke.miter_limit);
-                w.u16(stroke.dashes.len().min(MAX_DASHES) as u16);
-                for d in stroke.dashes.iter().take(MAX_DASHES) {
-                    w.f(*d);
-                }
-                w.f(stroke.dash_offset);
-                w.paint(paint);
-            }
-            Item::Image { image, dest, src, quality } => {
-                w.u8(5);
-                w.u32(image.0);
-                w.rect(dest);
-                w.rect(src);
-                w.u8(*quality as u8);
-            }
-            Item::Glyphs { font, size, color, bold, italic, glyphs } => {
-                w.u8(6);
-                w.u32(font.0);
-                w.f(*size);
-                w.color(*color);
-                w.u8(*bold as u8 | (*italic as u8) << 1);
-                w.u32(glyphs.len() as u32);
-                for g in glyphs.iter() {
-                    w.u16(g.id);
-                    w.f(g.x);
-                    w.f(g.y);
-                }
-            }
-            Item::BoxShadow { rect, radii, offset, blur, spread, color, inset } => {
-                w.u8(7);
-                w.rect(rect);
-                w.radii(radii);
-                w.f(offset.x);
-                w.f(offset.y);
-                w.f(*blur);
-                w.f(*spread);
-                w.color(*color);
-                w.u8(*inset as u8);
-            }
-            Item::PushClipRect(r) => {
-                w.u8(8);
-                w.rect(r);
-            }
-            Item::PushClipRoundedRect(r, radii) => {
-                w.u8(9);
-                w.rect(r);
-                w.radii(radii);
-            }
-            Item::PushClipPath(p, rule) => {
-                w.u8(10);
-                w.path(p);
-                w.u8(*rule as u8);
-            }
-            Item::PopClip => w.u8(11),
-            Item::PushTransform(t) => {
-                w.u8(12);
-                w.t(t);
-            }
-            Item::PopTransform => w.u8(13),
-            Item::PushLayer { filters, .. } | Item::Backdrop { filters, .. } => {
-                match it {
-                    Item::PushLayer { opacity, blend, .. } => {
-                        w.u8(14);
-                        w.f(*opacity);
-                        w.u8(*blend as u8);
-                    }
-                    Item::Backdrop { rect, radii, .. } => {
-                        w.u8(16);
-                        w.rect(rect);
-                        w.radii(radii);
-                    }
-                    _ => {}
-                }
-                w.u8(filters.len().min(MAX_FILTERS) as u8);
-                for f in filters.iter().take(MAX_FILTERS) {
-                    match *f {
-                        Filter::Blur(s) => {
-                            w.u8(0);
-                            w.f(s);
-                        }
-                        Filter::DropShadow { offset, blur, color } => {
-                            w.u8(1);
-                            w.f(offset.x);
-                            w.f(offset.y);
-                            w.f(blur);
-                            w.color(color);
-                        }
-                        Filter::Brightness(v) => {
-                            w.u8(2);
-                            w.f(v);
-                        }
-                        Filter::Contrast(v) => {
-                            w.u8(3);
-                            w.f(v);
-                        }
-                        Filter::Grayscale(v) => {
-                            w.u8(4);
-                            w.f(v);
-                        }
-                        Filter::HueRotate(v) => {
-                            w.u8(5);
-                            w.f(v);
-                        }
-                        Filter::Invert(v) => {
-                            w.u8(6);
-                            w.f(v);
-                        }
-                        Filter::Opacity(v) => {
-                            w.u8(7);
-                            w.f(v);
-                        }
-                        Filter::Saturate(v) => {
-                            w.u8(8);
-                            w.f(v);
-                        }
-                        Filter::Sepia(v) => {
-                            w.u8(9);
-                            w.f(v);
-                        }
-                        Filter::LuminanceToAlpha => w.u8(10),
-                    }
-                }
-            }
-            Item::PopLayer => w.u8(15),
-            Item::PushFilter(graph) => {
-                w.u8(17);
-                w.graph(graph);
-            }
-        }
-    }
+    let mut w = W(Vec::with_capacity(64 + list.items.len() * 24), false);
+    w.list(list);
     w.0
 }
 
 impl W {
+    /// Una lista entera. Para un resumen, de las imagenes basta saber cuales son.
+    fn list(&mut self, list: &DisplayList) {
+        let w = self;
+        w.0.extend_from_slice(MAGIC);
+        w.u32(VERSION);
+        w.color(list.background);
+        w.u32(list.fonts.len() as u32);
+        w.u32(list.images.len() as u32);
+        w.u32(list.items.len() as u32);
+        for f in &list.fonts {
+            w.u64(f.key());
+        }
+        for i in &list.images {
+            w.u32(i.width);
+            w.u32(i.height);
+            if w.1 {
+                w.u64(Arc::as_ptr(i) as u64);
+            } else {
+                w.0.extend_from_slice(&i.data);
+            }
+        }
+        for it in &list.items {
+            match it {
+                Item::Rect { rect, paint } => {
+                    w.u8(0);
+                    w.rect(rect);
+                    w.paint(paint);
+                }
+                Item::RoundedRect { rect, radii, paint } => {
+                    w.u8(1);
+                    w.rect(rect);
+                    w.radii(radii);
+                    w.paint(paint);
+                }
+                Item::Border { rect, radii, sides } => {
+                    w.u8(2);
+                    w.rect(rect);
+                    w.radii(radii);
+                    for s in sides {
+                        w.f(s.width);
+                        w.color(s.color);
+                        w.u8(s.style as u8);
+                    }
+                }
+                Item::FillPath { path, rule, paint } => {
+                    w.u8(3);
+                    w.path(path);
+                    w.u8(*rule as u8);
+                    w.paint(paint);
+                }
+                Item::StrokePath { path, stroke, paint } => {
+                    w.u8(4);
+                    w.path(path);
+                    w.f(stroke.width);
+                    w.u8(stroke.cap as u8);
+                    w.u8(stroke.join as u8);
+                    w.f(stroke.miter_limit);
+                    w.u16(stroke.dashes.len().min(MAX_DASHES) as u16);
+                    for d in stroke.dashes.iter().take(MAX_DASHES) {
+                        w.f(*d);
+                    }
+                    w.f(stroke.dash_offset);
+                    w.paint(paint);
+                }
+                Item::Image { image, dest, src, quality } => {
+                    w.u8(5);
+                    w.u32(image.0);
+                    w.rect(dest);
+                    w.rect(src);
+                    w.u8(*quality as u8);
+                }
+                Item::Glyphs { font, size, color, bold, italic, glyphs } => {
+                    w.u8(6);
+                    w.u32(font.0);
+                    w.f(*size);
+                    w.color(*color);
+                    w.u8(*bold as u8 | (*italic as u8) << 1);
+                    w.u32(glyphs.len() as u32);
+                    for g in glyphs.iter() {
+                        w.u16(g.id);
+                        w.f(g.x);
+                        w.f(g.y);
+                    }
+                }
+                Item::BoxShadow { rect, radii, offset, blur, spread, color, inset } => {
+                    w.u8(7);
+                    w.rect(rect);
+                    w.radii(radii);
+                    w.f(offset.x);
+                    w.f(offset.y);
+                    w.f(*blur);
+                    w.f(*spread);
+                    w.color(*color);
+                    w.u8(*inset as u8);
+                }
+                Item::PushClipRect(r) => {
+                    w.u8(8);
+                    w.rect(r);
+                }
+                Item::PushClipRoundedRect(r, radii) => {
+                    w.u8(9);
+                    w.rect(r);
+                    w.radii(radii);
+                }
+                Item::PushClipPath(p, rule) => {
+                    w.u8(10);
+                    w.path(p);
+                    w.u8(*rule as u8);
+                }
+                Item::PopClip => w.u8(11),
+                Item::PushTransform(t) => {
+                    w.u8(12);
+                    w.t(t);
+                }
+                Item::PopTransform => w.u8(13),
+                Item::PushLayer { filters, .. } | Item::Backdrop { filters, .. } => {
+                    match it {
+                        Item::PushLayer { opacity, blend, .. } => {
+                            w.u8(14);
+                            w.f(*opacity);
+                            w.u8(*blend as u8);
+                        }
+                        Item::Backdrop { rect, radii, .. } => {
+                            w.u8(16);
+                            w.rect(rect);
+                            w.radii(radii);
+                        }
+                        _ => {}
+                    }
+                    w.u8(filters.len().min(MAX_FILTERS) as u8);
+                    for f in filters.iter().take(MAX_FILTERS) {
+                        match *f {
+                            Filter::Blur(s) => {
+                                w.u8(0);
+                                w.f(s);
+                            }
+                            Filter::DropShadow { offset, blur, color } => {
+                                w.u8(1);
+                                w.f(offset.x);
+                                w.f(offset.y);
+                                w.f(blur);
+                                w.color(color);
+                            }
+                            Filter::Brightness(v) => {
+                                w.u8(2);
+                                w.f(v);
+                            }
+                            Filter::Contrast(v) => {
+                                w.u8(3);
+                                w.f(v);
+                            }
+                            Filter::Grayscale(v) => {
+                                w.u8(4);
+                                w.f(v);
+                            }
+                            Filter::HueRotate(v) => {
+                                w.u8(5);
+                                w.f(v);
+                            }
+                            Filter::Invert(v) => {
+                                w.u8(6);
+                                w.f(v);
+                            }
+                            Filter::Opacity(v) => {
+                                w.u8(7);
+                                w.f(v);
+                            }
+                            Filter::Saturate(v) => {
+                                w.u8(8);
+                                w.f(v);
+                            }
+                            Filter::Sepia(v) => {
+                                w.u8(9);
+                                w.f(v);
+                            }
+                            Filter::LuminanceToAlpha => w.u8(10),
+                        }
+                    }
+                }
+                Item::PopLayer => w.u8(15),
+                Item::PushFilter(graph) => {
+                    w.u8(17);
+                    w.graph(graph);
+                }
+            }
+        }
+    }
+
     fn input(&mut self, input: Input) {
         self.u16(match input {
             Input::Source => 0,
@@ -393,6 +403,19 @@ impl W {
                         self.input(*input);
                     }
                 }
+                Primitive::Tile { input, from } => {
+                    self.u8(11);
+                    self.input(*input);
+                    self.rect(from);
+                }
+                Primitive::Drawing(drawing) => {
+                    self.u8(12);
+                    self.t(&drawing.transform);
+                    let mut inner = W(Vec::new(), self.1);
+                    inner.list(&drawing.list);
+                    self.u32(inner.0.len() as u32);
+                    self.0.extend_from_slice(&inner.0);
+                }
             }
         }
     }
@@ -400,7 +423,7 @@ impl W {
 
 /// Resumen de un grafo de filtro, para saber si ha cambiado lo que se pinta.
 pub fn graph_digest(g: &Graph) -> u64 {
-    let mut w = W(Vec::new());
+    let mut w = W(Vec::new(), true);
     w.graph(g);
     // FNV-1a.
     w.0.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3))
@@ -409,6 +432,9 @@ pub fn graph_digest(g: &Graph) -> u64 {
 struct R<'a> {
     d: &'a [u8],
     p: usize,
+    fonts: &'a dyn Fn(u64) -> Option<Font>,
+    /// Es la lista de un dibujo de un filtro, que no puede llevar otro dentro.
+    nested: bool,
 }
 
 type Res<T> = Result<T, DecodeError>;
@@ -619,6 +645,13 @@ impl R<'_> {
                     }
                     Primitive::Merge((0..count).map(|_| self.input(i)).collect::<Res<_>>()?)
                 }
+                11 => Primitive::Tile { input: self.input(i)?, from: self.rect()? },
+                12 if !self.nested => {
+                    let transform = self.t()?;
+                    let n = self.u32()? as usize;
+                    let list = decode_at(self.take(n)?, self.fonts, true)?;
+                    Primitive::Drawing(Drawing { list: Arc::new(list), transform })
+                }
                 _ => return Err(DecodeError::BadValue),
             };
             steps.push(Step { primitive, area, linear });
@@ -629,7 +662,11 @@ impl R<'_> {
 
 /// Decodifica validando todo. `fonts` resuelve claves de fuente a fuentes abiertas.
 pub fn decode(data: &[u8], fonts: &dyn Fn(u64) -> Option<Font>) -> Result<DisplayList, DecodeError> {
-    let mut r = R { d: data, p: 0 };
+    decode_at(data, fonts, false)
+}
+
+fn decode_at(data: &[u8], fonts: &dyn Fn(u64) -> Option<Font>, nested: bool) -> Result<DisplayList, DecodeError> {
+    let mut r = R { d: data, p: 0, fonts, nested };
     if r.take(4)? != MAGIC {
         return Err(DecodeError::BadMagic);
     }

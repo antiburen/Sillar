@@ -828,8 +828,11 @@ impl Renderer {
         // por lado: con baldosas de 256x32 y `blur(20px)` eso es siete veces su area. Con esos
         // filtros, baldosas del ancho entero y altas en proporcion al margen.
         let reach = ops.iter().map(|o| if let Op::PushLayer { outset, .. } = o { *outset } else { 0 }).max().unwrap_or(0);
-        if reach > 0 {
-            th = th.max((reach * 4).clamp(8, MAX_FILTER_TILE));
+        // Un filtro que se calcula entero (`feTile`) se repetiria en cada baldosa que lo toque.
+        let whole = ops.iter().filter_map(|o| if let Op::PushLayer { graph: Some(g), .. } = o { g.whole().then_some(g.region.h) } else { None });
+        let whole = whole.fold(0, |most, tall: f32| most.max(tall.min(h as f32).ceil() as i32));
+        if reach > 0 || whole > 0 {
+            th = th.max((reach * 4).clamp(8, MAX_FILTER_TILE)).max(whole);
             tw = tw.max(w);
         }
         let bg = list.background.premul();
@@ -1416,6 +1419,9 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                 if let Some(g) = graph {
                     // Nada sale de la region del filtro, ni entra de fuera de ella.
                     let inside = region.intersect(&geo_bbox(&rect_geo(g.region, &Transform::IDENTITY)));
+                    // Con `feTile`, lo que se ve puede salir de cualquier parte de la region.
+                    let all = geo_bbox(&rect_geo(g.region, &Transform::IDENTITY));
+                    let inside = if g.whole() && !inside.is_empty() && g.fits(all) { all } else { inside };
                     if g.fits(inside) {
                         region = inside;
                         sc.filtered += inside.w.max(0) as u64 * inside.h.max(0) as u64 * g.steps.len() as u64;

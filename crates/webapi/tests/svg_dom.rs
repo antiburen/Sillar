@@ -141,8 +141,14 @@ fn las_primitivas_que_se_pintan_reflejan_sus_atributos() {
             .map(t => tag(add(t)));
         eq(made.join(), 'SVGFEBlendElement,SVGFEColorMatrixElement,SVGFEComponentTransferElement,SVGFECompositeElement,SVGFEDropShadowElement,SVGFEFloodElement,SVGFEGaussianBlurElement,SVGFEMergeElement,SVGFEMergeNodeElement,SVGFEMorphologyElement,SVGFEOffsetElement,SVGFEFuncRElement,SVGFEFuncAElement');
         assert(mk('feFuncG') instanceof SVGComponentTransferFunctionElement);
-        eq(['SVGFETurbulenceElement', 'SVGFETileElement', 'SVGFEConvolveMatrixElement', 'SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
+        eq(['SVGFETurbulenceElement', 'SVGFEDisplacementMapElement', 'SVGFEConvolveMatrixElement', 'SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
         eq(tag(mk('feTurbulence')), 'SVGElement');
+        const tile = add('feTile', { in: 'b' }), image = add('feImage', { preserveAspectRatio: 'none', width: '30' });
+        eq([tag(tile), tag(image), tile.in1.baseVal, image.width.baseVal.value, image.preserveAspectRatio.baseVal.align].join(), 'SVGFETileElement,SVGFEImageElement,b,30,1');
+        assert(!('crossOrigin' in image), 'como en Chrome, feImage no tiene crossOrigin');
+        image.href.baseVal = '#x'; eq(image.getAttribute('href'), '#x');
+        image.preserveAspectRatio.baseVal.align = 2; eq(image.getAttribute('preserveAspectRatio'), 'xMinYMin meet');
+        tile.remove(); image.remove();
         const drop = add('feDropShadow'), blur = add('feGaussianBlur', { stdDeviation: '3 4', in: 'SourceAlpha', result: 'b' });
         eq([drop.dx.baseVal, drop.dy.baseVal, drop.stdDeviationX.baseVal, drop.stdDeviationY.baseVal].join(), '2,2,2,2');
         eq([blur.in1.baseVal, blur.result.animVal, blur.stdDeviationX.baseVal, blur.stdDeviationY.animVal].join(), 'SourceAlpha,b,3,4');

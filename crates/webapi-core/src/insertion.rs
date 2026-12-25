@@ -11,7 +11,7 @@ fn is_resource(name: &str) -> bool {
 
 /// `<image>` de SVG: carga como un `<img>`.
 fn is_svg_image(e: &rsm_dom::Element) -> bool {
-    e.namespace == Namespace::Svg && e.name == *"image"
+    e.namespace == Namespace::Svg && (e.name == *"image" || e.name == *"feImage")
 }
 
 /// Tras insertar `nodes` en `parent`.

@@ -3,8 +3,9 @@
 
 use crate::blend::{self, composite_row_steady};
 use crate::geom::{Color, IRect, Point, Rect, Transform};
-use crate::list::BlendMode;
-use std::sync::LazyLock;
+use crate::list::{BlendMode, DisplayList, Item};
+use crate::render::{RenderOptions, Renderer};
+use std::sync::{Arc, LazyLock};
 
 /// Primitivas que se evaluan; un filtro con mas no se aplica.
 pub const MAX_STEPS: usize = 32;
@@ -108,19 +109,58 @@ pub enum Primitive {
         k: [f32; 4],
     },
     Merge(Vec<Input>),
+    /// Repite por toda la superficie lo que la entrada tiene en `from`.
+    Tile {
+        input: Input,
+        from: Rect,
+    },
+    /// Un dibujo aparte (`feImage`).
+    Drawing(Drawing),
+}
+
+/// Un dibujo que entra en el filtro como una imagen: la lista y lo que lleva sus coordenadas a
+/// las del grafo.
+#[derive(Debug, Clone)]
+pub struct Drawing {
+    pub list: Arc<DisplayList>,
+    pub transform: Transform,
+}
+
+impl PartialEq for Drawing {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.list, &other.list) && self.transform == other.transform
+    }
+}
+
+impl Drawing {
+    /// Sus pixeles en la superficie `at`, en este hilo.
+    fn pixels(&self, at: IRect) -> Vec<u8> {
+        let (w, h) = (at.w.max(0) as usize, at.h.max(0) as usize);
+        let mut out = vec![0u8; w * h * 4];
+        let t = Transform::translate(-at.x as f32, -at.y as f32).pre(&self.transform);
+        let mut list = DisplayList { fonts: self.list.fonts.clone(), images: self.list.images.clone(), ..DisplayList::default() };
+        list.items.reserve(self.list.items.len() + 2);
+        list.items.push(Item::PushTransform(t));
+        list.items.extend(self.list.items.iter().cloned());
+        list.items.push(Item::PopTransform);
+        let renderer = Renderer::new(RenderOptions { threads: 1, ..RenderOptions::default() }, 1 << 20, 1 << 20);
+        renderer.render(&list, &mut out, w as u32, h as u32, w * 4, &[]);
+        out
+    }
 }
 
 impl Primitive {
     /// Las entradas que lee, en orden.
     pub fn inputs(&self) -> Vec<Input> {
         match self {
-            Self::Flood(_) => Vec::new(),
+            Self::Flood(_) | Self::Drawing(_) => Vec::new(),
             Self::Blur { input, .. }
             | Self::Offset { input, .. }
             | Self::DropShadow { input, .. }
             | Self::Matrix { input, .. }
             | Self::Transfer { input, .. }
-            | Self::Morphology { input, .. } => vec![*input],
+            | Self::Morphology { input, .. }
+            | Self::Tile { input, .. } => vec![*input],
             Self::Blend { top, bottom, .. } | Self::Composite { top, bottom, .. } | Self::Arithmetic { top, bottom, .. } => vec![*top, *bottom],
             Self::Merge(v) => v.clone(),
         }
@@ -159,6 +199,8 @@ impl Graph {
                     (*x, *y) = (sigma(*x, sx), sigma(*y, sy));
                 }
                 Primitive::Morphology { x, y, .. } => (*x, *y) = (finite(*x * sx), finite(*y * sy)),
+                Primitive::Tile { from, .. } => *from = area(*from),
+                Primitive::Drawing(d) => d.transform = t.pre(&d.transform),
                 _ => {}
             }
             Step { primitive, area: area(step.area), linear: step.linear }
@@ -180,6 +222,12 @@ impl Graph {
             };
         }
         (sum.ceil() as i32).clamp(0, MAX_REACH)
+    }
+
+    /// Si lo que se ve de el depende de lo que hay en cualquier otra parte de su region: se
+    /// calcula entera, y no solo lo que se va a pintar.
+    pub(crate) fn whole(&self) -> bool {
+        self.steps.iter().any(|s| matches!(s.primitive, Primitive::Tile { .. }))
     }
 
     /// El ultimo paso que usa cada valor: la fuente (0), su alfa (1) y cada paso.
@@ -258,6 +306,17 @@ impl Graph {
                     (morphology(&get(&values, *input, is), w, h, *dilate, (*x, *y)), is)
                 }
                 Primitive::Flood(color) => (flood(*color, linear, len), linear),
+                Primitive::Tile { input, from } => {
+                    let is = space(*input);
+                    (tile(&get(&values, *input, is), at, *from), is)
+                }
+                Primitive::Drawing(drawing) => {
+                    let mut data = drawing.pixels(at);
+                    if linear {
+                        convert(&mut data, true);
+                    }
+                    (data, linear)
+                }
                 Primitive::Blur { input, x, y } => {
                     let mut data = get(&values, *input, linear);
                     if *input == Input::SourceAlpha && x == y {
@@ -436,6 +495,37 @@ fn shift(src: &[u8], w: usize, h: usize, dx: f32, dy: f32) -> Vec<u8> {
         let d = (y as usize * w + (from + dx) as usize) * 4;
         let n = (to - from) as usize * 4;
         out[d..d + n].copy_from_slice(&src[s..s + n]);
+    }
+    out
+}
+
+/// Repite por la superficie `at` lo que `src` tiene en `from`; lo que de `from` cae fuera de la
+/// superficie es transparente.
+fn tile(src: &[u8], at: IRect, from: Rect) -> Vec<u8> {
+    let (w, h) = (at.w.max(0) as usize, at.h.max(0) as usize);
+    let mut out = vec![0u8; w * h * 4];
+    let whole = |v: f32| v.clamp(-(1 << 24) as f32, (1 << 24) as f32) as i64;
+    let (left, top) = (whole(from.x) - i64::from(at.x), whole(from.y) - i64::from(at.y));
+    let (tw, th) = (whole(from.w), whole(from.h));
+    if tw <= 0 || th <= 0 {
+        return out;
+    }
+    for (y, row) in out.chunks_exact_mut(w.max(1) * 4).enumerate() {
+        let sy = top + (y as i64 - top).rem_euclid(th);
+        let Some(line) = usize::try_from(sy).ok().filter(|sy| *sy < h).map(|sy| &src[sy * w * 4..(sy + 1) * w * 4]) else { continue };
+        // Por tramos: lo que queda del mosaico en curso, o de la fila.
+        let mut x = 0;
+        while x < w as i64 {
+            let inside = (x - left).rem_euclid(tw);
+            let (from, run) = (left + inside, (tw - inside).min(w as i64 - x));
+            let skip = (-from).clamp(0, run);
+            let n = (w as i64 - from - skip).clamp(0, run - skip);
+            if n > 0 {
+                let (to, from, n) = ((x + skip) as usize * 4, (from + skip) as usize * 4, n as usize * 4);
+                row[to..to + n].copy_from_slice(&line[from..from + n]);
+            }
+            x += run;
+        }
     }
     out
 }

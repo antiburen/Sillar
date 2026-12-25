@@ -498,7 +498,7 @@ impl<'a> Painter<'a> {
                 &e.filter,
                 // En las unidades del elemento; se escalan abajo.
                 |f| convert(std::slice::from_ref(f), 1.0).pop(),
-                |id| match svg::html_filter(self.doc, styles, &shaper, id, size) {
+                |id| match svg::html_filter(self.doc, styles, &shaper, Some(&*self.v.shared), id, size) {
                     svg::Reference::Graph(g) => svg::Reference::Graph(g.mapped(&to_device)),
                     other => other,
                 },

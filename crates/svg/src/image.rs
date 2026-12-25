@@ -47,7 +47,7 @@ impl Pictures {
 }
 
 /// Los pixeles de un `<image>`.
-enum Source {
+pub(super) enum Source {
     /// En el almacen de la pagina.
     Page(Rc<str>),
     /// Decodificados al convertir un archivo (URL `data:`).
@@ -57,7 +57,7 @@ enum Source {
 
 impl Renderer<'_> {
     /// Tamano natural y pixeles, si ya estan.
-    fn source(&self, n: NodeId) -> (Option<SvgSize>, Source) {
+    pub(super) fn source(&self, n: NodeId) -> (Option<SvgSize>, Source) {
         if let Some(shared) = self.shared {
             return match shared.node_image(n) {
                 Some((key, ready, natural)) => (natural, if ready { Source::Page(key) } else { Source::Missing }),
@@ -79,6 +79,18 @@ impl Renderer<'_> {
         let k = (MAX_NESTED_SIDE / w.max(h).max(1.0)).min(self.pics.zoom.max(1.0));
         let size = ((w * k).round().clamp(1.0, MAX_NESTED_SIDE) as u32, (h * k).round().clamp(1.0, MAX_NESTED_SIDE) as u32);
         (Some(svg.size), rasterize(&svg.list, (w, h), size).map_or(Source::Missing, Source::Data))
+    }
+
+    /// Los pixeles de `source` para pintarlo con `w` x `h` unidades de usuario.
+    pub(super) fn pixels(&self, source: Source, (w, h): (f32, f32)) -> Option<Arc<Image>> {
+        match source {
+            Source::Page(key) => {
+                let zoom = self.pics.zoom;
+                self.shared.or(self.file.as_ref().map(|f| f.0)).and_then(|s| s.bitmap(&key, w * zoom, h * zoom))
+            }
+            Source::Data(b) => Some(b),
+            Source::Missing => None,
+        }
     }
 
     /// La imagen que cita un archivo de la pagina, con la ruta relativa a el. La primera vez
@@ -139,15 +151,7 @@ impl Renderer<'_> {
         }
         let Some((nw, nh)) = natural.map(|s| s.concrete()).filter(|s| s.0 > 0.0 && s.1 > 0.0) else { return };
         let t = fit(Rect::new(0.0, 0.0, nw, nh), r.w, r.h, self.doc.attr(n, "preserveAspectRatio"));
-        let pixels = match source {
-            Source::Page(key) => {
-                let zoom = self.pics.zoom;
-                self.shared.or(self.file.as_ref().map(|f| f.0)).and_then(|s| s.bitmap(&key, nw * t.a.abs() * zoom, nh * t.d.abs() * zoom))
-            }
-            Source::Data(b) => Some(b),
-            Source::Missing => None,
-        };
-        let Some(pixels) = pixels else { return };
+        let Some(pixels) = self.pixels(source, (nw * t.a.abs(), nh * t.d.abs())) else { return };
         let quality = match self.computed(n).map(|s| s.inherited.image_rendering) {
             Some(ImageRendering::Pixelated | ImageRendering::CrispEdges) => ImageQuality::Pixelated,
             _ => ImageQuality::High,

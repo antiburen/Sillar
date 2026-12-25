@@ -54,6 +54,7 @@ pub fn hit_test(
         pics,
         host: Transform::IDENTITY,
         outline_points: 0,
+        in_drawing: false,
     };
     let st = r.state(node, &State::new(color));
     r.hit_viewport(node, &st, w, h, Point::new(x, y), 0)
@@ -182,6 +183,7 @@ impl Renderer<'_> {
             pics: Default::default(),
             host: self.host,
             outline_points: 0,
+            in_drawing: false,
         };
         let found = r.ids.get(id).and_then(|target| r.hit_instance(target, st, size, p, depth));
         self.items = r.items;
