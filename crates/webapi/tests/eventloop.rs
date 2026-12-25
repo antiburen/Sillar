@@ -409,3 +409,22 @@ fn las_microtareas_corren_entre_los_callbacks_de_un_fotograma_y_del_reposo() {
     w.run_idle_callbacks(40.0);
     assert_eq!(js(&mut w, "log.join(' ')"), "r1 rm1 r2 rm2 i1 im1 i2 im2");
 }
+
+#[test]
+fn el_nivel_de_anidamiento_de_los_temporizadores_pasa_por_las_promesas() {
+    // `await new Promise(r => setTimeout(r))` en bucle anida como un `setTimeout` dentro de otro:
+    // a partir del quinto, 4 ms (Chrome, Firefox y Ladybird).
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        "window.t = []; (async () => { for (let i = 0; i < 10; i++) { await new Promise(r => setTimeout(r)); await null; t.push(performance.now()); } })();",
+    );
+    for _ in 0..60 {
+        advance(&mut w, &sh, 1.0);
+    }
+    assert_eq!(js(&mut w, "String(t.length)"), "10");
+    let r = js(&mut w, "t.map((x, i) => i ? x - t[i - 1] : 0).join()");
+    let gaps: Vec<f64> = r.split(',').map(|x| x.parse().unwrap()).collect();
+    assert!(gaps[1..4].iter().all(|g| *g <= 1.01), "{r}");
+    assert!(gaps[6..].iter().all(|g| *g >= 3.99), "a partir del quinto anidado, minimo 4 ms: {r}");
+}
