@@ -993,13 +993,15 @@ impl Window {
         let mut pg = self.cx.page.borrow_mut();
         pg.last_activation = pg.last_activation.and_then(|t| t.checked_sub(ago));
     }
-    /// Cambios de hora de la zona del usuario (como [`Runtime::set_timezone`]), tambien para
-    /// los workers que cree la pagina.
-    pub fn set_timezone(&mut self, changes: &[(i64, i32)]) {
+    /// Cambios de hora de la zona del usuario (como [`Runtime::set_timezone`]) y su nombre
+    /// IANA ([`Runtime::set_timezone_name`]), tambien para los workers que cree la pagina.
+    pub fn set_timezone(&mut self, changes: &[(i64, i32)], name: &str) {
         if let Some(rt) = self.rt.0.as_deref_mut() {
             rt.set_timezone(changes);
+            rt.set_timezone_name(name);
         }
         *self.cx.wk.time_zone.borrow_mut() = changes.to_vec();
+        *self.cx.wk.zone.borrow_mut() = name.to_string();
     }
     /// Hay callbacks de `requestAnimationFrame` pendientes.
     pub fn wants_animation_frame(&self) -> bool {

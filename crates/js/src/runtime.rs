@@ -469,6 +469,8 @@ pub struct Runtime {
     pub(crate) tz_offset_min: i32,
     /// Cambios de desplazamiento de la zona local: (instante UTC en ms, minutos al este).
     pub(crate) tz_table: Vec<(i64, i32)>,
+    /// Nombre IANA de esa zona; vacio si no se sabe.
+    pub(crate) tz_name: String,
     /// Nombres de la zona local ya calculados para `Date.prototype.toString`, por desplazamiento.
     pub(crate) tz_labels: Vec<(i32, String)>,
     /// Idioma por defecto de `Intl`, tal como lo dio el anfitrion.
@@ -597,6 +599,7 @@ impl Runtime {
             ctor_proto: (EXOTIC_SHAPE, 0),
             tz_offset_min: 0,
             tz_table: Vec::new(),
+            tz_name: String::new(),
             tz_labels: Vec::new(),
             default_locale: String::new(),
             modules: Default::default(),

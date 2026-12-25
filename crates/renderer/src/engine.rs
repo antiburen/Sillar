@@ -45,6 +45,8 @@ pub struct Environment {
     pub reduced_motion: bool,
     /// Cambios de desplazamiento de la zona horaria: (ms UTC desde 1970, minutos al este).
     pub time_zone: Vec<(i64, i32)>,
+    /// Nombre IANA de la zona del usuario; vacio si no se sabe.
+    pub zone: String,
     pub languages: Vec<String>,
     /// El usuario abre los PDF en el navegador: las paginas ven el visor y sus plugins.
     pub pdf_viewer: bool,

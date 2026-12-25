@@ -85,6 +85,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
         cross_origin_isolated: false,
         data_blocked: page.data_blocked,
         time_zone: cx.wk.time_zone.borrow().clone(),
+        zone: cx.wk.zone.borrow().clone(),
         origin: None,
         csp: page.scripts.policies.clone(),
         source: start.source,

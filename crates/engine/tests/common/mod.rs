@@ -587,6 +587,7 @@ impl Test {
                 TimeChange { from_ms: 1_711_846_800_000, offset_min: 120 },
                 TimeChange { from_ms: 1_729_990_800_000, offset_min: 60 },
             ],
+            zone: String::new(),
         });
         t
     }

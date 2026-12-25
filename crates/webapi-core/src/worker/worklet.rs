@@ -68,6 +68,7 @@ pub fn start_worklet(cx: &Cx, rt: &mut Runtime, audio: Payload) -> Option<u32> {
         cross_origin_isolated: page.cross_origin_isolated,
         data_blocked: page.data_blocked,
         time_zone: cx.wk.time_zone.borrow().clone(),
+        zone: cx.wk.zone.borrow().clone(),
         origin: page.frame.origin.as_ref().map(|o| o.serialize()),
         csp: page.scripts.policies.clone(),
         source: None,

@@ -1063,6 +1063,8 @@ pub struct ScriptOptions {
     pub cross_origin_isolated: bool,
     /// Cambios de hora de la zona del usuario, por orden. Vacia: UTC.
     pub time_zone: Vec<TimeChange>,
+    /// Nombre IANA de esa zona (`Intl`). Vacio: se deduce de los cambios.
+    pub zone: String,
     /// Presupuesto de workers y lienzos, comun a los documentos de una pagina y sus marcos.
     pub budget: PageBudget,
     /// Perturbar los pixeles que leen los scripts de los lienzos (defensa contra la huella

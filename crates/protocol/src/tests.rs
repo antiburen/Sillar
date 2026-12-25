@@ -249,6 +249,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::Environment {
             reduced_motion: true,
             time_zone: vec![(0, 60), (1_711_846_800_000, 120)],
+            zone: "America/Argentina/Buenos_Aires".into(),
             languages: vec!["es-ES".into(), "es".into()],
             pdf_viewer: true,
         },

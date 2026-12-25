@@ -1166,7 +1166,7 @@ fn una_ventana_de_un_agente_sin_su_runtime_no_hace_nada() {
         w.run_idle_callbacks(1.0);
         w.run_resize_observers();
         w.run_intersection_observers();
-        w.set_timezone(&[]);
+        w.set_timezone(&[], "");
         w.gl_layers_changed(&[]);
         w.present_webgl();
         w.set_hidden(true);

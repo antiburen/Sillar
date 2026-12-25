@@ -1,8 +1,8 @@
 //! `Intl.DateTimeFormat`: calendario gregoriano, patrones de CLDR por estilo o por campos e
 //! intervalos.
 //!
-//! Zonas horarias: la local es la tabla de cambios que el anfitrion dio a `Date`, y su nombre
-//! se deduce de esa tabla (no revela mas que `Date`). Ademas se admiten UTC, los
+//! Zonas horarias: la local es la tabla de cambios que el anfitrion dio a `Date`, con el nombre
+//! IANA que da con ella; sin nombre, se deduce uno de la tabla. Ademas se admiten UTC, los
 //! desplazamientos fijos y un grupo corto de zonas IANA cuyas reglas actuales se conocen (las
 //! de la Union Europea, las de Estados Unidos y Canada y varias sin cambio de hora); sus fechas
 //! antiguas se calculan con la regla actual. El resto de zonas IANA da RangeError.
@@ -104,7 +104,7 @@ fn zone_groups() -> impl Iterator<Item = (i32, i32, u8, &'static str)> {
 }
 
 impl Runtime {
-    /// Firma de la zona local: (estandar, verano, regla) y nombre deducido.
+    /// Firma de la zona local: (estandar, verano, regla) y su nombre.
     fn local_zone(&self) -> (i32, i32, u8, String) {
         let (std, dst, rule) = if self.tz_table.is_empty() {
             (self.tz_offset_min, self.tz_offset_min, b'-')
@@ -125,6 +125,9 @@ impl Runtime {
                 (std, dst, rule.unwrap_or(b'?'))
             }
         };
+        if !self.tz_name.is_empty() {
+            return (std, dst, rule, self.tz_name.clone());
+        }
         let name = match zone_groups().find(|g| (g.0, g.1, g.2) == (std, dst, rule)) {
             Some(g) => g.3.split(' ').next().unwrap_or("UTC").to_string(),
             None if rule == b'-' && std % 60 == 0 => format!("Etc/GMT{}{}", if std > 0 { '-' } else { '+' }, std.abs() / 60),

@@ -404,24 +404,29 @@ def main():
     root["currencies"] = b.sl(sorted(current))
 
     mzinfo = load(sup, "metaZones.json")["supplemental"]["metaZones"]["metazoneInfo"]["timezone"]
-    zones, tzmeta, metazones = [], {}, set()
-    for std, dst, rule, names in ZONES:
-        zones.append("%d,%d,%s;%s" % (std, dst, rule, names))
-        for z in names.split():
-            node = mzinfo
-            for part in z.split("/"):
-                node = node.get(part, {}) if isinstance(node, dict) else {}
-            if isinstance(node, list) and node:
-                mzname = node[-1]["usesMetazone"]["_mzone"]
-                if mzname == "GMT":  # se escribe como desplazamiento, igual que en otros navegadores
-                    continue
-                tzmeta[z] = mzname
-                metazones.add(mzname)
+    windows = load(sup, "windowsZones.json")["supplemental"]["windowsZones"]["mapTimezones"]
+    zones = ["%d,%d,%s;%s" % group for group in ZONES]
+    # Los nombres de zona cubren las reconocidas y todas las que puede tener el usuario (las de
+    # la tabla de Windows), que el anfitrion anuncia por su nombre.
+    named = [z for group in ZONES[1:] for z in group[3].split()]
+    mapped = {z for e in windows for z in e["mapZone"]["_type"].split() if not z.startswith("Etc/")}
+    named += sorted(mapped - set(named))
+    tzmeta, metazones = {}, set()
+    for z in [z for z in ZONES[0][3].split()] + named:
+        node = mzinfo
+        for part in z.split("/"):
+            node = node.get(part, {}) if isinstance(node, dict) else {}
+        if isinstance(node, list) and node:
+            mzname = node[-1]["usesMetazone"]["_mzone"]
+            if mzname == "GMT":  # se escribe como desplazamiento, igual que en otros navegadores
+                continue
+            tzmeta[z] = mzname
+            metazones.add(mzname)
     current["__metazones"] = metazones
-    current["__zones"] = [z for group in ZONES[1:] for z in group[3].split()]
+    current["__zones"] = named
     # Pais de cada zona, solo si la zona basta para identificarlo.
     territory, per_territory = {}, {}
-    for entry in load(sup, "windowsZones.json")["supplemental"]["windowsZones"]["mapTimezones"]:
+    for entry in windows:
         e = entry["mapZone"]
         if e["_territory"] not in ("001", "ZZ"):
             for z in e["_type"].split():

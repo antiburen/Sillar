@@ -568,10 +568,11 @@ impl Process {
                 }
                 return true;
             }
-            T::Environment { reduced_motion, time_zone, languages, pdf_viewer } => {
+            T::Environment { reduced_motion, time_zone, zone, languages, pdf_viewer } => {
                 self.environment = Arc::new(Environment {
                     reduced_motion: *reduced_motion,
                     time_zone: time_zone.clone(),
+                    zone: zone.clone(),
                     languages: languages.clone(),
                     pdf_viewer: *pdf_viewer,
                 });

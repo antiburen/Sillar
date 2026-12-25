@@ -50,6 +50,8 @@ pub struct ScriptPolicy {
     /// «Abrir los PDF en RSmium»: si no, se descargan y las paginas no ven el visor.
     pub pdf_viewer: bool,
     time_zone: Vec<(i64, i32)>,
+    /// Su nombre IANA; vacio si Windows no sabe traducir su zona.
+    zone: String,
     /// Lo que el usuario cambio en incognito, encima de `sites`. Solo en memoria.
     incognito_sites: HashMap<String, bool>,
     visited: HashMap<(String, String), VecDeque<String>>,
@@ -72,6 +74,7 @@ impl Default for ScriptPolicy {
             capture_streams: false,
             service_workers: false,
             time_zone: zone_table(now - span, now + span, &|t| rsm_sys::time::offsets_at(t).map(|o| o.total_minutes).unwrap_or(0)),
+            zone: rsm_sys::time::zone_name().unwrap_or_default(),
             incognito_sites: HashMap::new(),
             visited: HashMap::new(),
         }
@@ -206,6 +209,7 @@ impl ScriptPolicy {
         ToRenderer::Environment {
             reduced_motion: self.reduced_motion,
             time_zone: self.time_zone.clone(),
+            zone: self.zone.clone(),
             languages: self.languages.iter().take(32).cloned().collect(),
             pdf_viewer: self.pdf_viewer,
         }

@@ -140,6 +140,8 @@ pub mod limits {
     pub const MAX_FONT_FILES: u32 = 8192;
     /// Cambios de hora de la zona del usuario que se envian al renderer.
     pub const MAX_TIME_CHANGES: usize = 1024;
+    /// Longitud del nombre de una zona horaria (`America/Argentina/Buenos_Aires`).
+    pub const MAX_ZONE_NAME: usize = 64;
     /// Longitud de una URL de la lista de enlaces visitados; las mas largas no se envian.
     pub const MAX_VISITED_URL: usize = 2048;
 

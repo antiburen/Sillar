@@ -113,6 +113,30 @@ fn local_zone_matches_date() {
     );
 }
 
+/// Con el nombre que da el anfitrion se anuncia ese, tambien en el hemisferio sur, del que la
+/// tabla sola no dice cual es.
+#[test]
+fn named_zone_is_announced() {
+    let mut rt = Runtime::new(Limits::default());
+    rt.set_default_locale("es-ES");
+    let zone = "new Intl.DateTimeFormat().resolvedOptions().timeZone";
+    let long = "new Date(Date.UTC(2026, 6, 15, 12)).toString().split('(')[1]";
+    rt.set_timezone(&europe(60));
+    rt.set_timezone_name("Europe/Paris");
+    assert_eq!(ev(&mut rt, zone), "Europe/Paris");
+    let sydney = [(0, 600), (1759593600000, 660), (1775318400000, 600), (1791043200000, 660), (1806768000000, 600)];
+    rt.set_timezone(&sydney);
+    rt.set_timezone_name("Australia/Sydney");
+    assert_eq!(ev(&mut rt, zone), "Australia/Sydney");
+    assert_eq!(ev(&mut rt, "new Intl.DateTimeFormat('es', { timeZone: 'australia/sydney', hour: 'numeric' }).format(Date.UTC(2026, 6, 15, 2))"), "12");
+    assert_eq!(ev(&mut rt, long), "hora estándar de Australia oriental)");
+    rt.set_timezone_name("Etc/UTC");
+    assert_eq!(ev(&mut rt, zone), "UTC");
+    // Lo que no parece un nombre no se anuncia.
+    rt.set_timezone_name("a b");
+    assert_eq!(ev(&mut rt, zone), "Etc/Unknown");
+}
+
 /// Lo que no se incluye se declara: idiomas sin datos, zonas desconocidas, otros calendarios.
 #[test]
 fn unsupported_data_is_declared() {

@@ -1375,6 +1375,8 @@ pub struct Workers {
     task_limit: Cell<Duration>,
     /// Cambios de hora de la zona del usuario, para los runtimes de los workers.
     pub time_zone: RefCell<Vec<(i64, i32)>>,
+    /// Y su nombre IANA.
+    pub zone: RefCell<String>,
     /// Puertos de este hilo cuyo otro extremo esta (o estuvo) en otro, por identificador.
     pub ports: RefCell<HashMap<u64, Rooted>>,
     next_port: Cell<u64>,
@@ -1453,6 +1455,7 @@ pub struct Init {
     /// El de quien lo crea: el sitio tiene bloqueados sus datos.
     pub data_blocked: bool,
     pub time_zone: Vec<(i64, i32)>,
+    pub zone: String,
     /// Origen de la pagina, si no es el de su URL (marcos aislados).
     pub origin: Option<String>,
     /// Politicas de la pagina, que el worker hereda.
@@ -1576,6 +1579,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         cross_origin_isolated: page.cross_origin_isolated && url.scheme() != "data",
         data_blocked: page.data_blocked,
         time_zone: cx.wk.time_zone.borrow().clone(),
+        zone: cx.wk.zone.borrow().clone(),
         origin: page.frame.origin.as_ref().map(|o| o.serialize()),
         csp: page.scripts.policies.clone(),
         source,

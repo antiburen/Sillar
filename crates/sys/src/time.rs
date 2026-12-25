@@ -4,9 +4,11 @@
 //! JavaScript. Las reglas se consultan para los anos 1601 a 9999 (lo que admiten bien las
 //! funciones de Windows); fuera de ese rango se usan las del extremo mas cercano.
 
-use crate::w32::check;
 use crate::w32::k32::{self, DYNAMIC_TIME_ZONE_INFORMATION, FILETIME, SYSTEMTIME, TIME_ZONE_INFORMATION};
+use crate::w32::{check, from_wide};
 use std::io;
+
+mod icu;
 
 const MS_PER_DAY: i64 = 86_400_000;
 /// Milisegundos de 1601-01-01 a 1970-01-01.
@@ -100,6 +102,36 @@ pub fn offsets_at(unix_ms: i64) -> io::Result<TimeOffsets> {
 /// las horas repetidas o inexistentes por el cambio de hora decide Windows.
 pub fn offsets_at_local(local_ms: i64) -> io::Result<TimeOffsets> {
     offsets_with(&Zone::Dynamic(Box::new(current_zone()?)), local_ms, true)
+}
+
+/// El nombre IANA de la zona horaria actual de Windows (`Europe/Madrid`), segun su clave y la
+/// region del usuario. `None` si el sistema no sabe traducirla. Con el horario de verano
+/// desactivado a mano, la zona fija equivalente (`Etc/GMT-1`), como Chrome.
+pub fn zone_name() -> Option<String> {
+    let tz = current_zone().ok()?;
+    if tz.DynamicDaylightTimeDisabled != 0 {
+        let minutes = -(tz.Bias + tz.StandardBias);
+        // En `Etc` el signo va al reves: UTC+1 es `Etc/GMT-1`.
+        return (minutes % 60 == 0 && minutes != 0).then(|| format!("Etc/GMT{:+}", -minutes / 60));
+    }
+    zone_for_windows(&from_wide(&tz.TimeZoneKeyName), &user_region())
+}
+
+/// El nombre IANA de la zona de Windows `windows` (su nombre de clave, `Romance Standard Time`)
+/// para un usuario de `region` (`ES`, o vacia si no se sabe).
+pub fn zone_for_windows(windows: &str, region: &str) -> Option<String> {
+    icu::zone_for_windows(windows, region)
+}
+
+/// La region que el usuario tiene puesta en Windows, con dos letras; vacia si no consta.
+fn user_region() -> String {
+    const GEOCLASS_NATION: u32 = 16;
+    const GEO_ISO2: u32 = 4;
+    let id = k32::GetUserGeoID(GEOCLASS_NATION);
+    let mut buf = [0u16; 8];
+    // SAFETY: `buf` es escribible y se dice su tamano.
+    let n = unsafe { k32::GetGeoInfoW(id, GEO_ISO2, buf.as_mut_ptr(), buf.len() as i32, 0) };
+    if n > 0 { from_wide(&buf) } else { String::new() }
 }
 
 /// Reglas de una zona: las del sistema, con su historia por anos, o unas fijas.

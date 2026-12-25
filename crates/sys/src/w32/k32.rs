@@ -513,6 +513,8 @@ unsafe extern "system" {
     pub fn ReplaceFileW(replaced: *const u16, replacement: *const u16, backup: *const u16, flags: u32, exclude: *const c_void, reserved: *const c_void)
     -> BOOL;
     pub fn MulDiv(a: i32, b: i32, c: i32) -> i32;
+    pub safe fn GetUserGeoID(class: u32) -> i32;
+    pub fn GetGeoInfoW(location: i32, geo_type: u32, data: *mut u16, len: i32, language: u16) -> i32;
     pub fn GetDynamicTimeZoneInformation(tz: *mut DYNAMIC_TIME_ZONE_INFORMATION) -> u32;
     pub fn GetTimeZoneInformationForYear(year: u16, dtzi: *const DYNAMIC_TIME_ZONE_INFORMATION, tzi: *mut TIME_ZONE_INFORMATION) -> BOOL;
     pub fn SystemTimeToTzSpecificLocalTimeEx(tz: *const DYNAMIC_TIME_ZONE_INFORMATION, utc: *const SYSTEMTIME, local: *mut SYSTEMTIME) -> BOOL;

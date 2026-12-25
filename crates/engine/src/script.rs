@@ -400,7 +400,7 @@ impl Script {
             Err((bridge, parser)) => w::Window::with_parser(bridge, options, parser)?,
         };
         let zone: Vec<(i64, i32)> = o.time_zone.iter().map(|c| (c.from_ms, c.offset_min)).collect();
-        window.set_timezone(&zone);
+        window.set_timezone(&zone, &o.zone);
         Ok(Script { window, loan, q, seat, clock })
     }
 

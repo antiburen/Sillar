@@ -2581,6 +2581,17 @@ impl Runtime {
         self.tz_table = t;
         self.tz_labels.clear();
     }
+    /// Fija el nombre IANA (`Europe/Madrid`) de la zona de [`Runtime::set_timezone`], el que da
+    /// `Intl`. Vacio (o si no parece un nombre): se deduce de los cambios.
+    pub fn set_timezone_name(&mut self, name: &str) {
+        let ok = name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-/".contains(&b));
+        self.tz_name = match name {
+            "Etc/UTC" | "Etc/GMT" => "UTC".to_string(),
+            _ if ok => name.to_string(),
+            _ => String::new(),
+        };
+        self.tz_labels.clear();
+    }
     /// Fija el idioma por defecto de `Intl` y de los metodos `toLocale*` (una etiqueta BCP 47,
     /// la que el anfitrion anuncie a las paginas). Si no es valida o no hay datos para ella rige
     /// el idioma incluido mas cercano y, en ultimo termino, `en-US`.
