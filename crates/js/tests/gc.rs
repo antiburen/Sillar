@@ -445,3 +445,51 @@ fn with_pinned_sujeta_lo_suyo_y_vuelve_a_su_altura() {
     collect(&mut rt);
     assert_eq!(*dead.borrow(), [2, 1]);
 }
+
+/// Cadenas largas en `WeakMap` (en uno, de mapa en mapa y con simbolos de clave): se conservan
+/// enteras mientras viva la cabeza y se van con ella.
+#[test]
+fn cadenas_debiles_largas() {
+    let mut rt = runtime();
+    rt.collect_garbage();
+    let empty = rt.memory_usage();
+    rt.eval(
+        "var w = new WeakMap(), head = {}, maps = new WeakMap(), first = {}, sym = Symbol(); \
+         for (let k = head, i = 0; i < 50000; i++) { const v = { i }; w.set(k, v); k = v } \
+         for (let k = first, m = maps, i = 0; i < 5000; i++) { const next = new WeakMap(), key = { i }; m.set(k, { next, key }); m = next; k = key } \
+         for (let k = sym, i = 0; i < 50; i++) { const v = Symbol(i); w.set(k, v); k = v }",
+        "t.js",
+    )
+    .unwrap();
+    rt.collect_garbage();
+    let length = "var n = 0; for (let k = head; w.has(k); k = w.get(k)) n++; var p = 0; for (let k = first, m = maps; m.has(k);) { const s = m.get(k); m = s.next; k = s.key; p++ } \
+                  var q = 0; for (let k = sym; w.has(k); k = w.get(k)) q++; [n, p, q].join()";
+    assert_eq!(ev_in(&mut rt, length), "50000,5000,50");
+    let full = rt.memory_usage();
+    rt.eval("head = first = sym = 0", "t.js").unwrap();
+    rt.collect_garbage();
+    let after = rt.memory_usage();
+    assert!(after < empty + (full - empty) / 4, "{empty} {full} {after}");
+}
+
+/// Con el recolector en cada punto seguro, lo que cuelga de una cadena de `WeakMap` sigue en sus
+/// colecciones debiles y lo que no, sale de ellas y avisa.
+#[test]
+fn debiles_tras_cadenas_bajo_estres() {
+    let mut rt = runtime();
+    rt.set_gc_stress(true);
+    rt.eval(
+        "var w = new WeakMap(), ws = new WeakSet(), head = {}, gone = [], fr = new FinalizationRegistry(x => gone.push(x)), live, dead; \
+         (function () { let k = head; for (let i = 0; i < 40; i++) { const v = { i }; w.set(k, v); k = v } ws.add(k); live = new WeakRef(k); fr.register(k, 'live'); \
+         const lost = {}, other = {}; w.set(lost, other); ws.add(other); dead = new WeakRef(other); fr.register(other, 'dead') })()",
+        "t.js",
+    )
+    .unwrap();
+    rt.run_microtasks().unwrap();
+    for _ in 0..2 {
+        rt.collect_garbage();
+        rt.run_microtasks().unwrap();
+    }
+    let check = "let k = head; while (w.has(k)) k = w.get(k); [k.i, ws.has(k), live.deref() === k, dead.deref(), gone.join()].join()";
+    assert_eq!(ev_in(&mut rt, check), "39,true,true,,dead");
+}

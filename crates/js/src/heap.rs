@@ -3050,23 +3050,60 @@ impl Heap {
         }
     }
 
-    /// Efemerones: el valor de un WeakMap vive solo si vive su clave. Una pasada; `true` si ha marcado
-    /// algo (que falta recorrer).
+    /// Efemerones: el valor de un WeakMap vive solo si vive su clave. Sigue las cadenas hasta el
+    /// final (el valor de una entrada lleva a la clave de otra, o a otro mapa): cada clave aun sin
+    /// alcanzar se anota y se ve al recorrerla (`watched`), sin volver a leer los mapas. `true` si ha
+    /// marcado algo. Las claves simbolo, y lo que no quepa en las notas, quedan para otra llamada.
     pub(crate) fn ephemerons(&mut self) -> bool {
+        const END: u32 = u32::MAX;
+        // Lo que miran los anfitriones, que se repone al acabar.
+        let before = self.watched.clone();
+        // Por clave, sus valores, encadenados en `notes`.
+        let mut pending: IdMap<u32, u32> = IdMap::default();
+        let mut notes: Vec<(Value, u32)> = Vec::new();
+        let (mut maps, mut hits, mut fits, mut any) = (0, self.watched_hits.len(), true, false);
         let mut found = Vec::new();
-        for &w in &self.weak {
-            if let Kind::WeakMap(m) = &self.objs.items[w.0 as usize].kind {
-                for (&k, &v) in m.iter() {
-                    if v.is_heap() && self.is_marked(key_value(k)) && !self.is_marked(v) {
-                        found.push(v);
+        loop {
+            while maps < self.weak.len() {
+                if let Kind::WeakMap(m) = &self.objs.items[self.weak[maps].0 as usize].kind {
+                    for (&k, &v) in m.iter() {
+                        if !v.is_heap() || self.is_marked(v) {
+                            continue;
+                        }
+                        if self.is_marked(key_value(k)) {
+                            found.push(v);
+                        } else if fits && k >> 32 == 0 {
+                            fits = pending.try_reserve(1).is_ok() && notes.try_reserve(1).is_ok();
+                            if fits {
+                                let word = k as usize / 64;
+                                self.watched.resize(self.watched.len().max(word + 1), 0);
+                                self.watched[word] |= 1 << (k % 64);
+                                notes.push((v, pending.insert(k as u32, notes.len() as u32).unwrap_or(END)));
+                            }
+                        }
                     }
                 }
+                maps += 1;
             }
+            while let Some(k) = self.watched_hits.get(hits) {
+                hits += 1;
+                let mut at = pending.remove(k).unwrap_or(END);
+                while at != END {
+                    found.push(notes[at as usize].0);
+                    at = notes[at as usize].1;
+                }
+            }
+            if found.is_empty() {
+                break;
+            }
+            any = true;
+            for v in found.drain(..) {
+                self.mark(v);
+            }
+            self.drain();
         }
-        let any = !found.is_empty();
-        for v in found {
-            self.mark(v);
-        }
+        self.watched_hits.retain(|&o| before.get(o as usize / 64).is_some_and(|w| w & (1 << (o % 64)) != 0));
+        self.watched = before;
         any
     }
 
@@ -3595,6 +3632,29 @@ mod tests {
     }
     fn pool_bytes(rt: &Runtime) -> usize {
         rt.heap.pool.len() * POOL_VEC_BYTES
+    }
+
+    /// Una cadena en un `WeakMap`, o que pasa de mapa en mapa, se marca de una llamada: a un
+    /// eslabon por pasada, 10 000 costaban 20 s en cada recogida.
+    #[test]
+    fn efemerones_en_cadena_de_una_llamada() {
+        let mut rt = Runtime::new(Limits::default());
+        let chain = "var end = (function () { var head = {}, w = new WeakMap(), k = head, m = w; \
+            for (let i = 0; i < 100; i++) { const v = {}; m.set(k, v); k = v } \
+            for (let i = 0; i < 100; i++) { const next = new WeakMap(), key = {}; m.set(k, { next, key }); m = next; k = key } \
+            var last = {}; m.set(k, last); globalThis.w = w; globalThis.head = head; return last })(); \
+            var end_ = end; end = 0; end_";
+        let end = rt.eval(chain, "t.js").unwrap();
+        let roots = ["w", "head"].map(|n| rt.eval(n, "t.js").unwrap());
+        rt.eval("end_ = 0", "t.js").unwrap();
+        rt.heap.begin_gc(false);
+        for v in roots {
+            rt.heap.mark(v);
+        }
+        rt.heap.drain();
+        assert!(!rt.heap.is_marked(end));
+        assert!(rt.heap.ephemerons());
+        assert!(rt.heap.is_marked(end));
     }
 
     /// En el tamano de la tabla de una ventana, un elemento de mas no puede costar otra vez la

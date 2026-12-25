@@ -128,3 +128,25 @@ fn a_host_that_cannot_look_keeps_everything_and_a_gone_one_releases_it() {
     rt.collect_garbage();
     assert_eq!((rt.embedded(a), rt.embedded_count()), (None, 0));
 }
+
+/// Un objeto que el anfitrion mira y que a la vez es clave aun sin alcanzar de un `WeakMap`: al
+/// marcar la cadena no se pierde el aviso al anfitrion.
+#[test]
+fn a_watched_slot_that_is_also_a_pending_weak_key_is_still_announced() {
+    let (mut rt, id, state) = setup("var a = {}, b = {}, k = {n: 'k'}, z = {}; var m = new WeakMap([[a, b], [k, 'v']])");
+    let g = rt.global_object();
+    let bv = take(&mut rt, "b");
+    let b = rt.embed(id, bv);
+    let kv = take(&mut rt, "k");
+    let k = rt.embed(id, kv);
+    let zv = take(&mut rt, "z");
+    let z = rt.embed(id, zv);
+    // Solo se llega a `k` por lo que el anfitrion retiene desde `b`, y a `z` desde `k`.
+    state.borrow_mut().edges = vec![(b, k), (k, z)];
+    rt.run_microtasks().expect("trabajos");
+    rt.collect_garbage();
+    assert!(rt.embedded(k).is_some() && rt.embedded(z).is_some());
+    let kv = rt.embedded(k).expect("k");
+    rt.set_property(g, "k", kv).expect("poner");
+    assert_eq!(ev_in(&mut rt, "m.get(k)"), "v");
+}
