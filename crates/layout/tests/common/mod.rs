@@ -84,6 +84,19 @@ impl ReplacedContent for Fake {
         };
         Some(NaturalSize { width: num(" width='"), height: num(" height='"), ..NaturalSize::default() })
     }
+
+    /// En un `<canvas host>`, los descendientes con `island` que no esten dentro de otro.
+    fn islands(&self, doc: &Document, n: NodeId) -> Vec<NodeId> {
+        if doc.attr(n, "host").is_none() {
+            return Vec::new();
+        }
+        let island = |n: NodeId| doc.attr(n, "island").is_some();
+        doc.descendants(n)
+            .filter(|&d| {
+                island(d) && !std::iter::successors(doc.get(d).and_then(|x| x.parent()), |&p| doc.get(p)?.parent()).take_while(|&p| p != n).any(island)
+            })
+            .collect()
+    }
 }
 
 pub fn fonts() -> Arc<FontDb> {

@@ -10,7 +10,7 @@ use crate::generated::Generated;
 use crate::geom::Sides;
 use crate::inline::InlineContent;
 use crate::letter::Letter;
-use crate::limits::{CACHE_ENTRIES, MAX_BOX_DEPTH, MAX_GENERATED};
+use crate::limits::{CACHE_ENTRIES, MAX_BOX_DEPTH, MAX_GENERATED, MAX_ISLAND_DEPTH, MAX_ISLANDS};
 use crate::{DefaultText, NaturalSize, ReplacedContent, WrappedHeight};
 use rsm_css::values::*;
 use rsm_css::{ComputedStyle, PseudoElement, StyleEngine};
@@ -106,6 +106,8 @@ pub(crate) mod flag {
     pub const FLIPPED: u32 = 1 << 27;
     /// `BFC` se lo dio ser una raiz ortogonal, no su estilo.
     pub const FLIP_BFC: u32 = 1 << 28;
+    /// Raiz aparte dentro de un elemento reemplazado: ver `crate::islands`.
+    pub const ISLAND: u32 = 1 << 29;
     /// Lo que pone la orientacion y sobrevive a que la caja se rehaga.
     pub const ORIENTED: u32 = TURNED | FLIPPED;
 }
@@ -234,6 +236,8 @@ struct Frame {
     force: bool,
     /// Pseudoelemento `::after` pendiente de anadir.
     after: Option<(NodeId, Rc<ComputedStyle>)>,
+    /// Raices aparte que quedan por construir dentro de un reemplazado, la siguiente al final.
+    islands: Vec<NodeId>,
 }
 
 /// Datos de solo lectura de una pasada.
@@ -262,6 +266,9 @@ pub(crate) struct Tree {
     pub generated: Generated,
     /// Contenedores de consultas, para informar de sus tamanos.
     pub containers: HashSet<u32>,
+    /// Cajas que son raiz aparte, y donde va cada una segun su anfitrion.
+    pub(crate) islands: HashSet<u32>,
+    pub(crate) island_places: HashMap<NodeId, crate::Island>,
     /// Caminos de `offset-path: url()`.
     pub(crate) paths: crate::motion::Paths,
     pub lang: Option<String>,
@@ -333,6 +340,8 @@ impl Tree {
             vertical: false,
             generated: Generated::default(),
             containers: HashSet::new(),
+            islands: HashSet::new(),
+            island_places: HashMap::new(),
             paths: Default::default(),
             lang: None,
             loose: HashMap::new(),
@@ -619,6 +628,7 @@ impl Tree {
             self.vertical = false;
             self.generated = Generated::default();
             self.containers.clear();
+            self.islands.clear();
             self.loose.clear();
             self.letter_styles.clear();
             self.letters.clear();
@@ -748,6 +758,11 @@ impl Tree {
             (x.inline, x.cache, x.text) = (None, None, None);
             x.flags = FREE;
             self.physical.remove(&i);
+            if self.islands.remove(&i)
+                && let Some(n) = node.filter(|&n| self.box_of(n).is_none_or(|b| b == i))
+            {
+                self.island_places.remove(&n);
+            }
             stack.extend(raw.iter().copied().filter(|&c| self.b(c).parent == i));
             stack.extend(flow.iter().copied().filter(|&c| self.is_wrapper(c, i)));
             self.free.push(i);
@@ -787,13 +802,26 @@ impl Tree {
 
     fn build(&mut self, src: Source, top: NodeId, result: &mut Vec<u32>) {
         // Marco ficticio que recibe la caja raiz.
-        let mut frames =
-            vec![Frame { bx: NONE, sink: 0, out: Vec::new(), next: None, style: ComputedStyle::initial(), depth: 0, force: self.all_dirty, after: None }];
+        let mut frames = vec![Frame {
+            bx: NONE,
+            sink: 0,
+            out: Vec::new(),
+            next: None,
+            style: ComputedStyle::initial(),
+            depth: 0,
+            force: self.all_dirty,
+            after: None,
+            islands: Vec::new(),
+        }];
         self.enter(src, top, &mut frames);
         while frames.len() > 1 {
             let i = frames.len() - 1;
             if let Some(c) = frames[i].next {
                 frames[i].next = src.doc.flat_next_sibling(c);
+                self.enter(src, c, &mut frames);
+                continue;
+            }
+            if let Some(c) = frames[i].islands.pop() {
                 self.enter(src, c, &mut frames);
                 continue;
             }
@@ -845,6 +873,35 @@ impl Tree {
         frames[sink].out.push(b);
     }
 
+    /// Quita de `found` las raices aparte de `host` que oculta algo entre ellas y el. De esos
+    /// elementos, que no tienen caja, se apunta el estilo: si cambia, hay que volver a mirar.
+    fn drop_hidden_islands(&mut self, src: Source, host: NodeId, found: &mut Vec<NodeId>) {
+        let Source { doc, styles, .. } = src;
+        // Si cada elemento ya mirado esta oculto, por el o por los de encima.
+        let mut seen: HashMap<NodeId, bool> = HashMap::new();
+        found.retain(|&i| {
+            let mut path = Vec::new();
+            let mut up = doc.flat_parent(i);
+            let mut hidden = false;
+            while let Some(p) = up.filter(|&p| p != host) {
+                if let Some(&h) = seen.get(&p) {
+                    hidden = h;
+                    break;
+                }
+                path.push(p);
+                up = doc.flat_parent(p);
+            }
+            for p in path.into_iter().rev() {
+                let style = styles.style(p);
+                hidden |= style.as_ref().is_none_or(|s| s.layout.display == Display::None);
+                seen.insert(p, hidden);
+                let s = self.slot_entry(p);
+                (s.style, s.dirty, s.kid_dirty) = (style, false, false);
+            }
+            !hidden
+        });
+    }
+
     fn enter(&mut self, src: Source, node: NodeId, frames: &mut Vec<Frame>) {
         let Source { doc, styles, repl } = src;
         let Some(data) = doc.get(node) else { return };
@@ -876,14 +933,17 @@ impl Tree {
                 None => self.letter_styles.remove(&node),
             };
         }
+        // Lo unico que se construye dentro de un reemplazado son sus raices aparte.
+        let island = up_box != NONE && self.b(up_box).kind == Kind::Replaced;
+        let full = island && self.islands.len() >= MAX_ISLANDS && !self.islands.contains(&old);
         let s = self.slot_entry(node);
-        let Some(style) = style.filter(|s| s.layout.display != Display::None) else {
+        let Some(style) = style.filter(|s| s.layout.display != Display::None && !full) else {
             // La caja anterior, si la habia, la retira su antiguo padre.
             s.bx = NONE;
             return;
         };
         let is_root = frames.len() == 1;
-        if style.layout.display == Display::Contents && !is_root && !maybe_replaced(e) {
+        if style.layout.display == Display::Contents && !is_root && !island && !maybe_replaced(e) {
             s.bx = NONE;
             let pseudo = [PseudoElement::Before, PseudoElement::After].map(|p| shown_pseudo(styles, node, p));
             let [before, after] = pseudo.clone();
@@ -897,6 +957,7 @@ impl Tree {
                 frames[sink].out.push(b);
             }
             frames.push(Frame {
+                islands: Vec::new(),
                 bx: NONE,
                 sink,
                 out: Vec::new(),
@@ -939,6 +1000,8 @@ impl Tree {
         };
         let in_flex = up_box != NONE && matches!(self.b(up_box).kind, Kind::Flex | Kind::Grid);
         let (kind, flags) = classify(e, &style, natural.is_some(), in_flex, is_root);
+        // Una raiz aparte es un contenedor de bloques, diga lo que diga su `display` o su `position`.
+        let (kind, flags) = if island { (Kind::Block, BFC | CB_ABS | CB_FIXED | ISLAND) } else { (kind, flags) };
         let spilled = depth >= MAX_BOX_DEPTH;
         let flags = flags | if spilled { SPILLED } else { 0 };
         // Un cambio propio rehace la caja; si solo cambio algo dentro, se conserva.
@@ -974,6 +1037,9 @@ impl Tree {
         } else {
             self.containers.remove(&b);
         }
+        if island {
+            self.islands.insert(b);
+        }
         self.backdrops.remove(&node);
         if let Some(st) = shown_backdrop(styles, node, &style) {
             let backdrop = self.pseudo_box(src, node, Part::Backdrop, st);
@@ -991,9 +1057,19 @@ impl Tree {
             depth: depth + if kind == Kind::Table { 3 } else { 1 },
             force,
             after: None,
+            islands: Vec::new(),
         };
         if matches!(kind, Kind::Replaced | Kind::Br | Kind::Wbr) {
             f.next = None;
+            let nested = || frames.iter().filter(|f| f.bx != NONE && self.b(f.bx).is(ISLAND)).count() + usize::from(island);
+            if kind == Kind::Replaced && natural.is_some() {
+                let mut found = repl.islands(doc, node);
+                if !found.is_empty() && nested() < MAX_ISLAND_DEPTH {
+                    self.drop_hidden_islands(src, node, &mut found);
+                    found.reverse();
+                    f.islands = found;
+                }
+            }
             frames.push(f);
             return;
         }
@@ -1271,6 +1347,8 @@ impl Tree {
                 self.arrange_block(b, &kids, &mut flow, &mut old_anon);
             }
             Kind::Block => self.arrange_block(b, kids, &mut flow, &mut old_anon),
+            // Sus raices aparte no van en flujo, pero cuelgan de el.
+            Kind::Replaced => kids.iter().for_each(|&c| self.bm(c).host = b),
             _ => {}
         }
         for (_, c) in old_anon {

@@ -241,6 +241,8 @@ struct Painter<'a> {
     escaped: std::collections::HashMap<u32, Vec<u32>>,
     /// Los mismos, por fragmento.
     strays: Vec<bool>,
+    /// Se esta pintando una raiz aparte.
+    island: bool,
 }
 
 impl<'a> Painter<'a> {
@@ -322,7 +324,7 @@ impl<'a> Painter<'a> {
         for i in 1..g.placed.len() as u32 {
             // La capa superior se apila en el contexto raiz, que es el suyo en el arbol de
             // fragmentos (su bloque contenedor es el inicial).
-            if !self.detached(i) || self.l.tree.paint_style(self.frag(i).bx).top_layer > 0 {
+            if !self.detached(i) || self.l.tree.paint_style(self.frag(i).bx).top_layer > 0 || self.l.is_island(self.frag(i).bx) {
                 continue;
             }
             // Contexto segun el arbol de fragmentos.
@@ -393,7 +395,7 @@ impl<'a> Painter<'a> {
                 i = g.subtree_end(i);
                 continue;
             }
-            if i != top && self.strays[i as usize] {
+            if i != top && (self.strays[i as usize] || self.l.is_island(f.bx)) {
                 i = g.subtree_end(i);
                 continue;
             }
@@ -546,8 +548,9 @@ impl<'a> Painter<'a> {
         };
         let viewport = flags & frag_flag::VIEWPORT != 0;
         let st = self.l.tree.paint_style(bx).clone();
-        let moved = !viewport && has_transform(&st);
-        let anchor = self.anchor(i, flags);
+        let moved = !viewport && has_transform(&st) && !self.l.is_island(bx);
+        // Dentro de una raiz aparte nada sigue al desplazamiento del documento por su cuenta.
+        let anchor = self.anchor(i, flags).filter(|_| !self.island);
         if let Some(a) = anchor {
             self.push(PaintKind::PushAnchor(a), Rect::default(), bx, i);
         }
@@ -719,7 +722,7 @@ impl<'a> Painter<'a> {
             let kids = self.l.geo().children(i);
             let first = stack.len();
             for &k in kids {
-                if self.detached(k) {
+                if self.detached(k) || self.l.is_island(self.frag(k).bx) {
                     continue;
                 }
                 let f = self.frag(k);
@@ -846,6 +849,11 @@ impl Layout {
     }
 
     fn build_paint(&self) -> Vec<PaintItem> {
+        self.build_paint_from(0)
+    }
+
+    /// La lista del viewport (`top` 0), o la de la raiz aparte cuyo fragmento es `top`.
+    pub(crate) fn build_paint_from(&self, top: u32) -> Vec<PaintItem> {
         let g = self.geo();
         if g.placed.is_empty() {
             return Vec::new();
@@ -854,7 +862,8 @@ impl Layout {
         for (i, p) in g.placed.iter().enumerate() {
             let f = self.store.get(p.frag);
             let root = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) != 0;
-            if p.parent == NONE || (!root && has_transform(self.tree.paint_style(f.bx))) {
+            // Una raiz aparte tiene coordenadas propias, como lo transformado.
+            if p.parent == NONE || (!root && (has_transform(self.tree.paint_style(f.bx)) || self.is_island(f.bx))) {
                 origin.push((0.0, 0.0));
                 continue;
             }
@@ -874,9 +883,12 @@ impl Layout {
             order[l.bx as usize] = order[text as usize];
             order[l.piece as usize] = order[text as usize];
         }
-        let mut p = Painter { l: self, out: Vec::new(), origin, order, canvas: NONE, transforms: 0, escaped: Default::default(), strays: Vec::new() };
+        let mut p =
+            Painter { l: self, out: Vec::new(), origin, order, canvas: NONE, transforms: 0, escaped: Default::default(), strays: Vec::new(), island: top != 0 };
         p.find_strays();
-        if self.tree.root != NONE {
+        if top != 0 {
+            p.layer(top, true);
+        } else if self.tree.root != NONE {
             p.canvas = self.canvas_source();
             let r = Rect::new(0.0, 0.0, self.viewport.0, self.viewport.1);
             let source = if p.canvas == NONE { self.tree.root } else { p.canvas };
@@ -889,6 +901,11 @@ impl Layout {
             p.out.retain(|i| !draws(&i.kind) || !turned.get(i.placed as usize).copied().unwrap_or(false));
         }
         p.out
+    }
+
+    /// La caja `b` es una raiz aparte: no se pinta con lo demas.
+    fn is_island(&self, b: u32) -> bool {
+        !self.tree.islands.is_empty() && self.tree.b(b).is(ISLAND)
     }
 
     /// Caja cuyo fondo cubre el lienzo: la raiz, o el `<body>` si la raiz no tiene.

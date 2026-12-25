@@ -25,6 +25,7 @@ mod geom;
 mod grid;
 mod grid_place;
 mod inline;
+mod islands;
 mod letter;
 pub mod limits;
 mod lines;
@@ -44,6 +45,7 @@ pub use caret::TextPosition;
 pub use engine::LayoutStats;
 pub use fragment::{CollapsedEdge, Frag, ItemKind, Line, LineItem, Lines, Link};
 pub use geom::{Affine, MAX_LEN, Rect, Sides};
+pub use islands::Island;
 pub use paginate::PageSlice;
 pub use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, clip_rect, masked};
 pub use query::{Hit, ScrollMetrics, Sticky, StickyAxis};
@@ -143,6 +145,12 @@ pub trait ReplacedContent {
         _hint: Option<&ComputedStyle>,
     ) -> Option<(NaturalSize, Option<WrappedHeight>)> {
         None
+    }
+
+    /// Los descendientes de un elemento reemplazado que se colocan como raices aparte dentro de
+    /// el, en orden: ver [`Layout::islands`].
+    fn islands(&self, _doc: &Document, _node: NodeId) -> Vec<NodeId> {
+        Vec::new()
     }
 
     /// Tamano de una imagen de `content` o `list-style-image`; `None` si no esta disponible.

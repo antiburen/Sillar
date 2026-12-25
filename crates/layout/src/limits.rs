@@ -4,6 +4,10 @@
 /// la ultima admitida. Acota la recursion del layout y con ella la pila que consume: menos de
 /// 700 KiB en el peor caso medido, asi que basta un hilo con 1 MiB.
 pub const MAX_BOX_DEPTH: u32 = 150;
+/// Raices aparte (`<foreignObject>`) que se colocan en un documento; las demas no tienen caja.
+pub const MAX_ISLANDS: usize = 4096;
+/// Raices aparte anidadas unas dentro de otras; las de mas adentro no tienen caja.
+pub const MAX_ISLAND_DEPTH: usize = 4;
 /// Colocaciones que admite una pasada, ademas de 64 por caja. A partir de ahi cada caja se queda
 /// con una medida que ya tenga, aunque fuera con otro alto. Solo lo alcanzan muchas cajas con
 /// `overflow: auto` y altos porcentuales anidadas.

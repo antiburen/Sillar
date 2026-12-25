@@ -4,6 +4,7 @@
 mod common;
 use common::*;
 use rsm_css::NoState;
+use rsm_dom::NodeId;
 use rsm_layout::*;
 
 #[test]
@@ -549,4 +550,95 @@ fn the_outline_of_a_bare_details_surrounds_its_summary() {
     let rings: Vec<Rect> = p.layout.paint().iter().filter(|i| matches!(i.kind, PaintKind::Outline)).map(|i| i.rect).collect();
     assert_eq!((rings.len(), rings[0].w, rings[0].y), (1, 200.0, 0.0));
     assert!(rings[0].h < 30.0, "solo la linea del summary: {rings:?}");
+}
+
+/// Las raices aparte: se colocan donde dice su anfitrion, se pintan y apuntan por separado, y lo
+/// fijo de dentro es de ellas.
+#[test]
+fn an_island_is_laid_out_where_its_host_says() {
+    let mut p = page(
+        "<div style=\"height:20px\"></div><canvas host id=c style=\"display:block;width:300px;height:150px;padding:5px\">\
+         <div island id=i style=\"background:red\"><div id=k style=\"width:50%;height:10px;background:blue\"></div>\
+         <div id=f style=\"position:fixed;right:0;top:0;width:5px;height:5px\"></div></div>\
+         <div style=\"display:none\"><div island id=h></div></div></canvas><div id=d>despues</div>",
+    );
+    let (c, i, k) = (p.id("c"), p.id("i"), p.id("k"));
+    assert_eq!(p.layout.islands(), [(i, c, (300.0, 150.0))]);
+    assert!(!p.layout.has_box(p.id("h")));
+    assert_eq!(p.layout.bounding_client_rect(k), None);
+    let after = p.rect("d");
+    let place = Island { width: 100.0, height: 80.0, matrix: Affine { a: 2.0, b: 0.0, c: 0.0, d: 2.0, e: 10.0, f: 20.0 } };
+    assert!(p.layout.set_island(i, place));
+    p.update();
+    assert!(!p.layout.set_island(i, place));
+    assert!(!p.layout.set_island(c, place), "no es una raiz");
+    assert_eq!(p.rect("i"), Rect::new(15.0, 45.0, 200.0, 160.0));
+    assert_eq!(p.rect("k"), Rect::new(15.0, 45.0, 100.0, 20.0));
+    assert_eq!(p.rect("f"), Rect::new(205.0, 45.0, 10.0, 10.0));
+    assert_eq!(p.rect("d"), after, "lo de fuera no se mueve");
+    let of = |l: &Layout, list: &[PaintItem]| list.iter().filter_map(|x| l.paint_source(x).map(|s| s.0)).collect::<Vec<_>>();
+    let main = of(&p.layout, p.layout.paint());
+    assert!(main.contains(&c) && !main.contains(&i) && !main.contains(&k));
+    let own = p.layout.paint_island(i);
+    let boxes: Vec<(NodeId, Rect)> =
+        own.iter().filter(|x| matches!(x.kind, PaintKind::Box { .. })).filter_map(|x| Some((p.layout.paint_source(x)?.0, x.rect))).collect();
+    assert!(boxes.contains(&(i, Rect::new(0.0, 0.0, 100.0, 80.0))) && boxes.contains(&(k, Rect::new(0.0, 0.0, 50.0, 10.0))), "{boxes:?}");
+    assert_eq!(p.layout.hit_test(20.0, 50.0).map(|h| h.element), Some(c));
+    let under = |x, y| p.layout.hit_island(i, x, y, &|_, _| true, &|_| true).map(|h| h.element);
+    assert_eq!((under(20.0, 50.0), under(20.0, 100.0), under(5.0, 30.0)), (Some(k), Some(i), None));
+    // Un cambio dentro solo rehace lo suyo; si la raiz desaparece, se va con ella.
+    let t = p.doc.create_text("dentro");
+    p.doc.append(k, t).unwrap();
+    p.styles.node_inserted(&p.doc, t);
+    p.layout.children_changed(&p.doc, k);
+    let stats = p.update();
+    assert_eq!(stats.shaped, 1, "{stats:?}");
+    assert!(stats.laid_out <= 6, "{stats:?}");
+    let (parent, prev, next) = (c, None, p.doc.get(i).unwrap().next_sibling());
+    p.doc.detach(i);
+    p.styles.node_removed(&p.doc, parent, i, prev, next);
+    p.layout.children_changed(&p.doc, c);
+    p.update();
+    assert_eq!((p.layout.islands().len(), p.layout.paint_island(i).len()), (0, 0));
+}
+
+/// Raices dentro de raices y miles de ellas: solo tienen caja las que caben en los topes.
+#[test]
+fn islands_are_bounded() {
+    let deep = 20;
+    let open: String = (0..deep).map(|n| format!("<canvas host style=\"display:block;width:50px;height:50px\"><div island id=i{n}>")).collect();
+    let mut p = page(&format!("{open}x{}", "</div></canvas>".repeat(deep)));
+    let place = Island { width: 40.0, height: 40.0, matrix: Affine::IDENTITY };
+    for _ in 0..deep {
+        let found = p.layout.islands();
+        if !found.into_iter().fold(false, |changed, (n, _, _)| p.layout.set_island(n, place) | changed) {
+            break;
+        }
+        p.update();
+    }
+    assert_eq!(p.layout.islands().len(), limits::MAX_ISLAND_DEPTH);
+    let many = "<div island></div>".repeat(limits::MAX_ISLANDS + 100);
+    let p = page(&format!("<canvas host>{many}</canvas>"));
+    assert_eq!(p.layout.islands().len(), limits::MAX_ISLANDS);
+}
+
+/// Ocultar (y volver a ensenar) algo sin caja que hay entre una raiz y su anfitrion.
+#[test]
+fn an_island_follows_what_hides_its_ancestors() {
+    let mut p = page("<canvas host id=c><div id=g><div island id=i>x</div></div></canvas>");
+    let g = p.id("g");
+    for (style, found) in [("display:none", 0), ("", 1), ("display:none", 0)] {
+        let old = p.doc.attr(g, "style").map(str::to_string);
+        p.doc.set_attr(g, "style", style);
+        p.styles.attribute_changed(&p.doc, g, "style", old.as_deref());
+        p.layout.node_changed(&p.doc, g);
+        p.update();
+        assert_eq!(p.layout.islands().len(), found, "{style:?}");
+    }
+    // Sin avisar del nodo: solo cambian los estilos.
+    let old = p.doc.attr(g, "style").map(str::to_string);
+    p.doc.set_attr(g, "style", "");
+    p.styles.attribute_changed(&p.doc, g, "style", old.as_deref());
+    p.update();
+    assert_eq!(p.layout.islands().len(), 1);
 }

@@ -236,7 +236,10 @@ impl Layout {
             let f = self.store.get(p.frag);
             if f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) == 0 {
                 let st = self.tree.paint_style(f.bx);
-                if has_transform(st) {
+                // La de una raiz aparte la pone quien la aloja, y ya cuenta la de su estilo.
+                if let Some(a) = self.island_matrix(f.bx) {
+                    m = a.then_outer(m);
+                } else if has_transform(st) {
                     m = transform_of(st, reference_box(st, f), self.motion(g, i)).then_outer(m);
                 }
             }
@@ -829,13 +832,24 @@ impl Layout {
     /// Como [`Self::hit_test_within`], sin contar con los elementos que `accept` rechaza (los
     /// inertes): el punto es de lo que tengan debajo.
     pub fn hit_test_where(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit> {
-        let mut under: Vec<(&PaintItem, (f32, f32))> = Vec::new();
-        self.hits(x, y, within, |i, p| under.push((i, p)));
-        let Some((i, p)) = under.into_iter().rev().find(|(i, _)| self.item_element(i).is_none_or(accept)) else {
+        self.hit_in(self.paint(), (x, y), within, accept).or_else(|| {
             // Fuera de toda caja, el evento es de la raiz.
             let node = self.root_at(x, y)?;
-            return Some(Hit { node, element: node, part: Part::Element, x, y, scrollbar: false });
-        };
+            Some(Hit { node, element: node, part: Part::Element, x, y, scrollbar: false })
+        })
+    }
+
+    /// Lo de `list` que recibe el puntero en el punto `at`, que va en sus coordenadas.
+    pub(crate) fn hit_in(
+        &self,
+        list: &[PaintItem],
+        at: (f32, f32),
+        within: &dyn Fn(&PaintItem, (f32, f32)) -> bool,
+        accept: &dyn Fn(NodeId) -> bool,
+    ) -> Option<Hit> {
+        let mut under: Vec<(&PaintItem, (f32, f32))> = Vec::new();
+        self.hits(list, at, within, |i, p| under.push((i, p)));
+        let (i, p) = under.into_iter().rev().find(|(i, _)| self.item_element(i).is_none_or(accept))?;
         let b = self.tree.b(i.bx);
         let node = b.node?;
         let element = self.item_element(i)?;
@@ -862,7 +876,7 @@ impl Layout {
     /// Como [`Self::elements_at`], con el `clip-path` de [`Self::hit_test_within`].
     pub fn elements_at_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Vec<NodeId> {
         let mut all = Vec::new();
-        self.hits(x, y, within, |i, _| all.extend(self.tree.b(i.bx).node.and(self.item_element(i))));
+        self.hits(self.paint(), (x, y), within, |i, _| all.extend(self.tree.b(i.bx).node.and(self.item_element(i))));
         all.reverse();
         all.extend(self.root_at(x, y));
         let mut seen = std::collections::HashSet::new();
@@ -887,7 +901,13 @@ impl Layout {
     }
 
     /// Lo pintado que recibe el puntero en un punto, de abajo arriba.
-    fn hits<'a>(&'a self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, mut found: impl FnMut(&'a PaintItem, (f32, f32))) {
+    fn hits<'p>(
+        &self,
+        list: &'p [PaintItem],
+        (x, y): (f32, f32),
+        within: &dyn Fn(&PaintItem, (f32, f32)) -> bool,
+        mut found: impl FnMut(&'p PaintItem, (f32, f32)),
+    ) {
         // Punto en cada espacio de coordenadas abierto; `None` si la transformacion lo anula.
         let mut spaces = vec![Some((x, y))];
         // Recortes abiertos que dejan fuera el punto.
@@ -895,7 +915,7 @@ impl Layout {
         let mut clips: Vec<bool> = Vec::new();
         // Y lo mismo con los grupos, que recortan si su caja tiene `clip` o `clip-path`.
         let mut groups: Vec<bool> = Vec::new();
-        for i in self.paint() {
+        for i in list {
             let at = spaces.last().copied().flatten();
             match i.kind {
                 PaintKind::PushTransform(m) => {

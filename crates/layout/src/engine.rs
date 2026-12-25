@@ -659,6 +659,7 @@ impl Engine<'_> {
             }
             (f.first, f.last) = (f.border.t + f.padding.t + n, f.border.t + f.padding.t + n);
         }
+        self.place_islands(b, &mut f);
         f
     }
 
@@ -787,6 +788,10 @@ impl Engine<'_> {
     /// desplazamiento); los hijos en flujo de una caja con desplazamiento cuentan aparte, aunque
     /// esten vacios ([`Self::scroll_padding`]).
     pub fn with_child_overflow(&self, r: Rect, parent: &Frag, k: &Link) -> Rect {
+        // Una raiz aparte la recorta y la coloca su anfitrion: no desborda.
+        if self.t.b(self.f.get(k.frag).bx).is(ISLAND) {
+            return r;
+        }
         let child = self.visible_overflow(parent, k);
         if child.w > 0.0 && child.h > 0.0 { r.union(child) } else { r }
     }
