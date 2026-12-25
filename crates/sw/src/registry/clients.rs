@@ -18,6 +18,13 @@ pub const MAX_UNREAD_BYTES: usize = 2 * MAX_QUEUED_BYTES;
 /// Lo que cuenta un mensaje sin entregar, ademas de sus datos.
 pub const MESSAGE_COST: usize = 1024;
 
+/// Lo que navega `WindowClient.navigate()`: la pestana o el marco.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Browsing {
+    Tab(u64),
+    Frame(u32),
+}
+
 /// `Client.type`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClientKind {
@@ -267,6 +274,51 @@ impl Registry {
     pub(super) fn client_get(&mut self, c: Client, key: &Key, req: u32, id: &str) {
         let v = self.client_by_id(key, id).map_or(Item::Undef, |x| Self::client_desc(x.1));
         self.send(c, op::ok(req, v));
+    }
+
+    /// `client.navigate(to)`: solo una ventana que controla la version que lo pide, y solo a una
+    /// URL `http(s)`, que se lee desde la del script.
+    pub(super) fn client_navigate(&mut self, caller: &Caller<'_>, req: u32, id: &str, to: &str) {
+        let (c, v) = (caller.client, caller.worker.unwrap_or(0));
+        let url = caller.url.join(to).ok().filter(|u| u.without_fragment().as_str() != "about:blank");
+        let target = self.client_by_id(caller.key, id).filter(|(_, x)| x.info.kind == ClientKind::Window && x.controller.is_some_and(|(_, w)| w == v));
+        let refused = match (url, target) {
+            (None, _) => format!("'{to}' is not a valid URL."),
+            (_, None) => "This service worker is not the client's active service worker.".to_string(),
+            (Some(url), _) if !matches!(url.scheme(), "http" | "https") => format!("Cannot navigate to URL: {}", url.as_str()),
+            (Some(url), Some((client, _))) => return self.out.push_back(Action::Navigate { worker: c, client, url, req }),
+        };
+        self.send(c, op::error(req, "TypeError", &refused));
+    }
+
+    /// El navegador empieza una de [`Action::Navigate`]; la que `on` tuviera en camino se queda
+    /// sin documento. Se contesta a `worker` en [`Registry::navigation_over`].
+    pub fn navigating(&mut self, on: Browsing, worker: Client, req: u32, url: Url) {
+        self.navigation_over(on, Err(()));
+        self.navigating.push((on, worker, req, url));
+    }
+
+    /// `on` tiene documento nuevo (`Ok(None)`: una pagina de error) o, con `Err`, ya no lo va a
+    /// tener (204, 205, una descarga u otra navegacion). `true`: habia quien lo esperaba. La
+    /// respuesta es el `WindowClient` si el documento es de su particion y origen, o `null`.
+    pub fn navigation_over(&mut self, on: Browsing, end: Result<Option<Client>, ()>) -> bool {
+        let Some(i) = self.navigating.iter().position(|n| n.0 == on) else { return false };
+        let (_, worker, req, url) = self.navigating.swap_remove(i);
+        let Some(key) = self.vers.values().find(|x| x.worker == Some(worker)).and_then(|x| self.regs.get(&x.reg)).map(|r| &r.key) else { return false };
+        match end {
+            Ok(to) => {
+                let found = to.and_then(|c| self.clients.get(&c)).filter(|x| &x.key == key && x.info.secure);
+                let value = found.map_or(Item::Null, Self::client_desc);
+                self.send(worker, op::ok(req, value));
+            }
+            Err(()) => self.navigate_refused(worker, req, &url),
+        }
+        true
+    }
+
+    /// `worker` pidio ir a `url` y no habra documento.
+    pub fn navigate_refused(&mut self, worker: Client, req: u32, url: &Url) {
+        self.send(worker, op::error(req, "TypeError", &format!("Cannot navigate to URL: {}", url.as_str())));
     }
 
     /// `client.postMessage()` de la version `v`. A un cliente que no es de su origen y particion,

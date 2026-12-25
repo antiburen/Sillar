@@ -854,6 +854,7 @@ impl Processes {
     /// Bloquea la carga de un marco: queda vacio y la consola de la pestana dice por que.
     pub(crate) fn block_frame(&mut self, id: FrameId, url: &str, why: &str) {
         let Some(top) = self.frames.get(&id).map(|f| f.top) else { return };
+        self.sw_navigation_over(rsm_sw::Browsing::Frame(id), Ok(None));
         self.empty_frame(id);
         self.sync_frame_trees(top);
         if let Some(t) = self.pages.get_mut(&top) {
@@ -874,6 +875,7 @@ impl Processes {
     /// Lo pedido para el marco no cambia su documento: quien lo contiene deja de esperarlo, sin
     /// `load` en el elemento.
     pub(crate) fn keep_frame(&mut self, id: FrameId) {
+        self.sw_navigation_over(rsm_sw::Browsing::Frame(id), Err(()));
         let Some(f) = self.frames.get_mut(&id) else { return };
         if let Some((_, c)) = f.nav.take() {
             c.cancel();
@@ -919,9 +921,15 @@ impl Processes {
         }
     }
 
-    /// Empieza a cargar `source` en el marco, por encargo del documento de `initiator`.
-    /// Carga `source` en el marco `id`; si ya tiene documento, tras su `beforeunload` (ver
-    /// `before_unload`).
+    /// La navegacion de un marco que pide su service worker, desde su hilo (`initiator`).
+    pub(crate) fn navigate_for_worker(&mut self, id: FrameId, url: Url, initiator: PageId, replace: bool) {
+        let entering = self.frame_entering(id, url.as_str(), replace, false);
+        let source = Source::Net { url, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None };
+        self.start_frame_load(id, source, initiator, false, entering);
+    }
+
+    /// Carga `source` en el marco `id`, por encargo del documento de `initiator`; si ya tiene
+    /// documento, tras su `beforeunload` (ver `before_unload`).
     fn start_frame_load(&mut self, id: FrameId, source: Source, initiator: PageId, gesture: bool, entering: Entering) {
         let sandbox = self.frames.get_mut(&id).map_or(0, |f| {
             f.restoring = false;

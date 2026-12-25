@@ -22,7 +22,7 @@ pub mod registry;
 pub mod rules;
 
 pub use registry::{
-    Action, Caller, ClientInfo, ClientKind, Fetched, FrameKind, Key, RegId, Registry, Room, Script, ScriptAnswer, State, Timeouts, VerId, ViaCache,
+    Action, Browsing, Caller, ClientInfo, ClientKind, Fetched, FrameKind, Key, RegId, Registry, Room, Script, ScriptAnswer, State, Timeouts, VerId, ViaCache,
 };
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ pub(crate) use fetch::media_source;
 
 use crate::cache::{INCOGNITO_QUOTA, SharedUsage};
 use crate::frames::storage_access::storage_partition;
-use crate::host::{DocContext, HostMsg, NetContext, PageEvent, PageOptions, PageState, Processes, SiteKey};
+use crate::host::{DocContext, HostMsg, NetContext, PageEvent, PageNavigation, PageOptions, PageState, Processes, SiteKey};
 use crate::network::broker;
 use rsm_idb::Client;
 use rsm_idb::disk::Cipher;
@@ -33,7 +33,7 @@ use rsm_protocol::{
 };
 use rsm_sw::credits::Credits;
 use rsm_sw::registry::{ClientInfo, ClientKind, FrameKind, Timeouts};
-use rsm_sw::{Action, Caller, Fetched, Key, Registry, Script, ScriptAnswer, VerId, op, rules};
+use rsm_sw::{Action, Browsing, Caller, Fetched, Key, Registry, Script, ScriptAnswer, VerId, op, rules};
 use rsm_url::{Origin, Site, Url};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -319,6 +319,7 @@ impl Processes {
                         self.sw_fetch_job(incognito, id, &key, (&url, &referrer), (main, no_cache));
                     }
                     Action::Unanswered { event, sent } => self.sw_unanswered(incognito, event, sent),
+                    Action::Navigate { worker, client, url, req } => self.sw_client_navigate(incognito, worker, client, url, req),
                     Action::Evict(c) => {
                         if self.pages.get(&c.page).is_some_and(|p| p.doc == c.doc) {
                             // La aplicacion la saca de la cache como si no se hubiera congelado.
@@ -330,6 +331,58 @@ impl Processes {
         }
     }
 
+    fn browsing(&self, page: PageId) -> Option<Browsing> {
+        self.frame_of(page).map(|f| Browsing::Frame(f.0)).or_else(|| self.tab_of(page).map(Browsing::Tab))
+    }
+
+    /// `WindowClient.navigate()`: el documento de `c` va a `url` como si lo pidiera el script del
+    /// worker, sin gesto; a la misma URL sustituye la entrada del historial.
+    fn sw_client_navigate(&mut self, incognito: bool, worker: Client, c: Client, url: Url, req: u32) {
+        let from = self.pages.get(&worker.page).and_then(|p| p.ctx.as_ref()).map(|x| (x.origin.clone(), x.url.clone()));
+        let here = self.pages.get(&c.page).filter(|p| p.doc == c.doc).and_then(|p| p.ctx.as_ref()).map(|x| x.url == url);
+        let on = self.browsing(c.page);
+        let Some(reg) = self.sw.registry(incognito) else { return };
+        let (Some(on), Some((initiator, referrer)), Some(replace)) = (on, from, here) else {
+            return reg.navigate_refused(worker, req, &url);
+        };
+        reg.navigating(on, worker, req, url.clone());
+        match on {
+            Browsing::Frame(id) => self.navigate_for_worker(id, url, worker.page, replace),
+            Browsing::Tab(_) => {
+                let nav = PageNavigation {
+                    url,
+                    initiator,
+                    referrer,
+                    referrer_policy: None,
+                    method: "GET".into(),
+                    body: None,
+                    content_type: None,
+                    disposition: rsm_protocol::Disposition::CurrentTab,
+                    user_gesture: false,
+                    replace,
+                    form_check: None,
+                    sandbox: 0,
+                };
+                self.deferred.push(PageEvent::Navigate { page: c.page, nav: Box::new(nav) });
+            }
+        }
+    }
+
+    /// Ver `Registry::navigation_over`.
+    pub(crate) fn sw_navigation_over(&mut self, on: Browsing, end: Result<Option<Client>, ()>) {
+        for incognito in [false, true] {
+            if self.sw.registry(incognito).is_some_and(|r| r.navigation_over(on, end)) {
+                self.sw_run(incognito);
+            }
+        }
+    }
+
+    /// La navegacion de la pestana `tab` acaba sin documento: un 204 o una descarga (`refused`), o
+    /// una pagina de error.
+    pub fn tab_navigation_dropped(&mut self, tab: u64, refused: bool) {
+        self.sw_navigation_over(Browsing::Tab(tab), if refused { Err(()) } else { Ok(None) });
+    }
+
     /// Un documento nuevo, antes de que ejecute nada: si puede, es cliente y recibe su
     /// controlador. `pdf`: el visor, que no lo es. Despues se va el anterior de la pagina.
     pub(crate) fn sw_document(&mut self, page: PageId, pdf: bool) {
@@ -338,6 +391,9 @@ impl Processes {
         }
         let doc = self.pages.get(&page).map_or(0, |p| p.doc);
         self.sw_gone(|c| c.page == page && c.doc != doc);
+        if let Some((on, p)) = self.browsing(page).zip(self.pages.get(&page)) {
+            self.sw_navigation_over(on, Ok(Some(Client { host: p.host, page, doc, ctx: 0 })));
+        }
         for incognito in [false, true] {
             self.sw_run(incognito);
         }

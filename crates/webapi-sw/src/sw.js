@@ -26,7 +26,7 @@
 
   // Codigos de `rsm_sw::op`.
   const REGISTER = 300, GET_REGISTRATION = 301, GET_REGISTRATIONS = 302, UNREGISTER = 303, UPDATE = 304, READY = 305,
-    POST = 306, PRELOAD = 307, SKIP_WAITING = 310, EVENT_DONE = 311, CLAIM = 314, MATCH_ALL = 315, CLIENT_GET = 316, CLIENT_POST = 317,
+    POST = 306, PRELOAD = 307, SKIP_WAITING = 310, EVENT_DONE = 311, CLAIM = 314, MATCH_ALL = 315, CLIENT_GET = 316, CLIENT_POST = 317, CLIENT_NAVIGATE = 324,
     R_OK = 350, R_ERROR = 351, REG = 360, STATE = 361, UPDATE_FOUND = 362, CONTROLLER = 363, MESSAGE = 364, CONTROLLER_STATE = 365,
     DISPATCH = 371, CREDIT = 372, ABORT = 373, FALLBACK = 319, FAIL = 323;
   const STATES = ['parsed', 'installing', 'installed', 'activating', 'activated', 'redundant'];
@@ -615,6 +615,16 @@
       return run(() => {
         own(this, 'client');
         throw ex('InvalidAccessError', 'Not allowed to focus a window.');
+      });
+    });
+    method(WindowClient.prototype, 'navigate', function navigate(url) {
+      const got = arguments.length;
+      return run(() => {
+        const d = own(this, 'client');
+        if (d.type !== 'window') throw new TE('Illegal invocation');
+        need(got, 'navigate', 'WindowClient');
+        const s = StringC(url);
+        return call(req => [CLIENT_NAVIGATE, req, d.id, s], v => (v === null ? null : client(v)));
       });
     });
     // `[id, url, tipo, frameType, conFoco, visible]`.

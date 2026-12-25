@@ -71,6 +71,8 @@ struct World {
     /// El script escucha `fetch`.
     fetch_listener: bool,
     unanswered: Vec<(u64, bool)>,
+    /// Lo que se pidio navegar: cliente, URL y numero de peticion.
+    navigations: Vec<(Client, String, u32)>,
 }
 
 impl World {
@@ -88,6 +90,7 @@ impl World {
             evicted: Vec::new(),
             fetch_listener: false,
             unanswered: Vec::new(),
+            navigations: Vec::new(),
         };
         w.net.insert("https://a.example/app/sw.js".into(), js("v1"));
         w
@@ -140,6 +143,7 @@ impl World {
                         self.worker_reacts(version, c, &start);
                     }
                     Action::Evict(c) => self.evicted.push(c),
+                    Action::Navigate { client, url, req, .. } => self.navigations.push((client, url.as_str().to_string(), req)),
                     Action::Unanswered { event, sent } => self.unanswered.push((event, sent)),
                     Action::Stop { version, .. } => {
                         self.stops += 1;
@@ -1320,4 +1324,46 @@ fn an_answer_is_judged_against_the_request() {
     assert_eq!(judged(&hop, "cors", "follow"), Verdict::Refuse);
     assert_eq!(judged(&answer(Kind::Opaque, "", false), "navigate", "manual"), Verdict::Refuse);
     assert_eq!(judged(&answer(Kind::Cors, url.as_str(), true), "navigate", "manual"), Verdict::Refuse, "ya redirigida");
+}
+
+#[test]
+fn a_worker_navigates_only_the_windows_it_controls_to_web_urls() {
+    let mut w = World::active();
+    let v1 = w.version(5).unwrap();
+    w.open(2, "https://a.example/app/a.html");
+    w.open(3, "https://a.example/otro.html");
+    let c = w.thread(v1);
+    let ask = |w: &mut World, id: &str, url: &str| {
+        let a = w.answer(c, vec![n(op::CLIENT_NAVIGATE as f64), n(7.0), s(id), s(url)]);
+        op::text(&a.list().unwrap()[3]).unwrap()
+    };
+    assert_eq!(ask(&mut w, "c2", "http://["), "'http://[' is not a valid URL.");
+    assert_eq!(ask(&mut w, "c2", "about:blank#x"), "'about:blank#x' is not a valid URL.");
+    assert_eq!(ask(&mut w, "c2", "data:text/html,x"), "Cannot navigate to URL: data:text/html,x");
+    for id in ["c3", "nada"] {
+        assert_eq!(ask(&mut w, id, "b.html"), "This service worker is not the client's active service worker.");
+    }
+    assert!(w.navigations.is_empty());
+    // La URL se lee desde la del script, y la contesta el navegador cuando hay documento.
+    w.send(c, Item::List(vec![n(op::CLIENT_NAVIGATE as f64), n(8.0), s("c2"), s("b.html")])).unwrap();
+    assert_eq!(w.navigations, [(page(2), "https://a.example/app/b.html".to_string(), 8)]);
+    let value = |w: &mut World| {
+        w.pump();
+        w.got.get_mut(&c).unwrap().pop().unwrap().list().unwrap()[2].clone()
+    };
+    w.open(4, "https://a.example/app/b.html");
+    let url = Url::parse("https://a.example/app/b.html").unwrap();
+    w.r.navigating(Browsing::Tab(1), c, 8, url.clone());
+    assert!(w.r.navigation_over(Browsing::Tab(1), Ok(Some(page(4)))));
+    assert_eq!(op::text(&value(&mut w).list().unwrap()[0]).unwrap(), "c4");
+    assert!(!w.r.navigation_over(Browsing::Tab(1), Ok(None)));
+    // Un documento que no es de su origen, u otra navegacion encima.
+    w.r.navigating(Browsing::Frame(2), c, 9, url.clone());
+    w.r.navigation_over(Browsing::Frame(2), Ok(Some(page(99))));
+    assert_eq!(value(&mut w), Item::Null);
+    w.r.navigating(Browsing::Tab(1), c, 10, url.clone());
+    w.r.navigating(Browsing::Tab(1), c, 11, url);
+    assert_eq!(op::text(&value(&mut w)).unwrap(), "TypeError");
+    // Un documento no puede pedirlo.
+    assert!(w.send(page(2), Item::List(vec![n(op::CLIENT_NAVIGATE as f64), n(1.0), s("c2"), s("b.html")])).is_err());
 }

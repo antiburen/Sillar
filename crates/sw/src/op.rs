@@ -12,7 +12,8 @@
 //!
 //! Solo del service worker: `[SKIP_WAITING, req]`, `[EVENT_DONE, evento, ok]`, `[EVALUATED, ok, fetch]`
 //! (tras ejecutar su script principal; `fetch`: si lo escucha), `[CLAIM, req]`, `[MATCH_ALL, req, noControlados, tipo]`,
-//! `[CLIENT_GET, req, id]` y `[CLIENT_POST, id, datos]`. `[EXITED]` lo envia el renderer cuando
+//! `[CLIENT_GET, req, id]`, `[CLIENT_NAVIGATE, req, id, url]` (`WindowClient.navigate`; la URL, tal como la
+//! escribio el script) y `[CLIENT_POST, id, datos]`. `[EXITED]` lo envia el renderer cuando
 //! el hilo termina por su cuenta.
 //!
 //! La respuesta a un evento `fetch`, tambien del service worker: `[FALLBACK, evento]` (no hubo
@@ -66,6 +67,7 @@ pub const RESPOND: u32 = 320;
 pub const BODY: u32 = 321;
 pub const BODY_END: u32 = 322;
 pub const FAIL: u32 = 323;
+pub const CLIENT_NAVIGATE: u32 = 324;
 pub const R_OK: u32 = 350;
 pub const R_ERROR: u32 = 351;
 pub const REG: u32 = 360;
@@ -203,6 +205,7 @@ pub fn check(it: &Item) -> Result<(), &'static str> {
         CLAIM => l.len() == 2 && req(),
         MATCH_ALL => l.len() == 4 && req() && l[2].bool().is_some() && matches!(text(&l[3]).as_deref(), Some("window" | "worker" | "sharedworker" | "all")),
         CLIENT_GET => l.len() == 3 && req() && id_ok(&l[2]),
+        CLIENT_NAVIGATE => l.len() == 4 && req() && id_ok(&l[2]) && short(&l[3], MAX_URL),
         CLIENT_POST => ports_ok(l, 3) && id_ok(&l[1]) && data_ok(&l[2]),
         POST => ports_ok(l, 3) && l[1].uint().is_some() && data_ok(&l[2]),
         DELIVERED => l.len() == 2 && l[1].uint().is_some(),

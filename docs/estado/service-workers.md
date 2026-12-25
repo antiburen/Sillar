@@ -125,8 +125,11 @@ El tope de 32 registros por origen y particion es una decision nuestra, no de Ch
 - El identificador del cliente de una navegacion se reserva al pedirla (es el `resultingClientId`), pero el
   controlador se decide al crearse el documento: un registro que se active entre la peticion y la respuesta ya lo
   controla. `clients.get(resultingClientId)` no lo da hasta que el documento existe.
-- `clients.openWindow()` y `WindowClient.focus()` se rechazan (no hay notificaciones en las que pulsar) y
-  `WindowClient.navigate()` no existe.
+- `clients.openWindow()` y `WindowClient.focus()` se rechazan (no hay notificaciones en las que pulsar).
+- `WindowClient.navigate()` navega la pestana o el marco como Chrome (referente, el script; `TypeError` con URL que no
+  vale, cliente que no controla, 204, 205 o descarga; `null` si acaba en otro origen o en error de red). Distinto: a la
+  misma URL con otro fragmento carga de nuevo (Chrome no cambia de documento), y si el marco se quita mientras tanto
+  la promesa no se resuelve.
 - Lo que un service worker tiene en vuelo hacia un cliente no pasa de 64 MiB (128 MiB entre todos los de su origen y
   particion): la pagina avisa de lo que ya recibio y lo que no cabe se descarta. Una pagina parada o cargando no
   hace crecer la memoria. En Chrome no hay este tope.

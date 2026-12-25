@@ -1368,6 +1368,7 @@ impl App {
     }
 
     fn show_error(&mut self, w: usize, t: usize, url: Url, kind: ErrorKind, tr: Transition) {
+        self.s.procs.tab_navigation_dropped(self.windows[w].tabs[t].id, false);
         let tab = &mut self.windows[w].tabs[t];
         if let Some(p) = tab.page.take() {
             self.s.procs.close_page(p);
@@ -1625,12 +1626,14 @@ impl App {
         }
         if matches!(head.status, 204 | 205) {
             let _ = decide.send(Decision::Cancel);
+            self.s.procs.tab_navigation_dropped(tab, true);
             tb.nav = None;
             tb.loading = false;
             self.windows[w].redraw();
             return;
         }
         if Self::should_download(&head, self.s.procs.scripts.pdf_viewer) {
+            self.s.procs.tab_navigation_dropped(tab, true);
             // La pidio un documento aislado sin `allow-downloads`: como en Chrome, no pasa nada.
             if !rsm_protocol::sandbox::allows(n.sandbox, rsm_protocol::sandbox::DOWNLOADS) {
                 let _ = decide.send(Decision::Cancel);

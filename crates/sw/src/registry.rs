@@ -16,7 +16,7 @@
 
 mod clients;
 
-pub use clients::{ClientInfo, ClientKind, FrameKind, MAX_QUEUED_BYTES, MAX_QUEUED_MESSAGES, MAX_UNREAD_BYTES, MESSAGE_COST};
+pub use clients::{Browsing, ClientInfo, ClientKind, FrameKind, MAX_QUEUED_BYTES, MAX_QUEUED_MESSAGES, MAX_UNREAD_BYTES, MESSAGE_COST};
 
 use crate::op::{self, n};
 use crate::rules::{self, Fail};
@@ -181,6 +181,9 @@ pub enum Action {
     Start { version: VerId, key: Key, script: Url, module: bool },
     /// Parar el hilo de una version (`client`, si ya estaba unido).
     Stop { version: VerId, client: Option<Client> },
+    /// `WindowClient.navigate()`: el documento de `client` va a `url`. El navegador lo apunta con
+    /// [`Registry::navigating`] o dice que no puede con [`Registry::navigate_refused`].
+    Navigate { worker: Client, client: Client, url: Url, req: u32 },
     /// Sacar de la cache de atras/adelante un documento cuyo controlador cambiaria.
     Evict(Client),
     /// El evento `fetch` `event` se acabo: si no trajo respuesta, ya no la traera. `sent`: llego a
@@ -323,6 +326,8 @@ pub struct Registry {
     timeouts: Timeouts,
     wall: fn() -> f64,
     room: Option<Room>,
+    /// Las navegaciones que pidio un hilo y aun no tienen documento: una por pestana o marco.
+    navigating: Vec<(Browsing, Client, u32, Url)>,
 }
 
 impl Default for Registry {
@@ -335,6 +340,7 @@ impl Registry {
     pub fn new() -> Registry {
         Registry {
             regs: BTreeMap::new(),
+            navigating: Vec::new(),
             map: HashMap::new(),
             vers: HashMap::new(),
             queues: HashMap::new(),
@@ -471,8 +477,10 @@ impl Registry {
         op::check(it).map_err(|e| format!("service worker: {e}"))?;
         let l = it.list().unwrap_or(&[]);
         let code = op::code(it).unwrap_or(0);
-        let worker_only =
-            matches!(code, op::SKIP_WAITING | op::EVENT_DONE | op::EVALUATED | op::EXITED | op::CLAIM | op::MATCH_ALL | op::CLIENT_GET | op::CLIENT_POST);
+        let worker_only = matches!(
+            code,
+            op::SKIP_WAITING | op::EVENT_DONE | op::EVALUATED | op::EXITED | op::CLAIM | op::MATCH_ALL | op::CLIENT_GET | op::CLIENT_NAVIGATE | op::CLIENT_POST
+        );
         let window_only = matches!(code, op::REGISTER | op::GET_REGISTRATION | op::GET_REGISTRATIONS | op::READY | op::DELIVERED);
         if (worker_only && caller.worker.is_none()) || (window_only && caller.worker.is_some()) {
             return Err(format!("service worker: mensaje {code} de un cliente que no puede enviarlo"));
@@ -602,6 +610,7 @@ impl Registry {
                 self.match_all(c, caller.key, caller.worker.unwrap_or(0), req, l[2].bool().unwrap_or(false), &kind);
             }
             op::CLIENT_GET => self.client_get(c, caller.key, req, &op::text(&l[2]).unwrap_or_default()),
+            op::CLIENT_NAVIGATE => self.client_navigate(&caller, req, &op::text(&l[2]).unwrap_or_default(), &op::text(&l[3]).unwrap_or_default()),
             op::CLIENT_POST => self.client_post(caller.key, caller.worker.unwrap_or(0), &op::text(&l[1]).unwrap_or_default(), &l[2..]),
             op::POST => self.post(&caller, l[1].uint().unwrap_or(0), &l[2..]),
             _ => {}
@@ -1377,6 +1386,7 @@ impl Registry {
     /// Los clientes que cumplen `pred` ya no existen. Si uno era el hilo de una version, sus
     /// eventos fallan.
     pub fn client_gone(&mut self, pred: impl Fn(&Client) -> bool) {
+        self.navigating.retain(|n| !pred(&n.1));
         let gone = self.clients.iter().filter(|(c, x)| x.info.kind == ClientKind::Window && pred(c));
         let gone: Vec<_> = gone.filter_map(|(c, x)| self.fetch_version(c).map(|v| (*c, v, x.info.id.clone()))).collect();
         for x in gone {

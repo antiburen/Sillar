@@ -88,6 +88,41 @@ const seen = [];
 onmessage = e => { seen.push(e.data); if (seen.length === 2) document.title = 'marcos ' + seen.sort().join(' '); };
 </script><iframe name=aislado sandbox='allow-scripts' src='/inner'></iframe><iframe name=propio src='/inner'></iframe>";
 
+/// Una pagina controlada que dice en su titulo lo que le cuenta su worker (y, si es un marco, a
+/// la de arriba), con si su referente es el worker.
+const CLIENT: &str = "<!doctype html><title>cargando</title><script>
+let told = false;
+const say = t => { document.title = t; parent !== window && parent.postMessage(t, '*'); };
+const ask = what => navigator.serviceWorker.controller.postMessage(what);
+navigator.serviceWorker.onmessage = e => { told = true; say(location.pathname + '|' + e.data + '|' + document.referrer.endsWith('/sw.js')); };
+(async () => {
+  await navigator.serviceWorker.register('/sw.js');
+  if (!navigator.serviceWorker.controller) await new Promise(r => navigator.serviceWorker.oncontrollerchange = r);
+  if (!told) say('mandada' + location.pathname);
+})();
+</script>";
+
+const HOLDER: &str = "<!doctype html><title>cargando</title><script>
+const ask = what => navigator.serviceWorker.controller.postMessage(what);
+onmessage = e => document.title = 'marco_' + e.data;
+</script><iframe src='/marco'></iframe>";
+
+/// `[url, de]`: navega a `url` a quien lo pide, o al cliente cuya URL acaba en `de`.
+const NAVIGATOR: &str = "let last = 'nada';
+onactivate = e => e.waitUntil(clients.claim());
+onmessage = e => e.waitUntil((async () => {
+  const [url, of] = e.data;
+  if (url === 'que') return e.source.postMessage(last);
+  const c = of ? (await clients.matchAll()).find(x => x.url.endsWith(of)) : e.source;
+  let to = c;
+  try {
+    const r = await c.navigate(url);
+    if (r) to = r;
+    last = r ? 'ok:' + new URL(r.url).pathname + ':' + (r.id === c.id) + ':' + r.frameType : 'null';
+  } catch (err) { last = err.name; }
+  to.postMessage(last);
+})());";
+
 /// `/lenta` no se contesta hasta que alguien pide `/suelta`.
 static RELEASED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -96,6 +131,7 @@ fn serve(mut s: TcpStream, ports: (u16, u16)) {
         let target = head.split(' ').nth(1).unwrap_or("/").to_string();
         let (route, query) = target.split_once('?').unwrap_or((&target, ""));
         let (mut status, mut extra) = ("200 OK", String::new());
+        let kind = if route == "/sw.js" { "text/javascript" } else { "text/html; charset=utf-8" };
         let body = match route {
             "/p" => PAGE,
             "/lenta" => {
@@ -111,6 +147,13 @@ fn serve(mut s: TcpStream, ports: (u16, u16)) {
             "/trampa" => TRAP,
             "/inner" => INNER,
             "/frames" => FRAMES,
+            "/sw.js" => NAVIGATOR,
+            "/cn" | "/dos" | "/marco" | "/marco2" => CLIENT,
+            "/cnf" => HOLDER,
+            "/nada" => {
+                status = "204 No Content";
+                ""
+            }
             // `/redir?b/<ruta>`: a la ruta en el otro sitio.
             "/redir" => {
                 status = "302 Found";
@@ -122,7 +165,7 @@ fn serve(mut s: TcpStream, ports: (u16, u16)) {
         if query.contains("nostore") {
             extra.push_str("Cache-Control: no-store\r\n");
         }
-        let out = format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n{extra}Content-Length: {}\r\n\r\n{body}", body.len());
+        let out = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{extra}Content-Length: {}\r\n\r\n{body}", body.len());
         if s.write_all(out.as_bytes()).is_err() {
             return;
         }
@@ -144,7 +187,8 @@ fn sites() -> (String, String) {
     (format!("http://127.0.0.1:{}", ports.0), format!("http://127.0.0.2:{}", ports.1))
 }
 
-/// Ejecuta el guion en un perfil nuevo; devuelve las lineas que anoto en `res.txt`.
+/// Ejecuta el guion en un perfil nuevo; devuelve las lineas que anoto en `res.txt`. Si `name`
+/// empieza por `sw-`, con service workers, que para las webs siguen apagados.
 fn run(name: &str, script: &str) -> Vec<String> {
     let dir: PathBuf = std::env::temp_dir().join(format!("rsmium-historial-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -157,6 +201,7 @@ fn run(name: &str, script: &str) -> Vec<String> {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
+        service_workers: name.starts_with("sw-"),
         urls: vec!["rsm://ajustes/".into()],
         ..Options::default()
     };
@@ -408,4 +453,32 @@ fn window_stop_cancels_the_navigation_the_page_asked_for() {
     s.js("document.title = 'en_' + location.pathname + location.search", "en_").line("titulo res.txt");
     s.line("salir");
     assert_eq!(run("stop", &s.0), ["en_/p?1"]);
+}
+
+/// `WindowClient.navigate()`: la pestana y un marco van a donde dice su worker, que queda de
+/// referente; contesta el cliente nuevo, `null` si es de otro origen y `TypeError` si no hay
+/// documento. A la misma URL no se apunta otra entrada.
+#[test]
+fn a_worker_navigates_its_window_clients() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (a, b) = sites();
+    let mut s = Script::default();
+    s.go(&format!("{a}/cn"), "mandada/cn");
+    s.js("ask(['/nada'])", "/cn|TypeError|");
+    s.js("document.title = 'x'; ask(['/dos'])", "/dos|ok:/dos:false:top-level|true");
+    s.js("document.title = 'largo_' + history.length", "largo_").line("titulo res.txt");
+    s.js("document.title = 'x'; ask(['/dos'])", "/dos|ok:/dos:false:top-level|true");
+    s.js("document.title = 'largo_' + history.length", "largo_").line("titulo res.txt");
+    s.js(&format!("ask(['{b}/p?fuera'])"), "listo_/p?fuera");
+    s.go(&format!("{a}/cn"), "mandada/cn");
+    s.js("ask(['que'])", "/cn|null|");
+    s.go(&format!("{a}/cnf"), "marco_mandada/marco");
+    s.js("ask(['/marco2', '/marco'])", "marco_/marco2|ok:/marco2:false:nested|true");
+    s.js("ask(['/nada', '/marco2'])", "marco_/marco2|TypeError|");
+    s.line("salir");
+    let lengths = run("sw-navigate", &s.0);
+    assert_eq!(lengths.len(), 2, "{lengths:?}");
+    assert_eq!(lengths[0], lengths[1]);
 }
