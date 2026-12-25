@@ -168,8 +168,7 @@ fn a_worker_has_it_too() {
 
 #[test]
 fn it_all_survives_gc_stress() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         "const p = new URLPattern('https://:sub.a.test/:x/(\\\\d+)', { ignoreCase: true });

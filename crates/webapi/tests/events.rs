@@ -306,8 +306,7 @@ fn ruta_de_un_objeto_que_no_es_nodo_y_current_target_sin_oyentes() {
 
 #[test]
 fn sin_nada_que_llamar_quedan_el_objetivo_y_las_banderas() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"
@@ -338,8 +337,7 @@ fn sin_nada_que_llamar_quedan_el_objetivo_y_las_banderas() {
 
 #[test]
 fn la_ruta_reutilizada_aguanta_despachos_anidados_y_cambios_del_arbol() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"
@@ -428,8 +426,7 @@ fn la_ruta_reutilizada_aguanta_despachos_anidados_y_cambios_del_arbol() {
 
 #[test]
 fn la_pila_de_la_ruta_vuelve_a_su_altura_salga_como_salga() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"
@@ -466,8 +463,7 @@ fn la_pila_de_la_ruta_vuelve_a_su_altura_salga_como_salga() {
 
 #[test]
 fn un_solo_oyente_que_cambia_la_lista_mientras_corre() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"
@@ -510,8 +506,7 @@ fn un_solo_oyente_que_cambia_la_lista_mientras_corre() {
 
 #[test]
 fn los_atributos_on_que_cambian_durante_el_despacho() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"

@@ -541,8 +541,7 @@ fn un_video_sin_nada_cargado_cambia_de_ventana() {
 fn el_traslado_sujeta_lo_que_lleva_mientras_recoge() {
     // Con el recolector en cada punto seguro: las funciones de los oyentes y los objetos que
     // van con cada nodo solo los guarda el traslado mientras crea los almacenes nuevos.
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"

@@ -637,6 +637,16 @@ pub fn window() -> (Window, Rc<Shared>) {
     )
 }
 
+/// La de [`window`] recogiendo en cada punto seguro. Es cientos de veces mas lento: el presupuesto de
+/// cada tarea crece en proporcion, para que un corte sea un fallo de verdad y no del equipo cargado.
+pub fn stressed_window() -> (Window, Rc<Shared>) {
+    let mut options = WindowOptions { url: "https://example.test/dir/page.html".into(), ..Default::default() };
+    options.task_time_limit *= 90;
+    let (mut w, shared) = window_with("<!DOCTYPE html><html><head><title>prueba</title></head><body></body></html>", options);
+    w.runtime().set_gc_stress(true);
+    (w, shared)
+}
+
 /// Ventana con el documento analizado a partir de `html` (los scripts del
 /// marcado se ejecutan como lo haria el motor).
 pub fn window_with(html: &str, opts: WindowOptions) -> (Window, Rc<Shared>) {

@@ -97,8 +97,7 @@ fn a_blank_frame_takes_the_same_shape() {
 
 #[test]
 fn console_is_made_whole_under_gc_stress() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = stressed_window();
     check(
         &mut w,
         r#"

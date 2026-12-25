@@ -429,8 +429,7 @@ fn long_queues_keep_their_order_through_aborts_and_priority_changes() {
 /// informes sigue vivo.
 #[test]
 fn it_all_survives_gc_stress() {
-    let (mut w, shared) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, shared) = stressed_window();
     let out = run(
         &mut w,
         &shared,
