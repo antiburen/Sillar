@@ -75,7 +75,9 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let init = rt.eval_internal(include_str!("view_transition.js"), "rsm:view-transition").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    for (name, arity, f) in [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("mark", 2, mark), ("hold", 2, hold), ("later", 1, later)] {
+    for (name, arity, f) in
+        [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("mark", 2, mark), ("hold", 2, hold), ("later", 1, later)]
+    {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
         define_native(cx, rt, n, name, v, false)?;

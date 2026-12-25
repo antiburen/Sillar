@@ -287,11 +287,8 @@ impl Transition {
     /// Vuelve a mirar, tras un layout, donde estan los elementos vivos y que pintan. Devuelve las
     /// ordenes que no son de ninguno.
     pub fn follow(&mut self, doc: &Document, layout: &Layout) -> Vec<bool> {
-        let named: Vec<Named> = self
-            .groups
-            .iter()
-            .filter_map(|g| Some(Named { node: g.new.as_ref()?.node, name: g.name.clone(), classes: Vec::new(), auto: g.auto }))
-            .collect();
+        let named: Vec<Named> =
+            self.groups.iter().filter_map(|g| Some(Named { node: g.new.as_ref()?.node, name: g.name.clone(), classes: Vec::new(), auto: g.auto })).collect();
         let split = split(doc, layout, &named);
         for (live, items) in self.groups.iter_mut().filter_map(|g| g.new.as_mut()).zip(split.of) {
             live.place = place(doc, layout, live.node, self.viewport).unwrap_or(live.place);
