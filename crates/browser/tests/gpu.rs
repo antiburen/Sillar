@@ -839,7 +839,10 @@ salir
     assert_eq!(r.len(), 5);
     let (c0, c1) = (counters(&r[0]), counters(&r[1]));
     assert!(r[0].contains("videos_gpu 1"), "el video debe decodificarse en el proceso de GPU: {}", r[0]);
-    assert!(c1[1] > c0[1] && c1[2] > c0[2], "debe seguir decodificando y mostrando en la GPU: {c0:?} -> {c1:?}");
+    assert!(c1[2] > c0[2], "debe seguir mostrando en la GPU: {c0:?} -> {c1:?}");
+    // El clip es corto y puede estar ya decodificado entero por adelantado: lo que se decodifica de
+    // mas se mira tras dar la vuelta.
+    assert!(counters(&r[2])[1] > c0[1], "tras dar la vuelta, sigue decodificando en la GPU: {} -> {}", r[0], r[2]);
     // Tras la caida, deja la GPU y la ventana sigue pintada; luego vuelve a
     // la GPU, y sigue mostrando fotogramas alli.
     // Pasado el final del video (4 s, en bucle) sigue en la GPU: volver al principio no es un
