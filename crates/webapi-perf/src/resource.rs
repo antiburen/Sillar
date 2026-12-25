@@ -67,6 +67,13 @@ fn pending_key(id: RequestId) -> String {
     format!("r{id}")
 }
 
+/// La peticion `id` no tendra entrada propia.
+pub fn forget(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()> {
+    let pending = global_obj(cx, rt, "perfPending")?;
+    rt.delete_property(pending, &pending_key(id)).map_err(|e| cx.jerr(e))?;
+    Ok(())
+}
+
 /// Empieza una peticion con entrada (enganche `perf_request` del nucleo). `data:`, `blob:` y
 /// `about:` no la tienen.
 pub fn request(cx: &Cx, rt: &mut Runtime, id: RequestId, url: &str, initiator: &'static str) -> Res<()> {

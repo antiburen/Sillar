@@ -238,6 +238,7 @@
 - GC: ciclos entre objetos de JS y de WebAssembly (integracion con el recolector de JS, fase 3). Las
   operaciones de GC pasan por el camino lento del interprete (fuera del bucle caliente).
 - `Sec-Fetch-Dest` de `<link rel=preload as=audio|track>`: el destino `Media` del protocolo, rsm-net y rsm-host
-  sale siempre como `video` (la CSP ya los juzga bien por `media-src`); faltan variantes `audio` y `track`.
+  sale siempre como `video` (la CSP ya los juzga bien por `media-src`); solo el medio de un `<audio>` pide como
+  `audio`, y falta `track`.
 - Los `exnref` y las excepciones creadas viven hasta que se libera el almacen (sin recoleccion propia).
 - `module quote` con texto mal formado (pruebas del formato de texto) no se cuenta: no es parte del navegador.

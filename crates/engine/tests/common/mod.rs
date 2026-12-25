@@ -174,7 +174,16 @@ impl Host for Fake {
     fn media_open(&mut self, player: u32, url: &str, cors: MediaCors, _mime: &str) {
         self.media_calls.push(player::Call::Open { player, url: url.into(), cors });
     }
-    fn media_open_csp(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str, csp: Vec<Vec<String>>, _blob: Option<(String, rsm_webapi::BlobBytes)>) {
+    fn media_open_csp(
+        &mut self,
+        player: u32,
+        url: &str,
+        cors: MediaCors,
+        mime: &str,
+        csp: Vec<Vec<String>>,
+        _blob: Option<(String, rsm_webapi::BlobBytes)>,
+        _audio: bool,
+    ) {
         self.media_csp.push((url.into(), csp));
         self.media_open(player, url, cors, mime);
     }

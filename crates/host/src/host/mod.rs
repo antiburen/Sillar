@@ -3196,7 +3196,7 @@ impl Processes {
             B::WsSend { doc, socket, binary, data, .. } => self.sockets.send(page, doc, socket, binary, data.0),
             B::WsClose { doc, socket, code, reason, .. } => self.sockets.close(page, doc, socket, code, &reason),
             B::WsAbort { doc, socket, .. } => self.sockets.abort(page, doc, socket),
-            B::MediaOpen { doc, player, url, cors, mime, csp_src, .. } => {
+            B::MediaOpen { doc, player, url, cors, mime, csp_src, audio, .. } => {
                 let Some(ctx) = &p.ctx else { return };
                 use rsm_protocol::{CacheMode, Credentials, Destination, MediaCors, RedirectMode, ReferrerPolicy, RequestMode};
                 let (mode, credentials) = match cors {
@@ -3230,7 +3230,11 @@ impl Processes {
                     ctx.network_url().unwrap_or_else(|| ctx.url.clone()),
                 );
                 match req {
-                    Ok(r) => {
+                    Ok(mut r) => {
+                        // El protocolo dice «medio»; la red distingue el sonido (`Sec-Fetch-Dest`).
+                        if audio {
+                            r.destination = rsm_net::Destination::Audio;
+                        }
                         let Some(h) = self.hosts.get(&host_id) else { return };
                         let source = match self.cfg.service_workers.is_some() {
                             _ if blob || data => rsm_mediahost::mediastream::Source::Blob,

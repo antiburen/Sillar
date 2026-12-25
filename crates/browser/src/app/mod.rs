@@ -1413,6 +1413,7 @@ impl App {
             return self.navigate_internal(w, t, i, Transition::Reload);
         }
         let mut r = Request::navigate(url.clone());
+        r.user_activated = self.s.next_nav_gesture != Some(false);
         if hard {
             r.cache = rsm_net::CacheMode::Reload;
         }
@@ -2185,9 +2186,13 @@ impl App {
             // La que pide la pagina es suya, como en Chrome.
             PageEvent::Reload { page } => {
                 self.s.next_nav_asked = self.s.procs.own_request(page).map(Arc::new);
+                // Ni es un gesto del usuario: sin `Sec-Fetch-User`, y no devuelve su descarga
+                // automatica a quien ya la gasto.
+                self.s.next_nav_gesture = Some(false);
                 self.reload(w, t, false);
                 // Si no llego a pedirse nada, no es para la siguiente.
                 self.s.next_nav_asked = None;
+                self.s.next_nav_gesture = None;
             }
             PageEvent::Download { url, .. } => self.download_url(w, url),
             PageEvent::Printed { page, ok } => self.printed(w, t, page, ok),

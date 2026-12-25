@@ -89,6 +89,8 @@ pub enum Destination {
     Image,
     Font,
     Media,
+    /// El medio de un `<audio>`: como [`Destination::Media`], con su propio `Sec-Fetch-Dest`.
+    Audio,
     Worker,
     /// El script de un `SharedWorker` y sus `import` estaticos.
     SharedWorker,
@@ -108,7 +110,7 @@ impl Destination {
             Destination::Document | Destination::Iframe | Destination::Style | Destination::Font => 0,
             Destination::Script | Destination::AudioWorklet | Destination::Worker | Destination::SharedWorker | Destination::Empty => 1,
             Destination::Manifest => 4,
-            Destination::Image | Destination::Media => 5,
+            Destination::Image | Destination::Media | Destination::Audio => 5,
         }
     }
 
@@ -121,6 +123,7 @@ impl Destination {
             Destination::Image => "image",
             Destination::Font => "font",
             Destination::Media => "video",
+            Destination::Audio => "audio",
             Destination::Worker => "worker",
             Destination::SharedWorker => "sharedworker",
             Destination::Manifest => "manifest",
@@ -138,7 +141,7 @@ impl Destination {
             Destination::Style | Destination::Font => "u=0",
             Destination::Script | Destination::AudioWorklet | Destination::Worker | Destination::SharedWorker | Destination::Empty => "u=1",
             Destination::Manifest => "u=4",
-            Destination::Image | Destination::Media => "u=5, i",
+            Destination::Image | Destination::Media | Destination::Audio => "u=5, i",
         }
     }
 

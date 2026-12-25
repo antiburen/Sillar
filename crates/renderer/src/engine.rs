@@ -333,6 +333,7 @@ pub trait EngineHost {
         mime: &str,
         csp_src: Vec<Vec<String>>,
         blob: Option<(String, rsm_webapi::BlobBytes)>,
+        audio: bool,
     );
     fn media_command(&mut self, player: PlayerId, command: MediaCommand);
     fn media_close(&mut self, player: PlayerId);

@@ -217,6 +217,11 @@ impl Doc {
     fn adopt(&mut self, host: &mut dyn Host, req: &FetchRequest, lists: &[Vec<String>], what: Fetch) -> Result<(), Fetch> {
         let Some(i) = self.preloads.iter().position(|p| claims(p, req, lists)) else { return Err(what) };
         let p = self.preloads.swap_remove(i);
+        if let Fetch::Script(sid, ..) = what
+            && p.linked
+        {
+            self.js(move |w| w.resource_claimed(sid));
+        }
         let blocking = self.blocks_render(&what);
         self.fetches.insert(p.id, what);
         if blocking {

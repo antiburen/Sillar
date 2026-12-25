@@ -503,10 +503,11 @@ impl EngineHost for PageCtx {
         mime: &str,
         csp_src: Vec<Vec<String>>,
         blob: Option<(String, rsm_webapi::BlobBytes)>,
+        audio: bool,
     ) {
         let mime: String = mime.chars().filter(|c| !c.is_control()).take(64).collect();
         let csp_src = csp_within_limits(csp_src);
-        self.out.push(ToBrowser::MediaOpen { page: self.id, doc: self.doc, player, url: url.into(), cors, mime, csp_src });
+        self.out.push(ToBrowser::MediaOpen { page: self.id, doc: self.doc, player, url: url.into(), cors, mime, csp_src, audio });
         if url.starts_with("blob:") {
             self.media_blob(player, blob);
         }

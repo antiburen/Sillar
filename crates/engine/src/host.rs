@@ -717,8 +717,18 @@ pub trait Host {
     }
     /// Como [`Self::media_open`], con las listas de `media-src` de la CSP que cada redireccion
     /// tiene que cumplir (como [`Self::fetch_csp`]) y, si `url` es de un `Blob`, su tipo y bytes.
-    fn media_open_csp(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str, csp: Vec<Vec<String>>, blob: Option<(String, rsm_webapi::BlobBytes)>) {
-        let _ = (csp, blob);
+    /// `audio`: es de un `<audio>`, y se pide con ese destino.
+    fn media_open_csp(
+        &mut self,
+        player: u32,
+        url: &str,
+        cors: MediaCors,
+        mime: &str,
+        csp: Vec<Vec<String>>,
+        blob: Option<(String, rsm_webapi::BlobBytes)>,
+        audio: bool,
+    ) {
+        let _ = (csp, blob, audio);
         self.media_open(player, url, cors, mime);
     }
     /// Salida de un `AudioContext` como reproductor `player`: el bloque de control y el anillo llegan

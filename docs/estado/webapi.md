@@ -338,7 +338,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Resource Timing (`rsm-webapi-perf`): entradas `resource` de `fetch()`, XHR, `<script src>`, imágenes, hojas
   (`link`), fuentes y archivos de `<use>`, también en los workers (con sus propios tiempos), con los tiempos y tamaños que
   da la red (opacos sin `Timing-Allow-Origin`, decidido en el navegador), anclados al reloj del documento y acotados entre
-  su inicio y ahora; una imagen repetida da una entrada; el icono de la página no la tiene. Búfer de 250 con
+  su inicio y ahora; una imagen repetida da una entrada; lo adelantado con `<link rel=preload>` tiene solo la del enlace, la use
+  quien la use; el icono de la página no la tiene. Búfer de 250 con
   `setResourceTimingBufferSize`, `clearResourceTimings` y `resourcetimingbufferfull`. Aún sin entradas para los módulos
   ni los marcos, sin distinguir `css` de `img` en las imágenes de las hojas ni `@import` de `link`. `serverTiming`
   (`PerformanceServerTiming`), `contentType` y `contentEncoding` salen de las cabeceras que el navegador deja ver con

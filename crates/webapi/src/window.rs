@@ -840,6 +840,13 @@ impl Window {
             let _ = rsm_webapi_perf::resource::request(cx, rt, key, &url, initiator);
         });
     }
+    /// La peticion `id` de [`Host::fetch`] se sirve con lo que ya se pidio y ya tiene entrada
+    /// (la de un `<link rel=preload>`): no hace otra, como en Chrome.
+    pub fn resource_claimed(&mut self, id: crate::RequestId) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_perf::resource::forget(cx, rt, id);
+        });
+    }
     /// El recurso de [`Window::resource_started`] retiene el pintado.
     pub fn resource_blocking(&mut self, key: u64) {
         self.run(move |cx, rt| {

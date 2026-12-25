@@ -478,7 +478,7 @@ wire_enum! {
         FrameRequest = 26 { page: PageId },
         /// Abre un reproductor para `url`. `mime`: tipo declarado por la pagina, si lo hay.
         /// `csp_src`: listas de `media-src` que cada redireccion tiene que cumplir (como en `Fetch`).
-        MediaOpen = 27 { page: PageId, doc: DocumentId, player: PlayerId, url: String, cors: MediaCors, mime: String, csp_src: Vec<Vec<String>> },
+        MediaOpen = 27 { page: PageId, doc: DocumentId, player: PlayerId, url: String, cors: MediaCors, mime: String, csp_src: Vec<Vec<String>>, audio: bool },
         MediaCommand = 28 { page: PageId, player: PlayerId, command: MediaCommand },
         MediaClose = 29 { page: PageId, player: PlayerId },
         /// Los bytes del `Blob` que el `MediaOpen` anterior de `player` (con una URL `blob:`) tiene

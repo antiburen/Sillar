@@ -578,10 +578,10 @@ fn link_preload_fires_load_and_error() {
     let mut logs = t.logs();
     logs.sort_unstable();
     assert_eq!(logs, ["error no.json", "load m.js", "modulo"]);
-    // Resource Timing: una precarga es de `link`.
+    // Resource Timing: una precarga es de `link`, y quien la usa no suma otra entrada (como Chrome).
     assert_eq!(
         t.js("performance.getEntriesByType('resource').map(e => e.initiatorType + ' ' + e.name.split('/').pop()).sort().join('|')"),
-        "link m.js|link no.json|script m.js"
+        "link m.js|link no.json"
     );
 }
 
@@ -617,6 +617,9 @@ fn what_a_link_preloads_is_used_and_asked_once() {
     let mut logs = t.logs();
     logs.sort_unstable();
     assert_eq!(logs, ["a.txt", "avisa", "b.txt", "c.txt", "script"]);
+    // Lo que `fetch()` reclama tiene una sola entrada, la del enlace.
+    t.js("console.log(['a.txt', 'b.txt'].map(n => performance.getEntriesByName(new URL(n, location).href).map(e => e.initiatorType).join()).join(' '))");
+    assert_eq!(t.logs().last().copied(), Some("link link,fetch"));
     assert_eq!(&t.rect("p")[2..3], [7.0]);
     assert_eq!(&t.rect("i")[2..], [4.0, 3.0]);
     // Se usa una vez.

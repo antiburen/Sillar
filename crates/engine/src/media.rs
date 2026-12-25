@@ -159,7 +159,9 @@ impl Doc {
                         }
                         host.media_open_mse(player);
                     } else {
-                        host.media_open_csp(player, &url, cors, &mime, lists, self.dom.script().and_then(|s| s.window.media_blob(&url)));
+                        let audio = self.dom.doc().element(node).is_some_and(|e| e.is_html("audio"));
+                        let blob = self.dom.script().and_then(|s| s.window.media_blob(&url));
+                        host.media_open_csp(player, &url, cors, &mime, lists, blob, audio);
                     }
                 }
                 Order::Command(p, c) => match self.live_node(p) {
