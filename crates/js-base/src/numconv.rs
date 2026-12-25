@@ -1,6 +1,6 @@
 //! Conversiones numero <-> cadena segun ECMAScript.
 
-use crate::strings::{Str, View, trim};
+use crate::strings::{Str, View, is_space, trim};
 
 /// Descompone en digitos decimales minimos (round-trip) y exponente `n` tal que
 /// el valor es 0.d1d2d3... * 10^n.
@@ -182,17 +182,122 @@ fn inc_decimal(s: &str) -> String {
     format!("1{}", String::from_utf8(b).unwrap_or_default())
 }
 
+/// El entero mas cercano a `x * 10^s` (los empates, hacia arriba), para `x` finito y no negativo.
+/// Exacto, con enteros de 128 bits; `None` si no caben.
+fn scaled(x: f64, s: i32) -> Option<u128> {
+    let bits = x.to_bits();
+    let (exp, frac) = ((bits >> 52 & 0x7FF) as i32, bits & ((1 << 52) - 1));
+    // x = m * 2^e
+    let (m, e) = if exp == 0 { (frac, -1074) } else { (frac | 1 << 52, exp - 1075) };
+    let pow = 10u128.checked_pow(s.unsigned_abs())?;
+    let shift = |v: u128, by: i32| (by as u32 <= v.leading_zeros()).then(|| v << by);
+    // `num / den`, con `den` = 10^s o una potencia de dos.
+    let (num, den) = if s >= 0 {
+        let num = u128::from(m).checked_mul(pow)?;
+        if e >= 0 {
+            return shift(num, e);
+        }
+        if -e >= 128 {
+            // Menos de la mitad: `num` no llega a 2^127.
+            return (num >> 127 == 0).then_some(0);
+        }
+        (num, 1u128 << -e)
+    } else if e >= 0 {
+        (shift(u128::from(m), e)?, pow)
+    } else {
+        (u128::from(m), shift(pow, -e)?)
+    };
+    let (q, r) = (num / den, num % den);
+    Some(q + u128::from(r >= den - r))
+}
+
+/// Texto de un entero; el de 128 bits es lento y casi nunca hace falta.
+fn decimal(n: u128) -> String {
+    u64::try_from(n).map_or_else(|_| n.to_string(), |n| n.to_string())
+}
+
+/// `toFixed` sin formatear dos veces: `None` si las cuentas no caben.
+fn fixed_quick(x: f64, f: usize) -> Option<String> {
+    let mut n = scaled(x.abs(), i32::try_from(f).ok()?)?;
+    // Las cifras de atras adelante, con la coma al pasar `f`; delante queda al menos una.
+    let mut out = [0u8; 80];
+    let mut at = out.len();
+    let mut digits = 0;
+    loop {
+        at = at.checked_sub(1)?;
+        if f > 0 && digits == f {
+            out[at] = b'.';
+            at = at.checked_sub(1)?;
+        }
+        // La division de 128 bits es lenta: solo mientras el numero no quepa en 64.
+        let d = if let Ok(small) = u64::try_from(n) {
+            n = u128::from(small / 10);
+            small % 10
+        } else {
+            let d = (n % 10) as u64;
+            n /= 10;
+            d
+        };
+        out[at] = b'0' + d as u8;
+        digits += 1;
+        if n == 0 && digits > f {
+            break;
+        }
+    }
+    if x < 0.0 {
+        at = at.checked_sub(1)?;
+        out[at] = b'-';
+    }
+    std::str::from_utf8(&out[at..]).ok().map(str::to_string)
+}
+
 #[doc(hidden)] // interno de rsm-js
 pub fn to_fixed(x: f64, f: usize) -> String {
     if x.abs() >= 1e21 || !x.is_finite() {
         return num_to_string(x);
     }
+    fixed_quick(x, f).unwrap_or_else(|| to_fixed_long(x, f))
+}
+
+/// [`to_fixed`] formateando: para lo que no cabe en las cuentas exactas.
+fn to_fixed_long(x: f64, f: usize) -> String {
     let s = fixed_up(x.abs(), f);
     if x < 0.0 { format!("-{s}") } else { s }
 }
 
+/// [`sci_digits`] con las cuentas exactas de [`scaled`]; `None` si no caben.
+fn sci_quick(x: f64, p: usize) -> Option<(String, i32)> {
+    let low = 10u128.checked_pow(u32::try_from(p).ok()?.checked_sub(1)?)?;
+    let high = low.checked_mul(10)?;
+    let p = p as i32;
+    let mut e = x.log10().floor() as i32;
+    for _ in 0..3 {
+        let n = scaled(x, p - 1 - e)?;
+        if n >= high {
+            e += 1;
+        } else if n < low {
+            e -= 1;
+        } else {
+            // En el borde, `x` puede quedar por debajo de 10^e y tener una cifra mas cerca.
+            if n == low {
+                let finer = scaled(x, p - e)?;
+                if finer < high {
+                    return Some((decimal(finer), e - 1));
+                }
+            }
+            return Some((decimal(n), e));
+        }
+    }
+    None
+}
+
 /// `p` digitos significativos: (digitos, exponente cientifico).
 fn sci_digits(x: f64, p: usize) -> (String, i32) {
+    sci_quick(x, p).unwrap_or_else(|| sci_long(x, p))
+}
+
+/// [`sci_digits`] formateando.
+fn sci_long(x: f64, p: usize) -> (String, i32) {
     let (d, n) = split_exp(&format!("{:.*e}", p - 1, x));
     if split_exp(&format!("{x:.p$e}")).0.ends_with('5') {
         let (exact, n) = split_exp(&format!("{x:.1100e}"));
@@ -351,6 +456,10 @@ pub fn to_radix(x: f64, radix: u32) -> String {
 pub fn parse_radix(digits: &[u8], radix: u32) -> f64 {
     let val = |c: u8| (c as char).to_digit(36).unwrap_or(0);
     if radix == 10 {
+        // Hasta quince cifras el entero es exacto y no hace falta el lector general.
+        if digits.len() <= 15 {
+            return digits.iter().fold(0u64, |a, &c| a * 10 + u64::from(c - b'0')) as f64;
+        }
         return std::str::from_utf8(digits).ok().and_then(|s| s.parse().ok()).unwrap_or(f64::NAN);
     }
     if !radix.is_power_of_two() {
@@ -405,6 +514,74 @@ pub fn str_to_num(s: &Str) -> f64 {
         return f64::NAN;
     }
     parse_decimal(b)
+}
+
+/// Los caracteres ASCII de `s` desde `from`, hasta 2048: en una cadena Latin-1, los suyos; en
+/// una UTF-16, una copia en `buf`.
+fn ascii_from<'a>(s: View<'a>, from: usize, buf: &'a mut Vec<u8>) -> &'a [u8] {
+    match s {
+        View::L1(b) => &b[from..b.len().min(from + 2048)],
+        View::U16(u) => {
+            buf.extend(u[from..].iter().take_while(|&&c| c < 128).take(2048).map(|&c| c as u8));
+            buf
+        }
+    }
+}
+
+/// Donde empieza el texto tras los espacios.
+fn after_space(s: View) -> usize {
+    let mut i = 0;
+    while s.at(i).is_some_and(is_space) {
+        i += 1;
+    }
+    i
+}
+
+/// `parseFloat`: el numero decimal mas largo al principio del texto.
+#[doc(hidden)] // interno de rsm-js
+pub fn parse_float(s: &Str) -> f64 {
+    let (v, mut buf) = (s.view(), Vec::new());
+    let b = ascii_from(v, after_space(v), &mut buf);
+    let n = decimal_prefix(b);
+    if n == 0 { f64::NAN } else { parse_decimal(&b[..n]) }
+}
+
+/// `parseInt` con la base ya convertida a entero.
+#[doc(hidden)] // interno de rsm-js
+pub fn parse_int(s: &Str, mut radix: i32) -> f64 {
+    let v = s.view();
+    let mut i = after_space(v);
+    let neg = v.at(i) == Some(45);
+    if neg || v.at(i) == Some(43) {
+        i += 1;
+    }
+    let mut strip = true;
+    if radix != 0 {
+        if !(2..=36).contains(&radix) {
+            return f64::NAN;
+        }
+        strip = radix == 16;
+    } else {
+        radix = 10;
+    }
+    if strip && v.at(i) == Some(48) && matches!(v.at(i + 1), Some(120 | 88)) {
+        i += 2;
+        radix = 16;
+    }
+    let digit = |c: u16| c < 128 && (c as u8 as char).is_digit(radix as u32);
+    let mut end = i;
+    while v.at(end).is_some_and(digit) {
+        end += 1;
+    }
+    if end == i {
+        return f64::NAN;
+    }
+    // Todas las cifras, por muchas que sean: en UTF-16 se copian.
+    let n = match v {
+        View::L1(b) => parse_radix(&b[i..end], radix as u32),
+        View::U16(u) => parse_radix(&u[i..end].iter().map(|&c| c as u8).collect::<Vec<_>>(), radix as u32),
+    };
+    if neg { -n } else { n }
 }
 
 #[doc(hidden)] // interno de rsm-js
@@ -566,6 +743,42 @@ mod tests {
             format!("{}{frac}e{}{}", &d[..1], if n - 1 < 0 { '-' } else { '+' }, (n - 1).abs())
         };
         format!("{sign}{body}")
+    }
+
+    /// Las cuentas exactas de `toFixed`, `toPrecision` y `toExponential` dan lo mismo que
+    /// formatear: al azar, en los empates y alrededor de las potencias de diez.
+    #[test]
+    fn exact_digits_match_formatting() {
+        let mut s = 0x1234_5678_9abc_def1u64;
+        let mut next = move |n: u64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s % n
+        };
+        let mut quick = 0;
+        for i in 0..30_000u64 {
+            let x = match i % 5 {
+                0 => f64::from_bits(next(u64::MAX >> 1)),
+                1 => (next(1_000_000) as f64 + 0.5) / 10f64.powi(next(8) as i32),
+                2 => f64::from_bits(10f64.powi(next(44) as i32 - 22).to_bits() + next(5) - 2),
+                3 => next(1 << 40) as f64 * 2f64.powi(next(120) as i32 - 80),
+                _ => next(2_000_000) as f64 / 1000.0,
+            };
+            if !x.is_finite() || x == 0.0 {
+                continue;
+            }
+            let (f, p) = (next(12) as usize, 1 + next(22) as usize);
+            if x < 1e21 {
+                assert_eq!(to_fixed(x, f), to_fixed_long(x, f), "toFixed({f}) de {x:?}");
+                assert_eq!(to_fixed(-x, f), to_fixed_long(-x, f), "toFixed({f}) de -{x:?}");
+            }
+            if let Some(got) = sci_quick(x, p) {
+                quick += 1;
+                assert_eq!(got, sci_long(x, p), "{p} cifras de {x:?}");
+            }
+        }
+        assert!(quick > 10_000, "{quick}");
     }
 
     /// El texto de los numeros sigue la especificacion: valores al azar, enteros, potencias de 10

@@ -188,7 +188,7 @@
 #![allow(clippy::wrong_self_convention, clippy::box_collection)]
 
 // Modulos de rsm-js-base con sus rutas de siempre (`crate::value`...).
-use rsm_js_base::{bigint, numconv, strings, unicode, value};
+use rsm_js_base::{bigint, date as civil, numconv, strings, unicode, value};
 // Modulos de rsm-js-syntax, igual.
 use rsm_js_syntax::{lexer, parser, regexp};
 // Modulos de rsm-js-compiler, igual.

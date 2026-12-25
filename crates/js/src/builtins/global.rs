@@ -21,53 +21,12 @@ pub(super) fn unguarded_eval(rt: &mut Runtime, a: Args) -> Res<Value> {
 
 pub(crate) fn parse_int(rt: &mut Runtime, a: Args) -> Res<Value> {
     let s = rt.to_str(rt.arg(&a, 0))?;
-    let mut radix = rt.to_int32(rt.arg(&a, 1))?;
-    let s = crate::strings::trim(&s, true, false);
-    let v = s.view();
-    let mut i = 0;
-    let mut neg = false;
-    match v.at(0) {
-        Some(45) => {
-            neg = true;
-            i = 1;
-        }
-        Some(43) => i = 1,
-        _ => {}
-    }
-    let mut strip = true;
-    if radix != 0 {
-        if !(2..=36).contains(&radix) {
-            return Ok(Value::number(f64::NAN));
-        }
-        strip = radix == 16;
-    } else {
-        radix = 10;
-    }
-    if strip && v.at(i) == Some(48) && matches!(v.at(i + 1), Some(120 | 88)) {
-        i += 2;
-        radix = 16;
-    }
-    let mut digits: Vec<u8> = Vec::new();
-    while let Some(c) = v.at(i) {
-        if c > 127 || !(c as u8 as char).is_digit(radix as u32) {
-            break;
-        }
-        digits.push(c as u8);
-        i += 1;
-    }
-    if digits.is_empty() {
-        return Ok(Value::number(f64::NAN));
-    }
-    let n = numconv::parse_radix(&digits, radix as u32);
-    Ok(Value::number(if neg { -n } else { n }))
+    let radix = rt.to_int32(rt.arg(&a, 1))?;
+    Ok(Value::number(numconv::parse_int(&s, radix)))
 }
 pub(crate) fn parse_float(rt: &mut Runtime, a: Args) -> Res<Value> {
     let s = rt.to_str(rt.arg(&a, 0))?;
-    let s = crate::strings::trim(&s, true, false);
-    // Solo importan los caracteres ASCII del prefijo.
-    let bytes: Vec<u8> = s.view().iter().take_while(|&c| c < 128).take(2048).map(|c| c as u8).collect();
-    let n = numconv::decimal_prefix(&bytes);
-    Ok(Value::number(if n == 0 { f64::NAN } else { numconv::parse_decimal(&bytes[..n]) }))
+    Ok(Value::number(numconv::parse_float(&s)))
 }
 fn is_nan(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::boolean(rt.to_number(rt.arg(&a, 0))?.is_nan()))
