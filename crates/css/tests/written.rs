@@ -1,6 +1,8 @@
 //! La forma escrita de lo declarado: lo que se lee por el CSSOM frente a lo que se computa. Los
 //! textos esperados son los de Chrome.
 
+#![forbid(unsafe_code)]
+
 use rsm_css::{DeclarationBlock, ParseOptions};
 
 fn block(text: &str) -> DeclarationBlock {
