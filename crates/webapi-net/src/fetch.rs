@@ -132,9 +132,11 @@ const SLOT_REQUEST: &str = "netRequest";
 
 /// Las marcas de `from` pasan a su copia.
 fn copy_marks(cx: &Cx, rt: &mut Runtime, from: Value, to: Value) -> Res<()> {
-    let marks = cx.slot_get(rt, from, SLOT_MARKS)?;
-    if !marks.is_undefined() {
-        cx.slot_set(rt, to, SLOT_MARKS, marks)?;
+    for slot in [SLOT_MARKS, SLOT_HIDDEN] {
+        let value = cx.slot_get(rt, from, slot)?;
+        if !value.is_undefined() {
+            cx.slot_set(rt, to, slot, value)?;
+        }
     }
     Ok(())
 }
@@ -993,10 +995,8 @@ pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead
         return rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e));
     }
     let opaque = head.response_type == "opaque" || head.response_type == "opaqueredirect";
-    let headers = HeadersData {
-        list: if opaque { Vec::new() } else { head.headers.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.clone())).collect() },
-        guard: Guard::Immutable,
-    };
+    let (list, hidden) = split_hidden(&head.response_type, head.headers.iter().filter(|_| !opaque));
+    let headers = HeadersData { list, guard: Guard::Immutable };
     let rd = ResponseData {
         status: if opaque { 0 } else { head.status },
         status_text: if opaque { String::new() } else { head.status_text.clone() },
@@ -1008,6 +1008,12 @@ pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead
         partial: Vec::new(),
     };
     let resp = new_response(cx, rt, rd, headers, None)?;
+    if !hidden.is_empty() {
+        let keep = rt.root(resp);
+        let hidden = rt.string(&join_hidden(&hidden))?;
+        cx.slot_set(rt, resp, SLOT_HIDDEN, hidden)?;
+        drop(keep);
+    }
     if opaque && !head.headers.is_empty() {
         let keep = rt.root(resp);
         let names: Vec<&str> = head.headers.iter().map(|(k, _)| k.as_str()).collect();
@@ -1292,6 +1298,12 @@ fn set_state(cx: &Cx, rt: &mut Runtime, x: Value, s: u8) -> Res<()> {
     events::fire_at(cx, rt, x, "readystatechange", false, false)?;
     Ok(())
 }
+/// Las cabeceras que un `XMLHttpRequest` deja leer: sin `Set-Cookie` ni las apartadas.
+fn xhr_headers(head: &ResponseHead) -> Vec<(String, String)> {
+    let (shown, _) = split_hidden(&head.response_type, &head.headers);
+    shown.into_iter().filter(|(n, _)| n != "set-cookie" && n != "set-cookie2").collect()
+}
+
 fn xhr_response(cx: &Cx, rt: &mut Runtime, x: Value, head: &ResponseHead) -> Res<()> {
     let Some(d) = xhr_of(cx, rt, x) else { return Ok(()) };
     if head.response_type == "error" || head.response_type == "opaque" {
@@ -1302,12 +1314,7 @@ fn xhr_response(cx: &Cx, rt: &mut Runtime, x: Value, head: &ResponseHead) -> Res
         r.status = head.status;
         r.status_text = head.status_text.clone();
         r.response_url = head.url.clone();
-        r.response_headers = head
-            .headers
-            .iter()
-            .filter(|h| !h.0.eq_ignore_ascii_case("set-cookie") && !h.0.eq_ignore_ascii_case("set-cookie2"))
-            .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
-            .collect();
+        r.response_headers = xhr_headers(head);
     });
     // Con la respuesta, la subida termino: entera o hasta donde el servidor la dejo.
     if let Some((total, sent)) = with_xhr(cx, d, |r| r.upload.take()).flatten() {
@@ -1531,12 +1538,7 @@ fn xhr_send_sync(
         r.status = head.status;
         r.status_text = head.status_text.clone();
         r.response_url = head.url.clone();
-        r.response_headers = head
-            .headers
-            .iter()
-            .filter(|h| !h.0.eq_ignore_ascii_case("set-cookie") && !h.0.eq_ignore_ascii_case("set-cookie2"))
-            .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
-            .collect();
+        r.response_headers = xhr_headers(&head);
         r.body = bytes;
     });
     xhr_done(cx, rt, x, true)?;

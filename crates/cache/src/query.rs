@@ -1,7 +1,7 @@
 //! Algoritmo de consulta de Cache Storage (Service Workers, "Request Matches Cached Item"):
 //! URL sin fragmento (y sin consulta si `ignoreSearch`), metodo y `Vary`.
 
-use rsm_cache_wire::{Headers, Options, Request, Response};
+use rsm_cache_wire::{HIDDEN_PREFIX, Headers, Options, Request, Response};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 
@@ -51,7 +51,8 @@ fn combined_is(h: &Headers, name: &str, want: Option<&str>) -> bool {
 
 /// Nombres de cabecera que lista `Vary`.
 fn vary_fields(h: &Headers) -> impl Iterator<Item = &str> {
-    h.iter().filter(|(n, _)| n == "vary").flat_map(|(_, v)| v.split(',')).map(str::trim).filter(|f| !f.is_empty())
+    // La de una respuesta CORS que no la expone llega apartada (`HIDDEN_PREFIX`).
+    h.iter().filter(|(n, _)| n.strip_prefix(HIDDEN_PREFIX).unwrap_or(n) == "vary").flat_map(|(_, v)| v.split(',')).map(str::trim).filter(|f| !f.is_empty())
 }
 
 /// El `Vary` de una respuesta, leido una vez al guardarla: los nombres en minusculas, sin repetir y

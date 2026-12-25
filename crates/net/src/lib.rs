@@ -66,7 +66,7 @@ pub use request::{
     AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode,
     ReferrerPolicy, Request, UploadProgress,
 };
-pub use response::{Canceller, ContentRange, Event, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
+pub use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
 pub use rsm_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
 /// El servidor TLS de pruebas (con su CA y su verificador), para las de quien usa este crate.
 #[cfg(feature = "pruebas")]

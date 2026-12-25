@@ -435,6 +435,33 @@ fn is_javascript_mime(m: &str) -> bool {
     )
 }
 
+/// Las cabeceras que llegan al renderer: las que sus scripts pueden leer
+/// ([`rsm_net::ResponseHead::script_sees`]). De una respuesta CORS, ademas, y apartadas con
+/// [`rsm_cache_wire::HIDDEN_PREFIX`], las pocas sin las que algo dejaria de funcionar. El resto no
+/// sale de este proceso: un renderer comprometido tampoco las ve.
+fn script_headers(h: &rsm_net::ResponseHead) -> Vec<(String, String)> {
+    let cors = h.response_type == rsm_net::ResponseType::Cors;
+    // Delante, para que el limite de cabeceras no las deje fuera.
+    let kept = h.headers.iter().filter(|(n, _)| cors && *n == "vary" && !h.script_sees(n));
+    let kept = kept.map(|(n, v)| (format!("{}{n}", rsm_cache_wire::HIDDEN_PREFIX), v));
+    // Un servidor no puede hacer pasar una suya por apartada.
+    let shown = h.headers.iter().filter(|(n, _)| h.script_sees(n) && !(cors && n.starts_with(rsm_cache_wire::HIDDEN_PREFIX)));
+    crate::csp::renderer_headers(kept.chain(shown.map(|(n, v)| (n.to_string(), v))))
+}
+
+/// Lo que ademas necesita un service worker para dar al medio que lo pide un rango que el pidio
+/// con CORS: `Content-Range` y `ETag`, apartadas. Solo van a su proceso, no al de una pagina.
+fn relay_headers(h: &rsm_net::ResponseHead, head: &mut p::ResponseHead) {
+    if h.response_type != rsm_net::ResponseType::Cors || h.status != 206 {
+        return;
+    }
+    for name in ["content-range", "etag"] {
+        if let Some(value) = h.headers.get(name).filter(|_| !h.script_sees(name)) {
+            head.headers.push((format!("{}{name}", rsm_cache_wire::HIDDEN_PREFIX), value.to_string()));
+        }
+    }
+}
+
 /// Cabecera de un documento o respuesta no opaca: sin `Set-Cookie` y con limites.
 pub fn to_document_head(h: &rsm_net::ResponseHead) -> p::ResponseHead {
     let headers = crate::csp::renderer_headers(h.headers.iter());
@@ -664,7 +691,7 @@ pub fn pump(
     // La de una peticion cuyo renderer avisa de lo que consume del cuerpo.
     pace: Option<Arc<Pace>>,
 ) {
-    pump_parking(fetch, chan, (page, request), csp, worker, log, gone, pace, None, None);
+    pump_parking(fetch, chan, (page, request), csp, worker, log, gone, pace, None, None, false);
 }
 
 /// Como [`pump`], para un `fetch()` sin CORS: el cuerpo de una opaca, que la pagina no lee, se
@@ -681,6 +708,8 @@ pub(crate) fn pump_parking(
     pace: Option<Arc<Pace>>,
     park: Option<(rsm_parked::Parked, rsm_parked::Owner, rsm_parked::Place)>,
     ask: Option<crate::host::auth::Ask>,
+    // El renderer es el de un service worker (ver [`relay_headers`]).
+    relay: bool,
 ) -> crate::host::auth::Outcome {
     use crate::host::auth::Outcome;
     // Un 401 que pregunta: todo lo suyo se junta aqui en vez de salir.
@@ -780,7 +809,10 @@ pub(crate) fn pump_parking(
             }
             Event::Head(h) => {
                 worker.iter().for_each(|w| crate::csp::note_worker(w, &h.url, h.status, &h.headers));
-                let (head, _) = filter_head(&h);
+                let (mut head, _) = filter_head(&h);
+                if relay {
+                    relay_headers(&h, &mut head);
+                }
                 paced.set(!matches!(head.kind, p::ResponseKind::Opaque | p::ResponseKind::OpaqueRedirect));
                 if let Some(ask) = &ask {
                     if let Some(w) = ask.hold(&h) {

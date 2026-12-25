@@ -24,8 +24,9 @@ use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use rsm_cache_wire::{
-    BatchOp, Call, Failure, Headers, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, MARK_PARKED, MAX_BATCH, MAX_BODY, MAX_CALL, MAX_HANDLES, MAX_HEADER_BYTES,
-    MAX_HEADERS, MAX_IN_FLIGHT, MAX_METHOD, MAX_NAME, MAX_STATUS_TEXT, MAX_URL, Mode, Options, Outcome, Reply, Request, Response, ResponseType, Target,
+    BatchOp, Call, Failure, HIDDEN_PREFIX, Headers, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, MARK_PARKED, MAX_BATCH, MAX_BODY, MAX_CALL, MAX_HANDLES,
+    MAX_HEADER_BYTES, MAX_HEADERS, MAX_IN_FLIGHT, MAX_METHOD, MAX_NAME, MAX_STATUS_TEXT, MAX_URL, Mode, Options, Outcome, Reply, Request, Response,
+    ResponseType, Target,
 };
 use rsm_idb::tlv::{Item, Stream, frame};
 use rsm_js::{Runtime, Value};
@@ -345,7 +346,9 @@ fn wire_request(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Request>> {
 /// `respInfo(respuesta)`: `[estado, cuerpo inservible, Vary con *, tipo, sin cuerpo]`.
 fn resp_info(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
     let Some(p) = crate::fetchobj::response_parts(cx, rt, call.arg(0))? else { return Err(cx.type_error(rt, "Illegal invocation")) };
-    let vary_star = p.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("vary")).any(|(_, v)| v.split(',').any(|x| x.trim() == "*"));
+    let all = p.headers.iter().chain(&p.hidden);
+    let vary_star =
+        all.filter(|(n, _)| n.strip_prefix(HIDDEN_PREFIX).unwrap_or(n).eq_ignore_ascii_case("vary")).any(|(_, v)| v.split(',').any(|x| x.trim() == "*"));
     let ty = rt.string(&p.ty)?;
     Ok(rt.array(&[Value::number(f64::from(p.status)), Value::boolean(p.unusable), Value::boolean(vary_star), ty, Value::boolean(p.null_body)])?)
 }
@@ -411,7 +414,8 @@ fn wire_response(cx: &Cx, rt: &mut Runtime, v: Value, body: Value) -> Res<Respon
     if p.status_text.len() > MAX_STATUS_TEXT {
         return Err(cx.type_error(rt, "The status text is too long to store."));
     }
-    let headers = wire_headers(p.headers).map_err(|e| header_err(cx, rt, e))?;
+    // Las apartadas van con las demas, con su nombre de apartadas.
+    let headers = wire_headers(p.headers.into_iter().chain(p.hidden).collect()).map_err(|e| header_err(cx, rt, e))?;
     let body = match rt.buffer_bytes(body) {
         Some(b) if b.len() > MAX_BODY => return Err(quota(cx, rt, "The response body is too large to store.")),
         Some(b) => b.to_vec(),
@@ -939,6 +943,7 @@ fn cached_response(cx: &Cx, rt: &mut Runtime, p: Response) -> Res<Value> {
         unusable: false,
         null_body,
         marks,
+        hidden: Vec::new(),
     };
     crate::fetchobj::cached_response(cx, rt, parts, (!null_body).then_some(p.body))
 }

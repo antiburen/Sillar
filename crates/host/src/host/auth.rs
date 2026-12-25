@@ -200,7 +200,7 @@ impl Processes {
         let (gone, inbox) = (f.gone.clone(), self.inbox.clone());
         let spawned = std::thread::Builder::new().name("rsm-fetch".into()).stack_size(256 << 10).spawn(move || {
             let _thread = thread;
-            let outcome = broker::pump_parking(fetch, chan, (page, request), csp, None, None, &gone, pace, None, Some(ask));
+            let outcome = broker::pump_parking(fetch, chan, (page, request), csp, None, None, &gone, pace, None, Some(ask), false);
             inbox.push(HostMsg::FetchDone { page, request, id, outcome });
         });
         if spawned.is_err() {

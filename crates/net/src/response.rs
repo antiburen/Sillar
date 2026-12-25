@@ -45,6 +45,27 @@ pub struct SecurityInfo {
     pub http_fallback: bool,
 }
 
+/// Lo que `Access-Control-Expose-Headers` deja leer a un script de una respuesta CORS, ademas de
+/// las cabeceras de la lista segura (Fetch, «CORS-exposed header-name list»). En las demas clases
+/// de respuesta no se mira.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Exposed {
+    /// Nombres que lista la respuesta.
+    pub names: Vec<String>,
+    /// Todas: un `*` en una peticion que no iba con `credentials: "include"`.
+    pub all: bool,
+}
+
+impl Exposed {
+    /// La de una respuesta con estas cabeceras. `include`: la peticion era `credentials: "include"`,
+    /// y entonces `*` es un nombre como otro cualquiera.
+    pub(crate) fn of(headers: &Headers, include: bool) -> Exposed {
+        let names = headers.get_list("access-control-expose-headers");
+        let all = !include && names.iter().any(|n| n == "*");
+        Exposed { names, all }
+    }
+}
+
 /// Cabecera de la respuesta final.
 #[derive(Debug, Clone)]
 pub struct ResponseHead {
@@ -60,6 +81,8 @@ pub struct ResponseHead {
     pub headers: Headers,
     pub version: HttpVersion,
     pub response_type: ResponseType,
+    /// Si es [`ResponseType::Cors`], lo que sus scripts pueden leer (ver [`ResponseHead::script_sees`]).
+    pub exposed: Exposed,
     /// Su `Cross-Origin-Resource-Policy` deja que quien la pidio la incruste aunque exija
     /// `Cross-Origin-Embedder-Policy: require-corp`.
     pub embeddable: bool,
@@ -118,6 +141,23 @@ impl ContentRange {
 }
 
 impl ResponseHead {
+    /// Si un script puede leer la cabecera `name`: nunca `Set-Cookie`; en una respuesta CORS, solo
+    /// las de la lista segura y las expuestas; en una opaca, ninguna.
+    pub fn script_sees(&self, name: &str) -> bool {
+        let is = |other: &str| name.eq_ignore_ascii_case(other);
+        if is("set-cookie") || is("set-cookie2") {
+            return false;
+        }
+        match self.response_type {
+            ResponseType::Basic | ResponseType::Default => true,
+            ResponseType::Opaque | ResponseType::OpaqueRedirect => false,
+            ResponseType::Cors => {
+                const SAFELISTED: [&str; 7] = ["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"];
+                self.exposed.all || SAFELISTED.into_iter().any(is) || self.exposed.names.iter().any(|n| is(n))
+            }
+        }
+    }
+
     /// Rango servido en una respuesta 206; `None` en cualquier otra.
     pub fn content_range(&self) -> Option<ContentRange> {
         if self.status != 206 {

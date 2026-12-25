@@ -151,6 +151,8 @@ impl ResponseHead {
             headers,
             version: HttpVersion::Http11,
             response_type,
+            // Quien la da ya filtro lo suyo; el que sepa que puede leerse, que lo diga.
+            exposed: crate::response::Exposed { names: Vec::new(), all: true },
             embeddable: false,
             credentials: false,
             from_cache: false,

@@ -552,7 +552,8 @@ fn respond(cx: &Cx, rt: &mut Runtime, event: u64, response: Value) -> Res<Value>
         Item::str(&p.status_text),
         Item::str(&p.url),
         Item::Bool(p.redirected),
-        Item::List(p.headers.iter().map(pair).collect()),
+        // Con ellas, las apartadas de una CORS: el navegador las separa otra vez.
+        Item::List(p.headers.iter().chain(&p.hidden).map(pair).collect()),
         Item::Bool(!p.null_body),
         Item::str(&p.marks.join(",")),
     ]);

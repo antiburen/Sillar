@@ -190,6 +190,31 @@ pub struct ResponseData {
 /// puso el navegador (`rsm_cache_wire::MARK_EMBEDDABLE`). Cache Storage las guarda con ella.
 #[doc(hidden)] // interno de rsm-webapi
 pub const SLOT_MARKS: &str = "marks";
+/// Ranura oculta de una `Response` CORS: las cabeceras que sus scripts no pueden leer y que aun
+/// hacen falta, una por linea (`nombre:valor`, con el nombre aun con [`HIDDEN_PREFIX`]).
+#[doc(hidden)] // interno de rsm-webapi
+pub const SLOT_HIDDEN: &str = "hiddenHeaders";
+
+/// El de `rsm_cache_wire::HIDDEN_PREFIX`: con ese nombre aparta el navegador las cabeceras de una
+/// respuesta CORS que no pueden verse.
+#[doc(hidden)] // interno de rsm-webapi
+pub const HIDDEN_PREFIX: &str = "rsm-hidden-";
+
+/// Las cabeceras de una respuesta de tipo `ty`, con los nombres en minusculas: las que ven sus
+/// scripts y, si es CORS, las apartadas.
+#[doc(hidden)] // interno de rsm-webapi
+#[allow(clippy::type_complexity)]
+pub fn split_hidden<'a>(ty: &str, headers: impl IntoIterator<Item = &'a (String, String)>) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let lower = headers.into_iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone()));
+    lower.partition(|(n, _)| ty != "cors" || !n.starts_with(HIDDEN_PREFIX))
+}
+
+/// Las apartadas, como van en [`SLOT_HIDDEN`].
+#[doc(hidden)] // interno de rsm-webapi
+pub fn join_hidden(hidden: &[(String, String)]) -> String {
+    hidden.iter().map(|(n, v)| format!("{n}:{v}")).collect::<Vec<_>>().join("\n")
+}
+
 /// Peticion de red en curso.
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Inflight {

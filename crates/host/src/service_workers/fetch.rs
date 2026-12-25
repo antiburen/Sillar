@@ -12,7 +12,7 @@ use super::*;
 use crate::inbox::Inbox;
 use rsm_mediahost::mediastream::Source;
 use rsm_net::{
-    BlockReason, Body, CacheMode as Cache, CredentialsMode, Destination as Dest, Event, Feed, Feeder, Fetch, Headers, Method, Mode, NetError,
+    BlockReason, Body, CacheMode as Cache, CredentialsMode, Destination as Dest, Event, Exposed, Feed, Feeder, Fetch, Headers, Method, Mode, NetError,
     RedirectMode as Redirect, ReferrerPolicy as Referrer, Request, ResponseHead, ResponseType,
 };
 use rsm_parked::{allowed, done};
@@ -511,8 +511,16 @@ pub(super) fn request_item(r: &Request, net: &rsm_net::Client) -> Option<Item> {
 /// La cabecera de una respuesta que da el hilo, ya admitida como de `url`.
 fn head_of(a: Answer, url: Url, request: &Request, origin: &str) -> ResponseHead {
     let mut headers = Headers::new();
+    // Lo que sus scripts podian leer de una CORS es lo que el hilo trae sin apartar.
+    let mut exposed = Exposed::default();
     for (n, v) in &a.headers {
-        headers.append(n, v);
+        match n.strip_prefix(rsm_cache_wire::HIDDEN_PREFIX).filter(|_| a.kind == Kind::Cors) {
+            Some(n) => headers.append(n, v),
+            None => {
+                exposed.names.push(n.to_ascii_lowercase());
+                headers.append(n, v)
+            }
+        };
     }
     let kind = match a.kind {
         Kind::Cors => ResponseType::Cors,
@@ -524,6 +532,7 @@ fn head_of(a: Answer, url: Url, request: &Request, origin: &str) -> ResponseHead
     // Tambien lo es la de quien llego aqui por una redireccion que dio el hilo.
     let from = request.url_list().into_iter().next().filter(|u| a.redirected || *u != request.url);
     let mut head = ResponseHead::supplied(url, from, a.status, a.status_text, headers, kind);
+    head.exposed = exposed;
     head.timing.timing_allow_passed = own;
     head
 }

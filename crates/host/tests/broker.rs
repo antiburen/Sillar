@@ -22,6 +22,7 @@ fn recording_server_with(ct: &'static str, body: &'static [u8], extra: &[(&str, 
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let rec = seen.clone();
     let extra: String = extra.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
+    let extra = extra.replace("{port}", &port.to_string());
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
             let mut buf = Vec::new();
@@ -614,4 +615,69 @@ fn a_body_nobody_reads_stops_at_its_cap() {
     pumping.join().unwrap();
     reading.join().unwrap();
     drop(chan);
+}
+
+/// Las cabeceras que el intermediario manda al renderer de una peticion `cors` a otro origen.
+fn cors_headers_through_pump(extra: &[(&str, &str)], credentials: p::Credentials) -> Vec<String> {
+    let mut all = vec![("Access-Control-Allow-Origin", "http://127.0.0.1:{port}"), ("Access-Control-Allow-Credentials", "true")];
+    all.extend_from_slice(extra);
+    let (port, _) = recording_server_with("text/plain", b"x", &all);
+    let doc = local_doc(port);
+    let req = build_request(
+        &doc,
+        &format!("http://localhost:{port}/r"),
+        "GET",
+        &[],
+        None,
+        p::Destination::Empty,
+        p::RequestMode::Cors,
+        credentials,
+        p::CacheMode::NoStore,
+        p::RedirectMode::Follow,
+        p::ReferrerPolicy::Default,
+    )
+    .unwrap();
+    let (a, b) = rsm_sys::ipc::Channel::pair().unwrap();
+    let chan = std::sync::Arc::new(a.spawn(|_| {}).unwrap());
+    let sender = chan.clone();
+    let pumping = std::thread::spawn(move || rsm_host::host::broker::pump(client().fetch(req), sender, (1, 7), None, None, None, &Default::default(), None));
+    let mut names = Vec::new();
+    loop {
+        match p::ToRenderer::decode(&b.recv().unwrap()).unwrap() {
+            p::ToRenderer::NetResponse { head, .. } => names = head.headers.into_iter().map(|h| h.0).collect(),
+            p::ToRenderer::NetEnd { error, .. } => {
+                assert_eq!(error, None);
+                break;
+            }
+            _ => {}
+        }
+    }
+    pumping.join().unwrap();
+    drop(chan);
+    names.sort();
+    names
+}
+
+/// Lo que una respuesta CORS no expone no llega al proceso del renderer: ni uno comprometido lo ve.
+#[test]
+fn hidden_headers_of_a_cors_response_never_reach_the_renderer() {
+    use p::Credentials::{Include, Omit};
+    let secret = [("X-Secreto", "1"), ("X-Publico", "2"), ("Set-Cookie", "a=1"), ("Vary", "Origin"), ("rsm-hidden-x", "3")];
+    let with = |expose: &'static str| [&secret[..], &[("Access-Control-Expose-Headers", expose)]].concat();
+    // `Vary` va apartada: Cache Storage la necesita y ningun script la lee.
+    let safe = ["content-length", "content-type", "rsm-hidden-vary"];
+    let plus = |more: &[&str]| {
+        let mut all: Vec<String> = safe.iter().chain(more).map(|n| n.to_string()).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(cors_headers_through_pump(&secret, Include), plus(&[]));
+    assert_eq!(cors_headers_through_pump(&with("x-PUBLICO, Set-Cookie"), Include), plus(&["x-publico"]));
+    // Con credenciales, `*` es un nombre y no lo abre todo.
+    assert_eq!(cors_headers_through_pump(&with("*"), Include), plus(&[]));
+    let open = cors_headers_through_pump(&with("*"), Omit);
+    for name in ["x-secreto", "x-publico", "vary", "access-control-allow-origin"] {
+        assert!(open.iter().any(|n| n == name), "{name} {open:?}");
+    }
+    assert!(!open.iter().any(|n| n == "set-cookie" || n.starts_with("rsm-hidden-")), "{open:?}");
 }

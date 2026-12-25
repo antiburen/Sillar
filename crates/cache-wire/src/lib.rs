@@ -62,6 +62,11 @@ mod op {
 pub const MARK_EMBEDDABLE: (&str, &str) = ("cross-origin-resource-policy", "cross-origin");
 /// La de que se pidio sin credenciales.
 pub const MARK_NO_CREDENTIALS: (&str, &str) = ("rsm-no-credentials", "1");
+/// Principio del nombre con el que viaja una cabecera de una respuesta CORS que sus scripts no
+/// pueden leer y que aun hace falta (`Vary` para Cache Storage; `Content-Range` y `ETag` de un
+/// rango para el medio que la reciba de un service worker). El que construye la `Response` la
+/// aparta: no esta entre sus `Headers`.
+pub const HIDDEN_PREFIX: &str = "rsm-hidden-";
 /// Principio del nombre de la marca (con valor `1`) que lleva detras el numero con el que el
 /// navegador tiene el contenido de una opaca.
 pub const MARK_PARKED: &str = "rsm-parked-";

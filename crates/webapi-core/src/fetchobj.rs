@@ -5,7 +5,7 @@
 use crate::bind::to_str;
 use crate::blank::holder;
 use crate::cx::{Cx, Res};
-use crate::net::{Body, Guard, HeadersData, RequestData, ResponseData, SLOT_MARKS};
+use crate::net::{Body, Guard, HeadersData, RequestData, ResponseData, SLOT_HIDDEN, SLOT_MARKS, join_hidden, split_hidden};
 use crate::obj::ObjData;
 use rsm_js::{Runtime, Value};
 
@@ -66,6 +66,8 @@ pub struct ResponseParts {
     pub null_body: bool,
     /// Nombres de las marcas de una opaca ([`SLOT_MARKS`]).
     pub marks: Vec<String>,
+    /// Las apartadas de una CORS ([`SLOT_HIDDEN`]), que no estan en `headers`.
+    pub hidden: Vec<(String, String)>,
 }
 
 /// Partes de una `Response`. `None` si no lo es.
@@ -83,7 +85,14 @@ pub fn response_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Respons
     let headers = headers_list(cx, rt, v)?;
     let marks = cx.slot_get(rt, v, SLOT_MARKS)?;
     let marks = if marks.is_undefined() { Vec::new() } else { to_str(cx, rt, marks)?.split(',').map(str::to_string).collect() };
-    Ok(Some(ResponseParts { status, status_text, ty, url, redirected, headers, unusable: used || taken, null_body: none && !s.is_object(), marks }))
+    let hidden = cx.slot_get(rt, v, SLOT_HIDDEN)?;
+    let hidden = if hidden.is_undefined() {
+        Vec::new()
+    } else {
+        to_str(cx, rt, hidden)?.split('\n').filter_map(|l| l.split_once(':')).map(|(n, v)| (n.to_string(), v.to_string())).collect()
+    };
+    let null_body = none && !s.is_object();
+    Ok(Some(ResponseParts { status, status_text, ty, url, redirected, headers, unusable: used || taken, null_body, marks, hidden }))
 }
 
 /// Un `Request` con estos datos y cabeceras, sin volver a validar lo que el constructor de la pagina
@@ -134,6 +143,8 @@ pub fn cached_request(cx: &Cx, rt: &mut Runtime, url: &str, method: &str, header
 /// `null`.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn cached_response(cx: &Cx, rt: &mut Runtime, parts: ResponseParts, body: Option<Vec<u8>>) -> Res<Value> {
+    // Las apartadas se guardan con sus demas cabeceras.
+    let (headers, hidden) = split_hidden(&parts.ty, &parts.headers);
     let r = ResponseData {
         status: parts.status,
         status_text: parts.status_text,
@@ -146,7 +157,11 @@ pub fn cached_response(cx: &Cx, rt: &mut Runtime, parts: ResponseParts, body: Op
     };
     let v = cx.new_obj(rt, cx.c().get("Response"), ObjData::Response(Box::new(r)))?;
     let keep = rt.root(v);
-    set_headers(cx, rt, v, HeadersData { list: parts.headers, guard: Guard::Immutable })?;
+    set_headers(cx, rt, v, HeadersData { list: headers, guard: Guard::Immutable })?;
+    if !hidden.is_empty() {
+        let hidden = rt.string(&join_hidden(&hidden))?;
+        cx.slot_set(rt, v, SLOT_HIDDEN, hidden)?;
+    }
     if !parts.marks.is_empty() {
         let marks = rt.string(&parts.marks.join(","))?;
         cx.slot_set(rt, v, SLOT_MARKS, marks)?;

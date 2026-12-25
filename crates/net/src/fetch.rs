@@ -15,7 +15,7 @@ use crate::pipe::Feed;
 use crate::policy;
 use crate::pool::{Acquired, Lease, PoolKey, Rank};
 use crate::request::{AddressSpace, Body, CacheMode, CredentialsMode, Destination, Method, Mode, RedirectMode, ReferrerPolicy, Request};
-use crate::response::{Event, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
+use crate::response::{Event, Exposed, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
 use crate::time;
 use rsm_sys::tls::ConnectionInfo;
 use rsm_url::{Origin, Site, Url};
@@ -1382,6 +1382,10 @@ impl Fetcher {
             headers: resp.headers.clone(),
             version: resp.version,
             response_type,
+            exposed: match response_type {
+                ResponseType::Cors => Exposed::of(&resp.headers, self.req.credentials == CredentialsMode::Include),
+                _ => Exposed::default(),
+            },
             embeddable: self.embeddable(&resp.headers),
             credentials: self.include_credentials(&self.url),
             from_cache: resp.from_cache,

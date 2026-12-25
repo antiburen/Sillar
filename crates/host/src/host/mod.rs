@@ -3155,10 +3155,11 @@ impl Processes {
                 let id = self.keepalive.number();
                 p.fetches.insert(request, keepalive::PageFetch { id, cancel: fetch.canceller(), beacon, gone: gone.clone(), pace: pace.clone(), held });
                 let inbox = self.inbox.clone();
+                let relay = self.sw.is_hidden(page);
                 let spawned = std::thread::Builder::new().name("rsm-fetch".into()).stack_size(256 << 10).spawn(move || {
                     // Ocupa su sitio en las cuentas hasta que acaba.
                     let _thread = thread;
-                    let outcome = broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park, ask);
+                    let outcome = broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park, ask, relay);
                     inbox.push(HostMsg::FetchDone { page, request, id, outcome });
                 });
                 if spawned.is_err() {
