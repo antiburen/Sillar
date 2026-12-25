@@ -406,10 +406,13 @@ pub trait PageEngine {
         None
     }
     /// Se queda con el runtime del agente mientras se atiende algo de esta pagina.
-    fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: PageId) {}
+    fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: PageId, order: &rsm_engine::AgentOrder) {}
     fn return_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>) {}
     /// Deja el documento a su ventana mientras corre otro de su agente.
-    fn lend_peer(&mut self) {}
+    fn lend_peer(&mut self, page: PageId, order: &rsm_engine::AgentOrder) {}
+    /// Atiende algo que un documento de esta pagina pidio antes de que otro de su agente pidiera lo
+    /// suyo (ver `rsm_engine::AgentOrder`).
+    fn serve_emitted(&mut self, host: &mut dyn EngineHost, emitted: rsm_engine::Emitted) {}
     /// Lo recupera y dice cuando hay que atender lo que ese codigo le dejo pedido.
     fn return_peer(&mut self, host: &mut dyn EngineHost, now: Instant) -> Option<Instant> {
         None

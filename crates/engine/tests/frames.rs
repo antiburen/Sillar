@@ -609,11 +609,13 @@ fn a_frame_load_sees_the_result_of_its_javascript_url() {
 }
 
 /// Una URL `javascript:` que, al ejecutarse antes del `load`, quita su marco o lo que lo contiene
-/// no deja aviso para un marco que ya no esta, devuelva o no un documento, ni rompe nada.
+/// no deja aviso para un marco que ya no esta, devuelva o no un documento o lo quite el `onerror`
+/// de su excepcion, ni rompe nada.
 #[test]
 fn a_javascript_url_that_removes_its_frame_gets_no_load() {
     let remove = ["frameElement.remove()", "parent.document.getElementById('caja').remove()", "parent.document.body.innerHTML = ''"];
-    for code in remove.iter().flat_map(|c| [format!("{c}; void 0"), format!("{c}; 'x'")]) {
+    let ways = |c: &&str| [format!("{c}; void 0"), format!("{c}; 'x'"), format!("onerror = () => {{ {c} }}; throw new Error()")];
+    for code in remove.iter().flat_map(ways) {
         let mut t = Test::scripted();
         open(&mut t, "<!DOCTYPE html><body><div id=caja></div>");
         t.js(&format!(

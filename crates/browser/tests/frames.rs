@@ -1119,6 +1119,60 @@ fn a_silent_document_that_replaced_a_blank_frame_gets_its_messages() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Lo que dos documentos de un agente mandan a otra ventana llega en el orden en que se ejecuto,
+/// tambien con un dialogo que para el hilo entre medias, pedido desde el documento llamado.
+#[test]
+fn messages_of_two_documents_of_an_agent_arrive_in_the_order_they_ran() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><body><iframe src='/vecino'></iframe><iframe src='{}'></iframe><script>
+            onload = () => {{
+              const otra = frames[1];
+              window.manda = x => otra.postMessage(x, '*');
+              onmessage = e => {{ document.title = 'fin ' + e.data; }};
+              manda('a1');
+              frames[0].pregunta();
+              manda('a2');
+              manda('ya');
+            }};
+            </script>",
+            b.url("/recoge")
+        ),
+    );
+    a.page(
+        "/vecino",
+        "<!DOCTYPE html><script>
+        // Con su propio `postMessage`: lo que pide este codigo es de este documento.
+        const di = x => parent.frames[1].postMessage(x, '*');
+        window.pregunta = () => { di('b1'); const r = confirm('sigo'); di('b2 ' + r); };
+        </script>",
+    );
+    b.page(
+        "/recoge",
+        "<!DOCTYPE html><script>
+        const vistos = [];
+        onmessage = e => { if (e.data === 'ya') parent.postMessage(vistos.join(), '*'); else vistos.push(e.data); };
+        </script>",
+    );
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net(), &a.url("/"));
+    let dialog = |s: &Seen| {
+        s.events.iter().find_map(|e| match e {
+            PageEvent::Dialog { dialog, .. } => Some(*dialog),
+            _ => None,
+        })
+    };
+    let asked = pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| dialog(s).is_some());
+    assert!(asked, "{:?}; consola: {:#?}", seen.titles, p.console(page));
+    p.dialog_reply(page, dialog(&seen).expect("recien visto"), true, None);
+    wait_title(&mut p, &mut seen, "fin ");
+    assert_eq!(seen.title(), "fin a1,b1,b2 true,a2", "{:#?}", p.console(page));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// El nombre que una pagina da a una ventana nunca la cierra: con caracteres de control se admite,
 /// como en Chrome, y el `target` de un elemento con un marcado a medio cerrar (salto de linea y
 /// `<`) va como `_blank`.

@@ -1346,9 +1346,9 @@ impl PageEngine for Engine {
     fn share(&mut self, page: p::PageId) -> Option<rsm_webapi::Agent> {
         self.page.share(page)
     }
-    fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: p::PageId) {
+    fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: p::PageId, order: &rsm_engine::AgentOrder) {
         if let Some(a) = agent.take() {
-            self.page.lend_agent(a, page);
+            self.page.lend_agent(a, page, order);
         }
     }
     fn return_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>) {
@@ -1356,8 +1356,11 @@ impl PageEngine for Engine {
             *agent = Some(a);
         }
     }
-    fn lend_peer(&mut self) {
-        self.page.lend_peer();
+    fn lend_peer(&mut self, page: p::PageId, order: &rsm_engine::AgentOrder) {
+        self.page.lend_peer(page, order);
+    }
+    fn serve_emitted(&mut self, host: &mut dyn EngineHost, emitted: rsm_engine::Emitted) {
+        self.page.serve_emitted(&mut Bridge(host, &self.services), emitted);
     }
     fn return_peer(&mut self, host: &mut dyn EngineHost, now: Instant) -> Option<Instant> {
         let at = self.page.return_peer(now);

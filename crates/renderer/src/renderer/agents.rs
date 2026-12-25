@@ -10,9 +10,13 @@
 //! Un agente de una sola pagina no tiene nada que prestar: su runtime sigue dentro de ella.
 
 use super::Process;
+use rsm_engine::AgentOrder;
 use rsm_protocol::PageId;
 use rsm_url::{Origin, Url};
 use std::time::Instant;
+
+/// Cuantas vueltas se dan a lo que aparece mientras se atiende lo apartado.
+const ORDER_ROUNDS: usize = 8;
 
 pub(super) struct Group {
     /// El numero que puso el navegador.
@@ -22,6 +26,8 @@ pub(super) struct Group {
     members: Vec<PageId>,
     /// Desde que hay un segundo documento: el runtime comun.
     agent: Option<rsm_webapi::Agent>,
+    /// En que orden piden sus documentos.
+    order: AgentOrder,
 }
 
 /// El agente del documento de una pagina. Se conserva mientras esta congelada fuera de el.
@@ -83,7 +89,7 @@ impl Process {
                 at
             }
             None => {
-                self.agents.push(Group { id: m.id, origin: m.origin, isolated: m.isolated, members: Vec::new(), agent: None });
+                self.agents.push(Group { id: m.id, origin: m.origin, isolated: m.isolated, members: Vec::new(), agent: None, order: AgentOrder::default() });
                 self.agents.len() - 1
             }
         };
@@ -113,20 +119,62 @@ impl Process {
     /// [`Process::give_back`].
     pub(super) fn lend(&mut self, page: PageId) {
         let Some(at) = self.group_of(page) else { return };
+        let order = self.agents[at].order.clone();
         for other in self.agents[at].members.iter().filter(|m| **m != page) {
             if let Some(p) = self.pages.get_mut(other) {
-                p.engine.lend_peer();
+                p.engine.lend_peer(*other, &order);
             }
         }
         if let Some(p) = self.pages.get_mut(&page) {
-            p.engine.lend_agent(&mut self.agents[at].agent, page);
+            p.engine.lend_agent(&mut self.agents[at].agent, page, &order);
         }
     }
 
+    /// Devuelve lo prestado y atiende, en su orden, lo que se apartara mientras tanto.
     pub(super) fn give_back(&mut self, page: PageId) {
-        let Some(id) = self.pages.get(&page).and_then(|p| p.group) else { return };
-        let Some(at) = self.agents.iter().position(|g| g.id == id) else { return };
-        let Some(p) = self.pages.get_mut(&page) else { return };
+        if let Some(order) = self.return_lent(page) {
+            self.send_in_order(page, &order);
+        }
+    }
+
+    /// Lo que varios documentos del agente pidieron mientras se atendia algo de `current` sale en el
+    /// orden en que lo pidieron (ver `rsm_engine::AgentOrder`), no cuando le toque a cada pagina.
+    fn send_in_order(&mut self, current: PageId, order: &AgentOrder) {
+        // Atenderlo puede ejecutar codigo que pida mas: se vuelve a mirar, con un tope para que un
+        // vaiven sin fin no deje sin atender lo demas. Agotadas las vueltas, lo que quede sigue
+        // apartado y sale en la siguiente del bucle principal sin que llegue nada del navegador: lo
+        // pidio una pagina atendida aqui, que queda con `next_tick` en este instante, y toda vuelta
+        // de una pagina del agente acaba volviendo por aqui.
+        for _ in 0..ORDER_ROUNDS {
+            let held = order.take(current);
+            if held.is_empty() {
+                return;
+            }
+            let now = Instant::now();
+            for emitted in held {
+                let page = emitted.page();
+                let lends = emitted.needs_agent();
+                if lends {
+                    self.lend(page);
+                }
+                if let Some(p) = self.pages.get_mut(&page) {
+                    p.engine.serve_emitted(&mut p.ctx, emitted);
+                    // Lo que su motor dejo para despues de esto, en su siguiente vuelta.
+                    p.next_tick = Some(p.next_tick.map_or(now, |t| t.min(now)));
+                    Self::flush(&self.chan, &mut self.outbox, &mut p.ctx);
+                }
+                if lends {
+                    self.return_lent(page);
+                }
+            }
+        }
+    }
+
+    /// Recoge lo prestado con [`Process::lend`]; devuelve la lista de su agente.
+    fn return_lent(&mut self, page: PageId) -> Option<AgentOrder> {
+        let id = self.pages.get(&page).and_then(|p| p.group)?;
+        let at = self.agents.iter().position(|g| g.id == id)?;
+        let p = self.pages.get_mut(&page)?;
         p.engine.return_agent(&mut self.agents[at].agent);
         let now = Instant::now();
         for other in self.agents[at].members.iter().filter(|m| **m != page) {
@@ -137,6 +185,7 @@ impl Process {
                 Self::flush(&self.chan, &mut self.outbox, &mut p.ctx);
             }
         }
+        Some(self.agents[at].order.clone())
     }
 
     /// El documento de la pagina se va: si comparte el runtime, sus oyentes de salida corren

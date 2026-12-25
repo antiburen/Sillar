@@ -13,6 +13,7 @@ use crate::dom::{Dom, Lent};
 use crate::host::*;
 use crate::input::InputState;
 use crate::limits::*;
+use crate::order::{AgentOrder, Emitted};
 use crate::script::DocTime;
 use crate::view::{Env, View};
 use rsm_css::StyleSheet;
@@ -299,6 +300,8 @@ pub struct Page {
     /// El agente del documento, prestado por el integrador mientras lo atiende, y la pagina de
     /// esta en el.
     agent: Option<(rsm_webapi::Agent, u32)>,
+    /// La lista comun del agente, si ha estado en uno.
+    order: Option<AgentOrder>,
     /// Cuando acabo el ultimo calculo de estilos y layout, y lo que costo.
     laid: Option<(Instant, Duration)>,
 }
@@ -387,6 +390,7 @@ impl Page {
             form_restore: None,
             doc: None,
             agent: None,
+            order: None,
             laid: None,
         }
     }
@@ -774,11 +778,28 @@ impl Page {
     /// recupera con [`Page::return_agent`]. Los documentos que se carguen mientras tanto se crean
     /// en el. Los demas documentos del agente tienen que tener prestado lo suyo
     /// ([`Page::lend_peer`]).
-    pub fn lend_agent(&mut self, mut agent: rsm_webapi::Agent, page: u32) {
+    pub fn lend_agent(&mut self, mut agent: rsm_webapi::Agent, page: u32, order: &AgentOrder) {
         if let Some(s) = self.doc.as_mut().and_then(|d| d.dom.script_mut()) {
             s.window.lend(&mut agent);
         }
         self.agent = Some((agent, page));
+        self.order = Some(order.clone());
+        self.seat();
+    }
+
+    /// El documento actual pide por turno en la lista de su agente mientras se le presta.
+    fn seat(&self) {
+        if let (Some(d), Some(order), Some((_, page))) = (&self.doc, &self.order, &self.agent) {
+            d.seat(Some((order.clone(), *page)));
+        }
+    }
+
+    /// Atiende algo que un documento de esta pagina pidio antes de que otro de su agente pidiera
+    /// lo suyo (ver [`AgentOrder::take`]).
+    pub fn serve_emitted(&mut self, host: &mut dyn Host, emitted: Emitted) {
+        if let Some(d) = &mut self.doc {
+            d.serve_emitted(host, emitted);
+        }
     }
 
     pub fn return_agent(&mut self) -> Option<rsm_webapi::Agent> {
@@ -790,8 +811,9 @@ impl Page {
     }
 
     /// Deja el documento y la vista a su ventana mientras corre otro documento de su agente.
-    pub fn lend_peer(&mut self) {
+    pub fn lend_peer(&mut self, page: u32, order: &AgentOrder) {
         if let Some(d) = &mut self.doc {
+            d.seat(Some((order.clone(), page)));
             d.lend_peer();
         }
     }
@@ -847,6 +869,7 @@ impl Page {
         d.entry = std::mem::take(&mut self.next_entry);
         d.form_restore = self.form_restore.take();
         self.doc = Some(d);
+        self.seat();
         self.frame_tree = None;
         self.apply_window_context();
         let d = self.doc.as_mut().expect("recien creado");
@@ -878,6 +901,9 @@ impl Page {
         n.restore_scroll = restore;
         n.entry = entry;
         n.form_restore = form_restore;
+        if let (Some(order), Some((_, page))) = (&self.order, &self.agent) {
+            n.seat(Some((order.clone(), *page)));
+        }
         n.begin(host, &head);
         n.data(host, &raw);
         self.doc = Some(n);

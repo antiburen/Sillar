@@ -27,6 +27,7 @@ use crate::hooks::DomEvent;
 use crate::host::*;
 use crate::input::Align;
 use crate::limits::*;
+use crate::order::{AgentOrder, Emitted, Held as SetAside};
 use crate::page::{Doc, Fetch, Held};
 use crate::script::{self, DocTime, Queue, align};
 use crate::util::{collapse, trim};
@@ -35,6 +36,7 @@ use rsm_editing::point::byte_of;
 use rsm_url::Url;
 use rsm_webapi as w;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// Mensajes de consola que una pagina puede enviar de golpe y por segundo. El navegador
@@ -368,6 +370,8 @@ impl Doc {
     /// navegaciones y recorridos del historial), como en Chrome, no sale.
     pub(crate) fn before_unload(&mut self, host: &mut dyn Host) -> bool {
         let Some(q) = self.dom.script().map(|s| s.q.clone()) else { return false };
+        // Lo que no debe salir se quita de su cola: mientras tanto, no se aparta.
+        let seat = self.seat(None);
         let mark = {
             let q = q.borrow();
             (q.navigations.len(), q.window_navs.len(), q.go.len(), q.reload, q.messages.len(), q.history_commands.len(), q.blank_navigations.len())
@@ -386,6 +390,7 @@ impl Doc {
         });
         q.history_commands.truncate(mark.5);
         drop(q);
+        self.seat(seat);
         self.drain(host);
         wants.unwrap_or(false)
     }
@@ -402,6 +407,8 @@ impl Doc {
         }
         // `beforeunload` ya llego al empezar la navegacion (si la empezo la pagina).
         let pagehide = !self.hid;
+        // De lo que pida al irse casi nada sale: no se aparta de su cola.
+        self.seat(None);
         self.js(|w| w.unload(UNLOAD_BUDGET, pagehide));
         // De lo que pidieron al irse solo sale la consola y lo que pidieron que saliera aun asi
         // (`sendBeacon`, `fetch` con `keepalive`), sin respuesta: el documento ya no esta. El
@@ -676,7 +683,8 @@ impl Doc {
     /// Atiende lo que los scripts pidieron: red, navegacion, consola, titulo y los recursos
     /// de los elementos que tocaron.
     pub(crate) fn drain(&mut self, host: &mut dyn Host) {
-        if self.draining || !self.dom.scripted() {
+        // Con algo de su agente apartado, la cola espera a que salga (ver `order`).
+        if self.draining || !self.dom.scripted() || self.dom.script().is_some_and(script::Script::held_back) {
             return;
         }
         self.draining = true;
@@ -688,6 +696,44 @@ impl Doc {
             self.serve(host, q);
         }
         self.draining = false;
+    }
+
+    /// Da su sitio en el agente al documento (o se lo quita) y devuelve el que tenia.
+    pub(crate) fn seat(&self, seat: Option<(AgentOrder, u32)>) -> Option<(AgentOrder, u32)> {
+        self.dom.script().and_then(|s| s.seat.replace(seat))
+    }
+
+    /// Atiende lo que se aparto de la cola de este documento. De uno que ya no esta no queda nada.
+    pub(crate) fn serve_emitted(&mut self, host: &mut dyn Host, emitted: Emitted) {
+        if !self.dom.script().is_some_and(|s| Rc::ptr_eq(&s.q, &emitted.from)) {
+            return;
+        }
+        let draining = std::mem::replace(&mut self.draining, true);
+        match emitted.what {
+            SetAside::Messages(messages) => self.send_messages(host, messages),
+            SetAside::Console(lines, dropped) => self.console(host, lines, dropped),
+            SetAside::Other(q) => self.serve(host, *q),
+        }
+        self.draining = draining;
+    }
+
+    /// Lo que va a otra ventana, a un puerto o a un worker compartido, en el orden en que se pidio.
+    fn send_messages(&mut self, host: &mut dyn Host, messages: Vec<script::Outgoing>) {
+        for m in messages {
+            match m {
+                script::Outgoing::Window(target, origin, data, ports) => host.post_message(target, &origin, data, ports),
+                script::Outgoing::Port(port, data, ports) => host.port_message(port, data, ports),
+                script::Outgoing::Close(port) => host.port_close(port),
+                script::Outgoing::SharedWorker(request) => host.shared_worker(*request),
+                script::Outgoing::SharedWorkerClosed(failed) => host.shared_worker_closed(failed),
+                script::Outgoing::ServiceWorker(ctx, data) => host.sw_send(ctx, data),
+                script::Outgoing::Focus(node) => self.focus_wanted(host, node),
+                script::Outgoing::Op(op) => {
+                    let noreferrer = matches!(op, w::WindowOp::Open { noreferrer: true, .. });
+                    host.window_op(op, if noreferrer { Some(ReferrerPolicy::NoReferrer) } else { self.policy });
+                }
+            }
+        }
     }
 
     fn serve(&mut self, host: &mut dyn Host, mut q: Queue) {
@@ -904,21 +950,7 @@ impl Doc {
         let mut navigations = q.navigations;
         let first = q.navigations_first.unwrap_or(0).min(navigations.len());
         self.send_navigations(host, navigations.drain(..first).collect());
-        for m in q.messages {
-            match m {
-                script::Outgoing::Window(target, origin, data, ports) => host.post_message(target, &origin, data, ports),
-                script::Outgoing::Port(port, data, ports) => host.port_message(port, data, ports),
-                script::Outgoing::Close(port) => host.port_close(port),
-                script::Outgoing::SharedWorker(request) => host.shared_worker(*request),
-                script::Outgoing::SharedWorkerClosed(failed) => host.shared_worker_closed(failed),
-                script::Outgoing::ServiceWorker(ctx, data) => host.sw_send(ctx, data),
-                script::Outgoing::Focus(node) => self.focus_wanted(host, node),
-                script::Outgoing::Op(op) => {
-                    let noreferrer = matches!(op, w::WindowOp::Open { noreferrer: true, .. });
-                    host.window_op(op, if noreferrer { Some(ReferrerPolicy::NoReferrer) } else { self.policy });
-                }
-            }
-        }
+        self.send_messages(host, q.messages);
         for (ctx, data) in q.idb {
             host.idb_send(ctx, data);
         }

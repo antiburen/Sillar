@@ -1282,7 +1282,7 @@ fn media_event(e: &mut dyn PageEngine, h: &mut PageCtx, doc: DocumentId, player:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::StorageOp;
+    use rsm_protocol::{BroadcastOp, StorageOp};
 
     /// La entrada que espera retrasa el fotograma y las tareas, pero no para siempre.
     #[test]
@@ -2127,5 +2127,143 @@ mod tests {
         assert_eq!(other, ("SecurityError".to_string(), "SecurityError".to_string()), "otro origen");
         let isolated = reach_between("https://a.ejemplo.test/hijo", "https://a.ejemplo.test", true);
         assert_eq!(isolated, ("SecurityError".to_string(), "SecurityError".to_string()), "otro aislamiento");
+    }
+
+    /// Lo que los documentos de [`family`] piden al navegador, en el orden en que le llega: de que
+    /// pagina es cada cosa y que es.
+    fn asked_in_order(sent: &[ToBrowser]) -> Vec<String> {
+        let last = |u: &str| u.rsplit('/').next().unwrap_or_default().to_string();
+        sent.iter()
+            .filter_map(|m| match m {
+                ToBrowser::Fetch { page, url, .. } => Some(format!("{page} pide {}", last(url))),
+                ToBrowser::Broadcast { page, op: BroadcastOp::Post { .. }, .. } => Some(format!("{page} mensaje")),
+                ToBrowser::Navigate { page, url, .. } => Some(format!("{page} va a {}", last(url))),
+                ToBrowser::SameDocumentNavigation { page, replace: false, .. } => Some(format!("{page} historial")),
+                ToBrowser::HistoryGo { page, .. } => Some(format!("{page} recorre")),
+                ToBrowser::SetCookie { page, line, .. } => Some(format!("{page} cookie {line}")),
+                ToBrowser::Storage { page, op: StorageOp::Set { key, .. }, .. } => Some(format!("{page} local {key}")),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Ejecuta `code` en el documento que contiene, con `hijo` definido en su marco, y devuelve lo
+    /// que se mando antes de la respuesta.
+    fn run_in_both(child: &str, code: &str) -> Vec<String> {
+        let (mut p, out, _comp) = family("https://a.ejemplo.test/hijo", "https://a.ejemplo.test", false);
+        ask(&mut p, &out, CHILD, &format!("{child}; 1"));
+        let (result, mut sent) = ask(&mut p, &out, PARENT, &format!("{code}; 'hecho'"));
+        assert_eq!(result, "hecho");
+        // Lo apartado sale al acabar el turno, detras de la respuesta.
+        sent.extend(until_mark(&mut p, &out));
+        asked_in_order(&sent)
+    }
+
+    /// Lo que se haya mandado hasta ahora, leido hasta una marca.
+    fn until_mark(p: &mut Process, out: &mpsc::Receiver<ToBrowser>) -> Vec<ToBrowser> {
+        p.send(&ToBrowser::Pong { seq: 77 });
+        let mut sent = Vec::new();
+        loop {
+            match out.recv_timeout(Duration::from_secs(60)).expect("marca") {
+                ToBrowser::Pong { seq: 77 } => return sent,
+                m => sent.push(m),
+            }
+        }
+    }
+
+    /// El codigo de un documento llama al de otro de su agente: lo que pide cada uno sale en el orden
+    /// en que se ejecuto, no cuando le toca a su pagina, y nunca detras de lo que venga despues.
+    #[test]
+    fn what_a_neighbour_asks_for_leaves_before_what_is_asked_later() {
+        let sent = run_in_both("window.hijo = () => fetch('/b1')", "frames[0].hijo(); fetch('/a1')");
+        assert_eq!(sent, ["8 pide b1", "7 pide a1"]);
+    }
+
+    /// Lo del primero, pedido antes de entrar en el vecino, sale antes que lo del vecino; tambien
+    /// en llamadas anidadas, del uno al otro y vuelta.
+    #[test]
+    fn nested_calls_between_documents_keep_the_order_they_ran_in() {
+        let child = "window.hijo = () => { fetch('/b1'); parent.fetch('/a2'); fetch('/b2'); parent.otra(); fetch('/b3'); }";
+        let code = "window.otra = () => { fetch('/a3'); frames[0].fetch('/b-dentro'); fetch('/a4'); }; \
+                    fetch('/a1'); frames[0].hijo(); fetch('/a5')";
+        let sent = run_in_both(child, code);
+        let want = ["7 pide a1", "8 pide b1", "7 pide a2", "8 pide b2", "7 pide a3", "8 pide b-dentro", "7 pide a4", "8 pide b3", "7 pide a5"];
+        assert_eq!(sent, want);
+    }
+
+    /// Mensajes y navegacion, de los dos documentos, en su orden; las escrituras salen en el acto,
+    /// por delante de lo que se pida despues, lo escriba quien lo escriba.
+    #[test]
+    fn cookies_storage_messages_and_navigation_of_both_documents_keep_their_order() {
+        let child = "window.canal = new BroadcastChannel('hijo'); window.hijo = () => { canal.postMessage('b'); \
+                     document.cookie = 'b=1'; localStorage.setItem('kb', '1'); canal.postMessage('b'); }";
+        let code = "const canal = new BroadcastChannel('padre'); document.cookie = 'a=1'; canal.postMessage('a'); frames[0].hijo(); \
+                    canal.postMessage('a'); document.cookie = 'a=2'; frames[0].canal.postMessage('b'); location.href = '/otra'";
+        let sent = run_in_both(child, code);
+        let writes: Vec<&str> = sent.iter().map(String::as_str).filter(|s| s.contains("cookie") || s.contains("local")).collect();
+        assert_eq!(writes, ["7 cookie a=1", "8 cookie b=1", "8 local kb", "7 cookie a=2"]);
+        let rest: Vec<&str> = sent.iter().map(String::as_str).filter(|s| !s.contains("cookie") && !s.contains("local")).collect();
+        assert_eq!(rest, ["7 mensaje", "8 mensaje", "8 mensaje", "7 mensaje", "8 mensaje", "7 va a otra"]);
+        let at = |m: &str| sent.iter().position(|s| s == m).unwrap_or_else(|| panic!("falta {m}: {sent:?}"));
+        assert!(at("8 cookie b=1") < at("7 va a otra") && at("7 cookie a=2") < at("7 va a otra"), "{sent:?}");
+    }
+
+    /// Alternar mil veces entre los dos no pierde ni desordena nada.
+    #[test]
+    fn a_thousand_messages_alternating_between_documents_arrive_in_turns() {
+        let child = "window.canal = new BroadcastChannel('hijo')";
+        let code = "const canal = new BroadcastChannel('padre'); for (let i = 0; i < 500; i++) { canal.postMessage(i); frames[0].canal.postMessage(i); }";
+        let sent = run_in_both(child, code);
+        assert_eq!(sent.len(), 1000);
+        assert!(sent.chunks(2).all(|p| p == ["7 mensaje", "8 mensaje"]), "{:?}", &sent[..sent.len().min(12)]);
+    }
+
+    /// Lo que sigue apartado al agotar las vueltas de un turno sale en las siguientes, sin que llegue
+    /// nada mas del navegador.
+    #[test]
+    fn a_synchronous_ping_pong_longer_than_a_turn_still_goes_out_whole() {
+        // Un script de una URL `data:` se sirve en el renderer: atender la peticion lo ejecuta en el
+        // acto, y el pide el siguiente.
+        let pide = "window.pide = (f, n) => { window['f' + n] = f; const s = document.createElement('script'); \
+                    s.src = 'data:text/javascript,f' + n + '()'; document.documentElement.append(s); }";
+        let child = format!(
+            "window.canal = new BroadcastChannel('hijo'); let m = 0; {pide}; \
+             window.salta = () => pide(() => {{ parent.salta(); canal.postMessage('c'); }}, ++m)"
+        );
+        let code = format!(
+            "const canal = new BroadcastChannel('padre'); let n = 0; {pide}; \
+             window.salta = () => {{ if (++n <= 30) pide(() => {{ canal.postMessage(n); frames[0].salta(); }}, n); }}; salta()"
+        );
+        let (mut p, out, _comp) = family("https://a.ejemplo.test/hijo", "https://a.ejemplo.test", false);
+        ask(&mut p, &out, CHILD, &format!("{child}; 1"));
+        let (result, mut sent) = ask(&mut p, &out, PARENT, &format!("{code}; 'hecho'"));
+        assert_eq!(result, "hecho");
+        sent.extend(until_mark(&mut p, &out));
+        let at_once = asked_in_order(&sent).len();
+        assert!(at_once < 60, "no hizo falta otra vuelta: {at_once}");
+        // El bucle principal sin mensajes del navegador.
+        for _ in 0..60 {
+            p.tick_and_paint();
+            sent.extend(until_mark(&mut p, &out));
+        }
+        let sent = asked_in_order(&sent);
+        assert_eq!(sent.len(), 60, "{at_once} de una vez");
+        assert!(sent.chunks(2).all(|p| p == ["7 mensaje", "8 mensaje"]), "{sent:?}");
+    }
+
+    /// Los topes de lo que se pide en un turno son del agente: alternar entre los dos documentos no
+    /// saca mas recorridos, navegaciones ni entradas de historial que hacerlo desde uno solo.
+    #[test]
+    fn alternating_between_documents_does_not_lift_the_limits_of_a_turn() {
+        for (asks, what, limit) in
+            [("history.go(-1)", "recorre", 16), ("location.assign('/x')", "va a", 16), ("history.pushState(null, '', '?' + i)", "historial", 64)]
+        {
+            let child = format!("window.pide = i => {{ {asks}; }}");
+            let code = format!("for (let i = 0; i < 10000; i++) {{ {asks}; frames[0].pide(i); }}");
+            let sent = run_in_both(&child, &code);
+            let of = |page| sent.iter().filter(|s| s.starts_with(&format!("{page} {what}"))).count();
+            assert_eq!(of(PARENT) + of(CHILD), limit, "{asks}: {} y {}", of(PARENT), of(CHILD));
+            assert!(of(PARENT) > 0 && of(CHILD) > 0, "{asks}");
+        }
     }
 }
