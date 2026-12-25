@@ -1691,6 +1691,12 @@ impl Window {
     pub fn dispatch_event(&mut self, target: Option<NodeId>, event: crate::TrustedEvent) -> bool {
         self.dispatch_queued(target, event, 0.0)
     }
+    /// El deslizador `node`, recien pulsado, se queda con el puntero (captura implicita).
+    pub fn capture_pointer(&mut self, node: NodeId) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_dom::pointer::capture(cx, rt, node);
+        });
+    }
     /// Antes de un evento de puntero del usuario (`event`): aplica la captura pedida con
     /// `setPointerCapture`, con sus avisos, y dice que elemento la tiene. Con `release` la suelta,
     /// como toca tras `pointerup`.

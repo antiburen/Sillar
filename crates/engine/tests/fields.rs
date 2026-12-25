@@ -161,6 +161,54 @@ fn a_modified_click_on_an_anchor_opens_it_aside() {
 }
 
 #[test]
+fn a_slider_takes_pages_and_ends() {
+    let mut t = page("<input type=range id=g><input type=range id=s max=10>", "input change");
+    t.js("g.focus(); 0");
+    for (key, value) in [(Key::PageUp, "60"), (Key::Home, "0"), (Key::End, "100"), (Key::PageDown, "90"), (Key::Left, "89")] {
+        t.key(key);
+        assert_eq!(heard(&mut t), "input:g change:g", "{value}");
+        assert_eq!(t.js("g.value"), value);
+    }
+    // Sin `step` las flechas van de uno en uno.
+    t.js("s.focus(); 0");
+    t.key(Key::Right);
+    assert_eq!(t.js("s.value"), "6");
+}
+
+#[test]
+fn a_dragged_slider_keeps_the_pointer_and_commits_on_release() {
+    let mut t = page("<input type=range id=g>", "pointerdown gotpointercapture input pointerup mouseup change lostpointercapture click");
+    let r = t.rect("g");
+    let (x, y) = ((r[0] + r[2] / 2.0) as i32, (r[1] + r[3] / 2.0) as i32);
+    // Pulsar donde ya esta el tirador no cambia nada.
+    t.click(x, y);
+    assert_eq!(heard(&mut t), "pointerdown:g gotpointercapture:g pointerup:g mouseup:g lostpointercapture:g click:g/1");
+    t.move_to(x, y);
+    t.input(InputEvent::MouseDown { button: MouseButton::Left, x, y, clicks: 1, mods: Modifiers::default() });
+    heard(&mut t);
+    // Se suelta lejos del deslizador: sigue siendo suyo.
+    t.input(InputEvent::MouseMove { x: x + 30, y: y + 80, left: true, mods: Modifiers::default() });
+    t.input(InputEvent::MouseUp { button: MouseButton::Left, x: x + 30, y: y + 80, mods: Modifiers::default() });
+    let heard = heard(&mut t);
+    assert_eq!(heard, "gotpointercapture:g input:g pointerup:g mouseup:g change:g lostpointercapture:g click:g/1");
+}
+
+#[test]
+fn a_disabled_slider_neither_moves_nor_takes_the_pointer() {
+    let mut t =
+        page("<input type=range id=g disabled><fieldset disabled><input type=range id=h></fieldset>", "gotpointercapture input change lostpointercapture");
+    for id in ["g", "h"] {
+        let r = t.rect(id);
+        let (x, y) = ((r[0] + 10.0) as i32, (r[1] + r[3] / 2.0) as i32);
+        t.input(InputEvent::MouseDown { button: MouseButton::Left, x, y, clicks: 1, mods: Modifiers::default() });
+        t.input(InputEvent::MouseMove { x: x + 40, y, left: true, mods: Modifiers::default() });
+        t.input(InputEvent::MouseUp { button: MouseButton::Left, x: x + 40, y, mods: Modifiers::default() });
+        assert_eq!(heard(&mut t), "", "{id}");
+        assert_eq!(t.js(&format!("{id}.value")), "50");
+    }
+}
+
+#[test]
 fn a_link_opened_aside_runs_no_script_and_has_no_opener() {
     let mut t = page(
         "<a id=j href='javascript:void(window.ran = 1)' style='display:block'>js</a>\

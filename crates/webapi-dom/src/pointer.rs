@@ -68,6 +68,14 @@ fn has_capture(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     Ok(Value::boolean(id == MOUSE && cx.misc(rt, PENDING) == c.this))
 }
 
+/// Captura implicita: como en Chrome, un deslizador se queda con el puntero mientras se arrastra.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn capture(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
+    let wrapper = cx.wrap(rt, n)?;
+    cx.set_misc(rt, PENDING, wrapper);
+    Ok(())
+}
+
 /// El elemento de la ranura `name`, si sigue en el documento.
 fn connected(cx: &Cx, rt: &mut Runtime, name: &str) -> Option<NodeId> {
     let v = cx.misc(rt, name);

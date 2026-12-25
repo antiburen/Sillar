@@ -51,7 +51,8 @@ enum Drag {
     Editable(NodeId),
     /// Seleccion dentro de un campo.
     Field(NodeId),
-    Range(NodeId),
+    /// Deslizador, con el valor que tenia al pulsarlo.
+    Range(NodeId, f64),
     /// Barra de progreso o de volumen de un elemento multimedia.
     Media(NodeId, Part),
     /// Tirador de una barra: elemento, si es la vertical, barra y punto de agarre.
@@ -72,6 +73,8 @@ pub(crate) struct InputState {
     /// El que tiene la captura del puntero (`setPointerCapture`), y el que la tenia al soltar.
     pub captured: Option<NodeId>,
     pub click_captured: Option<NodeId>,
+    /// Deslizador soltado con otro valor: su `change` sale entre `mouseup` y `lostpointercapture`.
+    pub range_done: Option<NodeId>,
     /// Ajuste pendiente de un gesto preciso: cuando, el contenedor y donde empezo.
     pub snap_after: Option<(Instant, NodeId, (f32, f32))>,
     /// Parte de los controles de un medio sobre la que se pulso.
@@ -626,7 +629,7 @@ impl Doc {
         }
         if left && !matches!(self.input.drag, Drag::None) {
             // La pagina tambien ve moverse el raton mientras arrastra texto o un control.
-            if matches!(self.input.drag, Drag::Select | Drag::Field(_) | Drag::Editable(_) | Drag::Range(_)) && self.dom.scripted() {
+            if matches!(self.input.drag, Drag::Select | Drag::Field(_) | Drag::Editable(_) | Drag::Range(..)) && self.dom.scripted() {
                 self.flush();
                 let hit = self.view.hit_test(self.dom.doc(), x, y).map(|h| h.element);
                 self.move_events(hit, x, y);
@@ -874,8 +877,9 @@ impl Doc {
                     self.open_picker(n);
                 }
             }
-            Some(Kind::Range) => {
-                self.input.drag = Drag::Range(n);
+            Some(Kind::Range) if !forms::disabled(doc, n) => {
+                self.input.drag = Drag::Range(n, self.view.shared.forms.borrow().range_value(doc, n));
+                self.js(move |w| w.capture_pointer(n));
                 self.drag(x, y);
             }
             Some(Kind::Select) if !forms::disabled(doc, n) => {
@@ -1028,7 +1032,7 @@ impl Doc {
                 }
                 self.after_edit(n, false);
             }
-            Drag::Range(n) => {
+            Drag::Range(n, _) => {
                 let Some(r) = self.view.layout.bounding_client_rect(n) else { return };
                 let (min, max) = forms::range_limits(doc, n);
                 let k = f64::from(((x - r.x - 8.0) / (r.w - 16.0).max(1.0)).clamp(0.0, 1.0));
@@ -1074,10 +1078,11 @@ impl Doc {
             MouseButton::Left => {
                 self.view.set_active(doc, None);
                 let range = match self.input.drag {
-                    Drag::Range(n) => Some(n),
+                    Drag::Range(n, from) => Some((n, from)),
                     _ => None,
                 };
-                let was_range = range.is_some();
+                let moved = range.filter(|&(n, from)| self.view.shared.forms.borrow().range_value(doc, n) != from);
+                self.input.range_done = moved.map(|r| r.0);
                 let media = self.input.media.take().filter(|m| self.media_at(hit, x, y) == Some(*m));
                 if let Drag::Bar(n, ..) = self.input.drag {
                     let now = self.now();
@@ -1091,12 +1096,13 @@ impl Doc {
                 }
                 let clicks = self.input.clicks.max(1);
                 let selected = self.input.dragged && clicks == 1 && self.view.selection.is_some_and(|s| !s.is_empty());
-                if let Some(n) = range {
-                    self.dispatch(n, DomEvent::Simple("change"));
-                }
                 self.input.click_captured = None;
                 if let Some(h) = hit.or(self.input.captured).or(outside) {
                     self.dispatch(h, DomEvent::Mouse { kind: "mouseup", x, y, button: 0, clicks });
+                }
+                // Sin scripts, o sin quien oiga el `mouseup`.
+                if let Some(n) = self.input.range_done.take() {
+                    self.dispatch(n, DomEvent::Simple("change"));
                 }
                 // El clic va al antepasado comun de donde se pulso y donde se solto, tal como
                 // queda el documento tras `mouseup`. Lo pulsado en un marco y soltado fuera cuenta en
@@ -1104,7 +1110,7 @@ impl Doc {
                 let end = hit.or(outside).filter(|&h| !self.over_frame_content(h, x, y));
                 let target = pressed.zip(end).and_then(|(p, h)| common_ancestor(self.dom.doc(), p, h));
                 let target = self.input.click_captured.take().or(target);
-                if let Some(t) = target.filter(|_| !was_range) {
+                if let Some(t) = target {
                     // Arrastrar seleccionando el texto de una etiqueta no pulsa su control.
                     if self.click_at(t, (x, y), clicks, selected) {
                         self.activate(host, t, mods, false);
@@ -1775,10 +1781,23 @@ impl Doc {
                     self.view.canvas.stale = true;
                     return;
                 }
-                (Some(Kind::Range), Key::Left | Key::Right | Key::Up | Key::Down) => {
+                (Some(Kind::Range), Key::Left | Key::Right | Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End) => {
                     let (min, max) = forms::range_limits(doc, n);
-                    let step = doc.attr(n, "step").and_then(|s| s.trim().parse::<f64>().ok()).filter(|s| *s > 0.0).unwrap_or((max - min) / 100.0);
-                    let v = self.view.shared.forms.borrow().range_value(doc, n) + if matches!(key, Key::Right | Key::Up) { step } else { -step };
+                    let step = doc.attr(n, "step").and_then(|s| s.trim().parse::<f64>().ok()).filter(|s| *s > 0.0);
+                    // Como Chrome: sin `step`, de uno en uno; con `any`, una centesima.
+                    let any = doc.attr(n, "step").is_some_and(|s| s.trim().eq_ignore_ascii_case("any"));
+                    let step = step.unwrap_or(if any { (max - min) / 100.0 } else { 1.0 });
+                    let at = self.view.shared.forms.borrow().range_value(doc, n);
+                    // Las paginas mueven un decimo del recorrido, como en Chrome.
+                    let page = ((max - min) / 10.0).max(step);
+                    let v = match key {
+                        Key::Home => min,
+                        Key::End => max,
+                        Key::Left | Key::Down => at - step,
+                        Key::PageUp => at + page,
+                        Key::PageDown => at - page,
+                        _ => at + step,
+                    };
                     if self.view.shared.forms.borrow_mut().set_range(doc, n, v) {
                         self.view.canvas.stale = true;
                         self.dispatch(n, DomEvent::Simple("input"));

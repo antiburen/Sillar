@@ -315,6 +315,9 @@ impl Doc {
         // Tras `pointerup` la captura se suelta sola; el clic va a quien la tenia.
         if let Some(ev) = released {
             self.input.click_captured = self.input.captured;
+            if let Some(n) = self.input.range_done.take() {
+                self.dispatch(n, DomEvent::Simple("change"));
+            }
             self.capture(ev, true);
         }
         go && !click
