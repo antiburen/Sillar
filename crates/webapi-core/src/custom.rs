@@ -445,6 +445,32 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
     }
 }
 
+/// Lo que sale del analisis de un fragmento y queda suelto se mejora igualmente, como en Chrome
+/// (lo conectado lo hace [`after_insert`]); no si `place`, donde queda o donde se analizo, es de
+/// una plantilla o de un documento sin ventana. Se llama cuando el fragmento ya esta limpio.
+pub fn upgrade_parsed(cx: &Cx, rt: &mut Runtime, place: NodeId, nodes: Vec<NodeId>) {
+    if !cx.ce.on.get() {
+        return;
+    }
+    {
+        let d = cx.doc();
+        let mut top = d.ancestors(place).last().unwrap_or(place);
+        while let Some(host) = d.shadow_host(top) {
+            top = d.ancestors(host).last().unwrap_or(host);
+        }
+        if cx.s.borrow().template_of.contains_key(&top) || crate::document::doc_of(cx, &d, top) != d.root() {
+            return;
+        }
+    }
+    for n in nodes {
+        if !cx.doc().is_connected(n) {
+            for el in tree_elements(cx, n) {
+                try_upgrade(cx, rt, el);
+            }
+        }
+    }
+}
+
 /// Tras desconectar `node`.
 pub(crate) fn after_remove(cx: &Cx, rt: &mut Runtime, node: NodeId) {
     if !cx.ce.on.get() {

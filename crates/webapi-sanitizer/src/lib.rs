@@ -189,6 +189,8 @@ fn set_html(cx: &Cx, rt: &mut Runtime, call: &CallInfo, entry: Entry, context: N
     cx.s.borrow_mut().pending_free.push(fragment);
     domcore::replace_all(cx, rt, Some(fragment), target)?;
     rsm_webapi_core::insertion::detached_images(cx, rt, target)?;
+    let parsed = cx.doc().children(target).collect();
+    rsm_webapi_core::custom::upgrade_parsed(cx, rt, target, parsed);
     UNDEF
 }
 

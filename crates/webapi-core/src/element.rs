@@ -454,6 +454,8 @@ fn set_inner_html(cx: &Cx, rt: &mut Runtime, n: NodeId, markup: &str) -> HostRes
     let target = cx.doc().element(n).and_then(|e| e.template_contents).unwrap_or(n);
     domcore::replace_all(cx, rt, Some(frag), target)?;
     crate::insertion::detached_images(cx, rt, target)?;
+    let parsed = cx.doc().children(target).collect();
+    crate::custom::upgrade_parsed(cx, rt, target, parsed);
     UNDEF
 }
 fn outer_html_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -477,7 +479,9 @@ fn outer_html_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         parent
     };
     let frag = parse_fragment(cx, rt, context, &markup)?;
+    let parsed = cx.doc().children(frag).collect();
     domcore::replace(cx, rt, n, frag, parent)?;
+    crate::custom::upgrade_parsed(cx, rt, parent, parsed);
     UNDEF
 }
 
@@ -552,7 +556,12 @@ fn insert_adjacent_html(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
         _ => return Err(dom_err(cx, rt, "SyntaxError", "The value provided is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.")),
     };
     let frag = parse_fragment(cx, rt, context, &markup)?;
+    let parsed: Vec<NodeId> = cx.doc().children(frag).collect();
     insert_adjacent(cx, rt, n, &wh, frag)?;
+    let place = parsed.first().and_then(|&x| domcore::parent(&cx.doc(), x));
+    if let Some(place) = place {
+        crate::custom::upgrade_parsed(cx, rt, place, parsed);
+    }
     UNDEF
 }
 

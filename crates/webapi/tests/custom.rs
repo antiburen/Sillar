@@ -140,9 +140,11 @@ fn reacciones_en_cola_y_respaldo() {
         eq(log.join(), 'a-con,b-con,a-after');
         const t = document.createElement('div');
         t.innerHTML = '<x-a></x-a>';
-        eq(t.firstChild.constructor, HTMLElement, 'fragmento sin mejora');
+        // Como Chrome y Firefox: lo analizado en un elemento suelto se mejora, sin conectarse.
+        assert(t.firstChild.matches(':defined') && t.firstChild.constructor !== HTMLElement, 'mejorado al analizar');
+        eq(log.join(), 'a-con,b-con,a-after');
         document.body.appendChild(t);
-        assert(t.firstChild.matches(':defined'), 'mejorado al conectar');
+        eq(log.join(), 'a-con,b-con,a-after,a-con,b-con,a-after', 'conectado despues');
         const c = t.cloneNode(true);
         assert(c.firstChild.matches(':defined'), 'clon mejorado');
         "#,

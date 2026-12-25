@@ -580,6 +580,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 }
             };
             let frag = rsm_webapi_core::element::parse_fragment(cx, rt, ctx, &markup)?;
+            let parsed = cx.doc().children(frag).collect();
+            rsm_webapi_core::custom::upgrade_parsed(cx, rt, r.start.0, parsed);
             // Aqui los scripts si se pueden ejecutar al insertarse.
             {
                 let d = cx.doc();
