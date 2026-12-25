@@ -376,6 +376,10 @@ pub(crate) fn loc_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallIn
                 if u.fragment().is_none() {
                     u.set_fragment(Some(""));
                 }
+                // El mismo fragmento (sin el es como vacio) no navega ni desplaza.
+                if u.fragment().unwrap_or_default() == crate::page::doc_url(cx).fragment().unwrap_or_default() {
+                    return UNDEF;
+                }
             }
             _ => {}
         }
