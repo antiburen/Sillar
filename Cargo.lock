@@ -200,6 +200,7 @@ dependencies = [
  "rsm-layout",
  "rsm-media",
  "rsm-pictures",
+ "rsm-pool",
  "rsm-shmem",
  "rsm-strings",
  "rsm-svg",
@@ -207,6 +208,7 @@ dependencies = [
  "rsm-text",
  "rsm-url",
  "rsm-webapi",
+ "rsm-webfonts",
  "rsm-webgl-gpu",
 ]
 
@@ -490,6 +492,10 @@ dependencies = [
  "rsm-svg",
  "rsm-text",
 ]
+
+[[package]]
+name = "rsm-pool"
+version = "0.1.0"
 
 [[package]]
 name = "rsm-print"
@@ -1051,6 +1057,18 @@ dependencies = [
 [[package]]
 name = "rsm-webaudio"
 version = "0.1.0"
+
+[[package]]
+name = "rsm-webfonts"
+version = "0.1.0"
+dependencies = [
+ "rsm-css",
+ "rsm-dom",
+ "rsm-layout",
+ "rsm-pool",
+ "rsm-text",
+ "rsm-webapi-host",
+]
 
 [[package]]
 name = "rsm-webgl"

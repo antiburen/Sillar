@@ -1,0 +1,12 @@
+[package]
+name = "rsm-pool"
+description = "Hilos comunes para decodificar fuera del hilo de la pagina"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

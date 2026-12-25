@@ -327,6 +327,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webgl-gpu | sys, webgl | WebGL command executor on Direct3D 11 and context server (GPU process) |
 | formvalue | strings | values of numeric and date/time fields: parsing, `min`/`max`/`step`, stepping, validation messages and how each language writes them; autofill heuristics (role of each field, what was submitted) |
 | editing | css, dom, url, text, layout, formvalue | text editing: fields, forms (state and submission), selection, caret movement, find and copy (no JavaScript) |
+| pool | - | the decoding threads shared by the pages of a process, and `Waker` |
+| webfonts | css, dom, text, layout, webapi-host, pool | the web fonts of a document: `@font-face`, downloads and `font-display` deadlines |
 | drag | dom | drag and drop without engine or processes: what a press drags, the drag processing model, the effects and the session the browser keeps while the button is down |
 | anim | css, dom, webapi-host | CSS transitions and animations and `Element.animate()` (no JavaScript) |
 | canvas | gfx, image, text, webapi-host | 2D canvas rasterizer (no JavaScript; tainting is decided by webapi) |

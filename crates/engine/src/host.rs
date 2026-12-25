@@ -15,7 +15,7 @@ use std::sync::Arc;
 pub type RequestId = u32;
 
 /// Despierta al hilo del motor desde otro hilo; provoca una llamada a [`crate::Page::tick`].
-pub type Waker = Arc<dyn Fn() + Send + Sync>;
+pub use rsm_pool::Waker;
 
 /// Parametros de creacion de una pagina.
 pub struct PageOptions {

@@ -29,17 +29,11 @@ pub const MAX_PRELOAD_BYTES: usize = 32 << 20;
 pub(crate) use rsm_pictures::MAX_IMAGES;
 /// Memoria de la lista grabada para el compositor a partir de la cual abarca menos pantallas.
 pub const LIST_BUDGET: usize = 6 << 20;
-pub use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
-/// Fuentes web por documento.
-pub const MAX_WEB_FONTS: usize = 128;
-/// Caras que pueden crear los scripts con `new FontFace(...)`.
-pub const MAX_SCRIPT_FONT_FACES: usize = 128;
-/// Bytes descargados de una fuente web.
-pub const MAX_FONT_BYTES: usize = 16 << 20;
-/// Bytes de todas las fuentes web de la pagina, ya descomprimidas.
-pub const FONT_BUDGET: usize = 64 << 20;
 /// Campos de texto, formularios, busqueda y copia (en `rsm-editing`).
 pub use rsm_editing::limits::{MAX_CARET_UNITS, MAX_COPY, MAX_FIELD, MAX_FORM_BODY, MAX_MATCHES, MAX_UNDO};
+pub use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
+/// Fuentes web (en `rsm-webfonts`).
+pub use rsm_webfonts::limits::{FONT_BUDGET, MAX_FONT_BYTES, MAX_SCRIPT_FONT_FACES, MAX_WEB_FONTS};
 /// Bytes de texto mas HTML de una escritura o lectura del portapapeles (el del protocolo).
 pub const MAX_CLIPBOARD_TEXT: usize = 4 << 20;
 /// Bytes BGRA de una imagen del portapapeles (16 millones de pixeles) y lado maximo.

@@ -8,15 +8,19 @@
 //! de un mismo texto (`rsm-text` elige una por familia), `size-adjust`, `ascent-override` y
 //! demas descriptores de metricas, y la API `FontFace`.
 
-use crate::host::Waker;
-use crate::limits::*;
-use crate::pool;
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+
+pub mod limits;
+
+use limits::*;
 use rsm_css::values::{ContentItem, Display, FontFamily};
 use rsm_css::{
     DeclarationBlock, Font as CssFont, FontDisplay, FontFaceRule, FontSource as CssSource, ParseOptions, PropertyValue, PseudoElement, StyleEngine,
     values::Content,
 };
 use rsm_dom::Document;
+use rsm_pool::{self as pool, Waker};
 use rsm_text::{FaceInfo, Font, FontBytes, FontDb, FontSource, FontStyle};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -88,7 +92,8 @@ impl FontSource for PageSource {
 }
 
 /// Descarga que hay que iniciar; `face` es el identificador de la cara.
-pub(crate) struct FontRequest {
+#[doc(hidden)]
+pub struct FontRequest {
     pub face: usize,
     pub url: rsm_css::values::UrlRef,
 }
@@ -96,7 +101,8 @@ pub(crate) struct FontRequest {
 type Opened = (usize, Option<Font>);
 
 /// Lo que pide un atajo `font` en `document.fonts`: familias con nombre, peso e inclinacion.
-pub(crate) struct FontQuery {
+#[doc(hidden)]
+pub struct FontQuery {
     families: Vec<String>,
     weight: f32,
     italic: bool,
@@ -129,7 +135,8 @@ impl FontQuery {
     }
 }
 
-pub(crate) struct WebFonts {
+#[doc(hidden)]
+pub struct WebFonts {
     base: Arc<FontDb>,
     faces: Vec<Face>,
     by_family: HashMap<String, Vec<usize>>,
@@ -637,7 +644,8 @@ fn describe(info: FaceInfo, r: &FontFaceRule, font: Option<&Font>) -> FaceInfo {
 
 /// Lo que `FontFace` muestra de una regla: los descriptores como se escribieron (como Chrome) y el
 /// rango de caracteres ya normalizado.
-pub(crate) fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> rsm_webapi::FontFaceEntry {
+#[doc(hidden)]
+pub fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> rsm_webapi_host::host::FontFaceEntry {
     let desc = |name: &str, default: &str| {
         rule.descriptors.iter().rev().find(|d| d.0.eq_ignore_ascii_case(name)).map_or(default.to_string(), |d| d.1.trim().to_string())
     };
@@ -647,7 +655,7 @@ pub(crate) fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> 
         let one = |&(a, b): &(u32, u32)| if a == b { format!("U+{a:X}") } else { format!("U+{a:X}-{b:X}") };
         rule.unicode_range.iter().map(one).collect::<Vec<_>>().join(", ")
     };
-    rsm_webapi::FontFaceEntry {
+    rsm_webapi_host::host::FontFaceEntry {
         key: key as usize,
         family: rule.family.trim().to_string(),
         style: desc("font-style", "normal"),

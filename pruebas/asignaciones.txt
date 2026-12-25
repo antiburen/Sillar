@@ -5,5 +5,5 @@ crates/webapi-canvas/src/canvas2d.rs | rt.set_property(stack, "length" | `length
 crates/webapi-cssom/src/rules.rs | rt.set_property(a, "length" | `length` propia de un array interno
 crates/webapi-cssom/src/rules.rs | rt.set_property(o, name, v) | `[PutForwards=cssText]`: la norma manda un [[Set]] con lo que asigno la pagina
 crates/webapi-cssom/src/style.rs | b.set_property(&name, value | es el de un bloque de CSS, no un objeto de JavaScript
-crates/engine/src/fonts.rs | block.set_property("font" | es el de un bloque de CSS, no un objeto de JavaScript
+crates/webfonts/src/lib.rs | block.set_property("font" | es el de un bloque de CSS, no un objeto de JavaScript
 crates/webapi-typedom/src/natives.rs | block.set_property(&name | es el de un bloque de CSS, no un objeto de JavaScript

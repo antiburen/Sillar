@@ -4,9 +4,16 @@
 //! Hay dos colas: la de lo que hace falta para pintar la pagina y la de lo que pide un script
 //! (`createImageBitmap`, `img.decode()`, `toBlob`), que cede el paso a la primera y deja
 //! siempre un hilo libre si hay mas de uno.
+//!
+//! Interno del motor.
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+/// Despierta al hilo del motor desde otro hilo; provoca una llamada a `Page::tick`.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -72,14 +79,15 @@ fn work(q: &Queue, most_behind: usize) {
     }
 }
 
-pub(crate) fn spawn(job: impl FnOnce() + Send + 'static) {
+/// Encola un trabajo de los que hacen falta para pintar.
+pub fn spawn(job: impl FnOnce() + Send + 'static) {
     let q = queue();
     q.jobs.lock().unwrap_or_else(|p| p.into_inner()).urgent.push_back(Box::new(job));
     q.ready.notify_one();
 }
 
 /// Como [`spawn`], para lo que pide un script.
-pub(crate) fn spawn_behind(job: Box<dyn FnOnce() + Send>) {
+pub fn spawn_behind(job: Box<dyn FnOnce() + Send>) {
     let q = queue();
     q.jobs.lock().unwrap_or_else(|p| p.into_inner()).behind.push_back(job);
     q.ready.notify_one();

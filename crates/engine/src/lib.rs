@@ -33,7 +33,7 @@ mod moments;
 use rsm_compose::display;
 mod dom;
 mod focus;
-mod fonts;
+use rsm_webfonts as fonts;
 mod form_memory;
 mod frames;
 mod frameset;
@@ -52,7 +52,8 @@ mod paint;
 mod perfwatch;
 mod picker;
 mod pictures;
-mod pool;
+// Hilos de decodificacion con su ruta de siempre (`crate::pool`).
+use rsm_pool as pool;
 mod script;
 mod scripted;
 mod shadow;

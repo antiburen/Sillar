@@ -111,6 +111,9 @@ stay in the core (`net.rs`); the core and `rsm-webapi-cache` call it through the
 **Later (done, move only):** the pure part of the engine's autofill (roles of the fields and what was submitted) went to
 `rsm-formvalue` (`autofill`). `FocusedField`, the state and what reads the document stay in `rsm-engine`.
 
+**Later (done, move only):** the web fonts of a document went to `rsm-webfonts`, and the decoding threads with `Waker`
+to `rsm-pool`, both out of `rsm-engine`.
+
 **Second round (planned, not executed):** with the same hooks pattern, move out of `rsm-webapi-core`
 `net` + `websocket` + `eventsource.js` (about 2 400), `canvas.rs` (done: the 2D context and its
 interfaces are in `rsm-webapi-canvas`; the surfaces, `ImageData`, `ImageBitmap` and their transfer between
