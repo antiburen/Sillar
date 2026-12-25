@@ -326,6 +326,8 @@ impl Processes {
         let top = self.top_of(page);
         let Some((position, length)) = self.pages.get(&top).map(|p| p.tree.joint.tab) else { return };
         let adds = self.frame_of(page).is_some_and(|(_, f)| matches!(f.entering, Entering::Add));
+        // Sustituye a lo que el marco ensenaba (el primer documento de un marco no cuenta).
+        let replaces = self.frame_of(page).is_some_and(|(_, f)| matches!(f.entering, Entering::Replace) && f.shown.is_some());
         let (mut position, mut length) = (position.min(length.saturating_sub(1)), length.clamp(1, 50));
         // La entrada que este documento anade aun no la conto la interfaz: sus scripts ya la ven.
         if adds {
@@ -346,6 +348,12 @@ impl Processes {
         if to.is_some() {
             *navigation_kind = 2;
         }
+        // `navigation.activation.navigationType`: 0 `push`, 1 `replace`, 2 `reload`, 3 `traverse`.
+        history.kind = match *navigation_kind {
+            2 => 3,
+            1 => 2,
+            _ => u32::from(replaces),
+        };
         if let Some((_, view)) = restore {
             (history.entries, history.current, history.history_state) = (view.entries.clone(), view.current, view.history_state.clone());
             (history.position, history.length, *history_length) = (position, length, length);
