@@ -1699,6 +1699,16 @@ pub fn commit_value(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     Ok(())
 }
 
+/// `search`, en un campo de busqueda: al pulsar Intro o al vaciarlo con Escape.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn search(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
+    let searches = html_is(&cx.doc(), n, "input") && input_type(&cx.doc(), n) == "search";
+    if searches {
+        events::fire(cx, rt, Tgt::Node(n), "search", true, false, true)?;
+    }
+    Ok(())
+}
+
 /// El usuario dejo (o no) a medias un campo de fecha u hora.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn set_bad_input(cx: &Cx, rt: &mut Runtime, n: NodeId, bad: bool) {

@@ -1803,6 +1803,12 @@ impl Window {
             let _ = rsm_webapi_forms::commit_value(cx, rt, node);
         });
     }
+    /// El `search` de un campo de busqueda (Intro, o Escape que lo vacia); nada en los demas.
+    pub fn search(&mut self, node: NodeId) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_forms::search(cx, rt, node);
+        });
+    }
     /// El usuario dejo (o no) a medias un campo de fecha u hora.
     pub fn set_bad_input(&mut self, node: NodeId, bad: bool) {
         self.run(move |cx, rt| rsm_webapi_forms::set_bad_input(cx, rt, node, bad));

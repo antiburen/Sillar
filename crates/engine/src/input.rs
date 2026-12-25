@@ -1742,6 +1742,8 @@ impl Doc {
                             None => self.submit(host, f, None),
                         }
                     }
+                    // El de un campo de busqueda, detras del envio.
+                    self.js(move |w| w.search(n));
                     return;
                 }
                 (Some(Kind::Radio), Key::Up | Key::Down | Key::Left | Key::Right) => {
@@ -1779,6 +1781,17 @@ impl Doc {
                     let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
                     self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), picker: None });
                     self.view.canvas.stale = true;
+                    return;
+                }
+                // Como Chrome, Escape vacia un campo de busqueda con texto.
+                (Some(Kind::Text), Key::Escape)
+                    if doc.attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("search"))
+                        && !self.view.shared.forms.borrow().value(doc, n).is_empty()
+                        && !self.fixed_field(n) =>
+                {
+                    let cleared = self.view.shared.forms.borrow_mut().get_mut(n).map(|c| c.edit.set(String::new())).is_some();
+                    self.after_edit_as(n, cleared, DomEvent::Input(""));
+                    self.js(move |w| w.search(n));
                     return;
                 }
                 (Some(Kind::Range), Key::Left | Key::Right | Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End) => {

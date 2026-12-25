@@ -209,6 +209,27 @@ fn a_disabled_slider_neither_moves_nor_takes_the_pointer() {
 }
 
 #[test]
+fn a_search_field_searches_and_escape_empties_it() {
+    let mut t = page("<input type=search id=s value=ab><input id=x value=v>", "keydown input search change");
+    t.click_on("s");
+    t.key(Key::End).key(Key::Enter);
+    assert_eq!(heard(&mut t), "keydown:s keydown:s search:s");
+    t.text("c");
+    heard(&mut t);
+    t.key(Key::Escape);
+    assert_eq!(heard(&mut t), "keydown:s input:s search:s");
+    assert_eq!(t.js("s.value"), "");
+    // Vacio, Escape no hace nada; en un campo de texto, tampoco.
+    t.key(Key::Escape);
+    assert_eq!(heard(&mut t), "keydown:s");
+    t.click_on("x");
+    heard(&mut t);
+    t.key(Key::Escape);
+    assert_eq!(heard(&mut t), "keydown:x");
+    assert_eq!(t.js("x.value"), "v");
+}
+
+#[test]
 fn a_link_opened_aside_runs_no_script_and_has_no_opener() {
     let mut t = page(
         "<a id=j href='javascript:void(window.ran = 1)' style='display:block'>js</a>\
@@ -237,6 +258,20 @@ fn a_link_opened_aside_runs_no_script_and_has_no_opener() {
     let (x, y) = at(&mut t, "m");
     t.click_with(x, y, MouseButton::Left, mods(false, false, true));
     assert_eq!(t.host.navigations.last().unwrap().disposition, Disposition::CurrentTab);
+}
+
+#[test]
+fn enter_in_a_search_field_searches_after_submitting() {
+    let mut t = page(
+        "<form id=f><input type=search id=s><button id=b>ir</button></form><script>f.onsubmit = e => e.preventDefault();</script>",
+        "keypress change click submit search",
+    );
+    t.click_on("s").text("a");
+    heard(&mut t);
+    t.key(Key::Enter);
+    assert_eq!(heard(&mut t), "keypress:s change:s click:b/0 submit:f search:s");
+    t.key(Key::Enter);
+    assert_eq!(heard(&mut t), "keypress:s click:b/0 submit:f search:s");
 }
 
 /// Como en Chrome: solo lo que abre el propio clic con Ctrl o Mayus queda sin `opener`, no lo que
