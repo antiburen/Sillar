@@ -773,7 +773,10 @@ impl<'a> Painter<'a> {
             // Salvo el de un documento en blanco, que se copia debajo (lo que va tras el hueco lo tapa).
             _ if crate::frames::is_frame(e) => {
                 blankframe::paint(self, n, i, st);
-                self.rec.frame_slot(crate::frames::key(n), &self.snap(i.rect));
+                // Al que es inerte (un modal delante, `inert`) o lleva `pointer-events: none` el
+                // raton no llega, tape o no algo pintado su hueco.
+                let input = st.inherited.pointer_events != PointerEvents::None && !self.doc.is_inert(n, self.v.modal_dialog(self.doc));
+                self.rec.frame_slot(crate::frames::key(n), &self.snap(i.rect), input);
             }
             _ => {}
         }

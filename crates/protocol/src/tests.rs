@@ -547,6 +547,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
                 rect: Rect::new(10, -20, 300, 150),
                 clip: Rect::new(10, 0, 300, 130),
                 covers: vec![Rect::new(0, 0, 50, 20)],
+                input: false,
             }],
         },
         ToBrowser::PostMessage { page: 1, doc: 2, target: WindowRef::Parent {}, target_origin: "*".into(), data: Bytes(vec![7; 16]), ports: vec![(3, 4)] },
@@ -943,7 +944,13 @@ fn frame_messages_are_bounded() {
     let place = |n: usize, covers: usize| ToBrowser::FramePlacements {
         page: 1,
         frames: (0..n)
-            .map(|i| FramePlacement { frame: i as u32, rect: Rect::new(0, 0, 1, 1), clip: Rect::new(0, 0, 1, 1), covers: vec![Rect::new(0, 0, 1, 1); covers] })
+            .map(|i| FramePlacement {
+                frame: i as u32,
+                rect: Rect::new(0, 0, 1, 1),
+                clip: Rect::new(0, 0, 1, 1),
+                covers: vec![Rect::new(0, 0, 1, 1); covers],
+                input: true,
+            })
             .collect(),
     };
     assert!(place(limits::MAX_FRAMES_PER_DOCUMENT, 1).validate().is_ok());

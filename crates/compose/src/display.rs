@@ -107,6 +107,8 @@ pub struct Slot {
     /// Primera marca posterior al hueco.
     pub mark: u32,
     pub space: u16,
+    /// El marco recibe el raton: no es inerte ni lleva `pointer-events: none`.
+    pub input: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -370,7 +372,7 @@ impl Recorder {
     }
 
     /// Anota el hueco del marco `key`, que ocupa `r` en las coordenadas actuales.
-    pub fn frame_slot(&mut self, key: u32, r: &Rect) {
+    pub fn frame_slot(&mut self, key: u32, r: &Rect, input: bool) {
         if !r.is_finite() || self.slots.len() >= crate::MAX_FRAMES {
             return;
         }
@@ -378,7 +380,7 @@ impl Recorder {
         let limit = self.clips.last().map_or(self.view, |c| c.bounds);
         let rect = IRect::new(d.x.round() as i32, d.y.round() as i32, d.w.round() as i32, d.h.round() as i32);
         let clip = d.intersect(&limit).round_out().intersect(&rect);
-        self.slots.push(Slot { key, rect, clip, mark: self.marks.len() as u32, space: self.space });
+        self.slots.push(Slot { key, rect, clip, mark: self.marks.len() as u32, space: self.space, input });
     }
 
     pub fn rounded_rect(&mut self, r: Rect, radii: Radii, p: impl Into<Paint>) {

@@ -318,6 +318,7 @@ impl Compositor {
                     rect: rect(&f.rect),
                     clip: rect(&f.clip),
                     covers: f.covers.iter().map(rect).collect(),
+                    input: f.input,
                 });
                 let m = ToBrowser::FramePlacements { page, frames: frames.collect() };
                 if m.validate().is_ok() {

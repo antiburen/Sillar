@@ -956,6 +956,8 @@ wire_struct! {
         pub clip: Rect,
         /// Zonas en las que el documento pinta algo por encima del marco.
         pub covers: Vec<Rect>,
+        /// El raton llega al marco: en el documento no es inerte ni lleva `pointer-events: none`.
+        pub input: bool,
     }
 }
 

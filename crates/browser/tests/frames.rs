@@ -2563,7 +2563,10 @@ fn hostile_main() -> ! {
         // en segundo plano.
         let hidden = matches!(scenario.as_str(), "hambre" | "hambre_arranque" | "parpadeo");
         let clip = if hidden { Rect::new(0, 0, 0, 0) } else { Rect::new(10, 10, 100, 100) };
-        send(&ToBrowser::FramePlacements { page, frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![] }] });
+        send(&ToBrowser::FramePlacements {
+            page,
+            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true }],
+        });
         if scenario == "agente" {
             // Todo lo que puede pedir de sus marcos la pagina de arriba: un `blob:` del otro origen,
             // `about:blank` y un `srcdoc` suyo con la URL del otro.
@@ -2675,7 +2678,7 @@ fn hostile_main() -> ! {
             "colocar" => {
                 send(&ToBrowser::FramePlacements {
                     page: 1,
-                    frames: vec![FramePlacement { frame: 7, rect: Rect::new(0, 0, 640, 400), clip: Rect::new(0, 0, 640, 400), covers: vec![] }],
+                    frames: vec![FramePlacement { frame: 7, rect: Rect::new(0, 0, 640, 400), clip: Rect::new(0, 0, 640, 400), covers: vec![], input: true }],
                 });
             }
             "navegar_ajeno" => {
@@ -2934,7 +2937,7 @@ fn hostile_main() -> ! {
                     for clip in [Rect::new(10, 10, 100, 100), Rect::new(0, 0, 0, 0)] {
                         send(&ToBrowser::FramePlacements {
                             page,
-                            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![] }],
+                            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true }],
                         });
                     }
                 }

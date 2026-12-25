@@ -2273,7 +2273,7 @@ impl Processes {
             let (lx, ly) = (x - at.0, y - at.1);
             let hit = p.tree.placements.iter().rev().find_map(|pl| {
                 let child = self.frames.get(&self.child_frame(page, pl.frame)?)?.page?;
-                (inside(&pl.clip, lx, ly) && inside(&pl.rect, lx, ly) && !pl.covers.iter().any(|c| inside(c, lx, ly))).then_some((child, pl.rect))
+                (pl.input && inside(&pl.clip, lx, ly) && inside(&pl.rect, lx, ly) && !pl.covers.iter().any(|c| inside(c, lx, ly))).then_some((child, pl.rect))
             });
             match hit {
                 Some((child, r)) => {

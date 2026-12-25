@@ -106,3 +106,36 @@ fn a_modal_in_a_shadow_tree_and_a_frame_behind_it() {
     assert_eq!(t.js("hits"), "2");
     assert_eq!(t.js("behind.focus(); document.activeElement.id"), "behind");
 }
+
+/// A un marco de otro proceso le reparte el raton el anfitrion: el hueco le dice si le llega.
+#[test]
+fn an_inert_frame_slot_takes_no_input() {
+    use rsm_engine::compose::Composer;
+    let mut t = Test::scripted_composited();
+    t.load_pending(
+        "<!DOCTYPE html><style>#dl::backdrop { background: transparent }</style>
+         <div id=box><iframe id=fr src=https://other.test/></iframe></div><dialog id=dl>x</dialog>",
+    );
+    let mut c = Composer::default();
+    let now = std::time::Instant::now();
+    let mut input = |t: &mut Test| {
+        t.tick(100);
+        if let Some(frame) = t.page.commit(&mut t.host).and_then(|c| c.frame) {
+            c.commit(frame, None, now);
+        }
+        c.frames()[0].input
+    };
+    assert!(input(&mut t));
+    for (on, off) in [
+        ("dl.showModal()", "dl.close()"),
+        ("box.inert = true", "box.inert = false"),
+        ("fr.inert = true", "fr.inert = false"),
+        ("fr.style.pointerEvents = 'none'", "fr.style.pointerEvents = ''"),
+        ("box.style.pointerEvents = 'none'", "box.style.pointerEvents = ''"),
+    ] {
+        t.js(&format!("{on}; 0"));
+        assert!(!input(&mut t), "{on}");
+        t.js(&format!("{off}; 0"));
+        assert!(input(&mut t), "{off}");
+    }
+}

@@ -224,6 +224,8 @@ pub struct PlacedFrame {
     pub clip: IRect,
     /// Zonas en las que el documento pinta por encima del marco.
     pub covers: Vec<IRect>,
+    /// El de su [`crate::display::Slot::input`].
+    pub input: bool,
 }
 
 /// Zonas que tapan un marco que se detallan una a una; con mas, se unen en una sola.
@@ -491,7 +493,7 @@ impl Composer {
                     covers = vec![covers.iter().skip(1).fold(covers[0], |a, b| a.union(b))];
                 }
             }
-            PlacedFrame { key: s.key, rect, clip, covers }
+            PlacedFrame { key: s.key, rect, clip, covers, input: s.input }
         };
         f.slots.iter().map(place).collect()
     }
