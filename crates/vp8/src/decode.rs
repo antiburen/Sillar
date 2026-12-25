@@ -68,8 +68,12 @@ impl FrameDecode<'_> {
             for mx in 0..mbw {
                 let at = (my + 1) * stride + mx + 1;
                 let index = my * mbw + mx;
-                if let Some(p) = header.segment_map {
-                    segments[index] = if br.get(p[0]) { 2 + br.bit(p[2]) } else { br.bit(p[1]) } as u8;
+                // Como libvpx: sin mapa nuevo, un fotograma clave pone cada macrobloque en el segmento 0 y uno
+                // inter conserva el que tenia, aunque entre medias la segmentacion haya estado apagada.
+                match header.segment_map {
+                    Some(p) => segments[index] = if br.get(p[0]) { 2 + br.bit(p[2]) } else { br.bit(p[1]) } as u8,
+                    None if self.references.is_none() => segments[index] = 0,
+                    None => {}
                 }
                 let segment = if seg.enabled { segments[index] as usize & 3 } else { 0 };
                 let skip = header.skip_prob.is_some_and(|p| br.get(p));
@@ -200,7 +204,8 @@ impl FrameDecode<'_> {
 
     /// La prediccion de un macrobloque desde un fotograma anterior.
     fn inter(&self, mb: &Mb, from: &Frame, frame: &mut Frame, mx: usize, my: usize) {
-        let bilinear = self.version != 0;
+        // Las versiones 4 a 7 estan reservadas y, como libvpx, se tratan como la 0 (FFmpeg las hace bilineales).
+        let bilinear = matches!(self.version, 1..=3);
         let whole_chroma = self.version == 3;
         let (x, y) = (mx * 16, my * 16);
         // Los octavos de pixel de color de la suma de cuatro vectores en cuartos (seccion 18.1).

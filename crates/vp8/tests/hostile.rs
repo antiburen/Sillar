@@ -379,3 +379,78 @@ fn mutated_streams_do_not_panic_or_leave_traces() {
     // Los cuatro perfiles con cada numero de particiones, con probabilidades que duran y que no.
     assert!(seen.len() > 24, "{}", seen.len());
 }
+
+/// Las versiones reservadas (4 a 7) predicen con seis coeficientes y color a fraccion de pixel, como la 0.
+#[test]
+fn reserved_versions_decode_like_version_0() {
+    let mut rng = Rng(11);
+    let (key, body) = loop {
+        let body = rng.bytes(900);
+        let packet = key_frame(64, 48, 400, &body);
+        if Decoder::new(1 << 20).decode(&packet).is_ok() {
+            break (packet, rng.bytes(900));
+        }
+    };
+    let second = |version: u8| {
+        let mut decoder = Decoder::new(1 << 20);
+        decoder.decode(&key).unwrap();
+        visible(&decoder.decode(&inter_frame(version, true, 300, &body)).unwrap().unwrap())
+    };
+    let six_tap = second(0);
+    assert!(six_tap != second(1), "la trama de prueba no distingue los filtros");
+    for version in 4..8 {
+        assert!(second(version) == six_tap, "version {version}");
+    }
+}
+
+/// Un fotograma clave con segmentacion, un cuantizador por segmento y, con `map`, el mapa.
+fn segmented_key_frame(map: bool, body: &[u8]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.literal(2, 0);
+    w.flag(true);
+    w.flag(map);
+    w.flag(true);
+    // Valores absolutos: cuantizadores muy distintos y sin cambios de filtro.
+    w.flag(true);
+    for q in [4, 40, 80, 127] {
+        w.flag(true);
+        w.literal(8, q << 1);
+    }
+    for _ in 0..4 {
+        w.flag(false);
+    }
+    if map {
+        for _ in 0..3 {
+            w.flag(true);
+            w.literal(8, 128);
+        }
+    }
+    // Tipo, nivel y nitidez del filtro, sin ajustes, una particion, qi sin correcciones y probabilidades que duran.
+    w.flag(false);
+    w.literal(6, 0);
+    w.literal(3, 0);
+    w.flag(false);
+    w.literal(2, 0);
+    w.literal(7, 20);
+    for _ in 0..5 {
+        w.flag(false);
+    }
+    w.flag(true);
+    let mut first = w.finish();
+    first.extend_from_slice(body);
+    let mut d = key_frame(64, 64, first.len(), &first);
+    d.extend_from_slice(body);
+    d
+}
+
+/// Sin mapa nuevo, un fotograma clave no hereda los segmentos del anterior, como en libvpx.
+#[test]
+fn a_key_frame_without_a_segment_map_forgets_the_old_one() {
+    let mut rng = Rng(13);
+    let (with_map, without) = (segmented_key_frame(true, &rng.bytes(600)), segmented_key_frame(false, &rng.bytes(600)));
+    let mut used = Decoder::new(1 << 20);
+    used.decode(&with_map).unwrap();
+    let after = visible(&used.decode(&without).unwrap().unwrap());
+    let fresh = visible(&Decoder::new(1 << 20).decode(&without).unwrap().unwrap());
+    assert!(after == fresh);
+}
