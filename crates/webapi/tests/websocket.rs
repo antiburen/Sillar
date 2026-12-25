@@ -32,7 +32,6 @@ fn construction_is_validated() {
         throws(() => new WebSocket('wss://a.test/', ['a', 'a']), 'SyntaxError', 'repetido');
         throws(() => new WebSocket('wss://a.test/', ['']), 'SyntaxError', 'vacio');
         throws(() => new WebSocket('ws://a.test/'), 'SecurityError', 'contenido mixto');
-        throws(() => new WebSocket('wss://a.test:6667/'), 'SecurityError', 'puerto vetado');
         // Loopback sin cifrar si es de confianza, y http(s) se convierte.
         const a = new WebSocket('ws://127.0.0.1:9000/x'); eq(a.url, 'ws://127.0.0.1:9000/x');
         const b = new WebSocket('https://b.test/path?q=1'); eq(b.url, 'wss://b.test/path?q=1');
@@ -264,4 +263,27 @@ fn worker_websocket_goes_through_the_page() {
     w.ws_notice(id, WsNotice::Closed { code: 1000, reason: "fin".into(), clean: true });
     until(&mut w, |w| js(w, "String(log.length)") == "4");
     assert_eq!(js(&mut w, "log.join('|')"), "open:1:p1|msg:pong|msg:4|close:1000:fin:true");
+}
+
+/// Un puerto vetado no hace fallar al constructor: el objeto llega y su conexion falla despues, sin
+/// haberse intentado.
+#[test]
+fn un_puerto_vetado_falla_despues_y_sin_conectar() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        for (const url of ['ws://127.0.0.1:1/', 'wss://a.test:6667/']) {
+            const s = new WebSocket(url);
+            log.push(s.readyState);
+            s.onerror = () => log.push('error ' + s.readyState);
+            s.onclose = e => log.push('close ' + e.code + ' ' + e.wasClean);
+        }
+        "#,
+    );
+    assert_eq!(js(&mut w, "log.join()"), "0,0");
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.join()"), "0,0,error 3,close 1006 false,error 3,close 1006 false");
+    assert!(ids(&sh).is_empty(), "{:?}", ids(&sh));
 }

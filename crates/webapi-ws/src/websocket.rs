@@ -180,9 +180,6 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             &format!("An insecure WebSocket connection may not be initiated from a page loaded over HTTPS. The URL is '{}'.", url.as_str()),
         ));
     }
-    if url.port().is_some_and(|p| BAD_PORTS.contains(&p)) {
-        return Err(dom_err(cx, rt, "SecurityError", &format!("The port {} is not allowed.", url.port().unwrap_or(0))));
-    }
     let mark = rsm_webapi_core::csp::mark(cx);
     let allowed = rsm_webapi_core::csp::check_connect(cx, &url);
     rsm_webapi_core::csp::locate(cx, rt, mark);
@@ -207,7 +204,10 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         })),
     )?;
     let d = ws_of(cx, rt, obj).unwrap_or(0);
-    if !allowed || cx.page.borrow().ws.socks.len() >= MAX_PER_DOCUMENT {
+    // Un puerto vetado es un fallo de la conexion, no del constructor (como en los demas
+    // navegadores); no se intenta.
+    let bad_port = url.port().is_some_and(|p| BAD_PORTS.contains(&p));
+    if !allowed || bad_port || cx.page.borrow().ws.socks.len() >= MAX_PER_DOCUMENT {
         fail_later(cx, rt, obj);
         return Ok(obj);
     }
