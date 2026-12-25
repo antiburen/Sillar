@@ -45,8 +45,8 @@ fn anidamiento_y_segundo_plano() {
     }
     let r = js(&mut w, "t.map((x, i) => i ? x - t[i - 1] : 0).join()");
     let gaps: Vec<f64> = r.split(',').map(|x| x.parse().unwrap()).collect();
-    assert!(gaps[1..4].iter().all(|g| *g <= 1.01), "{r}");
-    assert!(gaps[5..].iter().all(|g| *g >= 3.99), "a partir del quinto anidado, minimo 4 ms: {r}");
+    assert!(gaps[1..6].iter().all(|g| *g <= 1.01), "{r}");
+    assert!(gaps[6..].iter().all(|g| *g >= 3.99), "con mas de cinco anidados, minimo 4 ms: {r}");
     w.set_hidden(true);
     js(&mut w, "window.h = 0; setTimeout(() => h = 1, 10);");
     advance(&mut w, &sh, 100.0);
@@ -450,4 +450,38 @@ fn una_promesa_rechazada_atendida_tarde_da_rejectionhandled() {
     assert_eq!(js(&mut w, "log.join(' ')"), "un:a un:c un:d");
     js(&mut w, "d.catch(() => {}); log.push('sync'); d.catch(() => {});");
     assert_eq!(js(&mut w, "log.join(' ')"), "un:a un:c un:d sync handled:d:true:false");
+}
+
+#[test]
+fn el_plazo_de_un_temporizador_es_un_long() {
+    // Chrome, Firefox y Ladybird: se trunca y da la vuelta modulo 2^32; lo negativo es 0.
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        "window.log = [];
+         for (const [n, ms] of [['a', 2 ** 31], ['b', 2 ** 32 + 1], ['c', 2 ** 32 - 1], ['d', 2 ** 32 + 200], ['e', -(2 ** 32) + 200], ['f', 1.9], ['g', 1], ['h', '200'], ['i', NaN]])
+             setTimeout(() => log.push(n), ms);",
+    );
+    advance(&mut w, &sh, 0.0);
+    assert_eq!(js(&mut w, "log.join('')"), "aci");
+    advance(&mut w, &sh, 1.0);
+    assert_eq!(js(&mut w, "log.join('')"), "acibfg");
+    advance(&mut w, &sh, 198.0);
+    assert_eq!(js(&mut w, "log.join('')"), "acibfg");
+    advance(&mut w, &sh, 1.0);
+    assert_eq!(js(&mut w, "log.join('')"), "acibfgdeh");
+}
+
+#[test]
+fn los_cuatro_milisegundos_llegan_al_septimo_disparo_anidado() {
+    // Como Chrome: desde una tarea que no es un temporizador, seis seguidos y despues cada 4 ms,
+    // tanto encadenando `setTimeout` como con `setInterval(f, 0)`.
+    let (mut w, sh) = window();
+    js(&mut w, "window.a = 0; window.b = 0; setInterval(() => a++, 0); (function f() { setTimeout(() => { b++; f(); }, 0); })();");
+    advance(&mut w, &sh, 0.0);
+    assert_eq!(js(&mut w, "a + ' ' + b"), "6 6");
+    advance(&mut w, &sh, 3.0);
+    assert_eq!(js(&mut w, "a + ' ' + b"), "6 6");
+    advance(&mut w, &sh, 1.0);
+    assert_eq!(js(&mut w, "a + ' ' + b"), "7 7");
 }

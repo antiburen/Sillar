@@ -360,8 +360,9 @@ fn set_timer(cx: &Cx, rt: &mut Runtime, call: &CallInfo, repeat: bool) -> HostRe
         // El texto que pone un guion silenciado se compila silenciado.
         if rt.running_muted() { rt.muting(timer) } else { timer }
     };
-    let timeout = if call.arg(1).is_undefined() { 0.0 } else { to_num(cx, rt, call.arg(1))? };
-    let mut timeout = if timeout.is_finite() && timeout > 0.0 { timeout.min(2_147_483_647.0) } else { 0.0 };
+    // Un `long` de WebIDL: se trunca y da la vuelta modulo 2^32; lo negativo es 0.
+    let timeout = if call.arg(1).is_undefined() { 0 } else { crate::bind::to_i32(cx, rt, call.arg(1))? };
+    let mut timeout = f64::from(timeout.max(0));
     let extra: Vec<Value> = call.args.iter().skip(2).copied().collect();
     let args = array(rt, &extra)?;
     let (nesting, hidden, count) = {
@@ -371,7 +372,7 @@ fn set_timer(cx: &Cx, rt: &mut Runtime, call: &CallInfo, repeat: bool) -> HostRe
     if count >= MAX_TIMERS {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Too many timers."));
     }
-    if nesting >= TIMER_NESTING && timeout < 4.0 {
+    if nesting > TIMER_NESTING && timeout < 4.0 {
         timeout = 4.0;
     }
     if hidden {
@@ -445,7 +446,7 @@ fn run_timer(cx: &Cx, rt: &mut Runtime, id: u32) -> Res<()> {
         Some(iv) => {
             let now = cx.now();
             let hidden = cx.page.borrow().hidden;
-            let mut iv = if nesting >= TIMER_NESTING { iv.max(4.0) } else { iv };
+            let mut iv = if nesting > TIMER_NESTING { iv.max(4.0) } else { iv };
             if hidden {
                 iv = iv.max(1000.0);
             }
