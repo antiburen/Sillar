@@ -487,3 +487,20 @@ fn an_inline_style_object_is_small_and_keeps_its_element() {
     t.js("for (let i = 0; i < 100; i++) document.createElement('p').style.color = 'blue'; s.color = 'red'; 0");
     assert_eq!(t.js("[s.color, s.cssText, s.parentRule].map(String).join()"), "red,color: red;,null");
 }
+
+#[test]
+fn page_rule_y_las_condiciones_de_container() {
+    let mut t = page("@page Foo:LEFT { margin: 1cm; size: a4 landscape } @container c (min-width: 1px) { p {} }");
+    assert_eq!(
+        t.js("var p = $.cssRules[0]; [names(p), p.type, p.selectorText, p.style.marginTop, p.cssRules.length, p.style.parentRule === p].join('|')"),
+        "CSSPageRule CSSGroupingRule CSSRule|6|Foo:left|37.7953px|0|true"
+    );
+    assert_eq!(
+        t.js("p.selectorText = ':right'; p.style.marginLeft = '3px'; var a = [p.selectorText]; p.selectorText = '1x'; a.push(p.selectorText); p.selectorText = ''; a.push(p.selectorText, p.cssText.startsWith('@page {'), p.cssText.includes('3px')); a.join('|')"),
+        ":right|:right||true|true"
+    );
+    assert_eq!(
+        t.js("var c = $.cssRules[1]; [JSON.stringify(c.conditions), Object.isFrozen(c.conditions), c.conditions === c.conditions].join('|')"),
+        r#"[{"name":"c","query":"(min-width: 1px)"}]|true|true"#
+    );
+}

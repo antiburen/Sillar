@@ -381,8 +381,7 @@ fn class_of(item: ItemRef<'_>) -> (&'static str, u16) {
         CssRule::FontFace(_) => ("CSSFontFaceRule", 5),
         CssRule::Property(_) => ("CSSPropertyRule", 0),
         CssRule::Keyframes(_) => ("CSSKeyframesRule", 7),
-        // `@page` no tiene efecto (no se imprime): una regla sin mas.
-        CssRule::Page { .. } => ("CSSRule", 6),
+        CssRule::Page { .. } => ("CSSPageRule", 6),
         CssRule::Unknown { .. } => ("CSSRule", 0),
     }
 }
@@ -1183,6 +1182,53 @@ fn register_sheets(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
     grouping(sheet).obj(rt, reg);
 }
 
+/// El selector de una `@page` (vacio, o nombre y pseudoclases de pagina) como lo escribe CSSOM, o
+/// `None` si no vale.
+fn page_selector(text: &str) -> Option<String> {
+    let mut parts = text.trim().split(':');
+    let name = parts.next().unwrap_or_default();
+    let letter = |c: char| c.is_alphabetic() || c == '_' || c == '-' || !c.is_ascii();
+    if !(name.is_empty() || (name.starts_with(letter) && name.chars().all(|c| letter(c) || c.is_ascii_digit()))) {
+        return None;
+    }
+    let mut out = name.to_string();
+    for pseudo in parts {
+        let pseudo = pseudo.to_ascii_lowercase();
+        if !matches!(&*pseudo, "first" | "left" | "right" | "blank") {
+            return None;
+        }
+        out.push(':');
+        out.push_str(&pseudo);
+    }
+    Some(out)
+}
+
+/// `conditions`: una lista congelada y siempre la misma, con la unica condicion que se admite.
+fn container_conditions(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let (name, query) = of_rule(cx, rt, call, (String::new(), String::new()), |r| match r {
+        CssRule::Container { condition, .. } => {
+            Some((condition.name.as_deref().map(crate::style::escape_ident).unwrap_or_default(), condition.query_text().to_string()))
+        }
+        _ => None,
+    })?;
+    let cached = cx.slot_get(rt, call.this, "conditions")?;
+    if cached.is_object() {
+        return Ok(cached);
+    }
+    let entry = rt.object();
+    let list = rt.array(&[entry])?;
+    cx.slot_set(rt, call.this, "conditions", list)?;
+    for (key, text) in [("name", &name), ("query", &query)] {
+        let v = rt.string(text)?;
+        rt.define_property(entry, key, v, true).map_err(|e| cx.jerr(e))?;
+    }
+    let freeze = cx.misc(rt, "originals");
+    let table = crate::bind::call(cx, rt, freeze, Value::UNDEFINED, &[])?;
+    let freeze = crate::bind::get(cx, rt, table, "Object.freeze")?;
+    crate::bind::call(cx, rt, freeze, Value::UNDEFINED, &[list])?;
+    Ok(list)
+}
+
 fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let rule = Cls::new(cx, "CSSRule")
         .getter("type", |cx, rt, call| {
@@ -1256,6 +1302,30 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let nested = Cls::new(cx, "CSSNestedDeclarations").parent(rule);
     style_accessor(nested).obj(rt, reg);
     let group = grouping(Cls::new(cx, "CSSGroupingRule").parent(rule)).obj(rt, reg);
+    // Sin reglas de margen: no se pintan, asi que no tiene hijas.
+    let page = Cls::new(cx, "CSSPageRule").parent(group).accessor(
+        "selectorText",
+        |cx, rt, call| {
+            let t = of_rule(cx, rt, call, String::new(), |r| match r {
+                CssRule::Page { selector, .. } => Some(page_selector(selector).unwrap_or_else(|| selector.trim().to_string())),
+                _ => None,
+            })?;
+            sv(rt, &t)
+        },
+        |cx, rt, call| {
+            let node = this_rule(cx, rt, call)?;
+            let v = arg_str(cx, rt, call, 0)?;
+            if let Some(new) = page_selector(&v) {
+                node.write(cx, |i| {
+                    if let ItemMut::Rule(CssRule::Page { selector, .. }) = i {
+                        *selector = new.as_str().into();
+                    }
+                });
+            }
+            UNDEF
+        },
+    );
+    style_accessor(page).obj(rt, reg);
     let condition = Cls::new(cx, "CSSConditionRule")
         .parent(group)
         .getter("conditionText", |cx, rt, call| {
@@ -1301,6 +1371,7 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             })?;
             sv(rt, &t)
         })
+        .getter("conditions", container_conditions)
         .obj(rt, reg);
     Cls::new(cx, "CSSScopeRule")
         .parent(group)

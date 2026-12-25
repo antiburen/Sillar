@@ -76,7 +76,9 @@ página. Un documento que no las usa no calcula ni guarda nada suyo. Pendiente:
   compositor.
 
 No soportado o pendiente:
-- CSSOM: `@page` es un `CSSRule` sin más y las reglas desconocidas no se ven; no hay `CSSPageRule`,
+- CSSOM: las reglas desconocidas no se ven. `CSSPageRule` no tiene reglas de margen (no se pintan, así que no hay
+  `CSSMarginRule`), y sin `@counter-style`, `@font-feature-values`, `@font-palette-values`, `@position-try` ni
+  `@function` tampoco sus interfaces; `CSSContainerRule` admite una sola condición. No hay
   `CSSStyleProperties` ni `CSSFontFaceDescriptors`. `cssText` sangra los grupos anidados y escribe `@keyframes nombre {`
   algo distinto que Chrome. No se pueden insertar más reglas anidadas que las que admite el análisis
   (`HierarchyRequestError`).

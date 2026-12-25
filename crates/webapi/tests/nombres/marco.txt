@@ -68,6 +68,7 @@
 0:Window.CSSNestedDeclarations w-c function
 0:Window.CSSNumericArray w-c function
 0:Window.CSSNumericValue w-c function
+0:Window.CSSPageRule w-c function
 0:Window.CSSPerspective w-c function
 0:Window.CSSPositionValue w-c function
 0:Window.CSSPropertyRule w-c function
