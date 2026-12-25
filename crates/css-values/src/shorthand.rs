@@ -567,9 +567,11 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
         let mut layer: Vec<Option<PropertyValue>> = vec![None; ids.len()];
         let mut any = false;
         'component: while !matches!(p.peek(), None | Some(Token::Comma)) {
-            // El nombre de animacion se prueba al final: casi todo es un identificador valido.
-            let order = (0..ids.len()).filter(|i| ids[*i] != L::animation_name);
-            for i in order.chain(ids.iter().position(|id| *id == L::animation_name)) {
+            // El nombre de la animacion y la propiedad de la transicion se prueban al final: casi
+            // todo es un identificador valido, tambien `ease` o `linear`.
+            let name = |i: &usize| matches!(ids[*i], L::animation_name | L::transition_property);
+            let order = (0..ids.len()).filter(|i| !name(i));
+            for i in order.chain((0..ids.len()).filter(name)) {
                 if layer[i].is_some() {
                     continue;
                 }

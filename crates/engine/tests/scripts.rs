@@ -3321,3 +3321,20 @@ fn the_page_clock_and_the_date_agree_however_late_the_document_starts() {
     // La fecha se lee entre las dos lecturas del reloj: tarde lo que tarde la maquina, cae entre ellas.
     assert_eq!(t.js("r[0] >= 5000 && r[0] - 2 <= r[1] && r[1] <= r[2] + 2 || r.join()"), "true");
 }
+
+#[test]
+fn an_easing_keyword_without_a_property_is_not_taken_as_the_property() {
+    let mut t = Test::scripted();
+    t.load("<div id=d></div>");
+    for (declared, expected) in [
+        ("transition: .3s ease", "all 0.3s ease 0s"),
+        ("transition: linear 2s 1s", "all 2s linear 1s"),
+        ("transition: ease 1s width", "width 1s ease 0s"),
+        ("transition: none", "none 0s ease 0s"),
+    ] {
+        let read = t.js(&format!(
+            "d.style.cssText = '{declared}'; var c = getComputedStyle(d); [c.transitionProperty, c.transitionDuration, c.transitionTimingFunction, c.transitionDelay].join(' ')"
+        ));
+        assert_eq!(read, expected, "{declared}");
+    }
+}
