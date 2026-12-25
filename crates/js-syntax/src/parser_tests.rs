@@ -230,3 +230,17 @@ fn entradas_hostiles() {
         let _ = parse(&v, &Goal::Module, false, 500);
     }
 }
+
+/// Cada analisis copia la tabla de nombres ya hecha. Armarla de nuevo costaba decenas de
+/// microsegundos por `eval`, por `new Function` y por funcion aplazada.
+#[test]
+fn los_nombres_predefinidos_se_arman_una_vez() {
+    let a = crate::lexer::Names::new();
+    // Lo que un analisis anade es de su copia: la tabla comun no cambia.
+    ok("var uno_nuevo = 'y otro'; class C { #privado }");
+    let mut propia = crate::lexer::Names::new();
+    propia.intern_str("solo_de_esta");
+    let b = crate::lexer::Names::new();
+    assert_eq!(a.list.len(), b.list.len());
+    assert!(std::sync::Arc::ptr_eq(&a.list[0], &b.list[0]));
+}

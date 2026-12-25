@@ -4,7 +4,7 @@ use crate::bigint::Big;
 use crate::numconv;
 use crate::strings::{View, is_newline, is_space};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 #[doc(hidden)] // interno de rsm-js
 pub type Name = u32;
@@ -48,18 +48,25 @@ pub const RESERVED: Name = K_YIELD;
 pub const STRICT_RESERVED: Name = K_AWAIT;
 
 #[doc(hidden)] // interno de rsm-js
+#[derive(Clone)]
 pub struct Names {
     pub list: Vec<Arc<[u16]>>,
     map: HashMap<Arc<[u16]>, Name>,
 }
 
 impl Names {
+    /// La tabla con los nombres predefinidos. Se arma una vez y se copia: armarla en cada analisis
+    /// eran decenas de microsegundos, que pagaban cada `eval`, cada `new Function` y cada funcion
+    /// aplazada al llamarla por primera vez.
     pub fn new() -> Names {
-        let mut n = Names { list: Vec::new(), map: HashMap::new() };
-        for s in PREDEF {
-            n.intern_str(s);
-        }
-        n
+        static BASE: LazyLock<Names> = LazyLock::new(|| {
+            let mut n = Names { list: Vec::new(), map: HashMap::new() };
+            for s in PREDEF {
+                n.intern_str(s);
+            }
+            n
+        });
+        BASE.clone()
     }
     pub fn intern(&mut self, s: &[u16]) -> Name {
         if let Some(&n) = self.map.get(s) {
