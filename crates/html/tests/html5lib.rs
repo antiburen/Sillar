@@ -480,7 +480,10 @@ fn run_trees(dir: &Path) -> (usize, usize) {
 
 #[test]
 fn html5lib_conformance() {
-    let Ok(root) = std::env::var("RSM_HTML5LIB_DIR") else { return };
+    let Ok(root) = std::env::var("RSM_HTML5LIB_DIR") else {
+        omitida("sin RSM_HTML5LIB_DIR");
+        return;
+    };
     let root = PathBuf::from(root);
     let tok_dir = root.join("tokenizer");
     if tok_dir.is_dir() {
@@ -492,4 +495,11 @@ fn html5lib_conformance() {
         let (p, t) = run_trees(&tree_dir);
         println!("TREE: {p}/{t} ({:.2}%)", 100.0 * p as f64 / t.max(1) as f64);
     }
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

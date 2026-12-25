@@ -210,7 +210,10 @@ fn painted_fonts(list: &rsm_gfx::DisplayList) -> Vec<(String, u64)> {
 #[test]
 fn web_font_faces_keep_their_own_key_when_the_page_fonts_change() {
     let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
-    let (Ok(arial), Ok(times)) = (std::fs::read(dir.join("arial.ttf")), std::fs::read(dir.join("times.ttf"))) else { return };
+    let (Ok(arial), Ok(times)) = (std::fs::read(dir.join("arial.ttf")), std::fs::read(dir.join("times.ttf"))) else {
+        omitida("sin Arial o Times New Roman en el sistema");
+        return;
+    };
     let mut t = Test::scripted();
     t.resource("https://example.test/dir/b.ttf", "font/ttf", times).resource("https://example.test/dir/a.ttf", "font/ttf", arial);
     // La cara de B va primero en la hoja, pero solo se pide cuando aparece su texto.
@@ -239,7 +242,10 @@ fn web_font_faces_keep_their_own_key_when_the_page_fonts_change() {
 #[test]
 fn script_font_faces_load_and_apply_when_added() {
     let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
-    let Ok(arial) = std::fs::read(dir.join("arial.ttf")) else { return };
+    let Ok(arial) = std::fs::read(dir.join("arial.ttf")) else {
+        omitida("sin Arial en el sistema");
+        return;
+    };
     let mut t = Test::scripted();
     t.resource("https://example.test/dir/a.ttf", "font/ttf", arial);
     t.load("<!DOCTYPE html><p style='font-family:Web,\"Times New Roman\";font-size:20px'>Home</p>");
@@ -1357,4 +1363,11 @@ fn requests_carry_the_priority_the_page_asks_for() {
     for (name, want) in [("/block.js", Priority::Auto), ("/a.js", Priority::Low), ("/j.png", Priority::High)] {
         assert_eq!(of(&t, name), want, "adelantada {name}");
     }
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

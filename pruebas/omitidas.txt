@@ -23,6 +23,19 @@
 # Vectores y corpus externos: `cargo x probar` quita sus variables y se miden con `cargo x suites`.
 * | sin RSM_VP9_VECTORES | en todas partes bajo `cargo x probar`
 * | sin RSM_PDFJS_DIR | en todas partes bajo `cargo x probar`
+* | sin RSM_AV1_VECTORES | en todas partes bajo `cargo x probar`
+* | sin RSM_ZSTD_VECTORES | en todas partes bajo `cargo x probar`
+* | sin RSM_AAC_ | en todas partes bajo `cargo x probar`
+* | sin RSM_OPUS_VECTORES | en todas partes bajo `cargo x probar`
+* | sin RSM_WYCHEPROOF_DIR | en todas partes bajo `cargo x probar`
+* | sin RSM_HTML5LIB_DIR | en todas partes bajo `cargo x probar`
+* | sin RSM_AVIF_IMAGENES | en todas partes bajo `cargo x probar`
+* | sin RSM_ENCODING_INDICES_DIR | en todas partes bajo `cargo x probar`
+* | sin RSM_WPT_ | en todas partes bajo `cargo x probar`
+* | sin RSM_UCD_DIR | en todas partes bajo `cargo x probar`
+* | sin RSM_WEBM_MUESTRAS | en todas partes bajo `cargo x probar`
+* | sin WEBGL_CTS_ | sin la variable: datos de fuera del repositorio
+* | sin WEBGL_THREE_ | sin la variable: datos de fuera del repositorio
 * | falta GraphemeBreakTest.txt | sin RSM_UCD_DIR: la base de datos de Unicode no esta en el repositorio
 * | falta WordBreakTest.txt | sin RSM_UCD_DIR
 * | falta LineBreakTest.txt | sin RSM_UCD_DIR

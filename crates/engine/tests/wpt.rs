@@ -462,7 +462,10 @@ impl Tally {
 
 #[test]
 fn web_platform_tests() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else { return };
+    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
+        omitida("sin RSM_WPT_DIR");
+        return;
+    };
     REAL_DIGEST.store(true, std::sync::atomic::Ordering::Relaxed);
     let root = PathBuf::from(root);
     let dirs = std::env::var("RSM_WPT_DIRS").unwrap_or_else(|_| "html/canvas/element,workers".into());
@@ -563,4 +566,11 @@ fn un_archivo_que_no_suelta_la_cpu_se_corta_y_cuenta_como_fallido() {
     assert!(status.starts_with("cpu"), "{status}");
     // Se corto al pasar el tope, no al vencer el plazo de una tarea (120 s).
     assert!(cpu() - before < Duration::from_secs(30));
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

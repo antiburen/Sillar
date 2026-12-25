@@ -1,6 +1,7 @@
 //! Pruebas del decodificador AAC-LC.
 use super::synthetic::{ALL, Gen, NONE, Pce, Rng, Tools, W};
 use super::*;
+use crate::omitida;
 use rsm_media::adts;
 use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use std::sync::Arc;
@@ -46,7 +47,10 @@ fn every_tool_and_configuration_decodes() {
 /// para compararlos fuera con otro decodificador.
 #[test]
 fn dump_streams_on_request() {
-    let Some(dir) = std::env::var_os("RSM_AAC_VOLCADO") else { return };
+    let Some(dir) = std::env::var_os("RSM_AAC_VOLCADO") else {
+        omitida("sin RSM_AAC_VOLCADO");
+        return;
+    };
     let dir = std::path::PathBuf::from(dir);
     for (name, rate_index, configuration, seed, tools, frames) in volcado() {
         let data = Gen::new(seed, rate_index, tools).adts(configuration, frames);
@@ -922,7 +926,10 @@ fn matches_media_foundation_on_its_own_encoder() {
 /// pasos de 16 bits de cada uno. Los de ruido (PNS) solo se listan. No van en el repositorio.
 #[test]
 fn conformance_vectors_if_given() {
-    let Some(dir) = std::env::var_os("RSM_AAC_VECTORES") else { return };
+    let Some(dir) = std::env::var_os("RSM_AAC_VECTORES") else {
+        omitida("sin RSM_AAC_VECTORES");
+        return;
+    };
     let mut files: Vec<_> = std::fs::read_dir(dir).expect("carpeta").map(|e| e.expect("entrada").path()).collect();
     files.sort();
     let mut failed = Vec::new();

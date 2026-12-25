@@ -541,6 +541,7 @@ const BROKEN_SAMPLES: [(&str, &str); 2] = [
 #[test]
 fn external_avif_images() {
     let Some(dir) = std::env::var_os("RSM_AVIF_IMAGENES") else {
+        omitida("sin RSM_AVIF_IMAGENES");
         return;
     };
     let dir = PathBuf::from(dir);
@@ -858,4 +859,11 @@ fn jpeg_coefficients_at_their_limit_wrap_in_the_idct() {
             assert_eq!((img.width, img.height, img.complete), (side, side, true), "patron {i}, 1/{denom}");
         }
     }
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

@@ -83,6 +83,7 @@ fn raw(f: &Frame) -> Vec<u8> {
 #[test]
 fn external_vectors() {
     let Some(dir) = std::env::var_os("RSM_AV1_VECTORES") else {
+        omitida("sin RSM_AV1_VECTORES");
         return;
     };
     let mut names: Vec<_> = std::fs::read_dir(&dir)
@@ -1222,4 +1223,11 @@ fn in_place_filters_match_full_copies() {
         "163x162 3a726ccdf5fd78d581be64ec37ef6a17",
     ];
     assert_eq!(got, want);
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

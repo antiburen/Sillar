@@ -2,6 +2,7 @@
 //! si se indica su carpeta en `RSM_OPUS_VECTORES` (nunca se guardan en el repositorio).
 
 use super::*;
+use crate::omitida;
 
 struct Rng(u64);
 
@@ -195,7 +196,10 @@ fn decode_all(packets: &[(Vec<u8>, u32)], channels: usize, name: &str) -> Vec<i1
 
 #[test]
 fn official_vectors() {
-    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else { return };
+    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else {
+        omitida("sin RSM_OPUS_VECTORES");
+        return;
+    };
     let dir = std::path::PathBuf::from(dir);
     let mut failed = Vec::new();
     let mut passed = 0;
@@ -246,7 +250,10 @@ fn hostile_packets() {
             }
         }
     }
-    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else { return };
+    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else {
+        omitida("sin RSM_OPUS_VECTORES");
+        return;
+    };
     let dir = std::path::PathBuf::from(dir);
     for i in 1..=12 {
         let Ok(bit) = std::fs::read(dir.join(format!("testvector{i:02}.bit"))) else { continue };
@@ -314,7 +321,10 @@ fn self_delimited_sizes_stay_inside_the_packet() {
 #[test]
 #[ignore]
 fn diagnose_vectors() {
-    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else { return };
+    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else {
+        omitida("sin RSM_OPUS_VECTORES");
+        return;
+    };
     let dir = std::path::PathBuf::from(dir);
     for i in 1..=12 {
         let name = format!("testvector{i:02}");
@@ -353,7 +363,10 @@ fn diagnose_vectors() {
 #[test]
 #[ignore]
 fn diagnose_scale() {
-    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else { return };
+    let Ok(dir) = std::env::var("RSM_OPUS_VECTORES") else {
+        omitida("sin RSM_OPUS_VECTORES");
+        return;
+    };
     let dir = std::path::PathBuf::from(dir);
     let bit = std::fs::read(dir.join("testvector11.bit")).unwrap();
     let packets = read_bit_file(&bit);

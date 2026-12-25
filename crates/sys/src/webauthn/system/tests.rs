@@ -84,7 +84,10 @@ fn windows_errors_become_the_classes_of_the_header() {
 /// No muestra nada: sin ventana el proveedor no llega a llamar al sistema.
 #[test]
 fn without_an_owner_window_no_dialog_is_ever_shown() {
-    let Some(provider) = WindowsAuthenticator::load() else { return };
+    let Some(provider) = WindowsAuthenticator::load() else {
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"OMITIDA without_an_owner_window_no_dialog_is_ever_shown: sin webauthn.dll utilizable\n");
+        return;
+    };
     let _ = provider.platform_available(false);
     let get = GetRequest {
         rp_id: "example.test".into(),

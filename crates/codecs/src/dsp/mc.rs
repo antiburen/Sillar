@@ -376,6 +376,7 @@ rsm_arch::simd_fn! {
 mod tests {
     use super::*;
     use crate::dsp::kernels::PAIR_TAPS;
+    use crate::omitida;
     use crate::vp9::tables::SUBPEL_FILTERS;
     use rsm_arch::simd::Avx2;
 
@@ -400,7 +401,10 @@ mod tests {
     /// fases y modos, y no escriben fuera del bloque.
     #[test]
     fn same_as_scalar() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let mut seed = 0x2545_F491u32;
         let ss = 96;
         let src: Vec<u8> = (0..ss * 80)
@@ -457,7 +461,10 @@ mod tests {
 
     #[test]
     fn avg_same_as_scalar() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let src: Vec<u8> = (0..64 * 64).map(|i| (i * 37 + i / 64 * 11) as u8).collect();
         for &(w, h) in &[(4, 4), (4, 8), (8, 8), (16, 8), (32, 32), (64, 64)] {
             let base: Vec<u8> = (0..70 * 65).map(|i| (i * 13 + 5) as u8).collect();
@@ -479,7 +486,10 @@ mod tests {
     /// Sin sitio para leer o escribir, se niegan sin entrar en panico.
     #[test]
     fn short_slices_refused() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let t = &PAIR_TAPS[0][5];
         let src = vec![7u8; 40 * 20];
         let mut dst = vec![0u8; 40 * 8];

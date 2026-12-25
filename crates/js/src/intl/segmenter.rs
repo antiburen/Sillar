@@ -393,6 +393,13 @@ pub(super) fn init(rt: &mut Runtime, intl: ObjId) {
 mod tests {
     use super::*;
 
+    /// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+    /// y contaria como superado.
+    fn omitida(motivo: impl std::fmt::Display) {
+        let prueba = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+    }
+
     fn split(text: &str, gran: u8) -> Vec<String> {
         let s = Str::from_utf8(text);
         let mut out = Vec::new();
@@ -415,7 +422,10 @@ mod tests {
     /// Conformidad con los archivos de prueba de la UCD, si se indica donde estan.
     #[test]
     fn ucd_break_tests() {
-        let Some(dir) = std::env::var_os("RSM_UCD_DIR") else { return };
+        let Some(dir) = std::env::var_os("RSM_UCD_DIR") else {
+            omitida("sin RSM_UCD_DIR");
+            return;
+        };
         for (file, gran) in [("GraphemeBreakTest.txt", 0u8), ("WordBreakTest.txt", 1), ("SentenceBreakTest.txt", 2)] {
             let text = std::fs::read_to_string(std::path::Path::new(&dir).join(file)).unwrap();
             let (mut ok, mut total) = (0, 0);

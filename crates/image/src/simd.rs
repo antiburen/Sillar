@@ -154,6 +154,13 @@ pub(crate) fn premultiply(t: Ssse3, src: &[u8], dst: &mut [u8]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+    /// y contaria como superado.
+    fn omitida(motivo: impl std::fmt::Display) {
+        let prueba = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+    }
     use crate::common::premul;
     use crate::png;
 
@@ -177,7 +184,10 @@ mod tests {
 
     #[test]
     fn filters_match_scalar() {
-        let Some(t) = Ssse3::detect() else { return };
+        let Some(t) = Ssse3::detect() else {
+            omitida("sin SSSE3");
+            return;
+        };
         for bpp in [3, 4] {
             for f in [1, 3, 4] {
                 for pixels in 0..=70 {
@@ -199,7 +209,10 @@ mod tests {
 
     #[test]
     fn premultiply_matches_every_pair() {
-        let Some(t) = Ssse3::detect() else { return };
+        let Some(t) = Ssse3::detect() else {
+            omitida("sin SSSE3");
+            return;
+        };
         // Todo color con todo alfa, en cada uno de los tres canales.
         let src: Vec<u8> = (0..=255u8).flat_map(|a| (0..=255u8).flat_map(move |c| [c, c.wrapping_add(85), c.wrapping_add(170), a])).collect();
         let mut dst = vec![0; src.len()];
@@ -211,7 +224,10 @@ mod tests {
 
     #[test]
     fn rgb_expands_in_every_length() {
-        let Some(t) = Ssse3::detect() else { return };
+        let Some(t) = Ssse3::detect() else {
+            omitida("sin SSSE3");
+            return;
+        };
         for n in 0..50 {
             let src = bytes(n as u32, n * 3);
             let mut dst = vec![7; n * 4];

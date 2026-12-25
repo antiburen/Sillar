@@ -168,6 +168,14 @@ fn compara_por_encima(s: &str, n: usize) -> bool {
     })
 }
 
+/// Una prueba que sale porque falta una variable o una instruccion de la CPU sin decir `OMITIDA`
+/// cuenta como superada: el `else { return };` de una linea no deja sitio para decirlo.
+pub fn omision_callada(linea: &str) -> bool {
+    const PIDE: [&str; 5] = ["env::var(\"RSM_", "env::var_os(\"RSM_", "env::var(\"WEBGL_", "env::var_os(\"WEBGL_", "::detect()"];
+    let l = linea.trim();
+    !l.starts_with("//") && l.ends_with("else { return };") && PIDE.iter().any(|p| l.contains(p))
+}
+
 /// Comprobaciones de un archivo ya leido.
 /// `paquetes`: carpetas de los paquetes del repositorio (para saber a cual pertenece el archivo).
 pub fn comprobar_archivo(rel: &str, bytes: &[u8], vetadas: &[String], paquetes: &BTreeSet<String>) -> Vec<Problema> {
@@ -204,6 +212,15 @@ pub fn comprobar_archivo(rel: &str, bytes: &[u8], vetadas: &[String], paquetes: 
         for (i, _) in texto.lines().enumerate().filter(|(_, l)| argumentos_sin_mirar(l)) {
             let m = "`arguments[n]` sin mirar antes la longitud: el que falte saldria de `Object.prototype`";
             out.push(error(rel, i + 1, "argumentos", m.into()));
+        }
+    }
+    // Solo en las pruebas: el codigo de la aplicacion puede salir asi sin decir nada. Las de
+    // `rsm-arch` no pueden decirlo: el crate no admite `extern crate std` (regla `unsafe`).
+    if ext == "rs" && !rel.starts_with("crates/arch/") {
+        let entero = rel.contains("/tests/") || rel.ends_with("tests.rs");
+        let desde = if entero { Some(0) } else { texto.lines().position(|l| l.trim() == "#[cfg(test)]") };
+        for (i, _) in texto.lines().enumerate().skip(desde.unwrap_or(usize::MAX)).filter(|(_, l)| omision_callada(l)) {
+            out.push(error(rel, i + 1, "omision", "se omite sin decirlo: escribe `OMITIDA` antes de salir".into()));
         }
     }
     if ext == "md" {
@@ -657,6 +674,21 @@ mod pruebas {
         let mut bin = vec![0u8; 10];
         bin.extend(v()[0].as_bytes());
         assert!(comprobar_archivo("crates/x/tests/data/a.bin", &bin, &v(), &paq()).is_empty());
+    }
+
+    #[test]
+    fn omisiones_calladas() {
+        let codigos = |rel: &str, t: &str| comprobar_archivo(rel, t.as_bytes(), &v(), &paq()).iter().map(|p| p.regla).collect::<Vec<_>>();
+        let callada = "    let Ok(dir) = std::env::var(\"RSM_X\") else { return };\n";
+        assert_eq!(codigos("crates/a/tests/t.rs", callada), ["omision"]);
+        assert_eq!(codigos("crates/a/src/x/tests.rs", "    let Some(t) = Avx2::detect() else { return };\n"), ["omision"]);
+        assert_eq!(codigos("crates/a/src/x.rs", &format!("#[cfg(test)]\nmod tests {{\n{callada}}}\n")), ["omision"]);
+        // En el codigo de la aplicacion, o diciendolo, vale.
+        assert!(codigos("crates/a/src/x.rs", callada).is_empty());
+        assert!(
+            codigos("crates/a/tests/t.rs", "    let Ok(dir) = std::env::var(\"RSM_X\") else {\n        omitida(\"sin RSM_X\");\n        return;\n    };\n")
+                .is_empty()
+        );
     }
 
     #[test]

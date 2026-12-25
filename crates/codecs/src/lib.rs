@@ -14,3 +14,11 @@ pub mod mp3;
 pub mod opus;
 pub mod vorbis;
 pub mod vp9;
+
+#[cfg(test)]
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+pub(crate) fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+}

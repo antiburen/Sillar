@@ -167,7 +167,10 @@ fn tls_propio_badssl_vuelve_a_schannel() {
 #[test]
 #[ignore]
 fn tls_propio_medida() {
-    let Ok(path) = std::env::var("RSM_TLS_DOMINIOS") else { return };
+    let Ok(path) = std::env::var("RSM_TLS_DOMINIOS") else {
+        omitida("sin RSM_TLS_DOMINIOS");
+        return;
+    };
     let list = std::fs::read_to_string(path).unwrap();
     let t = std::time::Duration::from_secs(10);
     for host in list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
@@ -205,4 +208,11 @@ fn tls_propio_medida() {
         }
         println!("{line}");
     }
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

@@ -685,7 +685,10 @@ fn three_js_scene_matches_reference() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    let Ok(lib) = std::env::var("WEBGL_THREE_JS") else { return };
+    let Ok(lib) = std::env::var("WEBGL_THREE_JS") else {
+        omitida("sin WEBGL_THREE_JS");
+        return;
+    };
     if let Ok(p) = std::env::var("WEBGL_THREE_HTML") {
         std::fs::write(p, THREE_PAGE).unwrap();
     }
@@ -704,7 +707,10 @@ fn three_js_scene_matches_reference() {
     let (ours, version) = ours.split_once('|').unwrap_or((ours, ""));
     let want = if std::env::var_os("WEBGL_THREE_WEBGL1").is_some() { "1" } else { "2" };
     assert_eq!(version, want, "version de WebGL que usa three.js");
-    let Ok(reference) = std::env::var("WEBGL_THREE_REF") else { return };
+    let Ok(reference) = std::env::var("WEBGL_THREE_REF") else {
+        omitida("sin WEBGL_THREE_REF: la escena no se compara con la referencia");
+        return;
+    };
     let r = std::fs::read_to_string(reference).unwrap();
     let theirs: String = r.split("three:").nth(1).unwrap_or("").chars().take_while(char::is_ascii_hexdigit).collect();
     assert_eq!(theirs.len(), ours.len(), "referencia");

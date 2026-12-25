@@ -458,6 +458,7 @@ rsm_arch::simd_fn! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::omitida;
     use rsm_arch::simd::Ssse3;
 
     /// Los margenes de la cabecera, comprobados sobre la tabla entera.
@@ -481,7 +482,10 @@ mod tests {
 
     #[test]
     fn same_as_scalar() {
-        let Some(t) = Ssse3::detect() else { return };
+        let Some(t) = Ssse3::detect() else {
+            omitida("sin SSSE3");
+            return;
+        };
         let mut seed = 0x1234_5678u32;
         let src: Vec<u8> = (0..64 * 40)
             .map(|_| {
@@ -529,7 +533,10 @@ mod tests {
 
     #[test]
     fn add_kernels_same_as_scalar() {
-        let Some(a) = rsm_arch::simd::Avx2::detect() else { return };
+        let Some(a) = rsm_arch::simd::Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let base: Vec<u8> = (0..40 * 33).map(|i| (i * 29 + i / 40 * 3) as u8).collect();
         for n in [4usize, 8, 16, 32] {
             for v in [-300, -256, -255, -17, -1, 0, 1, 5, 200, 255, 256, 1000, i32::MIN, i32::MAX] {
@@ -574,7 +581,10 @@ mod tests {
     #[test]
     fn loop_filter_same_as_scalar() {
         use crate::vp9::lf::{Seg, filter_lanes};
-        let Some(t) = Ssse3::detect() else { return };
+        let Some(t) = Ssse3::detect() else {
+            omitida("sin SSSE3");
+            return;
+        };
         let mut seed = 0x9E37_79B9u32;
         let mut rnd = || {
             seed ^= seed << 13;

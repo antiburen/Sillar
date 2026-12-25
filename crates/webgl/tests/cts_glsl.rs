@@ -45,7 +45,10 @@ fn parse(text: &str) -> Vec<Case> {
 
 #[test]
 fn khronos_glsl_cases() {
-    let Ok(path) = std::env::var("WEBGL_CTS_GLSL") else { return };
+    let Ok(path) = std::env::var("WEBGL_CTS_GLSL") else {
+        omitida("sin WEBGL_CTS_GLSL");
+        return;
+    };
     let text = std::fs::read_to_string(path).expect("casos");
     let cases = parse(&text);
     let webgl2 = std::env::var("WEBGL_CTS_WEBGL2").is_ok();
@@ -109,4 +112,11 @@ fn khronos_glsl_cases() {
         println!("FALLO {f}");
     }
     println!("CTS GLSL: {pass}/{} ({:.1} %), HLSL que no compila: {d3d_fail}", cases.len(), 100.0 * pass as f64 / cases.len().max(1) as f64);
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

@@ -475,6 +475,7 @@ fn zstd_block_and_header_limits() {
 #[test]
 fn external_zstd_vectors() {
     let Some(root) = std::env::var_os("RSM_ZSTD_VECTORES") else {
+        omitida("sin RSM_ZSTD_VECTORES");
         return;
     };
     let mut dirs = vec![PathBuf::from(root)];
@@ -922,4 +923,11 @@ fn allow_more_bounds_each_part_of_a_long_stream() {
     d.feed(&comp[half..], &mut out).unwrap();
     d.finish(&mut out).unwrap();
     assert!(out == raw);
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

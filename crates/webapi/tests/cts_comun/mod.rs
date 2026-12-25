@@ -102,7 +102,10 @@ pub fn json(s: &str) -> String {
 /// Ejecuta una carpeta de la suite con `run_file` (superadas, fallidas, terminada, motivo) y da
 /// las cifras; con `suite_name`, tambien las lineas `SUITE` de `cargo x suites`.
 pub fn suite(dir: &str, webgl2: bool, suite_name: Option<&str>, run_file: impl Fn(&Path, &str) -> (u32, u32, bool, String) + std::panic::RefUnwindSafe) {
-    let Ok(root) = std::env::var("WEBGL_CTS_DIR") else { return };
+    let Ok(root) = std::env::var("WEBGL_CTS_DIR") else {
+        omitida("sin WEBGL_CTS_DIR");
+        return;
+    };
     let root = PathBuf::from(root);
     let filter = std::env::var("WEBGL_CTS_FILTER").unwrap_or_default();
     let verbose = std::env::var("WEBGL_CTS_VERBOSE").is_ok();
@@ -151,4 +154,11 @@ pub fn suite(dir: &str, webgl2: bool, suite_name: Option<&str>, run_file: impl F
         if t > 0 { p as f64 * 100.0 / t as f64 } else { 0.0 },
         clean as f64 * 100.0 / n.max(1) as f64
     );
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

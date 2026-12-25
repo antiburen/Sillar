@@ -10,7 +10,11 @@ use rsm_encoding::{Decoder, Encoder, Encoding};
 use std::collections::BTreeMap;
 
 fn dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("RSM_ENCODING_INDICES_DIR").map(Into::into)
+    let dir = std::env::var_os("RSM_ENCODING_INDICES_DIR");
+    if dir.is_none() {
+        omitida("sin RSM_ENCODING_INDICES_DIR");
+    }
+    dir.map(Into::into)
 }
 
 fn load(name: &str) -> BTreeMap<u32, u32> {
@@ -227,4 +231,11 @@ fn iso_2022_jp_katakana() {
     for (&p, &c) in &kata {
         assert_eq!(encode(Encoding::Iso2022Jp, 0xFF61 + p), encode(Encoding::Iso2022Jp, c), "U+{:04X}", 0xFF61 + p);
     }
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

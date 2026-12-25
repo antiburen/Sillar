@@ -157,7 +157,10 @@ impl P<'_> {
 }
 
 fn load(name: &str) -> Option<Json> {
-    let dir = std::env::var_os("RSM_WPT_URL_DIR")?;
+    let Some(dir) = std::env::var_os("RSM_WPT_URL_DIR") else {
+        omitida("sin RSM_WPT_URL_DIR");
+        return None;
+    };
     let data = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
     Some(P { b: &data, i: 0 }.value())
 }
@@ -314,4 +317,11 @@ fn toascii() {
 #[test]
 fn idna_test_v2() {
     host_cases("IdnaTestV2.json");
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

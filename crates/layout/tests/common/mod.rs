@@ -93,7 +93,11 @@ pub fn fonts() -> Arc<FontDb> {
 
 /// Las pruebas con texto comparan con Chrome en Windows: necesitan sus fuentes.
 pub fn has_fonts() -> bool {
-    !fonts().family_faces("Arial").is_empty()
+    let found = !fonts().family_faces("Arial").is_empty();
+    if !found {
+        omitida("sin Arial en el sistema");
+    }
+    found
 }
 
 pub struct Page {
@@ -197,4 +201,11 @@ pub fn cases(text: &str) -> Vec<(String, String)> {
         }
     }
     v
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

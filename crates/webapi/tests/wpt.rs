@@ -320,7 +320,10 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
 }
 #[test]
 fn web_platform_tests() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else { return };
+    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
+        omitida("sin RSM_WPT_DIR");
+        return;
+    };
     let root = PathBuf::from(root);
     let dirs = std::env::var("RSM_WPT_DIRS").unwrap_or_else(|_| "dom,domparsing,html/dom".into());
     let verbose = std::env::var("RSM_WPT_VERBOSE").is_ok();
@@ -391,4 +394,11 @@ addEventListener('load', function () { __callbacks.forEach(function (f) { f(__te
     let r = run_file(&root, &root.join("dom/a.window.js"));
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!((r.0, r.1), (2, 2), "{}", r.2);
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

@@ -245,7 +245,10 @@ fn run_family(dir: &Path, files: &[&str], tally: &mut Tally, case: &mut dyn FnMu
 
 #[test]
 fn wycheproof() {
-    let Ok(root) = std::env::var("RSM_WYCHEPROOF_DIR") else { return };
+    let Ok(root) = std::env::var("RSM_WYCHEPROOF_DIR") else {
+        omitida("sin RSM_WYCHEPROOF_DIR");
+        return;
+    };
     let dir = Path::new(&root).join("testvectors_v1");
     let mut out: BTreeMap<&str, Tally> = BTreeMap::new();
 
@@ -592,4 +595,11 @@ fn prim_families<'a>(dir: &Path, out: &mut BTreeMap<&'a str, Tally>) {
         let shared = prim::X25519Key::from_secret(private).agree(&public);
         Some(shared.is_some_and(|s| s.to_vec() == t.hex("shared")))
     });
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

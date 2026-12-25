@@ -360,7 +360,10 @@ fn hostil_lienzos_en_bucle() {
 #[test]
 #[ignore]
 fn volcado_para_comparar() {
-    let Ok(dir) = std::env::var("RSM_CANVAS_CMP") else { return };
+    let Ok(dir) = std::env::var("RSM_CANVAS_CMP") else {
+        omitida("sin RSM_CANVAS_CMP");
+        return;
+    };
     let dir = std::path::PathBuf::from(dir);
     let html = std::fs::read_to_string(dir.join("pagina.html")).unwrap();
     let js = std::fs::read(dir.join("escenas.js")).unwrap();
@@ -546,4 +549,11 @@ fn pending_images_go_with_their_document() {
     t.settle();
     assert_eq!(t.logs(), ["nueva 3"]);
     assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

@@ -2,6 +2,7 @@
 //! fotograma, calculado con CNG) si se indica su carpeta en `RSM_VP9_VECTORES`.
 
 use super::*;
+use crate::omitida;
 
 fn md5_frame(f: &Frame) -> String {
     let mut h = rsm_sys::crypto::Hasher::new(rsm_sys::crypto::HashAlg::Md5).expect("md5");
@@ -75,7 +76,10 @@ pub(super) fn check_vector(webm: &[u8], md5: &str) -> (usize, usize, Option<Stri
 
 #[test]
 fn official_vectors() {
-    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else { return };
+    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else {
+        omitida("sin RSM_VP9_VECTORES");
+        return;
+    };
     let filter = std::env::var("RSM_VP9_FILTRO").unwrap_or_default();
     let mut names: Vec<_> =
         std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "webm" || x == "ivf")).collect();
@@ -140,7 +144,10 @@ fn hostile_packets() {
         }
         let _ = dec.decode(&p);
     }
-    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else { return };
+    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else {
+        omitida("sin RSM_VP9_VECTORES");
+        return;
+    };
     for name in ["vp90-2-00-quantizer-08.webm", "vp90-2-03-size-226x226.webm", "vp90-2-08-tile-4x4.webm"] {
         let Ok(data) = std::fs::read(std::path::Path::new(&dir).join(name)) else { continue };
         let frames = webm_frames(&data);
@@ -218,7 +225,10 @@ impl rsm_sys::media::ByteSource for Mem {
 #[ignore]
 fn compare_with_system_decoder() {
     use rsm_sys::media::{Container, Demuxed, Demuxer, StreamKind};
-    let Ok(path) = std::env::var("RSM_VP9_ARCHIVO") else { return };
+    let Ok(path) = std::env::var("RSM_VP9_ARCHIVO") else {
+        omitida("sin RSM_VP9_ARCHIVO");
+        return;
+    };
     let data = std::fs::read(&path).unwrap();
     let demux = Demuxer::open(std::sync::Arc::new(Mem(data.clone())), Container::WebM, std::time::Duration::from_secs(10)).unwrap();
     let v = demux.streams().iter().find(|s| s.kind == StreamKind::Video).unwrap().index;
@@ -323,7 +333,10 @@ fn bench_inter_kernel() {
 fn simd_transforms_match_scalar() {
     use super::txfm;
     use crate::dsp::txfm_x8;
-    let Some(a) = rsm_arch::simd::Avx2::detect() else { return };
+    let Some(a) = rsm_arch::simd::Avx2::detect() else {
+        omitida("sin AVX2");
+        return;
+    };
     let mut rng = Rng(0xDEAD_BEEF);
     let mut val = || ((rng.next() % 4096) as i32 - 2048) * if rng.next().is_multiple_of(8) { 8 } else { 1 };
     macro_rules! check {

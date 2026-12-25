@@ -44,7 +44,10 @@ fn options(threads: usize) -> Options {
 
 #[test]
 fn web_platform_tests() {
-    let (Ok(root), Ok(dirs)) = (std::env::var("RSM_WPT_DIR"), std::env::var("RSM_WPT_DIRS")) else { return };
+    let (Ok(root), Ok(dirs)) = (std::env::var("RSM_WPT_DIR"), std::env::var("RSM_WPT_DIRS")) else {
+        omitida("sin RSM_WPT_DIR y RSM_WPT_DIRS");
+        return;
+    };
     let threads = std::env::var("RSM_WPT_HILOS").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
     let mut options = options(threads);
     options.verbose = std::env::var_os("RSM_WPT_VERBOSE").is_some();
@@ -222,4 +225,11 @@ fn runner_loads_frames_and_names_hangs() {
     assert_eq!(skipped.no_harness, ["a/reftest.html"], "{text}");
     assert!(summary(&results).contains("FALLO /a/hang.html: colgado: sin actividad"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+/// y contaria como superado.
+fn omitida(motivo: impl std::fmt::Display) {
+    let prueba = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }

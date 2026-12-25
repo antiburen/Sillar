@@ -224,7 +224,10 @@ fn woff1_roundtrip() {
 #[test]
 fn every_system_font_parses_without_panic() {
     let win = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
-    let Ok(rd) = std::fs::read_dir(win.join("Fonts")) else { return };
+    let Ok(rd) = std::fs::read_dir(win.join("Fonts")) else {
+        omitida("sin la carpeta de fuentes de Windows");
+        return;
+    };
     let mut n = 0;
     for e in rd.flatten().take(400) {
         let p = e.path();

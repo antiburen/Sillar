@@ -1079,6 +1079,13 @@ fn cluster_timestamp(src: &dyn Source, pos: u64, h: &Header) -> Res<Option<u64>>
 mod tests {
     use super::*;
 
+    /// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
+    /// y contaria como superado.
+    fn omitida(motivo: impl std::fmt::Display) {
+        let prueba = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
+    }
+
     fn size8(n: u64) -> [u8; 8] {
         let mut b = n.to_be_bytes();
         b[0] = 0x01;
@@ -1400,7 +1407,10 @@ mod tests {
     /// Archivos reales si se indica una carpeta en `RSM_WEBM_MUESTRAS` (nunca en el repositorio).
     #[test]
     fn real_files() {
-        let Ok(dir) = std::env::var("RSM_WEBM_MUESTRAS") else { return };
+        let Ok(dir) = std::env::var("RSM_WEBM_MUESTRAS") else {
+            omitida("sin RSM_WEBM_MUESTRAS");
+            return;
+        };
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.flatten() {
             let path = e.path();

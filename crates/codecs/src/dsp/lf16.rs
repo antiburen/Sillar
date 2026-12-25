@@ -385,6 +385,7 @@ rsm_arch::simd_fn! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::omitida;
     use crate::vp9::lf::{Seg, filter_lanes};
     use rsm_arch::simd::Avx2;
 
@@ -419,7 +420,10 @@ mod tests {
     /// entren los filtros planos) y abruptos, y sin tocar nada fuera de su sitio.
     #[test]
     fn same_as_scalar() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let mut rng = Rng(0x1234_5679);
         let stride = 40;
         for case in 0..30000 {
@@ -466,7 +470,10 @@ mod tests {
     /// La tira entera da lo mismo que sus bordes uno a uno con [`lf_cols16`].
     #[test]
     fn strip_same_as_edges() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let mut rng = Rng(0x7777_1234);
         let stride = 96;
         for case in 0..3000 {
@@ -493,7 +500,10 @@ mod tests {
 
     #[test]
     fn short_slices_refused() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let h = Half { on: true, size: 2, limit: 10, blimit: 40, thresh: 2 };
         let mut d = vec![100u8; 40 * 20];
         assert!(!lf_rows16(a, &mut d, 40 * 6, 40, &[h, h]));
@@ -511,13 +521,17 @@ mod tests {
 #[cfg(test)]
 mod bench {
     use super::*;
+    use crate::omitida;
     use rsm_arch::simd::Avx2;
 
     /// Diagnostico: ns por llamada de cada orientacion y tamano sobre una imagen suave.
     #[test]
     #[ignore]
     fn bench_lf16() {
-        let Some(a) = Avx2::detect() else { return };
+        let Some(a) = Avx2::detect() else {
+            omitida("sin AVX2");
+            return;
+        };
         let stride = 1024;
         let mut img: Vec<u8> = (0..stride * 512).map(|i| (100 + (i % 3) + (i / stride) % 2) as u8).collect();
         for size in 0..3u8 {
