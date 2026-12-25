@@ -514,6 +514,8 @@ impl Deps {
             Simple::Attr(a) => self.add_name(attr_key(&a.name_lower.as_str()), scope),
             Simple::Lang(_) => self.add_attrs(&["lang"], scope | DEP_SUBTREE),
             Simple::Dir(_) => self.add_attrs(&["dir"], scope | DEP_SUBTREE),
+            // No hay tal atributo: es el aviso de que cambio el `CustomStateSet`.
+            Simple::State(_) => self.add_attrs(&[":state"], scope),
             Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) => {
                 self.list(l, scope);
             }

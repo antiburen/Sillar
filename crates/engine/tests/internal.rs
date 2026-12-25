@@ -443,6 +443,20 @@ fn lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina() {
 }
 
 #[test]
+fn los_estados_propios_no_usan_nada_de_la_pagina() {
+    let got = trapped(
+        "",
+        "customElements.define('x-s', class extends HTMLElement { constructor() { super(); this.i = this.attachInternals(); } });
+         var el = document.createElement('x-s'), matches = Element.prototype.matches, ok = '', seen2 = '', s, it;
+         document.body.append(el)",
+        "s = el.i.states; s.add('a'); s.add(2); s.add('b'); s.delete('b'); s.forEach(v => { seen2 += v; }); it = s.values(); it.next(); s.entries(); s.keys();
+         ok = s.has('a') + ' ' + s.size + Ap(matches, el, [':state(a)']) + seen2; s.clear()",
+        "ok === 'true 2truea2' && s.size === 0",
+    );
+    assert_eq!(got, ("".into(), "true".into()));
+}
+
+#[test]
 fn la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina() {
     let got = trapped(
         "",
@@ -462,7 +476,7 @@ fn la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina() {
 #[test]
 fn una_ventana_vacia_no_ejecuta_los_guiones_de_carga_tardia() {
     let mut t = page("<p id=p>p</p><svg id=s></svg>");
-    assert_eq!(t.js("Object.getOwnPropertyNames(window).length; Object.keys(window); ['SVGLength', 'Animation', 'WebAssembly', 'Clipboard', 'ClipboardItem', 'DataTransfer', 'EventSource', 'FontFace'].filter(n => n in window).length + ' ' + document.getAnimations().length + p.getAnimations().length"), "8 00");
+    assert_eq!(t.js("Object.getOwnPropertyNames(window).length; Object.keys(window); ['SVGLength', 'Animation', 'WebAssembly', 'Clipboard', 'ClipboardItem', 'DataTransfer', 'EventSource', 'FontFace', 'CustomStateSet'].filter(n => n in window).length + ' ' + document.getAnimations().length + p.getAnimations().length"), "9 00");
     // Saber que estan, recorrer la ventana, borrarlos o pisarlos no es usarlos.
     t.js(
         "var o = Object.prototype; o.hasOwnProperty.call(window, 'WebAssembly'); window.propertyIsEnumerable('Clipboard'); Object.hasOwn(window, 'SVGLength');
@@ -478,6 +492,7 @@ fn una_ventana_vacia_no_ejecuta_los_guiones_de_carga_tardia() {
         ("typeof new DataTransfer()", "svgdom animations wasm clipboard datatransfer"),
         ("typeof new EventSource('http://test/sse')", "svgdom animations wasm clipboard datatransfer eventsource"),
         ("typeof new FontFace('a', 'url(a.woff)')", "svgdom animations wasm clipboard datatransfer eventsource fonts"),
+        ("typeof CustomStateSet.prototype", "svgdom animations wasm clipboard datatransfer eventsource fonts states"),
     ] {
         assert_eq!(t.js(use_it), "object", "{use_it}");
         assert_eq!(t.js("%guiones"), ran, "{use_it}");

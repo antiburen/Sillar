@@ -209,6 +209,8 @@ pub struct Document {
     form_owners: FastMap<NodeId, NodeId>,
     /// Estado de elemento personalizado guardado (los demas se deducen del nombre).
     custom: FastMap<NodeId, CustomState>,
+    /// Los nombres de `ElementInternals.states` de cada elemento que tiene alguno.
+    states: FastMap<NodeId, std::collections::HashSet<Box<str>>>,
     /// Raiz de sombra -> sus datos.
     shadows: FastMap<NodeId, ShadowRoot>,
     /// Anfitrion -> raiz de sombra.
@@ -257,6 +259,7 @@ impl Document {
             stamps: Default::default(),
             form_owners: Default::default(),
             custom: Default::default(),
+            states: Default::default(),
             shadows: Default::default(),
             shadow_of: Default::default(),
             assigned: Default::default(),

@@ -652,6 +652,7 @@ dependencies = [
  "rsm-webapi-fullscreen",
  "rsm-webapi-host",
  "rsm-webapi-idb",
+ "rsm-webapi-internals",
  "rsm-webapi-media",
  "rsm-webapi-navigation",
  "rsm-webapi-net",
@@ -900,6 +901,15 @@ dependencies = [
  "rsm-js",
  "rsm-webapi-core",
  "rsm-webapi-host",
+]
+
+[[package]]
+name = "rsm-webapi-internals"
+version = "0.1.0"
+dependencies = [
+ "rsm-dom",
+ "rsm-js",
+ "rsm-webapi-core",
 ]
 
 [[package]]

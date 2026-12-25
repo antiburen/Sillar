@@ -89,6 +89,7 @@
 0:Window.CryptoKey w-c function
 0:Window.CustomElementRegistry w-c function
 0:Window.CustomEvent w-c function
+0:Window.CustomStateSet w-c function
 0:Window.DOMException w-c function
 0:Window.DOMImplementation w-c function
 0:Window.DOMMatrix w-c function

@@ -970,45 +970,24 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("whenDefined", 1, when_defined)
         .method("upgrade", 1, registry_upgrade)
         .obj(rt, reg);
-    (crate::areas::areas().aria_internals)(Cls::new(cx, "ElementInternals"))
-        .getter("shadowRoot", |cx, rt, c| {
-            let el = internals_el(cx, rt, c)?;
-            let r = cx.doc().shadow_root(el);
-            cx.wrap_opt(rt, r)
-        })
-        .getter("states", |cx, rt, c| {
-            internals_el(cx, rt, c)?;
-            let v = cx.slot_get(rt, c.this, "states")?;
-            if v.is_object() {
-                return Ok(v);
-            }
-            let mk = cx.misc(rt, "ceStateSet");
-            let s = call_fn(cx, rt, mk, &[])?;
-            cx.slot_set(rt, c.this, "states", s)?;
-            Ok(s)
-        })
-        .obj(rt, reg);
+    (crate::areas::areas().aria_internals)(Cls::new(cx, "ElementInternals")).obj(rt, reg);
     Ok(())
 }
 
 const HELPERS: &str = r#"(function () {
 'use strict';
-const construct = Reflect.construct, apply = Reflect.apply, SetC = Set;
+const construct = Reflect.construct;
 class probe {}
-class CustomStateSet extends SetC {}
-const proto = CustomStateSet.prototype;
-delete proto.constructor;
 return {
   isCtor: f => { if (typeof f !== 'function') return false; try { construct(probe, [], f); return true; } catch (e) { return false; } },
   construct: C => construct(C, []),
-  stateSet: () => new CustomStateSet(),
 };
 })()"#;
 
 /// Crea `customElements` y los ayudantes internos.
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let h = rt.eval_internal(HELPERS, "rsm:custom").map_err(|e| cx.jerr(e))?;
-    for (k, name) in [("isCtor", "ceIsCtor"), ("construct", "ceConstruct"), ("stateSet", "ceStateSet")] {
+    for (k, name) in [("isCtor", "ceIsCtor"), ("construct", "ceConstruct")] {
         let v = get(cx, rt, h, k)?;
         cx.set_misc(rt, name, v);
     }

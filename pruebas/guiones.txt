@@ -28,6 +28,7 @@ rsm:eventsource | crates/engine/tests/internal.rs | event_source_no_usa_nada_de_
 rsm:gamepad | crates/webapi/tests/devices.rs | the_scripts_use_nothing_of_the_page
 rsm:speech | crates/webapi/tests/speech.rs | the_speech_script_uses_nothing_of_the_page
 rsm:sensors | crates/webapi/tests/sensors.rs | the_sensor_script_uses_nothing_of_the_page
+rsm:states | crates/engine/tests/internal.rs | los_estados_propios_no_usan_nada_de_la_pagina
 rsm:geolocation | crates/webapi/tests/devices.rs | the_scripts_use_nothing_of_the_page
 rsm:fonts | crates/engine/tests/internal.rs | las_fuentes_no_usan_nada_de_la_pagina
 rsm:fsaccess | crates/webapi/tests/fsaccess.rs | the_script_of_the_pickers_uses_nothing_of_the_page

@@ -62,6 +62,27 @@ impl Document {
         }
     }
 
+    /// `name` esta en el `CustomStateSet` del elemento (`:state()`).
+    pub fn has_state(&self, id: NodeId, name: &str) -> bool {
+        !self.states.is_empty() && self.states.get(&id).is_some_and(|s| s.contains(name))
+    }
+
+    pub fn add_state(&mut self, id: NodeId, name: &str) {
+        if self.get(id).is_some() {
+            self.states.entry(id).or_default().insert(name.into());
+        }
+    }
+
+    pub fn remove_state(&mut self, id: NodeId, name: &str) {
+        if let Some(s) = self.states.get_mut(&id) {
+            s.remove(name);
+        }
+    }
+
+    pub fn clear_states(&mut self, id: NodeId) {
+        self.states.remove(&id);
+    }
+
     /// `:defined`: el elemento no es personalizado o ya se construyo.
     pub fn is_defined(&self, id: NodeId) -> bool {
         matches!(self.custom_state(id), CustomState::Uncustomized | CustomState::Custom)

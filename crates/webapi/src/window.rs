@@ -2319,8 +2319,11 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     serialize_outer: rsm_webapi_dom::markup::serialize_outer,
     parse_xml_fragment: rsm_webapi_dom::markup::parse_xml_fragment,
     dom_element: rsm_webapi_dom::element_members,
-    aria_internals: rsm_webapi_dom::aria::internals_members,
-    dom_register: rsm_webapi_dom::register,
+    aria_internals: |c| rsm_webapi_dom::aria::internals_members(rsm_webapi_internals::members(c)),
+    dom_register: |cx, rt, reg| {
+        rsm_webapi_dom::register(cx, rt, reg)?;
+        rsm_webapi_internals::register(cx, rt)
+    },
     dom_members: rsm_webapi_dom::dom_members,
 };
 

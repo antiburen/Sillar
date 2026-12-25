@@ -176,6 +176,8 @@ pub enum Simple {
     Lang(Box<[Box<str>]>),
     /// `:dir()`: `true` para `rtl`.
     Dir(bool),
+    /// `:state()`: un nombre del `CustomStateSet` del elemento, tal cual se escribe.
+    State(Box<str>),
     Is(SelectorList),
     Where(SelectorList),
     Not(SelectorList),
@@ -276,7 +278,7 @@ impl Simple {
             Self::Universal | Self::Namespace(_) | Self::DefaultNamespace(_) | Self::Where(_) | Self::HasAnchor | Self::Scoped => 0,
             Self::Type { .. } => 1,
             Self::Id(_) => 1 << 20,
-            Self::Class(_) | Self::Attr(_) | Self::Pseudo(_) | Self::Lang(_) | Self::Dir(_) => 1 << 10,
+            Self::Class(_) | Self::Attr(_) | Self::Pseudo(_) | Self::Lang(_) | Self::Dir(_) | Self::State(_) => 1 << 10,
             Self::Is(l) | Self::Not(l) => l.max_specificity(),
             Self::Host(l) => add_specificity(1 << 10, l.as_ref().map_or(0, SelectorList::max_specificity)),
             Self::HostContext(l) => add_specificity(1 << 10, l.max_specificity()),
@@ -348,6 +350,11 @@ impl Simple {
                 out.push(')');
             }
             Self::Dir(rtl) => out.push_str(if *rtl { ":dir(rtl)" } else { ":dir(ltr)" }),
+            Self::State(name) => {
+                out.push_str(":state(");
+                write_ident(name, out);
+                out.push(')');
+            }
             Self::Is(l) => list(":is(", l, out),
             Self::Where(l) => list(":where(", l, out),
             Self::Not(l) => list(":not(", l, out),
@@ -966,7 +973,7 @@ impl<'a> SelectorParser<'a> {
                             };
                             self.count()?;
                             let (comb, mut sub) = tail;
-                            // Tras `::part()` se admiten pseudoclases; tras ambos, un pseudoelemento.
+                            // Tras `::part()` se admiten pseudoclases (tambien `:state()`); tras ambos, un pseudoelemento.
                             let mut pe = None;
                             while p.peek_raw() == Some(&Token::Colon) {
                                 p.next_raw();
@@ -974,7 +981,14 @@ impl<'a> SelectorParser<'a> {
                                 if dbl {
                                     p.next_raw();
                                 }
-                                let Some(Token::Ident(n)) = p.next_raw() else { return None };
+                                let n = match p.next_raw() {
+                                    Some(Token::Ident(n)) => n,
+                                    Some(Token::Function(f)) if !dbl && comb == Combinator::Part && lower(f) == "state" => {
+                                        sub.push(self.functional("state", &mut p.nested())?);
+                                        continue;
+                                    }
+                                    _ => return None,
+                                };
                                 match PseudoClass::from_name(&lower(n)).filter(|_| !dbl && comb == Combinator::Part) {
                                     Some(c) => sub.push(Simple::Pseudo(c)),
                                     None => {
@@ -1039,6 +1053,7 @@ impl<'a> SelectorParser<'a> {
                 "rtl" => Simple::Dir(true),
                 _ => return None,
             },
+            "state" => Simple::State(p.ident()?.into()),
             "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
                 let kind = match name {
                     "nth-child" => NthKind::Child,

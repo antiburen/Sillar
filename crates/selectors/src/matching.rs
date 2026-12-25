@@ -484,6 +484,7 @@ impl<'a> MatchContext<'a> {
                 let dir = self.inherited_attr(node, "dir").unwrap_or_default();
                 dir.eq_ignore_ascii_case("rtl") == *rtl
             }
+            Simple::State(name) => self.doc.has_state(node, name),
             Simple::Is(l) | Simple::Where(l) | Simple::Parent(Some(l)) => self.any(l, node, depth),
             Simple::Not(l) => !self.any(l, node, depth),
             Simple::Parent(None) | Simple::Scoped => self.is_scope(node),
