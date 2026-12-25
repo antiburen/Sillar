@@ -323,6 +323,10 @@ pub fn accelerator(k: &KeyEvent, content: bool) -> Option<Cmd> {
     let m = k.mods;
     let (c, sh, a) = (m.ctrl, m.shift, m.alt);
     let key = k.key;
+    // AltGr llega como Ctrl+Alt: escribe (@, #, €, ]...) y ningun atajo lleva las dos.
+    if c && a {
+        return None;
+    }
     Some(match key {
         0x54 if c && sh => Cmd::ReopenClosed,
         0x54 if c => Cmd::NewTab,
@@ -384,11 +388,41 @@ pub(crate) fn reload_cache(asked: rsm_net::CacheMode) -> rsm_net::CacheMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rsm_sys::window::Modifiers;
 
     #[test]
     fn a_hard_reload_stays_hard() {
         use rsm_net::CacheMode;
         assert_eq!(reload_cache(CacheMode::Reload), CacheMode::Reload);
         assert_eq!(reload_cache(CacheMode::Default), CacheMode::NoCache);
+    }
+
+    /// AltGr llega como Ctrl+Alt (tambien con el Ctrl y el Alt izquierdos): escribe, no es un atajo
+    /// ni del navegador ni de sus campos de texto.
+    #[test]
+    fn altgr_is_never_a_shortcut() {
+        let key = |key, shift, alt| KeyEvent {
+            key,
+            scancode: 0,
+            extended: false,
+            pressed: true,
+            repeat: false,
+            mods: Modifiers { shift, ctrl: true, alt, win: false },
+        };
+        // Los digitos, las letras y los signos que en alguna distribucion escriben algo con AltGr
+        // (en la espanola: 1-6, E y las teclas de [ ] { } \\), y el cero del teclado numerico.
+        let signs = [0xBA, 0xBB, 0xBD, 0xBF, 0xC0, 0xDB, 0xDC, 0xDD, 0xDE, 0x60];
+        for vk in (0x30..=0x39).chain(0x41..=0x5A).chain(signs) {
+            for shift in [false, true] {
+                assert_eq!(accelerator(&key(vk, shift, true), true), None, "{vk:#x}");
+            }
+        }
+        assert_eq!(accelerator(&key(0x32, false, false), true), Some(Cmd::SelectTab(1)));
+        for vk in [0x41, 0x43, 0x56, 0x58, 0x5A] {
+            let mut field = crate::ui::edit::TextEdit::new("texto");
+            field.end(false);
+            let used = crate::chrome::window::BrowserWindow::edit_key(&mut field, &key(vk, false, true), false);
+            assert_eq!((used, field.has_selection(), field.text.as_str()), ((false, false), false, "texto"), "{vk:#x}");
+        }
     }
 }

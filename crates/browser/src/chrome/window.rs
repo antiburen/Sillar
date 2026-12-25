@@ -1197,14 +1197,16 @@ impl BrowserWindow {
     /// Teclas de edicion comunes a los campos de texto. Devuelve si la consumio.
     pub(crate) fn edit_key(edit: &mut TextEdit, k: &KeyEvent, clipboard: bool) -> (bool, bool) {
         let m = k.mods;
+        // Con AltGr (Ctrl+Alt) se escribe: no es un atajo de edicion.
+        let ctrl = m.ctrl && !m.alt;
         let mut changed = false;
         let used = match k.key {
             vk::LEFT => {
-                edit.left(m.shift, m.ctrl);
+                edit.left(m.shift, ctrl);
                 true
             }
             vk::RIGHT => {
-                edit.right(m.shift, m.ctrl);
+                edit.right(m.shift, ctrl);
                 true
             }
             vk::HOME => {
@@ -1216,25 +1218,25 @@ impl BrowserWindow {
                 true
             }
             vk::BACK => {
-                edit.backspace(m.ctrl);
+                edit.backspace(ctrl);
                 changed = true;
                 true
             }
             vk::DELETE if !m.shift => {
-                edit.delete(m.ctrl);
+                edit.delete(ctrl);
                 changed = true;
                 true
             }
-            0x41 if m.ctrl => {
+            0x41 if ctrl => {
                 edit.select_all();
                 true
             }
-            0x5A if m.ctrl => {
+            0x5A if ctrl => {
                 edit.undo();
                 changed = true;
                 true
             }
-            0x43 | 0x58 if m.ctrl => {
+            0x43 | 0x58 if ctrl => {
                 if clipboard && edit.has_selection() {
                     let _ = rsm_sys::window::clipboard::set_text(edit.selected());
                 }
@@ -1244,7 +1246,7 @@ impl BrowserWindow {
                 }
                 true
             }
-            0x56 if m.ctrl => {
+            0x56 if ctrl => {
                 if clipboard && let Ok(Some(t)) = rsm_sys::window::clipboard::get_text() {
                     edit.insert(&t);
                     changed = true;
@@ -1302,7 +1304,7 @@ impl BrowserWindow {
             return self.dialog_key(s, k, out);
         }
         // Alt+Mayus+A lleva a la pregunta a la vista, como en Chrome.
-        if m.alt && m.shift && k.key == 0x41 && self.focus_question(false) {
+        if m.alt && !m.ctrl && m.shift && k.key == 0x41 && self.focus_question(false) {
             return;
         }
         self.keep_question_focus();
@@ -1463,23 +1465,25 @@ impl BrowserWindow {
             }
         }
         // Foco y menus.
-        let focus_omni = (m.ctrl && matches!(k.key, 0x4C | 0x45 | 0x4B)) || (m.alt && k.key == 0x44) || (k.key == 0x75 && !m.ctrl);
+        // Ctrl+Alt es AltGr: AltGr+E escribe el euro, no abre la barra.
+        let (ctrl, alt) = (m.ctrl && !m.alt, m.alt && !m.ctrl);
+        let focus_omni = (ctrl && matches!(k.key, 0x4C | 0x45 | 0x4B)) || (alt && k.key == 0x44) || (k.key == 0x75 && !m.ctrl);
         if focus_omni {
-            let search = m.ctrl && matches!(k.key, 0x45 | 0x4B);
+            let search = ctrl && matches!(k.key, 0x45 | 0x4B);
             self.focus_omnibox(search.then(|| "?".to_string()));
             if search {
                 self.omni.edit.end(false);
             }
             return;
         }
-        if (m.alt && matches!(k.key, 0x46 | 0x45) && !m.ctrl) || (k.key == 0x79 && !m.shift) {
+        if (alt && matches!(k.key, 0x46 | 0x45)) || (k.key == 0x79 && !m.shift) {
             self.open_app_menu(s);
             if let Some(Overlay::Menu(menu)) = &mut self.overlay {
                 menu.selected = Some(0);
             }
             return;
         }
-        if m.alt && m.shift && k.key == 0x54 {
+        if alt && m.shift && k.key == 0x54 {
             self.focus = Focus::Toolbar(0);
             self.redraw();
             return;

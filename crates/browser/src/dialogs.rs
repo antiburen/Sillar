@@ -436,7 +436,7 @@ impl BrowserWindow {
         {
             return out.push(c);
         }
-        if (k.mods.ctrl && k.key == 0x4C) || (k.mods.alt && k.key == 0x44) || k.key == 0x75 {
+        if (k.mods.ctrl && !k.mods.alt && k.key == 0x4C) || (k.mods.alt && !k.mods.ctrl && k.key == 0x44) || k.key == 0x75 {
             return self.focus_omnibox(None);
         }
         let back = k.mods.shift;

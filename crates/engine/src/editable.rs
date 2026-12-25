@@ -170,8 +170,8 @@ impl Doc {
                 }
             }
             // El espacio llega como texto: no desplaza.
-            Key::Space if !mods.ctrl => {}
-            Key::Other if mods.ctrl => match self.input.vk {
+            Key::Space if !mods.ctrl || mods.alt => {}
+            Key::Other if mods.ctrl && !mods.alt => match self.input.vk {
                 0x42 => self.user_edit("formatBold", None, None, None),
                 0x49 => self.user_edit("formatItalic", None, None, None),
                 0x55 => self.user_edit("formatUnderline", None, None, None),

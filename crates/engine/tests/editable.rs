@@ -240,6 +240,15 @@ fn deshacer_y_rehacer() {
     assert_eq!(html(&mut t), "abcd");
 }
 
+/// Con AltGr (Ctrl+Alt) se escribe: AltGr+B es un caracter en algunas distribuciones, no negrita.
+#[test]
+fn altgr_no_da_formato() {
+    let mut t = editor("a", "getSelection().collapse(h.firstChild, 1)");
+    t.input(InputEvent::KeyDown { key: Key::Other, vk: u16::from(b'B'), mods: Modifiers { alt: true, ..CTRL } });
+    t.text("{");
+    assert_eq!((t.js("document.queryCommandState('bold')"), html(&mut t)), ("false".into(), "a{".into()));
+}
+
 #[test]
 fn el_formato_pedido_con_el_cursor_vale_para_lo_siguiente() {
     let mut t = editor("a", "getSelection().collapse(h.firstChild, 1)");
