@@ -511,7 +511,7 @@ pub fn is_proxy(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
 /// `window.parent` y `window.top`.
 #[doc(hidden)] // para rsm-webapi
 pub fn parent(cx: &Cx, rt: &mut Runtime) -> HostResult {
-    if cx.dead.get() {
+    if rsm_webapi_core::blank::is_discarded(cx) {
         return Ok(Value::NULL);
     }
     if let Some(p) = crate::blank::parent(cx, rt) {
@@ -521,7 +521,7 @@ pub fn parent(cx: &Cx, rt: &mut Runtime) -> HostResult {
 }
 #[doc(hidden)] // para rsm-webapi
 pub fn top(cx: &Cx, rt: &mut Runtime) -> HostResult {
-    if cx.dead.get() {
+    if rsm_webapi_core::blank::is_discarded(cx) {
         return Ok(Value::NULL);
     }
     if let Some(t) = crate::blank::top(cx, rt) {

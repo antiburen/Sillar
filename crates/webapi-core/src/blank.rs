@@ -28,6 +28,8 @@ pub struct Blank {
     contexts: RefCell<HashMap<NodeId, Rooted>>,
     /// Si esta ventana es el documento en blanco de un marco: quien la contiene y el elemento.
     up: RefCell<Option<(Weak<Cx>, NodeId)>>,
+    /// Su marco salio del documento: su contexto de navegacion ya no existe.
+    discarded: Cell<bool>,
     /// Peticiones que hacen las ventanas en blanco por esta, que es quien tiene red: la
     /// respuesta llega aqui y es de ellas. Lo mismo sus `WebSocket`.
     forwarded: RefCell<HashMap<RequestId, Child>>,
@@ -255,6 +257,14 @@ pub fn is_retired(cx: &Cx) -> bool {
     !shown || is_retired(&parent)
 }
 
+/// La ventana ya no tiene contexto de navegacion (su marco salio del documento, o se retiro su
+/// documento): `closed` es `true`, y `parent`, `top`, `frameElement` y `defaultView`, `null`,
+/// aunque su codigo siga corriendo para quien conserve sus objetos.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn is_discarded(cx: &Cx) -> bool {
+    cx.dead.get() || cx.blank.discarded.get()
+}
+
 /// Ejecuta `f` con `realm` activo. Si el realm ya no existe, en el activo.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn in_realm<R>(rt: &mut Runtime, realm: RealmId, f: impl FnOnce(&mut Runtime) -> R) -> R {
@@ -271,15 +281,17 @@ pub fn in_realm<R>(rt: &mut Runtime, realm: RealmId, f: impl FnOnce(&mut Runtime
 pub fn close(cx: &Cx, rt: &mut Runtime, n: NodeId) {
     let gone = cx.blank.kids.borrow_mut().remove(&n);
     if let Some(c) = gone {
-        drop_child(rt, c);
+        // Si el elemento sigue en el documento, es que ya muestra otro: el contexto es el mismo.
+        drop_child(rt, c, !cx.doc().is_connected(n));
     }
 }
 
-fn drop_child(rt: &mut Runtime, c: Child) {
-    // Primero sus propios marcos.
+fn drop_child(rt: &mut Runtime, c: Child, discarded: bool) {
+    c.cx.blank.discarded.set(discarded);
+    // Primero sus propios marcos, que desaparecen con su documento.
     let kids = std::mem::take(&mut *c.cx.blank.kids.borrow_mut()).into_values();
     for k in kids {
-        drop_child(rt, k);
+        drop_child(rt, k, true);
     }
     if let Ok(mut h) = c.cx.host.try_borrow_mut() {
         h.retire_frame();
@@ -616,7 +628,7 @@ fn member_parent(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
 
 /// `window.frameElement`: el `<iframe>` de quien lo contiene, si es del mismo origen.
 pub(crate) fn frame_element(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
-    if cx.dead.get() {
+    if is_discarded(cx) {
         return Ok(Value::NULL);
     }
     let Some((p, n)) = up(cx).or_else(|| member_parent(cx)) else { return Ok(Value::NULL) };

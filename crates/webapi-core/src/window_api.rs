@@ -648,6 +648,10 @@ struct Geometry {
 
 fn geometry(cx: &Cx) -> Geometry {
     use crate::host::Rect;
+    // Sin contexto de navegacion no hay pantalla ni ventana: todo 0, como Chrome.
+    if crate::blank::is_discarded(cx) {
+        return Geometry { screen: Rect::default(), avail: Rect::default(), window: Rect::default() };
+    }
     let vp = cx.host().viewport();
     let info = cx.host().screen_info();
     let dpr = if vp.device_pixel_ratio.is_finite() && vp.device_pixel_ratio > 0.0 { vp.device_pixel_ratio } else { 1.0 };
@@ -1084,11 +1088,11 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let o = cx.page.borrow().origin().serialize();
             sv(rt, &o)
         })
-        .getter("innerWidth", |cx, _, _| num(cx.host().viewport().width.floor()))
-        .getter("innerHeight", |cx, _, _| num(cx.host().viewport().height.floor()))
+        .getter("innerWidth", |cx, _, _| num(if crate::blank::is_discarded(cx) { 0.0 } else { cx.host().viewport().width.floor() }))
+        .getter("innerHeight", |cx, _, _| num(if crate::blank::is_discarded(cx) { 0.0 } else { cx.host().viewport().height.floor() }))
         .getter("outerWidth", |cx, _, _| num(geometry(cx).window.width))
         .getter("outerHeight", |cx, _, _| num(geometry(cx).window.height))
-        .getter("devicePixelRatio", |cx, _, _| num(rounded_dpr(cx.host().viewport().device_pixel_ratio)))
+        .getter("devicePixelRatio", |cx, _, _| num(if crate::blank::is_discarded(cx) { 0.0 } else { rounded_dpr(cx.host().viewport().device_pixel_ratio) }))
         .getter("screenX", |cx, _, _| num(geometry(cx).window.x))
         .getter("screenY", |cx, _, _| num(geometry(cx).window.y))
         .getter("screenLeft", |cx, _, _| num(geometry(cx).window.x))

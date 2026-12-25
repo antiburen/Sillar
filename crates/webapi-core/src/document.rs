@@ -674,7 +674,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         )
         .getter("defaultView", |cx, rt, call| {
             let doc = this_doc(cx, rt, call)?;
-            Ok(if doc == cx.doc().root() && !cx.dead.get() { rt.global_object() } else { Value::NULL })
+            Ok(if doc == cx.doc().root() && !crate::blank::is_discarded(cx) { rt.global_object() } else { Value::NULL })
         })
         .unforgeable_accessor(
             "location",
@@ -700,10 +700,10 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             cx.wrap_opt(rt, r)
         })
         .getter("visibilityState", |cx, rt, _| {
-            let h = cx.page.borrow().hidden;
+            let h = cx.page.borrow().hidden || crate::blank::is_discarded(cx);
             sv(rt, if h { "hidden" } else { "visible" })
         })
-        .getter("hidden", |cx, _, _| boolean(cx.page.borrow().hidden))
+        .getter("hidden", |cx, _, _| boolean(cx.page.borrow().hidden || crate::blank::is_discarded(cx)))
         .getter("scrollingElement", |cx, rt, call| {
             let doc = this_doc(cx, rt, call)?;
             let r = {

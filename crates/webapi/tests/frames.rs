@@ -1710,3 +1710,44 @@ fn un_marco_recien_insertado_tiene_su_documento_inicial() {
         "#,
     );
 }
+
+/// La ventana de un marco quitado, que se conserva, ya no tiene contexto de navegacion: como en
+/// Chrome y Firefox, `closed` es `true` y `parent`, `top`, `frameElement` y `defaultView`, `null`,
+/// aunque su codigo siga corriendo. Tambien la de sus marcos, y la de uno que se vuelve a insertar.
+#[test]
+fn the_window_of_a_removed_frame_is_closed_and_alone() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const make = host => { const f = document.createElement('iframe'); host.appendChild(f); return f; };
+        const state = (w, d) => [w.closed, w.parent, w.top, w.frameElement, d.defaultView, w.innerWidth, w.outerWidth, w.devicePixelRatio,
+                                 w.screenX, d.hidden, d.visibilityState, w.self === w, w.document === d, w.eval('1 + 1')].map(v => v === null ? 'null' : String(v)).join();
+        const gone = 'true,null,null,null,null,0,0,0,0,true,hidden,true,true,2';
+        const f = make(document.body), cw = f.contentWindow, cd = f.contentDocument;
+        eq(cw.closed, false);
+        eq(cd.defaultView, cw);
+        f.remove();
+        eq(state(cw, cd), gone);
+        // Vuelto a insertar es otra ventana; la de antes sigue cerrada.
+        document.body.appendChild(f);
+        assert(f.contentWindow !== cw, 'ventana nueva');
+        eq(f.contentWindow.closed, false);
+        eq(f.contentWindow.parent, window);
+        eq(state(cw, cd), gone);
+        // Las de dentro, con la de fuera, y las que se van con su contenedor.
+        const outer = make(document.body), inner = make(outer.contentDocument.body), iw = inner.contentWindow, id = inner.contentDocument;
+        outer.remove();
+        eq(state(iw, id), gone);
+        const box = document.createElement('div'); document.body.appendChild(box);
+        const b = make(box), bw = b.contentWindow, bd = b.contentDocument;
+        box.innerHTML = '';
+        eq(state(bw, bd), gone);
+        // Moverlo tambien la desecha.
+        const m = make(document.body), mw = m.contentWindow;
+        document.body.insertBefore(m, document.body.firstChild);
+        eq(mw.closed, true);
+        eq(m.contentWindow.closed, false);
+        "#,
+    );
+}

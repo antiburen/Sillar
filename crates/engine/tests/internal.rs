@@ -101,8 +101,8 @@ fn las_listas_de_animaciones_no_pasan_por_la_pagina() {
     assert_eq!(got, "|0 finished");
 }
 
-/// En la ventana en blanco de un marco las ordenes de edicion tambien corren, en su propio realm,
-/// y siguen sin fallar cuando el marco se quita.
+/// En la ventana en blanco de un marco las ordenes de edicion tambien corren, en su propio realm.
+/// Quitado el marco su documento no tiene seleccion y la orden no hace nada, como en Chrome y Firefox.
 #[test]
 fn exec_command_en_la_ventana_en_blanco_de_un_marco() {
     let mut t = page("");
@@ -110,8 +110,8 @@ fn exec_command_en_la_ventana_en_blanco_de_un_marco() {
         d.body.innerHTML = '<div contenteditable>ab</div>'; var h = d.body.firstChild; h.focus();
         d.getSelection().selectAllChildren(h); ''");
     assert_eq!(t.js("String(d.execCommand('bold')) + ' ' + h.innerHTML"), "true <b>ab</b>");
-    assert_eq!(t.js("f.remove(); for (let i = 0; i < 2e5; i++) ({ a: [i] }); typeof d.execCommand('italic')"), "boolean");
-    assert_eq!(t.js("h.innerHTML.includes('<i>') + ' ' + typeof d.queryCommandState('bold')"), "true boolean");
+    assert_eq!(t.js("f.remove(); for (let i = 0; i < 2e5; i++) ({ a: [i] }); String(d.execCommand('italic'))"), "false");
+    assert_eq!(t.js("h.innerHTML + ' ' + d.queryCommandState('bold') + ' ' + d.getSelection()"), "<b>ab</b> false null");
 }
 
 /// Las listas que guarda el navegador se leen por indice: el iterador que ponga la pagina en

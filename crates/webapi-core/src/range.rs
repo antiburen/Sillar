@@ -822,6 +822,9 @@ fn store_selection_range(cx: &Cx, rt: &mut Runtime, r: Option<Value>) -> Res<()>
 }
 
 pub(crate) fn get_selection(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
+    if crate::blank::is_discarded(cx) {
+        return Ok(Value::NULL);
+    }
     let g = rt.global_object();
     let v = cx.slot_get(rt, g, "selection")?;
     if v.is_object() {
