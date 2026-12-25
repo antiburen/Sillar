@@ -693,9 +693,12 @@ fn a_duplicated_and_a_reopened_tab_bring_their_frames() {
     let script = [
         CLICK.into(),
         inner("location.href = '/pag?b'", "en_b_4_navigate"),
-        "orden duplicar\nesperar_titulo en_b 60\n".into(),
+        // El titulo entero: la copia nace con el del original (`..._navigate`), antes de cargar.
+        "orden duplicar\nesperar_titulo en_b_4_back_forward 60\n".into(),
         key("alt+left", "en_a_4_back_forward"),
-        "tecla ctrl+w\n".into(),
+        // Cerrar espera a que la pagina cuente sus formularios: hasta que no se va la copia, el
+        // guion sigue en ella.
+        "tecla ctrl+w\nesperar_titulo en_b_4_navigate 60\n".into(),
         top(shows, "marco_b"),
         "tecla ctrl+w\ntecla ctrl+shift+t\nesperar_titulo en_b 60\n".into(),
         key("alt+left", "en_a_4_back_forward"),
@@ -741,7 +744,9 @@ fn a_restored_session_brings_back_what_the_frames_added() {
     ];
     b.open("fijo", "en_a_3_navigate", &script.concat());
     let script = [
-        "esperar_titulo cab_localhost_cross-site_- 180\n".into(),
+        // El titulo entero: la pestana restaurada ensena el guardado (`..._new`) antes de que el
+        // marco cargue.
+        "esperar_titulo cab_localhost_cross-site_-_5_back 180\n".into(),
         top("window.marca = 1; document.title = 'marcada'", "marcada"),
         key("alt+left", "en_l"),
         key("alt+left", "en_a"),
