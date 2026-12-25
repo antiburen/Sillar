@@ -81,6 +81,12 @@ pub(crate) struct InputState {
     media: Option<(NodeId, Part)>,
     /// Tecla que se quedo el selector de fecha u hora: tampoco su `keyup` llega a la pagina.
     eaten: Option<Key>,
+    /// Lo que el Espacio esta pulsando: su clic sale al soltar, si sigue con el foco.
+    space_on: Option<NodeId>,
+    /// Codigo de exploracion y autorrepeticion de la tecla en curso (`InputEvent::KeyDetail`).
+    pub detail: (u16, bool),
+    /// La tecla pulsada: su `keypress` llega despues, con el texto.
+    pub down: Option<(Key, u16)>,
     /// Los botones cuya pulsacion se quedo el selector: soltarlos tampoco llega a la pagina.
     swallowed: u8,
     /// El `<details>` cuyo `<summary>` del navegador se esta activando con el teclado.
@@ -524,6 +530,10 @@ impl Doc {
     }
 
     pub(crate) fn handle_input(&mut self, host: &mut dyn Host, event: &InputEvent) {
+        if let InputEvent::KeyDetail { scancode, repeat } = *event {
+            self.input.detail = (scancode, repeat);
+            return;
+        }
         if matches!(event, InputEvent::MouseDown { .. } | InputEvent::KeyDown { .. } | InputEvent::SystemMediaKey { .. }) {
             // Gesto del usuario: a partir de aqui la pagina puede reproducir con sonido.
             self.view.shared.media.borrow_mut().activated = true;
@@ -559,6 +569,8 @@ impl Doc {
             return;
         }
         match event {
+            // Atendido al entrar.
+            InputEvent::KeyDetail { .. } => {}
             InputEvent::MouseMove { x, y, left, .. } => {
                 self.input.at = (*x, *y);
                 let (x, y) = self.css(*x, *y);
@@ -595,14 +607,22 @@ impl Doc {
                 self.wheel(host, x, y, *dx, *dy, *precise, *mods);
                 self.rehover(host);
             }
-            InputEvent::KeyDown { key, mods, .. } => self.key(host, *key, *mods, false),
+            InputEvent::KeyDown { key, mods, vk } => {
+                self.input.down = Some((*key, *vk));
+                self.key(host, *key, *mods, false)
+            }
             InputEvent::SystemMediaKey { key, mods, .. } => self.key(host, *key, *mods, true),
-            InputEvent::KeyUp { key, vk, .. } => {
+            InputEvent::KeyUp { key, vk, mods } => {
                 self.input.keydown_cancelled = None;
                 let eaten = self.input.eaten.take_if(|k| *k == *key).is_some();
-                let target = self.view.ui.focus.or(self.dom.doc().document_element());
-                if let Some(t) = target.filter(|_| !eaten && self.view.popup.is_none()) {
-                    self.dispatch(t, DomEvent::Key { kind: "keyup", key: *key, vk: *vk });
+                let pressed = self.input.space_on.take_if(|_| *key == Key::Space);
+                let mut go = true;
+                if let Some(t) = self.key_target().filter(|_| !eaten && self.view.popup.is_none()) {
+                    go = self.dispatch(t, DomEvent::Key { kind: "keyup", key: *key, vk: *vk });
+                }
+                self.input.down = None;
+                if let Some(n) = pressed.filter(|&n| go && self.view.ui.focus == Some(n)) {
+                    self.key_click(host, n, *mods);
                 }
             }
             // Lo que se escriba con el selector abierto es suyo, y el caracter del Espacio que lo
@@ -647,6 +667,7 @@ impl Doc {
                 self.show_caret();
                 if !on {
                     self.input.aux = 0;
+                    (self.input.space_on, self.input.down, self.input.detail) = (None, None, (0, false));
                     self.close_popup(true);
                     self.view.set_active(self.dom.doc(), None);
                 }
@@ -1726,11 +1747,10 @@ impl Doc {
             self.input.eaten = Some(key);
             return self.picker_key(key, mods);
         }
-        let doc = self.dom.doc();
         let focus = self.view.ui.focus;
         // Con la lista de un `<select>` abierta las teclas son suyas.
         if self.view.popup.is_none()
-            && let Some(t) = focus.or(doc.document_element())
+            && let Some(t) = self.key_target()
             && !self.dispatch(t, DomEvent::Key { kind: "keydown", key, vk: self.input.vk })
         {
             // Ni su texto ni, con Ctrl, la orden (copiar, pegar, deshacer...) que manda el
@@ -1786,7 +1806,7 @@ impl Doc {
             && !mods.alt
             && !mods.meta
             && !focus.is_some_and(|n| self.link_of(n).is_some())
-            && let Some(t) = focus.or(self.dom.doc().document_element())
+            && let Some(t) = self.key_target()
         {
             let go = self.dispatch(t, DomEvent::KeyPress(if mods.ctrl { '\n' } else { '\r' }));
             // Con Control, fuera de un enlace, no hace nada mas que anunciarse.
@@ -1820,9 +1840,12 @@ impl Doc {
             let doc = self.dom.doc();
             let kind = self.kind(n);
             match (kind, key) {
-                (Some(Kind::Check), Key::Space)
-                | (Some(Kind::Radio), Key::Space)
-                | (Some(Kind::Submit | Kind::Reset | Kind::Button | Kind::ImageButton | Kind::File | Kind::Color), Key::Space | Key::Enter) => {
+                // El clic del Espacio sale al soltar la tecla, como en Chrome.
+                (Some(Kind::Check | Kind::Radio | Kind::Submit | Kind::Reset | Kind::Button | Kind::ImageButton | Kind::File | Kind::Color), Key::Space) => {
+                    self.input.space_on = Some(n);
+                    return;
+                }
+                (Some(Kind::Submit | Kind::Reset | Kind::Button | Kind::ImageButton | Kind::File | Kind::Color), Key::Enter) => {
                     if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 }) {
                         self.activate(host, n, mods, true);
                     }
@@ -1928,11 +1951,11 @@ impl Doc {
                 (None, Key::Enter) | (None, Key::Space)
                     if doc.element(n).is_some_and(|e| e.is_html("summary")) || self.bare_details(n) || (key == Key::Enter && self.link_of(n).is_some()) =>
                 {
-                    self.input.summary_key = self.bare_details(n).then_some(n);
-                    if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 }) {
-                        self.activate(host, n, mods, true);
+                    if key == Key::Space {
+                        self.input.space_on = Some(n);
+                    } else {
+                        self.key_click(host, n, mods);
                     }
-                    self.input.summary_key = None;
                     return;
                 }
                 _ => {}
@@ -1976,6 +1999,24 @@ impl Doc {
             Key::Escape if self.editing_root().is_none() && self.view.selection.take().is_some() => self.view.canvas.stale = true,
             _ => {}
         }
+    }
+
+    /// El clic de una tecla sobre `n`, con su activacion.
+    fn key_click(&mut self, host: &mut dyn Host, n: NodeId, mods: Modifiers) {
+        self.input.summary_key = self.bare_details(n).then_some(n);
+        if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 }) {
+            self.activate(host, n, mods, true);
+        }
+        self.input.summary_key = None;
+    }
+
+    /// A quien van las teclas: lo enfocado o, sin nada, `body` (como en Chrome).
+    fn key_target(&self) -> Option<NodeId> {
+        let doc = self.dom.doc();
+        self.view.ui.focus.or_else(|| {
+            let root = doc.document_element()?;
+            Some(doc.children(root).find(|&n| doc.element(n).is_some_and(|e| e.is_html("body"))).unwrap_or(root))
+        })
     }
 
     // --- Edicion ---
@@ -2049,6 +2090,13 @@ impl Doc {
         }
         let field = self.editing();
         let Some(n) = field.or_else(|| self.view.ui.focus.filter(|_| self.editing_root().is_some()).or_else(|| self.editing_root())) else {
+            // Fuera de un campo cada caracter tambien se anuncia, en lo que tenga el foco (Chrome).
+            let mut it = text.chars().filter(|c| !c.is_control());
+            if let (Some(c), None) = (it.next(), it.next())
+                && let Some(t) = self.key_target()
+            {
+                self.dispatch(t, DomEvent::KeyPress(c));
+            }
             return;
         };
         let clean: String = text.chars().filter(|c| !c.is_control()).collect();

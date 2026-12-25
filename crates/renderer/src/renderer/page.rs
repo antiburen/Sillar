@@ -1671,6 +1671,9 @@ impl PageEngine for Engine {
         self.page.keydown_cancelled()
     }
     fn input(&mut self, host: &mut dyn EngineHost, event: &p::InputEvent) {
+        if let p::InputEvent::Key { scancode, repeat, .. } = *event {
+            self.page.input(&mut Bridge(host, &self.services), &e::InputEvent::KeyDetail { scancode, repeat });
+        }
         if let Some(ev) = input(event) {
             self.page.input(&mut Bridge(host, &self.services), &ev);
         }

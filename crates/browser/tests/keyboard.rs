@@ -113,3 +113,13 @@ fn altgr_types_into_the_page() {
     );
     run("altgr", &script);
 }
+
+#[test]
+fn a_held_key_repeats_in_the_page() {
+    let script = "esperar_titulo Teclas 120\nclic 300 300\n\
+         js window.R=[]; addEventListener('keydown', e => R.push(e.key+':'+e.repeat)); document.title='listo'\n\
+         esperar_titulo listo 60\ntecla a\ntecla a repetida\n\
+         js document.title='R['+R.join()+']'\n\
+         esperar_titulo R[a:false,a:true] 60\nsalir\n";
+    run("repetida", script);
+}

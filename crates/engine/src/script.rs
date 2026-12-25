@@ -2001,6 +2001,61 @@ fn mods(m: host::Modifiers) -> w::Modifiers {
     w::Modifiers { ctrl: m.ctrl, shift: m.shift, alt: m.alt, meta: m.meta }
 }
 
+/// Pone en un suceso de teclado donde esta la tecla (`code`, `location`) y si se repite. `down` es
+/// la tecla pulsada, de la que es un `keypress`; `detail`, lo de `InputEvent::KeyDetail`.
+pub(crate) fn keyed(mut ev: w::TrustedEvent, down: Option<(Key, u16)>, (scancode, again): (u16, bool), shift: bool) -> w::TrustedEvent {
+    if let w::TrustedEvent::Keyboard { kind, code, location, repeat, .. } = &mut ev {
+        if kind == "keypress" {
+            let Some((key, vk)) = down else { return ev };
+            *code = key_names(key, vk, shift).1;
+        }
+        if let Some(physical) = scan_code(scancode) {
+            *code = physical.into();
+        }
+        *location = match code.as_str() {
+            "ShiftLeft" | "ControlLeft" | "AltLeft" | "MetaLeft" => 1,
+            "ShiftRight" | "ControlRight" | "AltRight" | "MetaRight" => 2,
+            c if c.starts_with("Numpad") => 3,
+            _ => 0,
+        };
+        *repeat = again;
+    }
+    ev
+}
+
+/// `code` por la posicion fisica de la tecla, que no depende de la distribucion (codigos de
+/// exploracion del juego 1; el bit 8 marca las extendidas). `None` sin codigo o si no esta.
+fn scan_code(scan: u16) -> Option<&'static str> {
+    const PLAIN: &str = "Escape Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal Backspace Tab \
+        KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Enter ControlLeft KeyA KeyS KeyD KeyF KeyG KeyH \
+        KeyJ KeyK KeyL Semicolon Quote Backquote ShiftLeft Backslash KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash ShiftRight \
+        NumpadMultiply AltLeft Space CapsLock F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 Pause ScrollLock Numpad7 Numpad8 Numpad9 NumpadSubtract \
+        Numpad4 Numpad5 Numpad6 NumpadAdd Numpad1 Numpad2 Numpad3 Numpad0 NumpadDecimal - - IntlBackslash F11 F12";
+    Some(match scan {
+        1..=0x58 => PLAIN.split_ascii_whitespace().nth(usize::from(scan) - 1).filter(|c| *c != "-")?,
+        0x11C => "NumpadEnter",
+        0x11D => "ControlRight",
+        0x135 => "NumpadDivide",
+        0x137 => "PrintScreen",
+        0x138 => "AltRight",
+        0x145 => "NumLock",
+        0x147 => "Home",
+        0x148 => "ArrowUp",
+        0x149 => "PageUp",
+        0x14B => "ArrowLeft",
+        0x14D => "ArrowRight",
+        0x14F => "End",
+        0x150 => "ArrowDown",
+        0x151 => "PageDown",
+        0x152 => "Insert",
+        0x153 => "Delete",
+        0x15B => "MetaLeft",
+        0x15C => "MetaRight",
+        0x15D => "ContextMenu",
+        _ => return None,
+    })
+}
+
 /// `KeyboardEvent.key`, `.code` y `keyCode` de una tecla. `vk` es el codigo virtual de
 /// Windows; las letras y cifras se nombran por el, con la distribucion de teclado de EE. UU.
 /// para el resto de signos.

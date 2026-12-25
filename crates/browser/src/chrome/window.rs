@@ -1284,7 +1284,7 @@ impl BrowserWindow {
         }
         if !k.pressed {
             if self.focus == Focus::Content && self.page_input_allowed() {
-                out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: false, repeat: false, mods: mods(k.mods), ask: 0 }));
+                out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: scancode(k), pressed: false, repeat: false, mods: mods(k.mods), ask: 0 }));
             }
             return;
         }
@@ -1517,14 +1517,21 @@ impl BrowserWindow {
                 // la tecla y detras la orden.
                 let edits = matches!(c, Cmd::Paste | Cmd::Edit(_));
                 if content && edits && self.page_input_allowed() {
-                    out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods: mods(k.mods), ask: 0 }));
+                    out.push(Cmd::PageInput(InputEvent::Key {
+                        key: k.key,
+                        scancode: scancode(k),
+                        pressed: true,
+                        repeat: k.repeat,
+                        mods: mods(k.mods),
+                        ask: 0,
+                    }));
                 }
                 out.push(c);
                 return;
             }
         }
         if content && self.page_input_allowed() && !self.answering {
-            out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods: mods(k.mods), ask: 0 }));
+            out.push(Cmd::PageInput(InputEvent::Key { key: k.key, scancode: scancode(k), pressed: true, repeat: k.repeat, mods: mods(k.mods), ask: 0 }));
         }
     }
 
@@ -1573,4 +1580,9 @@ pub fn sys_cursor(c: rsm_protocol::Cursor) -> Cursor {
         P::Help => Cursor::Help,
         P::Hidden => Cursor::Hidden,
     }
+}
+
+/// El codigo de exploracion que va al renderer: con el bit 8 si la tecla es extendida.
+pub(crate) fn scancode(k: &KeyEvent) -> u16 {
+    k.scancode | u16::from(k.extended) << 8
 }

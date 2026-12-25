@@ -91,7 +91,7 @@ impl App {
         self.next_ask = self.next_ask.wrapping_add(1).max(1);
         let ask = self.next_ask;
         let mods = crate::chrome::window::mods(k.mods);
-        let event = InputEvent::Key { key: k.key, scancode: k.scancode, pressed: true, repeat: k.repeat, mods, ask };
+        let event = InputEvent::Key { key: k.key, scancode: crate::chrome::window::scancode(&k), pressed: true, repeat: k.repeat, mods, ask };
         self.exec(el, w, Cmd::PageInput(event));
         // Con la hora de verdad: el reloj de las preguntas se para en las pruebas.
         let asking = Asking::new(tab, page, ask, k, Instant::now());

@@ -460,6 +460,12 @@ pub enum InputEvent {
         precise: bool,
         mods: Modifiers,
     },
+    /// Va delante de `KeyDown` y `KeyUp`: el codigo de exploracion de la tecla (con el bit 8 si es
+    /// extendida) y si es autorrepeticion. Sin el, la tecla es la de la izquierda y no se repite.
+    KeyDetail {
+        scancode: u16,
+        repeat: bool,
+    },
     /// `vk` es el codigo virtual de la tecla, con el que los scripts la identifican.
     KeyDown {
         key: Key,

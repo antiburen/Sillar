@@ -1047,3 +1047,89 @@ fn los_sucesos_de_una_entrada_comparten_la_hora() {
     up(&mut t, (50, 50));
     assert_eq!(t.js("L.length + ' ' + new Set(L.slice(2)).size + ' ' + (L[2] > L[0])"), "5 1 true");
 }
+
+// ---- teclado como en Chrome ----
+
+const KEYS: &str = "const nm = n => n.id || n.nodeName.toLowerCase();
+    for (const k of ['keydown', 'keypress', 'keyup', 'click'])
+      addEventListener(k, e => { let x = k + '@' + nm(e.target); if (e.repeat) x += '+'; L.push(x); if (PD === k) e.preventDefault(); }, true);
+    var PD = '';";
+
+/// El Espacio hace su clic al soltar, si sigue con el foco y no se impidio; Intro, al pulsar.
+#[test]
+fn el_espacio_pulsa_al_soltar() {
+    let mut t =
+        loaded("</style><button id=b>b</button><input type=checkbox id=c><details><summary id=s>s</summary>x</details><div id=d tabindex=0>d</div>", KEYS);
+    let space = |t: &mut Test, again: bool| {
+        t.input(InputEvent::KeyDown { key: Key::Space, vk: 0x20, mods: Modifiers::default() });
+        if again {
+            t.input(InputEvent::KeyDetail { scancode: 0x39, repeat: true });
+            t.input(InputEvent::KeyDown { key: Key::Space, vk: 0x20, mods: Modifiers::default() });
+            t.input(InputEvent::KeyDetail { scancode: 0x39, repeat: false });
+        }
+        t.text(" ");
+    };
+    let release = |t: &mut Test| t.input(InputEvent::KeyUp { key: Key::Space, vk: 0x20, mods: Modifiers::default() }).host.zooms.len();
+    for id in ["b", "c", "s"] {
+        t.js(&format!("document.getElementById('{id}').focus()"));
+        space(&mut t, false);
+        assert_eq!(log(&mut t), format!("keydown@{id} keypress@{id}"), "{id}");
+        release(&mut t);
+        assert_eq!(log(&mut t), format!("keyup@{id} click@{id}"), "{id}");
+    }
+    assert_eq!(t.js("[document.getElementById('c').checked, document.querySelector('details').open]"), "true,true");
+    t.js("document.getElementById('b').focus()");
+    space(&mut t, true);
+    release(&mut t);
+    assert_eq!(log(&mut t), "keydown@b keydown@b+ keypress@b keyup@b click@b");
+    t.js("PD = 'keyup'");
+    space(&mut t, false);
+    release(&mut t);
+    assert_eq!(log(&mut t), "keydown@b keypress@b keyup@b");
+    t.js("PD = ''");
+    space(&mut t, false);
+    t.js("document.getElementById('d').focus()");
+    release(&mut t);
+    assert_eq!(log(&mut t), "keydown@b keypress@b keyup@d");
+}
+
+/// Sin nada enfocado las teclas van a `body`, y lo que se teclea fuera de un campo tambien avisa
+/// con `keypress`.
+#[test]
+fn las_letras_fuera_de_un_campo_dan_keypress() {
+    let mut t = loaded(
+        "</style><p>x</p>",
+        "addEventListener('keydown', e => L.push('down@' + e.target.nodeName));
+        addEventListener('keypress', e => L.push([e.target.nodeName, e.key, e.code, e.keyCode, e.charCode].join()));
+        addEventListener('keyup', e => L.push('up@' + e.target.nodeName));",
+    );
+    stroke(&mut t, 0x41, "a");
+    assert_eq!(log(&mut t), "down@BODY BODY,a,KeyA,97,97 up@BODY");
+}
+
+/// `code` sale de la posicion de la tecla y `location` dice cual de las dos o si es del teclado
+/// numerico.
+#[test]
+fn code_y_location_son_los_de_la_tecla_pulsada() {
+    let mut t = loaded("</style>", "addEventListener('keydown', e => L.push([e.key, e.code, e.location, e.repeat].join()));");
+    for (scancode, key, vk, seen) in [
+        (0, Key::Other, 0x10, "Shift,ShiftLeft,1,false"),
+        (0x36, Key::Other, 0x10, "Shift,ShiftRight,2,false"),
+        (0x1D, Key::Other, 0x11, "Control,ControlLeft,1,false"),
+        (0x11D, Key::Other, 0x11, "Control,ControlRight,2,false"),
+        (0x138, Key::Other, 0x12, "Alt,AltRight,2,false"),
+        (0x47, Key::Other, 0x67, "7,Numpad7,3,false"),
+        (0x47, Key::Home, 0x24, "Home,Numpad7,3,false"),
+        (0x147, Key::Home, 0x24, "Home,Home,0,false"),
+        (0x11C, Key::Enter, 0x0D, "Enter,NumpadEnter,3,false"),
+        (0x2C, Key::Other, 0x5A, "z,KeyZ,0,false"),
+    ] {
+        t.input(InputEvent::KeyDetail { scancode, repeat: false });
+        t.input(InputEvent::KeyDown { key, vk, mods: Modifiers::default() });
+        assert_eq!(log(&mut t), seen, "{scancode:#x}");
+        t.input(InputEvent::KeyUp { key, vk, mods: Modifiers::default() });
+    }
+    t.input(InputEvent::KeyDetail { scancode: 0x1E, repeat: true });
+    key_down(&mut t, 0x41);
+    assert_eq!(log(&mut t), "a,KeyA,0,true");
+}
