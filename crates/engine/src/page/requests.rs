@@ -497,9 +497,9 @@ impl Doc {
                 }
             }
             Some(Fetch::Image(key)) => {
-                let ok = self.buffers.get(&id).is_some_and(|b| b.0.ok());
+                // Con cualquier estado (ver `end`).
                 let key = key.clone();
-                if ok && self.view.shared.images.borrow_mut().receive(&key, data) {
+                if self.view.shared.images.borrow_mut().receive(&key, data) {
                     self.image_changed(&key);
                 }
             }
@@ -551,6 +551,9 @@ impl Doc {
             self.next_queued(host);
             return self.report(host);
         }
+        // Una imagen se pinta con el estado que venga (una de error con un 404, por ejemplo): para
+        // ella basta con que el cuerpo llegara entero y se pueda decodificar.
+        let arrived = ok;
         let ok = ok && buffered.as_ref().is_none_or(|b| b.0.ok());
         match what {
             Fetch::Script(..) => {}
@@ -579,7 +582,7 @@ impl Doc {
             }
             Fetch::Image(key) => {
                 let svg = buffered.as_ref().is_some_and(|b| b.0.mime() == "image/svg+xml");
-                self.view.shared.images.borrow_mut().finish(&key, ok, svg);
+                self.view.shared.images.borrow_mut().finish(&key, arrived, svg);
                 self.image_changed(&key);
             }
             Fetch::Font(i) => {
@@ -602,7 +605,7 @@ impl Doc {
                 }
             }
             Fetch::Blank(load, style) => {
-                let answer = buffered.as_ref().filter(|_| ok);
+                let answer = buffered.as_ref().filter(|_| ok || !style && arrived);
                 let natural = answer.filter(|_| !style).and_then(|b| rsm_image::read_info(&b.1).ok()).map(|i| (i.width, i.height));
                 let ok = answer.is_some_and(|b| match style {
                     true => b.0.mime() == "text/css",

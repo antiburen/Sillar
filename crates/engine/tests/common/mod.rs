@@ -48,6 +48,8 @@ pub struct Fake {
     pub no_renderer_csp: bool,
     /// Cabeceras de mas de la respuesta de una URL.
     pub resource_headers: std::collections::HashMap<String, Vec<(String, String)>>,
+    /// El estado con el que se sirve una URL, si no es 200.
+    pub resource_status: std::collections::HashMap<String, u16>,
     pub cancelled: Vec<RequestId>,
     /// URL que se piden y no se contestan nunca.
     pub stalled: Vec<String>,
@@ -689,6 +691,7 @@ impl Test {
             match self.host.resources.get(&url).cloned().or_else(|| self.host.disk_resource(&url)) {
                 Some((ct, body)) => {
                     let mut h = head(&url, &ct);
+                    h.status = self.host.resource_status.get(&url).copied().unwrap_or(h.status);
                     h.redirected = to.is_some() && !self.host.no_renderer_csp;
                     h.headers.extend(self.host.resource_headers.get(&url).cloned().unwrap_or_default());
                     // Basta un salto a otro origen para que la respuesta sea opaca.

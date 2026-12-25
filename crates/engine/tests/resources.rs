@@ -33,6 +33,24 @@ fn images_size_the_layout_and_are_requested_once() {
     assert_eq!(images(&t.paint()), 3);
 }
 
+/// Como los demas navegadores: el estado no cuenta para una imagen, si el cuerpo lo es. Un script
+/// o una hoja con ese estado siguen sin valer.
+#[test]
+fn an_image_is_shown_whatever_its_status_but_scripts_and_sheets_are_not() {
+    let mut t = Test::new();
+    for (name, ct, body) in [("i.png", "image/png", png(40, 30, [9, 9, 9, 255])), ("s.css", "text/css", b"p{height:70px}".to_vec())] {
+        let url = format!("https://example.test/dir/{name}");
+        t.resource(&url, ct, body);
+        t.host.resource_status.insert(url, 404);
+    }
+    t.resource("https://example.test/dir/html.png", "text/html", "<p>no existe</p>");
+    t.host.resource_status.insert("https://example.test/dir/html.png".into(), 404);
+    t.load("<!DOCTYPE html><link rel=stylesheet href=s.css><img id=a src=i.png><img id=b src=html.png alt=''><p id=p style='margin:0'></p>");
+    assert_eq!(&t.rect("a")[2..], [40.0, 30.0]);
+    assert_eq!(&t.rect("b")[2..], [0.0, 0.0]);
+    assert_eq!(t.rect("p")[3], 0.0);
+}
+
 #[test]
 fn srcset_picks_by_density_and_lazy_images_wait() {
     let mut t = Test::sized(800, 600, 2.0);
