@@ -1127,12 +1127,16 @@ impl w::Host for Bridge {
         self.view(w::ImageState::default(), |v, _| v.picture_state(doc, node))
     }
     fn image_changed(&mut self, doc: &Document, node: NodeId, forced: bool) {
-        if forced {
-            self.view((), |v, _| {
+        self.view((), |v, _| {
+            if forced {
                 v.shared.dirty_images.borrow_mut().insert(node);
                 v.forget_decode(doc, node);
-            });
-        }
+            } else if !v.shared.nodes.borrow().contains_key(&node) {
+                // Recien creado por marcado o clonado: hasta que se atienda no esta `complete`, y
+                // su `decode()` espera.
+                v.shared.dirty_images.borrow_mut().insert(node);
+            }
+        });
         let mut q = self.q.borrow_mut();
         // Sin tope: la imagen que se quedara fuera no cargaria nunca.
         if q.images.last() != Some(&(node, forced)) {
@@ -1885,7 +1889,10 @@ impl w::Host for Bridge {
     }
 
     fn node_inserted(&mut self, doc: &Document, node: NodeId) {
-        self.view((), |v, _| v.node_inserted(doc, node));
+        self.view((), |v, _| {
+            v.node_inserted(doc, node);
+            v.await_pictures(doc, node);
+        });
         // Sin tope: el elemento que se quedara fuera no cargaria ni se ejecutaria nunca.
         self.q.borrow_mut().resources.push(node);
     }

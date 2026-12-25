@@ -1600,6 +1600,27 @@ fn computed_style_resolves_used_values_like_chrome() {
     assert_eq!(t.js("getComputedStyle(u).cursor === `url(\"${new URL('c.cur', document.baseURI)}\"), auto`"), "true");
 }
 
+/// Un `<img>` recien creado por marcado o clonado aun no esta `complete`, y su `decode()` espera a
+/// que cargue, como en Chrome: los cargadores diferidos lo llaman nada mas insertarlo.
+#[test]
+fn images_created_from_markup_wait_to_decode() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/i.png", "image/png", common::png(40, 20, [255, 0, 0, 255]));
+    t.load("<!DOCTYPE html><img id=p src=i.png><script>window.parsed = p.complete</script><div id=d></div><template id=tp><img src='i.png?c'></template>");
+    assert_eq!(t.js("[parsed, p.complete, p.naturalWidth].join()"), "false,true,40");
+    t.js("const log = []; const watch = (k, i) => { log.push(k + ' ' + i.complete + ' ' + i.naturalWidth); i.decode().then(() => log.push(k + ' decoded ' + i.naturalWidth), e => log.push(k + ' ' + e.name)); };\
+          d.innerHTML = '<img src=\"i.png?i\">'; watch('inner', d.firstChild);\
+          d.insertAdjacentHTML('beforeend', '<img src=\"i.png?a\">'); watch('adjacent', d.lastChild);\
+          d.append(document.importNode(tp.content, true)); watch('template', d.lastElementChild);\
+          const e = document.createElement('div'); e.innerHTML = '<img src=\"\">'; d.append(e); log.push('empty ' + e.firstChild.complete);");
+    assert_eq!(t.js("log.join()"), "inner false 0,adjacent false 0,template false 0,empty true");
+    t.resource("https://example.test/dir/i.png?i", "image/png", common::png(40, 20, [255, 0, 0, 255]));
+    t.resource("https://example.test/dir/i.png?a", "image/png", common::png(40, 20, [255, 0, 0, 255]));
+    t.resource("https://example.test/dir/i.png?c", "image/png", common::png(40, 20, [255, 0, 0, 255]));
+    t.settle();
+    assert_eq!(t.js("log.slice(4).sort().join()"), "adjacent decoded 40,inner decoded 40,template decoded 40");
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.

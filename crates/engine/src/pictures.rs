@@ -139,8 +139,9 @@ impl View {
             Some(((w / density).round() as u32, (h / density).round() as u32))
         };
         if self.shared.dirty_images.borrow().contains(&n) {
-            let picked = self.choose(doc, n, &self.shared.base()).ok();
-            return picked.map_or_else(Default::default, |(key, density)| {
+            // Sin direccion valida (`src=""`) no hay nada que esperar.
+            let none = w::ImageState { complete: true, ..w::ImageState::default() };
+            return self.choose(doc, n, &self.shared.base()).ok().map_or(none, |(key, density)| {
                 let natural = natural(self, &key, density);
                 w::ImageState { natural, current_src: key_request(&key).0.to_string(), complete: natural.is_some() }
             });
@@ -153,6 +154,18 @@ impl View {
         let loading = self.shared.images.borrow().info(&i.key).is_some_and(|x| x.0 == Status::Loading);
         let current_src = key_request(&i.key).0.to_string();
         w::ImageState { natural: natural(self, &i.key, i.density), current_src, complete: !loading && i.next.is_none() }
+    }
+
+    /// Los `<img>` que entran en el documento no estan `complete`, y su `decode()` espera, hasta
+    /// que la tanda del script los atienda.
+    pub(crate) fn await_pictures(&mut self, doc: &Document, root: NodeId) {
+        if !doc.is_connected(root) {
+            return;
+        }
+        let img = |n: &NodeId| doc.element(*n).is_some_and(|e| e.is_html("img") && (e.attr("src").is_some() || e.attr("srcset").is_some()));
+        let nodes = self.shared.nodes.borrow();
+        let new = std::iter::once(root).chain(doc.descendants(root)).filter(|n| img(n) && !nodes.contains_key(n));
+        self.shared.dirty_images.borrow_mut().extend(new);
     }
 
     /// La imagen que dibujan los scripts: la que un cambio sin atender va a poner, si ya esta, o la que tiene.
