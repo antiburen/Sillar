@@ -34,6 +34,7 @@
 * | sin RSM_WPT_ | en todas partes bajo `cargo x probar`
 * | sin RSM_UCD_DIR | en todas partes bajo `cargo x probar`
 * | sin RSM_WEBM_MUESTRAS | en todas partes bajo `cargo x probar`
+* | sin RSM_VP8_VECTORES | en todas partes bajo `cargo x probar`
 * | sin WEBGL_CTS_ | sin la variable: datos de fuera del repositorio
 * | sin WEBGL_THREE_ | sin la variable: datos de fuera del repositorio
 * | falta GraphemeBreakTest.txt | sin RSM_UCD_DIR: la base de datos de Unicode no esta en el repositorio

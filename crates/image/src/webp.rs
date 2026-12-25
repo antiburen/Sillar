@@ -143,7 +143,7 @@ fn decode_frame(data: &[u8], limits: &Limits) -> Result<Frame, Error> {
                 let (w, h) = rsm_vp8::dims(c.body)?;
                 limits.check(w, h)?;
                 let d = rsm_vp8::decode(c.body, limits.max_pixels)?;
-                let mut rgba = webp_yuv::to_rgba(&d.y, &d.u, &d.v, d.y_stride, d.uv_stride, d.width, d.height);
+                let mut rgba = webp_yuv::to_rgba(d.y(), d.u(), d.v(), d.y_stride(), d.uv_stride(), d.width, d.height);
                 let rows = d.rows;
                 drop(d);
                 let (wu, hu) = (w as usize, h as usize);

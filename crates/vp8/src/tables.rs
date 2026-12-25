@@ -1,6 +1,7 @@
 // Tablas numericas de RFC 6386 (conteos verificados): probabilidades de los modos de subbloque
-// (seccion 11.5), de actualizacion de las de coeficientes (13.4) y por defecto (13.5), y los
-// cuantizadores (14.1). Licencia en THIRD-PARTY-NOTICES.txt.
+// (seccion 11.5), de actualizacion de las de coeficientes (13.4) y por defecto (13.5), los
+// cuantizadores (14.1), los modos de los fotogramas inter (16.1, 16.3 y 16.4), los vectores de
+// movimiento (17.2) y los filtros de subpixel (18.3). Licencia en THIRD-PARTY-NOTICES.txt.
 pub const COEFF_UPDATE_PROBS: [u8; 1056] = [
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 176, 246, 255, 255, 255, 255, 255, 255, 255, 255, 255, 223, 241, 252, 255, 255, 255, 255, 255, 255, 255, 255, 249, 253, 253, 255, 255, 255, 255,
@@ -113,4 +114,43 @@ pub const AC_Q: [u16; 128] = [
     44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102, 104,
     106, 108, 110, 112, 114, 116, 119, 122, 125, 128, 131, 134, 137, 140, 143, 146, 149, 152, 155, 158, 161, 164, 167, 170, 173, 177, 181, 185, 189, 193, 197,
     201, 205, 209, 213, 217, 221, 225, 229, 234, 239, 245, 249, 254, 259, 264, 269, 274, 279, 284,
+];
+/// Seccion 16.1: modos intra de los fotogramas inter (luma, color y subbloques).
+pub const YMODE_PROBS: [u8; 4] = [112, 86, 140, 37];
+pub const UV_MODE_PROBS: [u8; 3] = [162, 101, 204];
+pub const BMODE_PROBS: [u8; 9] = [120, 90, 79, 133, 87, 85, 80, 111, 151];
+/// Seccion 16.3: probabilidades del modo inter segun los votos de los vecinos.
+pub const MODE_CONTEXTS: [[u8; 4]; 6] = [[7, 1, 1, 143], [14, 18, 14, 107], [135, 64, 57, 68], [60, 56, 128, 65], [159, 134, 128, 34], [234, 188, 128, 28]];
+/// Seccion 16.4: reparto de un macrobloque con varios vectores.
+pub const SPLIT_PROBS: [u8; 3] = [110, 111, 150];
+pub const SUB_MV_PROBS: [[u8; 3]; 5] = [[147, 136, 18], [106, 145, 1], [179, 121, 1], [223, 1, 34], [208, 1, 1]];
+/// Seccion 17.2: probabilidades por defecto de los vectores (fila y columna) y las de cambiarlas.
+pub const DEFAULT_MV_PROBS: [[u8; 19]; 2] = [
+    [162, 128, 225, 146, 172, 147, 214, 39, 156, 128, 129, 132, 75, 145, 178, 206, 239, 254, 254],
+    [164, 128, 204, 170, 119, 235, 140, 230, 228, 128, 130, 130, 74, 148, 180, 203, 236, 254, 254],
+];
+pub const MV_UPDATE_PROBS: [[u8; 19]; 2] = [
+    [237, 246, 253, 253, 254, 254, 254, 254, 254, 254, 254, 254, 254, 254, 250, 250, 252, 254, 254],
+    [231, 243, 245, 253, 254, 254, 254, 254, 254, 254, 254, 254, 254, 254, 251, 251, 254, 254, 254],
+];
+/// Seccion 18.3: filtros de seis coeficientes y bilineales por octavos de pixel.
+pub const SIXTAP: [[i16; 6]; 8] = [
+    [0, 0, 128, 0, 0, 0],
+    [0, -6, 123, 12, -1, 0],
+    [2, -11, 108, 36, -8, 1],
+    [0, -9, 93, 50, -6, 0],
+    [3, -16, 77, 77, -16, 3],
+    [0, -6, 50, 93, -9, 0],
+    [1, -8, 36, 108, -11, 2],
+    [0, -1, 12, 123, -6, 0],
+];
+pub const BILINEAR: [[i16; 6]; 8] = [
+    [0, 0, 128, 0, 0, 0],
+    [0, 0, 112, 16, 0, 0],
+    [0, 0, 96, 32, 0, 0],
+    [0, 0, 80, 48, 0, 0],
+    [0, 0, 64, 64, 0, 0],
+    [0, 0, 48, 80, 0, 0],
+    [0, 0, 32, 96, 0, 0],
+    [0, 0, 16, 112, 0, 0],
 ];

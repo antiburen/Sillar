@@ -287,8 +287,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
 | webaudio | - | Web Audio DSP: node graph, `AudioParam`, channel mixing, resampling (no JavaScript) |
 | layout | dom, css, text | box and fragment tree |
-| vp8 | - | our own VP8 decoder (RFC 6386): key frames, the ones of lossy WebP; planes out, the caller converts colour |
-| codecs | arch (sys and media in tests) | our own decoders (Opus, Vorbis, MP3, FLAC and VP9; VP8 pending): media process and, for `decodeAudioData`, renderer |
+| vp8 | - | our own VP8 decoder (RFC 6386): lossy WebP and video; planes out, the caller converts colour |
+| codecs | arch (sys and media in tests) | our own decoders (Opus, Vorbis, MP3, FLAC and VP9): media process and, for `decodeAudioData`, renderer |
 | webapi-host | dom, css, webgl | web API contracts with the embedder: `Host` trait, 2D canvas (`CanvasBackend`, paths), WebGL (`WebGlBackend`) |
 | webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host, sys | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, workers, global setup; calls the areas through hooks (`areas.rs`) |
 | webapi-webgl | dom, js, webgl, webapi-host, webapi-core | WebGL 1 and 2 for scripts |

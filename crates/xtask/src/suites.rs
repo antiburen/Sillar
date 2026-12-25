@@ -133,6 +133,14 @@ pub const SUITES: &[Suite] = &[
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
+    Suite {
+        nombre: "codec-vp8",
+        variable: "RSM_VP8_VECTORES",
+        descripcion: "vectores oficiales de VP8 (`vp80-00-comprehensive`): `vectores` conformes bit a bit; la cifra la dan lineas `SUITE`",
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-vp8", "official_vectors", "--", "--nocapture"],
+        carpetas_wpt: false,
+        leer: leer_solo_genericas,
+    },
 ];
 
 fn cifra(s: &str) -> Option<u64> {

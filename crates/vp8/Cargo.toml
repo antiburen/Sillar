@@ -8,5 +8,9 @@ license.workspace = true
 
 [dependencies]
 
+[dev-dependencies]
+# MD5 por CNG en la prueba de los vectores.
+rsm-sys.workspace = true
+
 [lints]
 workspace = true

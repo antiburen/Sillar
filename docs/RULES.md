@@ -25,8 +25,8 @@ Chromium is a reference for architecture and behavior, never a dependency.
      Decoding Process Specification, Copyright 2018 The Alliance for Open Media; licenses at aomedia.org/license,
      royalty-free patent license): default probabilities, quantizers and filter kernels, each with its section and
      the notice in the file header.
-   - `crates/vp8/src/tables.rs`: numeric tables of VP8 from RFC 6386 (sections 11.5, 13.4, 13.5 and 14.1; BSD, notice
-     in `THIRD-PARTY-NOTICES.txt` 1.7). Only the numbers; no code of the RFC.
+   - `crates/vp8/src/tables.rs`: numeric tables of VP8 from RFC 6386 (sections 11.5, 13.4,
+     13.5, 14.1, 16.1, 16.3, 16.4, 17.2 and 18.3; BSD, notice in `THIRD-PARTY-NOTICES.txt` 1.7). Only the numbers; no code of the RFC.
    - `crates/tls/src/rfc8448.rs` (test data only): handshake traces from RFC 8448 (Copyright (c) 2019 IETF Trust and the
      document authors, under the IETF Trust Legal Provisions; notice in the file header).
    The VP9 tables come from its specification document (each one names its section).

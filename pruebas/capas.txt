@@ -13,7 +13,7 @@ crate rsm-files      0
 crate rsm-fsaccess   0
 crate rsm-codec      0
 crate rsm-av1        0
-crate rsm-vp8        0
+crate rsm-vp8        0  dev:rsm-sys
 crate rsm-url        0  dev:rsm-sys
 crate rsm-encoding   0  dev:rsm-sys
 crate rsm-dom        0

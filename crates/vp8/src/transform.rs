@@ -1,0 +1,76 @@
+//! Transformadas inversas (RFC 6386, seccion 14) y suma del residuo a la prediccion.
+
+/// Walsh-Hadamard de los DC de los dieciseis bloques de luma.
+pub(crate) fn inv_wht(i: &[i16; 16], o: &mut [i16; 16]) {
+    let mut tmp = [0i32; 16];
+    for c in 0..4 {
+        let a1 = i[c] as i32 + i[12 + c] as i32;
+        let b1 = i[4 + c] as i32 + i[8 + c] as i32;
+        let c1 = i[4 + c] as i32 - i[8 + c] as i32;
+        let d1 = i[c] as i32 - i[12 + c] as i32;
+        tmp[c] = a1 + b1;
+        tmp[4 + c] = c1 + d1;
+        tmp[8 + c] = a1 - b1;
+        tmp[12 + c] = d1 - c1;
+    }
+    for r in 0..4 {
+        let t = &tmp[r * 4..r * 4 + 4];
+        let a1 = t[0] + t[3];
+        let b1 = t[1] + t[2];
+        let c1 = t[1] - t[2];
+        let d1 = t[0] - t[3];
+        o[r * 4] = ((a1 + b1 + 3) >> 3) as i16;
+        o[r * 4 + 1] = ((c1 + d1 + 3) >> 3) as i16;
+        o[r * 4 + 2] = ((a1 - b1 + 3) >> 3) as i16;
+        o[r * 4 + 3] = ((d1 - c1 + 3) >> 3) as i16;
+    }
+}
+
+/// La transformada del coseno: la primera pasada deja enteros de 16 bits, como la referencia.
+fn idct_add(c: &[i16; 16], dst: &mut [u8], stride: usize, base: usize) {
+    const S: i32 = 35468;
+    const C: i32 = 20091;
+    let mut tmp = [0i32; 16];
+    for i in 0..4 {
+        let (i0, i4, i8, i12) = (c[i] as i32, c[4 + i] as i32, c[8 + i] as i32, c[12 + i] as i32);
+        let a1 = i0 + i8;
+        let b1 = i0 - i8;
+        let c1 = ((i4 * S) >> 16) - (i12 + ((i12 * C) >> 16));
+        let d1 = (i4 + ((i4 * C) >> 16)) + ((i12 * S) >> 16);
+        tmp[i] = (a1 + d1) as i16 as i32;
+        tmp[12 + i] = (a1 - d1) as i16 as i32;
+        tmp[4 + i] = (b1 + c1) as i16 as i32;
+        tmp[8 + i] = (b1 - c1) as i16 as i32;
+    }
+    for r in 0..4 {
+        let t = &tmp[r * 4..r * 4 + 4];
+        let a1 = t[0] + t[2];
+        let b1 = t[0] - t[2];
+        let c1 = ((t[1] * S) >> 16) - (t[3] + ((t[3] * C) >> 16));
+        let d1 = (t[1] + ((t[1] * C) >> 16)) + ((t[3] * S) >> 16);
+        let row = [(a1 + d1 + 4) >> 3, (b1 + c1 + 4) >> 3, (b1 - c1 + 4) >> 3, (a1 - d1 + 4) >> 3];
+        let o = base + r * stride;
+        for (p, v) in dst[o..o + 4].iter_mut().zip(row) {
+            *p = (*p as i32 + v).clamp(0, 255) as u8;
+        }
+    }
+}
+
+/// Suma el residuo de un bloque de 4x4 en `dst[base..]`.
+#[inline]
+pub(crate) fn add_block(c: &[i16; 16], dst: &mut [u8], stride: usize, base: usize) {
+    if c[1..].iter().all(|&v| v == 0) {
+        if c[0] == 0 {
+            return;
+        }
+        let dc = (c[0] as i32 + 4) >> 3;
+        for r in 0..4 {
+            let o = base + r * stride;
+            for p in &mut dst[o..o + 4] {
+                *p = (*p as i32 + dc).clamp(0, 255) as u8;
+            }
+        }
+    } else {
+        idct_add(c, dst, stride, base);
+    }
+}

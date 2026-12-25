@@ -546,6 +546,9 @@ dependencies = [
 [[package]]
 name = "rsm-vp8"
 version = "0.1.0"
+dependencies = [
+ "rsm-sys",
+]
 
 [[package]]
 name = "rsm-wasm"

@@ -1,18 +1,28 @@
 # rsm-vp8
 
-VP8 decoder written from [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386), in safe Rust. For now it decodes key
-frames (the ones in lossy WebP): boolean decoder, coefficients, intra prediction, inverse transforms and loop
-filter. Output is the Y, U and V planes; colour conversion belongs to the caller.
+VP8 decoder written from [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386), in safe Rust: single key frames (the
+ones in lossy WebP) and video streams, with inter frames, golden and alternate references and hidden frames. Output
+is the Y, U and V planes; colour conversion belongs to the caller. An empty packet shows nothing new, so the
+previous picture stays.
 
 ## Allowed dependencies
-None.
+None (`rsm-sys` in tests, for MD5).
 
 ## Public interface
-`dims`, `decode`, `Decoded`, `Error`.
+`dims`, `decode` (one key frame), `Decoder` (a video stream), `Picture`, `Error`.
 
 ## Security invariants
-- The declared size is checked against `max_pixels` before allocating anything.
-- A truncated frame returns the rows decoded up to the cut (`rows`), without panicking.
+- The declared size is checked against `max_pixels` before allocating anything, and a video key frame also has to
+  carry enough bytes for the modes of that many macroblocks.
+- Partitions that run past the data are an error in video; a truncated still returns the rows decoded up to the cut
+  (`rows`), without panicking.
+- Motion vectors may point anywhere: outside the picture the edge repeats. Every frame buffer is wholly written before
+  it is read, and a key frame of another size drops the old references before reserving.
+
+## Key files
+`src/lib.rs` (interface and references), `src/decode.rs` (macroblocks), `src/header.rs`, `src/modes.rs`,
+`src/coeffs.rs`, `src/intra.rs`, `src/mc.rs`, `src/filter.rs`, `src/tables.rs`.
 
 ## How to test
-`cargo test -p rsm-image` (lossy WebP vectors). Performance: `crates/image/examples/imgtool.rs`.
+`cargo test -p rsm-vp8` (hostile input; the official vectors if `RSM_VP8_VECTORES` is set) and
+`cargo test -p rsm-image` (lossy WebP). Performance: `crates/image/examples/imgtool.rs`.
