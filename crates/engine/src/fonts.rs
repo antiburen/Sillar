@@ -541,7 +541,7 @@ impl WebFonts {
             let FontFamily::Named(n) = f else { return false };
             let name = n.trim().to_lowercase();
             let Some(list) = self.by_family.get(&name) else {
-                if self.base.family_faces(&name).is_empty() {
+                if self.base.match_family(&name, &Default::default()).is_none() {
                     continue;
                 }
                 return false;

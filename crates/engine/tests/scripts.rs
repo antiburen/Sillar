@@ -3598,3 +3598,20 @@ fn images_with_nothing_to_load_take_no_room() {
     t.settle();
     assert_eq!(t.js(sizes), "0x0 0x0 0x0 40x0 16x16 16x16");
 }
+
+/// `Helvetica` y `Courier` en CSS usan las fuentes de Windows que Chrome pone en su lugar;
+/// `local()` no las encuentra por esos nombres y `document.fonts.check` las da por listas.
+#[test]
+fn css_font_names_that_windows_serves_with_another_family() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><span id=s style='font-size:100px'>mmmiiiWQ@</span>");
+    t.js("const width = f => { s.style.fontFamily = f + ', Verdana'; return s.offsetWidth }");
+    assert_eq!(
+        t.js("[width('Helvetica') === width('Arial'), width('courier') === width('\\'Courier New\\''), width('Arial') !== width('Verdana')].join()"),
+        "true,true,true"
+    );
+    assert_eq!(t.js("document.fonts.check('12px Helvetica')"), "true");
+    t.js("window.read = ''; new FontFace('h', 'local(\\'Helvetica\\')').load().then(() => read = 'loaded', e => read = e.name)");
+    t.settle();
+    assert_eq!(t.js("read"), "NetworkError");
+}

@@ -316,3 +316,30 @@ fn the_hyphen_does_not_load_a_reserve_font() {
     assert_eq!(source.loads.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(shaper.hyphen(&style("Times New Roman")), "\u{2010}");
 }
+
+/// Cinco nombres que Windows no tiene como fuentes que se puedan cargar se sirven, como en Chrome,
+/// con otra familia; una instalada con ese nombre gana, y `local()` no los sigue.
+#[test]
+fn windows_names_without_a_loadable_font_use_another_family() {
+    let db = need!(db());
+    let q = FontQuery::default();
+    let named = |db: &FontDb, family: &str| db.match_family(family, &q).map(|i| db.face(i).unwrap().full_name.clone());
+    for (name, other) in [
+        ("Courier", "Courier New"),
+        ("helvetica", "Arial"),
+        ("MS SANS SERIF", "Microsoft Sans Serif"),
+        ("MS Serif", "Times New Roman"),
+        ("Times", "Times New Roman"),
+    ] {
+        if db.family_faces(name).is_empty() {
+            assert_eq!(named(db, name), named(db, other), "{name}");
+        }
+    }
+    let mut faces = db.faces().to_vec();
+    let mut own = db.face(need!(db.match_family("Verdana", &q))).unwrap().clone();
+    own.family = "Helvetica".into();
+    own.families = vec!["Helvetica".into()];
+    faces.push(own);
+    let with = FontDb::new(faces, Arc::new(rsm_text::db::DirSource::system()), 1 << 20);
+    assert_eq!(named(&with, "helvetica"), named(db, "Verdana"));
+}

@@ -216,6 +216,21 @@ impl FamilyName {
     }
 }
 
+/// Nombres de CSS que en Windows se sirven con otra familia. Es comportamiento medido (el de
+/// Chrome), no una preferencia: `Courier`, `MS Sans Serif` y `MS Serif` son alli fuentes de mapa de
+/// bits (`.FON`) que DirectWrite no carga, y no hay ninguna `Helvetica` ni `Times` instaladas (el
+/// registro de Windows las sustituye). `local()` busca por el nombre de la cara y no los sigue.
+fn windows_alias(family: &str) -> Option<&'static str> {
+    const ALIASES: [(&str, &str); 5] = [
+        ("Courier", "Courier New"),
+        ("Helvetica", "Arial"),
+        ("MS Sans Serif", "Microsoft Sans Serif"),
+        ("MS Serif", "Times New Roman"),
+        ("Times", "Times New Roman"),
+    ];
+    ALIASES.iter().find(|(name, _)| name.eq_ignore_ascii_case(family.trim())).map(|(_, other)| *other)
+}
+
 /// Peticion de estilo (CSS font-weight, font-stretch en %, font-style).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontQuery {
@@ -481,7 +496,13 @@ impl FontDb {
     pub fn match_family(&self, family: &str, q: &FontQuery) -> Option<u32> {
         // Chrome entiende «system-ui» tambien entre comillas.
         let family = if family.eq_ignore_ascii_case("system-ui") { "Segoe UI" } else { family };
-        let cands = self.family_faces(family);
+        let mut cands = self.family_faces(family);
+        // Solo si no hay ninguna fuente con ese nombre: una Helvetica instalada gana.
+        if cands.is_empty()
+            && let Some(other) = windows_alias(family)
+        {
+            cands = self.family_faces(other);
+        }
         select(&self.faces, cands, q)
     }
 
