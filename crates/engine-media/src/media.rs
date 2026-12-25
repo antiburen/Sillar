@@ -105,6 +105,8 @@ pub struct Media {
     connected: bool,
     /// Ultima visibilidad comunicada al reproductor.
     watched: bool,
+    /// Lo ultimo que se le dijo de si es pequeno o casi no se ve.
+    ambient: bool,
     /// En la ventana flotante: el reproductor y el tamano natural que sabe el anfitrion.
     pub pip: Option<(u32, (u32, u32))>,
     /// El usuario pidio los controles, o quitarlos, en el menu contextual.
@@ -345,6 +347,7 @@ impl Medias {
             highlight: None,
             connected: false,
             watched: true,
+            ambient: false,
             touched: None,
             looping: false,
             loop_sent: None,
@@ -458,7 +461,7 @@ impl Medias {
                     m.gpu = false;
                     (m.control, m.frames, m.seen, m.picture) = (None, None, None, None);
                     // Un `play()` del mismo script llega antes de que se abra: sigue contando.
-                    (m.started, m.watched) = (!m.el.paused, true);
+                    (m.started, m.watched, m.ambient) = (!m.el.paused, true, false);
                     m.pool.clear();
                     (m.mse, m.mse_duration, m.mse_seconds, m.mse_meta) = (false, -1, f64::INFINITY, false);
                     m.mse_tracks.clear();

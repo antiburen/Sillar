@@ -27,9 +27,6 @@ mod menu;
 mod panel;
 mod pip;
 
-/// Distancia a la ventana a la que un video se da por visible.
-const MARGIN: f32 = 100.0;
-
 impl Doc {
     /// Novedad del reproductor `player`.
     pub(crate) fn media_event(&mut self, player: u32, u: MediaUpdate) {
@@ -48,20 +45,17 @@ impl Doc {
         }
         let base = self.view.shared.base();
         let nodes: Vec<NodeId> = self.view.shared.media.borrow().map.keys().copied().collect();
-        let (vw, vh) = self.view.env.css_size();
+        let view = self.view.env.css_size();
+        let px = self.view.env.px();
+        // La pestana entera: en un marco, mas que su ventana.
+        let top = self.view.env.screen.map_or(view, |s| (s.view.width as f32 / px, s.view.height as f32 / px));
         let shown = self.view.env.visible;
         let mut next: Option<Instant> = None;
         let mut redraw = false;
         for n in nodes {
             let doc = self.dom.doc();
             let full = self.view.fullscreen_element() == Some(n);
-            let near = full
-                || self
-                    .view
-                    .layout
-                    .bounding_client_rect(n)
-                    .is_some_and(|r| r.w > 0.0 && r.h > 0.0 && r.x < vw + MARGIN && r.right() > -MARGIN && r.y < vh + MARGIN && r.bottom() > -MARGIN);
-            let look = Look { full, near, shown, now };
+            let look = Look { full, rect: self.view.layout.bounding_client_rect(n), view, top, shown, now };
             self.view.shared.media.borrow_mut().tick_node(doc, n, &base, look, &mut next, &mut redraw, &mut || host.request_frame());
         }
         if redraw {

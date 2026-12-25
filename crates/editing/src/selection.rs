@@ -335,9 +335,14 @@ pub fn edge(doc: &Document, styles: &StyleEngine, last: bool) -> Option<TextPosi
 /// desplazamiento en unidades UTF-16)`: lo que necesita `window.find`.
 #[doc(hidden)] // interno de rsm-engine
 pub fn find_points(doc: &Document, styles: &StyleEngine, query: &str, case: bool) -> Vec<[(NodeId, u32); 2]> {
-    let utf16 = |n: NodeId, byte: usize| {
-        let t = doc.get(n).and_then(|x| x.as_text()).and_then(|t| t.get(..byte));
-        t.map_or(0, |t| t.encode_utf16().count() as u32)
+    // Los extremos llegan en orden: se cuenta desde el anterior del mismo nodo, no desde su principio.
+    let mut counted: Option<(NodeId, usize, u32)> = None;
+    let mut utf16 = |n: NodeId, byte: usize| {
+        let (from, units) = counted.filter(|c| c.0 == n && c.1 <= byte).map_or((0, 0), |c| (c.1, c.2));
+        let more = doc.get(n).and_then(|x| x.as_text()).and_then(|t| t.get(from..byte));
+        let units = units + more.map_or(0, |t| t.encode_utf16().count() as u32);
+        counted = Some((n, byte, units));
+        units
     };
     // Lo que no se ensena como texto de la pagina: controles y lo plegado de un `<details>`.
     let out_of_reach = |n: NodeId| {
@@ -356,7 +361,14 @@ pub fn find_points(doc: &Document, styles: &StyleEngine, query: &str, case: bool
     };
     let mut f = Find::default();
     f.search(doc, styles, query, case);
-    let ends = f.matches.iter().filter_map(|m| Some((m.first()?, m.last()?))).filter(|(a, z)| !out_of_reach(a.0) && !out_of_reach(z.0));
+    // Muchas coincidencias seguidas son del mismo nodo: se mira una vez.
+    let mut seen: Option<(NodeId, bool)> = None;
+    let mut reachable = |n: NodeId| {
+        let ok = seen.filter(|s| s.0 == n).map_or_else(|| !out_of_reach(n), |s| s.1);
+        seen = Some((n, ok));
+        ok
+    };
+    let ends = f.matches.iter().filter_map(|m| Some((m.first()?, m.last()?))).filter(|(a, z)| reachable(a.0) && reachable(z.0));
     ends.map(|(a, z)| [(a.0, utf16(a.0, a.1.start)), (z.0, utf16(z.0, z.1.end))]).collect()
 }
 

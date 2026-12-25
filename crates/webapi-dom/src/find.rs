@@ -30,11 +30,12 @@ pub(crate) fn window_members(c: Cls) -> Cls {
                 let forward = cmp_points(&doc, a, b) != Ordering::Greater;
                 if forward != backwards { b } else { a }
             });
+            // Vienen en orden: se busca partiendo en dos, sin comparar con cada una.
             let next = match from {
                 None if backwards => matches.last(),
                 None => matches.first(),
-                Some(p) if backwards => matches.iter().rev().find(|m| cmp_points(&doc, m[1], p) != Ordering::Greater),
-                Some(p) => matches.iter().find(|m| cmp_points(&doc, m[0], p) != Ordering::Less),
+                Some(p) if backwards => matches.partition_point(|m| cmp_points(&doc, m[1], p) != Ordering::Greater).checked_sub(1).and_then(|i| matches.get(i)),
+                Some(p) => matches.get(matches.partition_point(|m| cmp_points(&doc, m[0], p) == Ordering::Less)),
             };
             next.or_else(|| if backwards { matches.last() } else { matches.first() }.filter(|_| wrap)).copied()
         };

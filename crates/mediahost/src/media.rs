@@ -322,6 +322,8 @@ pub(crate) struct Early {
     pub preserves_pitch: Option<bool>,
     pub volume: Option<(f32, bool)>,
     pub hidden: bool,
+    /// Pequeno o casi fuera de la vista, segun su renderer.
+    pub ambient: bool,
     pub capture: bool,
 }
 
@@ -1345,8 +1347,14 @@ impl MediaHub {
         let Some(mixer) = lock(&self.inner.mixer).clone() else { return Vec::new() };
         let floating = *lock(&self.inner.floating);
         let players: Vec<Arc<Player>> = lock(&self.inner.players).values().cloned().collect();
-        let on = |p: &&Arc<Player>| mixer.playing(p.key) && mixer.has_video(p.key) && !lock(&p.early).hidden;
-        players.iter().filter(on).map(|p| (p.page, floating == Some((p.page, p.id)))).collect()
+        let shown = players.iter().filter(|p| mixer.playing(p.key) && mixer.has_video(p.key));
+        // En la flotante cuenta siempre; en la pagina, a la vista y, si no suena, grande.
+        let seen = shown.filter_map(|p| {
+            let floats = floating == Some((p.page, p.id));
+            let early = lock(&p.early);
+            (floats || !early.hidden && (!early.ambient || mixer.audible(p.key))).then_some((p.page, floats))
+        });
+        seen.collect()
     }
 
     /// El video que ensena la ventana flotante: se ve aunque su pagina no, asi que su reloj sigue.
@@ -1767,6 +1775,10 @@ impl MediaHub {
                 p.seeking.store(true, Ordering::Release);
             }
             MediaCommand::Loop { on } => return p.looping.store(on, Ordering::Release),
+            MediaCommand::Ambient { on } => {
+                early.ambient = on;
+                return;
+            }
             // Una sola vez por reproductor: cada repeticion crearia otro anillo y otra manija en el
             // renderer.
             MediaCommand::Capture {} if std::mem::replace(&mut early.capture, true) => return,
@@ -1781,7 +1793,7 @@ impl MediaHub {
                 MediaCommand::PreservesPitch { on } => early.preserves_pitch = Some(on),
                 MediaCommand::Volume { volume, muted } => early.volume = Some((volume, muted)),
                 MediaCommand::Visible { visible } => early.hidden = !visible,
-                MediaCommand::Loop { .. } | MediaCommand::Capture {} => {}
+                MediaCommand::Loop { .. } | MediaCommand::Ambient { .. } | MediaCommand::Capture {} => {}
             }
             return;
         }
@@ -1814,7 +1826,7 @@ impl MediaHub {
                 early.hidden = !visible;
                 p.to_media(&ToMedia::Visible { player: p.key, visible });
             }
-            MediaCommand::Loop { .. } => {}
+            MediaCommand::Loop { .. } | MediaCommand::Ambient { .. } => {}
             MediaCommand::Capture {} => capture_sound(&self.inner, &mixer, &p),
         }
     }

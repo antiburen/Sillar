@@ -331,8 +331,9 @@ Pistas de texto, fotogramas, tono y sesión de medios:
 - Pantalla y suspensión: mientras un `<video>` se reproduce a la vista (pestaña activa, ventana sin minimizar, o la
   ventana flotante) Windows no apaga la pantalla; mientras suena algo, no suspende el equipo. Se pide con
   `PowerCreateRequest` desde el navegador (se ve en `powercfg /requests`) y no cambia ningún ajuste. En pausa, oculto,
-  solo sonido o con el renderer colgado (se nota al darle entrada) no se sujeta la pantalla. A diferencia de Chrome, un vídeo mudo y pequeño que
-  se vea también la sujeta, y no se sabe si otra ventana tapa la nuestra.
+  solo sonido o con el renderer colgado (se nota al darle entrada) no se sujeta la pantalla. Un vídeo sin sonido
+  solo la sujeta si se ve al menos el 75 % de él y ocupa más del 20 % de la pestaña, como en Chrome. No se sabe si
+  otra ventana tapa la nuestra, ni si el marco de otro documento que lo contiene está fuera de la vista.
 - `navigator.wakeLock` (solo en contextos seguros, con la política `screen-wake-lock`): la pantalla sigue encendida
   mientras la página se vea; al ocultarse se sueltan sus `WakeLockSentinel` con `release`. Como mucho 256 a la vez.
   No la hay en un marco `about:blank`.

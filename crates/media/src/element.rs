@@ -98,6 +98,8 @@ pub enum Command {
     Volume(f64, bool),
     /// Si la imagen se ve.
     Visible(bool),
+    /// La imagen es pequena o casi no se ve: con el sonido apagado no pide la pantalla.
+    Ambient(bool),
     /// Atributo `loop` (el reproductor vuelve solo al principio y avisa con [`Update::Looped`]).
     Loop(bool),
     /// `preservesPitch` (encendido al abrir el reproductor).

@@ -594,6 +594,11 @@ impl Mixer {
         self.inner.lock().get(&player).is_some_and(|v| v.has_video)
     }
 
+    /// Si `player` tiene sonido y no esta callado por su pagina.
+    pub(crate) fn audible(&self, player: u32) -> bool {
+        self.inner.lock().get(&player).is_some_and(|v| v.has_audio && !v.muted && v.volume > 0.0)
+    }
+
     /// Si el video `player` tiene sonido.
     pub(crate) fn has_audio(&self, player: u32) -> bool {
         self.inner.lock().get(&player).is_some_and(|v| v.has_audio)

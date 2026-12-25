@@ -273,7 +273,7 @@ impl Players {
                         }
                         Command::Rate(r) => p.rate = r,
                         Command::Loop(on) => p.looping = on,
-                        Command::Volume(..) | Command::Visible(_) | Command::PreservesPitch(_) | Command::Capture => {}
+                        Command::Volume(..) | Command::Visible(_) | Command::Ambient(_) | Command::PreservesPitch(_) | Command::Capture => {}
                     }
                     p.last = Some(now);
                 }

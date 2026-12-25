@@ -12,11 +12,40 @@ use std::time::{Duration, Instant};
 pub struct Look {
     /// Esta a pantalla completa.
     pub full: bool,
-    /// Esta dentro de la ventana o cerca.
-    pub near: bool,
+    /// Su caja, en px CSS desde la esquina de la ventana.
+    pub rect: Option<rsm_layout::Rect>,
+    /// Ventana de su documento y la de la pestana (la misma salvo en un marco).
+    pub view: (f32, f32),
+    pub top: (f32, f32),
     /// El documento se ve.
     pub shown: bool,
     pub now: Instant,
+}
+
+/// Distancia a la ventana a la que un video se da por visible.
+const MARGIN: f32 = 100.0;
+/// Para que un video sin sonido sujete la pantalla: parte suya que se ve y parte de la pestana que
+/// ocupa, como en Chrome.
+const SEEN_PART: f32 = 0.75;
+const SCREEN_PART: f32 = 0.2;
+
+impl Look {
+    /// Dentro de la ventana o cerca.
+    fn near(&self) -> bool {
+        let (vw, vh) = self.view;
+        let close = |r: rsm_layout::Rect| r.w > 0.0 && r.h > 0.0 && r.x < vw + MARGIN && r.right() > -MARGIN && r.y < vh + MARGIN && r.bottom() > -MARGIN;
+        self.full || self.rect.is_some_and(close)
+    }
+
+    /// Lo bastante grande y a la vista para ser lo que se esta mirando.
+    fn prominent(&self) -> bool {
+        let ((vw, vh), (tw, th)) = (self.view, self.top);
+        let big = |r: rsm_layout::Rect| {
+            let seen = (r.right().min(vw) - r.x.max(0.0)).max(0.0) * (r.bottom().min(vh) - r.y.max(0.0)).max(0.0);
+            seen >= SEEN_PART * r.w * r.h && r.w * r.h > SCREEN_PART * tw * th
+        };
+        self.full || self.rect.is_some_and(big)
+    }
 }
 
 impl Medias {
@@ -91,7 +120,8 @@ impl Medias {
         redraw: &mut bool,
         request_frame: &mut dyn FnMut(),
     ) {
-        let Look { full, near, shown, now } = look;
+        let Look { full, shown, now, .. } = look;
+        let (near, ambient) = (look.near(), !look.prominent());
         if doc.get(n).is_none() {
             // El nodo ya no existe.
             let m = self.map.remove(&n);
@@ -125,6 +155,12 @@ impl Medias {
                 if let Some(p) = m.player {
                     self.orders.push(Order::Command(p, Command::Visible(watched)));
                 }
+            }
+            if let Some(p) = m.player
+                && video
+                && std::mem::replace(&mut m.ambient, ambient) != ambient
+            {
+                self.orders.push(Order::Command(p, Command::Ambient(ambient)));
             }
         }
         let Some(m) = self.map.get_mut(&n) else { return };

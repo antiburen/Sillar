@@ -1040,6 +1040,9 @@ wire_enum! {
         /// escribe en un anillo que lee el renderer y contesta `MediaEvent::CaptureRing`. No se
         /// deshace. De otro origen sin CORS, escribe ceros.
         Capture = 9 {},
+        /// El video es pequeno o casi no se ve: con el sonido apagado no sujeta la pantalla. Es lo
+        /// unico que el renderer puede decir sobre ella, y solo la quita.
+        Ambient = 10 { on: bool },
     }
 }
 

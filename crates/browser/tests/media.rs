@@ -555,9 +555,13 @@ fn html(path: &str) -> Option<String> {
              await when('canplaythrough'); await v.play(); await when('ended'); say(n()); v.load(); say('BYTES ' + n());",
         ),
         "/pantalla" => page(
-            "<video id=v src=/clip.mp4 muted loop width=320 height=180></video><audio id=a src=/clip.mp4 loop muted></audio>",
+            "<video id=v src=/clip.mp4 muted loop width=640 height=360></video><audio id=a src=/clip.mp4 loop muted></audio>",
             "const step = () => new Promise(r => addEventListener('click', r, { once: true }));
              await when('canplaythrough'); await v.play(); say('MUDO'); await step();
+             v.width = 200; v.height = 120; say('PEQUENO'); await step();
+             v.muted = false; say('PEQUENO CON SONIDO'); await step();
+             v.muted = true; v.width = 640; v.height = 360; v.style.cssText = 'position:fixed;top:-200px'; say('FUERA'); await step();
+             v.style.cssText = ''; say('DE VUELTA'); await step();
              v.muted = false; say('SONORO'); await step();
              v.pause(); say('PARADO'); await step();
              a.muted = false; await a.play(); say('SOLO AUDIO');",
@@ -1814,7 +1818,7 @@ fn decoded_byte_counts_are_those_of_the_file() {
 }
 
 /// Lo que se le pediria a Windows (pantalla, equipo) segun lo que se reproduce y se ve: un video
-/// a la vista sujeta la pantalla, con sonido ademas el equipo; en pausa, oculto o solo audio no
+/// a la vista sujeta la pantalla (sin sonido, solo si es grande), con sonido ademas el equipo; en pausa, oculto o solo audio no
 /// sujeta la pantalla. Cerrada la pagina o muerto su renderer no queda nada.
 #[test]
 fn a_video_in_view_keeps_the_screen_on_and_sound_keeps_the_computer_awake() {
@@ -1829,6 +1833,11 @@ fn a_video_in_view_keeps_the_screen_on_and_sound_keeps_the_computer_awake() {
     wants(&mut r, (false, false));
     r.p.set_visible(page, true);
     wants(&mut r, (true, false));
+    for (shown, what) in [("PEQUENO", (false, false)), ("PEQUENO CON SONIDO", (true, true)), ("FUERA", (false, false)), ("DE VUELTA", (true, false))] {
+        r.click(600, 380);
+        r.until(shown);
+        wants(&mut r, what);
+    }
     r.click(600, 380);
     r.until("SONORO");
     wants(&mut r, (true, true));

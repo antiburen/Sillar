@@ -49,3 +49,14 @@ fn find_scrolls_to_what_it_selects() {
     t.tick(50);
     assert_eq!(t.js("scrollY > 2000"), "true");
 }
+
+/// Miles de coincidencias en un solo nodo grande: las posiciones salen en UTF-16 y en orden.
+#[test]
+fn find_counts_through_a_large_text_node() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body><pre id=p></pre><script>var s = getSelection(); p.textContent = '\u{1f600}a '.repeat(300000)</script>");
+    let ends = "[find('a'), s.anchorOffset, s.focusOffset].join()";
+    assert_eq!(t.js(ends), "true,2,3");
+    assert_eq!(t.js(ends), "true,6,7");
+    assert_eq!(t.js("s.removeAllRanges(); [find('a', false, true), s.anchorOffset, s.focusOffset].join()"), "true,39998,39999");
+}
