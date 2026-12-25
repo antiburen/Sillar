@@ -172,6 +172,7 @@ impl Queue {
             credentials: take(&mut self.credentials),
             capture: take(&mut self.capture),
             devices: take(&mut self.devices),
+            codecs: take(&mut self.codecs),
             window_navs: take(&mut self.window_navs),
             title: take(&mut self.title),
             fullscreen: take(&mut self.fullscreen),

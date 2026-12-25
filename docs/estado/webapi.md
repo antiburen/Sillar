@@ -608,11 +608,12 @@ vuelta al navegador: decimas de milisegundo, frente a microsegundos en Chrome.
 Un hilo del navegador atiende a todos los origenes. Cargar uno con 50.000 entradas lo ocupa cerca de 1 s, reescribir su
 indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen los indices de todos.
 
-## WebCodecs: datos, `ImageDecoder` y `AudioDecoder`
+## WebCodecs: datos, `ImageDecoder`, `AudioDecoder` y `VideoDecoder`
 
 `VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
-ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList`, `ImageTrack` y `AudioDecoder` en contextos seguros.
-No hay todavía decodificador de vídeo ni codificadores, y por eso esos nombres no existen.
+ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList`, `ImageTrack` y `AudioDecoder` en contextos seguros;
+`VideoDecoder`, en contextos seguros y por ahora solo en ventanas y marcos. No hay codificadores, y por eso esos
+nombres no existen.
 
 - `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de
   otro fotograma o de una imagen (`img`, SVG, `canvas`, `OffscreenCanvas`, `ImageBitmap`, `video`), y sirve de fuente a
@@ -677,6 +678,33 @@ decodificadores del audio de la página:
   - No hay HE-AAC (`mp4a.40.5`, `mp4a.40.29`) ni `mp4a.66`.
   - Como mucho 8 canales (2 en MP3, 32 en PCM) y, en PCM, de 3000 a 768000 Hz; Chrome dice que sí a cualquiera.
   - Un trozo de MP3 tiene que empezar en una trama.
+
+`VideoDecoder` (H.264 `avc1.`/`avc3.` Baseline, Main y High de 8 bits, en Annex B o con `avcC`), con el decodificador
+de Windows en el proceso de medios aislado (ver [medios](medios.md)):
+
+- Los trozos van al proceso de medios con una ventana de 8 sin admitir; `dequeue` llega al admitirlos, cada fotograma en
+  su tarea y `flush()` tras el último. Cada fotograma es `NV12` con la marca y la duración de su trozo, el tamaño
+  codificado y lo visible del flujo, y el color del flujo o el de la configuración; `rotation`, `flip` y
+  `displayAspect*` de la configuración. `reset()` corta al momento y guarda el decodificador para una configuración
+  igual; reconfigurar sin `flush` entrega antes lo de la anterior.
+- **Claves:** tras `configure` o `flush` hace falta un trozo `key` que además tenga una imagen IDR o un punto de
+  recuperación (`DataError`, con los textos de Chrome).
+- **Memoria:** cada fotograma cuenta en el tope de arriba antes de devolver su hueco: una página que no los cierra
+  frena a su decodificador (y solo a él) hasta que cierra alguno. Los huecos compartidos tienen además su tope en el
+  navegador.
+- `isConfigSupported` contesta con lo que el navegador ya anunció que decodifica: no lanza ningún proceso.
+- Diferencias con Chrome:
+  - Siempre en baja latencia; `optimizeForLatency` no cambia nada.
+  - `prefer-hardware` no se admite (decodifica por software). Ni `avc1.6E…`/`F4…` (10 bits, 4:4:4), VP8, VP9, AV1 ni
+    HEVC.
+  - Los fotogramas son `NV12` (Chrome da `I420` con `avcC`).
+  - Un nivel H.264 que no existe se rechaza, y también 8192x8192 (Chrome dice que sí).
+  - Un flujo que no dice su color sale como BT.601 si mide menos de 720 líneas (Chrome, BT.709).
+  - El decodificador de Windows se calla algunos datos estropeados donde Chrome da `Decoding error.`; los que tienen un
+    byte de NAL imposible o un NAL vacío sí cierran con `EncodingError`.
+  - Como mucho 16 decodificadores abiertos por documento y 32 por pestaña (`QuotaExceededError`); uno configurado y
+    sin cerrar no se recoge solo, y mientras tanto la página no entra en la caché de ida y vuelta.
+  - No hay `VideoDecoder` en workers (en uno anidado dará `NotSupportedError`).
 
 ## Cámara y micrófono
 

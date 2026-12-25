@@ -1806,6 +1806,20 @@ pub trait Host {
     fn credentials_send(&mut self, op: crate::credentials::CredentialsOp) {
         let _ = op;
     }
+    /// El integrador decodifica video para este documento (`codec_send`): sin ello,
+    /// `VideoDecoder` no existe.
+    fn video_codecs(&mut self) -> bool {
+        false
+    }
+    /// Si ahora mismo decodifica H.264. Puede esperar a saberlo; no abre nada.
+    fn video_decodes(&mut self) -> bool {
+        false
+    }
+    /// Lo que la pagina hace con su decodificador de video numero `decoder`; contesta con
+    /// `Window::codec_event`.
+    fn codec_send(&mut self, decoder: u32, op: crate::codecs::CodecOp) {
+        let _ = (decoder, op);
+    }
     /// El integrador da acceso a los dispositivos del equipo a este documento: sin el,
     /// `navigator.geolocation` y sus interfaces no existen.
     fn devices(&mut self) -> bool {

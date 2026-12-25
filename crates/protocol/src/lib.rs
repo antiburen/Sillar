@@ -12,6 +12,7 @@
 pub mod autofill;
 pub mod capture;
 pub mod captureproc;
+pub mod codecs;
 pub mod credentials;
 pub mod devices;
 pub mod drag;

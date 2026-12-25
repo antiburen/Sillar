@@ -442,6 +442,9 @@ impl e::ScriptServices for Services {
     fn passkeys(&mut self) -> bool {
         self.features & p::frame_features::CREDENTIALS != 0
     }
+    fn video_codecs(&mut self) -> bool {
+        true
+    }
     fn devices(&mut self) -> bool {
         self.features & p::frame_features::DEVICES != 0
     }
@@ -1086,6 +1089,9 @@ impl e::Host for Bridge<'_> {
     fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp) {
         self.0.device(op);
     }
+    fn codec_send(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+        self.0.codec(decoder, op);
+    }
     fn coord_send(&mut self, ctx: u32, op: rsm_webapi::CoordOp) {
         if let Some(m) = coord_msg(op) {
             self.after_writes().coord(ctx, m);
@@ -1324,6 +1330,9 @@ impl PageEngine for Engine {
     }
     fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {
         self.page.device_event(&mut Bridge(host, &self.services), ev);
+    }
+    fn codec_event(&mut self, host: &mut dyn EngineHost, decoder: u32, ev: rsm_webapi::codecs::CodecEvent) {
+        self.page.codec_event(&mut Bridge(host, &self.services), decoder, ev);
     }
     fn drag(&mut self, host: &mut dyn EngineHost, tell: p::drag::DragTell) -> Option<p::drag::DragAsk> {
         let (seq, tell) = crate::drag::to_page(tell);

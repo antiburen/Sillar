@@ -682,6 +682,7 @@ impl Process {
                     frame_acks: Vec::new(),
                     pixels: Vec::new(),
                     uploads: HashMap::new(),
+                    codecs: Default::default(),
                     navigated: false,
                     leaving: false,
                     loaded: 0,
@@ -797,6 +798,7 @@ impl Process {
             | T::PermissionStates { page, .. }
             | T::Capture { page, .. }
             | T::Device { page, .. }
+            | T::Codec { page, .. }
             | T::Drag { page, .. }
             | T::FrameRendered { page, .. }
             | T::FrameFocus { page, .. }
@@ -856,7 +858,13 @@ impl Process {
     /// Atiende el mensaje `m` de la pagina `page_id`.
     fn handle_page(&mut self, page_id: PageId, m: ToRenderer) {
         use ToRenderer as T;
-        let Some(p) = self.pages.get_mut(&page_id) else { return };
+        let Some(p) = self.pages.get_mut(&page_id) else {
+            // La manija de memoria de una pagina ya cerrada no se queda aqui.
+            if let T::Codec { event, .. } = m {
+                crate::codecs::discard(event);
+            }
+            return;
+        };
         // Un PDF lo muestra el visor y lo demas el motor de paginas: si cambia, cambia el motor.
         if let T::LoadDocument { response, .. } = &m
             && pdf_view::is_pdf(&response.content_type) != p.pdf
@@ -888,6 +896,7 @@ impl Process {
                 p.parts = Vec::new();
                 p.ws_parts = HashMap::new();
                 h.uploads.clear();
+                h.codecs = Default::default();
                 start_document(e.as_mut(), h, doc, &response, secure_context, |h| Self::flush(&self.chan, &mut self.outbox, h));
             }
             T::DocumentData { doc, data, .. } if doc == h.doc => e.document_data(h, &data.0),
@@ -1083,6 +1092,11 @@ impl Process {
                 e.capture_event(h, event)
             }
             T::Device { doc, event, .. } if doc == h.doc => e.device_event(h, devices::to_page(event)),
+            T::Codec { doc, decoder, event, .. } => {
+                if let Some(ev) = h.codecs.event(doc == h.doc, decoder, event) {
+                    e.codec_event(h, decoder, ev);
+                }
+            }
             T::Drag { doc, tell, .. } if doc == h.doc => {
                 if let Some(ask) = e.drag(h, tell) {
                     h.out.push(ToBrowser::Drag { page: h.id, doc, ask });

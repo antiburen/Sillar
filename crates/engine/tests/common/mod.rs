@@ -126,6 +126,8 @@ pub struct Fake {
     pub coord: Vec<rsm_webapi::CoordOp>,
     /// Peticiones de claves de acceso de la pagina.
     pub credentials: Vec<rsm_webapi::credentials::CredentialsOp>,
+    /// Lo que hacen los `VideoDecoder` de la pagina, con su numero.
+    pub codecs: Vec<(u32, rsm_webapi::codecs::CodecOp)>,
 }
 
 impl Fake {
@@ -156,6 +158,9 @@ impl Fake {
 }
 
 impl Host for Fake {
+    fn codec_send(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+        self.codecs.push((decoder, op));
+    }
     fn credentials_send(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
         self.credentials.push(op);
     }
@@ -358,6 +363,8 @@ pub struct Services {
     pub webgl: bool,
     /// Se ofrecen claves de acceso.
     pub passkeys: bool,
+    /// Se decodifica video (`VideoDecoder`; lo que manda va a `Fake::codecs`).
+    pub video: bool,
     /// Quien contesta un `XMLHttpRequest` sincrono; sin el, error de red.
     pub sync: Option<SyncFetch>,
 }
@@ -412,6 +419,9 @@ impl ScriptServices for Services {
     }
     fn passkeys(&mut self) -> bool {
         self.passkeys
+    }
+    fn video_codecs(&mut self) -> bool {
+        self.video
     }
     fn dialog(&mut self, kind: ScriptDialog<'_>, message: &str) -> Option<String> {
         let default = match kind {

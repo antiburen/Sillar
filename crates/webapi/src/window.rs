@@ -1297,7 +1297,9 @@ impl Window {
             || rsm_webapi_coord::busy(&self.cx)
             || rsm_webapi_audio::running(&self.cx)
             || rsm_webapi_credentials::busy(&self.cx)
-            || rsm_webapi_devices::busy(&self.cx);
+            || rsm_webapi_devices::busy(&self.cx)
+            // Sin runtime esta en un agente, que ya bloquea.
+            || self.rt.0.as_deref().is_some_and(|rt| rsm_webapi_codecs::busy(&self.cx, rt));
         // Con el runtime compartido, el documento no se puede congelar aparte.
         let shared_worker = crate::worker::shared_connected(&self.cx);
         unload || self.is_shared() || self.worker_threads() > 0 || self.cx.idb.busy.get() || shared_worker || areas
@@ -1642,6 +1644,13 @@ impl Window {
     /// Respuesta o novedad de un dispositivo del equipo (ver [`Host::device_send`]).
     pub fn device_event(&mut self, ev: crate::devices::DeviceEvent) {
         rsm_webapi_devices::receive(&self.cx, ev);
+    }
+    /// Fotograma o novedad del decodificador de video `decoder` (ver [`Host::codec_send`]).
+    pub fn codec_event(&mut self, decoder: u32, event: crate::codecs::CodecEvent) {
+        self.run(move |cx, rt| {
+            // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
+            let _ = rsm_webapi_codecs::codec_event(cx, rt, decoder, event);
+        });
     }
     /// Respuesta a una peticion de claves de acceso (ver [`Host::credentials_send`]).
     pub fn credentials_event(&mut self, ev: crate::credentials::CredentialsEvent) {

@@ -6,4 +6,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod codec;
+/// Flujos H.264 escritos a mano para las pruebas, tambien las del navegador.
+#[doc(hidden)]
+pub mod h264_by_hand;
 pub mod media;

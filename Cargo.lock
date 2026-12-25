@@ -792,8 +792,10 @@ dependencies = [
  "rsm-codecs",
  "rsm-image",
  "rsm-js",
+ "rsm-media",
  "rsm-opus",
  "rsm-webapi-core",
+ "rsm-webapi-host",
 ]
 
 [[package]]

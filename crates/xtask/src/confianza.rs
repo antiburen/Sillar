@@ -19,6 +19,7 @@ pub const PERMITIDOS: &[&str] = &[
     "crates/webapi-capture/src/lib.rs",
     "crates/webapi-capture/src/stream.rs",
     "crates/webapi-codecs/src/audio_decoder.rs",
+    "crates/webapi-codecs/src/video_decoder.rs",
     "crates/webapi-coord/src/lib.rs",
     "crates/webapi-core/src/data.rs",
     "crates/webapi-core/src/eventloop.rs",

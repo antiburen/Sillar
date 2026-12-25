@@ -2,6 +2,7 @@
 
 use crate::autofill::{AutofillField, FieldRole, SubmittedForm};
 use crate::capture::{CaptureEvent, CaptureOp, MAX_DEVICES};
+use crate::codecs::{CodecEvent, CodecOp};
 use crate::credentials::{CredentialsEvent, CredentialsOp};
 use crate::devices::{DeviceEvent, DeviceOp};
 use crate::drag::{DragAsk, DragItem, DragTell};
@@ -34,6 +35,7 @@ wire_enum! {
     // rango 1200..=1299: dispositivos
     // rango 1300..=1399: arrastrar y soltar
     // rango 1400..=1499: imprimir
+    // rango 1500..=1599: decodificadores de video
     /// Del navegador al renderer.
     pub enum ToRenderer {
         /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `rsm_text::db::encode_index`.
@@ -294,6 +296,8 @@ wire_enum! {
         Credentials = 500 { page: PageId, doc: DocumentId, event: CredentialsEvent },
         /// Novedad de un dispositivo que pidio el documento.
         Device = 1200 { page: PageId, doc: DocumentId, event: DeviceEvent },
+        /// Novedad del `VideoDecoder` numero `decoder` del documento.
+        Codec = 1500 { page: PageId, doc: DocumentId, decoder: u32, event: CodecEvent },
         /// Novedad de un arrastre.
         Drag = 1300 { page: PageId, doc: DocumentId, tell: DragTell },
         /// Fin y tamanos del cuerpo del documento (Navigation Timing), antes de `DocumentEnd`.
@@ -350,6 +354,7 @@ wire_enum! {
     // rango 1200..=1299: dispositivos
     // rango 1300..=1399: arrastrar y soltar
     // rango 1400..=1499: imprimir
+    // rango 1500..=1599: decodificadores de video
     /// Del renderer al navegador. Todo se valida como hostil.
     pub enum ToBrowser {
         Hello = 1 { version: u16 },
@@ -598,6 +603,8 @@ wire_enum! {
         Capture = 900 { page: PageId, doc: DocumentId, op: CaptureOp },
         /// Lo que el documento pide a un dispositivo del equipo (`navigator.geolocation`).
         Device = 1200 { page: PageId, doc: DocumentId, op: DeviceOp },
+        /// Lo que el documento hace con su `VideoDecoder` numero `decoder`.
+        Codec = 1500 { page: PageId, doc: DocumentId, decoder: u32, op: CodecOp },
         /// Arrastrar y soltar.
         Drag = 1300 { page: PageId, doc: DocumentId, ask: DragAsk },
         /// Termino el worker `ctx` (nunca 0) del documento: se van sus canales, locks y peticiones.
@@ -1023,6 +1030,7 @@ impl ToRenderer {
             }
             Locks { event, .. } => check(event.is_valid(), "Web Locks"),
             Credentials { event, .. } => check(event.is_valid(), "claves de acceso"),
+            Codec { event, .. } => check(event.is_valid(), "decodificador de video"),
             PermissionStates { permissions, .. } => check(permissions & !crate::decisions::ALL == 0, "decisiones de permisos"),
             Capture { event: CaptureEvent::Devices { devices, .. }, .. } => {
                 check(devices.len() <= MAX_DEVICES && devices.iter().all(|d| d.is_valid()), "dispositivos")
@@ -1241,6 +1249,7 @@ impl ToBrowser {
             Broadcast { op, .. } => check(op.is_valid(), "BroadcastChannel"),
             Locks { op, .. } => check(op.is_valid(), "Web Locks"),
             Credentials { op, .. } => check(op.is_valid(), "claves de acceso"),
+            Codec { op, .. } => check(op.is_valid(), "decodificador de video"),
             Capture { op: CaptureOp::Open { exact, ideal, .. }, .. } => {
                 check(exact.len() <= crate::capture::MAX_ID && ideal.len() <= crate::capture::MAX_ID, "captura")
             }

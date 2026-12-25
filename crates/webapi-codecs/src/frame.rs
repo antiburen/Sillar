@@ -143,8 +143,44 @@ fn quarter(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u16> {
     if !deg.is_finite() {
         return Err(cx.type_error(rt, "Failed to construct 'VideoFrame': Failed to read the 'rotation' property: The provided double value is non-finite."));
     }
-    // Al multiplo de 90 mas cercano; a igual distancia, al mayor.
-    Ok((((deg.rem_euclid(360.0) / 90.0 + 0.5).floor() % 4.0) as u16) * 90)
+    Ok(quarter_of(deg))
+}
+
+/// Al multiplo de 90 mas cercano (finito); a igual distancia, al mayor.
+pub(crate) fn quarter_of(deg: f64) -> u16 {
+    (((deg.rem_euclid(360.0) / 90.0 + 0.5).floor() % 4.0) as u16) * 90
+}
+
+/// Un fotograma que acaba de dar un decodificador de video.
+pub(crate) struct Decoded {
+    /// Tamano codificado, con los planos NV12 sin huecos en `data` (contada en `charge`).
+    pub size: (u32, u32),
+    pub data: Vec<u8>,
+    pub charge: Charge,
+    pub visible: Rect,
+    pub display: (u32, u32),
+    pub rotation: u16,
+    pub flip: bool,
+    pub timestamp: i64,
+    pub duration: Option<u64>,
+    pub color: ColorSpace,
+}
+
+pub(crate) fn decoded(d: Decoded) -> Frame {
+    let format = Format::by_name("NV12").unwrap_or(&crate::layout::FORMATS[0]);
+    let pixels = Pixels { format, width: d.size.0, height: d.size.1, data: Data::Packed(d.data), _charge: d.charge };
+    Frame {
+        drawn: None,
+        pixels: Some(Arc::new(pixels)),
+        format,
+        visible: d.visible,
+        display: d.display,
+        rotation: d.rotation,
+        flip: d.flip,
+        timestamp: d.timestamp,
+        duration: d.duration,
+        color: d.color,
+    }
 }
 
 /// Lo que comparten los dos diccionarios del constructor.

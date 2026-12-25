@@ -6,3 +6,4 @@ pub mod capture;
 pub(crate) mod clipboard;
 pub(crate) mod dialogs;
 pub mod passkeys;
+mod video_decoder;

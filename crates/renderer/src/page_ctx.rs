@@ -34,6 +34,8 @@ pub(crate) struct PageCtx {
     pub(crate) pixels: Vec<u8>,
     /// Cuerpos grandes que el navegador aun no tiene enteros (ver `ToBrowser::UploadChunk`).
     pub(crate) uploads: HashMap<RequestId, Upload>,
+    /// Las memorias de fotogramas de los `VideoDecoder` del documento.
+    pub(crate) codecs: crate::codecs::Codecs,
     /// El documento ha pedido irse desde la ultima vez que se miro.
     pub(crate) navigated: bool,
     /// Se va o se esconde: falta que los marcos cuenten lo escrito (`report_left_behind`).
@@ -58,6 +60,7 @@ impl PageCtx {
             frame_acks: Vec::new(),
             pixels: Vec::new(),
             uploads: HashMap::new(),
+            codecs: Default::default(),
             navigated: false,
             leaving: false,
             loaded: 0,
@@ -449,6 +452,9 @@ impl EngineHost for PageCtx {
     }
     fn device(&mut self, op: rsm_webapi::devices::DeviceOp) {
         self.out.push(ToBrowser::Device { page: self.id, doc: self.doc, op: devices::to_browser(op) });
+    }
+    fn codec(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+        self.codecs.send((self.id, self.doc), decoder, op, &mut self.out);
     }
     fn credentials(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
         if let Some(op) = passkeys::to_browser(op) {

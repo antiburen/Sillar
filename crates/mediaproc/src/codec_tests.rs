@@ -4,158 +4,7 @@ use rsm_protocol::media::MAX_MEDIA_CHUNK;
 use std::collections::HashSet;
 use std::sync::mpsc;
 
-// ---- H.264 escrito a mano ----
-//
-// Imagenes enteras de macrobloques I_PCM (muestras sin comprimir) de un solo tono, con el orden de
-// presentacion que se pida (POC de tipo 0) y sin `bitstream_restriction`: asi se ve que sale cada
-// una, en su sitio, con una piramide de B o sin ella.
-
-#[derive(Default)]
-struct Bits {
-    out: Vec<u8>,
-    used: u32,
-}
-
-impl Bits {
-    fn u(&mut self, n: u32, v: u32) {
-        for i in (0..n).rev() {
-            if self.used == 0 {
-                self.out.push(0);
-            }
-            if let Some(last) = self.out.last_mut() {
-                *last |= (((v >> i) & 1) as u8) << (7 - self.used);
-            }
-            self.used = (self.used + 1) % 8;
-        }
-    }
-    fn ue(&mut self, v: u32) {
-        let n = 32 - (v + 1).leading_zeros();
-        self.u(n - 1, 0);
-        self.u(n, v + 1);
-    }
-    fn align(&mut self) {
-        self.used = 0;
-    }
-    fn end(mut self) -> Vec<u8> {
-        self.u(1, 1);
-        self.out
-    }
-}
-
-fn nal(header: u8, rbsp: Vec<u8>) -> Vec<u8> {
-    let mut out = vec![header];
-    let mut zeros = 0;
-    for b in rbsp {
-        if zeros >= 2 && b <= 3 {
-            out.push(3);
-            zeros = 0;
-        }
-        zeros = if b == 0 { zeros + 1 } else { 0 };
-        out.push(b);
-    }
-    out
-}
-
-fn sps(mb_width: u32, mb_height: u32) -> Vec<u8> {
-    sps_of(mb_width, mb_height, 0)
-}
-
-/// `order_type`: 0, el orden de presentacion va en cada rodaja; 2, es el de decodificacion.
-fn sps_of(mb_width: u32, mb_height: u32, order_type: u32) -> Vec<u8> {
-    let mut b = Bits::default();
-    b.u(8, 77); // Main
-    b.u(8, 0);
-    b.u(8, 30);
-    b.ue(0); // sps
-    b.ue(0); // log2 de frame_num
-    b.ue(order_type);
-    if order_type == 0 {
-        b.ue(4); // log2 de POC
-    }
-    b.ue(1); // imagenes de referencia
-    b.u(1, 0);
-    b.ue(mb_width - 1);
-    b.ue(mb_height - 1);
-    b.u(4, 0b1100); // solo fotogramas, direct 8x8, sin recorte, sin VUI
-    nal(0x67, b.end())
-}
-
-fn pps() -> Vec<u8> {
-    let mut b = Bits::default();
-    b.ue(0);
-    b.ue(0);
-    b.u(2, 0);
-    for v in [0, 0, 0] {
-        b.ue(v);
-    }
-    b.u(3, 0);
-    for v in [0, 0, 0] {
-        b.ue(v); // qp, qs y desplazamiento de croma: cero se escribe igual con signo
-    }
-    b.u(3, 0b100); // con control del filtro
-    nal(0x68, b.end())
-}
-
-fn slice(idr: bool, frame_num: u32, poc: Option<u32>, macroblocks: u32, luma: u8) -> Vec<u8> {
-    let mut b = Bits::default();
-    b.ue(0);
-    b.ue(7); // I
-    b.ue(0);
-    b.u(4, frame_num % 16);
-    if idr {
-        b.ue(0);
-    }
-    if let Some(poc) = poc {
-        b.u(8, poc % 256);
-    }
-    b.u(if idr { 2 } else { 1 }, 0); // marcado de referencias
-    b.ue(0); // qp
-    b.ue(1); // sin filtro
-    for _ in 0..macroblocks {
-        b.ue(25); // I_PCM
-        b.align();
-        b.out.extend(std::iter::repeat_n(luma, 256));
-        b.out.extend(std::iter::repeat_n(128, 128));
-    }
-    nal(if idr { 0x65 } else { 0x41 }, b.end())
-}
-
-/// El tono de la imagen que se presenta en el puesto `n`.
-fn tone(n: u32) -> u8 {
-    (32 + 18 * n) as u8
-}
-
-/// Las rodajas de las imagenes en orden de decodificacion; `order`: el puesto en que se presenta
-/// cada una. La primera es IDR.
-fn pictures(mb_width: u32, mb_height: u32, order: &[u32]) -> Vec<Vec<u8>> {
-    order.iter().enumerate().map(|(i, &at)| slice(i == 0, i as u32, Some(2 * at), mb_width * mb_height, tone(at))).collect()
-}
-
-fn annexb(nals: &[&[u8]]) -> Vec<u8> {
-    nals.iter().flat_map(|n| [&[0, 0, 0, 1][..], n].concat()).collect()
-}
-
-/// Los trozos Annex B de un flujo: el primero con sus conjuntos de parametros.
-fn chunks(mb_width: u32, mb_height: u32, order: &[u32]) -> Vec<(bool, Vec<u8>)> {
-    let (s, p) = (sps(mb_width, mb_height), pps());
-    let slices = pictures(mb_width, mb_height, order);
-    slices.iter().enumerate().map(|(i, x)| if i == 0 { (true, annexb(&[&s, &p, x])) } else { (false, annexb(&[x])) }).collect()
-}
-
-fn avcc(mb_width: u32, mb_height: u32) -> Vec<u8> {
-    let (s, p) = (sps(mb_width, mb_height), pps());
-    let mut v = vec![1, 77, 0, 30, 0xff, 0xe1];
-    v.extend((s.len() as u16).to_be_bytes());
-    v.extend(&s);
-    v.push(1);
-    v.extend((p.len() as u16).to_be_bytes());
-    v.extend(&p);
-    v
-}
-
-fn with_length(x: &[u8]) -> Vec<u8> {
-    [&(x.len() as u32).to_be_bytes()[..], x].concat()
-}
+use crate::h264_by_hand::*;
 
 // ---- El navegador de la prueba ----
 
@@ -446,10 +295,21 @@ fn bad_input_ends_the_decoder_with_its_reason() {
     b.open(10, (0, 0), avcc(4, 4));
     b.chunk(10, 0, true, &[0, 0, 4, 0, 0x65]);
     assert_eq!(b.error(10), BROKEN);
+    // Una cabecera de NAL con el bit prohibido.
+    b.open(16, (0, 0), Vec::new());
+    b.chunk(16, 0, true, &[0, 0, 0, 1, 0xff, 1, 2, 3]);
+    assert_eq!(b.error(16), BROKEN);
+    // Un NAL de cero bytes.
+    b.open(14, (0, 0), avcc(4, 4));
+    b.chunk(14, 0, true, &[0, 0, 0, 0]);
+    assert_eq!(b.error(14), BROKEN);
     // Un trozo vacio.
     b.open(11, (0, 0), Vec::new());
     b.chunk(11, 0, true, &[]);
     assert_eq!(b.error(11), BROKEN);
+    b.open(15, (0, 0), avcc(4, 4));
+    b.chunk(15, 0, true, &[]);
+    assert_eq!(b.error(15), BROKEN);
     // Una parte fuera de sitio.
     b.open(12, (0, 0), Vec::new());
     b.codecs.message(ToMedia::CodecChunk { decoder: 12, number: 0, offset: 1, total: 3, key: true, data: Bytes(vec![1]) });
@@ -500,6 +360,28 @@ fn a_stuck_step_is_reported_once() {
     drop(mine);
     let told: Vec<FromMedia> = std::iter::from_fn(|| theirs.recv().ok()).map(|b| FromMedia::decode(&b).unwrap()).collect();
     assert_eq!(told, [FromMedia::CodecError { decoder: 1, kind: RESOURCES }]);
+}
+
+/// Crear el decodificador en el sistema tambien es un paso: si no acaba, el vigilante avisa.
+#[test]
+fn a_decoder_that_is_never_created_is_reported() {
+    let (mine, theirs) = Channel::pair().unwrap();
+    let (mine, watch) = (Arc::new(mine), Watch::default());
+    let mut codecs = Codecs::new(mine.clone(), watch.clone());
+    codecs.create = |_, _, _, _| loop {
+        std::thread::park();
+    };
+    codecs.message(ToMedia::CodecOpen { decoder: 4, codec: VIDEO_CODEC_H264, width: 64, height: 64, config: Bytes(Vec::new()) });
+    for _ in 0..=STUCK_SECONDS {
+        watch.tick(&mine);
+    }
+    // Cerrar el canal no vale: el hilo atascado guarda su extremo.
+    mine.send(&FromMedia::CodecReleased { decoder: 9 }.encode()).unwrap();
+    let mut told = Vec::new();
+    while !matches!(told.last(), Some(FromMedia::CodecReleased { .. })) {
+        told.push(FromMedia::decode(&theirs.recv().unwrap()).unwrap());
+    }
+    assert_eq!(told, [FromMedia::CodecError { decoder: 4, kind: RESOURCES }, FromMedia::CodecReleased { decoder: 9 }]);
 }
 
 /// Vacia `decoder` y espera su respuesta, copiando lo que de: `false` si ya habia fallado.

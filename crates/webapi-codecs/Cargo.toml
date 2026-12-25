@@ -1,6 +1,6 @@
 [package]
 name = "rsm-webapi-codecs"
-description = "WebCodecs para scripts: VideoFrame, AudioData, los trozos codificados, VideoColorSpace e ImageDecoder"
+description = "WebCodecs para scripts: VideoFrame, AudioData, los trozos codificados, VideoColorSpace y sus decodificadores"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -11,7 +11,9 @@ rsm-codecs.workspace = true
 rsm-opus.workspace = true
 rsm-image.workspace = true
 rsm-js.workspace = true
+rsm-media.workspace = true
 rsm-webapi-core.workspace = true
+rsm-webapi-host.workspace = true
 
 [lints]
 workspace = true

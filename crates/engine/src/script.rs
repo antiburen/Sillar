@@ -114,6 +114,8 @@ pub(crate) struct Queue {
     pub capture: Vec<w::capture::CaptureOp>,
     /// Lo pedido a los dispositivos del equipo.
     pub devices: Vec<w::devices::DeviceOp>,
+    /// Lo que hacen los `VideoDecoder`, con su numero.
+    pub codecs: Vec<(u32, w::codecs::CodecOp)>,
     /// Navegaciones de otras ventanas: (destino, URL, reemplaza, con gesto).
     pub window_navs: Vec<(w::WindowRef, String, bool, bool)>,
     pub title: Option<String>,
@@ -1512,6 +1514,16 @@ impl w::Host for Bridge {
         if q.used.devices + q.devices.len() < MAX_QUEUED {
             q.devices.push(op);
         }
+    }
+    fn video_codecs(&mut self) -> bool {
+        self.services(false, |s| s.video_codecs())
+    }
+    fn video_decodes(&mut self) -> bool {
+        self.gpu_formats().has(rsm_media::mime::codec::H264)
+    }
+    fn codec_send(&mut self, decoder: u32, op: w::codecs::CodecOp) {
+        // Lo acota la API: pocos trozos sin admitir y un aviso por fotograma.
+        self.out().codecs.push((decoder, op));
     }
     fn credentials_send(&mut self, op: w::credentials::CredentialsOp) {
         let mut q = self.out();

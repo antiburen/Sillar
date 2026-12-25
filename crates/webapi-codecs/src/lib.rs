@@ -1,7 +1,8 @@
 //! WebCodecs para scripts: los datos (`VideoFrame`, `AudioData`, `EncodedVideoChunk`,
 //! `EncodedAudioChunk` y `VideoColorSpace`) y los decodificadores de imagenes (`ImageDecoder`, en
-//! `image`) y de audio (`AudioDecoder`, en `audio_decoder`, con sus codecs en `audio_codec`).
-//! Todavia no hay decodificador de video ni codificadores.
+//! `image`), de audio (`AudioDecoder`, en `audio_decoder`, con sus codecs en `audio_codec`) y de
+//! video (`VideoDecoder`, en `video_decoder`, que pide al integrador que decodifique). Todavia no
+//! hay codificadores.
 //!
 //! Todo lo que llega es hostil: los tamanos se comprueban con aritmetica comprobada antes de
 //! reservar, las opciones se leen enteras antes de tocar ningun bufer (un `valueOf` puede
@@ -26,6 +27,7 @@ mod layout;
 mod memory;
 mod source;
 mod transfer;
+mod video_decoder;
 
 pub use memory::{holding, released};
 pub use source::image_of;
@@ -49,10 +51,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     frame::register(cx, rt, reg);
     image::register(cx, rt, reg);
     audio_decoder::register(cx, rt, reg);
+    video_decoder::register(cx, rt, reg);
     Ok(())
 }
 
-/// Fuera de un contexto seguro los decodificadores no existen.
+/// Fuera de un contexto seguro los decodificadores no existen, ni `VideoDecoder` sin un
+/// integrador que decodifique.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if !rsm_webapi_core::page::secure_context(cx) {
@@ -60,6 +64,10 @@ pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         for name in ["AudioDecoder", "ImageDecoder", "ImageTrack", "ImageTrackList"] {
             rt.delete_property(global, name).map_err(|e| cx.jerr(e))?;
         }
+    }
+    if !rsm_webapi_core::page::secure_context(cx) || !cx.host().video_codecs() {
+        let global = rt.global_object();
+        rt.delete_property(global, "VideoDecoder").map_err(|e| cx.jerr(e))?;
     }
     Ok(())
 }
@@ -70,8 +78,10 @@ struct Jobs {
     next: u32,
     /// Los trabajos mandados, por su numero, con su decodificador.
     list: Vec<(u32, Rooted)>,
-    /// Los decodificadores de audio que esperan a que quede memoria.
+    /// Los decodificadores que esperan a que quede memoria.
     stalled: Vec<Rooted>,
+    /// Los `VideoDecoder` abiertos en el integrador, por su numero.
+    video: Vec<(u32, Rooted)>,
 }
 
 /// Como en Chrome, un constructor que pide un argumento lo dice en su `length`.
@@ -111,6 +121,20 @@ fn send(cx: &Cx, rt: &mut Runtime, object: Value, bytes: usize, job: Job) -> Res
         // El integrador devuelve lo que se le dio.
         Err(_) => Ok(Ok(())),
     }
+}
+
+/// Llega una novedad del decodificador de video `decoder` del integrador.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn codec_event(cx: &Cx, rt: &mut Runtime, decoder: u32, event: rsm_webapi_host::codecs::CodecEvent) -> Res<()> {
+    video_decoder::event(cx, rt, decoder, event)
+}
+
+/// Si el documento tiene algun `VideoDecoder` abierto en el integrador.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn busy(cx: &Cx, rt: &Runtime) -> bool {
+    let holder = cx.misc(rt, "codecJobs");
+    let Some(d) = cx.obj_data(rt, holder) else { return false };
+    cx.s.borrow().objs.get(d).and_then(|o| o.area::<Jobs>()).is_some_and(|j| !j.video.is_empty())
 }
 
 /// Llega lo que hizo otro hilo.

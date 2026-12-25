@@ -699,6 +699,11 @@ pub trait Host {
     fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp) {
         let _ = op;
     }
+    /// Lo que el documento hace con su decodificador de video `decoder`; la respuesta llega con
+    /// [`crate::Page::codec_event`].
+    fn codec_send(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+        let _ = (decoder, op);
+    }
     /// El elemento del marco `key` tiene caja en la pagina, o dejo de tenerla.
     fn frame_rendered(&mut self, key: u32, rendered: bool) {
         let _ = (key, rendered);
@@ -944,6 +949,10 @@ pub trait ScriptServices {
     }
     /// El integrador ofrece claves de acceso (WebAuthn) a este documento.
     fn passkeys(&mut self) -> bool {
+        false
+    }
+    /// El integrador decodifica video para este documento (ver [`Host::codec_send`]).
+    fn video_codecs(&mut self) -> bool {
         false
     }
     /// El integrador da acceso a los dispositivos del equipo a este documento.

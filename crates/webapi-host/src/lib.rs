@@ -18,6 +18,8 @@ pub mod canvas_api;
 pub mod canvas_path;
 /// Camara y microfono: los tipos de `Host::capture_send`.
 pub mod capture;
+/// Lo que la pagina pide a los decodificadores de video del integrador.
+pub mod codecs;
 /// Claves de acceso (WebAuthn): los tipos de `Host::credentials_send`.
 pub mod credentials;
 /// Content Security Policy: politicas y comparacion de fuentes.

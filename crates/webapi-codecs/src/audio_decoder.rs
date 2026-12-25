@@ -441,6 +441,8 @@ pub fn wake(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                 (s.stalled, s.listed) = (false, false);
             }
             schedule(cx, rt, object, &d);
+        } else if let Some(video) = crate::peek::<crate::video_decoder::Decoder>(cx, rt, object) {
+            crate::video_decoder::unstall(cx, rt, object, &video);
         }
     }
     Ok(())

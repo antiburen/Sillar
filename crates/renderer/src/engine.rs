@@ -311,6 +311,10 @@ pub trait EngineHost {
     fn device(&mut self, op: rsm_webapi::devices::DeviceOp) {
         let _ = op;
     }
+    /// Lo que el documento hace con su decodificador de video `decoder`.
+    fn codec(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+        let _ = (decoder, op);
+    }
     /// Peticion de claves de acceso del documento.
     fn credentials(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
         let _ = op;
@@ -562,6 +566,8 @@ pub trait PageEngine {
     fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: rsm_webapi::CoordEvent) {}
     /// Respuesta o novedad de un dispositivo que pidio el documento.
     fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {}
+    /// Fotograma o novedad de un decodificador de video del documento.
+    fn codec_event(&mut self, host: &mut dyn EngineHost, decoder: u32, ev: rsm_webapi::codecs::CodecEvent) {}
     /// Un paso de un arrastre. Devuelve lo que se contesta, si espera respuesta.
     fn drag(&mut self, host: &mut dyn EngineHost, tell: rsm_protocol::drag::DragTell) -> Option<rsm_protocol::drag::DragAsk> {
         None

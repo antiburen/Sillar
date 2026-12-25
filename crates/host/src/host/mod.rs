@@ -2549,6 +2549,7 @@ impl Processes {
             | B::Credentials { page, doc, .. }
             | B::Capture { page, doc, .. }
             | B::Device { page, doc, .. }
+            | B::Codec { page, doc, .. }
             | B::Drag { page, doc, .. }
             | B::CoordGone { page, doc, .. }
             | B::Cache { page, doc, .. }
@@ -2691,7 +2692,11 @@ impl Processes {
         let frozen = p.frozen;
         let media = matches!(
             m,
-            B::AudioOpen { .. } | B::MediaOpen { .. } | B::MediaOpenMse { .. } | B::MediaCommand { command: rsm_protocol::MediaCommand::Play {}, .. }
+            B::AudioOpen { .. }
+                | B::MediaOpen { .. }
+                | B::MediaOpenMse { .. }
+                | B::MediaCommand { command: rsm_protocol::MediaCommand::Play {}, .. }
+                | B::Codec { op: rsm_protocol::codecs::CodecOp::Open { .. }, .. }
         );
         let frames = matches!(m, B::FrameNavigate { .. } | B::FrameSandbox { .. } | B::NavigateFrame { .. } | B::Window { .. });
         match frozen {
@@ -2752,6 +2757,7 @@ impl Processes {
             B::Credentials { doc, op, .. } => return self.on_credentials(host_id, page, doc, op, out),
             B::Capture { doc, op, .. } => return self.on_capture(page, doc, op),
             B::Device { doc, op, .. } => return self.on_device(host_id, page, doc, op, out),
+            B::Codec { doc, decoder, op, .. } => return self.on_codec(page, doc, decoder, op, out),
             B::Drag { doc, ask, .. } => return self.on_drag(page, doc, ask),
             B::CoordGone { doc, ctx, .. } => return self.on_coord_gone(host_id, page, doc, ctx),
             B::Cache { doc, ctx, data, .. } => return self.on_cache(host_id, page, doc, ctx, &data.0, out),
@@ -3420,6 +3426,7 @@ impl Processes {
             | B::Credentials { .. }
             | B::Capture { .. }
             | B::Device { .. }
+            | B::Codec { .. }
             | B::Drag { .. }
             | B::Fullscreen { .. }
             | B::PointerLock { .. }

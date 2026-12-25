@@ -80,6 +80,8 @@ pub fn is_control(m: &ToRenderer) -> bool {
         | R::WindowState { .. }
         | R::Credentials { .. }
         | R::Device { .. }
+        // Los avisos de un decodificador de video, en su orden: la memoria antes que sus fotogramas.
+        | R::Codec { .. }
         | R::AutofillFill { .. }
         | R::TestEval { .. }
         | R::FrameLoaded { .. }

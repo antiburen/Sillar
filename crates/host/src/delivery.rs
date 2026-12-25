@@ -117,6 +117,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::WindowState { page, .. }
         | R::Credentials { page, .. }
         | R::Device { page, .. }
+        | R::Codec { page, .. }
         | R::Drag { page, .. }
         | R::AutofillFill { page, .. }
         | R::TestEval { page, .. }

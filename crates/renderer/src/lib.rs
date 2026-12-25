@@ -13,6 +13,7 @@ use rsm_strings as strings;
 mod area;
 mod capture;
 mod clipboard;
+mod codecs;
 pub mod compositor;
 mod devices;
 mod drag;

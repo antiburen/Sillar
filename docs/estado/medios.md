@@ -403,10 +403,14 @@ No soportado o pendiente:
 - La latencia de salida (unos 120 ms en cola) no se descuenta más allá de lo que informa WASAPI, y la sincronía no se ha medido
   con un dispositivo real: las pruebas usan un sumidero nulo.
 
-## Decodificadores sueltos (para `VideoDecoder`)
+## Decodificadores sueltos (`VideoDecoder`)
 
 El proceso de medios sabe decodificar H.264 trozo a trozo y dar cada fotograma en NV12 en huecos de memoria compartida
-(`rsm-mediaproc`, `codec.rs`). Falta la otra mitad: el navegador todavía no abre ninguno y `VideoDecoder` no existe.
+(`rsm-mediaproc`, `codec.rs`). El navegador (`rsm-mediahost`, `media/codec.rs`) los reparte: crea la memoria de los
+huecos (el proceso escribe, el renderer solo lee), con un tope de 256 MiB por pestaña y 512 MiB en total, y comprueba
+los dos lados: un renderer que devuelve un hueco que no tiene, se pasa de la ventana (8 trozos, 16 MiB) o de 32
+`flush` sin contestar termina, y el proceso de medios que da un hueco que no debe, también. Van en el proceso de medios
+del renderer, así que los de incógnito van aparte. Como mucho 16 por documento y 32 por pestaña.
 
 - El decodificador de Windows va en baja latencia. Medido con 25 flujos reales (WPT) y 23 copias suyas sin
   `bitstream_restriction`, con fotogramas B y pirámide de B: el orden de presentación y la marca de cada fotograma salen
@@ -415,3 +419,4 @@ El proceso de medios sabe decodificar H.264 trozo a trozo y dar cada fotograma e
 - La baja latencia cuesta caudal: 150 fotogramas de 1080p, mediana de 1,27 s frente a 0,80 s (equipo cargado). Chrome
   159 solo en software tarda 0,44-0,60 s.
 - Empieza con 2 huecos y pide 4 si tiene que esperar por ellos; a los 10 s sin trozos los suelta.
+- El vigilante de atascos cuenta también la creación del decodificador en el sistema.

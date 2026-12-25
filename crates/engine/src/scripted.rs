@@ -1026,6 +1026,9 @@ impl Doc {
         for op in q.devices {
             host.device_send(op);
         }
+        for (decoder, op) in q.codecs {
+            host.codec_send(decoder, op);
+        }
         for (target, url, replace, user_gesture) in q.window_navs {
             let req = NavigationRequest {
                 url,
@@ -1400,6 +1403,7 @@ impl Queue {
             && self.credentials.is_empty()
             && self.capture.is_empty()
             && self.devices.is_empty()
+            && self.codecs.is_empty()
             && self.window_navs.is_empty()
             && self.title.is_none()
             && !self.frame

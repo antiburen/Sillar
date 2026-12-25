@@ -322,7 +322,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi-coord | js, webapi-host, webapi-core | `BroadcastChannel` and Web Locks for scripts (`coord.js`); the browser does the distribution |
 | webapi-tasks | js, webapi-core | `scheduler` and `TaskController` (`scheduler.js`), `Observable` and `EventTarget.when` (`observable.js`), `ReportingObserver` (`reporting.js`) and `requestAnimationFrame` in dedicated workers (`frames.js`) |
 | webapi-credentials | codec, js, webapi-host, webapi-core | passkeys (WebAuthn) for scripts: `navigator.credentials`, `PublicKeyCredential`; the browser decides and talks to the authenticator |
-| webapi-codecs | codecs, opus, image, js, webapi-core | WebCodecs data for scripts: `VideoFrame` (also a source for canvas and WebGL), `AudioData`, the encoded chunks, `VideoColorSpace`, `ImageDecoder` and `AudioDecoder`; clone and transfer to workers; the memory cap of media data |
+| webapi-codecs | codecs, opus, image, js, media, webapi-host, webapi-core | WebCodecs for scripts: `VideoFrame` (also a source for canvas and WebGL), `AudioData`, the encoded chunks, `VideoColorSpace`, `ImageDecoder`, `AudioDecoder` and `VideoDecoder` (which asks the embedder to decode); clone and transfer to workers; the memory cap of media data |
 | webapi-capture | js, webapi-host, webapi-core | `navigator.mediaDevices` (`enumerateDevices`, `devicechange`) for scripts; the browser decides what each document sees |
 | webapi-devices | js, webapi-host, webapi-core | devices of the machine for scripts: `navigator.geolocation` (`geolocation.js`), game pads (`gamepad.js`), motion sensors (`sensors.js`) and speech synthesis (`speech.js`); the browser checks, asks and is the only one that talks to Windows |
 | webapi-dom | dom, url, html, js, webapi-core | Loose DOM for scripts: `TreeWalker` and `NodeIterator`, HTML and XML serialization, `DOMParser` and `XMLSerializer`; `ResizeObserver`, `IntersectionObserver` and `DataTransfer` (`datatransfer.js`), and the script API of `Range` and `Selection`; the `HTML*Element`, `SVGElement` and `MathMLElement` classes |
@@ -362,7 +362,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | captureproc | sys, media, protocol | isolated capture process: the only one that talks to camera and microphone drivers; lists devices and writes open streams into shared memory |
 | host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the queue to the interface thread |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
-| mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio |
+| mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
 | rsmium | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |

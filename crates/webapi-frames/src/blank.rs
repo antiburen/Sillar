@@ -815,6 +815,10 @@ impl Host for BlankHost {
     fn devices(&mut self) -> bool {
         self.with(false, |h| h.devices())
     }
+    /// Como la ventana; decodificar aqui falla con `NotSupportedError`.
+    fn video_codecs(&mut self) -> bool {
+        self.with(false, |h| h.video_codecs())
+    }
     fn device_allowed(&mut self, what: rsm_webapi_host::devices::Policy) -> bool {
         self.with(false, |h| h.device_allowed(what))
     }

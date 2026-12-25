@@ -33,6 +33,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize,
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
+mod codec;
+pub use codec::Caller;
+
 /// Reproductores abiertos a la vez por pagina.
 pub const MAX_PLAYERS_PER_PAGE: usize = 48;
 /// Salidas de `AudioContext` abiertas a la vez por pagina. Las demas no suenan: su contexto
@@ -491,6 +494,8 @@ impl GpuCounters {
 
 pub(crate) struct Inner {
     cfg: MediaConfig,
+    /// Los `VideoDecoder` de las paginas.
+    codecs: codec::Codecs,
     gpu_counters: Arc<GpuCounters>,
     processes: Mutex<HashMap<(u32, MediaProfile), Arc<Process>>>,
     /// Lanzamientos en curso, por la misma clave. El arranque puede tardar minutos (ver
@@ -804,6 +809,7 @@ impl Inner {
                 x.fail(3, "el decodificador se cerro");
             }
         }
+        self.codecs.process_gone(&p);
         // Quien ejecuta esto es el hilo lector de ese canal: soltarlo aqui seria esperarse a si mismo.
         let _ = std::thread::Builder::new().name("rsm-medios-fin".into()).spawn(move || drop(p));
     }
@@ -834,9 +840,11 @@ impl Inner {
             | F::GpuRelease { player, .. }
             | F::GpuShow { player, .. }
             | F::GpuClose { player } => *player,
-            // El navegador aun no abre decodificadores sueltos: quien habla de ellos no es de fiar.
             F::CodecNeeds { .. } | F::CodecFrame { .. } | F::CodecTaken { .. } | F::CodecFlushed { .. } | F::CodecError { .. } | F::CodecReleased { .. } => {
-                return self.process_gone(owner, Some(id));
+                if !self.codecs.message(owner.0, m) {
+                    self.process_gone(owner, Some(id));
+                }
+                return;
             }
         };
         let Some(p) = self.player(key) else { return };
@@ -1157,6 +1165,7 @@ impl MediaHub {
         MediaHub {
             inner: Arc::new(Inner {
                 cfg,
+                codecs: codec::Codecs::default(),
                 gpu_counters: Arc::default(),
                 processes: Mutex::default(),
                 launching: Mutex::default(),
@@ -1853,6 +1862,7 @@ impl MediaHub {
 
     /// La pagina cambio de documento.
     pub fn close_page(&self, page: PageId) {
+        self.inner.codecs.close_where(|p, _| p == page);
         self.close_where(|p| p.page == page);
         self.close_outputs_where(|o| o.page == page);
     }
@@ -1866,6 +1876,7 @@ impl MediaHub {
 
     /// El renderer termino: sus procesos de medios tambien.
     pub fn close_host(&self, host: u32) {
+        self.inner.codecs.close_where(|_, h| h == host);
         self.close_where(|p| p.host == host);
         self.inner.cancel_launches(|k| k.0 == host);
         self.close_outputs_where(|o| o.host == host);
@@ -1941,12 +1952,15 @@ impl MediaHub {
 
     /// Termina los procesos que llevan un rato sin reproductores.
     pub fn housekeeping(&self, now: Instant) {
+        // Antes que `processes`: nunca los dos candados a la vez en este orden.
+        let decoding = self.inner.codecs.processes();
         let Ok(mut g) = self.inner.processes.try_lock() else { return };
         if g.is_empty() {
             return;
         }
         let players: Vec<Arc<Player>> = lock(&self.inner.players).values().cloned().collect();
-        let used: Vec<usize> = players.iter().filter_map(|p| lock(&p.process).as_ref().map(|q| Arc::as_ptr(q) as usize)).collect();
+        let mut used: Vec<usize> = players.iter().filter_map(|p| lock(&p.process).as_ref().map(|q| Arc::as_ptr(q) as usize)).collect();
+        used.extend(decoding);
         // Uno recien pedido puede no constar aun en su reproductor: el plazo lo protege.
         let expired: Vec<_> = g
             .iter()

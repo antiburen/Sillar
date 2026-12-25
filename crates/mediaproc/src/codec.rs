@@ -98,11 +98,15 @@ pub(crate) struct Codecs {
     map: HashMap<u32, Handle>,
     watch: Watch,
     idle: Duration,
+    /// Como se crea cada uno (las pruebas ponen uno que no acaba).
+    create: Create,
 }
+
+type Create = fn(u32, Arc<Channel>, (u32, u32), &[u8]) -> Result<Session, u8>;
 
 impl Codecs {
     pub(crate) fn new(chan: Arc<Channel>, watch: Watch) -> Codecs {
-        Codecs { chan, map: HashMap::new(), watch, idle: IDLE }
+        Codecs { chan, map: HashMap::new(), watch, idle: IDLE, create: Session::open }
     }
 
     fn fail(&mut self, decoder: u32, kind: u8) {
@@ -168,14 +172,19 @@ impl Codecs {
             return self.fail(decoder, UNSUPPORTED);
         }
         let (tx, rx) = wait::channel();
-        let pulse = Arc::new(AtomicU32::new(0));
+        // Crear el decodificador en el sistema es su primer paso.
+        let pulse = Arc::new(AtomicU32::new(1));
         let watched = Watched { decoder, pulse: Arc::downgrade(&pulse), step: 0, seconds: 0 };
         self.watch.0.lock().unwrap_or_else(|p| p.into_inner()).push(watched);
-        let (chan, idle) = (self.chan.clone(), self.idle);
-        let spawned = std::thread::Builder::new().name("rsm-codec".into()).spawn(move || match Session::open(decoder, chan.clone(), size, &config) {
-            Ok(mut s) => s.run(&rx, &pulse, idle),
-            Err(kind) => {
-                let _ = chan.send(&FromMedia::CodecError { decoder, kind }.encode());
+        let (chan, idle, create) = (self.chan.clone(), self.idle, self.create);
+        let spawned = std::thread::Builder::new().name("rsm-codec".into()).spawn(move || {
+            let created = create(decoder, chan.clone(), size, &config);
+            pulse.store(0, Ordering::Relaxed);
+            match created {
+                Ok(mut s) => s.run(&rx, &pulse, idle),
+                Err(kind) => {
+                    let _ = chan.send(&FromMedia::CodecError { decoder, kind }.encode());
+                }
             }
         });
         if spawned.is_err() {
@@ -244,7 +253,8 @@ impl Session {
     }
 
     fn run(&mut self, rx: &wait::Receiver<Cmd>, pulse: &AtomicU32, idle: Duration) {
-        let mut step = 0u32;
+        // El 1 fue la creacion.
+        let mut step = 1u32;
         loop {
             // Antes de cada paso: un `reset` o un cierre no esperan a la cola.
             let waiting = match rx.try_recv() {
@@ -354,15 +364,31 @@ impl Session {
     }
 
     fn packet(&self, number: u32, key: bool, data: Vec<u8>) -> Result<Packet, u8> {
+        // Un trozo vacio esta roto (con `avcC` quedarian los parametros, y no se notaria).
+        if data.is_empty() {
+            return Err(BROKEN);
+        }
         let data = match &self.avc {
             Some((length, sets)) => {
+                // Un NAL vacio es un trozo roto, como en Chrome (el decodificador del sistema lo pasa
+                // por alto sin decir nada).
+                let mut at = 0;
+                while let Some(header) = data.get(at..at + *length) {
+                    let size = header.iter().fold(0usize, |a, b| (a << 8) | usize::from(*b));
+                    if size == 0 {
+                        return Err(BROKEN);
+                    }
+                    at = at.saturating_add(*length + size);
+                }
                 let mut out = Vec::new();
                 fmp4::avc_to_annexb(&data, *length, false, if key { sets } else { &[] }, &mut out).ok_or(BROKEN)?;
                 out
             }
             None => data,
         };
-        if data.is_empty() {
+        // El bit prohibido de una cabecera de NAL a uno: datos rotos (el decodificador del sistema
+        // los salta sin decir nada; Chrome da error). Tras `00 00 01` solo puede haber una cabecera.
+        if data.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] & 0x80 != 0) {
             return Err(BROKEN);
         }
         Packet::new(0, &data, i64::from(number) * TICKS, TICKS, key).map_err(|_| RESOURCES)

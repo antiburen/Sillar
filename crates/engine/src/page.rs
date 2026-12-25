@@ -600,6 +600,14 @@ impl Page {
         self.sync(host);
     }
 
+    /// Fotograma o novedad del decodificador de video `decoder` (ver [`Host::codec_send`]).
+    pub fn codec_event(&mut self, host: &mut dyn Host, decoder: u32, ev: rsm_webapi::codecs::CodecEvent) {
+        if let Some(d) = &mut self.doc {
+            d.js(|w| w.codec_event(decoder, ev));
+        }
+        self.sync(host);
+    }
+
     /// Respuesta o novedad de [`Host::device_send`].
     pub fn device_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::devices::DeviceEvent) {
         if let Some(d) = &mut self.doc {
