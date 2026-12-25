@@ -41,6 +41,15 @@ impl rsm_net::BodySource for FromDisk {
     }
 }
 
+/// El rango `span` de un archivo elegido, para quien lo lee desde cualquier punto.
+fn from_file(source: Arc<rsm_files::Source>, span: FileSpan) -> rsm_mediahost::OpenAt {
+    Box::new(move |skip| {
+        let part = Part::File { source: source.clone(), offset: span.offset, len: span.len };
+        let pieces = rsm_files::Pieces::new(vec![part]).map_err(|_| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        Ok(Box::new(Arc::new(pieces).reader_at(skip)) as Box<dyn std::io::Read + Send>)
+    })
+}
+
 /// Lo que le falta a una peticion con archivos para tener su cuerpo.
 pub(crate) struct Join {
     sources: Vec<(FileSpan, Arc<rsm_files::Source>)>,
@@ -480,6 +489,16 @@ impl Processes {
         let join = Some(Join { sources, inline, ticket });
         self.uploads.push_join(key, host, site, length, room, Waiting { doc, message, gesture, join });
         self.uploads_admit();
+    }
+
+    /// Llegaron los bytes del `Blob` que es la fuente de un reproductor: `sent`, su tipo y lo que
+    /// mando la pagina; `files`, sus rangos de archivos elegidos, que se leen segun se piden.
+    pub(crate) fn media_blob(&mut self, host: u32, page: PageId, player: rsm_protocol::PlayerId, sent: Option<(String, rsm_net::Body)>, files: Vec<FileSpan>) {
+        let blob = sent.and_then(|(ty, sent)| {
+            let files = files.iter().map(|s| self.granted(host, s.file).map(|source| (s.at, s.len, from_file(source, *s))));
+            rsm_mediahost::Blob::new(ty, sent, files.collect::<Option<_>>()?)
+        });
+        self.media.blob(page, player, blob);
     }
 
     /// La peticion ya tiene su sitio y lo que venia de quien la pide: se juntan los archivos.

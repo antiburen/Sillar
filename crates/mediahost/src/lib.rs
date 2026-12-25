@@ -4,7 +4,9 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod blob;
 pub mod gpu_memory;
 pub mod media;
 pub mod mediastream;
 pub mod mixer;
+pub use blob::{Blob, OpenAt};

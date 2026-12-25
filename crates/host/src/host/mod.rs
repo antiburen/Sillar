@@ -2479,6 +2479,7 @@ impl Processes {
             | B::Fetch { page, doc, .. }
             | B::Preconnect { page, doc, .. }
             | B::MediaOpen { page, doc, .. }
+            | B::MediaBlob { page, doc, .. }
             | B::MediaOpenMse { page, doc, .. }
             | B::AudioOpen { page, doc, .. }
             | B::HistoryGo { page, doc, .. }
@@ -3145,20 +3146,28 @@ impl Processes {
                     MediaCors::Anonymous => (RequestMode::Cors, Credentials::SameOrigin),
                     MediaCors::UseCredentials => (RequestMode::Cors, Credentials::Include),
                 };
+                // `blob:` y `data:` no salen a la red y se sirven por rangos, para poder saltar en ellos:
+                // los bytes de un `blob:` llegan del documento (`MediaBlob`); los de `data:` van en
+                // la propia URL.
+                let blob = url.starts_with("blob:");
+                let data = url.starts_with("data:");
                 let req = crate::csp::media(
-                    broker::build_request(
-                        ctx,
-                        &url,
-                        "GET",
-                        &[],
-                        None,
-                        Destination::Media,
-                        mode,
-                        credentials,
-                        CacheMode::Default,
-                        RedirectMode::Follow,
-                        ReferrerPolicy::Default,
-                    ),
+                    match blob {
+                        true => rsm_url::Url::parse(&url).map(rsm_net::Request::get).map_err(|_| broker::Reject::Policy("URL blob:")),
+                        false => broker::build_request(
+                            ctx,
+                            &url,
+                            "GET",
+                            &[],
+                            None,
+                            Destination::Media,
+                            mode,
+                            credentials,
+                            CacheMode::Default,
+                            RedirectMode::Follow,
+                            ReferrerPolicy::Default,
+                        ),
+                    },
                     crate::csp::lists(&p.tree.csp, Destination::Media, csp_src),
                     ctx.network_url().unwrap_or_else(|| ctx.url.clone()),
                 );
@@ -3166,10 +3175,15 @@ impl Processes {
                     Ok(r) => {
                         let Some(h) = self.hosts.get(&host_id) else { return };
                         let source = match self.cfg.service_workers.is_some() {
+                            _ if blob || data => rsm_mediahost::mediastream::Source::Blob,
                             true => crate::service_workers::media_source(self.inbox.clone(), (page, doc)),
                             false => rsm_mediahost::mediastream::Source::Net(p.net.client.clone()),
                         };
                         self.media.open(host_id, (page, doc), player, h.process.clone(), h.chan.clone(), source, r, mime, h.key.incognito);
+                        if data {
+                            let found = rsm_url::Url::parse(&url).ok().and_then(|u| rsm_net::parse_data_url(&u));
+                            self.media.blob(page, player, found.and_then(|d| rsm_mediahost::Blob::new(d.mime, rsm_net::Body::from(d.body), Vec::new())));
+                        }
                     }
                     Err(broker::Reject::Policy(why)) => {
                         push_console(p, format!("{}: {why}", crate::strings::FETCH_REJECTED));
@@ -3177,6 +3191,10 @@ impl Processes {
                         let _ = self.send(host_id, ToRenderer::MediaEvent { page, doc, player, event });
                     }
                 }
+            }
+            B::MediaBlob { player, ty, body, files, .. } => {
+                let sent = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| rsm_net::Body::from(b.0)));
+                self.media_blob(host_id, page, player, ty.zip(sent), files);
             }
             B::MediaOpenMse { doc, player, .. } => {
                 let Some(h) = self.hosts.get(&host_id) else { return };

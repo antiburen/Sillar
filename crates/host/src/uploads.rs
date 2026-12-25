@@ -47,7 +47,10 @@ fn in_place(m: &ToBrowser) -> bool {
 /// Saca de la peticion el anuncio de que su cuerpo viene detras.
 pub(crate) fn take_announced(m: &mut ToBrowser) -> Option<(RequestId, u64)> {
     match m {
-        ToBrowser::Fetch { upload, .. } | ToBrowser::Navigate { upload, .. } | ToBrowser::NavigateFrame { upload, .. } => upload.take(),
+        ToBrowser::Fetch { upload, .. }
+        | ToBrowser::Navigate { upload, .. }
+        | ToBrowser::NavigateFrame { upload, .. }
+        | ToBrowser::MediaBlob { upload, .. } => upload.take(),
         _ => None,
     }
 }
@@ -94,6 +97,9 @@ impl Processes {
         // Una de `fetch` tiene siempre su numero en el mensaje, mande o no su cuerpo detras.
         if let ToBrowser::Fetch { request, .. } = message {
             let _ = self.send(host, ToRenderer::NetEnd { page, request: *request, error: Some(NetErrorCode::Failed), body: None });
+        }
+        if let ToBrowser::MediaBlob { player, .. } = message {
+            self.media.blob(page, *player, None);
         }
         if let Some(p) = self.pages.get_mut(&page) {
             push_console(p, format!("subida rechazada: {why}"));

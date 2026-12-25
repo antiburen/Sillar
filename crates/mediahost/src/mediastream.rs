@@ -45,6 +45,8 @@ pub enum Source {
     Net(Client),
     /// Con service workers, se piden al hilo principal, que sabe quien las responde.
     Asked(Box<dyn Fn(Request) -> Receiver<Fetch> + Send>),
+    /// Un `Blob` del documento (o una URL `data:`), que llega aparte (`MediaHub::blob`).
+    Blob,
 }
 
 impl Source {
@@ -53,6 +55,7 @@ impl Source {
         let reply = match self {
             Source::Net(client) => return Some(client.fetch(request)),
             Source::Asked(ask) => ask(request),
+            Source::Blob => return p.blob.fetch(|| p.closed(), &request),
         };
         while !p.closed() {
             match reply.recv_timeout(Duration::from_millis(100)) {

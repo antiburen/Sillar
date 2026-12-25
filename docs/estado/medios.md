@@ -143,7 +143,12 @@ avisos propios de YouTube (`Polymer::Attributes: couldn't decode Array as JSON`)
   `videoWidth`, el tamaño del elemento, `drawImage`, `createPattern` y `createImageBitmap` usan el tamaño natural;
   `texImage2D` y `requestVideoFrameCallback` (`width`/`height`), los píxeles del fotograma. En un archivo entero (no MSE)
   solo cuenta el `pasp`, que es lo que lee el sistema.
-- Una URL `blob:` de un `Blob` (no de un `MediaSource`) como fuente de un medio no se reproduce.
+- Una URL `blob:` de un `Blob` o un `File` del documento (o de sus marcos en blanco) es una fuente como las demas. Sus
+  bytes pasan al navegador despues de abrir el reproductor y cuentan en el sitio de las subidas (512 MiB entre todos,
+  256 MiB cada uno) mientras vive; lo de un archivo elegido no se copia: se lee del disco segun se pide. Revocar la URL
+  despues no corta lo que suena; revocarla en la misma tarea que asigna `src`, antes de que se abra, si. Un `Blob` creado
+  en un worker o en otro documento no se reproduce.
+- Una URL `data:` como fuente se descodifica en el navegador y se sirve igual, por rangos: se puede saltar en ella.
 
 Reproducción sin gesto, saltos y estadísticas, comparados con Chrome sin ventana en las mismas páginas de loopback:
 - Sin gesto del usuario solo empieza lo silenciado: `muted` o volumen 0. Un vídeo sin pista de audio pero sin `muted`

@@ -138,7 +138,7 @@ impl Doc {
                         }
                         host.media_open_mse(player);
                     } else {
-                        host.media_open_csp(player, &url, cors, &mime, lists);
+                        host.media_open_csp(player, &url, cors, &mime, lists, self.dom.script().and_then(|s| s.window.media_blob(&url)));
                     }
                 }
                 Order::Command(p, c) => match self.live_node(p) {

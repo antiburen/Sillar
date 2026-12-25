@@ -708,9 +708,9 @@ pub trait Host {
         let _ = (player, url, cors, mime);
     }
     /// Como [`Self::media_open`], con las listas de `media-src` de la CSP que cada redireccion
-    /// tiene que cumplir (como [`Self::fetch_csp`]).
-    fn media_open_csp(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str, csp_src: Vec<Vec<String>>) {
-        let _ = csp_src;
+    /// tiene que cumplir (como [`Self::fetch_csp`]) y, si `url` es de un `Blob`, su tipo y bytes.
+    fn media_open_csp(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str, csp: Vec<Vec<String>>, blob: Option<(String, rsm_webapi::BlobBytes)>) {
+        let _ = (csp, blob);
         self.media_open(player, url, cors, mime);
     }
     /// Salida de un `AudioContext` como reproductor `player`: el bloque de control y el anillo llegan

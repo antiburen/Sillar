@@ -1072,6 +1072,57 @@ fn html(path: &str) -> Option<String> {
             ),
             "v.addEventListener('error', () => { say('MOTIVO ' + v.error.message); say('FIN error ' + v.error.code); }); v.addEventListener('ended', () => say('FIN entero')); v.addEventListener('playing', () => say('REPRODUCIENDO')); v.play().catch(() => {}); ",
         ),
+        // Un `Blob` como fuente (los mensajes de voz): se ve y se oye, se salta dentro y revocar la
+        // URL ya no corta nada. Tambien una subida de mas de 1 MiB y una URL `data:`.
+        "/blob" => page(
+            "<video muted width=320 height=180></video>",
+            "const once = (t, n) => new Promise(r => t.addEventListener(n, r, { once: true }));
+             const url = URL.createObjectURL(new Blob([await (await fetch('/clip.mp4')).arrayBuffer()], { type: 'video/mp4' }));
+             v.src = url; await when('canplaythrough'); URL.revokeObjectURL(url);
+             say([v.duration.toFixed(1), v.videoWidth, v.seekable.end(0).toFixed(1)].join());
+             v.currentTime = 2.5; await when('seeked');
+             const c = document.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d'); x.drawImage(v, 0, 0);
+             say('salto ' + (x.getImageData(160, 90, 1, 1).data[1] > 170));
+             v.playbackRate = 2; await v.play(); await when('ended'); say('fin ' + v.currentTime.toFixed(1));
+             const wav = (rate, seconds) => {
+               const n = rate * seconds, b = new DataView(new ArrayBuffer(44 + n * 2));
+               const text = (at, s) => [...s].forEach((ch, i) => b.setUint8(at + i, ch.charCodeAt(0)));
+               text(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+               b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true);
+               b.setUint16(32, 2, true); b.setUint16(34, 16, true); text(36, 'data'); b.setUint32(40, n * 2, true);
+               for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.sin(i * 440 * 2 * Math.PI / rate) * 8000, true);
+               return b.buffer;
+             };
+             const tail = async (name, src, from) => {
+               const a = new Audio(src); a.muted = true; await once(a, 'loadedmetadata'); say(name + ' ' + a.duration.toFixed(1));
+               a.currentTime = from; await a.play(); await once(a, 'ended'); say(name + ' fin');
+             };
+             await tail('largo', URL.createObjectURL(new Blob([wav(48000, 12)], { type: 'audio/wav' })), 11.5);
+             const small = new Uint8Array(wav(8000, 1));
+             await tail('data', 'data:audio/wav;base64,' + btoa(String.fromCharCode(...small)), 0.5);
+             const gone = URL.createObjectURL(new Blob([small], { type: 'audio/wav' })); URL.revokeObjectURL(gone);
+             const e = new Audio(gone); await once(e, 'error'); say('revocada ' + e.error.code);
+             say('FIN');",
+        ),
+        // `media-src` rige tambien para `blob:` y `data:`.
+        "/blob-csp" => page(
+            "<video muted></video>",
+            "const meta = document.createElement('meta'); meta.httpEquiv = 'Content-Security-Policy'; meta.content = \"media-src 'self'\"; document.head.append(meta);
+             v.src = URL.createObjectURL(new Blob([await (await fetch('/clip.mp4')).arrayBuffer()], { type: 'video/mp4' }));
+             await when('error'); say('blob ' + v.error.code);
+             v.src = 'data:video/mp4;base64,AAAA'; await when('error'); say('data ' + v.error.code);
+             v.src = '/clip.mp4'; await when('loadedmetadata'); say('FIN');",
+        ),
+        // Un archivo elegido es un `Blob` de disco: su cabecera sale de la memoria de la pagina y
+        // el resto se lee del archivo segun se pide.
+        "/blob-archivo" => page(
+            "<input type=file><br><video muted></video>",
+            "const input = document.querySelector('input'); say('LISTO'); await new Promise(r => input.onchange = r);
+             const f = input.files[0];
+             v.src = URL.createObjectURL(new Blob([await f.slice(0, 44).arrayBuffer(), f.slice(44)], { type: 'audio/wav' }));
+             await when('loadedmetadata'); say('largo ' + v.duration.toFixed(1));
+             v.currentTime = 11.5; await v.play(); await when('ended'); say('FIN ' + v.currentTime.toFixed(1));",
+        ),
         _ => None,
     }
 }
@@ -2344,6 +2395,56 @@ fn opaque_media_is_sniffed() {
     let salta: Vec<&String> = reqs.iter().filter(|q| q.starts_with("GET /salta.mp4")).collect();
     assert_eq!(salta.len(), 1, "solo la primera peticion pasa por la redireccion: {salta:?}");
     assert!(reqs.iter().any(|q| q.starts_with("GET /cambia.mp4") && !q.to_ascii_lowercase().contains("range: bytes=0-")), "hubo un segundo rango");
+}
+
+#[test]
+fn a_blob_is_played_like_any_other_source() {
+    let mut r = open("/blob");
+    let said = r.until("FIN");
+    let want = ["3.0,320,3.0", "salto true", "fin 3.0", "largo 12.0", "largo fin", "data 1.0", "data fin", "revocada 4", "FIN"];
+    assert_eq!(said, want);
+}
+
+#[test]
+fn media_src_applies_to_blob_and_data() {
+    let mut r = open("/blob-csp");
+    assert_eq!(r.until("FIN"), ["blob 4", "data 4", "FIN"]);
+}
+
+#[test]
+fn a_chosen_file_is_played_from_disk() {
+    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-blob", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("voz.wav");
+    // 12 s de silencio a 48 kHz: mas de lo que se entrega de una vez.
+    let data = 48_000u32 * 12 * 2;
+    let mut wav = [b"RIFF".as_slice(), &(36 + data).to_le_bytes(), b"WAVEfmt "].concat();
+    for n in [16, 0x0001_0001, 48_000, 96_000, 0x0010_0002u32] {
+        wav.extend(n.to_le_bytes());
+    }
+    wav.extend([b"data".as_slice(), &data.to_le_bytes()].concat());
+    wav.resize(44 + data as usize, 0);
+    std::fs::write(&path, &wav).unwrap();
+    let mut r = open("/blob-archivo");
+    r.until("LISTO");
+    r.run_for(Duration::from_millis(500));
+    r.click(20, 10);
+    let end = Instant::now() + Duration::from_secs(20);
+    let chooser = loop {
+        r.p.wait(Duration::from_millis(50));
+        let mut out = Vec::new();
+        r.p.poll(&mut out);
+        let found = out.iter().find_map(|e| if let PageEvent::FileChooser { chooser, .. } = e { Some(*chooser) } else { None });
+        if let Some(c) = found {
+            break c;
+        }
+        assert!(Instant::now() < end, "sin selector: {:?}", r.p.console(r.page));
+    };
+    r.p.files_chosen(chooser, Some(vec![path.clone()]));
+    let said = r.until("FIN");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    assert_eq!(said, ["LISTO", "largo 12.0", "FIN 12.0"]);
 }
 
 #[test]

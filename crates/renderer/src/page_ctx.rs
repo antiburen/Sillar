@@ -80,6 +80,23 @@ impl PageCtx {
         }
     }
 
+    /// Los bytes de la fuente `blob:` del reproductor `player`, como el cuerpo de una peticion.
+    /// Sin ellos (la URL no es de un `Blob`, o no caben en una subida) el navegador lo da por fallido.
+    fn media_blob(&mut self, player: u32, blob: Option<(String, rsm_webapi::BlobBytes)>) {
+        let fits = |b: &(Arc<[u8]>, Vec<_>)| b.0.len() as u64 <= limits::MAX_UPLOAD_BODY && b.1.len() <= limits::MAX_CHOSEN_FILES;
+        let blob = blob.map(|(ty, b)| (ty, b.body())).filter(|(_, b)| fits(b));
+        let (ty, bytes, files) = match blob {
+            Some((ty, (bytes, files))) => {
+                let ty = if ty.len() > 256 || ty.chars().any(char::is_control) { String::new() } else { ty };
+                (Some(ty), Some(bytes), crate::renderer::page::spans(&files))
+            }
+            None => (None, None, Vec::new()),
+        };
+        let request = self.id();
+        let (body, upload) = self.body(request, bytes);
+        self.out.push(ToBrowser::MediaBlob { page: self.id, doc: self.doc, player, ty, body, upload, files });
+    }
+
     /// El navegador admite `bytes` mas de una subida; 0: no la quiere.
     pub(crate) fn upload_credit(&mut self, request: RequestId, bytes: u32) {
         let page = self.id;
@@ -439,10 +456,21 @@ impl EngineHost for PageCtx {
             referrer_policy: req.referrer_policy,
         });
     }
-    fn media_open(&mut self, player: PlayerId, url: &str, cors: MediaCors, mime: &str, csp_src: Vec<Vec<String>>) {
+    fn media_open(
+        &mut self,
+        player: PlayerId,
+        url: &str,
+        cors: MediaCors,
+        mime: &str,
+        csp_src: Vec<Vec<String>>,
+        blob: Option<(String, rsm_webapi::BlobBytes)>,
+    ) {
         let mime: String = mime.chars().filter(|c| !c.is_control()).take(64).collect();
         let csp_src = csp_within_limits(csp_src);
         self.out.push(ToBrowser::MediaOpen { page: self.id, doc: self.doc, player, url: url.into(), cors, mime, csp_src });
+        if url.starts_with("blob:") {
+            self.media_blob(player, blob);
+        }
     }
     fn media_command(&mut self, player: PlayerId, command: MediaCommand) {
         if command.is_valid() {

@@ -611,7 +611,7 @@ fn rect(r: IRect) -> p::Rect {
 }
 
 /// Los rangos de archivo de un cuerpo, en los terminos del protocolo.
-fn spans(files: &[e::FileSpan]) -> Vec<p::FileSpan> {
+pub(crate) fn spans(files: &[e::FileSpan]) -> Vec<p::FileSpan> {
     files.iter().map(|f| p::FileSpan { at: f.at, file: f.file, offset: f.offset, len: f.len }).collect()
 }
 
@@ -868,15 +868,23 @@ impl e::Host for Bridge<'_> {
         self.0.ws_abort(socket);
     }
     fn media_open(&mut self, player: u32, url: &str, cors: e::MediaCors, mime: &str) {
-        self.media_open_csp(player, url, cors, mime, Vec::new());
+        self.media_open_csp(player, url, cors, mime, Vec::new(), None);
     }
-    fn media_open_csp(&mut self, player: u32, url: &str, cors: e::MediaCors, mime: &str, csp_src: Vec<Vec<String>>) {
+    fn media_open_csp(
+        &mut self,
+        player: u32,
+        url: &str,
+        cors: e::MediaCors,
+        mime: &str,
+        csp_src: Vec<Vec<String>>,
+        blob: Option<(String, rsm_webapi::BlobBytes)>,
+    ) {
         let cors = match cors {
             e::MediaCors::None => p::MediaCors::None,
             e::MediaCors::Anonymous => p::MediaCors::Anonymous,
             e::MediaCors::UseCredentials => p::MediaCors::UseCredentials,
         };
-        self.after_writes().media_open(player, url, cors, mime, csp_src);
+        self.after_writes().media_open(player, url, cors, mime, csp_src, blob);
     }
     fn media_command(&mut self, player: u32, c: rsm_media::element::Command) {
         use rsm_media::element::Command as C;

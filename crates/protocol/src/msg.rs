@@ -464,6 +464,13 @@ wire_enum! {
         MediaOpen = 27 { page: PageId, doc: DocumentId, player: PlayerId, url: String, cors: MediaCors, mime: String, csp_src: Vec<Vec<String>> },
         MediaCommand = 28 { page: PageId, player: PlayerId, command: MediaCommand },
         MediaClose = 29 { page: PageId, player: PlayerId },
+        /// Los bytes del `Blob` que el `MediaOpen` anterior de `player` (con una URL `blob:`) tiene
+        /// como fuente: van como el cuerpo de una peticion (`upload`, `files`). `ty`: su tipo;
+        /// `None` si la URL no es de un `Blob` de este documento.
+        MediaBlob = 805 {
+            page: PageId, doc: DocumentId, player: PlayerId, ty: Option<String>,
+            body: Option<Bytes>, upload: Option<(RequestId, u64)>, files: Vec<FileSpan>,
+        },
         /// `requestFullscreen` (`on`) o la salida del ultimo elemento a pantalla completa del
         /// documento. `request` es un numero del documento, distinto de cero, que la respuesta
         /// (`ToRenderer::Fullscreen`) repite.
@@ -1135,6 +1142,11 @@ impl ToBrowser {
                 check_csp(csp_src)?;
                 max_len(mime, 256, "tipo de medio")?;
                 no_controls(mime, "tipo de medio")
+            }
+            MediaBlob { ty, body, upload, files, .. } => {
+                check_upload(body, upload)?;
+                check_spans(body, upload, files)?;
+                ty.as_ref().map_or(Ok(()), |t| max_len(t, 256, "tipo de medio").and_then(|()| no_controls(t, "tipo de medio")))
             }
             MediaCommand { command, .. } => check(command.is_valid(), "orden de medios"),
             MediaMse { op, .. } => check(op.is_valid(), "MediaSource"),

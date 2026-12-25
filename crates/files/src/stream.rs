@@ -36,7 +36,23 @@ impl Pieces {
 
     /// Lee desde el principio. Los archivos se abren al llegar a ellos y se sueltan al pasarlos.
     pub fn reader(self: &Arc<Self>) -> PieceReader {
-        PieceReader { pieces: self.clone(), next: 0, done: 0, file: None }
+        self.reader_at(0)
+    }
+
+    /// Como [`Self::reader`], desde el byte `at`.
+    pub fn reader_at(self: &Arc<Self>, mut at: u64) -> PieceReader {
+        let mut next = 0;
+        while let Some(part) = self.parts.get(next) {
+            let n = match part {
+                Part::Bytes(b) => b.len() as u64,
+                Part::File { len, .. } => *len,
+            };
+            if at < n {
+                break;
+            }
+            (at, next) = (at - n, next + 1);
+        }
+        PieceReader { pieces: self.clone(), next, done: at, file: None }
     }
 }
 

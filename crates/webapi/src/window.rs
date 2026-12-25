@@ -1873,6 +1873,11 @@ impl Window {
     pub fn resolve_blob_url(&self, url: &str) -> Option<(String, std::sync::Arc<[u8]>)> {
         crate::data::resolve_blob_url(&self.cx, url)
     }
+    /// El `Blob` de `url`, sin leerlo: lo que un reproductor de medios tiene como fuente.
+    pub fn media_blob(&self, url: &str) -> Option<(String, rsm_webapi_host::files::BlobBytes)> {
+        let own = self.cx.page.borrow().blob_urls.get(url).cloned();
+        own.or_else(|| rsm_webapi_core::blank::family(&self.cx).iter().find_map(|w| w.page.borrow().blob_urls.get(url).cloned()))
+    }
     // ---- memoria ----
 
     /// Recolecciones del heap JS hechas hasta ahora.

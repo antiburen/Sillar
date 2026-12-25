@@ -82,7 +82,7 @@ pub use rsm_webapi_host::devices;
 pub use rsm_webapi_host::fsaccess;
 pub use rsm_webapi_host::history::{HistoryEntry, HistoryList, LENGTH_ONLY, MAX_STATE_BYTES as MAX_HISTORY_STATE_BYTES, SYNC};
 mod shadow_selection;
-pub use rsm_webapi_host::files::{ChosenFile, FileSpan};
+pub use rsm_webapi_host::files::{BlobBytes, ChosenFile, FileSpan};
 pub use rsm_webapi_host::netinfo;
 mod trusted;
 mod uadata;

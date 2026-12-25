@@ -248,6 +248,8 @@ pub(crate) struct Player {
     pub process: Mutex<Option<Arc<Process>>>,
     pub want: Mutex<Option<Want>>,
     pub cv: Condvar,
+    /// Los bytes del `Blob` que es su fuente, si lo es.
+    pub(crate) blob: crate::blob::Slot,
     closed: AtomicBool,
     errored: AtomicBool,
     /// Longitud del recurso y duracion, para traducir bytes a tiempo.
@@ -1506,6 +1508,7 @@ impl MediaHub {
             process: Mutex::new(None),
             want: Mutex::new(None),
             cv: Condvar::new(),
+            blob: Default::default(),
             closed: AtomicBool::new(false),
             errored: AtomicBool::new(false),
             length: Mutex::new(None),
@@ -1568,6 +1571,7 @@ impl MediaHub {
             process: Mutex::new(None),
             want: Mutex::new(None),
             cv: Condvar::new(),
+            blob: Default::default(),
             closed: AtomicBool::new(false),
             errored: AtomicBool::new(false),
             length: Mutex::new(None),
@@ -1679,6 +1683,13 @@ impl MediaHub {
     /// Salidas de Web Audio abiertas (pruebas y diagnostico).
     pub fn audio_outputs(&self, page: PageId) -> usize {
         lock(&self.inner.outputs).values().filter(|o| o.page == page).count()
+    }
+
+    /// El `Blob` que es la fuente del reproductor `id` de `page`; `None` si no lo va a haber.
+    pub fn blob(&self, page: PageId, id: PlayerId, blob: Option<crate::Blob>) {
+        if let Some(p) = self.find(page, id) {
+            p.blob.fill(blob);
+        }
     }
 
     /// Datos o cambios del `MediaSource` de un reproductor (ya validados).

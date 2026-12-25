@@ -321,8 +321,17 @@ pub trait EngineHost {
     fn frame_rendered(&mut self, frame: u32, rendered: bool);
     /// Navegacion de otra ventana, por referencia o por nombre.
     fn navigate_frame(&mut self, window: Option<rsm_protocol::WindowRef>, name: &str, req: NavigationRequest);
-    /// `csp_src`: listas de `media-src` para las redirecciones.
-    fn media_open(&mut self, player: PlayerId, url: &str, cors: MediaCors, mime: &str, csp_src: Vec<Vec<String>>);
+    /// `csp_src`: listas de `media-src` para las redirecciones. `blob`: el tipo y los bytes, si
+    /// `url` es de un `Blob`.
+    fn media_open(
+        &mut self,
+        player: PlayerId,
+        url: &str,
+        cors: MediaCors,
+        mime: &str,
+        csp_src: Vec<Vec<String>>,
+        blob: Option<(String, rsm_webapi::BlobBytes)>,
+    );
     fn media_command(&mut self, player: PlayerId, command: MediaCommand);
     fn media_close(&mut self, player: PlayerId);
     /// Cambio lo que los controles de multimedia del sistema ensenan de este documento.

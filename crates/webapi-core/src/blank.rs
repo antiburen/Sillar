@@ -365,7 +365,7 @@ pub fn descendants(cx: &Cx) -> Vec<Child> {
 
 /// La ventana y las que comparten origen con ella por ser una el documento en blanco de un marco
 /// de otra: la de mas arriba y todas las que cuelgan de ella.
-pub(crate) fn family(cx: &Cx) -> Vec<Rc<Cx>> {
+pub fn family(cx: &Cx) -> Vec<Rc<Cx>> {
     let mut top = cx.self_rc();
     while let Some((p, _)) = up(&top) {
         top = p;
