@@ -113,6 +113,30 @@ fn a_search_ends_with_the_time_budget() {
     assert!(took < full / 2, "{took:?} de {full:?}");
 }
 
+/// Con `i`, lo mismo que Chrome con los caracteres cuyas equivalencias no salen de pasar a
+/// mayusculas o minusculas, en una clase y sueltos; la i sin punto no equivale a ninguna.
+#[test]
+fn odd_case_equivalences_match_in_classes() {
+    let mut rt = Runtime::new(Limits::default());
+    for (src, want) in [
+        (r"/[\u017Fz]/iu.test('S')", "true"),
+        (r"/[\u212A]/iu.test('k')", "true"),
+        (r"/[\u00B5]/i.test('\u03BC')", "true"),
+        (r"/[\u03C2]/i.test('\u03A3')", "true"),
+        (r"/[\u01C5]/iu.test('\u01C6')", "true"),
+        (r"/[\u1C80]/iu.test('\u0432')", "true"),
+        (r"/[^\u017F]/iu.test('s')", "false"),
+        (r"/^\w$/iu.test('\u0131')", "false"),
+        (r"/[a-z]/iu.test('\u0131')", "false"),
+        (r"/i/iu.test('\u0131')", "false"),
+        (r"/\u0131/iu.test('I')", "false"),
+        (r"/\u0131/iu.test('\u0131')", "true"),
+        (r"/[\u017F]/i.test('s')", "false"),
+    ] {
+        assert_eq!(ev(&mut rt, src), want, "{src}");
+    }
+}
+
 #[test]
 fn normalization_composes_the_same_every_time() {
     let mut rt = Runtime::new(Limits::default());

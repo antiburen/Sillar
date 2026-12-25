@@ -277,6 +277,24 @@ fn starts(n: &Node, fl: Flags, sets: &[Bits], out: &mut Bits) -> bool {
     }
 }
 
+/// Caracteres equivalentes a otros sin distinguir mayusculas a los que no se llega desde ellos con
+/// las conversiones de mayusculas y minusculas (`ſ` y `s`, el signo kelvin y `k`, `µ` y `μ`).
+const ODD_FOLDS: [u32; 61] = [
+    0xB5, 0x17F, 0x1C5, 0x1C8, 0x1CB, 0x1F2, 0x345, 0x3C2, 0x3D0, 0x3D1, 0x3D5, 0x3D6, 0x3F0, 0x3F1, 0x3F4, 0x3F5, 0x1C80, 0x1C81, 0x1C82, 0x1C83, 0x1C84,
+    0x1C85, 0x1C86, 0x1C87, 0x1C88, 0x1E9B, 0x1E9E, 0x1F88, 0x1F89, 0x1F8A, 0x1F8B, 0x1F8C, 0x1F8D, 0x1F8E, 0x1F8F, 0x1F98, 0x1F99, 0x1F9A, 0x1F9B, 0x1F9C,
+    0x1F9D, 0x1F9E, 0x1F9F, 0x1FA8, 0x1FA9, 0x1FAA, 0x1FAB, 0x1FAC, 0x1FAD, 0x1FAE, 0x1FAF, 0x1FBC, 0x1FBE, 0x1FCC, 0x1FD3, 0x1FE3, 0x1FFC, 0x2126, 0x212A,
+    0x212B, 0xFB05,
+];
+
+/// Anade a `s` lo que hace falta para que [`in_set`] encuentre las equivalencias de [`ODD_FOLDS`].
+fn close_odd_folds(s: &mut Set, unicode: bool) {
+    let extra: Vec<(u32, u32)> = ODD_FOLDS.iter().filter(|&&x| contains(s, x)).map(|&x| canon(x, unicode)).map(|k| (k, k)).collect();
+    if !extra.is_empty() {
+        s.extend(extra);
+        *s = norm(std::mem::take(s));
+    }
+}
+
 /// `c` pertenece al conjunto `s`, con equivalencia de mayusculas si procede.
 fn in_set(s: &Set, c: u32, fl: Flags) -> bool {
     if contains(s, c) {
@@ -421,6 +439,8 @@ fn canon(c: u32, unicode: bool) -> u32 {
     if unicode {
         // Equivalencias simples que no salen de las conversiones de mayusculas.
         match c {
+            // La i sin punto no es equivalente a ninguna (solo en turco).
+            0x131 => c,
             0x1FD3 => 0x390,
             0x1FE3 => 0x3B0,
             0xFB05 => 0xFB06,
@@ -1346,6 +1366,11 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
     c.prog.push(I::Save(1));
     c.prog.push(I::Match);
     let (prog, dets, nregs, folds) = (c.prog, c.dets, c.nregs, c.folds);
+    for (s, &icase) in p.sets.iter_mut().zip(&folds) {
+        if icase {
+            close_odd_folds(s, fl.unicode);
+        }
+    }
     let bits: Vec<Bits> = p.sets.iter().zip(&folds).map(|(s, &icase)| Bits::of(|c| in_set(s, c, Flags { icase, ..fl }))).collect();
     let mut first = Bits::default();
     let first = if starts(&root, fl, &bits, &mut first) { None } else { Some(first) };
