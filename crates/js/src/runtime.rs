@@ -1457,11 +1457,12 @@ impl Runtime {
     /// texto aparte en una ranura privada. Se llama antes de poner `message` para que las claves
     /// salgan en su orden.
     pub(crate) fn add_stack(&mut self, o: ObjId) {
-        let get = Value::obj(self.proto(P::StackGet));
-        let set = Value::obj(self.proto(P::StackSet));
         self.add_stack_slot(o);
-        let cell = self.heap.alloc_cell(get, set);
-        self.heap.add_prop(o, atom::STACK, A_C | A_ACC, Value::cell(cell));
+        // El par getter y setter es el mismo para todos los errores del realm y nunca cambia en su
+        // sitio (redefinir un accesor crea otro): guardarlo una vez ahorra crearlo en cada error.
+        if let Some(pair) = crate::builtins::error::stack_pair(self) {
+            self.heap.add_prop(o, atom::STACK, A_C | A_ACC, pair);
+        }
     }
     /// La ranura del texto, sin propiedad que la muestre.
     pub(crate) fn add_stack_slot(&mut self, o: ObjId) {
@@ -1476,8 +1477,10 @@ impl Runtime {
     }
     /// Cambia el texto guardado de `o`, que ya tiene la ranura.
     pub(crate) fn set_stack(&mut self, o: ObjId, v: Value) {
-        if let Some(sym) = self.stack_sym {
-            self.def(o, PropKey::Sym(sym), v, A_WC);
+        if let Some(sym) = self.stack_sym
+            && let Some((slot, _)) = self.heap.lookup(self.heap.obj(o).shape, PropKey::Sym(sym))
+        {
+            self.heap.obj_mut(o).slots[slot as usize] = v;
         }
     }
     /// Texto de `stack` para `o`: cabecera y las lineas de la pila (sin las `skip` de arriba),

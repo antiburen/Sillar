@@ -896,6 +896,13 @@ fn propiedad_stack_como_v8() {
     for (src, want) in casos {
         assert_eq!(common::ev(src), *want, "{src}");
     }
+    // El par de accesores es comun: sigue valiendo tras recoger, y redefinirlo en un error (al
+    // congelarlo) no cambia el de los demas.
+    let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+    rt.set_gc_stress(true);
+    let src = "const l = []; for (let i = 0; i < 50; i++) { const e = new Error('x' + i); if (i % 2) Object.freeze(e); l.push(e) } \
+        l.every((e, i) => e.stack.startsWith('Error: x' + i) && Object.getOwnPropertyDescriptor(e, 'stack').configurable === !(i % 2))";
+    assert_eq!(common::ev_in(&mut rt, src), "true");
 }
 
 /// `Error.prepareStackTrace` recibe los `CallSite` de V8 la primera vez que se lee `stack`.

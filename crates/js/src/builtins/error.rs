@@ -176,20 +176,35 @@ const SITE_METHODS: [&str; 22] = [
     "toString",
 ];
 
+/// Huecos del dato del getter de `stack`, tras los tres simbolos.
+const SITE_PROTO: usize = 3;
+const PAIR: usize = 4;
+
+/// El dato del getter de `stack` del realm.
+fn stack_data(rt: &mut Runtime) -> Option<ObjId> {
+    let get = rt.proto(P::StackGet);
+    match &rt.heap.obj(get).kind {
+        Kind::NativeData(_, d) => d.1.as_obj(),
+        _ => None,
+    }
+}
+
+/// El accesor (getter y setter) que llevan como `stack` los errores del realm.
+pub(crate) fn stack_pair(rt: &mut Runtime) -> Option<Value> {
+    let data = stack_data(rt)?;
+    rt.heap.obj(data).elems().get(PAIR).copied().filter(|v| !v.is_undefined())
+}
+
 /// El prototipo de `CallSite` del realm, que se crea la primera vez que hace falta y se guarda
 /// con el getter de `stack`.
 fn call_site_proto(rt: &mut Runtime) -> ObjId {
-    let get = rt.proto(P::StackGet);
-    let data = match &rt.heap.obj(get).kind {
-        Kind::NativeData(_, d) => d.1.as_obj(),
-        _ => None,
-    };
-    if let Some(p) = data.and_then(|d| rt.heap.obj(d).elems().get(3)?.as_obj()) {
+    let data = stack_data(rt);
+    if let Some(p) = data.and_then(|d| rt.heap.obj(d).elems().get(SITE_PROTO)?.as_obj()) {
         return p;
     }
     let proto = rt.new_obj(P::Object, Kind::Plain);
     if let Some(d) = data {
-        rt.def(d, PropKey::Index(3), Value::obj(proto), A_WEC);
+        rt.def(d, PropKey::Index(SITE_PROTO as u32), Value::obj(proto), A_WEC);
     }
     let ctor = rt.native_data("CallSite", 0, call_site_ctor, 0, Value::UNDEFINED);
     rt.heap.obj_mut(ctor).flags |= oflags::CTOR;
@@ -260,13 +275,17 @@ pub(super) fn init(rt: &mut Runtime) {
         }
     }
     [rt.stack_sym, rt.frames_sym, rt.site_sym] = syms;
-    // El getter lleva los simbolos como dato (con el viven mientras viva un realm) y un hueco
-    // para el prototipo de `CallSite`.
+    // El getter lleva como dato los simbolos (con el viven mientras viva un realm), un hueco para
+    // el prototipo de `CallSite` y el par de accesores que llevan los errores.
     let mut data: Vec<Value> = syms.iter().flatten().map(|&s| Value::sym(s)).collect();
-    data.push(Value::UNDEFINED);
-    let data = Value::obj(rt.new_array(data));
-    rt.protos[P::StackGet as usize] = rt.native_data("", 0, stack_get, 0, data);
-    rt.protos[P::StackSet as usize] = rt.native_data("", 1, stack_set, 0, Value::UNDEFINED);
+    data.extend([Value::UNDEFINED, Value::UNDEFINED]);
+    let data = rt.new_array(data);
+    let get = rt.native_data("", 0, stack_get, 0, Value::obj(data));
+    let set = rt.native_data("", 1, stack_set, 0, Value::UNDEFINED);
+    rt.protos[P::StackGet as usize] = get;
+    rt.protos[P::StackSet as usize] = set;
+    let pair = Value::cell(rt.heap.alloc_cell(Value::obj(get), Value::obj(set)));
+    rt.heap.obj_mut(data).elems_mut()[PAIR] = pair;
     let base = rt.proto(P::Error);
     let mut base_ctor = None;
     for (i, (p, name)) in KINDS.into_iter().enumerate() {
