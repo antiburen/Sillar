@@ -9,8 +9,8 @@ use crate::strings as s;
 use crate::ui::edit::TextEdit;
 use crate::ui::{Align, Painter, origin, theme::Theme};
 use rsm_gfx::{Color, Rect};
-use rsm_net::{BodyTiming, Method, ResponseHead};
-use rsm_url::{Site, Url};
+use rsm_net::{BodyTiming, Login, Method, Request, ResponseHead};
+use rsm_url::{Origin, Site, Url};
 
 /// Respuestas seguidas que un origen no acepta, y ambitos distintos que se preguntan, hasta que
 /// el usuario vuelve a navegar: despues se ensena el 401. Lo que navega la pagina no lo repone.
@@ -86,6 +86,8 @@ pub(crate) struct Fields {
     pub(crate) password: TextEdit,
     /// Va por HTTP sin cifrar a otra maquina.
     unencrypted: bool,
+    /// La URL y el `realm` por los que espera un subrecurso o un marco. `None`: la navegacion.
+    pub(crate) scope: Option<(Url, String)>,
 }
 
 /// Sin la contrasena: un `{:?}` del dialogo puede acabar en un registro.
@@ -105,8 +107,26 @@ impl App {
         }
         let Some(realm) = rsm_net::basic_realm(&head.headers) else { return false };
         let at = head.url.origin().serialize();
+        let incog = self.windows[w].incognito;
         let tab = &mut self.windows[w].tabs[t];
         let Some(n) = tab.nav.as_mut() else { return false };
+        // `usuario:clave@` en la direccion pedida: se prueba una vez, sin preguntar; si no vale,
+        // como en Chrome, se ensena el 401.
+        if std::mem::take(&mut n.tried_url_login) {
+            return false;
+        }
+        if head.url.origin() == n.url.origin()
+            && let Some(login) = n.url_login.take()
+            && let Some(r) = n.request.as_deref().cloned()
+        {
+            n.tried_url_login = true;
+            if let Some(c) = n.cancel.take() {
+                c.cancel();
+            }
+            self.s.ctx(incog).client.remember_login(&head.url, &realm, &login.user, &login.password);
+            self.follow_redirect(w, t, again(r, head));
+            return true;
+        }
         let Some(sent) = n.request.as_deref() else { return false };
         // A un envio desde otro sitio la contrasena no lo acompana: no hay que preguntarla.
         if head.posted && sent.initiator.as_ref().is_some_and(|i| Site::from_origin(i) != Site::from_url(&head.url)) {
@@ -119,9 +139,17 @@ impl App {
         n.auth = Some(Box::new(AuthWait { head: Box::new(head.clone()), realm, body: Vec::new(), done: None }));
         self.drop_dialog(w, t);
         self.show_login(w, t);
-        self.leave_page_fullscreen(w);
+        self.leave_fullscreen_to_ask(w, t);
         self.windows[w].redraw();
         true
+    }
+
+    /// Quien pregunta no va a pantalla completa; lo que pregunte otra pestana no toca la de
+    /// delante.
+    fn leave_fullscreen_to_ask(&mut self, w: usize, t: usize) {
+        if t == self.windows[w].active {
+            self.leave_page_fullscreen(w);
+        }
     }
 
     /// El dialogo de la navegacion que espera en la pestana, si no esta ya.
@@ -132,9 +160,42 @@ impl App {
             return;
         }
         let at = wait.head.url.origin();
-        let fields = Fields { password: TextEdit::new(""), unencrypted: !at.is_potentially_trustworthy() };
+        let fields = Fields { password: TextEdit::new(""), unencrypted: !at.is_potentially_trustworthy(), scope: None };
         let page = tab.page.unwrap_or_default();
         tab.dialog = Some(PageDialog::sign_in(page, id as u32, at.serialize(), fields));
+    }
+
+    /// Lo que esperan los subrecursos y marcos de la pestana: pregunta lo primero que se pueda,
+    /// contesta que no a lo que ya no se pregunta y quita el dialogo de lo que ya no espera.
+    pub(crate) fn settle_asks(&mut self, w: usize, t: usize) {
+        let tab = &self.windows[w].tabs[t];
+        if !tab.auth_pending {
+            return;
+        }
+        let Some(page) = tab.page else { return };
+        let waiting = self.s.procs.auth_waiting(page);
+        let asked = tab.dialog.as_ref().and_then(|d| d.auth.as_ref()?.scope.as_ref());
+        if asked.is_some_and(|a| !waiting.iter().any(|x| x.1 == a.1 && x.0.origin() == a.0.origin())) {
+            self.drop_dialog(w, t);
+        }
+        self.windows[w].tabs[t].auth_pending = !waiting.is_empty();
+        for (url, realm) in waiting {
+            let origin = url.origin();
+            let at = origin.serialize();
+            let tab = &mut self.windows[w].tabs[t];
+            if !tab.auth_log.may_ask(&at, &realm) {
+                self.s.procs.auth_answer(page, &origin, &realm, false);
+                continue;
+            }
+            if tab.dialog.is_some() || tab.nav.as_ref().is_some_and(|n| n.auth.is_some()) {
+                continue;
+            }
+            tab.auth_log.ask(&at, &realm);
+            let fields = Fields { password: TextEdit::new(""), unencrypted: !origin.is_potentially_trustworthy(), scope: Some((url, realm)) };
+            tab.dialog = Some(PageDialog::sign_in(page, 0, at, fields));
+            self.leave_fullscreen_to_ask(w, t);
+            self.windows[w].redraw();
+        }
     }
 
     /// El usuario contesto el dialogo de la pestana de delante.
@@ -142,11 +203,22 @@ impl App {
         let t = self.windows[w].active;
         let incog = self.windows[w].incognito;
         let tab = &mut self.windows[w].tabs[t];
+        if let Some((url, realm)) = &fields.scope {
+            let origin = url.origin();
+            let Some(page) = tab.page else { return };
+            if accepted {
+                tab.auth_log.answer(&origin.serialize());
+                self.s.ctx(incog).client.remember_login(url, realm, user, &fields.password.text);
+            } else {
+                tab.auth_log.cancel(&origin.serialize(), realm);
+            }
+            return self.s.procs.auth_answer(page, &origin, realm, accepted);
+        }
         let Some(n) = tab.nav.as_mut() else { return };
         let Some(wait) = n.auth.take() else { return };
         let at = wait.head.url.origin().serialize();
         let id = n.id;
-        if accepted && let Some(mut r) = n.request.as_deref().cloned() {
+        if accepted && let Some(r) = n.request.as_deref().cloned() {
             tab.auth_log.answer(&at);
             n.answered = Some(at.clone());
             // Lo que quede del 401 ya no interesa.
@@ -154,15 +226,7 @@ impl App {
                 c.cancel();
             }
             self.s.ctx(incog).client.remember_login(&wait.head.url, &wait.realm, user, &fields.password.text);
-            // Tras redirecciones se sigue desde la que pregunto, sin repetir las anteriores.
-            if r.url != wait.head.url {
-                r.url = wait.head.url.clone();
-                if !wait.head.posted {
-                    (r.method, r.body) = (Method::Get, rsm_net::Body::Empty);
-                    r.headers.remove("content-type");
-                }
-            }
-            return self.follow_redirect(w, t, r);
+            return self.follow_redirect(w, t, again(r, &wait.head));
         }
         tab.auth_log.cancel(&at, &wait.realm);
         let tab_id = tab.id;
@@ -178,6 +242,32 @@ impl App {
             None => {}
         }
     }
+}
+
+/// La peticion que repite `r`: tras redirecciones se sigue desde la que pregunto, sin repetir las
+/// anteriores.
+fn again(mut r: Request, head: &ResponseHead) -> Request {
+    if r.url != head.url {
+        r.url = head.url.clone();
+        if !head.posted {
+            (r.method, r.body) = (Method::Get, rsm_net::Body::Empty);
+            r.headers.remove("content-type");
+        }
+    }
+    r
+}
+
+/// Quita `usuario:clave@` de la URL de una navegacion: no llega al historial ni a la pagina. Se
+/// usan si el servidor los pide, salvo que la pida una pagina de otro origen.
+pub(crate) fn url_login(url: &mut Url, initiator: Option<&Origin>) -> Option<Login> {
+    if !matches!(url.scheme(), "http" | "https") || !url.has_credentials() {
+        return None;
+    }
+    let own = initiator.is_none_or(|o| o.same_origin(&url.origin()));
+    let decode = rsm_url::percent::percent_decode_str;
+    let login = own.then(|| Login { user: decode(url.username()), password: decode(url.password()) });
+    url.strip_credentials();
+    login
 }
 
 impl BrowserWindow {
@@ -238,7 +328,7 @@ mod tests {
 
     #[test]
     fn the_password_does_not_show_when_printed() {
-        let fields = Fields { password: TextEdit::new("secreto"), unencrypted: false };
+        let fields = Fields { password: TextEdit::new("secreto"), unencrypted: false, scope: None };
         let shown = format!("{:?}", PageDialog::sign_in(1, 2, "http://a.test".into(), fields));
         assert!(shown.contains("Fields") && !shown.contains("secreto"), "{shown}");
     }

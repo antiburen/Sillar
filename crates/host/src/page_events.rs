@@ -58,6 +58,15 @@ pub enum PageEvent {
         page: PageId,
         title: String,
     },
+    /// Algo de la pestana `page` espera usuario y contrasena (ver `Processes::auth_waiting`).
+    Auth {
+        page: PageId,
+    },
+    /// El servidor de `url` acepto lo contestado.
+    AuthAccepted {
+        page: PageId,
+        url: Url,
+    },
     /// BGRA premultiplicado.
     Favicon {
         page: PageId,

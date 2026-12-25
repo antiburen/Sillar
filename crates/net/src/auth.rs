@@ -97,6 +97,10 @@ fn unquote(v: &str) -> Option<String> {
     None
 }
 
+pub(crate) fn basic(user: &str, password: &str) -> String {
+    format!("Basic {}", rsm_codec::base64::encode(format!("{user}:{password}").as_bytes()))
+}
+
 struct Entry {
     origin: String,
     realm: String,
@@ -138,7 +142,7 @@ impl AuthStore {
         if user.len() + password.len() > MAX_CREDENTIAL || realm.len() > MAX_REALM {
             return false;
         }
-        let value = format!("Basic {}", rsm_codec::base64::encode(format!("{user}:{password}").as_bytes()));
+        let value = basic(user, password);
         let origin = url.origin().serialize();
         let mut g = self.lock();
         g.retain(|e| e.origin != origin || e.realm != realm);
@@ -183,6 +187,11 @@ impl AuthStore {
 
     pub(crate) fn clear(&self) {
         self.lock().clear();
+    }
+
+    /// Lo de los origenes de `site`.
+    pub(crate) fn clear_site(&self, site: &rsm_url::Site) {
+        self.lock().retain(|e| Url::parse(&e.origin).is_ok_and(|u| rsm_url::Site::from_url(&u) != *site));
     }
 
     /// No hay nada que mandar ni que reintentar.

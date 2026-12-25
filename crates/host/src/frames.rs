@@ -95,7 +95,9 @@ pub(crate) struct Frame {
     /// Pagina que muestra su documento; `None` si esta vacio (`about:blank`, bloqueado, caido).
     pub(crate) page: Option<PageId>,
     /// Navegacion en curso.
-    nav: Option<(u64, Canceller)>,
+    pub(crate) nav: Option<(u64, Canceller)>,
+    /// Con que repetirla, y lo apartado, si pide usuario y contrasena (ver `auth`).
+    pub(crate) held: Option<Box<crate::host::auth::FrameHeld>>,
     /// Bytes entregados del documento en curso.
     received: usize,
     /// El documento que lo contiene espera el aviso de fin de carga.
@@ -743,6 +745,7 @@ impl Processes {
                         entering: Entering::default(),
                         restoring: false,
                         asked: None,
+                        held: None,
                     },
                 );
                 if let Some(p) = self.pages.get_mut(&page) {
@@ -938,6 +941,7 @@ impl Processes {
         if let Some((_, c)) = f.nav.take() {
             c.cancel();
         }
+        f.held = None;
         (f.received, f.loading, f.entering) = (0, sandbox, entering);
         let (parent, top, policy) = (f.parent, f.top, f.referrer_policy);
         let Some(pp) = self.pages.get(&parent) else { return };
@@ -1014,13 +1018,23 @@ impl Processes {
                     e.request(&r.headers, r.body.len());
                     e
                 });
+                // Pregunta un marco del mismo origen que el de arriba, pedido desde ese origen; no uno
+                // aislado.
+                let own = &pctx.top_origin;
+                // Quien la pide es quien sale en `r`: al volver atras, el que la pidio la primera vez.
+                let trio = |i: &Origin| [&pctx.origin, i, &url.origin()].iter().all(|o| o.same_origin(own));
+                let asks = sandbox::allows(sandbox, sandbox::SAME_ORIGIN) && r.initiator.as_ref().is_some_and(trio);
+                let held = asks.then(|| crate::host::auth::FrameHeld::new(&r, own.clone()));
+                if let Some(f) = self.frames.get_mut(&id) {
+                    f.held = held;
+                }
                 self.fetch_frame(id, top, &net.client, r, log);
             }
         }
     }
 
     /// Pide lo que carga el marco y lo bombea desde su hilo.
-    fn fetch_frame(&mut self, id: FrameId, top: PageId, client: &rsm_net::Client, request: Request, log: Option<crate::netlog::Entry>) {
+    pub(crate) fn fetch_frame(&mut self, id: FrameId, top: PageId, client: &rsm_net::Client, request: Request, log: Option<crate::netlog::Entry>) {
         let url = request.url.clone();
         let fetch = self.fetch_as(Asker::Frame { top, frame: id }, client, request);
         let nav = self.next_doc;
@@ -1402,6 +1416,7 @@ impl Processes {
             return;
         }
         let (parent, page) = (f.parent, f.page);
+        let Some(ev) = self.hold_frame_event(id, ev, out) else { return };
         match ev {
             FrameEv::Head(head) => {
                 // Una redireccion que la red no sigue sola (service workers): otra vuelta.

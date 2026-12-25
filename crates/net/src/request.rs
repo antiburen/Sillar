@@ -301,6 +301,20 @@ pub enum Priority {
     High,
 }
 
+/// El usuario y la contrasena que la propia pagina da para esta peticion (`XMLHttpRequest.open`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Login {
+    pub user: String,
+    pub password: String,
+}
+
+/// Sin ellos: un `{:?}` de la peticion puede acabar en un registro.
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Login(<oculto>)")
+    }
+}
+
 /// Peticion de red. Los campos son publicos; los constructores fijan valores razonables.
 #[derive(Debug, Clone)]
 pub struct Request {
@@ -332,6 +346,8 @@ pub struct Request {
     /// `integrity` que declaro quien pide. La red no la comprueba: la lleva para que la vea un
     /// service worker.
     pub integrity: String,
+    /// Se usa si su servidor la pide (401), y se recuerda si vale. Solo en su origen.
+    pub login: Option<Login>,
     /// Navegacion provocada por un gesto del usuario (habilita `file:` y `Sec-Fetch-User`).
     pub user_activated: bool,
     /// El integrador autoriza volver a HTTP si HTTPS falla en esta peticion.
@@ -403,6 +419,7 @@ impl Request {
             referrer: None,
             referrer_policy: None,
             integrity: String::new(),
+            login: None,
             user_activated: false,
             allow_http_fallback: false,
             allow_local_network: false,

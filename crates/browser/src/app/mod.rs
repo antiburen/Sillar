@@ -261,6 +261,8 @@ fn renderer_launch_env(opts: &Options) -> Vec<(std::ffi::OsString, std::ffi::OsS
 fn clear_cookies(client: &rsm_net::Client, filter: &rsm_net::ClearFilter) {
     client.cookies().clear_matching(filter);
     client.clear_client_hints(filter);
+    // Y las contrasenas de la autenticacion HTTP: todas, que van por origen.
+    client.forget_logins();
 }
 
 fn net_context(profile: &Profile, incognito: bool, user_agent: Option<&str>, client_hints: Option<&rsm_net::ClientHints>) -> NetContext {
@@ -1263,6 +1265,8 @@ impl App {
             let sch = url.scheme().to_string();
             return self.show_error(w, t, url, ErrorKind::Unsupported(sch), tr);
         }
+        let mut url = url;
+        let url_login = crate::auth_prompt::url_login(&mut url, req.as_ref().and_then(|r| r.initiator.as_ref()));
         let Ok(saved) = self.stored_response(w, t, &url, tr, req.as_ref()) else { return };
         self.cancel_nav(w, t);
         // Lo que escribe el usuario no hereda el estado que pidio la pagina.
@@ -1274,6 +1278,9 @@ impl App {
         let ui = req.is_none();
         let from_page = !ui && !matches!(tr, Transition::Reload | Transition::BackForward(_));
         let mut r = req.unwrap_or_else(|| Request::navigate(url.clone()));
+        if r.url.has_credentials() {
+            r.url.strip_credentials();
+        }
         let initiator = r.initiator.as_ref().map(|o| o.serialize());
         let idempotent = matches!(r.method, rsm_net::Method::Get | rsm_net::Method::Head) && r.body.is_empty();
         let post = r.method == rsm_net::Method::Post;
@@ -1331,6 +1338,8 @@ impl App {
             request,
             auth: None,
             answered: None,
+            url_login,
+            tried_url_login: false,
         });
         tab.loading = true;
         tab.progress = 0.05;
@@ -1786,6 +1795,8 @@ impl App {
         let page = match &e {
             PageEvent::Frame { page, .. }
             | PageEvent::Title { page, .. }
+            | PageEvent::Auth { page }
+            | PageEvent::AuthAccepted { page, .. }
             | PageEvent::Favicon { page, .. }
             | PageEvent::Cursor { page, .. }
             | PageEvent::ZoomWheel { page, .. }
@@ -1863,6 +1874,12 @@ impl App {
             } else if let PageEvent::FolderConfirm { chooser, .. } = e {
                 self.s.procs.folder_confirmed(chooser, false);
             }
+            if let PageEvent::Auth { .. } = e {
+                // Sin pestana que preguntar, llega el 401.
+                for (url, realm) in self.s.procs.auth_waiting(page) {
+                    self.s.procs.auth_answer(page, &url.origin(), &realm, false);
+                }
+            }
             if let PageEvent::FullscreenRequest { .. } = e {
                 self.s.procs.fullscreen_reply(page, false);
             }
@@ -1903,6 +1920,8 @@ impl App {
         let active = self.windows[w].active == t;
         let incog = self.windows[w].incognito;
         match e {
+            PageEvent::Auth { .. } => self.windows[w].tabs[t].auth_pending = true,
+            PageEvent::AuthAccepted { url, .. } => self.windows[w].tabs[t].auth_log.accepted(&url.origin().serialize()),
             PageEvent::PasskeyRequest { token, .. } => self.passkey_request(w, t, page, token),
             PageEvent::LocationRequest { token, origin, .. } => self.permission_request(
                 w,

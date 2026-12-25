@@ -663,7 +663,7 @@ pub fn pump(
     // La de una peticion cuyo renderer avisa de lo que consume del cuerpo.
     pace: Option<Arc<Pace>>,
 ) {
-    pump_parking(fetch, chan, (page, request), csp, worker, log, gone, pace, None)
+    pump_parking(fetch, chan, (page, request), csp, worker, log, gone, pace, None, None);
 }
 
 /// Como [`pump`], para un `fetch()` sin CORS: el cuerpo de una opaca, que la pagina no lee, se
@@ -679,9 +679,17 @@ pub(crate) fn pump_parking(
     gone: &Mutex<bool>,
     pace: Option<Arc<Pace>>,
     park: Option<(rsm_parked::Parked, rsm_parked::Owner, rsm_parked::Place)>,
-) {
+    ask: Option<crate::host::auth::Ask>,
+) -> crate::host::auth::Outcome {
+    use crate::host::auth::Outcome;
+    // Un 401 que pregunta: todo lo suyo se junta aqui en vez de salir.
+    let waiting = std::cell::RefCell::new(None::<Box<crate::host::auth::Waiting>>);
+    let mut accepted = None;
     // Nada sale hacia el renderer una vez que el documento que la pidio se fue (`gone`).
-    let send = |chan: &AsyncChannel, m: &p::ToRenderer, patience: &mut Option<Patience>| send_unless(chan, m, patience, Some(gone));
+    let send = |chan: &AsyncChannel, m: &p::ToRenderer, patience: &mut Option<Patience>| match waiting.borrow_mut().as_mut() {
+        Some(w) => w.keep(m),
+        None => send_unless(chan, m, patience, Some(gone)),
+    };
     let cancel = fetch.canceller();
     let end = |patience: &mut Option<Patience>| {
         send(&chan, &p::ToRenderer::NetEnd { page, request, error: None, body: None }, patience);
@@ -773,6 +781,15 @@ pub(crate) fn pump_parking(
                 worker.iter().for_each(|w| crate::csp::note_worker(w, &h.url, h.status, &h.headers));
                 let (head, _) = filter_head(&h);
                 paced.set(!matches!(head.kind, p::ResponseKind::Opaque | p::ResponseKind::OpaqueRedirect));
+                if let Some(ask) = &ask {
+                    if let Some(w) = ask.hold(&h) {
+                        // Lo apartado no cuenta contra lo que el renderer lleva sin leer.
+                        paced.set(false);
+                        *waiting.borrow_mut() = Some(w);
+                    } else if ask.answered && h.status != 401 {
+                        accepted = Some(h.url.clone());
+                    }
+                }
                 let raw_type = h.headers.get("content-type").unwrap_or("").chars().take(1024).collect::<String>();
                 let decision = match head.kind {
                     p::ResponseKind::OpaqueRedirect => rsm_net::orb::Start::Block,
@@ -890,6 +907,14 @@ pub(crate) fn pump_parking(
     }
     if let Some(e) = log {
         e.finish();
+    }
+    match (waiting.into_inner(), accepted) {
+        (Some(mut w), _) => {
+            w.close(page, request);
+            Outcome::Waiting(w)
+        }
+        (None, Some(url)) => Outcome::Accepted(url),
+        (None, None) => Outcome::Ended,
     }
 }
 

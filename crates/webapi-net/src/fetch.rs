@@ -1468,8 +1468,18 @@ fn xhr_open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return Err(dom_err(cx, rt, "SecurityError", &format!("'{method}' HTTP method is unsupported.")));
     }
     let s = arg_str(cx, rt, call, 1)?;
-    let Some(u) = crate::page::resolve(cx, &s) else { return Err(dom_err(cx, rt, "SyntaxError", &format!("Invalid URL '{s}'"))) };
+    let Some(mut u) = crate::page::resolve(cx, &s) else { return Err(dom_err(cx, rt, "SyntaxError", &format!("Invalid URL '{s}'"))) };
     let sync = call.args.len() > 2 && !to_bool(rt, call.arg(2));
+    // `open(..., user, password)`: van en la URL y el anfitrion los saca de ella. Solo hacia el
+    // propio origen: a otro no los manda nadie.
+    if u.origin().same_origin(&cx.page.borrow().origin()) {
+        if !call.arg(3).is_nullish() {
+            u.set_username(&arg_str(cx, rt, call, 3)?);
+        }
+        if !call.arg(4).is_nullish() {
+            u.set_password(&arg_str(cx, rt, call, 4)?);
+        }
+    }
     // En la ventana bloquearia la pagina entera: solo los workers lo admiten.
     if sync && !crate::worker::is_worker(cx) {
         return Err(dom_err(cx, rt, "InvalidAccessError", "Synchronous XMLHttpRequest is not supported."));

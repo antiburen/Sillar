@@ -69,18 +69,26 @@ impl Sites {
     }
 }
 
+/// Lo que la pagina de un marco cuenta a la de arriba.
+fn tells(what: &str) -> String {
+    format!("<script>parent !== window && parent.postMessage('{what}', '*')</script>")
+}
+
 /// Todo lo de `/p/` pide `Basic` (realm "casa", `u:clave`). El titulo dice si se entro, y la
 /// consulta.
 fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String) {
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
     if route.starts_with("/p/") && auth != FIRST {
-        let body = format!("<!doctype html><title>sin-clave-{query}</title>no");
+        let body = format!("<!doctype html><title>sin-clave-{query}</title>no{}", tells(&format!("sin-clave-{query}")));
         let session = if route == "/p/galleta" { "\r\nSet-Cookie: paso=1" } else { "" };
         return (format!("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"casa\"{session}"), body);
     }
     let body = match route {
         "/salta" => return (format!("302 Found\r\nLocation: http://127.0.0.1:{port}/p/dir/pagina?saltada"), String::new()),
-        "/p/dir/pagina" => format!("<!doctype html><title>dentro-{query}</title><link rel=stylesheet href=estilo.css><img src=foto.png>dentro"),
+        "/p/dir/pagina" => format!(
+            "<!doctype html><title>dentro-{query}</title><link rel=stylesheet href=estilo.css><img src=foto.png>dentro{}",
+            tells(&format!("dentro-{query}"))
+        ),
         "/ajena" => format!(
             "<!doctype html><title>cargando</title><script>\
              const u = 'http://127.0.0.1:{port}/p/dir/';\
@@ -92,12 +100,40 @@ fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String
         // Se queda con la pantalla y con el raton al pulsarla.
         "/trampa" => "<!doctype html><title>cargando</title><style>#c{position:fixed;left:0;top:0;width:100%;height:100%}</style>\
             <canvas id=c></canvas><script>\
-            const say = () => { if (document.fullscreenElement && document.pointerLockElement) document.title = 'atrapada'; };\
-            document.onfullscreenchange = say; document.onpointerlockchange = say;\
-            c.onclick = () => { c.requestFullscreen(); c.requestPointerLock(); };\
+            document.onfullscreenchange = () => { if (document.fullscreenElement) document.title = 'entera'; };\
+            document.onpointerlockchange = () => { if (document.pointerLockElement) document.title = 'atrapada'; };\
+            c.onclick = () => document.fullscreenElement ? c.requestPointerLock() : c.requestFullscreen();\
             document.title = 'lista';</script>"
             .to_string(),
-        r if r.starts_with("/p/") => format!("<!doctype html><title>dentro-{query}</title>dentro"),
+        "/muchas" => "<!doctype html><title>cargando</title><script>\
+            let n = 0, ok = 0;\
+            const done = r => { n++; if (r === 200) ok++; if (n === 22) document.title = 'todas-' + ok; };\
+            for (let i = 0; i < 20; i++) fetch('/p/dir/dato?' + i).then(r => done(r.status));\
+            const img = new Image(); img.onload = img.onerror = () => done(200); img.src = '/p/dir/foto.png';\
+            const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/p/dir/estilo.css';\
+            css.onload = css.onerror = () => done(200); document.head.append(css);\
+            fetch('/libre').then(() => document.title = 'libre-' + n);\
+            </script>"
+            .to_string(),
+        // Un marco del mismo origen, otro de otro sitio y uno aislado.
+        "/marcos" => format!(
+            "<!doctype html><title>cargando</title><script>\
+             const seen = [];\
+             onmessage = e => {{ seen.push(e.data); document.title = 'marcos-' + seen.sort().join('.'); }};\
+             const add = (src, box) => {{ const f = document.createElement('iframe'); if (box !== undefined) f.sandbox = box; f.src = src; document.documentElement.append(f); }};\
+             add('http://127.0.0.2:{port}/p/dir/pagina?ajeno');\
+             add('/p/dir/pagina?aislado', 'allow-scripts');\
+             add('/p/dir/pagina?propio');</script>"
+        ),
+        "/xhr" => "<!doctype html><title>cargando</title><script>\
+            const go = (p, u, w) => new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', p, true, u, w);\
+              x.onload = () => r(x.status + (x.responseURL.includes('@') ? 'x' : '')); x.send(); });\
+            go('/p/dir/uno?mala', 'u', 'mala').then(a => go('/p/dir/uno?buena', 'u', 'clave').then(b =>\
+              go('/p/dir/uno?sin').then(c => document.title = 'xhr-' + a + '-' + b + '-' + c)));\
+            </script>"
+            .to_string(),
+        "/borra" => return ("200 OK\r\nClear-Site-Data: \"cookies\"".into(), "<!doctype html><title>borrado</title>".into()),
+        r if r.starts_with("/p/") => format!("<!doctype html><title>dentro-{query}</title>dentro{}", tells(&format!("dentro-{query}"))),
         _ => format!("<!doctype html><title>listo-{query}</title>"),
     };
     ("200 OK".into(), body)
@@ -344,6 +380,8 @@ fn the_page_that_leads_to_the_question_cannot_pass_for_it() {
         format!("navegar http://127.0.0.2:{port}/trampa\nesperar_carga\n"),
         title("lista"),
         "clic 450 300\n".into(),
+        title("entera"),
+        "clic 450 300\n".into(),
         title("atrapada"),
         look.into(),
         format!("js location.href = 'http://127.0.0.1:{port}/p/dir/pagina?trampa'\nesperar_dialogo 120\n"),
@@ -369,4 +407,125 @@ fn the_page_that_leads_to_the_question_cannot_pass_for_it() {
     assert!(seen[5].contains("127.0.0.1:") && seen[5].ends_with("/p/dir/pagina?trampa"), "{log}");
     assert_eq!(seen[7], format!("http://127.0.0.1:{port}/p/dir/pagina?trampa contenido=si"), "{log}");
     assert_eq!(seen[8], "sin-clave-trampa", "{log}");
+}
+
+/// Los subrecursos del propio origen preguntan una sola vez para todos, y mientras tanto no
+/// ocupan las conexiones del origen ni las de las demas webs.
+#[test]
+fn many_requests_wait_for_one_answer_without_holding_connections() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let port = s.port;
+    let script = [
+        go(port, "/muchas"),
+        // Lo que no pide clave llega con las veintidos aun esperando.
+        title("libre-0"),
+        "esperar_dialogo 120\ninforme informe.txt\ntecla ctrl+t\n".into(),
+        format!("navegar http://127.0.0.2:{port}/\n"),
+        title("listo"),
+        "tecla ctrl+w\n".into(),
+        sign_in("u", "clave"),
+        title("todas-22"),
+        "informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("muchas", &script);
+    assert!(said.len() == 2 && said[0].ends_with(&format!("http://127.0.0.1:{port}")) && said[1].is_empty(), "{said:?}\n{log}");
+}
+
+/// Cancelar entrega el 401 a todos y no se vuelve a preguntar por los que vengan despues.
+#[test]
+fn cancel_hands_the_refusal_to_every_waiting_request() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/muchas"),
+        on_dialog("tecla escape"),
+        title("todas-2"),
+        "js fetch('/p/dir/dato?mas').then(r => document.title = 'despues-' + r.status)\n".into(),
+        title("despues-401"),
+        "informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("cancela-muchas", &script);
+    assert_eq!(said, [""], "{log}");
+}
+
+/// Un marco del mismo origen que el de arriba pregunta; uno de otro sitio o aislado ensena el 401.
+#[test]
+fn only_a_frame_of_the_top_origin_asks() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/marcos"),
+        title("marcos-sin-clave-aislado.sin-clave-ajeno"),
+        sign_in("u", "clave"),
+        title("marcos-dentro-propio.sin-clave-aislado.sin-clave-ajeno"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("marcos", &script);
+    // Los otros dos se piden una vez y nada les manda la clave.
+    for (mark, query) in [("B", "?ajeno"), ("A", "?aislado")] {
+        let asked: Vec<String> = s.asked("/p/dir/pagina").into_iter().filter(|l| l.contains(query)).collect();
+        assert!(asked.len() == 1 && asked[0].starts_with(mark) && asked[0].ends_with(" -"), "{asked:?}\n{log}");
+    }
+}
+
+/// El usuario y la contrasena de `XMLHttpRequest.open` se usan sin preguntar, y no salen en la
+/// direccion.
+#[test]
+fn xhr_uses_the_login_it_was_given_without_asking() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [go(s.port, "/xhr"), title("xhr-401-200-200"), "informe informe.txt\nsalir\n".into()].concat();
+    let (said, log) = run("xhr", &script);
+    assert_eq!(said, [""], "{log}");
+}
+
+/// `usuario:clave@` en una direccion escrita entra sin preguntar y no queda en la barra; si otra
+/// web la pone, no cuenta. Borrar los datos del sitio, o que lo pida el servidor, olvida la clave.
+#[test]
+fn a_login_in_the_address_and_forgetting_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let port = s.port;
+    let with = |login: &str, query: &str| format!("http://{login}@127.0.0.1:{port}/p/dir/pagina?{query}");
+    let script = [
+        format!("navegar {}\n", with("u:clave", "escrita")),
+        title("dentro-escrita"),
+        "barra informe.txt\n".into(),
+        go(port, "/borra"),
+        title("borrado"),
+        format!("navegar http://127.0.0.2:{port}/\n"),
+        title("listo"),
+        format!("js location.href = '{}'\n", with("u:clave", "ajena")),
+        "esperar_dialogo 120\ninforme informe.txt\n".into(),
+        "reloj 500\ntecla escape\n".into(),
+        title("sin-clave-ajena"),
+        format!("navegar {}\n", with("u:mala", "mala")),
+        title("sin-clave-mala"),
+        "informe informe.txt\n".into(),
+        go(port, "/p/dir/pagina?otra"),
+        sign_in("u", "clave"),
+        title("dentro-otra"),
+        "orden borrar_sitio\n".into(),
+        go(port, "/p/dir/pagina?borrada"),
+        "esperar_dialogo 120\ninforme informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("direccion", &script);
+    let asks = format!("http://127.0.0.1:{port}");
+    assert!(said.len() == 3 && said[0].ends_with(&asks) && said[1].is_empty() && said[2].ends_with(&asks), "{said:?}\n{log}");
+    assert!(log.lines().any(|l| l == format!("http://127.0.0.1:{port}/p/dir/pagina?escrita contenido=si")), "{log}");
 }

@@ -120,7 +120,9 @@ de arriba) y a navegaciones `GET` de la pestaña desde otro sitio, nunca a subre
 `credentials` ni cuando la petición trae su `Authorization`. Una credencial que recibe un 401 se olvida. Lo conseguido
 con contraseña se guarda en la caché solo en memoria y solo existe para las peticiones que la enviarían (un marco de otro
 sitio en la misma página comparte partición, y no lo lee ni lo sustituye); un 401 no se guarda. Las cookies de un 401 se
-guardan y van en la repetición, como en Chrome. Se olvida todo al
+guardan y van en la repetición, como en Chrome. El usuario y la contraseña que trae una petición
+(`Request.login`, de `XMLHttpRequest.open`) se usan en el 401 de su origen y se recuerdan si valen. `Clear-Site-Data:
+"cookies"` olvida las de ese sitio. Se olvida todo al
 cerrar la última ventana de incógnito (la de incógnito es otra) y al salir. Probado solo contra servidores en loopback.
 
 Cabeceras de petición en el orden de Chrome (pseudo-campos de HTTP/2 incluidos: `:method`, `:authority`, `:scheme`,

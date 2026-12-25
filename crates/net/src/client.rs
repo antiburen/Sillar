@@ -682,6 +682,11 @@ impl Client {
         self.inner.auth.set(url, realm, user, password)
     }
 
+    /// Hay algo que contestar al desafio `realm` del origen de `url`.
+    pub fn has_login(&self, url: &rsm_url::Url, realm: &str) -> bool {
+        self.inner.auth.for_realm(url, realm).is_some()
+    }
+
     /// Olvida las contrasenas y lo que se obtuvo con ellas.
     pub fn forget_logins(&self) {
         self.inner.auth.clear();

@@ -153,6 +153,9 @@ pub struct NavInFlight {
     pub(crate) auth: Option<Box<crate::auth_prompt::AuthWait>>,
     /// El origen cuya pregunta se contesto, hasta ver si lo acepta.
     pub(crate) answered: Option<String>,
+    /// El `usuario:clave@` que traia la direccion (ver `auth_prompt::url_login`), sin probar.
+    pub(crate) url_login: Option<rsm_net::Login>,
+    pub(crate) tried_url_login: bool,
 }
 
 /// Un sitio ya hizo su descarga automatica en esta pestana y pide otra sin gesto del usuario:
@@ -235,6 +238,8 @@ pub struct Tab {
     pub dialog: Option<PageDialog>,
     pub(crate) dialog_log: crate::dialogs::DialogLog,
     pub(crate) auth_log: crate::auth_prompt::AuthLog,
+    /// Algun subrecurso o marco suyo puede estar esperando usuario y contrasena.
+    pub(crate) auth_pending: bool,
     pub permission: Option<PermissionPrompt>,
     /// Preguntas que esperan a que se conteste `permission`, por orden de llegada.
     pub(crate) permission_queue: VecDeque<PermissionPrompt>,
@@ -311,6 +316,7 @@ impl Tab {
             dialog: None,
             dialog_log: Default::default(),
             auth_log: Default::default(),
+            auth_pending: false,
             permission: None,
             permission_queue: VecDeque::new(),
             quiet_denials: Vec::new(),

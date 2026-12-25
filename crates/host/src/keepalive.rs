@@ -51,6 +51,8 @@ struct Flight {
 
 /// Una peticion en curso de un documento vivo (ver `PageState::fetches`).
 pub(crate) struct PageFetch {
+    /// Para repetirla si su servidor pide usuario y contrasena (ver `auth`).
+    pub held: Option<Box<crate::host::auth::Held>>,
     /// Numero que le da el navegador ([`Keepalive::number`]). El del renderer no la identifica:
     /// puede repetirlo en cuanto su documento se va.
     pub id: u64,
@@ -314,7 +316,7 @@ mod tests {
         // Una normal (1) y mas de `keepalive` en curso de las que siguen por sitio.
         let n = RUNNING_PER_SITE as u32 + 2;
         let page = |k: &mut Keepalive, i: u32, size: Option<usize>| {
-            (i, PageFetch { id: k.number(), cancel: cancel(), beacon: size.map(|s| (s, a.clone())), gone: Arc::default(), pace: None })
+            (i, PageFetch { id: k.number(), cancel: cancel(), beacon: size.map(|s| (s, a.clone())), gone: Arc::default(), pace: None, held: None })
         };
         let mut fetches: HashMap<RequestId, PageFetch> = (1..=n + 1).map(|i| page(&mut k, i, (i > 1).then_some(10))).collect();
         let gone: Vec<Arc<Mutex<bool>>> = fetches.values().map(|f| f.gone.clone()).collect();

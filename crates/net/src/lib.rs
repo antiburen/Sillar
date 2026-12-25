@@ -63,8 +63,8 @@ pub use headers::Headers;
 pub use pipe::STREAM_MEMORY;
 pub use policy::{CHROME_MAJOR, compute_referrer, default_user_agent};
 pub use request::{
-    AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy,
-    Request, UploadProgress,
+    AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode,
+    ReferrerPolicy, Request, UploadProgress,
 };
 pub use response::{Canceller, ContentRange, Event, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
 pub use rsm_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};

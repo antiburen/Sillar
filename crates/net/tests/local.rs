@@ -2219,3 +2219,35 @@ fn the_cookies_of_a_refusal_go_with_the_answer() {
     let (head, body, _) = c.fetch(from_page(srv.url("/q/y"), &page, &page)).collect().unwrap();
     assert_eq!((head.status, body.as_slice()), (200, b"sesion=1".as_slice()));
 }
+
+/// El usuario y la contrasena que da la pagina se usan en el 401 de su origen y se recuerdan si
+/// valen; `Clear-Site-Data: "cookies"` olvida las del sitio.
+#[test]
+fn the_login_a_page_gives_and_forgetting_it() {
+    let srv = serve(|s, req, _| {
+        if req.line().contains("/fuera") {
+            return respond(s, "200 OK", &[("Clear-Site-Data", "\"cookies\""), ("Cache-Control", "no-store")], b"fuera");
+        }
+        match req.header("authorization").as_deref() {
+            Some("Basic dTpjbGF2ZQ==") => respond(s, "200 OK", &[("Cache-Control", "no-store")], b"dentro"),
+            _ => respond(s, "401 Unauthorized", &[("WWW-Authenticate", "Basic realm=\"casa\"")], b"sin clave"),
+        }
+    });
+    let c = http_client();
+    let page = srv.url("/");
+    let get = |path: &str, password: &str| {
+        let mut r = from_page(srv.url(path), &page, &page);
+        if !password.is_empty() {
+            r.login = Some(rsm_net::Login { user: "u".into(), password: password.into() });
+        }
+        r
+    };
+    assert_eq!(status(&c, get("/p/x", "mala")).0, 401);
+    assert_eq!(sent_auth(&srv), [None, Some("Basic dTptYWxh".to_string())]);
+    assert!(!c.has_login(&page, "casa"), "una que no vale no se recuerda");
+    assert_eq!(status(&c, get("/p/x", "clave")).0, 200);
+    assert!(c.has_login(&page, "casa"));
+    assert!(!format!("{:?}", get("/p/x", "clave")).contains("clave"));
+    assert_eq!(status(&c, get("/fuera", "")).0, 200);
+    assert!(!c.has_login(&page, "casa"));
+}

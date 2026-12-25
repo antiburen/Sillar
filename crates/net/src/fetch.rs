@@ -561,6 +561,9 @@ impl Fetcher {
         if asked.cookies {
             let cctx = CookieContext { url, top_level_site: top, same_site: self.same_site_ctx(url), http_api: true, storage_access: self.storage_access(url) };
             self.inner.cookies.clear_site_data(&cctx);
+            // Y las contrasenas de ese sitio, con lo que se obtuvo con ellas.
+            self.inner.auth.clear_site(&Site::from_url(url));
+            self.inner.cache.forget_signed_in();
         }
         if asked.cache {
             self.inner.cache.clear_origin(&top.serialize(), &origin);
@@ -725,7 +728,9 @@ impl Fetcher {
         if let Some(c) = self.cookies_for(url) {
             h.append("cookie", &c);
         }
+        // Con usuario propio no se adelanta el de otro.
         if self.sends_auth(url)
+            && self.req.login.is_none()
             && let Some(v) = self.inner.auth.preemptive(url)
         {
             h.append("authorization", &v);
@@ -764,14 +769,22 @@ impl Fetcher {
         self.include_credentials(url) && self.same_site_ctx(url) != SameSiteContext::CrossSite && !self.author_headers.contains("authorization")
     }
 
-    /// Un 401 que pide `Basic`: con lo que el usuario ya contesto a ese `realm` se repite una vez,
-    /// y lo que el servidor no quiere se olvida.
+    /// Un 401 que pide `Basic`: con lo que dio la pagina para esta peticion, o lo que el usuario ya
+    /// contesto a ese `realm`, se repite una vez, y lo que el servidor no quiere se olvida.
     fn answer_challenge(&mut self, url: &Url, send: &mut Headers, body: &Body, resp: Resp) -> Result<Resp, NetError> {
-        if resp.status != 401 || !self.sends_auth(url) || self.inner.auth.is_empty() {
+        if resp.status != 401 || !self.sends_auth(url) {
+            return Ok(resp);
+        }
+        let given = self.req.login.clone().filter(|_| url.origin().same_origin(&self.req.url.origin()));
+        if given.is_none() && self.inner.auth.is_empty() {
             return Ok(resp);
         }
         let Some(realm) = crate::auth::basic_realm(&resp.headers) else { return Ok(resp) };
-        let Some(known) = self.inner.auth.for_realm(url, &realm) else { return Ok(resp) };
+        let known = match &given {
+            Some(l) => Some(crate::auth::basic(&l.user, &l.password)),
+            None => self.inner.auth.for_realm(url, &realm),
+        };
+        let Some(known) = known else { return Ok(resp) };
         if send.get("authorization") == Some(known.as_str()) {
             self.inner.auth.rejected(url, &realm, &known);
             return Ok(resp);
@@ -789,8 +802,11 @@ impl Fetcher {
         let method = self.method.clone();
         let resp = self.network(url, &method, send, body, true)?;
         if resp.status != 401 {
+            if let Some(l) = &given {
+                self.inner.auth.set(url, &realm, &l.user, &l.password);
+            }
             self.inner.auth.accepted(url, &realm);
-        } else if crate::auth::basic_realm(&resp.headers).as_ref() == Some(&realm) {
+        } else if given.is_none() && crate::auth::basic_realm(&resp.headers).as_ref() == Some(&realm) {
             self.inner.auth.rejected(url, &realm, &known);
         }
         Ok(resp)

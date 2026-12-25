@@ -6,6 +6,7 @@
 //! navegador al confirmar la navegacion) y que peticiones tiene abiertas. Un mensaje
 //! malformado o imposible expulsa al renderer.
 
+pub(crate) mod auth;
 mod clear_on_exit;
 mod coord;
 use crate::delivery;
@@ -323,6 +324,7 @@ pub(crate) enum HostMsg {
         request: RequestId,
         /// Numero propio de la peticion (ver [`keepalive::PageFetch::id`]).
         id: u64,
+        outcome: crate::host::auth::Outcome,
     },
     /// Termino una peticion con `keepalive` (ver [`keepalive`]).
     KeepaliveDone(u64),
@@ -1829,11 +1831,17 @@ impl Processes {
                 HostMsg::Files(done) => self.files_done(done, out),
                 HostMsg::PasskeyAvailable { private, available } => self.on_passkey_available(private, available),
                 HostMsg::Device(report) => self.on_device_report(report),
-                HostMsg::FetchDone { page, request, id } => {
+                HostMsg::FetchDone { page, request, id, outcome: crate::host::auth::Outcome::Waiting(waiting) } => {
+                    self.fetch_waits(page, request, id, waiting, out);
+                }
+                HostMsg::FetchDone { page, request, id, outcome } => {
                     if let Some(p) = self.pages.get_mut(&page)
                         && p.fetches.get(&request).is_some_and(|f| f.id == id)
                     {
                         p.fetches.remove(&request);
+                    }
+                    if let crate::host::auth::Outcome::Accepted(url) = outcome {
+                        out.push(PageEvent::AuthAccepted { page: self.top_of(page), url });
                     }
                     // Si su documento se fue y seguia, libera su sitio.
                     self.keepalive.done(id);
@@ -3035,6 +3043,9 @@ impl Processes {
                     req = saved;
                 }
                 broker::script_request(&mut req, ctx, referrer.as_deref(), integrity);
+                if destination == rsm_protocol::Destination::Empty && !keepalive && mode != rsm_protocol::RequestMode::Navigate {
+                    crate::host::auth::take_login(&mut req, &ctx.origin);
+                }
                 if let Some(e) = log.as_mut() {
                     e.request(&req.headers, req.body.len());
                 }
@@ -3070,19 +3081,32 @@ impl Processes {
                 let script = script || early.is_some() || req.mode == rsm_net::Mode::Navigate;
                 let place = rsm_parked::Place { incognito: p.net.incognito, key: idb::origin_key(ctx, &p.net) };
                 let park = script.then(|| (self.sw.parked.clone(), (page, p.doc), place));
+                // Solo preguntan los subrecursos de un documento del mismo origen que el de arriba; ni
+                // los de workers, ni lo que sigue al documento, ni lo que se pide por adelantado.
+                use rsm_protocol::Destination as D;
+                let asks = early.is_none()
+                    && !keepalive
+                    && worker == 0
+                    && !self.shared.is_hidden(page)
+                    && matches!(destination, D::Script | D::Style | D::Image | D::Font | D::Empty)
+                    && mode != rsm_protocol::RequestMode::Navigate
+                    && ctx.origin.same_origin(&ctx.top_origin)
+                    && req.url.origin().same_origin(&ctx.top_origin);
+                let held = asks.then(|| crate::host::auth::Held::new(&req, asker, csp.clone(), paced)).flatten();
+                let ask = held.as_ref().map(|h| h.ask.clone());
                 let fetch = match early {
                     Some(fetch) => fetch,
                     None => self.fetch_as(asker, &client, req),
                 };
                 let Some(p) = self.pages.get_mut(&page) else { return };
                 let id = self.keepalive.number();
-                p.fetches.insert(request, keepalive::PageFetch { id, cancel: fetch.canceller(), beacon, gone: gone.clone(), pace: pace.clone() });
+                p.fetches.insert(request, keepalive::PageFetch { id, cancel: fetch.canceller(), beacon, gone: gone.clone(), pace: pace.clone(), held });
                 let inbox = self.inbox.clone();
                 let spawned = std::thread::Builder::new().name("rsm-fetch".into()).stack_size(256 << 10).spawn(move || {
                     // Ocupa su sitio en las cuentas hasta que acaba.
                     let _thread = thread;
-                    broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park);
-                    inbox.push(HostMsg::FetchDone { page, request, id });
+                    let outcome = broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park, ask);
+                    inbox.push(HostMsg::FetchDone { page, request, id, outcome });
                 });
                 if spawned.is_err() {
                     p.fetches.remove(&request);

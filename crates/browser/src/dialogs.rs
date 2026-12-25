@@ -256,6 +256,7 @@ impl App {
                 let front = self.dialog_in_front(w, t);
                 // Una navegacion que sigue esperando no se queda sin su dialogo.
                 self.show_login(w, t);
+                self.settle_asks(w, t);
                 let tab = &self.windows[w].tabs[t];
                 let Some(d) = &tab.dialog else { continue };
                 if d.kind == DialogKind::BeforeUnload {
@@ -264,7 +265,9 @@ impl App {
                 let (page, id, answered, was) = (d.page, d.id, d.answered, d.front);
                 // Ya no estan el documento o el marco que lo abrio, o la navegacion que preguntaba: no
                 // hay a quien contestar.
-                let gone = match d.auth {
+                let gone = match &d.auth {
+                    // El de un subrecurso o un marco lo quita `settle_asks`.
+                    Some(f) if f.scope.is_some() => false,
                     Some(_) => tab.nav.as_ref().is_none_or(|n| n.auth.is_none() || n.id as u32 != id),
                     None => self.s.procs.page_doc(page) != d.doc || (!answered && !self.s.procs.dialog_waiting(page, id)),
                 };
