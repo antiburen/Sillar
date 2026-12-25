@@ -223,6 +223,18 @@ impl Shared {
         r
     }
 
+    /// Un `<img>` que se intento cargar y no se pudo: el unico que sin `alt` enseña el icono de
+    /// imagen rota. El que no tiene nada que cargar, o aun no lo ha pedido, no ocupa.
+    pub fn broken_picture(&self, doc: &Document, n: NodeId) -> bool {
+        if let Some((_, status, _)) = self.node_image(n) {
+            return status == Status::Failed;
+        }
+        // Sin imagen y ya atendido: una direccion que se rechazo, salvo que este aplazada.
+        !self.dirty_images.borrow().contains(&n)
+            && doc.attr(n, "src").is_some_and(|s| !s.trim().is_empty())
+            && !doc.attr(n, "loading").is_some_and(|l| l.trim().eq_ignore_ascii_case("lazy"))
+    }
+
     /// Imagen de un elemento y su tamano natural en px CSS.
     pub fn node_image(&self, n: NodeId) -> Option<(NodeImage, Status, Option<NaturalSize>)> {
         let i = self.nodes.borrow().get(&n)?.clone();
@@ -281,6 +293,7 @@ impl ReplacedContent for Shared {
             "img" => Some(match self.node_image(n) {
                 Some((_, Status::Ready | Status::Loading, Some(size))) => size,
                 Some((_, Status::Loading, None)) => NaturalSize::fixed(0.0, 0.0),
+                _ if e.attr("alt").is_none() && !self.broken_picture(doc, n) => NaturalSize::fixed(0.0, 0.0),
                 _ => controls::broken_size(&self.shaper(), style, e.attr("alt")),
             }),
             _ => {

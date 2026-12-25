@@ -3582,3 +3582,19 @@ fn an_easing_keyword_without_a_property_is_not_taken_as_the_property() {
         assert_eq!(read, expected, "{declared}");
     }
 }
+
+/// Como en Chrome y Firefox, un `<img>` sin `alt` que no tiene nada que cargar no ocupa: el icono
+/// de 16x16 es solo del que se intento cargar y fallo o se rechazo.
+#[test]
+fn images_with_nothing_to_load_take_no_room() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><div id=c></div>");
+    let sizes = "[...c.querySelectorAll('img')].map(i => i.width + 'x' + i.height).join(' ')";
+    // En la misma tanda que las pone no se sabe de ninguna que este rota.
+    let now = t.js(&format!(
+        "c.innerHTML = '<img><img src=\"\"><img srcset=\"\"><img width=40><img src=\"http://[\"><img src=\"data:image/png;base64,AAAA\">'; {sizes}"
+    ));
+    assert_eq!(now, "0x0 0x0 0x0 40x0 0x0 0x0");
+    t.settle();
+    assert_eq!(t.js(sizes), "0x0 0x0 0x0 40x0 16x16 16x16");
+}

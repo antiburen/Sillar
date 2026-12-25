@@ -76,9 +76,12 @@ impl View {
             Ok(v) => v,
             Err(declared) => {
                 let old = self.shared.nodes.borrow_mut().remove(&n);
+                // Una direccion rechazada ya es una imagen rota, con el tamano de una.
+                if declared || old.is_some() {
+                    self.content_resized(doc, n);
+                }
                 if let Some(old) = old {
                     self.leave_images(old, None);
-                    self.content_resized(doc, n);
                 }
                 return if declared { Update::Invalid } else { Update::None };
             }

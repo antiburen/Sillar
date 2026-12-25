@@ -767,7 +767,11 @@ impl<'a> Painter<'a> {
         match shared.node_image(n) {
             Some((image, Status::Ready, size)) => self.object(&image.key, size, i, st),
             Some((_, Status::Loading, _)) => {}
-            _ if e.is_html("img") => controls::paint_broken(self, i.rect, st, e.attr("alt")),
+            _ if e.is_html("img") => {
+                if e.attr("alt").is_some() || shared.broken_picture(self.doc, n) {
+                    controls::paint_broken(self, i.rect, st, e.attr("alt"));
+                }
+            }
             _ if e.is_html("progress") || e.is_html("meter") => controls::paint_meter(self, n, i.rect, st),
             // El contenido de un marco lo pinta su propio documento: aqui solo va el hueco.
             // Salvo el de un documento en blanco, que se copia debajo (lo que va tras el hueco lo tapa).
