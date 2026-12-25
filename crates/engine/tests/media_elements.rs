@@ -200,6 +200,17 @@ fn tracks_of_detached_videos_load_and_reload() {
     assert_eq!(title(&t), "fin|evento true chapters|evento true subtitles|2|0|1|1|");
 }
 
+/// Como Chrome: sin atributo o con uno desconocido `preload` es `metadata`; vacio es `auto`.
+#[test]
+fn preload_reflects_like_chrome() {
+    let mut t = page("");
+    let got = t.js("['video', 'audio'].map(tag => { const m = document.createElement(tag), got = [m.preload];
+            for (const v of ['', 'x', 'AUTO', 'None', 'Metadata']) { m.setAttribute('preload', v); got.push(m.preload); }
+            return got.join(); }).join(';') + ';' + new Audio().preload");
+    let one = "metadata,auto,metadata,auto,none,metadata";
+    assert_eq!(got, format!("{one};{one};auto"));
+}
+
 /// `requestVideoFrameCallback` corre con el siguiente fotograma, una vez, y se puede cancelar.
 #[test]
 fn video_frame_callbacks_follow_the_frames() {
@@ -212,7 +223,9 @@ fn video_frame_callbacks_follow_the_frames() {
         v.cancelVideoFrameCallback(v.requestVideoFrameCallback(() => log.push('cancelado')));
         const each = (now, m) => {
           seen.push(m.presentedFrames);
-          log.push([typeof now, m.presentationTime === now, m.width, m.height, m.mediaTime >= 0].join());
+          // Un diccionario de WebIDL sale con los miembros en orden alfabetico.
+          const keys = Object.keys(m);
+          log.push([typeof now, m.presentationTime === now, m.width, m.height, m.mediaTime >= 0 && keys.join() === [...keys].sort().join()].join());
           if (seen.length < 3) v.requestVideoFrameCallback(each);
           else document.title = 'fin|' + log.join('|') + '|' + (seen[0] < seen[1] && seen[1] < seen[2]);
         };

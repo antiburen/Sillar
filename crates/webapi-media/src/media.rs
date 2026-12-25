@@ -304,13 +304,14 @@ pub fn run_video_callbacks(cx: &Cx, rt: &mut Runtime, node: NodeId, now: f64, fr
         };
         let Some(f) = f else { continue };
         let meta = rt.object();
+        // Un diccionario de WebIDL: los miembros en orden alfabetico.
         for (name, value) in [
-            ("presentationTime", at),
             ("expectedDisplayTime", at),
-            ("width", f64::from(frame.width)),
             ("height", f64::from(frame.height)),
             ("mediaTime", frame.media_time),
+            ("presentationTime", at),
             ("presentedFrames", f64::from(frame.presented)),
+            ("width", f64::from(frame.width)),
         ] {
             rt.define_property(meta, name, Value::number(value), true).map_err(|e| cx.jerr(e))?;
         }

@@ -50,7 +50,7 @@ const HTML_CLASSES: &[ClassDef] = &[
         &[
             ("src", R::U("src")),
             ("crossOrigin", R::Cors("crossorigin")),
-            ("preload", R::E("preload", &["none", "metadata", "auto"], "auto", "auto")),
+            ("preload", R::Preload),
             ("autoplay", R::B("autoplay")),
             ("loop", R::B("loop")),
             ("controls", R::B("controls")),

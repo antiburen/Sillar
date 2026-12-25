@@ -28,6 +28,8 @@ pub enum R {
     Up(&'static str, u32),
     /// Enumerado: valores, valor si falta, valor si no es valido.
     E(&'static str, &'static [&'static str], &'static str, &'static str),
+    /// `preload` de un medio: sin atributo o desconocido, `metadata`; vacio, `auto` (como Chrome).
+    Preload,
     /// `DOMTokenList`.
     T(&'static str),
     /// `crossOrigin`/`referrerPolicy` nulables enumerados.
@@ -178,6 +180,23 @@ pub fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
                 },
             )
         }
+        R::Preload => c.accessor(
+            prop,
+            move |cx, rt, call| {
+                let n = this_element(cx, rt, call)?;
+                let out = match cx.doc().attr(n, "preload") {
+                    Some("") => "auto",
+                    s => ["none", "metadata", "auto"].into_iter().find(|x| s.is_some_and(|s| x.eq_ignore_ascii_case(s))).unwrap_or("metadata"),
+                };
+                sv(rt, out)
+            },
+            move |cx, rt, call| {
+                let n = this_element(cx, rt, call)?;
+                let v = arg_str(cx, rt, call, 0)?;
+                domcore::set_attribute(cx, rt, n, None, None, "preload", &v)?;
+                UNDEF
+            },
+        ),
         R::E(a, values, missing, invalid) => c.accessor(
             prop,
             move |cx, rt, call| {
