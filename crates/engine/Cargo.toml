@@ -24,6 +24,7 @@ rsm-editing.workspace = true
 rsm-strings.workspace = true
 rsm-svg.workspace = true
 rsm-compose.workspace = true
+rsm-engine-media.workspace = true
 rsm-pictures.workspace = true
 
 [dev-dependencies]

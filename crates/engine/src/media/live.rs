@@ -5,35 +5,8 @@ use crate::page::Doc;
 use rsm_dom::NodeId;
 use rsm_media::element::{Command, Update};
 use rsm_webapi as w;
-use std::time::{Duration, Instant};
 
 use super::MediaUpdate;
-
-/// El tiempo que lleva en marcha.
-#[derive(Default)]
-pub(super) struct Live {
-    before: Duration,
-    since: Option<Instant>,
-}
-
-impl Live {
-    fn run(&mut self, on: bool) {
-        match (on, self.since) {
-            (true, None) => self.since = Some(Instant::now()),
-            (false, Some(since)) => {
-                self.before += since.elapsed();
-                self.since = None;
-            }
-            _ => {}
-        }
-    }
-
-    /// Como el de un reproductor, en unidades de 100 ns.
-    pub(super) fn clock(&self) -> i64 {
-        let total = self.before + self.since.map_or(Duration::ZERO, |s| s.elapsed());
-        i64::try_from(total.as_nanos() / 100).unwrap_or(i64::MAX)
-    }
-}
 
 impl Doc {
     pub(super) fn is_live(&self, node: NodeId) -> bool {

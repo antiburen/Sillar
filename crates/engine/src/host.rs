@@ -6,6 +6,7 @@
 //!
 //! Coordenadas: pixeles fisicos de la pagina, con la escala del dispositivo incluida.
 
+pub use rsm_engine_media::{MediaCors, MediaPanel, PictureInPictureAsk};
 use rsm_gfx::{DisplayList, IRect};
 use rsm_text::FontDb;
 pub use rsm_webapi::{MseCodec, MseRequest};
@@ -336,24 +337,6 @@ pub struct ContextMedia {
     /// Puede ir a la ventana flotante.
     pub pip: bool,
     pub in_pip: bool,
-}
-
-/// Lo que suena en el documento, para los controles de multimedia del sistema.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct MediaPanel {
-    /// Lo que la pagina pone en `mediaSession.metadata`; vacios si no pone nada.
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub playing: bool,
-    /// Hay «siguiente», «anterior» y se puede saltar.
-    pub next: bool,
-    pub previous: bool,
-    pub seek: bool,
-    /// Cero, sin duracion conocida (directo).
-    pub duration_ms: u64,
-    pub position_ms: u64,
-    pub rate_milli: u32,
 }
 
 /// Lo pulsado en esos controles (ver [`crate::Page::media_button`]).
@@ -776,14 +759,6 @@ pub trait Host {
     }
 }
 
-/// Modo de la descarga de un medio (atributo `crossorigin`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MediaCors {
-    None,
-    Anonymous,
-    UseCredentials,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsoleLevel {
     Debug,
@@ -852,15 +827,6 @@ pub enum ScriptDialog<'a> {
     Confirm,
     /// `prompt`, con el texto que trae el campo.
     Prompt(&'a str),
-}
-
-/// Lo que un documento pide de la ventana flotante: cerrarla, abrirla para un video o decir
-/// que este cambio.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PictureInPictureAsk {
-    Exit,
-    Request,
-    Update,
 }
 
 /// Lo que el anfitrion cuenta de la ventana flotante: negada, abierta, con otro tamano, cerrada

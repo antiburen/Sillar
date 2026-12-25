@@ -59,7 +59,6 @@ mod svg;
 mod tab;
 mod util;
 mod view;
-mod webaudio;
 
 pub use compose::paper::{PrintError, PrintSetup, PrintedPage};
 pub use compose::{GlPlace, VideoLayer};

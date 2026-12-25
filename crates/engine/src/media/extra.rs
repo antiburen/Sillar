@@ -1,30 +1,13 @@
 //! Lo que se repasa de un elemento de medios junto a sus scripts: sus pistas de texto (que
 //! entradas estan activas y cuales se ven), `requestVideoFrameCallback` y las teclas multimedia.
 
-use super::Medias;
 use crate::host::Host;
 use crate::page::Doc;
-use rsm_dom::{Document, NodeId};
+use rsm_dom::NodeId;
 use rsm_media::element::{Element, Markup};
 use rsm_media::shared::Control;
 use rsm_webapi as w;
 use std::time::{Duration, Instant};
-
-impl Medias {
-    /// Las pistas de texto de `n` cambiaron (desde un script).
-    pub fn tracks_changed(&mut self, doc: &Document, n: NodeId) {
-        if let Some(m) = self.entry(doc, n) {
-            m.tracks_dirty = true;
-        }
-    }
-
-    /// Un script espera el siguiente fotograma de `n`.
-    pub fn frame_requested(&mut self, doc: &Document, n: NodeId) {
-        if let Some(m) = self.entry(doc, n) {
-            m.frame_wait.get_or_insert_with(|| m.control.as_ref().map_or(0, Control::frame_seq));
-        }
-    }
-}
 
 /// Teclas multimedia de Windows y la accion de `mediaSession` que piden.
 fn media_key_action(vk: u16) -> Option<&'static str> {

@@ -599,7 +599,7 @@ impl View {
             }),
             cue_styles: Default::default(),
             media: {
-                let mut media = crate::media::Medias::new(env.formats.clone());
+                let mut media = crate::media::Medias::new(env.formats.clone(), allowed);
                 media.activated = env.autoplay;
                 RefCell::new(media)
             },

@@ -325,6 +325,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | svg | url, dom, html, css, image, text, gfx, layout | SVG to drawing commands, its geometry and hit testing (no JavaScript) |
 | compose | css, gfx, layout, text | display list recording with its damage, composition of frames (scrolling without the page) and the sheets of paper of printing; no DOM or scripts |
 | print | codec, compose, gfx, text | PDF of the printed sheets, written in pieces; no I/O, DOM or scripts |
+| engine-media | compose, css, dom, editing, gfx, layout, media, strings, text, url, webapi-host, webapi-media | `<audio>` and `<video>`: player state, audio outputs, native controls and subtitles, without the engine's document |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
 | host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, gpuhost, mediahost | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |

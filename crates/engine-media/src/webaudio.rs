@@ -1,7 +1,7 @@
 //! Salidas de los `AudioContext` de la pagina hacia el mezclador del navegador.
 //!
 //! Cada salida es un reproductor mas (mismo espacio de numeros que los de `<video>` y `<audio>`):
-//! el motor pide abrirla con [`crate::host::Host::audio_open`] y el navegador devuelve un bloque
+//! el motor pide abrirla con `Host::audio_open` (del motor) y el navegador devuelve un bloque
 //! de control (solo lectura, con el reloj de lo que ya sono) y un anillo de muestras que escribe
 //! la pagina. Sin anillo (aun no llego, o el navegador no lo dio) las muestras no se aceptan y el
 //! contexto sigue con su propio reloj.
@@ -70,9 +70,9 @@ impl Slot {
 }
 
 /// Una salida para el hilo de audio.
-pub(crate) struct Stream(Arc<Mutex<Slot>>);
+pub struct Stream(Arc<Mutex<Slot>>);
 
-impl rsm_webapi::AudioStream for Stream {
+impl crate::w::AudioStream for Stream {
     fn write(&mut self, samples: &[f32]) -> usize {
         lock(&self.0).write(samples)
     }
@@ -88,7 +88,7 @@ impl rsm_webapi::AudioStream for Stream {
 /// `MediaElementAudioSourceNode`): el anillo que escribe el navegador y el reloj de su reproductor.
 /// Dura lo que el elemento; el anillo es del reproductor de ahora.
 #[derive(Default)]
-pub(crate) struct Capture(Mutex<Captured>);
+pub struct Capture(Mutex<Captured>);
 
 #[derive(Default)]
 struct Captured {
@@ -114,7 +114,7 @@ fn lock_capture(c: &Mutex<Captured>) -> MutexGuard<'_, Captured> {
 }
 
 /// El lector de un [`Capture`], para el grafo.
-pub(crate) struct Feed(pub Arc<Capture>);
+pub struct Feed(pub Arc<Capture>);
 
 impl std::fmt::Debug for Feed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -122,7 +122,7 @@ impl std::fmt::Debug for Feed {
     }
 }
 
-impl rsm_webapi::capture::AudioFeed for Feed {
+impl crate::w::capture::AudioFeed for Feed {
     fn rate(&self) -> u32 {
         lock_capture(&self.0.0).ring.as_mut().map_or(0, |ring| {
             let rate = ring.segment().0.rate;
@@ -143,21 +143,21 @@ impl rsm_webapi::capture::AudioFeed for Feed {
         })
     }
 
-    fn reader(&self) -> Arc<dyn rsm_webapi::capture::AudioFeed> {
+    fn reader(&self) -> Arc<dyn crate::w::capture::AudioFeed> {
         Arc::new(Feed(self.0.clone()))
     }
 }
 
 /// Lo que el motor tiene que pedir al anfitrion.
 #[derive(Debug, PartialEq)]
-pub(crate) enum AudioOrder {
+pub enum AudioOrder {
     Open { player: u32, rate: u32 },
     Play(u32, bool),
     Close(u32),
 }
 
 #[derive(Default)]
-pub(crate) struct Outputs {
+pub struct Outputs {
     map: HashMap<u32, Output>,
     pub orders: Vec<AudioOrder>,
     /// El documento se va: no se abren mas.
@@ -251,8 +251,8 @@ impl Outputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::w::AudioStream;
     use rsm_media::shared::{CONTROL_LEN, LocalBytes, RingReader, ring_len};
-    use rsm_webapi::AudioStream;
 
     fn mem(len: usize) -> (Mem, std::sync::Arc<LocalBytes>) {
         let m = std::sync::Arc::new(LocalBytes::new(len));
