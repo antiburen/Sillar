@@ -348,7 +348,8 @@ impl Script {
         let waited = o.navigation.response.marks.last().copied().unwrap_or(0.0).clamp(0.0, 3_600_000.0);
         // Y tambien lo que paso desde entonces (el viaje hasta aqui, un proceso que arranca): sin eso
         // `timeOrigin + performance.now()` se queda atras de `Date.now()` para siempre.
-        let waited = if time.fixed.is_none() { waited.max(since_ms(o.time_origin_ms)) } else { waited };
+        // Se cuenta hasta `start`, no hasta ahora: lo que separa las dos lecturas adelantaria el reloj.
+        let waited = if time.fixed.is_none() { waited.max(since_ms(o.time_origin_ms) - start.elapsed().as_secs_f64() * 1000.0) } else { waited };
         let start = start.checked_sub(std::time::Duration::from_secs_f64(waited / 1000.0)).unwrap_or(start);
         let time = time.with_grid(start, o.cross_origin_isolated);
         let clock = Rc::new(Clock { start, time: Cell::new(time), held: Cell::new(None) });
