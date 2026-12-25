@@ -752,6 +752,11 @@ impl Window {
         }
     }
 
+    /// El documento en blanco que pidio `id` por esta ventana.
+    fn asker(&self, id: crate::RequestId) -> Option<Rc<Cx>> {
+        crate::blank::forwarded(&self.cx, id, false).map(|c| c.cx)
+    }
+
     /// Corre `f` en el documento en blanco `c`, que pidio por esta ventana lo que llega. Si ya
     /// salio de su marco, nada.
     fn in_blank<R: 'static>(&mut self, c: crate::blank::Child, f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
@@ -763,7 +768,7 @@ impl Window {
 
     /// Cabecera de una respuesta pedida con [`Host::fetch`].
     pub fn fetch_response(&mut self, id: crate::RequestId, head: &crate::ResponseHead) {
-        if crate::worker::route_head(&self.cx, id, head) {
+        if crate::worker::route_head(&self.cx, id, head) || self.asker(id).is_some_and(|c| crate::worker::route_head(&c, id, head)) {
             return;
         }
         let ct = head.headers.iter().find(|h| h.0.eq_ignore_ascii_case("content-type")).map(|h| h.1.clone());
@@ -793,7 +798,7 @@ impl Window {
     }
     /// Tiempos de Resource Timing de una respuesta (antes de su [`Window::fetch_response`]).
     pub fn resource_timing(&mut self, id: crate::RequestId, timing: &crate::ResourceTiming) {
-        if crate::worker::route_timing(&self.cx, id, timing) {
+        if crate::worker::route_timing(&self.cx, id, timing) || self.asker(id).is_some_and(|c| crate::worker::route_timing(&c, id, timing)) {
             return;
         }
         let t = timing.clone();
@@ -814,7 +819,7 @@ impl Window {
     }
     /// Fin y tamanos del cuerpo (antes de su [`Window::fetch_finished`]).
     pub fn body_timing(&mut self, id: crate::RequestId, body: &crate::BodyTiming) {
-        if crate::worker::route_body(&self.cx, id, body) {
+        if crate::worker::route_body(&self.cx, id, body) || self.asker(id).is_some_and(|c| crate::worker::route_body(&c, id, body)) {
             return;
         }
         let b = body.clone();
@@ -849,7 +854,7 @@ impl Window {
     }
     /// Bytes enviados del cuerpo de una peticion pedida con `progress`.
     pub fn upload_sent(&mut self, id: crate::RequestId, sent: u64) {
-        if crate::worker::route_upload(&self.cx, id, sent) {
+        if crate::worker::route_upload(&self.cx, id, sent) || self.asker(id).is_some_and(|c| crate::worker::route_upload(&c, id, sent)) {
             return;
         }
         let run = move |cx: &Cx, rt: &mut Runtime| {
@@ -862,7 +867,7 @@ impl Window {
     }
     /// Datos del cuerpo de una respuesta.
     pub fn fetch_data(&mut self, id: crate::RequestId, data: &[u8]) {
-        if crate::worker::route_data(&self.cx, id, data) {
+        if crate::worker::route_data(&self.cx, id, data) || self.asker(id).is_some_and(|c| crate::worker::route_data(&c, id, data)) {
             return;
         }
         if let Some(c) = crate::blank::forwarded(&self.cx, id, false) {
@@ -891,6 +896,9 @@ impl Window {
             return;
         }
         if let Some(c) = crate::blank::forwarded(&self.cx, id, true) {
+            if crate::worker::route_done(&c.cx, id, ok) {
+                return;
+            }
             // Si el marco ya no esta, lo que pidio no corre.
             self.in_blank(c, move |cx, rt| {
                 let _ = rsm_webapi_perf::resource::finished(cx, rt, id, ok);
@@ -923,10 +931,14 @@ impl Window {
             return;
         }
         let end = matches!(notice, crate::WsNotice::Closed { .. });
+        let asker = crate::blank::forwarded_socket(&self.cx, id, end);
+        if asker.as_ref().is_some_and(|c| crate::worker::route_ws(&c.cx, id, &notice)) {
+            return;
+        }
         let run = move |cx: &Cx, rt: &mut Runtime| {
             let _ = rsm_webapi_ws::on_notice(cx, rt, id, notice);
         };
-        match crate::blank::forwarded_socket(&self.cx, id, end) {
+        match asker {
             Some(c) => drop(self.in_blank(c, run)),
             None => drop(self.run(run)),
         }
@@ -959,6 +971,7 @@ impl Window {
             None => self.waits.map(|at| Duration::from_secs_f64(((at - self.cx.now()) / 1000.0).clamp(0.0, 1e9))),
         };
         if crate::worker::has_pending(&self.cx)
+            || crate::blank::descendants(&self.cx).iter().any(|c| crate::worker::has_pending(&c.cx))
             || crate::canvas::has_fresh_frames(&self.cx)
             || crate::scripts::has_compiled(&self.cx)
             || crate::subtle::ready(&self.cx)
@@ -990,8 +1003,12 @@ impl Window {
             return 0;
         }
         // Lo que mandaron los workers (red, mensajes, errores) entra como tareas.
-        let pumped =
+        let mut pumped =
             crate::worker::pump(&self.cx) | crate::canvas::has_fresh_frames(&self.cx) | crate::scripts::pump_compiled(&self.cx) | crate::subtle::pump(&self.cx);
+        // Los workers que crearon los documentos en blanco.
+        for c in crate::blank::descendants(&self.cx) {
+            pumped |= crate::worker::pump(&c.cx);
+        }
         crate::canvas::poll_placeholders(&self.cx);
         // Los bloques que el hilo de audio dejo para un `ScriptProcessor`.
         if let Some(rt) = self.rt.0.as_deref_mut() {
@@ -1503,7 +1520,11 @@ impl Window {
         if ctx == 0 {
             crate::idb::receive(&self.cx, data);
         } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
-            crate::idb::receive(&c, data);
+            if ctx & crate::blank::BLANK_CONTEXT != 0 {
+                crate::idb::receive(&c, data);
+            } else {
+                crate::worker::idb_to_worker(&c, ctx, data);
+            }
         } else {
             crate::worker::idb_to_worker(&self.cx, ctx, data);
         }
@@ -1514,7 +1535,12 @@ impl Window {
         if ctx == 0 {
             rsm_webapi_cache::receive(&self.cx, data);
         } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
-            rsm_webapi_cache::receive(&c, data);
+            if ctx & crate::blank::BLANK_CONTEXT != 0 {
+                rsm_webapi_cache::receive(&c, data);
+            } else {
+                rsm_webapi_cache::relay_down(&c, ctx, data);
+                crate::worker::cache_to_worker(&c, ctx, data);
+            }
         } else {
             rsm_webapi_cache::relay_down(&self.cx, ctx, data);
             crate::worker::cache_to_worker(&self.cx, ctx, data);

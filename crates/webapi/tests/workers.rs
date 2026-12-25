@@ -913,3 +913,35 @@ fn la_memoria_de_webassembly_de_un_worker_no_cuenta_en_el_total() {
     assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 2), "RangeError|1073741824");
     assert!(budget.worker_bytes() < 128 << 20, "{}", budget.worker_bytes());
 }
+
+#[test]
+fn un_marco_en_blanco_crea_workers_que_hablan_con_el() {
+    let (mut w, sh) = window();
+    let net = Net::from([("https://example.test/d".to_string(), ("text/plain", "datos".to_string()))]);
+    let mut served = 0;
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const f = document.body.appendChild(document.createElement('iframe')), cw = window.cw = f.contentWindow;
+        const mine = new Worker(URL.createObjectURL(new Blob(['postMessage("de la pagina")'])));
+        mine.onmessage = e => log.push(e.data);
+        const src = `onmessage = async e => {
+            postMessage([self.origin, e.data + 1, await (await fetch(self.origin + '/d')).text()]);
+            fetch(self.origin + '/lento');
+        }`;
+        const k = window.k = new cw.Worker(cw.URL.createObjectURL(new cw.Blob([src])));
+        k.onmessage = e => log.push((e instanceof cw.MessageEvent) + ' ' + e.data.join());
+        k.postMessage(1);
+        "#,
+    );
+    wait_log(&mut w, &sh, &net, &mut served, 2);
+    assert_eq!(js(&mut w, "log.sort().join('|')"), "de la pagina|true https://example.test,2,datos");
+    // Al quitar el marco su worker termina y lo que pedia se corta; el de la pagina sigue.
+    let lenta = |sh: &Shared| sh.fetches.borrow().iter().find(|r| r.1.url.ends_with("/lento")).map(|r| r.0);
+    pump(&mut w, &sh, &net, &mut served, |_| lenta(&sh).is_some());
+    js(&mut w, "f.remove(); 1");
+    assert_eq!(sh.aborted.borrow().as_slice(), [lenta(&sh).expect("pedida")]);
+    pump(&mut w, &sh, &net, &mut served, |w| w.worker_threads() == 1);
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}

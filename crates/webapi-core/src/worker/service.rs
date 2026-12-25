@@ -64,7 +64,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
     if p.workers.contains_key(&id) {
         return false;
     }
-    p.next = p.next.max(id);
+    cx.wk.next_worker.set(cx.wk.next_worker.get().max(id));
     let shared_worker = start.service.is_none();
     if shared_worker {
         p.shared_thread = Some(id);

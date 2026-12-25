@@ -216,6 +216,11 @@ pub fn forwarded_socket(cx: &Cx, id: WsId, end: bool) -> Option<Child> {
     if end { m.remove(&id) } else { m.get(&id).cloned() }
 }
 
+/// Marca de los numeros de contexto de los documentos en blanco: aparte de los de los workers,
+/// que se cuentan desde uno.
+#[doc(hidden)] // para rsm-webapi-frames
+pub const BLANK_CONTEXT: u32 = 1 << 30;
+
 /// Lo que el navegador conteste al contexto `ctx` es de `child`.
 #[doc(hidden)] // para rsm-webapi-frames
 pub fn open_channel(cx: &Cx, ctx: u32, child: Child) {
@@ -284,6 +289,7 @@ fn drop_child(rt: &mut Runtime, c: Child) {
     top.blank.forwarded.borrow_mut().retain(|_, k| k.realm != c.realm);
     top.blank.sockets.borrow_mut().retain(|_, k| k.realm != c.realm);
     top.blank.channels.borrow_mut().retain(|_, k| k.realm != c.realm);
+    crate::worker::retire(&c.cx);
     in_realm(rt, c.realm, |rt| (crate::areas::areas().net_retired)(&c.cx, rt));
     // El navegador cierra lo que tuviera abierto (como al terminar un worker).
     if c.cx.idb.installed.get() {

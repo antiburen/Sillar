@@ -39,7 +39,8 @@ blanco al `history` de la página para navegar.
 Desde él se pide como desde la página: `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `EventSource`, IndexedDB y
 `caches` salen por ella, con su origen, su sitio, su partición, sus cookies y su CSP, y como en Chrome sin `Referer`; las URL
 relativas se resuelven contra su base. Al quitar el marco se cortan (salvo lo `keepalive` y las balizas) y sus conexiones se
-cierran. `requestAnimationFrame` y `requestIdleCallback` corren con los fotogramas de la página, después de los suyos.
+cierran. `requestAnimationFrame` y `requestIdleCallback` corren con los fotogramas de la página, después de los suyos. También
+crea workers dedicados suyos, que terminan al quitarlo. No le llegan `BroadcastChannel` ni Web Locks, ni a sus workers.
 
 Ese documento tiene estilo y geometría propios y **se ve** en el hueco de su elemento (recortado a la caja de contenido, con sus
 esquinas, transformaciones, opacidad y filtros; transparente salvo fondo propio o un `color-scheme` distinto, como en Chrome;

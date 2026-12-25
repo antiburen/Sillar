@@ -22,14 +22,15 @@
 //! formularios y `location` sale por quien lo contiene.
 //!
 //! No soportado: no recibe foco ni teclado, la vista no aplica el contenido de sus `<link>` ni
-//! carga sus imagenes, no descarga fuentes ni medios ni crea workers. Los nodos que pasan de una
+//! carga sus imagenes, no descarga fuentes ni medios. `BroadcastChannel` y Web Locks no le llegan
+//! (ni a sus workers). Los nodos que pasan de una
 //! ventana a otra: ver `transplant.rs`.
 
 use rsm_dom::{Document, NodeData, NodeId};
 use rsm_js::{RealmId, Runtime, Value};
 use rsm_webapi_core::blank::{
-    Child, adopt, children, close, forward, forward_socket, forwarded_socket, frame_sandbox, in_realm, is_blank_frame, is_retired, kid, kid_nodes,
-    open_channel, renew_sandbox, root, unforward, up,
+    BLANK_CONTEXT, Child, adopt, children, close, forward, forward_socket, forwarded_socket, frame_sandbox, in_realm, is_blank_frame, is_retired, kid,
+    kid_nodes, open_channel, renew_sandbox, root, unforward, up,
 };
 use rsm_webapi_core::cx::{Cx, DocSlot, Res};
 use rsm_webapi_core::global::Install;
@@ -332,10 +333,6 @@ pub fn content_document(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Value> {
 /// Para distinguir los documentos que un mismo elemento de marco va mostrando.
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 
-/// Los numeros de contexto de los documentos en blanco: aparte de los de los workers, que se
-/// cuentan desde uno.
-const CHANNEL: u32 = 1 << 30;
-
 /// Un documento `about:blank` no es referente de lo que pide (como en Chrome), salvo que la
 /// peticion diga otro.
 fn no_referrer(request: &mut FetchRequest) {
@@ -420,12 +417,12 @@ impl BlankHost {
         Some((me, top))
     }
 
-    /// La ventana de verdad y el numero de contexto con el que este documento habla por ella de
-    /// IndexedDB y Cache Storage; le llega lo que contesten mientras siga en su marco. Tambien sin
-    /// estar ya en el, para despedirse.
-    fn channel(&self) -> Option<(Rc<Cx>, u32)> {
+    /// La ventana de verdad y el numero de contexto con el que este documento (`worker` 0) o uno
+    /// de sus workers habla por ella de IndexedDB y Cache Storage; le llega lo que contesten
+    /// mientras siga en su marco. Tambien sin estar ya en el, para despedirse.
+    fn channel(&self, worker: u32) -> Option<(Rc<Cx>, u32)> {
         let cx = self.me.borrow().upgrade()?;
-        let (top, ctx) = (root(&cx), CHANNEL | self.document);
+        let (top, ctx) = (root(&cx), if worker == 0 { BLANK_CONTEXT | self.document } else { worker });
         if !is_retired(&cx) {
             open_channel(&top, ctx, Child { cx, realm: self.realm });
         }
@@ -735,6 +732,16 @@ impl Host for BlankHost {
         forward(&top, id, Child { cx, realm: self.realm });
         Some(id)
     }
+    /// Las de sus workers: el navegador las juzga con la CSP de cada uno.
+    fn fetch_from_worker(&mut self, request: FetchRequest, worker: u32) -> Option<RequestId> {
+        if worker == 0 {
+            return self.fetch(request);
+        }
+        let (cx, top) = self.live()?;
+        let id = top.host.try_borrow_mut().ok()?.fetch_from_worker(request, worker)?;
+        forward(&top, id, Child { cx, realm: self.realm });
+        Some(id)
+    }
     fn fetch_blocking(&mut self, mut request: FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
         let (_, top) = self.live()?;
         no_referrer(&mut request);
@@ -774,14 +781,14 @@ impl Host for BlankHost {
         self.with(None, |h| h.digest(algorithm, data))
     }
     fn idb_send(&mut self, ctx: u32, data: Vec<u8>) {
-        if let Some((top, own)) = self.channel().filter(|_| ctx == 0)
+        if let Some((top, own)) = self.channel(ctx)
             && let Ok(mut h) = top.host.try_borrow_mut()
         {
             h.idb_send(own, data);
         }
     }
     fn cache_send(&mut self, ctx: u32, data: Vec<u8>) {
-        if let Some((top, own)) = self.channel().filter(|_| ctx == 0)
+        if let Some((top, own)) = self.channel(ctx)
             && let Ok(mut h) = top.host.try_borrow_mut()
         {
             h.cache_send(own, data);

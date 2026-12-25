@@ -1280,7 +1280,6 @@ struct Parent {
     pending: Arc<AtomicUsize>,
     services: Arc<dyn ThreadServices>,
     workers: HashMap<u32, Handle>,
-    next: u32,
     /// Peticion de la ventana -> (worker, peticion del worker, destino).
     routes: HashMap<RequestId, (u32, u64, Destination)>,
     /// Conexion WebSocket de la ventana -> (worker, conexion del worker).
@@ -1380,6 +1379,8 @@ pub struct Workers {
     /// Puertos de este hilo cuyo otro extremo esta (o estuvo) en otro, por identificador.
     pub ports: RefCell<HashMap<u64, Rooted>>,
     next_port: Cell<u64>,
+    /// El ultimo numero de hilo dado (el de la ventana de verdad vale para toda la familia).
+    next_worker: Cell<u32>,
     /// Puertos que van dentro de un mensaje sin entregar, con lo que les llega mientras tanto.
     transit: RefCell<HashMap<u64, Vec<Vec<Item>>>>,
     /// Presupuesto que comparte con los demas documentos de su pagina.
@@ -1493,7 +1494,6 @@ fn new_parent(cx: &Cx, services: Arc<dyn ThreadServices>) -> Parent {
         pending: Arc::default(),
         services,
         workers: HashMap::new(),
-        next: 0,
         routes: HashMap::new(),
         ws_routes: HashMap::new(),
         owners: HashMap::new(),
@@ -1536,7 +1536,13 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             &format!("Failed to construct 'Worker': Access to the script at '{}' is denied by the document's Content Security Policy.", url.as_str()),
         ));
     }
-    let Some(services) = cx.host().thread_services() else {
+    // Un documento en blanco no tiene hilos propios: los de la ventana en la que esta.
+    let top = crate::blank::root(cx);
+    let services = cx.host().thread_services().or_else(|| {
+        let lent = crate::blank::is_blank_frame(cx) && !crate::blank::is_retired(cx);
+        lent.then(|| top.host().thread_services()).flatten()
+    });
+    let Some(services) = services else {
         return Err(dom_err(cx, rt, "NotSupportedError", "Failed to construct 'Worker': Workers are not available in this context."));
     };
     let class = cx.c().get("Worker");
@@ -1562,8 +1568,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         queue_error_event(cx, rt, obj)?;
         return Ok(obj);
     }
-    p.next = p.next.wrapping_add(1).max(1);
-    let id = p.next;
+    let id = next_worker(cx);
     let (dtx, drx) = wait::channel();
     let shared = Arc::new(Shared::new());
     let page = cx.page.borrow();
@@ -1578,8 +1583,8 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         // Un worker `data:` (origen opaco) nunca esta aislado (HTML, "run a worker").
         cross_origin_isolated: page.cross_origin_isolated && url.scheme() != "data",
         data_blocked: page.data_blocked,
-        time_zone: cx.wk.time_zone.borrow().clone(),
-        zone: cx.wk.zone.borrow().clone(),
+        time_zone: top.wk.time_zone.borrow().clone(),
+        zone: top.wk.zone.borrow().clone(),
         origin: page.frame.origin.as_ref().map(|o| o.serialize()),
         csp: page.scripts.policies.clone(),
         source,
@@ -1591,7 +1596,7 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         wake: dtx.clone(),
         shared: shared.clone(),
         budget: p.budget.clone(),
-        on_screen: cx.wk.child.borrow().as_ref().map_or_else(|| cx.wk.on_screen.clone(), |c| c.on_screen.clone()),
+        on_screen: cx.wk.child.borrow().as_ref().map_or_else(|| top.wk.on_screen.clone(), |c| c.on_screen.clone()),
         pending: p.pending.clone(),
         services: p.services.clone(),
         canvas_budget: cx.cv.budget(),
@@ -1714,6 +1719,27 @@ fn terminate(cx: &Cx, id: u32) {
     }
     drop(obj);
     (crate::areas::areas().media_gone)(cx, id);
+}
+
+/// El numero de un hilo nuevo de `cx`: distinto en toda la familia de ventanas, porque con el
+/// habla el navegador de cada uno (su red, sus bases y sus caches).
+pub(crate) fn next_worker(cx: &Cx) -> u32 {
+    let top = crate::blank::root(cx);
+    let id = top.wk.next_worker.get().wrapping_add(1).max(1);
+    top.wk.next_worker.set(id);
+    id
+}
+
+/// El documento en blanco `cx` sale de su marco: sus workers terminan y el navegador cierra las
+/// bases que tuvieran abiertas (ya no se atiende lo que digan).
+pub(crate) fn retire(cx: &Cx) {
+    let users: Vec<u32> = cx.wk.parent.borrow_mut().as_mut().map_or_else(Vec::new, |p| p.idb_users.drain().collect());
+    terminate_all(cx);
+    for id in users {
+        let mut gone = Vec::new();
+        rsm_idb::tlv::frame(&rsm_idb::Item::List(vec![rsm_idb::Item::Num(f64::from(rsm_idb::engine::op::GONE))]), &mut gone);
+        cx.host().idb_send(id, gone);
+    }
 }
 
 /// Termina todos los workers de un documento que se retira.

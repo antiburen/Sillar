@@ -51,8 +51,7 @@ pub fn start_worklet(cx: &Cx, rt: &mut Runtime, audio: Payload) -> Option<u32> {
     if p.budget.live.load(Ordering::SeqCst) >= MAX_WORKERS || !p.budget.pool.has_room(WORKER_START_BYTES) {
         return None;
     }
-    p.next = p.next.wrapping_add(1).max(1);
-    let id = p.next;
+    let id = super::next_worker(cx);
     let (dtx, drx) = wait::channel();
     let shared = Arc::new(Shared::new());
     let page = cx.page.borrow();

@@ -715,14 +715,18 @@ pub fn retired(cx: &Cx) {
     let Some(s) = state_if(cx) else { return };
     s.out.borrow_mut().clear();
     s.sent.borrow_mut().clear();
+    // Tambien las corrientes de sus workers.
+    let workers: Vec<u32> = s.relays.borrow_mut().drain().map(|(ctx, _)| ctx).collect();
     let held = s.in_flight.replace(0);
     if held > 0 {
         IN_FLIGHT.with(|f| f.set(f.get() - held));
         unblock();
     }
-    let mut b = Vec::new();
-    frame(&Call::Gone.encode(0), &mut b);
-    cx.host().cache_send(0, b);
+    for ctx in std::iter::once(0).chain(workers) {
+        let mut b = Vec::new();
+        frame(&Call::Gone.encode(0), &mut b);
+        cx.host().cache_send(ctx, b);
+    }
 }
 
 /// Este documento espera sitio: se le avisara cuando otro lo libere.
