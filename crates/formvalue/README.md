@@ -10,7 +10,8 @@ and the script API (`rsm-webapi-core`) both use it.
 
 ## Public interface
 `Kind`, `MomentType`, `number`, `format`, `sanitize`, `Limits`, `range_message`, the calendar
-functions, and `Style` with `Part` and `Piece`.
+functions, `Style` with `Part` and `Piece`, and `autofill` (`Role`, `FormKind`, `Submitted`, `FieldInfo`,
+`classify`, `submitted`): the role of each field of a form and what was submitted.
 
 ## Security invariants
 - All input is hostile: years are bounded (`MAX_YEAR`), parsing never panics and allocates no more
@@ -20,4 +21,4 @@ functions, and `Style` with `Part` and `Piece`.
 `cargo test -p rsm-formvalue`.
 
 ## Key files
-`src/lib.rs` (values and limits), `src/style.rs` (languages).
+`src/lib.rs` (values and limits), `src/style.rs` (languages), `src/autofill.rs` (autofill heuristics).

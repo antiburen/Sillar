@@ -1,6 +1,6 @@
 [package]
 name = "rsm-formvalue"
-description = "Valores de los campos numericos y de fecha y hora: conversion, limites y formato por idioma"
+description = "Valores de los campos numericos y de fecha y hora: conversion, limites y formato por idioma; papeles para el autorrelleno"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

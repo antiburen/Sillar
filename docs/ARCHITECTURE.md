@@ -325,7 +325,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | webapi | url, dom, html, css, js, webapi-host, webapi-core and the areas | facade: `Window`, worker thread, hook table; re-exports the interface of all of them; geometry, network and storage are provided by the embedder |
 | webgl | - | GLSL ES to HLSL, validated WebGL GL state, commands and messages with the GPU process |
 | webgl-gpu | sys, webgl | WebGL command executor on Direct3D 11 and context server (GPU process) |
-| formvalue | strings | values of numeric and date/time fields: parsing, `min`/`max`/`step`, stepping, validation messages and how each language writes them |
+| formvalue | strings | values of numeric and date/time fields: parsing, `min`/`max`/`step`, stepping, validation messages and how each language writes them; autofill heuristics (role of each field, what was submitted) |
 | editing | css, dom, url, text, layout, formvalue | text editing: fields, forms (state and submission), selection, caret movement, find and copy (no JavaScript) |
 | drag | dom | drag and drop without engine or processes: what a press drags, the drag processing model, the effects and the session the browser keeps while the button is down |
 | anim | css, dom, webapi-host | CSS transitions and animations and `Element.animate()` (no JavaScript) |

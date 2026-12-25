@@ -190,6 +190,7 @@ dependencies = [
  "rsm-drag",
  "rsm-editing",
  "rsm-engine-media",
+ "rsm-formvalue",
  "rsm-gfx",
  "rsm-html",
  "rsm-idb",

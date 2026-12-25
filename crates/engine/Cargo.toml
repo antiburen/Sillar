@@ -22,6 +22,7 @@ rsm-canvas.workspace = true
 rsm-anim.workspace = true
 rsm-editing.workspace = true
 rsm-strings.workspace = true
+rsm-formvalue.workspace = true
 rsm-svg.workspace = true
 rsm-compose.workspace = true
 rsm-drag.workspace = true

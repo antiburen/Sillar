@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+pub mod autofill;
 mod style;
 pub use style::{Part, Piece, Style};
 
