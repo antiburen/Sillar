@@ -540,3 +540,25 @@ fn service_workers_en_un_marco_en_blanco() {
     }
     assert_eq!(js(&mut w, "log.sort().join()"), "getRegistration undefined,getRegistrations 0,register InvalidStateError", "{:?}", sh.console.borrow());
 }
+
+/// Las clases que la instalacion de una ventana y la del documento en blanco de un marco dejan ya
+/// construidas. Los topes solo pueden bajar: algo que lea o mueva descriptores al instalar las
+/// construiria sin que se note mas que en el coste. Enumerar un global y preguntar con `in` no
+/// construye nada.
+#[test]
+fn instalar_no_construye_mas_clases_de_las_que_ya_toca() {
+    const ENUMERATE: &str = "for (const o of [g, g.Window.prototype]) { g.Object.getOwnPropertyNames(o); g.Reflect.ownKeys(o); for (const k in o) k in o; } 'Animation' in g && 'URLPattern' in g";
+    let (mut w, _) = page(HTTPS);
+    let window = w.runtime().built_classes();
+    assert!(window <= 82, "la ventana construye {window}");
+    js(&mut w, "self.g = self; self.f = document.createElement('iframe'); self.body = document.body; 1");
+    let before = w.runtime().built_classes();
+    assert_eq!(js(&mut w, ENUMERATE), "true");
+    assert_eq!(w.runtime().built_classes(), before, "enumerar el global de la ventana");
+    js(&mut w, "body.appendChild(f); g = f.contentWindow; 1");
+    let frame = w.runtime().built_classes() - before;
+    assert!(frame <= 82, "un marco en blanco construye {frame}");
+    let before = w.runtime().built_classes();
+    assert_eq!(js(&mut w, ENUMERATE), "true");
+    assert_eq!(w.runtime().built_classes(), before, "enumerar el global de un marco");
+}

@@ -413,6 +413,13 @@ mod tests {
         for (module, service, shared_worker) in [(false, false, false), (true, false, false), (false, false, true), (false, true, false)] {
             let mut w = fresh(module, service, shared_worker);
             assert_eq!(w.deferred_ran(), Vec::<String>::new(), "{module} {service} {shared_worker}");
+            // Lo que la instalacion deja construido: un tope que solo puede bajar.
+            let built = w.runtime().built_classes();
+            assert!(built <= 73, "{built} clases: {module} {service} {shared_worker}");
+            let names =
+                "for (const o of [self, Object.getPrototypeOf(self)]) { Object.getOwnPropertyNames(o); for (const k in o) k in o; } 'URLPattern' in self";
+            w.eval(names, "nombres.js").expect("enumerar");
+            assert_eq!(w.runtime().built_classes(), built, "enumerar: {module} {service} {shared_worker}");
             let g = w.runtime().global_object();
             for name in ["CustomEvent", "DOMRect", "URLPattern", "WebSocket", "CryptoKey", "WebGLRenderingContext"] {
                 assert!(w.runtime().unbuilt_class(g, name).is_some(), "{name}: {module} {service} {shared_worker}");
