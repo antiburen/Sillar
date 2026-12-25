@@ -477,6 +477,7 @@ fn supported_tokens(attr: &str) -> Option<&'static [&'static str]> {
             "bookmark",
             "external",
         ]),
+        "controlslist" => Some(&["nodownload", "nofullscreen", "noremoteplayback", "noplaybackrate"]),
         "sandbox" => Some(&[
             "allow-forms",
             "allow-modals",

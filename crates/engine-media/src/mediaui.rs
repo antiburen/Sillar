@@ -50,7 +50,7 @@ pub fn parts(r: LRect, m: &Media, video: bool) -> Vec<(Part, LRect)> {
     }
     out.push((Part::Play, button(left)));
     left += h;
-    if video && right - left >= h {
+    if video && !m.no_fullscreen && right - left >= h {
         right -= h;
         out.push((Part::Full, button(right)));
     }

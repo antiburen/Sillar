@@ -109,6 +109,8 @@ pub struct Media {
     pub pip: Option<(u32, (u32, u32))>,
     /// El usuario pidio los controles, o quitarlos, en el menu contextual.
     pub controls: Option<bool>,
+    /// `controlslist="nofullscreen"` fuera de la pantalla completa: sin su boton.
+    pub no_fullscreen: bool,
     /// Las pistas de subtitulos y si su menu esta abierto.
     pub choices: Vec<w::TrackChoice>,
     pub choosing: bool,
@@ -331,6 +333,7 @@ impl Medias {
             started: false,
             pip: None,
             controls: None,
+            no_fullscreen: false,
             choices: Vec::new(),
             choosing: false,
             highlight: None,

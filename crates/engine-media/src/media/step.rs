@@ -105,6 +105,8 @@ impl Medias {
         }
         let connected = doc.is_connected(n);
         let Some(m) = self.map.get_mut(&n) else { return };
+        let listed = doc.attr(n, "controlslist").is_some_and(|l| l.split_ascii_whitespace().any(|t| t == "nofullscreen"));
+        *redraw |= std::mem::replace(&mut m.no_fullscreen, listed && !full) != (listed && !full);
         let gone = std::mem::replace(&mut m.connected, connected) && !connected;
         let clock = m.clock();
         // Un `<audio>` no muestra la imagen aunque su archivo la tenga.

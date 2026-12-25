@@ -321,6 +321,8 @@ Pistas de texto, fotogramas, tono y sesión de medios:
   navegador, que no toma el foco y se va con su página. No hay «Guardar vídeo como» ni copiar el fotograma.
 - `requestVideoFrameCallback` corre con cada fotograma nuevo antes de `requestAnimationFrame`. `mediaTime` es la marca
   del propio fotograma (no se da `processingDuration`) y `presentedFrames` cuenta los que ha visto la página.
+- `controlsList` y `disableRemotePlayback` reflejan su atributo. De `controlsList`, `nofullscreen` quita el botón de
+  pantalla completa (salvo estando ya en ella); los controles no tienen descarga, velocidad ni envío a otro aparato.
 - `preservesPitch` (encendido por defecto): a otra velocidad el sonido se estira solapando trozos (WSOLA) en el mezclador
   del navegador. No hay `webkitPreservesPitch`, como en Chrome.
 - `navigator.mediaSession` guarda `metadata` (`MediaMetadata` con `artwork` y capítulos), `playbackState`,
@@ -340,7 +342,9 @@ Pistas de texto, fotogramas, tono y sesión de medios:
 No soportado o pendiente:
 - DRM (EME): queda fuera.
 - Decodificación por hardware: exige abrir el dispositivo gráfico dentro del sandbox (ver arriba).
-- `captureStream` y `setSinkId`.
+- `captureStream`.
+- Elegir altavoz: no se enumeran. `setSinkId` cumple con `''` y `default` (la salida del sistema) y con cualquier otro
+  identificador rechaza con `SecurityError`, como Chrome sin permiso. No hay `remote` (Remote Playback).
 - `srcObject` admite `null`, un `MediaSourceHandle` o un `MediaStream` (que hoy solo existe en el modo de prueba); como en
   Chrome, un `MediaSource` da `TypeError`. Con un flujo no hay reproductor: el motor lleva el estado y el reloj, y lo hace
   sonar un contexto de Web Audio propio (cuenta entre los 64). Suena la primera pista de audio que tenía el flujo al

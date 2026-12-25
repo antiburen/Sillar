@@ -199,6 +199,14 @@ pub fn element(c: Cls) -> Cls {
         let n = this_media(cx, rt, call)?;
         crate::texttracks::add_text_track(cx, rt, n, call)
     })
+    // El unico altavoz que se ofrece es el del sistema: '' y `default` lo nombran. Otro
+    // identificador es un dispositivo para el que la pagina no tiene permiso (no se enumeran).
+    .getter("sinkId", |cx, rt, call| {
+        this_media(cx, rt, call)?;
+        let v = cx.slot_get(rt, call.this, "sinkId")?;
+        if v.is_undefined() { sv(rt, "") } else { Ok(v) }
+    })
+    .method("setSinkId", 1, set_sink_id)
     .getter("buffered", ranges(MediaRanges::Buffered))
     .getter("played", ranges(MediaRanges::Played))
     .getter("seekable", ranges(MediaRanges::Seekable))
@@ -209,6 +217,39 @@ pub fn element(c: Cls) -> Cls {
         }
         None => Ok(Value::NULL),
     })
+}
+
+fn set_sink_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let asked = this_media(cx, rt, call).and_then(|_| {
+        if call.args.is_empty() {
+            let m = "Failed to execute 'setSinkId' on 'HTMLMediaElement': 1 argument required, but only 0 present.";
+            return Err(cx.type_error(rt, m));
+        }
+        arg_str(cx, rt, call, 0)
+    });
+    let id = match asked {
+        Ok(id) => id,
+        Err(e) => return rsm_webapi_core::data::resolved(cx, rt, Err(e)),
+    };
+    let p = rt.create_promise();
+    let (promise, element) = (rt.root(p), rt.root(call.this));
+    // Como en Chrome, se contesta en otra tarea.
+    crate::eventloop::queue_task(
+        cx,
+        Box::new(move |cx, rt| {
+            let p = promise.get(rt);
+            if id.is_empty() || &*id == "default" {
+                let v = sv(rt, &id)?;
+                let element = element.get(rt);
+                cx.slot_set(rt, element, "sinkId", v)?;
+                rt.fulfill_promise(p, Value::UNDEFINED).map_err(|e| cx.jerr(e))
+            } else {
+                let e = dom_err(cx, rt, "SecurityError", "No permission to use requested device");
+                rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))
+            }
+        }),
+    );
+    Ok(p)
 }
 
 /// `TimeRanges`: intervalos de tiempo.
@@ -399,6 +440,14 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .obj(rt, reg);
     constants(rt, id, &[("MEDIA_ERR_ABORTED", 1), ("MEDIA_ERR_NETWORK", 2), ("MEDIA_ERR_DECODE", 3), ("MEDIA_ERR_SRC_NOT_SUPPORTED", 4)])?;
     let media = reg.get("HTMLMediaElement");
+    if !rsm_webapi_core::page::secure_context(cx) {
+        rt.when_built(media, |rt, _, proto| {
+            for name in ["sinkId", "setSinkId"] {
+                // En un prototipo recien hecho no puede fallar.
+                let _ = rt.delete_property(proto, name);
+            }
+        });
+    }
     constants(
         rt,
         media,

@@ -80,6 +80,8 @@ pub(crate) const HTML_CLASSES: &[ClassDef] = &[
             ("loop", R::B("loop")),
             ("controls", R::B("controls")),
             ("defaultMuted", R::B("muted")),
+            ("controlsList", R::T("controlslist")),
+            ("disableRemotePlayback", R::B("disableremoteplayback")),
         ],
     ),
     ("HTMLAudioElement", "HTMLMediaElement", &["audio"], &[]),
