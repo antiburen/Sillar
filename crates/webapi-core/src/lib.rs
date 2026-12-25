@@ -81,6 +81,8 @@ pub mod limits;
 #[doc(hidden)]
 #[doc(hidden)]
 pub mod message;
+#[doc(hidden)] // interno de rsm-webapi
+pub mod modified;
 #[doc(hidden)]
 pub mod modules;
 #[doc(hidden)]

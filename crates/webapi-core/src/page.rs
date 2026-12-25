@@ -35,7 +35,8 @@ pub struct PageState {
     /// Los sucesos de salida que se estan atendiendo (`beforeunload`, `pagehide`, `unload`):
     /// mientras, como en Chrome, no se abre ningun dialogo.
     pub leaving: Option<&'static str>,
-    pub last_modified: String,
+    /// El `Last-Modified` de la respuesta del documento, en ms desde 1970 (ver [`crate::modified`]).
+    pub last_modified: Option<i64>,
     pub content_type: String,
     pub charset: String,
     /// Se esta atendiendo un gesto de verdad del usuario (tecla o clic).
@@ -122,7 +123,7 @@ impl PageState {
             ready_state: "loading",
             hidden: false,
             leaving: None,
-            last_modified: String::new(),
+            last_modified: None,
             content_type: "text/html".into(),
             charset: "UTF-8".into(),
             user_activation: false,

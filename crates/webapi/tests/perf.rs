@@ -282,3 +282,25 @@ fn el_documento_en_blanco_de_un_marco_ya_esta_cargado() {
     );
     assert_eq!(got, "true,true,true,true,true,true");
 }
+
+#[test]
+fn last_modified_es_la_de_la_cabecera_o_la_de_ahora() {
+    let (mut w, _) = window();
+    assert_eq!(js(&mut w, r"String(/^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/.test(document.lastModified))"), "true");
+    w.set_last_modified("Sun, 06 Nov 1994 08:49:37 GMT");
+    assert_eq!(js(&mut w, "document.lastModified"), "11/06/1994 08:49:37");
+    // En la hora local del usuario.
+    w.set_timezone(&[(0, 60)]);
+    assert_eq!(js(&mut w, "document.lastModified"), "11/06/1994 09:49:37");
+}
+
+#[test]
+fn el_documento_en_blanco_de_un_marco_tambien_da_last_modified() {
+    let (mut w, _) = window_with("<!DOCTYPE html><body>", WindowOptions { url: "https://example.test/".into(), ..Default::default() });
+    let got = js(
+        &mut w,
+        r"const f = document.body.appendChild(document.createElement('iframe'));
+          String(/^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/.test(f.contentDocument.lastModified))",
+    );
+    assert_eq!(got, "true");
+}

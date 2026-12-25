@@ -645,10 +645,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let r = cx.page.borrow().referrer.clone();
             sv(rt, &r)
         })
-        .getter("lastModified", |cx, rt, _| {
-            let r = cx.page.borrow().last_modified.clone();
-            sv(rt, &r)
-        })
+        .getter("lastModified", |cx, rt, _| sv(rt, &crate::modified::of(cx)))
         // El host del origen: el de quien lo escribio en un `about:`, "" en un origen opaco.
         .accessor(
             "domain",

@@ -86,6 +86,9 @@ impl Doc {
                 for h in &csp_report_only {
                     s.window.add_csp_report_only(h);
                 }
+                if let Some(h) = head.header("last-modified") {
+                    s.window.set_last_modified(h);
+                }
                 Dom::scripted_with(s)
             }
             None => Dom::plain(parser(false)),

@@ -715,6 +715,10 @@ impl Window {
             let _ = crate::modules::preload(cx, rt, link);
         });
     }
+    /// La cabecera `Last-Modified` de la respuesta del documento (`document.lastModified`).
+    pub fn set_last_modified(&mut self, header: &str) {
+        self.cx.page.borrow_mut().last_modified = rsm_webapi_core::modified::parse_http_date(header);
+    }
     /// Anade una politica CSP (por ejemplo, de un `<meta http-equiv>`).
     pub fn add_csp(&mut self, header: &str) {
         self.cx.page.borrow_mut().scripts.policies.extend(crate::csp::Policy::parse_list(header));
