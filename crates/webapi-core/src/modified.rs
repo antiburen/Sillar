@@ -45,7 +45,7 @@ fn date(days: i64) -> (i64, i64, i64) {
 }
 
 /// El instante `ms` (desde 1970) escrito en la zona de `changes` (desde cada instante, esos
-/// minutos al este de UTC).
+/// segundos al este de UTC).
 fn stamp(ms: i64, changes: &[(i64, i32)]) -> String {
     let offset = changes.iter().rev().find(|c| c.0 <= ms).or(changes.first()).map_or(0, |c| c.1);
     let s = ms.saturating_add(i64::from(offset) * 1000).div_euclid(1000);
@@ -76,10 +76,10 @@ mod tests {
         let ms = parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT");
         assert_eq!(ms, Some(784_111_777_000));
         assert_eq!(stamp(784_111_777_000, &[]), "11/06/1994 08:49:37");
-        assert_eq!(stamp(784_111_777_000, &[(0, 60), (1_000_000_000_000, 120)]), "11/06/1994 09:49:37");
+        assert_eq!(stamp(784_111_777_000, &[(0, 3_600), (1_000_000_000_000, 7_200)]), "11/06/1994 09:49:37");
         // Cambia de dia, de mes y de ano.
-        assert_eq!(stamp(parse_http_date("Fri, 31 Dec 1999 23:30:00 GMT").unwrap(), &[(0, 60)]), "01/01/2000 00:30:00");
-        assert_eq!(stamp(parse_http_date("Thu, 29 Feb 2024 00:10:00 GMT").unwrap(), &[(0, -60)]), "02/28/2024 23:10:00");
+        assert_eq!(stamp(parse_http_date("Fri, 31 Dec 1999 23:30:00 GMT").unwrap(), &[(0, 3_600)]), "01/01/2000 00:30:00");
+        assert_eq!(stamp(parse_http_date("Thu, 29 Feb 2024 00:10:00 GMT").unwrap(), &[(0, -3_600)]), "02/28/2024 23:10:00");
         for bad in ["", "ayer", "Sun, 06 Nov 1994 08:49:37", "Sun, 32 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 99999999999 08:49:37 GMT"] {
             assert_eq!(parse_http_date(bad), None, "{bad}");
         }
