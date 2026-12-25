@@ -151,6 +151,7 @@ pub(crate) const EVENT_CLASSES: &[(&str, &str, &[(&str, F)])] = &[
             ("azimuthAngle", F::N),
             ("pointerType", F::S),
             ("isPrimary", F::B),
+            ("persistentDeviceId", F::N),
         ],
     ),
     (
@@ -2106,6 +2107,27 @@ fn mouse_page(axis: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
         num(c + if axis == 0 { vp.scroll_x } else { vp.scroll_y })
     }
 }
+/// Un `pointermove` del navegador trae dentro el propio movimiento, como en Chrome: una copia que
+/// no burbujea ni se cancela, la misma en cada llamada. Uno creado por un guion no trae ninguno.
+fn coalesced_events(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let d = this_event(cx, rt, call)?;
+    let Some(from) = with_event(cx, d, |e| (e.trusted && &*e.ty == "pointermove").then(|| e.clone())).flatten() else { return array(rt, &[]) };
+    let mut one = cx.slot_get(rt, call.this, "coalesced")?;
+    if !one.is_object() {
+        let (v, n) = new_trusted_event(cx, rt, "PointerEvent", "pointermove", false, false)?;
+        with_event(cx, n, |e| (e.time, e.nums, e.strs) = (from.time, from.nums, from.strs));
+        let target = target_of_event(cx, rt, call.this);
+        set_event_target(cx, rt, v, target);
+        for slot in ["view", "relatedTarget"] {
+            let value = cx.slot_get(rt, call.this, slot)?;
+            cx.slot_set(rt, v, slot, value)?;
+        }
+        cx.slot_set(rt, call.this, "coalesced", v)?;
+        one = v;
+    }
+    array(rt, &[one])
+}
+
 fn mouse_offset(axis: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
         let d = this_event(cx, rt, call)?;
@@ -2244,7 +2266,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 .getter("offsetX", mouse_offset(0))
                 .getter("offsetY", mouse_offset(1)),
             "KeyboardEvent" => c.method("initKeyboardEvent", 1, init_keyboard_event).method("getModifierState", 1, modifier_state),
-            "PointerEvent" => c.method("getCoalescedEvents", 0, |_, rt, _| array(rt, &[])).method("getPredictedEvents", 0, |_, rt, _| array(rt, &[])),
+            "PointerEvent" => c.method("getCoalescedEvents", 0, coalesced_events).method("getPredictedEvents", 0, |_, rt, _| array(rt, &[])),
             "BeforeUnloadEvent" => c.accessor(
                 "returnValue",
                 |cx, rt, call| {

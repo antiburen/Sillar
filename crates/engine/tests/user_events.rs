@@ -991,3 +991,59 @@ fn lo_que_deja_de_poder_enfocarse_pierde_el_foco_al_pintar() {
         assert_eq!((log(&mut t), t.js("document.activeElement.id")), (String::new(), id.into()), "{how}");
     }
 }
+
+// ---- lo que dicen los sucesos de puntero ----
+
+/// Un `pointermove` del navegador trae el propio movimiento; los clics no son de un puntero
+/// principal y el del teclado no dice de que aparato viene.
+#[test]
+fn los_sucesos_de_puntero_dicen_lo_que_en_chrome() {
+    let mut t = loaded(
+        "</style><button id=b style='width:200px;height:100px'>b</button>",
+        "addEventListener('pointermove', e => { const c = e.getCoalescedEvents(), f = c[0];
+           window.move = [c.length, f && f.type, f && f.isTrusted, f !== e, f === e.getCoalescedEvents()[0], f && [f.bubbles, f.cancelable, f.composed],
+             f && f.target === e.target, f && f.clientX === e.clientX, f && f.screenY === e.screenY, f && f.timeStamp === e.timeStamp,
+             f && f.movementX === e.movementX, e.getPredictedEvents().length].join(); });
+         for (const k of ['pointerdown', 'pointerup', 'click', 'auxclick', 'contextmenu'])
+           addEventListener(k, e => L.push([k, e.isPrimary, e.persistentDeviceId, !!e.sourceCapabilities].join()));",
+    );
+    let at = center(&mut t, "b");
+    t.move_to(at.0, at.1);
+    assert_eq!(t.js("window.move"), "1,pointermove,true,true,true,false,false,false,true,true,true,true,true,0");
+    assert_eq!(t.js("new PointerEvent('pointermove').getCoalescedEvents().length"), "0");
+    down(&mut t, at, 1);
+    up(&mut t, at);
+    assert_eq!(log(&mut t), "pointerdown,true,1,false pointerup,true,1,false click,false,0,true");
+    t.click_with(at.0, at.1, MouseButton::Right, Modifiers::default());
+    assert_eq!(log(&mut t), "pointerdown,true,1,false pointerup,true,1,false auxclick,false,0,true contextmenu,false,0,true");
+    // El clic del teclado no viene de ningun aparato.
+    t.input(InputEvent::KeyDown { key: Key::Enter, vk: 0x0D, mods: Modifiers::default() });
+    assert_eq!(log(&mut t), "click,false,0,false");
+}
+
+/// `movementX` es lo que se movio en la pantalla, en DIP: el zoom de la pagina no lo cambia.
+#[test]
+fn movement_x_es_de_la_pantalla_y_no_del_documento() {
+    let mut t = loaded("</style>", "addEventListener('mousemove', e => L.push([e.movementX, e.movementY, e.clientX].join()));");
+    t.page.set_zoom(&mut t.host, 2.0);
+    t.move_to(100, 90);
+    log(&mut t);
+    t.move_to(111, 95);
+    assert_eq!(log(&mut t), "11,5,55");
+}
+
+/// Los sucesos de una misma pulsacion comparten la hora, como en Chrome; los de la siguiente, no.
+#[test]
+fn los_sucesos_de_una_entrada_comparten_la_hora() {
+    let mut t = loaded(
+        "</style><button id=b style='width:200px;height:100px'>b</button>",
+        "for (const k of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) addEventListener(k, e => L.push(e.timeStamp));",
+    );
+    // El reloj avanza en cada lectura: sin compartirla, cada suceso tendria su hora.
+    t.page.set_manual_clock_step(std::time::Duration::from_millis(5));
+    t.move_to(50, 50);
+    down(&mut t, (50, 50), 1);
+    assert_eq!(t.js("L.length + ' ' + (L[0] === L[1])"), "2 true");
+    up(&mut t, (50, 50));
+    assert_eq!(t.js("L.length + ' ' + new Set(L.slice(2)).size + ' ' + (L[2] > L[0])"), "5 1 true");
+}

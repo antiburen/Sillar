@@ -2134,7 +2134,8 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, buttons: u8) -> w::Trust
                     width: 1.0,
                     height: 1.0,
                     pressure: if held { 0.5 } else { 0.0 },
-                    is_primary: true,
+                    // `click`, `auxclick` y `contextmenu` no son de un puntero principal (Chrome).
+                    is_primary: kind.starts_with("pointer"),
                 }
             } else {
                 T::Mouse { kind: (*kind).into(), data }

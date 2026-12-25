@@ -1884,6 +1884,15 @@ impl Window {
             let _ = rsm_webapi_perf::kinds::layout_shift(cx, rt, value, &moved);
         });
     }
+    /// Empieza una entrada del usuario: sus sucesos compartiran la hora. `keys`: es del teclado
+    /// (su `keypress` llega despues, con el texto, y comparte la de la tecla).
+    pub fn new_input(&mut self, keys: bool) {
+        self.run(move |cx, _| {
+            for c in rsm_webapi_core::blank::family(cx) {
+                c.page.borrow_mut().input_time[usize::from(keys)] = None;
+            }
+        });
+    }
     /// El teclado pasa al documento de destino (una pulsacion sobre su marco).
     pub fn take_focus(&mut self) {
         self.run(|cx, rt| {

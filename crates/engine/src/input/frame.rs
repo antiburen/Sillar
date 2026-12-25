@@ -56,6 +56,19 @@ impl Doc {
         Some(((view.x + f64::from(self.input.at.0)) / scale, (view.y + f64::from(self.input.at.1)) / scale))
     }
 
+    /// `movementX`/`movementY` entre dos puntos del documento, como Chrome: la diferencia de sus
+    /// posiciones en la pantalla, en DIP enteros.
+    pub(crate) fn screen_delta(&self, from: (f32, f32), to: (f32, f32)) -> (f32, f32) {
+        let top: &View = match self.levels.first() {
+            Some(l) => &l.view,
+            None => &self.view,
+        };
+        let (scale, zoom) = (f64::from(top.env.scale), f64::from(top.env.zoom));
+        let origin = top.env.screen.map_or((0.0, 0.0), |s| (s.view.x / scale, s.view.y / scale));
+        let step = |o: f64, a: f32, b: f32| ((o + f64::from(b) * zoom).floor() - (o + f64::from(a) * zoom).floor()) as f32;
+        (step(origin.0, from.0, to.0), step(origin.1, from.1, to.1))
+    }
+
     /// Atiende `f` en el documento del marco `step`. `false` si ya no se muestra.
     pub(crate) fn in_frame(&mut self, step: FrameStep, f: impl FnOnce(&mut Doc)) -> bool {
         if !self.dive(step) {

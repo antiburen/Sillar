@@ -41,6 +41,8 @@ pub struct PageState {
     pub charset: String,
     /// Se esta atendiendo un gesto de verdad del usuario (tecla o clic).
     pub user_activation: bool,
+    /// La hora de la entrada del usuario en curso: del raton y del teclado (ver `new_input`).
+    pub input_time: [Option<f64>; 2],
     /// El clic en curso acaba de seleccionar texto: una etiqueta no lo traslada a su control.
     pub labels_held: bool,
     /// Ordenes de edicion en curso (`execCommand`, o lo que escribe el usuario): solo dentro de
@@ -127,6 +129,7 @@ impl PageState {
             content_type: "text/html".into(),
             charset: "UTF-8".into(),
             user_activation: false,
+            input_time: [None; 2],
             labels_held: false,
             editing: 0,
             last_activation: None,

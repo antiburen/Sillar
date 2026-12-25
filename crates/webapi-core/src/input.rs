@@ -171,6 +171,17 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         TrustedEvent::Simple { kind, bubbles, cancelable } => ("Event", kind.clone(), *bubbles, *cancelable),
     };
     let (v, d) = events::new_trusted_event(cx, rt, class, &ty, bubbles, cancelable)?;
+    // Los sucesos de una misma entrada del usuario llevan su hora, como en Chrome.
+    let entry = match ev {
+        TrustedEvent::Mouse { .. } | TrustedEvent::Pointer { .. } | TrustedEvent::Wheel { .. } => Some(0),
+        TrustedEvent::Keyboard { .. } => Some(1),
+        _ => None,
+    };
+    if let Some(i) = entry {
+        let own = events::with_event(cx, d, |e| e.time).unwrap_or(0.0);
+        let time = *cx.page.borrow_mut().input_time[i].get_or_insert(own);
+        events::with_event(cx, d, |e| e.time = time);
+    }
     let related = match ev {
         TrustedEvent::Mouse { data, .. } | TrustedEvent::Pointer { data, .. } | TrustedEvent::Wheel { data, .. } => data.related,
         _ => None,
@@ -192,6 +203,8 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
                 e.set_num("height", *height);
                 e.set_num("pressure", *pressure);
                 e.set_num("isPrimary", *is_primary as u8 as f64);
+                // El raton es el mismo aparato toda la sesion; el clic y lo demas no lo dicen.
+                e.set_num("persistentDeviceId", *is_primary as u8 as f64);
             }
             TrustedEvent::Wheel { data, delta_x, delta_y, delta_z, delta_mode } => {
                 mouse_fields(e, data);
@@ -245,7 +258,8 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
     let rv = cx.wrap_opt(rt, related)?;
     cx.slot_set(rt, v, "relatedTarget", rv)?;
     // Como en Chrome, los del raton, el teclado y las pulsaciones, no los de puntero ni la rueda.
-    if class == "MouseEvent" || class == "KeyboardEvent" || matches!(&*ty, "click" | "auxclick" | "contextmenu") {
+    let keyboard_click = matches!(ev, TrustedEvent::Pointer { pointer_id: -1, .. });
+    if class == "MouseEvent" || class == "KeyboardEvent" || matches!(&*ty, "click" | "auxclick" | "contextmenu") && !keyboard_click {
         let mouse = cx.misc(rt, "inputCapabilities");
         if mouse.is_object() {
             cx.slot_set(rt, v, "sourceCapabilities", mouse)?;

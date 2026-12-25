@@ -412,6 +412,8 @@ impl Doc {
     /// Recalcula lo que hay bajo el raton tras un desplazamiento o un cambio de layout.
     pub(crate) fn rehover(&mut self, host: &mut dyn Host) {
         if let Some((x, y)) = self.input.mouse {
+            // Lo que avise ahora no es de la ultima entrada.
+            self.js(|w| w.new_input(false));
             // Lo pulsado dentro de un marco sigue siendo de su documento.
             if let Some((step, cx, cy)) = self.held_point(x, y)
                 && self.in_frame(step, |d| d.hover(host, cx, cy, false))
@@ -527,6 +529,11 @@ impl Doc {
             self.view.shared.media.borrow_mut().activated = true;
         }
         self.sync_picker();
+        // Los sucesos de esta entrada compartiran la hora; el `keypress` del texto, la de su tecla.
+        if !matches!(event, InputEvent::Text(_)) {
+            let keys = matches!(event, InputEvent::KeyDown { .. } | InputEvent::KeyUp { .. } | InputEvent::SystemMediaKey { .. });
+            self.js(move |w| w.new_input(keys));
+        }
         match event {
             InputEvent::MouseMove { mods, left, .. } | InputEvent::MouseMotion { mods, left, .. } => (self.input.mods, self.input.left) = (*mods, *left),
             InputEvent::MouseDown { mods, button, .. } => {
@@ -650,7 +657,7 @@ impl Doc {
     }
 
     pub(crate) fn mouse_moved(&mut self, host: &mut dyn Host, x: f32, y: f32, left: bool) {
-        self.input.movement = self.input.mouse.map_or((0.0, 0.0), |m| (x - m.0, y - m.1));
+        self.input.movement = self.input.mouse.map_or((0.0, 0.0), |m| self.screen_delta(m, (x, y)));
         self.input.mouse = Some((x, y));
         if !left {
             self.input.held = None;
