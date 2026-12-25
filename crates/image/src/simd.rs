@@ -155,14 +155,15 @@ pub(crate) fn premultiply(t: Ssse3, src: &[u8], dst: &mut [u8]) -> usize {
 mod tests {
     use super::*;
 
+    use crate::common::premul;
+    use crate::png;
+
     /// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
     /// y contaria como superado.
     fn omitida(motivo: impl std::fmt::Display) {
         let prueba = std::thread::current().name().unwrap_or("?").to_string();
         let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
     }
-    use crate::common::premul;
-    use crate::png;
 
     /// Bytes repetibles, con muchos extremos (donde los filtros dan la vuelta y empatan).
     fn bytes(seed: u32, n: usize) -> Vec<u8> {
