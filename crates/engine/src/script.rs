@@ -1039,10 +1039,11 @@ impl w::Host for Bridge {
     fn image_state(&mut self, doc: &Document, node: NodeId) -> w::ImageState {
         self.view(w::ImageState::default(), |v, _| v.picture_state(doc, node))
     }
-    fn image_changed(&mut self, _doc: &Document, node: NodeId, forced: bool) {
+    fn image_changed(&mut self, doc: &Document, node: NodeId, forced: bool) {
         if forced {
             self.view((), |v, _| {
                 v.shared.dirty_images.borrow_mut().insert(node);
+                v.forget_decode(doc, node);
             });
         }
         let mut q = self.q.borrow_mut();
@@ -1676,6 +1677,17 @@ impl w::Host for Bridge {
     }
     fn decode_image(&mut self, bytes: &[u8]) -> Option<w::Bitmap> {
         crate::canvas2d::decode(bytes)
+    }
+    fn keeps_image(&mut self, doc: &Document, node: NodeId) -> bool {
+        self.view(false, |v, _| v.keeps_picture(doc, node))
+    }
+    fn offload(&mut self, id: u32, work: w::CanvasWork) -> Result<(), w::CanvasWork> {
+        let mut work = Some(work);
+        self.view((), |v, _| v.offload_canvas(id, &mut work));
+        work.map_or(Ok(()), Err)
+    }
+    fn decode_element(&mut self, doc: &Document, node: NodeId) -> bool {
+        self.view(false, |v, _| v.decode_element(doc, node))
     }
     fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32> {
         self.services(None, |s| s.file_choose(multiple, directory, accept))

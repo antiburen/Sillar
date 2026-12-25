@@ -166,6 +166,8 @@ impl Doc {
         self.resume(host);
         let media = self.media_tick(host, now);
         self.media_flush(host);
+        // Antes de los scripts: lo que entregue se atiende en esta misma vuelta.
+        self.deliver_offloaded();
         self.run_scripts(host, now);
         self.report_media_panel(host);
         self.sweep_pictures(now, false);

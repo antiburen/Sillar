@@ -1947,6 +1947,24 @@ pub trait Host {
         let _ = bytes;
         None
     }
+    /// Tras un cambio de atributos, el `<img>` sigue con la imagen que ya tenia entera: sus
+    /// `decode()` pendientes no se rechazan.
+    fn keeps_image(&mut self, doc: &Document, node: NodeId) -> bool {
+        let _ = (doc, node);
+        false
+    }
+    /// Hace `work` en otro hilo y lo entrega con `Window::offloaded(id, ..)`, en el orden de las
+    /// peticiones. `Err`: no puede (o ya hay demasiado pendiente) y se hace en el acto.
+    fn offload(&mut self, id: u32, work: crate::canvas_api::CanvasWork) -> Result<(), crate::canvas_api::CanvasWork> {
+        let _ = id;
+        Err(work)
+    }
+    /// `img.decode()` de una imagen completa: prepara sus pixeles en otro hilo y avisa con
+    /// `Window::image_decoded`. `false`: la promesa se cumple ya.
+    fn decode_element(&mut self, doc: &Document, node: NodeId) -> bool {
+        let _ = (doc, node);
+        false
+    }
 
     // ---- avisos de mutacion (para `StyleEngine` y el layout) ----
     /// Un nodo (con su subarbol) entro en el arbol.

@@ -811,15 +811,7 @@ impl w::CanvasBackend for GfxCanvas {
     }
 
     fn encode(&self, rgba: &[u8], width: u32, height: u32, mime: &str, quality: Option<f64>) -> Option<(String, Vec<u8>)> {
-        if mime.eq_ignore_ascii_case("image/jpeg") {
-            // Calidad fuera de 0..=1 o sin dar: la de Chrome.
-            let q = quality.filter(|q| (0.0..=1.0).contains(q)).unwrap_or(rsm_image::DEFAULT_JPEG_QUALITY);
-            let jpeg = rsm_image::encode_jpeg(width, height, rgba, rsm_image::PixelFormat::Straight, q).ok()?;
-            return Some(("image/jpeg".into(), jpeg));
-        }
-        // Cualquier otro tipo cae en PNG, como pide el estandar.
-        let png = rsm_image::encode_png(width, height, rgba, rsm_image::PixelFormat::Straight).ok()?;
-        Some(("image/png".into(), png))
+        encode(rgba, width, height, mime, quality)
     }
 
     fn hit(&mut self, path: &w::CanvasPath, even_odd: bool, stroke: Option<(&w::StrokeStyle, &w::Matrix)>, x: f32, y: f32) -> bool {
@@ -848,6 +840,28 @@ impl w::CanvasBackend for GfxCanvas {
             }
         }
         winding != 0
+    }
+}
+
+/// El archivo de unos pixeles RGBA sin premultiplicar: (tipo, bytes).
+fn encode(rgba: &[u8], width: u32, height: u32, mime: &str, quality: Option<f64>) -> Option<(String, Vec<u8>)> {
+    if mime.eq_ignore_ascii_case("image/jpeg") {
+        // Calidad fuera de 0..=1 o sin dar: la de Chrome.
+        let q = quality.filter(|q| (0.0..=1.0).contains(q)).unwrap_or(rsm_image::DEFAULT_JPEG_QUALITY);
+        let jpeg = rsm_image::encode_jpeg(width, height, rgba, rsm_image::PixelFormat::Straight, q).ok()?;
+        return Some(("image/jpeg".into(), jpeg));
+    }
+    // Cualquier otro tipo cae en PNG, como pide el estandar.
+    let png = rsm_image::encode_png(width, height, rgba, rsm_image::PixelFormat::Straight).ok()?;
+    Some(("image/png".into(), png))
+}
+
+/// Hace un trabajo de `Host::offload`, en el hilo que sea.
+#[doc(hidden)] // interno de rsm-engine
+pub fn run(work: w::CanvasWork) -> w::CanvasDone {
+    match work {
+        w::CanvasWork::Decode(bytes) => w::CanvasDone::Decoded(decode(&bytes)),
+        w::CanvasWork::Encode { rgba, width, height, mime, quality } => w::CanvasDone::Encoded(encode(&rgba, width, height, &mime, quality)),
     }
 }
 

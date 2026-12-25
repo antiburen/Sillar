@@ -254,7 +254,7 @@ fn picture_changed(cx: &Cx, rt: &mut Runtime, parent: NodeId) -> Res<()> {
 /// La imagen de un `<img>` puede ser otra: rechaza los `decode()` que esperaban la anterior y
 /// mantiene vivo el elemento mientras se carga, aunque nadie lo referencie.
 fn image_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, forced: bool) -> Res<()> {
-    if forced {
+    if forced && !cx.with_host(|h, d| h.keeps_image(d, el)) {
         crate::eventloop::settle_decodes(cx, rt, el, false);
     }
     if !cx.doc().is_connected(el) {

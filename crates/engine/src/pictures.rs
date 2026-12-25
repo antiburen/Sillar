@@ -9,6 +9,7 @@
 //! Una imagen que no usa ningun elemento ni ningun estilo se descarta: los `<img>` sueltos que
 //! los scripts abandonan se van con la recoleccion de basura.
 
+use crate::canvas2d;
 use crate::host::{Host, Priority};
 use crate::images::{Status, image_key, key_request};
 use crate::limits::*;
@@ -19,6 +20,7 @@ use rsm_dom::{Document, Namespace, NodeId};
 use rsm_url::Url;
 use rsm_webapi as w;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Bytes de imagenes sueltas a partir de los que se adelanta la recoleccion de basura.
@@ -213,7 +215,90 @@ impl View {
     }
 }
 
+/// Para quien es un trabajo mandado a otro hilo (`View::offload`).
+pub(crate) enum Asked {
+    /// Un trabajo de lienzo de un script (`Host::offload`).
+    Script(u32),
+    /// Los pixeles de la imagen de un `<img>`, para su `decode()`.
+    Element(NodeId, Rc<str>),
+}
+
+/// Lo que sale de esos trabajos.
+pub(crate) enum Made {
+    Canvas(w::CanvasDone),
+    Pixels(Option<Arc<rsm_gfx::Image>>),
+}
+
+impl View {
+    /// Manda `work` a otro hilo, salvo que ya haya demasiado pendiente: entonces lo deja.
+    pub(crate) fn offload_canvas(&mut self, id: u32, work: &mut Option<w::CanvasWork>) {
+        if let Some(work) = work.take_if(|w| self.offload.room(w.bytes())) {
+            self.offload.push(Asked::Script(id), work.bytes(), move || Made::Canvas(canvas2d::run(work)));
+        }
+    }
+
+    /// Prepara en otro hilo los pixeles de la imagen de `n` (`img.decode()`). `false`: no cabe
+    /// mas pendiente o no tiene imagen.
+    pub(crate) fn decode_element(&mut self, doc: &Document, n: NodeId) -> bool {
+        let key = if self.shared.dirty_images.borrow().contains(&n) {
+            let base = self.shared.base();
+            self.choose(doc, n, &base).ok().map(|c| c.0)
+        } else {
+            self.shared.nodes.borrow().get(&n).map(|i| i.key.clone())
+        };
+        let Some(key) = key else { return false };
+        if self.offload.waits(|a| matches!(a, Asked::Element(m, k) if *m == n && *k == key)) {
+            return true;
+        }
+        if !self.offload.room(0) {
+            return false;
+        }
+        // Sin nada que decodificar tambien pasa por la cola: se cumple en el orden pedido.
+        let job = self.shared.images.borrow().natural_job(&key);
+        self.offload.push(Asked::Element(n, key), 0, move || Made::Pixels(job.and_then(|j| j())));
+        true
+    }
+
+    /// Con sus atributos de ahora, `n` sigue con la imagen que ya tiene entera (volver a poner
+    /// el mismo `src`).
+    pub(crate) fn keeps_picture(&mut self, doc: &Document, n: NodeId) -> bool {
+        let base = self.shared.base();
+        let Ok((key, _)) = self.choose(doc, n, &base) else { return false };
+        self.shared.nodes.borrow().get(&n).is_some_and(|i| i.next.is_none() && i.key == key)
+            && self.shared.images.borrow().info(&key).is_some_and(|i| i.0 == Status::Ready)
+    }
+
+    /// Cambiaron los atributos de `n`: si va a ser otra imagen, lo que no haya empezado para su
+    /// `decode()` ya no se hace.
+    pub(crate) fn forget_decode(&mut self, doc: &Document, n: NodeId) {
+        if !self.keeps_picture(doc, n) {
+            self.offload.cancel(|a| matches!(a, Asked::Element(m, _) if *m == n));
+        }
+    }
+}
+
 impl Doc {
+    /// Entrega a los scripts lo que otros hilos han terminado.
+    pub(crate) fn deliver_offloaded(&mut self) {
+        for made in self.view.offload.poll() {
+            match made {
+                (Asked::Script(id), Made::Canvas(done)) => {
+                    self.js(move |w| w.offloaded(id, done));
+                }
+                (Asked::Element(n, key), Made::Pixels(bitmap)) => {
+                    if let Some(bitmap) = bitmap {
+                        self.view.shared.images.borrow_mut().keep_natural(&key, bitmap);
+                    }
+                    // Si ya se pidio otra imagen para el mismo elemento, se avisa con esa.
+                    if !self.view.offload.waits(|a| matches!(a, Asked::Element(m, _) if *m == n)) {
+                        self.js(move |w| w.image_decoded(n));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Cambio el entorno: el `media` de los `<source>` puede elegir ya otra imagen.
     pub(crate) fn repick_pictures(&mut self, host: &mut dyn Host) {
         let doc = self.dom.doc();

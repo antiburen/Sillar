@@ -925,14 +925,14 @@ fn this_signal(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 }
 
 // ---- img.decode ----
-
 pub fn image_decode(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let p = rt.create_promise();
     if crate::forms::image_source(&cx.doc(), n) {
         let state = cx.with_host(|h, d| h.image_state(d, n));
-        if !state.complete {
+        if !state.complete || state.natural.is_some() && cx.with_host(|h, d| h.decode_element(d, n)) {
             let r = rt.root(p);
+            cx.page.borrow_mut().ev.held_images.insert(n, rt.root(call.this));
             cx.page.borrow_mut().ev.decode_waiters.push((n, r));
             return Ok(p);
         }

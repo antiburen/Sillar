@@ -28,7 +28,7 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::style::*;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -1039,27 +1039,139 @@ fn create_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     new_image_data(cx, rt, w, h, None, None)
 }
 
-/// `toDataURL` y compania: (tipo, bytes) del lienzo.
-fn encode_surface(cx: &Cx, rt: &mut Runtime, s: &Surface, mime: &str, quality: Option<f64>, what: &str) -> Res<Option<(String, Vec<u8>)>> {
-    if s.width == 0 || s.height == 0 {
-        if !s.origin_clean {
-            return Err(dom_err(cx, rt, "SecurityError", &format!("Failed to execute '{what}': Tainted canvases may not be exported.")));
-        }
-        return Ok(None);
-    }
+/// Los pixeles que exportan `toDataURL` y compania. `None`: no hay nada que exportar.
+fn export_pixels(cx: &Cx, rt: &mut Runtime, s: &Surface, what: &str) -> Res<Option<Vec<u8>>> {
     if !s.origin_clean {
         return Err(dom_err(cx, rt, "SecurityError", &format!("Failed to execute '{what}': Tainted canvases may not be exported.")));
     }
-    // Un lienzo sin pixeles (demasiado grande) no se exporta.
-    if s.backend.is_none() {
+    // Un lienzo sin pixeles (vacio o demasiado grande) no se exporta.
+    if s.width == 0 || s.height == 0 || s.backend.is_none() {
         return Ok(None);
     }
-    let px = read_pixels(cx, rt, s, 0, 0, s.width, s.height, what)?;
-    let enc = match s.backend.as_ref() {
-        Some(b) => b.encode(&px, s.width, s.height, mime, quality),
-        None => new_backend(cx).and_then(|b| b.encode(&px, s.width, s.height, mime, quality)),
+    read_pixels(cx, rt, s, 0, 0, s.width, s.height, what).map(Some)
+}
+
+/// `toDataURL`: (tipo, bytes) del lienzo, en el acto.
+fn encode_surface(cx: &Cx, rt: &mut Runtime, s: &Surface, mime: &str, quality: Option<f64>, what: &str) -> Res<Option<(String, Vec<u8>)>> {
+    let Some(px) = export_pixels(cx, rt, s, what)? else { return Ok(None) };
+    Ok(s.backend.as_ref().and_then(|b| b.encode(&px, s.width, s.height, mime, quality)))
+}
+
+/// `toBlob` y `convertToBlob`: los pixeles se leen ahora (lo que se dibuje despues no sale) y se
+/// codifican en otro hilo si se puede.
+fn export_later(cx: &Cx, rt: &mut Runtime, s: &Surface, mime: &str, quality: Option<f64>, what: &str, wait: Wait) -> Res<()> {
+    let Some(rgba) = export_pixels(cx, rt, s, what)? else { return settle(cx, rt, wait, CanvasDone::Encoded(None)) };
+    let work = CanvasWork::Encode { rgba, width: s.width, height: s.height, mime: mime.to_string(), quality };
+    let Some((work, wait)) = hand_off(cx, rt, work, wait)? else { return Ok(()) };
+    let encoded = match &work {
+        CanvasWork::Encode { rgba, width, height, .. } => s.backend.as_ref().and_then(|b| b.encode(rgba, *width, *height, mime, quality)),
+        CanvasWork::Decode(_) => None,
     };
-    Ok(enc)
+    settle(cx, rt, wait, CanvasDone::Encoded(encoded))
+}
+
+// ---- lo que se hace en otro hilo ----
+
+/// Lo que espera a que otro hilo termine, en un objeto que la pagina no ve: se va con el documento.
+#[derive(Default)]
+struct Waits {
+    next: u32,
+    list: Vec<(u32, Wait)>,
+}
+
+enum Wait {
+    /// La promesa de `createImageBitmap(blob)` y sus opciones.
+    Bitmap(Rooted, BitmapOptions),
+    /// La funcion de `toBlob`.
+    Blob(Rooted),
+    /// La promesa de `convertToBlob`.
+    Convert(Rooted),
+}
+
+fn with_waits<R>(cx: &Cx, rt: &mut Runtime, f: impl FnOnce(&mut Waits) -> R) -> Res<Option<R>> {
+    let mut holder = cx.misc(rt, "canvasWaits");
+    if holder.is_undefined() {
+        let class = cx.c().get("ImageBitmap");
+        holder = cx.new_obj(rt, class, ObjData::area_new(Waits::default()))?;
+        cx.set_misc(rt, "canvasWaits", holder);
+    }
+    let Some(d) = cx.obj_data(rt, holder) else { return Ok(None) };
+    Ok(cx.s.borrow_mut().objs.get_mut(d).and_then(ObjData::area_mut::<Waits>).map(f))
+}
+
+/// Manda `work` a otro hilo y apunta `wait` hasta que vuelva. `Some`: no se pudo y hay que
+/// hacerlo aqui.
+fn hand_off(cx: &Cx, rt: &mut Runtime, work: CanvasWork, wait: Wait) -> Res<Option<(CanvasWork, Wait)>> {
+    let next = |w: &mut Waits| {
+        w.next = w.next.wrapping_add(1);
+        w.next
+    };
+    let Some(id) = with_waits(cx, rt, next)? else { return Ok(Some((work, wait))) };
+    let sent = cx.host().offload(id, work);
+    match sent {
+        Ok(()) => {
+            with_waits(cx, rt, |w| w.list.push((id, wait)))?;
+            Ok(None)
+        }
+        Err(work) => Ok(Some((work, wait))),
+    }
+}
+
+/// Llega lo que otro hilo hizo para `id` (`Host::offload`).
+#[doc(hidden)] // interno de rsm-webapi
+pub fn offloaded(cx: &Cx, rt: &mut Runtime, id: u32, done: CanvasDone) -> Res<()> {
+    let wait = with_waits(cx, rt, |w| w.list.iter().position(|x| x.0 == id).map(|i| w.list.remove(i).1))?;
+    match wait.flatten() {
+        Some(wait) => settle(cx, rt, wait, done),
+        None => Ok(()),
+    }
+}
+
+/// Entrega el resultado a quien lo pidio.
+fn settle(cx: &Cx, rt: &mut Runtime, wait: Wait, done: CanvasDone) -> Res<()> {
+    match (wait, done) {
+        (Wait::Bitmap(p, options), CanvasDone::Decoded(image)) => {
+            let made = match image {
+                Some(image) => cut_bitmap(cx, rt, image, true, None, &options),
+                None => Err(undecodable(cx, rt)),
+            };
+            let p = p.get(rt);
+            match made {
+                Ok(v) => rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e))?,
+                Err(e) if cx.is_term(e) => return Err(e),
+                Err(e) => rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?,
+            }
+        }
+        (Wait::Blob(callback), CanvasDone::Encoded(encoded)) => {
+            let cell = RefCell::new(encoded);
+            crate::eventloop::queue_task(
+                cx,
+                Box::new(move |cx, rt| {
+                    let blob = match cell.borrow_mut().take() {
+                        Some((ty, bytes)) => crate::data::new_blob(cx, rt, crate::data::BlobData { bytes: bytes.into(), ty, file: None, path: None })?,
+                        None => Value::NULL,
+                    };
+                    let f = callback.get(rt);
+                    cx.invoke(rt, f, Value::UNDEFINED, &[blob])?;
+                    Ok(())
+                }),
+            );
+        }
+        (Wait::Convert(p), CanvasDone::Encoded(encoded)) => match encoded {
+            Some((ty, bytes)) => {
+                let blob = crate::data::new_blob(cx, rt, crate::data::BlobData { bytes: bytes.into(), ty, file: None, path: None })?;
+                let p = p.get(rt);
+                rt.fulfill_promise(p, blob).map_err(|e| cx.jerr(e))?;
+            }
+            None => {
+                let e = dom_err(cx, rt, "EncodingError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': Encoding failed.");
+                let p = p.get(rt);
+                rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
+            }
+        },
+        _ => {}
+    }
+    Ok(())
 }
 
 fn mime_arg(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<String> {
@@ -1237,24 +1349,11 @@ fn to_blob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let mime = mime_arg(cx, rt, call.arg(1))?;
     let q = quality_arg(call.arg(2));
     let surface = element_surface(cx, n);
-    let r = {
+    let wait = Wait::Blob(rt.root(call.arg(0)));
+    {
         let s = surface.borrow();
-        encode_surface(cx, rt, &s, &mime, q, "toBlob")?
-    };
-    let cb = rt.root(call.arg(0));
-    let cell = RefCell::new(r);
-    crate::eventloop::queue_task(
-        cx,
-        Box::new(move |cx, rt| {
-            let blob = match cell.borrow_mut().take() {
-                Some((ty, bytes)) => crate::data::new_blob(cx, rt, crate::data::BlobData { bytes: bytes.into(), ty, file: None, path: None })?,
-                None => Value::NULL,
-            };
-            let f = cb.get(rt);
-            cx.invoke(rt, f, Value::UNDEFINED, &[blob])?;
-            Ok(())
-        }),
-    );
+        export_later(cx, rt, &s, &mime, q, "toBlob", wait)?;
+    }
     UNDEF
 }
 
@@ -1359,18 +1458,12 @@ fn convert_to_blob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         } else if b.width == 0 || b.height == 0 {
             Err(dom_err(cx, rt, "IndexSizeError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': The size of the OffscreenCanvas is 0."))
         } else {
-            encode_surface(cx, rt, &b, &mime, q, "convertToBlob")
+            let wait = Wait::Convert(rt.root(p));
+            export_later(cx, rt, &b, &mime, q, "convertToBlob", wait)
         }
     };
     match r {
-        Ok(Some((ty, bytes))) => {
-            let blob = crate::data::new_blob(cx, rt, crate::data::BlobData { bytes: bytes.into(), ty, file: None, path: None })?;
-            rt.fulfill_promise(p, blob).map_err(|e| cx.jerr(e))?;
-        }
-        Ok(None) => {
-            let e = dom_err(cx, rt, "EncodingError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': Encoding failed.");
-            rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
-        }
+        Ok(()) => {}
         Err(e) if cx.is_term(e) => return Err(e),
         Err(e) => rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?,
     }
@@ -1451,10 +1544,17 @@ fn create_image_bitmap(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     let p = rt.create_promise();
     let r = create_image_bitmap_inner(cx, rt, call);
     match r {
-        Ok(Some(v)) => rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e))?,
+        Ok(Some(Created::Now(v))) => rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e))?,
+        Ok(Some(Created::From(bytes, options))) => {
+            let wait = Wait::Bitmap(rt.root(p), options);
+            if let Some((CanvasWork::Decode(bytes), wait)) = hand_off(cx, rt, CanvasWork::Decode(bytes), wait)? {
+                let image = cx.host().decode_image(&bytes);
+                settle(cx, rt, wait, CanvasDone::Decoded(image))?;
+            }
+        }
         Ok(None) => {
-            // Fuente aun no lista o no decodificable.
-            let e = dom_err(cx, rt, "InvalidStateError", "Failed to execute 'createImageBitmap': The source image could not be decoded.");
+            // Fuente aun no lista.
+            let e = undecodable(cx, rt);
             rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
         }
         Err(e) if cx.is_term(e) => return Err(e),
@@ -1463,7 +1563,18 @@ fn create_image_bitmap(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     Ok(p)
 }
 
-fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Option<Value>> {
+/// Lo que sale de `createImageBitmap` sin errores.
+enum Created {
+    Now(Value),
+    /// De un blob en la pagina: falta decodificarlo, fuera de su hilo.
+    From(Arc<[u8]>, BitmapOptions),
+}
+
+fn undecodable(cx: &Cx, rt: &mut Runtime) -> Value {
+    dom_err(cx, rt, "InvalidStateError", "Failed to execute 'createImageBitmap': The source image could not be decoded.")
+}
+
+fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Option<Created>> {
     need(cx, rt, call, 1, "createImageBitmap")?;
     let src = call.arg(0);
     let mut straight_src: Option<Vec<u8>> = None;
@@ -1475,13 +1586,23 @@ fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<
         }
     } else if let Some(b) = crate::data::blob_of(cx, rt, src) {
         // Un archivo elegido se lee aqui.
-        let decoded = rsm_webapi_core::files::read_now(cx, &b.bytes).and_then(|x| match crate::worker::thread_services(cx) {
-            Some(s) => s.decode_image(&x),
-            None => cx.host().decode_image(&x),
-        });
+        let Some(bytes) = rsm_webapi_core::files::read_now(cx, &b.bytes) else { return Err(undecodable(cx, rt)) };
+        let decoded = match crate::worker::thread_services(cx) {
+            Some(s) => s.decode_image(&bytes),
+            // En la pagina se decodifica despues. Con opciones que no valen, se mira antes
+            // la imagen: si tampoco vale, ese es el error.
+            None => match bitmap_options(cx, rt, call) {
+                Ok(options) => return Ok(Some(Created::From(bytes, options))),
+                Err(e) if cx.is_term(e) => return Err(e),
+                Err(e) => {
+                    let readable = cx.host().decode_image(&bytes).is_some();
+                    return Err(if readable { e } else { undecodable(cx, rt) });
+                }
+            },
+        };
         match decoded {
             Some(i) => (i, true),
-            None => return Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'createImageBitmap': The source image could not be decoded.")),
+            None => return Err(undecodable(cx, rt)),
         }
     } else {
         // De otro `ImageBitmap`: sus pixeles sin premultiplicar, si los tiene.
@@ -1491,12 +1612,27 @@ fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<
             Source::NotReady | Source::Tainted => return Ok(None),
         }
     };
-    let (src_w, src_h) = (img.width, img.height);
-    let (mut sx, mut sy, mut sw, mut sh) = (0i64, 0i64, img.width as i64, img.height as i64);
+    let options = bitmap_options(cx, rt, call)?;
+    cut_bitmap(cx, rt, img, clean, straight_src, &options).map(|v| Some(Created::Now(v)))
+}
+
+/// Los argumentos de `createImageBitmap` que no son la imagen, ya leidos y comprobados.
+struct BitmapOptions {
+    /// (x, y, ancho, alto), con ancho y alto positivos.
+    crop: Option<[i64; 4]>,
+    width: Option<f64>,
+    height: Option<f64>,
+    smooth: bool,
+    flip: bool,
+    premultiply: Option<bool>,
+}
+
+fn bitmap_options(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<BitmapOptions> {
+    let mut crop = None;
     let opts_at = if call.args.len() >= 5 {
-        let mut v = Vec::new();
-        for i in 1..5 {
-            v.push(to_i32(cx, rt, call.arg(i))? as i64);
+        let mut v = [0i64; 4];
+        for (i, v) in v.iter_mut().enumerate() {
+            *v = to_i32(cx, rt, call.arg(i + 1))? as i64;
         }
         if v[2] == 0 || v[3] == 0 {
             return Err(dom_err(
@@ -1506,41 +1642,47 @@ fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<
                 &format!("Failed to execute 'createImageBitmap': The crop rect {} is 0.", if v[2] == 0 { "width" } else { "height" }),
             ));
         }
-        (sx, sy, sw, sh) = (v[0], v[1], v[2], v[3]);
-        if sw < 0 {
-            sx += sw;
-            sw = -sw;
+        for side in 0..2 {
+            if v[side + 2] < 0 {
+                v[side] += v[side + 2];
+                v[side + 2] = -v[side + 2];
+            }
         }
-        if sh < 0 {
-            sy += sh;
-            sh = -sh;
-        }
+        crop = Some(v);
         5
     } else {
         1
     };
     let opts = call.arg(opts_at);
-    let rw = dict_num(cx, rt, opts, "resizeWidth")?;
-    let rh = dict_num(cx, rt, opts, "resizeHeight")?;
-    if rw == Some(0.0) || rh == Some(0.0) {
+    let width = dict_num(cx, rt, opts, "resizeWidth")?;
+    let height = dict_num(cx, rt, opts, "resizeHeight")?;
+    if width == Some(0.0) || height == Some(0.0) {
         return Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'createImageBitmap': The resize width or height is 0."));
     }
-    let quality = dict_str(cx, rt, opts, "resizeQuality")?.unwrap_or_else(|| "low".into());
+    let smooth = dict_str(cx, rt, opts, "resizeQuality")?.as_deref() != Some("pixelated");
     let flip = dict_str(cx, rt, opts, "imageOrientation")?.as_deref() == Some("flipY");
-    let (dw, dh) = match (rw, rh) {
+    let premultiply = match dict_str(cx, rt, opts, "premultiplyAlpha")?.as_deref() {
+        Some("premultiply") => Some(true),
+        Some("none") => Some(false),
+        _ => None,
+    };
+    Ok(BitmapOptions { crop, width, height, smooth, flip, premultiply })
+}
+
+/// El `ImageBitmap` de `img` recortado y escalado como piden las opciones.
+fn cut_bitmap(cx: &Cx, rt: &mut Runtime, img: Bitmap, clean: bool, straight_src: Option<Vec<u8>>, o: &BitmapOptions) -> Res<Value> {
+    let (src_w, src_h) = (img.width, img.height);
+    let [sx, sy, sw, sh] = o.crop.unwrap_or([0, 0, img.width as i64, img.height as i64]);
+    let (flip, premul) = (o.flip, o.premultiply);
+    let (dw, dh) = match (o.width, o.height) {
         (Some(w), Some(h)) => (w as u32, h as u32),
         (Some(w), None) => (w as u32, ((w * sh as f64 / sw as f64).ceil()) as u32),
         (None, Some(h)) => (((h * sw as f64 / sh as f64).ceil()) as u32, h as u32),
         (None, None) => (sw as u32, sh as u32),
     };
     let whole = sx == 0 && sy == 0 && sw == img.width as i64 && sh == img.height as i64 && dw == img.width && dh == img.height && !flip;
-    let out = if whole { Some(img) } else { crop_scale(&img, sx, sy, sw as u32, sh as u32, dw, dh, quality != "pixelated", flip) };
+    let out = if whole { Some(img) } else { crop_scale(&img, sx, sy, sw as u32, sh as u32, dw, dh, o.smooth, flip) };
     let Some(out) = out else { return Err(cx.range_error(rt, "Failed to execute 'createImageBitmap': The ImageBitmap is too large.")) };
-    let premul = match dict_str(cx, rt, opts, "premultiplyAlpha")?.as_deref() {
-        Some("premultiply") => Some(true),
-        Some("none") => Some(false),
-        _ => None,
-    };
     // Pixeles sin premultiplicar de un `ImageData` recortado (sin escalar), para WebGL.
     let straight = match (straight_src, premul) {
         (Some(src), Some(false)) if dw == sw as u32 && dh == sh as u32 && sx >= 0 && sy >= 0 && sx + sw <= src_w as i64 && sy + sh <= src_h as i64 => {
@@ -1564,7 +1706,7 @@ fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<
         b.premul = premul;
         b.straight = straight;
     }
-    Ok(Some(o))
+    Ok(o)
 }
 
 fn ctx_methods(c: Cls) -> Cls {

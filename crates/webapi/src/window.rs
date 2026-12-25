@@ -1295,7 +1295,11 @@ impl Window {
                 return;
             }
             rsm_webapi_frames::blank::loaded(cx, rt, node, again);
-            crate::eventloop::settle_decodes(cx, rt, node, ok);
+            // Con alguien esperando en `decode()`, se cumple cuando esten los pixeles.
+            let later = ok && cx.page.borrow().ev.decode_waiters.iter().any(|w| w.0 == node) && cx.with_host(|h, d| h.decode_element(d, node));
+            if !later {
+                crate::eventloop::settle_decodes(cx, rt, node, ok);
+            }
             if ok
                 && let Ok(element) = cx.wrap(rt, node)
                 && element.is_object()
@@ -1304,9 +1308,26 @@ impl Window {
             }
             let _ = crate::events::fire(cx, rt, crate::events::Tgt::Node(node), if ok { "load" } else { "error" }, false, false, true);
             // Un oyente pudo poner otra imagen, que aun esta en camino.
-            if cx.with_host(|h, d| h.image_state(d, node)).complete {
+            if !later && cx.with_host(|h, d| h.image_state(d, node)).complete {
                 cx.page.borrow_mut().ev.held_images.remove(&node);
             }
+        });
+    }
+    /// Los pixeles de una imagen ya estan (`Host::decode_element`): cumple sus `decode()`.
+    pub fn image_decoded(&mut self, node: NodeId) {
+        self.run(move |cx, rt| {
+            let state = cx.with_host(|h, d| h.image_state(d, node));
+            if state.complete {
+                crate::eventloop::settle_decodes(cx, rt, node, state.natural.is_some());
+                cx.page.borrow_mut().ev.held_images.remove(&node);
+            }
+        });
+    }
+    /// Lo que otro hilo hizo para un trabajo de `Host::offload`.
+    pub fn offloaded(&mut self, id: u32, done: rsm_webapi_host::canvas_api::CanvasDone) {
+        self.run(move |cx, rt| {
+            // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
+            let _ = rsm_webapi_canvas::canvas2d::offloaded(cx, rt, id, done);
         });
     }
     /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador. Devuelve

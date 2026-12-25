@@ -4,6 +4,33 @@
 
 use std::sync::Arc;
 
+/// Trabajo de lienzo que se puede hacer fuera del hilo de la pagina (`Host::offload`).
+#[derive(Debug)]
+pub enum CanvasWork {
+    /// `createImageBitmap(blob)`: decodificar.
+    Decode(Arc<[u8]>),
+    /// `toBlob` y `convertToBlob`: codificar los pixeles ya leidos (RGBA sin premultiplicar).
+    Encode { rgba: Vec<u8>, width: u32, height: u32, mime: String, quality: Option<f64> },
+}
+
+impl CanvasWork {
+    /// Lo que retiene mientras espera.
+    pub fn bytes(&self) -> usize {
+        match self {
+            CanvasWork::Decode(bytes) => bytes.len(),
+            CanvasWork::Encode { rgba, .. } => rgba.len(),
+        }
+    }
+}
+
+/// Lo que sale de un [`CanvasWork`].
+#[derive(Debug)]
+pub enum CanvasDone {
+    Decoded(Option<Bitmap>),
+    /// (tipo, bytes) del archivo.
+    Encoded(Option<(String, Vec<u8>)>),
+}
+
 /// Mapa de bits BGRA8 premultiplicado, compartido sin copiar.
 #[derive(Clone, Debug)]
 pub struct Bitmap {

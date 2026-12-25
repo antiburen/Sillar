@@ -1576,7 +1576,7 @@ impl Page {
 
     /// No queda trabajo en otros hilos cuyo resultado cambie lo pintado.
     pub fn idle(&self) -> bool {
-        self.doc.as_ref().is_none_or(|d| d.parsed && !d.busy() && !d.view.shared.images.borrow().decoding())
+        self.doc.as_ref().is_none_or(|d| d.parsed && !d.busy() && !d.view.shared.images.borrow().decoding() && !d.view.offload.pending())
     }
 
     pub fn document(&self) -> Option<&Document> {

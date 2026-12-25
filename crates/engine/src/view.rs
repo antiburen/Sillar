@@ -430,6 +430,8 @@ pub(crate) struct View {
     pub layout: Layout,
     pub shared: Rc<Shared>,
     pub fonts: WebFonts,
+    /// Lo que se decodifica y codifica en otros hilos a peticion de la pagina.
+    pub(crate) offload: crate::images::Offload<crate::pictures::Asked, crate::pictures::Made>,
     pub ui: Ui,
     pub anims: Animations,
     /// Animaciones de `element.animate()` que aun no han entrado en [`Self::anims`]: entran con la
@@ -616,6 +618,7 @@ impl View {
             styles: styles(device(&env, &shaper), &shared),
             layout: Layout::new(shaper, shared.clone()),
             fonts: WebFonts::new(env.fonts.clone(), env.waker.clone()),
+            offload: crate::images::Offload::new(env.waker.clone(), crate::pool::spawn_behind),
             shared,
             ui: Ui { window_focus: env.has_focus(), caret_on: true, ..Ui::default() },
             anims: Animations::default(),

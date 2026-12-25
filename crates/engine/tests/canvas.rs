@@ -425,3 +425,125 @@ fn image_data_rechaza_memoria_compartida() {
     assert_eq!(got, "TypeError");
     assert_eq!(t.js("String(new ImageData(new Uint8ClampedArray(16), 2).height)"), "2");
 }
+
+// ---- decodificar y codificar fuera del hilo de la pagina ----
+
+/// Una pagina con `blobs.big` (una imagen grande), `blobs.small` y `blobs.bad` (no es imagen).
+fn with_blobs(t: &mut Test) {
+    t.resource("https://example.test/dir/big.png", "image/png", png(1200, 1200, [200, 100, 50, 255]));
+    t.resource("https://example.test/dir/small.png", "image/png", png(4, 4, [0, 0, 255, 255]));
+    t.resource("https://example.test/dir/bad.png", "image/png", "no es una imagen");
+    t.load(
+        "<!DOCTYPE html><body><script>window.blobs = {}; const log = m => console.log(m);
+         for (const n of ['big', 'small', 'bad']) fetch(n + '.png').then(r => r.blob()).then(b => { blobs[n] = b; });</script>",
+    );
+    assert_eq!(t.js("Object.keys(blobs).length"), "3");
+}
+
+#[test]
+fn bitmaps_and_decodes_are_fulfilled_in_the_order_asked() {
+    let mut t = Test::scripted();
+    with_blobs(&mut t);
+    t.js("createImageBitmap(blobs.big).then(b => log('bitmap ' + b.width));
+          createImageBitmap(blobs.small).then(b => log('bitmap ' + b.width)); 0");
+    // Nada se entrega sin una vuelta de la pagina: la imagen no se decodifico en la llamada.
+    assert!(t.logs().is_empty(), "{:?}", t.logs());
+    t.settle();
+    assert_eq!(t.logs(), ["bitmap 1200", "bitmap 4"]);
+    // `decode()` de imagenes ya cargadas que nadie ha pintado.
+    t.js("window.a = new Image(); a.src = 'big.png'; window.b = new Image(); b.src = 'small.png'; 0");
+    t.settle();
+    t.js("a.decode().then(() => log('a ' + a.naturalWidth)); b.decode().then(() => log('b ' + b.naturalWidth)); 0");
+    assert_eq!(t.logs().len(), 2, "{:?}", t.logs());
+    t.settle();
+    assert_eq!(t.logs()[2..], ["a 1200", "b 4"]);
+    // Los pixeles que preparo son los de la imagen.
+    t.js("window.c = document.createElement('canvas'); window.x = c.getContext('2d'); x.drawImage(a, 0, 0); 0");
+    assert!(near(px(&mut t, "x", 0, 0), [200, 100, 50, 255], 1));
+    // Volver a poner el mismo `src` no cambia la imagen.
+    t.js("window.d = new Image(); d.src = 'small.png'; window.e = new Image(); e.src = 'big.png'; 0");
+    t.settle();
+    t.js("e.decode().then(() => log('e'), x => log(x.name)); e.src = 'big.png'; e.decode().then(() => log('otra'), x => log(x.name)); 0");
+    t.settle();
+    assert_eq!(t.logs()[4..], ["e", "otra"]);
+    // Cambiar `src` antes de que acabe la rechaza, como pide la norma.
+    t.js("b.decode().then(() => log('no'), e => log(e.name)); b.src = 'big.png'; 0");
+    t.settle();
+    assert_eq!(t.logs()[6..], ["EncodingError"]);
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+/// `toBlob` y `convertToBlob` toman la foto al llamarlos, con la misma perturbacion que
+/// `toDataURL`.
+#[test]
+fn to_blob_takes_the_picture_when_called() {
+    const DRAW: &str = "const draw = x => { for (let i = 0; i < 64; i++) { x.fillStyle = `rgb(${i * 4}, 100, ${255 - i * 4})`; x.fillRect(i, 0, 1, 64); } };
+        window.c = document.createElement('canvas'); c.width = c.height = 64; window.x = c.getContext('2d'); draw(x);
+        window.o = new OffscreenCanvas(64, 64); window.y = o.getContext('2d'); draw(y);
+        window.url = c.toDataURL();";
+    let url = |noise: bool| {
+        let mut t = Test::scripted();
+        t.script.as_mut().expect("scripts").canvas_noise = noise;
+        t.load("<!DOCTYPE html><body>");
+        t.js(&format!("{{ {DRAW} }} 0"));
+        t.js("url")
+    };
+    assert_ne!(url(true), url(false), "la perturbacion no se nota en este lienzo");
+
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body>");
+    t.js(&format!("{{ {DRAW} }} 0"));
+    t.js("window.got = {}; c.toBlob(b => { got.element = b; }); o.convertToBlob().then(b => { got.offscreen = b; });
+          c.toBlob(b => { got.jpeg = b; }, 'image/jpeg', 0.5);
+          x.fillStyle = y.fillStyle = 'lime'; x.fillRect(0, 0, 64, 64); y.fillRect(0, 0, 64, 64); 0");
+    assert_eq!(t.js("Object.keys(got).length"), "0");
+    t.settle();
+    t.js("window.same = {}; const want = atob(url.split(',')[1]);
+          for (const n of ['element', 'offscreen']) got[n].arrayBuffer().then(a => { same[n] = String.fromCharCode(...new Uint8Array(a)) === want; }); 0");
+    t.settle();
+    assert_eq!(t.js("same.element + ' ' + same.offscreen"), "true true");
+    assert_eq!(t.js("got.element.type + ' ' + got.offscreen.type + ' ' + got.jpeg.type"), "image/png image/png image/jpeg");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+#[test]
+fn errors_of_create_image_bitmap_from_a_blob() {
+    let mut t = Test::scripted();
+    with_blobs(&mut t);
+    t.js("const why = (n, p) => p.then(() => log(n + ' ok'), e => log(n + ' ' + e.name + ': ' + e.message.split(': ')[1]));
+          why('a', createImageBitmap(blobs.bad));
+          why('b', createImageBitmap(blobs.bad, { resizeWidth: 0 }));
+          why('c', createImageBitmap(blobs.small, { resizeWidth: 0 }));
+          why('d', createImageBitmap(blobs.small, 0, 0, 0, 1));
+          why('e', createImageBitmap(blobs.small, { resizeWidth: 100000, resizeHeight: 100000 })); 0");
+    t.settle();
+    let mut got = t.logs();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            "a InvalidStateError: The source image could not be decoded.",
+            "b InvalidStateError: The source image could not be decoded.",
+            "c InvalidStateError: The resize width or height is 0.",
+            "d IndexSizeError: The crop rect width is 0.",
+            "e RangeError: The ImageBitmap is too large.",
+        ]
+    );
+}
+
+/// Lo pendiente de un documento que se va no llega a nadie, y pasado el tope de trabajos
+/// pendientes las promesas se siguen cumpliendo.
+#[test]
+fn pending_images_go_with_their_document() {
+    let mut t = Test::scripted();
+    with_blobs(&mut t);
+    t.js("window.n = 0; for (let i = 0; i < 1100; i++) createImageBitmap(blobs.small).then(() => n++); 0");
+    t.settle();
+    assert_eq!(t.js("n"), "1100");
+    t.js("for (let i = 0; i < 8; i++) createImageBitmap(blobs.big).then(() => log('tarde'), () => log('tarde'));
+          const c = document.createElement('canvas'); c.getContext('2d'); c.toBlob(() => log('tarde')); 0");
+    t.load("<!DOCTYPE html><body><script>createImageBitmap(new ImageData(2, 3)).then(b => console.log('nueva ' + b.height));</script>");
+    t.settle();
+    assert_eq!(t.logs(), ["nueva 3"]);
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}

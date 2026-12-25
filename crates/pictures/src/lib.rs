@@ -8,6 +8,9 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod handoff;
+mod offload;
+
+pub use offload::Offload;
 
 use handoff::Handoff;
 use rsm_gfx::DisplayList;
@@ -571,6 +574,31 @@ impl Images {
         e.bitmap = Some(b.clone());
         e.made_for = size;
         Some(b)
+    }
+
+    /// Lo que hay que decodificar en otro hilo para que `url` este a su tamano natural
+    /// (`img.decode()`). `None`: nada, o es de las que no se decodifican asi.
+    pub fn natural_job(&self, url: &str) -> Option<impl FnOnce() -> Option<Bitmap> + Send + use<>> {
+        let e = self.entries.get(url).filter(|e| e.status == Status::Ready && !e.broken && !e.is_svg && !e.animated)?;
+        let (nw, nh) = e.size?.concrete();
+        let size = (nw.round().clamp(1.0, 32768.0) as u32, nh.round().clamp(1.0, 32768.0) as u32);
+        if e.bitmap.as_ref().is_some_and(|b| (b.width, b.height) == size) {
+            return None;
+        }
+        let data = e.data.clone();
+        Some(move || decode(&data, size, size))
+    }
+
+    /// Guarda lo que dio [`Images::natural_job`], como si lo hubiera pedido `drawImage`.
+    pub fn keep_natural(&mut self, url: &str, bitmap: Bitmap) {
+        let frame = self.frame;
+        let Some(e) = self.entries.get_mut(url).filter(|e| e.status == Status::Ready && !e.broken) else { return };
+        let size = (bitmap.width, bitmap.height);
+        e.ask(frame, size);
+        // Lo que se estuviera decodificando para pintar ya no hace falta.
+        e.pending = None;
+        e.made_for = size;
+        e.bitmap = Some(bitmap);
     }
 
     fn play(&mut self, url: &str, size: (u32, u32)) {
