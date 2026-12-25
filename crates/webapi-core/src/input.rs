@@ -177,7 +177,8 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
     };
     events::with_event(cx, d, |e| {
         // Los de entrar y salir se mandan a cada elemento: no atraviesan las raices de sombra.
-        e.composed = !matches!(ev, TrustedEvent::Simple { .. } | TrustedEvent::Animation { .. } | TrustedEvent::Transition { .. })
+        // El `input` de un control sale de las sombras, como los demas `input`.
+        e.composed = (!matches!(ev, TrustedEvent::Simple { .. } | TrustedEvent::Animation { .. } | TrustedEvent::Transition { .. }) || ty == "input")
             && !matches!(&*ty, "mouseenter" | "mouseleave" | "pointerenter" | "pointerleave");
         match ev {
             TrustedEvent::Mouse { data, .. } => mouse_fields(e, data),

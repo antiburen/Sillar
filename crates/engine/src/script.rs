@@ -2094,6 +2094,7 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
             T::Input { kind: "beforeinput".into(), data, input_type: (*input_type).into(), is_composing: false }
         }
         DomEvent::TextInput(text) => T::Input { kind: "textInput".into(), data: Some(text.clone()), input_type: String::new(), is_composing: false },
+        DomEvent::Input("") => T::Simple { kind: "input".into(), bubbles: true, cancelable: false },
         DomEvent::Input(input_type) => T::Input { kind: "input".into(), data: None, input_type: (*input_type).into(), is_composing: false },
         // Al milisegundo, como lo dan los demas navegadores (0.1 y no 0.10000000149).
         DomEvent::Anim { kind, name, elapsed, pseudo, id } => {

@@ -253,6 +253,11 @@ impl Doc {
             return true;
         }
         let (mods, left) = (self.input.mods, self.input.left);
+        // Solo lo que se escribe avisa con un `InputEvent`; elegir o deslizar, con un `Event`.
+        let event = match event {
+            DomEvent::Simple("input") if self.kind(target).is_some_and(|k| !k.is_text()) => DomEvent::Input(""),
+            e => e,
+        };
         // Lo que el usuario escribio o eligio tiene que estar en la ventana antes del aviso.
         if matches!(event, DomEvent::Simple("input") | DomEvent::Input(_))
             && let Some(v) = self.user_value(target)

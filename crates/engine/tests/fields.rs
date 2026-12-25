@@ -109,3 +109,32 @@ fn an_invalid_form_focuses_the_first_bad_field_and_says_why() {
     t.js("o.addEventListener('invalid', e => e.preventDefault()); f.requestSubmit(); 0");
     assert_eq!(heard(&mut t), "invalid:o invalid:r focus:r");
 }
+
+#[test]
+fn choosing_or_sliding_fires_a_plain_input_event() {
+    let mut t = page(
+        "<div id=h></div><select id=s><option>a</option><option>b</option></select><input type=range id=g>\
+         <input type=date id=d value=2026-03-15><input id=x><input type=checkbox id=k>",
+        "input",
+    );
+    t.js("s.focus(); 0");
+    t.key(Key::Down);
+    assert_eq!(heard(&mut t), "input:s");
+    t.js("g.focus(); 0");
+    t.key(Key::Right);
+    assert_eq!(heard(&mut t), "input:g");
+    t.js("d.focus(); 0");
+    t.key(Key::Up);
+    assert_eq!(heard(&mut t), "input:d");
+    t.click_on("k");
+    assert_eq!(heard(&mut t), "input:k");
+    // Escribir sigue siendo un `InputEvent`.
+    t.click_on("x").text("q");
+    assert_eq!(heard(&mut t), "input:x/InputEvent");
+    // Y sale de una sombra, como el de escribir.
+    t.js("const r = h.attachShadow({ mode: 'open' }); r.innerHTML = '<select id=in><option>a</option><option>b</option></select>'; r.firstChild.focus(); \
+          window.out = []; h.addEventListener('input', e => out.push(e.constructor.name + ' ' + e.composed + ' ' + e.bubbles)); 0");
+    t.key(Key::Down);
+    t.settle();
+    assert_eq!(t.js("out.join()"), "Event true true");
+}
