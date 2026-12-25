@@ -1387,6 +1387,46 @@ fn svg_live_values_repaint() {
     assert_eq!((pixel(&px, W, 60, 10), pixel(&px, W, 160, 10)), ((255, 255, 255), (255, 0, 0)));
 }
 
+/// Cambiar desde un guion un atributo de filtro o de marcador repinta.
+#[test]
+fn svg_filter_and_marker_values_repaint() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=100><filter id=f x=0 y=0 width=10 height=10><feOffset id=o dx=0 result=m />\
+         <feColorMatrix id=c values='1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0' color-interpolation-filters=sRGB /></filter>\
+         <rect width=20 height=20 fill=red filter='url(#f)' />\
+         <marker id=k markerWidth=40 markerHeight=10 markerUnits=userSpaceOnUse orient=0 overflow=visible><rect width=40 height=4 fill=blue /></marker>\
+         <path d='M100 40 h1' marker-start='url(#k)' /></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 10, 10), pixel(&px, W, 110, 42), pixel(&px, W, 98, 60)), ((255, 0, 0), (0, 0, 255), (255, 255, 255)));
+    t.js("o.dx.baseVal = 50; c.values.baseVal[0].value = 0; c.values.baseVal[6].value = 1; c.values.baseVal[5].value = 1; k.orientAngle.baseVal.value = 90; 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((pixel(&px, W, 10, 10), pixel(&px, W, 60, 10)), ((255, 255, 255), (0, 255, 0)));
+    assert_eq!((pixel(&px, W, 110, 42), pixel(&px, W, 98, 60)), ((255, 255, 255), (0, 0, 255)));
+}
+
+/// Un `M` sin nada detras no entra en la caja, como en Chrome 159, salvo que no haya otra cosa.
+#[test]
+fn svg_bounding_box_leaves_out_lone_moves() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body style='margin:0'><svg width=300 height=200><path id=p /><g id=g><path id=q /><rect x=100 y=100 width=5 height=5 /></g></svg>");
+    for (d, alone, grouped) in [
+        ("M0 0 L10 0 M50 50", "0,0,10,0", "0,0,105,105"),
+        ("M5 5", "5,5,0,0", "5,5,100,100"),
+        ("M5 5 M20 30", "20,30,0,0", "20,30,85,75"),
+        ("M5 5 M20 20 L30 30", "20,20,10,10", "20,20,85,85"),
+        ("M0 0 L10 10 Z M50 50 Z", "0,0,50,50", "0,0,105,105"),
+        ("M50 50 M0 0 L10 10", "0,0,10,10", "0,0,105,105"),
+        ("M7 7 Z", "7,7,0,0", "7,7,98,98"),
+        ("", "0,0,0,0", "100,100,5,5"),
+    ] {
+        let box_ = "const box = e => { const b = e.getBBox(); return [b.x, b.y, b.width, b.height].join(); };";
+        let got = t.js(&format!("{{ {box_} p.setAttribute('d', '{d}'); q.setAttribute('d', '{d}'); box(p) + ' ' + box(g) }}"));
+        assert_eq!(got, format!("{alone} {grouped}"), "{d}");
+    }
+}
+
 #[test]
 fn modal_dialogs_paint_in_the_top_layer() {
     // Como el aviso de donaciones de Wikipedia: un dialogo modal con `position: absolute`

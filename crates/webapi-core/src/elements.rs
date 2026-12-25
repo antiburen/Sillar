@@ -1668,6 +1668,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<Hash
         };
         c.node(rt, reg);
     }
+    (crate::areas::areas().svg_elements)(cx, rt, reg)?;
     // `SVGAnimatedString` refleja `class` o el atributo que diga su hueco `attr` (`href`).
     let anim = |cx: &Cx, rt: &mut Runtime, call: &CallInfo| -> Res<(NodeId, String)> {
         let el = cx.slot_get(rt, call.this, "el")?;

@@ -3,7 +3,7 @@
 // animaciones SMIL, `animVal` es lo mismo que `baseVal`, de solo lectura.
 // Las listas estan vivas (SVG 2): cambiar un elemento cambia el atributo, y lo que ya esta en una
 // lista entra en otra como copia. Los puntos, rectangulos y matrices son los de `tipos.js`.
-// No soportado: `marker.orient`.
+// De los filtros solo estan las primitivas que se pintan (`FILTERS` en `lib.rs`).
 (viewport, animString, later, ran, classOf, member, constantsOf, capture, types) => {
   'use strict';
   const g = globalThis;
@@ -68,7 +68,7 @@
   // estan en el global desde ahora, en este orden.
   const NAMES = ['SVGLength', 'SVGNumber', 'SVGAnimatedLength', 'SVGAnimatedNumber', 'SVGAnimatedEnumeration', 'SVGPreserveAspectRatio',
     'SVGAnimatedPreserveAspectRatio', 'SVGLengthList', 'SVGNumberList', 'SVGTransform', 'SVGTransformList', 'SVGAnimatedLengthList',
-    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes'];
+    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle'];
   let built;
   const loaded = () => built || (built = build());
   each(NAMES, name => later(g, name, () => loaded()[name]));
@@ -162,18 +162,47 @@
     });
     const AnimatedLength = pair('SVGAnimatedLength', (s, ro) => make(SVGLength, backed(s.el, s.name, s.def, s.dir, ro)));
     const AnimatedNumber = iface('SVGAnimatedNumber');
-    const animatedNumber = function () { const s = of(this, AnimatedNumber); return numberOf(attr(s.el, s.name) || ''); };
-    getter(AnimatedNumber.prototype, 'baseVal', animatedNumber, function (v) { const s = of(this, AnimatedNumber); apply(setAttr, s.el, [s.name, fmt(finite(v))]); });
+    // Con `part`, un atributo de filtro: un numero (-1) o la primera o segunda de `x [y]`; si
+    // falta o no se entiende vale `def`, como al pintar.
+    const pairOf = s => {
+      const raw = attr(s.el, s.name), all = raw === null ? null : numbers(raw);
+      if (!all || !all.length || all.length > (s.part < 0 ? 1 : 2)) return [s.def, s.def];
+      return [fround(all[0]), fround(all.length > 1 ? all[1] : all[0])];
+    };
+    const animatedNumber = function () {
+      const s = of(this, AnimatedNumber);
+      return s.part === undefined ? numberOf(attr(s.el, s.name) || '') : pairOf(s)[s.part > 0 ? 1 : 0];
+    };
+    getter(AnimatedNumber.prototype, 'baseVal', animatedNumber, function (v) {
+      const s = of(this, AnimatedNumber);
+      v = finite(v);
+      let text = fmt(v);
+      if (s.part >= 0) {
+        const both = pairOf(s);
+        both[s.part] = v;
+        text = fmt(both[0]) + ' ' + fmt(both[1]);
+      }
+      apply(setAttr, s.el, [s.name, text]);
+    });
     getter(AnimatedNumber.prototype, 'animVal', function () { return apply(animatedNumber, this, []); });
     const AnimatedEnum = iface('SVGAnimatedEnumeration');
     const animatedEnum = function () {
-      const s = of(this, AnimatedEnum), i = indexOf(s.values, attr(s.el, s.name));
+      const s = of(this, AnimatedEnum);
+      if (s.read) return s.read();
+      const i = indexOf(s.values, attr(s.el, s.name));
       return i > 0 ? i : s.def;
     };
+    // Los textos de error de los demas navegadores.
+    const enumValue = (v, max) => {
+      const i = Num(v) & 0xffff, head = "Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided ";
+      if (!i) throw new TE(head + 'is 0, which is not settable.');
+      if (i > max) throw new TE(head + '(' + i + ') is larger than the largest allowed value (' + max + ').');
+      return i;
+    };
     getter(AnimatedEnum.prototype, 'baseVal', animatedEnum, function (v) {
-      const s = of(this, AnimatedEnum), i = Num(v) >>> 0;
-      if (i < 1 || i >= s.values.length) throw new TE('The enumeration value provided (' + v + ') is out of range.');
-      apply(setAttr, s.el, [s.name, s.values[i]]);
+      const s = of(this, AnimatedEnum);
+      if (s.write) return s.write(enumValue(v, s.values.length - 1));
+      apply(setAttr, s.el, [s.name, s.values[enumValue(v, s.values.length - 1)]]);
     });
     getter(AnimatedEnum.prototype, 'animVal', function () { return apply(animatedEnum, this, []); });
 
@@ -571,6 +600,58 @@
       return rect;
     });
 
+    // --- Angulos y `marker.orient` ---
+    const ANGLES = ['', '', 'deg', 'rad', 'grad'], DEGREES = [0, 1, 1, 180 / PI, 0.9];
+    const ANGLE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(deg|rad|grad)?\s*$/;
+    const parseAngle = s => {
+      const m = exec(ANGLE, s);
+      return m && { __proto__: null, n: Num(m[1]), u: m[2] ? indexOf(ANGLES, m[2]) : 1 };
+    };
+    const Angle = iface('SVGAngle');
+    const AP = Angle.prototype;
+    const setAngle = (s, n, u, what) => {
+      if (s.ro) fail('NoModificationAllowedError', "Failed to set the '" + what + "' property on 'SVGAngle': This object is read-only.");
+      s.write(n, u);
+    };
+    getter(AP, 'unitType', function () { return of(this, Angle).read().u; });
+    getter(AP, 'value', function () { const c = of(this, Angle).read(); return fround(c.n * DEGREES[c.u]); },
+      function (v) { const s = of(this, Angle), u = s.read().u; setAngle(s, finite(v) / DEGREES[u], u, 'value'); });
+    getter(AP, 'valueInSpecifiedUnits', function () { return fround(of(this, Angle).read().n); },
+      function (v) { const s = of(this, Angle); setAngle(s, finite(v), s.read().u, 'valueInSpecifiedUnits'); });
+    const angleText = c => fmt(c.n) + ANGLES[c.u];
+    getter(AP, 'valueAsString', function () { return angleText(of(this, Angle).read()); }, function (v) {
+      const s = of(this, Angle), p = parseAngle(Str(v));
+      if (!p) fail('SyntaxError', "Failed to set the 'valueAsString' property on 'SVGAngle': The value provided ('" + v + "') is invalid.");
+      setAngle(s, p.n, p.u, 'valueAsString');
+    });
+    const angleUnit = (u, what) => {
+      u = Num(u) & 0xffff;
+      if (u < 1 || u > 4) fail('NotSupportedError', "Failed to execute '" + what + "' on 'SVGAngle': Cannot set value with unknown or invalid units (" + u + ').');
+      return u;
+    };
+    constants(Angle, { __proto__: null, SVG_ANGLETYPE_UNKNOWN: 0, SVG_ANGLETYPE_UNSPECIFIED: 1, SVG_ANGLETYPE_DEG: 2, SVG_ANGLETYPE_RAD: 3, SVG_ANGLETYPE_GRAD: 4 });
+    method(AP, 'convertToSpecifiedUnits', function convertToSpecifiedUnits(unit) {
+      const s = of(this, Angle);
+      need(arguments, 1, 'convertToSpecifiedUnits', 'SVGAngle');
+      const u = angleUnit(unit, 'convertToSpecifiedUnits'), c = s.read();
+      setAngle(s, c.n * DEGREES[c.u] / DEGREES[u], u, 'unitType');
+    });
+    method(AP, 'newValueSpecifiedUnits', function newValueSpecifiedUnits(unit, v) {
+      const s = of(this, Angle);
+      need(arguments, 2, 'newValueSpecifiedUnits', 'SVGAngle');
+      setAngle(s, finite(v), angleUnit(unit, 'newValueSpecifiedUnits'), 'unitType');
+    });
+    // Un `SVGAngle` suelto, el de `createSVGAngle`.
+    const looseAngle = () => {
+      let held = { __proto__: null, n: 0, u: 1 };
+      return make(Angle, { __proto__: null, ro: false, read: () => held, write: (n, u) => { held = { __proto__: null, n, u }; } });
+    };
+    // `orient`: `auto` (1), `auto-start-reverse` (0, sin constante) o un angulo (2).
+    const orientType = el => { const v = attr(el, 'orient'); return v === 'auto' ? 1 : v === 'auto-start-reverse' ? 0 : 2; };
+    const orientAngle = el => parseAngle(attr(el, 'orient') || '') || { __proto__: null, n: 0, u: 1 };
+    const orient = (el, v) => apply(setAttr, el, ['orient', v]);
+    const AnimatedAngle = pair('SVGAnimatedAngle', (s, ro) => make(Angle, { __proto__: null, ro, read: () => orientAngle(s.el), write: (n, u) => orient(s.el, angleText({ __proto__: null, n, u })) }));
+
     const units = iface('SVGUnitTypes');
     constants(units, { __proto__: null, SVG_UNIT_TYPE_UNKNOWN: 0, SVG_UNIT_TYPE_USERSPACEONUSE: 1, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX: 2 });
     // Para las fabricas de `<svg>`.
@@ -579,6 +660,18 @@
     classes.transform = () => newTransform(1, [1, 0, 0, 1, 0, 0], null);
     classes.fromMatrix = m => newTransform(1, types.valuesOf(m, 'createSVGTransformFromMatrix', 'SVGSVGElement'), null);
     classes.points = (el, ro) => pointList.create(el, 'points', ro);
+    classes.angle = looseAngle;
+    classes.orientType = el => make(AnimatedEnum, {
+      __proto__: null, values: ['', 'auto', 'angle'], read: () => orientType(el),
+      write: i => orient(el, i === 1 ? 'auto' : angleText(orientAngle(el))),
+    });
+    classes.orientAngle = el => make(AnimatedAngle, { __proto__: null, el, base: null, anim: null });
+    classes.orientAuto = el => orient(el, 'auto');
+    classes.orientTo = (el, angle) => {
+      const s = stateIf(angle, Angle);
+      if (!s) throw new TE("Failed to execute 'setOrientToAngle' on 'SVGMarkerElement': parameter 1 is not of type 'SVGAngle'.");
+      orient(el, angleText(s.read()));
+    };
     ran('svgdom', classes);
     return classes;
   };
@@ -642,7 +735,7 @@
   lists('SVGGradientElement', 'gradientTransform', 'SVGAnimatedTransformList', 'o');
   lists('SVGPatternElement', 'patternTransform', 'SVGAnimatedTransformList', 'o');
   for (const n of ['SVGGradientElement', 'SVGPatternElement', 'SVGUseElement', 'SVGImageElement', 'SVGAElement', 'SVGTextPathElement',
-    'SVGFEImageElement', 'SVGMPathElement', 'SVGAnimationElement', 'SVGScriptElement']) on(n, 'href', el => animString(el, 'href'));
+    'SVGFEImageElement', 'SVGMPathElement', 'SVGAnimationElement', 'SVGScriptElement', 'SVGFilterElement']) on(n, 'href', el => animString(el, 'href'));
   on('SVGAElement', 'target', el => animString(el, 'target'));
   for (const n of ['SVGSVGElement', 'SVGSymbolElement', 'SVGMarkerElement', 'SVGPatternElement', 'SVGViewElement']) {
     on(n, 'viewBox', el => make(loaded().SVGAnimatedRect, { __proto__: null, el, base: null, anim: null }));
@@ -651,6 +744,84 @@
     on(n, 'points', el => loaded().points(el, false));
     on(n, 'animatedPoints', el => loaded().points(el, true));
   }
+  // --- `marker.orient` ---
+  on('SVGMarkerElement', 'orientType', el => loaded().orientType(el));
+  on('SVGMarkerElement', 'orientAngle', el => loaded().orientAngle(el));
+  constantsOf('SVGMarkerElement', { SVG_MARKERUNITS_UNKNOWN: 0, SVG_MARKERUNITS_USERSPACEONUSE: 1, SVG_MARKERUNITS_STROKEWIDTH: 2,
+    SVG_MARKER_ORIENT_UNKNOWN: 0, SVG_MARKER_ORIENT_AUTO: 1, SVG_MARKER_ORIENT_ANGLE: 2 });
+  const marker = el => { if (!(el instanceof classOf('SVGMarkerElement'))) throw new TE('Illegal invocation'); return el; };
+  member('SVGMarkerElement', 'setOrientToAngle', true, function setOrientToAngle(angle) {
+    marker(this);
+    if (!arguments.length) throw new TE("Failed to execute 'setOrientToAngle' on 'SVGMarkerElement': 1 argument required, but only 0 present.");
+    loaded().orientTo(this, angle);
+  });
+  member('SVGMarkerElement', 'setOrientToAuto', true, function setOrientToAuto() { loaded().orientAuto(marker(this)); });
+
+  // --- Filtros ---
+  const animated = (n, prop, source) => on(n, prop, el => animString(el, source));
+  const region = n => { lengths(n, box('100%', '100%', '0%', '0%')); animated(n, 'result', 'result'); };
+  const value = (n, prop, source, def, part) => on(n, prop, el => make(loaded().SVGAnimatedNumber, { __proto__: null, el, name: source, def, part }));
+  const both = (n, source, def) => { value(n, source + 'X', source, def, 0); value(n, source + 'Y', source, def, 1); };
+  // Las constantes de una enumeracion: `prefijo` y el nombre de cada valor, tras `UNKNOWN`.
+  const numbered = (n, prefix, names) => {
+    const out = { __proto__: null };
+    out[prefix + 'UNKNOWN'] = 0;
+    for (let i = 0; i < names.length; i++) out[prefix + names[i]] = i + 1;
+    constantsOf(n, out);
+  };
+  const deviation = n => member(n, 'setStdDeviation', true, function setStdDeviation(x, y) {
+    if (!(this instanceof classOf(n))) throw new TE('Illegal invocation');
+    const head = "Failed to execute 'setStdDeviation' on '" + n + "': ";
+    if (arguments.length < 2) throw new TE(head + '2 arguments required, but only ' + arguments.length + ' present.');
+    x = Num(x); y = Num(y);
+    if (!isFin(x) || !isFin(y)) throw new TE(head + 'The provided float value is non-finite.');
+    apply(setAttr, this, ['stdDeviation', fmt(x) + ' ' + fmt(y)]);
+  });
+
+  let n = 'SVGFEBlendElement';
+  animated(n, 'in1', 'in'); animated(n, 'in2', 'in2');
+  enumeration(n, 'mode', ['', 'normal', 'multiply', 'screen', 'darken', 'lighten', 'overlay', 'color-dodge', 'color-burn', 'hard-light', 'soft-light',
+    'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'], 1);
+  region(n);
+  numbered(n, 'SVG_FEBLEND_MODE_', ['NORMAL', 'MULTIPLY', 'SCREEN', 'DARKEN', 'LIGHTEN', 'OVERLAY', 'COLOR_DODGE', 'COLOR_BURN', 'HARD_LIGHT', 'SOFT_LIGHT',
+    'DIFFERENCE', 'EXCLUSION', 'HUE', 'SATURATION', 'COLOR', 'LUMINOSITY']);
+  n = 'SVGFEColorMatrixElement';
+  animated(n, 'in1', 'in');
+  enumeration(n, 'type', ['', 'matrix', 'saturate', 'hueRotate', 'luminanceToAlpha'], 1);
+  lists(n, 'values', 'SVGAnimatedNumberList', 'o');
+  region(n);
+  numbered(n, 'SVG_FECOLORMATRIX_TYPE_', ['MATRIX', 'SATURATE', 'HUEROTATE', 'LUMINANCETOALPHA']);
+  n = 'SVGFEComponentTransferElement';
+  animated(n, 'in1', 'in'); region(n);
+  n = 'SVGFECompositeElement';
+  animated(n, 'in2', 'in2'); animated(n, 'in1', 'in');
+  enumeration(n, 'operator', ['', 'over', 'in', 'out', 'atop', 'xor', 'arithmetic'], 1);
+  for (const k of ['k1', 'k2', 'k3', 'k4']) value(n, k, k, 0, -1);
+  region(n);
+  numbered(n, 'SVG_FECOMPOSITE_OPERATOR_', ['OVER', 'IN', 'OUT', 'ATOP', 'XOR', 'ARITHMETIC']);
+  n = 'SVGFEDropShadowElement';
+  animated(n, 'in1', 'in'); value(n, 'dx', 'dx', 2, -1); value(n, 'dy', 'dy', 2, -1);
+  value(n, 'stdDeviationX', 'stdDeviation', 2, 0); value(n, 'stdDeviationY', 'stdDeviation', 2, 1);
+  region(n); deviation(n);
+  region('SVGFEFloodElement');
+  n = 'SVGFEGaussianBlurElement';
+  animated(n, 'in1', 'in'); both(n, 'stdDeviation', 0); region(n); deviation(n);
+  region('SVGFEMergeElement');
+  animated('SVGFEMergeNodeElement', 'in1', 'in');
+  n = 'SVGFEMorphologyElement';
+  animated(n, 'in1', 'in');
+  enumeration(n, 'operator', ['', 'erode', 'dilate'], 1);
+  both(n, 'radius', 0); region(n);
+  numbered(n, 'SVG_MORPHOLOGY_OPERATOR_', ['ERODE', 'DILATE']);
+  n = 'SVGFEOffsetElement';
+  animated(n, 'in1', 'in'); value(n, 'dx', 'dx', 0, -1); value(n, 'dy', 'dy', 0, -1); region(n);
+  n = 'SVGComponentTransferFunctionElement';
+  enumeration(n, 'type', ['', 'identity', 'table', 'discrete', 'linear', 'gamma'], 1);
+  lists(n, 'tableValues', 'SVGAnimatedNumberList', 'o');
+  value(n, 'slope', 'slope', 1, -1); value(n, 'intercept', 'intercept', 0, -1); value(n, 'amplitude', 'amplitude', 1, -1);
+  value(n, 'exponent', 'exponent', 1, -1); value(n, 'offset', 'offset', 0, -1);
+  numbered(n, 'SVG_FECOMPONENTTRANSFER_TYPE_', ['IDENTITY', 'TABLE', 'DISCRETE', 'LINEAR', 'GAMMA']);
+
   // El `<svg>` que da el viewport; `null` en el mas externo.
   const parentOf = gopd(g.Node.prototype, 'parentElement') || gopd(g.Element.prototype, 'parentElement');
   member('SVGElement', 'viewportElement', false, function () {
@@ -664,6 +835,7 @@
   const factory = (name, f) => member('SVGSVGElement', name, true, f);
   factory('createSVGNumber', function createSVGNumber() { return loaded().number(); });
   factory('createSVGLength', function createSVGLength() { return loaded().length(); });
+  factory('createSVGAngle', function createSVGAngle() { return loaded().angle(); });
   factory('createSVGTransform', function createSVGTransform() { return loaded().transform(); });
   factory('createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix) {
     if (!arguments.length) throw new TE("Failed to execute 'createSVGTransformFromMatrix' on 'SVGSVGElement': 1 argument required, but only 0 present.");

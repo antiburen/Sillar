@@ -144,7 +144,9 @@ pub(crate) fn class_for_node(cx: &Cx, d: &Document, n: NodeId) -> ClassId {
                     c.by_atom.borrow_mut().insert(e.name, id);
                     id
                 }
-                Namespace::Svg => crate::elements::svg_interface(&name).map_or_else(|| c.get("SVGElement"), |i| c.get(i)),
+                Namespace::Svg => {
+                    crate::elements::svg_interface(&name).or_else(|| (crate::areas::areas().svg_tag)(&name)).map_or_else(|| c.get("SVGElement"), |i| c.get(i))
+                }
                 Namespace::MathMl => c.get("MathMLElement"),
             }
         }

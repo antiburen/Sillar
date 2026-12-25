@@ -122,7 +122,7 @@ pub fn geometry(
         let lines = flatten(&p);
         let length = lines.iter().map(|l| polyline_length(l)).sum();
         let point = at.and_then(|d| point_at(&lines, d));
-        return Some(Geometry { bbox: found(bounds(lines.iter().flatten().copied(), None)), length, point });
+        return Some(Geometry { bbox: found(path_box(&lines)), length, point });
     }
     let bbox = match r.doc.element(node).map(|e| e.name.as_str()).as_deref() {
         Some("image") => r.own_box(node, &st),
@@ -286,8 +286,8 @@ pub(super) fn collect(r: &mut Renderer, n: NodeId, st: &State, t: Transform, dep
             }
             _ => {
                 if let Some(p) = r.shape(c, &st) {
-                    let pts = flatten(&p).into_iter().flatten().map(|q| tc.apply(q));
-                    *out = bounds(pts, *out);
+                    let lines = flatten(&p);
+                    *out = bounds(drawn(&lines).map(|q| tc.apply(q)), *out);
                 }
             }
         }
@@ -341,7 +341,7 @@ impl Renderer<'_> {
             "image" => self.own_box(n, st),
             _ => {
                 let path = self.shape(n, st)?;
-                let fill = path.bounds();
+                let fill = path_box(&flatten(&path))?;
                 if !outline {
                     return Some(fill);
                 }
@@ -385,6 +385,18 @@ fn join(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
 fn map(r: Rect, t: &Transform) -> Rect {
     let corners = [(r.x, r.y), (r.x + r.w, r.y), (r.x, r.y + r.h), (r.x + r.w, r.y + r.h)];
     bounds(corners.into_iter().map(|(x, y)| t.apply(Point::new(x, y))), None).unwrap_or_default()
+}
+
+/// Los puntos de un trazado que cuentan para su caja, como en los demas navegadores: un `M` sin
+/// nada detras no, salvo que no haya otra cosa (entonces, el ultimo).
+fn drawn(lines: &[Vec<Point>]) -> impl Iterator<Item = Point> {
+    let any = lines.iter().any(|l| l.len() > 1);
+    let skip = if any { 0 } else { lines.len().saturating_sub(1) };
+    lines.iter().skip(skip).filter(move |l| !any || l.len() > 1).flatten().copied()
+}
+
+fn path_box(lines: &[Vec<Point>]) -> Option<Rect> {
+    bounds(drawn(lines), None)
 }
 
 fn bounds(pts: impl Iterator<Item = Point>, start: Option<Rect>) -> Option<Rect> {

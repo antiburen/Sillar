@@ -301,6 +301,9 @@ pub struct Areas {
     pub svg_graphics: fn(Cls) -> Cls,
     pub svg_geometry: fn(Cls) -> Cls,
     pub svg_text_content: fn(Cls) -> Cls,
+    /// Interfaces de elemento de SVG que declara esa area: sus clases y la de cada nombre.
+    pub svg_elements: Register,
+    pub svg_tag: fn(&str) -> Option<&'static str>,
     pub svg_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
     /// Otras ventanas: lo que hace falta en cada realm para crear sus objetos.
     pub frames_register: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
@@ -490,6 +493,8 @@ static SIN_AREAS: Areas = Areas {
     svg_graphics: |c| c,
     svg_geometry: |c| c,
     svg_text_content: |c| c,
+    svg_elements: |_, _, _| Ok(()),
+    svg_tag: |_| None,
     svg_install: |_, _| Ok(()),
     frames_register: |_, _| Ok(()),
     document_open: |_, _| Ok(false),

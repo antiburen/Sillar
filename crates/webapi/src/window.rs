@@ -2253,6 +2253,8 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     svg_graphics: rsm_webapi_svg::graphics,
     svg_geometry: rsm_webapi_svg::geometry,
     svg_text_content: rsm_webapi_svg::text_content,
+    svg_elements: rsm_webapi_svg::elements,
+    svg_tag: rsm_webapi_svg::tag_interface,
     svg_install: rsm_webapi_svg::install,
     frames_register: rsm_webapi_frames::frames::register,
     document_open: rsm_webapi_frames::written::open,

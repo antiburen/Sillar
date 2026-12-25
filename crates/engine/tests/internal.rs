@@ -285,6 +285,25 @@ fn los_valores_de_svg_no_usan_nada_de_la_pagina() {
     assert_eq!(got, ("".into(), "true".into()));
 }
 
+/// `SVGPoint`, `SVGRect`, `SVGMatrix`, las listas, `viewBox`, `SVGAngle` y los atributos de filtro:
+/// sus clases se crean aqui, con todo ya cambiado.
+#[test]
+fn los_tipos_y_listas_de_svg_no_usan_nada_de_la_pagina() {
+    let got = trapped(
+        "<svg id=s width=100 height=100 viewBox='0 0 100 100'><polygon id=g points='0 0 9 0 9 9'/><marker id=k /><filter><feGaussianBlur id=b /></filter></svg>",
+        "var D = (o, k) => { for (var p = o; p; p = protoOf(p)) { var d = gopd(p, k); if (d) return d.get ? Ap(d.get, o, []) : d.value; } };
+         var M = (o, k) => { for (var p = o; p; p = protoOf(p)) { var d = gopd(p, k); if (d) return d.value; } };
+         var SP = s.createSVGPoint, SR = s.createSVGRect, SM = s.createSVGMatrix, SA = s.createSVGAngle, box = g.getBBox, vbg = gopd(SVGSVGElement.prototype, 'viewBox').get, got = ''",
+        "var p = Ap(SP, s, []); p.x = 1; var q = p.matrixTransform(Ap(SM, s, []).translate(2, 3)); var r = Ap(SR, s, []); r.width = 4;
+         var pts = D(g, 'points'); pts[1].x = 20; pts.appendItem(q); pts.getItem(0); var vb = D(Ap(vbg, s, []), 'baseVal'); vb.width = 50;
+         var a = Ap(SA, s, []); a.valueAsString = '1rad'; Ap(M(k, 'setOrientToAngle'), k, [a]); var type = D(D(k, 'orientType'), 'baseVal');
+         var dev = D(D(b, 'stdDeviationX'), 'baseVal'); Ap(M(b, 'setStdDeviation'), b, [1, 2]); var hit = Ap(M(g, 'isPointInFill'), g, [q]); var bb = Ap(box, g, []);
+         got = q.x + ' ' + q.y + ' ' + r.width + ' ' + pts.length + ' ' + vb.width + ' ' + type + ' ' + dev + ' ' + hit + ' ' + bb.width",
+        "got",
+    );
+    assert_eq!(got, ("".into(), "3 3 4 4 50 2 0 true 20".into()));
+}
+
 #[test]
 fn las_matrices_no_usan_nada_de_la_pagina() {
     let got = trapped(

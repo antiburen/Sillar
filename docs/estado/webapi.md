@@ -484,8 +484,13 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   caja y giro de cada carácter, `getCharNumAtPosition`), `SVGPoint`, `SVGRect` y `SVGMatrix`, y los valores animables:
   longitudes, números, enumeraciones, sus listas, transformaciones, `viewBox`, `points` y `href`, con `animVal` igual a
   `baseVal` (no hay animaciones de SVG). Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
-  Chrome: `transform.baseVal[0].matrix` es siempre el mismo objeto (como pide la norma). Faltan `selectSubString`,
-  `orientType` y `orientAngle` de los marcadores y las medidas de `textPath`.
+  Chrome: `transform.baseVal[0].matrix` es siempre el mismo objeto (como pide la norma). De los filtros tienen interfaz
+  las primitivas que se pintan (`feBlend`, `feColorMatrix`, `feComponentTransfer` y sus `feFunc*`, `feComposite`,
+  `feDropShadow`, `feFlood`, `feGaussianBlur`, `feMerge`, `feMorphology` y `feOffset`), con sus atributos reflejados;
+  `setStdDeviation` escribe el atributo (Chrome no). `marker.orient` se ve como `orientType`, `orientAngle` (`SVGAngle`)
+  y `setOrientTo*`. No se pintan `textPath`, `feConvolveMatrix`, `feDiffuseLighting`, `feDisplacementMap`, `feImage`,
+  `feSpecularLighting`, `feTile`, `feTurbulence` ni las luces, y sus interfaces no estan (`SVGTextPathElement` y
+  `SVGFEImageElement` si, sin miembros propios salvo `href`). Falta tambien `selectSubString`.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay
   arrastrar y soltar (tampoco `dragstart` del usuario), y `setDragImage` no hace nada.
 - XHR síncrono, sin `loadstart` ni `progress`; un fallo de red lanza `NetworkError`. En los workers bloquea solo su

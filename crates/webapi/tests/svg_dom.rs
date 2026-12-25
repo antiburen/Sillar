@@ -132,3 +132,62 @@ fn las_clases_de_svg_no_pasan_por_lo_de_la_pagina() {
         eq([x, e, y, w, po.getAttribute('points'), seen].join(), '3,5,0,0,8 2 3 4,0');
     "#);
 }
+
+#[test]
+fn las_primitivas_que_se_pintan_reflejan_sus_atributos() {
+    svg(r#"
+        const f = mk('filter'), add = (tag, a) => { const e = mk(tag, a); f.appendChild(e); return e; };
+        const made = ['feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite', 'feDropShadow', 'feFlood', 'feGaussianBlur', 'feMerge', 'feMergeNode', 'feMorphology', 'feOffset', 'feFuncR', 'feFuncA']
+            .map(t => tag(add(t)));
+        eq(made.join(), 'SVGFEBlendElement,SVGFEColorMatrixElement,SVGFEComponentTransferElement,SVGFECompositeElement,SVGFEDropShadowElement,SVGFEFloodElement,SVGFEGaussianBlurElement,SVGFEMergeElement,SVGFEMergeNodeElement,SVGFEMorphologyElement,SVGFEOffsetElement,SVGFEFuncRElement,SVGFEFuncAElement');
+        assert(mk('feFuncG') instanceof SVGComponentTransferFunctionElement);
+        eq(['SVGFETurbulenceElement', 'SVGFETileElement', 'SVGFEConvolveMatrixElement', 'SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
+        eq(tag(mk('feTurbulence')), 'SVGElement');
+        const drop = add('feDropShadow'), blur = add('feGaussianBlur', { stdDeviation: '3 4', in: 'SourceAlpha', result: 'b' });
+        eq([drop.dx.baseVal, drop.dy.baseVal, drop.stdDeviationX.baseVal, drop.stdDeviationY.baseVal].join(), '2,2,2,2');
+        eq([blur.in1.baseVal, blur.result.animVal, blur.stdDeviationX.baseVal, blur.stdDeviationY.animVal].join(), 'SourceAlpha,b,3,4');
+        eq([blur.x.baseVal.valueAsString, blur.width.baseVal.valueAsString, f.x.baseVal.valueAsString].join(), '0%,100%,-10%');
+        blur.stdDeviationX.baseVal = 7; eq(blur.getAttribute('stdDeviation'), '7 4');
+        blur.setStdDeviation(1.5, 2); eq(blur.getAttribute('stdDeviation'), '1.5 2');
+        eq(caught(() => blur.setStdDeviation(1)), "TypeError: Failed to execute 'setStdDeviation' on 'SVGFEGaussianBlurElement': 2 arguments required, but only 1 present.");
+        for (const [text, want] of [['3', '3,3'], ['3,4 5', '0,0'], ['x', '0,0'], [' 3 , 4 ', '3,4']]) {
+            const e = add('feGaussianBlur', { stdDeviation: text });
+            eq([e.stdDeviationX.baseVal, e.stdDeviationY.baseVal].join(), want, text);
+        }
+        const c = add('feComposite', { k1: '1.5', k2: 'x', k3: '2e1', k4: '1px', operator: 'xor' });
+        eq([c.k1.baseVal, c.k2.baseVal, c.k3.baseVal, c.k4.baseVal, c.operator.baseVal].join(), '1.5,0,20,0,5');
+        const b = add('feBlend', { mode: 'bogus' });
+        eq([b.mode.baseVal, SVGFEBlendElement.SVG_FEBLEND_MODE_LUMINOSITY, b.SVG_FEBLEND_MODE_MULTIPLY].join(), '1,16,2');
+        b.mode.baseVal = 9; eq(b.getAttribute('mode'), 'hard-light');
+        eq(caught(() => { b.mode.baseVal = 0; }), "TypeError: Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided is 0, which is not settable.");
+        eq(caught(() => { b.mode.baseVal = 17; }), "TypeError: Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided (17) is larger than the largest allowed value (16).");
+        const m = add('feColorMatrix', { values: '1 2 3' });
+        const n = s.createSVGNumber(); n.value = 9; m.values.baseVal.appendItem(n); eq(m.getAttribute('values'), '1 2 3 9');
+        const fn = add('feFuncR', { type: 'table', tableValues: '0 1 0' });
+        eq([fn.type.baseVal, fn.tableValues.baseVal.length, fn.slope.baseVal, fn.offset.baseVal].join(), '2,3,1,0');
+        f.setAttribute('href', '#q'); eq(f.href.baseVal, '#q');
+    "#);
+}
+
+#[test]
+fn el_giro_de_un_marcador_y_svg_angle() {
+    svg(r#"
+        const read = a => { const m = mk('marker', a === null ? {} : { orient: a }), v = m.orientAngle.baseVal; return [m.orientType.baseVal, v.unitType, Math.round(v.value * 10) / 10, v.valueAsString].join(); };
+        for (const [text, want] of [[null, '2,1,0,0'], ['auto', '1,1,0,0'], ['auto-start-reverse', '0,1,0,0'], ['45', '2,1,45,45'], ['1rad', '2,3,57.3,1rad'], ['90deg', '2,2,90,90deg'], ['bogus', '2,1,0,0']]) eq(read(text), want, String(text));
+        const m = mk('marker', { orient: '45' }), angle = m.orientAngle.baseVal;
+        m.setOrientToAuto(); eq([m.getAttribute('orient'), m.orientType.baseVal, angle.value].join(), 'auto,1,0');
+        angle.value = 30; eq([m.getAttribute('orient'), m.orientType.baseVal].join(), '30,2');
+        m.orientType.baseVal = SVGMarkerElement.SVG_MARKER_ORIENT_AUTO; eq(m.getAttribute('orient'), 'auto');
+        m.orientType.baseVal = 2; eq(m.getAttribute('orient'), '0');
+        eq(caught(() => { m.orientType.baseVal = 3; }), "TypeError: Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided (3) is larger than the largest allowed value (2).");
+        const a = s.createSVGAngle(); eq([tag(a), a.unitType, a.value, a.valueAsString].join(), 'SVGAngle,1,0,0');
+        a.value = 180; a.convertToSpecifiedUnits(SVGAngle.SVG_ANGLETYPE_RAD); eq(a.valueAsString, '3.14159rad');
+        a.newValueSpecifiedUnits(4, 100); eq([a.unitType, a.value, a.valueAsString].join(), '4,90,100grad');
+        a.valueAsString = '  30deg  '; eq([a.unitType, a.value].join(), '2,30');
+        eq(caught(() => { a.valueAsString = '30DEG'; }), "SyntaxError: Failed to set the 'valueAsString' property on 'SVGAngle': The value provided ('30DEG') is invalid.");
+        eq(caught(() => a.newValueSpecifiedUnits(5, 1)), "NotSupportedError: Failed to execute 'newValueSpecifiedUnits' on 'SVGAngle': Cannot set value with unknown or invalid units (5).");
+        m.setOrientToAngle(a); a.value = 0; eq(m.getAttribute('orient'), '30deg');
+        eq(caught(() => m.setOrientToAngle({})), "TypeError: Failed to execute 'setOrientToAngle' on 'SVGMarkerElement': parameter 1 is not of type 'SVGAngle'.");
+        eq(caught(() => { m.orientAngle.animVal.value = 3; }), "NoModificationAllowedError: Failed to set the 'value' property on 'SVGAngle': This object is read-only.");
+    "#);
+}

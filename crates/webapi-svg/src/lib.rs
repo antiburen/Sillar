@@ -176,6 +176,42 @@ pub fn text_content(c: Cls) -> Cls {
         })
 }
 
+/// Las primitivas de filtro que se pintan (ver `rsm-svg`), con su interfaz. Las demas quedan en
+/// `SVGElement`: un nombre que no hiciera nada seria peor que no tenerlo.
+const FILTERS: &[(&str, &str)] = &[
+    ("feBlend", "SVGFEBlendElement"),
+    ("feColorMatrix", "SVGFEColorMatrixElement"),
+    ("feComponentTransfer", "SVGFEComponentTransferElement"),
+    ("feComposite", "SVGFECompositeElement"),
+    ("feDropShadow", "SVGFEDropShadowElement"),
+    ("feFlood", "SVGFEFloodElement"),
+    ("feGaussianBlur", "SVGFEGaussianBlurElement"),
+    ("feMerge", "SVGFEMergeElement"),
+    ("feMergeNode", "SVGFEMergeNodeElement"),
+    ("feMorphology", "SVGFEMorphologyElement"),
+    ("feOffset", "SVGFEOffsetElement"),
+    ("feFuncR", "SVGFEFuncRElement"),
+    ("feFuncG", "SVGFEFuncGElement"),
+    ("feFuncB", "SVGFEFuncBElement"),
+    ("feFuncA", "SVGFEFuncAElement"),
+];
+
+/// La interfaz de un elemento de `FILTERS`.
+pub fn tag_interface(tag: &str) -> Option<&'static str> {
+    FILTERS.iter().find(|f| f.0 == tag).map(|f| f.1)
+}
+
+/// Define las interfaces de elemento de `FILTERS`; sus miembros los pone `svgdom.js`.
+pub fn elements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
+    let element = reg.get("SVGElement");
+    let base = Cls::new(cx, "SVGComponentTransferFunctionElement").parent(element).node(rt, reg);
+    for (_, name) in FILTERS {
+        let parent = if name.starts_with("SVGFEFunc") { base } else { element };
+        Cls::new(cx, name).parent(parent).node(rt, reg);
+    }
+    Ok(())
+}
+
 /// Define las clases de valores de SVG y sus propiedades en los elementos.
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     matrix::install(cx, rt)?;
