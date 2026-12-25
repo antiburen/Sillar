@@ -11,8 +11,9 @@ use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::{BlendMode, Builder, Color, FillRule, Paint, Path, Point, Rect, Transform};
 use rsm_text::TextShaper;
 
-/// Piezas que suma como mucho un recorte, contando las de los recortes que lleve dentro.
-const MAX_PIECES: usize = 1024;
+/// Hijos que se miran como mucho para un recorte, den o no pieza, contando los de los recortes
+/// que lleve dentro.
+const MAX_VISITS: usize = 4096;
 /// Piezas que se comparan entre si para juntarlas en un solo trazado.
 const MAX_JOINED: usize = 64;
 
@@ -35,7 +36,7 @@ struct Piece {
 pub fn html_clip(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, (node, id): (NodeId, &str), (w, h): (f32, f32)) -> Option<Clip> {
     let mut r = Renderer::detached(doc, styles, shaper, (w, h));
     r.ids = Ids::around(doc, node);
-    r.clip_of(id, &|| Some(Rect::new(0.0, 0.0, w, h)), &mut Vec::new(), &mut { MAX_PIECES })
+    r.clip_of(id, &|| Some(Rect::new(0.0, 0.0, w, h)), &mut Vec::new(), &mut { MAX_VISITS })
 }
 
 impl Clip {
@@ -181,7 +182,7 @@ impl Renderer<'_> {
 
     /// El recorte `url(#id)` de `v` para un elemento cuya caja es `bbox`.
     pub(super) fn clip(&self, v: &str, bbox: &dyn Fn() -> Option<Rect>) -> Option<Clip> {
-        self.clip_of(&reference_id(v)?, bbox, &mut Vec::new(), &mut { MAX_PIECES })
+        self.clip_of(&reference_id(v)?, bbox, &mut Vec::new(), &mut { MAX_VISITS })
     }
 
     /// `seen` son los `<clipPath>` que se estan recorriendo: el que se cita a si mismo no cuenta.
@@ -200,14 +201,12 @@ impl Renderer<'_> {
         let within = self.prop(c, "clip-path").and_then(|v| reference_id(&v)).and_then(|id| self.clip_of(&id, bbox, seen, left)).map(Box::new);
         let up = self.state(c, &State::new(Color::BLACK));
         let mut pieces = Vec::new();
-        for k in self.doc.children(c).take(MAX_PIECES * 4) {
+        for k in self.doc.children(c) {
             if *left == 0 {
                 break;
             }
-            if let Some(piece) = self.piece(k, &t, &up, seen, left) {
-                *left = left.saturating_sub(1);
-                pieces.push(piece);
-            }
+            *left -= 1;
+            pieces.extend(self.piece(k, &t, &up, seen, left));
         }
         seen.pop();
         Some(Clip { pieces, within })

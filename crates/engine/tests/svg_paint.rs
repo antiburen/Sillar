@@ -585,6 +585,9 @@ fn clip_path_url_clips_html_boxes() {
     assert_eq!(clipped(&format!("<clipPath id=other>{half}</clipPath>")), ALL);
     assert_eq!(clipped(&format!("<mask id=c>{half}</mask>")), ALL);
     assert_eq!(clipped(&format!("<clipPath id=c clip-path='url(#c)'>{half}</clipPath>")), FIRST);
+    // Cuentan los hijos que se miran, den o no algo que recortar.
+    let hidden = |n: usize| clipped(&format!("<clipPath id=c>{}{half}</clipPath>", "<rect display=none />".repeat(n)));
+    assert_eq!([hidden(4095), hidden(4096)], [FIRST, NONE]);
     // El origen es la esquina de la caja de borde.
     let p = Picture::of(
         "<div style='width:80px;height:80px;border:10px solid red;background:lime;clip-path:url(#c)'></div>\
