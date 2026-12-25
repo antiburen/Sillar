@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 rsm-js.workspace = true
 rsm-webapi-core.workspace = true
+rsm-webapi-host.workspace = true
 
 [lints]
 workspace = true

@@ -37,3 +37,4 @@ pub mod host;
 pub mod netinfo;
 #[doc(hidden)]
 pub mod noise;
+pub mod pending_input;

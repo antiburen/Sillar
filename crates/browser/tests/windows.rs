@@ -322,6 +322,18 @@ const free = async () => {{
 navigator.geolocation.getCurrentPosition(free, free);
 </script>"#
         ),
+        "/pendiente" => format!(
+            r#"<!doctype html><title>listo</title><script>{DIO}
+const s = navigator.scheduling;
+onkeyup = () => setTimeout(() => dio('despues', s.isInputPending()).then(() => document.title = 'fin'), 100);
+setTimeout(() => {{
+  const before = s.isInputPending(), t = performance.now();
+  let seen = false;
+  while (!seen && performance.now() - t < 30000) seen = s.isInputPending();
+  dio('antes', before, seen);
+}}, 500);
+</script>"#
+        ),
         "/cierra_libre" => "<!doctype html><script>top.close();</script>".into(),
         // Con una pregunta nuestra a la vista no sale otra ventana ni pestana que la tape.
         "/pregunta" => format!(
@@ -733,6 +745,18 @@ fn a_popup_does_not_move_while_it_asks() {
     .concat();
     let log = run("preguntada", &script);
     assert_eq!(s.answers(), ["quieta/true", "libre/true/true"], "{log}");
+}
+
+/// Una tecla que llega mientras un guion largo ocupa el hilo se ve antes de atenderla.
+#[test]
+fn input_typed_during_a_long_task_is_seen_as_pending() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/pendiente", "listo"), "esperar 1500\ntecla a\nesperar_titulo fin 120\nsalir\n".into()].concat();
+    let log = run("pendiente", &script);
+    assert_eq!(s.answers(), ["antes/false/true", "despues/false"], "{log}");
 }
 
 /// Como Chrome: la ventana que conoce a quien la abrio (`window.open`, `rel=opener`) estrena una

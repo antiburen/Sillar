@@ -60,7 +60,37 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         c = c.method(name, arity, move |cx, rt, c| forward(&cx.self_rc(), rt, Script::Scheduler, name, c));
     }
     c.obj(rt, reg);
+    Cls::new(cx, "Scheduling").method("isInputPending", 0, is_input_pending).obj(rt, reg);
     Ok(())
+}
+
+/// `navigator.scheduling.isInputPending()`: si el renderer tiene entrada sin atender.
+fn is_input_pending(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
+    let options = c.arg(0);
+    if !(options.is_undefined() || options == Value::NULL || options.is_object()) {
+        let m = "Failed to execute 'isInputPending' on 'Scheduling': The provided value is not of type 'IsInputPendingOptions'.";
+        return Err(cx.type_error(rt, m));
+    }
+    let continuous = options.is_object() && {
+        let v = get(cx, rt, options, "includeContinuous")?;
+        rt.to_boolean(v)
+    };
+    Ok(Value::boolean(rsm_webapi_host::pending_input::pending(continuous)))
+}
+
+/// `navigator.scheduling`: siempre el mismo objeto.
+fn scheduling(cx: &Cx, rt: &mut Runtime, navigator: Value) -> HostResult {
+    if cx.own_data(rt, navigator).is_none_or(|(class, _)| class != cx.c().get("Navigator")) {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    }
+    let held = cx.slot_get(rt, navigator, "scheduling")?;
+    if held.is_object() {
+        return Ok(held);
+    }
+    let class = cx.c().get("Scheduling");
+    let made = cx.new_obj(rt, class, ObjData::Plain)?;
+    cx.slot_set(rt, navigator, "scheduling", made)?;
+    Ok(made)
 }
 
 /// Llama a la funcion `name` del guion con lo mismo que llego.
@@ -94,6 +124,12 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         })
         .map_err(|e| cx.jerr(e))?;
     }
+    let c = cx.clone();
+    rt.when_built(cx.c().get("Navigator"), move |rt, _, proto| {
+        let c = c.clone();
+        // En un prototipo recien hecho no puede fallar.
+        let _ = rt.define_getter(proto, "scheduling", move |rt, call| scheduling(&c, rt, call.this));
+    });
     // `scheduler` es reemplazable: un accesor cuyo escritor lo convierte en una propiedad.
     let c = cx.clone();
     let read = rt.new_function("get scheduler", 0, move |rt, _| scheduler(&c, rt));

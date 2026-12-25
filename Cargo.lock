@@ -963,6 +963,7 @@ version = "0.1.0"
 dependencies = [
  "rsm-js",
  "rsm-webapi-core",
+ "rsm-webapi-host",
 ]
 
 [[package]]

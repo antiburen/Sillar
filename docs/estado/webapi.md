@@ -108,6 +108,9 @@ una burbuja o un diálogo de Windows); el navegador acota el tamaño (mínimo 48
 pestaña corriente, un marco o una ventana maximizada no hacen nada. Quien abrió una emergente sin dirección no puede
 moverla (no tiene aún su documento).
 
+`navigator.scheduling.isInputPending()` dice si el renderer tiene entrada sin atender: teclas, botones y texto y, con
+`includeContinuous`, también movimientos y rueda.
+
 Lo que una colección da por índice o por nombre no lo puede cambiar el script (`rsm-js`, para toda clase con interceptor
 de lectura y sin escritor, y para las que llevan sus índices puestos): escribir se ignora (en estricto, `TypeError`),
 tampoco vale `defineProperty` ni `delete`, no se crean índices fuera de rango y no se pueden congelar, como en Chrome.
@@ -358,7 +361,6 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   temporizador da `user-visible`, sin señal). `Observable`, `Subscriber` y `EventTarget.when`. `ReportingObserver` con
   los informes `csp-violation` (no hay de otro tipo: ni obsolescencias, ni intervenciones, ni `Integrity-Policy`, ni
   cabeceras `Reporting-Endpoints`). Los workers dedicados tienen `requestAnimationFrame`, a 60 por segundo.
-  Sin `navigator.scheduling.isInputPending`.
 - `IntersectionObserver` admite `rootMargin` y `scrollMargin`; no `delay`, `trackVisibility` ni `isVisible`.
 - La entrada `navigation` da los tiempos, tamaños y protocolo de la petición del documento, `type` (también
   `reload` y `back_forward`) y `redirectCount` (0 si alguna redirección pasó por otro origen).

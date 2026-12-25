@@ -180,6 +180,7 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
             // El hilo principal esta esperandola.
             Ok(m @ (ToRenderer::DialogReply { .. } | ToRenderer::CookieReply { .. })) => dialogs::on_message(&m),
             Ok(m) => {
+                input_arrived(&m);
                 dialogs::on_message(&m);
                 webgl::page_message(&m);
                 files::page_message(&m);
@@ -301,6 +302,8 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
             }
         }
         if backlog.is_empty() {
+            // Sin nada en la cola no queda entrada: la cuenta no puede irse arrastrando.
+            rsm_webapi::pending_input::clear();
             let timeout = p.next_deadline().map_or(Duration::from_secs(5), |d| d.saturating_duration_since(Instant::now()));
             // Con un temporizador a punto de vencer, la espera se afina.
             match rx.recv_timeout(timeout, p.timer_soon()) {
@@ -319,6 +322,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
             }
             next(&mut backlog)
         } {
+            input_handled(&m);
             if !p.wake(m, &woken) {
                 return salida.load(Ordering::Acquire);
             }
@@ -374,6 +378,42 @@ fn next(backlog: &mut VecDeque<Wake>) -> Option<Wake> {
     match at {
         Some(i) => backlog.remove(i),
         None => backlog.pop_front(),
+    }
+}
+
+/// Si `e` cuenta para `isInputPending` y si es continua.
+fn continuous(e: &InputEvent) -> Option<bool> {
+    use InputEvent as E;
+    match e {
+        E::MouseMove { .. } | E::MouseMotion { .. } | E::Wheel { .. } => Some(true),
+        E::MouseDown { .. }
+        | E::MouseUp { .. }
+        | E::Key { .. }
+        | E::Text { .. }
+        | E::ImeStart {}
+        | E::ImePreedit { .. }
+        | E::ImeCommit { .. }
+        | E::ImeEnd {} => Some(false),
+        _ => None,
+    }
+}
+
+/// La entrada `m` recien leida del navegador queda pendiente hasta que la atiende el hilo principal.
+fn input_arrived(m: &ToRenderer) {
+    if let ToRenderer::Input { event, .. } = m
+        && let Some(c) = continuous(event)
+    {
+        rsm_webapi::pending_input::arrived(c);
+    }
+}
+
+fn input_handled(w: &Wake) {
+    let event = match w {
+        Wake::Message(ToRenderer::Input { event, .. }) | Wake::Wheel(_, event) => event,
+        _ => return,
+    };
+    if let Some(c) = continuous(event) {
+        rsm_webapi::pending_input::handled(c);
     }
 }
 
