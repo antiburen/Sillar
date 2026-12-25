@@ -475,7 +475,8 @@ fn perfil_por_funcion() {
 
 /// JS que llama a una funcion nativa que vuelve a llamar a JS (`sort` con comparador) dentro de
 /// una funcion del anfitrion: el tiempo de esas llamadas es del JS, no del anfitrion. Asi se
-/// atribuia al trampolin de tareas de la ventana el JS de AliExpress (unos 3 s).
+/// atribuia al trampolin de tareas de la ventana el JS de AliExpress (unos 3 s). El `|| 0` hace
+/// que `sort` llame al comparador: una resta a secas entre numeros se ordena sin llamarlo.
 #[test]
 fn perfil_de_llamadas_nativas_desde_el_anfitrion() {
     let mut rt = runtime();
@@ -483,7 +484,7 @@ fn perfil_de_llamadas_nativas_desde_el_anfitrion() {
     rt.register_function("tarea", 1, |rt, call| rt.call_function(call.arg(0), Value::UNDEFINED, &[]).map_err(Value::from));
     let job = rt
         .eval(
-            "function ordenar() { const a = []; for (let i = 0; i < 3e5; i++) a.push((i * 7919) % 100003); a.sort((x, y) => x - y); return a[0] }\nordenar",
+            "function ordenar() { const a = []; for (let i = 0; i < 3e5; i++) a.push((i * 7919) % 100003); a.sort((x, y) => x - y || 0); return a[0] }\nordenar",
             "nativas.js",
         )
         .unwrap();

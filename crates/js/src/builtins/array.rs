@@ -2,6 +2,7 @@
 
 use super::iter::*;
 use super::*;
+use crate::bytecode::{Op, flags};
 use std::cmp::Ordering;
 
 /// Longitud maxima para la que se reserva memoria de golpe.
@@ -293,6 +294,55 @@ fn this_array(rt: &mut Runtime, a: &Args) -> Res<ObjId> {
         return Err(rt.type_err(&format!("Array.prototype.{name} called on null or undefined")));
     }
     rt.to_object(a.this)
+}
+
+/// Un comparador de `sort`: que va delante.
+type Comparator<'a> = dyn FnMut(&mut Runtime, Value, Value) -> Res<Ordering> + 'a;
+
+/// Cuantos del principio de `v` cumplen `keep`, que los que lo cumplen van todos delante: se
+/// prueba cada vez mas lejos y despues se parte el hueco.
+fn gallop(v: &[Value], mut keep: impl FnMut(Value) -> Res<bool>) -> Res<usize> {
+    let (mut lo, mut step) = (0, 1);
+    let mut hi = v.len();
+    while lo < hi {
+        let probe = (lo + step - 1).min(hi - 1);
+        if keep(v[probe])? {
+            lo = probe + 1;
+            step *= 2;
+        } else {
+            hi = probe;
+            break;
+        }
+    }
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if keep(v[mid])? {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    Ok(lo)
+}
+
+/// A que altura de un arbol equilibrado sobre `n` elementos se funden los tramos `a..b` y
+/// `b..c`: el primer bit en que difieren sus puntos medios.
+fn boundary_power(a: usize, b: usize, c: usize, n: usize) -> u32 {
+    // Puntos medios en unidades de 1/(2n).
+    let (mut x, mut y) = (a + b, b + c);
+    let mut power = 0;
+    while power < usize::BITS {
+        power += 1;
+        if x >= n {
+            x -= n;
+            y -= n;
+        } else if y >= n {
+            break;
+        }
+        x *= 2;
+        y *= 2;
+    }
+    power
 }
 
 fn callback(rt: &mut Runtime, a: &Args) -> Res<Value> {
@@ -778,8 +828,8 @@ impl Runtime {
             && ob.proto.as_obj() == Some(self.proto(P::Array))
     }
 
-    /// Ordenacion por mezcla estable con comparador que puede fallar.
-    pub(crate) fn merge_sort(&mut self, v: &mut Vec<Value>, cmp: &mut dyn FnMut(&mut Runtime, Value, Value) -> Res<Ordering>) -> Res<()> {
+    /// Ordenacion estable por mezcla de tramos ya ordenados, con comparador que puede fallar.
+    pub(crate) fn merge_sort(&mut self, v: &mut [Value], cmp: &mut Comparator) -> Res<()> {
         let n = v.len();
         // Los valores quedan protegidos mientras dura la ordenacion.
         self.tmp.extend(v.iter().filter(|x| x.is_heap()));
@@ -789,53 +839,151 @@ impl Runtime {
             rt.tmp.truncate(mark);
             r
         };
-        let mut buf: Vec<Value> = Vec::with_capacity(n);
-        let mut width = 1;
-        // Tramos pequenos por insercion.
-        const RUN: usize = 8;
-        for start in (0..n).step_by(RUN) {
-            let end = (start + RUN).min(n);
-            for i in start + 1..end {
-                let mut j = i;
-                while j > start && cmp(self, v[j - 1], v[j])? == Ordering::Greater {
-                    v.swap(j - 1, j);
-                    j -= 1;
+        // Los tramos que ya vienen ordenados se funden de menos a mas largos segun su sitio
+        // (la regla de "powersort"), con una pila de los pendientes: asi un tramo largo no se
+        // recorre una vez por cada uno corto.
+        let mut pending: Vec<(usize, u32)> = Vec::new();
+        let mut buf = Vec::new();
+        let mut start = 0;
+        let mut end = self.sorted_run(v, 0, &mut cmp)?;
+        while end < n {
+            let next = self.sorted_run(v, end, &mut cmp)?;
+            let power = boundary_power(start, end, next, n);
+            while let Some(&(first, p)) = pending.last() {
+                if p <= power {
+                    break;
                 }
+                pending.pop();
+                self.merge_runs(&mut v[first..end], start - first, &mut buf, &mut cmp)?;
+                start = first;
             }
-            width = RUN;
+            pending.push((start, power));
+            (start, end) = (end, next);
         }
-        while width < n {
-            buf.clear();
-            let mut start = 0;
-            while start < n {
-                let mid = (start + width).min(n);
-                let end = (start + 2 * width).min(n);
-                let (mut i, mut j) = (start, mid);
-                while i < mid && j < end {
-                    if cmp(self, v[i], v[j])? == Ordering::Greater {
-                        buf.push(v[j]);
-                        j += 1;
-                    } else {
-                        buf.push(v[i]);
-                        i += 1;
-                    }
-                }
-                buf.extend_from_slice(&v[i..mid]);
-                buf.extend_from_slice(&v[j..end]);
-                start = end;
-            }
-            std::mem::swap(v, &mut buf);
-            width *= 2;
-            self.work(n)?;
+        while let Some((first, _)) = pending.pop() {
+            self.merge_runs(&mut v[first..], start - first, &mut buf, &mut cmp)?;
+            start = first;
         }
         Ok(())
+    }
+
+    /// Ordena el tramo que empieza en `start` y devuelve donde acaba: lo que ya sube (o baja, y
+    /// se le da la vuelta), completado por insercion si es corto. Solo se pregunta si algo es
+    /// mayor: asi un tramo que baja lo hace estrictamente y darle la vuelta no cambia el orden
+    /// de los iguales, y un comparador que solo devuelve `true` o `false` sigue ordenando.
+    fn sorted_run(&mut self, v: &mut [Value], start: usize, cmp: &mut Comparator) -> Res<usize> {
+        const MIN_RUN: usize = 24;
+        let n = v.len();
+        let mut end = (start + 2).min(n);
+        if start + 1 < n {
+            let down = cmp(self, v[start], v[start + 1])? == Ordering::Greater;
+            while end < n && (cmp(self, v[end - 1], v[end])? == Ordering::Greater) == down {
+                end += 1;
+            }
+            if down {
+                v[start..end].reverse();
+            }
+        }
+        let short = (start + MIN_RUN).min(n);
+        while end < short {
+            let x = v[end];
+            let (mut lo, mut hi) = (start, end);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if cmp(self, v[mid], x)? == Ordering::Greater {
+                    hi = mid;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            v[lo..=end].rotate_right(1);
+            end += 1;
+        }
+        self.work(end - start)?;
+        Ok(end)
+    }
+
+    /// Funde los tramos ordenados `v[..mid]` y `v[mid..]`. Cuando uno gana muchas veces
+    /// seguidas, se busca de golpe cuantos de los suyos van delante. Con cualquier respuesta del
+    /// comparador `v` queda con los mismos valores.
+    fn merge_runs(&mut self, v: &mut [Value], mid: usize, buf: &mut Vec<Value>, cmp: &mut Comparator) -> Res<()> {
+        /// Victorias seguidas a partir de las cuales se busca.
+        const STREAK: usize = 7;
+        self.work(v.len())?;
+        // Ya en orden entre si, o el de la derecha entero delante.
+        if mid == 0 || mid >= v.len() || cmp(self, v[mid - 1], v[mid])? != Ordering::Greater {
+            return Ok(());
+        }
+        if cmp(self, v[0], v[v.len() - 1])? == Ordering::Greater {
+            v.rotate_left(mid);
+            return Ok(());
+        }
+        // Lo que ya esta en su sitio por delante y por detras no se toca.
+        let first = v[mid];
+        let skip = gallop(&v[..mid], |x| Ok(cmp(self, x, first)? != Ordering::Greater))?;
+        let last = v[mid - 1];
+        let len = mid + gallop(&v[mid..], |x| Ok(cmp(self, last, x)? == Ordering::Greater))?;
+        let v = &mut v[skip..len];
+        let mid = mid - skip;
+        buf.clear();
+        buf.extend_from_slice(&v[..mid]);
+        // `k` es donde va el siguiente; nunca alcanza a `j` mientras quede algo en `buf`.
+        let (mut i, mut j, mut k) = (0, mid, 0);
+        let (mut left, mut right) = (0, 0);
+        while i < buf.len() && j < v.len() {
+            if left >= STREAK {
+                let y = v[j];
+                let take = gallop(&buf[i..], |x| Ok(cmp(self, x, y)? != Ordering::Greater))?;
+                v[k..k + take].copy_from_slice(&buf[i..i + take]);
+                (i, k, left) = (i + take, k + take, 0);
+            } else if right >= STREAK {
+                let x = buf[i];
+                let take = gallop(&v[j..], |y| Ok(cmp(self, x, y)? == Ordering::Greater))?;
+                v.copy_within(j..j + take, k);
+                (j, k, right) = (j + take, k + take, 0);
+            } else if cmp(self, buf[i], v[j])? == Ordering::Greater {
+                v[k] = v[j];
+                (j, k, left, right) = (j + 1, k + 1, 0, right + 1);
+            } else {
+                v[k] = buf[i];
+                (i, k, left, right) = (i + 1, k + 1, left + 1, 0);
+            }
+        }
+        v[k..k + buf.len() - i].copy_from_slice(&buf[i..]);
+        Ok(())
+    }
+
+    /// Si `f` es `(a, b) => a - b` (o `b - a`, y entonces `true`): sobre numeros, llamarla no hace
+    /// nada que se pueda ver, y ordenar por su valor da lo mismo.
+    fn difference_comparator(&mut self, f: Value) -> Res<Option<bool>> {
+        let Some(fo) = f.as_obj() else { return Ok(None) };
+        if self.heap.func(fo).is_some_and(|d| d.code.flags & flags::LAZY != 0) {
+            self.compile_lazy(fo)?;
+        }
+        let Some(d) = self.heap.func(fo) else { return Ok(None) };
+        let other = flags::CLASS | flags::HAS_REST | flags::HAS_ARGS | flags::ASYNC | flags::GEN;
+        if d.code.nparams != 2 || d.code.flags & other != 0 {
+            return Ok(None);
+        }
+        Ok(match &d.code.ops[..] {
+            [Op::Sub(to, x, y), Op::Ret(r), rest @ ..] if to == r && *x + *y == 1 && rest.iter().all(|o| matches!(o, Op::RetUndef)) => Some(*x == 1),
+            _ => None,
+        })
     }
 
     /// Ordena valores como Array.prototype.sort (undefined al final).
     pub(crate) fn sort_values(&mut self, vals: &mut Vec<Value>, cmp_fn: Value) -> Res<()> {
         let undefs = vals.iter().filter(|v| v.is_undefined()).count();
         vals.retain(|v| !v.is_undefined());
-        if cmp_fn.is_undefined() {
+        let numbers = || vals.iter().all(|v| v.as_number().is_some_and(|n| !n.is_nan()));
+        let difference = if !cmp_fn.is_undefined() && numbers() { self.difference_comparator(cmp_fn)? } else { None };
+        if let Some(down) = difference {
+            self.work(vals.len() * 16)?;
+            vals.sort_by(|a, b| {
+                let o = a.as_number().partial_cmp(&b.as_number()).unwrap_or(Ordering::Equal);
+                if down { o.reverse() } else { o }
+            });
+        } else if cmp_fn.is_undefined() {
             let mut keyed: Vec<(Value, Str)> = Vec::with_capacity(vals.len());
             for &v in vals.iter() {
                 let s = self.to_str(v)?;
