@@ -14,7 +14,7 @@ fn fail(cx: &Cx, d: u64, e: GlError) -> HostResult {
 
 /// Los bytes del argumento `at`: `(imageSize, offset)` en el buffer de pixeles, o una vista con,
 /// en WebGL 2, desplazamiento y longitud en elementos. `None`: el error ya quedo anotado.
-fn blocks(cx: &Cx, rt: &mut Runtime, call: &CallInfo, d: u64, at: usize, what: &str) -> Res<Option<Vec<u8>>> {
+fn blocks(cx: &Cx, rt: &mut Runtime, call: &CallInfo, d: u64, at: usize) -> Res<Option<Vec<u8>>> {
     let (v2, bound) = with(cx, d, |g| {
         let bound = g.st.v2.bound.get(&PIXEL_UNPACK_BUFFER).map(|b| (b.borrow().track.serial, b.borrow().size as u64));
         (g.attrs.webgl2, bound)
@@ -47,8 +47,7 @@ fn blocks(cx: &Cx, rt: &mut Runtime, call: &CallInfo, d: u64, at: usize, what: &
     }
     let Some(view) = rt.typed_array_type(src) else {
         let n = at + 1;
-        let kind = if v2 { "WebGL2RenderingContext" } else { "WebGLRenderingContext" };
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on '{kind}': parameter {n} is not of type 'ArrayBufferView'.")));
+        return Err(cx.type_error(rt, &format!("parameter {n} is not of type 'ArrayBufferView'.")));
     };
     if bound.is_some() {
         return none(GlError::InvalidOperation);
@@ -92,7 +91,7 @@ pub(super) fn compressed(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool, 
     if with(cx, d, |g| g.lost).unwrap_or(true) {
         return UNDEF;
     }
-    let Some(data) = blocks(cx, rt, call, d, data_at, what)? else { return UNDEF };
+    let Some(data) = blocks(cx, rt, call, d, data_at)? else { return UNDEF };
     let [target, level] = [a[0] as u32, a[1] as u32];
     let level = level as i32;
     let cmd = match (sub, three) {

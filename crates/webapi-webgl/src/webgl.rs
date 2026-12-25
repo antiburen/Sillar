@@ -741,7 +741,7 @@ enum ObjArg {
     Deleted,
 }
 
-fn obj_arg(cx: &Cx, rt: &mut Runtime, v: Value, d: u64, kind: GlKind, what: &str) -> Res<ObjArg> {
+fn obj_arg(cx: &Cx, rt: &mut Runtime, v: Value, pos: usize, d: u64, kind: GlKind) -> Res<ObjArg> {
     if v.is_nullish() {
         return Ok(ObjArg::Null);
     }
@@ -750,7 +750,7 @@ fn obj_arg(cx: &Cx, rt: &mut Runtime, v: Value, d: u64, kind: GlKind, what: &str
         _ => None,
     });
     let Some((ctx, id, epoch, deleted)) = info else {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': parameter is not of type '{}'.", kind.class())));
+        return Err(cx.type_error(rt, &format!("parameter {pos} is not of type '{}'.", kind.class())));
     };
     let cur_gen = with(cx, d, |g| g.epoch).unwrap_or(0);
     if ctx != d || epoch != cur_gen {
@@ -779,7 +779,7 @@ fn obj_id(cx: &Cx, d: u64, a: ObjArg) -> Option<u32> {
 /// `off + 1`), copiando de un typed array solo ese tramo: con la memoria de WebAssembly la vista
 /// es el monton entero. `None`: error ya anotado.
 #[allow(clippy::too_many_arguments)]
-fn number_window(cx: &Cx, rt: &mut Runtime, call: &CallInfo, at: usize, off: usize, float: bool, what: &str, d: u64) -> Res<Option<Vec<u32>>> {
+fn number_window(cx: &Cx, rt: &mut Runtime, call: &CallInfo, at: usize, off: usize, float: bool, d: u64) -> Res<Option<Vec<u32>>> {
     let v = call.arg(at);
     let want = if float { "Float32Array" } else { "Int32Array" };
     if rt.typed_array_type(v) == Some(want)
@@ -789,7 +789,7 @@ fn number_window(cx: &Cx, rt: &mut Runtime, call: &CallInfo, at: usize, off: usi
         let b = rt.allow_shared_range(v, from * 4, n * 4).unwrap_or_default();
         return Ok(Some(words(&b)));
     }
-    let list = number_list(cx, rt, v, float, what)?;
+    let list = number_list(cx, rt, v, float)?;
     Ok(v2::src_range(cx, rt, call, off, list, d))
 }
 
@@ -799,7 +799,7 @@ fn words(b: &[u8]) -> Vec<u32> {
 }
 
 /// Lista de numeros de un typed array del tipo dado o de una secuencia.
-fn number_list(cx: &Cx, rt: &mut Runtime, v: Value, float: bool, what: &str) -> Res<Vec<u32>> {
+fn number_list(cx: &Cx, rt: &mut Runtime, v: Value, float: bool) -> Res<Vec<u32>> {
     let want = if float { "Float32Array" } else { "Int32Array" };
     if let Some(t) = rt.typed_array_type(v)
         && t == want
@@ -824,7 +824,7 @@ fn number_list(cx: &Cx, rt: &mut Runtime, v: Value, float: bool, what: &str) -> 
         }
         return Ok(out);
     }
-    Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': The provided value cannot be converted to a sequence.")))
+    Err(cx.type_error(rt, "The provided value cannot be converted to a sequence."))
 }
 
 // ---- valores de vuelta ----
@@ -914,7 +914,7 @@ fn delete(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str) 
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 1, what)?;
     let v = call.arg(0);
-    let a = obj_arg(cx, rt, v, d, kind, what)?;
+    let a = obj_arg(cx, rt, v, 1, d, kind)?;
     let id = match a {
         ObjArg::Null | ObjArg::Deleted => return UNDEF,
         ObjArg::Foreign => {
@@ -988,7 +988,7 @@ fn delete(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str) 
 fn is_obj(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 1, what)?;
-    let a = obj_arg(cx, rt, call.arg(0), d, kind, what)?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, kind)?;
     let ObjArg::Ok(id) = a else { return boolean(false) };
     let r = with(cx, d, |g| {
         if g.lost {
@@ -1026,7 +1026,7 @@ fn bind(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str) ->
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, what)?;
     let target = a_u32(cx, rt, call, 0)?;
-    let a = obj_arg(cx, rt, call.arg(1), d, kind, what)?;
+    let a = obj_arg(cx, rt, call.arg(1), 2, d, kind)?;
     if matches!(a, ObjArg::Deleted) {
         // Enlazar un objeto borrado: INVALID_OPERATION en WebGL.
         with(cx, d, |g| {
@@ -1076,15 +1076,15 @@ fn uniform(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: UKind, vector: bool
             });
             return UNDEF;
         }
-        let Some(list) = number_window(cx, rt, call, 2, 3, true, what, d)? else { return UNDEF };
+        let Some(list) = number_window(cx, rt, call, 2, 3, true, d)? else { return UNDEF };
         if transpose { rsm_webgl::pixels::transpose(kind, list) } else { list }
     } else if vector {
         let float = matches!(kind, UKind::Float(_));
         if webgl2 {
-            let Some(list) = number_window(cx, rt, call, 1, 2, float, what, d)? else { return UNDEF };
+            let Some(list) = number_window(cx, rt, call, 1, 2, float, d)? else { return UNDEF };
             list
         } else {
-            number_list(cx, rt, call.arg(1), float, what)?
+            number_list(cx, rt, call.arg(1), float)?
         }
     } else {
         let mut v = Vec::with_capacity(n);
@@ -1103,7 +1103,7 @@ fn uniform(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: UKind, vector: bool
         .obj_data(rt, loc)
         .and_then(|od| cx.s.borrow().objs.get(od).and_then(ObjData::area::<GlLoc>).map(|l| (l.ctx, l.program, l.link, l.leaf, l.elem, l.epoch)));
     let Some((lctx, program, link, leaf, elem, epoch)) = l else {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.")));
+        return Err(cx.type_error(rt, "parameter 1 is not of type 'WebGLUniformLocation'."));
     };
     with(cx, d, |g| {
         if g.lost {
@@ -1128,7 +1128,7 @@ fn vertex_attrib(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, vector: b
     let index = a_u32(cx, rt, call, 0)?;
     let mut v = [0.0, 0.0, 0.0, 1.0];
     if vector {
-        let list = number_list(cx, rt, call.arg(1), true, what)?;
+        let list = number_list(cx, rt, call.arg(1), true)?;
         if list.len() < n {
             with(cx, d, |g| {
                 if !g.lost {
@@ -1168,7 +1168,7 @@ fn read_pixels(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let ty = a_u32(cx, rt, call, 5)?;
     let dst = call.arg(6);
     let Some(view) = rt.typed_array_type(dst) else {
-        return Err(cx.type_error(rt, "Failed to execute 'readPixels' on 'WebGLRenderingContext': parameter 7 is not of type 'ArrayBufferView'."));
+        return Err(cx.type_error(rt, "parameter 7 is not of type 'ArrayBufferView'."));
     };
     let res = with(cx, d, |g| {
         if g.lost {
@@ -1241,7 +1241,7 @@ fn read_pixels(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn program_param(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, "getProgramParameter")?;
-    let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "getProgramParameter")?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
     let pname = a_u32(cx, rt, call, 1)?;
     query(cx, rt, d, |s| match a {
         ObjArg::Ok(id) => s.program_parameter(id, pname),
@@ -1253,7 +1253,7 @@ fn program_param(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn shader_param(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, "getShaderParameter")?;
-    let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Shader, "getShaderParameter")?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Shader)?;
     let pname = a_u32(cx, rt, call, 1)?;
     query(cx, rt, d, |s| match a {
         ObjArg::Ok(id) => s.shader_parameter(id, pname),
@@ -1266,7 +1266,7 @@ fn shader_param(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn text_of(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str, f: fn(&GlCtx, u32) -> Option<String>) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 1, what)?;
-    let a = obj_arg(cx, rt, call.arg(0), d, kind, what)?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, kind)?;
     let r = with(cx, d, |g| {
         if g.lost {
             return None;
@@ -1291,7 +1291,7 @@ fn active_info(cx: &Cx, rt: &mut Runtime, call: &CallInfo, uniform: bool) -> Hos
     let what = if uniform { "getActiveUniform" } else { "getActiveAttrib" };
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, what)?;
-    let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, what)?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
     let index = a_u32(cx, rt, call, 1)?;
     let r = with(cx, d, |g| {
         if g.lost {
@@ -1322,7 +1322,7 @@ fn active_info(cx: &Cx, rt: &mut Runtime, call: &CallInfo, uniform: bool) -> Hos
 fn uniform_location(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, "getUniformLocation")?;
-    let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "getUniformLocation")?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
     let name = arg_str(cx, rt, call, 1)?;
     let r = with(cx, d, |g| {
         if g.lost {
@@ -1364,12 +1364,12 @@ fn uniform_location(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn get_uniform(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, "getUniform")?;
-    let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "getUniform")?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
     let l = cx
         .obj_data(rt, call.arg(1))
         .and_then(|od| cx.s.borrow().objs.get(od).and_then(ObjData::area::<GlLoc>).map(|l| (l.ctx, l.program, l.link, l.leaf, l.elem)));
     let Some((lctx, lprog, link, leaf, elem)) = l else {
-        return Err(cx.type_error(rt, "Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'."));
+        return Err(cx.type_error(rt, "parameter 2 is not of type 'WebGLUniformLocation'."));
     };
     let o = with(cx, d, |g| {
         if g.lost {
@@ -1672,7 +1672,7 @@ fn info_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<(String, i32, u32)> {
 fn one_obj(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str, mk: fn(u32) -> Cmd) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 1, what)?;
-    let a = obj_arg(cx, rt, call.arg(0), d, kind, what)?;
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, kind)?;
     if let Some(id) = obj_id(cx, d, a) {
         with(cx, d, |g| {
             if g.lost {
@@ -1691,8 +1691,8 @@ fn one_obj(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind, what: &str,
 fn two_objs(cx: &Cx, rt: &mut Runtime, call: &CallInfo, what: &str, attach: bool) -> HostResult {
     let d = this(cx, rt, call)?;
     need_n(cx, rt, call, 2, what)?;
-    let p = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, what)?;
-    let s = obj_arg(cx, rt, call.arg(1), d, GlKind::Shader, what)?;
+    let p = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
+    let s = obj_arg(cx, rt, call.arg(1), 2, d, GlKind::Shader)?;
     let (Some(p), Some(s)) = (obj_id(cx, d, p), obj_id(cx, d, s)) else { return UNDEF };
     with(cx, d, |g| {
         if g.lost {

@@ -296,31 +296,31 @@ gl.bindBuffer(arg) buf -> ok
 gl.uniform1f(arg) buf -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL buf -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone buf -> DataCloneError
-gl.bindBuffer(arg) prec -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) prec -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) prec -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL prec -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone prec -> DataCloneError
-gl.bindBuffer(arg) ranges -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) ranges -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) ranges -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL ranges -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone ranges -> DataCloneError
-gl.bindBuffer(arg) track -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) track -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) track -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL track -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone track -> DataCloneError
-gl.bindBuffer(arg) ms -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) ms -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) ms -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL ms -> ok
 structuredClone ms -> DataCloneError
-gl.bindBuffer(arg) key -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) key -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) key -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL key -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone key -> ok
-gl.bindBuffer(arg) plain -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) plain -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) plain -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL plain -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone plain -> ok
-gl.bindBuffer(arg) gl2 -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'.
+gl.bindBuffer(arg) gl2 -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'.
 gl.uniform1f(arg) gl2 -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'.
 URL.createObjectURL gl2 -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
 structuredClone gl2 -> DataCloneError
@@ -543,256 +543,256 @@ fn crypto_key_por_mensaje_e_indexeddb() {
 
 /// Medido antes de separar las areas.
 const ESPERADO_WEBGL: &str = r#"
-bindTexture buf -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer buf -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer buf -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
+bindTexture buf -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer buf -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer buf -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
 bindBuffer buf -> ok  | 0/0
-isTexture buf -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram buf -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+isTexture buf -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram buf -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f buf -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform buf -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader buf -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES buf -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer buf -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D buf -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader buf -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES buf -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer buf -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D buf -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=buf -> TypeError: Illegal invocation | 0/0
 prec.precision this=buf -> TypeError: Illegal invocation | 0/0
 bindTexture tex -> ok  | 0/0
-bindFramebuffer tex -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer tex -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer tex -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
+bindFramebuffer tex -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer tex -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer tex -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
 isTexture tex -> ok true | 0/0
-useProgram tex -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+useProgram tex -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f tex -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform tex -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader tex -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES tex -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer tex -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
+attachShader tex -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES tex -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer tex -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
 framebufferTexture2D tex -> ok  | 0/0
 info.name this=tex -> TypeError: Illegal invocation | 0/0
 prec.precision this=tex -> TypeError: Illegal invocation | 0/0
-bindTexture fb -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+bindTexture fb -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
 bindFramebuffer fb -> ok  | 0/0
-bindRenderbuffer fb -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer fb -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture fb -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram fb -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindRenderbuffer fb -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer fb -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture fb -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram fb -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f fb -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform fb -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader fb -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES fb -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer fb -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D fb -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader fb -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES fb -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer fb -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D fb -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=fb -> TypeError: Illegal invocation | 0/0
 prec.precision this=fb -> TypeError: Illegal invocation | 0/0
-bindTexture rb -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer rb -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
+bindTexture rb -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer rb -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
 bindRenderbuffer rb -> ok  | 0/0
-bindBuffer rb -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture rb -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram rb -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindBuffer rb -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture rb -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram rb -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f rb -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform rb -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader rb -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES rb -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+attachShader rb -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES rb -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
 framebufferRenderbuffer rb -> ok  | 0/0
-framebufferTexture2D rb -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+framebufferTexture2D rb -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=rb -> TypeError: Illegal invocation | 0/0
 prec.precision this=rb -> TypeError: Illegal invocation | 0/0
-bindTexture prog -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer prog -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer prog -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer prog -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture prog -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+bindTexture prog -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer prog -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer prog -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer prog -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture prog -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
 useProgram prog -> ok  | 0/0
 uniform1f prog -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform prog -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader prog -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES prog -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer prog -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D prog -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader prog -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES prog -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer prog -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D prog -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=prog -> TypeError: Illegal invocation | 0/0
 prec.precision this=prog -> TypeError: Illegal invocation | 0/0
-bindTexture shader -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer shader -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer shader -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer shader -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture shader -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram shader -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture shader -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer shader -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer shader -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer shader -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture shader -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram shader -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f shader -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform shader -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
 attachShader shader -> ok  | 1282/0
-bindVertexArrayOES shader -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer shader -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D shader -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+bindVertexArrayOES shader -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer shader -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D shader -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=shader -> TypeError: Illegal invocation | 0/0
 prec.precision this=shader -> TypeError: Illegal invocation | 0/0
-bindTexture loc -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer loc -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer loc -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer loc -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture loc -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram loc -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture loc -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer loc -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer loc -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer loc -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture loc -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram loc -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f loc -> ok  | 0/0
 getUniform loc -> ok 1 | 0/0
-attachShader loc -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES loc -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer loc -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D loc -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader loc -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES loc -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer loc -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D loc -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=loc -> TypeError: Illegal invocation | 0/0
 prec.precision this=loc -> TypeError: Illegal invocation | 0/0
-bindTexture info -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer info -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer info -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer info -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture info -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram info -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture info -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer info -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer info -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer info -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture info -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram info -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f info -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform info -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader info -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES info -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer info -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D info -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader info -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES info -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer info -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D info -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=info -> ok p | 0/0
 prec.precision this=info -> TypeError: Illegal invocation | 0/0
-bindTexture prec -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer prec -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer prec -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer prec -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture prec -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram prec -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture prec -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer prec -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer prec -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer prec -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture prec -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram prec -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f prec -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform prec -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader prec -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES prec -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer prec -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D prec -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader prec -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES prec -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer prec -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D prec -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=prec -> TypeError: Illegal invocation | 0/0
 prec.precision this=prec -> ok 23 | 0/0
-bindTexture bufB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer bufB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer bufB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
+bindTexture bufB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer bufB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer bufB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
 bindBuffer bufB -> ok  | 1282/0
-isTexture bufB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram bufB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+isTexture bufB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram bufB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f bufB -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform bufB -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader bufB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES bufB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer bufB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D bufB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader bufB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES bufB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer bufB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D bufB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=bufB -> TypeError: Illegal invocation | 0/0
 prec.precision this=bufB -> TypeError: Illegal invocation | 0/0
 bindTexture texB -> ok  | 1282/0
-bindFramebuffer texB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer texB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer texB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
+bindFramebuffer texB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer texB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer texB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
 isTexture texB -> ok false | 0/0
-useProgram texB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+useProgram texB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f texB -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform texB -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader texB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES texB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer texB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
+attachShader texB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES texB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer texB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
 framebufferTexture2D texB -> ok  | 1282/0
 info.name this=texB -> TypeError: Illegal invocation | 0/0
 prec.precision this=texB -> TypeError: Illegal invocation | 0/0
-bindTexture progB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer progB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer progB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer progB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture progB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+bindTexture progB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer progB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer progB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer progB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture progB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
 useProgram progB -> ok  | 1282/0
 uniform1f progB -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform progB -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader progB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES progB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer progB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D progB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader progB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES progB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer progB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D progB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=progB -> TypeError: Illegal invocation | 0/0
 prec.precision this=progB -> TypeError: Illegal invocation | 0/0
-bindTexture locB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer locB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer locB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer locB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture locB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram locB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture locB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer locB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer locB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer locB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture locB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram locB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f locB -> ok  | 1282/0
 getUniform locB -> ok null | 1282/0
-attachShader locB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES locB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer locB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D locB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader locB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES locB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer locB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D locB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=locB -> TypeError: Illegal invocation | 0/0
 prec.precision this=locB -> TypeError: Illegal invocation | 0/0
-bindTexture plain -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer plain -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer plain -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer plain -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture plain -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram plain -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture plain -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer plain -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer plain -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer plain -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture plain -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram plain -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f plain -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform plain -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader plain -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES plain -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer plain -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D plain -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader plain -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES plain -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer plain -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D plain -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=plain -> TypeError: Illegal invocation | 0/0
 prec.precision this=plain -> TypeError: Illegal invocation | 0/0
-bindTexture ext -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer ext -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer ext -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer ext -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture ext -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram ext -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture ext -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer ext -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer ext -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer ext -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture ext -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram ext -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f ext -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform ext -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader ext -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES ext -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer ext -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D ext -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader ext -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES ext -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer ext -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D ext -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=ext -> TypeError: Illegal invocation | 0/0
 prec.precision this=ext -> TypeError: Illegal invocation | 0/0
-bindTexture vao -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer vao -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer vao -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer vao -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture vao -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram vao -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture vao -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer vao -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer vao -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer vao -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture vao -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram vao -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f vao -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform vao -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader vao -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
+attachShader vao -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
 bindVertexArrayOES vao -> ok  | 0/0
-framebufferRenderbuffer vao -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D vao -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+framebufferRenderbuffer vao -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D vao -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=vao -> TypeError: Illegal invocation | 0/0
 prec.precision this=vao -> TypeError: Illegal invocation | 0/0
-bindTexture extB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer extB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer extB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer extB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture extB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram extB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture extB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer extB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer extB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer extB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture extB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram extB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f extB -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform extB -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader extB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
-bindVertexArrayOES extB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'WebGLRenderingContext': parameter is not of type 'WebGLVertexArrayObjectOES'. | 0/0
-framebufferRenderbuffer extB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D extB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+attachShader extB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
+bindVertexArrayOES extB -> TypeError: Failed to execute 'bindVertexArrayOES' on 'OES_vertex_array_object': parameter 1 is not of type 'WebGLVertexArrayObjectOES'. | 0/0
+framebufferRenderbuffer extB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D extB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=extB -> TypeError: Illegal invocation | 0/0
 prec.precision this=extB -> TypeError: Illegal invocation | 0/0
-bindTexture vaoB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-bindFramebuffer vaoB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLFramebuffer'. | 0/0
-bindRenderbuffer vaoB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-bindBuffer vaoB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLBuffer'. | 0/0
-isTexture vaoB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
-useProgram vaoB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter is not of type 'WebGLProgram'. | 0/0
+bindTexture vaoB -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
+bindFramebuffer vaoB -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0
+bindRenderbuffer vaoB -> TypeError: Failed to execute 'bindRenderbuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLRenderbuffer'. | 0/0
+bindBuffer vaoB -> TypeError: Failed to execute 'bindBuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLBuffer'. | 0/0
+isTexture vaoB -> TypeError: Failed to execute 'isTexture' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLTexture'. | 0/0
+useProgram vaoB -> TypeError: Failed to execute 'useProgram' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLProgram'. | 0/0
 uniform1f vaoB -> TypeError: Failed to execute 'uniform1f' on 'WebGLRenderingContext': parameter 1 is not of type 'WebGLUniformLocation'. | 0/0
 getUniform vaoB -> TypeError: Failed to execute 'getUniform' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLUniformLocation'. | 0/0
-attachShader vaoB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter is not of type 'WebGLShader'. | 0/0
+attachShader vaoB -> TypeError: Failed to execute 'attachShader' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLShader'. | 0/0
 bindVertexArrayOES vaoB -> ok  | 1282/0
-framebufferRenderbuffer vaoB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter is not of type 'WebGLRenderbuffer'. | 0/0
-framebufferTexture2D vaoB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter is not of type 'WebGLTexture'. | 0/0
+framebufferRenderbuffer vaoB -> TypeError: Failed to execute 'framebufferRenderbuffer' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLRenderbuffer'. | 0/0
+framebufferTexture2D vaoB -> TypeError: Failed to execute 'framebufferTexture2D' on 'WebGLRenderingContext': parameter 4 is not of type 'WebGLTexture'. | 0/0
 info.name this=vaoB -> TypeError: Illegal invocation | 0/0
 prec.precision this=vaoB -> TypeError: Illegal invocation | 0/0
 "#;

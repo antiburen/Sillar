@@ -121,11 +121,11 @@ fn create_local(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: GlKind) -> Hos
 }
 
 /// Id de un objeto de este contexto; los ajenos o borrados dan `INVALID_OPERATION`.
-fn live_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, d: u64, kind: GlKind, what: &str) -> Res<Option<u32>> {
-    let a = obj_arg(cx, rt, call.arg(i), d, kind, what)?;
+fn live_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, d: u64, kind: GlKind) -> Res<Option<u32>> {
+    let a = obj_arg(cx, rt, call.arg(i), i + 1, d, kind)?;
     // Las sincronizaciones no admiten `null`.
     if kind == GlKind::Sync && matches!(a, ObjArg::Null) {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGL2RenderingContext': parameter {} is not of type 'WebGLSync'.", i + 1)));
+        return Err(cx.type_error(rt, &format!("parameter {} is not of type 'WebGLSync'.", i + 1)));
     }
     Ok(match a {
         ObjArg::Ok(id) => Some(id),
@@ -168,7 +168,7 @@ fn tex_upload(cx: &Cx, rt: &mut Runtime, call: &CallInfo, three: bool, sub: bool
     // Forma corta de WebGL 1: (target, level, [x, y,] internal|format, type, source).
     let short = !three && ((!sub && argc == 6) || (sub && argc == 7));
     if argc < 6 {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGL2RenderingContext': 6 arguments required, but only {argc} present.")));
+        return Err(cx.type_error(rt, &format!("6 arguments required, but only {argc} present.")));
     }
     let (mut x, mut y, mut z, mut internal) = (0, 0, 0, 0);
     let (mut w, mut h, mut depth) = (0i32, 0i32, 1i32);
@@ -255,7 +255,7 @@ fn tex_upload(cx: &Cx, rt: &mut Runtime, call: &CallInfo, three: bool, sub: bool
         }
     } else if src.is_nullish() {
         if sub || short {
-            return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGL2RenderingContext': parameter is not of type 'ArrayBufferView'.")));
+            return Err(cx.type_error(rt, &format!("parameter {} is not of type 'ArrayBufferView'.", src_i + 1)));
         }
         if pbo {
             return err(cx, d, GlError::InvalidOperation);
@@ -317,14 +317,7 @@ fn tex_upload(cx: &Cx, rt: &mut Runtime, call: &CallInfo, three: bool, sub: bool
             match crate::canvas::source_bitmap(cx, rt, src, what)? {
                 Some((b, clean)) => {
                     if !clean {
-                        return Err(dom_err(
-                            cx,
-                            rt,
-                            "SecurityError",
-                            &format!(
-                                "Failed to execute '{what}' on 'WebGL2RenderingContext': The image element contains cross-origin data, and may not be loaded."
-                            ),
-                        ));
+                        return Err(dom_err(cx, rt, "SecurityError", "The image element contains cross-origin data, and may not be loaded."));
                     }
                     let rgba = b.read_rgba(0, 0, b.width, b.height);
                     Some((b.width, b.height, rgba))
@@ -409,7 +402,7 @@ fn read_pixels2(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
         None => {
             let Some(view) = rt.typed_array_type(dst) else {
-                return Err(cx.type_error(rt, "Failed to execute 'readPixels' on 'WebGL2RenderingContext': parameter 7 is not of type 'ArrayBufferView'."));
+                return Err(cx.type_error(rt, "parameter 7 is not of type 'ArrayBufferView'."));
             };
             if pbo {
                 return err(cx, d, GlError::InvalidOperation);
@@ -549,12 +542,12 @@ fn linked(g: &GlCtx, program: u32) -> Option<Rc<std::cell::RefCell<gl::LinkedPro
     g.st.programs.get(&program)?.borrow().linked.clone()
 }
 
-fn program_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, d: u64, what: &str) -> Res<Option<u32>> {
-    let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, what)?;
+fn program_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, d: u64) -> Res<Option<u32>> {
+    let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
     Ok(match a {
         ObjArg::Ok(id) => Some(id),
         ObjArg::Null => {
-            return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLProgram'.")));
+            return Err(cx.type_error(rt, "parameter 1 is not of type 'WebGLProgram'."));
         }
         _ => {
             err(cx, d, GlError::InvalidOperation)?;
@@ -580,7 +573,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "beginQuery")?;
             let target = a_u32(cx, rt, call, 0)?;
-            let Some(id) = live_id(cx, rt, call, 1, d, GlKind::Query, "beginQuery")? else { return UNDEF };
+            let Some(id) = live_id(cx, rt, call, 1, d, GlKind::Query)? else { return UNDEF };
             if id == 0 {
                 return err(cx, d, GlError::InvalidOperation);
             }
@@ -641,7 +634,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getQueryParameter", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getQueryParameter")?;
-            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Query, "getQueryParameter")? else { return Ok(Value::NULL) };
+            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Query)? else { return Ok(Value::NULL) };
             let pname = a_u32(cx, rt, call, 1)?;
             let o = with(cx, d, |g| {
                 if g.lost {
@@ -673,7 +666,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "bindSampler")?;
             let unit = a_u32(cx, rt, call, 0)?;
-            let Some(id) = live_id(cx, rt, call, 1, d, GlKind::Sampler, "bindSampler")? else { return UNDEF };
+            let Some(id) = live_id(cx, rt, call, 1, d, GlKind::Sampler)? else { return UNDEF };
             run(cx, d, Cmd::V2(Cmd2::BindSampler(unit, id)));
             UNDEF
         })
@@ -682,7 +675,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getSamplerParameter", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getSamplerParameter")?;
-            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sampler, "getSamplerParameter")? else { return Ok(Value::NULL) };
+            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sampler)? else { return Ok(Value::NULL) };
             let pname = a_u32(cx, rt, call, 1)?;
             query(cx, rt, d, |s| s.sampler_parameter(id, pname))
         })
@@ -707,7 +700,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("clientWaitSync", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 3, "clientWaitSync")?;
-            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sync, "clientWaitSync")? else { return num(WAIT_FAILED as f64) };
+            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sync)? else { return num(WAIT_FAILED as f64) };
             let flags = a_u32(cx, rt, call, 1)?;
             let timeout = to_num(cx, rt, call.arg(2))?;
             if flags & !SYNC_FLUSH_COMMANDS_BIT != 0 {
@@ -733,7 +726,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("waitSync", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 3, "waitSync")?;
-            live_id(cx, rt, call, 0, d, GlKind::Sync, "waitSync")?;
+            live_id(cx, rt, call, 0, d, GlKind::Sync)?;
             let flags = a_u32(cx, rt, call, 1)?;
             let timeout = to_num(cx, rt, call.arg(2))?;
             if flags != 0 || timeout != -1.0 {
@@ -744,7 +737,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getSyncParameter", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getSyncParameter")?;
-            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sync, "getSyncParameter")? else { return Ok(Value::NULL) };
+            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sync)? else { return Ok(Value::NULL) };
             let pname = a_u32(cx, rt, call, 1)?;
             let o = with(cx, d, |g| {
                 if g.lost {
@@ -773,7 +766,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "bindTransformFeedback")?;
             let target = a_u32(cx, rt, call, 0)?;
-            let Some(id) = live_id(cx, rt, call, 1, d, GlKind::TransformFeedback, "bindTransformFeedback")? else { return UNDEF };
+            let Some(id) = live_id(cx, rt, call, 1, d, GlKind::TransformFeedback)? else { return UNDEF };
             if target != TRANSFORM_FEEDBACK {
                 return err(cx, d, GlError::InvalidEnum);
             }
@@ -809,7 +802,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("transformFeedbackVaryings", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 3, "transformFeedbackVaryings")?;
-            let Some(p) = program_arg(cx, rt, call, d, "transformFeedbackVaryings")? else { return UNDEF };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return UNDEF };
             let list = call.arg(1);
             let lv = get(cx, rt, list, "length")?;
             let n = to_u32(cx, rt, lv)?.min(rsm_webgl::gl::cmd2::MAX_TF_NAMES as u32);
@@ -831,7 +824,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getTransformFeedbackVarying", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getTransformFeedbackVarying")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getTransformFeedbackVarying")? else { return Ok(Value::NULL) };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return Ok(Value::NULL) };
             let index = a_u32(cx, rt, call, 1)?;
             let r = with(cx, d, |g| {
                 if g.lost {
@@ -856,7 +849,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("bindVertexArray", 1, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 1, "bindVertexArray")?;
-            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::VertexArray, "bindVertexArray")? else { return UNDEF };
+            let Some(id) = live_id(cx, rt, call, 0, d, GlKind::VertexArray)? else { return UNDEF };
             with(cx, d, |g| {
                 if !g.lost && g.call(Cmd::BindVertexArray(id)).is_ok() && id != 0 {
                     g.ever_bound.insert((GlKind::VertexArray, id));
@@ -983,7 +976,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("drawBuffers", 1, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 1, "drawBuffers")?;
-            let list = number_list(cx, rt, call.arg(0), false, "drawBuffers")?;
+            let list = number_list(cx, rt, call.arg(0), false)?;
             if list.len() > caps::MAX_DRAW_BUFFERS as usize {
                 return err(cx, d, GlError::InvalidValue);
             }
@@ -1027,7 +1020,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 5, "framebufferTextureLayer")?;
             let (target, att) = (a_u32(cx, rt, call, 0)?, a_u32(cx, rt, call, 1)?);
-            let Some(tex) = live_id(cx, rt, call, 2, d, GlKind::Texture, "framebufferTextureLayer")? else { return UNDEF };
+            let Some(tex) = live_id(cx, rt, call, 2, d, GlKind::Texture)? else { return UNDEF };
             let c = Cmd2::FramebufferTextureLayer { target, attachment: att, tex, level: a_i32(cx, rt, call, 3)?, layer: a_i32(cx, rt, call, 4)? };
             run(cx, d, Cmd::V2(c));
             UNDEF
@@ -1094,7 +1087,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getFragDataLocation", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getFragDataLocation")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getFragDataLocation")? else { return num(-1.0) };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return num(-1.0) };
             let name = to_str(cx, rt, call.arg(1))?;
             let r = with(cx, d, |g| {
                 let Some(l) = linked(g, p) else {
@@ -1114,7 +1107,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getUniformBlockIndex", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getUniformBlockIndex")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getUniformBlockIndex")? else { return num(INVALID_INDEX as f64) };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return num(INVALID_INDEX as f64) };
             let name = to_str(cx, rt, call.arg(1))?;
             let r = with(cx, d, |g| match linked(g, p) {
                 Some(l) => block_index(&l.borrow().prog, &name),
@@ -1129,7 +1122,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getActiveUniformBlockName", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getActiveUniformBlockName")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getActiveUniformBlockName")? else { return Ok(Value::NULL) };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return Ok(Value::NULL) };
             let i = a_u32(cx, rt, call, 1)?;
             let r = with(cx, d, |g| {
                 let Some(l) = linked(g, p) else {
@@ -1151,14 +1144,14 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getActiveUniformBlockParameter", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 3, "getActiveUniformBlockParameter")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getActiveUniformBlockParameter")? else { return Ok(Value::NULL) };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return Ok(Value::NULL) };
             let (i, pname) = (a_u32(cx, rt, call, 1)?, a_u32(cx, rt, call, 2)?);
             query(cx, rt, d, |s| s.uniform_block_parameter(p, i, pname))
         })
         .method("uniformBlockBinding", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 3, "uniformBlockBinding")?;
-            let Some(p) = program_arg(cx, rt, call, d, "uniformBlockBinding")? else { return UNDEF };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return UNDEF };
             let c = Cmd2::UniformBlockBinding { program: p, block: a_u32(cx, rt, call, 1)?, binding: a_u32(cx, rt, call, 2)? };
             run(cx, d, Cmd::V2(c));
             UNDEF
@@ -1166,7 +1159,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getUniformIndices", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 2, "getUniformIndices")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getUniformIndices")? else { return Ok(Value::NULL) };
+            let Some(p) = program_arg(cx, rt, call, d)? else { return Ok(Value::NULL) };
             let list = call.arg(1);
             let lv = get(cx, rt, list, "length")?;
             let n = to_u32(cx, rt, lv)?.min(4096);
@@ -1201,8 +1194,8 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("getActiveUniforms", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             v2need(cx, rt, call, 3, "getActiveUniforms")?;
-            let Some(p) = program_arg(cx, rt, call, d, "getActiveUniforms")? else { return Ok(Value::NULL) };
-            let idx = number_list(cx, rt, call.arg(1), false, "getActiveUniforms")?;
+            let Some(p) = program_arg(cx, rt, call, d)? else { return Ok(Value::NULL) };
+            let idx = number_list(cx, rt, call.arg(1), false)?;
             let pname = a_u32(cx, rt, call, 2)?;
             let r = with(cx, d, |g| {
                 let Some(l) = linked(g, p) else {
@@ -1273,9 +1266,9 @@ fn sampler_param(cx: &Cx, rt: &mut Runtime, call: &CallInfo, float: bool) -> Hos
     let what = if float { "samplerParameterf" } else { "samplerParameteri" };
     let d = this(cx, rt, call)?;
     v2need(cx, rt, call, 3, what)?;
-    let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sampler, what)? else { return UNDEF };
+    let Some(id) = live_id(cx, rt, call, 0, d, GlKind::Sampler)? else { return UNDEF };
     if id == 0 {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLSampler'.")));
+        return Err(cx.type_error(rt, "parameter 1 is not of type 'WebGLSampler'."));
     }
     let pname = a_u32(cx, rt, call, 1)?;
     let c = if float {
@@ -1292,7 +1285,7 @@ fn bind_buffer_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo, range: bool) ->
     let d = this(cx, rt, call)?;
     v2need(cx, rt, call, if range { 5 } else { 3 }, what)?;
     let (target, index) = (a_u32(cx, rt, call, 0)?, a_u32(cx, rt, call, 1)?);
-    let Some(buffer) = live_id(cx, rt, call, 2, d, GlKind::Buffer, what)? else { return UNDEF };
+    let Some(buffer) = live_id(cx, rt, call, 2, d, GlKind::Buffer)? else { return UNDEF };
     let (offset, size) = if range { (a_i64(cx, rt, call, 3)?, a_i64(cx, rt, call, 4)?) } else { (0, -1) };
     if range && buffer != 0 && size <= 0 {
         return err(cx, d, GlError::InvalidValue);
@@ -1317,7 +1310,7 @@ fn attrib_i(cx: &Cx, rt: &mut Runtime, call: &CallInfo, signed: bool, vector: bo
     let index = a_u32(cx, rt, call, 0)?;
     let mut v = [0u32; 4];
     if vector {
-        let Some(list) = number_window(cx, rt, call, 1, 2, false, what, d)? else { return UNDEF };
+        let Some(list) = number_window(cx, rt, call, 1, 2, false, d)? else { return UNDEF };
         if list.len() < 4 {
             return err(cx, d, GlError::InvalidValue);
         }
@@ -1337,7 +1330,7 @@ fn clear_buffer(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: u8) -> HostRes
     v2need(cx, rt, call, 3, what)?;
     let buffer = a_u32(cx, rt, call, 0)?;
     let db = a_i32(cx, rt, call, 1)?;
-    let Some(list) = number_window(cx, rt, call, 2, 3, kind == 0, what, d)? else { return UNDEF };
+    let Some(list) = number_window(cx, rt, call, 2, 3, kind == 0, d)? else { return UNDEF };
     let need_n = if buffer == COLOR { 4 } else { 1 };
     if list.len() < need_n {
         return err(cx, d, GlError::InvalidValue);
@@ -1353,7 +1346,7 @@ fn invalidate(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool) -> HostResu
     let d = this(cx, rt, call)?;
     v2need(cx, rt, call, if sub { 6 } else { 2 }, what)?;
     let target = a_u32(cx, rt, call, 0)?;
-    let list = number_list(cx, rt, call.arg(1), false, what)?;
+    let list = number_list(cx, rt, call.arg(1), false)?;
     if sub && (a_i32(cx, rt, call, 4)? < 0 || a_i32(cx, rt, call, 5)? < 0) {
         return err(cx, d, GlError::InvalidValue);
     }
@@ -1421,7 +1414,7 @@ fn get_buffer_sub_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     let src_off = a_i64(cx, rt, call, 1)?;
     let dst = call.arg(2);
     let Some(view) = rt.typed_array_type(dst) else {
-        return Err(cx.type_error(rt, "Failed to execute 'getBufferSubData' on 'WebGL2RenderingContext': parameter 3 is not of type 'ArrayBufferView'."));
+        return Err(cx.type_error(rt, "parameter 3 is not of type 'ArrayBufferView'."));
     };
     let eb = elem_bytes(view);
     let dst_len = rt.allow_shared_len(dst).unwrap_or(0) / eb;

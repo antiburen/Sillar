@@ -9,7 +9,7 @@ pub(super) fn tex_image(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool) -
     let argc = call.args.len();
     let (full, base) = if sub { (argc >= 9, 4) } else { (argc >= 9, 3) };
     if argc < 6 {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': 6 arguments required, but only {argc} present.")));
+        return Err(cx.type_error(rt, &format!("6 arguments required, but only {argc} present.")));
     }
     let target = a_u32(cx, rt, call, 0)?;
     let level = a_i32(cx, rt, call, 1)?;
@@ -36,15 +36,15 @@ pub(super) fn tex_image(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool) -
         let pv = call.arg(o + 2);
         data = if pv.is_nullish() {
             if sub {
-                return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': parameter 9 is not of type 'ArrayBufferView'.")));
+                return Err(cx.type_error(rt, "parameter 9 is not of type 'ArrayBufferView'."));
             }
             None
         } else {
             let Some(view) = rt.allow_shared_len(pv).map(|_| rt.typed_array_type(pv).unwrap_or("ArrayBuffer")) else {
-                return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': parameter is not of type 'ArrayBufferView'.")));
+                return Err(cx.type_error(rt, &format!("parameter {} is not of type 'ArrayBufferView'.", o + 3)));
             };
             if view == "ArrayBuffer" {
-                return Err(cx.type_error(rt, &format!("Failed to execute '{what}' on 'WebGLRenderingContext': parameter is not of type 'ArrayBufferView'.")));
+                return Err(cx.type_error(rt, &format!("parameter {} is not of type 'ArrayBufferView'.", o + 3)));
             }
             let Some(tb) = gl::formats::texel_bytes(format, ty) else { return err(cx, GlError::InvalidEnum) };
             if !view_matches(view, ty) {
@@ -90,14 +90,7 @@ pub(super) fn tex_image(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool) -
             match crate::canvas::source_bitmap(cx, rt, src, what)? {
                 Some((b, clean)) => {
                     if !clean {
-                        return Err(dom_err(
-                            cx,
-                            rt,
-                            "SecurityError",
-                            &format!(
-                                "Failed to execute '{what}' on 'WebGLRenderingContext': The image element contains cross-origin data, and may not be loaded."
-                            ),
-                        ));
+                        return Err(dom_err(cx, rt, "SecurityError", "The image element contains cross-origin data, and may not be loaded."));
                     }
                     let rgba = b.read_rgba(0, 0, b.width, b.height);
                     Some((b.width, b.height, rgba))

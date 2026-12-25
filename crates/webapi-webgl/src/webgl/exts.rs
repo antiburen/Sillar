@@ -43,7 +43,7 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
         })
         .method("deleteVertexArrayOES", 1, |cx, rt, call| {
             let d = ext_ctx(cx, rt, call, "OES_vertex_array_object")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::VertexArray, "deleteVertexArrayOES")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::VertexArray)?;
             if let ObjArg::Ok(id) = a {
                 let ok = with(cx, d, |g| !g.lost && g.call(Cmd::DeleteVertexArray(id)).is_ok());
                 if ok == Some(true) {
@@ -59,13 +59,13 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
         })
         .method("isVertexArrayOES", 1, |cx, rt, call| {
             let d = ext_ctx(cx, rt, call, "OES_vertex_array_object")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::VertexArray, "isVertexArrayOES")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::VertexArray)?;
             let ObjArg::Ok(id) = a else { return boolean(false) };
             boolean(with(cx, d, |g| !g.lost && g.ever_bound.contains(&(GlKind::VertexArray, id))).unwrap_or(false))
         })
         .method("bindVertexArrayOES", 1, |cx, rt, call| {
             let d = ext_ctx(cx, rt, call, "OES_vertex_array_object")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::VertexArray, "bindVertexArrayOES")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::VertexArray)?;
             if matches!(a, ObjArg::Deleted) {
                 with(cx, d, |g| g.set_error(GlError::InvalidOperation));
                 return UNDEF;
@@ -115,7 +115,7 @@ pub(super) fn register_exts(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res
         .method("drawBuffersWEBGL", 1, |cx, rt, call| {
             let d = ext_ctx(cx, rt, call, "WEBGL_draw_buffers")?;
             need(cx, rt, call, 1, "drawBuffersWEBGL")?;
-            let list = number_list(cx, rt, call.arg(0), false, "drawBuffersWEBGL")?;
+            let list = number_list(cx, rt, call.arg(0), false)?;
             with(cx, d, |g| {
                 if !g.lost {
                     if list.len() > caps::MAX_DRAW_BUFFERS as usize {

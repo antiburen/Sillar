@@ -311,3 +311,29 @@ fn los_numeros_de_webgl_no_usan_nada_de_la_pagina() {
         "let o = ''; for (let i = 0; i < seen.length; i++) o += seen[i] + ' '; eq(o, ''); assert(a instanceof F && b instanceof I && m.length === 4);",
     );
 }
+
+/// Los errores de tipo nombran la interfaz del contexto y el parametro, como Chrome.
+#[test]
+fn type_errors_name_the_context_and_the_parameter() {
+    let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), webgl2: std::cell::Cell::new(true), ..Default::default() });
+    let (mut w, _) = window_with_shared("<!DOCTYPE html>", rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() }, shared);
+    check(
+        &mut w,
+        r#"
+        const msg = f => { try { f() } catch (e) { return e.name + ': ' + e.message } return 'nada' };
+        for (const [kind, name] of [['webgl', 'WebGLRenderingContext'], ['webgl2', 'WebGL2RenderingContext']]) {
+            const g = document.createElement('canvas').getContext(kind);
+            const at = (m) => `TypeError: Failed to execute '${m}' on '${name}': `;
+            eq(msg(() => g.bindBuffer(g.ARRAY_BUFFER, {})), at('bindBuffer') + "parameter 2 is not of type 'WebGLBuffer'.");
+            eq(msg(() => g.useProgram(1)), at('useProgram') + "parameter 1 is not of type 'WebGLProgram'.");
+            eq(msg(() => g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, {}, 0)), at('framebufferTexture2D') + "parameter 4 is not of type 'WebGLTexture'.");
+            eq(msg(() => g.clear()), at('clear') + '1 argument required, but only 0 present.');
+            eq(msg(() => g.viewport(0, 0)), at('viewport') + '4 arguments required, but only 2 present.');
+            // En WebGL 2 un numero es un desplazamiento en el bufer de desempaquetado.
+            if (kind === 'webgl') eq(msg(() => g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, 3)), at('texImage2D') + "parameter 9 is not of type 'ArrayBufferView'.");
+        }
+        const g2 = document.createElement('canvas').getContext('webgl2');
+        eq(msg(() => g2.clientWaitSync(null, 0, 0)), "TypeError: Failed to execute 'clientWaitSync' on 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLSync'.");
+        "#,
+    );
+}

@@ -76,7 +76,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         .method("bindAttribLocation", 3, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 3, "bindAttribLocation")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "bindAttribLocation")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
             let index = a_u32(cx, rt, call, 1)?;
             let name = arg_str(cx, rt, call, 2)?;
             if let Some(p) = obj_id(cx, d, a) {
@@ -154,7 +154,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             let target = a_u32(cx, rt, call, 0)?;
             let off = a_i64(cx, rt, call, 1)?;
             let Some(bytes) = v2::view_range(cx, rt, call, 3, call.arg(2), d)? else {
-                return Err(cx.type_error(rt, "Failed to execute 'bufferSubData' on 'WebGLRenderingContext': parameter 3 is not of type 'ArrayBuffer'."));
+                return Err(cx.type_error(rt, "parameter 3 is not of type 'ArrayBuffer'."));
             };
             let Some(bytes) = bytes else { return UNDEF };
             with(cx, d, |g| {
@@ -206,14 +206,14 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         .method("validateProgram", 1, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 1, "validateProgram")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "validateProgram")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
             obj_id(cx, d, a);
             UNDEF
         })
         .method("useProgram", 1, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 1, "useProgram")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "useProgram")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
             if let Some(id) = obj_id(cx, d, a) {
                 with(cx, d, |g| {
                     if !g.lost {
@@ -336,7 +336,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 4, "framebufferRenderbuffer")?;
             let (t, att, rt_) = (a_u32(cx, rt, call, 0)?, a_u32(cx, rt, call, 1)?, a_u32(cx, rt, call, 2)?);
-            let a = obj_arg(cx, rt, call.arg(3), d, GlKind::Renderbuffer, "framebufferRenderbuffer")?;
+            let a = obj_arg(cx, rt, call.arg(3), 4, d, GlKind::Renderbuffer)?;
             if let Some(id) = obj_id(cx, d, a) {
                 with(cx, d, |g| {
                     if !g.lost {
@@ -350,7 +350,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 5, "framebufferTexture2D")?;
             let (t, att, tt) = (a_u32(cx, rt, call, 0)?, a_u32(cx, rt, call, 1)?, a_u32(cx, rt, call, 2)?);
-            let a = obj_arg(cx, rt, call.arg(3), d, GlKind::Texture, "framebufferTexture2D")?;
+            let a = obj_arg(cx, rt, call.arg(3), 4, d, GlKind::Texture)?;
             let level = a_i32(cx, rt, call, 4)?;
             if let Some(id) = obj_id(cx, d, a) {
                 with(cx, d, |g| {
@@ -368,7 +368,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         .method("getAttachedShaders", 1, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 1, "getAttachedShaders")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "getAttachedShaders")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
             let ids = with(cx, d, |g| {
                 if g.lost {
                     return None;
@@ -391,7 +391,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         .method("getAttribLocation", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 2, "getAttribLocation")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Program, "getAttribLocation")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Program)?;
             let name = arg_str(cx, rt, call, 1)?;
             num(with(cx, d, |g| {
                 if g.lost {
@@ -553,7 +553,7 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         .method("shaderSource", 2, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             need_n(cx, rt, call, 2, "shaderSource")?;
-            let a = obj_arg(cx, rt, call.arg(0), d, GlKind::Shader, "shaderSource")?;
+            let a = obj_arg(cx, rt, call.arg(0), 1, d, GlKind::Shader)?;
             let src = arg_str(cx, rt, call, 1)?;
             if let Some(id) = obj_id(cx, d, a) {
                 with(cx, d, |g| {
