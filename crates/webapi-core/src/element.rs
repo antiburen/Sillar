@@ -390,33 +390,23 @@ pub fn mark_scripts_started(cx: &Cx, root: NodeId) {
 /// Analiza `markup` como fragmento con el contexto dado y devuelve el fragmento.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn parse_fragment(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId> {
-    parse_markup(cx, rt, context, markup, false)
+    parse_markup(cx, rt, context, markup)
 }
 
-/// `setHTMLUnsafe`: cambia los hijos de `target` por `markup`, siempre como HTML y con raices de
-/// sombra declarativas.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn set_html_unsafe(cx: &Cx, rt: &mut Runtime, context: NodeId, target: NodeId, markup: &str) -> Res<()> {
-    let frag = parse_markup(cx, rt, context, markup, true)?;
-    domcore::replace_all(cx, rt, Some(frag), target)?;
-    crate::insertion::detached_images(cx, rt, target)
-}
-
-fn parse_markup(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str, unsafe_html: bool) -> Res<NodeId> {
+fn parse_markup(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId> {
     if markup.len() > crate::limits::MAX_MARKUP_BYTES {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Markup too large."));
     }
     // Cota previa: cada nodo nuevo necesita un '<' (o es texto entre etiquetas).
     let bound = markup.bytes().filter(|&b| b == b'<').count() + 2;
     domcore::check_capacity(cx, rt, bound)?;
-    let xml = !unsafe_html && !crate::document::is_html_document(cx, &cx.doc(), context);
+    let xml = !crate::document::is_html_document(cx, &cx.doc(), context);
     let frag = if xml {
         (crate::areas::areas().parse_xml_fragment)(cx, rt, context, markup)?
     } else {
         let scripting = true;
         let mut d = cx.doc_mut();
-        let parse = if unsafe_html { rsm_html::parse_fragment_with_shadows } else { rsm_html::parse_fragment };
-        parse(&mut d, context, markup, scripting)
+        rsm_html::parse_fragment(&mut d, context, markup, scripting)
     };
     mark_scripts_started(cx, frag);
     if cx.doc().len() > domcore::MAX_NODES {

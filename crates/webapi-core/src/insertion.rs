@@ -273,7 +273,7 @@ fn image_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, forced: bool) -> Res<()>
 
 /// Las imagenes de un subarbol recien creado (marcado, clon) cargan aunque este separado, salvo
 /// que su documento sea inerte: el contenido de una plantilla o un documento secundario.
-pub(crate) fn detached_images(cx: &Cx, rt: &mut Runtime, root: NodeId) -> Res<()> {
+pub fn detached_images(cx: &Cx, rt: &mut Runtime, root: NodeId) -> Res<()> {
     let found: Vec<NodeId> = {
         let d = cx.doc();
         if d.is_connected(root) {

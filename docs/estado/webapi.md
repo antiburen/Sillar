@@ -151,7 +151,10 @@ Eventos de usuario, como en Chrome: los manejadores `on*` cuelgan de `HTMLElemen
 Marcado y árbol: `getHTML` (con las raíces de sombra que se pidan), `setHTMLUnsafe` y `Document.parseHTMLUnsafe`
 (con Shadow DOM declarativo; `DOMParser` e `innerHTML` no lo admiten), y `moveBefore`, que cambia un nodo de sitio sin
 desconectarlo (no pierde el foco, los marcos no se recargan y los elementos personalizados reciben
-`connectedMoveCallback`); no conserva el estado de las animaciones y transiciones CSS. No hay `setHTML` (Sanitizer).
+`connectedMoveCallback`); no conserva el estado de las animaciones y transiciones CSS. `setHTML`, `Document.parseHTML`,
+`Sanitizer` y la opción `sanitizer` de `setHTMLUnsafe` y `parseHTMLUnsafe` limpian el árbol ya analizado, antes de
+insertarlo. `setDataAttributes` devuelve `false` sin lista `attributes` (la norma; Chrome la acepta y deja una
+configuración que su constructor rechaza) y como mucho hay 10 000 nombres por lista.
 
 Texto: `caretPositionFromPoint`, `caretRangeFromPoint` y `Selection.modify` (todas sus unidades, sobre las paradas
 visibles del cursor) necesitan la maqueta del motor; en una ventana sin él dan `null` o no hacen nada.

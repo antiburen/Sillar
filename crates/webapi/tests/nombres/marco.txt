@@ -488,6 +488,7 @@
 0:Window.SVGUnitTypes w-c function
 0:Window.SVGUseElement w-c function
 0:Window.SVGViewElement w-c function
+0:Window.Sanitizer w-c function
 0:Window.Scheduler w-c function
 0:Window.Scheduling w-c function
 0:Window.Screen w-c function

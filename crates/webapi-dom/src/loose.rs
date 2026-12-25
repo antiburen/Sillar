@@ -1,13 +1,12 @@
-//! Miembros sueltos del DOM: `moveBefore`, `getHTML`, `setHTMLUnsafe`, `parseHTMLUnsafe` y
-//! `caretPositionFromPoint` / `caretRangeFromPoint`, `Selection.modify` y los miembros antiguos.
+//! Miembros sueltos del DOM: `moveBefore`, `getHTML`, `caretPositionFromPoint` /
+//! `caretRangeFromPoint`, `Selection.modify` y los miembros antiguos.
 
 use rsm_dom::{Namespace, NodeData, NodeId};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
-use rsm_webapi_core::csp::{Trusted, trusted_text};
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::domcore;
-use rsm_webapi_core::element::{set_html_unsafe, this_element};
+use rsm_webapi_core::element::this_element;
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::geometry::dom_rect;
 use rsm_webapi_core::node::{arg_node, is_foreign_node, this_node};
@@ -77,18 +76,6 @@ fn get_html(cx: &Cx, rt: &mut Runtime, node: NodeId, options: Value, interface: 
     sv(rt, &html)
 }
 
-/// `setHTMLUnsafe(html)`: los hijos de `target`, analizados como hijos de `context`.
-fn set_unsafe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, context: NodeId, target: NodeId, interface: &str) -> HostResult {
-    if call.args.is_empty() {
-        let message = format!("Failed to execute 'setHTMLUnsafe' on '{interface}': 1 argument required, but only 0 present.");
-        return Err(cx.type_error(rt, &message));
-    }
-    let sink = format!("{interface} setHTMLUnsafe");
-    let markup = trusted_text(cx, rt, call.arg(0), Trusted::Html, &sink)?;
-    set_html_unsafe(cx, rt, context, target, &markup)?;
-    UNDEF
-}
-
 pub(crate) fn element_members(c: Cls) -> Cls {
     parent_members(c, "Element")
         // Los nombres con los que `::part()` llega al elemento desde fuera de su arbol de sombra.
@@ -116,30 +103,20 @@ pub(crate) fn element_members(c: Cls) -> Cls {
             let n = this_element(cx, rt, call)?;
             get_html(cx, rt, n, call.arg(0), "Element")
         })
-        .method("setHTMLUnsafe", 1, |cx, rt, call| {
-            let n = this_element(cx, rt, call)?;
-            let target = cx.doc().element(n).and_then(|e| e.template_contents).unwrap_or(n);
-            set_unsafe(cx, rt, call, n, target, "Element")
-        })
 }
 
-fn this_shadow(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<(NodeId, NodeId)> {
+fn this_shadow(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
     let root = this_node(cx, rt, call)?;
-    let host = cx.doc().shadow_host(root);
-    match host {
-        Some(host) => Ok((root, host)),
-        None => Err(cx.type_error(rt, "Illegal invocation")),
+    if cx.doc().shadow_host(root).is_none() {
+        return Err(cx.type_error(rt, "Illegal invocation"));
     }
+    Ok(root)
 }
 
 pub(crate) fn shadow_members(c: Cls) -> Cls {
     c.method("getHTML", 0, |cx, rt, call| {
-        let (root, _) = this_shadow(cx, rt, call)?;
+        let root = this_shadow(cx, rt, call)?;
         get_html(cx, rt, root, call.arg(0), "ShadowRoot")
-    })
-    .method("setHTMLUnsafe", 1, |cx, rt, call| {
-        let (root, host) = this_shadow(cx, rt, call)?;
-        set_unsafe(cx, rt, call, host, root, "ShadowRoot")
     })
 }
 
@@ -421,16 +398,5 @@ fn legacy_members(c: Cls) -> Cls {
 pub(crate) fn document_members(c: Cls) -> Cls {
     let c = c.method("caretPositionFromPoint", 2, caret_position_from_point).method("caretRangeFromPoint", 0, caret_range_from_point);
     let c = legacy_members(c);
-    parent_members(c, "Document").static_method("parseHTMLUnsafe", 1, |cx, rt, call| {
-        if call.args.is_empty() {
-            return Err(cx.type_error(rt, "Failed to execute 'parseHTMLUnsafe' on 'Document': 1 argument required, but only 0 present."));
-        }
-        let markup = trusted_text(cx, rt, call.arg(0), Trusted::Html, "Document parseHTMLUnsafe")?;
-        if markup.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
-            return Err(dom_err(cx, rt, "QuotaExceededError", "Markup too large."));
-        }
-        domcore::check_capacity(cx, rt, markup.len() / 2 + 8)?;
-        let doc = crate::markup::parse_html(cx, &markup, "about:blank".into(), true);
-        cx.wrap(rt, doc)
-    })
+    parent_members(c, "Document")
 }

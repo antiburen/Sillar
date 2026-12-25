@@ -2380,14 +2380,15 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     serialize_children: rsm_webapi_dom::markup::serialize_children,
     serialize_outer: rsm_webapi_dom::markup::serialize_outer,
     parse_xml_fragment: rsm_webapi_dom::markup::parse_xml_fragment,
-    dom_element: rsm_webapi_dom::element_members,
+    dom_element: |c| rsm_webapi_sanitizer::element_members(rsm_webapi_dom::element_members(c)),
     aria_internals: |c| rsm_webapi_dom::aria::internals_members(rsm_webapi_internals::members(c)),
     dom_register: |cx, rt, reg| {
         rsm_webapi_dom::register(cx, rt, reg)?;
         rsm_webapi_dialogs::register(cx, rt, reg)?;
+        rsm_webapi_sanitizer::register(cx, rt, reg)?;
         rsm_webapi_internals::register(cx, rt)
     },
-    dom_members: rsm_webapi_dom::dom_members,
+    dom_members: |class, c| rsm_webapi_sanitizer::members(class, rsm_webapi_dom::dom_members(class, c)),
 };
 
 /// El documento pasa del analizador a ser de la ventana.

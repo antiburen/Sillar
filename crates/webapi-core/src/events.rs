@@ -1567,6 +1567,11 @@ pub fn known_handler(suffix: &str) -> bool {
     [GLOBAL_HANDLERS, WINDOW_HANDLERS, BODY_FORWARDED, OTHER_HANDLERS].iter().any(|l| l.iter().any(|t| t.eq_ignore_ascii_case(suffix)))
         && !suffix.bytes().any(|b| b.is_ascii_uppercase())
 }
+/// Los `<suffix>` de todos ellos (alguno repetido o con mayusculas).
+#[doc(hidden)] // para rsm-webapi-sanitizer
+pub fn handler_suffixes() -> impl Iterator<Item = &'static str> {
+    [GLOBAL_HANDLERS, WINDOW_HANDLERS, BODY_FORWARDED, OTHER_HANDLERS].into_iter().flatten().copied()
+}
 /// El tipo de evento del manejador `on<suffix>`: los antiguos con prefijo llevan mayusculas.
 pub(crate) fn handler_type(suffix: &str) -> &str {
     GLOBAL_HANDLERS.iter().copied().find(|t| t.starts_with("webkit") && t.eq_ignore_ascii_case(suffix)).unwrap_or(suffix)
