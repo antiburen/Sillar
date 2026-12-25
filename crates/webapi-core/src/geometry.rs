@@ -13,7 +13,8 @@ use rsm_dom::NodeId;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
-pub(crate) fn union(rects: &[Rect]) -> Rect {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn union(rects: &[Rect]) -> Rect {
     let mut it = rects.iter().filter(|r| r.width != 0.0 || r.height != 0.0);
     let Some(first) = it.next().or(rects.first()) else { return Rect::default() };
     let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x + first.width, first.y + first.height);
@@ -162,7 +163,8 @@ pub(crate) fn build(cx: &Cx, rt: &mut Runtime, kind: Kind, values: &[f64]) -> Ho
 pub fn dom_rect(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResult {
     make_rect(cx, rt, "DOMRect", r, None)
 }
-pub(crate) fn rect_list(cx: &Cx, rt: &mut Runtime, rects: &[Rect]) -> HostResult {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn rect_list(cx: &Cx, rt: &mut Runtime, rects: &[Rect]) -> HostResult {
     let c = cx.c().get("DOMRectList");
     cx.new_obj(rt, c, ObjData::Rects(rects.to_vec()))
 }

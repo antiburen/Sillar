@@ -16,26 +16,32 @@ pub const MAX_DEPTH: usize = 1 << 12;
 pub(crate) fn is_document(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Document))
 }
-pub(crate) fn is_fragment(doc: &Document, n: NodeId) -> bool {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn is_fragment(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::DocumentFragment))
 }
-pub(crate) fn is_doctype(doc: &Document, n: NodeId) -> bool {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn is_doctype(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Doctype { .. }))
 }
-pub(crate) fn is_chardata(doc: &Document, n: NodeId) -> bool {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn is_chardata(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Text(_) | NodeData::Comment(_) | NodeData::ProcessingInstruction { .. }))
 }
 pub fn parent(doc: &Document, n: NodeId) -> Option<NodeId> {
     doc.get(n).and_then(|x| x.parent())
 }
-pub(crate) fn index_of(doc: &Document, n: NodeId) -> u32 {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn index_of(doc: &Document, n: NodeId) -> u32 {
     doc.index_of(n)
 }
-pub(crate) fn child_count(doc: &Document, n: NodeId) -> u32 {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn child_count(doc: &Document, n: NodeId) -> u32 {
     doc.children(n).count() as u32
 }
 /// Longitud de un nodo (DOM `length`).
-pub(crate) fn node_length(doc: &Document, n: NodeId) -> u32 {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn node_length(doc: &Document, n: NodeId) -> u32 {
     match doc.get(n).map(|x| &x.data) {
         Some(NodeData::Text(t) | NodeData::Comment(t)) => utf16_len(t),
         Some(NodeData::ProcessingInstruction { data, .. }) => utf16_len(data),
@@ -85,7 +91,8 @@ fn subtree_height(doc: &Document, n: NodeId, cap: usize) -> usize {
 }
 
 /// "ensure pre-insertion validity".
-pub(crate) fn check_pre_insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>) -> Res<()> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn check_pre_insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>) -> Res<()> {
     let err = {
         let d = cx.doc();
         check_pre_insert_in(&d, node, parent, child, None)
@@ -492,7 +499,8 @@ pub fn replace(cx: &Cx, rt: &mut Runtime, child: NodeId, node: NodeId, parent: N
 }
 
 /// "replace all" (textContent, innerHTML, replaceChildren).
-pub(crate) fn replace_all(cx: &Cx, rt: &mut Runtime, node: Option<NodeId>, parent: NodeId) -> Res<()> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn replace_all(cx: &Cx, rt: &mut Runtime, node: Option<NodeId>, parent: NodeId) -> Res<()> {
     if let Some(n) = node {
         adopt(cx, rt, n, parent)?;
     }
@@ -603,7 +611,8 @@ pub fn has_attr(doc: &Document, el: NodeId, name: &str) -> bool {
 // ---- texto ----
 
 /// Cambia el dato de un nodo de caracteres ("replace data").
-pub(crate) fn replace_data(cx: &Cx, rt: &mut Runtime, node: NodeId, offset: u32, count: u32, data: &str) -> Res<()> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn replace_data(cx: &Cx, rt: &mut Runtime, node: NodeId, offset: u32, count: u32, data: &str) -> Res<()> {
     let old = {
         let d = cx.doc();
         match d.get(node).map(|x| &x.data) {
@@ -634,7 +643,8 @@ pub(crate) fn replace_data(cx: &Cx, rt: &mut Runtime, node: NodeId, offset: u32,
     Ok(())
 }
 
-pub(crate) fn set_char_data(cx: &Cx, node: NodeId, new: String) {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn set_char_data(cx: &Cx, node: NodeId, new: String) {
     let mut d = cx.doc_mut();
     match d.data_mut(node) {
         Some(NodeData::Text(t) | NodeData::Comment(t)) => *t = new,
@@ -643,7 +653,8 @@ pub(crate) fn set_char_data(cx: &Cx, node: NodeId, new: String) {
     }
 }
 
-pub(crate) fn char_data(doc: &Document, n: NodeId) -> Option<String> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn char_data(doc: &Document, n: NodeId) -> Option<String> {
     match doc.get(n).map(|x| &x.data) {
         Some(NodeData::Text(t) | NodeData::Comment(t)) => Some(t.clone()),
         Some(NodeData::ProcessingInstruction { data, .. }) => Some(data.to_string()),
@@ -684,7 +695,8 @@ pub fn child_text(doc: &Document, n: NodeId) -> String {
 
 /// "clone a node". `into_doc` es el documento propietario del clon (solo
 /// cambia algo para los nodos documento).
-pub(crate) fn clone_node(cx: &Cx, rt: &mut Runtime, node: NodeId, deep: bool) -> Res<NodeId> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn clone_node(cx: &Cx, rt: &mut Runtime, node: NodeId, deep: bool) -> Res<NodeId> {
     // El clon de algo del contenido de un `<template>` es del documento inerte de la plantilla,
     // que no tiene definiciones de elementos personalizados: no se mejora hasta conectarlo.
     let inert = {

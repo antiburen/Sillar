@@ -1,7 +1,7 @@
 //! Partes del DOM que el nucleo llama por enganches (ver `rsm_webapi_core::areas`): el recorrido del
 //! arbol (`TreeWalker`, `NodeIterator`), el marcado (serializacion, XML, `DOMParser`), el reflejo de
 //! ARIA, `document.all`, la captura del puntero, lo antiguo y tactil de los eventos, XPath, `ResizeObserver`,
-//! `IntersectionObserver` y `DataTransfer`.
+//! `IntersectionObserver`, `DataTransfer` y la API de `Range` y `Selection`.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -15,6 +15,7 @@ mod loose;
 pub mod markup;
 pub mod observers;
 pub mod pointer;
+pub mod range;
 pub mod traversal;
 pub mod uievents;
 mod window;

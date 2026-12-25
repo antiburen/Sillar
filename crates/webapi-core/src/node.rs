@@ -467,7 +467,8 @@ pub(crate) fn precedes(d: &Document, a: NodeId, b: NodeId) -> bool {
     false
 }
 
-pub(crate) fn compare_position(d: &Document, this: NodeId, other: NodeId) -> u16 {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn compare_position(d: &Document, this: NodeId, other: NodeId) -> u16 {
     if this == other {
         return 0;
     }
@@ -976,7 +977,8 @@ fn replace_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 // ---- Text ----
 
-pub(crate) fn split_text(cx: &Cx, rt: &mut Runtime, n: NodeId, offset: u32) -> Res<NodeId> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn split_text(cx: &Cx, rt: &mut Runtime, n: NodeId, offset: u32) -> Res<NodeId> {
     let s = char_data(&cx.doc(), n).unwrap_or_default();
     let len = utf16_len(&s);
     if offset > len {

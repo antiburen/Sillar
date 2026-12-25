@@ -1117,7 +1117,8 @@ pub(crate) fn is_editing_host(d: &Document, n: NodeId) -> bool {
 }
 
 /// La raiz editable que contiene a `n`, sin contar `designMode`.
-pub(crate) fn editing_host_of(d: &Document, n: NodeId) -> Option<NodeId> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn editing_host_of(d: &Document, n: NodeId) -> Option<NodeId> {
     let start = if d.element(n).is_some() { n } else { d.get(n)?.parent()? };
     std::iter::once(start).chain(d.ancestors(start)).find(|&e| is_editing_host(d, e))
 }

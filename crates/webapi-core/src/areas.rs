@@ -351,6 +351,8 @@ pub struct Areas {
     /// DOM suelto. Recorrido del arbol: sus clases, los metodos de `document` y el ajuste de los
     /// iteradores al quitar un nodo.
     pub traversal_register: Register,
+    /// `Range`, `StaticRange` y `Selection`.
+    pub range_register: Register,
     pub create_tree_walker: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
     pub create_node_iterator: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult,
     pub traversal_on_remove: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
@@ -532,6 +534,7 @@ static SIN_AREAS: Areas = Areas {
     fullscreen_run_events: |_, _| Ok(()),
     fullscreen_shadow_element: |_, _, _| Ok(Value::NULL),
     traversal_register: |_, _, _| Ok(()),
+    range_register: |_, _, _| Ok(()),
     create_tree_walker: |cx, rt, _| Err(cx.type_error(rt, "Illegal invocation")),
     create_node_iterator: |cx, rt, _| Err(cx.type_error(rt, "Illegal invocation")),
     traversal_on_remove: |_, _, _| Ok(()),

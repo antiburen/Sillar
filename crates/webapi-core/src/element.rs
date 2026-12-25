@@ -387,7 +387,8 @@ pub fn mark_scripts_started(cx: &Cx, root: NodeId) {
 }
 
 /// Analiza `markup` como fragmento con el contexto dado y devuelve el fragmento.
-pub(crate) fn parse_fragment(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId> {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn parse_fragment(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId> {
     parse_markup(cx, rt, context, markup, false)
 }
 
