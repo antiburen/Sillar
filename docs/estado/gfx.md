@@ -10,6 +10,11 @@ bilineal, como Skia: frente al desenfoque a resolución completa, de 0,2 a 1,9 n
 en una escena de bordes duros y ruido; el de `blur(20px)` sobre 1920x400 baja de 44-93 ms a 6-10 ms. En la barra de
 apple.com, el fotograma del compositor al abrir los desplegables bajó de 18 ms de mediana (p95 26-31) a 6,5-7.
 
+La capa de un filtro cubre lo que se pinta y de donde lo toma cada paso (de `drop-shadow`, de donde viene la sombra).
+Límite: si no cabe en 64 Mpx (un `drop-shadow` desplazado miles de píxeles en los dos ejes a la vez, desde unos 7000 en
+una ventana grande), la forma se pinta sin sombra. La salida, si importa, es pintar forma y sombra en dos capas, sin el
+hueco de en medio.
+
 Filtros de SVG (`filter.rs`): grafo de primitivas sobre la superficie de la capa, recortada a la region del filtro y
 al trozo que se pinta mas su alcance (512 px como mucho). Topes: 32 pasos, 4 M pixeles por superficie y 16 M entre las
 que viven a la vez (64 MB por hilo); si no caben, se pinta sin filtrar. Pico de memoria medido al pintar la ventana
