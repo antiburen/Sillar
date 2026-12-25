@@ -168,8 +168,8 @@ No soportado o pendiente:
 - `<textPath>`: el trazado de `path` o de un `<path>` citado, con `startOffset` y `side`, como Chrome; `method="stretch"` y
   `spacing` se reflejan pero no cambian nada (tampoco en Chrome). Las letras que caen fuera miden (0, 0) y no entran en la
   caja (Chrome las cuenta en el origen).
-- SVG: `foreignObject`, animaciones y gradientes o patrones en el relleno de texto (un gradiente pinta con su primer color;
-  el trazo de las letras si los lleva, y comparte tope de puntos con el de las formas: lo que no cabe no se traza). Un `<image>` dentro de
+- SVG: `foreignObject` y animaciones. El trazo de las letras y su relleno con gradiente o patron van por contornos, con un
+  tope de puntos que comparten con los trazos de las formas: lo que no cabe no se traza, o se rellena con un solo color. Un `<image>` dentro de
   un archivo de símbolos ajeno solo se ve si es una URL `data:`. Los marcadores no dan puntería. Un patrón o degradado heredado con `context-fill` o `context-stroke` usa la caja de cada forma, no la del
   elemento que da el contexto. Un archivo `.svg` abierto directamente se muestra como una imagen: sin DOM ni scripts.
 - Formularios: `pattern`, selectores de archivo y color, `datalist`; texto de los campos sin bidi. Las fechas y horas se

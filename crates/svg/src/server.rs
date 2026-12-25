@@ -313,9 +313,14 @@ impl Renderer<'_> {
 
     /// Relleno de una forma, con color, gradiente o patron.
     pub(super) fn fill(&mut self, p: &Path, st: &State, rule: FillRule, depth: usize) {
+        self.fill_in(p, p.bounds(), st, rule, depth);
+    }
+
+    /// El relleno de `p`, con los gradientes y patrones referidos a la caja `bbox`.
+    pub(super) fn fill_in(&mut self, p: &Path, bbox: Rect, st: &State, rule: FillRule, depth: usize) {
         if let Some(n) = self.pattern_of(&st.fill) {
-            self.tile(n, p.clone(), rule, p.bounds(), st.fill_opacity, depth);
-        } else if let Some(paint) = self.ink(&st.fill, st.fill_opacity, p.bounds()) {
+            self.tile(n, p.clone(), rule, bbox, st.fill_opacity, depth);
+        } else if let Some(paint) = self.ink(&st.fill, st.fill_opacity, bbox) {
             self.out.fill_path(p.clone(), rule, paint);
         }
     }

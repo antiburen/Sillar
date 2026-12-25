@@ -10,7 +10,7 @@ use super::{Ink, MAX_DEPTH, Renderer, State, baseline_offset};
 use crate::limits::MAX_SVG_OUTLINE_POINTS;
 use rsm_css::values::{Direction, WhiteSpaceCollapse};
 use rsm_dom::{Namespace, NodeId};
-use rsm_gfx::{Color, Paint, Path, Point, Rect, Transform};
+use rsm_gfx::{Color, FillRule, Paint, Path, Point, Rect, Transform};
 use rsm_text::font::OutlineSink;
 use rsm_text::{ShapedRun, TextStyle, VMetrics};
 use std::ops::Range;
@@ -90,6 +90,11 @@ impl Cluster {
 
     fn width(&self) -> f32 {
         self.advance * self.scale
+    }
+
+    /// Si alguno de sus glifos trae sus propios colores.
+    fn colored(&self) -> bool {
+        self.run.glyphs[self.glyphs.clone()].iter().any(|g| self.run.font.is_color_glyph(g.id))
     }
 
     /// Lo que gira y estrecha sus glifos, alrededor de su punto de alineacion.
@@ -435,6 +440,31 @@ impl Renderer<'_> {
         chunks
     }
 
+    /// Los glifos de un grupo, girados y estrechados como el.
+    fn glyphs(&mut self, c: &Cluster, run: &ShapedRun, origin: Point, color: Color) {
+        let turned = c.rotate != 0.0 || c.scale != 1.0;
+        if turned {
+            self.out.push_transform(c.turned());
+        }
+        self.out.shaped_run(run, origin, color);
+        if turned {
+            self.out.pop_transform();
+        }
+    }
+
+    /// Rellena con un gradiente o un patron los contornos de unas letras. `false` si sus puntos
+    /// no caben en el tope, que comparten con los trazos.
+    fn fill_text(&mut self, letters: &Path, bbox: Rect, st: &State, depth: usize) -> bool {
+        if letters.points.len() > MAX_SVG_OUTLINE_POINTS.saturating_sub(self.outline_points) {
+            return false;
+        }
+        self.outline_points += letters.points.len();
+        if !letters.verbs.is_empty() {
+            self.fill_in(letters, bbox, st, FillRule::NonZero, depth);
+        }
+        true
+    }
+
     /// El trazo de unas letras. Sus puntos cuentan en el tope de los contornos de trazo, que
     /// comparten con las formas: lo que no cabe no se traza.
     fn stroke_text(&mut self, letters: &Path, bbox: Rect, st: &State, depth: usize) {
@@ -477,13 +507,20 @@ impl Renderer<'_> {
             if !s.visible {
                 continue;
             }
-            let color = match self.ink(&s.fill, s.fill_opacity, bbox) {
-                Some(Paint::Solid(c)) => Some(c),
-                Some(Paint::Gradient(g)) => Some(g.stops.first().map_or(Color::BLACK, |s| s.1)),
-                None => None,
-            };
+            // Un color va con los glifos; un gradiente o un patron, sobre sus contornos. Los
+            // glifos de colores (emoji) se quedan con los suyos.
+            let pattern = self.pattern_of(&s.fill);
+            let ink = self.ink(&s.fill, s.fill_opacity, bbox);
+            let served = pattern.is_some() || matches!(ink, Some(Paint::Gradient(_)));
             // El trazo va sobre los contornos de las letras, que solo se calculan si lo hay.
             let stroked = !matches!(s.stroke, Ink::None) && s.stroke_opacity > 0.0 && s.width > 0.0;
+            let colored = (served || stroked) && t.clusters[first..j].iter().any(Cluster::colored);
+            // Lo que pinta el glifo si no van los contornos.
+            let color = match ink {
+                Some(Paint::Solid(c)) => Some(c),
+                Some(Paint::Gradient(g)) => Some(g.stops.first().map_or(Color::BLACK, |s| s.1)),
+                None => (served && colored).then(|| Color::BLACK.with_alpha_f(s.fill_opacity)),
+            };
             let part;
             let run = if lo == 0 && hi == c.run.glyphs.len() {
                 &*c.run
@@ -495,17 +532,17 @@ impl Renderer<'_> {
             // `paint-order`: el relleno (0) y el trazo (1) en el orden que se pida.
             for step in s.order {
                 if step == 0
+                    && !(served && !colored && self.fill_text(&t.outlines_of(first..j), bbox, s, depth))
                     && let Some(color) = color
                 {
-                    if c.rotate != 0.0 || c.scale != 1.0 {
-                        self.out.push_transform(c.turned());
-                    }
-                    self.out.shaped_run(run, Point::new(left, y), color);
-                    if c.rotate != 0.0 || c.scale != 1.0 {
-                        self.out.pop_transform();
-                    }
+                    self.glyphs(c, run, Point::new(left, y), color);
                 } else if step == 1 && stroked {
-                    self.stroke_text(&t.outlines_of(first..j), bbox, s, depth);
+                    // Un glifo de colores no se traza: como Chrome, al trazarlo se pinta.
+                    if !colored {
+                        self.stroke_text(&t.outlines_of(first..j), bbox, s, depth);
+                    } else if color.is_none() {
+                        self.glyphs(c, run, Point::new(left, y), Color::BLACK.with_alpha_f(s.stroke_opacity));
+                    }
                 }
             }
         }

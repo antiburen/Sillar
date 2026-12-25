@@ -1610,6 +1610,54 @@ fn svg_lighting_filters() {
     check(&mut t, "sin luz", &[(20, 20, 0), (31, 31, 0)]);
 }
 
+/// El relleno de las letras con gradiente y patron, sobre la caja de todo el texto.
+#[test]
+fn svg_text_is_filled_with_paint_servers() {
+    let mut t = Test::scripted();
+    let count = |px: &[u8], x: std::ops::Range<u32>, want: (u8, u8, u8)| {
+        x.flat_map(|x| (0..150).map(move |y| (x, y))).filter(|&(x, y)| pixel(px, W, x, y) == want).count()
+    };
+    let (red, blue) = ((255, 0, 0), (0, 0, 255));
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=300 height=200 style='font:bold 100px sans-serif'>\
+         <linearGradient id=g><stop offset=0.5 stop-color=red /><stop offset=0.5 stop-color=blue /></linearGradient>\
+         <pattern id=p width=10 height=10 patternUnits=userSpaceOnUse><rect width=10 height=5 fill=red /><rect y=5 width=10 height=5 fill=blue /></pattern>\
+         <text id=a x=10 y=110 fill='url(#g)'><tspan>H</tspan><tspan>H</tspan></text></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert!(count(&px, 0..75, red) > 500 && count(&px, 0..75, blue) == 0);
+    assert!(count(&px, 90..300, blue) > 500 && count(&px, 90..300, red) == 0);
+    t.js("a.setAttribute('fill', 'url(#p)'); 0");
+    let px = raster(&t.paint(), W, H);
+    let (r, b) = (count(&px, 0..300, red), count(&px, 0..300, blue));
+    assert!(r > 500 && b > 500, "{r} {b}");
+    // Sin la pintura citada vale la de repuesto, y sin ella no se pinta.
+    t.js("a.setAttribute('fill', 'url(#nada) red'); 0");
+    assert!(count(&raster(&t.paint(), W, H), 0..300, red) > 1000);
+    t.js("a.setAttribute('fill', 'url(#nada)'); 0");
+    assert_eq!(count(&raster(&t.paint(), W, H), 0..300, red), 0);
+    // Mas letras de las que caben en contornos: las que sobran van con el primer color.
+    let long = "W".repeat(20_000);
+    t.load(&format!(
+        "<!DOCTYPE html><body style='margin:0'><svg width=300 height=200 style='font:20px sans-serif'><linearGradient id=g><stop offset=0 stop-color=red /></linearGradient>\
+         <text y=50 fill='url(#g)'>{long}</text><text y=100 fill='url(#g)'>MMMM</text></svg>"
+    ));
+    let px = raster(&t.paint(), W, H);
+    assert!(count(&px, 0..100, red) > 100);
+    // Un emoji conserva sus colores, sea cual sea la pintura, tambien si solo se traza.
+    let colors = |t: &mut Test, paint: &str| {
+        t.load(&format!(
+            "<!DOCTYPE html><body style='margin:0'><svg width=300 height=200 style='font:80px sans-serif'><linearGradient id=g><stop stop-color=red /></linearGradient>\
+             <text x=10 y=100 {paint}>\u{1f600}</text></svg>"
+        ));
+        raster(&t.paint(), W, H)
+    };
+    let plain = colors(&mut t, "fill=black");
+    assert!(plain.chunks(4).any(|p| p[2] > 200 && p[1] > 150 && p[0] < 120), "amarillo");
+    assert_eq!(colors(&mut t, "fill='url(#g)'"), plain);
+    assert_eq!(colors(&mut t, "fill=none stroke=red"), plain);
+}
+
 /// Un patron cuyo contenido es texto que se traza con el mismo patron no se repite sin fin: antes
 /// el texto olvidaba la profundidad y el proceso se quedaba sin pila.
 #[test]
