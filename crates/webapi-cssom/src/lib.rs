@@ -17,7 +17,7 @@ use obj::ObjData;
 use rsm_dom::NodeId;
 
 #[doc(hidden)] // interno de rsm-webapi
-pub use highlights::{HighlightRanges, highlights, install as install_highlights};
+pub use highlights::{HighlightRanges, highlight_work, highlights, install as install_highlights};
 #[doc(hidden)] // interno de rsm-webapi
 pub use rules::{sheet_of as sheet_id, sheet_owner_mixin, style_sheets};
 #[doc(hidden)] // interno de rsm-webapi

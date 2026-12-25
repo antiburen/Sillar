@@ -96,6 +96,7 @@ impl View {
                 self.frames.insert(step.element, (step.document, Box::new(view)));
             }
         }
+        self.hand_highlights(step.element);
         true
     }
 

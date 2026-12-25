@@ -48,6 +48,23 @@ struct Look {
     line: Option<Line>,
 }
 
+/// Lo registrado en `CSS.highlights` de los documentos en blanco de dentro de uno, cada lista con
+/// los elementos de marco que llevan a su documento.
+pub type Frames = Vec<(Vec<NodeId>, Vec<HighlightRanges>)>;
+
+/// De `frames`, lo del documento del marco `n` y lo de los documentos de dentro de el.
+pub fn under(frames: &Frames, n: NodeId) -> (Vec<HighlightRanges>, Frames) {
+    let (mut own, mut deeper) = (Vec::new(), Vec::new());
+    for (path, list) in frames {
+        match path.split_first() {
+            Some((&first, rest)) if first == n && rest.is_empty() => own.clone_from(list),
+            Some((&first, rest)) if first == n => deeper.push((rest.to_vec(), list.clone())),
+            _ => {}
+        }
+    }
+    (own, deeper)
+}
+
 /// Anade a `backgrounds` y a `inks` lo de `highlights`, en su orden. No hace nada si no hay ninguno.
 pub fn gather(
     highlights: &[HighlightRanges],

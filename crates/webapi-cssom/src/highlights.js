@@ -56,11 +56,17 @@
   // ---- el registro, y lo que se pinta de el ----
 
   const registered = new MapC();
-  // De abajo arriba: por prioridad y, a igual prioridad, por orden de registro.
-  const ordered = () => {
+  // De abajo arriba: por prioridad y, a igual prioridad, por orden de registro. Con `max`, solo
+  // los `max` de arriba.
+  const ordered = max => {
     const out = nil(), it = apply(mEntries, registered, []);
     for (let r = apply(mapNext, it, []); !r.done; r = apply(mapNext, it, [])) {
       const name = r.value[0], highlight = r.value[1], priority = need(highlight, HIGHLIGHT).priority;
+      if (max > 0 && out.length === max) {
+        if (priority < out[0].priority) continue;
+        for (let k = 1; k < max; k++) out[k - 1] = out[k];
+        out.length = max - 1;
+      }
       let at = out.length;
       while (at > 0 && out[at - 1].priority > priority) { out[at] = out[at - 1]; at--; }
       out[at] = { __proto__: null, name, highlight, priority };
@@ -72,16 +78,22 @@
     for (let r = apply(setNext, it, []); !r.done; r = apply(setNext, it, [])) own(out, r.value);
     return out;
   };
-  const publish = () => {
-    const list = ordered(), out = [];
+  // La lista que se pinta se hace cuando el motor la pide, no en cada cambio: anadir muchos rangos
+  // uno a uno no la copia cada vez. `work` cuenta los rangos copiados en ella.
+  let work = 0;
+  const build = (maxNames, maxRanges) => {
+    const list = ordered(maxNames), out = [];
+    let left = maxRanges;
     for (let i = 0; i < list.length; i++) {
-      const entry = [];
+      const some = [], entry = [], it = apply(sValues, need(list[i].highlight, HIGHLIGHT).set, []);
+      for (let r; left > 0 && !(r = apply(setNext, it, [])).done; left--, work++) own(some, r.value);
       own(entry, list[i].name);
-      own(entry, ranges(list[i].highlight));
+      own(entry, some);
       own(out, entry);
     }
-    changed(out);
+    return out;
   };
+  const publish = () => { changed(); };
   const touched = s => { if (s.users > 0) publish(); };
 
   // ---- Highlight ----
@@ -155,8 +167,8 @@
     clear() {
       need(this, REGISTRY);
       if (apply(mSize, registered, []) === 0) return;
-      const list = ordered();
-      for (let i = 0; i < list.length; i++) released(list[i].highlight);
+      const it = apply(mEntries, registered, []);
+      for (let r = apply(mapNext, it, []); !r.done; r = apply(mapNext, it, [])) released(r.value[1]);
       apply(mClear, registered, []);
       publish();
     }
@@ -206,7 +218,7 @@
     highlightsFromPoint(x, y) {
       need(this, REGISTRY);
       required(arguments.length, 2, 'highlightsFromPoint', 'HighlightRegistry');
-      const px = +x, py = +y, out = [], list = ordered();
+      const px = +x, py = +y, out = [], list = ordered(0);
       // El de arriba primero.
       for (let i = list.length - 1; i >= 0; i--) {
         const all = ranges(list[i].highlight), found = [];
@@ -241,6 +253,8 @@
   }
   const registry = make(create(HighlightRegistry.prototype), { is: REGISTRY });
   exposed.registry = () => registry;
+  exposed.build = build;
+  exposed.work = () => work;
   ran('rsm:highlights', null);
   return exposed;
 }

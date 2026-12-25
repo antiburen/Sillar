@@ -113,3 +113,51 @@ fn highlight_y_su_registro_son_como_en_chrome() {
         "::highlight(c) ; div::highlight(b)"
     );
 }
+
+#[test]
+fn dentro_de_un_marco_en_blanco_tambien_se_pinta() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body style='margin:0'><iframe id=f style='width:300px;height:80px;border:0'></iframe>");
+    t.js("var f = document.getElementById('f'), w = f.contentWindow, d = f.contentDocument;
+          d.head.innerHTML = '<style>::highlight(a) { background-color: rgb(1, 2, 3) }</style>';
+          d.body.innerHTML = '<p id=p style=\"margin:0;font:20px monospace\">hola mundo</p>';
+          var t = d.getElementById('p').firstChild, r = d.createRange(); r.setStart(t, 0); r.setEnd(t, 4); 0");
+    let painted = |t: &mut Test| {
+        let px = raster(&t.paint(), 300, 80);
+        (0..80).flat_map(|y| (0..300).map(move |x| (x, y))).filter(|&(x, y)| pixel(&px, 300, x, y) == (1, 2, 3)).count()
+    };
+    assert_eq!(painted(&mut t), 0);
+    t.js("w.CSS.highlights.set('a', new w.Highlight(r)); 0");
+    let four = painted(&mut t);
+    assert!(four > 100, "{four} {:?}", t.errors());
+    // El extremo del rango vivo y el registro repintan el marco.
+    t.js("r.setEnd(t, 2); 0");
+    let two = painted(&mut t);
+    assert!(two > 0 && two < four, "{two} {four}");
+    t.js("w.CSS.highlights.clear(); 0");
+    assert_eq!(painted(&mut t), 0);
+    // Un rango de otro documento, registrado en la pagina, no pinta en ella.
+    t.js("document.head.innerHTML = '<style>::highlight(a) { background-color: rgb(1, 2, 3) }</style>';
+          document.body.append('texto de la pagina'); CSS.highlights.set('a', new Highlight(r)); 0");
+    assert_eq!(painted(&mut t), 0, "{:?}", t.errors());
+}
+
+/// Un cambio que solo toca `CSS.highlights`, en la pagina o en un marco, pide fotograma.
+#[test]
+fn cambiar_el_registro_pide_fotograma() {
+    let mut t = Test::scripted_composited();
+    t.load("<!DOCTYPE html><style>::highlight(a) { background-color: rgb(1, 2, 3) }</style><p id=p>hola</p>            <iframe id=f style='width:200px;height:60px'></iframe>");
+    t.js("var w = document.getElementById('f').contentWindow, d = w.document;
+          d.head.innerHTML = '<style>::highlight(a) { background-color: rgb(1, 2, 3) }</style>';
+          d.body.textContent = 'dentro';
+          var r = document.createRange(); r.selectNodeContents(document.getElementById('p'));
+          var q = d.createRange(); q.selectNodeContents(d.body); 0");
+    let drawn = |t: &mut Test| t.page.commit(&mut t.host).is_some_and(|c| c.frame.is_some());
+    for change in ["CSS.highlights.set('a', new Highlight(r))", "w.CSS.highlights.set('a', new w.Highlight(q))", "w.CSS.highlights.clear()"] {
+        while drawn(&mut t) {}
+        t.host.damage.clear();
+        t.js(&format!("{change}; 0"));
+        assert!(!t.host.damage.is_empty(), "{change}: {:?}", t.errors());
+        assert!(drawn(&mut t), "{change}");
+    }
+}

@@ -76,10 +76,36 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     Ok(api)
 }
 
-/// `changed(lista)`: lo registrado, `[[nombre, rangos], ...]` de abajo arriba.
-fn changed(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    cx.set_misc(rt, "highlightList", call.arg(0));
+/// `changed()`: algo registrado cambio; la lista que habia ya no vale.
+fn changed(cx: &Rc<Cx>, rt: &mut Runtime, _: &CallInfo) -> HostResult {
+    cx.set_misc(rt, "highlightStale", Value::boolean(true));
     Ok(Value::UNDEFINED)
+}
+
+/// Lo registrado, `[[nombre, rangos], ...]` de abajo arriba, rehecho si cambio desde la ultima
+/// vez. Solo ejecuta el guion, que no lee nada que la pagina pueda cambiar.
+fn list(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
+    if cx.misc(rt, "highlightStale") != Value::boolean(true) {
+        return Ok(cx.misc(rt, "highlightList"));
+    }
+    cx.set_misc(rt, "highlightStale", Value::boolean(false));
+    let api = cx.misc(rt, "highlightApi");
+    let build = get(cx, rt, api, "build")?;
+    let caps = [Value::number(MAX_NAMES as f64), Value::number(MAX_RANGES as f64)];
+    let list = call(cx, rt, build, Value::UNDEFINED, &caps)?;
+    cx.set_misc(rt, "highlightList", list);
+    Ok(list)
+}
+
+/// Rangos copiados hasta ahora en las listas que ha pedido el motor.
+#[doc(hidden)] // para las pruebas
+pub fn highlight_work(cx: &Cx, rt: &mut Runtime) -> f64 {
+    let api = cx.misc(rt, "highlightApi");
+    if !api.is_object() {
+        return 0.0;
+    }
+    let work = get(cx, rt, api, "work").and_then(|f| call(cx, rt, f, Value::UNDEFINED, &[]));
+    work.and_then(|v| to_num(cx, rt, v)).unwrap_or(0.0)
 }
 
 /// `hit(rango, x, y)`: si el punto de la ventana cae en alguna de sus cajas, las mismas de
@@ -95,12 +121,11 @@ fn hit(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 /// Lo que hay registrado en `CSS.highlights`, de abajo arriba. Vacio (y sin coste) si la pagina no
 /// lo ha usado.
 pub fn highlights(cx: &Cx, rt: &mut Runtime) -> Vec<HighlightRanges> {
-    let list = cx.misc(rt, "highlightList");
-    if !list.is_object() {
-        return Vec::new();
-    }
     // Listas hechas por el guion: leerlas no ejecuta nada de la pagina.
-    read(cx, rt, list).unwrap_or_default()
+    match list(cx, rt) {
+        Ok(list) if list.is_object() => read(cx, rt, list).unwrap_or_default(),
+        _ => Vec::new(),
+    }
 }
 
 fn read(cx: &Cx, rt: &mut Runtime, list: Value) -> Res<Vec<HighlightRanges>> {

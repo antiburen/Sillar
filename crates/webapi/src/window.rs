@@ -2034,6 +2034,35 @@ impl Window {
         let cx = self.cx.clone();
         self.rt.0.as_deref_mut().map_or_else(Vec::new, |rt| rsm_webapi_cssom::highlights(&cx, rt))
     }
+    /// Lo mismo de los documentos en blanco de los marcos, cada uno con los elementos que llevan
+    /// hasta el.
+    pub fn frame_highlights(&mut self) -> Vec<(Vec<NodeId>, Vec<rsm_webapi_cssom::HighlightRanges>)> {
+        fn walk(cx: &Cx, rt: &mut Runtime, path: &mut Vec<NodeId>, out: &mut Vec<(Vec<NodeId>, Vec<rsm_webapi_cssom::HighlightRanges>)>) {
+            for n in rsm_webapi_core::blank::kid_nodes(cx) {
+                let Some(c) = rsm_webapi_core::blank::kid(cx, n) else { continue };
+                path.push(n);
+                let list = rsm_webapi_cssom::highlights(&c.cx, rt);
+                if !list.is_empty() {
+                    out.push((path.clone(), list));
+                }
+                walk(&c.cx, rt, path, out);
+                path.pop();
+            }
+        }
+        let (cx, mut out) = (self.cx.clone(), Vec::new());
+        if let Some(rt) = self.rt.0.as_deref_mut() {
+            walk(&cx, rt, &mut Vec::new(), &mut out);
+            // En el orden de los elementos: la misma lista si nada cambio.
+            out.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        out
+    }
+    /// Rangos copiados para pintar los resaltados: el trabajo, para las pruebas.
+    #[doc(hidden)]
+    pub fn highlight_work(&mut self) -> f64 {
+        let cx = self.cx.clone();
+        self.rt.0.as_deref_mut().map_or(0.0, |rt| rsm_webapi_cssom::highlight_work(&cx, rt))
+    }
     /// Fija la seleccion por una accion del usuario.
     pub fn set_selection(&mut self, anchor: (NodeId, u32), focus: (NodeId, u32)) {
         self.run(move |cx, rt| {

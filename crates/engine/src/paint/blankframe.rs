@@ -32,6 +32,9 @@ pub(crate) struct Blank {
     /// esquema de color es el oscuro.
     pub picture: u32,
     dark: bool,
+    /// Lo de `CSS.highlights` de los documentos en blanco de dentro, por los elementos que llevan
+    /// a cada uno.
+    pub highlights: rsm_engine_highlight::Frames,
 }
 
 impl Blank {
@@ -96,6 +99,20 @@ pub(crate) fn frame_point(v: &View, n: NodeId, x: f32, y: f32, inside: bool) -> 
 }
 
 impl View {
+    /// Entrega a la vista del documento en blanco del marco `n` lo suyo de `CSS.highlights`.
+    pub(crate) fn hand_highlights(&mut self, n: NodeId) {
+        let Some((_, child)) = self.frames.get_mut(&n) else { return };
+        let (own, deeper) = rsm_engine_highlight::under(&self.blank.highlights, n);
+        if child.custom_highlights != own {
+            child.custom_highlights = own;
+            child.canvas.stale = true;
+        }
+        if child.blank.highlights != deeper {
+            child.blank.highlights = deeper;
+            child.blank.changed();
+        }
+    }
+
     /// Pone al dia la lista de la vista de un documento en blanco, `doc`.
     pub(crate) fn prepare_picture(&mut self, doc: &Document, now: Instant) {
         self.flush(doc, now);
