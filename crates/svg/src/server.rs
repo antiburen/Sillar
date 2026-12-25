@@ -321,6 +321,11 @@ impl Renderer<'_> {
     }
 
     pub(super) fn stroke(&mut self, p: &Path, st: &State, depth: usize) {
+        self.stroke_in(p, p.bounds(), st, depth);
+    }
+
+    /// El trazo de `p`, con los gradientes y patrones referidos a la caja `bbox`.
+    pub(super) fn stroke_in(&mut self, p: &Path, bbox: Rect, st: &State, depth: usize) {
         if st.width <= 0.0 || st.width.is_nan() {
             return;
         }
@@ -336,7 +341,7 @@ impl Renderer<'_> {
         let outlined = if pattern.is_some() || host.is_some() { self.outline(p, &style, host) } else { None };
         let Some(outline) = outlined else {
             // Sin patron ni escala que deshacer, o sin sitio en la lista para el contorno.
-            if let Some(paint) = self.ink(&st.stroke, st.stroke_opacity, p.bounds()) {
+            if let Some(paint) = self.ink(&st.stroke, st.stroke_opacity, bbox) {
                 self.out.stroke_path(p.clone(), style, paint);
             }
             return;
@@ -346,9 +351,9 @@ impl Renderer<'_> {
         }
         match pattern {
             // Con patron, se recorta al contorno del trazo.
-            Some(n) => self.tile(n, outline, FillRule::NonZero, p.bounds(), st.stroke_opacity, depth),
+            Some(n) => self.tile(n, outline, FillRule::NonZero, bbox, st.stroke_opacity, depth),
             None => {
-                if let Some(paint) = self.ink(&st.stroke, st.stroke_opacity, p.bounds()) {
+                if let Some(paint) = self.ink(&st.stroke, st.stroke_opacity, bbox) {
                     self.out.fill_path(outline, FillRule::NonZero, paint);
                 }
             }

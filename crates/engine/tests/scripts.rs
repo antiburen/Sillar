@@ -1610,6 +1610,56 @@ fn svg_lighting_filters() {
     check(&mut t, "sin luz", &[(20, 20, 0), (31, 31, 0)]);
 }
 
+/// El trazo de las letras de `<text>`, con su orden, su gradiente y sobre un trazado.
+#[test]
+fn svg_text_is_stroked() {
+    let mut t = Test::scripted();
+    // Cuantos pixeles de cada color hay en una franja.
+    let count = |px: &[u8], x: std::ops::Range<u32>, want: fn((u8, u8, u8)) -> bool| {
+        x.flat_map(|x| (0..150).map(move |y| (x, y))).filter(|&(x, y)| want(pixel(px, W, x, y))).count()
+    };
+    let red: fn((u8, u8, u8)) -> bool = |c| c == (255, 0, 0);
+    let blue: fn((u8, u8, u8)) -> bool = |c| c == (0, 0, 255);
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=300 height=200 style='font:bold 100px sans-serif'>\
+         <text id=a x=10 y=110 fill=none stroke=red stroke-width=4>HH</text></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    let alone = count(&px, 0..300, red);
+    assert!(alone > 500, "{alone}");
+    // Hueco: el centro del primer palo no lleva nada con `fill=none`.
+    t.js("a.setAttribute('fill', 'blue'); 0");
+    let px = raster(&t.paint(), W, H);
+    let (over, filled) = (count(&px, 0..300, red), count(&px, 0..300, blue));
+    assert!(over > 500 && filled > 500, "{over} {filled}");
+    // Con el trazo debajo, el relleno tapa su mitad de dentro.
+    t.js("a.setAttribute('paint-order', 'stroke'); 0");
+    let px = raster(&t.paint(), W, H);
+    assert!(count(&px, 0..300, red) < over && count(&px, 0..300, blue) > filled);
+    t.js("a.setAttribute('stroke', 'none'); a.removeAttribute('paint-order'); 0");
+    assert_eq!(count(&raster(&t.paint(), W, H), 0..300, red), 0);
+    // El gradiente se mide sobre la caja de todo el texto, no sobre la de cada tramo.
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=300 height=200 style='font:bold 100px sans-serif'>\
+         <linearGradient id=g><stop offset=0.5 stop-color=red /><stop offset=0.5 stop-color=blue /></linearGradient>\
+         <text x=10 y=110 fill=none stroke='url(#g)' stroke-width=4><tspan>H</tspan><tspan>H</tspan></text></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert!(count(&px, 0..75, red) > 200 && count(&px, 0..75, blue) == 0);
+    assert!(count(&px, 90..300, blue) > 200 && count(&px, 90..300, red) == 0);
+    // Sobre un trazado que baja, las letras trazadas van tumbadas con el.
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=300 height=300 style='font:bold 40px sans-serif'><path id=v d='M100 0 V300' fill=none />\
+         <text fill=none stroke=red stroke-width=2><textPath href='#v'>HHHH</textPath></text></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert!(count(&px, 100..140, red) > 100 && count(&px, 0..95, red) == 0);
+    // Muchisimas letras trazadas: el tope corta el trazo, sin fallar.
+    let long = "W".repeat(20_000);
+    t.load(&format!("<!DOCTYPE html><body><svg width=300 height=100><text y=50 stroke=red stroke-dasharray='1 1' stroke-width=9>{long}</text></svg>"));
+    t.paint();
+}
+
 /// `<textPath>` coloca, mide y pinta como Chrome 159 (`tpath.js`), en anchos de la propia letra.
 #[test]
 fn svg_text_on_a_path() {

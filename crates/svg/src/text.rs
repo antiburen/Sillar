@@ -2,12 +2,12 @@
 //! pintado, la punteria, las cajas y las medidas que piden los scripts, para que coincidan.
 //!
 //! Un `<textPath>` coloca sus letras como si fuera una linea recta y despues la dobla sobre su
-//! trazado. No soportado: `method="stretch"`, `baseline-shift`, texto vertical y el trazo de los
-//! glifos.
+//! trazado. No soportado: `method="stretch"`, `baseline-shift` ni texto vertical.
 
 use super::follow::{Follow, MAX_SEGMENTS};
 use super::hit::within;
-use super::{MAX_DEPTH, Renderer, State, baseline_offset};
+use super::{Ink, MAX_DEPTH, Renderer, State, baseline_offset};
+use crate::limits::MAX_SVG_OUTLINE_POINTS;
 use rsm_css::values::{Direction, WhiteSpaceCollapse};
 use rsm_dom::{Namespace, NodeId};
 use rsm_gfx::{Color, Paint, Path, Point, Rect, Transform};
@@ -137,8 +137,13 @@ impl TextLayout {
 
     /// Los contornos de sus letras, en las coordenadas del texto.
     pub(super) fn outlines(&self) -> Path {
+        self.outlines_of(0..self.clusters.len())
+    }
+
+    /// Los de los grupos `range`.
+    fn outlines_of(&self, range: Range<usize>) -> Path {
         let mut out = Path::new();
-        for c in self.clusters.iter().filter(|c| !c.hidden) {
+        for c in self.clusters[range].iter().filter(|c| !c.hidden) {
             let font = &c.run.font;
             let k = c.run.size / f32::from(font.units_per_em().max(1));
             let skew = if c.run.synthesis.italic { 0.2 } else { 0.0 };
@@ -405,6 +410,16 @@ impl Renderer<'_> {
         chunks
     }
 
+    /// El trazo de unas letras. Sus puntos cuentan en el tope de los contornos de trazo, que
+    /// comparten con las formas: lo que no cabe no se traza.
+    fn stroke_text(&mut self, letters: &Path, bbox: Rect, st: &State) {
+        if letters.verbs.is_empty() || letters.points.len() > MAX_SVG_OUTLINE_POINTS.saturating_sub(self.outline_points) {
+            return;
+        }
+        self.outline_points += letters.points.len();
+        self.stroke_in(letters, bbox, st, 0);
+    }
+
     /// Dibuja el `<text>` `n`.
     pub(super) fn text(&mut self, n: NodeId, st: &State) {
         let t = self.layout_text(n, st);
@@ -414,6 +429,7 @@ impl Renderer<'_> {
             let c = &t.clusters[i];
             let (mut lo, mut hi) = (c.glyphs.start, c.glyphs.end);
             let (mut left, mut right) = (c.x, c.x + c.width());
+            let first = i;
             let mut j = i + 1;
             // Los grupos seguidos del mismo tramo se dibujan de una vez.
             while let Some(d) = t.clusters.get(j).filter(|d| {
@@ -433,14 +449,16 @@ impl Renderer<'_> {
                 continue;
             }
             let s = &t.elements[c.element].state;
-            let color = match self.ink(&s.fill, s.fill_opacity, bbox) {
-                Some(Paint::Solid(c)) => c,
-                Some(Paint::Gradient(g)) => g.stops.first().map_or(Color::BLACK, |s| s.1),
-                None => continue,
-            };
             if !s.visible {
                 continue;
             }
+            let color = match self.ink(&s.fill, s.fill_opacity, bbox) {
+                Some(Paint::Solid(c)) => Some(c),
+                Some(Paint::Gradient(g)) => Some(g.stops.first().map_or(Color::BLACK, |s| s.1)),
+                None => None,
+            };
+            // El trazo va sobre los contornos de las letras, que solo se calculan si lo hay.
+            let stroked = !matches!(s.stroke, Ink::None) && s.stroke_opacity > 0.0 && s.width > 0.0;
             let part;
             let run = if lo == 0 && hi == c.run.glyphs.len() {
                 &*c.run
@@ -449,12 +467,21 @@ impl Renderer<'_> {
                 &part
             };
             let y = c.y + t.shift(c);
-            if c.rotate != 0.0 || c.scale != 1.0 {
-                self.out.push_transform(c.turned());
-            }
-            self.out.shaped_run(run, Point::new(left, y), color);
-            if c.rotate != 0.0 || c.scale != 1.0 {
-                self.out.pop_transform();
+            // `paint-order`: el relleno (0) y el trazo (1) en el orden que se pida.
+            for step in s.order {
+                if step == 0
+                    && let Some(color) = color
+                {
+                    if c.rotate != 0.0 || c.scale != 1.0 {
+                        self.out.push_transform(c.turned());
+                    }
+                    self.out.shaped_run(run, Point::new(left, y), color);
+                    if c.rotate != 0.0 || c.scale != 1.0 {
+                        self.out.pop_transform();
+                    }
+                } else if step == 1 && stroked {
+                    self.stroke_text(&t.outlines_of(first..j), bbox, s);
+                }
             }
         }
     }
