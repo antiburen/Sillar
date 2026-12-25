@@ -123,14 +123,15 @@ const DateC = Date, dateValue = Date.prototype.valueOf, RegExpC = RegExp, reTest
 // Las banderas, de una en una: `flags` consulta las demas en el prototipo, que es de la pagina.
 const reFlag = ['hasIndices', 'global', 'ignoreCase', 'multiline', 'dotAll', 'unicode', 'unicodeSets', 'sticky'].map(n => gopd(RegExp.prototype, n).get), LETTERS = 'dgimsuvy';
 const flagsOf = x => { let f = ''; for (let i = 0; i < 8; i++) if (apply(reFlag[i], x, [])) f += LETTERS[i]; return f; };
-const ErrorC = Error, StringC = String, NumberC = Number, BooleanC = Boolean, BigIntC = BigInt, SymbolC = Symbol;
+const ErrorC = Error, TypeErrorC = TypeError, StringC = String, NumberC = Number, BooleanC = Boolean, BigIntC = BigInt, SymbolC = Symbol;
 const ABC = ArrayBuffer, abSlice = ArrayBuffer.prototype.slice, abLen = gopd(ArrayBuffer.prototype, 'byteLength').get;
 const TA = O.getPrototypeOf(Uint8Array), taBuf = gopd(TA.prototype, 'buffer').get, taOff = gopd(TA.prototype, 'byteOffset').get, taLen = gopd(TA.prototype, 'byteLength').get, taLength = gopd(TA.prototype, 'length').get, taTag = gopd(TA.prototype, Symbol.toStringTag).get, taSet = TA.prototype.set;
+const abDetached = gopd(ArrayBuffer.prototype, 'detached').get, fnText = Function.prototype.toString, symText = Symbol.prototype.toString, protoOf = O.getPrototypeOf;
 const abResizable = gopd(ArrayBuffer.prototype, 'resizable').get, abMax = gopd(ArrayBuffer.prototype, 'maxByteLength').get;
 const U8 = Uint8Array, DV = DataView, dvBuf = gopd(DataView.prototype, 'buffer').get, dvOff = gopd(DataView.prototype, 'byteOffset').get, dvLen = gopd(DataView.prototype, 'byteLength').get;
 const ctors = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, Float16Array };
 const errors = { Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
-const toStr = O.prototype.toString, strSlice = String.prototype.slice, jsonStr = JSON.stringify;
+const toStr = O.prototype.toString, strSlice = String.prototype.slice, strIncludes = String.prototype.includes, jsonStr = JSON.stringify;
 const empty = freeze(create(null));
 const tag = v => apply(toStr, v, []);
 class B { constructor(o) { return o; } }
@@ -138,26 +139,49 @@ class S extends B { #s; constructor(o, s) { super(o); this.#s = s; } static g(o)
 function push(a, v) { defProp(a, a.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true }); }
 let cloneError = null, DomError = null, QuotaError = null, excRecord = null;
 function dce(msg) { return cloneError ? cloneError(msg) : new TypeError(msg); }
-function clone(v, transfer, storage) {
+// Como nombra Chrome lo que no se puede clonar, sin ejecutar nada de la pagina.
+function subject(x) {
+  if (typeof x === 'function') return apply(fnText, x, []);
+  if (typeof x === 'symbol') return apply(symText, x, []);
+  if (classOf(x) === 'Proxy') return '#<Object>';
+  let name = 'Object';
+  for (let p = protoOf(x), i = 0; p !== null && i < 8 && classOf(p) !== 'Proxy'; p = protoOf(p), i++) {
+    const c = gopd(p, 'constructor');
+    if (c === undefined || typeof c.value !== 'function') continue;
+    const n = gopd(c.value, 'name');
+    if (n !== undefined && typeof n.value === 'string' && n.value !== '') { name = n.value; break; }
+  }
+  return name !== 'Window' && (isHost(x) || classOf(x) === 'Platform') ? name + ' object' : '#<' + name + '>';
+}
+// `pre`: lo que antepone el miembro que clona (`Failed to execute 'x' on 'Y': `).
+function clone(v, transfer, storage, pre) {
+  pre = pre || '';
+  const no = msg => dce(pre + msg);
+  const bad = msg => {
+    const inOptions = apply(strIncludes, pre, ["'structuredClone'"]) ? "Failed to read the 'transfer' property from 'StructuredSerializeOptions': " : '';
+    return new TypeErrorC(pre + inOptions + msg);
+  };
   const memo = new MapC();
   let count = 0;
   const transferred = [];
   if (transfer !== undefined && transfer !== null) {
+    if (typeof transfer !== 'object' && typeof transfer !== 'function') throw bad('The provided value cannot be converted to a sequence.');
     const tl = apply(from, ArrayC, [transfer]);
     for (let i = 0; i < tl.length; i++) { const t = tl[i];
-      if (t === null || typeof t !== 'object' || classOf(t) !== 'ArrayBuffer') throw dce('Value at index of transfer list is not a transferable.');
-      if (apply(mapHas, memo, [t])) throw dce('ArrayBuffer is duplicated in the transfer list.');
-      if (noDetach && noDetach(t)) throw dce('ArrayBuffer at index ' + i + ' is not detachable and could not be transferred.');
+      if (t === null || (typeof t !== 'object' && typeof t !== 'function')) throw bad("Failed to convert value to 'object'.");
+      if (classOf(t) !== 'ArrayBuffer') throw no('Value at index ' + i + ' does not have a transferable type.');
+      if (apply(mapHas, memo, [t])) throw no('ArrayBuffer at index ' + i + ' is a duplicate of an earlier ArrayBuffer.');
+      if (apply(abDetached, t, [])) throw no('ArrayBuffer at index ' + i + ' is already detached.');
+      if (noDetach && noDetach(t)) throw no('ArrayBuffer at index ' + i + ' is not detachable and could not be transferred.');
       apply(mapSet, memo, [t, null]);
       push(transferred, t);
     }
   }
   const go = (x, depth) => {
-    if (++count > 1048576 || depth > 2048) throw dce('Value too large or too deep to clone.');
+    if (++count > 1048576 || depth > 2048) throw no('Value too large or too deep to clone.');
     const t = typeof x;
     if (x === null || t === 'undefined' || t === 'boolean' || t === 'number' || t === 'string' || t === 'bigint') return x;
-    if (t === 'symbol') throw dce('Symbol values cannot be cloned.');
-    if (t === 'function') throw dce('Functions cannot be cloned.');
+    if (t === 'symbol' || t === 'function') throw no(subject(x) + ' could not be cloned.');
     if (apply(mapHas, memo, [x])) { const m = apply(mapGet, memo, [x]); if (m !== null) return m; }
     // La marca y la clase internas, nunca la etiqueta, que la pone la pagina: de un `DOMException` se
     // copian sus datos, y lo que solo dice ser otra cosa es un objeto como otro cualquiera.
@@ -184,7 +208,7 @@ function clone(v, transfer, storage) {
         break;
       case 'DataView': {
         const tr = tracking(x);
-        if (tr === undefined) throw dce('An ArrayBufferView is out of bounds and could not be cloned.');
+        if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
         const b = go(apply(dvBuf, x, []), depth + 1);
         out = tr ? new DV(b, apply(dvOff, x, [])) : new DV(b, apply(dvOff, x, []), apply(dvLen, x, [])); break;
       }
@@ -208,7 +232,7 @@ function clone(v, transfer, storage) {
         return out;
       }
       case 'Object': {
-        if (isHost(x)) throw dce('The object could not be cloned.');
+        if (isHost(x)) throw no(subject(x) + ' could not be cloned.');
         out = {}; apply(mapSet, memo, [x, out]);
         const keys = ownKeys(x);
         for (let i = 0; i < keys.length; i++) { const key = keys[i]; if (typeof key !== 'string') continue; const d = gopd(x, key); if (!d || !d.enumerable) continue; defProp(out, key, { __proto__: null, value: go(x[key], depth + 1), writable: true, enumerable: true, configurable: true }); }
@@ -218,12 +242,12 @@ function clone(v, transfer, storage) {
         if (cloneHost && k !== 'Proxy') { const h = cloneHost(x, !!storage); if (h !== undefined) { out = h; break; } }
         if (k === 'TypedArray') {
           const tr = tracking(x);
-          if (tr === undefined) throw dce('An ArrayBufferView is out of bounds and could not be cloned.');
+          if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
           const b = go(apply(taBuf, x, []), depth + 1), C = ctors[apply(taTag, x, [])];
           out = tr ? new C(b, apply(taOff, x, [])) : new C(b, apply(taOff, x, []), apply(taLength, x, []));
           break;
         }
-        throw dce('The object could not be cloned.');
+        throw no(subject(x) + ' could not be cloned.');
     }
     apply(mapSet, memo, [x, out]);
     return out;

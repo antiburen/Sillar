@@ -618,3 +618,52 @@ fn write_in_secondary_documents() {
     );
     assert_eq!(r, "t|ab|<p id=\"x\">ab</p>|undefined|<b>z</b>\n|true|<u>w</u>|InvalidStateError|InvalidStateError|InvalidStateError|true");
 }
+
+#[test]
+fn errores_de_cabeceras_y_peticiones_como_en_chrome() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const t = f => { try { f(); log.push('nada'); } catch (e) { log.push(e.message.replace(/^Failed to (construct|execute) '\w+'( on '\w+')?: /, '')); } };
+        t(() => new Headers({ 'a b': '1' }));
+        t(() => new Headers().set('a', 'x\ny'));
+        t(() => new Headers().get());
+        t(() => new Headers().has());
+        t(() => new Headers().delete());
+        t(() => new Request('/x', { mode: 'zz' }));
+        t(() => new Request('/x', { credentials: 'zz' }));
+        t(() => new Request('/x', { cache: 'only-if-cached' }));
+        t(() => new Request('/x', { mode: 'no-cors', method: 'PUT' }));
+        t(() => Response.json());
+        t(() => Response.json(1n));
+        t(() => Response.json({ toJSON() { throw new TypeError('mio'); } }));
+        t(() => { const r = new Response('x'); r.body.getReader().read(); new Response(r.body); });
+        fetch().then(() => log.push('nada'), e => log.push(e.message));
+        const r = new Response('x');
+        r.text().then(() => r.blob()).catch(e => log.push(e.message));
+        "#,
+    );
+    w.run_tasks(10);
+    let log = js(&mut w, "log.join('\\n')");
+    assert_eq!(
+        log,
+        "Invalid name\n\
+         Invalid value\n\
+         1 argument required, but only 0 present.\n\
+         1 argument required, but only 0 present.\n\
+         1 argument required, but only 0 present.\n\
+         Failed to read the 'mode' property from 'RequestInit': The provided value 'zz' is not a valid enum value of type RequestMode.\n\
+         Failed to read the 'credentials' property from 'RequestInit': The provided value 'zz' is not a valid enum value of type RequestCredentials.\n\
+         'only-if-cached' can be set only with 'same-origin' mode\n\
+         'PUT' is unsupported in no-cors mode.\n\
+         1 argument required, but only 0 present.\n\
+         Do not know how to serialize a BigInt\n\
+         mio\n\
+         Response body object should not be disturbed or locked\n\
+         Failed to execute 'fetch' on 'Window': 1 argument required, but only 0 present.\n\
+         Failed to execute 'blob' on 'Response': body stream already read"
+    );
+    assert!(sh.fetches.borrow().is_empty());
+}

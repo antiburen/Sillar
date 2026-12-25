@@ -1195,6 +1195,12 @@ impl Cx {
     }
 }
 
+/// Lo que antepone Chrome a los errores del miembro en curso, o nada: para los guiones internos,
+/// que lanzan con el ya puesto.
+pub(crate) fn member_prefix(rt: &mut Runtime) -> String {
+    member_message(rt, "").into_owned()
+}
+
 /// El mensaje de un error de la plataforma como lo escribe Chrome: si lo crea un miembro de una
 /// interfaz mientras se ejecuta, lo nombra delante (`Failed to execute 'x' on 'Y': `).
 pub(crate) fn member_message<'a>(rt: &mut Runtime, msg: &'a str) -> Cow<'a, str> {

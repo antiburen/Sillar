@@ -79,11 +79,14 @@ fn no_cors_safe(name: &str, value: &str) -> bool {
 
 impl HeadersData {
     fn check(&self, name: &str, value: &str) -> Result<bool, &'static str> {
-        if !valid_name(name) || !valid_value(value) {
-            return Err("Invalid header name or value.");
+        if !valid_name(name) {
+            return Err("Invalid name");
+        }
+        if !valid_value(value) {
+            return Err("Invalid value");
         }
         match self.guard {
-            Guard::Immutable => Err("Headers are immutable."),
+            Guard::Immutable => Err("Headers are immutable"),
             Guard::Request if forbidden_request_header(name) => Ok(false),
             Guard::NoCors if !no_cors_safe(name, value) => Ok(false),
             Guard::Response if name.eq_ignore_ascii_case("set-cookie") || name.eq_ignore_ascii_case("set-cookie2") => Ok(false),

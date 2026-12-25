@@ -284,7 +284,7 @@ fn transferencias_y_clonado() {
     let r = wait_log(&mut w, &sh, &net, &mut served, 5);
     assert_eq!(
         r,
-        "enviado:0|DataCloneError|DataCloneError|DataCloneError|{\"n\":1048576,\"v\":7,\"cyc\":true,\"map\":2,\"date\":5,\"re\":\"gi\",\"big\":\"bigint\",\"err\":\"t\",\"blob\":\"3text/x\",\"view\":1792}"
+        "enviado:0|DataCloneError|DataCloneError|TypeError|{\"n\":1048576,\"v\":7,\"cyc\":true,\"map\":2,\"date\":5,\"re\":\"gi\",\"big\":\"bigint\",\"err\":\"t\",\"blob\":\"3text/x\",\"view\":1792}"
     );
 }
 

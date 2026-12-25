@@ -806,7 +806,7 @@ sb.buffered this=me -> TypeError: Illegal invocation
 sb.abort this=me -> TypeError: Illegal invocation
 ranges.length this=me -> TypeError: Illegal invocation
 URL.createObjectURL me -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
-structuredClone me -> DataCloneError: The object could not be cloned.
+structuredClone me -> DataCloneError: Failed to execute 'structuredClone' on 'Window': MediaError object could not be cloned.
 me.code this=sb -> TypeError: Illegal invocation
 me.message this=sb -> TypeError: Illegal invocation
 sb.updating this=sb -> ok false
@@ -815,7 +815,7 @@ sb.buffered this=sb -> ok obj
 sb.abort this=sb -> ok 
 ranges.length this=sb -> TypeError: Illegal invocation
 URL.createObjectURL sb -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
-structuredClone sb -> DataCloneError: The object could not be cloned.
+structuredClone sb -> DataCloneError: Failed to execute 'structuredClone' on 'Window': SourceBuffer object could not be cloned.
 me.code this=ms -> TypeError: Illegal invocation
 me.message this=ms -> TypeError: Illegal invocation
 sb.updating this=ms -> TypeError: Illegal invocation
@@ -824,7 +824,7 @@ sb.buffered this=ms -> TypeError: Illegal invocation
 sb.abort this=ms -> TypeError: Illegal invocation
 ranges.length this=ms -> TypeError: Illegal invocation
 URL.createObjectURL ms -> ok string
-structuredClone ms -> DataCloneError: The object could not be cloned.
+structuredClone ms -> DataCloneError: Failed to execute 'structuredClone' on 'Window': MediaSource object could not be cloned.
 me.code this=sbl -> TypeError: Illegal invocation
 me.message this=sbl -> TypeError: Illegal invocation
 sb.updating this=sbl -> TypeError: Illegal invocation
@@ -833,7 +833,7 @@ sb.buffered this=sbl -> TypeError: Illegal invocation
 sb.abort this=sbl -> TypeError: Illegal invocation
 ranges.length this=sbl -> TypeError: Illegal invocation
 URL.createObjectURL sbl -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
-structuredClone sbl -> DataCloneError: The object could not be cloned.
+structuredClone sbl -> DataCloneError: Failed to execute 'structuredClone' on 'Window': SourceBufferList object could not be cloned.
 me.code this=ranges -> TypeError: Illegal invocation
 me.message this=ranges -> TypeError: Illegal invocation
 sb.updating this=ranges -> TypeError: Illegal invocation
@@ -842,7 +842,7 @@ sb.buffered this=ranges -> TypeError: Illegal invocation
 sb.abort this=ranges -> TypeError: Illegal invocation
 ranges.length this=ranges -> ok 0
 URL.createObjectURL ranges -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
-structuredClone ranges -> DataCloneError: The object could not be cloned.
+structuredClone ranges -> DataCloneError: Failed to execute 'structuredClone' on 'Window': TimeRanges object could not be cloned.
 me.code this=plain -> TypeError: Illegal invocation
 me.message this=plain -> TypeError: Illegal invocation
 sb.updating this=plain -> TypeError: Illegal invocation
@@ -860,7 +860,7 @@ sb.buffered this=node -> TypeError: Illegal invocation
 sb.abort this=node -> TypeError: Illegal invocation
 ranges.length this=node -> TypeError: Illegal invocation
 URL.createObjectURL node -> TypeError: Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.
-structuredClone node -> DataCloneError: The object could not be cloned.
+structuredClone node -> DataCloneError: Failed to execute 'structuredClone' on 'Window': HTMLVideoElement object could not be cloned.
 removeSourceBuffer me -> TypeError: Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.
 removeSourceBuffer ms -> TypeError: Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.
 removeSourceBuffer sbl -> TypeError: Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.

@@ -247,30 +247,51 @@ const ctors = { __proto__: null, Int8Array, Uint8Array, Uint8ClampedArray, Int16
 const errors = { __proto__: null, Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 function push(a, v) { defProp(a, a.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true }); }
 let kindOf = null, fail = null, tracking = null, excRecord = null, classOf = null, isGeometry = null;
+const fnText = Function.prototype.toString, symText = Symbol.prototype.toString, protoOf = O.getPrototypeOf, strIncludes = String.prototype.includes, TypeErrorC = TypeError;
+// Como nombra Chrome lo que no se puede clonar (`subject` en `global.rs`).
+function subject(x) {
+  if (typeof x === 'function') return apply(fnText, x, []);
+  if (typeof x === 'symbol') return apply(symText, x, []);
+  if (classOf(x) === 'Proxy') return '#<Object>';
+  let name = 'Object';
+  for (let p = protoOf(x), i = 0; p !== null && i < 8 && classOf(p) !== 'Proxy'; p = protoOf(p), i++) {
+    const c = gopd(p, 'constructor');
+    if (c === undefined || typeof c.value !== 'function') continue;
+    const n = gopd(c.value, 'name');
+    if (n !== undefined && typeof n.value === 'string' && n.value !== '') { name = n.value; break; }
+  }
+  return name !== 'Window' && (kindOf(x) !== 0 || classOf(x) === 'Platform') ? name + ' object' : '#<' + name + '>';
+}
 // `streams`: lo que sabe transferir flujos (su area), o `undefined`.
-function ser(v, transfer, streams) {
+function ser(v, transfer, streams, pre) {
+  pre = pre || '';
+  const no = msg => fail(pre + msg);
   const out = [], memo = new MapC(), tset = new MapC(), sset = new MapC(), tl = [];
   let n = 0, count = 0;
   if (transfer !== undefined && transfer !== null) {
     const list = apply(from, ArrayC, [transfer]);
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
+      if (t === null || (typeof t !== 'object' && typeof t !== 'function')) {
+        const inOptions = apply(strIncludes, pre, ["'structuredClone'"]) ? "Failed to read the 'transfer' property from 'StructuredSerializeOptions': " : '';
+        throw new TypeErrorC(pre + inOptions + "Failed to convert value to 'object'.");
+      }
       const tt = t !== null && typeof t === 'object' ? classOf(t) : '';
-      if (tt === 'SharedArrayBuffer') throw fail('SharedArrayBuffer at index ' + i + ' is not transferable.');
+      if (tt === 'SharedArrayBuffer') throw no('SharedArrayBuffer at index ' + i + ' is not transferable.');
       const k = tt === '' ? -1 : tt === 'ArrayBuffer' ? 0 : kindOf(t);
-      if (k !== 0 && k !== 2 && k !== 4 && k !== 5) throw fail('Value at index ' + i + ' does not have a transferable type.');
-      if (apply(mapHas, tset, [t])) throw fail('Value at index ' + i + ' is a duplicate of an earlier value.');
+      if (k !== 0 && k !== 2 && k !== 4 && k !== 5) throw no('Value at index ' + i + ' does not have a transferable type.');
+      if (apply(mapHas, tset, [t])) throw no('Value at index ' + i + ' is a duplicate of an earlier value.');
       // De los objetos sin datos del anfitrion solo se transfieren los `ArrayBuffer` y los flujos.
       const s = k === 0 && tt !== 'ArrayBuffer' && streams !== undefined ? streams.kind(t) : 0;
-      if (s < 0) throw fail('A locked stream cannot be transferred.');
-      if (k === 0 && tt !== 'ArrayBuffer' && s === 0) throw fail('Value at index ' + i + ' does not have a transferable type.');
+      if (s < 0) throw no('A locked stream cannot be transferred.');
+      if (k === 0 && tt !== 'ArrayBuffer' && s === 0) throw no('Value at index ' + i + ' does not have a transferable type.');
       if (s > 0) apply(mapSet, sset, [t, true]);
       apply(mapSet, tset, [t, true]);
       push(tl, t);
     }
   }
   const go = (x, depth) => {
-    if (++count > 1048576 || depth > 2048) throw fail('Value too large or too deep to clone.');
+    if (++count > 1048576 || depth > 2048) throw no('Value too large or too deep to clone.');
     const t = typeof x;
     if (x === undefined) { push(out, 0); return; }
     if (x === null) { push(out, 1); return; }
@@ -278,8 +299,7 @@ function ser(v, transfer, streams) {
     if (t === 'number') { push(out, 4); push(out, x); return; }
     if (t === 'string') { push(out, 5); push(out, x); return; }
     if (t === 'bigint') { push(out, 6); push(out, x); return; }
-    if (t === 'symbol') throw fail('Symbol() could not be cloned.');
-    if (t === 'function') throw fail('function could not be cloned.');
+    if (t === 'symbol' || t === 'function') throw no(subject(x) + ' could not be cloned.');
     if (apply(mapHas, memo, [x])) { push(out, 7); push(out, apply(mapGet, memo, [x])); return; }
     apply(mapSet, memo, [x, n++]);
     // Un flujo viaja como su forma y sus puertos (31: puerto que no sale en `event.ports`).
@@ -298,10 +318,10 @@ function ser(v, transfer, streams) {
     }
     if (hk > 0) {
       const tr = apply(mapHas, tset, [x]);
-      if ((hk === 2 || hk === 5) && !tr) throw fail('An object could not be cloned because it was not transferred.');
+      if ((hk === 2 || hk === 5) && !tr) throw no('An object could not be cloned because it was not transferred.');
       push(out, tr ? 26 : 22); push(out, x); return;
     }
-    if (hk < 0) throw fail('The object could not be cloned.');
+    if (hk < 0) throw no(subject(x) + ' could not be cloned.');
     // La clase interna y no la etiqueta, que la pone la pagina.
     const k = classOf(x);
     switch (k) {
@@ -330,7 +350,7 @@ function ser(v, transfer, streams) {
       }
       case 'DataView': {
         const tr = tracking(x);
-        if (tr === undefined) throw fail('An ArrayBufferView is out of bounds and could not be cloned.');
+        if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
         push(out, 16); go(apply(dvBuf, x, []), depth + 1); push(out, apply(dvOff, x, [])); push(out, tr ? undefined : apply(dvLen, x, [])); return;
       }
       case 'Map': {
@@ -367,10 +387,10 @@ function ser(v, transfer, streams) {
     if (k === 'TypedArray') {
       // Sin longitud, la vista sigue a su buffer redimensionable tambien al otro lado.
       const tr = tracking(x);
-      if (tr === undefined) throw fail('An ArrayBufferView is out of bounds and could not be cloned.');
+      if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
       push(out, 15); push(out, apply(taTag, x, [])); go(apply(taBuf, x, []), depth + 1); push(out, apply(taOff, x, [])); push(out, tr ? undefined : apply(taLength, x, [])); return;
     }
-    throw fail('The object could not be cloned.');
+    throw no(subject(x) + ' could not be cloned.');
   };
   go(v, 0);
   // Los objetos transferidos que no estan en el valor viajan igual (`event.ports`).
@@ -495,7 +515,9 @@ fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
 pub fn serialize(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> Res<Vec<Item>> {
     let f = cx.misc(rt, "wSer");
     let streams = cx.misc(rt, "streamTransfer");
-    let r = call(cx, rt, f, Value::UNDEFINED, &[v, transfer, streams])?;
+    let prefix = crate::cx::member_prefix(rt);
+    let prefix = rt.string(&prefix)?;
+    let r = call(cx, rt, f, Value::UNDEFINED, &[v, transfer, streams, prefix])?;
     let keep = rt.root(r);
     let flat = rt.get_index(r, 0).map_err(|e| cx.jerr(e))?;
     let tl = rt.get_index(r, 1).map_err(|e| cx.jerr(e))?;

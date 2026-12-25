@@ -629,7 +629,9 @@ fn port_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
 /// Clona un valor con el algoritmo de clonado estructurado.
 pub fn structured_clone(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> HostResult {
     let f = cx.misc(rt, "clone");
-    call_fn(cx, rt, f, &[v, transfer])
+    let prefix = crate::cx::member_prefix(rt);
+    let prefix = sv(rt, &prefix)?;
+    call_fn(cx, rt, f, &[v, transfer, Value::FALSE, prefix])
 }
 
 /// Igual, para guardar (`history.pushState`, `Notification.data`): sin `SharedArrayBuffer` ni objetos
@@ -637,7 +639,9 @@ pub fn structured_clone(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) ->
 #[doc(hidden)] // interno de rsm-webapi
 pub fn structured_clone_for_storage(cx: &Cx, rt: &mut Runtime, v: Value) -> HostResult {
     let f = cx.misc(rt, "clone");
-    call_fn(cx, rt, f, &[v, Value::UNDEFINED, Value::TRUE])
+    let prefix = crate::cx::member_prefix(rt);
+    let prefix = sv(rt, &prefix)?;
+    call_fn(cx, rt, f, &[v, Value::UNDEFINED, Value::TRUE, prefix])
 }
 
 /// Despacha un evento `message` en `target`, con los puertos transferidos (`event.ports`).
@@ -687,6 +691,15 @@ fn port_post(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     };
     if let Some(target) = remote {
         return crate::worker::port_send(cx, rt, target, call.arg(0), transfer);
+    }
+    if rt.is_array_value(transfer) {
+        let n = get(cx, rt, transfer, "length")?.as_number().unwrap_or(0.0) as u32;
+        for i in 0..n.min(1 << 16) {
+            let x = rt.get_index(transfer, i).map_err(|e| cx.jerr(e))?;
+            if rt.strict_equals(x, call.this) {
+                return Err(dom_err(cx, rt, "DataCloneError", &format!("Port at index {i} contains the source port.")));
+            }
+        }
     }
     let peer = cx.slot_get(rt, call.this, "peer")?;
     // Sin transferencias basta con clonar; con ellas, el mismo camino que entre hilos.
@@ -751,7 +764,7 @@ fn window_post_message(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     let exact = if target_origin != "*" && target_origin != "/" {
         match rsm_url::Url::parse(&target_origin) {
             Ok(u) => Some(u.origin()),
-            Err(_) => return Err(dom_err(cx, rt, "SyntaxError", "Invalid target origin in the call to 'postMessage'.")),
+            Err(_) => return Err(dom_err(cx, rt, "SyntaxError", &format!("Invalid target origin '{target_origin}' in a call to 'postMessage'."))),
         }
     } else {
         None

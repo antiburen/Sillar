@@ -203,6 +203,18 @@ fn body_value(cx: &Cx, rt: &mut Runtime, this: Value, bytes: &[u8], how: u8) -> 
     }
 }
 
+/// Los errores que da el propio `JSON.stringify` (ciclos, `BigInt`) los nombra Chrome como de
+/// `Response.json`; lo que lance la pagina en un `toJSON` sale tal cual.
+fn named_stringify_error(cx: &Cx, rt: &mut Runtime, e: Value) -> Res<Value> {
+    if cx.is_term(e) || !e.is_object() {
+        return Ok(e);
+    }
+    let message = get(cx, rt, e, "message")?;
+    let message: String = to_str(cx, rt, message)?.into();
+    let own = message.starts_with("Converting circular structure") || message == "Do not know how to serialize a BigInt";
+    Ok(if own { cx.type_error(rt, &message) } else { e })
+}
+
 /// Flujo que la pagina tomo del cuerpo (`body`), si lo hizo, y si ya no sirve para leerlo
 /// otra vez: bloqueado por un lector o con algo leido o cancelado. Mirar `body` no gasta nada.
 fn taken_stream(cx: &Cx, rt: &mut Runtime, this: Value) -> Res<Option<(Value, bool)>> {
@@ -242,7 +254,7 @@ fn consume(cx: &Cx, rt: &mut Runtime, this: Value, how: u8) -> HostResult {
     let (body, used) = body_of(cx, d).unwrap_or((Body::None, false));
     let taken = taken_stream(cx, rt, this)?;
     if used || taken.is_some_and(|t| t.1) {
-        let e = cx.type_error(rt, "Failed to execute: body stream already read");
+        let e = cx.type_error(rt, "body stream already read");
         return data::resolved(cx, rt, Err(e));
     }
     if !matches!(body, Body::None) {
@@ -495,10 +507,11 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
                     _ => true,
                 };
                 if !ok {
-                    let kind = if field == 4 { "ReferrerPolicy".to_string() } else { format!("Request{k}") };
-                    return Err(
-                        cx.type_error(rt, &format!("Failed to construct 'Request': The provided value '{v}' is not a valid enum value of type {kind}."))
-                    );
+                    let kind = ["RequestMode", "RequestCredentials", "RequestCache", "RequestRedirect", "ReferrerPolicy"][field.min(4)];
+                    return Err(cx.type_error(
+                        rt,
+                        &format!("Failed to construct 'Request': Failed to read the '{k}' property from 'RequestInit': The provided value '{v}' is not a valid enum value of type {kind}."),
+                    ));
                 }
                 match field {
                     0 => req.mode = v,
@@ -519,7 +532,12 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
                 "auto" => Priority::Auto,
                 "low" => Priority::Low,
                 "high" => Priority::High,
-                _ => return Err(cx.type_error(rt, "Failed to construct 'Request': member priority is not a valid enum value of type RequestPriority.")),
+                v => {
+                    return Err(cx.type_error(
+                        rt,
+                        &format!("Failed to construct 'Request': Failed to read the 'priority' property from 'RequestInit': The provided value '{v}' is not a valid enum value of type RequestPriority."),
+                    ));
+                }
             };
         }
         let s = dict_get(cx, rt, init, "signal")?;
@@ -533,9 +551,12 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
         if !h.is_undefined() {
             headers.list.clear();
         }
+        if req.cache == "only-if-cached" && req.mode != "same-origin" {
+            return Err(cx.type_error(rt, "Failed to construct 'Request': 'only-if-cached' can be set only with 'same-origin' mode"));
+        }
         if req.mode == "no-cors" {
             if !matches!(req.method.as_str(), "GET" | "HEAD" | "POST") {
-                return Err(cx.type_error(rt, "Failed to construct 'Request': 'no-cors' mode requires a CORS-safelisted method."));
+                return Err(cx.type_error(rt, &format!("Failed to construct 'Request': '{}' is unsupported in no-cors mode.", req.method)));
             }
             headers.guard = Guard::NoCors;
         }
@@ -715,7 +736,11 @@ pub fn fetch_boxed(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> HostResult {
     let p = rt.create_promise();
-    let req = match build_request(cx, rt, call.arg(0), call.arg(1), None) {
+    let built = match call.args.len() {
+        0 => Err(cx.type_error(rt, "1 argument required, but only 0 present.")),
+        _ => build_request(cx, rt, call.arg(0), call.arg(1), None),
+    };
+    let req = match built {
         Ok(r) => r,
         Err(e) if cx.is_term(e) => return Err(e),
         Err(e) => {
@@ -1814,13 +1839,14 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("delete", 1, |cx, rt, call| {
             let Some(d) = headers_of(cx, rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
+            need(cx, rt, call, 1, "delete")?;
             let k = arg_str(cx, rt, call, 0)?;
             if !valid_name(&k) {
-                return Err(cx.type_error(rt, "Invalid header name."));
+                return Err(cx.type_error(rt, "Invalid name"));
             }
             let r = with_headers(cx, d, |h| {
                 if h.guard == Guard::Immutable {
-                    return Err("Headers are immutable.");
+                    return Err("Headers are immutable");
                 }
                 if h.guard == Guard::Request && forbidden_request_header(&k) {
                     return Ok(());
@@ -1836,9 +1862,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("get", 1, |cx, rt, call| {
             let Some(d) = headers_of(cx, rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
+            need(cx, rt, call, 1, "get")?;
             let k = arg_str(cx, rt, call, 0)?;
             if !valid_name(&k) {
-                return Err(cx.type_error(rt, "Invalid header name."));
+                return Err(cx.type_error(rt, "Invalid name"));
             }
             match with_headers(cx, d, |h| h.get(&k)).flatten() {
                 Some(v) => sv(rt, &v),
@@ -1853,9 +1880,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("has", 1, |cx, rt, call| {
             let Some(d) = headers_of(cx, rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
+            need(cx, rt, call, 1, "has")?;
             let k = arg_str(cx, rt, call, 0)?;
             if !valid_name(&k) {
-                return Err(cx.type_error(rt, "Invalid header name."));
+                return Err(cx.type_error(rt, "Invalid name"));
             }
             boolean(with_headers(cx, d, |h| h.get(&k).is_some()).unwrap_or(false))
         })
@@ -1925,6 +1953,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let tag = cx.misc(rt, "tagOf");
             let t = crate::bind::call(cx, rt, tag, Value::UNDEFINED, &[call.arg(0)])?;
             if to_str(cx, rt, t)? == "[object ReadableStream]" {
+                let (locked, disturbed) = data::stream_usage(cx, rt, call.arg(0))?;
+                if locked || disturbed {
+                    return Err(cx.type_error(rt, "Response body object should not be disturbed or locked"));
+                }
                 let r = new_response(
                     cx,
                     rt,
@@ -2110,8 +2142,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             )
         })
         .static_method("json", 1, |cx, rt, call| {
+            need(cx, rt, call, 1, "json")?;
             let f = cx.misc(rt, "jsonStringify");
-            let s = call_fn(cx, rt, f, call.arg(0))?;
+            let s = match call_fn(cx, rt, f, call.arg(0)) {
+                Ok(s) => s,
+                Err(e) => return Err(named_stringify_error(cx, rt, e)?),
+            };
             if s.is_undefined() {
                 return Err(cx.type_error(rt, "Failed to execute 'json' on 'Response': The data is not JSON serializable"));
             }
