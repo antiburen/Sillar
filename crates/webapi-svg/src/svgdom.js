@@ -68,7 +68,7 @@
   // estan en el global desde ahora, en este orden.
   const NAMES = ['SVGLength', 'SVGNumber', 'SVGAnimatedLength', 'SVGAnimatedNumber', 'SVGAnimatedEnumeration', 'SVGPreserveAspectRatio',
     'SVGAnimatedPreserveAspectRatio', 'SVGLengthList', 'SVGNumberList', 'SVGTransform', 'SVGTransformList', 'SVGAnimatedLengthList',
-    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGAnimatedInteger', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle', 'SVGStringList'];
+    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGAnimatedInteger', 'SVGAnimatedBoolean', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle', 'SVGStringList'];
   let built;
   const loaded = () => built || (built = build());
   each(NAMES, name => later(g, name, () => loaded()[name]));
@@ -83,6 +83,16 @@
       classes[name] = C;
       return C;
     };
+    const AnimatedBoolean = iface('SVGAnimatedBoolean');
+    const animatedBoolean = function () {
+      const s = of(this, AnimatedBoolean);
+      return attr(s.el, s.name) === 'true';
+    };
+    getter(AnimatedBoolean.prototype, 'baseVal', animatedBoolean, function (v) {
+      const s = of(this, AnimatedBoolean);
+      apply(setAttr, s.el, [s.name, v ? 'true' : 'false']);
+    });
+    getter(AnimatedBoolean.prototype, 'animVal', function () { return apply(animatedBoolean, this, []); });
     // --- Longitudes ---
     const UNITS = ['', '', '%', 'em', 'ex', 'px', 'cm', 'mm', 'in', 'pt', 'pc'];
     const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%|em|ex|px|cm|mm|in|pt|pc)?\s*$/i;
@@ -908,6 +918,17 @@
   region(n);
   constantsOf(n, { SVG_TURBULENCE_TYPE_UNKNOWN: 0, SVG_TURBULENCE_TYPE_FRACTALNOISE: 1, SVG_TURBULENCE_TYPE_TURBULENCE: 2,
     SVG_STITCHTYPE_UNKNOWN: 0, SVG_STITCHTYPE_STITCH: 1, SVG_STITCHTYPE_NOSTITCH: 2 });
+  n = 'SVGFEConvolveMatrixElement';
+  animated(n, 'in1', 'in');
+  integer(n, 'orderX', 3, 'order', 0); integer(n, 'orderY', 3, 'order', 1);
+  lists(n, 'kernelMatrix', 'SVGAnimatedNumberList', 'o');
+  value(n, 'divisor', 'divisor', 1, -1); value(n, 'bias', 'bias', 0, -1);
+  integer(n, 'targetX', 0); integer(n, 'targetY', 0);
+  enumeration(n, 'edgeMode', ['', 'duplicate', 'wrap', 'none'], 1);
+  value(n, 'kernelUnitLengthX', 'kernelUnitLength', 0, 0); value(n, 'kernelUnitLengthY', 'kernelUnitLength', 0, 1);
+  on(n, 'preserveAlpha', el => make(loaded().SVGAnimatedBoolean, { __proto__: null, el, name: 'preserveAlpha' }));
+  region(n);
+  numbered(n, 'SVG_EDGEMODE_', ['DUPLICATE', 'WRAP', 'NONE']);
   n = 'SVGFEDisplacementMapElement';
   animated(n, 'in1', 'in'); animated(n, 'in2', 'in2'); value(n, 'scale', 'scale', 0, -1);
   enumeration(n, 'xChannelSelector', ['', 'R', 'G', 'B', 'A'], 4);

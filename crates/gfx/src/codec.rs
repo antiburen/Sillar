@@ -2,6 +2,7 @@
 //! entrada como hostil: valida cada indice, numero, enumerado y el equilibrio de pilas, y
 //! nunca reserva memoria segun un tamano declarado sin comprobar antes que caben los bytes.
 
+use crate::convolve::{Convolution, Edge, MAX_KERNEL};
 use crate::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
 use crate::geom::{Color, Point, Rect, Transform};
 use crate::list::*;
@@ -440,6 +441,22 @@ impl W {
                     self.u8(channels.0);
                     self.u8(channels.1);
                 }
+                Primitive::Convolve { input, convolution: c } => {
+                    self.u8(15);
+                    self.input(*input);
+                    self.u16(c.order.0);
+                    self.u16(c.order.1);
+                    self.u16(c.kernel.len().min(MAX_KERNEL) as u16);
+                    for v in c.kernel.iter().take(MAX_KERNEL) {
+                        self.f(*v);
+                    }
+                    self.f(c.divisor);
+                    self.f(c.bias);
+                    self.u16(c.target.0);
+                    self.u16(c.target.1);
+                    self.u8(c.edge as u8);
+                    self.u8(u8::from(c.preserve_alpha));
+                }
             }
         }
     }
@@ -692,6 +709,19 @@ impl R<'_> {
                     let (input, map) = (self.input(i)?, self.input(i)?);
                     let by = [self.f()?, self.f()?, self.f()?, self.f()?];
                     Primitive::Displace { input, map, by, channels: (self.u8()?.min(3), self.u8()?.min(3)) }
+                }
+                15 => {
+                    let input = self.input(i)?;
+                    let order = (self.u16()?, self.u16()?);
+                    let count = usize::from(self.u16()?);
+                    if count > MAX_KERNEL {
+                        return Err(DecodeError::TooLarge);
+                    }
+                    let kernel = (0..count).map(|_| self.f()).collect::<Res<_>>()?;
+                    let (divisor, bias, target) = (self.f()?, self.f()?, (self.u16()?, self.u16()?));
+                    let edge = *Edge::ALL.get(usize::from(self.u8()?)).ok_or(DecodeError::BadValue)?;
+                    let convolution = Convolution { order, kernel, divisor, bias, target, edge, preserve_alpha: self.flag()? };
+                    Primitive::Convolve { input, convolution: Box::new(convolution) }
                 }
                 _ => return Err(DecodeError::BadValue),
             };

@@ -183,6 +183,7 @@ const FILTERS: &[(&str, &str)] = &[
     ("feColorMatrix", "SVGFEColorMatrixElement"),
     ("feComponentTransfer", "SVGFEComponentTransferElement"),
     ("feComposite", "SVGFECompositeElement"),
+    ("feConvolveMatrix", "SVGFEConvolveMatrixElement"),
     ("feDisplacementMap", "SVGFEDisplacementMapElement"),
     ("feDropShadow", "SVGFEDropShadowElement"),
     ("feFlood", "SVGFEFloodElement"),

@@ -1541,6 +1541,39 @@ fn svg_noise_and_displacement_filters() {
     assert_eq!((at(&px, 140, 40), at(&px, 115, 15)), (white, blue));
 }
 
+/// `feConvolveMatrix` como en Chrome 159: el nucleo girado, los bordes de la subregion y el
+/// `preserveAlpha`; con atributos que no casan no pinta nada.
+#[test]
+fn svg_convolution_filter() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=100 height=100><filter id=f color-interpolation-filters=sRGB filterUnits=userSpaceOnUse x=0 y=0 width=100 height=100>\
+         <feConvolveMatrix id=c kernelMatrix='0 0 0 0 0 1 0 0 0' /></filter>\
+         <g filter='url(#f)'><rect x=30 y=30 width=20 height=20 fill=red /></g></svg>",
+    );
+    let at = |px: &[u8], x| pixel(px, W, x, 40);
+    let (red, white) = ((255, 0, 0), (255, 255, 255));
+    // El coeficiente a la derecha del centro lee, girado, el pixel de la izquierda.
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((at(&px, 30), at(&px, 31), at(&px, 50)), (white, red, red));
+    t.js("c.kernelMatrix.baseVal.initialize(document.querySelector('svg').createSVGNumber()); 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((at(&px, 31), at(&px, 40)), (white, white), "con un coeficiente no hay nucleo de 3 x 3");
+    // Una fila de cinco que promedia: en el borde del cuadro, tres de cinco.
+    t.js("c.setAttribute('order', '5 1'); c.setAttribute('kernelMatrix', '1 1 1 1 1'); 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!((at(&px, 30), at(&px, 40)), ((255, 102, 102), red));
+    // Con `none`, el borde de la subregion no corta lo que se lee; con `duplicate`, se repite.
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=100 height=100><filter id=f color-interpolation-filters=sRGB filterUnits=userSpaceOnUse x=0 y=0 width=100 height=100>\
+         <feConvolveMatrix id=c order='21 1' kernelMatrix='1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1' edgeMode=none x=30 width=20 /></filter>\
+         <g filter='url(#f)'><rect x=30 y=30 width=20 height=20 fill=red /><rect x=50 y=30 width=20 height=20 fill=blue /></g></svg>",
+    );
+    assert_eq!(at(&raster(&t.paint(), W, H), 49), (134, 0, 121));
+    t.js("c.setAttribute('edgeMode', 'duplicate'); 0");
+    assert_eq!(at(&raster(&t.paint(), W, H), 49), red);
+}
+
 /// La imagen de un `feImage` se pide con las reglas de las imagenes: `img-src` la puede negar.
 #[test]
 fn svg_filter_images_obey_the_policy() {

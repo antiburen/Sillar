@@ -14,6 +14,7 @@
 pub mod blend;
 pub mod codec;
 pub mod colrpaint;
+pub mod convolve;
 pub mod filter;
 pub mod geom;
 pub mod idle;

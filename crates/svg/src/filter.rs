@@ -1,12 +1,13 @@
 //! `filter`: las funciones de CSS y los `<filter>` que cita, que pasan a ser grafos de rsm-gfx en
-//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (`feConvolveMatrix` y las
-//! de luz) el `<filter>` no se aplica: el elemento se pinta sin el.
+//! las coordenadas del elemento. Con una primitiva que no se sabe hacer (las de luz) el `<filter>`
+//! no se aplica: el elemento se pinta sin el.
 
 use crate::props::{length, parse_color_in, reference_id};
 use crate::{Hidden, Renderer, Resources, State, fit, util};
 use rsm_css::values::FilterOp;
 use rsm_css::{ComputedStyle, DeclarationBlock, ParseOptions, PropertyValue, StyleEngine, Value};
 use rsm_dom::{Document, Namespace, NodeId};
+use rsm_gfx::convolve::{Convolution, Edge, MAX_KERNEL};
 use rsm_gfx::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
 use rsm_gfx::noise::{MAX_OCTAVES, Turbulence};
 use rsm_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Item, Point, Rect, Transform};
@@ -340,6 +341,59 @@ impl Renderer<'_> {
         }
     }
 
+    /// Un `feConvolveMatrix`: transparente si sus atributos no casan, y `None` si el nucleo es
+    /// mayor de lo que se aplica.
+    fn convolution(&self, n: NodeId, input: Input) -> Option<Primitive> {
+        let text = |name: &str| self.doc.attr(n, name).map(str::trim);
+        let integers = |name: &str| {
+            let split = |v: &str| {
+                v.split(|c: char| c == ',' || c.is_ascii_whitespace())
+                    .filter(|x| !x.is_empty())
+                    .take(3)
+                    .map(|x| x.parse::<i64>())
+                    .collect::<Result<Vec<_>, _>>()
+            };
+            text(name).and_then(|v| split(v).ok()).filter(|v| v.len() == 1 || v.len() == 2)
+        };
+        let nothing = Some(Primitive::Flood(Color::TRANSPARENT));
+        let (w, h) = integers("order").map_or((3, 3), |v| (v[0], v.get(1).copied().unwrap_or(v[0])));
+        if w <= 0 || h <= 0 {
+            return nothing;
+        }
+        if w.saturating_mul(h) > MAX_KERNEL as i64 {
+            return None;
+        }
+        let kernel: Vec<f32> = text("kernelMatrix").map_or_else(Vec::new, |v| {
+            v.split(|c: char| c == ',' || c.is_ascii_whitespace())
+                .filter(|x| !x.is_empty())
+                .take(MAX_KERNEL + 1)
+                .map_while(|x| x.parse().ok().map(bounded))
+                .collect()
+        });
+        let target = |name: &str, side: i64| text(name).and_then(|v| v.parse::<i64>().ok()).unwrap_or(side / 2);
+        let (tx, ty) = (target("targetX", w), target("targetY", h));
+        if kernel.len() as i64 != w * h || !(0..w).contains(&tx) || !(0..h).contains(&ty) {
+            return nothing;
+        }
+        let sum: f32 = kernel.iter().sum();
+        // Sin divisor, o con cero, la suma del nucleo; y si tambien es cero, uno.
+        let divisor = text("divisor").and_then(|v| v.parse().ok()).map(bounded).filter(|v| *v != 0.0).unwrap_or(sum);
+        let convolution = Convolution {
+            order: (w as u16, h as u16),
+            kernel,
+            divisor: if divisor == 0.0 { 1.0 } else { divisor },
+            bias: text("bias").and_then(|v| v.parse().ok()).map(bounded).unwrap_or(0.0),
+            target: (tx as u16, ty as u16),
+            edge: match text("edgeMode") {
+                Some("wrap") => Edge::Wrap,
+                Some("none") => Edge::None,
+                _ => Edge::Duplicate,
+            },
+            preserve_alpha: text("preserveAlpha") == Some("true"),
+        };
+        Some(Primitive::Convolve { input, convolution: Box::new(convolution) })
+    }
+
     /// Un `feTurbulence` con la subregion `area`.
     fn turbulence(&self, n: NodeId, area: Rect) -> Primitive {
         let text = |name: &str| self.doc.attr(n, name).map(str::trim);
@@ -439,6 +493,7 @@ impl Renderer<'_> {
                 let (x, y) = pair("radius", 0.0);
                 Primitive::Morphology { input: first(), dilate: text("operator") == Some("dilate"), x: x * unit.0, y: y * unit.1 }
             }
+            "feConvolveMatrix" => return self.convolution(n, first()),
             "feDisplacementMap" => {
                 let (input, map) = both();
                 let scale = number("scale", 0.0);

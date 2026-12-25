@@ -2,6 +2,7 @@
 //! del tamano de lo que se filtra.
 
 use crate::blend::{self, composite_row_steady};
+use crate::convolve::{Convolution, Edge};
 use crate::geom::{Color, IRect, Point, Rect, Transform};
 use crate::list::{BlendMode, DisplayList, Item};
 use crate::noise::Turbulence;
@@ -17,7 +18,7 @@ pub const MAX_SURFACE: usize = 1 << 22;
 /// Pixeles de todas las superficies que viven a la vez (64 MB).
 pub const MAX_LIVE: usize = 1 << 24;
 /// Trabajo de un grafo: pixeles por el peso de cada paso (una pasada sencilla, 1).
-pub const MAX_WORK: usize = 1 << 27;
+pub const MAX_WORK: usize = 1 << 28;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Graph {
@@ -122,6 +123,10 @@ pub enum Primitive {
     /// Un dibujo aparte (`feImage`).
     Drawing(Drawing),
     Turbulence(Turbulence),
+    Convolve {
+        input: Input,
+        convolution: Box<Convolution>,
+    },
     /// Mueve cada pixel de `input` segun dos canales (0 rojo, 1 verde, 2 azul, 3 alfa) de `map`.
     Displace {
         input: Input,
@@ -181,7 +186,8 @@ impl Primitive {
             | Self::Matrix { input, .. }
             | Self::Transfer { input, .. }
             | Self::Morphology { input, .. }
-            | Self::Tile { input, .. } => vec![*input],
+            | Self::Tile { input, .. }
+            | Self::Convolve { input, .. } => vec![*input],
             Self::Displace { input, map, .. } => vec![*input, *map],
             Self::Blend { top, bottom, .. } | Self::Composite { top, bottom, .. } | Self::Arithmetic { top, bottom, .. } => vec![*top, *bottom],
             Self::Merge(v) => v.clone(),
@@ -250,6 +256,7 @@ impl Graph {
                 Primitive::Morphology { x, y, .. } => far(*x).max(far(*y)),
                 // El canal va de -1/2 a 1/2.
                 Primitive::Displace { by, .. } => far((by[0].abs() + by[2].abs()) / 2.0).max(far((by[1].abs() + by[3].abs()) / 2.0)),
+                Primitive::Convolve { convolution, .. } => f32::from(convolution.order.0.max(convolution.order.1)),
                 _ => 0.0,
             };
         }
@@ -259,7 +266,12 @@ impl Graph {
     /// Si lo que se ve de el depende de lo que hay en cualquier otra parte de su region: se
     /// calcula entera, y no solo lo que se va a pintar.
     pub(crate) fn whole(&self) -> bool {
-        self.steps.iter().any(|s| matches!(s.primitive, Primitive::Tile { .. }))
+        self.steps.iter().any(|s| match &s.primitive {
+            Primitive::Tile { .. } => true,
+            // Lo de un borde sale del contrario.
+            Primitive::Convolve { convolution, .. } => convolution.edge == Edge::Wrap,
+            _ => false,
+        })
     }
 
     /// El ultimo paso que usa cada valor: la fuente (0), su alfa (1) y cada paso.
@@ -297,6 +309,7 @@ impl Graph {
         let px = area.w.max(0) as usize * area.h.max(0) as usize;
         let weight = |s: &Step| match &s.primitive {
             Primitive::Turbulence(n) => 2 * n.octaves.min(crate::noise::MAX_OCTAVES) as usize + 1,
+            Primitive::Convolve { convolution, .. } => convolution.kernel.len().max(1),
             _ => 1,
         };
         let work = self.steps.iter().map(weight).sum::<usize>();
@@ -363,6 +376,7 @@ impl Graph {
                     (tile(&get(&values, *input, is), at, *from), is)
                 }
                 Primitive::Turbulence(noise) => (noise.pixels(at), linear),
+                Primitive::Convolve { input, convolution } => (convolution.apply(&get(&values, *input, linear), at, step.area), linear),
                 Primitive::Displace { input, map, by, channels } => {
                     let data = get(&values, *input, linear);
                     // Un mapa que la pagina no puede leer no decide de donde se lee: se tardaria mas
@@ -503,7 +517,7 @@ const RECIPROCAL: [u32; 256] = {
 /// El color `c`, premultiplicado por `a`, sin premultiplicar: `(c * 255 + a / 2) / a`, y 0 con
 /// `a` 0.
 #[inline(always)]
-fn straight(c: u8, a: u8) -> usize {
+pub(crate) fn straight(c: u8, a: u8) -> usize {
     let n = u32::from(c) * 255 + u32::from(a) / 2;
     (n.wrapping_mul(RECIPROCAL[usize::from(a)]) >> 24).min(255) as usize
 }

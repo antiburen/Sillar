@@ -149,7 +149,7 @@ No soportado o pendiente:
   `backdrop-filter` no se aplica
   dentro de un grupo con opacidad, mezcla o filtro propios, ni a más de dos niveles.
 - `scroll-padding` y `scroll-margin` se aplican al saltar a un fragmento, en `scrollIntoView()` y con `scroll-snap`.
-- Filtros SVG (`filter`, `url(#id)` en SVG y en HTML): sin `feConvolveMatrix` ni las primitivas de luz (con alguna, el `<filter>` entero no se aplica), sin `<filter>` de otro
+- Filtros SVG (`filter`, `url(#id)` en SVG y en HTML): sin las primitivas de luz (con alguna, el `<filter>` entero no se aplica), sin `<filter>` de otro
   archivo y sin `backdrop-filter: url()`. Bajo un giro o un sesgo se calculan en ejes del dispositivo. En HTML la caja
   de referencia es la de borde del elemento, como dice la norma (Chrome le suma sus descendientes posicionados o
   transformados); en un elemento en línea partido, cada trozo lleva la suya, y un
@@ -160,7 +160,9 @@ No soportado o pendiente:
   `feTurbulence` da los pixeles de Chrome salvo dos o tres niveles, con nueve octavas como mucho.
   `feDisplacementMap` no mueve nada (pasa su entrada) cuando el mapa sale de algo que la pagina no puede leer:
   una imagen de otro origen en `feImage` (tambien a traves de los filtros de dentro), o la propia fuente si
-  lleva imagenes o es un elemento HTML (Chrome solo se abstiene con lo de otro origen). Un filtro que pide demasiado trabajo para su superficie no se aplica.
+  lleva imagenes o es un elemento HTML (Chrome solo se abstiene con lo de otro origen). Un filtro que pide demasiado trabajo para su superficie no se aplica, ni un nucleo de
+  `feConvolveMatrix` de mas de 256 coeficientes. Los de un nucleo son pixeles de la superficie (sin
+  `kernelUnitLength`).
 - `filter` en un contenedor no afecta a los `<iframe>` que tiene dentro (se componen aparte), a diferencia de Chrome.
   Sí llega a imágenes de otro origen y a vídeos y WebGL dentro de la capa.
 - SVG: `foreignObject`, `textPath`, animaciones y patrones en el relleno de texto. Un `<image>` dentro de

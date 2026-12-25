@@ -141,8 +141,15 @@ fn las_primitivas_que_se_pintan_reflejan_sus_atributos() {
             .map(t => tag(add(t)));
         eq(made.join(), 'SVGFEBlendElement,SVGFEColorMatrixElement,SVGFEComponentTransferElement,SVGFECompositeElement,SVGFEDropShadowElement,SVGFEFloodElement,SVGFEGaussianBlurElement,SVGFEMergeElement,SVGFEMergeNodeElement,SVGFEMorphologyElement,SVGFEOffsetElement,SVGFEFuncRElement,SVGFEFuncAElement');
         assert(mk('feFuncG') instanceof SVGComponentTransferFunctionElement);
-        eq(['SVGFEConvolveMatrixElement', 'SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
-        eq(tag(mk('feConvolveMatrix')), 'SVGElement');
+        eq(['SVGFEDiffuseLightingElement'].filter(n => n in window).length, 0, 'lo que no se pinta no tiene nombre');
+        eq(tag(mk('feDiffuseLighting')), 'SVGElement');
+        const k = add('feConvolveMatrix', { order: '5 2', kernelMatrix: '1 2 3', targetY: '-1' });
+        eq([tag(k), k.orderX.baseVal, k.orderY.animVal, k.targetX.baseVal, k.targetY.baseVal, k.divisor.baseVal, k.bias.baseVal, k.edgeMode.baseVal,
+            k.preserveAlpha.baseVal, k.kernelMatrix.baseVal.length, k.kernelUnitLengthX.baseVal].join(), 'SVGFEConvolveMatrixElement,5,2,0,-1,1,0,1,false,3,0');
+        k.orderX.baseVal = 7.9; k.targetY.baseVal = 1.9; k.preserveAlpha.baseVal = 1; k.edgeMode.baseVal = SVGFEConvolveMatrixElement.SVG_EDGEMODE_NONE;
+        eq(['order', 'targetY', 'preserveAlpha', 'edgeMode'].map(a => k.getAttribute(a)).join(), '7 2,1,true,none');
+        assert(k.preserveAlpha instanceof SVGAnimatedBoolean && k.orderX === k.orderX);
+        k.remove();
         const noise = add('feTurbulence', { baseFrequency: '1 2', numOctaves: '3.5', seed: '2.5' });
         eq([tag(noise), noise.baseFrequencyX.baseVal, noise.baseFrequencyY.animVal, noise.numOctaves.baseVal, noise.seed.baseVal, noise.type.baseVal, noise.stitchTiles.baseVal].join(),
             'SVGFETurbulenceElement,1,2,1,2.5,2,2');
