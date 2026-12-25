@@ -84,6 +84,9 @@ fn wait_polling<T>(rx: &Receiver<T>, child: &dyn Child, want: usize, limits: Lim
             }
         }
     }
+    // La CPU, la de ahora: si el proceso murio antes de la primera vista, la del principio no dice
+    // nada.
+    let cpu = child.cpu().map_or(cpu, |now| now.max(cpu));
     let reason = format!(
         "{} de {want} mensajes, {} ms de CPU, {} ms sin avanzar, {} ms en total{}{why}",
         got.len(),

@@ -47,6 +47,9 @@ const LINGER: Duration = Duration::from_secs(10);
 /// arranque sano puede tardar mucho mas de reloj; un tope de reloj (20 s) lo daba por fallido.
 const START_STALL: Duration = Duration::from_secs(15);
 const START_CPU_LIMIT: Duration = Duration::from_secs(60);
+/// Intentos de arrancar un proceso de medios que no llega a nacer, y lo que se espera entre ellos.
+const BIRTH_ATTEMPTS: u32 = 2;
+const BIRTH_RETRY: Duration = Duration::from_millis(500);
 /// Lo que se espera a la lista de formatos tras pedirla a un proceso que ya saludo.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -605,10 +608,32 @@ impl Inner {
         owner: Option<(u32, MediaProfile)>,
         profile: MediaProfile,
     ) -> Result<(Arc<Process>, std::sync::mpsc::Receiver<FromMedia>), String> {
+        let mut attempt = 1;
+        loop {
+            match self.launch_once(owner, profile) {
+                // Windows no siempre puede crear un proceso en ese momento (sin memoria de
+                // escritorio, una DLL que no inicializa...): otra vez antes de darlo por perdido.
+                Err((_, true)) if attempt < BIRTH_ATTEMPTS => {
+                    attempt += 1;
+                    std::thread::sleep(BIRTH_RETRY);
+                }
+                Err((e, _)) if attempt > 1 => return Err(format!("{e}; {attempt} intentos")),
+                r => return r.map_err(|(e, _)| e),
+            }
+        }
+    }
+
+    /// Un intento de [`Self::launch`]. El error dice tambien si el proceso no llego a nacer (no se
+    /// pudo crear, o termino sin saludar).
+    fn launch_once(
+        self: &Arc<Self>,
+        owner: Option<(u32, MediaProfile)>,
+        profile: MediaProfile,
+    ) -> Result<(Arc<Process>, std::sync::mpsc::Receiver<FromMedia>), (String, bool)> {
         // Unico sitio por el que nace un proceso de medios: con el ajuste apagado, el perfil de
         // aislamiento menor no se lanza lo pida quien lo pida.
         if profile == MediaProfile::Extensions && !self.extensions.load(Ordering::Acquire) {
-            return Err("el video WebM esta desactivado en la configuracion".into());
+            return Err(("el video WebM esta desactivado en la configuracion".into(), false));
         }
         let mut cfg = sandbox::media_config(profile);
         let (arg, env) = match profile {
@@ -624,7 +649,7 @@ impl Inner {
         }
         cfg.memory_limit = MEMORY_LIMIT;
         cfg.limits = media::channel_limits();
-        let (process, chan) = sandbox::launch(&cfg).map_err(|e| e.to_string())?;
+        let (process, chan) = sandbox::launch(&cfg).map_err(|e| (e.to_string(), true))?;
         // Decodifica en tiempo real: con el equipo cargado no puede esperar turno como los demas.
         let _ = process.set_realtime_media();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -651,15 +676,20 @@ impl Inner {
                     (_, None) => {}
                 }
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| (e.to_string(), false))?;
         let p = Arc::new(Process { id, process, chan, idle: Mutex::new(None), dead: AtomicBool::new(false) });
         let limits = startup::Limits { stall: self.cfg.start_stall.unwrap_or(START_STALL), cpu_limit: self.cfg.start_cpu_limit.unwrap_or(START_CPU_LIMIT) };
         let (got, waited) = startup::wait(&rx, &p.process, 1, limits, &|| true);
         match got.first() {
             Some(FromMedia::Hello { version }) if *version == rsm_protocol::media::MEDIA_PROTOCOL_VERSION => Ok((p, rx)),
             _ => {
+                // Codigo de salida si ya termino (con el canal roto, termina enseguida): dice si fue
+                // el propio proceso o el sistema al cargarlo.
+                let code = p.process.wait(Some(Duration::from_millis(500))).ok().flatten();
+                let exit = code.map_or(String::new(), |c| format!(", salida 0x{c:08X}"));
                 let _ = p.process.kill();
-                Err(format!("el proceso de medios no arranco ({waited})"))
+                // Uno vivo que no saluda (colgado o dormido) no se reintenta.
+                Err((format!("el proceso de medios no arranco ({waited}{exit})"), got.is_empty() && code.is_some()))
             }
         }
     }

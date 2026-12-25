@@ -140,6 +140,27 @@ fn media_start_is_limited_by_progress_and_cpu_not_wall_clock() {
     assert!(spinning.contains("no arranco") && spinning.ends_with("tope de CPU)"), "{spinning}");
 }
 
+/// Termina al nacer con el codigo con que Windows dice que una DLL no se pudo inicializar.
+#[test]
+fn media_child_dies() {
+    if sandbox::is_sandboxed_child() {
+        std::process::exit(0xC000_0142u32 as i32);
+    }
+}
+
+/// El proceso de medios que no llega a nacer se vuelve a intentar una vez, y el fallo dice con que
+/// codigo termino.
+#[test]
+fn a_media_process_that_dies_at_birth_is_retried_once_and_says_how_it_ended() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let args = ["media_child_dies", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect();
+    let cfg = MediaConfig { null_audio: true, launch_args: Some(args), ..MediaConfig::default() };
+    let e = rsmium::host::media::MediaHub::new(cfg, Arc::new(|_| {})).check_start().unwrap_err();
+    assert!(e.contains("no arranco") && e.contains("salida 0xC0000142") && e.ends_with("; 2 intentos"), "{e}");
+}
+
 /// Mientras arranca el proceso de medios de un renderer, cerrar ese renderer (lo hace el hilo de
 /// la interfaz) vuelve en el acto, sin esperar al arranque; y el proceso que acaba arrancando se
 /// termina en vez de quedarse sin dueno.
