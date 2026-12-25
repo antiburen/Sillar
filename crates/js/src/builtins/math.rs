@@ -1,5 +1,6 @@
 //! Math.
 
+use super::math_exact;
 use super::*;
 
 fn num(rt: &mut Runtime, a: &Args, i: usize) -> Res<f64> {
@@ -26,22 +27,22 @@ fn unary(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::number(match which {
         0 => x.abs(),
         1 => x.acos(),
-        2 => x.acosh(),
+        2 => math_exact::acosh(x),
         3 => x.asin(),
-        4 => x.asinh(),
+        4 => math_exact::asinh(x),
         5 => x.atan(),
-        6 => x.atanh(),
-        7 => x.cbrt(),
+        6 => math_exact::atanh(x),
+        7 => math_exact::cbrt(x),
         8 => x.ceil(),
         9 => (crate::numconv::to_int32(x) as u32).leading_zeros() as f64,
         10 => x.cos(),
         11 => x.cosh(),
         12 => x.exp(),
-        13 => x.exp_m1(),
+        13 => math_exact::expm1(x),
         14 => x.floor(),
         15 => (x as f32) as f64,
         16 => x.ln(),
-        17 => x.ln_1p(),
+        17 => math_exact::log1p(x),
         18 => x.log10(),
         19 => x.log2(),
         20 => round(x),

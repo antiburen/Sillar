@@ -17,6 +17,7 @@ mod global;
 pub(crate) mod iter;
 mod json;
 mod math;
+mod math_exact;
 mod number;
 mod object;
 pub(crate) mod promise;

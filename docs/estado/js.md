@@ -96,6 +96,10 @@ prometen que `Collator` ordene con `emoji`, `eor` o `phonebk` ni que `NumberForm
 - Datos: CLDR 48.1 y Unicode 17 en 535 832 bytes dentro del ejecutable, generados por `crates/js/tools/gen_intl.py`. Se
   leen sin copiarlos y solo si la página los usa. Los objetos de `Intl` añaden 19 KiB de heap y unos 0,05 ms a cada runtime
   (de 312 a 331 KiB y de 0,54 a 0,60 ms).
+- `Math`: `cbrt`, `expm1` y `log1p` redondeadas correctamente y `asinh`, `acosh` y `atanh` con sus fórmulas sobre ellas
+  (bit a bit como Chrome salvo en menos de un argumento de cada 5 000, donde Chrome no redondea bien). El resto son las de
+  la biblioteca del sistema: `sin`, `cos`, `tan` y las hiperbólicas difieren de Chrome en el último bit en parte de los
+  argumentos, como Firefox.
 - Privacidad: el idioma es el de `navigator.language` y el nombre de la zona se deduce de la tabla de `Date`: se anuncia la
   primera de las que comparten reglas (`Europe/Madrid` para toda Europa central), o `Etc/Unknown` si no encaja ninguna.
 - Varios realms por runtime, cada uno con su global e intrínsecos; una función corre en el suyo. Las pruebas `cross-realm`
