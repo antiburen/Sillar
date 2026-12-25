@@ -1,0 +1,26 @@
+# rsm-intl
+
+The data and algorithms behind `Intl` (ECMA-402) that know nothing about the JavaScript engine, so that `rsm-js`
+only keeps the `Intl.*` objects.
+
+## Allowed dependencies
+`rsm-js-base` (its strings and Unicode tables). Never the runtime.
+
+## Public interface
+- `data`: the CLDR and UCD tables in `data/intl.bin`, read in place.
+- `locale`: BCP 47 tags (`Tag`), canonical form and likely subtags.
+- `locale_info`: what is usual in a region or language.
+- `collator`: comparison of strings (`Collator`).
+- `plural`: the plural category of a number.
+- `segmenter`: grapheme, word and sentence boundaries.
+
+## Security invariants
+- No `unsafe`. Reading the data never goes out of bounds: a bad offset gives an empty node.
+- Its inputs are strings of pages: none of the algorithms may panic on them.
+
+## How to test
+`cargo test -p rsm-intl` (with `RSM_UCD_DIR` set, the UCD break tests too).
+
+## Key files
+`src/data.rs`, `src/locale.rs`, `src/collator.rs`, `src/segmenter.rs`; `tools/gen_intl.py` and
+`tools/gen_locale_info.py` generate `data/`.

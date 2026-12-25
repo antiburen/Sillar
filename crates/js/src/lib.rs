@@ -129,7 +129,7 @@
 //!
 //! # `Intl`
 //!
-//! Los datos salen de CLDR y van en el ejecutable (`data/intl.bin`, con su licencia al lado;
+//! Los datos salen de CLDR y van en el ejecutable (`data/intl.bin` de `rsm-intl`, con su licencia al lado;
 //! los genera `tools/gen_intl.py`). Se leen donde estan: no se copian ni se descodifican.
 //! El idioma por defecto es el que fije el anfitrion con [`Runtime::set_default_locale`] y la
 //! zona horaria local es la tabla de `Date`, cuyo nombre se deduce de ella.

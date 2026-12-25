@@ -3,11 +3,11 @@
 JavaScript engine: lexer, parser, bytecode compiler, virtual machine, garbage collector, builtins,
 RegExp, `Intl` and ES modules. It knows nothing about the DOM: the embedder exposes its objects through
 host functions and classes. The base (value, strings, numbers, BigInt, Unicode) lives in `rsm-js-base`, the
-front end (lexer, AST, parser, RegExp) in `rsm-js-syntax` and the bytecode compiler in `rsm-js-compiler`; this
-crate re-exports `Value`.
+front end (lexer, AST, parser, RegExp) in `rsm-js-syntax`, the bytecode compiler in `rsm-js-compiler` and the data
+and algorithms of `Intl` in `rsm-intl`; this crate re-exports `Value`.
 
 ## Allowed dependencies
-`rsm-js-base`, `rsm-js-syntax`, `rsm-js-compiler`, `rsm-shmem` (`SharedArrayBuffer`), `rsm-temporal` (`Temporal`).
+`rsm-js-base`, `rsm-js-syntax`, `rsm-js-compiler`, `rsm-intl`, `rsm-shmem` (`SharedArrayBuffer`), `rsm-temporal` (`Temporal`).
 
 ## Public interface
 - `Runtime` with `Limits`: `eval`, modules (`compile_module`, `link_module`, `evaluate_module`), realms,

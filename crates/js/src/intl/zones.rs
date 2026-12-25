@@ -1,5 +1,5 @@
 //! Las zonas horarias con nombre. Los nombres, sus alias y el que anuncia cada uno salen de CLDR
-//! (`bcp47/timezone.json`, en `data/intl.bin`); sus cambios de hora los da quien incrusta el motor
+//! (`bcp47/timezone.json`, en los datos de `rsm-intl`); sus cambios de hora los da quien incrusta el motor
 //! ([`set_zone_rules`]), que es quien tiene la base del sistema.
 
 use super::*;

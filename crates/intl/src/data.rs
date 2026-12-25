@@ -4,10 +4,10 @@
 //! descodificarlos al arrancar: una pagina que no usa `Intl` no toca ni una pagina de ellos.
 //! Todos los accesos estan comprobados; un desplazamiento fuera de rango da un nodo vacio.
 
-static BLOB: &[u8] = include_bytes!("../../data/intl.bin");
+static BLOB: &[u8] = include_bytes!("../data/intl.bin");
 
 /// Idiomas con datos propios.
-pub(crate) const LOCALES: [&str; 13] = ["ca", "de", "en", "en-GB", "es", "es-419", "es-MX", "eu", "fr", "gl", "it", "pt", "pt-PT"];
+pub const LOCALES: [&str; 13] = ["ca", "de", "en", "en-GB", "es", "es-419", "es-MX", "eu", "fr", "gl", "it", "pt", "pt-PT"];
 
 fn u32_at(o: usize) -> u32 {
     match BLOB.get(o..o.wrapping_add(4)) {
@@ -18,8 +18,10 @@ fn u32_at(o: usize) -> u32 {
 
 /// Desplazamiento de un nodo: cadena, lista, mapa o bytes, segun sepa quien lo lee.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Node(u32);
+pub struct Node(u32);
 
+// `len` cuenta los elementos de una lista o de un mapa, y `sub` es el submapa de una clave, no una resta.
+#[allow(clippy::len_without_is_empty, clippy::should_implement_trait)]
 impl Node {
     pub fn root() -> Node {
         Node(u32_at(4))
@@ -86,17 +88,17 @@ impl Node {
 }
 
 /// Tabla de la raiz.
-pub(crate) fn table(name: &str) -> Node {
+pub fn table(name: &str) -> Node {
     Node::root().sub(name)
 }
 
 /// Datos de un idioma incluido.
-pub(crate) fn locale(tag: &str) -> Node {
+pub fn locale(tag: &str) -> Node {
     table("locales").sub(tag)
 }
 
 /// u32 de una tabla de bytes.
-pub(crate) fn word(b: &[u8], i: usize) -> u32 {
+pub fn word(b: &[u8], i: usize) -> u32 {
     match b.get(i * 4..i * 4 + 4) {
         Some(b) => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
         None => 0,
@@ -104,7 +106,7 @@ pub(crate) fn word(b: &[u8], i: usize) -> u32 {
 }
 
 /// Valor de una tabla de tramos (inicio << 8 | valor) para un punto de codigo.
-pub(crate) fn run_value(table: &[u8], cp: u32) -> u8 {
+pub fn run_value(table: &[u8], cp: u32) -> u8 {
     let n = table.len() / 4;
     let (mut lo, mut hi) = (0, n);
     while lo < hi {

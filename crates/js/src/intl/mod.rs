@@ -9,7 +9,7 @@ pub(crate) use crate::builtins::*;
 pub(crate) use std::rc::Rc;
 
 pub(crate) mod collator;
-pub(crate) mod data;
+pub(crate) use rsm_intl::data;
 pub(crate) mod datetime;
 pub(crate) mod duration;
 pub(crate) mod locale;
