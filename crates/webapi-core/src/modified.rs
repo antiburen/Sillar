@@ -48,7 +48,7 @@ fn date(days: i64) -> (i64, i64, i64) {
 /// minutos al este de UTC).
 fn stamp(ms: i64, changes: &[(i64, i32)]) -> String {
     let offset = changes.iter().rev().find(|c| c.0 <= ms).or(changes.first()).map_or(0, |c| c.1);
-    let s = ms.saturating_add(i64::from(offset) * 60_000).div_euclid(1000);
+    let s = ms.saturating_add(i64::from(offset) * 1000).div_euclid(1000);
     let (year, month, day) = date(s.div_euclid(86_400));
     let t = s.rem_euclid(86_400);
     format!("{month:02}/{day:02}/{year:04} {:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
