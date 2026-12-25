@@ -173,15 +173,14 @@ fn window_this(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<()> {
 /// navegador. Siempre la misma lista; la de un documento retirado es una vacia.
 pub(crate) fn ancestor_origins(cx: &Cx, rt: &mut Runtime, this: Value) -> HostResult {
     brand(cx, rt, this, "Location")?;
-    if is_retired(cx) {
-        return string_list(cx, rt, Vec::new());
-    }
-    let known = cx.slot_get(rt, this, "ancestorOrigins")?;
+    let retired = is_retired(cx);
+    let key = if retired { "noAncestorOrigins" } else { "ancestorOrigins" };
+    let known = cx.slot_get(rt, this, key)?;
     if known.is_object() {
         return Ok(known);
     }
-    let items = cx.page.borrow().frame.ancestor_origins.iter().map(|o| o.encode_utf16().collect()).collect();
+    let items = if retired { Vec::new() } else { cx.page.borrow().frame.ancestor_origins.iter().map(|o| o.encode_utf16().collect()).collect() };
     let list = string_list(cx, rt, items)?;
-    cx.slot_set(rt, this, "ancestorOrigins", list)?;
+    cx.slot_set(rt, this, key, list)?;
     Ok(list)
 }
