@@ -341,7 +341,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | profile | sys, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
 | gpuproc | sys, media, protocol, webgl, webgl-gpu | isolated GPU process: window compositing, video with DXVA, WebGL on Direct3D 11 |
-| mediaproc | sys, media, protocol | isolated media process: Media Foundation on hostile data, talks only to the browser |
+| mediaproc | sys, media, protocol | isolated media process: Media Foundation on hostile data (players and the standalone H.264 decoders for WebCodecs), talks only to the browser |
 | captureproc | sys, media, protocol | isolated capture process: the only one that talks to camera and microphone drivers; lists devices and writes open streams into shared memory |
 | host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the queue to the interface thread |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |

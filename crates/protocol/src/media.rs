@@ -9,7 +9,7 @@ use crate::wire::{Bytes, DecodeError, Reader, Wire, Writer};
 use crate::wire_enum;
 
 /// Version de este protocolo.
-pub const MEDIA_PROTOCOL_VERSION: u16 = 5;
+pub const MEDIA_PROTOCOL_VERSION: u16 = 6;
 /// Trozo maximo de datos del medio por mensaje.
 pub const MAX_MEDIA_CHUNK: usize = 256 << 10;
 /// Mensaje maximo en cualquiera de los dos sentidos (el mayor: un paquete de video para el
@@ -20,7 +20,33 @@ pub const MAX_MEDIA_WINDOW: u64 = 64 << 20;
 /// Formatos distintos que se anuncian.
 pub const MAX_FORMATS: usize = 64;
 
+// Decodificadores sueltos (`VideoDecoder` de WebCodecs): reciben trozos ya separados y dan cada
+// fotograma en un hueco NV12 de una memoria compartida que crea el navegador.
+
+/// Trozo comprimido mas grande (llega en partes de [`MAX_MEDIA_CHUNK`]).
+pub const MAX_CODEC_CHUNK: usize = 16 << 20;
+/// Configuracion de codec (`avcC`) mas grande.
+pub const MAX_CODEC_CONFIG: usize = 64 << 10;
+/// Huecos de fotograma de un decodificador: empieza con el minimo y pide el maximo si tiene que
+/// esperar por ellos.
+pub const MIN_CODEC_SLOTS: u32 = 2;
+pub const MAX_CODEC_SLOTS: u32 = 4;
+/// Pixeles codificados de un fotograma como mucho (8K).
+pub const MAX_CODEC_PIXELS: u64 = 7680 * 4320;
+/// Decodificadores sueltos a la vez en un proceso de medios.
+pub const MAX_CODECS: usize = 32;
+
+/// Bytes de un hueco para fotogramas codificados de hasta `width`x`height`: el plano de
+/// luminancia seguido del de croma entrelazado, ambos sin relleno entre filas, redondeado a 4 KiB.
+/// El hueco `i` empieza en `i` veces esto.
+pub fn codec_slot_len(width: u32, height: u32) -> usize {
+    let (w, h) = (width as usize, height as usize);
+    (w * h + w.div_ceil(2) * h.div_ceil(2) * 2).next_multiple_of(4096)
+}
+
 wire_enum! {
+    // rango 1..=16: reproductores (sondeo, apertura, datos, fotogramas y GPU)
+    // rango 17..=39: decodificadores sueltos
     /// Del navegador al proceso de medios.
     pub enum ToMedia {
         /// Pide la lista de formatos que este proceso decodifica de verdad.
@@ -53,10 +79,28 @@ wire_enum! {
         /// Ya se puede decodificar en el proceso de GPU: el reproductor pasa en el siguiente
         /// fotograma clave.
         GpuReady = 16 { player: PlayerId },
+        /// Abre un decodificador suelto. `codec`: `gpu::VIDEO_CODEC_H264`. `width` y `height`: el
+        /// tamano codificado que anuncia la pagina (0: no se sabe; manda el del flujo). `config`:
+        /// `avcC`; vacio, los trozos son Annex B.
+        CodecOpen = 17 { decoder: u32, codec: u8, width: u32, height: u32, config: Bytes },
+        /// Parte del trozo numero `number`, de `total` bytes, a partir de `offset`. Las partes de
+        /// un trozo llegan seguidas y en orden.
+        CodecChunk = 18 { decoder: u32, number: u32, offset: u32, total: u32, key: bool, data: Bytes },
+        /// Memoria de huecos pedida con `CodecNeeds`, con su mismo numero.
+        CodecFrames = 19 { decoder: u32, memory: u32, handle: u64, len: u64, slots: u32, width: u32, height: u32 },
+        /// Ya se copio el fotograma del hueco: se puede reusar.
+        CodecFree = 20 { decoder: u32, memory: u32, slot: u32 },
+        /// Saca todo lo pendiente de lo ya enviado y avisa con `CodecFlushed`.
+        CodecFlush = 21 { decoder: u32 },
+        /// Tira lo pendiente; lo que salga despues lleva `generation`.
+        CodecReset = 22 { decoder: u32, generation: u32 },
+        CodecClose = 23 { decoder: u32 },
     }
 }
 
 wire_enum! {
+    // rango 1..=19: reproductores (formatos, datos, estado, fotogramas y GPU)
+    // rango 20..=39: decodificadores sueltos
     /// Del proceso de medios al navegador. Todo se valida como hostil.
     pub enum FromMedia {
         Hello = 1 { version: u16 },
@@ -90,6 +134,24 @@ wire_enum! {
         /// El fotograma que se muestra a partir de ahora es de otro tamano (otra calidad): el
         /// tamano natural del video es ese.
         Resize = 19 { player: PlayerId, width: u32, height: u32 },
+        /// Un decodificador suelto necesita memoria de `slots` huecos para fotogramas de hasta
+        /// `width`x`height`. `memory` la numera. Hasta que le llega puede seguir usando la
+        /// anterior: quien copia guarda las dos hasta ver un fotograma de la nueva, y desde ese no
+        /// vuelve a la vieja.
+        CodecNeeds = 20 { decoder: u32, memory: u32, slots: u32, width: u32, height: u32 },
+        /// Fotograma del trozo `number` en el hueco `slot` de la memoria `memory`: `width`x`height`
+        /// codificados (NV12 sin relleno, ver [`codec_slot_len`]) y la zona visible dentro.
+        /// `matrix`: 0 BT.601, 1 BT.709, 2 BT.2020.
+        CodecFrame = 21 { decoder: u32, generation: u32, number: u32, memory: u32, slot: u32, width: u32, height: u32, crop_x: u32, crop_y: u32, visible_width: u32, visible_height: u32, matrix: u8, full_range: bool },
+        /// El trozo `number` entro en el decodificador: cabe otro.
+        CodecTaken = 22 { decoder: u32, generation: u32, number: u32 },
+        CodecFlushed = 23 { decoder: u32, generation: u32 },
+        /// El decodificador no sigue. `kind`: 1 datos que no se entienden, 2 configuracion no
+        /// admitida, 3 sin recursos o atascado.
+        CodecError = 24 { decoder: u32, kind: u8 },
+        /// Ya no usa ninguna memoria de huecos (llevaba tiempo sin trozos): el navegador puede
+        /// soltar las que tenga. La siguiente la pide con `CodecNeeds`.
+        CodecReleased = 25 { decoder: u32 },
     }
 }
 
@@ -99,6 +161,15 @@ fn check(ok: bool, what: &'static str) -> Result<(), DecodeError> {
 
 fn side(v: u32) -> bool {
     (1..=MAX_VIDEO_SIDE).contains(&v)
+}
+
+/// Un tamano codificado que puede tener un hueco.
+fn coded(width: u32, height: u32) -> bool {
+    side(width) && side(height) && u64::from(width) * u64::from(height) <= MAX_CODEC_PIXELS
+}
+
+fn slots(n: u32) -> bool {
+    (MIN_CODEC_SLOTS..=MAX_CODEC_SLOTS).contains(&n)
 }
 
 impl ToMedia {
@@ -133,6 +204,18 @@ impl ToMedia {
             ToMedia::GpuFrame { time, duration, width, height, .. } => check(*time >= 0 && *duration >= 0 && side(*width) && side(*height), "fotograma"),
             ToMedia::Frames { len, width, height, .. } => check(side(*width) && side(*height) && *len <= 1 << 30, "fotogramas"),
             ToMedia::Seek { ticks, .. } => check((0..=MAX_MEDIA_TICKS).contains(ticks), "salto"),
+            ToMedia::CodecOpen { codec, width, height, config, .. } => check(
+                *codec == crate::gpu::VIDEO_CODEC_H264 && ((*width, *height) == (0, 0) || coded(*width, *height)) && config.0.len() <= MAX_CODEC_CONFIG,
+                "decodificador",
+            ),
+            ToMedia::CodecChunk { offset, total, data, .. } => check(
+                data.0.len() <= MAX_MEDIA_CHUNK && *total as usize <= MAX_CODEC_CHUNK && u64::from(*offset) + data.0.len() as u64 <= u64::from(*total),
+                "trozo",
+            ),
+            ToMedia::CodecFrames { len, slots: n, width, height, .. } => {
+                check(slots(*n) && coded(*width, *height) && *len == u64::from(*n) * codec_slot_len(*width, *height) as u64, "huecos")
+            }
+            ToMedia::CodecFree { slot, .. } => check(*slot < MAX_CODEC_SLOTS, "hueco"),
             _ => Ok(()),
         }
     }
@@ -186,6 +269,18 @@ impl FromMedia {
             FromMedia::GpuPacket { time, duration, data, .. } => {
                 check(*time >= 0 && *duration >= 0 && !data.0.is_empty() && data.0.len() <= crate::gpu::MAX_GPU_PACKET, "paquete")
             }
+            FromMedia::CodecNeeds { slots: n, width, height, .. } => check(slots(*n) && coded(*width, *height), "huecos"),
+            FromMedia::CodecFrame { slot, width, height, crop_x, crop_y, visible_width, visible_height, matrix, .. } => check(
+                *slot < MAX_CODEC_SLOTS
+                    && coded(*width, *height)
+                    && side(*visible_width)
+                    && side(*visible_height)
+                    && crop_x.checked_add(*visible_width).is_some_and(|r| r <= *width)
+                    && crop_y.checked_add(*visible_height).is_some_and(|b| b <= *height)
+                    && *matrix <= 2,
+                "fotograma",
+            ),
+            FromMedia::CodecError { kind, .. } => check((1..=3).contains(kind), "error"),
             _ => Ok(()),
         }
     }
@@ -194,6 +289,67 @@ impl FromMedia {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame(width: u32, height: u32, slot_over: u32, crop_x: u32, visible_width: u32, visible_height: u32) -> FromMedia {
+        let slot = slot_over * MAX_CODEC_SLOTS;
+        FromMedia::CodecFrame {
+            decoder: 1,
+            generation: 0,
+            number: 1,
+            memory: 1,
+            slot,
+            width,
+            height,
+            crop_x,
+            crop_y: 0,
+            visible_width,
+            visible_height,
+            matrix: 1,
+            full_range: false,
+        }
+    }
+
+    /// Mutaciones aleatorias deterministas de los mensajes de los decodificadores sueltos: nunca
+    /// hay panico, y lo que se admite cumple los topes.
+    #[test]
+    fn fuzz_of_the_codec_messages() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let base = [
+            ToMedia::CodecOpen { decoder: 1, codec: 1, width: 320, height: 240, config: Bytes(vec![1, 2, 3, 4]) }.encode(),
+            ToMedia::CodecChunk { decoder: 1, number: 2, offset: 0, total: 3, key: true, data: Bytes(vec![1, 2, 3]) }.encode(),
+            ToMedia::CodecFrames { decoder: 1, memory: 1, handle: 9, len: 2 * 118_784, slots: 2, width: 320, height: 240 }.encode(),
+            ToMedia::CodecFree { decoder: 1, memory: 1, slot: 3 }.encode(),
+            FromMedia::CodecNeeds { decoder: 1, memory: 1, slots: 2, width: 1920, height: 1088 }.encode(),
+            frame(1920, 1088, 0, 0, 1920, 1080).encode(),
+            FromMedia::CodecError { decoder: 1, kind: 3 }.encode(),
+        ];
+        for i in 0..60_000 {
+            let mut b = base[i % base.len()].clone();
+            for _ in 0..1 + next() % 4 {
+                if b.is_empty() {
+                    break;
+                }
+                let p = next() as usize % b.len();
+                match next() % 3 {
+                    0 => b[p] = next() as u8,
+                    1 => b.truncate(p),
+                    _ => b.insert(p, next() as u8),
+                }
+            }
+            if let Ok(ToMedia::CodecFrames { len, .. }) = ToMedia::decode(&b) {
+                assert!(len <= u64::from(MAX_CODEC_SLOTS) * codec_slot_len(8192, 4096) as u64);
+            }
+            if let Ok(FromMedia::CodecFrame { slot, width, height, .. }) = FromMedia::decode(&b) {
+                assert!(slot < MAX_CODEC_SLOTS && u64::from(width) * u64::from(height) <= MAX_CODEC_PIXELS);
+            }
+        }
+    }
 
     #[test]
     fn round_trip_and_validation() {
@@ -212,6 +368,13 @@ mod tests {
             ToMedia::Visible { player: 3, visible: false },
             ToMedia::Close { player: 3 },
             ToMedia::Shutdown {},
+            ToMedia::CodecOpen { decoder: 1, codec: 1, width: 0, height: 0, config: Bytes(vec![]) },
+            ToMedia::CodecChunk { decoder: 1, number: 2, offset: 0, total: 3, key: true, data: Bytes(vec![1, 2, 3]) },
+            ToMedia::CodecFrames { decoder: 1, memory: 1, handle: 9, len: 2 * 118_784, slots: 2, width: 320, height: 240 },
+            ToMedia::CodecFree { decoder: 1, memory: 1, slot: 3 },
+            ToMedia::CodecFlush { decoder: 1 },
+            ToMedia::CodecReset { decoder: 1, generation: 1 },
+            ToMedia::CodecClose { decoder: 1 },
         ];
         for m in to {
             assert_eq!(ToMedia::decode(&m.encode()).unwrap(), m);
@@ -236,6 +399,12 @@ mod tests {
             FromMedia::GpuDrain { player: 1, generation: 1 },
             FromMedia::GpuRelease { player: 1, frame: 3 },
             FromMedia::GpuClose { player: 1 },
+            FromMedia::CodecNeeds { decoder: 1, memory: 1, slots: 2, width: 1920, height: 1088 },
+            frame(1920, 1088, 0, 0, 1920, 1080),
+            FromMedia::CodecTaken { decoder: 1, generation: 0, number: 7 },
+            FromMedia::CodecFlushed { decoder: 1, generation: 0 },
+            FromMedia::CodecError { decoder: 1, kind: 3 },
+            FromMedia::CodecReleased { decoder: 1 },
         ];
         for m in from {
             assert_eq!(FromMedia::decode(&m.encode()).unwrap(), m);
@@ -255,8 +424,28 @@ mod tests {
             FromMedia::GpuPacket { player: 1, generation: 0, time: -5, duration: 1, key: true, data: Bytes(vec![1]) },
             FromMedia::GpuPacket { player: 1, generation: 0, time: 0, duration: 1, key: true, data: Bytes(vec![]) },
             FromMedia::GpuOpen { player: 1, codec: 1, width: 0, height: 1080, config: Bytes(vec![]) },
+            FromMedia::CodecNeeds { decoder: 1, memory: 1, slots: 1, width: 64, height: 64 },
+            FromMedia::CodecNeeds { decoder: 1, memory: 1, slots: 5, width: 64, height: 64 },
+            FromMedia::CodecNeeds { decoder: 1, memory: 1, slots: 2, width: 8192, height: 8192 },
+            frame(64, 64, 1, 0, 64, 64),
+            frame(64, 64, 0, u32::MAX, 64, 2),
+            frame(64, 64, 0, 0, 0, 64),
+            frame(8192, 8192, 0, 0, 64, 64),
+            FromMedia::CodecError { decoder: 1, kind: 0 },
         ] {
             assert!(FromMedia::decode(&bad.encode()).is_err(), "{bad:?}");
+        }
+        for bad in [
+            ToMedia::CodecOpen { decoder: 1, codec: 2, width: 0, height: 0, config: Bytes(vec![]) },
+            ToMedia::CodecOpen { decoder: 1, codec: 1, width: 64, height: 0, config: Bytes(vec![]) },
+            ToMedia::CodecOpen { decoder: 1, codec: 1, width: 0, height: 0, config: Bytes(vec![0; MAX_CODEC_CONFIG + 1]) },
+            ToMedia::CodecChunk { decoder: 1, number: 0, offset: 2, total: 3, key: true, data: Bytes(vec![1, 2]) },
+            ToMedia::CodecChunk { decoder: 1, number: 0, offset: 0, total: u32::MAX, key: true, data: Bytes(vec![1]) },
+            ToMedia::CodecFrames { decoder: 1, memory: 1, handle: 9, len: 2 * 118_784 + 1, slots: 2, width: 320, height: 240 },
+            ToMedia::CodecFrames { decoder: 1, memory: 1, handle: 9, len: 0, slots: 0, width: 320, height: 240 },
+            ToMedia::CodecFree { decoder: 1, memory: 1, slot: 4 },
+        ] {
+            assert!(ToMedia::decode(&bad.encode()).is_err(), "{bad:?}");
         }
         assert!(FromMedia::decode(&[0xFF, 0xFF, 1, 0]).is_err());
         assert!(FromMedia::decode(&FromMedia::Ended { player: 1 }.encode()[..5]).is_err());

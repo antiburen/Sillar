@@ -16,6 +16,7 @@ mod player;
 mod remote;
 mod soft;
 
+use crate::codec;
 use cache::Cache;
 use player::{Cmd, Opened, Pulse};
 use rsm_media::mime;
@@ -174,9 +175,10 @@ struct Watched {
 
 /// Avisa de los reproductores atascados en el codigo del sistema. Su hilo se queda ahi hasta
 /// que el navegador, al no tener este proceso nada mas que hacer, lo termina.
-fn watch(chan: &Channel, list: &Mutex<Vec<Watched>>) {
+fn watch(chan: &Channel, list: &Mutex<Vec<Watched>>, codecs: &codec::Watch) {
     loop {
         std::thread::sleep(Duration::from_secs(1));
+        codecs.tick(chan);
         let mut g = list.lock().unwrap_or_else(|p| p.into_inner());
         g.retain_mut(|w| {
             let Some(pulse) = w.pulse.upgrade() else { return false };
@@ -199,8 +201,10 @@ fn watch(chan: &Channel, list: &Mutex<Vec<Watched>>) {
 
 fn run(chan: &Arc<Channel>) {
     let watched: Arc<Mutex<Vec<Watched>>> = Arc::default();
-    let (c2, w2) = (chan.clone(), watched.clone());
-    let _ = std::thread::Builder::new().name("rsm-medios-vigia".into()).stack_size(64 << 10).spawn(move || watch(&c2, &w2));
+    let watch_codecs = codec::Watch::default();
+    let (c2, w2, k2) = (chan.clone(), watched.clone(), watch_codecs.clone());
+    let _ = std::thread::Builder::new().name("rsm-medios-vigia".into()).stack_size(64 << 10).spawn(move || watch(&c2, &w2, &k2));
+    let mut codecs = codec::Codecs::new(chan.clone(), watch_codecs);
     let mut players: HashMap<u32, Handle> = HashMap::new();
     while let Ok(bytes) = chan.recv() {
         // El navegador nunca envia mensajes invalidos: si llega uno, el canal no es fiable.
@@ -319,6 +323,13 @@ fn run(chan: &Arc<Channel>) {
                 players.remove(&player);
             }
             ToMedia::Shutdown {} => return,
+            ToMedia::CodecOpen { .. }
+            | ToMedia::CodecChunk { .. }
+            | ToMedia::CodecFrames { .. }
+            | ToMedia::CodecFree { .. }
+            | ToMedia::CodecFlush { .. }
+            | ToMedia::CodecReset { .. }
+            | ToMedia::CodecClose { .. } => codecs.message(m),
         }
     }
 }

@@ -834,6 +834,10 @@ impl Inner {
             | F::GpuRelease { player, .. }
             | F::GpuShow { player, .. }
             | F::GpuClose { player } => *player,
+            // El navegador aun no abre decodificadores sueltos: quien habla de ellos no es de fiar.
+            F::CodecNeeds { .. } | F::CodecFrame { .. } | F::CodecTaken { .. } | F::CodecFlushed { .. } | F::CodecError { .. } | F::CodecReleased { .. } => {
+                return self.process_gone(owner, Some(id));
+            }
         };
         let Some(p) = self.player(key) else { return };
         if p.host != owner.0 {
@@ -936,6 +940,8 @@ impl Inner {
                 (self.listener)(HubEvent::Frame { page: p.page });
             }
             F::Hello { .. } | F::Formats { .. } => {}
+            // Ya atendidos arriba.
+            F::CodecNeeds { .. } | F::CodecFrame { .. } | F::CodecTaken { .. } | F::CodecFlushed { .. } | F::CodecError { .. } | F::CodecReleased { .. } => {}
         }
     }
 

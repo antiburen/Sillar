@@ -402,3 +402,16 @@ No soportado o pendiente:
   cierra a los 10 s como cualquiera sin reproductores.
 - La latencia de salida (unos 120 ms en cola) no se descuenta más allá de lo que informa WASAPI, y la sincronía no se ha medido
   con un dispositivo real: las pruebas usan un sumidero nulo.
+
+## Decodificadores sueltos (para `VideoDecoder`)
+
+El proceso de medios sabe decodificar H.264 trozo a trozo y dar cada fotograma en NV12 en huecos de memoria compartida
+(`rsm-mediaproc`, `codec.rs`). Falta la otra mitad: el navegador todavía no abre ninguno y `VideoDecoder` no existe.
+
+- El decodificador de Windows va en baja latencia. Medido con 25 flujos reales (WPT) y 23 copias suyas sin
+  `bitstream_restriction`, con fotogramas B y pirámide de B: el orden de presentación y la marca de cada fotograma salen
+  bien en todos, con y sin baja latencia; sin ella retiene de 10 a 34 fotogramas y con ella de 0 a 16 (lo que el flujo
+  permite reordenar).
+- La baja latencia cuesta caudal: 150 fotogramas de 1080p, mediana de 1,27 s frente a 0,80 s (equipo cargado). Chrome
+  159 solo en software tarda 0,44-0,60 s.
+- Empieza con 2 huecos y pide 4 si tiene que esperar por ellos; a los 10 s sin trozos los suelta.
