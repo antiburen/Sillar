@@ -35,11 +35,13 @@ pub(crate) struct LazyMember {
     get: Option<HostFn>,
     set: Option<HostFn>,
     arity: u32,
+    /// Lo que pide a su `this` (ver `brand`).
+    need: u32,
 }
 
 impl Runtime {
     /// Publica en el prototipo de la clase `class`, ya registrada, el accesor `name`.
-    pub(crate) fn class_accessor(&mut self, class: u32, proto: ObjId, name: &str, get: Option<HostFn>, set: Option<HostFn>) {
+    pub(crate) fn class_accessor(&mut self, class: u32, proto: ObjId, name: &str, get: Option<HostFn>, set: Option<HostFn>, need: u32) {
         let key = self.key(name);
         let shape = self.heap.obj(proto).shape;
         let free = match key {
@@ -49,13 +51,13 @@ impl Runtime {
         let pending = self.class_ref(class).map_or(MAX_PER_CLASS, |c| c.lazy.len());
         // Un nombre repetido (tapa a un metodo, o completa un accesor) se define como siempre.
         let Some(id) = free.filter(|_| pending < MAX_PER_CLASS) else {
-            let g = get.map_or(Value::UNDEFINED, |f| Value::obj(self.host_fn_object(&format!("get {name}"), 0, f, false)));
-            let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.host_fn_object(&format!("set {name}"), 1, f, false)));
+            let g = get.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(&format!("get {name}"), 0, f, need)));
+            let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(&format!("set {name}"), 1, f, need)));
             let _ = self.define(proto, key, Desc::accessor(g, s, A_E | A_C));
             return;
         };
         let Some(c) = self.class_mut(class) else { return };
-        push_member(&mut c.lazy, LazyMember { name: id, get, set, arity: 0 });
+        push_member(&mut c.lazy, LazyMember { name: id, get, set, arity: 0, need });
         let code = u64::from(class) << 16 | pending as u64;
         let cell = self.heap.alloc_cell(Value::number(code as f64), Value::EMPTY);
         self.heap.add_prop(proto, key, A_E | A_C | A_ACC, Value::cell(cell));
@@ -63,7 +65,7 @@ impl Runtime {
 
     /// Publica en `obj` (el prototipo o el constructor de la clase `class`, ya registrada) el
     /// metodo `name`, cuya funcion se crea la primera vez que se lee.
-    pub(crate) fn class_method(&mut self, class: u32, obj: ObjId, name: &str, arity: u32, f: HostFn) {
+    pub(crate) fn class_method(&mut self, class: u32, obj: ObjId, name: &str, arity: u32, f: HostFn, need: u32) {
         let key = self.key(name);
         let shape = self.heap.obj(obj).shape;
         let free = match key {
@@ -73,15 +75,26 @@ impl Runtime {
         let pending = self.class_ref(class).map_or(MAX_PER_CLASS, |c| c.lazy.len());
         // Un nombre repetido sustituye al anterior.
         let Some(id) = free.filter(|_| pending < MAX_PER_CLASS) else {
-            let func = self.host_fn_object(name, arity, f, false);
+            let func = self.member_object(name, arity, f, need);
             self.def(obj, key, Value::obj(func), A_WEC);
             return;
         };
         let Some(c) = self.class_mut(class) else { return };
-        push_member(&mut c.lazy, LazyMember { name: id, get: Some(f), set: None, arity });
+        push_member(&mut c.lazy, LazyMember { name: id, get: Some(f), set: None, arity, need });
         let code = u64::from(class) << 16 | pending as u64;
         let cell = self.heap.alloc_cell(Value::EMPTY, Value::number(code as f64));
         self.heap.add_prop(obj, key, A_WEC | A_ACC, Value::cell(cell));
+    }
+
+    /// La funcion de un miembro de una clase, que pide a `this` lo de `need`.
+    fn member_object(&mut self, name: &str, arity: u32, f: HostFn, need: u32) -> ObjId {
+        let o = self.host_fn_object(name, arity, f, false);
+        if let Kind::HostFn(i) = self.heap.obj(o).kind
+            && let Some((_, brand)) = self.host_fns.get_mut(i as usize)
+        {
+            brand.need = need;
+        }
+        o
     }
 
     /// Publica en el global `g` la clase `class`, registrada y sin construir: una propiedad de
@@ -101,10 +114,10 @@ impl Runtime {
         let (class, i) = ((code >> 16) as u32, (code & 0xFFFF) as usize);
         let back = self.enter_class_realm(class);
         let member = self.class_mut(class).and_then(|c| c.lazy.get_mut(i));
-        let v = match member.and_then(|m| Some((m.get.take()?, m.name, m.arity))) {
-            Some((f, name, arity)) => {
+        let v = match member.and_then(|m| Some((m.get.take()?, m.name, m.arity, m.need))) {
+            Some((f, name, arity, need)) => {
                 let name = self.heap.str(name).to_string();
-                Value::obj(self.host_fn_object(&name, arity, f, false))
+                Value::obj(self.member_object(&name, arity, f, need))
             }
             None => Value::UNDEFINED,
         };
@@ -135,15 +148,15 @@ impl Runtime {
         let back = self.enter_class_realm(class);
         let (mut g, mut s) = (Value::UNDEFINED, Value::UNDEFINED);
         // Las funciones salen una vez: despues no queda ninguna.
-        if let Some((name, get, set)) = self.class_mut(class).and_then(|c| c.lazy.get_mut(i)).map(|a| (a.name, a.get.take(), a.set.take()))
+        if let Some((name, get, set, need)) = self.class_mut(class).and_then(|c| c.lazy.get_mut(i)).map(|a| (a.name, a.get.take(), a.set.take(), a.need))
             && (get.is_some() || set.is_some())
         {
             let name = self.heap.str(name).to_string();
             if let Some(f) = get {
-                g = Value::obj(self.host_fn_object(&format!("get {name}"), 0, f, false));
+                g = Value::obj(self.member_object(&format!("get {name}"), 0, f, need));
             }
             if let Some(f) = set {
-                s = Value::obj(self.host_fn_object(&format!("set {name}"), 1, f, false));
+                s = Value::obj(self.member_object(&format!("set {name}"), 1, f, need));
             }
         }
         if let Some(r) = back {

@@ -848,7 +848,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         });
     events::handler_props(mql, &["change"]).obj(rt, reg);
     (crate::areas::areas().perf_register)(cx, rt, reg)?;
-    let mut con = Cls::new(cx, "Console");
+    let mut con = Cls::new(cx, "Console").unbranded();
     for (name, level) in [
         ("log", ConsoleLevel::Log),
         ("info", ConsoleLevel::Info),

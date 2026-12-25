@@ -17,6 +17,8 @@ use crate::value::{ObjId, Value};
 
 /// `len` de un `Proxy` que hace de ventana de otro origen; los demas lo tienen a 0.
 const FOREIGN: u32 = u32::MAX;
+/// La vista de una ventana de otro origen que no ocupa el sitio de ninguna.
+const VIEW: u32 = u32::MAX - 1;
 
 impl Runtime {
     /// Como [`Runtime::create_realm`], pero su global es `window`, la ventana de un contexto de
@@ -66,6 +68,24 @@ impl Runtime {
             o.realm == realm.0 && !matches!(o.kind, Kind::Proxy(..))
         };
         own && self.realm_gens.get(realm.0 as usize).copied().unwrap_or(0) == realm.1
+    }
+
+    /// Apunta que `view`, un `Proxy` del anfitrion, es como se ve una ventana de otro origen.
+    pub fn mark_window_view(&mut self, view: Value) {
+        if let Some(v) = view.as_obj()
+            && matches!(self.heap.obj(v).kind, Kind::Proxy(..))
+            && self.heap.obj(v).len != FOREIGN
+        {
+            self.heap.obj_mut(v).len = VIEW;
+        }
+    }
+
+    /// `v` es una ventana de otro origen: la de un contexto que ahora lo muestra o una vista.
+    pub(crate) fn is_window_view(&self, v: Value) -> bool {
+        v.as_obj().is_some_and(|o| {
+            let o = self.heap.obj(o);
+            matches!(o.kind, Kind::Proxy(..)) && o.len >= VIEW
+        })
     }
 
     /// `v` es una ventana que ahora muestra un documento de otro origen.

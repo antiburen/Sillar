@@ -193,6 +193,7 @@ use rsm_js_syntax::{lexer, parser, regexp};
 use rsm_js_compiler::{bytecode, compiler};
 
 mod api;
+mod brand;
 mod buffers;
 mod builtins;
 mod embed;
@@ -218,6 +219,7 @@ pub use api::{
     BudgetClock, CallInfo, ClassBuilder, ClassId, ErrorKind, ErrorType, HeapStats, HostArgs, HostResult, InterruptHandle, JsError, RealmId, Rooted, ValueType,
     WasmLoan, WasmLoans,
 };
+pub use brand::{LENIENT_THIS, RETURNS_PROMISE};
 pub use builtins::{Matcher, identifier_char, pattern_matches};
 pub use embed::{Embedder, EmbedderId, Slot};
 pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, spawn_background_compile, spawn_compile};

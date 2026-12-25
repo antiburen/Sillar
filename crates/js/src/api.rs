@@ -164,6 +164,8 @@ pub struct ClassBuilder {
     own_indices: bool,
     named_as_data: bool,
     caller: Option<HostFn>,
+    member_flags: Vec<(String, u8)>,
+    branded: bool,
     own: Vec<(String, OwnMember)>,
 }
 
@@ -182,6 +184,19 @@ impl ClassBuilder {
     /// Clase nueva con el nombre que vera el script.
     pub fn new(name: &str) -> ClassBuilder {
         ClassBuilder { name: name.into(), ..ClassBuilder::default() }
+    }
+    /// Las marcas del miembro `name` ([`crate::RETURNS_PROMISE`], [`crate::LENIENT_THIS`]).
+    pub fn member_flags(mut self, name: &str, flags: u8) -> Self {
+        self.member_flags.push((name.into(), flags));
+        self
+    }
+    /// Sus getters, setters y metodos solo actuan sobre un `this` de la clase o de una que la
+    /// herede, como en WebIDL; cualquier otro lanza `Illegal invocation` sin llegar a su cuerpo.
+    /// Lo mismo lo que se le ponga a mano en el prototipo. Sin esto (un espacio de nombres como
+    /// `console`, o un anfitrion que no lo quiera) cada cuerpo mira lo suyo.
+    pub fn branded(mut self, on: bool) -> Self {
+        self.branded = on;
+        self
     }
     /// Sus instancias son errores (tienen [[ErrorData]]), como `DOMException`: `Error.isError`
     /// las reconoce.
@@ -354,6 +369,7 @@ struct PendingClass {
     // declara miles.
     methods: Box<[(PropKey, u32, HostFn, bool)]>,
     accessors: Box<[PendingAccessor]>,
+    member_flags: Vec<(String, u8)>,
     own: Vec<(String, OwnMember)>,
     then: Vec<BuildStep>,
 }
@@ -387,6 +403,10 @@ pub(crate) struct HostClass {
     names: std::collections::HashMap<PropKey, Option<Rooted>>,
     /// Generacion del hueco (ver [`ClassId`]).
     pub generation: u32,
+    /// Las marcas de interfaz de la clase y sus antepasadas, de la raiz a ella (ver `brand`).
+    pub chain: Box<[u16]>,
+    /// Sus miembros piden `this` de su interfaz.
+    pub branded: bool,
 }
 
 /// Bits del indice de una clase en su identificador; el resto es la generacion del hueco.
@@ -1982,11 +2002,11 @@ impl Runtime {
     pub(crate) fn host_fn_object(&mut self, name: &str, arity: u32, f: HostFn, ctor: bool) -> ObjId {
         let i = match self.free_host_fns.pop() {
             Some(i) => {
-                self.host_fns[i as usize] = Some(f);
+                self.host_fns[i as usize] = (Some(f), crate::brand::Brand::NONE);
                 i
             }
             None => {
-                self.host_fns.push(Some(f));
+                self.host_fns.push((Some(f), crate::brand::Brand::NONE));
                 self.host_fns.len() as u32 - 1
             }
         };
@@ -2022,7 +2042,15 @@ impl Runtime {
     }
 
     pub(crate) fn call_host(&mut self, i: u32, callee: ObjId, this: Value, args: usize, argc: usize, new_target: Value) -> Res<Value> {
-        let Some(f) = self.host_fns.get(i as usize).cloned().flatten() else { return Err(self.type_err("host function is gone")) };
+        let Some((Some(f), brand)) = self.host_fns.get(i as usize) else { return Err(self.type_err("host function is gone")) };
+        let (f, brand) = (f.clone(), *brand);
+        // Lo corriente, un `this` de la misma clase que la vez anterior, se ve sin mas.
+        if brand.need != 0
+            && !this.as_obj().is_some_and(|o| matches!(self.heap.obj(o).kind, Kind::Host(class, ..) if class == brand.seen))
+            && let Some(refused) = self.refuse_this(i as usize, callee, this, args, argc)
+        {
+            return refused;
+        }
         self.run_host(f, callee, this, args, argc, new_target)
     }
 
@@ -2066,12 +2094,17 @@ impl Runtime {
             ctor_length: b.ctor_length,
             methods: b.methods.into_iter().map(|(n, arity, f, is_static)| (self.heap.name_key(&n), arity, f, is_static)).collect(),
             accessors: b.accessors.into_iter().map(|(n, get, set)| (self.heap.name_key(&n), get, set)).collect(),
+            member_flags: b.member_flags,
             own: b.own,
             then: Vec::new(),
         };
+        let mut chain = b.parent.and_then(|p| self.class_ref(p.0)).map_or_else(Vec::new, |c| c.chain.to_vec());
+        chain.push(self.brands.id(&pending.name));
         let (g, k) = (self.global, self.key(&pending.name));
         let entry = HostClass {
             built: None,
+            chain: chain.into_boxed_slice(),
+            branded: b.branded,
             pending: Some(Box::new(pending)),
             named_get: b.named_get,
             named_set: b.named_set,
@@ -2141,17 +2174,26 @@ impl Runtime {
         // Guardados antes de nada mas: desde ahora los sujeta la clase.
         self.class_mut(class)?.built = Some((proto, ctor));
         // Metodos y accesores quedan pendientes en la clase.
+        let branded = self.class_ref(class)?.branded;
+        let flags = |name: &str| p.member_flags.iter().find(|(n, _)| n == name).map_or(0, |m| m.1);
         for (key, arity, f, is_static) in p.methods {
             let name = self.member_name(key);
-            self.class_method(class, if is_static { ctor } else { proto }, &name, arity, f);
+            let need = if is_static || !branded { 0 } else { self.member_need(class, flags(&name)) };
+            self.class_method(class, if is_static { ctor } else { proto }, &name, arity, f, need);
         }
         for (key, get, set) in p.accessors {
             let name = self.member_name(key);
-            self.class_accessor(class, proto, &name, get, set);
+            let need = if branded { self.member_need(class, flags(&name)) } else { 0 };
+            self.class_accessor(class, proto, &name, get, set, need);
         }
-        self.build_own(class, p.parent, p.own);
+        let need = if branded { self.member_need(class, 0) } else { 0 };
+        self.build_own(class, p.parent, p.own, need);
         for f in p.then {
             f(self, Value::obj(ctor), Value::obj(proto));
+        }
+        // Las que un gancho puso a mano en el prototipo.
+        if branded {
+            self.brand_prototype(class, proto);
         }
         if let Some(r) = back {
             let _ = self.switch_realm(r);
@@ -2160,7 +2202,7 @@ impl Runtime {
     }
     /// Las funciones de los miembros `[LegacyUnforgeable]` de `class`, una vez por realm, tras las
     /// de su padre.
-    fn build_own(&mut self, class: u32, parent: Option<ClassId>, members: Vec<(String, OwnMember)>) {
+    fn build_own(&mut self, class: u32, parent: Option<ClassId>, members: Vec<(String, OwnMember)>, need: u32) {
         // Cada paso se guarda en la clase antes de reservar mas: desde ahi lo sujeta ella.
         let inherited = parent.and_then(|p| self.class_ref(p.0)).map(|c| c.own.clone()).unwrap_or_default();
         let Some(c) = self.class_mut(class) else { return };
@@ -2177,12 +2219,15 @@ impl Runtime {
                 OwnMember::Method(arity, f) => {
                     let key = self.key(&name);
                     let f = self.host_fn_object(&name, arity, f, false);
+                    self.brand_function(Value::obj(f), need, &mut Vec::new());
                     self.push_own(class, key, A_E, Value::obj(f));
                 }
                 OwnMember::Accessor(get, set) => {
                     let key = self.key(&name);
                     let g = Value::obj(self.host_fn_object(&format!("get {name}"), 0, get, false));
                     let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.host_fn_object(&format!("set {name}"), 1, f, false)));
+                    self.brand_function(g, need, &mut Vec::new());
+                    self.brand_function(s, need, &mut Vec::new());
                     let cell = self.heap.alloc_cell(g, s);
                     self.push_own(class, key, A_E | A_ACC, Value::cell(cell));
                 }

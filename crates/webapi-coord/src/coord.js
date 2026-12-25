@@ -241,7 +241,7 @@
   const NAVIGATORS = ['Navigator', 'WorkerNavigator'];
   for (let i = 0; i < NAVIGATORS.length; i++) {
     const C = g[NAVIGATORS[i]];
-    if (typeof C === 'function' && gopd(C.prototype, 'locks') !== undefined) dp(C.prototype, 'locks', gopd({ get locks() { return locks; } }, 'locks'));
+    if (typeof C === 'function' && gopd(C.prototype, 'locks') !== undefined) dp(C.prototype, 'locks', gopd({ get locks() { if (this !== g.navigator) throw new TE('Illegal invocation'); return locks; } }, 'locks'));
   }
 
   // Los miembros de una interfaz se enumeran (WebIDL), y los de una clase de JavaScript no.

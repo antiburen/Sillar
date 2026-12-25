@@ -420,7 +420,8 @@ pub struct Runtime {
     pub(crate) native_depth: u32,
     /// Preparativos del anfitrion en curso ([`Runtime::hold_values`]).
     pub(crate) held: u32,
-    pub(crate) host_fns: Vec<Option<HostFn>>,
+    pub(crate) host_fns: Vec<(Option<HostFn>, crate::brand::Brand)>,
+    pub(crate) brands: crate::brand::Brands,
     pub(crate) free_host_fns: Vec<u32>,
     pub(crate) spare_roots: Vec<u32>,
     /// Ver [`Runtime::signal`] y [`Runtime::on_signal`].
@@ -576,6 +577,7 @@ impl Runtime {
             native_depth: 0,
             held: 0,
             host_fns: Vec::new(),
+            brands: Default::default(),
             free_host_fns: Vec::new(),
             spare_roots: Vec::new(),
             signal: Default::default(),
@@ -1123,7 +1125,7 @@ impl Runtime {
             if class == u32::MAX {
                 // Funcion del anfitrion liberada: su cierre se suelta.
                 if let Some(slot) = self.host_fns.get_mut(data as usize) {
-                    *slot = None;
+                    *slot = (None, crate::brand::Brand::NONE);
                     self.free_host_fns.push(data as u32);
                 }
                 continue;

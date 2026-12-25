@@ -22,6 +22,8 @@ pub mod bind;
 #[doc(hidden)]
 pub mod blank;
 #[doc(hidden)]
+pub mod brands;
+#[doc(hidden)]
 pub mod canvas;
 #[doc(hidden)]
 pub mod canvas_style;

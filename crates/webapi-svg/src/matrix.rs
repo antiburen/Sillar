@@ -188,7 +188,7 @@ class DOMMatrix extends DOMMatrixReadOnly {
   scale3dSelf(k = 1, ox = 0, oy = 0, oz = 0) { return grow(this, k, k, k, ox, oy, oz); }
   rotateSelf(x = 0, y, z) { return turn(this, x, y, z); }
   invertSelf() { return invert(this); }
-  setMatrixValue(t) { S.set(this, parse(t)); return this; }
+  setMatrixValue(t) { if (!MUTABLE.has(this)) throw new TE('Illegal invocation'); S.set(this, parse(t)); return this; }
 }
 const prop = (C, name, i, write) => Object.defineProperty(C.prototype, name, { get() { return get(this).v[i]; }, set: write ? function (x) { const s = get(this); s.v[i] = Num(x); if (!flatOf(s.v)) s.flat = false; } : undefined, enumerable: true, configurable: true });
 K.forEach((k, i) => { prop(DOMMatrixReadOnly, k, i, false); prop(DOMMatrix, k, i, true); });
@@ -196,7 +196,7 @@ K.forEach((k, i) => { prop(DOMMatrixReadOnly, k, i, false); prop(DOMMatrix, k, i
 class DOMPointReadOnly {
   constructor(x = 0, y = 0, z = 0, w = 1) { S.set(this, state([+x, +y, +z, +w], true)); }
   static fromPoint(p) { p = p || { __proto__: null }; return new this(p.x, p.y, p.z, p.w); }
-  matrixTransform(m) { return point(dict(m), this); }
+  matrixTransform(m) { get(this); return point(dict(m), this); }
   toJSON() { const v = get(this).v, o = {}; set(o, 'x', v[0]); set(o, 'y', v[1]); set(o, 'z', v[2]); set(o, 'w', v[3]); return o; }
 }
 class DOMPoint extends DOMPointReadOnly {

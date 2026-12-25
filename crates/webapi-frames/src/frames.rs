@@ -459,10 +459,12 @@ pub(crate) fn make_view(cx: &Cx, rt: &mut Runtime, r: WindowRef, as_window: Opti
     };
     let c2 = cx.self_rc();
     let op = rt.new_function("", 5, move |rt, call| window_op(&c2, rt, &r, call));
-    match as_window {
+    let made = match as_window {
         Some(window) => call(cx, rt, view, Value::UNDEFINED, &[op, window]),
         None => call(cx, rt, view, Value::UNDEFINED, &[op]),
-    }
+    }?;
+    rt.mark_window_view(made);
+    Ok(made)
 }
 
 /// Suelta las vistas que este documento guarda de las ventanas `gone`.

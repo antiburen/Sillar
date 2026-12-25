@@ -389,7 +389,7 @@
   finish(StorageManager, 'StorageManager');
   const storage = new CacheStorage(KEY);
   bind(storage, { kind: 'storage' });
-  dp(g, 'caches', { get() { return storage; }, enumerable: true, configurable: true });
+  dp(g, 'caches', gopd({ get caches() { if (this !== g && this !== undefined && this !== null) throw new TE('Illegal invocation'); return storage; } }, 'caches'));
   const manager = new StorageManager(KEY);
   bind(manager, { kind: 'manager' });
   const nav = g.navigator, navP = nav !== null && typeof nav === 'object' ? W['Object.getPrototypeOf'](nav) : null;

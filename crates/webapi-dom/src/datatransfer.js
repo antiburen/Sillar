@@ -124,7 +124,7 @@
         return fileList(l);
       }
       get dropEffect() { return st(this).drop; }
-      set dropEffect(v) { if (first(EFFECTS, e => e === v)) st(this).drop = v; }
+      set dropEffect(v) { const s = st(this); if (first(EFFECTS, e => e === v)) s.drop = v; }
       get effectAllowed() { return st(this).allowed; }
       set effectAllowed(v) {
         const s = st(this);
@@ -147,7 +147,7 @@
         const t = type === undefined ? null : norm(type);
         drop(s, i => isString(i) && (t === null || S.get(i).type === t));
       }
-      setDragImage() {} }
+      setDragImage() { st(this); } }
 
     dp(DataTransferItemList.prototype, iteratorKey, { __proto__: null, value: values, writable: true, configurable: true });
     const classes = { __proto__: null, DataTransfer, DataTransferItemList, DataTransferItem };

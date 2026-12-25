@@ -2860,6 +2860,7 @@ pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>
     let proto = rt.class_prototype(cx.c().get(scope));
     let f = cx.misc(rt, "setProto");
     call(cx, rt, f, Value::UNDEFINED, &[g, proto])?;
+    rt.set_global_interface(cx.c().get(scope));
     let now = global_names(rt).map_err(|e| cx.jerr(e))?;
     for name in now {
         if before.contains(&name)
@@ -2884,5 +2885,7 @@ pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>
     (crate::areas::areas().cache_install)(&cx.self_rc(), rt)?;
     cx.cv.set_budget(link.canvas_budget.clone());
     *cx.wk.child.borrow_mut() = Some(link);
+    // Lo instalado despues de cambiar de ambito.
+    rt.brand_built_classes(|name| crate::brands::member_flags("Window", name));
     Ok(())
 }

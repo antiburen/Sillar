@@ -24,7 +24,7 @@ type Native = Box<dyn Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult>;
 
 impl Cls {
     pub fn new(cx: &Rc<Cx>, name: &str) -> Cls {
-        Cls { b: ClassBuilder::new(name), cx: cx.clone(), name: name.to_string() }
+        Cls { b: ClassBuilder::new(name).branded(true), cx: cx.clone(), name: name.to_string() }
     }
     pub fn parent(mut self, p: ClassId) -> Self {
         self.b = self.b.parent(p);
@@ -38,6 +38,18 @@ impl Cls {
         let cx = self.cx.clone();
         self.b = self.b.legacy_caller(move |rt, call| f(&cx, rt, call));
         self
+    }
+    /// Para un espacio de nombres (`console`): sus funciones no piden `this` de la clase.
+    pub fn unbranded(mut self) -> Self {
+        self.b = self.b.branded(false);
+        self
+    }
+    /// Las excepciones de Chrome a la comprobacion de `this` (ver `brands`).
+    fn flag(&mut self, member: &str) {
+        let flags = crate::brands::member_flags(&self.name, member);
+        if flags != 0 {
+            self.b = std::mem::take(&mut self.b).member_flags(member, flags);
+        }
     }
     pub fn method(mut self, name: &str, arity: u32, f: impl Hf) -> Self {
         self.add_method(name, arity, Box::new(f));
@@ -97,6 +109,7 @@ impl Cls {
         });
     }
     fn add_method(&mut self, name: &str, arity: u32, f: Native) {
+        self.flag(name);
         let cx = self.cx.clone();
         // Las que la norma deja llamar en una ventana de otro origen.
         let open = ["focus", "blur", "close"].into_iter().find(|n| *n == name);
@@ -112,10 +125,12 @@ impl Cls {
         self.b = std::mem::take(&mut self.b).static_method(name, arity, move |rt, call| f(&cx, rt, call));
     }
     fn add_getter(&mut self, name: &str, f: Native) {
+        self.flag(name);
         let cx = self.cx.clone();
         self.b = std::mem::take(&mut self.b).getter(name, move |rt, call| crate::blank::as_owner(&cx, rt, call.this, |cx, rt| f(cx, rt, call)));
     }
     fn add_accessor(&mut self, name: &str, g: Native, s: Native) {
+        self.flag(name);
         let (c1, c2) = (self.cx.clone(), self.cx.clone());
         self.b = std::mem::take(&mut self.b).accessor(
             name,

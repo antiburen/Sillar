@@ -197,12 +197,13 @@
 
   // ---- interfaces publicas ----
   const handlerStore = new WM();
-  function handlers(C, names) {
+  function handlers(C, kind, names) {
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
       dp(C.prototype, 'on' + name, {
-        get() { const h = apply(wmGet, handlerStore, [this]); const f = h && h[name]; return f === undefined ? null : f; },
+        get() { own(this, kind); const h = apply(wmGet, handlerStore, [this]); const f = h && h[name]; return f === undefined ? null : f; },
         set(f) {
+          own(this, kind);
           let h = apply(wmGet, handlerStore, [this]);
           if (!h) { h = { __proto__: null }; apply(wmSet, handlerStore, [this, h]); }
           const first = !(name in h);
@@ -245,11 +246,11 @@
     get transaction() { const r = own(this, 'req'); return r.txn ? r.txn.pub : null; }
     get readyState() { return own(this, 'req').done ? 'done' : 'pending'; }
   }
-  handlers(IDBRequest, ['success', 'error']);
+  handlers(IDBRequest, 'req', ['success', 'error']);
   class IDBOpenDBRequest extends IDBRequest {
     constructor(t = void 0) { illegal(t); super(t); }
   }
-  handlers(IDBOpenDBRequest, ['blocked', 'upgradeneeded']);
+  handlers(IDBOpenDBRequest, 'req', ['blocked', 'upgradeneeded']);
 
   // Peticiones vivas por identificador.
   const reqs = new MapC(), conns = new MapC(), txns = new MapC();
@@ -327,7 +328,7 @@
       abortTxn(T, null, false);
     }
   }
-  handlers(IDBTransaction, ['abort', 'complete', 'error']);
+  handlers(IDBTransaction, 'txn', ['abort', 'complete', 'error']);
 
   function newTxn(C, id, mode, names, ids) {
     const pub = new IDBTransaction(KEY);
@@ -456,7 +457,7 @@
       N.send([DELETE_STORE, T.id, S.id]);
     }
   }
-  handlers(IDBDatabase, ['abort', 'close', 'error', 'versionchange']);
+  handlers(IDBDatabase, 'db', ['abort', 'close', 'error', 'versionchange']);
 
   function storeNames(C) { return sorted(mkeys(C.stores)); }
   function newConn(id, meta) {
@@ -1080,7 +1081,7 @@
   }
   finish(IDBRecord, 'IDBRecord');
   finish(IDBFactory, 'IDBFactory');
-  dp(g, 'indexedDB', { get() { return factory; }, enumerable: true, configurable: true });
+  dp(g, 'indexedDB', gopd({ get indexedDB() { if (this !== g && this !== undefined && this !== null) throw new TE('Illegal invocation'); return factory; } }, 'indexedDB'));
   // Conexiones abiertas o peticiones en curso: la pagina no se puede congelar.
   const mSize = W['Map.size'], sz = m => apply(mSize, m, []);
   const busy = () => sz(conns) > 0 || sz(reqs) > 0 || sz(txns) > 0 || qHead < Q.length;

@@ -72,6 +72,16 @@ fn a_cross_origin_window_shows_only_what_the_standard_allows() {
         eq(w.window, w); eq(w.self, w); eq(w.frames, w); eq(w.top, w); eq(w.parent, w);
         eq(w.closed, false); eq(w.opener, null); eq(w.length, 3);
         eq(w.location, l);
+        // Los miembros de la ventana propia tampoco sirven sobre la ajena: con ella como `this`
+        // pasa lo mismo que si se le pidieran a ella.
+        const mine = n => d(window, n).get;
+        for (const n of ['document', 'navigator', 'name', 'localStorage']) throws(() => mine(n).call(w), 'SecurityError', 'get ' + n);
+        for (const f of [atob, getComputedStyle, setTimeout, addEventListener, EventTarget.prototype.addEventListener]) {
+            throws(() => f.call(w, 'x'), 'SecurityError', f.name);
+        }
+        eq(mine('length').call(w), 3);
+        eq(mine('location').call(w), l);
+        eq(mine('parent').call(w), w);
         for (const n of ['close', 'focus', 'blur', 'postMessage']) {
             const x = d(w, n);
             eq([x.writable, x.enumerable, x.configurable].join(), 'false,false,true', n);

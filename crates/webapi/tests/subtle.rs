@@ -76,7 +76,8 @@ fn this_de_subtle_crypto() {
     );
     let r = pump(&mut w, 5);
     for n in ["null", "objeto", "crypto", "prototipo"] {
-        assert!(r.contains(&format!("{n} TypeError:Illegal invocation")), "{n}: {r}");
+        let method = if n == "null" || n == "objeto" { "generateKey" } else { "digest" };
+        assert!(r.contains(&format!("{n} TypeError:Failed to execute '{method}' on 'SubtleCrypto': Illegal invocation")), "{n}: {r}");
     }
     assert!(r.contains("bien [object CryptoKey]"), "{r}");
 }

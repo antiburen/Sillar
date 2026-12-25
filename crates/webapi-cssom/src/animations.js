@@ -347,22 +347,23 @@
     tag(KeyframeEffect, 'KeyframeEffect');
 
     // ---- lineas de tiempo ----
+    const origin = o => { const s = ef(o); if (s.origin === undefined) throw new TE('Illegal invocation'); return s.origin; };
     class AnimationTimeline {
       constructor() { throw new TE('Illegal constructor'); }
-      get currentTime() { return now(); }
+      get currentTime() { return now() - origin(this); }
     }
     class DocumentTimeline extends AnimationTimeline {
       constructor(options) {
         const self = create(new.target.prototype);
-        def(self, '__origin', options && options.originTime !== undefined ? Num(options.originTime) : 0);
+        apply(E.set, E, [self, { __proto__: null, origin: options && options.originTime !== undefined ? Num(options.originTime) : 0 }]);
         return self;
       }
-      get currentTime() { return now() - (this.__origin || 0); }
+      get currentTime() { return now() - origin(this); }
     }
     tag(AnimationTimeline, 'AnimationTimeline');
     tag(DocumentTimeline, 'DocumentTimeline');
     const timeline = create(DocumentTimeline.prototype);
-    def(timeline, '__origin', 0);
+    apply(E.set, E, [timeline, { __proto__: null, origin: 0 }]);
 
     // ---- Animation ----
     const all = () => { const out = bare(); live.forEach(o => { out[out.length] = o; }); return out; };
@@ -779,13 +780,14 @@
     const styleOf = el => { try { return htmlStyle(el); } catch (e) { return svgStyle(el); } };
     tag(Animation, 'Animation');
 
+    const times = o => { const s = ef(o); if (s.times === undefined) throw new TE('Illegal invocation'); return s.times; };
     class AnimationPlaybackEvent extends Ev {
       constructor(type, init) {
         super(type, init);
-        def(this, '__t', [init && init.currentTime !== undefined ? init.currentTime : null, init && init.timelineTime !== undefined ? init.timelineTime : null]);
+        apply(E.set, E, [this, { __proto__: null, times: [init && init.currentTime !== undefined ? init.currentTime : null, init && init.timelineTime !== undefined ? init.timelineTime : null] }]);
       }
-      get currentTime() { return this.__t ? this.__t[0] : null; }
-      get timelineTime() { return this.__t ? this.__t[1] : null; }
+      get currentTime() { return times(this)[0]; }
+      get timelineTime() { return times(this)[1]; }
     }
     tag(AnimationPlaybackEvent, 'AnimationPlaybackEvent');
 

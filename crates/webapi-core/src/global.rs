@@ -492,6 +492,8 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     if !worker {
         (crate::areas::areas().animation_bind_globals)(&cx, rt).map_err(|v| rt.to_js_error(v).to_string())?;
     }
+    // Lo puesto a mano en los prototipos ya construidos, con todo instalado.
+    rt.brand_built_classes(|name| crate::brands::member_flags("Window", name));
     cx.realm.set(Some(rt.current_realm()));
     Ok(cx)
 }
@@ -554,6 +556,7 @@ fn setup_global(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let wp = rt.class_prototype(cx.c().get("Window"));
     let f = cx.misc(rt, "setProto");
     rt.call_raw(f, Value::UNDEFINED, &[g, wp])?;
+    rt.set_global_interface(cx.c().get("Window"));
     cx.stamp(rt, g)?;
     // Los atributos de `Window` van en el propio global (WebIDL, [Global]); de momento solo estos,
     // que son [Replaceable]: asignarles los sustituye por una propiedad de datos.
