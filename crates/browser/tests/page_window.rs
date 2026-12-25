@@ -146,9 +146,10 @@ fn run_in(dir: &std::path::Path, script: &str) -> (Vec<String>, String) {
         urls: vec!["rsm://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
-    let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
+    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let titles: Vec<String> = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
+    assert_eq!(code, 0, "titulos: {titles:?}\nregistro: {log}");
     (titles, log)
 }
 
