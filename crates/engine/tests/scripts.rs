@@ -1562,6 +1562,21 @@ fn document_fonts_check_reports_the_missing_faces() {
     }
 }
 
+/// `clientWidth`, `clientHeight`, `scrollWidth` y `scrollHeight` son pixeles enteros, y al final
+/// del desplazamiento `scrollTop + clientHeight` es justo `scrollHeight`: las listas sin fin lo
+/// comparan.
+#[test]
+fn client_and_scroll_sizes_are_whole_pixels() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0}div{width:100.6px;height:100.6px;overflow:hidden}p{margin:0;width:300.4px;height:300.4px}\
+         #b{width:100.3px;height:100.3px;overflow:visible}</style><div id=a><p></p></div><div id=b></div>",
+    );
+    assert_eq!(t.js("const m = e => [e.clientWidth, e.clientHeight, e.scrollWidth, e.scrollHeight].join(' '); m(a)"), "101 101 300 300");
+    assert_eq!(t.js("m(b)"), "100 100 100 100");
+    assert_eq!(t.js("a.scrollTop = a.scrollLeft = 1e6; [a.scrollTop, a.scrollLeft, a.scrollTop + a.clientHeight - a.scrollHeight].join(' ')"), "199 199 0");
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.

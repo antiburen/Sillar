@@ -641,15 +641,17 @@ impl Layout {
         let o = if self.tree.b(f.bx).kind == Kind::Replaced { p } else { f.overflow };
         // Hacia el principio de la escritura no se puede desplazar.
         let (left, right) = if rtl { (o.x.min(p.x), p.right()) } else { (p.x, o.right().max(p.right())) };
-        let (width, height) = (right - left, (o.bottom() - p.y).max(p.h));
-        let range = (width - p.w).max(0.0);
+        // Medidas en pixeles enteros, como `clientWidth`: el recorrido sale de las redondeadas, para
+        // que al final del todo `scrollTop + clientHeight` sea justo `scrollHeight`.
+        let (width, height) = ((right - left).round(), (o.bottom() - p.y).max(p.h).round());
+        let range = (width - p.w.round()).max(0.0);
         ScrollMetrics {
             width,
             height,
             left: at.0,
             top: at.1,
             max_left: if rtl { 0.0 } else { range },
-            max_top: (height - p.h).max(0.0),
+            max_top: (height - p.h.round()).max(0.0),
             min_left: if rtl { -range } else { 0.0 },
         }
     }
@@ -666,7 +668,7 @@ impl Layout {
                 // De derecha a izquierda, lo que sobresale por la derecha (el principio) no se
                 // alcanza desplazando. Lo que sobresale por la izquierda tampoco, de momento: el
                 // documento solo se desplaza hacia valores positivos (ver docs/estado).
-                m.width = f.padding_box().w;
+                m.width = f.padding_box().w.round();
                 m.max_left = 0.0;
             }
             return m;

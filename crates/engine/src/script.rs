@@ -953,6 +953,8 @@ impl w::Host for Bridge {
             // Un campo de texto desplaza lo suyo, que no tiene cajas.
             let (cw, width, height, (left, top)) =
                 controls::scroll_extent(v, doc, n, (cw, ch)).unwrap_or((cw, m.width.max(cw), m.height.max(ch), (m.left, m.top)));
+            // `client*` y `scroll*` dan pixeles enteros (CSSOM View).
+            let (cw, ch, width, height) = (cw.round(), ch.round(), width.round(), height.round());
             w::ScrollMetrics {
                 scroll_left: f64::from(left),
                 scroll_top: f64::from(top),
