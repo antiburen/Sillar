@@ -50,7 +50,22 @@ pub fn blend_solid_mask(dst: &mut [u8], c: u32, cov: &[u8]) {
         match u128::from_ne_bytes(*m) {
             0 => {}
             u128::MAX => blend_solid(d.as_flattened_mut(), c),
-            _ => d.iter_mut().zip(m).filter(|(_, m)| **m != 0).for_each(|(d, &m)| blend_pixel(d, c, m)),
+            _ => blend_edge(d, c, m),
+        }
+    }
+    blend_edge(rest, c, last);
+}
+
+/// Un trozo con bordes: de cuatro en cuatro, con los mismos atajos, y el resto pixel a pixel.
+#[inline]
+fn blend_edge(dst: &mut [[u8; 4]], c: u32, cov: &[u8]) {
+    let (fours, rest) = dst.as_chunks_mut::<4>();
+    let (covered, last) = cov.as_chunks::<4>();
+    for (d, m) in fours.iter_mut().zip(covered) {
+        match u32::from_ne_bytes(*m) {
+            0 => {}
+            u32::MAX => blend_solid(d.as_flattened_mut(), c),
+            _ => d.iter_mut().zip(m).for_each(|(d, &m)| blend_pixel(d, c, m)),
         }
     }
     for (d, &m) in rest.iter_mut().zip(last) {

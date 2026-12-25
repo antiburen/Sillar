@@ -9,12 +9,13 @@
 //! Sin `unsafe`; los buffers temporales se acotan al lienzo.
 
 use crate::mix::{self, Mix, Rows};
-use rsm_gfx::blend::{apply_color_filter, blend_solid_mask, blur};
+use rsm_gfx::blend::{apply_color_filter, blend_solid, blend_solid_mask, blur};
 use rsm_gfx::path::stroke_polygons;
 use rsm_gfx::{
     Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Piece, Point, Rect, Renderer, Stroke, Transform,
 };
 use rsm_text::font::OutlineSink;
+use rsm_text::raster::Rasterizer;
 use rsm_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use rsm_webapi_host::canvas_api as w;
 use std::sync::Arc;
@@ -188,6 +189,44 @@ pub fn image_of(b: &w::Bitmap) -> Option<Arc<Image>> {
 
 /// Caja entera (x0, y0, x1, y1) dentro del lienzo.
 type Area = (i32, i32, i32, i32);
+
+/// El rectangulo de lados rectos que rellena `path`, si es uno (como los de `fillRect` y
+/// `rect`): izquierda, arriba, derecha y abajo en pixeles del lienzo.
+fn axis_rect(path: &w::CanvasPath) -> Option<[f32; 4]> {
+    use w::PathVerb as V;
+    let ([V::Move, V::Line, V::Line, V::Line, V::Close] | [V::Move, V::Line, V::Line, V::Line, V::Close, V::Move]) = path.verbs.as_slice() else {
+        return None;
+    };
+    let &[a, b, c, d] = path.points.first_chunk::<4>()?;
+    let flat_first = a[1] == b[1] && b[0] == c[0] && c[1] == d[1] && d[0] == a[0];
+    let upright_first = a[0] == b[0] && b[1] == c[1] && c[0] == d[0] && d[1] == a[1];
+    // Lejos de este limite las sumas de enteros en `f32` son exactas.
+    ([a, b, c, d].iter().flatten().all(|v| v.abs() < 1_000_000.0) && (flat_first || upright_first))
+        .then(|| [a[0].min(c[0]), a[1].min(c[1]), a[0].max(c[0]), a[1].max(c[1])])
+}
+
+/// Los pixeles de `r`, si sus lados caen en el borde de un pixel.
+fn whole_pixels(r: [f32; 4]) -> Option<Area> {
+    r.iter().all(|v| v.fract() == 0.0).then(|| (r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32))
+}
+
+/// Si al pasar `r` por el espacio de usuario y volver no hay redondeos: el rasterizador recibe
+/// justo lo que dice `axis_rect`.
+fn exact_transform(m: &w::Matrix, r: [f32; 4]) -> bool {
+    let scale = |v: f64| [1.0, 2.0, 4.0].contains(&v.abs());
+    let shift = |v: f64| v.fract() == 0.0 && v.abs() < 1_000_000.0;
+    let back = |v: f32, s: f64, t: f64| ((f64::from(v) - t) / s) as f32 * s as f32 + t as f32 == v;
+    scale(m[0])
+        && m[1] == 0.0
+        && m[2] == 0.0
+        && scale(m[3])
+        && shift(m[4])
+        && shift(m[5])
+        && back(r[0], m[0], m[4])
+        && back(r[2], m[0], m[4])
+        && back(r[1], m[3], m[5])
+        && back(r[3], m[3], m[5])
+}
 
 fn area_of(r: Rect, w: u32, h: u32) -> Option<Area> {
     if !r.x.is_finite() || !r.y.is_finite() || !r.w.is_finite() || !r.h.is_finite() {
@@ -470,6 +509,68 @@ impl GfxCanvas {
         self.composite(&layer, area, mask.as_deref(), st.alpha, st.op);
     }
 
+    /// El relleno de un color de un rectangulo de lados rectos, sin sombra, filtros ni un
+    /// operador que borre fuera. Sus filas solo son de tres clases (la de arriba, las de en medio
+    /// y la de abajo): se rasteriza una de cada y se mezcla fila a fila.
+    fn paint_rect(&mut self, st: &w::DrawState, rect: [f32; 4], colour: [u8; 4]) {
+        let [x0, y0, x1, y1] = rect;
+        if self.image.is_none() || st.alpha <= 0.0 {
+            return;
+        }
+        let Some(clip_area) = self.clip_bounds(&st.clip) else { return };
+        // La misma caja que `paint`, para que la cobertura del recorte sea la misma.
+        let shape = Rect::new(x0, y0, x1 - x0, y1 - y0).inflate(2.0, 2.0);
+        let Some(area) = area_of(shape, self.width, self.height).and_then(|a| intersect(a, clip_area)) else { return };
+        let covered = (x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32);
+        let Some(part) = intersect(area, covered) else { return };
+        let mask = self.clip_mask(&st.clip, area);
+        let premul = color(colour).premul();
+        let (stride, width) = (self.width as usize * 4, (part.2 - part.0) as usize);
+        // La cobertura de la fila `y`, la que daria el rasterizador con todo el rectangulo, y si es
+        // toda completa. Sobre pixeles enteros no hay nada que rasterizar.
+        let whole = whole_pixels(rect).is_some();
+        let mut raster = Rasterizer::new(1, 1);
+        let mut line = |y: i32| {
+            if whole {
+                return (Vec::new(), true);
+            }
+            let (top, bottom, origin) = (y0 - y as f32, y1 - y as f32, part.0 as f32);
+            raster.reset(width, 1);
+            raster.line(x0 - origin, top, x0 - origin, bottom);
+            raster.line(x1 - origin, bottom, x1 - origin, top);
+            let mut out = vec![0u8; width];
+            raster.accumulate(FillRule::NonZero, &mut out, width);
+            let solid = out.iter().all(|&c| c == 255);
+            (out, solid)
+        };
+        let first = line(part.1);
+        let last = line(part.3 - 1);
+        let middle = (part.3 - part.1 > 2).then(|| line(part.1 + 1));
+        let plain = mask.is_none() && st.alpha >= 1.0 && st.op == w::CompositeOp::SourceOver;
+        let lw = (area.2 - area.0) as usize;
+        let mut source = Vec::new();
+        for y in part.1..part.3 {
+            let (cover, solid) = match &middle {
+                _ if y == part.1 => &first,
+                Some(middle) if y < part.3 - 1 => middle,
+                _ => &last,
+            };
+            let blend = |row: &mut [u8]| if *solid { blend_solid(row, premul) } else { blend_solid_mask(row, premul, cover) };
+            if plain {
+                let start = y as usize * stride + part.0 as usize * 4;
+                let Some(row) = self.pixels().and_then(|px| px.get_mut(start..start + width * 4)) else { return };
+                blend(row);
+                continue;
+            }
+            source.clear();
+            source.resize(width * 4, 0);
+            blend(&mut source);
+            let skip = (y - area.1) as usize * lw + (part.0 - area.0) as usize;
+            let mask = mask.as_deref().and_then(|m| m.get(skip..)).map(|data| Rows { data, stride: lw });
+            self.composite_from(Rows { data: &source, stride: 0 }, (part.0, y, part.2, y + 1), mask, st.alpha, st.op);
+        }
+    }
+
     fn filter(&self, layer: &mut [u8], area: Area, filters: &[w::CanvasFilter]) {
         let (w, h) = ((area.2 - area.0) as usize, (area.3 - area.1) as usize);
         for f in filters {
@@ -640,6 +741,16 @@ impl w::CanvasBackend for GfxCanvas {
         let t = matrix(&st.transform);
         match op {
             w::DrawOp::Fill { path, even_odd, paint } => {
+                if let w::CanvasPaint::Color(c) = paint
+                    && st.shadow.is_none()
+                    && st.filters.is_empty()
+                    && !unbounded(st.op)
+                    && !self.old_way()
+                    && let Some(rect) = axis_rect(path)
+                    && exact_transform(&st.transform, rect)
+                {
+                    return self.paint_rect(st, rect, *c);
+                }
                 let p = gfx_path(path);
                 let bounds = p.bounds().inflate(1.0, 1.0);
                 let rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
@@ -764,6 +875,21 @@ impl w::CanvasBackend for GfxCanvas {
                 });
             }
             w::DrawOp::Clear { path } => {
+                // Sobre pixeles enteros y sin recorte, filas a cero.
+                if st.clip.is_none()
+                    && !self.old_way()
+                    && let Some(rect) = axis_rect(path).and_then(whole_pixels)
+                {
+                    let Some(part) = intersect(rect, (0, 0, self.width as i32, self.height as i32)) else { return };
+                    let stride = self.width as usize * 4;
+                    let Some(pixels) = self.pixels() else { return };
+                    for y in part.1..part.3 {
+                        if let Some(row) = pixels.get_mut(y as usize * stride + part.0 as usize * 4..y as usize * stride + part.2 as usize * 4) {
+                            row.fill(0);
+                        }
+                    }
+                    return;
+                }
                 let p = gfx_path(path);
                 let Some(clip_area) = self.clip_bounds(&st.clip) else { return };
                 let Some(area) = area_of(p.bounds().inflate(1.0, 1.0), self.width, self.height).and_then(|a| intersect(a, clip_area)) else { return };

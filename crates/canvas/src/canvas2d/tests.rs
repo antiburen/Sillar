@@ -206,6 +206,21 @@ fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
                 dash_offset: 1.5,
             };
             let kind = rng.below(5);
+            // A veces un rectangulo, casi siempre sobre pixeles enteros, y a veces se borra.
+            if rng.one_in(3) {
+                path = any_rect(&mut rng);
+                // Y con lados en cualquier sitio, tambien mas estrechos que un pixel.
+                if rng.one_in(3) {
+                    let mut at = |from: i32, to: i32| rng.int(from * 100, to * 100) / 100.0;
+                    path = rect(at(-20, 690), at(-20, 140), at(0, 90), at(0, 40));
+                }
+            }
+            let clear = rng.one_in(12);
+            // Escalas y volteos que no redondean, tambien por el atajo de los rectangulos.
+            if rng.one_in(4) {
+                let (a, d) = [(2.0, 2.0), (-1.0, 1.0), (4.0, -2.0), (1.0, -1.0)][rng.below(4) as usize];
+                st.transform = [a, 0.0, 0.0, d, f64::from(rng.coordinate(-6, 6)), f64::from(rng.coordinate(-6, 6))];
+            }
             // Imagenes escaladas: enteras o a trozos, hacia atras y mas alla de varias baldosas.
             let src = match rng.below(3) {
                 0 => [0.0, 0.0, 67.0, 41.0],
@@ -216,6 +231,7 @@ fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
             let dst = [rng.coordinate(-80, 700), rng.coordinate(-30, 140), size(&mut rng), size(&mut rng) / 3.0];
             for c in [&mut new, &mut old] {
                 let op = match kind {
+                    _ if clear => w::DrawOp::Clear { path: &path },
                     3.. => w::DrawOp::Image { image: &picture, src, dst },
                     0 => w::DrawOp::Fill { path: &path, even_odd: step % 2 == 0, paint: &paint },
                     _ => w::DrawOp::Stroke { path: &path, style: &style, paint: &paint },
