@@ -603,7 +603,7 @@ impl Processes {
     /// Mensajes del renderer de `page` que el navegador aun no atendio.
     pub fn unread_from(&self, page: PageId) -> usize {
         let host = self.pages.get(&page).and_then(|p| self.hosts.get(&p.host));
-        host.map_or(0, |h| h.counters.pending.load(std::sync::atomic::Ordering::Acquire) as usize)
+        host.map_or(0, |h| h.counters.pending.load(std::sync::atomic::Ordering::Acquire))
     }
 
     /// Bytes que esperan en orden a que haya sitio en el canal de algun renderer.
