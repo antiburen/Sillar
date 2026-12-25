@@ -192,6 +192,12 @@ impl Runtime {
 
     /// Ejecuta las microtareas pendientes.
     pub(crate) fn run_jobs(&mut self) -> Res<()> {
+        let outer = std::mem::replace(&mut self.in_jobs, true);
+        let r = self.drain_jobs();
+        self.in_jobs = outer;
+        r
+    }
+    fn drain_jobs(&mut self) -> Res<()> {
         while let Some(job) = self.jobs.pop_front() {
             let base = self.tmp.len();
             let r = self.run_job(job);

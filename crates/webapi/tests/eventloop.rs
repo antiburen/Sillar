@@ -318,3 +318,73 @@ fn clonado_de_buffers_redimensionables_y_rawjson() {
         "#,
     );
 }
+
+#[test]
+fn las_microtareas_corren_entre_los_oyentes_de_un_evento_del_navegador() {
+    // Como Chrome, Firefox y Ladybird: al volver de cada oyente sin codigo de la pagina debajo.
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const dos = (t, tipo, k) => [1, 2].forEach(i => t.addEventListener(tipo, () => { log.push(k + i); queueMicrotask(() => log.push(k + 'm' + i)); }));
+        dos(window, 'message', 'v');
+        const c = new MessageChannel(); dos(c.port1, 'message', 'p'); c.port1.start(); c.port2.postMessage(0);
+        dos(AbortSignal.timeout(0), 'abort', 'a');
+        new PerformanceObserver(() => { log.push('o1'); Promise.resolve().then(() => log.push('om1')); }).observe({ entryTypes: ['mark'] });
+        new PerformanceObserver(() => { log.push('o2'); }).observe({ entryTypes: ['mark'] });
+        postMessage(1, '*');
+        performance.mark('x');
+        "#,
+    );
+    w.run_tasks(100);
+    let log = js(&mut w, "log.join(' ')");
+    for orden in ["v1 vm1 v2 vm2", "p1 pm1 p2 pm2", "a1 am1 a2 am2", "o1 om1 o2"] {
+        assert!(log.contains(orden), "{orden}: {log}");
+    }
+}
+
+#[test]
+fn una_microtarea_entre_oyentes_del_navegador_puede_cortar_los_siguientes() {
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        addEventListener('message', e => { log.push(window.event === e); queueMicrotask(() => { log.push(window.event === e, e.currentTarget === window); e.stopImmediatePropagation(); }); });
+        addEventListener('message', () => log.push('no'));
+        postMessage(1, '*');
+        "#,
+    );
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.join(' ')"), "true true true");
+}
+
+#[test]
+fn con_codigo_de_la_pagina_debajo_las_microtareas_esperan() {
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        window.d = document.createElement('div');
+        [1, 2].forEach(i => d.addEventListener('click', () => { log.push('l' + i); queueMicrotask(() => log.push('m' + i)); }));
+        d.click(); log.push('fin');
+        "#,
+    );
+    assert_eq!(js(&mut w, "log.join(' ')"), "l1 l2 fin m1 m2");
+    // Un `dispatchEvent` dentro de un oyente del navegador, igual; y lo que llama una microtarea
+    // nativa no abre otro punto de control dentro del que ya esta en marcha.
+    js(
+        &mut w,
+        r#"
+        log.length = 0;
+        addEventListener('message', () => { d.dispatchEvent(new Event('click')); log.push('fin'); }, { once: true });
+        postMessage(1, '*');
+        "#,
+    );
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "log.join(' ')"), "l1 l2 fin m1 m2");
+    js(&mut w, "log.length = 0; Promise.resolve().then(d.click.bind(d)); Promise.resolve().then(() => log.push('antes'));");
+    assert_eq!(js(&mut w, "log.join(' ')"), "l1 l2 antes m1 m2");
+}

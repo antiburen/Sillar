@@ -2525,6 +2525,15 @@ impl Runtime {
         let r = self.run_jobs();
         self.leave(r)
     }
+    /// El punto de control de microtareas al volver de una funcion que llamo el anfitrion ("clean
+    /// up after running script" de HTML): solo corre si no queda codigo de la pagina en marcha ni
+    /// hay ya otro punto de control. Sin microtareas pendientes no cuesta nada.
+    pub fn run_microtasks_after_callback(&mut self) -> Result<(), JsError> {
+        if self.jobs.is_empty() || self.in_jobs || self.author_realm().is_some() {
+            return Ok(());
+        }
+        self.run_microtasks()
+    }
     /// Indica si hay microtareas pendientes.
     pub fn has_pending_microtasks(&self) -> bool {
         !self.jobs.is_empty()

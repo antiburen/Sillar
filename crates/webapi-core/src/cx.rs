@@ -1148,18 +1148,30 @@ impl Cx {
     /// Llama a una funcion del script. Las excepciones se informan (evento
     /// `error` y consola) y se devuelven como `Ok(None)`; solo una terminacion
     /// (tiempo agotado, interrupcion) se propaga como `Err`.
+    ///
+    /// Si no la llama codigo de la pagina (un oyente de un evento del navegador, `requestAnimationFrame`,
+    /// un observador...), sus microtareas corren al volver de ella, antes que la siguiente.
     pub fn invoke(&self, rt: &mut Runtime, f: Value, this: Value, args: &[Value]) -> Res<Option<Value>> {
-        match rt.call_raw(f, this, args) {
-            Ok(v) => Ok(Some(v)),
+        let r = match rt.call_raw(f, this, args) {
+            Ok(v) => Some(v),
             Err(e) if self.is_term(e) => {
                 self.terminated.set(true);
-                Err(e)
+                return Err(e);
             }
             Err(e) => {
                 crate::events::report_exception(self, rt, e)?;
-                Ok(None)
+                None
             }
+        };
+        if let Err(e) = rt.run_microtasks_after_callback() {
+            let v = self.jerr(e);
+            if self.is_term(v) {
+                self.terminated.set(true);
+                return Err(v);
+            }
+            crate::events::report_exception(self, rt, v)?;
         }
+        Ok(r)
     }
 
     pub fn type_error(&self, rt: &mut Runtime, msg: &str) -> Value {

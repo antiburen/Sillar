@@ -397,6 +397,8 @@ pub struct Runtime {
     /// Posicion de cada una en `lex_vals`; nunca se retiran.
     pub(crate) lex: IdMap<StrId, u32>,
     pub(crate) jobs: VecDeque<Job>,
+    /// Hay un punto de control de microtareas en marcha.
+    pub(crate) in_jobs: bool,
     pub(crate) limits: Limits,
     /// Funciones precompiladas en otros hilos, que se sueltan en la recoleccion en reposo.
     pub(crate) precompiled: Vec<std::sync::Weak<crate::eval::PreMap>>,
@@ -552,6 +554,7 @@ impl Runtime {
             lex_vals: Vec::new(),
             lex: IdMap::default(),
             jobs: VecDeque::new(),
+            in_jobs: false,
             limits,
             precompiled: Vec::new(),
             next_origin: (0, 0),
