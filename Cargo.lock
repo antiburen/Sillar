@@ -245,6 +245,7 @@ version = "0.1.0"
 name = "rsm-gfx"
 version = "0.1.0"
 dependencies = [
+ "rsm-arch",
  "rsm-text",
 ]
 

@@ -59,7 +59,7 @@ crate rsm-captureproc 2 rsm-sys rsm-sys-capture rsm-media rsm-protocol
 crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs rsm-opus
 crate rsm-gpuproc    2  rsm-sys rsm-media rsm-protocol rsm-webgl rsm-webgl-gpu
 crate rsm-css        2  rsm-css-syntax rsm-selectors rsm-css-values rsm-dom dev:rsm-sys
-crate rsm-gfx        2  rsm-text
+crate rsm-gfx        2  rsm-arch rsm-text
 crate rsm-js-compiler 2 rsm-js-base rsm-js-syntax
 
 # Capa 3: layout, maquina virtual de JS y contratos de la API web con el integrador.

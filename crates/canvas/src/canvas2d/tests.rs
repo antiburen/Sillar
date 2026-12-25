@@ -149,7 +149,7 @@ fn whole_canvases_are_the_same_as_without_the_integer_mixing_and_the_direct_copy
     assert!(direct > 1000, "{direct}");
 }
 
-/// Pintar por baldosas los rellenos y trazos da los mismos pixeles que pintar una capa del
+/// Pintar por baldosas los rellenos, trazos e imagenes da los mismos pixeles que pintar una capa del
 /// tamano de su caja, con lienzos de muchas baldosas y trazos que cruzan unas y no otras.
 #[test]
 fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
@@ -158,6 +158,7 @@ fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
     let kit = CanvasKit::new(Arc::new(FontDb::new(Vec::new(), Arc::new(DirSource::new(std::path::Path::new("no-fonts"))), 1 << 16)));
     let (width, height) = (700u32, 150u32);
     let pattern = bitmap(&mut Rng(99), 9, 7);
+    let picture = bitmap(&mut Rng(7), 67, 41);
     for seed in 0..120 {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15 + seed * 2);
         let (mut new, mut old) = (canvas(&kit, width, height, false), canvas(&kit, width, height, true));
@@ -204,9 +205,18 @@ fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
                 dashes: if rng.one_in(5) { vec![7.0, 4.0] } else { Vec::new() },
                 dash_offset: 1.5,
             };
-            let kind = rng.below(3);
+            let kind = rng.below(5);
+            // Imagenes escaladas: enteras o a trozos, hacia atras y mas alla de varias baldosas.
+            let src = match rng.below(3) {
+                0 => [0.0, 0.0, 67.0, 41.0],
+                1 => [rng.coordinate(0, 30), rng.coordinate(0, 20), rng.coordinate(1, 30), rng.coordinate(1, 20)],
+                _ => [3.0, 4.0, 2.0, 3.0],
+            };
+            let size = |rng: &mut Rng| if rng.one_in(6) { -rng.coordinate(1, 300) } else { rng.coordinate(1, 600) };
+            let dst = [rng.coordinate(-80, 700), rng.coordinate(-30, 140), size(&mut rng), size(&mut rng) / 3.0];
             for c in [&mut new, &mut old] {
                 let op = match kind {
+                    3.. => w::DrawOp::Image { image: &picture, src, dst },
                     0 => w::DrawOp::Fill { path: &path, even_odd: step % 2 == 0, paint: &paint },
                     _ => w::DrawOp::Stroke { path: &path, style: &style, paint: &paint },
                 };

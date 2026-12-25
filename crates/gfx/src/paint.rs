@@ -3,6 +3,8 @@
 
 use crate::geom::{Color, Transform};
 use crate::list::{Gradient, GradientKind, Image, ImageQuality, Spread};
+#[cfg(target_arch = "x86_64")]
+use std::arch::x86_64::*;
 use std::sync::Arc;
 
 /// Pintura preparada en espacio de dispositivo.
@@ -284,6 +286,11 @@ fn upright_row(data: &[u8], (w, h): (u32, u32), within: ((i32, i32), (i32, i32))
         let o = x.clamp(across.0.into(), across.1.into()) as usize * 4;
         r.get(o..o + 4).map_or(0, |p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]))
     };
+    #[cfg(target_arch = "x86_64")]
+    if let Some(cpu) = rsm_arch::simd::Ssse3::detect() {
+        let row = Upright { top, bottom, across, start, step, u, du, sl, sr, ay, op };
+        return upright_simd(cpu, &row, out);
+    }
     // Dos canales por palabra: cada producto cabe en 16 bits.
     let mix = |a: u32, b: u32, t: u32| {
         let even = (a & 0x00FF_00FF) * (256 - t) + (b & 0x00FF_00FF) * t;
@@ -304,6 +311,73 @@ fn upright_row(data: &[u8], (w, h): (u32, u32), within: ((i32, i32), (i32, i32))
         };
         u += du;
         x += step;
+    }
+}
+
+/// Lo que `upright_row` sabe de la fila.
+#[cfg(target_arch = "x86_64")]
+struct Upright<'a> {
+    top: &'a [u8],
+    bottom: &'a [u8],
+    across: (i32, i32),
+    start: i64,
+    step: i64,
+    u: f32,
+    du: f32,
+    sl: f32,
+    sr: f32,
+    ay: u32,
+    op: u32,
+}
+
+/// Los pixeles `x0` y `x0 + 1` de la fila, sin salirse del recorte.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn pair(row: &[u8], x0: i64, across: (i32, i32)) -> i64 {
+    if x0 >= i64::from(across.0)
+        && x0 < i64::from(across.1)
+        && let Some(p) = row.get(x0 as usize * 4..).and_then(|r| r.first_chunk::<8>())
+    {
+        return i64::from_le_bytes(*p);
+    }
+    let pixel = |x: i64| {
+        let o = x.clamp(across.0.into(), across.1.into()) as usize * 4;
+        row.get(o..).and_then(|r| r.first_chunk::<4>()).map_or(0, |p| u32::from_le_bytes(*p))
+    };
+    (u64::from(pixel(x0)) | u64::from(pixel(x0 + 1)) << 32) as i64
+}
+
+// La misma cuenta entera que la via escalar, los cuatro canales a la vez: primero las dos filas
+// (como mucho 255 * 256, en 16 bits) y despues las dos columnas, que dan 32.
+#[cfg(target_arch = "x86_64")]
+rsm_arch::simd_fn! {
+    fn upright_simd(Ssse3; row: &Upright<'_>, out: &mut [u32]) {
+        let Upright { top, bottom, across, start, step, mut u, du, sl, sr, ay, op } = *row;
+        // Cada canal de los dos pixeles, juntos y en 16 bits: B0 B1 G0 G1 R0 R1 A0 A1.
+        let spread = _mm_set_epi8(-1, 7, -1, 3, -1, 6, -1, 2, -1, 5, -1, 1, -1, 4, -1, 0);
+        let (above, below) = (_mm_set1_epi16((256 - ay) as i16), _mm_set1_epi16(ay as i16));
+        // `pmaddwd` multiplica con signo: se le resta 32768 a cada canal y se devuelve despues,
+        // que como los dos pesos suman 256 son justo `32768 * 256`.
+        let bias = _mm_set1_epi16(i16::MIN);
+        let back = _mm_set1_epi32(32768 * 256 + 32768);
+        let mut x = start;
+        for o in out.iter_mut() {
+            *o = if u < sl || u >= sr {
+                0
+            } else {
+                let (x0, ax) = (x >> 16, ((x >> 8) & 255) as u32);
+                let t = _mm_shuffle_epi8(_mm_cvtsi64_si128(pair(top, x0, across)), spread);
+                let b = _mm_shuffle_epi8(_mm_cvtsi64_si128(pair(bottom, x0, across)), spread);
+                let v = _mm_add_epi16(_mm_mullo_epi16(t, above), _mm_mullo_epi16(b, below));
+                let weights = _mm_set1_epi32(((ax << 16) | (256 - ax)) as i32);
+                let sum = _mm_add_epi32(_mm_madd_epi16(_mm_xor_si128(v, bias), weights), back);
+                let words = _mm_packs_epi32(_mm_srli_epi32::<16>(sum), _mm_setzero_si128());
+                let px = _mm_cvtsi128_si32(_mm_packus_epi16(words, words)) as u32;
+                if op < 255 { scale_px(px, op) } else { px }
+            };
+            u += du;
+            x += step;
+        }
     }
 }
 
@@ -464,6 +538,57 @@ mod tests {
                         assert!(worst <= 2, "escala {scale}, desplazamiento {dx}, pixel ({x},{y}): {p:08x} {q:08x}");
                     }
                 }
+            }
+        }
+    }
+
+    /// Las cuentas empaquetadas de la via sin giro son la interpolacion bilineal exacta, tambien
+    /// en los bordes del recorte.
+    #[test]
+    fn upright_rows_are_exact_bilinear() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let (w, h) = (13u32, 9u32);
+        let data: Vec<u8> = (0..w * h * 4).map(|_| next(256) as u8).collect();
+        for round in 0..4000 {
+            let (l, r) = (next(u64::from(w)) as i32, next(u64::from(w)) as i32);
+            let (t, b) = (next(u64::from(h)) as i32, next(u64::from(h)) as i32);
+            let within = ((l.min(r), l.max(r)), (t.min(b), t.max(b)));
+            let step = [1.0, 0.25, 0.37, 1.9, -0.6, 3.0][round % 6];
+            let (u, v) = (next(200) as f32 / 8.0 - 6.0, next(120) as f32 / 8.0 - 3.0);
+            let (sl, sr) = (next(3) as f32, w as f32 - next(3) as f32);
+            let op = [255, 90][round % 2];
+            let mut out = [0u32; 24];
+            upright_row(&data, (w, h), within, (u, step, v), 1.0, (sl, sr), op, &mut out);
+            let fixed = |x: f32| (f64::from(x) * 65536.0).floor() as i64;
+            let (mut x, mut at) = (fixed(u - 0.5), u);
+            let fv = fixed(v - 0.5);
+            let (y0, ay) = (fv >> 16, ((fv >> 8) & 255) as u32);
+            for (i, got) in out.iter().enumerate() {
+                let (x0, ax) = (x >> 16, ((x >> 8) & 255) as u32);
+                let channel = |k: usize| {
+                    let p = |x: i64, y: i64| {
+                        let x = x.clamp(within.0.0.into(), within.0.1.into()) as usize;
+                        let y = y.clamp(within.1.0.into(), within.1.1.into()) as usize;
+                        u32::from(data[(y * w as usize + x) * 4 + k])
+                    };
+                    let row = |y: i64| p(x0, y) * (256 - ax) + p(x0 + 1, y) * ax;
+                    ((row(y0) * (256 - ay) + row(y0 + 1) * ay + (1 << 15)) >> 16) as u8
+                };
+                let mut want = u32::from_le_bytes([channel(0), channel(1), channel(2), channel(3)]);
+                if at < sl || at >= sr {
+                    want = 0;
+                } else if op < 255 {
+                    want = scale_px(want, op);
+                }
+                assert_eq!(*got, want, "ronda {round}, pixel {i}: {within:?} u {u} v {v} paso {step}");
+                at += step;
+                x += (f64::from(step) * 65536.0).round() as i64;
             }
         }
     }

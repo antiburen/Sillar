@@ -22,7 +22,14 @@ coma flotante por píxel en matriz, tablas, conversión de color, aritmética y 
 el color. La mezcla normal de fuera de los filtros conserva sus atajos. Medido con contenidos vacío, negro, opaco,
 medio, ruido y damero.
 
+Lienzo (`rsm-canvas`): rellenos, trazos, texto e imágenes se pintan por baldosas sobre el propio lienzo y se reparten en
+hilos solo a partir de 1 Mpx por hilo de más. Las imágenes sin giro se muestrean con SSSE3 (`rsm-arch`), con las
+mismas cuentas enteras que la vía escalar, así que dan los mismos píxeles.
+
 No soportado o pendiente:
+- `Renderer::render` arranca y espera sus hilos en cada llamada, también al pintar páginas. Con la máquina cargada eso
+  pesa más que pintar: unos 220 000 px tardan 16,6 ms con 4 hilos y 11,0 con uno. Falta medirlo con la máquina
+  tranquila y la pantalla encendida antes de cambiarlo.
 - Sin aceleración por GPU: todo el rasterizado es por software (la composición por GPU está diseñada en `docs/GPU.md`).
 - Bordes `dotted`, `dashed`, `groove` y `ridge` aproximados; las uniones de trazos pueden oscurecerse ligeramente.
 - Los glifos de color rotados o sesgados se dibujan como contorno en el color del texto.

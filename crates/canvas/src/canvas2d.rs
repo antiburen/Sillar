@@ -712,7 +712,7 @@ impl w::CanvasBackend for GfxCanvas {
                 {
                     return self.paint_copy(st, bounds, &img, copy);
                 }
-                self.paint(st, bounds, false, &|b| {
+                self.paint(st, bounds, bounds.w * bounds.h < BIG_FILL, &|b| {
                     b.push_transform(t);
                     b.draw_image_part(&img, s, d, q);
                     b.pop_transform();

@@ -6,7 +6,7 @@ use crate::colrpaint::{ColorBitmap, ColorGlyphCache};
 use crate::filter::Graph;
 use crate::geom::{Color, IRect, Point, Rect, Transform};
 use crate::list::{BlendMode, BorderSide, BorderStyle, DisplayList, Filter, Item, Paint};
-use crate::paint::{PGradient, PImage, PPaint};
+use crate::paint::{PGradient, PImage, PPaint, scale_px};
 use crate::path::{LineCap, Path, Radii, Stroke, stroke_polygons};
 use rsm_text::font::{Font, OutlineSink};
 use rsm_text::glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
@@ -247,10 +247,23 @@ impl Renderer {
             [Op::Fill { geo: Geo::Lines(lines, rule), paint: PPaint::Solid(c), bbox }] => Some((lines, *rule, *c, *bbox)),
             _ => None,
         };
+        // Una sola imagen sin giro (`drawImage`): se muestrea directamente en lo que se entrega.
+        let image = match ops.as_slice() {
+            [Op::Fill { geo: geo @ Geo::Rect(_), paint: PPaint::Image(i), bbox }] => Some((geo, i, *bbox)),
+            _ => None,
+        };
         for y in (0..full.h).step_by(th as usize) {
             for x in (0..full.w).step_by(tw as usize) {
                 let tile = IRect::new(x, y, tw.min(full.w - x), th.min(full.h - y));
                 if !ops.iter().any(|op| may_paint(op, tile)) {
+                    continue;
+                }
+                if let Some((geo, image, bbox)) = image {
+                    let area = tile.intersect(&bbox);
+                    if !area.is_empty() {
+                        shade_tile(geo, image, area, &mut sc, &mut buf);
+                        emit(Piece::Tile(area, &buf));
+                    }
                     continue;
                 }
                 if let Some((lines, rule, color, bbox)) = lone {
@@ -1040,10 +1053,14 @@ fn raster_geo(g: &Geo, region: IRect, r: &mut Rasterizer, out: &mut Vec<u8>) {
                     continue;
                 }
                 let row = &mut out[(y * region.w) as usize..((y + 1) * region.w) as usize];
-                for (x, v) in row.iter_mut().enumerate() {
+                // De `full` a `end` los pixeles estan cubiertos de lado a lado: todos igual.
+                let full = (l.max(0.0).ceil() as usize).min(row.len());
+                let end = (rr.max(0.0).floor() as usize).clamp(full, row.len());
+                row[full..end].fill((fy.min(1.0) * 255.0 + 0.5) as u8);
+                for x in (0..full).chain(end..row.len()) {
                     let fx = ((x + 1) as f32).min(rr) - (x as f32).max(l);
                     if fx > 0.0 {
-                        *v = (fx.min(1.0) * fy.min(1.0) * 255.0 + 0.5) as u8;
+                        row[x] = (fx.min(1.0) * fy.min(1.0) * 255.0 + 0.5) as u8;
                     }
                 }
             }
@@ -1094,6 +1111,21 @@ fn emit(surf: &mut Surf, clip: &Clip, area: IRect, mask: Option<(&[u8], IRect)>,
                 blend_row(dst, &sc_src[..len], cov);
             }
         }
+    }
+}
+
+/// Lo que `render_tile` dejaria en `area` de una baldosa vacia con solo una imagen en `geo`.
+fn shade_tile(geo: &Geo, image: &PImage, area: IRect, sc: &mut Scratch, out: &mut Vec<u8>) {
+    let len = area.w as usize;
+    raster_geo(geo, area, &mut sc.r, &mut sc.m1);
+    sc.src.resize(len, 0);
+    out.resize(len * area.h as usize * 4, 0);
+    for (y, (row, cover)) in out.chunks_exact_mut(len * 4).zip(sc.m1.chunks_exact(len)).enumerate() {
+        image.shade(area.x, area.y + y as i32, &mut sc.src);
+        if cover.iter().any(|&c| c != 255) {
+            sc.src.iter_mut().zip(cover).for_each(|(s, &c)| *s = scale_px(*s, u32::from(c)));
+        }
+        row.as_chunks_mut::<4>().0.iter_mut().zip(&sc.src).for_each(|(d, s)| *d = s.to_le_bytes());
     }
 }
 
