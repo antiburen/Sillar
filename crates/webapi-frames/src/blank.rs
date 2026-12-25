@@ -22,9 +22,8 @@
 //! formularios y `location` sale por quien lo contiene.
 //!
 //! No soportado: no recibe foco ni teclado, la vista no aplica el contenido de sus `<link>` ni
-//! carga sus imagenes, no descarga fuentes ni medios ni crea workers, y
-//! `requestAnimationFrame` no avanza. Los nodos que pasan de una ventana a otra: ver
-//! `transplant.rs`.
+//! carga sus imagenes, no descarga fuentes ni medios ni crea workers. Los nodos que pasan de una
+//! ventana a otra: ver `transplant.rs`.
 
 use rsm_dom::{Document, NodeData, NodeId};
 use rsm_js::{RealmId, Runtime, Value};
@@ -447,6 +446,12 @@ impl Host for BlankHost {
     }
     fn frame_content_changed(&mut self) {
         self.with((), |h| h.frame_content_changed());
+    }
+    /// Sus fotogramas son los de quien lo contiene. Una ventana retirada no pide ninguno.
+    fn request_animation_frame(&mut self) {
+        if self.step().is_some() {
+            self.with((), |h| h.request_animation_frame());
+        }
     }
     fn input_frame(&mut self, open: Option<&Document>) -> Option<u32> {
         if let Some(doc) = open

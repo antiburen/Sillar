@@ -1003,10 +1003,13 @@ impl Window {
         *self.cx.wk.time_zone.borrow_mut() = changes.to_vec();
         *self.cx.wk.zone.borrow_mut() = name.to_string();
     }
-    /// Hay callbacks de `requestAnimationFrame` pendientes.
+    /// Hay callbacks de `requestAnimationFrame` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_animation_frame(&self) -> bool {
-        let p = self.cx.page.borrow();
-        !p.ev.frames.is_empty() || p.fullscreen.has_events()
+        let wants = |cx: &Cx| {
+            let p = cx.page.borrow();
+            !p.ev.frames.is_empty() || p.fullscreen.has_events()
+        };
+        wants(&self.cx) || crate::blank::descendants(&self.cx).iter().any(|c| wants(&c.cx))
     }
     /// Antes de entregar eventos de transiciones y animaciones CSS: las que la pagina tiene en
     /// la mano se ponen al dia, y se cumplen sus promesas.
@@ -1023,10 +1026,16 @@ impl Window {
         });
     }
     /// Paso "update the rendering": callbacks de `requestAnimationFrame` con la
-    /// marca de tiempo del fotograma.
+    /// marca de tiempo del fotograma, los de la pagina y despues los de sus documentos en blanco.
     pub fn run_animation_frame(&mut self, now: f64) {
         self.run(move |cx, rt| {
             let _ = crate::eventloop::run_frames(cx, rt, now);
+            // Los que habia tras los de la pagina: el que ella quito ya no esta.
+            for c in crate::blank::descendants(cx) {
+                if !crate::blank::is_retired(&c.cx) {
+                    let _ = crate::blank::in_realm(rt, c.realm, |rt| crate::eventloop::run_frames(&c.cx, rt, now));
+                }
+            }
         });
     }
     /// Se dio un paso de "actualizar el renderizado" (tambien sin callbacks que correr).
@@ -1051,9 +1060,10 @@ impl Window {
             crate::webgl::flush(&self.cx, rt);
         }
     }
-    /// Hay callbacks de `requestIdleCallback` pendientes.
+    /// Hay callbacks de `requestIdleCallback` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_idle(&self) -> bool {
-        !self.cx.page.borrow().ev.idle.is_empty()
+        let wants = |cx: &Cx| !cx.page.borrow().ev.idle.is_empty();
+        wants(&self.cx) || crate::blank::descendants(&self.cx).iter().any(|c| wants(&c.cx))
     }
     /// Oyentes que pueden cancelar la rueda: los elementos que los tienen, y `None` si hay uno
     /// de la ventana, el documento, `<html>` o `<body>`, que mandan en todo el viewport.
@@ -1083,6 +1093,11 @@ impl Window {
     pub fn run_idle_callbacks(&mut self, deadline: f64) {
         self.run(move |cx, rt| {
             let _ = crate::eventloop::run_idle(cx, rt, deadline);
+            for c in crate::blank::descendants(cx) {
+                if !crate::blank::is_retired(&c.cx) {
+                    let _ = crate::blank::in_realm(rt, c.realm, |rt| crate::eventloop::run_idle(&c.cx, rt, deadline));
+                }
+            }
         });
     }
     /// Si el documento esta a la vista: solo entonces sus workers afinan sus esperas.

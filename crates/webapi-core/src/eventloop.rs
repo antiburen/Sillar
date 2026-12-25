@@ -517,6 +517,10 @@ pub fn run_frames(cx: &Cx, rt: &mut Runtime, now: f64) -> Res<()> {
     for (id, cb) in list {
         // Un callback cancelado por otro anterior del mismo fotograma no corre.
         let _ = id;
+        // El de antes quito el marco de este documento en blanco.
+        if crate::blank::is_retired(cx) {
+            break;
+        }
         let f = cb.get(rt);
         if let Err(e) = cx.invoke(rt, f, g, &[t]) {
             r = Err(e);
@@ -556,6 +560,9 @@ pub fn run_idle(cx: &Cx, rt: &mut Runtime, deadline: f64) -> Res<()> {
     let mut rest = Vec::new();
     let g = rt.global_object();
     for (id, cb, timeout) in list {
+        if crate::blank::is_retired(cx) {
+            break;
+        }
         let now = cx.now();
         let timed_out = timeout.is_some_and(|t| now >= t);
         if now >= deadline && !timed_out {

@@ -8,7 +8,7 @@ use rsm_dom::NodeId;
 use rsm_js::{CallInfo, HostResult, RealmId, Rooted, Runtime, Value};
 use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 
 #[derive(Clone)]
@@ -21,7 +21,8 @@ pub struct Child {
 #[derive(Default)]
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Blank {
-    kids: RefCell<HashMap<NodeId, Child>>,
+    /// Ordenadas: sus fotogramas corren siempre en el mismo orden.
+    kids: RefCell<BTreeMap<NodeId, Child>>,
     /// El objeto `window` del contexto de navegacion de cada elemento de marco, desde que se
     /// entrega por primera vez hasta que el elemento sale del documento.
     contexts: RefCell<HashMap<NodeId, Rooted>>,
@@ -236,7 +237,7 @@ pub fn close(cx: &Cx, rt: &mut Runtime, n: NodeId) {
 
 fn drop_child(rt: &mut Runtime, c: Child) {
     // Primero sus propios marcos.
-    let kids: Vec<Child> = c.cx.blank.kids.borrow_mut().drain().map(|(_, k)| k).collect();
+    let kids = std::mem::take(&mut *c.cx.blank.kids.borrow_mut()).into_values();
     for k in kids {
         drop_child(rt, k);
     }

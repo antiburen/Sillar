@@ -1486,3 +1486,49 @@ fn los_objetos_de_un_elemento_van_con_el_entre_ventanas() {
     }
     check(&mut w, "eq(document.body.lastChild.style.left, '5px');");
 }
+
+#[test]
+fn los_fotogramas_y_el_reposo_de_un_marco_en_blanco_corren_con_los_de_la_pagina() {
+    let (mut w, s) = window();
+    js(
+        &mut w,
+        "window.log = []; const f = document.body.appendChild(document.createElement('iframe')); window.f = f;
+         const cw = f.contentWindow; window.cw = cw;
+         const g = cw.document.body.appendChild(cw.document.createElement('iframe')); window.gw = g.contentWindow; 1",
+    );
+    assert!(!w.wants_animation_frame() && !w.wants_idle());
+    let antes = s.frames_requested.get();
+    js(
+        &mut w,
+        "gw.requestAnimationFrame(t => log.push('nieto ' + typeof t));
+         cw.requestAnimationFrame(t => log.push('marco ' + (cw.document !== document)));
+         const no = cw.requestAnimationFrame(() => log.push('cancelado')); cw.cancelAnimationFrame(no);
+         requestAnimationFrame(() => log.push('pagina'));
+         cw.requestIdleCallback(d => log.push('reposo ' + (d instanceof cw.IdleDeadline) + ' ' + d.didTimeout)); 1",
+    );
+    // La pagina se entera de que hay que dar un fotograma, tambien por los de sus marcos.
+    assert!(s.frames_requested.get() > antes && w.wants_animation_frame() && w.wants_idle());
+    w.run_animation_frame(16.0);
+    w.run_idle_callbacks(1e12);
+    // Primero los de la pagina y despues los de cada marco, el de fuera antes que el de dentro.
+    assert_eq!(js(&mut w, "log.join()"), "pagina,marco true,nieto number,reposo true false");
+    assert!(!w.wants_animation_frame() && !w.wants_idle());
+    // Quien quita el marco desde su propio fotograma deja sin correr los que le quedaban a el y
+    // a los de dentro; y una ventana retirada ya no pide fotogramas.
+    js(
+        &mut w,
+        "log.length = 0;
+         gw.requestAnimationFrame(() => log.push('nieto'));
+         gw.requestIdleCallback(() => log.push('reposo del nieto'));
+         cw.requestAnimationFrame(() => { log.push('uno'); f.remove() });
+         cw.requestAnimationFrame(() => log.push('dos')); 1",
+    );
+    w.run_animation_frame(32.0);
+    w.run_idle_callbacks(1e12);
+    assert_eq!(js(&mut w, "log.join()"), "uno");
+    let antes = s.frames_requested.get();
+    js(&mut w, "cw.requestAnimationFrame(() => log.push('tarde')); cw.requestIdleCallback(() => log.push('tarde')); 1");
+    assert_eq!(s.frames_requested.get(), antes);
+    assert!(!w.wants_animation_frame() && !w.wants_idle());
+    assert!(errors(&s).is_empty(), "{:?}", errors(&s));
+}
