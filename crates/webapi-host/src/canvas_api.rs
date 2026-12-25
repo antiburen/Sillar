@@ -58,25 +58,55 @@ impl Bitmap {
     /// RGBA8 sin premultiplicar de un rectangulo (lo de fuera, transparente).
     pub fn read_rgba(&self, x: i32, y: i32, w: u32, h: u32) -> Vec<u8> {
         let mut out = vec![0u8; w as usize * h as usize * 4];
-        for row in 0..h as i64 {
-            let sy = y as i64 + row;
-            if sy < 0 || sy >= self.height as i64 {
-                continue;
-            }
-            for col in 0..w as i64 {
-                let sx = x as i64 + col;
-                if sx < 0 || sx >= self.width as i64 {
-                    continue;
-                }
-                let s = ((sy as usize * self.width as usize) + sx as usize) * 4;
-                let d = ((row as usize * w as usize) + col as usize) * 4;
-                let p = &self.data[s..s + 4];
-                let a = p[3] as u32;
-                let un = |c: u8| (c as u32 * 255 + a / 2).checked_div(a).map_or(0, |v| v.min(255) as u8);
-                out[d..d + 4].copy_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
-            }
+        // Lo que del rectangulo cae dentro, en columnas y filas del propio rectangulo.
+        let inside = |from: i32, len: u32, size: u32| {
+            let start = (-i64::from(from)).clamp(0, i64::from(len));
+            let end = (i64::from(size) - i64::from(from)).clamp(start, i64::from(len));
+            start as usize..end as usize
+        };
+        let (cols, rows) = (inside(x, w, self.width), inside(y, h, self.height));
+        if cols.is_empty() {
+            return out;
+        }
+        let bytes = cols.len() * 4;
+        for row in rows {
+            let sy = (i64::from(y) + row as i64) as usize;
+            let s = (sy * self.width as usize + (i64::from(x) + cols.start as i64) as usize) * 4;
+            let d = (row * w as usize + cols.start) * 4;
+            unpremultiply(&self.data[s..s + bytes], &mut out[d..d + bytes]);
         }
         out
+    }
+}
+
+/// `ceil(2^32 / a)`: multiplicar por esto y quedarse con lo de arriba divide entre `a` sin error
+/// cualquier numero de 16 bits. Para `a = 0`, cero.
+const RECIPROCAL: [u64; 256] = {
+    let mut r = [0; 256];
+    let mut a = 1;
+    while a < 256 {
+        r[a] = (1u64 << 32).div_ceil(a as u64);
+        a += 1;
+    }
+    r
+};
+
+/// BGRA8 premultiplicado a RGBA8 sin premultiplicar: `(c * 255 + a / 2) / a`, sin pasar de 255.
+fn unpremultiply(from: &[u8], to: &mut [u8]) {
+    // Por bloques: casi siempre son opacos, y entonces solo cambian de sitio rojo y azul.
+    for (from, to) in from.chunks(64).zip(to.chunks_mut(64)) {
+        let pixels = from.as_chunks::<4>().0.iter().zip(to.as_chunks_mut::<4>().0);
+        if from.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            for (p, q) in pixels {
+                *q = [p[2], p[1], p[0], 255];
+            }
+        } else {
+            for (p, q) in pixels {
+                let a = p[3];
+                let un = |c: u8| ((u64::from(u32::from(c) * 255 + u32::from(a) / 2) * RECIPROCAL[usize::from(a)]) >> 32).min(255) as u8;
+                *q = [un(p[2]), un(p[1]), un(p[0]), a];
+            }
+        }
     }
 }
 
@@ -392,4 +422,43 @@ pub trait CanvasBackend: Send {
     /// `isPointInPath` (sin `stroke`) e `isPointInStroke`: el punto y el trazado en pixeles
     /// del lienzo; `transform` es la del trazo.
     fn hit(&mut self, path: &CanvasPath, even_odd: bool, stroke: Option<(&StrokeStyle, &Matrix)>, x: f32, y: f32) -> bool;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpremultiplying_gives_the_rounded_division_for_every_input() {
+        for a in 0..=255u32 {
+            for c in 0..=255u32 {
+                let want = (c * 255 + a / 2).checked_div(a).map_or(0, |v| v.min(255)) as u8;
+                let mut got = [0; 4];
+                unpremultiply(&[c as u8, c as u8, c as u8, a as u8], &mut got);
+                assert_eq!(got, [want, want, want, a as u8], "c={c} a={a}");
+            }
+        }
+    }
+
+    #[test]
+    fn reading_a_rectangle_clips_it_and_leaves_the_rest_transparent() {
+        // 40 x 3, con bloques opacos y sin serlo.
+        let data: Vec<u8> = (0..40 * 3).flat_map(|i: u32| [i as u8, (i * 7) as u8, (i * 13) as u8, if i < 60 { 255 } else { (i * 3) as u8 }]).collect();
+        let image = Bitmap::new(40, 3, data.clone().into()).unwrap();
+        for (x, y, w, h) in
+            [(0, 0, 40, 3), (-3, -1, 50, 6), (5, 1, 7, 1), (39, 2, 5, 5), (40, 0, 4, 4), (-9, 0, 4, 4), (0, 3, 2, 2), (i32::MIN, i32::MAX, 2, 2)]
+        {
+            let got = image.read_rgba(x, y, w, h);
+            assert_eq!(got.len(), w as usize * h as usize * 4);
+            for (i, q) in got.as_chunks::<4>().0.iter().enumerate() {
+                let (sx, sy) = (i64::from(x) + (i as u32 % w) as i64, i64::from(y) + (i as u32 / w) as i64);
+                let mut want = [0; 4];
+                if (0..40).contains(&sx) && (0..3).contains(&sy) {
+                    let s = (sy * 40 + sx) as usize * 4;
+                    unpremultiply(&data[s..s + 4], &mut want);
+                }
+                assert_eq!(*q, want, "{x} {y} {w} {h} pixel {i}");
+            }
+        }
+    }
 }

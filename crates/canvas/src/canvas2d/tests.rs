@@ -148,3 +148,38 @@ fn whole_canvases_are_the_same_as_without_the_integer_mixing_and_the_direct_copy
     // Que la copia directa se haya probado de verdad.
     assert!(direct > 1000, "{direct}");
 }
+
+/// `putImageData`: recorta al lienzo, premultiplica y no lee mas de lo que le dan.
+#[test]
+fn write_clips_and_premultiplies() {
+    let want = |p: &[u8]| {
+        let m = |c: u8| ((u32::from(c) * u32::from(p[3]) + 127) / 255) as u8;
+        [m(p[2]), m(p[1]), m(p[0]), p[3]]
+    };
+    use w::CanvasBackend;
+    let kit = CanvasKit::new(Arc::new(FontDb::new(Vec::new(), Arc::new(DirSource::new(std::path::Path::new("no-fonts"))), 1 << 16)));
+    let (cw, ch) = (40u32, 3u32);
+    // 50 x 5 pixeles, con bloques opacos y sin serlo.
+    let rgba: Vec<u8> = (0..50 * 5).flat_map(|i: u32| [i as u8, (i * 7) as u8, (i * 13) as u8, if i < 90 { 255 } else { (i * 3) as u8 }]).collect();
+    for (x, y, w, h, len) in [
+        (0, 0, 40, 3, 480),
+        (-3, -1, 50, 5, 1000),
+        (5, 1, 7, 1, 28),
+        (38, 2, 5, 5, 100),
+        (40, 0, 4, 4, 64),
+        (-9, 0, 4, 4, 64),
+        (2, 0, 30, 3, 250),
+        (0, 0, 4, 3, 0),
+    ] {
+        let mut c = canvas(&kit, cw, ch, false);
+        c.write(x, y, w, h, &rgba[..len]);
+        let got = c.snapshot().expect("con memoria");
+        for (i, q) in got.data.as_chunks::<4>().0.iter().enumerate() {
+            let (col, row) = (i64::from(i as u32 % cw) - i64::from(x), i64::from(i as u32 / cw) - i64::from(y));
+            let s = (row * i64::from(w) + col) * 4;
+            let inside = (0..i64::from(w)).contains(&col) && (0..i64::from(h)).contains(&row) && s + 4 <= len as i64;
+            let expected = if inside { want(&rgba[s as usize..]) } else { [0; 4] };
+            assert_eq!(*q, expected, "{x} {y} {w} {h} {len} pixel {i}");
+        }
+    }
+}

@@ -747,23 +747,18 @@ impl w::CanvasBackend for GfxCanvas {
     fn write(&mut self, x: i32, y: i32, w: u32, h: u32, rgba: &[u8]) {
         let (cw, ch) = (self.width as i64, self.height as i64);
         let Some(px) = self.pixels() else { return };
-        for row in 0..h as i64 {
-            let ty = y as i64 + row;
-            if ty < 0 || ty >= ch {
+        // Las columnas del rectangulo que caen dentro.
+        let first = (-i64::from(x)).clamp(0, i64::from(w));
+        let end = (cw - i64::from(x)).clamp(first, i64::from(w));
+        for row in 0..i64::from(h) {
+            let ty = i64::from(y) + row;
+            if ty < 0 || ty >= ch || first == end {
                 continue;
             }
-            for col in 0..w as i64 {
-                let tx = x as i64 + col;
-                if tx < 0 || tx >= cw {
-                    continue;
-                }
-                let s = ((row * w as i64 + col) * 4) as usize;
-                let Some(p) = rgba.get(s..s + 4) else { continue };
-                let a = p[3] as u32;
-                let m = |c: u8| ((c as u32 * a + 127) / 255) as u8;
-                let d = ((ty * cw + tx) * 4) as usize;
-                px[d..d + 4].copy_from_slice(&[m(p[2]), m(p[1]), m(p[0]), p[3]]);
-            }
+            let s = ((row * i64::from(w) + first) * 4) as usize;
+            let Some(from) = rgba.get(s..).filter(|r| r.len() >= 4) else { return };
+            let d = ((ty * cw + i64::from(x) + first) * 4) as usize;
+            premultiply(&from[..from.len().min((end - first) as usize * 4)], &mut px[d..]);
         }
     }
 
@@ -862,6 +857,26 @@ pub fn run(work: w::CanvasWork) -> w::CanvasDone {
     match work {
         w::CanvasWork::Decode(bytes) => w::CanvasDone::Decoded(decode(&bytes)),
         w::CanvasWork::Encode { rgba, width, height, mime, quality } => w::CanvasDone::Encoded(encode(&rgba, width, height, &mime, quality)),
+    }
+}
+
+/// RGBA8 sin premultiplicar a BGRA8 premultiplicado: `(c * a + 127) / 255`. Escribe los pixeles
+/// enteros de `from`; `to` no puede ser mas corto.
+fn premultiply(from: &[u8], to: &mut [u8]) {
+    // Por bloques: casi siempre son opacos, y entonces solo cambian de sitio rojo y azul.
+    for (from, to) in from.chunks(64).zip(to.chunks_mut(64)) {
+        let pixels = from.as_chunks::<4>().0.iter().zip(to.as_chunks_mut::<4>().0);
+        if from.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            for (p, q) in pixels {
+                *q = [p[2], p[1], p[0], 255];
+            }
+        } else {
+            for (p, q) in pixels {
+                let a = u32::from(p[3]);
+                let m = |c: u8| ((u32::from(c) * a + 127) / 255) as u8;
+                *q = [m(p[2]), m(p[1]), m(p[0]), p[3]];
+            }
+        }
     }
 }
 
