@@ -16,7 +16,7 @@ use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, Si
 use rsmium::storage::LocalStorage;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -760,13 +760,13 @@ fn html(path: &str) -> Option<String> {
              for (const at of [1.95, 3.51, 4.11, 5.51, 7.91]) { v.pause(); v.currentTime = at; await when('seeked'); out.push(look()); }
              say('FOTOS ' + out.join(' ') + ' / ' + sizes.join());",
         ),
-        // Video de 480x360 con pixeles de 4:3 de ancho, de un archivo o (`-mse`) con Media Source
-        // Extensions, sin tamano en el elemento. `ancho` lo dice en su contenedor (`pasp`): se ve
-        // a 640x360. `vui` solo en el flujo, que no cuenta (como en Chrome): se ve a 480x360.
-        "/ancho" | "/ancho-mse" | "/vui-mse" => page(
+        // Video de 480x360 cuyos pixeles no son cuadrados (ver `FORMAS`), de un archivo o (`-mse`)
+        // con Media Source Extensions, sin tamano en el elemento. Cuenta lo que diga el contenedor
+        // (`pasp`) y no lo que diga el flujo, como en Chrome.
+        "/ancho" | "/ancho-mse" | "/vui" | "/vui-mse" | "/caja" | "/caja-mse" | "/distinto" | "/distinto-mse" => page(
             "<video muted></video>",
             "say('LISTO'); await new Promise(r => document.addEventListener('click', r, { once: true }));
-             if (location.pathname === '/ancho') v.src = '/ancho.mp4';
+             if (!location.pathname.endsWith('-mse')) v.src = location.pathname + '.mp4';
              else {
                const ms = new MediaSource(); v.src = URL.createObjectURL(ms);
                await new Promise(r => ms.addEventListener('sourceopen', r, { once: true }));
@@ -795,6 +795,26 @@ fn html(path: &str) -> Option<String> {
                if (Math.abs(e[(y * 640 + x) * 4 + 1] - ((want - 16) * 298 + 128 >> 8)) > 40) bad++;
              }
              say('FIN ' + size() + ' ' + n + ':' + bad);",
+        ),
+        // Tres tramos de 2 s: 640x360, 480x360 cuyo contenedor dice que se ve a 960 (y su flujo
+        // otra cosa) y 640x360 otra vez. En cada uno, el ancho con que se ve y el codificado.
+        "/forma-cambia" => page(
+            "<video muted></video>",
+            "const ms = new MediaSource(); v.src = URL.createObjectURL(ms);
+             await new Promise(r => ms.addEventListener('sourceopen', r, { once: true }));
+             const sb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.64001f\"');
+             const add = async n => { sb.appendBuffer(await (await fetch('/seg/' + n)).arrayBuffer()); await new Promise(r => sb.addEventListener('updateend', r, { once: true })); };
+             let at = 0;
+             for (const q of ['360', 'distinto', '360']) { sb.timestampOffset = at; await add(q + '-init'); await add(q + '-0'); at += 2; }
+             ms.endOfStream();
+             if (v.readyState < 1) await when('loadedmetadata');
+             for (const [time, wide] of [[1, 640], [3, 960], [5, 640]]) {
+               const frame = new Promise(r => v.requestVideoFrameCallback((t, m) => r(m.width)));
+               v.currentTime = time; await when('seeked'); const coded = await frame;
+               await new Promise(r => { const c = () => v.videoWidth === wide && r(); v.addEventListener('resize', c); c(); });
+               say('EN ' + time + ': ' + v.videoWidth + ' ' + coded + ' ' + (await createImageBitmap(v)).width);
+             }
+             say('FIN');",
         ),
         "/mse" => page(
             "<video muted width=320 height=180></video>",
@@ -1274,14 +1294,11 @@ fn server() -> Server {
                     drop(open);
                     let _ = s.write_all(&c[first..]);
                     return;
-                } else if let Some(name) = path.strip_prefix("/seg/ancho-") {
-                    let (init, media) = anamorphic_segment(true);
+                } else if let Some((form, name)) = path.strip_prefix("/seg/").and_then(|p| p.split_once('-')).and_then(|(f, n)| Some((shape(f)?, n))) {
+                    let (init, media) = shaped_segment(form);
                     ("video/mp4", if name == "init" { init.clone() } else { media.clone() }, false)
-                } else if let Some(name) = path.strip_prefix("/seg/vui-") {
-                    let (init, media) = anamorphic_segment(false);
-                    ("video/mp4", if name == "init" { init.clone() } else { media.clone() }, false)
-                } else if path == "/ancho.mp4" {
-                    ("video/mp4", anamorphic_file().to_vec(), true)
+                } else if let Some(form) = path.strip_prefix('/').and_then(|p| p.strip_suffix(".mp4")).and_then(shape) {
+                    ("video/mp4", shaped_file(form).to_vec(), true)
                 } else if let Some(name) = path.strip_prefix("/seg/") {
                     let (quality, k) = name.split_once('-').unwrap_or(("360", "init"));
                     let all = segments(quality != "360");
@@ -1333,6 +1350,20 @@ fn open(path: &str) -> Run {
 
 fn open_with(path: &str, extensions: bool) -> Run {
     open_site(path, extensions, true, gpu_off(), |_| {})
+}
+
+/// `path`, con `gpu` componiendose en el proceso de GPU y decodificando H.264 alli; `None`, y la
+/// prueba se dice omitida, si este equipo no puede.
+fn open_h264(path: &str, gpu: bool) -> Option<Run> {
+    if !gpu {
+        return Some(open(path));
+    }
+    let r = open_gpu(path, true);
+    if !r.p.gpu_incognito.dxva_h264() {
+        omitida(format_args!("sin decodificador H.264 por hardware: {:?}", r.p.gpu_incognito.status()));
+        return None;
+    }
+    Some(r)
 }
 
 /// Con proceso de GPU, ya decidido antes de cargar la pagina: si no, «por software» podria ser
@@ -2010,11 +2041,7 @@ fn h264_through_media_source_decodes_on_the_gpu_when_the_page_is_composed_there(
 }
 
 fn h264_on_the_gpu(path: &str, seek: &str, expected: &str) {
-    let mut r = open_gpu(path, true);
-    if !r.p.gpu_incognito.dxva_h264() {
-        omitida(format_args!("sin decodificador H.264 por hardware: {:?}", r.p.gpu_incognito.status()));
-        return;
-    }
+    let Some(mut r) = open_h264(path, true) else { return };
     let on_gpu = |r: &Run| r.p.videos(r.page).first().is_some_and(|v| r.p.media.gpu_layer(r.page, v.player).is_some());
     let said = r.until(seek);
     assert!(said.iter().any(|l| l.starts_with(expected)), "{said:?}");
@@ -2722,7 +2749,9 @@ fn segment(w: u32, h: u32, first: u32) -> (Vec<u8>, Vec<u8>) {
 /// 2 s de la escena desde el fotograma `first`, a `w`x`h` con pixeles de proporcion `par` y perfil
 /// alto, en un MP4 (`fragmented`: por fragmentos).
 fn record(w: u32, h: u32, first: u32, par: (u32, u32), fragmented: bool) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-seg-{w}-{first}-{}-{fragmented}", std::process::id(), par.0));
+    // Cada grabacion en su carpeta: varias pruebas graban a la vez.
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-seg-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("s.mp4");
     let mut writer = if fragmented { MediaWriter::create_fragmented(&path).unwrap() } else { MediaWriter::create(&path).unwrap() };
@@ -2740,19 +2769,33 @@ fn record(w: u32, h: u32, first: u32, par: (u32, u32), fragmented: bool) -> Vec<
     d
 }
 
-/// 480x360 con pixeles de 4:3 de ancho (lo dice el flujo), y si `boxed` tambien el contenedor.
-fn anamorphic_segment(boxed: bool) -> &'static (Vec<u8>, Vec<u8>) {
-    static RECORDED: OnceLock<Vec<u8>> = OnceLock::new();
-    static SEGMENTS: [OnceLock<(Vec<u8>, Vec<u8>)>; 2] = [OnceLock::new(), OnceLock::new()];
-    SEGMENTS[usize::from(boxed)].get_or_init(|| {
-        let d = RECORDED.get_or_init(|| record(480, 360, 0, (4, 3), true)).clone();
-        split_segment(&if boxed { with_pasp(d, 4, 3) } else { d }, 0)
-    })
+/// Lo que dicen de la forma de los pixeles de un video de 480x360 su flujo (la VUI del SPS) y su
+/// contenedor (`pasp`): los dos lo mismo, solo el flujo, solo el contenedor y los dos distintos.
+/// Las proporciones son (ancho, alto) de un pixel.
+type Shape = (&'static str, (u32, u32), Option<(u32, u32)>);
+const FORMAS: [Shape; 4] = [("ancho", (4, 3), Some((4, 3))), ("vui", (4, 3), None), ("caja", (1, 1), Some((4, 3))), ("distinto", (4, 3), Some((2, 1)))];
+
+fn shape(name: &str) -> Option<usize> {
+    FORMAS.iter().position(|f| f.0 == name)
 }
 
-fn anamorphic_file() -> &'static [u8] {
-    static FILE: OnceLock<Vec<u8>> = OnceLock::new();
-    FILE.get_or_init(|| with_pasp(record(480, 360, 0, (4, 3), false), 4, 3))
+fn shaped(form: usize, fragmented: bool) -> Vec<u8> {
+    let (_, stream, boxed) = FORMAS[form];
+    let d = record(480, 360, 0, stream, fragmented);
+    match boxed {
+        Some((h, v)) => with_pasp(d, h, v),
+        None => d,
+    }
+}
+
+fn shaped_segment(form: usize) -> &'static (Vec<u8>, Vec<u8>) {
+    static SEGMENTS: [OnceLock<(Vec<u8>, Vec<u8>)>; 4] = [const { OnceLock::new() }; 4];
+    SEGMENTS[form].get_or_init(|| split_segment(&shaped(form, true), 0))
+}
+
+fn shaped_file(form: usize) -> &'static [u8] {
+    static FILES: [OnceLock<Vec<u8>>; 4] = [const { OnceLock::new() }; 4];
+    FILES[form].get_or_init(|| shaped(form, false))
 }
 
 /// El MP4 `d` con un `pasp` en su pista de video (el escritor del sistema no lo pone).
@@ -2898,26 +2941,14 @@ fn in_band(media: &[u8], sets: &[u8]) -> Vec<u8> {
 /// Cambia de calidad en `path` y comprueba los tamanos y la imagen. `gpu`: con H.264 en el
 /// proceso de GPU (se omite, y lo dice, si no lo hay).
 fn quality_switch(path: &str, gpu: bool) {
-    let mut r = open(path);
+    let Some(mut r) = open_h264(path, gpu) else { return };
     r.until("LISTO");
-    if gpu {
-        let end = Instant::now() + Duration::from_secs(120);
-        while !r.p.gpu_incognito.running() && !(r.p.gpu_incognito.decided() && Instant::now() > end) && Instant::now() < end {
-            r.pump(Duration::from_millis(20));
-        }
-        if !r.p.gpu_incognito.running() {
-            eprintln!("omitida: sin proceso de GPU ({:?})", r.p.gpu_incognito.status());
-            return;
-        }
-        r.p.media.set_gpu_compositing(true, true);
-    }
     r.click(500, 380);
     let said = r.until("TAMANOS");
     let sizes = said.iter().find_map(|l| l.strip_prefix("TAMANOS ")).unwrap();
     assert_eq!(sizes, "640x360,1280x720 1280x720 1 8.03", "{said:?}");
-    if gpu && r.p.media.gpu_frame(r.page, 1).is_none() {
-        eprintln!("omitida: el proceso de GPU no decodifica este H.264");
-        return;
+    if gpu {
+        assert!(r.p.media.gpu_frame(r.page, 1).is_some(), "el fotograma no esta en la GPU: {said:?}");
     }
     let said = r.until("FOTOS");
     let got = said.iter().find_map(|l| l.strip_prefix("FOTOS ")).unwrap();
@@ -2952,37 +2983,30 @@ fn a_quality_change_inside_the_stream_on_the_gpu() {
 /// ve, de un archivo y con Media Source Extensions, decodificado aqui o en la GPU. Lo que solo
 /// dice el flujo no cuenta. Como en Chrome.
 fn anamorphic(path: &str, gpu: bool) {
-    let mut r = open(path);
+    let Some(mut r) = open_h264(path, gpu) else { return };
     r.until("LISTO");
-    if gpu {
-        let end = Instant::now() + Duration::from_secs(120);
-        while !r.p.gpu_incognito.running() && Instant::now() < end {
-            r.pump(Duration::from_millis(20));
-        }
-        if !r.p.gpu_incognito.running() {
-            eprintln!("omitida: sin proceso de GPU ({:?})", r.p.gpu_incognito.status());
-            return;
-        }
-        r.p.media.set_gpu_compositing(true, true);
-    }
     r.click(100, 100);
     let said = r.until("FIN");
     let line = |prefix: &str| said.iter().find_map(|l| l.strip_prefix(prefix)).unwrap_or("").to_string();
-    let wide = if path.starts_with("/vui") { 480 } else { 640 };
+    let wide = match path.trim_end_matches("-mse") {
+        "/vui" => 480,
+        "/distinto" => 960,
+        _ => 640,
+    };
     let size = format!("{wide}x360 {wide}x360");
-    let drawn = format!("{wide}x360 255/{}", if wide == 640 { 255 } else { 0 });
+    let drawn = format!("{wide}x360 255/{}", if wide >= 640 { 255 } else { 0 });
     let got = (line("META "), line("CUADRO "), line("COPIA "), line("FIN "));
     // En el segundo 1 se ve el fotograma 29, tambien en Chrome.
     assert_eq!(got, (size.clone(), "480x360".to_string(), drawn, format!("{size} 29:0")), "{said:?}");
     if gpu {
         // En la GPU la imagen la pone el navegador debajo de la pagina, que solo deja su hueco: lo
         // dibujado en el lienzo ya salio de alli.
-        if r.p.media.gpu_frame(r.page, 1).is_none() {
-            eprintln!("omitida: el proceso de GPU no decodifica este H.264");
-        }
+        assert!(r.p.media.gpu_frame(r.page, 1).is_some(), "el fotograma no esta en la GPU: {said:?}");
     } else {
         // Lo mismo en pantalla, con las barras de la escena donde toca (lejos de sus bordes).
         let points = [(30, 100), (93, 100), (273, 100), (129, 150), (126, 200), (270, 250)];
+        // A 960 de ancho, los mismos sitios de la escena que a 640.
+        let points = points.map(|(x, y)| (if wide == 960 { x * 3 / 2 } else { x }, y));
         let want = |x: usize, y: usize| shown(scene(x as u32 * 640 / wide, y as u32, 29));
         let seen = |r: &Run| points.iter().all(|&(x, y)| near(r.light(x, y), want(x, y)));
         r.wait_for(seen);
@@ -3070,4 +3094,77 @@ fn greedy_audio_worklets_under_every_limit_leave_the_page_answering() {
     let said = r.until("MEDIDO");
     eprintln!("peor clic: {alone:?} sola, {loaded:?} con los cuatro; {said:?}");
     assert!(!said.iter().any(|l| l.starts_with("ERROR")), "{said:?}");
+}
+
+#[test]
+fn an_aspect_only_in_the_bitstream_of_a_file_does_not_count() {
+    anamorphic("/vui", false);
+}
+
+#[test]
+fn an_aspect_only_in_the_bitstream_of_a_file_does_not_count_on_the_gpu() {
+    anamorphic("/vui", true);
+}
+
+#[test]
+fn an_aspect_only_in_the_container_of_a_file_counts() {
+    anamorphic("/caja", false);
+}
+
+#[test]
+fn an_aspect_only_in_the_container_of_a_file_counts_on_the_gpu() {
+    anamorphic("/caja", true);
+}
+
+#[test]
+fn an_aspect_only_in_the_container_of_a_stream_counts() {
+    anamorphic("/caja-mse", false);
+}
+
+#[test]
+fn an_aspect_only_in_the_container_of_a_stream_counts_on_the_gpu() {
+    anamorphic("/caja-mse", true);
+}
+
+#[test]
+fn the_container_of_a_file_wins_over_its_bitstream() {
+    anamorphic("/distinto", false);
+}
+
+#[test]
+fn the_container_of_a_file_wins_over_its_bitstream_on_the_gpu() {
+    anamorphic("/distinto", true);
+}
+
+#[test]
+fn the_container_of_a_stream_wins_over_its_bitstream() {
+    anamorphic("/distinto-mse", false);
+}
+
+#[test]
+fn the_container_of_a_stream_wins_over_its_bitstream_on_the_gpu() {
+    anamorphic("/distinto-mse", true);
+}
+
+/// Un cambio de calidad que cambia tambien la forma de los pixeles trae su ancho visto y deja el
+/// codificado, por software y por la GPU.
+fn shape_switch(gpu: bool) {
+    let Some(mut r) = open_h264("/forma-cambia", gpu) else { return };
+    let said = r.until("FIN");
+    let got: Vec<&str> = said.iter().filter(|l| l.starts_with("EN ")).map(String::as_str).collect();
+    assert_eq!(got, ["EN 1: 640 640 640", "EN 3: 960 480 960", "EN 5: 640 640 640"], "{said:?}");
+    if gpu {
+        assert!(r.p.media.gpu_frame(r.page, 1).is_some(), "el fotograma no esta en la GPU: {said:?}");
+    }
+    assert!(r.p.violations.is_empty(), "{:?}", r.p.violations);
+}
+
+#[test]
+fn a_quality_change_brings_its_pixel_shape() {
+    shape_switch(false);
+}
+
+#[test]
+fn a_quality_change_brings_its_pixel_shape_on_the_gpu() {
+    shape_switch(true);
 }

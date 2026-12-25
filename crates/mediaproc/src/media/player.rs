@@ -150,7 +150,10 @@ impl Source {
         }
     }
 
-    /// Proporcion de los pixeles segun el contenedor (la del flujo no cuenta, como en Chrome).
+    /// Proporcion de los pixeles de la imagen. Se decide solo aqui, la misma por software y por la
+    /// GPU: cuenta la del contenedor. La del flujo (la VUI del SPS) no, como en Chrome, donde un
+    /// video que solo la dice ahi tiene de ancho el codificado; los decodificadores no la dan, para
+    /// que nadie la aplique otra vez.
     fn video_par(&self, i: u32) -> (u32, u32) {
         match self {
             Source::File(d) => d.video_par(i),

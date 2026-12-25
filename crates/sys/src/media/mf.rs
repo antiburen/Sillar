@@ -803,8 +803,6 @@ pub struct VideoFormat {
     pub crop_y: u32,
     pub width: u32,
     pub height: u32,
-    /// Relacion de aspecto del pixel.
-    pub par: (u32, u32),
     pub layout: PixelLayout,
     pub matrix: ColorMatrix,
     pub full_range: bool,
@@ -940,7 +938,6 @@ fn video_format(t: &ComPtr, layout: PixelLayout) -> io::Result<VideoFormat> {
             (x, y, w, h) = (ax, ay, aw, ah);
         }
     }
-    let par = a.pair(&MF_MT_PIXEL_ASPECT_RATIO).filter(|p| p.0 > 0 && p.1 > 0 && p.0 < 10_000 && p.1 < 10_000).unwrap_or((1, 1));
     // MFVideoTransferMatrix (el decodificador lo toma de la VUI del flujo): SMPTE 240M es casi
     // BT.709.
     let matrix = match a.u32(&MF_MT_YUV_MATRIX) {
@@ -951,7 +948,7 @@ fn video_format(t: &ComPtr, layout: PixelLayout) -> io::Result<VideoFormat> {
         _ => ColorMatrix::Bt601,
     };
     let full_range = a.u32(&MF_MT_VIDEO_NOMINAL_RANGE) == Some(1);
-    Ok(VideoFormat { coded_width: cw, coded_height: ch, stride, crop_x: x, crop_y: y, width: w, height: h, par, layout, matrix, full_range })
+    Ok(VideoFormat { coded_width: cw, coded_height: ch, stride, crop_x: x, crop_y: y, width: w, height: h, layout, matrix, full_range })
 }
 
 /// Gestor de dispositivos DXGI de Media Foundation sobre `device`.
