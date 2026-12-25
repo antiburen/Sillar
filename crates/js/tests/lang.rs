@@ -1033,3 +1033,83 @@ fn textos_de_los_errores_como_v8() {
         assert_eq!(common::ev(&src), want, "{src}");
     }
 }
+
+/// Lo congelado o sellado sigue siendolo (tambien desde un sitio ya calentado sin congelar), y
+/// `Object.assign` copia lo que hay en cada momento aunque un setter cambie el origen.
+#[test]
+fn congelar_y_asignar_sin_cambiar_lo_que_se_ve() {
+    let casos: &[(&str, &str)] = &[
+        (
+            "const o = Object.freeze({ a: 1, get b() { return 2 }, [Symbol.for('s')]: 3 }); o.a = 9; delete o.a; o.z = 1; \
+             JSON.stringify([Object.isFrozen(o), o.a, o.b, o.z, o[Symbol.for('s')], Object.values(Object.getOwnPropertyDescriptors(o)).map(d => [d.writable, d.configurable, d.enumerable]), Object.keys(o)])",
+            "[true,1,2,null,3,[[false,false,true],[null,false,true]],[\"a\",\"b\"]]",
+        ),
+        (
+            "const o = Object.seal({ a: 1 }); o.a = 9; delete o.a; [Object.isSealed(o), Object.isFrozen(o), o.a, Object.isFrozen(Object.freeze(o))].join()",
+            "true,false,9,true",
+        ),
+        (
+            "const o = Object.freeze({ a: 1, get g() { return 1 }, f() {} }); const err = f => { try { f(); return 'si' } catch (e) { return e.constructor.name } }; \
+             [err(() => Object.defineProperty(o, 'a', { value: 2 })), err(() => Object.defineProperty(o, 'a', { value: 1 })), err(() => Object.defineProperty(o, 'a', { writable: true })), \
+             err(() => Object.defineProperty(o, 'g', { get: () => 2 })), err(() => Object.defineProperty(o, 'n', { value: 1 })), err(() => (() => { 'use strict'; o.a = 2 })()), \
+             err(() => (() => { 'use strict'; delete o.a })()), err(() => Reflect.setPrototypeOf(o, null)), Reflect.defineProperty(o, 0, { value: 1 }), Reflect.deleteProperty(o, 'g'), o.a, o.g].join()",
+            "TypeError,si,TypeError,TypeError,TypeError,TypeError,TypeError,si,false,false,1,1",
+        ),
+        (
+            // Indices sueltos y arrays con huecos siguen la via general.
+            "const o = Object.freeze({ 0: 'a', x: 1, 5: 'b' }); const h = Object.freeze([1, , 3]); o[0] = 0; o.x = 0; o[1] = 0; h[0] = 9; h[1] = 9; h.length = 0; \
+             [Object.isFrozen(o), Object.isFrozen(h), o[0], o[1], o.x, h[0], h[1], 1 in h, h.length, Reflect.deleteProperty(h, 0), Reflect.defineProperty(h, 1, { value: 2 })].join()",
+            "true,true,a,,1,1,,false,3,false,false",
+        ),
+        (
+            // Un sitio de escritura y lectura calentado con objetos sin congelar no escribe en el congelado.
+            "const make = () => ({ a: 1, b: 2 }); const set = o => { o.a = 7; return o.a }; const list = []; for (let i = 0; i < 200; i++) list.push(set(make())); \
+             const f = Object.freeze(make()), s = Object.seal(make()), free = make(); const r = []; for (let i = 0; i < 200; i++) { set(f); set(s); set(free) } \
+             for (let i = 0; i < 200; i++) set(Object.freeze(make())); const later = make(); set(later); const own = make(); set(own); Object.freeze(own); own.a = 100; \
+             [f.a, f.b, s.a, free.a, later.a, own.a, Object.isFrozen(free), Object.isFrozen(f)].join()",
+            "1,2,7,7,7,7,false,true",
+        ),
+        (
+            // Congelado y sin extender comparten forma con uno extensible: un sitio que anade no cuela en ellos.
+            "const make = () => Object.defineProperty({}, 'a', { value: 1, enumerable: true }); const add = o => { o.b = 2; return o.b }; for (let i = 0; i < 200; i++) add(make()); \
+             [add(Object.freeze({ a: 1 })), add(Object.preventExtensions(make())), add(make())].join()",
+            ",,2",
+        ),
+        (
+            "const proto = Object.freeze({ a: 1 }); const child = Object.create(proto); const set = o => { o.a = 5; return o.a }; const warm = []; for (let i = 0; i < 200; i++) warm.push(set({ a: 0 })); \
+             [set(child), proto.a, Object.keys(child).length].join()",
+            "1,1,0",
+        ),
+        (
+            "const o = {}; Object.freeze(o); const p = Object.freeze({ a: 1 }); Object.freeze(p); [Object.isFrozen(o), Object.isFrozen(p), p.a].join()",
+            "true,true,1",
+        ),
+        (
+            // Un setter del destino cambia el origen a mitad de la copia.
+            "const from = { a: 1, b: 2, c: 3, d: 4 }; const to = { set a(v) { from.b = 20; delete from.c; from.e = 5; Object.defineProperty(from, 'd', { enumerable: false }) } }; \
+             Object.assign(to, from); [to.b, to.c, to.d, to.e, Object.keys(to)].join()",
+            "20,,,,a,b",
+        ),
+        ("const s = Symbol(); const t = Object.assign({ x: 0 }, { a: 1, [s]: 2 }, null, { a: 3 }); [t.x, t.a, t[s], Object.keys(t)].join()", "0,3,2,x,a"),
+        ("const from = { a: 1, b: 2 }; const to = { set a(v) { for (let i = 0; i < 100000; i++) ({ i }); from.b = 7 } }; Object.assign(to, from).b", "7"),
+        ("Object.assign({}, Math).PI === undefined && Object.keys(Object.assign({}, { __proto__: null, k: 1 })).join()", "k"),
+    ];
+    for (src, want) in casos {
+        assert_eq!(common::ev(src), *want, "{src}");
+    }
+}
+
+/// Congelar o sellar no pasa el objeto a diccionario, que ocupaba cientos de bytes por objeto.
+#[test]
+fn congelar_no_ocupa_memoria_por_objeto() {
+    for how in ["freeze", "seal"] {
+        let mut rt = common::runtime();
+        rt.eval("var keep = Array.from({ length: 2000 }, () => ({ a: 1, b() {}, get c() { return 2 }, d: 3 }))", "t.js").unwrap();
+        rt.collect_garbage();
+        let before = rt.memory_usage();
+        rt.eval(&format!("for (const o of keep) Object.{how}(o)"), "t.js").unwrap();
+        rt.collect_garbage();
+        let grown = rt.memory_usage().saturating_sub(before);
+        assert!(grown < 2000 * 100, "{how}: {grown}");
+    }
+}

@@ -154,6 +154,17 @@ impl Runtime {
         {
             return Err(self.type_err("Cannot freeze array buffer views with elements"));
         }
+        // Con forma compartida los atributos van por transiciones: la via general pasaba el
+        // objeto a diccionario, veinte veces mas cara y con las lecturas mas lentas.
+        if matches!(self.heap.obj(o).kind, Kind::Plain) && !self.heap.is_dict(self.heap.obj(o).shape) {
+            let keys = self.heap.own_shape_keys(o).into_iter();
+            // Las pendientes van como accesor pero son de datos: tambien pierden la escritura.
+            let changes: Vec<_> =
+                keys.map(|(k, a)| (k, a & !(if frozen && (a & A_ACC == 0 || self.pending_data(o, k).is_some()) { A_W | A_C } else { A_C }))).collect();
+            let scratch = self.new_object();
+            self.heap.retag(o, scratch, &changes);
+            return Ok(true);
+        }
         let keys = self.own_keys(o)?;
         for &k in &keys {
             self.keep_key(k);
