@@ -670,6 +670,13 @@ fn a_process_that_does_not_read_does_not_pay_for_what_another_stores() {
     b.p.set_queue_limits(1 << 20, 64 << 20);
     b.p.set_delivery(two, TestDelivery::Stalled);
     b.eval(one, "for (let i = 10; i < 25; i++) localStorage.setItem('k', i + 'x'.repeat(100000));");
+    // Llegan todas antes de que el navegador atienda la primera: las que van detras de la que lo
+    // expulsa ni se guardan ni se quedan sin contar.
+    let end = Instant::now() + Duration::from_secs(60);
+    while b.p.unread_from(one) < 15 {
+        assert!(Instant::now() < end, "{}", b.p.unread_from(one));
+        std::thread::sleep(Duration::from_millis(5));
+    }
     b.until("expulsion", |p, _| !p.violations.is_empty());
     b.until("aviso", |_, evs| evs.iter().any(|e| matches!(e, PageEvent::Gone { page, .. } if *page == one)));
     assert!(b.p.violations.iter().all(|v| v.contains("hace esperar")), "{:?}", b.p.violations);

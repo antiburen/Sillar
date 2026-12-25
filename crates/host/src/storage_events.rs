@@ -94,6 +94,11 @@ impl Processes {
     /// La escritura `request` que `host` manda en nombre de `from`; con `None`, la de un documento
     /// que ya no puede escribir: se contesta sin aplicarla.
     pub(crate) fn storage_write(&mut self, host: u32, from: Option<Writer>, request: RequestId, op: &StorageOp) {
+        // Lo que mando detras de la escritura que paso su tope ya no vale: guardarlo sin poder
+        // contarlo dejaria a los demas con una copia vieja.
+        if self.accounts.condemned(host) {
+            return;
+        }
         // Un borrado anterior se cuenta antes que lo que venga despues de el.
         self.storage_cleared();
         let Some(from) = from else {

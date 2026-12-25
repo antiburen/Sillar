@@ -392,7 +392,7 @@ pub(crate) struct RendererHost {
     /// Memoria de WebAssembly que tiene concedida.
     wasm: Arc<wasm_memory::Grant>,
     pub(crate) chan: Arc<AsyncChannel>,
-    counters: Arc<reader::Counters>,
+    pub(crate) counters: Arc<reader::Counters>,
     hello: bool,
     pub(crate) pages: Vec<PageId>,
     pub(crate) closed_pages: HashSet<PageId>,
