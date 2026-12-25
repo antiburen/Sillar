@@ -338,7 +338,9 @@ fn match_element_names_follow_the_element_and_the_page_does_not_see_them() {
     );
     t.paint();
     assert_eq!(
-        t.js("[getComputedStyle(a).viewTransitionName, CSS.supports('view-transition-name: MATCH-ELEMENT'), CSS.supports('view-transition-name: auto')].join()"),
+        t.js(
+            "[getComputedStyle(a).viewTransitionName, CSS.supports('view-transition-name: MATCH-ELEMENT'), CSS.supports('view-transition-name: auto')].join()"
+        ),
         "match-element,true,false"
     );
     // `b` cambia de sitio y `a` se sustituye por una copia, que es otro elemento.
@@ -375,4 +377,64 @@ fn wait_until_keeps_the_tree_and_the_transition_root_is_the_document_element() {
     t.js("log = []; t = document.startViewTransition(); watch(t); t.waitUntil(new Promise(() => {})); t.skipTransition()");
     turns(&mut t, 4, 16);
     assert_eq!(t.js("log.includes('finished')"), "true");
+}
+
+/// Una transicion retenida para siempre, con las animaciones ya acabadas.
+fn held(t: &mut Test) {
+    t.load(PAGE);
+    t.paint();
+    t.js("t = document.startViewTransition(move); watch(t); t.waitUntil(new Promise(() => {}))");
+    turns(t, 40, 16);
+    assert_eq!(log(t), "update,updateCallbackDone,ready");
+}
+
+const ACTIVE: &str = "[document.documentElement.matches(':active-view-transition'), document.getAnimations().length > 0].join()";
+
+#[test]
+fn a_held_transition_with_nothing_to_animate_asks_for_no_frames() {
+    let mut t = Test::scripted();
+    held(&mut t);
+    let before = t.host.frames;
+    turns(&mut t, 30, 16);
+    assert_eq!(t.host.frames - before, 0);
+    assert_eq!(t.js(ACTIVE), "true,true");
+}
+
+#[test]
+fn hiding_resizing_or_leaving_drops_a_held_transition() {
+    let mut t = Test::scripted();
+    held(&mut t);
+    t.page.set_visible(&mut t.host, false);
+    turns(&mut t, 2, 16);
+    assert_eq!(t.js(ACTIVE), "false,false");
+    t.page.set_visible(&mut t.host, true);
+
+    held(&mut t);
+    t.page.resize(&mut t.host, 500, 400, 1.0);
+    turns(&mut t, 2, 16);
+    assert_eq!(t.js(ACTIVE), "false,false");
+
+    // A la cache de ida y vuelta: ya no hay mas vueltas hasta que se vuelve.
+    held(&mut t);
+    assert!(t.page.freeze(&mut t.host));
+    t.page.thaw(&mut t.host);
+    assert_eq!(t.js("document.documentElement.matches(':active-view-transition')"), "false");
+    turns(&mut t, 2, 16);
+    assert_eq!(t.js(ACTIVE), "false,false");
+}
+
+#[test]
+fn a_new_element_in_the_slot_of_a_removed_one_is_not_the_same_match_element() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><style>.i{width:50px;height:50px;background:red;view-transition-name:match-element}</style><div id=l></div>");
+    t.js("l.append(Object.assign(document.createElement('div'), { className: 'i' }))");
+    t.paint();
+    t.js("var release, t = document.startViewTransition(async () => { l.firstChild.remove(); await new Promise(r => release = r);\
+          l.append(Object.assign(document.createElement('div'), { className: 'i' })) })");
+    turns(&mut t, 3, 0);
+    // El quitado se libera y su hueco queda para el siguiente.
+    t.page.collect_garbage();
+    t.js("release()");
+    turns(&mut t, 3, 0);
+    assert_eq!(t.js("document.getAnimations().filter(a => a.effect.pseudoElement === '::view-transition-group(match-element)').map(a => a.animationName).filter(n => n.includes('group-anim')).length"), "0");
 }

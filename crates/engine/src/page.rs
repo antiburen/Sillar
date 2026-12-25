@@ -1329,6 +1329,8 @@ impl Page {
         d.js(|w| w.page_transition(false, true));
         d.js(|w| w.set_hidden(true));
         d.hid = true;
+        // Oculta, una transicion se salta ya: sus imagenes no esperan en la cache.
+        d.transition_tick(d.now());
         d.drain(host);
         // Un oyente de `pagehide` pudo pedir algo a la red: entonces ya no se puede.
         d.can_freeze()

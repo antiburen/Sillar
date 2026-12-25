@@ -159,7 +159,7 @@ impl Doc {
     pub(crate) fn transition_tick(&mut self, now: Instant) -> Option<Instant> {
         let doc = self.dom.doc();
         let view: &mut View = &mut self.view;
-        if view.transition.expire(doc, &mut view.styles, view.env.visible, now) {
+        if view.transition.expire(doc, &mut view.styles, view.env.visible && !self.hid, now) {
             view.transition_changed();
             view.canvas.stale = true;
         }
