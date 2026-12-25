@@ -93,6 +93,7 @@ rsm-webaudio = { path = "crates/webaudio" }
 rsm-webapi = { path = "crates/webapi" }
 rsm-media = { path = "crates/media" }
 rsm-pdf = { path = "crates/pdf" }
+rsm-print = { path = "crates/print" }
 rsm-webgl = { path = "crates/webgl" }
 rsm-webgl-gpu = { path = "crates/webgl-gpu" }
 rsm-idb = { path = "crates/idb" }

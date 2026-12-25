@@ -449,7 +449,14 @@ wire_unit_enum! {
 }
 
 wire_unit_enum! {
-    pub enum DialogKind { Alert = 0, Confirm = 1, Prompt = 2, BeforeUnload = 3 }
+    pub enum DialogKind {
+        Alert = 0,
+        Confirm = 1,
+        Prompt = 2,
+        BeforeUnload = 3,
+        /// «Guardar como PDF», del menu: lo abre el navegador.
+        Print = 4,
+    }
 }
 
 wire_unit_enum! {

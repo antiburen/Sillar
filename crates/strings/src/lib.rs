@@ -345,6 +345,13 @@ pub const DIALOG_MUTE: &Text = &Text::new("No dejar que esta página abra más d
 /// El dialogo del navegador cuando un sitio pide usuario y contrasena (`Authorization: Basic`).
 pub const SIGN_IN: &Text = &Text::new("Iniciar sesión", "Sign in");
 pub const SIGN_IN_UNENCRYPTED: &Text = &Text::new("La contraseña se enviará sin cifrar.", "Your password will be sent unencrypted.");
+pub const PRINT: &Text = &Text::new("Imprimir…", "Print…");
+pub const PRINT_TITLE: &Text = &Text::new("Guardar como PDF", "Save as PDF");
+pub const PRINT_TEXT: &Text = &Text::new("La página se guardará como un archivo PDF.", "The page will be saved as a PDF file.");
+pub const PRINT_BACKGROUNDS: &Text = &Text::new("Gráficos de fondo", "Background graphics");
+pub const PRINT_SAVE: &Text = &Text::new("Guardar", "Save");
+pub const PRINT_FAILED: &Text = &Text::new("No se pudo guardar el PDF.", "The PDF could not be saved.");
+pub const PDF_FILES: &Text = &Text::new("Documentos PDF", "PDF documents");
 pub const HANG_TITLE: &Text = &Text::new("La página no responde", "Page unresponsive");
 pub const HANG_TEXT: &Text = &Text::new("Puedes esperar a que responda o salir de la página.", "You can wait for it to become responsive or exit the page.");
 pub const HANG_KILL: &Text = &Text::new("Salir de la página", "Exit page");
@@ -748,6 +755,13 @@ pub const ALL: &[(&str, &Text)] = &[
     ("DIALOG_MUTE", DIALOG_MUTE),
     ("SIGN_IN", SIGN_IN),
     ("SIGN_IN_UNENCRYPTED", SIGN_IN_UNENCRYPTED),
+    ("PRINT", PRINT),
+    ("PRINT_TITLE", PRINT_TITLE),
+    ("PRINT_TEXT", PRINT_TEXT),
+    ("PRINT_BACKGROUNDS", PRINT_BACKGROUNDS),
+    ("PRINT_SAVE", PRINT_SAVE),
+    ("PRINT_FAILED", PRINT_FAILED),
+    ("PDF_FILES", PDF_FILES),
     ("HANG_TITLE", HANG_TITLE),
     ("HANG_TEXT", HANG_TEXT),
     ("HANG_KILL", HANG_KILL),

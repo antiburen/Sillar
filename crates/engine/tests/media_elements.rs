@@ -307,7 +307,7 @@ fn printing_leaves_the_screen_untouched() {
     let shot = |t: &mut Test| common::raster(&t.paint(), 800, 600);
     let seen = |t: &mut Test| t.js("[scrollY, sizes, queries, seen, getComputedStyle(a).marginLeft, w.offsetWidth, v.currentTime].join()");
     let (pixels, state) = (shot(&mut t), seen(&mut t));
-    let setup = rsm_engine::PrintSetup { paper: rsm_engine::PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 2.0 };
+    let setup = rsm_engine::PrintSetup { paper: rsm_engine::PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 2.0, backgrounds: true };
     let pages = t.page.print(&mut t.host, &setup, &mut || false).expect("se pagina");
     assert!(pages.len() > 3, "{}", pages.len());
     assert_eq!(seen(&mut t), state);

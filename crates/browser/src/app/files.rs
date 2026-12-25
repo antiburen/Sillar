@@ -18,19 +18,19 @@ fn filters(accept: &str) -> Vec<FileFilter> {
 }
 
 /// Lo que se pide al usuario en el dialogo de Windows.
-struct Ask {
-    title: String,
-    filters: Vec<FileFilter>,
-    multiple: bool,
-    folder: bool,
-    remember: bool,
+pub(super) struct Ask {
+    pub title: String,
+    pub filters: Vec<FileFilter>,
+    pub multiple: bool,
+    pub folder: bool,
+    pub remember: bool,
     /// Es para guardar, con este nombre sugerido.
-    save: Option<String>,
+    pub save: Option<String>,
 }
 
 /// La unica llamada al dialogo de Windows para una pagina, en su propio hilo para no parar las
 /// demas pestanas. En el modo de prueba no se llega aqui. `false`: no se pudo abrir.
-fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<std::path::PathBuf>>) + Send + 'static) -> bool {
+pub(super) fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<std::path::PathBuf>>) + Send + 'static) -> bool {
     std::thread::Builder::new()
         .name("rsm-dialog".into())
         .spawn(move || {

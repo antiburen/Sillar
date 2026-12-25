@@ -29,14 +29,15 @@ fn function(stops: &[(f32, Color)]) -> Option<String> {
     let (first, last) = (stops.first()?, stops.last()?);
     let padded = std::iter::once((0.0, first.1)).chain(stops.iter().copied()).chain(std::iter::once((1.0, last.1)));
     let (mut parts, mut bounds, mut count) = (String::new(), String::new(), 0);
-    let mut before: Option<(f32, Color)> = None;
+    let mut before: Option<(u16, Color)> = None;
     for (at, c) in padded {
-        let at = at.clamp(0.0, 1.0);
+        // En las diezmilesimas que escribe `num`: los limites tienen que salir crecientes.
+        let at = (at.clamp(0.0, 1.0) * 10_000.0).round() as u16;
         if let Some((from, start)) = before {
             // Dos paradas en el mismo sitio son un corte: no hay tramo entre ellas.
-            if at - from > 1e-5 {
+            if at > from {
                 if count > 0 {
-                    num(&mut bounds, from);
+                    num(&mut bounds, f32::from(from) / 10_000.0);
                     bounds.push(' ');
                 }
                 parts.push_str("<< /FunctionType 2 /Domain [0 1] /N 1 /C0 ");

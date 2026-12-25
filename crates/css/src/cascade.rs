@@ -1,6 +1,6 @@
 //! Cascada: de las declaraciones aplicables a un elemento a su estilo computado.
 
-use crate::color::Color;
+use crate::color::{AbsColor, Color, ColorSpace};
 use crate::context::{Ctx, ElementCx};
 use crate::custom::{CustomMap, Substitution};
 use crate::declaration::{CssWide, DeclId, DeclarationBlock, RawValue, Value};
@@ -586,7 +586,54 @@ impl Computer<'_> {
             s.set(PropertyValue::overflow_x(fix(x)));
             s.set(PropertyValue::overflow_y(fix(y)));
         }
+        if self.env.device.economy && s.inherited.print_color_adjust == PrintColorAdjust::Economy {
+            economy(s, self.parent);
+        }
     }
+}
+
+/// Lo que Chrome quita al imprimir sin graficos de fondo: fondos, sombras de caja y el
+/// `color-scheme` oscuro. El texto y los bordes casi blancos se oscurecen.
+fn economy(s: &mut ComputedStyle, parent: &ComputedStyle) {
+    // Un fondo recortado a las letras es el texto.
+    if !s.background.background_clip.contains(&BgBox::Text) {
+        s.set(PropertyValue::background_color(Color::TRANSPARENT));
+        s.set(PropertyValue::background_image(List::from(vec![Image::None])));
+    }
+    s.set(PropertyValue::box_shadow(List::empty()));
+    s.set(PropertyValue::color_scheme(ColorScheme::default()));
+    // Lo heredado ya lo oscurecio el padre.
+    if s.text.color != parent.text.color
+        && let Some(c) = darkened(s.resolve_color(&s.text.color))
+    {
+        s.set(PropertyValue::color(c));
+    }
+    let sr = &s.surround;
+    let borders = [
+        (&sr.border_top_color, LonghandId::border_top_color),
+        (&sr.border_right_color, LonghandId::border_right_color),
+        (&sr.border_bottom_color, LonghandId::border_bottom_color),
+        (&sr.border_left_color, LonghandId::border_left_color),
+    ];
+    // `currentColor` sigue al texto, ya oscurecido.
+    let borders = borders.map(|(c, id)| (*c != Color::Current).then(|| darkened(s.resolve_color(c))).flatten().map(|c| (c, id)));
+    for (c, id) in borders.into_iter().flatten() {
+        s.set(PropertyValue::border_top_color(c).retarget(id));
+    }
+}
+
+/// Un color a menos de 255 del blanco, como lo deja Chrome sobre papel; `None` si se lee bien.
+fn darkened(color: AbsColor) -> Option<Color> {
+    let [r, g, b, alpha] = color.to_srgb();
+    if [r, g, b].iter().map(|v| (1.0 - v) * (1.0 - v)).sum::<f32>() > 1.0 {
+        return None;
+    }
+    let value = r.max(g).max(b);
+    let keep = if value == 0.0 { 0.0 } else { ((value - 0.33) / value).max(0.0) };
+    let mut out = AbsColor::new(ColorSpace::Legacy, [r, g, b].map(|v| v * keep), alpha);
+    // Sin decimales, como los colores heredados.
+    out.c = out.c.map(|v| (v * 255.0).round() / 255.0);
+    Some(Color::Abs(out))
 }
 
 /// Datos del elemento para resolver valores relativos. De `style` solo se leen los valores

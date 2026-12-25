@@ -91,7 +91,7 @@ fn own_temp(name: &str) -> bool {
 }
 
 /// Un archivo a medio escribir. Al soltarlo sin cerrar no queda nada.
-struct Temp {
+pub(crate) struct Temp {
     path: PathBuf,
     /// La nota de que existe, para borrarlo si el navegador no llega a hacerlo.
     note: Option<PathBuf>,
@@ -110,7 +110,7 @@ impl Drop for Temp {
 
 impl Temp {
     /// Uno vacio junto a `target`, marcado como venido de internet.
-    fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError> {
+    pub(crate) fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError> {
         let dir = target.parent().ok_or(FsError::NotFound)?;
         let random = rsm_sys::crypto::random_u64().map_err(|_| FsError::NoModification)?;
         let name = format!("~rsm-{random:016x}.tmp");
@@ -127,12 +127,12 @@ impl Temp {
         Ok(temp)
     }
 
-    fn file(&mut self) -> Result<&mut File, FsError> {
+    pub(crate) fn file(&mut self) -> Result<&mut File, FsError> {
         self.file.as_mut().ok_or(FsError::InvalidState)
     }
 
     /// Pone el temporal en el sitio de `target`, que conserva sus permisos si ya existe.
-    fn put(self, target: &Path) -> Result<(), FsError> {
+    pub(crate) fn put(self, target: &Path) -> Result<(), FsError> {
         self.put_with(target, rsm_sys::system::replace_file)
     }
 

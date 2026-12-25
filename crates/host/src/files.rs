@@ -633,6 +633,7 @@ impl Processes {
             self.start_reads(host);
         }
         self.fs_tick();
+        self.print_tick();
     }
 }
 

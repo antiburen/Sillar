@@ -308,6 +308,11 @@ pub enum PageEvent {
         page: PageId,
         url: Url,
     },
+    /// Termino de guardarse como PDF (ver `Processes::print_to`).
+    Printed {
+        page: PageId,
+        ok: bool,
+    },
     Gone {
         page: PageId,
         reason: GoneReason,

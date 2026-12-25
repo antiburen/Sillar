@@ -12,9 +12,10 @@ opens what comes out). Never the network, the DOM, JavaScript, the protocol or t
 ## What comes out as vectors and what as an image
 Solid fills and strokes, solid borders, clips, transforms, images, text, layers with opacity or blend modes (as
 transparency groups) and opaque linear and radial gradient fills (as shadings) are PDF operators. Conic, repeating and
-translucent gradients, gradient strokes, box shadows, dashed and other patterned borders, filters (CSS and SVG), masks, `backdrop-filter` and `plus-lighter` come out as an image of that area at two pixels per CSS pixel, with a
-lower resolution if the area passes 16 MiB of pixels. Text inside a filtered or masked group is part of the image and
-cannot be selected.
+translucent gradients, gradient strokes, box shadows, dashed and other patterned borders, filters (CSS and SVG),
+masks, `backdrop-filter` and `plus-lighter` come out as an image of that area at two pixels per CSS pixel, with a lower
+resolution if the area passes 16 MiB of pixels. Text inside a filtered or masked group is part of the image and cannot
+be selected.
 
 ## Text
 Glyphs are taken from the display list, which has no characters: each one is traced back to text through the font's
@@ -38,5 +39,6 @@ whose `OS/2.fsType` forbids embedding a subset is drawn as outlines with invisib
 `cargo test -p rsm-print`. The tests use fonts of the system and say so when one is missing.
 
 ## Key files
-`src/content.rs` (display list to operators), `src/shading.rs`, `src/raster.rs` (images of what PDF cannot say), `src/font/` (codes,
-subsets, Type 3, text of each glyph), `src/image.rs` and `src/jpeg.rs`, `src/object.rs` (file structure).
+`src/content.rs` (display list to operators), `src/shading.rs`, `src/raster.rs` (images of what PDF cannot say),
+`src/font/` (codes, subsets, Type 3, text of each glyph), `src/image.rs` and `src/jpeg.rs`, `src/object.rs` (file
+structure).

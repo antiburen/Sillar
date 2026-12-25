@@ -78,7 +78,7 @@ pub(crate) struct FsAccess {
     /// Cuantos hay de cada documento.
     read_count: HashMap<(PageId, DocumentId), usize>,
     lists: HashMap<u32, Listing>,
-    writer: Writer,
+    pub(crate) writer: Writer,
     /// Documentos que han pedido un escritor.
     writing: HashSet<(PageId, DocumentId)>,
     /// Bytes de cada renderer esperando escribirse.

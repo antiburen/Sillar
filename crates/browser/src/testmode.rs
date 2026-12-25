@@ -55,6 +55,7 @@
 //! defecto, salir), `esperar_salida <n> [s]` espera a que haya habido `n` y `salidas <archivo>`
 //! anota cuantos hubo; con `anotar_salidas <archivo>`, cada uno anota al momento una linea con el
 //! titulo de su pestana. `orden salir_navegador` sale como el menu (preguntando a las pestanas).
+//! `esperar_impresion [s]` espera a que no quede ningun PDF guardandose.
 //! `esperar_cache <n> [s]` espera a que la pestana activa tenga `n` paginas
 //! congeladas en la cache de ida y vuelta (con la confirmacion de su renderer).
 //! `esperar_descargas <n> [s]` espera a que haya habido `n` descargas y ninguna siga en curso
@@ -192,6 +193,7 @@ pub struct Runner {
     leave: (bool, u32),
     wait_leave: Option<(u32, Instant)>,
     wait_cache: Option<(usize, Instant)>,
+    wait_print: Option<Instant>,
     /// `esperar_descargas`: cuantas descargas tiene que haber habido, todas ya decididas.
     wait_downloads: Option<(usize, Instant)>,
     wait_queue: Option<(usize, usize, Instant)>,
@@ -276,6 +278,7 @@ impl Runner {
             leave: (true, 0),
             wait_leave: None,
             wait_cache: None,
+            wait_print: None,
             wait_downloads: None,
             wait_queue: None,
             wait_failed: None,
@@ -687,6 +690,15 @@ impl Runner {
             }
             self.wait_cache = None;
             if have < n && self.gave_up(&format!("hay {have} paginas en la cache")) {
+                return true;
+            }
+        }
+        if let Some(limit) = self.wait_print {
+            if app.s.procs.printing_any() && now < limit {
+                return false;
+            }
+            self.wait_print = None;
+            if app.s.procs.printing_any() && self.gave_up("sigue guardandose un PDF") {
                 return true;
             }
         }
@@ -1767,6 +1779,11 @@ impl Runner {
                     return false;
                 }
                 "anotar_salidas" => self.leave_log = Some(self.path(rest)),
+                "esperar_impresion" => {
+                    let secs = args.first().and_then(|a| a.parse::<u64>().ok()).unwrap_or(180).clamp(1, 600);
+                    self.wait_print = Some(now + Duration::from_secs(secs));
+                    return false;
+                }
                 "portapapeles" => {
                     let c = rsm_sys::window::clipboard::Contents { text: Some(rest.to_string()), ..Default::default() };
                     app.s.page_clipboard.write(c);

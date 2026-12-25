@@ -12,6 +12,7 @@ pub use crate::omnibox;
 pub(crate) use crate::pages;
 pub(crate) mod permissions;
 mod popups;
+mod print;
 pub mod tab;
 pub use crate::chrome::window;
 
@@ -1834,6 +1835,7 @@ impl App {
             | PageEvent::FrameForm { page, .. }
             | PageEvent::Reload { page }
             | PageEvent::Download { page, .. }
+            | PageEvent::Printed { page, .. }
             | PageEvent::Audible { page, .. }
             | PageEvent::FullscreenEnded { page }
             | PageEvent::FullscreenRequest { page, .. }
@@ -2143,6 +2145,7 @@ impl App {
             PageEvent::HistoryGo { delta, by, .. } => self.page_go_history(w, t, delta, by),
             PageEvent::Reload { .. } => self.reload(w, t, false),
             PageEvent::Download { url, .. } => self.download_url(w, url),
+            PageEvent::Printed { page, ok } => self.printed(w, t, page, ok),
             PageEvent::Frozen { .. } => {}
             PageEvent::BeforeUnload { ask, frame, .. } => self.on_before_unload(el, w, t, ask, frame),
             PageEvent::Unresponsive { hung, .. } => {
@@ -2394,6 +2397,7 @@ impl App {
             Cmd::EscapePointer => self.escape_pointer(w),
             // Pasa antes por `leave_first`, que pregunta a las pestanas.
             Cmd::Exit => self.quit_now(),
+            Cmd::Print => self.print_ask(w),
             Cmd::CloseWindow => {
                 self.close_window(w);
                 if self.windows.is_empty() {

@@ -39,6 +39,7 @@ mod keepalive;
 pub use rsm_net::netlog;
 mod network;
 pub mod page_events;
+mod print;
 mod reader;
 mod requests;
 mod service_workers;

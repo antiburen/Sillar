@@ -412,6 +412,7 @@ properties! {
         webkit_font_smoothing "-webkit-font-smoothing": FontSmoothing = FontSmoothing::Auto;
         text_size_adjust "text-size-adjust": TextSizeAdjust = TextSizeAdjust::Auto;
         webkit_tap_highlight_color "-webkit-tap-highlight-color": Color = Color::TAP_HIGHLIGHT;
+        print_color_adjust "print-color-adjust": PrintColorAdjust = PrintColorAdjust::Economy;
     }
     group Flex flex false {
         flex_direction "flex-direction": FlexDirection = FlexDirection::Row;

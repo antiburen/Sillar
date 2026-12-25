@@ -112,6 +112,8 @@ pub mod limits {
     pub const MAX_DAMAGE_RECTS: usize = 64;
     pub const MAX_FAVICON_SIDE: u32 = 256;
     pub const MAX_DIALOG_TEXT: usize = 64 << 10;
+    /// Un PDF guardado desde una pagina; llega en trozos de `MAX_DATA_CHUNK`.
+    pub const MAX_PDF: u64 = 256 << 20;
     pub const MAX_CONSOLE_TEXT: usize = 64 << 10;
     /// Texto y HTML de un contenido del portapapeles, sumados.
     pub const MAX_CLIPBOARD_TEXT: usize = 4 << 20;

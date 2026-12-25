@@ -13,7 +13,7 @@ const GREEN: (u8, u8, u8) = (0, 128, 0);
 
 /// Un papel de 200×300 con margenes de 10: caben 180×280.
 fn setup() -> PrintSetup {
-    PrintSetup { paper: PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 1.0 }
+    PrintSetup { paper: PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 1.0, backgrounds: true }
 }
 
 fn print(t: &mut Test) -> Vec<PrintedPage> {
@@ -278,7 +278,7 @@ fn wpt_pages(root: &Path, url_path: &str) -> Option<Vec<(Vec<u8>, u32)>> {
             break;
         }
     }
-    let setup = PrintSetup { paper: PageBox { width: 480.0, height: 288.0, margin: [48.0; 4] }, scale: 1.0 };
+    let setup = PrintSetup { paper: PageBox { width: 480.0, height: 288.0, margin: [48.0; 4] }, scale: 1.0, backgrounds: true };
     let pages = t.page.print(&mut t.host, &setup, &mut || false).ok()?;
     Some(pages.iter().map(pixels).collect())
 }
@@ -355,4 +355,16 @@ fn wpt_print_reftests() {
         }
         println!("{dir}: {passed}/{total}");
     }
+}
+
+#[test]
+fn without_background_graphics_only_exact_keeps_its_fill() {
+    let mut t = Test::sized(400, 300, 1.0);
+    let exact = block(50, "blue", "-webkit-print-color-adjust:exact");
+    t.load(&format!("<!DOCTYPE html><body style='margin:0;background:green'>{}{exact}", block(50, "red", "")));
+    let p = t.page.print(&mut t.host, &PrintSetup { backgrounds: false, ..setup() }, &mut || false).expect("se pagina");
+    assert_eq!([at(&p[0], 25), at(&p[0], 75), at(&p[0], 200)], [WHITE, BLUE, WHITE]);
+    // La pantalla no cambia y con graficos de fondo sale todo.
+    let p = print(&mut t);
+    assert_eq!([at(&p[0], 25), at(&p[0], 75), at(&p[0], 200)], [RED, BLUE, GREEN]);
 }

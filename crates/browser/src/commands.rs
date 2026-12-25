@@ -120,6 +120,8 @@ pub enum Cmd {
     /// Lo mismo, pulsando Escape.
     EscapePointer,
     Exit,
+    /// «Guardar como PDF».
+    Print,
     CloseWindow,
     Edit(EditCommand),
     /// Lo elegido en el menu contextual de un medio, para el marco que lo abrio.
@@ -216,6 +218,7 @@ pub fn app_menu(incognito: bool, bookmarks_bar: bool) -> Vec<MenuItem> {
         MenuItem::sep(),
         MenuItem { zoom_row: true, enabled: true, label: s::ZOOM.into(), ..Default::default() },
         MenuItem::sep(),
+        MenuItem::new(s::PRINT, "Ctrl+P", Cmd::Print).icon(Icon::Document),
         MenuItem::new(s::FIND, "Ctrl+F", Cmd::Find { text: String::new(), forward: true, next: false }).icon(Icon::Search),
         MenuItem::new(s::CLEAR_DATA, "Ctrl+Shift+Del", Cmd::Show(Internal::ClearData)).icon(Icon::Trash),
         MenuItem::new(s::SETTINGS, "", Cmd::Show(Internal::Settings)).icon(Icon::Settings),
@@ -357,6 +360,7 @@ pub fn accelerator(k: &KeyEvent, content: bool) -> Option<Cmd> {
         0x4A if c && !sh => Cmd::Show(Internal::Downloads),
         vk::DELETE if c && sh => Cmd::Show(Internal::ClearData),
         0x46 if c => Cmd::Find { text: String::new(), forward: true, next: false },
+        0x50 if c && !sh => Cmd::Print,
         0x72 | 0x47 if (key == 0x72 || c) && sh => Cmd::Find { text: String::new(), forward: false, next: true },
         0x72 => Cmd::Find { text: String::new(), forward: true, next: true },
         0x47 if c => Cmd::Find { text: String::new(), forward: true, next: true },

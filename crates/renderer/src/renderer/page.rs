@@ -1654,6 +1654,10 @@ impl PageEngine for Engine {
     fn find(&mut self, host: &mut dyn EngineHost, find_id: u32, text: &str, forward: bool, match_case: bool, find_next: bool) {
         self.page.find(&mut Bridge(host, &self.services), find_id, text, forward, match_case, find_next);
     }
+    fn print(&mut self, host: &mut dyn EngineHost, backgrounds: bool) -> Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>> {
+        let setup = super::print::setup(&self.environment.languages, backgrounds);
+        Some(self.page.print(&mut Bridge(host, &self.services), &setup, &mut || false))
+    }
     fn stop_find(&mut self, host: &mut dyn EngineHost, action: p::StopFindAction) {
         let a = match action {
             p::StopFindAction::Clear => e::StopFind::Clear,

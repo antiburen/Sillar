@@ -14,6 +14,8 @@ pub struct PrintSetup {
     pub paper: PageBox,
     /// Pixeles de las listas por px CSS.
     pub scale: f32,
+    /// Con los «graficos de fondo»: sin ellos, ver `rsm_css::Device::economy`.
+    pub backgrounds: bool,
 }
 
 /// Una hoja pintada.

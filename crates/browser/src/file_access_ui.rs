@@ -68,7 +68,7 @@ impl App {
         self.show_browser_dialog(w, t, dialog);
     }
 
-    fn show_browser_dialog(&mut self, w: usize, t: usize, dialog: PageDialog) {
+    pub(crate) fn show_browser_dialog(&mut self, w: usize, t: usize, dialog: PageDialog) {
         let win = &mut self.windows[w];
         win.tabs[t].dialog = Some(dialog);
         if t == win.active {

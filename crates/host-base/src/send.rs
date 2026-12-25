@@ -69,6 +69,7 @@ pub fn is_control(m: &ToRenderer) -> bool {
         | R::Stop { .. }
         | R::Find { .. }
         | R::StopFind { .. }
+        | R::Print { .. }
         | R::Edit { .. }
         // Los pixeles van delante de la orden o la respuesta que los describe.
         | R::ClipboardPixels { .. }

@@ -139,6 +139,7 @@ keywords! {
     FontVariantCaps { Normal = "normal", SmallCaps = "small-caps", AllSmallCaps = "all-small-caps",
         PetiteCaps = "petite-caps", AllPetiteCaps = "all-petite-caps", Unicase = "unicase",
         TitlingCaps = "titling-caps" }
+    PrintColorAdjust { Economy = "economy", Exact = "exact" }
     ImageRendering { Auto = "auto", Smooth = "smooth",
         CrispEdges = "crisp-edges" | "-webkit-optimize-contrast", Pixelated = "pixelated" }
     TextDecorationStyle { Solid = "solid", Double = "double", Dotted = "dotted",

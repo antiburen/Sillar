@@ -81,7 +81,8 @@ pub enum PropertyId {
 }
 
 /// Nombres antiguos o con prefijo y la propiedad a la que equivalen.
-const ALIASES: [(&str, &str); 44] = [
+const ALIASES: [(&str, &str); 45] = [
+    ("-webkit-print-color-adjust", "print-color-adjust"),
     ("word-wrap", "overflow-wrap"),
     ("grid-gap", "gap"),
     ("grid-row-gap", "row-gap"),

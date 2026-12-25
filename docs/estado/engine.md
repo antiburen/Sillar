@@ -45,7 +45,7 @@ registros de retirada.
 El documento es siempre del motor; la ventana de scripts lo recibe prestado, junto con la vista, mientras corre su
 código, y las consultas de geometría y estilo que hace un script ven sus propios cambios.
 
-Imprimir (primera parte, sin interfaz: `window.print`, el menú y Ctrl+P todavía no existen): `Page::print` da una
+Imprimir (el menú y Ctrl+P guardan como PDF; `window.print` todavía no existe): `Page::print` da una
 lista de pintado por hoja. El documento se calcula aparte con `@media print` al ancho de la hoja (lo de pantalla no se
 toca ni se entera: ni desplazamiento, ni observadores, ni `matchMedia`), con `beforeprint` y `afterprint`. `@page`
 admite `size`, márgenes, `width`, `height` y `:first`, `:left` y `:right`. Se corta a lo alto respetando `break-before`, `break-after`,
@@ -60,13 +60,14 @@ falta:
   se ve en pantalla (sin paginar de nuevo). Los lienzos WebGL pueden salir en blanco.
 - No se piden las imágenes ni las fuentes que solo usa la hoja de impresión: salen si ya estaban.
 - Las cajas con desplazamiento salen desde arriba, no por donde estaban.
-- Se pintan los fondos (Chrome por omisión no): se decide con el diálogo. Una caja que sigue en la hoja siguiente no
-  alarga su fondo hasta el final de la anterior, y una imagen de fondo de `html` o `body` se repite en cada hoja.
+- Sin «gráficos de fondo» (lo marcado al abrir el diálogo, como en Chrome) no salen fondos ni sombras de caja, y el
+  texto y los bordes casi blancos se oscurecen, salvo en lo que diga `print-color-adjust: exact`. Una caja que sigue en
+  la hoja siguiente no alarga su fondo hasta el final de la anterior, y una imagen de fondo de `html` o `body` se repite en cada hoja.
 - Las consultas de medios miran el hueco de la primera hoja con su `@page` (Chrome, el del papel elegido).
 - WPT (reftests de impresión, `tests/print.rs` con `RSM_WPT_DIR`): `css-break` 30/70, `css-page` 86/224 (la mayoría de
   lo que falla usa cuadros de margen o páginas con nombre) y `printing` 31/36.
-- El PDF de esas hojas lo escribe `rsm-print` (qué sale como trazado y qué como imagen, en su README). Todavía no lo
-  llama nadie. Le faltan los enlaces (las hojas no dicen dónde están) y los JPEG originales (nadie guarda sus bytes).
+- El PDF de esas hojas lo escribe `rsm-print` en el renderer (qué sale como trazado y qué como imagen, en su README),
+  que lo manda en trozos al navegador; este lo escribe sin mirarlo, con la marca de internet. Le faltan los enlaces (las hojas no dicen dónde están) y los JPEG originales (nadie guarda sus bytes).
   El texto se saca de los glifos a través de la fuente: si dos caracteres comparten glifo se lee el primero, y las
   ligaduras de derecha a izquierda las invierte letra a letra el lector de Chrome.
 

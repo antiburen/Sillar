@@ -31,7 +31,7 @@ impl View {
         self.install_pending_styles(doc);
         self.sync_shadow(doc);
 
-        let base = self.styles.device().clone();
+        let base = rsm_css::Device { economy: !setup.backgrounds, ..self.styles.device().clone() };
         let device = |paper: PageBox| {
             let (width, height) = paper.content();
             let dppx = setup.scale;

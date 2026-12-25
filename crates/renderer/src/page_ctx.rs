@@ -40,6 +40,8 @@ pub(crate) struct PageCtx {
     pub(crate) leaving: bool,
     /// El documento que ya disparo `load`; 0 ninguno.
     pub(crate) loaded: DocumentId,
+    /// El ultimo titulo del documento.
+    pub(crate) title: String,
 }
 
 impl PageCtx {
@@ -59,6 +61,7 @@ impl PageCtx {
             navigated: false,
             leaving: false,
             loaded: 0,
+            title: String::new(),
         }
     }
 
@@ -213,6 +216,7 @@ impl EngineHost for PageCtx {
             }
             t.truncate(end);
         }
+        self.title.clone_from(&t);
         self.out.push(ToBrowser::TitleChanged { page: self.id, doc: self.doc, title: t });
     }
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>) {

@@ -109,6 +109,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::Stop { page }
         | R::Find { page, .. }
         | R::StopFind { page, .. }
+        | R::Print { page, .. }
         | R::Edit { page, .. }
         | R::ClipboardPixels { page, .. }
         | R::ClipboardReply { page, .. }

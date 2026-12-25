@@ -45,6 +45,9 @@ pub struct Device {
     /// Ancho en px CSS de una barra de desplazamiento clasica (0 si flotan): las unidades de
     /// viewport lo descuentan cuando la raiz la tiene siempre.
     pub scrollbar_width: f32,
+    /// Al imprimir sin graficos de fondo: lo que no diga `print-color-adjust: exact` sale sin fondos
+    /// ni sombras de caja, y su texto casi blanco, oscurecido (como Chrome).
+    pub economy: bool,
 }
 
 impl Default for Device {
@@ -68,6 +71,7 @@ impl Default for Device {
             default_monospace_size: 13.0,
             font_metrics: None,
             scrollbar_width: 0.0,
+            economy: false,
         }
     }
 }

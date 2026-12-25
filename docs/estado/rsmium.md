@@ -251,7 +251,9 @@ No soportado o pendiente:
 - Accesibilidad con lector de pantalla (UIA) e información emergente.
 - Arrastrar pestañas entre ventanas; carpetas y edición de marcadores.
 - `blob:` y esquemas externos como `mailto:`.
-- Imprimir, guardar página, ver código fuente y herramientas de desarrollo.
+- De imprimir solo hay «Guardar como PDF» (menú y Ctrl+P): sin vista previa, sin impresoras, sin elegir papel ni
+  márgenes (A4, o carta según la región del idioma, con 1 cm) y sin imprimir los PDF abiertos en el visor. La página no
+  puede cancelar Ctrl+P (en Chrome sí). Tampoco hay guardar página, ver código fuente ni herramientas de desarrollo.
 - Una página que llegó al enviar un formulario (POST) no se vuelve a pedir. Volver a ella o duplicar su pestaña enseña
   la respuesta guardada en memoria (hasta 2 MiB cada una y 16 MiB entre todas; no con `no-store` ni `Clear-Site-Data`).
   Recargarla, también por la propia página, pregunta antes de reenviar lo mismo (guardado en memoria, hasta 2 MiB cada

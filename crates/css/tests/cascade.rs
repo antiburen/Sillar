@@ -153,6 +153,39 @@ fn current_color() {
 }
 
 #[test]
+fn printing_without_backgrounds_drops_them_and_darkens_near_white_ink() {
+    let page = "<html><body><div id=a><span id=b>x</span></div><p id=c>y</p><p id=d>z</p><p id=e>t</p></body></html>";
+    let css = "#a { background: url(x.png) red; box-shadow: 0 0 2px red; color: white; border: 1px solid #eee }
+               #c { -webkit-print-color-adjust: exact; background-color: red; color: white }
+               #d { color: rgb(250 0 0); background: linear-gradient(red, blue); -webkit-background-clip: text; border-top: 1px solid }
+               #e { color: transparent; print-color-adjust: economy; background-color: blue }";
+    let doc = dom(page);
+    let mut engine = StyleEngine::new(Device { economy: true, media: MediaType::Print, ..Device::default() });
+    engine.add_sheet(sheet(css), Origin::Author);
+    engine.restyle(&doc, &NoState);
+    let is = |id, property, want: &str| assert_eq!(value(&doc, &engine, id, property), want, "#{id} {property}");
+    is("a", "background-color", "rgba(0, 0, 0, 0)");
+    is("a", "background-image", "none");
+    is("a", "box-shadow", "none");
+    is("a", "color", "rgb(171, 171, 171)");
+    is("a", "border-top-color", "rgb(154, 154, 154)");
+    // Heredado: no se oscurece dos veces.
+    is("b", "color", "rgb(171, 171, 171)");
+    is("c", "background-color", "rgb(255, 0, 0)");
+    is("c", "color", "rgb(255, 255, 255)");
+    is("d", "color", "rgb(250, 0, 0)");
+    assert_ne!(value(&doc, &engine, "d", "background-image"), "none", "el fondo de las letras se queda");
+    is("d", "border-top-color", "currentcolor");
+    is("e", "color", "rgba(0, 0, 0, 0)");
+    is("e", "background-color", "rgba(0, 0, 0, 0)");
+
+    // Con graficos de fondo no cambia nada.
+    let (doc, engine) = styled(page, css);
+    assert_eq!(value(&doc, &engine, "a", "color"), "rgb(255, 255, 255)");
+    assert_eq!(value(&doc, &engine, "a", "background-color"), "rgb(255, 0, 0)");
+}
+
+#[test]
 fn media_queries() {
     let on = |query: &str, device: &Device| MediaList::parse_str(query).matches(device);
     let d = Device { width: 800.0, height: 600.0, ..Device::default() };

@@ -33,6 +33,7 @@ wire_enum! {
     // rango 900..=999: camara y microfono
     // rango 1200..=1299: dispositivos
     // rango 1300..=1399: arrastrar y soltar
+    // rango 1400..=1499: imprimir
     /// Del navegador al renderer.
     pub enum ToRenderer {
         /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `rsm_text::db::encode_index`.
@@ -79,6 +80,9 @@ wire_enum! {
         /// Respuesta a `WasmMemory` con `id` distinto de cero.
         WasmMemoryReply = 41 { id: u32, granted: bool },
         DialogReply = 21 { page: PageId, dialog: u32, accepted: bool, text: Option<String> },
+        /// Guardar como PDF: paginar el documento `doc` y mandar el archivo en `PrintData`, con un
+        /// `PrintEnd` al final. `backgrounds`: con los graficos de fondo.
+        Print = 1400 { page: PageId, doc: DocumentId, backgrounds: bool },
         PermissionReply = 22 { page: PageId, request: RequestId, granted: Option<bool> },
         /// Cambio lo decidido sobre los permisos que ve el documento (ver `decisions`):
         /// `PermissionStatus.state` y su `change`.
@@ -339,6 +343,7 @@ wire_enum! {
     // rango 900..=999: camara y microfono
     // rango 1200..=1299: dispositivos
     // rango 1300..=1399: arrastrar y soltar
+    // rango 1400..=1499: imprimir
     /// Del renderer al navegador. Todo se valida como hostil.
     pub enum ToBrowser {
         Hello = 1 { version: u16 },
@@ -637,6 +642,10 @@ wire_enum! {
         /// `MediaEvent::AudioRing`, y la mezcla con los demas. Suena con `MediaCommand::Play`, se
         /// para con `Pause` y se cierra con `MediaClose`. `sample_rate`: el de las muestras.
         AudioOpen = 35 { page: PageId, doc: DocumentId, player: PlayerId, sample_rate: u32 },
+        /// Trozo del PDF pedido (`ToRenderer::Print`), en orden.
+        PrintData = 1400 { page: PageId, data: Bytes },
+        /// No hay mas trozos; sin `ok`, lo mandado no vale.
+        PrintEnd = 1401 { page: PageId, ok: bool },
     }
 }
 
@@ -1085,7 +1094,7 @@ impl ToBrowser {
             }
             Dialog { kind, message, default_text, .. } => {
                 // El de salida lo abre el navegador, nunca un renderer.
-                check(*kind != DialogKind::BeforeUnload, "dialogo")?;
+                check(!matches!(kind, DialogKind::BeforeUnload | DialogKind::Print), "dialogo")?;
                 max_len(message, limits::MAX_DIALOG_TEXT, "dialogo")?;
                 max_len(default_text, limits::MAX_DIALOG_TEXT, "dialogo")
             }
@@ -1232,6 +1241,7 @@ impl ToBrowser {
                 )
             }
             ClipboardWrite { data, .. } => check(data.is_valid(), "portapapeles"),
+            PrintData { data, .. } => check(!data.0.is_empty() && data.0.len() <= limits::MAX_DATA_CHUNK, "trozo de PDF"),
             ClipboardPixels { data, .. } => check(data.0.len() <= limits::MAX_CLIPBOARD_CHUNK, "portapapeles"),
             SameDocumentNavigation { url, key, id, state, history_state, .. } => {
                 check(key.len() <= limits::MAX_HISTORY_KEY && id.len() <= limits::MAX_HISTORY_KEY, "historial")?;

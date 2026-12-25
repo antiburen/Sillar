@@ -460,6 +460,10 @@ pub trait PageEngine {
         host.find_result(find_id, 0, 0, true);
     }
     fn stop_find(&mut self, host: &mut dyn EngineHost, action: StopFindAction) {}
+    /// El documento en hojas de papel, con los graficos de fondo o sin ellos. `None`: no se imprime.
+    fn print(&mut self, host: &mut dyn EngineHost, backgrounds: bool) -> Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>> {
+        None
+    }
     /// `data` es lo que hay en el portapapeles al pegar.
     fn edit(&mut self, host: &mut dyn EngineHost, command: EditCommand, command_id: u32, data: Option<&Clipboard>) {}
     fn clipboard_reply(&mut self, host: &mut dyn EngineHost, request: u32, outcome: ClipboardOutcome) {}

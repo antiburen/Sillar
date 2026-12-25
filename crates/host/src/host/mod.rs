@@ -328,6 +328,18 @@ pub(crate) enum HostMsg {
     },
     /// Termino una peticion con `keepalive` (ver [`keepalive`]).
     KeepaliveDone(u64),
+    /// El usuario eligio donde guardar el PDF de `page` (ver `print`).
+    PrintPicked {
+        page: PageId,
+        doc: Option<DocumentId>,
+        backgrounds: bool,
+        target: std::path::PathBuf,
+    },
+    /// El PDF de `page` ya esta en su sitio, o no se pudo poner.
+    Printed {
+        page: PageId,
+        ok: bool,
+    },
     /// Lo que pide un reproductor de `page` cuando hay service workers (ver
     /// [`crate::service_workers::media_source`]).
     SwMedia {
@@ -597,6 +609,8 @@ pub struct Processes {
     /// Selectores de archivos, permisos de lectura y cuerpos que los llevan.
     pub(crate) files: files::Files,
     pub(crate) fs: crate::fs_access::FsAccess,
+    /// Los PDF a medio guardar (ver `print`).
+    pub(crate) printing: std::collections::BTreeMap<PageId, crate::print::Printing>,
     /// Peticiones con `keepalive` de documentos retirados, en vuelo.
     pub(crate) keepalive: keepalive::Keepalive,
     pub(crate) pip: crate::frames::pip::Pip,
@@ -720,6 +734,7 @@ impl Processes {
             arrived: None,
             files: Default::default(),
             fs: Default::default(),
+            printing: Default::default(),
             keepalive: keepalive::Keepalive::default(),
             pip: Default::default(),
             closed: Default::default(),
@@ -1829,6 +1844,8 @@ impl Processes {
                 }
                 HostMsg::Passkey { token, result } => self.on_passkey_done(token, result),
                 HostMsg::Files(done) => self.files_done(done, out),
+                HostMsg::PrintPicked { page, doc, backgrounds, target } => self.print_picked(page, doc, backgrounds, target, out),
+                HostMsg::Printed { page, ok } => self.printed(page, ok, out),
                 HostMsg::PasskeyAvailable { private, available } => self.on_passkey_available(private, available),
                 HostMsg::Device(report) => self.on_device_report(report),
                 HostMsg::FetchDone { page, request, id, outcome: crate::host::auth::Outcome::Waiting(waiting) } => {
@@ -2444,6 +2461,9 @@ impl Processes {
         if matches!(m, B::Dialog { .. }) {
             return self.on_dialog(host_id, m, out);
         }
+        if matches!(m, B::PrintData { .. } | B::PrintEnd { .. }) {
+            return self.on_print(host_id, m, out);
+        }
         if let B::Gl { page, ctx, .. } = &m {
             self.gl_asked(host_id, *page, *ctx);
         }
@@ -2540,6 +2560,8 @@ impl Processes {
             | B::Waited { .. }
             | B::FontRequest { .. }
             | B::Dialog { .. }
+            | B::PrintData { .. }
+            | B::PrintEnd { .. }
             | B::MessagePart { .. }
             | B::BodyLater {}
             | B::WasmMemory { .. }
@@ -3318,6 +3340,8 @@ impl Processes {
             | B::Waited { .. }
             | B::FontRequest { .. }
             | B::Dialog { .. }
+            | B::PrintData { .. }
+            | B::PrintEnd { .. }
             | B::UploadChunk { .. }
             | B::FileChoose { .. }
             | B::FileRead { .. }

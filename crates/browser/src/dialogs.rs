@@ -139,6 +139,13 @@ impl PageDialog {
         d
     }
 
+    /// El de «Guardar como PDF». Su casilla es la de los graficos de fondo.
+    pub(crate) fn print(page: PageId) -> PageDialog {
+        let mut d = PageDialog::new(page, 0, DialogKind::Print, s::PRINT_TEXT, s::PRINT_TITLE.to_string(), "");
+        d.offer_mute = true;
+        d
+    }
+
     /// Uno sin script que espere, para revisar su aspecto (ver `testmode`).
     pub(crate) fn without_script(mut self, doc: Option<DocumentId>) -> PageDialog {
         self.doc = doc;
@@ -149,7 +156,7 @@ impl PageDialog {
     /// Las lineas del titulo, que dicen quien habla; `fits`, si un texto cabe en una. El de salida
     /// es del navegador y su titulo va en `origin` (ver `app::leave`).
     pub(crate) fn title(&self, fits: impl Fn(&str) -> bool) -> Vec<String> {
-        if self.kind == DialogKind::BeforeUnload || self.resend.is_some() || self.upload.is_some() {
+        if matches!(self.kind, DialogKind::BeforeUnload | DialogKind::Print) || self.resend.is_some() || self.upload.is_some() {
             return vec![self.origin.clone()];
         }
         if self.auth.is_some() {
@@ -229,7 +236,8 @@ impl App {
             tab.dialog_log = DialogLog { doc: Some((page, doc)), ..DialogLog::default() };
         }
         // Con uno del navegador delante, o sin permiso para mas, se descarta.
-        let browsers = |d: &PageDialog| d.kind == DialogKind::BeforeUnload || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
+        let browsers =
+            |d: &PageDialog| matches!(d.kind, DialogKind::BeforeUnload | DialogKind::Print) || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
         let dropped = tab.dialog_log.muted || tab.dialog.as_ref().is_some_and(browsers);
         if dropped || (!front && kind != DialogKind::Alert) {
             return self.s.procs.dialog_reply(page, id, false, None);
@@ -272,7 +280,7 @@ impl App {
                     None => self.s.procs.page_doc(page) != d.doc || (!answered && !self.s.procs.dialog_waiting(page, id)),
                 };
                 // Al dejar de estar delante se cancelan, salvo los `alert` y el de reenviar, que esperan.
-                let stays = d.kind == DialogKind::Alert || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
+                let stays = matches!(d.kind, DialogKind::Alert | DialogKind::Print) || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
                 if gone || (was && !front && !stays) {
                     self.drop_dialog(w, t);
                 } else if front != was {
@@ -320,6 +328,14 @@ impl App {
         let win = &mut self.windows[w];
         let tab = win.tab_mut();
         if let Some(d) = tab.dialog.take() {
+            if d.kind == DialogKind::Print {
+                win.focus = Focus::Content;
+                win.redraw();
+                if accepted {
+                    self.print_accepted(w, d.page, d.mute);
+                }
+                return;
+            }
             tab.dialog_log.muted |= d.mute;
             if let Some(fields) = &d.auth {
                 win.focus = Focus::Content;
@@ -398,7 +414,8 @@ impl BrowserWindow {
                 p.rrect(tick.inflate(-3.0, -3.0), 1.0, t.accent);
             }
             let label = Rect::new(r.x + 46.0, y + 8.0, w - 70.0, 20.0);
-            p.text_in(s::DIALOG_MUTE, label, 12.0, t.text, false, Align::Left);
+            let text = if d.kind == DialogKind::Print { s::PRINT_BACKGROUNDS } else { s::DIALOG_MUTE };
+            p.text_in(text, label, 12.0, t.text, false, Align::Left);
             let row = Rect::new(r.x + 20.0, y + 6.0, w - 40.0, 24.0);
             if focused && d.stop == Stop::Mute {
                 p.stroke_rrect(row, 6.0, 2.0, t.focus_ring);
@@ -412,6 +429,7 @@ impl BrowserWindow {
             true => s::LEAVE,
             false if d.resend.is_some() => s::RESEND,
             false if d.upload.is_some() => d.accept,
+            false if d.kind == DialogKind::Print => s::PRINT_SAVE,
             false => s::OK,
         };
         let ow = if reload || d.resend.is_some() { 140.0 } else { 90.0 };

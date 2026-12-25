@@ -143,10 +143,8 @@ fn cookies_by(gate: &Gate, page: PageId, doc: DocumentId) -> Option<(String, u32
 }
 
 /// Manda `m` por el canal, desde cualquier hilo.
-pub fn send(m: &ToBrowser) {
-    if let Some(chan) = CHANNEL.get() {
-        let _ = chan.send(&m.encode());
-    }
+pub fn send(m: &ToBrowser) -> bool {
+    CHANNEL.get().is_some_and(|c| c.send(&m.encode()).is_ok())
 }
 
 pub fn on_message(m: &ToRenderer) {

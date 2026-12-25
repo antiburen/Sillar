@@ -214,6 +214,16 @@ fn opaque_gradients_stay_vectors() {
     assert_eq!(report.rasterized, 0);
     let text = String::from_utf8_lossy(&bytes);
     assert_eq!(text.matches("/ShadingType").count(), 2, "el mismo degradado se escribe una vez");
+
+    // Paradas mas juntas de lo que se escribe no dan limites repetidos, que la norma no admite.
+    let close = vec![(0.3, RED), (0.30003, BLUE), (0.30006, green), (0.7, BLACK), (0.70004, RED)];
+    let mut b = white();
+    b.rect(Rect::new(0.0, 0.0, 200.0, 20.0), paint(Gradient::linear(Point::new(0.0, 0.0), Point::new(200.0, 0.0), close)));
+    let (bytes, _) = looks_like(b.finish(), "paradas juntas");
+    let text = String::from_utf8_lossy(&bytes);
+    let bounds = text.split_once("/Bounds [").and_then(|(_, rest)| rest.split_once(']')).expect("tiene limites").0;
+    let bounds: Vec<f32> = bounds.split_whitespace().map(|v| v.parse().unwrap()).collect();
+    assert!(bounds.len() == 3 && bounds.windows(2).all(|w| w[0] < w[1]), "{bounds:?}");
 }
 
 /// El texto de la primera hoja en el orden de sus glifos, con una linea por cada vez que cambian

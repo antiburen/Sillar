@@ -13,6 +13,7 @@ pub use crate::engine;
 use crate::files;
 use crate::formats;
 pub mod page;
+mod print;
 pub use crate::provisional;
 use crate::{fonts, pdf_view, wasm_memory};
 pub mod webgl;
@@ -620,6 +621,7 @@ impl Process {
                     navigated: false,
                     leaving: false,
                     loaded: 0,
+                    title: String::new(),
                 };
                 let geometry = (*width, *height, *scale, *zoom);
                 self.pages.insert(
@@ -686,6 +688,7 @@ impl Process {
             | T::GlLayers { page, .. }
             | T::Find { page, .. }
             | T::StopFind { page, .. }
+            | T::Print { page, .. }
             | T::Zoom { page, .. }
             | T::Stop { page }
             | T::Edit { page, .. }
@@ -861,6 +864,11 @@ impl Process {
             T::GlLayers { on, .. } => e.set_gl_layers(h, on),
             T::Find { find_id, text, forward, match_case, find_next, .. } => e.find(h, find_id, &text, forward, match_case, find_next),
             T::StopFind { action, .. } => e.stop_find(h, action),
+            T::Print { doc, backgrounds, .. } => {
+                let pages = if doc == h.doc { e.print(h, backgrounds) } else { None };
+                print::send(h.id, pages, &h.title);
+                h.dirty = true;
+            }
             T::Zoom { factor, .. } => {
                 p.geometry.3 = factor;
                 e.set_zoom(h, factor);
