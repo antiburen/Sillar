@@ -13,16 +13,16 @@ use crate::color::ColorSpace;
 use crate::frame::{Data, Frame, MAX_SIDE, Pixels};
 use crate::layout::{Format as PixelFormat, Rect};
 use crate::memory::{Account, Charge, MAX_BUFFER};
-use crate::{detach, dictionary, enforce, is_buffer, missing, transfer_list};
+use crate::{detach, dictionary, enforce, is_buffer, made, missing, transfer_list};
 use rsm_image::{Animation, Format, Limits, Resume, Timeline};
 use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::{Bitmap, CanvasWork, Job};
+use rsm_webapi_core::{Bitmap, Job};
 use std::any::Any;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -193,21 +193,6 @@ fn scale_of(data: &[u8], desired: Option<(u32, u32)>) -> u8 {
     [8u8, 4, 2].into_iter().find(|d| info.width.div_ceil(u32::from(*d)) >= w && info.height.div_ceil(u32::from(*d)) >= h).unwrap_or(1)
 }
 
-thread_local! {
-    static MADE: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Fotogramas descomprimidos en este hilo desde que nacio. Para las pruebas: cuenta lo que hace un
-/// trabajo que ya no se espera.
-#[doc(hidden)]
-pub fn frames_made() -> u64 {
-    MADE.get()
-}
-
-fn made() {
-    MADE.set(MADE.get() + 1);
-}
-
 fn decode(w: Work) -> Out {
     let stop = w.stop.clone();
     decode_until(w, move || stop.load(Ordering::Relaxed))
@@ -244,23 +229,6 @@ fn decode_until(w: Work, mut stopped: impl FnMut() -> bool) -> Out {
 }
 
 // ---- Avanzar ----
-
-/// Los trabajos en otros hilos de un documento, por su numero, con su decodificador.
-#[derive(Default)]
-struct Jobs {
-    next: u32,
-    list: Vec<(u32, Rooted)>,
-}
-
-fn with_jobs<R>(cx: &Cx, rt: &mut Runtime, f: impl FnOnce(&mut Jobs) -> R) -> Res<Option<R>> {
-    let mut holder = cx.misc(rt, "imageJobs");
-    if holder.is_undefined() {
-        holder = cx.new_obj(rt, cx.c().get("ImageTrack"), ObjData::area_new(Jobs::default()))?;
-        cx.set_misc(rt, "imageJobs", holder);
-    }
-    let Some(d) = cx.obj_data(rt, holder) else { return Ok(None) };
-    Ok(cx.s.borrow_mut().objs.get_mut(d).and_then(ObjData::area_mut::<Jobs>).map(f))
-}
 
 fn reject(cx: &Cx, rt: &mut Runtime, promise: &Rooted, error: Value) -> Res<()> {
     let p = promise.get(rt);
@@ -400,53 +368,34 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
         };
         let bytes = work.data.len();
         let job = Job(Box::new(move || -> Box<dyn Any + Send> { Box::new(decode(work)) }));
-        let id = with_jobs(cx, rt, |j| {
-            j.next = j.next.wrapping_add(1);
-            j.next
-        })?
-        .unwrap_or_default();
-        let run = CanvasWork::Run { bytes, job };
-        // Un marco en blanco no tiene a quien volver.
-        let sent = if rsm_webapi_core::blank::is_blank_frame(cx) { Err(run) } else { cx.host().offload(id, run) };
-        match sent {
-            Ok(()) => {
-                let object = keep.get(rt);
-                let held = rt.root(object);
-                with_jobs(cx, rt, |j| j.list.push((id, held)))?;
-                return Ok(());
-            }
-            // En un worker ya se esta fuera del hilo de la pagina: en una tarea suya, para que nada
-            // se conteste dentro de `decode()`.
-            Err(CanvasWork::Run { job, .. }) => {
-                let object = keep.get(rt);
-                let (held, d) = (rt.root(object), d.clone());
-                rsm_webapi_core::eventloop::queue_task(
-                    cx,
-                    Box::new(move |cx, rt| {
-                        let out = (job.0)();
-                        let object = held.get(rt);
-                        finish(cx, rt, object, &d, out)?;
-                        let object = held.get(rt);
-                        advance(cx, rt, object, &d)
-                    }),
-                );
-                return Ok(());
-            }
-            Err(_) => return Ok(()),
+        let object = keep.get(rt);
+        // En un worker ya se esta fuera del hilo de la pagina: en una tarea suya, para que nada se
+        // conteste dentro de `decode()`.
+        if let Err(job) = crate::send(cx, rt, object, bytes, job)? {
+            let object = keep.get(rt);
+            let (held, d) = (rt.root(object), d.clone());
+            rsm_webapi_core::eventloop::queue_task(
+                cx,
+                Box::new(move |cx, rt| {
+                    let out = (job.0)();
+                    let object = held.get(rt);
+                    finish(cx, rt, object, &d, out)?;
+                    let object = held.get(rt);
+                    advance(cx, rt, object, &d)
+                }),
+            );
         }
+        return Ok(());
     }
 }
 
-/// Llega lo que descomprimio otro hilo.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn offloaded(cx: &Cx, rt: &mut Runtime, id: u32, out: Box<dyn Any + Send>) -> Res<()> {
-    let found = with_jobs(cx, rt, |j| j.list.iter().position(|x| x.0 == id).map(|i| j.list.remove(i).1))?;
-    let Some(held) = found.flatten() else { return Ok(()) };
-    let object = held.get(rt);
-    let Some(Main(d)) = crate::peek::<Main>(cx, rt, object) else { return Ok(()) };
-    finish(cx, rt, object, &d, out)?;
-    let object = held.get(rt);
-    advance(cx, rt, object, &d)
+/// Llega lo que descomprimio otro hilo para `object`. `false`: no es un `ImageDecoder`.
+pub fn arrived(cx: &Cx, rt: &mut Runtime, object: &Rooted, out: Box<dyn Any + Send>) -> Res<Result<(), Box<dyn Any + Send>>> {
+    let v = object.get(rt);
+    let Some(Main(d)) = crate::peek::<Main>(cx, rt, v) else { return Ok(Err(out)) };
+    finish(cx, rt, v, &d, out)?;
+    let v = object.get(rt);
+    advance(cx, rt, v, &d).map(Ok)
 }
 
 /// No hay imagen: el decodificador se cierra y todo lo pedido falla por ello.
@@ -917,22 +866,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .obj(rt, reg);
 }
 
-/// `ImageDecoder` solo existe en contextos seguros.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
-    if rsm_webapi_core::page::secure_context(cx) {
-        return Ok(());
-    }
-    let g = rt.global_object();
-    for n in ["ImageDecoder", "ImageTrack", "ImageTrackList"] {
-        rt.delete_property(g, n).map_err(|e| cx.jerr(e))?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frames_made;
 
     /// Un GIF de 2 x 1 con `n` fotogramas.
     fn gif(n: usize) -> Vec<u8> {

@@ -515,3 +515,64 @@ fn a_decode_that_is_no_longer_wanted_makes_no_frames() {
         assert_eq!(run_held(&sh).2, 0, "{data}: documento cerrado");
     }
 }
+
+/// Igual con el audio: lo pedido y anulado no se decodifica, y lo que llegue tarde no se entrega.
+#[test]
+fn audio_that_is_no_longer_wanted_is_not_decoded() {
+    let start = || {
+        let (mut w, sh) = window();
+        js(&mut w, PRELUDE);
+        sh.hold_offload.set(true);
+        js(
+            &mut w,
+            "self.out = 0;
+            self.d = new AudioDecoder({ output: a => { out++; a.close(); }, error: e => { throw e; } });
+            self.config = { codec: 'pcm-u8', sampleRate: 8000, numberOfChannels: 1 };
+            self.ask = n => { for (let i = 0; i < n; i++) d.decode(new EncodedAudioChunk({ type: 'key', timestamp: i, data: new Uint8Array(8) })); };
+            d.configure(config); ask(10); 0",
+        );
+        w.run_tasks(100);
+        (w, sh)
+    };
+    // Sin anular nada se decodifica y se entrega todo.
+    let (mut w, sh) = start();
+    let (id, done, frames) = run_held(&sh);
+    assert_eq!(frames, 10);
+    w.offloaded(id, done);
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "out"), "10");
+    for stop in ["d.close()", "d.reset()"] {
+        let (mut w, sh) = start();
+        js(&mut w, &format!("{stop}; 0"));
+        let (id, done, frames) = run_held(&sh);
+        assert_eq!(frames, 0, "{stop}");
+        w.offloaded(id, done);
+        w.run_tasks(100);
+        assert_eq!(js(&mut w, "out"), "0", "{stop}");
+        if stop == "d.reset()" {
+            js(&mut w, "d.configure(config); ask(3); 0");
+            w.run_tasks(100);
+            let (id, done, frames) = run_held(&sh);
+            assert_eq!(frames, 3);
+            w.offloaded(id, done);
+            w.run_tasks(100);
+            assert_eq!(js(&mut w, "out"), "3");
+        }
+    }
+    // Ya hecho cuando se anula: tampoco se entrega, ni se toma por lo que se pide despues.
+    let (mut w, sh) = start();
+    let (id, done, _) = run_held(&sh);
+    js(&mut w, "d.reset(); d.configure(config); ask(3); 0");
+    w.run_tasks(100);
+    w.offloaded(id, done);
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "out"), "0");
+    let (id, done, frames) = run_held(&sh);
+    assert_eq!(frames, 3);
+    w.offloaded(id, done);
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "out"), "3");
+    let (w, sh) = start();
+    drop(w);
+    assert_eq!(run_held(&sh).2, 0, "documento cerrado");
+}

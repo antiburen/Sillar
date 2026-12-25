@@ -106,7 +106,7 @@ crate rsm-webapi-credentials 5 rsm-codec rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-devices 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fonts 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-capture 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-codecs 5 rsm-image rsm-js rsm-webapi-core
+crate rsm-webapi-codecs 5 rsm-codecs rsm-image rsm-js rsm-webapi-core
 crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-svg 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-dom 5 rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-webapi-host
@@ -187,5 +187,5 @@ excepcion rsm-webapi-forms    3080  2027-06-30  crate nuevo: su tamano al separa
 excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
 excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
-excepcion rsm-webapi-codecs   3773  2027-06-30  crate nuevo, crece por entregas: su tamano actual mas 300
+excepcion rsm-webapi-codecs   5280  2027-06-30  crate nuevo, crece por entregas: su tamano actual mas 300
 excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de rsm-host mas un 10 %

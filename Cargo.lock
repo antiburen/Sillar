@@ -694,6 +694,7 @@ dependencies = [
 name = "rsm-webapi-codecs"
 version = "0.1.0"
 dependencies = [
+ "rsm-codecs",
  "rsm-image",
  "rsm-js",
  "rsm-webapi-core",

@@ -1,6 +1,7 @@
 //! WebCodecs para scripts: los datos (`VideoFrame`, `AudioData`, `EncodedVideoChunk`,
-//! `EncodedAudioChunk` y `VideoColorSpace`) y el decodificador de imagenes (`ImageDecoder`, en
-//! `image`). Todavia no hay decodificadores de video y audio ni codificadores.
+//! `EncodedAudioChunk` y `VideoColorSpace`) y los decodificadores de imagenes (`ImageDecoder`, en
+//! `image`) y de audio (`AudioDecoder`, en `audio_decoder`, con sus codecs en `audio_codec`).
+//! Todavia no hay decodificador de video ni codificadores.
 //!
 //! Todo lo que llega es hostil: los tamanos se comprueban con aritmetica comprobada antes de
 //! reservar, las opciones se leen enteras antes de tocar ningun bufer (un `valueOf` puede
@@ -15,6 +16,8 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod audio;
+mod audio_codec;
+mod audio_decoder;
 mod chunk;
 mod color;
 mod frame;
@@ -24,15 +27,17 @@ mod memory;
 mod source;
 mod transfer;
 
-pub use image::{frames_made, hide_if_insecure, offloaded};
 pub use memory::{holding, released};
 pub use source::image_of;
 pub use transfer::{export, import, kind};
 
-use rsm_js::{CallInfo, Runtime, Value};
+use rsm_js::{CallInfo, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
+use rsm_webapi_core::obj::ObjData;
+use rsm_webapi_core::{CanvasWork, Job};
 use std::any::Any;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// Registra las clases de WebCodecs de una ventana o un worker.
@@ -43,7 +48,89 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     audio::register(cx, rt, reg);
     frame::register(cx, rt, reg);
     image::register(cx, rt, reg);
+    audio_decoder::register(cx, rt, reg);
     Ok(())
+}
+
+/// Fuera de un contexto seguro los decodificadores no existen.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    if !rsm_webapi_core::page::secure_context(cx) {
+        let global = rt.global_object();
+        for name in ["AudioDecoder", "ImageDecoder", "ImageTrack", "ImageTrackList"] {
+            rt.delete_property(global, name).map_err(|e| cx.jerr(e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Lo que un documento tiene a medias en otros hilos.
+#[derive(Default)]
+struct Jobs {
+    next: u32,
+    /// Los trabajos mandados, por su numero, con su decodificador.
+    list: Vec<(u32, Rooted)>,
+    /// Los decodificadores de audio que esperan a que quede memoria.
+    stalled: Vec<Rooted>,
+}
+
+fn with_jobs<R>(cx: &Cx, rt: &mut Runtime, f: impl FnOnce(&mut Jobs) -> R) -> Res<Option<R>> {
+    let mut holder = cx.misc(rt, "codecJobs");
+    if holder.is_undefined() {
+        holder = cx.new_obj(rt, cx.c().get("VideoColorSpace"), ObjData::area_new(Jobs::default()))?;
+        cx.set_misc(rt, "codecJobs", holder);
+    }
+    let Some(d) = cx.obj_data(rt, holder) else { return Ok(None) };
+    Ok(cx.s.borrow_mut().objs.get_mut(d).and_then(ObjData::area_mut::<Jobs>).map(f))
+}
+
+/// Manda `job`, que retiene `bytes`, a otro hilo para `object`. `Err`: no se puede (un worker, un
+/// marco en blanco o demasiado pendiente) y lo hace quien llama.
+fn send(cx: &Cx, rt: &mut Runtime, object: Value, bytes: usize, job: Job) -> Res<Result<(), Job>> {
+    let held = rt.root(object);
+    let id = with_jobs(cx, rt, |j| {
+        j.next = j.next.wrapping_add(1);
+        j.next
+    })?
+    .unwrap_or_default();
+    let run = CanvasWork::Run { bytes, job };
+    // Un marco en blanco no tiene a quien volver.
+    let sent = if rsm_webapi_core::blank::is_blank_frame(cx) { Err(run) } else { cx.host().offload(id, run) };
+    match sent {
+        Ok(()) => {
+            with_jobs(cx, rt, |j| j.list.push((id, held)))?;
+            Ok(Ok(()))
+        }
+        Err(CanvasWork::Run { job, .. }) => Ok(Err(job)),
+        // El integrador devuelve lo que se le dio.
+        Err(_) => Ok(Ok(())),
+    }
+}
+
+/// Llega lo que hizo otro hilo.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn offloaded(cx: &Cx, rt: &mut Runtime, id: u32, out: Box<dyn Any + Send>) -> Res<()> {
+    let found = with_jobs(cx, rt, |j| j.list.iter().position(|x| x.0 == id).map(|i| j.list.remove(i).1))?;
+    let Some(object) = found.flatten() else { return Ok(()) };
+    match image::arrived(cx, rt, &object, out)? {
+        Ok(()) => Ok(()),
+        Err(out) => audio_decoder::arrived(cx, rt, &object, out),
+    }
+}
+
+thread_local! {
+    static MADE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Fotogramas y tramas descomprimidos en este hilo desde que nacio. Para las pruebas: cuenta lo que
+/// hace un trabajo que ya no se espera.
+#[doc(hidden)]
+pub fn frames_made() -> u64 {
+    MADE.get()
+}
+
+fn made() {
+    MADE.set(MADE.get() + 1);
 }
 
 /// El estado de `v` si es un objeto de la clase cuyo estado es `T` (se copia: son referencias).

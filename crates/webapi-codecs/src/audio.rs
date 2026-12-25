@@ -72,6 +72,12 @@ pub struct Samples {
     _charge: Charge,
 }
 
+impl Samples {
+    pub fn new(data: Vec<u8>, charge: Charge) -> Samples {
+        Samples { data, _charge: charge }
+    }
+}
+
 #[derive(Clone)]
 pub struct Audio {
     /// `None` tras `close()`.
@@ -296,6 +302,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("close", 0, |cx, rt, call| {
             this(cx, rt, call)?;
             crate::update::<Audio>(cx, rt, call.this, |a| a.samples = None);
+            crate::audio_decoder::wake(cx, rt)?;
             Ok(Value::UNDEFINED)
         })
         .method("copyTo", 2, copy_to)

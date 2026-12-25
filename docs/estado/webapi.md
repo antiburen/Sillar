@@ -539,11 +539,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Faltan: arrastrar desde el Explorador, el selector sin JavaScript, `navigator.share` y `window.print`. Las API de
   abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
-## WebCodecs: datos e `ImageDecoder`
+## WebCodecs: datos, `ImageDecoder` y `AudioDecoder`
 
 `VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
-ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList` e `ImageTrack` en contextos seguros. No hay todavía
-decodificadores de vídeo y audio ni codificadores, y por eso esos nombres no existen.
+ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList`, `ImageTrack` y `AudioDecoder` en contextos seguros.
+No hay todavía decodificador de vídeo ni codificadores, y por eso esos nombres no existen.
 
 - `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de
   otro fotograma o de una imagen (`img`, SVG, `canvas`, `OffscreenCanvas`, `ImageBitmap`, `video`), y sirve de fuente a
@@ -586,6 +586,28 @@ decodificadores de vídeo y audio ni codificadores, y por eso esos nombres no ex
   - `premultiplyAlpha` y `colorSpaceConversion` se comprueban y no hacen nada; con transparencia, los colores de lo del
     todo transparente se pierden y los de lo translúcido se redondean.
   - `desiredWidth` y `desiredHeight` solo reducen JPEG, a 1/2, 1/4 u 1/8 (Chrome admite más factores).
+
+`AudioDecoder` (Opus, AAC LC, MP3, Vorbis, FLAC, PCM de 8 a 32 bits y coma flotante, G.711 µ y A), con los
+decodificadores del audio de la página:
+
+- Los trozos se decodifican fuera del hilo de la página (en un worker, en el suyo), por tandas. Como en Chrome: cada
+  trozo da `dequeue` y luego sus `AudioData`; `flush()` se resuelve tras la última; las marcas salen del primer trozo
+  tras `configure()` o `flush()` más las muestras dadas (si es negativa, más lo que el códec se traga al empezar); los formatos de salida; qué `description` pide cada códec
+  (AAC con o sin ella, con ADTS o en crudo); un paquete estropeado cierra el decodificador en Opus y AAC y se salta en
+  MP3, FLAC y Vorbis.
+- `isConfigSupported` dice que sí solo a lo que se decodifica (códec, canales y, en PCM, frecuencia). Como Chrome, no
+  juzga la `description`: eso lo hace `configure`, por `error`.
+- **Topes:** 262144 llamadas y 64 MiB de trozos sin atender, 16 MiB por trozo (pasados, `QuotaExceededError` y se
+  cierra), 64 MiB de muestras por trozo (`EncodingError`), y la cuenta de memoria de arriba: antes de decodificar se
+  apartan 2 MiB; sin ellos el decodificador espera y `decodeQueueSize` crece, y sigue al cerrar (`close()`) un
+  `AudioData` o un `VideoFrame` en la misma ventana o worker, al terminar otro, o en el siguiente `decode()` o
+  `flush()`. Lo decodificado cuenta desde que llega; un trozo suelto que da más de lo que queda cierra con
+  `QuotaExceededError`. `reset()`, `close()` y el cierre del documento paran lo que otro hilo esté decodificando, entre
+  una trama y la siguiente.
+- Diferencias con Chrome:
+  - No hay HE-AAC (`mp4a.40.5`, `mp4a.40.29`) ni `mp4a.66`.
+  - Como mucho 8 canales (2 en MP3, 32 en PCM) y, en PCM, de 3000 a 768000 Hz; Chrome dice que sí a cualquiera.
+  - Un trozo de MP3 tiene que empezar en una trama.
 
 ## Cámara y micrófono
 

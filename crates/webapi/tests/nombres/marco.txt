@@ -18,6 +18,7 @@
 0:Window.AudioBufferSourceNode --c getset
 0:Window.AudioContext --c getset
 0:Window.AudioData w-c function
+0:Window.AudioDecoder w-c function
 0:Window.AudioDestinationNode --c getset
 0:Window.AudioListener --c getset
 0:Window.AudioNode --c getset

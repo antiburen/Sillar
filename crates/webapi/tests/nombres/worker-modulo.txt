@@ -6,6 +6,7 @@
 0:DedicatedWorkerGlobalScope.AsyncDisposableStack w-c function
 0:DedicatedWorkerGlobalScope.Atomics w-c object
 0:DedicatedWorkerGlobalScope.AudioData w-c function
+0:DedicatedWorkerGlobalScope.AudioDecoder w-c function
 0:DedicatedWorkerGlobalScope.BigInt w-c function
 0:DedicatedWorkerGlobalScope.BigInt64Array w-c function
 0:DedicatedWorkerGlobalScope.BigUint64Array w-c function

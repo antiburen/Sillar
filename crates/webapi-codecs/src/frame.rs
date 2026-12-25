@@ -634,6 +634,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("close", 0, |cx, rt, call| {
             this(cx, rt, call)?;
             crate::update::<Frame>(cx, rt, call.this, Frame::close);
+            crate::audio_decoder::wake(cx, rt)?;
             Ok(Value::UNDEFINED)
         })
         .obj(rt, reg);
