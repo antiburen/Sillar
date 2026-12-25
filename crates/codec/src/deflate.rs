@@ -156,6 +156,22 @@ impl Matcher<'_> {
         }
     }
 
+    /// [`Matcher::insert`] de cada posicion de `from..to`, sin comprobar limites en cada una:
+    /// las coincidencias largas (tiras de ceros) se apuntan asi.
+    fn insert_run(&mut self, from: usize, to: usize) {
+        let to = to.min(self.d.len().saturating_sub(MIN_MATCH - 1));
+        let (Some(head), Some(prev)) = (self.head.first_chunk_mut::<{ 1 << HASH_BITS }>(), self.prev.first_chunk_mut::<WSIZE>()) else { return };
+        if from >= to {
+            return;
+        }
+        for (k, bytes) in self.d[from..to + MIN_MATCH - 1].windows(MIN_MATCH).enumerate() {
+            let h = hash3(bytes, 0);
+            let i = from + k;
+            prev[i & (WSIZE - 1)] = head[h];
+            head[h] = i as u32 + 1;
+        }
+    }
+
     fn find(&self, i: usize, min_len: usize) -> (usize, usize) {
         if i + MIN_MATCH > self.d.len() {
             return (0, 0);
@@ -170,10 +186,7 @@ impl Matcher<'_> {
                 break;
             }
             if best.0 < maxlen && self.d[c + best.0] == self.d[i + best.0] {
-                let mut l = 0;
-                while l < maxlen && self.d[c + l] == self.d[i + l] {
-                    l += 1;
-                }
+                let l = common(self.d, c, i, maxlen);
                 if l > best.0 {
                     best = (l, i - c);
                     if l >= maxlen {
@@ -290,9 +303,7 @@ fn compress_segment(d: &[u8], level: u8, last: bool, w: &mut BitWriter) {
         }
         if l >= MIN_MATCH && !(l == MIN_MATCH && dist > 4096) {
             tokens.push(0x8000_0000 | ((l - MIN_MATCH) as u32) << 15 | (dist - 1) as u32);
-            for k in 1..l {
-                m.insert(i + k);
-            }
+            m.insert_run(i + 1, i + l);
             i += l;
         } else {
             tokens.push(d[i] as u32);
@@ -575,6 +586,18 @@ mod tests {
         for d in 1..=WSIZE {
             let want = DBASE.iter().rposition(|&b| usize::from(b) <= d);
             assert_eq!(Some(dist_sym(d)), want, "distancia {d}");
+        }
+    }
+    #[test]
+    fn inserting_a_run_leaves_the_same_chains_as_one_by_one() {
+        // Mas de una ventana, con tiras repetidas, y tramos que llegan al final de los datos.
+        let d: Vec<u8> = (0..WSIZE * 2 + 500).map(|i| if i % 97 < 80 { 0 } else { (i % 7) as u8 }).collect();
+        let empty = || Matcher { d: &d, head: vec![0; 1 << HASH_BITS], prev: vec![0; WSIZE], chain: 1 };
+        for (from, len) in [(0, 0), (0, 1), (3, 258), (WSIZE - 5, 600), (d.len() - 4, 4), (d.len() - 2, 2), (d.len() - 1, 1), (d.len(), 0)] {
+            let (mut one, mut run) = (empty(), empty());
+            (from..from + len).for_each(|i| one.insert(i));
+            run.insert_run(from, from + len);
+            assert!(one.head == run.head && one.prev == run.prev, "desde {from}, {len}");
         }
     }
 }
