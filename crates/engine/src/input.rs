@@ -737,7 +737,7 @@ impl Doc {
         let chain: Vec<NodeId> = doc.flat_chain(h.element).collect();
         // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
         let summary = (h.part == rsm_layout::Part::Summary).then_some(h.element);
-        let target = chain.iter().copied().find_map(|n| self.click_focus(n).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
+        let target = chain.iter().copied().find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
         let label = chain.iter().copied().find_map(|n| labeled(doc, n));
         self.focus(target, false);
         if target.is_none() {

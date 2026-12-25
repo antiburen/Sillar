@@ -110,11 +110,11 @@ pub fn window_switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
 }
 
 /// Quien recibe el foco que se pide para `n`: el mismo o, con `delegatesFocus`, de su sombra el que
-/// lleve `autofocus` o el primero que lo admita. Si el foco ya esta dentro, se queda.
-fn focus_target(cx: &Cx, n: NodeId) -> Option<NodeId> {
+/// lleve `autofocus` o lo admita. Si ya esta dentro, se queda. Se bajan 64 anfitriones como mucho.
+fn focus_target(cx: &Cx, n: NodeId, depth: u8) -> Option<NodeId> {
     let root = {
         let d = cx.doc();
-        d.shadow_root(n).filter(|&r| d.shadow_info(r).is_some_and(|i| i.delegates_focus))
+        d.shadow_root(n).filter(|&r| depth < 64 && d.shadow_info(r).is_some_and(|i| i.delegates_focus))
     };
     let Some(root) = root else { return focusable(cx, n).then_some(n) };
     let focused = cx.page.borrow().focused;
@@ -129,12 +129,12 @@ fn focus_target(cx: &Cx, n: NodeId) -> Option<NodeId> {
         let d = cx.doc();
         d.descendants(root).partition(|&c| crate::domcore::has_attr(&d, c, "autofocus"))
     };
-    first.into_iter().chain(rest).find_map(|c| focus_target(cx, c))
+    first.into_iter().chain(rest).find_map(|c| focus_target(cx, c, depth + 1))
 }
 
 /// Lleva el foco a `n`, o a quien delega, si algo lo admite. Devuelve quien.
 pub fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
-    let Some(target) = focus_target(cx, n) else { return Ok(None) };
+    let Some(target) = focus_target(cx, n, 0) else { return Ok(None) };
     set_focus(cx, rt, Some(target), false)?;
     Ok(Some(target))
 }

@@ -197,7 +197,7 @@ la dirección. Cada árbol tiene sus propios grupos de botones de opción.
 
 Con `delegatesFocus`, enfocar el anfitrión (con `focus()` o al pulsar en él) enfoca el primero de su sombra que lo admita, o
 el que lleve `autofocus`, salvo que el foco ya esté dentro; `blur()` en él lo suelta. El anfitrión de la sombra donde está el
-foco es también `:focus`.
+foco es también `:focus`. Con más de 64 anfitriones anidados no se sigue bajando.
 
 Pendiente: los documentos en blanco que viven dentro del motor se saltan (el teclado dentro de ellos es tarea aparte). Los
 contenedores con desplazamiento no se visitan con el tabulador (Chrome sí). Un elemento que deja de pintarse no pierde el foco.

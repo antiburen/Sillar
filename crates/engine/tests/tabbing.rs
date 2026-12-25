@@ -166,3 +166,24 @@ fn matches_knows_when_the_focus_came_from_the_keyboard() {
     t.click(50, 20);
     assert_eq!(t.js("b.matches(':focus') && !b.matches(':focus-visible')"), "true");
 }
+
+#[test]
+fn delegation_stops_after_a_bounded_number_of_nested_hosts() {
+    let mut t = page("<input id=a><div id=b></div>");
+    t.js("function nest(id, n) { let h = document.createElement('input'); h.id = id + 'i'; for (let i = 0; i < n; i++) {
+        const o = document.createElement('div'); o.attachShadow({mode: 'open', delegatesFocus: true}).append(h); h = o; }
+        h.id = id; b.append(h); return h; }
+        nest('near', 10); nest('far', 100)");
+    t.js("near.focus()");
+    assert_eq!(t.js(FOCUSED).replace('"', ""), "neari");
+    t.js("near.blur(); far.focus()");
+    assert_eq!(t.js(FOCUSED).replace('"', ""), "BODY");
+    // Al pulsar en el relleno del anfitrion, igual.
+    t.js("for (const h of [near, far]) h.style.cssText = 'display:block;padding:30px'");
+    for (host, focused) in [("near", "neari"), ("far", "BODY")] {
+        t.js("document.activeElement.blur()");
+        let r = t.rect(host);
+        t.click(r[0] as i32 + 5, r[1] as i32 + 5);
+        assert_eq!(t.js(FOCUSED).replace('"', ""), focused);
+    }
+}

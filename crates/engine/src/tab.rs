@@ -23,6 +23,9 @@ use rsm_editing::point::Point;
 /// demas; a igualdad, el orden del arbol.
 type Place = Vec<(i32, usize)>;
 
+/// Sombras anidadas que se siguen: mas adentro va en el recorrido de fuera y ya no se delega.
+const MAX_NESTED: usize = 64;
+
 /// `n` es `top` o cuelga de el en el arbol aplanado.
 fn under(doc: &Document, n: NodeId, top: NodeId) -> bool {
     std::iter::successors(Some(n), |&n| doc.flat_parent(n)).any(|a| a == top)
@@ -114,7 +117,7 @@ impl Doc {
             if element && index >= 0 && self.tab_stop(n) {
                 order.push((place.clone(), n));
             }
-            let inner = if owner {
+            let inner = if owner && place.len() <= MAX_NESTED {
                 scopes.push((place, negative));
                 scopes.len() - 1
             } else {
@@ -166,15 +169,15 @@ impl Doc {
     }
 
     /// Lo que enfoca pulsar en `n`: el mismo si lo admite; de un anfitrion con `delegatesFocus`, lo
-    /// primero de su sombra, salvo que el foco ya este dentro.
-    pub(crate) fn click_focus(&self, n: NodeId) -> Option<NodeId> {
+    /// primero de su sombra, salvo que el foco ya este dentro. `depth`: anfitriones ya bajados.
+    pub(crate) fn click_focus(&self, n: NodeId, depth: usize) -> Option<NodeId> {
         let doc = self.dom.doc();
-        let root = doc.shadow_root(n).filter(|&r| doc.shadow_info(r).is_some_and(|i| i.delegates_focus));
+        let root = doc.shadow_root(n).filter(|&r| depth < MAX_NESTED && doc.shadow_info(r).is_some_and(|i| i.delegates_focus));
         let Some(root) = root else { return Some(n).filter(|&n| self.focusable(n)) };
         let inside = self.view.ui.focus.filter(|&f| doc.shadow_hosts_of(f).any(|h| h == n));
         inside.or_else(|| {
             let (first, rest): (Vec<NodeId>, Vec<NodeId>) = doc.descendants(root).partition(|&c| doc.attr(c, "autofocus").is_some());
-            first.into_iter().chain(rest).find_map(|c| self.click_focus(c))
+            first.into_iter().chain(rest).find_map(|c| self.click_focus(c, depth + 1))
         })
     }
 
