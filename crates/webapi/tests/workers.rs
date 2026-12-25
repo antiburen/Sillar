@@ -945,3 +945,22 @@ fn un_marco_en_blanco_crea_workers_que_hablan_con_el() {
     pump(&mut w, &sh, &net, &mut served, |w| w.worker_threads() == 1);
     assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
 }
+
+#[test]
+fn el_worker_de_un_marco_en_blanco_tiene_la_zona_horaria_de_la_pagina() {
+    let (mut w, sh) = window();
+    w.set_timezone(&[(0, 60)], "Europe/Madrid");
+    let net = Net::new();
+    let mut served = 0;
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const cw = document.body.appendChild(document.createElement('iframe')).contentWindow;
+        const src = 'postMessage(new Intl.DateTimeFormat().resolvedOptions().timeZone)';
+        const k = new cw.Worker(cw.URL.createObjectURL(new cw.Blob([src])));
+        k.onmessage = e => log.push(e.data, new Intl.DateTimeFormat().resolvedOptions().timeZone);
+        "#,
+    );
+    assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 2), "Europe/Madrid|Europe/Madrid");
+}
