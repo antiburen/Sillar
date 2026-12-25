@@ -381,8 +381,8 @@ impl Tab {
         self.entries.clear();
         self.entries.extend(from.entries.iter().map(|e| Entry { doc: None, ..e.clone() }));
         self.index = from.index;
-        // La copia carga sus documentos: los marcos son otros.
-        marcos::collapse(&mut self.entries, &mut self.index, |_| true);
+        // La copia carga sus documentos: los marcos son otros, y vuelven a lo que tenian.
+        self.entries.iter_mut().for_each(|e| e.state.subframes.set_aside());
     }
 
     /// Quita del atras y adelante las entradas que no son la actual y cumplen `gone`.
@@ -419,7 +419,13 @@ impl Tab {
 
     /// Con la entrada actual recien confirmada: si es nueva, estrena grupo; y las de su grupo
     /// pasan a ser de su documento.
+    #[cfg(test)]
     pub(crate) fn settle_document(&mut self) {
+        self.settle(false);
+    }
+
+    /// Como [`Tab::settle_document`]; con `returning`, los marcos vuelven a lo que tenian.
+    pub(crate) fn settle(&mut self, returning: bool) {
         let Some(at) = self.index.filter(|&i| i < self.entries.len()) else { return };
         let mut group = self.entries[at].state.group;
         if group == 0 {
@@ -432,7 +438,11 @@ impl Tab {
                 (e.doc, e.state.no_store) = (Some(doc), no_store);
             }
             // Los marcos del documento nuevo son otros.
-            marcos::collapse(&mut self.entries, &mut self.index, |e| e.state.group == group);
+            if returning {
+                self.entries.iter_mut().filter(|e| e.state.group == group).for_each(|e| e.state.subframes.set_aside());
+            } else {
+                marcos::collapse(&mut self.entries, &mut self.index, |e| e.state.group == group);
+            }
         }
     }
 

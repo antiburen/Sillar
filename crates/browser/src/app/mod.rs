@@ -1737,6 +1737,7 @@ impl App {
             let view = tb.history_view_after(&entry, tr, replace);
             self.s.procs.set_history(page, view);
             self.s.procs.set_frame_forms(page, &entry.state.frames);
+            self.s.procs.set_frame_restores(page, tb.frames_to_restore(&entry, tr));
         }
         let Some(doc) = self.s.procs.load_document(page, &head, referrer, history_length) else {
             let _ = decide.send(Decision::Cancel);
@@ -2574,6 +2575,7 @@ impl App {
                     self.evict_all_bfcache();
                     self.drop_saved_of(incog, &site);
                     self.s.procs.drop_frame_forms(incog, |u| u.host_str().is_some_and(|h| site.site_matches(h)));
+                    self.s.procs.drop_frame_restores(incog, |u| u.host_str().is_some_and(|h| site.site_matches(h)));
                     self.s.procs.idb.clear(incog, |p, o, _| crate::idb::host_of(p) == host || crate::idb::host_of(o) == host);
                     let h = host.clone();
                     self.s.procs.cache.clear(incog, move |p, o, _| crate::idb::host_of(p) == h || crate::idb::host_of(o) == h);
@@ -2823,6 +2825,7 @@ impl App {
         self.drop_saved(incognito);
         if flags & 3 != 0 {
             self.s.procs.drop_frame_forms(incognito, |_| true);
+            self.s.procs.drop_frame_restores(incognito, |_| true);
         }
         if flags & 1 != 0 && !incognito {
             self.s.profile.clear_history_since(since);

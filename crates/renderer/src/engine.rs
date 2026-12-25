@@ -373,6 +373,7 @@ pub struct FrameNavigation {
     /// Atributos `allow` y `allowfullscreen` del elemento.
     pub allow: String,
     pub allowfullscreen: bool,
+    pub parsed: bool,
 }
 
 /// Lo que el navegador decidio de una pagina que es un marco.

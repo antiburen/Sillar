@@ -347,9 +347,23 @@ impl EngineHost for PageCtx {
         self.out.push(ToBrowser::Reload { page: self.id, doc: self.doc });
     }
     fn frame_navigate(&mut self, frame: u32, req: engine::FrameNavigation) {
-        let engine::FrameNavigation { url, srcdoc, name, sandbox, referrer_policy, replace, look, allow, allowfullscreen } = req;
+        let engine::FrameNavigation { url, srcdoc, name, sandbox, referrer_policy, replace, look, allow, allowfullscreen, parsed } = req;
         let (page, doc) = (self.id, self.doc);
-        self.out.push(ToBrowser::FrameNavigate { page, doc, frame, url, srcdoc, name, sandbox, referrer_policy, replace, look, allow, allowfullscreen });
+        self.out.push(ToBrowser::FrameNavigate {
+            page,
+            doc,
+            frame,
+            url,
+            srcdoc,
+            name,
+            sandbox,
+            referrer_policy,
+            replace,
+            look,
+            allow,
+            allowfullscreen,
+            parsed,
+        });
     }
     fn meta_policy(&mut self, policy: &str) {
         // Una que no cabe no se pierde: el navegador lo niega todo.

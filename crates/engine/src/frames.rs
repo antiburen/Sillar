@@ -190,6 +190,7 @@ impl Doc {
             margin: (margin(e.attr("marginwidth")), margin(e.attr("marginheight"))),
             allow: e.attr("allow").filter(|_| e.is_html("iframe")).map(|s| whole_directives(s, ALLOW_BYTES)).unwrap_or_default(),
             allowfullscreen: iframe && e.attr("allowfullscreen").is_some(),
+            parsed: !scripted,
         };
         let rendered = self.frames.live.get(&n).is_none_or(|l| l.rendered);
         // Vaciado, vuelve a verse su documento en blanco.

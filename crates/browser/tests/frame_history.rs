@@ -93,6 +93,28 @@ const SANDBOXED: &str = "<!doctype html><title>fuera</title><iframe sandbox='all
         if (!sibling && e.data.indexOf('en_a') === 0) { sibling = true; frames[1].location = '/pag?s' } };\
     </script>";
 
+/// Un marco escrito en el HTML, que lee el analizador; con `?otro`, de otro sitio.
+fn fixed(query: &str, port: u16) -> String {
+    let at = if query == "otro" { format!("http://localhost:{port}") } else { String::new() };
+    format!(
+        "<!doctype html><title>fuera</title><script>onmessage = function (e) {{ document.title = e.data }};</script>\
+         <iframe src='{at}/pag?a' style='width:600px;height:400px'></iframe>"
+    )
+}
+
+/// El mismo marco, pero lo inserta un script.
+const SCRIPTED: &str = "<!doctype html><title>fuera</title><body><script>\
+    onmessage = function (e) { document.title = e.data };\
+    var f = document.createElement('iframe'); f.src = '/pag?a'; f.style = 'width:600px;height:400px';\
+    document.body.appendChild(f);\
+    </script>";
+
+/// Dos niveles de marcos escritos en el HTML; el de en medio pasa lo que dice el de dentro.
+const NESTED: &str = "<!doctype html><title>fuera</title><script>onmessage = function (e) { document.title = e.data };</script>\
+    <iframe src='/medio' style='width:700px;height:500px'></iframe>";
+const MIDDLE: &str = "<!doctype html><title>medio</title><script>onmessage = function (e) { parent.postMessage(e.data, '*') };</script>\
+    <iframe src='/pag?a' style='width:600px;height:400px'></iframe>";
+
 /// Los envios que ha recibido el servidor, y las veces que se le pidio `/cab?red`.
 static POSTS: AtomicUsize = AtomicUsize::new(0);
 static FAR: AtomicUsize = AtomicUsize::new(0);
@@ -146,7 +168,15 @@ fn serve(mut s: TcpStream) {
             rsm_net::test_local_port(s.local_addr().map_or(0, |a| a.port()));
         }
         let reported;
+        let own;
         let body = match path {
+            "/fijo" => {
+                own = fixed(target.split_once('?').map_or("", |q| q.1), s.local_addr().map_or(0, |a| a.port()));
+                own.as_str()
+            }
+            "/guion" => SCRIPTED,
+            "/anidado" => NESTED,
+            "/medio" => MIDDLE,
             "/cab" => {
                 reported = report(&head);
                 reported.as_str()
@@ -563,5 +593,127 @@ fn a_frame_entry_asked_from_the_public_network_does_not_reach_the_local_one_late
     ];
     b.open("marco?pag?a", "en_a_3_navigate", &script.concat());
     assert_eq!(FAR.load(Ordering::SeqCst), 1);
+    b.remove();
+}
+
+/// Deja la pagina de los marcos por otra.
+fn leave(b: &Browser) -> String {
+    format!("navegar http://127.0.0.1:{}/antes?x\nesperar_carga\nesperar_titulo antes 60\n", b.port)
+}
+
+/// Al volver a una pagina que se cargo otra vez, cada marco escrito en su HTML vuelve a lo que
+/// tenia, como en Chrome, y lo que anadio se sigue recorriendo sin recargar la de arriba.
+#[test]
+fn a_frame_comes_back_to_what_it_showed_when_the_tab_returns_to_the_page() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    for (kind, query) in FRAMES {
+        let b = Browser::new(&format!("vuelta-{kind}"));
+        let script = [
+            CLICK.into(),
+            inner("location.href = '/pag?b'", "en_b_4_navigate"),
+            leave(&b),
+            key("alt+left", "en_b_5_back_forward"),
+            top("window.marca = 1; document.title = 'marcada'", "marcada"),
+            key("alt+left", "en_a_5_back_forward"),
+            top("document.title = ['marca', window.marca].join('_')", "marca_1"),
+            key("alt+right", "en_b_5_back_forward"),
+            key("alt+left", "en_a_5_back_forward"),
+            key("alt+left", "antes"),
+            // Adelante llega por la entrada en la que el marco estaba como al principio.
+            key("alt+right", "en_a_5_back_forward"),
+            key("alt+right", "en_b_5_back_forward"),
+        ];
+        b.open(&format!("fijo{query}"), "en_a_3_navigate", &script.concat());
+        b.remove();
+    }
+}
+
+/// Lo que el marco vuelve a pedir lo pide quien lo pidio la primera vez.
+#[test]
+fn a_frame_that_comes_back_is_requested_again_as_whoever_first_asked() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("vuelta-iniciador");
+    let port = b.port;
+    let script = [
+        CLICK.into(),
+        inner(&format!("location.href = 'http://localhost:{port}/pag?l'"), "en_l_4_navigate"),
+        CLICK.into(),
+        inner(&format!("location.href = 'http://127.0.0.1:{port}/cab'"), "cab_localhost_cross-site_-_5_new"),
+        leave(&b),
+        key("alt+left", "cab_localhost_cross-site_-_6_back"),
+    ];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Recargar carga en cada marco lo que declara, y un marco que inserta un script tambien al volver.
+#[test]
+fn a_reload_and_a_frame_made_by_a_script_load_what_they_declare() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("vuelta-declarado");
+    let shows = "document.title = 'marco_' + frames[0].location.search.slice(1)";
+    let script = [CLICK.into(), inner("location.href = '/pag?b'", "en_b_4_navigate"), key("f5", "en_a"), top(shows, "marco_a")];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    b.remove();
+    let b = Browser::new("vuelta-guion");
+    let script = [
+        CLICK.into(),
+        inner("location.href = '/pag?b'", "en_b_4_navigate"),
+        leave(&b),
+        key("alt+left", "en_a"),
+        top(shows, "marco_a"),
+        // Las entradas que solo cambiaban en el siguen, como en Chrome, sin nada que ensenar.
+        "tecla alt+left\n".into(),
+        key("alt+left", "antes"),
+    ];
+    b.open("guion", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Una pestana duplicada o reabierta lleva sus marcos como estaban y lo que anadieron, sin mover
+/// los de la original.
+#[test]
+fn a_duplicated_and_a_reopened_tab_bring_their_frames() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("vuelta-copia");
+    let shows = "document.title = 'marco_' + frames[0].location.search.slice(1)";
+    let script = [
+        CLICK.into(),
+        inner("location.href = '/pag?b'", "en_b_4_navigate"),
+        "orden duplicar\nesperar_titulo en_b 60\n".into(),
+        key("alt+left", "en_a_4_back_forward"),
+        "tecla ctrl+w\n".into(),
+        top(shows, "marco_b"),
+        "tecla ctrl+w\ntecla ctrl+shift+t\nesperar_titulo en_b 60\n".into(),
+        key("alt+left", "en_a_4_back_forward"),
+        key("alt+left", "antes"),
+    ];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    b.remove();
+}
+
+/// Tambien los marcos de dentro de un marco.
+#[test]
+fn a_frame_inside_a_frame_comes_back_too() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("vuelta-anidado");
+    let script = [
+        CLICK.into(),
+        "js frames[0].frames[0].postMessage(\"location.href = '/pag?b'\", '*')\nesperar_titulo en_b_4_navigate 60\n".into(),
+        leave(&b),
+        key("alt+left", "en_b_5_back_forward"),
+        key("alt+left", "en_a_5_back_forward"),
+    ];
+    b.open("anidado", "en_a_3_navigate", &script.concat());
     b.remove();
 }

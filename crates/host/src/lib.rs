@@ -23,6 +23,7 @@ mod delivery;
 mod devices;
 mod drag;
 mod files;
+pub mod frame_entries;
 pub mod frame_forms;
 mod frames;
 mod fs_access;

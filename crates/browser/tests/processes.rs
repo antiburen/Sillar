@@ -1904,6 +1904,7 @@ fn frame_navigate(page: u32, doc: u64) -> ToBrowser {
         look: Default::default(),
         allow: String::new(),
         allowfullscreen: false,
+        parsed: true,
     }
 }
 

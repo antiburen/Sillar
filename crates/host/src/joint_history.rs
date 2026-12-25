@@ -99,6 +99,8 @@ pub struct FrameChange {
     pub replace: bool,
     /// `new` es `left` cargado otra vez por un recorrido: el historial no cambia, solo de documento.
     pub restored: bool,
+    /// Donde esta el marco, para volver a ponerlo en otro documento de arriba.
+    pub place: Option<Arc<crate::frame_entries::Place>>,
     pub state: Vec<u8>,
     pub history_state: Vec<u8>,
 }
@@ -269,7 +271,8 @@ impl Processes {
                 None => return,
             },
         };
-        self.frame_changed(top, frame, FrameChange { left, new, replace, restored, state: Vec::new(), history_state: Vec::new() });
+        let place = self.frame_spot(frame).map(|p| p.1);
+        self.frame_changed(top, frame, FrameChange { left, new, replace, restored, place, state: Vec::new(), history_state: Vec::new() });
     }
 
     /// Lo que se guarda para volver a escribir un documento que no viene de la red.
@@ -361,7 +364,8 @@ impl Processes {
         let (first_key, first_id) = p.tree.joint.first.clone();
         let left = FrameShown { url: from.as_str().into(), key: first_key, id: first_id, ..(**shown).clone() };
         let new = FrameShown { url: to.as_str().into(), key, id, ..left.clone() };
-        let change = FrameChange { left, new, replace, restored: false, state, history_state };
+        let place = self.frame_spot(frame).map(|p| p.1);
+        let change = FrameChange { left, new, replace, restored: false, place, state, history_state };
         out.push(PageEvent::FrameEntry { page: top, frame, change: Box::new(change) });
     }
 

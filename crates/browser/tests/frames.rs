@@ -2532,6 +2532,7 @@ fn hostile_main() -> ! {
             look: Default::default(),
             allow: if scenario == "aparatos_foco" { "accelerometer".into() } else { String::new() },
             allowfullscreen: false,
+            parsed: true,
         });
         if scenario == "formulario" {
             // Dos marcos del mismo sitio que la pestana: van en este mismo proceso.
@@ -2555,6 +2556,7 @@ fn hostile_main() -> ! {
                 look: Default::default(),
                 allow: String::new(),
                 allowfullscreen: false,
+                parsed: true,
             });
         }
         // "hambre...", "parpadeo": el marco no se ve (como el de inicio de sesion de YouTube) y va
@@ -2690,6 +2692,7 @@ fn hostile_main() -> ! {
                     look: Default::default(),
                     allow: String::new(),
                     allowfullscreen: false,
+                    parsed: true,
                 });
             }
             // Pide la pantalla sin gesto ni permiso del marco, y dice haber puesto un marco suyo.
@@ -2993,6 +2996,7 @@ fn navigate_child(page: u32, doc: u64, frame: u32, url: String, srcdoc: Option<&
         look: Default::default(),
         allow: String::new(),
         allowfullscreen: false,
+        parsed: true,
     }
 }
 
@@ -5230,6 +5234,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
             look: Default::default(),
             allow: String::new(),
             allowfullscreen: false,
+            parsed: true,
         }
     };
     let fetch = |page, doc, path: &str, mode, credentials| ToBrowser::Fetch {

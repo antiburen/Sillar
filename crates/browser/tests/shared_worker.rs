@@ -308,6 +308,7 @@ fn client(send: &impl Fn(&ToBrowser) -> bool, page: u32, doc: u64, url: &Url) {
             look: Default::default(),
             allow: String::new(),
             allowfullscreen: false,
+            parsed: true,
         });
     }
 }

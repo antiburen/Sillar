@@ -10,12 +10,15 @@ use super::{Entries, EntryState, MAX_VIEW};
 use crate::app::App;
 use crate::app::tab::{Entry, Tab};
 use crate::host::{Processes, Traversal};
+use rsm_host::frame_entries::Place;
 use rsm_host::{FrameChange, FrameShown, FrameSource};
 use rsm_protocol::{Bytes, DocumentId, FrameId, HistoryItem, HistoryView, PageId};
 use rsm_url::Url;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
+
+mod volver;
 
 /// Marcos cuyo estado se apunta en una entrada; lo que hagan los demas no crea entrada.
 const MAX_SUBFRAMES: usize = 32;
@@ -38,12 +41,14 @@ pub struct FrameItem {
     pub url: String,
     pub state: Vec<u8>,
     pub history_state: Vec<u8>,
+    /// Donde esta el marco, si puede volver a ponerse en otro documento de arriba.
+    pub place: Option<Arc<Place>>,
 }
 
 impl FrameItem {
-    fn new(shown: FrameShown, state: Vec<u8>, history_state: Vec<u8>) -> FrameItem {
+    fn new(shown: FrameShown, state: Vec<u8>, history_state: Vec<u8>, place: Option<Arc<Place>>) -> FrameItem {
         let FrameShown { doc, url, origin, source, key, id } = shown;
-        FrameItem { doc, origin, source, key, id, url, state, history_state }
+        FrameItem { doc, origin, source, key, id, url, state, history_state, place }
     }
 
     /// Lo que el host necesita para volver a ponerlo.
@@ -62,7 +67,7 @@ impl FrameItem {
             FrameSource::Url(asked) => asked.size(),
             _ => 0,
         };
-        self.url.len() + self.state.len() + self.history_state.len() + kept
+        self.url.len() + self.state.len() + self.history_state.len() + kept + self.place.as_ref().map_or(0, |p| p.size())
     }
 
     /// Como lo ve el documento `doc` del marco.
@@ -139,8 +144,9 @@ pub(crate) fn top_entries(entries: &[Entry], at: usize) -> Vec<usize> {
 
 /// Las entradas seguidas del documento de arriba de la entrada `at`.
 fn document_of(entries: &[Entry], at: usize) -> Range<usize> {
-    let doc = entries[at].doc;
-    let same = |e: &Entry| doc.is_some() && e.doc == doc;
+    // Sin cargar aun (una pestana copiada), las de su documento son las de su grupo.
+    let (doc, group) = (entries[at].doc, entries[at].state.group);
+    let same = |e: &Entry| e.doc == doc && (doc.is_some() || group != 0 && e.state.group == group);
     let low = at - entries[..at].iter().rev().take_while(|e| same(e)).count();
     let high = at + 1 + entries[at + 1..].iter().take_while(|e| same(e)).count();
     low..high
@@ -188,6 +194,9 @@ impl Tab {
             return None;
         }
         if change.restored {
+            if let Some(place) = &change.place {
+                self.frame_back(frame, place, change.left.doc);
+            }
             self.frame_reloaded(frame, &change.left, change.new);
             return Some(Vec::new());
         }
@@ -199,7 +208,7 @@ impl Tab {
         if fresh && change.replace && known.is_none() {
             return Some(Vec::new());
         }
-        let base = known.unwrap_or_else(|| Arc::new(FrameItem::new(change.left, Vec::new(), Vec::new())));
+        let base = known.unwrap_or_else(|| Arc::new(FrameItem::new(change.left, Vec::new(), Vec::new(), change.place.clone())));
         // Las entradas del documento que aun no tenian columna de este marco estaban como el.
         for i in document.clone() {
             if self.entries[i].state.subframes.get(frame).is_none() && !self.entries[i].state.subframes.set(frame, base.clone()) {
@@ -209,7 +218,7 @@ impl Tab {
         // Sin sitio se sustituye: el marco, que anadio, recibe la lista que queda.
         let full = !change.replace && !self.may_add_frame_entry(&document, at);
         let replace = change.replace || full;
-        let mut item = FrameItem::new(change.new, change.state, change.history_state);
+        let mut item = FrameItem::new(change.new, change.state, change.history_state, change.place);
         if replace {
             item.key = base.key.clone();
         }

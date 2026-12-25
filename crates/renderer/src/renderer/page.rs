@@ -1012,6 +1012,7 @@ impl e::Host for Bridge<'_> {
                 look: p::FrameLook { no_scrollbars: r.no_scrollbars, margin: r.margin },
                 allow: r.allow,
                 allowfullscreen: r.allowfullscreen,
+                parsed: r.parsed,
             },
         );
     }

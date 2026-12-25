@@ -496,8 +496,12 @@ impl Tab {
             (self.activated, self.frame_gesture) = (false, false);
         }
         e.state.visited = crate::profile::now();
+        let back = self.returns_to(&e.url, transition);
+        if let Some(at) = back {
+            self.carry_frames(&mut e, at);
+        }
         crate::history::place(&mut self.entries, &mut self.index, e, transition, replace, self.max_entries);
-        self.settle_document();
+        self.settle(back.is_some());
         self.trim_states();
     }
 }

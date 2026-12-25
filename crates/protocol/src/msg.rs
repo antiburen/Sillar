@@ -509,6 +509,8 @@ wire_enum! {
             sandbox: u32, referrer_policy: ReferrerPolicy, replace: bool, look: FrameLook,
         allow: String,
         allowfullscreen: bool,
+        /// El elemento lo puso el analizador, no un script.
+        parsed: bool,
         },
         /// El elemento del marco salio del documento.
         FrameDetach = 61 { page: PageId, doc: DocumentId, frame: u32 },

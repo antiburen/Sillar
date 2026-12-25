@@ -422,7 +422,12 @@ fn frame_asks_the_host_like_an_iframe() {
     let frame = format!("{:?}", t.host.frame_loads[0].1);
     let mut plain = Test::scripted();
     open(&mut plain, "<!DOCTYPE html><meta name=referrer content=origin><body><iframe src='https://otro.test/x' name=n referrerpolicy=no-referrer></iframe>");
-    assert_eq!(frame, format!("{:?}", plain.host.frame_loads[0].1), "frame frente a iframe sin sandbox ni srcdoc");
+    // Lo unico en que difieren aqui: al `<frame>` lo inserta un script y al `<iframe>` lo puso el
+    // analizador.
+    let mut want = plain.host.frame_loads[0].1.clone();
+    assert!(want.parsed && !t.host.frame_loads[0].1.parsed);
+    want.parsed = false;
+    assert_eq!(frame, format!("{want:?}"), "frame frente a iframe sin sandbox ni srcdoc");
     assert!(frame.contains("otro.test") && frame.contains("sandbox: None") && frame.contains("srcdoc: None"), "{frame}");
 }
 

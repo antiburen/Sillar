@@ -1293,6 +1293,7 @@ impl Processes {
         let p = self.pages.get_mut(&page)?;
         p.frozen = Frozen::No;
         p.tree.forms.new_document();
+        p.tree.restores.new_document();
         self.keepalive.release(p.host, p.net.incognito, &mut p.fetches);
         self.media.close_page(page);
         self.sockets.close_page(page);
@@ -2702,8 +2703,8 @@ impl Processes {
             }
         }
         match m {
-            B::FrameNavigate { frame, url, srcdoc, name, sandbox, referrer_policy, look, allow, allowfullscreen, replace, .. } => {
-                return self.on_frame_navigate(page, frame, &url, srcdoc, (name, look), (allow, allowfullscreen), sandbox, referrer_policy, replace);
+            B::FrameNavigate { frame, url, srcdoc, name, sandbox, referrer_policy, look, allow, allowfullscreen, replace, parsed, .. } => {
+                return self.on_frame_navigate(page, frame, &url, srcdoc, (name, look), (allow, allowfullscreen), sandbox, referrer_policy, replace, parsed);
             }
             B::FrameSandbox { frame, sandbox, .. } => return self.on_frame_sandbox(page, frame, sandbox),
             B::MetaPolicy { policy, .. } => {

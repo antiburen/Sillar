@@ -84,8 +84,8 @@ pub(crate) struct Frame {
     pub(crate) top: PageId,
     depth: u8,
     /// Que numero de orden tuvo al crearse entre los marcos de ese documento.
-    ordinal: u32,
-    name: String,
+    pub(crate) ordinal: u32,
+    pub(crate) name: String,
     /// Permisos efectivos: los del atributo, limitados por los de quien lo contiene. Los de la
     /// ultima navegacion que pidio; las que el marco empiece despues parten de ellos.
     pub(crate) sandbox: u32,
@@ -120,6 +120,8 @@ pub(crate) struct Frame {
     pub(crate) restoring: bool,
     /// Lo de la peticion de la red en curso, para volver a pedirla igual.
     asked: Option<Asked>,
+    /// Lo puso el analizador de su documento, no un script (ver `crate::frame_entries`).
+    pub(crate) parsed: bool,
 }
 
 /// Lo que un documento sabe de los marcos de las ventanas ajenas (ver `ToRenderer::FrameTree`).
@@ -168,6 +170,8 @@ pub(crate) struct Node {
     pub link: Option<FrameId>,
     /// Lo de los formularios de sus marcos (ver `crate::frame_forms`).
     pub(crate) forms: crate::frame_forms::State,
+    /// Lo que tendran al volver a su entrada (ver `crate::frame_entries`).
+    pub(crate) restores: crate::frame_entries::State,
     /// El historial conjunto (ver `crate::joint_history`).
     pub(crate) joint: crate::joint_history::Joint,
     /// Marcos de su documento.
@@ -692,6 +696,7 @@ impl Processes {
         flags: u32,
         policy: ReferrerPolicy,
         replace: bool,
+        parsed: bool,
     ) {
         let (name, look) = name;
         let Some(p) = self.pages.get(&page) else { return };
@@ -746,6 +751,7 @@ impl Processes {
                         entering: Entering::default(),
                         restoring: false,
                         asked: None,
+                        parsed,
                         held: None,
                     },
                 );
@@ -791,6 +797,9 @@ impl Processes {
             }
             _ => Source::Blank,
         };
+        if created && self.restore_new_frame(id) {
+            return;
+        }
         // Un `srcdoc` no tiene otra direccion que `about:srcdoc`, lo que se pida en `url`.
         let to = if matches!(source, Source::Srcdoc(_)) { "about:srcdoc" } else { url };
         let entering = self.frame_entering(id, to, replace, false);
@@ -1198,6 +1207,7 @@ impl Processes {
         p.tree.meta_csp.clear();
         p.ctx = Some(ctx);
         p.tree.forms.new_document();
+        p.tree.restores.new_document();
         p.tree.forms.no_store = crate::frame_forms::no_store(headers);
         self.devices_update();
         let agent = self.agent_for(top, page);

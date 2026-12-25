@@ -507,6 +507,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             look: FrameLook { no_scrollbars: true, margin: (None, Some(7)) },
             allow: "fullscreen; cross-origin-isolated".into(),
             allowfullscreen: true,
+            parsed: true,
         },
         ToBrowser::MetaPolicy { page: 1, doc: 2, policy: "frame-src 'none'".into() },
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Child { frame: 3 } },
@@ -897,6 +898,7 @@ fn frame_messages_are_bounded() {
         look: FrameLook::default(),
         allow: if sandbox == 7 { "a".repeat(limits::MAX_FRAME_ALLOW + 1) } else { String::new() },
         allowfullscreen: false,
+        parsed: false,
     };
     assert!(nav("ok", 0).validate().is_ok());
     assert!(nav("ok", 7).validate().is_err());
@@ -919,6 +921,7 @@ fn frame_messages_are_bounded() {
         look: FrameLook { margin: (m, m), ..FrameLook::default() },
         allow: String::new(),
         allowfullscreen: false,
+        parsed: false,
     };
     assert!(margin(Some(limits::MAX_FRAME_MARGIN)).validate().is_ok());
     assert!(margin(Some(limits::MAX_FRAME_MARGIN + 1)).validate().is_err());

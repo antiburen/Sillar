@@ -252,6 +252,8 @@ pub struct FrameRequest {
     /// directivas enteras, y si lleva `allowfullscreen`: que permisos delega.
     pub allow: String,
     pub allowfullscreen: bool,
+    /// El elemento lo puso el analizador, no un script.
+    pub parsed: bool,
 }
 
 /// Lo que el anfitrion decidio de la pagina cuando es un marco dentro de otra.

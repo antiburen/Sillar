@@ -12,7 +12,7 @@ fn shown(name: &str, url: &str) -> FrameShown {
 /// Un cambio dentro del documento de `left`.
 fn within(left: FrameShown, url: &str, key: &str, id: &str, replace: bool) -> FrameChange {
     let new = FrameShown { url: url.into(), key: key.into(), id: id.into(), ..left.clone() };
-    FrameChange { left, new, replace, restored: false, state: Vec::new(), history_state: Vec::new() }
+    FrameChange { left, new, replace, restored: false, place: None, state: Vec::new(), history_state: Vec::new() }
 }
 
 fn entry(url: &str, doc: u64) -> Entry {
