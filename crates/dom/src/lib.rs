@@ -376,8 +376,9 @@ impl Document {
         if let Some(e) = self.element(id) {
             // Puede cambiar sus clases, su `id` o su `name` (o dejar de ser un elemento).
             e.class_mask.forget();
-            self.id_touch(id, Some(e));
+            // El indice de ids y nombres solo mira esos dos atributos.
             if attr.is_none_or(|a| a == "id" || a == "name") {
+                self.id_touch(id, Some(e));
                 self.name_leave(id);
                 self.name_touch(id);
             }

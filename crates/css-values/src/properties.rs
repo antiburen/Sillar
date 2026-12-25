@@ -6,11 +6,11 @@ use crate::color::Color;
 use crate::context::Ctx;
 use crate::custom::CustomMap;
 use crate::motion::{OffsetAnchor, OffsetPath, OffsetPosition, OffsetRotate};
+use crate::names::Names;
 use crate::parser::Parser;
 use crate::values::layer_parsers as lp;
 use crate::values::parsers as ps;
 use crate::values::*;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 macro_rules! parser_of {
@@ -787,8 +787,7 @@ impl LonghandId {
 
     pub fn from_name(name: &str) -> Option<LonghandId> {
         thread_local! {
-            static NAMES: HashMap<&'static str, LonghandId> =
-                LonghandId::ALL.iter().map(|id| (id.name(), *id)).collect();
+            static NAMES: Names<LonghandId> = LonghandId::ALL.iter().map(|id| (id.name(), *id)).collect();
         }
         NAMES.with(|n| n.get(name).copied())
     }

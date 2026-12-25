@@ -874,12 +874,17 @@ impl Cx {
     /// Ajusta los guardianes: los envoltorios del subarbol pasan al guardian
     /// de su arbol nuevo.
     pub fn moved(&self, rt: &mut Runtime, node: NodeId, old_root: NodeId) -> Res<()> {
-        self.regroup(rt, node, old_root)?;
+        let new_root = self.tree_root(node);
+        self.moved_to(rt, node, old_root, new_root)
+    }
+    /// [`Self::moved`] para quien ya sabe en que arbol ha quedado el nodo.
+    pub(crate) fn moved_to(&self, rt: &mut Runtime, node: NodeId, old_root: NodeId, new_root: NodeId) -> Res<()> {
+        debug_assert_eq!(new_root, self.tree_root(node));
+        self.regroup(rt, node, old_root, new_root)?;
         debug_assert!(self.well_kept(rt, node), "guardian equivocado tras mover un nodo");
         Ok(())
     }
-    fn regroup(&self, rt: &mut Runtime, node: NodeId, old_root: NodeId) -> Res<()> {
-        let new_root = self.tree_root(node);
+    fn regroup(&self, rt: &mut Runtime, node: NodeId, old_root: NodeId, new_root: NodeId) -> Res<()> {
         if new_root == old_root {
             return Ok(());
         }

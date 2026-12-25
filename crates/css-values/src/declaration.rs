@@ -415,8 +415,20 @@ impl DeclarationBlock {
 
     /// Declaraciones de las longhands de un shorthand, si estan todas y con igual prioridad.
     fn shorthand_parts(&self, sh: ShorthandId) -> Option<Vec<&Declaration>> {
-        let ids = PropertyId::Shorthand(sh).longhands();
-        let parts: Vec<&Declaration> = ids.iter().map(|l| self.find(&DeclId::Longhand(*l))).collect::<Option<_>>()?;
+        let every: Vec<LonghandId>;
+        let ids: &[LonghandId] = if sh == ShorthandId::All {
+            every = all_longhands().collect();
+            &every
+        } else {
+            sh.longhands()
+        };
+        let find = |l: &LonghandId| self.find(&DeclId::Longhand(*l));
+        // Primero se mira que esten todas: casi ninguna abreviatura candidata lo esta, y saberlo no
+        // cuesta ninguna reserva.
+        if !ids.iter().all(|l| find(l).is_some()) {
+            return None;
+        }
+        let parts: Vec<&Declaration> = ids.iter().map(find).collect::<Option<_>>()?;
         let important = parts.first()?.important;
         parts.iter().all(|d| d.important == important).then_some(parts)
     }
@@ -529,21 +541,24 @@ impl DeclarationBlock {
     /// orden: no se omitio ninguna y ninguna abreviatura las junto en otro sitio.
     pub fn css_text_checked(&self) -> (String, bool) {
         let _specified = Specified::begin();
+        // Por longhand, las abreviaturas que la llevan, de la mas larga a la mas corta.
         thread_local! {
-            static CONTAINING: HashMap<LonghandId, Vec<ShorthandId>> = {
+            static CONTAINING: Vec<Vec<ShorthandId>> = {
                 let mut all: Vec<ShorthandId> =
                     ShorthandId::ALL.iter().copied().filter(|s| *s != ShorthandId::All).collect();
                 all.sort_by_key(|s| std::cmp::Reverse(s.longhands().len()));
-                let mut map: HashMap<LonghandId, Vec<ShorthandId>> = HashMap::new();
+                let size = LonghandId::ALL.iter().map(|l| *l as usize + 1).max().unwrap_or(0);
+                let mut map: Vec<Vec<ShorthandId>> = vec![Vec::new(); size];
                 for s in all {
                     for l in s.longhands() {
-                        map.entry(*l).or_default().push(s);
+                        map[*l as usize].push(s);
                     }
                 }
                 map
             };
         }
-        let mut out = String::new();
+        // Sitio para lo corriente (`nombre: valor;`), sin crecer a trozos.
+        let mut out = String::with_capacity(24 * self.decls.len());
         let mut done: Vec<LonghandId> = Vec::new();
         // `all`: todas sus longhands con la misma palabra clave y prioridad.
         let wide = |d: &Declaration| match (&d.id, &d.value) {
@@ -591,7 +606,7 @@ impl DeclarationBlock {
                 continue;
             }
             let group = CONTAINING.with(|c| {
-                c.get(&l)?.iter().find_map(|s| {
+                c.get(l as usize)?.iter().find_map(|s| {
                     // Con menos declaraciones que longhands tiene, alguna le falta.
                     if s.longhands().len() > self.decls.len() {
                         return None;

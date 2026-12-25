@@ -57,8 +57,9 @@ pub fn root_of(doc: &Document, n: NodeId) -> NodeId {
 pub(crate) fn is_connected(doc: &Document, n: NodeId) -> bool {
     doc.is_connected(n)
 }
-fn depth(doc: &Document, n: NodeId) -> usize {
-    doc.ancestors(n).take(MAX_DEPTH + 1).count()
+/// Los antepasados de `n`: cuantos son (hasta pasar del maximo) y el ultimo, o `n` si no tiene.
+fn above(doc: &Document, n: NodeId) -> (usize, NodeId) {
+    doc.ancestors(n).take(MAX_DEPTH + 1).fold((0, n), |(count, _), a| (count + 1, a))
 }
 fn subtree_height(doc: &Document, n: NodeId, cap: usize) -> usize {
     // Altura del subarbol, acotada para no recorrer arboles enormes dos veces.
@@ -248,12 +249,12 @@ pub(crate) fn adopt(cx: &Cx, rt: &mut Runtime, node: NodeId, into: NodeId) -> Re
 
 /// "insert": `node` (o los hijos del fragmento) antes de `child` en `parent`.
 pub(crate) fn insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>, suppress: bool) -> Res<()> {
-    {
-        let d = cx.doc();
-        if depth(&d, parent) + subtree_height(&d, node, MAX_DEPTH) >= MAX_DEPTH {
-            drop(d);
-            return Err(dom_err(cx, rt, "HierarchyRequestError", "The tree would be too deep."));
-        }
+    // Un solo recorrido hacia arriba del destino, que la insercion no cambia (el nodo no es
+    // antepasado suyo): sirve para la profundidad, el guardian y saber si esta en el documento.
+    let (levels, top) = above(&cx.doc(), parent);
+    let height = subtree_height(&cx.doc(), node, MAX_DEPTH);
+    if levels + height >= MAX_DEPTH {
+        return Err(dom_err(cx, rt, "HierarchyRequestError", "The tree would be too deep."));
     }
     let is_frag = is_fragment(&cx.doc(), node);
     let (one, children): ([NodeId; 1], Vec<NodeId>);
@@ -289,13 +290,16 @@ pub(crate) fn insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, ch
         if cx.doc_mut().insert_before(parent, n, child).is_err() {
             continue;
         }
-        cx.moved(rt, n, old_root)?;
+        let new_root = cx.tree_root(top);
+        cx.moved_to(rt, n, old_root, new_root)?;
         cx.with_host(|h, d| h.node_inserted(d, n));
     }
     if !suppress {
         crate::mutation::queue_child_list(cx, rt, parent, nodes, &[], prev, child)?;
     }
-    crate::insertion::after_insert(cx, rt, parent, nodes)?;
+    // Con arboles de sombra el camino al documento pasa por los anfitriones: se vuelve a mirar.
+    let connected = (!cx.doc().has_shadow_trees()).then(|| top == cx.doc().root());
+    crate::insertion::after_insert(cx, rt, parent, nodes, connected)?;
     crate::shadow::after_mutation(cx, rt);
     Ok(())
 }

@@ -255,11 +255,13 @@ fn kebab_to_camel(name: &str) -> String {
 }
 
 /// `fontSize` -> `font-size`.
-fn camel_to_kebab(name: &str) -> String {
-    if name.starts_with("--") {
-        return name.to_string();
+fn camel_to_kebab(name: &str) -> Cow<'_, str> {
+    // Lo mas escrito (`width`, `color`, `top`...) ya es el nombre: no se copia.
+    let same = !name.bytes().any(|b| b.is_ascii_uppercase()) && !name.starts_with("webkit-") && name != "css-float";
+    if name.starts_with("--") || same {
+        return name.into();
     }
-    let mut out = String::new();
+    let mut out = String::with_capacity(name.len() + 8);
     for c in name.chars() {
         if c.is_ascii_uppercase() {
             out.push('-');
@@ -272,7 +274,7 @@ fn camel_to_kebab(name: &str) -> String {
     if out == "css-float" {
         return "float".into();
     }
-    out
+    out.into()
 }
 
 fn style_data(cx: &Cx, rt: &Runtime, v: Value) -> Option<StyleData> {
@@ -637,14 +639,14 @@ fn decl_item(cx: &Cx, s: &StyleData, i: usize) -> Option<String> {
 }
 
 /// El nombre de propiedad (o descriptor) al que se refiere `style.nombre`.
-fn named_property(cx: &Cx, d: u64, name: &str) -> Option<(StyleData, String)> {
+fn named_property<'a>(cx: &Cx, d: u64, name: &'a str) -> Option<(StyleData, Cow<'a, str>)> {
     let kebab = camel_to_kebab(name);
     if kebab.starts_with("--") {
         return None;
     }
     let s = data_of(cx, d)?;
     let known = match s {
-        StyleData::Descriptors(_) => DESCRIPTORS.contains(&kebab.as_str()),
+        StyleData::Descriptors(_) => DESCRIPTORS.contains(&&*kebab),
         _ => PropertyId::parse(&kebab).is_some(),
     };
     known.then_some((s, kebab))
@@ -847,8 +849,18 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         })
         .named_setter(|cx, rt, d, name, v| {
             let Some((s, property)) = named_property(cx, d, name) else { return Ok(false) };
-            let val = if v.is_null() { String::new() } else { to_str(cx, rt, v)? };
-            set_value(cx, rt, &s, &property, &val, "")?;
+            // Una cadena corta y ASCII (`12px`, `red`) se usa sin copiarla a la memoria dinamica.
+            let mut short = [0; 64];
+            let long;
+            let val: &str = match rt.short_ascii(v, &mut short) {
+                Some(text) => text,
+                None if v.is_null() => "",
+                None => {
+                    long = to_str(cx, rt, v)?;
+                    &long
+                }
+            };
+            set_value(cx, rt, &s, &property, val, "")?;
             Ok(true)
         })
         .named_enum(|cx, _, d| match data_of(cx, d) {

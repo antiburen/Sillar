@@ -3,12 +3,12 @@
 use crate::calc::{LengthPercentage, Range, parse_number};
 use crate::color::Color;
 use crate::context::Ctx;
+use crate::names::Names;
 use crate::parser::Parser;
 use crate::properties::{ComputedStyle, LonghandId, PropertyValue, parse_value};
 use crate::token::Token;
 use crate::util::lower;
 use crate::values::*;
-use std::collections::HashMap;
 
 use LonghandId as L;
 use PropertyValue as V;
@@ -156,8 +156,7 @@ shorthands! {
 impl ShorthandId {
     pub fn from_name(name: &str) -> Option<ShorthandId> {
         thread_local! {
-            static NAMES: HashMap<&'static str, ShorthandId> =
-                ShorthandId::ALL.iter().map(|id| (id.name(), *id)).collect();
+            static NAMES: Names<ShorthandId> = ShorthandId::ALL.iter().map(|id| (id.name(), *id)).collect();
         }
         NAMES.with(|n| n.get(name).copied())
     }

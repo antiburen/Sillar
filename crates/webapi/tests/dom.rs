@@ -1454,3 +1454,88 @@ fn atributos_con_espacio_de_nombres_y_sin_prefijo() {
         "#,
     );
 }
+
+/// El indice de ids y de nombres solo se apunta los cambios de `id` y de `name`: tiene que seguir
+/// al dia tras cada uno, haya habido entre medias los cambios de otros atributos que haya habido.
+#[test]
+fn el_indice_de_ids_sigue_a_cada_cambio() {
+    let (mut w, _) = window_with("<!DOCTYPE html><body><div id=a></div><img name=foto><form name=alta></form><div id=host></div>", WindowOptions::default());
+    check(
+        &mut w,
+        r#"
+        const solo = (id, e) => { eq(document.getElementById(id), e, 'getElementById ' + id); eq(document.querySelector('#' + id), e, 'querySelector ' + id); };
+        const ruido = (e) => { e.style.width = '1px'; e.className = 'r'; e.setAttribute('data-r', '1'); e.removeAttribute('data-r'); e.title = 't'; };
+        const d = document.getElementById('a');
+        solo('a', d);
+        ruido(d); solo('a', d);
+        d.id = 'b'; solo('b', d); solo('a', null);
+        ruido(d); d.setAttribute('ID', 'c'); solo('c', d); solo('b', null);
+        d.attributes.getNamedItem('id').value = 'e'; solo('e', d); solo('c', null);
+        d.removeAttribute('id'); solo('e', null);
+        d.toggleAttribute('id', true); d.setAttribute('id', 'f'); ruido(d); solo('f', d);
+        const nodo = document.createAttribute('id'); nodo.value = 'g'; d.setAttributeNode(nodo); solo('g', d); solo('f', null);
+        ruido(d); d.remove(); solo('g', null);
+        d.id = 'h'; solo('h', null); solo('g', null);
+        document.body.append(d); solo('h', d);
+        ruido(d); document.body.prepend(d); solo('h', d);
+        // Dos con el mismo id: manda el primero en el orden del arbol.
+        const otro = document.createElement('p'); document.body.append(otro); ruido(otro); otro.id = 'h'; solo('h', d);
+        d.id = 'i'; solo('h', otro); solo('i', d);
+        // Nombres de documento y de ventana.
+        const img = document.querySelector('img'), f = document.querySelector('form');
+        eq(document.foto, img); eq(document.alta, f); eq(window.foto, img);
+        ruido(img); img.name = 'otra'; eq(document.otra, img); eq(document.foto, undefined); eq(window.otra, img);
+        ruido(f); f.setAttribute('name', 'baja'); eq(document.baja, f); eq(document.alta, undefined);
+        img.remove(); eq(document.otra, undefined); document.body.append(img); eq(document.otra, img);
+        ruido(img); img.id = 'conid'; eq(document.conid, img); solo('conid', img);
+        // En un arbol de sombra.
+        const s = document.getElementById('host').attachShadow({ mode: 'open' });
+        s.innerHTML = '<span id=x></span>';
+        const x = s.firstChild;
+        const enSombra = (id, e) => { eq(s.getElementById(id), e, 'sombra ' + id); eq(s.querySelector('#' + id), e, 'sombra qs ' + id); };
+        enSombra('x', x); solo('x', null);
+        ruido(x); x.id = 'y'; enSombra('y', x); enSombra('x', null);
+        x.remove(); enSombra('y', null); s.append(x); enSombra('y', x);
+        ruido(x); document.body.append(x); enSombra('y', null); solo('y', x);
+        "#,
+    );
+}
+
+/// La insercion recorre una sola vez los antepasados del destino: lo que de eso depende (si queda
+/// conectado, que se ejecuta, los ciclos) es lo mismo en plantillas, arboles de sombra y arboles
+/// sueltos.
+#[test]
+fn insertar_en_plantillas_sombras_y_arboles_sueltos() {
+    let (mut w, _) = window_with("<!DOCTYPE html><body><div id=host></div><template id=t><div></div></template></body>", WindowOptions::default());
+    check(
+        &mut w,
+        r#"
+        window.corridos = []; window.conectados = [];
+        customElements.define('x-c', class extends HTMLElement { connectedCallback() { conectados.push(this.id); } });
+        const guion = (n) => { const s = document.createElement('script'); s.textContent = `corridos.push('${n}')`; return s; };
+        const custom = (n) => { const e = document.createElement('x-c'); e.id = n; return e; };
+        const suelto = document.createElement('div'), dentro = suelto.appendChild(document.createElement('div'));
+        dentro.append(guion('suelto'), custom('suelto'));
+        eq(dentro.isConnected, false);
+        const t = document.getElementById('t'), hueco = t.content.firstChild;
+        hueco.append(guion('plantilla'), document.createElement('x-c'));
+        eq(hueco.isConnected, false);
+        eq(corridos.join(), ''); eq(conectados.join(), '');
+        // Ciclos: a traves del arbol, del contenido de una plantilla y de un arbol de sombra.
+        throws(() => dentro.appendChild(suelto), 'HierarchyRequestError');
+        throws(() => hueco.appendChild(t), 'HierarchyRequestError');
+        const host = document.getElementById('host'), s = host.attachShadow({ mode: 'open' });
+        const en = s.appendChild(document.createElement('div'));
+        throws(() => en.appendChild(host), 'HierarchyRequestError');
+        throws(() => en.appendChild(document.body), 'HierarchyRequestError');
+        en.append(guion('sombra'), custom('sombra'));
+        eq(en.isConnected, true);
+        const otro = document.createElement('div').attachShadow({ mode: 'open' });
+        otro.appendChild(document.createElement('div')).append(guion('sombra suelta'), custom('sombra suelta'));
+        document.body.append(suelto);
+        eq(corridos.join(), 'sombra,suelto'); eq(conectados.join(), 'sombra,suelto');
+        document.body.append(otro.host);
+        eq(corridos.join(), 'sombra,suelto,sombra suelta'); eq(conectados.join(), 'sombra,suelto,sombra suelta');
+        "#,
+    );
+}

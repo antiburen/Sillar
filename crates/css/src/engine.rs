@@ -1483,10 +1483,12 @@ impl StyleEngine {
         let new = doc.attr(node, name);
         self.sources_changed(doc, node, doc.get(node).and_then(|n| n.parent()));
         // El propio elemento siempre: el atributo puede ser de presentacion o `style`.
-        let lower = name.to_ascii_lowercase();
+        let lower: std::borrow::Cow<str> = if name.bytes().any(|b| b.is_ascii_uppercase()) { name.to_ascii_lowercase().into() } else { name.into() };
         let mut flags = DEP_SELF | deps.attr(&lower);
-        // Nombres que cambiaron, para acotar a quien afecta en el subarbol.
-        let mut keys = vec![crate::stylist::attr_key(&lower)];
+        // Nombres que cambiaron, para acotar a quien afecta en el subarbol. El del atributo va en la
+        // pila; solo `class` e `id` traen mas y piden una lista.
+        let this = [crate::stylist::attr_key(&lower)];
+        let mut more: Vec<u32> = Vec::new();
         let mut whole = false;
         match name {
             "class" => {
@@ -1495,12 +1497,15 @@ impl StyleEngine {
                 let changed = old.split_ascii_whitespace().filter(|c| !has(new, c)).chain(new.split_ascii_whitespace().filter(|c| !has(old, c)));
                 for c in changed.take(MAX_SELECTOR_PARTS) {
                     flags |= deps.class(c);
-                    keys.push(crate::stylist::class_key(c));
+                    if more.is_empty() {
+                        more.extend(this);
+                    }
+                    more.push(crate::stylist::class_key(c));
                 }
             }
             "id" => {
                 flags |= deps.id(old.unwrap_or("")) | deps.id(new.unwrap_or(""));
-                keys.extend([crate::stylist::id_key(old.unwrap_or("")), crate::stylist::id_key(new.unwrap_or(""))]);
+                more.extend([this[0], crate::stylist::id_key(old.unwrap_or("")), crate::stylist::id_key(new.unwrap_or(""))]);
             }
             // Atributos que heredan los descendientes o que estos consultan.
             "cellpadding" | "dir" | "lang" => {
@@ -1509,9 +1514,10 @@ impl StyleEngine {
             }
             _ => {}
         }
+        let keys: &[u32] = if more.is_empty() { &this } else { &more };
         // Si el elemento no puede cumplir ningun compuesto de un argumento de `:has()`, su
         // cambio no mueve ningun `:has()` (`:has(.precio[style=...])` y un `style` cualquiera).
-        if flags & DEP_HAS != 0 && doc.element(node).is_some_and(|e| !deps.attr_may_affect_has(e, &keys)) {
+        if flags & DEP_HAS != 0 && doc.element(node).is_some_and(|e| !deps.attr_may_affect_has(e, keys)) {
             flags &= !DEP_HAS;
         }
         let shadow = self.shadow_flags(doc, node);
@@ -1521,7 +1527,7 @@ impl StyleEngine {
         if flags & DEP_SUBTREE != 0
             && !whole
             && !self.dirty.all
-            && let Some(targets) = deps.subtree_targets(&keys)
+            && let Some(targets) = deps.subtree_targets(keys)
         {
             flags &= !DEP_SUBTREE;
             if !targets.is_empty() {

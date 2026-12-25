@@ -15,9 +15,11 @@ fn is_svg_image(e: &rsm_dom::Element) -> bool {
 }
 
 /// Tras insertar `nodes` en `parent`.
-pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, parent: NodeId, nodes: &[NodeId]) -> Res<()> {
+/// `connected`: si `parent` esta en el documento, cuando quien llama ya lo ha visto.
+pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, parent: NodeId, nodes: &[NodeId], mut connected: Option<bool>) -> Res<()> {
     if nodes.iter().any(|n| cx.doc().element(*n).is_some_and(|e| e.is_html("source"))) {
         picture_changed(cx, rt, parent)?;
+        connected = None;
     }
     // Aunque el `<select>` no este aun en el documento: una opcion puede llegar ya elegida.
     for &n in nodes {
@@ -30,8 +32,11 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, parent: NodeId, nodes: &[N
             (crate::areas::areas().media_track_moved)(cx, rt, n, parent)?;
         }
         cx.with_host(|h, d| h.text_tracks_changed(d, parent));
+        connected = None;
     }
-    if !cx.doc().is_connected(parent) {
+    let connected = connected.unwrap_or_else(|| cx.doc().is_connected(parent));
+    debug_assert_eq!(connected, cx.doc().is_connected(parent));
+    if !connected {
         return Ok(());
     }
     // Un texto nuevo dentro de un `<style>` o un `<script>` cambia su contenido (Aphrodite, en

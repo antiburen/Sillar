@@ -28,6 +28,7 @@ mod matrix;
 pub mod media;
 pub mod motion;
 mod named_colors;
+mod names;
 #[doc(hidden)]
 pub mod properties;
 #[doc(hidden)]
