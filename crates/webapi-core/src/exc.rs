@@ -46,6 +46,14 @@ fn code_of(name: &str) -> u16 {
 /// interfaz, sin `quota` ni `requested`.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn dom_err(cx: &Cx, rt: &mut Runtime, name: &str, msg: &str) -> Value {
+    let msg = crate::cx::member_message(rt, msg);
+    dom_value(cx, rt, name, &msg)
+}
+
+/// Como [`dom_err`], para un `DOMException` que no es el fallo de la llamada en curso sino un
+/// valor suyo (el motivo de un aborto): su mensaje va tal cual.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn dom_value(cx: &Cx, rt: &mut Runtime, name: &str, msg: &str) -> Value {
     let quota = (name == QUOTA).then(|| Box::new([None; 2]));
     let c = cx.c().get(if quota.is_some() { QUOTA } else { "DOMException" });
     match cx.new_obj(rt, c, ObjData::DomException { name: name.into(), message: msg.to_string(), quota }) {

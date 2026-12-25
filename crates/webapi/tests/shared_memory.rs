@@ -58,7 +58,7 @@ fn sin_aislamiento_la_memoria_compartida_no_sale_del_hilo() {
         eq(m.grow(1), 1);
         eq(m.buffer.byteLength, 131072);
         const refused = f => {{
-          try {{ f(); }} catch (e) {{ eq(e.name + ' ' + e.message, 'DataCloneError SharedArrayBuffer transfer requires self.crossOriginIsolated.'); return; }}
+          try {{ f(); }} catch (e) {{ eq(e.name, 'DataCloneError'); assert(e.message.endsWith('SharedArrayBuffer transfer requires self.crossOriginIsolated.'), e.message); return; }}
           assert(false, 'sale del hilo: ' + f);
         }};
         // Un modulo no lleva memoria, aunque importe una compartida: se clona, como en Chrome.

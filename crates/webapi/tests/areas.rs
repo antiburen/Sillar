@@ -184,7 +184,7 @@ ranges.start gl -> TypeError: Illegal invocation
 ranges.start buf -> TypeError: Illegal invocation
 ranges.start prec -> TypeError: Illegal invocation
 ranges.start ext -> TypeError: Illegal invocation
-ranges.start ranges -> IndexSizeError: The index provided is greater than or equal to the maximum bound.
+ranges.start ranges -> IndexSizeError: Failed to execute 'start' on 'TimeRanges': The index provided is greater than or equal to the maximum bound.
 ranges.start track -> TypeError: Illegal invocation
 ranges.start tracks -> TypeError: Illegal invocation
 ranges.start ms -> TypeError: Illegal invocation
@@ -194,7 +194,7 @@ ranges.start plain -> TypeError: Illegal invocation
 ranges.start node -> TypeError: Illegal invocation
 ranges.start gl2 -> TypeError: Illegal invocation
 ranges.start ms2 -> TypeError: Illegal invocation
-ranges.start ranges2 -> IndexSizeError: The index provided is greater than or equal to the maximum bound.
+ranges.start ranges2 -> IndexSizeError: Failed to execute 'start' on 'TimeRanges': The index provided is greater than or equal to the maximum bound.
 ranges.start key2 -> TypeError: Illegal invocation
 track.kind gl -> TypeError: Illegal invocation
 track.kind buf -> TypeError: Illegal invocation

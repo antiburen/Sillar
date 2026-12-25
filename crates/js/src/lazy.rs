@@ -51,8 +51,8 @@ impl Runtime {
         let pending = self.class_ref(class).map_or(MAX_PER_CLASS, |c| c.lazy.len());
         // Un nombre repetido (tapa a un metodo, o completa un accesor) se define como siempre.
         let Some(id) = free.filter(|_| pending < MAX_PER_CLASS) else {
-            let g = get.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(&format!("get {name}"), 0, f, need)));
-            let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(&format!("set {name}"), 1, f, need)));
+            let g = get.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(class, &format!("get {name}"), 0, f, need)));
+            let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(class, &format!("set {name}"), 1, f, need)));
             let _ = self.define(proto, key, Desc::accessor(g, s, A_E | A_C));
             return;
         };
@@ -75,7 +75,7 @@ impl Runtime {
         let pending = self.class_ref(class).map_or(MAX_PER_CLASS, |c| c.lazy.len());
         // Un nombre repetido sustituye al anterior.
         let Some(id) = free.filter(|_| pending < MAX_PER_CLASS) else {
-            let func = self.member_object(name, arity, f, need);
+            let func = self.member_object(class, name, arity, f, need);
             self.def(obj, key, Value::obj(func), A_WEC);
             return;
         };
@@ -86,9 +86,10 @@ impl Runtime {
         self.heap.add_prop(obj, key, A_WEC | A_ACC, Value::cell(cell));
     }
 
-    /// La funcion de un miembro de una clase, que pide a `this` lo de `need`.
-    fn member_object(&mut self, name: &str, arity: u32, f: HostFn, need: u32) -> ObjId {
+    /// La funcion de un miembro de la clase `class`, que pide a `this` lo de `need`.
+    fn member_object(&mut self, class: u32, name: &str, arity: u32, f: HostFn, need: u32) -> ObjId {
         let o = self.host_fn_object(name, arity, f, false);
+        self.brand_of(o, class);
         if let Kind::HostFn(i) = self.heap.obj(o).kind
             && let Some((_, brand)) = self.host_fns.get_mut(i as usize)
         {
@@ -117,7 +118,7 @@ impl Runtime {
         let v = match member.and_then(|m| Some((m.get.take()?, m.name, m.arity, m.need))) {
             Some((f, name, arity, need)) => {
                 let name = self.heap.str(name).to_string();
-                Value::obj(self.member_object(&name, arity, f, need))
+                Value::obj(self.member_object(class, &name, arity, f, need))
             }
             None => Value::UNDEFINED,
         };
@@ -153,10 +154,10 @@ impl Runtime {
         {
             let name = self.heap.str(name).to_string();
             if let Some(f) = get {
-                g = Value::obj(self.member_object(&format!("get {name}"), 0, f, need));
+                g = Value::obj(self.member_object(class, &format!("get {name}"), 0, f, need));
             }
             if let Some(f) = set {
-                s = Value::obj(self.member_object(&format!("set {name}"), 1, f, need));
+                s = Value::obj(self.member_object(class, &format!("set {name}"), 1, f, need));
             }
         }
         if let Some(r) = back {

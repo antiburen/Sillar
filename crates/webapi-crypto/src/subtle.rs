@@ -45,7 +45,9 @@ fn fail_value(cx: &Cx, rt: &mut Runtime, f: Fail) -> Value {
     match f {
         Fail::Js(e) => e,
         Fail::C(e) => match e.dom_name() {
-            Some(n) => dom_err(cx, rt, n, e.message()),
+            // Un algoritmo desconocido lo dice la llamada; los fallos de la operacion van solos.
+            Some(n) if n == "NotSupportedError" => dom_err(cx, rt, n, e.message()),
+            Some(n) => rsm_webapi_core::exc::dom_value(cx, rt, n, e.message()),
             None => cx.type_error(rt, e.message()),
         },
     }

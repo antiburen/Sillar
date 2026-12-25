@@ -409,8 +409,9 @@ pub fn on_remove(cx: &Cx, rt: &mut Runtime, removed: NodeId) -> Res<()> {
 
 fn create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, iterator: bool) -> HostResult {
     this_node(cx, rt, call)?;
-    need(cx, rt, call, 1, if iterator { "createNodeIterator" } else { "createTreeWalker" })?;
-    let root = arg_node(cx, rt, call, 0, "createTreeWalker")?;
+    let what = if iterator { "createNodeIterator" } else { "createTreeWalker" };
+    need(cx, rt, call, 1, what)?;
+    let root = arg_node(cx, rt, call, 0, what)?;
     let show = if call.arg(1).is_undefined() { 0xFFFF_FFFF } else { to_u32(cx, rt, call.arg(1))? };
     let f = call.arg(2);
     let class = cx.c().get(if iterator { "NodeIterator" } else { "TreeWalker" });

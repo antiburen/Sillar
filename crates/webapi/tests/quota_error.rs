@@ -73,11 +73,11 @@ fn the_browser_throws_it_and_it_survives_cloning() {
     let got = run("show(() => { try { crypto.getRandomValues(new Uint8Array(65537)); } catch (e) { return e; } })");
     assert_eq!(
         got,
-        "QuotaExceededError|QuotaExceededError|The ArrayBufferView's byte length (65537) exceeds the number of bytes of entropy available via this API (65536).|22|null|null"
+        "QuotaExceededError|QuotaExceededError|Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (65537) exceeds the number of bytes of entropy available via this API (65536).|22|null|null"
     );
     assert_eq!(
         run("show(() => { try { localStorage.setItem('k', 'x'.repeat(6000)); } catch (e) { return e; } })"),
-        "QuotaExceededError|QuotaExceededError|The quota has been exceeded.|22|null|null"
+        "QuotaExceededError|QuotaExceededError|Failed to execute 'setItem' on 'Storage': The quota has been exceeded.|22|null|null"
     );
     assert_eq!(run("show(() => structuredClone(new QuotaExceededError('m', {quota: 4, requested: 9})))"), "QuotaExceededError|QuotaExceededError|m|22|4|9");
     assert_eq!(run("show(() => structuredClone(new QuotaExceededError('m')))"), "QuotaExceededError|QuotaExceededError|m|22|null|null");

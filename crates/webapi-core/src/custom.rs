@@ -642,9 +642,11 @@ pub(crate) fn set_is_value(cx: &Cx, el: NodeId, is: &str) {
 
 /// "HTML element constructor" de `HTMLElement` y sus subclases.
 pub(crate) fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    // Las de elementos dicen de quien es el constructor, al reves que las demas interfaces.
+    const ILLEGAL: &str = "Failed to construct 'HTMLElement': Illegal constructor";
     let Some(nt) = call.new_target else { return Err(cx.type_error(rt, "Illegal constructor")) };
     if nt == call.callee {
-        return Err(cx.type_error(rt, "Illegal constructor"));
+        return Err(cx.type_error(rt, ILLEGAL));
     }
     let n_defs = cx.ce.st.borrow().defs.len();
     let mut idx = None;
@@ -656,7 +658,7 @@ pub(crate) fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
             break;
         }
     }
-    let Some(idx) = idx else { return Err(cx.type_error(rt, "Illegal constructor")) };
+    let Some(idx) = idx else { return Err(cx.type_error(rt, ILLEGAL)) };
     let (name, local) = {
         let s = cx.ce.st.borrow();
         (s.defs[idx].name.clone(), s.defs[idx].local.clone())

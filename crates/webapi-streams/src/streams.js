@@ -990,7 +990,7 @@
       let type = d.type;
       if (type !== undefined) {
         type = `${type}`;
-        if (type !== 'bytes') throw new TE(`Failed to construct 'ReadableStream': Invalid type is specified`);
+        if (type !== 'bytes') throw new RE(`Failed to construct 'ReadableStream': Invalid type is specified`);
       }
       const s = newStream();
       s.obj = this;

@@ -32,10 +32,13 @@ pub(crate) struct Brand {
     pub need: u32,
     /// La ultima clase que paso: lo corriente es repetirla.
     pub seen: u32,
+    /// La interfaz que declara la funcion, mas uno, aunque no le pida nada a `this` (constructores
+    /// y miembros estaticos). 0: ninguna que no diga ya `need`.
+    pub of: u16,
 }
 
 impl Brand {
-    pub(crate) const NONE: Brand = Brand { need: 0, seen: u32::MAX };
+    pub(crate) const NONE: Brand = Brand { need: 0, seen: u32::MAX, of: 0 };
 }
 
 /// Los nombres de interfaz vistos.
@@ -58,12 +61,60 @@ impl Brands {
         self.ids.insert(name.into(), id);
         id
     }
+    fn name(&self, id: u16) -> Option<&str> {
+        self.ids.iter().find(|e| *e.1 == id).map(|e| &**e.0)
+    }
     fn is(&self, name: &str, id: u16) -> bool {
         self.ids.get(name) == Some(&id)
     }
 }
 
+/// Que clase de miembro es una funcion de una interfaz del anfitrion.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MemberKind {
+    Constructor,
+    Method,
+    Getter,
+    Setter,
+}
+
 impl Runtime {
+    /// El miembro de una interfaz del anfitrion que se esta ejecutando, sin script por medio:
+    /// clase, interfaz que lo declara y nombre. Para que los errores que cree lo nombren.
+    pub fn running_member(&mut self) -> Option<(MemberKind, String, String)> {
+        let (f, depth) = self.host_at;
+        if f == u32::MAX || depth as usize != self.frames.len() || !self.heap.objs.is_live(f) {
+            return None;
+        }
+        let o = ObjId(f);
+        let (Kind::HostFn(i), ctor) = (&self.heap.obj(o).kind, self.heap.obj(o).flags & oflags::CTOR != 0) else { return None };
+        let brand = self.host_fns.get(*i as usize)?.1;
+        let id = match (brand.of, brand.need) {
+            (0, 0) => return None,
+            (0, need) => need as u16,
+            (of, _) => of - 1,
+        };
+        let interface = self.brands.name(id)?.to_string();
+        let name = self.data_name(o)?;
+        let (kind, name) = match (ctor, name.strip_prefix("get "), name.strip_prefix("set ")) {
+            (true, ..) => (MemberKind::Constructor, name.as_str()),
+            (_, Some(n), _) => (MemberKind::Getter, n),
+            (_, _, Some(n)) => (MemberKind::Setter, n),
+            _ => (MemberKind::Method, name.as_str()),
+        };
+        Some((kind, interface, name.to_string()))
+    }
+
+    /// Apunta que la funcion del anfitrion `f` es de la interfaz que declara `class`.
+    pub(crate) fn brand_of(&mut self, f: ObjId, class: u32) {
+        let Some(own) = self.class_ref(class).filter(|c| c.branded).and_then(|c| c.chain.last().copied()) else { return };
+        if let Kind::HostFn(i) = self.heap.obj(f).kind
+            && let Some((_, brand)) = self.host_fns.get_mut(i as usize)
+        {
+            brand.of = own.saturating_add(1);
+        }
+    }
+
     /// El objeto global del realm de `class` es de esa interfaz (y de las que hereda), aunque no
     /// sea un objeto del anfitrion.
     pub fn set_global_interface(&mut self, class: ClassId) {

@@ -58,7 +58,7 @@ fn read_sync(cx: &Cx, rt: &mut Runtime, call: &CallInfo, how: u8) -> HostResult 
         return Err(cx.type_error(rt, "Illegal invocation"));
     }
     let Some(b) = data::blob_of(cx, rt, call.arg(0)) else {
-        return Err(cx.type_error(rt, "Failed to execute 'readAs' on 'FileReaderSync': parameter 1 is not of type 'Blob'."));
+        return Err(cx.type_error(rt, "parameter 1 is not of type 'Blob'."));
     };
     let enc = match call.arg(1) {
         v if v.is_undefined() => None,

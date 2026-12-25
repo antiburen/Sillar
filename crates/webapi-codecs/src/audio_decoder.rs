@@ -489,7 +489,7 @@ fn abort(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, status: Status, w
     if had {
         dequeued(cx, rt, object);
     }
-    let e = dom_err(cx, rt, "AbortError", why);
+    let e = rsm_webapi_core::exc::dom_value(cx, rt, "AbortError", why);
     reject_all(cx, rt, flushes, e)
 }
 
@@ -501,7 +501,7 @@ fn error(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, fail: Fail) -> Re
     }
     let held = rt.root(object);
     let (flushes, had) = shut(d, Status::Closed);
-    let e = dom_err(cx, rt, fail.0, fail.1);
+    let e = rsm_webapi_core::exc::dom_value(cx, rt, fail.0, fail.1);
     let e = rt.root(e);
     let object = held.get(rt);
     let callback = cx.slot_get(rt, object, "error")?;

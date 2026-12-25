@@ -114,17 +114,17 @@ parse-noargs !! TypeError: Failed to execute 'parseHTMLUnsafe' on 'Document': 1 
 domparser-shadow => false
 innerHTML-shadow => false
 move => undefined SPAN 0
-move-detached-parent !! HierarchyRequestError: State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
-move-detached-node !! HierarchyRequestError: State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
-move-ref !! NotFoundError: The node before which the new node is to be inserted is not a child of this node.
-move-ancestor !! HierarchyRequestError: The new child element contains the parent.
+move-detached-parent !! HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+move-detached-node !! HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+move-ref !! NotFoundError: Failed to execute 'moveBefore' on 'Element': The node before which the new node is to be inserted is not a child of this node.
+move-ancestor !! HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': The new child element contains the parent.
 move-args !! TypeError: Failed to execute 'moveBefore' on 'Element': 2 arguments required, but only 1 present.
 move-text => 2
-move-doctype !! HierarchyRequestError: State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+move-doctype !! HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
 move-comment-doc => #comment
-move-element-doc !! HierarchyRequestError: Only one element on document allowed.
+move-element-doc !! HierarchyRequestError: Failed to execute 'moveBefore' on 'Document': Only one element on document allowed.
 move-frag => undefined
-move-otherdoc !! HierarchyRequestError: State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
+move-otherdoc !! HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.
 move-len => 2
 connected
 disconnected

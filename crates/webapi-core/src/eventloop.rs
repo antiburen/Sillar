@@ -910,7 +910,7 @@ fn abort_owned(cx: &Cx, rt: &mut Runtime, signal: Value, reason: Value) -> Res<(
         }
         _ => return Ok(()),
     };
-    let reason = if reason.is_undefined() { dom_err(cx, rt, "AbortError", "signal is aborted without reason") } else { reason };
+    let reason = if reason.is_undefined() { crate::exc::dom_value(cx, rt, "AbortError", "signal is aborted without reason") } else { reason };
     cx.slot_set(rt, signal, "reason", reason)?;
     let mut dependents = Vec::new();
     for a in algos {

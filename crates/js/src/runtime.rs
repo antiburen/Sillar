@@ -439,6 +439,9 @@ pub struct Runtime {
     pub(crate) callers: Vec<Rc<FuncData>>,
     /// Funciones de la biblioteca sin terminar, de fuera adentro: las lineas nativas de la pila.
     pub(crate) natives: Vec<NativeAt>,
+    /// La funcion del anfitrion en curso y los marcos del script que habia al llamarla, para
+    /// [`Runtime::running_member`]; `u32::MAX` si no hay ninguna.
+    pub(crate) host_at: (u32, u32),
     /// Raices temporales: valores en uso por codigo nativo.
     pub(crate) tmp: Vec<Value>,
     /// Pila de valores que el anfitrion sujeta mientras dura una llamada (`with_pinned`).
@@ -639,6 +642,7 @@ impl Runtime {
             frames: Vec::new(),
             callers: Vec::new(),
             natives: Vec::new(),
+            host_at: (u32::MAX, 0),
             tmp: Vec::new(),
             pinned: Vec::new(),
             kept: Vec::new(),

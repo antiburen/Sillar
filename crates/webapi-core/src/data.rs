@@ -631,7 +631,7 @@ fn reader_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
 fn read_as(cx: &Cx, rt: &mut Runtime, call: &CallInfo, how: u8) -> HostResult {
     let Some(d) = reader_of(cx, rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
     let Some(b) = blob_of(cx, rt, call.arg(0)) else {
-        return Err(cx.type_error(rt, "Failed to execute 'readAs' on 'FileReader': parameter 1 is not of type 'Blob'."));
+        return Err(cx.type_error(rt, "parameter 1 is not of type 'Blob'."));
     };
     let enc = opt_str(cx, rt, call.arg(1))?;
     let generation = match cx.s.borrow_mut().objs.get_mut(d) {

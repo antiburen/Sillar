@@ -25,7 +25,8 @@ use crate::obj::{NodeListData, ObjData};
 use rsm_dom::FastMap;
 use rsm_dom::{Document, NodeData, NodeId};
 use rsm_html::Parser;
-use rsm_js::{ClassId, ErrorType, HostResult, Rooted, Runtime, Value};
+use rsm_js::{ClassId, ErrorType, HostResult, MemberKind, Rooted, Runtime, Value};
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, Ref, RefCell, RefMut};
 use std::rc::Rc;
 
@@ -1185,11 +1186,53 @@ impl Cx {
     }
 
     pub fn type_error(&self, rt: &mut Runtime, msg: &str) -> Value {
-        rt.new_error(ErrorType::TypeError, msg)
+        let msg = member_message(rt, msg);
+        rt.new_error(ErrorType::TypeError, &msg)
     }
     pub fn range_error(&self, rt: &mut Runtime, msg: &str) -> Value {
-        rt.new_error(ErrorType::RangeError, msg)
+        let msg = member_message(rt, msg);
+        rt.new_error(ErrorType::RangeError, &msg)
     }
+}
+
+/// El mensaje de un error de la plataforma como lo escribe Chrome: si lo crea un miembro de una
+/// interfaz mientras se ejecuta, lo nombra delante (`Failed to execute 'x' on 'Y': `).
+pub(crate) fn member_message<'a>(rt: &mut Runtime, msg: &'a str) -> Cow<'a, str> {
+    // Los que en Chrome van solos, y los de constructor, que ya estan completos.
+    if msg.starts_with("Failed to fetch") || msg.starts_with("Failed to load") || msg.starts_with("Illegal ") {
+        return Cow::Borrowed(msg);
+    }
+    let Some((kind, mut interface, name)) = rt.running_member() else { return Cow::Borrowed(msg) };
+    if name.is_empty() || name.starts_with('[') {
+        return Cow::Borrowed(msg);
+    }
+    // Los miembros del global de un worker son de la interfaz comun a todos.
+    if interface.ends_with("WorkerGlobalScope") {
+        interface = "WorkerGlobalScope".into();
+    }
+    // `fetch` monta un `Request`: lo que falle ahi es del propio `fetch`.
+    let mut rest = msg;
+    if let Some(after) = msg.strip_prefix("Failed to construct 'Request': ").filter(|_| name == "fetch") {
+        rest = after;
+    } else if let Some(after) = msg.strip_prefix("Failed to execute '") {
+        // Los escritos a mano sin interfaz (o con la de la funcion que comprueba los argumentos)
+        // toman la del miembro; los demas quedan como estan.
+        let named = after.strip_prefix(name.as_str());
+        match named.and_then(|a| a.strip_prefix("': ").or_else(|| a.strip_prefix("' on 'Node': "))) {
+            Some(r) => rest = r,
+            None => return Cow::Borrowed(msg),
+        }
+    } else if msg.starts_with("Failed to construct '")
+        || (msg.starts_with("Failed to read the '") || msg.starts_with("Failed to set the '")) && msg.contains(&format!("the '{name}' property "))
+    {
+        return Cow::Borrowed(msg);
+    }
+    Cow::Owned(match kind {
+        MemberKind::Constructor => format!("Failed to construct '{interface}': {rest}"),
+        MemberKind::Method => format!("Failed to execute '{name}' on '{interface}': {rest}"),
+        MemberKind::Getter => format!("Failed to read the '{name}' property from '{interface}': {rest}"),
+        MemberKind::Setter => format!("Failed to set the '{name}' property on '{interface}': {rest}"),
+    })
 }
 
 /// Recolector de la clase de nodo: avisa al estado (fuera del GC).

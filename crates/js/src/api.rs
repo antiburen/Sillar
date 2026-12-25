@@ -2131,6 +2131,7 @@ impl Runtime {
     }
 
     pub(crate) fn run_host(&mut self, f: HostFn, callee: ObjId, this: Value, args: usize, argc: usize, new_target: Value) -> Res<Value> {
+        let outer = std::mem::replace(&mut self.host_at, (callee.0, self.frames.len() as u32));
         let info = CallInfo {
             this,
             args: HostArgs::new(&self.stack[args..args + argc]),
@@ -2141,6 +2142,7 @@ impl Runtime {
             self.prof_host_enter(callee, &f);
         }
         let r = f(self, &info);
+        self.host_at = outer;
         if self.prof.is_some() {
             self.prof_host_exit();
         }
@@ -2240,6 +2242,7 @@ impl Runtime {
             }
         };
         let ctor = self.host_fn_object(&name, p.ctor_length, ctor_fn, true);
+        self.brand_of(ctor, class);
         self.heap.add_prop(ctor, atom::PROTOTYPE, 0, Value::obj(proto));
         self.def(proto, atom::CONSTRUCTOR, Value::obj(ctor), A_WC);
         self.tag(proto, &name);

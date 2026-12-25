@@ -21,7 +21,7 @@ use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::eventloop::{Algo, add_algo, is_signal, queue_task, signal_aborted, signal_reason};
-use rsm_webapi_core::exc::dom_err;
+use rsm_webapi_core::exc::dom_value;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_host::credentials::{
     Assertion, Attachment, Attestation, CreateRequest, CredentialsError, CredentialsEvent, CredentialsOp, Descriptor, GetRequest,
@@ -159,7 +159,7 @@ fn failure(cx: &Cx, rt: &mut Runtime, e: CredentialsError) -> Value {
         E::ActivationRequired => ("NotAllowedError", "A user activation is required to create a credential in a cross-origin iframe."),
         E::Unknown => ("NotReadableError", "An unknown error occurred while talking to the credential manager."),
     };
-    dom_err(cx, rt, name, message)
+    dom_value(cx, rt, name, message)
 }
 
 /// El rechazo por politica de permisos nombra la funcion que falta.
@@ -169,7 +169,7 @@ fn policy_failure(cx: &Cx, rt: &mut Runtime, create: bool) -> Value {
         "The '{feature}' feature is not enabled in this document. Permissions Policy may be used to delegate Web Authentication capabilities to cross-origin \
          child frames."
     );
-    dom_err(cx, rt, "NotAllowedError", &message)
+    dom_value(cx, rt, "NotAllowedError", &message)
 }
 
 /// Las funciones que devuelven promesa no lanzan: rechazan.
@@ -223,7 +223,7 @@ fn name(mut s: String) -> String {
 }
 
 fn range_error(cx: &Cx, rt: &mut Runtime, message: &str) -> Value {
-    dom_err(cx, rt, "RangeError", message)
+    dom_value(cx, rt, "RangeError", message)
 }
 
 /// Comprueba los tamanos de una lista de credenciales y la pasa a la forma del integrador.
@@ -311,13 +311,13 @@ fn options(cx: &Cx, rt: &mut Runtime, v: Value, at: &str, dict: &str) -> Res<Opt
 /// Un documento retirado no puede pedir nada.
 fn active(cx: &Cx, rt: &mut Runtime, at: &str) -> Res<()> {
     if rsm_webapi_core::blank::is_retired(cx) {
-        return Err(dom_err(cx, rt, "InvalidStateError", &format!("{at}Context is detached")));
+        return Err(dom_value(cx, rt, "InvalidStateError", &format!("{at}Context is detached")));
     }
     Ok(())
 }
 
 fn not_supported(cx: &Cx, rt: &mut Runtime, message: &str) -> Value {
-    dom_err(cx, rt, "NotSupportedError", message)
+    dom_value(cx, rt, "NotSupportedError", message)
 }
 
 /// Las extensiones de una firma, como las comprueba Chrome.
@@ -353,11 +353,11 @@ fn get_extensions(cx: &Cx, rt: &mut Runtime, e: &convert::Extensions, allow: &[D
                 Some(id) if !allow.iter().any(|d| d.id == id) => "'prf' extension contains 'evalByCredential' key that doesn't match any in allowedCredentials",
                 Some(_) => continue,
             };
-            return Err(dom_err(cx, rt, "SyntaxError", message));
+            return Err(dom_value(cx, rt, "SyntaxError", message));
         }
     }
     if e.payment {
-        return Err(dom_err(cx, rt, "NotAllowedError", "The 'payment' extension is only valid when creating a credential"));
+        return Err(dom_value(cx, rt, "NotAllowedError", "The 'payment' extension is only valid when creating a credential"));
     }
     Ok(())
 }
@@ -437,10 +437,10 @@ fn get_call(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     }
     let Some(k) = public_key else {
         if !o.password && !o.federated {
-            return Err(dom_err(cx, rt, "NotSupportedError", "No credential type was specified in the request."));
+            return Err(dom_value(cx, rt, "NotSupportedError", "No credential type was specified in the request."));
         }
         if conditional {
-            return Err(dom_err(cx, rt, "NotSupportedError", "Conditional mediation is not supported for this credential type"));
+            return Err(dom_value(cx, rt, "NotSupportedError", "Conditional mediation is not supported for this credential type"));
         }
         // No se guardan contrasenas ni credenciales federadas: no hay ninguna que dar.
         let p = rt.create_promise();
@@ -448,12 +448,12 @@ fn get_call(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
         return Ok(p);
     };
     if conditional {
-        return Err(dom_err(cx, rt, "NotSupportedError", "Conditional mediation is not supported."));
+        return Err(dom_value(cx, rt, "NotSupportedError", "Conditional mediation is not supported."));
     }
     challenge_size(cx, rt, &k.challenge)?;
     let allow = listed(cx, rt, k.allow, "allowCredentials")?;
     if o.immediate && !allow.is_empty() {
-        return Err(dom_err(cx, rt, "NotAllowedError", "An allowCredentials is not allowed with immediate mediation."));
+        return Err(dom_value(cx, rt, "NotAllowedError", "An allowCredentials is not allowed with immediate mediation."));
     }
     get_extensions(cx, rt, &k.extensions, &allow)?;
     relying_party(cx, rt, &k.rp_id)?;
@@ -485,7 +485,7 @@ fn create_call(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     active(cx, rt, CREATE)?;
     not_aborted(cx, rt, o.signal)?;
     if usize::from(o.password) + usize::from(o.federated) + usize::from(public_key.is_some()) != 1 {
-        return Err(dom_err(
+        return Err(dom_value(
             cx,
             rt,
             "NotSupportedError",
@@ -493,7 +493,7 @@ fn create_call(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
         ));
     }
     let Some(k) = public_key else {
-        return Err(dom_err(cx, rt, "NotSupportedError", "PasswordCredential and FederatedCredential are not supported."));
+        return Err(dom_value(cx, rt, "NotSupportedError", "PasswordCredential and FederatedCredential are not supported."));
     };
     challenge_size(cx, rt, &k.challenge)?;
     if k.user_id.len() > MAX_BUFFER {
@@ -505,7 +505,7 @@ fn create_call(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
         return Err(cx.type_error(rt, &format!("{CREATE}User handle exceeds 64 bytes.")));
     }
     let Some(mut algorithms) = k.algorithms else {
-        return Err(dom_err(cx, rt, "NotSupportedError", "Required parameters missing in `options.publicKey`."));
+        return Err(dom_value(cx, rt, "NotSupportedError", "Required parameters missing in `options.publicKey`."));
     };
     algorithms.truncate(MAX_ALGORITHMS);
     relying_party(cx, rt, &k.rp_id)?;
@@ -557,7 +557,7 @@ fn store(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     if !credential {
         return Err(cx.type_error(rt, "Failed to execute 'store' on 'CredentialsContainer': parameter 1 is not of type 'Credential'."));
     }
-    Err(dom_err(cx, rt, "NotSupportedError", "Store operation not permitted for this credential type."))
+    Err(dom_value(cx, rt, "NotSupportedError", "Store operation not permitted for this credential type."))
 }
 
 // ---- las credenciales ----

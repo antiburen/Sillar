@@ -243,7 +243,7 @@ fn resolve(cx: &Cx, rt: &mut Runtime, promise: &Rooted, value: Value) -> Res<()>
 /// Rechaza todo lo pedido con el mismo nombre y mensaje.
 fn reject_all(cx: &Cx, rt: &mut Runtime, wants: Vec<Want>, name: &str, message: &str) -> Res<()> {
     for w in wants {
-        let e = dom_err(cx, rt, name, message);
+        let e = rsm_webapi_core::exc::dom_value(cx, rt, name, message);
         reject(cx, rt, &w.promise, e)?;
     }
     Ok(())
@@ -271,11 +271,11 @@ fn shut(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, name: &str, messag
     let _ = rt.delete_property(list, "0");
     reject_all(cx, rt, wants, name, message)?;
     if let Some(p) = ready {
-        let e = dom_err(cx, rt, "InvalidStateError", "Failed to retrieve track metadata.");
+        let e = rsm_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "Failed to retrieve track metadata.");
         reject(cx, rt, &p, e)?;
     }
     if let Some(p) = completed {
-        let e = dom_err(cx, rt, "AbortError", "Aborted by failure.");
+        let e = rsm_webapi_core::exc::dom_value(cx, rt, "AbortError", "Aborted by failure.");
         reject(cx, rt, &p, e)?;
     }
     if let Some((stream, _)) = stream {
@@ -308,7 +308,7 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
             };
             let message = format!("The provided image type ({mime}) is not supported");
             if let Some(p) = pending {
-                let e = dom_err(cx, rt, "NotSupportedError", &message);
+                let e = rsm_webapi_core::exc::dom_value(cx, rt, "NotSupportedError", &message);
                 reject(cx, rt, &p, e)?;
             }
             let wants = take_wants(d);
@@ -343,12 +343,12 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
             (want, s.count(), s.selected)
         };
         if !selected {
-            let e = dom_err(cx, rt, "InvalidStateError", "No selected track.");
+            let e = rsm_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "No selected track.");
             reject(cx, rt, &want.promise, e)?;
             continue;
         }
         if want.index >= count {
-            let e = cx.range_error(rt, &format!("The frame index provided ({}) is outside the range [0, {count}).", want.index));
+            let e = rt.new_error(rsm_js::ErrorType::RangeError, &format!("The frame index provided ({}) is outside the range [0, {count}).", want.index));
             reject(cx, rt, &want.promise, e)?;
             continue;
         }
@@ -403,7 +403,7 @@ fn fail(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, asked: Option<Want
     let wants: Vec<Want> = asked.into_iter().chain(take_wants(d)).collect();
     shut(cx, rt, object, d, "InvalidStateError", "The decoder has been closed.")?;
     for w in wants {
-        let e = dom_err(cx, rt, "EncodingError", &format!("Failed to decode frame at index {}", w.index));
+        let e = rsm_webapi_core::exc::dom_value(cx, rt, "EncodingError", &format!("Failed to decode frame at index {}", w.index));
         reject(cx, rt, &w.promise, e)?;
     }
     Ok(())
@@ -764,10 +764,10 @@ fn want(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<(Shared, u32)> {
         (s.closed, s.waiting.len() >= MAX_WAITING)
     };
     if closed {
-        return Err(dom_err(cx, rt, "InvalidStateError", "The decoder has been closed."));
+        return Err(rsm_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "The decoder has been closed."));
     }
     if full {
-        return Err(dom_err(cx, rt, "QuotaExceededError", "Too many pending decode() calls."));
+        return Err(rsm_webapi_core::exc::dom_value(cx, rt, "QuotaExceededError", "Too many pending decode() calls."));
     }
     Ok((d, index))
 }

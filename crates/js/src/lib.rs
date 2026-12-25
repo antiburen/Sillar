@@ -220,7 +220,7 @@ pub use api::{
     BudgetClock, CallInfo, ClassBuilder, ClassId, ErrorKind, ErrorType, HeapStats, HostArgs, HostResult, InterruptHandle, JsError, RealmId, Rooted, ValueType,
     WasmLoan, WasmLoans,
 };
-pub use brand::{LENIENT_THIS, RETURNS_PROMISE};
+pub use brand::{LENIENT_THIS, MemberKind, RETURNS_PROMISE};
 pub use builtins::{Matcher, identifier_char, pattern_matches};
 pub use embed::{Embedder, EmbedderId, Slot};
 pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, set_thread_stack_budget, spawn_background_compile, spawn_compile};

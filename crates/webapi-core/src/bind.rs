@@ -398,7 +398,10 @@ pub fn arg_str(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<ArgS
 #[doc(hidden)] // interno de rsm-webapi
 pub fn need(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, what: &str) -> Res<()> {
     if call.args.len() < n {
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}': {n} argument(s) required, but only {} present.", call.args.len())));
+        let missing = format!("{n} argument{} required, but only {} present.", if n == 1 { "" } else { "s" }, call.args.len());
+        // Dentro de un miembro, el error ya lo nombra.
+        let msg = if rt.running_member().is_some() { missing } else { format!("Failed to execute '{what}': {missing}") };
+        return Err(cx.type_error(rt, &msg));
     }
     Ok(())
 }
