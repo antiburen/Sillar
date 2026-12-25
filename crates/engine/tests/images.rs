@@ -54,6 +54,35 @@ fn loose_images_load() {
     assert_eq!(images(&t.paint()), 0);
 }
 
+/// Lo ya descargado se dibuja en cuanto se pone la URL, sin esperar a que el motor atienda el
+/// cambio (como en Chrome): tambien una segunda `Image` de la misma URL tras `decode()`.
+#[test]
+fn a_picture_already_loaded_draws_at_once() {
+    let mut t = page("");
+    t.resource(&format!("{BASE}g.png"), "image/png", png(20, 10, [0, 200, 0, 255]));
+    let got = run(
+        &mut t,
+        "const x = document.createElement('canvas').getContext('2d');
+         const seen = i => { x.clearRect(0, 0, 9, 9); x.drawImage(i, 0, 0); const p = x.getImageData(1, 1, 1, 1).data; return p[0] > 100 ? 'roja' : p[1] > 100 ? 'verde' : 'nada'; };
+         const load = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = u; });
+         const named = u => { const i = new Image(); i.src = u; return i; };
+         (async () => {
+           const c = document.createElement('canvas'); c.width = c.height = 8;
+           const d = c.getContext('2d'); d.fillStyle = 'rgb(200, 0, 0)'; d.fillRect(0, 0, 8, 8);
+           const blob = URL.createObjectURL(await new Promise(r => c.toBlob(r)));
+           for (const u of [c.toDataURL(), blob, 'a.png']) {
+             await load(u);
+             const at = seen(named(u));
+             const decoded = named(u); await decoded.decode(); const after = seen(decoded);
+             const bitmap = await createImageBitmap(named(u)).then(b => b.width, e => e.name);
+             log([at, after, bitmap].join(' '));
+           }
+           const i = await load('a.png'); await load('g.png'); i.src = 'g.png'; log('cambio ' + seen(i));
+         })().catch(e => log(e.name + ': ' + e.message));",
+    );
+    assert_eq!(got, ["roja roja 8", "roja roja 8", "roja roja 20", "cambio verde"]);
+}
+
 #[test]
 fn inserted_and_parsed_images_fire_once() {
     let mut t = page("<img src=a.png onload=\"console.log('analizada')\"><img src=a.png onload=\"console.log('repetida')\">");

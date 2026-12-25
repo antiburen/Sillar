@@ -139,14 +139,11 @@ impl View {
             Some(((w / density).round() as u32, (h / density).round() as u32))
         };
         if self.shared.dirty_images.borrow().contains(&n) {
-            let base = self.shared.base();
-            return match self.choose(doc, n, &base) {
-                Ok((key, density)) => {
-                    let natural = natural(self, &key, density);
-                    w::ImageState { natural, current_src: key_request(&key).0.to_string(), complete: natural.is_some() }
-                }
-                Err(_) => w::ImageState::default(),
-            };
+            let picked = self.choose(doc, n, &self.shared.base()).ok();
+            return picked.map_or_else(Default::default, |(key, density)| {
+                let natural = natural(self, &key, density);
+                w::ImageState { natural, current_src: key_request(&key).0.to_string(), complete: natural.is_some() }
+            });
         }
         let Some(i) = self.shared.nodes.borrow().get(&n).cloned() else {
             // Sin imagen: o no es valida, y entonces ya termino, o es diferida.
@@ -156,6 +153,14 @@ impl View {
         let loading = self.shared.images.borrow().info(&i.key).is_some_and(|x| x.0 == Status::Loading);
         let current_src = key_request(&i.key).0.to_string();
         w::ImageState { natural: natural(self, &i.key, i.density), current_src, complete: !loading && i.next.is_none() }
+    }
+
+    /// La imagen que dibujan los scripts: la que un cambio sin atender va a poner, si ya esta, o la que tiene.
+    pub fn script_picture(&mut self, doc: &Document, n: NodeId) -> Option<Rc<str>> {
+        let dirty = self.shared.dirty_images.borrow().contains(&n);
+        let next = dirty.then(|| self.choose(doc, n, &self.shared.base()));
+        let ready = |k: &Rc<str>| self.shared.images.borrow().info(k).is_some_and(|i| i.0 == Status::Ready);
+        next.and_then(Result::ok).map(|x| x.0).filter(ready).or_else(|| self.shared.nodes.borrow().get(&n).map(|i| i.key.clone()))
     }
 
     /// Olvida los elementos que ya no existen; las imagenes que ya no usa nadie quedan sueltas.
@@ -326,14 +331,13 @@ impl Doc {
         self.loads.retain(|l| l.0 != n);
         self.lazy.retain(|l| *l != n);
         let idle = match update {
-            Update::Same => return,
             Update::Deferred => {
                 if doc.is_connected(n) && self.lazy.len() < MAX_IMAGES {
                     self.lazy.push(n);
                 }
                 true
             }
-            Update::None => true,
+            Update::None | Update::Same => true,
             Update::Invalid => {
                 self.picture_done(n, false);
                 false
@@ -403,7 +407,6 @@ impl Doc {
             return;
         }
         self.swept = (self.dom.script().map_or(0, |s| s.window.gc_count()), now);
-        let doc = self.dom.doc();
-        self.view.drop_unused_pictures(doc, now);
+        self.view.drop_unused_pictures(self.dom.doc(), now);
     }
 }

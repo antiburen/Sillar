@@ -1649,12 +1649,9 @@ impl w::Host for Bridge {
                 let img = v.shared.media.borrow_mut().picture(node, f32::MAX)?;
                 return Some(w::ImageSource { bitmap: w::Bitmap::new(img.width, img.height, img.data.clone())?, clean });
             }
-            let (img, status, _) = v.shared.node_image(node)?;
-            if status != crate::images::Status::Ready {
-                return None;
-            }
-            let clean = v.shared.images.borrow().origin_clean(&img.key);
-            let b = v.shared.images.borrow_mut().natural_bitmap(&img.key)?;
+            let key = v.script_picture(doc, node)?;
+            let clean = v.shared.images.borrow().origin_clean(&key);
+            let b = v.shared.images.borrow_mut().natural_bitmap(&key)?;
             Some(w::ImageSource { bitmap: w::Bitmap::new(b.width, b.height, b.data.clone())?, clean })
         })
     }
