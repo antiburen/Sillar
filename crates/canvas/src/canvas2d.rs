@@ -9,9 +9,11 @@
 //! Sin `unsafe`; los buffers temporales se acotan al lienzo.
 
 use crate::mix::{self, Mix, Rows};
-use rsm_gfx::blend::{apply_color_filter, blur};
+use rsm_gfx::blend::{apply_color_filter, blend_solid_mask, blur};
 use rsm_gfx::path::stroke_polygons;
-use rsm_gfx::{Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Point, Rect, Renderer, Stroke, Transform};
+use rsm_gfx::{
+    Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Piece, Point, Rect, Renderer, Stroke, Transform,
+};
 use rsm_text::font::OutlineSink;
 use rsm_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use rsm_webapi_host::canvas_api as w;
@@ -21,6 +23,13 @@ use std::sync::Arc;
 const MAX_SIGMA: f32 = 100.0;
 /// Baldosas maximas para pintar un patron.
 const MAX_TILES: usize = 16_384;
+/// Pixeles de una capa por cada hilo mas que la pinta. Las ordenes de un lienzo son muchas,
+/// pequenas y seguidas: con el equipo ocupado, esperar a los hilos de cada una las hacia diez
+/// veces mas lentas.
+const PIXELS_PER_THREAD: i64 = 1_000_000;
+/// Caja a partir de la cual un relleno con degradado o patron va en una capa entera, que si puede
+/// pintarse con varios hilos.
+const BIG_FILL: f32 = 1_500_000.0;
 
 /// Lo que comparten los lienzos de una pagina (o de un worker).
 #[doc(hidden)] // interno de rsm-engine
@@ -31,7 +40,8 @@ pub struct CanvasKit {
 
 impl CanvasKit {
     pub fn new(fonts: Arc<FontDb>) -> Arc<CanvasKit> {
-        let renderer = Renderer::new(rsm_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
+        let mut renderer = Renderer::new(rsm_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
+        renderer.set_pixels_per_thread(PIXELS_PER_THREAD);
         Arc::new(CanvasKit { renderer, shaper: TextShaper::new(fonts, 1 << 20) })
     }
 }
@@ -366,9 +376,52 @@ impl GfxCanvas {
         Some(a)
     }
 
+    /// Como el final de `paint`, sin una capa del tamano de la caja: se pinta y compone solo lo
+    /// que la forma puede tocar, asi que un trazo largo cuesta segun lo que mide y no segun su
+    /// caja. No vale con filtros ni con los operadores que borran fuera.
+    fn paint_tiles(&mut self, st: &w::DrawState, area: Area, items: &dyn Fn(&mut Builder)) {
+        let mut b = Builder::new();
+        b.push_transform(Transform::translate(-area.0 as f32, -area.1 as f32));
+        items(&mut b);
+        let list = b.finish();
+        let mask = self.clip_mask(&st.clip, area);
+        let (width, height) = ((area.2 - area.0) as u32, (area.3 - area.1) as u32);
+        let kit = self.kit.clone();
+        // Sin recorte, alfa global ni otra composicion, un relleno de un color se mezcla sobre
+        // el propio lienzo: da lo mismo que hacerlo en una capa y componerla.
+        let plain = mask.is_none() && st.alpha >= 1.0 && st.op == w::CompositeOp::SourceOver;
+        let stride = self.width as usize * 4;
+        let mut row = Vec::new();
+        kit.renderer.render_tiles(&list, width, height, &mut |piece| match piece {
+            Piece::Tile(tile, pixels) => {
+                let part = (area.0 + tile.x, area.1 + tile.y, area.0 + tile.right(), area.1 + tile.bottom());
+                let skip = tile.y as usize * width as usize + tile.x as usize;
+                let mask = mask.as_deref().and_then(|m| m.get(skip..)).map(|data| Rows { data, stride: width as usize });
+                self.composite_from(Rows { data: pixels, stride: tile.w as usize * 4 }, part, mask, st.alpha, st.op);
+            }
+            Piece::Solid { x, y, color, cover } => {
+                let (x, y) = (area.0 + x, area.1 + y);
+                if plain {
+                    let start = y as usize * stride + x as usize * 4;
+                    if let Some(to) = self.pixels().and_then(|px| px.get_mut(start..start + cover.len() * 4)) {
+                        blend_solid_mask(to, color, cover);
+                    }
+                    return;
+                }
+                row.clear();
+                row.resize(cover.len() * 4, 0);
+                blend_solid_mask(&mut row, color, cover);
+                let skip = (y - area.1) as usize * width as usize + (x - area.0) as usize;
+                let mask = mask.as_deref().and_then(|m| m.get(skip..)).map(|data| Rows { data, stride: width as usize });
+                let part = (x, y, x + cover.len() as i32, y + 1);
+                self.composite_from(Rows { data: &row, stride: row.len() }, part, mask, st.alpha, st.op);
+            }
+        });
+    }
+
     /// Dibuja `items` (en coordenadas del lienzo) con todo el estado. `bounds` es lo que
-    /// pueden tocar, en pixeles del lienzo.
-    fn paint(&mut self, st: &w::DrawState, bounds: Rect, items: &dyn Fn(&mut Builder)) {
+    /// pueden tocar, en pixeles del lienzo; con `tiled` se pinta por baldosas cuando se puede.
+    fn paint(&mut self, st: &w::DrawState, bounds: Rect, tiled: bool, items: &dyn Fn(&mut Builder)) {
         if self.image.is_none() || st.alpha <= 0.0 {
             return;
         }
@@ -408,6 +461,9 @@ impl GfxCanvas {
             }
         }
         let Some(area) = area else { return };
+        if tiled && !unbounded && st.filters.is_empty() && !self.old_way() {
+            return self.paint_tiles(st, area, items);
+        }
         let mut layer = self.render_layer(area, items);
         self.filter(&mut layer, area, &st.filters);
         let mask = self.clip_mask(&st.clip, area);
@@ -591,7 +647,8 @@ impl w::CanvasBackend for GfxCanvas {
                 let Some(user) = to_user(path, &st.transform) else { return };
                 let up = gfx_path(&user);
                 let paint = paint.clone();
-                self.paint(st, bounds, &|b| GfxCanvas::fill_items(b, up.clone(), rule, &paint, &t, bounds));
+                let tiled = matches!(paint, w::CanvasPaint::Color(_)) || bounds.w * bounds.h < BIG_FILL;
+                self.paint(st, bounds, tiled, &|b| GfxCanvas::fill_items(b, up.clone(), rule, &paint, &t, bounds));
                 let _ = p;
             }
             w::DrawOp::Stroke { path, style, paint } => {
@@ -603,7 +660,7 @@ impl w::CanvasBackend for GfxCanvas {
                 let scale = t.mean_scale().max(1e-6);
                 let bounds = bounds.inflate(e * scale, e * scale);
                 let paint = paint.clone();
-                self.paint(st, bounds, &|b| match &paint {
+                self.paint(st, bounds, true, &|b| match &paint {
                     w::CanvasPaint::Color(c) => {
                         b.push_transform(t);
                         b.stroke_path(up.clone(), stroke.clone(), color(*c));
@@ -655,7 +712,7 @@ impl w::CanvasBackend for GfxCanvas {
                 {
                     return self.paint_copy(st, bounds, &img, copy);
                 }
-                self.paint(st, bounds, &|b| {
+                self.paint(st, bounds, false, &|b| {
                     b.push_transform(t);
                     b.draw_image_part(&img, s, d, q);
                     b.pop_transform();
@@ -682,7 +739,7 @@ impl w::CanvasBackend for GfxCanvas {
                 let bounds = device_bounds(&outline, &tt, 2.0 + sw * tt.mean_scale());
                 let paint = paint.clone();
                 let stroke = stroke.cloned();
-                self.paint(st, bounds, &|b| match (&stroke, &paint) {
+                self.paint(st, bounds, true, &|b| match (&stroke, &paint) {
                     (None, w::CanvasPaint::Color(c)) => {
                         b.push_transform(tt);
                         for (run, x0) in &laid.runs {

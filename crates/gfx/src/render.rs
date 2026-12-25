@@ -88,11 +88,21 @@ enum Op {
     Backdrop { geo: Geo, bbox: IRect, filters: Vec<Filter>, outset: i32 },
 }
 
+/// Lo que entrega [`Renderer::render_tiles`].
+pub enum Piece<'a> {
+    /// Una baldosa ya pintada: su caja y sus pixeles BGRA premultiplicados.
+    Tile(IRect, &'a [u8]),
+    /// Un tramo de una fila de un relleno de un color: desde (`x`, `y`), la cobertura de cada
+    /// pixel. Pintarlo es `blend_solid_mask(destino, color, cover)`.
+    Solid { x: i32, y: i32, color: u32, cover: &'a [u8] },
+}
+
 /// Rasterizador con caches de glifos.
 pub struct Renderer {
     pub options: RenderOptions,
     pub glyphs: GlyphCache,
     pub color_glyphs: ColorGlyphCache,
+    pixels_per_thread: i64,
 }
 
 fn lines_bbox(lines: &[[f32; 4]]) -> IRect {
@@ -209,7 +219,58 @@ fn shade_color(c: Color, f: f32) -> Color {
 
 impl Renderer {
     pub fn new(options: RenderOptions, glyph_budget: usize, color_glyph_budget: usize) -> Renderer {
-        Renderer { options, glyphs: GlyphCache::new(glyph_budget, GlyphRenderOptions::default()), color_glyphs: ColorGlyphCache::new(color_glyph_budget) }
+        let glyphs = GlyphCache::new(glyph_budget, GlyphRenderOptions::default());
+        Renderer { options, glyphs, color_glyphs: ColorGlyphCache::new(color_glyph_budget), pixels_per_thread: MIN_PIXELS_PER_THREAD }
+    }
+
+    /// Pixeles que ha de haber por cada hilo mas que se arranca. Quien pinta muchas cosas
+    /// pequenas seguidas lo sube: arrancar hilos y esperarlos cuesta mas que pintarlas.
+    pub fn set_pixels_per_thread(&mut self, pixels: i64) {
+        self.pixels_per_thread = pixels.max(1);
+    }
+
+    /// Pinta la lista sobre transparente por trozos, sin un destino entero: `emit` recibe cada
+    /// uno que algo puede tocar, y lo que no recibe queda transparente. Da lo mismo que
+    /// [`Self::render`] sobre un destino a cero, en este hilo y con la memoria de una baldosa.
+    /// Para listas sin fondo ni filtros de capa.
+    pub fn render_tiles(&self, list: &DisplayList, width: u32, height: u32, emit: &mut dyn FnMut(Piece<'_>)) {
+        let full = IRect::new(0, 0, width as i32, height as i32);
+        let mut r = Rasterizer::new(1, 1);
+        let ops = self.prepare(list, Part::default(), &mut r);
+        let th = self.options.tile_height.clamp(8, 1024) as i32;
+        let tw = self.options.tile_width.clamp(16, 4096) as i32;
+        let mut sc = Scratch { bounds: full, ..Scratch::default() };
+        let mut buf = Vec::new();
+        // Un solo relleno de un color (casi todo lo que pinta un lienzo): sin capa, se entrega la
+        // cobertura de los tramos de cada fila.
+        let lone = match ops.as_slice() {
+            [Op::Fill { geo: Geo::Lines(lines, rule), paint: PPaint::Solid(c), bbox }] => Some((lines, *rule, *c, *bbox)),
+            _ => None,
+        };
+        for y in (0..full.h).step_by(th as usize) {
+            for x in (0..full.w).step_by(tw as usize) {
+                let tile = IRect::new(x, y, tw.min(full.w - x), th.min(full.h - y));
+                if !ops.iter().any(|op| may_paint(op, tile)) {
+                    continue;
+                }
+                if let Some((lines, rule, color, bbox)) = lone {
+                    // La misma zona que rasteriza `render_tile`, para las mismas cuentas.
+                    let area = tile.intersect(&bbox);
+                    if area.is_empty() {
+                        continue;
+                    }
+                    feed_lines(lines, area, &mut sc.r);
+                    sc.r.accumulate_spans(rule, &mut sc.m1, &mut |row, from, cover| {
+                        emit(Piece::Solid { x: area.x + from as i32, y: area.y + row as i32, color, cover });
+                    });
+                    continue;
+                }
+                buf.clear();
+                buf.resize(tile.w as usize * tile.h as usize * 4, 0);
+                render_tile(&ops, &mut buf, (tile.w as usize * 4, tile.x, tile.y), tile, 0, &mut sc, 0);
+                emit(Piece::Tile(tile, &buf));
+            }
+        }
     }
 
     fn paint(&self, p: &Paint, t: &Transform) -> Option<PPaint> {
@@ -765,7 +826,7 @@ impl Renderer {
         let backdrops = self.backdrops(&ops, &dmg, full, bg, &filtered);
         // Por debajo de cierta superficie cuesta mas arrancar un hilo que pintar.
         let pixels: i64 = dmg.iter().map(|d| i64::from(d.w) * i64::from(d.h)).sum();
-        let threads = self.options.threads.clamp(1, 64).min((pixels / MIN_PIXELS_PER_THREAD) as usize + 1);
+        let threads = self.options.threads.clamp(1, 64).min((pixels / self.pixels_per_thread) as usize + 1);
         let rows_per_band = th as usize;
         let bands: Vec<(usize, &mut [u8])> = target
             .chunks_mut(stride * rows_per_band)
@@ -848,7 +909,7 @@ impl Renderer {
                     let mut under = vec![0u8; w * h * 4];
                     filtered.fetch_add((w * h) as u64, std::sync::atomic::Ordering::Relaxed);
                     let rows = 32usize;
-                    let threads = self.options.threads.clamp(1, 64).min(w * h / MIN_PIXELS_PER_THREAD as usize + 1);
+                    let threads = self.options.threads.clamp(1, 64).min(w * h / self.pixels_per_thread as usize + 1);
                     let queue = Mutex::new(under.chunks_mut(w * 4 * rows).enumerate().collect::<Vec<_>>());
                     let work = || {
                         let mut sc = Scratch { bounds: full, backdrops: out.clone(), ..Scratch::default() };
@@ -949,6 +1010,19 @@ impl Surf<'_> {
     }
 }
 
+/// Deja en `r` los bordes que cruzan las filas de `region`, en sus coordenadas.
+fn feed_lines(lines: &[[f32; 4]], region: IRect, r: &mut Rasterizer) {
+    r.reset(region.w as usize, region.h as usize);
+    let (ox, oy) = (region.x as f32, region.y as f32);
+    for s in lines.iter() {
+        // Lo que queda entero a la derecha no cubre nada de la zona.
+        if s[1].max(s[3]) < oy || s[1].min(s[3]) > oy + region.h as f32 || s[0].min(s[2]) >= region.right() as f32 {
+            continue;
+        }
+        r.line(s[0] - ox, s[1] - oy, s[2] - ox, s[3] - oy);
+    }
+}
+
 /// Rasteriza una geometria en `region` como mascara completa (region.w * region.h).
 fn raster_geo(g: &Geo, region: IRect, r: &mut Rasterizer, out: &mut Vec<u8>) {
     let n = (region.w.max(0) * region.h.max(0)) as usize;
@@ -975,14 +1049,7 @@ fn raster_geo(g: &Geo, region: IRect, r: &mut Rasterizer, out: &mut Vec<u8>) {
             }
         }
         Geo::Lines(lines, rule) => {
-            r.reset(region.w as usize, region.h as usize);
-            let (ox, oy) = (region.x as f32, region.y as f32);
-            for s in lines.iter() {
-                if s[1].max(s[3]) < oy || s[1].min(s[3]) > oy + region.h as f32 {
-                    continue;
-                }
-                r.line(s[0] - ox, s[1] - oy, s[2] - ox, s[3] - oy);
-            }
+            feed_lines(lines, region, r);
             r.accumulate(*rule, out, region.w as usize);
         }
     }
@@ -1027,6 +1094,35 @@ fn emit(surf: &mut Surf, clip: &Clip, area: IRect, mask: Option<(&[u8], IRect)>,
                 blend_row(dst, &sc_src[..len], cov);
             }
         }
+    }
+}
+
+/// Si la operacion puede dejar algo en `tile`. Las que no dibujan dicen que no; las dudosas, que si.
+fn may_paint(op: &Op, tile: IRect) -> bool {
+    match op {
+        Op::Fill { geo, bbox, .. } => {
+            if !bbox.intersects(&tile) {
+                return false;
+            }
+            let Geo::Lines(lines, _) = geo else { return true };
+            // Con bordes solo a un lado de la baldosa no hay nada dentro: a la derecha no la
+            // cubren y los contornos cerrados que quedan enteros a la izquierda se anulan.
+            let (mut left, mut right) = (false, false);
+            for s in lines.iter() {
+                if s[1].max(s[3]) <= tile.y as f32 || s[1].min(s[3]) >= tile.bottom() as f32 {
+                    continue;
+                }
+                left |= s[0].min(s[2]) < tile.right() as f32;
+                right |= s[0].max(s[2]) > tile.x as f32;
+                if left && right {
+                    return true;
+                }
+            }
+            false
+        }
+        Op::Masks { bbox, .. } | Op::Bitmaps { bbox, .. } => bbox.intersects(&tile),
+        Op::PushClip(..) | Op::PopClip => false,
+        _ => true,
     }
 }
 

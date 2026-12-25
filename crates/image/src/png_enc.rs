@@ -153,8 +153,9 @@ fn plain_is_smaller(width: usize, height: usize, rgba: &[u8], format: PixelForma
 }
 
 /// Las filas que van a DEFLATE y el nivel con que comprimirlas. En las fotos y degradados,
-/// filtradas y por el camino rapido, que ahorra casi todo el tiempo. Los dibujos planos ya
-/// comprimen deprisa con el nivel 4, y el rapido los dejaba bastante mayores.
+/// filtradas y por el camino rapido, que ahorra casi todo el tiempo. Los dibujos planos quedaban
+/// bastante mayores con el: sin filtrar comprimen deprisa con el nivel 4, y filtrados van con el 2,
+/// que ocupa poco mas que el 4 y tarda menos de la mitad.
 fn scanlines(width: usize, height: usize, rgba: &[u8], format: PixelFormat, bpp: usize) -> (Vec<u8>, u8) {
     if !flat(rgba) {
         return (filtered_rows(width, height, rgba, format, bpp), 1);
@@ -162,7 +163,7 @@ fn scanlines(width: usize, height: usize, rgba: &[u8], format: PixelFormat, bpp:
     if plain_is_smaller(width, height, rgba, format, bpp) {
         return (plain_rows(width, height, rgba, format, bpp), 4);
     }
-    (filtered_rows(width, height, rgba, format, bpp), 4)
+    (filtered_rows(width, height, rgba, format, bpp), 2)
 }
 
 /// Codifica `rgba` (`width * height * 4` bytes) como PNG. Si todos los pixeles son opacos
@@ -269,7 +270,7 @@ mod tests {
         let gradient = image(&|x, _| [(x / 8) as u8, 90, (255 - x / 8) as u8]);
         let mut grain = noise(9, w * h * 4);
         grain.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
-        for (name, rgba, level, unfiltered) in [("pagina", page, 4, Some(true)), ("degradado", gradient, 4, Some(false)), ("grano", grain, 1, None)] {
+        for (name, rgba, level, unfiltered) in [("pagina", page, 4, Some(true)), ("degradado", gradient, 2, Some(false)), ("grano", grain, 1, None)] {
             let (raw, got) = scanlines(w, h, &rgba, PixelFormat::Straight, 3);
             assert_eq!(got, level, "{name}");
             // En el grano manda la regla de la menor suma, fila a fila.

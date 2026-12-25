@@ -41,15 +41,33 @@ pub fn blend_solid(dst: &mut [u8], c: u32) {
 
 /// Fuente sobre destino con color solido y cobertura por pixel (ya combinada con el recorte).
 pub fn blend_solid_mask(dst: &mut [u8], c: u32, cov: &[u8]) {
-    let s = c.to_le_bytes().map(|v| v as u32);
-    let sa = s[3];
-    for (d, &m) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cov) {
-        let m = m as u32;
-        let a = div255(sa * m);
-        let inv = 255 - a;
-        for k in 0..4 {
-            d[k] = (div255(s[k] * m) + div255(d[k] as u32 * inv)) as u8;
+    let dst = dst.as_chunks_mut::<4>().0;
+    let n = dst.len().min(cov.len());
+    let (blocks, rest) = dst[..n].as_chunks_mut::<16>();
+    let (covered, last) = cov[..n].as_chunks::<16>();
+    // Por tramos: los vacios se saltan y los llenos se pintan como en `blend_solid`, que da lo mismo.
+    for (d, m) in blocks.iter_mut().zip(covered) {
+        match u128::from_ne_bytes(*m) {
+            0 => {}
+            u128::MAX => blend_solid(d.as_flattened_mut(), c),
+            _ => d.iter_mut().zip(m).filter(|(_, m)| **m != 0).for_each(|(d, &m)| blend_pixel(d, c, m)),
         }
+    }
+    for (d, &m) in rest.iter_mut().zip(last) {
+        if m != 0 {
+            blend_pixel(d, c, m);
+        }
+    }
+}
+
+#[inline(always)]
+fn blend_pixel(d: &mut [u8; 4], c: u32, m: u8) {
+    let s = c.to_le_bytes().map(u32::from);
+    let m = u32::from(m);
+    let a = div255(s[3] * m);
+    let inv = 255 - a;
+    for k in 0..4 {
+        d[k] = (div255(s[k] * m) + div255(u32::from(d[k]) * inv)) as u8;
     }
 }
 
@@ -856,6 +874,44 @@ mod tests {
                 composite_row_steady(&mut b, &src, cov, opacity, mode);
                 assert_eq!(a, b, "{mode:?} {opacity}");
             }
+        }
+    }
+
+    /// Saltar lo vacio y pintar los tramos llenos como un color solido da lo mismo que la cuenta
+    /// pixel a pixel, sea cual sea el largo de la fila.
+    #[test]
+    fn a_masked_solid_is_the_same_as_pixel_by_pixel() {
+        use crate::geom::Color;
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for round in 0..2000 {
+            let a = [0, 40, 255][round % 3] as u8;
+            let c = Color::rgba(next(256) as u8, next(256) as u8, next(256) as u8, a).premul();
+            let n = next(70) as usize;
+            let mut cov = vec![0u8; n];
+            for run in cov.chunks_mut(1 + next(24) as usize) {
+                match next(4) {
+                    0 => run.fill(255),
+                    1 => run.iter_mut().for_each(|v| *v = next(256) as u8),
+                    _ => {}
+                }
+            }
+            let mut got: Vec<u8> = (0..n * 4).map(|_| next(256) as u8).collect();
+            let mut want = got.clone();
+            for (d, &m) in want.as_chunks_mut::<4>().0.iter_mut().zip(&cov) {
+                let (s, m) = (c.to_le_bytes(), u32::from(m));
+                let inv = 255 - div255(u32::from(s[3]) * m);
+                for k in 0..4 {
+                    d[k] = (div255(u32::from(s[k]) * m) + div255(u32::from(d[k]) * inv)) as u8;
+                }
+            }
+            blend_solid_mask(&mut got, c, &cov);
+            assert_eq!(got, want, "ronda {round}: color {c:08x}, {cov:?}");
         }
     }
 }

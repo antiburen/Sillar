@@ -149,6 +149,74 @@ fn whole_canvases_are_the_same_as_without_the_integer_mixing_and_the_direct_copy
     assert!(direct > 1000, "{direct}");
 }
 
+/// Pintar por baldosas los rellenos y trazos da los mismos pixeles que pintar una capa del
+/// tamano de su caja, con lienzos de muchas baldosas y trazos que cruzan unas y no otras.
+#[test]
+fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
+    use w::CanvasBackend;
+    use w::PathVerb as V;
+    let kit = CanvasKit::new(Arc::new(FontDb::new(Vec::new(), Arc::new(DirSource::new(std::path::Path::new("no-fonts"))), 1 << 16)));
+    let (width, height) = (700u32, 150u32);
+    let pattern = bitmap(&mut Rng(99), 9, 7);
+    for seed in 0..120 {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 + seed * 2);
+        let (mut new, mut old) = (canvas(&kit, width, height, false), canvas(&kit, width, height, true));
+        for step in 0..6 {
+            let mut st = state(&mut rng);
+            if rng.one_in(2) {
+                st.op = w::CompositeOp::SourceOver;
+                st.filters = Vec::new();
+            }
+            let mut path = w::CanvasPath { verbs: Vec::new(), points: Vec::new() };
+            let point = |rng: &mut Rng| [rng.coordinate(-60, 760), rng.coordinate(-40, 190)];
+            for _ in 0..1 + rng.below(3) {
+                path.verbs.push(V::Move);
+                path.points.push(point(&mut rng));
+                for _ in 0..1 + rng.below(5) {
+                    let (verb, n) = [(V::Line, 1), (V::Line, 1), (V::Quad, 2), (V::Cubic, 3)][rng.below(4) as usize];
+                    path.verbs.push(verb);
+                    for _ in 0..n {
+                        path.points.push(point(&mut rng));
+                    }
+                }
+                if rng.one_in(3) {
+                    path.verbs.push(V::Close);
+                }
+            }
+            let paint = match rng.below(6) {
+                0 => w::CanvasPaint::Gradient(Arc::new(w::GradientSpec {
+                    shape: w::GradientShape::Linear { x0: 10.0, y0: 5.0, x1: 600.0, y1: 120.0 },
+                    stops: vec![(0.0, rng.colour()), (0.4, rng.colour()), (1.0, rng.colour())],
+                })),
+                1 => w::CanvasPaint::Pattern(Arc::new(w::PatternSpec {
+                    image: pattern.clone(),
+                    repeat_x: true,
+                    repeat_y: true,
+                    transform: [1.0, 0.0, 0.0, 1.0, 2.5, 1.0],
+                })),
+                _ => w::CanvasPaint::Color(rng.colour()),
+            };
+            let style = w::StrokeStyle {
+                width: [1.0, 2.0, 0.4, 9.0, 40.0][rng.below(5) as usize],
+                cap: rng.below(3) as u8,
+                join: rng.below(3) as u8,
+                miter_limit: 10.0,
+                dashes: if rng.one_in(5) { vec![7.0, 4.0] } else { Vec::new() },
+                dash_offset: 1.5,
+            };
+            let kind = rng.below(3);
+            for c in [&mut new, &mut old] {
+                let op = match kind {
+                    0 => w::DrawOp::Fill { path: &path, even_odd: step % 2 == 0, paint: &paint },
+                    _ => w::DrawOp::Stroke { path: &path, style: &style, paint: &paint },
+                };
+                c.draw(&st, op);
+            }
+            assert!(new.image.as_ref().map(|i| &i.data) == old.image.as_ref().map(|i| &i.data), "seed {seed} step {step}: {st:?} kind {kind} {style:?}");
+        }
+    }
+}
+
 /// `putImageData`: recorta al lienzo, premultiplica y no lee mas de lo que le dan.
 #[test]
 fn write_clips_and_premultiplies() {
