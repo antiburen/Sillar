@@ -2042,3 +2042,116 @@ fn cancelling_a_streamed_upload_releases_its_source() {
     let _ = done.send(());
     server.join().unwrap();
 }
+
+/// Un servidor con `/p/` tras `Basic` (usuario `u`, contrasena `clave`, `realm` "casa"); lo de
+/// `/p/dir/fija` se puede guardar.
+fn protected() -> Server {
+    serve(|s, req, _| {
+        if req.header("authorization").as_deref() != Some("Basic dTpjbGF2ZQ==") {
+            return respond(s, "401 Unauthorized", &[("WWW-Authenticate", "Basic realm=\"casa\""), ("Cache-Control", "max-age=600")], b"sin clave");
+        }
+        let cache = if req.line().contains("/fija") { "max-age=600" } else { "no-store" };
+        respond(s, "200 OK", &[("Cache-Control", cache)], b"dentro")
+    })
+}
+
+/// Las cabeceras `Authorization` de las peticiones llegadas desde la ultima vez.
+fn sent_auth(srv: &Server) -> Vec<Option<String>> {
+    srv.reqs.lock().unwrap().drain(..).map(|r| r.header("authorization")).collect()
+}
+
+fn status(c: &Client, r: Request) -> (u16, bool) {
+    let (head, _, _) = c.fetch(r).collect().unwrap();
+    (head.status, head.from_cache)
+}
+
+#[test]
+fn a_login_is_sent_to_its_own_site_only() {
+    let srv = protected();
+    let c = http_client();
+    let ok = Some("Basic dTpjbGF2ZQ==".to_string());
+    let page = srv.url("/");
+    let other = Url::parse("http://otra.test/").unwrap();
+    let own = |path: &str| from_page(srv.url(path), &page, &page);
+    let foreign = |path: &str| {
+        let mut r = from_page(srv.url(path), &other, &other);
+        r.credentials = CredentialsMode::Include;
+        r
+    };
+    // Sin nada guardado, un solo 401: igual que despues para otro sitio.
+    assert_eq!(status(&c, own("/p/dir/x")).0, 401);
+    assert_eq!(sent_auth(&srv), [None]);
+    assert!(c.remember_login(&srv.url("/p/dir/x"), "casa", "u", "clave"));
+    // En su directorio va por delante; fuera, contesta al 401 sin volver a preguntar.
+    assert_eq!(status(&c, own("/p/dir/y")).0, 200);
+    assert_eq!(sent_auth(&srv), std::slice::from_ref(&ok));
+    assert_eq!(status(&c, own("/p/otro")).0, 200);
+    assert_eq!(sent_auth(&srv), [None, ok.clone()]);
+    assert_eq!(status(&c, Request::navigate(srv.url("/p/dir/z"))).0, 200);
+    assert_eq!(sent_auth(&srv), std::slice::from_ref(&ok));
+    // Otro sitio no la hace mandar, ni se distingue de no tenerla.
+    assert_eq!(status(&c, foreign("/p/dir/x")).0, 401);
+    assert_eq!(status(&c, foreign("/p/no-hay")).0, 401);
+    assert_eq!(sent_auth(&srv), [None, None]);
+    // Navegar arriba desde otro sitio: con GET si, con POST no.
+    let mut from_other = Request::navigate(srv.url("/p/dir/x"));
+    from_other.initiator = Some(other.origin());
+    from_other.initiator_address_space = AddressSpace::Local;
+    let mut post = from_other.clone();
+    post.method = Method::Post;
+    assert_eq!(status(&c, from_other).0, 200);
+    assert_eq!(status(&c, post).0, 401);
+    assert_eq!(sent_auth(&srv), [ok.clone(), None]);
+    // Sin credenciales, nada; y la cabecera de la pagina no se toca ni cuesta lo guardado.
+    let mut omit = own("/p/dir/x");
+    omit.credentials = CredentialsMode::Omit;
+    assert_eq!(status(&c, omit).0, 401);
+    let mut mine = own("/p/dir/x");
+    mine.headers.set("authorization", "Basic cHJvcGlh");
+    assert_eq!(status(&c, mine).0, 401);
+    assert_eq!(sent_auth(&srv), [None, Some("Basic cHJvcGlh".to_string())]);
+    assert_eq!(status(&c, own("/p/dir/x")).0, 200);
+    assert_eq!(sent_auth(&srv), std::slice::from_ref(&ok));
+    // La que el servidor no quiere se olvida.
+    assert!(c.remember_login(&srv.url("/p/dir/x"), "casa", "u", "mala"));
+    assert_eq!(status(&c, own("/p/dir/x")).0, 401);
+    assert_eq!(sent_auth(&srv), [Some("Basic dTptYWxh".to_string())]);
+    assert_eq!(status(&c, own("/p/dir/x")).0, 401);
+    assert_eq!(sent_auth(&srv), [None]);
+}
+
+#[test]
+fn what_a_password_got_stays_in_memory_and_goes_with_it() {
+    let base = std::env::temp_dir().join(format!("rsm-net-auth-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let srv = protected();
+    let c = Client::new(Config { profile_dir: Some(base.clone()), ..Config::default() }).unwrap();
+    c.allow_http("127.0.0.1");
+    let page = srv.url("/");
+    let get = |omit: bool| {
+        let mut r = from_page(srv.url("/p/dir/fija"), &page, &page);
+        if omit {
+            r.credentials = CredentialsMode::Omit;
+        }
+        r
+    };
+    assert!(c.remember_login(&srv.url("/p/dir/"), "casa", "u", "clave"));
+    assert_eq!(status(&c, get(false)), (200, false));
+    assert_eq!(status(&c, get(false)), (200, true));
+    // Sin credenciales no sale de la cache (es otra entrada).
+    assert_eq!(status(&c, get(true)).0, 401);
+    let on_disk = || std::fs::read_dir(base.join("cache")).map_or(0, |d| d.flatten().filter(|f| f.metadata().is_ok_and(|m| m.len() > 0)).count());
+    let before = on_disk();
+    c.forget_logins();
+    assert_eq!(status(&c, get(false)).0, 401);
+    // En el disco no llego a haber ninguna respuesta con contrasena: solo los 401 sin ella.
+    let holds = |what: &[u8]| {
+        std::fs::read_dir(base.join("cache"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|f| std::fs::read(f.path()).is_ok_and(|b| b.windows(what.len()).any(|w| w == what)))
+    };
+    assert!(!holds(b"dentro"), "{before}");
+    let _ = std::fs::remove_dir_all(&base);
+}

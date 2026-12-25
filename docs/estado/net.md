@@ -111,6 +111,16 @@ no. Igual que Chrome en los 22 (las cookies de terceros siguen su propia politic
 Chrome envia las cookies (medido en esa misma comparacion) y se sigue a Chrome.
 Pendiente: informes (`report-to`, `-Report-Only`, Reporting API) y marcos `credentialless`.
 
+Autenticación HTTP `Basic` (`auth.rs`): los desafíos de `WWW-Authenticate` se analizan uno a uno (varios en una
+cabecera, cabecera repetida, comillas y escapes), con topes de 8 KiB, 64 elementos y 1 KiB de `realm`; si no se ofrece
+`Basic`, el 401 se enseña tal cual. Las credenciales viven solo en memoria, por origen y `realm` y, dentro, por
+directorio: a las rutas de debajo de una ya autenticada se mandan de antemano, y otra ruta que las pide recibe las de su
+`realm` tras el 401, sin preguntar. Más estricto que Chrome: solo van a peticiones del mismo sitio (iniciador y documento
+de arriba) y a navegaciones `GET` de la pestaña desde otro sitio, nunca a subrecursos de otro sitio; tampoco sin
+`credentials` ni cuando la petición trae su `Authorization`. Una credencial que recibe un 401 se olvida. Lo conseguido
+con contraseña se guarda en la caché solo en memoria, y un 401 no se guarda. Se olvida todo al cerrar la última ventana
+de incógnito (la de incógnito es otra) y al salir. Probado solo contra servidores en loopback.
+
 Cabeceras de petición en el orden de Chrome (pseudo-campos de HTTP/2 incluidos: `:method`, `:authority`, `:scheme`,
 `:path`). Client Hints de agente de usuario (apagadas por defecto, ver webapi.md): las de baja entropía (`Sec-CH-UA`, `-Mobile`, `-Platform`) en toda petición a
 un origen confiable; las de alta entropía, las que pidió con `Accept-CH` el origen de nivel superior (en la respuesta a una
@@ -141,7 +151,8 @@ GREASE, ni extensiones). Capturado en loopback:
 Probar el ClientHello exige un cliente TLS propio (también hará falta para Linux); con Schannel no hay forma.
 
 No soportado o pendiente:
-- HTTP/3 y autenticación HTTP. Las respuestas 206 no se guardan en caché.
+- HTTP/3. Las respuestas 206 no se guardan en caché.
+- De la autenticación HTTP, solo `Basic` (ver arriba): sin `Digest`, NTLM, Negotiate ni la del proxy.
 - Prioridades: se envía la cabecera `priority` (RFC 9218) como Chrome, solo en HTTP/2 (documento, hojas y fuentes
   antes que scripts, y estos antes que imágenes), pero el cliente no reordena sus propias peticiones.
 - Cuerpos de subida en streaming: el cuerpo se tiene entero antes de pedir (`Body`; `upload_progress` avisa de lo

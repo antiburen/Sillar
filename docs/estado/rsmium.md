@@ -27,6 +27,14 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   - Sin aviso en la consola al suprimirlos ni marca en la pestaña de un `alert` pendiente.
   - `window.print()` no existe (llamarlo lanza `TypeError`).
   `beforeunload` solo pregunta con activación del usuario y nunca retiene (ver abajo).
+- Usuario y contraseña (401 con `Basic`, ver net.md): de momento solo pregunta la navegación de la pestaña; marcos,
+  subrecursos, `XMLHttpRequest` y `usuario:clave@` en la URL todavía no, ni una navegación que atiende un service worker.
+  El diálogo es del navegador, cuelga de la barra, dice el origen y no el `realm`, avisa si la contraseña va sin cifrar y
+  saca la página de pantalla completa. Mientras, no se ve la página anterior y la barra enseña la dirección que pregunta.
+  Se puede cambiar de pestaña, navegar o cerrar; cancelar enseña la respuesta del servidor. Sin pregunta para un `POST`
+  de otro sitio ni para lo que se descargaría. Para no dejar adivinar claves ni insistir: tras 3 rechazos seguidos de un
+  origen en la pestaña, o tras cancelar un ámbito, no se vuelve a preguntar hasta que navegue el usuario (una recarga del script no
+  cuenta), y como mucho por 3 ámbitos. No se guardan en el gestor de contraseñas.
 - Permisos: cerrar tres veces la pregunta de un origen sin contestarla lo bloquea una semana (como Chrome), hasta que se
   restablecen sus permisos.
 - Portapapeles: que una página lo lea pregunta y la decisión se recuerda para su origen; las preguntas de lectura de

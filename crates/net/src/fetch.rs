@@ -196,6 +196,7 @@ struct Resp {
 }
 
 struct StorePlan {
+    signed_in: bool,
     key: String,
     vary: Vec<(String, Option<String>)>,
     request_time: i64,
@@ -729,12 +730,48 @@ impl Fetcher {
                 h.append("cookie", &c);
             }
         }
+        if self.sends_auth(url)
+            && let Some(v) = self.inner.auth.preemptive(url)
+        {
+            h.append("authorization", &v);
+        }
         for (n, v) in self.author_headers.iter() {
             if n != "user-agent" {
                 h.append(n, v);
             }
         }
         h
+    }
+
+    /// La contrasena del usuario va con las credenciales y solo en primera parte, como una cookie
+    /// `SameSite=Lax`: otro sitio no la hace mandar, salvo al navegar arriba con GET. La cabecera
+    /// propia de la pagina no se toca.
+    fn sends_auth(&self, url: &Url) -> bool {
+        self.include_credentials(url) && self.same_site_ctx(url) != SameSiteContext::CrossSite && !self.author_headers.contains("authorization")
+    }
+
+    /// Un 401 que pide `Basic`: con lo que el usuario ya contesto a ese `realm` se repite una vez,
+    /// y lo que el servidor no quiere se olvida.
+    fn answer_challenge(&mut self, url: &Url, send: &mut Headers, body: &Body, resp: Resp) -> Result<Resp, NetError> {
+        if resp.status != 401 || !self.sends_auth(url) || self.inner.auth.is_empty() {
+            return Ok(resp);
+        }
+        let Some(realm) = crate::auth::basic_realm(&resp.headers) else { return Ok(resp) };
+        let Some(known) = self.inner.auth.for_realm(url, &realm) else { return Ok(resp) };
+        if send.get("authorization") == Some(known.as_str()) {
+            self.inner.auth.rejected(url, &realm, &known);
+            return Ok(resp);
+        }
+        send.set("authorization", &known);
+        drop(resp);
+        let method = self.method.clone();
+        let resp = self.network(url, &method, send, body, true)?;
+        if resp.status != 401 {
+            self.inner.auth.accepted(url, &realm);
+        } else if crate::auth::basic_realm(&resp.headers).as_ref() == Some(&realm) {
+            self.inner.auth.rejected(url, &realm, &known);
+        }
+        Ok(resp)
     }
 
     /// Cache HTTP + red (HTTP-network-or-cache fetch).
@@ -782,7 +819,10 @@ impl Fetcher {
         let request_time = time::now();
         let body = self.body.clone();
         let method = self.method.clone();
-        let mut resp = self.network(url, &method, &send, &body, self.include_credentials(url))?;
+        let resp = self.network(url, &method, &send, &body, self.include_credentials(url))?;
+        let mut resp = self.answer_challenge(url, &mut send, &body, resp)?;
+        // Lo obtenido con la contrasena del usuario no va al disco, y se va con ella.
+        let signed_in = send.contains("authorization") && !self.author_headers.contains("authorization");
         let response_time = time::now();
         resp.identity = new_identity()?;
         if let Some(entry) = revalidate
@@ -801,7 +841,7 @@ impl Fetcher {
             // Lo que vale es de donde vino la revalidacion.
             updated.address_space = resp.space();
             if merged && cache::is_storable(updated.status, &self.author_headers, &updated.headers, false) {
-                self.inner.cache.store(&key, updated.clone());
+                self.inner.cache.keep(&key, updated.clone(), signed_in);
             }
             let mut r = Resp::from_cache(&updated);
             // Las cookies del 304 si se procesan.
@@ -823,12 +863,14 @@ impl Fetcher {
                 }
             }
         }
+        // Un 401 guardado contestaria tambien despues de tener la contrasena.
         if cacheable
             && mode != CacheMode::NoStore
+            && resp.status != 401
             && cache::is_storable(resp.status, &self.author_headers, &resp.headers, self.author_headers.contains("authorization"))
             && let Some(vary) = cache::vary_values(&resp.headers, &headers)
         {
-            resp.store = Some(StorePlan { key, vary, request_time, response_time });
+            resp.store = Some(StorePlan { key, vary, request_time, response_time, signed_in });
         }
         Ok(resp)
     }
@@ -1392,7 +1434,8 @@ impl Fetcher {
         if let (Some(plan), Some(body)) = (resp.store.take(), tee) {
             let mut headers = resp.headers.clone();
             headers.remove("set-cookie");
-            self.inner.cache.store(
+            let signed_in = plan.signed_in;
+            self.inner.cache.keep(
                 &plan.key,
                 CachedResponse {
                     url: plan.key.clone(),
@@ -1406,6 +1449,7 @@ impl Fetcher {
                     address_space: resp.space(),
                     identity: resp.identity,
                 },
+                signed_in,
             );
         }
         let timing = self.rec.body(received, decoded, resp.from_cache, tainting == ResponseType::Opaque);

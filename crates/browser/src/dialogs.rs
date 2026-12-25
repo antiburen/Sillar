@@ -36,8 +36,10 @@ pub(crate) fn next_focus() -> u64 {
 /// Donde esta el foco del teclado dentro del dialogo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
-    /// Aceptar, o el campo de `prompt`: donde empieza.
+    /// Aceptar, o el campo de `prompt` o de usuario: donde empieza.
     Ok,
+    /// El campo de la contrasena.
+    Password,
     Cancel,
     Mute,
 }
@@ -64,7 +66,7 @@ pub struct PageDialog {
     /// Se ofrece no dejar abrir mas, y esta marcado.
     offer_mute: bool,
     mute: bool,
-    stop: Stop,
+    pub(crate) stop: Stop,
     /// Es el del navegador para reenviar un formulario (ver `repost`).
     pub(crate) resend: Option<std::sync::Arc<crate::repost::Sent>>,
     /// Es del navegador antes de dar una carpeta (el numero de su selector) o para decir que no
@@ -72,6 +74,8 @@ pub struct PageDialog {
     pub(crate) upload: Option<u32>,
     /// Lo que dice el boton de aceptar de los de arriba.
     accept: &'static s::Text,
+    /// Es el del navegador que pide usuario y contrasena (ver `auth_prompt`).
+    pub(crate) auth: Option<Box<crate::auth_prompt::Fields>>,
 }
 
 impl PageDialog {
@@ -95,7 +99,16 @@ impl PageDialog {
             resend: None,
             upload: None,
             accept: s::UPLOAD,
+            auth: None,
         }
+    }
+
+    /// El de usuario y contrasena de la navegacion `nav`, al origen `origin`.
+    pub(crate) fn sign_in(page: PageId, nav: u32, origin: String, fields: crate::auth_prompt::Fields) -> PageDialog {
+        let mut d = PageDialog::new(page, nav, DialogKind::Prompt, "", origin, "");
+        d.auth = Some(Box::new(fields));
+        d.answered = true;
+        d
     }
 
     /// El de dar una carpeta al selector `chooser`: como en Chrome parte de Cancelar, para que un
@@ -139,6 +152,9 @@ impl PageDialog {
         if self.kind == DialogKind::BeforeUnload || self.resend.is_some() || self.upload.is_some() {
             return vec![self.origin.clone()];
         }
+        if self.auth.is_some() {
+            return origin::lines(&self.origin, s::sign_in_to, fits);
+        }
         match (self.origin.as_str(), self.embedded) {
             ("null", false) => vec![s::THIS_PAGE_SAYS.to_string()],
             ("null", true) => vec![s::EMBEDDED_PAGE_SAYS.to_string()],
@@ -150,7 +166,8 @@ impl PageDialog {
     /// Las paradas del tabulador, en orden.
     fn stops(&self) -> impl Iterator<Item = Stop> {
         let cancel = self.kind != DialogKind::Alert;
-        [Some(Stop::Ok), cancel.then_some(Stop::Cancel), self.offer_mute.then_some(Stop::Mute)].into_iter().flatten()
+        let password = self.auth.is_some().then_some(Stop::Password);
+        [Some(Stop::Ok), password, cancel.then_some(Stop::Cancel), self.offer_mute.then_some(Stop::Mute)].into_iter().flatten()
     }
 }
 
@@ -212,8 +229,8 @@ impl App {
             tab.dialog_log = DialogLog { doc: Some((page, doc)), ..DialogLog::default() };
         }
         // Con uno del navegador delante, o sin permiso para mas, se descarta.
-        let dropped =
-            tab.dialog_log.muted || tab.dialog.as_ref().is_some_and(|d| d.kind == DialogKind::BeforeUnload || d.resend.is_some() || d.upload.is_some());
+        let browsers = |d: &PageDialog| d.kind == DialogKind::BeforeUnload || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
+        let dropped = tab.dialog_log.muted || tab.dialog.as_ref().is_some_and(browsers);
         if dropped || (!front && kind != DialogKind::Alert) {
             return self.s.procs.dialog_reply(page, id, false, None);
         }
@@ -237,15 +254,22 @@ impl App {
         for w in 0..self.windows.len() {
             for t in 0..self.windows[w].tabs.len() {
                 let front = self.dialog_in_front(w, t);
-                let Some(d) = &self.windows[w].tabs[t].dialog else { continue };
+                // Una navegacion que sigue esperando no se queda sin su dialogo.
+                self.show_login(w, t);
+                let tab = &self.windows[w].tabs[t];
+                let Some(d) = &tab.dialog else { continue };
                 if d.kind == DialogKind::BeforeUnload {
                     continue;
                 }
                 let (page, id, answered, was) = (d.page, d.id, d.answered, d.front);
-                // Ya no estan el documento o el marco que lo abrio: no hay a quien contestar.
-                let gone = self.s.procs.page_doc(page) != d.doc || (!answered && !self.s.procs.dialog_waiting(page, id));
+                // Ya no estan el documento o el marco que lo abrio, o la navegacion que preguntaba: no
+                // hay a quien contestar.
+                let gone = match d.auth {
+                    Some(_) => tab.nav.as_ref().is_none_or(|n| n.auth.is_none() || n.id as u32 != id),
+                    None => self.s.procs.page_doc(page) != d.doc || (!answered && !self.s.procs.dialog_waiting(page, id)),
+                };
                 // Al dejar de estar delante se cancelan, salvo los `alert` y el de reenviar, que esperan.
-                let stays = d.kind == DialogKind::Alert || d.resend.is_some() || d.upload.is_some();
+                let stays = d.kind == DialogKind::Alert || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
                 if gone || (was && !front && !stays) {
                     self.drop_dialog(w, t);
                 } else if front != was {
@@ -294,6 +318,11 @@ impl App {
         let tab = win.tab_mut();
         if let Some(d) = tab.dialog.take() {
             tab.dialog_log.muted |= d.mute;
+            if let Some(fields) = &d.auth {
+                win.focus = Focus::Content;
+                win.redraw();
+                return self.login_answered(w, accepted, &d.edit.text, fields);
+            }
             if let Some(sent) = &d.resend {
                 win.focus = Focus::Content;
                 win.redraw();
@@ -315,6 +344,9 @@ impl App {
 impl BrowserWindow {
     /// El dialogo sobre el contenido `c`.
     pub(crate) fn paint_dialog(&self, p: &mut Painter<'_, Hit>, t: &Theme, c: Rect, d: &PageDialog) {
+        if let Some(fields) = &d.auth {
+            return self.paint_login(p, t, c, d, fields);
+        }
         let w = WIDTH.min(c.w - 24.0);
         let x = c.x + (c.w - w) / 2.0;
         p.rect(c, Color::rgba(0, 0, 0, 0x30));
@@ -409,7 +441,7 @@ impl BrowserWindow {
         }
         let back = k.mods.shift;
         let Some(d) = &self.tab().dialog else { return };
-        let (stop, field) = (d.stop, d.kind == DialogKind::Prompt && d.stop == Stop::Ok);
+        let (stop, field) = (d.stop, d.kind == DialogKind::Prompt && matches!(d.stop, Stop::Ok | Stop::Password));
         let stops: Vec<Stop> = d.stops().collect();
         match k.key {
             vk::TAB => {
@@ -426,7 +458,17 @@ impl BrowserWindow {
             _ => {
                 let clip = s.clipboard;
                 if let Some(d) = &mut self.tab_mut().dialog {
-                    Self::edit_key(&mut d.edit, k, clip);
+                    match &mut d.auth {
+                        // La contrasena se puede pegar, no copiar.
+                        Some(a) if d.stop == Stop::Password => {
+                            if !(k.mods.ctrl && matches!(k.key, 0x43 | 0x58)) {
+                                Self::edit_key(&mut a.password, k, clip);
+                            }
+                        }
+                        _ => {
+                            Self::edit_key(&mut d.edit, k, clip);
+                        }
+                    }
                 }
             }
         }
@@ -438,21 +480,23 @@ impl BrowserWindow {
         self.activate(s, if cancel { Hit::DialogCancel } else { Hit::DialogOk }, false, out);
     }
 
-    /// Texto escrito con el foco en el dialogo: solo lo recibe el campo de `prompt`.
+    /// Texto escrito con el foco en el dialogo: solo lo reciben sus campos.
     pub(crate) fn dialog_text(&mut self, t: &str) {
-        if let Some(d) = &mut self.tab_mut().dialog
-            && d.stop == Stop::Ok
-        {
-            d.edit.insert(t);
+        if let Some(d) = &mut self.tab_mut().dialog {
+            match (d.stop, &mut d.auth) {
+                (Stop::Ok, _) => d.edit.insert(t),
+                (Stop::Password, Some(a)) => a.password.insert(t),
+                _ => {}
+            }
         }
         self.redraw();
     }
 
-    /// Clic en el campo de `prompt`.
-    pub(crate) fn dialog_field(&mut self) {
+    /// Clic en un campo del dialogo.
+    pub(crate) fn dialog_field(&mut self, field: Stop) {
         self.focus = Focus::Dialog;
         if let Some(d) = &mut self.tab_mut().dialog {
-            d.stop = Stop::Ok;
+            d.stop = field;
         }
         self.redraw();
     }

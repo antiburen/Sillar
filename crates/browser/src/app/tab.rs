@@ -147,6 +147,12 @@ pub struct NavInFlight {
     pub(crate) keep: Option<crate::repost::Keep>,
     /// La peticion, si envia un formulario (ver `repost`).
     pub(crate) sent: Option<Arc<rsm_net::Request>>,
+    /// Lo pedido, por si hay que repetirlo con usuario y contrasena.
+    pub(crate) request: Option<Box<rsm_net::Request>>,
+    /// La respuesta pide usuario y contrasena y se esta preguntando (ver `auth_prompt`).
+    pub(crate) auth: Option<Box<crate::auth_prompt::AuthWait>>,
+    /// El origen cuya pregunta se contesto, hasta ver si lo acepta.
+    pub(crate) answered: Option<String>,
 }
 
 /// Un sitio ya hizo su descarga automatica en esta pestana y pide otra sin gesto del usuario:
@@ -228,6 +234,7 @@ pub struct Tab {
     pub last_active: Instant,
     pub dialog: Option<PageDialog>,
     pub(crate) dialog_log: crate::dialogs::DialogLog,
+    pub(crate) auth_log: crate::auth_prompt::AuthLog,
     pub permission: Option<PermissionPrompt>,
     /// Preguntas que esperan a que se conteste `permission`, por orden de llegada.
     pub(crate) permission_queue: VecDeque<PermissionPrompt>,
@@ -303,6 +310,7 @@ impl Tab {
             last_active: now,
             dialog: None,
             dialog_log: Default::default(),
+            auth_log: Default::default(),
             permission: None,
             permission_queue: VecDeque::new(),
             quiet_denials: Vec::new(),
@@ -339,9 +347,30 @@ impl Tab {
         self.entry().map(|e| &e.url)
     }
 
-    /// URL que muestra el omnibox: la pendiente si es escrita, si no la confirmada.
+    /// La URL que espera usuario y contrasena: mientras, la pestana no ensena la pagina anterior
+    /// ni su direccion, sino la de quien pregunta.
+    fn asking(&self) -> Option<&Url> {
+        self.nav.as_ref()?.auth.as_ref().map(|a| a.url())
+    }
+
+    /// La pagina que se ve.
+    pub(crate) fn shown_page(&self) -> Option<PageId> {
+        self.page.filter(|_| self.asking().is_none())
+    }
+
+    /// La seguridad de lo que se ve.
+    pub(crate) fn shown_security(&self) -> &Security {
+        match self.asking() {
+            Some(u) if u.scheme() == "http" => &Security::Insecure,
+            Some(_) => &Security::None,
+            None => &self.security,
+        }
+    }
+
+    /// URL que muestra el omnibox: la pendiente si es escrita o pregunta, si no la confirmada.
     pub fn display_url(&self) -> Option<&Url> {
         match &self.nav {
+            _ if self.asking().is_some() => self.asking(),
             Some(n) if n.transition == Transition::Typed && n.doc.is_none() => Some(&n.url),
             _ => self.url(),
         }
@@ -350,6 +379,10 @@ impl Tab {
     pub fn title(&self) -> String {
         if let Some(url) = self.held_title() {
             return url;
+        }
+        // Mientras se pregunta, el titulo de la pagina anterior no es de quien pregunta.
+        if let Some(url) = self.asking() {
+            return super::omnibox::display_url(url);
         }
         match self.entry() {
             Some(e) if !e.title.trim().is_empty() => e.title.clone(),

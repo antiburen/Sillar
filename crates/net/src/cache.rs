@@ -226,6 +226,8 @@ pub fn is_storable(status: u16, req_headers: &Headers, resp_headers: &Headers, h
 }
 
 struct MemEntry {
+    /// Obtenida con la contrasena del usuario: no esta en el disco y se va al olvidarla.
+    signed_in: bool,
     resp: Arc<CachedResponse>,
     size: usize,
     tick: u64,
@@ -390,13 +392,44 @@ impl HttpCache {
         let t = g.tick;
         g.mem_bytes += size;
         g.mem_lru.insert(t, key.to_string());
-        g.mem.insert(key.to_string(), MemEntry { resp, size, tick: t });
+        g.mem.insert(key.to_string(), MemEntry { resp, size, tick: t, signed_in: false });
         while g.mem_bytes > self.mem_budget {
             let Some((&t, _)) = g.mem_lru.iter().next() else { break };
             if let Some(k) = g.mem_lru.remove(&t)
                 && let Some(e) = g.mem.remove(&k)
             {
                 g.mem_bytes -= e.size;
+            }
+        }
+    }
+
+    /// [`Self::store`], salvo que se obtuviera con la contrasena del usuario (`signed_in`): entonces
+    /// solo en memoria, hasta [`Self::forget_signed_in`].
+    pub(crate) fn keep(&self, key: &str, resp: CachedResponse, signed_in: bool) {
+        if !signed_in {
+            return self.store(key, resp);
+        }
+        if resp.size() > self.max_entry {
+            return;
+        }
+        let mut g = self.lock();
+        // Que al soltarla de memoria no vuelva una anterior.
+        if let Some(name) = Self::file_name(key).filter(|n| g.disk.contains_key(n)) {
+            self.remove_disk(&mut g, &name);
+        }
+        self.insert_mem(&mut g, key, Arc::new(resp));
+        if let Some(e) = g.mem.get_mut(key) {
+            e.signed_in = true;
+        }
+    }
+
+    pub(crate) fn forget_signed_in(&self) {
+        let mut g = self.lock();
+        let gone: Vec<String> = g.mem.iter().filter(|(_, e)| e.signed_in).map(|(k, _)| k.clone()).collect();
+        for key in gone {
+            if let Some(e) = g.mem.remove(&key) {
+                g.mem_bytes -= e.size;
+                g.mem_lru.remove(&e.tick);
             }
         }
     }

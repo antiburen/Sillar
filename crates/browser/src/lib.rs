@@ -10,6 +10,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 pub mod app;
+mod auth_prompt;
 mod capture;
 mod chrome;
 mod clipboard;

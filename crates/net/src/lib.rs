@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod auth;
 pub mod cache;
 mod clear;
 mod client;
@@ -46,6 +47,7 @@ pub mod uploads;
 pub mod ws;
 mod wsframe;
 
+pub use auth::basic_realm;
 pub use clear::{ClearFilter, DataClear, DataClears};
 pub use client::{Client, Config, Preconnect, Proxy};
 pub use client_hints::ClientHints;

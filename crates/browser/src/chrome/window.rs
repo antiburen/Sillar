@@ -72,6 +72,7 @@ pub enum Hit {
     DialogOk,
     DialogCancel,
     DialogField,
+    DialogSecret,
     DialogMute,
     PermAllow,
     PermBlock,
@@ -844,7 +845,7 @@ impl BrowserWindow {
                 View::Web => sys_cursor(self.tab().cursor),
                 _ => Cursor::Arrow,
             }
-        } else if matches!(hit, Some(Hit::Omnibox | Hit::FindField | Hit::DialogField | Hit::PageField | Hit::SiteField)) {
+        } else if matches!(hit, Some(Hit::Omnibox | Hit::FindField | Hit::DialogField | Hit::DialogSecret | Hit::PageField | Hit::SiteField)) {
             Cursor::Text
         } else if matches!(hit, Some(Hit::Page(_) | Hit::Bookmark(_) | Hit::Suggestion(_) | Hit::MenuItem(_))) {
             Cursor::Hand
@@ -949,7 +950,8 @@ impl BrowserWindow {
                 self.find.edit.click(bpos, m.shift);
                 self.redraw();
             }
-            (MouseButton::Left, Some(Hit::DialogField)) => self.dialog_field(),
+            (MouseButton::Left, Some(Hit::DialogField)) => self.dialog_field(crate::dialogs::Stop::Ok),
+            (MouseButton::Left, Some(Hit::DialogSecret)) => self.dialog_field(crate::dialogs::Stop::Password),
             (MouseButton::Left, Some(h @ (Hit::PageField | Hit::SiteField))) => {
                 self.page_ui.on_site = h == Hit::SiteField;
                 self.focus = Focus::PageField;

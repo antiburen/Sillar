@@ -110,7 +110,7 @@ impl BrowserWindow {
         self.compute_layout(sh.profile.settings.show_bookmarks_bar, sh.profile.settings.show_home_button, sh.has_downloads(self.incognito));
         let full = SRect::new(0, 0, self.w as i32, self.h as i32);
         let (cx, cy, cw, ch) = self.layout.content_px;
-        let content = match (&self.tab().view, self.tab().page) {
+        let content = match (&self.tab().view, self.tab().shown_page()) {
             (View::Web, Some(page)) => sh.procs.content(page).filter(|i| (i.width, i.height) == (cw, ch)).cloned(),
             _ => None,
         };
@@ -137,7 +137,7 @@ impl BrowserWindow {
             ui = vec![full];
             direct.clear();
         }
-        let page = self.tab().page;
+        let page = self.tab().shown_page();
         let videos = page.map_or(&[][..], |p| sh.procs.videos(p));
         let (w, h) = (self.w, self.h);
         // Videos que compone el proceso de GPU debajo de la ventana (solo si esta presenta por GPU).
@@ -417,7 +417,7 @@ impl BrowserWindow {
                 // Con el mismo tope con que el host le niega la entrada a la pagina nueva.
                 let hold = sh.procs.config().first_paint_hold;
                 let held = tab.held.as_ref().filter(|h| h.1.elapsed() < hold).map(|h| &h.0);
-                if let Some(page) = tab.page
+                if let Some(page) = tab.shown_page()
                     && let Some(img) = sh.procs.content(page).or(held)
                 {
                     let r = Rect::new(c.x, c.y, img.width as f32 / self.scale, img.height as f32 / self.scale);
@@ -646,7 +646,7 @@ impl BrowserWindow {
         }
         p.hit(o, Hit::Omnibox);
         // Indicador de seguridad.
-        let (icon, label, col) = match (&tab.security, &tab.view) {
+        let (icon, label, col) = match (tab.shown_security(), &tab.view) {
             (_, View::Error(crate::app::nav::ErrorKind::Cert { .. })) | (Security::Dangerous, _) => (Icon::Warning, Some(s::NOT_SECURE), t.danger),
             (Security::Secure(_), _) => (Icon::Tune, None, t.icon),
             (Security::Insecure, _) => (Icon::Info, Some(s::NOT_SECURE), t.icon),

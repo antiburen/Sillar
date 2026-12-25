@@ -1285,6 +1285,10 @@ impl App {
         if tr == Transition::Reload {
             r.cache = crate::commands::reload_cache(r.cache);
         }
+        let request = matches!(url.scheme(), "http" | "https").then(|| Box::new(r.clone()));
+        if ui && !matches!(tr, Transition::Reload | Transition::BackForward(_)) {
+            self.windows[w].tabs[t].auth_log = Default::default();
+        }
         let fetch = match &saved {
             Some(crate::repost::Keep::Replay(s, _)) => s.fetch(&url),
             _ => self.s.procs.fetch_tab(self.windows[w].tabs[t].id, &self.s.ctx(incog).clone(), r),
@@ -1323,6 +1327,9 @@ impl App {
             post,
             keep: saved,
             sent,
+            request,
+            auth: None,
+            answered: None,
         });
         tab.loading = true;
         tab.progress = 0.05;
@@ -1465,6 +1472,7 @@ impl App {
                 if let Some((w, t)) = self.find_tab(tab)
                     && let Some(n) = &mut self.windows[w].tabs[t].nav
                     && n.id == nav
+                    && n.auth.as_mut().map(|a| a.push(&data)).is_none()
                     && let Some((page, doc)) = crate::repost::received(n, &data)
                     && !self.s.procs.document_data(page, doc, &data)
                 {
@@ -1472,47 +1480,16 @@ impl App {
                 }
             }
             AppMsg::NavDone { tab, nav, timing } => {
-                if let Some((w, t)) = self.find_tab(tab) {
-                    let tb = &mut self.windows[w].tabs[t];
-                    if tb.nav.as_ref().is_some_and(|n| n.id == nav) {
-                        if let Some(n) = tb.nav.take()
-                            && let Some((page, doc)) = n.doc
-                        {
-                            self.s.procs.document_timing(page, doc, &timing);
-                            self.s.procs.document_end(page, doc, None);
-                            self.keep_response(w, t, (page, doc), n.keep);
-                        } else {
-                            tb.loading = false;
-                        }
-                        self.windows[w].redraw();
+                if let Some((w, t)) = self.find_tab(tab)
+                    && let Some(n) = self.windows[w].tabs[t].nav.as_mut().filter(|n| n.id == nav)
+                {
+                    match &mut n.auth {
+                        Some(a) => a.done = Some(Some(Box::new(timing))),
+                        None => self.nav_done(w, t, &timing),
                     }
                 }
             }
-            AppMsg::NavError { tab, nav, error } => {
-                let Some((w, t)) = self.find_tab(tab) else { return };
-                let tb = &mut self.windows[w].tabs[t];
-                if !tb.nav.as_ref().is_some_and(|n| n.id == nav) {
-                    return;
-                }
-                let n = tb.nav.take().expect("navegacion");
-                if let Some((page, doc)) = n.doc {
-                    self.s.procs.document_end(page, doc, Some(rsm_protocol::NetErrorCode::Failed));
-                    tb.loading = false;
-                    self.windows[w].redraw();
-                    return;
-                }
-                if matches!(error, rsm_net::NetError::Cancelled) {
-                    tb.loading = false;
-                    self.windows[w].redraw();
-                    return;
-                }
-                let incog = self.windows[w].incognito;
-                let hsts = n.url.host_str().is_some_and(|h| self.s.ctx(incog).client.hsts().is_known(h));
-                let kind = nav::error_kind(&error, &n.url, hsts);
-                self.show_error(w, t, n.url, kind, n.transition);
-                self.windows[w].tabs[t].mark_sent(n.post, n.sent, n.sandbox);
-                self.trim_kept(incog);
-            }
+            AppMsg::NavError { tab, nav, error } => self.on_nav_error(tab, nav, error),
             AppMsg::DlProgress { id, received, total } => {
                 if let Some(d) = self.s.downloads.iter_mut().find(|d| d.id == id) {
                     d.rec.received = received;
@@ -1562,6 +1539,50 @@ impl App {
         }
     }
 
+    /// La respuesta de la navegacion de la pestana acabo entera.
+    pub(crate) fn nav_done(&mut self, w: usize, t: usize, timing: &rsm_net::BodyTiming) {
+        let tb = &mut self.windows[w].tabs[t];
+        if let Some(n) = tb.nav.take()
+            && let Some((page, doc)) = n.doc
+        {
+            self.s.procs.document_timing(page, doc, timing);
+            self.s.procs.document_end(page, doc, None);
+            self.keep_response(w, t, (page, doc), n.keep);
+        } else {
+            tb.loading = false;
+        }
+        self.windows[w].redraw();
+    }
+
+    pub(crate) fn on_nav_error(&mut self, tab: u64, nav: u64, error: rsm_net::NetError) {
+        let Some((w, t)) = self.find_tab(tab) else { return };
+        let tb = &mut self.windows[w].tabs[t];
+        let Some(n) = tb.nav.as_mut().filter(|n| n.id == nav) else { return };
+        // Con el dialogo delante, se sabra al contestarlo.
+        if let Some(a) = &mut n.auth {
+            a.done = Some(None);
+            return;
+        }
+        let n = tb.nav.take().expect("navegacion");
+        if let Some((page, doc)) = n.doc {
+            self.s.procs.document_end(page, doc, Some(rsm_protocol::NetErrorCode::Failed));
+            tb.loading = false;
+            self.windows[w].redraw();
+            return;
+        }
+        if matches!(error, rsm_net::NetError::Cancelled) {
+            tb.loading = false;
+            self.windows[w].redraw();
+            return;
+        }
+        let incog = self.windows[w].incognito;
+        let hsts = n.url.host_str().is_some_and(|h| self.s.ctx(incog).client.hsts().is_known(h));
+        let kind = nav::error_kind(&error, &n.url, hsts);
+        self.show_error(w, t, n.url, kind, n.transition);
+        self.windows[w].tabs[t].mark_sent(n.post, n.sent, n.sandbox);
+        self.trim_kept(incog);
+    }
+
     pub(crate) fn on_nav_head(&mut self, tab: u64, nav: u64, head: rsm_net::ResponseHead) {
         let Some((w, t)) = self.find_tab(tab) else { return };
         let incog = self.windows[w].incognito;
@@ -1591,6 +1612,19 @@ impl App {
                 return;
             }
             return self.automatic_download(w, t, head, decide);
+        }
+        // Un 401 que pide usuario y contrasena: la respuesta se aparta mientras se pregunta.
+        if self.ask_login(w, t, &head) {
+            let _ = decide.send(Decision::Render);
+            return;
+        }
+        // Solo lo contestado cuenta como aceptado: pasar por una pagina publica no borra los fallos.
+        let tab = &mut self.windows[w].tabs[t];
+        if head.status != 401
+            && let Some(at) = tab.nav.as_mut().and_then(|n| n.answered.take())
+            && at == head.url.origin().serialize()
+        {
+            tab.auth_log.accepted(&at);
         }
         // El documento que se deja, a la cache de ida y vuelta si puede (no al recargar ni al
         // sustituir la entrada).
@@ -1736,13 +1770,14 @@ impl App {
     }
 
     /// El salto siguiente de una navegacion en curso.
-    fn follow_redirect(&mut self, w: usize, t: usize, next: Request) {
+    pub(crate) fn follow_redirect(&mut self, w: usize, t: usize, next: Request) {
         let (incog, tab) = (self.windows[w].incognito, self.windows[w].tabs[t].id);
+        let request = Some(Box::new(next.clone()));
         let fetch = self.s.procs.fetch_tab(tab, &self.s.ctx(incog).clone(), next);
         let (id, cancel) = (self.s.id(), fetch.canceller());
         let decide = nav::spawn(fetch, self.s.inbox.clone(), self.s.in_flight.clone(), tab, id);
         if let Some(n) = self.windows[w].tabs[t].nav.as_mut() {
-            (n.id, n.cancel, n.decide) = (id, Some(cancel), Some(decide));
+            (n.id, n.cancel, n.decide, n.request) = (id, Some(cancel), Some(decide), request);
         }
     }
 
@@ -2120,6 +2155,10 @@ impl App {
 
     pub fn exec(&mut self, el: &EventLoop, w: usize, c: Cmd) {
         // Ir a otra pagina desde la interfaz: lo que se descargo con la ultima pulsacion ya no cuenta.
+        // Lo que el usuario pide de nuevo se vuelve a poder preguntar.
+        if matches!(c, Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::HardReload) {
+            self.windows[w].tab_mut().auth_log = Default::default();
+        }
         if matches!(c, Cmd::Go(_, false) | Cmd::OpenUrl(_) | Cmd::Home | Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::HardReload) {
             self.windows[w].tab_mut().download_click = None;
         }

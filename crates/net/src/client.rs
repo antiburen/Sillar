@@ -360,6 +360,7 @@ pub(crate) struct Inner {
     pub cookies: CookieJar,
     pub hsts: HstsStore,
     pub cache: HttpCache,
+    pub(crate) auth: crate::auth::AuthStore,
     pub pool: Arc<Pool>,
     pub ws_held: Arc<AtomicUsize>,
     exec: Arc<Executor>,
@@ -531,6 +532,7 @@ impl Client {
                 cookies,
                 hsts,
                 cache,
+                auth: Default::default(),
                 pool,
                 ws_held: Default::default(),
                 exec,
@@ -671,6 +673,19 @@ impl Client {
     /// El mismo cliente, no otro igual.
     pub fn is_same(&self, other: &Client) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    /// El usuario contesto `user` y `password` al desafio `realm` del origen de `url` (ver
+    /// [`crate::basic_realm`]): van a partir de ahora, hasta [`Client::forget_logins`], solo en
+    /// memoria. `false` si no caben.
+    pub fn remember_login(&self, url: &rsm_url::Url, realm: &str, user: &str, password: &str) -> bool {
+        self.inner.auth.set(url, realm, user, password)
+    }
+
+    /// Olvida las contrasenas y lo que se obtuvo con ellas.
+    pub fn forget_logins(&self) {
+        self.inner.auth.clear();
+        self.inner.cache.forget_signed_in();
     }
 
     pub fn cookies(&self) -> &CookieJar {

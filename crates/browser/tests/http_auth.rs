@@ -1,0 +1,320 @@
+//! La autenticacion HTTP `Basic` de extremo a extremo: el dialogo del navegador en una
+//! navegacion, lo que recibe el servidor en cada peticion y cuando no se pregunta.
+//!
+//! Servidores solo en 127.0.0.1 y 127.0.0.2, con usuarios y contrasenas inventados.
+#![forbid(unsafe_code)]
+
+use rsm_sys::sandbox;
+use rsmium::app::{ChildLaunch, Options};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+
+#[test]
+fn engine_child_entry() {
+    if sandbox::is_sandboxed_child() {
+        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+    }
+}
+
+#[test]
+fn media_child_entry() {
+    if sandbox::is_sandboxed_child() {
+        rsmium::media::child_entry();
+    }
+}
+
+#[test]
+fn gpu_child_entry() {
+    if sandbox::is_sandboxed_child() {
+        rsmium::gpu::child_entry();
+    }
+}
+
+fn args(entry: &str) -> Vec<std::ffi::OsString> {
+    [entry, "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()
+}
+
+fn read_head(s: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::new();
+    let mut b = [0u8; 1];
+    while !buf.ends_with(b"\r\n\r\n") {
+        match s.read(&mut b) {
+            Ok(1) => buf.push(b[0]),
+            _ => return None,
+        }
+        if buf.len() > 65536 {
+            return None;
+        }
+    }
+    let head = String::from_utf8_lossy(&buf).into_owned();
+    let body = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)));
+    s.read_exact(&mut vec![0; body.unwrap_or(0).min(65536)]).ok()?;
+    Some(head)
+}
+
+/// `u:clave` y `v:otra` en base 64.
+const FIRST: &str = "Basic dTpjbGF2ZQ==";
+
+struct Sites {
+    port: u16,
+    /// `MARCA RUTA CLAVE`: la marca es el host pedido y la clave, el `Authorization` o `-`.
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+impl Sites {
+    /// Lo pedido a `path` (sin consulta), con su host y su clave.
+    fn asked(&self, path: &str) -> Vec<String> {
+        self.log.lock().unwrap().iter().filter(|l| l.split_whitespace().nth(1).is_some_and(|p| p.split('?').next() == Some(path))).cloned().collect()
+    }
+}
+
+/// Todo lo de `/p/` pide `Basic` (realm "casa", `u:clave`). El titulo dice si se entro, y la
+/// consulta.
+fn answer_to(path: &str, auth: &str, port: u16) -> (String, String) {
+    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    if route.starts_with("/p/") && auth != FIRST {
+        let body = format!("<!doctype html><title>sin-clave-{query}</title>no");
+        return ("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"casa\"".into(), body);
+    }
+    let body = match route {
+        "/salta" => return (format!("302 Found\r\nLocation: http://127.0.0.1:{port}/p/dir/pagina?saltada"), String::new()),
+        "/p/dir/pagina" => format!("<!doctype html><title>dentro-{query}</title><link rel=stylesheet href=estilo.css><img src=foto.png>dentro"),
+        "/ajena" => format!(
+            "<!doctype html><title>cargando</title><script>\
+             const u = 'http://127.0.0.1:{port}/p/dir/';\
+             const img = new Promise(r => {{ const i = new Image(); i.onload = i.onerror = r; i.src = u + 'ajena.png'; }});\
+             const dato = fetch(u + 'ajena', {{ credentials: 'include', mode: 'no-cors' }});\
+             Promise.allSettled([img, dato]).then(() => document.title = 'listo-ajena');</script>"
+        ),
+        r if r.starts_with("/p/") => format!("<!doctype html><title>dentro-{query}</title>dentro"),
+        _ => format!("<!doctype html><title>listo-{query}</title>"),
+    };
+    ("200 OK".into(), body)
+}
+
+/// El mismo contenido en 127.0.0.1 y 127.0.0.2 (dos sitios), en el mismo puerto.
+fn sites() -> Sites {
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = first.local_addr().unwrap().port();
+    let second = TcpListener::bind(("127.0.0.2", port)).unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    for (mark, l) in [("A", first), ("B", second)] {
+        let log = log.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                let log = log.clone();
+                std::thread::spawn(move || {
+                    while let Some(head) = read_head(&mut s) {
+                        let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
+                        let auth = head
+                            .lines()
+                            .find_map(|l| l.split_once(':').filter(|h| h.0.eq_ignore_ascii_case("authorization")).map(|h| h.1.trim().to_string()))
+                            .unwrap_or_else(|| "-".into());
+                        log.lock().unwrap().push(format!("{mark} {path} {auth}"));
+                        let (status, page) = answer_to(&path, &auth, port);
+                        let out = format!(
+                            "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
+                            page.len()
+                        );
+                        if s.write_all(out.as_bytes()).and_then(|_| s.write_all(page.as_bytes())).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+    }
+    Sites { port, log }
+}
+
+/// Ejecuta el navegador con `script`; devuelve, por cada linea de la pestana activa anotada con
+/// `informe`, lo que dice de su dialogo (vacio sin el).
+fn run(tag: &str, script: &str) -> (Vec<String>, String) {
+    let dir = std::env::temp_dir().join(format!("rsmium-auth-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let opts = Options {
+        profile_dir: Some(dir.join("perfil")),
+        custom_profile: true,
+        test_script: Some(dir.join("guion.txt")),
+        window_size: Some((900, 600)),
+        child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+        no_gpu: true,
+        urls: vec!["rsm://ajustes/".into()],
+        ..Options::default()
+    };
+    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    let report = std::fs::read_to_string(dir.join("informe.txt")).unwrap_or_default();
+    let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    for missing in ["no aparecio", "no hay pregunta", "no llego"] {
+        assert!(!log.contains(missing), "{log}\n{report}");
+    }
+    let said = report
+        .lines()
+        .filter(|l| l.starts_with("pestana 0:"))
+        .filter_map(|l| l.split_once("frase=\"")?.1.split_once("\" enlace=").map(|x| x.0.to_string()))
+        .collect();
+    (said, format!("{report}{log}"))
+}
+
+fn go(port: u16, path: &str) -> String {
+    format!("navegar http://127.0.0.1:{port}{path}\n")
+}
+
+fn title(t: &str) -> String {
+    format!("esperar_titulo {t} 120\n")
+}
+
+/// Espera al dialogo, deja pasar su plazo y manda `order`.
+fn on_dialog(order: &str) -> String {
+    format!("esperar_dialogo 120\nreloj 500\n{order}\n")
+}
+
+fn sign_in(user: &str, password: &str) -> String {
+    on_dialog(&format!("teclear {user}\ntecla tab\nteclear {password}\ntecla enter"))
+}
+
+/// El dialogo dice a quien se le da la contrasena; con ella la pagina entra, sus recursos la llevan
+/// sin preguntar y otra ruta del mismo ambito contesta sola. Otro sitio no la hace mandar.
+#[test]
+fn a_protected_page_asks_once_and_keeps_the_login_to_itself() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/salta"),
+        "esperar_dialogo 120\ninforme informe.txt\n".into(),
+        sign_in("u", "clave"),
+        title("dentro-saltada"),
+        "esperar_carga\n".into(),
+        go(s.port, "/p/otra?dos"),
+        title("dentro-dos"),
+        go(s.port, "/p/dir/pagina?tres"),
+        title("dentro-tres"),
+        "tecla ctrl+r\nesperar_carga\n".into(),
+        format!("navegar http://127.0.0.2:{}/ajena\n", s.port),
+        title("listo-ajena"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("entra", &script);
+    let origin = format!("http://127.0.0.1:{}", s.port);
+    assert!(said.iter().any(|d| d.contains(&origin)), "{log}");
+    // Tras saltar, se sigue desde la que pregunto: la redireccion no se repite.
+    assert_eq!(s.asked("/salta"), ["A /salta -"], "{log}");
+    assert_eq!(s.asked("/p/dir/estilo.css")[0], format!("A /p/dir/estilo.css {FIRST}"), "{log}");
+    // Fuera del directorio donde valio: primero sin ella, y el 401 se contesta solo.
+    assert_eq!(s.asked("/p/otra"), ["A /p/otra?dos -".to_string(), format!("A /p/otra?dos {FIRST}")], "{log}");
+    for path in ["/p/dir/ajena.png", "/p/dir/ajena"] {
+        let got = s.asked(path);
+        assert!(!got.is_empty() && got.iter().all(|l| l.ends_with(" -")), "{got:?}\n{log}");
+    }
+}
+
+/// Cancelar ensena el 401 del servidor. Lo que navegue la pagina despues no vuelve a preguntar; lo
+/// que pide el usuario, si. El dialogo es de su pestana y espera mientras se mira otra.
+#[test]
+fn cancel_shows_the_refusal_and_a_script_cannot_ask_again() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/p/dir/pagina?uno"),
+        "esperar_dialogo 120\ntecla ctrl+t\n".into(),
+        go(s.port, "/?otra"),
+        title("listo-otra"),
+        "tecla ctrl+w\ninforme informe.txt\n".into(),
+        on_dialog("tecla escape"),
+        title("sin-clave-uno"),
+        "js location.href = '?dos'\n".into(),
+        title("sin-clave-dos"),
+        "informe informe.txt\njs location.reload(); document.title = 'recargando'\n".into(),
+        title("sin-clave-dos"),
+        "informe informe.txt\n".into(),
+        go(s.port, "/p/dir/pagina?tres"),
+        sign_in("u", "clave"),
+        title("dentro-tres"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("cancela", &script);
+    let asked: Vec<bool> = said.iter().map(|d| !d.is_empty()).collect();
+    assert_eq!(asked, [true, false, false], "{log}");
+}
+
+/// Tras tres contrasenas que el servidor no acepta se ensena el 401, tambien a lo que navegue la
+/// pagina, hasta que el usuario vuelve a pedirla.
+#[test]
+fn three_refused_passwords_end_the_questions() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/p/dir/pagina?uno"),
+        sign_in("u", "mala1"),
+        sign_in("u", "mala2"),
+        sign_in("u", "mala3"),
+        title("sin-clave-uno"),
+        "informe informe.txt\njs location.href = '?dos'\n".into(),
+        title("sin-clave-dos"),
+        "informe informe.txt\n".into(),
+        // Pasar por una pagina publica del origen tampoco pone la cuenta a cero.
+        "js location.href = '/'\n".into(),
+        title("listo"),
+        "js location.href = '/p/dir/pagina?cuatro'\n".into(),
+        title("sin-clave-cuatro"),
+        "informe informe.txt\n".into(),
+        go(s.port, "/p/dir/pagina?tres"),
+        sign_in("u", "clave"),
+        title("dentro-tres"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("fallos", &script);
+    assert_eq!(said, ["", "", ""], "{log}");
+    // Cada respuesta se manda una vez.
+    let sent = s.asked("/p/dir/pagina").iter().filter(|l| l.contains("uno") && !l.ends_with(" -")).count();
+    assert_eq!(sent, 3, "{log}");
+}
+
+/// Incognito no usa lo del perfil ni al reves, y al cerrar su ultima ventana se olvida.
+#[test]
+fn incognito_asks_for_itself_and_forgets() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let private = |query: &str, inside: bool| {
+        let then = if inside { title(&format!("dentro-{query}")) } else { sign_in("u", "clave") + &title(&format!("dentro-{query}")) };
+        go(s.port, &format!("/p/dir/pagina?{query}")) + &then
+    };
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        private("perfil", false),
+        "tecla ctrl+shift+n\nventana 1\n".into(),
+        private("privada", false),
+        private("otra_vez", true),
+        "cerrar_ventana\nventana 0\ntecla ctrl+shift+n\nventana 1\n".into(),
+        private("nueva", false),
+        "cerrar_ventana\nventana 0\n".into(),
+        private("sigue", true),
+        "salir\n".into(),
+    ]
+    .concat();
+    run("incognito", &script);
+    assert_eq!(s.asked("/p/dir/pagina").iter().filter(|l| l.ends_with(" -")).count(), 3);
+}

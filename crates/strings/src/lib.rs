@@ -342,6 +342,9 @@ pub const CANCEL: &Text = &Text::new("Cancelar", "Cancel");
 pub const THIS_PAGE_SAYS: &Text = &Text::new("Esta página dice", "This page says");
 pub const EMBEDDED_PAGE_SAYS: &Text = &Text::new("Una página incrustada sin dirección dice", "An embedded page with no address says");
 pub const DIALOG_MUTE: &Text = &Text::new("No dejar que esta página abra más diálogos", "Don't let this page create more dialogs");
+/// El dialogo del navegador cuando un sitio pide usuario y contrasena (`Authorization: Basic`).
+pub const SIGN_IN: &Text = &Text::new("Iniciar sesión", "Sign in");
+pub const SIGN_IN_UNENCRYPTED: &Text = &Text::new("La contraseña se enviará sin cifrar.", "Your password will be sent unencrypted.");
 pub const HANG_TITLE: &Text = &Text::new("La página no responde", "Page unresponsive");
 pub const HANG_TEXT: &Text = &Text::new("Puedes esperar a que responda o salir de la página.", "You can wait for it to become responsive or exit the page.");
 pub const HANG_KILL: &Text = &Text::new("Salir de la página", "Exit page");
@@ -743,6 +746,8 @@ pub const ALL: &[(&str, &Text)] = &[
     ("THIS_PAGE_SAYS", THIS_PAGE_SAYS),
     ("EMBEDDED_PAGE_SAYS", EMBEDDED_PAGE_SAYS),
     ("DIALOG_MUTE", DIALOG_MUTE),
+    ("SIGN_IN", SIGN_IN),
+    ("SIGN_IN_UNENCRYPTED", SIGN_IN_UNENCRYPTED),
     ("HANG_TITLE", HANG_TITLE),
     ("HANG_TEXT", HANG_TEXT),
     ("HANG_KILL", HANG_KILL),
@@ -1045,6 +1050,10 @@ pub fn resend_text(site: &str) -> String {
         ),
         format!("Reloading this page sends what you entered to {site} again. Anything it did, such as an order or a payment, may happen again."),
     )
+}
+
+pub fn sign_in_to(origin: &str) -> String {
+    tr(format!("Iniciar sesión en {origin}"), format!("Sign in to {origin}"))
 }
 
 pub fn page_says(origin: &str) -> String {
