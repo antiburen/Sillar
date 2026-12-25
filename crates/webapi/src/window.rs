@@ -1150,6 +1150,10 @@ impl Window {
             crate::webgl::refuse_layers(&self.cx, rt, refused);
         }
     }
+    /// La imagen que muestran ahora los lienzos WebGL de `nodes`, que van como capa.
+    pub fn gl_stills(&self, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)> {
+        crate::webgl::layer_stills(&self.cx, nodes)
+    }
     /// El proceso de GPU acaba de arrancar: se presentan los lienzos WebGL que quedaron pendientes.
     pub fn present_webgl(&mut self) {
         if let Some(rt) = self.rt.0.as_deref_mut() {
@@ -1945,6 +1949,12 @@ impl Window {
             cx.with_host(|h, d| h.focus_changed(d, node));
         });
     }
+    /// Lo que el motor contesta a la transicion de vista `id`.
+    pub fn view_transition_event(&mut self, id: u32, event: crate::view_transition::ViewTransitionEvent) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_view_transition::event(cx, rt, id, event);
+        });
+    }
     /// `focus` o `blur` de la ventana: el documento gana o pierde el foco.
     pub fn window_focus_event(&mut self, on: bool) {
         self.run(move |cx, rt| {
@@ -2215,6 +2225,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         crate::idb::install(cx, rt)?;
         rsm_webapi_coord::install(cx, rt)?;
         rsm_webapi_tasks::install(cx, rt)?;
+        rsm_webapi_view_transition::install(cx, rt)?;
         // Antes que Typed OM, que deja en orden lo que haya en `CSS`.
         rsm_webapi_cssom::install_highlights(cx, rt)?;
         rsm_webapi_typedom::install(cx, rt)?;

@@ -549,6 +549,8 @@ properties! {
         column_rule_color "column-rule-color": Color = Color::Current;
         line_clamp "-webkit-line-clamp": AutoInteger = AutoInteger::Auto, ps::line_clamp;
         box_orient "-webkit-box-orient": BoxOrient = BoxOrient::Horizontal;
+        view_transition_name "view-transition-name": ViewTransitionName = ViewTransitionName(None);
+        view_transition_class "view-transition-class": NameList = NameList(Rc::new([]));
     }
     // Las de SVG de los dos grupos van seguidas: `ComputedStyle::svg_declared` las numera desde `fill`.
     // Lo que casi nadie usa va aparte, para no engordar los grupos que si se copian.

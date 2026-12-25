@@ -47,7 +47,7 @@ pub use fragment::{CollapsedEdge, Frag, ItemKind, Line, LineItem, Lines, Link};
 pub use geom::{Affine, MAX_LEN, Rect, Sides};
 pub use islands::Island;
 pub use paginate::PageSlice;
-pub use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, clip_rect, masked};
+pub use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, box_transform, clip_rect, masked};
 pub use query::{Hit, ScrollMetrics, Sticky, StickyAxis};
 pub use text::{FontRef, ShaperMetrics, text_style};
 pub use tree::Part;

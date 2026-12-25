@@ -585,6 +585,24 @@ pub fn refuse_layers(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
     flush(cx, rt);
 }
 
+/// Lo que se ve ahora de los lienzos de `nodes` que van como capa del anfitrion, para dejarlo
+/// quieto en una imagen (las transiciones de vista). Sin tocar el contexto.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn layer_stills(cx: &Cx, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)> {
+    let key = cx as *const Cx as usize;
+    let ids: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
+    ids.into_iter()
+        .filter_map(|d| {
+            with(cx, d, |g| {
+                let n = g.canvas.filter(|n| !g.lost && nodes.contains(n))?;
+                g.read_shown();
+                Some((n, g.shown.clone()?))
+            })
+            .flatten()
+        })
+        .collect()
+}
+
 /// RGBA de abajo arriba a BGRA premultiplicado de arriba abajo.
 fn to_bitmap(p: &GlPixels, a: Attrs) -> Option<crate::Bitmap> {
     if p.format != GlPixelFormat::Rgba8 || p.width == 0 || p.height == 0 {

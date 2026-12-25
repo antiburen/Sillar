@@ -147,6 +147,12 @@ struct Entry {
     item: u32,
 }
 
+/// `transform`, `translate`, `rotate` y `scale` de `st` sobre la caja `r`, respecto a su origen:
+/// para las cajas que no son del arbol (los pseudoelementos de una transicion de vista).
+pub fn box_transform(st: &ComputedStyle, r: Rect) -> Affine {
+    if has_transform(st) { transform_of(st, r, None) } else { Affine::IDENTITY }
+}
+
 /// La caja crea un contexto de apilamiento.
 fn stacks(st: &ComputedStyle, flags: u32, kind: Kind) -> bool {
     let e = &st.effects;
@@ -160,6 +166,7 @@ fn stacks(st: &ComputedStyle, flags: u32, kind: Kind) -> bool {
         || !e.backdrop_filter.is_empty()
         || e.mix_blend_mode != BlendMode::Normal
         || e.isolation == Isolation::Isolate
+        || st.misc.view_transition_name.0.is_some()
         || e.clip_path != ClipPath::None
         || clips(st)
         || masked(st)

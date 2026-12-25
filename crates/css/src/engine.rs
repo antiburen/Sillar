@@ -46,6 +46,10 @@ pub struct RestyleStats {
 /// Un pseudoelemento y su estilo.
 type PseudoStyle = (PseudoElement, Rc<ComputedStyle>);
 
+#[path = "transition.rs"]
+mod transition;
+pub use transition::TransitionName;
+
 /// Los estilos de pseudoelementos de un momento dado, de todo el documento.
 pub type PriorPseudos = Box<FastMap<(NodeId, PseudoElement), Rc<ComputedStyle>>>;
 
@@ -228,6 +232,8 @@ pub struct StyleEngine {
     animated: FastMap<NodeId, Rc<[PropertyValue]>>,
     animated_custom: FastMap<NodeId, Rc<[AnimatedCustom]>>,
     animated_pseudo: FastMap<(NodeId, PseudoElement), Animated>,
+    /// La transicion de vista en curso (ver `transition.rs`).
+    transition: Option<Rc<transition::TransitionTree>>,
     /// Alguna hoja movia pseudoelementos en la ultima pasada, y los estilos que tenian antes de
     /// que la primera empezara a hacerlo.
     moved_pseudos: bool,
@@ -351,6 +357,7 @@ struct Pass<'a> {
     animated_pseudo: &'a FastMap<(NodeId, PseudoElement), Animated>,
     /// Una declaracion de mas sobre un pseudoelemento (un fotograma clave que se resuelve).
     pseudo_extra: Option<(PseudoElement, Rc<DeclarationBlock>)>,
+    transition: Option<&'a transition::TransitionTree>,
     extra_hints: &'a FastMap<NodeId, Vec<(&'static str, String)>>,
     style_gate: &'a Option<StyleGate>,
     filter: AncestorFilter,
@@ -386,6 +393,8 @@ struct ParentStyles {
 /// Que reglas de un arbol se prueban con un elemento.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RuleSet {
+    /// Las de los pseudoelementos de una transicion de vista.
+    Transition,
     /// Las del propio arbol del elemento.
     Own,
     /// Solo las de agente de usuario y usuario (elementos en arboles de sombra).
@@ -558,6 +567,7 @@ impl<'a> Pass<'a> {
             RuleSet::Host => self.candidates.clone_from(&stylist.host_rules),
             RuleSet::Slotted => self.candidates.clone_from(&stylist.slotted_rules),
             RuleSet::Part => self.candidates.clone_from(&stylist.part_rules),
+            RuleSet::Transition => self.candidates.clone_from(&stylist.transition_rules),
         }
         let cx = if visited { &self.cx_visited } else { &self.cx };
         cx.set_shadow_scope(shadow);
@@ -870,6 +880,12 @@ impl<'a> Pass<'a> {
             }
         }
 
+        if is_root && let Some(tree) = self.transition {
+            let parent = (style.clone(), base.clone().unwrap_or_else(|| style.clone()));
+            let mut out = transition::PseudoStyles { styles: &mut pseudos, base: &mut pseudo_base, var_refs: &mut var_refs };
+            self.transition_pseudos(tree, data, (node, e), (parent, pseudo_extra.as_ref(), plain), &mut out);
+        }
+
         // Segundo calculo, solo para pintar, dentro de enlaces visitados.
         let is_visited_link = self.state.state(node).contains(StateFlags::VISITED) && names.is_link(e);
         let visited = if is_visited_link || parents.visited.is_some() {
@@ -1016,6 +1032,7 @@ impl StyleEngine {
             animated: FastMap::default(),
             animated_custom: FastMap::default(),
             animated_pseudo: FastMap::default(),
+            transition: None,
             moved_pseudos: false,
             prior_pseudos: None,
             extra_hints: FastMap::default(),
@@ -2074,6 +2091,7 @@ impl StyleEngine {
             animated_custom: &self.animated_custom,
             animated_pseudo: &self.animated_pseudo,
             pseudo_extra: None,
+            transition: self.transition.as_deref(),
             extra_hints: &self.extra_hints,
             style_gate: &self.style_gate,
             filter: AncestorFilter::default(),
@@ -2388,6 +2406,7 @@ impl StyleEngine {
             return Some(p.1.clone());
         }
         let implied = match pseudo {
+            p if p.of_transition() => false,
             PseudoElement::Marker => d.style.layout.display == Display::ListItem,
             PseudoElement::Before | PseudoElement::After | PseudoElement::Unknown => false,
             _ => true,
@@ -2457,7 +2476,7 @@ impl StyleEngine {
     /// Alguna hoja declara transiciones o animaciones en pseudoelementos: sin ninguna, no hay
     /// que mirar los suyos.
     pub fn animates_pseudos(&self) -> bool {
-        self.stylist.as_ref().is_some_and(|s| s.moves_pseudos) || self.scoped.built.values().any(|s| s.moves_pseudos)
+        self.transition.is_some() || self.stylist.as_ref().is_some_and(|s| s.moves_pseudos) || self.scoped.built.values().any(|s| s.moves_pseudos)
     }
 
     /// Hay reglas de `@starting-style` en alguna hoja.
@@ -2561,6 +2580,7 @@ impl StyleEngine {
             animated_custom: &self.animated_custom,
             animated_pseudo: &self.animated_pseudo,
             pseudo_extra: None,
+            transition: self.transition.as_deref(),
             extra_hints: &self.extra_hints,
             style_gate: &self.style_gate,
             filter: AncestorFilter::default(),
@@ -2757,6 +2777,7 @@ impl StyleEngine {
             animated_custom: &self.animated_custom,
             animated_pseudo: &self.animated_pseudo,
             pseudo_extra: None,
+            transition: self.transition.as_deref(),
             extra_hints: &self.extra_hints,
             style_gate: &self.style_gate,
             filter: AncestorFilter::default(),
@@ -2775,7 +2796,8 @@ impl StyleEngine {
     // --- Recursos ---
 
     pub fn keyframes(&self, name: &str) -> Option<Rc<KeyframesRule>> {
-        self.stylist.as_ref()?.keyframes.get(name).cloned()
+        let generated = || self.transition.as_ref()?.stylist.keyframes.get(name);
+        self.stylist.as_ref()?.keyframes.get(name).or_else(generated).cloned()
     }
 
     /// Reglas `@font-face` activas, en orden de aparicion. Disponible tras `restyle`.

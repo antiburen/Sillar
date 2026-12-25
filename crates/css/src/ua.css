@@ -24,7 +24,7 @@ input[type=hidden i] { display: none !important; }
 /* --- La pagina --- */
 
 html, body { display: block; }
-:root { color: CanvasText; }
+:root { color: CanvasText; view-transition-name: root; }
 body { margin: 8px; }
 
 /* --- Contenido de flujo --- */

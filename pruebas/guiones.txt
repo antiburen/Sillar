@@ -68,5 +68,6 @@ rsm:plugins | - | solo corre al instalar
 rsm:probe | - | no es un guion interno: un bucle para probar la interrupcion
 rsm:rendimiento | - | solo corre al instalar
 rsm:tiempos | - | no es un guion: origen de un mensaje de consola
+rsm:view-transition | crates/webapi/tests/view_transition.rs | the_view_transition_script_uses_nothing_of_the_page
 rsm:wake-lock | crates/webapi/tests/wake_lock.rs | the_wake_lock_script_uses_nothing_of_the_page
 rsm:typedom | crates/engine/tests/internal.rs | typed_om_no_usa_nada_de_la_pagina

@@ -1,0 +1,225 @@
+//! Transiciones de vista del mismo documento (`document.startViewTransition`).
+#![forbid(unsafe_code)]
+
+mod common;
+use common::*;
+
+const PAGE: &str = "<!DOCTYPE html><style>html,body{margin:0;background:white}\
+    .box{width:100px;height:100px;background:red;view-transition-name:box}\
+    .moved .box{margin-left:100px;background:blue}</style><div id=a class=box></div>\
+    <script>var log = [], t, release;\
+    const watch = t => { for (const k of ['updateCallbackDone', 'ready', 'finished']) \
+        t[k].then(() => log.push(k), e => log.push(k + ' ' + (e.name || e))) };\
+    const move = () => { log.push('update'); document.body.className = 'moved' };\
+    const go = (f = move) => { t = document.startViewTransition(f); watch(t); log.push('start') };\
+    const later = () => new Promise(r => release = () => { move(); r() })</script>";
+
+/// El color de un punto de lo que se ve ahora.
+fn at(t: &mut Test, x: u32, y: u32) -> (u8, u8, u8) {
+    pixel(&raster(&t.paint(), 300, 200), 300, x, y)
+}
+
+/// Vueltas del bucle: cada una atiende respuestas y tareas y pinta.
+fn turns(t: &mut Test, n: usize, ms: u64) {
+    for _ in 0..n {
+        t.paint();
+        t.tick(ms);
+    }
+}
+
+fn log(t: &mut Test) -> String {
+    t.js("log.join()")
+}
+
+const RED: (u8, u8, u8) = (255, 0, 0);
+const BLUE: (u8, u8, u8) = (0, 0, 255);
+const WHITE: (u8, u8, u8) = (255, 255, 255);
+
+#[test]
+fn a_transition_freezes_animates_and_finishes() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    assert_eq!(t.js("[typeof ViewTransition, document.startViewTransition.length, 'startViewTransition' in Document.prototype].join()"), "function,0,true");
+    t.paint();
+    t.js("go(later)");
+    assert_eq!(log(&mut t), "start");
+    assert_eq!(t.js("[t instanceof ViewTransition, String(t)].join()"), "true,[object ViewTransition]");
+    turns(&mut t, 3, 16);
+    assert_eq!(log(&mut t), "start");
+    // El documento cambia, la pantalla no.
+    t.js("document.body.className = 'moved'");
+    assert_eq!(at(&mut t, 50, 50), RED);
+    assert_eq!(at(&mut t, 150, 50), WHITE);
+    assert_eq!(t.js("document.elementFromPoint(150, 50).tagName"), "HTML");
+    t.js("release()");
+    turns(&mut t, 2, 0);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready");
+    // A mitad, el grupo va de camino y las dos imagenes se funden.
+    t.tick(125);
+    let mid = at(&mut t, 90, 50);
+    assert!(mid.0 > 40 && mid.2 > 40 && mid.1 < 20, "{mid:?}");
+    turns(&mut t, 30, 16);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready,finished");
+    assert_eq!(at(&mut t, 50, 50), WHITE);
+    assert_eq!(at(&mut t, 150, 50), BLUE);
+    assert_eq!(t.js("document.elementFromPoint(150, 50).id"), "a");
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}
+
+#[test]
+fn skipping_and_failures_leave_the_document_shown() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.paint();
+    // Saltada antes de capturar: el cambio se hace igual.
+    t.js("go(); t.skipTransition()");
+    turns(&mut t, 3, 16);
+    assert_eq!(log(&mut t), "start,ready AbortError,update,updateCallbackDone,finished");
+    assert_eq!(at(&mut t, 150, 50), BLUE);
+    // El cambio lanza: todo se rechaza con lo lanzado.
+    t.js("log = []; document.body.className = ''; go(() => { throw new RangeError('no') })");
+    turns(&mut t, 4, 16);
+    assert_eq!(log(&mut t), "start,updateCallbackDone RangeError,ready RangeError,finished RangeError");
+    assert_eq!(at(&mut t, 50, 50), RED);
+    // Nombres repetidos al capturar.
+    t.js("log = []; const d = a.cloneNode(); d.id = 'b'; document.body.append(d); go()");
+    turns(&mut t, 4, 16);
+    assert_eq!(log(&mut t), "start,ready InvalidStateError,update,updateCallbackDone,finished");
+    // Y despues del cambio.
+    t.js("b.remove(); document.body.className = ''; log = []; go(() => { move(); document.body.append(b0()) }); var b0 = () => { const d = a.cloneNode(); d.id = 'b'; return d }");
+    turns(&mut t, 6, 16);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready InvalidStateError,finished");
+    assert_eq!(at(&mut t, 150, 50), BLUE);
+}
+
+#[test]
+fn another_transition_skips_the_one_running() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.paint();
+    t.js("go()");
+    turns(&mut t, 4, 16);
+    assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready");
+    t.js("log = []; var first = t; go(() => { document.body.className = '' })");
+    turns(&mut t, 30, 16);
+    assert_eq!(log(&mut t), "start,finished,updateCallbackDone,ready,finished");
+    assert_eq!(at(&mut t, 50, 50), RED);
+}
+
+#[test]
+fn a_slow_update_times_out_and_unfreezes() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.paint();
+    t.js("go(() => new Promise(() => {}))");
+    turns(&mut t, 3, 16);
+    t.js("document.body.className = 'moved'");
+    assert_eq!(at(&mut t, 50, 50), RED);
+    t.tick(4100);
+    turns(&mut t, 2, 16);
+    assert_eq!(log(&mut t), "start,ready TimeoutError");
+    assert_eq!(at(&mut t, 150, 50), BLUE);
+}
+
+/// Un GIF de 1x1 que alterna rojo y azul cada 100 ms.
+const GIF: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\0\0\xff!\xff\x0bNETSCAPE2.0\x03\x01\0\0\0\
+    !\xf9\x04\0\x0a\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\
+    !\xf9\x04\0\x0a\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02\x4c\x01\0;";
+
+#[test]
+fn the_frozen_screen_does_not_move() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/a.gif", "image/gif", GIF);
+    t.load(
+        "<!DOCTYPE html><style>html,body{margin:0;background:white}canvas,img,div{display:block;width:100px;height:50px}\
+         canvas{view-transition-name:c}</style><canvas id=c width=100 height=50></canvas><img><div style='background:green'></div>\
+         <div style='height:2000px'></div>\
+         <script>var x = c.getContext('2d'), t, release; const paint = f => { x.fillStyle = f; x.fillRect(0, 0, 100, 50) }; paint('red')</script>",
+    );
+    // La animacion no deja nunca ociosa a la pagina (`load` esperaria): la imagen se pone despues y
+    // se espera a que se pinte, que se decodifica en otro hilo.
+    t.js("document.images[0].src = 'a.gif'");
+    for _ in 0..200 {
+        t.serve();
+        t.tick(100);
+        let shown = at(&mut t, 50, 75);
+        if shown == RED || shown == BLUE {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // Sin transicion, el GIF cambia solo.
+    let first = at(&mut t, 50, 75);
+    t.tick(100);
+    let second = at(&mut t, 50, 75);
+    assert!(first != second && [RED, BLUE].contains(&first) && [RED, BLUE].contains(&second), "{first:?} {second:?}");
+    t.js("t = document.startViewTransition(() => new Promise(r => release = r))");
+    turns(&mut t, 3, 16);
+    let still = [at(&mut t, 50, 25), at(&mut t, 50, 75), at(&mut t, 50, 125)];
+    assert_eq!((still[0], still[2]), (RED, (0, 128, 0)));
+    t.js("paint('blue'); scrollTo(0, 1000)");
+    for _ in 0..5 {
+        t.tick(100);
+        assert_eq!([at(&mut t, 50, 25), at(&mut t, 50, 75), at(&mut t, 50, 125)], still);
+    }
+    t.js("release()");
+    turns(&mut t, 30, 16);
+    assert_eq!(at(&mut t, 50, 25), WHITE);
+}
+
+#[test]
+fn a_webgl_canvas_does_not_move_in_the_frozen_screen() {
+    let mut t = Test::scripted();
+    t.services.borrow_mut().webgl = true;
+    if let Some(s) = t.script.as_mut() {
+        s.canvas_noise = false;
+    }
+    t.load(
+        "<!DOCTYPE html><style>html,body{margin:0;background:white}canvas{display:block}</style><canvas id=c width=100 height=50></canvas>\
+         <script>var g = c.getContext('webgl'), t, release; const paint = (r, b) => { g.clearColor(r, 0, b, 1); g.clear(g.COLOR_BUFFER_BIT) }; paint(1, 0)</script>",
+    );
+    turns(&mut t, 4, 16);
+    assert_eq!(at(&mut t, 50, 25), RED);
+    t.js("t = document.startViewTransition(() => new Promise(r => release = r))");
+    turns(&mut t, 3, 16);
+    assert_eq!(at(&mut t, 50, 25), RED);
+    t.js("paint(0, 1)");
+    turns(&mut t, 3, 16);
+    assert_eq!(at(&mut t, 50, 25), RED);
+    t.js("release(); t.skipTransition()");
+    turns(&mut t, 4, 16);
+}
+
+#[test]
+fn input_and_hidden_pages_during_a_transition() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.paint();
+    t.js("onclick = e => log.push('click ' + e.target.tagName)");
+    t.js("go(later)");
+    turns(&mut t, 3, 16);
+    t.click(50, 50);
+    assert_eq!(log(&mut t), "start,click HTML");
+    // La pagina se oculta: la transicion se deja y el documento cambia igual.
+    t.page.set_visible(&mut t.host, false);
+    t.tick(16);
+    assert_eq!(log(&mut t), "start,click HTML,ready InvalidStateError");
+    t.js("release()");
+    t.page.set_visible(&mut t.host, true);
+    turns(&mut t, 2, 16);
+    assert_eq!(log(&mut t), "start,click HTML,ready InvalidStateError,update,updateCallbackDone,finished");
+    t.click(150, 50);
+    assert_eq!(t.js("log.at(-1)"), "click DIV");
+}
+
+#[test]
+fn the_frames_of_a_transition_are_rigid_for_the_compositor() {
+    let mut t = Test::scripted_composited();
+    t.load("<!DOCTYPE html><body style='height:3000px'><script>var t</script>");
+    let rigid = |t: &mut Test| t.page.commit(&mut t.host).and_then(|c| c.frame).map(|f| f.rigid);
+    assert_eq!(rigid(&mut t), Some(false));
+    t.js("t = document.startViewTransition(() => new Promise(() => {}))");
+    assert_eq!(rigid(&mut t), Some(true));
+    t.js("t.skipTransition()");
+    assert_eq!(rigid(&mut t), Some(false));
+}

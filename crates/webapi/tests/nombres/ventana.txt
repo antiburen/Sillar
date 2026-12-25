@@ -563,6 +563,7 @@
 0:Window.VideoColorSpace w-c function
 0:Window.VideoFrame w-c function
 0:Window.VideoPlaybackQuality w-c function
+0:Window.ViewTransition w-c function
 0:Window.VisibilityStateEntry w-c function
 0:Window.VisualViewport w-c function
 0:Window.WaveShaperNode --c getset

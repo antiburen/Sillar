@@ -153,6 +153,7 @@ impl Doc {
             self.view.flush(self.dom.doc(), now);
         }
         self.reveal_lazy_media(host);
+        self.transition_stills();
         if self.frames.has_lazy() {
             self.start_lazy_frames(host);
         }
@@ -169,6 +170,7 @@ impl Doc {
         self.media_flush(host);
         // Antes de los scripts: lo que entregue se atiende en esta misma vuelta.
         self.deliver_offloaded();
+        let transition = self.transition_tick(now);
         self.run_scripts(host, now);
         self.report_media_panel(host);
         self.sweep_pictures(now, false);
@@ -260,6 +262,7 @@ impl Doc {
             wake(Some(self.started + PAINT_BLOCK));
         }
         wake(media);
+        wake(transition);
         wake(self.input.snap_after.map(|s| s.0));
         wake(self.view.shared.images.borrow().next_due(now));
         wake(self.view.fonts.next_due(now));

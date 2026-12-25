@@ -25,6 +25,7 @@ rsm-strings.workspace = true
 rsm-formvalue.workspace = true
 rsm-svg.workspace = true
 rsm-compose.workspace = true
+rsm-view-transition.workspace = true
 rsm-drag.workspace = true
 rsm-engine-highlight.workspace = true
 rsm-engine-media.workspace = true

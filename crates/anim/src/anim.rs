@@ -269,6 +269,14 @@ impl Animations {
         }) || self.scripted.iter().any(|s| s.anim.moving())
     }
 
+    /// Queda alguna animacion sin acabar (en marcha o en pausa) en un pseudoelemento de una
+    /// transicion de vista: mientras, la transicion sigue.
+    pub fn view_transition_pending(&self) -> bool {
+        let of = |p: Option<PseudoElement>| p.is_some_and(PseudoElement::of_transition);
+        self.targets.iter().any(|((_, p), t)| of(*p) && t.animations.iter().any(|a| !a.over && !a.cancelled))
+            || self.scripted.iter().any(|s| of(s.pseudo) && !s.anim.over && !s.anim.cancelled)
+    }
+
     /// Los estilos son los verdaderos, recien calculados: inicia y retira lo que proceda.
     #[cfg(test)]
     pub fn detect(&mut self, doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, now: Instant) {

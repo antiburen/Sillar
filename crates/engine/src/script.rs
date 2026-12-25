@@ -1741,6 +1741,9 @@ impl w::Host for Bridge {
             v.set_focus(doc, node, visible);
         });
     }
+    fn view_transition(&mut self, doc: &Document, request: w::view_transition::ViewTransitionRequest) {
+        self.view((), |v, _| v.transition_request(doc, request));
+    }
     fn has_focus(&mut self) -> bool {
         self.view(true, |v, _| v.ui.window_focus)
     }

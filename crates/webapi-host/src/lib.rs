@@ -38,3 +38,4 @@ pub mod netinfo;
 #[doc(hidden)]
 pub mod noise;
 pub mod pending_input;
+pub mod view_transition;

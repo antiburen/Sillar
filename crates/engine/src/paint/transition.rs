@@ -1,0 +1,193 @@
+//! Pegamento de las transiciones de vista: lo que solo sabe hacer quien pinta (grabar la imagen
+//! quieta, pintar el arbol de `::view-transition`, decir a quien va el raton). Que toca en cada
+//! fotograma lo decide `rsm-view-transition`.
+
+use super::Painter;
+use crate::controls;
+use crate::display::Recorder;
+use crate::page::Doc;
+use crate::view::View;
+use rsm_css::ComputedStyle;
+use rsm_dom::{Document, NodeId};
+use rsm_gfx::{Color, DisplayList, Rect, Transform};
+use rsm_layout::{Affine, Hit, Part};
+use rsm_view_transition::{Named, Shot, Stage, Surface};
+use std::time::Instant;
+
+/// Lo que se graba alrededor de la caja de una imagen (sombras, contornos), en px CSS.
+const MARGIN: f32 = 64.0;
+
+impl View {
+    /// Graba el fotograma que toque.
+    pub(super) fn record(&mut self, doc: &Document, now: Instant) {
+        if self.transition.stage() == Stage::Idle {
+            return self.record_frame(doc, now);
+        }
+        let px = self.env.px();
+        let viewport = (self.env.width as f32 / px, self.env.height as f32 / px);
+        if self.transition.resized(doc, &mut self.styles, viewport) {
+            self.restyle_transition(doc, now);
+        }
+        match self.transition.stage() {
+            Stage::Idle => self.record_frame(doc, now),
+            Stage::Capture => self.capture_still(doc, now, viewport),
+            Stage::Frozen if self.canvas.frame.is_some() => self.canvas.stale = false,
+            Stage::Frozen => self.record_frame(doc, now),
+            Stage::Activate => {
+                self.transition.activate(doc, &mut self.styles, &self.layout, self.layout_passes);
+                self.restyle_transition(doc, now);
+                self.record_frame(doc, now);
+            }
+            Stage::Animate => {
+                self.transition.follow(doc, &mut self.styles, &self.layout, self.layout_passes);
+                self.flush(doc, now);
+                // Con respuestas por dar, el guion aun no pudo animar nada.
+                if !self.anims.view_transition_pending() && !self.transition.has_events() {
+                    self.transition.finish(doc, &mut self.styles);
+                    self.restyle_transition(doc, now);
+                }
+                self.record_frame(doc, now);
+            }
+        }
+    }
+
+    fn restyle_transition(&mut self, doc: &Document, now: Instant) {
+        self.invalidate_styles();
+        self.flush(doc, now);
+    }
+
+    /// Graba lo que hay sin huecos que otro siga rellenando (video, WebGL) ni desplazamiento del
+    /// compositor, que es lo que se queda en pantalla, y saca las imagenes de antes.
+    fn capture_still(&mut self, doc: &Document, now: Instant, viewport: (f32, f32)) {
+        let was = (self.env.composited, self.env.video_overlay, self.env.gl_overlay, self.printing);
+        (self.env.composited, self.env.video_overlay, self.env.gl_overlay, self.printing) = (false, false, false, true);
+        self.record_frame(doc, now);
+        match self.transition.to_capture(doc, &mut self.styles, &self.layout) {
+            Some(named) => {
+                let old = named.iter().zip(0u64..).filter_map(|(n, i)| Some((n.clone(), self.shoot(doc, now, &named, (n.node, i), viewport)?))).collect();
+                self.transition.captured(viewport, old, now);
+            }
+            // No se puede: el siguiente fotograma, como siempre.
+            None => self.canvas.stale = true,
+        }
+        (self.env.composited, self.env.video_overlay, self.env.gl_overlay, self.printing) = was;
+    }
+
+    /// La imagen de `node`: sus ordenes, con el origen de su caja en (`margin`, `margin`).
+    fn shoot(&mut self, doc: &Document, now: Instant, named: &[Named], (node, index): (NodeId, u64), viewport: (f32, f32)) -> Option<Shot> {
+        let px = self.env.px();
+        let place = rsm_view_transition::place(doc, &self.layout, node, viewport)?;
+        let margin = MARGIN * px;
+        let [a, b, c, d, e, f] = place.matrix;
+        let back = (Affine { a, b, c, d, e: e * px, f: f * px }).inverse()?;
+        let size = (place.width * px, place.height * px);
+        let area = Rect::new(0.0, 0.0, size.0 + 2.0 * margin, size.1 + 2.0 * margin);
+        let mut rec = Recorder::new(area, area, Color::TRANSPARENT);
+        if doc.document_element() == Some(node) {
+            // La de la raiz lleva el color del lienzo, que no es de ninguna orden.
+            rec.rect(Rect::new(margin, margin, size.0, size.1), self.backdrop(doc));
+        }
+        rec.push_transform(Transform::translate(margin, margin).pre(&Transform::new(back.a, back.b, back.c, back.d, back.e, back.f)));
+        let keep = rsm_view_transition::keep(doc, &self.layout, named, Some(node));
+        let rec = self.paint_with(doc, now, rec, &mut |p| p.run_items(&|i| keep.get(i).copied().unwrap_or(false)));
+        // Distinto en cada transicion: es lo que dice si la imagen cambio.
+        let id = (self.canvas.records << 16) | index;
+        Some(Shot { place, list: rec.finish().list, margin, id })
+    }
+
+    /// Lo que pide el guion.
+    pub(crate) fn transition_request(&mut self, doc: &Document, request: rsm_webapi::view_transition::ViewTransitionRequest) {
+        self.transition.request(doc, &mut self.styles, request);
+        self.invalidate_styles();
+        self.canvas.stale = true;
+    }
+
+    /// La transicion necesita otro fotograma.
+    pub(crate) fn transition_wants_frame(&mut self) -> bool {
+        let wants = self.transition.wants_frame(self.anims.view_transition_pending());
+        self.canvas.stale |= wants;
+        wants
+    }
+
+    /// Lo que hay bajo el raton mientras una transicion tapa el documento: la raiz.
+    pub(crate) fn transition_hit(&self, doc: &Document, x: f32, y: f32) -> Option<Hit> {
+        let root = doc.document_element().filter(|_| self.transition.covers_input(doc, &self.styles))?;
+        Some(Hit { node: root, element: root, part: Part::Element, x, y, scrollbar: false })
+    }
+}
+
+impl Doc {
+    /// Antes de grabar: los lienzos WebGL que van como capa dan la imagen que muestran.
+    pub(crate) fn transition_stills(&mut self) {
+        if self.view.transition.stage() != Stage::Capture {
+            return;
+        }
+        let nodes: Vec<NodeId> = self.view.shared.gl_layers.borrow().keys().copied().collect();
+        if nodes.is_empty() {
+            return;
+        }
+        let Some(stills) = self.js(|w| w.gl_stills(&nodes)) else { return };
+        let mut shown = self.view.shared.canvases.borrow_mut();
+        shown.extend(stills.iter().filter_map(|(n, b)| Some((*n, rsm_canvas::canvas2d::image_of(b)?))));
+    }
+
+    /// Plazos y respuestas de la transicion. Devuelve cuando volver a mirar.
+    pub(crate) fn transition_tick(&mut self, now: Instant) -> Option<Instant> {
+        let doc = self.dom.doc();
+        let view: &mut View = &mut self.view;
+        if view.transition.expire(doc, &mut view.styles, view.env.visible, now) {
+            view.invalidate_styles();
+            view.canvas.stale = true;
+        }
+        for (id, event) in self.view.transition.take_events() {
+            self.js(|w| w.view_transition_event(id, event));
+            // Lo que el guion haga con la respuesta se ve en el siguiente fotograma.
+            self.view.canvas.stale = true;
+        }
+        self.view.transition.deadline()
+    }
+}
+
+impl Painter<'_> {
+    /// El documento y, durante una transicion, lo que no captura y encima su arbol.
+    pub(super) fn run_document(&mut self) {
+        let v = self.v;
+        let Some(rest) = v.transition.rest() else { return self.run(&|_| true) };
+        self.run_items(&|i| rest.get(i).copied().unwrap_or(true));
+        if let Some(root) = self.doc.document_element() {
+            let depth = self.rec.depth();
+            let px = self.s;
+            v.transition.compose(&v.styles, root, px, self);
+            self.rec.pop_to(depth);
+        }
+        controls::paint_overlays(self);
+    }
+}
+
+impl Surface for Painter<'_> {
+    fn mark(&mut self) -> usize {
+        self.rec.depth()
+    }
+
+    fn close(&mut self, mark: usize) {
+        self.rec.pop_to(mark);
+    }
+
+    fn transform(&mut self, m: Affine) {
+        self.rec.push_transform(Transform::new(m.a, m.b, m.c, m.d, m.e, m.f));
+    }
+
+    fn effects(&mut self, st: &ComputedStyle, r: rsm_layout::Rect) -> bool {
+        let open = self.layer(st, r, None);
+        self.cover = None;
+        open
+    }
+
+    fn snapshot(&mut self, list: &DisplayList, dest: rsm_layout::Rect, id: u64) {
+        self.rec.embed(list, Rect::new(dest.x, dest.y, dest.w, dest.h), (1.0, 1.0), id);
+    }
+
+    fn live(&mut self, keep: &[bool]) {
+        self.run_items(&|i| keep.get(i).copied().unwrap_or(false));
+    }
+}

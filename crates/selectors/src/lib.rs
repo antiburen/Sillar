@@ -12,3 +12,4 @@ use rsm_css_syntax::{limits, parser, token, util};
 pub mod matching;
 #[doc(hidden)]
 pub mod selector;
+pub mod transition;

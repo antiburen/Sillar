@@ -1,0 +1,15 @@
+[package]
+name = "rsm-webapi-view-transition"
+description = "document.startViewTransition y ViewTransition para los guiones"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-js.workspace = true
+rsm-webapi-core.workspace = true
+rsm-webapi-host.workspace = true
+
+[lints]
+workspace = true

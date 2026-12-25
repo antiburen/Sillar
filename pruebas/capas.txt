@@ -92,6 +92,7 @@ crate rsm-parked     4  rsm-sys rsm-url rsm-net rsm-idb rsm-cache rsm-protocol d
 crate rsm-canvas     4  rsm-gfx rsm-image rsm-text rsm-webapi-host
 crate rsm-compose    4  rsm-css rsm-gfx rsm-layout rsm-text
 crate rsm-anim       4  rsm-css rsm-dom rsm-webapi-host dev:rsm-html
+crate rsm-view-transition 4 rsm-css rsm-css-syntax rsm-dom rsm-gfx rsm-layout rsm-webapi-host
 crate rsm-svg        4  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout
 crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings rsm-formvalue dev:rsm-html
 crate rsm-drag       4  rsm-dom dev:rsm-html
@@ -113,6 +114,7 @@ crate rsm-webapi-navigation 5 rsm-dom rsm-js rsm-url rsm-webapi-host rsm-webapi-
 crate rsm-webapi-streams 5 rsm-codec rsm-js rsm-webapi-core
 crate rsm-webapi-coord 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-tasks 5 rsm-js rsm-webapi-core rsm-webapi-host
+crate rsm-webapi-view-transition 5 rsm-js rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-credentials 5 rsm-codec rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-devices 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-fonts 5 rsm-js rsm-webapi-host rsm-webapi-core
@@ -137,7 +139,7 @@ crate rsm-webapi-net 5 rsm-url rsm-html rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-pictures   5  rsm-gfx rsm-image rsm-svg rsm-text
 # Generador de PDF de lo que se imprime (rsm-pdf solo en pruebas, para abrir lo que sale).
 crate rsm-print      5  rsm-codec rsm-gfx rsm-text rsm-compose dev:rsm-css dev:rsm-image dev:rsm-pdf
-crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices rsm-webapi-typedom dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-codecs rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess rsm-webapi-forms rsm-webapi-dialogs rsm-webapi-data rsm-webapi-internals
+crate rsm-webapi     6  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices rsm-webapi-typedom dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-codecs rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess rsm-webapi-forms rsm-webapi-dialogs rsm-webapi-data rsm-webapi-internals rsm-webapi-view-transition
 
 # Lo que pintan los resaltados de `CSS.highlights`, sin el documento del motor.
 crate rsm-engine-highlight 6 rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-webapi-cssom
@@ -148,7 +150,7 @@ crate rsm-engine-media 6 rsm-compose rsm-css rsm-dom rsm-editing rsm-gfx rsm-lay
 # Capa 7: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
 # rsm-sys (docs/CRATE-SPLIT.md).
-crate rsm-engine     7  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-drag dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
+crate rsm-engine     7  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
 
 # Capa 7 (con el motor): broker (ver `prohibido`).
 crate rsm-host       7  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-drag rsm-headerpolicy rsm-html rsm-opfs
@@ -165,6 +167,7 @@ crate rsmium         9  rsm-sys rsm-url rsm-net rsm-image rsm-text rsm-gfx rsm-p
 prohibido rsm-engine     rsm-net rsm-protocol rsm-sys-capture
 prohibido rsm-canvas     rsm-js rsm-webapi rsm-net
 prohibido rsm-anim       rsm-js rsm-webapi rsm-net
+prohibido rsm-view-transition rsm-js rsm-webapi rsm-net
 prohibido rsm-svg        rsm-js rsm-webapi rsm-net
 prohibido rsm-pictures   rsm-js rsm-webapi rsm-net
 prohibido rsm-editing    rsm-js rsm-webapi rsm-net
@@ -209,3 +212,5 @@ excepcion rsm-webapi-codecs   5280  2027-06-30  crate nuevo, crece por entregas:
 excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de rsm-host mas un 10 %
 excepcion rsm-webapi-typedom  2380  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
 excepcion rsm-temporal        6724  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
+excepcion rsm-view-transition        770  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
+excepcion rsm-webapi-view-transition 313  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %

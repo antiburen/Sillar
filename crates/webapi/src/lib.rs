@@ -84,6 +84,7 @@ pub use rsm_webapi_host::devices;
 pub use rsm_webapi_host::fsaccess;
 pub use rsm_webapi_host::history::{HistoryEntry, HistoryList, LENGTH_ONLY, MAX_STATE_BYTES as MAX_HISTORY_STATE_BYTES, SYNC};
 pub use rsm_webapi_host::pending_input;
+pub use rsm_webapi_host::view_transition;
 mod shadow_selection;
 pub use rsm_webapi_host::files::{BlobBytes, ChosenFile, FileSpan};
 pub use rsm_webapi_host::netinfo;

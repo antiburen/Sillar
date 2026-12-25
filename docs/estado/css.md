@@ -58,6 +58,23 @@ Propiedades con efecto propio de este módulo y de quien lo usa: `scroll-snap-ty
 que van en la cascada como las demás; los atributos de presentación de SVG entran en ella con especificidad cero (`d`
 no: lo lee quien lo dibuja).
 
+Transiciones de vista del mismo documento (`document.startViewTransition`, `ViewTransition` con
+`updateCallbackDone`, `ready`, `finished` y `skipTransition`; `view-transition-name`, `view-transition-class` y los
+pseudoelementos `::view-transition*` con sus animaciones por defecto). Las fases, la hoja y la composición están en
+`rsm-view-transition`; el guion, en `rsm-webapi-view-transition`. La imagen de antes no es un mapa de bits sino las
+órdenes de pintado del elemento, grabadas quietas (el vídeo como imagen, los lienzos WebGL que van como capa,
+copiados) y sin los efectos ni recortes de sus antepasados; los elementos vivos de después se pintan en su grupo.
+Mientras se cambia el documento la pantalla se queda como está (como mucho 4 s) y el ratón va a la raíz; se
+descartan las transiciones con nombres repetidos o más de 256, al cambiar el tamaño de la ventana o al ocultarse la
+página. Un documento que no las usa no calcula ni guarda nada suyo. Pendiente:
+- `types`, `:active-view-transition` y `:active-view-transition-type()`; `transitionRoot` y `waitUntil`;
+  `view-transition-name: auto` y `match-element`; las transiciones entre documentos.
+- `element.animate()` y `getComputedStyle` sobre `::view-transition*`, y el `(nombre)` en el `pseudoElement` de
+  `getAnimations()` y de los sucesos de animación.
+- En la imagen de antes, un `<iframe>` y un vídeo que se decodifica en la GPU salen en blanco, y lo que pinta a más
+  de 64 px de la caja (sombras muy grandes) se corta. Durante la animación la página no se desplaza sola en el
+  compositor.
+
 No soportado o pendiente:
 - CSSOM: `@page` es un `CSSRule` sin más y las reglas desconocidas no se ven; no hay `CSSPageRule`,
   `CSSStyleProperties` ni `CSSFontFaceDescriptors`. `cssText` sangra los grupos anidados y escribe `@keyframes nombre {`

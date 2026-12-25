@@ -12,6 +12,7 @@ mod boxes;
 pub(crate) mod clip;
 mod gradient;
 mod text;
+mod transition;
 
 pub(crate) use text::draw_run;
 
@@ -206,7 +207,7 @@ impl View {
         at != was
     }
 
-    fn record(&mut self, doc: &Document, now: Instant) {
+    fn record_frame(&mut self, doc: &Document, now: Instant) {
         let mut canvas = std::mem::take(&mut self.canvas);
         let (w, h) = (self.env.width as f32, self.env.height as f32);
         self.shared.images.borrow_mut().begin_frame();
@@ -242,7 +243,7 @@ impl View {
             decorations: HashMap::new(),
             filtered: 0,
         };
-        p.run(&|_| true);
+        p.run_document();
         let Painter { rec, canvas: c, missing, .. } = p;
         canvas = c;
         let Recorded { list, marks, slots, spaces, moves, rigid, videos } = rec.finish();
@@ -261,7 +262,7 @@ impl View {
             range: [(m.min_left * s, (m.max_left * s).floor()), (0.0, (m.max_top * s).floor())],
             area: IRect::new(0, 0, ((client.w * s).round() as i32).min(w as i32), ((client.h * s).round() as i32).min(h as i32)),
             cover: view.round_out(),
-            rigid: rigid || !self.ui.fullscreen.is_empty(),
+            rigid: rigid || !self.ui.fullscreen.is_empty() || self.transition.stage() != rsm_view_transition::Stage::Idle,
             own_wheel: if self.env.composited { self.own_wheel() } else { Vec::new() },
             scale: s,
             reduced_motion: self.env.reduced_motion,
@@ -282,6 +283,11 @@ impl View {
     /// Graba en `rec` las ordenes del layout que acepte `keep`, sin nada de la interaccion ni
     /// pedir imagenes: para el papel.
     pub(crate) fn paint_sheet(&mut self, doc: &Document, now: Instant, rec: Recorder, keep: &dyn Fn(usize) -> bool) -> Recorder {
+        self.paint_with(doc, now, rec, &mut |p| p.run(keep))
+    }
+
+    /// Pinta en `rec` con un pintor como el del papel.
+    fn paint_with(&mut self, doc: &Document, now: Instant, rec: Recorder, paint: &mut dyn FnMut(&mut Painter)) -> Recorder {
         let canvas = std::mem::take(&mut self.canvas);
         let mut p = Painter {
             s: self.env.px(),
@@ -298,7 +304,7 @@ impl View {
             decorations: HashMap::new(),
             filtered: 0,
         };
-        p.run(keep);
+        paint(&mut p);
         let Painter { rec, canvas, .. } = p;
         self.canvas = canvas;
         rec
@@ -374,6 +380,12 @@ impl<'a> Painter<'a> {
     }
 
     fn run(&mut self, keep: &dyn Fn(usize) -> bool) {
+        self.run_items(keep);
+        controls::paint_overlays(self);
+    }
+
+    /// Las ordenes del layout que acepte `keep`.
+    fn run_items(&mut self, keep: &dyn Fn(usize) -> bool) {
         let v = self.v;
         // Lo que ya estaba abierto al empezar sigue abierto al acabar.
         let depth = self.rec.depth();
@@ -419,7 +431,6 @@ impl<'a> Painter<'a> {
             self.item(i, at);
         }
         self.rec.pop_to(depth);
-        controls::paint_overlays(self);
     }
 
     /// Abre un recorte, transformacion o capa. `false` si nada de dentro puede verse.

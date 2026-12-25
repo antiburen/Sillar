@@ -3,6 +3,7 @@
 use crate::limits::MAX_SELECTOR_PARTS;
 use crate::parser::Parser;
 use crate::token::Token;
+use crate::transition::TransitionArg;
 use crate::util::{lower, name_hash, write_ident, write_string};
 use rsm_dom::{Atom, Namespace};
 use std::rc::Rc;
@@ -32,6 +33,13 @@ pub enum PseudoElement {
     FileSelectorButton,
     /// Los subtitulos de un video; con argumento ([`Selector::cue`]), sus trozos.
     Cue,
+    /// El arbol de una transicion de vista: la raiz y, de cada nombre (por su indice en la
+    /// transicion en curso; 0 en los selectores), su grupo, su pareja y las dos imagenes.
+    ViewTransition,
+    ViewTransitionGroup(u16),
+    ViewTransitionImagePair(u16),
+    ViewTransitionOld(u16),
+    ViewTransitionNew(u16),
     /// Los rangos de un resaltado registrado (`::highlight(nombre)`, ver
     /// [`Selector::highlight_name`]).
     Highlight,
@@ -65,6 +73,11 @@ impl PseudoElement {
             Self::Backdrop => "backdrop",
             Self::FileSelectorButton => "file-selector-button",
             Self::Cue => "cue",
+            Self::ViewTransition => "view-transition",
+            Self::ViewTransitionGroup(_) => "view-transition-group",
+            Self::ViewTransitionImagePair(_) => "view-transition-image-pair",
+            Self::ViewTransitionOld(_) => "view-transition-old",
+            Self::ViewTransitionNew(_) => "view-transition-new",
             Self::Highlight => "highlight",
             Self::Unknown => "-webkit-unknown",
         }
@@ -76,11 +89,31 @@ impl PseudoElement {
             return Some(p);
         }
         match &*name {
+            "view-transition" => Some(Self::ViewTransition),
             "-webkit-input-placeholder" => Some(Self::Placeholder),
             "-webkit-file-upload-button" => Some(Self::FileSelectorButton),
             n if n.starts_with("-webkit-") => Some(Self::Unknown),
             _ => None,
         }
+    }
+
+    /// Si es del arbol de una transicion de vista.
+    pub fn of_transition(self) -> bool {
+        matches!(
+            self,
+            Self::ViewTransition | Self::ViewTransitionGroup(_) | Self::ViewTransitionImagePair(_) | Self::ViewTransitionOld(_) | Self::ViewTransitionNew(_)
+        )
+    }
+
+    /// Los que llevan argumento.
+    fn transition(name: &str) -> Option<Self> {
+        Some(match name {
+            "view-transition-group" => Self::ViewTransitionGroup(0),
+            "view-transition-image-pair" => Self::ViewTransitionImagePair(0),
+            "view-transition-old" => Self::ViewTransitionOld(0),
+            "view-transition-new" => Self::ViewTransitionNew(0),
+            _ => return None,
+        })
     }
 }
 
@@ -225,6 +258,7 @@ pub struct Selector {
     /// El argumento de `::cue()`: los compuestos con los que tiene que casar el trozo. El de
     /// `::highlight()` es un solo [`Simple::Class`] con su nombre.
     pub cue: Option<Rc<[Box<[Simple]>]>>,
+    pub transition: Option<Box<TransitionArg>>,
     pub specificity: u32,
 }
 
@@ -420,7 +454,7 @@ impl Selector {
         for s in compounds.iter().flat_map(|c| c.parts.iter()) {
             specificity = add_specificity(specificity, s.specificity());
         }
-        Self { compounds: compounds.into(), pseudo_element, cue: None, specificity }
+        Self { compounds: compounds.into(), pseudo_element, cue: None, transition: None, specificity }
     }
 
     /// Con `arg` como argumento de `::cue()`: suma la especificidad del mayor.
@@ -432,6 +466,17 @@ impl Selector {
             self.specificity = add_specificity(self.specificity, most);
         }
         self.cue = arg;
+        self
+    }
+
+    fn with_transition(mut self, arg: Option<Box<TransitionArg>>) -> Self {
+        if let Some(a) = &arg {
+            self.specificity -= u32::from(a.any());
+            if a.only_child {
+                self.specificity = add_specificity(self.specificity, 1 << 10);
+            }
+        }
+        self.transition = arg;
         self
     }
 
@@ -464,6 +509,9 @@ impl Selector {
         if let Some(p) = self.pseudo_element {
             out.push_str("::");
             out.push_str(p.name());
+        }
+        if let Some(arg) = &self.transition {
+            arg.write(out);
         }
         if let Some(name) = self.highlight_name() {
             out.push('(');
@@ -658,6 +706,7 @@ pub struct SelectorParser<'a> {
     shadow_tail: Option<(Combinator, Vec<Simple>)>,
     /// El argumento del `::cue()` que acaba de leerse.
     cue_arg: Option<Rc<[Box<[Simple]>]>>,
+    transition_arg: Option<Box<TransitionArg>>,
     /// Leyendo el argumento de `::cue()`.
     in_cue: bool,
     /// Para `@supports selector()`: sin listas tolerantes ni nombres de otros navegadores.
@@ -678,6 +727,7 @@ impl<'a> SelectorParser<'a> {
             depth: 0,
             shadow_tail: None,
             cue_arg: None,
+            transition_arg: None,
             in_cue: false,
             strict: false,
             scoped: false,
@@ -787,7 +837,7 @@ impl<'a> SelectorParser<'a> {
             first.combinator = lead.unwrap_or(Combinator::Descendant);
             compounds.insert(0, Compound { parts: Box::new([parent]), combinator: Combinator::Descendant });
         }
-        Some(Selector::new(reverse(compounds), pseudo).with_cue(self.cue_arg.take()))
+        Some(Selector::new(reverse(compounds), pseudo).with_cue(self.cue_arg.take()).with_transition(self.transition_arg.take()))
     }
 
     /// Los estados que Chrome admite tras una parte suya (`::-webkit-scrollbar-thumb:hover`). Las
@@ -944,6 +994,22 @@ impl<'a> SelectorParser<'a> {
                         Token::Function(name) if !double => {
                             let mut inner = p.nested();
                             parts.push(self.functional(&lower(name), &mut inner)?);
+                        }
+                        Token::Function(name) if double && self.depth == 0 && PseudoElement::transition(&lower(name)).is_some() => {
+                            let pe = PseudoElement::transition(&lower(name));
+                            let mut inner = p.nested();
+                            let mut arg = TransitionArg::parse(&mut inner)?;
+                            while p.peek_raw() == Some(&Token::Colon) {
+                                p.next_raw();
+                                let Some(Token::Ident(n)) = p.next_raw() else { return None };
+                                if lower(n) != "only-child" {
+                                    return None;
+                                }
+                                arg.only_child = true;
+                            }
+                            self.transition_arg = Some(Box::new(arg));
+                            self.count()?;
+                            return Some((parts, pe, refs));
                         }
                         Token::Function(name) if double && self.depth == 0 && lower(name) == "cue" => {
                             let mut inner = p.nested();
@@ -1114,7 +1180,8 @@ impl<'a> SelectorParser<'a> {
 /// ni se pintan y los estados que nunca se marcan no cuentan como soportados.
 fn has_effect(selector: &Selector) -> bool {
     use PseudoElement as E;
-    let element = matches!(selector.pseudo_element, None | Some(E::Before | E::After | E::Marker | E::Placeholder | E::Selection | E::Cue | E::Highlight));
+    let element = matches!(selector.pseudo_element, None | Some(E::Before | E::After | E::Marker | E::Placeholder | E::Selection | E::Cue | E::Highlight))
+        || selector.pseudo_element.is_some_and(E::of_transition);
     // De un trozo de subtitulo se miran su etiqueta, sus clases, su identificador, sus atributos y
     // si ya se ha dicho (`:past`, `:future`).
     let cue = selector.cue.iter().filter(|_| selector.pseudo_element == Some(E::Cue)).flat_map(|l| l.iter()).flat_map(|c| c.iter());

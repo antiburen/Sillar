@@ -1960,6 +1960,10 @@ pub trait Host {
     fn focus_wanted(&mut self, node: Option<NodeId>) {
         let _ = node;
     }
+    /// `document.startViewTransition` y lo que sigue.
+    fn view_transition(&mut self, doc: &Document, request: crate::view_transition::ViewTransitionRequest) {
+        let _ = (doc, request);
+    }
     /// `document.hasFocus()`.
     fn has_focus(&mut self) -> bool {
         true

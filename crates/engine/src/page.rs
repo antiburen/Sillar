@@ -1516,7 +1516,7 @@ impl Page {
         }
         d.observe_paint(host);
         self.laid = Some((Instant::now(), began.elapsed()));
-        if !d.view.shared.gl_refused.borrow().is_empty() {
+        if d.view.wants_turn() {
             (self.env.waker)();
         }
         // El calculo de estilos puede haber iniciado una transicion.
@@ -1539,7 +1539,7 @@ impl Page {
         d.prepare(host, now);
         let (list, scroll) = d.view.present(d.dom.doc(), now);
         d.observe_paint(host);
-        if !d.view.shared.gl_refused.borrow().is_empty() {
+        if d.view.wants_turn() {
             (self.env.waker)();
         }
         if d.first_paint() {
@@ -1564,7 +1564,7 @@ impl Page {
         d.prepare(host, now);
         let (frame, order) = d.view.hand_over(d.dom.doc(), now);
         d.observe_paint(host);
-        if !d.view.shared.gl_refused.borrow().is_empty() {
+        if d.view.wants_turn() {
             (self.env.waker)();
         }
         if d.first_paint() {

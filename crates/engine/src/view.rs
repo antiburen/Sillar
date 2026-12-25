@@ -468,6 +468,8 @@ pub(crate) struct View {
     pub(crate) script_goal: Option<((NodeId, u32), f32)>,
     pub find: Find,
     pub canvas: Canvas,
+    /// La transicion de vista en marcha, si la hay.
+    pub(crate) transition: rsm_view_transition::Controller,
     /// Lista o selector desplegado.
     pub popup: Option<crate::controls::Popup>,
     /// Lo que la hora local se adelanta a UTC, para el hoy de los calendarios.
@@ -659,6 +661,7 @@ impl View {
             script_goal: None,
             find: Find::default(),
             canvas: Canvas::default(),
+            transition: Default::default(),
             popup: None,
             utc_offset_ms: 0.0,
             bubble: None,
@@ -1674,6 +1677,16 @@ impl View {
         (self.layout_passes + self.scroll_gen, self.root_scroll(doc))
     }
 
+    /// Los estilos se recalculan en la siguiente pasada.
+    pub(crate) fn invalidate_styles(&mut self) {
+        self.dirty = true;
+    }
+
+    /// El pintado dejo algo que se atiende en otra vuelta.
+    pub(crate) fn wants_turn(&self) -> bool {
+        !self.shared.gl_refused.borrow().is_empty() || self.transition.has_events()
+    }
+
     /// Queda algo por recalcular.
     pub fn pending(&self) -> bool {
         self.dirty || self.relayout || self.style_pending || self.animate || self.canvas.stale || self.canvas.order.is_some() || self.blank.dirty
@@ -1770,7 +1783,11 @@ impl View {
     pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
         let modal = self.modal_dialog(doc);
         let within = |i: &_, p| crate::paint::clip::within(self, doc, i, p);
-        self.layout.hit_test_where(x, y, &within, &|n| !doc.is_inert(n, modal)).map(|h| svg::hit::refine(self, doc, h))
+        let hit = self.layout.hit_test_where(x, y, &within, &|n| !doc.is_inert(n, modal)).map(|h| svg::hit::refine(self, doc, h));
+        match self.transition_hit(doc, x, y) {
+            Some(cover) if hit.as_ref().is_none_or(|h| !h.scrollbar) => Some(cover),
+            _ => hit,
+        }
     }
 
     /// El dialogo modal que esta encima, si hay alguno abierto.
@@ -2219,7 +2236,7 @@ impl View {
     /// Hay que seguir pidiendo fotogramas.
     pub fn animating(&mut self) -> bool {
         self.animate |= self.anims.running();
-        self.animate || self.gliding() || self.blank.animating
+        self.animate || self.gliding() || self.blank.animating || self.transition_wants_frame()
     }
 
     /// Algo se esta desplazando con suavidad aqui o en un documento de dentro.

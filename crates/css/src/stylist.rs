@@ -1009,6 +1009,8 @@ pub(crate) struct Stylist {
     pub host_rules: Vec<u32>,
     pub slotted_rules: Vec<u32>,
     pub part_rules: Vec<u32>,
+    /// Las de `::view-transition*`: solo se prueban con la raiz durante una transicion.
+    pub transition_rules: Vec<u32>,
     /// Los `@scope` con reglas, en orden: `Rule::scope` es su posicion mas uno.
     pub scopes: Vec<ScopeDef>,
     /// Hojas recorridas, contando las inactivas: cada `@scope` sabe de cual es.
@@ -1107,7 +1109,9 @@ impl Stylist {
         }
         for (i, rule) in st.rules.iter().enumerate().skip(start) {
             let subject = &rule.selector().compounds[0];
-            let special = if rule.selector().compounds.len() > 1 && subject.combinator == Combinator::Slot {
+            let special = if rule.pseudo.is_some_and(PseudoElement::of_transition) {
+                Some(&mut st.transition_rules)
+            } else if rule.selector().compounds.len() > 1 && subject.combinator == Combinator::Slot {
                 Some(&mut st.slotted_rules)
             } else if rule.selector().compounds.len() > 1 && subject.combinator == Combinator::Part {
                 Some(&mut st.part_rules)
