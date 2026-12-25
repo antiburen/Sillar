@@ -1040,6 +1040,9 @@ impl w::Host for Bridge {
     fn modify_selection(&mut self, doc: &Document, selection: [(NodeId, u32); 2], extend: bool, forward: bool, unit: w::Granularity) -> Option<(NodeId, u32)> {
         self.fresh(doc, None, |v| v.modify_selection(doc, selection[0], selection[1], extend, forward, unit))
     }
+    fn find_text(&mut self, doc: &Document, query: &str, case: bool) -> Vec<[(NodeId, u32); 2]> {
+        self.fresh(doc, Vec::new(), |v| crate::selection::find_points(doc, &v.styles, query, case))
+    }
     fn caret_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<(NodeId, u32, Option<w::Rect>)> {
         self.fresh(doc, None, |v| {
             let (node, offset, rect) = v.caret_from_point(doc, x as f32, y as f32)?;

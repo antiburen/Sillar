@@ -126,7 +126,8 @@ pub(crate) fn on_merge(cx: &Cx, into: NodeId, from: NodeId, offset: u32) {
 }
 
 /// Compara dos puntos frontera del mismo arbol.
-pub(crate) fn cmp_points(d: &Document, a: (NodeId, u32), b: (NodeId, u32)) -> Ordering {
+#[doc(hidden)] // interno de rsm-webapi
+pub fn cmp_points(d: &Document, a: (NodeId, u32), b: (NodeId, u32)) -> Ordering {
     if a.0 == b.0 {
         return a.1.cmp(&b.1);
     }

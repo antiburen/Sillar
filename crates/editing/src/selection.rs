@@ -331,6 +331,35 @@ pub fn edge(doc: &Document, styles: &StyleEngine, last: bool) -> Option<TextPosi
     found
 }
 
+/// Todas las coincidencias de `query` en el texto visible, en orden, como extremos `(nodo,
+/// desplazamiento en unidades UTF-16)`: lo que necesita `window.find`.
+#[doc(hidden)] // interno de rsm-engine
+pub fn find_points(doc: &Document, styles: &StyleEngine, query: &str, case: bool) -> Vec<[(NodeId, u32); 2]> {
+    let utf16 = |n: NodeId, byte: usize| {
+        let t = doc.get(n).and_then(|x| x.as_text()).and_then(|t| t.get(..byte));
+        t.map_or(0, |t| t.encode_utf16().count() as u32)
+    };
+    // Lo que no se ensena como texto de la pagina: controles y lo plegado de un `<details>`.
+    let out_of_reach = |n: NodeId| {
+        let (mut at, mut child) = (doc.get(n).and_then(|x| x.parent()), n);
+        while let Some(p) = at {
+            let e = doc.element(p);
+            if e.is_some_and(|e| e.is_html("select") || e.is_html("textarea")) {
+                return true;
+            }
+            if e.is_some_and(|e| e.is_html("details") && e.attr("open").is_none()) && !doc.element(child).is_some_and(|c| c.is_html("summary")) {
+                return true;
+            }
+            (at, child) = (doc.get(p).and_then(|x| x.parent()), p);
+        }
+        false
+    };
+    let mut f = Find::default();
+    f.search(doc, styles, query, case);
+    let ends = f.matches.iter().filter_map(|m| Some((m.first()?, m.last()?))).filter(|(a, z)| !out_of_reach(a.0) && !out_of_reach(z.0));
+    ends.map(|(a, z)| [(a.0, utf16(a.0, a.1.start)), (z.0, utf16(z.0, z.1.end))]).collect()
+}
+
 #[derive(Default)]
 #[doc(hidden)] // interno de rsm-engine
 pub struct Find {

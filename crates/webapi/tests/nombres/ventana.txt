@@ -585,6 +585,7 @@
 0:Window.event -ec getset
 0:Window.external -ec getset
 0:Window.fetch wec function
+0:Window.find wec function
 0:Window.focus wec function
 0:Window.frameElement -ec get
 0:Window.frames -ec getset

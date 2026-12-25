@@ -1393,6 +1393,12 @@ pub trait Host {
         let _ = (doc, selection, extend, forward, unit);
         None
     }
+    /// Las coincidencias de un texto en lo visible, en orden (`window.find`): los dos extremos de
+    /// cada una, en unidades UTF-16.
+    fn find_text(&mut self, doc: &Document, query: &str, case: bool) -> Vec<[(NodeId, u32); 2]> {
+        let _ = (doc, query, case);
+        Vec::new()
+    }
     /// Donde caeria el cursor de texto al pulsar en un punto del viewport: nodo y desplazamiento
     /// en unidades UTF-16. En un campo de texto, el propio campo, el desplazamiento en su valor y
     /// el rectangulo del cursor.

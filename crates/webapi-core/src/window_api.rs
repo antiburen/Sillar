@@ -1136,6 +1136,7 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     if crate::page::secure_context(cx) && cx.host().devices() {
         w = events::handler_props(w, &["devicemotion", "deviceorientation", "deviceorientationabsolute"]);
     }
+    let w = (crate::areas::areas().dom_members)("Window", w);
     w.plain(rt, reg);
     // `window.chrome` como en Chrome fuera de las extensiones (sin `runtime`); `loadTimes`, `csi` y
     // `app` los pone `compat_install`. Algunas paginas lo miran para creerse el agente de usuario.

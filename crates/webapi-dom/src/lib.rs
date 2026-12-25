@@ -10,6 +10,7 @@
 mod all;
 pub mod aria;
 pub mod datatransfer;
+mod find;
 mod loose;
 pub mod markup;
 pub mod observers;
@@ -31,6 +32,7 @@ pub fn dom_members(class: &str, c: Cls) -> Cls {
         "DocumentFragment" => loose::parent_members(c, "DocumentFragment"),
         "ShadowRoot" => loose::shadow_members(c),
         "Selection" => loose::selection_members(c),
+        "Window" => find::window_members(c),
         _ => uievents::event_members(class, c),
     }
 }

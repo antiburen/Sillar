@@ -93,9 +93,14 @@ oculte). `DOMStringList` es una sola, la de la plataforma, también para Indexed
 `Location.prototype`, como los demás miembros de `location`.
 
 También `captureEvents` y `releaseEvents` (no hacen nada), `webkitRequestAnimationFrame` y
-`webkitCancelAnimationFrame`. No están `window.find`, `print`, `webkitRequestFileSystem`, `webkitMediaStream`,
+`webkitCancelAnimationFrame`. No están `print`, `webkitRequestFileSystem`, `webkitMediaStream`,
 `navigator.getUserMedia`, `webkitGetUserMedia`, `webkitTemporaryStorage`, `DeviceMotionEvent` ni
 `DeviceOrientationEvent`.
+
+`window.find(texto, mayúsculas, hacia atrás, dar la vuelta)` selecciona la siguiente aparición en el texto visible y
+desplaza hasta ella. Diferencias con Chrome: no busca en campos de formulario, árboles de sombra ni marcos (los
+argumentos de palabra entera y de marcos no hacen nada), los espacios del principio no cuentan y con mayúsculas
+compara el texto del documento, no el que deja `text-transform`.
 
 Lo que una colección da por índice o por nombre no lo puede cambiar el script (`rsm-js`, para toda clase con interceptor
 de lectura y sin escritor, y para las que llevan sus índices puestos): escribir se ignora (en estricto, `TypeError`),
