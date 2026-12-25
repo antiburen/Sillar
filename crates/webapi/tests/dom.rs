@@ -1653,3 +1653,40 @@ fn receptores_de_nodo_y_de_elemento() {
         "#,
     );
 }
+
+/// `XMLSerializer` con atributos de espacios de nombres: cada prefijo se declara una vez donde
+/// hace falta, como en Chrome, y `xmlns` se escribe `xmlns`.
+#[test]
+fn xml_serializer_declares_the_namespaces_of_attributes() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r##"
+        const s = e => new XMLSerializer().serializeToString(e);
+        const svg = 'http://www.w3.org/2000/svg', xlink = 'http://www.w3.org/1999/xlink', xmlns = 'http://www.w3.org/2000/xmlns/';
+        const open = '<svg xmlns="' + svg + '"', decl = ' xmlns:xlink="' + xlink + '"';
+        const d = document.createElement('div');
+        d.innerHTML = '<svg xmlns="' + svg + '" xmlns:xlink="' + xlink + '" viewBox="0 0 1 1"><use xlink:href="#a"></use></svg>';
+        eq(s(d.firstChild), open + decl + ' viewBox="0 0 1 1"><use xlink:href="#a"/></svg>');
+        d.innerHTML = '<svg><use xlink:href="#a"></use><use xlink:href="#b" xml:lang="es"></use></svg>';
+        eq(s(d.firstChild), open + '><use' + decl + ' xlink:href="#a"/><use' + decl + ' xlink:href="#b" xml:lang="es"/></svg>');
+        eq(s(d.firstChild.firstChild), '<use xmlns="' + svg + '"' + decl + ' xlink:href="#a"/>');
+        const e = document.createElementNS(svg, 'svg');
+        e.setAttributeNS(xmlns, 'xmlns', svg);
+        e.setAttributeNS(xmlns, 'xmlns:xlink', xlink);
+        const u = document.createElementNS(svg, 'use');
+        u.setAttributeNS(xlink, 'href', '#x');
+        e.appendChild(u);
+        eq(s(e), open + decl + '><use xlink:href="#x"/></svg>');
+        const f = document.createElementNS('urn:x', 'a');
+        f.setAttributeNS('urn:y', 'b', '1');
+        f.setAttributeNS('urn:y', 'p:c', '2');
+        eq(s(f), '<a xmlns="urn:x" xmlns:ns1="urn:y" ns1:b="1" ns1:c="2"/>');
+        const g = document.createElement('div');
+        g.setAttributeNS(xlink, 'href', 'h');
+        eq(s(g), '<div xmlns="http://www.w3.org/1999/xhtml" xmlns:ns1="' + xlink + '" ns1:href="h"></div>');
+        const doc = new DOMParser().parseFromString('<r xmlns="urn:r" xmlns:q="urn:q"><q:x q:y="1"/><z/></r>', 'application/xml');
+        eq(s(doc), '<r xmlns="urn:r" xmlns:q="urn:q"><q:x q:y="1"/><z/></r>');
+        "##,
+    );
+}

@@ -58,16 +58,75 @@ fn esc(s: &str, attr: bool, out: &mut String) {
 const VOID: &[&str] =
     &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "basefont", "bgsound", "frame", "keygen", "param"];
 
+/// Prefijos declarados en el elemento que se escribe y en sus antepasados, el ultimo manda.
+type Prefixes = Vec<(String, String)>;
+
+/// El espacio de nombres que `prefix` nombra ahora.
+fn bound<'a>(scope: &'a Prefixes, prefix: &str) -> Option<&'a str> {
+    scope.iter().rev().find(|x| x.0 == prefix).map(|x| x.1.as_str())
+}
+
+/// Los atributos de `e`, con las declaraciones `xmlns:` que les falten a los que tienen espacio
+/// de nombres (DOM Parsing and Serialization), como Chrome.
+fn xml_attributes(e: &Element, ns: Option<&str>, scope: &mut Prefixes, generated: &mut u32, out: &mut String) {
+    for a in &e.attributes {
+        let name = a.name.as_str();
+        let space = a.namespace.map(|x| x.as_str());
+        let space = space.as_deref();
+        let declaration = space == Some(rsm_dom::XMLNS_NAMESPACE) || a.namespace.is_none() && a.prefix.is_none() && &*name == "xmlns";
+        // Un `xmlns` que contradice al espacio del elemento no se escribe: ya va el suyo.
+        if declaration && a.prefix.is_none() && &*name == "xmlns" && ns != Some(&*a.value).filter(|v| !v.is_empty()) {
+            continue;
+        }
+        let prefix = match space {
+            _ if declaration => (&*name != "xmlns").then(|| "xmlns".to_string()),
+            None => a.prefix.map(|p| p.as_str().to_string()),
+            Some(rsm_dom::XML_NAMESPACE) => Some("xml".to_string()),
+            Some(space) => {
+                let own = a.prefix.map(|p| p.as_str().to_string());
+                let known = own
+                    .clone()
+                    .filter(|p| bound(scope, p) == Some(space))
+                    .or_else(|| scope.iter().rev().find(|x| x.1 == space && !x.0.is_empty() && bound(scope, &x.0) == Some(space)).map(|x| x.0.clone()));
+                Some(known.unwrap_or_else(|| {
+                    let p = own.filter(|p| bound(scope, p).is_none()).unwrap_or_else(|| {
+                        *generated += 1;
+                        format!("ns{generated}")
+                    });
+                    out.push_str(&format!(" xmlns:{p}=\""));
+                    esc(space, true, out);
+                    out.push('"');
+                    scope.push((p.clone(), space.to_string()));
+                    p
+                }))
+            }
+        };
+        out.push(' ');
+        if let Some(p) = prefix {
+            out.push_str(&p);
+            out.push(':');
+        }
+        out.push_str(&name);
+        out.push_str("=\"");
+        esc(&a.value, true, out);
+        out.push('"');
+    }
+}
+
 /// Serializacion XML iterativa con declaraciones de espacio de nombres por defecto.
 fn xml_serialize(cx: &Cx, d: &Document, top: NodeId, out: &mut String) {
     enum Step {
         Open(NodeId, Option<String>),
-        Close(String),
+        Close(String, usize),
     }
     let mut stack = vec![Step::Open(top, None)];
+    let (mut scope, mut generated) = (Prefixes::new(), 0);
     while let Some(step) = stack.pop() {
         match step {
-            Step::Close(s) => out.push_str(&s),
+            Step::Close(s, mark) => {
+                out.push_str(&s);
+                scope.truncate(mark);
+            }
             Step::Open(n, inherited) => match d.get(n).map(|x| &x.data) {
                 Some(NodeData::Element(e)) => {
                     let ns = rsm_webapi_core::element::namespace_uri(cx, d, n);
@@ -78,40 +137,30 @@ fn xml_serialize(cx: &Cx, d: &Document, top: NodeId, out: &mut String) {
                     };
                     out.push('<');
                     out.push_str(&q);
-                    let declared = e.attributes.iter().any(|a| a.prefix.is_none() && a.name == *"xmlns");
+                    let mark = scope.len();
+                    // Las declaraciones que el elemento ya trae.
+                    for a in &e.attributes {
+                        if a.namespace.is_some_and(|x| *x.as_str() == *rsm_dom::XMLNS_NAMESPACE) && a.prefix.is_some() {
+                            scope.push((a.name.as_str().to_string(), a.value.to_string()));
+                        }
+                    }
+                    let declared = e.attributes.iter().any(|a| a.prefix.is_none() && a.name == *"xmlns" && ns.as_deref() == Some(&*a.value));
                     if prefix.is_none() && ns != inherited && !declared {
                         out.push_str(" xmlns=\"");
                         esc(ns.as_deref().unwrap_or(""), true, out);
                         out.push('"');
                     }
-                    if let Some(p) = &prefix
-                        && !e.attributes.iter().any(|a| a.prefix.is_some_and(|x| x == *"xmlns") && a.name == **p)
-                    {
-                        out.push_str(&format!(" xmlns:{p}=\""));
-                        esc(ns.as_deref().unwrap_or(""), true, out);
-                        out.push('"');
-                    }
-                    for a in &e.attributes {
-                        out.push(' ');
-                        if let Some(p) = a.prefix {
-                            out.push_str(&p.as_str());
-                            out.push(':');
-                        } else if let Some(ans) = a.namespace {
-                            let p = if ans == *rsm_dom::XLINK_NAMESPACE {
-                                "xlink"
-                            } else if ans == *rsm_dom::XML_NAMESPACE {
-                                "xml"
-                            } else {
-                                "ns1"
-                            };
-                            out.push_str(p);
-                            out.push(':');
+                    if let Some(p) = &prefix {
+                        let space = ns.as_deref().unwrap_or("");
+                        let own = e.attributes.iter().any(|a| a.prefix.is_some_and(|x| x == *"xmlns") && a.name == **p);
+                        if !own && bound(&scope, p) != Some(space) {
+                            out.push_str(&format!(" xmlns:{p}=\""));
+                            esc(space, true, out);
+                            out.push('"');
+                            scope.push((p.to_string(), space.to_string()));
                         }
-                        out.push_str(&a.name.as_str());
-                        out.push_str("=\"");
-                        esc(&a.value, true, out);
-                        out.push('"');
                     }
+                    xml_attributes(e, ns.as_deref(), &mut scope, &mut generated, out);
                     let holder = e.template_contents.unwrap_or(n);
                     let kids: Vec<NodeId> = d.children(holder).collect();
                     let html = ns.as_deref() == Some(HTML_NS);
@@ -123,10 +172,11 @@ fn xml_serialize(cx: &Cx, d: &Document, top: NodeId, out: &mut String) {
                         } else {
                             out.push_str("/>");
                         }
+                        scope.truncate(mark);
                         continue;
                     }
                     out.push('>');
-                    stack.push(Step::Close(format!("</{q}>")));
+                    stack.push(Step::Close(format!("</{q}>"), mark));
                     for k in kids.into_iter().rev() {
                         stack.push(Step::Open(k, if prefix.is_none() { ns.clone() } else { inherited.clone() }));
                     }
