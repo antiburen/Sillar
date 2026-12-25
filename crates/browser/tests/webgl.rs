@@ -89,13 +89,14 @@ else if (typeof WebGLRenderingContext === 'undefined') { out('sin-interfaz'); } 
 
 /// Lienzo opaco (`alpha: false`) de 200x200 que se dibuja de rojo en cada fotograma: va como
 /// capa del proceso de GPU. Deja `capa:rojo` al tercer fotograma; `copy()` lo copia a un lienzo
-/// 2D entre fotogramas y deja `capa:copia-r-g-b` (el centro); `grow()` lo pasa a 500x300 y deja
-/// `capa:grande`; `lose()` pierde el contexto (`capa:perdido`).
+/// 2D entre fotogramas y en el siguiente, tras dibujar, y deja `capa:copia-r-g-b-r-g-b` (el
+/// centro de cada copia); `grow()` lo pasa a 500x300 y deja `capa:grande`; `lose()` pierde el
+/// contexto (`capa:perdido`). Con `#conserva`, con `preserveDrawingBuffer`.
 const LAYER_PAGE: &str = r#"<!doctype html><body style="margin:0;background:#fff"><canvas id=c width=200 height=200></canvas><script>
 const out = s => { document.title = 'capa:' + s; };
 const c = document.getElementById('c');
 c.addEventListener('webglcontextlost', () => out('perdido'));
-const gl = c.getContext('webgl', { alpha: false });
+const gl = c.getContext('webgl', { alpha: false, preserveDrawingBuffer: location.hash === '#conserva' });
 const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; };
 const p = gl.createProgram();
 gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }'));
@@ -112,10 +113,15 @@ const loop = () => {
   requestAnimationFrame(loop);
 };
 requestAnimationFrame(loop);
-window.copy = () => setTimeout(() => {
+const centre = () => {
   const k = document.createElement('canvas'); k.width = k.height = 8;
   const x = k.getContext('2d'); x.drawImage(c, -c.width / 2, -c.height / 2);
-  const d = x.getImageData(0, 0, 1, 1).data; out('copia-' + d[0] + '-' + d[1] + '-' + d[2]);
+  return x.getImageData(0, 0, 1, 1).data.slice(0, 3).join('-');
+};
+// El `requestAnimationFrame` pedido aqui corre despues del que dibuja.
+window.copy = () => setTimeout(() => {
+  const between = centre();
+  requestAnimationFrame(() => out('copia-' + between + '-' + centre()));
 }, 0);
 window.grow = () => { c.width = 500; c.height = 300; n = 0; label = 'grande'; };
 window.lose = () => gl.getExtension('WEBGL_lose_context').loseContext();
@@ -429,9 +435,10 @@ fn late_replies_of_closed_contexts_do_not_kill_the_gpu() {
 }
 
 /// Un lienzo opaco va como capa: el proceso de GPU compone su ultima imagen presentada debajo de
-/// la pagina, sin leerla en cada fotograma. Se ve (rojo en la captura), se puede copiar a otro
-/// lienzo entre fotogramas, sigue al cambiar de tamano y, al perder el contexto, la capa se va y
-/// el lienzo queda en blanco (como en Chrome), sin cuelgues.
+/// la pagina, sin leerla en cada fotograma. Se ve (rojo en la captura), se copia a otro lienzo,
+/// sigue al cambiar de tamano y, al perder el contexto, la capa se va y el lienzo queda en
+/// blanco, sin cuelgues. Entre fotogramas, sin `preserveDrawingBuffer` la copia sale vacia (negra,
+/// el lienzo es opaco) y con el sale lo presentado, como en Chrome y Firefox.
 #[test]
 fn opaque_canvas_is_a_gpu_layer() {
     if sandbox::is_sandboxed_child() {
@@ -456,16 +463,30 @@ fn opaque_canvas_is_a_gpu_layer() {
     // Cada presentacion del lienzo, aunque la pagina no cambie, vuelve a presentar la ventana.
     let frames = gpu.lines().find_map(|l| l.strip_prefix("presentaciones_lienzo ")).and_then(|n| n.parse::<u64>().ok());
     assert!(frames.is_some_and(|n| n >= 1), "{gpu}");
-    // Rojo, con la perturbacion de huella de +-1 de `getImageData`.
+    // Entre fotogramas, lo ya compuesto no se lee; tras dibujar, si.
     let titles = o.titles();
-    let copied: Vec<i32> = titles[0].strip_prefix("capa:copia-").into_iter().flat_map(|t| t.split('-')).filter_map(|n| n.parse().ok()).collect();
-    let red = copied.len() == 3 && copied.iter().zip([255, 0, 0]).all(|(a, b)| (a - b).abs() <= 1);
-    assert!(titles.len() == 1 && red, "drawImage del lienzo entre fotogramas: lo presentado: {titles:?}");
+    assert!(titles.len() == 1 && copies(&titles[0], [[0, 0, 0], [255, 0, 0]]), "drawImage del lienzo de la capa: {titles:?}");
     let (a, b, c) = (o.red_pixels("a.png"), o.red_pixels("b.png"), o.red_pixels("c.png"));
     // 200x200 CSS, luego 500x300 (con la escala de la pantalla, por lo menos eso).
     assert!(a >= 30_000, "a.png: {a} pixeles rojos");
     assert!(b >= 120_000, "b.png, tras crecer: {b} pixeles rojos");
     assert!(c < 1_000, "c.png, perdido: {c} pixeles rojos");
+    // Conservando el dibujo, entre fotogramas se trae del proceso de GPU lo presentado.
+    let s = format!(
+        "esperar_gpu\nnavegar http://127.0.0.1:{port}/capa#conserva\nesperar_carga\nesperar_titulo capa:rojo 180\nesperar_lienzos_gpu 1\n\
+         js copy()\nesperar_titulo capa:copia 180\ntitulo titulos.txt\nsalir\n"
+    );
+    let o = run("capa-conserva", &s, None, false);
+    assert_eq!(o.code, 0);
+    let titles = o.titles();
+    assert!(titles.len() == 1 && copies(&titles[0], [[255, 0, 0]; 2]), "con preserveDrawingBuffer: {titles:?}");
+}
+
+/// El titulo `capa:copia-...` trae esos dos colores (con el +-1 de la perturbacion de huella de
+/// `getImageData`).
+fn copies(title: &str, want: [[i32; 3]; 2]) -> bool {
+    let got: Vec<i32> = title.strip_prefix("capa:copia-").into_iter().flat_map(|t| t.split('-')).filter_map(|n| n.parse().ok()).collect();
+    got.len() == 6 && got.iter().zip(want.as_flattened()).all(|(a, b)| (a - b).abs() <= 1)
 }
 
 /// Al cambiar de documento en la misma pagina (`location.replace`: sin cache de ida y vuelta, la
