@@ -1154,6 +1154,17 @@ impl Runtime {
             None => Value::UNDEFINED,
         }
     }
+    /// El valor de la propiedad propia `name` de un objeto corriente si es de datos y ya esta puesta,
+    /// sin entrar en la maquina; None si hay que leerla con [`Self::get_property`].
+    pub fn stored_value(&mut self, o: Value, name: &str) -> Option<Value> {
+        let ob = o.as_obj()?;
+        let key @ PropKey::Str(_) = self.heap.name_key(name) else { return None };
+        if !matches!(self.heap.obj(ob).kind, Kind::Plain) {
+            return None;
+        }
+        let v = self.own_data(ob, key)?;
+        (!v.is_empty() && v.as_cell().is_none()).then(|| self.keep(v))
+    }
     /// Pone el almacen oculto `key` de `o` si aun no lo tenia, como al iniciar un campo privado;
     /// false si ya lo tenia o `o` no es un objeto.
     pub fn set_host_slot(&mut self, o: Value, key: Value, v: Value) -> bool {

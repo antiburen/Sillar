@@ -504,7 +504,11 @@ impl Cx {
         if !s.is_object() {
             return Ok(Value::UNDEFINED);
         }
-        rt.get_property(s, key).map_err(|e| self.jerr(e))
+        // Lo comun es que ya este puesto: se lee sin entrar en la maquina.
+        match rt.stored_value(s, key) {
+            Some(v) => Ok(v),
+            None => rt.get_property(s, key).map_err(|e| self.jerr(e)),
+        }
     }
     pub fn slot_set(&self, rt: &mut Runtime, o: Value, key: &str, v: Value) -> Res<()> {
         let s = self.slots_or_stamp(rt, o)?;
@@ -1013,8 +1017,9 @@ impl Cx {
     fn free_pending(&self, rt: &mut Runtime) {
         let mut list = std::mem::take(&mut self.s.borrow_mut().pending_free);
         // La misma raiz llega una vez por cada cosa que la suelta: recorrer su arbol, una.
-        list.sort_unstable();
         list.dedup();
+        let mut seen = FastMap::with_capacity_and_hasher(list.len(), Default::default());
+        list.retain(|n| seen.insert(*n, ()).is_none());
         if list.is_empty() {
             return;
         }

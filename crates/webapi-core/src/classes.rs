@@ -3,8 +3,9 @@
 use crate::bind::{Cls, Reg};
 use crate::cx::{Cx, Res};
 use rsm_dom::FastMap;
-use rsm_dom::{Document, Namespace, NodeData, NodeId};
+use rsm_dom::{Atom, Document, Namespace, NodeData, NodeId};
 use rsm_js::{ClassId, Runtime, Value};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 #[doc(hidden)] // interno de rsm-webapi
@@ -12,6 +13,8 @@ pub struct Classes {
     pub keeper: ClassId,
     pub(crate) by_name: FastMap<String, ClassId>,
     tags: FastMap<&'static str, ClassId>,
+    /// La clase de cada etiqueta HTML ya vista, por su nombre internado.
+    by_atom: RefCell<FastMap<Atom, ClassId>>,
     /// `HTMLElement` y `HTMLUnknownElement`: los de las etiquetas sin interfaz propia.
     plain: ClassId,
     unknown: ClassId,
@@ -123,17 +126,23 @@ pub(crate) fn class_for_node(cx: &Cx, d: &Document, n: NodeId) -> ClassId {
             if other {
                 return c.get("Element");
             }
+            if e.namespace == Namespace::Html
+                && let Some(id) = c.by_atom.borrow().get(&e.name)
+            {
+                return *id;
+            }
             let name = e.name.as_str();
             match e.namespace {
                 Namespace::Other => c.get("Element"),
                 Namespace::Html => {
-                    if let Some(id) = c.tags.get(&*name) {
-                        return *id;
-                    }
-                    if *name == *"slot" {
-                        return c.get("HTMLSlotElement");
-                    }
-                    if name.contains('-') || KNOWN_PLAIN.contains(&&*name) { c.plain } else { c.unknown }
+                    let id = match c.tags.get(&*name) {
+                        Some(id) => *id,
+                        None if *name == *"slot" => c.get("HTMLSlotElement"),
+                        None if name.contains('-') || KNOWN_PLAIN.contains(&&*name) => c.plain,
+                        None => c.unknown,
+                    };
+                    c.by_atom.borrow_mut().insert(e.name, id);
+                    id
                 }
                 Namespace::Svg => crate::elements::svg_interface(&name).map_or_else(|| c.get("SVGElement"), |i| c.get(i)),
                 Namespace::MathMl => c.get("MathMLElement"),
@@ -201,7 +210,14 @@ pub(crate) fn register_all(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Classes> {
     crate::origin_api::register(cx, rt, &mut reg)?;
     (crate::areas::areas().animation_register)(cx, rt, &mut reg)?;
     crate::window_api::finish_realm(cx, rt)?;
-    let mut c = Classes { keeper, by_name: reg.by_name.into_iter().collect(), tags: tags.into_iter().collect(), plain: keeper, unknown: keeper };
+    let mut c = Classes {
+        keeper,
+        by_name: reg.by_name.into_iter().collect(),
+        tags: tags.into_iter().collect(),
+        by_atom: Default::default(),
+        plain: keeper,
+        unknown: keeper,
+    };
     (c.plain, c.unknown) = (c.get("HTMLElement"), c.get("HTMLUnknownElement"));
     Ok(c)
 }

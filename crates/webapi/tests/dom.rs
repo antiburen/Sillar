@@ -1539,3 +1539,48 @@ fn insertar_en_plantillas_sombras_y_arboles_sueltos() {
         "#,
     );
 }
+
+/// El atajo de la insercion solo vale para elementos que no hacen nada: los que se le parecen (con
+/// raiz de sombra, con `is`, clonados de uno mejorable) siguen pasando por todos los pasos.
+#[test]
+fn insertar_un_elemento_que_si_hace_algo() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.corridos = []; window.conectados = [];
+        const guion = (n) => { const s = document.createElement('script'); s.textContent = `corridos.push('${n}')`; return s; };
+        // Un `div` sin hijos, pero con un arbol de sombra que lleva un script.
+        const anfitrion = document.createElement('div');
+        anfitrion.attachShadow({ mode: 'open' }).append(guion('sombra'));
+        eq(corridos.join(), '');
+        document.body.appendChild(anfitrion);
+        eq(corridos.join(), 'sombra');
+        // Elementos `is`: el creado antes de definirlo y el clon de uno ya mejorado.
+        const antes = document.createElement('div', { is: 'x-d' }); antes.id = 'antes';
+        customElements.define('x-d', class extends HTMLDivElement { connectedCallback() { conectados.push(this.id); } }, { extends: 'div' });
+        eq(conectados.join(), '');
+        document.body.appendChild(antes);
+        eq(conectados.join(), 'antes');
+        const clon = antes.cloneNode(false); clon.id = 'clon';
+        document.createElement('div').appendChild(clon);
+        eq(conectados.join(), 'antes');
+        document.body.appendChild(clon);
+        eq(conectados.join(), 'antes,clon');
+        // Los corrientes se insertan igual, con sus registros para quien observa.
+        const registros = [], visto = new MutationObserver(() => {});
+        visto.observe(document.body, { childList: true, subtree: true });
+        const p = document.body.appendChild(document.createElement('p'));
+        p.appendChild(document.createElement('span')).className = 'a';
+        eq(visto.takeRecords().map((r) => r.target.localName + '+' + r.addedNodes[0].localName).join(), 'body+p,p+span');
+        visto.disconnect();
+        eq(p.isConnected && p.firstChild.isConnected, true);
+        // La clase de cada etiqueta es la misma la primera vez y las siguientes.
+        for (let i = 0; i < 2; i++) {
+            const de = (t) => Object.getPrototypeOf(document.createElement(t)).constructor.name;
+            eq(['div', 'span', 'slot', 'article', 'nada', 'x-suelto', 'video'].map(de).join(),
+               'HTMLDivElement,HTMLSpanElement,HTMLSlotElement,HTMLElement,HTMLUnknownElement,HTMLElement,HTMLVideoElement');
+        }
+        "#,
+    );
+}

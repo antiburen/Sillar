@@ -357,6 +357,14 @@ impl Declaration {
     }
 }
 
+/// Declaraciones de sitio que `set_property` conserva de una escritura a la siguiente.
+const PARSED_KEPT: usize = 16;
+
+thread_local! {
+    /// Donde `set_property` analiza, para no reservarlo en cada escritura.
+    static PARSED: std::cell::Cell<Vec<Declaration>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
 /// Lista de declaraciones sin propiedades repetidas, en orden de aparicion.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeclarationBlock {
@@ -496,14 +504,16 @@ impl DeclarationBlock {
         if split_important(&p).1 {
             return false;
         }
-        let mut new = Vec::new();
+        let mut new = PARSED.take();
+        new.clear();
         if !parse_declaration(name, &p, opts, &mut new) {
+            PARSED.set(new);
             return false;
         }
         for d in &mut new {
             d.important = important;
         }
-        for d in new {
+        for d in new.drain(..) {
             match self.decls.iter().position(|old| old.id == d.id) {
                 Some(i) if !self.decls[i + 1..].iter().any(|later| rivals(&later.id, &d.id)) => self.decls[i] = d,
                 // Detras hay una logica que compite con esta fisica (o al reves): para que
@@ -515,6 +525,9 @@ impl DeclarationBlock {
                 None => self.decls.push(d),
             }
         }
+        // `all` deja sitio para cientos: ese no se guarda.
+        new.shrink_to(PARSED_KEPT);
+        PARSED.set(new);
         true
     }
 

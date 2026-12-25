@@ -1522,7 +1522,7 @@ impl Runtime {
         Some("Object".into())
     }
     /// Propiedad propia de datos guardada en la forma, sin ejecutar codigo.
-    fn own_data(&mut self, o: ObjId, key: PropKey) -> Option<Value> {
+    pub(crate) fn own_data(&mut self, o: ObjId, key: PropKey) -> Option<Value> {
         let (slot, attrs) = self.heap.lookup(self.heap.obj(o).shape, key)?;
         if attrs & A_ACC != 0 {
             return None;
