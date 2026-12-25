@@ -1606,7 +1606,13 @@ fn receptores_de_nodo_y_de_elemento() {
         const cross = document.createElement('iframe');
         cross.src = 'https://other.test/';
         document.body.appendChild(cross);
-        const bad = [{}, null, undefined, 1, 'x', window, location, Node.prototype, Element.prototype, Object.create(el), new Proxy(el, {}), Object.create(attr), cross.contentWindow];
+        const bad = [{}, null, undefined, 1, 'x', window, location, Node.prototype, Element.prototype, Object.create(el), new Proxy(el, {}), Object.create(attr)];
+        // Con la ventana de otro origen, la comprobacion de origen va antes que la de tipo.
+        const theirs = cross.contentWindow;
+        for (const n of nodeGetters) throws(() => get(Node.prototype, n).call(theirs), 'SecurityError', n);
+        for (const n of nodeMethods) throws(() => Node.prototype[n].call(theirs, el), 'SecurityError', n);
+        for (const n of elementGetters) throws(() => get(Element.prototype, n).call(theirs), 'SecurityError', n);
+        for (const n of elementMethods) throws(() => Element.prototype[n].call(theirs, 'id', 'id'), 'SecurityError', n);
         for (const b of bad) {
             for (const n of nodeGetters) throws(() => get(Node.prototype, n).call(b), 'TypeError', n);
             for (const n of nodeMethods) throws(() => Node.prototype[n].call(b, el), 'TypeError', n);

@@ -17,9 +17,9 @@ pub const RETURNS_PROMISE: u8 = 1;
 pub const LENIENT_THIS: u8 = 2;
 
 const PRESENT: u32 = 1 << 31;
-/// El miembro es de `Window` o de `EventTarget`: una ventana de otro origen tambien lo es, y lo que
-/// pase con ella lo decide ella.
-const WINDOWISH: u32 = 1 << 26;
+/// El miembro es de `Window`, de `EventTarget` o de `Location`: los que una ventana de otro origen
+/// (o su `location`) puede dejar usar, y lo que pase con ellos lo decide ella.
+const FORWARDED: u32 = 1 << 26;
 const FLAG_SHIFT: u32 = 24;
 /// Una funcion propia del global (`setTimeout`): vale el global de cualquier realm, sea ventana o
 /// worker, sin mirar de que interfaz es.
@@ -81,8 +81,9 @@ impl Runtime {
     pub(crate) fn member_need(&self, class: u32, flags: u8) -> u32 {
         let Some(chain) = self.class_ref(class).map(|c| &c.chain) else { return 0 };
         let Some(&own) = chain.last() else { return 0 };
-        let windowish = if self.brands.is("Window", own) || self.brands.is("EventTarget", own) { WINDOWISH } else { 0 };
-        PRESENT | windowish | u32::from(flags) << FLAG_SHIFT | ((chain.len() - 1).min(255) as u32) << 16 | u32::from(own)
+        let forwarded = ["Window", "EventTarget", "Location"].iter().any(|n| self.brands.is(n, own));
+        let forwarded = if forwarded { FORWARDED } else { 0 };
+        PRESENT | forwarded | u32::from(flags) << FLAG_SHIFT | ((chain.len() - 1).min(255) as u32) << 16 | u32::from(own)
     }
 
     /// Las funciones que `class` tiene puestas a mano en su prototipo (despues de construirlo)
@@ -219,7 +220,9 @@ impl Runtime {
             Kind::Proxy(..) => return false,
             _ => {
                 let r = usize::from(object.realm);
-                if self.realm_global(self.realm_id(object.realm)) != Some(this) {
+                // El global de su realm: la ventana, o el ambito que se quedo con lo del
+                // documento cuando su ventana paso a otro. Sus nombres sueltos llegan con este.
+                if self.realm_global(self.realm_id(object.realm)) != Some(this) && self.realm_scope(object.realm) != Some(o) {
                     return false;
                 }
                 if need & ANY_GLOBAL != 0 {
@@ -247,9 +250,15 @@ impl Runtime {
             return None;
         }
         let flags = (need >> FLAG_SHIFT & 3) as u8;
-        if need & WINDOWISH != 0 && self.is_window_view(this) {
-            let args = self.stack[args..args + argc].to_vec();
-            let done = self.through_foreign_window(callee, this, &args);
+        // Lo de otro origen se mira antes que el tipo, como en los navegadores.
+        if self.is_window_view(this) {
+            let done = if need & FORWARDED != 0 {
+                let args = self.stack[args..args + argc].to_vec();
+                self.through_foreign_window(callee, this, &args)
+            } else {
+                // Ningun nombre vacio es de los que deja: lanza su `SecurityError`.
+                self.get_property(this, "").map_err(|e| e.value)
+            };
             return Some(match done {
                 Err(e) if flags & RETURNS_PROMISE != 0 => self.rejected(e),
                 done => done,
@@ -274,7 +283,16 @@ impl Runtime {
         }
     }
 
-    /// `this` es la ventana de otro origen: pasa lo mismo que si se le pidiera el miembro a ella,
+    /// El ambito global de `realm`: sigue siendo el suyo aunque su ventana muestre ya otra cosa.
+    fn realm_scope(&self, realm: u16) -> Option<ObjId> {
+        match self.realms.get(usize::from(realm))? {
+            RealmSlot::Active => Some(self.global),
+            RealmSlot::Parked(state) => Some(state.global),
+            RealmSlot::Gone => None,
+        }
+    }
+
+    /// `this` es la ventana de otro origen (o su `location`): pasa lo mismo que si se le pidiera el miembro a ella,
     /// que solo deja lo que la norma (`location`, `postMessage`...) y para lo demas lanza
     /// `SecurityError`. El cuerpo de la funcion, que leeria el documento propio, no corre.
     fn through_foreign_window(&mut self, callee: ObjId, window: Value, args: &[Value]) -> Result<Value, Value> {

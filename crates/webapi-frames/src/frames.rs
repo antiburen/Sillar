@@ -146,7 +146,8 @@ function location(op) {
 // (`Runtime::show_foreign_window`): la vista se da a si misma como el.
 function view(op, as) {
   let self, place;
-  const where = () => (place === undefined ? (place = location(op)) : place);
+  // El anfitrion la marca como de otro origen: la comprobacion de `this` la distingue asi.
+  const where = () => (place === undefined ? (place = location(op), op(14, place), place) : place);
   const source = {
     __proto__: null,
     get window() { return self; },
@@ -335,6 +336,10 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
             UNDEF
         }
         12 => Ok(crate::windows::opener_of(cx, rt, r)),
+        14 => {
+            rt.mark_window_view(a);
+            UNDEF
+        }
         13 => match crate::windows::address(cx, r) {
             Some(u) => {
                 let part = rt.value_to_string(a).map_err(|e| cx.jerr(e))?;

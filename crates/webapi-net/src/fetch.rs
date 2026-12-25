@@ -2357,8 +2357,15 @@ fn call_fn(cx: &Cx, rt: &mut Runtime, f: Value, a: Value) -> HostResult {
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     crate::cookiestore::install(cx, rt)?;
     let c = cx.clone();
-    // Como los miembros de las interfaces: actua sobre la ventana que sea su `this`.
-    rt.register_function("fetch", 1, move |rt, call| crate::blank::as_owner(&c, rt, call.this, |cx, rt| fetch(cx, rt, call)));
+    // Como los miembros de las interfaces: actua sobre la ventana que sea su `this`. Sin receptor
+    // pide el documento de la funcion: lo que haga uno que ya salio no sale por el que lo sucede
+    // en su ventana.
+    rt.register_function("fetch", 1, move |rt, call| {
+        if call.this.is_nullish() {
+            return fetch(&c, rt, call);
+        }
+        crate::blank::as_owner(&c, rt, call.this, |cx, rt| fetch(cx, rt, call))
+    });
     let f = rt
         .eval_internal(
             "(() => { 'use strict'; const d = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: typeof k === 'string' }); const apply = Reflect.apply;\

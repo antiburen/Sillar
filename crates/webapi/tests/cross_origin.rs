@@ -82,6 +82,17 @@ fn a_cross_origin_window_shows_only_what_the_standard_allows() {
         eq(mine('length').call(w), 3);
         eq(mine('location').call(w), l);
         eq(mine('parent').call(w), w);
+        // La comprobacion de origen va antes que la de tipo, sea de la interfaz que sea y
+        // tambien con su `location`.
+        const nodeType = d(Node.prototype, 'nodeType').get, lm = d(location, 'href');
+        for (const x of [w, l]) {
+            throws(() => nodeType.call(x), 'SecurityError', 'nodeType');
+            throws(() => lm.get.call(x), 'SecurityError', 'href');
+            throws(() => location.toString.call(x), 'SecurityError', 'toString');
+            throws(() => location.reload.call(x), 'SecurityError', 'reload');
+            throws(() => d(History.prototype, 'length').get.call(x), 'SecurityError', 'length');
+        }
+        throws(() => location.reload.call({}), 'TypeError');
         for (const n of ['close', 'focus', 'blur', 'postMessage']) {
             const x = d(w, n);
             eq([x.writable, x.enumerable, x.configurable].join(), 'false,false,true', n);
