@@ -102,6 +102,7 @@ impl Doc {
         // Las fechas y horas se escriben como el primer idioma del usuario.
         if let Some(language) = language {
             view.shared.forms.borrow_mut().set_language(&language);
+            *view.shared.language.borrow_mut() = language;
         }
         Doc {
             clock,

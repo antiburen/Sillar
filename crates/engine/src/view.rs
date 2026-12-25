@@ -184,6 +184,8 @@ pub(crate) struct Shared {
     /// De esos, los que no pudieron abrir su hueco en el ultimo pintado (y aun no se dijo).
     pub gl_refused: RefCell<Vec<NodeId>>,
     pub shaper: RefCell<Rc<TextShaper>>,
+    /// El primer idioma del usuario (`systemLanguage` de SVG).
+    pub language: RefCell<String>,
     pub field_texts: RefCell<crate::controls::FieldTexts>,
     base: RefCell<Url>,
     urls: RefCell<HashMap<UrlRef, Option<Rc<str>>>>,
@@ -614,6 +616,7 @@ impl View {
             gl_layers: RefCell::default(),
             gl_refused: RefCell::default(),
             field_texts: RefCell::default(),
+            language: RefCell::new(rsm_strings::lang().code().to_string()),
             shaper: RefCell::new(shaper.clone()),
             base: RefCell::new(base.clone()),
             urls: RefCell::default(),

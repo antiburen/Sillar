@@ -430,6 +430,7 @@
 0:Window.SVGScriptElement w-c function
 0:Window.SVGSetElement w-c function
 0:Window.SVGStopElement w-c function
+0:Window.SVGStringList w-c function
 0:Window.SVGStyleElement w-c function
 0:Window.SVGSwitchElement w-c function
 0:Window.SVGSymbolElement w-c function

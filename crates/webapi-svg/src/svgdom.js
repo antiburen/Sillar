@@ -68,7 +68,7 @@
   // estan en el global desde ahora, en este orden.
   const NAMES = ['SVGLength', 'SVGNumber', 'SVGAnimatedLength', 'SVGAnimatedNumber', 'SVGAnimatedEnumeration', 'SVGPreserveAspectRatio',
     'SVGAnimatedPreserveAspectRatio', 'SVGLengthList', 'SVGNumberList', 'SVGTransform', 'SVGTransformList', 'SVGAnimatedLengthList',
-    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle'];
+    'SVGAnimatedNumberList', 'SVGAnimatedTransformList', 'SVGPointList', 'SVGAnimatedRect', 'SVGUnitTypes', 'SVGAngle', 'SVGAnimatedAngle', 'SVGStringList'];
   let built;
   const loaded = () => built || (built = build());
   each(NAMES, name => later(g, name, () => loaded()[name]));
@@ -264,6 +264,41 @@
     const outside = (i, len) => 'The index provided (' + i + ') is greater than ' + (i === len ? 'or equal to ' : '') + 'the maximum bound (' + len + ').';
     const INDEX = /^(0|[1-9]\d*)$/;
     const indexOfKey = k => typeof k === 'string' && exec(INDEX, k) ? Num(k) : -1;
+    // Las trampas del acceso por indice: `items()` da la lista al dia y `put` cambia un elemento.
+    const indexed = (name, items, put) => ({
+      __proto__: null,
+      get(t, k, r) {
+        const i = indexOfKey(k);
+        if (i < 0) return get$(t, k, r);
+        const all = items();
+        return i < all.length ? all[i] : undefined;
+      },
+      set(t, k, v, r) {
+        const i = indexOfKey(k);
+        if (i < 0) return set$(t, k, v, r);
+        const all = items();
+        if (i >= all.length) fail('IndexSizeError', 'Failed to set an indexed property [' + i + "] on '" + name + "': " + outside(i, all.length));
+        put(all, i, v);
+        return true;
+      },
+      has(t, k) {
+        const i = indexOfKey(k);
+        return i < 0 ? has$(t, k) : i < items().length;
+      },
+      ownKeys(t) {
+        const n = items().length, out = bare(), own = ownKeys$(t);
+        for (let i = 0; i < n; i++) push(out, Str(i));
+        for (let i = 0; i < own.length; i++) push(out, own[i]);
+        return out;
+      },
+      getOwnPropertyDescriptor(t, k) {
+        const i = indexOfKey(k);
+        if (i < 0) return gopd(t, k);
+        const all = items();
+        return i < all.length ? { __proto__: null, value: all[i], writable: true, enumerable: true, configurable: true } : undefined;
+      },
+      defineProperty(t, k, d) { return indexOfKey(k) < 0 && define$(t, k, d); },
+    });
     // `kind` dice que son sus elementos: `name` su interfaz, `state(x)` el estado de uno (`null` si
     // no es de la clase) y `copy(x)` uno suelto con su valor.
     const listType = (name, kind, parse) => {
@@ -354,45 +389,10 @@
       // Los elementos se leen y se cambian tambien por indice.
       type.create = (el, attribute, ro, dir) => {
         const state = { __proto__: null, el, name: attribute, ro, dir, raw: null, items: bare(), type };
-        const list = new P$(create(P), {
-          __proto__: null,
-          get(t, k, r) {
-            const i = indexOfKey(k);
-            if (i < 0) return get$(t, k, r);
-            sync(state);
-            return i < state.items.length ? state.items[i] : undefined;
-          },
-          set(t, k, v, r) {
-            const i = indexOfKey(k);
-            if (i < 0) return set$(t, k, v, r);
-            sync(state);
-            if (state.ro) readOnly();
-            const len = state.items.length;
-            if (i >= len) fail('IndexSizeError', 'Failed to set an indexed property [' + i + "] on '" + name + "': " + outside(i, len));
-            replace(state, i, v, 'replaceItem');
-            return true;
-          },
-          has(t, k) {
-            const i = indexOfKey(k);
-            if (i < 0) return has$(t, k);
-            sync(state);
-            return i < state.items.length;
-          },
-          ownKeys(t) {
-            sync(state);
-            const out = bare(), own = ownKeys$(t);
-            for (let i = 0; i < state.items.length; i++) push(out, Str(i));
-            for (let i = 0; i < own.length; i++) push(out, own[i]);
-            return out;
-          },
-          getOwnPropertyDescriptor(t, k) {
-            const i = indexOfKey(k);
-            if (i < 0) return gopd(t, k);
-            sync(state);
-            return i < state.items.length ? { __proto__: null, value: state.items[i], writable: true, enumerable: true, configurable: true } : undefined;
-          },
-          defineProperty(t, k, d) { return indexOfKey(k) < 0 && define$(t, k, d); },
-        });
+        const list = new P$(create(P), indexed(name, () => { sync(state); return state.items; }, (all, i, v) => {
+          if (state.ro) readOnly();
+          replace(state, i, v, 'replaceItem');
+        }));
         S.set(list, state);
         return list;
       };
@@ -652,6 +652,69 @@
     const orient = (el, v) => apply(setAttr, el, ['orient', v]);
     const AnimatedAngle = pair('SVGAnimatedAngle', (s, ro) => make(Angle, { __proto__: null, ro, read: () => orientAngle(s.el), write: (n, u) => orient(s.el, angleText({ __proto__: null, n, u })) }));
 
+    // --- Listas de palabras (`requiredExtensions`, `systemLanguage`) ---
+    // Las palabras son cadenas: se leen del atributo cada vez. Las extensiones se separan por
+    // espacios; los idiomas, por comas (y una coma sola deja uno vacio).
+    const Strings = iface('SVGStringList');
+    const SP = Strings.prototype;
+    const stringsOf = s => {
+      const raw = attr(s.el, s.name);
+      if (raw === null || !s.comma) return raw === null ? bare() : words(raw);
+      const out = bare();
+      let from = 0;
+      for (let i = 0; i <= raw.length; i++) if (i === raw.length || codeAt(raw, i) === 44) { push(out, trim(slice(raw, from, i))); from = i + 1; }
+      if (out.length === 1 && !out[0]) out.length = 0;
+      return out;
+    };
+    const storeStrings = (s, all) => {
+      if (!all.length) return apply(delAttr, s.el, [s.name]);
+      let text = all[0];
+      for (let i = 1; i < all.length; i++) text += (s.comma ? ',' : ' ') + all[i];
+      apply(setAttr, s.el, [s.name, text]);
+    };
+    const stringAt = (all, i, method) => {
+      i = Num(i) >>> 0;
+      if (i >= all.length) fail('IndexSizeError', failed(method, 'SVGStringList') + outside(i, all.length));
+      return i;
+    };
+    const stringCount = function () { return stringsOf(of(this, Strings)).length; };
+    getter(SP, 'length', stringCount);
+    getter(SP, 'numberOfItems', function () { return apply(stringCount, this, []); });
+    // `at(all, args)` cambia la lista y dice que devolver.
+    const stringMethod = (name, arity, change) => {
+      const f = { [name]() {
+        const s = of(this, Strings);
+        need(arguments, arity, name, 'SVGStringList');
+        const all = stringsOf(s);
+        return change(s, all, arguments);
+      } }[name];
+      dp(f, 'length', { __proto__: null, value: arity, configurable: true });
+      method(SP, name, f);
+    };
+    stringMethod('appendItem', 1, (s, all, a) => { const v = `${a[0]}`; push(all, v); storeStrings(s, all); return v; });
+    stringMethod('clear', 0, (s, all) => { all.length = 0; storeStrings(s, all); });
+    stringMethod('getItem', 1, (s, all, a) => all[stringAt(all, a[0], 'getItem')]);
+    stringMethod('initialize', 1, (s, all, a) => { const v = `${a[0]}`; storeStrings(s, only(v)); return v; });
+    stringMethod('insertItemBefore', 2, (s, all, a) => { const v = `${a[0]}`; insert(all, min(Num(a[1]) >>> 0, all.length), v); storeStrings(s, all); return v; });
+    stringMethod('removeItem', 1, (s, all, a) => {
+      const i = stringAt(all, a[0], 'removeItem'), v = all[i];
+      removeAt(all, i);
+      storeStrings(s, all);
+      return v;
+    });
+    stringMethod('replaceItem', 2, (s, all, a) => { const v = `${a[0]}`; all[stringAt(all, a[1], 'replaceItem')] = v; storeStrings(s, all); return v; });
+    method(SP, Sym.iterator, function values() {
+      const all = stringsOf(of(this, Strings)), out = [];
+      each(all, (v, i) => dp(out, i, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true }));
+      return apply(values$, out, []);
+    });
+    const stringList = (el, name, comma) => {
+      const state = { __proto__: null, el, name, comma };
+      const list = new P$(create(SP), indexed('SVGStringList', () => stringsOf(state), (all, i, v) => { all[i] = `${v}`; storeStrings(state, all); }));
+      S.set(list, state);
+      return list;
+    };
+
     const units = iface('SVGUnitTypes');
     constants(units, { __proto__: null, SVG_UNIT_TYPE_UNKNOWN: 0, SVG_UNIT_TYPE_USERSPACEONUSE: 1, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX: 2 });
     // Para las fabricas de `<svg>`.
@@ -661,6 +724,7 @@
     classes.fromMatrix = m => newTransform(1, types.valuesOf(m, 'createSVGTransformFromMatrix', 'SVGSVGElement'), null);
     classes.points = (el, ro) => pointList.create(el, 'points', ro);
     classes.angle = looseAngle;
+    classes.strings = stringList;
     classes.orientType = el => make(AnimatedEnum, {
       __proto__: null, values: ['', 'auto', 'angle'], read: () => orientType(el),
       write: i => orient(el, i === 1 ? 'auto' : angleText(orientAngle(el))),
@@ -744,6 +808,11 @@
     on(n, 'points', el => loaded().points(el, false));
     on(n, 'animatedPoints', el => loaded().points(el, true));
   }
+  for (const n of ['SVGGraphicsElement', 'SVGAnimationElement', 'SVGPatternElement', 'SVGMaskElement']) {
+    on(n, 'requiredExtensions', el => loaded().strings(el, 'requiredExtensions', false));
+    on(n, 'systemLanguage', el => loaded().strings(el, 'systemLanguage', true));
+  }
+
   // --- `marker.orient` ---
   on('SVGMarkerElement', 'orientType', el => loaded().orientType(el));
   on('SVGMarkerElement', 'orientAngle', el => loaded().orientAngle(el));

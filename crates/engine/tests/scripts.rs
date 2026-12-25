@@ -1427,6 +1427,30 @@ fn svg_bounding_box_leaves_out_lone_moves() {
     }
 }
 
+/// `<switch>` dibuja el primer hijo que pasa `systemLanguage` y `requiredExtensions`, y lo que no
+/// las pasa no se dibuja, ni se mide ni se pulsa, como en Chrome 159.
+#[test]
+fn svg_conditional_processing() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0'><svg width=200 height=100><switch id=w><rect id=a width=20 height=20 fill=red systemLanguage=zz />\
+         <rect id=b width=30 height=20 fill=blue systemLanguage='zz, ES-xx' /><rect id=c width=40 height=20 fill=red /></switch>\
+         <rect id=d y=40 width=20 height=20 fill=red requiredExtensions=x /><rect id=e x=30 y=40 width=20 height=20 fill=blue \
+         requiredExtensions='http://www.w3.org/1999/xhtml' /></svg>",
+    );
+    let px = raster(&t.paint(), W, H);
+    assert_eq!(
+        (pixel(&px, W, 10, 10), pixel(&px, W, 35, 10), pixel(&px, W, 10, 50), pixel(&px, W, 40, 50)),
+        ((0, 0, 255), (255, 255, 255), (255, 255, 255), (0, 0, 255))
+    );
+    let r = t.js("[w.getBBox().width, a.getBBox().width, document.elementFromPoint(5, 5).id, document.elementFromPoint(5, 45).id, d.isPointInFill({ x: 5, y: 45 })].join()");
+    assert_eq!(r, "30,0,b,,false");
+    // Cambiar la lista desde un guion repinta.
+    t.js("b.systemLanguage.initialize('zz'); 0");
+    let px = raster(&t.paint(), W, H);
+    assert_eq!(pixel(&px, W, 35, 10), (255, 0, 0));
+}
+
 #[test]
 fn modal_dialogs_paint_in_the_top_layer() {
     // Como el aviso de donaciones de Wikipedia: un dialogo modal con `position: absolute`

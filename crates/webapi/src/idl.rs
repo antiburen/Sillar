@@ -96,6 +96,7 @@ const SHAPED: &[&str] = &[
     "SVGRectElement",
     "SVGSVGElement",
     "SVGStopElement",
+    "SVGStringList",
     "SVGSymbolElement",
     "SVGTextContentElement",
     "SVGTextPathElement",

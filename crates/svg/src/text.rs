@@ -260,7 +260,7 @@ impl Renderer<'_> {
                 continue;
             }
             let span = node.as_element().is_some_and(|x| x.namespace == Namespace::Svg && (x.name == *"tspan" || x.name == *"a"));
-            if !span || depth >= MAX_DEPTH || t.elements.len() >= MAX_CHARS || self.prop(c, "display").is_some_and(|v| v.trim() == "none") {
+            if !span || depth >= MAX_DEPTH || t.elements.len() >= MAX_CHARS || self.excluded(c) || self.prop(c, "display").is_some_and(|v| v.trim() == "none") {
                 continue;
             }
             let state = self.state(c, &t.elements[e].state);

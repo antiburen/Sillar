@@ -490,7 +490,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `setStdDeviation` escribe el atributo (Chrome no). `marker.orient` se ve como `orientType`, `orientAngle` (`SVGAngle`)
   y `setOrientTo*`. No se pintan `textPath`, `feConvolveMatrix`, `feDiffuseLighting`, `feDisplacementMap`, `feImage`,
   `feSpecularLighting`, `feTile`, `feTurbulence` ni las luces, y sus interfaces no estan (`SVGTextPathElement` y
-  `SVGFEImageElement` si, sin miembros propios salvo `href`). Falta tambien `selectSubString`.
+  `SVGFEImageElement` si, sin miembros propios salvo `href`). Falta tambien `selectSubString`. `requiredExtensions` y
+  `systemLanguage` (`SVGStringList`) deciden lo que se dibuja, tambien en `<switch>`; no en los patrones ni las mascaras.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay
   arrastrar y soltar (tampoco `dragstart` del usuario), y `setDragImage` no hace nada.
 - XHR síncrono, sin `loadstart` ni `progress`; un fallo de red lanza `NetworkError`. En los workers bloquea solo su

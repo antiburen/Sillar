@@ -215,9 +215,12 @@ impl Renderer<'_> {
     /// Lo que aporta un hijo de un `<clipPath>`: una forma, un texto o un `<use>` de uno de ellos,
     /// con la transformacion `t` del `<clipPath>`.
     fn piece(&self, k: NodeId, t: &Transform, up: &State, seen: &mut Vec<NodeId>, left: &mut usize) -> Option<Piece> {
-        let shown = |n: NodeId| match self.computed(n) {
-            Some(c) => c.layout.display != Display::None,
-            None => self.prop(n, "display").is_none_or(|v| v.trim() != "none"),
+        let shown = |n: NodeId| {
+            !self.excluded(n)
+                && match self.computed(n) {
+                    Some(c) => c.layout.display != Display::None,
+                    None => self.prop(n, "display").is_none_or(|v| v.trim() != "none"),
+                }
         };
         let used = self.doc.element(k)?.name == *"use";
         let mut m = t.pre(&self.own_transform(k));

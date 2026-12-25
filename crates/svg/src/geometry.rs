@@ -90,7 +90,7 @@ fn chain<'a>(
 /// El `<text>` de la cadena y su estado, que falta si no se dibuja (`display: none`).
 fn text_root<'c>(r: &Renderer, chain: &'c [(NodeId, State, (f32, f32))]) -> Option<(NodeId, Option<&'c State>)> {
     let (text, st, _) = chain.iter().find(|c| r.doc.element(c.0).is_some_and(|e| e.name == *"text"))?;
-    let hidden = chain.iter().any(|c| r.prop(c.0, "display").is_some_and(|v| v.trim() == "none"));
+    let hidden = chain.iter().any(|c| r.excluded(c.0) || r.prop(c.0, "display").is_some_and(|v| v.trim() == "none"));
     Some((*text, (!hidden).then_some(st)))
 }
 
@@ -114,7 +114,8 @@ pub fn geometry(
     // (`<defs>`, `<symbol>`...) la conserva.
     let off = chain.iter().any(|c| {
         let apart = r.doc.element(c.0).is_some_and(|e| matches!(&*e.name.as_str(), "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern"));
-        r.prop(c.0, "display").is_some_and(|v| v.trim() == "none") || !apart && r.computed(c.0).is_some_and(|s| s.layout.display == Display::None)
+        let gone = r.excluded(c.0) || r.prop(c.0, "display").is_some_and(|v| v.trim() == "none");
+        gone || !apart && r.computed(c.0).is_some_and(|s| s.layout.display == Display::None)
     });
     let st = chain.last()?.1.clone();
     let found = |bbox: Option<Rect>| if off { Some(Rect::default()) } else { bbox };
@@ -155,7 +156,7 @@ pub fn point_in(
     }
     let host = ctm(doc, styles, shaper, node, viewport).map(|m| m.1);
     let Some((mut r, chain)) = chain(doc, styles, shaper, node, viewport, shared) else { return false };
-    if chain.iter().any(|c| r.prop(c.0, "display").is_some_and(|v| v.trim() == "none")) {
+    if chain.iter().any(|c| r.excluded(c.0) || r.prop(c.0, "display").is_some_and(|v| v.trim() == "none")) {
         return false;
     }
     let Some(st) = chain.last().map(|c| c.1.clone()) else { return false };
@@ -250,13 +251,17 @@ pub fn viewport_of(
 /// Une las cajas de los descendientes dibujables de `n`, llevadas a su espacio.
 pub(super) fn collect(r: &mut Renderer, n: NodeId, st: &State, t: Transform, depth: usize, out: &mut Option<Rect>) {
     let doc = r.doc;
+    let only = doc.element(n).filter(|e| e.name == *"switch").map(|_| r.chosen(n));
     for c in doc.children(n) {
+        if only.is_some_and(|chosen| chosen != Some(c)) {
+            continue;
+        }
         if depth > MAX_DEPTH || r.items > MAX_SVG_ITEMS {
             return;
         }
         r.items += 1;
         let Some(e) = doc.element(c).filter(|e| e.namespace == Namespace::Svg) else { continue };
-        if r.prop(c, "display").is_some_and(|v| v.trim() == "none") {
+        if r.excluded(c) || r.prop(c, "display").is_some_and(|v| v.trim() == "none") {
             continue;
         }
         let name = e.name.as_str();
@@ -308,7 +313,8 @@ impl Renderer<'_> {
         // Con `non-scaling-stroke`, `stroke-box` es `fill-box` (CSS Transforms).
         let outline = stroked && !st.non_scaling && !matches!(st.stroke, Ink::None) && st.width > 0.0;
         match &*e.name.as_str() {
-            "g" | "a" | "switch" | "svg" => self.children_box(n, st, stroked, depth, budget),
+            "g" | "a" | "svg" => self.children_box(n, st, stroked, depth, budget),
+            "switch" => self.placed_box(self.chosen(n)?, st, stroked, depth + 1, budget),
             "use" => {
                 let target = self.href(n)?;
                 let x = self.len(n, "x", self.view.0, st.font_size);
@@ -361,7 +367,7 @@ impl Renderer<'_> {
     /// dibuja.
     fn placed_box(&self, c: NodeId, up: &State, stroked: bool, depth: usize, budget: &mut usize) -> Option<Rect> {
         let e = self.doc.element(c).filter(|e| e.namespace == Namespace::Svg)?;
-        if self.prop(c, "display").is_some_and(|v| v.trim() == "none") {
+        if self.excluded(c) || self.prop(c, "display").is_some_and(|v| v.trim() == "none") {
             return None;
         }
         let st = self.state(c, up);

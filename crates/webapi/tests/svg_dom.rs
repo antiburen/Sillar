@@ -191,3 +191,20 @@ fn el_giro_de_un_marcador_y_svg_angle() {
         eq(caught(() => { m.orientAngle.animVal.value = 3; }), "NoModificationAllowedError: Failed to set the 'value' property on 'SVGAngle': This object is read-only.");
     "#);
 }
+
+#[test]
+fn las_listas_de_palabras_reflejan_sus_atributos() {
+    svg(r#"
+        const r = mk('rect', { requiredExtensions: '  a \n b ', systemLanguage: ' a , ,b,' });
+        const e = r.requiredExtensions, l = r.systemLanguage;
+        eq([tag(l), l === r.systemLanguage, [...e].join('|'), [...l].join('|'), e.length, l.numberOfItems, l[2], Object.keys(e).join()].join(), 'SVGStringList,true,a|b,a||b|,2,4,b,0,1');
+        eq(e.appendItem(5), '5'); eq(r.getAttribute('requiredExtensions'), 'a b 5');
+        l.initialize('en'); l.appendItem('fr'); l.insertItemBefore('de', 0); eq(r.getAttribute('systemLanguage'), 'de,en,fr');
+        l[1] = 'es'; eq([l.removeItem(0), l.replaceItem('it', 1), r.getAttribute('systemLanguage')].join(), 'de,it,es,it');
+        l.clear(); eq([r.getAttribute('systemLanguage'), l.length].join(), ',0');
+        eq(caught(() => l.getItem(0)), "IndexSizeError: Failed to execute 'getItem' on 'SVGStringList': The index provided (0) is greater than or equal to the maximum bound (0).");
+        eq(caught(() => { l[3] = 'x'; }), "IndexSizeError: Failed to set an indexed property [3] on 'SVGStringList': The index provided (3) is greater than the maximum bound (0).");
+        eq(caught(() => l.getItem()), "TypeError: Failed to execute 'getItem' on 'SVGStringList': 1 argument required, but only 0 present.");
+        assert(mk('mask').systemLanguage instanceof SVGStringList && mk('animate').requiredExtensions instanceof SVGStringList);
+    "#);
+}

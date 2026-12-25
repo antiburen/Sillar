@@ -42,6 +42,10 @@ pub(crate) mod hit {
 }
 
 impl rsm_svg::Resources for Shared {
+    fn language(&self) -> String {
+        self.language.borrow().clone()
+    }
+
     fn base(&self) -> Url {
         Shared::base(self)
     }

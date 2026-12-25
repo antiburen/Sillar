@@ -765,6 +765,29 @@ impl<'a> Renderer<'a> {
         self.ids.get(self.href_text(n)?.strip_prefix('#')?)
     }
 
+    /// Proceso condicional: lo que no pasa `requiredExtensions` o `systemLanguage` no se dibuja,
+    /// ni se mide ni se pulsa.
+    fn excluded(&self, n: NodeId) -> bool {
+        const KNOWN: [&str; 2] = ["http://www.w3.org/1999/xhtml", "http://www.w3.org/1998/Math/MathML"];
+        if let Some(v) = self.doc.attr(n, "requiredExtensions")
+            && (v.split_ascii_whitespace().next().is_none() || v.split_ascii_whitespace().any(|x| !KNOWN.contains(&x)))
+        {
+            return true;
+        }
+        // Basta que un idioma de la lista sea el del usuario, sin mirar la region.
+        self.doc.attr(n, "systemLanguage").is_some_and(|list| {
+            let primary = |tag: &str| tag.trim().split('-').next().unwrap_or_default().to_ascii_lowercase();
+            let user = self.shared.or(self.file.as_ref().map(|f| f.0)).map_or_else(|| "en".to_string(), |s| s.language());
+            let user = primary(&user);
+            !list.split(',').any(|tag| primary(tag) == user)
+        })
+    }
+
+    /// El hijo que dibuja un `<switch>`: el primero que pasa el proceso condicional.
+    fn chosen(&self, n: NodeId) -> Option<NodeId> {
+        self.doc.children(n).find(|c| self.doc.element(*c).is_some_and(|e| e.namespace == Namespace::Svg) && !self.excluded(*c))
+    }
+
     fn element(&mut self, n: NodeId, up: &State, depth: usize) {
         let doc = self.doc;
         let Some(e) = doc.element(n).filter(|e| e.namespace == Namespace::Svg) else { return };
@@ -777,7 +800,7 @@ impl<'a> Renderer<'a> {
             &*name,
             "g" | "a" | "svg" | "switch" | "use" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "text" | "image"
         );
-        if !drawn || self.prop(n, "display").is_some_and(|v| v.trim() == "none") {
+        if !drawn || self.excluded(n) || self.prop(n, "display").is_some_and(|v| v.trim() == "none") {
             return;
         }
         // Lo que hay dentro de `defs` no tiene estilo calculado: no es lo mismo que `none`.
@@ -818,7 +841,12 @@ impl<'a> Renderer<'a> {
             };
         }
         match &*name {
-            "g" | "a" | "switch" => self.children(n, &st, depth),
+            "g" | "a" => self.children(n, &st, depth),
+            "switch" => {
+                if let Some(c) = self.chosen(n) {
+                    self.element(c, &st, depth + 1);
+                }
+            }
             "svg" => {
                 let dim = |a: &str, base: f32| self.prop(n, a).and_then(|v| length(&v, base, st.font_size)).unwrap_or(base);
                 let (w, h) = (dim("width", self.view.0), dim("height", self.view.1));

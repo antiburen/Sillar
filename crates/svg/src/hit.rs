@@ -107,7 +107,7 @@ impl Renderer<'_> {
             &*name,
             "g" | "a" | "svg" | "switch" | "use" | "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "text" | "image"
         );
-        if !drawn || self.prop(n, "display").is_some_and(|v| v.trim() == "none") {
+        if !drawn || self.excluded(n) || self.prop(n, "display").is_some_and(|v| v.trim() == "none") {
             return None;
         }
         let computed = self.styles.and_then(|s| s.style(n));
@@ -133,7 +133,8 @@ impl Renderer<'_> {
             return None;
         }
         match &*name {
-            "g" | "a" | "switch" => self.hit_children(n, st, p, depth),
+            "g" | "a" => self.hit_children(n, st, p, depth),
+            "switch" => self.chosen(n).and_then(|c| self.hit_element(c, st, p, depth + 1)),
             "svg" => {
                 let dim = |a: &str, base: f32| self.prop(n, a).and_then(|v| super::length(&v, base, st.font_size)).unwrap_or(base);
                 let (w, h) = (dim("width", self.view.0), dim("height", self.view.1));

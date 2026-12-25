@@ -9,6 +9,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 pub trait Resources {
+    /// El primer idioma del usuario, para `systemLanguage`.
+    fn language(&self) -> String;
+
     /// URL base del documento.
     fn base(&self) -> Url;
 
