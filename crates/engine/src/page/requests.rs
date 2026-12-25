@@ -8,6 +8,7 @@ use crate::limits::*;
 use crate::util::{self, trim};
 use crate::view::allowed;
 use rsm_css::MediaList;
+use rsm_dom::NodeId;
 use rsm_url::Url;
 
 /// Lo que se guarda de una imagen de un documento en blanco para saber su tamano.
@@ -125,7 +126,7 @@ impl Doc {
                 let url = req.url.clone();
                 self.js(move |w| w.resource_started(perf_key(id), &url, t));
             }
-            self.preloads.push(Preload { req, lists, id, head: None, body: Vec::new(), done: None, timing: None, body_timing: None });
+            self.preloads.push(Preload { req, lists, id, head: None, body: Vec::new(), done: None, linked: false, timing: None, body_timing: None });
         }
     }
 
@@ -138,24 +139,83 @@ impl Doc {
         }
     }
 
+    /// Acabado el analisis, lo que adelanto el escaner y nadie pidio ya no lo pedira nadie. Lo de
+    /// un `<link rel=preload>` se queda: lo usa un script cuando quiere.
+    pub(crate) fn drop_scanned(&mut self, host: &mut dyn Host) {
+        self.preloads.retain(|p| {
+            if !p.linked && p.done.is_none() {
+                host.cancel_fetch(p.id);
+            }
+            p.linked
+        });
+    }
+
+    /// `<link rel=preload>`: lo pedido se queda para quien lo use (ver [`Doc::adopt`]), y si ya
+    /// esta adelantado no se pide otra vez. `false` si no es de lo que alguien puede reclamar (los
+    /// medios y los workers no salen por aqui) o ya no cabe: se pide y se tira.
+    fn link_preload(&mut self, host: &mut dyn Host, req: &FetchRequest, csp: Option<&CspLists>, n: NodeId) -> bool {
+        use Destination as D;
+        let claimable = matches!(req.destination, D::Script | D::Style | D::Image | D::Font | D::Empty);
+        if !claimable || !(req.url.starts_with("http:") || req.url.starts_with("https:")) {
+            return false;
+        }
+        let lists = csp.cloned().unwrap_or_default();
+        let found = self.preloads.iter().position(|p| claims(p, req, &lists));
+        let i = match found {
+            Some(i) => i,
+            None => {
+                if self.preloads.len() >= MAX_PRELOADS {
+                    return false;
+                }
+                let id = if lists.is_empty() { host.fetch(req.clone()) } else { host.fetch_csp(req.clone(), lists.clone()) };
+                let url = req.url.clone();
+                self.js(move |w| w.resource_started(perf_key(id), &url, "link"));
+                let req = req.clone();
+                self.preloads.push(Preload { req, lists, id, head: None, body: Vec::new(), done: None, linked: true, timing: None, body_timing: None });
+                self.preloads.len() - 1
+            }
+        };
+        let p = &mut self.preloads[i];
+        p.linked = true;
+        let good = p.head.as_ref().is_some_and(ResponseHead::ok);
+        match p.done {
+            Some(done) => {
+                self.counts.1 += 1;
+                if self.dom.scripted() {
+                    self.loads.push((n, done && good));
+                }
+            }
+            None => self.preload_links.push((p.id, n, good)),
+        }
+        true
+    }
+
+    /// Acabo la peticion `id`: sus enlaces `rel=preload` se enteran, la haya reclamado alguien o no.
+    fn preload_ended(&mut self, id: RequestId, ok: bool) -> bool {
+        let mut told = false;
+        let mut i = 0;
+        while i < self.preload_links.len() {
+            if self.preload_links[i].0 != id {
+                i += 1;
+                continue;
+            }
+            let (_, n, good) = self.preload_links.remove(i);
+            told = true;
+            self.counts.1 += 1;
+            if self.dom.scripted() {
+                self.js(move |w| w.resource_finished(perf_key(id), ok && good));
+                self.loads.push((n, ok && good));
+            }
+        }
+        told
+    }
+
     /// Lo adelantado para `req`, si lo hay: pasa a ser la peticion de `what`.
     /// Reclama lo que se adelanto con la misma peticion. Solo si salio con las mismas listas de la
     /// CSP que llevaria `req` (`lists`): una precarga sin ellas (no sabia el nonce del elemento)
     /// pudo seguir redirecciones que el elemento no podria; entonces se pide de nuevo.
     fn adopt(&mut self, host: &mut dyn Host, req: &FetchRequest, lists: &[Vec<String>], what: Fetch) -> Result<(), Fetch> {
-        let same = |p: &Preload| {
-            let (l, p) = (&p.lists, &p.req);
-            l.as_slice() == lists
-                && p.url == req.url
-                && p.destination == req.destination
-                && p.mode == req.mode
-                && p.credentials == req.credentials
-                && req.method == "GET"
-                && req.body.is_none()
-                && req.headers.is_empty()
-                && req.referrer.is_none()
-        };
-        let Some(i) = self.preloads.iter().position(same) else { return Err(what) };
+        let Some(i) = self.preloads.iter().position(|p| claims(p, req, lists)) else { return Err(what) };
         let p = self.preloads.swap_remove(i);
         self.fetches.insert(p.id, what);
         if let Some(t) = p.timing {
@@ -186,14 +246,14 @@ impl Doc {
         if let Some(d) = data.filter(|_| !p.req.url.is_empty()) {
             if used + d.len() > MAX_PRELOAD_BYTES {
                 // Sin sitio: se descarta y el elemento lo pedira de nuevo.
-                p.done = Some(false);
                 p.req.url.clear();
+                p.body = Vec::new();
             } else {
                 p.body.extend_from_slice(d);
             }
         }
         if let Some(ok) = end {
-            p.done = Some(ok && p.done != Some(false));
+            p.done = Some(ok);
         }
         true
     }
@@ -259,6 +319,7 @@ impl Doc {
         // Lo adelantado es de la pagina: no lo gasta el documento en blanco de un marco.
         let what = match what {
             Fetch::Blank(..) => what,
+            Fetch::Preload(n, false) if self.link_preload(host, &req, csp.as_ref(), n) => return,
             what => match self.adopt(host, &req, csp.as_deref().unwrap_or(&[]), what) {
                 Ok(()) => return,
                 Err(what) => what,
@@ -313,6 +374,7 @@ impl Doc {
 
     pub(crate) fn cancel_all(&mut self, host: &mut dyn Host) {
         self.drop_preloads(host);
+        self.preload_links.clear();
         let mut scripts = Vec::new();
         for (id, what) in self.fetches.drain() {
             if id < RequestId::MAX / 2 {
@@ -356,6 +418,13 @@ impl Doc {
     /// Las peticiones del documento que aun no acabaron fallan, con sus eventos.
     fn abandon(&mut self, host: &mut dyn Host) {
         self.drop_preloads(host);
+        // Los enlaces que aun esperaban, con su `error`.
+        for (_, n, _) in std::mem::take(&mut self.preload_links) {
+            self.counts.1 += 1;
+            if self.dom.scripted() {
+                self.loads.push((n, false));
+            }
+        }
         self.blank_queue.clear();
         // Lo que esperaba turno no llega a salir, salvo lo que se pidio que saliera aun asi.
         for (req, what, csp) in std::mem::take(&mut self.queue) {
@@ -410,7 +479,7 @@ impl Doc {
     /// esperan a que se reclame.
     pub(crate) fn resource_timing(&mut self, id: RequestId, t: rsm_webapi::ResourceTiming) {
         if !self.fetches.contains_key(&id)
-            && let Some(p) = self.preloads.iter_mut().find(|p| p.id == id)
+            && let Some(p) = self.preloads.iter_mut().find(|p| p.id == id && !p.linked)
         {
             p.timing = Some(t);
             return;
@@ -422,7 +491,7 @@ impl Doc {
     /// Fin y tamanos del cuerpo de una respuesta (como [`Doc::resource_timing`]).
     pub(crate) fn body_timing(&mut self, id: RequestId, b: rsm_webapi::BodyTiming) {
         if !self.fetches.contains_key(&id)
-            && let Some(p) = self.preloads.iter_mut().find(|p| p.id == id)
+            && let Some(p) = self.preloads.iter_mut().find(|p| p.id == id && !p.linked)
         {
             p.body_timing = Some(b);
             return;
@@ -432,6 +501,12 @@ impl Doc {
     }
 
     pub(crate) fn response(&mut self, _host: &mut dyn Host, id: RequestId, head: &ResponseHead) {
+        if self.preload_links.iter().any(|l| l.0 == id) {
+            let good = head.ok();
+            self.preload_links.iter_mut().filter(|l| l.0 == id).for_each(|l| l.2 = good);
+            let (status, opaque) = (head.status, head.opaque);
+            self.js(move |w| w.resource_status(perf_key(id), status, opaque));
+        }
         if !self.fetches.contains_key(&id) && self.preload_event(id, Some(head), None, None) {
             return;
         }
@@ -518,7 +593,11 @@ impl Doc {
     }
 
     pub(crate) fn end(&mut self, host: &mut dyn Host, id: RequestId, ok: bool) {
+        let told = self.preload_ended(id, ok);
         if !self.fetches.contains_key(&id) && self.preload_event(id, None, None, Some(ok)) {
+            if told {
+                self.report(host);
+            }
             return;
         }
         let Some(what) = self.fetches.remove(&id) else { return };
@@ -699,4 +778,22 @@ fn reusable(head: &ResponseHead) -> bool {
         let directive = directive.trim().to_ascii_lowercase();
         matches!(directive.as_str(), "no-store" | "no-cache" | "max-age=0")
     })
+}
+
+/// Lo adelantado `p` sirve para `req`, que saldria con las listas `lists`: misma URL, destino, modo
+/// y credenciales, y una peticion que no pide nada suyo.
+fn claims(p: &Preload, req: &FetchRequest, lists: &[Vec<String>]) -> bool {
+    p.lists.as_slice() == lists
+        && p.req.url == req.url
+        && p.req.destination == req.destination
+        && p.req.mode == req.mode
+        && p.req.credentials == req.credentials
+        && p.req.redirect == req.redirect
+        && req.method == "GET"
+        && req.body.is_none()
+        && req.headers.is_empty()
+        && req.referrer.is_none()
+        && req.worker == 0
+        && !req.keepalive
+        && !matches!(req.cache, CacheMode::NoStore | CacheMode::Reload | CacheMode::OnlyIfCached)
 }

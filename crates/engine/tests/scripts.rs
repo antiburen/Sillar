@@ -585,6 +585,76 @@ fn link_preload_fires_load_and_error() {
     );
 }
 
+/// Lo que trae un `<link rel=preload>` lo usa quien despues pide lo mismo (URL, destino, modo y
+/// credenciales): una sola peticion, tambien si aun no habia llegado.
+#[test]
+fn what_a_link_preloads_is_used_and_asked_once() {
+    let mut t = Test::scripted();
+    let url = |name: &str| format!("https://example.test/dir/{name}");
+    t.resource(&url("a.js"), "text/javascript", "console.log('script')");
+    t.resource(&url("a.css"), "text/css", "#p{width:7px}");
+    t.resource(&url("a.png"), "image/png", png(4, 3, [9, 9, 9, 255]));
+    t.resource(&url("a.woff2"), "font/woff2", vec![0u8; 100]);
+    for name in ["a.txt", "b.txt", "c.txt", "tarde.js"] {
+        t.resource(&url(name), "text/plain", name);
+    }
+    t.load(
+        "<!DOCTYPE html><link rel=preload as=script href=a.js><link rel=preload as=style href=a.css><link rel=preload as=image href=a.png>\
+         <link rel=preload as=font crossorigin href=a.woff2><link rel=preload as=fetch crossorigin href=a.txt onload=\"console.log('avisa')\">\
+         <link rel=preload as=fetch href=b.txt><link rel=preload as=fetch crossorigin href=c.txt>\
+         <link rel=stylesheet href=a.css><style>@font-face{font-family:F;src:url(a.woff2)} #p{display:block;font-family:F}</style>\
+         <p id=p>texto</p><img id=i src=a.png><script src=a.js></script>",
+    );
+    t.tick(1);
+    // Ya analizado el documento, `fetch()` aun la encuentra; la segunda vez, o si pide otra cosa
+    // (`b.txt` se adelanto sin CORS, `c.txt` se pide sin cache), sale otra peticion.
+    t.js("(async () => { for (const [u, o] of [['a.txt'], ['b.txt'], ['c.txt', {cache: 'no-store'}]]) console.log(await (await fetch(u, o)).text()) })()");
+    t.settle().tick(1);
+    let asked = |t: &Test, name: &str| t.urls().iter().filter(|u| **u == url(name)).count();
+    for (name, times) in [("a.js", 1), ("a.css", 1), ("a.png", 1), ("a.woff2", 1), ("a.txt", 1), ("b.txt", 2), ("c.txt", 2)] {
+        assert_eq!(asked(&t, name), times, "{name}");
+    }
+    let mut logs = t.logs();
+    logs.sort_unstable();
+    assert_eq!(logs, ["a.txt", "avisa", "b.txt", "c.txt", "script"]);
+    assert_eq!(&t.rect("p")[2..3], [7.0]);
+    assert_eq!(&t.rect("i")[2..], [4.0, 3.0]);
+    // Se usa una vez.
+    t.js("fetch('a.txt')");
+    t.settle();
+    assert_eq!(asked(&t, "a.txt"), 2);
+    // Puesto despues de cargar la pagina, y reclamado antes de que llegue: avisa igual.
+    t.js("const l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = 'tarde.js'; l.onload = () => console.log('tarde'); \
+          document.head.append(l); const s = document.createElement('script'); s.src = 'tarde.js'; document.head.append(s)");
+    t.settle().tick(1);
+    t.settle().tick(1);
+    assert_eq!(asked(&t, "tarde.js"), 1);
+    assert_eq!(t.logs().iter().filter(|l| **l == "tarde").count(), 1);
+}
+
+/// Lo adelantado que nadie usa tiene un tope por documento: lo que no cabe se suelta y quien lo
+/// quiera lo pide de nuevo.
+#[test]
+fn unused_preloads_are_kept_only_up_to_a_limit() {
+    let mut t = Test::scripted();
+    // 40 MiB en total, por encima de los 32 que se guardan.
+    let body = vec![b'x'; 8 << 20];
+    let names: Vec<String> = (0..5).map(|i| format!("g{i}.bin")).collect();
+    let mut html = String::from("<!DOCTYPE html>");
+    for name in &names {
+        t.resource(&format!("https://example.test/dir/{name}"), "application/octet-stream", &body);
+        html += &format!("<link rel=preload as=fetch crossorigin href={name} onload=\"console.log('{name}')\">");
+    }
+    t.load(&html);
+    t.settle().tick(1);
+    assert_eq!(t.logs().len(), 5, "{:?}", t.logs());
+    t.js("(async () => { for (let i = 0; i < 5; i++) console.log((await (await fetch(`g${i}.bin`)).arrayBuffer()).byteLength) })()");
+    t.settle().tick(1);
+    assert_eq!(t.logs()[5..], ["8388608"; 5]);
+    let asked: Vec<usize> = names.iter().map(|n| t.urls().iter().filter(|u| u.ends_with(n.as_str())).count()).collect();
+    assert_eq!(asked, [1, 1, 1, 1, 2]);
+}
+
 #[test]
 fn link_preload_requests_follow_as_crossorigin_and_referrerpolicy() {
     let mut t = Test::scripted();

@@ -185,6 +185,7 @@ impl Doc {
             scan_base: None,
             scan_policy: None,
             preloads: Vec::new(),
+            preload_links: Vec::new(),
             pending_full: None,
             asked: std::collections::HashSet::new(),
             hinted: std::collections::HashSet::new(),
@@ -515,7 +516,7 @@ impl Doc {
         self.parsed = true;
         self.raw = None;
         self.scanner = None;
-        self.drop_preloads(host);
+        self.drop_scanned(host);
         // Lo ultimo llega tras `readystatechange` (interactive), como en Chrome.
         let last = self.dom.take_insertions();
         self.js(move |w| w.finish_parsing_with(last));

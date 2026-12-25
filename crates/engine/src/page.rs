@@ -227,6 +227,9 @@ pub(crate) struct Doc {
     /// La de `<meta name=referrer>` que el escaner vio por delante del parser.
     scan_policy: Option<ReferrerPolicy>,
     preloads: Vec<Preload>,
+    /// Enlaces `rel=preload` que esperan que acabe su peticion: su numero, el elemento y si la
+    /// respuesta fue buena. Aparte de `preloads`, que la suelta a quien la reclame antes.
+    preload_links: Vec<(RequestId, NodeId, bool)>,
     /// Sin scripts: el video cuyo boton pidio la pantalla completa y espera respuesta.
     pub(crate) pending_full: Option<NodeId>,
     /// URL ya pedidas por el documento, para no adelantarlas otra vez.
@@ -244,6 +247,9 @@ struct Preload {
     head: Option<ResponseHead>,
     body: Vec<u8>,
     done: Option<bool>,
+    /// La pidio o la quiere un `<link rel=preload>`: se guarda hasta que el documento se va, no
+    /// solo hasta que acaba de analizarse.
+    linked: bool,
     /// Tiempos de Resource Timing que llegaron antes de que nadie la reclamara.
     timing: Option<rsm_webapi::ResourceTiming>,
     body_timing: Option<rsm_webapi::BodyTiming>,
