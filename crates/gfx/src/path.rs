@@ -371,6 +371,8 @@ pub fn dash(polys: &[(Vec<(f32, f32)>, bool)], pattern: &[f32], offset: f32) -> 
                     cur.push(p);
                     out.push((std::mem::take(&mut cur), false));
                 } else {
+                    // El guion empieza aqui, no donde acababa el tramo anterior del hueco.
+                    cur.clear();
                     cur.push(p);
                 }
                 on = !on;
@@ -591,5 +593,18 @@ mod tests {
         assert_eq!(dashes.len(), 3);
         // Un guion mas largo que el contorno lo deja cerrado.
         assert_eq!(dash(&square, &[100.0, 5.0], 0.0), square);
+    }
+
+    /// En una curva, que llega partida en tramos mas cortos que los huecos, cada guion empieza
+    /// donde acaba su hueco: antes empezaba en el ultimo vertice de dentro del hueco.
+    #[test]
+    fn a_gap_across_segments_stays_empty() {
+        let line = vec![((0..=100).map(|i| (i as f32, 0.0)).collect::<Vec<_>>(), false)];
+        let dashes = dash(&line, &[6.0, 4.0], 0.0);
+        assert_eq!(dashes.len(), 10);
+        for (k, (points, _)) in dashes.iter().enumerate() {
+            let at = 10.0 * k as f32;
+            assert_eq!((points[0].0, points[points.len() - 1].0), (at, at + 6.0), "guion {k}");
+        }
     }
 }
