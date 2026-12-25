@@ -13,6 +13,7 @@ mod jpeg;
 mod meta;
 mod object;
 mod raster;
+mod shading;
 
 use content::{Document, Sheet, State};
 pub use meta::Date;
@@ -131,7 +132,8 @@ impl<W: Write> Writer<W> {
         self.document.images.original(image, jpeg);
     }
 
-    /// Escribe una hoja. `stop` se consulta antes y en cada zona que sale como imagen.
+    /// Escribe una hoja. `stop` se consulta antes, cada tantas ordenes y en cada zona que sale como
+    /// imagen; `true` cancela, y el documento ya no sirve.
     pub fn page(&mut self, page: &PrintedPage, links: &[Link], stop: &mut dyn FnMut() -> bool) -> Result<(), Error> {
         if stop() {
             return Err(Error::Cancelled);
@@ -199,11 +201,12 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
 
-    /// Escribe las fuentes, el arbol de hojas y el cierre.
-    pub fn finish(self) -> Result<(W, Report), Error> {
+    /// Escribe las fuentes, el arbol de hojas y el cierre. `stop` se consulta en cada fuente y en
+    /// cada glifo.
+    pub fn finish(self, stop: &mut dyn FnMut() -> bool) -> Result<(W, Report), Error> {
         let Writer { mut document, pages, info, dropped_links, .. } = self;
         let Document { pdf, fonts, images, renderer, .. } = &mut document;
-        fonts.finish(pdf, images, renderer)?;
+        fonts.finish(pdf, images, renderer, stop)?;
         let mut kids = String::new();
         for id in &pages {
             let _ = write!(kids, "{id} 0 R ");

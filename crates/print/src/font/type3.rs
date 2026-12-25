@@ -116,10 +116,21 @@ fn picture(font: &Font, glyph: Glyph, renderer: &Renderer) -> Option<(Arc<Image>
 }
 
 /// Escribe en el objeto `id` la fuente con `glyphs`, a los que corresponden los codigos 1, 2...
-pub(super) fn write<W: Write>(pdf: &mut Pdf<W>, id: u32, font: &Font, glyphs: &[Glyph], mut kind: Kind<'_>, common: &str) -> Result<(), Error> {
+pub(super) fn write<W: Write>(
+    pdf: &mut Pdf<W>,
+    id: u32,
+    font: &Font,
+    glyphs: &[Glyph],
+    mut kind: Kind<'_>,
+    common: &str,
+    stop: &mut dyn FnMut() -> bool,
+) -> Result<(), Error> {
     let (mut procs, mut names, mut used) = (String::new(), String::new(), String::new());
     let mut all = [0.0f32, -200.0, 1000.0, 1000.0];
     for (i, &glyph) in glyphs.iter().enumerate() {
+        if stop() {
+            return Err(Error::Cancelled);
+        }
         let code = i + 1;
         let advance = width(font, glyph.0);
         let mut body = String::new();

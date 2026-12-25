@@ -1,7 +1,7 @@
 //! La lista de dibujo de una hoja, escrita como contenido de PDF. El contenido va en las
 //! coordenadas de la lista (origen arriba a la izquierda, `y` hacia abajo). Lo que PDF no sabe
-//! decir (desenfoques, sombras, filtros, degradados, bordes con dibujo) sale como imagen de esa
-//! zona (`raster.rs`), y el texto de alrededor sigue siendo texto.
+//! decir (desenfoques, sombras, filtros, bordes con dibujo, algunos degradados) sale como imagen
+//! de esa zona (`raster.rs`), y el texto de alrededor sigue siendo texto.
 
 use crate::Error;
 use crate::font::{Fonts, Run};
@@ -19,6 +19,8 @@ use std::io::Write;
 
 /// Grupos unos dentro de otros que se escriben como tales; mas adentro, como imagen.
 const MAX_DEPTH: usize = 64;
+/// Ordenes que se escriben entre una consulta de cancelacion y la siguiente.
+const ORDERS_PER_STOP: u32 = 1024;
 
 /// Lo que dura todo el documento.
 pub(crate) struct Document<W> {
@@ -28,6 +30,8 @@ pub(crate) struct Document<W> {
     pub renderer: Renderer,
     /// Los estados graficos ya escritos, por alfa y modo de mezcla.
     states: BTreeMap<(u8, &'static str), u32>,
+    /// Los sombreados ya escritos, por su diccionario.
+    pub shadings: BTreeMap<String, u32>,
     /// Zonas que han salido como imagen.
     pub rasterized: usize,
     /// Pixeles de las listas por px CSS.
@@ -71,6 +75,8 @@ pub(crate) struct Sheet<'a> {
     /// Imagenes de todo lo de debajo que quedan para esta hoja: cada una repinta la hoja.
     pub below: usize,
     pub stop: &'a mut dyn FnMut() -> bool,
+    /// Ordenes escritas.
+    orders: u32,
 }
 
 pub(crate) fn opens(item: &Item) -> bool {
@@ -118,7 +124,7 @@ impl<'a> Sheet<'a> {
                 layers.pop_if(|l| *l == o);
             }
         }
-        Sheet { list, matching, mode, resources: Resources::default(), dictionary, below, stop }
+        Sheet { list, matching, mode, resources: Resources::default(), dictionary, below, stop, orders: 0 }
     }
 }
 
@@ -219,7 +225,7 @@ fn sides_of(r: Rect, w: [f32; 4]) -> [[(f32, f32); 4]; 4] {
 
 impl<W: Write> Document<W> {
     pub fn new(pdf: Pdf<W>, images: Images, renderer: Renderer, scale: f32) -> Self {
-        Document { pdf, fonts: Fonts::default(), images, renderer, states: BTreeMap::new(), rasterized: 0, scale }
+        Document { pdf, fonts: Fonts::default(), images, renderer, states: BTreeMap::new(), shadings: BTreeMap::new(), rasterized: 0, scale }
     }
 
     /// Pone el alfa y la mezcla que siguen (dentro de un `q`).
@@ -363,6 +369,10 @@ impl<W: Write> Document<W> {
         let mut i = from;
         while i < to {
             let Some(item) = list.items.get(i) else { break };
+            sheet.orders = sheet.orders.wrapping_add(1);
+            if sheet.orders.is_multiple_of(ORDERS_PER_STOP) && (sheet.stop)() {
+                return Err(Error::Cancelled);
+            }
             let end = if opens(item) { sheet.matching[i] } else { i };
             if sheet.mode[i] == Mode::Below {
                 self.below(sheet, i, end, state, out)?;
@@ -376,7 +386,22 @@ impl<W: Write> Document<W> {
                     self.fill(sheet, out, *c, *rule == FillRule::EvenOdd, |out| write_path(out, path))?;
                 }
                 Item::StrokePath { path, stroke, paint: Paint::Solid(c) } if !path.verbs.is_empty() => self.stroke(sheet, out, *c, stroke, path)?,
-                Item::Rect { .. } | Item::RoundedRect { .. } | Item::FillPath { .. } | Item::StrokePath { .. } | Item::BoxShadow { .. } => {
+                Item::Rect { rect, paint: Paint::Gradient(g) } => {
+                    if !self.gradient(sheet, out, g, false, |out| rectangle(out, *rect))? {
+                        self.raster(sheet, i, i, state, out)?;
+                    }
+                }
+                Item::RoundedRect { rect, radii, paint: Paint::Gradient(g) } => {
+                    if !self.gradient(sheet, out, g, false, |out| rounded(out, *rect, radii))? {
+                        self.raster(sheet, i, i, state, out)?;
+                    }
+                }
+                Item::FillPath { path, rule, paint: Paint::Gradient(g) } if !path.verbs.is_empty() => {
+                    if !self.gradient(sheet, out, g, *rule == FillRule::EvenOdd, |out| write_path(out, path))? {
+                        self.raster(sheet, i, i, state, out)?;
+                    }
+                }
+                Item::FillPath { .. } | Item::StrokePath { .. } | Item::BoxShadow { .. } => {
                     self.raster(sheet, i, i, state, out)?;
                 }
                 Item::Border { rect, radii, sides } => {

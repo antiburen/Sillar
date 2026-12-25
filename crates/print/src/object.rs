@@ -85,12 +85,15 @@ pub(crate) struct Resources {
     pub xobjects: BTreeSet<u32>,
     /// `/G{n}`.
     pub states: BTreeSet<u32>,
+    /// `/S{n}`.
+    pub shadings: BTreeSet<u32>,
 }
 
 impl Resources {
     pub fn dictionary(&self) -> String {
         let mut out = String::from("<<");
-        for (key, letter, ids) in [("Font", 'F', &self.fonts), ("XObject", 'X', &self.xobjects), ("ExtGState", 'G', &self.states)] {
+        let kinds = [("Font", 'F', &self.fonts), ("XObject", 'X', &self.xobjects), ("ExtGState", 'G', &self.states), ("Shading", 'S', &self.shadings)];
+        for (key, letter, ids) in kinds {
             let _ = write!(out, " /{key} <<");
             for id in ids {
                 let _ = write!(out, " /{letter}{id} {id} 0 R");

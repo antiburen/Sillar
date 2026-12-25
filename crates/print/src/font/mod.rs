@@ -203,14 +203,17 @@ impl Fonts {
         Ok(id)
     }
 
-    /// Escribe las fuentes usadas.
-    pub fn finish<W: Write>(&mut self, pdf: &mut Pdf<W>, images: &mut Images, renderer: &Renderer) -> Result<(), Error> {
+    /// Escribe las fuentes usadas. `stop` se consulta en cada fuente y en cada glifo.
+    pub fn finish<W: Write>(&mut self, pdf: &mut Pdf<W>, images: &mut Images, renderer: &Renderer, stop: &mut dyn FnMut() -> bool) -> Result<(), Error> {
         for (number, face) in self.faces.iter().enumerate() {
             if face.subsets.is_empty() {
                 continue;
             }
             let text = unicode::texts(&face.font);
             for (index, subset) in face.subsets.iter().enumerate() {
+                if stop() {
+                    return Err(Error::Cancelled);
+                }
                 let cmap = pdf.id();
                 pdf.stream(cmap, "", to_unicode(&subset.glyphs, &text).as_bytes())?;
                 let widths: Vec<f32> = subset.glyphs.iter().map(|g| width(&face.font, g.0)).collect();
@@ -235,7 +238,7 @@ impl Fonts {
                         } else {
                             type3::Kind::Shapes
                         };
-                        type3::write(pdf, subset.id, &face.font, &subset.glyphs, kind, &common)?;
+                        type3::write(pdf, subset.id, &face.font, &subset.glyphs, kind, &common, stop)?;
                     }
                 }
             }

@@ -5,7 +5,7 @@ use crate::object::Pdf;
 use rsm_gfx::Image;
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// Ancho, alto, suavizado y resumen de los pixeles.
 type Key = (u32, u32, bool, u64);
@@ -13,6 +13,13 @@ type Key = (u32, u32, bool, u64);
 #[derive(Default)]
 pub(crate) struct Images {
     written: BTreeMap<Key, Vec<(Arc<Image>, u32)>>,
+    /// El objeto de cada imagen ya dibujada, por su direccion y suavizado: resumir y comparar los
+    /// pixeles es solo para la primera vez. La referencia debil impide que la direccion pase a
+    /// otra imagen sin retener los pixeles.
+    seen: BTreeMap<(usize, bool), (Weak<Image>, u32)>,
+    /// Imagenes resumidas, para medir el trabajo en las pruebas.
+    #[cfg(test)]
+    digests: usize,
     /// Los JPEG de los que salieron algunas, por la direccion de la imagen.
     originals: BTreeMap<usize, (Arc<Image>, Arc<[u8]>)>,
     /// Bytes de pixeles escritos, y cuantos caben.
@@ -36,9 +43,18 @@ impl Images {
 
     /// El objeto de `image`, escribiendolo si es la primera vez.
     pub fn add<W: Write>(&mut self, pdf: &mut Pdf<W>, image: &Arc<Image>, smooth: bool) -> Result<u32, Error> {
+        let address = (Arc::as_ptr(image) as usize, smooth);
+        if let Some(&(_, id)) = self.seen.get(&address) {
+            return Ok(id);
+        }
+        #[cfg(test)]
+        {
+            self.digests += 1;
+        }
         let key = (image.width, image.height, smooth, digest(&image.data));
-        if let Some((_, id)) = self.written.get(&key).and_then(|v| v.iter().find(|(i, _)| i.data == image.data)) {
-            return Ok(*id);
+        if let Some(&(_, id)) = self.written.get(&key).and_then(|v| v.iter().find(|(i, _)| i.data == image.data)) {
+            self.seen.insert(address, (Arc::downgrade(image), id));
+            return Ok(id);
         }
         self.used += image.data.len() as u64;
         if self.used > self.max {
@@ -80,6 +96,33 @@ impl Images {
             }
         }
         self.written.entry(key).or_default().push((image.clone(), id));
+        self.seen.insert(address, (Arc::downgrade(image), id));
         Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_image_drawn_many_times_is_read_once() {
+        let mut pdf = Pdf::new(Vec::new(), 1 << 20).unwrap();
+        let mut images = Images::new(1 << 20);
+        let image = || Image::new(16, 16, vec![255; 1024]).unwrap();
+        let first = image();
+        let id = images.add(&mut pdf, &first, true).unwrap();
+        for _ in 0..5000 {
+            assert_eq!(images.add(&mut pdf, &first, true).unwrap(), id);
+        }
+        assert_eq!(images.digests, 1);
+        // Otra con los mismos pixeles se lee una vez y es el mismo objeto, aunque la anterior ya
+        // no exista: nada toma su direccion.
+        for copy in [image(), image()] {
+            assert_eq!(images.add(&mut pdf, &copy, true).unwrap(), id);
+            assert_eq!(images.add(&mut pdf, &copy, true).unwrap(), id);
+        }
+        assert_eq!(images.digests, 3);
+        assert_eq!(images.used, 1024);
     }
 }

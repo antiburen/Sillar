@@ -71,7 +71,7 @@ fn write(pages: &[PrintedPage], settings: &Settings, links: &[Link]) -> Result<(
     for p in pages {
         writer.page(p, links, &mut || false)?;
     }
-    writer.finish()
+    writer.finish(&mut || false)
 }
 
 fn pdf(list: DisplayList) -> (Vec<u8>, Report) {
@@ -187,8 +187,33 @@ fn what_pdf_cannot_say_comes_out_as_an_image() {
     b.pop_layer();
     b.rect(Rect::new(10.0, 130.0, 100.0, 60.0), RED);
     b.push(Item::Backdrop { rect: Rect::new(40.0, 120.0, 100.0, 60.0), radii: Radii::uniform(8.0), filters: vec![Filter::Invert(1.0)] });
+    // Con transparencia, repetido o conico: tampoco.
+    let fading = vec![(0.0, RED), (1.0, Color { a: 0, ..RED })];
+    let ends = (Point::new(120.0, 140.0), Point::new(190.0, 140.0));
+    b.rect(Rect::new(150.0, 130.0, 40.0, 20.0), rsm_gfx::Paint::Gradient(Arc::new(Gradient::linear(ends.0, ends.1, fading))));
+    let pair = vec![(0.0, RED), (1.0, BLUE)];
+    let conic = Gradient::conic(Point::new(170.0, 175.0), 0.0, pair);
+    b.rect(Rect::new(150.0, 160.0, 40.0, 30.0), rsm_gfx::Paint::Gradient(Arc::new(conic)));
     let (_, report) = looks_like(b.finish(), "imagenes de reserva");
-    assert_eq!(report.rasterized, 5);
+    assert_eq!(report.rasterized, 6);
+}
+
+#[test]
+fn opaque_gradients_stay_vectors() {
+    let paint = |g: Gradient| rsm_gfx::Paint::Gradient(Arc::new(g));
+    let green = Color { r: 20, g: 150, b: 60, a: 255 };
+    let mut b = white();
+    // Con un corte en medio y sin llegar a los extremos.
+    let stops = vec![(0.2, RED), (0.5, BLUE), (0.5, green), (0.8, BLACK)];
+    let across = Gradient::linear(Point::new(10.0, 10.0), Point::new(180.0, 40.0), stops);
+    b.rounded_rect(Rect::new(10.0, 10.0, 170.0, 60.0), Radii::uniform(10.0), paint(across.clone()));
+    let oval = Gradient::radial(Point::new(60.0, 130.0), 50.0, 30.0, vec![(0.0, RED), (1.0, BLUE)]);
+    b.rect(Rect::new(10.0, 90.0, 100.0, 80.0), paint(oval));
+    b.fill_path(Path::ellipse(Point::new(155.0, 130.0), 35.0, 45.0), FillRule::NonZero, paint(across));
+    let (bytes, report) = looks_like(b.finish(), "degradados");
+    assert_eq!(report.rasterized, 0);
+    let text = String::from_utf8_lossy(&bytes);
+    assert_eq!(text.matches("/ShadingType").count(), 2, "el mismo degradado se escribe una vez");
 }
 
 /// El texto de la primera hoja en el orden de sus glifos, con una linea por cada vez que cambian
@@ -289,13 +314,39 @@ fn color_glyphs_keep_their_colors() {
     assert_eq!(extract(&bytes), ["\u{1F600}\u{2764}"]);
 }
 
+/// Donde empieza y cuanto ocupa una tabla de un sfnt.
+fn table(data: &[u8], tag: &[u8; 4]) -> (usize, usize) {
+    let record = data.windows(4).take(600).position(|w| w == tag).expect("tiene la tabla");
+    let word = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+    (word(record + 8), word(record + 12))
+}
+
+/// La fuente con esos permisos de incrustacion (`OS/2.fsType`).
+fn with_permissions(mut data: Vec<u8>, permissions: u16) -> Font {
+    let at = table(&data, b"OS/2").0 + 8;
+    data[at..at + 2].copy_from_slice(&permissions.to_be_bytes());
+    Font::from_bytes(data, 0).unwrap()
+}
+
+#[test]
+fn the_least_restrictive_permission_of_a_font_rules() {
+    let Some(data) = system_font("arial.ttf") else { return };
+    // 2: restringida; 4 y 8: vista previa y editable, que mandan sobre 2 (6); 0x100: sin recortes;
+    // 0x200: solo mapas de bits.
+    for (permissions, outlines) in [(0, false), (2, true), (4, false), (6, false), (8, false), (0xA, false), (0x100, true), (0x200, true), (0x104, true)] {
+        let font = with_permissions(data.clone(), permissions);
+        let mut b = white();
+        b.glyphs(&font, 20.0, BLACK, line(&font, "Permiso", 20.0, 8.0, 40.0).0);
+        let (bytes, report) = pdf(b.finish());
+        let embedded = String::from_utf8_lossy(&bytes).contains("/FontFile2");
+        assert_eq!((!report.outlined.is_empty(), embedded), (outlines, !outlines), "{permissions:#x}");
+    }
+}
+
 #[test]
 fn a_font_that_forbids_embedding_goes_as_outlines() {
-    let Some(mut data) = system_font("arial.ttf") else { return };
-    let os2 = data.windows(4).take(600).position(|w| w == b"OS/2").expect("tiene OS/2");
-    let at = u32::from_be_bytes(data[os2 + 8..os2 + 12].try_into().unwrap()) as usize;
-    data[at + 8..at + 10].copy_from_slice(&2u16.to_be_bytes());
-    let restricted = Font::from_bytes(data, 0).unwrap();
+    let Some(data) = system_font("arial.ttf") else { return };
+    let restricted = with_permissions(data, 2);
     let mut b = white();
     let glyphs = line(&restricted, "Restringida", 32.0, 8.0, 100.0).0;
     b.glyphs(&restricted, 32.0, BLACK, glyphs);
@@ -332,7 +383,7 @@ fn an_image_is_written_once_and_a_photo_loses_what_is_not_picture() {
     let mut writer = Writer::new(Vec::new(), &Settings::default()).unwrap();
     writer.original(&photo, dirty.into());
     writer.page(&page(list), &[], &mut || false).unwrap();
-    let (bytes, _) = writer.finish().unwrap();
+    let (bytes, _) = writer.finish(&mut || false).unwrap();
     let text = String::from_utf8_lossy(&bytes);
     assert!(text.contains("/DCTDecode") && !text.contains("SECRET"), "{}", text.contains("SECRET"));
     let (far, mean) = difference(&screen, &printed(&bytes));
@@ -432,13 +483,33 @@ fn hostile_lists_and_limits_are_refused_or_survived() {
     assert!(matches!(write(&[page(b.finish())], &small, &[]), Err(Error::TooLarge)));
     let mut writer = Writer::new(Vec::new(), &Settings::default()).unwrap();
     assert!(matches!(writer.page(&blank(), &[], &mut || true), Err(Error::Cancelled)));
+    // Tambien a mitad de una hoja con muchos trazos: se pregunta cada tantas ordenes.
+    let mut b = white();
+    for i in 0..5000u32 {
+        b.rect(Rect::new((i % 100) as f32, (i / 100) as f32, 1.0, 1.0), BLACK);
+    }
+    let many = page(b.finish());
+    let mut asked = 0;
+    let stop = &mut || {
+        asked += 1;
+        asked == 3
+    };
+    let mut writer = Writer::new(Vec::new(), &Settings::default()).unwrap();
+    assert!(matches!(writer.page(&many, &[], stop), Err(Error::Cancelled)));
+    assert_eq!(asked, 3);
+    // Y al escribir las fuentes.
+    if let Some(arial) = font("arial.ttf") {
+        let mut b = white();
+        b.glyphs(&arial, 20.0, BLACK, line(&arial, "Fuentes", 20.0, 8.0, 40.0).0);
+        let mut writer = Writer::new(Vec::new(), &Settings::default()).unwrap();
+        writer.page(&page(b.finish()), &[], &mut || false).unwrap();
+        assert!(matches!(writer.finish(&mut || true), Err(Error::Cancelled)));
+    }
 
     // Una fuente cuya tabla de sitios no dice nada no rompe nada.
     let Some(mut data) = system_font("arial.ttf") else { return };
     let glyphs = line(&Font::from_bytes(data.clone(), 0).unwrap(), "Rota", 20.0, 8.0, 40.0).0;
-    let loca = data.windows(4).take(600).position(|w| w == b"loca").expect("tiene loca");
-    let at = u32::from_be_bytes(data[loca + 8..loca + 12].try_into().unwrap()) as usize;
-    let length = u32::from_be_bytes(data[loca + 12..loca + 16].try_into().unwrap()) as usize;
+    let (at, length) = table(&data, b"loca");
     data[at..at + length].fill(0xFF);
     let broken = Font::from_bytes(data, 0).unwrap();
     let mut b = white();
