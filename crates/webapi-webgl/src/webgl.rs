@@ -28,6 +28,7 @@ use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use rsm_webgl::caps;
 use rsm_webgl::gl::consts::*;
 use rsm_webgl::gl::consts2::*;
+use rsm_webgl::gl::remote::MAX_CONTEXTS_PER_PAGE;
 use rsm_webgl::gl::{self as gl, Attrs, Cmd, GlError, State, UKind};
 use rsm_webgl::glsl::ir::{Kind, Scalar};
 pub(crate) use rsm_webgl::pixels::*;
@@ -117,6 +118,8 @@ pub(crate) struct GlCtx {
     lost: bool,
     /// La perdida la pidio `WEBGL_lose_context` (se puede restaurar con `restoreContext`).
     lost_by_ext: bool,
+    /// Se perdio por haber demasiados contextos: no se restaura.
+    evicted: bool,
     /// La pagina cancelo `webglcontextlost`: se restaura.
     restorable: bool,
     /// Ya se anuncio la perdida (`webglcontextlost`). Una orden puede descubrirla a mitad de una
@@ -273,6 +276,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
     };
     let (w, h) = (w.clamp(1, gl::MAX_CANVAS_SIDE), h.clamp(1, gl::MAX_CANVAS_SIDE));
     let offscreen = if n.is_none() { Some(rt.root(el)) } else { None };
+    make_room(cx, rt);
     let mut g = GlCtx {
         st: State::new(),
         backend: Some(backend),
@@ -280,6 +284,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
         error: NO_ERROR,
         lost: false,
         lost_by_ext: false,
+        evicted: false,
         restorable: false,
         told: false,
         canvas: n,
@@ -309,7 +314,12 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
     let c = cx.c().get(if webgl2 { "WebGL2RenderingContext" } else { "WebGLRenderingContext" });
     let o = cx.new_obj(rt, c, ObjData::area_new(g))?;
     if let Some(d) = cx.obj_data(rt, o) {
-        CONTEXTS.with(|c| c.borrow_mut().push((cx as *const Cx as usize, d)));
+        let entry = (cx as *const Cx as usize, d);
+        CONTEXTS.with(|c| {
+            let mut c = c.borrow_mut();
+            c.retain(|e| *e != entry);
+            c.push(entry);
+        });
     }
     cx.slot_set(rt, o, "canvas", el)?;
     cx.slot_set(rt, el, "ctx", o)?;
@@ -596,6 +606,17 @@ fn to_bitmap(p: &GlPixels, a: Attrs) -> Option<crate::Bitmap> {
     crate::Bitmap::new(p.width, p.height, out.into())
 }
 
+/// Deja sitio a un contexto mas: si el documento ya tiene el maximo, pierde los mas antiguos.
+fn make_room(cx: &Cx, rt: &mut Runtime) {
+    let key = cx as *const Cx as usize;
+    let mine: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
+    let live: Vec<u64> = mine.into_iter().filter(|&d| with(cx, d, |g| !g.lost) == Some(true)).collect();
+    for &d in live.iter().take((live.len() + 1).saturating_sub(MAX_CONTEXTS_PER_PAGE)) {
+        with(cx, d, |g| g.evicted = true);
+        lose(cx, rt, d, false);
+    }
+}
+
 /// Pierde el contexto y avisa (en una tarea).
 fn lose(cx: &Cx, _rt: &mut Runtime, d: u64, by_ext: bool) {
     let fresh = with(cx, d, |g| {
@@ -609,6 +630,12 @@ fn lose(cx: &Cx, _rt: &mut Runtime, d: u64, by_ext: bool) {
         g.error = CONTEXT_LOST_WEBGL;
         g.epoch += 1;
         g.objs.clear();
+        // Los que pierde el proceso de GPU ya estan liberados; estos, no.
+        if (by_ext || g.evicted)
+            && let Some(b) = g.backend.as_mut()
+        {
+            b.release();
+        }
         Some(())
     })
     .flatten();
@@ -623,8 +650,8 @@ fn lose(cx: &Cx, _rt: &mut Runtime, d: u64, by_ext: bool) {
             let go_on = crate::events::dispatch(cx, rt, t, tv, ev, ed)?;
             // Cancelado: la pagina quiere que se restaure.
             let auto = with(cx, d, |g| {
-                g.restorable = !go_on;
-                !go_on && !g.lost_by_ext
+                g.restorable = !go_on && !g.evicted;
+                g.restorable && !g.lost_by_ext
             })
             .unwrap_or(false);
             if auto {
@@ -639,6 +666,9 @@ fn restore(cx: &Cx, d: u64) {
     crate::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
+            if with(cx, d, |g| g.lost && g.restorable) == Some(true) {
+                make_room(cx, rt);
+            }
             let ok = with(cx, d, |g| {
                 if !g.lost || !g.restorable || !g.backend.as_mut().is_some_and(|b| b.reset()) {
                     return None;
@@ -649,6 +679,7 @@ fn restore(cx: &Cx, d: u64) {
                 g.told = false;
                 g.lost_by_ext = false;
                 g.restorable = false;
+                g.evicted = false;
                 (g.no_layer, g.layer_retry, g.layer_backoff) = (false, None, LAYER_BACKOFF.0);
                 g.error = NO_ERROR;
                 g.ever_bound.clear();

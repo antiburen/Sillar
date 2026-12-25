@@ -12,7 +12,7 @@ use crate::host::{HostMsg, PageEvent, Processes};
 use rsm_gpuhost::gpu::GpuStatus;
 use rsm_protocol::{PageId, ToRenderer};
 use rsm_sys::ipc::{AsyncChannel, IpcError};
-use rsm_webgl::gl::remote::{Reply, Request, VIDEO_PIXELS_CTX};
+use rsm_webgl::gl::remote::{MAX_CONTEXTS_PER_PAGE, Reply, Request, VIDEO_PIXELS_CTX};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -21,8 +21,8 @@ use std::sync::Arc;
 const MAX_WAITING: usize = 256;
 const MAX_WAITING_PER_RENDERER: usize = 64;
 
-/// Contextos WebGL abiertos a la vez por pagina.
-pub const MAX_GL_PER_PAGE: usize = 16;
+/// Contextos WebGL abiertos a la vez por pagina: al pedir otro se cierra el mas antiguo.
+pub const MAX_GL_PER_PAGE: usize = MAX_CONTEXTS_PER_PAGE;
 
 struct Client {
     host: u32,
@@ -124,6 +124,16 @@ impl GlRoutes {
         self.by_gid.iter().filter(|(_, c)| c.page == page).map(|(g, c)| (*g, c.host, c.ctx)).collect()
     }
 
+    /// El contexto que se cierra para abrir otro de la pagina en `host`: el mas antiguo (el de
+    /// numero menor) cuando ya tiene el maximo. El de las lecturas de video no se cierra.
+    fn oldest_if_full(&self, host: u32, page: PageId) -> Option<u32> {
+        let mine = || self.by_gid.iter().filter(move |(_, c)| c.page == page && c.host == host);
+        if mine().count() < MAX_GL_PER_PAGE {
+            return None;
+        }
+        mine().filter(|(_, c)| c.ctx != VIDEO_PIXELS_CTX).map(|(g, _)| *g).min()
+    }
+
     /// La pagina tiene una lectura de fotograma de video sin contestar.
     fn video_read_pending(&self, host: u32, page: PageId) -> bool {
         self.by_gid.values().any(|c| c.host == host && c.page == page && c.video_pending)
@@ -190,6 +200,13 @@ impl Processes {
             }
             self.gl.lost.remove(&key);
         }
+        if data == Request::Release.encode() {
+            if let Some(gid) = self.gl.by_client.get(&key).copied() {
+                self.close_gl(gid);
+            }
+            self.gl.lost.insert(key);
+            return self.gl_reply(host, page, ctx, Reply::Ok.encode());
+        }
         // Proceso de GPU arrancando (incognito, o relanzandose): el mensaje espera.
         if gpu.webgl_available() && !gpu.running() {
             if self.gl.waiting_full(host) {
@@ -246,10 +263,13 @@ impl Processes {
         let gid = match self.gl.by_client.get(&key) {
             Some(g) => *g,
             None => {
-                let open = self.gl.by_gid.values().filter(|c| c.page == page && c.host == host).count();
-                if open >= MAX_GL_PER_PAGE {
-                    self.gl_reply(host, page, ctx, Reply::Lost.encode());
-                    return;
+                // El renderer ya suelta los suyos; aqui caen los que no puede contar (de otros
+                // documentos, o de lienzos que ya no existen), y es el tope si miente.
+                if let Some(old) = self.gl.oldest_if_full(host, page)
+                    && let Some(c) = self.gl.by_gid.get(&old)
+                {
+                    self.gl.lost.insert((host, page, c.ctx));
+                    self.close_gl(old);
                 }
                 self.gl.next = self.gl.next.wrapping_add(1).max(1);
                 while self.gl.by_gid.contains_key(&self.gl.next) {
@@ -568,5 +588,25 @@ mod tests {
         for data in [10, 20, 30] {
             assert_eq!(theirs.recv().unwrap(), reply(data).encode());
         }
+    }
+
+    /// Con el maximo de contextos abiertos, el que cede su sitio es el mas antiguo de esa pagina
+    /// en ese renderer, nunca el de las lecturas de video.
+    #[test]
+    fn the_oldest_context_of_the_page_makes_room() {
+        let mut r = GlRoutes::default();
+        let add = |r: &mut GlRoutes, gid, page, ctx| {
+            r.by_gid.insert(gid, Client { host: 1, page, ctx, incognito: false, epoch: 0, video_pending: false });
+        };
+        add(&mut r, 1, 1, VIDEO_PIXELS_CTX);
+        add(&mut r, 2, 2, 100);
+        for gid in 3..(3 + MAX_GL_PER_PAGE as u32 - 2) {
+            add(&mut r, gid, 1, gid);
+        }
+        assert_eq!(r.oldest_if_full(1, 1), None);
+        add(&mut r, 90, 1, 90);
+        assert_eq!(r.oldest_if_full(1, 1), Some(3));
+        assert_eq!(r.oldest_if_full(1, 2), None);
+        assert_eq!(r.oldest_if_full(2, 1), None);
     }
 }

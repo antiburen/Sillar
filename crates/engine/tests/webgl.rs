@@ -464,3 +464,37 @@ fn webgl_export_edges() {
         "4x4 0,0,0,255 | 4x4 50,103,153,102 | 8x2 0,0,0,0 | data:, null | 4x4 0,0,0,0 | 4x4 0,0,255,255 | 4x4 0,0,255,255 | NotReadableError"
     );
 }
+
+#[test]
+fn too_many_contexts_lose_the_oldest() {
+    let mut t = gl2();
+    // Con el de `#c` son 16: todos siguen.
+    t.js(r#"
+        window.ev = []; window.all = [gl];
+        const watch = (c, i) => c.addEventListener('webglcontextlost', e => { ev.push(i + ':' + e.cancelable); e.preventDefault(); });
+        watch(document.getElementById('c'), 0);
+        window.make = () => { const c = document.createElement('canvas'); c.width = c.height = 4; watch(c, all.length); const g = c.getContext('webgl'); all.push(g); return g; };
+        window.lost = () => all.map((g, i) => g.isContextLost() ? i : '').filter(String).join();
+        window.draws = g => { g.clearColor(0, 1, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const b = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, b); return b.join('-'); };
+        for (let i = 1; i < 16; i++) make();
+        'ok'
+    "#);
+    t.settle();
+    assert_eq!(t.js("lost() + '|' + ev.join()"), "|");
+    // El 17 y el 18 echan al primero y al segundo, que no vuelven aunque cancelen el suceso.
+    t.js("make(); make(); 'ok'");
+    t.settle();
+    assert_eq!(t.js("lost() + '|' + ev.join()"), "0,1|0:true,1:true");
+    assert_eq!(t.js("draws(all[17]) + ' ' + draws(all[2]) + ' ' + draws(all[0])"), "0-255-0-255 0-255-0-255 0-0-0-0");
+    assert_eq!(t.js("const e = all[0].getExtension('WEBGL_lose_context'); e && e.restoreContext(); all[0].getError(); all[0].isContextLost()"), "true");
+    // Uno soltado a proposito deja su sitio: el siguiente no echa a nadie.
+    t.js("window.lc = all[9].getExtension('WEBGL_lose_context'); lc.loseContext(); 'ok'");
+    t.settle();
+    t.js("ev.length = 0; make(); 'ok'");
+    t.settle();
+    assert_eq!(t.js("lost() + '|' + ev.join()"), "0,1,9|");
+    // Y al recuperarlo, con todo lleno, sale el mas antiguo que quede.
+    t.js("lc.restoreContext(); 'ok'");
+    t.settle();
+    assert_eq!(t.js("lost() + '|' + ev.join() + '|' + draws(all[9])"), "0,1,2|2:true|0-255-0-255");
+}

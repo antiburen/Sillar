@@ -60,6 +60,8 @@ pub trait WebGlBackend {
     fn frame(&mut self) -> Option<GlPixels>;
     /// Empieza de cero tras una perdida (restauracion). Falso si no es posible.
     fn reset(&mut self) -> bool;
+    /// Libera el contexto perdido, que deja de contar para el limite; `reset` crea otro.
+    fn release(&mut self) {}
     /// Bytes de un buffer por su serie (`getBufferSubData`), tras ejecutar lo enviado.
     fn read_buffer(&mut self, _serial: u64, _offset: u32, _len: u32) -> Option<Vec<u8>> {
         None
@@ -221,6 +223,9 @@ impl WebGlBackend for RemoteGl {
     }
     fn reset(&mut self) -> bool {
         matches!(self.ask(&remote::Request::Reset), Some(remote::Reply::Ok))
+    }
+    fn release(&mut self) {
+        let _ = self.ask(&remote::Request::Release);
     }
     fn video_copy(&mut self, player: u32, target: u32, level: u32, flip: bool) -> bool {
         matches!(self.ask(&remote::Request::VideoTexture { player, target, level, flip }), Some(remote::Reply::Ok))

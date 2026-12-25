@@ -68,6 +68,9 @@ pub enum Request {
     VideoTextureAt { stream: u32, frame: u32, target: u32, level: u32, flip: bool },
     /// Del navegador al proceso de GPU (nunca del renderer): lectura acotada del fotograma.
     VideoPixelsAt { stream: u32, frame: u32 },
+    /// Del renderer: el contexto se perdio porque la pagina lo solto o habia demasiados; deja
+    /// de contar y se libera. `Reset` crea otro.
+    Release,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +107,8 @@ pub const MAX_VIDEO_PIXELS: u32 = 1280 * 720;
 /// Contexto por el que van las lecturas de fotogramas de video (`VideoPixels`), y solo ellas:
 /// asi el navegador sabe que cada respuesta de ese contexto es la de una lectura.
 pub const VIDEO_PIXELS_CTX: u32 = u32::MAX;
+/// Contextos WebGL abiertos a la vez por pagina: pasado el limite se pierde el mas antiguo.
+pub const MAX_CONTEXTS_PER_PAGE: usize = 16;
 
 impl Request {
     /// Lo que puede pedir un renderer (las variantes `*At` solo las crea el navegador).
@@ -137,6 +142,7 @@ impl Request {
                 v.push(*last as u8);
             }
             Request::Reset => v.push(3),
+            Request::Release => v.push(11),
             Request::Snapshot => v.push(9),
             Request::Shown { y, h } => {
                 v.push(10);
@@ -191,6 +197,7 @@ impl Request {
                 },
             },
             (3, 0) => Request::Reset,
+            (11, 0) => Request::Release,
             (9, 0) => Request::Snapshot,
             (10, 8) => Request::Shown { y: u32le(rest, 0)?, h: u32le(rest, 4)? },
             (5, 16) => Request::VideoTexture { player: u32le(rest, 0)?, target: u32le(rest, 4)?, level: u32le(rest, 8)?, flip: flag(u32le(rest, 12)?)? },

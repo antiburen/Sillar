@@ -97,6 +97,11 @@ impl Server {
             self.asm = Assembler::default();
             return if self.exec.is_some() { Reply::Ok } else { Reply::Lost };
         }
+        if let Request::Release = req {
+            self.exec = None;
+            self.asm = Assembler::default();
+            return Reply::Ok;
+        }
         let Some(e) = self.exec.as_mut() else { return Reply::Lost };
         if e.is_lost() {
             return if e.rejected() { Reply::Rejected } else { Reply::Lost };
@@ -181,7 +186,7 @@ impl Server {
                     None => Reply::NoPixels,
                 }
             }
-            Request::Reset => unreachable!(),
+            Request::Reset | Request::Release => unreachable!(),
         }
     }
 

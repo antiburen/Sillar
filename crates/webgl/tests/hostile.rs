@@ -124,7 +124,7 @@ fn video_requests_round_trip_and_only_the_browser_resolves() {
 #[test]
 fn snapshot_requests_round_trip() {
     use rsm_webgl::gl::remote::Request;
-    for r in [Request::Snapshot, Request::Shown { y: 7, h: 300 }] {
+    for r in [Request::Snapshot, Request::Shown { y: 7, h: 300 }, Request::Release] {
         assert_eq!(Request::decode(&r.encode()).unwrap(), r);
         assert!(r.from_renderer());
         let mut long = r.encode();
