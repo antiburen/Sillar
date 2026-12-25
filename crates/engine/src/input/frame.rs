@@ -29,7 +29,7 @@ impl InputState {
     /// Toma de `from` lo que es del usuario y no de un documento: teclas, boton, movimiento y lo
     /// que se le dijo al anfitrion del cursor y del enlace.
     fn take_over(&mut self, from: &mut InputState) {
-        (self.mods, self.left, self.vk, self.movement, self.at) = (from.mods, from.left, from.vk, from.movement, from.at);
+        (self.mods, self.left, self.aux, self.vk, self.movement, self.at) = (from.mods, from.left, from.aux, from.vk, from.movement, from.at);
         // Lo cancelado lo esta vaya donde vaya lo que sigue a la tecla.
         std::mem::swap(&mut self.keydown_cancelled, &mut from.keydown_cancelled);
         std::mem::swap(&mut self.cursor, &mut from.cursor);

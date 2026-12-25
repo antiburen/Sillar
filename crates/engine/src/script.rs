@@ -2047,7 +2047,7 @@ pub(crate) fn placed(mut ev: w::TrustedEvent, screen: Option<(f64, f64)>) -> w::
 
 /// Traduce un evento del motor al de confianza que despacha la ventana. `m` son las teclas
 /// modificadoras pulsadas y `left` si el boton izquierdo sigue abajo.
-pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::TrustedEvent {
+pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, buttons: u8) -> w::TrustedEvent {
     use w::TrustedEvent as T;
     let mouse = |x: f32, y: f32, button: u8, clicks: u8, related: Option<NodeId>| w::MouseData {
         client_x: f64::from(x),
@@ -2055,18 +2055,19 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
         screen_x: f64::from(x),
         screen_y: f64::from(y),
         button: i16::from(button),
-        buttons: u16::from(left),
+        buttons: u16::from(buttons),
         detail: i32::from(clicks),
         modifiers: mods(m),
         related,
         ..w::MouseData::default()
     };
+    let held = buttons != 0;
     match e {
         DomEvent::Mouse { kind, x, y, button, clicks } => {
             let data = mouse(*x, *y, *button, *clicks, None);
             let mut data = data;
             // Al moverse sin boton pulsado no hay boton (`which` 0; `PointerEvent.button` -1).
-            if *kind == "pointermove" || (*kind == "mousemove" && !left) {
+            if *kind == "pointermove" || (*kind == "mousemove" && !held) {
                 data.button = -1;
             }
             // El clic del teclado, como el de `click()`, no viene de ningun puntero.
@@ -2090,7 +2091,7 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
                     pointer_type: "mouse".into(),
                     width: 1.0,
                     height: 1.0,
-                    pressure: if left { 0.5 } else { 0.0 },
+                    pressure: if held { 0.5 } else { 0.0 },
                     is_primary: true,
                 }
             } else {
@@ -2101,11 +2102,11 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
             let mut data = mouse(*x, *y, 0, 0, *related);
             if kind.starts_with("pointer") {
                 data.button = -1;
-                let pressure = if left { 0.5 } else { 0.0 };
+                let pressure = if held { 0.5 } else { 0.0 };
                 let kind = (*kind).into();
                 return T::Pointer { kind, data, pointer_id: 1, pointer_type: "mouse".into(), width: 1.0, height: 1.0, pressure, is_primary: true };
             }
-            data.button = if left { 0 } else { -1 };
+            data.button = if held { 0 } else { -1 };
             T::Mouse { kind: (*kind).into(), data }
         }
         DomEvent::Wheel { x, y, dx, dy } => {
@@ -2119,8 +2120,8 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
         }
         DomEvent::KeyPress(c) => T::Keyboard {
             kind: "keypress".into(),
-            key: if *c == '\r' { "Enter".into() } else { c.to_string() },
-            code: if *c == '\r' { "Enter".into() } else { String::new() },
+            key: if matches!(c, '\r' | '\n') { "Enter".into() } else { c.to_string() },
+            code: if matches!(c, '\r' | '\n') { "Enter".into() } else { String::new() },
             location: 0,
             repeat: false,
             is_composing: false,

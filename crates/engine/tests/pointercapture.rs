@@ -23,9 +23,6 @@ fn page() -> Test {
     t
 }
 
-/// El motor avisa de un movimiento donde se pulsa antes de pulsar.
-const AT: &str = "pointermove:a mousemove:a ";
-
 /// Pulsa en `a`, pasa por `path` con el boton pulsado y suelta en el ultimo punto.
 fn drag(t: &mut Test, mode: &str, path: &[(i32, i32)]) -> String {
     t.move_to(500, 500);
@@ -47,7 +44,7 @@ fn sin_captura_los_eventos_siguen_al_raton() {
     let got = drag(&mut t, "", &[(50, 250)]);
     let want = "pointerdown:a mousedown:a pointerout:a pointerleave:a pointerover:b pointerenter:b mouseout:a mouseleave:a mouseover:b mouseenter:b \
                 pointermove:b mousemove:b pointerup:b mouseup:b";
-    assert!(got.starts_with(&format!("{AT}{want}")), "{got}");
+    assert!(got.starts_with(want), "{got}");
 }
 
 #[test]
@@ -56,10 +53,8 @@ fn con_captura_todo_va_al_elemento_hasta_soltar() {
     // Soltada, los eventos vuelven a lo que hay debajo.
     assert_eq!(
         drag(&mut t, "cap", &[(50, 250)]),
-        format!(
-            "{AT}pointerdown:a set true false mousedown:a gotpointercapture:a pointermove:a mousemove:a pointerup:a mouseup:a lostpointercapture:a click:a \
-             pointerout:a pointerleave:a pointerover:b pointerenter:b mouseout:a mouseleave:a mouseover:b mouseenter:b pointermove:b mousemove:b"
-        )
+        "pointerdown:a set true false mousedown:a gotpointercapture:a pointermove:a mousemove:a pointerup:a mouseup:a lostpointercapture:a click:a \
+         pointerout:a pointerleave:a pointerover:b pointerenter:b mouseout:a mouseleave:a mouseover:b mouseenter:b"
     );
 }
 
@@ -68,10 +63,10 @@ fn la_captura_fuera_de_todo_y_sin_moverse() {
     let mut t = page();
     let got = drag(&mut t, "cap", &[(700, 700), (50, 50)]);
     let want = "pointerdown:a set true false mousedown:a gotpointercapture:a pointermove:a mousemove:a pointermove:a mousemove:a pointerup:a mouseup:a lostpointercapture:a click:a";
-    assert!(got.starts_with(&format!("{AT}{want}")), "{got}");
+    assert!(got.starts_with(want), "{got}");
     let got = drag(&mut t, "cap", &[]);
     let want = "pointerdown:a set true false mousedown:a gotpointercapture:a pointerup:a mouseup:a lostpointercapture:a click:a";
-    assert!(got.starts_with(&format!("{AT}{want}")), "{got}");
+    assert!(got.starts_with(want), "{got}");
 }
 
 #[test]
@@ -86,7 +81,7 @@ fn los_avisos_de_captura_como_en_chrome() {
 fn quitar_del_documento_al_que_captura_avisa_al_documento() {
     let mut t = page();
     let got = drag(&mut t, "remove", &[(50, 250), (50, 260)]);
-    assert!(got.starts_with(&format!("{AT}pointerdown:a set true false mousedown:a gotpointercapture:a lost:document ")), "{got}");
+    assert!(got.starts_with("pointerdown:a set true false mousedown:a gotpointercapture:a lost:document "), "{got}");
     assert!(got.contains("pointerup:b mouseup:b"), "{got}");
 }
 
@@ -96,6 +91,7 @@ fn los_datos_del_puntero_como_en_chrome() {
     t.js("var seen = []; for (const n of ['pointermove','mousemove','pointerdown','mousedown','wheel']) document.addEventListener(n, e => seen.push([e.type, e.button, e.buttons, e.which, e.toElement && e.toElement.id, e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents, e.wheelDelta].join(':')), {passive: true})");
     t.move_to(50, 50);
     t.input(InputEvent::MouseDown { button: MouseButton::Left, x: 50, y: 50, clicks: 1, mods: Modifiers::default() });
+    t.input(InputEvent::MouseMove { x: 50, y: 50, left: true, mods: Modifiers::default() });
     t.input(InputEvent::MouseUp { button: MouseButton::Left, x: 50, y: 50, mods: Modifiers::default() });
     t.input(InputEvent::Wheel { x: 50, y: 50, dx: 0.0, dy: -1.0, precise: false, mods: Modifiers::default() });
     let got = t.js("seen.join(' ')");

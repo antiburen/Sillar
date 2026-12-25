@@ -600,7 +600,7 @@ fn un_arrastre_que_nadie_lleva_se_cancela_al_empezar() {
     drag(&mut t, from, to);
     // Desde que se pulsa: ni `drag`, ni `dragover`, ni `mouseup`, ni clic.
     let seen = log(&mut t);
-    assert!(seen.contains("pointerdown@a mousedown@a dragstart@a pointercancel@a none dragend@a"), "{seen}");
+    assert!(seen.contains("pointerdown@a mousedown@a mousemove@b dragstart@a pointercancel@b none dragend@a"), "{seen}");
     assert!(!["drag@", "dragover", "drop", "mouseup", "pointerup", "click"].iter().any(|k| seen.contains(k)), "{seen}");
     assert_eq!(t.js("[a.className, u.textContent, dt.types.length, dt.getData('text/plain'), dt.items.length].join()"), ",unodos,0,,0");
     // La pagina tampoco puede escribir ya en el.
@@ -658,4 +658,336 @@ fn screen_x_es_la_posicion_en_la_pantalla() {
     t.page.set_zoom(&mut t.host, 2.0);
     assert_eq!(visit(&mut t, (101, 91)), same("50.5,45.5,311,271", "50,45,311,271"));
     assert_eq!(t.js("[screenX, screenY, screen.width, matchMedia('(device-width: 1920px)').matches]"), "200,100,1920,true");
+}
+
+// ---- botones derecho y central, `:active`, movimientos ----
+
+/// Cada suceso con su destino y, los del raton, `button`, `buttons` y `detail`.
+const NOTE: &str = "const nm = n => n.id || (n.nodeName || '').toLowerCase();
+    const note = e => { let x = e.type + '@' + nm(e.target);
+      if (e instanceof MouseEvent && !e.type.endsWith('move')) x += '(' + e.button + ',' + e.buttons + ',' + e.detail + ')';
+      if (e.type.endsWith('move')) x += '(' + e.buttons + ')';
+      if (e instanceof KeyboardEvent) x += '(' + e.key + ',' + e.keyCode + ',' + e.charCode + ')';
+      L.push(x); if (PD[e.type]) e.preventDefault(); };
+    var PD = {};
+    for (const t of ['pointerdown', 'mousedown', 'pointermove', 'mousemove', 'pointerup', 'mouseup', 'click', 'auxclick',
+      'contextmenu', 'selectstart', 'focus', 'blur', 'dragstart', 'pointercancel', 'keypress', 'beforeinput', 'input', 'change', 'submit'])
+      document.addEventListener(t, note, true);";
+
+fn buttons_page() -> Test {
+    loaded(
+        "div>*{display:block;width:200px;height:30px;margin:0;padding:0;border:0}</style>
+        <div id=w><div id=t tabindex=-1>texto de arriba</div><input id=i value='abc def ghi'><button id=b>boton</button>
+        <button id=off disabled>no</button><a id=a href='#x'>enlace</a></div>",
+        NOTE,
+    )
+}
+
+fn press_with(t: &mut Test, (x, y): (i32, i32), button: MouseButton) {
+    t.input(InputEvent::MouseDown { button, x, y, clicks: 1, mods: Modifiers::default() });
+}
+
+fn release_with(t: &mut Test, (x, y): (i32, i32), button: MouseButton) {
+    t.input(InputEvent::MouseUp { button, x, y, mods: Modifiers::default() });
+}
+
+/// Pone el raton sobre `id`, vacia el registro y pulsa y suelta `button`.
+fn aux_click(t: &mut Test, id: &str, button: MouseButton) -> String {
+    t.js("document.activeElement.blur(); 0");
+    let at = center(t, id);
+    t.move_to(at.0, at.1);
+    log(t);
+    press_with(t, at, button);
+    release_with(t, at, button);
+    log(t)
+}
+
+#[test]
+fn derecho_y_central_avisan_como_el_izquierdo_y_llevan_el_foco() {
+    let mut t = buttons_page();
+    for id in ["b", "a"] {
+        assert_eq!(
+            aux_click(&mut t, id, MouseButton::Right),
+            "pointerdown@ID(2,2,0) mousedown@ID(2,2,1) focus@ID pointerup@ID(2,0,0) mouseup@ID(2,0,1) auxclick@ID(2,0,1) contextmenu@ID(2,0,0)"
+                .replace("ID", id)
+        );
+        assert_eq!(t.js("document.activeElement.id"), id);
+        assert_eq!(
+            aux_click(&mut t, id, MouseButton::Middle),
+            "pointerdown@ID(1,4,0) mousedown@ID(1,4,1) focus@ID pointerup@ID(1,0,0) mouseup@ID(1,0,1) auxclick@ID(1,0,1)".replace("ID", id)
+        );
+    }
+    // El enlace pulsado con el central se abre detras; impedir `auxclick` lo evita.
+    let asked = t.host.navigations.len();
+    t.js("PD.auxclick = 1; 0");
+    aux_click(&mut t, "a", MouseButton::Middle);
+    assert_eq!(t.host.navigations.len(), asked);
+}
+
+#[test]
+fn derecho_en_lo_desactivado_y_con_lo_impedido() {
+    let mut t = buttons_page();
+    assert_eq!(aux_click(&mut t, "off", MouseButton::Right), "pointerdown@off(2,2,0) pointerup@off(2,0,0) auxclick@off(2,0,1) contextmenu@off(2,0,0)");
+    t.js("PD.mousedown = 1; 0");
+    assert_eq!(
+        aux_click(&mut t, "i", MouseButton::Right),
+        "pointerdown@i(2,2,0) mousedown@i(2,2,1) pointerup@i(2,0,0) mouseup@i(2,0,1) auxclick@i(2,0,1) contextmenu@i(2,0,0)"
+    );
+    assert_eq!(t.js("document.activeElement.tagName"), "BODY");
+    t.js("PD = { pointerdown: 1 }; 0");
+    assert_eq!(aux_click(&mut t, "i", MouseButton::Right), "pointerdown@i(2,2,0) pointerup@i(2,0,0) auxclick@i(2,0,1) contextmenu@i(2,0,0)");
+    assert!(t.host.menus.len() == 3);
+    // Impedir `contextmenu` deja sin menu.
+    t.js("PD = { contextmenu: 1 }; 0");
+    aux_click(&mut t, "i", MouseButton::Right);
+    assert_eq!(t.host.menus.len(), 3);
+}
+
+#[test]
+fn soltar_el_derecho_en_otro_sitio_y_con_otro_boton_pulsado() {
+    let mut t = buttons_page();
+    let (b, above) = (center(&mut t, "b"), center(&mut t, "t"));
+    t.move_to(b.0, b.1);
+    log(&mut t);
+    press_with(&mut t, b, MouseButton::Right);
+    t.move_to(above.0, above.1);
+    release_with(&mut t, above, MouseButton::Right);
+    assert_eq!(
+        log(&mut t),
+        "pointerdown@b(2,2,0) mousedown@b(2,2,1) focus@b pointermove@t(2) mousemove@t(2) pointerup@t(2,0,0) mouseup@t(2,0,1) auxclick@w(2,0,1) contextmenu@t(2,0,0)"
+    );
+    // Derecho con el izquierdo pulsado: no hay otro `pointerdown` ni `pointerup`, y el izquierdo se
+    // queda sin clic.
+    t.js("document.activeElement.blur(); 0");
+    t.move_to(b.0, b.1);
+    log(&mut t);
+    press_with(&mut t, b, MouseButton::Left);
+    press_with(&mut t, b, MouseButton::Right);
+    release_with(&mut t, b, MouseButton::Right);
+    release_with(&mut t, b, MouseButton::Left);
+    let heard = log(&mut t);
+    assert_eq!(
+        heard,
+        "pointerdown@b(0,1,0) mousedown@b(0,1,1) focus@b pointermove@b(3) mousedown@b(2,3,1) pointermove@b(1) mouseup@b(2,1,1) \
+         auxclick@b(2,1,1) contextmenu@b(2,1,0) pointerup@b(0,0,0) mouseup@b(0,0,1)"
+    );
+}
+
+#[test]
+fn en_el_texto_hay_selectstart_y_en_un_enlace_no() {
+    let mut t = buttons_page();
+    for button in [MouseButton::Right, MouseButton::Middle] {
+        assert!(aux_click(&mut t, "t", button).contains(" selectstart@"), "{button:?}");
+        assert!(!aux_click(&mut t, "a", button).contains("selectstart"), "{button:?}");
+    }
+}
+
+#[test]
+fn el_derecho_pone_el_cursor_salvo_sobre_lo_seleccionado() {
+    let mut t = buttons_page();
+    t.click_on("i");
+    let r = t.rect("i");
+    let y = (r[1] + r[3] / 2.0) as i32;
+    let at = |t: &mut Test, x: i32, button| {
+        t.js("i.setSelectionRange(0, 3); 0");
+        t.move_to(x, y);
+        press_with(t, (x, y), button);
+        release_with(t, (x, y), button);
+        t.js("i.selectionStart + '-' + i.selectionEnd")
+    };
+    for button in [MouseButton::Right, MouseButton::Middle] {
+        assert_eq!(at(&mut t, 8, button), "0-3");
+        assert_eq!(at(&mut t, 190, button), "11-11");
+    }
+    // En el texto de la pagina, igual: fuera de lo seleccionado la seleccion se recoge.
+    let r = t.rect("t");
+    let y = (r[1] + r[3] / 2.0) as i32;
+    for (x, left) in [(8, "texto"), (150, "")] {
+        t.js("getSelection().setBaseAndExtent(document.getElementById('t').firstChild, 0, document.getElementById('t').firstChild, 5); 0");
+        t.move_to(x, y);
+        press_with(&mut t, (x, y), MouseButton::Right);
+        release_with(&mut t, (x, y), MouseButton::Right);
+        assert_eq!(t.js("String(getSelection())"), left);
+    }
+}
+
+#[test]
+fn active_no_depende_de_los_oyentes_ni_de_estar_desactivado() {
+    let mut t = buttons_page();
+    t.js("var seen = () => L.push(['t', 'b', 'off', 'w'].filter(id => document.getElementById(id).matches(':active')).join());
+        for (const k of ['pointerdown', 'mousedown']) document.addEventListener(k, seen, true); 0");
+    for (button, id) in [(MouseButton::Left, "b"), (MouseButton::Right, "b"), (MouseButton::Middle, "t"), (MouseButton::Left, "off")] {
+        for cancelled in ["", "mousedown", "pointerdown"] {
+            t.js(&format!("PD = {{ '{cancelled}': 1 }}; 0"));
+            let at = center(&mut t, id);
+            t.move_to(at.0, at.1);
+            press_with(&mut t, at, button);
+            assert_eq!(t.js(&format!("document.getElementById('{id}').matches(':active')")), "true", "{button:?} {id} {cancelled}");
+            release_with(&mut t, at, button);
+            assert_eq!(t.js(&format!("document.getElementById('{id}').matches(':active')")), "false");
+        }
+    }
+    // Ya lo ven los oyentes de la pulsacion.
+    t.js("PD = {}; 0");
+    log(&mut t);
+    let at = center(&mut t, "off");
+    press_with(&mut t, at, MouseButton::Left);
+    assert!(log(&mut t).ends_with("off,w"));
+}
+
+#[test]
+fn solo_moverse_da_mousemove() {
+    let mut t = loaded(
+        "div{height:40px}#sc{height:80px;overflow:auto}</style><div id=t>quieto</div><div id=sc><div id=s1>uno</div><div id=s2>dos</div><div id=s3>tres</div></div>",
+        &format!("{NOTE} for (const k of ['pointerover', 'mouseover']) document.addEventListener(k, note, true);"),
+    );
+    let at = center(&mut t, "s1");
+    t.move_to(at.0, at.1);
+    log(&mut t);
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        press_with(&mut t, at, button);
+        release_with(&mut t, at, button);
+        let heard = log(&mut t);
+        assert!(heard.contains("mouseup@s1") && !heard.contains("move"), "{heard}");
+    }
+    // Al desplazarse lo de debajo del raton quieto cambia: hay `over`, no hay `move`.
+    t.input(InputEvent::Wheel { x: at.0, y: at.1, dx: 0.0, dy: -40.0, precise: true, mods: Modifiers::default() });
+    for _ in 0..20 {
+        t.tick(20);
+    }
+    assert_eq!(t.js("sc.scrollTop"), "40");
+    assert_eq!(log(&mut t), "pointerover@s2(-1,0,0) mouseover@s2(0,0,0)");
+    t.move_to(at.0, at.1);
+    assert_eq!(log(&mut t), "pointermove@s2(0) mousemove@s2(0)");
+}
+
+#[test]
+fn el_movimiento_que_empieza_un_arrastre_llega_antes_que_dragstart() {
+    let mut t = loaded(
+        "</style><a id=a href='#x' style='display:block;width:100px;height:30px'>enlace</a><div id=v style='height:200px'>vacio</div>",
+        &format!("{NOTE} for (const k of ['pointerover', 'mouseover']) document.addEventListener(k, note, true); PD.dragstart = 1;"),
+    );
+    let (a, v) = (center(&mut t, "a"), center(&mut t, "v"));
+    down(&mut t, a, 1);
+    log(&mut t);
+    t.input(InputEvent::MouseMove { x: v.0, y: v.1, left: true, mods: Modifiers::default() });
+    assert_eq!(log(&mut t), "pointerover@v(-1,1,0) mouseover@v(0,1,0) pointermove@v(1) mousemove@v(1) dragstart@a(0,1,0)");
+}
+
+// ---- Control+Intro ----
+
+#[test]
+fn control_intro_solo_se_anuncia() {
+    let mut t = loaded(
+        "</style><form id=f><input id=i value=uno><textarea id=ta>dos</textarea><button id=b>boton</button><input id=c type=checkbox></form>\
+         <div id=ce contenteditable>tres</div><a id=a href='#x'>enlace</a>",
+        &format!("{NOTE} document.addEventListener('click', e => L.push(e.ctrlKey ? 'ctrl' : ''), true); f.onsubmit = e => e.preventDefault();"),
+    );
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    for id in ["i", "ta", "b", "c", "ce"] {
+        t.js(&format!("document.getElementById('{id}').focus(); 0"));
+        log(&mut t);
+        t.key_with(Key::Enter, ctrl);
+        assert_eq!(log(&mut t), format!("keypress@{id}(Enter,10,10)"));
+    }
+    assert_eq!((t.value("ta"), t.js("ce.textContent")), ("dos".into(), "tres".into()));
+    t.js("a.focus(); 0");
+    log(&mut t);
+    t.key_with(Key::Enter, ctrl);
+    assert_eq!(log(&mut t), "click@a(0,0,0) ctrl");
+}
+
+// ---- el foco de lo que ya no puede tenerlo ----
+
+const FOCUS: &str = "const nm = n => n ? n.id || n.nodeName.toLowerCase() : '-';
+    for (const t of ['blur', 'focusout', 'change', 'focus'])
+      document.addEventListener(t, e => L.push(t + '@' + nm(e.target) + (t === 'blur' || t === 'focusout'
+        ? '[' + nm(document.activeElement) + ',' + nm(e.relatedTarget) + (e.target.isConnected ? '' : ',suelto') + ']' : '')), true);";
+
+fn focus_page() -> Test {
+    loaded(
+        "</style><div id=w><input id=i value=abc><div id=p><input id=q></div><button id=b>boton</button><div id=d tabindex=0>caja</div>\
+         <div id=ce contenteditable>editable</div><fieldset id=fs><input id=fi></fieldset><a id=l href='#x'>enlace</a>\
+         <dialog id=dg open>dialogo</dialog></div>",
+        FOCUS,
+    )
+}
+
+fn focus_on(t: &mut Test, id: &str) {
+    t.js(&format!("document.getElementById('{id}').focus(); L.length = 0; 0"));
+    assert_eq!(t.js("document.activeElement.id"), id);
+}
+
+fn gone(id: &str) -> String {
+    format!("blur@{id}[body,-] focusout@{id}[body,-]")
+}
+
+#[test]
+fn quitar_lo_enfocado_avisa_antes_de_sacarlo() {
+    for (id, how) in [
+        ("i", "i.remove()"),
+        ("q", "p.remove()"),
+        ("i", "w.appendChild(i)"),
+        ("q", "p.innerHTML = ''"),
+        ("b", "b.replaceWith(document.createElement('span'))"),
+        ("d", "w.removeChild(d)"),
+    ] {
+        let mut t = focus_page();
+        focus_on(&mut t, id);
+        t.js(&format!("{how}; L.push('hecho'); 0"));
+        assert_eq!(log(&mut t), format!("{} hecho", gone(id)), "{how}");
+        assert_eq!(t.js("document.activeElement.tagName"), "BODY");
+    }
+    // Lo que habia escrito el usuario da antes su `change`.
+    let mut t = focus_page();
+    focus_on(&mut t, "i");
+    t.text("z");
+    log(&mut t);
+    t.js("i.remove(); 0");
+    assert_eq!(log(&mut t), format!("change@i {}", gone("i")));
+    // Un oyente de `blur` se lleva el foco a otro sitio; `moveBefore` no lo toca.
+    let mut t = focus_page();
+    focus_on(&mut t, "i");
+    t.js("i.addEventListener('blur', () => d.focus()); i.remove(); 0");
+    assert_eq!(log(&mut t), "blur@i[body,-] focus@d focusout@i[d,-]");
+    assert_eq!(t.js("document.activeElement.id"), "d");
+    let mut t = focus_page();
+    focus_on(&mut t, "i");
+    t.js("w.moveBefore(i, null); 0");
+    assert_eq!((log(&mut t), t.js("document.activeElement.id")), (String::new(), "i".into()));
+}
+
+#[test]
+fn lo_que_deja_de_poder_enfocarse_pierde_el_foco_al_pintar() {
+    for (id, how) in [
+        ("b", "b.disabled = true"),
+        ("i", "i.disabled = true"),
+        ("fi", "fs.disabled = true"),
+        ("b", "b.inert = true"),
+        ("q", "p.style.display = 'none'"),
+        ("b", "b.style.visibility = 'hidden'"),
+        ("d", "d.hidden = true"),
+        ("d", "d.removeAttribute('tabindex')"),
+        ("ce", "ce.removeAttribute('contenteditable')"),
+        ("l", "l.removeAttribute('href')"),
+    ] {
+        let mut t = focus_page();
+        focus_on(&mut t, id);
+        t.js(&format!("{how}; L.push('hecho'); 0"));
+        assert_eq!(log(&mut t), "hecho", "{how}");
+        t.tick(20).tick(20);
+        assert_eq!(log(&mut t), gone(id), "{how}");
+        assert_eq!(t.js("document.activeElement.tagName"), "BODY");
+        // Y las teclas ya no le llegan.
+        t.text("x");
+        assert_eq!(t.value("i"), "abc");
+    }
+    // Lo que sigue pudiendo tenerlo lo conserva.
+    for (id, how) in [("i", "i.readOnly = true"), ("i", "i.style.opacity = 0"), ("dg", "dg.textContent = 'otro'")] {
+        let mut t = focus_page();
+        focus_on(&mut t, id);
+        t.js(&format!("{how}; 0"));
+        t.tick(20).tick(20);
+        assert_eq!((log(&mut t), t.js("document.activeElement.id")), (String::new(), id.into()), "{how}");
+    }
 }

@@ -63,7 +63,12 @@ impl Tree for Elements<'_> {
 impl Doc {
     /// El punto esta sobre lo seleccionado del documento.
     pub(crate) fn over_selection(&mut self, x: f32, y: f32) -> bool {
-        let Some(s) = self.view.selection.filter(|s| self.dnd.enabled && !s.is_empty()) else { return false };
+        self.dnd.enabled && self.on_selection(x, y)
+    }
+
+    /// Lo mismo, se pueda arrastrar o no.
+    pub(crate) fn on_selection(&mut self, x: f32, y: f32) -> bool {
+        let Some(s) = self.view.selection.filter(|s| !s.is_empty()) else { return false };
         self.flush();
         let ranges = s.ranges(self.dom.doc());
         ranges.into_iter().any(|(n, r)| self.view.layout.range_rects(n, r).iter().any(|q| q.contains(x, y)))
@@ -92,7 +97,7 @@ impl Doc {
         }
     }
 
-    fn caret_at_point(&mut self, n: NodeId, x: f32, y: f32) {
+    pub(crate) fn caret_at_point(&mut self, n: NodeId, x: f32, y: f32) {
         self.flush();
         if self.kind(n).is_some_and(Kind::is_text) {
             let Some((content, st)) = controls::content_box(&self.view, n) else { return };
@@ -122,17 +127,20 @@ impl Doc {
             }
         }
         let Some((spot, kind)) = self.dnd.moved(left) else { return false };
-        let Some((offer, movable)) = self.at_path(&spot.path, |d, _, _| d.drag_offer(spot.node, kind)).flatten() else { return false };
+        // Como Chrome, la pagina ve primero el movimiento que lo empieza.
+        let (x, y) = self.dnd.at;
+        self.mouse_moved(host, x, y, left);
+        let Some((offer, movable)) = self.at_path(&spot.path, |d, _, _| d.drag_offer(spot.node, kind)).flatten() else { return true };
         let out = self.fire_drag(&spot, "dragstart", &offer, Effect::None, None);
         if out.cancelled {
-            return false;
+            return true;
         }
         let allowed = rsm_drag::Allowed::from_name(&out.allowed);
         let offer = Offer { items: out.items, allowed, movable: !matches!(movable, Movable::No) }.bounded();
         // Como Chrome: la pagina deja de ver el puntero, y no habra `mouseup` ni clic.
-        let (x, y) = self.dnd.at;
         self.at_path(&spot.path, |d, _, _| {
-            d.dispatch(spot.node, DomEvent::Mouse { kind: "pointercancel", x, y, button: 0, clicks: 0 });
+            // Lo recibe lo que esta bajo el puntero, no lo arrastrado.
+            d.dispatch(d.input.over.unwrap_or(spot.node), DomEvent::Mouse { kind: "pointercancel", x, y, button: 0, clicks: 0 });
             (d.input.pressed, d.input.drag, d.input.held) = (None, Drag::None, None);
             d.view.set_active(d.dom.doc(), None);
         });

@@ -4,6 +4,7 @@
 use crate::frames::key;
 use crate::host::{FrameFocus, Host};
 use crate::page::Doc;
+use rsm_css::values::{Display, Visibility};
 use rsm_dom::NodeId;
 use rsm_webapi as w;
 
@@ -54,6 +55,34 @@ impl Doc {
         if changed && self.view.env.frame_focus == FrameFocus::Here {
             self.js(move |w| w.window_switched(on));
         }
+    }
+
+    /// El "focus fixup" de HTML: quien tenia el foco y ya no puede tenerlo (desactivado, inerte,
+    /// sin caja, sin lo que lo hacia enfocable) lo pierde en el siguiente pintado, avisando.
+    pub(crate) fn focus_fixup(&mut self, host: &mut dyn Host) {
+        let Some(n) = self.view.ui.focus.filter(|&n| !self.keeps_focus(n)) else { return };
+        self.focus(None, false);
+        // El tabulador sigue desde donde estaba.
+        self.view.ui.tab_start = Some(n);
+        self.drain(host);
+    }
+
+    /// Ante la duda, si: quitar el foco de mas dejaria al usuario escribiendo en ningun sitio.
+    fn keeps_focus(&self, n: NodeId) -> bool {
+        let doc = self.dom.doc();
+        // El que tiene el foco de un marco lo decide el anfitrion.
+        let Some(e) = doc.element(n).filter(|_| doc.is_connected(n) && self.frames.node(key(n)) != Some(n)) else { return true };
+        if ["html", "body"].iter().any(|t| e.is_html(t)) {
+            return true;
+        }
+        // Lo de reserva de un `<canvas>` y las areas de un mapa admiten el foco sin tener caja.
+        let boxless = e.is_html("area") || doc.ancestors(n).any(|a| doc.element(a).is_some_and(|e| e.is_html("canvas")));
+        let style = |a| self.view.styles.style(a);
+        let hidden = !boxless
+            && (style(n).is_some_and(|s| s.inherited.visibility != Visibility::Visible)
+                || doc.flat_chain(n).any(|a| style(a).is_some_and(|s| s.layout.display == Display::None)));
+        let by_nature = ["dialog", "iframe", "object", "embed", "frame"].iter().any(|t| e.is_html(t));
+        !hidden && !doc.flat_chain(n).any(|a| doc.attr(a, "inert").is_some()) && (by_nature || self.focusable(n) || self.bare_details(n))
     }
 
     fn focus_silently(&mut self, n: Option<NodeId>) {

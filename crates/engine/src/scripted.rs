@@ -247,7 +247,7 @@ impl Doc {
         if !self.dom.scripted() {
             return true;
         }
-        let (mods, left) = (self.input.mods, self.input.left);
+        let (mods, buttons) = (self.input.mods, self.input.buttons());
         // Solo lo que se escribe avisa con un `InputEvent`; elegir o deslizar, con un `Event`.
         let event = match event {
             DomEvent::Simple("input") if self.kind(target).is_some_and(|k| !k.is_text()) => DomEvent::Input(""),
@@ -289,11 +289,22 @@ impl Doc {
         let screen = self.screen_point();
         let mut released = None;
         if let Some(p) = pointer {
-            let down = matches!(p, DomEvent::Mouse { kind: "pointerdown", .. });
-            let ev = script::placed(script::moved(script::trusted(&p, mods, left), self.input.movement), screen);
+            let mut down = matches!(p, DomEvent::Mouse { kind: "pointerdown", .. });
+            let mut up = matches!(p, DomEvent::Mouse { kind: "pointerup", .. });
+            let mut ev = script::placed(script::moved(script::trusted(&p, mods, buttons), self.input.movement), screen);
+            // Con otro boton pulsado no hay otro `pointerdown` ni aun `pointerup`: es un
+            // `pointermove` que dice el boton (Pointer Events).
+            if let DomEvent::Mouse { button, .. } = p
+                && (down || up)
+                && buttons & !(if down { [1, 4, 2][usize::from(button.min(2))] } else { 0 }) != 0
+                && let w::TrustedEvent::Pointer { kind, .. } = &mut ev
+            {
+                *kind = "pointermove".into();
+                (down, up) = (false, false);
+            }
             // Quien tenga la captura del puntero recibe este y los del raton.
             target = self.capture(ev.clone(), false).unwrap_or(target);
-            if matches!(p, DomEvent::Mouse { kind: "pointerup", .. }) {
+            if up {
                 released = Some(ev.clone());
             }
             let went = self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
@@ -308,7 +319,7 @@ impl Doc {
             self.input.no_mouse = false;
         }
         let click = matches!(event, DomEvent::Mouse { kind: "click", .. });
-        let ev = script::placed(script::moved(script::trusted(&event, mods, left), self.input.movement), screen);
+        let ev = script::placed(script::moved(script::trusted(&event, mods, buttons), self.input.movement), screen);
         let go = !muted && self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
         // El `<summary>` que pone el navegador no es un elemento: la ventana no sabe que se pulso.
         if click && go && self.on_default_summary(target) {
@@ -668,6 +679,7 @@ impl Doc {
             });
             self.drain(host);
         }
+        self.focus_fixup(host);
         // Con tareas esperando no hay reposo, pero un `timeout` vencido corre igual (como Chrome).
         let idle = self.dom.script().is_some_and(|s| s.window.next_wakeup() != Some(0.0));
         if idle || self.dom.script().is_some_and(|s| s.window.wants_idle()) {

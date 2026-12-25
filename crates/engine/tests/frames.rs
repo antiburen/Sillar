@@ -2084,7 +2084,8 @@ fn a_middle_click_that_opens_nothing_leaves_other_navigations_alone() {
     let mut t = linking("", "<a id=l href=\"javascript:void 0\" style=\"display:block;width:40px;height:20px\">x</a>");
     t.js("d.getElementById('l').addEventListener('auxclick', () => w.location.href = 'https://example.test/b'); 0");
     t.click_with(10, 10, MouseButton::Middle, Modifiers::default());
-    assert_eq!(asked(&mut t), ["frame https://example.test/b GET CurrentTab sin gesto opener"]);
+    // Como en Chrome, pulsar el boton central ya activa: lo que pida el oyente lleva el gesto.
+    assert_eq!(asked(&mut t), ["frame https://example.test/b GET CurrentTab gesto opener"]);
     // El que si abre es un gesto del usuario, sin ninguno anterior.
     let mut t = linking("", LINK);
     t.click_with(10, 10, MouseButton::Middle, Modifiers::default());
@@ -2739,4 +2740,16 @@ fn a_blank_frame_reports_where_it_is_on_screen() {
     t.paint();
     t.click(130, 60);
     assert_eq!(t.js("log.join(' ')"), "pointerdown,30,10,340,240 mousedown,30,10,340,240");
+}
+
+/// Dentro de un marco, los botones pulsados y el orden al soltar son como fuera.
+#[test]
+fn the_other_buttons_reach_a_blank_frame() {
+    let mut t = linking("", "<p id=p style=\"margin:0;height:40px\">x</p>");
+    t.js("var seen = []; for (const n of ['pointerdown','mousedown','mouseup','auxclick','contextmenu']) \
+          d.addEventListener(n, e => seen.push(n + e.button + ':' + e.buttons)); 0");
+    t.click_with(10, 10, MouseButton::Right, Modifiers::default());
+    assert_eq!(t.js("seen.splice(0).join(' ')"), "pointerdown2:2 mousedown2:2 mouseup2:0 auxclick2:0 contextmenu2:0");
+    t.click_with(10, 10, MouseButton::Middle, Modifiers::default());
+    assert_eq!(t.js("seen.splice(0).join(' ')"), "pointerdown1:4 mousedown1:4 mouseup1:0 auxclick1:0");
 }

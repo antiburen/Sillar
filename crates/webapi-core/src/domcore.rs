@@ -353,6 +353,8 @@ pub fn append(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId) -> Res<()
 
 /// "remove".
 pub fn remove(cx: &Cx, rt: &mut Runtime, node: NodeId, suppress: bool) -> Res<()> {
+    // Primero: sus oyentes pueden cambiar el arbol, y lo de despues se mira como quede.
+    crate::focus::removing(cx, rt, node)?;
     let (par, prev, next) = {
         let d = cx.doc();
         let Some(n) = d.get(node) else { return Ok(()) };

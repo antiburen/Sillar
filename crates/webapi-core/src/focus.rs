@@ -72,6 +72,25 @@ pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) 
     }
     Ok(())
 }
+/// Antes de quitar `node`: si lleva dentro el foco, lo pierde avisando como en Chrome (`change`
+/// de lo escrito, `blur` y `focusout`), con el nodo aun puesto. Un marco con el foco se quita sin
+/// avisos: el teclado estaba en su documento, que se va con el.
+pub(crate) fn removing(cx: &Cx, rt: &mut Runtime, node: NodeId) -> Res<()> {
+    let focused = cx.page.borrow().focused;
+    let inside = focused.is_some_and(|f| {
+        let d = cx.doc();
+        if d.element(f).is_some_and(|e| e.is_html("iframe") || e.is_html("frame")) {
+            return false;
+        }
+        let up = |&x: &NodeId| d.get(x).and_then(|y| y.parent()).or_else(|| d.shadow_host(x));
+        d.is_connected(f) && std::iter::successors(Some(f), up).any(|x| x == node)
+    });
+    if inside {
+        set_focus(cx, rt, None, true)?;
+    }
+    Ok(())
+}
+
 fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, related: Option<NodeId>, trusted: bool) -> Res<()> {
     let w = cx.wrap(rt, n)?;
     let (ev, d) = events::new_event_by(cx, rt, "FocusEvent", ty, bubbles, false, trusted)?;

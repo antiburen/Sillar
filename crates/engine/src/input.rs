@@ -107,6 +107,10 @@ pub(crate) struct InputState {
     /// Teclas modificadoras y boton izquierdo del ultimo evento, para los de los scripts.
     pub mods: Modifiers,
     pub left: bool,
+    /// Botones derecho (2) y central (4) pulsados, y lo que se pulso con uno de ellos, con sus
+    /// clics.
+    pub(crate) aux: u8,
+    aux_pressed: Option<(NodeId, u8)>,
     /// Codigo virtual de la ultima tecla.
     pub vk: u16,
     /// Codigo virtual de la tecla cuyo `keydown` cancelo la pagina, hasta que se suelta o llega
@@ -130,6 +134,22 @@ pub(crate) struct InputState {
     held: Option<rsm_webapi::FrameStep>,
     /// El punto del evento en curso en px del dispositivo, para el menu contextual.
     at: (i32, i32),
+}
+
+impl InputState {
+    /// Los botones pulsados, como `MouseEvent.buttons`.
+    pub fn buttons(&self) -> u8 {
+        u8::from(self.left) | self.aux
+    }
+}
+
+/// El bit en `buttons` del derecho y del central; el izquierdo va aparte.
+fn aux_bit(button: MouseButton) -> u8 {
+    match button {
+        MouseButton::Right => 2,
+        MouseButton::Middle => 4,
+        MouseButton::Left | MouseButton::Other => 0,
+    }
 }
 
 /// Letras de un mismo texto que un `<select>` atiende.
@@ -394,22 +414,26 @@ impl Doc {
         if let Some((x, y)) = self.input.mouse {
             // Lo pulsado dentro de un marco sigue siendo de su documento.
             if let Some((step, cx, cy)) = self.held_point(x, y)
-                && self.in_frame(step, |d| d.hover(host, cx, cy))
+                && self.in_frame(step, |d| d.hover(host, cx, cy, false))
             {
                 return;
             }
-            self.hover(host, x, y);
+            self.hover(host, x, y, false);
         }
     }
 
-    /// Los eventos de moverse el raton sobre `hit`; con el puntero capturado, sobre quien lo tiene.
-    fn move_events(&mut self, hit: Option<NodeId>, x: f32, y: f32) {
+    /// Los eventos de tener el raton sobre `hit`; con el puntero capturado, sobre quien lo tiene.
+    /// `moved`: se movio, y no solo cambio lo que hay debajo (como en Chrome, sin `mousemove`).
+    fn move_events(&mut self, hit: Option<NodeId>, x: f32, y: f32, moved: bool) {
         let step = DomEvent::Mouse { kind: "pointermove", x, y, button: 0, clicks: 0 };
-        let captured = self.capture(script::trusted(&step, self.input.mods, self.input.left), false);
-        self.hover_events(captured.or(hit), x, y, true);
+        let captured = match moved {
+            true => self.capture(script::trusted(&step, self.input.mods, self.input.buttons()), false),
+            false => self.input.captured,
+        };
+        self.hover_events(captured.or(hit), x, y, moved);
     }
 
-    fn hover(&mut self, host: &mut dyn Host, x: f32, y: f32) {
+    fn hover(&mut self, host: &mut dyn Host, x: f32, y: f32, moved: bool) {
         // Con el puntero bloqueado no hay nada "bajo el raton".
         if self.view.ui.pointer_lock.is_some() {
             return;
@@ -429,7 +453,7 @@ impl Doc {
                 // En un documento de dentro, fuera de el (algo suyo sigue pulsado) lo oye su raiz.
                 None => {
                     let outside = self.dom.doc().document_element().filter(|_| self.in_blank_frame());
-                    self.move_events(hit.map(|h| h.element).or(outside), x, y);
+                    self.move_events(hit.map(|h| h.element).or(outside), x, y, moved);
                 }
             }
             // Los oyentes pudieron cambiar lo que hay bajo el raton.
@@ -459,7 +483,7 @@ impl Doc {
             // El cursor y el enlace los pone el documento de dentro.
             if self.in_frame(step, |d| {
                 d.input.mouse = Some((cx, cy));
-                d.hover(host, cx, cy);
+                d.hover(host, cx, cy, moved);
             }) {
                 return;
             }
@@ -505,8 +529,14 @@ impl Doc {
         self.sync_picker();
         match event {
             InputEvent::MouseMove { mods, left, .. } | InputEvent::MouseMotion { mods, left, .. } => (self.input.mods, self.input.left) = (*mods, *left),
-            InputEvent::MouseDown { mods, button, .. } => (self.input.mods, self.input.left) = (*mods, *button == MouseButton::Left || self.input.left),
-            InputEvent::MouseUp { mods, button, .. } => (self.input.mods, self.input.left) = (*mods, self.input.left && *button != MouseButton::Left),
+            InputEvent::MouseDown { mods, button, .. } => {
+                (self.input.mods, self.input.left) = (*mods, *button == MouseButton::Left || self.input.left);
+                self.input.aux |= aux_bit(*button);
+            }
+            InputEvent::MouseUp { mods, button, .. } => {
+                (self.input.mods, self.input.left) = (*mods, self.input.left && *button != MouseButton::Left);
+                self.input.aux &= !aux_bit(*button);
+            }
             InputEvent::Wheel { mods, .. } => self.input.mods = *mods,
             InputEvent::KeyDown { mods, vk, .. } | InputEvent::KeyUp { mods, vk, .. } | InputEvent::SystemMediaKey { mods, vk, .. } => {
                 (self.input.mods, self.input.vk) = (*mods, *vk)
@@ -609,6 +639,7 @@ impl Doc {
                 self.window_switched(*on);
                 self.show_caret();
                 if !on {
+                    self.input.aux = 0;
                     self.close_popup(true);
                     self.view.set_active(self.dom.doc(), None);
                 }
@@ -618,7 +649,7 @@ impl Doc {
         self.push_field_selection();
     }
 
-    fn mouse_moved(&mut self, host: &mut dyn Host, x: f32, y: f32, left: bool) {
+    pub(crate) fn mouse_moved(&mut self, host: &mut dyn Host, x: f32, y: f32, left: bool) {
         self.input.movement = self.input.mouse.map_or((0.0, 0.0), |m| (x - m.0, y - m.1));
         self.input.mouse = Some((x, y));
         if !left {
@@ -636,11 +667,11 @@ impl Doc {
             if matches!(self.input.drag, Drag::Select | Drag::Field(_) | Drag::Editable(_) | Drag::Range(..)) && self.dom.scripted() {
                 self.flush();
                 let hit = self.view.hit_test(self.dom.doc(), x, y).map(|h| h.element);
-                self.move_events(hit, x, y);
+                self.move_events(hit, x, y, true);
             }
             self.drag(x, y);
         } else {
-            self.hover(host, x, y);
+            self.hover(host, x, y, true);
         }
         self.input.movement = (0.0, 0.0);
     }
@@ -648,7 +679,7 @@ impl Doc {
     fn mouse_down(&mut self, host: &mut dyn Host, button: MouseButton, x: f32, y: f32, clicks: u8, mods: Modifiers) {
         self.input.keydown_cancelled = None;
         self.input.mouse = Some((x, y));
-        self.hover(host, x, y);
+        self.hover(host, x, y, false);
         let bit = 1u8 << button as u8;
         if self.picker_open() {
             self.input.swallowed |= bit;
@@ -670,8 +701,8 @@ impl Doc {
         }
         match button {
             MouseButton::Left => self.press(x, y, clicks, mods),
-            MouseButton::Right => self.context_menu(host, x, y),
-            _ => {}
+            MouseButton::Right | MouseButton::Middle => self.aux_press(x, y, button, clicks, mods),
+            MouseButton::Other => {}
         }
     }
 
@@ -695,7 +726,7 @@ impl Doc {
         if !into.is_some_and(|(step, cx, cy)| self.in_frame(step, |d| d.mouse_up(host, button, cx, cy, mods))) {
             self.release(host, button, x, y, mods);
         }
-        self.hover(host, x, y);
+        self.hover(host, x, y, false);
     }
 
     /// Con el puntero bloqueado el raton no mira lo que hay debajo: todo va a `target`, con las
@@ -727,7 +758,7 @@ impl Doc {
                     return true;
                 }
                 if button == 2 {
-                    self.dispatch(target, DomEvent::Mouse { kind: "contextmenu", x, y, button, clicks: 1 });
+                    self.dispatch(target, DomEvent::Mouse { kind: "contextmenu", x, y, button, clicks: 0 });
                 }
                 let kind = if button == 0 { "click" } else { "auxclick" };
                 if self.dispatch(target, DomEvent::Mouse { kind, x, y, button, clicks }) && button == 0 {
@@ -765,6 +796,8 @@ impl Doc {
         self.view.bubble = None;
         self.view.canvas.stale = true;
         (self.input.dragged, self.input.release_taken) = (false, false);
+        // Con otro boton pulsado, el clic que cuente sera el de este.
+        self.input.aux_pressed = None;
         self.input.drag = Drag::None;
         let doc = self.dom.doc();
         // Una lista desplegada se queda con el clic.
@@ -799,26 +832,17 @@ impl Doc {
         // La cadena de antes de avisar: un oyente puede quitar lo pulsado y el foco sigue yendo a
         // lo que lo contenia.
         let chain: Vec<NodeId> = self.dom.doc().flat_chain(h.element).collect();
+        // `:active` se ve ya en los oyentes y no depende de ellos ni de estar desactivado (Chrome).
+        self.view.set_active(self.dom.doc(), Some(h.element));
         if !self.dispatch(h.element, DomEvent::Mouse { kind: "mousedown", x, y, button: 0, clicks }) {
             return;
         }
-        let doc = self.dom.doc();
-        let off = disabled_control(doc, h.element);
-        self.view.set_active(doc, (!off).then_some(h.element));
+        let off = disabled_control(self.dom.doc(), h.element);
         // Pulsar dentro de un marco lleva el teclado a su documento, admita algo el foco o no.
         if self.in_blank_frame() {
             self.js(|w| w.take_focus());
         }
-        let doc = self.dom.doc();
-        // El foco va al primer ancestro que lo admite; una etiqueta lo cede a su control.
-        // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
-        let summary = (h.part == rsm_layout::Part::Summary).then_some(h.element);
-        let mut kept = chain.iter().copied().filter(|&n| doc.is_connected(n));
-        let target = kept.find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
-        self.focus(target, false);
-        if target.is_none() {
-            self.view.ui.tab_start = Some(h.element);
-        }
+        let target = self.focus_pressed(&chain, h.element, h.part);
         // Lo pulsado que un oyente quito ya no selecciona nada.
         if self.input.media.is_some() || off || !self.dom.doc().is_connected(h.element) {
             return;
@@ -899,6 +923,64 @@ impl Doc {
             }
             Some(_) => {}
             None => self.start_selection(x, y, h.node, h.element, clicks, mods),
+        }
+    }
+
+    /// Lleva el foco a lo pulsado (`chain`: ello y lo que lo contiene) y devuelve quien lo toma.
+    fn focus_pressed(&mut self, chain: &[NodeId], element: NodeId, part: rsm_layout::Part) -> Option<NodeId> {
+        // El foco va al primer ancestro que lo admite; una etiqueta lo cede a su control.
+        // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
+        let summary = (part == rsm_layout::Part::Summary).then_some(element);
+        let doc = self.dom.doc();
+        let mut kept = chain.iter().copied().filter(|&n| doc.is_connected(n));
+        let target = kept.find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
+        self.focus(target, false);
+        if target.is_none() {
+            self.view.ui.tab_start = Some(element);
+        }
+        target
+    }
+
+    /// El boton derecho o el central: como el izquierdo, avisan y llevan el foco y el cursor, pero
+    /// no arrastran, ni seleccionan, ni activan nada.
+    fn aux_press(&mut self, x: f32, y: f32, button: MouseButton, clicks: u8, mods: Modifiers) {
+        if self.view.popup.is_some() {
+            return self.close_popup(true);
+        }
+        let Some(h) = self.view.hit_test(self.dom.doc(), x, y).filter(|h| !h.scrollbar) else { return };
+        self.input.aux_pressed = Some((h.element, clicks));
+        let chain: Vec<NodeId> = self.dom.doc().flat_chain(h.element).collect();
+        self.view.set_active(self.dom.doc(), Some(h.element));
+        let button = if button == MouseButton::Right { 2 } else { 1 };
+        if !self.dispatch(h.element, DomEvent::Mouse { kind: "mousedown", x, y, button, clicks }) {
+            return;
+        }
+        let doc = self.dom.doc();
+        if disabled_control(doc, h.element) || !doc.is_connected(h.element) {
+            return;
+        }
+        if self.in_blank_frame() {
+            self.js(|w| w.take_focus());
+        }
+        let target = self.focus_pressed(&chain, h.element, h.part);
+        // El cursor va donde se pulso, salvo que sea sobre lo seleccionado, que se queda.
+        match target.and_then(|n| self.kind(n).map(|k| (n, k))) {
+            Some((n, k)) if k.is_text() => {
+                let Some((content, st)) = controls::content_box(&self.view, n) else { return };
+                let Some(f) = controls::field(&self.view, self.dom.doc(), n, content, &st) else { return };
+                let at = f.hit(x, y);
+                if !self.view.shared.forms.borrow().get(n).is_some_and(|c| c.edit.selection().contains(&at)) {
+                    self.caret_at_point(n, x, y);
+                }
+            }
+            Some(_) => {}
+            // Sobre un enlace no hay cursor ni `selectstart`.
+            None if self.link_of(h.element).is_some() => {}
+            None => {
+                if !self.on_selection(x, y) && (mods.shift || self.dispatch(h.node, DomEvent::Simple("selectstart"))) {
+                    self.caret_at_point(h.element, x, y);
+                }
+            }
         }
     }
 
@@ -1119,15 +1201,33 @@ impl Doc {
                     self.media_click(host, n, part);
                 }
             }
-            MouseButton::Middle => {
-                if let Some(t) = hit
-                    && self.dispatch(t, DomEvent::Mouse { kind: "auxclick", x, y, button: 1, clicks: 1 })
+            MouseButton::Right | MouseButton::Middle => {
+                self.view.set_active(doc, None);
+                let right = button == MouseButton::Right;
+                let button = if right { 2 } else { 1 };
+                let pressed = self.input.aux_pressed.take();
+                // Soltar otro boton deja sin clic a lo pulsado con el izquierdo.
+                if self.input.left {
+                    self.input.pressed = None;
+                }
+                let clicks = pressed.map_or(0, |p| p.1);
+                if let Some(h) = hit.or(outside) {
+                    self.dispatch(h, DomEvent::Mouse { kind: "mouseup", x, y, button, clicks });
+                }
+                let end = hit.or(outside).filter(|&h| !self.over_frame_content(h, x, y));
+                if let Some(t) = pressed.zip(end).and_then(|((p, _), h)| common_ancestor(self.dom.doc(), p, h))
+                    && self.dispatch(t, DomEvent::Mouse { kind: "auxclick", x, y, button, clicks })
+                    && !right
                     && let Some((a, url)) = self.link_of(t)
                 {
                     self.follow(host, a, url, Disposition::BackgroundTab, None);
                 }
+                // Como en Windows, el menu contextual sale al soltar.
+                if right {
+                    self.context_menu(host, x, y);
+                }
             }
-            _ => {}
+            MouseButton::Other => {}
         }
     }
 
@@ -1542,7 +1642,7 @@ impl Doc {
 
     fn context_menu(&mut self, host: &mut dyn Host, x: f32, y: f32) {
         let Some(h) = self.view.hit_test(self.dom.doc(), x, y) else { return };
-        if !self.dispatch(h.element, DomEvent::Mouse { kind: "contextmenu", x, y, button: 2, clicks: 1 }) {
+        if !self.dispatch(h.element, DomEvent::Mouse { kind: "contextmenu", x, y, button: 2, clicks: 0 }) {
             return;
         }
         let doc2 = self.dom.doc();
@@ -1676,14 +1776,16 @@ impl Doc {
         // sigue; en un enlace no hay `keypress`.
         let focus = if key == Key::Enter { self.view.ui.focus } else { focus };
         if key == Key::Enter
-            && !mods.ctrl
             && !mods.alt
             && !mods.meta
             && !focus.is_some_and(|n| self.link_of(n).is_some())
             && let Some(t) = focus.or(self.dom.doc().document_element())
-            && !self.dispatch(t, DomEvent::KeyPress('\r'))
         {
-            return;
+            let go = self.dispatch(t, DomEvent::KeyPress(if mods.ctrl { '\n' } else { '\r' }));
+            // Con Control, fuera de un enlace, no hace nada mas que anunciarse.
+            if !go || mods.ctrl {
+                return;
+            }
         }
         if let Some(n) = focus
             && !mods.ctrl

@@ -843,7 +843,7 @@ fn a_second_button_does_not_free_the_first() {
     let up = |button| InputEvent::MouseUp { x, y, button, mods };
     t.input(down(MouseButton::Left)).input(down(MouseButton::Right)).input(up(MouseButton::Right)).input(up(MouseButton::Left));
     // Del izquierdo no llega ni el soltar.
-    assert_eq!(t.js("buttons.join()"), "contextmenu2");
+    assert_eq!(t.js("buttons.join()"), "mousedown2,mouseup2,contextmenu2");
     // Y el siguiente clic ya es de la pagina.
     t.js("buttons.length = 0; 0");
     t.click(x, y);
