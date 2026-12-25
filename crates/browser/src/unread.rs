@@ -26,7 +26,8 @@ impl App {
 
     fn keep_as_closed(&mut self, windows: &[profile::SessionWindow]) {
         for tab in windows.iter().flat_map(|w| &w.tabs) {
-            self.s.closed.push(ClosedTab { incognito: false, url: tab.url.clone(), post: false });
+            let asked = Some(std::sync::Arc::new(rsm_host::Asked::unknown()));
+            self.s.closed.push(ClosedTab { incognito: false, url: tab.url.clone(), post: false, asked });
         }
     }
 

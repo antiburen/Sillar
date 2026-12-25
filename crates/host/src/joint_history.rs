@@ -30,31 +30,46 @@ pub enum FrameSource {
     Gone,
 }
 
-/// Lo de la peticion con la que llego un documento de la red. Volver a su entrada la repite con
-/// ello, no con lo de quien lo contiene ni lo de quien recorre: con otro iniciador cambiarian
-/// `Sec-Fetch-Site`, las cookies `SameSite`, el `Referer` y lo que puede alcanzar de la red local.
-/// Como en Chrome, de las redirecciones no queda mas que la direccion final.
+/// Lo de la peticion con la que llego un documento de la red (de arriba o de un marco). Volver a
+/// su entrada la repite con ello, no con lo de quien lo contiene ni lo de quien recorre: con otro
+/// iniciador cambiarian `Sec-Fetch-Site`, las cookies `SameSite`, el `Referer` y lo que puede
+/// alcanzar de la red local. Como en Chrome, de las redirecciones no queda mas que la direccion
+/// final.
 #[derive(Debug)]
 pub struct Asked {
-    initiator: Option<Origin>,
-    space: AddressSpace,
-    referrer: Option<Url>,
-    policy: Option<rsm_net::ReferrerPolicy>,
+    /// `None`: el navegador (lo que escribe el usuario, un marcador).
+    pub initiator: Option<Origin>,
+    pub space: AddressSpace,
+    pub referrer: Option<Url>,
+    pub policy: Option<rsm_net::ReferrerPolicy>,
 }
 
 impl Asked {
-    pub(crate) fn of(r: &Request) -> Asked {
+    pub fn of(r: &Request) -> Asked {
         Asked { initiator: r.initiator.clone(), space: r.initiator_address_space, referrer: r.referrer.clone(), policy: r.referrer_policy }
     }
 
-    pub(crate) fn repeat(&self, r: &mut Request) {
+    pub fn repeat(&self, r: &mut Request) {
         (r.initiator, r.initiator_address_space) = (self.initiator.clone(), self.space);
         (r.referrer, r.referrer_policy) = (self.referrer.clone(), self.policy);
     }
 
     /// Con lo que de verdad se mando como `Referer` al ultimo salto.
-    pub(crate) fn sent(self, referrer: Option<&str>) -> FrameSource {
-        FrameSource::Url(Arc::new(Asked { referrer: referrer.and_then(|r| Url::parse(r).ok()), ..self }))
+    pub fn sent(self, referrer: Option<&str>) -> Asked {
+        Asked { referrer: referrer.and_then(|r| Url::parse(r).ok()), ..self }
+    }
+
+    /// La entrada que anade el propio documento (`pushState`, un fragmento): suya y desde su red
+    /// (`space`), con el `Referer` con el que llego, como en Chrome.
+    pub fn by(&self, document: Origin, space: AddressSpace) -> Asked {
+        Asked { initiator: Some(document), space, referrer: self.referrer.clone(), policy: self.policy }
+    }
+
+    /// Lo que no se sabe quien pidio (guardado por una version anterior): como si fuera otro
+    /// sitio, sin cookies `Strict`. La red local no se le niega: lo que el usuario tenia abierto de
+    /// su equipo o de su red dejaria de cargar.
+    pub fn unknown() -> Asked {
+        Asked { initiator: Some(Origin::new_opaque()), space: AddressSpace::Local, referrer: None, policy: None }
     }
 
     /// Lo que ocupa lo guardado.
@@ -182,6 +197,14 @@ impl Processes {
         if let Some(l) = self.hold_frame_load(FrameLoad { id: frame, source, initiator: parent, gesture: false, sandbox, entering }) {
             self.load_frame_now(l);
         }
+    }
+
+    /// La peticion con la que el documento de `page` se pide a si mismo (`location.reload()`).
+    pub fn own_request(&self, page: PageId) -> Option<Asked> {
+        let ctx = self.pages.get(&page)?.ctx.as_ref()?;
+        // El `Referer` no sale de su origen, aunque el documento no quiera mandarlo a nadie mas.
+        let policy = Some(rsm_net::ReferrerPolicy::SameOrigin);
+        Some(Asked { initiator: Some(ctx.origin.clone()), space: ctx.address_space, referrer: self.referrer_source(page), policy })
     }
 
     /// Lo de la peticion original del documento que un recorrido vuelve a pedir en el marco.

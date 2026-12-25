@@ -8,9 +8,11 @@ use crate::app::App;
 use crate::app::tab::{Entry, Tab, Transition};
 use crate::app::window::BrowserWindow;
 use crate::form_privacy;
-use crate::profile::{self, Profile, SessionArea, SessionBack, SessionEntry, SessionForm, SessionScroll, SessionTab};
+use crate::profile::{self, Profile, SessionArea, SessionAsked, SessionBack, SessionEntry, SessionForm, SessionScroll, SessionTab};
 use crate::storage::LocalStorage;
+use rsm_host::Asked;
 use rsm_host::frame_forms::{self, FrameForm};
+use rsm_net::{AddressSpace, ReferrerPolicy};
 use rsm_protocol::{Bytes, limits};
 use rsm_url::{Origin, Url};
 use std::sync::Arc;
@@ -123,7 +125,8 @@ impl SavedTabs {
         let back = back.filter(|b| b.current as usize <= 2 * SAVED_AROUND);
         let back = back.filter(|b| b.entries.get(b.current as usize).is_some_and(|e| e.url == saved.url));
         let Some(b) = back else {
-            let entry = Entry { url: url.clone(), title: saved.title.clone(), favicon: None, post: false, doc: None, state: Default::default() };
+            let mut entry = Entry { url: url.clone(), title: saved.title.clone(), favicon: None, post: false, doc: None, state: Default::default() };
+            entry.state.asked = Some(Arc::new(Asked::unknown()));
             return tab.commit_entry(entry, Transition::Generated, false);
         };
         let mut current = 0;
@@ -169,6 +172,7 @@ fn entry_from(e: &SessionEntry, url: Url) -> Entry {
         key: name(&e.key),
         id: name(&e.id),
         origin,
+        asked: e.asked.as_ref().map(|a| Arc::new(asked_from(a))),
         state: state(&e.state),
         history_state: state(&e.history_state),
         scroll: (finite(e.scroll.0), finite(e.scroll.1)),
@@ -188,6 +192,46 @@ fn entry_from(e: &SessionEntry, url: Url) -> Entry {
     Entry { url, title: e.title.clone(), favicon: None, post: e.post, doc: None, state }
 }
 
+/// Las politicas de `Referer`, en el orden en que se guardan.
+const POLICIES: [ReferrerPolicy; 8] = [
+    ReferrerPolicy::NoReferrer,
+    ReferrerPolicy::NoReferrerWhenDowngrade,
+    ReferrerPolicy::SameOrigin,
+    ReferrerPolicy::Origin,
+    ReferrerPolicy::StrictOrigin,
+    ReferrerPolicy::OriginWhenCrossOrigin,
+    ReferrerPolicy::StrictOriginWhenCrossOrigin,
+    ReferrerPolicy::UnsafeUrl,
+];
+const SPACES: [AddressSpace; 3] = [AddressSpace::Local, AddressSpace::Private, AddressSpace::Public];
+
+fn asked_from(a: &SessionAsked) -> Asked {
+    // Uno que no se entiende ("null") es opaco.
+    let origin = |o: &String| Url::parse(o).map_or_else(|_| Origin::new_opaque(), |u| u.origin());
+    Asked {
+        initiator: a.initiator.as_ref().map(origin),
+        space: SPACES.get(usize::from(a.space)).copied().unwrap_or(AddressSpace::Public),
+        referrer: a.referrer.as_deref().filter(|r| r.len() <= limits::MAX_URL).and_then(|r| Url::parse(r).ok()),
+        policy: a.policy.and_then(|p| POLICIES.get(usize::from(p)).copied()),
+    }
+}
+
+/// Lo que se guarda de quien pidio una entrada. De los sitios cuyo estado no se guarda no queda
+/// rastro: ni como iniciador ni en el `Referer`.
+fn asked_for_disk(a: &Asked, forgotten: impl Fn(&str) -> bool) -> SessionAsked {
+    let gone = |u: &Url| u.host_str().is_some_and(&forgotten);
+    let initiator = a.initiator.as_ref().map(|o| {
+        let text = o.serialize();
+        if Url::parse(&text).is_ok_and(|u| gone(&u)) { "null".into() } else { text }
+    });
+    SessionAsked {
+        initiator,
+        space: SPACES.iter().position(|s| *s == a.space).unwrap_or(2) as u8,
+        referrer: a.referrer.as_ref().filter(|r| !gone(r)).map(|r| r.as_str().into()),
+        policy: a.policy.and_then(|p| POLICIES.iter().position(|q| *q == p)).map(|i| i as u8),
+    }
+}
+
 /// Las entradas de alrededor de la actual. `room`: lo que queda del tope; `forgotten`: los
 /// sitios cuyo estado no se guarda. `None` si no cabe ni la actual.
 fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Option<(Vec<SessionEntry>, u32)> {
@@ -196,7 +240,9 @@ fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Opt
     for k in tab.places_around(SAVED_AROUND) {
         let e = &tab.entries[k];
         let origin = e.state.origin.as_ref().map(Origin::serialize);
-        let base = e.url.as_str().len() + e.title.len();
+        let asked = e.state.asked.as_ref().map(|a| asked_for_disk(a, &forgotten));
+        let asked_size = asked.as_ref().map_or(0, |a| a.initiator.as_ref().map_or(0, String::len) + a.referrer.as_ref().map_or(0, String::len));
+        let base = e.url.as_str().len() + e.title.len() + asked_size;
         if base > *room {
             continue;
         }
@@ -217,6 +263,7 @@ fn back_of(tab: &Tab, room: &mut usize, forgotten: impl Fn(&str) -> bool) -> Opt
             key: e.state.key.clone(),
             id: e.state.id.clone(),
             origin,
+            asked,
             state: state(&e.state.state),
             history_state: state(&e.state.history_state),
             scroll: e.state.scroll,
@@ -452,6 +499,7 @@ mod tests {
             key: String::new(),
             id: String::new(),
             origin: None,
+            asked: None,
             state: Bytes(Vec::new()),
             history_state: Bytes(Vec::new()),
             scroll: (0.0, 0.0),
@@ -460,6 +508,31 @@ mod tests {
             group: 0,
             post: false,
         }
+    }
+
+    #[test]
+    fn who_asked_for_an_entry_is_saved_without_the_sites_that_are_forgotten() {
+        let url = |u: &str| Url::parse(u).unwrap();
+        let asked = Asked {
+            initiator: Some(url("https://otro.test/").origin()),
+            space: AddressSpace::Private,
+            referrer: Some(url("https://otro.test/p")),
+            policy: Some(ReferrerPolicy::UnsafeUrl),
+        };
+        let back = asked_from(&asked_for_disk(&asked, |_| false));
+        assert_eq!((back.initiator, back.space, back.referrer, back.policy), (asked.initiator.clone(), asked.space, asked.referrer.clone(), asked.policy));
+        let gone = asked_for_disk(&asked, |h| h == "otro.test");
+        assert_eq!((gone.initiator.as_deref(), gone.referrer), (Some("null"), None));
+        // Uno opaco no se guarda como direccion, y vuelve opaco.
+        let opaque = asked_for_disk(&Asked::unknown(), |_| false);
+        assert_eq!(opaque.initiator.as_deref(), Some("null"));
+        assert!(asked_from(&opaque).initiator.is_some_and(|o| o.is_opaque()));
+        // De una sesion sin historial guardado no se sabe quien pidio la pagina.
+        let data = SavedTabs { storage: Vec::new(), history: Vec::new(), scrolls: Vec::new(), forms: Vec::new() };
+        let session = SessionTab { url: "https://a.test/".into(), title: String::new(), pinned: false };
+        let mut tab = Tab::new(1);
+        data.restore(&mut tab, 0, 0, &session, &url(&session.url));
+        assert!(tab.entry().and_then(|e| e.state.asked.as_ref()?.initiator.as_ref()).is_some_and(Origin::is_opaque));
     }
 
     #[test]

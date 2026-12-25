@@ -6,6 +6,7 @@
 //! sustituir un archivo lo nuevo queda al lado (`rsm_sys::replace`). En incognito no hay perfil en
 //! disco: nada de esto se escribe.
 
+mod before_asked;
 mod reread;
 mod settings_file;
 
@@ -425,6 +426,20 @@ wire_struct! {
         pub group: u64,
         /// Llego de enviar un formulario. El cuerpo nunca se guarda.
         pub post: bool,
+        /// Quien la pidio, para volver a pedirla igual (`None`: no llego de la red).
+        pub asked: Option<SessionAsked>,
+    }
+}
+
+wire_struct! {
+    pub struct SessionAsked {
+        /// El origen que la pidio, serializado; uno opaco, "null". `None`: el navegador.
+        pub initiator: Option<String>,
+        /// Su espacio de direcciones: 0 este equipo, 1 la red local, 2 la publica.
+        pub space: u8,
+        pub referrer: Option<String>,
+        /// Su politica, en el orden de la norma (`None`: la de por defecto).
+        pub policy: Option<u8>,
     }
 }
 
@@ -521,7 +536,7 @@ const F_SESSION_STORAGE: &str = "sesion-almacen.bin";
 const F_SESSION_BACK: &str = "sesion-historial.bin";
 /// Formato de ese archivo, delante de su contenido: se cambia con sus campos, y uno de otro
 /// formato no se lee (la sesion vuelve sin historial, sin perder pestanas).
-const SESSION_BACK_FORMAT: u16 = 4;
+const SESSION_BACK_FORMAT: u16 = 5;
 /// Los desplazamientos posteriores a ese archivo; se borra al reescribirlo.
 const F_SESSION_SCROLL: &str = "sesion-desplazamiento.bin";
 const SESSION_SCROLL_FORMAT: u16 = 1;
@@ -656,8 +671,9 @@ impl Profile {
     /// El atras y adelante de las pestanas de la sesion guardada.
     pub fn read_session_back(&self) -> Vec<SessionBack> {
         let data = self.tabs_file(F_SESSION_BACK, E_SESSION_BACK, reread::BACK);
-        let file = data.and_then(|d| decode::<(u16, Vec<SessionBack>)>(&d).ok());
-        file.filter(|f| f.0 == SESSION_BACK_FORMAT).map(|f| f.1).unwrap_or_default()
+        let Some(data) = data else { return Vec::new() };
+        let file = decode::<(u16, Vec<SessionBack>)>(&data).ok().filter(|f| f.0 == SESSION_BACK_FORMAT);
+        file.map(|f| f.1).or_else(|| before_asked::read(&data)).unwrap_or_default()
     }
 
     /// Hay archivo del atras y adelante.
@@ -877,6 +893,7 @@ mod tests {
             visited: 1,
             group: 1,
             post: false,
+            asked: None,
         };
         let back = [SessionBack { window: 0, tab: 0, url: entry.url.clone(), entries: vec![entry], current: 0 }];
         let at = [SessionScroll { window: 0, tab: 0, url: "https://a.example/".into(), at: (0.0, 20.0) }];

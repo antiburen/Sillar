@@ -30,6 +30,7 @@ use crate::strings as s;
 use crate::ui::Fonts;
 use cmd::{Cmd, PageAction, SettingChange};
 use nav::{AppMsg, Decision, ErrorKind, InFlight, Input};
+use rsm_host::Asked;
 use rsm_net::{Canceller, Client, Config, Request};
 use rsm_protocol::{EditCommand, StopFindAction};
 use rsm_sys::window::{Event, EventLoop, FrameOptions, TimerId, Window, WindowAttributes, WindowEvent};
@@ -99,6 +100,8 @@ pub struct ClosedTab {
     pub url: String,
     /// Llego de enviar un formulario.
     pub post: bool,
+    /// Quien la pidio, para pedirla igual al reabrirla.
+    pub asked: Option<Arc<Asked>>,
 }
 
 /// Video por hardware que anuncia cada proceso de GPU (normal, incognito): si ya se sabe (arranco
@@ -148,6 +151,9 @@ pub struct Shared {
     pub auto_downloads: [Vec<String>; 2],
     /// Gesto de la proxima navegacion de una pagina, ya gastado o no (ver `PageEvent::Navigate`).
     pub(crate) next_nav_gesture: Option<bool>,
+    /// Con que volver a pedir la proxima navegacion del navegador: la recarga que pide la pagina
+    /// (suya) o la pestana que se reabre.
+    pub(crate) next_nav_asked: Option<Arc<Asked>>,
     /// Decisiones de permisos tomadas en incognito (solo `permissions`): en memoria hasta que se
     /// cierra la ultima ventana de incognito.
     pub(crate) incog_permissions: profile::Settings,
@@ -446,6 +452,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         downloads: Vec::new(),
         auto_downloads: [Vec::new(), Vec::new()],
         next_nav_gesture: None,
+        next_nav_asked: None,
         incog_permissions: profile::Settings::default(),
         incog_zoom: Default::default(),
         clock: Default::default(),
@@ -1145,7 +1152,8 @@ impl App {
         let tab = win.tabs.remove(i);
         let incog = win.incognito;
         if let Some(u) = tab.url().filter(|u| Internal::from_url(u) != Some(Internal::NewTab)) {
-            self.s.closed.push(ClosedTab { incognito: incog, url: u.as_str().into(), post: tab.entry().is_some_and(|e| e.post) });
+            let asked = tab.entry().and_then(|e| e.state.asked.clone());
+            self.s.closed.push(ClosedTab { incognito: incog, url: u.as_str().into(), post: tab.entry().is_some_and(|e| e.post), asked });
             if self.s.closed.len() > MAX_CLOSED {
                 self.s.closed.remove(0);
             }
@@ -1256,6 +1264,7 @@ impl App {
     }
 
     pub fn navigate(&mut self, w: usize, t: usize, url: Url, tr: Transition, req: Option<Request>) {
+        let given = self.s.next_nav_asked.take();
         if url.scheme() == "rsm" {
             match Internal::from_url(&url) {
                 Some(i) => return self.navigate_internal(w, t, i, tr),
@@ -1283,6 +1292,12 @@ impl App {
             r.url.strip_credentials();
         }
         let initiator = r.initiator.as_ref().map(|o| o.serialize());
+        // Volver a pedir una entrada la pide como la primera vez: la interfaz la recorre o la
+        // recarga, pero quien la pidio sigue siendo el de entonces. Lo que ya trae iniciador (la
+        // pagina, un reenvio) no se toca.
+        if let Some(asked) = given.or_else(|| self.windows[w].tabs[t].asked_again(tr, &url)).filter(|_| r.initiator.is_none()) {
+            asked.repeat(&mut r);
+        }
         let idempotent = matches!(r.method, rsm_net::Method::Get | rsm_net::Method::Head) && r.body.is_empty();
         let post = r.method == rsm_net::Method::Post;
         let sent = crate::repost::resendable(&r);
@@ -1590,7 +1605,9 @@ impl App {
         let hsts = n.url.host_str().is_some_and(|h| self.s.ctx(incog).client.hsts().is_known(h));
         let kind = nav::error_kind(&error, &n.url, hsts);
         self.show_error(w, t, n.url, kind, n.transition);
-        self.windows[w].tabs[t].mark_sent(n.post, n.sent, n.sandbox);
+        let tb = &mut self.windows[w].tabs[t];
+        tb.mark_asked(n.request.as_deref());
+        tb.mark_sent(n.post, n.sent, n.sandbox);
         self.trim_kept(incog);
     }
 
@@ -1705,6 +1722,9 @@ impl App {
         self.s.procs.set_navigation_kind(page, kind);
         // La entrada nueva, antes de cargar: el documento ve el historial desde el principio.
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: head.posted, doc: None, state: Default::default() };
+        // Volver a ella la pedira como ahora.
+        let request = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.request.as_deref());
+        entry.state.asked = request.map(|r| Arc::new(Asked::of(r).sent(head.referrer.as_deref())));
         // Con un origen opaco (`sandbox`, el visor de PDF) no comparte nada con las demas entradas.
         entry.state.origin = self.s.procs.opaque_document(page, &head).then(rsm_url::Origin::new_opaque);
         {
@@ -2143,7 +2163,13 @@ impl App {
                 }
             }
             PageEvent::HistoryGo { delta, by, .. } => self.page_go_history(w, t, delta, by),
-            PageEvent::Reload { .. } => self.reload(w, t, false),
+            // La que pide la pagina es suya, como en Chrome.
+            PageEvent::Reload { page } => {
+                self.s.next_nav_asked = self.s.procs.own_request(page).map(Arc::new);
+                self.reload(w, t, false);
+                // Si no llego a pedirse nada, no es para la siguiente.
+                self.s.next_nav_asked = None;
+            }
             PageEvent::Download { url, .. } => self.download_url(w, url),
             PageEvent::Printed { page, ok } => self.printed(w, t, page, ok),
             PageEvent::Frozen { .. } => {}
@@ -2226,6 +2252,7 @@ impl App {
                     let n = self.windows[w].tabs.len();
                     let t = self.new_tab(w, n, true);
                     if let Ok(u) = Url::parse(&ct.url) {
+                        self.s.next_nav_asked = ct.asked.filter(|_| !ct.post);
                         self.reopen(w, t, u, ct.post);
                     }
                 }

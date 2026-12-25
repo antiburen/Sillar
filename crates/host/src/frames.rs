@@ -1496,7 +1496,7 @@ impl Processes {
                 }
                 let timing = (crate::timing::navigation_timing(&head), crate::timing::redirect_count(&head));
                 let asked = self.frames.get_mut(&id).and_then(|f| f.asked.take()).filter(|_| !head.posted);
-                let source = asked.map_or(crate::FrameSource::Gone, |a| a.sent(head.referrer.as_deref()));
+                let source = asked.map_or(crate::FrameSource::Gone, |a| crate::FrameSource::Url(Arc::new(a.sent(head.referrer.as_deref()))));
                 match self.commit_frame(id, ctx, &head.headers, (doc_head, head.referrer.clone()), timing, csp, inherits) {
                     Some((page, _)) => self.frame_entered(id, Some(page), source),
                     None => self.block_frame(id, url.as_str(), "sin proceso"),

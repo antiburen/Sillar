@@ -179,6 +179,13 @@ impl Tab {
         matches!(e, PageEvent::Reload { .. }) && (self.dialog.as_ref().is_some_and(|d| d.resend.is_some()) || self.entry().is_some_and(held))
     }
 
+    /// La entrada actual, que acaba de fallar: reintentar la pide como se pidio.
+    pub(crate) fn mark_asked(&mut self, request: Option<&Request>) {
+        if let Some((i, r)) = self.index.zip(request) {
+            self.entries[i].state.asked = Some(Arc::new(rsm_host::Asked::of(r)));
+        }
+    }
+
     /// La entrada actual, que acaba de fallar: si era un envio, volver a ella tampoco la pide.
     pub(crate) fn mark_sent(&mut self, post: bool, request: Option<Arc<Request>>, sandbox: u32) {
         if let Some(i) = self.index.filter(|_| post) {

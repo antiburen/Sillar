@@ -7,6 +7,7 @@ pub(crate) mod marcos;
 pub use marcos::FrameRestore;
 
 use crate::app::tab::{Entry, Tab, Transition};
+use rsm_host::Asked;
 use rsm_host::frame_forms::{self, FrameForm};
 use rsm_host::new_entry_id;
 use rsm_protocol::{Bytes, DocumentId, FormState, HistoryItem, HistoryView, PageId};
@@ -32,6 +33,8 @@ pub struct EntryState {
     pub id: String,
     /// Origen del documento que la cargo (`None`: el de su URL).
     pub origin: Option<Origin>,
+    /// Quien la pidio y con que, para volver a pedirla igual (`None`: no llego de la red).
+    pub asked: Option<Arc<Asked>>,
     /// Estado de la Navigation API y `history.state`, serializados.
     pub state: Vec<u8>,
     pub history_state: Vec<u8>,
@@ -182,6 +185,9 @@ impl Tab {
         // Volver a la misma direccion devuelve donde se estaba, tenga o no origen.
         if let Some(old) = old.filter(|old| reload && old.url == e.url) {
             e.state.scroll = old.state.scroll;
+            if e.state.asked.is_none() {
+                e.state.asked.clone_from(&old.state.asked);
+            }
             // El documento que se cargue sigue siendo el de las entradas que compartian el suyo
             // solo si llega con el mismo origen: con otro, o uno opaco, estrena grupo. `file:` es
             // opaco, pero sin `sandbox` la misma direccion es el mismo documento, como en Chrome.
@@ -231,6 +237,9 @@ impl Tab {
         let current = self.entry();
         let title = current.map(|e| e.title.clone()).unwrap_or_default();
         state.origin = current.and_then(|e| e.state.origin.clone());
+        let own = |e: &Entry| state.origin.clone().unwrap_or_else(|| e.url.origin());
+        let asked = current.and_then(|e| Some(Arc::new(e.state.asked.as_ref()?.by(own(e), self.address_space))));
+        state.asked = asked;
         // Sigue donde estaba, en el mismo documento y con lo que hubiera escrito.
         state.form = current.and_then(|e| e.state.form.clone());
         state.frames = current.map(|e| e.state.frames.clone()).unwrap_or_default();
@@ -254,6 +263,16 @@ impl Tab {
         Entry { url, title, favicon: self.favicon().cloned(), post, doc: current.and_then(|e| e.doc), state }
     }
 
+    /// Lo de la peticion original de la entrada que `transition` vuelve a pedir en `url`.
+    pub(crate) fn asked_again(&self, transition: Transition, url: &Url) -> Option<Arc<Asked>> {
+        let e = match transition {
+            Transition::BackForward(i) => self.entries.get(i),
+            Transition::Reload => self.entry(),
+            _ => None,
+        }?;
+        e.state.asked.clone().filter(|_| e.url == *url)
+    }
+
     /// Guarda el estado de la navegacion que pide la pagina actual, para la entrada que cree.
     pub fn hold_navigation_state(&mut self, state: Vec<u8>) {
         self.pending_state = self.entry().and_then(origin_of).map(|o| (o, state));
@@ -273,7 +292,12 @@ impl Tab {
             used += s.subframes.size(&mut seen);
             used += if repeats { 0 } else { s.state.len() + s.history_state.len() + s.form.as_ref().map_or(0, |f| f.size()) };
             used += s.frames.iter().map(|f| f.form.size()).sum::<usize>();
+            used += s.asked.as_ref().map_or(0, |a| a.size());
             if used > MAX_TAB_STATE && i != at {
+                // Quien la pidio se queda; el `Referer`, no.
+                if let Some(a) = s.asked.as_ref().filter(|a| a.referrer.is_some()) {
+                    s.asked = Some(Arc::new(Asked { initiator: a.initiator.clone(), space: a.space, referrer: None, policy: a.policy }));
+                }
                 s.state = Vec::new();
                 s.history_state = Vec::new();
                 s.form = None;
