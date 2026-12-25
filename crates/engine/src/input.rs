@@ -1741,8 +1741,17 @@ impl Doc {
                     let group: Vec<NodeId> = self.view.shared.forms.borrow().group(doc, n).into_iter().filter(|o| !forms::disabled(doc, *o)).collect();
                     if let Some(at) = group.iter().position(|o| *o == n) {
                         let next = if matches!(key, Key::Down | Key::Right) { (at + 1) % group.len() } else { (at + group.len() - 1) % group.len() };
-                        self.focus(Some(group[next]), true);
-                        self.set_checked(group[next], true);
+                        let next = group[next];
+                        self.focus(Some(next), true);
+                        // Como Chrome, un `click` en el nuevo: quien lo marca es la activacion. La pagina
+                        // pudo quitarlo o desactivarlo en `focus`.
+                        let doc = self.dom.doc();
+                        if doc.is_connected(next)
+                            && !forms::disabled(doc, next)
+                            && self.dispatch(next, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 })
+                        {
+                            self.activate(host, next, mods, true);
+                        }
                     }
                     return;
                 }
