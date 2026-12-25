@@ -659,6 +659,37 @@ fn resolved_transform(v: &View, doc: &Document, node: NodeId, st: &rsm_css::Comp
     }
 }
 
+/// `transform-origin` y `perspective-origin` de un elemento con caja: en pixeles de su caja de
+/// borde, y `0px 0px` en una caja en linea, que no se transforma. `None` deja el valor computado.
+fn resolved_origin(v: &View, node: NodeId, st: &rsm_css::ComputedStyle, property: &str) -> Option<String> {
+    let (w, h) = v.layout.border_size(node)?;
+    let inline = st.resolved_value("display") == "inline" && !v.layout.is_replaced(node);
+    let (w, h) = if inline { (0.0, 0.0) } else { (w, h) };
+    let origin = if property == "transform-origin" { &st.effects.transform_origin } else { &st.effects.perspective_origin };
+    let px = |x: f32| (f64::from(x) * 1000.0).round() / 1000.0;
+    Some(format!("{}px {}px", px(origin.x.resolve(w)), px(origin.y.resolve(h))))
+}
+
+/// Las imagenes por `url()` de un estilo, absolutas: cada una respecto a su hoja. `None` sin
+/// ninguna.
+fn absolute_urls(v: &View, st: &rsm_css::ComputedStyle, property: &str) -> Option<String> {
+    if !st.resolved_value(property).contains("url(") {
+        return None;
+    }
+    let base = v.shared.base();
+    Some(st.resolved_value_with_urls(property, &|u| {
+        // Lo que solo es un fragmento apunta dentro del documento y queda asi.
+        if u.url.starts_with('#') {
+            return u.clone();
+        }
+        let own = u.base.as_ref().and_then(|b| Url::parse(b).ok());
+        match own.as_ref().unwrap_or(&base).join(u.url.trim()) {
+            Ok(url) => rsm_css::values::UrlRef { url: url.as_str().into(), base: None },
+            Err(_) => u.clone(),
+        }
+    }))
+}
+
 /// `min-width` y `min-height: auto` solo siguen siendo `auto` en un elemento flexible o de
 /// rejilla; en los demas son `0px`, como en Chrome.
 fn resolved_min_size(v: &View, doc: &Document, node: NodeId, st: &rsm_css::ComputedStyle) -> Option<String> {
@@ -1200,6 +1231,17 @@ impl w::Host for Bridge {
             }
             return self.fresh(doc, None, |v| resolved_transform(v, doc, node, &st));
         }
+        if matches!(property, "transform-origin" | "perspective-origin") {
+            let st = self.computed_style(doc, node, None)?;
+            return self.fresh(doc, None, |v| resolved_origin(v, node, &st, property));
+        }
+        if matches!(
+            property,
+            "background-image" | "background" | "mask-image" | "mask" | "list-style-image" | "list-style" | "border-image-source" | "border-image" | "cursor"
+        ) {
+            let st = self.computed_style(doc, node, None)?;
+            return self.view(None, |v, _| absolute_urls(v, &st, property));
+        }
         if let Some(side) = ["margin-top", "margin-right", "margin-bottom", "margin-left"].iter().position(|p| *p == property) {
             let value = self.computed_style(doc, node, None)?.resolved_value(property);
             if value != "auto" && !value.contains('%') {
@@ -1232,8 +1274,8 @@ impl w::Host for Bridge {
         self.fresh(doc, None, |v| {
             let (b, cw, ch) = Bridge::content_size(v, node)?;
             let st = v.styles.style(node)?;
-            // Las cajas en linea no tienen ancho ni alto propios.
-            if st.resolved_value("display") == "inline" && !doc.element(node).is_some_and(|e| e.is_html("fieldset")) {
+            // Las cajas en linea no tienen ancho ni alto propios; las reemplazadas, si.
+            if st.resolved_value("display") == "inline" && !v.layout.is_replaced(node) && !doc.element(node).is_some_and(|e| e.is_html("fieldset")) {
                 return None;
             }
             let border = st.resolved_value("box-sizing") == "border-box";

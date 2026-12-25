@@ -1577,6 +1577,29 @@ fn client_and_scroll_sizes_are_whole_pixels() {
     assert_eq!(t.js("a.scrollTop = a.scrollLeft = 1e6; [a.scrollTop, a.scrollLeft, a.scrollTop + a.clientHeight - a.scrollHeight].join(' ')"), "199 199 0");
 }
 
+/// Lo que `getComputedStyle` resuelve como Chrome: el tamano de los elementos reemplazados en
+/// linea, los origenes de las transformaciones en pixeles, el color del cursor de texto, el
+/// espacio entre palabras, el ancho del contorno sin estilo y las `url()` absolutas.
+#[test]
+fn computed_style_resolves_used_values_like_chrome() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0}#d{height:40px;width:300px;color:red}</style><div id=d></div>\
+         <canvas id=c></canvas><video id=f></video><span id=s>x</span><p id=n style='display:none'></p>\
+         <div id=u style=\"background-image:url(a.png), url(#m);cursor:url(c.cur), auto;outline-width:7px\">x</div>",
+    );
+    t.js("const g = (e, ...p) => p.map(x => getComputedStyle(e).getPropertyValue(x)).join(' | ')");
+    assert_eq!(t.js("g(c, 'width', 'height', 'transform-origin')"), "300px | 150px | 150px 75px");
+    assert_eq!(t.js("g(f, 'width', 'height')"), "300px | 150px");
+    assert_eq!(t.js("g(s, 'width', 'transform-origin', 'perspective-origin')"), "auto | 0px 0px | 0px 0px");
+    assert_eq!(t.js("g(d, 'transform-origin', 'perspective-origin', 'caret-color')"), "150px 20px | 150px 20px | rgb(255, 0, 0)");
+    assert_eq!(t.js("g(n, 'transform-origin')"), "50% 50%");
+    assert_eq!(t.js("g(d, 'word-spacing', 'letter-spacing', 'outline-style', 'outline-width', 'column-rule-width')"), "0px | normal | none | 3px | 3px");
+    assert_eq!(t.js("g(u, 'outline-width')"), "7px");
+    assert_eq!(t.js("getComputedStyle(u).backgroundImage === `url(\"${new URL('a.png', document.baseURI)}\"), url(\"#m\")`"), "true");
+    assert_eq!(t.js("getComputedStyle(u).cursor === `url(\"${new URL('c.cur', document.baseURI)}\"), auto`"), "true");
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.

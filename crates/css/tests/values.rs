@@ -152,7 +152,8 @@ fn borders_outline_and_radius() {
         ("outline: 2px dashed blue; outline-offset: -3px", "outline", "2px dashed rgb(0, 0, 255)"),
         ("outline: 2px dashed blue; outline-offset: -3px", "outline-offset", "-3px"),
         ("outline: auto", "outline-style", "auto"),
-        ("outline-width: 4px", "outline-width", "0px"),
+        // El de `outline` no depende de su estilo, como en Chrome y Firefox.
+        ("outline-width: 4px", "outline-width", "4px"),
         ("border-image: url(b.png) 30 fill / 10px / 2 round", "border-image-source", "url(\"b.png\")"),
         ("border-image: url(b.png) 30 fill / 10px / 2 round", "border-image-slice", "30 fill"),
         ("border-image: url(b.png) 30 fill / 10px / 2 round", "border-image-width", "10px"),

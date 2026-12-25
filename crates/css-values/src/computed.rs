@@ -1,6 +1,7 @@
 //! Consultas sobre el estilo computado: imagenes que referencia y valores serializados para
 //! `getComputedStyle`.
 
+use crate::calc::LengthPercentage;
 use crate::color::Color;
 use crate::declaration::PropertyId;
 use crate::properties::{ComputedStyle, LonghandId, PropertyValue};
@@ -70,9 +71,23 @@ impl ComputedStyle {
     }
 
     pub fn resolved_value(&self, name: &str) -> String {
+        self.resolved_with(name, None)
+    }
+
+    /// Como [`Self::resolved_value`], con cada `url()` de las imagenes pasada por `url`:
+    /// `getComputedStyle` las da absolutas.
+    pub fn resolved_value_with_urls(&self, name: &str, url: &dyn Fn(&UrlRef) -> UrlRef) -> String {
+        self.resolved_with(name, Some(url))
+    }
+
+    fn resolved_with(&self, name: &str, url: Option<&dyn Fn(&UrlRef) -> UrlRef>) -> String {
         use PropertyValue as V;
         self.serialize(name, &|v| {
             let c = |c: &Color| Color::Abs(self.resolve_color(c));
+            let v = match url {
+                Some(url) => map_urls(v, url),
+                None => v,
+            };
             match &v {
                 V::background_color(x) => V::background_color(c(x)),
                 V::border_top_color(x) => V::border_top_color(c(x)),
@@ -87,6 +102,10 @@ impl ComputedStyle {
                 V::text_emphasis_color(x) => V::text_emphasis_color(c(x)),
                 V::stop_color(x) => V::stop_color(c(x)),
                 V::flood_color(x) => V::flood_color(c(x)),
+                // Como en Chrome: `auto` es el color del texto, y `normal` entre palabras, `0px`.
+                V::caret_color(AutoColor::Auto) => V::caret_color(AutoColor::Color(c(&Color::Current))),
+                V::caret_color(AutoColor::Color(x)) => V::caret_color(AutoColor::Color(c(x))),
+                V::word_spacing(Spacing::Normal) => V::word_spacing(Spacing::Length(LengthPercentage::Px(0.0))),
                 V::fill(x) => V::fill(x.map_color(c)),
                 V::stroke(x) => V::stroke(x.map_color(c)),
                 // Los numeros sin unidad ya son pixeles, y los trazados pasan a absolutos.
@@ -117,6 +136,26 @@ impl ComputedStyle {
             Some(PropertyId::Custom(n)) => self.custom.get(&n).map(|v| v.to_string()).unwrap_or_default(),
             None => String::new(),
         }
+    }
+}
+
+fn map_urls(v: PropertyValue, url: &dyn Fn(&UrlRef) -> UrlRef) -> PropertyValue {
+    use PropertyValue as V;
+    let image = |i: &Image| match i {
+        Image::Url(u) => Image::Url(url(u)),
+        other => other.clone(),
+    };
+    let list = |l: &List<Image>| List::from(l.iter().map(image).collect::<Vec<_>>());
+    match v {
+        V::background_image(l) => V::background_image(list(&l)),
+        V::mask_image(l) => V::mask_image(list(&l)),
+        V::list_style_image(i) => V::list_style_image(image(&i)),
+        V::border_image_source(i) => V::border_image_source(image(&i)),
+        V::cursor(mut x) => {
+            x.images = x.images.iter().map(|(u, hot)| (url(u), *hot)).collect();
+            V::cursor(x)
+        }
+        v => v,
     }
 }
 

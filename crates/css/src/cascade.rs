@@ -569,12 +569,6 @@ impl Computer<'_> {
                 s.set(PropertyValue::border_top_width(Length(0.0)).retarget(id));
             }
         }
-        if s.surround.outline_style == OutlineStyle::None && s.surround.outline_width.0 != 0.0 {
-            s.set(PropertyValue::outline_width(Length(0.0)));
-        }
-        if hidden(s.misc.column_rule_style) && s.misc.column_rule_width.0 != 0.0 {
-            s.set(PropertyValue::column_rule_width(Length(0.0)));
-        }
         // `visible` y `clip` solo se conservan si lo son los dos ejes.
         let (x, y) = (s.layout.overflow_x, s.layout.overflow_y);
         let fix = |v: Overflow| match v {

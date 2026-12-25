@@ -626,6 +626,11 @@ impl Layout {
         self.tree.root != NONE && self.tree.b(self.tree.root).node == Some(node)
     }
 
+    /// La caja del nodo es la de un elemento reemplazado (imagen, lienzo, marco, video...).
+    pub fn is_replaced(&self, node: NodeId) -> bool {
+        self.tree.box_of(node).is_some_and(|b| self.tree.b(b).kind == Kind::Replaced)
+    }
+
     /// `clientLeft`, `clientTop`, `clientWidth` y `clientHeight`. Para la raiz, el viewport sin
     /// sus barras. Cero en las cajas en linea.
     pub fn client_rect(&self, node: NodeId) -> Rect {
