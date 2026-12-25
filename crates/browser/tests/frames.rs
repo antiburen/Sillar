@@ -663,6 +663,45 @@ fn frame_is_clipped_covered_and_input_goes_to_what_is_seen() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Con un dialogo modal delante, un marco de otro proceso es inerte: el raton es del documento
+/// aunque el telon, transparente, no pinte nada sobre su hueco. Al cerrarlo vuelve a ser suyo.
+#[test]
+fn a_frame_behind_a_modal_dialog_gets_no_mouse() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/eco", ECHO);
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><style>body {{ margin: 0 }} #dl::backdrop {{ background: transparent }}</style>
+            <iframe src='{}' style='border:0;display:block;width:300px;height:200px'></iframe>
+            <dialog id=dl>x</dialog>
+            <script>
+            addEventListener('message', e => {{ document.title = e.data; if (e.data === 'clic 20,20') dl.showModal(); }});
+            dl.addEventListener('mousedown', e => {{ document.title = 'telon ' + e.clientX + ',' + e.clientY; dl.close(); }});
+            </script>",
+            b.url("/eco")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    wait_pixel(&mut p, &mut seen, page, 120, 70, BLUE);
+    let frame = p.frame_pages(page)[0].0;
+    click(&mut p, page, 20, 20);
+    wait_title(&mut p, &mut seen, "clic 20,20");
+    let routed = pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |p, _| p.page_at(page, 30, 30).0 == page);
+    assert!(routed, "el marco sigue recibiendo el raton con el modal abierto");
+    click(&mut p, page, 30, 30);
+    wait_title(&mut p, &mut seen, "telon 30,30");
+    let routed = pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |p, _| p.page_at(page, 40, 40).0 == frame);
+    assert!(routed, "el marco no vuelve a recibir el raton al cerrar el modal");
+    click(&mut p, page, 40, 40);
+    wait_title(&mut p, &mut seen, "clic 40,40");
+    assert!(!seen.titles.iter().any(|t| t == "clic 30,30"), "{:?}", seen.titles);
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// `X-Frame-Options`, `frame-ancestors` y `frame-src` los aplica el navegador: el documento
 /// prohibido no llega a ningun renderer, y `load` se dispara igual (no delata nada).
 #[test]
