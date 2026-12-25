@@ -145,6 +145,7 @@ impl Compiler<'_> {
                     } else {
                         let t = self.tmp()?;
                         self.expr(init, t)?;
+                        self.iterable_pos = Some(self.start_of(init));
                         self.bind(target, t, Some(*kind))?;
                         self.release(t);
                     }

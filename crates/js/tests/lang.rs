@@ -789,3 +789,80 @@ fn recursion_nativa_sin_script() {
         ("var a = []; for (var i = 0; i < 100000; i++) a = [a]; try { a.flat(Infinity); 'ok' } catch (e) { e.name }", "RangeError"),
     ]);
 }
+
+/// Los errores al guardar, actualizar y desestructurar caen en la columna de V8.
+#[test]
+fn columnas_de_error_como_v8() {
+    let casos: &[(&str, u32)] = &[
+        (r#"var a=null; a.zz=1"#, 17),
+        (r#"var a=null; a  .  zz   =  1"#, 24),
+        (r#"var a=null; a["zz"]   =  1"#, 23),
+        (r#"var a=null; a.zz   +=  1"#, 13),
+        (r#"var a=null; a.zz  ++"#, 13),
+        (r#"var a=null; a[0]   =  1"#, 20),
+        (r#"var i=0,a=null; a[i]   =  1"#, 24),
+        (r#""use strict"; var a=Object.freeze({zz:1}); a.zz   =  1"#, 51),
+        (r#""use strict"; var a=Object.freeze({zz:1}); a.zz   +=  1"#, 51),
+        (r#""use strict"; var a=Object.freeze([1]); a[0]   =  2"#, 48),
+        (r#""use strict"; var a=Object.freeze({zz:1}); a.zz   ++"#, 51),
+        (r#""use strict"; var i="zz",a=Object.freeze({zz:1}); a[i]   =  2"#, 58),
+        (r#"var a=null; a.b.c.d = 1"#, 15),
+        (r#"var a={}; a.b.c   =   1"#, 19),
+        (r#"var a=null; ++a.zz"#, 13),
+        (r#"var a=null; a.zz ||= 1"#, 13),
+        (r#"var a=null; ++  a[0]"#, 13),
+        (r#"var a=null,x=5; a.zz = x"#, 22),
+        (r#"var a=null; a.zz = a"#, 18),
+        (r#"var a=null,x={}; a.zz = x.y"#, 23),
+        (r#"var a=null; a[ 1+2 ] = 3"#, 22),
+        (r#"const [x] = 5"#, 13),
+        (r#"const [  x  ] = 5"#, 17),
+        (r#"const {b} = null"#, 8),
+        (r#"const {   b   } = null"#, 11),
+        (r#"let x; ({ x } = null)"#, 11),
+        (r#"let x; [x] = {}"#, 12),
+        (r#"var {a, b} = undefined"#, 6),
+        (r#"const {a: {c}} = {}"#, 12),
+        (r#"var n=null; const {b} = n"#, 20),
+        (r#"var n=1; const [q] = n"#, 22),
+        (r#"(function({p}){})()"#, 12),
+        (r#"var f=()=>null; const {w} = f()"#, 24),
+        (r#"var a=null; a.b"#, 15),
+        (r#"var a=null; a  .  b"#, 19),
+        (r#"var a=null; a["b"]"#, 14),
+        (r#"var a={}; a.b.c.d"#, 15),
+        (r#"var a=null; a [ 0 ]"#, 15),
+        (r#"var a=null; a.b()"#, 15),
+        (r#"var a={}; a.b()"#, 13),
+        (r#"var a={b:{}}; a.b.c()"#, 19),
+        (r#"var a={}; a["b"]()"#, 17),
+        (r#"var f; f ()"#, 8),
+        (r#"var a; new a()"#, 8),
+        (r#"var a={}; new a.b.c()"#, 19),
+        (r#"var a={}; a.b`x`"#, 14),
+        (r#"var x=1; x instanceof x"#, 12),
+        (r#""a" in 1"#, 5),
+        (r#"for (const q of 1) {}"#, 17),
+        (r#"[...1]"#, 5),
+        (r#"var a=null; ({...a, b: a.c})"#, 26),
+        (r#"var a; `${a.b}`"#, 13),
+        (r#"var o={}; o.p.q.r = 1"#, 15),
+        (r#"var a; a?.b; a.b"#, 16),
+        (r#"var a={}; a.b.c ?? 1"#, 15),
+        (r#"var a=null; delete a.b"#, 13),
+        (r#"const c=1; c = 2"#, 14),
+        (r#"const c=1; c++"#, 13),
+        (r#"const c=1; c += 1"#, 14),
+        (r#""use strict"; zz = 1"#, 18),
+    ];
+    let mal: Vec<_> = casos
+        .iter()
+        .map(|&(src, col)| {
+            let src = src.replace('\\', "\\\\").replace('\'', "\\'");
+            let got = common::ev(&format!("try {{ new Function('{src}')() }} catch (e) {{ /<anonymous>:\\d+:(\\d+)/.exec(e.stack)[1] }}"));
+            (src, got, col)
+        })
+        .filter(|(_, got, col)| *got != col.to_string())
+        .collect();
+    assert!(mal.is_empty(), "{mal:#?}");
+}

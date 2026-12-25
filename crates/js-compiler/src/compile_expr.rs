@@ -190,7 +190,10 @@ impl Compiler<'_> {
     }
     fn expr_void_inner(&mut self, n: N) -> CResult<()> {
         match *self.ast.get(n) {
-            Node::Update(_, inc, target) => {
+            Node::Update(prefix, inc, target) => {
+                // V8: lo que falla al leer sale en `++a.x` o en la `a` de `a.x++`.
+                let node = self.f().cur_pos;
+                let read = if prefix { node } else { self.start_of(target) };
                 let step = |d: R, s: R| if inc { Op::Inc(d, s) } else { Op::Dec(d, s) };
                 match *self.ast.get(target) {
                     Node::Ident(name) => {
@@ -203,14 +206,17 @@ impl Compiler<'_> {
                         let (r, _) = self.operand(o)?;
                         let k = self.key(name)?;
                         let t = self.tmp()?;
+                        self.f().cur_pos = read;
                         self.emit(Op::GetField(t, r, k));
                         self.emit(step(t, t));
+                        self.f().cur_pos = node;
                         self.emit(Op::SetField(r, k, t));
                         return Ok(());
                     }
                     _ => {}
                 }
             }
+            // Lo que falla al guardar sale, como en V8, en el `=`.
             Node::Assign(target, value) => match *self.ast.get(target) {
                 Node::Ident(name) => {
                     if let Some(r) = self.writable_reg(name)? {
@@ -219,17 +225,19 @@ impl Compiler<'_> {
                     }
                 }
                 Node::Member(o, name, _) => {
+                    let eq = self.f().cur_pos;
                     let r = self.operand_before(o, value)?;
                     let (v, _) = self.operand(value)?;
-                    self.at(target);
+                    self.f().cur_pos = eq;
                     let k = self.key(name)?;
                     self.emit(Op::SetField(r, k, v));
                     return Ok(());
                 }
                 Node::Index(o, i, _) => {
+                    let eq = self.f().cur_pos;
                     let (r, k) = self.index_ref(o, i, value)?;
                     let (v, _) = self.operand(value)?;
-                    self.at(target);
+                    self.f().cur_pos = eq;
                     self.emit(Op::SetElem(r, k, v));
                     return Ok(());
                 }
@@ -293,6 +301,7 @@ impl Compiler<'_> {
 
     /// Asigna a la variable `name` el valor de `value` y deja el resultado tambien en `dst`.
     fn assign_ident(&mut self, name: Name, value: N, dst: R, infer: bool) -> CResult<()> {
+        let eq = self.f().cur_pos;
         let res = self.resolve(name)?;
         let infer = if infer { Some(name) } else { None };
         if let Ref::Reg(r) = res.r
@@ -307,6 +316,7 @@ impl Compiler<'_> {
         }
         let res = self.pin(res, name)?;
         self.named(value, dst, infer)?;
+        self.f().cur_pos = eq;
         self.set_ref(&res, name, dst)
     }
 
@@ -1058,6 +1068,8 @@ impl Compiler<'_> {
 
     fn update(&mut self, prefix: bool, inc: bool, target: N, dst: R) -> CResult<()> {
         let step = |d: R, s: R| if inc { Op::Inc(d, s) } else { Op::Dec(d, s) };
+        let node = self.f().cur_pos;
+        let read = if prefix { node } else { self.start_of(target) };
         // old: valor numerico previo; new: valor nuevo.
         let old = self.tmp()?;
         let new = self.tmp()?;
@@ -1090,19 +1102,23 @@ impl Compiler<'_> {
             &Node::Member(o, name, _) => {
                 let (r, _) = self.operand(o)?;
                 let k = self.key(name)?;
+                self.f().cur_pos = read;
                 self.emit(Op::GetField(old, r, k));
                 self.emit(Op::ToNumeric(old, old));
                 self.emit(step(new, old));
+                self.f().cur_pos = node;
                 self.emit(Op::SetField(r, k, new));
             }
             &Node::Index(o, i, _) => {
                 let r = self.operand_before(o, i)?;
                 let k = self.tmp()?;
                 self.expr(i, k)?;
+                self.f().cur_pos = read;
                 self.emit(Op::ToKeyOf(k, k, r));
                 self.emit(Op::GetElem(old, r, k));
                 self.emit(Op::ToNumeric(old, old));
                 self.emit(step(new, old));
+                self.f().cur_pos = node;
                 self.emit(Op::SetElem(r, k, new));
             }
             &Node::PrivMember(o, name, _) => {
@@ -1129,6 +1145,7 @@ impl Compiler<'_> {
     }
 
     fn assign(&mut self, target: N, value: N, dst: R) -> CResult<()> {
+        let eq = self.f().cur_pos;
         match self.ast.get(target) {
             &Node::Ident(name) => {
                 // `(a) = function () {}` no nombra la funcion.
@@ -1138,7 +1155,7 @@ impl Compiler<'_> {
             &Node::Member(o, name, _) => {
                 let r = self.operand_before(o, value)?;
                 let (v, _) = self.operand(value)?;
-                self.at(target);
+                self.f().cur_pos = eq;
                 let k = self.key(name)?;
                 self.emit(Op::SetField(r, k, v));
                 self.emit(Op::Move(dst, v));
@@ -1146,7 +1163,7 @@ impl Compiler<'_> {
             &Node::Index(o, i, _) => {
                 let (r, k) = self.index_ref(o, i, value)?;
                 let (v, _) = self.operand(value)?;
-                self.at(target);
+                self.f().cur_pos = eq;
                 self.emit(Op::SetElem(r, k, v));
                 self.emit(Op::Move(dst, v));
             }
@@ -1156,7 +1173,7 @@ impl Compiler<'_> {
                 self.load_key(Key::Private(name), k)?;
                 let v = self.tmp()?;
                 self.expr(value, v)?;
-                self.at(target);
+                self.f().cur_pos = eq;
                 self.emit(Op::SetPriv(r, k, v));
                 self.emit(Op::Move(dst, v));
             }
@@ -1170,6 +1187,7 @@ impl Compiler<'_> {
             Node::ArrPat(_) | Node::ObjPat(..) => {
                 let v = self.tmp()?;
                 self.expr(value, v)?;
+                self.iterable_pos = Some(eq);
                 self.bind(target, v, None)?;
                 self.emit(Op::Move(dst, v));
             }
@@ -1189,6 +1207,9 @@ impl Compiler<'_> {
 
     fn op_assign(&mut self, op: BinOp, target: N, value: N, dst: R) -> CResult<()> {
         let logical = matches!(op, BinOp::And | BinOp::Or | BinOp::Nullish);
+        // Lo que falla al leer sale donde empieza el destino; al guardar, en el operador.
+        let node = self.f().cur_pos;
+        let read = self.start_of(target);
         let cur = self.tmp()?;
         // Calcula el nuevo valor en `cur` a partir del actual; devuelve el salto de cortocircuito.
         let compute = |c: &mut Self, name: Option<Name>| -> CResult<Option<usize>> {
@@ -1223,17 +1244,21 @@ impl Compiler<'_> {
             &Node::Member(o, name, _) => {
                 let r = self.operand_before(o, value)?;
                 let k = self.key(name)?;
+                self.f().cur_pos = read;
                 self.emit(Op::GetField(cur, r, k));
                 let j = compute(self, None)?;
+                self.f().cur_pos = node;
                 self.emit(Op::SetField(r, k, cur));
                 j
             }
             &Node::Index(o, i, _) => {
                 let (r, i) = self.index_ref(o, i, value)?;
                 let k = self.tmp()?;
+                self.f().cur_pos = read;
                 self.emit(Op::ToKeyOf(k, i, r));
                 self.emit(Op::GetElem(cur, r, k));
                 let j = compute(self, None)?;
+                self.f().cur_pos = node;
                 self.emit(Op::SetElem(r, k, cur));
                 j
             }
@@ -1426,6 +1451,11 @@ impl Compiler<'_> {
                 self.store(p, value)?;
             }
             Node::ObjPat(props, rest) => {
+                // V8 senala la primera propiedad que se iba a leer.
+                self.iterable_pos = None;
+                if let Some(&(_, first)) = props.first() {
+                    self.f().cur_pos = self.start_of(first);
+                }
                 self.emit(Op::CheckCoercible(value));
                 let keys = if *rest != NIL { Some(self.tmps(props.len().max(1))?) } else { None };
                 for (i, &(key, t)) in props.iter().enumerate() {
@@ -1475,6 +1505,9 @@ impl Compiler<'_> {
             Node::ArrPat(items) => {
                 let it = self.tmps(2)?;
                 let exc = self.tmp()?;
+                if let Some(at) = self.iterable_pos.take() {
+                    self.f().cur_pos = at;
+                }
                 self.emit(Op::GetIter(it, value));
                 // Un `return` de generador en mitad del patron debe cerrar el iterador.
                 self.f().ctxs.push(Ctx::Loop { labels: Vec::new(), breaks: Vec::new(), conts: Vec::new(), kind: 0, iter: Some((it, false)) });

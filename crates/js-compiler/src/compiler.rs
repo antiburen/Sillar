@@ -154,6 +154,9 @@ pub struct Compiler<'a> {
     /// Constructores (funciones y clases con mayuscula) que envuelven lo que se compila.
     pub(crate) enclosing: Vec<Name>,
     computed: Option<u32>,
+    /// Donde empieza lo que va a recorrer el patron de array que se esta ligando: ahi sale su
+    /// error en V8.
+    pub(crate) iterable_pos: Option<u32>,
     prefix: Option<(Vec<u16>, u32)>,
 }
 
@@ -194,6 +197,7 @@ pub fn compile(p: &Parsed, goal: &Goal, env: Option<Arc<EvalEnv>>, base: u32, ma
         infer: Vec::new(),
         enclosing: Vec::new(),
         computed: None,
+        iterable_pos: None,
         prefix: None,
     };
     if matches!(goal, Goal::Lazy(_)) {
@@ -246,6 +250,16 @@ impl<'a> Compiler<'a> {
     pub fn at(&mut self, n: N) {
         let p = self.ast.pos(n);
         self.f().cur_pos = p;
+    }
+    /// Donde empieza `n` en el fuente: su operando de mas a la izquierda (`a` en `a.b[0]()`),
+    /// donde V8 situa lo que falla al leer en una operacion compuesta o al recorrer un valor.
+    pub(crate) fn start_of(&self, mut n: N) -> u32 {
+        loop {
+            n = match *self.ast.get(n) {
+                Node::Member(o, ..) | Node::Index(o, ..) | Node::PrivMember(o, ..) | Node::Call(o, ..) | Node::Default(o, _) => o,
+                _ => return self.ast.pos(n),
+            };
+        }
     }
     #[doc(hidden)] // interno de rsm-js
     pub fn here(&mut self) -> u32 {
