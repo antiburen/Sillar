@@ -27,6 +27,8 @@ use locale::Tag;
 pub(crate) type Cache = Vec<(String, Rc<dyn std::any::Any>)>;
 /// Cuantos se guardan como mucho.
 const CACHE: usize = 8;
+/// Y lo que puede medir una clave, que vive fuera del monton de la pagina.
+const MAX_KEY: usize = 512;
 /// Las claves propias de un `Object.prototype` intacto: ninguna es una opcion de `Intl`.
 const OBJECT_PROTO: [&str; 12] = [
     "constructor",
@@ -165,7 +167,7 @@ impl Runtime {
             return Ok(found);
         }
         let made = Rc::new(make(self, locales, options)?);
-        if let Some(k) = key {
+        if let Some(k) = key.filter(|k| k.len() <= MAX_KEY) {
             if self.intl_cache.len() >= CACHE {
                 self.intl_cache.remove(0);
             }
