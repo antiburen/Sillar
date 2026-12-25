@@ -290,7 +290,7 @@ fn last_modified_es_la_de_la_cabecera_o_la_de_ahora() {
     w.set_last_modified("Sun, 06 Nov 1994 08:49:37 GMT");
     assert_eq!(js(&mut w, "document.lastModified"), "11/06/1994 08:49:37");
     // En la hora local del usuario.
-    w.set_timezone(&[(0, 60)]);
+    w.set_timezone(&[(0, 60)], "");
     assert_eq!(js(&mut w, "document.lastModified"), "11/06/1994 09:49:37");
 }
 
