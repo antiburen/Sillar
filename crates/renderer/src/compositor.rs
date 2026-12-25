@@ -459,7 +459,12 @@ fn paint(raster: &rsm_gfx::Renderer, page: PageId, v: &mut View, now: Instant) -
     if !s.resize(&mut v.pixels) {
         v.composer.forget();
     }
-    let Some(c) = v.composer.compose() else { return Painted::Same };
+    let Some(c) = v.composer.compose() else {
+        // La copia ya esta reservada: cuenta como pintado, o soltarla tocaria ya y se soltaria y
+        // reservaria sin parar hasta que un desplazamiento llegue a un pixel.
+        v.paints = [now, v.paints[0], v.paints[1]];
+        return Painted::Same;
+    };
     // Lo que se copia al navegador: lo pintado mas la zona desplazada entera.
     let damage: Vec<Rect> = c.damage.iter().map(|r| Rect::new(r.x, r.y, r.w, r.h)).collect();
     let mut copy: Vec<IRect> = c.damage.clone();
@@ -555,6 +560,39 @@ mod tests {
         assert!(!large_paint(&[Rect::new(0, 0, 1920, 62)], 1920, 992));
         assert!(large_paint(&[Rect::new(0, 0, 1920, 63)], 1920, 992));
         assert!(!large_paint(&[], 1920, 992));
+    }
+
+    /// Un intento de pintar que no encuentra nada que cambiar (un desplazamiento que aun no llega a un
+    /// pixel) reserva la copia igual: no se suelta en el acto.
+    #[test]
+    fn a_paint_that_finds_nothing_keeps_the_copy_for_a_while() {
+        let (chan, _browser) = Channel::pair().unwrap();
+        let (main, _woken) = wait::channel();
+        let raster = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
+        let mut c = Compositor { chan: Arc::new(chan), main, positions: Positions::default(), raster, views: HashMap::new() };
+        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 100, height: 100, scale: 1.0, zoom: 1.0, visible: true }));
+        let layout = SurfaceLayout::new(100, 100).unwrap();
+        c.views.get_mut(&1).unwrap().surface = Some(Surface::new(1, SharedMemory::create(layout.total_len()).unwrap(), layout));
+        let list = Arc::new(rsm_gfx::DisplayList::default());
+        let commit = |c: &mut Compositor| {
+            let frame = Some(Arc::new(Frame::still(list.clone(), 100, 100)));
+            c.handle(Msg::Commit { page: 1, doc: 0, frame, order: None });
+        };
+        commit(&mut c);
+        let first = Instant::now();
+        c.step(1, first);
+        assert!(c.views[&1].held);
+        c.handle(Msg::Browser(ToRenderer::SurfaceAck { page: 1, surface: 1, buffer: 0 }));
+        c.handle(Msg::Browser(ToRenderer::FrameTick { page: 1 }));
+        let later = first + Duration::from_secs(60);
+        c.step(1, later);
+        assert!(!c.views[&1].held);
+        // La pagina vuelve a grabar lo mismo: se reserva para mirarlo y no hay nada que pintar.
+        commit(&mut c);
+        c.step(1, later);
+        assert!(c.views[&1].held);
+        c.step(1, later);
+        assert!(c.views[&1].held, "soltada en el acto");
     }
 
     /// La rueda girada mientras se veia un documento no toca el siguiente: ni lo desplaza ni le llega.
