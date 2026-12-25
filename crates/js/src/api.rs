@@ -983,18 +983,74 @@ impl Runtime {
                 _ => self.show(e),
             };
         }
-        // El sitio es el del primer marco con posicion: los de la biblioteca no la tienen.
-        if let Some((column, line, source)) = err.stack.lines().find_map(first_frame_site) {
-            (err.column, err.line, err.source) = (column, line, source);
-        }
-        if let Some((_, file, line, column)) = self.eval_error_sites.iter().rev().find(|(v, ..)| *v == e) {
-            (err.column, err.line, err.source) = (*column, *line, file.to_string());
+        // El sitio es el del primer marco con posicion (los de la biblioteca no la tienen); sin
+        // traza, el del lanzamiento. En un error de sintaxis manda el sitio dentro del texto.
+        let syntax = self.thrown.as_ref().is_some_and(|t| t.value == e && matches!(t.at, ThrownAt::Syntax { .. }));
+        let traced = err.stack.lines().find_map(first_frame_site).map(|(column, line, source)| (source, line, column));
+        let at = if syntax { self.throw_site(e) } else { traced.or_else(|| self.throw_site(e)) };
+        if let Some(at) = at {
+            (err.source, err.line, err.column) = at;
         }
         // El sitio es el de la pagina; el texto para la consola, con los guiones del navegador.
         if let Some((_, full)) = self.full_traces.iter().rev().find(|(v, _)| *v == e) {
             err.stack.clone_from(full);
         }
         err
+    }
+
+    /// Fuente, linea y columna donde se lanzo `e`, si fue lo ultimo que se lanzo. En codigo de
+    /// `eval` y `Function`, la posicion es la de dentro y la fuente, la del script que lo pidio.
+    pub fn throw_site(&self, e: Value) -> Option<(String, u32, u32)> {
+        match &self.thrown.as_ref().filter(|t| t.value == e)?.at {
+            ThrownAt::Syntax { file, line, column, .. } => Some((file.to_string(), *line, *column)),
+            ThrownAt::Code(code, pc) => {
+                let source = &code.consts.source;
+                let (line, column) = source.line_col(crate::bytecode::find_pos(&code.pos, *pc).max(code.src.0));
+                let file = match &source.eval_origin {
+                    Some(origin) => source.url.as_deref().unwrap_or(&origin.file),
+                    None => source.shown(),
+                };
+                Some((file.to_string(), line, column))
+            }
+        }
+    }
+    /// Si `e` se lanzo desde un guion con los errores silenciados (ver
+    /// [`Runtime::set_source_muted`]): quien informa no puede contar nada de el.
+    pub fn muted_throw(&self, e: Value) -> bool {
+        self.thrown.as_ref().filter(|t| t.value == e).is_some_and(|t| match &t.at {
+            ThrownAt::Syntax { muted, .. } => *muted,
+            ThrownAt::Code(code, _) => code.consts.source.muted,
+        })
+    }
+    /// El siguiente script que se compile tiene los errores silenciados ("muted errors": uno
+    /// clasico de otro origen sin CORS), igual que lo que el compile con `eval` o `Function`.
+    pub fn set_source_muted(&mut self, muted: bool) {
+        self.next_muted = muted;
+    }
+    /// Si el script que se esta ejecutando tiene los errores silenciados.
+    pub fn running_muted(&self) -> bool {
+        let mut sources = self.frames.iter().rev().filter_map(|f| self.heap.func(f.func)).map(|d| &d.code.consts.source);
+        sources.find(|s| !s.is_builtin()).is_some_and(|s| s.muted)
+    }
+    /// Una funcion que llama a `f` sin argumentos con lo que compile silenciado: el texto de un
+    /// `setTimeout` puesto por un guion silenciado.
+    pub fn muting(&mut self, f: Value) -> Value {
+        fn call_muted(rt: &mut Runtime, a: Args) -> Res<Value> {
+            let (_, f) = rt.fn_data(&a);
+            rt.next_muted = true;
+            let r = rt.call(f, Value::UNDEFINED, &[]);
+            rt.next_muted = false;
+            r
+        }
+        self.enter();
+        self.keep(f);
+        let wrapper = Value::obj(self.native_data("", 0, call_muted, 0, f));
+        self.api_alloc(wrapper)
+    }
+    /// Mientras no se anule, lo que compile `Function` se llama `name` en errores y trazas, y sus
+    /// primeras `skip` lineas no cuentan.
+    pub fn set_function_source(&mut self, name: Option<(&str, u32)>) {
+        self.function_source = name.map(|(n, skip)| (n.into(), skip));
     }
 
     // ---- evaluacion ----

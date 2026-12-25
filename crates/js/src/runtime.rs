@@ -244,8 +244,24 @@ fn clip(v: View<'_>, max: usize) -> String {
     format!("{}...<omitted>...{}", v.slice(0, ERR_CLIP_SIDE).to_utf8(), v.slice(n - ERR_CLIP_SIDE, n).to_utf8())
 }
 
+pub(crate) struct Thrown {
+    pub value: Value,
+    pub at: ThrownAt,
+    /// Aun no lo ha atrapado nadie.
+    pub fresh: bool,
+}
+
+pub(crate) enum ThrownAt {
+    /// Funcion e instruccion: la linea y la columna se calculan solo si alguien las pide.
+    Code(Rc<Code<[crate::heap::Body]>>, u32),
+    /// Error de sintaxis: el sitio dentro del texto, que manda sobre la traza (en el codigo de
+    /// `eval` esta es la de quien lo pidio).
+    Syntax { file: Box<str>, line: u32, column: u32, muted: bool },
+}
+
 pub(crate) enum Job {
-    Reaction(Reaction, bool, Value),
+    /// reaccion, si se cumplio, valor, si el rechazo esta silenciado
+    Reaction(Reaction, bool, Value, bool),
     /// promesa, objeto con `then`, funcion `then`
     Thenable(ObjId, Value, Value),
     /// Funcion a llamar sin argumentos (queueMicrotask).
@@ -407,6 +423,10 @@ pub struct Runtime {
     pub(crate) precompiled: Vec<std::sync::Weak<crate::eval::PreMap>>,
     /// Ver [`Runtime::set_source_origin`].
     pub(crate) next_origin: (u32, u32),
+    /// Ver [`Runtime::set_source_muted`].
+    pub(crate) next_muted: bool,
+    /// Ver [`Runtime::set_function_source`].
+    pub(crate) function_source: Option<(Box<str>, u32)>,
     pub(crate) interrupt: Arc<AtomicBool>,
     pub(crate) deadline: Option<Instant>,
     pub(crate) ticks: u32,
@@ -416,10 +436,10 @@ pub struct Runtime {
     /// Trazas completas de los ultimos errores a cuya `stack` se le quitaron lineas de guiones
     /// del navegador: para la consola de diagnostico. Sin raiz: se vacia al recoger.
     pub(crate) full_traces: Vec<(Value, String)>,
-    /// Donde estan los ultimos errores de sintaxis de `eval`: su `stack` empieza en quien lo
-    /// llamo, pero `onerror` y la consola senalan dentro del texto evaluado. Sin raiz, como
-    /// `full_traces`.
-    pub(crate) eval_error_sites: Vec<(Value, Box<str>, u32, u32)>,
+    /// El ultimo valor lanzado y donde.
+    pub(crate) thrown: Option<Thrown>,
+    /// Se esta pasando a una promesa derivada el rechazo de una silenciada.
+    pub(crate) passing_muted: bool,
     pub(crate) native_depth: u32,
     /// Preparativos del anfitrion en curso ([`Runtime::hold_values`]).
     pub(crate) held: u32,
@@ -571,13 +591,16 @@ impl Runtime {
             limits,
             precompiled: Vec::new(),
             next_origin: (0, 0),
+            next_muted: false,
+            function_source: None,
             interrupt: Arc::new(AtomicBool::new(false)),
             deadline: None,
             ticks: TICKS,
             stop: None,
             stop_trace: String::new(),
             full_traces: Vec::new(),
-            eval_error_sites: Vec::new(),
+            thrown: None,
+            passing_muted: false,
             native_depth: 0,
             held: 0,
             host_fns: Vec::new(),
@@ -1018,7 +1041,7 @@ impl Runtime {
         }
         for j in &self.jobs {
             match j {
-                Job::Reaction(r, _, v) => {
+                Job::Reaction(r, _, v, _) => {
                     self.heap.mark_reaction(r);
                     self.heap.mark(*v);
                 }
@@ -1044,6 +1067,9 @@ impl Runtime {
         for &p in self.unhandled.iter().chain(&self.handled_late) {
             self.heap.mark(Value::obj(p));
         }
+        if let Some(t) = self.thrown.as_ref().filter(|t| t.fresh) {
+            self.heap.mark(t.value);
+        }
         for &s in &self.small_ints {
             self.heap.mark(Value::str(s));
         }
@@ -1059,7 +1085,10 @@ impl Runtime {
         });
         self.in_gc = true;
         self.full_traces.clear();
-        self.eval_error_sites.clear();
+        // Lo ya atrapado no se retiene: solo lo que aun esta de camino.
+        if self.thrown.as_ref().is_some_and(|t| !t.fresh) {
+            self.thrown = None;
+        }
         // Menor si no toca la completa: la completa cuando el heap supera su umbral, cuando
         // se pide y, en estres, una de cada tres.
         let full = self.heap.want_full || self.heap.bytes > self.heap.threshold || self.heap.stress && self.heap.gc_count.is_multiple_of(3);

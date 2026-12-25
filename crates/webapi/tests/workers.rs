@@ -27,7 +27,7 @@ fn pump(w: &mut Window, sh: &Shared, net: &Net, served: &mut usize, mut done: im
                         status: 200,
                         status_text: "OK".into(),
                         headers: vec![("Content-Type".into(), ct.to_string())],
-                        response_type: "basic".into(),
+                        response_type: if r.url.starts_with("https://otro.test/") { "opaque" } else { "basic" }.into(),
                         redirected: false,
                     };
                     w.fetch_response(id, &head);
@@ -963,4 +963,16 @@ fn el_worker_de_un_marco_en_blanco_tiene_la_zona_horaria_de_la_pagina() {
         "#,
     );
     assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 2), "Europe/Madrid|Europe/Madrid");
+}
+
+#[test]
+fn import_scripts_of_another_origin_without_cors_tells_nothing() {
+    let (mut w, sh) = window();
+    let mut net = Net::new();
+    net.insert("https://example.test/dir/w.js".into(), ("text/javascript", "try { importScripts('https://otro.test/x.js'); } catch (e) { postMessage(e.name + ':' + e.message.includes('secret')); } onerror = (m, f, l) => { postMessage([m, f, l].join()); return true; }; importScripts('https://otro.test/y.js');".into()));
+    net.insert("https://otro.test/x.js".into(), ("text/javascript", "throw new Error('secret');".into()));
+    net.insert("https://otro.test/y.js".into(), ("text/javascript", "setTimeout(function () { throw 'secret'; });".into()));
+    let mut served = 0;
+    js(&mut w, "window.log = []; new Worker('w.js').onmessage = e => log.push(e.data);");
+    assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 2), "NetworkError:false|Script error.,,0");
 }

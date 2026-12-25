@@ -206,6 +206,9 @@ pub enum Op {
     /// En constructores derivados: devuelve si es objeto; si es undefined continua.
     RetCtor(R),
     Throw(R),
+    /// Vuelve a lanzar lo que un `finally`, un cierre de iterador o un `using` apartaron: el
+    /// sitio del lanzamiento no cambia.
+    Rethrow(R),
     /// Referencia invalida u otro error fijo: indice en ERRORS.
     ThrowErr(u32),
 

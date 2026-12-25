@@ -38,6 +38,7 @@ pub(crate) fn thread_main(init: Init) {
         failed: Cell::new(false),
         canvas_budget: init.canvas_budget,
         csp: RefCell::default(),
+        opaque: Default::default(),
     });
     let worklet = init.worklet.and_then(rsm_webapi_audio::worklet::Thread::new);
     if child.closing() {

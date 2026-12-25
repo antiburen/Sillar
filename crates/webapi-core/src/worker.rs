@@ -1335,6 +1335,8 @@ pub struct Child {
     pub canvas_budget: Arc<AtomicUsize>,
     /// CSP de la respuesta del ultimo [`fetch_sync`] (la del script principal rige el worker).
     pub csp: RefCell<Vec<crate::csp::Policy>>,
+    /// Si aquella respuesta fue opaca (otro origen sin CORS).
+    pub opaque: std::cell::Cell<bool>,
 }
 impl Drop for Child {
     fn drop(&mut self) {
@@ -2367,6 +2369,7 @@ pub fn fetch_sync(
         match m {
             Down::Head(i, h) if i == id => {
                 *child.csp.borrow_mut() = rsm_webapi_host::csp::response_policies(&h.headers);
+                child.opaque.set(h.response_type == "opaque");
                 status = h.status;
                 ct = h.headers.iter().find(|x| x.0.eq_ignore_ascii_case("content-type")).map(|x| x.1.clone());
             }
@@ -2506,6 +2509,7 @@ fn import_scripts(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         if !crate::csp::check(cx, "script-src-elem", u.as_str(), |p| p.allows_url(&u, &doc, "", false)) {
             return Err(net_err(cx, rt));
         }
+        let mut muted = false;
         let src = if matches!(u.scheme(), "data" | "blob") {
             match crate::net::local_response(cx, rt, &u)? {
                 Some((b, _)) => crate::scripts::decode(&b, None, None),
@@ -2514,7 +2518,10 @@ fn import_scripts(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         } else {
             // Con cookies tambien de otro origen, como Chrome (la norma deja el modo por defecto).
             match fetch_sync(&c, u.as_str(), Destination::Script, ("no-cors", "include"), true, crate::csp::script_lists(cx, "")) {
-                Ok(s) => s,
+                Ok(s) => {
+                    muted = c.opaque.get();
+                    s
+                }
                 Err(Some(_)) => return Err(net_err(cx, rt)),
                 Err(None) => {
                     cx.terminated.set(true);
@@ -2522,7 +2529,14 @@ fn import_scripts(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
                 }
             }
         };
-        rt.eval(&src, u.as_str()).map_err(|e| cx.jerr(e))?;
+        rt.set_source_muted(muted);
+        let r = rt.eval(&src, u.as_str());
+        rt.set_source_muted(false);
+        if let Err(e) = r {
+            let v = cx.jerr(e);
+            // Lo que lance un guion silenciado no llega a quien lo importo: un error de red.
+            return Err(if muted && !cx.is_term(v) { net_err(cx, rt) } else { v });
+        }
     }
     UNDEF
 }

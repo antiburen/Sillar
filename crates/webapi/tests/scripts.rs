@@ -469,7 +469,7 @@ fn source_url_nombra_el_guion_y_cuenta_desde_el() {
     );
     assert_eq!(at(&mut w, "a"), "at https://s.test/a.js?v=1:2:12");
     assert_eq!(at(&mut w, "b"), "at https://example.test/p:7:20");
-    assert!(at(&mut w, "c").starts_with("at viejo.js:1:"), "{}", at(&mut w, "c"));
+    assert!(at(&mut w, "c").starts_with("at eval (viejo.js:1:"), "{}", at(&mut w, "c"));
     assert!(at(&mut w, "d").contains("f.js:3:"), "{}", at(&mut w, "d"));
     assert!(!at(&mut w, "e").contains("no.js"), "{}", at(&mut w, "e"));
 }

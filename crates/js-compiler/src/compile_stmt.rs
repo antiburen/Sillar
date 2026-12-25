@@ -330,7 +330,7 @@ impl Compiler<'_> {
                 // Excepcion en el cuerpo: se cierra el iterador y se relanza.
                 let target = self.here();
                 self.emit(Op::IterCloseThrow(it));
-                self.emit(Op::Throw(exc));
+                self.emit(Op::Rethrow(exc));
                 self.f().out.handlers.push(Handler { start, end, target, reg: exc });
                 let (breaks, _) = self.pop_loop();
                 self.patch_all(breaks);
@@ -572,7 +572,7 @@ impl Compiler<'_> {
             self.emit(Op::Move(c, s));
         }
         let not_throw = self.emit_t(Op::JKindNe(kind, 1));
-        self.emit(Op::Throw(val));
+        self.emit(Op::Rethrow(val));
         self.patch(not_throw);
         for (i, e) in exits.into_iter().enumerate() {
             let next = self.emit_t(Op::JKindNe(kind, i as R + 2));

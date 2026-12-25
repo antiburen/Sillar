@@ -391,16 +391,46 @@ impl Runtime {
     }
 
     // ---- excepciones ----
+    /// Apunta que `v` se lanza en la instruccion `pc` del marco superior. Los guiones del
+    /// navegador no cuentan: el sitio es el de quien los llamo.
+    fn note_throw(&mut self, v: Value, pc: u32) {
+        let Some(f) = self.frames.last() else { return };
+        let Some(d) = self.heap.func(f.func) else { return };
+        if d.code.consts.source.is_builtin() {
+            return;
+        }
+        match &mut self.thrown {
+            // El sitio dentro del texto de un error de sintaxis se conserva.
+            Some(t) if t.value == v && matches!(t.at, ThrownAt::Syntax { .. }) => t.fresh = true,
+            // La misma funcion (un bucle que lanza y atrapa): sin tocar contadores.
+            Some(Thrown { value, fresh, at: ThrownAt::Code(code, at) }) if Rc::ptr_eq(code, &d.code) => (*value, *fresh, *at) = (v, true, pc),
+            _ => self.thrown = Some(Thrown { value: v, at: ThrownAt::Code(d.code.clone(), pc), fresh: true }),
+        }
+    }
+    /// `v` ya tiene quien lo atrape.
+    pub(crate) fn consume_throw(&mut self, v: Value) {
+        if let Some(t) = &mut self.thrown
+            && t.value == v
+        {
+            t.fresh = false;
+        }
+    }
     /// Busca un manejador para `exc`. Ok(None): la ejecucion sigue en el marco superior.
     /// Ok(Some(v)): `run` debe devolver `v`. Err: la excepcion sale de `run`.
     fn unwind(&mut self, exc: Value, stop: usize) -> Result<Option<Value>, Value> {
         loop {
+            // Lo que lanza una nativa, o el motor, se apunta en el primer marco que lo ve.
+            if exc != Value::TERMINATE && !self.thrown.as_ref().is_some_and(|t| t.fresh && t.value == exc) {
+                let pc = self.frames.last().map_or(0, |f| f.pc.saturating_sub(1));
+                self.note_throw(exc, pc);
+            }
             let Some(f) = self.frames.last() else { return Err(exc) };
             if exc != Value::TERMINATE {
                 let pc = f.pc.saturating_sub(1);
                 let handler = self.heap.func(f.func).and_then(|d| d.code.handlers().iter().find(|h| h.start <= pc && pc < h.end));
                 if let Some(h) = handler {
                     let (target, reg) = (h.target, f.base as usize + h.reg as usize);
+                    self.consume_throw(exc);
                     self.fit_stack();
                     self.stack[reg] = exc;
                     if let Some(f) = self.frames.last_mut() {
@@ -421,6 +451,7 @@ impl Runtime {
                 let p = g.promise;
                 if let Some(po) = p.as_obj() {
                     self.reject_promise(po, exc);
+                    self.consume_throw(exc);
                 }
                 let v = if f.flags & F_RESUMED != 0 { Value::UNDEFINED } else { p };
                 if self.frames.len() == stop {
@@ -1491,7 +1522,19 @@ impl Runtime {
                     }
                     Op::Throw(r) => {
                         sync!();
-                        break 'exec reg!(r);
+                        let v = reg!(r);
+                        self.note_throw(v, pc as u32 - 1);
+                        break 'exec v;
+                    }
+                    Op::Rethrow(r) => {
+                        sync!();
+                        let v = reg!(r);
+                        if let Some(t) = &mut self.thrown
+                            && t.value == v
+                        {
+                            t.fresh = true;
+                        }
+                        break 'exec v;
                     }
                     Op::ThrowErr(i) => {
                         let (reference, msg) = ERRORS[i as usize];

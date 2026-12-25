@@ -775,7 +775,7 @@ impl Window {
         let final_url = head.redirected.then_some(head.url.as_str()).filter(|u| !u.is_empty());
         // Lo que pidio por esta la ventana en blanco de un marco.
         if let Some(c) = crate::blank::forwarded(&self.cx, id, false) {
-            if !crate::scripts::fetch_head(&c.cx, id, head.status, ct.as_deref(), final_url) {
+            if !crate::scripts::fetch_head(&c.cx, id, head.status, ct.as_deref(), final_url, head.response_type == "opaque") {
                 let head = head.clone();
                 self.in_blank(c, move |cx, rt| {
                     let _ = rsm_webapi_perf::resource::status(cx, rt, id, head.status, head.response_type == "opaque");
@@ -784,7 +784,7 @@ impl Window {
             }
             return;
         }
-        if crate::scripts::fetch_head(&self.cx, id, head.status, ct.as_deref(), final_url)
+        if crate::scripts::fetch_head(&self.cx, id, head.status, ct.as_deref(), final_url, head.response_type == "opaque")
             || crate::modules::fetch_head(&self.cx, id, head)
             || rsm_webapi_media::texttracks::fetch_head(&self.cx, id, head)
         {

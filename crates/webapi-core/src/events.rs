@@ -1823,7 +1823,12 @@ fn compile_handler(cx: &Cx, rt: &mut Runtime, tv: Value, el: Value, ty: &str, co
     let a = rt.string(args)?;
     let c = rt.string(code)?;
     let el_scope = if el.is_object() { el } else { Value::NULL };
-    match rt.call_raw(f, Value::UNDEFINED, &[a, c, doc, form, el_scope]) {
+    // En errores y trazas el manejador es del documento, y su linea 1 la primera del atributo.
+    let url = cx.page.borrow().url.as_str().to_string();
+    rt.set_function_source(Some((&url, 3)));
+    let r = rt.call_raw(f, Value::UNDEFINED, &[a, c, doc, form, el_scope]);
+    rt.set_function_source(None);
+    match r {
         Ok(v) => Ok(v),
         Err(e) if cx.is_term(e) => Err(e),
         Err(e) => {
@@ -1949,10 +1954,16 @@ pub fn report_exception(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
     }
     REPORTED.with(|x| x.set(x.get() + 1));
     crate::worker::note_uncaught(cx);
+    // De un guion de otro origen sin CORS la pagina solo sabe que hubo un error.
+    let muted = rt.muted_throw(v);
     let (mut message, source, line, col, stack) = describe_full(cx, rt, v);
     if !message.starts_with("Uncaught") {
         message = format!("Uncaught {message}");
     }
+    let (shown, shown_source, shown_line, shown_col, shown_error) = match muted {
+        true => ("Script error.", "", 0, 0, Value::NULL),
+        false => (message.as_str(), source.as_str(), line, col, v),
+    };
     let depth = cx.reporting.get();
     let mut handled = false;
     if depth == 0 {
@@ -1960,12 +1971,12 @@ pub fn report_exception(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
         let r = (|| -> Res<bool> {
             let (ev, d) = new_trusted_event(cx, rt, "ErrorEvent", "error", false, true)?;
             with_event(cx, d, |e| {
-                e.set_str("message", Some(message.as_str().into()));
-                e.set_str("filename", Some(source.as_str().into()));
-                e.set_num("lineno", line as f64);
-                e.set_num("colno", col as f64);
+                e.set_str("message", Some(shown.into()));
+                e.set_str("filename", Some(shown_source.into()));
+                e.set_num("lineno", shown_line as f64);
+                e.set_num("colno", shown_col as f64);
             });
-            cx.slot_set(rt, ev, "error", v)?;
+            cx.slot_set(rt, ev, "error", shown_error)?;
             let g = rt.global_object();
             dispatch(cx, rt, Tgt::Window, g, ev, d).map(|ok| !ok)
         })();
@@ -1976,7 +1987,7 @@ pub fn report_exception(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
             Err(_) => {}
         }
     }
-    if !handled && !crate::worker::forward_error(cx, &message, &source, line, col) {
+    if !handled && !crate::worker::forward_error(cx, shown, shown_source, shown_line, shown_col) {
         cx.host().console(crate::host::ConsoleLevel::Error, &console_text(&message, &stack), &source, line);
     }
     Ok(())
@@ -1992,9 +2003,10 @@ pub fn describe(cx: &Cx, rt: &mut Runtime, v: Value) -> (String, String, u32, u3
 pub(crate) fn describe_full(cx: &Cx, rt: &mut Runtime, v: Value) -> (String, String, u32, u32, String) {
     if cx.obj_data(rt, v).is_some() {
         // Objetos del anfitrion (DOMException): nombre y mensaje por sus getters.
+        let (source, line, column) = rt.throw_site(v).unwrap_or_default();
         let n = rt.get_property(v, "name").ok().and_then(|x| rt.value_to_string(x).ok()).unwrap_or_default();
         let m = rt.get_property(v, "message").ok().and_then(|x| rt.value_to_string(x).ok()).unwrap_or_default();
-        return (if m.is_empty() { n } else { format!("{n}: {m}") }, String::new(), 0, 0, String::new());
+        return (if m.is_empty() { n } else { format!("{n}: {m}") }, source, line, column, String::new());
     }
     let e = rt.to_js_error(v);
     let msg = if e.name.is_empty() { e.message.clone() } else { format!("{}: {}", e.name, e.message) };

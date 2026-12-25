@@ -660,6 +660,8 @@ pub(crate) struct Source {
     pub referrer: Option<Rc<str>>,
     /// Modulo al que pertenece.
     pub module: Option<u32>,
+    /// Guion clasico de otro origen sin CORS ("muted errors"), o codigo que el compila.
+    pub muted: bool,
     pub text: SrcText,
     /// Posicion de inicio de cada linea.
     pub lines: Arc<[u32]>,
@@ -698,7 +700,19 @@ impl Source {
         }
         let url = if name.starts_with("rsm:") { None } else { source_url(text) };
         let text = SrcText::new(text);
-        Source { name: name.into(), origin: (0, 0), url, referrer: None, module: None, text, lines: lines.into(), pre: None, shared: None, eval_origin: None }
+        Source {
+            name: name.into(),
+            origin: (0, 0),
+            url,
+            referrer: None,
+            module: None,
+            muted: false,
+            text,
+            lines: lines.into(),
+            pre: None,
+            shared: None,
+            eval_origin: None,
+        }
     }
     /// El nombre con el que sale en pilas y mensajes.
     pub fn shown(&self) -> &str {
@@ -712,7 +726,7 @@ impl Source {
     /// Linea y columna, ambas desde 1: las del documento, salvo que el fuente se de nombre.
     pub fn line_col(&self, pos: u32) -> (u32, u32) {
         let l = self.lines.partition_point(|&s| s <= pos).max(1);
-        let column = pos - self.lines[l - 1] + 1;
+        let column = pos.saturating_sub(self.lines[l - 1]) + 1;
         let (lines, columns) = if self.url.is_some() { (0, 0) } else { self.origin };
         ((l as u32).saturating_add(lines), if l == 1 { column.saturating_add(columns) } else { column })
     }
@@ -912,6 +926,9 @@ pub(crate) struct PromiseData {
     pub value: Value,
     pub reactions: Vec<Reaction>,
     pub handled: bool,
+    /// Rechazada por un guion con los errores silenciados: ni ella ni lo que herede su rechazo
+    /// se anuncia a la pagina.
+    pub muted: bool,
     /// Rechazada sin manejador y ya anunciada a la pagina.
     pub reported: bool,
     /// Ya se resolvio con otra promesa o thenable.

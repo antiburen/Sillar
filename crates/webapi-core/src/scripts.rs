@@ -42,6 +42,8 @@ pub struct Pending {
     pub module: Option<(u32, Result<ModuleId, Fail>)>,
     /// Codigo ya compilado en otro hilo (entonces `source` queda vacio).
     pub prepared: Option<Prepared>,
+    /// Llego de otro origen sin CORS: sus errores no se cuentan ("muted errors").
+    pub muted: bool,
 }
 
 #[derive(Default)]
@@ -339,7 +341,16 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
         progress: false,
     };
     let id = cx.host().fetch(req);
-    let pending = Pending { node: rt.root(w), url: url.as_str().to_string(), source: None, failed: id.is_none(), request: id, module: None, prepared: None };
+    let pending = Pending {
+        node: rt.root(w),
+        url: url.as_str().to_string(),
+        source: None,
+        failed: id.is_none(),
+        request: id,
+        module: None,
+        prepared: None,
+        muted: false,
+    };
     if let Some(id) = id {
         (crate::areas::areas().perf_request)(cx, rt, id, url.as_str(), "script")?;
         cx.page.borrow_mut().scripts.fetches.insert(id, (Vec::new(), None, 0, nonce.clone()));
@@ -394,6 +405,7 @@ fn prepare_module(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool, source: Re
         request: None,
         module: Some((g, Err(Fail::Fetch(String::new())))),
         prepared: None,
+        muted: false,
     };
     let ordered = cx.s.borrow().node_extra.get(&n).is_some_and(|x| x.script.non_blocking_cleared());
     {
@@ -495,7 +507,7 @@ pub fn decode(bytes: &[u8], charset: Option<&str>, attr: Option<&str>) -> String
 
 /// Respuesta de red para un script: devuelve si la peticion era de un script.
 #[doc(hidden)] // interno de rsm-webapi
-pub fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str>, final_url: Option<&str>) -> bool {
+pub fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str>, final_url: Option<&str>, opaque: bool) -> bool {
     // Tras una redireccion (tambien la de una precarga que el elemento adopto), la URL final
     // tiene que estar permitida antes de ejecutar nada.
     let nonce = cx.page.borrow().scripts.fetches.get(&id).map(|f| f.3.clone());
@@ -504,7 +516,14 @@ pub fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str
         _ => false,
     };
     let mut p = cx.page.borrow_mut();
-    match p.scripts.fetches.get_mut(&id) {
+    let st = &mut p.scripts;
+    if opaque {
+        let all = st.blocking.iter_mut().chain(st.defer.iter_mut()).chain(st.in_order.iter_mut()).chain(st.async_set.iter_mut());
+        for s in all.filter(|s| s.request == Some(id)) {
+            s.muted = true;
+        }
+    }
+    match st.fetches.get_mut(&id) {
         Some(f) => {
             // Negada: como una respuesta de error (el elemento recibe `error`).
             f.2 = if blocked { u16::MAX } else { status };
@@ -717,7 +736,9 @@ fn run_pending(cx: &Cx, rt: &mut Runtime, p: Pending) -> Res<()> {
     }
     let src = p.source.unwrap_or_default();
     cx.page.borrow_mut().scripts.ignore_writes += 1;
+    rt.set_source_muted(p.muted);
     let r = execute_with(cx, rt, n, &src, Some(&p.url), p.prepared, true).and_then(|_| checkpoint(cx, rt));
+    rt.set_source_muted(false);
     cx.page.borrow_mut().scripts.ignore_writes -= 1;
     r
 }

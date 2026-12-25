@@ -1538,7 +1538,7 @@ impl<'a> Compiler<'a> {
             self.emit(Op::UsingDispose(cap, kv));
         }
         let not_throw = self.emit_t(Op::JKindNe(kv, 1));
-        self.emit(Op::Throw(kv + 1));
+        self.emit(Op::Rethrow(kv + 1));
         self.patch(not_throw);
         for (i, e) in exits.into_iter().enumerate() {
             let next = self.emit_t(Op::JKindNe(kv, i as R + 2));

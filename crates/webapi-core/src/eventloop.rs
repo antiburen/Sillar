@@ -356,7 +356,9 @@ fn set_timer(cx: &Cx, rt: &mut Runtime, call: &CallInfo, repeat: bool) -> HostRe
         }
         let s = rt.string(&src)?;
         let f = cx.misc(rt, "evalTimer");
-        call_fn(cx, rt, f, &[s])?
+        let timer = call_fn(cx, rt, f, &[s])?;
+        // El texto que pone un guion silenciado se compila silenciado.
+        if rt.running_muted() { rt.muting(timer) } else { timer }
     };
     let timeout = if call.arg(1).is_undefined() { 0.0 } else { to_num(cx, rt, call.arg(1))? };
     let mut timeout = if timeout.is_finite() && timeout > 0.0 { timeout.min(2_147_483_647.0) } else { 0.0 };

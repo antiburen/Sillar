@@ -1505,7 +1505,7 @@ impl Compiler<'_> {
                 let over = self.jump();
                 let target = self.here();
                 self.emit(Op::IterCloseThrow(it));
-                self.emit(Op::Throw(exc));
+                self.emit(Op::Rethrow(exc));
                 self.patch(over);
                 self.f().out.handlers.push(Handler { start, end, target, reg: exc });
             }

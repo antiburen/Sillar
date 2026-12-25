@@ -33,14 +33,23 @@ impl Runtime {
         d.locked = true;
         let handled = d.handled;
         let reactions = std::mem::take(&mut d.reactions);
-        if !ok && !handled {
+        // Un guion silenciado no da `unhandledrejection` (HostPromiseRejectionTracker), ni lo
+        // que herede su rechazo.
+        let muted = !ok && (self.passing_muted || self.muted_throw(v) && self.thrown.as_ref().is_some_and(|t| t.fresh) || self.running_muted());
+        if !ok {
+            self.consume_throw(v);
+        }
+        if muted && let Some(d) = self.promise_data(p) {
+            d.muted = true;
+        }
+        if !ok && !handled && !muted {
             if self.unhandled.len() >= MAX_UNHANDLED {
                 self.unhandled.drain(..MAX_UNHANDLED / 2);
             }
             self.unhandled.push(p);
         }
         for r in reactions {
-            self.jobs.push_back(Job::Reaction(r, ok, v));
+            self.jobs.push_back(Job::Reaction(r, ok, v, muted));
         }
     }
     pub(crate) fn reject_promise(&mut self, p: ObjId, e: Value) {
@@ -88,12 +97,12 @@ impl Runtime {
     pub(crate) fn promise_then(&mut self, p: ObjId, r: Reaction) {
         let Some(d) = self.promise_data(p) else { return };
         let was_handled = std::mem::replace(&mut d.handled, true);
-        let reported = d.reported;
+        let (reported, muted) = (d.reported, d.muted);
         match d.state {
             0 => d.reactions.push(r),
             s => {
                 let v = d.value;
-                self.jobs.push_back(Job::Reaction(r, s == 1, v));
+                self.jobs.push_back(Job::Reaction(r, s == 1, v, muted));
                 if s == 2 && !was_handled {
                     if !reported {
                         self.unhandled.retain(|&x| x != p);
@@ -226,7 +235,7 @@ impl Runtime {
     }
     fn run_job(&mut self, job: Job) -> Res<()> {
         match job {
-            Job::Reaction(r, ok, v) => {
+            Job::Reaction(r, ok, v, muted) => {
                 // Los valores del trabajo ya no estan en la cola: se protegen aqui.
                 self.keep(v);
                 self.keep(r.on_ok);
@@ -245,11 +254,17 @@ impl Runtime {
                     self.job_promise = Some(p);
                 }
                 let h = if ok { r.on_ok } else { r.on_err };
+                // Sin funcion de script por medio (no hay manejador, o es el `reject` de otra
+                // promesa), el rechazo silenciado sigue silenciado.
+                if muted && !ok && h.as_obj().is_none_or(|o| self.heap.func(o).is_none()) {
+                    self.passing_muted = true;
+                }
                 let res = if h.is_undefined() { if ok { Ok(v) } else { Err(v) } } else { self.call(h, Value::UNDEFINED, &[v]) };
                 if res == Err(Value::TERMINATE) {
+                    self.passing_muted = false;
                     return Err(Value::TERMINATE);
                 }
-                match (r.cap, res) {
+                let settled = match (r.cap, res) {
                     (Cap::Promise(p), Ok(x)) => self.resolve_promise(p, x),
                     (Cap::Promise(p), Err(e)) => {
                         self.reject_promise(p, e);
@@ -258,7 +273,9 @@ impl Runtime {
                     (Cap::Funcs(f, _), Ok(x)) => self.call(f, Value::UNDEFINED, &[x]).map(|_| ()),
                     (Cap::Funcs(_, f), Err(e)) => self.call(f, Value::UNDEFINED, &[e]).map(|_| ()),
                     _ => Ok(()),
-                }
+                };
+                self.passing_muted = false;
+                settled
             }
             Job::Thenable(p, thenable, then) => {
                 self.tmp.push(Value::obj(p));

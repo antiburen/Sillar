@@ -418,16 +418,18 @@ impl Runtime {
         let (l, c) = src.line_col(e.pos);
         let kind = if e.too_deep { ErrKind::Range } else { ErrKind::Syntax };
         let v = self.err(kind, &e.msg);
+        // `new Function` no: su sitio es el de quien la pide.
+        if src.eval_origin.is_none() || src.name == "<eval>" {
+            let file = match &src.eval_origin {
+                Some(origin) => src.url.clone().unwrap_or_else(|| origin.file.clone()),
+                None => src.shown().into(),
+            };
+            self.thrown = Some(Thrown { value: v, at: ThrownAt::Syntax { file, line: l, column: c, muted: src.muted }, fresh: true });
+        }
         if let Some(o) = v.as_obj() {
             // En codigo dinamico, como V8, `stack` son los marcos de quien lo pidio (los que
             // ya lleva el error); el sitio dentro del texto queda para `onerror` y la consola.
-            if let Some(origin) = &src.eval_origin {
-                if src.name == "<eval>" {
-                    if self.eval_error_sites.len() == 8 {
-                        self.eval_error_sites.remove(0);
-                    }
-                    self.eval_error_sites.push((v, src.url.clone().unwrap_or_else(|| origin.file.clone()), l, c));
-                }
+            if src.eval_origin.is_some() {
                 return v;
             }
             let s = format!("{}    at {}:{l}:{c}", self.stack_header(o), src.shown());
@@ -622,16 +624,22 @@ impl Runtime {
         let body = if matches!(goal, Goal::Function(_)) { &text[..text.len().saturating_sub(1)] } else { text };
         let mut source = Source { url: Source::new(name, body).url, ..Source::new(name, text) };
         source.origin = std::mem::take(&mut self.next_origin);
+        source.muted = std::mem::take(&mut self.next_muted);
         if matches!(goal, Goal::Eval(_) | Goal::Function(_)) {
             source.eval_origin = self.eval_origin();
         }
         source.pre = pre;
-        if !matches!(goal, Goal::Script) {
+        let function_source = self.function_source.as_ref().filter(|_| matches!(goal, Goal::Function(_)));
+        if let Some(&(_, skip)) = function_source {
+            // Las lineas que puso quien arma la funcion no cuentan.
+            source.lines = source.lines[(skip as usize).min(source.lines.len() - 1)..].into();
+        } else if !matches!(goal, Goal::Script) {
             // El codigo dinamico importa en nombre de quien lo ejecuta.
             let caller = self.frames.last().and_then(|f| self.heap.func(f.func)).map(|f| f.code.consts.source.clone());
             if let Some(c) = caller {
                 source.referrer = Some(c.referrer.clone().unwrap_or_else(|| c.name.as_str().into()));
                 source.module = c.module;
+                source.muted |= c.muted;
             }
         }
         let source = Rc::new(source);
@@ -747,7 +755,11 @@ impl Runtime {
         probe.extend_from_slice(&b);
         probe.extend("\n})".encode_utf16());
         if let Err(e) = parse_only(&probe, &Goal::Script, self.limits.parse_depth) {
-            let mut src = Source::new("<function>", &probe);
+            let mut src = Source::new(self.function_source.as_ref().map_or("<function>", |f| &f.0), &probe);
+            if self.function_source.is_some() {
+                // Sin las dos lineas de la cabecera: la primera del cuerpo es la 1.
+                src.lines = src.lines[2.min(src.lines.len() - 1)..].into();
+            }
             src.eval_origin = self.eval_origin();
             return Err(self.syntax_err(&e, &src));
         }
@@ -755,7 +767,8 @@ impl Runtime {
         text.extend("\n})".encode_utf16());
         // Se analiza sin el parentesis exterior; la llave del cuerpo debe estar donde se espera.
         let inner = &text[1..text.len() - 1];
-        let f = self.compile_source(inner, "<function>", Goal::Function(brace - 1), false, None, Box::default())?;
+        let name = self.function_source.as_ref().map_or_else(|| "<function>".into(), |f| f.0.to_string());
+        let f = self.compile_source(inner, &name, Goal::Function(brace - 1), false, None, Box::default())?;
         self.call(Value::obj(f), Value::UNDEFINED, &[])
     }
 }
