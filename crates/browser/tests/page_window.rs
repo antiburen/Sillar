@@ -485,7 +485,8 @@ fn a_title_set_after_going_back_in_the_document_is_shown() {
         return;
     }
     let page = r#"<!doctype html><title>primera</title><body><script>
-onpopstate = () => { document.title = 'segunda' };
+// El almacen dice al guion que ya se volvio: el titulo de antes de volver era el mismo.
+onpopstate = () => { document.title = 'segunda'; sessionStorage.setItem('vuelta', 'hecha') };
 onload = () => document.title = 'lista';
 // Con un gesto: sin el, atras se saltaria la entrada que se deja.
 onclick = () => {
@@ -495,7 +496,7 @@ onclick = () => {
 </script>"#;
     let port = server(page.to_string());
     let script = format!(
-        "navegar http://127.0.0.1:{port}/\nesperar_titulo lista 120\nclic 450 200\nesperar_titulo segunda 120\norden volver\nesperar_titulo segunda 120\ntitulo titulos.txt\nsalir\n"
+        "navegar http://127.0.0.1:{port}/\nesperar_titulo lista 120\nclic 450 200\nesperar_titulo segunda 120\norden volver\nesperar_almacen hecha 120\nesperar_titulo segunda 120\ntitulo titulos.txt\nsalir\n"
     );
     let (titles, log) = run("atras", &script);
     assert_eq!(titles, ["segunda"], "registro: {log}");

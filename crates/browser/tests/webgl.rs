@@ -766,17 +766,20 @@ fn quadrants_clip(tag: &str) -> Vec<u8> {
 /// de 64x64 y deja en el titulo los cuatro cuadrantes leidos con `readPixels`.
 const VIDEO_PAGE: &str = r#"<!doctype html><body style="margin:0"><video id=v src="/v.mp4" autoplay muted loop width=64 height=64></video><canvas id=c width=64 height=64></canvas><script>
 const v = document.getElementById('v');
-// `#bucle`: `drawImage` en cada cuadro mientras el proceso de GPU muere y se relanza.
+// `#bucle`: `drawImage` en cada cuadro mientras el proceso de GPU muere y se relanza. No para por
+// su cuenta: cuando el guion llama a `terminar` (ya muerto el proceso), dibuja 300 cuadros mas.
 if (location.hash === '#bucle') {
   const ctx = document.getElementById('c').getContext('2d');
-  let n = 0, drawn = 0;
+  let drawn = 0, after = -1;
+  window.terminar = () => { after = 0; };
   const loop = () => {
     if (v.readyState >= 2 && v.currentTime > 0.3) {
       ctx.drawImage(v, 0, 0, 64, 64);
       if (++drawn === 1) document.title = 'video:dibuja';
+      if (after >= 0) after++;
     }
-    if (drawn >= 300) document.title = 'bucle-fin:' + drawn;
-    else if (++n < 20000) requestAnimationFrame(loop);
+    if (after >= 300) document.title = 'bucle-fin:' + after;
+    else requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
   throw 'fin';
@@ -955,7 +958,7 @@ fn video_reads_survive_a_gpu_relaunch() {
     // software (la ventana sin componerlo mas de 1 s) y volver en el siguiente fotograma clave:
     // se espera a que este en la GPU, que es lo que esta prueba necesita.
     let s = format!(
-        "esperar_gpu\nnavegar http://127.0.0.1:{port}/#bucle\nesperar_carga\nesperar_titulo video: 60\nesperar_video_gpu 1\ngpu gpu.txt\ngpu_matar\nesperar_titulo bucle-fin 60\ntitulo titulos.txt\nsalir\n"
+        "esperar_gpu\nnavegar http://127.0.0.1:{port}/#bucle\nesperar_carga\nesperar_titulo video: 60\nesperar_video_gpu 1\ngpu gpu.txt\ngpu_matar\njs terminar()\nesperar_titulo bucle-fin 60\ntitulo titulos.txt\nsalir\n"
     );
     let o = run("video-relanzar", &s, None, false);
     assert_eq!(o.code, 0);
