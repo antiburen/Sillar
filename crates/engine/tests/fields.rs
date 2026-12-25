@@ -81,3 +81,31 @@ fn a_radio_that_was_already_checked_does_not_change() {
         assert_eq!(heard(&mut t), "click:k/1 input:k change:k");
     }
 }
+
+const REQUIRED: &str = "<style>input:user-invalid { box-sizing: border-box; width: 123px }</style><form id=f action=/r><input id=o required style='margin-bottom:900px'><input id=r required><input id=go type=submit>\
+    </form><form id=g action=/r><input id=only required></form>";
+
+#[test]
+fn an_invalid_form_focuses_the_first_bad_field_and_says_why() {
+    let mut t = page(REQUIRED, "invalid submit focus");
+    // Con el boton, con Intro sin boton y desde un script.
+    t.click_on("go");
+    assert_eq!(heard(&mut t), "focus:go invalid:o invalid:r focus:o");
+    // El aviso: el primero queda con el foco y con el estilo de tocado.
+    assert_eq!(t.js("document.activeElement.id"), "o");
+    assert_eq!(t.rect("o")[2], 123.0);
+    assert!(t.host.navigations.is_empty(), "no se envia");
+    t.click_on("only").key(Key::Enter);
+    assert_eq!(heard(&mut t), "focus:only invalid:only");
+    for call in ["f.requestSubmit()", "f.reportValidity()"] {
+        t.js(&format!("only.focus(); log.length = 0; {call}; 0"));
+        assert_eq!(heard(&mut t), "invalid:o invalid:r focus:o", "{call}");
+    }
+    // `checkValidity` no mueve nada.
+    t.js("only.focus(); log.length = 0; f.checkValidity(); 0");
+    assert_eq!(heard(&mut t), "invalid:o invalid:r");
+    assert_eq!(t.js("document.activeElement.id"), "only");
+    // Si la pagina cancela el `invalid` del primero, el foco va al siguiente.
+    t.js("o.addEventListener('invalid', e => e.preventDefault()); f.requestSubmit(); 0");
+    assert_eq!(heard(&mut t), "invalid:o invalid:r focus:r");
+}

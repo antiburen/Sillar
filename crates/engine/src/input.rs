@@ -1350,7 +1350,8 @@ impl Doc {
 
     fn submit(&mut self, host: &mut dyn Host, form: NodeId, submitter: Option<NodeId>) {
         let doc = self.dom.doc();
-        let skip = doc.attr(form, "novalidate").is_some() || submitter.is_some_and(|s| doc.attr(s, "formnovalidate").is_some());
+        // Con scripts valida la ventana, que dispara `invalid` y pide el aviso.
+        let skip = self.dom.scripted() || doc.attr(form, "novalidate").is_some() || submitter.is_some_and(|s| doc.attr(s, "formnovalidate").is_some());
         if !skip {
             let bad = self.view.shared.forms.borrow_mut().check_form(doc, form);
             if let Some((n, why)) = bad {

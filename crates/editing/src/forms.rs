@@ -800,6 +800,19 @@ impl Forms {
         first
     }
 
+    /// Lo que se dice de `n` cuando un envio se para en el. Su formulario queda como tocado
+    /// (`:user-invalid`); con el aviso, los controles que cambian de estilo.
+    pub fn report(&mut self, doc: &Document, n: NodeId) -> (Vec<NodeId>, Option<String>) {
+        let form = owner(doc, n);
+        let touched = form.map_or_else(|| vec![n], |f| self.controls_of(doc, f));
+        for c in &touched {
+            if let Some(c) = self.controls.get_mut(c) {
+                c.interacted = true;
+            }
+        }
+        (touched, self.problem(doc, n))
+    }
+
     fn controls_of(&self, doc: &Document, form: NodeId) -> Vec<NodeId> {
         doc.descendants(doc.root()).filter(|n| self.controls.contains_key(n) && owner(doc, *n) == Some(form)).collect()
     }

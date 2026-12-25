@@ -624,24 +624,42 @@ fn bad_input(d: &Document, s: &State, n: NodeId) -> bool {
     s.node_extra.get(&n).is_some_and(|x| x.bad_input) && MomentType::of(&input_type(d, n)).is_some()
 }
 
-/// `checkValidity` de un control; dispara `invalid` si no es valido.
-fn check_control(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<bool> {
+/// `checkValidity` de un control; dispara `invalid` si no es valido: `Some(false)` si la pagina
+/// lo cancela.
+fn check_control(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<bool>> {
     let v = validity_of(cx, rt, n)?;
     if v.valid() {
-        return Ok(true);
+        return Ok(None);
     }
-    events::fire(cx, rt, Tgt::Node(n), "invalid", false, true, true)?;
-    Ok(false)
+    events::fire(cx, rt, Tgt::Node(n), "invalid", false, true, true).map(Some)
 }
-fn check_form(cx: &Cx, rt: &mut Runtime, f: NodeId) -> Res<bool> {
+/// Con `report` (un envio o `reportValidity`), el primero cuyo `invalid` no se cancelo recibe el
+/// foco y el aviso.
+fn check_form(cx: &Cx, rt: &mut Runtime, f: NodeId, report: bool) -> Res<bool> {
     let controls = form_controls(cx, f);
     let mut ok = true;
+    let mut first = None;
     for c in controls {
-        if is_submittable(&cx.doc(), c) && !check_control(cx, rt, c)? {
+        if is_submittable(&cx.doc(), c)
+            && let Some(shown) = check_control(cx, rt, c)?
+        {
             ok = false;
+            first = first.or(shown.then_some(c));
         }
     }
+    if let Some(n) = first.filter(|_| report) {
+        report_invalid(cx, rt, n)?;
+    }
     Ok(ok)
+}
+fn report_invalid(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
+    if let Some(t) = rsm_webapi_core::focus::focus_node(cx, rt, n)? {
+        cx.with_host(|h, d| {
+            h.scroll_into_view(d, t, "nearest", "nearest", rsm_webapi_core::ScrollBehavior::Auto);
+            h.report_invalid(d, t);
+        });
+    }
+    Ok(())
 }
 fn form_controls(cx: &Cx, f: NodeId) -> Vec<NodeId> {
     let d = cx.doc();
@@ -838,7 +856,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             let d = cx.doc();
             has_attr(&d, form, "novalidate") || submitter.is_some_and(|s| has_attr(&d, s, "formnovalidate"))
         };
-        if !novalidate && !check_form(cx, rt, form)? {
+        if !novalidate && !check_form(cx, rt, form, true)? {
             return Ok(());
         }
         let fw = cx.wrap(rt, form)?;
@@ -1423,15 +1441,15 @@ fn constraint_mixin(c: Cls) -> Cls {
     })
     .method("checkValidity", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        boolean(check_control(cx, rt, n)?)
+        boolean(check_control(cx, rt, n)?.is_none())
     })
     .method("reportValidity", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        let ok = check_control(cx, rt, n)?;
-        if !ok {
-            rsm_webapi_core::focus::focus_node(cx, rt, n)?;
+        let invalid = check_control(cx, rt, n)?;
+        if invalid == Some(true) {
+            report_invalid(cx, rt, n)?;
         }
-        boolean(ok)
+        boolean(invalid.is_none())
     })
     .method("setCustomValidity", 1, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
@@ -2273,11 +2291,11 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
             })
             .method("checkValidity", 0, |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["form"])?;
-                boolean(check_form(cx, rt, n)?)
+                boolean(check_form(cx, rt, n, false)?)
             })
             .method("reportValidity", 0, |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["form"])?;
-                boolean(check_form(cx, rt, n)?)
+                boolean(check_form(cx, rt, n, true)?)
             })
             .indexed(
                 |cx, rt, d, i| {

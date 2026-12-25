@@ -1872,6 +1872,10 @@ pub trait Host {
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
         let _ = (doc, node);
     }
+    /// Un envio (o `reportValidity`) se paro en `node`, que ya tiene el foco: toca mostrar por que.
+    fn report_invalid(&mut self, doc: &Document, node: NodeId) {
+        let _ = (doc, node);
+    }
     /// Un script llamo a `focus()` en el elemento `node`, o en su ventana (`None`): quien integra
     /// decide si el teclado de la pestana cambia de documento.
     fn focus_wanted(&mut self, node: Option<NodeId>) {

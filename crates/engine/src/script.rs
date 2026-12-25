@@ -1612,6 +1612,15 @@ impl w::Host for Bridge {
         self.q.borrow_mut().picker = Some(node);
     }
 
+    fn report_invalid(&mut self, doc: &Document, node: NodeId) {
+        self.view((), |v, _| {
+            let (touched, why) = v.shared.forms.borrow_mut().report(doc, node);
+            touched.into_iter().for_each(|c| v.control_changed(doc, c));
+            v.bubble = why.map(|w| (node, w));
+            v.canvas.stale = true;
+        });
+    }
+
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
         self.q.borrow_mut().focus = Some(node);
         let q = self.q.clone();
