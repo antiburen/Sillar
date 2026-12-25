@@ -157,8 +157,8 @@
     else s.finished.resolve();
   };
 
-  // La que esta en marcha, y el numero de la ultima.
-  let current = null, last = 0;
+  // La que esta en marcha, el numero de la ultima y los cambios de las saltadas sin hacer.
+  let current = null, last = 0, owed = 0;
 
   const end = s => {
     s.phase = 'done';
@@ -189,7 +189,10 @@
     const late = s.phase === 'capture' || s.phase === 'captured';
     end(s);
     // Aunque no haya transicion, el documento cambia.
-    if (late) N.later(() => callUpdate(s));
+    if (late) {
+      owed++;
+      N.later(() => { owed--; callUpdate(s); });
+    }
     s.skipped = true;
     s.ready.reject(reason);
     settle(s);
@@ -209,7 +212,9 @@
     } else {
       // Antes de capturar: la pagina pone nombres solo mientras dura.
       mark(s);
-      N.start(s.id);
+      // Lo de antes se captura con los cambios de las saltadas ya hechos: sus tareas van delante.
+      if (owed === 0) N.start(s.id);
+      else N.later(() => { if (current === s) N.start(s.id); });
     }
     return transition;
   };

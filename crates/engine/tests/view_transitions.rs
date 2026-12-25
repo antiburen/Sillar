@@ -312,3 +312,19 @@ fn types_and_the_active_pseudo_classes_follow_the_transition() {
     );
     assert_eq!(t.errors(), Vec::<&str>::new());
 }
+
+#[test]
+fn the_callbacks_of_skipped_transitions_run_before_the_next_one_is_captured() {
+    let mut t = Test::scripted();
+    t.load(PAGE);
+    t.paint();
+    t.js("const grow = h => () => { log.push(h); a.style.height = h };\
+          document.startViewTransition(grow('150px')).ready.catch(() => {});\
+          document.startViewTransition(grow('200px')).ready.catch(() => {});\
+          t = document.startViewTransition(); watch(t)");
+    // Pintar antes de que corran las tareas no captura el documento de antes de esos cambios.
+    t.paint();
+    turns(&mut t, 4, 0);
+    assert_eq!(log(&mut t), "150px,200px,updateCallbackDone,ready");
+    assert_eq!(t.js("document.getAnimations().find(a => a.effect.pseudoElement === '::view-transition-group(box)').effect.getKeyframes()[0].height"), "200px");
+}
