@@ -67,7 +67,7 @@ impl<S: Clone + PartialEq, K> State<S, K> {
     /// El raton se movio con el boton (`left`): lo que empieza a arrastrarse.
     pub fn moved(&mut self, left: bool) -> Option<(S, Kind)> {
         let (_, _, from) = self.armed.as_ref()?;
-        let far = (self.at.0 - from.0).abs() > THRESHOLD || (self.at.1 - from.1).abs() > THRESHOLD;
+        let far = (self.at.0 - from.0).abs() >= THRESHOLD || (self.at.1 - from.1).abs() >= THRESHOLD;
         if !left {
             self.armed = None;
         }

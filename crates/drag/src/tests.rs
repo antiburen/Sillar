@@ -60,7 +60,8 @@ fn a_press_drags_links_images_and_draggable_elements_but_not_what_is_written_in(
          <div contenteditable draggable=true id=ed>cinco</div>",
         rsm_html::ParserOptions::default(),
     );
-    let at = |id: &str| find(&doc, doc.element_by_id(id).unwrap(), false).map(|(n, k)| (doc.element(n).unwrap().attr("id").unwrap_or("").to_string(), k));
+    let at =
+        |id: &str| find(&doc, doc.element_by_id(id).unwrap(), false, &|_| None).map(|(n, k)| (doc.element(n).unwrap().attr("id").unwrap_or("").to_string(), k));
     let d = |k| Some(("d".to_string(), k));
     assert_eq!(at("s"), d(Kind::Element));
     assert_eq!(at("b"), d(Kind::Element));
@@ -74,7 +75,7 @@ fn a_press_drags_links_images_and_draggable_elements_but_not_what_is_written_in(
     assert_eq!(at("sel"), None);
     assert_eq!(at("ed"), None);
     let p = doc.element_by_id("p").unwrap();
-    assert_eq!(find(&doc, p, true), Some((p, Kind::Selection)));
+    assert_eq!(find(&doc, p, true, &|_| None), Some((p, Kind::Selection)));
 }
 
 /// Elementos que son numeros: los pares cancelan `dragenter`, `dragover` y `drop` (el 6, no el
@@ -274,14 +275,14 @@ fn a_document_that_goes_away_leaves_the_session() {
 }
 
 #[test]
-fn a_press_becomes_a_drag_past_four_pixels() {
+fn a_press_becomes_a_drag_at_four_pixels() {
     let mut page = State::<u32, ()>::default();
     page.pressed(true);
     page.at = (10.0, 10.0);
     page.arm(7, Kind::Link);
-    page.at = (14.0, 10.0);
+    page.at = (13.0, 10.0);
     assert_eq!(page.moved(true), None);
-    page.at = (10.0, 15.0);
+    page.at = (10.0, 14.0);
     assert_eq!(page.moved(true), Some((7, Kind::Link)));
     assert_eq!(page.released(), None);
     // Sin el boton ya no.

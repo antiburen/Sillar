@@ -317,6 +317,18 @@ fn input_event(cx: &Cx, rt: &mut Runtime, call_: &CallInfo, name: &str, cancelab
     if name == "beforeinput" && call_.arg(4).is_object() {
         cx.slot_set(rt, ev, "targetRanges", call_.arg(4))?;
     }
+    let go = events::dispatch(cx, rt, Tgt::Node(n), call_.arg(0), ev, d)?;
+    // Lo tecleado en un editable se anuncia ademas con `textInput` (al partir la linea, con "\n").
+    if !go || name != "beforeinput" || !matches!(kind.as_str(), "insertText" | "insertLineBreak" | "insertParagraph") {
+        return Ok(Value::boolean(go));
+    }
+    let (ev, d) = events::new_trusted_event(cx, rt, "TextEvent", "textInput", true, true)?;
+    events::with_event(cx, d, |e| {
+        e.composed = true;
+        e.set_str("data", Some(data.as_deref().unwrap_or("\n").into()));
+    });
+    let g = rt.global_object();
+    cx.slot_set(rt, ev, "view", g)?;
     Ok(Value::boolean(events::dispatch(cx, rt, Tgt::Node(n), call_.arg(0), ev, d)?))
 }
 

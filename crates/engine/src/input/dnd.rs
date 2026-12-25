@@ -9,6 +9,7 @@ use crate::hooks::DomEvent;
 use crate::host::{Host, Modifiers};
 use crate::page::Doc;
 use crate::paint::blankframe::frame_point;
+use rsm_css::values::UserDrag;
 use rsm_dom::NodeId;
 use rsm_drag::source::{self, Kind as Dragged};
 use rsm_drag::target::{Context, Event, Target, Tree};
@@ -71,7 +72,14 @@ impl Doc {
     /// Al pulsar en `hit` (`selected`: sobre lo seleccionado): `true` si mover el raton lo
     /// arrastraria, y entonces la pulsacion no selecciona.
     pub(crate) fn arm_drag(&mut self, hit: NodeId, selected: bool) -> bool {
-        let Some((node, kind)) = source::find(self.dom.doc(), hit, selected).filter(|_| self.dnd.enabled) else { return false };
+        // Lo de un enlace, una imagen o `draggable` pasa aunque nadie lleve el arrastre (ver
+        // `drag_moved`); lo seleccionado, solo si alguien lo lleva.
+        let css = |n| match self.view.styles.style(n).map(|s| s.misc.user_drag) {
+            Some(UserDrag::None) => Some(false),
+            Some(UserDrag::Element) => Some(true),
+            _ => None,
+        };
+        let Some((node, kind)) = source::find(self.dom.doc(), hit, selected, &css) else { return false };
         let path = self.frame_path();
         self.dnd.arm(Spot { path, node }, kind);
         true
@@ -106,6 +114,13 @@ impl Doc {
 
     /// El raton se movio. `true`: empieza un arrastre y el movimiento ya no es de nadie mas.
     pub(crate) fn drag_moved(&mut self, host: &mut dyn Host, left: bool) -> bool {
+        // Tras un arrastre que nadie lleva, la pagina no oye nada hasta soltar.
+        if self.input.release_taken {
+            self.input.release_taken = left;
+            if left {
+                return true;
+            }
+        }
         let Some((spot, kind)) = self.dnd.moved(left) else { return false };
         let Some((offer, movable)) = self.at_path(&spot.path, |d, _, _| d.drag_offer(spot.node, kind)).flatten() else { return false };
         let out = self.fire_drag(&spot, "dragstart", &offer, Effect::None, None);
@@ -122,8 +137,14 @@ impl Doc {
             d.view.set_active(d.dom.doc(), None);
         });
         (self.input.pressed, self.input.drag, self.input.held, self.input.left) = (None, Drag::None, None, false);
-        self.dnd.source = Some((spot, movable, offer.clone()));
-        host.start_drag(offer);
+        if self.dnd.enabled {
+            self.dnd.source = Some((spot, movable, offer.clone()));
+            host.start_drag(offer);
+        } else {
+            // Sin quien lo lleve el arrastre acaba en el acto, como uno que se suelta en ningun sitio.
+            self.fire_drag(&spot, "dragend", &offer, Effect::None, None);
+            self.input.release_taken = true;
+        }
         true
     }
 

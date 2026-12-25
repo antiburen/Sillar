@@ -18,6 +18,8 @@ pub(crate) enum DomEvent {
     KeyPress(char),
     /// `beforeinput` con el texto que se va a insertar y su `inputType`.
     BeforeInput(String, &'static str),
+    /// `textInput` de lo que se teclea, tras `beforeinput`.
+    TextInput(String),
     /// `input` de un cambio que no es teclear (pegar, cortar), con su `inputType`.
     Input(&'static str),
     /// `animation*` o `transition*`: nombre de la animacion o propiedad y tiempo transcurrido en

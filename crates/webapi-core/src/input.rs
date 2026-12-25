@@ -164,6 +164,7 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         }
         TrustedEvent::Wheel { .. } => ("WheelEvent", "wheel".to_string(), true, true),
         TrustedEvent::Keyboard { kind, .. } => ("KeyboardEvent", kind.clone(), true, true),
+        TrustedEvent::Input { kind, .. } if kind == "textInput" => ("TextEvent", kind.clone(), true, true),
         TrustedEvent::Input { kind, .. } => ("InputEvent", kind.clone(), true, kind == "beforeinput"),
         TrustedEvent::Animation { kind, .. } => ("AnimationEvent", kind.clone(), true, false),
         TrustedEvent::Transition { kind, .. } => ("TransitionEvent", kind.clone(), true, false),

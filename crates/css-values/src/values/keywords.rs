@@ -126,6 +126,7 @@ keywords! {
     MaskType { Luminance = "luminance", Alpha = "alpha" }
     ColorInterpolation { Auto = "auto", Srgb = "srgb", LinearRgb = "linearrgb" }
     UserSelect { Auto = "auto", None = "none", Text = "text", All = "all" }
+    UserDrag { Auto = "auto", None = "none", Element = "element" }
     Resize { None = "none", Both = "both", Horizontal = "horizontal", Vertical = "vertical",
         Block = "block", Inline = "inline" }
     /// Los nombres de control heredados equivalen a `auto`.

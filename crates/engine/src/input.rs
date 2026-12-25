@@ -88,7 +88,10 @@ pub(crate) struct InputState {
     pub dragged: bool,
     /// Pulsacion del boton izquierdo: su cuenta (doble, triple...) y donde fue.
     clicks: u8,
-    pressed_at: (f32, f32),
+    /// Lo que se pulso se arrastro y nadie lleva el arrastre: ni `mouseup` ni clic.
+    release_taken: bool,
+    /// La pagina impidio el `pointerdown`: no hay sucesos de raton hasta soltar.
+    pub no_mouse: bool,
     cursor: Cursor,
     link: Option<String>,
     /// Ultimo estado de edicion comunicado al anfitrion.
@@ -746,7 +749,7 @@ impl Doc {
     fn press(&mut self, x: f32, y: f32, clicks: u8, mods: Modifiers) {
         self.view.bubble = None;
         self.view.canvas.stale = true;
-        self.input.dragged = false;
+        (self.input.dragged, self.input.release_taken) = (false, false);
         self.input.drag = Drag::None;
         let doc = self.dom.doc();
         // Una lista desplegada se queda con el clic.
@@ -776,7 +779,7 @@ impl Doc {
             return;
         }
         self.input.pressed = Some(h.element);
-        (self.input.clicks, self.input.pressed_at) = (clicks, (x, y));
+        self.input.clicks = clicks;
         // La cadena de antes de avisar: un oyente puede quitar lo pulsado y el foco sigue yendo a
         // lo que lo contenia.
         let chain: Vec<NodeId> = self.dom.doc().flat_chain(h.element).collect();
@@ -1052,6 +1055,9 @@ impl Doc {
         let outside = doc.document_element().filter(|_| outside);
         let hit = under.filter(|h| !h.scrollbar).map(|h| h.element);
         if button == MouseButton::Left {
+            if std::mem::take(&mut self.input.release_taken) {
+                return;
+            }
             self.disarm_drag(x, y);
         }
         let doc = self.dom.doc();
@@ -1074,11 +1080,7 @@ impl Doc {
                     // Un clic sin arrastre deja el cursor, no una seleccion.
                     self.view.canvas.stale = true;
                 }
-                let (from, clicks) = (self.input.pressed_at, self.input.clicks.max(1));
-                // Mover un enlace, una imagen o algo `draggable` es arrastrarlo: como en Chrome, ahi no hay
-                // clic, tambien cuando nadie puede llevar el arrastre (ver `input/dnd.rs`).
-                let moved = (x - from.0).abs() > rsm_drag::THRESHOLD || (y - from.1).abs() > rsm_drag::THRESHOLD;
-                let dragged_off = moved && pressed.is_some_and(|p| rsm_drag::source::find(doc, p, false).is_some());
+                let clicks = self.input.clicks.max(1);
                 let selected = self.input.dragged && clicks == 1 && self.view.selection.is_some_and(|s| !s.is_empty());
                 if let Some(n) = range {
                     self.dispatch(n, DomEvent::Simple("change"));
@@ -1093,7 +1095,7 @@ impl Doc {
                 let end = hit.or(outside).filter(|&h| !self.over_frame_content(h, x, y));
                 let target = pressed.zip(end).and_then(|(p, h)| common_ancestor(self.dom.doc(), p, h));
                 let target = self.input.click_captured.take().or(target);
-                if let Some(t) = target.filter(|_| !dragged_off && !was_range) {
+                if let Some(t) = target.filter(|_| !was_range) {
                     // Arrastrar seleccionando el texto de una etiqueta no pulsa su control.
                     if self.click_at(t, (x, y), clicks, selected) {
                         self.activate(host, t, mods, false);
@@ -1652,6 +1654,19 @@ impl Doc {
             self.view.canvas.stale = true;
             return;
         }
+        // Intro se anuncia con `keypress` en lo que tenga el foco tras `keydown`, y de ello es lo que
+        // sigue; en un enlace no hay `keypress`.
+        let focus = if key == Key::Enter { self.view.ui.focus } else { focus };
+        if key == Key::Enter
+            && !mods.ctrl
+            && !mods.alt
+            && !mods.meta
+            && !focus.is_some_and(|n| self.link_of(n).is_some())
+            && let Some(t) = focus.or(self.dom.doc().document_element())
+            && !self.dispatch(t, DomEvent::KeyPress('\r'))
+        {
+            return;
+        }
         if let Some(n) = focus
             && !mods.ctrl
             && !mods.alt
@@ -1679,20 +1694,35 @@ impl Doc {
             match (kind, key) {
                 (Some(Kind::Check), Key::Space)
                 | (Some(Kind::Radio), Key::Space)
-                | (Some(Kind::Submit | Kind::Reset | Kind::Button | Kind::ImageButton), Key::Space | Key::Enter) => {
-                    if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 1 }) {
+                | (Some(Kind::Submit | Kind::Reset | Kind::Button | Kind::ImageButton | Kind::File | Kind::Color), Key::Space | Key::Enter) => {
+                    if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 }) {
                         self.activate(host, n, mods, true);
                     }
                     return;
                 }
-                (Some(Kind::Check | Kind::Radio | Kind::Text | Kind::Password | Kind::Moment(_)), Key::Enter) => {
+                (Some(Kind::Check | Kind::Radio | Kind::Range | Kind::Text | Kind::Password | Kind::Moment(_)), Key::Enter) => {
+                    // Donde se escribe, Intro pide ademas partir la linea, que se puede impedir.
+                    if matches!(kind, Some(Kind::Text | Kind::Password))
+                        && !self.fixed_field(n)
+                        && !self.dispatch(n, DomEvent::BeforeInput(String::new(), "insertLineBreak"))
+                    {
+                        return;
+                    }
                     // El `change` de lo escrito va delante del envio implicito.
                     self.js(move |w| w.commit_value(n));
                     let doc = self.dom.doc();
                     if let Some(f) = forms::owner(doc, n) {
                         let (button, go) = self.view.shared.forms.borrow().default_button(doc, f);
-                        if go {
-                            self.submit(host, f, button);
+                        // El envio implicito es un clic del teclado en el boton por defecto, y el envio, su
+                        // activacion; sin boton se envia tal cual.
+                        match button {
+                            _ if !go => {}
+                            Some(b) => {
+                                if self.dispatch(b, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 }) {
+                                    self.activate(host, b, mods, true);
+                                }
+                            }
+                            None => self.submit(host, f, None),
                         }
                     }
                     return;
@@ -1740,7 +1770,7 @@ impl Doc {
                     if doc.element(n).is_some_and(|e| e.is_html("summary")) || self.bare_details(n) || (key == Key::Enter && self.link_of(n).is_some()) =>
                 {
                     self.input.summary_key = self.bare_details(n).then_some(n);
-                    if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 1 }) {
+                    if self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 }) {
                         self.activate(host, n, mods, true);
                     }
                     self.input.summary_key = None;
@@ -1836,7 +1866,7 @@ impl Doc {
             }
         }
         if key == Key::Enter {
-            self.insert(n, "\n");
+            self.insert_as(n, "\n", "insertLineBreak");
             return true;
         }
         let _ = host;
@@ -1947,6 +1977,11 @@ impl Doc {
     /// Como [`Doc::insert`], con el `inputType` de los eventos.
     pub(crate) fn insert_as(&mut self, n: NodeId, text: &str, input_type: &'static str) {
         if !self.dispatch(n, DomEvent::BeforeInput(text.to_string(), input_type)) {
+            return;
+        }
+        // Lo tecleado se anuncia ademas con `textInput`, que tambien puede impedirlo.
+        let typed = input_type == "insertText" || input_type == "insertLineBreak" && self.kind(n) == Some(Kind::Area);
+        if typed && !self.dispatch(n, DomEvent::TextInput(text.to_string())) {
             return;
         }
         let doc = self.dom.doc();

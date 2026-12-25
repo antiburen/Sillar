@@ -282,17 +282,27 @@ impl Doc {
         };
         let mut released = None;
         if let Some(p) = pointer {
+            let down = matches!(p, DomEvent::Mouse { kind: "pointerdown", .. });
             let ev = script::moved(script::trusted(&p, mods, left), self.input.movement);
             // Quien tenga la captura del puntero recibe este y los del raton.
             target = self.capture(ev.clone(), false).unwrap_or(target);
             if matches!(p, DomEvent::Mouse { kind: "pointerup", .. }) {
                 released = Some(ev.clone());
             }
-            self.js(move |w| w.dispatch_event(Some(target), ev));
+            let went = self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
+            if down {
+                self.input.no_mouse = !went;
+            }
+        }
+        // Con `pointerdown` impedido no hay sucesos de raton hasta soltar (Pointer Events), ni lo que
+        // hace `mousedown`: foco, seleccion y arrastre.
+        let muted = self.input.no_mouse && matches!(event, DomEvent::Mouse { kind: "mousedown" | "mousemove" | "mouseup", .. });
+        if matches!(event, DomEvent::Mouse { kind: "mouseup", .. }) {
+            self.input.no_mouse = false;
         }
         let click = matches!(event, DomEvent::Mouse { kind: "click", .. });
         let ev = script::moved(script::trusted(&event, mods, left), self.input.movement);
-        let go = self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
+        let go = !muted && self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
         // El `<summary>` que pone el navegador no es un elemento: la ventana no sabe que se pulso.
         if click && go && self.on_default_summary(target) {
             self.js(move |w| w.toggle_details(target));

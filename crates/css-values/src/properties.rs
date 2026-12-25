@@ -513,6 +513,7 @@ properties! {
         text_overflow "text-overflow": TextOverflow = TextOverflow::Clip;
         unicode_bidi "unicode-bidi": UnicodeBidi = UnicodeBidi::Normal;
         user_select "user-select": UserSelect = UserSelect::Auto;
+        user_drag "-webkit-user-drag": UserDrag = UserDrag::Auto;
         resize "resize": Resize = Resize::None;
         appearance "appearance": Appearance = Appearance::None;
         field_sizing "field-sizing": FieldSizing = FieldSizing::Fixed;

@@ -163,12 +163,8 @@ impl Doc {
         match key {
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown => self.editable_move(root, sel, key, mods),
             Key::Backspace | Key::Delete => self.editable_delete(root, sel, key == Key::Backspace, mods.ctrl),
-            Key::Enter if !mods.ctrl => {
-                let target = self.view.ui.focus.unwrap_or(root);
-                if self.dispatch(target, crate::hooks::DomEvent::KeyPress('\r')) && self.editing_root().is_some() {
-                    self.user_edit(if mods.shift { "insertLineBreak" } else { "insertParagraph" }, None, None, None);
-                }
-            }
+            // Su `keypress` ya lo ha dado `key`.
+            Key::Enter if !mods.ctrl => self.user_edit(if mods.shift { "insertLineBreak" } else { "insertParagraph" }, None, None, None),
             // El espacio llega como texto: no desplaza.
             Key::Space if !mods.ctrl || mods.alt => {}
             Key::Other if mods.ctrl && !mods.alt => match self.input.vk {

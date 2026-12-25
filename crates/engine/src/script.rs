@@ -2002,6 +2002,19 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
             if *kind == "pointermove" || (*kind == "mousemove" && !left) {
                 data.button = -1;
             }
+            // El clic del teclado, como el de `click()`, no viene de ningun puntero.
+            if *kind == "click" && *clicks == 0 {
+                return T::Pointer {
+                    kind: (*kind).into(),
+                    data: w::MouseData { modifiers: mods(m), ..Default::default() },
+                    pointer_id: -1,
+                    pointer_type: String::new(),
+                    width: 1.0,
+                    height: 1.0,
+                    pressure: 0.0,
+                    is_primary: false,
+                };
+            }
             if matches!(*kind, "click" | "auxclick" | "contextmenu") || kind.starts_with("pointer") {
                 T::Pointer {
                     kind: (*kind).into(),
@@ -2040,7 +2053,7 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
         DomEvent::KeyPress(c) => T::Keyboard {
             kind: "keypress".into(),
             key: if *c == '\r' { "Enter".into() } else { c.to_string() },
-            code: String::new(),
+            code: if *c == '\r' { "Enter".into() } else { String::new() },
             location: 0,
             repeat: false,
             is_composing: false,
@@ -2049,10 +2062,11 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, left: bool) -> w::Truste
             char_code: *c as u32,
         },
         DomEvent::BeforeInput(text, input_type) => {
-            // Al quitar no hay texto que insertar.
-            let data = (!input_type.starts_with("delete")).then(|| text.clone());
+            // Al quitar o al partir la linea no hay texto que insertar.
+            let data = (!input_type.starts_with("delete") && !matches!(*input_type, "insertLineBreak" | "insertParagraph")).then(|| text.clone());
             T::Input { kind: "beforeinput".into(), data, input_type: (*input_type).into(), is_composing: false }
         }
+        DomEvent::TextInput(text) => T::Input { kind: "textInput".into(), data: Some(text.clone()), input_type: String::new(), is_composing: false },
         DomEvent::Input(input_type) => T::Input { kind: "input".into(), data: None, input_type: (*input_type).into(), is_composing: false },
         // Al milisegundo, como lo dan los demas navegadores (0.1 y no 0.10000000149).
         DomEvent::Anim { kind, name, elapsed, pseudo, id } => {

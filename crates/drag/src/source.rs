@@ -13,8 +13,9 @@ pub enum Kind {
 }
 
 /// Lo que arrastraria pulsar en `hit`; `in_selection`, se pulso sobre lo seleccionado. En un
-/// campo o en algo editable el raton selecciona.
-pub fn find(doc: &Document, hit: NodeId, in_selection: bool) -> Option<(NodeId, Kind)> {
+/// campo o en algo editable el raton selecciona. `css` es lo que dice `-webkit-user-drag` de un
+/// elemento: `false` (`none`), `true` (`element`) o nada (`auto`, y manda `draggable`).
+pub fn find(doc: &Document, hit: NodeId, in_selection: bool, css: &dyn Fn(NodeId) -> Option<bool>) -> Option<(NodeId, Kind)> {
     if in_selection {
         return Some((hit, Kind::Selection));
     }
@@ -36,9 +37,14 @@ pub fn find(doc: &Document, hit: NodeId, in_selection: bool) -> Option<(NodeId, 
         if written {
             return None;
         }
-        match e.attr("draggable").map(str::to_ascii_lowercase).as_deref() {
-            Some("false") => {}
-            Some("true") => return Some((n, kind)),
+        let asked = css(n).or_else(|| match e.attr("draggable").map(str::to_ascii_lowercase).as_deref() {
+            Some("false") => Some(false),
+            Some("true") => Some(true),
+            _ => None,
+        });
+        match asked {
+            Some(false) => {}
+            Some(true) => return Some((n, kind)),
             _ if kind != Kind::Element => return Some((n, kind)),
             _ => {}
         }

@@ -469,8 +469,24 @@ fn without_a_provider_nothing_is_dragged() {
     t.down(50, 50);
     t.move_to(80, 50);
     t.up(80, 50);
-    t.wait("click");
-    assert!(t.said("mouseup s") && !t.said("drag"), "{:#?}", t.lines());
+    t.fence("soltado");
+    // Como un arrastre que se cancela nada mas empezar: ni sesion (`drag`, `dragover`), ni
+    // `mouseup`, ni clic.
+    // Lo que dice la pagina, sin el origen que antepone la consola.
+    let said: Vec<String> = t.lines().iter().filter_map(|l| l.split_once("/:6 ").map(|s| s.1.to_string())).collect();
+    let seen: Vec<&str> = said.iter().map(String::as_str).skip_while(|l| *l != "listo").skip(1).collect();
+    let expected = ["dragstart s [] \"\" uninitialized/none", "pointercancel s", "dragend s [text/plain] \"\" copyMove/none", "soltado"];
+    assert_eq!(seen, expected);
+    // Sin moverse, o menos de lo que hace un arrastre, es un clic.
+    for (n, x) in [(1, 50), (2, 53)] {
+        t.forget(&format!("otra {n}"));
+        t.down(50, 50);
+        t.move_to(x, 50);
+        t.up(x, 50);
+        t.wait_times("click s", n);
+        t.wait_times("mouseup s", n);
+    }
+    assert_eq!(t.lines().iter().filter(|l| l.contains(" drag") || l.contains(" pointercancel")).count(), 3, "{:#?}", t.lines());
 }
 
 /// Un renderer comprometido dice que arrastra: sin pulsacion, dos veces con una, contesta lo que
