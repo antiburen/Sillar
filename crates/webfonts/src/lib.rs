@@ -267,7 +267,9 @@ impl WebFonts {
     /// `document.fonts.add`). Las caras que siguen conservan su estado. Devuelve `true` si
     /// desaparecio alguna que se estaba usando o cambio cuales se usan.
     pub fn set_rules(&mut self, rules: Vec<(Rc<FontFaceRule>, bool)>) -> bool {
-        let same = rules.len() == self.faces.len() && rules.iter().zip(&self.faces).all(|(a, b)| Rc::ptr_eq(&a.0, &b.rule) && a.1 != b.hidden);
+        // Las que pasan del tope no cuentan: si no, con ellas nada seria nunca igual que antes.
+        let same =
+            rules.len().min(MAX_WEB_FONTS) == self.faces.len() && rules.iter().zip(&self.faces).all(|(a, b)| Rc::ptr_eq(&a.0, &b.rule) && a.1 != b.hidden);
         if same {
             return false;
         }
@@ -679,5 +681,26 @@ pub fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> rsm_web
         display: desc("font-display", "auto"),
         feature_settings: desc("font-feature-settings", "normal"),
         status,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Con mas caras que el tope, volver a dar las mismas no cambia nada: ni se rehace la lista ni
+    /// se vuelve a buscar en el documento que caras hacen falta.
+    #[test]
+    fn the_same_rules_past_the_limit_change_nothing() {
+        let css: String = (0..MAX_WEB_FONTS + 10).map(|i| format!("@font-face{{font-family:f{i};src:url(a.woff2)}}")).collect();
+        let sheet = rsm_css::StyleSheet::parse(&css, ParseOptions::default());
+        let rules: Vec<_> = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some((f.clone(), true)) } else { None }).collect();
+        assert_eq!(rules.len(), MAX_WEB_FONTS + 10);
+        let none = rsm_text::db::DirSource::new(std::path::Path::new("no-fonts"));
+        let mut fonts = WebFonts::new(Arc::new(FontDb::new(Vec::new(), Arc::new(none), 1 << 16)), Arc::new(|| {}));
+        fonts.set_rules(rules.clone());
+        assert!(fonts.take_stale());
+        fonts.set_rules(rules);
+        assert!(!fonts.take_stale());
     }
 }
