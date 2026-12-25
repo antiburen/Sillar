@@ -1673,6 +1673,16 @@ fn svg_foreign_object_changes_lay_out_their_own() {
     t.js("s7.style.color = 'red'; s7.offsetWidth");
     t.paint();
     assert_eq!(t.page.boxes_laid_out(), laid);
+    // Desplazar la pagina no vuelve a convertir el SVG; lo seleccionado dentro, si.
+    let converted = t.page.svg_conversions();
+    for y in 1..8 {
+        t.js(&format!("scrollTo(0, {y}); 0"));
+        t.paint();
+    }
+    assert_eq!(t.page.svg_conversions(), converted);
+    t.js("getSelection().selectAllChildren(s3); 0");
+    t.paint();
+    assert_eq!(t.page.svg_conversions(), converted + 1);
 }
 
 /// Con `viewBox`, giro y porcentajes; lo fijo de dentro es de su `<foreignObject>`; y lo que no se

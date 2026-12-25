@@ -41,7 +41,18 @@ use std::time::{Duration, Instant};
 const FAR: f32 = 1e6;
 
 /// `<svg>` convertido: generacion de estilos, version del documento, tamano y lista.
-type Vector = (u64, u64, (u32, u32), Arc<DisplayList>);
+type Vector = (u64, u64, (u32, u32), Arc<DisplayList>, Foreign);
+/// Lo pintado de cada `<foreignObject>` de un `<svg>`.
+type Foreign = HashMap<NodeId, Arc<DisplayList>>;
+/// Dos listas que se ven igual.
+fn same(a: &DisplayList, b: &DisplayList) -> bool {
+    a.items == b.items
+        && a.fonts.len() == b.fonts.len()
+        && a.fonts.iter().zip(&b.fonts).all(|(a, b)| a.key() == b.key())
+        && a.images.len() == b.images.len()
+        && a.images.iter().zip(&b.images).all(|(a, b)| Arc::ptr_eq(a, b))
+}
+
 /// Imagen de origen (para saber que sigue viva) y la que se obtuvo de ella.
 type Derived = (Arc<Bitmap>, Arc<Bitmap>);
 
@@ -71,6 +82,8 @@ pub(crate) struct Canvas {
     ready: Option<Composition>,
     /// `<svg>` del documento ya convertidos: (generacion de estilos, version del documento).
     vectors: HashMap<NodeId, Vector>,
+    /// `<svg>` convertidos desde que se abrio la pagina (para medir el trabajo en las pruebas).
+    pub converted: u64,
     /// Mosaicos de imagenes de fondo pequenas.
     pub(self) tiles: HashMap<(usize, u32, u32), Derived>,
 }
@@ -109,7 +122,7 @@ impl Canvas {
     }
 
     pub fn memory(&self) -> usize {
-        let vectors: usize = self.vectors.values().map(|v| v.3.bytes()).sum();
+        let vectors: usize = self.vectors.values().map(|v| v.3.bytes() + v.4.values().map(|f| f.bytes()).sum::<usize>()).sum();
         let tiles: usize = self.tiles.values().map(|t| t.1.bytes()).sum();
         vectors + tiles + self.frame.as_ref().map_or(0, |f| f.memory())
     }
@@ -966,27 +979,27 @@ impl<'a> Painter<'a> {
         let key = (self.v.style_gen, self.doc.version());
         let size = (r.w.to_bits(), r.h.to_bits());
         let dest = self.scaled(r);
-        // Con HTML dentro se convierte en cada fotograma: puede cambiar sin que cambie el documento.
+        // El HTML de dentro puede cambiar sin que cambie el documento: se vuelve a pintar y solo se
+        // convierte si sale distinto.
         let foreign = self.foreign(n);
-        let cached = self.canvas.vectors.get(&n).filter(|c| foreign.is_empty() && (c.0, c.1) == key && c.2 == size).map(|c| c.3.clone());
+        let same_inside = |old: &Foreign| old.len() == foreign.len() && old.iter().all(|(n, a)| foreign.get(n).is_some_and(|b| same(a, b)));
+        let cached = self.canvas.vectors.get(&n).filter(|c| (c.0, c.1) == key && c.2 == size && same_inside(&c.4)).map(|c| c.3.clone());
         let list = cached.unwrap_or_else(|| {
             let shaper = self.v.shared.shaper();
-            let mut pics = svg::Pictures { zoom: self.s, foreign, ..Default::default() };
+            let mut pics = svg::Pictures { zoom: self.s, foreign: foreign.clone(), ..Default::default() };
+            self.canvas.converted += 1;
             let l = Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w, r.h), Some(&*self.v.shared), &mut pics));
             // Con imagenes puede cambiar sin que cambie el documento (otro fotograma, pixeles que
             // llegan): se convierte en cada fotograma, que ademas dice que siguen a la vista.
-            let key = if pics.used || !pics.foreign.is_empty() { (u64::MAX, u64::MAX) } else { key };
-            let old = self.canvas.vectors.insert(n, (key.0, key.1, size, l.clone()));
+            let key = if pics.used { (u64::MAX, u64::MAX) } else { key };
+            let old = self.canvas.vectors.remove(&n);
             // Si sale igual, se conserva la anterior para no repintarla.
-            let same =
-                |a: &DisplayList| a.items == l.items && a.images.len() == l.images.len() && a.images.iter().zip(&l.images).all(|(a, b)| Arc::ptr_eq(a, b));
-            match old {
-                Some(o) if o.2 == size && same(&o.3) => {
-                    self.canvas.vectors.insert(n, (key.0, key.1, size, o.3.clone()));
-                    o.3
-                }
+            let kept = match old {
+                Some(o) if o.2 == size && same(&o.3, &l) => o.3,
                 _ => l,
-            }
+            };
+            self.canvas.vectors.insert(n, (key.0, key.1, size, kept.clone(), foreign));
+            kept
         });
         if !list.items.is_empty() {
             self.rec.embed(&list, dest, (self.s, self.s), Arc::as_ptr(&list) as usize as u64);

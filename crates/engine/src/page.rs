@@ -1634,6 +1634,11 @@ impl Page {
         self.doc.as_ref().map_or(0, |d| d.view.boxes_laid_out)
     }
 
+    /// Cuantas veces se ha convertido un `<svg>` del documento en ordenes de pintado.
+    pub fn svg_conversions(&self) -> u64 {
+        self.doc.as_ref().map_or(0, |d| d.view.canvas.converted)
+    }
+
     /// Elementos que recalcularon las pasadas de estilos del documento actual.
     pub fn restyled_elements(&self) -> u64 {
         self.doc.as_ref().map_or(0, |d| d.view.restyled_elements)
