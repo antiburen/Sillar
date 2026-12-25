@@ -54,10 +54,17 @@ impl Window {
         c.cx.host.try_borrow_mut().ok()?.input_frame(Some(&doc))
     }
 
+    /// El elemento con foco y la seleccion del documento en blanco al final de `path`.
+    pub fn frame_state(&self, path: &[(NodeId, u32)]) -> Option<FrameState> {
+        let c = find(&self.cx, path)?;
+        let focused = c.cx.page.borrow().focused;
+        Some((focused, crate::range::selection_points(&c.cx)))
+    }
+
     /// El boton central sobre `link`, un enlace del destino a `url`: pide abrirlo aparte.
     pub fn open_link(&mut self, url: &str, link: NodeId) {
         let Ok(url) = rsm_url::Url::parse(url) else { return };
-        self.run_aimed((), move |cx, rt| {
+        self.run(move |cx, rt| {
             let _ = rsm_webapi_core::window_api::navigate_from(cx, rt, url, false, "_blank", Some(link));
         });
     }
@@ -70,19 +77,23 @@ impl Window {
         out
     }
 
-    /// Como [`Window::run`], en el destino si lo hay. `gone` si ya se retiro.
-    pub(super) fn run_aimed<R: Copy + 'static>(&mut self, gone: R, f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
-        let Some((c, realm)): Option<(Rc<Cx>, RealmId)> = self.aim.clone() else { return self.run(f) };
-        self.run(move |top, rt| {
+    /// [`Window::run`] en el destino `c`; `None` si ya se retiro.
+    #[track_caller]
+    pub(super) fn run_aimed<R: 'static>(&mut self, (c, realm): (Rc<Cx>, RealmId), f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
+        self.run_top(move |top, rt| {
             if is_retired(&c) {
-                return gone;
+                return None;
             }
             let out = in_realm(rt, realm, |rt| f(&c, rt));
             // Un oyente cortado por tiempo se avisa desde la ventana.
             if c.terminated.replace(false) {
                 top.terminated.set(true);
             }
-            out
+            Some(out)
         })
+        .flatten()
     }
 }
+
+/// El elemento con foco de un documento y su seleccion (anclaje y foco).
+pub type FrameState = (Option<NodeId>, Option<((NodeId, u32), (NodeId, u32))>);

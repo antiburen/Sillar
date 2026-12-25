@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 mod dnd;
 pub(crate) use dnd::Dnd;
 pub(crate) mod frame;
+mod framefocus;
 
 /// Desplazamiento de una muesca de rueda o de una flecha, en px CSS.
 const WHEEL_STEP: f32 = 100.0;
@@ -207,7 +208,8 @@ impl Doc {
 
     /// Campo de texto con el foco en el que se puede escribir.
     pub(crate) fn editing(&self) -> Option<NodeId> {
-        let n = self.view.ui.focus?;
+        // En los controles de un marco aun no se escribe.
+        let n = self.view.ui.focus.filter(|_| !self.in_blank_frame())?;
         let doc = self.dom.doc();
         (self.kind(n)?.is_text() && !forms::disabled(doc, n) && doc.attr(n, "readonly").is_none()).then_some(n)
     }
@@ -228,6 +230,9 @@ impl Doc {
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return false };
         if let Some(k) = self.kind(n) {
+            if self.in_blank_frame() {
+                return false;
+            }
             return k != Kind::Hidden && !forms::disabled(doc, n);
         }
         let tab = e.attr("tabindex").and_then(|t| trim(t).parse::<i32>().ok());
@@ -505,6 +510,9 @@ impl Doc {
         if let Some(target) = self.view.ui.pointer_lock
             && self.locked_input(host, target, event)
         {
+            return;
+        }
+        if self.frame_keys(host, event) {
             return;
         }
         match event {
@@ -789,10 +797,11 @@ impl Doc {
         let doc = self.dom.doc();
         let off = disabled_control(doc, h.element);
         self.view.set_active(doc, (!off).then_some(h.element));
-        // Dentro de un marco aun no hay foco, seleccion ni controles.
+        // Pulsar dentro de un marco lleva el teclado a su documento, admita algo el foco o no.
         if self.in_blank_frame() {
-            return self.blur_page();
+            self.js(|w| w.take_focus());
         }
+        let doc = self.dom.doc();
         // El foco va al primer ancestro que lo admite; una etiqueta lo cede a su control.
         // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
         let summary = (h.part == rsm_layout::Part::Summary).then_some(h.element);
@@ -1671,6 +1680,7 @@ impl Doc {
             && !mods.ctrl
             && !mods.alt
             && !mods.meta
+            && !self.in_blank_frame()
             && self.moment_key(n, key, mods.shift)
         {
             return;
@@ -1875,7 +1885,7 @@ impl Doc {
     }
 
     fn type_text(&mut self, text: &str) {
-        if let Some(n) = self.view.ui.focus
+        if let Some(n) = self.view.ui.focus.filter(|_| !self.in_blank_frame())
             && matches!(self.kind(n), Some(Kind::Moment(_)))
         {
             for c in text.chars().filter(|c| !c.is_control()) {
@@ -2033,6 +2043,11 @@ impl Doc {
     }
 
     pub(crate) fn edit(&mut self, host: &mut dyn Host, command: EditCommand, command_id: u32, data: Option<&Clipboard>) {
+        if let Some(step) = self.view.ui.focus.and_then(|n| self.blank_frame(n))
+            && self.in_frame(step, |d| d.edit(host, command, command_id, data))
+        {
+            return;
+        }
         // La pagina cancelo la tecla que pedia esta orden. Las ordenes de un menu llegan tras
         // una pulsacion del raton, que lo olvida.
         let keys: &[u8] = match command {

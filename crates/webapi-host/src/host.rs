@@ -1157,6 +1157,7 @@ pub trait FrameView {
     fn cssom_style(&mut self, node: NodeId, text: &str);
     fn style_attr_applied(&mut self, doc: &Document, node: NodeId) -> bool;
     fn csp_added(&mut self, doc: &Document, header: &str);
+    fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>);
     /// Se va a pintar la pagina: la vista pone al dia lo que se ve de `doc`.
     fn prepare_paint(&mut self, doc: &Document);
 }

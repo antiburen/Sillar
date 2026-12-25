@@ -1803,8 +1803,8 @@ fn a_blank_frame_opens_windows_only_where_allowed() {
     }
 }
 
-/// Pulsar dentro de un marco le quita el foco a la pagina (lo que se teclee ya no va a su campo),
-/// salvo que el documento de dentro cancele la pulsacion.
+/// Pulsar dentro de un marco le quita el foco a la pagina (lo que se teclee ya no va a su campo) y
+/// deja su `<iframe>` como elemento activo, salvo que el documento de dentro cancele la pulsacion.
 #[test]
 fn a_press_inside_a_blank_frame_takes_the_focus_from_the_page() {
     for cancel in [false, true] {
@@ -1815,7 +1815,7 @@ fn a_press_inside_a_blank_frame_takes_the_focus_from_the_page() {
         }
         t.click(20, 22);
         t.text("x");
-        let want = if cancel { ["frame click a 4,6", "i x"] } else { ["blur; frame click a 4,6", "body "] };
+        let want = if cancel { ["frame click a 4,6", "i x"] } else { ["blur; frame click a 4,6", "f "] };
         assert_eq!([heard(&mut t), t.js("(document.activeElement.id || document.activeElement.localName) + ' ' + i.value")], want, "{cancel}");
     }
 }
@@ -2518,4 +2518,203 @@ fn computed_style_of_an_element_in_a_blank_frame() {
     assert_eq!(t.js("try { getComputedStyle(d.createTextNode('t')); 'sin error' } catch (e) { e.name }"), "TypeError");
     // Sin el marco, el objeto que habia queda vacio.
     assert_eq!(t.js("f.remove(); [s.length, s.color].join('|')"), "0|");
+}
+
+/// Un marco en blanco con el cuerpo editable, como los de los editores, y debajo un campo de
+/// contrasena de la pagina; en `r`, los avisos de foco de los dos documentos.
+fn editor() -> Test {
+    let mut t = painted("");
+    t.js("document.body.insertAdjacentHTML('beforeend', '<input id=c type=password style=\"display:block;width:100px;height:20px\">'); \
+          d.body.contentEditable = 'true'; d.body.innerHTML = ''; var r = []; \
+          const note = who => e => r.push(who + ' ' + e.type + ' ' + (e.target.id || e.target.localName || 'win')); \
+          for (const type of ['focus', 'blur', 'focusin', 'focusout']) { addEventListener(type, note('page'), true); w.addEventListener(type, note('frame'), true) } 0");
+    t.paint();
+    t
+}
+
+/// El campo de la pagina, lo escrito en el editor, el activo de cada documento y `hasFocus`.
+fn state(t: &mut Test) -> String {
+    let field = t.value("c");
+    let rest = t.js("var n = e => e ? e.id || e.localName : '-'; \
+                     [d.body.textContent, n(document.activeElement), n(d.activeElement), document.hasFocus(), d.hasFocus()].join(' ')");
+    format!("{field}|{rest}")
+}
+
+/// Con el teclado en un editor de un marco en blanco nada de lo que se teclea llega al campo de la
+/// pagina que lo tenia, lo lleve alli el usuario o un script.
+#[test]
+fn what_is_typed_in_a_blank_frame_never_reaches_the_page_field() {
+    let mut t = editor();
+    t.click_on("c").text("se");
+    t.js("d.body.focus(); 0");
+    t.text("cre").key(Key::Backspace);
+    assert_eq!(state(&mut t), "se|cr f body true true");
+    t.click_on("c").text("to");
+    t.click(100, 50).text("x");
+    assert_eq!(state(&mut t), "seto|crx f body true true");
+}
+
+/// Los avisos van en el orden de Chrome: pierde el foco el elemento y despues su ventana, y lo
+/// ganan la ventana y despues el elemento; el `<iframe>` no recibe ninguno.
+#[test]
+fn focus_moves_between_the_page_and_a_blank_editor_as_in_chrome() {
+    let mut t = editor();
+    t.click_on("c");
+    heard(&mut t);
+    t.click(20, 22);
+    assert_eq!(heard(&mut t), "page blur c; page focusout c; page blur win; frame focus win; frame focus body; frame focusin body");
+    t.click_on("c");
+    assert_eq!(heard(&mut t), "frame blur body; frame focusout body; frame blur win; page focus win; page focus c; page focusin c");
+    assert_eq!(state(&mut t), "| c body true false");
+    // Un script: `contentWindow.focus()` mueve solo las ventanas; `window.focus()` vuelve.
+    t.js("w.focus(); 0");
+    assert_eq!(heard(&mut t), "page blur c; page focusout c; page blur win; frame focus win");
+    t.text("a");
+    t.js("window.focus(); 0");
+    assert_eq!(heard(&mut t), "frame blur win; page focus win");
+    assert_eq!(state(&mut t), "| body body true false");
+    // `iframe.focus()` tambien lleva el teclado dentro.
+    t.js("f.focus(); 0");
+    assert_eq!(heard(&mut t), "page blur win; frame focus win");
+    t.js("f.blur(); 0");
+    assert_eq!(heard(&mut t), "frame blur win; page focus win");
+    // Quitado el marco con el foco no hay avisos, y lo que se teclee no va a ningun campo.
+    t.js("d.body.focus(); 0");
+    heard(&mut t);
+    t.js("f.remove(); 0");
+    assert_eq!(heard(&mut t), "");
+    t.text("z");
+    assert_eq!(t.value("c"), "");
+    assert_eq!(t.js("document.activeElement.localName"), "body");
+}
+
+/// Con el teclado dentro, la ventana del sistema que se va avisa al documento del marco; el
+/// tabulador sigue desde el marco por la pagina; y el navegador solo se entera cuando el teclado
+/// estaba en otro documento de la pestana.
+#[test]
+fn a_blank_editor_hears_the_window_leave_and_tab_goes_on_in_the_page() {
+    let mut t = editor();
+    t.click(20, 22);
+    heard(&mut t);
+    t.input(InputEvent::Focus(false));
+    assert_eq!(heard(&mut t), "frame blur body; frame focusout body; frame blur win");
+    t.input(InputEvent::Focus(true));
+    assert_eq!(heard(&mut t), "frame focus win; frame focus body; frame focusin body");
+    t.key(Key::Tab);
+    assert_eq!(state(&mut t), "| c body true false");
+    t.js("d.body.focus(); f.focus(); w.focus(); window.focus(); 0");
+    assert!(t.host.window_ops.is_empty(), "{:?}", t.host.window_ops);
+    t.page.set_frame_focus(&mut t.host, FrameFocus::Elsewhere);
+    t.js("d.body.focus(); 0");
+    assert_eq!(t.host.window_ops, [WindowOp::FocusSelf]);
+}
+
+/// `designMode`, como los editores antiguos: pulsar en el vacio del cuerpo ya deja escribir.
+#[test]
+fn a_blank_frame_in_design_mode_is_typed_into() {
+    let mut t = editor();
+    t.js("d.body.removeAttribute('contenteditable'); d.designMode = 'on'; d.body.innerHTML = '<p style=\"margin:0\">ab</p>'; 0");
+    t.paint();
+    t.click(100, 50).text("z");
+    assert_eq!(t.js("d.body.textContent"), "abz");
+}
+
+/// Un documento de dentro que cambia mientras corren sus avisos de foco o de teclado no rompe
+/// nada, y la tecla no acaba en otro sitio.
+#[test]
+fn a_blank_editor_that_changes_during_its_own_events_passes_no_key_on() {
+    for change in ["f.remove()", "d.open(); d.write('<p>nuevo</p>'); d.close()", "f.src = '/otra.html'", "c.focus()"] {
+        for on in ["focus", "keydown"] {
+            let mut t = editor();
+            t.js(&format!("d.body.addEventListener('{on}', () => {{ {change} }}); 0"));
+            t.click_on("c");
+            t.click(20, 22);
+            t.input(InputEvent::KeyDown { key: Key::Other, mods: Modifiers::default(), vk: 88 });
+            t.text("x");
+            let typed = t.value("c");
+            // Solo si el propio aviso devuelve el foco al campo le llega lo tecleado.
+            assert_eq!(typed, if change == "c.focus()" { "x" } else { "" }, "{change} en {on}");
+        }
+    }
+    // Tambien si cambia al perderlo: lo tecleado va al campo pulsado.
+    for change in ["f.remove()", "d.open(); d.write('<p>nuevo</p>'); d.close()", "f.src = '/otra.html'"] {
+        let mut t = editor();
+        t.click(20, 22);
+        t.js(&format!("d.body.addEventListener('blur', () => {{ {change} }}); 0"));
+        t.click_on("c").text("x");
+        assert_eq!(t.value("c"), "x", "{change}");
+    }
+    let mut t = editor();
+    t.js("c.addEventListener('blur', () => f.remove()); 0");
+    t.click_on("c");
+    t.click(20, 22).text("x");
+    assert_eq!(t.value("c"), "");
+    // Un campo que al perder el foco lo recupera no deja que el marco se lleve el teclado.
+    let mut t = editor();
+    t.js("c.addEventListener('blur', () => c.focus()); 0");
+    t.click_on("c");
+    t.click(20, 22).text("x");
+    assert_eq!((t.value("c").as_str(), t.js("d.body.textContent").as_str()), ("x", ""));
+}
+
+/// Las ordenes de editar las cumple el documento con el teclado; la que cancelo su tecla, ninguno,
+/// tampoco si el aviso llevo el foco a la pagina.
+#[test]
+fn edit_commands_go_to_the_blank_editor_and_stay_cancelled() {
+    for (listener, field, editor_text) in [("e.preventDefault()", "", ""), ("e.preventDefault(); c.focus()", "", ""), ("", "", "pegado")] {
+        let mut t = editor();
+        t.js(&format!("d.body.addEventListener('keydown', e => {{ {listener} }}); 0"));
+        t.click(20, 22);
+        t.input(InputEvent::KeyDown { key: Key::Other, mods: Modifiers { ctrl: true, ..Default::default() }, vk: 86 });
+        t.page.edit(&mut t.host, EditCommand::Paste, 1, Some(&Clipboard { text: Some("pegado".into()), ..Default::default() }));
+        assert_eq!((t.value("c").as_str(), t.js("d.body.textContent").as_str()), (field, editor_text), "{listener}");
+    }
+}
+
+/// Lo que sigue a un `keydown` cancelado no se escribe en ninguna parte, tampoco si el manejador
+/// llevo el foco fuera del marco.
+#[test]
+fn the_text_of_a_key_cancelled_in_a_blank_editor_is_written_nowhere() {
+    for listener in ["e.preventDefault()", "e.preventDefault(); c.focus()"] {
+        let mut t = editor();
+        t.js(&format!("d.body.addEventListener('keydown', e => {{ {listener} }}); 0"));
+        t.click(20, 22);
+        t.input(InputEvent::KeyDown { key: Key::Other, mods: Modifiers::default(), vk: 88 }).text("x");
+        assert_eq!((t.value("c").as_str(), t.js("d.body.textContent").as_str()), ("", ""), "{listener}");
+    }
+}
+
+/// Lo de dentro de un marco en blanco no se ofrece al gestor de contrasenas ni se guarda, ni recibe
+/// lo que se rellena en la pagina.
+#[test]
+fn fields_in_a_blank_frame_get_no_password_and_are_not_remembered() {
+    let mut t = editor();
+    t.js("d.body.contentEditable = 'false'; d.body.innerHTML = '<form action=x><input id=u><input id=p type=password><button>ok</button></form>'; 0");
+    t.paint();
+    // Pulsar en un campo de dentro aun no lo enfoca: en ellos no se escribe.
+    t.click(20, 22).text("y");
+    assert_eq!(t.js("d.activeElement.localName + '/' + d.getElementById('u').value"), "body/");
+    t.click_on("c");
+    let offered = t.host.autofill.iter().flatten().last().map(|field| field.id);
+    let before = t.host.autofill.iter().flatten().count();
+    t.js("var p = d.getElementById('p'); d.getElementById('u').value = 'ana'; p.value = 'secreto'; p.focus(); 0");
+    t.key(Key::Enter).tick(20);
+    t.paint();
+    // Con el boton si se envia; del marco no sale la contrasena para guardarla.
+    t.js("var sent = 0; d.forms[0].onsubmit = e => { e.preventDefault(); sent++ }; \
+          var f = document.querySelector('iframe'); f.style.width = '300px'; f.style.height = '200px'; 0");
+    t.paint();
+    let at = t.js("var f = document.querySelector('iframe').getBoundingClientRect(), b = d.querySelector('button').getBoundingClientRect(); \
+                   [f.x + b.x + b.width / 2 + 2, f.y + b.y + b.height / 2 + 2].map(Math.round).join(' ')");
+    let at: Vec<i32> = at.split(' ').filter_map(|x| x.parse().ok()).collect();
+    t.click(at[0], at[1]).tick(20);
+    t.paint();
+    assert_eq!(t.js("sent"), "1");
+    assert_eq!(t.host.autofill.iter().flatten().count(), before);
+    assert!(t.host.submitted.is_empty());
+    let Some(field) = offered else { panic!("el campo de la pagina no se ofrecio") };
+    t.page.autofill(&mut t.host, field, &[(rsm_engine::autofill::Role::CurrentPassword, "clave".into())]);
+    assert_eq!(t.js("d.getElementById('p').value + '/' + d.getElementById('u').value"), "secreto/ana");
+    let saved = format!("{:?}", t.page.save_forms());
+    assert!(!saved.contains("secreto"), "{saved}");
 }

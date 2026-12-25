@@ -41,6 +41,10 @@ fn focusable(cx: &Cx, n: NodeId) -> bool {
 /// Mueve el foco con sus eventos (`blur`, `focusout`, `focus`, `focusin`).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) -> Res<()> {
+    // Con marcos en blanco el teclado pasa antes de un documento a otro.
+    if (crate::areas::areas().focus_moves)(cx, rt, new)? {
+        return Ok(());
+    }
     let old = cx.page.borrow().focused;
     if old == new {
         return Ok(());

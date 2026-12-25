@@ -321,6 +321,15 @@ impl Window {
     /// Ademas, lo que ocupe el hilo mas de la cuenta queda anotado como tarea larga.
     #[track_caller]
     pub(crate) fn run<R: 'static>(&mut self, f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
+        // Con la entrada en el documento de un marco, lo que se le pida es de el.
+        match self.aim.clone() {
+            Some(aim) => self.run_aimed(aim, f),
+            None => self.run_top(f),
+        }
+    }
+
+    #[track_caller]
+    pub(super) fn run_top<R: 'static>(&mut self, f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
         let start = rsm_webapi_core::window_api::coarse_now(&self.cx);
         let out = self.run_untimed(f);
         let spent = rsm_webapi_core::window_api::coarse_now(&self.cx) - start;
@@ -1686,7 +1695,7 @@ impl Window {
     /// `setPointerCapture`, con sus avisos, y dice que elemento la tiene. Con `release` la suelta,
     /// como toca tras `pointerup`.
     pub fn pointer_capture(&mut self, event: crate::TrustedEvent, release: bool) -> Option<NodeId> {
-        self.run_aimed(None, move |cx, rt| rsm_webapi_dom::pointer::process(cx, rt, &event, release).ok().flatten()).flatten()
+        self.run(move |cx, rt| rsm_webapi_dom::pointer::process(cx, rt, &event, release).ok().flatten()).flatten()
     }
     /// Como [`Window::dispatch_event`], con los ms que el evento espero antes de llegar aqui
     /// (Event Timing los cuenta como retraso de entrada).
@@ -1694,7 +1703,7 @@ impl Window {
         // Event Timing solo en la ventana: sus entradas esperan a que se pinte, y eso solo se le dice
         // a ella.
         let timed = self.aim.is_none();
-        self.run_aimed(true, move |cx, rt| {
+        self.run(move |cx, rt| {
             let timing = input_timing(&event).filter(|_| timed).and_then(|(ty, cancelable)| {
                 let entry = rsm_webapi_perf::input::dispatching(cx, rt, ty, queued).ok()??;
                 Some((entry, cancelable))
@@ -1742,6 +1751,12 @@ impl Window {
             let _ = rsm_webapi_perf::kinds::layout_shift(cx, rt, value, &moved);
         });
     }
+    /// El teclado pasa al documento de destino (una pulsacion sobre su marco).
+    pub fn take_focus(&mut self) {
+        self.run(|cx, rt| {
+            let _ = rsm_webapi_frames::focus::take(cx, rt);
+        });
+    }
     /// Mueve el foco por una accion del usuario (con sus eventos).
     pub fn set_focus(&mut self, node: Option<NodeId>) {
         self.run(move |cx, rt| {
@@ -1764,7 +1779,7 @@ impl Window {
     /// La ventana del sistema se va o vuelve estando el foco en este documento.
     pub fn window_switched(&mut self, on: bool) {
         self.run(move |cx, rt| {
-            let _ = crate::focus::window_switched(cx, rt, on);
+            let _ = rsm_webapi_frames::focus::switched(cx, rt, on);
         });
     }
     /// Valor escrito por el usuario en un control. El integrador despacha
@@ -1812,7 +1827,7 @@ impl Window {
     }
     /// Elemento con el foco.
     pub fn focused(&self) -> Option<NodeId> {
-        self.cx.page.borrow().focused
+        self.aim.as_ref().map_or(&self.cx, |a| &a.0).page.borrow().focused
     }
     /// Seleccion actual: (anclaje, foco) como puntos frontera.
     pub fn selection(&mut self) -> Option<((NodeId, u32), (NodeId, u32))> {
@@ -1848,16 +1863,15 @@ impl Window {
     }
     /// El usuario escribe, borra, pega o deshace en el editable de la seleccion.
     pub fn user_edit(&mut self, edit: UserEdit) {
-        let c = self.cx.clone();
-        self.run(move |_, rt| {
-            let _ = crate::editing::user(&c, rt, &edit);
+        self.run(move |cx, rt| {
+            let _ = crate::editing::user(&cx.self_rc(), rt, &edit);
         });
     }
     /// Composicion con IME en el editable: texto provisional o, con `done`, definitivo.
     pub fn compose(&mut self, text: &str, done: bool) {
-        let (c, text) = (self.cx.clone(), text.to_string());
-        self.run(move |_, rt| {
-            let _ = crate::editing::compose(&c, rt, &text, done);
+        let text = text.to_string();
+        self.run(move |cx, rt| {
+            let _ = crate::editing::compose(&cx.self_rc(), rt, &text, done);
         });
     }
 
@@ -2079,6 +2093,8 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     set_window_opener: rsm_webapi_frames::windows::set_opener,
     window_closing: rsm_webapi_frames::windows::closing,
     window_close: rsm_webapi_frames::windows::close,
+    take_focus: rsm_webapi_frames::focus::take,
+    focus_moves: rsm_webapi_frames::focus::moves,
     window_open: rsm_webapi_frames::windows::open,
     fullscreen_element: rsm_webapi_fullscreen::element_extras,
     fullscreen_video: rsm_webapi_fullscreen::video_extras,

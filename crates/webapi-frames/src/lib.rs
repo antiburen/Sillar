@@ -7,6 +7,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 pub mod blank;
+pub mod focus;
 pub mod frames;
 pub mod identity;
 pub mod javascript;

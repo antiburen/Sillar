@@ -128,6 +128,9 @@ pub struct Areas {
     pub crypto_register: Register,
     /// Quita del global lo que esta ventana no puede ofrecer (tambien en un marco en blanco).
     pub hide_unsupported: fn(&Cx, &mut Runtime) -> Res<()>,
+    /// El foco entre documentos en blanco (`rsm-webapi-frames`, `focus`).
+    pub take_focus: fn(&Cx, &mut Runtime) -> Res<()>,
+    pub focus_moves: fn(&Cx, &mut Runtime, Option<NodeId>) -> Res<bool>,
     /// `PluginArray`, `MimeTypeArray`, `Plugin` y `MimeType` (los del visor de PDF).
     pub plugins_register: Register,
     /// `FileList` (area de archivos elegidos), y lo que anade a `HTMLInputElement`.
@@ -387,6 +390,8 @@ static SIN_AREAS: Areas = Areas {
     canvas_install: |_, _| Ok(()),
     crypto_register: |_, _, _| Ok(()),
     hide_unsupported: |_, _| Ok(()),
+    take_focus: |_, _| Ok(()),
+    focus_moves: |_, _, _| Ok(false),
     plugins_register: |_, _, _| Ok(()),
     files_register: |_, _, _| Ok(()),
     files_input: |c| c,

@@ -1108,7 +1108,8 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("matchMedia", 1, match_media)
         .method("getSelection", 0, crate::range::get_selection)
         .method("getComputedStyle", 1, |cx, rt, c| (crate::areas::areas().computed_style)(cx, rt, c))
-        .method("focus", 0, |cx, _, _| {
+        .method("focus", 0, |cx, rt, _| {
+            (crate::areas::areas().take_focus)(cx, rt)?;
             cx.host().focus_wanted(None);
             UNDEF
         })

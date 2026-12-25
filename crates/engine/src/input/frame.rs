@@ -30,6 +30,8 @@ impl InputState {
     /// que se le dijo al anfitrion del cursor y del enlace.
     fn take_over(&mut self, from: &mut InputState) {
         (self.mods, self.left, self.vk, self.movement, self.at) = (from.mods, from.left, from.vk, from.movement, from.at);
+        // Lo cancelado lo esta vaya donde vaya lo que sigue a la tecla.
+        std::mem::swap(&mut self.keydown_cancelled, &mut from.keydown_cancelled);
         std::mem::swap(&mut self.cursor, &mut from.cursor);
         std::mem::swap(&mut self.link, &mut from.link);
     }
@@ -58,13 +60,20 @@ impl Doc {
             return false;
         }
         let path: Vec<_> = self.levels.iter().map(|l| l.step).chain([step]).map(|s| (s.element, s.document)).collect();
-        let mut tree = Tree::empty();
-        if !self.dom.script_mut().is_some_and(|s| s.window.swap_frame_tree(&path, &mut tree)) {
+        let (mut tree, mut state) = (Tree::empty(), None);
+        let swapped = self.dom.script_mut().is_some_and(|s| {
+            state = s.window.frame_state(&path);
+            s.window.swap_frame_tree(&path, &mut tree)
+        });
+        if !swapped {
             return false;
         }
         let Some((_, mut view)) = self.view.frames.remove(&step.element) else { return false };
         let input = view.frame_input.take().map_or_else(InputState::default, |i| *i);
         self.enter(step, false, view, tree, input);
+        if let Some(state) = state {
+            self.frame_state(state);
+        }
         true
     }
 
@@ -143,14 +152,6 @@ impl Doc {
         }
     }
 
-    /// Lo que se pulsa dentro de un marco le quita el foco a la pagina, como en Chrome: lo que se
-    /// teclee despues no va a su campo. (El foco aun no pasa al documento de dentro.)
-    pub(crate) fn blur_page(&mut self) {
-        let path = self.surface();
-        self.focus(None, false);
-        self.sink(&path);
-    }
-
     /// Si `hit`, lo que la prueba de impacto da en `(x, y)`, es un marco que muestra un documento
     /// en blanco: el marco, con el punto dentro de el.
     pub(crate) fn frame_under(&mut self, hit: Option<Hit>, x: f32, y: f32) -> Option<(FrameStep, f32, f32)> {
@@ -158,17 +159,9 @@ impl Doc {
             return None;
         }
         let n = hit.filter(|h| !h.scrollbar)?.element;
-        let frame = self.dom.doc().element(n).is_some_and(|e| e.is_html("iframe") || e.is_html("frame"));
-        if !frame || self.view.blank.elsewhere.contains(&n) {
-            return None;
-        }
+        let step = self.blank_frame(n)?;
         let (cx, cy) = frame_point(&self.view, n, x, y, true)?;
-        // Uno vacio que nadie ha medido ni pintado aun no tiene vista, y puede tener oyentes.
-        let document = match self.view.frames.get(&n) {
-            Some(c) => c.0,
-            None => self.js(move |w| w.frame_for_input(n)).flatten()?,
-        };
-        Some((FrameStep { element: n, document }, cx, cy))
+        Some((step, cx, cy))
     }
 
     /// `(x, y)` cae sobre el contenido del marco `n`, que es de otro documento.

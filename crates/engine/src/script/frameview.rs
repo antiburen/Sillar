@@ -233,6 +233,9 @@ impl FrameView for FrameBridge<'_> {
     fn prepare_paint(&mut self, doc: &Document) {
         self.0.view((), |v, now| v.prepare_picture(doc, now));
     }
+    fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
+        self.0.view((), |v, _| v.blank_focus_changed(doc, node));
+    }
     fn csp_added(&mut self, doc: &Document, header: &str) {
         let policies = w::CspPolicy::parse_list(header);
         self.0.view((), |v, _| v.add_style_csp(doc, &policies));

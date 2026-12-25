@@ -65,7 +65,8 @@ impl Doc {
     /// teclado cambiaria de documento, se le pide al anfitrion.
     pub(crate) fn focus_wanted(&mut self, host: &mut dyn Host, n: Option<NodeId>) {
         let at = self.view.env.frame_focus;
-        match n.filter(|&n| self.frames.node(key(n)) == Some(n)).map(key) {
+        // Un marco en blanco lo atiende este documento: el teclado no va a otro.
+        match n.filter(|&n| self.frames.node(key(n)) == Some(n) && self.blank_frame(n).is_none()).map(key) {
             Some(k) if at != FrameFocus::Child(k) => host.window_op(w::WindowOp::Focus(w::WindowRef::Child(k)), None),
             None if at != FrameFocus::Here => host.window_op(w::WindowOp::FocusSelf, None),
             _ => {}

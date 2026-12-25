@@ -456,6 +456,18 @@ impl Host for BlankHost {
         }
         Some(self.document)
     }
+    /// Como la de quien contiene el marco, si su foco esta en el.
+    fn has_focus(&mut self) -> bool {
+        let held = self.step().is_some_and(|(parent, step)| parent.page.borrow().focused == Some(step.element));
+        held && self.with(false, |h| h.has_focus())
+    }
+    /// Si el teclado de la pestana esta en otro documento, quien contiene el marco lo pide.
+    fn focus_wanted(&mut self, _: Option<NodeId>) {
+        self.with((), |h| h.focus_wanted(None));
+    }
+    fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
+        self.changed(|v| v.focus_changed(doc, node));
+    }
     /// Las ventanas que abre salen por quien lo contiene: el navegador ve la pagina, con su origen,
     /// su CSP y su gesto. `close()` de su propia ventana y `opener` no salen.
     fn window_op(&mut self, op: WindowOp) {
