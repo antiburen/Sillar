@@ -1783,7 +1783,7 @@ impl View {
     pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
         let modal = self.modal_dialog(doc);
         let within = |i: &_, p| crate::paint::clip::within(self, doc, i, p);
-        let hit = self.layout.hit_test_where(x, y, &within, &|n| !doc.is_inert(n, modal)).map(|h| svg::hit::refine(self, doc, h));
+        let hit = self.layout.hit_test_where(x, y, &within, &|n| !doc.is_inert(n, modal)).map(|h| svg::refine(self, doc, h));
         match self.transition_hit(doc, x, y) {
             Some(cover) if hit.as_ref().is_none_or(|h| !h.scrollbar) => Some(cover),
             _ => hit,

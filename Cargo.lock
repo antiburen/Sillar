@@ -191,6 +191,7 @@ dependencies = [
  "rsm-editing",
  "rsm-engine-highlight",
  "rsm-engine-media",
+ "rsm-engine-svg",
  "rsm-formvalue",
  "rsm-gfx",
  "rsm-html",
@@ -241,6 +242,19 @@ dependencies = [
  "rsm-url",
  "rsm-webapi-host",
  "rsm-webapi-media",
+]
+
+[[package]]
+name = "rsm-engine-svg"
+version = "0.1.0"
+dependencies = [
+ "rsm-css",
+ "rsm-dom",
+ "rsm-gfx",
+ "rsm-layout",
+ "rsm-svg",
+ "rsm-text",
+ "rsm-webapi-host",
 ]
 
 [[package]]

@@ -56,6 +56,7 @@ rsm-pictures = { path = "crates/pictures" }
 rsm-engine = { path = "crates/engine" }
 rsm-engine-highlight = { path = "crates/engine-highlight" }
 rsm-engine-media = { path = "crates/engine-media" }
+rsm-engine-svg = { path = "crates/engine-svg" }
 rsm-protocol = { path = "crates/protocol" }
 rsm-webapi-host = { path = "crates/webapi-host" }
 rsm-webapi-core = { path = "crates/webapi-core" }

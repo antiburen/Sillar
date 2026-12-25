@@ -29,6 +29,7 @@ rsm-view-transition.workspace = true
 rsm-drag.workspace = true
 rsm-engine-highlight.workspace = true
 rsm-engine-media.workspace = true
+rsm-engine-svg.workspace = true
 rsm-pictures.workspace = true
 rsm-webfonts.workspace = true
 rsm-pool.workspace = true

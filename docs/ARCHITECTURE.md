@@ -349,6 +349,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | print | codec, compose, gfx, text | PDF of the printed sheets, written in pieces; no I/O, DOM or scripts |
 | engine-highlight | css, dom, editing, gfx, layout, webapi-cssom | what the ranges of `CSS.highlights` paint: backgrounds and letter changes from `::highlight()`, without the engine's document |
 | engine-media | compose, css, dom, editing, gfx, layout, media, strings, text, url, webapi-host, webapi-media | `<audio>` and `<video>`: player state, audio outputs, native controls and subtitles, without the engine's document |
+| engine-svg | css, dom, gfx, layout, svg, text, webapi-host | an inline `<svg>` already laid out: where its contents fall on screen, hit testing and what the SVG DOM asks, without the engine's document |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
 | host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, gpuhost, mediahost, headerpolicy | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |

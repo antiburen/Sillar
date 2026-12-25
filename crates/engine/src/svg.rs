@@ -2,43 +2,27 @@
 //! encontro el layout.
 
 pub(crate) use rsm_svg::{
-    Clip, Hidden, MAX_TRACKED_USES, Pictures, Reference, Stage, SvgSize, ctm, geometry, html_clip, html_filter, html_mask, natural_size, needs_hidden_styles,
-    page_hidden_styles, parse_color, path_contains, point_in, render, sprites, stages, text_chars, text_span, viewport_of,
+    Clip, Hidden, MAX_TRACKED_USES, Pictures, Reference, Stage, SvgSize, html_clip, html_filter, html_mask, natural_size, needs_hidden_styles, page_hidden_styles,
+    parse_color, path_contains, render, sprites, stages,
 };
 
-use crate::view::{Shared, allowed};
-use rsm_dom::NodeId;
+use crate::view::{Shared, View, allowed};
+use rsm_dom::{Document, NodeId};
+use rsm_engine_svg::Page;
+use rsm_layout::Hit;
 use rsm_url::Url;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) mod hit {
-    use crate::view::View;
-    use rsm_dom::{Document, Namespace};
-    use rsm_layout::{Hit, Part};
+/// La pagina de `v` para lo que se pregunta de un `<svg>` en linea ya colocado.
+pub(crate) fn page<'a>(v: &'a View, doc: &'a Document) -> Page<'a> {
+    Page { doc, styles: &v.styles, hidden: &v.svg_hidden.1, layout: &v.layout, shaper: v.shared.shaper(), resources: &*v.shared }
+}
 
-    /// Afina lo que encontro el layout: si el punto cae en un `<svg>` en linea, el elemento de SVG
-    /// que hay debajo (o el propio `<svg>` si no hay ninguno).
-    pub(crate) fn refine(v: &View, doc: &Document, h: Hit) -> Hit {
-        if h.scrollbar || h.part != Part::Element || !doc.element(h.element).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"svg") {
-            return h;
-        }
-        let Some(st) = v.styles.style(h.element) else { return h };
-        // El contenido se pinta en la caja de contenido; el punto viene respecto a la de borde.
-        // Caja de relleno respecto a la de borde; el relleno (`padding`) sale de la diferencia entre
-        // las cajas de relleno y de contenido de una caja cualquiera con ese estilo.
-        let pb = v.layout.client_rect(h.element);
-        let probe = rsm_layout::Rect::new(0.0, 0.0, pb.w, pb.h);
-        let (outer, inner) = (crate::paint::padding_box(&st, probe), crate::paint::content_box(&st, probe));
-        let (w, ht) = ((pb.w - (outer.w - inner.w)).max(0.0), (pb.h - (outer.h - inner.h)).max(0.0));
-        let (x, y) = (h.x - pb.x - (inner.x - outer.x), h.y - pb.y - (inner.y - outer.y));
-        let shaper = v.shared.shaper();
-        match rsm_svg::hit_test(doc, Some((&v.styles, &v.svg_hidden.1)), &shaper, h.element, w, ht, x, y, Some(&*v.shared)) {
-            Some(n) => Hit { node: n, element: n, ..h },
-            None => h,
-        }
-    }
+/// Afina lo que encontro el layout hasta las formas de un `<svg>` en linea.
+pub(crate) fn refine(v: &View, doc: &Document, h: Hit) -> Hit {
+    page(v, doc).refine(h, crate::paint::padding_box, crate::paint::content_box)
 }
 
 impl rsm_svg::Resources for Shared {

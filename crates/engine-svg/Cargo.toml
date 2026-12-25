@@ -1,0 +1,19 @@
+[package]
+name = "rsm-engine-svg"
+description = "Un <svg> en linea ya colocado: geometria en la ventana, punteria y lo que preguntan los guiones, sin el documento del motor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-css.workspace = true
+rsm-dom.workspace = true
+rsm-gfx.workspace = true
+rsm-layout.workspace = true
+rsm-svg.workspace = true
+rsm-text.workspace = true
+rsm-webapi-host.workspace = true
+
+[lints]
+workspace = true
