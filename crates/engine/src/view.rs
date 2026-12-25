@@ -126,6 +126,7 @@ pub(crate) struct Env {
     /// Lo que el `sandbox` del documento le quita (ver [`crate::Page::set_sandbox`]).
     pub opaque_origin: bool,
     pub forms_blocked: bool,
+    pub scripts_blocked: bool,
     pub sandbox_navigation: Option<(bool, bool)>,
     /// Formatos de medios que el sistema decodifica, si ya se sabe.
     pub formats: Option<rsm_media::mime::Formats>,

@@ -57,7 +57,13 @@ impl Doc {
             }
         };
         let now = clock.now();
-        let csp: Vec<String> = head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("content-security-policy")).map(|h| h.1.clone()).collect();
+        let mut csp: Vec<String> = head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("content-security-policy")).map(|h| h.1.clone()).collect();
+        // Aislado sin `allow-scripts`: el analizador va como sin scripts (se ve `noscript`) y una
+        // politica aparte impide que la ventana ejecute nada, lo ponga quien lo ponga.
+        let blocked = env.scripts_blocked;
+        if blocked {
+            csp.push("script-src 'none'".to_string());
+        }
         let csp_report_only: Vec<String> =
             head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("content-security-policy-report-only")).map(|h| h.1.clone()).collect();
         let csp_policies = csp
@@ -69,7 +75,7 @@ impl Doc {
             let content_type = if mime.is_empty() { "text/html" } else { &mime };
             Script::new(
                 o,
-                parser(true),
+                parser(!blocked),
                 (&url, content_type, charset.as_deref().unwrap_or("UTF-8")),
                 csp.clone(),
                 (now, clock),
@@ -93,7 +99,7 @@ impl Doc {
             }
             None => Dom::plain(parser(false)),
         };
-        env.scripting = dom.scripted();
+        env.scripting = dom.scripted() && !blocked;
         let language = script.as_ref().and_then(|o| o.languages.first().cloned());
         let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
         let offset = script.as_ref().and_then(|o| o.time_zone.iter().rev().find(|c| c.from_ms <= utc).map(|c| c.offset_s));

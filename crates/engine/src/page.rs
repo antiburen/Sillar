@@ -378,6 +378,7 @@ impl Page {
             frame_margin: (None, None),
             opaque_origin: false,
             forms_blocked: false,
+            scripts_blocked: false,
             sandbox_navigation: None,
             formats: None,
             video_overlay: false,
@@ -418,6 +419,13 @@ impl Page {
     pub fn set_sandbox(&mut self, opaque_origin: bool, forms_blocked: bool) {
         self.env.opaque_origin = opaque_origin;
         self.env.forms_blocked = forms_blocked;
+    }
+
+    /// El `sandbox` sin `allow-scripts`, para los documentos que se carguen a partir de ahora: si
+    /// se cargan con `ScriptOptions` tienen ventana, para quien llega a su documento, y no ejecutan
+    /// nada (ni elementos `script`, ni manejadores en atributos, ni URL `javascript:`, ni `eval`).
+    pub fn set_scripts_blocked(&mut self, blocked: bool) {
+        self.env.scripts_blocked = blocked;
     }
 
     /// Lo que el `sandbox` deja navegar (ver `WindowOptions::sandbox_navigation`), para los

@@ -4767,8 +4767,8 @@ onload = async () => {
     let mut seen = Seen::default();
     let page = load(&mut p, &net(), &a.url("/"));
     pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title().starts_with("fin "));
-    // El marco aislado con documento propio no se alcanza (Chrome si, y tampoco corre nada en el).
-    assert_eq!(seen.title(), "fin libre=true csp=true caja=TypeError blanco=true | libre-escrito libre-atributo libre-insertado", "{:#?}", p.console(page));
+    // Al marco aislado con documento propio se llega, y tampoco corre nada en el, como en Chrome.
+    assert_eq!(seen.title(), "fin libre=true csp=true caja=true blanco=true | libre-escrito libre-atributo libre-insertado", "{:#?}", p.console(page));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
@@ -7482,4 +7482,72 @@ fn script_requests_carry_their_referrer_and_keep_their_integrity() {
     assert_eq!(referrer("/r/rehecha"), page);
     assert_eq!(referrer("/w/otra"), own);
     assert!(referrer("/w/def").is_some());
+}
+
+/// Un marco `sandbox="allow-same-origin"` sin `allow-scripts`: quien lo incrusta llega a su
+/// documento, como en Chrome y Firefox, y en el no corre nada, ni lo que trae ni lo que quien lo
+/// incrusta o el usuario le pongan o activen despues.
+#[test]
+fn a_same_origin_frame_without_allow_scripts_is_readable_and_runs_nothing() {
+    let a = Site::start("127.0.0.1");
+    let hostile = "<!DOCTYPE html><style>body { margin: 0 } a { display: block; width: 200px; height: 80px }</style>\
+        <body onload=\"parent.ran('onload')\"><a id=a href=\"javascript:parent.ran('enlace')\" onclick=\"parent.ran('clic')\">enlace</a>\
+        <p id=x>hola</p><noscript><p id=sin>sin</p></noscript>\
+        <script>parent.ran('elemento')</script><script src=/externo.js></script>\
+        <img src=/nada onerror=\"parent.ran('onerror')\"><svg onload=\"parent.ran('svg')\"><script>parent.ran('svgscript')</script></svg>\
+        <details open ontoggle=\"parent.ran('toggle')\"><summary>s</summary></details><input autofocus onfocus=\"parent.ran('foco')\">\
+        <iframe srcdoc=\"<script>parent.parent.ran('nieto')</script>\"></iframe>\
+        <meta http-equiv=refresh content=\"0;url=javascript:parent.ran('refresh')\">\
+        <button id=b onclick=\"parent.ran('boton')\">b</button><form id=f action=\"javascript:parent.ran('envio')\"><input></form>";
+    a.page("/malo", hostile);
+    a.page("/externo.js", "parent.ran('externo')");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><style>body {{ margin: 0 }} iframe {{ border: 0; width: 300px; height: 200px; display: block }}</style>\
+             <body><script>
+            let log = [], heard = [], loads = 0, read_done = false;
+            function ran(what) {{ log.push(what); if (read_done) document.title = 'corrio ' + what; }}
+            function loaded() {{ if (++loads === 3) setTimeout(poke, 100); }}
+            function read(f) {{
+              try {{ const d = f.contentDocument; return d.getElementById('x').textContent + ',' + !!d.getElementById('sin') + ',' + f.contentWindow.location.pathname; }}
+              catch (e) {{ return e.name; }}
+            }}
+            function poke() {{
+              for (const f of document.querySelectorAll('iframe')) {{
+                const w = f.contentWindow, d = f.contentDocument;
+                const attempt = code => {{ try {{ code(); }} catch (e) {{}} }};
+                // Lo que escucha quien lo incrusta si corre: es codigo suyo.
+                d.addEventListener('click', e => {{ if (e.target.id) heard.push(e.target.id); }});
+                attempt(() => d.getElementById('b').click());
+                attempt(() => d.getElementById('a').click());
+                attempt(() => {{ const s = d.createElement('script'); s.textContent = \"parent.ran('insertado')\"; d.body.appendChild(s); }});
+                attempt(() => {{ const p = d.createElement('p'); p.setAttribute('onclick', \"parent.ran('atributo')\"); d.body.appendChild(p); p.click(); }});
+                attempt(() => {{ const i = d.createElement('img'); i.setAttribute('onerror', \"parent.ran('imagen')\"); i.src = '/falta'; d.body.appendChild(i); }});
+                attempt(() => w.eval(\"parent.ran('eval')\"));
+                attempt(() => w.Function(\"parent.ran('funcion')\")());
+                attempt(() => w.setTimeout(\"parent.ran('cadena')\", 0));
+                attempt(() => d.getElementById('f').requestSubmit());
+                attempt(() => {{ w.location.href = \"javascript:parent.ran('navega')\"; }});
+              }}
+              setTimeout(() => {{ read_done = true; document.title = 'leido ' + [...document.querySelectorAll('iframe')].map(read).join(' ') + ' oido=' + heard.join('') + ' corrio=' + log.join(); }}, 500);
+            }}
+            </script>
+            <iframe sandbox='allow-same-origin' src=/malo onload=loaded()></iframe>
+            <iframe sandbox='allow-same-origin allow-forms allow-popups' src=/malo onload=loaded()></iframe>
+            <iframe sandbox='allow-same-origin' srcdoc=\"{}\" onload=loaded()></iframe>",
+            hostile.replace('&', "&amp;").replace('"', "&quot;")
+        ),
+    );
+    let mut p = processes("engine_child_entry", vec![]);
+    let page = load(&mut p, &net(), &a.url("/"));
+    let mut seen = Seen::default();
+    wait_title(&mut p, &mut seen, "leido ");
+    assert_eq!(seen.title(), "leido hola,true,/malo hola,true,/malo hola,true,srcdoc oido=bababa corrio=");
+    // Tampoco lo que activa el usuario: un clic de verdad en el enlace `javascript:`.
+    click(&mut p, page, 50, 40);
+    let ran = pump(&mut p, &mut seen, Duration::from_secs(2), |_, s| s.title().starts_with("corrio "));
+    assert!(!ran, "{}", seen.title());
+    assert!(a.requests("/externo.js").is_empty(), "{:?}", a.requests("/externo.js"));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
 }

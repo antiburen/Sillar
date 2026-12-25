@@ -1181,12 +1181,14 @@ impl Processes {
         if let Some(f) = self.frames.get_mut(&id) {
             f.settled = false;
         }
-        let scripts_allowed = sandbox::allows(flags, sandbox::SCRIPTS);
+        // Sin `allow-scripts` pero del mismo origen, con ventana que no ejecuta nada (ver
+        // `ScriptingAgents::context`).
+        let scripted = sandbox::allows(flags, sandbox::SCRIPTS) || !ctx.origin.is_opaque() && sandbox::allows(flags, sandbox::SAME_ORIGIN);
         // Lo que decide el usuario sobre scripts sigue al documento de la red; los que no
         // vienen de ella siguen al que los contiene.
         let policy_url = if matches!(ctx.url.scheme(), "http" | "https") { ctx.url.clone() } else { parent_url.clone() };
         let incognito = self.pages.get(&page)?.net.incognito;
-        let enabled = scripts_allowed && !pdf && self.scripts.allows_in(&policy_url, incognito);
+        let enabled = scripted && !pdf && self.scripts.allows_in(&policy_url, incognito);
         self.media.close_page(page);
         self.retire_gl(page);
         // El script del documento que se va puede estar esperando un dialogo.

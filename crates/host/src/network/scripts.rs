@@ -296,9 +296,13 @@ impl ScriptPolicy {
     pub fn context(&self, page: PageId, doc: DocumentId, ctx: &DocContext, net: &NetContext, referrer: String, history_length: u32) -> ToRenderer {
         let allows = |u: &Url| self.allows_in(u, net.incognito);
         let enabled = allows(&ctx.url) || ctx.url.scheme() == "about" && ctx.network_url().is_some_and(|u| allows(&u));
-        // Aislado sin `allow-scripts`: el documento no ejecuta ninguno.
-        let enabled = enabled && rsm_protocol::sandbox::allows(ctx.sandbox, rsm_protocol::sandbox::SCRIPTS);
         let opaque = ctx.origin.is_opaque();
+        // Aislado sin `allow-scripts` el documento no ejecuta ninguno; con `allow-same-origin` tiene
+        // ventana igualmente (sin ejecutar, lo ve el renderer en el `sandbox`), porque los de su
+        // origen llegan a su documento.
+        let enabled = enabled
+            && (rsm_protocol::sandbox::allows(ctx.sandbox, rsm_protocol::sandbox::SCRIPTS)
+                || !opaque && rsm_protocol::sandbox::allows(ctx.sandbox, rsm_protocol::sandbox::SAME_ORIGIN));
         let (mut cookies, mut local, mut visited) = (String::new(), Vec::new(), Vec::new());
         // El usuario bloqueo las cookies y datos de este origen: el documento no ve ninguno.
         let data_blocked =
