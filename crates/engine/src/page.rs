@@ -1172,6 +1172,11 @@ impl Page {
         self.sync(host);
     }
 
+    /// La pagina cancelo el `keydown` de la tecla que sigue pulsada.
+    pub fn keydown_cancelled(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.input.keydown_cancelled.is_some())
+    }
+
     /// El tabulador no da la vuelta: sale del documento y entra en sus marcos, y el anfitrion lo
     /// recoge con [`Page::take_tab_step`].
     pub fn tab_leaves(&mut self) {

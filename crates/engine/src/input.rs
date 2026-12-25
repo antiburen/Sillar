@@ -84,8 +84,11 @@ pub(crate) struct InputState {
     /// El medio sobre el que se abrio el ultimo menu contextual.
     pub context_media: Option<NodeId>,
     drag: Drag,
-    /// El arrastre cambio la seleccion: al soltar no hay clic.
+    /// El arrastre cambio la seleccion.
     pub dragged: bool,
+    /// Pulsacion del boton izquierdo: su cuenta (doble, triple...) y donde fue.
+    clicks: u8,
+    pressed_at: (f32, f32),
     cursor: Cursor,
     link: Option<String>,
     /// Ultimo estado de edicion comunicado al anfitrion.
@@ -99,8 +102,9 @@ pub(crate) struct InputState {
     pub left: bool,
     /// Codigo virtual de la ultima tecla.
     pub vk: u16,
-    /// Tecla con Ctrl que la pagina cancelo: la orden de edicion que viene detras no se hace.
-    pub cancelled: Option<u16>,
+    /// Codigo virtual de la tecla cuyo `keydown` cancelo la pagina, hasta que se suelta o llega
+    /// otra: su texto no se escribe, ni se hace la orden de edicion que venga detras.
+    pub keydown_cancelled: Option<u16>,
     /// Elemento bajo el raton del que ya saben los scripts.
     pub over: Option<NodeId>,
     /// `movementX`/`movementY` del movimiento que se esta atendiendo.
@@ -119,6 +123,26 @@ pub(crate) struct InputState {
     held: Option<rsm_webapi::FrameStep>,
     /// El punto del evento en curso en px del dispositivo, para el menu contextual.
     at: (i32, i32),
+}
+
+/// El control de formulario desactivado que es `n` o que lo contiene: ahi no se selecciona ni se
+/// arrastra (los sucesos que no le llegan los corta el despacho).
+fn disabled_control(doc: &Document, n: NodeId) -> bool {
+    let control = |a: NodeId| doc.element(a).is_some_and(|e| ["button", "input", "select", "textarea"].iter().any(|t| e.is_html(t)));
+    doc.flat_chain(n).any(|a| control(a) && forms::disabled(doc, a))
+}
+
+/// El elemento mas cercano que contiene a `a` y a `b` (o es uno de ellos), si los dos siguen en el
+/// documento: ahi va el clic de pulsar en uno y soltar en el otro.
+fn common_ancestor(doc: &Document, a: NodeId, b: NodeId) -> Option<NodeId> {
+    if a == b {
+        return doc.is_connected(a).then_some(a);
+    }
+    if !doc.is_connected(a) || !doc.is_connected(b) {
+        return None;
+    }
+    let above: std::collections::HashSet<NodeId> = doc.flat_chain(b).collect();
+    doc.flat_chain(a).find(|n| above.contains(n) && doc.element(*n).is_some())
 }
 
 /// Control al que se refiere una etiqueta.
@@ -519,7 +543,7 @@ impl Doc {
             InputEvent::KeyDown { key, mods, .. } => self.key(host, *key, *mods, false),
             InputEvent::SystemMediaKey { key, mods, .. } => self.key(host, *key, *mods, true),
             InputEvent::KeyUp { key, vk, .. } => {
-                self.input.cancelled = None;
+                self.input.keydown_cancelled = None;
                 let eaten = self.input.eaten.take_if(|k| *k == *key).is_some();
                 let target = self.view.ui.focus.or(self.dom.doc().document_element());
                 if let Some(t) = target.filter(|_| !eaten && !self.picker_open()) {
@@ -527,8 +551,10 @@ impl Doc {
                 }
             }
             // Lo que se escriba con el selector abierto es suyo, y el caracter del Espacio que lo
-            // cerro, tambien.
-            InputEvent::Text(t) if self.picker_open() || self.input.eaten == Some(Key::Space) && t == " " => {}
+            // cerro, tambien. El de una tecla que la pagina cancelo no se escribe (ni hay
+            // `keypress`); lo compuesto con un IME llega por `ImeCommit` y no depende de ella.
+            InputEvent::Text(t)
+                if self.picker_open() || self.input.keydown_cancelled.is_some_and(|vk| vk != 229) || self.input.eaten == Some(Key::Space) && t == " " => {}
             InputEvent::ImePreedit { .. } | InputEvent::ImeCommit(_) | InputEvent::ImeEnd if self.picker_open() => {}
             InputEvent::Text(t) => self.type_text(t),
             InputEvent::ImePreedit { text, cursor } => {
@@ -602,7 +628,7 @@ impl Doc {
     }
 
     fn mouse_down(&mut self, host: &mut dyn Host, button: MouseButton, x: f32, y: f32, clicks: u8, mods: Modifiers) {
-        self.input.cancelled = None;
+        self.input.keydown_cancelled = None;
         self.input.mouse = Some((x, y));
         self.hover(host, x, y);
         let bit = 1u8 << button as u8;
@@ -672,12 +698,13 @@ impl Doc {
             }
             InputEvent::MouseDown { button, clicks, .. } => {
                 let Some(button) = index(button) else { return true };
-                self.input.pressed = Some(target);
+                (self.input.pressed, self.input.clicks) = (Some(target), *clicks);
                 self.dispatch(target, DomEvent::Mouse { kind: "mousedown", x, y, button, clicks: *clicks });
             }
             InputEvent::MouseUp { button, mods, .. } => {
                 let Some(button) = index(button) else { return true };
-                self.dispatch(target, DomEvent::Mouse { kind: "mouseup", x, y, button, clicks: 1 });
+                let clicks = self.input.clicks.max(1);
+                self.dispatch(target, DomEvent::Mouse { kind: "mouseup", x, y, button, clicks });
                 if self.input.pressed.take() != Some(target) {
                     return true;
                 }
@@ -685,8 +712,11 @@ impl Doc {
                     self.dispatch(target, DomEvent::Mouse { kind: "contextmenu", x, y, button, clicks: 1 });
                 }
                 let kind = if button == 0 { "click" } else { "auxclick" };
-                if self.dispatch(target, DomEvent::Mouse { kind, x, y, button, clicks: 1 }) && button == 0 {
+                if self.dispatch(target, DomEvent::Mouse { kind, x, y, button, clicks }) && button == 0 {
                     self.activate(host, target, *mods, false);
+                }
+                if button == 0 && clicks == 2 {
+                    self.dispatch(target, DomEvent::Mouse { kind: "dblclick", x, y, button, clicks });
                 }
             }
             InputEvent::Wheel { dx, dy, precise, mods, .. } => {
@@ -696,6 +726,21 @@ impl Doc {
             _ => return false,
         }
         true
+    }
+
+    /// El `click` del raton. Con `selected` (el gesto acaba de seleccionar texto arrastrando), la
+    /// etiqueta que lo contenga no lo traslada a su control. `true` si queda la accion del motor.
+    fn click_at(&mut self, t: NodeId, (x, y): (f32, f32), clicks: u8, selected: bool) -> bool {
+        let doc = self.dom.doc();
+        let held = selected && doc.flat_chain(t).any(|a| doc.element(a).is_some_and(|e| e.is_html("label")));
+        if held {
+            self.js(|w| w.hold_labels(true));
+        }
+        let go = self.dispatch(t, DomEvent::Mouse { kind: "click", x, y, button: 0, clicks });
+        if held {
+            self.js(|w| w.hold_labels(false));
+        }
+        go && !held
     }
 
     fn press(&mut self, x: f32, y: f32, clicks: u8, mods: Modifiers) {
@@ -731,26 +776,31 @@ impl Doc {
             return;
         }
         self.input.pressed = Some(h.element);
+        (self.input.clicks, self.input.pressed_at) = (clicks, (x, y));
+        // La cadena de antes de avisar: un oyente puede quitar lo pulsado y el foco sigue yendo a
+        // lo que lo contenia.
+        let chain: Vec<NodeId> = self.dom.doc().flat_chain(h.element).collect();
         if !self.dispatch(h.element, DomEvent::Mouse { kind: "mousedown", x, y, button: 0, clicks }) {
             return;
         }
         let doc = self.dom.doc();
-        self.view.set_active(doc, Some(h.element));
+        let off = disabled_control(doc, h.element);
+        self.view.set_active(doc, (!off).then_some(h.element));
         // Dentro de un marco aun no hay foco, seleccion ni controles.
         if self.in_blank_frame() {
             return self.blur_page();
         }
         // El foco va al primer ancestro que lo admite; una etiqueta lo cede a su control.
-        let chain: Vec<NodeId> = doc.flat_chain(h.element).collect();
         // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
         let summary = (h.part == rsm_layout::Part::Summary).then_some(h.element);
-        let target = chain.iter().copied().find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
-        let label = chain.iter().copied().find_map(|n| labeled(doc, n));
+        let mut kept = chain.iter().copied().filter(|&n| doc.is_connected(n));
+        let target = kept.find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
         self.focus(target, false);
         if target.is_none() {
             self.view.ui.tab_start = Some(h.element);
         }
-        if self.input.media.is_some() {
+        // Lo pulsado que un oyente quito ya no selecciona nada.
+        if self.input.media.is_some() || off || !self.dom.doc().is_connected(h.element) {
             return;
         }
         // Arrastrar un enlace, una imagen, algo `draggable` o lo seleccionado no selecciona.
@@ -762,9 +812,7 @@ impl Doc {
         }
         let doc = self.dom.doc();
         let Some(n) = target.filter(|n| *n == h.element || self.kind(*n).is_some()) else {
-            if label.is_none() {
-                self.start_selection(x, y, h.node, h.element, clicks, mods);
-            }
+            self.start_selection(x, y, h.node, h.element, clicks, mods);
             return;
         };
         match self.kind(n) {
@@ -1022,29 +1070,37 @@ impl Doc {
                 }
                 self.input.drag = Drag::None;
                 let pressed = self.input.pressed.take();
-                let selected = self.input.dragged && self.view.selection.is_some_and(|s| !s.is_empty());
                 if self.view.selection.is_some_and(|s| s.is_empty()) && !self.input.dragged {
                     // Un clic sin arrastre deja el cursor, no una seleccion.
                     self.view.canvas.stale = true;
                 }
-                // Hay clic si se suelta sobre lo que se pulso o sobre algo que lo contiene.
-                let target = match (pressed, hit) {
-                    (Some(p), Some(h)) if p == h => Some(h),
-                    (Some(p), Some(h)) => doc.ancestors(p).find(|a| *a == h).or_else(|| doc.ancestors(h).find(|a| *a == p)),
-                    _ => None,
-                };
+                let (from, clicks) = (self.input.pressed_at, self.input.clicks.max(1));
+                // Mover un enlace, una imagen o algo `draggable` es arrastrarlo: como en Chrome, ahi no hay
+                // clic, tambien cuando nadie puede llevar el arrastre (ver `input/dnd.rs`).
+                let moved = (x - from.0).abs() > rsm_drag::THRESHOLD || (y - from.1).abs() > rsm_drag::THRESHOLD;
+                let dragged_off = moved && pressed.is_some_and(|p| rsm_drag::source::find(doc, p, false).is_some());
+                let selected = self.input.dragged && clicks == 1 && self.view.selection.is_some_and(|s| !s.is_empty());
                 if let Some(n) = range {
                     self.dispatch(n, DomEvent::Simple("change"));
                 }
                 self.input.click_captured = None;
                 if let Some(h) = hit.or(self.input.captured).or(outside) {
-                    self.dispatch(h, DomEvent::Mouse { kind: "mouseup", x, y, button: 0, clicks: 1 });
+                    self.dispatch(h, DomEvent::Mouse { kind: "mouseup", x, y, button: 0, clicks });
                 }
+                // El clic va al antepasado comun de donde se pulso y donde se solto, tal como
+                // queda el documento tras `mouseup`. Lo pulsado en un marco y soltado fuera cuenta en
+                // su raiz; soltar sobre lo que se ve de un marco no es clic de este documento.
+                let end = hit.or(outside).filter(|&h| !self.over_frame_content(h, x, y));
+                let target = pressed.zip(end).and_then(|(p, h)| common_ancestor(self.dom.doc(), p, h));
                 let target = self.input.click_captured.take().or(target);
-                if let Some(t) = target.filter(|_| !selected && !was_range)
-                    && self.dispatch(t, DomEvent::Mouse { kind: "click", x, y, button: 0, clicks: 1 })
-                {
-                    self.activate(host, t, mods, false);
+                if let Some(t) = target.filter(|_| !dragged_off && !was_range) {
+                    // Arrastrar seleccionando el texto de una etiqueta no pulsa su control.
+                    if self.click_at(t, (x, y), clicks, selected) {
+                        self.activate(host, t, mods, false);
+                    }
+                    if clicks == 2 {
+                        self.dispatch(t, DomEvent::Mouse { kind: "dblclick", x, y, button: 0, clicks });
+                    }
                 }
                 if let Some((n, part)) = media {
                     self.media_click(host, n, part);
@@ -1543,7 +1599,7 @@ impl Doc {
     /// `delivered`: es una tecla multimedia cuya accion ya entrega el sistema.
     fn key(&mut self, host: &mut dyn Host, key: Key, mods: Modifiers, delivered: bool) {
         self.view.bubble = None;
-        self.input.cancelled = None;
+        self.input.keydown_cancelled = None;
         let media = (0xB0..=0xB3).contains(&self.input.vk);
         if self.picker_open() && !media {
             self.input.eaten = Some(key);
@@ -1554,10 +1610,9 @@ impl Doc {
         if let Some(t) = focus.or(doc.document_element())
             && !self.dispatch(t, DomEvent::Key { kind: "keydown", key, vk: self.input.vk })
         {
-            // Copiar, pegar, deshacer...: el navegador manda la orden detras de la tecla.
-            if mods.ctrl && !mods.alt {
-                self.input.cancelled = Some(self.input.vk);
-            }
+            // Ni su texto ni, con Ctrl, la orden (copiar, pegar, deshacer...) que manda el
+            // navegador detras de la tecla.
+            self.input.keydown_cancelled = Some(self.input.vk);
             return;
         }
         if media && (delivered || self.hardware_media_key(host, self.input.vk)) {
@@ -1954,8 +2009,8 @@ impl Doc {
             EditCommand::Redo => b"YZ",
             EditCommand::Delete | EditCommand::Unselect => b"",
         };
-        if self.input.cancelled.is_some_and(|vk| keys.iter().any(|k| u16::from(*k) == vk)) {
-            self.input.cancelled = None;
+        if self.input.keydown_cancelled.is_some_and(|vk| keys.iter().any(|k| u16::from(*k) == vk)) {
+            self.input.keydown_cancelled = None;
             return;
         }
         let field = self.view.ui.focus.filter(|n| self.kind(*n).is_some_and(Kind::is_text));

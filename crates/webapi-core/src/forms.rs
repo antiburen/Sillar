@@ -265,6 +265,11 @@ pub fn is_disabled(d: &Document, n: NodeId) -> bool {
     false
 }
 
+/// Un control desactivado, donde se quedan los sucesos de raton.
+pub(crate) fn stops_mouse(d: &Document, n: NodeId) -> bool {
+    matches!(tag(d, n).as_deref(), Some("button" | "input" | "select" | "textarea")) && is_disabled(d, n)
+}
+
 // ---- envio ----
 
 /// Valor de una entrada del conjunto de datos de un formulario.

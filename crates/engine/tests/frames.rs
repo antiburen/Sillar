@@ -1607,7 +1607,7 @@ fn the_document_that_was_pressed_gets_the_release() {
     t.input(InputEvent::MouseDown { button: MouseButton::Left, x: 20, y: 22, clicks: 1, mods: none });
     t.input(InputEvent::MouseMove { x: 300, y: 300, left: true, mods: none });
     t.input(InputEvent::MouseUp { button: MouseButton::Left, x: 300, y: 300, mods: none });
-    assert_eq!(heard(&mut t), "frame mousedown a 4,6; frame mouseup html 284,284");
+    assert_eq!(heard(&mut t), "frame mousedown a 4,6; frame mouseup html 284,284; frame click html 284,284");
 }
 
 /// Un marco vacio que nadie midio tambien recibe: puede tener oyentes. Y uno dentro de otro.
@@ -1977,7 +1977,7 @@ fn a_drag_stays_with_the_document_where_it_started() {
     assert!(got.contains("frame mousemove html 284,284") && got.contains("frame mousemove html -14,-13") && !got.contains("page "), "{got}");
     t.input(InputEvent::MouseUp { button: MouseButton::Left, x: 300, y: 300, mods: none });
     let got = heard(&mut t);
-    assert!(got.starts_with("frame mouseup html 284,284") && !got.contains("click"), "{got}");
+    assert!(got.starts_with("frame mouseup html 284,284; frame click html 284,284") && !got.contains("page click"), "{got}");
     assert!(got.contains("page mouseover body 300,300"), "{got}");
 
     t.input(InputEvent::MouseDown { button: MouseButton::Left, x: 300, y: 300, clicks: 1, mods: none });

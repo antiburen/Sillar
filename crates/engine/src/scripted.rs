@@ -268,12 +268,11 @@ impl Doc {
         }
         let mut target = target;
         let pointer = match &event {
-            DomEvent::Mouse { kind: "mousedown", x, y, button, clicks } => {
-                Some(DomEvent::Mouse { kind: "pointerdown", x: *x, y: *y, button: *button, clicks: *clicks })
+            DomEvent::Mouse { kind: "mousedown", x, y, button, .. } => {
+                // Los de puntero no cuentan clics: su `detail` es 0.
+                Some(DomEvent::Mouse { kind: "pointerdown", x: *x, y: *y, button: *button, clicks: 0 })
             }
-            DomEvent::Mouse { kind: "mouseup", x, y, button, clicks } => {
-                Some(DomEvent::Mouse { kind: "pointerup", x: *x, y: *y, button: *button, clicks: *clicks })
-            }
+            DomEvent::Mouse { kind: "mouseup", x, y, button, .. } => Some(DomEvent::Mouse { kind: "pointerup", x: *x, y: *y, button: *button, clicks: 0 }),
             DomEvent::Mouse { kind: "mousemove", x, y, button, clicks } => {
                 Some(DomEvent::Mouse { kind: "pointermove", x: *x, y: *y, button: *button, clicks: *clicks })
             }

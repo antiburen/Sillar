@@ -1195,6 +1195,7 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId) -> Res<()> {
         "label" => {
             let ctrl = label_control(&cx.doc(), a);
             if let Some(c) = ctrl
+                && !cx.page.borrow().labels_held
                 && c != target
                 && !domcore::is_inclusive_ancestor(&cx.doc(), c, target)
             {

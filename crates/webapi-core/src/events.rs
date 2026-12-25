@@ -1175,7 +1175,17 @@ fn dispatch_inner(cx: &Cx, rt: &mut Runtime, target: Tgt, target_val: Value, ev:
     let composed = with_event(cx, d, |e| e.composed).unwrap_or(false);
     // La primera referencia es unica: la ruta sale vacia del almacen o es nueva.
     let mut path: Route = cx.s.borrow_mut().spare_routes.pop().unwrap_or_default();
-    let seen = event_path(cx, rt, (target, target_val), ev, &ty, composed, Rc::make_mut(&mut path))?;
+    let mut seen = event_path(cx, rt, (target, target_val), ev, &ty, composed, Rc::make_mut(&mut path))?;
+    // Como Chrome: lo que el raton del usuario hace dentro de un control desactivado lo oye solo
+    // lo de dentro (nada, si se pulsa el control). Los de puntero y los del script no se cortan.
+    if matches!(&*ty, "mousedown" | "mouseup" | "click" | "dblclick") && with_event(cx, d, |e| e.trusted).unwrap_or(false) {
+        let doc = cx.doc();
+        let off = |p: &(Tgt, Value)| matches!(p.0, Tgt::Node(n) if crate::forms::stops_mouse(&doc, n));
+        if let Some(at) = path.iter().position(off) {
+            Rc::make_mut(&mut path).truncate(at);
+            seen.iter_mut().for_each(|s| s.truncate(at));
+        }
+    }
     if path.is_empty() {
         // `relatedTarget` y el objetivo son el mismo visto desde fuera: nadie se entera.
         return Ok(!with_event(cx, d, |e| e.canceled).unwrap_or(false));

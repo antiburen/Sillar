@@ -1827,6 +1827,10 @@ impl Window {
             let _ = rsm_webapi_forms::set_selection_from_user(cx, rt, node, start, end, backward);
         });
     }
+    /// Mientras dure, el clic de una etiqueta no pulsa su control: acaba de seleccionar su texto.
+    pub fn hold_labels(&mut self, on: bool) {
+        self.cx.page.borrow_mut().labels_held = on;
+    }
     /// El usuario pulso el `<summary>` que el navegador pone a un `<details>` sin el suyo.
     pub fn toggle_details(&mut self, details: NodeId) {
         self.run(move |cx, rt| {

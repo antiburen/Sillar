@@ -171,6 +171,12 @@ impl Doc {
         Some((FrameStep { element: n, document }, cx, cy))
     }
 
+    /// `(x, y)` cae sobre el contenido del marco `n`, que es de otro documento.
+    pub(crate) fn over_frame_content(&self, n: rsm_dom::NodeId, x: f32, y: f32) -> bool {
+        let frame = self.dom.doc().element(n).is_some_and(|e| e.is_html("iframe") || e.is_html("frame"));
+        frame && frame_point(&self.view, n, x, y, true).is_some()
+    }
+
     /// El punto de `(x, y)` en el documento en el que se pulso y aun no se ha soltado, aunque
     /// caiga fuera de su hueco.
     pub(crate) fn held_point(&self, x: f32, y: f32) -> Option<(FrameStep, f32, f32)> {

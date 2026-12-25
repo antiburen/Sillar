@@ -40,6 +40,8 @@ pub struct PageState {
     pub charset: String,
     /// Se esta atendiendo un gesto de verdad del usuario (tecla o clic).
     pub user_activation: bool,
+    /// El clic en curso acaba de seleccionar texto: una etiqueta no lo traslada a su control.
+    pub labels_held: bool,
     /// Ordenes de edicion en curso (`execCommand`, o lo que escribe el usuario): solo dentro de
     /// una despachan las nativas de `editing.js` sus eventos de confianza.
     pub editing: u32,
@@ -124,6 +126,7 @@ impl PageState {
             content_type: "text/html".into(),
             charset: "UTF-8".into(),
             user_activation: false,
+            labels_held: false,
             editing: 0,
             last_activation: None,
             has_been_active: false,
