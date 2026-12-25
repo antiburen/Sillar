@@ -521,6 +521,24 @@ impl Window {
         })
         .ok_or("sin ejecutar")?
     }
+    /// Pruebas: la primera ventana en blanco pasa a ser de otro origen y su `body` queda en el
+    /// global `name`, como algo que se hubiera escapado de ella.
+    #[doc(hidden)]
+    pub fn lend_foreign_body_for_tests(&mut self, name: &'static str) -> bool {
+        self.run(move |cx, rt| {
+            let child = crate::blank::descendants(cx).into_iter().next()?;
+            child.cx.page.borrow_mut().frame.origin = Some(rsm_url::Origin::new_opaque());
+            let node = {
+                let d = child.cx.doc();
+                d.children(d.document_element()?).last()?
+            };
+            let body = crate::blank::in_realm(rt, child.realm, |rt| child.cx.wrap(rt, node)).ok()?;
+            let mine = rt.global_object();
+            rt.define_property(mine, name, body, true).ok()
+        })
+        .flatten()
+        .is_some()
+    }
     /// Los guiones internos cuyo cuerpo ha corrido (para las pruebas).
     #[doc(hidden)]
     pub fn deferred_ran(&self) -> Vec<String> {

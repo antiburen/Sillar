@@ -355,23 +355,27 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let init = call.arg(0);
             let sc = dict_get(cx, rt, init, "startContainer")?;
             let ec = dict_get(cx, rt, init, "endContainer")?;
-            let (Some(s), Some(e)) = (cx.node_of(rt, sc), cx.node_of(rt, ec)) else {
+            let at = crate::foreign::node_home(cx, rt, sc);
+            let (Some(s), Some(e)) = (at.node_of(rt, sc), at.node_of(rt, ec)) else {
                 return Err(cx.type_error(rt, "Failed to construct 'StaticRange': required member is not of type 'Node'."));
             };
-            if domcore::is_doctype(&cx.doc(), s) || domcore::is_doctype(&cx.doc(), e) {
+            if domcore::is_doctype(&at.doc(), s) || domcore::is_doctype(&at.doc(), e) {
                 return Err(dom_err(cx, rt, "InvalidNodeTypeError", "The node provided is of type 'DocumentType'."));
             }
             let so = dict_get(cx, rt, init, "startOffset")?;
             let so = to_u32(cx, rt, so)?;
             let eo = dict_get(cx, rt, init, "endOffset")?;
             let eo = to_u32(cx, rt, eo)?;
-            let c = cx.c().get("StaticRange");
-            let v = cx.new_obj_for(rt, call, c, ObjData::Range(Box::new(RangeData { start: (s, so), end: (e, eo) })))?;
-            let sw = cx.wrap(rt, s)?;
-            let ew = cx.wrap(rt, e)?;
-            cx.slot_set(rt, v, "ks", sw)?;
-            cx.slot_set(rt, v, "ke", ew)?;
-            Ok(v)
+            // El prototipo sigue siendo el de `new.target`, de la ventana que construye.
+            at.enter(rt, |cx, rt| {
+                let c = cx.c().get("StaticRange");
+                let v = cx.new_obj_for(rt, call, c, ObjData::Range(Box::new(RangeData { start: (s, so), end: (e, eo) })))?;
+                let sw = cx.wrap(rt, s)?;
+                let ew = cx.wrap(rt, e)?;
+                cx.slot_set(rt, v, "ks", sw)?;
+                cx.slot_set(rt, v, "ke", ew)?;
+                Ok(v)
+            })
         })
         .obj(rt, reg);
     let range = Cls::new(cx, "Range")

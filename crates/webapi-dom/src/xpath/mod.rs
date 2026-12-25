@@ -4,6 +4,7 @@
 mod eval;
 mod parser;
 
+use crate::foreign::{at_node, node_home};
 use eval::{Tree, XNode, XValue};
 use rsm_dom::{NodeData, NodeId};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
@@ -219,9 +220,11 @@ fn evaluate(cx: &Cx, rt: &mut Runtime, call: &CallInfo, interface: &'static str)
         return Err(cx.type_error(rt, &m.message(&format!("2 arguments required, but only {} present.", call.args.len()))));
     }
     let source = to_str(cx, rt, call.arg(0))?;
-    let context = context_node(cx, rt, call.arg(1), m, 2)?;
-    let e = parse(cx, rt, &source, call.arg(2), m)?;
-    run(cx, rt, &e, context, call.arg(3), m)
+    at_node(cx, rt, call.arg(1), "XPathResult", |cx, rt| {
+        let context = context_node(cx, rt, call.arg(1), m, 2)?;
+        let e = parse(cx, rt, &source, call.arg(2), m)?;
+        run(cx, rt, &e, context, call.arg(3), m)
+    })
 }
 
 /// `createExpression(expresion, resolutor)`: se guarda el texto y los prefijos ya resueltos.
@@ -268,7 +271,6 @@ fn expression_evaluate(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     if !is_a(cx, rt, call.this, "XPathExpression") {
         return Err(cx.type_error(rt, "Illegal invocation"));
     }
-    let context = context_node(cx, rt, call.arg(0), m, 1)?;
     let source = cx.slot_get(rt, call.this, "source")?;
     let source = to_str(cx, rt, source)?;
     let map = cx.slot_get(rt, call.this, "namespaces")?;
@@ -278,17 +280,21 @@ fn expression_evaluate(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
         spaces.push((name, String::from(to_str(cx, rt, uri)?)));
     }
     let e = parser::parse(&source, &mut |p| spaces.iter().find(|x| x.0 == p).map(|x| x.1.clone()));
-    let Ok(e) = e else {
-        return Err(dom_err(cx, rt, "SyntaxError", &m.message("The expression is no longer valid.")));
-    };
-    run(cx, rt, &e, context, call.arg(1), m)
+    at_node(cx, rt, call.arg(0), "XPathResult", |cx, rt| {
+        let context = context_node(cx, rt, call.arg(0), m, 1)?;
+        let Ok(e) = &e else {
+            return Err(dom_err(cx, rt, "SyntaxError", &m.message("The expression is no longer valid.")));
+        };
+        run(cx, rt, e, context, call.arg(1), m)
+    })
 }
 
 /// Metodos que comparten `Document` y `XPathEvaluator`.
 fn evaluator_members(c: Cls, interface: &'static str) -> Cls {
     c.method("createExpression", 1, move |cx, rt, call| create_expression(cx, rt, call, interface))
         .method("createNSResolver", 1, move |cx, rt, call| {
-            if cx.node_of(rt, call.arg(0)).is_none() && attr_of(cx, rt, call.arg(0)).is_none() {
+            let at = node_home(cx, rt, call.arg(0));
+            if at.node_of(rt, call.arg(0)).is_none() && attr_of(&at, rt, call.arg(0)).is_none() {
                 return Err(cx.type_error(rt, &Method("createNSResolver", interface).message("parameter 1 is not of type 'Node'.")));
             }
             Ok(call.arg(0))

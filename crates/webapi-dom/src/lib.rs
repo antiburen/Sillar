@@ -12,6 +12,7 @@ pub mod aria;
 pub mod datatransfer;
 pub mod elements;
 mod find;
+mod foreign;
 mod loose;
 pub mod markup;
 pub mod observers;

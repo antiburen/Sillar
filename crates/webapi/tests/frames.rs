@@ -1959,3 +1959,82 @@ fn lo_que_construye_una_funcion_de_otro_documento_es_de_su_realm() {
         "#,
     );
 }
+
+#[test]
+fn lo_que_recibe_un_nodo_corre_en_su_ventana() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        for (const [aqui, alli] of [[window, cw], [cw, window]]) {
+            const d = aqui.document, raiz = alli.document.createElement('div');
+            raiz.innerHTML = '<b>uno</b><i>dos</i>';
+            alli.document.body.appendChild(raiz);
+            const [b, i] = raiz.children;
+            const w = d.createTreeWalker(raiz, 1, n => n === b ? 2 : 1);
+            assert(w instanceof aqui.TreeWalker, 'prototipo de quien pide');
+            eq(w.root, raiz);
+            eq(w.nextNode(), i);
+            const it = d.createNodeIterator(raiz, 1);
+            assert(it instanceof aqui.NodeIterator, 'prototipo del iterador');
+            it.nextNode(); eq(it.nextNode(), b);
+            // El ajuste al quitar lo hace la ventana de los nodos.
+            b.remove();
+            eq(it.referenceNode, raiz);
+            eq(it.nextNode(), i);
+            eq(new aqui.XMLSerializer().serializeToString(raiz), '<div xmlns="http://www.w3.org/1999/xhtml"><i>dos</i></div>');
+            const r = d.evaluate('string(i)', raiz, null, 2, null);
+            assert(r instanceof aqui.XPathResult, 'prototipo del resultado');
+            eq(r.stringValue, 'dos');
+            eq(new aqui.XPathEvaluator().evaluate('i', raiz, null, 9, null).singleNodeValue, i);
+            const x = d.createExpression('count(i)');
+            eq(x.evaluate(raiz, 1).numberValue, 1);
+            eq(d.createNSResolver(raiz), raiz);
+            const s = new aqui.StaticRange({ startContainer: raiz, startOffset: 0, endContainer: raiz, endOffset: 1 });
+            assert(s instanceof aqui.StaticRange, 'prototipo del rango');
+            eq(s.startContainer, raiz);
+            raiz.remove();
+        }
+        // Lo que no es un nodo sigue sin serlo.
+        for (const no of [{}, cw, new cw.Range()]) {
+            throws(() => document.createTreeWalker(no), 'TypeError');
+            throws(() => document.evaluate('1', no, null, 0, null), 'TypeError');
+            throws(() => new XMLSerializer().serializeToString(no), 'TypeError');
+        }
+        "#,
+    );
+}
+
+/// De un marco sin `allow-same-origin` no hay ventana de la que sacar nada. El nodo de otro
+/// origen que comparta runtime, dado desde fuera, no se acepta; y con un metodo llamado sobre una
+/// ventana ajena, el `SecurityError` va antes que el tipo.
+#[test]
+fn lo_de_otro_origen_no_se_acepta() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.c = document.createElement('iframe'); c.sandbox = 'allow-scripts'; document.body.appendChild(c);
+        eq(c.contentDocument, null);
+        "#,
+    );
+    assert!(!w.lend_foreign_body_for_tests("nada"), "un marco aislado no tiene ventana en este runtime");
+    check(&mut w, "window.f = document.createElement('iframe'); document.body.appendChild(f); eq(f.contentDocument.body.localName, 'body');");
+    assert!(w.lend_foreign_body_for_tests("ajeno"));
+    check(
+        &mut w,
+        r#"
+        throws(() => document.createTreeWalker(ajeno), 'TypeError');
+        throws(() => document.createNodeIterator(ajeno), 'TypeError');
+        throws(() => new XMLSerializer().serializeToString(ajeno), 'TypeError');
+        throws(() => document.evaluate('1', ajeno, null, 0, null), 'TypeError');
+        throws(() => document.createNSResolver(ajeno), 'TypeError');
+        throws(() => new StaticRange({ startContainer: ajeno, startOffset: 0, endContainer: ajeno, endOffset: 0 }), 'TypeError');
+        for (const metodo of [XMLSerializer.prototype.serializeToString, Document.prototype.createTreeWalker]) {
+            throws(() => metodo.call(c.contentWindow, {}), 'SecurityError');
+        }
+        "#,
+    );
+}

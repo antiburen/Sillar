@@ -310,7 +310,10 @@ No soportado o pendiente:
   Un `ResizeObserver` de una ventana acepta elementos del documento en blanco de un marco pero no los vigila (sin layout no
   cambian de tamaño); si el elemento vuelve después a un documento con layout, no avisa. `IntersectionObserver` no los acepta.
   Los métodos y atributos de la plataforma sí aceptan como `this` objetos de su interfaz de la otra ventana (los atiende la
-  ventana dueña del objeto), como en el estándar; sus argumentos tienen que ser de esa misma ventana.
+  ventana dueña del objeto), como en el estándar; sus argumentos tienen que ser de esa misma ventana. Aceptan además un nodo de
+  otra del mismo origen `createTreeWalker`, `createNodeIterator`, `serializeToString`, `evaluate` (y el de sus expresiones),
+  `createNSResolver` y `StaticRange`: lo que crean es de la interfaz de quien llama, y los errores que salgan de dentro,
+  de la ventana del nodo.
 - Un marco con documento propio que se vuelve a abrir con `document.open()` no vuelve a dar `load` en su elemento. Si está
   aislado sin `allow-scripts`, desde fuera no se alcanza (en Chrome sí). Una URL `javascript:` en un marco que ya muestra otra página no se ejecuta
   dentro de ella. Los marcos `blob:` que no son `text/html` quedan vacíos.

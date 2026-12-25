@@ -411,10 +411,17 @@ fn create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, iterator: bool) -> HostRes
     this_node(cx, rt, call)?;
     let what = if iterator { "createNodeIterator" } else { "createTreeWalker" };
     need(cx, rt, call, 1, what)?;
+    let class = if iterator { "NodeIterator" } else { "TreeWalker" };
+    crate::foreign::at_node(cx, rt, call.arg(0), class, |cx, rt| create_at(cx, rt, call, class, iterator))
+}
+
+/// El recorrido, en la ventana de su raiz.
+fn create_at(cx: &Cx, rt: &mut Runtime, call: &CallInfo, class: &str, iterator: bool) -> HostResult {
+    let what = if iterator { "createNodeIterator" } else { "createTreeWalker" };
     let root = arg_node(cx, rt, call, 0, what)?;
     let show = if call.arg(1).is_undefined() { 0xFFFF_FFFF } else { to_u32(cx, rt, call.arg(1))? };
     let f = call.arg(2);
-    let class = cx.c().get(if iterator { "NodeIterator" } else { "TreeWalker" });
+    let class = cx.c().get(class);
     let v = cx.new_obj(rt, class, ObjData::area_new(WalkerData { root, show, current: root, before: true, active: false, iterator }))?;
     let rw = cx.wrap(rt, root)?;
     cx.slot_set(rt, v, "root", rw)?;

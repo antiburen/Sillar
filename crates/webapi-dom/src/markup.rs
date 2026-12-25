@@ -2,7 +2,7 @@
 
 use rsm_dom::{Document, Element, Namespace, NodeData, NodeId};
 use rsm_html::{XmlExtra, XmlParser, parse_xml_into};
-use rsm_js::{Runtime, Value};
+use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::csp::{Trusted, trusted_text};
 use rsm_webapi_core::cx::{Cx, Res};
@@ -356,22 +356,24 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let c = cx.c().get("XMLSerializer");
             cx.new_obj_for(rt, call, c, ObjData::Plain)
         })
-        .method("serializeToString", 1, |cx, rt, call| {
-            if let Some(a) = rsm_webapi_core::attrs::attr_of(cx, rt, call.arg(0)) {
-                let v = rsm_webapi_core::attrs::attr_value(cx, a);
-                let mut out = String::new();
-                esc(&v, false, &mut out);
-                return sv(rt, &out);
-            }
-            let n = rsm_webapi_core::node::arg_node(cx, rt, call, 0, "serializeToString")?;
-            let d = cx.doc();
-            let mut out = String::new();
-            // En documentos HTML los elementos HTML heredan el espacio XHTML.
-            xml_serialize(cx, &d, n, &mut out);
-            drop(d);
-            sv(rt, &out)
-        })
+        .method("serializeToString", 1, |cx, rt, call| crate::foreign::node_home(cx, rt, call.arg(0)).enter(rt, |cx, rt| serialize(cx, rt, call)))
         .obj(rt, reg);
     let _ = Value::UNDEFINED;
     Ok(())
+}
+
+fn serialize(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    if let Some(a) = rsm_webapi_core::attrs::attr_of(cx, rt, call.arg(0)) {
+        let v = rsm_webapi_core::attrs::attr_value(cx, a);
+        let mut out = String::new();
+        esc(&v, false, &mut out);
+        return sv(rt, &out);
+    }
+    let n = rsm_webapi_core::node::arg_node(cx, rt, call, 0, "serializeToString")?;
+    let d = cx.doc();
+    let mut out = String::new();
+    // En documentos HTML los elementos HTML heredan el espacio XHTML.
+    xml_serialize(cx, &d, n, &mut out);
+    drop(d);
+    sv(rt, &out)
 }
