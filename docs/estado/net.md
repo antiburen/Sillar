@@ -15,6 +15,10 @@ servidor; una respuesta de la caché conserva el que tenía (también en disco);
 los crea, y sin espacio conocido (escritos por el usuario, `file:`) cuentan como públicos. **Con proxy no hay protección de
 red local**: la IP que se ve es la del proxy.
 
+La cabecera `Link` del documento adelanta además `rel=preload` y `modulepreload`, antes de leerlo y como lo harían sus
+`<link>`: misma CSP, mismos topes y lo reclama quien lo usa. Se saltan `imagesrcset`, un `media` que no casa y lo que
+no es HTTP(S).
+
 `preconnect` y `dns-prefetch` (`<link>` y cabecera `Link` del documento) abren DNS, TCP y TLS sin enviar peticiones, con
 las reglas de una petición (partición, HSTS, contenido mixto, red local), solo para lo que pide la página y con tope por
 documento (8 conexiones y 16 nombres). Como en Chrome, la CSP no los limita. Van en hilos propios (6 a la vez por cliente,

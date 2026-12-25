@@ -63,7 +63,9 @@ impl Hints {
     /// renderer lo lea.
     pub(crate) fn prepare_from_headers(&mut self, client: &Client, ctx: &DocContext, head: &ResponseHead) {
         for value in head.headers.get_all("link") {
-            for (target, rel, crossorigin) in links(value) {
+            for link in rsm_html::link_header::links(value) {
+                let Some(rel) = link.param("rel") else { continue };
+                let (target, crossorigin) = (link.target, link.param("crossorigin"));
                 let has = |w: &str| rel.split_ascii_whitespace().any(|r| r.eq_ignore_ascii_case(w));
                 let dns_only = !has("preconnect");
                 if (!dns_only || has("dns-prefetch"))
@@ -74,56 +76,5 @@ impl Hints {
                 }
             }
         }
-    }
-}
-
-/// Destino, `rel` y `crossorigin` de cada valor de una cabecera `Link` (RFC 8288). Lo que no se
-/// entiende se salta.
-fn links(mut value: &str) -> impl Iterator<Item = (&str, &str, Option<&str>)> {
-    std::iter::from_fn(move || {
-        loop {
-            let (target, rest) = value.split_once('<')?.1.split_once('>')?;
-            // Los parametros llegan hasta la coma que no va entre comillas.
-            let mut quoted = false;
-            let end = rest.find(|c| {
-                quoted ^= c == '"';
-                c == ',' && !quoted
-            });
-            let (params, next) = rest.split_at(end.unwrap_or(rest.len()));
-            value = next;
-            // De un parametro repetido vale el primero. `crossorigin` puede ir sin valor.
-            let (mut rel, mut crossorigin) = (None, None);
-            for param in params.split(';') {
-                let (name, v) = param.split_once('=').map_or((param, None), |(n, v)| (n, Some(v.trim().trim_matches('"'))));
-                if name.trim().eq_ignore_ascii_case("rel") {
-                    rel = rel.or(v);
-                } else if name.trim().eq_ignore_ascii_case("crossorigin") {
-                    crossorigin = crossorigin.or(Some(v.unwrap_or("")));
-                }
-            }
-            if let Some(rel) = rel {
-                return Some((target.trim(), rel, crossorigin));
-            }
-        }
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn link_header_values() {
-        let value = r#"<https://a.test>; rel=preconnect, </x,y.css>; title="a, b"; rel="preload dns-prefetch",<b>,<c>; REL=next; crossorigin,<d>; crossorigin="use-credentials"; rel=preconnect"#;
-        let got: Vec<_> = super::links(value).collect();
-        assert_eq!(
-            got,
-            [
-                ("https://a.test", "preconnect", None),
-                ("/x,y.css", "preload dns-prefetch", None),
-                ("c", "next", Some("")),
-                ("d", "preconnect", Some("use-credentials"))
-            ]
-        );
-        assert_eq!(super::links("basura; rel=preconnect").count(), 0);
-        assert_eq!(super::links("<sin cierre; rel=preconnect").count(), 0);
     }
 }

@@ -762,6 +762,14 @@ pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     crate::eventloop::queue_fire(cx, rt, Tgt::Node(n), ty, false, false)
 }
 
+/// El `modulepreload` de una cabecera `Link`.
+pub fn preload_url(cx: &Cx, rt: &mut Runtime, url: &str, include: bool, referrer_policy: String) {
+    if let Ok(url) = Url::parse(url) {
+        let options = Options { include, referrer_policy, ..Options::default() };
+        fetch_entry(cx, rt, &url, false, Rc::new(options), None, 0, Some("script"), None);
+    }
+}
+
 // ---- ejecucion ----
 
 fn fail_value(cx: &Cx, rt: &mut Runtime, f: &Fail) -> Value {

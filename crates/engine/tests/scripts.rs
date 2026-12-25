@@ -658,6 +658,63 @@ fn unused_preloads_are_kept_only_up_to_a_limit() {
     assert_eq!(asked, [1, 1, 1, 1, 2]);
 }
 
+/// La cabecera `Link` del documento adelanta lo mismo que sus `<link>`, y lo reclama quien lo usa.
+#[test]
+fn what_the_link_header_preloads_is_used_and_asked_once() {
+    let mut t = Test::scripted();
+    let url = |name: &str| format!("https://example.test/dir/{name}");
+    t.resource(&url("a.js"), "text/javascript", "console.log('script')");
+    t.resource(&url("a.png"), "image/png", png(4, 3, [9, 9, 9, 255]));
+    t.resource(&url("a.txt"), "text/plain", "dato");
+    t.resource(&url("m.js"), "text/javascript", "console.log('modulo')");
+    t.headers = vec![
+        ("Link".into(), "<a.js>; rel=preload; as=script, <a.png>; rel=\"preload\"; as=image".into()),
+        ("link".into(), "<a.txt>; rel=preload; as=fetch; crossorigin, <m.js>; rel=modulepreload".into()),
+        (
+            "Link".into(),
+            "<sin-as>; rel=preload, <estrecha.png>; rel=preload; as=image; media=\"(max-width: 1px)\", \
+             <elige.png>; rel=preload; as=image; imagesrcset=\"x.png 2x\", <otra>; rel=next, <data:,x>; rel=preload; as=fetch"
+                .into(),
+        ),
+    ];
+    t.load("<!DOCTYPE html><p>texto</p>");
+    t.settle().tick(1);
+    let asked = |t: &Test| {
+        let mut all: Vec<String> = t.urls().iter().filter_map(|u| u.strip_prefix("https://example.test/dir/").map(String::from)).collect();
+        all.retain(|n| !n.is_empty() && !n.ends_with(".html"));
+        all.sort_unstable();
+        all
+    };
+    // Antes de que nadie lo use ya esta pedido; el modulo, sin ejecutarse.
+    assert_eq!(asked(&t), ["a.js", "a.png", "a.txt", "m.js"]);
+    assert!(t.logs().is_empty(), "{:?}", t.logs());
+    t.js("const i = document.createElement('img'); i.id = 'i'; i.src = 'a.png'; const s = document.createElement('script'); s.src = 'a.js'; document.body.append(i, s); \
+          (async () => { console.log(await (await fetch('a.txt')).text()); await import('./m.js') })()");
+    t.settle().tick(1);
+    t.settle().tick(1);
+    assert_eq!(asked(&t), ["a.js", "a.png", "a.txt", "m.js"]);
+    let mut logs = t.logs();
+    logs.sort_unstable();
+    assert_eq!(logs, ["dato", "modulo", "script"]);
+    assert_eq!(&t.rect("i")[2..], [4.0, 3.0]);
+}
+
+/// La CSP del documento vale tambien para lo que pide su cabecera.
+#[test]
+fn the_link_header_obeys_the_content_security_policy() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/a.js", "text/javascript", "1");
+    t.resource("https://example.test/dir/a.png", "image/png", png(1, 1, [0, 0, 0, 255]));
+    t.headers = vec![
+        ("Content-Security-Policy".into(), "script-src 'none'".into()),
+        ("Link".into(), "<a.js>; rel=preload; as=script, <a.js>; rel=modulepreload, <a.png>; rel=preload; as=image".into()),
+    ];
+    t.load("<!DOCTYPE html>");
+    t.settle();
+    let got: Vec<_> = t.urls().iter().filter(|u| u.ends_with(".js") || u.ends_with(".png")).map(|u| u.rsplit('/').next().unwrap_or("").to_string()).collect();
+    assert_eq!(got, ["a.png"]);
+}
+
 #[test]
 fn link_preload_requests_follow_as_crossorigin_and_referrerpolicy() {
     let mut t = Test::scripted();

@@ -12,6 +12,7 @@
 mod entities;
 mod fast;
 mod input;
+pub mod link_header;
 mod parser;
 pub mod preload;
 mod serialize;

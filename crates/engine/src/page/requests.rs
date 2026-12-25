@@ -153,7 +153,7 @@ impl Doc {
     /// `<link rel=preload>`: lo pedido se queda para quien lo use (ver [`Doc::adopt`]), y si ya
     /// esta adelantado no se pide otra vez. `false` si no es de lo que alguien puede reclamar (los
     /// medios y los workers no salen por aqui) o ya no cabe: se pide y se tira.
-    fn link_preload(&mut self, host: &mut dyn Host, req: &FetchRequest, csp: Option<&CspLists>, n: NodeId) -> bool {
+    fn link_preload(&mut self, host: &mut dyn Host, req: &FetchRequest, csp: Option<&CspLists>, n: Option<NodeId>) -> bool {
         use Destination as D;
         let claimable = matches!(req.destination, D::Script | D::Style | D::Image | D::Font | D::Empty);
         if !claimable || !(req.url.starts_with("http:") || req.url.starts_with("https:")) {
@@ -181,7 +181,7 @@ impl Doc {
         match p.done {
             Some(done) => {
                 self.counts.1 += 1;
-                if self.dom.scripted() {
+                if let Some(n) = n.filter(|_| self.dom.scripted()) {
                     self.loads.push((n, done && good));
                 }
             }
@@ -204,7 +204,9 @@ impl Doc {
             self.counts.1 += 1;
             if self.dom.scripted() {
                 self.js(move |w| w.resource_finished(perf_key(id), ok && good));
-                self.loads.push((n, ok && good));
+                if let Some(n) = n {
+                    self.loads.push((n, ok && good));
+                }
             }
         }
         told
@@ -441,7 +443,7 @@ impl Doc {
         // Los enlaces que aun esperaban, con su `error`.
         for (_, n, _) in std::mem::take(&mut self.preload_links) {
             self.counts.1 += 1;
-            if self.dom.scripted() {
+            if let Some(n) = n.filter(|_| self.dom.scripted()) {
                 self.loads.push((n, false));
             }
         }
@@ -713,7 +715,7 @@ impl Doc {
                 self.js(move |w| w.blank_done(load, ok, natural));
             }
             Fetch::Preload(n, _) => {
-                if self.dom.scripted() {
+                if let Some(n) = n.filter(|_| self.dom.scripted()) {
                     self.loads.push((n, ok));
                 }
             }

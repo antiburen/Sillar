@@ -71,8 +71,9 @@ pub(crate) enum Fetch {
     /// Archivo SVG citado por un `<use>`.
     Sprite(Rc<str>),
     /// `<link rel=preload>`, u otro recurso que solo hace falta pedir: al acabar, `load` o `error`
-    /// en su elemento. `true` si retrasa el `load` de la ventana (una hoja `alternate`).
-    Preload(NodeId, bool),
+    /// en su elemento (no lo hay si lo pidio la cabecera `Link`). `true` si retrasa el `load` de la
+    /// ventana (una hoja `alternate`).
+    Preload(Option<NodeId>, bool),
     /// Imagen u hoja (`true`) del documento en blanco de un marco: su clave en la ventana.
     Blank(u32, bool),
 }
@@ -231,7 +232,7 @@ pub(crate) struct Doc {
     preloads: Vec<Preload>,
     /// Enlaces `rel=preload` que esperan que acabe su peticion: su numero, el elemento y si la
     /// respuesta fue buena. Aparte de `preloads`, que la suelta a quien la reclame antes.
-    preload_links: Vec<(RequestId, NodeId, bool)>,
+    preload_links: Vec<(RequestId, Option<NodeId>, bool)>,
     /// Sin scripts: el video cuyo boton pidio la pantalla completa y espera respuesta.
     pub(crate) pending_full: Option<NodeId>,
     /// URL ya pedidas por el documento, para no adelantarlas otra vez.

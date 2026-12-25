@@ -298,6 +298,7 @@ dependencies = [
  "rsm-gpuhost",
  "rsm-headerpolicy",
  "rsm-host-base",
+ "rsm-html",
  "rsm-idb",
  "rsm-media",
  "rsm-mediahost",

@@ -719,6 +719,12 @@ impl Window {
             let _ = crate::modules::preload(cx, rt, link);
         });
     }
+    /// Como [`Window::preload_module`], de la cabecera `Link` del documento: no hay elemento al
+    /// que avisar. `include`: `crossorigin=use-credentials`.
+    pub fn preload_module_url(&mut self, url: &str, include: bool, referrer_policy: &str) {
+        let (url, policy) = (url.to_string(), referrer_policy.to_string());
+        self.run(move |cx, rt| crate::modules::preload_url(cx, rt, &url, include, policy));
+    }
     /// La cabecera `Last-Modified` de la respuesta del documento (`document.lastModified`).
     pub fn set_last_modified(&mut self, header: &str) {
         self.cx.page.borrow_mut().last_modified = rsm_webapi_core::modified::parse_http_date(header);

@@ -220,6 +220,9 @@ impl Doc {
     pub(crate) fn begin(&mut self, host: &mut dyn Host, head: &ResponseHead) {
         self.sync_style_csp();
         self.set_policy(self.policy);
+        if self.kind == DocKind::Html {
+            self.header_preloads(host, head);
+        }
         if let Some(r) = head.header("refresh") {
             self.set_refresh(r);
         }

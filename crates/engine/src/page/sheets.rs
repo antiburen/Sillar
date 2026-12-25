@@ -11,6 +11,20 @@ use rsm_svg::pixels::looks_like_svg;
 use rsm_url::Url;
 use std::rc::Rc;
 
+/// El destino de un `rel=preload` segun su `as`; sin uno valido no se pide nada.
+fn preload_destination(value: &str) -> Option<Destination> {
+    Some(match &*trim(value).to_ascii_lowercase() {
+        "script" => Destination::Script,
+        "style" => Destination::Style,
+        "image" => Destination::Image,
+        "font" => Destination::Font,
+        "audio" | "video" | "track" => Destination::Media,
+        "worker" => Destination::Worker,
+        "fetch" | "json" => Destination::Empty,
+        _ => return None,
+    })
+}
+
 impl Doc {
     /// Posicion de la hoja de un elemento, en el orden en que aparecen.
     pub(crate) fn slot(&mut self, owner: Option<NodeId>, href: Option<String>, media: Option<String>) -> usize {
@@ -150,6 +164,50 @@ impl Doc {
         self.start(host, req, Fetch::Sheet(id));
     }
 
+    /// La peticion de un `rel=preload` de destino `dest`.
+    fn preload_request(&self, url: &Url, dest: Destination, cors: Option<&str>, policy: Option<&str>, priority: Priority) -> FetchRequest {
+        let mut req = self.request(url.as_str(), dest, cors, policy);
+        req.priority = priority;
+        // Un worker se pide siempre del mismo origen, como lo hara `new Worker`.
+        if dest == Destination::Worker && cors.is_none() {
+            (req.mode, req.credentials) = (RequestMode::SameOrigin, Credentials::SameOrigin);
+        }
+        req
+    }
+
+    /// Las precargas de las cabeceras `Link` del documento (`preload` y `modulepreload`), que se
+    /// piden antes de leerlo, con las condiciones y los topes de las de sus `<link>`.
+    pub(crate) fn header_preloads(&mut self, host: &mut dyn Host, head: &ResponseHead) {
+        for value in head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("link")) {
+            for link in rsm_html::link_header::links(&value.1) {
+                let rel = link.param("rel").unwrap_or("").to_ascii_lowercase();
+                let has = |w: &str| rel.split_ascii_whitespace().any(|r| r == w);
+                let module = has("modulepreload");
+                // De un `imagesrcset` elige quien tiene el elemento.
+                if !(module || has("preload")) || link.param("imagesrcset").is_some() {
+                    continue;
+                }
+                if link.param("media").is_some_and(|m| !MediaList::parse_str(m).matches(self.view.styles.device())) {
+                    continue;
+                }
+                let web = |u: &Url| matches!(u.scheme(), "http" | "https") && allowed(u);
+                let Some(url) = self.url.join(link.target).ok().filter(web) else { continue };
+                let (cors, policy) = (link.param("crossorigin"), link.param("referrerpolicy"));
+                if module {
+                    if link.param("as").is_none_or(|a| a.eq_ignore_ascii_case("script")) && self.dom.scripted() {
+                        let (url, include) = (url.as_str().to_string(), cors.is_some_and(|c| c.eq_ignore_ascii_case("use-credentials")));
+                        let policy = policy.unwrap_or("").to_string();
+                        self.js(move |w| w.preload_module_url(&url, include, &policy));
+                    }
+                } else if let Some(dest) = link.param("as").and_then(preload_destination) {
+                    let priority = Priority::hint(link.param("fetchpriority")).unwrap_or_default();
+                    let req = self.preload_request(&url, dest, cors, policy, priority);
+                    self.start(host, req, Fetch::Preload(None, false));
+                }
+            }
+        }
+    }
+
     /// `from_parser`: lo inserto el analizador, no un script.
     pub(crate) fn link(&mut self, host: &mut dyn Host, n: NodeId, from_parser: bool) {
         let doc = self.dom.doc();
@@ -172,28 +230,15 @@ impl Doc {
         // modulos AMD esperan ese `load` para insertar el `<script>`). Sin `as` valido, nada.
         // El destino de `as` es el que juzga la CSP; `crossorigin` y `referrerpolicy`, los del enlace.
         if has("preload") {
-            let dest = match &*e.attr("as").map(|a| trim(a).to_ascii_lowercase()).unwrap_or_default() {
-                "script" => Destination::Script,
-                "style" => Destination::Style,
-                "image" => Destination::Image,
-                "font" => Destination::Font,
-                "audio" | "video" | "track" => Destination::Media,
-                "worker" => Destination::Worker,
-                "fetch" | "json" => Destination::Empty,
-                _ => return,
-            };
-            let mut req = self.request(url.as_str(), dest, cors.as_deref(), policy.as_deref());
-            req.priority = Priority::hint(e.attr("fetchpriority")).unwrap_or_default();
-            // Un worker se pide siempre del mismo origen, como lo hara `new Worker`.
-            if dest == Destination::Worker && cors.is_none() {
-                (req.mode, req.credentials) = (RequestMode::SameOrigin, Credentials::SameOrigin);
-            }
-            return self.start(host, req, Fetch::Preload(n, false));
+            let Some(dest) = preload_destination(e.attr("as").unwrap_or("")) else { return };
+            let priority = Priority::hint(e.attr("fetchpriority")).unwrap_or_default();
+            let req = self.preload_request(&url, dest, cors.as_deref(), policy.as_deref(), priority);
+            return self.start(host, req, Fetch::Preload(Some(n), false));
         }
         // Una hoja alternativa no se aplica, pero Chrome la pide y `load` la espera.
         if has("stylesheet") && has("alternate") && !scoped && e.attr("disabled").is_none() {
             let req = self.request(url.as_str(), Destination::Style, cors.as_deref(), policy.as_deref());
-            return self.start(host, req, Fetch::Preload(n, true));
+            return self.start(host, req, Fetch::Preload(Some(n), true));
         }
         let (style, icon) = (has("stylesheet") && !has("alternate"), has("icon") && !scoped);
         let css = e.attr("type").is_none_or(|t| matches!(&*trim(t).to_ascii_lowercase(), "" | "text/css"));
