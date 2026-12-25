@@ -936,7 +936,7 @@ impl Runtime {
                     Op::SNe(d, a, b) => reg!(d) = Value::boolean(!seq!(a, b)),
                     Op::In(d, a, b) => {
                         sync!();
-                        let Some(o) = reg!(b).as_obj() else { throw!(self.type_err("Cannot use 'in' operator to search for a key in a non-object")) };
+                        let Some(o) = reg!(b).as_obj() else { throw!(self.in_err(reg!(a), reg!(b))) };
                         let k = tri!(self.to_key(reg!(a)));
                         reg!(d) = Value::boolean(tri!(self.has(o, k)));
                     }
@@ -1179,9 +1179,7 @@ impl Runtime {
                         let ob = tri!(self.to_object(b));
                         let r = tri!(self.delete(ob, key));
                         if !r && strict {
-                            let kv = self.key_value(key);
-                            let ks = self.show(kv);
-                            throw!(self.type_err(&format!("Cannot delete property {ks}")));
+                            throw!(self.delete_err(ob, key));
                         }
                         reg!(d) = Value::boolean(r);
                     }
@@ -1223,7 +1221,7 @@ impl Runtime {
                             None => false,
                         };
                         if !ok && strict {
-                            throw!(self.readonly_err(key));
+                            throw!(self.write_err(this, key));
                         }
                     }
                     Op::DefField(o, k, s) => {
@@ -1656,8 +1654,7 @@ impl Runtime {
                     Op::CheckCoercible(r) => {
                         let v = reg!(r);
                         if v.is_nullish() {
-                            let s = self.show(v);
-                            throw!(self.type_err(&format!("Cannot destructure '{s}' as it is {s}.")));
+                            throw!(self.destructure_err(v));
                         }
                     }
                     Op::ForInPrep(d, s) => {
@@ -2370,10 +2367,12 @@ impl Runtime {
             let it = self.new_iter(P::ArrayIter, IT_VALUES, v, Value::UNDEFINED);
             return Ok((Value::obj(it), Value::obj(self.proto(P::ArrayIterNext))));
         }
+        if v.is_nullish() {
+            return Err(self.not_iterable(v));
+        }
         let m = self.get_method(v, sym::ITERATOR)?;
         if m.is_undefined() {
-            let s = self.show(v);
-            return Err(self.type_err(&format!("{s} is not iterable")));
+            return Err(self.not_iterable(v));
         }
         let it = self.call(m, v, &[])?;
         let Some(io) = it.as_obj() else { return Err(self.type_err("Result of the Symbol.iterator method is not an object")) };

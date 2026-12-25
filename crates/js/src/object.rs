@@ -532,14 +532,9 @@ impl Runtime {
     /// Set con error si falla (modo estricto).
     pub(crate) fn put(&mut self, o: ObjId, key: PropKey, v: Value) -> Res<()> {
         if !self.set(o, key, v, Value::obj(o))? {
-            return Err(self.readonly_err(key));
+            return Err(self.write_err(Value::obj(o), key));
         }
         Ok(())
-    }
-    pub(crate) fn readonly_err(&mut self, key: PropKey) -> Value {
-        let k = self.key_value(key);
-        let ks = self.show(k);
-        self.type_err(&format!("Cannot assign to read only property {ks} of object"))
     }
     /// Asignacion sobre cualquier valor base (los primitivos no guardan nada).
     pub(crate) fn set_v(&mut self, base: Value, key: PropKey, v: Value, strict: bool) -> Res<()> {
@@ -565,7 +560,7 @@ impl Runtime {
             },
         };
         if !ok && strict {
-            return Err(self.readonly_err(key));
+            return Err(self.write_err(base, key));
         }
         Ok(())
     }
@@ -854,9 +849,13 @@ impl Runtime {
     /// DefinePropertyOrThrow.
     pub(crate) fn define_or_throw(&mut self, o: ObjId, key: PropKey, d: Desc) -> Res<()> {
         if !self.define(o, key, d)? {
-            let k = self.key_value(key);
-            let ks = self.show(k);
-            return Err(self.type_err(&format!("Cannot redefine property: {ks}")));
+            let ks = self.key_text(key);
+            let msg = if matches!(self.own(o, key), Own::None) && self.heap.obj(o).flags & oflags::EXTENSIBLE == 0 {
+                format!("Cannot define property {ks}, object is not extensible")
+            } else {
+                format!("Cannot redefine property: {ks}")
+            };
+            return Err(self.type_err(&msg));
         }
         Ok(())
     }

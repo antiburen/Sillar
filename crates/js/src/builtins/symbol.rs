@@ -31,14 +31,15 @@ fn symbol_key_for(rt: &mut Runtime, a: Args) -> Res<Value> {
         _ => Value::UNDEFINED,
     })
 }
-fn this_symbol(rt: &mut Runtime, v: Value) -> Res<SymId> {
+/// El simbolo de `v`, para el metodo `method` de `Symbol.prototype`.
+fn this_symbol(rt: &mut Runtime, v: Value, method: &str) -> Res<SymId> {
     match v.v() {
         V::Sym(s) => Ok(s),
         V::Obj(o) => match rt.heap.obj(o).kind {
-            Kind::Prim(p) if p.is_symbol() => this_symbol(rt, p),
-            _ => Err(rt.type_err("not a symbol")),
+            Kind::Prim(p) if p.is_symbol() => this_symbol(rt, p, method),
+            _ => Err(rt.type_err(&format!("Symbol.prototype.{method} requires that 'this' be a Symbol"))),
         },
-        _ => Err(rt.type_err("not a symbol")),
+        _ => Err(rt.type_err(&format!("Symbol.prototype.{method} requires that 'this' be a Symbol"))),
     }
 }
 pub(crate) fn symbol_descriptive(rt: &mut Runtime, s: SymId) -> Res<Value> {
@@ -52,14 +53,14 @@ pub(crate) fn symbol_descriptive(rt: &mut Runtime, s: SymId) -> Res<Value> {
     rt.finish_buf(b)
 }
 fn symbol_to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let s = this_symbol(rt, a.this)?;
+    let s = this_symbol(rt, a.this, "toString")?;
     symbol_descriptive(rt, s)
 }
 fn symbol_value_of(rt: &mut Runtime, a: Args) -> Res<Value> {
-    Ok(Value::sym(this_symbol(rt, a.this)?))
+    Ok(Value::sym(this_symbol(rt, a.this, "valueOf")?))
 }
 fn symbol_description(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let s = this_symbol(rt, a.this)?;
+    let s = this_symbol(rt, a.this, "description")?;
     Ok(rt.heap.syms.items[s.0 as usize].desc.map_or(Value::UNDEFINED, Value::str))
 }
 

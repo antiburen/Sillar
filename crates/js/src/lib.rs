@@ -208,6 +208,7 @@ mod internal;
 mod interp;
 mod intl;
 mod lazy;
+mod messages;
 mod modules;
 mod object;
 mod ops;

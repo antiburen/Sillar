@@ -345,7 +345,7 @@ fn capability_executor(rt: &mut Runtime, a: Args) -> Res<Value> {
 fn this_promise(rt: &mut Runtime, v: Value, method: &str) -> Res<ObjId> {
     match rt.is_promise(v) {
         Some(p) => Ok(p),
-        None => Err(rt.type_err(&format!("Method Promise.prototype.{method} called on incompatible receiver"))),
+        None => Err(rt.incompatible(&format!("Promise.prototype.{method}"), v)),
     }
 }
 

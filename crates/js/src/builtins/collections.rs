@@ -130,7 +130,7 @@ fn this_coll(rt: &mut Runtime, v: Value, set: bool, method: &str) -> Res<ObjId> 
         }
     }
     let c = if set { "Set" } else { "Map" };
-    Err(rt.type_err(&format!("Method {c}.prototype.{method} called on incompatible receiver")))
+    Err(rt.incompatible(&format!("{c}.prototype.{method}"), v))
 }
 
 /// Map (0) y Set (1).
@@ -212,10 +212,7 @@ fn get_or_insert(rt: &mut Runtime, a: Args) -> Res<Value> {
     let weak_key = if weak {
         match can_be_held(rt, k) {
             Some(x) => Some(x),
-            None => {
-                let s = rt.show(k);
-                return Err(rt.type_err(&format!("Invalid value used as weak map key: {s}")));
-            }
+            None => return Err(rt.type_err("Invalid value used as weak map key")),
         }
     } else {
         None
@@ -318,7 +315,7 @@ fn weak_data(rt: &mut Runtime, v: Value, set: bool, method: &str) -> Res<ObjId> 
         }
     }
     let c = if set { "WeakSet" } else { "WeakMap" };
-    Err(rt.type_err(&format!("Method {c}.prototype.{method} called on incompatible receiver")))
+    Err(rt.incompatible(&format!("{c}.prototype.{method}"), v))
 }
 /// Clave valida para colecciones debiles: objeto o simbolo no registrado.
 fn can_be_held(rt: &Runtime, v: Value) -> Option<u64> {
@@ -374,8 +371,7 @@ fn weak_op(rt: &mut Runtime, a: Args) -> Res<Value> {
     let key = can_be_held(rt, k);
     if op == 3 {
         let Some(key) = key else {
-            let s = rt.show(k);
-            return Err(rt.type_err(&format!("Invalid value used {}: {s}", if set { "in weak set" } else { "as weak map key" })));
+            return Err(rt.type_err(if set { "Invalid value used in weak set" } else { "Invalid value used as weak map key" }));
         };
         let v = if set { Value::TRUE } else { rt.arg(&a, 1) };
         if let Kind::WeakMap(m) | Kind::WeakSet(m) = &mut rt.heap.obj_mut(o).kind {
@@ -398,7 +394,7 @@ fn weakref_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     }
     let t = rt.arg(&a, 0);
     if can_be_held(rt, t).is_none() {
-        return Err(rt.type_err("WeakRef: target must be an object or a non-registered symbol"));
+        return Err(rt.type_err("WeakRef: invalid target"));
     }
     let proto = rt.proto_from_ctor(a.new_target, P::WeakRef)?;
     rt.keep_during_job(t);

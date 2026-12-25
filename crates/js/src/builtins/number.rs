@@ -88,7 +88,7 @@ fn radix_arg(rt: &mut Runtime, v: Value) -> Res<u32> {
     }
     let r = rt.to_integer(v)?;
     if !(2.0..=36.0).contains(&r) {
-        return Err(rt.range_err("toString() radix must be between 2 and 36"));
+        return Err(rt.range_err("toString() radix argument must be between 2 and 36"));
     }
     Ok(r as u32)
 }
@@ -148,12 +148,12 @@ impl Runtime {
             V::Str(s) => match self.str_to_big(s) {
                 Some(b) => Ok(b),
                 None => {
-                    let t = self.show(p);
+                    let t = self.plain_text(p);
                     Err(self.err(ErrKind::Syntax, &format!("Cannot convert {t} to a BigInt")))
                 }
             },
             _ => {
-                let t = self.show(p);
+                let t = self.plain_text(p);
                 Err(self.type_err(&format!("Cannot convert {t} to a BigInt")))
             }
         }

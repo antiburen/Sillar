@@ -339,7 +339,8 @@ fn repeat(rt: &mut Runtime, a: Args) -> Res<Value> {
     let s = rt.this_str(&a, "repeat")?;
     let n = rt.to_integer(rt.arg(&a, 0))?;
     if n < 0.0 || n.is_infinite() {
-        return Err(rt.range_err("Invalid count value"));
+        let n = rt.show(Value::number(n));
+        return Err(rt.range_err(&format!("Invalid count value: {n}")));
     }
     if n == 0.0 || s.len() == 0 {
         return Ok(Value::str(sk(atom::EMPTY)));

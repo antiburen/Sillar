@@ -406,7 +406,7 @@ fn typed_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     let first = rt.arg(&a, 0);
     let Some(src) = first.as_obj() else {
         // La longitud se convierte antes de leer el prototipo.
-        let len = rt.to_index(first)?;
+        let len = rt.to_length_arg(first, |n| format!("Invalid typed array length: {n}"))?;
         let proto = rt.proto_from_ctor(a.new_target, p)?;
         return Ok(Value::obj(rt.typed_alloc(kind, len, proto)?));
     };

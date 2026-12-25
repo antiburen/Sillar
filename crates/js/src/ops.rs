@@ -201,7 +201,7 @@ impl Runtime {
 
     pub(crate) fn instance_of(&mut self, v: Value, target: Value) -> Res<bool> {
         let Some(t) = target.as_obj() else {
-            return Err(self.type_err("Right-hand side of 'instanceof' is not callable"));
+            return Err(self.type_err("Right-hand side of 'instanceof' is not an object"));
         };
         let m = self.get_method(target, sym::HAS_INSTANCE)?;
         if !m.is_undefined() {
@@ -231,7 +231,8 @@ impl Runtime {
         let Some(mut o) = v.as_obj() else { return Ok(false) };
         let p = self.get_o(c, atom::PROTOTYPE)?;
         if !p.is_object() {
-            return Err(self.type_err("Function has non-object prototype in instanceof check"));
+            let what = self.show_key(p);
+            return Err(self.type_err(&format!("Function has non-object prototype {what} in instanceof check")));
         }
         let mut steps = 0u32;
         loop {

@@ -41,12 +41,46 @@ impl Parser<'_> {
             self.i += 1;
         }
     }
+    /// El error de sintaxis donde esta el analisis, con las palabras de V8: lo que no puede ser el
+    /// principio de un valor.
     fn fail<T>(&self, rt: &mut Runtime) -> Res<T> {
-        let msg = match self.s.at(self.i) {
-            Some(c) => format!("Unexpected token '{}' in JSON at position {}", String::from_utf16_lossy(&[c]), self.i),
-            None => "Unexpected end of JSON input".to_string(),
+        let Some(c) = self.s.at(self.i) else { return Err(rt.err(ErrKind::Syntax, "Unexpected end of JSON input")) };
+        let c = String::from_utf16_lossy(&[c]);
+        let len = self.s.len();
+        let text = |from: usize, to: usize| String::from_utf16_lossy(&self.s.slice(from, to).to_units());
+        // Un texto corto se ensena entero; de uno largo, lo que rodea al fallo.
+        const AROUND: usize = 10;
+        let whole = (len <= 2 * AROUND).then(|| text(0, len));
+        // Lo que sale de convertir a texto algo que no lo era.
+        if len <= 2 * AROUND && whole.as_deref().is_some_and(|w| matches!(w, "undefined" | "NaN" | "Infinity" | "[object Object]")) {
+            return Err(rt.err(ErrKind::Syntax, &format!("\"{}\" is not valid JSON", text(0, len))));
+        }
+        let shown = match whole {
+            Some(w) => format!("\"{w}\""),
+            None if self.i < AROUND => format!("\"{}\"...", text(0, self.i + AROUND)),
+            None if self.i + AROUND >= len => format!("...\"{}\"", text(self.i - AROUND, len)),
+            None => format!("...\"{}\"...", text(self.i - AROUND, self.i + AROUND)),
         };
+        Err(rt.err(ErrKind::Syntax, &format!("Unexpected token '{c}', {shown} is not valid JSON")))
+    }
+    /// El error de sintaxis `what`, con su posicion, linea y columna.
+    fn fail_at<T>(&self, rt: &mut Runtime, what: &str) -> Res<T> {
+        let (mut line, mut start) = (1, 0);
+        for k in 0..self.i.min(self.s.len()) {
+            if self.s.at(k) == Some(10) {
+                (line, start) = (line + 1, k + 1);
+            }
+        }
+        let msg = format!("{what} at position {} (line {line} column {})", self.i, self.i - start + 1);
         Err(rt.err(ErrKind::Syntax, &msg))
+    }
+    /// Como [`Self::fail_at`] si queda texto; donde se esperaba un valor, el final es solo eso.
+    fn expected<T>(&self, rt: &mut Runtime, what: &str) -> Res<T> {
+        self.fail_at(rt, &format!("Expected {what} in JSON"))
+    }
+    fn fail_literal<T>(&mut self, rt: &mut Runtime, text: &str) -> Res<T> {
+        self.i += text.bytes().enumerate().take_while(|&(k, b)| self.s.at(self.i + k) == Some(b.into())).count();
+        self.fail(rt)
     }
     fn lit(&mut self, text: &str) -> bool {
         let ok = text.bytes().enumerate().all(|(k, b)| self.s.at(self.i + k) == Some(b as u16));
@@ -76,18 +110,19 @@ impl Parser<'_> {
                 }
                 Some(92) => break,
                 Some(c) if c >= 32 => self.i += 1,
-                _ => return self.fail(rt),
+                Some(_) => return self.fail_at(rt, "Bad control character in string literal in JSON"),
+                None => return self.fail_at(rt, "Unterminated string in JSON"),
             }
         }
         let mut b = StrBuf::new();
         b.push_view(self.s.slice(start, self.i));
         loop {
-            let Some(c) = self.s.at(self.i) else { return self.fail(rt) };
+            let Some(c) = self.s.at(self.i) else { return self.fail_at(rt, "Unterminated string in JSON") };
             self.i += 1;
             match c {
                 34 => return Ok(b.finish()),
                 92 => {
-                    let Some(e) = self.s.at(self.i) else { return self.fail(rt) };
+                    let Some(e) = self.s.at(self.i) else { return self.fail_at(rt, "Unterminated string in JSON") };
                     self.i += 1;
                     b.push(match e {
                         34 | 92 | 47 => e,
@@ -100,7 +135,7 @@ impl Parser<'_> {
                             let mut v = 0u32;
                             for _ in 0..4 {
                                 let d = self.s.at(self.i).filter(|&c| c < 128).and_then(|c| (c as u8 as char).to_digit(16));
-                                let Some(d) = d else { return self.fail(rt) };
+                                let Some(d) = d else { return self.fail_at(rt, "Bad Unicode escape in JSON") };
                                 v = v * 16 + d;
                                 self.i += 1;
                             }
@@ -108,13 +143,13 @@ impl Parser<'_> {
                         }
                         _ => {
                             self.i -= 1;
-                            return self.fail(rt);
+                            return self.fail_at(rt, "Bad escaped character in JSON");
                         }
                     });
                 }
                 c if c < 32 => {
                     self.i -= 1;
-                    return self.fail(rt);
+                    return self.fail_at(rt, "Bad control character in string literal in JSON");
                 }
                 c => b.push(c),
             }
@@ -174,17 +209,20 @@ impl Parser<'_> {
         }
         if self.s.at(self.i) == Some(48) {
             self.i += 1;
+            if digit(self, self.i) {
+                return self.fail_at(rt, "Unexpected number in JSON");
+            }
         } else if digit(self, self.i) {
             while digit(self, self.i) {
                 self.i += 1;
             }
         } else {
-            return self.fail(rt);
+            return self.fail_at(rt, "No number after minus sign in JSON");
         }
         if self.s.at(self.i) == Some(46) {
             self.i += 1;
             if !digit(self, self.i) {
-                return self.fail(rt);
+                return self.fail_at(rt, "Unterminated fractional number in JSON");
             }
             while digit(self, self.i) {
                 self.i += 1;
@@ -196,7 +234,7 @@ impl Parser<'_> {
                 self.i += 1;
             }
             if !digit(self, self.i) {
-                return self.fail(rt);
+                return self.fail_at(rt, "Exponent part is missing a number in JSON");
             }
             while digit(self, self.i) {
                 self.i += 1;
@@ -222,12 +260,12 @@ impl Parser<'_> {
                         Value::obj(o)
                     } else {
                         if self.s.at(self.i) != Some(34) {
-                            return self.fail(rt);
+                            return self.expected(rt, "property name or '}'");
                         }
                         let key = self.first_key(rt, o, stack.len())?;
                         self.ws();
                         if self.s.at(self.i) != Some(58) {
-                            return self.fail(rt);
+                            return self.expected(rt, "':' after property name");
                         }
                         self.i += 1;
                         stack.push(Frame::Obj(o, key));
@@ -261,6 +299,9 @@ impl Parser<'_> {
                 Some(102) if self.lit("false") => Value::FALSE,
                 Some(110) if self.lit("null") => Value::NULL,
                 Some(45 | 48..=57) => self.number(rt)?,
+                Some(116) => return self.fail_literal(rt, "true"),
+                Some(102) => return self.fail_literal(rt, "false"),
+                Some(110) => return self.fail_literal(rt, "null"),
                 _ => return self.fail(rt),
             };
             // Fase 2: se entrega el valor al contenedor abierto y se cierran los terminados.
@@ -281,7 +322,7 @@ impl Parser<'_> {
                                 stack.pop();
                                 v = Value::obj(a);
                             }
-                            _ => return self.fail(rt),
+                            _ => return self.expected(rt, "',' or ']' after array element"),
                         }
                     }
                     Frame::Obj(o, key) => {
@@ -300,12 +341,12 @@ impl Parser<'_> {
                                 self.i += 1;
                                 self.ws();
                                 if self.s.at(self.i) != Some(34) {
-                                    return self.fail(rt);
+                                    return self.expected(rt, "double-quoted property name");
                                 }
                                 let nk = self.key(rt, o)?;
                                 self.ws();
                                 if self.s.at(self.i) != Some(58) {
-                                    return self.fail(rt);
+                                    return self.expected(rt, "':' after property name");
                                 }
                                 self.i += 1;
                                 if let Some(Frame::Obj(_, key)) = stack.last_mut() {
@@ -318,7 +359,7 @@ impl Parser<'_> {
                                 stack.pop();
                                 v = Value::obj(o);
                             }
-                            _ => return self.fail(rt),
+                            _ => return self.expected(rt, "',' or '}' after property value"),
                         }
                     }
                 }
@@ -425,7 +466,7 @@ impl Runtime {
         let v = p.value(self)?;
         p.ws();
         if p.i < p.s.len() {
-            return p.fail(self);
+            return p.fail_at(self, "Unexpected non-whitespace character after JSON");
         }
         Ok(v)
     }
@@ -573,6 +614,8 @@ struct Ser {
     allow: Option<Vec<PropKey>>,
     gap: Str,
     stack: Vec<ObjId>,
+    /// La clave por la que se entro a cada uno de `stack`, para contar un ciclo.
+    keys: Vec<PropKey>,
     /// Claves enumerables, ya entrecomilladas, de las formas vistas.
     shapes: IdMap<ShapeId, Rc<Vec<(PropKey, StrBuf)>>>,
     /// Recoleccion en la que se llenaron: despues los identificadores se reutilizan.
@@ -594,6 +637,7 @@ impl Ser {
             allow: None,
             gap: Str::EMPTY,
             stack: Vec::new(),
+            keys: Vec::new(),
             shapes: IdMap::default(),
             gc: rt.heap.gc_count,
             no_to_json: Vec::new(),
@@ -740,21 +784,49 @@ impl Ser {
             }
             V::Big(_) => return Err(rt.type_err("Do not know how to serialize a BigInt")),
             V::Obj(o) if !rt.is_callable(v) => {
-                if self.stack.contains(&o) {
-                    return Err(rt.type_err("Converting circular structure to JSON"));
+                if let Some(at) = self.stack.iter().position(|&x| x == o) {
+                    return Err(self.circular(rt, at, key));
                 }
                 if self.stack.len() > MAX_DEPTH.min(rt.limits.native_depth as usize * 4) || crate::eval::stack_exhausted(self.stack.len() as u32 / 4) {
                     return Err(rt.range_err("JSON nesting is too deep"));
                 }
                 self.stack.push(o);
+                self.keys.push(key);
                 let r = rt.with_pinned([v], |rt| if rt.is_array(v)? { self.array(rt, o) } else { self.object(rt, o) });
                 self.stack.pop();
+                self.keys.pop();
                 r?;
             }
             _ => return Ok(false),
         }
         rt.check_str_len(self.out.len())?;
         Ok(true)
+    }
+    /// El error de un ciclo que se cierra con `key` sobre el objeto `at` de la pila, con el
+    /// camino como lo cuenta V8 (de uno largo, el principio y el final).
+    fn circular(&mut self, rt: &mut Runtime, at: usize, key: PropKey) -> Value {
+        let key_text = |rt: &mut Runtime, k: PropKey| match k {
+            PropKey::Index(i) => format!("index {i}"),
+            _ => format!("property '{}'", rt.key_text(k)),
+        };
+        let constructor = |rt: &mut Runtime, o: ObjId| format!("object with constructor '{}'", rt.type_name(Value::obj(o)));
+        let start = constructor(rt, self.stack[at]);
+        let mut msg = format!("Converting circular structure to JSON\n    --> starting at {start}");
+        let (first, last) = (at + 1, self.stack.len());
+        for i in first..last {
+            if last - first > 3 && i >= first + 2 && i + 1 < last {
+                if i == first + 2 {
+                    msg.push_str("\n    |     ...");
+                }
+                continue;
+            }
+            let k = key_text(rt, self.keys[i]);
+            let what = constructor(rt, self.stack[i]);
+            msg.push_str(&format!("\n    |     {k} -> {what}"));
+        }
+        let k = key_text(rt, key);
+        msg.push_str(&format!("\n    --- {k} closes the circle"));
+        rt.type_err(&msg)
     }
     fn array(&mut self, rt: &mut Runtime, o: ObjId) -> Res<()> {
         let n = rt.length_of(o)?;

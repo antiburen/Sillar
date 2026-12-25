@@ -1945,7 +1945,7 @@ impl Runtime {
     /// Tipo del receptor de un metodo en una linea de la pila, como V8 (`Object.m`, `P.meth`):
     /// el nombre de la funcion si lo es, si no el de su `constructor` (`Object` si no tiene),
     /// sin ejecutar codigo. Nada para llamadas sin receptor (el global de cualquier realm).
-    fn receiver_type(&mut self, this: Value) -> Option<String> {
+    pub(crate) fn receiver_type(&mut self, this: Value) -> Option<String> {
         let o = this.as_obj()?;
         let parked = |r: &RealmSlot| matches!(r, RealmSlot::Parked(s) if s.global == o || s.window == o);
         if o == self.global || o == self.window || self.realms.iter().any(parked) {
@@ -2558,7 +2558,13 @@ fn callee_text(text: &crate::heap::SrcText, pos: usize) -> Option<String> {
     if !depth.is_empty() || i == 0 && from > 0 {
         return None;
     }
-    let s = String::from_utf16_lossy(&u[i..]);
+    let mut s = String::from_utf16_lossy(&u[i..]);
+    // V8 escribe `a["b"]` como `a.b`.
+    while let Some((head, rest)) = s.split_once("[\"").or_else(|| s.split_once("['"))
+        && let Some((name, tail)) = rest.split_once("\"]").or_else(|| rest.split_once("']"))
+    {
+        s = format!("{head}.{name}{tail}");
+    }
     let s = s.trim_start_matches(['.', '?']);
     let first = s.chars().next()?;
     (first.is_alphabetic() || matches!(first, '$' | '_' | '#' | '(' | '[')).then(|| s.to_string())

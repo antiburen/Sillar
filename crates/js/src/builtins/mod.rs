@@ -13,6 +13,7 @@ pub(crate) mod date;
 pub(crate) mod error;
 mod from_async;
 mod function;
+pub(crate) use function::function_text;
 mod global;
 pub(crate) mod iter;
 mod json;

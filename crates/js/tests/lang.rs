@@ -409,7 +409,7 @@ fn control_de_flujo() {
         ("var o = { a: {} }; o.a.metodo(1)", "TypeError: o.a.metodo is not a function"),
         ("var l = [1]; l[0]()", "TypeError: l[0] is not a function"),
         ("var f = 3; f()", "TypeError: f is not a function"),
-        ("[1].map(3)", "TypeError: 3 is not a function"),
+        ("[1].map(3)", "TypeError: number 3 is not a function"),
     ]);
 }
 
@@ -953,5 +953,71 @@ fn prepare_stack_trace_como_v8() {
     for (src, want) in sitios {
         let src = format!("{puesto}{src}");
         assert_eq!(common::ev(&src), *want, "{src}");
+    }
+}
+
+/// Lo que dice Chrome 159 de cada fallo: las webs comparan y registran estos textos.
+#[test]
+fn textos_de_los_errores_como_v8() {
+    for (src, want) in [
+        // Escribir, borrar y definir.
+        ("'use strict'; Object.freeze({a: 1}).a = 2", "Cannot assign to read only property 'a' of object '#<Object>'"),
+        ("'use strict'; Object.freeze([1])[0] = 2", "Cannot assign to read only property '0' of object '[object Array]'"),
+        ("'use strict'; 'abc'.length = 2", "Cannot assign to read only property 'length' of string 'abc'"),
+        ("'use strict'; var o = { get a() { return 1 } }; o.a = 2", "Cannot set property a of #<Object> which has only a getter"),
+        ("'use strict'; var s = 'abc'; s.foo = 1", "Cannot create property 'foo' on string 'abc'"),
+        ("'use strict'; Object.preventExtensions({}).z = 1", "Cannot add property z, object is not extensible"),
+        ("'use strict'; delete Object.prototype", "Cannot delete property 'prototype' of function Object() { [native code] }"),
+        ("Object.defineProperty(Object.freeze({}), 'a', {value: 1})", "Cannot define property a, object is not extensible"),
+        ("Object.defineProperty(Object.freeze({a: 1}), 'a', {value: 2})", "Cannot redefine property: a"),
+        // Operadores.
+        ("'a' in 1", "Cannot use 'in' operator to search for 'a' in 1"),
+        ("var o = null; 'a' in o", "Cannot use 'in' operator to search for 'a' in null"),
+        ("1 instanceof 2", "Right-hand side of 'instanceof' is not an object"),
+        ("({}) instanceof (() => 1)", "Function has non-object prototype 'undefined' in instanceof check"),
+        // Iteracion y desestructuracion.
+        ("var o = {}; for (const x of o.p) {}", "o.p is not iterable"),
+        ("for (const x of 1) {}", "1 is not iterable"),
+        ("var [a] = {}", "{} is not iterable"),
+        ("[...undefined]", "undefined is not iterable"),
+        ("var [a] = 5", "5 is not iterable"),
+        ("(function*() { yield* 1 })().next()", "number 1 is not iterable (cannot read property Symbol(Symbol.iterator))"),
+        ("var {a: {b}} = {}", "Cannot read properties of undefined (reading 'b')"),
+        ("var x; ({a: x} = null)", "Cannot destructure property 'a' of 'null' as it is null."),
+        ("var o = {}; o[\"b c\"]()", "o.b c is not a function"),
+        ("new WeakSet([1])", "Invalid value used in weak set"),
+        ("new Set(1)", "number 1 is not iterable (cannot read property Symbol(Symbol.iterator))"),
+        ("const {a} = null", "Cannot destructure property 'a' of 'null' as it is null."),
+        ("var o = {}; var {a, b} = o.z", "Cannot destructure property 'a' of 'o.z' as it is undefined."),
+        ("var {} = null", "Cannot destructure 'null' as it is null."),
+        // JSON.
+        ("JSON.parse('{a:1}')", "Expected property name or '}' in JSON at position 1 (line 1 column 2)"),
+        ("JSON.parse('[1,]')", "Unexpected token ']', \"[1,]\" is not valid JSON"),
+        ("JSON.parse('')", "Unexpected end of JSON input"),
+        ("JSON.parse(undefined)", "\"undefined\" is not valid JSON"),
+        ("JSON.parse('<html>')", "Unexpected token '<', \"<html>\" is not valid JSON"),
+        ("JSON.parse('[\\n1,\\n2,\\n}')", "Unexpected token '}', \"[\n1,\n2,\n}\" is not valid JSON"),
+        ("JSON.parse('abcdefghijklmnopqrstuvwxyz')", "Unexpected token 'a', \"abcdefghij\"... is not valid JSON"),
+        ("JSON.parse('{\"a\":1}x')", "Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)"),
+        ("JSON.parse('\"abc')", "Unterminated string in JSON at position 4 (line 1 column 5)"),
+        (
+            "var o = {a: {b: []}}; o.a.b.push(o); JSON.stringify(o)",
+            "Converting circular structure to JSON\n    --> starting at object with constructor 'Object'\n    |     property 'a' -> object with constructor 'Object'\n    |     property 'b' -> object with constructor 'Array'\n    --- index 0 closes the circle",
+        ),
+        // Biblioteca.
+        ("Array.prototype.forEach.call(null)", "Array.prototype.forEach called on null or undefined"),
+        ("[1].map(2)", "number 2 is not a function"),
+        ("Map.prototype.get.call({})", "Method Map.prototype.get called on incompatible receiver #<Object>"),
+        ("Symbol.prototype.toString.call(1)", "Symbol.prototype.toString requires that 'this' be a Symbol"),
+        ("Reflect.get(1)", "Reflect.get called on non-object"),
+        ("Object.setPrototypeOf({}, 5)", "Object prototype may only be an Object or null: 5"),
+        ("'a'.repeat(-1)", "Invalid count value: -1"),
+        ("new ArrayBuffer(-1)", "Invalid array buffer length"),
+        ("new Uint8Array(-1)", "Invalid typed array length: -1"),
+        ("BigInt('x')", "Cannot convert x to a BigInt"),
+        ("new RegExp('a', 'gg')", "Invalid flags supplied to RegExp constructor 'gg'"),
+    ] {
+        let src = format!("try {{ eval({src:?}); 'sin error' }} catch (e) {{ e.message }}");
+        assert_eq!(common::ev(&src), want, "{src}");
     }
 }

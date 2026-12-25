@@ -315,7 +315,8 @@ fn set_prototype_of(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Err(rt.type_err("Object.setPrototypeOf called on null or undefined"));
     }
     if !p.is_object() && !p.is_null() {
-        return Err(rt.type_err("Object prototype may only be an Object or null"));
+        let what = rt.plain_text(p);
+        return Err(rt.type_err(&format!("Object prototype may only be an Object or null: {what}")));
     }
     let Some(o) = v.as_obj() else { return Ok(v) };
     if !rt.set_proto(o, p)? {

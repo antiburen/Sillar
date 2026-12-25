@@ -157,7 +157,7 @@ fn array_of(rt: &mut Runtime, a: Args) -> Res<Value> {
 fn array_from(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (items, map_fn, this_arg) = (rt.arg(&a, 0), rt.arg(&a, 1), rt.arg(&a, 2));
     if !map_fn.is_undefined() && !rt.is_callable(map_fn) {
-        return Err(rt.not_fn(map_fn));
+        return Err(rt.callback_not_fn(map_fn));
     }
     let using = rt.get_method(items, sym::ITERATOR)?;
     if !using.is_undefined() {
@@ -199,7 +199,7 @@ fn array_from(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 fn at(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)? as f64;
     let i = rt.to_integer(rt.arg(&a, 0))?;
     let k = if i < 0.0 { len + i } else { i };
@@ -217,7 +217,7 @@ fn is_spreadable(rt: &mut Runtime, v: Value) -> Res<bool> {
     rt.is_array(v)
 }
 fn concat(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let out = rt.array_species(o, 0)?;
     let mut n = 0usize;
     let mut items = vec![Value::obj(o)];
@@ -260,7 +260,7 @@ fn concat(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::obj(out))
 }
 fn copy_within(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let to = rt.rel_index(rt.arg(&a, 0), len, 0)?;
     let from = rt.rel_index(rt.arg(&a, 1), len, 0)?;
@@ -282,21 +282,30 @@ fn copy_within(rt: &mut Runtime, a: Args) -> Res<Value> {
 /// keys (0), values (1), entries (2).
 fn iterators(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (kind, _) = rt.fn_data(&a);
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     Ok(Value::obj(rt.new_iter(P::ArrayIter, kind as u8, Value::obj(o), Value::UNDEFINED)))
+}
+
+/// El `this` de un metodo de `Array.prototype`, como objeto.
+fn this_array(rt: &mut Runtime, a: &Args) -> Res<ObjId> {
+    if a.this.is_nullish() {
+        let name = rt.callee_name(a.callee);
+        return Err(rt.type_err(&format!("Array.prototype.{name} called on null or undefined")));
+    }
+    rt.to_object(a.this)
 }
 
 fn callback(rt: &mut Runtime, a: &Args) -> Res<Value> {
     let f = rt.arg(a, 0);
     if !rt.is_callable(f) {
-        return Err(rt.not_fn(f));
+        return Err(rt.callback_not_fn(f));
     }
     Ok(f)
 }
 /// every (0), some (1), forEach (2), map (3), filter (4).
 fn each(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     // En los typed arrays se visitan todos los indices aunque el buffer se separe.
     let typed = rt.forced_len.is_some();
     let len = rt.length_of(o)?;
@@ -361,7 +370,7 @@ fn each(rt: &mut Runtime, a: Args) -> Res<Value> {
 /// find (0), findIndex (1), findLast (2), findLastIndex (3).
 fn find(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let f = callback(rt, &a)?;
     let this_arg = rt.arg(&a, 1);
@@ -383,7 +392,7 @@ fn find(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(if which & 1 == 0 { Value::UNDEFINED } else { Value::int(-1) })
 }
 fn fill(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let v = rt.arg(&a, 0);
     let start = rt.rel_index(rt.arg(&a, 1), len, 0)?;
@@ -422,7 +431,7 @@ fn flatten(rt: &mut Runtime, out: ObjId, src: ObjId, len: usize, depth: f64, n: 
     Ok(())
 }
 fn flat(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let d = rt.arg(&a, 0);
     let depth = if d.is_undefined() { 1.0 } else { rt.to_integer(d)? };
@@ -432,7 +441,7 @@ fn flat(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::obj(out))
 }
 fn flat_map(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let f = callback(rt, &a)?;
     let out = rt.array_species(o, 0)?;
@@ -443,7 +452,7 @@ fn flat_map(rt: &mut Runtime, a: Args) -> Res<Value> {
 /// includes (0), indexOf (1), lastIndexOf (2).
 fn index_of(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let target = rt.arg(&a, 0);
     let miss = if which == 0 { Value::FALSE } else { Value::int(-1) };
@@ -537,19 +546,19 @@ pub(crate) fn join_with(rt: &mut Runtime, o: ObjId, len: usize, sep: &Str, local
     r
 }
 fn join(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let s = rt.arg(&a, 0);
     let len = rt.length_of(o)?;
     let sep = if s.is_undefined() { Str::from_l1(b",") } else { rt.to_str(s)? };
     join_with(rt, o, len, &sep, None)
 }
 fn to_locale_string(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     join_with(rt, o, len, &Str::from_l1(b","), Some([rt.arg(&a, 0), rt.arg(&a, 1)]))
 }
 fn to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let f = rt.get_o(o, atom::JOIN)?;
     if rt.is_callable(f) {
         return rt.call(f, a.this, &[]);
@@ -557,7 +566,7 @@ fn to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
     super::object::object_to_string(rt, a)
 }
 fn pop(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     if rt.is_dense(o) && rt.heap.obj(o).flags & oflags::LEN_RO == 0 {
         let ob = rt.heap.obj_mut(o);
         if let Some(&v) = ob.elems().last()
@@ -579,7 +588,7 @@ fn pop(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(v)
 }
 fn push(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     if rt.is_plain_dense(o) {
         for i in 0..a.argc as usize {
             let v = rt.arg(&a, i);
@@ -601,7 +610,7 @@ fn push(rt: &mut Runtime, a: Args) -> Res<Value> {
 /// reduce (0), reduceRight (1).
 fn reduce(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (right, _) = rt.fn_data(&a);
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let typed = rt.forced_len.is_some();
     let len = rt.length_of(o)?;
     let f = callback(rt, &a)?;
@@ -631,7 +640,7 @@ fn reduce(rt: &mut Runtime, a: Args) -> Res<Value> {
     }
 }
 fn reverse(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     if rt.is_dense(o) && rt.heap.obj(o).elems().iter().all(|v| !v.is_empty()) {
         rt.heap.obj_mut(o).elems_mut().reverse();
         return Ok(Value::obj(o));
@@ -658,7 +667,7 @@ fn reverse(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::obj(o))
 }
 fn shift(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     if rt.is_dense(o) && rt.heap.obj(o).flags & oflags::LEN_RO == 0 && rt.heap.obj(o).elems().first().is_some_and(|v| !v.is_empty()) {
         let n = rt.heap.obj(o).elems().len();
         rt.work(n)?;
@@ -687,7 +696,7 @@ fn shift(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(first)
 }
 fn unshift(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let n = a.argc as usize;
     if rt.is_plain_dense(o) && rt.heap.obj(o).elems().iter().all(|v| !v.is_empty()) {
         let items = rt.args_vec(&a);
@@ -722,7 +731,7 @@ fn unshift(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::number((len + n) as f64))
 }
 fn slice(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let start = rt.rel_index(rt.arg(&a, 0), len, 0)?;
     let end = rt.rel_index(rt.arg(&a, 1), len, len)?;
@@ -861,7 +870,7 @@ fn sort(rt: &mut Runtime, a: Args) -> Res<Value> {
     if !f.is_undefined() && !rt.is_callable(f) {
         return Err(rt.type_err("The comparison function must be either a function or undefined"));
     }
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     if len < 2 {
         return Ok(Value::obj(o));
@@ -886,7 +895,7 @@ fn sort(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::obj(o))
 }
 fn splice(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let start = rt.rel_index(rt.arg(&a, 0), len, 0)?;
     let del = match a.argc {
@@ -978,7 +987,7 @@ fn snapshot(rt: &mut Runtime, o: ObjId, len: usize, desc: bool, skip: std::ops::
     Ok(out)
 }
 fn to_reversed(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let mut v = snapshot(rt, o, len, true, 0..0)?;
     v.reverse();
@@ -989,14 +998,14 @@ fn to_sorted(rt: &mut Runtime, a: Args) -> Res<Value> {
     if !f.is_undefined() && !rt.is_callable(f) {
         return Err(rt.type_err("The comparison function must be either a function or undefined"));
     }
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let mut v = snapshot(rt, o, len, false, 0..0)?;
     rt.sort_values(&mut v, f)?;
     Ok(Value::obj(rt.new_array(v)))
 }
 fn to_spliced(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let start = rt.rel_index(rt.arg(&a, 0), len, 0)?;
     let del = match a.argc {
@@ -1029,7 +1038,7 @@ fn to_spliced(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::obj(rt.new_array(v)))
 }
 fn with(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = rt.to_object(a.this)?;
+    let o = this_array(rt, &a)?;
     let len = rt.length_of(o)?;
     let i = rt.to_integer(rt.arg(&a, 0))?;
     let k = if i < 0.0 { len as f64 + i } else { i };

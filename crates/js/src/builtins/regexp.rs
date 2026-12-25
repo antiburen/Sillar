@@ -89,7 +89,12 @@ impl Runtime {
             }
             Err(e) => {
                 let (p, f) = (clip_name(pattern.view()), clip_name(flags.view()));
-                Err(self.err(ErrKind::Syntax, &format!("Invalid regular expression: /{p}/{f}: {e}")))
+                let msg = if e.to_string().starts_with("Invalid flags") {
+                    format!("Invalid flags supplied to RegExp constructor '{f}'")
+                } else {
+                    format!("Invalid regular expression: /{p}/{f}: {e}")
+                };
+                Err(self.err(ErrKind::Syntax, &msg))
             }
         }
     }
@@ -293,7 +298,7 @@ impl Runtime {
         }
         match self.regex_of(r) {
             Some((o, re)) => self.regexp_builtin_exec(o, &re, s),
-            None => Err(self.type_err("RegExp.prototype.exec called on incompatible receiver")),
+            None => Err(self.incompatible("RegExp.prototype.exec", r)),
         }
     }
     fn flag_set(&mut self, r: ObjId, flag: u16) -> Res<bool> {
@@ -351,7 +356,7 @@ fn regexp_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 fn exec(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let Some((o, re)) = rt.regex_of(a.this) else { return Err(rt.type_err("RegExp.prototype.exec called on incompatible receiver")) };
+    let Some((o, re)) = rt.regex_of(a.this) else { return Err(rt.incompatible("RegExp.prototype.exec", a.this)) };
     let s = rt.to_str_id(rt.arg(&a, 0))?;
     rt.regexp_builtin_exec(o, &re, s)
 }

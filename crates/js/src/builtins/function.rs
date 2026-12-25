@@ -180,6 +180,11 @@ pub(crate) fn fn_to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
     let Some(o) = a.this.as_obj().filter(|_| rt.is_callable(a.this)) else {
         return Err(rt.type_err("Function.prototype.toString requires that 'this' be a Function"));
     };
+    function_text(rt, o)
+}
+
+/// Lo que da `Function.prototype.toString` de la funcion `o`.
+pub(crate) fn function_text(rt: &mut Runtime, o: ObjId) -> Res<Value> {
     if let Kind::Func(d) = &rt.heap.obj(o).kind {
         let (s, e) = d.code.src;
         let source = &d.code.consts.source;

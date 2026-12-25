@@ -5,7 +5,10 @@ use super::*;
 fn target(rt: &mut Runtime, a: &Args) -> Res<ObjId> {
     match rt.arg(a, 0).as_obj() {
         Some(o) => Ok(o),
-        None => Err(rt.type_err("Reflect method called on non-object")),
+        None => {
+            let name = rt.callee_name(a.callee);
+            Err(rt.type_err(&format!("Reflect.{name} called on non-object")))
+        }
     }
 }
 fn apply(rt: &mut Runtime, a: Args) -> Res<Value> {
@@ -68,7 +71,8 @@ fn set_prototype_of(rt: &mut Runtime, a: Args) -> Res<Value> {
     let o = target(rt, &a)?;
     let p = rt.arg(&a, 1);
     if !p.is_object() && !p.is_null() {
-        return Err(rt.type_err("Object prototype may only be an Object or null"));
+        let what = rt.plain_text(p);
+        return Err(rt.type_err(&format!("Object prototype may only be an Object or null: {what}")));
     }
     Ok(Value::boolean(rt.set_proto(o, p)?))
 }

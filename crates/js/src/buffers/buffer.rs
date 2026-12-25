@@ -66,7 +66,7 @@ fn buffer_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     if a.new_target.is_empty() {
         return Err(rt.type_err("Constructor ArrayBuffer requires 'new'"));
     }
-    let len = rt.to_index(rt.arg(&a, 0))?;
+    let len = rt.to_length_arg(rt.arg(&a, 0), |_| "Invalid array buffer length".into())?;
     let max = max_option(rt, rt.arg(&a, 1))?;
     if max.is_some_and(|m| len > m) {
         return Err(rt.range_err("ArrayBuffer: byteLength exceeds maxByteLength"));

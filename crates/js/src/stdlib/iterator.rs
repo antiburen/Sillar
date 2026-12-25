@@ -652,7 +652,7 @@ fn proto_set(rt: &mut Runtime, a: Args) -> Res<Value> {
     let v = rt.arg(&a, 0);
     let Some(o) = a.this.as_obj() else { return Err(rt.type_err("Iterator setter called on non-object")) };
     if o == rt.proto(P::Iterator) {
-        return Err(rt.readonly_err(key));
+        return Err(rt.write_err(a.this, key));
     }
     if rt.get_own(o, key)?.is_none() {
         rt.create_data(o, key, v)?;
