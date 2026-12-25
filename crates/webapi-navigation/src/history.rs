@@ -8,7 +8,7 @@ use rsm_url::Url;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::events::{self, Tgt};
 use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::{HistoryCommand, HistoryUpdate, eventloop, message, page, window_api, worker};
+use rsm_webapi_core::{HistoryCommand, HistoryUpdate, agent, blank, eventloop, message, page, window_api, worker};
 use rsm_webapi_host::history::MAX_STATE_BYTES;
 pub use rsm_webapi_host::history::{HistoryEntry, HistoryList};
 
@@ -217,10 +217,13 @@ pub fn commit(cx: &Cx, rt: &mut Runtime, c: Commit) -> Res<()> {
         }
     };
     let entry = HistoryEntry { key: key.clone(), id: id.clone(), url: url.clone(), same_document: true, state: c.state.clone() };
+    // En el documento en blanco de un marco, como en Chrome, se sustituye.
+    let blank = {
+        let p = cx.page.borrow();
+        p.frame.depth > 0 && p.url.as_str().starts_with("about:blank")
+    };
     {
         let mut p = cx.page.borrow_mut();
-        // En el documento en blanco de un marco, como en Chrome, se sustituye.
-        let blank = p.frame.depth > 0 && p.url.as_str().starts_with("about:blank");
         if c.kind == NavKind::Push && !blank {
             p.history.push(entry, c.history_state.clone());
         } else {
@@ -234,8 +237,27 @@ pub fn commit(cx: &Cx, rt: &mut Runtime, c: Commit) -> Res<()> {
     cx.slot_set(rt, g, "historyState", c.history_value)?;
     let left_at = (!replace).then(|| cx.host().viewport()).map(|v| (v.scroll_x as f32, v.scroll_y as f32));
     cx.host().history_update(HistoryUpdate { url, replace, scroll: c.scroll, key, id, state: c.state, history_state: c.history_state, left_at });
+    if !replace && !blank {
+        length_to_peers(cx);
+    }
     crate::changed(cx, rt, c.kind)?;
     Ok(())
+}
+
+/// Los demas documentos de la pestana que comparten runtime ven la entrada nueva en su
+/// `history.length` en el acto; a los de otros procesos se lo dice despues el navegador.
+fn length_to_peers(cx: &Cx) {
+    let length = cx.page.borrow().history.length();
+    let mut peers = blank::family(cx);
+    if let Some((registry, _)) = agent::of(cx) {
+        for member in registry.live() {
+            peers.extend(blank::family(&member.cx));
+        }
+    }
+    for peer in peers.iter().filter(|p| !std::ptr::eq(p.as_ref(), cx)) {
+        ensure(peer);
+        peer.page.borrow_mut().history.set_length(length);
+    }
 }
 
 /// `navigation.updateCurrentEntry`: solo cambia el estado de la entrada actual.
