@@ -8,6 +8,7 @@ use crate::element::this_element;
 use crate::exc::dom_err;
 use crate::host::{Rect, ScrollBehavior};
 use crate::obj::ObjData;
+use rsm_css::values::{ContentVisibility, Display, Visibility};
 use rsm_dom::NodeId;
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
@@ -348,8 +349,33 @@ pub(crate) fn element_mixin(c: Cls) -> Cls {
     })
     .method("checkVisibility", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        boolean(cx.with_host(|h, d| h.computed_style(d, n, None)).is_some())
+        let options = call.arg(0);
+        let opacity = dict_bool(cx, rt, options, "opacityProperty", false)? | dict_bool(cx, rt, options, "checkOpacity", false)?;
+        let visibility = dict_bool(cx, rt, options, "visibilityProperty", false)? | dict_bool(cx, rt, options, "checkVisibilityCSS", false)?;
+        boolean(shown(cx, n, opacity, visibility))
     })
+}
+
+/// `checkVisibility` (CSSOM View): el elemento tiene caja, ningun antepasado oculta su contenido
+/// y, si se pide, ni es transparente ni esta oculto con `visibility`.
+fn shown(cx: &Cx, n: NodeId, opacity: bool, visibility: bool) -> bool {
+    let style = |n: NodeId| cx.with_host(|h, d| h.computed_style(d, n, None));
+    let Some(own) = style(n) else { return false };
+    if matches!(own.layout.display, Display::None | Display::Contents) || (visibility && own.inherited.visibility != Visibility::Visible) {
+        return false;
+    }
+    let transparent = |st: &rsm_css::ComputedStyle| opacity && st.effects.opacity.0 == 0.0;
+    if transparent(&own) {
+        return false;
+    }
+    let mut up = cx.doc().flat_parent(n);
+    while let Some(a) = up.filter(|a| cx.doc().element(*a).is_some()) {
+        if style(a).is_some_and(|st| transparent(&st) || st.layout.content_visibility == ContentVisibility::Hidden) {
+            return false;
+        }
+        up = cx.doc().flat_parent(a);
+    }
+    true
 }
 
 fn offset(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {

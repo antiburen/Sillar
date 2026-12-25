@@ -1890,6 +1890,28 @@ fn style_values_serialize_like_chrome() {
     assert_eq!(t.js("d.style.backgroundImage = 'linear-gradient(to top left, red, blue)'; d.style.backgroundImage"), "linear-gradient(to left top, red, blue)");
 }
 
+/// `checkVisibility` con sus opciones, el `offsetParent` de lo fijo dentro de algo transformado y
+/// el `contentRect` de `ResizeObserver`, como en Chrome y Firefox.
+#[test]
+fn visibility_offset_parent_and_resize_rects() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0}</style><div id=a style='opacity:0'><i id=a1>x</i></div><div id=b style='visibility:hidden'>x</div>\
+         <div id=c style='content-visibility:hidden'><i id=c1>x</i></div><div id=d style='display:contents'>x</div><div id=e style='display:none'>x</div>\
+         <div id=t style='transform:scale(1)'><div id=ft style='position:fixed;top:3px'>q</div></div><p id=fx style='position:fixed'>q</p>\
+         <div id=ro style='padding:3px 0 0 7px;width:40px;height:10px'></div><span id=ri>inline text</span>",
+    );
+    assert_eq!(
+        t.js("[a, a1, b, c, c1, d, e].map(x => [x.checkVisibility(), x.checkVisibility({opacityProperty: true}), x.checkVisibility({checkVisibilityCSS: true})].map(Number).join('')).join()"),
+        "101,101,110,111,000,000,000"
+    );
+    assert_eq!(t.js("[ft.offsetParent.id, ft.offsetTop, fx.offsetParent].join()"), "t,3,");
+    t.js("window.seen = []; const o = new ResizeObserver(es => es.forEach(e => { const r = e.contentRect; seen.push([e.target.id, r.x, r.y, r.width, r.height].join(' ')) })); o.observe(ro); o.observe(ri)");
+    t.settle();
+    t.tick(50);
+    assert_eq!(t.js("seen.join()"), "ro 7 3 40 10,ri 0 0 0 0");
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.

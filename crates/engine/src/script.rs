@@ -1098,11 +1098,18 @@ impl w::Host for Bridge {
     }
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<w::BoxSizes> {
         self.fresh(doc, None, |v| {
-            let (b, cw, ch) = Bridge::content_size(v, node)?;
+            let (mut b, mut cw, mut ch) = Bridge::content_size(v, node)?;
+            let st = v.styles.style(node)?;
+            // Una caja en linea no tiene tamano que observar; una reemplazada, si.
+            if st.resolved_value("display") == "inline" && !v.layout.is_replaced(node) {
+                (b, cw, ch) = ((0.0, 0.0), 0.0, 0.0);
+            }
+            // `contentRect` empieza donde acaba el relleno de arriba y de la izquierda.
+            let (x, y) = if cw > 0.0 || ch > 0.0 { (px(&st, "padding-left"), px(&st, "padding-top")) } else { (0.0, 0.0) };
             let s = f64::from(v.env.px());
             let (cw, ch) = (f64::from(cw), f64::from(ch));
             Some(w::BoxSizes {
-                content: w::Rect { x: 0.0, y: 0.0, width: cw, height: ch },
+                content: w::Rect { x: f64::from(x), y: f64::from(y), width: cw, height: ch },
                 border_box: (f64::from(b.0), f64::from(b.1)),
                 content_box: (cw, ch),
                 device_pixel_content_box: ((cw * s).round(), (ch * s).round()),

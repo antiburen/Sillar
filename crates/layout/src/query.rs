@@ -576,8 +576,13 @@ impl Layout {
     pub fn offset_parent(&self, doc: &Document, node: NodeId) -> Option<NodeId> {
         let at = self.tree.box_of(node)?;
         let is = |n: NodeId, names: &[&str]| doc.element(n).is_some_and(|e| names.iter().any(|t| e.is_html(t)));
-        if is(node, &["html", "body"]) || self.tree.paint_style(at).layout.position == Position::Fixed {
+        if is(node, &["html", "body"]) {
             return None;
+        }
+        if self.tree.paint_style(at).layout.position == Position::Fixed {
+            // Solo tiene padre de desplazamiento si algo lo contiene de verdad (una transformacion,
+            // un filtro...): ese.
+            return doc.ancestors(node).find(|&a| !is(a, &["html"]) && self.tree.box_of(a).is_some_and(|p| self.tree.b(p).is(CB_FIXED)));
         }
         let fixed = self.tree.paint_style(at).layout.position != Position::Static;
         doc.ancestors(node).find(|&a| {
