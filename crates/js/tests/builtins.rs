@@ -178,7 +178,8 @@ fn json_y_date() {
             "SyntaxError,SyntaxError,SyntaxError,SyntaxError,SyntaxError,SyntaxError,SyntaxError,SyntaxError",
         ),
         ("var c = {}; c.c = c; try { JSON.stringify(c) } catch (e) { e.name }", "TypeError"),
-        ("new Date(2020, 0, 31, 12, 30, 15, 5).toISOString() + new Date('2020-02-30').getTime()", "2020-01-31T12:30:15.005ZNaN"),
+        // Un dia que el mes no tiene pasa al siguiente, como en los demas navegadores.
+        ("new Date(2020, 0, 31, 12, 30, 15, 5).toISOString() + new Date('2020-02-30').getTime()", "2020-01-31T12:30:15.005Z1583020800000"),
         ("Date.UTC(2000, 1, 29) + ' ' + new Date(Date.UTC(2000, 1, 29)).toUTCString()", "951782400000 Tue, 29 Feb 2000 00:00:00 GMT"),
         ("String(new Date(0)) + '|' + new Date(0).toDateString()", "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)|Thu Jan 01 1970"),
         // El nombre de la zona entre parentesis no impide volver a leer la fecha.
@@ -197,7 +198,7 @@ fn json_y_date() {
             "11-1,11-1,11-1,11-17",
         ),
         (
-            "Date.parse('2026-12-17 10:00:00 GMT+0100') === Date.UTC(2026, 11, 17, 9) && isNaN(Date.parse('2026-02-30 10:00:00 GMT')) && isNaN(Date.parse('12/17'))",
+            "Date.parse('2026-12-17 10:00:00 GMT+0100') === Date.UTC(2026, 11, 17, 9) && Date.parse('2026-02-30 10:00:00 GMT') === Date.UTC(2026, 2, 2, 10) && isNaN(Date.parse('2026-02-32 10:00:00 GMT')) && isNaN(Date.parse('12/17'))",
             "true",
         ),
         ("var d = new Date(Date.UTC(2021, 0, 31)); d.setUTCMonth(1); d.toISOString() + new Date(8.64e15 + 1).getTime()", "2021-03-03T00:00:00.000ZNaN"),

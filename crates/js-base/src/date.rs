@@ -5,6 +5,9 @@
 pub const MS_DAY: f64 = 86_400_000.0;
 pub const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 pub const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/// Las zonas con nombre de RFC 2822 (las de Estados Unidos), en horas al este de UTC.
+const ZONES: [(&[u8], f64); 8] =
+    [(b"est", -5.0), (b"edt", -4.0), (b"cst", -6.0), (b"cdt", -5.0), (b"mst", -7.0), (b"mdt", -6.0), (b"pst", -8.0), (b"pdt", -7.0)];
 
 /// Dias desde 1970-01-01 de una fecha civil (algoritmo de dias proleptico gregoriano).
 pub fn days_from_civil(y: f64, m: f64, d: f64) -> f64 {
@@ -84,15 +87,12 @@ pub fn parse(b: &[u8]) -> (f64, bool) {
     if let Some(r) = parse_iso(b) {
         return r;
     }
-    // Con forma AAAA-MM-DD solo vale el formato ISO: una fecha imposible es invalida. Tras un
-    // espacio, y si el dia existe en ese mes, se admiten la hora y la zona a la antigua
-    // ("2026-12-17 10:00:00 GMT+0100").
+    // Con forma AAAA-MM-DD solo valen el formato ISO y, tras un espacio y con mes y dia posibles,
+    // la hora y la zona a la antigua ("2026-12-17 10:00:00 GMT+0100").
     let d = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
     if [0, 1, 2, 3, 5, 6, 8, 9].into_iter().all(d) && b.get(4) == Some(&b'-') && b.get(7) == Some(&b'-') && !d(10) {
-        let two = |i: usize| f64::from((b[i] - b'0') * 10 + (b[i + 1] - b'0'));
-        let (y, m, day) = (two(0) * 100.0 + two(2), two(5), two(8));
-        let (_, _, last) = civil_from_days(days_from_civil(y, m + 1.0, 1.0) - 1.0);
-        if b.get(10) != Some(&b' ') || !(1.0..=12.0).contains(&m) || day < 1.0 || day > f64::from(last) {
+        let two = |i: usize| (b[i] - b'0') * 10 + (b[i + 1] - b'0');
+        if b.get(10) != Some(&b' ') || !(1..=12).contains(&two(5)) || !(1..=31).contains(&two(8)) {
             return BAD;
         }
     } else if matches!(b.first(), Some(b'+' | b'-')) {
@@ -129,7 +129,7 @@ fn run(s: &[u8], mut i: usize) -> usize {
     i
 }
 
-/// Formato ISO de la norma.
+/// Formato ISO de la norma. Un dia que el mes no tiene (hasta el 31) pasa al mes siguiente.
 fn parse_iso(s: &[u8]) -> Option<(f64, bool)> {
     let mut i = 0;
     let year = match s.first()? {
@@ -201,10 +201,6 @@ fn parse_iso(s: &[u8]) -> Option<(f64, bool)> {
     if h == 24.0 && (mi != 0.0 || sec != 0.0 || ms != 0.0) {
         return None;
     }
-    let (_, _, last) = civil_from_days(days_from_civil(year, month + 1.0, 1.0) - 1.0);
-    if day > f64::from(last) {
-        return None;
-    }
     Some((make_date(make_day(year, month - 1.0, day), make_time(h, mi, sec, ms)) - offset, local))
 }
 
@@ -237,6 +233,8 @@ fn parse_legacy(s: &[u8]) -> Option<(f64, bool)> {
     let (mut year, mut month, mut day): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
     let (mut time, mut nums) = (Few::default(), Few::default());
     let mut offset: Option<f64> = None;
+    // El desplazamiento puesto viene de una zona con nombre: un `GMT` posterior lo anula.
+    let mut named = false;
     let mut pm: Option<bool> = None;
     let mut i = 0;
     let mut depth = 0;
@@ -269,7 +267,11 @@ fn parse_legacy(s: &[u8]) -> Option<(f64, bool)> {
             } else if is("am") || is("pm") {
                 pm = Some(is("pm"));
             } else if is("gmt") || is("utc") || is("ut") || is("z") {
-                offset = Some(offset.unwrap_or(0.0));
+                offset = Some(if named { 0.0 } else { offset.unwrap_or(0.0) });
+                named = false;
+            } else if let Some(z) = ZONES.iter().find(|z| w.eq_ignore_ascii_case(z.0)) {
+                offset = Some(z.1 * 3_600_000.0);
+                named = true;
             } else if !starts(&DAYS) && (!is("t") || time.n != 0) {
                 return None;
             }
@@ -288,6 +290,7 @@ fn parse_legacy(s: &[u8]) -> Option<(f64, bool)> {
                 mins += number(&s[st..i])?;
             }
             offset = Some(sign * mins * 60_000.0);
+            named = false;
             continue;
         }
         if c.is_ascii_digit() {
@@ -382,10 +385,17 @@ mod tests {
             assert!(!local, "{s}");
             t
         };
-        assert_eq!(utc("2024-03-01") - utc("2024-02-29T00:00Z"), MS_DAY);
+        assert_eq!(utc("2024-02-30"), utc("2024-03-01"));
+        assert_eq!(utc("2024-04-31T00:00Z"), utc("2024-05-01"));
         assert_eq!(utc("2024-01-05T10:20:30.5009Z") % 1000.0, 500.0);
-        assert_eq!(utc("Fri, 05 Jan 2024 10:00:00 GMT+0100"), utc("2024-01-05T09:00Z"));
-        for bad in ["2024-13-01", "2024-00-10", "1 2 3 4 5 Jan 2024", ""] {
+        // Las zonas de RFC 2822, y la ultima palabra o desplazamiento manda.
+        assert_eq!(utc("Jan 5 2024 10:00 EST"), utc("2024-01-05T15:00Z"));
+        assert_eq!(utc("Fri, 05 Jan 2024 10:00:00 pdt"), utc("2024-01-05T17:00Z"));
+        assert_eq!(utc("Jan 5 2024 10:00 +0100 EST"), utc("2024-01-05T15:00Z"));
+        assert_eq!(utc("Jan 5 2024 10:00 EST GMT"), utc("2024-01-05T10:00Z"));
+        assert_eq!(utc("Jan 5 2024 10:00 EST -02:00"), utc("2024-01-05T12:00Z"));
+        assert_eq!(utc("2024-02-30 10:00 GMT"), utc("2024-03-01T10:00Z"));
+        for bad in ["2024-13-01", "2024-02-32", "2024-00-10", "Jan 5 2024 10:00 CET", "2024-01-05T10:00 EST", "1 2 3 4 5 Jan 2024", ""] {
             assert!(parse(bad.as_bytes()).0.is_nan(), "{bad}");
         }
         assert!(parse(b"Dec 15 2026 10:20").1 && parse(b"2026-12-15T10:20").1 && !parse(b"2026-12-15").1);
