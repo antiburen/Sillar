@@ -464,7 +464,7 @@ fn relay_headers(h: &rsm_net::ResponseHead, head: &mut p::ResponseHead) {
 
 /// Cabecera de un documento o respuesta no opaca: sin `Set-Cookie` y con limites.
 pub fn to_document_head(h: &rsm_net::ResponseHead) -> p::ResponseHead {
-    let headers = crate::csp::renderer_headers(h.headers.iter());
+    let headers = script_headers(h);
     p::ResponseHead {
         url: h.url.as_str().chars().take(p::limits::MAX_URL).collect(),
         status: h.status,

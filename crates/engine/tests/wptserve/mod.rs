@@ -62,6 +62,20 @@ impl Reply {
     }
 }
 
+/// Los argumentos de un paso de `?pipe=`: separados por comas, y como en wptserve `\,` es una coma.
+fn pipe_args(args: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut chars = args.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&',') => out.last_mut().into_iter().for_each(|a| a.extend(chars.next())),
+            ',' => out.push(String::new()),
+            _ => out.last_mut().into_iter().for_each(|a| a.push(c)),
+        }
+    }
+    out.iter().map(|a| a.trim().to_string()).collect()
+}
+
 /// Peticion tal como la ve el servidor.
 pub struct Request<'a> {
     pub method: &'a str,
@@ -386,7 +400,7 @@ impl Server {
                 Some((n, a)) => (n.trim(), a.trim_end_matches(')')),
                 None => (step.trim(), ""),
             };
-            let args: Vec<&str> = args.split(',').map(str::trim).collect();
+            let args = pipe_args(args);
             match name {
                 "status" => {
                     if let Some(s) = args.first().and_then(|s| s.parse().ok()) {
@@ -395,9 +409,9 @@ impl Server {
                 }
                 "header" if args.len() >= 2 => {
                     if args.get(2).is_some_and(|a| a.eq_ignore_ascii_case("true")) {
-                        r.add(args[0], args[1]);
+                        r.add(&args[0], &args[1]);
                     } else {
-                        r.set(args[0], args[1]);
+                        r.set(&args[0], &args[1]);
                     }
                 }
                 "sub" => {
