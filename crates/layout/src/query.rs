@@ -746,13 +746,13 @@ impl Layout {
             if scrolls != Some(true) {
                 // Con caja y sin desplazar pierde el que tuviera, como en Chrome.
                 if scrolls == Some(false) && self.scroll.remove(&node).is_some() {
-                    self.painted.take();
+                    self.forget_paint();
                 }
                 return (0.0, 0.0);
             }
             self.put_scroll(node, at);
         }
-        self.painted.take();
+        self.forget_paint();
         at
     }
 
@@ -765,7 +765,7 @@ impl Layout {
         } else {
             self.scroll.insert(node, at);
         }
-        self.painted.take();
+        self.forget_paint();
     }
 
     /// Como [`Layout::scroll_metrics`], con una geometria ya construida que tiene la caja.

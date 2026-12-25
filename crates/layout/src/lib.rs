@@ -59,7 +59,7 @@ use rsm_css::values::UrlRef;
 use rsm_css::{ComputedStyle, StyleEngine};
 use rsm_dom::{Document, NodeId, QuirksMode};
 use rsm_text::TextShaper;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use text::TextCtx;
@@ -203,6 +203,10 @@ pub struct Layout {
     /// La de una sola consulta: ver `Layout::geo_for`.
     partial: OnceCell<Geometry>,
     painted: OnceCell<Vec<PaintItem>>,
+    /// Lo que comparten las listas de pintado de una misma geometria.
+    prepared: OnceCell<paint::Prepared>,
+    /// Fragmentos recorridos al preparar listas de pintado.
+    visited: Cell<u64>,
     container_sizes: HashMap<NodeId, (f32, f32)>,
     stale: bool,
     /// Ultima pasada de estilos revisada (`StyleEngine::restyle_generation`).
@@ -227,6 +231,8 @@ impl Layout {
             geometry: OnceCell::new(),
             partial: OnceCell::new(),
             painted: OnceCell::new(),
+            prepared: OnceCell::new(),
+            visited: Cell::new(0),
             container_sizes: HashMap::new(),
             stale: true,
             style_generation: 0,
@@ -301,7 +307,7 @@ impl Layout {
             compared = self.tree.scan_styles(doc, styles, only.as_deref());
             self.style_generation = styles.restyle_generation();
             // Aunque solo cambie la pintura, el apilamiento puede ser otro.
-            self.painted.take();
+            self.forget_paint();
         }
         let quirks = doc.quirks_mode == QuirksMode::Quirks;
         let line_quirks = doc.quirks_mode != QuirksMode::NoQuirks;
@@ -316,7 +322,7 @@ impl Layout {
         }
         self.geometry.take();
         self.partial.take();
-        self.painted.take();
+        self.forget_paint();
         self.stale = false;
         let repl = self.replaced.clone();
         self.tree.update(doc, styles, &*repl);
@@ -353,6 +359,18 @@ impl Layout {
         self.snapped.retain(|n, _| doc.get(*n).is_some());
         self.clamp_scrolls();
         stats
+    }
+
+    /// Las listas de pintado ya no valen.
+    fn forget_paint(&mut self) {
+        self.painted.take();
+        self.prepared.take();
+    }
+
+    /// Fragmentos recorridos al hacer listas de pintado desde que existe: para medir el trabajo
+    /// sin depender del reloj.
+    pub fn paint_visits(&self) -> u64 {
+        self.visited.get()
     }
 
     pub fn memory_usage(&self) -> MemoryUsage {

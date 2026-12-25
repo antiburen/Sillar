@@ -642,3 +642,25 @@ fn an_island_follows_what_hides_its_ancestors() {
     p.update();
     assert_eq!(p.layout.islands().len(), 1);
 }
+
+/// Pintar mil raices cuesta lo de cada una, no el documento entero por cada una.
+#[test]
+fn painting_a_thousand_islands_is_linear() {
+    let many = "<div island style=\"background:red\"><div>x</div></div>".repeat(1000);
+    let mut p = page(&format!("<canvas host style=\"display:block\">{many}</canvas>"));
+    let place = Island { width: 40.0, height: 40.0, matrix: Affine::IDENTITY };
+    for (n, _, _) in p.layout.islands() {
+        p.layout.set_island(n, place);
+    }
+    p.update();
+    let found = p.layout.islands();
+    assert_eq!(found.len(), 1000);
+    let before = p.layout.paint_visits();
+    assert!(!p.layout.paint().is_empty());
+    for (n, _, _) in &found {
+        assert!(!p.layout.paint_island(*n).is_empty());
+    }
+    let visits = p.layout.paint_visits() - before;
+    let fragments = p.layout.memory_usage().fragments as u64;
+    assert!(visits < 4 * fragments, "{visits} recorridos para {fragments} fragmentos");
+}

@@ -231,23 +231,32 @@ fn effects(st: &ComputedStyle) -> bool {
         || masked(st)
 }
 
-struct Painter<'a> {
-    l: &'a Layout,
-    out: Vec<PaintItem>,
+/// Lo que hay que saber de todo el arbol para pintar cualquiera de sus partes. Se calcula una vez
+/// por geometria: con muchas raices aparte, hacerlo en cada lista costaba el cuadrado.
+#[derive(Default)]
+pub(crate) struct Prepared {
     /// Esquina de cada fragmento en el espacio de su ancestro transformado mas cercano.
     origin: Vec<(f32, f32)>,
     /// Posicion de cada caja en el documento.
     order: Vec<u32>,
-    /// Caja cuyo fondo se pinto en el lienzo.
-    canvas: u32,
-    /// Transformaciones abiertas.
-    transforms: usize,
     /// Fragmentos posicionados cuyo bloque contenedor queda fuera de su contexto de
     /// apilamiento (un `fixed` dentro de una caja con `z-index`, un absoluto dentro de una
     /// con `opacity`): por la caja que crea ese contexto.
     escaped: std::collections::HashMap<u32, Vec<u32>>,
     /// Los mismos, por fragmento.
     strays: Vec<bool>,
+    /// Los fragmentos que ensenan la espalda y no se ven.
+    turned: Vec<bool>,
+}
+
+struct Painter<'a> {
+    l: &'a Layout,
+    out: Vec<PaintItem>,
+    shared: &'a Prepared,
+    /// Caja cuyo fondo se pinto en el lienzo.
+    canvas: u32,
+    /// Transformaciones abiertas.
+    transforms: usize,
     /// Se esta pintando una raiz aparte.
     island: bool,
 }
@@ -280,7 +289,7 @@ impl<'a> Painter<'a> {
     }
 
     fn border_box(&self, i: u32) -> Rect {
-        let (f, o) = (self.frag(i), self.origin[i as usize]);
+        let (f, o) = (self.frag(i), self.shared.origin[i as usize]);
         Rect::new(o.0, o.1, f.w, f.h)
     }
 
@@ -295,7 +304,7 @@ impl<'a> Painter<'a> {
         if !cx && !cy {
             return None;
         }
-        let at = self.origin[i as usize];
+        let at = self.shared.origin[i as usize];
         let mut r = f.padding_box().shift(at.0, at.1);
         if !cx {
             (r.x, r.w) = (-crate::MAX_LEN, 2.0 * crate::MAX_LEN);
@@ -325,9 +334,9 @@ impl<'a> Painter<'a> {
 
     /// Localiza los fragmentos que se apilan en un contexto que no es el de sus ancestros en
     /// el arbol de fragmentos.
-    fn find_strays(&mut self) {
+    fn find_strays(&self) -> (Vec<bool>, std::collections::HashMap<u32, Vec<u32>>) {
         let g = self.l.geo();
-        self.strays = vec![false; g.placed.len()];
+        let (mut strays, mut escaped) = (vec![false; g.placed.len()], std::collections::HashMap::<u32, Vec<u32>>::new());
         for i in 1..g.placed.len() as u32 {
             // La capa superior se apila en el contexto raiz, que es el suyo en el arbol de
             // fragmentos (su bloque contenedor es el inicial).
@@ -354,10 +363,11 @@ impl<'a> Painter<'a> {
                 b = x.parent;
             }
             if b != near && b != NONE && g.fragments(b).next().is_some() {
-                self.strays[i as usize] = true;
-                self.escaped.entry(b).or_default().push(i);
+                strays[i as usize] = true;
+                escaped.entry(b).or_default().push(i);
             }
         }
+        (strays, escaped)
     }
 
     /// Reune los descendientes que se apilan en el contexto de `top`.
@@ -367,12 +377,12 @@ impl<'a> Painter<'a> {
         // Los que viven en otra parte del arbol de fragmentos, con el primer fragmento.
         let bx = self.frag(top).bx;
         let first = from_item == NONE && self.frag(top).flags & frag_flag::VIEWPORT == 0 && self.l.geo().fragments(bx).next() == Some(top);
-        for &s in self.escaped.get(&bx).filter(|_| first).into_iter().flatten() {
+        for &s in self.shared.escaped.get(&bx).filter(|_| first).into_iter().flatten() {
             let z = match self.l.tree.paint_style(self.frag(s).bx).layout.z_index {
                 AutoInteger::Value(v) => i64::from(v),
                 AutoInteger::Auto => 0,
             };
-            v.push(Entry { z, order: self.order[self.frag(s).bx as usize], placed: s, item: NONE });
+            v.push(Entry { z, order: self.shared.order[self.frag(s).bx as usize], placed: s, item: NONE });
             if !self.real(s) {
                 self.gather(s, NONE, &mut v);
             }
@@ -395,6 +405,7 @@ impl<'a> Painter<'a> {
         };
         // El preorden de `placed` es el orden del arbol: los hijos de `i` van detras de `i`.
         let end = g.subtree_end(top);
+        self.l.visited.set(self.l.visited.get() + u64::from(end - top));
         let mut i = top;
         while i < end {
             let f = self.frag(i);
@@ -402,12 +413,12 @@ impl<'a> Painter<'a> {
                 i = g.subtree_end(i);
                 continue;
             }
-            if i != top && (self.strays[i as usize] || self.l.is_island(f.bx)) {
+            if i != top && (self.shared.strays[i as usize] || self.l.is_island(f.bx)) {
                 i = g.subtree_end(i);
                 continue;
             }
             if i != top && self.detached(i) {
-                let order = self.order[f.bx as usize];
+                let order = self.shared.order[f.bx as usize];
                 v.push(Entry { z: z(self.l.tree.paint_style(f.bx)), order, placed: i, item: NONE });
                 if self.real(i) {
                     i = g.subtree_end(i);
@@ -429,7 +440,7 @@ impl<'a> Painter<'a> {
                     let b = self.l.tree.b(it.bx);
                     let real = stacks(self.l.tree.paint_style(it.bx), b.flags, b.kind);
                     if real || self.l.tree.paint_style(it.bx).layout.position != Position::Static {
-                        let order = self.order[it.bx as usize];
+                        let order = self.shared.order[it.bx as usize];
                         v.push(Entry { z: z(self.l.tree.paint_style(it.bx)), order, placed: i, item: at });
                         if real {
                             k += items as usize;
@@ -512,7 +523,7 @@ impl<'a> Painter<'a> {
         };
         let b = self.l.tree.b(it.bx);
         let (real, grouped) = (stacks(self.l.tree.paint_style(it.bx), b.flags, b.kind), layered(self.l.tree.paint_style(it.bx)));
-        let o = self.origin[e.placed as usize];
+        let o = self.shared.origin[e.placed as usize];
         if grouped {
             self.push(PaintKind::PushLayer, it.rect.shift(o.0, o.1), it.bx, e.placed);
         }
@@ -565,7 +576,7 @@ impl<'a> Painter<'a> {
             self.transforms += 1;
             let p = self.l.geo().placed[i as usize];
             let at = self.l.offset(self.l.geo(), i);
-            let up = if p.parent == NONE { (0.0, 0.0) } else { self.origin[p.parent as usize] };
+            let up = if p.parent == NONE { (0.0, 0.0) } else { self.shared.origin[p.parent as usize] };
             let m = Affine::translate(up.0 + at.0, up.1 + at.1).then_outer(transform_of(&st, reference_box(&st, self.frag(i)), self.l.motion(self.l.geo(), i)));
             self.push(PaintKind::PushTransform(m), Rect::default(), bx, i);
         }
@@ -683,7 +694,7 @@ impl<'a> Painter<'a> {
         }
         self.push(PaintKind::Box { on_canvas: bx == self.canvas }, r, bx, i);
         if kind == Kind::Replaced {
-            let o = self.origin[i as usize];
+            let o = self.shared.origin[i as usize];
             self.push(PaintKind::Replaced, content.shift(o.0, o.1), bx, i);
         }
     }
@@ -772,7 +783,7 @@ impl<'a> Painter<'a> {
     /// Pinta los elementos de linea `range`. Con `own`, el primero es la caja que se pinta
     /// aparte y no se salta.
     fn items(&mut self, i: u32, range: (u32, u32), own: bool) {
-        let o = self.origin[i as usize];
+        let o = self.shared.origin[i as usize];
         // Las lineas de escritura vertical se pintan en el espacio girado, en el que la linea va
         // hacia la derecha: (u, v) es (x, y) = (ancho - v, u) de la caja.
         let (turned, w) = (self.frag(i).flags & frag_flag::TURNED_LINES != 0, self.frag(i).w);
@@ -861,10 +872,35 @@ impl Layout {
 
     /// La lista del viewport (`top` 0), o la de la raiz aparte cuyo fragmento es `top`.
     pub(crate) fn build_paint_from(&self, top: u32) -> Vec<PaintItem> {
-        let g = self.geo();
-        if g.placed.is_empty() {
+        if self.geo().placed.is_empty() {
             return Vec::new();
         }
+        let shared = self.prepared.get_or_init(|| self.prepare());
+        let mut p = self.painter(shared, top != 0);
+        if top != 0 {
+            p.layer(top, true);
+        } else if self.tree.root != NONE {
+            p.canvas = self.canvas_source();
+            let r = Rect::new(0.0, 0.0, self.viewport.0, self.viewport.1);
+            let source = if p.canvas == NONE { self.tree.root } else { p.canvas };
+            p.push(PaintKind::Canvas, r, source, NONE);
+            p.layer(0, true);
+        }
+        if !shared.turned.is_empty() {
+            // Sin pintarse tampoco se le puede apuntar.
+            p.out.retain(|i| !draws(&i.kind) || !shared.turned.get(i.placed as usize).copied().unwrap_or(false));
+        }
+        p.out
+    }
+
+    fn painter<'a>(&'a self, shared: &'a Prepared, island: bool) -> Painter<'a> {
+        Painter { l: self, shared, out: Vec::new(), canvas: NONE, transforms: 0, island }
+    }
+
+    /// Lo que hay que saber del arbol entero para pintar cualquiera de sus partes.
+    fn prepare(&self) -> Prepared {
+        let g = self.geo();
+        self.visited.set(self.visited.get() + g.placed.len() as u64);
         let mut origin = Vec::with_capacity(g.placed.len());
         for (i, p) in g.placed.iter().enumerate() {
             let f = self.store.get(p.frag);
@@ -890,24 +926,10 @@ impl Layout {
             order[l.bx as usize] = order[text as usize];
             order[l.piece as usize] = order[text as usize];
         }
-        let mut p =
-            Painter { l: self, out: Vec::new(), origin, order, canvas: NONE, transforms: 0, escaped: Default::default(), strays: Vec::new(), island: top != 0 };
-        p.find_strays();
-        if top != 0 {
-            p.layer(top, true);
-        } else if self.tree.root != NONE {
-            p.canvas = self.canvas_source();
-            let r = Rect::new(0.0, 0.0, self.viewport.0, self.viewport.1);
-            let source = if p.canvas == NONE { self.tree.root } else { p.canvas };
-            p.push(PaintKind::Canvas, r, source, NONE);
-            p.layer(0, true);
-        }
-        let turned = self.back_faces();
-        if !turned.is_empty() {
-            // Sin pintarse tampoco se le puede apuntar.
-            p.out.retain(|i| !draws(&i.kind) || !turned.get(i.placed as usize).copied().unwrap_or(false));
-        }
-        p.out
+        let mut shared = Prepared { origin, order, turned: self.back_faces(), ..Prepared::default() };
+        let (strays, escaped) = self.painter(&shared, false).find_strays();
+        (shared.strays, shared.escaped) = (strays, escaped);
+        shared
     }
 
     /// La caja `b` es una raiz aparte: no se pinta con lo demas.
