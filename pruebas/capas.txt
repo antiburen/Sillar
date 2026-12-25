@@ -67,7 +67,7 @@ crate rsm-gpuhost    3  rsm-sys rsm-protocol rsm-gpuproc rsm-webgl rsm-host-base
 crate rsm-net        3  rsm-sys rsm-codec rsm-url rsm-tls rsm-idb dev:rsm-net
 crate rsm-layout     3  rsm-dom rsm-css rsm-text dev:rsm-sys
 crate rsm-js         3  rsm-js-base rsm-js-syntax rsm-js-compiler rsm-shmem dev:rsm-sys
-crate rsm-webapi-host 3 rsm-url rsm-dom rsm-css rsm-webgl
+crate rsm-webapi-host 3 rsm-url rsm-dom rsm-css rsm-webgl rsm-arch
 # Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: rsm-codec y rsm-sys (CNG,
 # cifrado) en F1; rsm-image, rsm-text y rsm-gfx en F2 (docs/estado/pdf.md).
 crate rsm-pdf        3  rsm-sys rsm-codec rsm-image rsm-text rsm-gfx

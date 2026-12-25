@@ -35,3 +35,5 @@ pub mod history;
 pub mod host;
 /// Estimacion de la calidad de la red para `navigator.connection`.
 pub mod netinfo;
+#[doc(hidden)]
+pub mod noise;

@@ -7,7 +7,7 @@ commands, bitmaps, paths with `Path2D`); and the WebGL contract with the GPU pro
 `rsm-webapi`, which re-exports all of it under the same names.
 
 ## Allowed dependencies
-`rsm-dom`, `rsm-css`, `rsm-webgl`.
+`rsm-dom`, `rsm-css`, `rsm-webgl`, `rsm-arch` (the noise added to the pixels a script reads, eight at a time).
 
 ## Public interface
 That of `rsm-webapi` for these types (`Host`, `CanvasBackend`, `WebGlBackend`, `RemoteGl`...); whatever is marked
@@ -19,8 +19,8 @@ That of `rsm-webapi` for these types (`Host`, `CanvasBackend`, `WebGlBackend`, `
 - Canvas paths are bounded (`MAX_PATH_POINTS`): a script cannot grow them without limit.
 
 ## How to test
-It has no tests of its own: it is tested by `cargo test -p rsm-webapi` (canvas and WebGL), `rsm-engine` and the
-WPT and Khronos suites.
+`cargo test -p rsm-webapi-host` covers the pixel arithmetic (reading a bitmap, the noise on reads). The rest is
+tested by `cargo test -p rsm-webapi` (canvas and WebGL), `rsm-engine` and the WPT and Khronos suites.
 
 ## Key files
-`src/host.rs`, `src/canvas_api.rs`, `src/canvas_path.rs`, `src/gl_backend.rs`.
+`src/host.rs`, `src/canvas_api.rs`, `src/canvas_path.rs`, `src/gl_backend.rs`, `src/noise.rs`.

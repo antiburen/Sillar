@@ -788,6 +788,7 @@ dependencies = [
 name = "rsm-webapi-host"
 version = "0.1.0"
 dependencies = [
+ "rsm-arch",
  "rsm-css",
  "rsm-dom",
  "rsm-url",
