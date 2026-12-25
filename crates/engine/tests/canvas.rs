@@ -799,3 +799,28 @@ fn modern_colors_are_read_back_as_css() {
     assert!(near(px(&mut t, "x", 1, 1), [128, 0, 128, 255], 2));
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Como Chrome: `isPointInPath` sigue la curva (no su poligono) y el borde cuenta como dentro,
+/// tambien en `isPointInStroke`; y un guion de largo cero al principio de una linea es un punto.
+#[test]
+fn points_on_the_edge_are_inside() {
+    let mut t = page("<canvas id=c width=100 height=100></canvas><script>window.x = c.getContext('2d');</script>");
+    let got = t.js("const at = (r, a) => [50 + r * Math.cos(a), 50 + r * Math.sin(a)];
+        const bits = (f, list) => list.map(p => +x[f](...p)).join('');
+        x.beginPath(); x.arc(50, 50, 30, 0, 2 * Math.PI);
+        const fill = bits('isPointInPath', [at(30, 0.3), at(30, 1), at(30, 2.5), at(29.99, 1), [80, 50], [50, 20], at(30.01, 1), at(30.1, 0.7)]);
+        x.lineWidth = 1;
+        const stroke = bits('isPointInStroke', [[80, 50], at(30.5, 4), at(29.5, 1), at(30, 2.5), at(30.6, 4), [50, 50]]);
+        fill + ' ' + stroke");
+    assert_eq!(got, "11111100 111100");
+    let got = t.js("x.lineWidth = 2;
+        const dashed = (dash, offset) => { x.setLineDash(dash); x.lineDashOffset = offset; x.beginPath(); x.moveTo(5, 50); x.lineTo(95, 50);
+            return [6, 10, 16, 18, 22, 40].map(i => +x.isPointInStroke(i, 50)).join(''); };
+        const a = dashed([10, 5], -3) + ' ' + dashed([5], 0);
+        x.lineCap = 'round'; x.lineWidth = 4;
+        const b = dashed([0, 10], 0); x.stroke();
+        a + ' ' + b");
+    assert_eq!(got, "011101 111101 101000");
+    assert!(px(&mut t, "x", 5, 50)[3] > 200, "sin el primer punto");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}

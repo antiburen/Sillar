@@ -1045,8 +1045,15 @@ impl w::CanvasBackend for GfxCanvas {
         let Some(user) = to_user(path, m) else { return false };
         let t = matrix(m);
         let p = gfx_path(&user);
-        let polys = p.flatten(&Transform::IDENTITY, 0.1);
-        let outline = stroke_polygons(&polys, &gfx_stroke(s), 0.1);
+        // Se aplana a la escala del lienzo (centesimas de pixel), en el espacio de usuario.
+        let scale = t.mean_scale().clamp(1e-3, 1e3);
+        let mut polys = p.flatten(&Transform::scale(scale, scale), 0.01);
+        for (points, _) in &mut polys {
+            points.iter_mut().for_each(|p| *p = (p.0 / scale, p.1 / scale));
+        }
+        let outline = stroke_polygons(&polys, &gfx_stroke(s), 0.01 / scale);
+        // El borde cuenta como dentro, con lo que el poligono puede apartarse de la curva.
+        let edge = 0.012 / scale;
         let Some(inv) = t.invert() else { return false };
         let (px, py) = inv.apply_xy(x, y);
         let mut winding = 0i32;
@@ -1054,6 +1061,9 @@ impl w::CanvasBackend for GfxCanvas {
             let n = poly.len();
             for k in 0..n {
                 let (a, b) = (poly[k], poly[(k + 1) % n]);
+                if segment_distance((px, py), a, b) <= edge {
+                    return true;
+                }
                 let cross = (b.0 - a.0) * (py - a.1) - (b.1 - a.1) * (px - a.0);
                 if a.1 <= py {
                     if b.1 > py && cross > 0.0 {
@@ -1066,6 +1076,13 @@ impl w::CanvasBackend for GfxCanvas {
         }
         winding != 0
     }
+}
+
+fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx * dx + dy * dy;
+    let t = if len > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
 }
 
 /// El archivo de unos pixeles RGBA sin premultiplicar: (tipo, bytes).

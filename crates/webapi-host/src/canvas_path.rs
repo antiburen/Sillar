@@ -343,14 +343,73 @@ pub fn transformed(p: &CanvasPath, t: &Matrix) -> CanvasPath {
     CanvasPath { verbs: p.verbs.clone(), points: p.points.iter().map(|q| Builder::pt(t, q[0] as f64, q[1] as f64)).collect() }
 }
 
-/// Aplana un trazado en poligonos (cerrados implicitamente para rellenar).
+/// Lo que un punto puede apartarse del borde y seguir sobre el, en pixeles del lienzo. Cubre el
+/// redondeo a `f32` de los puntos del trazado.
+const EDGE: f64 = 1e-4;
+
+/// Cortes como mucho de una curva al buscar por que lado pasa del punto.
+const MAX_SPLIT: u32 = 24;
+
+/// Cuenta las vueltas del trazado alrededor de un punto y si el punto esta sobre el.
+struct Around {
+    x: f64,
+    y: f64,
+    winding: i32,
+    on: bool,
+}
+
+impl Around {
+    fn line(&mut self, a: (f64, f64), b: (f64, f64)) {
+        if segment_distance((self.x, self.y), a, b) <= EDGE {
+            self.on = true;
+        }
+        let cross = (b.0 - a.0) * (self.y - a.1) - (b.1 - a.1) * (self.x - a.0);
+        if a.1 <= self.y {
+            if b.1 > self.y && cross > 0.0 {
+                self.winding += 1;
+            }
+        } else if b.1 <= self.y && cross < 0.0 {
+            self.winding -= 1;
+        }
+    }
+
+    /// Una cubica, sin aplanarla entera: solo se parte lo que tiene el punto dentro de su caja.
+    fn cubic(&mut self, c: [(f64, f64); 4], split: u32) {
+        let [p0, p1, p2, p3] = c;
+        let (min_x, max_x) = (p0.0.min(p1.0).min(p2.0).min(p3.0), p0.0.max(p1.0).max(p2.0).max(p3.0));
+        let (min_y, max_y) = (p0.1.min(p1.1).min(p2.1).min(p3.1), p0.1.max(p1.1).max(p2.1).max(p3.1));
+        // El rayo va hacia la derecha: lo de arriba, lo de abajo y lo de la izquierda no cuenta.
+        if self.y < min_y - EDGE || self.y > max_y + EDGE || self.x > max_x + EDGE {
+            return;
+        }
+        // A la derecha del punto, la curva cruza el rayo las mismas veces que su cuerda.
+        let flat = segment_distance(p1, p0, p3) <= EDGE / 2.0 && segment_distance(p2, p0, p3) <= EDGE / 2.0;
+        if self.x < min_x - EDGE || flat || split >= MAX_SPLIT {
+            return self.line(p0, p3);
+        }
+        let half = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let (a, b, c) = (half(p0, p1), half(p1, p2), half(p2, p3));
+        let (d, e) = (half(a, b), half(b, c));
+        let m = half(d, e);
+        self.cubic([p0, a, d, m], split + 1);
+        self.cubic([m, e, c, p3], split + 1);
+    }
+}
+
+fn segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx * dx + dy * dy;
+    let t = if len > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+}
+
+/// `isPointInPath`: punto en pixeles del lienzo. Sigue las curvas y el borde cuenta como dentro;
+/// cada subtrazado se cierra para rellenarlo.
 #[doc(hidden)] // interno de rsm-webapi
-pub fn flatten(p: &CanvasPath, tol: f64) -> Vec<Vec<(f64, f64)>> {
-    let mut out: Vec<Vec<(f64, f64)>> = Vec::new();
-    let mut cur: Vec<(f64, f64)> = Vec::new();
+pub fn contains(p: &CanvasPath, even_odd: bool, x: f64, y: f64) -> bool {
+    let mut around = Around { x, y, winding: 0, on: false };
+    let (mut start, mut last) = ((0.0, 0.0), (0.0, 0.0));
     let mut i = 0;
-    let mut last = (0.0, 0.0);
-    let mut total = 0usize;
     for v in &p.verbs {
         let n = match v {
             PathVerb::Move | PathVerb::Line => 1,
@@ -359,77 +418,44 @@ pub fn flatten(p: &CanvasPath, tol: f64) -> Vec<Vec<(f64, f64)>> {
             PathVerb::Close => 0,
         };
         let Some(pts) = p.points.get(i..i + n) else { break };
-        let q: Vec<(f64, f64)> = pts.iter().map(|a| (a[0] as f64, a[1] as f64)).collect();
         i += n;
+        let at = |k: usize| (f64::from(pts[k][0]), f64::from(pts[k][1]));
         match v {
             PathVerb::Move => {
-                if cur.len() > 1 {
-                    out.push(std::mem::take(&mut cur));
+                if last != start {
+                    around.line(last, start);
                 }
-                cur.clear();
-                cur.push(q[0]);
-                last = q[0];
+                (start, last) = (at(0), at(0));
             }
             PathVerb::Line => {
-                cur.push(q[0]);
-                last = q[0];
+                around.line(last, at(0));
+                last = at(0);
             }
-            PathVerb::Quad | PathVerb::Cubic => {
-                let (c1, c2, e) = if *v == PathVerb::Quad {
-                    let c1 = (last.0 + 2.0 / 3.0 * (q[0].0 - last.0), last.1 + 2.0 / 3.0 * (q[0].1 - last.1));
-                    let c2 = (q[1].0 + 2.0 / 3.0 * (q[0].0 - q[1].0), q[1].1 + 2.0 / 3.0 * (q[0].1 - q[1].1));
-                    (c1, c2, q[1])
-                } else {
-                    (q[0], q[1], q[2])
-                };
-                let d = ((c1.0 - last.0).hypot(c1.1 - last.1) + (c2.0 - c1.0).hypot(c2.1 - c1.1) + (e.0 - c2.0).hypot(e.1 - c2.1)).min(1e6);
-                let steps = ((d / tol.max(0.05)).sqrt().ceil() as usize).clamp(1, 256);
-                for s in 1..=steps {
-                    let t = s as f64 / steps as f64;
-                    let mt = 1.0 - t;
-                    let x = mt * mt * mt * last.0 + 3.0 * mt * mt * t * c1.0 + 3.0 * mt * t * t * c2.0 + t * t * t * e.0;
-                    let y = mt * mt * mt * last.1 + 3.0 * mt * mt * t * c1.1 + 3.0 * mt * t * t * c2.1 + t * t * t * e.1;
-                    cur.push((x, y));
-                }
-                total += steps;
+            PathVerb::Quad => {
+                let (c, e) = (at(0), at(1));
+                let third = |a: (f64, f64)| (a.0 + 2.0 / 3.0 * (c.0 - a.0), a.1 + 2.0 / 3.0 * (c.1 - a.1));
+                around.cubic([last, third(last), third(e), e], 0);
                 last = e;
             }
-            PathVerb::Close => {}
-        }
-        if total > 1 << 24 {
-            break;
-        }
-    }
-    if cur.len() > 1 {
-        out.push(cur);
-    }
-    out
-}
-
-/// `isPointInPath`: punto en pixeles del lienzo.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn contains(p: &CanvasPath, even_odd: bool, x: f64, y: f64) -> bool {
-    let polys = flatten(p, 0.1);
-    let mut winding = 0i32;
-    for poly in &polys {
-        let n = poly.len();
-        for k in 0..n {
-            let (a, b) = (poly[k], poly[(k + 1) % n]);
-            // Un punto sobre el borde cuenta como dentro.
-            let cross = (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0);
-            if cross.abs() < 1e-9 && x >= a.0.min(b.0) - 1e-9 && x <= a.0.max(b.0) + 1e-9 && y >= a.1.min(b.1) - 1e-9 && y <= a.1.max(b.1) + 1e-9 {
-                return true;
+            PathVerb::Cubic => {
+                around.cubic([last, at(0), at(1), at(2)], 0);
+                last = at(2);
             }
-            if a.1 <= y {
-                if b.1 > y && cross > 0.0 {
-                    winding += 1;
+            PathVerb::Close => {
+                if last != start {
+                    around.line(last, start);
                 }
-            } else if b.1 <= y && cross < 0.0 {
-                winding -= 1;
+                last = start;
             }
         }
+        if around.on {
+            return true;
+        }
     }
-    if even_odd { winding % 2 != 0 } else { winding != 0 }
+    if last != start {
+        around.line(last, start);
+    }
+    around.on || if even_odd { around.winding % 2 != 0 } else { around.winding != 0 }
 }
 
 /// Datos de trazado SVG (`new Path2D('M 0 0 L 10 10 Z')`). Ante un error se queda con lo

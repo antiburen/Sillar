@@ -348,7 +348,8 @@ pub fn dash(polys: &[(Vec<(f32, f32)>, bool)], pattern: &[f32], offset: f32) -> 
         }
         let mut idx = 0usize;
         let mut rem = offset.rem_euclid(total);
-        while rem >= pat[idx] {
+        // Un guion de largo cero justo al principio no se salta: es un punto.
+        while rem >= pat[idx] && (pat[idx] > 0.0 || rem > 0.0) {
             rem -= pat[idx];
             idx = (idx + 1) % pat.len();
         }
