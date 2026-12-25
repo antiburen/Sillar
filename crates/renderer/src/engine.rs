@@ -325,6 +325,7 @@ pub trait EngineHost {
     fn navigate_frame(&mut self, window: Option<rsm_protocol::WindowRef>, name: &str, req: NavigationRequest);
     /// `csp_src`: listas de `media-src` para las redirecciones. `blob`: el tipo y los bytes, si
     /// `url` es de un `Blob`.
+    #[allow(clippy::too_many_arguments)]
     fn media_open(
         &mut self,
         player: PlayerId,
