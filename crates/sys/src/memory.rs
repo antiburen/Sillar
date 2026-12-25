@@ -110,7 +110,7 @@ impl Drop for Region {
     // Fuera de linea: el bucle del interprete mueve memorias, y con este codigo dentro iba mas lento.
     #[inline(never)]
     fn drop(&mut self) {
-        // Primero la cuenta: quien lea `RESERVED` nunca ve mas de lo que hay.
+        // Primero la cuenta: quien lea `RESERVED` puede ver menos y pasarse un instante del tope.
         RESERVED.fetch_sub(self.reserved, Ordering::Relaxed);
         os::release(self.ptr);
     }

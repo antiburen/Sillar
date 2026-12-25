@@ -1,7 +1,38 @@
-//! Decodificador VP8 (fotogramas clave de WebP con perdida), segun RFC 6386.
+//! Decodificador VP8 segun RFC 6386: por ahora, fotogramas clave (los de WebP con perdida). Da los
+//! planos Y, U y V; la conversion a RGB es de quien lo usa.
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+// Los mismos avisos que se callan en `rsm-image`, de donde viene el codigo.
+#![allow(clippy::needless_range_loop, clippy::collapsible_if, clippy::collapsible_else_if, clippy::too_many_arguments)]
 
-use crate::Error;
-use crate::vp8_tables::{AC_Q, COEFF_UPDATE_PROBS, DC_Q, DEFAULT_COEFF_PROBS, KF_BMODE_PROBS};
+mod tables;
+
+use tables::{AC_Q, COEFF_UPDATE_PROBS, DC_Q, DEFAULT_COEFF_PROBS, KF_BMODE_PROBS};
+
+/// Por que no se pudo decodificar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    /// Termina antes de poder decodificar nada.
+    Truncated,
+    /// Valido pero fuera de lo que se decodifica.
+    Unsupported(&'static str),
+    /// Datos invalidos.
+    Corrupt(&'static str),
+    /// Mas pixeles de los que pide quien llama.
+    TooLarge,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Truncated => f.write_str("VP8 truncado"),
+            Error::Unsupported(s) | Error::Corrupt(s) => f.write_str(s),
+            Error::TooLarge => f.write_str("imagen VP8 demasiado grande"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 struct Bool<'a> {
     d: &'a [u8],
@@ -132,7 +163,8 @@ struct Header {
     skip_prob: Option<u32>,
 }
 
-pub(crate) fn dims(d: &[u8]) -> Result<(u32, u32), Error> {
+/// Ancho y alto de un fotograma clave, leidos de su cabecera.
+pub fn dims(d: &[u8]) -> Result<(u32, u32), Error> {
     if d.len() < 10 {
         return Err(Error::Truncated);
     }
@@ -150,9 +182,16 @@ pub(crate) fn dims(d: &[u8]) -> Result<(u32, u32), Error> {
     Ok((w, h))
 }
 
-pub(crate) struct Decoded {
-    /// RGBA recto (alfa 255), `w * h * 4`.
-    pub rgba: Vec<u8>,
+/// Un fotograma decodificado: luminancia `width * height` y color a media resolucion, cada plano
+/// con su paso (puede ser mayor que el ancho).
+pub struct Decoded {
+    pub y: Vec<u8>,
+    pub u: Vec<u8>,
+    pub v: Vec<u8>,
+    pub y_stride: usize,
+    pub uv_stride: usize,
+    pub width: usize,
+    pub height: usize,
     /// Filas de pixeles completamente decodificadas.
     pub rows: usize,
 }
@@ -164,7 +203,8 @@ struct MbInfo {
     inner: bool,
 }
 
-pub(crate) fn decode(d: &[u8], max_pixels: u64) -> Result<Decoded, Error> {
+/// Decodifica un fotograma clave; `max_pixels` se comprueba antes de reservar nada.
+pub fn decode(d: &[u8], max_pixels: u64) -> Result<Decoded, Error> {
     let (w, h) = dims(d)?;
     if (w as u64) * (h as u64) > max_pixels {
         return Err(Error::TooLarge);
@@ -435,8 +475,7 @@ pub(crate) fn decode(d: &[u8], max_pixels: u64) -> Result<Decoded, Error> {
         loop_filter(&hd, &infos, mbw, rows_done, &mut yp, &mut up, &mut vp, ys, cs);
     }
     let rows_px = if rows_done == mbh { hd.h } else { rows_done * 16 };
-    let rgba = to_rgba(&yp, &up, &vp, ys, cs, hd.w, hd.h);
-    Ok(Decoded { rgba, rows: rows_px })
+    Ok(Decoded { y: yp, u: up, v: vp, y_stride: ys, uv_stride: cs, width: hd.w, height: hd.h, rows: rows_px })
 }
 
 fn read_bmode(br: &mut Bool, p: &[u8]) -> u8 {
@@ -1042,97 +1081,4 @@ fn loop_filter(hd: &Header, infos: &[MbInfo], mbw: usize, rows: usize, yp: &mut 
             }
         }
     }
-}
-
-// ---------------------------------------------------------------- YUV -> RGBA (como libwebp)
-
-#[inline]
-fn mult_hi(v: i32, c: i32) -> i32 {
-    (v * c) >> 8
-}
-#[inline]
-fn clip8(v: i32) -> u8 {
-    if v & !16383 == 0 {
-        (v >> 6) as u8
-    } else if v < 0 {
-        0
-    } else {
-        255
-    }
-}
-#[inline]
-fn yuv(y: i32, u: i32, v: i32, o: &mut [u8]) {
-    let yy = mult_hi(y, 19077);
-    o[0] = clip8(yy + mult_hi(v, 26149) - 14234);
-    o[1] = clip8(yy - mult_hi(u, 6419) - mult_hi(v, 13320) + 8708);
-    o[2] = clip8(yy + mult_hi(u, 33050) - 17685);
-    o[3] = 255;
-}
-
-#[allow(clippy::too_many_arguments)]
-fn upsample_pair(top_y: &[u8], bot_y: Option<&[u8]>, tu: &[u8], tv: &[u8], cu: &[u8], cv: &[u8], top: &mut [u8], bot: Option<&mut [u8]>, len: usize) {
-    let load = |u: u8, v: u8| -> u32 { u as u32 | (v as u32) << 16 };
-    let last = (len - 1) >> 1;
-    let mut tl = load(tu[0], tv[0]);
-    let mut l = load(cu[0], cv[0]);
-    let mut bot = bot;
-    let uv0 = (3 * tl + l + 0x0002_0002) >> 2;
-    yuv(top_y[0] as i32, (uv0 & 0xff) as i32, (uv0 >> 16) as i32, &mut top[0..4]);
-    if let (Some(by), Some(b)) = (bot_y, bot.as_mut()) {
-        let uv0 = (3 * l + tl + 0x0002_0002) >> 2;
-        yuv(by[0] as i32, (uv0 & 0xff) as i32, (uv0 >> 16) as i32, &mut b[0..4]);
-    }
-    for x in 1..=last {
-        let t = load(tu[x], tv[x]);
-        let uv = load(cu[x], cv[x]);
-        let avg = tl + t + l + uv + 0x0008_0008;
-        let d12 = (avg + 2 * (t + l)) >> 3;
-        let d03 = (avg + 2 * (tl + uv)) >> 3;
-        let uv0 = (d12 + tl) >> 1;
-        let uv1 = (d03 + t) >> 1;
-        yuv(top_y[2 * x - 1] as i32, (uv0 & 0xff) as i32, (uv0 >> 16) as i32, &mut top[(2 * x - 1) * 4..(2 * x - 1) * 4 + 4]);
-        yuv(top_y[2 * x] as i32, (uv1 & 0xff) as i32, (uv1 >> 16) as i32, &mut top[2 * x * 4..2 * x * 4 + 4]);
-        if let (Some(by), Some(b)) = (bot_y, bot.as_mut()) {
-            let uv0 = (d03 + l) >> 1;
-            let uv1 = (d12 + uv) >> 1;
-            yuv(by[2 * x - 1] as i32, (uv0 & 0xff) as i32, (uv0 >> 16) as i32, &mut b[(2 * x - 1) * 4..(2 * x - 1) * 4 + 4]);
-            yuv(by[2 * x] as i32, (uv1 & 0xff) as i32, (uv1 >> 16) as i32, &mut b[2 * x * 4..2 * x * 4 + 4]);
-        }
-        tl = t;
-        l = uv;
-    }
-    if len & 1 == 0 {
-        let uv0 = (3 * tl + l + 0x0002_0002) >> 2;
-        yuv(top_y[len - 1] as i32, (uv0 & 0xff) as i32, (uv0 >> 16) as i32, &mut top[(len - 1) * 4..len * 4]);
-        if let (Some(by), Some(b)) = (bot_y, bot.as_mut()) {
-            let uv0 = (3 * l + tl + 0x0002_0002) >> 2;
-            yuv(by[len - 1] as i32, (uv0 & 0xff) as i32, (uv0 >> 16) as i32, &mut b[(len - 1) * 4..len * 4]);
-        }
-    }
-}
-
-fn to_rgba(yp: &[u8], up: &[u8], vp: &[u8], ys: usize, cs: usize, w: usize, h: usize) -> Vec<u8> {
-    let mut out = vec![0u8; w * h * 4];
-    let yrow = |r: usize| &yp[r * ys..r * ys + w];
-    let cw = w.div_ceil(2);
-    let urow = |r: usize| &up[r * cs..r * cs + cw];
-    let vrow = |r: usize| &vp[r * cs..r * cs + cw];
-    // Fila 0 sola.
-    {
-        let (first, _) = out.split_at_mut(w * 4);
-        upsample_pair(yrow(0), None, urow(0), vrow(0), urow(0), vrow(0), first, None, w);
-    }
-    let mut r = 1;
-    while r + 1 < h {
-        let k = r / 2;
-        let (a, b) = out[r * w * 4..(r + 2) * w * 4].split_at_mut(w * 4);
-        upsample_pair(yrow(r), Some(yrow(r + 1)), urow(k), vrow(k), urow(k + 1), vrow(k + 1), a, Some(b), w);
-        r += 2;
-    }
-    if h % 2 == 0 && h > 1 {
-        let k = h / 2 - 1;
-        let o = &mut out[(h - 1) * w * 4..h * w * 4];
-        upsample_pair(yrow(h - 1), None, urow(k), vrow(k), urow(k), vrow(k), o, None, w);
-    }
-    out
 }

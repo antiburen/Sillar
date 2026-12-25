@@ -51,6 +51,10 @@
 - Suite oficial (`WebAssembly/spec`, commit de `pruebas/suites.txt`) con lector propio de `.wast`/WAT:
   `test/core` 64 161 de 64 161 asertos (GC incluido) y `test/legacy` 164 de 164.
 - Rendimiento (minimo de 5 ejecuciones; `--features perfil` cuenta las instrucciones internas ejecutadas):
+  - `codegen-units = 1` solo en `rsm-wasm` y `rsm-js`: medido y descartado, no repetir. El mismo cambio de codigo
+    movia un bucle sin memoria entre -10 % (1 unidad) y +3 % (4): el ruido de colocacion no desaparece. Con 1, los
+    bucles van de 0,94 a 1,11 veces lo de 4 segun la version y JS de 0,98 a 1,02 (media geometrica); el ejecutable
+    crece unos 35 KB.
   - inflate de 1 MiB x20 compilado de Rust (`examples/bench.rs`): 492 M instrucciones (751 M antes de las
     fusiones), 1,66 s frente a 133 ms en Chrome (unas 12 veces);
   - decodificador Draco 1.5.7 de Emscripten (`bunny.drc`): 37,1 M instrucciones por decodificacion (47,1 M

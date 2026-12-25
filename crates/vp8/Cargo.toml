@@ -1,0 +1,12 @@
+[package]
+name = "rsm-vp8"
+description = "Decodificador de video VP8"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

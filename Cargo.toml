@@ -24,6 +24,7 @@ rsm-gpuhost = { path = "crates/gpuhost" }
 rsm-mediahost = { path = "crates/mediahost" }
 rsm-codec = { path = "crates/codec" }
 rsm-av1 = { path = "crates/av1" }
+rsm-vp8 = { path = "crates/vp8" }
 rsm-codecs = { path = "crates/codecs" }
 rsm-url = { path = "crates/url" }
 rsm-encoding = { path = "crates/encoding" }

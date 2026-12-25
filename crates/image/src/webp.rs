@@ -1,7 +1,7 @@
 //! Contenedor WebP (RIFF): VP8, VP8L, VP8X, ALPH y animacion (ANIM/ANMF).
 
 use crate::common::{Canvas, Dispose, Image, Limits, alloc_rgba, le16, le32, premul};
-use crate::{Error, Format, Info, vp8, vp8l};
+use crate::{Error, Format, Info, vp8l, webp_yuv};
 
 const MAX_FRAMES: usize = 100_000;
 
@@ -56,7 +56,7 @@ pub(crate) fn info(d: &[u8]) -> Result<Info, Error> {
     for c in &cs {
         match &c.tag {
             b"VP8 " => {
-                let (w, h) = vp8::dims(c.body)?;
+                let (w, h) = rsm_vp8::dims(c.body)?;
                 return Ok(Info { format: Format::WebP, width: w, height: h, has_alpha: false, animated: false, orientation: 1 });
             }
             b"VP8L" => {
@@ -140,10 +140,12 @@ fn decode_frame(data: &[u8], limits: &Limits) -> Result<Frame, Error> {
         match &c.tag {
             b"ALPH" => alph = Some(c.body),
             b"VP8 " => {
-                let (w, h) = vp8::dims(c.body)?;
+                let (w, h) = rsm_vp8::dims(c.body)?;
                 limits.check(w, h)?;
-                let d = vp8::decode(c.body, limits.max_pixels)?;
-                let mut rgba = d.rgba;
+                let d = rsm_vp8::decode(c.body, limits.max_pixels)?;
+                let mut rgba = webp_yuv::to_rgba(&d.y, &d.u, &d.v, d.y_stride, d.uv_stride, d.width, d.height);
+                let rows = d.rows;
+                drop(d);
                 let (wu, hu) = (w as usize, h as usize);
                 if let Some(a) = alph.and_then(|b| decode_alpha(b, wu, hu, limits.max_pixels)) {
                     for (p, &al) in rgba.chunks_exact_mut(4).zip(&a) {
@@ -153,9 +155,9 @@ fn decode_frame(data: &[u8], limits: &Limits) -> Result<Frame, Error> {
                         p[2] = premul(p[2], al);
                     }
                 }
-                let complete = d.rows >= hu && c.full;
-                if d.rows < hu {
-                    rgba[d.rows * wu * 4..].fill(0);
+                let complete = rows >= hu && c.full;
+                if rows < hu {
+                    rgba[rows * wu * 4..].fill(0);
                 }
                 return Ok(Frame { w, h, rgba, complete });
             }

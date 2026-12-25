@@ -149,7 +149,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
               records the origin.
 
 1.7 VP8 tables
-    Files:    crates/image/src/vp8_tables.rs
+    Files:    crates/vp8/src/tables.rs
     Origin:   RFC 6386, VP8 Data Format and Decoding Guide
     License:  BSD 3-Clause, as follows (section 20.26 of the RFC).
 

@@ -38,11 +38,10 @@ mod jpeg_simd;
 mod png;
 mod png_enc;
 mod simd;
-mod vp8;
-mod vp8_tables;
 mod vp8l;
 mod vp8l_tables;
 mod webp;
+mod webp_yuv;
 mod yuv;
 
 pub use anim::{Animation, Frame};
@@ -75,6 +74,17 @@ pub enum Error {
     Unsupported(&'static str),
     /// Supera [`Limits`].
     TooLarge,
+}
+
+impl From<rsm_vp8::Error> for Error {
+    fn from(e: rsm_vp8::Error) -> Error {
+        match e {
+            rsm_vp8::Error::Truncated => Error::Truncated,
+            rsm_vp8::Error::Unsupported(s) => Error::Unsupported(s),
+            rsm_vp8::Error::Corrupt(s) => Error::Corrupt(s),
+            rsm_vp8::Error::TooLarge => Error::TooLarge,
+        }
+    }
 }
 
 impl std::fmt::Display for Error {

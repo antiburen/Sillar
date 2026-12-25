@@ -53,7 +53,7 @@ SIMD costs.
 | [`oximedia-codec`](https://docs.rs/crate/oximedia-codec/0.1.5/source/src/vp8/decoder.rs) 0.1.5 | Apache-2.0 | Inter frames come out grey: there is no motion compensation | Not usable |
 | `image-webp`, `zenwebp` | MIT/Apache | Key frames only (WebP) | Add nothing over what we have |
 
-The best option for VP8 is our own: `crates/image/src/vp8.rs` already decodes key frames (boolean decoder, coefficients,
+The best option for VP8 is our own: `rsm-vp8` already decodes key frames (boolean decoder, coefficients,
 intra, IDCT/WHT and loop filter, 1,100 lines) according to [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386). The RFC
 includes the complete reference decoder, which serves as a guide.
 
@@ -206,7 +206,7 @@ Size estimate, in lines of Rust including tests; in parentheses, the size of the
 | 0 | WebM/Matroska demuxer (EBML, tracks, clusters, blocks and lacing, `Cues` for seeking, unknown sizes) in `rsm-media`, like `fmp4` | 1.5-2 k | Files from Commons and the `.webm` files from the libvpx vectors; mutated data |
 | 1 | Opus: range decoder, SILK, CELT (MDCT with an in-house FFT), hybrid, stereo, basic concealment, WebM channel mapping | 9-12 k (12-35 k) | The 12 vectors of RFC 6716/8251 with the `opus_compare` quality measure, which has to be rewritten (~200 lines) |
 | 2 | VP9 profile 0, 8-bit: headers, probabilities and adaptation, partition tree, intra, inter (8 taps, reference scaling), the four transforms from 4 to 32 and ADST, loop filter, segmentation, tiles and threading by columns and wavefront loop filter; then the SIMD kernels | 13-17 k (13.5-30 k) | The libvpx profile 0 `vp90-2-*` vectors, MD5 per video frame |
-| 3 | VP8 inter: reuses `crates/image/src/vp8.rs` (which would become shared) and adds motion vectors, partitioning, six-tap and bilinear filters, golden and alternate references, persistent probabilities and segment map | 3-4 k new | `vp80-00-comprehensive-001` to `-017`, MD5 |
+| 3 | VP8 inter: extends `rsm-vp8` (shared with WebP) and adds motion vectors, partitioning, six-tap and bilinear filters, golden and alternate references, persistent probabilities and segment map | 3-4 k new | `vp80-00-comprehensive-001` to `-017`, MD5 |
 | 4 | Vorbis: headers, floor 0 and 1, residue 0-2, coupling, IMDCT and windows | 3-4 k (2-4.7 k) | There are no official vectors: compare against another reference decode, for example Chrome's, with a tolerance |
 | - | `rsm_arch::simd` (if approved) | ~300 | Tests for the wrappers |
 

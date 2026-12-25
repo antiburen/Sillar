@@ -58,6 +58,7 @@ binario-crate rsm-sys 343399
 binario-crate rsm-text 384261
 binario-crate rsm-tls 66616
 binario-crate rsm-url 78206
+binario-crate rsm-vp8 58800
 binario-crate rsm-wasm 352229
 binario-crate rsm-webapi 835344
 binario-crate rsm-webapi-audio 220704

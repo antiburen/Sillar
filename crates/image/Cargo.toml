@@ -10,6 +10,7 @@ license.workspace = true
 rsm-arch.workspace = true
 rsm-av1.workspace = true
 rsm-codec.workspace = true
+rsm-vp8.workspace = true
 
 [dev-dependencies]
 rsm-sys.workspace = true

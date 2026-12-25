@@ -272,7 +272,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | js | js-base, js-syntax, js-compiler, shmem | VM, GC, builtins, `Intl` and modules, without knowing about the DOM; re-exports `Value` from js-base |
 | wasm | shmem | WebAssembly: decoder, validator and interpreter (no JIT), store and instantiation |
 | webapi-wasm | wasm, js, webapi-core | WebAssembly JS API (web API area) |
-| image | codec | PNG, JPEG, GIF, WebP, BMP, ICO |
+| image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |
 | idb | codec | IndexedDB: keys, message format and the browser's storage engine |
 | crypto | sys, url | WebCrypto: algorithms, key formats (DER, JWK) and operations; TLS crypto base (`prim`: own SHA-2, HMAC/HKDF, ChaCha20-Poly1305, AES and AES-GCM, X25519, CNG behind the same interface for the rest; `x509`) |
 | tls | crypto | own TLS 1.3 client without I/O plus a blocking stream: records, handshake, key schedule, verifier interface (used by net only behind `own_tls13`, off) |
@@ -287,6 +287,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
 | webaudio | - | Web Audio DSP: node graph, `AudioParam`, channel mixing, resampling (no JavaScript) |
 | layout | dom, css, text | box and fragment tree |
+| vp8 | - | our own VP8 decoder (RFC 6386): key frames, the ones of lossy WebP; planes out, the caller converts colour |
 | codecs | arch (sys and media in tests) | our own decoders (Opus, Vorbis, MP3, FLAC and VP9; VP8 pending): media process and, for `decodeAudioData`, renderer |
 | webapi-host | dom, css, webgl | web API contracts with the embedder: `Host` trait, 2D canvas (`CanvasBackend`, paths), WebGL (`WebGlBackend`) |
 | webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host, sys | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, workers, global setup; calls the areas through hooks (`areas.rs`) |

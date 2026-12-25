@@ -1,4 +1,6 @@
-// Generado a partir de RFC 6386 (conteos verificados).
+// Tablas numericas de RFC 6386 (conteos verificados): probabilidades de los modos de subbloque
+// (seccion 11.5), de actualizacion de las de coeficientes (13.4) y por defecto (13.5), y los
+// cuantizadores (14.1). Licencia en THIRD-PARTY-NOTICES.txt.
 pub const COEFF_UPDATE_PROBS: [u8; 1056] = [
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 176, 246, 255, 255, 255, 255, 255, 255, 255, 255, 255, 223, 241, 252, 255, 255, 255, 255, 255, 255, 255, 255, 249, 253, 253, 255, 255, 255, 255,
