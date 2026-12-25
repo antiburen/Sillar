@@ -158,7 +158,9 @@ pub(crate) fn run(
         e::StorageOp::Set(k, v) => {
             let old = items.get(k).map_or(0, |o| k.len() + o.len());
             let new = *bytes - old + k.len() + v.len();
-            if new > QUOTA {
+            // El cupo solo impide crecer: una copia puede estar pasada (lo ajeno llega antes que la
+            // contestacion que deshace lo propio) y ha de poder liberar sitio.
+            if new > QUOTA && new > *bytes {
                 return Err(e::StorageError::Quota);
             }
             if items.get(k).map(String::as_str) == Some(v) {
@@ -309,6 +311,22 @@ mod tests {
         drop(after);
         a.borrow_mut().remote(Some("k"), Some("ajeno"));
         assert_eq!(items(&a)[1].1, "ajeno");
+    }
+
+    #[test]
+    fn over_the_quota_only_growing_is_refused() {
+        let a = open("https://tres.test", false, pairs(&[("k", "12345")]));
+        // Lo de otro proceso llega sin mirar el cupo.
+        a.borrow_mut().remote(Some("big"), Some(&"x".repeat(QUOTA)));
+        let try_set = |k: &str, v: &str| {
+            let a = &mut *a.borrow_mut();
+            run(&mut a.items, &mut a.bytes, e::StorageOp::Set(k, v)).map(|r| r.0)
+        };
+        assert_eq!(try_set("k", "123"), Ok(e::StorageReply::Done), "encoger");
+        assert_eq!(try_set("k", "abc"), Ok(e::StorageReply::Done), "igual tamano");
+        assert_eq!(try_set("k", "abcd"), Err(e::StorageError::Quota), "crecer");
+        assert_eq!(try_set("j", ""), Err(e::StorageError::Quota), "clave nueva");
+        assert_eq!(items(&a)[1], ("k".to_string(), "abc".to_string()));
     }
 
     /// El cupo de bytes deja salir una rafaga y luego frena, salvo lo que tiene que adelantarse.

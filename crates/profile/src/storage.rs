@@ -127,7 +127,8 @@ impl LocalStorage {
             StorageOp::Set { key, value } => {
                 let old = area.items.get(key).map_or(0, |v| key.len() + v.len());
                 let new = area.bytes - old + key.len() + value.len();
-                if new > QUOTA {
+                // La regla del renderer: el cupo solo impide crecer.
+                if new > QUOTA && new > area.bytes {
                     return StorageResult::Failed {};
                 }
                 area.items.insert(key.clone(), value.clone());
@@ -332,6 +333,20 @@ mod tests {
         assert_eq!(s.apply("p", "o", &set("k", &big[..QUOTA - 1])), StorageResult::Done {});
         s.clear_host("a.example");
         assert_eq!(s.apply("https://a.example", "https://a.example", &StorageOp::Keys {}), StorageResult::Keys { keys: vec![] });
+    }
+
+    /// Pasada del cupo, un area admite lo que no la hace crecer, como su copia del renderer.
+    #[test]
+    fn over_the_quota_only_growing_is_refused() {
+        let s = LocalStorage::new();
+        let set = |k: &str, v: &str| s.apply("p", "o", &StorageOp::Set { key: k.into(), value: v.into() });
+        assert_eq!(set("k", "12345"), StorageResult::Done {});
+        // Por la interfaz no se llega a estar pasada: se pone a mano.
+        s.lock().areas.get_mut(&("p".to_string(), "o".to_string())).unwrap().bytes += QUOTA;
+        assert_eq!(set("k", "123"), StorageResult::Done {}, "encoger");
+        assert_eq!(set("k", "abc"), StorageResult::Done {}, "igual tamano");
+        assert_eq!(set("k", "abcd"), StorageResult::Failed {}, "crecer");
+        assert_eq!(set("j", ""), StorageResult::Failed {}, "clave nueva");
     }
 
     /// Una escritura dice en que quedo la clave, y lo que borra el usuario se cuenta una vez.

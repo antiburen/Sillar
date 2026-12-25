@@ -521,10 +521,13 @@ fn a_write_over_the_quota_between_two_processes_is_undone_where_it_was_made() {
     let write = |me: &str, other: &str| {
         format!(
             "onstorage = null; localStorage.setItem('{me}', 'x'.repeat(3 << 20)); localStorage.setItem('fin-{me}', '1'); \
-             cuando('fin-{other}', () => {{ localStorage.setItem('tras-{me}', '1'); \
-             cuando('tras-{other}', () => document.title = 'quedan ' + ['a', 'b'].filter(k => localStorage.getItem(k)).join()); }});"
+             const sigue = () => {{ try {{ localStorage.setItem('tras-{me}', '1'); }} catch (e) {{ if (e.name !== 'QuotaExceededError') throw e; return setTimeout(sigue, 5); }} \
+             cuando('tras-{other}', () => document.title = 'quedan ' + ['a', 'b'].filter(k => localStorage.getItem(k)).join()); }}; \
+             cuando('fin-{other}', sigue);"
         )
     };
+    // A quien pierde le puede llegar lo del otro antes que la contestacion que deshace lo suyo: su
+    // copia pasa del cupo un momento y escribir lanza. Se reintenta hasta que se deshace.
     // Las dos ordenes salen antes de que el navegador atienda ninguna escritura.
     b.eval(one, &write("a", "b"));
     b.eval(two, &write("b", "a"));
