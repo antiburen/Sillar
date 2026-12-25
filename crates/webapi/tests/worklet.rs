@@ -142,6 +142,15 @@ fn a_running_context_goes_through_the_processor() {
         if !threaded {
             // Sin hilo de audio, las muestras las entrega la pagina a su salida.
             until(&mut w, &sh, &net(), &mut served, "c.currentTime > 0.2");
+            // El analizador lee el grafo en cuanto el hilo del worklet lo calcula; las muestras
+            // llegan a la salida despues, en una tarea de la pagina: se espera a que lleguen.
+            let end = Instant::now() + Duration::from_secs(180);
+            while sh.audio_peak.get() < 0.25 {
+                assert!(Instant::now() < end, "no llega a la salida: {}", sh.audio_peak.get());
+                sh.now.set(sh.now.get() + 2.0);
+                until(&mut w, &sh, &net(), &mut served, "(a.getFloatTimeDomainData(d), true)");
+                std::thread::sleep(Duration::from_millis(1));
+            }
             assert_eq!(sh.audio_peak.get(), 0.25);
         }
         // El reloj sigue y, al cerrar, el hilo acaba y lo pendiente falla.
