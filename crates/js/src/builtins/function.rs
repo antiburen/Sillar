@@ -1,19 +1,91 @@
 //! Function y sus variantes (generadores, async).
 
 use super::*;
+use crate::bytecode::flags;
 
 fn noop(_: &mut Runtime, _: Args) -> Res<Value> {
     Ok(Value::UNDEFINED)
 }
-fn throw_type_error(rt: &mut Runtime, a: Args) -> Res<Value> {
-    // `f.caller` y `f.arguments` sobre funciones laxas valen null, como en los navegadores.
+const RESTRICTED: &str =
+    "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them";
+
+fn throw_type_error(rt: &mut Runtime, _: Args) -> Res<Value> {
+    Err(rt.type_err(RESTRICTED))
+}
+
+// `f.caller` y `f.arguments`, como en los navegadores: solo en funciones laxas corrientes, y leen la
+// pila en el momento de la lectura, sin que las llamadas guarden nada de mas.
+fn sloppy_function(rt: &mut Runtime, a: &Args) -> Res<ObjId> {
     if let Some(o) = a.this.as_obj()
         && let Kind::Func(d) = &rt.heap.obj(o).kind
-        && d.code.flags & (crate::bytecode::flags::STRICT | crate::bytecode::flags::ARROW | crate::bytecode::flags::NO_CTOR) == 0
+        && d.code.flags & (flags::STRICT | flags::ARROW | flags::NO_CTOR) == 0
     {
-        return Ok(Value::NULL);
+        return Ok(o);
     }
-    Err(rt.type_err("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"))
+    Err(rt.type_err(RESTRICTED))
+}
+
+fn fn_set_restricted(rt: &mut Runtime, a: Args) -> Res<Value> {
+    sloppy_function(rt, &a)?;
+    Ok(Value::UNDEFINED)
+}
+
+/// La funcion que llamo a la activacion mas reciente de `f`. Se saltan los guiones y los `eval`, y
+/// `call`, `apply` y `Reflect` no cuentan; null si quien llama es estricto, de la biblioteca o
+/// nadie. Los documentos de un runtime son del mismo origen, asi que cruzar de realm no filtra nada.
+fn fn_get_caller(rt: &mut Runtime, a: Args) -> Res<Value> {
+    let f = sloppy_function(rt, &a)?;
+    let Some(mut i) = rt.frames.iter().rposition(|fr| fr.func == f) else { return Ok(Value::NULL) };
+    loop {
+        // Las nativas que hay entre este marco y el de debajo.
+        for k in (0..rt.natives.len()).rev() {
+            let n = rt.natives[k];
+            if n.depth as usize == i && n.f != u32::MAX && rt.native_line(n).is_some() && rt.data_name(ObjId(n.f)).as_deref() != Some("eval") {
+                return Ok(Value::NULL);
+            }
+        }
+        if i == 0 {
+            return Ok(Value::NULL);
+        }
+        i -= 1;
+        let caller = rt.frames[i].func;
+        let Some(d) = rt.heap.func(caller) else { return Ok(Value::NULL) };
+        if d.code.flags & flags::TOPLEVEL != 0 {
+            continue;
+        }
+        let censored = d.code.flags & flags::STRICT != 0 || d.code.consts.source.is_builtin();
+        return Ok(if censored { Value::NULL } else { Value::obj(caller) });
+    }
+}
+
+/// Un objeto `arguments` nuevo, sin mapear, con lo que tiene ahora la activacion mas reciente de `f`.
+/// De los argumentos que sobran solo quedan los que la funcion guarda: los de su `arguments`, su
+/// resto o el resto sin nombre de las que leen `.arguments`; los demas salen `undefined`.
+fn fn_get_arguments(rt: &mut Runtime, a: Args) -> Res<Value> {
+    let f = sloppy_function(rt, &a)?;
+    let Some(fr) = rt.frames.iter().rev().find(|fr| fr.func == f) else { return Ok(Value::NULL) };
+    let (base, argc) = (fr.base as usize, fr.argc as usize);
+    let Some(code) = rt.heap.func(f).map(|d| d.code.clone()) else { return Ok(Value::NULL) };
+    let read = |rt: &Runtime, r: usize| {
+        let v = rt.stack.get(base + r).copied().unwrap_or(Value::UNDEFINED);
+        v.as_cell().map_or(v, |c| rt.heap.cell(c))
+    };
+    let np = code.nparams as usize;
+    let (kept, skip) = if code.flags & flags::HAS_ARGS != 0 {
+        (read(rt, code.args_reg as usize), 0)
+    } else if code.flags & flags::HAS_REST != 0 {
+        (read(rt, code.rest_reg as usize), np)
+    } else {
+        (Value::UNDEFINED, np)
+    };
+    let kept = kept.as_obj().filter(|&o| matches!(rt.heap.obj(o).kind, Kind::Array(_) | Kind::Arguments(_)));
+    let list = (0..argc)
+        .map(|k| {
+            let v = if k < np { read(rt, k) } else { kept.and_then(|o| rt.heap.obj(o).elems().get(k - skip).copied()).unwrap_or(Value::UNDEFINED) };
+            if v.is_empty() { Value::UNDEFINED } else { v }
+        })
+        .collect();
+    Ok(Value::obj(rt.make_arguments(list, f, false)))
 }
 
 /// Selector del `Function` de [`Runtime::unguarded_compilers`].
@@ -155,8 +227,6 @@ pub(super) fn init(rt: &mut Runtime) {
     rt.method(fp, "bind", 1, fn_bind);
     rt.method(fp, "call", 1, fn_call);
     rt.method(fp, "toString", 0, fn_to_string);
-    let hi = rt.native_fn("[Symbol.hasInstance]", 1, fn_has_instance);
-    rt.def(fp, sym::HAS_INSTANCE, Value::obj(hi), 0);
 
     // %ThrowTypeError%: unico, congelado.
     let tte = rt.native_fn("", 0, throw_type_error);
@@ -164,9 +234,17 @@ pub(super) fn init(rt: &mut Runtime) {
     let _ = rt.define(tte, atom::NAME, Desc::data(Value::str(sk(atom::EMPTY)), 0));
     rt.heap.obj_mut(tte).flags &= !oflags::EXTENSIBLE;
     rt.protos[P::ThrowTypeError as usize] = tte;
-    for k in [atom::CALLER, atom::ARGUMENTS] {
-        let _ = rt.define(fp, k, Desc::accessor(Value::obj(tte), Value::obj(tte), A_C));
+    for (k, get_name, set_name, get) in [
+        (atom::ARGUMENTS, "get arguments", "set arguments", fn_get_arguments as NativeFn),
+        (atom::CALLER, "get caller", "set caller", fn_get_caller as NativeFn),
+    ] {
+        let get = rt.native_fn(get_name, 0, get);
+        let set = rt.native_fn(set_name, 1, fn_set_restricted);
+        let _ = rt.define(fp, k, Desc::accessor(Value::obj(get), Value::obj(set), A_C));
     }
+
+    let hi = rt.native_fn("[Symbol.hasInstance]", 1, fn_has_instance);
+    rt.def(fp, sym::HAS_INSTANCE, Value::obj(hi), 0);
 
     // Constructores de funciones generadoras y async: no son globales.
     for (kind, p, name, inst) in [

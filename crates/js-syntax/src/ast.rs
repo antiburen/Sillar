@@ -320,12 +320,14 @@ pub struct Scope {
     pub has_eval: bool,
     /// `eval` directo en modo laxo que puede declarar variables aqui.
     pub sloppy_eval: bool,
+    /// Lee un `.arguments`, propio o anidado: puede ser el `f.arguments` de la propia funcion.
+    pub reads_arguments: bool,
     pub strict: bool,
 }
 
 impl Scope {
     pub fn new(kind: ScopeKind, strict: bool) -> Scope {
-        Scope { kind, decls: Vec::new(), index: IdMap::default(), funcs: Vec::new(), has_eval: false, sloppy_eval: false, strict }
+        Scope { kind, decls: Vec::new(), index: IdMap::default(), funcs: Vec::new(), has_eval: false, sloppy_eval: false, reads_arguments: false, strict }
     }
     pub fn find(&self, n: Name) -> Option<usize> {
         if self.decls.len() <= 8 {

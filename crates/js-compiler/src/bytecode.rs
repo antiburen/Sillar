@@ -313,6 +313,8 @@ pub mod flags {
     pub const NON_SIMPLE: u16 = 512;
     /// Aun sin compilar: solo se conoce lo necesario para crear sus closures.
     pub const LAZY: u16 = 1024;
+    /// Codigo de un guion, de un `eval` o de la envoltura de `new Function`: `f.caller` lo salta.
+    pub const TOPLEVEL: u16 = 2048;
 }
 
 #[derive(Clone, Copy, Debug)]

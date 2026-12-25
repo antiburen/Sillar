@@ -208,6 +208,8 @@ pub(crate) struct Frame {
     pub co: Option<ObjId>,
     /// Con [`F_REALM`]: realm al que se vuelve al retirar el marco.
     pub realm: u16,
+    /// Argumentos con los que se llamo (para `f.arguments`).
+    pub argc: u32,
 }
 pub(crate) const F_CONSTRUCT: u8 = 1;
 pub(crate) const F_RESUMED: u8 = 2;
@@ -1451,7 +1453,7 @@ impl Runtime {
     /// Linea de una funcion de la biblioteca, como V8: `at Array.map (<anonymous>)`, `at new Map
     /// (<anonymous>)`, `at JSON.parse (<anonymous>)`. Las que solo pasan la llamada (`call`,
     /// `apply`, `Reflect.apply`...) no salen, como en V8.
-    fn native_line(&mut self, at: NativeAt) -> Option<String> {
+    pub(crate) fn native_line(&mut self, at: NativeAt) -> Option<String> {
         let f = ObjId(at.f);
         if !self.heap.objs.is_live(at.f) {
             return None;
@@ -1530,7 +1532,7 @@ impl Runtime {
         self.heap.obj(o).slots.get(slot as usize).copied()
     }
     /// `name` propio de datos, si es una cadena no vacia.
-    fn data_name(&mut self, f: ObjId) -> Option<String> {
+    pub(crate) fn data_name(&mut self, f: ObjId) -> Option<String> {
         let s = self.own_data(f, atom::NAME)?.as_str()?;
         self.heap.str_flat(s).map(|s| clip(s.view(), ERR_KEY_MAX)).filter(|s| !s.is_empty())
     }

@@ -142,11 +142,11 @@ impl Runtime {
             self.stack.truncate(base + n);
             self.stack.resize(base + nregs, Value::UNDEFINED);
         }
-        self.frames.push(Frame { pc: 0, base: base as u32, func, this, new_target, dst, flags: fl, co: None, realm: prev });
+        self.frames.push(Frame { pc: 0, base: base as u32, func, this, new_target, dst, flags: fl, co: None, realm: prev, argc: argc as u32 });
         Ok(())
     }
 
-    fn make_arguments(&mut self, list: Vec<Value>, callee: ObjId, strict: bool) -> ObjId {
+    pub(crate) fn make_arguments(&mut self, list: Vec<Value>, callee: ObjId, strict: bool) -> ObjId {
         let n = list.len();
         self.heap.charge(n * 8);
         let o = self.new_obj(P::Object, Kind::Arguments(Box::default()));
@@ -518,7 +518,7 @@ impl Runtime {
             _ => {}
         }
         let fl = if realm.is_some() { F_RESUMED | F_REALM } else { F_RESUMED };
-        self.frames.push(Frame { pc, base: base as u32, func, this, new_target: nt, dst: NO_DST, flags: fl, co: Some(co), realm: realm.unwrap_or(0) });
+        self.frames.push(Frame { pc, base: base as u32, func, this, new_target: nt, dst: NO_DST, flags: fl, co: Some(co), realm: realm.unwrap_or(0), argc: 0 });
         self.native_depth += 1;
         let r = if throw {
             match self.unwind(v, stop) {

@@ -856,7 +856,7 @@ impl<'a> Compiler<'a> {
     fn root(&mut self, id: FuncId, wrapper: bool) -> CResult<()> {
         let f = &self.ast.funcs[id as usize];
         let mut st = self.new_fn(id);
-        st.out.flags = flags::NO_CTOR | if f.strict { flags::STRICT } else { 0 };
+        st.out.flags = flags::NO_CTOR | flags::TOPLEVEL | if f.strict { flags::STRICT } else { 0 };
         st.out.name = self.cstr(K_EMPTY);
         self.fns.push(st);
         let c = self.tmp()?;
@@ -1145,6 +1145,11 @@ impl<'a> Compiler<'a> {
                 _ => self.tmp()?,
             };
             rest_reg = Some((r, t));
+            self.fns[fi].out.rest_reg = r;
+            fl |= flags::HAS_REST;
+        } else if sc.reads_arguments && !f.strict && f.kind == FuncKind::Normal && !f.is_async && !f.is_gen {
+            // Los argumentos que sobran se guardan en un resto sin nombre, para `f.arguments`.
+            let r = self.tmp()?;
             self.fns[fi].out.rest_reg = r;
             fl |= flags::HAS_REST;
         }

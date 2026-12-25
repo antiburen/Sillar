@@ -121,8 +121,11 @@ No soportado o pendiente:
 - Posterior a ES2023: falta `Temporal`. De los iteradores no hay `chunks` ni `windows` (Chrome tampoco).
 - `using`: en el nivel superior de un guion (y de `eval`) es error de sintaxis, como en Chrome. Un generador que se abandona
   sin cerrar no libera sus recursos (la especificación tampoco).
-- `Function.prototype.caller` y `arguments` son los `%ThrowTypeError%` de la especificación; V8 usa otros accesores,
-  que devuelven `null` en las funciones no estrictas.
+- `f.caller` y `f.arguments` de una función no estricta se leen de la pila, como en Chrome (no son el `%ThrowTypeError%`
+  de la especificación). Dos diferencias: un parámetro capturado y reasignado sale con su valor actual (V8 da el
+  recibido), y de los argumentos que sobran respecto a los parámetros solo se guardan si la función usa `arguments`,
+  tiene resto o su código lee algún `.arguments`; en las demás, `f.arguments` tiene la longitud correcta y esos
+  elementos salen `undefined`.
 - RegExp: cadenas multicarácter en clases `v` y propiedades de secuencias (`RGI_Emoji`...).
   Sí están `RegExp.$1`…`$9`, `input`, `lastMatch`, `lastParen`, `leftContext` y `rightContext` (los usan detectores de
   navegador como Detectizr), con setters que no hacen nada como en V8 (la propuesta dice que no los haya, y 5 pruebas

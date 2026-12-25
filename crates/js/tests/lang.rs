@@ -497,3 +497,67 @@ fn eval_entre_parentesis_es_directo() {
         ("var x = 'g'; (function () { var x = 'l'; var e = eval; return (e)('x') })()", "g"),
     ]);
 }
+
+#[test]
+fn caller_de_una_funcion_laxa() {
+    check(&[
+        ("function f() { return f.caller } function g() { return f() } g() === g", "true"),
+        ("function f() { return f.caller } f() + ' ' + f.caller", "null null"),
+        ("function f() { return f.caller } (function () { 'use strict'; return f() })()", "null"),
+        ("function f() { return f.caller } class A { m() { return f() } } new A().m()", "null"),
+        ("function f() { return f.caller } var o = { m() { return f() } }; o.m() === o.m", "true"),
+        ("function f() { return f.caller } function g() { return (() => f())() } String(g())", "() => f()"),
+        ("function f() { return f.caller } function g() { return f.call(null) } g() === g", "true"),
+        ("function f() { return f.caller } function g() { return f.apply(null, []) } g() === g", "true"),
+        ("function f() { return f.caller } function g() { return Reflect.apply(f, null, []) } g() === g", "true"),
+        ("function f() { return f.caller } var b = f.bind(); function g() { return b() } g() === g", "true"),
+        ("function f() { return f.caller } function g() { return eval('f()') } g() === g", "true"),
+        ("function f() { return f.caller } function g() { return eval('eval(\"f()\")') } g() === g", "true"),
+        ("function f() { return f.caller } globalThis.f = f; function g() { return (0, eval)('f()') } g() === g", "true"),
+        ("function f() { return f.caller } function G() { this.r = f() } new G().r === G", "true"),
+        ("function f() { return f.caller } function g(n) { return n ? g(n - 1) : f() } g(100) === g", "true"),
+        ("function f(n) { return n ? f(n - 1) : f.caller === f } f(2)", "true"),
+        ("function f() { return f.caller } function* g() { yield f() } g().next().value === g", "true"),
+        ("function f() { return f.caller } var o = { get x() { return f() } }; o.x.name", "get x"),
+        ("function f() { return f.caller } var r; function g() { [1].forEach(f); [1].forEach(function h() { r = f() }) } g(); r.name", "h"),
+        ("var r = 0; function f() { r = f.caller } function g() { [1].forEach(f) } g(); r", "null"),
+        ("function a() { return a.caller.caller.name } function b() { return a() } function c() { return b() } c()", "c"),
+        ("function f() { return arguments.callee.caller } function g() { return f() } g() === g", "true"),
+        ("function f() { return f.caller } function g() { return Function('h', 'return h()')(f) } g().name", "anonymous"),
+        ("function f() {} f.caller = 1; f.arguments = 2; f.caller + ' ' + f.arguments", "null null"),
+        (
+            "var d = Object.getOwnPropertyDescriptor(Function.prototype, 'caller'); d.get.name + ',' + d.set.name + ',' + (d.get === d.set)",
+            "get caller,set caller,false",
+        ),
+        ("Object.getOwnPropertyDescriptor(Function.prototype, 'arguments').get.call(function () {})", "null"),
+        ("try { (function () { 'use strict' }).caller } catch (e) { e.name }", "TypeError"),
+        ("try { (() => 1).arguments } catch (e) { e.name }", "TypeError"),
+        ("try { Math.max.caller } catch (e) { e.name }", "TypeError"),
+        ("try { (function () {}).bind().caller } catch (e) { e.name }", "TypeError"),
+        ("try { ({ m() { return this.m.caller } }).m() } catch (e) { e.name }", "TypeError"),
+        ("Object.getOwnPropertyNames(Function.prototype).join().includes('arguments,caller')", "true"),
+    ]);
+}
+
+#[test]
+fn arguments_de_una_funcion_activa() {
+    check(&[
+        ("function f() { return f.arguments } f(1) !== null && f.arguments", "null"),
+        ("function f(a) { return [f.arguments.length, f.arguments[0], f.arguments[2], f.arguments === f.arguments] + '' } f(1, 2, 3)", "3,1,3,false"),
+        ("function f(a, b, c) { return [f.arguments.length, 1 in f.arguments] + '' } f(1)", "1,false"),
+        ("function f(a) { a = 5; var x = f.arguments; x[0] = 9; return a + ',' + x[0] } f(1)", "5,9"),
+        ("function f(a) { return f.arguments[0] + a() } f(function () { return '!' }).slice(-1)", "!"),
+        ("function f(a) { var k = function () { return a }; return f.arguments[0] + k() } f(1)", "2"),
+        ("function f(x) { return g() } function g() { return f.arguments[0] } f('z')", "z"),
+        // Desde fuera de `f` se sabe cuantos eran, no los que sobraban (`docs/estado/js.md`).
+        ("function g() { return f.arguments.length + f.arguments[0] } function f(a) { return g() } f('a', 'b')", "2a"),
+        ("function f(n) { return n ? f(n - 1) : f.arguments[0] } f(3)", "0"),
+        ("function f() { return arguments.length + ',' + f.arguments[1] } f(1, 2)", "2,2"),
+        ("function f(a, ...r) { return f.arguments[2] } f(1, 2, 3)", "3"),
+        ("function f(a) { return f.arguments[2].join() } [0].map(f)[0]", "0"),
+        ("function f() { return f.arguments.callee === f } f()", "true"),
+        ("function f() { return Object.prototype.toString.call(f.arguments) } f()", "[object Arguments]"),
+        ("function f() { return f.arguments.length + f.arguments[1] } f.apply(null, ['a', 'b'])", "2b"),
+        ("var o = new Function('return function f() { return f.arguments[0] }')(); o(7)", "7"),
+    ]);
+}

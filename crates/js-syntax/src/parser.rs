@@ -461,6 +461,7 @@ impl Parser<'_> {
             }
         }
         let eval = sc.has_eval;
+        let reads_arguments = sc.reads_arguments;
         if let Some(f) = free {
             f.extend(up.iter().map(|r| r >> 1));
             f.dedup();
@@ -469,6 +470,7 @@ impl Parser<'_> {
             Some(p) => {
                 self.extra[p].refs.append(&mut up);
                 self.ast.scopes[p].has_eval |= eval;
+                self.ast.scopes[p].reads_arguments |= reads_arguments;
             }
             None => self.extra[id].refs = up,
         }
@@ -2655,6 +2657,10 @@ impl Parser<'_> {
         match t.t {
             T::Name => {
                 self.next()?;
+                if t.name == K_ARGUMENTS {
+                    let c = self.cur();
+                    self.ast.scopes[c].reads_arguments = true;
+                }
                 Ok(self.node(Node::Member(e, t.name, opt), t.start))
             }
             T::PrivName => {

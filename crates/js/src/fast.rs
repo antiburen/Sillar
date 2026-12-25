@@ -511,7 +511,7 @@ impl Runtime {
         self.stack.truncate(args + argc.min(code.nparams as usize));
         self.stack.resize(end, Value::UNDEFINED);
         let flags = if NEW { F_CONSTRUCT } else { 0 };
-        self.frames.push(Frame { pc: 0, base: args as u32, func, this, new_target, dst, flags, co: None, realm: 0 });
+        self.frames.push(Frame { pc: 0, base: args as u32, func, this, new_target, dst, flags, co: None, realm: 0, argc: argc as u32 });
         true
     }
 
