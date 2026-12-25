@@ -669,9 +669,9 @@ fn backgrounds_and_gradients() {
         (
             "background-image: linear-gradient(to right, red 0%, blue 100%)",
             "background-image",
-            "linear-gradient(90deg, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)",
+            "linear-gradient(to right, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)",
         ),
-        ("background-image: linear-gradient(to top left, red, blue)", "background-image", "linear-gradient(to top left, rgb(255, 0, 0), rgb(0, 0, 255))"),
+        ("background-image: linear-gradient(to top left, red, blue)", "background-image", "linear-gradient(to left top, rgb(255, 0, 0), rgb(0, 0, 255))"),
         (
             "background-image: linear-gradient(45deg, red 10px, 30%, blue 50% 60%)",
             "background-image",
@@ -734,8 +734,12 @@ fn backgrounds_and_gradients() {
 #[test]
 fn shadows_transforms_filters() {
     check(&[
-        ("box-shadow: 1px 2px red", "box-shadow", "rgb(255, 0, 0) 1px 2px 0px"),
-        ("box-shadow: inset 0 0 4px 2px rgba(0,0,0,.5), 1px 1px blue", "box-shadow", "rgba(0, 0, 0, 0.5) 0px 0px 4px 2px inset, rgb(0, 0, 255) 1px 1px 0px"),
+        ("box-shadow: 1px 2px red", "box-shadow", "rgb(255, 0, 0) 1px 2px 0px 0px"),
+        (
+            "box-shadow: inset 0 0 4px 2px rgba(0,0,0,.5), 1px 1px blue",
+            "box-shadow",
+            "rgba(0, 0, 0, 0.5) 0px 0px 4px 2px inset, rgb(0, 0, 255) 1px 1px 0px 0px",
+        ),
         ("box-shadow: 1px 2px 3px 4px", "box-shadow", "currentcolor 1px 2px 3px 4px"),
         ("box-shadow: none", "box-shadow", "none"),
         ("box-shadow: 1px", "box-shadow", "none"),
@@ -763,7 +767,7 @@ fn shadows_transforms_filters() {
         ("translate: 10px 20%", "translate", "10px 20%"),
         ("translate: none", "translate", "none"),
         ("rotate: 90deg", "rotate", "90deg"),
-        ("rotate: x 45deg", "rotate", "1 0 0 45deg"),
+        ("rotate: x 45deg", "rotate", "x 45deg"),
         ("scale: 2", "scale", "2"),
         ("scale: 2 50%", "scale", "2 0.5"),
         ("perspective: 500px; backface-visibility: hidden", "perspective", "500px"),
@@ -784,7 +788,7 @@ fn shadows_transforms_filters() {
         ("-webkit-backdrop-filter: blur(8px)", "backdrop-filter", "none"),
         ("mix-blend-mode: multiply; isolation: isolate", "mix-blend-mode", "multiply"),
         ("clip-path: circle(50% at center)", "clip-path", "circle(50% at 50% 50%)"),
-        ("clip-path: inset(10px 20% round 5px)", "clip-path", "inset(10px 20% 10px 20% round 5px)"),
+        ("clip-path: inset(10px 20% round 5px)", "clip-path", "inset(10px 20% round 5px)"),
         ("clip-path: polygon(evenodd, 0 0, 100% 0, 50% 100%)", "clip-path", "polygon(evenodd, 0px 0px, 100% 0px, 50% 100%)"),
         ("clip-path: ellipse(10px 20px) content-box", "clip-path", "ellipse(10px 20px at 50% 50%) content-box"),
         ("clip-path: url(#c)", "clip-path", "url(\"#c\")"),
@@ -809,7 +813,7 @@ fn transitions_and_animations() {
     check(&[
         ("transition: opacity 0.3s ease-in-out 1s", "transition-property", "opacity"),
         ("transition: opacity 0.3s ease-in-out 1s", "transition-duration", "0.3s"),
-        ("transition: opacity 0.3s ease-in-out 1s", "transition-timing-function", "cubic-bezier(0.42, 0, 0.58, 1)"),
+        ("transition: opacity 0.3s ease-in-out 1s", "transition-timing-function", "ease-in-out"),
         ("transition: opacity 0.3s ease-in-out 1s", "transition-delay", "1s"),
         ("transition: all 200ms, color 1s linear", "transition-property", "all, color"),
         ("transition: all 200ms, color 1s linear", "transition-duration", "0.2s, 1s"),
@@ -820,11 +824,7 @@ fn transitions_and_animations() {
         ("transition: opacity 1s 2s 3s", "transition-duration", "0s"),
         ("transition: opacity -1s", "transition-duration", "0s"),
         ("transition: BACKGROUND-COLOR 1s", "transition-property", "background-color"),
-        (
-            "transition: opacity 1s, transform 2s cubic-bezier(0.1, 0.7, 1, 0.1)",
-            "transition",
-            "opacity 1s ease 0s normal, transform 2s cubic-bezier(0.1, 0.7, 1, 0.1) 0s normal",
-        ),
+        ("transition: opacity 1s, transform 2s cubic-bezier(0.1, 0.7, 1, 0.1)", "transition", "opacity 1s, transform 2s cubic-bezier(0.1, 0.7, 1, 0.1)"),
         (
             "transition-timing-function: steps(4, jump-start), step-end, linear(0, 0.5 25%, 1)",
             "transition-timing-function",
@@ -902,8 +902,8 @@ fn interpolation() {
     assert_eq!(lerp("transform", "translateX(0px)", "translateX(10px) rotate(90deg)", 0.5), "translate(5px, 0px) rotate(45deg)");
     // Funciones que no casan y no son planas: se descomponen las matrices.
     assert_eq!(lerp("transform", "scale(1)", "rotateX(90deg)", 0.25), "matrix3d(1, 0, 0, 0, 0, 0.92388, 0.382683, 0, 0, -0.382683, 0.92388, 0, 0, 0, 0, 1)");
-    assert_eq!(lerp("box-shadow", "0 0 0 red", "10px 20px 30px blue", 0.5), "rgb(128, 0, 128) 5px 10px 15px");
-    assert_eq!(lerp("box-shadow", "0 0 red", "inset 0 0 red", 0.5), "rgb(255, 0, 0) 0px 0px 0px inset");
+    assert_eq!(lerp("box-shadow", "0 0 0 red", "10px 20px 30px blue", 0.5), "rgb(128, 0, 128) 5px 10px 15px 0px");
+    assert_eq!(lerp("box-shadow", "0 0 red", "inset 0 0 red", 0.5), "rgb(255, 0, 0) 0px 0px 0px 0px inset");
     assert_eq!(lerp("filter", "blur(0px) opacity(1)", "blur(10px) opacity(0)", 0.5), "blur(5px) opacity(0.5)");
     assert_eq!(lerp("border-top-left-radius", "0px", "10px 20px", 0.5), "5px 10px");
     assert_eq!(lerp("background-position-x", "0%", "100%", 0.25), "25%");
@@ -925,8 +925,8 @@ fn interpolation() {
     assert_eq!(lerp("rotate", "none", "none", 0.5), "none");
     // Ejes distintos: con un giro nulo manda el eje del otro; si no, el arco entre los dos, con
     // los valores que da WPT (`rotate-interpolation.html`).
-    assert_eq!(lerp("rotate", "0 1 0 100deg", "0 1 0 -100deg", 0.25), "0 1 0 50deg");
-    assert_eq!(lerp("rotate", "1 0 0 0deg", "0 1 0 10deg", 0.25), "0 1 0 2.5deg");
+    assert_eq!(lerp("rotate", "0 1 0 100deg", "0 1 0 -100deg", 0.25), "y 50deg");
+    assert_eq!(lerp("rotate", "1 0 0 0deg", "0 1 0 10deg", 0.25), "y 2.5deg");
     assert_eq!(lerp("rotate", "1 1 0 90deg", "0 1 1 135deg", 0.25), "0.544172 0.799255 0.255083 94.834deg");
     assert_eq!(lerp("rotate", "1 1 0 90deg", "0 1 1 135deg", -1.0), "0.673392 -0.063189 -0.73658 124.975deg");
     assert_eq!(lerp("transform", "rotateX(90deg)", "rotateY(90deg)", 0.5), "rotate3d(0.707107, 0.707107, 0, 70.5288deg)");
@@ -988,7 +988,7 @@ fn filter_and_shadow_lists_of_different_length_interpolate() {
         interpolate(&a.get(id), &b.get(id), 0.5).to_css()
     };
     assert_eq!(lerp("filter", "none", "blur(10px) brightness(3)"), "blur(5px) brightness(2)");
-    assert_eq!(lerp("box-shadow", "none", "10px 20px 30px red"), "rgba(255, 0, 0, 0.5) 5px 10px 15px");
+    assert_eq!(lerp("box-shadow", "none", "10px 20px 30px red"), "rgba(255, 0, 0, 0.5) 5px 10px 15px 0px");
     assert_eq!(lerp("text-shadow", "2px 2px red", "2px 2px red, 4px 4px blue"), "rgb(255, 0, 0) 2px 2px 0px, rgba(0, 0, 255, 0.5) 2px 2px 0px");
 }
 
@@ -1000,7 +1000,7 @@ fn basic_shapes_interpolate_piece_by_piece() {
         interpolate(&a.get(id), &b.get(id), t).to_css()
     };
     assert_eq!(lerp("circle(10px at 0px 0px)", "circle(30px at 100% 50%)", 0.5), "circle(20px at 50% 25%)");
-    assert_eq!(lerp("inset(0px)", "inset(10px 20px round 8px)", 0.5), "inset(5px 10px 5px 10px round 4px)");
+    assert_eq!(lerp("inset(0px)", "inset(10px 20px round 8px)", 0.5), "inset(5px 10px round 4px)");
     assert_eq!(lerp("polygon(0px 0px, 10px 0px, 0px 10px)", "polygon(10px 0px, 30px 0px, 0px 50px)", 0.5), "polygon(5px 0px, 20px 0px, 0px 30px)");
     assert_eq!(lerp("ellipse(10px 20px at 0px 0px)", "ellipse(20px 40px at 0px 0px)", -2.0), "ellipse(0px 0px at 0px 0px)");
     // Formas, cajas o numeros de puntos distintos y radios con palabra cambian de golpe.
@@ -1069,7 +1069,7 @@ fn computed_shorthand_serialization() {
         ("gap", "4px 8px"),
         ("overflow", "hidden"),
         ("inset", "0px"),
-        ("transition", "opacity 1s ease 0s normal"),
+        ("transition", "opacity 1s"),
         ("list-style", "inside square"),
         ("columns", "2"),
         ("font", "700 20px / 2 serif"),

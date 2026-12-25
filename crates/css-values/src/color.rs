@@ -102,6 +102,11 @@ impl Specified {
     pub(crate) fn begin() -> Self {
         Self(SPECIFIED.replace(true))
     }
+
+    /// Se esta escribiendo un valor declarado.
+    pub(crate) fn is_on() -> bool {
+        SPECIFIED.get()
+    }
 }
 
 impl Drop for Specified {

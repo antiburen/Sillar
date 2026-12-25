@@ -102,6 +102,8 @@ impl ComputedStyle {
                 V::text_emphasis_color(x) => V::text_emphasis_color(c(x)),
                 V::stop_color(x) => V::stop_color(c(x)),
                 V::flood_color(x) => V::flood_color(c(x)),
+                V::box_shadow(x) => V::box_shadow(x.iter().map(|s| Shadow { color: c(&s.color), ..s.clone() }).collect::<Vec<_>>().into()),
+                V::text_shadow(x) => V::text_shadow(x.iter().map(|s| Shadow { color: c(&s.color), ..s.clone() }).collect::<Vec<_>>().into()),
                 // Como en Chrome: `auto` es el color del texto, y `normal` entre palabras, `0px`.
                 V::caret_color(AutoColor::Auto) => V::caret_color(AutoColor::Color(c(&Color::Current))),
                 V::caret_color(AutoColor::Color(x)) => V::caret_color(AutoColor::Color(c(x))),

@@ -316,10 +316,10 @@ fn specified_values_keep_colour_keywords_and_functions() {
         assert_eq!(read, format!("{specified} | {computed}"), "{declared}");
     }
     t.js("d.style.cssText = 'box-shadow: 1px 1px red; background-image: linear-gradient(red, transparent); fill: red'");
-    assert_eq!(t.js("d.getAttribute('style')"), "box-shadow: red 1px 1px 0px; background-image: linear-gradient(red, transparent); fill: red;");
+    assert_eq!(t.js("d.getAttribute('style')"), "box-shadow: red 1px 1px; background-image: linear-gradient(red, transparent); fill: red;");
     assert_eq!(
         t.js("var c = getComputedStyle(d); c.backgroundImage + ' | ' + c.boxShadow"),
-        "linear-gradient(rgb(255, 0, 0), rgba(0, 0, 0, 0)) | rgb(255, 0, 0) 1px 1px 0px"
+        "linear-gradient(rgb(255, 0, 0), rgba(0, 0, 0, 0)) | rgb(255, 0, 0) 1px 1px 0px 0px"
     );
     assert_eq!(t.js("document.styleSheets[0].cssRules[0].cssText"), "a { color: red; border-top: 1px solid blue; }");
 }

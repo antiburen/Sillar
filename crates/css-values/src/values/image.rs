@@ -82,6 +82,8 @@ pub enum GradientKind {
 pub enum LinearDirection {
     /// Grados en sentido horario desde arriba.
     Angle(f32),
+    /// Un lado (`to right`), en los mismos grados: se escribe como se dio.
+    Side(f32),
     Corner {
         right: bool,
         bottom: bool,
@@ -265,7 +267,7 @@ fn legacy_linear(p: &mut Parser, cx: &Ctx, repeating: bool) -> Option<Gradient> 
         }
     } else if let Some(d) = p.attempt(side_or_corner) {
         dir = match d {
-            LinearDirection::Angle(a) => LinearDirection::Angle((a + 180.0) % 360.0),
+            LinearDirection::Angle(a) | LinearDirection::Side(a) => LinearDirection::Angle((a + 180.0) % 360.0),
             LinearDirection::Corner { right, bottom } => LinearDirection::Corner { right: !right, bottom: !bottom },
         };
         if !p.comma() {
@@ -398,8 +400,8 @@ fn side_or_corner(p: &mut Parser) -> Option<LinearDirection> {
     }
     Some(match (x, y) {
         (Some(right), Some(bottom)) => LinearDirection::Corner { right, bottom },
-        (Some(right), None) => LinearDirection::Angle(if right { 90.0 } else { 270.0 }),
-        (None, Some(bottom)) => LinearDirection::Angle(if bottom { 180.0 } else { 0.0 }),
+        (Some(right), None) => LinearDirection::Side(if right { 90.0 } else { 270.0 }),
+        (None, Some(bottom)) => LinearDirection::Side(if bottom { 180.0 } else { 0.0 }),
         _ => return None,
     })
 }
@@ -545,11 +547,16 @@ impl Gradient {
                 out.push_str("linear-gradient(");
                 start = out.len();
                 match d {
-                    LinearDirection::Angle(a) if *a == 180.0 => {}
+                    LinearDirection::Angle(a) | LinearDirection::Side(a) if *a == 180.0 => {}
                     LinearDirection::Angle(a) => write_unit(*a, "deg", out),
+                    LinearDirection::Side(a) => out.push_str(match *a {
+                        90.0 => "to right",
+                        270.0 => "to left",
+                        _ => "to top",
+                    }),
                     LinearDirection::Corner { right, bottom } => {
-                        out.push_str(if *bottom { "to bottom " } else { "to top " });
-                        out.push_str(if *right { "right" } else { "left" });
+                        out.push_str(if *right { "to right " } else { "to left " });
+                        out.push_str(if *bottom { "bottom" } else { "top" });
                     }
                 }
             }

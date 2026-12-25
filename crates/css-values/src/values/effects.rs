@@ -3,7 +3,7 @@
 use super::image::extent_keyword;
 use super::{AutoLength, CssValue, Extent, Ident, Pair, PathData, Point, UrlRef, keywords::BgBox, mix};
 use crate::calc::*;
-use crate::color::Color;
+use crate::color::{Color, Specified};
 use crate::context::Ctx;
 use crate::matrix::{self, compose_rotations, mix_rotation};
 use crate::parser::Parser;
@@ -20,6 +20,8 @@ pub struct Shadow {
     /// Siempre 0 en `text-shadow` y `drop-shadow()`.
     pub spread: f32,
     pub inset: bool,
+    /// Es de `box-shadow`, que lleva cuatro longitudes.
+    pub(crate) boxed: bool,
 }
 
 impl Shadow {
@@ -49,7 +51,7 @@ impl Shadow {
             }
         }
         let (x, y, blur, spread) = lengths?;
-        Some(Self { color: color.unwrap_or(Color::Current), x, y, blur, spread, inset })
+        Some(Self { color: color.unwrap_or(Color::Current), x, y, blur, spread, inset, boxed: full })
     }
 
     pub(crate) fn parse_text(p: &mut Parser, cx: &Ctx) -> Option<super::List<Self>> {
@@ -67,14 +69,23 @@ impl CssValue for Shadow {
         Self::read(p, cx, true)
     }
     fn write(&self, out: &mut String) {
-        self.color.write(out);
-        for v in [self.x, self.y, self.blur] {
+        // Como Chrome: lo declarado calla el color que no se dio y las longitudes en cero del final;
+        // lo computado lleva el color y todas (cuatro en `box-shadow`, tres en las demas).
+        let specified = Specified::is_on();
+        if !specified || self.color != Color::Current {
+            self.color.write(out);
             out.push(' ');
-            write_unit(v, "px", out);
         }
-        if self.spread != 0.0 {
-            out.push(' ');
-            write_unit(self.spread, "px", out);
+        let lengths = match specified {
+            false if self.boxed => 4,
+            false => 3,
+            true if self.spread != 0.0 => 4,
+            true if self.blur != 0.0 => 3,
+            true => 2,
+        };
+        for (i, v) in [self.x, self.y, self.blur, self.spread].into_iter().take(lengths).enumerate() {
+            out.push_str(if i > 0 { " " } else { "" });
+            write_unit(v, "px", out);
         }
         if self.inset {
             out.push_str(" inset");
@@ -87,7 +98,7 @@ impl CssValue for Shadow {
             y: mix(self.y, o.y, t),
             blur: mix(self.blur, o.blur, t).max(0.0),
             spread: mix(self.spread, o.spread, t),
-            inset: self.inset,
+            inset: self.inset, boxed: self.boxed,
         })
     }
     const APPENDS: bool = true;
@@ -99,12 +110,12 @@ impl CssValue for Shadow {
             y: self.y + o.y,
             blur: self.blur + o.blur,
             spread: self.spread + o.spread,
-            inset: self.inset,
+            inset: self.inset, boxed: self.boxed,
         })
     }
 
     fn neutral(&self) -> Option<Self> {
-        Some(Self { color: Color::TRANSPARENT, x: 0.0, y: 0.0, blur: 0.0, spread: 0.0, inset: self.inset })
+        Some(Self { color: Color::TRANSPARENT, x: 0.0, y: 0.0, blur: 0.0, spread: 0.0, inset: self.inset, boxed: self.boxed })
     }
 }
 
@@ -450,8 +461,13 @@ impl CssValue for SingleTransform {
             Some(TransformOp::Scale(x, y, z)) if *z == 1.0 => num(&[*x, *y], "", out),
             Some(TransformOp::Scale(x, y, z)) => num(&[*x, *y, *z], "", out),
             Some(TransformOp::Rotate(x, y, z, a)) => {
+                // Los ejes de coordenadas se nombran, como en Chrome.
                 if (*x, *y) != (0.0, 0.0) {
-                    num(&[*x, *y, *z], "", out);
+                    match (*x, *y, *z) {
+                        (x, 0.0, 0.0) if x > 0.0 => out.push('x'),
+                        (0.0, y, 0.0) if y > 0.0 => out.push('y'),
+                        (x, y, z) => num(&[x, y, z], "", out),
+                    }
                     out.push(' ');
                 }
                 write_unit(*a, "deg", out);
@@ -925,7 +941,14 @@ impl CssValue for ClipPath {
         match &**shape {
             BasicShape::Inset { sides, radii } => {
                 out.push_str("inset(");
-                for (i, s) in sides.iter().enumerate() {
+                // Los lados se abrevian como en `margin`.
+                let n = match sides {
+                    [_, r, _, l] if l != r => 4,
+                    [t, _, b, _] if b != t => 3,
+                    [t, r, _, _] if r != t => 2,
+                    _ => 1,
+                };
+                for (i, s) in sides.iter().take(n).enumerate() {
                     out.push_str(if i > 0 { " " } else { "" });
                     s.write(out);
                 }
@@ -1186,11 +1209,14 @@ impl CssValue for Easing {
         };
         match self {
             Self::Linear => out.push_str("linear"),
-            Self::CubicBezier(a, b, c, d) if *self == Self::EASE => {
-                let _ = (a, b, c, d);
-                out.push_str("ease");
-            }
-            Self::CubicBezier(a, b, c, d) => nums("cubic-bezier", &[*a, *b, *c, *d], out),
+            // Las curvas con nombre se escriben con el, como en Chrome.
+            Self::CubicBezier(a, b, c, d) => match (*a, *b, *c, *d) {
+                (0.25, 0.1, 0.25, 1.0) => out.push_str("ease"),
+                (0.42, 0.0, 1.0, 1.0) => out.push_str("ease-in"),
+                (0.0, 0.0, 0.58, 1.0) => out.push_str("ease-out"),
+                (0.42, 0.0, 0.58, 1.0) => out.push_str("ease-in-out"),
+                (a, b, c, d) => nums("cubic-bezier", &[a, b, c, d], out),
+            },
             Self::Steps(n, pos) => {
                 out.push_str(&format!("steps({n}"));
                 out.push_str(match pos {

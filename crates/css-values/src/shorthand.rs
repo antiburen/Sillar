@@ -1070,7 +1070,8 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             let lists: Vec<Vec<&str>> = css.iter().map(|s| split_list(s)).collect();
             let n = lists[0].len();
             lists.iter().all(|l| l.len() == n).then_some(())?;
-            let layers: Vec<String> = (0..n).map(|layer| lists.iter().map(|l| l[layer]).collect::<Vec<_>>().join(" ")).collect();
+            let animation = matches!(sh, S::Animation);
+            let layers: Vec<String> = (0..n).map(|layer| timed_text(animation, &lists.iter().map(|l| l[layer]).collect::<Vec<_>>())).collect();
             layers.join(", ")
         }
         S::WhiteSpace => match (css[0].as_str(), css[1].as_str()) {
@@ -1107,6 +1108,26 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             out
         }
     })
+}
+
+/// Una capa de `transition` o `animation` como la escriben Chrome y Firefox: callando lo que vale
+/// lo de siempre. `parts` va en el orden de las propiedades de la abreviatura: la primera es el
+/// nombre y la segunda la duracion.
+fn timed_text(animation: bool, parts: &[&str]) -> String {
+    let defaults: &[&str] = if animation { &["0s", "ease", "0s", "1", "normal", "none", "running"] } else { &["0s", "ease", "0s", "normal"] };
+    // Con retraso, la duracion no se puede callar: el retraso se leeria como ella.
+    let delayed = parts.get(3).is_some_and(|d| *d != "0s");
+    let mut out: Vec<&str> =
+        parts.iter().skip(1).zip(defaults).enumerate().filter(|(i, (v, d))| v != d || (*i == 0 && delayed)).map(|(_, (v, _))| *v).collect();
+    let (name, unnamed) = (parts[0], if animation { "none" } else { "all" });
+    if name != unnamed {
+        // El nombre de la animacion va al final; la propiedad de la transicion, al principio.
+        out.insert(if animation { out.len() } else { 0 }, name);
+    }
+    if out.is_empty() {
+        out.push(unnamed);
+    }
+    out.join(" ")
 }
 
 fn implied_equal(v: &PropertyValue) -> bool {

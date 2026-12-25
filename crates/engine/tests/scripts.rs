@@ -1825,6 +1825,31 @@ fn collapsed_ranges_in_text_have_a_caret_rect() {
     );
 }
 
+/// Las formas cortas de Chrome al leer un estilo declarado y el computado: sombras, transiciones,
+/// animaciones, degradados, `inset()` y el eje de `rotate`.
+#[test]
+fn style_values_serialize_like_chrome() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><div id=d style='color:rgb(0, 128, 0)'>x</div>");
+    t.js("const both = (p, v) => { d.style.setProperty(p, v); const out = d.style.getPropertyValue(p) + ' / ' + getComputedStyle(d).getPropertyValue(p); d.style.removeProperty(p); return out; }");
+    for (property, value, specified, computed) in [
+        ("box-shadow", "1px 1px red", "red 1px 1px", "rgb(255, 0, 0) 1px 1px 0px 0px"),
+        ("box-shadow", "inset 0 0 0 1px", "0px 0px 0px 1px inset", "rgb(0, 128, 0) 0px 0px 0px 1px inset"),
+        ("text-shadow", "1px 1px", "1px 1px", "rgb(0, 128, 0) 1px 1px 0px"),
+        ("transition", "all 0.3s ease 0s", "0.3s", "0.3s"),
+        ("transition", "opacity .3s ease-in 1s", "opacity 0.3s ease-in 1s", "opacity 0.3s ease-in 1s"),
+        ("transition", "none", "none", "none"),
+        ("animation", "x 1s linear infinite", "1s linear infinite x", "1s linear infinite x"),
+        ("animation", "none", "none", "none"),
+        ("clip-path", "inset(1px round 2px)", "inset(1px round 2px)", "inset(1px round 2px)"),
+        ("rotate", "x 90deg", "x 90deg", "x 90deg"),
+    ] {
+        assert_eq!(t.js(&format!("both('{property}', '{value}')")), format!("{specified} / {computed}"), "{property}: {value}");
+    }
+    assert_eq!(t.js("d.style.backgroundImage = 'linear-gradient(to right, red, blue)'; d.style.backgroundImage"), "linear-gradient(to right, red, blue)");
+    assert_eq!(t.js("d.style.backgroundImage = 'linear-gradient(to top left, red, blue)'; d.style.backgroundImage"), "linear-gradient(to left top, red, blue)");
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.

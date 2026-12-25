@@ -28,7 +28,7 @@ pub(super) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<
     let (geo, len) = match &g.kind {
         GradientKind::Linear(d) => {
             let (dx, dy) = match *d {
-                LinearDirection::Angle(a) => (a.to_radians().sin(), -a.to_radians().cos()),
+                LinearDirection::Angle(a) | LinearDirection::Side(a) => (a.to_radians().sin(), -a.to_radians().cos()),
                 LinearDirection::Corner { right, bottom } => {
                     let (x, y) = (if right { h } else { -h }, if bottom { w } else { -w });
                     let n = (x * x + y * y).sqrt().max(1e-6);
