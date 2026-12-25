@@ -61,3 +61,23 @@ fn a_radio_the_page_takes_away_on_focus_is_not_checked() {
     }
     assert_eq!(t.js("document.getElementById('c')"), "null");
 }
+
+#[test]
+fn a_radio_that_was_already_checked_does_not_change() {
+    let mut t = page(&format!("{RADIOS}<label id=l for=a>a</label>"), "click input change");
+    t.click_on("a");
+    assert_eq!(heard(&mut t), "click:a/1 input:a change:a");
+    t.click_on("a");
+    assert_eq!(heard(&mut t), "click:a/1");
+    t.click_on("l");
+    let through_label = heard(&mut t);
+    assert!(through_label.contains("click:a") && !through_label.contains("input") && !through_label.contains("change"), "{through_label}");
+    t.key(Key::Space);
+    assert_eq!(heard(&mut t), "click:a/0");
+    // La casilla si cambia cada vez.
+    t.js("document.body.insertAdjacentHTML('beforeend', '<input type=checkbox id=k>'); 0");
+    for _ in 0..2 {
+        t.click_on("k");
+        assert_eq!(heard(&mut t), "click:k/1 input:k change:k");
+    }
+}

@@ -1056,7 +1056,10 @@ pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev:
     let ok = events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
     if let Some(a) = activation {
         if ok {
-            activate(cx, rt, a, n)?;
+            // Un radio que ya estaba marcado no cambia: ni `input` ni `change`.
+            if !(pre.is_some_and(|p| p.0) && input_type(&cx.doc(), a) == "radio") {
+                activate(cx, rt, a, n)?;
+            }
         } else if let Some(prev) = pre {
             restore_pre_activation(cx, rt, a, prev)?;
         }
