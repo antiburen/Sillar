@@ -220,6 +220,64 @@ impl Runtime {
         Ok(())
     }
 
+    /// Los nombres (no los simbolos) de las propiedades propias de `obj`, en su orden y sin leer
+    /// ninguna.
+    pub fn own_string_keys(&mut self, obj: Value) -> Result<Vec<String>, JsError> {
+        self.enter();
+        self.keep(obj);
+        let r = (|| {
+            let Some(o) = obj.as_obj() else { return Ok(Vec::new()) };
+            let mut out = Vec::new();
+            for k in self.own_keys(o)? {
+                if let PropKey::Sym(_) = k {
+                    continue;
+                }
+                let v = self.key_value(k);
+                out.push(self.to_rust_string(v)?);
+            }
+            Ok(out)
+        })();
+        self.leave(r)
+    }
+
+    /// Pasa la propiedad propia `name` de `from` a `to` tal como esta, sin leerla: una clase, un
+    /// metodo o un valor pendientes siguen sin crearse. `enumerable` la hace enumerable. Lo que no
+    /// se puede borrar se queda donde esta; si `to` ya tiene una propia con ese nombre, manda la
+    /// suya y la de `from` solo se borra.
+    pub fn move_property(&mut self, from: Value, to: Value, name: &str, enumerable: bool) -> Result<(), JsError> {
+        self.enter();
+        self.keep(from);
+        self.keep(to);
+        let key = self.api_key(name);
+        let r = self.move_named(from, to, key, enumerable);
+        self.leave(r)
+    }
+
+    fn move_named(&mut self, from: Value, to: Value, key: PropKey, enumerable: bool) -> Res<()> {
+        let plain = |rt: &Runtime, v: Value| v.as_obj().filter(|&o| !matches!(rt.heap.obj(o).kind, Kind::Proxy(..) | Kind::Namespace(_)));
+        let (Some(from), Some(to)) = (plain(self, from), plain(self, to)) else {
+            return Err(self.type_err("move_property needs two objects"));
+        };
+        let Some((slot, attrs)) = self.heap.lookup(self.heap.obj(from).shape, key) else { return Ok(()) };
+        let Some(&v) = self.heap.obj(from).slots.get(slot as usize) else { return Ok(()) };
+        if attrs & A_C == 0 {
+            return Ok(());
+        }
+        self.keep(v);
+        self.delete(from, key)?;
+        if self.heap.lookup(self.heap.obj(to).shape, key).is_some() {
+            return Ok(());
+        }
+        let attrs = attrs | if enumerable { A_E } else { 0 };
+        // Se declara como `undefined` y despues se le pone lo que habia, sea valor, accesor o celda.
+        self.define_or_throw(to, key, Desc::data(Value::UNDEFINED, attrs & !A_ACC))?;
+        if !self.replace_named(to, key, v, attrs) {
+            return Err(self.type_err("move_property needs a named property"));
+        }
+        self.heap.remember(v);
+        Ok(())
+    }
+
     /// El valor de la propiedad de datos pendiente `key` de `o`, que desde ahora es una corriente.
     #[inline(never)]
     pub(crate) fn materialize_data(&mut self, o: ObjId, key: PropKey) -> Res<Value> {

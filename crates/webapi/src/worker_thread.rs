@@ -357,3 +357,66 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::ThreadServices;
+    use rsm_webapi_core::worker::{ScriptReferrer, Shared};
+    use std::sync::Arc;
+
+    struct Silent;
+    impl ThreadServices for Silent {
+        fn random_bytes(&self, out: &mut [u8]) {
+            out.fill(1);
+        }
+        fn wake(&self) {}
+    }
+
+    /// El global recien puesto de un worker de cada clase.
+    fn fresh(module: bool, service: bool, shared_worker: bool) -> crate::Window {
+        let url = "https://example.test/w.js";
+        let (up, _) = std::sync::mpsc::channel();
+        let (_, down) = rsm_sys::wait::channel();
+        let child = Rc::new(Child {
+            id: 1,
+            up,
+            down,
+            shared: Arc::new(Shared::new()),
+            on_screen: Default::default(),
+            pending: Default::default(),
+            services: Arc::new(Silent),
+            next_req: Cell::new(0),
+            deferred: RefCell::default(),
+            module,
+            name: String::new(),
+            service,
+            shared_worker,
+            worklet: false,
+            closing: Cell::new(false),
+            started: Cell::new(false),
+            failed: Cell::new(false),
+            canvas_budget: Default::default(),
+            csp: RefCell::default(),
+            opaque: Default::default(),
+            referrer: RefCell::new(ScriptReferrer::new(url)),
+        });
+        let host = WorkerHost { child: child.clone(), start: Instant::now() };
+        let options = crate::WindowOptions { url: url.into(), content_type: "text/html".into(), charset: "UTF-8".into(), ..Default::default() };
+        crate::Window::new_worker(Box::new(host), options, child, Vec::new()).expect("worker")
+    }
+
+    /// Ningun guion de carga tardia corre al crear un worker: lo que corriera entonces gastaria en
+    /// cada uno y decidiria antes de saber que esta en un worker.
+    #[test]
+    fn un_worker_recien_creado_no_construye_lo_perezoso() {
+        for (module, service, shared_worker) in [(false, false, false), (true, false, false), (false, false, true), (false, true, false)] {
+            let mut w = fresh(module, service, shared_worker);
+            assert_eq!(w.deferred_ran(), Vec::<String>::new(), "{module} {service} {shared_worker}");
+            let g = w.runtime().global_object();
+            for name in ["CustomEvent", "DOMRect", "URLPattern", "WebSocket", "CryptoKey", "WebGLRenderingContext"] {
+                assert!(w.runtime().unbuilt_class(g, name).is_some(), "{name}: {module} {service} {shared_worker}");
+            }
+        }
+    }
+}

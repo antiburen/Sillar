@@ -1203,7 +1203,7 @@ pub struct Shared {
     pub turns: AtomicUsize,
 }
 impl Shared {
-    fn new() -> Shared {
+    pub fn new() -> Shared {
         Shared {
             closing: AtomicBool::new(false),
             interrupt: Mutex::new(None),
@@ -2936,38 +2936,26 @@ pub fn global_names(rt: &mut Runtime) -> Result<Vec<String>, rsm_js::JsError> {
 
 /// Cada miembro donde lo tiene Chrome (WebIDL, [Global]): los de `DedicatedWorkerGlobalScope` y
 /// `SharedWorkerGlobalScope` y las interfaces, en el propio global; los de
-/// `WindowOrWorkerGlobalScope`, en `WorkerGlobalScope.prototype`.
-const SCOPE_MEMBERS: &str = r#"(function (g, scope, base, own) {
-  'use strict';
-  const dp = Object.defineProperty, gopd = Object.getOwnPropertyDescriptor;
-  const move = (from, to, k, enumerable) => {
-    const d = gopd(from, k);
-    if (d === undefined || !d.configurable) return;
-    delete from[k];
-    if (enumerable) d.enumerable = true;
-    if (gopd(to, k) === undefined) dp(to, k, d);
-  };
-  for (const k of Object.getOwnPropertyNames(scope)) {
-    if (k === 'constructor') continue;
-    if ((k[0] >= 'A' && k[0] <= 'Z') || (own && (k === 'name' || k === 'close' || k === 'postMessage' || k.startsWith('on')))) move(scope, g, k);
-    else if (scope !== base) move(scope, base, k);
-  }
-  for (const k of ['clearInterval', 'clearTimeout', 'createImageBitmap', 'fetch', 'queueMicrotask', 'scheduler', 'setInterval', 'setTimeout', 'structuredClone'])
-    move(g, base, k, true);
-  // Lo que WorkerNavigator no tiene de Navigator.
-  const nav = g.WorkerNavigator.prototype;
-  delete nav.productSub;
-  delete nav.vendor;
-  delete nav.vendorSub;
-})"#;
-
+/// `WindowOrWorkerGlobalScope`, en `WorkerGlobalScope.prototype`. Se pasan sin leerlos: leer el
+/// descriptor de una interfaz perezosa la construiria.
 fn own_scope_members(cx: &Cx, rt: &mut Runtime, scope: &str, service: bool) -> Res<()> {
-    let f = rt.eval_internal(SCOPE_MEMBERS, "rsm:scope-members").map_err(|e| cx.jerr(e))?;
-    let _keep = rt.root(f);
     let g = rt.global_object();
     let proto = rt.class_prototype(cx.c().get(scope));
     let base = rt.class_prototype(cx.c().get("WorkerGlobalScope"));
-    rt.call_raw(f, Value::UNDEFINED, &[g, proto, base, Value::boolean(!service)])?;
+    for k in rt.own_string_keys(proto).map_err(|e| cx.jerr(e))? {
+        let global = k.starts_with(|c: char| c.is_ascii_uppercase()) || !service && (matches!(&*k, "name" | "close" | "postMessage") || k.starts_with("on"));
+        if k != "constructor" && (global || proto != base) {
+            rt.move_property(proto, if global { g } else { base }, &k, false).map_err(|e| cx.jerr(e))?;
+        }
+    }
+    for k in ["clearInterval", "clearTimeout", "createImageBitmap", "fetch", "queueMicrotask", "scheduler", "setInterval", "setTimeout", "structuredClone"] {
+        rt.move_property(g, base, k, true).map_err(|e| cx.jerr(e))?;
+    }
+    // Lo que WorkerNavigator no tiene de Navigator.
+    let nav = rt.class_prototype(cx.c().get("WorkerNavigator"));
+    for k in ["productSub", "vendor", "vendorSub"] {
+        rt.delete_property(nav, k).map_err(|e| cx.jerr(e))?;
+    }
     Ok(())
 }
 
