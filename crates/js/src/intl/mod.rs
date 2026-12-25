@@ -29,6 +29,8 @@ pub(crate) type Cache = Vec<(String, Rc<dyn std::any::Any>)>;
 const CACHE: usize = 8;
 /// Y lo que puede medir una clave, que vive fuera del monton de la pagina.
 const MAX_KEY: usize = 512;
+/// Y las propiedades de `options` o de `Object.prototype` que se miran para hacerla.
+const MAX_PROPS: usize = 32;
 /// Las claves propias de un `Object.prototype` intacto: ninguna es una opcion de `Intl`.
 const OBJECT_PROTO: [&str; 12] = [
     "constructor",
@@ -167,7 +169,7 @@ impl Runtime {
             return Ok(found);
         }
         let made = Rc::new(make(self, locales, options)?);
-        if let Some(k) = key.filter(|k| k.len() <= MAX_KEY) {
+        if let Some(k) = key {
             if self.intl_cache.len() >= CACHE {
                 self.intl_cache.remove(0);
             }
@@ -177,14 +179,21 @@ impl Runtime {
     }
     /// La clave con la que guardar un formateador. Solo la hay si leer `locales` y `options` no
     /// puede ejecutar nada de la pagina: una cadena, y un objeto corriente con datos primitivos
-    /// cuyo prototipo es un `Object.prototype` sin nada anadido (o ninguno).
+    /// cuyo prototipo es un `Object.prototype` sin nada anadido (o ninguno). Ni el texto ni las
+    /// propiedades pasan de sus topes, asi que hacerla cuesta lo mismo por grandes que sean.
     fn intl_key(&mut self, kind: u8, locales: Value, options: Value) -> Option<String> {
-        fn add(key: &mut String, text: &str) {
-            key.push_str(&format!("{}:{text}", text.len()));
+        // `None` si el texto no cabe en la clave (se mira antes de copiarlo).
+        fn add(rt: &mut Runtime, key: &mut String, tag: char, id: StrId) -> Option<()> {
+            if rt.heap.str_len(id) > MAX_KEY {
+                return None;
+            }
+            let text = rt.s(id).view().to_utf8();
+            key.push_str(&format!("{tag}{}:{text}", text.len()));
+            (key.len() <= MAX_KEY).then_some(())
         }
         let mut key = String::from(char::from(kind));
         if let Some(s) = locales.as_str() {
-            add(&mut key, &self.s(s).view().to_utf8());
+            add(self, &mut key, 's', s)?;
         } else if !locales.is_undefined() {
             return None;
         }
@@ -197,6 +206,9 @@ impl Runtime {
         if !matches!(object.kind, Kind::Plain) || proto.is_some_and(|p| p != base) {
             return None;
         }
+        if object.slots.len() > MAX_PROPS || proto.is_some() && self.heap.obj(base).slots.len() > MAX_PROPS {
+            return None;
+        }
         if proto.is_some() {
             for k in self.ordinary_keys(base, true, false, false) {
                 let PropKey::Str(s) = k else { continue };
@@ -207,19 +219,18 @@ impl Runtime {
             }
         }
         for k in self.ordinary_keys(o, true, false, false) {
-            let PropKey::Str(s) = k else { continue };
-            let value = match self.own_data(o, k)?.v() {
-                V::Str(v) => format!("s{}", self.s(v).view().to_utf8()),
-                V::Num(n) => format!("n{n}"),
-                V::Bool(b) => format!("b{b}"),
-                V::Undef => "u".into(),
-                V::Null => "z".into(),
+            let PropKey::Str(name) = k else { continue };
+            add(self, &mut key, 'k', name)?;
+            match self.own_data(o, k)?.v() {
+                V::Str(v) => add(self, &mut key, 's', v)?,
+                V::Num(n) => key.push_str(&format!("n{n};")),
+                V::Bool(b) => key.push_str(if b { "t" } else { "f" }),
+                V::Undef => key.push('u'),
+                V::Null => key.push('z'),
                 _ => return None,
-            };
-            add(&mut key, &self.s(s).view().to_utf8());
-            add(&mut key, &value);
+            }
         }
-        Some(key)
+        (key.len() <= MAX_KEY).then_some(key)
     }
 
     /// Constructor colgado del objeto `Intl`.

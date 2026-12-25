@@ -279,6 +279,12 @@ fn cached_formatters_follow_the_page_and_the_host() {
             "Object.prototype.style = 'percent'; const q = (0.5).toLocaleString('es', {}); delete Object.prototype.style; q + (0.5).toLocaleString('es', {})",
             "50\u{a0}%0,5",
         ),
+        // Demasiadas propiedades o un texto enorme: no se hace clave, y todo sigue igual.
+        (
+            "const big = { style: 'percent' }; for (let i = 0; i < 100; i++) big['k' + i] = i; (0.5).toLocaleString('es', big) + (0.5).toLocaleString('es', big)",
+            "50\u{a0}%50\u{a0}%",
+        ),
+        ("const long = { style: 'percent', x: 'a'.repeat(1e6) }; (0.5).toLocaleString('es', long) + (0.5).toLocaleString('es', long)", "50\u{a0}%50\u{a0}%"),
         // Un error no se guarda.
         ("[1, 2].map(() => { try { n.toLocaleString('es', { style: 'x' }) } catch (e) { return e.name } }).join()", "RangeError,RangeError"),
         ("new Date(0).toLocaleDateString() + new Date(0).toLocaleTimeString() + new Date(0).toLocaleDateString()", "1/1/19700:00:001/1/1970"),
@@ -286,11 +292,19 @@ fn cached_formatters_follow_the_page_and_the_host() {
     ] {
         assert_eq!(ev(&mut rt, src), want, "{src}");
     }
-    // El anfitrion cambia la zona o el idioma: se rehace.
+    // El anfitrion cambia la zona o el idioma: se rehace, tambien lo creado sin `timeZone`.
     rt.set_timezone_offset(60);
     assert_eq!(ev(&mut rt, "new Date(0).toLocaleTimeString()"), "1:00:00");
     rt.set_default_locale("en-US");
     assert_eq!(ev(&mut rt, "new Date(0).toLocaleTimeString() + ';' + n.toLocaleString()"), "1:00:00 AM;12,345.5");
+    // Como lo hace la ventana: la tabla de cambios y el nombre.
+    rt.set_timezone_seconds(&[(0, -5 * 3600)]);
+    rt.set_timezone_name("America/New_York");
+    let now = "new Date(0).toLocaleString() + ';' + Intl.DateTimeFormat().resolvedOptions().timeZone";
+    assert_eq!(ev(&mut rt, now), "12/31/1969, 7:00:00 PM;America/New_York");
+    rt.set_timezone_seconds(&[(0, 9 * 3600)]);
+    rt.set_timezone_name("Asia/Tokyo");
+    assert_eq!(ev(&mut rt, now), "1/1/1970, 9:00:00 AM;Asia/Tokyo");
 }
 
 /// El atajo de la colacion (la primera diferencia primaria) da lo mismo que el camino completo,
