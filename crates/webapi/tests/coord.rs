@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+use common::coord_hub;
 use common::*;
 use rsm_webapi::*;
 use std::time::{Duration, Instant};
@@ -257,4 +258,60 @@ fn works_in_dedicated_workers() {
     }
     assert!(ops.iter().all(|o| o.0 == ctx), "{ops:?}");
     assert!(ops.contains(&(ctx, CoordOp::Delivered { bytes: data.len() as u64 })), "{ops:?}");
+}
+
+/// El documento en blanco de un marco y sus workers hablan con la pagina por `BroadcastChannel` y
+/// comparten sus locks; al quitar el marco se sueltan.
+#[test]
+fn un_marco_en_blanco_comparte_canales_y_locks_con_la_pagina() {
+    let (mut w, sh) = window();
+    fn until(hub: &mut coord_hub::CoordHub, w: &mut Window, sh: &Shared, want: &str) {
+        let end = Instant::now() + Duration::from_secs(180);
+        loop {
+            let ops = take(sh);
+            hub.serve(w, ops);
+            w.run_tasks(100);
+            let log = js(w, "log.sort().join('|')");
+            if log == want {
+                return;
+            }
+            assert!(Instant::now() < end, "quiero {want}; hay {log}; consola: {:?}", sh.console.borrow());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let mut hub = coord_hub::CoordHub::default();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const f = window.f = document.body.appendChild(document.createElement('iframe')), cw = f.contentWindow;
+        const page = new BroadcastChannel('c');
+        page.onmessage = e => log.push('pagina oye ' + e.data);
+        const blank = window.blank = new cw.BroadcastChannel('c');
+        blank.onmessage = e => log.push('marco oye ' + e.data + ' ' + (e instanceof cw.MessageEvent));
+        const src = `const c = new BroadcastChannel('c');
+            c.onmessage = e => { if (e.data === 'del marco') postMessage('worker oye ' + e.data); };
+            navigator.locks.request('w', () => new Promise(() => {}));
+            postMessage('listo');`;
+        const k = new cw.Worker(cw.URL.createObjectURL(new cw.Blob([src])));
+        k.onmessage = e => { log.push(e.data); if (e.data === 'listo') { page.postMessage('de la pagina'); blank.postMessage('del marco'); } };
+        cw.navigator.locks.request('m', () => { log.push('lock del marco'); return new Promise(() => {}); });
+        "#,
+    );
+    until(&mut hub, &mut w, &sh, "listo|lock del marco|marco oye de la pagina true|pagina oye del marco|worker oye del marco");
+    assert!(w.blocks_back_forward_cache());
+    js(&mut w, "log.length = 0; for (const n of ['m', 'w']) navigator.locks.request(n, { ifAvailable: true }, l => log.push(n + ' ' + !!l)); 1");
+    until(&mut hub, &mut w, &sh, "m false|w false");
+    // Quitado el marco, sus locks quedan libres y ya no oye.
+    js(
+        &mut w,
+        "log.length = 0; f.remove(); blank.postMessage('tarde'); for (const n of ['m', 'w']) navigator.locks.request(n, { ifAvailable: true }, l => log.push(n + ' ' + !!l)); 1",
+    );
+    // De lo del marco solo sale la despedida: la suya y la de su worker.
+    let ops = take(&sh);
+    let (theirs, mine): (Vec<_>, Vec<_>) = ops.into_iter().partition(|(ctx, _)| *ctx != 0);
+    assert!(theirs.len() == 2 && theirs.iter().all(|(_, op)| *op == CoordOp::Gone), "{theirs:?}");
+    hub.serve(&mut w, theirs);
+    hub.serve(&mut w, mine);
+    until(&mut hub, &mut w, &sh, "m true|w true");
 }

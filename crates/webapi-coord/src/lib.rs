@@ -105,14 +105,14 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let keep = rt.root(n);
     type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo) -> Res<Value>>;
     let fns: Vec<(&str, u32, Native)> = vec![
-        // Bit 0: hay canal con el navegador (no es el documento inicial en blanco de un marco);
-        // bit 1: origen opaco.
+        // Bit 0: hay canal con el navegador (no es un documento en blanco que ya salio de su
+        // marco); bit 1: origen opaco.
         (
             "env",
             0,
             Box::new(|cx, _, _| {
                 let opaque = cx.page.borrow().origin().is_opaque();
-                let linked = !rsm_webapi_core::blank::is_blank_frame(cx);
+                let linked = !rsm_webapi_core::blank::is_retired(cx);
                 Ok(Value::number(f64::from(u8::from(linked) | (u8::from(opaque) << 1))))
             }),
         ),

@@ -1262,7 +1262,12 @@ impl Window {
     /// tiene workers vivos.
     pub fn blocks_back_forward_cache(&self) -> bool {
         let unload = self.cx.s.borrow().listeners.get(&0).is_some_and(|v| v.iter().any(|l| &*l.ty == "unload"));
-        let areas = rsm_webapi_cache::busy(&self.cx)
+        // Lo que tengan abierto sus documentos en blanco es de esta pagina.
+        let blank = crate::blank::descendants(&self.cx)
+            .iter()
+            .any(|c| rsm_webapi_cache::busy(&c.cx) || rsm_webapi_coord::busy(&c.cx) || c.cx.idb.busy.get() || crate::worker::live_threads(&c.cx) > 0);
+        let areas = blank
+            || rsm_webapi_cache::busy(&self.cx)
             || rsm_webapi_coord::busy(&self.cx)
             || rsm_webapi_audio::running(&self.cx)
             || rsm_webapi_credentials::busy(&self.cx)
@@ -1592,6 +1597,12 @@ impl Window {
     pub fn coord_event(&mut self, ctx: u32, ev: crate::host::CoordEvent) {
         if ctx == 0 {
             rsm_webapi_coord::receive(&self.cx, ev);
+        } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
+            if ctx & crate::blank::BLANK_CONTEXT != 0 {
+                rsm_webapi_coord::receive(&c, ev);
+            } else {
+                crate::worker::coord_to_worker(&c, ctx, ev);
+            }
         } else {
             crate::worker::coord_to_worker(&self.cx, ctx, ev);
         }

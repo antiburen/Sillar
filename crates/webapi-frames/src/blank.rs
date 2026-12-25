@@ -22,8 +22,7 @@
 //! formularios y `location` sale por quien lo contiene.
 //!
 //! No soportado: no recibe foco ni teclado, la vista no aplica el contenido de sus `<link>` ni
-//! carga sus imagenes, no descarga fuentes ni medios. `BroadcastChannel` y Web Locks no le llegan
-//! (ni a sus workers). Los nodos que pasan de una
+//! carga sus imagenes, no descarga fuentes ni medios. Los nodos que pasan de una
 //! ventana a otra: ver `transplant.rs`.
 
 use rsm_dom::{Document, NodeData, NodeId};
@@ -38,9 +37,9 @@ use rsm_webapi_host::canvas_api::CanvasBackend;
 use rsm_webapi_host::csp::Policy;
 use rsm_webapi_host::gl_backend::WebGlBackend;
 use rsm_webapi_host::host::{
-    BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, Destination, DigestAlgorithm, FetchRequest, FrameStep,
-    FrameView, HistoryCommand, Host, ImageState, NavigationRequest, OffsetBox, Rect, RequestId, ScreenInfo, ScrollBehavior, ScrollMetrics, SheetInfo,
-    SheetRules, StorageError, StorageKind, Viewport, WindowOp, WindowRef, WsData, WsId, WsOpen,
+    BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, CoordOp, Destination, DigestAlgorithm, FetchRequest,
+    FrameStep, FrameView, HistoryCommand, Host, ImageState, NavigationRequest, OffsetBox, Rect, RequestId, ScreenInfo, ScrollBehavior, ScrollMetrics,
+    SheetInfo, SheetRules, StorageError, StorageKind, Viewport, WindowOp, WindowRef, WsData, WsId, WsOpen,
 };
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -418,7 +417,8 @@ impl BlankHost {
     }
 
     /// La ventana de verdad y el numero de contexto con el que este documento (`worker` 0) o uno
-    /// de sus workers habla por ella de IndexedDB y Cache Storage; le llega lo que contesten
+    /// de sus workers habla por ella de IndexedDB, Cache Storage, `BroadcastChannel` y Web Locks;
+    /// le llega lo que contesten
     /// mientras siga en su marco. Tambien sin estar ya en el, para despedirse.
     fn channel(&self, worker: u32) -> Option<(Rc<Cx>, u32)> {
         let cx = self.me.borrow().upgrade()?;
@@ -792,6 +792,17 @@ impl Host for BlankHost {
             && let Ok(mut h) = top.host.try_borrow_mut()
         {
             h.cache_send(own, data);
+        }
+    }
+    fn coord_send(&mut self, ctx: u32, op: CoordOp) {
+        // Quitado el marco, el navegador ya solto lo suyo: no se le vuelve a dar de alta.
+        if self.me.borrow().upgrade().is_none_or(|cx| is_retired(&cx)) {
+            return;
+        }
+        if let Some((top, own)) = self.channel(ctx)
+            && let Ok(mut h) = top.host.try_borrow_mut()
+        {
+            h.coord_send(own, op);
         }
     }
     fn passkeys(&mut self) -> bool {

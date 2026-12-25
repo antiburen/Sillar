@@ -288,7 +288,14 @@ fn drop_child(rt: &mut Runtime, c: Child) {
     let top = root(&c.cx);
     top.blank.forwarded.borrow_mut().retain(|_, k| k.realm != c.realm);
     top.blank.sockets.borrow_mut().retain(|_, k| k.realm != c.realm);
+    // El navegador suelta los canales y locks de quien hablo con el desde aqui.
+    let spoke: Vec<u32> = top.blank.channels.borrow().iter().filter(|(_, k)| k.realm == c.realm).map(|(ctx, _)| *ctx).collect();
     top.blank.channels.borrow_mut().retain(|_, k| k.realm != c.realm);
+    if let Ok(mut h) = top.host.try_borrow_mut() {
+        for ctx in spoke {
+            h.coord_send(ctx, crate::host::CoordOp::Gone);
+        }
+    }
     crate::worker::retire(&c.cx);
     in_realm(rt, c.realm, |rt| (crate::areas::areas().net_retired)(&c.cx, rt));
     // El navegador cierra lo que tuviera abierto (como al terminar un worker).
