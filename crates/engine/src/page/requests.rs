@@ -217,7 +217,12 @@ impl Doc {
     fn adopt(&mut self, host: &mut dyn Host, req: &FetchRequest, lists: &[Vec<String>], what: Fetch) -> Result<(), Fetch> {
         let Some(i) = self.preloads.iter().position(|p| claims(p, req, lists)) else { return Err(what) };
         let p = self.preloads.swap_remove(i);
+        let blocking = self.blocks_render(&what);
         self.fetches.insert(p.id, what);
+        if blocking {
+            let id = p.id;
+            self.js(move |w| w.resource_blocking(perf_key(id)));
+        }
         if let Some(t) = p.timing {
             self.resource_timing(p.id, t);
         }
@@ -354,8 +359,9 @@ impl Doc {
         }
         // El icono de la pagina lo pide el navegador para si: no es un recurso del documento.
         let initiator = match what {
-            Fetch::Image(_) => Some("img"),
-            Fetch::Sheet(_) => Some("link"),
+            Fetch::Image(ref k) => Some(if self.view.css_images.contains(k) { "css" } else { "img" }),
+            // La que importa otra hoja la pide el CSS.
+            Fetch::Sheet(l) => Some(if self.loading.get(&l).is_some_and(|l| l.parent.is_some()) { "css" } else { "link" }),
             Fetch::Font(_) => Some("css"),
             Fetch::Sprite(_) => Some("other"),
             Fetch::Preload(..) => Some("link"),
@@ -366,10 +372,19 @@ impl Doc {
             Some(lists) => host.fetch_csp(req, lists),
             None => host.fetch(req),
         };
+        let blocking = self.blocks_render(&what);
         self.fetches.insert(id, what);
         if let Some(t) = initiator {
             self.js(move |w| w.resource_started(perf_key(id), &url, t));
+            if blocking {
+                self.js(move |w| w.resource_blocking(perf_key(id)));
+            }
         }
+    }
+
+    /// Es una hoja que retiene el pintado.
+    fn blocks_render(&self, what: &Fetch) -> bool {
+        matches!(what, Fetch::Sheet(l) if self.loading.get(l).is_some_and(|l| l.render_blocking))
     }
 
     pub(crate) fn cancel_all(&mut self, host: &mut dyn Host) {

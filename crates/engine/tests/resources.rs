@@ -1470,3 +1470,47 @@ fn omitida(motivo: impl std::fmt::Display) {
     let prueba = std::thread::current().name().unwrap_or("?").to_string();
     let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }
+
+/// Quien pide cada recurso, como Chrome (`initiatorType`).
+#[test]
+fn resource_entries_say_who_asked() {
+    let t = &mut loaded_page_with_resources();
+    assert_eq!(
+        t.js("performance.getEntriesByType('resource').map(e => e.name.split('/').pop() + ':' + e.initiatorType).sort().join()"),
+        "a.css:link,b.css:link,bg.gif:css,c.css:link,i.gif:img,imp.css:css,mp.js:other,s1.js:script,s2.js:script,s3.js:script,s4.js:script,st.css:css"
+    );
+}
+
+fn loaded_page_with_resources() -> Test {
+    let gif: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b";
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/a.css", "text/css", "@import 'imp.css'; body { background-image: url(bg.gif) }");
+    for name in ["imp.css", "b.css", "c.css", "st.css"] {
+        t.resource(&format!("https://example.test/dir/{name}"), "text/css", "p {}");
+    }
+    for name in ["mp.js", "s1.js", "s2.js", "s3.js", "s4.js"] {
+        t.resource(&format!("https://example.test/dir/{name}"), "text/javascript", "");
+    }
+    t.resource("https://example.test/dir/bg.gif", "image/gif", gif);
+    t.resource("https://example.test/dir/i.gif", "image/gif", gif);
+    t.load(
+        "<!DOCTYPE html><head><link rel=stylesheet href=a.css><link rel=stylesheet href=b.css media=print>\
+         <link rel=modulepreload href=mp.js><style>@import 'st.css';</style><script src=s1.js></script><script src=s2.js async></script>\
+         <script src=s3.js defer></script></head><body><link rel=stylesheet href=c.css>\
+         <script src=s4.js></script><img src=i.gif>",
+    );
+    t.settle();
+    t
+}
+
+/// Las hojas y los scripts sincronos que el analizador encuentra en `<head>` retienen el pintado,
+/// y lo que importan esas hojas (`renderBlockingStatus`, como Chrome).
+#[test]
+fn resource_entries_say_what_blocks_rendering() {
+    let t = &mut loaded_page_with_resources();
+    assert_eq!(
+        t.js("performance.getEntriesByType('resource').filter(e => e.renderBlockingStatus === 'blocking').map(e => e.name.split('/').pop()).sort().join()"),
+        "a.css,imp.css,s1.js,st.css"
+    );
+    assert_eq!(t.js("performance.getEntriesByType('navigation')[0].renderBlockingStatus"), "non-blocking");
+}

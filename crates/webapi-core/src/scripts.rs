@@ -353,6 +353,10 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
     };
     if let Some(id) = id {
         (crate::areas::areas().perf_request)(cx, rt, id, url.as_str(), "script")?;
+        let in_head = |d: &rsm_dom::Document| d.ancestors(n).any(|a| d.element(a).is_some_and(|e| e.is_html("head")));
+        if parser && !defer && !is_async && in_head(&cx.doc()) {
+            (crate::areas::areas().perf_render_blocking)(cx, rt, id)?;
+        }
         cx.page.borrow_mut().scripts.fetches.insert(id, (Vec::new(), None, 0, nonce.clone()));
     }
     let mut p = cx.page.borrow_mut();

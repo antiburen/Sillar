@@ -41,6 +41,9 @@ const MAX_UNRENDERED: usize = 8192;
 /// que le da la pagina.
 type WantedImage = (Rc<str>, Option<String>, Priority);
 
+/// Imagenes de los estilos que se recuerdan como tales.
+const MAX_CSS_IMAGES: usize = 4096;
+
 /// Presupuesto de la cache de formas de palabras.
 const SHAPE_CACHE: usize = 2 << 20;
 /// La de la vista de un documento en blanco: puede haber muchas.
@@ -455,6 +458,8 @@ pub(crate) struct View {
     /// Imagenes y fuentes que hay que pedir.
     /// Imagenes por pedir.
     pub want_images: Vec<WantedImage>,
+    /// Las que pidio un estilo (su entrada de Resource Timing dice `css`, no `img`).
+    pub css_images: HashSet<Rc<str>>,
     pub want_fonts: Vec<FontRequest>,
     /// Los estilos pueden haber cambiado.
     dirty: bool,
@@ -633,6 +638,7 @@ impl View {
             utc_offset_ms: 0.0,
             bubble: None,
             want_images: Vec::new(),
+            css_images: HashSet::new(),
             want_fonts: Vec::new(),
             dirty: true,
             animate: false,
@@ -1653,6 +1659,9 @@ impl View {
         }
         for u in urls {
             if let Some(k) = self.shared.resolve(&u) {
+                if self.css_images.len() < MAX_CSS_IMAGES && !self.shared.images.borrow().contains(&k) {
+                    self.css_images.insert(k.clone());
+                }
                 self.request_image(&k);
             }
         }

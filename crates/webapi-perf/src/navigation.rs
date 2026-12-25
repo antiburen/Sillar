@@ -120,7 +120,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             sv(rt, if nav { "navigation" } else { "other" })
         })
         .getter("nextHopProtocol", |cx, rt, c| own_or(cx, rt, c, "nextHopProtocol", |rt| sv(rt, "")))
-        .getter("renderBlockingStatus", |_, rt, _| sv(rt, "non-blocking"))
+        .getter("renderBlockingStatus", |cx, rt, c| own_or(cx, rt, c, "renderBlockingStatus", |rt| sv(rt, "non-blocking")))
         .getter("deliveryType", |cx, rt, c| own_or(cx, rt, c, "deliveryType", |rt| sv(rt, "")))
         .getter("responseStatus", |cx, rt, c| own_or(cx, rt, c, "responseStatus", |_| num(200.0)))
         .getter("responseEnd", |cx, rt, c| own_or(cx, rt, c, "responseEnd", |_| num(cx.ex.interactive.get())))

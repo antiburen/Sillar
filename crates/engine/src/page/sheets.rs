@@ -144,12 +144,14 @@ impl Doc {
             media,
             integrity: None,
             nonce: String::new(),
+            render_blocking: false,
         });
         let req = self.request(url.as_str(), Destination::Style, None, None);
         self.start(host, req, Fetch::Sheet(id));
     }
 
-    pub(crate) fn link(&mut self, host: &mut dyn Host, n: NodeId) {
+    /// `from_parser`: lo inserto el analizador, no un script.
+    pub(crate) fn link(&mut self, host: &mut dyn Host, n: NodeId, from_parser: bool) {
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return };
         let rel = e.attr("rel").unwrap_or("").to_ascii_lowercase();
@@ -214,6 +216,9 @@ impl Doc {
             }
             let slot = self.slot(Some(n), Some(url.as_str().to_string()), media.clone());
             self.view.slots[slot].blocking = blocking;
+            let doc = self.dom.doc();
+            let in_head = doc.ancestors(n).any(|a| doc.element(a).is_some_and(|e| e.is_html("head")));
+            let render_blocking = from_parser && blocking && !scoped && in_head;
             let asked = integrity.clone().unwrap_or_default();
             let id = self.new_loading(Loading {
                 slot: Some(slot),
@@ -225,6 +230,7 @@ impl Doc {
                 media,
                 integrity,
                 nonce,
+                render_blocking,
             });
             let req = self.request(url.as_str(), Destination::Style, cors.as_deref(), policy.as_deref());
             self.start(host, FetchRequest { integrity: asked, ..req }, Fetch::Sheet(id));
@@ -238,7 +244,7 @@ impl Doc {
     /// Analiza el texto de una hoja y pide las que importa.
     pub(crate) fn parse_sheet(&mut self, host: &mut dyn Host, id: u32, text: &str) {
         let Some(l) = self.loading.get(&id) else { return };
-        let (base, depth) = (l.url.clone(), l.depth);
+        let (base, depth, render_blocking) = (l.url.clone(), l.depth, l.render_blocking);
         let opts = View::parse_options(self.dom.doc(), &base);
         let mut sheet = StyleSheet::parse(text, opts);
         if let Some(m) = &l.media {
@@ -272,6 +278,7 @@ impl Doc {
                 media: None,
                 integrity: None,
                 nonce: String::new(),
+                render_blocking,
             });
             let req = self.request(u.as_str(), Destination::Style, None, None);
             self.start(host, req, Fetch::Sheet(child));

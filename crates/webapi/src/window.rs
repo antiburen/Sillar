@@ -840,6 +840,12 @@ impl Window {
             let _ = rsm_webapi_perf::resource::request(cx, rt, key, &url, initiator);
         });
     }
+    /// El recurso de [`Window::resource_started`] retiene el pintado.
+    pub fn resource_blocking(&mut self, key: u64) {
+        self.run(move |cx, rt| {
+            let _ = rsm_webapi_perf::resource::render_blocking(cx, rt, key);
+        });
+    }
     /// Estado de la respuesta de un recurso de [`Window::resource_started`].
     pub fn resource_status(&mut self, key: u64, status: u16, opaque: bool) {
         self.run(move |cx, rt| {
@@ -2237,6 +2243,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     navigation_detached: rsm_webapi_navigation::history::detached,
     window_stop,
     perf_request: rsm_webapi_perf::resource::request,
+    perf_render_blocking: rsm_webapi_perf::resource::render_blocking,
     perf_waited: rsm_webapi_perf::resource::waited,
     csp_violation: crate::violation::fire,
     fonts_install: rsm_webapi_fonts::install,

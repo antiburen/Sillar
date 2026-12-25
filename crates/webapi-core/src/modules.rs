@@ -737,7 +737,7 @@ pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
         omit: false,
         audio_worklet: false,
     };
-    let e = fetch_entry(cx, rt, &url, json, Rc::new(options), attr("integrity"), 0, Some("link"));
+    let e = fetch_entry(cx, rt, &url, json, Rc::new(options), attr("integrity"), 0, Some("other"));
     let w = cx.wrap(rt, n)?;
     let mut p = cx.page.borrow_mut();
     let entry = &mut p.scripts.modules.entries[e];

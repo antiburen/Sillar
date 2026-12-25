@@ -272,6 +272,7 @@ pub struct Areas {
     pub window_stop: fn(&Cx, &mut Runtime) -> Res<()>,
     /// Empieza una peticion que tendra su entrada de Resource Timing (URL y `initiatorType`).
     pub perf_request: fn(&Cx, &mut Runtime, crate::host::RequestId, &str, &'static str) -> Res<()>,
+    pub perf_render_blocking: fn(&Cx, &mut Runtime, crate::host::RequestId) -> Res<()>,
     /// La de una peticion que el hilo espero bloqueado: todo su recorrido y su entrada de una vez.
     pub perf_waited: fn(&Cx, &mut Runtime, crate::host::RequestId, &crate::host::BlockingResponse) -> Res<()>,
     /// `securitypolicyviolation`: directiva, lo negado, la politica, la muestra y si es de solo aviso.
@@ -480,6 +481,7 @@ static SIN_AREAS: Areas = Areas {
         Ok(())
     },
     perf_request: |_, _, _, _, _| Ok(()),
+    perf_render_blocking: |_, _, _| Ok(()),
     perf_waited: |_, _, _, _| Ok(()),
     csp_violation: |_, _, _| Ok(()),
     fonts_install: |_, _| Ok(()),

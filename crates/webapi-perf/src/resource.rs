@@ -103,6 +103,14 @@ pub(crate) fn header_fields(t: &ResourceTiming) -> [(&'static str, &str); 3] {
     [("contentType", &t.content_type), ("contentEncoding", &t.content_encoding), ("serverTimingHeader", &t.server_timing)]
 }
 
+/// La peticion retiene el pintado (`renderBlockingStatus`): las hojas y los scripts sincronos
+/// que el analizador encuentra en `<head>` (enganche `perf_render_blocking` del nucleo).
+pub fn render_blocking(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()> {
+    let Some(p) = pending(cx, rt, id)? else { return Ok(()) };
+    let v = rt.string("blocking")?;
+    cx.slot_set(rt, p, "renderBlockingStatus", v)
+}
+
 /// Estado de la respuesta (0 si es opaca).
 pub fn status(cx: &Cx, rt: &mut Runtime, id: RequestId, status: u16, opaque: bool) -> Res<()> {
     let Some(p) = pending(cx, rt, id)? else { return Ok(()) };
@@ -178,6 +186,10 @@ pub fn finished(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<()> {
     rt.delete_property(list, &pending_key(id)).map_err(|e| cx.jerr(e))?;
     let start = cx.slot_get(rt, p, "startTime")?.as_number().unwrap_or(0.0);
     let e = crate::entry::new_entry(cx, rt, "PerformanceResourceTiming", "", "resource", 0.0, 0.0)?;
+    let blocking = cx.slot_get(rt, p, "renderBlockingStatus")?;
+    if !blocking.is_undefined() {
+        cx.slot_set(rt, e, "renderBlockingStatus", blocking)?;
+    }
     for k in ["name", "initiatorType", "startTime"] {
         let v = cx.slot_get(rt, p, k)?;
         cx.slot_set(rt, e, k, v)?;

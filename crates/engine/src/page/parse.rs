@@ -647,7 +647,7 @@ impl Doc {
                     self.drop_sheets(n);
                 }
                 let from = self.view.slots.len();
-                self.link(host, n);
+                self.link(host, n, !scripted);
                 if !scripted {
                     self.hold_scripts_for(from);
                 }
@@ -733,6 +733,7 @@ impl Doc {
                 let text = doc.text_content(n);
                 if css && (!text.trim().is_empty() || self.dom.scripted()) {
                     let (media, nonce) = (e.attr("media").map(str::to_string), e.attr("nonce").unwrap_or("").to_string());
+                    let in_head = doc.ancestors(n).any(|a| doc.element(a).is_some_and(|e| e.is_html("head")));
                     if !text.trim().is_empty() && !self.inline_style_allowed(host, false, &nonce, &text) {
                         return;
                     }
@@ -741,6 +742,8 @@ impl Doc {
                     let device = self.view.styles.device();
                     let applies = media.as_deref().is_none_or(|m| rsm_css::MediaList::parse_str(m).matches(device));
                     self.view.slots[slot].holds_scripts = !scripted && applies;
+                    // Lo que importe retiene el pintado si el analizador lo encontro en `<head>`.
+                    let render_blocking = !scripted && applies && in_head;
                     let url: Rc<str> = self.base.as_str().into();
                     let id = self.new_loading(Loading {
                         slot: Some(slot),
@@ -752,6 +755,7 @@ impl Doc {
                         media,
                         integrity: None,
                         nonce: String::new(),
+                        render_blocking,
                     });
                     self.parse_sheet(host, id, &text);
                 }

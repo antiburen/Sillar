@@ -91,6 +91,8 @@ struct Loading {
     integrity: Option<String>,
     /// El `nonce` de su `<link>` (para `style-src`).
     nonce: String,
+    /// Retiene el pintado, para su entrada de Resource Timing.
+    render_blocking: bool,
 }
 
 /// Lo que el analisis tiene parado por una hoja que no ha llegado.
