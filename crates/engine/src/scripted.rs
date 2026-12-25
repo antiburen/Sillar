@@ -214,11 +214,6 @@ impl Doc {
         let forms = self.view.shared.forms.borrow();
         match forms.kind(n)? {
             k if k.is_text() || matches!(k, Kind::Range | Kind::Color | Kind::Moment(_)) => Some(forms.value(doc, n)),
-            Kind::Select => {
-                let list = crate::forms::choices(doc, n);
-                let first = forms.selected(doc, n, &list).first().and_then(|i| list.get(*i)).map(|c| c.node)?;
-                Some(doc.attr(first, "value").map_or_else(|| collapse(&doc.text_content(first)), str::to_string))
-            }
             _ => None,
         }
     }
@@ -259,9 +254,15 @@ impl Doc {
             e => e,
         };
         // Lo que el usuario escribio o eligio tiene que estar en la ventana antes del aviso.
-        if matches!(event, DomEvent::Simple("input") | DomEvent::Input(_))
-            && let Some(v) = self.user_value(target)
-        {
+        let written = matches!(event, DomEvent::Simple("input") | DomEvent::Input(_));
+        // De un `<select>`, las opciones y no su valor: pueden ser varias.
+        if written && self.kind(target) == Some(crate::forms::Kind::Select) {
+            let list = crate::forms::choices(self.dom.doc(), target);
+            let on = self.view.shared.forms.borrow().selected(self.dom.doc(), target, &list);
+            let picked: Vec<NodeId> = on.iter().filter_map(|&i| list.get(i).map(|c| c.node)).collect();
+            self.js(move |w| w.set_selected(target, &picked));
+        }
+        if written && let Some(v) = self.user_value(target) {
             // El cursor, con el valor: fijar el valor lo lleva al final.
             let selection = self.field_selection(target);
             let bad = self.view.shared.forms.borrow().bad_input(self.dom.doc(), target);

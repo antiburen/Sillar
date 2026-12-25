@@ -142,6 +142,7 @@ pub struct Forms {
     pattern_test: Option<PatternTest>,
     /// Como se escriben las fechas y horas.
     style: Style,
+    pub(crate) picking: crate::listpick::Picking,
 }
 
 /// Si `value` entero cumple el `pattern`; `None` si costaba demasiado saberlo.

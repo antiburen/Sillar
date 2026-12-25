@@ -37,6 +37,8 @@ pub(crate) struct Popup {
     pub node: NodeId,
     /// Fila o casilla bajo el raton.
     pub hover: Option<usize>,
+    /// Fila de la lista a la que llego el teclado.
+    pub keyed: Option<usize>,
     /// Primera fila visible de la lista.
     pub top: usize,
     pub picker: Option<crate::picker::Open>,

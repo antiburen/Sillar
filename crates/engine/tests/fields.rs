@@ -229,6 +229,96 @@ fn a_search_field_searches_and_escape_empties_it() {
     assert_eq!(t.js("x.value"), "v");
 }
 
+const SELECTS: &str = "<style>body { margin: 0 } select { font: 16px/20px monospace }</style>\
+    <select id=s><option>alfa</option><option>beta</option><option>gamma</option></select>\
+    <select id=m name=m multiple><option>uno</option><option>dos</option><option>tres</option></select>";
+
+#[test]
+fn an_open_list_takes_the_keys_and_typing_chooses() {
+    let mut t = page(SELECTS, "keydown keypress keyup input change");
+    // El primer clic la abre, tambien con scripts, y las teclas son de la lista.
+    let closed = t.paint().items.len();
+    t.click_on("s");
+    heard(&mut t);
+    assert!(t.paint().items.len() > closed, "la lista sigue abierta");
+    t.key(Key::Down);
+    assert_eq!(heard(&mut t), "");
+    assert_eq!(t.js("s.value"), "alfa");
+    t.key(Key::Enter);
+    assert_eq!(heard(&mut t), "input:s change:s keyup:s");
+    assert_eq!(t.js("s.value"), "beta");
+    // Cerrada, se elige tecleando.
+    t.text("g");
+    assert_eq!(heard(&mut t), "keypress:s input:s change:s");
+    assert_eq!(t.js("s.value"), "gamma");
+    t.tick(2000);
+    t.text("al");
+    assert_eq!(t.js("s.value"), "alfa");
+    // Abierta, lo tecleado la recorre; Escape o pulsar fuera se quedan con ello, como en Chrome, y
+    // sin haber tecleado no cambian nada.
+    t.tick(2000);
+    t.click_on("s").text("b");
+    heard(&mut t);
+    assert_eq!(t.js("s.value"), "alfa");
+    t.key(Key::Escape);
+    assert_eq!(heard(&mut t), "input:s change:s keyup:s");
+    assert_eq!(t.js("s.value"), "beta");
+    t.click_on("s");
+    heard(&mut t);
+    t.key(Key::Escape);
+    assert_eq!(heard(&mut t), "keyup:s");
+    t.tick(2000);
+    t.click_on("s").text("g").click(700, 500);
+    assert_eq!(t.js("s.value"), "gamma");
+}
+
+#[test]
+fn several_options_reach_the_page_with_ctrl_and_shift() {
+    let mut t = page(SELECTS, "change");
+    let r = t.rect("m");
+    let (x, row) = ((r[0] + 10.0) as i32, |i: f32| (r[1] + 3.0 + i * 20.0 + 8.0) as i32);
+    let mods = |ctrl, shift| Modifiers { ctrl, shift, alt: false, meta: false };
+    let chosen = "[...m.selectedOptions].map(o => o.value).join(' ')";
+    t.click(x, row(1.0));
+    assert_eq!(t.js(chosen), "dos");
+    t.click_with(x, row(2.0), MouseButton::Left, mods(true, false));
+    assert_eq!(t.js(chosen), "dos tres");
+    t.click_with(x, row(0.0), MouseButton::Left, mods(false, true));
+    assert_eq!(t.js(chosen), "uno dos tres");
+    heard(&mut t);
+    t.key(Key::Down);
+    assert_eq!(heard(&mut t), "change:m");
+    assert_eq!(t.js(chosen), "dos");
+    t.key_with(Key::Down, mods(false, true));
+    assert_eq!(t.js(chosen), "dos tres");
+}
+
+#[test]
+fn a_cancelled_keydown_chooses_nothing_in_a_select() {
+    let mut t = page(SELECTS, "change");
+    t.js("s.focus(); addEventListener('keydown', e => e.preventDefault()); 0");
+    heard(&mut t);
+    t.key(Key::Down);
+    t.input(InputEvent::KeyDown { key: Key::Other, vk: 0x42, mods: Modifiers::default() });
+    t.text("b");
+    t.input(InputEvent::KeyUp { key: Key::Other, vk: 0x42, mods: Modifiers::default() });
+    assert_eq!(heard(&mut t), "");
+    assert_eq!(t.js("s.value"), "alfa");
+}
+
+#[test]
+fn two_quick_ctrl_clicks_on_a_row_put_it_and_take_it_back() {
+    let mut t = page(SELECTS, "change");
+    let r = t.rect("m");
+    let (x, y) = ((r[0] + 10.0) as i32, (r[1] + 31.0) as i32);
+    let mods = Modifiers { ctrl: true, ..Modifiers::default() };
+    for (clicks, chosen) in [(1, "1"), (2, "0"), (3, "1")] {
+        t.input(InputEvent::MouseDown { button: MouseButton::Left, x, y, clicks, mods });
+        t.input(InputEvent::MouseUp { button: MouseButton::Left, x, y, mods });
+        assert_eq!(t.js("m.selectedOptions.length"), chosen, "{clicks}");
+    }
+}
+
 #[test]
 fn a_link_opened_aside_runs_no_script_and_has_no_opener() {
     let mut t = page(

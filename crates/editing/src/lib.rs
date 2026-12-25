@@ -19,6 +19,8 @@ pub mod form_memory;
 pub mod forms;
 pub mod limits;
 #[doc(hidden)]
+mod listpick;
+#[doc(hidden)]
 pub mod moment;
 #[doc(hidden)]
 pub mod picker;

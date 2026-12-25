@@ -132,6 +132,9 @@ pub(crate) struct InputState {
     at: (i32, i32),
 }
 
+/// Letras de un mismo texto que un `<select>` atiende.
+const AHEAD_AT_ONCE: usize = 32;
+
 /// El control de formulario desactivado que es `n` o que lo contiene: ahi no se selecciona ni se
 /// arrastra (los sucesos que no le llegan los corta el despacho).
 fn disabled_control(doc: &Document, n: NodeId) -> bool {
@@ -560,7 +563,7 @@ impl Doc {
                 self.input.keydown_cancelled = None;
                 let eaten = self.input.eaten.take_if(|k| *k == *key).is_some();
                 let target = self.view.ui.focus.or(self.dom.doc().document_element());
-                if let Some(t) = target.filter(|_| !eaten && !self.picker_open()) {
+                if let Some(t) = target.filter(|_| !eaten && self.view.popup.is_none()) {
                     self.dispatch(t, DomEvent::Key { kind: "keyup", key: *key, vk: *vk });
                 }
             }
@@ -765,7 +768,8 @@ impl Doc {
         let doc = self.dom.doc();
         // Una lista desplegada se queda con el clic.
         if let Some(p) = self.view.popup.take() {
-            if let Some(Some(row)) = controls::popup_row(&self.view, doc, &p, x, y) {
+            // Fuera de la lista se queda lo elegido con el teclado.
+            if let Some(row) = controls::popup_row(&self.view, doc, &p, x, y).unwrap_or(p.keyed) {
                 self.choose(p.node, vec![row]);
             }
             self.input.pressed = None;
@@ -888,7 +892,8 @@ impl Doc {
                 } else {
                     let list = forms::choices(doc, n);
                     let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), picker: None });
+                    self.view.popup =
+                        Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), keyed: None, picker: None });
                 }
             }
             Some(_) => {}
@@ -907,17 +912,7 @@ impl Doc {
         if list.get(i).is_none_or(|c| c.disabled) {
             return;
         }
-        let mut picked = self.view.shared.forms.borrow().selected(doc, n, &list);
-        if doc.attr(n, "multiple").is_some() && mods.ctrl {
-            match picked.iter().position(|p| *p == i) {
-                Some(at) => {
-                    picked.remove(at);
-                }
-                None => picked.push(i),
-            }
-        } else {
-            picked = vec![i];
-        }
+        let picked = self.view.shared.forms.borrow_mut().list_click(doc, n, i, mods.ctrl, mods.shift);
         self.choose(n, picked);
     }
 
@@ -1625,7 +1620,9 @@ impl Doc {
         }
         let doc = self.dom.doc();
         let focus = self.view.ui.focus;
-        if let Some(t) = focus.or(doc.document_element())
+        // Con la lista de un `<select>` abierta las teclas son suyas.
+        if self.view.popup.is_none()
+            && let Some(t) = focus.or(doc.document_element())
             && !self.dispatch(t, DomEvent::Key { kind: "keydown", key, vk: self.input.vk })
         {
             // Ni su texto ni, con Ctrl, la orden (copiar, pegar, deshacer...) que manda el
@@ -1654,17 +1651,21 @@ impl Doc {
             match key {
                 Key::Up | Key::Down => {
                     p.hover = step(p.hover, key == Key::Down);
+                    p.keyed = p.hover;
                     if let Some(h) = p.hover {
                         p.top = p.top.clamp(h.saturating_sub(controls::POPUP_PAGE - 1), h);
                     }
                 }
-                Key::Enter | Key::Space | Key::Tab => {
-                    let (n, row) = (p.node, p.hover);
+                Key::Enter | Key::Space | Key::Tab | Key::Escape => {
+                    // Escape y Tab se quedan con lo del teclado: pasar el raton no elige.
+                    let (n, row) = (p.node, if matches!(key, Key::Enter | Key::Space) { p.hover } else { p.keyed });
                     self.view.popup = None;
                     if let Some(r) = row {
                         self.choose(n, vec![r]);
                     }
                 }
+                // Las letras buscan (`type_text`); lo demas cierra.
+                Key::Other => {}
                 _ => self.view.popup = None,
             }
             self.view.canvas.stale = true;
@@ -1765,21 +1766,17 @@ impl Doc {
                     return;
                 }
                 (Some(Kind::Select), Key::Up | Key::Down) => {
-                    let list = forms::choices(doc, n);
-                    let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    let mut i = on.map_or(0, |i| i as i64 + if key == Key::Down { 1 } else { -1 });
-                    while (0..list.len() as i64).contains(&i) && list[i as usize].disabled {
-                        i += if key == Key::Down { 1 } else { -1 };
-                    }
-                    if (0..list.len() as i64).contains(&i) {
-                        self.choose(n, vec![i as usize]);
+                    let picked = self.view.shared.forms.borrow_mut().list_arrow(doc, n, key == Key::Down, mods.shift);
+                    if let Some(picked) = picked {
+                        self.choose(n, picked);
                     }
                     return;
                 }
                 (Some(Kind::Select), Key::Space | Key::Enter | Key::F4) if forms::rows(doc, n) == 1 => {
                     let list = forms::choices(doc, n);
                     let on = self.view.shared.forms.borrow().selected(doc, n, &list).first().copied();
-                    self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), picker: None });
+                    self.view.popup =
+                        Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(controls::POPUP_PAGE - 1), keyed: None, picker: None });
                     self.view.canvas.stale = true;
                     return;
                 }
@@ -1927,6 +1924,9 @@ impl Doc {
     }
 
     fn type_text(&mut self, text: &str) {
+        if let Some(n) = self.view.ui.focus.filter(|&n| !self.in_blank_frame() && self.kind(n) == Some(Kind::Select)) {
+            return self.type_in_select(n, text);
+        }
         if let Some(n) = self.view.ui.focus.filter(|_| !self.in_blank_frame())
             && matches!(self.kind(n), Some(Kind::Moment(_)))
         {
@@ -1958,6 +1958,30 @@ impl Doc {
             }
         } else if self.editing_root().is_some() {
             self.user_edit("insertText", Some(truncate(&clean, MAX_COMPOSITION).to_string()), None, None);
+        }
+    }
+
+    /// Teclear en un `<select>` elige; con la lista abierta, solo la recorre.
+    fn type_in_select(&mut self, n: NodeId, text: &str) {
+        // Cada letra recorre las opciones: de un texto largo (un IME) solo cuentan las primeras.
+        for c in text.chars().filter(|c| !c.is_control()).take(AHEAD_AT_ONCE) {
+            if self.view.popup.is_none() && !self.dispatch(n, DomEvent::KeyPress(c)) || self.fixed_field(n) {
+                continue;
+            }
+            let (doc, now) = (self.dom.doc(), self.now());
+            let mut forms = self.view.shared.forms.borrow_mut();
+            let list = forms::choices(doc, n);
+            let from = match &self.view.popup {
+                Some(p) => p.hover,
+                None => forms.selected(doc, n, &list).first().copied(),
+            };
+            let Some(i) = forms.type_ahead(n, &list, from, c, now) else { continue };
+            drop(forms);
+            match &mut self.view.popup {
+                Some(p) => (p.hover, p.keyed, p.top) = (Some(i), Some(i), p.top.clamp(i.saturating_sub(controls::POPUP_PAGE - 1), i)),
+                None => self.choose(n, vec![i]),
+            }
+            self.view.canvas.stale = true;
         }
     }
 

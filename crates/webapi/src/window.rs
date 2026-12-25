@@ -1788,6 +1788,11 @@ impl Window {
             let _ = rsm_webapi_frames::focus::switched(cx, rt, on);
         });
     }
+    /// El usuario eligio `picked` en un `<select>`.
+    pub fn set_selected(&mut self, select: NodeId, picked: &[NodeId]) {
+        let picked = picked.to_vec();
+        self.run(move |cx, rt| rsm_webapi_forms::set_selected_from_user(cx, rt, select, &picked));
+    }
     /// Valor escrito por el usuario en un control. El integrador despacha
     /// despues `input` (y `change` al confirmar) con [`Window::dispatch_event`].
     pub fn set_control_value(&mut self, node: NodeId, value: &str) {

@@ -126,7 +126,7 @@ impl Doc {
         let Some(Kind::Moment(ty)) = self.kind(n) else { return };
         let value = self.view.shared.forms.borrow().get(n).map_or_else(String::new, |c| c.edit.text().to_string());
         let open = Open { ty, focus: self.view.ui.focus, original: value.clone(), changed: value, state: State::default(), wheel: 0.0 };
-        let popup = Popup { node: n, hover: None, top: 0, picker: Some(open) };
+        let popup = Popup { node: n, hover: None, top: 0, keyed: None, picker: Some(open) };
         if shown(&self.view, self.dom.doc(), &popup).is_some() {
             self.view.popup = Some(popup);
             self.view.canvas.stale = true;

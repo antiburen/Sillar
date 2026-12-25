@@ -1682,6 +1682,33 @@ pub fn set_value_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res
     Ok(())
 }
 
+/// El usuario eligio `picked` en un `<select>`: esas opciones y ninguna otra. Van por nodo: dos
+/// pueden tener el mismo valor.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn set_selected_from_user(cx: &Cx, rt: &mut Runtime, select: NodeId, picked: &[NodeId]) {
+    let picked: std::collections::HashSet<NodeId> = picked.iter().copied().collect();
+    let changed: Vec<NodeId> = {
+        let d = cx.doc();
+        let mut s = cx.s.borrow_mut();
+        let was: std::collections::HashSet<NodeId> = selected_options(&d, &s, select).into_iter().collect();
+        let mut changed = Vec::new();
+        for o in select_options(&d, select) {
+            let on = picked.contains(&o);
+            let e = s.node_extra.entry(o).or_default();
+            e.selected = Some(on);
+            e.dirty_selected |= on;
+            if on != was.contains(&o) {
+                changed.push(o);
+            }
+        }
+        changed
+    };
+    if !changed.is_empty() {
+        changed.iter().for_each(|&o| state_changed(cx, rt, o));
+        state_changed(cx, rt, select);
+    }
+}
+
 /// Un campo cuyo `change` llega al confirmar lo escrito, no con cada cambio.
 fn commits(d: &Document, n: NodeId) -> bool {
     html_is(d, n, "textarea")
