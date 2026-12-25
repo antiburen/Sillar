@@ -16,7 +16,7 @@ use crate::Resources;
 use crate::limits::MAX_SVG_ITEMS;
 use crate::util;
 use rsm_css::StyleEngine;
-use rsm_css::values::{Display, PointerEvents};
+use rsm_css::values::PointerEvents;
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
 use rsm_text::TextShaper;
@@ -66,11 +66,11 @@ impl Renderer<'_> {
         if !(w > 0.0 && h > 0.0) || !within(Rect::new(0.0, 0.0, w, h), p) {
             return None;
         }
-        let vb = view_box(self.doc, n);
+        let vb = view_box(self.attr(n, "viewBox"));
         let (old, host) = (self.view, self.host);
         let mut q = p;
         if let Some(vb) = vb {
-            let t = fit(vb, w, h, self.doc.attr(n, "preserveAspectRatio"));
+            let t = fit(vb, w, h, self.attr(n, "preserveAspectRatio"));
             q = t.invert()?.apply(p);
             self.view = (vb.w, vb.h);
             self.host = host.pre(&t);
@@ -126,7 +126,7 @@ impl Renderer<'_> {
             return None;
         }
         let computed = self.styles.and_then(|s| s.style(n));
-        if computed.as_ref().is_some_and(|s| s.layout.display == Display::None) {
+        if self.displayed_none(n, computed.as_deref()) {
             return None;
         }
         let st = self.state(n, up);

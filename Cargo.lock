@@ -252,6 +252,7 @@ dependencies = [
  "rsm-dom",
  "rsm-gfx",
  "rsm-layout",
+ "rsm-smil",
  "rsm-svg",
  "rsm-text",
  "rsm-webapi-host",

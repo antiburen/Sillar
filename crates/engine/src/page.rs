@@ -1641,6 +1641,11 @@ impl Page {
         self.doc.as_ref().map_or(0, |d| d.view.canvas.converted)
     }
 
+    /// Cuantas veces se ha calculado lo que ponen las animaciones SMIL de un `<svg>`.
+    pub fn smil_samples(&self) -> u64 {
+        self.doc.as_ref().map_or(0, |d| d.view.smil.samples())
+    }
+
     /// Elementos que recalcularon las pasadas de estilos del documento actual.
     pub fn restyled_elements(&self) -> u64 {
         self.doc.as_ref().map_or(0, |d| d.view.restyled_elements)

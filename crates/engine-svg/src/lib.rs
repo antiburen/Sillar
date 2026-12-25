@@ -4,6 +4,9 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod smil;
+pub use smil::{Smil, is_animator};
+
 use rsm_css::{ComputedStyle, StyleEngine};
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::{Point, Transform};

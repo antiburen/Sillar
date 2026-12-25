@@ -184,7 +184,7 @@ impl Renderer<'_> {
         self.items += 1;
         let mut state = self.inherited_state(m);
         state.context = Some(Rc::new((st.fill.clone(), st.stroke.clone())));
-        let attr = |name: &str| self.doc.attr(m, name).map(str::trim);
+        let attr = |name: &str| self.attr(m, name).map(str::trim);
         let size = |name: &str, base: f32| attr(name).and_then(|s| length(s, base, state.font_size)).unwrap_or(3.0);
         let (w, h) = (size("markerWidth", self.view.0), size("markerHeight", self.view.1));
         let scale = if attr("markerUnits") == Some("userSpaceOnUse") {
@@ -198,8 +198,8 @@ impl Renderer<'_> {
         if !(w > 0.0 && h > 0.0 && scale > 0.0) {
             return;
         }
-        let vb = view_box(self.doc, m);
-        if vb.is_none() && empty_view_box(self.doc, m) {
+        let vb = view_box(self.attr(m, "viewBox"));
+        if vb.is_none() && empty_view_box(self.attr(m, "viewBox")) {
             return;
         }
         let content = vb.map_or(Transform::IDENTITY, |vb| fit(vb, w, h, attr("preserveAspectRatio")));

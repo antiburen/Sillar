@@ -12,7 +12,6 @@ use crate::limits::MAX_SVG_ITEMS;
 use crate::util;
 use crate::{Hidden, MAX_DEPTH, Renderer, State, fit, length, view_box};
 use rsm_css::StyleEngine;
-use rsm_css::values::Display;
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::{Color, DisplayList, Item, Rect, Transform};
 use rsm_text::TextShaper;
@@ -59,8 +58,8 @@ pub fn foreign_places(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, s
     let color = r.styles.and_then(|s| s.style(svg)).map_or(Color::BLACK, |s| util::color(s.resolve_color(&s.text.color)));
     let st = r.state_from(svg, &State::new(color), true);
     let mut t = Transform::IDENTITY;
-    if let Some(vb) = view_box(doc, svg) {
-        t = fit(vb, w, h, doc.attr(svg, "preserveAspectRatio"));
+    if let Some(vb) = view_box(r.attr(svg, "viewBox")) {
+        t = fit(vb, w, h, r.attr(svg, "preserveAspectRatio"));
         r.view = (vb.w, vb.h);
     }
     let mut out = Vec::new();
@@ -83,7 +82,7 @@ impl Renderer<'_> {
         if !matches!(&*name, "svg" | "g" | "a" | "switch" | "foreignObject")
             || self.excluded(n)
             || self.prop(n, "display").is_some_and(|v| v.trim() == "none")
-            || self.styles.and_then(|s| s.style(n)).is_some_and(|s| s.layout.display == Display::None)
+            || self.displayed_none(n, self.styles.and_then(|s| s.style(n)).as_deref())
         {
             return;
         }
@@ -106,8 +105,8 @@ impl Renderer<'_> {
                     let (w, h) = (dim("width", old.0), dim("height", old.1));
                     t = t.pre(&Transform::translate(self.len(n, "x", old.0, st.font_size), self.len(n, "y", old.1, st.font_size)));
                     self.view = (w, h);
-                    if let Some(vb) = view_box(doc, n) {
-                        t = t.pre(&fit(vb, w, h, doc.attr(n, "preserveAspectRatio")));
+                    if let Some(vb) = view_box(self.attr(n, "viewBox")) {
+                        t = t.pre(&fit(vb, w, h, self.attr(n, "preserveAspectRatio")));
                         self.view = (vb.w, vb.h);
                     }
                 }

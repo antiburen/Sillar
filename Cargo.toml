@@ -54,6 +54,7 @@ rsm-canvas = { path = "crates/canvas" }
 rsm-anim = { path = "crates/anim" }
 rsm-compose = { path = "crates/compose" }
 rsm-editing = { path = "crates/editing" }
+rsm-smil = { path = "crates/smil" }
 rsm-svg = { path = "crates/svg" }
 rsm-pictures = { path = "crates/pictures" }
 rsm-engine = { path = "crates/engine" }

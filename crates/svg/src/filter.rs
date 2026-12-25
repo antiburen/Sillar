@@ -213,7 +213,7 @@ impl Renderer<'_> {
         {
             chain.push(next);
         }
-        let attr = |name: &str| chain.iter().find_map(|n| doc.attr(*n, name)).map(str::trim);
+        let attr = |name: &str| chain.iter().find_map(|n| self.attr(*n, name)).map(str::trim);
         let region_by_box = attr("filterUnits") != Some("userSpaceOnUse");
         let by_box = attr("primitiveUnits") == Some("objectBoundingBox");
         let sized = bbox.filter(|b| b.w > 0.0 && b.h > 0.0);
@@ -252,7 +252,7 @@ impl Renderer<'_> {
                 return Reference::Ignored;
             }
             let previous = steps.len().checked_sub(1).map_or(Input::Source, |i| Input::Step(i as u16));
-            let input = |n: NodeId, name: &str| match doc.attr(n, name).map(str::trim) {
+            let input = |n: NodeId, name: &str| match self.attr(n, name).map(str::trim) {
                 Some("SourceGraphic") => Input::Source,
                 Some("SourceAlpha") => Input::SourceAlpha,
                 Some(v) => names.iter().rev().find(|x| x.0 == v).map_or(previous, |x| Input::Step(x.1)),
@@ -264,7 +264,7 @@ impl Renderer<'_> {
             };
             // Lo que la primitiva declara de su subregion, sobre lo que le toca de partida.
             let place = |mut area: Rect| {
-                let own = |name: &str, axis: (f32, f32, f32)| along(doc.attr(c, name).map(str::trim), by_box, axis);
+                let own = |name: &str, axis: (f32, f32, f32)| along(self.attr(c, name).map(str::trim), by_box, axis);
                 area.x = own("x", (bbox.x, bbox.w, vw)).unwrap_or(area.x);
                 area.y = own("y", (bbox.y, bbox.h, vh)).unwrap_or(area.y);
                 area.w = own("width", (0.0, bbox.w, vw)).unwrap_or(area.w).max(0.0);
@@ -297,7 +297,7 @@ impl Renderer<'_> {
                     (primitive, place(area))
                 }
             };
-            if let Some(name) = doc.attr(c, "result").map(str::trim).filter(|v| !v.is_empty()) {
+            if let Some(name) = self.attr(c, "result").map(str::trim).filter(|v| !v.is_empty()) {
                 names.push((name, steps.len() as u16));
             }
             steps.push(Step { primitive, area, linear: self.linear(c) });
@@ -352,7 +352,7 @@ impl Renderer<'_> {
     /// Un `feConvolveMatrix`: transparente si sus atributos no casan, y `None` si el nucleo es
     /// mayor de lo que se aplica.
     fn convolution(&self, n: NodeId, input: Input) -> Option<Primitive> {
-        let text = |name: &str| self.doc.attr(n, name).map(str::trim);
+        let text = |name: &str| self.attr(n, name).map(str::trim);
         let integers = |name: &str| {
             let split = |v: &str| {
                 v.split(|c: char| c == ',' || c.is_ascii_whitespace())
@@ -405,7 +405,7 @@ impl Renderer<'_> {
     /// Un `feDiffuseLighting` o `feSpecularLighting` con la primera luz que lleve; sin ninguna,
     /// transparente. Con `bbox`, la luz se coloca en proporcion a esa caja.
     fn lighting(&self, n: NodeId, input: Input, bbox: Option<Rect>, st: &State) -> Primitive {
-        let number = |node: NodeId, name: &str, default: f32| self.doc.attr(node, name).and_then(|v| v.trim().parse().ok()).map(bounded).unwrap_or(default);
+        let number = |node: NodeId, name: &str, default: f32| self.attr(node, name).and_then(|v| v.trim().parse().ok()).map(bounded).unwrap_or(default);
         let point = |node: NodeId, names: [&str; 3]| {
             let [x, y, z] = names.map(|name| number(node, name, 0.0));
             match bbox {
@@ -422,7 +422,7 @@ impl Renderer<'_> {
                 }
                 "fePointLight" => Light::Point(point(c, ["x", "y", "z"])),
                 "feSpotLight" => {
-                    let cone = self.doc.attr(c, "limitingConeAngle").and_then(|v| v.trim().parse().ok()).map(bounded);
+                    let cone = self.attr(c, "limitingConeAngle").and_then(|v| v.trim().parse().ok()).map(bounded);
                     Light::Spot {
                         from: point(c, ["x", "y", "z"]),
                         to: point(c, ["pointsAtX", "pointsAtY", "pointsAtZ"]),
@@ -448,7 +448,7 @@ impl Renderer<'_> {
 
     /// Un `feTurbulence` con la subregion `area`.
     fn turbulence(&self, n: NodeId, area: Rect) -> Primitive {
-        let text = |name: &str| self.doc.attr(n, name).map(str::trim);
+        let text = |name: &str| self.attr(n, name).map(str::trim);
         let frequency = text("baseFrequency").map(numbers).unwrap_or_default();
         let x = frequency.first().copied().unwrap_or(0.0);
         let octaves = text("numOctaves").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1).clamp(0, i64::from(MAX_OCTAVES)) as u32;
@@ -470,7 +470,7 @@ impl Renderer<'_> {
         if !(area.w > 0.0 && area.h > 0.0) {
             return;
         }
-        let t = fit(Rect::new(0.0, 0.0, nw, nh), area.w, area.h, self.doc.attr(n, "preserveAspectRatio"));
+        let t = fit(Rect::new(0.0, 0.0, nw, nh), area.w, area.h, self.attr(n, "preserveAspectRatio"));
         let Some(pixels) = self.pixels(source, (nw * t.a.abs(), nh * t.d.abs())) else { return };
         self.out.push_transform(Transform::translate(area.x, area.y));
         self.out.push_clip_rect(Rect::new(0.0, 0.0, area.w, area.h));
@@ -502,7 +502,7 @@ impl Renderer<'_> {
 
     /// Una primitiva, o `None` si no se sabe hacer. `unit` multiplica sus medidas.
     fn primitive(&self, n: NodeId, input: &dyn Fn(NodeId, &str) -> Input, unit: (f32, f32), st: &State) -> Option<Primitive> {
-        let text = |name: &str| self.doc.attr(n, name).map(str::trim);
+        let text = |name: &str| self.attr(n, name).map(str::trim);
         let number = |name: &str, default: f32| text(name).and_then(|v| v.parse().ok()).map(bounded).unwrap_or(default);
         // `x [y]`: con uno, vale para los dos ejes.
         let pair = |name: &str, default: f32| {
@@ -586,7 +586,7 @@ impl Renderer<'_> {
 
     /// Tabla de una `feFunc*`; sin ella, la identidad.
     fn transfer_table(&self, function: Option<NodeId>) -> [u8; 256] {
-        let text = |name: &str| function.and_then(|f| self.doc.attr(f, name)).map(str::trim);
+        let text = |name: &str| function.and_then(|f| self.attr(f, name)).map(str::trim);
         let number = |name: &str, default: f32| text(name).and_then(|v| v.parse().ok()).map(bounded).unwrap_or(default);
         let kind = text("type").unwrap_or("identity");
         let values = text("tableValues").map(numbers).unwrap_or_default();

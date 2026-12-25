@@ -44,7 +44,7 @@ impl Renderer<'_> {
 
     /// Recorta con `mask` lo que se ha pintado del elemento `n` en la capa en curso.
     pub(super) fn apply_mask(&mut self, mask: NodeId, n: NodeId, st: &State, depth: usize) {
-        let by_box = |name: &str, default: bool| self.doc.attr(mask, name).map_or(default, |v| v.trim() == "objectBoundingBox");
+        let by_box = |name: &str, default: bool| self.attr(mask, name).map_or(default, |v| v.trim() == "objectBoundingBox");
         let (region_by_box, content_by_box) = (by_box("maskUnits", true), by_box("maskContentUnits", false));
         let bbox = (region_by_box || content_by_box).then(|| self.object_box(n, st, depth)).flatten().unwrap_or_default();
         let luminance = self.luminance(mask);
@@ -67,10 +67,10 @@ impl Renderer<'_> {
     /// Lo que un `<mask>` dibuja, recortado a su region, sobre una caja `bbox` en las unidades en
     /// curso.
     fn mask_content(&mut self, mask: NodeId, bbox: Rect, font_size: f32, depth: usize) {
-        let by_box = |name: &str, default: bool| self.doc.attr(mask, name).map_or(default, |v| v.trim() == "objectBoundingBox");
+        let by_box = |name: &str, default: bool| self.attr(mask, name).map_or(default, |v| v.trim() == "objectBoundingBox");
         let (region_by_box, content_by_box) = (by_box("maskUnits", true), by_box("maskContentUnits", false));
         let side = |name: &str, default: f32, base: f32| {
-            let text = self.doc.attr(mask, name).map(str::trim);
+            let text = self.attr(mask, name).map(str::trim);
             if region_by_box {
                 // Fracciones de la caja del elemento.
                 text.and_then(|v| length(v, 1.0, 1.0)).unwrap_or(default)

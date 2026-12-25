@@ -545,6 +545,8 @@ pub(crate) struct View {
     pub svg_hidden: ((u64, u64), crate::svg::Hidden),
     /// `<use>` de SVG del documento, al dia con las inserciones; `None` hasta buscarlos una vez.
     svg_uses: Option<Vec<NodeId>>,
+    /// Las animaciones SMIL.
+    pub smil: rsm_engine_svg::Smil,
     /// Salieron nodos desde la ultima pasada: alguno podia estar animado.
     nodes_removed: bool,
     /// Se quitaron nodos y falta mirar si con ellos se fue alguna hoja.
@@ -703,6 +705,7 @@ impl View {
             images_checked: 0,
             svg_hidden: ((u64::MAX, 0), Default::default()),
             svg_uses: None,
+            smil: Default::default(),
             nodes_removed: false,
             sheets_to_check: false,
             scrolled: HashMap::new(),
@@ -1002,7 +1005,7 @@ impl View {
 
     pub fn node_inserted(&mut self, doc: &Document, n: NodeId) {
         if let Some(uses) = &mut self.svg_uses {
-            uses.extend(std::iter::once(n).chain(doc.descendants(n)).filter(|d| crate::svg::needs_hidden_styles(doc, *d)));
+            uses.extend(std::iter::once(n).chain(doc.descendants(n)).filter(|d| crate::svg::tracked(doc, *d)));
             // Un script que los pone y quita sin consultar nada no hace crecer la lista.
             if uses.len() > crate::svg::MAX_TRACKED_USES {
                 self.svg_uses = None;
@@ -1527,6 +1530,8 @@ impl View {
 
     /// Recalcula estilos y animaciones pendientes. Devuelve si cambio algo.
     fn restyle_step(&mut self, doc: &Document, now: Instant) -> StyleChange {
+        // Si es un fotograma de algo que se mueve.
+        let frame = self.animate;
         let mut change = StyleChange::None;
         if self.dirty {
             self.dirty = false;
@@ -1579,12 +1584,48 @@ impl View {
             }
         }
         let key = (self.styles.restyle_generation(), doc.version());
-        if key != self.svg_hidden.0 {
+        let changed = key != self.svg_hidden.0;
+        if changed {
             self.svg_hidden.0 = key;
             let st = state(&self.ui, &self.shared, doc);
             crate::svg::page_hidden_styles(doc, &mut self.styles, &st, &mut self.svg_uses, &mut self.svg_hidden.1);
         }
+        self.step_smil(doc, now, changed, frame);
         change
+    }
+
+    /// La pagina termino de cargar: las animaciones SMIL empiezan a contar.
+    pub(crate) fn smil_load(&mut self) {
+        self.animate |= self.smil.load();
+    }
+
+    /// Cuando hay que volver por un cambio de una animacion SMIL; si ya toca, pide su fotograma.
+    pub(crate) fn smil_wake(&mut self, now: Instant) -> Option<Instant> {
+        let at = self.smil.deadline().filter(|_| self.env.visible)?;
+        if at <= now {
+            self.animate = true;
+            return None;
+        }
+        Some(at)
+    }
+
+    /// Las animaciones SMIL: las vuelve a leer si algo cambio y, con un fotograma, avanza sus
+    /// relojes. Sin ninguna no hace nada.
+    fn step_smil(&mut self, doc: &Document, now: Instant, changed: bool, frame: bool) {
+        let changed = changed || self.smil.stale();
+        if changed {
+            let tracked = self.svg_uses.as_deref().unwrap_or_default();
+            if !self.smil.any() && !tracked.iter().any(|&n| rsm_engine_svg::is_animator(doc, n)) {
+                return;
+            }
+            self.smil.sync(doc, &self.styles, &mut self.svg_hidden.1, tracked, now);
+        }
+        if (changed || frame) && self.smil.sample(doc, &mut self.svg_hidden.1, now) {
+            self.canvas.stale = true;
+            if self.laid_out {
+                self.place_foreign(doc);
+            }
+        }
     }
 
     /// Pone al dia estilos y layout. Es barato si no hay nada pendiente.
@@ -2262,7 +2303,7 @@ impl View {
 
     /// Hay que seguir pidiendo fotogramas.
     pub fn animating(&mut self) -> bool {
-        self.animate |= self.anims.running();
+        self.animate |= self.anims.running() || self.smil.running();
         self.animate || self.gliding() || self.blank.animating || self.transition_wants_frame()
     }
 

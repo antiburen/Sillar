@@ -40,8 +40,8 @@ use std::time::{Duration, Instant};
 /// Lado maximo de las coordenadas que se envian al rasterizador.
 const FAR: f32 = 1e6;
 
-/// `<svg>` convertido: generacion de estilos, version del documento, tamano y lista.
-type Vector = (u64, u64, (u32, u32), Arc<DisplayList>, Foreign);
+/// `<svg>` convertido: generaciones de estilos, del documento y de sus animaciones, tamano y lista.
+type Vector = ((u64, u64, u64), (u32, u32), Arc<DisplayList>, Foreign);
 /// Lo pintado de cada `<foreignObject>` de un `<svg>`.
 type Foreign = HashMap<NodeId, Arc<DisplayList>>;
 /// Dos listas que se ven igual.
@@ -122,7 +122,7 @@ impl Canvas {
     }
 
     pub fn memory(&self) -> usize {
-        let vectors: usize = self.vectors.values().map(|v| v.3.bytes() + v.4.values().map(|f| f.bytes()).sum::<usize>()).sum();
+        let vectors: usize = self.vectors.values().map(|v| v.2.bytes() + v.3.values().map(|f| f.bytes()).sum::<usize>()).sum();
         let tiles: usize = self.tiles.values().map(|t| t.1.bytes()).sum();
         vectors + tiles + self.frame.as_ref().map_or(0, |f| f.memory())
     }
@@ -232,6 +232,7 @@ impl View {
         let root = doc.document_element();
         let m = root.map(|r| self.layout.scroll_metrics(r)).unwrap_or_default();
         canvas.vectors.retain(|n, _| doc.get(*n).is_some());
+        self.smil.forget_painted();
         let port = Rect::new(0.0, 0.0, w, h);
         let view = if self.env.composited {
             // Solo crece en los ejes que se desplazan, y nada mas que hasta donde se llega.
@@ -976,14 +977,15 @@ impl<'a> Painter<'a> {
     }
 
     fn inline_svg(&mut self, n: NodeId, r: rsm_layout::Rect) {
-        let key = (self.v.style_gen, self.doc.version());
+        self.v.smil.painted(n);
+        let key = (self.v.style_gen, self.doc.version(), self.v.smil.generation(n));
         let size = (r.w.to_bits(), r.h.to_bits());
         let dest = self.scaled(r);
         // El HTML de dentro puede cambiar sin que cambie el documento: se vuelve a pintar y solo se
         // convierte si sale distinto.
         let foreign = self.foreign(n);
         let same_inside = |old: &Foreign| old.len() == foreign.len() && old.iter().all(|(n, a)| foreign.get(n).is_some_and(|b| same(a, b)));
-        let cached = self.canvas.vectors.get(&n).filter(|c| (c.0, c.1) == key && c.2 == size && same_inside(&c.4)).map(|c| c.3.clone());
+        let cached = self.canvas.vectors.get(&n).filter(|c| c.0 == key && c.1 == size && same_inside(&c.3)).map(|c| c.2.clone());
         let list = cached.unwrap_or_else(|| {
             let shaper = self.v.shared.shaper();
             let mut pics = svg::Pictures { zoom: self.s, foreign: foreign.clone(), ..Default::default() };
@@ -991,14 +993,14 @@ impl<'a> Painter<'a> {
             let l = Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w, r.h), Some(&*self.v.shared), &mut pics));
             // Con imagenes puede cambiar sin que cambie el documento (otro fotograma, pixeles que
             // llegan): se convierte en cada fotograma, que ademas dice que siguen a la vista.
-            let key = if pics.used { (u64::MAX, u64::MAX) } else { key };
+            let key = if pics.used { (u64::MAX, u64::MAX, u64::MAX) } else { key };
             let old = self.canvas.vectors.remove(&n);
             // Si sale igual, se conserva la anterior para no repintarla.
             let kept = match old {
-                Some(o) if o.2 == size && same(&o.3, &l) => o.3,
+                Some(o) if o.1 == size && same(&o.2, &l) => o.2,
                 _ => l,
             };
-            self.canvas.vectors.insert(n, (key.0, key.1, size, kept.clone(), foreign));
+            self.canvas.vectors.insert(n, (key, size, kept.clone(), foreign));
             kept
         });
         if !list.items.is_empty() {

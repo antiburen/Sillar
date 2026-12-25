@@ -193,7 +193,7 @@ impl Renderer<'_> {
             return None;
         }
         let mut t = self.own_transform(c);
-        if self.doc.attr(c, "clipPathUnits").map(str::trim) == Some("objectBoundingBox") {
+        if self.attr(c, "clipPathUnits").map(str::trim) == Some("objectBoundingBox") {
             let b = bbox()?;
             t = Transform::new(b.w, 0.0, 0.0, b.h, b.x, b.y).pre(&t);
         }
@@ -217,9 +217,9 @@ impl Renderer<'_> {
     fn piece(&self, k: NodeId, t: &Transform, up: &State, seen: &mut Vec<NodeId>, left: &mut usize) -> Option<Piece> {
         let shown = |n: NodeId| {
             !self.excluded(n)
-                && match self.computed(n) {
-                    Some(c) => c.layout.display != Display::None,
-                    None => self.prop(n, "display").is_none_or(|v| v.trim() != "none"),
+                && match (self.animated(n, "display"), self.computed(n)) {
+                    (None, Some(c)) => c.layout.display != Display::None,
+                    _ => self.prop(n, "display").is_none_or(|v| v.trim() != "none"),
                 }
         };
         let used = self.doc.element(k)?.name == *"use";

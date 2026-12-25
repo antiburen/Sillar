@@ -68,6 +68,8 @@ impl View {
         let env = std::mem::replace(&mut self.env, env);
         let canvas = std::mem::take(&mut self.canvas);
         let hidden = std::mem::replace(&mut self.svg_hidden, ((u64::MAX, 0), Default::default()));
+        // Se imprime como estan las animaciones.
+        self.svg_hidden.1.animated.clone_from(&hidden.1.animated);
         let uses = self.svg_uses.take();
         let (popup, bubble) = (self.popup.take(), self.bubble.take());
         let caret = std::mem::replace(&mut self.ui.caret_on, false);

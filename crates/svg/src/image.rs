@@ -153,7 +153,7 @@ impl Renderer<'_> {
             return;
         }
         let Some((nw, nh)) = natural.map(|s| s.concrete()).filter(|s| s.0 > 0.0 && s.1 > 0.0) else { return };
-        let t = fit(Rect::new(0.0, 0.0, nw, nh), r.w, r.h, self.doc.attr(n, "preserveAspectRatio"));
+        let t = fit(Rect::new(0.0, 0.0, nw, nh), r.w, r.h, self.attr(n, "preserveAspectRatio"));
         let Some(pixels) = self.pixels(source, (nw * t.a.abs(), nh * t.d.abs())) else { return };
         let quality = match self.computed(n).map(|s| s.inherited.image_rendering) {
             Some(ImageRendering::Pixelated | ImageRendering::CrispEdges) => ImageQuality::Pixelated,

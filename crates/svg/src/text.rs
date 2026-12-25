@@ -246,11 +246,11 @@ impl Renderer<'_> {
         let (vw, vh) = self.view;
         let em = state.font_size;
         let list = |name: &str, base: f32| -> Vec<f32> {
-            let Some(v) = self.doc.attr(n, name) else { return Vec::new() };
+            let Some(v) = self.attr(n, name) else { return Vec::new() };
             let words = v.split(|c: char| c == ',' || c.is_ascii_whitespace()).filter(|s| !s.is_empty()).take(MAX_CHARS);
             words.map_while(|w| super::length(w, base, em)).collect()
         };
-        let rotate = self.doc.attr(n, "rotate").map_or_else(Vec::new, |v| {
+        let rotate = self.attr(n, "rotate").map_or_else(Vec::new, |v| {
             let words = v.split(|c: char| c == ',' || c.is_ascii_whitespace()).filter(|s| !s.is_empty()).take(MAX_CHARS);
             words.map_while(|w| w.parse::<f32>().ok().filter(|v| v.is_finite())).collect()
         });
@@ -274,8 +274,8 @@ impl Renderer<'_> {
             dx: list("dx", vw),
             dy: list("dy", vh),
             rotate,
-            length: self.doc.attr(n, "textLength").and_then(|v| super::length(v, vw, em)).filter(|v| *v >= 0.0),
-            stretch: self.doc.attr(n, "lengthAdjust") == Some("spacingAndGlyphs"),
+            length: self.attr(n, "textLength").and_then(|v| super::length(v, vw, em)).filter(|v| *v >= 0.0),
+            stretch: self.attr(n, "lengthAdjust") == Some("spacingAndGlyphs"),
             preserve,
             rtl,
             follow: along.then(|| self.follow(n, em)),

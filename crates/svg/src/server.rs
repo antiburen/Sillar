@@ -76,7 +76,7 @@ impl Renderer<'_> {
     fn server_attr(&self, n: NodeId, name: &str) -> Option<String> {
         let mut n = n;
         for _ in 0..8 {
-            if let Some(v) = self.doc.attr(n, name) {
+            if let Some(v) = self.attr(n, name) {
                 return Some(v.to_string());
             }
             n = self.href(n)?;
@@ -90,7 +90,7 @@ impl Renderer<'_> {
         const FUNCTIONS: [&str; 6] = ["matrix", "translate", "scale", "rotate", "skewX", "skewY"];
         let mut n = n;
         for _ in 0..8 {
-            if let Some(v) = self.doc.attr(n, name).filter(|v| FUNCTIONS.iter().any(|f| v.trim_start().starts_with(f))) {
+            if let Some(v) = self.attr(n, name).filter(|v| FUNCTIONS.iter().any(|f| v.trim_start().starts_with(f))) {
                 return parse_transform(v);
             }
             let Some(next) = self.href(n) else { break };
@@ -119,7 +119,7 @@ impl Renderer<'_> {
         for _ in 0..8 {
             let mut v: Vec<(f32, Color)> = Vec::new();
             for s in self.doc.children(n).filter(|c| self.doc.element(*c).is_some_and(|e| e.name == *"stop")).take(256) {
-                let at = self.doc.attr(s, "offset").and_then(opacity).unwrap_or(0.0);
+                let at = self.attr(s, "offset").and_then(opacity).unwrap_or(0.0);
                 let c = match self.prop(s, "stop-color") {
                     Some(value) => {
                         let current = if value.to_ascii_lowercase().contains("currentcolor") { self.inherited_state(s).color } else { Color::BLACK };
@@ -248,14 +248,14 @@ impl Renderer<'_> {
         let inner = match self.server_attr(n, "viewBox").and_then(|_| {
             let mut v = n;
             for _ in 0..8 {
-                if let Some(vb) = view_box(self.doc, v) {
+                if let Some(vb) = view_box(self.attr(v, "viewBox")) {
                     return Some((vb, v));
                 }
                 v = self.href(v)?;
             }
             None
         }) {
-            Some((vb, from)) => fit(vb, w, h, self.doc.attr(from, "preserveAspectRatio")),
+            Some((vb, from)) => fit(vb, w, h, self.attr(from, "preserveAspectRatio")),
             None if self.server_attr(n, "patternContentUnits").is_some_and(|u| u == "objectBoundingBox") => Transform::scale(b.w, b.h),
             None => Transform::IDENTITY,
         };

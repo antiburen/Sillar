@@ -173,7 +173,15 @@ No soportado o pendiente:
   `<use>`), ni en un SVG usado como imagen (`<img>`, fondo). Dentro no hay vídeo, marcos ni WebGL en capa aparte. Se anidan
   hasta 4 y hay como mucho 4096 por documento; el resto queda sin pintar. Un SVG con alguno se vuelve a convertir en cada
   fotograma que se graba.
-- SVG: animaciones. El trazo de las letras y su relleno con gradiente o patron van por contornos, con un
+- Animaciones SMIL (`<animate>`, `<animateTransform>`, `<set>`): en un `<svg>` en línea mueven lo pintado, la puntería
+  y la geometría que leen los guiones. Cada `<svg>` exterior tiene su reloj, que empieza al terminar la carga o al
+  insertarse. No piden fotogramas los que no se ven, con `display: none` o con la pestaña oculta, ni lo ya acabado. No
+  corren dentro de un SVG usado como imagen, de un marco en blanco ni de un archivo `.svg` abierto. No hay
+  `<animateMotion>`, `begin`/`end` por eventos, `beginElement`, eventos de animación ni `animVal` animado.
+  `getComputedStyle` no ve los valores animados, que tampoco ceden ante `!important`; no se animan `width` ni `height` del
+  `<svg>` exterior, el `href` de una imagen ni el de un enlace (se sigue el del documento). Diferencia a propósito: un
+  `href` o `xlink:href` animado con `javascript:` se descarta (Chrome y Firefox lo ejecutan al pulsar).
+- SVG: el trazo de las letras y su relleno con gradiente o patron van por contornos, con un
   tope de puntos que comparten con los trazos de las formas: lo que no cabe no se traza, o se rellena con un solo color. Un `<image>` dentro de
   un archivo de símbolos ajeno solo se ve si es una URL `data:`. Los marcadores no dan puntería. Un patrón o degradado heredado con `context-fill` o `context-stroke` usa la caja de cada forma, no la del
   elemento que da el contexto. Un archivo `.svg` abierto directamente se muestra como una imagen: sin DOM ni scripts.

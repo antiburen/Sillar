@@ -13,7 +13,6 @@ use crate::limits::MAX_SVG_ITEMS;
 use crate::props::length;
 use crate::util;
 use rsm_css::StyleEngine;
-use rsm_css::values::Display;
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::path::{Stroke, Verb, stroke_polygons};
 use rsm_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
@@ -80,7 +79,7 @@ fn chain<'a>(
     for a in nodes {
         st = r.state(a, &st);
         if doc.element(a).is_some_and(|e| e.name == *"svg")
-            && let Some(vb) = view_box(doc, a)
+            && let Some(vb) = view_box(r.attr(a, "viewBox"))
         {
             r.view = (vb.w, vb.h);
         }
@@ -117,7 +116,7 @@ pub fn geometry(
     let off = chain.iter().any(|c| {
         let apart = r.doc.element(c.0).is_some_and(|e| matches!(&*e.name.as_str(), "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern"));
         let gone = r.excluded(c.0) || r.prop(c.0, "display").is_some_and(|v| v.trim() == "none");
-        gone || !apart && r.computed(c.0).is_some_and(|s| s.layout.display == Display::None)
+        gone || !apart && r.displayed_none(c.0, r.computed(c.0).as_deref())
     });
     let st = chain.last()?.1.clone();
     let found = |bbox: Option<Rect>| if off { Some(Rect::default()) } else { bbox };
@@ -240,9 +239,9 @@ pub fn ctm(
                 own = own.pre(&Transform::translate(r.len(*n, "x", view.0, st.font_size), r.len(*n, "y", view.1, st.font_size)));
                 (dim("width", view.0), dim("height", view.1))
             };
-            let vb = view_box(doc, *n);
+            let vb = view_box(r.attr(*n, "viewBox"));
             if let Some(vb) = vb {
-                own = own.pre(&fit(vb, w, h, doc.attr(*n, "preserveAspectRatio")));
+                own = own.pre(&fit(vb, w, h, r.attr(*n, "preserveAspectRatio")));
             }
             view = if vb.is_some() { *inside } else { (w, h) };
         }
@@ -292,7 +291,7 @@ pub(super) fn collect(r: &mut Renderer, n: NodeId, st: &State, t: Transform, dep
                 let (x, y) = (r.len(c, "x", r.view.0, st.font_size), r.len(c, "y", r.view.1, st.font_size));
                 tc = tc.pre(&Transform::translate(x, y));
                 let old = r.view;
-                if let Some(vb) = view_box(doc, c) {
+                if let Some(vb) = view_box(r.attr(c, "viewBox")) {
                     r.view = (vb.w, vb.h);
                 }
                 collect(r, c, &st, tc, depth + 1, out);
@@ -351,8 +350,8 @@ impl Renderer<'_> {
                         |a: &str, base: f32| self.prop(n, a).or_else(|| self.prop(target, a)).and_then(|v| length(&v, base, st.font_size)).unwrap_or(base);
                     let (w, h) = (size("width", self.view.0), size("height", self.view.1));
                     let inner = self.children_box(target, &self.state(target, st), stroked, depth + 1, budget)?;
-                    match view_box(self.doc, target) {
-                        Some(vb) => map(inner, &fit(vb, w, h, self.doc.attr(target, "preserveAspectRatio"))),
+                    match view_box(self.attr(target, "viewBox")) {
+                        Some(vb) => map(inner, &fit(vb, w, h, self.attr(target, "preserveAspectRatio"))),
                         None => inner,
                     }
                 } else {

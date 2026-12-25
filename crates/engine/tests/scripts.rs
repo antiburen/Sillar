@@ -4143,3 +4143,113 @@ fn animations_are_pending_until_the_next_frame() {
         "idle false null,running false num,finished false num,paused true null,running true null,running true num 1,AbortError,rate 2"
     );
 }
+
+/// Las animaciones SMIL mueven lo pintado, la geometria y la punteria; las hojas no les ganan; lo
+/// que se usa desde otro `<svg>` tambien cambia; y solo se rehace el `<svg>` que se anima.
+#[test]
+fn svg_smil_animations_move_what_is_painted() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>rect{fill:blue}</style><body style='margin:0'>\
+         <svg width=100 height=20 style='display:block'><rect id=r width=10 height=10>\
+         <animate attributeName=x from=0 to=80 dur=4s fill=freeze /><set attributeName=fill to=lime begin=1s /></rect></svg>\
+         <svg width=100 height=20 style='display:block'><rect width=10 height=10 /></svg>\
+         <svg style='display:none'><symbol id=s><rect width=10 height=10><animateTransform attributeName=transform \
+         type=translate from=0 to=40 dur=4s fill=freeze /></rect></symbol></svg>\
+         <svg width=100 height=20 style='display:block'><use href='#s' /><use href='#seen' y=10 /></svg>\
+         <svg width=100 height=10 style='display:block'><rect id=seen width=10 height=10><set attributeName=width to=40 begin=1s /></rect></svg>",
+    );
+    let at = |t: &mut Test, x: u32, y: u32| {
+        let list = t.paint();
+        pixel(&raster(&list, 100, 60), 100, x, y)
+    };
+    assert_eq!(at(&mut t, 5, 5), (0, 0, 255));
+    assert_eq!(at(&mut t, 5, 45), (0, 0, 255));
+    t.tick(2000);
+    assert_eq!((at(&mut t, 45, 5), at(&mut t, 5, 5)), ((0, 255, 0), (255, 255, 255)));
+    assert_eq!((at(&mut t, 25, 45), at(&mut t, 5, 45)), ((0, 0, 255), (255, 255, 255)));
+    // El `<use>` de una forma de otro `<svg>` cambia con ella.
+    assert_eq!(at(&mut t, 30, 55), (0, 0, 255));
+    assert_eq!(t.js("[r.getBoundingClientRect().x, r.getBBox().x, document.elementFromPoint(45, 5).id, r.getAttribute('x')].join()"), "40,40,r,");
+    // Cada fotograma rehace el que se anima y el que repite el simbolo, no los otros dos.
+    let converted = t.page.svg_conversions();
+    t.tick(100);
+    t.paint();
+    assert_eq!(t.page.svg_conversions() - converted, 2);
+    // Acabadas, no se vuelve a calcular nada.
+    t.tick(3000);
+    assert_eq!(at(&mut t, 85, 5), (0, 255, 0));
+    let samples = t.page.smil_samples();
+    for _ in 0..5 {
+        t.tick(500);
+    }
+    assert_eq!(t.page.smil_samples(), samples);
+    // Un `<svg>` puesto despues empieza a contar al insertarse, y al quitar la animacion vuelve lo
+    // que habia.
+    t.js("document.body.insertAdjacentHTML('beforeend', '<svg width=\"100\" height=\"20\"><rect id=\"late\" width=\"10\" height=\"10\"><animate attributeName=\"x\" from=\"0\" to=\"80\" dur=\"4s\"></animate></rect></svg>'); 0");
+    let x = "Math.round(late.getBoundingClientRect().x - late.ownerSVGElement.getBoundingClientRect().x)";
+    t.tick(10);
+    t.paint();
+    t.tick(1000);
+    assert_eq!(t.js(x), "20");
+    t.js("late.innerHTML = ''; 0");
+    t.tick(10);
+    assert_eq!(t.js(x), "0");
+}
+
+/// Sin animaciones no se calcula nada, y con ellas tampoco fuera de la vista, con la pestana oculta
+/// o mientras no toca.
+#[test]
+fn svg_smil_costs_nothing_until_it_shows() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body style='margin:0'><svg width=100 height=20><rect width=10 height=10 /></svg>");
+    for _ in 0..5 {
+        t.tick(100);
+    }
+    assert_eq!(t.page.smil_samples(), 0);
+    let spin = "<svg width=20 height=20 style='display:block'><rect width=10 height=10><animate attributeName=x from=0 to=10 dur=1s repeatCount=indefinite /></rect></svg>";
+    let quiet = |t: &mut Test| {
+        let before = t.page.smil_samples();
+        for _ in 0..5 {
+            t.tick(100);
+        }
+        t.page.smil_samples() - before
+    };
+    t.load(&format!("<!DOCTYPE html><body style='margin:0'><div style='height:9000px'></div>{spin}"));
+    t.paint();
+    assert_eq!(quiet(&mut t), 0);
+    t.load(&format!("<!DOCTYPE html><body style='margin:0'><div style='display:none'>{spin}</div>"));
+    t.paint();
+    assert_eq!(quiet(&mut t), 0);
+    t.load(&format!("<!DOCTYPE html><body style='margin:0'>{spin}"));
+    t.paint();
+    assert!(quiet(&mut t) >= 5);
+    t.page.set_visible(&mut t.host, false);
+    assert_eq!(quiet(&mut t), 0);
+    t.page.set_visible(&mut t.host, true);
+    assert!(quiet(&mut t) > 0);
+    // Una que empieza mas tarde espera sin fotogramas.
+    t.load("<!DOCTYPE html><body style='margin:0'><svg width=20 height=20><rect id=r width=10 height=10><set attributeName=x to=5 begin=10s /></rect></svg>");
+    t.paint();
+    assert_eq!(quiet(&mut t), 0);
+    t.tick(10_000);
+    assert_eq!(t.js("r.getBoundingClientRect().x - r.ownerSVGElement.getBoundingClientRect().x"), "5");
+}
+
+/// Un enlace animado sigue el `href` del documento: lo que la animacion le pone, `javascript:`
+/// incluido, no se navega ni se ejecuta, tampoco si llego por `setHTML`.
+#[test]
+fn svg_smil_cannot_make_a_link_run_script() {
+    let link = "<svg width=40 height=40 style=display:block><a href=#here><set attributeName=href to=javascript:window.hit=1 />\
+                <rect width=40 height=40 /></a></svg>";
+    let mut t = Test::scripted();
+    for set in ["box.innerHTML = markup", "box.setHTML(markup)"] {
+        t.load("<!DOCTYPE html><body style='margin:0'><div id=box></div>");
+        t.js(&format!("var markup = '{link}'; {set}; 0"));
+        t.tick(10);
+        t.paint();
+        t.tick(100);
+        t.click(20, 20).tick(10);
+        assert_eq!(t.js("[location.hash, window.hit].join()"), "#here,", "{set}");
+    }
+}

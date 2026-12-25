@@ -73,6 +73,8 @@ impl Doc {
             host.load_state(state, progress.clamp(0.0, 1.0));
             if first_complete {
                 self.js(|w| w.fire_load());
+                // Las animaciones SMIL empiezan a contar.
+                self.view.smil_load();
                 self.drain(host);
                 self.restore_position(true);
                 self.restore_forms(true);
@@ -266,6 +268,7 @@ impl Doc {
         wake(self.input.snap_after.map(|s| s.0));
         wake(self.view.shared.images.borrow().next_due(now));
         wake(self.view.fonts.next_due(now));
+        wake(self.view.smil_wake(now));
         wake(self.script_wakeup(now));
         wake(self.tidy(now));
         if self.view.fonts.next_due(now).is_none() && self.view.fonts.loading() {

@@ -63,9 +63,46 @@ const MAX_HIDDEN: usize = 4096;
 /// Con mas `<use>` apuntados que estos, se vuelven a buscar en el documento.
 pub const MAX_TRACKED_USES: usize = 65_536;
 
-/// Estilos de elementos sin caja (dentro de `<symbol>`, `<defs>` o un `<svg>` oculto) que un
-/// `<use>` muestra: los demas navegadores aplican las hojas a la copia.
-pub type Hidden = HashMap<NodeId, Rc<ComputedStyle>>;
+/// Lo que las animaciones ponen en cada elemento, por atributo.
+pub type Animated = HashMap<NodeId, Vec<(Rc<str>, String)>>;
+
+/// Lo que el dibujo toma de la pagina ademas de sus estilos. Como mapa, los estilos de los
+/// elementos sin caja (dentro de `<symbol>`, `<defs>` o un `<svg>` oculto) que un `<use>`
+/// muestra: los demas navegadores aplican las hojas a la copia.
+#[derive(Default)]
+pub struct Hidden {
+    styles: HashMap<NodeId, Rc<ComputedStyle>>,
+    /// Manda sobre el atributo y sobre las hojas.
+    pub animated: Animated,
+}
+
+impl Hidden {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Lo que una animacion pone en un atributo o propiedad.
+    pub fn animated(&self, n: NodeId, name: &str) -> Option<&str> {
+        if self.animated.is_empty() {
+            return None;
+        }
+        self.animated.get(&n)?.iter().find(|a| &*a.0 == name).map(|a| a.1.as_str())
+    }
+}
+
+impl std::ops::Deref for Hidden {
+    type Target = HashMap<NodeId, Rc<ComputedStyle>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.styles
+    }
+}
+
+impl std::ops::DerefMut for Hidden {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.styles
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct SvgSize {
@@ -88,14 +125,14 @@ impl SvgSize {
     }
 }
 
-fn view_box(doc: &Document, n: NodeId) -> Option<Rect> {
-    let mut v = Numbers::new(doc.attr(n, "viewBox")?);
+fn view_box(text: Option<&str>) -> Option<Rect> {
+    let mut v = Numbers::new(text?);
     let r = Rect::new(v.number()?, v.number()?, v.number()?, v.number()?);
     (r.w > 0.0 && r.h > 0.0).then_some(r)
 }
 
-fn empty_view_box(doc: &Document, n: NodeId) -> bool {
-    let Some(v) = doc.attr(n, "viewBox") else { return false };
+fn empty_view_box(text: Option<&str>) -> bool {
+    let Some(v) = text else { return false };
     let mut v = Numbers::new(v);
     matches!((v.number(), v.number(), v.number(), v.number()), (Some(_), Some(_), Some(w), Some(h)) if w == 0.0 || h == 0.0)
 }
@@ -108,7 +145,7 @@ pub fn natural_size(doc: &Document, n: NodeId) -> SvgSize {
         (Some(w), Some(h)) => Some(w / h),
         _ => None,
     };
-    SvgSize { width, height, ratio: own.or_else(|| view_box(doc, n).map(|v| v.w / v.h)) }
+    SvgSize { width, height, ratio: own.or_else(|| view_box(doc.attr(n, "viewBox")).map(|v| v.w / v.h)) }
 }
 
 /// Transformacion del `viewBox` a un hueco de `w` x `h` segun `preserveAspectRatio`.
@@ -200,6 +237,9 @@ struct State {
     baseline: DominantBaseline,
     /// `vector-effect: non-scaling-stroke`.
     non_scaling: bool,
+    /// Un `color` o un `visibility` animado mas arriba: se hereda el, no el de las hojas.
+    animated_color: bool,
+    animated_visibility: bool,
 }
 
 impl State {
@@ -220,6 +260,8 @@ impl State {
             dashes: Rc::new([]),
             dash_offset: 0.0,
             visible: true,
+            animated_color: false,
+            animated_visibility: false,
             font_size: 16.0,
             weight: 400.0,
             italic: false,
@@ -380,8 +422,8 @@ pub(crate) fn hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dy
 /// hay que buscarlos. Antes se recorria el documento entero tras cada cambio del DOM.
 pub fn page_hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, uses: &mut Option<Vec<NodeId>>, out: &mut Hidden) {
     out.clear();
-    let list = uses.get_or_insert_with(|| doc.descendants(doc.root()).filter(|n| needs_hidden_styles(doc, *n)).collect());
-    list.retain(|n| needs_hidden_styles(doc, *n) && doc.is_connected(*n));
+    let list = uses.get_or_insert_with(|| doc.descendants(doc.root()).filter(|n| tracked(doc, *n)).collect());
+    list.retain(|n| tracked(doc, *n) && doc.is_connected(*n));
     // Uno que se movio se aviso dos veces.
     list.sort_unstable();
     list.dedup();
@@ -392,7 +434,7 @@ pub fn page_hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dyn 
     // adelante. Se buscan todos esos en un solo recorrido, no uno por `<use>`.
     let mut targets: Vec<NodeId> = Vec::new();
     let mut shadowed: HashSet<&str> = HashSet::new();
-    for n in list.iter() {
+    for n in list.iter().filter(|n| needs_hidden_styles(doc, **n)) {
         let href = doc.element(*n).and_then(|e| e.attributes.iter().find(|a| a.name == *"href"));
         let Some(id) = href.and_then(|a| a.value.trim().strip_prefix('#')) else { continue };
         match doc.element_by_id(id) {
@@ -406,7 +448,7 @@ pub fn page_hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dyn 
     }
     targets.retain(|t| styles.style(*t).is_none());
     // Los marcadores y las mascaras tienen estilo (`display: none`), pero su contenido no.
-    targets.extend(list.iter().copied().filter(|n| doc.element(*n).is_some_and(|e| e.name != *"use")));
+    targets.extend(list.iter().copied().filter(|n| needs_hidden_styles(doc, *n) && doc.element(*n).is_some_and(|e| e.name != *"use")));
     targets.sort_unstable();
     targets.dedup();
     hidden_styles(doc, styles, state, targets, out);
@@ -418,8 +460,15 @@ fn is_svg(doc: &Document, n: NodeId) -> bool {
 
 /// Un `<use>`, `<marker>`, `<mask>` o `<filter>` de SVG: lo que dibujan o dicen no tiene caja y
 /// necesita estilo.
-pub fn needs_hidden_styles(doc: &Document, n: NodeId) -> bool {
+fn needs_hidden_styles(doc: &Document, n: NodeId) -> bool {
     doc.element(n).is_some_and(|e| e.namespace == Namespace::Svg && matches!(&*e.name.as_str(), "use" | "marker" | "mask" | "filter"))
+}
+
+/// Los elementos que la vista lleva apuntados para [`page_hidden_styles`]: los que necesitan
+/// estilo y los que animan (`animate`, `animateTransform` y `set`).
+pub fn tracked(doc: &Document, n: NodeId) -> bool {
+    needs_hidden_styles(doc, n)
+        || doc.element(n).is_some_and(|e| e.namespace == Namespace::Svg && matches!(&*e.name.as_str(), "animate" | "animateTransform" | "set"))
 }
 
 /// Analiza y convierte un archivo SVG.
@@ -528,6 +577,25 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// Lo que una animacion pone en un atributo o propiedad.
+    fn animated(&self, n: NodeId, name: &str) -> Option<&'a str> {
+        self.hidden.and_then(|h| h.animated(n, name))
+    }
+
+    /// Un atributo, con lo que las animaciones le pongan.
+    fn attr(&self, n: NodeId, name: &str) -> Option<&'a str> {
+        let doc: &'a Document = self.doc;
+        self.animated(n, name).or_else(|| doc.attr(n, name))
+    }
+
+    /// `display: none`, de una animacion o de las hojas.
+    fn displayed_none(&self, n: NodeId, computed: Option<&ComputedStyle>) -> bool {
+        match self.animated(n, "display") {
+            Some(v) => v.trim() == "none",
+            None => computed.is_some_and(|s| s.layout.display == Display::None),
+        }
+    }
+
     fn computed(&self, n: NodeId) -> Option<Rc<ComputedStyle>> {
         self.styles?.style(n).or_else(|| self.hidden?.get(&n).cloned())
     }
@@ -540,6 +608,9 @@ impl<'a> Renderer<'a> {
 
     /// Como [`Self::prop`]; con `inherited`, las de SVG valen aunque sean heredadas.
     fn prop_in(&self, n: NodeId, name: &str, inherited: bool) -> Option<String> {
+        if let Some(v) = self.animated(n, name) {
+            return Some(v.to_string());
+        }
         let e = self.doc.element(n)?;
         // En `<rect>` y `<image>`, `width` y `height` son propiedades CSS: manda la cascada, que
         // ya cuenta los atributos.
@@ -577,11 +648,13 @@ impl<'a> Renderer<'a> {
             // se hereda del `<use>`.
             let copied =
                 s.context.is_some() && self.doc.get(n).and_then(|x| x.parent()).and_then(|p| self.computed(p)).is_some_and(|p| p.text.color == st.text.color);
-            if !copied {
+            if !copied && !s.animated_color {
                 s.color = util::color(st.resolve_color(&st.text.color));
             }
             s.dark = st.inherited.color_scheme.use_dark(self.styles.is_some_and(|e| e.device().prefers_dark));
-            s.visible = st.inherited.visibility == Visibility::Visible;
+            if !s.animated_visibility {
+                s.visible = st.inherited.visibility == Visibility::Visible;
+            }
             s.pointer = st.inherited.pointer_events;
             s.font_size = st.font.font_size.0;
             let t = rsm_layout::text_style(&st.font, None);
@@ -594,6 +667,8 @@ impl<'a> Renderer<'a> {
         if let Some(c) = get("color").and_then(|v| parse_color_in(&v, up.color, s.dark)) {
             s.color = c;
         }
+        s.animated_color |= self.animated(n, "color").is_some();
+        s.animated_visibility |= self.animated(n, "visibility").is_some();
         let context = s.context.clone();
         let ink = |v: String| match v.trim() {
             "context-fill" => context.as_ref().map(|c| c.0.clone()),
@@ -682,7 +757,7 @@ impl<'a> Renderer<'a> {
         s.non_scaling = get("vector-effect").is_some_and(|v| v.trim() == "non-scaling-stroke");
         // Sin hojas, la abreviatura de `style` no la ha desplegado nadie.
         if computed.is_none()
-            && let Some(v) = self.doc.attr(n, "style").and_then(|a| inline_value(a, "marker"))
+            && let Some(v) = self.attr(n, "style").and_then(|a| inline_value(a, "marker"))
         {
             s.markers = [(); 3].map(|_| reference_id(&v));
         }
@@ -731,9 +806,9 @@ impl<'a> Renderer<'a> {
         if !(w > 0.0 && h > 0.0) {
             return;
         }
-        let vb = view_box(self.doc, n);
+        let vb = view_box(self.attr(n, "viewBox"));
         // Un `viewBox` sin ancho o sin alto apaga el dibujo.
-        if vb.is_none() && empty_view_box(self.doc, n) {
+        if vb.is_none() && empty_view_box(self.attr(n, "viewBox")) {
             return;
         }
         let old = self.view;
@@ -741,7 +816,7 @@ impl<'a> Renderer<'a> {
         let zoom = self.pics.zoom;
         let host = self.host;
         if let Some(vb) = vb {
-            let t = fit(vb, w, h, self.doc.attr(n, "preserveAspectRatio"));
+            let t = fit(vb, w, h, self.attr(n, "preserveAspectRatio"));
             self.pics.enter(&t);
             self.push(t);
             self.view = (vb.w, vb.h);
@@ -768,6 +843,9 @@ impl<'a> Renderer<'a> {
     }
 
     fn href_text(&self, n: NodeId) -> Option<&'a str> {
+        if let Some(v) = self.animated(n, "href").or_else(|| self.animated(n, "xlink:href")) {
+            return Some(v.trim());
+        }
         let doc: &'a Document = self.doc;
         // `xlink:href` conserva el nombre local `href`.
         doc.element(n)?.attributes.iter().find(|a| a.name == *"href").map(|a| a.value.trim())
@@ -817,7 +895,7 @@ impl<'a> Renderer<'a> {
         }
         // Lo que hay dentro de `defs` no tiene estilo calculado: no es lo mismo que `none`.
         let computed = self.styles.and_then(|s| s.style(n));
-        if computed.as_ref().is_some_and(|s| s.layout.display == Display::None) {
+        if self.displayed_none(n, computed.as_deref()) {
             return;
         }
         let st = self.state(n, up);
@@ -927,14 +1005,16 @@ impl<'a> Renderer<'a> {
     fn transform_in(&self, n: NodeId, object: &mut dyn FnMut(bool) -> Option<Rect>) -> Transform {
         let computed = self.computed(n);
         let css = computed.as_deref().map(|s| &s.effects);
+        // Una animacion sustituye al `transform` entero, venga de donde venga.
+        let animated = self.animated(n, "transform").is_some();
         let attribute = match css {
-            Some(e) if !e.transform.is_none() => None,
+            Some(e) if !e.transform.is_none() && !animated => None,
             _ => self.prop(n, "transform").map(|v| parse_transform(&v)).filter(|m| !m.is_identity()),
         };
         let moves = |e: &rsm_css::Effects| {
             !(e.transform.is_none() && e.translate.0.is_none() && e.rotate.0.is_none() && e.scale.0.is_none() && e.offset_path.is_none())
         };
-        if attribute.is_none() && !css.is_some_and(|e| moves(e)) {
+        if attribute.is_none() && (animated || !css.is_some_and(|e| moves(e))) {
             return Transform::IDENTITY;
         }
         // La caja a la que se refieren el origen y los porcentajes (`transform-box`): la de la
@@ -954,7 +1034,9 @@ impl<'a> Renderer<'a> {
             if let Some(motion) = self.motion(e, (reference.w, reference.h)) {
                 m = multiply(&m, &e.offset_anchor.on_path(motion, (reference.x, reference.y, reference.w, reference.h), origin));
             }
-            m = multiply(&m, &e.transform.to_matrix(reference.w, reference.h));
+            if !animated {
+                m = multiply(&m, &e.transform.to_matrix(reference.w, reference.h));
+            }
         }
         let mut m = Transform::new(m[0], m[1], m[4], m[5], m[12], m[13]);
         if let Some(a) = attribute {
@@ -1075,7 +1157,7 @@ impl<'a> Renderer<'a> {
                 p.move_to(l("x1", vw), l("y1", vh)).line_to(l("x2", vw), l("y2", vh));
             }
             k @ ("polyline" | "polygon") => {
-                let mut v = Numbers::new(e.attr("points")?);
+                let mut v = Numbers::new(self.attr(n, "points")?);
                 while let (Some(x), Some(y)) = (v.number(), v.number()) {
                     if p.is_empty() {
                         p.move_to(x, y);
@@ -1094,6 +1176,9 @@ impl<'a> Renderer<'a> {
 
     /// El texto de la propiedad `d` de un `<path>`, o el de su atributo.
     fn path_data(&self, n: NodeId) -> Option<String> {
+        if let Some(v) = self.animated(n, "d") {
+            return Some(v.to_string());
+        }
         let declared = self.computed(n).filter(|s| s.declares(LonghandId::svg_d));
         match declared.as_ref().map(|s| s.get(LonghandId::svg_d)) {
             Some(PropertyValue::svg_d(data @ PathData::Path(_))) => {
@@ -1102,7 +1187,7 @@ impl<'a> Renderer<'a> {
                 Some(text)
             }
             Some(_) => None,
-            None => self.doc.attr(n, "d").map(str::to_string),
+            None => self.attr(n, "d").map(str::to_string),
         }
     }
 

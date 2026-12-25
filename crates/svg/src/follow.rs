@@ -143,12 +143,12 @@ fn lines(path: &Path, tolerance: f32) -> Vec<Vec<Point>> {
 impl Renderer<'_> {
     /// El trazado del `<textPath>` `n`: el de su `path` o el `<path>` que cita.
     pub(super) fn follow(&self, n: NodeId, em: f32) -> Option<Follow> {
-        let reverse = self.doc.attr(n, "side") == Some("right");
+        let reverse = self.attr(n, "side") == Some("right");
         // Lo que se estira de las unidades en curso a las del `<svg>`, que es lo que se pinta.
         let h = self.host;
         let stretch = h.a.hypot(h.b).max(h.c.hypot(h.d));
         let tolerance = (TOLERANCE_PX / stretch).min(em * TOLERANCE_EM).max(f32::EPSILON);
-        let own = self.doc.attr(n, "path").map(parse_path).and_then(|p| Follow::along(&p, reverse, tolerance));
+        let own = self.attr(n, "path").map(parse_path).and_then(|p| Follow::along(&p, reverse, tolerance));
         // El `pathLength` del citado cambia la unidad de `startOffset`.
         let mut declared = None;
         let mut follow = own.or_else(|| {
@@ -156,10 +156,10 @@ impl Renderer<'_> {
             self.doc.element(target).filter(|e| e.namespace == Namespace::Svg && e.name == *"path")?;
             let state = self.inherited_state(target);
             let path = self.shape(target, &self.state(target, &state))?;
-            declared = self.doc.attr(target, "pathLength").and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+            declared = self.attr(target, "pathLength").and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0);
             Follow::along(&transformed(&path, &self.own_transform(target)), reverse, tolerance)
         })?;
-        if let Some(text) = self.doc.attr(n, "startOffset") {
+        if let Some(text) = self.attr(n, "startOffset") {
             let (value, total) = (text.trim(), follow.length());
             // Un porcentaje es de lo que mide de verdad; lo demas, de lo que dice medir.
             let scale = if value.ends_with('%') { 1.0 } else { declared.map_or(1.0, |d| total / d) };
