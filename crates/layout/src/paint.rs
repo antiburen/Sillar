@@ -875,7 +875,14 @@ impl Layout {
         if self.geo().placed.is_empty() {
             return Vec::new();
         }
-        let shared = self.prepared.get_or_init(|| self.prepare());
+        // Solo se guarda si hay raices aparte que lo vayan a pedir otra vez.
+        let once;
+        let shared = if self.tree.islands.is_empty() {
+            once = self.prepare();
+            &once
+        } else {
+            self.prepared.get_or_init(|| self.prepare())
+        };
         let mut p = self.painter(shared, top != 0);
         if top != 0 {
             p.layer(top, true);

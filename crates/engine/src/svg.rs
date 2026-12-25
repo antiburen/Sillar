@@ -2,8 +2,8 @@
 //! encontro el layout.
 
 pub(crate) use rsm_svg::{
-    Clip, Hidden, MAX_TRACKED_USES, Pictures, Reference, Stage, SvgSize, html_clip, html_filter, html_mask, natural_size, needs_hidden_styles, page_hidden_styles,
-    parse_color, path_contains, render, sprites, stages,
+    Clip, Hidden, MAX_TRACKED_USES, Pictures, Reference, Stage, SvgSize, html_clip, html_filter, html_mask, natural_size, needs_hidden_styles,
+    page_hidden_styles, parse_color, path_contains, render, sprites, stages,
 };
 
 use crate::view::{Shared, View, allowed};
