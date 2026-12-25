@@ -239,7 +239,10 @@ fn scripts_read_and_animate_the_pseudo_elements_by_name() {
     assert_eq!(t.js("style('::view-transition-group(box)', 'width', 'height', 'position', 'animationDuration')"), "100px,100px,absolute,0.25s");
     assert_eq!(t.js("style('::view-transition', 'position')"), "absolute");
     // De las imagenes, lo que miden y no lo que dice la hoja.
-    assert_eq!(t.js("[style('::view-transition-old(box)', 'width', 'height'), style('::view-transition-new(box)', 'width', 'height')].join()"), "100px,100px,100px,100px");
+    assert_eq!(
+        t.js("[style('::view-transition-old(box)', 'width', 'height'), style('::view-transition-new(box)', 'width', 'height')].join()"),
+        "100px,100px,100px,100px"
+    );
     assert_eq!(t.js("style('::view-transition-group(nadie)', 'position')"), "");
     // El nombre del pseudoelemento da igual como se escriba; el del argumento, no.
     assert_eq!(t.js("[style('::View-Transition-Group(box)', 'width'), style('::view-transition-group(Box)', 'width')].join()"), "100px,");
