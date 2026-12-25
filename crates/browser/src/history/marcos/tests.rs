@@ -302,3 +302,94 @@ fn deleting_the_data_of_a_site_removes_its_frames_from_every_entry() {
     let left: Vec<FrameId> = t.entries.iter().flat_map(|e| e.state.subframes.0.iter().map(|(f, _)| *f)).collect();
     assert!(!left.is_empty() && left.iter().all(|&f| f == 1), "{left:?}");
 }
+
+/// El marco `frame`, escrito en el HTML dentro de `parent`, pasa de `from`, visitada en `then`,
+/// a `to`, visitada en `now`, con una entrada nueva o sustituyendo.
+fn visit(t: &mut Tab, frame: FrameId, (from, then): (&str, i64), (to, now): (&str, i64), parent: &str, replace: bool) {
+    let source = FrameSource::Url(Arc::new(Asked::unknown()));
+    let left = FrameShown { source, visited: then, ..shown(from, from) };
+    let mut change = within(left, to, to, to, replace);
+    change.new.visited = now;
+    change.place = Some(Arc::new(Place { path: vec![frame], name: String::new(), parent: parent.into() }));
+    t.user_activates();
+    assert!(t.frame_changed(frame, change).is_some());
+    if !replace {
+        let at = t.index.unwrap();
+        t.entries[at].state.visited = now;
+    }
+}
+
+/// Las direcciones de `frame` en cada entrada de la pestana ("-" donde no tiene columna).
+fn seen(t: &Tab, frame: FrameId) -> Vec<String> {
+    t.entries.iter().map(|e| e.state.subframes.get(frame).map_or_else(|| "-".into(), |i| i.url.clone())).collect()
+}
+
+/// Las direcciones de marcos, y las de quien los contiene, que se escribirian.
+fn on_disk(t: &Tab) -> Vec<String> {
+    let got = saved_frames(&[(t, 0)], 1 << 20, &|_| false);
+    got.iter().flat_map(|s| s.steps.iter().flatten()).flat_map(|f| [f.url.clone(), f.parent.clone()]).collect()
+}
+
+#[test]
+fn deleting_a_period_of_history_takes_what_the_frames_visited_in_it() {
+    let mut t = tab(&["https://a.test/"]);
+    t.entries[0].state.visited = 100;
+    visit(&mut t, 1, ("a0", 100), ("a1", 200), "", false);
+    visit(&mut t, 2, ("b0", 100), ("b1", 300), "", false);
+    // El primero sustituye: la entrada a la vista y la anterior comparten lo nuevo, y el segundo
+    // esta dentro de un documento de esa direccion.
+    visit(&mut t, 1, ("a1", 200), ("reciente", 2000), "", true);
+    assert_eq!(seen(&t, 1), ["a0", "reciente", "reciente"]);
+    assert!(on_disk(&t).contains(&"reciente".to_string()));
+    t.forget_since(1000);
+    assert_eq!(t.index, Some(2));
+    assert_eq!(seen(&t, 1), ["a0", "-", "reciente"], "lo anterior sigue, lo del periodo solo a la vista");
+    assert_eq!(seen(&t, 2), ["b0", "b0", "b1"]);
+    let disk = on_disk(&t);
+    assert!(!disk.iter().any(|u| u == "reciente") && disk.iter().any(|u| u == "b1"), "{disk:?}");
+    // Lo que el marco anade despues no la devuelve a las entradas anteriores ni al disco.
+    let later = crate::profile::now() + 10;
+    visit(&mut t, 1, ("reciente", 2000), ("despues", later), "", false);
+    assert_eq!(seen(&t, 1), ["a0", "-", "reciente", "despues"]);
+    let disk = on_disk(&t);
+    assert!(!disk.iter().any(|u| u == "reciente") && disk.iter().any(|u| u == "despues"), "{disk:?}");
+    // Un marco que aun no tenia columna y estaba en algo de aquel periodo: solo la entrada que
+    // deja la lleva.
+    visit(&mut t, 3, ("tambien", 2000), ("c1", later), "", false);
+    assert_eq!(seen(&t, 3), ["-", "-", "-", "tambien", "c1"]);
+    assert!(!on_disk(&t).contains(&"tambien".to_string()));
+}
+
+#[test]
+fn a_frame_inside_a_document_whose_address_was_deleted_goes_with_it() {
+    let mut t = tab(&["https://a.test/"]);
+    t.entries[0].state.visited = 100;
+    visit(&mut t, 1, ("p0", 100), ("p1", 200), "", false);
+    visit(&mut t, 2, ("h0", 100), ("h1", 200), "secreto", false);
+    visit(&mut t, 1, ("p1", 200), ("secreto", 2000), "", true);
+    visit(&mut t, 3, ("m0", 100), ("m1", 200), "", false);
+    t.forget_since(1000);
+    let here = t.index.unwrap();
+    assert!(seen(&t, 2)[..here].iter().all(|u| u == "-"), "{:?}", seen(&t, 2));
+    assert!(!on_disk(&t).contains(&"secreto".to_string()), "{:?}", on_disk(&t));
+}
+
+#[test]
+fn a_traversal_does_not_count_as_a_visit_and_the_time_goes_to_disk() {
+    let mut t = tab(&["https://a.test/"]);
+    visit(&mut t, 1, ("a0", 100), ("a1", 200), "", false);
+    let at = t.index.unwrap();
+    let item = t.entries[at].state.subframes.get(1).unwrap().clone();
+    let again = |url: &str| {
+        let new = FrameShown { url: url.into(), visited: 5000, ..item.shown() };
+        FrameChange { left: item.shown(), new, replace: true, restored: true, place: None, state: Vec::new(), history_state: Vec::new() }
+    };
+    t.frame_changed(1, again("a1"));
+    assert_eq!(t.entries[at].state.subframes.get(1).map(|i| i.visited), Some(200));
+    let saved = saved_frames(&[(&t, 0)], 1 << 20, &|_| false);
+    let back = run_from_disk(&saved[0].steps, 0);
+    assert_eq!(back.iter().map(|c| c.0[0].1.visited).collect::<Vec<_>>(), [100, 200]);
+    // Si llega otra cosa (una redireccion), esa si se visita ahora.
+    t.frame_changed(1, again("otra"));
+    assert_eq!(t.entries[at].state.subframes.get(1).map(|i| (i.url.as_str(), i.visited)), Some(("otra", 5000)));
+}

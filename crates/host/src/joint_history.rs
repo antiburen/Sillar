@@ -91,6 +91,13 @@ pub struct FrameShown {
     pub id: String,
     /// Llego con `no-store`: sus estados no van a disco.
     pub no_store: bool,
+    /// Cuando empezo a mostrarlo (segundos Unix): borrar el historial de un periodo mira esto.
+    pub visited: i64,
+}
+
+/// La hora de ahora, en segundos Unix.
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Un marco deja `left` y ahora muestra `new`: otra entrada de su documento o un documento nuevo.
@@ -250,7 +257,7 @@ impl Processes {
             let n = p.pages.get(&page?)?;
             let (ctx, (key, id)) = (n.ctx.as_ref()?, n.tree.joint.first.clone());
             let no_store = n.tree.forms.no_store;
-            Some(FrameShown { doc: n.doc, url: ctx.url.as_str().into(), origin: ctx.origin.serialize(), source, key, id, no_store })
+            Some(FrameShown { doc: n.doc, url: ctx.url.as_str().into(), origin: ctx.origin.serialize(), source, key, id, no_store, visited: now() })
         };
         let new = match shown(self) {
             Some(new) => new,
@@ -262,7 +269,7 @@ impl Processes {
                     Entering::Restore(to) => (to.0.key.clone(), to.0.id.clone()),
                     _ => (new_entry_id(), new_entry_id()),
                 };
-                FrameShown { doc: 0, url: "about:blank".into(), origin, source: FrameSource::Blank, key, id, no_store: false }
+                FrameShown { doc: 0, url: "about:blank".into(), origin, source: FrameSource::Blank, key, id, no_store: false, visited: now() }
             }
         };
         let Some(f) = self.frames.get_mut(&frame) else { return };
@@ -366,7 +373,7 @@ impl Processes {
         let Some((frame, shown)) = p.tree.link.and_then(|id| Some((id, self.frames.get(&id)?.shown.as_ref()?))) else { return };
         let (first_key, first_id) = p.tree.joint.first.clone();
         let left = FrameShown { url: from.as_str().into(), key: first_key, id: first_id, ..(**shown).clone() };
-        let new = FrameShown { url: to.as_str().into(), key, id, ..left.clone() };
+        let new = FrameShown { url: to.as_str().into(), key, id, visited: now(), ..left.clone() };
         let place = self.frame_spot(frame).map(|p| p.1);
         let change = FrameChange { left, new, replace, restored: false, place, state, history_state };
         out.push(PageEvent::FrameEntry { page: top, frame, change: Box::new(change) });

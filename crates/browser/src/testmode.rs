@@ -1393,6 +1393,8 @@ impl Runner {
                         crate::devices::fake_sensors().set(kind, rsm_sys::sensors::Reading { x: v(1), y: v(2), z: v(3), w: v(4) });
                     }
                 }
+                // Solo el historial de la ultima hora (la pagina de borrar datos borra de todo).
+                "orden" if rest == "borrar_historial_hora" => app.clear_data(app.windows[w].incognito, 0, 1),
                 "orden" => {
                     let c = match rest {
                         "continuar_http" => Some(Cmd::Page(PageAction::ContinueHttp)),

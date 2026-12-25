@@ -495,6 +495,8 @@ wire_struct! {
         pub state: Bytes,
         pub history_state: Bytes,
         pub asked: SessionAsked,
+        /// Cuando lo visito el marco (segundos Unix).
+        pub visited: i64,
     }
 }
 
@@ -959,6 +961,7 @@ mod tests {
             state: Bytes(vec![1]),
             history_state: Bytes(Vec::new()),
             asked: SessionAsked { initiator: Some("null".into()), space: 2, referrer: None, policy: None },
+            visited: 1,
         };
         let frames = vec![SessionFrames { window: 0, tab: 0, url: back[0].url.clone(), entry: 0, steps: vec![vec![frame]], current: 0 }];
         let whole = encode(&(SESSION_BACK_FORMAT, (back.clone(), frames.clone())));

@@ -77,6 +77,8 @@ pub struct Entries {
     version: u64,
     scrolls: u64,
     forms: u64,
+    /// El periodo del historial que se ha borrado, desde y hasta (segundos Unix).
+    cleared: Option<(i64, i64)>,
 }
 
 impl Deref for Entries {
@@ -111,6 +113,16 @@ impl<'a> IntoIterator for &'a Entries {
 }
 
 impl Entries {
+    /// Se borro el historial desde `since` hasta `until`.
+    fn note_cleared(&mut self, since: i64, until: i64) {
+        self.cleared = Some(self.cleared.map_or((since, until), |(from, _)| (from.min(since), until)));
+    }
+
+    /// Si lo visitado en `visited` es de un periodo borrado.
+    fn was_cleared(&self, visited: i64) -> bool {
+        self.cleared.is_some_and(|(from, until)| (from..=until).contains(&visited))
+    }
+
     pub(crate) fn version(&self) -> u64 {
         self.version
     }
@@ -402,6 +414,7 @@ impl Tab {
     /// entonces, sea cual sea su direccion, y deja las anteriores (como Chrome).
     pub(crate) fn forget_since(&mut self, since: i64) {
         self.forget_entries(|e| e.state.visited >= since);
+        self.forget_frames_since(since);
     }
 
     /// El historial tal como lo ve el documento actual.

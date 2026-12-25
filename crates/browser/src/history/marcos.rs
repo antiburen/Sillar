@@ -45,20 +45,26 @@ pub struct FrameItem {
     pub state: Vec<u8>,
     pub history_state: Vec<u8>,
     pub no_store: bool,
+    /// Cuando lo visito el marco (segundos Unix): al sustituirlo se pone al dia, al restaurarlo no.
+    pub visited: i64,
+    /// Se borro el historial de cuando lo visito: solo queda porque esta a la vista, y no va a
+    /// disco.
+    pub memory_only: bool,
     /// Donde esta el marco, si puede volver a ponerse en otro documento de arriba.
     pub place: Option<Arc<Place>>,
 }
 
 impl FrameItem {
     fn new(shown: FrameShown, state: Vec<u8>, history_state: Vec<u8>, place: Option<Arc<Place>>) -> FrameItem {
-        let FrameShown { doc, url, origin, source, key, id, no_store } = shown;
-        FrameItem { doc, origin, source, key, id, url, state, history_state, no_store, place }
+        let FrameShown { doc, url, origin, source, key, id, no_store, visited } = shown;
+        FrameItem { doc, origin, source, key, id, url, state, history_state, no_store, visited, memory_only: false, place }
     }
 
     /// Lo que el host necesita para volver a ponerlo.
     fn shown(&self) -> FrameShown {
         let (url, origin, source) = (self.url.clone(), self.origin.clone(), self.source.clone());
-        FrameShown { doc: self.doc, url, origin, source, key: self.key.clone(), id: self.id.clone(), no_store: self.no_store }
+        let (key, id) = (self.key.clone(), self.id.clone());
+        FrameShown { doc: self.doc, url, origin, source, key, id, no_store: self.no_store, visited: self.visited }
     }
 
     fn same(&self, other: &FrameItem) -> bool {
@@ -140,6 +146,26 @@ pub(crate) fn run_of(entries: &[Entry], at: usize) -> Range<usize> {
 }
 
 impl Tab {
+    /// Borrar el historial desde `since` quita tambien lo que los marcos visitaron desde
+    /// entonces, y lo que estaba dentro de un documento de esas direcciones. La entrada actual lo
+    /// conserva en memoria, que es lo que hay a la vista.
+    pub(super) fn forget_frames_since(&mut self, since: i64) {
+        self.entries.note_cleared(since, crate::profile::now());
+        let Some(at) = self.index else { return };
+        let recent = |item: &FrameItem| item.visited >= since;
+        let items = self.entries.iter().flat_map(|e| &e.state.subframes.0);
+        let gone: HashSet<String> = items.filter(|(_, item)| recent(item)).map(|(_, item)| item.url.clone()).collect();
+        let goes = |item: &FrameItem| recent(item) || item.place.as_ref().is_some_and(|p| gone.contains(&p.parent));
+        for (i, e) in self.entries.iter_mut().enumerate() {
+            let columns = &mut e.state.subframes.0;
+            if i == at {
+                columns.iter_mut().filter(|(_, item)| goes(item)).for_each(|(_, item)| Arc::make_mut(item).memory_only = true);
+            } else {
+                columns.retain(|(_, item)| !goes(item));
+            }
+        }
+    }
+
     /// Si en la entrada `at`, o en las que solo cambian en sus marcos, alguno es de un sitio que
     /// cumple `goes`.
     pub(crate) fn frames_of_sites(&self, at: usize, goes: &dyn Fn(&Url) -> bool) -> bool {
@@ -230,9 +256,14 @@ impl Tab {
         if fresh && change.replace && known.is_none() {
             return Some(Vec::new());
         }
-        let base = known.unwrap_or_else(|| Arc::new(FrameItem::new(change.left, Vec::new(), Vec::new(), change.place.clone())));
-        // Las entradas del documento que aun no tenian columna de este marco estaban como el.
-        for i in document.clone() {
+        let base = known.unwrap_or_else(|| {
+            let mut left = FrameItem::new(change.left, Vec::new(), Vec::new(), change.place.clone());
+            left.memory_only = self.entries.was_cleared(left.visited);
+            Arc::new(left)
+        });
+        // Las entradas del documento que aun no tenian columna de este marco estaban como el. Lo
+        // que se borro del historial solo lo lleva la actual.
+        for i in document.clone().filter(|&i| i == at || !base.memory_only) {
             if self.entries[i].state.subframes.get(frame).is_none() && !self.entries[i].state.subframes.set(frame, base.clone()) {
                 return None;
             }
@@ -283,8 +314,12 @@ impl Tab {
             let Some(item) = self.entries[i].state.subframes.get(frame).filter(|item| item.doc == old.doc).cloned() else { continue };
             let next = made.iter().find(|(was, _)| Arc::ptr_eq(was, &item)).map(|(_, now)| now.clone()).unwrap_or_else(|| {
                 let mut next = FrameItem { doc: new.doc, origin: new.origin.clone(), no_store: new.no_store, ..(*item).clone() };
-                // Lo recorrido queda con lo que de verdad llego (tras una redireccion, otra cosa).
+                // Lo recorrido queda con lo que de verdad llego (tras una redireccion, otra cosa,
+                // que se visita ahora).
                 if item.key == old.key && item.id == old.id {
+                    if next.url != new.url {
+                        (next.visited, next.memory_only) = (new.visited, false);
+                    }
                     (next.url, next.key, next.id) = (new.url.clone(), new.key.clone(), new.id.clone());
                 }
                 let next = Arc::new(next);

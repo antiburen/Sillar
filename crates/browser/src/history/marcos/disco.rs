@@ -63,11 +63,15 @@ fn run_for_disk(tab: &Tab, at: usize, room: &mut usize, forgotten: &dyn Fn(&str)
     let mut docs = Vec::new();
     let mut steps = Vec::new();
     let mut size = 0;
+    // Las direcciones de un periodo borrado que siguen a la vista: tampoco van como las de quien
+    // contiene a otro marco.
+    let columns = tab.entries[run].iter().flat_map(|e| &e.state.subframes.0);
+    let hidden: Vec<&str> = columns.filter(|(_, item)| item.memory_only).map(|(_, item)| item.url.as_str()).collect();
     for entry in &tab.entries[first..last] {
         let mut step = Vec::new();
         for (_, item) in entry.state.subframes.0.iter().take(MAX_RESTORES) {
             let (Some(place), FrameSource::Url(asked)) = (&item.place, &item.source) else { continue };
-            if gone(&item.url) || gone(&item.origin) || gone(&place.parent) {
+            if item.memory_only || hidden.contains(&place.parent.as_str()) || gone(&item.url) || gone(&item.origin) || gone(&place.parent) {
                 continue;
             }
             let doc = docs.iter().position(|d| *d == item.doc).unwrap_or_else(|| {
@@ -87,6 +91,7 @@ fn run_for_disk(tab: &Tab, at: usize, room: &mut usize, forgotten: &dyn Fn(&str)
                 state: state(&item.state),
                 history_state: state(&item.history_state),
                 asked: asked_for_disk(asked, forgotten),
+                visited: item.visited,
             };
             size += size_of(&saved);
             step.push(saved);
@@ -138,6 +143,7 @@ pub(crate) fn run_from_disk(steps: &[Vec<SessionFrame>], run: usize) -> Vec<Subf
                 key: f.key.clone(),
                 id: f.id.clone(),
                 no_store: false,
+                visited: f.visited,
             };
             let item = FrameItem::new(shown, f.state.0.clone(), f.history_state.0.clone(), Some(Arc::new(place)));
             subframes.set(super::volver::aside((run * COLUMNS + number) as FrameId), Arc::new(item));

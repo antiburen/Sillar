@@ -818,3 +818,21 @@ fn frames_of_a_site_cleared_on_exit_are_not_on_disk() {
     assert!(saved.iter().all(|f| !f.0.contains("localhost")), "{saved:?}");
     b.remove();
 }
+
+/// Tras borrar la ultima hora de historial no queda en el disco nada de lo que el marco visito en
+/// ella, tampoco lo que sigue a la vista.
+#[test]
+fn deleting_the_last_hour_leaves_no_frame_address_on_disk() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let b = Browser::new("ultima-hora");
+    let script =
+        ["orden inicio_continuar\n".into(), CLICK.into(), inner("location.href = '/pag?l'", "en_l_4_navigate"), "orden borrar_historial_hora\n".into()];
+    b.open("fijo", "en_a_3_navigate", &script.concat());
+    let saved = frames_on_disk(&b);
+    assert!(saved.is_empty(), "{saved:?}");
+    let (back, _) = rsmium::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
+    assert_eq!(back.iter().map(|t| t.entries.len()).collect::<Vec<_>>(), [1], "{back:?}");
+    b.remove();
+}
