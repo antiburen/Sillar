@@ -459,6 +459,8 @@ pub(crate) struct View {
     /// en el acto obligaba a estilos y layout en cada llamada.
     pending_anims: Vec<(NodeId, u64, rsm_webapi::ScriptAnimation, Instant)>,
     pub selection: Option<Selection>,
+    /// Lo registrado en `CSS.highlights` la ultima vez que corrieron los scripts.
+    pub custom_highlights: Vec<rsm_webapi::HighlightRanges>,
     /// Se quito porque sus nodos salieron del arbol: la de la ventana, si la hay, sigue valiendo.
     pub selection_dropped: bool,
     /// Columna que persigue `Selection.modify` al moverse por lineas: (foco, x).
@@ -647,6 +649,7 @@ impl View {
             anims: Animations::default(),
             pending_anims: Vec::new(),
             selection: None,
+            custom_highlights: Vec::new(),
             selection_dropped: false,
             script_goal: None,
             find: Find::default(),

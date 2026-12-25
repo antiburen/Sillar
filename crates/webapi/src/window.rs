@@ -2019,6 +2019,11 @@ impl Window {
     pub fn selection(&mut self) -> Option<((NodeId, u32), (NodeId, u32))> {
         crate::range::selection_points(&self.cx)
     }
+    /// Lo registrado en `CSS.highlights`, para pintarlo.
+    pub fn highlights(&mut self) -> Vec<rsm_webapi_cssom::HighlightRanges> {
+        let cx = self.cx.clone();
+        self.rt.0.as_deref_mut().map_or_else(Vec::new, |rt| rsm_webapi_cssom::highlights(&cx, rt))
+    }
     /// Fija la seleccion por una accion del usuario.
     pub fn set_selection(&mut self, anchor: (NodeId, u32), focus: (NodeId, u32)) {
         self.run(move |cx, rt| {
@@ -2210,6 +2215,8 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         crate::idb::install(cx, rt)?;
         rsm_webapi_coord::install(cx, rt)?;
         rsm_webapi_tasks::install(cx, rt)?;
+        // Antes que Typed OM, que deja en orden lo que haya en `CSS`.
+        rsm_webapi_cssom::install_highlights(cx, rt)?;
         rsm_webapi_typedom::install(cx, rt)?;
         rsm_webapi_devices::install(cx, rt)?;
         rsm_webapi_fsaccess::install(cx, rt)

@@ -67,6 +67,7 @@ pub use rsm_js::set_zone_rules;
 pub use rsm_webapi_codecs::holding as media_buffers_held;
 pub use rsm_webapi_core::limits;
 pub use rsm_webapi_core::window_api::clamp_time;
+pub use rsm_webapi_cssom::HighlightRanges;
 mod clipboard;
 mod compat;
 mod drag;

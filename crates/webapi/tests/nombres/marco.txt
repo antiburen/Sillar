@@ -249,6 +249,8 @@
 0:Window.HTMLVideoElement w-c function
 0:Window.HashChangeEvent w-c function
 0:Window.Headers w-c function
+0:Window.Highlight w-c function
+0:Window.HighlightRegistry w-c function
 0:Window.History w-c function
 0:Window.IDBCursor --c getset
 0:Window.IDBCursorWithValue --c getset

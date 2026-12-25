@@ -32,6 +32,9 @@ pub enum PseudoElement {
     FileSelectorButton,
     /// Los subtitulos de un video; con argumento ([`Selector::cue`]), sus trozos.
     Cue,
+    /// Los rangos de un resaltado registrado (`::highlight(nombre)`, ver
+    /// [`Selector::highlight_name`]).
+    Highlight,
     /// Pseudoelemento `::-webkit-*` desconocido: valido, pero no coincide con nada.
     Unknown,
 }
@@ -62,6 +65,7 @@ impl PseudoElement {
             Self::Backdrop => "backdrop",
             Self::FileSelectorButton => "file-selector-button",
             Self::Cue => "cue",
+            Self::Highlight => "highlight",
             Self::Unknown => "-webkit-unknown",
         }
     }
@@ -218,7 +222,8 @@ pub struct Compound {
 pub struct Selector {
     pub compounds: Box<[Compound]>,
     pub pseudo_element: Option<PseudoElement>,
-    /// El argumento de `::cue()`: los compuestos con los que tiene que casar el trozo.
+    /// El argumento de `::cue()`: los compuestos con los que tiene que casar el trozo. El de
+    /// `::highlight()` es un solo [`Simple::Class`] con su nombre.
     pub cue: Option<Rc<[Box<[Simple]>]>>,
     pub specificity: u32,
 }
@@ -421,7 +426,9 @@ impl Selector {
     /// Con `arg` como argumento de `::cue()`: suma la especificidad del mayor.
     fn with_cue(mut self, arg: Option<Rc<[Box<[Simple]>]>>) -> Self {
         let weigh = |c: &[Simple]| c.iter().fold(0, |s, x| add_specificity(s, x.specificity()));
-        if let Some(most) = arg.iter().flat_map(|l| l.iter()).map(|c| weigh(c)).max() {
+        // El nombre de un resaltado no pesa.
+        let weighed = arg.iter().flat_map(|l| l.iter()).filter(|_| self.pseudo_element != Some(PseudoElement::Highlight));
+        if let Some(most) = weighed.map(|c| weigh(c)).max() {
             self.specificity = add_specificity(self.specificity, most);
         }
         self.cue = arg;
@@ -440,6 +447,14 @@ impl Selector {
         out
     }
 
+    /// El nombre de un `::highlight(nombre)`.
+    pub fn highlight_name(&self) -> Option<&str> {
+        match self.cue.as_deref()?.first()?.first()? {
+            Simple::Class(name) if self.pseudo_element == Some(PseudoElement::Highlight) => Some(name),
+            _ => None,
+        }
+    }
+
     pub fn write(&self, out: &mut String) {
         match &self.compounds[..] {
             // El `:where(:scope)` implicito de la izquierda no se escribe: queda su combinador.
@@ -450,7 +465,11 @@ impl Selector {
             out.push_str("::");
             out.push_str(p.name());
         }
-        if let Some(list) = &self.cue {
+        if let Some(name) = self.highlight_name() {
+            out.push('(');
+            write_ident(name, out);
+            out.push(')');
+        } else if let Some(list) = &self.cue {
             out.push('(');
             for (i, compound) in list.iter().enumerate() {
                 if i > 0 {
@@ -943,6 +962,16 @@ impl<'a> SelectorParser<'a> {
                             self.count()?;
                             return Some((parts, Some(PseudoElement::Cue), refs));
                         }
+                        Token::Function(name) if double && self.depth == 0 && lower(name) == "highlight" => {
+                            let mut inner = p.nested();
+                            inner.skip_ws();
+                            let highlight = Simple::Class(inner.ident()?.into());
+                            inner.skip_ws();
+                            inner.finish()?;
+                            self.cue_arg = Some(vec![vec![highlight].into_boxed_slice()].into());
+                            self.count()?;
+                            return Some((parts, Some(PseudoElement::Highlight), refs));
+                        }
                         Token::Function(name) if double && self.depth == 0 => {
                             let name = lower(name);
                             let mut inner = p.nested();
@@ -1085,10 +1114,10 @@ impl<'a> SelectorParser<'a> {
 /// ni se pintan y los estados que nunca se marcan no cuentan como soportados.
 fn has_effect(selector: &Selector) -> bool {
     use PseudoElement as E;
-    let element = matches!(selector.pseudo_element, None | Some(E::Before | E::After | E::Marker | E::Placeholder | E::Selection | E::Cue));
+    let element = matches!(selector.pseudo_element, None | Some(E::Before | E::After | E::Marker | E::Placeholder | E::Selection | E::Cue | E::Highlight));
     // De un trozo de subtitulo se miran su etiqueta, sus clases, su identificador, sus atributos y
     // si ya se ha dicho (`:past`, `:future`).
-    let cue = selector.cue.iter().flat_map(|l| l.iter()).flat_map(|c| c.iter());
+    let cue = selector.cue.iter().filter(|_| selector.pseudo_element == Some(E::Cue)).flat_map(|l| l.iter()).flat_map(|c| c.iter());
     let time = Simple::Pseudo(PseudoClass::Past);
     let cue = cue.into_iter().all(|s| {
         matches!(s, Simple::Universal | Simple::Type { .. } | Simple::Class(_) | Simple::Id(_) | Simple::Attr(_))

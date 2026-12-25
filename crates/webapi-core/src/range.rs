@@ -159,6 +159,11 @@ fn range_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<(u64, RangeData)> {
         _ => None,
     }
 }
+/// Los extremos que tiene ahora un `Range` o un `StaticRange`.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn range_points(cx: &Cx, rt: &Runtime, v: Value) -> Option<((NodeId, u32), (NodeId, u32))> {
+    range_of(cx, rt, v).map(|(_, r)| (r.start, r.end))
+}
 fn this_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<(u64, RangeData)> {
     match range_of(cx, rt, call.this) {
         Some(x) => Ok(x),

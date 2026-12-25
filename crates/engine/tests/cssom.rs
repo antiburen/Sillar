@@ -185,7 +185,7 @@ fn css_is_a_namespace() {
     // Como en Chrome, sus operaciones van entre las fabricas de unidades, por nombre.
     assert_eq!(
         t.js("[typeof CSS, String(CSS), Object.keys(CSS).join(), CSS.supports.length].join('|')"),
-        "object|[object CSS]|Hz,Q,cap,ch,cm,cqb,cqh,cqi,cqmax,cqmin,cqw,deg,dpcm,dpi,dppx,dvb,dvh,dvi,dvmax,dvmin,dvw,em,escape,ex,fr,grad,ic,in,kHz,lh,lvb,lvh,lvi,lvmax,lvmin,lvw,mm,ms,number,pc,percent,pt,px,rad,rcap,rch,registerProperty,rem,rex,ric,rlh,s,supports,svb,svh,svi,svmax,svmin,svw,turn,vb,vh,vi,vmax,vmin,vw,x|1"
+        "object|[object CSS]|highlights,Hz,Q,cap,ch,cm,cqb,cqh,cqi,cqmax,cqmin,cqw,deg,dpcm,dpi,dppx,dvb,dvh,dvi,dvmax,dvmin,dvw,em,escape,ex,fr,grad,ic,in,kHz,lh,lvb,lvh,lvi,lvmax,lvmin,lvw,mm,ms,number,pc,percent,pt,px,rad,rcap,rch,registerProperty,rem,rex,ric,rlh,s,supports,svb,svh,svi,svmax,svmin,svw,turn,vb,vh,vi,vmax,vmin,vw,x|1"
     );
     assert_eq!(
         t.js("[CSS.supports('selector(a > b)'), CSS.supports('selector(a, b)'), CSS.supports('selector(::first-line)'), CSS.supports('color: red'), CSS.supports('color', 'red'), CSS.supports('color', 'red !important'), CSS.supports('not selector(:frob)')].join()"),

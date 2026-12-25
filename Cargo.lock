@@ -189,6 +189,7 @@ dependencies = [
  "rsm-dom",
  "rsm-drag",
  "rsm-editing",
+ "rsm-engine-highlight",
  "rsm-engine-media",
  "rsm-formvalue",
  "rsm-gfx",
@@ -207,6 +208,18 @@ dependencies = [
  "rsm-url",
  "rsm-webapi",
  "rsm-webgl-gpu",
+]
+
+[[package]]
+name = "rsm-engine-highlight"
+version = "0.1.0"
+dependencies = [
+ "rsm-css",
+ "rsm-dom",
+ "rsm-editing",
+ "rsm-gfx",
+ "rsm-layout",
+ "rsm-webapi-cssom",
 ]
 
 [[package]]

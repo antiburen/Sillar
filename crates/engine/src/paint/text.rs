@@ -143,26 +143,26 @@ impl Painter<'_> {
         let size = run.font.size * s;
         let synth = run.font.synthesis;
         let (ascent, descent) = (run.font.ascent, run.font.descent);
-        let m = run.font.font.metrics();
-        let em = run.font.size / f32::from(m.units_per_em.max(1));
+        let mt = run.font.font.metrics();
+        let em = run.font.size / f32::from(mt.units_per_em.max(1));
         let decorations = if is_text || source.is_some_and(|n| n.1 != Part::Marker) { element.map(|n| self.decorations(n)) } else { None };
         let ink = Rect::new(area.x, base - ascent * s, area.w, (ascent + descent) * s);
         let lines = |p: &mut Self, over_text: bool, dx: f32, dy: f32, only: Option<Color>| {
             for d in decorations.iter().flat_map(|d| d.iter()) {
                 let c = only.unwrap_or(d.color);
-                let auto = (m.underline_thickness * em).max(run.font.size / 16.0);
+                let auto = (mt.underline_thickness * em).max(run.font.size / 16.0);
                 let t = p.line(d.thickness.unwrap_or(auto).max(0.5)).max(1.0);
                 let mut one = |y: f32| p.decoration_line(Rect::new(area.x + dx, (y + dy).round(), area.w, t), d.style, c);
                 if !over_text {
                     if d.line.underline {
-                        let below = if m.underline_position < 0.0 { -m.underline_position * em } else { run.font.size * 0.1 };
+                        let below = if mt.underline_position < 0.0 { -mt.underline_position * em } else { run.font.size * 0.1 };
                         one(base + (d.offset.unwrap_or(0.0) + below.max(1.0)) * s - t / 2.0);
                     }
                     if d.line.overline {
                         one(base - ascent * s);
                     }
                 } else if d.line.line_through {
-                    let x = if m.x_height > 0.0 { m.x_height * em } else { run.font.size * 0.5 };
+                    let x = if mt.x_height > 0.0 { mt.x_height * em } else { run.font.size * 0.5 };
                     one(base - (x * s / 2.0) - t / 2.0);
                 }
             }
@@ -191,7 +191,38 @@ impl Painter<'_> {
         let stroke = st.rare.webkit_text_stroke_width.0 * s;
         let outline = (stroke > 0.0).then(|| util::color(st.resolve_color(&st.rare.webkit_text_stroke_color))).filter(|c| c.a > 0);
         let traced = outline.map(|c| (glyph_outlines(run.font, &glyphs, size), c));
+        // Lo de `::highlight()` en este tramo: sus letras se repintan recortadas a cada rectangulo.
+        let mut marked = Vec::new();
+        for m in node.filter(|_| is_text).and_then(|n| self.inks.get(&n)).into_iter().flatten() {
+            if let Some(r) = self.v.layout.in_item_space(i, m.rect) {
+                let q = self.snap(r);
+                if q.x < area.right() && q.right() > area.x && q.y < area.bottom() && q.bottom() > area.y {
+                    marked.push((q, *m));
+                }
+            }
+        }
+        let again = (!marked.is_empty()).then(|| glyphs.clone());
         self.rec.glyphs(font, size, synth, color, glyphs, ink);
+        for (q, m) in marked {
+            self.rec.push_clip(q, rsm_gfx::Radii::default());
+            if let (Some(c), Some(glyphs)) = (m.color, &again) {
+                self.rec.glyphs(font, size, synth, c, glyphs.clone(), ink);
+            }
+            if let Some(d) = m.line {
+                let t = self.line((mt.underline_thickness * em).max(run.font.size / 16.0)).max(1.0);
+                let below = if mt.underline_position < 0.0 { -mt.underline_position * em } else { run.font.size * 0.1 };
+                let x = if mt.x_height > 0.0 { mt.x_height * em } else { run.font.size * 0.5 };
+                let places = [
+                    (d.lines.underline, base + below.max(1.0) * s - t / 2.0),
+                    (d.lines.overline, base - ascent * s),
+                    (d.lines.line_through, base - (x * s / 2.0) - t / 2.0),
+                ];
+                for (_, y) in places.into_iter().filter(|p| p.0) {
+                    self.decoration_line(Rect::new(q.x, y.round(), q.w, t), d.style, d.color);
+                }
+            }
+            self.rec.pop();
+        }
         // El trazo va encima del relleno, centrado en el contorno.
         if let Some((path, c)) = traced {
             self.rec.stroke_path(path, Stroke { width: stroke, ..Default::default() }, c);

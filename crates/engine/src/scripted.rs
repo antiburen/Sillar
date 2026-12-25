@@ -59,6 +59,7 @@ struct Changes {
     /// Dialogos modales y popovers: el estado que cuenta lo lleva la ventana.
     modal: Vec<(u32, NodeId, rsm_css::StateFlags)>,
     selection: Option<((NodeId, u32), (NodeId, u32))>,
+    highlights: Vec<w::HighlightRanges>,
     time: DocTime,
 }
 
@@ -77,7 +78,8 @@ impl Changes {
         modal.sort_by_key(|m| m.0);
         let states = changed.into_iter().filter_map(|n| Some((n, s.window.control_state(n)?))).collect();
         let selection = s.window.selection();
-        Changes { states, modal, selection, time: s.clock_time() }
+        let highlights = s.window.highlights();
+        Changes { states, modal, selection, highlights, time: s.clock_time() }
     }
 }
 
@@ -167,7 +169,12 @@ impl Doc {
 
     /// Lleva al motor lo que los scripts cambiaron sin pasar por la cola.
     fn apply(&mut self, changes: Changes) {
-        let Changes { states, modal, selection, time } = changes;
+        let Changes { states, modal, selection, highlights, time } = changes;
+        // Solo se repinta: ni el estilo ni el layout dependen de ellos.
+        if highlights != self.view.custom_highlights {
+            self.view.custom_highlights = highlights;
+            self.view.canvas.stale = true;
+        }
         // Con el reloj manual que avanza al leerlo, el documento sigue donde quedo.
         self.clock = time;
         self.pull_selection(selection);

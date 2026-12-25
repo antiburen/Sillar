@@ -289,6 +289,26 @@ fn typed_om_no_usa_nada_de_la_pagina() {
     assert_eq!(got.1, "calc(1px + 2em)|3pxcalc(1px + 2em)|3px|a var(--y, 1px var(--z)) b|4|3px|11");
 }
 
+/// `highlights.js`, evaluado con la pagina ya cambiada.
+#[test]
+fn los_resaltados_no_usan_nada_de_la_pagina() {
+    let got = trapped(
+        "<div id=o style='font:20px monospace'>hola</div>",
+        "var C = CSS, R = Range, SR = StaticRange, text = o.firstChild, r = new R(), out = { __proto__: null };
+         Ap(R.prototype.setStart, r, [text, 0]); Ap(R.prototype.setEnd, r, [text, 2]);
+         var box = Ap(R.prototype.getBoundingClientRect, r, []), x = box.x + 1, y = box.y + 1",
+        "var H = Highlight, h = new H(r, new SR({ __proto__: null, startContainer: text, startOffset: 2, endContainer: text, endOffset: 4 }));
+         var reg = C.highlights; reg.set('a', h); h.priority = 1; h.type = 'highlight'; h.size; h.has(r); h.delete(r); h.add(r);
+         var n = 0; h.forEach(function () { n++; }); h.values().next(); h.entries().next(); for (var v of h) n++;
+         reg.get('a'); reg.has('a'); reg.size; reg.keys().next(); reg.values().next(); reg.entries().next(); reg.forEach(function () { n++; }); for (var e of reg) n++;
+         out.hits = reg.highlightsFromPoint(x, y).length; try { h.add(1); } catch (err) {} try { reg.set('b', 1); } catch (err) {}
+         h.clear(); reg.delete('a'); reg.set('b', h); reg.clear(); out.n = n",
+        "out.n + ',' + out.hits",
+    );
+    assert_eq!(got.0, "");
+    assert_eq!(got.1, "6,1");
+}
+
 #[test]
 fn event_source_no_usa_nada_de_la_pagina() {
     let got = trapped(

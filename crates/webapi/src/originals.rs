@@ -22,7 +22,9 @@ const WANTED: &[(&str, &str)] = &[
     ("Array", "isArray indexOf sort splice entries keys values forEach"),
     ("ArrayBuffer", "isView byteLength slice"),
     ("Date", "getTime"),
-    ("Map", "get set has delete forEach clear size"),
+    ("Map", "get set has delete forEach clear size entries"),
+    ("Set", "add has delete clear values size"),
+    ("AbstractRange", "startContainer startOffset endContainer endOffset"),
     ("WeakMap", "get set"),
     ("Math", "min trunc cos sin tan sqrt"),
     ("Promise", "then resolve reject"),
@@ -65,6 +67,10 @@ const WANTED: &[(&str, &str)] = &[
     ("HTMLTextAreaElement", "value selectionStart selectionEnd setRangeText setSelectionRange select disabled readOnly maxLength"),
 ];
 
+/// Los `next` de los iteradores de `Set` y de `Map`: no cuelgan de ningun global, y quien los pida
+/// despues de la pagina los recibe cambiados. Nombre en la tabla, clase y metodo que da uno.
+const ITERATORS: [(&str, &str, &str); 2] = [("SetIterator.next", "Set", "values"), ("MapIterator.next", "Map", "entries")];
+
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let global = rt.global_object();
     let mut values = Vec::with_capacity(192);
@@ -89,6 +95,17 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
             });
         }
     }
+    for (_, class, method) in ITERATORS {
+        let ctor = rt.get_property(global, class).map_err(|e| cx.jerr(e))?;
+        let prototype = rt.get_property(ctor, "prototype").map_err(|e| cx.jerr(e))?;
+        let make = rt.get_property(prototype, method).map_err(|e| cx.jerr(e))?;
+        let object = rt.get_property(global, "Object").map_err(|e| cx.jerr(e))?;
+        let prototype_of = rt.get_property(object, "getPrototypeOf").map_err(|e| cx.jerr(e))?;
+        let made = rt.construct_object(ctor, &[]).map_err(|e| cx.jerr(e))?;
+        let iterator = rt.call_function(make, made, &[]).map_err(|e| cx.jerr(e))?;
+        let prototype = rt.call_function(prototype_of, Value::UNDEFINED, &[iterator]).map_err(|e| cx.jerr(e))?;
+        values.push(rt.get_property(prototype, "next").map_err(|e| cx.jerr(e))?);
+    }
     let list = rt.array(&values).map_err(|e| cx.jerr(e))?;
     cx.set_misc(rt, "originalValues", list);
     let c = cx.clone();
@@ -108,7 +125,8 @@ pub(crate) fn table(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
     let keep = rt.root(table);
     let names = WANTED
         .iter()
-        .flat_map(|&(class, members)| std::iter::once(class.to_string()).chain(members.split_ascii_whitespace().map(move |m| format!("{class}.{m}"))));
+        .flat_map(|&(class, members)| std::iter::once(class.to_string()).chain(members.split_ascii_whitespace().map(move |m| format!("{class}.{m}"))))
+        .chain(ITERATORS.iter().map(|i| i.0.to_string()));
     let mut freeze = Value::UNDEFINED;
     for (i, name) in (0..).zip(names) {
         let value = rt.get_index(list, i).map_err(|e| cx.jerr(e))?;

@@ -128,6 +128,8 @@ pub(crate) struct Painter<'a> {
     pub now: Instant,
     canvas: Canvas,
     highlights: Highlights,
+    /// Lo que los `::highlight()` cambian en las letras.
+    inks: rsm_engine_highlight::Inks,
     /// Imagenes de los estilos que aun no se han pedido.
     missing: Vec<Rc<str>>,
     /// Cajas con `background-clip: text` por su nodo: sus letras, en pixeles.
@@ -209,7 +211,7 @@ impl View {
         let (w, h) = (self.env.width as f32, self.env.height as f32);
         self.shared.images.borrow_mut().begin_frame();
         let background = self.backdrop(doc);
-        let highlights = self.highlights(doc);
+        let (highlights, inks) = self.highlights(doc);
         let s = self.env.px();
         let root = doc.document_element();
         let m = root.map(|r| self.layout.scroll_metrics(r)).unwrap_or_default();
@@ -234,6 +236,7 @@ impl View {
             now,
             canvas: std::mem::take(&mut canvas),
             highlights,
+            inks,
             missing: Vec::new(),
             hidden_fonts: HashMap::new(),
             decorations: HashMap::new(),
@@ -289,6 +292,7 @@ impl View {
             now,
             canvas,
             highlights: HashMap::new(),
+            inks: HashMap::new(),
             missing: Vec::new(),
             hidden_fonts: HashMap::new(),
             decorations: HashMap::new(),
@@ -310,9 +314,15 @@ impl View {
         if root.is_some_and(|s| s.inherited.color_scheme.use_dark(self.env.dark)) { Color::rgb(18, 18, 18) } else { Color::WHITE }
     }
 
-    /// Zonas de texto seleccionadas y coincidencias de busqueda.
-    fn highlights(&self, doc: &Document) -> Highlights {
+    /// Zonas de texto resaltadas: las de `CSS.highlights`, debajo de las coincidencias de busqueda
+    /// y de la seleccion, con lo que cambien en sus letras.
+    fn highlights(&self, doc: &Document) -> (Highlights, rsm_engine_highlight::Inks) {
         let mut out: Highlights = HashMap::new();
+        let mut inks = rsm_engine_highlight::Inks::new();
+        if !self.custom_highlights.is_empty() {
+            let state = crate::view::state(&self.ui, &self.shared, doc);
+            rsm_engine_highlight::gather(&self.custom_highlights, &self.styles, &self.layout, &state, doc, &mut out, &mut inks);
+        }
         for (m, active) in self.find.marks() {
             let c = if active { Color::rgb(255, 150, 50) } else { Color::rgb(255, 255, 0) };
             for (n, r) in m {
@@ -330,7 +340,7 @@ impl View {
                 out.entry(n).or_default().extend(v.into_iter().map(|r| (r, c)));
             }
         }
-        out
+        (out, inks)
     }
 }
 

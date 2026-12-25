@@ -33,6 +33,11 @@ normalizar: `calc()` de constantes simplificado (y recortado si sale negativo), 
 un valor tiene un tope de trabajo (los operandos se comparten y crece en exponencial): pasado, `RangeError`. En un
 worker están solo las clases que Chrome le da (valores y matemáticos, `skewX`/`skewY`), sin `CSS` ni mapas.
 
+Custom Highlight API: `Highlight`, `CSS.highlights` (con `highlightsFromPoint`) y `::highlight()`, que pinta
+`background-color`, `color` y `text-decoration` (heredados de elemento a elemento) sin rehacer el layout: los estilos
+se calculan al pintar y solo si hay algo registrado. Sin `text-shadow`, `-webkit-text-stroke` ni `fill`/`stroke` en
+ellos, ni `getComputedStyle(e, '::highlight(x)')`; dentro de los marcos no está comprobado.
+
 Nombres con prefijo: como Chrome 159, ninguno de `-moz-` (propiedades, valores, selectores ni reglas) y de `-webkit-`
 solo los suyos, con sus gradientes antiguos (`-webkit-linear-gradient`, `-webkit-radial-gradient`,
 `-webkit-gradient()`). `-webkit-font-smoothing`, `-webkit-text-size-adjust` y `-webkit-tap-highlight-color` se

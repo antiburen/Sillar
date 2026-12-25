@@ -5,13 +5,13 @@ use crate::cascade::{AnimatedCustom, Applied, CascadeEnv, ElementInput, Scratch,
 use crate::color::AbsColor;
 use crate::context::ElementCx;
 use crate::custom::CustomMap;
-use crate::declaration::{DeclarationBlock, ParseOptions};
+use crate::declaration::{DeclId, DeclarationBlock, ParseOptions};
 use crate::device::Device;
 use crate::hints::{picks_by_media, picture_of, presentational_hints};
 use crate::limits::*;
 use crate::matching::{ElementState, MatchContext, Names, SIB_ADJACENT, SIB_BACKWARD, SIB_FORWARD, StateFlags, VisitedMode};
 use crate::media::ContainerCondition;
-use crate::properties::{ComputedStyle, Font, PropertyValue};
+use crate::properties::{ComputedStyle, Font, LonghandId, PropertyValue};
 use crate::registered::{Registration, Registry, UrlResolver};
 use crate::scope::{RootCache, Scopes};
 use crate::selector::PseudoElement;
@@ -73,6 +73,16 @@ struct ElementData {
     /// Propiedades independientes que declaran el elemento, sus pseudoelementos o su estilo de
     /// visitado ([`crate::cascade::INDEPENDENT`]).
     declared_indep: u8,
+}
+
+/// Lo que las reglas de un `::highlight()` ponen en un elemento (ver
+/// [`StyleEngine::highlight_style`]).
+pub struct HighlightStyle {
+    pub style: Rc<ComputedStyle>,
+    /// Que propiedades ponen ellas: las demas de `style` no cuentan.
+    pub color: bool,
+    pub background: bool,
+    pub decoration: bool,
 }
 
 /// Colores con los que se pinta un elemento que esta dentro de un enlace visitado. No deben
@@ -2622,7 +2632,95 @@ impl StyleEngine {
         node: &crate::cue::CueTarget,
         parent: &Rc<ComputedStyle>,
     ) -> Rc<ComputedStyle> {
-        let (Some(stylist), Some(e)) = (self.stylist.as_ref(), doc.element(video)) else { return parent.clone() };
+        let Some(e) = doc.element(video) else { return parent.clone() };
+        self.lone_pass(doc, state, |pass, root_font| {
+            pass.match_rules(&self.data, video, e, false);
+            let (mut list, mut fonts, mut timed) = (Vec::new(), Vec::new(), false);
+            for &(pseudo, i, stylist, depth, proximity) in &pass.matched {
+                let rule = &stylist.rules[i as usize];
+                let applies = pseudo == Some(PseudoElement::Cue)
+                    && match &rule.selector().cue {
+                        // `::cue` sin argumento es la entrada entera.
+                        None => node.tag.is_empty(),
+                        Some(arg) => crate::cue::matches(arg, node),
+                    };
+                if applies {
+                    Pass::apply(&mut list, rule, depth, proximity);
+                    if rule.selector().cue.as_ref().is_some_and(|a| crate::cue::depends_on_time(a)) {
+                        timed = true;
+                    } else {
+                        Pass::apply(&mut fonts, rule, depth, proximity);
+                    }
+                }
+            }
+            Applied::sort(&mut list);
+            let input = ElementInput {
+                parent: Some(parent),
+                root_font,
+                container: (None, None),
+                animated: None,
+                animated_custom: None,
+                pseudo: true,
+                no_contents: false,
+            };
+            let style = pass.style_from(&list, &input, false);
+            if !timed {
+                return style;
+            }
+            // Con `:past` y `:future` no se cambia la letra (WebVTT): sale de las demas reglas.
+            Applied::sort(&mut fonts);
+            let mut own = (*style).clone();
+            own.font = pass.style_from(&fonts, &input, false).font.clone();
+            Rc::new(own)
+        })
+        .unwrap_or_else(|| parent.clone())
+    }
+
+    /// Lo que las reglas de `::highlight(name)` ponen en `node`, calculado sobre su estilo; `None`
+    /// si ninguna lo selecciona.
+    pub fn highlight_style(&self, doc: &Document, state: &dyn ElementState, node: NodeId, name: &str) -> Option<HighlightStyle> {
+        let e = doc.element(node)?;
+        let own = self.data.get(&node)?.style.clone();
+        self.lone_pass(doc, state, |pass, root_font| {
+            pass.match_rules(&self.data, node, e, false);
+            let mut list = Vec::new();
+            let mut sets = HighlightStyle { style: own.clone(), color: false, background: false, decoration: false };
+            for &(pseudo, i, stylist, depth, proximity) in &pass.matched {
+                let rule = &stylist.rules[i as usize];
+                if pseudo != Some(PseudoElement::Highlight) || rule.selector().highlight_name() != Some(name) {
+                    continue;
+                }
+                for d in rule.block.declarations() {
+                    let DeclId::Longhand(id) = d.id else { continue };
+                    sets.color |= id == LonghandId::color;
+                    sets.background |= id == LonghandId::background_color;
+                    sets.decoration |= id == LonghandId::text_decoration_line;
+                }
+                Pass::apply(&mut list, rule, depth, proximity);
+            }
+            if list.is_empty() {
+                return None;
+            }
+            Applied::sort(&mut list);
+            let input = ElementInput {
+                parent: Some(&own),
+                root_font,
+                container: (None, None),
+                animated: None,
+                animated_custom: None,
+                pseudo: true,
+                no_contents: false,
+            };
+            sets.style = pass.style_from(&list, &input, false);
+            Some(sets)
+        })
+        .flatten()
+    }
+
+    /// Una pasada suelta de la cascada, para lo que se calcula fuera de `restyle`. `None` si aun no
+    /// ha habido ninguno.
+    fn lone_pass<R>(&self, doc: &Document, state: &dyn ElementState, f: impl FnOnce(&mut Pass<'_>, Option<&Rc<Font>>) -> R) -> Option<R> {
+        let stylist = self.stylist.as_ref()?;
         let initial = ComputedStyle::initial();
         let var_budget = Cell::new(MAX_PASS_VAR_BYTES);
         let viewport_used = Cell::new(false);
@@ -2671,44 +2769,7 @@ impl StyleEngine {
             stats: RestyleStats::default(),
             names: Names::get(),
         };
-        pass.match_rules(&self.data, video, e, false);
-        let (mut list, mut fonts, mut timed) = (Vec::new(), Vec::new(), false);
-        for &(pseudo, i, stylist, depth, proximity) in &pass.matched {
-            let rule = &stylist.rules[i as usize];
-            let applies = pseudo == Some(PseudoElement::Cue)
-                && match &rule.selector().cue {
-                    // `::cue` sin argumento es la entrada entera.
-                    None => node.tag.is_empty(),
-                    Some(arg) => crate::cue::matches(arg, node),
-                };
-            if applies {
-                Pass::apply(&mut list, rule, depth, proximity);
-                if rule.selector().cue.as_ref().is_some_and(|a| crate::cue::depends_on_time(a)) {
-                    timed = true;
-                } else {
-                    Pass::apply(&mut fonts, rule, depth, proximity);
-                }
-            }
-        }
-        Applied::sort(&mut list);
-        let input = ElementInput {
-            parent: Some(parent),
-            root_font: root_font.as_ref(),
-            container: (None, None),
-            animated: None,
-            animated_custom: None,
-            pseudo: true,
-            no_contents: false,
-        };
-        let style = pass.style_from(&list, &input, false);
-        if !timed {
-            return style;
-        }
-        // Con `:past` y `:future` no se cambia la letra (WebVTT): sale de las demas reglas.
-        Applied::sort(&mut fonts);
-        let mut own = (*style).clone();
-        own.font = pass.style_from(&fonts, &input, false).font.clone();
-        Rc::new(own)
+        Some(f(&mut pass, root_font.as_ref()))
     }
 
     // --- Recursos ---
