@@ -45,6 +45,9 @@ pub enum CollKind {
     Labels,
     /// `document.all[name]` cuando hay varios.
     AllNamed(Rc<str>),
+    /// `form[name]`, `form.elements[name]` y `fieldset.elements[name]` cuando hay varios; si es
+    /// de un `fieldset`.
+    ControlsNamed(Rc<str>, bool),
     /// `document[name]` y `window[name]` cuando hay varios.
     DocumentNamed(Rc<str>),
     WindowNamed(Rc<str>),
@@ -105,7 +108,7 @@ impl CollData {
         let subtree = |top, deps| !d.subtree_changed_since(top, at) && !d.attrs_changed_since(deps, at);
         match self.kind {
             // Dependen de `id` y `name`, sin marca propia: cualquier cambio las recalcula.
-            K::AllNamed(_) | K::DocumentNamed(_) | K::WindowNamed(_) => at == d.version(),
+            K::AllNamed(_) | K::ControlsNamed(..) | K::DocumentNamed(_) | K::WindowNamed(_) => at == d.version(),
             K::Cells | K::Bodies => !changed(self.root),
             K::Rows => two_levels(&["thead", "tbody", "tfoot"]),
             K::Options => two_levels(&["optgroup"]),
@@ -167,7 +170,7 @@ fn matches(cx: &Cx, d: &Document, root: NodeId, kind: &CollKind, n: NodeId) -> b
         CollKind::AllNamed(name) => all_names(e, name),
         CollKind::DocumentNamed(name) => rsm_dom::document_names(e, name),
         CollKind::WindowNamed(name) => rsm_dom::window_names(e, name),
-        CollKind::ChildNodes | CollKind::Labels => false,
+        CollKind::ChildNodes | CollKind::Labels | CollKind::ControlsNamed(..) => false,
     }
 }
 
@@ -199,6 +202,16 @@ fn compute(cx: &Cx, d: &Document, c: &CollData) -> Vec<NodeId> {
             crate::forms::select_options(d, root).into_iter().filter(|&n| c.kind == CollKind::Options || crate::forms::option_selected(cx, d, n)).collect()
         }
         CollKind::Labels => crate::forms::labels_of(cx, d, root),
+        CollKind::ControlsNamed(name, fieldset) => {
+            let base = if *fieldset { CollKind::FieldsetElements } else { CollKind::FormElements };
+            let mut v = compute(cx, d, &CollData::new(root, base));
+            v.retain(|&n| has_name(d, n, name));
+            if v.is_empty() && !fieldset {
+                v = compute(cx, d, &CollData::new(root, CollKind::Images));
+                v.retain(|&n| has_name(d, n, name));
+            }
+            v
+        }
         _ => descendants(root).collect(),
     };
     d.note_walk(walked.get().max(out.len() as u64));
@@ -531,18 +544,89 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     Ok(())
 }
 
+fn has_name(d: &Document, n: NodeId, name: &str) -> bool {
+    d.element(n).is_some_and(|e| e.attr("id") == Some(name) || e.attr("name") == Some(name))
+}
+
+/// La `RadioNodeList` viva de ese nombre, la misma mientras viva `owner`.
+fn named_list(cx: &Cx, rt: &mut Runtime, owner: NodeId, name: &str, fieldset: bool) -> Res<Value> {
+    let w = cx.wrap(rt, owner)?;
+    // Con el espacio no choca con ninguna otra ranura.
+    let key = format!("radio {name}");
+    let v = cx.slot_get(rt, w, &key)?;
+    if v.is_object() {
+        return Ok(v);
+    }
+    let c = cx.c().get("RadioNodeList");
+    let v = cx.new_obj(rt, c, ObjData::Collection(CollData::new(owner, CollKind::ControlsNamed(name.into(), fieldset))))?;
+    cx.slot_set(rt, v, "owner", w)?;
+    cx.slot_set(rt, w, &key, v)?;
+    Ok(v)
+}
+
+/// `form[name]`: el control (o la imagen) de ese nombre, la lista si hay varios y, si ya no hay
+/// ninguno, el que lo tuvo (el "past names map" de la norma) mientras siga siendo del formulario.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn form_property(cx: &Cx, rt: &mut Runtime, form: NodeId, name: &str) -> Res<Option<Value>> {
+    if name.is_empty() {
+        return Ok(None);
+    }
+    // Se pregunta en cada propiedad que se lee de un formulario: las dos listas estan guardadas.
+    let list = cached_collection(cx, rt, form, "elements", CollKind::FormElements)?;
+    let mut found = items(cx, rt, list).unwrap_or_default();
+    found.retain(|&n| has_name(&cx.doc(), n, name));
+    if found.is_empty() {
+        let images = cached_collection(cx, rt, form, "named images", CollKind::Images)?;
+        found = items(cx, rt, images).unwrap_or_default();
+        found.retain(|&n| has_name(&cx.doc(), n, name));
+    }
+    let w = cx.wrap(rt, form)?;
+    match found.len() {
+        0 => {
+            let past = cx.slot_get(rt, w, "past names")?;
+            if !past.is_object() {
+                return Ok(None);
+            }
+            let v = rt.get_property(past, name).map_err(|e| cx.jerr(e))?;
+            let Some(n) = cx.node_of(rt, v) else { return Ok(None) };
+            let d = cx.doc();
+            let ours = match d.element(n) {
+                Some(_) => crate::forms::form_owner(cx, &d, n) == Some(form),
+                None => false,
+            };
+            Ok(ours.then_some(v))
+        }
+        1 => {
+            let v = cx.wrap(rt, found[0])?;
+            let past = cx.slot_obj(rt, w, "past names")?;
+            if rt.get_property(past, name).map_err(|e| cx.jerr(e))? != v {
+                rt.define_property(past, name, v, true).map_err(|e| cx.jerr(e))?;
+            }
+            Ok(Some(v))
+        }
+        _ => named_list(cx, rt, form, name, false).map(Some),
+    }
+}
+
+/// `namedItem` de `form.elements` y `fieldset.elements`.
 fn form_named(cx: &Cx, rt: &mut Runtime, data: u64, name: &str) -> Res<Value> {
     if name.is_empty() {
         return Ok(Value::UNDEFINED);
     }
-    let found: Vec<NodeId> = with_items(cx, data, |d, it| {
-        it.iter().copied().filter(|&n| d.element(n).is_some_and(|e| e.attr("id") == Some(name) || e.attr("name") == Some(name))).collect()
-    })
-    .unwrap_or_default();
+    let found: Vec<NodeId> = with_items(cx, data, |d, it| it.iter().copied().filter(|&n| has_name(d, n, name)).collect()).unwrap_or_default();
     match found.len() {
         0 => Ok(Value::UNDEFINED),
         1 => cx.wrap(rt, found[0]),
-        _ => static_list_of(cx, rt, "RadioNodeList", &found, None),
+        _ => {
+            let of = match cx.s.borrow().objs.get(data) {
+                Some(ObjData::Collection(c)) => Some((c.root, c.kind == CollKind::FieldsetElements)),
+                _ => None,
+            };
+            match of {
+                Some((owner, fieldset)) => named_list(cx, rt, owner, name, fieldset),
+                None => Ok(Value::UNDEFINED),
+            }
+        }
     }
 }
 

@@ -187,3 +187,41 @@ fn select_all_takes_the_real_body_despite_an_image_named_body() {
         "#,
     );
 }
+
+/// `form[nombre]`: con varios, una `RadioNodeList` viva (la misma cada vez); el que se llamo asi
+/// lo sigue recordando aunque cambie de nombre, mientras sea del formulario.
+#[test]
+fn form_names_give_live_lists_and_remember_who_had_them() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        document.body.innerHTML = '<form id=f><input type=radio name=c value=1><input type=radio name=c value=2 checked><input name=solo><img name=pic id=picid><input type=image name=im></form><form id=g></form>';
+        const f = document.getElementById('f');
+        const l = f.c;
+        eq(Object.prototype.toString.call(l), '[object RadioNodeList]');
+        eq([l.value, l.length, f.c === l, f.elements.c === l, f.elements.namedItem('c') === l].join(), '2,2,true,true,true');
+        f.insertAdjacentHTML('beforeend', '<input type=radio name=c value=3>');
+        eq([l.length, l[2].value, l.item(5)].join(), '3,3,');
+        l.value = '3';
+        eq([l.value, l[2].checked].join(), '3,true');
+        // El nombre que tuvo: solo en el formulario, no en `elements`.
+        const solo = f.solo;
+        solo.name = 'otro';
+        eq([f.solo === solo, 'solo' in f, f.elements.solo, f.elements.namedItem('solo'), f.otro === solo].join(), 'true,true,,,true');
+        solo.remove();
+        eq(f.solo, undefined);
+        // Las imagenes, solo si no hay control, y los campos de imagen no cuentan.
+        eq([f.pic.localName, f.picid === f.pic, f.elements.pic, f.im].join(), 'img,true,,');
+        // Con uno solo vuelve a ser el elemento; la lista sigue viva.
+        const c = [...l];
+        c[1].remove(); c[2].remove();
+        eq([l.length, f.c === c[0]].join(), '1,true');
+        // Al pasar a otro formulario se olvida.
+        c[0].name = 'x';
+        eq(f.x, c[0]);
+        document.getElementById('g').appendChild(c[0]);
+        eq([f.x, f.c].join(), ',');
+        "#,
+    );
+}

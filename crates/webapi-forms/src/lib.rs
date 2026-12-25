@@ -2347,18 +2347,9 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 },
                 |cx, rt, d| node_of_data(cx, rt, d).and_then(|n| element_list(cx, rt, n).ok()).map_or(0, |c| rsm_webapi_core::collections::len_of(cx, rt, c)),
             )
-            .named_getter(|cx, rt, d, name| {
-                let Some(n) = node_of_data(cx, rt, d) else { return Ok(None) };
-                let list = element_list(cx, rt, n)?;
-                let list = rsm_webapi_core::collections::items(cx, rt, list).unwrap_or_default();
-                let found = {
-                    let doc = cx.doc();
-                    list.into_iter().find(|&x| get_attr(&doc, x, "id").as_deref() == Some(name) || get_attr(&doc, x, "name").as_deref() == Some(name))
-                };
-                match found {
-                    Some(x) => cx.wrap(rt, x).map(Some),
-                    None => Ok(None),
-                }
+            .named_getter(|cx, rt, d, name| match node_of_data(cx, rt, d) {
+                Some(n) => rsm_webapi_core::collections::form_property(cx, rt, n, name),
+                None => Ok(None),
             }),
         "HTMLFieldSetElement" => constraint_mixin(c).getter("type", |_, rt, _| sv(rt, "fieldset")).getter("elements", |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
