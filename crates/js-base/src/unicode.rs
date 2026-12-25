@@ -263,6 +263,27 @@ fn compose_pair(a: u32, b: u32, map: &std::collections::HashMap<(u32, u32), u32>
     map.get(&(a, b)).copied()
 }
 
+/// Los pares que se componen, sacados de las descomposiciones una sola vez por proceso.
+fn compositions() -> &'static std::collections::HashMap<(u32, u32), u32> {
+    static MAP: std::sync::OnceLock<std::collections::HashMap<(u32, u32), u32>> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut map = std::collections::HashMap::new();
+        for e in DECOMP.chunks(2) {
+            if e[1] & 3 == 0
+                && let Some((_, u)) = decomp(e[0])
+            {
+                let w = crate::strings::View::U16(u);
+                if let Some((a, n)) = w.code_point(0)
+                    && let Some((b, _)) = w.code_point(n)
+                {
+                    map.insert((a, b), e[0]);
+                }
+            }
+        }
+        map
+    })
+}
+
 /// Normaliza una secuencia de puntos de codigo.
 #[doc(hidden)] // interno de rsm-js
 pub fn normalize(cps: impl Iterator<Item = u32>, compose: bool, compat: bool) -> Vec<u32> {
@@ -286,19 +307,7 @@ pub fn normalize(cps: impl Iterator<Item = u32>, compose: bool, compat: bool) ->
     if !compose {
         return v;
     }
-    let mut map = std::collections::HashMap::new();
-    for e in DECOMP.chunks(2) {
-        if e[1] & 3 == 0
-            && let Some((_, u)) = decomp(e[0])
-        {
-            let w = crate::strings::View::U16(u);
-            if let Some((a, n)) = w.code_point(0)
-                && let Some((b, _)) = w.code_point(n)
-            {
-                map.insert((a, b), e[0]);
-            }
-        }
-    }
+    let map = compositions();
     let mut out: Vec<u32> = Vec::with_capacity(v.len());
     let mut starter: Option<usize> = None;
     let mut last = 0;
@@ -307,7 +316,7 @@ pub fn normalize(cps: impl Iterator<Item = u32>, compose: bool, compat: bool) ->
         if let Some(s) = starter {
             let adjacent = out.len() == s + 1;
             if (adjacent || (last < k && last != 0))
-                && let Some(p) = compose_pair(out[s], c, &map)
+                && let Some(p) = compose_pair(out[s], c, map)
             {
                 out[s] = p;
                 continue;
