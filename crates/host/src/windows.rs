@@ -668,6 +668,14 @@ impl Processes {
                 }
             }
             WindowOp::FocusSelf {} => self.request_focus(page, page, out),
+            // Solo una ventana que abrio un script, y lo pide su documento superior.
+            WindowOp::Place { resize, relative, x, y } => {
+                if self.top_of(page) == page
+                    && let Some(window) = self.window_of(page).filter(|id| self.windows.all.get(id).is_some_and(|w| w.script_opened))
+                {
+                    out.push(PageEvent::PlaceWindow { page, window, resize, relative, x, y });
+                }
+            }
             WindowOp::Focus { target } => {
                 // Otra ventana pide la pulsacion; un marco de la pestana, las reglas del foco.
                 if let Some(id) = self.window_refs(page, &target) {

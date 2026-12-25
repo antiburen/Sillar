@@ -1846,6 +1846,7 @@ impl App {
             | PageEvent::Window { page, .. }
             | PageEvent::CloseWindow { page, .. }
             | PageEvent::FocusWindow { page, .. }
+            | PageEvent::PlaceWindow { page, .. }
             | PageEvent::Dialog { page, .. }
             | PageEvent::FileChooser { page, .. }
             | PageEvent::FolderConfirm { page, .. }
@@ -2065,7 +2066,9 @@ impl App {
                 win.damage(rsm_gfx::Rect::new(c.x, c.bottom() - 30.0, c.w, 30.0));
             }
             PageEvent::Navigate { nav, .. } => self.page_navigate(el, (w, t), *nav, None),
-            PageEvent::Window { .. } | PageEvent::CloseWindow { .. } | PageEvent::FocusWindow { .. } => self.script_window_event(el, (w, t), e),
+            PageEvent::Window { .. } | PageEvent::CloseWindow { .. } | PageEvent::FocusWindow { .. } | PageEvent::PlaceWindow { .. } => {
+                self.script_window_event(el, (w, t), e);
+            }
             PageEvent::PopupBlocked { url, sandbox, .. } => {
                 self.windows[w].tabs[t].opener_popup_blocked = Some((url, sandbox));
                 self.windows[w].damage_strip();

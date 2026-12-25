@@ -108,6 +108,15 @@ pub enum PageEvent {
         page: PageId,
         window: u32,
     },
+    /// Un script pide mover o cambiar de tamano su ventana (`window`).
+    PlaceWindow {
+        page: PageId,
+        window: u32,
+        resize: bool,
+        relative: bool,
+        x: i32,
+        y: i32,
+    },
     PopupBlocked {
         page: PageId,
         url: Url,

@@ -1116,6 +1116,7 @@ impl e::Host for Bridge<'_> {
             e::WindowOp::Focus(target) => p::WindowOp::Focus { target: window_ref(target) },
             e::WindowOp::Disown => p::WindowOp::Disown {},
             e::WindowOp::FocusSelf => p::WindowOp::FocusSelf {},
+            e::WindowOp::Place { resize, relative, x, y } => p::WindowOp::Place { resize, relative, x, y },
         };
         self.after_writes().window_op(op);
     }

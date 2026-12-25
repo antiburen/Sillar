@@ -244,6 +244,8 @@ pub struct BrowserWindow {
     /// que compuso la GPU en el ultimo pintado y donde (para repintar su caja entera si cambia).
     pub gpu_video_boxes: Vec<(u64, SRect)>,
     pub incognito: bool,
+    /// Ventana emergente que abrio un script: la unica que las paginas pueden mover.
+    pub popup: bool,
     /// No se saben los ajustes: se avisa en una barra.
     pub settings_notice: bool,
     pub tabs: Vec<Tab>,
@@ -331,6 +333,7 @@ impl BrowserWindow {
     pub fn new(win: Window, incognito: bool, scale: f32, dark: bool) -> BrowserWindow {
         let (w, h) = win.inner_size();
         BrowserWindow {
+            popup: false,
             win,
             incognito,
             settings_notice: false,

@@ -606,6 +606,8 @@
 0:Window.locationbar -ec getset
 0:Window.matchMedia wec function
 0:Window.menubar -ec getset
+0:Window.moveBy wec function
+0:Window.moveTo wec function
 0:Window.name -ec getset
 0:Window.navigation -ec getset
 0:Window.navigator -ec get
@@ -743,6 +745,8 @@
 0:Window.reportError wec function
 0:Window.requestAnimationFrame wec function
 0:Window.requestIdleCallback wec function
+0:Window.resizeBy wec function
+0:Window.resizeTo wec function
 0:Window.scheduler -ec getset
 0:Window.screen -ec getset
 0:Window.screenLeft -ec getset

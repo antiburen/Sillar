@@ -102,6 +102,11 @@ desplaza hasta ella. Diferencias con Chrome: no busca en campos de formulario, �
 argumentos de palabra entera y de marcos no hacen nada), los espacios del principio no cuentan y con mayúsculas
 compara el texto del documento, no el que deja `text-transform`.
 
+`window.moveTo`, `moveBy`, `resizeTo` y `resizeBy` solo mueven una ventana emergente abierta por un script y con una
+sola pestaña (como Chrome); el navegador acota el tamaño (mínimo 480 × 320) y la deja dentro de la pantalla. En una
+pestaña corriente, un marco o una ventana maximizada no hacen nada. Quien abrió una emergente sin dirección no puede
+moverla (no tiene aún su documento).
+
 Lo que una colección da por índice o por nombre no lo puede cambiar el script (`rsm-js`, para toda clase con interceptor
 de lectura y sin escritor, y para las que llevan sus índices puestos): escribir se ignora (en estricto, `TypeError`),
 tampoco vale `defineProperty` ni `delete`, no se crean índices fuera de rango y no se pueden congelar, como en Chrome.

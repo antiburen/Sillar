@@ -15,6 +15,8 @@ use rsm_url::Url;
 const CHROME_HEIGHT: u32 = 90;
 /// La ventana emergente sin medidas en alguno de los lados.
 const POPUP_SIZE: (u32, u32) = (1200, 720);
+/// Lo menos que mide una ventana emergente.
+const POPUP_MIN: (i32, i32) = (480, 320);
 
 impl App {
     /// Una navegacion que pide el documento de la pestana `from`; con `into`, en esa pestana sin
@@ -92,6 +94,11 @@ impl App {
     pub(super) fn script_window_event(&mut self, el: &EventLoop, from: (usize, usize), e: PageEvent) {
         match e {
             PageEvent::Window { window, nav, features, .. } => self.script_window(el, from, window, nav, features),
+            PageEvent::PlaceWindow { window, resize, relative, x, y, .. } => {
+                if let Some((w, _)) = self.s.procs.window_tab(window).and_then(|id| self.find_tab(id)) {
+                    self.place_window(w, resize, relative, (x, y));
+                }
+            }
             PageEvent::CloseWindow { window, .. } => {
                 if let Some((w, t)) = self.s.procs.window_tab(window).and_then(|id| self.find_tab(id)) {
                     let asker = self.windows[from.0].tabs[from.1].id;
@@ -162,18 +169,36 @@ impl App {
         }
     }
 
+    /// `moveTo/By` y `resizeTo/By`: solo en una emergente con una pestana, que ni se maximiza ni
+    /// se saca de la pantalla por mucho que se pida.
+    fn place_window(&mut self, w: usize, resize: bool, relative: bool, to: (i32, i32)) {
+        let b = &self.windows[w];
+        if !b.popup || b.tabs.len() != 1 || b.win.is_minimized() || b.win.is_maximized() {
+            return;
+        }
+        // Lo que ve la pagina (`screenX`, `outerWidth`) es el marco visible, sin los bordes
+        // invisibles de la ventana: se pide sobre el y se le devuelven.
+        let (scale, outer, seen) = (b.scale, b.win.outer_rect(), b.win.frame_rect());
+        let to = place(b.win.monitor_work_area(), requested(seen, resize, relative, to, scale), None, None);
+        if to != seen {
+            let (x, y) = (to.x + outer.x - seen.x, to.y + outer.y - seen.y);
+            b.win.set_outer_rect(Rect::new(x, y, to.width + outer.width - seen.width, to.height + outer.height - seen.height));
+        }
+    }
+
     /// Una ventana del tamano y en el sitio que pide la pagina, siempre entera dentro de la
     /// pantalla de quien la abre y con la barra de direcciones como las demas.
     fn popup_window(&mut self, el: &EventLoop, from: usize, f: PopupFeatures) -> Option<usize> {
         let incognito = self.windows[from].incognito;
         let area = self.windows[from].win.monitor_work_area();
         let usual = self.s.window_size;
-        let width = f.width.unwrap_or(POPUP_SIZE.0).clamp(480, 4096);
-        let height = f.height.unwrap_or(POPUP_SIZE.1).saturating_add(CHROME_HEIGHT).clamp(320, 4096);
+        let width = f.width.unwrap_or(POPUP_SIZE.0).clamp(POPUP_MIN.0 as u32, 4096);
+        let height = f.height.unwrap_or(POPUP_SIZE.1).saturating_add(CHROME_HEIGHT).clamp(POPUP_MIN.1 as u32, 4096);
         self.s.window_size = Some((width, height));
         let w = self.create_window(el, incognito);
         self.s.window_size = usual;
         let w = w?;
+        self.windows[w].popup = true;
         let scale = self.windows[w].scale;
         let px = |v: i32| (v as f32 * scale) as i32;
         let win = &self.windows[w].win;
@@ -183,6 +208,19 @@ impl App {
             win.set_outer_rect(to);
         }
         Some(w)
+    }
+}
+
+/// El rectangulo que pide la pagina (en pixeles CSS) partiendo de `at` (en los de la pantalla),
+/// con el tamano minimo de una emergente.
+fn requested(at: Rect, resize: bool, relative: bool, (x, y): (i32, i32), scale: f32) -> Rect {
+    let px = |v: i32| (v as f32 * scale) as i32;
+    let from = |base: i32, v: i32| if relative { base.saturating_add(px(v)) } else { px(v) };
+    if resize {
+        let size = |base, v, least| from(base, v).clamp(px(least), px(4096));
+        Rect::new(at.x, at.y, size(at.width, x, POPUP_MIN.0), size(at.height, y, POPUP_MIN.1))
+    } else {
+        Rect::new(from(at.x, x), from(at.y, y), at.width, at.height)
     }
 }
 
@@ -197,7 +235,7 @@ fn place(area: Rect, at: Rect, left: Option<i32>, top: Option<i32>) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, place};
+    use super::{Rect, place, requested};
 
     /// Ni fuera de la pantalla ni mas grande que ella.
     #[test]
@@ -208,5 +246,15 @@ mod tests {
         assert_eq!(place(area, at, Some(-4000), Some(-4000)), Rect::new(100, 0, 500, 400));
         assert_eq!(place(area, at, Some(9000), Some(9000)), Rect::new(600, 300, 500, 400));
         assert_eq!(place(area, Rect::new(0, 0, 3000, 2000), Some(i32::MAX), None), area);
+    }
+
+    #[test]
+    fn what_a_page_asks_is_bounded() {
+        let at = Rect::new(200, 100, 500, 400);
+        assert_eq!(requested(at, false, false, (10, 20), 1.0), Rect::new(10, 20, 500, 400));
+        assert_eq!(requested(at, false, true, (-10, 20), 2.0), Rect::new(180, 140, 500, 400));
+        assert_eq!(requested(at, true, false, (600, 500), 1.0), Rect::new(200, 100, 600, 500));
+        assert_eq!(requested(at, true, true, (i32::MIN, i32::MAX), 1.0), Rect::new(200, 100, 480, 4096));
+        assert_eq!(requested(at, true, false, (0, -5), 1.5), Rect::new(200, 100, 720, 480));
     }
 }

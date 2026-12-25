@@ -689,6 +689,13 @@ pub enum WindowOp {
     /// `close()` de la propia ventana (`None`) o de otra.
     Close(Option<WindowRef>),
     Focus(WindowRef),
+    /// `moveTo/By` (`resize` apagado) y `resizeTo/By` de la propia ventana.
+    Place {
+        resize: bool,
+        relative: bool,
+        x: i32,
+        y: i32,
+    },
     /// `window.opener = null`.
     Disown,
     /// `focus()` de la propia ventana o de un elemento suyo sin tener el foco.

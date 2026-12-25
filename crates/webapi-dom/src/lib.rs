@@ -17,6 +17,7 @@ pub mod observers;
 pub mod pointer;
 pub mod traversal;
 pub mod uievents;
+mod window;
 mod xpath;
 
 use rsm_js::Runtime;
@@ -32,7 +33,7 @@ pub fn dom_members(class: &str, c: Cls) -> Cls {
         "DocumentFragment" => loose::parent_members(c, "DocumentFragment"),
         "ShadowRoot" => loose::shadow_members(c),
         "Selection" => loose::selection_members(c),
-        "Window" => find::window_members(c),
+        "Window" => window::window_members(find::window_members(c)),
         _ => uievents::event_members(class, c),
     }
 }

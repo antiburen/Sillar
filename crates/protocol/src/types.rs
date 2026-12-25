@@ -702,6 +702,9 @@ wire_enum! {
         Disown = 4 {},
         /// `focus()` de la propia ventana o de un elemento suyo, sin tener el foco.
         FocusSelf = 5 {},
+        /// `moveTo`, `moveBy`, `resizeTo` y `resizeBy` de la propia ventana, en pixeles CSS. El
+        /// navegador solo atiende a una emergente abierta por un script, y acota lo pedido.
+        Place = 6 { resize: bool, relative: bool, x: i32, y: i32 },
     }
 }
 
@@ -725,7 +728,7 @@ impl WindowOp {
             WindowOp::Open { url, name, .. } => !url.is_empty() && url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
             WindowOp::Close { target } => target.as_ref().is_none_or(WindowRef::is_valid),
             WindowOp::Focus { target } => target.is_valid(),
-            WindowOp::Disown {} | WindowOp::FocusSelf {} => true,
+            WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } => true,
         }
     }
 }

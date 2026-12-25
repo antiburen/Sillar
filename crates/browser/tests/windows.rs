@@ -265,6 +265,36 @@ go.onclick = () => {{ for (;;) {{}} }};
 take();
 </script>"#
         ),
+        "/medidas" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+const tab = () => [screenX, screenY, outerWidth, outerHeight].join();
+const before = tab();
+resizeTo(500, 400); moveTo(0, 0);
+go.onclick = () => window.open('/movida', 'm', 'popup,width=600,height=500,left=40,top=30');
+onmessage = async () => {{ await dio('pestana', tab() === before); document.title = 'fin'; }};
+</script>"#
+        ),
+        "/movida" => format!(
+            r#"<!doctype html><title>movida</title><script>{DIO}
+const near = (a, b) => Math.abs(a - b) <= 2;
+const settle = async done => {{ for (let i = 0; i < 100 && !done(); i++) await new Promise(r => setTimeout(r, 30)); }};
+(async () => {{
+  resizeTo(700, 560);
+  await settle(() => near(outerWidth, 700));
+  await dio('grande', near(outerWidth, 700), near(outerHeight, 560));
+  moveTo(60, 50);
+  await settle(() => near(screenX, 60));
+  const x = screenX, y = screenY;
+  moveBy(10, 20);
+  await settle(() => screenX !== x);
+  await dio('movida', Math.round(screenX - x), Math.round(screenY - y));
+  resizeBy(-5000, -5000);
+  await settle(() => outerWidth < 600);
+  await dio('chica', near(outerWidth, 480), near(outerHeight, 320));
+  opener.postMessage('hecho', '*');
+}})();
+</script>"#
+        ),
         "/cierra_libre" => "<!doctype html><script>top.close();</script>".into(),
         // Con una pregunta nuestra a la vista no sale otra ventana ni pestana que la tape.
         "/pregunta" => format!(
@@ -646,6 +676,19 @@ fn a_wake_lock_is_let_go_with_its_page() {
         format!("clic 200 300\nesperar_colgada\n{gone}salir\n"),
     ];
     run_with("despierta", &script.concat(), |o| o.input_hang_timeout = Some(std::time::Duration::from_secs(1)));
+}
+
+/// `moveTo` y `resizeTo` mueven la ventana emergente que abrio un script, acotada a un tamano
+/// minimo, y no hacen nada en una pestana corriente.
+#[test]
+fn a_script_opened_popup_moves_and_resizes_itself() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/medidas", "listo"), "clic 200 300\nesperar_titulo fin 120\nsalir\n".into()].concat();
+    let log = run("medidas", &script);
+    assert_eq!(s.answers(), ["grande/true/true", "movida/10/20", "chica/true/true", "pestana/true"], "{log}");
 }
 
 /// Como Chrome: la ventana que conoce a quien la abrio (`window.open`, `rel=opener`) estrena una
