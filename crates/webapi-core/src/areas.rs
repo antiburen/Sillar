@@ -208,6 +208,8 @@ pub struct Areas {
     /// Llamadas de Cache Storage del worker `ctx`, que la ventana reenvia; y su final.
     pub cache_relay: fn(&Cx, u32, Vec<u8>),
     pub cache_relay_gone: fn(&Cx, u32),
+    /// Un documento en blanco salio de su marco: el navegador suelta sus caches.
+    pub cache_retired: fn(&Cx),
     /// `navigator.serviceWorker` en la ventana (si el integrador lo ofrece).
     pub service_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
     /// El hilo de un service worker: su global y el mensaje `START` del navegador.
@@ -441,6 +443,7 @@ static SIN_AREAS: Areas = Areas {
     cache_install: |_, _| Ok(()),
     cache_relay: |_, _, _| {},
     cache_relay_gone: |_, _| {},
+    cache_retired: |_| {},
     service_install: |_, _| Ok(()),
     service_scope: |_, _, _| Ok(()),
     service_receive: |_, _, _| Ok(()),

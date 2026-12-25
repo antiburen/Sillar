@@ -36,6 +36,11 @@ no encuentran ninguno y `ready` no se cumple. No está comprobado que lo que se 
 Sus métodos y accesores actúan sobre la ventana dueña de su `this`, como en Chrome: YouTube enlaza el `pushState` de un marco en
 blanco al `history` de la página para navegar.
 
+Desde él se pide como desde la página: `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `EventSource`, IndexedDB y
+`caches` salen por ella, con su origen, su sitio, su partición, sus cookies y su CSP, y como en Chrome sin `Referer`; las URL
+relativas se resuelven contra su base. Al quitar el marco se cortan (salvo lo `keepalive` y las balizas) y sus conexiones se
+cierran. `requestAnimationFrame` y `requestIdleCallback` corren con los fotogramas de la página, después de los suyos.
+
 Ese documento tiene estilo y geometría propios y **se ve** en el hueco de su elemento (recortado a la caja de contenido, con sus
 esquinas, transformaciones, opacidad y filtros; transparente salvo fondo propio o un `color-scheme` distinto, como en Chrome;
 también uno dentro de otro). Tampoco se ven sus imágenes ni el

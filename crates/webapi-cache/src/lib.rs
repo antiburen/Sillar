@@ -11,4 +11,4 @@ use rsm_webapi_host::host;
 
 mod cache;
 
-pub use cache::{after_task, busy, install, receive, relay_down, relay_gone, relay_up, set_in_flight_limit_for_tests};
+pub use cache::{after_task, busy, install, receive, relay_down, relay_gone, relay_up, retired, set_in_flight_limit_for_tests};

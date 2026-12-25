@@ -26,7 +26,7 @@ Storage responde con el uso de la particion que fija el navegador (el de Cache S
 y el de IndexedDB que le pasa el broker), nunca el de otras. La cuota es la que anuncia Chrome (`CalculateReportedQuota`
 en `quota_manager_impl.cc`): el uso mas 10 GiB, igual en incognito, asi que no delata el modo ni el tamano del disco.
 `usageDetails` lleva `indexedDB` y `caches` solo si no son cero. `persisted()` y `persist()` dan `false`. Sin
-particion (origen opaco, o el documento inicial en blanco de un marco) rechazan con `TypeError`.
+particion (origen opaco) rechazan con `TypeError`.
 
 API en la pagina (`rsm-webapi-cache`, en JavaScript sobre primitivas de Rust): `caches` (`CacheStorage`: `match`,
 `has`, `open`, `delete`, `keys`) y `Cache` (`match`, `matchAll`, `add`, `addAll`, `put`, `delete`, `keys`), solo en
@@ -133,8 +133,6 @@ al guardar una sin numero, y en ambos casos solo consigue una opaca vacia.
 
 ## No soportado (por ahora)
 - `navigator.storage.getDirectory()` (OPFS) y `storageBuckets` no existen todavia.
-- En el documento inicial en blanco de un marco, `caches` y `navigator.storage` fallan (Chrome los atiende con la
-  particion de quien lo contiene).
 - Chrome, con discos de menos de 10 GiB, anuncia el disco redondeado; aqui siempre 10 GiB.
 - `addAll` no cancela las demas peticiones de red cuando una falla (se descartan sus respuestas).
 - La lista de URL de una respuesta guardada solo conserva la ultima y si hubo redireccion (`url` y `redirected`).

@@ -377,6 +377,10 @@ impl Window {
             for (c, realm) in &documents {
                 in_document(rt, *realm, |rt| crate::idb::after_task(c, rt));
                 rsm_webapi_cache::after_task(c);
+                for blank in crate::blank::descendants(c) {
+                    crate::blank::in_realm(rt, blank.realm, |rt| crate::idb::after_task(&blank.cx, rt));
+                    rsm_webapi_cache::after_task(&blank.cx);
+                }
             }
             crate::eventloop::task_ended();
         }));
@@ -1498,6 +1502,8 @@ impl Window {
     pub fn idb_message(&mut self, ctx: u32, data: &[u8]) {
         if ctx == 0 {
             crate::idb::receive(&self.cx, data);
+        } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
+            crate::idb::receive(&c, data);
         } else {
             crate::worker::idb_to_worker(&self.cx, ctx, data);
         }
@@ -1507,6 +1513,8 @@ impl Window {
     pub fn cache_message(&mut self, ctx: u32, data: &[u8]) {
         if ctx == 0 {
             rsm_webapi_cache::receive(&self.cx, data);
+        } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
+            rsm_webapi_cache::receive(&c, data);
         } else {
             rsm_webapi_cache::relay_down(&self.cx, ctx, data);
             crate::worker::cache_to_worker(&self.cx, ctx, data);
@@ -2139,6 +2147,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     cache_install: rsm_webapi_cache::install,
     cache_relay: rsm_webapi_cache::relay_up,
     cache_relay_gone: rsm_webapi_cache::relay_gone,
+    cache_retired: rsm_webapi_cache::retired,
     service_install: rsm_webapi_sw::install,
     service_scope: |cx, rt, start| {
         rsm_webapi_sw::scope(cx, rt, start)?;

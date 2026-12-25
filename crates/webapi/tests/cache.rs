@@ -483,17 +483,18 @@ fn respuestas_y_peticiones_especiales() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// El documento inicial en blanco de un marco no tiene particion propia: falla sin enviar.
+/// El documento en blanco de un marco que ya salio de el no tiene con quien hablar: falla sin
+/// enviar.
 #[test]
-fn marco_en_blanco_falla_sin_enviar() {
+fn marco_en_blanco_quitado_falla_sin_enviar() {
     let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: format!("{ORIGIN}/a.html"), ..Default::default() });
     let mut br = Browser::new();
     start(
         &mut w,
         &format!(
             "{R} const f = document.createElement('iframe'); document.body.append(f);
-             const cw = f.contentWindow;
-             log.push(typeof cw.caches + ' ' + await rej(cw.caches.open('a')) + ' ' + await rej(cw.caches.keys()));"
+             const cw = f.contentWindow, cs = cw.caches; f.remove();
+             log.push(typeof cs + ' ' + await rej(cs.open('a')) + ' ' + await rej(cs.keys()));"
         ),
     );
     pump(&mut w, &sh, &mut br, |_, _| {});
@@ -759,4 +760,28 @@ fn los_then_de_la_pagina_no_cambian_lo_que_se_guarda() {
          constructor: bueno, cuerpo de /red-constructor"
     );
     assert!(errs.is_empty(), "{errs:?}");
+}
+
+#[test]
+fn un_marco_en_blanco_usa_las_caches_de_la_pagina() {
+    let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: format!("{ORIGIN}/a.html"), ..Default::default() });
+    let mut br = Browser::new();
+    start(
+        &mut w,
+        "const f = document.body.appendChild(document.createElement('iframe')), cw = f.contentWindow;
+         const c = await cw.caches.open('v');
+         await c.put('/x', new cw.Response('hola'));
+         await c.add('/red');
+         log.push(c instanceof cw.Cache);
+         log.push(await (await (await caches.open('v')).match('/x')).text());
+         log.push((await c.match('/red')).status);
+         f.remove();
+         log.push((await caches.keys()).join());",
+    );
+    pump(&mut w, &sh, &mut br, |_, _| {});
+    assert_eq!(js(&mut w, "log.join('\\n')"), "true\nhola\n200\nv");
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+    // La despedida del marco llega al navegador, con su contexto y no con el de la pagina.
+    br.serve(&mut w, &sh);
+    assert!(br.gone.len() == 1 && br.gone[0] != 0, "{:?}", br.gone);
 }

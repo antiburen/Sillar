@@ -32,6 +32,9 @@ pub struct Blank {
     /// respuesta llega aqui y es de ellas. Lo mismo sus `WebSocket`.
     forwarded: RefCell<HashMap<RequestId, Child>>,
     sockets: RefCell<HashMap<WsId, Child>>,
+    /// Los documentos en blanco que hablan con el navegador (IndexedDB, Cache Storage) por esta,
+    /// por su numero de contexto.
+    channels: RefCell<HashMap<u32, Child>>,
     /// En un documento en blanco: el `sandbox` de su elemento cuando se creo.
     sandbox: Cell<BlankSandbox>,
     /// Marcos cuyo `sandbox` cambio con su documento ya puesto o pedido.
@@ -213,6 +216,18 @@ pub fn forwarded_socket(cx: &Cx, id: WsId, end: bool) -> Option<Child> {
     if end { m.remove(&id) } else { m.get(&id).cloned() }
 }
 
+/// Lo que el navegador conteste al contexto `ctx` es de `child`.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn open_channel(cx: &Cx, ctx: u32, child: Child) {
+    cx.blank.channels.borrow_mut().insert(ctx, child);
+}
+
+/// La ventana en blanco que habla por `cx` con el contexto `ctx`.
+#[doc(hidden)] // para rsm-webapi
+pub fn channel(cx: &Cx, ctx: u32) -> Option<Rc<Cx>> {
+    cx.blank.channels.borrow().get(&ctx).map(|c| c.cx.clone())
+}
+
 /// Apunta la URL `javascript:` que va a ejecutar el marco `n`; `false` si ya la ejecuto.
 #[doc(hidden)] // para rsm-webapi-frames
 pub fn note_javascript(cx: &Cx, n: NodeId, url: &str) -> bool {
@@ -268,7 +283,15 @@ fn drop_child(rt: &mut Runtime, c: Child) {
     let top = root(&c.cx);
     top.blank.forwarded.borrow_mut().retain(|_, k| k.realm != c.realm);
     top.blank.sockets.borrow_mut().retain(|_, k| k.realm != c.realm);
+    top.blank.channels.borrow_mut().retain(|_, k| k.realm != c.realm);
     in_realm(rt, c.realm, |rt| (crate::areas::areas().net_retired)(&c.cx, rt));
+    // El navegador cierra lo que tuviera abierto (como al terminar un worker).
+    if c.cx.idb.installed.get() {
+        let mut gone = Vec::new();
+        rsm_idb::tlv::frame(&rsm_idb::Item::List(vec![rsm_idb::Item::Num(f64::from(rsm_idb::engine::op::GONE))]), &mut gone);
+        c.cx.host().idb_send(0, gone);
+    }
+    (crate::areas::areas().cache_retired)(&c.cx);
     rt.remove_realm(c.realm);
 }
 

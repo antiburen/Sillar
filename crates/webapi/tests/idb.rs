@@ -534,3 +534,29 @@ fn request_events_never_reach_the_window() {
         log.push('listo');");
     assert_eq!(log, "listo");
 }
+
+#[test]
+fn un_marco_en_blanco_usa_las_bases_de_la_pagina() {
+    let (log, errs) = run(&format!(
+        "{P}
+        const f = document.body.appendChild(document.createElement('iframe')), cw = f.contentWindow;
+        const open = cw.indexedDB.open('a');
+        open.onupgradeneeded = () => open.result.createObjectStore('s');
+        const db = await p(open);
+        log.push(db instanceof cw.IDBDatabase);
+        const w = db.transaction('s', 'readwrite'); w.objectStore('s').put({{ n: 7 }}, 'k'); await done(w);
+        // La pagina ve la misma base.
+        const mine = await p(indexedDB.open('a'));
+        log.push((await p(mine.transaction('s').objectStore('s').get('k'))).n);
+        mine.close();
+        await new Promise(r => setTimeout(r));
+        // Al quitar el marco su conexion se cierra: subir de version no queda bloqueado.
+        f.remove();
+        const up = indexedDB.open('a', 2);
+        up.onblocked = () => log.push('bloqueada');
+        log.push((await p(up)).version);
+        "
+    ));
+    assert_eq!(log, "true\n7\n2");
+    assert!(errs.is_empty(), "{errs:?}");
+}

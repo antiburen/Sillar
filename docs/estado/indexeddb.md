@@ -46,5 +46,4 @@ No soportado o pendiente:
   después de todos los oyentes de ese evento (la transacción sigue activa).
 - Un `Proxy` de un array se acepta como clave; `Float16Array` no existe (un `SharedArrayBuffer` da `DataCloneError`,
   como en Chrome).
-- El documento inicial en blanco de un marco lanza `SecurityError` al usar IndexedDB.
 - Sin eventos de cuota del sistema ni `navigator.storage`; sin Storage Buckets.

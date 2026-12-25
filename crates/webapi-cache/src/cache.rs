@@ -167,9 +167,9 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
             "allowed",
             0,
             Box::new(|cx, _, _| {
-                // El documento inicial en blanco de un marco no tiene canal propio con el navegador.
+                // Un documento en blanco que ya salio de su marco no tiene con quien hablar.
                 let o = cx.page.borrow().origin();
-                Ok(Value::boolean(!o.is_opaque() && !crate::blank::is_blank_frame(cx) && !cx.page.borrow().data_blocked))
+                Ok(Value::boolean(!o.is_opaque() && !crate::blank::is_retired(cx) && !cx.page.borrow().data_blocked))
             }),
         ),
         ("isRequest", 1, Box::new(|cx, rt, call| Ok(Value::boolean(crate::fetchobj::request_parts(cx, rt, call.arg(0))?.is_some())))),
@@ -702,6 +702,23 @@ pub fn relay_gone(cx: &Cx, ctx: u32) {
     let mut b = Vec::new();
     frame(&Call::Gone.encode(0), &mut b);
     cx.host().cache_send(ctx, b);
+}
+
+/// El documento en blanco `cx` salio de su marco: lo que tenia en vuelo deja de contar y el
+/// navegador cierra su corriente.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn retired(cx: &Cx) {
+    let Some(s) = state_if(cx) else { return };
+    s.out.borrow_mut().clear();
+    s.sent.borrow_mut().clear();
+    let held = s.in_flight.replace(0);
+    if held > 0 {
+        IN_FLIGHT.with(|f| f.set(f.get() - held));
+        unblock();
+    }
+    let mut b = Vec::new();
+    frame(&Call::Gone.encode(0), &mut b);
+    cx.host().cache_send(0, b);
 }
 
 /// Este documento espera sitio: se le avisara cuando otro lo libere.

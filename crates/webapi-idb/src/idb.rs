@@ -166,9 +166,9 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
             "allowed",
             0,
             Box::new(|cx, _, _| {
-                // El documento inicial en blanco de un marco no tiene canal propio con el navegador.
+                // Un documento en blanco que ya salio de su marco no tiene con quien hablar.
                 let o = cx.page.borrow().origin();
-                Ok(Value::boolean(!o.is_opaque() && !crate::blank::is_blank_frame(cx)))
+                Ok(Value::boolean(!o.is_opaque() && !crate::blank::is_retired(cx)))
             }),
         ),
         ("blocked", 0, Box::new(|cx, _, _| Ok(Value::boolean(cx.page.borrow().data_blocked)))),
