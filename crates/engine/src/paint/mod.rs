@@ -473,7 +473,7 @@ impl<'a> Painter<'a> {
                     FilterOp::Saturate(v) => Filter::Saturate(*v),
                     FilterOp::Sepia(v) => Filter::Sepia(*v),
                     FilterOp::DropShadow(d) => {
-                        Filter::DropShadow { offset: Point::new(d.x * k, d.y * k), blur: d.blur * k / 2.0, color: util::color(st.resolve_color(&d.color)) }
+                        Filter::DropShadow { offset: Point::new(d.x * k, d.y * k), blur: d.blur * k, color: util::color(st.resolve_color(&d.color)) }
                     }
                     FilterOp::Url(_) => continue,
                 });

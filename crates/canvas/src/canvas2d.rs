@@ -22,6 +22,8 @@ use std::sync::Arc;
 
 /// Desenfoque maximo (desviacion tipica) de sombras y filtros.
 const MAX_SIGMA: f32 = 100.0;
+/// Lo que la capa de un dibujo con filtros puede salirse del lienzo por cada lado.
+const FILTER_MARGIN: f32 = 1024.0;
 /// Baldosas maximas para pintar un patron.
 const MAX_TILES: usize = 16_384;
 /// Pixeles de una capa por cada hilo mas que la pinta. Las ordenes de un lienzo son muchas,
@@ -242,6 +244,14 @@ fn area_of(r: Rect, w: u32, h: u32) -> Option<Area> {
 fn intersect(a: Area, b: Area) -> Option<Area> {
     let r = (a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3));
     (r.2 > r.0 && r.3 > r.1).then_some(r)
+}
+
+/// La parte `area` de una capa de cuatro bytes por pixel que cubre `from`, que la contiene.
+fn crop(layer: &[u8], from: Area, area: Area) -> Vec<u8> {
+    let row = (from.2 - from.0) as usize * 4;
+    let (at, len) = ((area.0 - from.0) as usize * 4, (area.2 - area.0) as usize * 4);
+    let rows = layer.chunks_exact(row).skip((area.1 - from.1) as usize).take((area.3 - area.1) as usize);
+    rows.flat_map(|r| &r[at..at + len]).copied().collect()
 }
 
 /// Los operadores que tambien cambian lo que queda fuera de la forma dibujada.
@@ -471,7 +481,7 @@ impl GfxCanvas {
         for f in &st.filters {
             match f {
                 w::CanvasFilter::Blur(s) => reach += 3.0 * s.min(MAX_SIGMA),
-                w::CanvasFilter::DropShadow { dx, dy, blur, .. } => reach += dx.abs().max(dy.abs()) + 3.0 * (blur / 2.0).min(MAX_SIGMA),
+                w::CanvasFilter::DropShadow { dx, dy, blur, .. } => reach += dx.abs().max(dy.abs()) + 3.0 * blur.min(MAX_SIGMA),
                 _ => {}
             }
         }
@@ -503,8 +513,15 @@ impl GfxCanvas {
         if tiled && !unbounded && st.filters.is_empty() && !self.old_way() {
             return self.paint_tiles(st, area, items);
         }
-        let mut layer = self.render_layer(area, items);
-        self.filter(&mut layer, area, &st.filters);
+        // El desenfoque y la sombra toman tambien de lo que cae fuera del lienzo: la capa se
+        // dibuja y filtra con ese margen y despues se queda la parte de dentro.
+        let m = reach.ceil().clamp(0.0, FILTER_MARGIN) as i32;
+        let wide = (area.0 - m, area.1 - m, area.2 + m, area.3 + m);
+        let mut layer = self.render_layer(wide, items);
+        self.filter(&mut layer, wide, &st.filters);
+        if m > 0 {
+            layer = crop(&layer, wide, area);
+        }
         let mask = self.clip_mask(&st.clip, area);
         self.composite(&layer, area, mask.as_deref(), st.alpha, st.op);
     }
@@ -593,7 +610,7 @@ impl GfxCanvas {
                         *px = [m(c.b), m(c.g), m(c.r), a as u8];
                     }
                     if b > 0.0 {
-                        blur(&mut shadow, w, h, 4, (b / 2.0).min(MAX_SIGMA));
+                        blur(&mut shadow, w, h, 4, b.min(MAX_SIGMA));
                     }
                     let (ox, oy) = (dx.round() as i64, dy.round() as i64);
                     let src = layer.to_vec();

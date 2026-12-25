@@ -614,3 +614,40 @@ fn gradients_towards_transparent_keep_their_colour() {
     let got = pixel(&raster(&t.paint(), 101, 20), 101, 50, 15);
     assert!(got.0 == 255 && (125..=129).contains(&got.1) && (125..=129).contains(&got.2), "css: {got:?}");
 }
+
+/// El tercer largo de `drop-shadow()` es la desviacion tipica, no el doble (`shadowBlur`,
+/// `box-shadow`): en el lienzo, en una imagen SVG y en la pagina.
+#[test]
+fn drop_shadow_blurs_by_its_whole_length() {
+    let mut t = page(
+        "<div style='width:30px;height:80px;background:#000;filter:drop-shadow(30px 0 6px red)'></div>\
+         <canvas id=c width=150 height=80 style='display:block'></canvas><canvas id=s width=150 height=80></canvas><script>window.x = c.getContext('2d');</script>",
+    );
+    t.js("x.filter = 'drop-shadow(30px 0px 6px red)'; x.fillRect(0, 0, 30, 80);");
+    t.js(r#"
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="80"><rect width="30" height="80" style="filter:drop-shadow(30px 0px 6px red)"/></svg>';
+        const im = new Image(); im.onload = () => { window.y = s.getContext('2d'); y.drawImage(im, 0, 0); };
+        im.src = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    "#);
+    t.settle();
+    // Lo que da Chrome (alfa de la sombra, de 30 a 60 px, en estas columnas).
+    let chrome = [(30, 136), (42, 250), (50, 241), (55, 197), (60, 119), (65, 45), (72, 4)];
+    let r = raster(&t.paint(), 800, 600);
+    for (x, want) in chrome {
+        let got = [px(&mut t, "x", x, 40)[3], px(&mut t, "y", x, 40)[3], 255 - i32::from(pixel(&r, 800, x, 40).1)];
+        assert!(got.iter().all(|a| (a - want).abs() <= 10), "columna {x}: {got:?} y Chrome {want}");
+    }
+}
+
+/// El desenfoque y la sombra de `filter` cuentan lo que cae fuera del lienzo.
+#[test]
+fn canvas_filters_see_beyond_the_edge() {
+    let mut t = page("<canvas id=c width=150 height=80></canvas><script>window.x = c.getContext('2d');</script>");
+    t.js("x.filter = 'blur(6px)'; x.fillRect(-100, -100, 1000, 1000);");
+    for (cx, cy) in [(0, 0), (0, 40), (75, 0)] {
+        assert_eq!(px(&mut t, "x", cx, cy)[3], 255, "{cx},{cy}");
+    }
+    t.js("x.clearRect(0, 0, 150, 80); x.filter = 'drop-shadow(100px 0px 4px red)'; x.fillRect(-80, 0, 40, 80);");
+    let a = [20, 40, 59].map(|cx| px(&mut t, "x", cx, 40)[3]);
+    assert!((a[0] - 140).abs() <= 10 && a[1] >= 254 && (a[2] - 140).abs() <= 10, "{a:?}");
+}

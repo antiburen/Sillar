@@ -95,7 +95,7 @@ fn function(op: &FilterOp, computed: Option<&ComputedStyle>, current: Color) -> 
         FilterOp::Sepia(v) => Filter::Sepia(*v),
         FilterOp::DropShadow(d) => Filter::DropShadow {
             offset: Point::new(d.x, d.y),
-            blur: d.blur / 2.0,
+            blur: d.blur,
             color: match computed {
                 Some(c) => util::color(c.resolve_color(&d.color)),
                 None if matches!(d.color, rsm_css::Color::Current) => current,
