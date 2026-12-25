@@ -85,13 +85,17 @@ enum I {
 
 /// Cuerpo de una repeticion que no se puede seguir de dos formas: alternativas que son caracteres
 /// seguidos, sin capturas, y que no empiezan por el mismo. Basta con recordar donde acaba cada
-/// iteracion, y las que miden igual ocupan una sola entrada de la pila.
+/// iteracion, y las que miden igual ocupan una sola entrada de la pila. Todo el cuerpo puede ser un
+/// grupo que captura: se queda con la ultima iteracion.
 #[derive(Debug)]
 struct Det {
     /// Las instrucciones de un caracter de cada alternativa.
     alts: Vec<Vec<I>>,
     min: u32,
     max: u32,
+    greedy: bool,
+    /// El grupo que rodea al cuerpo.
+    cap: Option<u32>,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -227,7 +231,8 @@ fn deterministic<'n>(body: &'n Node, fl: Flags, sets: &[Set]) -> Option<Vec<Vec<
         Node::Alt(v) => v.as_slice(),
         one => std::slice::from_ref(one),
     };
-    if fl.icase || alternatives.len() > MAX_DET_ATOMS {
+    // Con `i` no se sabe por que caracteres empieza cada una; con una sola no hace falta.
+    if alternatives.len() > MAX_DET_ATOMS || (fl.icase && alternatives.len() > 1) {
         return None;
     }
     let mut seen = Set::new();
@@ -1243,9 +1248,13 @@ impl C<'_> {
                     self.prog[at as usize] = split(at + 1, self.here());
                     return Ok(());
                 }
-                if greedy
-                    && !back
-                    && let Some(alternatives) = deterministic(b, self.flags, self.sets)
+                let (cap, body) = match b {
+                    Node::Group(inner, Some(g)) => (Some(*g), ungrouped(inner)),
+                    other => (None, other),
+                };
+                if !back
+                    && max > 1
+                    && let Some(alternatives) = deterministic(body, self.flags, self.sets)
                 {
                     let mut alts = Vec::with_capacity(alternatives.len());
                     for atoms in alternatives {
@@ -1255,7 +1264,7 @@ impl C<'_> {
                         }
                         alts.push(self.prog.split_off(start));
                     }
-                    self.dets.push(Det { alts, min, max });
+                    self.dets.push(Det { alts, min, max, greedy, cap });
                     self.prog.push(I::Det(self.dets.len() as u32 - 1));
                     return Ok(());
                 }
@@ -1394,7 +1403,10 @@ enum Bt {
     Run(u32, u32, u32),
     /// Lo mismo cuando cada iteracion mide lo que dice el [`Bt::Stride`] de debajo.
     Strides(u32, u32, u32),
-    Stride(u32),
+    /// (lo que mide cada iteracion, lo que mide la que acaba en la posicion minima o 0 si no la hay)
+    Stride(u32, u32),
+    /// Repeticion perezosa: (la instruccion, posicion, iteraciones hechas), para hacer otra.
+    More(u32, u32, u32),
 }
 const _: () = assert!(std::mem::size_of::<Bt>() <= 16);
 
@@ -1644,15 +1656,25 @@ impl M<'_, '_> {
                 I::Det(d) => {
                     let re = self.re;
                     let det = &re.dets[d as usize];
-                    // `floor`: donde acaba la iteracion `min`; `from`: donde empiezan las que miden
-                    // como la ultima.
-                    let (mut n, mut floor, mut from, mut stride) = (0u32, (det.min == 0).then_some(pos), pos, 0usize);
-                    while n < det.max
+                    let want = if det.greedy { det.max } else { det.min };
+                    // `floor`: donde acaba la iteracion `min`. Las que miden como la ultima empiezan
+                    // en `from`, y `before` mide la que acaba alli.
+                    let (mut n, mut floor, mut from) = (0u32, (det.min == 0).then_some(pos), pos);
+                    let (mut stride, mut before) = (0usize, 0usize);
+                    // Para volver atras de la repeticion entera: lo que el grupo tenia antes.
+                    if let Some(g) = det.cap {
+                        for slot in [g * 2, g * 2 + 1] {
+                            self.stack.push(Bt::Cap(slot, pack(self.caps[slot as usize])));
+                        }
+                    }
+                    while n < want
                         && let Some(end) = det.alts.iter().find_map(|a| self.sequence(a, pos))
                     {
                         if end - pos != stride {
-                            self.push_strides(pc + 1, floor, from, pos, stride);
-                            (from, stride) = (pos, end - pos);
+                            if det.greedy {
+                                self.push_strides(pc + 1, floor, from, pos, stride, before);
+                            }
+                            (before, from, stride) = (stride, pos, end - pos);
                         }
                         pos = end;
                         n = n.saturating_add(1);
@@ -1664,7 +1686,12 @@ impl M<'_, '_> {
                             self.checkpoint()?;
                         }
                     }
-                    self.push_strides(pc + 1, floor, from, pos, stride);
+                    self.capture(det.cap, pos, stride);
+                    if det.greedy {
+                        self.push_strides(pc + 1, floor, from, pos, stride, before);
+                    } else if n >= det.min && n < det.max {
+                        self.stack.push(Bt::More(pc, pack(pos), n));
+                    }
                     n >= det.min
                 }
                 I::SetReg(r, v) => {
@@ -1742,15 +1769,36 @@ impl M<'_, '_> {
                     }
                     Some(Bt::Strides(p, lo, hi)) => {
                         // Se cede una iteracion.
-                        let Some(&Bt::Stride(stride)) = self.stack.last() else { return Err(Halt::Limit) };
+                        let Some(&Bt::Stride(stride, at_lo)) = self.stack.last() else { return Err(Halt::Limit) };
                         pos = (hi - stride) as usize;
-                        if pos > lo as usize {
+                        let more = pos > lo as usize;
+                        if more {
                             self.stack.push(Bt::Strides(p, lo, pack(pos)));
+                        }
+                        // La instruccion de antes de la continuacion es la repeticion.
+                        if let I::Det(d) = self.re.prog[p as usize - 1] {
+                            let last = if more { stride } else { at_lo };
+                            self.capture(self.re.dets[d as usize].cap, pos, last as usize);
                         }
                         pc = p;
                         break;
                     }
-                    Some(Bt::Stride(_)) => {}
+                    Some(Bt::Stride(..)) => {}
+                    Some(Bt::More(p, at, n)) => {
+                        let re = self.re;
+                        let I::Det(d) = re.prog[p as usize] else { return Err(Halt::Limit) };
+                        let det = &re.dets[d as usize];
+                        let at = at as usize;
+                        if let Some(end) = det.alts.iter().find_map(|a| self.sequence(a, at)) {
+                            let n = n.saturating_add(1);
+                            self.capture(det.cap, end, end - at);
+                            if n < det.max {
+                                self.stack.push(Bt::More(p, pack(end), n));
+                            }
+                            (pc, pos) = (p + 1, end);
+                            break;
+                        }
+                    }
                     None => return Ok(None),
                 }
             }
@@ -1760,14 +1808,26 @@ impl M<'_, '_> {
 
 impl M<'_, '_> {
     /// Apunta las iteraciones de `stride` unidades que van de `from` a `to`, de las que se pueden
-    /// ceder las que no bajen de `floor`.
-    fn push_strides(&mut self, pc: u32, floor: Option<usize>, from: usize, to: usize, stride: usize) {
+    /// ceder las que no bajen de `floor`. `before` mide la iteracion que acaba en `from`.
+    fn push_strides(&mut self, pc: u32, floor: Option<usize>, from: usize, to: usize, stride: usize, before: usize) {
         if let Some(floor) = floor
             && stride > 0
             && to > floor.max(from)
         {
-            self.stack.push(Bt::Stride(pack(stride)));
+            let at_lo = if floor > from { stride } else { before };
+            self.stack.push(Bt::Stride(pack(stride), pack(at_lo)));
             self.stack.push(Bt::Strides(pc, pack(floor.max(from)), pack(to)));
+        }
+    }
+
+    /// El grupo de una repeticion se queda con la iteracion de `len` unidades que acaba en `end`;
+    /// con 0 no ha habido ninguna.
+    #[inline]
+    fn capture(&mut self, group: Option<u32>, end: usize, len: usize) {
+        if let Some(g) = group {
+            let (a, b) = if len == 0 { (NONE, NONE) } else { (end - len, end) };
+            self.caps[g as usize * 2] = a;
+            self.caps[g as usize * 2 + 1] = b;
         }
     }
 }

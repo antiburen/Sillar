@@ -23,6 +23,10 @@ fn linear_patterns_work_on_long_strings() {
         r"/[\s\S]*?x/.test('a'.repeat(4000000) + 'x')",
         r"!/\w+@/.test('abcdefgh '.repeat(400000))",
         r"/^(?:ab|c)*$/.test('abc'.repeat(1000000))",
+        r"/^(a|b)*c/.exec('ab'.repeat(1000000) + 'c')[1] === 'b'",
+        r"/(.|\n)*?x/.exec('a\n'.repeat(1500000) + 'x')[1] === '\n'",
+        r#"/"([^"\\]|\\.)*"/.exec('"' + 'ab\\n'.repeat(750000) + '"')[1] === '\\n'"#,
+        r"/^(a|bc)*$/.exec('abc'.repeat(1000000))[1] === 'bc'",
     ] {
         assert_eq!(ev(&mut rt, src), "true", "{src}");
     }
@@ -55,6 +59,58 @@ fn the_shortcuts_match_what_backtracking_matches() {
             }
         }
         bad.slice(0, 8).join(' | ') || 'igual'
+    "#;
+    assert_eq!(ev(&mut rt, src), "igual");
+}
+
+/// Repeticiones al azar, con y sin grupo que captura, dentro de otras, con retroceso, miradas y
+/// referencias: el atajo da lo mismo que el motor general. A este se le obliga con un `(?=)` en el
+/// cuerpo, que no cambia lo que casa.
+#[test]
+fn repetitions_capture_the_same_as_backtracking() {
+    let mut rt = Runtime::new(Limits::default());
+    let src = r#"
+        let seed = 7;
+        const random = n => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+        const pick = a => a[random(a.length)];
+        const atoms = ['a', 'b', 'c', 'x', '"', '\\\\', '.', '[ab]', '[^a]', '\\n', '\\d', '\u{1F600}'];
+        const sequence = () => { let s = pick(atoms); while (!random(3)) s += pick(atoms); return s; };
+        const body = () => { const v = [sequence()]; for (let i = random(3); i > 0; i--) v.push(sequence()); return v.join('|'); };
+        const quantifier = () => pick(['*', '+', '{2,}', '{1,3}', '{0,2}', '{3}', '{2,5}', '?']) + (random(3) ? '' : '?');
+        const units = ['a', 'b', 'c', 'x', '"', '\\', '\n', '1', '\u{1F600}', 'ab', 'bc'];
+        const subject = () => { let s = ''; const few = [pick(units), pick(units), pick(units)]; for (let i = random(16); i > 0; i--) s += random(4) ? pick(few) : pick(units); return s; };
+        const shown = (re, s, from) => {
+            re.lastIndex = from;
+            try {
+                const m = re.exec(s);
+                return JSON.stringify(m && [...m, m.index, m.indices]) + re.lastIndex;
+            } catch (e) { return 'sin pasos'; }
+        };
+        const bad = [];
+        let matched = 0, total = 0;
+        for (let round = 0; round < 6000; round++) {
+            const b = body(), q = quantifier(), capture = random(4) > 0;
+            const open = capture ? (random(5) ? '(' : '(?<g>') : '(?:';
+            const before = pick(['', '', '^', 'a', '"']), after = pick(['', 'c', '$', 'x', '"', 'a', 'ab', capture ? '\\1' : 'b']);
+            const around = pick(['@', '@', '@', '(?:@;?)*', '(?:@c)+?', '(?=@)', '(?!@)a', '(?<=@)', '(@)', '(?:@|b)*']);
+            const make = inner => before + around.replace('@', () => inner) + after;
+            const fast = make(open + b + ')' + q), slow = make(open + '(?=)(?:' + b + '))' + q);
+            const flags = pick(['', 'u', 'v', 'g', 'y', 'd', 'gd', 'uy', 'i', 'du', 's']);
+            let one, two;
+            try { two = new RegExp(slow, flags); } catch (e) { continue; }
+            one = new RegExp(fast, flags);
+            for (let i = 0; i < 12; i++) {
+                const s = subject(), from = random(3) ? 0 : random(s.length + 1);
+                const y = shown(two, s, from);
+                // Sin referencia no hay con que comparar; que solo se quede sin pasos el atajo si es fallo.
+                if (y === 'sin pasos') continue;
+                const x = shown(one, s, from);
+                total++;
+                if (x[0] === '[') matched++;
+                if (x !== y) bad.push('/' + fast + '/' + flags + ' ' + JSON.stringify(s) + ' ' + from + ' ' + x + ' ' + y);
+            }
+        }
+        total > 50000 && matched > 10000 ? bad.slice(0, 8).join(' | ') || 'igual' : 'pocas: ' + matched + '/' + total
     "#;
     assert_eq!(ev(&mut rt, src), "igual");
 }

@@ -169,6 +169,7 @@ No soportado o pendiente:
 - `Date` aplica la tabla de cambios de hora que le dé el anfitrión; sin ella, un desplazamiento fijo.
 - Topes de una búsqueda de `RegExp`: 12 millones de pasos, más 16 por unidad del texto cuando la puede cortar la
   interrupción (se pregunta cada 65 536 pasos), y una pila de retroceso de 4 millones de entradas de 16 bytes (64 MiB),
-  que no cuenta en el montón de la página y no queda reservada. `(?:a|b)*`, `(?:[^"\\]|\\.)*` y otras repeticiones
-  voraces cuyas alternativas empiezan por caracteres distintos no guardan una entrada por iteración.
+  que no cuenta en el montón de la página y no queda reservada. Las repeticiones cuyas alternativas empiezan por
+  caracteres distintos, como `(?:a|b)*`, `([^"\\]|\\.)*` o `(.|\n)*?`, no guardan una entrada por iteración, aunque
+  el cuerpo entero sea un grupo que captura; con capturas o miradas dentro del cuerpo, sí.
 - El límite de memoria es una estimación del motor, no contrastada con la RAM real del proceso.
