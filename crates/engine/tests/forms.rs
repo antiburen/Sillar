@@ -862,9 +862,18 @@ fn a_select_opens_with_one_click_when_the_page_has_scripts() {
     assert_eq!(t.js("s.value"), "uno");
     t.key(Key::Enter).settle();
     assert_eq!(t.js("s.value"), "dos");
-    // Si el foco se va, la lista se cierra.
-    t.click_on("s").settle();
+    // Si el foco se va, la lista se cierra: se pinta lo mismo que sin haberla abierto, que con el foco
+    // en `x` son ademas su borde y su cursor.
+    let items = |t: &mut Test| format!("{:?}", t.paint().items);
     t.js("x.focus(); 0");
     t.settle();
-    assert_eq!(t.paint().items.len(), closed);
+    let unopened = items(&mut t);
+    t.js("x.blur(); 0");
+    t.settle();
+    let blurred = t.paint().items.len();
+    t.click_on("s").settle();
+    assert!(t.paint().items.len() > blurred, "la lista se abre otra vez");
+    t.js("x.focus(); 0");
+    t.settle();
+    assert_eq!(items(&mut t), unopened);
 }
