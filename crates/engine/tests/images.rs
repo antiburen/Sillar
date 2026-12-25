@@ -217,6 +217,9 @@ fn a_loose_image_is_used_again_without_asking() {
 #[test]
 fn draw_image_takes_a_decode_under_way() {
     let mut t = Test::scripted();
+    // Se comparan valores exactos: sin la perturbacion de lecturas, que cambia el bit bajo de algun
+    // pixel segun una clave distinta en cada proceso.
+    t.script.as_mut().expect("scripts").canvas_noise = false;
     // Mas imagenes que hilos de decodificacion hay como mucho: alguna tiene que estar en cola.
     let mut body = String::from(
         "<!DOCTYPE html><style>img{position:absolute;left:0;top:0;display:none}canvas{display:none}</style><canvas id=c width=6 height=1></canvas>",
