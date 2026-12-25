@@ -495,6 +495,37 @@ salir
     assert_eq!(difference(&quiet, "pagina.png", "seguida.png"), 0.0, "{}", quiet.dir.display());
 }
 
+/// Tras una presentacion que no llega a tiempo, la interfaz no vuelve a esperar ninguna mientras
+/// sigan llegando tarde: agota la espera una sola vez, no en cada una, y lo que se pinta entretanto
+/// acaba en pantalla. Cada presentacion de la prueba tarda 900 ms: cuantas veces se agota la
+/// espera no depende de lo deprisa que vaya el equipo.
+#[test]
+fn only_the_first_late_present_is_waited_for() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let Some(_) = hardware() else {
+        omitida("sin GPU de hardware");
+        return;
+    };
+    let page = "data:text/html,<body style='margin:0;background:%23258'><i style='position:absolute;left:20px;top:20px;width:30px;height:30px;background:%23c62'></i><style>i{animation:c .5s steps(10) 12 forwards}@keyframes c{to{background:%230f0}}</style>";
+    let script = "esperar_gpu
+esperar_carga
+esperar_pixeles gpu
+esperar 8000
+capturar_tal_cual a-trozos.png
+gpu gpu.txt
+capturar entera.png
+salir
+";
+    let o = run_app_with("tarde-una", script, Some("presenta-tarde"), None, false, |o| o.urls = vec![page.into()]);
+    assert_not_hung(&o);
+    let r = o.reports();
+    let timeouts = r[0].lines().find_map(|l| l.strip_prefix("esperas_gpu_agotadas ")?.parse::<u64>().ok());
+    assert!(timeouts == Some(1) && window_pixels(&r[0]).1 > 0, "{}", r[0]);
+    assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
+}
+
 #[test]
 fn presents_by_gpu_and_falls_back_on_crash() {
     if sandbox::is_sandboxed_child() {

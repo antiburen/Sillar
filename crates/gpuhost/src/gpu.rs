@@ -58,6 +58,10 @@ const MAX_PINGS: usize = 64;
 /// GDI en el acto (el latido decide aparte si el proceso esta colgado): como mucho un instante
 /// sin pintar.
 pub const PRESENT_TIMEOUT: Duration = Duration::from_millis(300);
+/// Una presentacion que tarda esto en confirmarse es lenta (sin nadie mirando, con la sesion
+/// bloqueada o desconectada, el sistema las retiene): desde entonces no se espera ninguna hasta que
+/// una se confirme antes, o el hilo de la ventana pasaria en la espera casi todo su tiempo.
+const SLOW_PRESENT: Duration = Duration::from_millis(100);
 /// Sin confirmar una presentacion en este tiempo, la ventana vuelve a GDI.
 const STALL_LIMIT: Duration = Duration::from_secs(2);
 /// Cuanto se espera una lectura de lo presentado antes de darla por fallida.
@@ -314,6 +318,15 @@ struct Surfaces {
     answered: HashMap<u32, Option<u64>>,
 }
 
+/// Confirmaciones de presentaciones.
+#[derive(Default)]
+struct Presented {
+    /// Por superficie, el numero de la ultima y cuando llego.
+    done: HashMap<u32, (u32, Instant)>,
+    /// Superficies cuya ventana no la espera: al confirmarse hay que despertar a la interfaz.
+    wake: HashSet<u32>,
+}
+
 pub(crate) struct Proc {
     process: SandboxedProcess,
     chan: AsyncChannel,
@@ -323,7 +336,7 @@ pub(crate) struct Proc {
     /// Respuestas recibidas (`Pong` y `Presented`): el latido mira si avanzan.
     replies: AtomicU64,
     surfaces: Mutex<Surfaces>,
-    presented: Mutex<HashMap<u32, u32>>,
+    presented: Mutex<Presented>,
     cv: Condvar,
     /// La lectura pedida de una superficie.
     #[cfg(feature = "pruebas")]
@@ -497,6 +510,8 @@ pub(crate) struct Inner {
     epoch: AtomicU32,
     /// La espera mas larga de la interfaz a este proceso (ms) desde que se leyo.
     max_wait: AtomicU64,
+    /// Fotogramas en que la interfaz agoto [`PRESENT_TIMEOUT`] esperando.
+    timeouts: AtomicU64,
     /// Vaciados de video que algun proceso quedo debiendo contestar.
     drains: AtomicU32,
 }
@@ -523,6 +538,7 @@ impl GpuHost {
             next_surface: AtomicU32::new(1),
             epoch: AtomicU32::new(0),
             max_wait: AtomicU64::new(0),
+            timeouts: AtomicU64::new(0),
             drains: AtomicU32::new(0),
         });
         if start {
@@ -563,6 +579,12 @@ impl GpuHost {
     /// unica es la de cada fotograma, acotada por [`PRESENT_TIMEOUT`]).
     pub fn take_max_wait(&self) -> Duration {
         Duration::from_millis(self.inner.max_wait.swap(0, Ordering::AcqRel))
+    }
+
+    /// Cuantas veces, desde la ultima llamada, la interfaz agoto la espera de una presentacion
+    /// (pruebas).
+    pub fn take_timeouts(&self) -> u64 {
+        self.inner.timeouts.swap(0, Ordering::AcqRel)
     }
 
     /// Motivos de las ultimas caidas.
@@ -897,7 +919,7 @@ impl Inner {
             stuck: AtomicBool::new(false),
             replies: AtomicU64::new(0),
             surfaces: Mutex::new(Surfaces::default()),
-            presented: Mutex::new(HashMap::new()),
+            presented: Mutex::default(),
             cv: Condvar::new(),
             #[cfg(feature = "pruebas")]
             reading: Mutex::new(None),
@@ -954,9 +976,16 @@ impl Inner {
             FromGpu::SurfaceReady { surface, handle } => self.surface_answer(p, surface, Some(handle)),
             FromGpu::SurfaceFailed { surface } => self.surface_answer(p, surface, None),
             FromGpu::Presented { surface, seq } => {
-                lock(&p.presented).insert(surface, seq);
+                let wake = {
+                    let mut g = lock(&p.presented);
+                    g.done.insert(surface, (seq, Instant::now()));
+                    g.wake.remove(&surface)
+                };
                 p.replies.fetch_add(1, Ordering::AcqRel);
                 p.cv.notify_all();
+                if wake {
+                    (self.waker)();
+                }
             }
             FromGpu::DeviceLost { reason } => self.gone(p, &format!("dispositivo perdido: {reason}")),
             #[cfg(not(feature = "pruebas"))]
@@ -1122,6 +1151,8 @@ pub struct GpuWindow {
     waiting: Option<(u32, Instant)>,
     /// Hubo cambios que no se pudieron subir mientras se esperaba: falta una presentacion.
     behind: bool,
+    /// La ultima confirmacion tardo [`SLOW_PRESENT`] o mas: no se espera la siguiente.
+    slow: bool,
     _view: SurfaceView,
 }
 
@@ -1205,6 +1236,7 @@ impl GpuPending {
                 complete: false,
                 waiting: None,
                 behind: false,
+                slow: false,
                 _view: v,
             }),
             Err(_) => {
@@ -1258,8 +1290,34 @@ impl GpuWindow {
         self.complete && (self.width, self.height) == (width, height)
     }
 
+    /// Cuando se confirmo la presentacion `seq`, si ya lo esta.
+    fn confirmation(&self, seq: u32) -> Option<Instant> {
+        lock(&self.proc.presented).done.get(&self.id).filter(|d| d.0 == seq).map(|d| d.1)
+    }
+
     fn confirmed(&self, seq: u32) -> bool {
-        lock(&self.proc.presented).get(&self.id) == Some(&seq)
+        self.confirmation(seq).is_some()
+    }
+
+    /// Espera hasta `deadline` a que se confirme `seq`. Si no llega, su confirmacion despertara a
+    /// la interfaz.
+    fn wait_presented(&self, seq: u32, deadline: Instant) -> std::io::Result<bool> {
+        let p = &self.proc;
+        let mut g = lock(&p.presented);
+        loop {
+            if g.done.get(&self.id).is_some_and(|d| d.0 == seq) {
+                return Ok(true);
+            }
+            if !p.alive() {
+                return Err(std::io::Error::other("proceso de GPU terminado"));
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                g.wake.insert(self.id);
+                return Ok(false);
+            }
+            g = p.cv.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
     }
 
     /// Suelta la copia propia de la ventana (4 bytes por pixel) mientras no se ve. Lo ya
@@ -1327,7 +1385,8 @@ impl GpuWindow {
 
     /// Como [`Window::draw`], y compone `videos` y los lienzos WebGL `gl` debajo. Si una presentacion no se confirma en
     /// [`PRESENT_TIMEOUT`], sigue en la GPU y sube los cambios al confirmar (sin parpadeo); sin
-    /// confirmar en [`STALL_LIMIT`], fuera.
+    /// confirmar en [`STALL_LIMIT`], fuera. Tras una lenta ([`SLOW_PRESENT`]) no se espera ninguna:
+    /// se sigue por ese mismo camino hasta que una se confirme pronto.
     pub fn draw(
         &mut self,
         width: u32,
@@ -1344,7 +1403,8 @@ impl GpuWindow {
         let len = width as usize * height as usize * 4;
         let same = (self.width, self.height) == (width, height);
         if let Some((seq, at)) = self.waiting {
-            if self.confirmed(seq) {
+            if let Some(done) = self.confirmation(seq) {
+                self.slow = done.saturating_duration_since(at) >= SLOW_PRESENT;
                 self.waiting = None;
             } else if at.elapsed() >= STALL_LIMIT {
                 return Err(std::io::Error::other("el proceso de GPU no presenta"));
@@ -1357,6 +1417,9 @@ impl GpuWindow {
                     self.complete = false;
                 }
                 return Ok(());
+            } else if self.wait_presented(seq, at + PRESENT_TIMEOUT)? {
+                // Cambio de tamano: hace falta otra memoria, y antes se deja el plazo de siempre.
+                self.waiting = None;
             } else {
                 return Err(std::io::Error::other("el proceso de GPU no presenta a tiempo"));
             }
@@ -1384,28 +1447,19 @@ impl GpuWindow {
         if !self.proc.send(&ToGpu::Present { surface: self.id, seq, width, height, full, damage, videos: videos.to_vec(), gl: gl.to_vec() }) {
             return Err(std::io::Error::other("proceso de GPU terminado"));
         }
-        // Se espera a que lo suba: hasta entonces no se puede volver a escribir la memoria.
+        // Hasta que lo suba no se puede volver a escribir la memoria. Se espera, salvo tras una
+        // lenta: entonces lo que se pinte entretanto va a la copia propia. Una entera se espera
+        // siempre, que antes de ella la superficie no tiene que ensenar.
         let start = Instant::now();
-        let deadline = start + PRESENT_TIMEOUT;
-        let p = &self.proc;
-        let mut g = lock(&p.presented);
-        let r = loop {
-            if g.get(&self.id) == Some(&seq) {
-                break Ok(true);
-            }
-            if !p.alive() {
-                break Err(std::io::Error::other("proceso de GPU terminado"));
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break Ok(false);
-            }
-            g = p.cv.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
-        };
-        drop(g);
-        let waited = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.host.max_wait.fetch_max(waited, Ordering::AcqRel);
-        if !r? {
+        let patient = !self.slow || full;
+        let done = self.wait_presented(seq, if patient { start + PRESENT_TIMEOUT } else { start })?;
+        let waited = start.elapsed();
+        self.host.max_wait.fetch_max(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), Ordering::AcqRel);
+        if patient && !done {
+            self.host.timeouts.fetch_add(1, Ordering::AcqRel);
+        }
+        self.slow = !done || waited >= SLOW_PRESENT;
+        if !done {
             self.waiting = Some((seq, start));
         }
         self.complete = true;
