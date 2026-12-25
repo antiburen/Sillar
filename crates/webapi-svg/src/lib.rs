@@ -10,10 +10,11 @@ mod matrix;
 use rsm_dom::{Namespace, NodeId};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::element::this_element;
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
+use rsm_webapi_core::range::set_selection_points;
 use rsm_webapi_host::host::{Rect, SvgChar};
 use std::rc::Rc;
 
@@ -108,17 +109,26 @@ fn chars(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Vec<SvgChar>> {
     Ok(cx.with_host(|h, d| h.svg_text(d, n)))
 }
 
-/// Indice de caracter (`unsigned long`), con `IndexSizeError` si no existe.
-fn char_index(cx: &Cx, rt: &mut Runtime, call: &CallInfo, len: usize, method: &str) -> Res<usize> {
-    let v = to_num(cx, rt, call.arg(0))?;
-    // ToUint32: un negativo da la vuelta y queda fuera de rango.
-    let i = if v.is_finite() { v.trunc().rem_euclid(4_294_967_296.0) as usize } else { 0 };
+/// Un `unsigned long`: un negativo da la vuelta.
+fn unsigned(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<usize> {
+    let v = to_num(cx, rt, v)?;
+    Ok(if v.is_finite() { v.trunc().rem_euclid(4_294_967_296.0) as usize } else { 0 })
+}
+
+/// `IndexSizeError` si el caracter `i` de `len` no existe.
+fn check_index(cx: &Cx, rt: &mut Runtime, i: usize, len: usize, method: &str) -> Res<usize> {
     if i < len {
         return Ok(i);
     }
-    let text =
-        format!("Failed to execute '{method}' on 'SVGTextContentElement': The charnum provided ({i}) is greater than or equal to the maximum bound ({len}).");
+    let than = if i == len { "greater than or equal to" } else { "greater than" };
+    let text = format!("Failed to execute '{method}' on 'SVGTextContentElement': The charnum provided ({i}) is {than} the maximum bound ({len}).");
     Err(dom_err(cx, rt, "IndexSizeError", &text))
+}
+
+/// El primer argumento como indice de caracter.
+fn char_index(cx: &Cx, rt: &mut Runtime, call: &CallInfo, len: usize, method: &str) -> Res<usize> {
+    let i = unsigned(cx, rt, call.arg(0))?;
+    check_index(cx, rt, i, len, method)
 }
 
 fn one_char(cx: &Cx, rt: &mut Runtime, call: &CallInfo, method: &str) -> Res<SvgChar> {
@@ -141,9 +151,20 @@ pub fn text_content(c: Cls) -> Cls {
             need(cx, rt, call, 2, "getSubStringLength")?;
             let c = chars(cx, rt, call)?;
             let i = char_index(cx, rt, call, c.len(), "getSubStringLength")?;
-            let n = to_num(cx, rt, call.arg(1))?;
-            let n = if n.is_finite() { n.trunc().rem_euclid(4_294_967_296.0) as usize } else { 0 };
+            let n = unsigned(cx, rt, call.arg(1))?;
             Ok(Value::number(advance(&c[i..i.saturating_add(n).min(c.len())])))
+        })
+        .method("selectSubString", 2, |cx, rt, call| {
+            need(cx, rt, call, 2, "selectSubString")?;
+            let node = this_element(cx, rt, call)?;
+            let from = unsigned(cx, rt, call.arg(0))?;
+            let count = unsigned(cx, rt, call.arg(1))?;
+            let len = chars(cx, rt, call)?.len();
+            check_index(cx, rt, from, len, "selectSubString")?;
+            if let Some((anchor, focus)) = cx.with_host(|h, d| h.svg_text_span(d, node, from, count)) {
+                set_selection_points(cx, rt, anchor, focus)?;
+            }
+            UNDEF
         })
         .method("getStartPositionOfChar", 1, |cx, rt, call| {
             let c = one_char(cx, rt, call, "getStartPositionOfChar")?;

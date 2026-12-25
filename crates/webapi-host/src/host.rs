@@ -1428,6 +1428,12 @@ pub trait Host {
         let _ = (doc, node);
         Vec::new()
     }
+    /// Los puntos del DOM que `selectSubString` elige: desde la unidad UTF-16 `from` del `<text>`
+    /// o `<tspan>` `node`, `count` caracteres.
+    fn svg_text_span(&mut self, doc: &Document, node: NodeId, from: usize, count: usize) -> Option<((NodeId, u32), (NodeId, u32))> {
+        let _ = (doc, node, from, count);
+        None
+    }
     /// `isPointInFill` y, con `stroke`, `isPointInStroke`: el punto, en unidades de usuario del
     /// elemento.
     fn svg_point_in(&mut self, doc: &Document, node: NodeId, at: (f64, f64), stroke: bool) -> bool {

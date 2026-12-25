@@ -509,7 +509,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `feTile` y `feTurbulence`), con sus
   atributos reflejados (como Chrome, `feImage` no tiene `crossOrigin`);
   `setStdDeviation` escribe el atributo (Chrome no). `marker.orient` se ve como `orientType`, `orientAngle` (`SVGAngle`)
-  y `setOrientTo*`. Falta `selectSubString`. `requiredExtensions` y
+  y `setOrientTo*`. `requiredExtensions` y
   `systemLanguage` (`SVGStringList`) deciden lo que se dibuja, tambien en `<switch>`; no en los patrones ni las mascaras.
 - `DataTransfer` para los objetos que crea un script (`new DataTransfer()`) y los de los eventos del portapapeles: no hay
   arrastrar y soltar (tampoco `dragstart` del usuario), y `setDragImage` no hace nada.

@@ -30,7 +30,7 @@ mod util;
 
 pub use clip::{Clip, html_clip};
 pub use filter::{Reference, Stage, html_filter, stages};
-pub use geometry::{Geometry, ctm, geometry, point_in, text_chars, viewport_of};
+pub use geometry::{Geometry, ctm, geometry, point_in, text_chars, text_span, viewport_of};
 pub use hit::{hit_test, path_contains};
 pub use image::Pictures;
 pub use mask::html_mask;

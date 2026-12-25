@@ -30,6 +30,38 @@ fn run(code: &str) -> String {
     t.js(code)
 }
 
+/// `selectSubString` elige en el DOM lo mismo que Chrome 159 (`sel.js`).
+#[test]
+fn text_is_selected_by_characters() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body><svg width=300 height=200><text id=w y=20>  ab   cd  </text><text id=e y=40>a\u{1f600}b</text>\
+         <text id=n y=60>ab<tspan style='display:none'>XX</tspan>cd<!--c-->ef</text><text id=s y=80>ab<tspan id=in>cdef</tspan>gh</text></svg>\
+         <script>const where = (n, o) => (n.data ?? n.nodeName) + ':' + o;\
+         function pick(e, a, b) { e.selectSubString(a, b); const s = getSelection(); return where(s.anchorNode, s.anchorOffset) + ' ' + where(s.focusNode, s.focusOffset) }\
+         const fail = f => { try { f() } catch (x) { return x.name + ' ' + x.message.replace(/^.*?: /, '') } };</script>",
+    );
+    assert_eq!(
+        t.js("[pick(w, 0, 3), pick(w, 2, 2), pick(w, 4, 9)].join('|')"),
+        "  ab   cd  :2   ab   cd  :5|  ab   cd  :4   ab   cd  :8|  ab   cd  :8   ab   cd  :9"
+    );
+    assert_eq!(
+        t.js("[pick(e, 1, 1), pick(e, 2, 1), pick(e, 1, 2)].join('|')"),
+        "a\u{1f600}b:1 a\u{1f600}b:3|a\u{1f600}b:3 a\u{1f600}b:4|a\u{1f600}b:1 a\u{1f600}b:4"
+    );
+    assert_eq!(
+        t.js("[pick(n, 1, 3), pick(n, 2, 1), pick(s, 1, 0), pick(s, 2, 4), pick(document.getElementById('in'), 3, 9)].join('|')"),
+        "ab:1 cd:2|cd:0 cd:1|ab:1 ab:1|cdef:0 cdef:4|cdef:3 cdef:4"
+    );
+    assert_eq!(
+        t.js("[fail(() => s.selectSubString(8, 1)), fail(() => s.selectSubString(9, 1)), fail(() => s.getRotationOfChar(9)), fail(() => s.selectSubString(1))].join('|')"),
+        "IndexSizeError The charnum provided (8) is greater than or equal to the maximum bound (8).|\
+         IndexSizeError The charnum provided (9) is greater than the maximum bound (8).|\
+         IndexSizeError The charnum provided (9) is greater than the maximum bound (8).|\
+         TypeError 2 arguments required, but only 1 present."
+    );
+}
+
 #[test]
 fn text_is_measured_where_it_is_painted() {
     // Cada caracter avanza lo mismo en una fuente monoespaciada.

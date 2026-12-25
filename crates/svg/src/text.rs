@@ -63,6 +63,8 @@ pub(super) struct TextLayout {
     elements: Vec<Element>,
     /// Caracter y elemento que lo contiene.
     chars: Vec<(char, usize, bool)>,
+    /// El nodo de texto de cada uno y donde esta en el, en unidades UTF-16.
+    origin: Vec<(NodeId, u32)>,
 }
 
 /// Un caracter para los scripts, en unidades UTF-16.
@@ -182,6 +184,24 @@ impl TextLayout {
         if pts.is_empty() { Rect::default() } else { bounds(&pts) }
     }
 
+    /// Los puntos del DOM donde empieza y acaba lo que va desde la unidad UTF-16 `from` de `node`
+    /// y dura `count` caracteres, como lo cuenta `selectSubString` de Chrome: desde la segunda
+    /// mitad de un par se empieza en el siguiente.
+    pub(crate) fn span(&self, node: NodeId, from: usize, count: usize) -> Option<((NodeId, u32), (NodeId, u32))> {
+        let range = self.range_of(node);
+        let mut units = 0;
+        let first = range.clone().find(|&k| {
+            let here = units;
+            units += self.chars.get(k).map_or(0, |c| c.0.len_utf16());
+            here >= from
+        });
+        let first = first.unwrap_or(range.end);
+        let after = |k: usize| Some(self.origin.get(k).copied()?).map(|(n, at)| (n, at.saturating_add(self.chars[k].0.len_utf16() as u32)));
+        let start = if first < range.end { self.origin.get(first).copied()? } else { after(range.end.checked_sub(1)?)? };
+        let last = first.saturating_add(count).min(range.end);
+        Some((start, if last > first { after(last - 1)? } else { start }))
+    }
+
     /// Los caracteres de `node` en unidades UTF-16.
     pub(crate) fn char_boxes(&self, node: NodeId) -> Vec<CharBox> {
         let range = self.range_of(node);
@@ -266,12 +286,16 @@ impl Renderer<'_> {
             let Some(node) = doc.get(c) else { continue };
             if let Some(text) = node.as_text() {
                 let preserve = t.elements[e].preserve;
+                let mut offset = 0u32;
                 for ch in text.chars().take(MAX_CHARS.saturating_sub(t.chars.len())) {
+                    let at = offset;
+                    offset = offset.saturating_add(ch.len_utf16() as u32);
                     let space = matches!(ch, ' ' | '\n' | '\t' | '\r' | '\x0c');
                     if space && !preserve && t.chars.last().is_none_or(|l| l.0 == ' ') {
                         continue;
                     }
                     t.chars.push((if space { ' ' } else { ch }, e, preserve));
+                    t.origin.push((c, at));
                 }
                 continue;
             }
@@ -300,10 +324,11 @@ impl Renderer<'_> {
     /// Coloca el texto de `n`, un `<text>` con el estado `st`.
     pub(super) fn layout_text(&self, n: NodeId, st: &State) -> TextLayout {
         let root = self.text_element(n, st.clone(), 0, false, 0);
-        let mut t = TextLayout { clusters: Vec::new(), elements: vec![root], chars: Vec::new() };
+        let mut t = TextLayout { clusters: Vec::new(), elements: vec![root], chars: Vec::new(), origin: Vec::new() };
         self.collect_text(0, &mut t, 0);
         if t.chars.last().is_some_and(|l| l.0 == ' ' && !l.2) {
             t.chars.pop();
+            t.origin.pop();
         }
         let len = t.chars.len();
         t.elements[0].chars.end = len;

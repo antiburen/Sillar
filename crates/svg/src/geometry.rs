@@ -195,6 +195,21 @@ pub fn text_chars(
     Some(r.layout_text(text, st?).char_boxes(node))
 }
 
+/// Donde cae en el DOM lo que `selectSubString` elige de un `<text>` o `<tspan>` (ver `TextLayout::span`).
+pub fn text_span(
+    doc: &Document,
+    styles: Option<(&StyleEngine, &super::Hidden)>,
+    shaper: &TextShaper,
+    node: NodeId,
+    viewport: (f32, f32),
+    from: usize,
+    count: usize,
+) -> Option<((NodeId, u32), (NodeId, u32))> {
+    let (r, chain) = chain(doc, styles, shaper, node, viewport, None)?;
+    let (text, st) = text_root(&r, &chain)?;
+    r.layout_text(text, st?).span(node, from, count)
+}
+
 /// Las transformaciones de las unidades de usuario de `node`: a las del viewport mas cercano
 /// (`getCTM`) y a la caja de contenido del `<svg>` mas externo, de `viewport` px.
 pub fn ctm(

@@ -1086,6 +1086,13 @@ impl w::Host for Bridge {
                 .collect()
         })
     }
+    fn svg_text_span(&mut self, doc: &Document, node: NodeId, from: usize, count: usize) -> Option<((NodeId, u32), (NodeId, u32))> {
+        self.fresh(doc, None, |v| {
+            let o = Bridge::svg_outer(v, doc, node)?;
+            let shaper = v.shared.shaper();
+            crate::svg::text_span(doc, Some((&v.styles, &v.svg_hidden.1)), &shaper, node, o.size, from, count)
+        })
+    }
     fn svg_ctm(&mut self, doc: &Document, node: NodeId) -> Option<(w::Matrix2d, w::Matrix2d)> {
         self.fresh(doc, None, |v| {
             v.styles.style(node)?;
