@@ -889,6 +889,12 @@ impl w::Host for Bridge {
             if start.0 == end.0
                 && let Some(t) = text(start.0)
             {
+                // Un rango vacio dentro de un texto es el cursor: una caja sin ancho, como en
+                // Chrome y Firefox. Los editores la miden para colocar sus menus.
+                if start.1 == end.1 {
+                    let at = rsm_layout::TextPosition { node: start.0, offset: utf16_to_byte(&t, start.1) };
+                    return v.layout.caret_rect(at).map(rect).into_iter().collect();
+                }
                 return v.layout.range_rects(start.0, utf16_to_byte(&t, start.1)..utf16_to_byte(&t, end.1)).into_iter().map(rect).collect();
             }
             // Como en el estandar (CSSOM View): el trozo elegido de cada texto y las cajas de los

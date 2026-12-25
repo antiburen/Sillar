@@ -543,3 +543,27 @@ fn hostile_dom_content() {
     }
     assert_eq!(e.memory_usage().0, 2);
 }
+
+/// Listas de medios hostiles: el texto del CSSOM (`media`, `mediaText`) se escribe con la pila
+/// acotada, tambien en un hilo con poca, y no crece mas que la entrada por una constante.
+#[test]
+fn hostile_media_lists_serialize_with_a_bounded_stack_and_size() {
+    let n = 100_000;
+    let cases = [
+        ("parentesis", format!("{}color{}", "(".repeat(n), ")".repeat(n))),
+        ("not", format!("{}color{}", "not (".repeat(n), ")".repeat(n))),
+        ("sin cerrar", "(".repeat(n)),
+        ("espacios", format!("{}color{}", "( ".repeat(n), " )".repeat(n))),
+        ("comas", ",".repeat(n)),
+    ];
+    let small = std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+        for (what, media) in cases {
+            timed(what, || {
+                let text = MediaList::parse_str(&media).text;
+                assert!(text.len() <= 10 * media.len() + 16, "{what}: {}", text.len());
+                parse(&format!("@media {media} {{ p {{ color: red }} }}"));
+            });
+        }
+    });
+    small.unwrap().join().unwrap();
+}

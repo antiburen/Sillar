@@ -1722,6 +1722,24 @@ fn media_queries_serialize_like_chrome() {
     );
 }
 
+/// Un rango vacio dentro de un texto mide donde estaria el cursor (un rectangulo sin ancho); en
+/// un limite entre elementos o en texto sin caja, nada.
+#[test]
+fn collapsed_ranges_in_text_have_a_caret_rect() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><style>body{margin:0}div{font:16px/20px monospace}</style><div id=d>abcd</div><div id=h style='display:none'>zz</div>");
+    t.js("const at = (n, i) => { const r = document.createRange(); r.setStart(n, i); r.collapse(true); return r; };\
+          const whole = document.createRange(); whole.selectNodeContents(d); const w = whole.getBoundingClientRect();");
+    assert_eq!(
+        t.js("[0, 2, 4].map(i => { const r = at(d.firstChild, i), b = r.getBoundingClientRect(); return [r.getClientRects().length, b.width, Math.round(b.x / (w.width / 4)), b.height === w.height, b.y === w.y].join(' ') }).join()"),
+        "1 0 0 true true,1 0 2 true true,1 0 4 true true"
+    );
+    assert_eq!(
+        t.js("[at(d, 0), at(d, 1), at(h.firstChild, 1)].map(r => r.getClientRects().length + ' ' + r.getBoundingClientRect().height).join()"),
+        "0 0,0 0,0 0"
+    );
+}
+
 /// Cada nodo de texto que se anade a un `<style>` (o se quita) cambia su hoja, como en Chrome:
 /// Aphrodite (Khan Academy) mete asi sus reglas y sin esto solo valian las primeras. Un `<script>`
 /// vacio se ejecuta al recibir su texto, una sola vez.
