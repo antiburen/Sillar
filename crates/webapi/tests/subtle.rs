@@ -23,9 +23,8 @@ fn pump(w: &mut rsm_webapi::Window, n: usize) -> String {
     }
 }
 
-/// Una `CryptoKey` de otro realm (marco en blanco) no se confunde con ninguna de esta ventana: cada
-/// realm tiene su tabla de objetos y la otra no es suya. Usarla se rechaza (`TypeError`) en las dos
-/// direcciones; clonarla da una clave de la ventana que la pide.
+/// Una `CryptoKey` de otro realm del mismo origen (marco en blanco) sirve como en Chrome en las dos
+/// direcciones, tambien dentro de un algoritmo; clonarla da una clave de la ventana que la pide.
 #[test]
 fn claves_de_otro_realm() {
     let (mut w, _) = secure();
@@ -46,11 +45,15 @@ fn claves_de_otro_realm() {
           try { const c = structuredClone(k); log.push('clon ' + (c instanceof CryptoKey)); } catch (e) { log.push('clon ' + e.name); }
           try { const c = cw.structuredClone(mine); log.push('clon en marco ' + (c instanceof cw.CryptoKey)); } catch (e) { log.push('clon marco ' + e.name); }
           try { const s = await crypto.subtle.sign.call(cw.crypto.subtle, 'HMAC', mine, new Uint8Array([1])); log.push('this ajeno ' + s.byteLength); } catch (e) { log.push('this ajeno ' + e.name); }
+          // Dentro de un algoritmo: la publica del marco en un `deriveBits` de la ventana.
+          const ec = { name: 'ECDH', namedCurve: 'P-256' };
+          const [a, b] = [await crypto.subtle.generateKey(ec, false, ['deriveBits']), await cw.crypto.subtle.generateKey(ec, false, ['deriveBits'])];
+          try { const s = await crypto.subtle.deriveBits({ name: 'ECDH', public: b.publicKey }, a.privateKey, 128); log.push('derivados ' + s.byteLength); } catch (e) { log.push(e.name); }
         })().catch(e => log.push('fallo ' + e));
         "#,
     );
-    let r = pump(&mut w, 7);
-    assert_eq!(r, "false true|TypeError|TypeError|marco TypeError|clon true|clon en marco true|this ajeno TypeError");
+    let r = pump(&mut w, 8);
+    assert_eq!(r, "false true|aceptada 32|exportada 64|marco acepta la de la ventana 32|clon true|clon en marco true|this ajeno 32|derivados 16");
 }
 
 /// Los metodos de `SubtleCrypto` exigen un `SubtleCrypto` como `this`: si no, la promesa se rechaza

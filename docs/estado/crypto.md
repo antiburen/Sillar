@@ -9,7 +9,8 @@ Operaciones: `encrypt`, `decrypt`, `sign`, `verify`, `digest`, `generateKey`, `d
 `exportKey` (raw, spki, pkcs8 y jwk), `wrapKey` y `unwrapKey`. `CryptoKey` con `type`, `extractable`, `algorithm` y `usages`
 (los dos ultimos, el mismo objeto en cada lectura). Los errores son los de la especificacion, en su orden. `CryptoKey` se puede
 clonar (`structuredClone`, `postMessage` a workers y a otras ventanas, IndexedDB): lleva su material, como en Chrome. Fuera de
-un contexto seguro no existen `crypto.subtle`, `SubtleCrypto` ni `CryptoKey`.
+un contexto seguro no existen `crypto.subtle`, `SubtleCrypto` ni `CryptoKey`. Una clave, un `SubtleCrypto` o su `this` de
+otro documento del mismo origen (un marco en blanco) sirven como en Chrome, con la ventana duena del objeto.
 
 Todo es de CNG salvo la composicion de modos (CTR y AES-KW sobre AES-ECB, HKDF sobre HMAC, etiquetas cortas de GCM),
 Ed25519 (CNG no lo tiene) y X25519 (el de CNG rechaza claves publicas que RFC 7748 admite), en Rust y en tiempo constante
@@ -75,9 +76,5 @@ sistema), Ed25519 y P-521 en certificados, y PSS con parametros distintos de los
   512 y 8192: `OperationError`. Importar claves con otros exponentes, y de hasta 16384 bits, si funciona.
 - Lo barato (y, sin hilos, todo) se resuelve en la misma llamada, no en una tarea aparte como pide la especificacion: el
   resultado ya esta cuando vuelve la llamada y sus reacciones corren en el siguiente punto de control de microtareas.
-- `CryptoKey` de otro realm (un marco en blanco del mismo runtime) como argumento o al clonarla: hoy `TypeError` y
-  `DataCloneError`. WebIDL acepta cualquier objeto que implemente la interfaz sea cual sea su realm y Chrome acepta las claves
-  de un iframe del mismo origen; se hara, con revision, cuando un sitio lo necesite. Como `this`, en cambio, una clave o un
-  `SubtleCrypto` de otro realm se atienden con la ventana duena del objeto, como en el resto de interfaces.
 - En workers y en documentos en blanco las operaciones se hacen en la llamada (sin hilos aparte).
 - Algoritmos modernos (ML-KEM, ML-DSA, AES-OCB, ChaCha20-Poly1305, SHA-3, Argon2, KMAC), Ed448 y X448, y `SubtleCrypto.supports`.

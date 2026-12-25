@@ -190,6 +190,8 @@ pub(crate) struct CryptoKeyData(pub Arc<c::Key>);
 
 #[doc(hidden)] // interno de rsm-webapi
 pub fn key_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<Arc<c::Key>> {
+    // La de otro documento del mismo origen vale: su material se lee donde esta.
+    let cx = &*rsm_webapi_core::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
     cx.s.borrow().objs.get(d).and_then(ObjData::area::<CryptoKeyData>).map(|k| k.0.clone())
 }
