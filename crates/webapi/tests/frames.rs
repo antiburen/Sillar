@@ -1635,3 +1635,25 @@ fn un_marco_en_blanco_hereda_la_csp_para_sus_peticiones() {
     let pedidas: Vec<String> = sh.fetches.borrow().iter().map(|r| r.1.url.clone()).collect();
     assert_eq!(pedidas, ["https://api.test/si"]);
 }
+
+/// `fetch` pide por la ventana que sea su `this`, no por la que se lo dio.
+#[test]
+fn fetch_llamado_sobre_un_marco_pide_por_el() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        "window.log = []; const f = document.body.appendChild(document.createElement('iframe')); window.f = f;
+         const cw = window.cw = f.contentWindow;
+         fetch.call(cw, '/del-marco').catch(() => log.push('cortada'));
+         cw.fetch.call(window, '/de-la-pagina').catch(() => log.push('la de la pagina no'));
+         fetch.call(cw, new Request('/con-request')).catch(() => log.push('cortada'));
+         fetch('/suelta'); 1",
+    );
+    let pedidas: Vec<(RequestId, FetchRequest)> = sh.fetches.borrow().clone();
+    let sin_referente: Vec<bool> = pedidas.iter().map(|r| r.1.referrer.source.as_deref() == Some("")).collect();
+    assert_eq!(sin_referente, [true, false, true, false], "{pedidas:?}");
+    js(&mut w, "f.remove(); 1");
+    w.run_tasks(100);
+    assert_eq!(sh.aborted.borrow().len(), 2, "solo las del marco: {:?}", sh.aborted.borrow());
+    assert_eq!(js(&mut w, "log.join()"), "cortada,cortada");
+}
