@@ -60,6 +60,8 @@ struct Sites {
     port: u16,
     /// `MARCA RUTA CLAVE`: la marca es el host pedido y la clave, el `Authorization` o `-`.
     log: Arc<Mutex<Vec<String>>>,
+    /// `RUTA Sec-Fetch-Site`, en el mismo orden.
+    from: Arc<Mutex<Vec<String>>>,
 }
 
 impl Sites {
@@ -160,12 +162,13 @@ fn sites() -> Sites {
     let port = first.local_addr().unwrap().port();
     let second = TcpListener::bind(("127.0.0.2", port)).unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
+    let from = Arc::new(Mutex::new(Vec::new()));
     for (mark, l) in [("A", first), ("B", second)] {
-        let log = log.clone();
+        let (log, from) = (log.clone(), from.clone());
         std::thread::spawn(move || {
             for s in l.incoming() {
                 let Ok(mut s) = s else { continue };
-                let log = log.clone();
+                let (log, from) = (log.clone(), from.clone());
                 std::thread::spawn(move || {
                     while let Some(head) = read_head(&mut s) {
                         let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
@@ -174,6 +177,8 @@ fn sites() -> Sites {
                             .find_map(|l| l.split_once(':').filter(|h| h.0.eq_ignore_ascii_case("authorization")).map(|h| h.1.trim().to_string()))
                             .unwrap_or_else(|| "-".into());
                         log.lock().unwrap().push(format!("{mark} {path} {auth}"));
+                        let site = head.lines().find_map(|l| l.split_once(':').filter(|h| h.0.eq_ignore_ascii_case("sec-fetch-site")).map(|h| h.1.trim()));
+                        from.lock().unwrap().push(format!("{path} {}", site.unwrap_or("-")));
                         let cookie = head.lines().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("paso=1"));
                         let (status, page) = answer_to(&path, &auth, cookie, port);
                         let out = format!(
@@ -188,7 +193,7 @@ fn sites() -> Sites {
             }
         });
     }
-    Sites { port, log }
+    Sites { port, log, from }
 }
 
 /// Ejecuta el navegador con `script`; devuelve, por cada linea de la pestana activa anotada con
@@ -514,6 +519,37 @@ fn a_frame_that_goes_back_asks_as_who_requested_it_first() {
     let (said, log) = run("historia", &script);
     assert_eq!(said, [""], "{log}");
     assert_eq!(s.asked("/p/dir/pagina"), ["A /p/dir/pagina?vuelta -"; 2], "{log}");
+}
+
+/// Volver a una pagina con contrasena a la que llevo otro sitio, olvidada la clave: se pide otra
+/// vez como de ese otro sitio, se pregunta, y la clave no sale antes de contestar.
+#[test]
+fn going_back_to_a_page_another_site_led_to_asks_again_and_keeps_the_password() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        format!("navegar http://127.0.0.2:{}/?otro\n", s.port),
+        title("listo-otro"),
+        format!("js location.href = 'http://127.0.0.1:{}/p/dir/pagina?llegada'\n", s.port),
+        sign_in("u", "clave"),
+        title("dentro-llegada"),
+        go(s.port, "/?fin"),
+        title("listo-fin"),
+        "orden borrar_sitio\norden volver\nesperar_dialogo 120\ninforme informe.txt\n".into(),
+        sign_in("u", "clave"),
+        title("dentro-llegada"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("vuelta", &script);
+    assert_eq!(said.len(), 1, "{log}");
+    assert!(said[0].contains("127.0.0.1"), "{said:?}\n{log}");
+    let (without, with) = ("A /p/dir/pagina?llegada -".to_string(), format!("A /p/dir/pagina?llegada {FIRST}"));
+    assert_eq!(s.asked("/p/dir/pagina"), [without.clone(), with.clone(), without, with], "{log}");
+    let from: Vec<String> = s.from.lock().unwrap().iter().filter(|l| l.starts_with("/p/dir/pagina?")).cloned().collect();
+    assert_eq!(from, ["/p/dir/pagina?llegada cross-site"; 4], "{log}");
 }
 
 /// El usuario y la contrasena de `XMLHttpRequest.open` se usan sin preguntar, y no salen en la
