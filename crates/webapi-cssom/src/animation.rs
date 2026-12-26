@@ -1,12 +1,14 @@
 //! Web Animations (`Element.animate()` y compania). La API y el reloj estan en
 //! `animations.js`; aqui solo se pasa al integrador lo que hay que pintar.
 
+use crate::timeline;
 use rsm_css::PseudoElement;
 use rsm_css::values::{AnimationDirection, AnimationFillMode, CssValue};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
+use rsm_webapi_host::timeline::LinkClock;
 use std::rc::Rc;
 
 /// Fotogramas clave por animacion y bytes de declaraciones por fotograma como maximo.
@@ -27,6 +29,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .static_method("frames", 1, css_frames)
         .static_method("control", 7, css_control)
         .static_method("onCss", 1, on_css)
+        .static_method("sample", 7, timeline::sample)
+        .static_method("cssTimeline", 1, timeline::css_timeline)
+        .static_method("parseRange", 2, timeline::parse_range)
+        .static_method("parseInset", 1, timeline::parse_inset)
         .static_method("pseudo", 1, pseudo_selector)
         .plain(rt, reg);
     let setup = rt.eval_internal(include_str!("animations.js"), "rsm:animations").map_err(|e| cx.jerr(e))?;
@@ -152,10 +158,9 @@ fn record(cx: &Cx, rt: &mut Runtime, a: &CssAnimation) -> Res<Value> {
         Value::boolean(a.finished),
         Value::boolean(a.cancelled),
         Value::boolean(a.removed),
-        match a.timeline {
+        match &a.link {
             None => Value::UNDEFINED,
-            Some(None) => Value::NULL,
-            Some(Some(p)) => Value::number(f64::from(p)),
+            Some(link) => timeline::css_link(rt, link)?,
         },
     ];
     array(rt, &items)
@@ -224,6 +229,23 @@ fn css_control(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let control = match &*what {
         "cancel" => CssControl::Cancel,
         "detach" => CssControl::Detach,
+        "linked" => {
+            let (kind, value) = (number(cx, rt, call.arg(2))?, number(cx, rt, call.arg(3))?);
+            CssControl::Linked {
+                clock: match kind as i32 {
+                    1 => LinkClock::Start(value),
+                    2 => LinkClock::Hold(value),
+                    _ => LinkClock::Auto,
+                },
+                rate: number(cx, rt, call.arg(4))?,
+                paused: rt.to_boolean(call.arg(5)),
+                own: rt.to_boolean(call.arg(6)),
+            }
+        }
+        "range" => {
+            let (start, end) = (to_str(cx, rt, call.arg(2))?, to_str(cx, rt, call.arg(3))?);
+            CssControl::Range(Box::new(timeline::range_of(&start, &end)))
+        }
         "playback" => CssControl::Playback {
             time: number(cx, rt, call.arg(2))? / 1000.0,
             rate: number(cx, rt, call.arg(3))?,
@@ -309,6 +331,10 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         direction: AnimationDirection::from_keyword(&prop_str(cx, rt, spec, "dir")?).unwrap_or(AnimationDirection::Normal),
         fill: AnimationFillMode::from_keyword(&prop_str(cx, rt, spec, "fill")?).unwrap_or(AnimationFillMode::None),
         easing: prop_str(cx, rt, spec, "e")?.chars().take(1024).collect(),
+        link: {
+            let link = prop(cx, rt, spec, "l")?;
+            timeline::script_link(cx, rt, link)?
+        },
         current_time: finite(prop_num(cx, rt, spec, "t")?),
         rate: finite(prop_num(cx, rt, spec, "r")?),
         paused: {

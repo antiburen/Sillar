@@ -5,7 +5,17 @@ use crate::anim::{Animation, Animations, Clock, Event};
 use rsm_css::PseudoElement;
 use rsm_css::values::{AnimationTimeline, RangeBound};
 use rsm_dom::NodeId;
+use rsm_webapi_host::timeline::{CssLink, LinkClock, TimelinePosition, TimelineRef};
 use std::time::Instant;
+
+/// Que linea sigue una ligada.
+#[derive(Clone, PartialEq, Debug)]
+pub enum LinkSource {
+    /// La de `animation-timeline`.
+    Css(AnimationTimeline),
+    /// La que le puso un script.
+    Own(TimelineRef),
+}
 
 /// Donde esta la linea de tiempo de una animacion.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -17,8 +27,8 @@ pub enum TimelineState {
     /// Donde esta dentro del tramo que la animacion ocupa (`animation-range`): 0 en su principio
     /// y 1 en su final, y fuera de ellos antes o despues. `edge` dice que el desplazamiento esta
     /// en un tope, donde el final del tramo aun es parte de la fase activa (web-animations-2,
-    /// "at timeline boundary").
-    At { at: f32, edge: bool },
+    /// "at timeline boundary"). `now` y `range` son lo mismo en fracciones de la linea entera.
+    At { at: f32, edge: bool, now: f32, range: (f32, f32) },
 }
 
 /// `animation-range-start` y `animation-range-end` de una ligada.
@@ -42,7 +52,7 @@ pub type NamedRanges = [(f32, f32); 7];
 pub struct Query<'a> {
     pub node: NodeId,
     pub pseudo: Option<PseudoElement>,
-    pub timeline: &'a AnimationTimeline,
+    pub timeline: &'a LinkSource,
     pub range: &'a Attachment,
     /// Tiene fotogramas clave en tramos con nombre: hacen falta las medidas de estos.
     pub named: bool,
@@ -72,8 +82,12 @@ enum Phase {
 }
 
 pub(crate) struct Link {
-    pub(crate) timeline: AnimationTimeline,
+    pub(crate) timeline: LinkSource,
     pub(crate) range: Attachment,
+    /// Desde donde cuenta: su principio de tramo, o lo que un script haya puesto.
+    pub(crate) clock: LinkClock,
+    /// Lo que dura el efecto en el tramo, si ya viene en fracciones de el (las de scripts).
+    pub(crate) span: Option<f32>,
     pub(crate) ranges: Option<NamedRanges>,
     pub(crate) state: TimelineState,
     /// La duracion es la que sale de repartir la linea: a los scripts aun no se les da.
@@ -88,13 +102,15 @@ pub(crate) struct Link {
 impl Link {
     /// El enlace que pide `timeline`, conservando de `old` lo medido si es la misma linea y el
     /// mismo tramo; `None` con el reloj.
-    pub(crate) fn new(timeline: AnimationTimeline, range: Attachment, old: Option<Box<Link>>) -> Option<Box<Link>> {
+    pub(crate) fn new(timeline: LinkSource, range: Attachment, old: Option<Box<Link>>) -> Option<Box<Link>> {
         match old {
-            _ if timeline == AnimationTimeline::Auto => None,
+            _ if timeline == LinkSource::Css(AnimationTimeline::Auto) => None,
             Some(old) if old.timeline == timeline && old.range == range => Some(old),
             old => Some(Box::new(Link {
                 timeline,
                 range,
+                clock: LinkClock::Auto,
+                span: None,
                 ranges: None,
                 state: TimelineState::Inactive,
                 shared_out: false,
@@ -105,11 +121,25 @@ impl Link {
         }
     }
 
-    pub(crate) fn progress(&self) -> Option<f32> {
-        match self.state {
-            TimelineState::At { at, .. } if !self.hidden => Some(at),
-            _ => None,
+    /// Cuanto lleva de su tramo, a `rate`: 0 en su principio y 1 en su final.
+    pub(crate) fn progress(&self, rate: f32) -> Option<f32> {
+        let TimelineState::At { at, now, range: (from, to), .. } = self.state else { return None };
+        if self.hidden {
+            return None;
         }
+        let length = to - from;
+        let of = |t: f32| match length > 1e-9 {
+            true => (t / length).clamp(-1e12, 1e12),
+            false if t > 0.0 => 2.0,
+            false => -1.0,
+        };
+        Some(match self.clock {
+            // Desde el principio del tramo; hacia atras, desde su final.
+            LinkClock::Auto if rate < 0.0 => (at - 1.0) * rate,
+            LinkClock::Auto => at * rate,
+            LinkClock::Start(start) => of((now - start) * rate),
+            LinkClock::Hold(held) => of(held),
+        })
     }
 }
 
@@ -128,16 +158,19 @@ impl Animation {
     pub(crate) fn time(&self, now: Instant) -> f32 {
         match &self.link {
             None => self.clock.time(now),
-            // Antes de su tramo esta antes de empezar aunque no dure nada.
-            Some(l) => l.progress().map_or(0.0, |p| if p < 0.0 && self.whole() <= 0.0 { -1.0 } else { p * self.whole() }),
+            Some(l) => {
+                let whole = l.span.unwrap_or_else(|| self.whole());
+                // Antes de su tramo esta antes de empezar aunque no dure nada.
+                l.progress(self.clock.rate).map_or(0.0, |p| if p < 0.0 && whole <= 0.0 { -1.0 } else { p * whole })
+            }
         }
     }
 
     /// Esta en el final de su tramo y en un tope del desplazamiento, que aun es parte de la fase
     /// activa. Con vueltas sin fin no hay fase activa: duran cero (scroll-animations-1 4.1).
     pub(crate) fn at_timeline_end(&self) -> bool {
-        let at_end = |l: &Link| match l.state {
-            TimelineState::At { at, edge } => !l.hidden && ((edge && (at - 1.0).abs() < 1e-5) || (self.whole() <= 0.0 && at >= 0.0)),
+        let at_end = |l: &Link| match (l.state, l.progress(self.clock.rate)) {
+            (TimelineState::At { edge, .. }, Some(p)) => (edge && (p - 1.0).abs() < 1e-5) || (l.span.unwrap_or_else(|| self.whole()) <= 0.0 && p >= 0.0),
             _ => false,
         };
         self.count.is_finite() && self.link.as_deref().is_some_and(at_end)
@@ -194,7 +227,7 @@ impl Animation {
 
 /// Deja de seguir la linea y sigue con el reloj desde la misma fraccion.
 pub(crate) fn unlink(clock: &mut Clock, old: &Link, whole: f32, now: Instant) {
-    if let Some(p) = old.progress() {
+    if let Some(p) = old.progress(clock.rate) {
         let paused = clock.paused.is_some();
         *clock = Clock { start: now, offset: p * whole, rate: clock.rate, paused: paused.then_some(now) };
     }
@@ -203,12 +236,12 @@ pub(crate) fn unlink(clock: &mut Clock, old: &Link, whole: f32, now: Instant) {
 impl Animations {
     /// Alguna animacion sigue una linea de desplazamiento: sin ninguna no hay nada que medir.
     pub fn has_timelines(&self) -> bool {
-        !self.linked.is_empty()
+        !self.linked.is_empty() || self.scripted_linked > 0
     }
 
     /// Alguna ligada sigue una linea por su nombre.
     pub fn names_timelines(&self) -> bool {
-        let named = |a: &Animation| a.link.as_ref().is_some_and(|l| matches!(l.timeline, AnimationTimeline::Name(_)));
+        let named = |a: &Animation| a.link.as_ref().is_some_and(|l| matches!(l.timeline, LinkSource::Css(AnimationTimeline::Name(_))));
         self.linked.iter().any(|k| self.targets.get(k).is_some_and(|t| t.animations.iter().any(named)))
     }
 
@@ -229,13 +262,21 @@ impl Animations {
     }
 
     /// Deja sin efecto, hasta [`Self::show_timelines`], las que `which` diga. Devuelve si alguna.
-    pub fn hide_timelines(&mut self, which: &mut dyn FnMut(NodeId, Option<PseudoElement>, &AnimationTimeline) -> bool) -> bool {
+    pub fn hide_timelines(&mut self, which: &mut dyn FnMut(NodeId, Option<PseudoElement>, &LinkSource) -> bool) -> bool {
         let mut any = false;
-        for &(node, pseudo) in &self.linked {
-            for link in self.targets.get_mut(&(node, pseudo)).into_iter().flat_map(|t| &mut t.animations).filter_map(|a| a.link.as_mut()) {
+        let mut hide = |node, pseudo, a: &mut Animation| {
+            if let Some(link) = &mut a.link {
                 link.hidden = which(node, pseudo, &link.timeline);
                 any |= link.hidden;
             }
+        };
+        for &(node, pseudo) in &self.linked {
+            for a in self.targets.get_mut(&(node, pseudo)).into_iter().flat_map(|t| &mut t.animations) {
+                hide(node, pseudo, a);
+            }
+        }
+        for s in &mut self.scripted {
+            hide(s.node, s.pseudo, &mut s.anim);
         }
         any
     }
@@ -250,32 +291,63 @@ impl Animations {
         let mut moved = false;
         let targets = &mut self.targets;
         let crossed = &mut self.crossed;
+        let mut measure = |node, pseudo, a: &mut Animation| {
+            let paused = a.clock.paused.is_some();
+            let named = a.has_ranged_frames();
+            let rate = a.clock.rate;
+            let Some(link) = &mut a.link else { return false };
+            if a.cancelled || (paused && link.clock == LinkClock::Auto && link.progress(rate).is_some()) {
+                return true;
+            }
+            let found = resolve(&Query { node, pseudo, timeline: &link.timeline, range: &link.range, named });
+            if found.state != link.state {
+                // El final de su recorrido; hacia atras, su principio.
+                let ended = |l: &Link| l.progress(rate).is_some_and(|p| if rate < 0.0 { p <= 0.0 } else { p >= 1.0 });
+                // Tambien cuando pasa a estar activa o deja de estarlo: lo que un script espera
+                // de ella puede cumplirse entonces.
+                let seen = |l: &Link| (ended(l), matches!(l.state, TimelineState::At { .. }));
+                let before = seen(link);
+                link.state = found.state;
+                *crossed |= seen(link) != before;
+                moved = true;
+            }
+            if found.ranges != link.ranges {
+                link.ranges = found.ranges;
+                a.place_frames();
+                moved = true;
+            }
+            true
+        };
         self.linked.retain(|&(node, pseudo)| {
             let Some(target) = targets.get_mut(&(node, pseudo)) else { return false };
             let mut any = false;
             for a in &mut target.animations {
-                let paused = a.clock.paused.is_some();
-                let named = a.has_ranged_frames();
-                let Some(link) = &mut a.link else { continue };
-                any = true;
-                if a.cancelled || (paused && link.progress().is_some()) {
-                    continue;
-                }
-                let found = resolve(&Query { node, pseudo, timeline: &link.timeline, range: &link.range, named });
-                if found.state != link.state {
-                    let ended = |s| matches!(s, TimelineState::At { at, .. } if at >= 1.0);
-                    *crossed |= ended(found.state) != ended(link.state);
-                    link.state = found.state;
-                    moved = true;
-                }
-                if found.ranges != link.ranges {
-                    link.ranges = found.ranges;
-                    a.place_frames();
-                    moved = true;
-                }
+                any |= measure(node, pseudo, a);
             }
             any
         });
+        for s in &mut self.scripted {
+            measure(s.node, s.pseudo, &mut s.anim);
+        }
         moved
+    }
+
+    /// La linea que sigue la animacion de CSS `id`, y de quien es.
+    pub fn css_link(&self, id: u64) -> Option<(NodeId, Option<PseudoElement>, &LinkSource)> {
+        self.targets.iter().find_map(|(&(node, pseudo), t)| {
+            let link = t.animations.iter().find(|a| a.id() == id)?.link.as_ref()?;
+            Some((node, pseudo, &link.timeline))
+        })
+    }
+}
+
+impl Link {
+    /// Lo que se cuenta de ella a los scripts.
+    pub(crate) fn told(&self) -> CssLink {
+        let position = match self.state {
+            TimelineState::At { now, range, .. } if !self.hidden => Some(TimelinePosition { now, range, cover: None }),
+            _ => None,
+        };
+        CssLink { position, clock: self.clock, range: [self.range.start.clone(), self.range.end.clone()], shared_out: self.shared_out }
     }
 }

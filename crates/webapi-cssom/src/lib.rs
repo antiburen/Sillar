@@ -12,6 +12,7 @@ mod constructed;
 mod highlights;
 mod rules;
 mod style;
+mod timeline;
 
 use obj::ObjData;
 use rsm_dom::NodeId;

@@ -407,22 +407,36 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Web Animations: `Element.animate()` (también sobre un `pseudoElement`), `Animation` (reproducir, pausar, cancelar,
   terminar, invertir, velocidad, tiempos, `finished`, eventos y retirada de las tapadas), `KeyframeEffect`,
   `document.timeline` y `getAnimations()`, que incluye las de CSS (`CSSAnimation`, `CSSTransition`; con `pause()`,
-  `animation-play-state` deja de mandar). Falta la composición `add`/`accumulate`, `iterationStart` al pintar, parte de
-  las líneas de tiempo de desplazamiento (abajo), `rangeStart`/`rangeEnd`, y el estado pendiente (`pending` es siempre falso y `ready` ya está cumplida). En las de CSS, dos
+  `animation-play-state` deja de mandar). Falta la composición `add`/`accumulate`, `iterationStart` al pintar y parte de
+  las líneas de tiempo de desplazamiento (abajo). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
   un temporizador y no con el fotograma.
 - Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()`, `view()` o un nombre (tambien en la
   abreviatura `animation`), `scroll-timeline`, `view-timeline` (`-name`, `-axis`, `-inset`), `timeline-scope`,
   `animation-range` (sus tramos con nombre, tambien en los fotogramas clave) y `animation-duration: auto`, sobre el
-  documento y cajas con desplazamiento. No hay las interfaces `ScrollTimeline` y `ViewTimeline` (ni
-  `animate({timeline})`, `rangeStart` o posiciones con tramo en fotogramas de guion): en las animaciones de
-  `getAnimations()` que siguen un desplazamiento, `currentTime`, `startTime`, `timeline` y `getComputedTiming().progress` son `null` (Chrome da tantos
-  por ciento), la duración `auto` se da como `0`, y `currentTime =`, `finish()`, `playbackRate` o cambiar sus
-  fotogramas clave desde un guion no las mueven o las sueltan de la línea (`pause()`, `play()` y `cancel()` sí van).
-  `elapsedTime` de sus sucesos sale de los tiempos escritos, en segundos (la norma no fija la unidad con tantos por
-  ciento). Los sucesos de un mismo fotograma no se ordenan entre ligadas y no ligadas.
+  documento y cajas con desplazamiento. Desde guiones: `ScrollTimeline`, `ViewTimeline`,
+  `animate({timeline, rangeStart, rangeEnd})`, `new Animation(efecto, linea)`, `timeline`, `rangeStart` y `rangeEnd` de
+  `Animation`, y los tiempos en tantos por ciento (`currentTime`, `startTime`, `getComputedTiming()`, los sucesos),
+  tambien en las de CSS. Faltan las posiciones con tramo en los fotogramas de un guion, `AnimationTimeline.play()`
+  (Chrome no lo tiene), `GroupEffect` y `trigger`. Un `rangeStart` con unidades que dependen de un elemento (`em`) se
+  rechaza. Cambiar la linea o los fotogramas clave de una de CSS desde un guion la deja en manos del guion: el estilo
+  deja de mandarla y ya no da sus sucesos.
+  `elapsedTime` de sus sucesos de CSS sale de los tiempos escritos, en segundos (la norma no fija la unidad con tantos
+  por ciento). Los sucesos de un mismo fotograma no se ordenan entre ligadas y no ligadas.
+  Donde los borradores se contradicen: los tiempos de un efecto se reparten por su tramo (scroll-animations-1 4.1;
+  web-animations-2 2.3 habla de la linea entera), el `currentTime` de un `ViewTimeline` es el de su tramo `cover`
+  (3.2; el 3.3.2 dice el del contenedor) y una linea se mide al preguntarla y luego una vez por fotograma (2.2.2; la
+  nota de 5.1 la deja sin valor hasta el fotograma: Chrome da `null` recien creada). Siguiendo la norma y no a Chrome:
+  al pasar una animacion en marcha a una linea de desplazamiento queda sin tiempo hasta el fotograma (Chrome enseña el
+  anterior), `rangeStart` sin nombre da `rangeName: null` (Chrome, `"none"`), acepta un `CSSNumericValue` (Chrome lo
+  ignora) y lanza `TypeError` con una palabra distinta de `normal`.
+  Apartado de la norma a proposito: `getAnimations()` sigue dando las de CSS ligadas que ya acabaron y no rellenan
+  mientras el estilo las pida (Chrome hace lo mismo; la norma solo daria las que rellenan o las del final de la linea).
+  Un guion que recorre muchas animaciones cambiandolas, cada una con su propia linea, paga en cuadratico porque cada
+  linea se mide despues de aplicar el cambio anterior (`pause()` a 1.000: 0,44 s; con una linea comun, 0,06 s).
   Se miden una vez por fotograma en el hilo de la página, así que al desplazar van un fotograma por detrás del
-  compositor y se quedan quietas mientras un guion ocupa el hilo (Chrome las mueve en el compositor). Al imprimir, las
+  compositor y se quedan quietas mientras un guion ocupa el hilo (Chrome las mueve en el compositor, y sin
+  recalcular el estilo cuando solo cambian `transform` u `opacity`: aqui aun no). Al imprimir, las
   del documento no tienen efecto. `CSS.supports` solo admite lo que hay.
   De `view()` no se miden los pseudoelementos (inactiva). En modos de escritura vertical las cajas no desplazan hacia
   posiciones negativas, así que un eje que va al revés se mide mal. Una caja `position: fixed` al documento no tiene linea, ni la

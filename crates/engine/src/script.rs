@@ -1650,6 +1650,12 @@ impl w::Host for Bridge {
     fn css_animation(&mut self, doc: &Document, id: u64) -> Option<w::CssAnimation> {
         self.view(None, |v, now| v.css_animation(doc, id, now))
     }
+    fn timeline_sample(&mut self, doc: &Document, timeline: &w::TimelineRef, range: &w::TimelineRange) -> w::TimelineSample {
+        self.view(Default::default(), |v, now| v.timeline_sample(doc, timeline, range, now))
+    }
+    fn css_timeline(&mut self, doc: &Document, id: u64) -> Option<w::TimelineRef> {
+        self.view(None, |v, now| v.css_timeline(doc, id, now))
+    }
     fn css_keyframes(&mut self, doc: &Document, id: u64) -> Vec<w::CssKeyframe> {
         self.view(Vec::new(), |v, now| v.css_keyframes(doc, id, now))
     }

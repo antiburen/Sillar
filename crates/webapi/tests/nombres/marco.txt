@@ -498,6 +498,7 @@
 0:Window.Screen w-c function
 0:Window.ScreenOrientation w-c function
 0:Window.ScriptProcessorNode w-c function
+0:Window.ScrollTimeline w-c function
 0:Window.SecurityPolicyViolationEvent w-c function
 0:Window.Selection w-c function
 0:Window.ServiceWorker w-c function
@@ -571,6 +572,7 @@
 0:Window.VideoColorSpace w-c function
 0:Window.VideoFrame w-c function
 0:Window.VideoPlaybackQuality w-c function
+0:Window.ViewTimeline w-c function
 0:Window.ViewTransition w-c function
 0:Window.ViewTransitionTypeSet w-c function
 0:Window.VisibilityStateEntry w-c function

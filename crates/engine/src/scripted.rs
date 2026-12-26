@@ -701,7 +701,7 @@ impl Doc {
         self.drain(host);
         // Las lineas de desplazamiento se miden antes de los callbacks del fotograma, que ven
         // ya sus valores (scroll-animations-1 5.1).
-        if self.view.anims.has_timelines() {
+        if self.view.follows_timelines() {
             let at = self.now();
             self.view.flush(self.dom.doc(), at);
             if self.view.sample_timelines(self.dom.doc(), at) {

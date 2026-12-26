@@ -480,6 +480,7 @@ Scheduling - isInputPending
 Screen EventTarget availWidth availHeight width height colorDepth pixelDepth orientation isExtended onchange
 ScreenOrientation EventTarget lock unlock type angle onchange
 ScriptProcessorNode AudioNode onaudioprocess bufferSize
+ScrollTimeline AnimationTimeline source axis
 SecurityPolicyViolationEvent Event documentURI referrer blockedURI effectiveDirective violatedDirective originalPolicy sourceFile sample disposition statusCode lineNumber columnNumber
 Selection - anchorNode anchorOffset focusNode focusOffset isCollapsed rangeCount type direction getRangeAt addRange removeRange removeAllRanges empty getComposedRanges collapse setPosition collapseToStart collapseToEnd extend setBaseAndExtent selectAllChildren modify deleteFromDocument containsNode toString
 ServiceWorker EventTarget scriptURL state postMessage onstatechange onerror
@@ -546,6 +547,7 @@ ValidityState - valueMissing typeMismatch patternMismatch tooLong tooShort range
 VideoColorSpace - primaries transfer matrix fullRange toJSON
 VideoFrame - format codedWidth codedHeight codedRect visibleRect rotation flip displayWidth displayHeight duration timestamp colorSpace metadata allocationSize copyTo clone close
 VideoPlaybackQuality - creationTime droppedVideoFrames totalVideoFrames corruptedVideoFrames
+ViewTimeline ScrollTimeline subject startOffset endOffset
 ViewTransition - updateCallbackDone ready finished skipTransition types transitionRoot waitUntil
 ViewTransitionTypeSet - size entries keys values forEach has add delete clear
 VisibilityStateEntry PerformanceEntry name entryType startTime duration

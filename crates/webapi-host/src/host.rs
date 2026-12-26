@@ -1062,6 +1062,9 @@ pub struct ScriptAnimation {
     pub paused: bool,
     /// El `pseudoElement` del efecto, si no es el elemento.
     pub pseudo: Option<rsm_css::PseudoElement>,
+    /// La linea de desplazamiento que sigue en lugar del reloj: entonces `duration` y `delay`
+    /// son fracciones de su tramo.
+    pub link: Option<Box<crate::timeline::ScriptLink>>,
 }
 
 /// Una transicion o animacion de CSS, para `getAnimations()`. Los tiempos, en segundos.
@@ -1078,9 +1081,8 @@ pub struct CssAnimation {
     pub order: u32,
     /// Tiempo actual.
     pub time: f32,
-    /// `None` con el reloj; con una linea de desplazamiento, la fraccion recorrida (`None` si
-    /// no tiene recorrido).
-    pub timeline: Option<Option<f32>>,
+    /// `None` con el reloj.
+    pub link: Option<Box<crate::timeline::CssLink>>,
     pub paused: bool,
     pub rate: f32,
     /// Cambia cada vez que el reloj cambia sin que el script lo sepa.
@@ -1113,7 +1115,7 @@ pub struct CssKeyframe {
 }
 
 /// Lo que un script le pide a una transicion o animacion de CSS.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CssControl {
     /// Tiempo actual, velocidad y pausa. Con `own`, la pausa deja de mandarla el CSS.
     Playback {
@@ -1130,6 +1132,15 @@ pub enum CssControl {
         direction: Option<rsm_css::values::AnimationDirection>,
         fill: Option<rsm_css::values::AnimationFillMode>,
     },
+    /// Como `Playback`, para una ligada a un desplazamiento.
+    Linked {
+        clock: crate::timeline::LinkClock,
+        rate: f32,
+        paused: bool,
+        own: bool,
+    },
+    /// El script puso `rangeStart` y `rangeEnd`.
+    Range(Box<crate::timeline::TimelineRange>),
     Cancel,
     /// El script la sustituye por una suya: deja de moverse, sin avisos.
     Detach,
@@ -1988,6 +1999,21 @@ pub trait Host {
     }
     /// Como esta ahora la transicion o animacion `id`; `None` si ya no existe.
     fn css_animation(&mut self, doc: &Document, id: u64) -> Option<CssAnimation> {
+        let _ = (doc, id);
+        None
+    }
+    /// Donde esta `timeline` ahora, con el diseno al dia, y donde cae en ella `range`.
+    fn timeline_sample(
+        &mut self,
+        doc: &Document,
+        timeline: &crate::timeline::TimelineRef,
+        range: &crate::timeline::TimelineRange,
+    ) -> crate::timeline::TimelineSample {
+        let _ = (doc, timeline, range);
+        Default::default()
+    }
+    /// La linea que sigue la animacion de CSS `id`, si sigue una.
+    fn css_timeline(&mut self, doc: &Document, id: u64) -> Option<crate::timeline::TimelineRef> {
         let _ = (doc, id);
         None
     }

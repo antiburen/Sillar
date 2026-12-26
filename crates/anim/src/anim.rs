@@ -23,7 +23,7 @@
 //! siempre sustituyen.
 
 use crate::limits::MAX_ANIMATIONS;
-pub use crate::timeline::{Attachment, Measured, NamedRanges, Query, TimelineState};
+pub use crate::timeline::{Attachment, LinkSource, Measured, NamedRanges, Query, TimelineState};
 use crate::timeline::{Link, unlink, whole};
 use rsm_css::values::{
     AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, AnimationTimeline, Display, Easing, IterationCount,
@@ -35,6 +35,7 @@ use rsm_css::{
 };
 use rsm_dom::{Document, NodeId};
 use rsm_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
+pub use rsm_webapi_host::timeline::{LinkClock, ScriptLink, TimelinePosition, TimelineRange, TimelineRef, TimelineSample};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -125,8 +126,10 @@ struct Frame {
 }
 
 /// Los tiempos que un script ha cambiado en una animacion de CSS.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct OwnTiming {
+    /// `rangeStart` y `rangeEnd`.
+    range: Option<Attachment>,
     delay: Option<f32>,
     duration: Option<f32>,
     count: Option<f32>,
@@ -168,11 +171,11 @@ pub(crate) struct Animation {
     source: Option<(Rc<KeyframesRule>, Rc<ComputedStyle>)>,
 }
 
-struct Scripted {
-    node: NodeId,
-    pseudo: Option<PseudoElement>,
+pub(crate) struct Scripted {
+    pub(crate) node: NodeId,
+    pub(crate) pseudo: Option<PseudoElement>,
     id: u64,
-    anim: Animation,
+    pub(crate) anim: Animation,
 }
 
 /// Lo que se anima: un elemento o uno de sus pseudoelementos.
@@ -268,7 +271,9 @@ pub struct Animations {
     pub resolved: usize,
     pub events: Vec<Event>,
     /// Animaciones de scripts, en orden de creacion.
-    scripted: Vec<Scripted>,
+    pub(crate) scripted: Vec<Scripted>,
+    /// Cuantas de ellas siguen una linea de desplazamiento.
+    pub(crate) scripted_linked: usize,
     /// Identificador de la ultima transicion o animacion de CSS y pasadas de deteccion.
     last_id: u64,
     pass: u32,
@@ -478,7 +483,7 @@ impl Animations {
         let pos = self.scripted.iter().position(|s| s.node == n && s.id == id);
         let Some(spec) = spec else {
             if let Some(i) = pos {
-                self.scripted.remove(i);
+                self.scripted_linked -= usize::from(self.scripted.remove(i).anim.link.is_some());
             }
             return;
         };
@@ -518,6 +523,17 @@ impl Animations {
             .computed_style(doc, state, n, Some(&block(&format!("animation-timing-function:{}", spec.easing))))
             .and_then(|st| st.animation.animation_timing_function.first().cloned())
             .filter(|e| *e != Easing::Linear);
+        // La misma linea y el mismo tramo conservan lo medido.
+        let old = pos.and_then(|i| self.scripted[i].anim.link.take());
+        self.scripted_linked -= usize::from(old.is_some());
+        let link = spec.link.as_deref().and_then(|l| {
+            let range = Attachment { start: l.range[0].clone(), end: l.range[1].clone() };
+            let mut link = Link::new(LinkSource::Own(l.timeline.clone()), range, old)?;
+            (link.clock, link.span) = (l.clock, Some(1.0));
+            Some(link)
+        });
+        self.scripted_linked += usize::from(link.is_some());
+        self.unmeasured |= link.is_some();
         let anim = Animation {
             name: "".into(),
             clock: Clock { start: now, offset: spec.current_time, rate: spec.rate, paused: spec.paused.then_some(now) },
@@ -537,7 +553,7 @@ impl Animations {
             over: false,
             started: false,
             turn: 0.0,
-            link: None,
+            link,
             progress_easing,
             source: None,
         };
@@ -722,7 +738,7 @@ impl Animations {
             let stop = a.animation_play_state.cycle(i) == Some(&AnimationPlayState::Paused);
             let old_link = kept.as_mut().and_then(|o| o.link.take());
             let mut run = match &kept {
-                Some(o) => (o.clock, o.handle, o.own_play, o.own_timing, o.cancelled, o.over, o.started, o.turn),
+                Some(o) => (o.clock, o.handle, o.own_play, o.own_timing.clone(), o.cancelled, o.over, o.started, o.turn),
                 None => {
                     self.last_id += 1;
                     (Clock::new(now), Handle { id: self.last_id, ..Handle::default() }, false, OwnTiming::default(), false, false, false, 0.0)
@@ -754,11 +770,11 @@ impl Animations {
             if let Some(old) = unlinked {
                 unlink(&mut clock, old, whole(delay, duration, count), now);
             }
-            let range = Attachment {
+            let range = own_timing.range.clone().unwrap_or_else(|| Attachment {
                 start: a.animation_range_start.cycle(i).map_or(RangeBound::NORMAL, |r| r.0.clone()),
                 end: a.animation_range_end.cycle(i).map_or(RangeBound::NORMAL, |r| r.0.clone()),
-            };
-            let mut link = Link::new(timeline, range, old_link);
+            });
+            let mut link = Link::new(LinkSource::Css(timeline), range, old_link);
             if let Some(link) = &mut link {
                 link.shared_out = given.is_none();
                 self.linked.insert(key);
@@ -1059,7 +1075,7 @@ impl Animations {
         let (events, done) = (&mut self.events, &mut self.done);
         for (&(node, pseudo), t) in &mut self.targets {
             if let Some(a) = t.animations.iter_mut().find(|a| a.handle.id == id) {
-                match control {
+                match control.clone() {
                     CssControl::Playback { time, rate, paused, own } => {
                         a.clock = Clock { start: now, offset: time, rate, paused: paused.then_some(now) };
                         a.own_play |= own;
@@ -1070,6 +1086,29 @@ impl Animations {
                         }
                         a.handle.rev = a.handle.rev.wrapping_add(1);
                         self.unmeasured |= a.link.is_some();
+                    }
+                    CssControl::Linked { clock, rate, paused, own } => {
+                        if let Some(link) = &mut a.link {
+                            link.clock = clock;
+                        }
+                        a.clock = Clock { start: now, offset: 0.0, rate, paused: paused.then_some(now) };
+                        a.own_play |= own;
+                        if a.cancelled {
+                            a.cancelled = false;
+                            a.started = false;
+                            a.over = false;
+                        }
+                        a.handle.rev = a.handle.rev.wrapping_add(1);
+                        self.unmeasured = true;
+                    }
+                    CssControl::Range(range) => {
+                        let [start, end] = *range;
+                        let range = Attachment { start, end };
+                        if let Some(link) = &mut a.link {
+                            link.range = range.clone();
+                            self.unmeasured = true;
+                        }
+                        a.own_timing.range = Some(range);
                     }
                     CssControl::Timing { delay, duration, count, direction, fill } => {
                         let own = &mut a.own_timing;
@@ -1186,7 +1225,8 @@ impl<V: Clone + PartialEq> Transition<V> {
                 self.delay = delay.unwrap_or(self.delay);
                 self.duration = duration.map_or(self.duration, |d| d.max(0.0));
             }
-            CssControl::Cancel | CssControl::Detach => {}
+            // Una transicion no sigue ninguna linea.
+            CssControl::Linked { .. } | CssControl::Range(_) | CssControl::Cancel | CssControl::Detach => {}
         }
         self.handle.rev
     }
@@ -1200,7 +1240,7 @@ impl<V: Clone + PartialEq> Transition<V> {
             name,
             order: self.generation,
             time,
-            timeline: None,
+            link: None,
             paused: self.clock.paused.is_some(),
             rate: self.clock.rate,
             rev: self.handle.rev,
@@ -1257,6 +1297,10 @@ impl Transition<Custom> {
 }
 
 impl Animation {
+    pub(crate) fn id(&self) -> u64 {
+        self.handle.id
+    }
+
     pub(crate) fn has_ranged_frames(&self) -> bool {
         self.ranged.is_some()
     }
@@ -1299,7 +1343,7 @@ impl Animation {
             duration: if self.link.as_ref().is_some_and(|l| l.shared_out) { 0.0 } else { self.duration },
             count: self.count,
             // Si no dura nada, su final es el principio: esta acabada donde haya recorrido.
-            timeline: self.link.as_ref().map(|l| l.progress().map(|p| if self.whole() <= 0.0 { 1.0 } else { p })),
+            link: self.link.as_ref().map(|l| Box::new(l.told())),
             direction: self.direction,
             fill: self.fill,
             easing: Easing::Linear,
@@ -1321,7 +1365,7 @@ impl Animation {
         // Un script puede volver atras en una que ya habia acabado.
         self.over = false;
         // Sin linea no hace nada.
-        if self.link.as_ref().is_some_and(|l| l.progress().is_none()) {
+        if self.link.as_ref().is_some_and(|l| l.progress(self.clock.rate).is_none()) {
             return;
         }
         let at_end = self.at_timeline_end() && t >= active;
@@ -1822,6 +1866,7 @@ mod tests {
             current_time: 0.5,
             rate: 0.5,
             paused: false,
+            link: None,
         };
         a.set_scripted(&doc, &mut s, &NoState, (n, 7), Some(&spec), t0);
         assert!(a.running());

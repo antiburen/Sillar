@@ -42,4 +42,5 @@ pub mod netinfo;
 #[doc(hidden)]
 pub mod noise;
 pub mod pending_input;
+pub mod timeline;
 pub mod view_transition;

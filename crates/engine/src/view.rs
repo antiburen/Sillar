@@ -28,7 +28,7 @@ use rsm_dom::{Document, Namespace, NodeId};
 use rsm_layout::{Anchor, DefaultText, Layout, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange, WrappedHeight};
 use rsm_text::{FontDb, TextShaper};
 use rsm_url::Url;
-use rsm_webapi::{CssAnimation, CssControl, CssKeyframe};
+use rsm_webapi::{CssAnimation, CssControl, CssKeyframe, TimelineRange, TimelineRef, TimelineSample};
 use std::cell::{Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -2325,6 +2325,22 @@ impl View {
         self.anims.css_info(id, now)
     }
 
+    /// Donde esta ahora la linea que nombra un script, con el diseno al dia.
+    pub fn timeline_sample(&mut self, doc: &Document, timeline: &TimelineRef, range: &TimelineRange, now: Instant) -> TimelineSample {
+        self.flush_for_script(doc, now);
+        let Some(root) = self.root.filter(|_| self.laid_out) else { return Default::default() };
+        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        rsm_scroll_timeline::sample(&page, timeline, range)
+    }
+
+    /// La linea que sigue la animacion de CSS `id`.
+    pub fn css_timeline(&mut self, doc: &Document, id: u64, now: Instant) -> Option<TimelineRef> {
+        self.flush_for_script(doc, now);
+        let root = self.root.filter(|_| self.laid_out)?;
+        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        rsm_scroll_timeline::css_timeline(&mut self.anims, &page, &mut self.timeline_names, id)
+    }
+
     /// Los fotogramas clave de `id`, con sus valores como los daria `getComputedStyle`.
     pub fn css_keyframes(&mut self, doc: &Document, id: u64, now: Instant) -> Vec<CssKeyframe> {
         self.flush_style(doc, now, doc.root());
@@ -2376,6 +2392,11 @@ impl View {
         for (n, id, spec, at) in self.pending_anims.drain(..) {
             self.anims.set_scripted(doc, &mut self.styles, &st, (n, id), Some(&spec), at);
         }
+    }
+
+    /// Alguna animacion sigue una linea de desplazamiento, puesta ya o aun por instalar.
+    pub(crate) fn follows_timelines(&self) -> bool {
+        self.anims.has_timelines() || self.pending_anims.iter().any(|p| p.2.link.is_some())
     }
 
     /// Mide las lineas de desplazamiento de las animaciones ligadas, con estilos y layout al

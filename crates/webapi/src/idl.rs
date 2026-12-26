@@ -42,6 +42,7 @@ const SHAPED: &[&str] = &[
     "Report",
     "ReportBody",
     "ReportingObserver",
+    "ScrollTimeline",
     "SVGAElement",
     "SVGAngle",
     "SVGAnimatedAngle",
@@ -126,16 +127,17 @@ const SHAPED: &[&str] = &[
     "TaskPriorityChangeEvent",
     "TaskSignal",
     "URLSearchParams",
+    "ViewTimeline",
     "WebKitCSSMatrix",
 ];
 
 /// Argumentos obligatorios de cada constructor.
 const CONSTRUCTORS: &[(u32, &str)] = &[
-    (0, "Animation DocumentTimeline DOMMatrix DOMMatrixReadOnly WebKitCSSMatrix"),
+    (0, "Animation DocumentTimeline ScrollTimeline DOMMatrix DOMMatrixReadOnly WebKitCSSMatrix"),
     (
         1,
         "AnimationEvent AnimationPlaybackEvent ClipboardEvent CommandEvent WebGLContextEvent SharedWorker CloseEvent CompositionEvent CustomEvent DragEvent ErrorEvent Event EventSource FocusEvent HashChangeEvent InputEvent IntersectionObserver \
-         KeyboardEvent KeyframeEffect MediaQueryListEvent MessageEvent MouseEvent MutationObserver Notification PageRevealEvent PageSwapEvent PageTransitionEvent PerformanceMark PerformanceObserver PointerEvent PopStateEvent CookieChangeEvent IntersectionObserverEntry ProcessingInstruction \
+         KeyboardEvent KeyframeEffect ViewTimeline MediaQueryListEvent MessageEvent MouseEvent MutationObserver Notification PageRevealEvent PageSwapEvent PageTransitionEvent PerformanceMark PerformanceObserver PointerEvent PopStateEvent CookieChangeEvent IntersectionObserverEntry ProcessingInstruction \
          ProgressEvent Request ResizeObserver SecurityPolicyViolationEvent SnapEvent StaticRange StorageEvent SubmitEvent ToggleEvent Touch TouchEvent TrackEvent TransitionEvent UIEvent \
          URL WebSocket WheelEvent Worker",
     ),

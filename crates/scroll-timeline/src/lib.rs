@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_anim::anim::{Animations, Measured, NamedRanges, Query, TimelineState};
+use rsm_anim::anim::{Animations, LinkSource, Measured, NamedRanges, Query, TimelinePosition, TimelineRange, TimelineRef, TimelineSample, TimelineState};
 use rsm_css::values::{AnimationTimeline, AutoLength, RangeBound, Scroller, TimelineAxis, TimelineName, ViewInset};
 use rsm_css::{ComputedStyle, PseudoElement, StyleEngine};
 use rsm_dom::{Document, NodeId};
@@ -42,6 +42,30 @@ pub fn hide_document(anims: &mut Animations, page: &Page, names: &mut Option<Box
     Names::keep(names, anims, page);
     let mut found = Found::new(names.as_deref());
     anims.hide_timelines(&mut |node, pseudo, timeline| page.source(node, pseudo, timeline, &mut found).is_some_and(|s| s.scroller(page) == page.root))
+}
+
+/// La linea que un script nombra: donde esta y donde cae en ella `range`.
+pub fn sample(page: &Page, timeline: &TimelineRef, range: &TimelineRange) -> TimelineSample {
+    let source = page.follow(timeline, None);
+    let node = match &source {
+        Source::Scroll(node, _) => Some(*node),
+        Source::View(subject, ..) => Some(subject.scroller),
+        Source::Inactive => None,
+    };
+    let position = page.scale(&source).map(|scale| {
+        let start = attach(&range[0], 0.0, &scale);
+        let end = attach(&range[1], 1.0, &scale);
+        TimelinePosition { now: scale.now, range: (start, end), cover: scale.cover }
+    });
+    TimelineSample { source: node, position }
+}
+
+/// La linea que sigue la animacion de CSS `id`, para quien pida su `timeline`.
+pub fn css_timeline(anims: &mut Animations, page: &Page, names: &mut Option<Box<Names>>, id: u64) -> Option<TimelineRef> {
+    Names::keep(names, anims, page);
+    let mut found = Found::new(names.as_deref());
+    let (node, pseudo, LinkSource::Css(timeline)) = anims.css_link(id)? else { return None };
+    page.declared_by_style(node, pseudo, timeline, &mut found).map(|(timeline, _)| timeline)
 }
 
 /// Lo que sigue una linea.
@@ -94,6 +118,8 @@ struct Scale {
     length: f32,
     ranges: Option<NamedRanges>,
     edge: bool,
+    /// En una de vista, los desplazamientos de su 0 % y su 100 %.
+    cover: Option<(f32, f32)>,
 }
 
 /// Donde cae `bound` en la linea, como fraccion de ella (scroll-animations-1, apendice A).
@@ -111,13 +137,12 @@ const FAR: f32 = 1e12;
 impl Page<'_> {
     /// Donde esta la linea de una ligada dentro del tramo que ocupa en ella.
     fn measure(&self, query: &Query, found: &mut Found) -> Measured {
-        let Some(source) = self.source(query.node, query.pseudo, query.timeline, found) else { return TimelineState::Missing.into() };
-        let scale = match &source {
-            Source::Scroll(node, axis) => self.scroll_scale(*node, *axis),
-            Source::View(subject, axis, inset) => self.view_scale(subject, *axis, inset),
-            Source::Inactive => None,
+        let Some(source) = self.source(query.node, query.pseudo, query.timeline, found) else {
+            // Un nombre que nadie declara no la suelta: queda sin linea activa.
+            let named = matches!(query.timeline, LinkSource::Css(AnimationTimeline::Name(_)));
+            return if named { TimelineState::Inactive } else { TimelineState::Missing }.into();
         };
-        let Some(scale) = scale else { return TimelineState::Inactive.into() };
+        let Some(scale) = self.scale(&source) else { return TimelineState::Inactive.into() };
         let (start, end) = (attach(&query.range.start, 0.0, &scale), attach(&query.range.end, 1.0, &scale));
         let length = end - start;
         // Un tramo vacio o del reves: antes de su principio, sin empezar; despues, acabada.
@@ -127,11 +152,50 @@ impl Page<'_> {
             false => 2.0,
         };
         let ranges = scale.ranges.filter(|_| query.named && length > 1e-9).map(|r| r.map(|(a, b)| (within(a), within(b))));
-        Measured { state: TimelineState::At { at: within(scale.now), edge: scale.edge }, ranges }
+        Measured { state: TimelineState::At { at: within(scale.now), edge: scale.edge, now: scale.now, range: (start, end) }, ranges }
+    }
+
+    fn scale(&self, source: &Source) -> Option<Scale> {
+        match source {
+            Source::Scroll(node, axis) => self.scroll_scale(*node, *axis),
+            Source::View(subject, axis, inset) => self.view_scale(subject, *axis, inset),
+            Source::Inactive => None,
+        }
     }
 
     /// La caja que sigue esa linea; `None` si no hay linea.
-    fn source(&self, node: NodeId, pseudo: Option<PseudoElement>, timeline: &AnimationTimeline, found: &mut Found) -> Option<Source> {
+    fn source(&self, node: NodeId, pseudo: Option<PseudoElement>, timeline: &LinkSource, found: &mut Found) -> Option<Source> {
+        match timeline {
+            LinkSource::Own(timeline) => Some(self.follow(timeline, None)),
+            LinkSource::Css(timeline) => self.declared_by_style(node, pseudo, timeline, found).map(|(t, of)| self.follow(&t, of)),
+        }
+    }
+
+    /// La caja de una linea; `of` es el pseudoelemento de la que mira, que no se sabe medir.
+    fn follow(&self, timeline: &TimelineRef, of: Option<PseudoElement>) -> Source {
+        match timeline {
+            TimelineRef::Scroll(None, _) => Source::Inactive,
+            TimelineRef::Scroll(Some(node), axis) => Source::Scroll(self.scroller_of(*node), *axis),
+            TimelineRef::View(node, axis, inset) => self.seen(*node, of, *axis, inset.clone()),
+        }
+    }
+
+    /// En modo quirks, `scrollingElement` es `body` y representa al desplazamiento del documento.
+    fn scroller_of(&self, node: NodeId) -> NodeId {
+        let quirks = self.doc.quirks_mode == rsm_dom::QuirksMode::Quirks;
+        let body = quirks && self.doc.flat_parent(node) == Some(self.root) && self.doc.element(node).is_some_and(|e| e.is_html("body"));
+        if body && !self.layout.is_scroll_container(node) { self.root } else { node }
+    }
+
+    /// La linea que `animation-timeline` pone a `node`; con ella, el pseudoelemento si la que
+    /// mira es la suya.
+    fn declared_by_style(
+        &self,
+        node: NodeId,
+        pseudo: Option<PseudoElement>,
+        timeline: &AnimationTimeline,
+        found: &mut Found,
+    ) -> Option<(TimelineRef, Option<PseudoElement>)> {
         match timeline {
             // Con `auto` no hay enlace que medir.
             AnimationTimeline::Auto | AnimationTimeline::None => None,
@@ -144,13 +208,13 @@ impl Page<'_> {
                     Scroller::Nearest if pseudo.is_some() && self.layout.is_scroll_container(node) => Some(node),
                     Scroller::Nearest => self.layout.scroll_container_of(node, self.root),
                 };
-                Some(source.map_or(Source::Inactive, |s| Source::Scroll(s, *axis)))
+                Some((TimelineRef::Scroll(source, *axis), None))
             }
-            AnimationTimeline::View(axis, inset) => Some(self.seen(node, pseudo, *axis, inset.clone())),
-            AnimationTimeline::Name(name) => Some(match self.named(node, pseudo, &name.0, found) {
-                Some((at, _, Declared::Scroll(axis))) => Source::Scroll(at, axis),
-                Some((at, of, Declared::View(axis, inset))) => self.seen(at, of, axis, inset),
-                None => Source::Inactive,
+            AnimationTimeline::View(axis, inset) => Some((TimelineRef::View(node, *axis, inset.clone()), pseudo)),
+            // Un nombre que nadie declara no da linea.
+            AnimationTimeline::Name(name) => self.named(node, pseudo, &name.0, found).map(|(at, of, declared)| match declared {
+                Declared::Scroll(axis) => (TimelineRef::Scroll(Some(at), axis), None),
+                Declared::View(axis, inset) => (TimelineRef::View(at, axis, inset), of),
             }),
         }
     }
@@ -225,7 +289,7 @@ impl Page<'_> {
 
     fn scroll_scale(&self, source: NodeId, axis: TimelineAxis) -> Option<Scale> {
         let run = self.run(source, axis)?;
-        Some(Scale { now: (run.now / run.max).clamp(0.0, 1.0), length: run.max, ranges: None, edge: run.at_edge() })
+        Some(Scale { now: (run.now / run.max).clamp(0.0, 1.0), length: run.max, ranges: None, edge: run.at_edge(), cover: None })
     }
 
     /// La linea de vista: de 0 % a 100 % es el tramo `cover`, y fuera de el sigue.
@@ -272,6 +336,6 @@ impl Page<'_> {
             return None;
         }
         let part = |p: f32| ((p - from) / length).clamp(-FAR, FAR);
-        Some(Scale { now: part(run.now), length, ranges: Some(ranges.map(|(a, b)| (part(a), part(b)))), edge: run.at_edge() })
+        Some(Scale { now: part(run.now), length, ranges: Some(ranges.map(|(a, b)| (part(a), part(b)))), edge: run.at_edge(), cover: Some((from, to)) })
     }
 }

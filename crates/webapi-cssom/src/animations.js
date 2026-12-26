@@ -4,15 +4,19 @@
 // (`RsmAnimHost.set`). Las de CSS (`CSSAnimation`, `CSSTransition`) las lleva el motor: su objeto
 // copia aqui su estado antes de leerlo (`get`) y le envia lo que el script cambia (`control`).
 // "Pendiente" (`pending`) es lo que ve el script hasta el fotograma siguiente a `play()` o
-// `pause()`: `startTime` sin fijar y `ready` sin cumplir. El tiempo se cuenta desde la llamada.
-// No soportado: composicion distinta de `replace`, `iterationStart` en el pintado y linea de tiempo
-// distinta de la del documento.
+// `pause()`: `startTime` sin fijar y `ready` sin cumplir. Con el reloj, el tiempo se cuenta desde
+// la llamada.
+// Con `ScrollTimeline` o `ViewTimeline` (scroll-animations-1) los tiempos de la animacion van en
+// tantos por ciento de la linea y los de su efecto se reparten por su tramo; el motor la mueve
+// solo, sin pasar por aqui.
+// No soportado: composicion distinta de `replace`, `iterationStart` en el pintado y posiciones con
+// tramo en los fotogramas de un script.
 (later, ran) => {
   'use strict';
   const g = globalThis, H = g.RsmAnimHost;
   delete g.RsmAnimHost;
   const hostList = H.list, hostGet = H.get, hostFrames = H.frames, hostControl = H.control, hostOnCss = H.onCss, hostPseudo = H.pseudo;
-  const hostEventId = H.eventId;
+  const hostEventId = H.eventId, hostSample = H.sample, hostCssTimeline = H.cssTimeline, hostParseRange = H.parseRange, hostParseInset = H.parseInset;
   const construct = Reflect.construct;
   const hostSet = H.set, hostFrame = H.frameTime, hostTask = H.task, hostComputed = H.computed, apply = Reflect.apply, TE = TypeError, P = Promise, DE = g.DOMException;
   // Lo que se llama cuando ya ha corrido la pagina se toma antes de que corra: ni recibe las
@@ -33,7 +37,7 @@
   // Los globales de la ventana no existen aun: el anfitrion llama a lo que devuelve este guion
   // cuando estan, antes de la pagina.
   let perf, perfNow, setTimer, clearTimer, microtask, frame, computed, ownerDocument, createElementNS, getAttr, setAttr, htmlStyle, svgStyle, getText, setText, getProp, setProp;
-  let ETarget, Ev, addListener, dispatch, contains, rootNode;
+  let ETarget, Ev, addListener, dispatch, contains, rootNode, scrollingElement, theDocument, documentElement;
   const bind = () => {
     const get = (C, k) => call(gopd(C.prototype, k).get);
     perf = g.performance; perfNow = call(g.Performance.prototype.now);
@@ -46,6 +50,7 @@
     getProp = call(css.getPropertyValue); setProp = call(css.setProperty);
     ETarget = g.EventTarget; Ev = g.Event; addListener = ETarget.prototype.addEventListener; dispatch = ETarget.prototype.dispatchEvent;
     contains = g.Node.prototype.contains; rootNode = g.Node.prototype.getRootNode;
+    theDocument = g.document; scrollingElement = get(g.Document, 'scrollingElement'); documentElement = get(g.Document, 'documentElement');
   };
   // Tiempo de la linea de tiempo del documento. Como en los navegadores, no cambia dentro de una
   // tarea ni entre tareas seguidas: avanza con cada fotograma de animacion y, si no hay ninguno, en
@@ -86,6 +91,8 @@
   const A = keep(new WeakMap(), ['get', 'set']);
   const live = keep(new SetC(), ['has', 'add', 'delete', 'forEach']);
   dp(live, 'size', { __proto__: null, get: gopd(SetC.prototype, 'size').get.bind(live) });
+  // Las de scripts que siguen un desplazamiento: se revisan cuando el motor avisa.
+  const scrolled = keep(new SetC(), ['add', 'delete', 'forEach']);
 
   // Las clases. Corre cuando ya ha corrido la pagina, al primer uso de cualquiera de ellas: nada
   // de `for of` sobre lo propio ni de buscar en lo que ella pueda haber cambiado.
@@ -354,6 +361,20 @@
     const fill = t => t.fill === 'auto' ? 'none' : t.fill;
     const activeDuration = t => { const d = dur(t); return d === 0 || t.iterations === 0 ? 0 : d * t.iterations; };
     const endTime = t => max(t.delay + activeDuration(t) + t.endDelay, 0);
+    // Los tiempos de un efecto repartidos en un tramo que mide `length` (web-animations-2 2.3):
+    // con duracion `auto` sin retrasos; si no, cada uno en proporcion.
+    const shared = (t, length) => {
+      const n = { __proto__: null, ...t };
+      if (t.duration === 'auto') {
+        n.delay = n.endDelay = 0;
+        n.duration = t.iterations > 0 && isFin(t.iterations) ? length / t.iterations : 0;
+      } else {
+        const total = endTime(t), k = total > 0 && isFin(total) ? length / total : 0;
+        n.delay = t.delay * k; n.endDelay = t.endDelay * k;
+        n.duration = k ? t.duration * k : 0;
+      }
+      return n;
+    };
 
     // ---- KeyframeEffect ----
     // Los de una animacion de CSS cambian con sus reglas: se piden cada vez.
@@ -380,7 +401,19 @@
     const props = s => { const out = new SetC(); each(framesOf(s), f => mapEach(f.props, (v, k) => setAdd(out, k))); return out; };
     class AnimationEffect {
       constructor() { throw new TE('Illegal constructor'); }
-      getComputedTiming() { const s = ef(this); const a = s.anim ? st(s.anim) : null; return computedTiming(s, a ? currentTime(a) : null); }
+      getComputedTiming() {
+        const s = ef(this);
+        const a = s.anim ? st(s.anim) : null;
+        const lt = a ? currentTime(a) : null;
+        if (!a || !prog(a)) return computedTiming(s, lt);
+        // En una linea de desplazamiento las duraciones van en tantos por ciento; los retrasos,
+        // como se escribieron.
+        const r = computedTiming({ __proto__: null, timing: shared(s.timing, span(a)) }, lt);
+        r.delay = s.timing.delay; r.endDelay = s.timing.endDelay;
+        r.duration = percent(r.duration); r.activeDuration = percent(r.activeDuration); r.endTime = percent(r.endTime);
+        if (r.localTime !== null) r.localTime = percent(r.localTime);
+        return r;
+      }
       getTiming() {
         const s = ef(this);
         if (s.anim) st(s.anim);
@@ -482,12 +515,41 @@
     tag(KeyframeEffect, 'KeyframeEffect');
 
     // ---- lineas de tiempo ----
-    const origin = o => { const s = ef(o); if (s.origin === undefined) throw new TE('Illegal invocation'); return s.origin; };
+    // De cada una `E` guarda el origen (la del documento) o `kind` (0 desplazamiento, 1 vista), la
+    // caja, el eje, los margenes y la ultima medida.
+    // Las cuentas pasan por el motor en coma flotante simple: se dan con sus cifras.
+    const percent = v => g.CSS.percent(+precise(v, 6));
+    const scrolls = o => { const s = o === null ? undefined : E.get(o); return s && s.kind !== undefined ? s : null; };
+    const lineState = (kind, node, axis, start, end) => ({ __proto__: null, kind, node, axis, start, end, cache: { __proto__: null } });
+    // Cambia cuando el motor avisa de que las lineas se han movido.
+    let epoch = 0;
+    const stamp = () => now() + '/' + epoch;
+    // Donde esta la linea `l` y donde cae en ella el tramo: `[desplazada, ahora | null, desde,
+    // hasta, px del 0 %, px del 100 %]`, en tantos por uno. Se pregunta una vez por fotograma y
+    // linea, para todas sus animaciones: cada pregunta aplica antes lo que haya pendiente.
+    const cached = l => {
+      const c = l.cache, key = stamp();
+      if (c.key !== key) { c.key = key; c.by = { __proto__: null }; }
+      return c.by;
+    };
+    const sample = (l, name, rs, re) => {
+      const by = cached(l);
+      let v = by[name];
+      if (v === undefined) v = by[name] = apply(hostSample, H, [l.kind, l.node, l.axis, l.start, l.end, rs, re]);
+      return v;
+    };
+    const measured = l => sample(l, '', 'normal', 'normal');
+    const timelineState = o => { const s = ef(o); if (s.kind === undefined && s.origin === undefined) throw new TE('Illegal invocation'); return s; };
     class AnimationTimeline {
       constructor() { throw new TE('Illegal constructor'); }
-      get currentTime() { return now() - origin(this); }
+      get currentTime() {
+        const s = timelineState(this);
+        if (s.kind === undefined) return now() - s.origin;
+        const at = measured(s)[1];
+        return at === null ? null : percent(at * 100);
+      }
       // La del documento no tiene fin.
-      get duration() { origin(this); return null; }
+      get duration() { return timelineState(this).kind === undefined ? null : percent(100); }
     }
     class DocumentTimeline extends AnimationTimeline {
       constructor(options) {
@@ -495,8 +557,75 @@
         apply(E.set, E, [self, { __proto__: null, origin: options && options.originTime !== undefined ? Num(options.originTime) : 0 }]);
         return self;
       }
-      get currentTime() { return now() - origin(this); }
     }
+    const AXES = { __proto__: null, block: 1, inline: 1, x: 1, y: 1 };
+    const building = name => "Failed to construct '" + name + "': ";
+    const optionsOf = (o, name) => {
+      if (o === undefined || o === null) return { __proto__: null };
+      if (typeof o !== 'object' && typeof o !== 'function') throw new TE(building(name) + "The provided value is not of type '" + name + "Options'.");
+      return o;
+    };
+    const axisOf = (o, name) => {
+      const v = o.axis;
+      if (v === undefined) return 'block';
+      const axis = Str(v);
+      if (!AXES[axis]) throw new TE(building(name) + "The provided value '" + axis + "' is not a valid enum value of type ScrollAxis.");
+      return axis;
+    };
+    // `inset`: el texto de `view-timeline-inset`, o una secuencia de una o dos medidas o `auto`.
+    const insetOf = v => {
+      const bad = () => new TE(building('ViewTimeline') + 'Invalid inset.');
+      if (v === undefined) return ['auto', 'auto'];
+      let text;
+      if (typeof v === 'object' && v !== null && typeof v[Sym.iterator] === 'function') {
+        text = '';
+        let n = 0;
+        for (const item of sequence(v)) {
+          if (!(item instanceof g.CSSNumericValue || (item instanceof g.CSSKeywordValue && item.value === 'auto'))) throw bad();
+          if (++n > 2) throw bad();
+          text += (n > 1 ? ' ' : '') + Str(item);
+        }
+        if (n === 0) throw bad();
+      } else text = Str(v);
+      const sides = apply(hostParseInset, H, [text]);
+      if (sides === null) throw bad();
+      return sides;
+    };
+    const scrollLine = o => { const s = scrolls(o); if (!s) throw new TE('Illegal invocation'); return s; };
+    const viewLine = o => { const s = scrollLine(o); if (s.kind !== 1) throw new TE('Illegal invocation'); return s; };
+    class ScrollTimeline extends AnimationTimeline {
+      constructor(options = undefined) {
+        const o = optionsOf(options, 'ScrollTimeline');
+        const axis = axisOf(o, 'ScrollTimeline');
+        let source = o.source;
+        // Sin `source`, el desplazamiento del documento; con `null`, ninguno.
+        if (source === undefined) source = scrollingElement(theDocument);
+        else if (source !== null && !(source instanceof El)) throw new TE(building('ScrollTimeline') + "Failed to read the 'source' property from 'ScrollTimelineOptions': The provided value is not of type 'Element'.");
+        const self = create(new.target.prototype);
+        apply(E.set, E, [self, lineState(0, source, axis, 'auto', 'auto')]);
+        return self;
+      }
+      get source() { const s = scrollLine(this); return s.kind === 1 ? measured(s)[0] : s.node; }
+      get axis() { return scrollLine(this).axis; }
+    }
+    const coverAt = (s, i) => { const v = measured(s)[i]; return v === null ? null : g.CSS.px(v); };
+    class ViewTimeline extends ScrollTimeline {
+      constructor(options) {
+        const o = optionsOf(options, 'ViewTimeline');
+        const axis = axisOf(o, 'ViewTimeline');
+        const inset = insetOf(o.inset);
+        const subject = o.subject;
+        if (!(subject instanceof El)) throw new TE(building('ViewTimeline') + (subject === undefined ? "Failed to read the 'subject' property from 'ViewTimelineOptions': Required member is undefined." : "Failed to read the 'subject' property from 'ViewTimelineOptions': The provided value is not of type 'Element'."));
+        const self = create(new.target.prototype);
+        apply(E.set, E, [self, lineState(1, subject, axis, inset[0], inset[1])]);
+        return self;
+      }
+      get subject() { return viewLine(this).node; }
+      get startOffset() { return coverAt(viewLine(this), 4); }
+      get endOffset() { return coverAt(viewLine(this), 5); }
+    }
+    tag(ScrollTimeline, 'ScrollTimeline');
+    tag(ViewTimeline, 'ViewTimeline');
     tag(AnimationTimeline, 'AnimationTimeline');
     tag(DocumentTimeline, 'DocumentTimeline');
     const timeline = create(DocumentTimeline.prototype);
@@ -507,31 +636,80 @@
     let seq = 0;
     // De las de CSS, antes de leer nada, como esta ahora en el motor.
     const st = o => { const s = A.get(o); if (!s) throw new TE('Illegal invocation'); if (s.css) refresh(s); return s; };
-    const effEnd = s => s.effect ? endTime(E.get(s.effect).timing) : 0;
+    // Su linea, si es de desplazamiento o de vista; con ella los tiempos van en tantos por ciento.
+    const prog = s => scrolls(s.line);
+    const rangeText = b => (b === null ? 'normal' : b.name === null ? b.lp : b.name + ' ' + b.lp);
+    const seen = (s, l) => {
+      const rs = rangeText(s.range[0]), re = rangeText(s.range[1]);
+      return sample(l, rs + '|' + re, rs, re);
+    };
+    // Mide antes de que otra animacion cambie nada: asi cada linea se pregunta sin nada pendiente.
+    const prime = s => { const l = prog(s); if (l) seen(s, l); };
+    // Donde empieza y acaba su tramo, en tantos por ciento.
+    const bounds = s => { const l = prog(s); if (!l) return null; const v = seen(s, l); return [v[2] * 100, v[3] * 100]; };
+    const span = s => { const b = bounds(s); return b === null ? 0 : max(b[1] - b[0], 0); };
+    // El tiempo de su linea ahora; `null` sin linea o si no esta activa.
+    const timeOf = s => {
+      if (s.line === null) return null;
+      const l = prog(s);
+      if (!l) return now() - E.get(s.line).origin;
+      const at = seen(s, l)[1];
+      return at === null ? null : at * 100;
+    };
+    const effEnd = s => {
+      if (!s.effect) return 0;
+      const t = E.get(s.effect).timing;
+      return endTime(prog(s) ? shared(t, span(s)) : t);
+    };
+    // Con `auto`, el principio de su tramo, o el final si va hacia atras (web-animations-2
+    // 2.3.7.1); sigue al tramo cuando este cambia.
+    const startOf = s => {
+      if (!s.auto || s.start === null) return s.start;
+      const b = bounds(s);
+      return b === null ? s.start : b[s.rate < 0 ? 1 : 0];
+    };
     // Tiempo de inicio que da el tiempo actual `v` ahora. Mientras el reloj no avance se devuelve
     // `v` tal cual: restar y volver a sumar el reloj perdia el ultimo bit y una lectura exacta justo
     // despues de fijarlo fallaba segun el valor del reloj.
     const startFor = (s, v) => {
-      const t = now();
+      const t = timeOf(s);
+      s.auto = false;
+      // Sin tiempo en la linea solo cabe detenerla ahi.
+      if (t === null) { s.start = null; s.hold = v; return; }
       s.start = t - v / s.rate;
       s.exact = { at: t, start: s.start, rate: s.rate, v };
     };
     const runTime = s => {
-      const x = s.exact, t = now();
-      if (x && x.at === t && x.start === s.start && x.rate === s.rate) return x.v;
-      return (t - s.start) * s.rate;
+      // Sin inicio no se pregunta a la linea: `animate()` no fuerza el diseno.
+      const x = s.exact, start = startOf(s);
+      if (start === null) return null;
+      const t = timeOf(s);
+      if (t === null) return null;
+      if (x && x.at === t && x.start === start && x.rate === s.rate) return x.v;
+      const ct = (t - start) * s.rate;
+      if (!prog(s)) return ct;
+      // Al llegar al final del efecto se queda en el, hasta que la linea vuelva.
+      return s.rate > 0 ? min(ct, effEnd(s)) : s.rate < 0 ? max(ct, 0) : ct;
     };
-    const currentTime = s => (s.hold !== null ? s.hold : s.start === null ? null : runTime(s));
-    // `linked` es cuanto lleva una ligada a un desplazamiento (`null` sin recorrido), `false` si
-    // se cancelo y `undefined` con el reloj.
-    const tied = s => s.linked !== undefined && s.linked !== false;
+    // Si un salto la dejo mas alla del final, lo guardado vale mientras la linea no vuelva atras.
+    const currentTime = s => {
+      if (s.hold === null) return runTime(s);
+      if (s.start !== null && !s.paused && s.rate !== 0 && prog(s)) {
+        const ct = rawTime(s);
+        if (ct !== null && !beyond(s, ct)) return ct;
+      }
+      return s.hold;
+    };
+    const rawTime = s => { const start = startOf(s), t = start === null ? null : timeOf(s); return t === null ? null : (t - start) * s.rate; };
+    const beyond = (s, v) => (s.rate > 0 && v >= effEnd(s)) || (s.rate < 0 && v <= 0);
     const playState = s => {
-      // De una ligada solo se sabe cuanto lleva (ver `take`).
-      if (tied(s)) return s.paused ? 'paused' : s.linked !== null && s.linked >= 1 ? 'finished' : 'running';
       const ct = currentTime(s);
-      if (ct === null) return 'idle';
-      if (s.paused) return 'paused';
-      if ((s.rate > 0 && ct >= effEnd(s)) || (s.rate < 0 && ct <= 0)) return 'finished';
+      if (ct === null) return s.pend || s.start !== null ? (s.paused ? 'paused' : 'running') : 'idle';
+      // Sin tiempo de inicio ni nada pendiente esta detenida (web-animations-1, estado).
+      if (s.paused || (s.start === null && !s.pend)) return 'paused';
+      // Los tantos por ciento salen de cuentas con decimales.
+      const slack = prog(s) ? 1e-6 : 0;
+      if ((s.rate > 0 && ct >= effEnd(s) - slack) || (s.rate < 0 && ct <= slack)) return 'finished';
       return 'running';
     };
     // Los eventos esperan al paso "actualizar animaciones y enviar eventos" del siguiente
@@ -540,8 +718,9 @@
     let pending = bare();
     const raf = f => apply(frame, g, [f]);
     const noop = () => {};
-    // Las que esperan a este fotograma para cumplir `ready`.
-    let waiting = bare();
+    // Las que esperan a este fotograma para cumplir `ready`, y las que esperan a que su linea
+    // este activa.
+    let waiting = bare(), blocked = bare();
     // `start` es lo que dice `startTime` entretanto; `rate`, la velocidad que aun no se ha puesto.
     const wait = (s, start) => {
       if (!s.pend) {
@@ -558,8 +737,32 @@
       if (!p) return;
       s.pend = null;
       if (!done) { s.ready.rej(new DE('The user aborted a request.', 'AbortError')); s.ready = null; return; }
-      if (p.rate !== null) changeRate(s, p.rate);
+      if (prog(s)) {
+        if (p.rate !== null) s.rate = p.rate;
+        commit(s);
+      } else {
+        // Se quedo sin tiempo de inicio al cambiar de linea.
+        if (!s.paused && s.start === null && s.hold !== null && s.rate !== 0 && s.line !== null) { startFor(s, s.hold); s.hold = null; }
+        if (p.rate !== null) changeRate(s, p.rate);
+      }
       s.ready.res(s.self);
+    };
+    // Lo pendiente en una linea de desplazamiento se fija cuando ya esta activa.
+    const commit = s => {
+      const t = timeOf(s);
+      if (t === null) return;
+      if (s.auto && !(s.paused && s.hold !== null)) { s.start = bounds(s)[s.rate < 0 ? 1 : 0]; s.hold = null; }
+      else if (!s.paused && s.hold !== null && s.rate !== 0) { s.start = t - s.hold / s.rate; s.hold = null; }
+      if (s.paused && s.start !== null) { s.hold = currentTime(s); s.start = null; s.auto = false; }
+      update(s, false);
+      sync(s.self);
+    };
+    // Deja de esperar si su linea ya esta activa.
+    const ready_ = s => {
+      if (!s.pend) return;
+      // Sin linea activa no esta lista; sin linea y con inicio (se la quitaron) no espera a nada.
+      if ((s.line === null && s.start === null) || (prog(s) && timeOf(s) === null)) blocked[blocked.length] = s;
+      else settle(s, true);
     };
     const changeRate = (s, v) => {
       const ct = currentTime(s);
@@ -572,15 +775,21 @@
     apply(H.onFrame, H, [() => {
       // La linea de tiempo avanza con cada fotograma, se la consulte o no mientras dura.
       now();
-      const ready = waiting;
+      const ready = waiting, held_ = blocked;
       waiting = bare();
-      for (let i = 0; i < ready.length; i++) settle(ready[i], true);
+      blocked = bare();
+      for (let i = 0; i < held_.length; i++) prime(held_[i]);
+      for (let i = 0; i < ready.length; i++) prime(ready[i]);
+      for (let i = 0; i < held_.length; i++) ready_(held_[i]);
+      for (let i = 0; i < ready.length; i++) ready_(ready[i]);
       const due = pending;
       pending = bare();
       for (let i = 0; i < due.length; i += 2) apply(dispatch, due[i], [due[i + 1]]);
     }]);
     const fire = (s, type) => {
-      const ev = new AnimationPlaybackEvent(type, { __proto__: null, currentTime: currentTime(s), timelineTime: now() });
+      let ct = currentTime(s), at = timeOf(s);
+      if (prog(s)) { if (ct !== null) ct = percent(ct); if (at !== null) at = percent(at); }
+      const ev = new AnimationPlaybackEvent(type, { __proto__: null, currentTime: ct, timelineTime: at });
       pending[pending.length] = s.self;
       pending[pending.length] = ev;
       if (pending.length === 2) raf(noop);
@@ -611,10 +820,25 @@
       cT(s.timer);
       s.timer = 0;
       if (s.start !== null && !s.paused) {
-        const ct = s.hold !== null && seek ? s.hold : s.start === null ? s.hold : runTime(s), end = effEnd(s);
-        if (s.rate > 0 && ct >= end) s.hold = seek ? ct : end;
-        else if (s.rate < 0 && ct <= 0) s.hold = seek ? ct : 0;
-        else if (s.rate !== 0) { if (seek && s.hold !== null) startFor(s, s.hold); s.hold = null; }
+        if (prog(s)) {
+          // Al llegar al final sola no se guarda nada: la linea puede volver atras. Tras un salto
+          // se conserva adonde se salto.
+          if (seek) {
+            let v = s.hold;
+            if (v === null) v = rawTime(s);
+            else if (s.rate !== 0) startFor(s, v);
+            if (s.start !== null && s.rate !== 0) s.hold = v !== null && beyond(s, v) ? v : null;
+          } else if (s.hold !== null && s.rate !== 0) {
+            const v = rawTime(s);
+            if (v !== null && !beyond(s, v)) s.hold = null;
+          }
+        } else {
+          const ct = s.hold !== null && seek ? s.hold : runTime(s), end = effEnd(s);
+          if (ct === null) s.hold = s.hold;
+          else if (s.rate > 0 && ct >= end) s.hold = seek ? ct : end;
+          else if (s.rate < 0 && ct <= 0) s.hold = seek ? ct : 0;
+          else if (s.rate !== 0) { if (seek && s.hold !== null) startFor(s, s.hold); s.hold = null; }
+        }
       }
       const state = playState(s);
       if (state === 'finished') {
@@ -628,13 +852,14 @@
           });
           const e = s.effect && E.get(s.effect);
           const fm = e ? fill(e.timing) : 'none';
-          if (fm === 'none' || fm === 'backwards') live.delete(s.self);
+          // En una linea de desplazamiento puede volver a estar en marcha.
+          if (fm === 'none' || fm === 'backwards') { if (!prog(s)) live.delete(s.self); }
           else if (!s.css) replaced(s);
         }
       } else {
         if (s.notified && s.finished.done) s.finished = deferred();
         s.notified = false;
-        if (state === 'running' && s.rate !== 0 && !tied(s)) {
+        if (state === 'running' && s.rate !== 0 && s.line !== null && !prog(s)) {
           const ct = currentTime(s), left = s.rate > 0 ? (effEnd(s) - ct) / s.rate : ct / -s.rate;
           if (isFin(left)) s.timer = sT(() => { s.timer = 0; if (s.css) { refresh(s); return; } update(s, false); sync(s.self); }, max(0, left) + 1);
         }
@@ -645,14 +870,26 @@
       const s = A.get(o), e = s.effect && E.get(s.effect);
       // De las de CSS solo va al motor lo que un script acaba de cambiar.
       if (s.css) { send(s); return; }
-      if (!e || !e.target) return;
-      const ct = currentTime(s);
-      if (remove || ct === null || s.replace === 'removed') { hostSet(e.target, s.id, null); return; }
-      const t = e.timing;
+      const l = prog(s);
+      // Sin elemento que mover, una ligada va a la raiz sin fotogramas: asi el motor avisa igual
+      // de cuando llega al final de su linea.
+      const node = e && (e.target || (l && documentElement(theDocument)));
+      if (!node) return;
+      const clock = l ? clockOf(s) : null;
+      const ct = l ? 0 : currentTime(s);
+      if (remove || (l ? clock === null : ct === null) || s.replace === 'removed') { scrolled.delete(o); hostSet(node, s.id, null); return; }
+      // En una linea de desplazamiento, en fracciones de su tramo.
+      const t = l ? shared(e.timing, 1) : e.timing;
+      let link = null;
+      if (l) {
+        link = [l.kind, l.node, l.axis, l.start, l.end, rangeText(s.range[0]), rangeText(s.range[1]), clock[0], clock[1]];
+        scrolled.add(o);
+        hook();
+      } else scrolled.delete(o);
       const frames = [];
       let count = 0;
       each(framesOf(e), f => {
-        if (!mapSize(f.props) || f.computed === null) return;
+        if (!e.target || !mapSize(f.props) || f.computed === null) return;
         let css = '';
         // Las propiedades `animation-*` de un fotograma no se animan: las de tiempo y composicion
         // que lleva la declaracion son las de sus campos.
@@ -661,7 +898,25 @@
         if (composite && composite !== 'replace') css += ';animation-composition:' + composite;
         own_(frames, count++, [f.computed, f.easing === 'linear' ? null : f.easing, css]);
       });
-      hostSet(e.target, s.id, { __proto__: null, pe: e.pseudo || '', k: frames, d: dur(t) / 1000, de: t.delay / 1000, it: t.iterations, dir: t.direction, fill: fill(t), e: t.exact || t.easing, t: ct / 1000, r: s.rate, p: s.paused || s.hold !== null || s.start === null });
+      const unit = l ? 1 : 1000;
+      hostSet(node, s.id, { __proto__: null, pe: (e.target && e.pseudo) || '', k: frames, d: dur(t) / unit, de: t.delay / unit, it: t.iterations, dir: t.direction, fill: fill(t), e: t.exact || t.easing, t: ct / unit, r: s.rate, p: l ? s.paused : s.paused || s.hold !== null || s.start === null, l: link });
+    };
+    // El reloj de una ligada para el motor: `[clase, fraccion de la linea]`, o `null` sin el.
+    const clockOf = s => {
+      if (s.hold !== null && (s.paused || s.rate === 0 || (s.start === null && !s.auto))) return [2, s.hold / 100];
+      if (s.auto && (s.start !== null || s.pend || s.hold !== null)) return [0, 0];
+      return s.start === null ? null : [1, s.start / 100];
+    };
+    let hooked = false;
+    const hook = () => {
+      if (hooked) return;
+      hooked = true;
+      apply(hostOnCss, H, [() => {
+        epoch++;
+        mapEach(cssMap, a => { const s = A.get(a); if (s.css) refresh(s); });
+        scrolled.forEach(o => prime(A.get(o)));
+        scrolled.forEach(o => { const s = A.get(o); if (s.pend && timeOf(s) !== null) settle(s, true); update(s, false); });
+      }]);
     };
     const track = o => {
       if (live.has(o)) return;
@@ -672,13 +927,87 @@
       if (live.size < MAX_LIVE) live.add(o);
     };
     const setCurrent = (s, v) => {
-      if (s.paused || s.start === null || s.rate === 0) { s.hold = v; if (s.start === null) s.paused = true; }
-      else { startFor(s, v); s.hold = null; }
+      const l = prog(s);
+      const stopped = s.paused || s.hold !== null && l || s.start === null || s.rate === 0 || timeOf(s) === null;
+      s.auto = false;
+      if (stopped) {
+        s.hold = v;
+        if (timeOf(s) === null) s.start = null;
+        if (s.start === null && !(l && s.pend)) s.paused = true;
+      } else { startFor(s, v); s.hold = null; }
+    };
+    // Un `rangeStart` o `rangeEnd`: `null` es `normal`; si no, `{ name, lp }`.
+    const boundOf = (v, end, what) => {
+      const bad = () => new TE(what + 'Animation range must be a name <length-percent> pair');
+      let text, name = null;
+      if (typeof v === 'object' && v !== null) {
+        if (v instanceof g.CSSNumericValue) text = Str(v);
+        else if (v instanceof g.CSSKeywordValue) { if (v.value !== 'normal') throw bad(); return null; }
+        else {
+          const offset = v.offset, rangeName = v.rangeName;
+          if (offset !== undefined && !(offset instanceof g.CSSNumericValue)) throw bad();
+          text = offset === undefined ? (end ? '100%' : '0%') : Str(offset);
+          if (rangeName !== undefined && rangeName !== null) { name = Str(rangeName); text = name + ' ' + text; }
+        }
+      } else text = Str(v);
+      const found = apply(hostParseRange, H, [text, end]);
+      if (found === null || (name !== null && found[0] !== name)) throw bad();
+      return found === 'normal' ? null : { __proto__: null, name: found[0], lp: found[1] };
+    };
+    const boundShown = b => (b === null ? 'normal' : { offset: g.CSSNumericValue.parse(b.lp), rangeName: b.name });
+    const setRange = (s, i, v) => {
+      const bound = boundOf(v, i === 1, "Failed to set the '" + (i ? 'rangeEnd' : 'rangeStart') + "' property on 'Animation': ");
+      s.range[i] = bound;
+      if (s.css) apply(hostControl, H, [s.css.id, 'range', rangeText(s.range[0]), rangeText(s.range[1])]);
+      update(s, false);
+      sync(s.self);
+    };
+    // Un `CSSNumberish` que llega del script, en las unidades de la linea (web-animations-2 2.3.4).
+    const timeGiven = (s, v) => {
+      const numeric = typeof v === 'object' && v !== null && v instanceof g.CSSNumericValue;
+      const unit = prog(s) ? 'percent' : 'ms';
+      if (numeric) {
+        let n;
+        try { n = v.to(unit).value; } catch (e) { throw new TE('The CSSNumericValue must be in ' + (unit === 'ms' ? 'time units.' : 'percent.')); }
+        return n;
+      }
+      if (unit === 'percent') throw new TE('Progress-based timelines need a CSSNumericValue in percent.');
+      const n = Num(v);
+      if (!isFin(n)) throw new TE('The provided double value is non-finite.');
+      return n;
+    };
+    const timeShown = (s, v) => (v !== null && prog(s) ? percent(v) : v);
+    // "Set the timeline of an animation" (web-animations-2 2.3.1).
+    const setLine = (s, line) => {
+      const state = playState(s), ct = currentTime(s), end = effEnd(s), from = !!prog(s);
+      const progress = ct === null ? null : end === 0 ? 0 : ct / end;
+      s.line = line;
+      s.exact = null;
+      if (prog(s)) {
+        if (s.pend && s.pend.rate !== null) { s.rate = s.pend.rate; s.pend.rate = null; }
+        s.auto = true; s.start = null; s.hold = null;
+        if (state === 'finished' || state === 'running') { s.paused = false; wait(s, null); }
+        else if (state === 'paused' && progress !== null) s.hold = progress * effEnd(s);
+      } else {
+        s.auto = false;
+        if (from) {
+          // Sus tiempos en tantos por ciento no valen en esta.
+          if (progress !== null) {
+            s.start = s.paused ? null : 0; s.hold = null;
+            setCurrent(s, progress * effEnd(s));
+            if (s.paused) settle(s, true);
+          }
+          else s.start = s.hold = null;
+        }
+        if (s.start !== null) s.hold = null;
+      }
+      update(s, false);
+      sync(s.self);
     };
     const EVENTS = ['finish', 'cancel', 'remove'];
     // Lo que hace el constructor de `Animation` con el objeto ya creado.
     const init = (self, effect) => {
-      const s = { __proto__: null, self, n: ++seq, id: seq, name: '', effect: null, start: null, hold: null, exact: null, rate: 1, paused: false, notified: false, timer: 0, replace: 'active', pend: null, ready: null, finished: deferred(), handlers: { __proto__: null }, css: null, cssName: '', linked: undefined };
+      const s = { __proto__: null, self, n: ++seq, id: seq, name: '', effect: null, start: null, hold: null, exact: null, rate: 1, paused: false, notified: false, timer: 0, replace: 'active', pend: null, ready: null, finished: deferred(), handlers: { __proto__: null }, css: null, cssName: '', line: timeline, auto: false, range: [null, null] };
       quiet(s.finished.p);
       A.set(self, s);
       // Un efecto que pasa a otra animacion deja a la anterior sin el; la de CSS deja de serlo.
@@ -692,9 +1021,16 @@
       const c = s.css;
       if (!c.dirty) return;
       c.dirty = false;
-      const ct = currentTime(s);
-      if (ct === null) return;
-      const rev = apply(hostControl, H, [c.id, 'playback', ct, s.rate, s.paused, c.own]);
+      let rev;
+      if (prog(s)) {
+        const clock = clockOf(s);
+        if (clock === null) return;
+        rev = apply(hostControl, H, [c.id, 'linked', clock[0], clock[1], s.rate, s.paused, c.own]);
+      } else {
+        const ct = currentTime(s);
+        if (ct === null) return;
+        rev = apply(hostControl, H, [c.id, 'playback', ct, s.rate, s.paused, c.own]);
+      }
       if (rev !== null) c.rev = rev;
     };
     // El script sustituye algo que era del CSS: desde aqui es una animacion suya.
@@ -706,7 +1042,6 @@
       apply(hostControl, H, [c.id, 'detach']);
       mapDelete(cssMap, c.id);
       s.css = null;
-      s.linked = undefined;
       track(s.self);
     };
     // Antes de cambiar el efecto de una de CSS.
@@ -719,13 +1054,13 @@
         if (!s.finished.done) { quiet(s.finished.p); s.finished.rej(new DE('The user aborted a request.', 'AbortError')); }
         s.finished = deferred();
         quiet(s.finished.p);
-        s.hold = null; s.start = null; s.paused = false; s.notified = false;
-        if (s.linked !== undefined) s.linked = false;
+        s.hold = null; s.start = null; s.paused = false; s.notified = false; s.auto = false;
         fire(s, 'cancel');
       }
       cT(s.timer);
       s.timer = 0;
       live.delete(s.self);
+      scrolled.delete(s.self);
     };
 
     // ---- las de CSS ----
@@ -750,17 +1085,8 @@
       e.timing = cssTiming(r);
       // Cancelada por el script: queda como la dejo.
       if (r[16]) return;
-      // Ligada a un desplazamiento la lleva el motor y aqui no corre ningun reloj. Sus tiempos
-      // (en tanto por ciento) llegaran con `ScrollTimeline`: entretanto son `null`.
-      if (r[18] !== undefined) {
-        s.linked = r[18];
-        s.paused = r[6];
-        s.start = s.hold = null;
-        track(s.self);
-        update(s, false);
-        return;
-      }
-      if (s.linked !== undefined) { s.linked = undefined; c.rev = -1; }
+      if (r[18] !== undefined) { takeLinked(s, r); return; }
+      if (c.linked) { c.linked = false; c.lineKey = c.line = null; s.line = timeline; s.auto = false; s.start = s.hold = null; c.rev = -1; }
       if (r[8] !== c.rev) {
         c.rev = r[8];
         s.rate = r[7];
@@ -787,6 +1113,39 @@
       // El motor ya no la tiene: se queda terminada.
       if (done) { retire(c.id); s.css = null; }
     };
+    // El objeto `ScrollTimeline` o `ViewTimeline` de una de CSS, el mismo mientras no cambie.
+    const cssLine = c => {
+      const key = stamp();
+      if (c.lineKey === key) return c.line;
+      c.lineKey = key;
+      const d = apply(hostCssTimeline, H, [c.id]);
+      if (d === null) return (c.line = null);
+      const old = c.line && E.get(c.line);
+      if (old && old.kind === d[0] && old.node === d[1] && old.axis === d[2] && old.start === d[3] && old.end === d[4]) return c.line;
+      c.line = create((d[0] ? ViewTimeline : ScrollTimeline).prototype);
+      apply(E.set, E, [c.line, lineState(d[0], d[1], d[2], d[3], d[4])]);
+      return c.line;
+    };
+    // Ligada a un desplazamiento la mueve el motor; `r[18]` dice donde esta (ver `timeline.rs`).
+    const takeLinked = (s, r) => {
+      const c = s.css, e = E.get(s.effect), at = r[18];
+      c.linked = true;
+      s.line = cssLine(c);
+      if (at[7]) e.timing.duration = 'auto';
+      s.paused = r[6];
+      s.rate = r[7];
+      s.range[0] = boundOf(at[5], false, '');
+      s.range[1] = boundOf(at[6], true, '');
+      // La medida que ya trae ahorra preguntarla.
+      const l = prog(s);
+      if (l) cached(l)[rangeText(s.range[0]) + '|' + rangeText(s.range[1])] = [null, at[0], at[1], at[2], null, null];
+      s.auto = at[3] === 0;
+      s.hold = at[3] === 2 ? at[4] * 100 : null;
+      s.start = at[3] === 0 ? 0 : at[3] === 1 ? at[4] * 100 : null;
+      if (s.paused && s.auto) { const ct = currentTime(s); if (ct !== null) { s.hold = ct; s.start = null; s.auto = false; } }
+      track(s.self);
+      update(s, false);
+    };
     // Ya no la pide el estilo: se cancela.
     const gone = s => {
       const c = s.css, e = E.get(s.effect);
@@ -799,7 +1158,6 @@
       const r = apply(hostGet, H, [s.css.id]);
       if (r === null) gone(s); else take(s, r);
     };
-    let hooked = false;
     // El objeto de una de CSS, el mismo en cada llamada.
     const adopt = r => {
       let o = mapGet(cssMap, r[0]);
@@ -810,13 +1168,10 @@
         // Las transiciones no cambian de fotogramas, y el motor las olvida al acabar.
         E.set(effect, { __proto__: null, target: r[1], pseudo: r[2], frames: transition ? cssFrames(r[0]) : null, timing: cssTiming(r), anim: null, css: transition ? 0 : r[0] });
         const s = init(o, effect);
-        s.css = { __proto__: null, id: r[0], rev: -1, own: false, dirty: false, transition };
+        s.css = { __proto__: null, id: r[0], rev: -1, own: false, dirty: false, transition, linked: false, line: null, lineKey: null };
         s.cssName = r[4];
         mapSet(cssMap, r[0], o);
-        if (!hooked) {
-          hooked = true;
-          apply(hostOnCss, H, [() => mapEach(cssMap, a => { const s = A.get(a); if (s.css) refresh(s); })]);
-        }
+        hook();
       }
       const s = A.get(o), fresh = s.css.rev === -1;
       take(s, r);
@@ -825,11 +1180,12 @@
     };
 
     class Animation extends ETarget {
-      constructor(effect, tl) {
+      constructor(effect = null, line = undefined) {
         super();
-        if (effect !== undefined && effect !== null && !(effect instanceof AnimationEffect)) throw new TE("Failed to construct 'Animation': parameter 1 is not of type 'AnimationEffect'.");
-        init(this, effect);
-        void tl;
+        if (effect !== null && !(effect instanceof AnimationEffect)) throw new TE("Failed to construct 'Animation': parameter 1 is not of type 'AnimationEffect'.");
+        if (line !== undefined && line !== null && !(line instanceof AnimationTimeline)) throw new TE("Failed to construct 'Animation': parameter 2 is not of type 'AnimationTimeline'.");
+        const s = init(this, effect);
+        if (line !== undefined) s.line = line;
       }
       get id() { return st(this).name; }
       set id(v) { st(this).name = Str(v); }
@@ -845,23 +1201,39 @@
         update(s, false);
         sync(this);
       }
-      get timeline() { return st(this).linked === undefined ? timeline : null; }
-      set timeline(v) { st(this); }
-      get startTime() { const s = st(this); return s.pend ? s.pend.start : s.paused ? null : s.start; }
+      get timeline() { return st(this).line; }
+      set timeline(v) {
+        const s = st(this);
+        const line = v === undefined ? null : v;
+        if (line !== null && !(line instanceof AnimationTimeline)) throw new TE("Failed to set the 'timeline' property on 'Animation': The provided value is not of type 'AnimationTimeline'.");
+        if (line === s.line) return;
+        // Sin linea, la de CSS queda sin tiempo: se cancela, con su aviso.
+        if (s.css && line === null) apply(hostControl, H, [s.css.id, 'cancel']);
+        detach(s);
+        setLine(s, line);
+      }
+      get startTime() {
+        const s = st(this);
+        const v = s.pend ? s.pend.start : s.paused ? null : startOf(s);
+        return timeShown(s, v);
+      }
       set startTime(v) {
         const s = st(this), was = playState(s) === 'paused';
+        const given = v === null || v === undefined ? null : timeGiven(s, v);
+        const ct = currentTime(s);
+        s.auto = false;
         settle(s, true);
-        if (v === null) { s.hold = currentTime(s); s.start = null; if (s.css) s.paused = s.hold !== null; }
-        else { s.start = Num(v); s.hold = null; s.paused = false; track(this); }
+        if (given === null) { s.hold = ct; s.start = null; s.paused = s.hold !== null; }
+        else { s.start = given; s.hold = null; s.paused = false; track(this); }
         update(s, true);
         mark(s, was !== (playState(s) === 'paused'));
         sync(this);
       }
-      get currentTime() { return currentTime(st(this)); }
+      get currentTime() { const s = st(this); return timeShown(s, currentTime(s)); }
       set currentTime(v) {
         const s = st(this);
-        if (v === null) { if (currentTime(s) !== null) throw new TE('currentTime may not be changed from resolved to unresolved'); return; }
-        setCurrent(s, Num(v));
+        if (v === null || v === undefined) { if (currentTime(s) !== null) throw new TE('currentTime may not be changed from resolved to unresolved'); return; }
+        setCurrent(s, timeGiven(s, v));
         // Una pausa pendiente se completa; un `play()` pendiente sigue.
         if (s.paused) settle(s, true);
         track(this);
@@ -876,7 +1248,7 @@
         // En marcha, la velocidad nueva llega con `ready`.
         if (playState(s) !== 'running') { setRate(this, v); return; }
         const rate = Num(v);
-        wait(s, s.pend ? s.pend.start : s.start);
+        wait(s, s.pend ? s.pend.start : startOf(s));
         s.pend.rate = rate;
       }
       get playState() { return playState(st(this)); }
@@ -906,20 +1278,22 @@
       pause() {
         const s = st(this);
         if (s.paused) { mark(s, true); sync(this); return; }
-        const started = s.pend ? s.pend.start : s.start;
+        const started = s.pend ? s.pend.start : startOf(s);
         let ct = currentTime(s);
-        if (ct === null) {
+        if (ct === null && !prog(s)) {
           if (s.rate < 0 && effEnd(s) === Infinity) throw new DE("Failed to execute 'pause' on 'Animation': Cannot pause reversed Animation with infinite target effect end.", 'InvalidStateError');
           ct = s.rate >= 0 ? 0 : effEnd(s);
         }
+        // Sin tiempo aun en una linea de desplazamiento, se detendra donde empiece su tramo.
+        s.auto = ct === null;
         s.hold = ct;
         s.start = null;
         s.paused = true;
         track(this);
         update(s, false);
+        wait(s, started);
         mark(s, true);
         sync(this);
-        wait(s, started);
       }
       cancel() {
         const s = st(this), c = s.css;
@@ -931,24 +1305,38 @@
         if (e) { mapDelete(cssMap, c.id); s.css = null; }
       }
       finish() {
-        const s = st(this), end = effEnd(s);
-        if (s.rate === 0 || (s.rate > 0 && end === Infinity)) throw new DE("Failed to execute 'finish' on 'Animation': Cannot finish Animation with a playbackRate of 0 or an infinite target effect end.", 'InvalidStateError');
-        const limit = s.rate > 0 ? end : 0;
-        settle(s, true);
+        const s = st(this), end = effEnd(s), rate = s.pend && s.pend.rate !== null ? s.pend.rate : s.rate;
+        if (rate === 0 || (rate > 0 && end === Infinity)) throw new DE("Failed to execute 'finish' on 'Animation': Cannot finish Animation with a playbackRate of 0 or an infinite target effect end.", 'InvalidStateError');
+        if (s.pend) s.pend.rate = null;
+        s.rate = rate;
+        const limit = rate > 0 ? end : 0;
+        s.auto = false;
+        if (!prog(s) || timeOf(s) !== null) settle(s, true);
         s.paused = false;
         startFor(s, limit);
-        s.hold = limit;
+        s.hold = prog(s) && s.start !== null ? null : limit;
         track(this);
         update(s, true);
+        if (!s.finished.done && playState(s) === 'finished') {
+          s.finished.done = true;
+          s.finished.res(this);
+          fire(s, 'finish');
+        }
         mark(s);
         sync(this);
       }
       reverse() {
         const s = st(this), was = playState(s) === 'paused';
-        s.rate = -s.rate;
-        try { start(s, was); } catch (e) { s.rate = -s.rate; throw e; }
+        if (timeOf(s) === null) throw new DE("Failed to execute 'reverse' on 'Animation': Cannot reverse an animation with no active timeline.", 'InvalidStateError');
+        const rate = s.rate;
+        if (rate !== 0) s.rate = -rate;
+        try { start(s, was); } catch (e) { s.rate = rate; throw e; }
       }
       persist() { const s = st(this); if (s.replace === 'removed') track(this); s.replace = 'persisted'; sync(this); }
+      get rangeStart() { return boundShown(st(this).range[0]); }
+      set rangeStart(v) { setRange(st(this), 0, v); }
+      get rangeEnd() { return boundShown(st(this).range[1]); }
+      set rangeEnd(v) { setRange(st(this), 1, v); }
       commitStyles() {
         const s = st(this), e = s.effect && E.get(s.effect);
         if (!e || !e.target) return;
@@ -974,7 +1362,23 @@
     tag(CSSTransition, 'CSSTransition');
     // `play()`; con `takes`, la pausa de una de CSS ya no la manda el CSS.
     const start = (s, takes) => {
-      const ct = currentTime(s), end = effEnd(s);
+      const ct = currentTime(s);
+      if (prog(s)) {
+        // Vuelve a alinearse con su tramo en cuanto la linea este activa (web-animations-2
+        // 2.3.7); entretanto conserva el tiempo que tenia.
+        s.paused = false;
+        s.auto = true;
+        s.hold = ct === null && s.rate === 0 ? 0 : ct;
+        s.start = null;
+        s.exact = null;
+        track(s.self);
+        update(s, false);
+        wait(s, null);
+        mark(s, takes);
+        sync(s.self);
+        return;
+      }
+      const end = effEnd(s);
       let at = null;
       if (s.rate > 0 && (ct === null || ct < 0 || ct >= end)) at = 0;
       else if (s.rate < 0 && (ct === null || ct <= 0 || ct > end)) {
@@ -985,8 +1389,9 @@
       // Solo espera si cambia algo: `play()` de una en marcha no hace nada.
       const waits = at !== null || s.paused;
       s.paused = false;
-      if (s.rate !== 0) { startFor(s, t); s.hold = null; }
-      else { s.start = now(); s.hold = t; }
+      if (s.line === null) { s.start = null; s.hold = t; }
+      else if (s.rate !== 0) { startFor(s, t); s.hold = null; }
+      else { s.start = timeOf(s); s.hold = t; }
       track(s.self);
       update(s, at !== null);
       mark(s, takes);
@@ -1014,8 +1419,10 @@
     const relevant = s => {
       const ps = playState(s);
       if (ps === 'idle' || s.replace === 'removed') return false;
-      // Una ligada esta en efecto tambien en el extremo final de su linea.
-      if (ps !== 'finished' || tied(s)) return true;
+      if (ps !== 'finished') return true;
+      // En una linea de desplazamiento sigue en efecto en el extremo final de la linea. Las de
+      // CSS ligadas se listan siempre, como en Chrome.
+      if (prog(s) && (s.css || timeOf(s) >= 100 - 1e-6)) return true;
       const f = fill(E.get(s.effect).timing);
       return f === 'forwards' || f === 'both';
     };
@@ -1049,14 +1456,29 @@
     };
 
     const animate = (el, keyframes, options) => {
-      reading = "Failed to execute 'animate' on 'Element': ";
+      const prefix = "Failed to execute 'animate' on 'Element': ";
+      reading = prefix;
       const effect = new KeyframeEffect(el, keyframes, options);
-      const a = new Animation(effect, timeline);
-      if (options !== null && typeof options === 'object' && options.id !== undefined) setId(a, options.id);
+      let id, line = timeline, from = null, to = null;
+      if (options !== null && typeof options === 'object') {
+        id = options.id;
+        const rangeEnd = options.rangeEnd;
+        if (rangeEnd !== undefined) to = boundOf(rangeEnd, true, prefix);
+        const rangeStart = options.rangeStart;
+        if (rangeStart !== undefined) from = boundOf(rangeStart, false, prefix);
+        const given = options.timeline;
+        if (given !== undefined) line = given;
+        if (line !== null && !(line instanceof AnimationTimeline)) throw new TE(prefix + "Failed to read the 'timeline' property from 'KeyframeAnimationOptions': The provided value is not of type 'AnimationTimeline'.");
+      }
+      const a = new Animation(effect, line);
+      const s = A.get(a);
+      s.range[0] = from;
+      s.range[1] = to;
+      if (id !== undefined) setId(a, id);
       play(a);
       return a;
     };
-    const classes = { __proto__: null, Animation, CSSAnimation, CSSTransition, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline, AnimationPlaybackEvent };
+    const classes = { __proto__: null, Animation, CSSAnimation, CSSTransition, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline, ScrollTimeline, ViewTimeline, AnimationPlaybackEvent };
     ran('animations', classes);
     return { __proto__: null, classes, timeline, list, animate, byId };
   };
@@ -1108,7 +1530,7 @@
     return loaded().list(css, t => apply(rootNode, t, []) === this);
   });
   dp(DP, 'timeline', { get() { return loaded().timeline; }, configurable: true, enumerable: true });
-  const NAMES = ['Animation', 'CSSAnimation', 'CSSTransition', 'AnimationEffect', 'KeyframeEffect', 'AnimationTimeline', 'DocumentTimeline', 'AnimationPlaybackEvent'];
+  const NAMES = ['Animation', 'CSSAnimation', 'CSSTransition', 'AnimationEffect', 'KeyframeEffect', 'AnimationTimeline', 'DocumentTimeline', 'ScrollTimeline', 'ViewTimeline', 'AnimationPlaybackEvent'];
   each(NAMES, name => later(g, name, () => loaded().classes[name]));
   return bind;
 }

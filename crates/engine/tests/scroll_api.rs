@@ -1,0 +1,414 @@
+//! `ScrollTimeline`, `ViewTimeline` y las animaciones de scripts que los siguen
+//! (scroll-animations-1, web-animations-2). Los numeros salen como en Chrome 159, salvo donde la
+//! norma dice otra cosa.
+#![forbid(unsafe_code)]
+
+mod common;
+use common::*;
+
+const BOXES: &str = "@keyframes f { from { opacity: 0 } to { opacity: 1 } }
+    body { margin: 0 } #s { width: 100px; height: 100px; overflow: auto } #c { height: 300px; position: relative }
+    #t { width: 20px; height: 20px; position: absolute; top: 150px }";
+
+/// Una caja que desplaza 200 px, `#t` dentro y `#u` y `#w` fuera.
+fn page(css: &str) -> Test {
+    let mut t = Test::scripted();
+    t.load(&format!(
+        "<!DOCTYPE html><style>{BOXES} {css}</style><div id=s><div id=c><div id=t></div></div></div><div id=u></div><div id=w></div>
+         <script>
+         var at = v => v === null ? 'null' : typeof v === 'object' ? String(+v.value.toFixed(3)) + v.unit.replace('percent', '%') : String(v);
+         var st = a => [a.playState, a.pending, at(a.currentTime), at(a.startTime)].join(' ');
+         var op = e => String(+(+getComputedStyle(e).opacity).toFixed(3));
+         var both = [{{ opacity: 0 }}, {{ opacity: 1 }}];
+         </script>"
+    ));
+    turn(&mut t);
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+    t
+}
+
+/// Un par de fotogramas, como los pide el navegador.
+fn turn(t: &mut Test) {
+    for _ in 0..2 {
+        t.tick(17);
+        t.paint();
+    }
+}
+
+fn run(t: &mut Test, code: &str) -> String {
+    let out = t.js(code);
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+    out
+}
+
+fn scroll(t: &mut Test, y: u32) {
+    run(t, &format!("s.scrollTop = {y}"));
+    turn(t);
+}
+
+/// Ejecuta, deja pasar unos fotogramas y lee.
+fn after(t: &mut Test, code: &str, read: &str) -> String {
+    run(t, code);
+    turn(t);
+    run(t, read)
+}
+
+#[test]
+fn las_lineas_dicen_donde_estan() {
+    let mut t = page("");
+    run(&mut t, "var tl = new ScrollTimeline({ source: s }), vt = new ViewTimeline({ subject: document.getElementById('t') })");
+    assert_eq!(run(&mut t, "[at(tl.currentTime), at(tl.duration), tl.source === s, tl.axis].join(' ')"), "0% 100% true block");
+    assert_eq!(
+        run(&mut t, "[at(vt.currentTime), vt.source === s, vt.subject.id, at(vt.startOffset), at(vt.endOffset), vt.axis].join(' ')"),
+        "-41.667% true t 50px 170px block"
+    );
+    // Sin `source`, el documento, que aqui no desplaza nada; con `null`, ninguno.
+    assert_eq!(
+        run(
+            &mut t,
+            "[new ScrollTimeline().source === document.scrollingElement, at(new ScrollTimeline().currentTime), String(new ScrollTimeline({ source: null }).source), at(new ScrollTimeline({ source: u }).currentTime)].join(' ')"
+        ),
+        "true null null null"
+    );
+    scroll(&mut t, 100);
+    assert_eq!(run(&mut t, "[at(tl.currentTime), at(vt.currentTime)].join(' ')"), "50% 41.667%");
+    // La del documento sigue como estaba.
+    assert_eq!(
+        run(&mut t, "[typeof document.timeline.currentTime, document.timeline.duration, document.timeline instanceof AnimationTimeline].join(' ')"),
+        "number  true"
+    );
+    for bad in [
+        "new ScrollTimeline({ source: 3 })",
+        "new ScrollTimeline({ axis: 'z' })",
+        "new ViewTimeline()",
+        "new ViewTimeline({})",
+        "new ViewTimeline({ subject: s, inset: [] })",
+        "new ViewTimeline({ subject: s, inset: ['10px'] })",
+        "new ViewTimeline({ subject: s, inset: 'mucho' })",
+        "new AnimationTimeline()",
+    ] {
+        assert_eq!(run(&mut t, &format!("try {{ {bad}; 'no' }} catch (e) {{ e.name }}")), "TypeError", "{bad}");
+    }
+    assert_eq!(
+        after(
+            &mut t,
+            "var i = new ViewTimeline({ subject: document.getElementById('t'), inset: [CSS.px(10)] })",
+            "[at(i.startOffset), at(i.endOffset)].join(' ')"
+        ),
+        "60px 160px"
+    );
+}
+
+#[test]
+fn animate_sigue_al_desplazamiento() {
+    let mut t = page("");
+    run(&mut t, "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, { timeline: tl }), ready = 'no'; a.ready.then(() => ready = 'si')");
+    assert_eq!(run(&mut t, "st(a) + ' ' + (a.timeline === tl)"), "running true null null true");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a) + ' ' + ready + ' ' + op(u)"), "running false 0% 0% si 0");
+    assert_eq!(
+        run(
+            &mut t,
+            "var c = a.effect.getComputedTiming(); [a.effect.getTiming().duration, at(c.duration), at(c.endTime), at(c.localTime), c.progress].join(' ')"
+        ),
+        "auto 100% 100% 0% 0"
+    );
+    scroll(&mut t, 50);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u) + ' ' + a.overallProgress"), "running false 25% 0% 0.25 0.25");
+    // Los tiempos van en tantos por ciento.
+    for bad in ["a.currentTime = 10", "a.startTime = 10", "a.currentTime = CSS.px(10)", "a.startTime = CSS.s(1)"] {
+        assert_eq!(run(&mut t, &format!("try {{ {bad}; 'no' }} catch (e) {{ e.name }}")), "TypeError", "{bad}");
+    }
+    assert_eq!(after(&mut t, "a.currentTime = CSS.percent(10)", "st(a) + ' ' + op(u)"), "running false 10% 15% 0.1");
+    assert_eq!(after(&mut t, "a.pause()", "st(a)"), "paused false 10% null");
+    scroll(&mut t, 100);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "paused false 10% null 0.1");
+    // `play()` vuelve a alinearla con su tramo, al fotograma siguiente.
+    run(&mut t, "a.play()");
+    assert_eq!(run(&mut t, "st(a)"), "running true 10% null");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "running false 50% 0% 0.5");
+    assert_eq!(after(&mut t, "a.reverse()", "st(a) + ' ' + a.playbackRate"), "running false 50% 100% -1");
+    scroll(&mut t, 50);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "running false 75% 100% 0.75");
+    assert_eq!(after(&mut t, "a.reverse(); a.finish()", "st(a)"), "finished false 100% -75%");
+    assert_eq!(after(&mut t, "a.cancel()", "st(a) + ' ' + op(u)"), "idle false null null 1");
+}
+
+#[test]
+fn acaba_y_vuelve_con_el_desplazamiento() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, { timeline: tl }), seen = [], done = 0;
+        a.onfinish = e => seen.push(at(e.currentTime) + ',' + at(e.timelineTime)); a.finished.then(() => done++)",
+    );
+    turn(&mut t);
+    scroll(&mut t, 200);
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[st(a), seen, done, s.getAnimations().length, u.getAnimations().length].join(' ')"), "finished false 100% 0% 100%,100% 1 0 1");
+    scroll(&mut t, 20);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "running false 10% 0% 0.1");
+    scroll(&mut t, 200);
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[seen.length, a.playState].join(' ')"), "2 finished");
+}
+
+#[test]
+fn el_tramo_reparte_los_tiempos() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var vt = new ViewTimeline({ subject: document.getElementById('t') }), b = w.animate(both, { timeline: vt, rangeStart: 'entry', rangeEnd: 'exit 50%', duration: 1000, delay: 100, endDelay: 50, iterations: 2, fill: 'both' })",
+    );
+    scroll(&mut t, 100);
+    assert_eq!(run(&mut t, "st(b)"), "running false 41.667% 0%");
+    assert_eq!(
+        run(
+            &mut t,
+            "var c = b.effect.getComputedTiming(); [c.delay, c.endDelay, at(c.duration), at(c.activeDuration), at(c.endTime), c.progress.toFixed(3)].join(' ')"
+        ),
+        "100 50 42.636% 85.271% 91.667% 0.877"
+    );
+    assert_eq!(run(&mut t, "var r = b.rangeStart, e = b.rangeEnd; [r.rangeName, at(r.offset), e.rangeName, at(e.offset)].join(' ')"), "entry 0% exit 50%");
+    // Un rango nuevo: sin nombre `rangeName` es null, y una palabra que no es `normal`, un error.
+    for (given, want) in [
+        ("'normal'", "normal"),
+        ("CSS.percent(10)", "null 10%"),
+        ("CSS.px(5)", "null 5px"),
+        ("{ rangeName: 'contain' }", "contain 0%"),
+        ("{ offset: CSS.percent(3) }", "null 3%"),
+        ("'contain 25%'", "contain 25%"),
+        ("new CSSKeywordValue('normal')", "normal"),
+    ] {
+        let read = "typeof b.rangeStart === 'string' ? b.rangeStart : String(b.rangeStart.rangeName) + ' ' + at(b.rangeStart.offset)";
+        assert_eq!(run(&mut t, &format!("b.rangeStart = {given}; {read}")), want, "{given}");
+    }
+    for bad in ["CSS.number(3)", "'x'", "new CSSKeywordValue('auto')", "{ rangeName: 'medio' }", "{ offset: 3 }", "'1px; color: red'", "'10%, 20%'"] {
+        assert_eq!(run(&mut t, &format!("try {{ b.rangeStart = {bad}; 'no' }} catch (e) {{ e.name }}")), "TypeError", "{bad}");
+    }
+    // Sin linea de desplazamiento se guarda y no hace nada.
+    assert_eq!(
+        run(&mut t, "var d = w.animate(both, { duration: 1000, rangeStart: 'entry' }); [d.rangeStart.rangeName, d.timeline === document.timeline].join(' ')"),
+        "entry true"
+    );
+}
+
+#[test]
+fn cambiar_de_linea_conserva_el_progreso() {
+    let mut t = page("");
+    run(&mut t, "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, 1000); a.currentTime = 250; a.timeline = tl");
+    // Hasta el fotograma no tiene tiempo en la nueva.
+    assert_eq!(run(&mut t, "st(a)"), "running true null null");
+    scroll(&mut t, 20);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "running false 10% 0% 0.1");
+    assert_eq!(after(&mut t, "a.timeline = document.timeline; a.pause()", "[a.playState, a.currentTime >= 100, a.startTime].join(' ')"), "paused true ");
+    assert_eq!(after(&mut t, "a.timeline = tl", "st(a).split(' ')[0]"), "paused");
+    assert_eq!(after(&mut t, "a.timeline = null", "[a.timeline, Math.round(a.currentTime)].join(' ')"), " 100");
+    // Y por el constructor.
+    assert_eq!(
+        run(
+            &mut t,
+            "var e = new KeyframeEffect(w, both), b = new Animation(e, tl), c = new Animation(e, null); [c.timeline, new Animation().timeline === document.timeline, new Animation(null, tl).timeline === tl].join(' ')"
+        ),
+        " true true"
+    );
+    assert_eq!(
+        after(&mut t, "c.cancel(); var d = new Animation(new KeyframeEffect(w, both), tl); d.play()", "st(d) + ' ' + op(w)"),
+        "running false 10% 0% 0.1"
+    );
+}
+
+#[test]
+fn las_de_css_dan_su_linea() {
+    let mut t = page(
+        "#u { animation: f linear both; animation-timeline: --s } body { timeline-scope: --s } #s { scroll-timeline: --s }
+        #t { animation: f linear both; animation-timeline: view(); animation-range: entry exit 20% }",
+    );
+    run(&mut t, "var a = u.getAnimations()[0], b = document.getElementById('t').getAnimations()[0]");
+    assert_eq!(
+        run(&mut t, "[a.timeline instanceof ScrollTimeline, a.timeline.source === s, a.timeline.axis, a.timeline === a.timeline, st(a)].join(' ')"),
+        "true true block true running false 0% 0%"
+    );
+    assert_eq!(
+        run(
+            &mut t,
+            "[b.timeline instanceof ViewTimeline, b.timeline.subject.id, b.rangeStart.rangeName, b.rangeEnd.rangeName, at(b.rangeEnd.offset)].join(' ')"
+        ),
+        "true t entry exit 20%"
+    );
+    scroll(&mut t, 50);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u) + ' ' + at(a.effect.getComputedTiming().duration)"), "running false 25% 0% 0.25 100%");
+    assert_eq!(after(&mut t, "a.pause()", "st(a)"), "paused false 25% null");
+    scroll(&mut t, 100);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "paused false 25% null 0.25");
+    assert_eq!(after(&mut t, "a.play()", "st(a) + ' ' + op(u)"), "running false 50% 0% 0.5");
+    assert_eq!(after(&mut t, "a.currentTime = CSS.percent(10)", "st(a) + ' ' + op(u)"), "running false 10% 40% 0.1");
+    // Un rango puesto por el script manda sobre el del estilo.
+    assert_eq!(
+        after(&mut t, "b.rangeStart = 'contain'; b.rangeEnd = 'contain'", "[b.rangeStart.rangeName, b.rangeEnd.rangeName, at(b.currentTime)].join(' ')"),
+        "contain contain 25%"
+    );
+    // Y otra linea la deja en manos del script.
+    assert_eq!(after(&mut t, "a.timeline = document.timeline", "[a.timeline === document.timeline, typeof a.currentTime].join(' ')"), "true number");
+}
+
+#[test]
+fn lo_que_espera_a_una_linea_inactiva_llega_cuando_se_activa() {
+    let mut t = page("");
+    run(&mut t, "var tl = new ScrollTimeline({ source: u }), a = w.animate(both, { timeline: tl }), ready = 'no'; a.ready.then(() => ready = 'si')");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a) + ' ' + ready"), "running true null null no");
+    // Sin que la pagina pida fotogramas, al activarse la linea.
+    run(&mut t, "u.style.cssText = 'height: 10px; overflow: auto'; u.innerHTML = '<div style=height:50px></div>'");
+    turn(&mut t);
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a) + ' ' + ready"), "running false 0% 0% si");
+}
+
+#[test]
+fn un_nombre_que_nadie_declara_no_deja_sin_linea_para_siempre() {
+    let mut t = page("#u { animation: f 1s linear; animation-timeline: --nada }");
+    assert_eq!(run(&mut t, "var a = u.getAnimations()[0]; String(a.timeline) + ' ' + a.currentTime"), "null null");
+    assert_eq!(after(&mut t, "u.style.animationTimeline = 'auto'", "[a.timeline === document.timeline, typeof a.currentTime].join(' ')"), "true number");
+}
+
+#[test]
+fn quitar_la_linea_a_una_de_css_la_cancela_y_no_la_deja_esperando() {
+    let mut t = page("#u { animation: f 100s linear }");
+    run(&mut t, "var seen = [], ready = 'no'; u.addEventListener('animationcancel', () => seen.push('cancel')); var a = u.getAnimations()[0]");
+    turn(&mut t);
+    run(&mut t, "a.timeline = null; a.ready.then(() => ready = 'si')");
+    turn(&mut t);
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[seen, ready, a.pending, a.timeline].join(' ')"), "cancel si false ");
+}
+
+#[test]
+fn un_salto_mas_alla_del_final_se_conserva_y_finish_avisa_en_el_momento() {
+    let mut t = page("");
+    run(&mut t, "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, { timeline: tl }), done = 'no'; a.finished.then(() => done = 'si')");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "a.startTime = CSS.percent(-110); st(a)"), "finished false 110% -110%");
+    assert_eq!(after(&mut t, "1", "st(a) + ' ' + done + ' ' + op(u)"), "finished false 110% -110% si 1");
+    // Vuelta atras: vuelve a estar en marcha.
+    assert_eq!(after(&mut t, "a.startTime = CSS.percent(-10)", "st(a) + ' ' + op(u)"), "running false 10% -10% 0.1");
+    scroll(&mut t, 200);
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a)"), "finished false 100% -10%");
+    scroll(&mut t, 0);
+    assert_eq!(run(&mut t, "st(a) + ' ' + op(u)"), "running false 10% -10% 0.1");
+    // Sin velocidad no hay inicio infinito, y la linea no hace falta que avance.
+    assert_eq!(after(&mut t, "a.playbackRate = 0; a.currentTime = CSS.percent(30)", "a.playbackRate + ' ' + at(a.currentTime) + ' ' + op(u)"), "0 30% 0.3");
+    assert_eq!(after(&mut t, "a.reverse()", "Object.is(a.playbackRate, 0) + ''"), "true");
+    assert_eq!(run(&mut t, "a.playbackRate = 1; a.startTime = null; a.playState"), "paused");
+    assert_eq!(run(&mut t, "try { new Animation(new KeyframeEffect(w, both), null).reverse(); 'no' } catch (e) { e.name }"), "InvalidStateError");
+}
+
+#[test]
+fn una_sin_elemento_avisa_igual_y_sin_linea_activa_finish_deja_lo_pendiente() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, { timeline: tl }), done = 'no'; a.effect.target = null; a.finished.then(() => done = 'si')",
+    );
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a) + ' ' + done + ' ' + op(u)"), "running false 0% 0% no 1");
+    scroll(&mut t, 200);
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(a) + ' ' + done"), "finished false 100% 0% si");
+    run(&mut t, "var b = w.animate(both, { timeline: new ScrollTimeline({ source: u }) }), end = 'no'; b.finished.then(() => end = 'si'); b.finish()");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "st(b) + ' ' + end"), "finished true 100% null si");
+}
+
+#[test]
+fn una_linea_de_vista_por_elemento_se_activa_entera_en_un_fotograma() {
+    let mut t = page("#c div { width: 2px; height: 2px }");
+    run(
+        &mut t,
+        "var all = []; for (let i = 0; i < 300; i++) { const e = c.appendChild(document.createElement('div')); all.push(e.animate(both, { timeline: new ViewTimeline({ subject: e }) })); } var n = 0; all.forEach(a => a.ready.then(() => n++))",
+    );
+    let before = t.page.layout_passes();
+    turn(&mut t);
+    assert!(t.page.layout_passes() - before <= 4, "{}", t.page.layout_passes() - before);
+    assert_eq!(run(&mut t, "[n, all.filter(a => a.pending).length, all[0].playState].join(' ')"), "300 0 running");
+}
+
+#[test]
+fn numeros_que_no_caben() {
+    let mut t = page("");
+    run(&mut t, "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, { timeline: tl }), d = w.animate(both, 1000)");
+    turn(&mut t);
+    for bad in [
+        "d.currentTime = Infinity",
+        "d.currentTime = NaN",
+        "d.startTime = -Infinity",
+        "a.currentTime = CSS.percent(Infinity)",
+        "a.startTime = CSS.percent(NaN)",
+    ] {
+        assert_eq!(run(&mut t, &format!("try {{ {bad}; 'no' }} catch (e) {{ e.name }}")), "TypeError", "{bad}");
+    }
+    for big in ["1e38", "-1e38", "1e300", "-1e300"] {
+        after(&mut t, &format!("a.currentTime = CSS.percent({big}); a.startTime = CSS.percent({big}); a.playbackRate = {big}"), "st(a) + op(u)");
+        after(&mut t, "a.playbackRate = 1", "st(a) + op(u)");
+        after(&mut t, &format!("a.rangeStart = CSS.percent({big}); a.rangeEnd = CSS.px({big})"), "st(a) + op(u)");
+        after(&mut t, &format!("a.effect.updateTiming({{ duration: 1e38, delay: {big} }})"), "st(a) + op(u)");
+        after(&mut t, "a.effect.updateTiming({ duration: 'auto', delay: 0 }); a.rangeStart = 'normal'; a.rangeEnd = 'normal'", "st(a)");
+    }
+    assert_eq!(after(&mut t, "a.play()", "st(a).split(' ')[0]"), "running");
+}
+
+#[test]
+fn solo_paga_quien_usa_una_linea_de_desplazamiento() {
+    let mut t = page("");
+    run(&mut t, "var d = w.animate(both, 1000); d.currentTime = 500; d.rangeStart = 'entry'; w.getAnimations().length");
+    scroll(&mut t, 50);
+    assert_eq!(t.page.timeline_passes(), 0);
+    run(&mut t, "d.cancel(); var a = u.animate(both, { timeline: new ScrollTimeline({ source: s }) })");
+    turn(&mut t);
+    assert!(t.page.timeline_passes() > 0);
+    // Sin cambios no se vuelve a medir, ni se recalcula el diseno.
+    let (passes, layouts) = (t.page.timeline_passes(), t.page.layout_passes());
+    turn(&mut t);
+    assert_eq!((t.page.timeline_passes(), t.page.layout_passes()), (passes, layouts));
+    // Cancelada, ya no la hay.
+    after(&mut t, "a.cancel()", "1");
+    let passes = t.page.timeline_passes();
+    scroll(&mut t, 100);
+    assert_eq!(t.page.timeline_passes(), passes);
+}
+
+#[test]
+fn cien_animate_en_una_linea_disenan_lo_mismo_que_uno() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var tl = new ScrollTimeline({ source: s }), vt = e => new ViewTimeline({ subject: e }), mk = () => c.appendChild(document.createElement('div'))",
+    );
+    turn(&mut t);
+    let mut cost = |code: &str| {
+        let before = t.page.layout_passes();
+        run(&mut t, code);
+        let spent = t.page.layout_passes() - before;
+        turn(&mut t);
+        spent
+    };
+    let one = cost("mk().animate(both, { timeline: tl })");
+    assert_eq!(cost("for (let i = 0; i < 100; i++) mk().animate(both, { timeline: tl })"), one);
+}
+
+#[test]
+fn mil_animaciones_de_scripts_cuestan_en_proporcion() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var tl = new ScrollTimeline({ source: s }), list = []; for (let i = 0; i < 1000; i++) { const e = document.createElement('div'); c.appendChild(e); list.push(e.animate(both, { timeline: tl })); }",
+    );
+    turn(&mut t);
+    let passes = t.page.timeline_passes();
+    scroll(&mut t, 50);
+    // Una pasada por desplazamiento, no una por animacion.
+    assert!(t.page.timeline_passes() - passes <= 2, "{}", t.page.timeline_passes() - passes);
+    assert_eq!(run(&mut t, "[at(list[0].currentTime), at(list[999].currentTime), op(list[999].effect.target)].join(' ')"), "25% 25% 0.25");
+}

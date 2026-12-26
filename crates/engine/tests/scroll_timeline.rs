@@ -129,11 +129,11 @@ fn sucesos_pausa_y_lo_que_ven_los_scripts() {
     t.js("document.getAnimations()[0].play()");
     turn(&mut t);
     assert_eq!(t.js("op()"), "0");
-    // Sus tiempos en tanto por ciento y su linea aun no se dan: nada de numeros de un reloj.
-    assert_eq!(t.js("var x = document.getAnimations()[0]; [x.currentTime, x.startTime, x.timeline].join(';')"), ";;");
+    // Sus tiempos van en tantos por ciento de su linea.
+    assert_eq!(t.js("var x = document.getAnimations()[0]; [x.currentTime, x.startTime, x.timeline].join(';')"), "0%;0%;[object ScrollTimeline]");
     // Cancelada no hace nada ni se lista, y `play()` la devuelve a su linea.
     scroll(&mut t, 200);
-    assert_eq!(t.js("x.cancel(); [x.playState, x.timeline, op(), document.getAnimations().length].join(';')"), "idle;;1;0");
+    assert_eq!(t.js("x.cancel(); [x.playState, x.timeline, op(), document.getAnimations().length].join(';')"), "idle;[object ScrollTimeline];1;0");
     turn(&mut t);
     assert_eq!(scroll(&mut t, 100), "1");
     t.js("x.play()");

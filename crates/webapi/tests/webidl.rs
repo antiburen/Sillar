@@ -21,8 +21,9 @@ const CHECK: &str = include_str!("webidl.js");
 
 /// Desviaciones que quedan como mucho: solo puede bajar.
 const MAX_DEVIATIONS: usize = 3;
-/// Nombres que hay y no salen en los IDL: van al final de su grupo. Solo puede bajar.
-const MAX_EXTRAS: usize = 97;
+/// Nombres que hay y no salen en los IDL: van al final de su grupo. Solo puede bajar (subio con
+/// `Animation.rangeStart` y `rangeEnd`, que estan en web-animations-2 y no en la copia de sus IDL).
+const MAX_EXTRAS: usize = 98;
 
 /// Lo que se aparta de la norma a proposito: principio de la desviacion y por que.
 const ON_PURPOSE: &[(&str, &str)] = &[];
