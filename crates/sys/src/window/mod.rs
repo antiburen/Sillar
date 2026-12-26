@@ -837,6 +837,25 @@ impl Drop for Dib {
     }
 }
 
+/// Un color `0xRRGGBB` como lo quiere DWM.
+fn colorref(rgb: u32) -> u32 {
+    ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)
+}
+
+/// Las esquinas y el color del borde que DWM pone a una ventana. A pantalla completa, sin borde ni
+/// redondeo: el que dibuja va por encima de lo pintado y se veria como una linea alrededor.
+fn edge(kind: Kind, fullscreen: bool, color: Option<u32>) -> (u32, u32) {
+    const DONOTROUND: u32 = 1;
+    const ROUND: u32 = 2;
+    const ROUND_SMALL: u32 = 3;
+    const COLOR_NONE: u32 = 0xFFFF_FFFE;
+    const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
+    if fullscreen {
+        return (DONOTROUND, COLOR_NONE);
+    }
+    (if kind == Kind::Popup { ROUND_SMALL } else { ROUND }, color.map_or(COLOR_DEFAULT, colorref))
+}
+
 // ---------------------------------------------------------------------------------------
 // Estado por ventana
 // ---------------------------------------------------------------------------------------
@@ -964,9 +983,9 @@ impl WinState {
             unsafe { (d.DwmSetWindowAttribute)(h, attr, (&raw const v).cast(), 4) };
         };
         set(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
-        set(DWMWA_WINDOW_CORNER_PREFERENCE, if self.kind == Kind::Popup { 3 } else { 2 });
-        let colorref = |rgb: u32| ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
-        set(DWMWA_BORDER_COLOR, f.border_color.map_or(0xFFFF_FFFF, colorref));
+        let (corners, border) = edge(self.kind, self.fullscreen.get().is_some(), f.border_color);
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, corners);
+        set(DWMWA_BORDER_COLOR, border);
         set(DWMWA_CAPTION_COLOR, f.caption_color.map_or(0xFFFF_FFFF, colorref));
         if self.kind == Kind::Main {
             let backdrop = match f.backdrop {
@@ -2088,6 +2107,7 @@ impl Window {
                 (u.SetWindowLongPtrW)(hwnd, GWL_STYLE, style & !((WS_CAPTION | WS_THICKFRAME) as isize));
                 (u.SetWindowPos)(hwnd, std::ptr::null_mut(), mon.x, mon.y, mon.width, mon.height, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
             }
+            self.st.apply_frame();
         } else if let Some(wp) = self.st.fullscreen.replace(None) {
             // SAFETY: ventana valida; se restauran estilo y colocacion guardados.
             unsafe {
@@ -2095,6 +2115,7 @@ impl Window {
                 (u.SetWindowPos)(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
                 (u.SetWindowPlacement)(hwnd, &wp);
             }
+            self.st.apply_frame();
         }
         self.st.emit_resize();
     }
@@ -2211,6 +2232,13 @@ mod tests {
         let image = Path::new(r"C:\Programas\RSmium.exe");
         assert!(is_exe(image, "rsmium.exe") && is_exe(image, r"c:\programas\rsmium.exe"));
         assert!(!is_exe(image, "mium.exe") && !is_exe(image, r"C:\otra\rsmium.exe"));
+    }
+
+    #[test]
+    fn a_full_screen_window_has_no_border() {
+        assert_eq!(edge(Kind::Main, false, Some(0x0011_2233)), (2, 0x0033_2211));
+        assert_eq!(edge(Kind::Popup, false, None), (3, 0xFFFF_FFFF));
+        assert_eq!(edge(Kind::Main, true, Some(0x00FF_FFFF)), (1, 0xFFFF_FFFE));
     }
 
     #[test]
