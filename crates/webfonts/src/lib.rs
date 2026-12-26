@@ -132,7 +132,7 @@ type Opened = (usize, Option<Font>);
 pub struct FontQuery {
     families: Vec<String>,
     weight: f32,
-    italic: bool,
+    style: FontStyle,
 }
 
 impl FontQuery {
@@ -142,7 +142,7 @@ impl FontQuery {
         if !block.set_property("font", font, false, opts) {
             return None;
         }
-        let (mut families, mut weight, mut italic) = (None, 400.0, false);
+        let (mut families, mut weight, mut style) = (None, 400.0, FontStyle::Normal);
         for d in block.declarations() {
             let rsm_css::Value::Parsed(v) = &d.value else { continue };
             match v {
@@ -154,11 +154,11 @@ impl FontQuery {
                     families = Some(named.collect());
                 }
                 PropertyValue::font_weight(w) => weight = w.0,
-                PropertyValue::font_style(s) => italic = !matches!(s, rsm_css::values::FontStyle::Normal),
+                PropertyValue::font_style(s) => style = index::style_of(*s),
                 _ => {}
             }
         }
-        Some(Self { families: families?, weight, italic })
+        Some(Self { families: families?, weight, style })
     }
 
     /// La de la fuente de un lienzo, ya interpretada.
@@ -167,7 +167,8 @@ impl FontQuery {
             rsm_text::FamilyName::Named(n) => Some(n.to_lowercase()),
             _ => None,
         });
-        Self { families: named.collect(), weight: font.weight, italic: font.italic }
+        let style = if font.italic { FontStyle::Italic } else { FontStyle::Normal };
+        Self { families: named.collect(), weight: font.weight, style }
     }
 }
 
@@ -297,7 +298,7 @@ impl WebFonts {
         chars.dedup();
         for family in query.families.iter().filter_map(|n| self.by_family.get(n)) {
             let mut found = Vec::new();
-            for g in self.best(family, query.italic, query.weight) {
+            for g in self.best(family, query.style, query.weight) {
                 found.extend_from_slice(&g.any);
                 g.covered(&chars, |i| found.push(i));
             }
@@ -507,9 +508,9 @@ impl WebFonts {
                 FontFamily::Named(n) => self.by_family.get(&n.trim().to_lowercase()),
                 FontFamily::Generic(_) => None,
             });
-            let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
+            let style = index::style_of(font.font_style);
             let idle = |g: &&Group| g.faces.iter().any(|&i| matches!(self.faces[i].state, State::Idle));
-            named.flat_map(|l| self.best(l, italic, font.font_weight.0)).filter(idle).collect()
+            named.flat_map(|l| self.best(l, style, font.font_weight.0)).filter(idle).collect()
         });
         if lists.is_empty() || text.trim().is_empty() {
             return;
@@ -522,7 +523,7 @@ impl WebFonts {
     }
 
     /// Los grupos de una familia con el estilo y el peso mas cercanos a los pedidos.
-    fn best<'a>(&'a self, family: &'a Family, italic: bool, weight: f32) -> Vec<&'a Group> {
+    fn best<'a>(&'a self, family: &'a Family, style: FontStyle, weight: f32) -> Vec<&'a Group> {
         let groups = family.groups.get_or_init(|| index::groups(family.faces.iter().map(|&i| (i, &*self.faces[i].rule))));
         let score = |g: &Group| {
             let (a, b) = g.weight;
@@ -534,7 +535,7 @@ impl WebFonts {
                 let wrong = (weight >= 500.0) != (near > weight);
                 (near - weight).abs() + if wrong { 1000.0 } else { 0.0 }
             };
-            (u8::from(g.slanted != italic), d)
+            (style.preference().iter().position(|&s| s == g.style), d)
         };
         let Some(top) = groups.iter().map(score).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))) else { return Vec::new() };
         groups.iter().filter(|g| score(g) == top).collect()
@@ -719,8 +720,7 @@ impl WebFonts {
                 }
                 return false;
             };
-            let italic = rsm_layout::text_style(font, None).query.style != FontStyle::Normal;
-            for &i in self.best(list, italic, font.font_weight.0).into_iter().flat_map(|g| &g.faces) {
+            for &i in self.best(list, index::style_of(font.font_style), font.font_weight.0).into_iter().flat_map(|g| &g.faces) {
                 match &self.faces[i].state {
                     State::Ready { .. } => return false,
                     State::Loading { since } if now < *since + block(self.faces[i].rule.display) => return true,
@@ -799,11 +799,7 @@ fn describe(info: FaceInfo, r: &FontFaceRule, font: Option<&Font>) -> FaceInfo {
         postscript_name: String::new(),
         weight: range("font-weight", b"wght", r.weight),
         stretch: range("font-stretch", b"wdth", r.stretch),
-        style: match r.style {
-            rsm_css::values::FontStyle::Normal => FontStyle::Normal,
-            rsm_css::values::FontStyle::Italic => FontStyle::Italic,
-            rsm_css::values::FontStyle::Oblique(_) => FontStyle::Oblique,
-        },
+        style: index::style_of(r.style),
         system: None,
         tweaks: tweaks(r),
         ..info

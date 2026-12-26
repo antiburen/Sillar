@@ -12,6 +12,9 @@ tramo. En el primer layout de es.wikipedia.org/wiki/España, dar forma a sus 15 
 No soportado o pendiente:
 - Shaping de escrituras índicas, jemer y birmano; saltos de línea de tailandés, lao y jemer.
 - Hinting (el texto se dibuja en escala de grises sin hinting) y texto vertical.
+- `font-style: oblique` inclina la recta antes que tomar la cursiva, como pide css-fonts-4 (Chrome las trata igual y
+  usa la cursiva). `font-synthesis` no existe: la inclinación y la negrita simuladas no se pueden quitar, y en un lienzo
+  `oblique` pide la cursiva.
 - Emoji en formatos `sbix`, `CBDT` y `SVG`; variaciones de COLRv1; `MVAR` y `avar` v2.
 - Con `font-optical-sizing: auto` el eje `opsz` sigue al tamaño de letra; ningún otro eje se ajusta solo.
 - Las genéricas (`sans-serif`, `monospace`...) cambian según el idioma del documento como en Chrome para Windows (árabe,

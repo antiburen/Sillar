@@ -152,3 +152,26 @@ fn font_size_adjust_scales_every_face_to_the_same_measure() {
     assert_eq!(t.js("[e.style.fontSizeAdjust, e.style.font].join('|')"), "1|");
     assert_eq!(t.js("e.style.font = '100px Arial'; [e.style.fontSizeAdjust, getComputedStyle(e).fontSizeAdjust, w('m') === one].join()"), "none,none,true");
 }
+
+/// `oblique` no es `italic` (css-fonts-4 5.2): con una recta, la inclina; solo sin ella toma la
+/// cursiva. `italic` usa la cursiva.
+#[test]
+fn oblique_slants_the_upright_face_instead_of_taking_the_italic() {
+    let Some(mut t) = page(&format!(
+        "<!DOCTYPE html><style>\
+         @font-face{{font-family:P;src:local(Times New Roman)}}\
+         @font-face{{font-family:P;font-style:italic;src:local(Times New Roman Italic)}}\
+         @font-face{{font-family:I;font-style:italic;src:local(Times New Roman Italic)}}\
+         span{{font-size:100px;white-space:nowrap}}\
+         </style><span id=n style='font-family:Times New Roman'>affable fjord of</span><br>\
+         <span id=so style='font-family:Times New Roman;font-style:oblique'>affable fjord of</span><br>\
+         <span id=si style='font-family:Times New Roman;font-style:italic'>affable fjord of</span><br>\
+         <span id=po style='font-family:P;font-style:oblique'>affable fjord of</span><br>\
+         <span id=pi style='font-family:P;font-style:italic'>affable fjord of</span><br>\
+         <span id=io style='font-family:I;font-style:oblique'>affable fjord of</span><script>{BOX}</script>"
+    )) else {
+        return;
+    };
+    // La cursiva de Times tiene otros avances: inclinar la recta no los cambia.
+    assert_eq!(t.js("[w('si') < w('n'), w('so') === w('n'), w('po') === w('n'), w('pi') === w('si'), w('io') === w('si')].join()"), "true,true,true,true,true");
+}

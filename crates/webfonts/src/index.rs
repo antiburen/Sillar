@@ -3,13 +3,14 @@
 
 use crate::limits::MAX_GROUP_RANGES;
 use rsm_css::FontFaceRule;
+use rsm_text::FontStyle;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 
 /// Las caras de una familia con el mismo estilo y los mismos pesos: forman una sola fuente,
 /// repartida por `unicode-range`.
 pub(crate) struct Group {
-    pub slanted: bool,
+    pub style: FontStyle,
     pub weight: (f32, f32),
     /// Todas sus caras, en orden de declaracion.
     pub faces: Vec<usize>,
@@ -54,14 +55,22 @@ impl Group {
     }
 }
 
+pub(crate) fn style_of(s: rsm_css::values::FontStyle) -> FontStyle {
+    match s {
+        rsm_css::values::FontStyle::Normal => FontStyle::Normal,
+        rsm_css::values::FontStyle::Italic => FontStyle::Italic,
+        rsm_css::values::FontStyle::Oblique(_) => FontStyle::Oblique,
+    }
+}
+
 /// Reparte las caras de una familia en sus grupos.
 pub(crate) fn groups<'a>(faces: impl Iterator<Item = (usize, &'a FontFaceRule)>) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
     let mut at = HashMap::new();
     for (i, rule) in faces {
-        let slanted = !matches!(rule.style, rsm_css::values::FontStyle::Normal);
-        let n = *at.entry((slanted, rule.weight.0.to_bits(), rule.weight.1.to_bits())).or_insert_with(|| {
-            out.push(Group { slanted, weight: rule.weight, faces: Vec::new(), any: Vec::new(), spans: Vec::new(), reach: Vec::new() });
+        let style = style_of(rule.style);
+        let n = *at.entry((style as u8, rule.weight.0.to_bits(), rule.weight.1.to_bits())).or_insert_with(|| {
+            out.push(Group { style, weight: rule.weight, faces: Vec::new(), any: Vec::new(), spans: Vec::new(), reach: Vec::new() });
             out.len() - 1
         });
         let g = &mut out[n];

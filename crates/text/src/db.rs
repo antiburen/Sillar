@@ -115,6 +115,18 @@ pub enum FontStyle {
     Oblique,
 }
 
+impl FontStyle {
+    /// Los estilos que sirven a una peticion, del primero al ultimo (css-fonts-4 5.2). `oblique`
+    /// inclina la recta antes que tomar la cursiva, que es otra letra.
+    pub fn preference(self) -> [FontStyle; 3] {
+        match self {
+            Self::Italic => [Self::Italic, Self::Oblique, Self::Normal],
+            Self::Oblique => [Self::Oblique, Self::Normal, Self::Italic],
+            Self::Normal => [Self::Normal, Self::Oblique, Self::Italic],
+        }
+    }
+}
+
 /// Descripcion de una cara indexada.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FaceInfo {
@@ -802,7 +814,8 @@ impl FontDb {
         if q.weight >= 600.0 && info.weight.1 < 600.0 && (!has_wght || info.system.is_none()) {
             synth.bold = true;
         }
-        let slant_axis = f.axes().iter().any(|a| a.tag == Tag(*b"ital") || a.tag == Tag(*b"slnt"));
+        // El eje `ital` no sirve a `oblique` (css-fonts-4 5.2).
+        let slant_axis = f.axes().iter().any(|a| a.tag == Tag(*b"slnt") || a.tag == Tag(*b"ital") && q.style == FontStyle::Italic);
         if q.style != FontStyle::Normal && info.style == FontStyle::Normal && !slant_axis {
             synth.italic = true;
         }
@@ -934,11 +947,7 @@ fn select(faces: &[FaceInfo], cands: &[u32], q: &FontQuery) -> Option<u32> {
     let best = cands.iter().filter_map(get).map(sk).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))?;
     let c1: Vec<u32> = cands.iter().copied().filter(|id| get(id).map(sk) == Some(best)).collect();
     // 2. Estilo.
-    let order: [FontStyle; 3] = match q.style {
-        FontStyle::Italic => [FontStyle::Italic, FontStyle::Oblique, FontStyle::Normal],
-        FontStyle::Oblique => [FontStyle::Oblique, FontStyle::Italic, FontStyle::Normal],
-        FontStyle::Normal => [FontStyle::Normal, FontStyle::Oblique, FontStyle::Italic],
-    };
+    let order = q.style.preference();
     let style = order.iter().find(|s| c1.iter().any(|id| get(id).is_some_and(|f| f.style == **s)))?;
     let c2: Vec<u32> = c1.into_iter().filter(|id| get(id).is_some_and(|f| f.style == *style)).collect();
     // 3. Peso.
