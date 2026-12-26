@@ -105,6 +105,23 @@ impl Layout {
     /// dudas. `svg` dice de un `<svg>` hasta donde dibujan sus elementos visibles (`Some(None)`,
     /// que no se sabe); de lo demas, `None`.
     pub fn unoccluded(&self, targets: &[(NodeId, Rect)], svg: &dyn Fn(NodeId) -> Option<Option<Rect>>) -> Vec<bool> {
+        // Varios observadores del mismo elemento preguntan lo mismo: se mira una vez, o se
+        // repetiria el trabajo y se gastaria el tope de comprobaciones.
+        let mut index = HashMap::new();
+        let mut once = Vec::new();
+        let of: Vec<usize> = targets
+            .iter()
+            .map(|&(n, a)| {
+                *index.entry((n, [a.x, a.y, a.w, a.h].map(f32::to_bits))).or_insert_with(|| {
+                    once.push((n, a));
+                    once.len() - 1
+                })
+            })
+            .collect();
+        if once.len() < targets.len() {
+            let seen = self.unoccluded(&once, svg);
+            return of.into_iter().map(|k| seen[k]).collect();
+        }
         let mut out = vec![false; targets.len()];
         let mut wanted: HashMap<NodeId, Vec<usize>> = HashMap::new();
         for (k, &(node, area)) in targets.iter().enumerate() {
@@ -133,6 +150,8 @@ impl Layout {
         let mut cleared: Vec<bool> = Vec::new();
         let mut parts = Vec::new();
         let mut seen = Vec::new();
+        // El ultimo trozo (mas uno) en el que entro cada objetivo en `seen`.
+        let mut taken = vec![0; targets.len()];
         for (at, i) in self.paint().iter().enumerate() {
             let space = spaces.last().copied().unwrap_or(Affine::IDENTITY);
             let clip = clips.last().copied().unwrap_or(EVERYWHERE);
@@ -176,7 +195,8 @@ impl Layout {
                         let x = self.tree.b(b);
                         if let Some(ks) = x.node.and_then(|n| wanted.get(&n)) {
                             for &k in ks {
-                                if !seen.contains(&k) {
+                                if taken[k] != at + 1 {
+                                    taken[k] = at + 1;
                                     seen.push(k);
                                 }
                             }

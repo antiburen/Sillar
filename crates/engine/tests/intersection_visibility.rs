@@ -138,6 +138,23 @@ fn what_falls_under_the_scrollbars_of_the_viewport_is_not_on_top_of_anything() {
 }
 
 #[test]
+fn many_observers_of_one_element_are_answered_as_one() {
+    // Lo pintado despues y al lado obliga a mirarlo; repetido por cada observador pasaria del
+    // tope de comprobaciones y los ultimos se darian por tapados.
+    let dots: String = (0..2500).map(|i| format!("<i style='left: {}px; top: {}px'></i>", 101 + i % 50 * 2, i / 50 * 2)).collect();
+    let mut t = Test::scripted();
+    t.page.set_manual_clock(t.now);
+    t.load(&format!(
+        "<!DOCTYPE html><body style='margin:0'><style>i {{ position: absolute; width: 1px; height: 1px; background: red }}</style>\
+         <div id=t style='width: 100px; height: 100px; background: green'></div>{dots}"
+    ));
+    t.js("var seen = []; for (let i = 0; i < 2000; i++) new IntersectionObserver(l => l.forEach(e => seen.push(e.isVisible)),
+          { trackVisibility: true }).observe(document.getElementById('t')); 0");
+    wait(&mut t);
+    assert_eq!(t.js("seen.length + ' ' + seen.filter(v => v).length"), "2000 2000");
+}
+
+#[test]
 fn delay_spaces_the_notifications_and_wakes_the_page() {
     let mut t = Test::scripted();
     t.page.set_manual_clock(t.now);
