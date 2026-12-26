@@ -82,6 +82,7 @@ pub use rsm_webapi_host::codecs;
 pub use rsm_webapi_host::credentials;
 pub use rsm_webapi_host::csp::DENY_ALL as CSP_DENY_ALL;
 pub use rsm_webapi_host::devices;
+pub use rsm_webapi_host::fonts;
 pub use rsm_webapi_host::fsaccess;
 pub use rsm_webapi_host::history::{HistoryEntry, HistoryList, LENGTH_ONLY, MAX_STATE_BYTES as MAX_HISTORY_STATE_BYTES, SYNC};
 pub use rsm_webapi_host::pending_input;

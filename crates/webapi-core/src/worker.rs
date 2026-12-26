@@ -2308,6 +2308,8 @@ pub fn set_time_zone(cx: &Cx, changes: &[(i64, i32)], name: &str) {
 pub struct WorkerHost {
     pub child: Rc<Child>,
     pub start: Instant,
+    /// `self.fonts` y los lienzos, desde que se usan.
+    pub fonts: Option<Box<dyn rsm_webapi_host::fonts::ScriptFonts>>,
 }
 
 impl Host for WorkerHost {
@@ -2396,6 +2398,21 @@ impl Host for WorkerHost {
     }
     fn webgl_backend(&mut self) -> Option<Box<dyn crate::WebGlBackend>> {
         self.child.services.webgl_backend()
+    }
+    fn script_fonts(&mut self, create: bool) -> Option<&mut dyn rsm_webapi_host::fonts::ScriptFonts> {
+        if self.fonts.is_none() && create {
+            self.fonts = self.child.services.script_fonts();
+        }
+        match self.fonts.as_mut() {
+            Some(f) => Some(&mut **f),
+            None => None,
+        }
+    }
+    fn canvas_backend(&mut self) -> Option<Box<dyn crate::CanvasBackend>> {
+        match self.script_fonts(true) {
+            Some(f) => f.canvas_backend(),
+            None => self.child.services.canvas_backend(),
+        }
     }
     fn webgl2_enabled(&mut self) -> bool {
         self.child.services.webgl2_enabled()
@@ -2795,6 +2812,8 @@ const WORKER_GLOBALS: &[&str] = &[
     "NetworkInformation",
     "ImageData",
     "ImageBitmap",
+    "FontFace",
+    "FontFaceSet",
     "ImageDecoder",
     "ImageTrack",
     "ImageTrackList",

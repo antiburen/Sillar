@@ -525,7 +525,9 @@ struct Bridge {
 struct Threads {
     crypto: std::sync::Arc<dyn host::ThreadCrypto>,
     waker: host::Waker,
-    kit: Option<std::sync::Arc<crate::canvas2d::CanvasKit>>,
+    /// Las fuentes del sistema, base de las que carga cada worker.
+    fonts: std::sync::Arc<rsm_text::FontDb>,
+    kit: std::sync::Arc<crate::canvas2d::CanvasKit>,
     gl: Option<std::sync::Arc<dyn host::ThreadWebGl>>,
     /// Lo que decodifica el sistema, como lo tenia la pagina al crear el primer worker.
     formats: rsm_media::mime::Formats,
@@ -557,8 +559,13 @@ impl w::ThreadServices for Threads {
     fn wake(&self) {
         (self.waker)();
     }
-    fn canvas_backend(&self) -> Option<Box<dyn w::CanvasBackend>> {
-        Some(Box::new(crate::canvas2d::GfxCanvas::new(self.kit.clone()?)))
+    // Los lienzos de cada worker miden con las fuentes que el carga.
+    fn script_fonts(&self) -> Option<Box<dyn w::fonts::ScriptFonts>> {
+        let kit = self.kit.fork();
+        let used = kit.clone();
+        let changed = Box::new(move |db| used.set_fonts(db));
+        let canvas = Box::new(move || Some(Box::new(crate::canvas2d::GfxCanvas::new(kit.clone())) as Box<dyn w::CanvasBackend>));
+        Some(Box::new(crate::fonts::ScriptFontSet::new(self.fonts.clone(), changed, canvas)))
     }
     fn decode_image(&self, bytes: &[u8]) -> Option<w::Bitmap> {
         crate::canvas2d::decode(bytes)
@@ -1815,12 +1822,20 @@ impl w::Host for Bridge {
         if self.threads.is_none() {
             let crypto = self.services(None, |s| s.thread_crypto())?;
             // El de los workers es aparte: las fuentes web del documento no son suyas.
-            let kit = Some(crate::canvas2d::CanvasKit::new(self.fonts.clone()));
             let gl = self.services(None, |s| s.thread_webgl());
             let formats = self.view(Default::default(), |v, _| v.shared.media.borrow().formats());
             let files = self.services(None, |s| s.thread_files());
             let cookies = self.services(None, |s| s.thread_cookies());
-            self.threads = Some(std::sync::Arc::new(Threads { crypto, waker: self.waker.clone(), kit, gl, formats, files, cookies }));
+            self.threads = Some(std::sync::Arc::new(Threads {
+                crypto,
+                waker: self.waker.clone(),
+                fonts: self.fonts.clone(),
+                kit: crate::canvas2d::CanvasKit::new(self.fonts.clone()),
+                gl,
+                formats,
+                files,
+                cookies,
+            }));
         }
         self.threads.clone()
     }
@@ -2259,6 +2274,7 @@ pub(crate) fn fetch_request(r: &w::FetchRequest) -> host::FetchRequest {
             w::Destination::Worker => host::Destination::Worker,
             w::Destination::Style => host::Destination::Style,
             w::Destination::Image => host::Destination::Image,
+            w::Destination::Font => host::Destination::Font,
             w::Destination::Empty | w::Destination::Document => host::Destination::Empty,
         },
         mode: match r.mode.as_str() {

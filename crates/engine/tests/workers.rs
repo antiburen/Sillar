@@ -297,3 +297,70 @@ fn a_closing_worker_still_delivers_what_its_task_posts() {
     );
     wait_title(&mut t, "1,2,4");
 }
+
+/// Un worker tiene sus propias fuentes (`self.fonts`, `FontFace`): sus lienzos miden con ellas, sin
+/// verlas el documento, y las pide como fuentes, con CORS y la direccion de su script de referente.
+#[test]
+fn a_worker_loads_its_own_fonts() {
+    const SRC: &str = "const cv = f => { const c = new OffscreenCanvas(10, 10).getContext('2d'); c.font = f; return c.measureText('iiiiiiiiii').width.toFixed(1); };\
+        (async () => {\
+        const out = [cv('20px W') === '110.0', self.fonts.status, self.fonts.size];\
+        const done = []; self.fonts.onloadingdone = e => done.push(e.fontfaces.length);\
+        const f = new FontFace('W', 'url(m.ttf)'); self.fonts.add(f); out.push(f.status, self.fonts.size, self.fonts.check('20px W'));\
+        await f.load(); await self.fonts.ready; out.push(f.status, self.fonts.check('20px W'), cv('20px W'));\
+        self.fonts.delete(f); out.push(cv('20px W') === '110.0'); self.fonts.add(f); out.push(cv('20px W'));\
+        const b = new FontFace('B', await (await fetch('m.ttf')).arrayBuffer()); self.fonts.add(b); await b.loaded; out.push(b.status, cv('20px B'));\
+        const l = new FontFace('L', 'url(m.ttf?l)'); self.fonts.add(l); out.push((await self.fonts.load('20px L')).length, l.status);\
+        self.fonts.add(new FontFace('H', 'url(m.ttf?h)')); out.push(cv('20px H') === '110.0');\
+        while (cv('20px H') !== '110.0') await new Promise(r => setTimeout(r, 5));\
+        out.push(await new FontFace('N', 'url(no.ttf), url(m.ttf?n)').load().then(x => x.status, e => e.name));\
+        out.push(await new FontFace('X', 'url(no.ttf)').load().then(() => 'ok', e => e.name));\
+        out.push(done.length > 0, self.fonts.status); postMessage(out.join()); })().catch(e => postMessage(String(e)));";
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(mono) = std::fs::read(dir.join("consola.ttf")) else {
+        eprintln!("omitida: sin Consolas en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/w.js", "text/javascript", SRC);
+    for name in ["m.ttf", "m.ttf?l", "m.ttf?h", "m.ttf?n"] {
+        t.resource(&format!("https://example.test/dir/{name}"), "font/ttf", &mono);
+    }
+    t.load("<!DOCTYPE html><script>new Worker('w.js').onmessage = e => { document.title = e.data; };</script>");
+    wait_title(&mut t, "false,loaded,0,unloaded,1,false,loaded,true,110.0,false,110.0,loaded,110.0,1,loaded,false,loaded,NetworkError,true,loaded");
+    assert_eq!(t.js("[document.fonts.size, document.fonts.check('20px W')].join()"), "0,true");
+    let req = &t.host.requests.iter().find(|r| r.1.url.ends_with("/dir/m.ttf")).expect("pedida").1;
+    assert_eq!(req.destination, rsm_engine::host::Destination::Font);
+    assert_eq!(req.mode, rsm_engine::host::RequestMode::Cors);
+    assert_eq!(req.credentials, rsm_engine::host::Credentials::SameOrigin);
+    assert_eq!(req.referrer.as_deref(), Some("https://example.test/dir/w.js"));
+}
+
+/// Las fuentes de un worker las rige el `font-src` de la respuesta de su script, tambien en cada
+/// redireccion.
+#[test]
+fn worker_fonts_follow_its_font_src() {
+    const SRC: &str = "(async () => { const out = [];\
+        addEventListener('securitypolicyviolation', e => out.push(e.effectiveDirective));\
+        for (const u of ['m.ttf', 'https://fonts.test/a.ttf', 'https://fonts.test/r.ttf']) \
+            out.push(await new FontFace('F', `url(${u})`).load().then(x => x.status, e => e.name));\
+        postMessage(out.join()); })();";
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(mono) = std::fs::read(dir.join("consola.ttf")) else {
+        eprintln!("omitida: sin Consolas en el sistema");
+        return;
+    };
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/w.js", "text/javascript", SRC);
+    let policy = vec![("Content-Security-Policy".to_string(), "font-src https://fonts.test".to_string())];
+    t.host.resource_headers.insert("https://example.test/dir/w.js".into(), policy);
+    for url in ["https://example.test/dir/m.ttf", "https://fonts.test/a.ttf", "https://other.test/o.ttf"] {
+        t.resource(url, "font/ttf", &mono);
+    }
+    t.host.redirects.insert("https://fonts.test/r.ttf".into(), "https://other.test/o.ttf".into());
+    t.load("<!DOCTYPE html><script>new Worker('w.js').onmessage = e => { document.title = e.data; };</script>");
+    // El aviso de la redireccion lo recibe el documento dueno, como el de un `fetch` del worker.
+    wait_title(&mut t, "font-src,NetworkError,loaded,NetworkError");
+    let asked: Vec<&str> = t.urls().into_iter().filter(|u| u.ends_with(".ttf")).collect();
+    assert_eq!(asked, ["https://fonts.test/a.ttf", "https://fonts.test/r.ttf"]);
+}

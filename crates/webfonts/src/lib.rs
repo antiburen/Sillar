@@ -13,9 +13,11 @@
 
 mod index;
 pub mod limits;
+mod scripts;
 
 pub use index::FaceKeys;
 use index::Group;
+pub use scripts::ScriptFontSet;
 
 use limits::*;
 use rsm_css::values::{ContentItem, Display, FontFamily};
@@ -182,6 +184,8 @@ pub struct WebFonts {
     stale: bool,
     /// Alguna cara cambio de estado desde que se aviso a los scripts.
     progressed: bool,
+    /// Las fuentes se abren en este hilo (un worker), no en la cola comun.
+    inline: bool,
 }
 
 impl WebFonts {
@@ -201,7 +205,13 @@ impl WebFonts {
             waker,
             stale: false,
             progressed: false,
+            inline: false,
         }
+    }
+
+    /// Para un worker: nada espera a quien despertar y cada fuente se abre al llegar.
+    fn inline(base: Arc<FontDb>) -> Self {
+        Self { inline: true, ..Self::new(base, Arc::new(|| {})) }
     }
 
     /// Estado de la cara de `rule` como lo da `FontFace.status`. Una cara que solo tiene origenes
@@ -557,11 +567,16 @@ impl WebFonts {
         }
         self.buffered = self.buffered.saturating_sub(f.buf.len());
         let (buf, tx, waker) = (std::mem::take(&mut f.buf), self.tx.clone(), self.waker.clone());
-        pool::spawn(move || {
+        let open = move || {
             if tx.send((id, Font::from_bytes(buf, 0).ok())).is_ok() {
                 waker();
             }
-        });
+        };
+        if self.inline {
+            open()
+        } else {
+            pool::spawn(open)
+        }
         None
     }
 

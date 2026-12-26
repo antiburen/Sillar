@@ -7,6 +7,7 @@ use crate::worklet_priority::Priority;
 use rsm_js::Value;
 use rsm_url::Url;
 use rsm_webapi_core::worker::worklet_up as worker_up;
+use rsm_webapi_host::fonts::FontResponse;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -47,7 +48,7 @@ pub(crate) fn thread_main(init: Init) {
     if child.closing() {
         return;
     }
-    let host = WorkerHost { child: child.clone(), start: init.started };
+    let host = WorkerHost { child: child.clone(), start: init.started, fonts: None };
     let options = crate::WindowOptions {
         url: init.url.clone(),
         referrer: String::new(),
@@ -237,13 +238,23 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                         own_csp = Some(rsm_webapi_host::csp::response_policies(&head.headers));
                         child.script_from(&head);
                     }
-                    w.fetch_response(id, &head);
+                    if !rsm_webapi_fonts::response(w.cx(), id, FontResponse::Status(matches!(head.status, 0 | 200..=299))) {
+                        w.fetch_response(id, &head);
+                    }
                 }
                 Down::Timing(id, t) => w.resource_timing(id, &t),
                 Down::Body(id, b) => w.body_timing(id, &b),
-                Down::Data(id, data) => w.fetch_data(id, &data),
+                Down::Data(id, data) => {
+                    if !rsm_webapi_fonts::response(w.cx(), id, FontResponse::Data(&data)) {
+                        w.fetch_data(id, &data);
+                    }
+                }
                 Down::Upload(id, sent) => w.upload_sent(id, sent),
-                Down::Done(id, ok) => w.fetch_finished(id, ok),
+                Down::Done(id, ok) => {
+                    if !rsm_webapi_fonts::response(w.cx(), id, FontResponse::Done(ok)) {
+                        w.fetch_finished(id, ok);
+                    }
+                }
                 Down::Connect(port, peer) => {
                     if !child.started.get() {
                         held.push_back(Down::Connect(port, peer));
@@ -299,6 +310,11 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
         }
         if child.closing() {
             return;
+        }
+        // Las fuentes que pidio lo que acaba de correr, y el aviso de las que llegaron.
+        if w.run(rsm_webapi_fonts::pump).unwrap_or(false) {
+            w.queue_task(Box::new(rsm_webapi_fonts::changed));
+            continue;
         }
         // Lo que se haya recogido suelta lo que sujetaba fuera del monton.
         let gcs = w.runtime().gc_count();
@@ -405,7 +421,7 @@ mod tests {
             opaque: Default::default(),
             referrer: RefCell::new(ScriptReferrer::new(url)),
         });
-        let host = WorkerHost { child: child.clone(), start: Instant::now() };
+        let host = WorkerHost { child: child.clone(), start: Instant::now(), fonts: None };
         let options = crate::WindowOptions { url: url.into(), content_type: "text/html".into(), charset: "UTF-8".into(), ..Default::default() };
         crate::Window::new_worker(Box::new(host), options, child, Vec::new()).expect("worker")
     }

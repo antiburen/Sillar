@@ -37,7 +37,7 @@ const BIG_FILL: f32 = 1_500_000.0;
 /// Lo que comparten los lienzos de una pagina (o de un worker).
 #[doc(hidden)] // interno de rsm-engine
 pub struct CanvasKit {
-    renderer: Renderer,
+    renderer: Arc<Renderer>,
     /// Cambia cuando cambian las fuentes del documento (ver [`CanvasKit::set_fonts`]).
     shaper: RwLock<Arc<TextShaper>>,
 }
@@ -46,7 +46,13 @@ impl CanvasKit {
     pub fn new(fonts: Arc<FontDb>) -> Arc<CanvasKit> {
         let mut renderer = Renderer::new(rsm_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
         renderer.set_pixels_per_thread(PIXELS_PER_THREAD);
-        Arc::new(CanvasKit { renderer, shaper: RwLock::new(Arc::new(TextShaper::new(fonts, 1 << 20))) })
+        Arc::new(CanvasKit { renderer: Arc::new(renderer), shaper: RwLock::new(Arc::new(TextShaper::new(fonts, 1 << 20))) })
+    }
+
+    /// Otro con las mismas fuentes y caches, cuyo [`CanvasKit::set_fonts`] solo le cambia a el:
+    /// el de un worker, que puede cargar las suyas. No cuesta memoria hasta que lo hace.
+    pub fn fork(&self) -> Arc<CanvasKit> {
+        Arc::new(CanvasKit { renderer: self.renderer.clone(), shaper: RwLock::new(self.shaper()) })
     }
 
     /// Las fuentes con las que se mide y se pinta a partir de ahora; lo ya pintado no cambia.

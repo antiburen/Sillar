@@ -181,6 +181,8 @@ la página se cierre o navegue, también en un bucle de WebAssembly). Chrome tam
 service workers sí (los para tras unos minutos con un evento sin acabar; ver `service-workers.md`). Dentro hay `self`, `WorkerGlobalScope`, `WorkerNavigator` (los mismos valores genéricos
 que la ventana, con `mediaCapabilities`), `WorkerLocation`, `importScripts`, `fetch`, XHR, temporizadores, `crypto`, `performance`, `Blob`, `URL`,
 `TextEncoder`... (las mismas clases de la ventana, sin las del documento). Toda su red pasa por el `Host` de la página.
+`self.fonts` y `FontFace` cargan las fuentes de sus scripts, que solo usan sus lienzos: con los topes y el limpiador de
+las de una página, pedidas como fuentes (CORS, su referente y su `font-src`, también en cada redirección).
 Mensajes con clonado estructurado entre hilos y transferencia de `ArrayBuffer` (sin copia) y `MessagePort` (también entre
 dos workers); `WebAssembly.Module` y, con `crossOriginIsolated`, `SharedArrayBuffer` y `WebAssembly.Memory` compartida
 viajan a los workers dedicados de la página (la misma memoria, sin copia) y a `structuredClone`; fuera del grupo de

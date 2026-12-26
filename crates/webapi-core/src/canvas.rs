@@ -104,10 +104,7 @@ impl Surface {
 }
 
 pub fn new_backend(cx: &Cx) -> Option<Box<dyn CanvasBackend>> {
-    match crate::worker::thread_services(cx) {
-        Some(s) => s.canvas_backend(),
-        None => cx.host().canvas_backend(),
-    }
+    cx.host().canvas_backend()
 }
 
 /// Estado de los lienzos de un contexto.

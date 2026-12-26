@@ -454,6 +454,7 @@ pub fn destination_directive(destination: crate::host::Destination) -> (&'static
         D::Worker => ("worker-src", WORKER),
         D::Style => ("style-src-elem", STYLE),
         D::Image => ("img-src", IMG),
+        D::Font => ("font-src", FONT),
         D::Empty | D::Document => ("connect-src", CONNECT),
     }
 }

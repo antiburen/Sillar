@@ -479,6 +479,8 @@ pub enum Destination {
     Worker,
     Style,
     Image,
+    /// Las fuentes que carga un worker (`font-src`).
+    Font,
     Document,
 }
 
@@ -1269,55 +1271,68 @@ pub trait Host {
     /// los scripts anadieron.
     fn font_faces(&mut self, doc: &Document) -> Vec<FontFaceEntry> {
         let _ = doc;
-        Vec::new()
+        self.script_fonts(false).map_or_else(Vec::new, |f| f.faces())
     }
     /// `document.fonts.check(font, text)`: si estan cargadas todas las caras de `document.fonts`
     /// que harian falta para pintar `text` con el atajo `font`. `None` si `font` no es valido.
     fn font_check(&mut self, doc: &Document, font: &str, text: &str) -> Option<bool> {
-        let _ = (doc, font, text);
-        Some(true)
+        let _ = doc;
+        match self.script_fonts(true) {
+            Some(f) => f.check(font, text),
+            None => Some(true),
+        }
     }
     /// `new FontFace(...)`, con el texto de la regla `@font-face` equivalente. Devuelve su clave,
     /// o `None` si la regla no vale (la cara queda en `error`).
     fn font_face_create(&mut self, doc: &Document, css: &str) -> Option<usize> {
-        let _ = (doc, css);
-        None
+        let _ = doc;
+        self.script_fonts(true)?.create(css)
     }
     /// Estado de la cara `key`: `unloaded`, `loading`, `loaded` o `error`.
     fn font_face_status(&mut self, key: usize) -> &'static str {
-        let _ = key;
-        "error"
+        self.script_fonts(false).map_or("error", |f| f.status(key))
     }
     /// Mete (`added`) o saca de `document.fonts` una cara creada por un script. `false` si no
     /// cambio nada.
     fn font_face_add(&mut self, key: usize, added: bool) -> bool {
-        let _ = (key, added);
-        false
+        self.script_fonts(false).is_some_and(|f| f.add(key, added))
     }
     /// `FontFace.load()`: empieza a descargar la cara.
     fn font_face_load(&mut self, doc: &Document, key: usize) {
-        let _ = (doc, key);
+        let _ = doc;
+        if let Some(f) = self.script_fonts(false) {
+            f.load(key);
+        }
     }
     /// `new FontFace(familia, buffer)`: la cara con esos bytes. `css` es su regla `@font-face`
     /// sin `src` ni la llave final. `None` si no vale (la cara queda en `error`).
     fn font_face_binary(&mut self, doc: &Document, css: &str, bytes: &[u8]) -> Option<usize> {
-        let _ = (doc, css, bytes);
-        None
+        let _ = doc;
+        self.script_fonts(true)?.binary(css, bytes)
     }
     /// `document.fonts.load(font, text)`: empieza a cargar las caras que harian falta y da sus
     /// claves. `None` si `font` no es un atajo valido.
     fn fonts_load(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>> {
-        let _ = (doc, font, text);
-        Some(Vec::new())
+        let _ = doc;
+        match self.script_fonts(true) {
+            Some(f) => f.load_matching(font, text),
+            None => Some(Vec::new()),
+        }
     }
     /// Alguna cara de `document.fonts` se esta cargando.
     fn fonts_loading(&mut self) -> bool {
-        false
+        self.script_fonts(false).is_some_and(|f| f.loading())
     }
     /// Lo que paso con las fuentes desde la ultima llamada.
     fn font_progress(&mut self, doc: &Document) -> FontProgress {
         let _ = doc;
-        FontProgress::default()
+        self.script_fonts(false).map_or_else(FontProgress::default, |f| f.progress())
+    }
+    /// Las fuentes propias de un worker, creadas al primer uso si `create`. `None` donde las
+    /// fuentes son las del documento.
+    fn script_fonts(&mut self, create: bool) -> Option<&mut dyn crate::fonts::ScriptFonts> {
+        let _ = create;
+        None
     }
     /// Medidas de desplazamiento. `None` es el elemento de desplazamiento del documento.
     fn scroll_metrics(&mut self, doc: &Document, node: Option<NodeId>) -> ScrollMetrics {
@@ -2021,7 +2036,11 @@ pub trait Host {
     // ---- canvas ----
     /// Un lienzo del documento va a medir o pintar `text` con `font`: el anfitrion pone al dia
     /// las fuentes con que lo hara y pide las web que le falten.
-    fn canvas_text(&mut self, _doc: &Document, _font: &crate::canvas_api::FontSpec, _text: &str) {}
+    fn canvas_text(&mut self, _doc: &Document, font: &crate::canvas_api::FontSpec, text: &str) {
+        if let Some(f) = self.script_fonts(true) {
+            f.canvas_text(font, text);
+        }
+    }
     /// Lienzo nuevo para un contexto 2D. Sin el, `getContext('2d')` da un contexto sin pixeles.
     fn canvas_backend(&mut self) -> Option<Box<dyn crate::CanvasBackend>> {
         None
@@ -2221,6 +2240,10 @@ pub trait ThreadServices: Send + Sync {
     fn mse_webm(&self, mime: &str) -> bool {
         let _ = mime;
         false
+    }
+    /// Las fuentes propias de un worker y el lienzo que las usa.
+    fn script_fonts(&self) -> Option<Box<dyn crate::fonts::ScriptFonts>> {
+        None
     }
     /// Lienzo para un `OffscreenCanvas` del worker.
     fn canvas_backend(&self) -> Option<Box<dyn crate::CanvasBackend>> {

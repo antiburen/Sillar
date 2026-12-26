@@ -7,18 +7,24 @@
 //! `loaded` sin descargar nada), como en Chrome. Las claves de cada cara son un contador opaco,
 //! nunca direcciones, y la cola usa los intrinsecos que guarda al instalarse.
 //!
+//! En un worker (`self.fonts` y `FontFace`) solo hay las caras de sus scripts; se piden con su
+//! origen, su referente y su CSP `font-src` ([`pump`]).
+//!
 //! Interno de rsm-webapi: el nucleo lo llama por su enganche (`areas`) y la fachada lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use rsm_url::Url;
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::events;
 use rsm_webapi_core::obj::ObjData;
+use rsm_webapi_host::fonts::{FontDownload, FontResponse};
+use rsm_webapi_host::host::{Destination, FetchRequest, RequestId};
 use std::rc::Rc;
 
-/// Pone `document.fonts` y `FontFace` en la ventana.
+/// Pone `document.fonts` y `FontFace`; en los workers, `self.fonts`.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let def = rt
@@ -29,6 +35,11 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let g = rt.new_function("get fonts", 0, move |rt, _| fonts_obj(&c3, rt));
     let k = rt.string("fonts")?;
     call(cx, rt, def, Value::UNDEFINED, &[docp, k, g])?;
+    let scope = rt.class_prototype(cx.c().get("WorkerGlobalScope"));
+    let c4 = cx.clone();
+    let g = rt.new_function("get fonts", 0, move |rt, _| fonts_obj(&c4, rt));
+    let k = rt.string("fonts")?;
+    call(cx, rt, def, Value::UNDEFINED, &[scope, k, g])?;
     let c6 = cx.clone();
     let data = rt.new_function("faces", 0, move |rt, _| face_data(&c6, rt));
     let c7 = cx.clone();
@@ -48,12 +59,76 @@ fn fonts_obj(cx: &Cx, rt: &mut Runtime) -> HostResult {
     let c = cx.c().get("FontFaceSet");
     let v = cx.new_obj(rt, c, ObjData::Plain)?;
     let p = rt.create_promise();
-    if cx.page.borrow().ready_state == "complete" && !cx.with_host(|h, _| h.fonts_loading()) {
+    if loaded(cx) && !cx.with_host(|h, _| h.fonts_loading()) {
         rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e))?;
     }
     cx.slot_set(rt, v, "ready", p)?;
     cx.slot_set(rt, g, "fontSet", v)?;
     Ok(v)
+}
+
+/// El documento ya cargo; un worker no tiene que esperar a nada.
+fn loaded(cx: &Cx) -> bool {
+    cx.page.borrow().ready_state == "complete" || rsm_webapi_core::worker::thread_services(cx).is_some()
+}
+
+/// Lo que llega de una peticion de un worker; `true` si era de una de sus fuentes.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn response(cx: &Cx, id: RequestId, part: FontResponse<'_>) -> bool {
+    cx.with_host(|h, _| h.script_fonts(false).is_some_and(|f| f.response(id, part)))
+}
+
+/// Tras cada turno de un worker: pide las fuentes que hagan falta. `true` si alguna cambio y hay
+/// que avisar a los scripts ([`changed`]).
+#[doc(hidden)] // interno de rsm-webapi
+pub fn pump(cx: &Cx, _rt: &mut Runtime) -> bool {
+    loop {
+        let Some(downloads) = cx.with_host(|h, _| h.script_fonts(false).map(|f| f.downloads())) else { return false };
+        if downloads.is_empty() {
+            break;
+        }
+        for d in downloads {
+            // Una que no sale pasa a su siguiente origen, que se pide en la vuelta siguiente.
+            let id = fetch(cx, &d);
+            cx.with_host(|h, _| {
+                if let Some(f) = h.script_fonts(false) {
+                    f.started(d.face, id);
+                }
+            });
+        }
+    }
+    cx.with_host(|h, _| h.script_fonts(false).is_some_and(|f| f.take_progressed()))
+}
+
+/// Pide una fuente, como la pide una pagina: CORS, con su CSP `font-src` en cada salto.
+fn fetch(cx: &Cx, d: &FontDownload) -> Option<RequestId> {
+    // Contra la misma base que un `fetch` del worker.
+    let url = Url::parse_with_base(&d.url, Some(&rsm_webapi_core::page::base_url(cx))).ok()?;
+    let doc = rsm_webapi_core::page::policy_url(cx);
+    let names = rsm_webapi_host::csp::FONT;
+    if !rsm_webapi_core::csp::check_sample(cx, "font-src", url.as_str(), "", |p| p.allows_nonced(names, &url, &doc, "")) {
+        return None;
+    }
+    let request = FetchRequest {
+        url: url.as_str().to_string(),
+        method: "GET".into(),
+        headers: Vec::new(),
+        body: None,
+        mode: "cors".into(),
+        credentials: "same-origin".into(),
+        cache: "default".into(),
+        redirect: "follow".into(),
+        referrer: Default::default(),
+        integrity: String::new(),
+        keepalive: false,
+        destination: Destination::Font,
+        csp_src: rsm_webapi_core::csp::source_lists(cx, names),
+        paced: false,
+        priority: Default::default(),
+        progress: false,
+        files: Vec::new(),
+    };
+    cx.with_host(|h, _| h.fetch(request))
 }
 
 /// Empezo o termino una carga de fuentes, o cargo el documento: resuelve las promesas de las
@@ -164,7 +239,7 @@ fn set_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo, which: f64) -> HostResult {
     } else if which == 9.0 && !pending && cx.with_host(|h, _| h.fonts_loading()) {
         let next = rt.create_promise();
         cx.slot_set(rt, set, "ready", next)?;
-    } else if which == 10.0 && pending && cx.page.borrow().ready_state == "complete" {
+    } else if which == 10.0 && pending && loaded(cx) {
         rt.fulfill_promise(ready, set).map_err(|e| cx.jerr(e))?;
     }
     Ok(Value::UNDEFINED)

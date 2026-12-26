@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 rsm-js.workspace = true
+rsm-url.workspace = true
 rsm-webapi-core.workspace = true
 rsm-webapi-host.workspace = true
 
