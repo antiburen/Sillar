@@ -4,7 +4,8 @@
 //! pide (ver `Doc::start`); las que nadie reclama se descartan al terminar el analisis.
 //!
 //! El escaner no construye nada: reconoce etiquetas de apertura y sus atributos, salta
-//! comentarios y el texto de `script`, `style`, `textarea`, `title`, `noscript` y `template`, y
+//! comentarios, el texto de `script`, `style`, `textarea`, `title` y `noscript` y lo de dentro de
+//! `<template>`, y
 //! se equivoca a favor de pedir de menos (`srcset`, `<picture>`, `loading=lazy`, `referrerpolicy` y
 //! modulos no se adelantan).
 
@@ -59,6 +60,8 @@ pub struct Scanner {
     pending: Vec<u8>,
     /// Dentro de `<picture>`: la imagen la elige un `<source>`.
     picture: u32,
+    /// Plantillas abiertas (pueden ir unas dentro de otras): lo de dentro no se pide.
+    template: u32,
     /// Codificacion del documento, si ya se sabe: con ella se leen los valores de los atributos.
     pub encoding: Option<crate::Encoding>,
 }
@@ -111,7 +114,11 @@ impl Scanner {
                         continue;
                     }
                     let Some(len) = tag_len(rest) else { break };
+                    let found = out.len();
                     self.tag(&rest[..len], out);
+                    if self.template > 0 {
+                        out.truncate(found);
+                    }
                     i += len;
                 }
             }
@@ -127,8 +134,10 @@ impl Scanner {
         let name_len = body.iter().position(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>').unwrap_or(body.len());
         let name = String::from_utf8_lossy(&body[..name_len]).to_ascii_lowercase();
         if end {
-            if name == "picture" {
-                self.picture = self.picture.saturating_sub(1);
+            match &*name {
+                "picture" => self.picture = self.picture.saturating_sub(1),
+                "template" => self.template = self.template.saturating_sub(1),
+                _ => {}
             }
             return;
         }
@@ -198,7 +207,7 @@ impl Scanner {
             "title" => self.mode = Mode::Raw("title"),
             // Con scripts, su contenido es texto; sin ellos el escaner no se usa.
             "noscript" => self.mode = Mode::Raw("noscript"),
-            "template" => self.mode = Mode::Raw("template"),
+            "template" => self.template = self.template.saturating_add(1),
             "xmp" => self.mode = Mode::Raw("xmp"),
             "plaintext" => self.mode = Mode::Raw("\u{0}"),
             _ => {}
@@ -386,6 +395,13 @@ mod tests {
             let chunks: Vec<&str> = html.as_bytes().chunks(size).map(|c| std::str::from_utf8(c).unwrap()).collect();
             assert_eq!(scan(&chunks), want, "trozos de {size}");
         }
+    }
+
+    #[test]
+    fn nothing_inside_templates_is_fetched() {
+        let html = "<template><template></template><img src=a.png><base href=/x/><script>'</template>'</script>\
+            <!-- </template> --><link rel=stylesheet href=b.css></template></template><img src=si.png>";
+        assert_eq!(scan(&[html]), [Found::Image { src: "si.png".into(), cors: None, priority: Priority::Auto }]);
     }
 
     #[test]

@@ -624,7 +624,10 @@ impl Doc {
             }
             return;
         }
+        // Las normas piden que `<base>` y `<meta>` esten en el arbol del documento: en una sombra
+        // no rigen.
         match &*e.name.as_str() {
+            "base" | "meta" if doc.containing_shadow_root(n).is_some() => {}
             "base" => {
                 if let Some(t) = e.attr("target").filter(|_| self.default_target.is_none()) {
                     self.default_target = Some(t.to_string());
@@ -747,8 +750,13 @@ impl Doc {
         }
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return };
+        // El analizador cierra tambien lo que mete en un `<template>`, que no esta en el documento
+        // (HTML "update a style block": sin conectar no hay hoja; el titulo es el del arbol).
+        if matches!(&*e.name.as_str(), "title" | "style") && !doc.is_connected(n) {
+            return;
+        }
         match &*e.name.as_str() {
-            "title" if (self.title.is_none() || scripted) && self.kind != DocKind::Image => {
+            "title" if (self.title.is_none() || scripted) && self.kind != DocKind::Image && doc.containing_shadow_root(n).is_none() => {
                 let svg = doc.ancestors(n).any(|a| doc.element(a).is_some_and(|e| e.namespace == Namespace::Svg));
                 let t = collapse(&doc.text_content(n));
                 if !svg {

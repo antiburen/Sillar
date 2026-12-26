@@ -438,9 +438,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `css/css-animations/parsing/animation-shorthand.html` (piden `auto` y no `auto, auto` con dos capas).
   Igual en `animation-range-shorthand.html`: `0% 100%` se escribe entero (piden `0%`, que al releerlo dejaría el fin en
   `normal`). Y los `timeline-offset-keyframes-*` piden en `getKeyframes()` el orden y los huecos de Chrome; aquí van
-  como dice css-animations-2: primero los de porcentaje, luego los de tramo en el orden escrito. En
-  `view-timelines/*`, parte falla porque un `<style>` dentro de `<template>` se aplica al documento (fallo anterior a
-  esto, sin corregir).
+  como dice css-animations-2: primero los de porcentaje, luego los de tramo en el orden escrito.
+- `<template>`: su contenido no actua sobre la pagina, pero su `ownerDocument` es el de la pagina y no el documento
+  inerte de las plantillas que dice HTML, y el analizador XML (`innerHTML` de un documento XML, `DOMParser`) deja los
+  hijos en el elemento y no en `content`. `<template for>` (propuesta de actualizaciones parciales) no existe: en WPT,
+  `template-for-style.html` falla, y antes pasaba solo porque el `<style>` de la plantilla se aplicaba.
 - Pantalla completa: sin bloqueo del teclado (`navigator.keyboard.lock`, `keyboardLock`), sin elegir pantalla (`screen`),
   `navigationUI` se valida y no cambia nada, sin `:-webkit-full-screen-ancestor`, y no entran `<object>`/`<embed>` ni los
   documentos creados por script.
