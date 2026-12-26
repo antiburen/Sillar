@@ -1132,3 +1132,21 @@ fn sort_matches_a_stable_reference() {
         ("try { [3, 1, 2].sort(() => { throw new Error('x') }) } catch (e) { e.message }", "x"),
     ]);
 }
+
+/// `splice`, `unshift` y `shift` de un array con huecos los mueven con lo demas, salvo que un
+/// prototipo tenga algo en su sitio.
+#[test]
+fn los_huecos_se_desplazan_con_el_array() {
+    check(&[
+        (
+            "var show = a => Array.from({ length: a.length }, (_, i) => i in a ? a[i] : '_').join(); var a = [1, 2, 3, 4, 5]; delete a[1]; delete a[3];
+             var out = []; a.unshift(8, 9); out.push(show(a)); var cut = a.splice(2, 3, 7); out.push(show(a), show(cut)); a.shift(); out.push(show(a));
+             cut = a.splice(1, 1); out.push(show(a), show(cut)); out.join(' ')",
+            "8,9,1,_,3,_,5 8,9,7,_,5 1,_,3 9,7,_,5 9,_,5 7",
+        ),
+        (
+            "Object.prototype[2] = 'p'; var a = [1, 2, , 4]; a.shift(); var r = [a.length, a[0], Object.hasOwn(a, 1), a[1], a[2]].join(); delete Object.prototype[2]; r",
+            "3,2,true,p,4",
+        ),
+    ]);
+}

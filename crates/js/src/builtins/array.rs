@@ -718,7 +718,8 @@ fn reverse(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 fn shift(rt: &mut Runtime, a: Args) -> Res<Value> {
     let o = this_array(rt, &a)?;
-    if rt.is_dense(o) && rt.heap.obj(o).flags & oflags::LEN_RO == 0 && rt.heap.obj(o).elems().first().is_some_and(|v| !v.is_empty()) {
+    // Un hueco de en medio se llena con lo que haya en los prototipos: entonces, elemento a elemento.
+    if !rt.index_protos && rt.is_dense(o) && rt.heap.obj(o).flags & oflags::LEN_RO == 0 && rt.heap.obj(o).elems().first().is_some_and(|v| !v.is_empty()) {
         let n = rt.heap.obj(o).elems().len();
         rt.work(n)?;
         let ob = rt.heap.obj_mut(o);
@@ -748,7 +749,9 @@ fn shift(rt: &mut Runtime, a: Args) -> Res<Value> {
 fn unshift(rt: &mut Runtime, a: Args) -> Res<Value> {
     let o = this_array(rt, &a)?;
     let n = a.argc as usize;
-    if rt.is_plain_dense(o) && rt.heap.obj(o).elems().iter().all(|v| !v.is_empty()) {
+    // Sin indices en los prototipos, los huecos se desplazan como un elemento mas: no hay que
+    // buscarlos, que costaria recorrer el array entero.
+    if rt.is_plain_dense(o) {
         let items = rt.args_vec(&a);
         let len = rt.heap.obj(o).elems().len();
         rt.charge(n * 8)?;
@@ -1056,7 +1059,7 @@ fn splice(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Err(rt.type_err("Invalid array length"));
     }
     let out = rt.array_species(o, del)?;
-    if rt.is_plain_dense(o) && rt.is_dense_empty(out, del) && rt.heap.obj(o).elems().iter().all(|v| !v.is_empty()) {
+    if rt.is_plain_dense(o) && rt.is_dense_empty(out, del) {
         rt.charge(items.len() * 8 + del * 8)?;
         rt.work(len)?;
         let removed: Vec<Value> = rt.heap.obj_mut(o).elems_mut().splice(start..start + del, items).collect();
