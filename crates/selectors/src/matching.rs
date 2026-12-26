@@ -638,7 +638,7 @@ impl<'a> MatchContext<'a> {
     fn is_disabled(&self, node: NodeId, e: &Element) -> bool {
         let name = e.name.as_str();
         let own = matches!(&*name, "button" | "input" | "select" | "textarea" | "optgroup" | "option" | "fieldset");
-        if !own || e.namespace != Namespace::Html {
+        if !(own || self.doc.is_form_associated(node)) || e.namespace != Namespace::Html {
             return false;
         }
         if e.attr("disabled").is_some() {
@@ -690,7 +690,7 @@ impl<'a> MatchContext<'a> {
         let html = |names: &[&str]| e.namespace == Namespace::Html && names.contains(&&*e.name.as_str());
         let input_type = || e.attr("type").unwrap_or("text").to_ascii_lowercase();
         let checkable = || html(&["input"]) && matches!(input_type().as_str(), "checkbox" | "radio");
-        let form_control = || html(&["input", "select", "textarea", "button", "fieldset", "form", "output"]);
+        let form_control = || html(&["input", "select", "textarea", "button", "fieldset", "form", "output"]) || self.doc.is_form_associated(node);
         match p {
             P::Hover => has(StateFlags::HOVER),
             P::Active => has(StateFlags::ACTIVE),
@@ -712,7 +712,10 @@ impl<'a> MatchContext<'a> {
             }
             P::Indeterminate => has(StateFlags::INDETERMINATE) || (html(&["progress"]) && e.attr("value").is_none()),
             P::Disabled => self.is_disabled(node, e),
-            P::Enabled => html(&["button", "input", "select", "textarea", "optgroup", "option", "fieldset"]) && !self.is_disabled(node, e),
+            P::Enabled => {
+                (html(&["button", "input", "select", "textarea", "optgroup", "option", "fieldset"]) || self.doc.is_form_associated(node))
+                    && !self.is_disabled(node, e)
+            }
             P::Required => html(&["input", "select", "textarea"]) && e.attr("required").is_some(),
             P::Optional => html(&["input", "select", "textarea"]) && e.attr("required").is_none(),
             P::ReadWrite => self.is_editable(node, e),

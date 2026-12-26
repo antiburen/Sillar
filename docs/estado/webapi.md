@@ -138,7 +138,9 @@ existe en Chrome.
 
 Custom elements: definición, mejora (también de los elementos del parser), reacciones con su pila de colas y la cola de
 respaldo, elementos personalizados integrados (`is`), `:defined`, `disabledFeatures` y `ElementInternals` con
-`shadowRoot` y `states` (un `CustomStateSet` como el de Chrome, que `:state()` mira). El reflejo de ARIA (`role` y `aria*`, también las referencias a elementos) está en
+`shadowRoot` y `states` (un `CustomStateSet` como el de Chrome, que `:state()` mira). Los elementos de
+formulario (`static formAssociated`) entran en `form.elements`, las etiquetas y el envío (`setFormValue`), se
+validan (`setValidity`, `:invalid`) y reciben sus avisos de formulario, deshabilitado y `reset`. El reflejo de ARIA (`role` y `aria*`, también las referencias a elementos) está en
 `Element` y en `ElementInternals`; no hay árbol de accesibilidad que lo lea (ni `ariaNotify`). Shadow DOM: `attachShadow`, slots con asignación por nombre y manual, `slotchange`,
 `composedPath` y redirección de eventos, `getRootNode({composed})`, hojas construidas (`new CSSStyleSheet`,
 `replace`) y `adoptedStyleSheets`. Los elementos con `id` (y los `embed`, `form`, `img` y `object` con `name`) son
@@ -350,8 +352,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `toDataURL`/`toBlob` con `image/jpeg` dan JPEG baseline 4:2:0 (calidad de 0 a 1, 0,92 por defecto, la
   transparencia sobre negro, como Chrome). Con `crossorigin` se da la imagen por limpia si cargó (el motor la pide con CORS).
 - Custom elements: el parser no construye los elementos al crearlos, sino al empezar la siguiente tarea (sus hijos ya
-  están analizados cuando corre el constructor); sin registros con ámbito ni elementos asociados a formularios
-  (`setFormValue`, validación).
+  están analizados cuando corre el constructor); sin registros con ámbito. De los elementos de formulario
+  (`formAssociated`) no se guarda ni se restaura el valor al volver a la página (`formStateRestoreCallback`).
 - Shadow DOM: `delegatesFocus` y la navegación con tabulador no entran en las sombras; las `<link rel=stylesheet>` de un árbol
   de sombra no se cargan; `cloneNode` no copia las raíces de sombra `clonable`. Con varios elementos del mismo nombre, la ventana da el primero.
 - Resource Timing (`rsm-webapi-perf`): entradas `resource` de `fetch()`, XHR, `<script src>`, imágenes, hojas

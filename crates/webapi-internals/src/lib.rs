@@ -1,9 +1,13 @@
-//! `ElementInternals` (HTML): la raiz de sombra y `CustomStateSet`, cuyos estados miran los
-//! selectores `:state()`. El nucleo tiene `attachInternals` y sabe de que elemento es cada objeto
+//! `ElementInternals` (HTML): la raiz de sombra, `CustomStateSet`, cuyos estados miran los
+//! selectores `:state()`, y lo de los elementos personalizados de formulario. El nucleo tiene `attachInternals` y
+//! sabe de que elemento es cada objeto
 //! (`internals_el`); la fachada pone estos miembros en la clase.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
+
+mod face;
+pub use face::{form_member, labels_member, value_members};
 
 use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::*;
@@ -11,8 +15,17 @@ use rsm_webapi_core::custom::internals_el;
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use std::rc::Rc;
 
-/// `states` y `shadowRoot`, delante de los de ARIA.
-pub fn members(c: Cls) -> Cls {
+/// `shadowRoot`, el primero del IDL.
+pub fn shadow_root_member(c: Cls) -> Cls {
+    c.getter("shadowRoot", |cx, rt, info| {
+        let el = internals_el(cx, rt, info)?;
+        let r = cx.doc().shadow_root(el);
+        cx.wrap_opt(rt, r)
+    })
+}
+
+/// `states`, el ultimo del IDL antes de los de ARIA.
+pub fn states_member(c: Cls) -> Cls {
     c.getter("states", |cx, rt, info| {
         internals_el(cx, rt, info)?;
         let v = cx.slot_get(rt, info.this, "states")?;
@@ -24,11 +37,6 @@ pub fn members(c: Cls) -> Cls {
         let set = call(cx, rt, make, Value::UNDEFINED, &[el])?;
         cx.slot_set(rt, info.this, "states", set)?;
         Ok(set)
-    })
-    .getter("shadowRoot", |cx, rt, info| {
-        let el = internals_el(cx, rt, info)?;
-        let r = cx.doc().shadow_root(el);
-        cx.wrap_opt(rt, r)
     })
 }
 

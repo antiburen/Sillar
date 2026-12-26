@@ -51,7 +51,7 @@ pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
 };
 
 fn is_submittable(d: &Document, n: NodeId) -> bool {
-    matches!(local(d, n).as_str(), "button" | "input" | "select" | "textarea")
+    matches!(local(d, n).as_str(), "button" | "input" | "select" | "textarea") || d.is_form_associated(n)
 }
 #[derive(PartialEq)]
 enum Mode {
@@ -411,6 +411,9 @@ pub(crate) fn options_index_set(cx: &Cx, rt: &mut Runtime, data: u64, i: u32, v:
 
 fn will_validate(d: &Document, n: NodeId) -> bool {
     let name = local(d, n);
+    if d.is_form_associated(n) {
+        return !(is_disabled(d, n) || has_attr(d, n, "readonly") || d.ancestors(n).any(|a| html_is(d, a, "datalist")));
+    }
     if !matches!(name.as_str(), "input" | "select" | "textarea" | "button") {
         return false;
     }
@@ -442,6 +445,22 @@ struct Validity {
     custom_error: bool,
 }
 impl Validity {
+    /// Lo que un elemento personalizado puso con `setValidity`, se valide o no.
+    fn of_bits(bits: u16) -> Self {
+        let b = |i: u16| bits & (1 << i) != 0;
+        Self {
+            value_missing: b(0),
+            type_mismatch: b(1),
+            pattern_mismatch: b(2),
+            too_long: b(3),
+            too_short: b(4),
+            range_underflow: b(5),
+            range_overflow: b(6),
+            step_mismatch: b(7),
+            bad_input: b(8),
+            custom_error: b(9),
+        }
+    }
     fn valid(&self) -> bool {
         !(self.value_missing
             || self.type_mismatch
@@ -460,6 +479,9 @@ fn validity_of(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Validity> {
     let (mut v, pattern, value) = {
         let d = cx.doc();
         let s = cx.s.borrow();
+        if d.is_form_associated(n) {
+            return Ok(Validity::of_bits(s.node_extra.get(&n).and_then(|x| x.face.as_ref()).map_or(0, |f| f.flags)));
+        }
         let mut v = Validity { custom_error: s.node_extra.get(&n).is_some_and(|x| !x.custom_validity.is_empty()), ..Default::default() };
         if !will_validate(&d, n) {
             return Ok(Validity::default());
@@ -618,7 +640,7 @@ fn bad_input(d: &Document, s: &State, n: NodeId) -> bool {
 /// lo cancela.
 fn check_control(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<bool>> {
     let v = validity_of(cx, rt, n)?;
-    if v.valid() {
+    if v.valid() || !will_validate(&cx.doc(), n) {
         return Ok(None);
     }
     events::fire(cx, rt, Tgt::Node(n), "invalid", false, true, true).map(Some)
@@ -643,7 +665,8 @@ fn check_form(cx: &Cx, rt: &mut Runtime, f: NodeId, report: bool) -> Res<bool> {
     Ok(ok)
 }
 fn report_invalid(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
-    if let Some(t) = rsm_webapi_core::focus::focus_node(cx, rt, n)? {
+    let anchor = cx.s.borrow().node_extra.get(&n).and_then(|x| x.face.as_ref()).and_then(|f| f.anchor);
+    if let Some(t) = rsm_webapi_core::focus::focus_node(cx, rt, anchor.unwrap_or(n))? {
         cx.with_host(|h, d| {
             h.scroll_into_view(d, t, "nearest", "nearest", rsm_webapi_core::ScrollBehavior::Auto);
             h.report_invalid(d, t);
@@ -667,6 +690,9 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
     let x = s.node_extra.get(&n);
     if x.is_some_and(|x| x.popover_open) {
         f |= StateFlags::POPOVER_OPEN.0;
+    }
+    if d.is_form_associated(n) && x.and_then(|x| x.face.as_ref()).is_some_and(|x| x.flags != 0) && will_validate(d, n) {
+        f |= StateFlags::INVALID.0;
     }
     match &*e.name.as_str() {
         "input" => {
@@ -754,6 +780,16 @@ pub(crate) fn entry_list(cx: &Cx, form: NodeId, submitter: Option<NodeId>, chars
             let p = if name.is_empty() { String::new() } else { format!("{name}.") };
             out.push((format!("{p}x"), Entry::Str("0".into())));
             out.push((format!("{p}y"), Entry::Str("0".into())));
+            continue;
+        }
+        if d.is_form_associated(n) {
+            let value = s.node_extra.get(&n).and_then(|x| x.face.as_ref()).map_or(&[][..], |f| &f.value);
+            for (own, e) in value {
+                let key = own.clone().unwrap_or_else(|| name.clone());
+                if own.is_some() || !name.is_empty() {
+                    out.push((key, e.clone()));
+                }
+            }
             continue;
         }
         if name.is_empty() {
@@ -982,6 +1018,11 @@ fn reset_form(cx: &Cx, rt: &mut Runtime, form: NodeId) -> Res<()> {
         return Ok(());
     }
     let controls = form_controls(cx, form);
+    for &c in &controls {
+        if cx.doc().is_form_associated(c) {
+            rsm_webapi_core::custom::face_reset(cx, rt, c);
+        }
+    }
     let mut s = cx.s.borrow_mut();
     let d = cx.doc();
     let reset = controls.clone();
@@ -1322,8 +1363,13 @@ fn this_control(cx: &Cx, rt: &mut Runtime, call: &CallInfo, names: &[&str]) -> R
     Ok(n)
 }
 
-fn validity_obj(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let n = this_element(cx, rt, call)?;
+/// El control de `this`: el elemento, o el de su `ElementInternals`.
+fn control_of<const INTERNALS: bool>(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
+    if INTERNALS { rsm_webapi_core::custom::face_el(cx, rt, call) } else { this_element(cx, rt, call) }
+}
+
+fn validity_obj<const INTERNALS: bool>(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let n = control_of::<INTERNALS>(cx, rt, call)?;
     let v = cx.slot_get(rt, call.this, "validity")?;
     if v.is_object() {
         return Ok(v);
@@ -1361,55 +1407,69 @@ fn show_select_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult 
     UNDEF
 }
 
-fn constraint_mixin(c: Cls) -> Cls {
+/// `willValidate`, `validity` y `validationMessage`.
+pub fn validity_getters<const INTERNALS: bool>(c: Cls) -> Cls {
     c.getter("willValidate", |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
+        let n = control_of::<INTERNALS>(cx, rt, call)?;
         boolean(will_validate(&cx.doc(), n))
     })
-    .getter("validity", validity_obj)
+    .getter("validity", validity_obj::<INTERNALS>)
     .getter("validationMessage", |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
+        let n = control_of::<INTERNALS>(cx, rt, call)?;
+        // De un elemento personalizado se da lo que puso, aunque no se valide, como Chrome.
+        if INTERNALS {
+            let m = cx.s.borrow().node_extra.get(&n).and_then(|x| x.face.as_ref()).map(|f| f.message.clone()).unwrap_or_default();
+            return sv(rt, &m);
+        }
         if !will_validate(&cx.doc(), n) {
             return sv(rt, "");
         }
         let m = validation_message(cx, rt, n)?;
         sv(rt, &m)
     })
-    .method("checkValidity", 0, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
+}
+
+/// `checkValidity` y `reportValidity`.
+pub fn validity_methods<const INTERNALS: bool>(c: Cls) -> Cls {
+    c.method("checkValidity", 0, |cx, rt, call| {
+        let n = control_of::<INTERNALS>(cx, rt, call)?;
         boolean(check_control(cx, rt, n)?.is_none())
     })
     .method("reportValidity", 0, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
+        let n = control_of::<INTERNALS>(cx, rt, call)?;
         let invalid = check_control(cx, rt, n)?;
         if invalid == Some(true) {
             report_invalid(cx, rt, n)?;
         }
         boolean(invalid.is_none())
     })
-    .method("setCustomValidity", 1, |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        need(cx, rt, call, 1, "setCustomValidity")?;
-        let m = arg_str(cx, rt, call, 0)?;
-        cx.s.borrow_mut().node_extra.entry(n).or_default().custom_validity = m.into();
-        state_changed(cx, rt, n);
-        UNDEF
-    })
-    .getter("form", |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        let f = form_owner(cx, &cx.doc(), n);
-        cx.wrap_opt(rt, f)
-    })
-    .getter("labels", |cx, rt, call| {
-        let n = this_element(cx, rt, call)?;
-        let v = cx.slot_get(rt, call.this, "labels")?;
-        if v.is_object() {
-            return Ok(v);
-        }
-        let l = rsm_webapi_core::collections::live_list(cx, rt, n, rsm_webapi_core::collections::CollKind::Labels)?;
-        cx.slot_set(rt, call.this, "labels", l)?;
-        Ok(l)
-    })
+}
+
+fn constraint_mixin(c: Cls) -> Cls {
+    validity_methods::<false>(validity_getters::<false>(c))
+        .method("setCustomValidity", 1, |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            need(cx, rt, call, 1, "setCustomValidity")?;
+            let m = arg_str(cx, rt, call, 0)?;
+            cx.s.borrow_mut().node_extra.entry(n).or_default().custom_validity = m.into();
+            state_changed(cx, rt, n);
+            UNDEF
+        })
+        .getter("form", |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            let f = form_owner(cx, &cx.doc(), n);
+            cx.wrap_opt(rt, f)
+        })
+        .getter("labels", |cx, rt, call| {
+            let n = this_element(cx, rt, call)?;
+            let v = cx.slot_get(rt, call.this, "labels")?;
+            if v.is_object() {
+                return Ok(v);
+            }
+            let l = rsm_webapi_core::collections::live_list(cx, rt, n, rsm_webapi_core::collections::CollKind::Labels)?;
+            cx.slot_set(rt, call.this, "labels", l)?;
+            Ok(l)
+        })
 }
 
 fn set_value(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {

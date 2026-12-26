@@ -43,6 +43,9 @@ const DISCONNECTED: usize = 1;
 const MOVED: usize = 2;
 const ADOPTED: usize = 3;
 const ATTRIBUTE: usize = 4;
+const FORM_ASSOCIATED: usize = 5;
+const FORM_RESET: usize = 6;
+const FORM_DISABLED: usize = 7;
 
 #[doc(hidden)] // interno de rsm-webapi
 pub struct Def {
@@ -52,6 +55,7 @@ pub struct Def {
     pub has: [bool; 9],
     pub disable_internals: bool,
     pub disable_shadow: bool,
+    pub form_associated: bool,
     /// Pila de construccion: `None` es la marca "ya construido".
     pub stack: Vec<Option<NodeId>>,
 }
@@ -66,6 +70,7 @@ pub enum Arg {
     Str(String),
     Null,
     Node(NodeId),
+    Bool(bool),
 }
 
 #[derive(Default)]
@@ -307,6 +312,7 @@ fn run_callback(cx: &Cx, rt: &mut Runtime, el: NodeId, cb: usize, args: Vec<Arg>
             Arg::Str(s) => rt.string(&s)?,
             Arg::Null => Value::NULL,
             Arg::Node(n) => cx.wrap(rt, n)?,
+            Arg::Bool(b) => Value::boolean(b),
         });
     }
     cx.invoke(rt, f, this, &vals)?;
@@ -364,6 +370,7 @@ fn upgrade(cx: &Cx, rt: &mut Runtime, el: NodeId, idx: usize) -> Res<()> {
         Ok(()) => {
             cx.doc_mut().set_custom_state(el, CustomState::Custom);
             notify_defined(cx, el);
+            face_check(cx, rt, el);
             Ok(())
         }
         Err(e) => {
@@ -372,6 +379,7 @@ fn upgrade(cx: &Cx, rt: &mut Runtime, el: NodeId, idx: usize) -> Res<()> {
                 s.def_of.remove(&el);
                 s.queues.remove(&el);
             }
+            cx.doc_mut().set_form_associated(el, false);
             if cx.is_term(e) {
                 return Err(e);
             }
@@ -389,6 +397,9 @@ fn construct_for_upgrade(cx: &Cx, rt: &mut Runtime, el: NodeId, idx: usize) -> R
         return Err(dom_err(cx, rt, "NotSupportedError", "The element already has a shadow root."));
     }
     cx.doc_mut().set_custom_state(el, CustomState::Precustomized);
+    if cx.ce.st.borrow().defs.get(idx).is_some_and(|d| d.form_associated) {
+        cx.doc_mut().set_form_associated(el, true);
+    }
     let dv = def_value(cx, rt, idx)?;
     let ctor = get(cx, rt, dv, "ctor")?;
     let construct = cx.misc(rt, "ceConstruct");
@@ -438,11 +449,13 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
         for el in tree_elements(cx, n) {
             if cx.doc().custom_state(el) == CustomState::Custom {
                 enqueue_callback(cx, rt, el, CONNECTED, Vec::new());
+                face_check(cx, rt, el);
             } else {
                 try_upgrade(cx, rt, el);
             }
         }
     }
+    face_outside(cx, rt);
 }
 
 /// Lo que sale del analisis de un fragmento y queda suelto se mejora igualmente, como en Chrome
@@ -479,8 +492,10 @@ pub(crate) fn after_remove(cx: &Cx, rt: &mut Runtime, node: NodeId) {
     for el in tree_elements(cx, node) {
         if cx.doc().custom_state(el) == CustomState::Custom {
             enqueue_callback(cx, rt, el, DISCONNECTED, Vec::new());
+            face_check(cx, rt, el);
         }
     }
+    face_outside(cx, rt);
 }
 
 /// Tras mover `node` con `moveBefore` dentro de un arbol: quien no tiene `connectedMoveCallback`
@@ -508,7 +523,18 @@ pub(crate) fn after_move(cx: &Cx, rt: &mut Runtime, node: NodeId) {
 
 /// Tras cambiar un atributo.
 pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<rsm_dom::Atom>, old: Option<&str>) {
-    if !cx.ce.on.get() || cx.doc().custom_state(el) != CustomState::Custom {
+    if !cx.ce.on.get() {
+        return;
+    }
+    observed_changed(cx, rt, el, local, ns, old);
+    if ns.is_none() {
+        face_attribute(cx, rt, el, local);
+    }
+}
+
+/// `attributeChangedCallback`.
+fn observed_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<rsm_dom::Atom>, old: Option<&str>) {
+    if cx.doc().custom_state(el) != CustomState::Custom {
         return;
     }
     let observed = {
@@ -525,6 +551,71 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &s
     let s = |v: Option<&str>| v.map_or(Arg::Null, |v| Arg::Str(v.to_string()));
     let ns = ns.map(|n| String::from(&*n.as_str()));
     enqueue_callback(cx, rt, el, ATTRIBUTE, vec![Arg::Str(local.to_string()), s(old), s(new.as_deref()), s(ns.as_deref())]);
+}
+
+// ---- elementos de formulario ----
+
+/// Un atributo que puede cambiar el formulario de un elemento o si esta deshabilitado.
+fn face_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str) {
+    match local {
+        "disabled" if crate::forms::html_is(&cx.doc(), el, "fieldset") => {
+            for x in tree_elements(cx, el) {
+                face_check(cx, rt, x);
+            }
+        }
+        "disabled" | "form" => face_check(cx, rt, el),
+        "id" => face_outside(cx, rt),
+        _ => {}
+    }
+}
+
+/// Los que nombran su formulario con `form` lo pueden perder o ganar sin moverse.
+fn face_outside(cx: &Cx, rt: &mut Runtime) {
+    let found: Vec<NodeId> = {
+        let d = cx.doc();
+        d.form_associated_elements().into_iter().filter(|&n| crate::domcore::has_attr(&d, n, "form")).collect()
+    };
+    for n in found {
+        face_check(cx, rt, n);
+    }
+}
+
+/// Avisa a un elemento de formulario de que cambio su formulario o si esta deshabilitado.
+fn face_check(cx: &Cx, rt: &mut Runtime, el: NodeId) {
+    let (owner, disabled) = {
+        let d = cx.doc();
+        if !d.is_form_associated(el) || d.custom_state(el) != CustomState::Custom {
+            return;
+        }
+        (crate::forms::form_owner(cx, &d, el), crate::forms::is_disabled(&d, el))
+    };
+    let (was_owner, was_disabled) = {
+        let mut s = cx.s.borrow_mut();
+        let face = s.node_extra.entry(el).or_default().face.get_or_insert_default();
+        (std::mem::replace(&mut face.owner, owner), std::mem::replace(&mut face.disabled, disabled))
+    };
+    if was_owner != owner {
+        enqueue_callback(cx, rt, el, FORM_ASSOCIATED, vec![owner.map_or(Arg::Null, Arg::Node)]);
+    }
+    if was_disabled != disabled {
+        enqueue_callback(cx, rt, el, FORM_DISABLED, vec![Arg::Bool(disabled)]);
+    }
+}
+
+/// `formResetCallback`.
+#[doc(hidden)] // para rsm-webapi-forms
+pub fn face_reset(cx: &Cx, rt: &mut Runtime, el: NodeId) {
+    enqueue_callback(cx, rt, el, FORM_RESET, Vec::new());
+}
+
+/// El elemento del `ElementInternals` que es `this`, que tiene que ser de formulario.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn face_el(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> Res<NodeId> {
+    let el = internals_el(cx, rt, c)?;
+    if !cx.doc().is_form_associated(el) {
+        return Err(dom_err(cx, rt, "NotSupportedError", "The target element is not a form-associated custom element."));
+    }
+    Ok(el)
 }
 
 /// Tras cambiar de documento.
@@ -712,6 +803,9 @@ pub fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
                 }
             }
             cx.doc_mut().set_custom_state(n, CustomState::Custom);
+            if cx.ce.st.borrow().defs[idx].form_associated {
+                cx.doc_mut().set_form_associated(n, true);
+            }
             let w = cx.wrap(rt, n)?;
             call_fn(cx, rt, sp, &[w, proto])?;
             Ok(w)
@@ -778,13 +872,22 @@ fn registry_define(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let r = read_definition(cx, rt, ctor);
     cx.ce.st.borrow_mut().defining = false;
     let (dv, def_flags) = r?;
-    let (observed, has, _form_associated, disable_internals, disable_shadow) = def_flags;
+    let (observed, has, form_associated, disable_internals, disable_shadow) = def_flags;
     let reg = cx.misc(rt, "ceRegistry");
     cx.slot_set(rt, reg, &format!("d{n_defs}"), dv)?;
     let first = !cx.ce.on.get();
     {
         let mut s = cx.ce.st.borrow_mut();
-        s.defs.push(Def { name: name.clone().into(), local: local.clone(), observed, has, disable_internals, disable_shadow, stack: Vec::new() });
+        s.defs.push(Def {
+            name: name.clone().into(),
+            local: local.clone(),
+            observed,
+            has,
+            disable_internals,
+            disable_shadow,
+            form_associated,
+            stack: Vec::new(),
+        });
         if first {
             s.watermark = cx.doc().slot_count();
         }

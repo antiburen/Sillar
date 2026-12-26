@@ -209,6 +209,7 @@ pub struct Document {
     form_owners: FastMap<NodeId, NodeId>,
     /// Estado de elemento personalizado guardado (los demas se deducen del nombre).
     custom: FastMap<NodeId, CustomState>,
+    form_associated: std::collections::HashSet<NodeId>,
     /// Los nombres de `ElementInternals.states` de cada elemento que tiene alguno.
     states: FastMap<NodeId, std::collections::HashSet<Box<str>>>,
     /// Los tipos de la transicion de vista en curso; `None` si no hay (`:active-view-transition`).
@@ -261,6 +262,7 @@ impl Document {
             stamps: Default::default(),
             form_owners: Default::default(),
             custom: Default::default(),
+            form_associated: Default::default(),
             states: Default::default(),
             view_transition: None,
             shadows: Default::default(),

@@ -121,6 +121,20 @@ pub struct Picked {
     pub list: rsm_js::Rooted,
 }
 
+/// Lo que un elemento personalizado de formulario puso con su `ElementInternals`, y lo ultimo
+/// que se le aviso.
+#[derive(Default, Clone)]
+pub struct Face {
+    /// `setFormValue`: las entradas; sin nombre, con el del elemento.
+    pub value: Vec<(Option<String>, crate::forms::Entry)>,
+    /// `setValidity`: un bit por indicador de `ValidityState`, en su orden.
+    pub flags: u16,
+    pub message: String,
+    pub anchor: Option<NodeId>,
+    pub owner: Option<NodeId>,
+    pub disabled: bool,
+}
+
 /// Estado de los elementos que no cabe en el arbol.
 #[derive(Default, Clone)]
 #[doc(hidden)] // interno de rsm-webapi
@@ -135,6 +149,8 @@ pub struct NodeExtra {
     pub dirty_selected: bool,
     pub indeterminate: bool,
     pub custom_validity: String,
+    /// Lo de un elemento personalizado de formulario.
+    pub face: Option<Box<Face>>,
     /// El usuario dejo a medias un campo de fecha u hora (`validity.badInput`).
     pub bad_input: bool,
     /// Un script fijo el valor y el integrador aun no lo ha leido.

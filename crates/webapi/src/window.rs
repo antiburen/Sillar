@@ -2409,7 +2409,13 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     serialize_outer: rsm_webapi_dom::markup::serialize_outer,
     parse_xml_fragment: rsm_webapi_dom::markup::parse_xml_fragment,
     dom_element: |c| rsm_webapi_sanitizer::element_members(rsm_webapi_dom::element_members(c)),
-    aria_internals: |c| rsm_webapi_dom::aria::internals_members(rsm_webapi_internals::members(c)),
+    // En el orden del IDL, que es el que se ve dentro de atributos y de operaciones.
+    aria_internals: |c| {
+        let c = rsm_webapi_internals::form_member(rsm_webapi_internals::shadow_root_member(c));
+        let c = rsm_webapi_internals::labels_member(rsm_webapi_forms::validity_getters::<true>(c));
+        let c = rsm_webapi_dom::aria::internals_members(rsm_webapi_internals::states_member(c));
+        rsm_webapi_forms::validity_methods::<true>(rsm_webapi_internals::value_members(c))
+    },
     dom_register: |cx, rt, reg| {
         rsm_webapi_dom::register(cx, rt, reg)?;
         rsm_webapi_dialogs::register(cx, rt, reg)?;

@@ -25,13 +25,13 @@ pub fn tag(d: &Document, n: NodeId) -> Option<Rc<str>> {
 }
 
 pub fn is_listed(d: &Document, n: NodeId) -> bool {
-    matches!(local(d, n).as_str(), "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea")
+    matches!(local(d, n).as_str(), "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea") || d.is_form_associated(n)
 }
 pub fn is_labelable(d: &Document, n: NodeId) -> bool {
     match local(d, n).as_str() {
         "button" | "meter" | "output" | "progress" | "select" | "textarea" => true,
         "input" => input_type(d, n) != "hidden",
-        _ => false,
+        _ => d.is_form_associated(n),
     }
 }
 
@@ -242,13 +242,14 @@ pub fn labels_of(_cx: &Cx, d: &Document, ctrl: NodeId) -> Vec<NodeId> {
 pub fn is_disabled(d: &Document, n: NodeId) -> bool {
     let tag = tag(d, n);
     let name = tag.as_deref().unwrap_or_default();
-    if matches!(name, "button" | "input" | "select" | "textarea" | "fieldset" | "optgroup") && has_attr(d, n, "disabled") {
+    let face = d.is_form_associated(n);
+    if (face || matches!(name, "button" | "input" | "select" | "textarea" | "fieldset" | "optgroup")) && has_attr(d, n, "disabled") {
         return true;
     }
     if name == "option" {
         return option_disabled(d, n);
     }
-    if !matches!(name, "button" | "input" | "select" | "textarea" | "fieldset") {
+    if !(face || matches!(name, "button" | "input" | "select" | "textarea" | "fieldset")) {
         return false;
     }
     // Un fieldset deshabilitado deshabilita lo que contiene, salvo su primera leyenda.

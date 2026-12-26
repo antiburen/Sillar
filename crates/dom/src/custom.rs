@@ -62,6 +62,25 @@ impl Document {
         }
     }
 
+    /// Elemento personalizado de formulario (`static formAssociated`).
+    pub fn is_form_associated(&self, id: NodeId) -> bool {
+        !self.form_associated.is_empty() && self.form_associated.contains(&id)
+    }
+
+    pub fn set_form_associated(&mut self, id: NodeId, on: bool) {
+        if on && self.get(id).is_some() {
+            self.form_associated.insert(id);
+        } else {
+            self.form_associated.remove(&id);
+        }
+        self.version += 1;
+    }
+
+    /// Los elementos de formulario personalizados que hay, sin orden.
+    pub fn form_associated_elements(&self) -> Vec<NodeId> {
+        self.form_associated.iter().copied().collect()
+    }
+
     /// `name` esta en el `CustomStateSet` del elemento (`:state()`).
     pub fn has_state(&self, id: NodeId, name: &str) -> bool {
         !self.states.is_empty() && self.states.get(&id).is_some_and(|s| s.contains(name))
