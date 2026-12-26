@@ -186,6 +186,10 @@ pub(crate) fn plain(cx: &Cx, rt: &mut Runtime, class: &str, key: &'static str) -
     }
     let c = cx.c().get(class);
     let o = cx.new_obj(rt, c, ObjData::Plain)?;
+    // Como el de la ventana: el prototipo de `location` no cambia y no se puede sellar (HTML).
+    if class == "Location" {
+        rt.pin_window(o);
+    }
     cx.slot_set(rt, g, key, o)?;
     Ok(o)
 }

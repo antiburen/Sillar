@@ -2061,3 +2061,29 @@ fn history_of_a_document_that_is_not_active_throws() {
         "#,
     );
 }
+
+/// Como en HTML: el prototipo de `location` no cambia y `preventExtensions` falla, tambien en el
+/// de un marco del mismo origen; ponerle el que ya tiene vale.
+#[test]
+fn location_keeps_its_prototype_and_stays_extensible() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const f = document.createElement('iframe'); document.body.appendChild(f);
+        for (const l of [location, f.contentWindow.location]) {
+          const proto = Object.getPrototypeOf(l);
+          const threw = fn => { try { fn(); return 'nada' } catch (e) { return e.name } };
+          eq(Reflect.setPrototypeOf(l, {}), false);
+          eq(Reflect.setPrototypeOf(l, proto), true);
+          eq(threw(() => Object.setPrototypeOf(l, null)), 'TypeError');
+          eq(threw(() => { l.__proto__ = {} }), 'TypeError');
+          eq(Object.getPrototypeOf(l) === proto, true);
+          eq(Reflect.preventExtensions(l), false);
+          eq(threw(() => Object.preventExtensions(l)), 'TypeError');
+          eq(threw(() => Object.freeze(l)), 'TypeError');
+          eq(Object.isExtensible(l), true);
+        }
+        "#,
+    );
+}
