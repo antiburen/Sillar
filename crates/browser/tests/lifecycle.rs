@@ -124,6 +124,15 @@ onpageshow = e => { back = e.persisted; add(back ? 'back' : 'show'); if (!back) 
 onpagereveal = () => { if (back) { add('reveal'); document.title = p + ++n; } };
 </script>"#;
 
+/// Como [`SWAPS`] para un documento que puede no tener almacenamiento: lo cuenta al servidor.
+const BOXED: &str = r#"<!doctype html><script>
+const p = new URLSearchParams(location.search).get('p');
+const tell = s => navigator.sendBeacon('/log?who=' + p + '&seq=' + s);
+let n = 0;
+onpagereveal = () => { const a = navigation.activation; tell('reveal_' + (a === null ? 'nada' : a.from === null ? '-' : 'de')); document.title = p + ++n; };
+onpageswap = e => tell(e.activation ? 'swap_destino' : 'swap_null');
+</script><p>x</p>"#;
+
 fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
     while let Some(head) = read_request(s) {
         let path = head.split(' ').nth(1).unwrap_or("/").to_string();
@@ -145,6 +154,15 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
             let body = format!("<!doctype html>{SWAPS}<p>x</p>");
             let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCross-Origin-Opener-Policy: same-origin\r\nCache-Control: no-store\r\n";
             if s.write_all(format!("{head}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).is_err() {
+                return;
+            }
+            continue;
+        }
+        // Sin su origen, o con el (`mismo=1`), por la `Content-Security-Policy`.
+        if route == "/caja" {
+            let same = if param("mismo") == "1" { " allow-same-origin" } else { "" };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts{same}\r\n");
+            if s.write_all(format!("{head}Content-Length: {}\r\n\r\n{BOXED}", BOXED.len()).as_bytes()).is_err() {
                 return;
             }
             continue;
@@ -435,4 +453,30 @@ fn what_a_document_writes_on_leaving_is_there_for_the_one_shown_next() {
     let second: Vec<&str> = first.iter().copied().chain(["a:swap", "a:hide", "a:back", "a:reveal"]).collect();
     assert_eq!(told(1), second);
     assert_eq!(trail(2), ["x:load", "x:show", "x:swap", "x:hide", "x:back", "x:reveal"]);
+}
+
+/// Hacia un documento sin su origen y desde el, `pageswap` no dice nada ni `navigation.activation`
+/// de donde se viene; con `allow-same-origin`, si. Una ventana de incognito tiene lo suyo y no sabe
+/// nada de la normal.
+#[test]
+fn documents_without_their_origin_and_incognito_windows_are_told_nothing_of_the_others() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let a = format!("http://127.0.0.1:{}", s.a);
+    let script = format!(
+        "navegar {a}/s?p=a\nesperar_titulo a1 120\nesperar_carga\nnavegar {a}/caja?p=k\nesperar_titulo k1 120\nesperar_carga\n\
+         navegar {a}/s?p=b\nesperar_titulo b1 120\nesperar_carga\nnavegar {a}/caja?p=m&mismo=1\nesperar_titulo m1 120\nesperar_carga\n\
+         navegar {a}/s?p=c\nesperar_titulo c1 120\nesperar_carga\njs document.title = sessionStorage.l\nesperar_titulo a 120\ntitulo titulos.txt\n\
+         orden nueva_incognito\nventana 1\nnavegar {a}/s?p=i\nesperar_titulo i1 120\nesperar_carga\nnavegar {a}/s?p=j\nesperar_titulo j1 120\nesperar_carga\n\
+         js document.title = sessionStorage.l\nesperar_titulo i 120\ntitulo titulos.txt\nsalir\n"
+    );
+    let titles = run("sin-origen", &script);
+    let told = |i: usize| titles.get(i).map_or_else(Vec::new, |t| t.split_terminator(';').collect::<Vec<_>>());
+    assert_eq!(told(0), ["a reveal push - true", "a swap null", "b reveal push - true", "b swap push m&mismo=1 true", "c reveal push m&mismo=1 true"]);
+    assert_eq!(told(1), ["i reveal push - true", "i swap push j true", "j reveal push i true"]);
+    let mut boxed = s.log.lock().unwrap().clone();
+    boxed.sort();
+    assert_eq!(boxed, ["k reveal_nada", "k swap_null", "m reveal_de", "m swap_destino"]);
 }

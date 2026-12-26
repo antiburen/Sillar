@@ -202,3 +202,17 @@ fn a_listener_added_by_a_script_in_the_head_hears_the_reveal() {
     }
     assert_eq!(t.logs(), ["reveal", "raf"]);
 }
+
+#[test]
+fn leaving_and_returning_without_listeners_loads_nothing() {
+    let mut t = loaded("<!DOCTYPE html><p>x");
+    let before = t.js("%guiones");
+    assert!(!before.contains("navigation"), "{before}");
+    t.page.swap(1, Some(entry("https://example.test/otra")));
+    assert!(t.page.freeze(&mut t.host));
+    t.page.reactivation(entry("https://example.test/"), None);
+    t.page.thaw(&mut t.host);
+    t.tick(20);
+    t.paint();
+    assert_eq!(t.js("%guiones"), before);
+}
