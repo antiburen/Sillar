@@ -6,6 +6,7 @@
 //! zona horaria local que el anfitrion dio a `Date` (mas UTC y los desplazamientos fijos).
 
 pub(crate) use crate::builtins::*;
+pub(crate) use rsm_intl::pattern::{Part, join};
 pub(crate) use std::rc::Rc;
 
 pub(crate) mod collator;
@@ -139,8 +140,6 @@ pub(crate) fn best_available(tag: &str) -> Option<(String, &'static str)> {
 fn without_extensions(tag: &str) -> String {
     Tag::parse(tag).map_or_else(|| tag.to_string(), |t| t.base_name())
 }
-
-pub(crate) type Part = (&'static str, String);
 
 impl Runtime {
     pub(crate) fn intl_state(&self, v: Value) -> Option<&State> {
@@ -460,48 +459,6 @@ impl Runtime {
 }
 
 /// Une las partes en una cadena.
-pub(crate) fn join(parts: &[Part]) -> String {
-    parts.iter().map(|p| p.1.as_str()).collect()
-}
-
-/// Trozo de un patron de CLDR: texto fijo o argumento `{n}`.
-pub(crate) enum Piece<'a> {
-    Lit(&'a str),
-    Arg(usize),
-}
-
-/// Divide un patron de CLDR en texto fijo y argumentos `{0}`, `{1}`...
-pub(crate) fn pieces(pattern: &str) -> Vec<Piece<'_>> {
-    let mut out = Vec::new();
-    let mut rest = pattern;
-    while let Some(i) = rest.find('{') {
-        let Some(j) = rest[i..].find('}') else { break };
-        if i > 0 {
-            out.push(Piece::Lit(&rest[..i]));
-        }
-        if let Ok(n) = rest[i + 1..i + j].parse::<usize>() {
-            out.push(Piece::Arg(n));
-        }
-        rest = &rest[i + j + 1..];
-    }
-    if !rest.is_empty() {
-        out.push(Piece::Lit(rest));
-    }
-    out
-}
-
-/// Sustituye los argumentos de un patron por cadenas.
-pub(crate) fn fill_str(pattern: &str, args: &[&str]) -> String {
-    let mut s = String::new();
-    for p in pieces(pattern) {
-        match p {
-            Piece::Lit(l) => s.push_str(l),
-            Piece::Arg(i) => s.push_str(args.get(i).copied().unwrap_or("")),
-        }
-    }
-    s
-}
-
 fn supported_locales_of(rt: &mut Runtime, a: Args) -> Res<Value> {
     let list = rt.canonical_locales(rt.arg(&a, 0))?;
     let opts = rt.coerce_opts(rt.arg(&a, 1))?;

@@ -1,56 +1,13 @@
-//! `Intl.RelativeTimeFormat`, `Intl.ListFormat` e `Intl.DisplayNames`.
+//! `Intl.RelativeTimeFormat`, `Intl.ListFormat` e `Intl.DisplayNames`, sobre `rsm_intl`.
 
-use super::data::Node;
-use super::number::{self, Dec, NumberFormat};
-use super::plural;
+use super::number;
 use super::*;
+pub(crate) use rsm_intl::list::ListFormat;
+pub(crate) use rsm_intl::names::DisplayNames;
+use rsm_intl::relative::REL_UNITS;
+pub(crate) use rsm_intl::relative::Relative;
 
 // ---- RelativeTimeFormat ----
-
-pub(crate) struct Relative {
-    pub nf: NumberFormat,
-    pub style: &'static str,
-    pub numeric: &'static str,
-}
-
-const REL_UNITS: [&str; 8] = ["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
-
-impl Relative {
-    /// Partes y, para las numericas, la unidad.
-    fn parts(&self, value: f64, unit: &'static str) -> (Vec<Part>, Vec<&'static str>) {
-        let t = self.nf.node.sub("r");
-        let key = format!("{unit}-{}", &self.style[..1]);
-        if self.numeric == "auto" && value.fract() == 0.0 && value.abs() <= 2.0 {
-            let v = value as i32;
-            if let Some(s) = t.get_str(&format!("{key}/{v}")) {
-                return (vec![("literal", s.to_string())], vec![""]);
-            }
-        }
-        let past = value.is_sign_negative();
-        let d = Dec::from_f64(value.abs());
-        let (num, ops) = (self.nf.parts(&d), self.nf.operands(&d));
-        let cat = plural::category(self.nf.data, false, &ops);
-        let dir = if past { "p" } else { "f" };
-        let pat = t.get_str(&format!("{key}/{dir}-{cat}")).or(t.get_str(&format!("{key}/{dir}-other"))).unwrap_or("{0}");
-        let mut out = Vec::new();
-        let mut units = Vec::new();
-        for piece in pieces(pat) {
-            match piece {
-                Piece::Lit(l) => {
-                    out.push(("literal", l.to_string()));
-                    units.push("");
-                }
-                Piece::Arg(_) => {
-                    for p in &num {
-                        out.push(p.clone());
-                        units.push(unit);
-                    }
-                }
-            }
-        }
-        (out, units)
-    }
-}
 
 fn this_rel(rt: &mut Runtime, v: Value) -> Res<Rc<Relative>> {
     match rt.intl_state(v) {
@@ -104,64 +61,6 @@ fn rel_resolved(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 // ---- ListFormat ----
-
-pub(crate) struct ListFormat {
-    pub locale: String,
-    pub node: Node,
-    pub spanish: bool,
-    pub kind: &'static str,
-    pub style: &'static str,
-}
-
-/// En español, «y» pasa a «e» ante el sonido i y «o» a «u» ante el sonido o.
-fn spanish_fix(pattern: &str, next: &str) -> String {
-    let n = next.to_lowercase();
-    let starts = |p: &str| n.starts_with(p);
-    if pattern.contains(" y ") && ((starts("hi") && !starts("hia") && !starts("hie")) || (starts("i") && !starts("ia") && !starts("ie"))) {
-        return pattern.replace(" y ", " e ");
-    }
-    if pattern.contains(" o ") && (starts("o") || starts("ho") || starts("8") || n == "11" || starts("11 ")) {
-        return pattern.replace(" o ", " u ");
-    }
-    pattern.to_string()
-}
-
-impl ListFormat {
-    pub fn parts(&self, items: &[String]) -> Vec<Part> {
-        let pats = self.node.sub("l").sub(&format!("{}-{}", &self.kind[..1], self.style));
-        let n = items.len();
-        match n {
-            0 => return Vec::new(),
-            1 => return vec![("element", items[0].clone())],
-            _ => {}
-        }
-        // De derecha a izquierda: cada patron une un elemento con lo ya formado.
-        let mut acc: Vec<Part> = vec![("element", items[n - 1].clone())];
-        for i in (0..n - 1).rev() {
-            let raw = if n == 2 {
-                pats.s(3)
-            } else if i == n - 2 {
-                pats.s(2)
-            } else if i == 0 {
-                pats.s(0)
-            } else {
-                pats.s(1)
-            };
-            let pat = if self.spanish && i == n - 2 { spanish_fix(raw, &items[n - 1]) } else { raw.to_string() };
-            let mut out = Vec::new();
-            let mut tail = Some(std::mem::take(&mut acc));
-            for piece in pieces(&pat) {
-                match piece {
-                    Piece::Lit(l) => out.push(("literal", l.to_string())),
-                    Piece::Arg(0) => out.push(("element", items[i].clone())),
-                    Piece::Arg(_) => out.extend(tail.take().unwrap_or_default()),
-                }
-            }
-            acc = out;
-        }
-        acc
-    }
-}
 
 fn this_list(rt: &mut Runtime, v: Value) -> Res<Rc<ListFormat>> {
     match rt.intl_state(v) {
@@ -220,121 +119,6 @@ fn list_resolved(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 // ---- DisplayNames ----
-
-pub(crate) struct DisplayNames {
-    pub locale: String,
-    pub node: Node,
-    pub style: &'static str,
-    pub kind: &'static str,
-    pub fallback: &'static str,
-    pub language_display: &'static str,
-}
-
-const DATE_FIELDS: [&str; 12] = ["era", "year", "quarter", "month", "weekOfYear", "weekday", "day", "dayPeriod", "hour", "minute", "second", "timeZoneName"];
-
-impl DisplayNames {
-    fn language(&self, tag: &locale::Tag) -> Option<String> {
-        let names = self.node.sub("dn.lang");
-        let mut rest: Vec<String> = Vec::new();
-        let mut base = None;
-        let dialect = self.language_display == "dialect";
-        // Un nombre que cubra toda la etiqueta, o el del idioma y lo demas entre parentesis.
-        let tries: [(bool, bool); 2] = [(!tag.script.is_empty(), !tag.region.is_empty()), (false, false)];
-        for (sc, rg) in tries {
-            if (sc && tag.script.is_empty()) || (rg && tag.region.is_empty()) || ((sc || rg) && !dialect) {
-                continue;
-            }
-            let mut k = tag.lang.clone();
-            if sc {
-                k.push('-');
-                k.push_str(&tag.script);
-            }
-            if rg {
-                k.push('-');
-                k.push_str(&tag.region);
-            }
-            if let Some(n) = names.get_str(&k) {
-                base = Some(n.to_string());
-                if !sc && !tag.script.is_empty() {
-                    rest.push(self.node.sub("dn.script").get_str(&tag.script).unwrap_or(&tag.script).to_string());
-                }
-                if !rg && !tag.region.is_empty() {
-                    rest.push(self.node.sub("dn.region").get_str(&tag.region).unwrap_or(&tag.region).to_string());
-                }
-                break;
-            }
-        }
-        let base = base?;
-        rest.extend(tag.variants.iter().cloned());
-        if rest.is_empty() {
-            return Some(base);
-        }
-        let pats = self.node.sub("dn.pat");
-        let mut joined = rest[0].clone();
-        for r in &rest[1..] {
-            joined = fill_str(pats.s(1), &[&joined, r]);
-        }
-        Some(fill_str(pats.s(0), &[&base, &joined]))
-    }
-
-    /// Codigo canonico y nombre, si lo hay. Err si el codigo no es valido.
-    fn of(&self, code: &str) -> Result<(String, Option<String>), ()> {
-        let alpha = |s: &str, n: usize| s.len() == n && s.bytes().all(|c| c.is_ascii_alphabetic());
-        match self.kind {
-            "language" => {
-                let t = locale::Tag::parse(code).ok_or(())?;
-                if !t.kw.is_empty() || !t.attrs.is_empty() || t.t.is_some() || !t.other.is_empty() || !t.private.is_empty() {
-                    return Err(());
-                }
-                let mut t = t;
-                t.canonicalize();
-                let name = self.language(&t);
-                Ok((t.to_string(), name))
-            }
-            "region" => {
-                if !(alpha(code, 2) || (code.len() == 3 && code.bytes().all(|c| c.is_ascii_digit()))) {
-                    return Err(());
-                }
-                let c = code.to_ascii_uppercase();
-                let t = self.node.sub("dn.region");
-                let short = if self.style == "long" { None } else { t.get_str(&format!("{c}-short")) };
-                let name = short.or(t.get_str(&c)).map(str::to_string);
-                Ok((c, name))
-            }
-            "script" => {
-                if !alpha(code, 4) {
-                    return Err(());
-                }
-                let c = format!("{}{}", code[..1].to_ascii_uppercase(), code[1..].to_ascii_lowercase());
-                let name = self.node.sub("dn.script").get_str(&c).map(str::to_string);
-                Ok((c, name))
-            }
-            "currency" => {
-                if !alpha(code, 3) {
-                    return Err(());
-                }
-                let c = code.to_ascii_uppercase();
-                // Como en los demas navegadores, el nombre no depende del estilo.
-                let name = self.node.sub("c.name").get_str(&c).map(str::to_string);
-                Ok((c, name))
-            }
-            "calendar" => {
-                if !locale::is_type(code) {
-                    return Err(());
-                }
-                let c = code.to_ascii_lowercase();
-                let name = self.node.sub("dn.cal").get_str(&c).map(str::to_string);
-                Ok((c, name))
-            }
-            _ => {
-                if !DATE_FIELDS.contains(&code) {
-                    return Err(());
-                }
-                Ok((code.to_string(), self.node.sub("dn.field").get_str(&format!("{code}-{}", self.style)).map(str::to_string)))
-            }
-        }
-    }
-}
 
 fn this_dn(rt: &mut Runtime, v: Value) -> Res<Rc<DisplayNames>> {
     match rt.intl_state(v) {

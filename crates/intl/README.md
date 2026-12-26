@@ -12,6 +12,10 @@ only keeps the `Intl.*` objects.
 - `locale_info`: what is usual in a region or language.
 - `collator`: comparison of strings (`Collator`).
 - `plural`: the plural category of a number.
+- `number`: exact decimals, rounding and number formatting (`NumberFormat`).
+- `datetime`: date formatting (`DateFormat`); the caller says what the time zones do (`ZoneClock`).
+- `list`, `relative`, `names`: lists, relative times and display names.
+- `pattern`: CLDR patterns and the parts of a formatted text.
 - `segmenter`: grapheme, word and sentence boundaries.
 
 ## Security invariants
@@ -22,5 +26,5 @@ only keeps the `Intl.*` objects.
 `cargo test -p rsm-intl` (with `RSM_UCD_DIR` set, the UCD break tests too).
 
 ## Key files
-`src/data.rs`, `src/locale.rs`, `src/collator.rs`, `src/segmenter.rs`; `tools/gen_intl.py` and
+`src/data.rs`, `src/locale.rs`, `src/number.rs`, `src/datetime.rs`, `src/collator.rs`, `src/segmenter.rs`; `tools/gen_intl.py` and
 `tools/gen_locale_info.py` generate `data/`.

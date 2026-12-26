@@ -1,10 +1,10 @@
 //! `Intl.PluralRules`, sobre las reglas de `rsm_intl::plural`.
 
 use super::data;
-use super::number::{self, Dec, Digits, NumberFormat};
+use super::number::{self, Dec, NumberFormat, digits_props, read_digits};
 use super::*;
 use rsm_intl::plural::ORDER;
-pub(crate) use rsm_intl::plural::{Operands, categories, category};
+pub(crate) use rsm_intl::plural::{categories, category};
 
 pub(crate) struct PluralRules {
     pub ordinal: bool,
@@ -38,7 +38,7 @@ fn ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     let ordinal = rt.opt_enum_or(o, "type", &["cardinal", "ordinal"], "cardinal")? == "ordinal";
     let notation = rt.opt_enum_or(o, "notation", &["standard", "scientific", "engineering", "compact"], "standard")?;
     let compact_display = rt.opt_enum_or(o, "compactDisplay", &["short", "long"], "short")?;
-    let d = Digits::read(rt, o, 0, 3, notation == "compact")?;
+    let d = read_digits(rt, o, 0, 3, notation == "compact")?;
     let r = rt.resolve_locale(&requested, &mut []);
     let mut nf = number::plain(&r);
     nf.locale = rt.without_region(nf.locale, &["pt-PT"]);
@@ -81,7 +81,7 @@ fn resolved_options(rt: &mut Runtime, a: Args) -> Res<Value> {
     if p.nf.notation == "compact" {
         props.push(("compactDisplay", rt.str(p.nf.compact_display)));
     }
-    let (digits, rounding) = p.nf.d.props(rt);
+    let (digits, rounding) = digits_props(&p.nf.d, rt);
     props.extend(digits);
     let cats: Vec<String> = categories(p.nf.data, p.ordinal).iter().map(|s| s.to_string()).collect();
     props.push(("pluralCategories", rt.str_array(&cats)));

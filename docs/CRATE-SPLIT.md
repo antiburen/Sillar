@@ -50,9 +50,10 @@ file of `intl/`, the pure part (computation) from the part that registers object
 `datetime.rs` use `builtins`); the registration part stays in the VM. `heap.rs` uses `intl` and `regexp` only
 for internal object types: it stays as is because those crates sit below it.
 
-**`rsm-intl`, in two steps.** Done: the data (`intl.bin` and its generators), language tags, region information,
-collation, plural rules and segmentation. The `Intl.*` objects stay in `rsm-js/intl`. Pending: the number and date
-formatting, which still take the runtime in places.
+**`rsm-intl` done, in two steps.** First the data (`intl.bin` and its generators), language tags, region information,
+collation, plural rules and segmentation; then number formatting, lists, relative times, display names and date
+formatting (the engine lends its time zones through `ZoneClock`). The `Intl.*` objects and the reading of their
+options stay in `rsm-js/intl`.
 
 Next level, when needed: `builtins/` in its own crate requires an interface between builtins and the VM
 (registration of native functions through a table), which does not exist today; it is not proposed yet. `parser.rs` (3 082 lines) and
@@ -271,7 +272,7 @@ blocks for `style=""`); that function moves to `rsm-css-values` together with `d
 
 ## Global order
 1. **css** (no preliminary phase; validates the procedure of freezing, moving, re-exporting and releasing).
-2. **js** base -> syntax -> compiler (done); intl: first step done, number and date formatting pending.
+2. **js** base -> syntax -> compiler -> intl (done).
 3. **engine** leaves (canvas, anim, editing), then svg and resources.
 4. **browser**: mediaproc and renderer (security gain), then profile and host.
 5. **webapi**: phase 0 in small changes; then phases 1 and 2. It is the longest one and the one that can break the most

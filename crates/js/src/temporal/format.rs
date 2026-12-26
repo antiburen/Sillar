@@ -62,7 +62,13 @@ fn millis(s: &Slot) -> f64 {
     ns.div_euclid(1_000_000) as f64
 }
 
-impl DateFormat {
+/// Los formatos de `Temporal`, que salen de uno de `Intl.DateTimeFormat`.
+trait ByShape {
+    fn variant(&self, shape: Shape) -> Option<DateFormat>;
+    fn temporal(&self, rt: &mut Runtime, value: &Slot) -> Res<(DateFormat, f64)>;
+}
+
+impl ByShape for DateFormat {
     /// El formato para un tipo de `Temporal`; `None` si las opciones solo piden campos que el
     /// tipo no tiene.
     fn variant(&self, shape: Shape) -> Option<DateFormat> {
