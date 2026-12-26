@@ -46,6 +46,7 @@ const WM_PAINT: u32 = 0x000F;
 const WM_CLOSE: u32 = 0x0010;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_SETTINGCHANGE: u32 = 0x001A;
+const WM_TIMECHANGE: u32 = 0x001E;
 const WM_SETCURSOR: u32 = 0x0020;
 const WM_MOUSEACTIVATE: u32 = 0x0021;
 const WM_GETMINMAXINFO: u32 = 0x0024;
@@ -1338,7 +1339,15 @@ fn handle(st: &WinState, u: &'static User32, hwnd: HWND, msg: u32, wp: usize, lp
                 if before != st.dark.get() || msg != WM_SETTINGCHANGE {
                     st.emit(WindowEvent::ThemeChanged { dark: st.dark.get() });
                 }
+            } else {
+                // Microsoft pide avisar asi de un cambio de zona (`SetTimeZoneInformation`), sin decir
+                // con que texto.
+                st.emit(WindowEvent::SystemTimeChanged);
             }
+            None
+        }
+        WM_TIMECHANGE => {
+            st.emit(WindowEvent::SystemTimeChanged);
             None
         }
         WM_SETFOCUS => {
@@ -2308,6 +2317,13 @@ mod tests {
         let mut ticks = 0;
         let mut moves = 0;
         win.simulate_mouse_move(3, 4);
+        // Los dos avisos de hora o zona, solo a esta ventana. `WM_SETTINGCHANGE` no se puede poner
+        // en la cola (solo enviar): se llama al procedimiento.
+        for msg in [WM_TIMECHANGE, WM_SETTINGCHANGE] {
+            // SAFETY: ventana valida de este hilo, sin punteros en los parametros.
+            unsafe { wndproc(win.hwnd(), msg, 0, 0) };
+        }
+        let mut times = 0;
         el.run(|ev| match ev {
             Event::Wake => wakes += 1,
             Event::Timer(id) if id == timer => {
@@ -2317,12 +2333,15 @@ mod tests {
                 }
             }
             Event::Window { event: WindowEvent::MouseMove { x: 3, y: 4, .. }, .. } => moves += 1,
+            Event::Window { event: WindowEvent::SystemTimeChanged, .. } => times += 1,
             _ => {}
         })
         .unwrap();
         el.kill_timer(timer);
         assert_eq!(wakes, 1, "los despertares se agrupan");
         assert_eq!(moves, 1);
+        // Al menos: un aviso de verdad del sistema puede llegar a la vez.
+        assert!(times >= 2, "{times}");
         assert!(ticks >= 3);
         drop(win);
         drop(el);

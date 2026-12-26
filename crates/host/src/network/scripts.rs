@@ -56,6 +56,8 @@ pub struct ScriptPolicy {
     pub pdf_viewer: bool,
     /// La zona del usuario. Calcularla tarda unos 15 ms y lo hace un hilo al arrancar.
     zone: Arc<OnceLock<UserZone>>,
+    /// Modo de prueba: la zona (nombre IANA) que se hace pasar por la de Windows.
+    pub pretend_zone: Option<String>,
     /// Lo que el usuario cambio en incognito, encima de `sites`. Solo en memoria.
     incognito_sites: HashMap<String, bool>,
     visited: HashMap<(String, String), VecDeque<String>>,
@@ -82,6 +84,7 @@ impl Default for ScriptPolicy {
             capture_streams: false,
             service_workers: false,
             zone,
+            pretend_zone: None,
             incognito_sites: HashMap::new(),
             visited: HashMap::new(),
         }
@@ -97,9 +100,13 @@ struct UserZone {
     name: String,
     /// Sus cambios de hora, en segundos al este de UTC, y la marca del final.
     changes: Vec<(i64, i32)>,
+    /// [`rsm_sys::time::zone_key`] de cuando se calculo.
+    key: String,
 }
 
 fn user_zone(now: i64) -> UserZone {
+    // Antes de calcular: si cambia a la vez, el aviso siguiente la rehace.
+    let key = rsm_sys::time::zone_key();
     let database = rsm_sys::time::ZoneDatabase::open();
     let name = database.as_ref().and_then(|d| d.local_name()).unwrap_or_default();
     let history = database.and_then(|d| zone_history(&d, &name));
@@ -118,7 +125,7 @@ fn user_zone(now: i64) -> UserZone {
             table
         }
     };
-    UserZone { name, changes }
+    UserZone { name, changes, key }
 }
 
 /// La ultima entrada repite el desplazamiento de la anterior: hasta `end` esta calculada.
@@ -257,9 +264,34 @@ impl ScriptPolicy {
         url.host_str().and_then(|h| own(h).or_else(|| self.sites.get(h)).copied()).unwrap_or(self.enabled)
     }
 
-    pub fn environment(&self) -> ToRenderer {
+    /// Vuelve a mirar la zona del sistema. `true` si es otra que la que se venia diciendo: hay
+    /// que repetir [`Self::environment`].
+    pub fn refresh_zone(&mut self) -> bool {
+        let key = match &self.pretend_zone {
+            Some(name) => format!("prueba:{name}"),
+            None => rsm_sys::time::zone_key(),
+        };
+        if self.user().key == key {
+            return false;
+        }
+        let zone = match &self.pretend_zone {
+            Some(name) => {
+                let changes = rsm_sys::time::ZoneDatabase::open().and_then(|d| zone_history(&d, name));
+                UserZone { name: name.clone(), changes: changes.unwrap_or_default(), key }
+            }
+            None => user_zone(unix_ms()),
+        };
+        self.zone = Arc::new(OnceLock::from(zone));
+        true
+    }
+
+    fn user(&self) -> &UserZone {
         // Espera al hilo del arranque si aun no hubiera acabado.
-        let user = self.zone.get_or_init(|| user_zone(unix_ms()));
+        self.zone.get_or_init(|| user_zone(unix_ms()))
+    }
+
+    pub fn environment(&self) -> ToRenderer {
+        let user = self.user();
         ToRenderer::Environment {
             reduced_motion: self.reduced_motion,
             time_zone: user.changes.clone(),

@@ -696,7 +696,7 @@ impl BrowserWindow {
                 }
                 self.redraw();
             }
-            WindowEvent::ThemeChanged { .. } | WindowEvent::RedrawRequested => {}
+            WindowEvent::ThemeChanged { .. } | WindowEvent::RedrawRequested | WindowEvent::SystemTimeChanged => {}
             WindowEvent::Focused(f) => {
                 self.focused = *f;
                 if *f {

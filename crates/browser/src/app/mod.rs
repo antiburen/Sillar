@@ -596,6 +596,7 @@ impl App {
             }
             WindowEvent::ThemeChanged { dark } if self.s.profile.settings.theme == profile::THEME_SYSTEM => self.apply_theme(Some(*dark)),
             WindowEvent::Moved { .. } => self.push_screen(w),
+            WindowEvent::SystemTimeChanged => self.s.procs.system_time_changed(),
             WindowEvent::Focused(f) => {
                 for p in self.windows[w].tabs.iter().filter_map(|t| t.page) {
                     self.s.procs.set_window_focused(p, *f);

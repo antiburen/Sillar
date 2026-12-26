@@ -206,6 +206,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
             }
             match m {
                 Down::Terminate => return,
+                Down::TimeZone(changes, name) => w.set_timezone(&changes, &name),
                 // Solo despierta: `run_tasks` resuelve la espera.
                 Down::Wake => {}
                 Down::Message(items) => {

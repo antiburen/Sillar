@@ -1156,6 +1156,8 @@ pub enum Down {
     /// Una espera de `Atomics.waitAsync` del worker tiene respuesta.
     Wake,
     Media(MediaDown),
+    /// La zona horaria del usuario es otra: sus cambios de hora y su nombre.
+    TimeZone(Vec<(i64, i32)>, String),
     /// Del contexto de audio a su `AudioWorklet`, con lo serializado que lo acompana.
     Audio(Payload, Vec<Item>),
     Terminate,
@@ -2281,6 +2283,21 @@ fn route(cx: &Cx, id: RequestId, last: bool, f: impl FnOnce(u64) -> Down) -> boo
         let _ = h.down.send(f(wid));
     }
     true
+}
+
+/// La zona horaria de la ventana, de sus documentos en blanco y de los hilos de todos ellos (al
+/// crearla y cuando cambia en el equipo). Cada hilo la pone en su runtime y la pasa a los suyos.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn set_time_zone(cx: &Cx, changes: &[(i64, i32)], name: &str) {
+    for cx in crate::blank::family(cx) {
+        *cx.wk.time_zone.borrow_mut() = changes.to_vec();
+        *cx.wk.zone.borrow_mut() = name.to_string();
+        if let Some(p) = cx.wk.parent.borrow().as_ref() {
+            for h in p.workers.values() {
+                let _ = h.down.send(Down::TimeZone(changes.to_vec(), name.to_string()));
+            }
+        }
+    }
 }
 
 // ---- lado del worker ----

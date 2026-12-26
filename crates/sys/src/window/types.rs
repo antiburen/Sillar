@@ -241,6 +241,9 @@ pub enum WindowEvent {
     ThemeChanged {
         dark: bool,
     },
+    /// Windows avisa de que la hora, la zona horaria o la region pueden haber cambiado; lo recibe
+    /// cada ventana, haya cambiado algo o no.
+    SystemTimeChanged,
     Focused(bool),
     Activated(bool),
     /// Empieza/termina un arrastre o redimension interactivo (bucle modal del sistema).

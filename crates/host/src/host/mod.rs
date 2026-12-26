@@ -1209,6 +1209,18 @@ impl Processes {
     pub fn set_pdf_viewer(&mut self, permissions: &mut Vec<(String, u32)>, on: bool) {
         scripts::set_pdf_viewer(permissions, on);
         self.scripts.pdf_viewer = on;
+        self.send_environment();
+    }
+
+    /// Windows avisa de que la hora, la zona o la region pueden haber cambiado: si la zona es
+    /// otra, se dice a los renderers. Una vez, aunque avisen todas las ventanas.
+    pub fn system_time_changed(&mut self) {
+        if self.scripts.refresh_zone() {
+            self.send_environment();
+        }
+    }
+
+    fn send_environment(&mut self) {
         let env = self.scripts.environment();
         let ids: Vec<u32> = self.hosts.keys().copied().collect();
         for h in ids {

@@ -1381,6 +1381,10 @@ impl PageEngine for Engine {
         self.page.set_rendered(&mut Bridge(host, &self.services), rendered);
     }
     fn set_environment(&mut self, host: &mut dyn EngineHost, env: Arc<Environment>) {
+        if env.zone != self.environment.zone || env.time_zone != self.environment.time_zone {
+            let changes: Vec<e::TimeChange> = env.time_zone.iter().map(|c| e::TimeChange { from_ms: c.0, offset_s: c.1 }).collect();
+            self.page.set_time_zone(&changes, &env.zone);
+        }
         if env.reduced_motion != self.environment.reduced_motion {
             self.page.set_reduced_motion(&mut Bridge(host, &self.services), env.reduced_motion);
         }

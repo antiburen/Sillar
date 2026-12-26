@@ -1088,6 +1088,14 @@ impl Page {
         self.env_changed(host);
     }
 
+    /// La zona horaria del usuario cambio: el documento y sus hilos ven la nueva.
+    pub fn set_time_zone(&mut self, changes: &[TimeChange], zone: &str) {
+        if let Some(d) = &mut self.doc {
+            let table: Vec<(i64, i32)> = changes.iter().map(|c| (c.from_ms, c.offset_s)).collect();
+            d.js(|w| w.set_timezone(&table, zone));
+        }
+    }
+
     pub fn set_zoom(&mut self, host: &mut dyn Host, zoom: f32) {
         self.env.zoom = zoom;
         self.env_changed(host);

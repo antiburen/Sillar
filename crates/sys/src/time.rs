@@ -152,6 +152,12 @@ fn user_region() -> String {
     if n > 0 { from_wide(&buf) } else { String::new() }
 }
 
+/// Lo que distingue la zona y la region puestas ahora en Windows: es otro si cambian ellas.
+pub fn zone_key() -> String {
+    current_zone()
+        .map_or_else(|_| String::new(), |z| format!("{}|{}|{}|{}", from_wide(&z.TimeZoneKeyName), z.DynamicDaylightTimeDisabled, z.Bias, user_region()))
+}
+
 /// Reglas de una zona: las del sistema, con su historia por anos, o unas fijas.
 enum Zone {
     Dynamic(Box<DYNAMIC_TIME_ZONE_INFORMATION>),

@@ -43,6 +43,8 @@
 //! `memoria <archivo>`, `informe <archivo>`, `titulo <archivo>`, `gpu <archivo>` (estado del proceso de GPU y como
 //! presenta cada ventana), `gpu_matar` (lo termina como si fallara), `descartar <pestana>`, `cerrar_ventana`, `salir`.
 //! `colgar <archivo>` escribe el archivo y deja la interfaz bloqueada;
+//! `zona <nombre IANA>` hace como que Windows pasa a esa zona horaria (no toca la del equipo) y
+//! da a la ventana su aviso.
 //! `enfocar` cuenta la ventana como la ultima usada; `orden fijar` fija (o suelta) la pestana activa; `pestanas <archivo>` anota las de cada ventana
 //! `esperar_sesion <s> <pestanas>` espera a que la sesion guardada sea esa y `esperar_pestanas`,
 //! a que lo sean las ventanas abiertas (de cada pestana la consulta o el host, `^` fijada y `*`
@@ -1437,6 +1439,10 @@ impl Runner {
                 }
                 // Como si Windows le diera el foco (las pruebas no activan ventanas).
                 "enfocar" => app.window_event(el, w, WindowEvent::Focused(true)),
+                "zona" => {
+                    app.s.procs.scripts.pretend_zone = Some(rest.to_string());
+                    app.window_event(el, w, WindowEvent::SystemTimeChanged);
+                }
                 "tema" => {
                     let v = match rest {
                         "claro" => crate::profile::THEME_LIGHT,

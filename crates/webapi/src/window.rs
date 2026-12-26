@@ -1120,8 +1120,7 @@ impl Window {
             rt.set_timezone_seconds(changes);
             rt.set_timezone_name(name);
         }
-        *self.cx.wk.time_zone.borrow_mut() = changes.to_vec();
-        *self.cx.wk.zone.borrow_mut() = name.to_string();
+        rsm_webapi_core::worker::set_time_zone(&self.cx, changes, name);
     }
     /// Hay callbacks de `requestAnimationFrame` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_animation_frame(&self) -> bool {
