@@ -101,6 +101,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// Lo que el guion espera, tras cumplirse `esperar_titulo` o `esperar_carga`, a que se pinte el
+/// fotograma que los acompana. Una navegacion local tarda unas decenas de milisegundos.
+const FRAME_MARGIN: Duration = Duration::from_millis(100);
+
 /// Con lo que sale la aplicacion si un paso del guion agoto su espera sin `quiza`.
 pub const EXIT_WAIT_EXHAUSTED: i32 = 4;
 
@@ -461,7 +465,7 @@ impl Runner {
             }
             // Margen para el ultimo fotograma.
             self.blocked = None;
-            self.wait_until = Some(now + Duration::from_millis(300));
+            self.wait_until = Some(now + FRAME_MARGIN);
             return false;
         }
         if let Some((n, limit)) = self.wait_video_gpu {
@@ -934,7 +938,7 @@ impl Runner {
             }
             // Margen para que se pinte el fotograma que acompana al titulo.
             self.blocked = None;
-            self.wait_until = Some(now + Duration::from_millis(300));
+            self.wait_until = Some(now + FRAME_MARGIN);
             return false;
         }
         if let Some(limit) = self.wait_retired {
