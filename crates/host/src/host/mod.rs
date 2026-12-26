@@ -165,6 +165,8 @@ const IGNORES_WINDOW: &str = "el renderer no respeta el control de flujo de sus 
 
 /// Intentos de lanzar un renderer (esperas de 100, 200 y 400 ms entre ellos).
 const LAUNCH_ATTEMPTS: u32 = 4;
+/// Bytes de `navigation.state` del destino que viajan con `Swap`.
+const MAX_SWAP_STATE: usize = 64 << 10;
 
 impl Default for HostConfig {
     fn default() -> Self {
@@ -1264,6 +1266,21 @@ impl Processes {
         if self.pages.get(&page).is_some_and(|p| p.doc == doc) {
             self.send_page(page, ToRenderer::HistoryList { page, doc, history: Box::new(history) });
         }
+    }
+
+    /// El documento de `page` se va a dejar por otro (`pageswap`): ver `ToRenderer::Swap`. Se
+    /// manda antes de congelarlo, cerrarlo o cargar el siguiente.
+    pub fn swap(&mut self, page: PageId, kind: u32, mut to: Option<Box<rsm_protocol::HistoryItem>>) {
+        // Un estado enorme no retrasa el aviso: la pagina ya tiene el de las entradas que ve.
+        if let Some(to) = to.as_mut().filter(|to| to.state.0.len() > MAX_SWAP_STATE) {
+            to.state.0 = Vec::new();
+        }
+        self.send_page(page, ToRenderer::Swap { page, kind, to });
+    }
+
+    /// El documento congelado de `page` va a volver: ver `ToRenderer::Reveal`. Antes de `thaw`.
+    pub fn reveal(&mut self, page: PageId, entry: rsm_protocol::HistoryItem, from: Option<rsm_protocol::HistoryItem>) {
+        self.send_page(page, ToRenderer::Reveal { page, entry: Box::new(entry), from: from.map(Box::new) });
     }
 
     /// El proximo documento de `page` es una recarga (1) o sale del historial (2).

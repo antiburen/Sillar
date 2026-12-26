@@ -128,6 +128,13 @@ Historial y cache de ida y vuelta:
   (también `fetch`/XHR), con reproductores de medios abiertos, con workers o con oyentes de `unload`; tampoco al recargar
   ni al sustituir la entrada, ni las páginas internas o de error.
 - Mientras la página nueva no pinta, se sigue viendo la imagen de la anterior (como mucho 5 s).
+- `pageswap` llega antes de `pagehide`, con el mismo plazo que los oyentes de salida. `activation` dice adónde va la
+  pestaña solo si es del mismo origen, sin pasar por otro y sin cambiar la `Cross-Origin-Opener-Policy` (la norma no
+  mira esto último). `pagereveal` llega en el primer paso de renderizado del documento y al volver de la cache, donde
+  además `navigation.activation` se rehace. Un `navigation.state` de destino de más de 64 KiB no viaja con
+  `pageswap`. Pendiente: los marcos no reciben `pageswap`; `viewTransition` es siempre
+  `null` (no hay transiciones entre documentos); no hay `<link rel=expect>`. Con el documento que se deja en la cache,
+  lo que escriba en `sessionStorage` al irse puede no estar todavía cuando el otro lee (`localStorage` sí).
 - Al dejar un documento (también al cerrar la pestaña o cuando su página va a otro proceso), él y sus marcos reciben,
   como en Chrome, `pagehide` sin `persisted`, `visibilitychange` a `hidden` y `unload`; al entrar en la cache de ida y
   vuelta, `pagehide` con `persisted` y `visibilitychange`. Los tres oyentes tienen 500 ms en total (lo que da Chrome a

@@ -51,6 +51,9 @@ pub struct Activation {
     pub kind: u8,
 }
 
+/// Como se deja el documento por otro y, si puede saberlo, a que entrada se va (`pageswap`).
+pub type Swap = (u8, Option<HistoryEntry>);
+
 /// Una entrada con su `history.state`.
 #[derive(Clone, Debug, Default)]
 pub struct HistorySlot {
@@ -69,12 +72,14 @@ pub struct SessionHistory {
     /// Sube con cada cambio de las entradas.
     version: u64,
     activation: Option<Activation>,
+    /// Lo que el navegador dijo de por donde se va el documento, hasta que se le avisa.
+    pub swap: Option<Swap>,
 }
 
 impl Default for SessionHistory {
     fn default() -> SessionHistory {
         let slot = HistorySlot { entry: HistoryEntry { same_document: true, ..Default::default() }, history_state: Vec::new() };
-        SessionHistory { slots: vec![slot], current: 0, before: 0, length: 1, version: 1, activation: None }
+        SessionHistory { slots: vec![slot], current: 0, before: 0, length: 1, version: 1, activation: None, swap: None }
     }
 }
 
@@ -101,6 +106,15 @@ impl SessionHistory {
 
     pub fn activation(&self) -> Option<&Activation> {
         self.activation.as_ref()
+    }
+
+    /// El documento vuelve de la cache de ida y vuelta, desde `from`: `navigation.activation`
+    /// pasa a decirlo.
+    pub fn reactivate(&mut self, entry: HistoryEntry, from: Option<HistoryEntry>) {
+        // La copia que el documento tiene de su entrada puede ser mas nueva.
+        let entry = self.slots.iter().find(|s| s.entry.id == entry.id).map_or(entry, |s| s.entry.clone());
+        self.activation = Some(Activation { entry, from, kind: 3 });
+        self.version += 1;
     }
 
     /// Posicion en la pestaña de la entrada actual.

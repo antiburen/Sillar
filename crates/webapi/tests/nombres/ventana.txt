@@ -342,6 +342,8 @@
 0:Window.Option w-c function
 0:Window.Origin w-c function
 0:Window.OscillatorNode w-c function
+0:Window.PageRevealEvent w-c function
+0:Window.PageSwapEvent w-c function
 0:Window.PageTransitionEvent w-c function
 0:Window.PannerNode w-c function
 0:Window.Performance w-c function

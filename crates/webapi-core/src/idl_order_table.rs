@@ -332,6 +332,8 @@ OfflineAudioContext BaseAudioContext startRendering resume suspend close length 
 OffscreenCanvas EventTarget width height getContext transferToImageBitmap convertToBlob oncontextlost oncontextrestored
 Origin - from opaque isSameOrigin isSameSite
 OscillatorNode AudioScheduledSourceNode type frequency detune setPeriodicWave
+PageRevealEvent Event viewTransition
+PageSwapEvent Event activation viewTransition
 PageTransitionEvent Event persisted
 PannerNode AudioNode panningModel positionX positionY positionZ orientationX orientationY orientationZ distanceModel refDistance maxDistance rolloffFactor coneInnerAngle coneOuterAngle coneOuterGain setPosition setOrientation
 Path2D - addPath closePath moveTo lineTo quadraticCurveTo bezierCurveTo arcTo rect roundRect arc ellipse

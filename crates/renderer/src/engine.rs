@@ -516,6 +516,10 @@ pub trait PageEngine {
     fn report_forms(&mut self, host: &mut dyn EngineHost) {}
     /// Las entradas del historial cambiaron sin recorrerlas.
     fn history_listed(&mut self, host: &mut dyn EngineHost, history: rsm_protocol::HistoryView) {}
+    /// El documento se va a dejar por otro (`pageswap`); `to`, a cual si puede saberlo.
+    fn swap(&mut self, kind: u32, to: Option<rsm_webapi::HistoryEntry>) {}
+    /// El documento congelado va a volver: `navigation.activation` pasa a ser esta.
+    fn reveal(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {}
     /// Cache de ida y vuelta: `true` si el documento admite quedarse congelado.
     fn freeze(&mut self, host: &mut dyn EngineHost) -> bool {
         false

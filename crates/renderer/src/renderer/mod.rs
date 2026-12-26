@@ -782,6 +782,8 @@ impl Process {
             | T::TraversalLeaving { page, .. }
             | T::Freeze { page }
             | T::Thaw { page, .. }
+            | T::Swap { page, .. }
+            | T::Reveal { page, .. }
             | T::BeforeUnload { page, .. }
             | T::FrameContext { page, .. }
             | T::FrameLoaded { page, .. }
@@ -1023,6 +1025,8 @@ impl Process {
                 }
                 h.out.push(ToBrowser::BeforeUnloadReply { page, doc: h.doc, request, wants });
             }
+            T::Swap { kind, to, .. } => e.swap(kind, to.map(|to| crate::history::entry(*to))),
+            T::Reveal { entry, from, .. } => e.reveal(crate::history::entry(*entry), from.map(|f| crate::history::entry(*f))),
             T::Freeze { page } => {
                 let ok = e.freeze(h);
                 p.frozen = ok;

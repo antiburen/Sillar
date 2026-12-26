@@ -15,6 +15,7 @@ pub(crate) use crate::pages;
 pub(crate) mod permissions;
 mod popups;
 mod print;
+mod swap;
 pub mod tab;
 pub use crate::chrome::window;
 
@@ -1249,6 +1250,7 @@ impl App {
     pub(crate) fn navigate_internal(&mut self, w: usize, t: usize, i: Internal, tr: Transition) {
         self.cancel_nav(w, t);
         let Ok(url) = Url::parse(i.url()) else { return };
+        self.swap_away(w, t);
         let tab = &mut self.windows[w].tabs[t];
         if let Some(p) = tab.page.take() {
             self.s.procs.close_page(p);
@@ -1383,6 +1385,7 @@ impl App {
 
     fn show_error(&mut self, w: usize, t: usize, url: Url, kind: ErrorKind, tr: Transition) {
         self.s.procs.tab_navigation_dropped(self.windows[w].tabs[t].id, false);
+        self.swap_away(w, t);
         let tab = &mut self.windows[w].tabs[t];
         if let Some(p) = tab.page.take() {
             self.s.procs.close_page(p);
@@ -1672,6 +1675,8 @@ impl App {
         {
             tab.auth_log.accepted(&at);
         }
+        // `pageswap` en el que se deja, antes de congelarlo, cerrarlo o cargar el siguiente.
+        let named = self.swap_to(w, t, &head);
         // El documento que se deja, a la cache de ida y vuelta si puede (no al recargar ni al
         // sustituir la entrada).
         let park = self.windows[w].tabs[t].nav.as_ref().is_some_and(|n| !n.replace && n.transition != Transition::Reload);
@@ -1746,6 +1751,7 @@ impl App {
         self.s.procs.set_inherited(page, inherited.clone());
         // La entrada nueva, antes de cargar: el documento ve el historial desde el principio.
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: head.posted, doc: None, state: Default::default() };
+        (entry.state.key, entry.state.id) = named;
         // Volver a ella la pedira como ahora.
         let request = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.request.as_deref());
         entry.state.asked = request.map(|r| Arc::new(Asked::of(r).sent(head.referrer.as_deref())));

@@ -188,6 +188,14 @@ wire_enum! {
         /// El navegador va a dejar el documento (barra de direcciones, historial, recargar,
         /// cerrar): `beforeunload`, con un plazo, y responde con `BeforeUnloadReply`.
         BeforeUnload = 56 { page: PageId, request: u32 },
+        /// El documento de la pagina se va a dejar por otro (`pageswap`): va delante de lo que lo
+        /// congela, lo cierra o carga el siguiente. `kind`: 0 `push`, 1 `replace`, 2 `reload`, 3
+        /// `traverse`. `to`: la entrada a la que se va, solo si es del mismo origen y sin
+        /// redirecciones a otro.
+        Swap = 50 { page: PageId, kind: u32, to: Option<Box<HistoryItem>> },
+        /// Precede al `Thaw` de un documento que vuelve de la cache de ida y vuelta: su nueva
+        /// `navigation.activation` (su entrada y, si era del mismo origen, de cual se viene).
+        Reveal = 51 { page: PageId, entry: Box<HistoryItem>, from: Option<Box<HistoryItem>> },
         /// Precede al `LoadDocument` de `doc` cuando la pagina es un marco: lo que el
         /// navegador decidio de el. `origin` es su origen serializado (`null` si es opaco) y
         /// `base`, la URL base de un documento `about:` (vacia en los demas). Con
@@ -951,6 +959,8 @@ impl ToRenderer {
                 check_url(url)
             }
             HistoryList { history, .. } => check(history.is_valid(), "historial"),
+            Swap { kind, to, .. } => check(*kind <= 3 && to.as_ref().is_none_or(|e| e.is_valid()), "historial"),
+            Reveal { entry, from, .. } => check(entry.is_valid() && from.as_ref().is_none_or(|e| e.is_valid()), "historial"),
             TraversalLeaving { key, .. } => max_len(key, limits::MAX_HISTORY_KEY, "clave de historial"),
             Environment { time_zone, zone, languages, .. } => {
                 check_time_changes(time_zone)?;

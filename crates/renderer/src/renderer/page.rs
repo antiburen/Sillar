@@ -1776,6 +1776,12 @@ impl PageEngine for Engine {
         };
         Bridge(host, &self.services).console(level, &text, "", 0);
     }
+    fn swap(&mut self, kind: u32, to: Option<rsm_webapi::HistoryEntry>) {
+        self.page.swap(kind.min(3) as u8, to);
+    }
+    fn reveal(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {
+        self.page.reactivation(entry, from);
+    }
     fn freeze(&mut self, host: &mut dyn EngineHost) -> bool {
         let ok = self.page.freeze(&mut Bridge(host, &self.services));
         self.flush(host);

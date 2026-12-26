@@ -93,6 +93,8 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::Freeze { page }
         | R::Thaw { page, .. }
         | R::BeforeUnload { page, .. }
+        | R::Swap { page, .. }
+        | R::Reveal { page, .. }
         | R::DialogReply { page, .. }
         | R::FileChosen { page, .. }
         | R::FileData { page, .. }

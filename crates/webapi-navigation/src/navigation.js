@@ -149,6 +149,17 @@ function entryFrom(a) {
   return e;
 }
 
+// Una entrada que se nombra sin estar (aun) entre las de la lista: si llega, es el mismo objeto.
+function remember(a) {
+  const k = idOf(a[0], a[1]);
+  let e = apply(W.mapGet, known, [k]);
+  if (!e) {
+    e = newEntry(a);
+    apply(W.mapSet, known, [k, e]);
+  }
+  return e;
+}
+
 // Devuelve las entradas que dejan de existir.
 function sync() {
   const v = N.version();
@@ -176,7 +187,7 @@ function sync() {
       activation = new NavigationActivation(token, {
         __proto__: null,
         entry: entryFrom(entry),
-        from: from === null ? null : apply(W.mapGet, known, [idOf(from[0], from[1])]) || newEntry(from),
+        from: from === null ? null : remember(from),
         navigationType: KINDS[kind] || 'push',
       });
     }
@@ -186,8 +197,10 @@ function sync() {
 const byKey = key => { for (let i = 0; i < list.length; i++) if (entryData(list[i]).key === key) return list[i]; return null; };
 const currentEntry = () => (current < 0 ? null : list[current]);
 
+let isActivation = null;
 class NavigationActivation {
   #d;
+  static { isActivation = o => o !== null && typeof o === 'object' && #d in o; }
   constructor(...args) { if (args.length < 2 || args[0] !== token) throw new TE('Illegal constructor'); this.#d = args[1]; }
   get from() { return this.#d.from; }
   get entry() { return this.#d.entry; }
@@ -782,5 +795,17 @@ return {
   stop,
   synced,
   detached,
+  // Al volver de la cache de ida y vuelta, `activation` se rehace con lo que diga el nucleo.
+  reactivated() { activation = null; version = 0; },
+  // `PageSwapEvent.activation` hacia la entrada `to`: la de ahora al recargar, la suya al
+  // recorrer el historial y una nueva al anadir o sustituir.
+  swap(kind, to) {
+    sync();
+    const from = disabled() ? null : currentEntry();
+    if (from === null) return null;
+    const entry = kind === 2 ? from : (kind === 3 && byKey(to[0])) || newEntry(to);
+    return new NavigationActivation(token, { __proto__: null, entry, from, navigationType: KINDS[kind] || 'push' });
+  },
+  isActivation,
 };
 })

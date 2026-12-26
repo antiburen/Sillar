@@ -98,6 +98,8 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     drop(keep);
     let c = cx.clone();
     let loader = rt.new_function("", 0, move |rt, _| load(&c, rt));
+    // `pageswap` carga el modulo aunque la pagina haya sustituido `window.navigation`.
+    cx.set_misc(rt, "navigationLoader", loader);
     let boot = rt.eval_internal(BOOT, "rsm:navigation-boot").map_err(|e| cx.jerr(e))?;
     bind::call(cx, rt, boot, Value::UNDEFINED, &[loader])?;
     rsm_webapi_core::deferred::lazy_interfaces(cx, rt, CLASSES, |cx, rt| {
@@ -122,6 +124,9 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     let names = rt.own_string_keys(classes).map_err(|e| cx.jerr(e))?;
     rsm_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
     cx.set_misc(rt, "navigationModule", module);
+    // Para el constructor de `PageSwapEvent`.
+    let is = bind::get(cx, rt, module, "isActivation")?;
+    cx.set_misc(rt, "activationIs", is);
     Ok(module)
 }
 
@@ -221,6 +226,26 @@ fn synced(cx: &cx::Cx, rt: &mut Runtime, refused: Option<&str>) -> cx::Res<()> {
         None => Value::UNDEFINED,
     };
     bind::call(cx, rt, f, module, &[key])?;
+    Ok(())
+}
+
+/// `PageSwapEvent.activation` hacia `to`, de tipo `kind`.
+fn swap_activation(cx: &cx::Cx, rt: &mut Runtime, kind: u8, to: &history::HistoryEntry) -> cx::Res<Value> {
+    history::ensure(cx);
+    let loader = cx.misc(rt, "navigationLoader");
+    let module = bind::call(cx, rt, loader, Value::UNDEFINED, &[])?;
+    let f = bind::get(cx, rt, module, "swap")?;
+    let to = entry_array(cx, rt, to)?;
+    let keep = rt.root(to);
+    let activation = bind::call(cx, rt, f, module, &[number(u64::from(kind)), to]);
+    drop(keep);
+    activation
+}
+
+/// `navigation.activation` cambio al volver de la cache de ida y vuelta.
+fn reactivated(cx: &cx::Cx, rt: &mut Runtime) -> cx::Res<()> {
+    let Some((module, f)) = hook(cx, rt, "reactivated")? else { return Ok(()) };
+    bind::call(cx, rt, f, module, &[])?;
     Ok(())
 }
 

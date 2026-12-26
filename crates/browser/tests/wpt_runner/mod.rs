@@ -534,6 +534,14 @@ impl Tab {
         if let Some(i) = &inherited {
             key = self.procs.inherited_document_key(tab, i, false);
         }
+        // `pageswap` en el documento que se deja, como la aplicacion.
+        let named = match (old, self.sessions.get(&tab)) {
+            (Some(old), Some((history, _))) => {
+                let inherited = inherited.as_ref().map(|i| i.origin().clone());
+                history.swap(&mut self.procs, old, &head, transition, replace, inherited)
+            }
+            _ => Default::default(),
+        };
         let fits = old.filter(|p| {
             self.procs.page_key(*p).is_some_and(|k| match inherited {
                 Some(_) => *k == key,
@@ -558,6 +566,7 @@ impl Tab {
         self.procs.tab_page(tab, page);
         let (history, storage) = self.sessions.entry(tab).or_insert_with(|| (SessionTab::new(tab), Arc::new(LocalStorage::new())));
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: false, doc: None, state: EntryState::default() };
+        (entry.state.key, entry.state.id) = named;
         history.prepare_entry(&mut entry, transition, replace);
         self.procs.set_history(page, history.history_view_after(&entry, transition, replace));
         self.procs.set_navigation_kind(

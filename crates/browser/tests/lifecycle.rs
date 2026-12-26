@@ -75,6 +75,19 @@ const UNLOAD: &str = r#"<script>
 addEventListener('unload', e => { note(e); navigator.sendBeacon('/log?who=' + who + '&seq=' + s.join(','), 'x'); });
 </script>"#;
 
+/// Anota en `localStorage` lo que cada documento del origen sabe al irse y al mostrarse, y pone
+/// en el titulo su nombre y las veces que se ha mostrado. No en `sessionStorage`: el de dos
+/// documentos vivos de la pestana (uno en la cache de ida y vuelta) aun no garantiza que lo escrito
+/// al irse uno este ya cuando el otro se muestra.
+const SWAPS: &str = r#"<script>
+const p = new URLSearchParams(location.search).get('p');
+const log = s => localStorage.l = (localStorage.l || '') + p + ' ' + s + ';';
+const q = e => e === null ? '-' : new URL(e.url).search.slice(3);
+let n = 0;
+addEventListener('pageswap', e => { const a = e.activation; log(`swap ${a ? `${a.navigationType} ${q(a.entry)} ${a.from === navigation.currentEntry}` : 'null'}`); });
+addEventListener('pagereveal', () => { const a = navigation.activation; log(`reveal ${a.navigationType} ${q(a.from)} ${a.entry === navigation.currentEntry}`); document.title = p + ++n; });
+</script>"#;
+
 /// Dos servidores (uno por sitio) con un registro comun de las balizas, en orden de llegada.
 struct Sites {
     a: u16,
@@ -105,7 +118,28 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
         let path = head.split(' ').nth(1).unwrap_or("/").to_string();
         let (route, query) = path.split_once('?').unwrap_or((&path, ""));
         let param = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('=')).unwrap_or("").to_string();
+        // Una redireccion que pasa por el otro sitio y vuelve a `v`.
+        if let Some(hop) = route.strip_prefix("/salta") {
+            let to = match hop {
+                "1" => format!("http://127.0.0.2:{b}/salta2?v={}", param("v")),
+                _ => format!("http://127.0.0.1:{}/s?p=c", param("v")),
+            };
+            if s.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n").as_bytes()).is_err() {
+                return;
+            }
+            continue;
+        }
+        // La pagina de `SWAPS` con otra politica de apertura.
+        if route == "/coop" {
+            let body = format!("<!doctype html>{SWAPS}<p>x</p>");
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCross-Origin-Opener-Policy: same-origin\r\nCache-Control: no-store\r\n";
+            if s.write_all(format!("{head}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).is_err() {
+                return;
+            }
+            continue;
+        }
         let body = match route {
+            "/s" => format!("<!doctype html>{SWAPS}<p>x</p>"),
             "/log" => {
                 log.lock().unwrap().push(format!("{} {}", param("who"), param("seq")));
                 String::new()
@@ -244,6 +278,49 @@ fn back_forward_cache_hides_in_order() {
     );
     let titles = run("cache", &script);
     assert_eq!(titles, ["vuelta beforeunload-undefined-visible,pagehide-true-visible,visibilitychange-undefined-hidden,visibilitychange-undefined-visible"]);
+}
+
+/// `pageswap` y `pagereveal` entre documentos: el que se deja sabe adonde va solo si es del
+/// mismo origen y no se pasa por otro, y `navigation.activation` se rehace al volver de la cache
+/// de ida y vuelta.
+#[test]
+fn pages_of_the_tab_are_told_where_they_go_and_where_they_come_from() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let (a, b) = (s.a, s.b);
+    let here = format!("http://127.0.0.1:{a}/s?p=");
+    let script = format!(
+        "navegar {here}a\nesperar_titulo a1 120\nesperar_carga\nnavegar {here}b\nesperar_titulo b1 120\nesperar_carga\nesperar_cache 1 120\n\
+         orden volver\nesperar_titulo a2 120\norden recargar\nesperar_titulo a1 120\nesperar_carga\n\
+         navegar http://127.0.0.1:{a}/salta1?v={a}\nesperar_titulo c1 120\nesperar_carga\n\
+         navegar http://127.0.0.2:{b}/s?p=x\nesperar_titulo x1 120\nesperar_carga\nesperar_cache 1 120\n\
+         orden volver\nesperar_titulo c2 120\nesperar_carga\nnavegar http://127.0.0.1:{a}/coop?p=k\nesperar_titulo k1 120\nesperar_carga\n\
+         js document.title = localStorage.l\nesperar_titulo a 120\ntitulo titulos.txt\nsalir\n"
+    );
+    let titles = run("intercambio", &script);
+    let told: Vec<&str> = titles.first().map_or_else(Vec::new, |t| t.split_terminator(';').collect());
+    assert_eq!(
+        told,
+        [
+            "a reveal push - true",
+            "a swap push b true",
+            "b reveal push a true",
+            "b swap traverse a true",
+            "a reveal traverse b true",
+            "a swap reload a true",
+            "a reveal reload a true",
+            "a swap null",
+            "c reveal push a true",
+            "c swap null",
+            "c reveal traverse - true",
+            // Del mismo origen, pero con otra `Cross-Origin-Opener-Policy`.
+            "c swap null",
+            // `navigation.activation` del que llega si es la de la norma: mismo origen.
+            "k reveal push c true",
+        ]
+    );
 }
 
 /// Un oyente de salida que no termina no retiene al usuario: la pagina siguiente (del mismo

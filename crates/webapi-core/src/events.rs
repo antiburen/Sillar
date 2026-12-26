@@ -194,6 +194,8 @@ pub(crate) const EVENT_CLASSES: &[(&str, &str, &[(&str, F)])] = &[
     ("FormDataEvent", "Event", &[("formData", F::J)]),
     ("ToggleEvent", "Event", &[("oldState", F::S), ("newState", F::S), ("source", F::J)]),
     ("SnapEvent", "Event", &[("snapTargetBlock", F::J), ("snapTargetInline", F::J)]),
+    ("PageSwapEvent", "Event", &[("activation", F::J), ("viewTransition", F::J)]),
+    ("PageRevealEvent", "Event", &[("viewTransition", F::J)]),
     ("CommandEvent", "Event", &[("source", F::J), ("command", F::S)]),
     ("BeforeUnloadEvent", "Event", &[]),
     ("MediaQueryListEvent", "Event", &[("media", F::S), ("matches", F::B)]),
@@ -346,6 +348,8 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
                             "sourceCapabilities" => Some("InputDeviceCapabilities"),
                             "source" if matches!(class, "ToggleEvent" | "CommandEvent") => Some("Element"),
                             "snapTargetBlock" | "snapTargetInline" => Some("Node"),
+                            "activation" if class == "PageSwapEvent" => Some("NavigationActivation"),
+                            "viewTransition" => Some("ViewTransition"),
                             _ => None,
                         }
                         && !is_platform_object(cx, rt, v, iface)
@@ -475,8 +479,15 @@ fn tilt_from_angles(altitude: f64, azimuth: f64) -> (f64, f64) {
 
 /// `v` es un objeto de la interfaz `iface` (una clase del anfitrion, o `DataTransfer`, que es JS).
 fn is_platform_object(cx: &Cx, rt: &mut Runtime, v: Value, iface: &str) -> bool {
-    let r = if iface == "DataTransfer" {
-        let f = cx.misc(rt, "clipIs");
+    // Las clases hechas en JavaScript lo dicen ellas; sin cargar su modulo no hay ninguna.
+    let own = match iface {
+        "DataTransfer" => Some("clipIs"),
+        "NavigationActivation" => Some("activationIs"),
+        "ViewTransition" => Some("transitionIs"),
+        _ => None,
+    };
+    let r = if let Some(name) = own {
+        let f = cx.misc(rt, name);
         rt.call_raw(f, Value::UNDEFINED, &[v])
     } else {
         let p = rt.class_prototype(cx.c().get(iface));
@@ -666,6 +677,15 @@ pub enum Tgt {
 #[doc(hidden)] // interno de rsm-webapi
 pub fn has_listeners(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     listener_key(cx, rt, v).is_some_and(|k| cx.s.borrow().listeners.get(&k).is_some_and(|l| !l.is_empty()))
+}
+
+/// Si la ventana tiene oyentes de `ty`, contando `window.on<ty>` y el atributo de `<body>`, que
+/// se compila aqui si hace falta.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn window_hears(cx: &Cx, rt: &mut Runtime, ty: &str) -> Res<bool> {
+    let g = rt.global_object();
+    ensure_attribute_handler(cx, rt, Tgt::Window, g, 0, ty)?;
+    Ok(cx.s.borrow().listeners.get(&0).is_some_and(|v| v.iter().any(|l| &*l.ty == ty)))
 }
 
 /// Clave de los oyentes de un objeto JS (`None` si no es un `EventTarget`).

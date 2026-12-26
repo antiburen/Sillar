@@ -265,5 +265,5 @@
     }
   };
 
-  return setProto({ ViewTransition, ViewTransitionTypeSet, start, event }, null);
+  return setProto({ ViewTransition, ViewTransitionTypeSet, start, event, isTransition: o => of(o) !== undefined }, null);
 })

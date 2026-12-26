@@ -463,6 +463,49 @@ pub fn popstate(cx: &Cx, rt: &mut Runtime, state: Value) -> Res<()> {
     Ok(())
 }
 
+/// `pageswap`, antes de `pagehide`, si el navegador dijo que el documento se deja por otro.
+/// `activation` es `null` si no puede saber a cual.
+pub fn page_swap(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    let swap = cx.page.borrow_mut().history.swap.take();
+    let Some((kind, to)) = swap else { return Ok(()) };
+    // Sin oyentes, ni la interfaz se carga ni se crea el suceso.
+    if !events::window_hears(cx, rt, "pageswap")? {
+        return Ok(());
+    }
+    let activation = match &to {
+        Some(to) => crate::swap_activation(cx, rt, kind, to)?,
+        None => Value::NULL,
+    };
+    let keep = rt.root(activation);
+    let (ev, d) = events::new_trusted_event(cx, rt, "PageSwapEvent", "pageswap", false, false)?;
+    cx.slot_set(rt, ev, "activation", activation)?;
+    drop(keep);
+    let g = rt.global_object();
+    events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
+    Ok(())
+}
+
+/// `pagereveal`: el documento va a dar su primer paso de renderizado, o el primero al volver de
+/// la cache. `false` si nadie lo escucha.
+pub fn page_reveal(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
+    if !events::window_hears(cx, rt, "pagereveal")? {
+        return Ok(false);
+    }
+    let (ev, d) = events::new_trusted_event(cx, rt, "PageRevealEvent", "pagereveal", false, false)?;
+    let g = rt.global_object();
+    events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
+    Ok(true)
+}
+
+/// El documento vuelve de la cache de ida y vuelta (ver [`SessionHistory::reactivate`]).
+///
+/// [`SessionHistory::reactivate`]: rsm_webapi_host::history::SessionHistory::reactivate
+pub fn reactivated(cx: &Cx, rt: &mut Runtime, entry: HistoryEntry, from: Option<HistoryEntry>) -> Res<()> {
+    ensure(cx);
+    cx.page.borrow_mut().history.reactivate(entry, from);
+    crate::reactivated(cx, rt)
+}
+
 /// Encola `hashchange` si solo cambia el fragmento.
 pub fn hash_changed(cx: &Cx, old: &Url, new: &Url) {
     if old.fragment() == new.fragment() || old.without_fragment() != new.without_fragment() {

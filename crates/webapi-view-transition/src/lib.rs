@@ -90,6 +90,9 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
         rt.shape_interface(class).map_err(|e| cx.jerr(e))?;
     }
     cx.set_misc(rt, MISC, api);
+    // Para los constructores de sucesos que reciben una (`PageSwapEvent`, `PageRevealEvent`).
+    let is = get(cx, rt, api, "isTransition")?;
+    cx.set_misc(rt, "transitionIs", is);
     drop(keep);
     Ok(api)
 }

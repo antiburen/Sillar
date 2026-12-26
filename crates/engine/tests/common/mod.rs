@@ -672,7 +672,8 @@ impl Test {
         self.host.stalled.clear();
     }
 
-    fn send_document(&mut self, url: &str, content_type: &str, body: &[u8]) {
+    /// Manda el documento entero sin atender nada de lo que pida.
+    pub fn send_document(&mut self, url: &str, content_type: &str, body: &[u8]) {
         let mut h = head(url, content_type);
         h.headers = self.headers.clone();
         self.host.doc_url = url.into();

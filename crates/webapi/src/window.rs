@@ -1292,8 +1292,18 @@ impl Window {
     /// `pagehide` (al guardarla en la cache de ida y vuelta, con `persisted`) o `pageshow` (al
     /// sacarla de ella).
     pub fn page_transition(&mut self, show: bool, persisted: bool) {
-        self.cx.page.borrow_mut().leaving = (!show).then_some("pagehide");
+        {
+            let mut page = self.cx.page.borrow_mut();
+            page.leaving = (!show).then_some("pagehide");
+            if show {
+                // Vuelve: `pagereveal` se dara otra vez y ya no se va a ningun sitio.
+                (page.revealed, page.history.swap) = (false, None);
+            }
+        }
         self.run(move |cx, rt| {
+            if !show && let Err(e) = history::page_swap(cx, rt) {
+                history::failed(cx, rt, e);
+            }
             let g = rt.global_object();
             let ty = if show { "pageshow" } else { "pagehide" };
             if let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", ty, false, false) {
@@ -1308,6 +1318,34 @@ impl Window {
         if show && persisted {
             self.cookies_changed();
         }
+    }
+    /// El documento se va a dejar por otro: `pageswap` se dara justo antes de `pagehide`.
+    pub fn set_page_swap(&mut self, kind: u8, to: Option<history::HistoryEntry>) {
+        self.cx.page.borrow_mut().history.swap = Some((kind, to));
+    }
+    /// Falta el primer paso de renderizado (ver [`Self::reveal`]).
+    pub fn wants_reveal(&self) -> bool {
+        !self.cx.page.borrow().revealed
+    }
+    /// Primer paso de renderizado, o el primero al volver de la cache: `pagereveal`. `true` si
+    /// alguien lo escuchaba.
+    pub fn reveal(&mut self) -> bool {
+        self.cx.page.borrow_mut().revealed = true;
+        self.run(|cx, rt| {
+            history::page_reveal(cx, rt).unwrap_or_else(|e| {
+                history::failed(cx, rt, e);
+                true
+            })
+        })
+        .unwrap_or(false)
+    }
+    /// El documento congelado va a volver, desde `from`: `navigation.activation`.
+    pub fn reactivation(&mut self, entry: history::HistoryEntry, from: Option<history::HistoryEntry>) {
+        self.run(move |cx, rt| {
+            if let Err(e) = history::reactivated(cx, rt, entry, from) {
+                history::failed(cx, rt, e);
+            }
+        });
     }
     /// `beforeprint` o `afterprint`: el documento se va a paginar, o ya se pagino.
     pub fn print_event(&mut self, before: bool) {
@@ -1348,8 +1386,14 @@ impl Window {
         self.set_budget(budget);
         self.cx.page.borrow_mut().leaving = Some("unload");
         self.run(move |cx, rt| {
+            if pagehide && let Err(e) = history::page_swap(cx, rt) {
+                history::failed(cx, rt, e);
+            }
             let g = rt.global_object();
-            if pagehide && let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", "pagehide", false, false) {
+            if pagehide
+                && !cx.terminated.get()
+                && let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", "pagehide", false, false)
+            {
                 crate::events::with_event(cx, d, |e| {
                     e.set_num("persisted", 0.0);
                 });

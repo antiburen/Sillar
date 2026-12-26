@@ -552,6 +552,7 @@ impl Doc {
     /// cajas o de marcos), un `scrollend` o el tiempo de respuesta a una entrada se perdian.
     fn step_pending(&self) -> bool {
         self.input_waiting
+            || self.reveal_due()
             || self.dom.script().is_some_and(|s| s.window.wants_render_step())
             || self.view.root_scripted
             || self.view.root_scroll(self.dom.doc()) != self.scroll_seen
@@ -656,9 +657,24 @@ impl Doc {
         host.request_frame();
     }
 
+    /// Falta `pagereveal` y ya hay que mostrar: con el analizador aun en la cabeza no se dibuja,
+    /// y quien lo escucha desde ella todavia no ha corrido.
+    fn reveal_due(&self) -> bool {
+        (self.body_seen || self.parsed) && self.dom.script().is_some_and(|s| s.window.wants_reveal())
+    }
+
     /// Paso de "actualizar el renderizado" para los scripts.
     fn frame(&mut self, host: &mut dyn Host, now: Instant) {
         self.frame_at = Some(now);
+        // `pagereveal`, lo primero del primer paso del documento (y del primero al volver).
+        if self.reveal_due() {
+            // Sin oyentes no ejecuta nada: un `<meta charset>` tardio aun puede rehacer el documento.
+            let raw = self.raw.take();
+            if self.js(|w| w.reveal()) != Some(true) {
+                self.raw = raw;
+            }
+            self.drain(host);
+        }
         // Antes que el `scroll` que lleva alli (Chrome).
         self.snap_changing(now);
         let scroll = self.view.root_scroll(self.dom.doc());

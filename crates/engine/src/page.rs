@@ -159,7 +159,7 @@ pub(crate) struct Doc {
     /// Codificacion que decidio el parser (queda cuando el parser ya no existe).
     encoding: Option<Encoding>,
     received: usize,
-    parsed: bool,
+    pub(crate) parsed: bool,
     finished: bool,
     stopped: bool,
     failed: bool,
@@ -215,7 +215,7 @@ pub(crate) struct Doc {
     /// Ya recibio `pagehide` (al intentar congelarlo): al retirarlo no se repite.
     pub(crate) hid: bool,
     /// El parser ya abrio `<body>` (o `<frameset>`): las hojas del `<head>` ya se conocen.
-    body_seen: bool,
+    pub(crate) body_seen: bool,
     reported: Option<(LoadState, u8)>,
     styles_seen: u64,
     /// Ultimo nodo que toco el parser: sus ancestros siguen abiertos.
@@ -1339,6 +1339,22 @@ impl Page {
             d.finish(host);
         }
         self.sync(host);
+    }
+
+    /// El documento se va a dejar por otro: `pageswap` se dara al abandonarlo, antes de
+    /// `pagehide`. `kind`: 0 `push`, 1 `replace`, 2 `reload`, 3 `traverse`; `to`, la entrada a la
+    /// que se va si es del mismo origen.
+    pub fn swap(&mut self, kind: u8, to: Option<rsm_webapi::HistoryEntry>) {
+        if let Some(d) = &mut self.doc {
+            d.js(move |w| w.set_page_swap(kind, to));
+        }
+    }
+
+    /// El documento congelado va a volver desde `from`: su nueva `navigation.activation`.
+    pub fn reactivation(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {
+        if let Some(d) = &mut self.doc {
+            d.js(move |w| w.reactivation(entry, from));
+        }
     }
 
     /// Cache de ida y vuelta: si el documento lo admite, le avisa con `pagehide` (`persisted`)

@@ -226,6 +226,19 @@ impl Processes {
         key
     }
 
+    /// Si el documento de `head` seguiria en el grupo de ventanas del de `page` por su politica de
+    /// apertura (`Cross-Origin-Opener-Policy`).
+    pub fn keeps_opener_policy(&self, page: PageId, head: &rsm_net::ResponseHead) -> bool {
+        let secure = head.url.origin().is_potentially_trustworthy();
+        let new = coop(&head.headers, secure);
+        self.windows.coop.get(&page).copied().unwrap_or_default() == (new, isolated(new, coep(&head.headers, secure)))
+    }
+
+    /// Si los documentos de `a` y `b` tienen la misma politica de apertura.
+    pub fn same_opener_policy(&self, a: PageId, b: PageId) -> bool {
+        self.windows.coop.get(&a).copied().unwrap_or_default() == self.windows.coop.get(&b).copied().unwrap_or_default()
+    }
+
     /// Las banderas `sandbox` que impone la pestana de `page` a sus documentos.
     pub(crate) fn tab_sandbox(&self, page: PageId) -> u32 {
         self.windows.pages.get(&page).map_or(0, |t| self.tab_flags(*t))

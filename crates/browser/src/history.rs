@@ -7,9 +7,11 @@ pub(crate) mod marcos;
 pub use marcos::FrameRestore;
 
 use crate::app::tab::{Entry, Tab, Transition};
+use crate::host::Processes;
 use rsm_host::frame_forms::{self, FrameForm};
 use rsm_host::new_entry_id;
 use rsm_host::{Asked, Inherited};
+use rsm_net::ResponseHead;
 use rsm_protocol::{Bytes, DocumentId, FormState, HistoryItem, HistoryView, PageId};
 use rsm_url::{Origin, Url};
 use std::ops::{Deref, DerefMut};
@@ -516,14 +518,63 @@ impl Tab {
             _ if replace => 1,
             _ => 0,
         };
-        view.from = self.entry().filter(|from| same_origin(from, e)).map(|from| {
-            let mut from = item(from, false);
-            if from.state.0.len() > MAX_FROM_STATE {
-                from.state = Bytes(Vec::new());
-            }
-            from
-        });
+        view.from = self.activation_from(e);
         view
+    }
+
+    /// La entrada actual como la nombra `navigation.activation.from` del documento de `to`: solo
+    /// si es de su mismo origen.
+    pub(crate) fn activation_from(&self, to: &Entry) -> Option<HistoryItem> {
+        let from = self.entry().filter(|from| same_origin(from, to))?;
+        let mut from = item(from, false);
+        if from.state.0.len() > MAX_FROM_STATE {
+            from.state = Bytes(Vec::new());
+        }
+        Some(from)
+    }
+
+    /// `pageswap` del documento de `page`, antes de que la respuesta `head` lo sustituya. Adonde
+    /// va solo se le dice si es del mismo origen (`inherited`: el heredado, si no es el de la URL),
+    /// sin pasar por otro y en el mismo grupo de ventanas. Devuelve la clave y el id con los que
+    /// se ha nombrado la entrada nueva, para confirmarla con ellos (vacios: los de siempre).
+    pub fn swap(
+        &self,
+        procs: &mut Processes,
+        page: PageId,
+        head: &ResponseHead,
+        transition: Transition,
+        replace: bool,
+        inherited: Option<Origin>,
+    ) -> (String, String) {
+        let kind = match transition {
+            Transition::BackForward(_) => 3,
+            Transition::Reload => 2,
+            _ if replace => 1,
+            _ => 0,
+        };
+        let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: head.posted, doc: None, state: Default::default() };
+        entry.state.origin = procs.opaque_document(page, head).then(Origin::new_opaque).or(inherited);
+        let through_another = head.url_list.windows(2).any(|hop| !hop[0].origin().same_origin(&hop[1].origin()));
+        let known = !through_another && procs.keeps_opener_policy(page, head) && self.entry().is_some_and(|from| same_origin(from, &entry));
+        let to = known.then(|| {
+            self.prepare_entry(&mut entry, transition, replace);
+            item(&entry, false)
+        });
+        // Al recargar o recorrer el historial la identidad es la de la entrada que ya hay.
+        let named = match (&to, kind) {
+            (Some(to), 0) => (to.key.clone(), to.id.clone()),
+            (Some(to), 1) => (String::new(), to.id.clone()),
+            _ => Default::default(),
+        };
+        procs.swap(page, kind, to.map(Box::new));
+        named
+    }
+
+    /// Como [`Self::swap_item`] para la entrada `j`, que ya esta en el historial, y si su
+    /// documento puede ver la actual, esta.
+    pub(crate) fn activation_items(&self, j: usize) -> Option<(HistoryItem, Option<HistoryItem>)> {
+        let to = self.entries.get(j)?;
+        Some((item(to, true), self.activation_from(to)))
     }
 
     /// La entrada de clave `key` entre las que ve el documento actual.

@@ -14,9 +14,13 @@ pub(crate) fn document_index(v: &rsm_protocol::HistoryView) -> u32 {
     v.entries[..at].iter().rev().take_while(|e| e.same_document).count() as u32
 }
 
+/// Una entrada del historial como la espera la API de la pagina.
+pub(crate) fn entry(e: rsm_protocol::HistoryItem) -> rsm_webapi::HistoryEntry {
+    rsm_webapi::HistoryEntry { key: e.key, id: e.id, url: e.url, same_document: e.same_document, state: e.state.0 }
+}
+
 /// Las entradas del historial como las espera la API de la pagina.
 pub(crate) fn list(v: rsm_protocol::HistoryView) -> rsm_webapi::HistoryList {
-    let entry = |e: rsm_protocol::HistoryItem| rsm_webapi::HistoryEntry { key: e.key, id: e.id, url: e.url, same_document: e.same_document, state: e.state.0 };
     rsm_webapi::HistoryList {
         entries: v.entries.into_iter().map(entry).collect(),
         current: v.current,
