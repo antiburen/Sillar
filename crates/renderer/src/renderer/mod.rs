@@ -809,6 +809,8 @@ impl Process {
             | T::Codec { page, .. }
             | T::Drag { page, .. }
             | T::FrameRendered { page, .. }
+            | T::FrameWatch { page, .. }
+            | T::Sight { page, .. }
             | T::FrameFocus { page, .. }
             | T::TabEnter { page, .. }
             | T::Fullscreen { page, .. }
@@ -1116,6 +1118,8 @@ impl Process {
                 }
             }
             T::FrameRendered { rendered, .. } => e.set_rendered(h, rendered),
+            T::FrameWatch { doc, frame, watch, .. } if doc == h.doc => e.watch_frame(h, frame, watch),
+            T::Sight { given, .. } => e.set_sight(h, given),
             // Puede adelantar a su documento: se guarda hasta que llegue (ver `set_frame_focus`).
             T::FrameFocus { doc, at, .. } => e.set_frame_focus(h, doc, &at),
             T::AutofillFill { doc, field, values, .. } if doc == h.doc => e.autofill(h, field, &values),

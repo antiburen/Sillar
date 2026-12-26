@@ -1063,6 +1063,12 @@ impl e::Host for Bridge<'_> {
     fn frame_rendered(&mut self, key: u32, rendered: bool) {
         self.0.frame_rendered(key, rendered);
     }
+    fn visibility_wanted(&mut self, wanted: bool) {
+        self.0.visibility_wanted(wanted);
+    }
+    fn frame_sight(&mut self, key: u32, given: Option<IRect>) {
+        self.0.frame_sight(key, given.map(rect));
+    }
     fn post_message(&mut self, target: e::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>) {
         self.after_writes().post_message(window_ref(target), target_origin, data, ports);
     }
@@ -1387,6 +1393,13 @@ impl PageEngine for Engine {
     }
     fn set_rendered(&mut self, host: &mut dyn EngineHost, rendered: bool) {
         self.page.set_rendered(&mut Bridge(host, &self.services), rendered);
+    }
+    fn watch_frame(&mut self, host: &mut dyn EngineHost, frame: u32, watch: bool) {
+        self.page.watch_frame(&mut Bridge(host, &self.services), frame, watch);
+    }
+    fn set_sight(&mut self, host: &mut dyn EngineHost, given: Option<p::Rect>) {
+        let given = given.map(|r| IRect::new(r.x, r.y, r.width, r.height));
+        self.page.set_sight(&mut Bridge(host, &self.services), given);
     }
     fn set_environment(&mut self, host: &mut dyn EngineHost, env: Arc<Environment>) {
         if env.zone != self.environment.zone || env.time_zone != self.environment.time_zone {

@@ -1091,6 +1091,18 @@ impl w::Host for Bridge {
             Some(w::Intersection { bounding: rect(b), root_bounds: rect(r), intersection: shown, is_intersecting: i.is_some() })
         })
     }
+    fn unoccluded(&mut self, doc: &Document, targets: &[NodeId]) -> Vec<bool> {
+        // Lo que se ve de cada uno en el viewport, sin margenes ni raiz propia.
+        let areas: Vec<(NodeId, rsm_layout::Rect)> = targets
+            .iter()
+            .map(|&n| {
+                let i = self.intersection(doc, n, None, w::RootMargin::default(), w::RootMargin::default());
+                let r = i.filter(|i| i.is_intersecting).map_or_else(Default::default, |i| i.intersection);
+                (n, rsm_layout::Rect::new(r.x as f32, r.y as f32, r.width as f32, r.height as f32))
+            })
+            .collect();
+        self.fresh(doc, vec![false; targets.len()], |v| v.unoccluded(doc, &areas))
+    }
     fn image_state(&mut self, doc: &Document, node: NodeId) -> w::ImageState {
         self.view(w::ImageState::default(), |v, _| v.picture_state(doc, node))
     }

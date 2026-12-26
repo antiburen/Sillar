@@ -532,6 +532,10 @@ impl Doc {
             return Some(now);
         }
         let at = s.window.next_wakeup().map(|ms| if ms <= 0.0 { now } else { s.instant(ms).max(now) });
+        // Lo que el `delay` de un `IntersectionObserver` aplazo; vencido, toca fotograma.
+        let retry = s.window.observer_retry().filter(|_| self.view.env.visible).map(|ms| s.instant(ms));
+        // Con observadores de visibilidad tambien cuenta lo que solo cambia como se pinta.
+        let repaint = s.window.tracks_visibility() && (self.view.pending() || self.view.style_gen != self.observed_styles) && !self.paint_blocked(now);
         // Un fotograma pendiente lo pide `request_frame`; aqui solo la espera minima. Los
         // callbacks de reposo y los observadores nuevos tambien corren en el fotograma. Sin verse
         // (pestana de fondo, marco con `display: none`) no hay fotogramas: pedir despertar
@@ -542,9 +546,15 @@ impl Doc {
         // pintado retenido no hay fotogramas que pedir.
         let unseen = self.observers && (self.view.geometry_pending() || self.view.geometry_key(self.dom.doc()) != self.observed) && !self.paint_blocked(now);
         let pending = !self.paint_blocked(now) && self.step_pending();
-        let wants = unseen || pending || s.window.wants_animation_frame() || s.window.wants_idle() || s.window.has_new_observations();
+        let wants = unseen
+            || pending
+            || repaint
+            || retry.is_some_and(|t| t <= now)
+            || s.window.wants_animation_frame()
+            || s.window.wants_idle()
+            || s.window.has_new_observations();
         let frame = (wants && self.view.env.visible).then(|| self.frame_at.map_or(now, |f| (f + FRAME).max(now)));
-        [at, frame].into_iter().flatten().min()
+        [at, frame, retry.filter(|&t| t > now)].into_iter().flatten().min()
     }
 
     /// Hay algo que el paso de renderizado aun no ha dado. El ultimo pudo ser hace menos de un
@@ -727,6 +737,9 @@ impl Doc {
         let seen = self.view.geometry_key(self.dom.doc());
         let fresh = self.dom.script().is_some_and(|s| s.window.has_new_observations());
         self.observers |= fresh;
+        let restyled = self.view.style_gen != self.observed_styles;
+        self.observed_styles = self.view.style_gen;
+        let again = self.dom.script().is_some_and(|s| restyled && s.window.tracks_visibility() || s.window.observer_retry().is_some_and(|t| t <= s.now_ms()));
         if seen != self.observed || fresh {
             self.observed = seen;
             self.view.observer_passes += 1;
@@ -734,6 +747,10 @@ impl Doc {
                 w.run_resize_observers();
                 w.run_intersection_observers();
             });
+            self.drain(host);
+        } else if again {
+            self.view.observer_passes += 1;
+            self.js(|w| w.run_intersection_observers());
             self.drain(host);
         }
         self.focus_fixup(host);

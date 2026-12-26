@@ -2204,6 +2204,19 @@ impl Window {
             let _ = rsm_webapi_dom::observers::run_resize(cx, rt);
         });
     }
+    /// Algun observador de visibilidad tiene objetivos: hay que mirarlos tambien cuando solo
+    /// cambia como se pinta, y el documento necesita saber como lo muestra quien lo contiene.
+    pub fn tracks_visibility(&self) -> bool {
+        self.cx.page.borrow().ev.tracking_visibility
+    }
+    /// Cuando (reloj del `Host`) toca volver a mirar lo que el `delay` de un observador aplazo.
+    pub fn observer_retry(&self) -> Option<f64> {
+        self.cx.page.borrow().ev.observer_retry
+    }
+    /// Cambio algo de fuera que los observadores tienen que ver.
+    pub fn revisit_observers(&self) {
+        self.cx.page.borrow_mut().ev.observing = true;
+    }
     /// Paso de `IntersectionObserver` en "update the rendering".
     pub fn run_intersection_observers(&mut self) {
         self.cx.page.borrow_mut().ev.observing = false;

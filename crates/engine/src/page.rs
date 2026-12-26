@@ -145,6 +145,9 @@ pub(crate) struct Doc {
     pub(crate) input_waiting: bool,
     /// Estilos ya ofrecidos a los observadores de tamano e interseccion.
     pub(crate) observed: (u64, (f32, f32)),
+    /// Cambios de estilo ya vistos por los observadores de visibilidad, a los que tambien
+    /// importa lo que solo cambia como se pinta.
+    pub(crate) observed_styles: u64,
     /// Algun script observo un tamano o una interseccion: un cambio de geometria pide fotograma.
     pub(crate) observers: bool,
     /// Cupo de mensajes de consola: instante de la ultima reposicion y cuantos quedan.
@@ -773,6 +776,35 @@ impl Page {
         self.sync(host);
     }
 
+    /// El anfitrion pregunta (o deja de preguntar) que se ve del marco `key`, porque su documento
+    /// tiene observadores de visibilidad. Las respuestas van a [`Host::frame_sight`].
+    pub fn watch_frame(&mut self, host: &mut dyn Host, key: u32, watch: bool) {
+        if let Some(d) = &mut self.doc {
+            d.watch_frame(key, watch);
+            d.tell_wanted(host);
+        }
+        host.request_frame();
+        self.sync(host);
+        // Con lo ya grabado: si nada cambia en la pagina no habra otro fotograma que responda.
+        if let Some(d) = &mut self.doc {
+            d.tell_sights(host);
+        }
+    }
+
+    /// La pagina es un marco y quien la contiene deja ver `given` de su viewport (pixeles
+    /// fisicos), o nada que se pueda asegurar.
+    pub fn set_sight(&mut self, host: &mut dyn Host, given: Option<IRect>) {
+        if let Some(d) = &mut self.doc {
+            d.set_sight(given);
+        }
+        host.request_frame();
+        self.sync(host);
+        // Lo que dejan ver sus marcos depende de esto, y puede que no haya otro fotograma.
+        if let Some(d) = &mut self.doc {
+            d.tell_sights(host);
+        }
+    }
+
     /// Marcos del documento tal como se grabaron la ultima vez, para anfitriones sin
     /// compositor propio: (clave, caja de contenido en pixeles fisicos).
     pub fn frame_boxes(&self) -> Vec<(u32, IRect)> {
@@ -795,6 +827,10 @@ impl Page {
             old.revive();
             old.cancel_all(host);
             old.media_close(host);
+            // Lo que este documento pidio saber de como se ve deja de pedirse.
+            if old.view.sight.told_wanted {
+                host.visibility_wanted(false);
+            }
             old.unload(host);
             self.retire(old);
         }
@@ -1511,6 +1547,7 @@ impl Page {
         let d = self.doc.as_mut()?;
         d.clock = self.clock.on_grid_of(d.clock);
         let next = d.tick(host, now);
+        d.tell_wanted(host);
         self.sync(host);
         next
     }
@@ -1566,6 +1603,7 @@ impl Page {
             None => host.invalidate(None),
             Some(zones) => zones.into_iter().for_each(|z| host.invalidate(Some(z))),
         }
+        d.tell_sights(host);
         d.observe_paint(host);
         self.laid = Some((Instant::now(), began.elapsed()));
         if d.view.wants_turn() {
@@ -1590,6 +1628,7 @@ impl Page {
         }
         d.prepare(host, now);
         let (list, scroll) = d.view.present(d.dom.doc(), now);
+        d.tell_sights(host);
         d.observe_paint(host);
         if d.view.wants_turn() {
             (self.env.waker)();
@@ -1615,6 +1654,7 @@ impl Page {
         }
         d.prepare(host, now);
         let (frame, order) = d.view.hand_over(d.dom.doc(), now);
+        d.tell_sights(host);
         d.observe_paint(host);
         if d.view.wants_turn() {
             (self.env.waker)();

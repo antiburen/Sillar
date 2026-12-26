@@ -82,6 +82,8 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::Screen { page, .. }
         | R::GlLayers { page, .. }
         | R::FrameRendered { page, .. }
+        | R::FrameWatch { page, .. }
+        | R::Sight { page, .. }
         | R::FrameFocus { page, .. }
         | R::TabEnter { page, .. }
         | R::Fullscreen { page, .. }

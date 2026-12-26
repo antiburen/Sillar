@@ -7662,3 +7662,69 @@ fn a_same_origin_frame_without_allow_scripts_is_readable_and_runs_nothing() {
     assert!(a.requests("/externo.js").is_empty(), "{:?}", a.requests("/externo.js"));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
+
+/// `trackVisibility` a traves de marcos de otro proceso, tambien anidados: el marco solo ve lo que
+/// su documento contenedor comprueba que se ve de el (nada tapado ni alterado), y le llega como la
+/// parte visible o nada, sin decir que lo tapa.
+#[test]
+fn visibility_through_frames_is_what_the_containing_documents_let_see() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    let watch = |who: &str| {
+        format!(
+            "<div id=t style='width:50px;height:50px;background:blue'></div><script>
+            new IntersectionObserver(l => top.postMessage('{who} ' + l[l.length - 1].isVisible, '*'), {{ trackVisibility: true }}).observe(document.getElementById('t'));
+            </script>"
+        )
+    };
+    a.page("/nieto", &format!("<!DOCTYPE html><body style='margin:0'>{}", watch("nieto")));
+    b.page(
+        "/hijo",
+        &format!(
+            "<!DOCTYPE html><body style='margin:0'>{}<iframe src='{}' style='border:0;position:absolute;left:0;top:60px;width:100px;height:100px'></iframe>",
+            watch("hijo"),
+            a.url("/nieto")
+        ),
+    );
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><body style='margin:0'>
+            <div id=w style='position:absolute;left:100px;top:50px;width:300px;height:200px;overflow:hidden'>
+              <iframe id=f src='{}' style='border:0;display:block;width:300px;height:200px'></iframe>
+            </div>
+            <div id=o style='position:absolute;left:100px;top:300px;width:300px;height:40px;background:green'></div>
+            <script>
+            const seen = {{ hijo: '?', nieto: '?' }};
+            addEventListener('message', e => {{
+              const [who, value] = e.data.split(' ');
+              seen[who] = value;
+              document.title = 'hijo=' + seen.hijo + ' nieto=' + seen.nieto;
+            }});
+            const steps = [
+              () => o.style.top = '60px', () => o.style.top = '300px',
+              () => f.style.opacity = '0.9', () => f.style.opacity = '',
+              () => f.style.marginTop = '-55px', () => f.style.marginTop = '',
+            ];
+            addEventListener('keydown', () => steps.shift()?.());
+            </script>",
+            b.url("/hijo")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    wait_title(&mut p, &mut seen, "hijo=true nieto=true");
+    // Tapar una esquina del marco basta para que no se fie de nada de dentro; con opacidad,
+    // igual; recortado, solo cuenta lo que queda a la vista.
+    for state in
+        ["hijo=false nieto=false", "hijo=true nieto=true", "hijo=false nieto=false", "hijo=true nieto=true", "hijo=false nieto=true", "hijo=true nieto=true"]
+    {
+        for pressed in [true, false] {
+            p.input(page, InputEvent::Key { key: 0x41, scancode: 0, pressed, repeat: false, mods: Modifiers::default(), ask: 0 });
+        }
+        seen.titles.clear();
+        wait_title(&mut p, &mut seen, state);
+    }
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}

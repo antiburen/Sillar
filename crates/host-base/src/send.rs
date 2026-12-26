@@ -90,6 +90,9 @@ pub fn is_control(m: &ToRenderer) -> bool {
         | R::TestEval { .. }
         | R::FrameLoaded { .. }
         | R::FrameKept { .. }
+        // Detras de su documento; lo que se ve, detras de la pregunta.
+        | R::FrameWatch { .. }
+        | R::Sight { .. }
         | R::FrameMessage { .. }
         | R::PortMessage { .. }
         // En orden con el mensaje del que es trozo.

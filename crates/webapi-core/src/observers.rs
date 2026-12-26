@@ -9,6 +9,10 @@ pub struct Target {
     /// Ultimo tamano informado (Resize) o (indice de umbral, intersecta) (Intersection).
     pub last: (f64, f64),
     pub box_kind: u8,
+    /// Cuando se miro por ultima vez (`delay`).
+    pub at: f64,
+    /// El ultimo `isVisible` informado.
+    pub visible: bool,
 }
 
 #[doc(hidden)] // interno de rsm-webapi
@@ -19,4 +23,7 @@ pub struct ObsData {
     pub margin: [String; 4],
     pub scroll_margin: [String; 4],
     pub thresholds: Vec<f64>,
+    /// Milisegundos minimos entre dos miradas a un objetivo.
+    pub delay: i32,
+    pub track_visibility: bool,
 }

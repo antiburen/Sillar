@@ -220,7 +220,7 @@ fn layered(st: &ComputedStyle) -> bool {
 
 /// Lo que obliga a pintar el elemento en un grupo aparte, sin contar `isolation`: aislar solo
 /// cambia algo si dentro hay mezclas.
-fn effects(st: &ComputedStyle) -> bool {
+pub(crate) fn effects(st: &ComputedStyle) -> bool {
     let e = &st.effects;
     e.opacity.0 < 1.0
         || !e.filter.is_empty()

@@ -710,6 +710,16 @@ pub trait Host {
     fn codec_send(&mut self, decoder: u32, op: rsm_webapi_host::codecs::CodecOp) {
         let _ = (decoder, op);
     }
+    /// El documento tiene (o ya no) a quien le importa como se ve, para `trackVisibility`: en un
+    /// marco, el anfitrion debe preguntarselo a quien lo contiene (`Page::watch_frame`).
+    fn visibility_wanted(&mut self, wanted: bool) {
+        let _ = wanted;
+    }
+    /// Lo que se deja ver del marco `key`, por el que se pregunto: esa parte de su viewport en
+    /// pixeles fisicos, o nada que se pueda asegurar. Va a `Page::set_sight` de su pagina.
+    fn frame_sight(&mut self, key: u32, given: Option<IRect>) {
+        let _ = (key, given);
+    }
     /// El elemento del marco `key` tiene caja en la pagina, o dejo de tenerla.
     fn frame_rendered(&mut self, key: u32, rendered: bool) {
         let _ = (key, rendered);

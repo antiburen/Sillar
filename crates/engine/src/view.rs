@@ -477,6 +477,8 @@ pub(crate) struct View {
     pub(crate) transition: rsm_view_transition::Controller,
     /// Lista o selector desplegado.
     pub popup: Option<crate::controls::Popup>,
+    /// Lo que se ve de este documento y de sus marcos (`trackVisibility`).
+    pub sight: crate::sight::Sight,
     /// Lo que la hora local se adelanta a UTC, para el hoy de los calendarios.
     pub utc_offset_ms: f64,
     /// Aviso de validacion junto a un control.
@@ -686,6 +688,7 @@ impl View {
             canvas: Canvas::default(),
             transition: Default::default(),
             popup: None,
+            sight: crate::sight::Sight::default(),
             utc_offset_ms: 0.0,
             bubble: None,
             want_images: Vec::new(),

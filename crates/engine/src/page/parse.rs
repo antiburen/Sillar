@@ -132,6 +132,7 @@ impl Doc {
             frame_at: None,
             scroll_seen: (0.0, 0.0),
             observed: (u64::MAX, (0.0, 0.0)),
+            observed_styles: u64::MAX,
             observers: false,
             watch: Default::default(),
             input_waiting: false,

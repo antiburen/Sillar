@@ -329,6 +329,10 @@ pub trait EngineHost {
     }
     /// El elemento del marco tiene caja, o dejo de tenerla.
     fn frame_rendered(&mut self, frame: u32, rendered: bool);
+    /// El documento quiere saber (o ya no) como se ve (`trackVisibility`).
+    fn visibility_wanted(&mut self, wanted: bool);
+    /// Lo que se ve del marco `frame`, por el que se pregunto.
+    fn frame_sight(&mut self, frame: u32, given: Option<rsm_protocol::Rect>);
     /// Navegacion de otra ventana, por referencia o por nombre.
     fn navigate_frame(&mut self, window: Option<rsm_protocol::WindowRef>, name: &str, req: NavigationRequest);
     /// `csp_src`: listas de `media-src` para las redirecciones. `blob`: el tipo y los bytes, si
@@ -588,6 +592,10 @@ pub trait PageEngine {
     fn permission_states(&mut self, host: &mut dyn EngineHost, permissions: u32) {}
     /// Quien contiene a este marco dejo de mostrarlo, o volvio a hacerlo.
     fn set_rendered(&mut self, host: &mut dyn EngineHost, rendered: bool) {}
+    /// Preguntan (o dejan de preguntar) que se ve del marco `frame`.
+    fn watch_frame(&mut self, host: &mut dyn EngineHost, frame: u32, watch: bool) {}
+    /// Lo que quien contiene a este marco deja ver de el.
+    fn set_sight(&mut self, host: &mut dyn EngineHost, given: Option<rsm_protocol::Rect>) {}
     /// Donde esta el foco de la pestana respecto al documento `doc`. Puede llegar antes que su
     /// `load_document`.
     fn set_frame_focus(&mut self, host: &mut dyn EngineHost, doc: DocumentId, at: &FocusAt) {}

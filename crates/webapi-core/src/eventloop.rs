@@ -120,6 +120,10 @@ pub struct LoopState {
     pub next_idle: u32,
     /// Hay objetivos de observadores que aun no recibieron su primer aviso.
     pub observing: bool,
+    /// Algun `IntersectionObserver` con `trackVisibility` tiene objetivos.
+    pub tracking_visibility: bool,
+    /// Cuando hay que volver a mirar lo que `delay` dejo para luego.
+    pub observer_retry: Option<f64>,
     pub decode_waiters: Vec<(NodeId, Rooted)>,
     pub dropped_tasks: u64,
 }

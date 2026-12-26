@@ -377,7 +377,22 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   temporizador da `user-visible`, sin señal). `Observable`, `Subscriber` y `EventTarget.when`. `ReportingObserver` con
   los informes `csp-violation` (no hay de otro tipo: ni obsolescencias, ni intervenciones, ni `Integrity-Policy`, ni
   cabeceras `Reporting-Endpoints`). Los workers dedicados tienen `requestAnimationFrame`, a 60 por segundo.
-- `IntersectionObserver` admite `rootMargin` y `scrollMargin`; no `delay`, `trackVisibility` ni `isVisible`.
+- `IntersectionObserver` admite `rootMargin`, `scrollMargin`, `delay` (mínimo entre dos miradas a un objetivo) y
+  `trackVisibility` (que sube `delay` a 100 ms) con `isVisible`, que solo es `true` si se puede asegurar: el objetivo
+  y sus antecesores sin transformaciones que no sean un desplazamiento o una ampliación proporcional, sin `opacity`
+  menor que 1, filtros, mezclas, máscaras ni recortes de forma, y sin nada pintado encima (cuenta cualquier caja,
+  aunque no tenga fondo ni reciba el ratón; no lo que lleva `opacity: 0` o `visibility: hidden`), midiendo lo que
+  ocupa cada cosa con sombras, contornos y filtros. En un marco, además, el elemento del marco tiene que pasar lo
+  mismo en quien lo contiene: si algo tapa cualquier parte de él, nada de dentro se da por visible; al marco solo le
+  llega qué parte suya se ve, no qué la tapa. Se dan siempre por no visibles: lo que está dentro de un `<svg>`
+  (también en `foreignObject`), lo que cae fuera de la pantalla (ventana mayor que ella, en parte fuera o bajo la
+  barra de tareas), todo mientras está abierto un selector de fecha o de color, y en un marco el primer aviso, hasta
+  que responde quien lo contiene. No se detecta lo que no es de la página: otras ventanas encima de la del navegador
+  o los avisos del propio navegador sobre ella. `isIntersecting` de un marco se sigue midiendo solo contra su propio
+  viewport. Se juzga lo que RSmium pinta: lo que aún no
+  dibuja (los estilos de `::first-line`, las reglas entre filas, `border-shape`, la profundidad de `preserve-3d`, lo
+  visible dentro de un `<svg>` oculto) no tapa nada. No se puede observar desde un
+  documento un elemento del de su marco.
 - La entrada `navigation` da los tiempos, tamaños y protocolo de la petición del documento, `type` (también
   `reload` y `back_forward`) y `redirectCount` (0 si alguna redirección pasó por otro origen).
 - `PerformanceObserver` (entrega en una tarea) con `element`, `event`, `first-input`, `largest-contentful-paint`,

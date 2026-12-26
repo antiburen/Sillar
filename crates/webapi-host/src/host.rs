@@ -1505,6 +1505,13 @@ pub trait Host {
         let _ = (doc, target, root, margin, scroll);
         None
     }
+    /// De cada elemento, si se ve sin dudas: la comprobacion de `trackVisibility` de
+    /// `IntersectionObserver` (sin transformaciones que lo deformen, opacidad, filtros ni nada
+    /// pintado encima, tambien a traves de marcos). Ante la duda, `false`.
+    fn unoccluded(&mut self, doc: &Document, targets: &[NodeId]) -> Vec<bool> {
+        let _ = doc;
+        vec![false; targets.len()]
+    }
     /// Estado de la imagen de un `<img>`, este o no en el documento.
     fn image_state(&mut self, doc: &Document, node: NodeId) -> ImageState {
         let _ = (doc, node);

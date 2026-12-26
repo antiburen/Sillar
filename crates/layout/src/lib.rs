@@ -41,6 +41,7 @@ mod text;
 mod tree;
 mod vertical;
 mod view_subject;
+mod visibility;
 
 pub use caret::TextPosition;
 pub use engine::LayoutStats;

@@ -9,7 +9,7 @@ use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_core::observers::{ObsData, Target};
-use rsm_webapi_host::host::{Rect, RootMargin};
+use rsm_webapi_host::host::{Intersection, Rect, RootMargin};
 use std::rc::Rc;
 
 /// Vueltas maximas de `ResizeObserver` por fotograma.
@@ -71,7 +71,7 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
             drop(s);
             return Err(dom_err(cx, rt, "QuotaExceededError", "Too many observation targets."));
         }
-        o.targets.push(Target { node: n, last: (-1.0, -1.0), box_kind });
+        o.targets.push(Target { node: n, last: (-1.0, -1.0), box_kind, at: f64::NEG_INFINITY, visible: false });
     }
     let w = cx.wrap(rt, n)?;
     let t = cx.slot_obj(rt, call.this, "t")?;
@@ -262,20 +262,50 @@ fn root_margin(m: &[String; 4]) -> RootMargin {
     out
 }
 
+/// Un objetivo que toca mirar en esta pasada.
+struct Due {
+    observer: usize,
+    target: usize,
+    node: NodeId,
+    info: Intersection,
+    ratio: f64,
+}
+
+/// Los pasos de "update intersection observations": primero se mira todo y se encolan las
+/// entradas, y despues se avisa a cada observador que tenga alguna.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let list = active_observers(cx, rt, true)?;
     let now = rsm_webapi_core::window_api::coarse_now(cx);
-    for (ov, d) in list {
-        let (targets, root, margin, scroll, thresholds) = match cx.s.borrow().objs.get(d) {
+    let mut retry: Option<f64> = None;
+    let mut tracking = false;
+    let mut due = Vec::new();
+    let mut thresholds = Vec::new();
+    for (k, &(_, d)) in list.iter().enumerate() {
+        let (targets, root, margin, scroll, track) = match cx.s.borrow_mut().objs.get_mut(d) {
             Some(ObjData::Observer(o)) => {
-                let targets = o.targets.iter().map(|t| (t.node, t.last)).collect::<Vec<_>>();
-                (targets, o.root, root_margin(&o.margin), root_margin(&o.scroll_margin), o.thresholds.clone())
+                let delay = f64::from(o.delay);
+                let mut targets = Vec::new();
+                for (i, t) in o.targets.iter_mut().enumerate() {
+                    // Aun no paso `delay` desde la ultima mirada: queda para entonces.
+                    let next = t.at + delay;
+                    if delay > 0.0 && now < next {
+                        retry = Some(retry.map_or(next, |r| r.min(next)));
+                    } else {
+                        t.at = now;
+                        targets.push((i, t.node));
+                    }
+                }
+                tracking |= o.track_visibility && !o.targets.is_empty();
+                thresholds.push(o.thresholds.clone());
+                (targets, o.root, root_margin(&o.margin), root_margin(&o.scroll_margin), o.track_visibility)
             }
-            _ => continue,
+            _ => {
+                thresholds.push(Vec::new());
+                continue;
+            }
         };
-        let mut entries = Vec::new();
-        for (n, last) in targets {
+        for (at, n) in targets {
             if cx.doc().get(n).is_none() {
                 continue;
             }
@@ -289,43 +319,74 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
             } else {
                 0.0
             };
-            let idx = thresholds.iter().filter(|&&t| ratio >= t && (t > 0.0 || info.is_intersecting)).count() as f64;
-            let state = (idx, info.is_intersecting as u8 as f64);
-            if state == last {
-                continue;
-            }
-            if let Some(ObjData::Observer(o)) = cx.s.borrow_mut().objs.get_mut(d)
-                && let Some(t) = o.targets.iter_mut().find(|t| t.node == n)
-            {
-                t.last = state;
-            }
-            let c = cx.c().get("IntersectionObserverEntry");
-            let e = cx.new_obj(rt, c, ObjData::Plain)?;
-            let tw = cx.wrap(rt, n)?;
-            cx.slot_set(rt, e, "target", tw)?;
-            cx.slot_set(rt, e, "time", Value::number(now))?;
-            let rb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?;
-            cx.slot_set(rt, e, "rootBounds", rb)?;
-            let bb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
-            cx.slot_set(rt, e, "boundingClientRect", bb)?;
-            let ir = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
-            cx.slot_set(rt, e, "intersectionRect", ir)?;
-            cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
-            // Sin `trackVisibility`, la norma la deja en falso.
-            cx.slot_set(rt, e, "isVisible", Value::boolean(false))?;
-            cx.slot_set(rt, e, "intersectionRatio", Value::number(ratio))?;
-            entries.push(e);
+            due.push((Due { observer: k, target: at, node: n, info, ratio }, track));
         }
-        if !entries.is_empty() {
-            let q = cx.slot_get(rt, ov, "q")?;
-            let mut all = if q.is_object() { own_list(cx, rt, q)? } else { Vec::new() };
-            all.extend(entries);
-            let a = array(rt, &all)?;
-            let empty = array(rt, &[])?;
-            cx.slot_set(rt, ov, "q", empty)?;
-            let cb = cx.slot_get(rt, ov, "cb")?;
-            cx.invoke(rt, cb, ov, &[a, ov])?;
+    }
+    {
+        let mut page = cx.page.borrow_mut();
+        page.ev.tracking_visibility = tracking;
+        page.ev.observer_retry = retry;
+    }
+    // La visibilidad, de todos a la vez: el anfitrion recorre lo pintado una sola vez.
+    let asked: Vec<NodeId> = due.iter().filter(|(d, track)| *track && d.info.is_intersecting).map(|(d, _)| d.node).collect();
+    let mut seen = if asked.is_empty() { Vec::new() } else { cx.with_host(|h, doc| h.unoccluded(doc, &asked)) }.into_iter();
+    let mut queued = vec![Vec::new(); list.len()];
+    for (Due { observer: k, target, node: n, info, ratio }, track) in due {
+        let visible = track && info.is_intersecting && seen.next().unwrap_or(false);
+        let d = list[k].1;
+        let idx = thresholds[k].iter().filter(|&&t| ratio >= t && (t > 0.0 || info.is_intersecting)).count() as f64;
+        let state = (idx, info.is_intersecting as u8 as f64);
+        let changed = match cx.s.borrow_mut().objs.get_mut(d) {
+            // Desde la primera pasada no ha corrido ningun script: cada uno sigue en su sitio.
+            Some(ObjData::Observer(o)) => o.targets.get_mut(target).filter(|t| t.node == n).is_some_and(|t| {
+                let changed = t.last != state || t.visible != visible;
+                (t.last, t.visible) = (state, visible);
+                changed
+            }),
+            _ => false,
+        };
+        if !changed {
+            continue;
         }
+        let c = cx.c().get("IntersectionObserverEntry");
+        let e = cx.new_obj(rt, c, ObjData::Plain)?;
+        let tw = cx.wrap(rt, n)?;
+        cx.slot_set(rt, e, "target", tw)?;
+        cx.slot_set(rt, e, "time", Value::number(now))?;
+        let rb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?;
+        cx.slot_set(rt, e, "rootBounds", rb)?;
+        let bb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
+        cx.slot_set(rt, e, "boundingClientRect", bb)?;
+        let ir = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
+        cx.slot_set(rt, e, "intersectionRect", ir)?;
+        cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
+        cx.slot_set(rt, e, "isVisible", Value::boolean(visible))?;
+        cx.slot_set(rt, e, "intersectionRatio", Value::number(ratio))?;
+        queued[k].push(e);
+    }
+    // A cada cola de una vez: ampliarla entrada a entrada la copiaria entera cada vez.
+    let mut notify = Vec::new();
+    for (entries, &(ov, _)) in queued.into_iter().zip(&list) {
+        if entries.is_empty() {
+            continue;
+        }
+        let q = cx.slot_get(rt, ov, "q")?;
+        let mut all = if q.is_object() { own_list(cx, rt, q)? } else { Vec::new() };
+        all.extend(entries);
+        let a = array(rt, &all)?;
+        cx.slot_set(rt, ov, "q", a)?;
+        notify.push(ov);
+    }
+    for ov in notify {
+        // Lo que un aviso anterior se llevo (`takeRecords`, `disconnect`) ya no se entrega.
+        let q = cx.slot_get(rt, ov, "q")?;
+        if !q.is_object() || own_list(cx, rt, q)?.is_empty() {
+            continue;
+        }
+        let empty = array(rt, &[])?;
+        cx.slot_set(rt, ov, "q", empty)?;
+        let cb = cx.slot_get(rt, ov, "cb")?;
+        cx.invoke(rt, cb, ov, &[q, ov])?;
     }
     Ok(())
 }
@@ -406,6 +467,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                     margin: Default::default(),
                     scroll_margin: Default::default(),
                     thresholds: Vec::new(),
+                    delay: 0,
+                    track_visibility: false,
                 })),
             )?;
             cx.slot_set(rt, v, "cb", call.arg(0))?;
@@ -426,7 +489,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             if rt.type_of(call.arg(0)) != ValueType::Function {
                 return Err(cx.type_error(rt, "Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'."));
             }
+            // Los miembros del diccionario se leen en orden alfabetico.
             let o = call.arg(1);
+            let dv = dict_get(cx, rt, o, "delay")?;
+            let mut delay = if dv.is_undefined() { 0 } else { to_i32(cx, rt, dv)? };
             let rootv = dict_get(cx, rt, o, "root")?;
             let root = if rootv.is_nullish() {
                 None
@@ -460,13 +526,15 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 thresholds.push(0.0);
             }
             thresholds.sort_by(f64::total_cmp);
+            let tv = dict_get(cx, rt, o, "trackVisibility")?;
+            let track_visibility = !tv.is_undefined() && rt.to_boolean(tv);
+            // La comprobacion es cara: con visibilidad, al menos 100 ms entre miradas.
+            if track_visibility {
+                delay = delay.max(100);
+            }
             let c = cx.c().get("IntersectionObserver");
-            let v = cx.new_obj_for(
-                rt,
-                call,
-                c,
-                ObjData::Observer(Box::new(ObsData { intersection: true, targets: Vec::new(), root, margin, scroll_margin, thresholds })),
-            )?;
+            let data = ObsData { intersection: true, targets: Vec::new(), root, margin, scroll_margin, thresholds, delay, track_visibility };
+            let v = cx.new_obj_for(rt, call, c, ObjData::Observer(Box::new(data)))?;
             cx.slot_set(rt, v, "cb", call.arg(0))?;
             cx.slot_set(rt, v, "root", if root.is_some() { rootv } else { Value::NULL })?;
             let q = array(rt, &[])?;
@@ -486,6 +554,18 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let a = array(rt, &vals)?;
             let f = cx.misc(rt, "freeze");
             call_fn(cx, rt, f, a)
+        })
+        .getter("delay", |cx, rt, call| {
+            let d = this_obs(cx, rt, call, true)?;
+            let delay = match cx.s.borrow().objs.get(d) {
+                Some(ObjData::Observer(o)) => o.delay,
+                _ => 0,
+            };
+            Ok(Value::number(f64::from(delay)))
+        })
+        .getter("trackVisibility", |cx, rt, call| {
+            let d = this_obs(cx, rt, call, true)?;
+            Ok(Value::boolean(matches!(cx.s.borrow().objs.get(d), Some(ObjData::Observer(o)) if o.track_visibility)))
         })
         .method("observe", 1, |cx, rt, call| observe(cx, rt, call, true))
         .method("unobserve", 1, |cx, rt, call| unobserve(cx, rt, call, true))

@@ -1347,6 +1347,8 @@ impl Processes {
         self.fullscreen_lost(page);
         // Los marcos del documento anterior se van con el.
         self.drop_frames(page);
+        // Lo que pedia saber de como se ve: el nuevo lo pedira si lo necesita.
+        self.on_visibility_wanted(page, false);
         self.forget_use(page);
         self.ports.forget(page);
         self.document_clients_gone(page);
@@ -2635,6 +2637,8 @@ impl Processes {
             | B::ServiceWorker { page, doc, .. }
             | B::Gl { page, doc, .. }
             | B::FrameRendered { page, doc, .. }
+            | B::VisibilityWanted { page, doc, .. }
+            | B::FrameSight { page, doc, .. }
             | B::Fullscreen { page, doc, .. }
             | B::PointerLock { page, doc, .. }
             | B::PictureInPicture { page, doc, .. }
@@ -2853,6 +2857,8 @@ impl Processes {
             B::ServiceWorker { doc, ctx, data, .. } => return self.on_service_worker(host_id, page, doc, ctx, &data.0, out),
             B::Gl { ctx, data, .. } => return self.on_gl(host_id, page, ctx, data.0, out),
             B::FrameRendered { frame, rendered, .. } => return self.on_frame_rendered(page, frame, rendered),
+            B::VisibilityWanted { wanted, .. } => return self.on_visibility_wanted(page, wanted),
+            B::FrameSight { frame, given, .. } => return self.on_frame_sight(page, frame, given),
             B::Fullscreen { doc, request, on, .. } => return self.on_fullscreen(page, doc, request, on, out),
             B::FrameFullscreen { frame, on, .. } => return self.on_frame_fullscreen(page, frame, on),
             B::PointerLock { doc, request, on, unadjusted, .. } => return self.on_pointer_lock(page, doc, request, on, unadjusted, out),
@@ -3516,6 +3522,8 @@ impl Processes {
             | B::SharedWorker { .. }
             | B::SharedWorkerClosed { .. }
             | B::FrameRendered { .. }
+            | B::VisibilityWanted { .. }
+            | B::FrameSight { .. }
             | B::Idb { .. }
             | B::Cache { .. }
             | B::ServiceWorker { .. }

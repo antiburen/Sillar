@@ -59,6 +59,7 @@ use rsm_pool as pool;
 mod script;
 mod scripted;
 mod shadow;
+mod sight;
 mod svg;
 mod tab;
 mod util;

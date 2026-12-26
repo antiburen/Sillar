@@ -1937,6 +1937,23 @@ impl Processes {
         self.send_page(page, ToRenderer::Screen { page, screen, avail, window, view });
     }
 
+    /// El documento de un marco quiere saber (o ya no) como lo muestra quien lo contiene: se le
+    /// pregunta a el, que contesta solo con la parte que se ve.
+    pub(crate) fn on_visibility_wanted(&mut self, page: PageId, wanted: bool) {
+        let Some((_, f)) = self.frame_of(page) else { return };
+        let (parent, key) = (f.parent, f.key);
+        if let Some(doc) = self.pages.get(&parent).map(|p| p.doc) {
+            self.send_page(parent, ToRenderer::FrameWatch { page: parent, doc, frame: key, watch: wanted });
+        }
+    }
+
+    /// Lo que se ve de un marco, segun quien lo contiene: para su documento.
+    pub(crate) fn on_frame_sight(&mut self, page: PageId, key: u32, given: Option<Rect>) {
+        if let Some(child) = self.child_frame(page, key).and_then(|f| self.frames.get(&f)?.page) {
+            self.send_page(child, ToRenderer::Sight { page: child, given });
+        }
+    }
+
     /// El elemento de un marco perdio su caja o la recupero.
     pub(crate) fn on_frame_rendered(&mut self, page: PageId, key: u32, rendered: bool) {
         if let Some(child) = self.child_frame(page, key).and_then(|f| self.frames.get(&f)?.page) {
