@@ -15,7 +15,7 @@ use crate::properties::{ComputedStyle, Font, LonghandId, PropertyValue};
 use crate::registered::{Registration, Registry, UrlResolver};
 use crate::scope::{RootCache, Scopes};
 use crate::selector::PseudoElement;
-use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet};
+use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
 use crate::stylist::*;
 use crate::util::{FastHasher, FastMap};
 use crate::values::*;
@@ -2808,6 +2808,11 @@ impl StyleEngine {
     /// Reglas `@font-face` activas, en orden de aparicion. Disponible tras `restyle`.
     pub fn font_faces(&self) -> Vec<Rc<FontFaceRule>> {
         self.stylist.as_ref().map(|s| s.font_faces.clone()).unwrap_or_default()
+    }
+
+    /// La `@view-transition` que manda en el documento. Disponible tras `restyle`.
+    pub fn view_transition_rule(&self) -> Option<Rc<ViewTransitionRule>> {
+        self.stylist.as_ref()?.view_transition.clone()
     }
 
     /// Cambia cada vez que se rehace la tabla de reglas, y con ella [`StyleEngine::font_faces`].

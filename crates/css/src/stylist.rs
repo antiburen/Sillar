@@ -10,7 +10,7 @@ use crate::properties::LonghandId;
 use crate::registered::Registration;
 use crate::scope::ScopeDef;
 use crate::selector::*;
-use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, StyleSheet};
+use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
 use crate::util::{FastMap, name_hash};
 use rsm_dom::{Document, Element, NodeId};
 use std::collections::HashMap;
@@ -1003,6 +1003,8 @@ pub(crate) struct Stylist {
     pub pages: Vec<PageRule>,
     /// Reglas `@property`, de menor a mayor prioridad.
     pub properties: Vec<Rc<Registration>>,
+    /// La ultima `@view-transition` que vale para este dispositivo.
+    pub view_transition: Option<Rc<ViewTransitionRule>>,
     pub deps: Deps,
     /// Resultado de cada consulta de medios evaluada, en orden.
     pub media_results: Vec<bool>,
@@ -1297,6 +1299,7 @@ impl Stylist {
                     self.keyframes.insert(k.name.clone(), k.clone());
                 }
                 CssRule::Property(p) => walk.properties.push((p.registration.clone(), layer)),
+                CssRule::ViewTransition(r) => self.view_transition = Some(r.clone()),
                 CssRule::Page { selector, block, size } => {
                     if self.pages.len() < MAX_PAGE_RULES {
                         self.pages.push(PageRule { selector: selector.clone(), block: block.clone(), size: size.clone() });

@@ -380,6 +380,7 @@ fn class_of(item: ItemRef<'_>) -> (&'static str, u16) {
         CssRule::Namespace { .. } => ("CSSNamespaceRule", 10),
         CssRule::FontFace(_) => ("CSSFontFaceRule", 5),
         CssRule::Property(_) => ("CSSPropertyRule", 0),
+        CssRule::ViewTransition(_) => ("CSSViewTransitionRule", 0),
         CssRule::Keyframes(_) => ("CSSKeyframesRule", 7),
         CssRule::Page { .. } => ("CSSPageRule", 6),
         CssRule::Unknown { .. } => ("CSSRule", 0),
@@ -1223,11 +1224,36 @@ fn container_conditions(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
         let v = rt.string(text)?;
         rt.define_property(entry, key, v, true).map_err(|e| cx.jerr(e))?;
     }
-    let freeze = cx.misc(rt, "originals");
-    let table = crate::bind::call(cx, rt, freeze, Value::UNDEFINED, &[])?;
-    let freeze = crate::bind::get(cx, rt, table, "Object.freeze")?;
-    crate::bind::call(cx, rt, freeze, Value::UNDEFINED, &[list])?;
+    freeze(cx, rt, list)?;
     Ok(list)
+}
+
+/// `CSSViewTransitionRule.types`: una lista congelada, siempre la misma.
+fn view_transition_types(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let types = of_rule(cx, rt, call, Vec::new(), |r| match r {
+        CssRule::ViewTransition(v) => v.types.clone(),
+        _ => None,
+    })?;
+    let cached = cx.slot_get(rt, call.this, "types")?;
+    if cached.is_object() {
+        return Ok(cached);
+    }
+    let list = rt.array(&[])?;
+    cx.slot_set(rt, call.this, "types", list)?;
+    for (at, t) in (0u32..).zip(&types) {
+        let v = rt.string(t)?;
+        rt.define_property(list, &at.to_string(), v, true).map_err(|e| cx.jerr(e))?;
+    }
+    freeze(cx, rt, list)?;
+    Ok(list)
+}
+
+fn freeze(cx: &Cx, rt: &mut Runtime, object: Value) -> Res<()> {
+    let originals = cx.misc(rt, "originals");
+    let table = crate::bind::call(cx, rt, originals, Value::UNDEFINED, &[])?;
+    let freeze = crate::bind::get(cx, rt, table, "Object.freeze")?;
+    crate::bind::call(cx, rt, freeze, Value::UNDEFINED, &[object])?;
+    Ok(())
 }
 
 fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
@@ -1497,6 +1523,17 @@ fn register_statements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_j
 fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_js::ClassId) {
     let face = Cls::new(cx, "CSSFontFaceRule").parent(rule);
     style_accessor(face, true).obj(rt, reg);
+    Cls::new(cx, "CSSViewTransitionRule")
+        .parent(rule)
+        .getter("navigation", |cx, rt, call| {
+            let t = of_rule(cx, rt, call, "", |r| match r {
+                CssRule::ViewTransition(v) => v.navigation.map(|auto| if auto { "auto" } else { "none" }),
+                _ => None,
+            })?;
+            sv(rt, t)
+        })
+        .getter("types", view_transition_types)
+        .obj(rt, reg);
     Cls::new(cx, "CSSPropertyRule")
         .parent(rule)
         .getter("name", |cx, rt, call| {

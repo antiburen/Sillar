@@ -90,6 +90,7 @@ CSSTranslate CSSTransformComponent x y z
 CSSUnitValue CSSNumericValue value unit
 CSSUnparsedValue CSSStyleValue entries keys values forEach length
 CSSVariableReferenceValue - variable fallback
+CSSViewTransitionRule CSSRule navigation types
 Cache - match matchAll add addAll put delete keys
 CacheStorage - match has open delete keys
 CanvasGradient - addColorStop

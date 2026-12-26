@@ -248,3 +248,24 @@ fn sheet_serialization_round_trips() {
     assert_eq!(text, css);
     assert_eq!(StyleSheet::parse(&text, ParseOptions::default()).css_text(), text);
 }
+
+#[test]
+fn view_transition_rules_keep_the_descriptors_that_are_valid() {
+    let sheet = StyleSheet::parse(
+        "@view-transition { navigation: auto; types: a  b }
+         @view-transition { navigation: maybe; types: -ua-x; other: 1 }
+         @view-transition { navigation: none; types: none }
+         @view-transition x { navigation: auto }
+         p { @view-transition { navigation: auto } }",
+        ParseOptions::default(),
+    );
+    let rules: Vec<(Option<bool>, Option<usize>)> = sheet
+        .rules
+        .iter()
+        .filter_map(|r| match r {
+            CssRule::ViewTransition(v) => Some((v.navigation, v.types.as_ref().map(Vec::len))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rules, [(Some(true), Some(2)), (None, None), (Some(false), Some(0))]);
+}

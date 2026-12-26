@@ -65,6 +65,7 @@ pub enum CssRule {
     },
     FontFace(Rc<FontFaceRule>),
     Property(Rc<PropertyRule>),
+    ViewTransition(Rc<ViewTransitionRule>),
     Keyframes(Rc<KeyframesRule>),
     Page {
         selector: Box<str>,
@@ -164,6 +165,16 @@ pub struct PropertyRule {
     pub registration: Rc<Registration>,
     /// El descriptor `syntax` tal como se escribio.
     pub syntax: Box<str>,
+}
+
+/// Una regla `@view-transition` (css-view-transitions-2): la de un documento que quiere
+/// transiciones al navegar. Cada descriptor es `None` si no esta o no vale.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ViewTransitionRule {
+    /// `navigation`: `true` es `auto` y `false`, `none`.
+    pub navigation: Option<bool>,
+    /// `types`; vacia con `none`.
+    pub types: Option<Vec<Box<str>>>,
 }
 
 /// Una posicion de un fotograma clave. Sin tramo, `at` va de 0 a 1; con un tramo con nombre de
@@ -517,6 +528,10 @@ impl SheetParser<'_> {
             ("scope", None) => None,
             ("font-face", Some(b)) if !in_style => Some(CssRule::FontFace(font_face(b, self.opts).into())),
             ("property", Some(b)) if !in_style => property_rule(pre, b, self.opts).map(|r| CssRule::Property(r.into())),
+            ("view-transition", Some(b)) if !in_style => {
+                pre.finish()?;
+                Some(CssRule::ViewTransition(view_transition_rule(b).into()))
+            }
             ("keyframes" | "-webkit-keyframes", Some(b)) if !in_style => {
                 let name: Rc<str> = match pre.next()? {
                     Token::Ident(i) if !i.eq_ignore_ascii_case("none") => (&**i).into(),
@@ -599,6 +614,48 @@ fn unicode_range(text: &str) -> Option<Vec<(u32, u32)>> {
             (a <= b && b <= 0x10ffff).then_some((a, b))
         })
         .collect()
+}
+
+/// Un descriptor que no se conoce o no vale se ignora, sin invalidar la regla.
+fn view_transition_rule(block: &mut Parser) -> ViewTransitionRule {
+    let mut rule = ViewTransitionRule::default();
+    for (descriptor, mut v) in descriptors(block) {
+        match &*lower(descriptor) {
+            "navigation" => {
+                let value = v.ident().filter(|_| v.at_end()).map(lower);
+                match value.as_deref() {
+                    Some("auto") => rule.navigation = Some(true),
+                    Some("none") => rule.navigation = Some(false),
+                    _ => {}
+                }
+            }
+            "types" => {
+                if let Some(types) = view_transition_types(&mut v) {
+                    rule.types = Some(types);
+                }
+            }
+            _ => {}
+        }
+    }
+    rule
+}
+
+/// `none | <custom-ident>+`, sin los que empiezan por `-ua-`.
+fn view_transition_types(v: &mut Parser) -> Option<Vec<Box<str>>> {
+    let mut types: Vec<Box<str>> = Vec::new();
+    while !v.at_end() {
+        let ident = v.ident()?;
+        let reserved = ["initial", "inherit", "unset", "revert", "revert-layer", "default"].iter().any(|k| ident.eq_ignore_ascii_case(k));
+        if reserved || ident.starts_with("-ua-") {
+            return None;
+        }
+        types.push(ident.into());
+    }
+    match &*types {
+        [] => None,
+        [one] if one.eq_ignore_ascii_case("none") => Some(Vec::new()),
+        all => (!all.iter().any(|t| t.eq_ignore_ascii_case("none"))).then_some(types),
+    }
 }
 
 /// Los descriptores invalidos se ignoran; sin los obligatorios, o con un inicial que no sigue la
@@ -1332,6 +1389,24 @@ fn write_rule(rule: &CssRule, indent: usize, out: &mut String) {
             out.push_str(&format!("; inherits: {};", p.registration.inherits));
             if let Some(v) = &p.registration.initial {
                 out.push_str(&format!(" initial-value: {};", close_open_constructs(v)));
+            }
+            out.push_str(" }");
+        }
+        CssRule::ViewTransition(r) => {
+            out.push_str("@view-transition {");
+            if let Some(auto) = r.navigation {
+                out.push_str(if auto { " navigation: auto;" } else { " navigation: none;" });
+            }
+            if let Some(types) = &r.types {
+                out.push_str(" types:");
+                if types.is_empty() {
+                    out.push_str(" none");
+                }
+                for t in types {
+                    out.push(' ');
+                    write_ident(t, out);
+                }
+                out.push(';');
             }
             out.push_str(" }");
         }

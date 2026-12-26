@@ -93,6 +93,7 @@
 0:Window.CSSUnitValue w-c function
 0:Window.CSSUnparsedValue w-c function
 0:Window.CSSVariableReferenceValue w-c function
+0:Window.CSSViewTransitionRule w-c function
 0:Window.Cache w-c function
 0:Window.CacheStorage w-c function
 0:Window.CaretPosition w-c function

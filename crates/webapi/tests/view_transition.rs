@@ -75,3 +75,29 @@ fn the_view_transition_script_uses_nothing_of_the_page() {
     assert_eq!(js(&mut w, "on = false; out"), "u ad af bd bf cD cF ");
     assert_eq!(js(&mut w, "String(seen)"), "");
 }
+
+#[test]
+fn the_view_transition_rule_is_read_from_the_cssom() {
+    let mut w = page();
+    js(&mut w, "const rule = css => { const s = new CSSStyleSheet(); s.replaceSync(css); return s.cssRules[0] }; ''");
+    assert_eq!(
+        js(
+            &mut w,
+            "var r = rule('@view-transition { navigation: auto; types: a b }');
+             [r instanceof CSSViewTransitionRule, r.type, r.navigation, r.types.join('+'), r.types === r.types, Object.isFrozen(r.types), r.cssText].join('|')"
+        ),
+        "true|0|auto|a+b|true|true|@view-transition { navigation: auto; types: a b; }"
+    );
+    // Como `at-rule-with-types-parsing` y `at-rule-cssom` de WPT.
+    for (css, navigation, types, text) in [
+        ("{ }", "", "", "@view-transition { }"),
+        ("{ navigation: auto gunk; types: abc none }", "", "", "@view-transition { }"),
+        ("{ navigation: none !important; types: -ua-x }", "", "", "@view-transition { }"),
+        ("{ types: nOnE }", "", "", "@view-transition { types: none; }"),
+        ("{ types: abc -uA-something }", "", "abc+-uA-something", "@view-transition { types: abc -uA-something; }"),
+    ] {
+        let got = js(&mut w, &format!("var r = rule('@view-transition {css}'); [r.navigation, r.types.join('+'), r.cssText].join('|')"));
+        assert_eq!(got, format!("{navigation}|{types}|{text}"), "{css}");
+    }
+    assert_eq!(js(&mut w, "try { new CSSStyleSheet().insertRule('@view-transition foo {}'); 'puesta' } catch (e) { e.name }"), "SyntaxError");
+}
