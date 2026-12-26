@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 mod csp;
 mod hints;
 mod parse;
+mod render_blocking;
 mod requests;
 mod sheets;
 mod state;
@@ -219,6 +220,8 @@ pub(crate) struct Doc {
     pub(crate) hid: bool,
     /// El parser ya abrio `<body>` (o `<frameset>`): las hojas del `<head>` ya se conocen.
     pub(crate) body_seen: bool,
+    /// Los `<link rel=expect>` que retienen el primer pintado.
+    expects: std::cell::RefCell<Vec<NodeId>>,
     reported: Option<(LoadState, u8)>,
     styles_seen: u64,
     /// Ultimo nodo que toco el parser: sus ancestros siguen abiertos.

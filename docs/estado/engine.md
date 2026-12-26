@@ -109,7 +109,8 @@ No soportado o pendiente:
   doble de lo que costó la última, y el renderer no atiende mensajes más de 12 ms seguidos sin pasar por la pantalla:
   en la portada de theguardian.com el primer pintado baja de 4,4-6,9 s a 0,5-0,7 s (mediana de 5 cargas: 0,56 s) y la carga
   completa de 6-11 s a 1,7-3,2 s (mediana 1,9 s).
-- Primer pintado: espera a que el parser salga del `<head>` y a sus hojas, con un tope de 5 s; mientras, no hay
+- Primer pintado: espera a que el parser salga del `<head>`, a sus hojas y a lo marcado con `blocking="render"`
+  (scripts y `<link rel=expect>`, `page/render_blocking.rs`), con un tope de 5 s; mientras, no hay
   "actualizar el renderizado" (ni `requestAnimationFrame` ni observadores) y se sigue viendo lo anterior. Antes, un
   documento nuevo sin datos aún (red lenta o renderer ocupado) pintaba un fotograma vacío que contaba como primer
   pintado, y lo que llegaba después se veía sin estilos hasta que llegaban sus hojas.

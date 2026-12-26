@@ -1513,6 +1513,18 @@ fn resource_entries_say_what_blocks_rendering() {
         "a.css,imp.css,s1.js,st.css"
     );
     assert_eq!(t.js("performance.getEntriesByType('navigation')[0].renderBlockingStatus"), "non-blocking");
+    // Con `blocking=render`, antes del `body`, tambien lo que si no no retendria.
+    t.resource("https://example.test/dir/d.css", "text/css", "p{}");
+    t.resource("https://example.test/dir/s5.js", "text/javascript", "1");
+    t.load(
+        "<!DOCTYPE html><head><script>const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'd.css'; \
+         l.blocking = 'render'; document.head.append(l)</script><script src=s5.js async blocking=render></script></head><body>",
+    );
+    t.settle();
+    assert_eq!(
+        t.js("performance.getEntriesByType('resource').filter(e => e.renderBlockingStatus === 'blocking').map(e => e.name.split('/').pop()).sort().join()"),
+        "d.css,s5.js"
+    );
 }
 
 /// El texto de un lienzo de la pagina se mide y se pinta con las mismas fuentes web que el del

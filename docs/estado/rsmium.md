@@ -132,7 +132,7 @@ Historial y cache de ida y vuelta:
   pestaña solo si es del mismo origen, sin pasar por otro y sin cambiar la `Cross-Origin-Opener-Policy` (la norma no
   mira esto último). `pagereveal` llega en el primer paso de renderizado del documento y al volver de la cache, donde
   además `navigation.activation` se rehace. Un `navigation.state` de destino de más de 64 KiB no viaja con
-  `pageswap`. Pendiente: los marcos no reciben `pageswap`; no hay `<link rel=expect>`.
+  `pageswap`. Pendiente: los marcos no reciben `pageswap`.
 - Transiciones entre documentos (`@view-transition { navigation: auto }`): el que se va recibe `pageswap` con su
   `ViewTransition`, da un paso de renderizado y se captura; el que llega, si también opta, la recibe en
   `pagereveal.viewTransition`, con los `types` de su regla, y la anima desde su primer fotograma. Las admiten las
@@ -141,8 +141,12 @@ Historial y cache de ida y vuelta:
   4 s de espera; el renderer no recibe avisos de falta de memoria, así que no hay más forma de soltarla. Si
   `pageswap` agota su plazo de salida no hay transición (la `ViewTransition` del que se va se rechaza cuando vuelva a
   correr algo suyo). Pendiente: los marcos (solo el documento principal), las páginas con JavaScript desactivado
-  (ninguna de las dos la tiene) y el bloqueo de pintado que pide la página (`<link rel=expect>`, `blocking="render"`): el primer
-  fotograma espera a las hojas y al cuerpo, no a lo que marque aparte.
+  (ninguna de las dos la tiene).
+- El primer fotograma espera al `<head>`, a sus hojas y a lo que la página marque antes del `body` con
+  `blocking="render"`: scripts hasta que se ejecutan y `<link rel=expect>` hasta que el elemento que nombra llega
+  entero (si no está, hasta el final del documento), como mucho 5 s. `pagereveal` y `requestAnimationFrame` esperan
+  con él. `relList.supports('expect')` es `true`, como pide la norma para lo que se atiende (Chrome dice `false`
+  aunque lo atiende).
 - El `sessionStorage` es uno por pestaña y origen: lo que un documento escribe al irse ya está cuando corre el que llega
   o vuelve de la cache, porque los dos comparten la copia de su renderer. Si van en procesos distintos (mismo origen,
   uno aislado con COOP y COEP y el otro no) puede llegar después, y lo que aquel escriba antes de saberlo gana.

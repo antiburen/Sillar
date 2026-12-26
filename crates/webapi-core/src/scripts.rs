@@ -44,6 +44,8 @@ pub struct Pending {
     pub prepared: Option<Prepared>,
     /// Llego de otro origen sin CORS: sus errores no se cuentan ("muted errors").
     pub muted: bool,
+    /// Su elemento, si por `blocking=render` retiene el pintado hasta ejecutarse.
+    pub render: Option<NodeId>,
 }
 
 #[derive(Default)]
@@ -95,6 +97,30 @@ impl ScriptState {
     pub fn pending_count(&self) -> usize {
         self.blocking.is_some() as usize + self.defer.len() + self.in_order.len() + self.async_set.len() + self.compiling
     }
+}
+
+/// `blocking` del elemento `n` contiene `render`.
+fn asks_render_blocking(d: &rsm_dom::Document, n: NodeId) -> bool {
+    d.element(n).and_then(|e| e.attr("blocking")).is_some_and(|v| v.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case("render")))
+}
+
+/// El script `n`, si al prepararlo retiene el pintado (HTML, "render-blocking mechanism"): lo pide
+/// y el documento HTML aun no tiene `body`. Los que ademas detienen al analizador no lo necesitan
+/// pedir: sin `body` ya no se pinta.
+fn render_blocker(cx: &Cx, n: NodeId) -> Option<NodeId> {
+    let d = cx.doc();
+    let body = d.document_element().is_some_and(|h| d.children(h).any(|c| d.element(c).is_some_and(|e| e.is_html("body") || e.is_html("frameset"))));
+    (!body && cx.page.borrow().content_type == "text/html" && asks_render_blocking(&d, n)).then_some(n)
+}
+
+/// Algun script con `blocking=render`, aun en el documento `d`, no se ha ejecutado. El documento
+/// lo da quien pregunta: fuera de los scripts no lo tiene la ventana.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn render_blocked(cx: &Cx, d: &rsm_dom::Document) -> bool {
+    let p = cx.page.borrow();
+    let st = &p.scripts;
+    let mut all = st.blocking.iter().chain(&st.defer).chain(&st.in_order).chain(&st.async_set).filter_map(|s| s.render);
+    all.any(|n| d.is_connected(n) && asks_render_blocking(d, n))
 }
 
 /// Compilar WebAssembly (`'wasm-unsafe-eval'` o `'unsafe-eval'` en `script-src`). Si no se permite, lo
@@ -341,6 +367,7 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
         progress: false,
     };
     let id = cx.host().fetch(req);
+    let render = render_blocker(cx, n);
     let pending = Pending {
         node: rt.root(w),
         url: url.as_str().to_string(),
@@ -350,11 +377,12 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
         module: None,
         prepared: None,
         muted: false,
+        render,
     };
     if let Some(id) = id {
         (crate::areas::areas().perf_request)(cx, rt, id, url.as_str(), "script")?;
         let in_head = |d: &rsm_dom::Document| d.ancestors(n).any(|a| d.element(a).is_some_and(|e| e.is_html("head")));
-        if parser && !defer && !is_async && in_head(&cx.doc()) {
+        if parser && !defer && !is_async && in_head(&cx.doc()) || render.is_some() {
             (crate::areas::areas().perf_render_blocking)(cx, rt, id)?;
         }
         cx.page.borrow_mut().scripts.fetches.insert(id, (Vec::new(), None, 0, nonce.clone()));
@@ -410,6 +438,7 @@ fn prepare_module(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool, source: Re
         module: Some((g, Err(Fail::Fetch(String::new())))),
         prepared: None,
         muted: false,
+        render: render_blocker(cx, n),
     };
     let ordered = cx.s.borrow().node_extra.get(&n).is_some_and(|x| x.script.non_blocking_cleared());
     {

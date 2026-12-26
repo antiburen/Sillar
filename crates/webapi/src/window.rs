@@ -1414,6 +1414,10 @@ impl Window {
     pub fn set_page_swap(&mut self, kind: u8, to: Option<history::HistoryEntry>) {
         self.cx.page.borrow_mut().history.swap = Some((kind, to));
     }
+    /// Algun script de `doc` con `blocking=render` aun no se ejecuto: no hay que pintar.
+    pub fn render_blocked(&self, doc: &rsm_dom::Document) -> bool {
+        rsm_webapi_core::scripts::render_blocked(&self.cx, doc)
+    }
     /// Falta el primer paso de renderizado (ver [`Self::reveal`]).
     pub fn wants_reveal(&self) -> bool {
         !self.cx.page.borrow().revealed

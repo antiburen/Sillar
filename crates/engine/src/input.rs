@@ -2390,12 +2390,7 @@ impl View {
     /// Marca y muestra el destino del fragmento de `url`.
     pub(crate) fn go_to_fragment(&mut self, doc: &Document, raw: &str) {
         let Some(root) = doc.document_element() else { return };
-        let name = rsm_url::percent::percent_decode_str(raw);
-        let by = |id: &str| {
-            doc.element_by_id(id)
-                .or_else(|| doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.is_html("a") && e.attr("name") == Some(id))))
-        };
-        let target = if raw.is_empty() { None } else { by(raw).or_else(|| by(&name)) };
+        let target = indicated(doc, raw);
         self.set_target(doc, target);
         self.ui.tab_start = target.or(self.ui.tab_start);
         match target {
@@ -2415,4 +2410,17 @@ impl View {
 /// El destino es la propia ventana (`navigate` es de la ventana que navega).
 fn own_target(target: Option<&str>) -> bool {
     target.is_none_or(|t| t.is_empty() || t.eq_ignore_ascii_case("_self"))
+}
+
+/// La parte del documento que nombra un fragmento (HTML, "select the indicated part"): el primer
+/// elemento con ese id o el `<a name>`, tambien con el fragmento descodificado. `None`, el
+/// principio del documento o nada.
+pub(crate) fn indicated(doc: &Document, raw: &str) -> Option<NodeId> {
+    if raw.is_empty() {
+        return None;
+    }
+    let by = |id: &str| {
+        doc.element_by_id(id).or_else(|| doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.is_html("a") && e.attr("name") == Some(id))))
+    };
+    by(raw).or_else(|| by(&rsm_url::percent::percent_decode_str(raw)))
 }

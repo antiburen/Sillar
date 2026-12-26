@@ -194,6 +194,7 @@ impl Doc {
             entry_scroll: HashMap::new(),
             hid: false,
             body_seen: false,
+            expects: Default::default(),
             reported: None,
             styles_seen: u64::MAX,
             last: None,

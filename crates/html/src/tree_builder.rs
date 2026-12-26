@@ -310,6 +310,10 @@ impl TreeBuilder {
 
     // ------------------------------------------------------------------ pila
 
+    pub(crate) fn is_open(&self, n: NodeId) -> bool {
+        self.in_stack.contains(&n)
+    }
+
     fn push(&mut self, e: Entry) {
         if e.ns == Namespace::Html {
             self.counts[e.local as usize] += 1;

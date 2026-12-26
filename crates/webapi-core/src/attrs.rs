@@ -468,6 +468,7 @@ fn supported_tokens(attr: &str) -> Option<&'static [&'static str]> {
             "search",
             "next",
             "prev",
+            "expect",
             "canonical",
             "author",
             "help",
@@ -477,6 +478,7 @@ fn supported_tokens(attr: &str) -> Option<&'static [&'static str]> {
             "bookmark",
             "external",
         ]),
+        "blocking" => Some(&["render"]),
         "controlslist" => Some(&["nodownload", "nofullscreen", "noremoteplayback", "noplaybackrate"]),
         "sandbox" => Some(&[
             "allow-forms",

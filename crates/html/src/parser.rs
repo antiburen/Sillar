@@ -194,6 +194,11 @@ impl Parser {
         self.done
     }
 
+    /// `n` sigue en la pila de elementos abiertos: aun no esta entero.
+    pub fn is_open(&self, n: NodeId) -> bool {
+        !self.done && self.tb.is_open(n)
+    }
+
     /// Avisos acumulados desde la ultima llamada.
     pub fn take_notifications(&mut self) -> Vec<Notification> {
         std::mem::take(&mut self.tb.notes)

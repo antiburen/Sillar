@@ -54,6 +54,11 @@ impl Dom {
         self.tree.parser().is_some()
     }
 
+    /// El analizador aun no ha terminado el elemento `n`.
+    pub fn is_open(&self, n: rsm_dom::NodeId) -> bool {
+        self.tree.is_open(n)
+    }
+
     /// Presta el arbol a la ventana mientras dura `f`.
     pub fn lend<R>(&mut self, f: impl FnOnce(&mut Script) -> R) -> Option<R> {
         let s = self.script.as_deref_mut()?;

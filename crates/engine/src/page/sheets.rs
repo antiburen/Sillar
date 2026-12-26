@@ -219,6 +219,11 @@ impl Doc {
         if scoped && !has("stylesheet") {
             return;
         }
+        if has("expect") && !scoped {
+            self.expect(n);
+        }
+        let doc = self.dom.doc();
+        let Some(e) = doc.element(n) else { return };
         let Some(url) = e.attr("href").map(trim).filter(|h| !h.is_empty()).and_then(|h| self.base.join(h).ok()).filter(allowed) else { return };
         super::hints::connection_hint(&mut self.hinted, host, &rel, &url, e.attr("crossorigin"));
         let (cors, policy) = (e.attr("crossorigin").map(str::to_string), e.attr("referrerpolicy").map(str::to_string));
@@ -263,7 +268,9 @@ impl Doc {
             self.view.slots[slot].blocking = blocking;
             let doc = self.dom.doc();
             let in_head = doc.ancestors(n).any(|a| doc.element(a).is_some_and(|e| e.is_html("head")));
-            let render_blocking = from_parser && blocking && !scoped && in_head;
+            // La del analizador en `<head>`, y la que pide `blocking=render` antes del `body`.
+            let asked_for = !self.body_seen && doc.element(n).is_some_and(super::render_blocking::asks);
+            let render_blocking = blocking && !scoped && (from_parser && in_head || asked_for);
             let asked = integrity.clone().unwrap_or_default();
             let id = self.new_loading(Loading {
                 slot: Some(slot),

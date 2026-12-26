@@ -88,6 +88,10 @@ impl DocSlot {
             DocSlot::Parsing(p) => Some(p),
         }
     }
+    /// El analizador aun no ha terminado el elemento `n`.
+    pub fn is_open(&self, n: rsm_dom::NodeId) -> bool {
+        matches!(self, DocSlot::Parsing(p) if p.is_open(n))
+    }
     pub fn get(&self) -> &Document {
         match self {
             DocSlot::Owned(d) => d,

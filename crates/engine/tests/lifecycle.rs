@@ -294,3 +294,135 @@ fn current_script_names_the_running_classic_script() {
     assert_eq!(logs, expected);
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Un documento compuesto al que aun le falta `rest`: se manda `start`.
+fn arriving(start: &str, scripts: bool) -> Test {
+    let mut t = if scripts { Test::scripted_composited() } else { Test::composited() };
+    let script = t.script.clone();
+    t.page.load_document(&mut t.host, &head("https://example.test/dir/page.html", "text/html; charset=utf-8"), script);
+    t.page.document_data(&mut t.host, start.as_bytes());
+    t
+}
+
+fn painted(t: &mut Test) -> bool {
+    t.page.commit(&mut t.host).is_some()
+}
+
+/// Contesta lo pedido y atiende sus tareas, sin dar el documento por terminado.
+fn run(t: &mut Test) {
+    for _ in 0..4 {
+        t.serve();
+        t.tick(0);
+    }
+}
+
+/// `<link rel=expect blocking=render>` retiene el primer pintado hasta que el elemento que nombra
+/// ha llegado entero, o hasta el final del documento si no existe (HTML, "render-blocking
+/// mechanism"). Vale sin scripts.
+#[test]
+fn first_paint_waits_for_the_expected_element() {
+    let expect = |attrs: &str| format!("<!DOCTYPE html><head><link rel=expect {attrs}></head><body><p>uno</p>");
+    let mut t = arriving(&expect("href=#m blocking=render"), false);
+    assert!(!painted(&mut t), "aun no esta el elemento");
+    t.page.document_data(&mut t.host, b"<div id=m>x<b>y</b>");
+    assert!(!painted(&mut t), "sigue abierto");
+    t.page.document_data(&mut t.host, b"</div>");
+    assert!(painted(&mut t), "ya esta entero");
+    // Un `<a name>`, un nombre escapado y un elemento sin contenido.
+    for (href, element) in [("#n", "<a name=n></a>"), ("#a%20b", "<div id='a b'></div>"), ("page.html#i", "<input id=i>")] {
+        let mut t = arriving(&expect(&format!("href='{href}' blocking=render")), false);
+        assert!(!painted(&mut t), "{href}");
+        t.page.document_data(&mut t.host, element.as_bytes());
+        assert!(painted(&mut t), "{href}");
+    }
+    // El que no existe, o el documento entero: hasta el final.
+    for href in ["#nadie", "#", "page.html"] {
+        let mut t = arriving(&expect(&format!("href='{href}' blocking=render")), false);
+        t.page.document_data(&mut t.host, b"<div id=m></div>");
+        assert!(!painted(&mut t), "{href}");
+        t.page.document_end(&mut t.host, false);
+        assert!(painted(&mut t), "{href}");
+    }
+    // No retienen: sin `blocking`, de otro documento, para otro medio, sin `href`, o ya en `body`.
+    for attrs in ["href=#m", "href=otra.html#m blocking=render", "href=#m blocking=render media=print", "blocking=render"] {
+        assert!(painted(&mut arriving(&expect(attrs), false)), "{attrs}");
+    }
+    assert!(painted(&mut arriving("<!DOCTYPE html><body><p>uno</p><link rel=expect href=#m blocking=render>", false)));
+}
+
+/// Con un elemento que no llega, el plazo de las hojas; y quitar el enlace o su `blocking` suelta.
+#[test]
+fn the_expected_element_has_a_deadline() {
+    let doc = "<!DOCTYPE html><head><link id=l rel=expect href=#m blocking=render></head><body><p>uno</p>";
+    let mut t = arriving(doc, false);
+    t.tick(4_900);
+    assert!(!painted(&mut t));
+    t.tick(200);
+    assert!(painted(&mut t));
+    for change in ["l.remove()", "l.removeAttribute('blocking')", "l.media = 'print'", "l.rel = 'help'", "l.href = 'otra.html'"] {
+        let mut t = arriving(doc, true);
+        assert!(!painted(&mut t), "{change}");
+        t.js(change);
+        t.tick(0);
+        assert!(painted(&mut t), "{change}");
+    }
+}
+
+/// Un script con `blocking=render` retiene el primer pintado hasta ejecutarse, aunque no detenga al
+/// analizador.
+#[test]
+fn first_paint_waits_for_a_render_blocking_script() {
+    for attrs in ["async blocking=render", "defer blocking=render", "type=module blocking=render", "type=module async blocking=render"] {
+        let doc = format!("<!DOCTYPE html><head><script {attrs} src=s.js></script></head><body><p>uno</p>");
+        let mut t = arriving(&doc, true);
+        t.resource("https://example.test/dir/s.js", "text/javascript", "window.hecho = 1");
+        assert!(!painted(&mut t), "{attrs}");
+        t.serve();
+        // El diferido (y el modulo sin `async`) no se ejecuta hasta el final del documento.
+        if attrs == "defer blocking=render" || attrs == "type=module blocking=render" {
+            t.tick(0);
+            assert!(!painted(&mut t), "{attrs}: aun no se ha ejecutado");
+            t.page.document_end(&mut t.host, false);
+        }
+        run(&mut t);
+        assert_eq!(t.js("window.hecho"), "1", "{attrs}");
+        assert!(painted(&mut t), "{attrs}");
+    }
+    // Sin pedirlo, o sin JavaScript, no retiene.
+    let mut t = arriving("<!DOCTYPE html><head><script async src=s.js></script></head><body><p>uno</p>", true);
+    assert!(painted(&mut t));
+    let mut t = arriving("<!DOCTYPE html><head><script async blocking=render src=s.js></script></head><body><p>uno</p>", false);
+    assert!(painted(&mut t));
+    // El que anade un script antes del `body`, tambien.
+    let mut t = arriving(
+        "<!DOCTYPE html><head><script>const s = document.createElement('script'); s.src = 's.js'; s.blocking = 'render'; \
+         document.head.append(s)</script></head><body><p>uno</p>",
+        true,
+    );
+    assert_eq!(t.js("s.blocking + ' ' + s.blocking.supports('render') + ' ' + document.createElement('link').relList.supports('expect')"), "render true true");
+    assert!(!painted(&mut t));
+    t.resource("https://example.test/dir/s.js", "text/javascript", "window.hecho = 1");
+    run(&mut t);
+    assert!(painted(&mut t));
+}
+
+/// `pagereveal` espera a lo mismo que el primer pintado.
+#[test]
+fn page_reveal_waits_for_the_expected_element() {
+    let mut t = arriving(
+        "<!DOCTYPE html><head><link rel=expect href=#m blocking=render><script>\
+         var vistos = []; addEventListener('pagereveal', () => vistos.push(!!document.getElementById('m')))</script></head><body><p>uno</p>",
+        true,
+    );
+    for _ in 0..4 {
+        t.tick(20);
+        painted(&mut t);
+    }
+    assert_eq!(t.js("vistos.join()"), "");
+    t.page.document_data(&mut t.host, b"<div id=m></div>");
+    for _ in 0..4 {
+        t.tick(20);
+        painted(&mut t);
+    }
+    assert_eq!(t.js("vistos.join()"), "true");
+}
