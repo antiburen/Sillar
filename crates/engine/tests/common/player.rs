@@ -299,6 +299,10 @@ impl Players {
                     continue;
                 }
                 p.seek = None;
+                // Como el de verdad: el elemento bajo a solo metadatos al saltar, y lo que hay se
+                // le vuelve a contar antes de `seeked`.
+                p.ready = 4;
+                out.push((id, MediaUpdate::State(Update::Ready(4))));
                 out.push((id, MediaUpdate::State(Update::Seeked { seq, ticks: at })));
             }
             let end = p.end();
