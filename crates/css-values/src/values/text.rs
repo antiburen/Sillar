@@ -173,22 +173,29 @@ impl CssValue for FontStyle {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct FontStretch(pub f32);
 
+/// Las anchuras con nombre (css-fonts-4 2.3).
+const STRETCHES: [(&str, f32); 9] = [
+    ("ultra-condensed", 50.0),
+    ("extra-condensed", 62.5),
+    ("condensed", 75.0),
+    ("semi-condensed", 87.5),
+    ("normal", 100.0),
+    ("semi-expanded", 112.5),
+    ("expanded", 125.0),
+    ("extra-expanded", 150.0),
+    ("ultra-expanded", 200.0),
+];
+
 impl FontStretch {
     pub(crate) fn keyword(p: &mut Parser) -> Option<Self> {
         p.attempt(|p| {
-            Some(Self(match &*lower(p.ident()?) {
-                "ultra-condensed" => 50.0,
-                "extra-condensed" => 62.5,
-                "condensed" => 75.0,
-                "semi-condensed" => 87.5,
-                "normal" => 100.0,
-                "semi-expanded" => 112.5,
-                "expanded" => 125.0,
-                "extra-expanded" => 150.0,
-                "ultra-expanded" => 200.0,
-                _ => return None,
-            }))
+            let name = lower(p.ident()?);
+            STRETCHES.iter().find(|s| s.0 == &*name).map(|s| Self(s.1))
         })
+    }
+
+    pub(crate) fn name(self) -> Option<&'static str> {
+        STRETCHES.iter().find(|s| s.1 == self.0).map(|s| s.0)
     }
 }
 

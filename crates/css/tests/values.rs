@@ -618,7 +618,7 @@ fn currentcolor_in_color_mix_stays_symbolic() {
 fn backgrounds_and_gradients() {
     check(&[
         ("background: red", "background-color", "rgb(255, 0, 0)"),
-        ("background: red", "background", "rgb(255, 0, 0)"),
+        ("background: red", "background", "rgb(255, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box"),
         ("background: url(a.png)", "background-image", "url(\"a.png\")"),
         ("-webkit-mask: url(a.png) 1px 2px / 3px no-repeat exclude", "mask-size", "3px"),
         ("mask: url(a.png) 1px 2px / 3px no-repeat exclude, none", "mask-composite", "exclude, add"),
@@ -635,7 +635,7 @@ fn backgrounds_and_gradients() {
         (
             "background: url(a.png) no-repeat center / cover fixed content-box padding-box #fff",
             "background",
-            "url(\"a.png\") 50% 50% / cover no-repeat fixed content-box padding-box rgb(255, 255, 255)",
+            "rgb(255, 255, 255) url(\"a.png\") no-repeat fixed 50% 50% / cover content-box padding-box",
         ),
         ("background: border-box red", "background-clip", "border-box"),
         ("background: border-box red", "background-origin", "border-box"),
@@ -1064,7 +1064,7 @@ fn computed_shorthand_serialization() {
         ("border", "1px solid rgb(255, 0, 0)"),
         ("border-top", "1px solid rgb(255, 0, 0)"),
         ("border-width", "1px"),
-        ("outline", "2px dotted"),
+        ("outline", "2px dotted currentcolor"),
         ("flex", "2 1 10px"),
         ("gap", "4px 8px"),
         ("overflow", "hidden"),

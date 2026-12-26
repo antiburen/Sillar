@@ -138,7 +138,11 @@ impl ComputedStyle {
         let base = |l: LonghandId| Some(map(self.get(l)).retarget(l.logical().map_or(l, |x| x.0)));
         match PropertyId::parse(name) {
             Some(PropertyId::Longhand(l)) => map(self.get(l)).to_css(),
-            Some(PropertyId::Shorthand(s)) => shorthand::serialize(s, &base).unwrap_or_default(),
+            Some(PropertyId::Shorthand(s)) => {
+                // En `text-decoration`, un color que sigue al del texto se calla.
+                let follows = |l| l == LonghandId::text_decoration_color && matches!(self.get(l), PropertyValue::text_decoration_color(Color::Current));
+                shorthand::serialize_computed(s, &|l| if follows(l) { Some(self.get(l)) } else { base(l) }).unwrap_or_default()
+            }
             Some(PropertyId::Custom(n)) => self.custom.get(&n).map(|v| v.to_string()).unwrap_or_default(),
             None => String::new(),
         }

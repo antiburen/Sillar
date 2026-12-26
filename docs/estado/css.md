@@ -25,6 +25,14 @@ tiene efecto: no a `::first-line`, `::first-letter`, `::backdrop`, `::file-selec
 `:playing` ni `:paused`, que se analizan pero no hacen nada. `element.style` y `getComputedStyle` enumeran lo que se
 entiende de lo que enumera Chrome.
 
+El valor calculado de una abreviatura se compone de los de sus partes. Los bordes, `outline` y `background` se dan
+enteros (`0px none rgb(0, 0, 0)`), como los leen las webs; las demás, en su forma más corta (`list-style` `disc`,
+`flex-flow` `row`, `offset` `normal`, `grid` `none`: Chrome escribe otras, y la de `grid` no vale como CSS). Con
+listas de longitudes distintas, las capas de `background` y `mask` son tantas como imágenes (Chrome, a veces más).
+Faltan los valores usados de `inset` y sus lados y de `margin-inline`; `text-decoration-thickness: from-font` se lee
+como `auto`; y `medium` se guarda como `3px`, así que al escribir `3px` en `column-rule` se calla (falla por eso una
+subprueba tentativa de `css-gaps`).
+
 CSS Typed OM (`rsm-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
 `CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que ven lo
 declarado como él (`1in`, `250ms`, `bold`, `skewX()`), con los `calc()` de constantes simplificados. `computedStyleMap()`

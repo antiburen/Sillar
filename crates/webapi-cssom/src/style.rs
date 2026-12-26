@@ -478,6 +478,22 @@ fn computed_value(cx: &Cx, node: NodeId, pseudo: Option<&str>, name: &str) -> St
     {
         return v;
     }
+    // Los margenes usados (`auto`, tantos por ciento) los dan sus partes (CSSOM 9).
+    let sides: &[&str] = match name {
+        "margin" => &["margin-top", "margin-right", "margin-bottom", "margin-left"],
+        "margin-block" => &["margin-block-start", "margin-block-end"],
+        "margin-inline" => &["margin-inline-start", "margin-inline-end"],
+        _ => &[],
+    };
+    if !sides.is_empty() {
+        let v: Vec<String> = sides.iter().map(|side| computed_value(cx, node, pseudo, side)).collect();
+        // Como al escribirlas: sobra lo que repite su opuesto.
+        let mut n = v.len();
+        while n > 1 && v[n - 1] == v[(n - 1).saturating_sub(2)] {
+            n -= 1;
+        }
+        return if v.iter().any(String::is_empty) { String::new() } else { v[..n].join(" ") };
+    }
     if let Some(v) = cx.with_host(|h, d| h.used_value(d, node, pseudo, name)) {
         return v;
     }

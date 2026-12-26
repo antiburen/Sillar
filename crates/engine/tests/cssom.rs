@@ -437,6 +437,43 @@ fn the_style_of_a_font_face_rule_forwards_its_text() {
     assert_eq!(t.js("r.style = 'font-weight: 100'; r.style.fontWeight + ' ' + r.style.length"), "100 1");
 }
 
+/// El valor calculado de una abreviatura se compone de los de sus partes (CSSOM 9).
+#[test]
+fn las_abreviaturas_calculadas_se_componen_de_sus_partes() {
+    let mut t = page("body{margin:0} #a{color:blue} #b{width:100px;margin:auto} div{width:300px}");
+    t.js("document.body.insertAdjacentHTML('beforeend', '<div id=c><div id=b></div></div>')");
+    let mut read = |style: &str, prop: &str| t.js(&format!("a.style.cssText = `{style}`; getComputedStyle(a).getPropertyValue('{prop}')"));
+    // Enteras las que las webs leen: bordes, `outline` y `background`.
+    assert_eq!(read("", "border"), "0px none rgb(0, 0, 255)");
+    assert_eq!(read("", "border-top"), "0px none rgb(0, 0, 255)");
+    assert_eq!(read("", "outline"), "3px none rgb(0, 0, 255)");
+    assert_eq!(read("", "background"), "rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box");
+    // Varias capas, tantas como imagenes, y el color en la ultima.
+    assert_eq!(
+        read("background: linear-gradient(red, red) no-repeat, linear-gradient(red, red) center / cover rgb(1, 2, 3)", "background"),
+        "linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)) no-repeat scroll 0% 0% / auto padding-box border-box, rgb(1, 2, 3) linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)) repeat scroll 50% 50% / cover padding-box border-box"
+    );
+    assert_eq!(
+        read("background-repeat: no-repeat, repeat-y; mask-position: 1px 2px, 3px 4px", "background"),
+        "rgba(0, 0, 0, 0) none no-repeat scroll 0% 0% / auto padding-box border-box"
+    );
+    assert_eq!(read("mask-position: 1px 2px, 3px 4px", "mask"), "1px 2px");
+    // Las demas, en su forma corta.
+    assert_eq!(read("", "column-rule"), "3px rgb(0, 0, 255)");
+    assert_eq!(read("column-rule-style: dotted", "column-rule"), "3px dotted rgb(0, 0, 255)");
+    assert_eq!(read("", "text-decoration"), "none");
+    assert_eq!(read("text-decoration: solid", "text-decoration"), "none");
+    assert_eq!(read("text-decoration: underline red 3px", "text-decoration"), "underline 3px rgb(255, 0, 0)");
+    assert_eq!(read("text-decoration: underline wavy 2px", "text-decoration"), "underline 2px wavy");
+    assert_eq!(read("", "list-style"), "disc");
+    // La anchura de la letra, por su nombre; sin el, no hay abreviatura.
+    assert_eq!(read("font: condensed 20px serif", "font"), "condensed 20px serif");
+    assert_eq!(read("font-stretch: 123%", "font"), "");
+    // Los margenes, los usados.
+    assert_eq!(t.js("getComputedStyle(b).margin"), "0px 100px");
+    assert_eq!(t.js("getComputedStyle(b).marginBlock"), "0px");
+}
+
 /// Como Chrome: un `line-height` en numero se lee ya multiplicado por el cuerpo de la letra.
 #[test]
 fn computed_line_height_is_in_pixels() {

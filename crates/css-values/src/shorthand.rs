@@ -1024,6 +1024,17 @@ pub(crate) fn written(sh: ShorthandId, serialized: String, parts: &[(String, Str
 
 /// Serializa un shorthand a partir de sus longhands; `None` si no puede representarse.
 pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>) -> Option<String> {
+    compose(sh, get, false)
+}
+
+/// La de un valor calculado (CSSOM 9): se compone de los de sus partes. Los bordes, `outline` y
+/// `background` se dan enteros, como los leen las webs (CSSOM manda no acortar lo que las rompe);
+/// las demas, en su forma corta.
+pub(crate) fn serialize_computed(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>) -> Option<String> {
+    compose(sh, get, true)
+}
+
+fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, computed: bool) -> Option<String> {
     use ShorthandId as S;
     let ids = sh.longhands();
     let values: Vec<PropertyValue> = ids.iter().map(|id| get(*id)).collect::<Option<_>>()?;
@@ -1085,6 +1096,27 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
         | S::BorderInlineStart
         | S::BorderInlineEnd
         | S::Outline
+            if computed =>
+        {
+            css[..3].join(" ")
+        }
+        // El estilo `none` se calla; la anchura y el color, no.
+        S::ColumnRule if computed => {
+            if is_initial(1) {
+                format!("{} {}", css[0], css[2])
+            } else {
+                css[..3].join(" ")
+            }
+        }
+        S::BorderTop
+        | S::BorderRight
+        | S::BorderBottom
+        | S::BorderLeft
+        | S::BorderBlockStart
+        | S::BorderBlockEnd
+        | S::BorderInlineStart
+        | S::BorderInlineEnd
+        | S::Outline
         | S::ColumnRule => non_initial(0..3, 0),
         S::Columns | S::FlexFlow | S::TextWrap => non_initial(0..2, 0),
         S::Marker => css.iter().all(|c| *c == css[0]).then(|| css[0].clone())?,
@@ -1096,11 +1128,15 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
                 css.join(" ")
             }
         }
-        S::TextDecoration => non_initial(0..4, 0),
+        // En el orden de la gramatica: linea, grosor, estilo y color (css-text-decor-4 2.1).
+        S::TextDecoration => {
+            let parts: Vec<&str> = [0, 3, 1, 2].into_iter().filter(|i| !is_initial(*i)).map(|i| css[i].as_str()).collect();
+            if parts.is_empty() { css[0].clone() } else { parts.join(" ") }
+        }
         S::Border | S::BorderBlock | S::BorderInline => {
             let same = (3..ids.len().min(12)).all(|i| css[i] == css[i % 3]);
             let image = (12..ids.len()).all(is_initial);
-            (same && image).then(|| non_initial(0..3, 0))?
+            (same && image).then(|| if computed { css[..3].join(" ") } else { non_initial(0..3, 0) })?
         }
         S::BorderRadius => {
             let r: Vec<Pair> = values
@@ -1145,7 +1181,9 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             let mask = matches!(sh, S::Mask);
             let lists: Vec<Vec<&str>> = css[..if mask { 9 } else { 8 }].iter().map(|s| split_list(s)).collect();
             let n = lists[0].len();
-            lists.iter().all(|l| l.len() == n).then_some(())?;
+            // Calculadas, las capas son tantas como imagenes: las demas listas se repiten o se
+            // cortan (css-backgrounds-3 2.1).
+            (computed || lists.iter().all(|l| l.len() == n)).then_some(())?;
             let defaults = if mask {
                 ["none", "0%", "0%", "auto", "repeat", "add", "border-box", "border-box", "match-source"]
             } else {
@@ -1153,7 +1191,12 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             };
             let mut layers = Vec::new();
             for layer in 0..n {
-                let l: Vec<&str> = lists.iter().map(|v| v[layer]).collect();
+                let l: Vec<&str> = lists.iter().map(|v| v[layer % v.len()]).collect();
+                if computed && !mask {
+                    let color = if layer == n - 1 { format!("{} ", css[8]) } else { String::new() };
+                    layers.push(format!("{color}{} {} {} {} {} / {} {} {}", l[0], l[4], l[5], l[1], l[2], l[3], l[6], l[7]));
+                    continue;
+                }
                 let mut parts: Vec<String> = Vec::new();
                 if l[0] != defaults[0] {
                     parts.push(l[0].into());
@@ -1183,12 +1226,11 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             if !is_initial(7) {
                 return None;
             }
-            let mut s = non_initial(0..4, 0);
-            if (0..4).all(is_initial) {
-                s.clear();
-            } else {
-                s.push(' ');
-            }
+            // La abreviatura solo admite la anchura por su nombre (css-fonts-4 2.7).
+            let V::font_stretch(stretch) = &values[3] else { return None };
+            let stretch = stretch.name()?;
+            let head = (0..4).filter(|i| !is_initial(*i)).map(|i| if i == 3 { stretch } else { css[i].as_str() });
+            let mut s: String = head.flat_map(|part| [part, " "]).collect();
             s.push_str(&css[4]);
             if !is_initial(5) {
                 s = format!("{s} / {}", css[5]);
