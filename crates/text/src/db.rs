@@ -9,7 +9,7 @@ use crate::font::{self, Font, FontBytes, Tag, name};
 use crate::glyph::Synthesis;
 use crate::system::{self, SystemFace};
 use crate::unicode::{self, Script};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +23,11 @@ pub const MAX_FONT_FILE: u64 = 256 << 20;
 const MAX_FALLBACK_CACHE: usize = 16384;
 /// Fuentes cargadas como maximo por una busqueda de fallback.
 const MAX_FALLBACK_LOADS: usize = 24;
+/// Con menos caras, mirarlas una a una cuesta menos que un indice.
+const MIN_INDEXED_FACES: usize = 5;
+/// Entradas del indice de una fuente compuesta: rangos muy cruzados entre muchas caras no se
+/// indexan.
+const MAX_COMPOSITE_ENTRIES: usize = 1 << 18;
 
 /// Origen de bytes de fuentes.
 pub trait FontSource: Send + Sync {
@@ -442,6 +447,79 @@ pub struct FontDb {
     /// Claves propias de algunas caras (las de una pagina): siguen a la cara aunque la base se
     /// rehaga con otro orden. Las demas usan su id de cara.
     keys: HashMap<u32, u64>,
+    composites: Mutex<HashMap<u32, Arc<Composite>>>,
+}
+
+/// Las caras que juntas hacen de una fuente (css-fonts-4 4.5), la ultima definida primero, y con
+/// muchas un indice de las que declaran cada caracter: una familia japonesa trae mas de cien y
+/// cada grafema las recorreria.
+pub struct Composite {
+    faces: Vec<u32>,
+    /// Tramos disjuntos (primero, ultimo, inicio en `lists`, cuantas), en orden. Vacio sin indice.
+    spans: Vec<(u32, u32, u32, u32)>,
+    lists: Vec<u32>,
+}
+
+impl Composite {
+    /// Una sola cara.
+    pub fn single(face: u32) -> Composite {
+        Composite { faces: vec![face], spans: Vec::new(), lists: Vec::new() }
+    }
+
+    pub fn faces(&self) -> &[u32] {
+        &self.faces
+    }
+
+    /// Las que pueden dar `c`, en el mismo orden. Sin indice, todas: quien pregunta mira el rango.
+    pub fn faces_for(&self, c: char) -> &[u32] {
+        if self.spans.is_empty() {
+            return &self.faces;
+        }
+        let c = u32::from(c);
+        let i = self.spans.partition_point(|s| s.0 <= c);
+        match i.checked_sub(1).map(|i| self.spans[i]) {
+            Some((_, last, at, len)) if c <= last => &self.lists[at as usize..(at + len) as usize],
+            _ => &[],
+        }
+    }
+
+    fn new(db: &FontDb, faces: Vec<u32>) -> Composite {
+        let mut out = Composite { faces, spans: Vec::new(), lists: Vec::new() };
+        if out.faces.len() < MIN_INDEXED_FACES {
+            return out;
+        }
+        // (punto, empieza, lugar en `faces`).
+        let mut events: Vec<(u32, bool, u32)> = Vec::new();
+        for (at, &id) in out.faces.iter().enumerate() {
+            let ranges = db.face(id).and_then(|f| f.tweaks.as_deref()).map_or(&[][..], |t| &t.unicode_range);
+            let whole = [(0, u32::from(char::MAX))];
+            for &(first, last) in if ranges.is_empty() { &whole[..] } else { ranges } {
+                events.push((first, true, at as u32));
+                events.push((last.saturating_add(1), false, at as u32));
+            }
+        }
+        events.sort_unstable();
+        let mut active = BTreeSet::new();
+        let mut from = 0;
+        for (x, starts, at) in events {
+            if x > from && !active.is_empty() {
+                let len = active.len();
+                if out.lists.len() + len > MAX_COMPOSITE_ENTRIES {
+                    (out.spans, out.lists) = (Vec::new(), Vec::new());
+                    return out;
+                }
+                out.spans.push((from, x - 1, out.lists.len() as u32, len as u32));
+                out.lists.extend(active.iter().map(|&a: &u32| out.faces[a as usize]));
+            }
+            from = x;
+            if starts {
+                active.insert(at);
+            } else {
+                active.remove(&at);
+            }
+        }
+        out
+    }
 }
 
 /// Identificadores de archivo a partir de este valor son fuentes en memoria.
@@ -458,6 +536,7 @@ impl FontDb {
             cache: Mutex::new(LoadCache { data: HashMap::new(), fonts: HashMap::new(), bytes: 0, clock: 0 }),
             budget: budget_bytes,
             fallback: Mutex::new(HashMap::new()),
+            composites: Mutex::new(HashMap::new()),
             keys: HashMap::new(),
         };
         for f in faces {
@@ -552,15 +631,24 @@ impl FontDb {
     /// Las caras que forman con `face` una sola fuente de `family` (css-fonts-4 4.5): las de una
     /// pagina con sus mismos `font-stretch`, `font-style` y `font-weight`, la ultima definida
     /// primero. Una del sistema va sola.
-    pub fn composite<'a>(&'a self, family: &str, face: u32) -> impl Iterator<Item = u32> + 'a {
-        let page = self.face(face).filter(|f| f.system.is_none());
-        let cands: &'a [u32] = if page.is_some() { self.family_faces(family) } else { &[] };
-        let alike = move |&id: &u32| {
-            let both = page.zip(self.face(id));
-            let slant = |f: &'a FaceInfo| f.tweaks.as_deref().and_then(|t| t.slant.as_deref());
-            both.is_some_and(|(a, b)| b.system.is_none() && a.stretch == b.stretch && a.style == b.style && a.weight == b.weight && slant(a) == slant(b))
+    pub fn composite(&self, family: &str, face: u32) -> Arc<Composite> {
+        let Some(page) = self.face(face).filter(|f| f.system.is_none()) else { return Arc::new(Composite::single(face)) };
+        if let Some(c) = self.composites.lock().ok().and_then(|m| m.get(&face).cloned()) {
+            return c;
+        }
+        fn slant(f: &FaceInfo) -> Option<&str> {
+            f.tweaks.as_deref().and_then(|t| t.slant.as_deref())
+        }
+        let alike = |&id: &u32| {
+            self.face(id)
+                .is_some_and(|b| b.system.is_none() && page.stretch == b.stretch && page.style == b.style && page.weight == b.weight && slant(page) == slant(b))
         };
-        cands.iter().rev().copied().filter(alike).chain(page.is_none().then_some(face))
+        let faces = self.family_faces(family).iter().rev().copied().filter(alike).collect();
+        let c = Arc::new(Composite::new(self, faces));
+        if let Ok(mut m) = self.composites.lock() {
+            m.insert(face, c.clone());
+        }
+        c
     }
 
     /// Seleccion CSS Fonts 4 (5.2) dentro de una familia.

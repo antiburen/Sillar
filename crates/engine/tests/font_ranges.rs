@@ -59,7 +59,12 @@ fn each_character_goes_to_the_last_face_of_the_family_that_has_it() {
          @font-face{{font-family:O;src:url(a.ttf?5);unicode-range:U+0061}}\
          @font-face{{font-family:G;src:url(a.ttf?6);unicode-range:U+0400-04FF}}\
          @font-face{{font-family:G;src:url(w.ttf?7);unicode-range:U+0400-04FF}}\
-         </style><p style='font-family:R'>za\u{17c}\u{f3}\u{142}\u{107} g\u{119}</p><p style='font-family:O'>ab</p>\
+         @font-face{{font-family:I;src:url(a.ttf?8);unicode-range:U+0000-00FF}}\
+         @font-face{{font-family:I;src:url(t.ttf?8);unicode-range:U+0061-007A}}\
+         @font-face{{font-family:I;src:url(c.ttf?8);unicode-range:U+0400-04FF, U+0030-0039}}\
+         @font-face{{font-family:I;src:url(w.ttf?8);unicode-range:U+0410-044F}}\
+         @font-face{{font-family:I;src:url(a.ttf?9);unicode-range:U+0035}}\
+         </style><p style='font-family:I'>Ab5 \u{436}</p><p style='font-family:R'>za\u{17c}\u{f3}\u{142}\u{107} g\u{119}</p><p style='font-family:O'>ab</p>\
          <p style='font-family:G'>\u{416}\u{438}</p><script>{MEASURE}</script>"
     )) else {
         return;
@@ -72,8 +77,11 @@ fn each_character_goes_to_the_last_face_of_the_family_that_has_it() {
     yes(&mut t, "same('O', 'PA', 'a') && same('O', 'PT', 'f')");
     // Si la ultima no tiene el glifo, la anterior.
     yes(&mut t, "same('G', 'PA', '\u{416}\u{438}')");
+    // Con muchas caras se buscan por un indice: el orden es el mismo.
+    yes(&mut t, "same('I', 'PA', 'A') && same('I', 'PT', 'bz') && same('I', 'PC', '4\u{436}') && same('I', 'PA', '5')");
+    yes(&mut t, "Math.abs(w('I', 'Ab5') - w('PA', 'A') - w('PT', 'b') - w('PA', '5')) < 0.5");
     // Solo se piden las que tocan algun caracter usado: en R no hay cirilico.
-    assert_eq!(urls(&t), ["a.ttf?1", "a.ttf?5", "a.ttf?6", "t.ttf?2", "t.ttf?4", "w.ttf?7"]);
+    assert_eq!(urls(&t), ["a.ttf?1", "a.ttf?5", "a.ttf?6", "a.ttf?8", "a.ttf?9", "c.ttf?8", "t.ttf?2", "t.ttf?4", "t.ttf?8", "w.ttf?7", "w.ttf?8"]);
     // `check` y `load` miran las caras de los caracteres que se les dan.
     assert_eq!(t.js("[document.fonts.check('20px R', 'a\u{142}'), document.fonts.check('20px R', '\u{436}')].join()"), "true,false");
     t.js("document.fonts.load('20px R', '\u{436}').then(f => window.n = f.length)");
@@ -127,4 +135,46 @@ fn a_worker_splits_a_family_the_same_way() {
     }
     assert_eq!(t.js("document.title"), "2,true");
     assert_eq!(urls(&t), ["a.ttf?1", "t.ttf?2"]);
+}
+
+#[test]
+fn files_that_arrive_together_are_adopted_together() {
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(data) = std::fs::read(dir.join("arial.ttf")) else { return omitida("sin arial.ttf en el sistema") };
+    let url = |n: &str| format!("https://example.test/dir/{n}.ttf");
+    let mut t = Test::scripted();
+    t.resource(&url("a"), "font/ttf", &data);
+    t.host.stalled = vec![url("b"), url("c")];
+    t.load_pending(
+        "<!DOCTYPE html><style>@font-face{font-family:A;src:url(a.ttf)}@font-face{font-family:B;src:url(b.ttf)}\
+         @font-face{font-family:C;src:url(c.ttf)}</style><p style='font-family:A'>a</p><p style='font-family:B'>b</p><p style='font-family:C'>c</p>",
+    );
+    let status = |t: &mut Test| t.js("[...document.fonts].map(f => f.status).join()");
+    // Deja pasar vueltas sin mover el reloj de la pagina; la fuente se abre en otro hilo.
+    let turns = |t: &mut Test, until: &str| {
+        for _ in 0..2000 {
+            t.tick(0);
+            t.paint();
+            if status(t) == until {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        status(t)
+    };
+    let arrive = |t: &mut Test, n: &str| {
+        let id = t.host.requests.iter().find(|r| r.1.url == url(n)).expect("sin pedir").0;
+        t.page.fetch_response(&mut t.host, id, &head(&url(n), "font/ttf"));
+        t.page.fetch_data(&mut t.host, id, &data);
+        t.page.fetch_end(&mut t.host, id, true);
+    };
+    assert_eq!(turns(&mut t, "loaded,loading,loading"), "loaded,loading,loading");
+    // `b` llega enseguida y `c` sigue bajando: se la espera un poco.
+    arrive(&mut t, "b");
+    assert_eq!(turns(&mut t, "loaded,loaded,loading"), "loaded,loading,loading");
+    t.tick(100);
+    assert_eq!(turns(&mut t, "loaded,loaded,loading"), "loaded,loaded,loading");
+    // La ultima no tiene a quien esperar.
+    arrive(&mut t, "c");
+    assert_eq!(turns(&mut t, "loaded,loaded,loaded"), "loaded,loaded,loaded");
 }

@@ -42,6 +42,8 @@ use std::time::{Duration, Instant};
 const WEB_FILE: u32 = 1 << 24;
 const LONG_BLOCK: Duration = Duration::from_secs(3);
 const SHORT_BLOCK: Duration = Duration::from_millis(100);
+/// Lo que se espera a las demas antes de adoptar las que acaban de llegar.
+const GATHER: Duration = Duration::from_millis(100);
 
 enum State {
     Idle,
@@ -60,6 +62,8 @@ struct Face {
     buf: Vec<u8>,
     /// La descarga no cupo: no vale.
     overflow: bool,
+    /// La descarga termino: falta abrir la fuente o adoptarla.
+    arrived: bool,
     /// Cara de un `FontFace` que se carga sin estar en `document.fonts`: no se usa para pintar.
     hidden: bool,
     /// Un script pidio cargarla: entonces su estado dice tambien si una fuente `local()` estaba.
@@ -187,6 +191,8 @@ pub struct WebFonts {
     stale: bool,
     /// Alguna cara cambio de estado desde que se aviso a los scripts.
     progressed: bool,
+    /// Cuando se adoptaron las ultimas que llegaron.
+    adopted: Option<Instant>,
     /// Las fuentes se abren en este hilo (un worker), no en la cola comun.
     inline: bool,
 }
@@ -208,6 +214,7 @@ impl WebFonts {
             waker,
             stale: false,
             progressed: false,
+            adopted: None,
             inline: false,
         }
     }
@@ -361,7 +368,7 @@ impl WebFonts {
                 self.next_id += 1;
                 let family = rule.family.trim().to_lowercase();
                 let (state, buf) = (State::Idle, Vec::new());
-                Face { id: self.next_id, family, rule, state, next: 0, buf, overflow: false, hidden: !shown, asked: false, reported: false }
+                Face { id: self.next_id, family, rule, state, next: 0, buf, overflow: false, arrived: false, hidden: !shown, asked: false, reported: false }
             });
             if face.hidden == shown {
                 // Una cara ya cargada que empieza o deja de usarse cambia la base de fuentes.
@@ -544,6 +551,7 @@ impl WebFonts {
         self.buffered = self.buffered.saturating_sub(f.buf.len());
         f.buf = Vec::new();
         f.overflow = false;
+        f.arrived = false;
         if full {
             f.next = f.rule.sources.len();
         }
@@ -595,6 +603,7 @@ impl WebFonts {
             return self.start(i, now);
         }
         self.buffered = self.buffered.saturating_sub(f.buf.len());
+        f.arrived = true;
         let (buf, tx, waker) = (std::mem::take(&mut f.buf), self.tx.clone(), self.waker.clone());
         let open = move || {
             if tx.send((id, Font::from_bytes(buf, 0).ok())).is_ok() {
@@ -613,6 +622,9 @@ impl WebFonts {
     /// pagina y si alguna cara se descarto (su texto, quiza oculto, pasa a la de reserva).
     pub fn poll(&mut self, now: Instant) -> (Vec<FontRequest>, bool, bool) {
         let (mut retry, mut changed, mut dropped) = (Vec::new(), false, false);
+        if self.held(now).is_some() {
+            return (retry, changed, dropped);
+        }
         while let Ok((id, font)) = self.rx.try_recv() {
             let Some(&i) = self.by_id.get(&id) else { continue };
             let fits = font.as_ref().is_some_and(|f| self.bytes + f.data_bytes() <= FONT_BUDGET);
@@ -638,7 +650,29 @@ impl WebFonts {
             f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: rsm_text::font::fresh_key() };
             changed = true;
         }
+        if changed {
+            self.adopted = Some(now);
+        }
         (retry, changed, dropped)
+    }
+
+    /// Hasta cuando esperan las que van llegando, para adoptarlas juntas: cada adopcion rehace el
+    /// layout entero, y una familia repartida por `unicode-range` trae decenas de archivos.
+    /// Solo mientras quede alguna bajando, y nunca si el plazo de una (`fallback`, `optional`)
+    /// decide si se usa. Un worker no tiene reloj que lo despierte.
+    fn held(&self, now: Instant) -> Option<Instant> {
+        let until = self.adopted? + GATHER;
+        if self.inline || now >= until {
+            return None;
+        }
+        let mut coming = false;
+        for f in self.faces.iter().filter(|f| matches!(f.state, State::Loading { .. })) {
+            if matches!(f.rule.display, FontDisplay::Fallback | FontDisplay::Optional) {
+                return None;
+            }
+            coming |= !f.arrived;
+        }
+        coming.then_some(until)
     }
 
     /// Base de fuentes con las del sistema y las que ya llegaron.
@@ -697,13 +731,13 @@ impl WebFonts {
         false
     }
 
-    /// Proximo final de un plazo de bloqueo.
+    /// Proximo final de un plazo de bloqueo o de espera de [`Self::poll`].
     pub fn next_due(&self, now: Instant) -> Option<Instant> {
         let ends = self.faces.iter().filter_map(|f| match f.state {
             State::Loading { since } => Some(since + block(f.rule.display)),
             _ => None,
         });
-        ends.filter(|t| *t > now).min()
+        ends.filter(|t| *t > now).chain(self.held(now)).min()
     }
 
     pub fn loading(&self) -> bool {

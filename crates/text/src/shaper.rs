@@ -1,7 +1,7 @@
 //! API para layout: itemizacion (bidi, escritura, fuente con fallback por grafema),
 //! shaping con cache por palabra y metricas.
 
-use crate::db::{FaceTweaks, FamilyName, FontDb, FontQuery, is_emoji_presentation};
+use crate::db::{Composite, FaceTweaks, FamilyName, FontDb, FontQuery, is_emoji_presentation};
 use crate::font::{Font, Tag};
 use crate::glyph::Synthesis;
 use crate::shape::{self, ShapeParams, ShapedGlyph};
@@ -212,6 +212,11 @@ fn face_style<'a>(style: &'a TextStyle, tweaks: Option<&FaceTweaks>) -> Cow<'a, 
     Cow::Owned(TextStyle { size: (style.size * t.size).min(MAX_ADJUSTED_SIZE), features, ..style.clone() })
 }
 
+/// La primera cara de la primera fuente candidata.
+fn first_face(chain: &[Arc<Composite>]) -> Option<u32> {
+    chain.first().and_then(|c| c.faces().first().copied())
+}
+
 fn is_cjk(s: Script) -> bool {
     s == Script::HAN || s == Script::HIRAGANA || s == Script::KATAKANA
 }
@@ -287,7 +292,7 @@ impl TextShaper {
         let space = |&id: &u32| self.db.face(id).is_some_and(|f| f.in_range(' '));
         let lang = style.lang.as_deref();
         let found = style.families.iter().find_map(|family| {
-            let first_of = |name: &str| self.db.composite(name, self.db.match_family(name, &style.query)?).find(space);
+            let first_of = |name: &str| self.db.composite(name, self.db.match_family(name, &style.query)?).faces_for(' ').iter().copied().find(space);
             match family {
                 FamilyName::Named(n) => first_of(n),
                 g => g.windows_families_for(lang).iter().find_map(|n| first_of(n)),
@@ -321,9 +326,9 @@ impl TextShaper {
         }
     }
 
-    /// Lista de caras candidatas del estilo (sin fallback).
-    fn chain(&self, style: &TextStyle) -> Vec<u32> {
-        let mut v = Vec::new();
+    /// Fuentes candidatas del estilo (sin fallback).
+    fn chain(&self, style: &TextStyle) -> Vec<Arc<Composite>> {
+        let mut v: Vec<Arc<Composite>> = Vec::new();
         for f in &style.families {
             let names: Vec<String> = match f {
                 FamilyName::Named(n) => vec![n.clone()],
@@ -332,16 +337,16 @@ impl TextShaper {
             for n in names {
                 // Una familia de la pagina repartida por `unicode-range` entra con todas sus caras.
                 if let Some(id) = self.db.match_family(&n, &style.query)
-                    && !v.contains(&id)
+                    && !v.iter().any(|c| c.faces().contains(&id))
                 {
-                    v.extend(self.db.composite(&n, id));
+                    v.push(self.db.composite(&n, id));
                 }
             }
         }
         if let Some(d) = self.default_face(style)
-            && !v.contains(&d)
+            && !v.iter().any(|c| c.faces().contains(&d))
         {
-            v.push(d);
+            v.push(Arc::new(Composite::single(d)));
         }
         v
     }
@@ -392,7 +397,7 @@ impl TextShaper {
             }
             for (r, face) in items {
                 let with = |id: u32| Some((id, self.instance(id, style)?));
-                let Some((used, (font, synth))) = face.and_then(with).or_else(|| chain.first().and_then(|&f| with(f))) else { continue };
+                let Some((used, (font, synth))) = face.and_then(with).or_else(|| first_face(&chain).and_then(with)) else { continue };
                 let tweaks = self.tweaks(used);
                 let own = face_style(style, tweaks);
                 let glyphs = self.shape_item(&font, text, r.clone(), &own, rtl, script);
@@ -415,7 +420,7 @@ impl TextShaper {
     }
 
     /// Primera cara que cubre el grafema `g`. `loaded` guarda las caras ya abiertas.
-    fn pick_face(&self, g: &str, chain: &[u32], style: &TextStyle, loaded: &mut Vec<(u32, Option<Font>)>) -> Option<u32> {
+    fn pick_face(&self, g: &str, chain: &[Arc<Composite>], style: &TextStyle, loaded: &mut Vec<(u32, Option<Font>)>) -> Option<u32> {
         let relevant = || g.chars().filter(|&c| !unicode::is_default_ignorable(c as u32) && !matches!(c as u32, 0xFE0E | 0xFE0F) && !c.is_control());
         let first = relevant().next();
         let wants_emoji = g.contains('\u{FE0F}') || (is_emoji_presentation(first.unwrap_or(' ') as u32) && !g.contains('\u{FE0E}'));
@@ -440,12 +445,15 @@ impl TextShaper {
         {
             return Some(id);
         }
-        for &id in chain {
-            if covers(id) {
-                return Some(id);
+        let key = first.unwrap_or(' ');
+        for set in chain {
+            for &id in set.faces_for(key) {
+                if covers(id) {
+                    return Some(id);
+                }
             }
         }
-        let Some(first) = first else { return chain.first().copied() };
+        let Some(first) = first else { return first_face(chain) };
         let lang = style.lang.as_deref();
         if let Some(id) = self.db.fallback(first, &style.query, lang)
             && covers(id)
@@ -453,8 +461,8 @@ impl TextShaper {
             return Some(id);
         }
         // Al menos el caracter base.
-        let usable = || chain.iter().copied().find(|&id| self.db.face(id).is_some_and(|f| f.in_range(first)));
-        self.db.fallback(first, &style.query, lang).or_else(usable).or(chain.first().copied())
+        let usable = || chain.iter().flat_map(|c| c.faces_for(first)).copied().find(|&id| self.db.face(id).is_some_and(|f| f.in_range(first)));
+        self.db.fallback(first, &style.query, lang).or_else(usable).or_else(|| first_face(chain))
     }
 
     /// Da forma a un item (una fuente) usando la cache de palabras.
