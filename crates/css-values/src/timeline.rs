@@ -1,10 +1,11 @@
-//! Lineas de tiempo de las animaciones: `animation-duration`, `animation-timeline` y las
+//! Lineas de tiempo de las animaciones: `animation-duration`, `animation-timeline`, `timeline-scope` y las
 //! `scroll-timeline-*` (scroll-animations-1).
 
 use crate::context::Ctx;
 use crate::parser::Parser;
 use crate::util::lower;
-use crate::values::{CssValue, Ident, Time, keywords};
+use crate::values::{CssValue, Ident, Time, keywords, write_joined};
+use std::rc::Rc;
 
 /// `animation-duration`: sin valor es `auto`, el inicial. Con el reloj vale lo que `0s`; con una
 /// linea de desplazamiento, la linea entera.
@@ -122,6 +123,45 @@ impl CssValue for TimelineName {
         match &self.0 {
             None => out.push_str("none"),
             Some(n) => n.write(out),
+        }
+    }
+}
+
+/// `timeline-scope`: los nombres de linea que no salen del subarbol (scroll-animations-1,
+/// apendice B).
+#[derive(Clone, PartialEq, Debug)]
+pub enum TimelineScope {
+    None,
+    All,
+    Names(Rc<[Ident]>),
+}
+
+impl TimelineScope {
+    pub fn covers(&self, name: &str) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Names(names) => names.iter().any(|n| &*n.0 == name),
+        }
+    }
+}
+
+impl CssValue for TimelineScope {
+    fn parse(p: &mut Parser, _: &Ctx) -> Option<Self> {
+        if p.keyword("none") {
+            return Some(Self::None);
+        }
+        if p.keyword("all") {
+            return Some(Self::All);
+        }
+        p.comma_list(dashed).map(|names| Self::Names(names.into()))
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::None => out.push_str("none"),
+            Self::All => out.push_str("all"),
+            Self::Names(names) => write_joined(names, ", ", out),
         }
     }
 }

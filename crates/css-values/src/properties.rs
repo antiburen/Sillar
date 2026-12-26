@@ -498,6 +498,7 @@ properties! {
             one(AnimationTimeline::Auto);
         scroll_timeline_name "scroll-timeline-name": List<TimelineName> = one(TimelineName(None));
         scroll_timeline_axis "scroll-timeline-axis": List<TimelineAxis> = one(TimelineAxis::Block);
+        timeline_scope "timeline-scope": TimelineScope = TimelineScope::None;
     }
     group Misc misc false {
         content "content": Content = Content::Normal;

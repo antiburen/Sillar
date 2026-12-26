@@ -581,7 +581,7 @@ impl Animations {
             }
         }
         for id in changed.into_iter().take(room) {
-            if (LonghandId::transition_property.index()..=LonghandId::scroll_timeline_axis.index()).contains(&id.index()) {
+            if (LonghandId::transition_property.index()..=LonghandId::timeline_scope.index()).contains(&id.index()) {
                 continue;
             }
             let Some((i, _)) = listed(id) else { continue };
@@ -1246,7 +1246,7 @@ impl Animation {
             duration: if self.link.as_ref().is_some_and(|l| l.shared_out) { 0.0 } else { self.duration },
             count: self.count,
             // Si no dura nada, su final es el principio: esta acabada donde haya recorrido.
-            timeline: self.link.as_ref().map(|l| l.progress().map(|p| if self.count.is_finite() && self.whole() <= 0.0 { 1.0 } else { p })),
+            timeline: self.link.as_ref().map(|l| l.progress().map(|p| if self.whole() <= 0.0 { 1.0 } else { p })),
             direction: self.direction,
             fill: self.fill,
             easing: Easing::Linear,

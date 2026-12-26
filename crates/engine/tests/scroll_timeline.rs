@@ -77,9 +77,6 @@ fn los_nombres_se_buscan_en_los_ancestros_y_el_documento_tambien_se_desplaza() {
     let shadowed = format!("{by_name} #c {{ scroll-timeline-name: --t }}");
     let mut t = page(&shadowed, PLAIN);
     assert_eq!(scroll(&mut t, 200), "1");
-    // Un hermano no se ve sin `timeline-scope`.
-    let mut t = page(by_name, "<div id=s><div id=c></div></div><div id=a></div>");
-    assert_eq!(scroll(&mut t, 200), "1");
     // `scroll(root)` y `scroll()` fuera de toda caja siguen al documento.
     for timeline in ["scroll(root)", "scroll()"] {
         let css = format!("#a {{ animation: f linear; animation-timeline: {timeline}; position: fixed; top: 0 }} #big {{ height: 3000px }}");
@@ -269,6 +266,9 @@ fn como_se_leen_y_se_escriben() {
         ("scroll-timeline", "--a block, --b inline", "--a, --b inline"),
         ("scroll-timeline-name", "none, --b", "none, --b"),
         ("scroll-timeline-axis", "x, y", "x, y"),
+        ("timeline-scope", "none", "none"),
+        ("timeline-scope", "all", "all"),
+        ("timeline-scope", "--a,--b", "--a, --b"),
     ] {
         assert_eq!(read(property, value), format!("true|{property}: {text};|{text}"));
     }
@@ -281,14 +281,134 @@ fn como_se_leen_y_se_escriben() {
         ("scroll-timeline-name", "b"),
         ("view-timeline-name", "--a"),
         ("animation-range", "entry"),
-        ("timeline-scope", "all"),
+        ("timeline-scope", "a"),
+        ("timeline-scope", "all, --a"),
     ] {
         assert!(read(property, value).starts_with("false|"), "{property}: {value}");
     }
-    // La abreviatura devuelve la linea a la inicial y no admite otra.
-    assert_eq!(t.js("a.style.cssText = 'animation-timeline: scroll(); animation: f 1s'; a.style.animationTimeline"), "auto");
-    assert_eq!(t.js("a.style.cssText = 'animation: f 1s; animation-timeline: scroll()'; [a.style.animation, getComputedStyle(a).animation].join('|')"), "|");
-    assert_eq!(t.js("a.style.cssText = 'animation: f linear'; [a.style.animation, getComputedStyle(a).animation].join('|')"), "linear f|linear f");
+}
+
+#[test]
+fn la_abreviatura_lleva_la_linea_y_vuelve_a_dar_lo_mismo() {
+    // css-animations-2 4.13, escrita como manda CSSOM: lo mas corto que se lee igual.
+    let mut t = page("", PLAIN);
+    for (value, text) in [
+        ("f --x", "f --x"),
+        // Un `--x` suelto nombra los fotogramas clave, que van antes en la gramatica.
+        ("--x", "--x"),
+        ("none none --x", "none none --x"),
+        ("both none --x", "both none --x"),
+        ("none foo none", "none foo none"),
+        ("f scroll()", "f scroll()"),
+        ("scroll(root) f 1s linear", "1s linear f scroll(root)"),
+        ("0s f scroll()", "0s f scroll()"),
+        ("auto 1s f", "auto 1s f"),
+        ("f linear", "linear f"),
+        ("f scroll(), 2s g --x", "f scroll(), 2s g --x"),
+    ] {
+        assert_eq!(t.js(&format!("a.style.cssText = ''; a.style.animation = '{value}'; a.style.animation")), text, "{value}");
+    }
+    assert_eq!(t.js("a.style.cssText = 'animation: f scroll()'; getComputedStyle(a).animation"), "f scroll()");
+    assert_eq!(t.js("a.style.cssText = 'animation: f 1s; animation-timeline: --x'; a.style.animation"), "1s f --x");
+    assert_eq!(t.js("a.style.cssText = 'animation: f 1s; animation-timeline: auto, auto'; a.style.animation"), "");
+    assert_eq!(t.js("a.style.cssText = 'animation: f'; a.style.animationTimeline = 'scroll()'; a.style.animation = 'g'; a.style.animationTimeline"), "auto");
+    // Un `auto` solo vale para todas las capas.
+    assert_eq!(t.js("a.style.cssText = 'animation: f, g'; a.style.animationTimeline = 'auto'; a.style.animation"), "f, g");
+    // Cualquier combinacion de las partes que se confunden se escribe y se lee igual.
+    let lost = t.js(
+        "const parts = ['animationName', 'animationDuration', 'animationTimingFunction', 'animationDelay', 'animationIterationCount',
+             'animationDirection', 'animationFillMode', 'animationPlayState', 'animationTimeline'];
+         const read = () => parts.map(p => a.style[p]);
+         const lost = [];
+         let n = 0;
+         for (const name of ['none', 'f', '--x', 'auto', 'ease', 'infinite', 'normal', 'both', 'paused'])
+         for (const duration of ['auto', '0s', '1s']) for (const delay of ['0s', '1s']) for (const fill of ['none', 'both'])
+         for (const timeline of ['auto', 'none', '--x', '--y', 'scroll()']) {
+             a.style.cssText = '';
+             a.style.animation = 'x';
+             Object.assign(a.style, { animationName: name, animationDuration: duration, animationDelay: delay, animationFillMode: fill, animationTimeline: timeline });
+             const one = read(), text = a.style.animation;
+             a.style.cssText = '';
+             a.style.animation = text;
+             const two = read();
+             // Con el reloj `0s` y `auto` son lo mismo.
+             if (timeline === 'auto' && one[1] === '0s') one[1] = two[1];
+             if (one.join() !== two.join()) lost.push(text + ' <- ' + one.join());
+             n++;
+         }
+         n + ' ' + lost.slice(0, 5).join(' ; ')",
+    );
+    assert_eq!(lost, "540 ");
+}
+
+#[test]
+fn los_nombres_valen_en_todo_el_documento_salvo_lo_que_se_acota() {
+    // scroll-animations-1 4.2 y apendice B.
+    let css =
+        "#a { animation: f linear; animation-timeline: --t } .t { scroll-timeline: --t; width: 100px; height: 100px; overflow: auto } .in { height: 500px }
+        .scope { timeline-scope: --t } .all { timeline-scope: all } .other { timeline-scope: --u }";
+    let timeline = |id: &str| format!("<div class=t id={id}><div class=in></div></div>");
+    let (s, later, a) = (timeline("s"), timeline("s2"), "<div id=a></div>");
+    // Lo que se ve con `#s` desplazado a la mitad y el resto arriba.
+    for (body, shown) in [
+        // Un hermano, antes o despues.
+        (format!("{s}{a}"), "0.5"),
+        (format!("{a}{s}"), "0.5"),
+        (format!("<div>{a}</div><div><div>{s}</div></div>"), "0.5"),
+        // De varios, el ultimo en el orden del arbol.
+        (format!("{a}{s}{later}"), "0"),
+        (format!("{a}{later}{s}"), "0.5"),
+        // `timeline-scope` no deja ver fuera ni desde fuera: sin declarante, la linea esta inactiva.
+        (format!("<div class=scope>{a}</div>{s}"), "1"),
+        (format!("{a}<div class=scope>{s}</div>"), "1"),
+        (format!("{a}<div class=all>{s}</div>"), "1"),
+        (format!("<div class=scope>{a}{s}</div>{later}"), "0.5"),
+        (format!("{a}{s}<div class=scope>{later}</div>"), "0.5"),
+        // Otro nombre no acota este.
+        (format!("<div class=other>{a}</div>{s}"), "0.5"),
+    ] {
+        let mut t = page(css, &body);
+        assert_eq!(scroll(&mut t, 200), shown, "{body}");
+    }
+    // El propio declarante que ademas acota solo lo ven sus descendientes.
+    let own = format!("{css} #s {{ timeline-scope: --t }}");
+    let mut t = page(&own, &format!("{s}{a}"));
+    assert_eq!(scroll(&mut t, 200), "1");
+    let mut t = page(&own, "<div class=t id=s><div class=in><div id=a></div></div></div>");
+    assert_eq!(scroll(&mut t, 200), "0.5");
+    // Lo que cambia despues se vuelve a buscar.
+    let mut t = page(css, &format!("<div id=box>{a}</div>{s}"));
+    assert_eq!(scroll(&mut t, 200), "0.5");
+    for (script, shown) in [
+        ("box.className = 'scope'", "1"),
+        ("box.className = ''", "0.5"),
+        ("box.insertAdjacentHTML('afterend', ''); document.body.appendChild(s.cloneNode(true)).id = 's2'", "0"),
+        ("s2.remove()", "0.5"),
+        ("s.style.scrollTimelineName = 'none'", "1"),
+    ] {
+        t.js(script);
+        turn(&mut t);
+        assert_eq!(t.js("op()"), shown, "{script}");
+    }
+}
+
+#[test]
+fn buscar_nombres_no_recorre_el_arbol_por_cada_animacion() {
+    let cost = |named: &str, n: usize| {
+        let body = format!("<div id=s><div id=c><div id=a></div>{}</div></div>", "<p><i></i></p>".repeat(n));
+        let css = format!("#s {{ scroll-timeline: --t }} i {{ animation: f linear; animation-timeline: {named} }}");
+        let mut t = page(&format!("#c {{ overflow: hidden }} {css}"), &body);
+        for y in [50, 100, 150, 200, 250] {
+            scroll(&mut t, y);
+        }
+        t.page.timeline_name_visits()
+    };
+    // Sin nombres no hay indice.
+    assert_eq!(cost("scroll()", 200), 0);
+    assert_eq!(cost("auto", 200), 0);
+    // Con 200 que lo siguen: el arbol una vez y despues lo que se recalcula, no 200 veces.
+    let visits = cost("--t", 200);
+    assert!((400..3000).contains(&visits), "{visits}");
 }
 
 #[test]
@@ -306,6 +426,11 @@ fn como_dice_la_norma_en_los_bordes() {
         assert_eq!(scroll(&mut t, 200), shown, "{style}");
         assert_eq!(t.js("seen.join()"), "start,end", "{style}");
     }
+    // Vueltas sin fin duran cero: acabada con cualquier tiempo (web-animations-1 4.5.17).
+    let mut t = page("#a { animation: f linear infinite; animation-timeline: scroll() }", PLAIN);
+    t.js("var done = 0; a.getAnimations()[0].finished.then(() => done++)");
+    turn(&mut t);
+    assert_eq!(t.js("[a.getAnimations()[0].playState, done].join()"), "finished,1");
     // Sin duracion, acabada esta en cuanto hay recorrido.
     let mut t = page("#a { animation: f 0s linear; animation-timeline: scroll() }", PLAIN);
     scroll(&mut t, 100);

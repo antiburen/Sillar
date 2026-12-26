@@ -154,6 +154,12 @@ impl Animations {
         !self.linked.is_empty()
     }
 
+    /// Alguna ligada sigue una linea por su nombre.
+    pub fn names_timelines(&self) -> bool {
+        let named = |a: &Animation| a.link.as_ref().is_some_and(|l| matches!(l.timeline, AnimationTimeline::Name(_)));
+        self.linked.iter().any(|k| self.targets.get(k).is_some_and(|t| t.animations.iter().any(named)))
+    }
+
     /// Hay algo que medir aunque no se haya desplazado nada; lo olvida.
     pub fn take_unmeasured(&mut self) -> bool {
         std::mem::take(&mut self.unmeasured)

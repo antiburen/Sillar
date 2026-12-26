@@ -585,11 +585,6 @@ fn border_image(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     any.then(|| ids.iter().zip(v).map(|(id, x)| (*id, x.unwrap_or_else(|| initial(*id)))).collect())
 }
 
-/// Las que una abreviatura devuelve a su valor inicial sin admitirlas en su texto.
-fn reset_only(id: LonghandId) -> bool {
-    id == L::animation_timeline
-}
-
 /// Capas de `transition` o `animation`: cada componente va a la primera propiedad libre que
 /// lo acepte, en el orden de `ids`.
 fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
@@ -599,11 +594,15 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
         let mut layer: Vec<Option<PropertyValue>> = vec![None; ids.len()];
         let mut any = false;
         'component: while !matches!(p.peek(), None | Some(Token::Comma)) {
-            // El nombre de la animacion y la propiedad de la transicion se prueban al final: casi
-            // todo es un identificador valido, tambien `ease` o `linear`.
-            let name = |i: &usize| matches!(ids[*i], L::animation_name | L::transition_property);
-            let order = (0..ids.len()).filter(|i| !name(i));
-            for i in order.chain((0..ids.len()).filter(name)).filter(|i| !reset_only(ids[*i])) {
+            // El nombre de la animacion y la propiedad de la transicion se prueban despues: casi
+            // todo es un identificador valido, tambien `ease` o `linear`. La linea, tras el nombre:
+            // un `--x` suelto nombra los fotogramas clave.
+            let rank = |i: usize| match ids[i] {
+                L::animation_timeline => 2,
+                L::animation_name | L::transition_property => 1,
+                _ => 0,
+            };
+            for i in (0..3).flat_map(|r| (0..ids.len()).filter(move |i| rank(*i) == r)) {
                 if layer[i].is_some() {
                     continue;
                 }
@@ -643,9 +642,6 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
     ids.iter()
         .zip(columns)
         .map(|(id, items)| {
-            if reset_only(*id) {
-                return Some((*id, initial(*id)));
-            }
             let text = items.join(", ");
             let toks = crate::token::tokenize(&text);
             let inner = Ctx::parse_time(quirks, cx.base);
@@ -1203,15 +1199,15 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             css[..n].join(" / ")
         }
         S::Transition | S::Animation => {
-            let ids = sh.longhands();
-            // Con otra linea de tiempo que la inicial no hay como escribirla.
-            if ids.iter().zip(&css).any(|(id, v)| reset_only(*id) && *v != "auto") {
-                return None;
-            }
-            let lists: Vec<Vec<&str>> = css.iter().zip(ids).filter(|(_, id)| !reset_only(**id)).map(|(s, _)| split_list(s)).collect();
+            let mut lists: Vec<Vec<&str>> = css.iter().map(|s| split_list(s)).collect();
             let n = lists[0].len();
-            lists.iter().all(|l| l.len() == n).then_some(())?;
             let animation = matches!(sh, S::Animation);
+            // Un `auto` solo es el reloj en todas las capas: las listas cortas se repiten
+            // (css-animations-2 4), y asi se lee lo computado de quien no nombra linea.
+            if animation && lists[8] == ["auto"] {
+                lists[8] = vec!["auto"; n];
+            }
+            lists.iter().all(|l| l.len() == n).then_some(())?;
             let layers: Vec<String> = (0..n).map(|layer| timed_text(animation, &lists.iter().map(|l| l[layer]).collect::<Vec<_>>())).collect();
             layers.join(", ")
         }
@@ -1258,24 +1254,50 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
 }
 
 /// Una capa de `transition` o `animation` como la escriben Chrome y Firefox: callando lo que vale
-/// lo de siempre. `parts` va en el orden de las propiedades de la abreviatura: la primera es el
-/// nombre y la segunda la duracion.
+/// lo de siempre, salvo que sin ello lo escrito se leyera de otra forma. `parts` va en el orden de
+/// las propiedades de la abreviatura: la primera es el nombre, la segunda la duracion y, en
+/// `animation`, la ultima la linea de tiempo.
 fn timed_text(animation: bool, parts: &[&str]) -> String {
-    let defaults: &[&str] = if animation { &["0s", "ease", "0s", "1", "normal", "none", "running"] } else { &["0s", "ease", "0s", "normal"] };
+    let defaults: &[&str] = if animation { &["0s", "ease", "0s", "1", "normal", "none", "running", "auto"] } else { &["0s", "ease", "0s", "normal"] };
+    let (name, unnamed) = (parts[0], if animation { "none" } else { "all" });
     // Con retraso, la duracion no se puede callar: el retraso se leeria como ella.
     let delayed = parts.get(3).is_some_and(|d| *d != "0s");
-    let mut out: Vec<&str> = parts
-        .iter()
-        .skip(1)
-        .zip(defaults)
-        .enumerate()
-        .filter(|(i, (v, d))| (v != d && !(*i == 0 && **v == "auto")) || (*i == 0 && delayed))
-        .map(|(_, (v, _))| *v)
-        .collect();
-    let (name, unnamed) = (parts[0], if animation { "none" } else { "all" });
-    if name != unnamed {
+    let timeline = if animation { parts[8] } else { "auto" };
+    // Tras un `--x` suelto va el nombre, y `none` es antes relleno y nombre que linea.
+    let after_name = timeline == "none" || timeline.starts_with("--");
+    let named = name != unnamed || (animation && after_name);
+    // Un nombre que es tambien palabra de otra parte solo se lee como nombre con esa ya escrita.
+    let takes = |i: usize| {
+        let words: &[&str] = match i {
+            0 => &["auto"],
+            1 => &["linear", "ease", "ease-in", "ease-out", "ease-in-out", "step-start", "step-end"],
+            3 => &["infinite"],
+            4 => &["normal", "reverse", "alternate", "alternate-reverse"],
+            5 => &["forwards", "backwards", "both"],
+            6 => &["running", "paused"],
+            _ => &[],
+        };
+        animation && words.iter().any(|w| name.eq_ignore_ascii_case(w))
+    };
+    let mut out: Vec<&str> = Vec::new();
+    for (i, (v, default)) in parts.iter().skip(1).zip(defaults).enumerate() {
+        let needed = match i {
+            // Con el reloj `auto` es `0s`; con otra linea, no.
+            0 => delayed || takes(0) || (*v != "auto" && (timeline != "auto" || v != default)),
+            5 => v != default || takes(5) || timeline == "none" || (after_name && name == unnamed),
+            7 => false,
+            _ => v != default || takes(i),
+        };
+        if needed {
+            out.push(v);
+        }
+    }
+    if named {
         // El nombre de la animacion va al final; la propiedad de la transicion, al principio.
         out.insert(if animation { out.len() } else { 0 }, name);
+    }
+    if timeline != "auto" {
+        out.push(timeline);
     }
     if out.is_empty() {
         out.push(unnamed);

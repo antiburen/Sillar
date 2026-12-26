@@ -404,23 +404,25 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   las líneas de tiempo de desplazamiento (abajo), `rangeStart`/`rangeEnd`, y el estado pendiente (`pending` es siempre falso y `ready` ya está cumplida). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
   un temporizador y no con el fotograma.
-- Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()` o un nombre, `scroll-timeline`
-  (`-name`, `-axis`) y `animation-duration: auto`, sobre el documento y cajas con desplazamiento; el nombre se busca en
-  el elemento y sus ancestros, como Chrome (el borrador lo hace visible en todo el documento; irá con
-  `timeline-scope`). No hay `view()` ni `view-timeline`, `animation-range`, `timeline-scope`, ni las interfaces
+- Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()` o un nombre (tambien en la
+  abreviatura `animation`), `scroll-timeline` (`-name`, `-axis`), `timeline-scope` y `animation-duration: auto`, sobre el
+  documento y cajas con desplazamiento. No hay `view()` ni `view-timeline`, `animation-range`, ni las interfaces
   `ScrollTimeline` y `ViewTimeline` (ni `animate({timeline})`): en las animaciones de `getAnimations()` que siguen un
   desplazamiento, `currentTime`, `startTime`, `timeline` y `getComputedTiming().progress` son `null` (Chrome da tantos
   por ciento), la duración `auto` se da como `0`, y `currentTime =`, `finish()`, `playbackRate` o cambiar sus
   fotogramas clave desde un guion no las mueven o las sueltan de la línea (`pause()`, `play()` y `cancel()` sí van).
-  Con vueltas sin fin, `playState` es `finished` solo al final del recorrido, como en Chrome (web-animations pondría
-  su final al principio). `elapsedTime` de sus sucesos sale de los tiempos escritos, en segundos (la norma no fija la
-  unidad con tantos por ciento). Los sucesos de un mismo fotograma no se ordenan entre ligadas y no ligadas.
+  `elapsedTime` de sus sucesos sale de los tiempos escritos, en segundos (la norma no fija la unidad con tantos por
+  ciento). Los sucesos de un mismo fotograma no se ordenan entre ligadas y no ligadas.
   Se miden una vez por fotograma en el hilo de la página, así que al desplazar van un fotograma por detrás del
   compositor y se quedan quietas mientras un guion ocupa el hilo (Chrome las mueve en el compositor). Al imprimir, las
   del documento no tienen efecto. `CSS.supports` solo admite lo que hay.
-  Dos cosas donde css-animations-2 dice otra cosa y se sigue a Chrome y a WPT: la línea no se escribe en la
-  abreviatura `animation` (solo la reinicia), y una duración dada se reparte en proporción (web-animations-2) en vez de
-  tratarse como `auto`.
+  Los borradores se contradicen en la duración: css-animations-2 4.1 dice que con una línea de desplazamiento un tiempo
+  escrito se trata como `auto`; scroll-animations-1 4 y web-animations-2 2.3 piden repartirlo en proporción, y eso se
+  hace (con solo duración da lo mismo).
+  Fallan a propósito, en WPT, subpruebas que piden que la abreviatura no admita ni escriba la línea, cuando
+  css-animations-2 4.13 la pone en la gramática: cinco de `scroll-animations/css/animation-shorthand.html` (dos la dan
+  por no válida, dos piden no escribirla y una que tres capas dejen un solo `auto`) y dos de
+  `css/css-animations/parsing/animation-shorthand.html` (piden `auto` y no `auto, auto` con dos capas).
 - Pantalla completa: sin bloqueo del teclado (`navigator.keyboard.lock`, `keyboardLock`), sin elegir pantalla (`screen`),
   `navigationUI` se valida y no cambia nada, sin `:-webkit-full-screen-ancestor`, y no entran `<object>`/`<embed>` ni los
   documentos creados por script.

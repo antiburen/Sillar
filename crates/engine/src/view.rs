@@ -507,6 +507,8 @@ pub(crate) struct View {
     timelines_echo: Option<(u64, (f32, f32))>,
     /// Pasadas de layout en la ultima medida.
     timelines_layout: u64,
+    /// Quien declara nombres de linea, mientras alguna animacion siga uno.
+    pub(crate) timeline_names: Option<Box<rsm_scroll_timeline::Names>>,
     /// Las mide el fotograma de los scripts: un desplazamiento aislado espera al siguiente.
     timelines_by_frame: bool,
     /// Quedo un desplazamiento sin medir y hace falta otro fotograma.
@@ -699,6 +701,7 @@ impl View {
             timelines_seen: None,
             timelines_echo: None,
             timelines_layout: 0,
+            timeline_names: None,
             timelines_by_frame: false,
             timelines_deferred: false,
             scroll_gen: 0,
@@ -2365,7 +2368,7 @@ impl View {
         self.timeline_passes += 1;
         self.timelines_layout = self.layout_passes;
         let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
-        let moved = rsm_scroll_timeline::update(&mut self.anims, &page);
+        let moved = rsm_scroll_timeline::update(&mut self.anims, &page, &mut self.timeline_names);
         if moved {
             self.animate = true;
             self.flush(doc, now);
@@ -2381,7 +2384,7 @@ impl View {
     pub(crate) fn hide_document_timelines(&mut self, doc: &Document, now: Instant) -> bool {
         let Some(root) = self.root.filter(|_| self.anims.has_timelines()) else { return false };
         let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
-        let hidden = rsm_scroll_timeline::hide_document(&mut self.anims, &page);
+        let hidden = rsm_scroll_timeline::hide_document(&mut self.anims, &page, &mut self.timeline_names);
         if hidden {
             self.animate = true;
             self.flush(doc, now);

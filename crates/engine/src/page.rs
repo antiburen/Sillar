@@ -1646,6 +1646,12 @@ impl Page {
         self.doc.as_ref().map_or(0, |d| d.view.timeline_passes)
     }
 
+    /// Elementos que miro el indice de nombres de linea; 0 sin animaciones que sigan uno.
+    #[doc(hidden)]
+    pub fn timeline_name_visits(&self) -> u64 {
+        self.doc.as_ref().and_then(|d| d.view.timeline_names.as_ref()).map_or(0, |n| n.visited())
+    }
+
     /// Cajas que colocaron de nuevo las pasadas de layout del documento actual.
     pub fn boxes_laid_out(&self) -> u64 {
         self.doc.as_ref().map_or(0, |d| d.view.boxes_laid_out)
