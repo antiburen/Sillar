@@ -645,3 +645,19 @@ fn clip_paths_follow_the_document_and_the_pointer() {
     t.js("a.style.clipPath = 'polygon(50px 0, 100px 0, 100px 100px, 50px 100px)'");
     assert_eq!(t.js(at), "under,a");
 }
+
+#[test]
+fn measuring_a_box_leaves_the_styles_of_hidden_drawings_for_whoever_uses_them() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>.a rect { width: 10px; height: 10px } .b rect { width: 30px; height: 10px }</style>\
+         <div style='display: none'><svg><symbol id=s class=a><rect /></symbol></svg></div>\
+         <svg width=40 height=20><use id=u href='#s' /></svg><p id=p>x</p>",
+    );
+    let before = t.page.svg_style_passes();
+    t.js("for (let i = 0; i < 20; i++) { p.style.width = 50 + i + 'px'; p.offsetWidth; p.scrollWidth; p.clientHeight; p.getBoundingClientRect(); }");
+    assert!(t.page.svg_style_passes() <= before + 1, "{} -> {}", before, t.page.svg_style_passes());
+    // Quien lo dibuja o lo mide ve el estilo de ahora, tambien despues de medir una caja.
+    let r = t.js("document.getElementById('s').setAttribute('class', 'b'); p.offsetWidth; document.getElementById('u').getBBox().width");
+    assert_eq!(r, "30");
+}

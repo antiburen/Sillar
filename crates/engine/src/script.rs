@@ -674,6 +674,14 @@ impl Bridge {
         })
     }
 
+    /// Como [`Bridge::fresh`], para medir cajas de HTML.
+    fn boxes<R>(&mut self, doc: &Document, d: R, f: impl FnOnce(&mut View) -> R) -> R {
+        self.view(d, |v, now| {
+            v.flush_for_boxes(doc, now);
+            f(v)
+        })
+    }
+
     /// Es el de una emergente que aun no tiene pagina: lo que es de una pagina (historial,
     /// `sessionStorage`, permisos) no se toma de la de quien la abrio.
     fn asleep(&mut self) -> bool {
@@ -883,10 +891,12 @@ impl w::Host for Bridge {
         })
     }
     fn client_rects(&mut self, doc: &Document, node: NodeId) -> Vec<w::Rect> {
-        self.fresh(doc, Vec::new(), |v| match crate::svg::page(v, doc).client_rect(node) {
-            Some(r) => vec![rect(r)],
-            None => v.layout.client_rects(node).into_iter().map(rect).collect(),
-        })
+        if doc.element(node).is_some_and(|e| e.namespace == rsm_dom::Namespace::Svg)
+            && let Some(r) = self.fresh(doc, None, |v| crate::svg::page(v, doc).client_rect(node))
+        {
+            return vec![rect(r)];
+        }
+        self.boxes(doc, Vec::new(), |v| v.layout.client_rects(node).into_iter().map(rect).collect())
     }
     fn range_rects(&mut self, doc: &Document, start: (NodeId, u32), end: (NodeId, u32)) -> Vec<w::Rect> {
         self.fresh(doc, Vec::new(), |v| {
@@ -982,7 +992,7 @@ impl w::Host for Bridge {
         self.view(w::FontProgress::default(), |v, now| v.font_progress(doc, now))
     }
     fn scroll_metrics(&mut self, doc: &Document, node: Option<NodeId>) -> w::ScrollMetrics {
-        self.fresh(doc, w::ScrollMetrics::default(), |v| {
+        self.boxes(doc, w::ScrollMetrics::default(), |v| {
             let root = doc.document_element();
             let Some(n) = node.or(root) else { return w::ScrollMetrics::default() };
             let m = v.layout.scroll_metrics(n);
@@ -1013,7 +1023,7 @@ impl w::Host for Bridge {
         })
     }
     fn offset_box(&mut self, doc: &Document, node: NodeId) -> w::OffsetBox {
-        self.fresh(doc, w::OffsetBox::default(), |v| {
+        self.boxes(doc, w::OffsetBox::default(), |v| {
             let Some(r) = v.layout.offset_rect(doc, node) else { return w::OffsetBox::default() };
             w::OffsetBox {
                 parent: v.layout.offset_parent(doc, node),
@@ -1090,7 +1100,7 @@ impl w::Host for Bridge {
         self.fresh(doc, (0.0, 0.0, 16.0), |v| crate::svg::page(v, doc).viewport(node))
     }
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<w::BoxSizes> {
-        self.fresh(doc, None, |v| {
+        self.boxes(doc, None, |v| {
             let (mut b, mut cw, mut ch) = Bridge::content_size(v, node)?;
             let st = v.styles.style(node)?;
             // Una caja en linea no tiene tamano que observar; una reemplazada, si.

@@ -549,6 +549,8 @@ pub(crate) struct View {
     script_faces_changes: u64,
     /// La pasada en curso la pidio un script: ver [`View::flush_for_script`].
     script_flush: bool,
+    /// La pide para medir una caja: ver [`View::flush_for_boxes`].
+    boxes_flush: bool,
     /// Cuenta los cambios de estilo, para las caches de pintura.
     pub style_gen: u64,
     /// Cuenta los cambios de desplazamiento (del documento o de una caja).
@@ -561,6 +563,8 @@ pub(crate) struct View {
     /// Estilos de lo que muestran los `<use>` sin tener caja, con la pasada y la version del
     /// documento con que se calcularon.
     pub svg_hidden: ((u64, u64), crate::svg::Hidden),
+    /// Veces que se calcularon (para las pruebas).
+    pub svg_hidden_passes: u32,
     /// `<use>` de SVG del documento, al dia con las inserciones; `None` hasta buscarlos una vez.
     svg_uses: Option<Vec<NodeId>>,
     /// Las animaciones SMIL.
@@ -725,11 +729,13 @@ impl View {
             synced_faces: (0, 0),
             script_faces_changes: 0,
             script_flush: false,
+            boxes_flush: false,
             style_gen: 0,
             scrolls: 0,
             images_due: None,
             images_checked: 0,
             svg_hidden: ((u64::MAX, 0), Default::default()),
+            svg_hidden_passes: 0,
             svg_uses: None,
             smil: Default::default(),
             nodes_removed: false,
@@ -1659,9 +1665,11 @@ impl View {
             }
         }
         let key = (self.styles.restyle_generation(), doc.version());
-        let changed = key != self.svg_hidden.0;
+        let wanted = !self.boxes_flush || self.smil.any() || self.layout.has_islands();
+        let changed = wanted && key != self.svg_hidden.0;
         if changed {
             self.svg_hidden.0 = key;
+            self.svg_hidden_passes += 1;
             let st = state(&self.ui, &self.shared, doc);
             crate::svg::page_hidden_styles(doc, &mut self.styles, &st, &mut self.svg_uses, &mut self.svg_hidden.1);
         }
@@ -1757,6 +1765,15 @@ impl View {
         self.script_flush = !self.fonts.has_local();
         self.flush(doc, now);
         self.script_flush = false;
+    }
+
+    /// Como [`View::flush_for_script`], para medir una caja de HTML: los estilos de lo que dibujan
+    /// los `<use>` sin tener caja, que no la mueven, esperan a quien los use. Una pagina que alterna
+    /// cambios y medidas los pedia en cada una.
+    pub fn flush_for_boxes(&mut self, doc: &Document, now: Instant) {
+        self.boxes_flush = true;
+        self.flush_for_script(doc, now);
+        self.boxes_flush = false;
     }
 
     /// Busca las fuentes web que hacen falta si algo pudo cambiarlas.

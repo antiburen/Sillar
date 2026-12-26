@@ -1786,6 +1786,11 @@ impl Page {
         self.doc.as_ref().map_or((0, 0), |d| (d.view.images_checked, d.view.anims.checked))
     }
 
+    /// Veces que se calcularon los estilos de lo que los `<use>` muestran sin tener caja.
+    pub fn svg_style_passes(&self) -> u32 {
+        self.doc.as_ref().map_or(0, |d| d.view.svg_hidden_passes)
+    }
+
     /// No queda trabajo en otros hilos cuyo resultado cambie lo pintado.
     pub fn idle(&self) -> bool {
         self.doc.as_ref().is_none_or(|d| d.parsed && !d.busy() && !d.view.shared.images.borrow().decoding() && !d.view.offload.pending())
