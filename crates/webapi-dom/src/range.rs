@@ -9,7 +9,7 @@ use rsm_webapi_core::blank::{Holder, holder};
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::domcore::{self, child_count, index_of, is_inclusive_ancestor, node_length, root_of};
 use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::node::arg_node;
+use rsm_webapi_core::node::{arg_node, arg_node_moving};
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_core::range::*;
 use std::cmp::Ordering;
@@ -38,31 +38,45 @@ fn check_point(cx: &Cx, rt: &mut Runtime, at: &Cx, n: NodeId, off: u32) -> Res<(
     Ok(())
 }
 
-fn set_boundary(cx: &Cx, rt: &mut Runtime, call: &CallInfo, p: (NodeId, u32), start: bool) -> HostResult {
-    let (d, mut r) = this_range(cx, rt, call)?;
-    check_point(cx, rt, cx, p.0, p.1)?;
-    {
-        let doc = cx.doc();
-        if start {
-            if root_of(&doc, r.start.0) != root_of(&doc, p.0) || cmp_points(&doc, p, r.end) == Ordering::Greater {
-                r.end = p;
-            }
-            r.start = p;
-        } else {
-            if root_of(&doc, r.start.0) != root_of(&doc, p.0) || cmp_points(&doc, p, r.start) == Ordering::Less {
-                r.start = p;
-            }
-            r.end = p;
-        }
-    }
-    store(cx, rt, call.this, d, r)?;
-    UNDEF
+/// Si el nodo es de otra ventana del mismo origen (`at`), el rango se muda a ella y se dice que si.
+/// Se llama con todo ya comprobado: como en la norma, una llamada que falla no lo toca.
+fn follow(cx: &Cx, rt: &mut Runtime, at: &Holder<'_>, range: Value, n: NodeId) -> Res<bool> {
+    let Holder::There(_, realm) = at else { return Ok(false) };
+    move_range(cx, rt, at, *realm, range, n)?;
+    Ok(true)
 }
 
-fn node_pos(cx: &Cx, rt: &mut Runtime, n: NodeId, after: bool) -> Res<(NodeId, u32)> {
-    let p = domcore::parent(&cx.doc(), n);
+/// El extremo que dice `start` pasa a `p`, un punto de la ventana `at`.
+fn set_boundary(cx: &Cx, rt: &mut Runtime, call: &CallInfo, at: &Holder<'_>, p: (NodeId, u32), start: bool) -> HostResult {
+    this_range(cx, rt, call)?;
+    check_point(cx, rt, at, p.0, p.1)?;
+    let moved = follow(cx, rt, at, call.this, p.0)?;
+    at.enter(rt, |cx, rt| {
+        let (d, mut r) = this_range(cx, rt, call)?;
+        {
+            let doc = cx.doc();
+            // El que acaba de llegar no tiene aun nada aqui: se recoge sobre el punto.
+            if start {
+                if moved || root_of(&doc, r.start.0) != root_of(&doc, p.0) || cmp_points(&doc, p, r.end) == Ordering::Greater {
+                    r.end = p;
+                }
+                r.start = p;
+            } else {
+                if moved || root_of(&doc, r.start.0) != root_of(&doc, p.0) || cmp_points(&doc, p, r.start) == Ordering::Less {
+                    r.start = p;
+                }
+                r.end = p;
+            }
+        }
+        store(cx, rt, call.this, d, r)?;
+        UNDEF
+    })
+}
+
+fn node_pos(cx: &Cx, rt: &mut Runtime, at: &Cx, n: NodeId, after: bool) -> Res<(NodeId, u32)> {
+    let p = domcore::parent(&at.doc(), n);
     match p {
-        Some(p) => Ok((p, index_of(&cx.doc(), n) + after as u32)),
+        Some(p) => Ok((p, index_of(&at.doc(), n) + after as u32)),
         None => Err(dom_err(cx, rt, "InvalidNodeTypeError", "The node provided has no parent.")),
     }
 }
@@ -248,8 +262,9 @@ fn clone_contents(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     cx.wrap(rt, frag)
 }
 
-fn insert_node(cx: &Cx, rt: &mut Runtime, range: Value, node: NodeId) -> Res<()> {
-    let Some((d, r)) = range_of(cx, rt, range) else { return Ok(()) };
+/// Donde pondria `insertNode` a `node`, con sus comprobaciones: el padre, la referencia y si hay que
+/// partir un texto.
+fn insert_site(cx: &Cx, rt: &mut Runtime, r: &RangeData, node: NodeId) -> Res<(bool, NodeId, Option<NodeId>)> {
     let (sn, so) = r.start;
     {
         let doc = cx.doc();
@@ -262,8 +277,15 @@ fn insert_node(cx: &Cx, rt: &mut Runtime, range: Value, node: NodeId) -> Res<()>
         }
     }
     let is_text = matches!(cx.doc().get(sn).map(|x| &x.data), Some(NodeData::Text(_)));
-    let (parent, mut reference) = if is_text { (domcore::parent(&cx.doc(), sn).unwrap_or(sn), Some(sn)) } else { (sn, cx.doc().children(sn).nth(so as usize)) };
+    let (parent, reference) = if is_text { (domcore::parent(&cx.doc(), sn).unwrap_or(sn), Some(sn)) } else { (sn, cx.doc().children(sn).nth(so as usize)) };
     domcore::check_pre_insert(cx, rt, node, parent, reference)?;
+    Ok((is_text, parent, reference))
+}
+
+fn insert_node(cx: &Cx, rt: &mut Runtime, range: Value, node: NodeId) -> Res<()> {
+    let Some((d, r)) = range_of(cx, rt, range) else { return Ok(()) };
+    let (sn, so) = r.start;
+    let (is_text, parent, mut reference) = insert_site(cx, rt, &r, node)?;
     if is_text {
         reference = Some(rsm_webapi_core::node::split_text(cx, rt, sn, so)?);
     }
@@ -381,6 +403,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .obj(rt, reg);
     let range = Cls::new(cx, "Range")
+        // Se muda con sus extremos (`range::move_range`).
+        .movable()
         .parent(abs)
         .ctor(|cx, rt, call| {
             let root = cx.doc().root();
@@ -397,35 +421,41 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .getter("commonAncestorContainer", range_getter(5))
         .method("setStart", 2, |cx, rt, call| {
             need(cx, rt, call, 2, "setStart")?;
-            let n = arg_node(cx, rt, call, 0, "setStart")?;
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "setStart")?;
             let o = to_u32(cx, rt, call.arg(1))?;
-            set_boundary(cx, rt, call, (n, o), true)
+            set_boundary(cx, rt, call, &at, (n, o), true)
         })
         .method("setEnd", 2, |cx, rt, call| {
             need(cx, rt, call, 2, "setEnd")?;
-            let n = arg_node(cx, rt, call, 0, "setEnd")?;
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "setEnd")?;
             let o = to_u32(cx, rt, call.arg(1))?;
-            set_boundary(cx, rt, call, (n, o), false)
+            set_boundary(cx, rt, call, &at, (n, o), false)
         })
         .method("setStartBefore", 1, |cx, rt, call| {
-            let n = arg_node(cx, rt, call, 0, "setStartBefore")?;
-            let p = node_pos(cx, rt, n, false)?;
-            set_boundary(cx, rt, call, p, true)
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "setStartBefore")?;
+            let p = node_pos(cx, rt, &at, n, false)?;
+            set_boundary(cx, rt, call, &at, p, true)
         })
         .method("setStartAfter", 1, |cx, rt, call| {
-            let n = arg_node(cx, rt, call, 0, "setStartAfter")?;
-            let p = node_pos(cx, rt, n, true)?;
-            set_boundary(cx, rt, call, p, true)
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "setStartAfter")?;
+            let p = node_pos(cx, rt, &at, n, true)?;
+            set_boundary(cx, rt, call, &at, p, true)
         })
         .method("setEndBefore", 1, |cx, rt, call| {
-            let n = arg_node(cx, rt, call, 0, "setEndBefore")?;
-            let p = node_pos(cx, rt, n, false)?;
-            set_boundary(cx, rt, call, p, false)
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "setEndBefore")?;
+            let p = node_pos(cx, rt, &at, n, false)?;
+            set_boundary(cx, rt, call, &at, p, false)
         })
         .method("setEndAfter", 1, |cx, rt, call| {
-            let n = arg_node(cx, rt, call, 0, "setEndAfter")?;
-            let p = node_pos(cx, rt, n, true)?;
-            set_boundary(cx, rt, call, p, false)
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "setEndAfter")?;
+            let p = node_pos(cx, rt, &at, n, true)?;
+            set_boundary(cx, rt, call, &at, p, false)
         })
         .method("collapse", 0, |cx, rt, call| {
             let (d, mut r) = this_range(cx, rt, call)?;
@@ -438,30 +468,41 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         })
         .method("selectNode", 1, |cx, rt, call| {
-            let (d, mut r) = this_range(cx, rt, call)?;
-            let n = arg_node(cx, rt, call, 0, "selectNode")?;
-            let p = node_pos(cx, rt, n, false)?;
-            r.start = p;
-            r.end = (p.0, p.1 + 1);
-            store(cx, rt, call.this, d, r)?;
-            UNDEF
+            this_range(cx, rt, call)?;
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "selectNode")?;
+            let p = node_pos(cx, rt, &at, n, false)?;
+            follow(cx, rt, &at, call.this, n)?;
+            at.enter(rt, |cx, rt| {
+                let (d, mut r) = this_range(cx, rt, call)?;
+                r.start = p;
+                r.end = (p.0, p.1 + 1);
+                store(cx, rt, call.this, d, r)?;
+                UNDEF
+            })
         })
         .method("selectNodeContents", 1, |cx, rt, call| {
-            let (d, mut r) = this_range(cx, rt, call)?;
-            let n = arg_node(cx, rt, call, 0, "selectNodeContents")?;
-            if domcore::is_doctype(&cx.doc(), n) {
+            this_range(cx, rt, call)?;
+            let at = node_home(cx, rt, call.arg(0));
+            let n = arg_node(&at, rt, call, 0, "selectNodeContents")?;
+            if domcore::is_doctype(&at.doc(), n) {
                 return Err(dom_err(cx, rt, "InvalidNodeTypeError", "The node provided is of type 'DocumentType'."));
             }
-            let len = node_length(&cx.doc(), n);
-            r.start = (n, 0);
-            r.end = (n, len);
-            store(cx, rt, call.this, d, r)?;
-            UNDEF
+            let len = node_length(&at.doc(), n);
+            follow(cx, rt, &at, call.this, n)?;
+            at.enter(rt, |cx, rt| {
+                let (d, mut r) = this_range(cx, rt, call)?;
+                r.start = (n, 0);
+                r.end = (n, len);
+                store(cx, rt, call.this, d, r)?;
+                UNDEF
+            })
         })
         .method("compareBoundaryPoints", 2, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
             let how = to_u16(cx, rt, call.arg(0))?;
-            let (_, o) = arg_range(cx, rt, call.arg(1))?;
+            let other = holder(cx, rt, call.arg(1));
+            let (_, o) = arg_range(&other, rt, call.arg(1))?;
             if how > 3 {
                 return Err(dom_err(
                     cx,
@@ -471,7 +512,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 ));
             }
             let d = cx.doc();
-            if root_of(&d, r.start.0) != root_of(&d, o.start.0) {
+            // Los numeros de un rango de otra ventana no dicen nada aqui.
+            if matches!(other, Holder::There(..)) || root_of(&d, r.start.0) != root_of(&d, o.start.0) {
                 drop(d);
                 return Err(dom_err(cx, rt, "WrongDocumentError", "The two Ranges are not in the same tree."));
             }
@@ -491,15 +533,14 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("extractContents", 0, extract_contents)
         .method("cloneContents", 0, clone_contents)
         .method("insertNode", 1, |cx, rt, call| {
-            this_range(cx, rt, call)?;
-            let n = arg_node(cx, rt, call, 0, "insertNode")?;
+            let (_, r) = this_range(cx, rt, call)?;
+            let n = arg_node_moving(cx, rt, call, 0, "insertNode", |cx, rt, n| insert_site(cx, rt, &r, n).map(|_| ()))?;
             insert_node(cx, rt, call.this, n)?;
             UNDEF
         })
         .method("surroundContents", 1, |cx, rt, call| {
             let (d, r) = this_range(cx, rt, call)?;
-            let n = arg_node(cx, rt, call, 0, "surroundContents")?;
-            {
+            let check = |cx: &Cx, rt: &mut Runtime, n: NodeId| -> Res<()> {
                 let doc = cx.doc();
                 let bad = doc.descendants(root_of(&doc, r.start.0)).any(|x| !domcore::is_chardata(&doc, x) && partially_contained(&doc, &r, x));
                 if bad {
@@ -510,12 +551,16 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                     drop(doc);
                     return Err(dom_err(cx, rt, "InvalidNodeTypeError", "The node provided is not valid here."));
                 }
-            }
+                Ok(())
+            };
+            let n = arg_node_moving(cx, rt, call, 0, "surroundContents", check)?;
+            // Uno propio se comprueba ahora; el que acaba de llegar, otra vez.
+            check(cx, rt, n)?;
             let frag = extract(cx, rt, r, false, 0)?;
             domcore::replace_all(cx, rt, None, n)?;
             insert_node(cx, rt, call.this, n)?;
             domcore::append(cx, rt, frag, n)?;
-            let p = node_pos(cx, rt, n, false)?;
+            let p = node_pos(cx, rt, cx, n, false)?;
             let nr = RangeData { start: p, end: (p.0, p.1 + 1) };
             store(cx, rt, call.this, d, nr)?;
             UNDEF
@@ -527,6 +572,9 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("detach", 0, |_, _, _| UNDEF)
         .method("isPointInRange", 2, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
+            if is_elsewhere(cx, rt, call.arg(0)) {
+                return boolean(false);
+            }
             let n = arg_node(cx, rt, call, 0, "isPointInRange")?;
             let o = to_u32(cx, rt, call.arg(1))?;
             if root_of(&cx.doc(), n) != root_of(&cx.doc(), r.start.0) {
@@ -538,6 +586,9 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("comparePoint", 2, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
+            if is_elsewhere(cx, rt, call.arg(0)) {
+                return Err(dom_err(cx, rt, "WrongDocumentError", "The node provided and the Range are not in the same tree."));
+            }
             let n = arg_node(cx, rt, call, 0, "comparePoint")?;
             let o = to_u32(cx, rt, call.arg(1))?;
             if root_of(&cx.doc(), n) != root_of(&cx.doc(), r.start.0) {
@@ -555,6 +606,9 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("intersectsNode", 1, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
+            if is_elsewhere(cx, rt, call.arg(0)) {
+                return boolean(false);
+            }
             let n = arg_node(cx, rt, call, 0, "intersectsNode")?;
             let d = cx.doc();
             if root_of(&d, n) != root_of(&d, r.start.0) {

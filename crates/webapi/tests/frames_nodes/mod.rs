@@ -160,3 +160,142 @@ fn import_node_copia_de_otra_ventana() {
     assert!(w.lend_foreign_body_for_tests("ajeno"));
     check(&mut w, "throws(() => document.importNode(ajeno, true), 'TypeError');");
 }
+
+#[test]
+fn un_range_se_muda_a_la_ventana_de_sus_extremos() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        for (const [aqui, alli] of [[window, cw], [cw, window]]) {
+            const d = aqui.document, ajeno = alli.document;
+            const a = d.createElement('div'); a.innerHTML = 'uno<b>dos</b>tres'; d.body.appendChild(a);
+            const p = ajeno.createElement('p'); p.innerHTML = 'alfa<i>beta</i>gamma'; ajeno.body.appendChild(p);
+            const sel = aqui.getSelection();
+            const r = d.createRange(); r.selectNodeContents(a);
+            sel.removeAllRanges(); sel.addRange(r); eq(sel.rangeCount, 1);
+            // Se muda: es el mismo objeto, con su interfaz, y deja de ser el de la seleccion.
+            r.setStart(p, 1);
+            eq(sel.rangeCount, 0);
+            eq(sel.anchorNode, null);
+            assert(r.startContainer === p && r.endContainer === p, 'recogido en el punto');
+            eq(r.startOffset, 1); eq(r.endOffset, 1);
+            assert(r instanceof aqui.Range, 'la interfaz no cambia');
+            sel.addRange(r); eq(sel.rangeCount, 0);
+            alli.getSelection().addRange(r); eq(alli.getSelection().rangeCount, 1);
+            alli.getSelection().removeAllRanges();
+            // Lo que cambia donde esta lo mueve; lo que cambia donde estaba, no.
+            r.setEnd(p, 3);
+            p.insertBefore(ajeno.createElement('u'), p.firstChild);
+            eq(r.startOffset, 2); eq(r.endOffset, 4);
+            a.insertBefore(d.createElement('u'), a.firstChild);
+            a.replaceChildren('uno', d.createElement('b'), 'tres');
+            eq(r.startContainer, p); eq(r.startOffset, 2); eq(r.endOffset, 4);
+            eq(r.toString(), 'betagamma');
+            eq(r.commonAncestorContainer, p);
+            assert(r.cloneRange().startContainer === p, 'se copia donde esta');
+            // Cada manera de poner un extremo lo lleva.
+            r.setEnd(a, 2);
+            assert(r.startContainer === a && r.endContainer === a, 'setEnd recoge sobre el final');
+            eq(r.startOffset, 2);
+            r.setStartBefore(p); eq(r.startContainer, ajeno.body); eq(r.endContainer, ajeno.body);
+            r.setEndAfter(a); eq(r.startContainer, d.body);
+            r.setStartAfter(p); eq(r.startContainer, ajeno.body);
+            r.setEndBefore(a); eq(r.endContainer, d.body);
+            r.selectNode(p); eq(r.startContainer, ajeno.body); eq(r.endOffset - r.startOffset, 1);
+            r.selectNodeContents(a); eq(r.startContainer, a); eq(r.toString(), 'unotres');
+            // Como en la norma, lo que falla no lo toca.
+            throws(() => r.setStart(p, 99), 'IndexSizeError');
+            throws(() => r.setEnd(p, 99), 'IndexSizeError');
+            const suelto = ajeno.createElement('i');
+            throws(() => r.selectNode(suelto), 'InvalidNodeTypeError');
+            throws(() => r.setStartBefore(suelto), 'InvalidNodeTypeError');
+            throws(() => r.selectNodeContents(ajeno.implementation.createDocumentType('a', '', '')), 'InvalidNodeTypeError');
+            eq(r.startContainer, a); eq(r.toString(), 'unotres');
+            a.remove(); p.remove();
+        }
+        "#,
+    );
+}
+
+#[test]
+fn comparar_no_muda_un_range_e_insertar_adopta() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        for (const [aqui, alli] of [[window, cw], [cw, window]]) {
+            const d = aqui.document, ajeno = alli.document;
+            const a = d.createElement('div'); a.textContent = 'uno'; d.body.appendChild(a);
+            const p = ajeno.createElement('p'); p.textContent = 'dos'; ajeno.body.appendChild(p);
+            const r = d.createRange(); r.selectNodeContents(a);
+            throws(() => r.comparePoint(p, 0), 'WrongDocumentError');
+            eq(r.isPointInRange(p, 0), false);
+            eq(r.intersectsNode(p), false);
+            const suyo = ajeno.createRange(); suyo.selectNodeContents(p);
+            throws(() => r.compareBoundaryPoints(0, suyo), 'WrongDocumentError');
+            throws(() => r.compareBoundaryPoints(7, suyo), 'NotSupportedError');
+            eq(r.startContainer, a);
+            const em = ajeno.createElement('em');
+            r.insertNode(em);
+            assert(em.ownerDocument === d && a.firstChild === em, 'adoptado');
+            const caja = ajeno.createElement('s');
+            r.selectNodeContents(a.lastChild);
+            r.surroundContents(caja);
+            assert(caja.ownerDocument === d && caja.parentNode === a && caja.textContent === 'uno', 'envuelto');
+            // Si no se puede poner, el ajeno se queda donde esta.
+            const texto = d.createRange(); texto.setStart(d.createTextNode('x'), 0);
+            const quieto = ajeno.createElement('q');
+            throws(() => texto.insertNode(quieto), 'HierarchyRequestError');
+            eq(quieto.ownerDocument, ajeno);
+            a.remove(); p.remove();
+        }
+        "#,
+    );
+    check(&mut w, "window.g = document.createElement('iframe'); document.body.prepend(g); g.contentDocument.body;");
+    assert!(w.lend_foreign_body_for_tests("ajeno"));
+    check(
+        &mut w,
+        r#"
+        const r = document.createRange(); r.selectNodeContents(document.body);
+        for (const m of ['setStart', 'setEnd', 'comparePoint', 'isPointInRange']) throws(() => r[m](ajeno, 0), 'TypeError');
+        for (const m of ['setStartBefore', 'setStartAfter', 'setEndBefore', 'setEndAfter', 'selectNode', 'selectNodeContents',
+            'intersectsNode', 'insertNode', 'surroundContents']) throws(() => r[m](ajeno), 'TypeError');
+        eq(r.startContainer, document.body);
+        throws(() => r.setStart.call(g.contentWindow, document.body, 0), 'TypeError');
+        "#,
+    );
+}
+
+#[test]
+fn un_range_en_un_marco_que_se_quita_a_medias() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const f = document.createElement('iframe'); document.body.appendChild(f);
+        const cd = f.contentDocument;
+        const p = cd.createElement('p'); p.textContent = 'alfa'; cd.body.appendChild(p);
+        const a = document.createElement('div'); a.textContent = 'uno'; document.body.appendChild(a);
+        const r = document.createRange(); r.selectNodeContents(p);
+        const otro = document.createRange(); otro.selectNodeContents(a);
+        f.remove();
+        p.appendChild(cd.createTextNode('!'));
+        // El que se mudo se quedo con la ventana que ya no esta: no se cae nada ni se confunde con
+        // otro objeto de la pagina, y los de la pagina siguen como estaban.
+        for (const usa of [() => r.toString(), () => r.selectNodeContents(a), () => r.startContainer]) {
+            try { const x = usa(); assert(x === undefined || x === p || x === 'alfa', 'lo suyo: ' + x); } catch (e) { eq(e.name, 'TypeError'); }
+        }
+        eq(otro.toString(), 'uno');
+        otro.setEnd(a.firstChild, 2);
+        eq(otro.toString(), 'un');
+        // Ya no hay a donde mudarse.
+        throws(() => otro.setStart(p, 0), 'TypeError');
+        eq(otro.toString(), 'un');
+        "#,
+    );
+}

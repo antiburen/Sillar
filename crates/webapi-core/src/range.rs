@@ -6,7 +6,7 @@ use crate::domcore::{child_count, index_of, is_inclusive_ancestor};
 use crate::node::{compare_position, this_node};
 use crate::obj::ObjData;
 use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use rsm_js::{CallInfo, HostResult, RealmId, Runtime, Value};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -185,6 +185,50 @@ pub(crate) fn pin_ends(cx: &Cx, rt: &mut Runtime, v: Value, r: RangeData) -> Res
     };
     cx.slot_set(rt, v, "ke", ke)?;
     Ok(())
+}
+
+/// El rango vivo `v` pasa de la ventana `from` a la de `to`, que tiene `node`, recogido al principio
+/// de su documento: el objeto es el mismo, lo que cambie en el documento que deja ya no lo mueve y, si
+/// era su seleccion, deja de serlo. Los extremos los pone despues quien lo pidio.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn move_range(from: &Cx, rt: &mut Runtime, to: &Cx, realm: RealmId, v: Value, node: NodeId) -> Res<()> {
+    let (Some((old, _)), Some(home)) = (range_of(from, rt, v), from.realm.get()) else { return Ok(()) };
+    if from.page.borrow().ev.selection_range == Some(old) {
+        crate::blank::in_realm(rt, home, |rt| store_selection_range(from, rt, None))?;
+    }
+    let kept = from.slots(rt, v)?;
+    let Some(state) = from.s.borrow_mut().objs.remove(old) else { return Ok(()) };
+    let data = to.s.borrow_mut().objs.insert(state);
+    let class = to.c().get("Range");
+    if !rt.rehome_host_object(v, class, data, realm) {
+        // No pasa (no deberia: se llega con las dos ventanas abiertas): vuelve a donde estaba.
+        let state = to.s.borrow_mut().objs.remove(data);
+        if let Some(state) = state {
+            let back = from.s.borrow_mut().objs.insert(state);
+            rt.set_host_data(v, back);
+            attach(from, v, back, old);
+        }
+        return Err(from.type_error(rt, "Illegal invocation"));
+    }
+    // Las ranuras de la que deja sujetaban sus arboles: fuera.
+    if kept.is_object() {
+        rt.drop_private_holding(v, kept);
+    }
+    from.page.borrow_mut().ev.live_ranges.retain(|&d| d != old);
+    from.s.borrow_mut().holds.ranges.remove(&old);
+    attach(to, v, data, data);
+    let at = (crate::node::owner_document(to, node), 0);
+    crate::blank::in_realm(rt, realm, |rt| store(to, rt, v, data, RangeData { start: at, end: at }))
+}
+
+/// Apunta en `cx` el rango `v` de dato `data`, en lugar del que tuviera el dato `old`.
+fn attach(cx: &Cx, v: Value, data: u64, old: u64) {
+    let mut p = cx.page.borrow_mut();
+    p.ev.live_ranges.retain(|&d| d != old);
+    p.ev.live_ranges.push(data);
+    let mut s = cx.s.borrow_mut();
+    s.holds.ranges.remove(&old);
+    s.holds.ranges.insert(data, v);
 }
 
 /// Crea un rango (vivo) con los extremos dados.

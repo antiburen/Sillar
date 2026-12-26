@@ -320,6 +320,12 @@ No soportado o pendiente:
   un desplazamiento que se pasa falla antes),
   `adoptedStyleSheets` no admite una hoja de otra ventana (`NotAllowedError`) y `customElements.upgrade` de un nodo de
   otra ventana mejora con el registro de la suya.
+  Un `Range` se muda: al ponerle un extremo en un nodo de otra ventana del mismo origen (`setStart`, `setEnd` y sus
+  variantes, `selectNode`, `selectNodeContents`) pasa a vivir allí, sigue siendo el mismo objeto con su prototipo, deja
+  de ser el de la selección y solo lo mueve lo que cambie donde está; si la llamada falla, no se toca. `comparePoint`,
+  `isPointInRange`, `intersectsNode` y `compareBoundaryPoints` contestan como para otro árbol, e `insertNode` y
+  `surroundContents` adoptan el nodo. Pendiente frente a la norma: `TreeWalker.currentNode` no admite un nodo de otra
+  ventana, y un `Range` mudado a un marco que luego se quita deja de funcionar.
 - Un marco con documento propio que se vuelve a abrir con `document.open()` no vuelve a dar `load` en su elemento. Si está
   aislado sin `allow-scripts`, desde fuera no se alcanza (en Chrome sí). Una URL `javascript:` en un marco que ya muestra otra página no se ejecuta
   dentro de ella. Los marcos `blob:` que no son `text/html` quedan vacíos.
