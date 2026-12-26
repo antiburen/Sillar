@@ -332,6 +332,7 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         duration: finite(prop_num(cx, rt, spec, "d")?),
         delay: finite(prop_num(cx, rt, spec, "de")?),
         iterations: prop_num(cx, rt, spec, "it")?.max(0.0),
+        iteration_start: finite(prop_num(cx, rt, spec, "is")?).max(0.0),
         direction: AnimationDirection::from_keyword(&prop_str(cx, rt, spec, "dir")?).unwrap_or(AnimationDirection::Normal),
         fill: AnimationFillMode::from_keyword(&prop_str(cx, rt, spec, "fill")?).unwrap_or(AnimationFillMode::None),
         easing: prop_str(cx, rt, spec, "e")?.chars().take(1024).collect(),

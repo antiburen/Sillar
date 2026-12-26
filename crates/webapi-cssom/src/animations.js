@@ -4,13 +4,11 @@
 // (`RsmAnimHost.set`). Las de CSS (`CSSAnimation`, `CSSTransition`) las lleva el motor: su objeto
 // copia aqui su estado antes de leerlo (`get`) y le envia lo que el script cambia (`control`).
 // "Pendiente" (`pending`) es lo que ve el script hasta el fotograma siguiente a `play()` o
-// `pause()`: `startTime` sin fijar y `ready` sin cumplir. Con el reloj, el tiempo se cuenta desde
-// la llamada.
+// `pause()`: `ready` sin cumplir y, si habia un tiempo guardado, `startTime` sin fijar. El inicio
+// se toma al quedar lista.
 // Con `ScrollTimeline` o `ViewTimeline` (scroll-animations-1) los tiempos de la animacion van en
 // tantos por ciento de la linea y los de su efecto se reparten por su tramo; el motor la mueve
 // solo, sin pasar por aqui.
-// No soportado: composicion distinta de `replace`, `iterationStart` en el pintado y posiciones con
-// tramo en los fotogramas de un script.
 (later, ran) => {
   'use strict';
   const g = globalThis, H = g.RsmAnimHost;
@@ -1015,7 +1013,7 @@
         own_(frames, count++, [r ? r.pct / 100 : f.computed, f.easing === 'linear' ? null : f.easing, css, r && r.name]);
       });
       const unit = l ? 1 : 1000;
-      hostSet(node, s.id, { __proto__: null, pe: (e.target && e.pseudo) || '', k: frames, d: dur(t) / unit, de: t.delay / unit, it: t.iterations, dir: t.direction, fill: fill(t), e: t.exact || t.easing, t: ct / unit, r: s.rate, p: l ? s.paused : s.paused || s.hold !== null || s.start === null, l: link });
+      hostSet(node, s.id, { __proto__: null, pe: (e.target && e.pseudo) || '', k: frames, d: dur(t) / unit, de: t.delay / unit, it: t.iterations, is: t.iterationStart, dir: t.direction, fill: fill(t), e: t.exact || t.easing, t: ct / unit, r: s.rate, p: l ? s.paused : s.paused || s.hold !== null || s.start === null, l: link });
     };
     // El reloj de una ligada para el motor: `[clase, fraccion de la linea]`, o `null` sin el.
     const clockOf = s => {

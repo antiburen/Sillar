@@ -569,6 +569,30 @@ fn posiciones_de_fotograma_escritas_como_texto() {
     assert_eq!(run(&mut t, without), "TypeError TypeError TypeError vale vale");
 }
 
+// El pintado empieza donde dice `iterationStart`, como `getComputedTiming()` (web-animations-1 4.8).
+#[test]
+fn iteration_start_cuenta_tambien_al_pintar() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var made = (o, time) => { const a = u.animate([{ opacity: 0 }, { opacity: 1 }], Object.assign({ duration: 1000, fill: 'both' }, o)); a.pause(); a.currentTime = time; return a }",
+    );
+    for (options, time, opacity) in [
+        ("{ iterationStart: .25 }", 500, "0.75"),
+        ("{ iterationStart: .75 }", 500, "0.25"),
+        ("{ iterationStart: 1, direction: 'alternate', iterations: 2 }", 250, "0.75"),
+        // Al final y antes de empezar.
+        ("{ iterationStart: .5 }", 2000, "0.5"),
+        ("{ iterationStart: .5, delay: 100 }", 0, "0.5"),
+        ("{ iterationStart: 1, iterations: 0 }", 500, "0"),
+        ("{ iterationStart: .25, iterations: Infinity, duration: 0 }", 500, "0.25"),
+    ] {
+        let read = after(&mut t, &format!("var a = made({options}, {time})"), "[op(u), +(+a.effect.getComputedTiming().progress).toFixed(3)].join(' ')");
+        assert_eq!(read, format!("{opacity} {opacity}"), "{options}");
+        run(&mut t, "a.cancel()");
+    }
+}
+
 #[test]
 fn solo_paga_quien_usa_una_linea_de_desplazamiento() {
     let mut t = page("");

@@ -430,7 +430,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Web Animations: `Element.animate()` (también sobre un `pseudoElement`), `Animation` (reproducir, pausar, cancelar,
   terminar, invertir, velocidad, tiempos, `finished`, eventos y retirada de las tapadas), `KeyframeEffect`,
   `document.timeline` y `getAnimations()`, que incluye las de CSS (`CSSAnimation`, `CSSTransition`; con `pause()`,
-  `animation-play-state` deja de mandar). Falta la composición `add`/`accumulate`, `iterationStart` al pintar y parte de
+  `animation-play-state` deja de mandar). Falta parte de
   las líneas de tiempo de desplazamiento (abajo). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
   un temporizador y no con el fotograma. El inicio queda pendiente hasta `ready`, que se cumple tras los

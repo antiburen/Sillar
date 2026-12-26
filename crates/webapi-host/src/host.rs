@@ -1061,6 +1061,8 @@ pub struct ScriptAnimation {
     pub duration: f32,
     pub delay: f32,
     pub iterations: f32,
+    /// `iterationStart`: en que punto de la primera vuelta empieza.
+    pub iteration_start: f32,
     pub direction: rsm_css::values::AnimationDirection,
     pub fill: rsm_css::values::AnimationFillMode,
     pub easing: String,

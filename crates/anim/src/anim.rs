@@ -150,6 +150,8 @@ pub(crate) struct Animation {
     pub(crate) duration: f32,
     pub(crate) delay: f32,
     pub(crate) count: f32,
+    /// En que punto de la primera vuelta empieza (`iterationStart`, solo las de guion).
+    iteration_start: f32,
     direction: AnimationDirection,
     fill: AnimationFillMode,
     easing: Easing,
@@ -552,6 +554,7 @@ impl Animations {
             duration: spec.duration.max(0.0),
             delay: spec.delay,
             count: spec.iterations.max(0.0),
+            iteration_start: spec.iteration_start,
             direction: spec.direction,
             fill: spec.fill,
             easing: linear,
@@ -810,6 +813,7 @@ impl Animations {
                 duration,
                 delay,
                 count,
+                iteration_start: 0.0,
                 direction,
                 fill,
                 easing: a.animation_timing_function.cycle(i).cloned().unwrap_or(Easing::EASE),
@@ -1396,9 +1400,10 @@ impl Animation {
         } else {
             t / self.duration
         };
+        let overall = overall + self.iteration_start;
         // Al acabar justo en el final de una vuelta, vale el final y no el principio de otra.
         let (mut turn, mut p) = (overall.floor(), overall.fract());
-        if (self.over || at_end) && p == 0.0 && overall > 0.0 {
+        if (self.over || at_end) && p == 0.0 && overall > 0.0 && self.count > 0.0 {
             (turn, p) = (turn - 1.0, 1.0);
         }
         let odd = turn as u64 % 2 == 1;
@@ -1870,6 +1875,7 @@ mod tests {
             duration: 1.0,
             delay: 0.0,
             iterations: 1.0,
+            iteration_start: 0.0,
             direction: AnimationDirection::Normal,
             fill: AnimationFillMode::Forwards,
             easing: "linear".into(),
