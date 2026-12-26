@@ -158,3 +158,68 @@ fn the_script_of_the_pickers_uses_nothing_of_the_page() {
     let called: Vec<&str> = seen.split(',').filter(|s| !s.is_empty() && *s != "Object.prototype.then").collect();
     assert_eq!(called, Vec::<&str>::new());
 }
+
+/// Lo que un worker ve por un manejador sincrono que no comparte: lo escrito se lee enseguida, y el
+/// fallo de una escritura que no se espero sale una vez, con el tipo que manda la norma.
+#[test]
+fn a_write_that_was_not_waited_for_fails_once_at_the_next_call_that_can_tell_it() {
+    let (mut w, sh) = window();
+    *sh.threads.origin_file.lock().unwrap() = Some(OriginFile::default());
+    let src = format!(
+        r#"
+        const t = f => {{ try {{ const r = f(); return r === undefined ? 'ok' : String(r); }} catch (e) {{ return e.name; }} }};
+        onmessage = async () => {{
+          const root = await navigator.storage.getDirectory();
+          const h = await (await root.getFileHandle('f', {{ create: true }})).createSyncAccessHandle();
+          const bytes = (...b) => new Uint8Array(b);
+          const read = () => {{ const b = new Uint8Array(8); h.read(b, {{ at: 0 }}); return b.join(); }};
+          const out = [];
+          out.push(t(() => h.write(bytes(1, 2, 3, 4, 5, 6, 7, 8), {{ at: 0 }})), read());
+          out.push(t(() => h.write(bytes(9, 9), {{ at: 2 }})), read(), t(() => h.getSize()));
+          // Sin sitio en disco: la escritura vuelve, y lo dice el siguiente `flush`, una vez.
+          out.push(t(() => h.write(bytes({FULL}), {{ at: 0 }})), t(() => h.flush()), t(() => h.flush()), read());
+          // El navegador la rechaza: lo dice la siguiente `write` que ya lo sepa, que no escribe.
+          out.push(t(() => h.write(bytes({BROKEN}), {{ at: 0 }})), t(() => h.truncate(8)));
+          out.push(t(() => h.write(bytes(7), {{ at: 7 }})), t(() => h.write(bytes(7), {{ at: 7 }})), read());
+          // Alargando se espera: el error es de esa llamada y el tamano no cambia.
+          out.push(t(() => h.write(bytes({FULL}), {{ at: 8 }})), t(() => h.getSize()));
+          h.write(bytes({FULL}), {{ at: 0 }});
+          out.push(t(() => h.close()), t(() => h.getSize()));
+          postMessage(out.join('|'));
+        }};"#
+    );
+    js(
+        &mut w,
+        &format!(
+            "window.log = []; const w = new Worker(URL.createObjectURL(new Blob([{src:?}], {{ type: 'text/javascript' }}))); w.onmessage = e => log.push(e.data); w.postMessage(1);"
+        ),
+    );
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while js(&mut w, "log.length") == "0" {
+        assert!(std::time::Instant::now() < end, "{:?}", sh.console.borrow());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        w.run_tasks(100);
+    }
+    let want = [
+        "8",
+        "1,2,3,4,5,6,7,8",
+        "2",
+        "1,2,9,9,5,6,7,8",
+        "8",
+        "1",
+        "QuotaExceededError",
+        "ok",
+        "1,2,9,9,5,6,7,8",
+        "1",
+        "ok",
+        "InvalidStateError",
+        "1",
+        "1,2,9,9,5,6,7,7",
+        "QuotaExceededError",
+        "8",
+        "ok",
+        "InvalidStateError",
+    ];
+    assert_eq!(js(&mut w, "log[0]"), want.join("|"));
+    assert!(sh.threads.origin_file.lock().unwrap().as_ref().unwrap().posts >= 4);
+}

@@ -146,6 +146,12 @@ sealed with AES-256-GCM (one random key per file, kept in the index; a new nonce
 length as associated data). `createWritable` writes a separate file and swaps it on close; a synchronous access handle writes in
 place, to the copy of each record that is not the committed one. A dedicated worker waits for each answer on its own thread
 and stops waiting if it is terminated; the window never waits.
+For a synchronous handle whose file nobody else can change (`readwrite`, `read-only`) the renderer keeps the size and the
+records it has read (32 MiB per process, shared by all handles and counting the writes on their way; the least recently used
+goes first) and sends writes that do not grow the file without waiting for the answer: the channel keeps their order, so
+anything asked later sees them. If one fails, the next `write`, `truncate` or `flush` of the handle throws, once; `flush`
+still returns only when everything is on disk. `readwrite-unsafe` keeps
+nothing.
 
 ## Opaque responses
 A renderer never needs the body of an opaque response to a script's `fetch()`: the browser keeps it (`rsm-host`,

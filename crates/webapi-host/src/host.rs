@@ -2261,4 +2261,10 @@ pub trait ThreadServices: Send + Sync {
         let _ = (call, cancelled);
         None
     }
+    /// Manda `call` (un `AccessWrite`) sin esperar la respuesta; `done` la recibe. Lo que se pida
+    /// despues se atiende despues. `Err`: no puede, y hay que pedirlo esperando.
+    fn fs_post(&self, call: crate::fsaccess::FsCall, done: crate::fsaccess::Posted) -> Result<(), crate::fsaccess::FsCall> {
+        drop(done);
+        Err(call)
+    }
 }

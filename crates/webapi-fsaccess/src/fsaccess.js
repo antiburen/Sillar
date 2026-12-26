@@ -503,6 +503,7 @@
       if (typeof r === 'number') return r;
       if (r === 'QuotaExceededError') throw new DOMEx(where + 'No space available for this operation', r);
       if (r === 'InvalidStateError') throw new DOMEx(where + 'The access handle was already closed', r);
+      if (r === 'WriteFailed') throw new DOMEx(where + 'Failed to write to the access handle', 'InvalidStateError');
       throw failure(r, where, 0);
     };
     // Los argumentos de `read` y `write`: el bufer y donde.

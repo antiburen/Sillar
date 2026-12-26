@@ -86,6 +86,31 @@ onmessage = async ({ data }) => {
       h.close();
       const after = await failed((async () => h.getSize())());
       postMessage([busy, writer, gone, n, dec.decode(all), size, after]);
+    } else if (data === 'sin flush') {
+      const big = await root.getFileHandle('grande.db', { create: true });
+      // Con dos manejadores que comparten el archivo no se guarda nada: uno ve lo del otro.
+      const mode = { mode: 'readwrite-unsafe' }, a = await big.createSyncAccessHandle(mode), b = await big.createSyncAccessHandle(mode);
+      const two = new Uint8Array(2), both = [];
+      a.write(new Uint8Array([1, 2]), { at: 0 });
+      b.read(two, { at: 0 });
+      both.push(two.join(), b.getSize());
+      b.write(new Uint8Array([3]), { at: 1 });
+      a.read(two, { at: 0 });
+      both.push(two.join());
+      a.truncate(0);
+      both.push(b.getSize());
+      a.close();
+      b.close();
+      // Lo escrito en su sitio se manda sin esperar: lo ven este hilo y, sin `flush`, la pagina.
+      const h = await big.createSyncAccessHandle();
+      h.write(new Uint8Array(40000).fill(65), { at: 0 });
+      // A caballo de dos registros del disco.
+      const at = 16344 - 50, some = new Uint8Array(100);
+      h.read(some, { at });
+      h.write(new Uint8Array(100).fill(66), { at });
+      h.read(some, { at });
+      for (let i = 0; i < 400; i++) h.write(new Uint8Array(4096).fill(67), { at: 20000 + (i % 4) * 4096 });
+      postMessage([h.getSize(), dec.decode(some) === 'B'.repeat(100), both.join(' ')]);
     } else {
       // Se queda con el archivo abierto y trabajando sin parar, hasta que lo maten.
       const h = await file.createSyncAccessHandle();
@@ -126,6 +151,10 @@ const ask = (w, what) => new Promise(res => { w.onmessage = e => res(e.data); w.
   await req(store.put({ file }, 1));
   const first = new Worker('/w.js');
   check('sincrono', await ask(first, 'escribir'), ['NoModificationAllowedError', 'NoModificationAllowedError', 'NoModificationAllowedError', 9, 'fila uno;fila dos;', 9, 'InvalidStateError']);
+  check('sin flush', await ask(new Worker('/w.js'), 'sin flush'), [40000, true, '1,2 2 1,3 0']);
+  const big = await (await root.getFileHandle('grande.db')).getFile();
+  const text = await big.text();
+  check('visto', [big.size, text.slice(16344 - 50, 16344 + 50) === 'B'.repeat(100), text.slice(20000, 36384) === 'C'.repeat(16384), text.slice(36384) === 'A'.repeat(3616)], [40000, true, true, true]);
   const busy = new Worker('/w.js');
   check('ocupado', await ask(busy, 'ocupar'), 'abierto');
   const base = await root.getFileHandle('base.db');
@@ -154,7 +183,7 @@ const list = async d => { const out = []; for await (const k of d.keys()) out.pu
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 (async () => {
   const root = await navigator.storage.getDirectory();
-  check('guardado', (await list(root)).sort(), ['CON.', 'base.db']);
+  check('guardado', (await list(root)).sort(), ['CON.', 'base.db', 'grande.db']);
   const db = await req(indexedDB.open('manejadores', 1));
   const { file } = await req(db.transaction('s').objectStore('s').get(1));
   check('clonado', [file.name, await (await file.getFile()).text()], ['a:b*c?.txt', 'SECRETO-muy-reconocible y mas']);
@@ -234,7 +263,7 @@ fn the_origin_file_system_persists_sealed_and_is_cleared_with_the_site_data() {
     let cleared = run(&dir, &format!("http://127.0.0.1:{port}/borrar"));
     let left = files(&store);
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(written.matches("bien ").count(), 11, "{written}");
+    assert_eq!(written.matches("bien ").count(), 13, "{written}");
     assert_eq!(read.matches("bien ").count(), 2, "{read}");
     assert_eq!(cleared.matches("bien ").count(), 1, "{cleared}");
     assert!(stored.len() >= 3, "{stored:?}");

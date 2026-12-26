@@ -609,7 +609,11 @@ Diferencias con Chrome y lo que falta: un nombre de mas de 1024 se rechaza con `
 orden de `keys()` es otro (la norma no fija ninguno); en un worker, cada operacion (tambien las que devuelven promesas)
 espera al navegador en su hilo; y los manejadores de lo elegido por el usuario siguen sin clonarse ni se pueden
 mover, y en ellos `mode` no excluye a otro escritor. Una lectura o escritura con un manejador sincrono es una ida y
-vuelta al navegador: decimas de milisegundo, frente a microsegundos en Chrome.
+vuelta al navegador (decimas de milisegundo, frente a microsegundos en Chrome) salvo lo que el renderer ya sabe: en
+`readwrite` y `read-only` el tamano y lo leido hace poco no piden nada, y lo que se escribe sin alargar el archivo no
+espera. Si una de esas escrituras falla (disco lleno), lo dice una vez la siguiente `write`, `truncate` o `flush`;
+Chrome lo diria en la misma `write`. En `readwrite-unsafe`, y al escribir mas alla del final, se sigue esperando. Borrar
+los datos del sitio con un manejador abierto no olvida lo que el renderer ya habia leido de el.
 
 Un hilo del navegador atiende a todos los origenes. Cargar uno con 50.000 entradas lo ocupa cerca de 1 s, reescribir su
 indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen los indices de todos.

@@ -407,6 +407,9 @@ impl e::ThreadFiles for ThreadFiles {
     fn fs(&self, call: rsm_webapi::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
         super::files::fs_call_now(self.at.0, self.at.1, call, cancelled)
     }
+    fn post(&self, call: rsm_webapi::fsaccess::FsCall, done: rsm_webapi::fsaccess::Posted) -> Result<(), rsm_webapi::fsaccess::FsCall> {
+        super::files::fs_post(self.at.0, self.at.1, call, done)
+    }
 }
 
 impl e::ScriptServices for Services {

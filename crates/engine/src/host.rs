@@ -885,6 +885,10 @@ pub trait ThreadFiles: Send + Sync {
     fn fs(&self, _: rsm_webapi::fsaccess::FsCall, _cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
         None
     }
+    /// Como `fs`, sin esperar la respuesta, que recibe `_done`. `Err`: no puede.
+    fn post(&self, call: rsm_webapi::fsaccess::FsCall, _done: rsm_webapi::fsaccess::Posted) -> Result<(), rsm_webapi::fsaccess::FsCall> {
+        Err(call)
+    }
 }
 
 /// Servicios que los scripts necesitan con respuesta inmediata. El motor los llama mientras

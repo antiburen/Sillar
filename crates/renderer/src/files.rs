@@ -6,7 +6,7 @@
 mod fetch;
 pub(crate) use fetch::{Answer, Ask};
 mod opfs;
-pub(crate) use opfs::{deliver_fs, fs_call_now};
+pub(crate) use opfs::{deliver_fs, fs_call_now, fs_post};
 
 use rsm_protocol::{self as p, DocumentId, PageId, ToBrowser, ToRenderer, limits};
 use rsm_sys::ipc::Channel;
@@ -38,6 +38,8 @@ struct State {
     waiting: HashMap<u32, Waiting>,
     /// Peticiones del sistema de archivos del origen que un worker espera.
     private: HashMap<u32, opfs::Wait>,
+    /// El documento que tiene cada pagina que ha cargado otro o se ha cerrado (`None`).
+    documents: HashMap<PageId, Option<DocumentId>>,
     closed: bool,
 }
 
@@ -218,12 +220,19 @@ pub(crate) fn deliver(request: u32, data: Option<Vec<u8>>) {
 /// Lo llama el hilo lector con cada mensaje: una pagina cerrada o con otro documento deja de
 /// esperar.
 pub(crate) fn page_message(m: &ToRenderer) {
-    let (ToRenderer::ClosePage { page } | ToRenderer::LoadDocument { page, .. }) = m else { return };
+    let (page, doc) = match m {
+        ToRenderer::ClosePage { page } => (page, None),
+        ToRenderer::LoadDocument { page, doc, .. } => (page, Some(*doc)),
+        _ => return,
+    };
     let Some(l) = LINK.get() else { return };
     let mut s = l.lock();
+    s.documents.insert(*page, doc);
     s.waiting.retain(|_, w| w.0 != *page);
-    s.private.retain(|_, w| w.page != *page);
+    let gone = s.private.extract_if(|_, w| w.page == *page).collect::<Vec<_>>();
     drop(s);
+    // Fuera del cerrojo: soltar lo que se iba a llamar toca lo que guarda quien lo mando.
+    drop(gone);
     l.changed.notify_all();
 }
 
@@ -250,6 +259,10 @@ pub(crate) fn deliver_fetch(m: ToRenderer) -> Option<ToRenderer> {
 pub(crate) fn disconnected() {
     let Some(l) = LINK.get() else { return };
     l.fetches.close();
-    l.lock().closed = true;
+    let mut s = l.lock();
+    s.closed = true;
+    let unanswered = s.private.extract_if(|_, w| w.posted.is_some()).collect::<Vec<_>>();
+    drop(s);
+    drop(unanswered);
     l.changed.notify_all();
 }

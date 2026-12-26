@@ -13,6 +13,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod access;
+mod cache;
 mod held;
 
 use held::Open;
@@ -416,6 +417,8 @@ fn deliver(cx: &Cx, rt: &mut Runtime, request: u32, answer: FsAnswer) -> Res<()>
     if api.is_undefined() {
         return Ok(());
     }
+    // Un manejador que no se da tampoco deja apuntado su modo.
+    let asked = held::answered(u64::from(request));
     let (kind, value, more) = match answer {
         FsAnswer::Picked(list) => ("entries", entries(cx, rt, list)?, false),
         FsAnswer::Entries { entries: list, more } => ("entries", entries(cx, rt, list)?, more),
@@ -428,8 +431,9 @@ fn deliver(cx: &Cx, rt: &mut Runtime, request: u32, answer: FsAnswer) -> Res<()>
             held::opened(writer, false);
             ("writer", Value::number(writer as f64), false)
         }
-        FsAnswer::Access { handle, .. } => {
+        FsAnswer::Access { handle, size } => {
             held::opened(handle, true);
+            held::access(asked, handle, size);
             ("access", Value::number(handle as f64), false)
         }
         // De un manejador sincrono, que las espera en su sitio.

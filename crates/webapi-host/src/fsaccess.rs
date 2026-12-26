@@ -125,6 +125,14 @@ pub enum FsCall {
     },
 }
 
+/// Bytes de un bloque de los archivos del origen: los de un registro cifrado del navegador
+/// (`rsm_protocol::limits::FS_BLOCK`). Lo que el renderer guarda va alineado a ellos.
+pub const BLOCK: usize = (16 << 10) - 40;
+
+/// Lo que se llama al llegar la respuesta de lo mandado sin esperarla, con su error si lo hubo. Si
+/// la respuesta no va a llegar, se suelta sin llamarla.
+pub type Posted = Box<dyn FnOnce(Option<FsError>) + Send>;
+
 /// La respuesta a un [`FsCall`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum FsAnswer {

@@ -116,6 +116,8 @@ pub mod limits {
     /// El atributo `accept` que llega con `FileChoose`.
     pub const MAX_ACCEPT: usize = 4096;
     pub const MAX_DATA_CHUNK: usize = 1 << 20;
+    /// Bytes de archivo que caben en un registro cifrado de los archivos del origen.
+    pub const FS_BLOCK: usize = (16 << 10) - 40;
     pub const MAX_DAMAGE_RECTS: usize = 64;
     pub const MAX_FAVICON_SIDE: u32 = 256;
     pub const MAX_DIALOG_TEXT: usize = 64 << 10;

@@ -587,6 +587,12 @@ impl w::ThreadServices for Threads {
     fn fs_call_now(&self, call: w::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<w::fsaccess::FsAnswer> {
         self.files.as_ref()?.fs(call, cancelled)
     }
+    fn fs_post(&self, call: w::fsaccess::FsCall, done: w::fsaccess::Posted) -> Result<(), w::fsaccess::FsCall> {
+        match &self.files {
+            Some(files) => files.post(call, done),
+            None => Err(call),
+        }
+    }
 }
 
 impl Bridge {

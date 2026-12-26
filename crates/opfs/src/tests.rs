@@ -782,6 +782,40 @@ fn a_renderer_that_floods_and_never_reads_does_not_stop_the_others() {
     assert!(opened <= 256, "{opened}");
 }
 
+#[test]
+fn a_renderer_that_writes_without_waiting_has_a_cap_of_bytes_and_of_calls() {
+    let mut hub = crate::Hub::new();
+    let key = key("https://a.test");
+    assert!(hub.call(false, ME, key.clone(), 0, create(&[], "f", false)));
+    let start = std::time::Instant::now();
+    while hub.replies().is_empty() {
+        assert!(start.elapsed().as_secs() < 120, "sin respuesta");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // El hilo del navegador, parado mirando que origenes borrar: hace de disco que no contesta.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    hub.clear(false, Some(Box::new(move |_, _, _| held.lock().is_ok_and(|h| h.recv().is_ok() && false))));
+    let write = |len| FsCall::AccessWrite { handle: 1, offset: 0, data: Bytes(vec![1; len]) };
+    // Con el disco parado esperan 32 MiB; el siguiente se rechaza en el momento.
+    let taken = (0..100).take_while(|&i| hub.call(false, ME, key.clone(), i, write(1 << 20))).count();
+    assert_eq!(taken, 32);
+    assert!(!hub.call(false, ME, key.clone(), 100, write(1)));
+    // Y 4096 peticiones, aunque no lleven bytes.
+    let taken = (0..10_000).take_while(|&i| hub.call(false, ME, key.clone(), i, FsCall::AccessSize { handle: 1 })).count();
+    assert_eq!(taken, 4096 - 32);
+    // El tope es de cada renderer.
+    assert!(hub.call(false, OTHER, key.clone(), 1, write(1 << 20)));
+    drop(release);
+    let mut answered = 0;
+    while answered < 4097 {
+        answered += hub.replies().len();
+        assert!(start.elapsed().as_secs() < 120, "{answered} respuestas");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(hub.call(false, ME, key, 1, write(1 << 20)), "atendidas, vuelve a caber");
+}
+
 /// Las carpetas de origen de `root`.
 fn folders(root: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = std::fs::read_dir(root).unwrap().map(|d| d.unwrap().path()).filter(|p| p.is_dir()).collect();

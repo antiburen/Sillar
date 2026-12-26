@@ -597,13 +597,82 @@ pub struct TestThreads {
     pub canvas: std::sync::atomic::AtomicBool,
     pub seed: AtomicU64,
     pub wakes: AtomicU64,
+    /// Los archivos del origen de los workers, si los tienen.
+    pub origin_file: std::sync::Mutex<Option<OriginFile>>,
+}
+
+/// Un solo archivo del origen. Una escritura que empieza por [`FULL`] falla por cuota y por
+/// [`BROKEN`], por el manejador; lo mandado sin esperar se atiende antes de lo que se pida despues.
+#[derive(Default)]
+pub struct OriginFile {
+    pub data: Vec<u8>,
+    posted: Vec<(rsm_webapi::fsaccess::FsCall, rsm_webapi::fsaccess::Posted)>,
+    /// Lo mandado sin esperar.
+    pub posts: usize,
+}
+
+pub const FULL: u8 = 0xFE;
+pub const BROKEN: u8 = 0xFD;
+
+impl OriginFile {
+    fn apply(&mut self, call: &rsm_webapi::fsaccess::FsCall) -> rsm_webapi::fsaccess::FsAnswer {
+        use rsm_webapi::fsaccess::{FsAnswer, FsCall, FsError};
+        match call {
+            FsCall::AccessOpen { .. } => FsAnswer::Access { handle: 1, size: self.data.len() as u64 },
+            FsCall::AccessRead { offset, len, .. } => {
+                let from = (*offset as usize).min(self.data.len());
+                FsAnswer::Data(self.data[from..(from + *len as usize).min(self.data.len())].to_vec())
+            }
+            FsCall::AccessWrite { offset, data, .. } => {
+                match data.first() {
+                    Some(&FULL) => return FsAnswer::Failed(FsError::Quota),
+                    Some(&BROKEN) => return FsAnswer::Failed(FsError::InvalidState),
+                    _ => {}
+                }
+                let end = *offset as usize + data.len();
+                self.data.resize(self.data.len().max(end), 0);
+                self.data[*offset as usize..end].copy_from_slice(data);
+                FsAnswer::Size(self.data.len() as u64)
+            }
+            FsCall::AccessTruncate { size, .. } => {
+                self.data.resize(*size as usize, 0);
+                FsAnswer::Size(*size)
+            }
+            FsCall::AccessSize { .. } => FsAnswer::Size(self.data.len() as u64),
+            _ => FsAnswer::Found,
+        }
+    }
 }
 impl Default for TestThreads {
     fn default() -> Self {
-        TestThreads { canvas: Default::default(), seed: AtomicU64::new(0x2545F4914F6CDD1D), wakes: AtomicU64::new(0) }
+        TestThreads { canvas: Default::default(), seed: AtomicU64::new(0x2545F4914F6CDD1D), wakes: AtomicU64::new(0), origin_file: Default::default() }
     }
 }
 impl ThreadServices for TestThreads {
+    fn private_files(&self) -> bool {
+        self.origin_file.lock().unwrap().is_some()
+    }
+    fn fs_call_now(&self, call: rsm_webapi::fsaccess::FsCall, _: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
+        let posted = std::mem::take(&mut self.origin_file.lock().unwrap().as_mut()?.posted);
+        for (earlier, done) in posted {
+            let answer = self.origin_file.lock().unwrap().as_mut()?.apply(&earlier);
+            done(match answer {
+                rsm_webapi::fsaccess::FsAnswer::Failed(why) => Some(why),
+                _ => None,
+            });
+        }
+        Some(self.origin_file.lock().unwrap().as_mut()?.apply(&call))
+    }
+    fn fs_post(&self, call: rsm_webapi::fsaccess::FsCall, done: rsm_webapi::fsaccess::Posted) -> Result<(), rsm_webapi::fsaccess::FsCall> {
+        match self.origin_file.lock().unwrap().as_mut() {
+            Some(f) => {
+                f.posts += 1;
+                f.posted.push((call, done));
+                Ok(())
+            }
+            None => Err(call),
+        }
+    }
     fn random_bytes(&self, out: &mut [u8]) {
         for b in out.iter_mut() {
             let mut x = self.seed.load(Ordering::Relaxed);

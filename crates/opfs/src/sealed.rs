@@ -27,6 +27,8 @@ pub(crate) const RECORD: usize = 16 << 10;
 const HEADER: usize = 8 + 4 + 12;
 const TAG: usize = 16;
 const OVERHEAD: usize = HEADER + TAG;
+// Lo que el renderer guarda va alineado a lo que aqui se cifra junto.
+const _: () = assert!(RECORD - OVERHEAD == rsm_protocol::limits::FS_BLOCK);
 
 /// La clave de un archivo.
 #[derive(Clone, Copy, PartialEq, Eq)]
