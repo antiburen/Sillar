@@ -318,20 +318,31 @@ struct GlyphPath<'a> {
     scale: f32,
     x: f32,
     y: f32,
+    /// La inclinacion simulada, la misma que en la pagina.
+    skew: f32,
+}
+impl GlyphPath<'_> {
+    /// El punto `(x, y)` de la fuente, con `y` hacia arriba, en el lienzo.
+    fn at(&self, x: f32, y: f32) -> (f32, f32) {
+        (self.x + (x + self.skew * y) * self.scale, self.y - y * self.scale)
+    }
 }
 impl OutlineSink for GlyphPath<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.path.move_to(self.x + x * self.scale, self.y - y * self.scale);
+        let p = self.at(x, y);
+        self.path.move_to(p.0, p.1);
     }
     fn line_to(&mut self, x: f32, y: f32) {
-        self.path.line_to(self.x + x * self.scale, self.y - y * self.scale);
+        let p = self.at(x, y);
+        self.path.line_to(p.0, p.1);
     }
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.path.quad_to(self.x + x1 * self.scale, self.y - y1 * self.scale, self.x + x * self.scale, self.y - y * self.scale);
+        let (c, p) = (self.at(x1, y1), self.at(x, y));
+        self.path.quad_to(c.0, c.1, p.0, p.1);
     }
     fn cubic_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let s = self.scale;
-        self.path.cubic_to(self.x + x1 * s, self.y - y1 * s, self.x + x2 * s, self.y - y2 * s, self.x + x * s, self.y - y * s);
+        let (a, b, p) = (self.at(x1, y1), self.at(x2, y2), self.at(x, y));
+        self.path.cubic_to(a.0, a.1, b.0, b.1, p.0, p.1);
     }
     fn close(&mut self) {
         self.path.close();
@@ -339,10 +350,15 @@ impl OutlineSink for GlyphPath<'_> {
 }
 
 fn text_style(f: &w::FontSpec) -> TextStyle {
+    let style = match (f.italic, f.oblique) {
+        (true, _) => FontStyle::Italic,
+        (_, true) => FontStyle::Oblique,
+        _ => FontStyle::Normal,
+    };
     TextStyle {
         families: f.families.iter().map(|s| FamilyName::parse(s)).collect(),
         size: f.size,
-        query: FontQuery { weight: f.weight, stretch: f.stretch, style: if f.italic { FontStyle::Italic } else { FontStyle::Normal }, ..Default::default() },
+        query: FontQuery { weight: f.weight, stretch: f.stretch, style, ..Default::default() },
         features: if f.small_caps { vec![(rsm_text::Tag::new(b"smcp"), 1)] } else { Vec::new() },
         variations: Vec::new(),
         letter_spacing: f.letter_spacing,
@@ -401,7 +417,8 @@ fn text_outline(laid: &Laid) -> Path {
         let scale = run.size / upem;
         let mut x = *x0;
         for g in &run.glyphs {
-            let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset, y: -g.y_offset };
+            let skew = if run.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
+            let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset, y: -g.y_offset, skew };
             run.font.outline(g.id, &mut sink);
             x += g.x_advance;
         }

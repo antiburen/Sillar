@@ -67,6 +67,10 @@ pub struct Synthesis {
     pub italic: bool,
 }
 
+/// Lo que se inclina una cara sin cursiva ni oblicua: cuanto avanza a lo ancho por cada unidad que
+/// sube. Es la misma en la pantalla, el lienzo, SVG y el papel.
+pub const SYNTHETIC_SLANT: f32 = 0.2;
+
 /// Rasteriza un glifo a `size` pixeles por em con desplazamiento horizontal `subpixel` (0..1).
 pub fn rasterize_glyph(font: &Font, gid: u16, size: f32, subpixel: f32, synth: Synthesis, lut: &[u8; 256], r: &mut Rasterizer) -> Option<GlyphMask> {
     if !(size.is_finite() && size > 0.0 && size <= MAX_GLYPH_PX) {
@@ -74,7 +78,7 @@ pub fn rasterize_glyph(font: &Font, gid: u16, size: f32, subpixel: f32, synth: S
     }
     let bb = font.glyph_bbox(gid)?;
     let s = size / font.units_per_em() as f32;
-    let skew = if synth.italic { 0.2 } else { 0.0 };
+    let skew = if synth.italic { SYNTHETIC_SLANT } else { 0.0 };
     let embolden = if synth.bold { (size / 24.0).max(0.5) } else { 0.0 };
     // Caja en pixeles (y hacia abajo).
     let x0 = (bb.x_min * s + skew * bb.y_min.min(0.0) * s + subpixel).floor() - 1.0;

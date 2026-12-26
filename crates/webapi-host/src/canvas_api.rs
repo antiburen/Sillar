@@ -320,6 +320,8 @@ pub struct FontSpec {
     pub size: f32,
     pub weight: f32,
     pub italic: bool,
+    /// `oblique`: no pide la cursiva sino la recta inclinada.
+    pub oblique: bool,
     /// Porcentaje.
     pub stretch: f32,
     pub small_caps: bool,

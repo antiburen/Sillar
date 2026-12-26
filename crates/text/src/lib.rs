@@ -29,7 +29,7 @@ pub mod unicode;
 
 pub use db::{Composite, FaceInfo, FaceTweaks, FamilyName, FontDb, FontQuery, FontSource, FontStyle, SlantSynthesis};
 pub use font::{Font, FontBytes, FontError, Tag};
-pub use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
+pub use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, SYNTHETIC_SLANT, Synthesis};
 pub use shape::ShapedGlyph;
 pub use shaper::{FontMetric, ShapedRun, TextShaper, TextStyle, VMetrics};
 pub use system::SystemFace;

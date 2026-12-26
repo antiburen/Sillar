@@ -13,7 +13,9 @@ No soportado o pendiente:
 - Shaping de escrituras índicas, jemer y birmano; saltos de línea de tailandés, lao y jemer.
 - Hinting (el texto se dibuja en escala de grises sin hinting) y texto vertical.
 - `font-style: oblique` inclina la recta antes que tomar la cursiva, como pide css-fonts-4 (Chrome las trata igual y
-  usa la cursiva). En un lienzo, `oblique` pide la cursiva.
+  usa la cursiva). Un lienzo
+  inclina como la página, pero lo que dibuja por contornos (degradado, patrón, `strokeText`) no lleva la negrita
+  simulada, como tampoco el texto girado o enorme de la página.
 - `font-synthesis` gobierna la negrita y la inclinación simuladas. `small-caps` y `position` no existen (un valor que los
   nombre se rechaza entero): no se simulan versalitas, así que `font-variant: small-caps` no hace nada en una fuente sin
   `smcp`, ni hay `font-variant-position`.

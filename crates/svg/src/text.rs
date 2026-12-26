@@ -153,7 +153,7 @@ impl TextLayout {
         for c in self.clusters[range].iter().filter(|c| !c.hidden) {
             let font = &c.run.font;
             let k = c.run.size / f32::from(font.units_per_em().max(1));
-            let skew = if c.run.synthesis.italic { 0.2 } else { 0.0 };
+            let skew = if c.run.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
             let turned = c.turned();
             let (mut x, mut y) = (c.x, c.y + self.shift(c));
             for g in &c.run.glyphs[c.glyphs.clone()] {

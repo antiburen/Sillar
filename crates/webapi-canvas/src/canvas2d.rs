@@ -90,6 +90,7 @@ impl Default for St {
                     size: 10.0,
                     weight: 400.0,
                     italic: false,
+                    oblique: false,
                     stretch: 100.0,
                     small_caps: false,
                     letter_spacing: 0.0,

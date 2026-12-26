@@ -167,7 +167,11 @@ impl FontQuery {
             rsm_text::FamilyName::Named(n) => Some(n.to_lowercase()),
             _ => None,
         });
-        let style = if font.italic { FontStyle::Italic } else { FontStyle::Normal };
+        let style = match (font.italic, font.oblique) {
+            (true, _) => FontStyle::Italic,
+            (_, true) => FontStyle::Oblique,
+            _ => FontStyle::Normal,
+        };
         Self { families: named.collect(), weight: font.weight, style }
     }
 }

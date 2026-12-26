@@ -641,7 +641,7 @@ impl Renderer {
         }
         // Transformacion general o tamano grande: contornos como path.
         let s = size / f.units_per_em() as f32;
-        let skew = if synth.italic { 0.2 } else { 0.0 };
+        let skew = if synth.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
         let mut lines = Vec::new();
         for g in glyphs {
             let gm = t.pre(&Transform::new(s, 0.0, skew * -s, -s, g.x, g.y));

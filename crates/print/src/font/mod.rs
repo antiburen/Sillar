@@ -128,7 +128,7 @@ impl Fonts {
         let restricted = self.faces[face].restricted;
         let rgb = [run.color.r, run.color.g, run.color.b].map(|c| f32::from(c) / 255.0);
         // Inclinacion de la cursiva fingida, con el texto de pie sobre un eje `y` hacia abajo.
-        let skew = if run.italic { 0.2 } else { 0.0 };
+        let skew = if run.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
         out.push_str("q\n");
         op(out, &rgb, "rg");
         if run.bold {

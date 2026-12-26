@@ -233,3 +233,29 @@ fn font_synthesis_says_which_faces_may_be_faked() {
         "none,auto"
     );
 }
+
+/// Un lienzo elige la cara y la inclina como la pagina: `oblique` no pide la cursiva, y lo que no
+/// tiene cursiva ni oblicua se dibuja inclinado.
+#[test]
+fn a_canvas_slants_text_like_the_page_does() {
+    let Some(mut t) = page("<!DOCTYPE html><canvas id=c width=200 height=200></canvas>") else {
+        return;
+    };
+    t.js("const g = c.getContext('2d');\
+          window.wide = f => { g.font = f; return g.measureText('affable fjord of').width; };\
+          window.lean = (f, paint = '#000', op = 'fillText') => { g.clearRect(0, 0, 200, 200); g.font = f; g.lineWidth = 3; g.fillStyle = g.strokeStyle = paint; g[op]('l', 60, 150);\
+              const d = g.getImageData(0, 0, 200, 200).data, rows = [];\
+              for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) if (d[(y * 200 + x) * 4 + 3] > 128) { rows.push(x); break; }\
+              return rows[2] - rows[rows.length - 3]; };");
+    t.js("window.flat = (() => { const p = g.createLinearGradient(0, 0, 200, 0); p.addColorStop(0, '#000'); p.addColorStop(1, '#000'); return p; })()");
+    let yes = |t: &mut Test, js: &str| assert_eq!(t.js(js), "true", "{js}");
+    // Con un degradado o trazadas, las letras se dibujan por su contorno, que tambien se inclina.
+    yes(&mut t, "Math.abs(lean('100px Tahoma', '#000', 'strokeText')) <= 2 && lean('italic 100px Tahoma', '#000', 'strokeText') >= 10");
+    yes(&mut t, "Math.abs(lean('100px Tahoma', flat)) <= 2 && lean('italic 100px Tahoma', flat) >= 10");
+    yes(&mut t, "wide('italic 100px Times New Roman') < wide('100px Times New Roman')");
+    yes(&mut t, "wide('oblique 100px Times New Roman') === wide('100px Times New Roman')");
+    yes(&mut t, "Math.abs(lean('100px Arial')) <= 2 && lean('oblique 100px Arial') >= 10");
+    // Tahoma no trae cursiva.
+    yes(&mut t, "Math.abs(lean('100px Tahoma')) <= 2 && lean('italic 100px Tahoma') >= 10");
+    assert_eq!(t.js("g.font = 'oblique 12px serif'; g.font"), "oblique 12px serif");
+}

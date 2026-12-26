@@ -309,7 +309,7 @@ impl Painter<'_> {
         let Some(run) = self.v.layout.glyph_run(i) else { return };
         let f = &run.font.font;
         let k = run.font.size * self.s / f32::from(f.units_per_em().max(1));
-        let skew = if run.font.synthesis.italic { 0.2 } else { 0.0 };
+        let skew = if run.font.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
         for g in &run.glyphs {
             let m = Transform::new(k, 0.0, skew * k, -k, g.x * self.s, g.y * self.s);
             f.outline(g.id, &mut PathSink { out, m });
@@ -322,7 +322,7 @@ fn glyph_outlines(font: &rsm_layout::FontRef, glyphs: &[GlyphInstance], size: f3
     let mut out = Path::new();
     let f = &font.font;
     let k = size / f32::from(f.units_per_em().max(1));
-    let skew = if font.synthesis.italic { 0.2 } else { 0.0 };
+    let skew = if font.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
     for g in glyphs {
         f.outline(g.id, &mut PathSink { out: &mut out, m: Transform::new(k, 0.0, skew * k, -k, g.x, g.y) });
     }
