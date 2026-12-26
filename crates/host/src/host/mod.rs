@@ -519,6 +519,9 @@ pub(crate) struct PageState {
     navigation_kind: u32,
     /// Lo que vera del historial.
     history: rsm_protocol::HistoryView,
+    /// Lo que su documento, un `about:blank`, heredo de quien lo pidio, y lo del que viene.
+    pub(crate) inherited: Option<std::sync::Arc<crate::Inherited>>,
+    pub(crate) next_inherited: Option<std::sync::Arc<crate::Inherited>>,
     console: VecDeque<String>,
     /// Lugar de la pagina en el arbol de marcos de su pestana.
     pub(crate) tree: frames::Node,
@@ -960,6 +963,8 @@ impl Processes {
                 saa_prompt: None,
                 navigation_kind: 0,
                 history: Default::default(),
+                inherited: None,
+                next_inherited: None,
                 console: VecDeque::new(),
                 tree: frames::Node::default(),
                 media_panel: None,
@@ -1297,6 +1302,15 @@ impl Processes {
         if !self.page_key(page)?.fits(&head.url, head.headers.get("content-type").unwrap_or("")) {
             return None;
         }
+        let inherited = self.pages.get_mut(&page)?.next_inherited.take().filter(|_| !pdf && crate::Inherited::is_blank(&head.url));
+        let with_policies;
+        let head = match &inherited {
+            Some(i) => {
+                with_policies = i.response(head);
+                &with_policies
+            }
+            None => head,
+        };
         let csp = crate::csp::document_headers(head.headers.get_all("content-security-policy"));
         let sandbox = self.document_sandbox(page, &csp);
         // Un documento sin su origen no entra en el proceso de los que lo tienen, ni al reves.
@@ -1332,19 +1346,26 @@ impl Processes {
         let kind = std::mem::take(&mut p.navigation_kind);
         let history = std::mem::take(&mut p.history);
         let url = head.url.clone();
-        let origin = if opaque { Origin::new_opaque() } else { url.origin() };
-        let secure = url.origin().is_potentially_trustworthy();
+        let origin = if opaque { Origin::new_opaque() } else { inherited.as_ref().map_or_else(|| url.origin(), |i| i.origin().clone()) };
+        let secure = inherited.as_ref().map_or_else(|| url.origin().is_potentially_trustworthy(), |i| i.secure());
         // El visor de PDF no ejecuta scripts: nunca aislado.
-        let isolation = if pdf { Default::default() } else { isolation::Isolation::top(&head.url, &head.headers) };
+        let isolation = match &inherited {
+            _ if pdf => Default::default(),
+            Some(i) => i.isolation(),
+            None => isolation::Isolation::top(&head.url, &head.headers),
+        };
         let policy = rsm_net::permissions_policy::Policy::top(&head.headers, &origin);
-        let (top_site, top_origin, address_space) = (Site::from_url(&url), url.origin(), head.address_space);
+        let top_origin = inherited.as_ref().map_or_else(|| url.origin(), |i| i.origin().clone());
+        let top_site = inherited.as_ref().and_then(|_| Url::parse(&top_origin.serialize()).ok()).map_or_else(|| Site::from_url(&url), |u| Site::from_url(&u));
+        let address_space = head.address_space;
         let shown = origin.clone();
         p.ctx = Some(DocContext { top_site, top_origin, origin, address_space, url, isolation, policy, sandbox });
         // La ventana ya enseña otro documento: se dice antes de cualquier salida de aqui, y antes
         // de que ese documento reciba nada. Primero el grupo, que la politica puede cambiar; luego
         // lo que sabe de su direccion quien la abrio.
         if !pdf {
-            self.window_document(page, doc, &shown, &head.headers, secure);
+            let opener_policy = inherited.as_ref().and_then(|i| i.opener_policy());
+            self.window_document(page, doc, &shown, &head.headers, secure, opener_policy);
         }
         self.page_address_changed(page);
         let agent = self.agent_for(page, page);
@@ -1393,6 +1414,15 @@ impl Processes {
             (*navigation_kind, *redirects) = (kind, crate::timing::redirect_count(head));
             // El origen de tiempo del documento es el principio de su peticion.
             *time_origin_ms -= navigation.marks.last().map_or(0, |m| i64::from(*m / 10));
+        }
+        // Lo que el renderer no puede saber de un `about:blank` por su direccion.
+        if let Some(i) = &inherited
+            && let ToRenderer::ScriptContext { inherited_origin, inherited_base, .. } = &mut context
+        {
+            (*inherited_origin, *inherited_base) = (shown.serialize(), i.base().as_str().to_string());
+        }
+        if let Some(p) = self.pages.get_mut(&page) {
+            p.inherited = inherited;
         }
         self.note_data_blocked(page, &context);
         let _ = self.send_page(page, context);
@@ -2912,13 +2942,15 @@ impl Processes {
             B::Navigate { url, method, body, content_type, disposition, user_gesture, replace, form, referrer_policy, .. } => {
                 let Some(ctx) = &p.ctx else { return };
                 let Ok(url) = Url::parse(&url) else { return };
-                if !matches!(url.scheme(), "http" | "https") {
+                // `about:blank` vale como destino de una ventana, no de un marco (que tiene el suyo).
+                let blank = crate::Inherited::is_blank(&url) && (!framed || disposition != Disposition::CurrentTab);
+                if !blank && !matches!(url.scheme(), "http" | "https") {
                     let line = format!("{}: {}", crate::strings::NAV_BLOCKED_SCHEME, url.scheme());
                     push_console(p, line);
                     return;
                 }
                 let method = method.to_ascii_uppercase();
-                if !matches!(method.as_str(), "GET" | "POST") {
+                if !matches!(method.as_str(), "GET" | "POST") || blank && method != "GET" {
                     return;
                 }
                 // Solo un formulario navega con POST: aunque el renderer no lo marque, lo es.
@@ -2947,7 +2979,7 @@ impl Processes {
                     }
                     p.popup_input = p.last_input;
                 }
-                if gesture && !p.net.incognito {
+                if gesture && !p.net.incognito && !blank {
                     // El sitio llevo al usuario a este enlace: ya lo sabe, y es lo unico que
                     // vera como visitado.
                     self.scripts.visited(ctx, &url);
@@ -2965,8 +2997,11 @@ impl Processes {
                     replace,
                     form_check: check,
                     sandbox: flags,
+                    inherited: None,
                 };
-                out.push(PageEvent::Navigate { page: top, nav: Box::new(nav) });
+                // De lo apuntado de quien lo pide; `nav` lleva ya su origen como iniciador.
+                let inherited = blank.then(|| self.inheritance(page)).flatten();
+                out.push(PageEvent::Navigate { page: top, nav: Box::new(PageNavigation { inherited, ..nav }) });
             }
             B::ContextMenu { mut info, .. } => {
                 let ok = |u: &Option<String>| {

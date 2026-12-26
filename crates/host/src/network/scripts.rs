@@ -395,6 +395,9 @@ impl ScriptPolicy {
             // Lo pone quien conoce el arbol de la pestana (`Processes::set_agent`).
             agent: 0,
             sandbox: ctx.sandbox,
+            // Los pone quien carga un `about:blank` heredado.
+            inherited_origin: String::new(),
+            inherited_base: String::new(),
         }
     }
 }

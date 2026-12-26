@@ -205,6 +205,8 @@ fn entry_from(e: &SessionEntry, url: Url) -> Entry {
         id: name(&e.id),
         origin,
         asked: e.asked.as_ref().map(|a| Arc::new(asked_from(a))),
+        // No va a disco: un `about:blank` restaurado es de un origen opaco.
+        inherited: None,
         state: state(&e.state),
         history_state: state(&e.history_state),
         scroll: (finite(e.scroll.0), finite(e.scroll.1)),

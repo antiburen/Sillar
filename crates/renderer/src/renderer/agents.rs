@@ -44,8 +44,8 @@ pub(super) struct Membership {
 pub(super) struct Claim {
     /// (documento, agente, aislado).
     pub script: Option<(u64, u64, bool)>,
-    /// (documento, origen) de un marco.
-    pub frame: Option<(u64, String)>,
+    /// (documento, origen) de un marco o de un `about:blank`: el que no sale de su URL.
+    pub origin: Option<(u64, String)>,
 }
 
 impl Process {
@@ -56,8 +56,9 @@ impl Process {
         let claim = std::mem::take(&mut p.claim);
         let Some((_, id, isolated)) = claim.script.filter(|c| c.0 == doc && c.1 != 0) else { return };
         // El origen de un marco lo fija el navegador (puede ser opaco o el de quien lo
-        // contiene); el de la pagina superior es el de su URL.
-        let from = claim.frame.filter(|f| f.0 == doc).map_or_else(|| url.to_string(), |f| f.1);
+        // contiene), y el de un `about:blank` (el de quien lo pidio); el de los demas es el de su
+        // URL.
+        let from = claim.origin.filter(|f| f.0 == doc).map_or_else(|| url.to_string(), |f| f.1);
         let Some(origin) = Url::parse(&from).ok().map(|u| u.origin()).filter(|o| !o.is_opaque()) else { return };
         p.member = Some(Membership { id, origin, isolated });
         self.enter_agent(page);

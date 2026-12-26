@@ -1116,6 +1116,9 @@ pub struct ScriptOptions {
     /// `rsm_webapi::Host::audio_thread`). Con `None` (pruebas con reloj propio), a golpe de
     /// temporizador en el de los scripts.
     pub audio_thread: Option<fn()>,
+    /// Origen serializado y URL base de un `about:blank` que pidio un documento, como los dice
+    /// el navegador; `None` en los demas.
+    pub inherited: Option<(String, String)>,
 }
 
 /// Campo con el foco que se puede rellenar.

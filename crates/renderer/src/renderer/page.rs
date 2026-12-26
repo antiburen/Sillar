@@ -1462,6 +1462,10 @@ impl PageEngine for Engine {
                 link: f.link,
             });
         }
+        // Tambien el de un `about:blank` que pidio otro documento.
+        if let Some((inherited, _)) = ctx.as_ref().and_then(|c| c.inherited.as_ref()) {
+            origin = Some(rsm_url::Url::parse(inherited).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin()));
+        }
         // El `sandbox` del documento lo dice el navegador; tambien el de nivel superior.
         let flags = ctx.as_ref().map_or(0, |c| c.sandbox);
         let opaque = !p::sandbox::allows(flags, p::sandbox::SAME_ORIGIN);
@@ -1548,6 +1552,7 @@ impl PageEngine for Engine {
                         cross_origin_isolated: c.cross_origin_isolated,
                         time_zone: self.environment.time_zone.iter().map(|c| e::TimeChange { from_ms: c.0, offset_s: c.1 }).collect(),
                         zone: self.environment.zone.clone(),
+                        inherited: c.inherited,
                     })
                 }
                 None => {

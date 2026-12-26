@@ -156,6 +156,8 @@ pub struct NavInFlight {
     /// El `usuario:clave@` que traia la direccion (ver `auth_prompt::url_login`), sin probar.
     pub(crate) url_login: Option<rsm_net::Login>,
     pub(crate) tried_url_login: bool,
+    /// De un `about:blank`: lo que hereda su documento.
+    pub(crate) inherited: Option<Arc<rsm_host::Inherited>>,
 }
 
 /// Un sitio ya hizo su descarga automatica en esta pestana y pide otra sin gesto del usuario:

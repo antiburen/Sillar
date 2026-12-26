@@ -367,6 +367,7 @@ impl Script {
             fonts,
             audio_thread: o.audio_thread,
         };
+        let inherited = o.inherited.as_ref().filter(|_| url.scheme() == "about");
         let options = w::WindowOptions {
             url: url.as_str().to_string(),
             referrer: o.referrer.clone(),
@@ -386,11 +387,11 @@ impl Script {
             ancestor_origins: frame.map(|f| f.ancestor_origins.clone()).unwrap_or_default(),
             frame_name: frame.map(|f| f.name.clone()).unwrap_or_default(),
             frame_link: frame.and_then(|f| f.link),
-            origin: if opaque { Some("null".to_string()) } else { frame.map(|f| f.origin.clone()) },
+            origin: if opaque { Some("null".to_string()) } else { frame.map(|f| f.origin.clone()).or_else(|| inherited.map(|i| i.0.clone())) },
             sandboxed_origin: opaque,
             sandbox_navigation,
             sandboxed_forms,
-            base_url: frame.filter(|f| !f.base.is_empty() && url.scheme() == "about").map(|f| f.base.clone()),
+            base_url: frame.map(|f| &f.base).or_else(|| inherited.map(|i| &i.1)).filter(|b| !b.is_empty() && url.scheme() == "about").cloned(),
             budget: o.budget.clone(),
             canvas_noise: o.canvas_noise,
             pdf_viewer: o.pdf_viewer,

@@ -1,0 +1,305 @@
+//! Navegar a `about:blank` frente a un renderer hostil, con procesos reales en sandbox.
+//!
+//! El mismo binario de prueba hace de renderer (`hostile_child_entry`, solo si lo lanzo
+//! `sandbox::launch`). El renderer no dice de quien hereda el documento: solo pide ir. Se
+//! comprueba que el navegador pone el origen que tiene apuntado de quien lo pide, y que pedirlo
+//! por una pagina, un documento o una ventana que no son suyos no navega nada.
+#![forbid(unsafe_code)]
+
+use rsm_net::{Client, Config, Request};
+use rsm_protocol::{ConsoleLevel, Disposition, InputEvent, Modifiers, MouseButton, ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef};
+use rsm_sys::sandbox;
+use rsm_url::Url;
+use rsmium::host::fonts::FontShare;
+use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey};
+use rsmium::storage::LocalStorage;
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+/// Proceso de GPU real en estas pruebas: el navegador lo lleva activado por defecto.
+#[test]
+fn gpu_child_entry() {
+    if rsm_sys::sandbox::is_sandboxed_child() {
+        rsmium::gpu::child_entry();
+    }
+}
+
+#[test]
+fn hostile_child_entry() {
+    if sandbox::is_sandboxed_child() {
+        hostile_main();
+    }
+}
+
+fn fonts() -> Arc<FontShare> {
+    static F: OnceLock<Arc<FontShare>> = OnceLock::new();
+    F.get_or_init(|| Arc::new(FontShare::system())).clone()
+}
+
+fn server() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let second = TcpListener::bind(("127.0.0.2", port)).unwrap();
+    for l in [l, second] {
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                std::thread::spawn(move || {
+                    let mut buf = Vec::new();
+                    let mut b = [0u8; 4096];
+                    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match s.read(&mut b) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&b[..n]),
+                        }
+                    }
+                    let body = b"<!doctype html><title>pagina</title>";
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = s.write_all(head.as_bytes());
+                    let _ = s.write_all(body);
+                });
+            }
+        });
+    }
+    port
+}
+
+struct Run {
+    p: Processes,
+    /// La pagina del que ataca, en 127.0.0.1.
+    page: u32,
+    /// La de otro sitio, en otro renderer.
+    victim: u32,
+    own: rsm_url::Origin,
+}
+
+fn open(p: &mut Processes, net: &NetContext, url: &Url, tab: u64) -> u32 {
+    let (head, body, _) = net.client.fetch(Request::navigate(url.clone())).collect().unwrap();
+    let page = p
+        .create_page(PageOptions { key: SiteKey::for_url(&head.url, true), net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true })
+        .unwrap();
+    p.tab_page(tab, page);
+    let doc = p.load_document(page, &head, String::new(), 1).unwrap();
+    assert!(p.document_data(page, doc, &body));
+    p.document_end(page, doc, None);
+    page
+}
+
+fn start(scenario: &str) -> Run {
+    let port = server();
+    let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
+    client.allow_http("127.0.0.1");
+    client.allow_http("127.0.0.2");
+    let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
+    let cfg = HostConfig {
+        launch_args: ["hostile_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+        launch_env: vec![(OsString::from("RSM_HOSTIL_EN_BLANCO"), OsString::from(scenario))],
+        ping_interval: Duration::from_millis(300),
+        hang_timeout: Duration::from_secs(20),
+        popups_without_gesture: true,
+        gpu: rsmium::host::gpu::GpuConfig {
+            enabled: true,
+            launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
+            ..Default::default()
+        },
+        ..HostConfig::default()
+    };
+    let mut p = Processes::new(cfg, fonts(), Arc::new(|| {}));
+    let url = Url::parse(&format!("http://127.0.0.1:{port}/a")).unwrap();
+    let page = open(&mut p, &net, &url, 1);
+    let other = Url::parse(&format!("http://127.0.0.2:{port}/b")).unwrap();
+    let victim = open(&mut p, &net, &other, 2);
+    assert_eq!(victim, page + 1, "el renderer hostil cuenta con ello");
+    assert_ne!(p.page_pid(page), p.page_pid(victim));
+    Run { p, page, victim, own: url.origin() }
+}
+
+/// Hace que el renderer de la pagina que ataca haga lo suyo y recoge lo que salga hasta que lo
+/// diga en la consola o muera.
+fn attack(r: &mut Run) -> Vec<PageEvent> {
+    let page = r.page;
+    r.p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() });
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut all = Vec::new();
+    while Instant::now() < end {
+        r.p.wait(Duration::from_millis(50));
+        r.p.poll(&mut all);
+        if r.p.console(page).iter().any(|l| l.contains("hecho")) || all.iter().any(|e| matches!(e, PageEvent::Gone { .. })) {
+            break;
+        }
+    }
+    all
+}
+
+fn navigations(events: &[PageEvent]) -> Vec<&PageNavigation> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            PageEvent::Navigate { nav, .. } => Some(&**nav),
+            PageEvent::Window { nav: Some(nav), .. } => Some(&**nav),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn what_a_blank_page_inherits_comes_from_the_browser_records() {
+    let mut r = start("propio");
+    let events = attack(&mut r);
+    let asked: Vec<(String, String, bool)> = navigations(&events)
+        .iter()
+        .map(|n| (n.url.as_str().to_string(), n.inherited.as_ref().map_or("-".into(), |i| i.origin().serialize()), n.initiator == r.own))
+        .collect();
+    let own = r.own.serialize();
+    // Ni el envio por POST ni `about:srcdoc` navegan: solo las dos peticiones buenas, con el
+    // origen que el navegador tiene de quien las hace.
+    assert_eq!(asked, vec![("about:blank".to_string(), own.clone(), true), ("about:blank#otra".to_string(), own, true)]);
+    assert!(r.p.violations.is_empty(), "{:?}", r.p.violations);
+}
+
+#[test]
+fn a_renderer_cannot_navigate_for_another_page_or_document() {
+    for scenario in ["pagina_ajena", "doc_ajeno", "miembro_ajeno"] {
+        let mut r = start(scenario);
+        let events = attack(&mut r);
+        let gone = events.iter().find_map(|e| match e {
+            PageEvent::Gone { page, reason } if *page == r.page => Some(reason.clone()),
+            _ => None,
+        });
+        assert!(matches!(gone, Some(GoneReason::Killed(_))), "{scenario}: {gone:?}");
+        assert!(navigations(&events).is_empty(), "{scenario}");
+        assert!(r.p.page_pid(r.victim).is_some(), "{scenario}: la otra pagina sigue");
+    }
+}
+
+#[test]
+fn a_renderer_cannot_navigate_a_window_it_was_never_given() {
+    let mut r = start("ventana_ajena");
+    let events = attack(&mut r);
+    assert!(r.p.console(r.page).iter().any(|l| l.contains("hecho")), "{:?}", r.p.violations);
+    assert!(navigations(&events).is_empty());
+}
+
+#[test]
+fn only_an_address_takes_a_window_that_is_already_there_to_a_blank_page() {
+    let mut r = start("por_nombre");
+    let events = attack(&mut r);
+    let windows: Vec<Option<String>> = events
+        .iter()
+        .filter_map(|e| match e {
+            PageEvent::Window { nav, .. } => Some(nav.as_ref().and_then(|n| n.inherited.as_ref()).map(|i| i.origin().serialize())),
+            _ => None,
+        })
+        .collect();
+    // La nueva ya muestra su pagina en blanco; sin direccion no va a ninguna parte.
+    assert_eq!(windows, vec![None, None, Some(r.own.serialize())]);
+}
+
+fn hostile_main() -> ! {
+    if sandbox::verify_current().is_err() {
+        std::process::exit(2);
+    }
+    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("RSM_HOSTIL_EN_BLANCO").unwrap_or_default();
+    let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
+    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    let (mut page, mut doc) = (0, 0);
+    while let Ok(b) = chan.recv() {
+        match ToRenderer::decode(&b) {
+            Ok(ToRenderer::LoadDocument { page: p, doc: d, .. }) => (page, doc) = (p, d),
+            Ok(ToRenderer::Ping { seq }) => {
+                send(&ToBrowser::Pong { seq });
+            }
+            // Solo ataca el que recibe la pulsacion.
+            Ok(ToRenderer::Input { .. }) => break,
+            Ok(_) => {}
+            Err(_) => std::process::exit(7),
+        }
+    }
+    let navigate = |page: u32, doc: u64, url: &str, method: &str, disposition: Disposition| ToBrowser::Navigate {
+        page,
+        doc,
+        url: url.into(),
+        method: method.into(),
+        body: None,
+        content_type: None,
+        disposition,
+        user_gesture: true,
+        replace: false,
+        referrer_policy: ReferrerPolicy::Default,
+        form: false,
+        upload: None,
+        files: Vec::new(),
+    };
+    let to_window = |window: WindowRef| ToBrowser::NavigateFrame {
+        page,
+        doc,
+        window: Some(window),
+        name: String::new(),
+        url: "about:blank".into(),
+        method: "GET".into(),
+        body: None,
+        content_type: None,
+        user_gesture: true,
+        replace: false,
+        form: false,
+        opener: false,
+        referrer_policy: ReferrerPolicy::Default,
+        upload: None,
+        files: Vec::new(),
+    };
+    let open = |key: u32, url: &str| {
+        let op = WindowOp::Open {
+            key,
+            url: url.into(),
+            name: "n".into(),
+            features: None,
+            noopener: false,
+            referrer_policy: ReferrerPolicy::Default,
+            user_gesture: true,
+        };
+        ToBrowser::Window { page, doc, op }
+    };
+    match scenario.as_str() {
+        "propio" => {
+            send(&navigate(page, doc, "about:blank", "POST", Disposition::CurrentTab));
+            send(&navigate(page, doc, "about:srcdoc", "GET", Disposition::CurrentTab));
+            send(&navigate(page, doc, "about:blank", "GET", Disposition::CurrentTab));
+            send(&navigate(page, doc, "about:blank#otra", "GET", Disposition::NewForegroundTab));
+        }
+        "pagina_ajena" => {
+            send(&navigate(page + 1, doc + 1, "about:blank", "GET", Disposition::CurrentTab));
+        }
+        "doc_ajeno" => {
+            send(&navigate(page, doc + 5, "about:blank", "GET", Disposition::CurrentTab));
+        }
+        "miembro_ajeno" => {
+            send(&to_window(WindowRef::Member { page: page + 1 }));
+        }
+        "ventana_ajena" => {
+            send(&to_window(WindowRef::Popup { key: 9 }));
+            send(&to_window(WindowRef::Window { id: 2 }));
+            send(&to_window(WindowRef::Window { id: 1 }));
+            send(&to_window(WindowRef::Opener {}));
+        }
+        _ => {
+            send(&open(1, "about:blank"));
+            send(&open(2, ""));
+            send(&open(3, "about:blank"));
+        }
+    }
+    send(&ToBrowser::Console { page, doc, level: ConsoleLevel::Log, message: "hecho".into(), source: String::new(), line: 0 });
+    while let Ok(b) = chan.recv() {
+        match ToRenderer::decode(&b) {
+            Ok(ToRenderer::Ping { seq }) => {
+                send(&ToBrowser::Pong { seq });
+            }
+            Ok(_) => {}
+            Err(_) => std::process::exit(7),
+        }
+    }
+    std::process::exit(0)
+}

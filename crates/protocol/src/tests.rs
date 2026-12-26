@@ -284,6 +284,8 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
             features: frame_features::FULLSCREEN,
             agent: 7,
             sandbox: sandbox::ON | sandbox::SCRIPTS,
+            inherited_origin: "https://example.org".into(),
+            inherited_base: "https://example.org/a/b".into(),
         },
         ToRenderer::FrameContext {
             page: 4,

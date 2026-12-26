@@ -84,6 +84,8 @@ pub struct ScriptContext {
     pub features: u32,
     /// Banderas [`rsm_protocol::sandbox`] del documento (atributo, herencia y CSP).
     pub sandbox: u32,
+    /// Origen y URL base de un `about:blank` que pidio un documento; `None` en los demas.
+    pub inherited: Option<(String, String)>,
 }
 
 /// Crea el motor de una pagina.

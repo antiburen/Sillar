@@ -41,9 +41,16 @@ impl Doc {
         // el anfitrion sirvio sin red (`about:srcdoc`, `data:`), que ya decidio si pueden. En un
         // marco lo tienen ademas los de texto y de imagen: no traen scripts, pero quien los
         // incrusta, del mismo origen, lee su `contentDocument`.
-        let script = script.filter(|_| frame.is_some() || matches!(kind, DocKind::Html | DocKind::Svg) && matches!(url.scheme(), "http" | "https"));
-        // Un documento `about:` resuelve sus URL contra el que lo contiene.
-        let about_base = frame.as_ref().filter(|_| url.scheme() == "about").and_then(|f| Url::parse(&f.base).ok());
+        // Y un `about:blank` que pidio otro documento, con su origen y su URL base.
+        let script = script.filter(|s| {
+            frame.is_some()
+                || s.inherited.is_some() && url.scheme() == "about"
+                || matches!(kind, DocKind::Html | DocKind::Svg) && matches!(url.scheme(), "http" | "https")
+        });
+        // Un documento `about:` resuelve sus URL contra el que lo contiene, o el que lo pidio.
+        let inherited_base = script.as_ref().and_then(|s| s.inherited.as_ref()).map(|i| i.1.as_str());
+        let about_base = frame.as_ref().map(|f| f.base.as_str()).or(inherited_base);
+        let about_base = about_base.filter(|_| url.scheme() == "about").and_then(|b| Url::parse(b).ok());
         let charset = forced.map(|e| e.name().to_string()).or_else(|| head.charset());
         let parser = |scripting: bool| {
             // Sin BOM, cabecera ni `<meta>`, deteccion por el contenido (con la pista del dominio).

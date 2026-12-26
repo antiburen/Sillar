@@ -609,6 +609,7 @@ impl Test {
                 TimeChange { from_ms: 1_729_990_800_000, offset_s: 3_600 },
             ],
             zone: String::new(),
+            inherited: None,
         });
         t
     }

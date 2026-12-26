@@ -53,6 +53,7 @@ impl App {
         }
         use Disposition as D;
         self.s.next_nav_gesture = Some(gesture);
+        self.s.next_nav_inherited = nav.inherited.clone();
         // Sin ninguna pulsacion en la pagina no hay a cual atribuirlo.
         self.s.next_nav_click = (src_seq > 0).then_some((src_id, src_seq));
         let incog = self.windows[w].incognito;
@@ -71,6 +72,7 @@ impl App {
             }
         }
         self.s.next_nav_gesture = None;
+        self.s.next_nav_inherited = None;
         self.s.next_nav_click = None;
     }
 

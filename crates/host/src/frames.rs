@@ -2001,9 +2001,13 @@ impl Processes {
         if form && !sandbox::allows(flags, sandbox::FORMS) {
             return blocked(self, "sandbox sin allow-forms");
         }
+        // Una ventana (no un marco) va ademas a `about:blank`, sin cuerpo.
+        let blank = crate::Inherited::is_blank(&url);
+        let for_window = matches!(url.scheme(), "http" | "https") || blank && method == "GET";
+        let inherited = blank.then(|| self.inheritance(page)).flatten();
         match to {
             To::Tab | To::NewTab => {
-                if !matches!(url.scheme(), "http" | "https") {
+                if !for_window {
                     return;
                 }
                 let new_tab = matches!(to, To::NewTab);
@@ -2044,6 +2048,7 @@ impl Processes {
                     replace,
                     form_check: check,
                     sandbox: flags,
+                    inherited,
                 };
                 if let Some(window) = named {
                     let nav = Box::new(PageNavigation { disposition: Disposition::CurrentTab, ..nav });
@@ -2055,7 +2060,7 @@ impl Processes {
                 }
             }
             To::Window(window) => {
-                if !matches!(url.scheme(), "http" | "https") {
+                if !for_window {
                     return;
                 }
                 if !self.may_navigate(page, window) {
@@ -2074,6 +2079,7 @@ impl Processes {
                     replace,
                     form_check: check,
                     sandbox: flags,
+                    inherited,
                 };
                 out.push(PageEvent::Window { page: top, window, nav: Some(Box::new(nav)), features: None });
             }

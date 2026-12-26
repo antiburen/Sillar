@@ -44,6 +44,8 @@ pub struct PageNavigation {
     /// Banderas `sandbox` del documento que la pide: la pestana nueva las hereda (ver
     /// `Processes::sandbox_tab`) y sin `allow-downloads` no puede acabar en una descarga.
     pub sandbox: u32,
+    /// Solo si pide `about:blank`: lo que su documento hereda de quien la pide.
+    pub inherited: Option<std::sync::Arc<crate::Inherited>>,
 }
 
 /// Eventos hacia la interfaz.

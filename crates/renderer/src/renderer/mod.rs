@@ -1039,7 +1039,7 @@ impl Process {
             }
             T::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, parent, key, frame, .. } => {
                 let link = Some(rsm_engine::host::FrameLink { parent, key, frame });
-                p.claim.frame = Some((doc, origin.clone()));
+                p.claim.origin = Some((doc, origin.clone()));
                 p.child = true;
                 e.frame_context(h, engine::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, link })
             }
@@ -1136,9 +1136,15 @@ impl Process {
                 features,
                 agent,
                 sandbox,
+                inherited_origin,
+                inherited_base,
                 ..
             } => {
                 p.claim.script = Some((doc, agent, cross_origin_isolated));
+                // La direccion de un `about:blank` no dice su origen.
+                if !inherited_base.is_empty() {
+                    p.claim.origin = Some((doc, inherited_origin.clone()));
+                }
                 let c = ScriptContext {
                     doc,
                     enabled,
@@ -1159,6 +1165,7 @@ impl Process {
                     cross_origin_isolated,
                     features,
                     sandbox,
+                    inherited: (!inherited_base.is_empty()).then_some((inherited_origin, inherited_base)),
                 };
                 e.script_context(h, c);
             }
@@ -1559,6 +1566,7 @@ mod tests {
                 cross_origin_isolated: false,
                 features: rsm_protocol::frame_features::ALL,
                 sandbox: 0,
+                inherited: None,
             },
         );
         if framed {
@@ -1966,6 +1974,8 @@ mod tests {
             features: rsm_protocol::frame_features::ALL,
             agent,
             sandbox: 0,
+            inherited_origin: String::new(),
+            inherited_base: String::new(),
         });
         if let Some((tab, origin)) = frame {
             p.handle(ToRenderer::FrameContext {

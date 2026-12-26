@@ -32,7 +32,7 @@ use crate::strings as s;
 use crate::ui::Fonts;
 use cmd::{Cmd, PageAction, SettingChange};
 use nav::{AppMsg, Decision, ErrorKind, InFlight, Input};
-use rsm_host::Asked;
+use rsm_host::{Asked, Inherited};
 use rsm_net::{Canceller, Client, Config, Request};
 use rsm_protocol::{EditCommand, StopFindAction};
 use rsm_sys::window::{Event, EventLoop, FrameOptions, TimerId, Window, WindowAttributes, WindowEvent};
@@ -148,6 +148,8 @@ pub struct Shared {
     /// Con que volver a pedir la proxima navegacion del navegador: la recarga que pide la pagina
     /// (suya).
     pub(crate) next_nav_asked: Option<Arc<Asked>>,
+    /// Lo que hereda el `about:blank` que pide una pagina.
+    pub(crate) next_nav_inherited: Option<Arc<Inherited>>,
     /// Decisiones de permisos tomadas en incognito (solo `permissions`): en memoria hasta que se
     /// cierra la ultima ventana de incognito.
     pub(crate) incog_permissions: profile::Settings,
@@ -450,6 +452,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         auto_downloads: [Vec::new(), Vec::new()],
         next_nav_gesture: None,
         next_nav_asked: None,
+        next_nav_inherited: None,
         incog_permissions: profile::Settings::default(),
         incog_zoom: Default::default(),
         clock: Default::default(),
@@ -1272,13 +1275,14 @@ impl App {
 
     pub fn navigate(&mut self, w: usize, t: usize, url: Url, tr: Transition, req: Option<Request>) {
         let given = self.s.next_nav_asked.take();
+        let inherited = self.s.next_nav_inherited.take();
         if url.scheme() == "rsm" {
             match Internal::from_url(&url) {
                 Some(i) => return self.navigate_internal(w, t, i, tr),
                 None => return self.show_error(w, t, url, ErrorKind::Unsupported("rsm".into()), tr),
             }
         }
-        if !matches!(url.scheme(), "http" | "https" | "file" | "data") {
+        if !matches!(url.scheme(), "http" | "https" | "file" | "data") && !Inherited::is_blank(&url) {
             let sch = url.scheme().to_string();
             return self.show_error(w, t, url, ErrorKind::Unsupported(sch), tr);
         }
@@ -1339,8 +1343,11 @@ impl App {
                 self.s.auto_downloads[incog as usize].retain(|a| a != o);
             }
         }
+        // Volver a un `about:blank` o recargarlo lo deja como lo pidieron.
+        let inherited = inherited.or_else(|| tab.inherited_again(tr, &url)).filter(|_| Inherited::is_blank(&url));
         tab.nav = Some(NavInFlight {
             id: nav_id,
+            inherited,
             url,
             transition: tr,
             cancel: Some(cancel),
@@ -1673,11 +1680,16 @@ impl App {
         if park {
             self.park_current(w, t);
         }
+        let inherited = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.inherited.clone());
         // Renderer del sitio de la URL final; un PDF, en el del visor (sin scripts: nunca aislado).
         let key = if crate::host::broker::is_pdf_mime(head.headers.get("content-type").unwrap_or("")) {
             SiteKey::for_pdf(&head.url, &rsm_url::Site::from_url(&head.url), incog)
         } else {
-            self.s.procs.tab_document_key(self.windows[w].tabs[t].id, &head, incog)
+            let tab = self.windows[w].tabs[t].id;
+            match &inherited {
+                Some(i) => self.s.procs.inherited_document_key(tab, i, incog),
+                None => self.s.procs.tab_document_key(tab, &head, incog),
+            }
         };
         let host = head.url.host_str().unwrap_or("").to_string();
         let zoom = self.s.zoom_for(incog, &host);
@@ -1719,7 +1731,7 @@ impl App {
             (referrer, tb.length_after(tr, replace))
         };
         // Lo ya decidido sobre su origen (y solo sobre el suyo).
-        let origin = head.url.origin();
+        let origin = inherited.as_ref().map_or_else(|| head.url.origin(), |i| i.origin().clone());
         if !origin.is_opaque() {
             self.send_site_permissions(incog, &origin.serialize());
         }
@@ -1731,6 +1743,7 @@ impl App {
             _ => 0,
         });
         self.s.procs.set_navigation_kind(page, kind);
+        self.s.procs.set_inherited(page, inherited.clone());
         // La entrada nueva, antes de cargar: el documento ve el historial desde el principio.
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: head.posted, doc: None, state: Default::default() };
         // Volver a ella la pedira como ahora.
@@ -1738,6 +1751,10 @@ impl App {
         entry.state.asked = request.map(|r| Arc::new(Asked::of(r).sent(head.referrer.as_deref())));
         // Con un origen opaco (`sandbox`, el visor de PDF) no comparte nada con las demas entradas.
         entry.state.origin = self.s.procs.opaque_document(page, &head).then(rsm_url::Origin::new_opaque);
+        if let Some(i) = &inherited {
+            entry.state.origin.get_or_insert_with(|| i.origin().clone());
+            entry.state.inherited = inherited.clone();
+        }
         {
             let tb = &self.windows[w].tabs[t];
             let (tr, replace) = tb.nav.as_ref().map_or((Transition::Link, false), |n| (n.transition, n.replace));

@@ -82,6 +82,9 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// `when(f)` se resuelve cuando `f()` es cierto; mientras lanza (una ventana ajena), no.
+const WHEN: &str = "const when = f => new Promise(r => { const t = setInterval(() => { try { if (f()) { clearInterval(t); r(); } } catch (e) {} }, 20); });";
+
 /// Un enlace o boton que llena la ventana, para pulsarlo en cualquier sitio.
 const BIG: &str = "<style>#go{position:fixed;left:0;top:0;width:100%;height:100%}</style>";
 
@@ -619,11 +622,87 @@ const t = setInterval(() => {
         // La emergente se cuelga al pulsarla: el aviso dice que con ella se cierra quien la abrio.
         "/traba" => format!(r#"<!doctype html><title>traba</title>{BIG}<button id=go>abrir</button><script>go.onclick = () => window.open('/trabada');</script>"#),
         "/trabada" => "<!doctype html><title>trabada</title><body style='margin:0;height:100vh' onmousedown='for(;;){}'>pulsa".into(),
+        // Quien abre lleva una emergente a `about:blank` y la emergente se va sola: cada documento
+        // en blanco es de quien lo pidio, con su URL base y su politica de contenido.
+        "/blanco" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}{WHEN}
+let w;
+const blank = () => w.location.href.startsWith('about:blank') && w.document.readyState === 'complete';
+go.onclick = async () => {{
+  w = window.open('/blanco_hija', 'hija', 'popup');
+  await when(() => w.document.title === 'hija');
+  w.location = 'about:blank';
+  await when(blank);
+  await dio('quien_abre', w.location.href, w.origin === origin, w.document.baseURI, w.document.referrer, w.opener === window, w.name);
+  const i = w.document.createElement('img');
+  await new Promise(r => {{ i.onerror = i.onload = r; i.src = 'imagen'; w.document.body.append(i); }});
+  await w.fetch('desde_blanco');
+  w.document.body.dataset.antes = '1';
+  w.location.reload();
+  await when(() => blank() && !w.document.body.dataset.antes);
+  await dio('recarga', w.origin === origin, w.document.baseURI);
+  w.history.back();
+  await when(() => w.document.title === 'hija');
+  w.history.forward();
+  await when(blank);
+  await dio('vuelta', w.origin === origin, w.document.baseURI);
+  w.location = '/blanco_sola';
+  await when(() => w.ready);
+  w.postMessage('vete', '*');
+  await when(blank);
+  await dio('sola', w.origin === origin, w.document.baseURI);
+  window.open('about:blank#nombre', 'hija');
+  await when(() => w.location.hash === '#nombre' && blank());
+  await dio('por_nombre', w.origin === origin);
+  w.location = '{b}/blanco_ajena';
+  await when(() => {{ try {{ w.document; }} catch (e) {{ return true; }} }});
+  w.location = 'about:blank';
+  await when(blank);
+  await dio('desde_otro_origen', w.origin === origin, w.document.baseURI);
+  document.title = 'fin';
+}};
+</script>"#
+        ),
+        "/blanco_hija" => "<!doctype html><title>hija</title>".into(),
+        "/blanco_sola" => "<!doctype html><title>sola</title><script>onmessage = () => location.replace('about:blank'); window.ready = true;</script>".into(),
+        "/blanco_ajena" => "<!doctype html><title>ajena</title>".into(),
+        // Una emergente de otro sitio lleva a quien la abrio a `about:blank`: queda de su origen.
+        "/blanco_toma" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>go.onclick = () => window.open('{b}/blanco_tomador');</script>"#
+        ),
+        "/blanco_tomador" => format!(
+            r#"<!doctype html><title>tomador</title><script>{DIO}{WHEN}
+opener.location = 'about:blank';
+when(() => opener.document.readyState === 'complete' && opener.location.href === 'about:blank')
+  .then(() => dio('toma', opener.origin === origin, opener.document.baseURI === location.href))
+  .then(() => document.title = 'tomada');
+</script>"#
+        ),
+        // Un marco con `sandbox` lleva la pestana a `about:blank`: queda de un origen opaco.
+        "/blanco_aislada" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}{WHEN}
+go.onclick = async () => {{
+  const w = window.open('/blanco_marcos');
+  // La emergente dice cuando la ha visto quien la abrio, que en segundo plano mira despacio.
+  await when(() => window.seen);
+  await when(() => {{ try {{ w.document; }} catch (e) {{ return true; }} }});
+  await dio('aislada', 'ajena');
+  document.title = 'fin';
+}};
+</script>"#
+        ),
+        // El titulo cambia cuando el marco ya esta pintado, y el clic cae en el.
+        "/blanco_marcos" => "<!doctype html><title>cargando</title><style>body{margin:0}iframe{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style><script>onmessage = () => { opener.seen = document; document.title = 'marcos'; };</script><iframe sandbox='allow-scripts allow-top-navigation' src='/blanco_marco'></iframe>".into(),
+        "/blanco_marco" => "<!doctype html><body style='margin:0;height:100vh' onclick=\"top.location = 'about:blank'\"><script>requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage('pintado', '*')));</script>".into(),
         "/llego" => "<!doctype html><title>llego</title>".into(),
         "/otra" => "<!doctype html><title>otra</title>".into(),
         _ => "<!doctype html><title>nada</title>".into(),
     };
-    let more = if name == "/aislada" { "Cross-Origin-Opener-Policy: same-origin\r\n" } else { "" };
+    let more = match name {
+        "/aislada" => "Cross-Origin-Opener-Policy: same-origin\r\n",
+        "/blanco" => "Content-Security-Policy: img-src 'none'\r\n",
+        _ => "",
+    };
     (body, more)
 }
 
@@ -1261,4 +1340,54 @@ fn a_popup_does_not_share_the_history_length_of_its_opener() {
     let mut answers = s.answers();
     answers.sort();
     assert_eq!(answers, ["hija/0", "madre/1"], "{log}");
+}
+
+/// `location`, `replace`, `reload`, el historial y `window.open` por nombre llevan una
+/// emergente a `about:blank` con el origen, la URL base y la CSP de quien lo pide.
+#[test]
+fn a_blank_page_is_of_whoever_asked_for_it() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/blanco", "listo"), "clic 200 300\nesperar_titulo fin 120\ninforme informe.txt\nsalir\n".into()].concat();
+    let log = run("blanco", &script);
+    let a = format!("http://127.0.0.1:{}", s.port);
+    assert_eq!(
+        s.answers(),
+        [
+            // Como Chrome: el referente es solo el origen de quien lo pidio, y el nombre se conserva.
+            format!("quien_abre/about:blank/true/{a}/blanco/{a}//true/hija"),
+            format!("recarga/true/{a}/blanco"),
+            format!("vuelta/true/{a}/blanco"),
+            format!("sola/true/{a}/blanco_sola"),
+            "por_nombre/true".to_string(),
+            format!("desde_otro_origen/true/{a}/blanco"),
+        ],
+        "{log}"
+    );
+    // La politica de quien lo pidio: la imagen no se pide; lo demas sale contra su URL base.
+    assert!(s.requests("/imagen").is_empty(), "{log}");
+    assert_eq!(s.requests("/desde_blanco").len(), 1, "{log}");
+}
+
+/// El iniciador manda, no la ventana navegada: una emergente de otro sitio deja a quien la abrio
+/// en un `about:blank` suyo, y el de un marco aislado es de un origen que no es de nadie.
+#[test]
+fn a_blank_page_takes_the_origin_of_a_stranger_or_a_sandbox_that_asked() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/blanco_toma", "listo"), "clic 200 300\nesperar_titulo tomada 120\ninforme informe.txt\nsalir\n".into()].concat();
+    let log = run("blanco_toma", &script);
+    assert_eq!(s.answers(), ["toma/true/true"], "{log}");
+    let s = sites();
+    let script = [
+        open(s.port, "/blanco_aislada", "listo"),
+        "clic 200 300\nesperar_titulo marcos 120\nclic 200 300\ntecla ctrl+1\nesperar_titulo fin 120\nsalir\n".into(),
+    ]
+    .concat();
+    let log = run("blanco_aislada", &script);
+    assert_eq!(s.answers(), ["aislada/ajena"], "{log}");
 }

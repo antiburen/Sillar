@@ -247,6 +247,13 @@ Cuando otra ventana navega o cierra una pestaña con `beforeunload` y activació
 o la emergente sobre su `opener`), se pregunta antes, como al salir de ella a mano; si el usuario se queda, lo que pidan las
 otras ventanas se descarta sin volver a preguntar hasta que vuelva a usar la página.
 
+Una ventana va a `about:blank` (por `location`, un enlace, un formulario `GET`, `window.open` por el nombre de una que ya
+está, o desde otra que pueda navegarla) y carga un documento vacío con el origen, la URL base, la CSP y el aislamiento del
+documento que lo pide. Los pone el proceso navegador de lo que tiene apuntado de él: el renderer solo dice adónde va. El
+`referrer` es su origen, como en Chrome. Si lo pide un marco con `sandbox` sin `allow-same-origin`, es opaco, y con `noopener`
+no comparte agente. Volver a él o recargarlo lo conserva; el que escribe el usuario en la barra o trae una sesión
+restaurada es de un origen opaco. La URL base es la dirección del documento que lo pide, no la de su `<base href>`.
+
 Pendiente:
 - `popup.closed` ya es `true` tras `close()` aunque el usuario decida quedarse (Chrome ejecuta `beforeunload` en el acto).
 - El `about:blank` de la ventana nueva se ve como de otro origen (no se puede escribir en él ni leer su `location` hasta

@@ -361,6 +361,7 @@ impl Processes {
                     replace,
                     form_check: None,
                     sandbox: 0,
+                    inherited: None,
                 };
                 self.deferred.push(PageEvent::Navigate { page: c.page, nav: Box::new(nav) });
             }

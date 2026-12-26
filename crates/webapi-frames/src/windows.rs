@@ -146,7 +146,8 @@ pub(crate) fn address(cx: &Cx, r: &WindowRef) -> Option<rsm_url::Url> {
     let url = with(cx, |s| s.windows.addresses.iter().find(|x| x.0 == *r).map(|x| x.1.clone()))?;
     let url = rsm_url::Url::parse(&url).ok()?;
     let mine = cx.page.borrow().origin();
-    (!mine.is_opaque() && url.origin().same_origin(&mine)).then_some(url)
+    // La de un `about:blank` no dice su origen: el navegador solo la da a quien es del mismo.
+    (!mine.is_opaque() && (url.scheme() == "about" || url.origin().same_origin(&mine))).then_some(url)
 }
 
 #[doc(hidden)] // para rsm-webapi
@@ -351,8 +352,9 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return Ok(w);
     }
     let url = match resolved {
-        None => "about:blank".to_string(),
-        Some(u) if matches!(u.scheme(), "http" | "https") || u.as_str() == "about:blank" => u.as_str().to_string(),
+        // Sin direccion no se pide ninguna: a una ventana que ya esta no se la lleva a otra parte.
+        None => String::new(),
+        Some(u) if matches!(u.scheme(), "http" | "https") || u.scheme() == "about" && u.path() == "blank" => u.as_str().to_string(),
         Some(_) => {
             cx.console(ConsoleLevel::Warn, "window.open supports only http, https and about:blank URLs");
             return Ok(Value::NULL);

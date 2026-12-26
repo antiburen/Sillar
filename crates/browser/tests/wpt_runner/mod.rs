@@ -7,6 +7,7 @@
 mod server;
 
 use crate::wptserve::files::{collect, variants_in};
+use rsm_host::Inherited;
 use rsm_net::{Client, Config, Proxy, Request};
 use rsm_protocol::{InputEvent, Modifiers, MouseButton};
 use rsm_url::Url;
@@ -489,6 +490,8 @@ struct Pending {
     request: Request,
     transition: Transition,
     replace: bool,
+    /// Lo que hereda, si es un `about:blank` que pidio un documento.
+    inherited: Option<Arc<Inherited>>,
 }
 
 /// La pestana del archivo que se ejecuta.
@@ -510,7 +513,8 @@ impl Tab {
 
     /// Pide un documento de nivel superior y lo entrega al renderer de su sitio, en la pestana
     /// `tab` (con su pagina si sirve) y en su historial.
-    fn load(&mut self, tab: u64, request: Request, transition: Transition, replace: bool) -> Result<(), String> {
+    fn load(&mut self, tab: u64, pending: Pending) -> Result<(), String> {
+        let Pending { request, transition, replace, inherited } = pending;
         let fetch = self.net.client.fetch(request);
         // En otro hilo, como la aplicacion: una respuesta con `Clear-Site-Data` espera a que se borre.
         let answer = std::thread::spawn(move || fetch.collect());
@@ -523,9 +527,19 @@ impl Tab {
         let old = self.page_of(tab);
         // Como la aplicacion, un documento sin su origen va en otro proceso: el navegador no lo
         // carga en el de los que lo tienen.
+        let inherited =
+            inherited.or_else(|| self.sessions.get(&tab).and_then(|s| s.0.inherited_again(transition, &head.url))).filter(|_| Inherited::is_blank(&head.url));
         let mut key = SiteKey::for_url(&head.url, false);
         key.sandboxed = self.procs.tab_document_key(tab, &head, false).sandboxed;
-        let fits = old.filter(|p| self.procs.page_key(*p).is_some_and(|k| k.fits(&head.url, &content_type) && k.sandboxed == key.sandboxed));
+        if let Some(i) = &inherited {
+            key = self.procs.inherited_document_key(tab, i, false);
+        }
+        let fits = old.filter(|p| {
+            self.procs.page_key(*p).is_some_and(|k| match inherited {
+                Some(_) => *k == key,
+                None => k.fits(&head.url, &content_type) && k.sandboxed == key.sandboxed,
+            })
+        });
         let page = match fits {
             Some(p) => p,
             None => {
@@ -555,6 +569,11 @@ impl Tab {
             },
         );
         self.procs.set_session_storage(page, storage.clone());
+        self.procs.set_inherited(page, inherited.clone());
+        if let Some(i) = &inherited {
+            entry.state.origin = Some(i.origin().clone());
+            entry.state.inherited = inherited.clone();
+        }
         let length = history.length_after(transition, replace);
         let doc = self.procs.load_document(page, &head, String::new(), length).ok_or("el renderer no admite el documento")?;
         entry.doc = Some((page, doc));
@@ -595,7 +614,7 @@ impl Tab {
     /// Carga lo pendiente. Una navegacion que falla en otra ventana no es del archivo que se prueba.
     fn load_pending(&mut self) -> Result<(), String> {
         for (tab, p) in std::mem::take(&mut self.pending) {
-            let result = self.load(tab, p.request, p.transition, p.replace);
+            let result = self.load(tab, p);
             if tab == MAIN_TAB {
                 result?;
             }
@@ -605,7 +624,7 @@ impl Tab {
 
     fn navigate(&mut self, tab: u64, nav: &PageNavigation) {
         if let Some(request) = Tab::request(nav) {
-            self.pending.insert(tab, Pending { request, transition: Transition::Link, replace: nav.replace });
+            self.pending.insert(tab, Pending { request, transition: Transition::Link, replace: nav.replace, inherited: nav.inherited.clone() });
         }
     }
 
@@ -631,7 +650,7 @@ impl Tab {
                 return;
             }
         }
-        self.pending.insert(tab, Pending { request: Request::navigate(url), transition: Transition::BackForward(j), replace: false });
+        self.pending.insert(tab, Pending { request: Request::navigate(url), transition: Transition::BackForward(j), replace: false, inherited: None });
     }
 
     /// Como la aplicacion: antes de hacer lo que deja la pagina se le pregunta con `beforeunload`,
@@ -720,7 +739,7 @@ impl Tab {
                 if let Some(tab) = self.tab_of(*page)
                     && let Some(url) = self.sessions.get(&tab).and_then(|s| s.0.url().cloned())
                 {
-                    self.pending.insert(tab, Pending { request: Request::navigate(url), transition: Transition::Reload, replace: false });
+                    self.pending.insert(tab, Pending { request: Request::navigate(url), transition: Transition::Reload, replace: false, inherited: None });
                 }
             }
             // `window.stop()`: lo que esa pagina pidio y aun no se ha cargado.
@@ -845,7 +864,7 @@ fn run_ours(server: &Server, job: &Job, options: &Options, fonts: &Arc<FontShare
     let page = procs.create_page(Tab::options(&net, SiteKey::for_url(&url, false)))?;
     let mut tab = Tab { procs, net, page, popups: HashMap::new(), sessions: HashMap::new(), pending: BTreeMap::new(), leaving: HashMap::new() };
     let started = Instant::now();
-    tab.load(MAIN_TAB, Request::navigate(url), Transition::Typed, false)?;
+    tab.load(MAIN_TAB, Pending { request: Request::navigate(url), transition: Transition::Typed, replace: false, inherited: None })?;
     let mut clicked = HashSet::new();
     let cap = if job.long { CAP * 2 } else { CAP };
     let mut report = Report::default();

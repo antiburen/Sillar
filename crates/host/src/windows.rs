@@ -228,7 +228,17 @@ impl Processes {
 
     /// Las banderas `sandbox` que impone la pestana de `page` a sus documentos.
     pub(crate) fn tab_sandbox(&self, page: PageId) -> u32 {
-        self.windows.pages.get(&page).and_then(|t| self.windows.sandboxed.get(t)).copied().unwrap_or(0)
+        self.windows.pages.get(&page).map_or(0, |t| self.tab_flags(*t))
+    }
+
+    /// Las que impone la pestana `tab`.
+    pub(crate) fn tab_flags(&self, tab: u64) -> u32 {
+        self.windows.sandboxed.get(&tab).copied().unwrap_or(0)
+    }
+
+    /// La politica de apertura del documento de nivel superior de `top`.
+    pub(crate) fn opener_policy(&self, top: PageId) -> Option<(Coop, bool)> {
+        self.windows.coop.get(&top).copied()
     }
 
     /// Se cerro la pestana (o no llego a crearse la de la ventana).
@@ -340,10 +350,13 @@ impl Processes {
         Some(id)
     }
 
-    /// Un documento de nivel superior va a cargarse en `page`.
-    pub(crate) fn window_document(&mut self, page: PageId, doc: DocumentId, origin: &Origin, headers: &Headers, secure: bool) {
-        let new = coop(headers, secure);
-        let new = (new, isolated(new, coep(headers, secure)));
+    /// Un documento de nivel superior va a cargarse en `page`. `inherited`: la politica de
+    /// apertura de quien lo pidio, en vez de la de sus cabeceras (un `about:blank`).
+    pub(crate) fn window_document(&mut self, page: PageId, doc: DocumentId, origin: &Origin, headers: &Headers, secure: bool, inherited: Option<(Coop, bool)>) {
+        let new = inherited.unwrap_or_else(|| {
+            let new = coop(headers, secure);
+            (new, isolated(new, coep(headers, secure)))
+        });
         self.windows.coop.insert(page, new);
         let unblocked = self.cfg.popups_without_gesture;
         let popups_blocked = !sandbox::allows(self.frame_sandbox(page), sandbox::POPUPS);
@@ -560,8 +573,10 @@ impl Processes {
     fn script_open(&mut self, page: PageId, asked: Asked, out: &mut Vec<PageEvent>) -> Option<Target> {
         let Asked { url, name, noopener, referrer_policy, user_gesture, features } = asked;
         let name = name.as_str();
-        let url = Url::parse(&url).ok()?;
-        let blank = url.as_str() == "about:blank";
+        // Sin direccion (`window.open()`) no hay adonde navegar una ventana que ya existe.
+        let asks_nothing = url.is_empty();
+        let url = Url::parse(if asks_nothing { "about:blank" } else { &url }).ok()?;
+        let blank = crate::Inherited::is_blank(&url);
         if !blank && !matches!(url.scheme(), "http" | "https") {
             return None;
         }
@@ -591,6 +606,7 @@ impl Processes {
             replace: false,
             form_check: check,
             sandbox: flags,
+            inherited: None,
         });
         // Un nombre que ya existe: se navega lo que lo lleva, sin abrir nada.
         if !noopener && !name.is_empty() && !name.eq_ignore_ascii_case("_blank") {
@@ -611,6 +627,8 @@ impl Processes {
                 return Some(Target::Frame(f));
             }
             if let Some(w) = self.named_window(page, name).filter(|w| self.may_navigate(page, *w)) {
+                // Una ventana que ya esta si va a `about:blank`; la nueva ya lo muestra.
+                let nav = nav.or_else(|| (!asks_nothing).then(|| self.blank_navigation(page, url.clone(), gesture, flags)).flatten());
                 let nav = nav.map(|n| Box::new(PageNavigation { disposition: Disposition::CurrentTab, ..n }));
                 out.push(PageEvent::Window { page: top, window: w, nav, features: None });
                 return Some(Target::Window(w));
@@ -632,6 +650,27 @@ impl Processes {
             self.scripts.visited(ctx, &url);
         }
         self.open_window(page, name, noopener, nav, features, out).map(Target::Window)
+    }
+
+    /// La navegacion a `about:blank` que pide `window.open` en una ventana que ya esta.
+    fn blank_navigation(&self, page: PageId, url: Url, user_gesture: bool, flags: u32) -> Option<PageNavigation> {
+        let inherited = self.inheritance(page)?;
+        let ctx = self.pages.get(&page)?.ctx.as_ref()?;
+        Some(PageNavigation {
+            referrer: ctx.url.clone(),
+            url,
+            initiator: inherited.origin().clone(),
+            referrer_policy: None,
+            method: "GET".into(),
+            body: None,
+            content_type: None,
+            disposition: Disposition::CurrentTab,
+            user_gesture,
+            replace: false,
+            form_check: None,
+            sandbox: flags,
+            inherited: Some(inherited),
+        })
     }
 
     /// Abre (o reutiliza) una ventana para el documento de `page`. `nav` es `None` para

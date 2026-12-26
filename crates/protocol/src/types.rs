@@ -746,7 +746,8 @@ impl WindowOp {
     /// Los textos, acotados, y las referencias con sentido.
     pub fn is_valid(&self) -> bool {
         match self {
-            WindowOp::Open { url, name, .. } => !url.is_empty() && url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
+            // La direccion va vacia si no se pidio ninguna (`window.open()`).
+            WindowOp::Open { url, name, .. } => url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
             WindowOp::Close { target } => target.as_ref().is_none_or(WindowRef::is_valid),
             WindowOp::Focus { target } => target.is_valid(),
             WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } => true,

@@ -162,6 +162,10 @@ wire_enum! {
             /// Banderas `sandbox` del documento (atributo de su marco, lo heredado y la
             /// directiva de CSP de su respuesta), ya unidas por el navegador.
             sandbox: u32,
+            /// Solo en un `about:blank` que pidio un documento: el origen que hereda (`null` si
+            /// es opaco) y su URL base, los dos de ese documento. Vacios en los demas.
+            inherited_origin: String,
+            inherited_base: String,
         },
         /// Hubo un refresco del monitor despues de un `FrameRequest`.
         FrameTick = 31 { page: PageId },
@@ -963,8 +967,12 @@ impl ToRenderer {
                 features,
                 sandbox,
                 permissions,
+                inherited_origin,
+                inherited_base,
                 ..
             } => {
+                max_len(inherited_origin, limits::MAX_ORIGIN, "origen")?;
+                max_len(inherited_base, limits::MAX_URL, "url base")?;
                 max_len(&session.partition, limits::MAX_URL, "particion")?;
                 let session = session.items.iter().map(|i| i.0.len() + i.1.len()).sum::<usize>();
                 check(session <= limits::MAX_STORAGE_ITEM, "almacenamiento de sesion")?;
