@@ -140,8 +140,8 @@ Historial y cache de ida y vuelta:
   documentos van en el mismo proceso (las imágenes no salen de él). Topes: 256 nombres, 16 Mpx y 64 MB por captura, y
   4 s de espera; el renderer no recibe avisos de falta de memoria, así que no hay más forma de soltarla. Si
   `pageswap` agota su plazo de salida no hay transición (la `ViewTransition` del que se va se rechaza cuando vuelva a
-  correr algo suyo). Pendiente: los marcos (solo el documento principal), las páginas sin JavaScript (ninguna de las
-  dos la tiene) y el bloqueo de pintado que pide la página (`<link rel=expect>`, `blocking="render"`): el primer
+  correr algo suyo). Pendiente: los marcos (solo el documento principal), las páginas con JavaScript desactivado
+  (ninguna de las dos la tiene) y el bloqueo de pintado que pide la página (`<link rel=expect>`, `blocking="render"`): el primer
   fotograma espera a las hojas y al cuerpo, no a lo que marque aparte.
 - El `sessionStorage` es uno por pestaña y origen: lo que un documento escribe al irse ya está cuando corre el que llega
   o vuelve de la cache, porque los dos comparten la copia de su renderer. Si van en procesos distintos (mismo origen,

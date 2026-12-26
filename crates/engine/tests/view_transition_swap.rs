@@ -311,7 +311,7 @@ fn the_new_document_is_first_shown_with_the_old_one_on_top_and_then_animates() {
 }
 
 #[test]
-fn it_animates_without_listeners_and_a_document_without_scripts_has_none() {
+fn it_animates_with_css_alone_and_not_with_javascript_off() {
     let (captured, kept) = watched(green_capture());
     let mut t = arriving("", captured);
     assert_eq!(first_shown(&mut t), GREEN);
@@ -319,6 +319,16 @@ fn it_animates_without_listeners_and_a_document_without_scripts_has_none() {
     run_out(&mut t);
     assert_eq!((color(&t.paint()), kept.upgrade().is_some()), (BLUE, false));
 
+    // Ni un `<script>` en ninguna de las dos (la de `green_capture` tampoco lo tiene): basta el CSS.
+    let (captured, kept) = watched(green_capture());
+    let mut t = Test::scripted();
+    t.send_document(NEXT, "text/html", b"<!DOCTYPE html><style>@view-transition { navigation: auto } html { background: rgb(0, 0, 255) }</style><p></p>");
+    t.page.set_inbound_transition(captured);
+    assert_eq!(first_shown(&mut t), GREEN);
+    run_out(&mut t);
+    assert_eq!((color(&t.paint()), kept.upgrade().is_some()), (BLUE, false));
+
+    // Con JavaScript desactivado no hay transicion.
     let (captured, kept) = watched(green_capture());
     let mut t = Test::new();
     t.send_document(NEXT, "text/html", b"<!DOCTYPE html><style>@view-transition { navigation: auto } html { background: rgb(0, 0, 255) }</style><p></p>");
