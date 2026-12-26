@@ -1,5 +1,7 @@
 //! El orden de las propiedades de las interfaces de la ventana por grupos, como pide WebIDL. El
 //! orden dentro de cada grupo, que es el del IDL, no se mira aqui.
+#![forbid(unsafe_code)]
+
 mod common;
 
 use common::*;
