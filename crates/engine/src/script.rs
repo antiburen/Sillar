@@ -967,11 +967,27 @@ impl w::Host for Bridge {
     fn scroll_relative(&mut self, doc: &Document, node: Option<NodeId>, x: f64, y: f64, behavior: w::ScrollBehavior) {
         self.scroll(doc, node, (x, y), behavior, true);
     }
-    fn scroll_into_view(&mut self, _doc: &Document, node: NodeId, block: &str, _inline: &str, _behavior: w::ScrollBehavior) {
+    fn scroll_into_view(&mut self, doc: &Document, node: NodeId, block: &str, _inline: &str, behavior: w::ScrollBehavior) {
+        // Al momento, como en Chrome: lo que el script lea o desplace despues ya cuenta con ello.
+        // El suave no la ha movido aun cuando el script sigue: se deja para el final de la tarea.
         let mut q = self.q.borrow_mut();
-        if q.reveal.len() < 64 {
+        if behavior != w::ScrollBehavior::Smooth {
+            q.scrolled = true;
+            drop(q);
+            self.view((), |v, now| {
+                v.flush_for_script(doc, now);
+                v.reveal(doc, node, align(block));
+            });
+        } else if q.reveal.len() < 64 {
             q.reveal.push((node, align(block)));
         }
+    }
+    fn fragment_jump(&mut self, doc: &Document, fragment: &str) {
+        self.q.borrow_mut().scrolled = true;
+        self.view((), |v, now| {
+            v.flush_for_script(doc, now);
+            v.go_to_fragment(doc, fragment);
+        });
     }
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId> {
         self.fresh(doc, None, |v| v.hit_test(doc, x as f32, y as f32).map(|h| h.element))
@@ -1408,9 +1424,9 @@ impl w::Host for Bridge {
         let full = q.used.history + q.history.len() >= 64;
         match q.history.last_mut() {
             Some(last) if update.replace || full => {
-                let (replace, scroll) = (last.replace, last.scroll || update.scroll);
+                let replace = last.replace;
                 let left_at = if update.replace { last.left_at } else { update.left_at };
-                *last = w::HistoryUpdate { replace, scroll, left_at, ..update };
+                *last = w::HistoryUpdate { replace, left_at, ..update };
             }
             _ => {
                 // Llena y con lo anterior ya apartado: sale como reemplazo de su entrada.

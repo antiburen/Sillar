@@ -95,7 +95,8 @@ fn push_and_replace_keep_entries_and_fire_events() {
     let updates = sh.history_updates.borrow();
     assert_eq!(updates.len(), 2);
     assert!(!updates[0].replace && updates[1].replace && updates[0].key == updates[1].key && updates[0].id != updates[1].id);
-    assert!(!updates[1].history_state.is_empty() && updates[1].state.is_empty() && !updates[1].scroll);
+    assert!(!updates[1].history_state.is_empty() && updates[1].state.is_empty());
+    assert!(sh.fragment_jumps.borrow().is_empty());
 }
 
 #[test]
@@ -129,6 +130,8 @@ fn intercept_commits_in_the_document_and_orders_events_like_the_spec() {
     w.fire_load();
     settle(&mut w);
     sh.history_updates.borrow_mut().clear();
+    // Ese si era un salto: se anoto, y no cuenta para lo que sigue.
+    assert_eq!(std::mem::take(&mut *sh.fragment_jumps.borrow_mut()), ["antes"]);
     check(
         &mut w,
         r#"
@@ -155,7 +158,8 @@ fn intercept_commits_in_the_document_and_orders_events_like_the_spec() {
     assert_eq!(js(&mut w, "log.join(' ')"), "navigate:#antes change+t handler:#1+t success+t committed micro finished");
     assert_eq!(sh.navigations.borrow().len(), 0);
     let updates = sh.history_updates.borrow();
-    assert!(updates.len() == 1 && !updates[0].replace && !updates[0].scroll);
+    assert!(updates.len() == 1 && !updates[0].replace);
+    assert!(sh.fragment_jumps.borrow().is_empty());
     drop(updates);
     let commands = sh.history_commands.borrow();
     assert!(commands.contains(&HistoryCommand::Scroll(HistoryScroll::Fragment)), "{commands:?}");

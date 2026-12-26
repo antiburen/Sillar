@@ -395,12 +395,11 @@ const NATIVES: &[(&str, Native)] = &[
             _ => held.unwrap_or((Vec::new(), Value::NULL)),
         };
         let old = page::doc_url(cx);
-        let commit = Commit { kind, url: url.clone(), state, history_state, history_value, scroll };
+        let commit = Commit { kind, url: url.clone(), state, history_state, history_value };
         history::commit(cx, rt, commit)?;
         // A un fragmento: `popstate` y `hashchange`, como `location.hash`.
         if scroll {
-            history::popstate(cx, rt, Value::NULL)?;
-            history::hash_changed(cx, &old, &url);
+            history::arrived_at_fragment(cx, rt, &old, &url)?;
         } else if call.arg(4) == Value::TRUE {
             history::popstate(cx, rt, Value::NULL)?;
         }

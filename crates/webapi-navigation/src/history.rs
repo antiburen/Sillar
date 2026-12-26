@@ -198,8 +198,6 @@ pub struct Commit {
     /// `history.state`: serializado, y el valor que ya lo representa.
     pub history_state: Vec<u8>,
     pub history_value: Value,
-    /// La vista va al fragmento.
-    pub scroll: bool,
 }
 
 /// Hace el cambio: la copia, `location`, el navegador y la Navigation API.
@@ -236,7 +234,7 @@ pub fn commit(cx: &Cx, rt: &mut Runtime, c: Commit) -> Res<()> {
     let g = rt.global_object();
     cx.slot_set(rt, g, "historyState", c.history_value)?;
     let left_at = (!replace).then(|| cx.host().viewport()).map(|v| (v.scroll_x as f32, v.scroll_y as f32));
-    cx.host().history_update(HistoryUpdate { url, replace, scroll: c.scroll, key, id, state: c.state, history_state: c.history_state, left_at });
+    cx.host().history_update(HistoryUpdate { url, replace, key, id, state: c.state, history_state: c.history_state, left_at });
     if !replace && !blank {
         length_to_peers(cx);
     }
@@ -260,6 +258,17 @@ fn length_to_peers(cx: &Cx) {
     }
 }
 
+/// Ya en un fragmento: `popstate` al momento, la vista va a el antes de volver al script y
+/// `hashchange` despues, como en Chrome.
+pub fn arrived_at_fragment(cx: &Cx, rt: &mut Runtime, old: &Url, url: &Url) -> Res<()> {
+    popstate(cx, rt, Value::NULL)?;
+    // Lo que un manejador de `popstate` haya cambiado manda.
+    let now = page::doc_url(cx);
+    cx.with_host(|h, d| h.fragment_jump(d, now.fragment().unwrap_or_default()));
+    hash_changed(cx, old, url);
+    Ok(())
+}
+
 /// `navigation.updateCurrentEntry`: solo cambia el estado de la entrada actual.
 pub fn update_state(cx: &Cx, state: Vec<u8>) {
     ensure(cx);
@@ -271,7 +280,6 @@ pub fn update_state(cx: &Cx, state: Vec<u8>) {
         HistoryUpdate {
             url,
             replace: true,
-            scroll: false,
             key: slot.entry.key.clone(),
             id: slot.entry.id.clone(),
             state,

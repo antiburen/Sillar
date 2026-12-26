@@ -42,6 +42,8 @@ pub struct Shared {
     /// el navegador dice de el al cargar.
     pub history_updates: RefCell<Vec<HistoryUpdate>>,
     pub history_commands: RefCell<Vec<HistoryCommand>>,
+    /// Los fragmentos a los que se pidio llevar la vista.
+    pub fragment_jumps: RefCell<Vec<String>>,
     pub history_list: RefCell<Option<HistoryList>>,
     pub fetches: RefCell<Vec<(RequestId, FetchRequest)>>,
     pub aborted: RefCell<Vec<RequestId>>,
@@ -417,6 +419,9 @@ impl Host for TestHost {
     fn history_update(&mut self, update: HistoryUpdate) {
         self.0.history.borrow_mut().push((update.url.clone(), update.replace));
         self.0.history_updates.borrow_mut().push(update);
+    }
+    fn fragment_jump(&mut self, _doc: &Document, fragment: &str) {
+        self.0.fragment_jumps.borrow_mut().push(fragment.into());
     }
     fn history_command(&mut self, command: HistoryCommand) {
         self.0.history_commands.borrow_mut().push(command);

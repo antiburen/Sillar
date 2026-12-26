@@ -22,6 +22,7 @@ use crate::paint;
 use crate::script;
 use crate::selection::{self, Selection};
 use crate::util::{collapse, trim, truncate};
+use crate::view::View;
 use rsm_css::values::{AutoLength, CursorKind, Overflow, UserSelect};
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_editing::point::Point;
@@ -278,16 +279,6 @@ impl Doc {
         tab.is_some() || media || e.is_html("summary") || ((e.is_html("a") || e.is_html("area")) && e.attr("href").is_some())
     }
 
-    /// Caja de relleno con sus barras, para localizar las barras de desplazamiento.
-    fn scroll_box(&self, n: NodeId) -> Option<Rect> {
-        if self.dom.doc().document_element() == Some(n) {
-            let (w, h) = self.view.env.css_size();
-            return Some(Rect::new(0.0, 0.0, w, h));
-        }
-        let r = self.view.layout.bounding_client_rect(n)?;
-        Some(paint::padding_box(&*self.view.styles.style(n)?, r))
-    }
-
     /// Elemento que desplaza `(dx, dy)` empezando por `from` y subiendo.
     fn scroller(&self, from: Option<NodeId>, dx: f32, dy: f32) -> Option<NodeId> {
         let doc = self.dom.doc();
@@ -342,51 +333,9 @@ impl Doc {
         true
     }
 
-    /// Desplaza lo necesario para que un rectangulo del viewport quede a la vista.
     pub(crate) fn reveal(&mut self, n: NodeId, block: Align) {
         self.flush();
-        let doc = self.dom.doc();
-        let Some(root) = doc.document_element() else { return };
-        let chain: Vec<NodeId> = doc.ancestors(n).filter(|a| *a != root).collect();
-        for a in chain.into_iter().chain([root]) {
-            let Some(port) = self.scroll_box(a) else { continue };
-            let client = self.view.layout.client_rect(a);
-            let mut port = Rect::new(port.x, port.y, client.w, client.h);
-            let Some(mut r) = self.view.layout.bounding_client_rect(n) else { return };
-            // `scroll-padding` encoge la zona util y `scroll-margin` agranda el destino.
-            if let Some(st) = self.view.styles.style(a) {
-                let m = &st.misc;
-                let side = |v: &AutoLength, base: f32| match v {
-                    AutoLength::Length(l) => l.resolve(base).max(0.0),
-                    AutoLength::Auto => 0.0,
-                };
-                let (t, b) = (side(&m.scroll_padding_top, port.h), side(&m.scroll_padding_bottom, port.h));
-                let (l, q) = (side(&m.scroll_padding_left, port.w), side(&m.scroll_padding_right, port.w));
-                port = Rect::new(port.x + l, port.y + t, (port.w - l - q).max(0.0), (port.h - t - b).max(0.0));
-            }
-            if let Some(st) = self.view.styles.style(n) {
-                let m = &st.misc;
-                let (t, b, l, q) = (m.scroll_margin_top.0, m.scroll_margin_bottom.0, m.scroll_margin_left.0, m.scroll_margin_right.0);
-                r = Rect::new(r.x - l, r.y - t, (r.w + l + q).max(0.0), (r.h + t + b).max(0.0));
-            }
-            let axis = |lo: f32, len: f32, p0: f32, plen: f32, to: Align| match to {
-                Align::Start => lo - p0,
-                Align::End => lo + len - (p0 + plen),
-                Align::Center => lo + len / 2.0 - (p0 + plen / 2.0),
-                Align::Nearest if lo >= p0 && lo + len <= p0 + plen => 0.0,
-                Align::Nearest if lo < p0 || len > plen => lo - p0,
-                Align::Nearest => lo + len - (p0 + plen),
-                Align::CenterIfNeeded if lo >= p0 && lo + len <= p0 + plen => 0.0,
-                Align::CenterIfNeeded => lo + len / 2.0 - (p0 + plen / 2.0),
-            };
-            let inline = if block == Align::CenterIfNeeded { block } else { Align::Nearest };
-            let (dx, dy) = (axis(r.x, r.w, port.x, port.w, inline), axis(r.y, r.h, port.y, port.h, block));
-            if dx != 0.0 || dy != 0.0 {
-                let m = self.view.layout.scroll_metrics(a);
-                let to = self.view.layout.snap_scroll(a, None, (m.left + dx, m.top + dy));
-                self.view.scroll_to(doc, a, to.0, to.1);
-            }
-        }
+        self.view.reveal(self.dom.doc(), n, block);
     }
 
     pub(crate) fn focus(&mut self, n: Option<NodeId>, keyboard: bool) {
@@ -1042,7 +991,7 @@ impl Doc {
     }
 
     fn press_bar(&mut self, n: NodeId, x: f32, y: f32) {
-        let Some(rect) = self.scroll_box(n) else { return };
+        let Some(rect) = self.view.scroll_box(self.dom.doc(), n) else { return };
         let now = self.now();
         let (v, h) = controls::bars(&self.view, n, rect);
         let doc = self.dom.doc();
@@ -1406,14 +1355,10 @@ impl Doc {
                 // Por la ventana, para que cambien `location` y llegue `hashchange`.
                 let u = url.as_str().to_string();
                 self.js(move |w| w.fragment_navigated(&u, link));
-                if url == self.url {
-                    // El mismo fragmento otra vez: no hay entrada nueva, pero si desplazamiento.
-                    self.go_to_fragment(&url);
-                }
                 return;
             }
             if url != self.url {
-                let update = rsm_webapi::HistoryUpdate { url: url.as_str().into(), scroll: true, ..Default::default() };
+                let update = rsm_webapi::HistoryUpdate { url: url.as_str().into(), ..Default::default() };
                 self.note_same_document(host, &update);
                 self.url = url.clone();
             }
@@ -1448,31 +1393,9 @@ impl Doc {
         );
     }
 
-    /// Marca y muestra el destino del fragmento de `url`.
     pub(crate) fn go_to_fragment(&mut self, url: &Url) {
         self.flush();
-        let doc = self.dom.doc();
-        let Some(root) = doc.document_element() else { return };
-        let raw = url.fragment().unwrap_or("");
-        let name = rsm_url::percent::percent_decode_str(raw);
-        let by = |id: &str| {
-            doc.element_by_id(id)
-                .or_else(|| doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.is_html("a") && e.attr("name") == Some(id))))
-        };
-        let target = if raw.is_empty() { None } else { by(raw).or_else(|| by(&name)) };
-        self.view.set_target(doc, target);
-        self.view.ui.tab_start = target.or(self.view.ui.tab_start);
-        match target {
-            Some(t) => {
-                self.view.stop_glide(root);
-                self.reveal(t, Align::Start);
-            }
-            None if raw.is_empty() || raw.eq_ignore_ascii_case("top") => {
-                self.view.stop_glide(root);
-                self.view.scroll_to(doc, root, 0.0, 0.0);
-            }
-            None => {}
-        }
+        self.view.go_to_fragment(self.dom.doc(), url.fragment().unwrap_or(""));
     }
 
     fn submit(&mut self, host: &mut dyn Host, form: NodeId, submitter: Option<NodeId>) {
@@ -2400,6 +2323,89 @@ impl Doc {
         self.view.find.clear();
         self.view.canvas.stale = true;
         self.push_selection();
+    }
+}
+
+impl View {
+    /// Caja de relleno con sus barras, para localizar las barras de desplazamiento.
+    pub(crate) fn scroll_box(&self, doc: &Document, n: NodeId) -> Option<Rect> {
+        if doc.document_element() == Some(n) {
+            let (w, h) = self.env.css_size();
+            return Some(Rect::new(0.0, 0.0, w, h));
+        }
+        let r = self.layout.bounding_client_rect(n)?;
+        Some(paint::padding_box(&*self.styles.style(n)?, r))
+    }
+
+    /// Desplaza lo necesario para que un rectangulo del viewport quede a la vista. Con estilos y
+    /// layout al dia.
+    pub(crate) fn reveal(&mut self, doc: &Document, n: NodeId, block: Align) {
+        let Some(root) = doc.document_element() else { return };
+        let chain: Vec<NodeId> = doc.ancestors(n).filter(|a| *a != root).collect();
+        for a in chain.into_iter().chain([root]) {
+            let Some(port) = self.scroll_box(doc, a) else { continue };
+            let client = self.layout.client_rect(a);
+            let mut port = Rect::new(port.x, port.y, client.w, client.h);
+            let Some(mut r) = self.layout.bounding_client_rect(n) else { return };
+            // `scroll-padding` encoge la zona util y `scroll-margin` agranda el destino.
+            if let Some(st) = self.styles.style(a) {
+                let m = &st.misc;
+                let side = |v: &AutoLength, base: f32| match v {
+                    AutoLength::Length(l) => l.resolve(base).max(0.0),
+                    AutoLength::Auto => 0.0,
+                };
+                let (t, b) = (side(&m.scroll_padding_top, port.h), side(&m.scroll_padding_bottom, port.h));
+                let (l, q) = (side(&m.scroll_padding_left, port.w), side(&m.scroll_padding_right, port.w));
+                port = Rect::new(port.x + l, port.y + t, (port.w - l - q).max(0.0), (port.h - t - b).max(0.0));
+            }
+            if let Some(st) = self.styles.style(n) {
+                let m = &st.misc;
+                let (t, b, l, q) = (m.scroll_margin_top.0, m.scroll_margin_bottom.0, m.scroll_margin_left.0, m.scroll_margin_right.0);
+                r = Rect::new(r.x - l, r.y - t, (r.w + l + q).max(0.0), (r.h + t + b).max(0.0));
+            }
+            let axis = |lo: f32, len: f32, p0: f32, plen: f32, to: Align| match to {
+                Align::Start => lo - p0,
+                Align::End => lo + len - (p0 + plen),
+                Align::Center => lo + len / 2.0 - (p0 + plen / 2.0),
+                Align::Nearest if lo >= p0 && lo + len <= p0 + plen => 0.0,
+                Align::Nearest if lo < p0 || len > plen => lo - p0,
+                Align::Nearest => lo + len - (p0 + plen),
+                Align::CenterIfNeeded if lo >= p0 && lo + len <= p0 + plen => 0.0,
+                Align::CenterIfNeeded => lo + len / 2.0 - (p0 + plen / 2.0),
+            };
+            let inline = if block == Align::CenterIfNeeded { block } else { Align::Nearest };
+            let (dx, dy) = (axis(r.x, r.w, port.x, port.w, inline), axis(r.y, r.h, port.y, port.h, block));
+            if dx != 0.0 || dy != 0.0 {
+                let m = self.layout.scroll_metrics(a);
+                let to = self.layout.snap_scroll(a, None, (m.left + dx, m.top + dy));
+                let moved = self.scroll_to(doc, a, to.0, to.1);
+                self.root_scripted |= moved && a == root;
+            }
+        }
+    }
+
+    /// Marca y muestra el destino del fragmento de `url`.
+    pub(crate) fn go_to_fragment(&mut self, doc: &Document, raw: &str) {
+        let Some(root) = doc.document_element() else { return };
+        let name = rsm_url::percent::percent_decode_str(raw);
+        let by = |id: &str| {
+            doc.element_by_id(id)
+                .or_else(|| doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.is_html("a") && e.attr("name") == Some(id))))
+        };
+        let target = if raw.is_empty() { None } else { by(raw).or_else(|| by(&name)) };
+        self.set_target(doc, target);
+        self.ui.tab_start = target.or(self.ui.tab_start);
+        match target {
+            Some(t) => {
+                self.stop_glide(root);
+                self.reveal(doc, t, Align::Start);
+            }
+            None if raw.is_empty() || raw.eq_ignore_ascii_case("top") => {
+                self.stop_glide(root);
+                self.scroll_to(doc, root, 0.0, 0.0);
+            }
+            None => {}
+        }
     }
 }
 

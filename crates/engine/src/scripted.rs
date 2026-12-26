@@ -988,10 +988,6 @@ impl Doc {
                 self.view.set_base(&u);
                 self.base = u.clone();
             }
-            // Solo una navegacion a un fragmento mueve la vista (`pushState` no).
-            if update.scroll && u != self.url {
-                self.go_to_fragment(&u);
-            }
             self.url = u;
         }
         for command in commands {

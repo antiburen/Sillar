@@ -359,7 +359,7 @@ impl Doc {
         let doc = self.dom.doc();
         let chain: Vec<NodeId> = std::iter::once(hit).chain(doc.ancestors(hit)).chain(doc.document_element()).collect();
         for n in chain {
-            let Some(port) = self.scroll_box(n) else { continue };
+            let Some(port) = self.view.scroll_box(self.dom.doc(), n) else { continue };
             let (dx, dy) = rsm_drag::edge::velocity((port.x, port.y, port.w, port.h), (x, y));
             if (dx, dy) != (0.0, 0.0) && self.scroller(Some(n), dx, dy) == Some(n) {
                 self.scroll_by(Some(n), dx, dy, false);

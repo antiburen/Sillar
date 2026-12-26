@@ -856,8 +856,6 @@ pub struct HistoryUpdate {
     pub url: String,
     /// Sustituye la entrada actual (si no, añade una).
     pub replace: bool,
-    /// Es una navegacion a un fragmento: la vista va a el.
-    pub scroll: bool,
     /// Clave e identificador de la entrada (la clave no cambia al sustituir).
     pub key: String,
     pub id: String,
@@ -1733,6 +1731,10 @@ pub trait Host {
     /// de `location.hash`, `intercept()`) ya validada.
     fn history_update(&mut self, update: HistoryUpdate) {
         let _ = update;
+    }
+    /// La vista de `doc` va al fragmento (codificado, sin `#`), antes de volver al script.
+    fn fragment_jump(&mut self, doc: &Document, fragment: &str) {
+        let _ = (doc, fragment);
     }
     /// Lo que la Navigation API pide al historial de la pestaña.
     fn history_command(&mut self, command: HistoryCommand) {

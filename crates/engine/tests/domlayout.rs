@@ -179,7 +179,7 @@ fn legacy_members_like_chrome() {
     assert_eq!(t.js(LEGACY), LEGACY_EXPECTED);
 }
 
-/// Las posiciones son las de Chrome; el desplazamiento llega al terminar el script.
+/// Las posiciones son las de Chrome.
 #[test]
 fn scroll_into_view_if_needed_like_chrome() {
     let mut t = Test::scripted();
@@ -193,6 +193,38 @@ fn scroll_into_view_if_needed_like_chrome() {
     // Si ya se ve entero, no se mueve.
     assert_eq!(step("s.scrollTop -= 30; p.scrollIntoViewIfNeeded()"), "929,0");
     assert_eq!(step("s.scrollTop = 0; p.scrollIntoViewIfNeeded(false)"), "918,0");
+}
+
+/// `location.hash`, `scrollIntoView` y los enlaces a un fragmento mueven la vista antes de volver
+/// al script, despues de `popstate`, y nada la vuelve a mover al acabar. Lo esperado es lo que da
+/// Chrome 159 con este mismo guion.
+#[test]
+fn jumps_move_the_view_before_returning_to_the_script() {
+    let mut t = Test::scripted();
+    t.load(concat!(
+        "<!DOCTYPE html><style>body{margin:0}.p{height:1000px}#b,#c,#in{height:20px}#box{height:200px;overflow:auto}.q{height:500px}</style>",
+        "<div class=p></div><div id=b></div><div class=p></div><div id=c></div><div id=box><div class=q></div><div id=in></div><div class=q></div></div>",
+        "<div class=p></div><a id=a href='#c'></a>"
+    ));
+    let got = t.js("(() => { var y = () => Math.round(scrollY), out = [], $ = id => document.getElementById(id);
+      addEventListener('popstate', () => out.push('popstate ' + y()));
+      location.hash = 'b'; out.push('hash ' + y() + ' ' + document.querySelector(':target').id);
+      scrollBy(0, -80); out.push('by ' + y());
+      $('c').scrollIntoView(); out.push('view ' + y());
+      $('in').scrollIntoView(); out.push('box ' + $('box').scrollTop + ' ' + y());
+      location.hash = ''; out.push('empty ' + y());
+      $('a').click(); out.push('click ' + y());
+      location.replace('#b'); out.push('replace ' + y());
+      history.pushState(null, '', '#c'); out.push('push ' + y() + ' ' + document.querySelector(':target').id);
+      $('c').scrollIntoView({behavior: 'smooth'}); out.push('smooth ' + y());
+      return out.join() })()");
+    assert_eq!(
+        got,
+        "popstate 0,hash 1000 b,by 920,view 2020,box 500 2040,popstate 2040,empty 0,popstate 0,click 2020,popstate 2020,replace 1000,push 1000 b,smooth 1000"
+    );
+    // Al acabar el script nada vuelve a saltar.
+    t.js("location.hash = 'b'; scrollBy(0, -80)");
+    assert_eq!(t.js("Math.round(scrollY)"), "920");
 }
 
 /// `elementsFromPoint` da los que tienen caja bajo el punto, de arriba abajo; lo esperado es lo

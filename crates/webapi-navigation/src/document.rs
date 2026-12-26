@@ -113,12 +113,9 @@ pub fn fragment(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, user: bool, 
         }
         Outcome::Proceed => {}
     }
-    let commit = Commit { kind, url: url.clone(), state, history_state: Vec::new(), history_value: Value::NULL, scroll: true };
+    let commit = Commit { kind, url: url.clone(), state, history_state: Vec::new(), history_value: Value::NULL };
     history::commit(cx, rt, commit)?;
-    // Como al recorrer el historial: `popstate` al momento y `hashchange` despues.
-    history::popstate(cx, rt, Value::NULL)?;
-    history::hash_changed(cx, &cur, &url);
-    Ok(())
+    history::arrived_at_fragment(cx, rt, &cur, &url)
 }
 
 /// Un enlace o un formulario que el usuario lleva a otro documento en esta ventana: verdadero
@@ -152,7 +149,7 @@ fn other_document(cx: &Cx, rt: &mut Runtime, url: Url, source: Option<NodeId>, f
 /// El cambio de una navegacion interceptada: dentro del documento, sin mover la vista y sin
 /// `hashchange`, como un `pushState`.
 fn intercepted(cx: &Cx, rt: &mut Runtime, kind: NavKind, url: Url) -> Res<()> {
-    let commit = Commit { kind, url, state: Vec::new(), history_state: Vec::new(), history_value: Value::NULL, scroll: false };
+    let commit = Commit { kind, url, state: Vec::new(), history_state: Vec::new(), history_value: Value::NULL };
     history::commit(cx, rt, commit)
 }
 
@@ -182,7 +179,7 @@ fn history_state(cx: &Cx, rt: &mut Runtime, call: &CallInfo, replace: bool) -> H
     if matches!(history::announce(cx, rt, &a)?, Outcome::Cancel | Outcome::Deferred) {
         return UNDEF;
     }
-    history::commit(cx, rt, Commit { kind, url, state: Vec::new(), history_state: bytes, history_value: state, scroll: false })?;
+    history::commit(cx, rt, Commit { kind, url, state: Vec::new(), history_state: bytes, history_value: state })?;
     UNDEF
 }
 
@@ -211,7 +208,7 @@ pub fn reload(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         Outcome::Proceed => cx.host().reload(),
         Outcome::Intercept => {
             let value = history::state_value(cx, rt)?;
-            history::commit(cx, rt, Commit { kind: NavKind::Reload, url: cur, state, history_state, history_value: value, scroll: false })?;
+            history::commit(cx, rt, Commit { kind: NavKind::Reload, url: cur, state, history_state, history_value: value })?;
         }
     }
     Ok(())
