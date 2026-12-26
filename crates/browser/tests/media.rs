@@ -2890,7 +2890,8 @@ fn a_video_keeps_playing_while_a_dialog_is_open() {
     let mut r = open("/dialogo");
     r.settle("el dialogo", |r| r.dialog.is_some());
     r.settle("el reloj avanza", |r| r.p.media.meters(r.page).first().is_some_and(|m| m.clock > 1.0));
-    assert!(!r.p.videos(r.page).is_empty(), "la pagina pinto antes del aviso");
+    // Lo que pinto antes del aviso llega por otro camino que el, a veces despues.
+    r.settle("lo pintado antes del aviso", |r| !r.p.videos(r.page).is_empty());
     // Y la imagen con el: llega al tercer segundo, el claro.
     r.settle("la imagen avanza", |r| near(r.light(160, 90), shown(luma(2))));
     assert!(!r.said().iter().any(|l| l == "SIGUE"), "el script no esperaba: {:?}", r.said());
