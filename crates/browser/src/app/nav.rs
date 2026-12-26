@@ -271,7 +271,7 @@ pub fn classify(text: &str) -> Option<Input> {
         return Some(Input::Search(q.trim().to_string()));
     }
     if let Ok(u) = Url::parse(t)
-        && KNOWN_SCHEMES.contains(&u.scheme())
+        && (KNOWN_SCHEMES.contains(&u.scheme()) || rsm_host::Inherited::is_blank(&u))
         && (u.scheme() != "http" && u.scheme() != "https" || t.contains("://"))
     {
         return Some(Input::Url(u));
@@ -519,5 +519,9 @@ mod tests {
         assert!(url("javascript:alert(1)").is_none());
         assert!(matches!(classify("? example.org"), Some(Input::Search(q)) if q == "example.org"));
         assert!(classify("   ").is_none());
+        for blank in ["about:blank", " ABOUT:blank ", "about:blank#x"] {
+            assert!(matches!(classify(blank), Some(Input::Url(u)) if u.scheme() == "about"), "{blank}");
+        }
+        assert!(matches!(classify("about:algo"), Some(Input::Search(_))));
     }
 }
