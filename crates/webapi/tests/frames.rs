@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+mod frames_nodes;
 use common::*;
 use rsm_webapi::{Agent, FetchRequest, RequestId, ResponseHead, Window, WindowOptions, WindowRef, WindowState};
 

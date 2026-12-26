@@ -735,11 +735,14 @@ fn table_get(name: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> Hos
 fn table_set(name: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        let new = if call.arg(0).is_null() { None } else { Some(rsm_webapi_core::node::arg_node(cx, rt, call, 0, name)?) };
-        if let Some(x) = new
-            && !cx.doc().element(x).is_some_and(|e| e.is_html(name))
-        {
-            return Err(dom_err(cx, rt, "HierarchyRequestError", "Not the right element type."));
+        let right = |cx: &Cx, rt: &mut Runtime, x: NodeId| match cx.doc().element(x).is_some_and(|e| e.is_html(name)) {
+            true => Ok(()),
+            false => Err(dom_err(cx, rt, "HierarchyRequestError", "Not the right element type.")),
+        };
+        // El de otra ventana solo se trae si es del tipo que toca.
+        let new = if call.arg(0).is_null() { None } else { Some(rsm_webapi_core::node::arg_node_moving(cx, rt, call, 0, name, right)?) };
+        if let Some(x) = new {
+            right(cx, rt, x)?;
         }
         let old = table_child(&cx.doc(), n, name);
         if let Some(old) = old {

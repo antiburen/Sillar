@@ -313,7 +313,9 @@ No soportado o pendiente:
   ventana dueña del objeto), como en el estándar; sus argumentos tienen que ser de esa misma ventana. Aceptan además un nodo de
   otra del mismo origen `createTreeWalker`, `createNodeIterator`, `serializeToString`, `evaluate` (y el de sus expresiones),
   `createNSResolver` y `StaticRange`: lo que crean es de la interfaz de quien llama, y los errores que salgan de dentro,
-  de la ventana del nodo.
+  de la ventana del nodo. `insertAdjacentElement`, `setAttributeNode` (con un `Attr` suelto) y los de `caption`, `tHead` y
+  `tFoot` traen el nodo ajeno como las demás inserciones, y `compareDocumentPosition` e `isEqualNode` comparan entre
+  documentos (`select.add` no: una opción aún no cambia de documento).
 - Un marco con documento propio que se vuelve a abrir con `document.open()` no vuelve a dar `load` en su elemento. Si está
   aislado sin `allow-scripts`, desde fuera no se alcanza (en Chrome sí). Una URL `javascript:` en un marco que ya muestra otra página no se ejecuta
   dentro de ella. Los marcos `blob:` que no son `text/html` quedan vacíos.

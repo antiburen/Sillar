@@ -307,6 +307,24 @@ fn unpack_into(owner: &Cx, cx: &Cx, rt: &mut Runtime, m: Moving) -> Res<bool> {
     Ok(all)
 }
 
+/// Trae a esta ventana el `Attr` de otra del mismo origen, como el mismo objeto. Uno que sigue
+/// puesto en un elemento no se puede traer.
+pub(crate) fn adopt_attr(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<u64>> {
+    let crate::blank::Holder::There(owner, _) = crate::blank::holder(cx, rt, v) else { return Ok(None) };
+    let (Some(a), Some(realm)) = (crate::attrs::attr_of(&owner, rt, v), cx.realm.get()) else { return Ok(None) };
+    if crate::attrs::attr_owner(&owner, a).is_some() {
+        return Err(dom_err(cx, rt, "InUseAttributeError", "The node provided is an attribute node that is already an attribute of another Element."));
+    }
+    let Some(state) = owner.s.borrow_mut().objs.remove(a) else { return Ok(None) };
+    let class = cx.c().get("Attr");
+    let data = cx.s.borrow_mut().objs.insert(state);
+    if !rt.rehome_host_object(v, class, data, realm) {
+        cx.s.borrow_mut().objs.remove(data);
+        return Ok(None);
+    }
+    Ok(crate::attrs::attr_of(cx, rt, v))
+}
+
 /// El mismo objeto sobre `n` y su interfaz, si es de los que van con su elemento.
 fn moved(o: &ObjData, n: NodeId) -> Option<(ObjData, &'static str)> {
     match o {

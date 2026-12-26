@@ -5,7 +5,7 @@ use crate::csp::{Trusted, trusted_text};
 use crate::cx::{Cx, Kept, Res, UNDEF};
 use crate::domcore::{self};
 use crate::exc::dom_err;
-use crate::node::{arg_node, this_node};
+use crate::node::this_node;
 use rsm_dom::{Atom, Document, Namespace, NodeData, NodeId};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use std::borrow::Cow;
@@ -485,38 +485,47 @@ fn outer_html_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 
-fn insert_adjacent(cx: &Cx, rt: &mut Runtime, el: NodeId, wh: &str, node: NodeId) -> Res<Option<NodeId>> {
+/// Donde cae lo que se pone en `wh` de `el`: su padre y el hijo ante el que va. `None` si le
+/// falta el padre que pide.
+fn adjacent_site(cx: &Cx, rt: &mut Runtime, el: NodeId, wh: &str) -> Res<Option<(NodeId, Option<NodeId>)>> {
     let parent = domcore::parent(&cx.doc(), el);
-    match wh.to_ascii_lowercase().as_str() {
-        "beforebegin" => match parent {
-            Some(p) => domcore::pre_insert(cx, rt, node, p, Some(el)).map(|_| Some(node)),
-            None => Ok(None),
-        },
-        "afterbegin" => {
-            let first = cx.doc().get(el).and_then(|x| x.first_child());
-            domcore::pre_insert(cx, rt, node, el, first).map(|_| Some(node))
-        }
-        "beforeend" => domcore::pre_insert(cx, rt, node, el, None).map(|_| Some(node)),
-        "afterend" => match parent {
-            Some(p) => {
-                let next = cx.doc().get(el).and_then(|x| x.next_sibling());
-                domcore::pre_insert(cx, rt, node, p, next).map(|_| Some(node))
-            }
-            None => Ok(None),
-        },
+    let d = cx.doc();
+    Ok(match wh.to_ascii_lowercase().as_str() {
+        "beforebegin" => parent.map(|p| (p, Some(el))),
+        "afterbegin" => Some((el, d.get(el).and_then(|x| x.first_child()))),
+        "beforeend" => Some((el, None)),
+        "afterend" => parent.map(|p| (p, d.get(el).and_then(|x| x.next_sibling()))),
         _ => {
-            Err(dom_err(cx, rt, "SyntaxError", &format!("The value provided ('{wh}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.")))
+            drop(d);
+            let text = format!("The value provided ('{wh}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.");
+            return Err(dom_err(cx, rt, "SyntaxError", &text));
         }
-    }
+    })
+}
+fn insert_adjacent(cx: &Cx, rt: &mut Runtime, el: NodeId, wh: &str, node: NodeId) -> Res<Option<NodeId>> {
+    let Some((parent, before)) = adjacent_site(cx, rt, el, wh)? else { return Ok(None) };
+    domcore::pre_insert(cx, rt, node, parent, before).map(|_| Some(node))
 }
 fn insert_adjacent_element(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
     need(cx, rt, call, 2, "insertAdjacentElement")?;
     let wh = arg_str(cx, rt, call, 0)?;
-    let el = arg_node(cx, rt, call, 1, "insertAdjacentElement")?;
-    if cx.doc().element(el).is_none() {
-        return Err(cx.type_error(rt, "Failed to execute 'insertAdjacentElement' on 'Element': parameter 2 is not of type 'Element'."));
+    // Uno de otra ventana solo se trae si hay donde ponerlo.
+    if crate::transplant::is_foreign_element(cx, rt, call.arg(1)) && adjacent_site(cx, rt, n, &wh)?.is_none() {
+        return Ok(Value::NULL);
     }
+    let element = |cx: &Cx, rt: &mut Runtime, x: NodeId| match cx.doc().element(x) {
+        Some(_) => Ok(()),
+        None => Err(cx.type_error(rt, "Failed to execute 'insertAdjacentElement' on 'Element': parameter 2 is not of type 'Element'.")),
+    };
+    let el = crate::node::arg_node_moving(cx, rt, call, 1, "insertAdjacentElement", |cx, rt, x| {
+        element(cx, rt, x)?;
+        match adjacent_site(cx, rt, n, &wh)? {
+            Some((parent, before)) => domcore::check_pre_insert(cx, rt, x, parent, before),
+            None => Ok(()),
+        }
+    })?;
+    element(cx, rt, el)?;
     let r = insert_adjacent(cx, rt, n, &wh, el)?;
     Ok(if r.is_some() { call.arg(1) } else { Value::NULL })
 }

@@ -50,7 +50,8 @@ pub fn arg_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, what: &str
 }
 /// Nodo que se va a insertar: uno de otra ventana del mismo runtime se trae a esta, pero solo
 /// si `check` (las comprobaciones de la insercion, hechas sobre la copia) lo deja.
-pub(crate) fn arg_node_moving(
+#[doc(hidden)] // interno de rsm-webapi
+pub fn arg_node_moving(
     cx: &Cx,
     rt: &mut Runtime,
     call: &CallInfo,
@@ -371,15 +372,16 @@ fn clone_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 /// "equals" del DOM Standard, iterativo.
-pub(crate) fn nodes_equal(cx: &Cx, d: &Document, a: NodeId, b: NodeId) -> bool {
+/// El segundo arbol puede ser de otra ventana: `other` y `e` son los suyos.
+pub(crate) fn nodes_equal(cx: &Cx, d: &Document, a: NodeId, other: &Cx, e: &Document, b: NodeId) -> bool {
     let mut stack = vec![(a, b)];
     while let Some((x, y)) = stack.pop() {
-        let (Some(nx), Some(ny)) = (d.get(x), d.get(y)) else { return false };
+        let (Some(nx), Some(ny)) = (d.get(x), e.get(y)) else { return false };
         let same = match (&nx.data, &ny.data) {
             (NodeData::Element(ex), NodeData::Element(ey)) => {
-                crate::element::namespace_uri(cx, d, x) == crate::element::namespace_uri(cx, d, y)
+                crate::element::namespace_uri(cx, d, x) == crate::element::namespace_uri(other, e, y)
                     && ex.name == ey.name
-                    && crate::element::prefix_of(cx, d, x) == crate::element::prefix_of(cx, d, y)
+                    && crate::element::prefix_of(cx, d, x) == crate::element::prefix_of(other, e, y)
                     && ex.attributes.len() == ey.attributes.len()
                     && ex.attributes.iter().all(|a| ey.attributes.iter().any(|b| a.name == b.name && a.namespace == b.namespace && a.value == b.value))
             }
@@ -395,7 +397,7 @@ pub(crate) fn nodes_equal(cx: &Cx, d: &Document, a: NodeId, b: NodeId) -> bool {
             return false;
         }
         let cx_: Vec<NodeId> = d.children(x).collect();
-        let cy: Vec<NodeId> = d.children(y).collect();
+        let cy: Vec<NodeId> = e.children(y).collect();
         if cx_.len() != cy.len() {
             return false;
         }
@@ -415,13 +417,14 @@ fn is_equal_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if call.arg(0).is_nullish() {
         return boolean(false);
     }
-    let Some(o) = cx.node_of(rt, call.arg(0)) else {
+    let at = crate::blank::holder(cx, rt, call.arg(0));
+    let Some(o) = at.node_of(rt, call.arg(0)) else {
         if crate::attrs::attr_of(cx, rt, call.arg(0)).is_some() {
             return boolean(false);
         }
         return Err(cx.type_error(rt, "Failed to execute 'isEqualNode' on 'Node': parameter 1 is not of type 'Node'."));
     };
-    boolean(nodes_equal(cx, &cx.doc(), n, o))
+    boolean(nodes_equal(cx, &cx.doc(), n, &at, &at.doc(), o))
 }
 
 fn is_same_node(_cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -490,6 +493,12 @@ fn compare_document_position(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
     let other_attr = crate::attrs::attr_of(cx, rt, call.arg(0));
     let other_node = cx.node_of(rt, call.arg(0));
     if other_attr.is_none() && other_node.is_none() {
+        // De otro documento: desconectado, con un orden que no cambia entre los dos.
+        let at = crate::blank::holder(cx, rt, call.arg(0));
+        if at.node_of(rt, call.arg(0)).is_some() {
+            let order = if std::ptr::from_ref::<Cx>(&at) < std::ptr::from_ref(cx) { PRECEDING } else { FOLLOWING };
+            return num(f64::from(DISCONNECTED | IMPL_SPECIFIC | order));
+        }
         return Err(cx.type_error(rt, "Failed to execute 'compareDocumentPosition' on 'Node': parameter 1 is not of type 'Node'."));
     }
     if this_attr.is_some() || other_attr.is_some() {

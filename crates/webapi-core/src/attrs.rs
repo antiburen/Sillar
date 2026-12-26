@@ -165,7 +165,7 @@ pub(crate) fn get_attribute_node_ns(cx: &Cx, rt: &mut Runtime, call: &CallInfo) 
 }
 pub(crate) fn set_attribute_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
-    let Some(a) = attr_of(cx, rt, call.arg(0)) else {
+    let Some(a) = attr_of(cx, rt, call.arg(0)).map_or_else(|| crate::transplant::adopt_attr(cx, rt, call.arg(0)), |a| Ok(Some(a)))? else {
         return Err(cx.type_error(rt, "Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'."));
     };
     set_attr_node(cx, rt, n, a, call.arg(0))
@@ -577,6 +577,8 @@ pub fn dataset_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "Attr")
+        // Uno suelto puede pasar a otra ventana (`transplant::adopt_attr`).
+        .movable()
         .parent(reg.get("Node"))
         .getter("namespaceURI", attr_field(0))
         .getter("prefix", attr_field(1))
