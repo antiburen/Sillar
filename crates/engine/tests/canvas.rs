@@ -427,7 +427,8 @@ fn bitmaprenderer_sigue_el_estandar() {
     let mut t = page(
         "<script>
          const bmp = (w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.fillStyle = '#f00'; g.fillRect(0, 0, w, h); return c.transferToImageBitmap(); };
-         const px = (s, x, y) => { const g = new OffscreenCanvas(40, 40).getContext('2d'); g.drawImage(s, 0, 0); return g.getImageData(x, y, 1, 1).data.join(); };
+         /* La lectura lleva el ruido de privacidad: lo que casi es 0 o 255 lo es. */
+         const px = (s, x, y) => { const g = new OffscreenCanvas(40, 40).getContext('2d'); g.drawImage(s, 0, 0); return g.getImageData(x, y, 1, 1).data.map(v => v < 4 ? 0 : v > 251 ? 255 : v).join(); };
          const size = b => b.width + 'x' + b.height;
          window.o = new OffscreenCanvas(10, 10); window.r = o.getContext('bitmaprenderer');
          </script>",
