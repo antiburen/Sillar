@@ -702,14 +702,16 @@
     };
     const rawTime = s => { const start = startOf(s), t = start === null ? null : timeOf(s); return t === null ? null : (t - start) * s.rate; };
     const beyond = (s, v) => (s.rate > 0 && v >= effEnd(s)) || (s.rate < 0 && v <= 0);
+    // La velocidad que tendra: la pendiente si la hay.
+    const effective = s => (s.pend && s.pend.rate !== null ? s.pend.rate : s.rate);
     const playState = s => {
       const ct = currentTime(s);
       if (ct === null) return s.pend || s.start !== null ? (s.paused ? 'paused' : 'running') : 'idle';
       // Sin tiempo de inicio ni nada pendiente esta detenida (web-animations-1, estado).
       if (s.paused || (s.start === null && !s.pend)) return 'paused';
       // Los tantos por ciento salen de cuentas con decimales.
-      const slack = prog(s) ? 1e-6 : 0;
-      if ((s.rate > 0 && ct >= effEnd(s) - slack) || (s.rate < 0 && ct <= slack)) return 'finished';
+      const slack = prog(s) ? 1e-6 : 0, rate = effective(s);
+      if ((rate > 0 && ct >= effEnd(s) - slack) || (rate < 0 && ct <= slack)) return 'finished';
       return 'running';
     };
     // Los eventos esperan al paso "actualizar animaciones y enviar eventos" del siguiente
@@ -736,14 +738,22 @@
       const p = s.pend;
       if (!p) return;
       s.pend = null;
-      if (!done) { s.ready.rej(new DE('The user aborted a request.', 'AbortError')); s.ready = null; return; }
+      // Abortada, la velocidad pendiente se pone igual (4.5.14).
+      if (!done) { if (p.rate !== null) s.rate = p.rate; s.ready.rej(new DE('The user aborted a request.', 'AbortError')); s.ready = null; return; }
       if (prog(s)) {
         if (p.rate !== null) s.rate = p.rate;
         commit(s);
       } else {
-        // Se quedo sin tiempo de inicio al cambiar de linea.
-        if (!s.paused && s.start === null && s.hold !== null && s.rate !== 0 && s.line !== null) { startFor(s, s.hold); s.hold = null; }
-        if (p.rate !== null) changeRate(s, p.rate);
+        // Sin tiempo de inicio (`reverse()`, o se quedo sin el al cambiar de linea): sale del guardado,
+        // con la velocidad pendiente ya puesta.
+        if (!s.paused && s.start === null && s.hold !== null && s.line !== null) {
+          if (p.rate !== null) s.rate = p.rate;
+          if (s.rate !== 0) { startFor(s, s.hold); s.hold = null; }
+          else s.start = timeOf(s);
+          update(s, false);
+          mark(s);
+          sync(s.self);
+        } else if (p.rate !== null) changeRate(s, p.rate);
       }
       s.ready.res(s.self);
     };
@@ -802,7 +812,7 @@
       const others = all();
       for (let i = 0; i < others.length; i++) {
         const o = others[i], x = A.get(o);
-        if (x === s || x.css || x.n > s.n || x.replace !== 'active' || playState(x) !== 'finished') continue;
+        if (x === s || x.css || x.n > s.n || x.replace !== 'active' || playState(x) !== 'finished' || !inEffect(x)) continue;
         const xe = x.effect && E.get(x.effect);
         if (!xe || xe.target !== e.target) continue;
         let covered = true;
@@ -834,10 +844,12 @@
           }
         } else {
           const ct = s.hold !== null && seek ? s.hold : runTime(s), end = effEnd(s);
-          if (ct === null) s.hold = s.hold;
-          else if (s.rate > 0 && ct >= end) s.hold = seek ? ct : end;
-          else if (s.rate < 0 && ct <= 0) s.hold = seek ? ct : 0;
-          else if (s.rate !== 0) { if (seek && s.hold !== null) startFor(s, s.hold); s.hold = null; }
+          // Sin tiempo (su linea se fue) lo guardado se queda como esta.
+          if (ct !== null) {
+            if (s.rate > 0 && ct >= end) s.hold = seek ? ct : end;
+            else if (s.rate < 0 && ct <= 0) s.hold = seek ? ct : 0;
+            else if (s.rate !== 0) { if (seek && s.hold !== null) startFor(s, s.hold); s.hold = null; }
+          }
         }
       }
       const state = playState(s);
@@ -850,10 +862,9 @@
             s.finished.res(s.self);
             fire(s, 'finish');
           });
-          const e = s.effect && E.get(s.effect);
-          const fm = e ? fill(e.timing) : 'none';
-          // En una linea de desplazamiento puede volver a estar en marcha.
-          if (fm === 'none' || fm === 'backwards') { if (!prog(s)) live.delete(s.self); }
+          // La que ya no surte efecto sale de la lista (en una linea de desplazamiento puede volver);
+          // la que si, puede retirar a las que tapa.
+          if (!inEffect(s)) { if (!prog(s)) live.delete(s.self); }
           else if (!s.css) replaced(s);
         }
       } else {
@@ -1328,9 +1339,8 @@
       reverse() {
         const s = st(this), was = playState(s) === 'paused';
         if (timeOf(s) === null) throw new DE("Failed to execute 'reverse' on 'Animation': Cannot reverse an animation with no active timeline.", 'InvalidStateError');
-        const rate = s.rate;
-        if (rate !== 0) s.rate = -rate;
-        try { start(s, was); } catch (e) { s.rate = rate; throw e; }
+        const rate = effective(s);
+        start(s, was, rate === 0 ? 0 : -rate);
       }
       persist() { const s = st(this); if (s.replace === 'removed') track(this); s.replace = 'persisted'; sync(this); }
       get rangeStart() { return boundShown(st(this).range[0]); }
@@ -1360,43 +1370,52 @@
     }
     tag(CSSAnimation, 'CSSAnimation');
     tag(CSSTransition, 'CSSTransition');
-    // `play()`; con `takes`, la pausa de una de CSS ya no la manda el CSS.
-    const start = (s, takes) => {
+    // `play()` (web-animations-1 4.5.8); con `takes`, la pausa de una de CSS ya no la manda el CSS.
+    // `next` es la velocidad que `reverse()` deja pendiente: se lee la de antes hasta `ready`.
+    const start = (s, takes, next = null) => {
+      const pending = next !== null ? next : s.pend ? s.pend.rate : null;
+      const rate = pending === null ? s.rate : pending;
       const ct = currentTime(s);
+      // Lo que espera a `ready`, con la velocidad puesta antes de mirar si ha acabado.
+      const later = shown => { wait(s, shown); if (pending !== null) s.pend.rate = pending; };
       if (prog(s)) {
         // Vuelve a alinearse con su tramo en cuanto la linea este activa (web-animations-2
         // 2.3.7); entretanto conserva el tiempo que tenia.
         s.paused = false;
         s.auto = true;
-        s.hold = ct === null && s.rate === 0 ? 0 : ct;
+        s.hold = ct === null && rate === 0 ? 0 : ct;
         s.start = null;
         s.exact = null;
         track(s.self);
+        later(null);
         update(s, false);
-        wait(s, null);
         mark(s, takes);
         sync(s.self);
         return;
       }
       const end = effEnd(s);
       let at = null;
-      if (s.rate > 0 && (ct === null || ct < 0 || ct >= end)) at = 0;
-      else if (s.rate < 0 && (ct === null || ct <= 0 || ct > end)) {
+      if (rate > 0 && (ct === null || ct < 0 || ct >= end)) at = 0;
+      else if (rate < 0 && (ct === null || ct <= 0 || ct > end)) {
         if (end === Infinity) throw new DE("Failed to execute 'play' on 'Animation': Cannot play reversed Animation with infinite target effect end.", 'InvalidStateError');
         at = end;
-      } else if (s.rate === 0 && ct === null) at = 0;
+      } else if (ct === null) at = 0;
       const t = at === null ? ct : at;
       // Solo espera si cambia algo: `play()` de una en marcha no hace nada.
-      const waits = at !== null || s.paused;
+      const waits = at !== null || s.paused || pending !== null;
+      // Con un tiempo guardado, o que se guarda ahora, no hay inicio hasta `ready`.
+      const held = at !== null || s.paused || s.hold !== null || s.start === null;
       s.paused = false;
       if (s.line === null) { s.start = null; s.hold = t; }
+      else if (pending !== null) { if (held) { s.hold = t; s.start = null; s.auto = false; s.exact = null; } }
       else if (s.rate !== 0) { startFor(s, t); s.hold = null; }
       else { s.start = timeOf(s); s.hold = t; }
       track(s.self);
+      if (pending !== null) later(held ? null : s.start);
       update(s, at !== null);
       mark(s, takes);
       sync(s.self);
-      if (waits) wait(s, null);
+      if (waits && pending === null) wait(s, null);
     };
     // Los metodos publicos que se usan por dentro: una subclase o la pagina pueden cambiarlos.
     const play = call(Animation.prototype.play);
@@ -1416,15 +1435,32 @@
     tag(AnimationPlaybackEvent, 'AnimationPlaybackEvent');
 
     // ---- lo que ve cada elemento ----
-    const relevant = s => {
-      const ps = playState(s);
-      if (ps === 'idle' || s.replace === 'removed') return false;
-      if (ps !== 'finished') return true;
-      // En una linea de desplazamiento sigue en efecto en el extremo final de la linea. Las de
-      // CSS ligadas se listan siempre, como en Chrome.
-      if (prog(s) && (s.css || timeOf(s) >= 100 - 1e-6)) return true;
+    // Donde cae el tiempo actual respecto del intervalo activo (web-animations-1 4.6.5):
+    // -1 antes, 0 dentro, 1 despues; `null` sin tiempo o sin efecto.
+    const phase = s => {
+      const e = s.effect && E.get(s.effect), ct = e ? currentTime(s) : null;
+      if (ct === null) return null;
+      const t = e.timing, end = endTime(t), back = s.rate < 0;
+      const from = max(min(t.delay, end), 0), to = max(min(t.delay + activeDuration(t), end), 0);
+      if (ct < from || (back && ct === from)) return -1;
+      return ct > to || (!back && ct === to) ? 1 : 0;
+    };
+    // «In effect» (4.6.6): dentro, o fuera por el lado que rellena.
+    const inEffect = (s, p = phase(s)) => {
+      if (p === null) return false;
+      if (p === 0) return true;
       const f = fill(E.get(s.effect).timing);
-      return f === 'forwards' || f === 'both';
+      return f === 'both' || f === (p < 0 ? 'backwards' : 'forwards');
+    };
+    // 4.6.7: su efecto esta en curso («current») o surte efecto, y no se ha retirado.
+    const relevant = s => {
+      if (s.replace === 'removed' || playState(s) === 'idle') return false;
+      // En una linea que no solo avanza puede volver a moverse: sigue en curso, acabada o no.
+      if (prog(s)) return true;
+      // Sin tiempo pero no parada: espera a una linea que aun no hay (con su reproduccion pendiente).
+      const p = phase(s);
+      // En curso tambien antes de empezar si va hacia delante, y despues de acabar si va hacia atras.
+      return p === null || inEffect(s, p) || (p < 0 && s.rate > 0) || (p > 0 && s.rate < 0);
     };
     // Las que pasan `keep`, en un array nuevo para la pagina: las de CSS (`css`, que ya llegan en
     // su orden) y despues las de scripts en el que se crearon.

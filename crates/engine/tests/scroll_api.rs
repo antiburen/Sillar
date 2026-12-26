@@ -360,6 +360,74 @@ fn numeros_que_no_caben() {
 }
 
 #[test]
+fn get_animations_da_las_que_estan_en_curso_o_surten_efecto() {
+    let mut t = page("");
+    let n = "w.getAnimations().length + ''";
+    // En una linea de desplazamiento, acabada antes del final de la linea y sin relleno.
+    run(&mut t, "var a = w.animate(both, { timeline: new ScrollTimeline({ source: s }), rangeEnd: '50%' })");
+    turn(&mut t);
+    scroll(&mut t, 150);
+    assert_eq!(run(&mut t, "a.playState + ' ' + w.getAnimations().length"), "finished 1");
+    assert_eq!(run(&mut t, "a.cancel(); w.getAnimations().length + ''"), "0");
+    // En la del documento: antes de empezar, solo si va hacia delante o rellena hacia atras.
+    run(&mut t, "var b = w.animate(both, { duration: 1000, delay: 1000 })");
+    assert_eq!(run(&mut t, n), "1");
+    assert_eq!(run(&mut t, "b.pause(); b.currentTime = 500; b.playbackRate = -1; w.getAnimations().length + ''"), "0");
+    assert_eq!(run(&mut t, "b.effect.updateTiming({ fill: 'backwards' }); w.getAnimations().length + ''"), "1");
+    // Parada pasado el final: solo si rellena hacia delante.
+    assert_eq!(run(&mut t, "b.playbackRate = 1; b.effect.updateTiming({ fill: 'none' }); b.currentTime = 2000; w.getAnimations().length + ''"), "0");
+    assert_eq!(run(&mut t, "b.effect.updateTiming({ fill: 'forwards' }); w.getAnimations().length + ''"), "1");
+    assert_eq!(run(&mut t, "b.cancel(); w.animate(both, 0); w.getAnimations().length + ''"), "0");
+    // Invertida y acabada en el principio: la deja en la lista el relleno hacia atras, no el otro, y
+    // sin surtir efecto no retira a la que habia debajo.
+    run(
+        &mut t,
+        "var under = u.animate(both, { duration: 1000, fill: 'forwards' }), over = u.animate(both, { duration: 1000, fill: 'forwards' }); over.pause(); over.reverse(); under.finish(); over.finish()",
+    );
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[under.replaceState, u.getAnimations().length, u.getAnimations()[0] === under].join(' ')"), "active 1 true");
+    // Con relleno hacia atras si surte efecto en el principio, y entonces la retira.
+    run(&mut t, "over.effect.updateTiming({ fill: 'backwards' }); over.play(); over.finish()");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[under.replaceState, u.getAnimations().length, u.getAnimations()[0] === over].join(' ')"), "removed 1 true");
+}
+
+#[test]
+fn reverse_sigue_desde_donde_esta_y_la_velocidad_llega_con_ready() {
+    let mut t = page("");
+    run(
+        &mut t,
+        "var a = w.animate(both, 1000), say = () => [a.playState, a.pending, Math.round(a.currentTime / 100) * 100, a.startTime === null, a.playbackRate].join(' ')",
+    );
+    turn(&mut t);
+    // En marcha: ni salta al final ni cambia de sitio; la velocidad, al quedar lista.
+    assert_eq!(run(&mut t, "a.currentTime = 300; a.reverse(); say()"), "running true 300 false 1");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "say()"), "running false 300 false -1");
+    // Parada: sigue desde su tiempo, y dos veces se anulan.
+    run(&mut t, "a.pause(); a.currentTime = 600");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "a.playbackRate = 1; a.reverse(); a.reverse(); say()"), "running true 600 true 1");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "say()"), "running false 600 false 1");
+    // Acabada: vuelve desde el final.
+    run(&mut t, "a.finish()");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "a.reverse(); say()"), "running true 1000 true 1");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "say()"), "running false 1000 false -1");
+    // Con velocidad cero queda en marcha y donde estaba; sin fin no se puede invertir.
+    assert_eq!(run(&mut t, "a.currentTime = 500; a.playbackRate = 0; a.reverse(); say()"), "running true 500 true 0");
+    assert_eq!(
+        run(
+            &mut t,
+            "var i = w.animate(both, { duration: 1000, iterations: Infinity }); i.cancel(); try { i.reverse(); 'no' } catch (e) { e.name + ' ' + i.playbackRate }"
+        ),
+        "InvalidStateError 1"
+    );
+}
+
+#[test]
 fn solo_paga_quien_usa_una_linea_de_desplazamiento() {
     let mut t = page("");
     run(&mut t, "var d = w.animate(both, 1000); d.currentTime = 500; d.rangeStart = 'entry'; w.getAnimations().length");

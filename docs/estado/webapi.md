@@ -425,7 +425,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `animation-play-state` deja de mandar). Falta la composición `add`/`accumulate`, `iterationStart` al pintar y parte de
   las líneas de tiempo de desplazamiento (abajo). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
-  un temporizador y no con el fotograma.
+  un temporizador y no con el fotograma. `play()` fija el tiempo de inicio en el acto y no al cumplirse `ready`: tras
+  `await ready` el tiempo actual va un fotograma por delante del de Chrome.
 - Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()`, `view()` o un nombre (tambien en la
   abreviatura `animation`), `scroll-timeline`, `view-timeline` (`-name`, `-axis`, `-inset`), `timeline-scope`,
   `animation-range` (sus tramos con nombre, tambien en los fotogramas clave) y `animation-duration: auto`, sobre el
@@ -445,8 +446,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   al pasar una animacion en marcha a una linea de desplazamiento queda sin tiempo hasta el fotograma (Chrome enseña el
   anterior), `rangeStart` sin nombre da `rangeName: null` (Chrome, `"none"`), acepta un `CSSNumericValue` (Chrome lo
   ignora) y lanza `TypeError` con una palabra distinta de `normal`.
-  Apartado de la norma a proposito: `getAnimations()` sigue dando las de CSS ligadas que ya acabaron y no rellenan
-  mientras el estilo las pida (Chrome hace lo mismo; la norma solo daria las que rellenan o las del final de la linea).
+  `getAnimations()` da todas las ligadas que no estan canceladas, tambien las acabadas sin relleno: en una linea que
+  puede volver atras siguen en curso (web-animations-1 4.6.6).
   Un guion que recorre muchas animaciones cambiandolas, cada una con su propia linea, paga en cuadratico porque cada
   linea se mide despues de aplicar el cambio anterior (`pause()` a 1.000: 0,44 s; con una linea comun, 0,06 s).
   Se miden una vez por fotograma en el hilo de la página, así que al desplazar van un fotograma por detrás del

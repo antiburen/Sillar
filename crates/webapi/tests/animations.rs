@@ -96,7 +96,11 @@ fn control_de_la_reproduccion() {
     );
     advance(&mut w, &sh, 40.0);
     check(&mut w, "eq(a.currentTime, 330); eq(b.playState, 'running'); eq(b.effect.getComputedTiming().progress, 0.6);");
-    check(&mut w, "a.reverse(); eq(a.playbackRate, -2); a.cancel(); eq(a.playState, 'idle');");
+    // `reverse()` deja la velocidad pendiente hasta `ready`; al cancelar se pone igual.
+    check(
+        &mut w,
+        "a.reverse(); eq(a.playbackRate, 2); eq(a.pending, true); eq(a.currentTime, 330); a.cancel(); eq(a.playState, 'idle'); eq(a.playbackRate, -2);",
+    );
     w.run_tasks(100);
     check(
         &mut w,

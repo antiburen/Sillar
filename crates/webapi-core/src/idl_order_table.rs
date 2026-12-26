@@ -11,7 +11,7 @@ AbortController - signal abort
 AbortSignal EventTarget abort timeout any aborted reason throwIfAborted onabort
 AbstractRange - startOffset endOffset collapsed
 AnalyserNode AudioNode getFloatFrequencyData getByteFrequencyData getFloatTimeDomainData getByteTimeDomainData fftSize frequencyBinCount minDecibels maxDecibels smoothingTimeConstant
-Animation EventTarget id effect timeline playbackRate playState replaceState pending ready finished onfinish oncancel onremove cancel finish play pause updatePlaybackRate reverse persist commitStyles startTime currentTime trigger overallProgress
+Animation EventTarget id effect timeline playbackRate playState replaceState pending ready finished onfinish oncancel onremove cancel finish play pause updatePlaybackRate reverse persist commitStyles startTime currentTime trigger rangeStart rangeEnd overallProgress
 AnimationEffect - getTiming getComputedTiming updateTiming parent previousSibling nextSibling before after replace remove
 AnimationEvent Event animationName elapsedTime pseudoElement animation
 AnimationPlaybackEvent Event currentTime timelineTime
