@@ -70,7 +70,7 @@ pub use compose::paper::{PrintError, PrintSetup, PrintedPage};
 pub use compose::{GlPlace, VideoLayer};
 pub use media::MediaUpdate;
 pub use order::{AgentOrder, Emitted};
-pub use page::{Commit, Page};
+pub use page::{Commit, Page, Popup};
 pub use rsm_css::PageBox;
 pub use rsm_drag as drag;
 pub use rsm_editing::form_memory::SavedControl;

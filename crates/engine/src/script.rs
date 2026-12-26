@@ -154,6 +154,8 @@ pub(crate) struct Queue {
     pub style_attrs: Vec<NodeId>,
     /// Politicas CSP de `<meta>` puestos por scripts: se atienden antes que todo lo demas.
     pub csp: Vec<String>,
+    /// Cuantas de ellas habia antes del primer `window.open`.
+    pub csp_first: Option<usize>,
     /// Controles cuyo valor o marca cambiaron los scripts.
     pub controls: Vec<NodeId>,
     pub focus: Option<Option<NodeId>>,
@@ -325,7 +327,20 @@ pub(crate) struct Script {
     /// Su sitio en el agente, si comparte runtime (ver `order`).
     pub seat: Seat,
     clock: Rc<Clock>,
+    /// Lo de las emergentes en blanco que creo su documento y aun no tienen pagina.
+    popups: Popups,
 }
+
+type Popups = Rc<RefCell<Vec<(u32, Parts)>>>;
+
+/// Donde el puente de una emergente sin pagina recibe los servicios de la que le den.
+type Slot = Rc<RefCell<Option<Services>>>;
+
+pub(crate) type Services = Rc<RefCell<dyn ScriptServices>>;
+
+/// Lo de un [`Script`] sin su ventana.
+#[derive(Clone)]
+struct Parts(Loan<View>, Rc<RefCell<Queue>>, Seat, Rc<Clock>, Popups, Slot);
 
 impl Script {
     /// Crea la ventana, que se queda con el parser. `doc` es (URL, tipo, codificacion) del
@@ -345,6 +360,7 @@ impl Script {
         let loan: Loan<View> = Rc::default();
         let q: Rc<RefCell<Queue>> = Rc::default();
         let seat: Seat = Rc::default();
+        let popups: Popups = Rc::default();
         // El reloj de la pagina cuenta desde que se pidio el documento: lo que tardo la respuesta ya
         // ha pasado. `responseStart` es la ultima marca.
         let waited = o.navigation.response.marks.last().copied().unwrap_or(0.0).clamp(0.0, 3_600_000.0);
@@ -366,6 +382,8 @@ impl Script {
             kit: None,
             fonts,
             audio_thread: o.audio_thread,
+            popups: popups.clone(),
+            slot: None,
         };
         let inherited = o.inherited.as_ref().filter(|_| url.scheme() == "about");
         let options = w::WindowOptions {
@@ -408,7 +426,18 @@ impl Script {
         };
         let zone: Vec<(i64, i32)> = o.time_zone.iter().map(|c| (c.from_ms, c.offset_s)).collect();
         window.set_timezone(&zone, &o.zone);
-        Ok(Script { window, loan, q, seat, clock })
+        Ok(Script { window, loan, q, seat, clock, popups })
+    }
+
+    /// El documento inicial de la emergente `key` que creo este, para la pagina `page`, con lo
+    /// que pidio mientras tanto en su cola.
+    pub(crate) fn adopt_popup(&mut self, agent: &mut w::Agent, key: u32, page: u32, services: Services) -> Option<Script> {
+        let window = self.window.adopt_popup(agent, key, page)?;
+        let mut all = self.popups.borrow_mut();
+        let at = all.iter().position(|p| p.0 == key)?;
+        let Parts(loan, q, seat, clock, popups, slot) = all.remove(at).1;
+        *slot.borrow_mut() = Some(services);
+        Some(Script { window, loan, q, seat, clock, popups })
     }
 
     /// Su agente tiene algo apartado que sale antes que lo de su cola.
@@ -520,6 +549,10 @@ struct Bridge {
     fonts: std::sync::Arc<rsm_text::FontDb>,
     /// Ver `ScriptOptions::audio_thread`.
     audio_thread: Option<fn()>,
+    popups: Popups,
+    /// Solo en el de una emergente sin pagina aun: mientras, `services` son los de quien la
+    /// abrio.
+    slot: Option<Slot>,
 }
 
 /// Lo que los workers piden desde su hilo: la criptografia del anfitrion y despertar al motor.
@@ -641,7 +674,17 @@ impl Bridge {
         })
     }
 
+    /// Es el de una emergente que aun no tiene pagina: lo que es de una pagina (historial,
+    /// `sessionStorage`, permisos) no se toma de la de quien la abrio.
+    fn asleep(&mut self) -> bool {
+        if let Some(given) = self.slot.as_ref().and_then(|s| s.borrow_mut().take()) {
+            (self.services, self.slot) = (given, None);
+        }
+        self.slot.is_some()
+    }
+
     fn services<R>(&mut self, d: R, f: impl FnOnce(&mut dyn ScriptServices) -> R) -> R {
+        self.asleep();
         match self.services.try_borrow_mut() {
             Ok(mut s) => f(&mut *s),
             Err(_) => d,
@@ -650,6 +693,9 @@ impl Bridge {
 
     fn storage(&mut self, kind: w::StorageKind, op: StorageOp<'_>) -> Result<StorageReply, w::StorageError> {
         let session = kind == w::StorageKind::Session;
+        if session && self.asleep() {
+            return Err(w::StorageError::Denied);
+        }
         self.services(Err(host::StorageError::Denied), |s| s.storage(session, op)).map_err(|e| match e {
             host::StorageError::Quota => w::StorageError::Quota,
             host::StorageError::Denied => w::StorageError::Denied,
@@ -1408,10 +1454,20 @@ impl w::Host for Bridge {
     fn focus_wanted(&mut self, node: Option<NodeId>) {
         self.out().messages.push(Outgoing::Focus(node));
     }
+    fn popup_host(&mut self, key: u32) -> Option<Box<dyn w::Host>> {
+        let clock = Rc::new(Clock { start: self.clock.start, time: self.clock.time.clone(), held: Cell::new(None) });
+        let parts = Parts(Rc::default(), Rc::default(), Seat::default(), clock, Popups::default(), Slot::default());
+        let Parts(view, q, seat, clock, popups, slot) = parts.clone();
+        let (services, waker, fonts, kit) = (self.services.clone(), self.waker.clone(), self.fonts.clone(), self.kit.clone());
+        let audio_thread = self.audio_thread;
+        self.popups.borrow_mut().push((key, parts));
+        Some(Box::new(Bridge { view, q, seat, services, clock, waker, threads: None, kit, fonts, audio_thread, popups, slot: Some(slot) }))
+    }
+
     fn window_op(&mut self, op: w::WindowOp) {
         let mut q = self.out();
         if matches!(op, w::WindowOp::Open { .. }) && q.navigations_first.is_none() {
-            q.navigations_first = Some(q.navigations.len());
+            (q.navigations_first, q.csp_first) = (Some(q.navigations.len()), Some(q.csp.len()));
         }
         q.messages.push(Outgoing::Op(op));
     }
@@ -1489,7 +1545,11 @@ impl w::Host for Bridge {
         }
     }
     fn history_list(&mut self) -> w::HistoryList {
-        self.services(w::HistoryList { length: 1, ..Default::default() }, |s| s.history_list())
+        let alone = w::HistoryList { length: 1, ..Default::default() };
+        if self.asleep() {
+            return alone;
+        }
+        self.services(alone, |s| s.history_list())
     }
     fn history_go(&mut self, delta: i32) {
         let mut q = self.out();
@@ -1498,6 +1558,9 @@ impl w::Host for Bridge {
         }
     }
     fn history_length(&mut self) -> u32 {
+        if self.asleep() {
+            return 1;
+        }
         self.services(1, |s| s.history_length())
     }
 
@@ -1641,6 +1704,9 @@ impl w::Host for Bridge {
         self.services(None, |s| s.permission_allowed(what))
     }
     fn request_permission(&mut self, what: rsm_webapi::Permission, id: u32) -> Option<bool> {
+        if self.asleep() {
+            return Some(false);
+        }
         self.services(Some(false), |s| s.request_permission(what, id))
     }
 

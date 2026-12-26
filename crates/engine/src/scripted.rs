@@ -864,8 +864,11 @@ impl Doc {
         }
         // Antes que nada: la politica de un `<meta>` rige tambien lo que se pidio en este turno
         // (en Chrome las cargas salen despues de que el script acabe).
+        // Al navegador, las puestas despues de abrir una ventana se le cuentan despues de la
+        // orden: lo que ella hereda es lo de antes.
+        let told = q.csp_first.unwrap_or(usize::MAX).min(q.csp.len());
         if !q.csp.is_empty() {
-            self.add_meta_csp(host, &q.csp);
+            self.add_meta_csp(host, &q.csp, told);
         }
         // La cancelacion de un recorrido, o el que se aplazo y ya se hizo, salen antes que nada: el
         // titulo y lo que la pagina cambie despues son de la entrada en la que queda.
@@ -1068,6 +1071,9 @@ impl Doc {
         let first = q.navigations_first.unwrap_or(0).min(navigations.len());
         self.send_navigations(host, navigations.drain(..first).collect());
         self.send_messages(host, q.messages);
+        for h in &q.csp[told..] {
+            host.meta_policy(h);
+        }
         for (ctx, data) in q.idb {
             host.idb_send(ctx, data);
         }

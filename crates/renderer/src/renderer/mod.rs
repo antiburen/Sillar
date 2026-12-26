@@ -784,6 +784,7 @@ impl Process {
             | T::StorageReply { page, .. }
             | T::MediaEvent { page, .. }
             | T::ScriptContext { page, .. }
+            | T::AdoptPopup { page, .. }
             | T::RestoreSameDocument { page, .. }
             | T::HistoryList { page, .. }
             | T::TraversalLeaving { page, .. }
@@ -1147,6 +1148,7 @@ impl Process {
             // Puede adelantar a su documento: se guarda hasta que llegue (ver `set_frame_focus`).
             T::FrameFocus { doc, at, .. } => e.set_frame_focus(h, doc, &at),
             T::AutofillFill { doc, field, values, .. } if doc == h.doc => e.autofill(h, field, &values),
+            T::AdoptPopup { doc, opener, key, .. } => p.claim.adopt = Some((doc, opener, key)),
             T::ScriptContext {
                 doc,
                 enabled,

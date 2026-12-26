@@ -712,6 +712,8 @@ pub enum WindowOp {
     Disown,
     /// `focus()` de la propia ventana o de un elemento suyo sin tener el foco.
     FocusSelf,
+    /// El documento creo el de la emergente en blanco `key`, que abrio ([`crate::Host::popup_host`]).
+    Materialize(u32),
 }
 
 /// Lo que el navegador dice de la ventana del documento y de las que conoce
@@ -1739,6 +1741,12 @@ pub trait Host {
     /// Abrir, cerrar o enfocar una ventana.
     fn window_op(&mut self, op: WindowOp) {
         let _ = op;
+    }
+    /// El anfitrion del documento inicial de la emergente `key`, que se crea sin pagina: lo que
+    /// pida espera a que la tenga. `None` si no puede tenerlo.
+    fn popup_host(&mut self, key: u32) -> Option<Box<dyn Host>> {
+        let _ = key;
+        None
     }
 
     // ---- archivos elegidos (ver [`crate::files`]) ----

@@ -95,6 +95,8 @@ impl MovedBoxes {
 /// Entorno de la pagina.
 #[derive(Clone)]
 pub(crate) struct Env {
+    /// La ventana que se queda el documento que empieza (ver `Page::load_popup`).
+    pub adopt: std::rc::Rc<std::cell::Cell<Option<Box<crate::script::Script>>>>,
     pub width: u32,
     pub height: u32,
     pub scale: f32,

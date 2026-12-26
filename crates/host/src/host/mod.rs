@@ -495,6 +495,9 @@ pub(crate) struct PageState {
     /// Pulsacion (su `last_input`) que ya abrio una ventana emergente: cada una abre como mucho
     /// una, como el bloqueador de Chrome.
     pub(crate) popup_input: Option<Instant>,
+    /// Muestra el documento inicial que creo quien abrio su ventana: lo que navegue desde el
+    /// sustituye su entrada del historial.
+    pub(crate) initial_document: bool,
     /// Pulsacion (su `last_input`) que ya abrio un selector de archivos.
     pub(crate) chooser_input: Option<Instant>,
     /// Pulsacion (su `last_input`) que ya uso la pantalla completa (ver `frames/fullscreen.rs`).
@@ -952,6 +955,7 @@ impl Processes {
                 zoom_wheels: 0,
                 asked: 0,
                 popup_input: None,
+                initial_document: false,
                 chooser_input: None,
                 passkey_input: None,
                 fullscreen_input: None,
@@ -1353,6 +1357,7 @@ impl Processes {
         let inherited = self.pages.get_mut(&page)?.next_inherited.take().filter(|_| !pdf && crate::Inherited::is_blank(&head.url));
         // Lo heredado no entra en el proceso de otro sitio, lo pida quien lo pida.
         if inherited.as_ref().is_some_and(|i| !self.page_key(page).is_some_and(|k| i.may_load_in(k))) {
+            self.refuse_adoption(page);
             return None;
         }
         let with_policies;
@@ -1367,8 +1372,11 @@ impl Processes {
         let sandbox = self.document_sandbox(page, &csp);
         // Un documento sin su origen no entra en el proceso de los que lo tienen, ni al reves.
         if !pdf && self.page_key(page)?.sandboxed == rsm_protocol::sandbox::allows(sandbox, rsm_protocol::sandbox::SAME_ORIGIN) {
+            self.refuse_adoption(page);
             return None;
         }
+        // Cualquier otro documento deja el que se creo para ella sin pagina.
+        let adoption = self.take_adoption(page).filter(|_| inherited.is_some());
         let doc = self.next_doc;
         self.next_doc += 1;
         self.fullscreen_lost(page);
@@ -1477,9 +1485,13 @@ impl Processes {
         }
         if let Some(p) = self.pages.get_mut(&page) {
             p.inherited = inherited;
+            p.initial_document = adoption.is_some();
         }
         self.note_data_blocked(page, &context);
         let _ = self.send_page(page, context);
+        if let Some((opener, key)) = adoption {
+            let _ = self.send_page(page, ToRenderer::AdoptPopup { page, doc, opener, key });
+        }
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         self.tell_members(page, true);
         self.tell_keyboard(page, page);
@@ -3065,7 +3077,7 @@ impl Processes {
                     content_type,
                     disposition,
                     user_gesture: gesture,
-                    replace,
+                    replace: replace || p.initial_document,
                     form_check: check,
                     sandbox: flags,
                     inherited: None,

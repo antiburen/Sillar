@@ -435,6 +435,22 @@ pub trait PageEngine {
         None
     }
     fn load_document(&mut self, host: &mut dyn EngineHost, doc: DocumentId, response: &ResponseHead, secure_context: bool);
+    /// Ver `rsm_engine::Page::take_popup`.
+    fn take_popup(
+        &mut self,
+        agent: &mut rsm_webapi::Agent,
+        key: u32,
+        page: PageId,
+        services: std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>,
+    ) -> Option<rsm_engine::Popup> {
+        None
+    }
+    /// Los servicios del documento que carga, para uno que ya existia.
+    fn script_services(&mut self) -> Option<std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>> {
+        None
+    }
+    /// El siguiente `load_document` se queda con este documento en vez de crear uno.
+    fn adopt_popup(&mut self, popup: rsm_engine::Popup) {}
     /// Recoge la basura del heap de sus scripts.
     fn collect_garbage(&mut self) {}
     /// Bytes en uso de ese heap (ver [`rsm_engine::Page::script_heap_bytes`]).

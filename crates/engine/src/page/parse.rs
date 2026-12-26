@@ -78,20 +78,26 @@ impl Doc {
             .flat_map(|h| rsm_webapi::CspPolicy::parse_list(h))
             .chain(csp_report_only.iter().flat_map(|h| rsm_webapi::CspPolicy::parse_report_only_list(h)))
             .collect();
-        let window = script.as_ref().and_then(|o| {
-            let content_type = if mime.is_empty() { "text/html" } else { &mime };
-            Script::new(
-                o,
-                parser(!blocked),
-                (&url, content_type, charset.as_deref().unwrap_or("UTF-8")),
-                csp.clone(),
-                (now, clock),
-                frame.as_ref(),
-                (env.waker.clone(), env.fonts.clone(), agent, (env.opaque_origin, env.sandbox_navigation, env.forms_blocked)),
-            )
-            .ok()
+        // El documento inicial de una emergente ya tiene su ventana.
+        let made = env.adopt.take().map(|s| *s);
+        let adopted = made.is_some();
+        let window = made.or_else(|| {
+            script.as_ref().and_then(|o| {
+                let content_type = if mime.is_empty() { "text/html" } else { &mime };
+                Script::new(
+                    o,
+                    parser(!blocked),
+                    (&url, content_type, charset.as_deref().unwrap_or("UTF-8")),
+                    csp.clone(),
+                    (now, clock),
+                    frame.as_ref(),
+                    (env.waker.clone(), env.fonts.clone(), agent, (env.opaque_origin, env.sandbox_navigation, env.forms_blocked)),
+                )
+                .ok()
+            })
         });
-        // Con scripts, los instantes de la vista caen desde el principio en su rejilla.
+        // La de una ventana que ya existia resuelve contra lo que habia al abrirla.
+        let about_base = if adopted { window.as_ref().map(|s| s.window.base_url()) } else { about_base };
         let clock = window.as_ref().map_or(clock, |s| s.clock_time());
         let dom = match window {
             Some(mut s) => {
@@ -151,8 +157,8 @@ impl Doc {
             charset,
             encoding: forced,
             received: 0,
-            parsed: false,
-            finished: false,
+            parsed: adopted,
+            finished: adopted,
             stopped: false,
             failed: false,
             blocked: false,
@@ -233,6 +239,9 @@ impl Doc {
     }
 
     pub(crate) fn begin(&mut self, host: &mut dyn Host, head: &ResponseHead) {
+        if self.finished {
+            return self.begin_adopted(host);
+        }
         self.sync_style_csp();
         self.set_policy(self.policy);
         if self.kind == DocKind::Html {
@@ -268,6 +277,26 @@ impl Doc {
             }
         }
         self.pump(host);
+    }
+
+    /// [`Doc::begin`] para un documento que ya existe: sin nada que analizar ni `load` que dar. Va
+    /// antes lo que pidio (un `src` puesto antes no recarga su marco) y despues lo que tiene dentro.
+    fn begin_adopted(&mut self, host: &mut dyn Host) {
+        (self.raw, self.scanner, self.title_stale) = (None, None, true);
+        // Las de la ventana son las de cuando se abrio; las del navegador pueden traer un `<meta>`
+        // que quien la abrio puso despues.
+        if let Some(s) = self.dom.script() {
+            self.csp_policies = s.window.csp_policies();
+        }
+        self.sync_style_csp();
+        self.set_policy(self.policy);
+        self.drain(host);
+        let doc = self.dom.doc();
+        let inside: Vec<NodeId> = doc.descendants(doc.root()).filter(|&n| doc.element(n).is_some_and(|e| !e.is_html("script"))).collect();
+        for n in inside {
+            self.view.node_inserted(self.dom.doc(), n);
+            self.element_added(host, n, true);
+        }
     }
 
     /// Recibe datos del documento. Devuelve la codificacion con la que hay que volver a empezar.

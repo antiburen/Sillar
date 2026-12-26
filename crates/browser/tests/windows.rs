@@ -187,6 +187,55 @@ go.onclick = () => {{
 </script>"#
         ),
         "/aislada" => format!("<!doctype html><script>{DIO} onmessage = () => dio('recibido'); dio('aislada', opener === null, name).then(() => document.title = 'aislada');</script>"),
+        // Emergentes en blanco a las que se mira antes de que tengan pagina.
+        "/dormida" => format!(
+            r#"<!doctype html><title>listo</title><base href="/base/">{BIG}<button id=go>abrir</button><script>{DIO}
+let paso = 0;
+go.onclick = () => {{
+  if (++paso > 2) return tercera();
+  if (paso > 1) return segunda();
+  const w = window.open();
+  // Lo que hereda es lo que habia al abrirla, no lo del primer acceso.
+  document.querySelector('base').href = '/otra/';
+  const meta = document.createElement('meta');
+  meta.httpEquiv = 'Content-Security-Policy';
+  meta.content = "img-src 'none'";
+  document.head.append(meta);
+  const d = w.document;
+  dio('documento', d.readyState, d.compatMode, d.URL, w.location.href, new URL(d.baseURI).pathname, new URL(d.referrer).pathname, w.history.length);
+  dio('quien', w === w.window, w.opener === window, w.parent === w, d.defaultView === w, w.origin === origin, Object.getPrototypeOf(w) === w.Window.prototype);
+  dio('misma', w.document === d, window.open === w.open);
+  let cargas = 0;
+  w.onload = d.onreadystatechange = () => cargas++;
+  w.hecho = 'variable';
+  const img = d.createElement('img');
+  img.src = 'pix?hija';
+  d.body.append(img);
+  w.fetch('/dio/pedido_desde_la_hija');
+  const marco = d.createElement('iframe');
+  marco.src = 'pix?marco';
+  d.body.append(marco);
+  w.setTimeout(() => {{ d.title = 'hija'; dio('temporizador', cargas, w.hecho, d.readyState).then(() => document.title = 'fin'); }}, 0);
+}};
+function segunda() {{
+  const w = window.open('about:blank?q#f');
+  const abrir = Object.getOwnPropertyDescriptor(w, 'document');
+  const d = w.document;
+  dio('consulta', d.URL, w.location.search, w.location.hash, abrir.configurable, 'no_esta' in w);
+  w.close();
+  dio('cerrada', w.closed, w.document === d, d.createElement('p').localName);
+}}
+function tercera() {{
+  // Lo que navega desde el documento inicial sustituye su entrada, tambien un enlace.
+  const d = window.open().document;
+  const a = d.createElement('a');
+  a.href = '/historia';
+  d.body.append(a);
+  a.click();
+}}
+</script>"#
+        ),
+        "/historia" => format!("<!doctype html><script>{DIO} dio('historia', history.length, opener !== null).then(() => document.title = 'historia');</script>"),
         // La cierra el usuario.
         "/mano" => format!(
             r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
@@ -1010,6 +1059,43 @@ fn a_popup_and_its_opener_reach_each_other_synchronously() {
     expected.sort();
     assert_eq!(answers, expected, "{log}");
     assert_eq!(log.lines().filter(|l| l.starts_with("pestana ")).count(), 1, "{log}");
+}
+
+/// Una emergente en blanco tiene su documento en cuanto se mira, con lo que habia al abrirla:
+/// sin `load`, en modo peculiar y completo. Lo que se le pide antes de que tenga pagina sale
+/// cuando la tiene, y su pestana lo ensena.
+#[test]
+fn a_blank_popup_has_its_document_at_once_with_what_its_opener_had_then() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        open(s.port, "/dormida", "listo"),
+        "clic 200 300\nesperar_titulo hija 120\ntecla ctrl+1\nesperar_titulo fin 120\nclic 200 300\ntecla ctrl+1\nesperar 2000\ntecla ctrl+1\nclic 200 300\nesperar_titulo historia 120\ninforme informe.txt\nsalir\n"
+            .into(),
+    ]
+    .concat();
+    let log = run("dormida", &script);
+    let mut answers = s.answers();
+    answers.sort();
+    let mut expected: Vec<String> = [
+        "documento/complete/BackCompat/about:blank/about:blank//base///dormida/1",
+        "quien/true/true/true/true/true/true",
+        "misma/true/false",
+        "pedido_desde_la_hija",
+        "temporizador/0/variable/complete",
+        "consulta/about:blank?q#f/?q/#f/false/false",
+        "cerrada/true/true/p",
+        "historia/1/true",
+    ]
+    .map(String::from)
+    .to_vec();
+    expected.sort();
+    assert_eq!(answers, expected, "{log}");
+    // Con la CSP de cuando se abrio, sin el `<meta>` que llego despues.
+    assert_eq!(s.requests("/base/pix?hija").len(), 1, "{log}");
+    assert_eq!(s.requests("/base/pix?marco").len(), 1, "{log}");
 }
 
 /// Una pagina se guarda para volver atras si la ventana que abrio ya se cerro, y las pestanas del

@@ -111,8 +111,8 @@ compara el texto del documento, no el que deja `text-transform`.
 `window.moveTo`, `moveBy`, `resizeTo` y `resizeBy` solo mueven una ventana emergente abierta por un script y con una
 sola pestaña (como Chrome) y no mientras enseña algo que se contesta con un clic (una pregunta, un diálogo, un menú,
 una burbuja o un diálogo de Windows); el navegador acota el tamaño (mínimo 480 × 320) y la deja dentro de la pantalla. En una
-pestaña corriente, un marco o una ventana maximizada no hacen nada. Quien abrió una emergente sin dirección no puede
-moverla (no tiene aún su documento).
+pestaña corriente, un marco o una ventana maximizada no hacen nada. Quien abrió una emergente con dirección no puede
+moverla mientras no muestra un documento de su origen.
 
 `navigator.scheduling.isInputPending()` dice si el renderer tiene entrada sin atender: teclas, botones y texto y, con
 `includeContinuous`, también movimientos y rueda. Solo de la entrada que va al documento que pregunta o a otro de su

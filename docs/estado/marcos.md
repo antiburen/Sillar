@@ -255,10 +255,26 @@ documento que lo pide. Los pone el proceso navegador de lo que tiene apuntado de
 no comparte agente. Volver a él o recargarlo lo conserva; el que escribe el usuario en la barra o trae una sesión
 restaurada es de un origen opaco. La URL base es la dirección del documento que lo pide, no la de su `<base href>`.
 
+Una ventana nueva en blanco y sin nombre (`window.open()` sin dirección o a `about:blank`, sin `noopener`, que abre un documento superior
+con origen y sin `sandbox`) da su documento a quien la abrió en cuanto lo mira: vacío, completo, en modo peculiar, sin
+`load`, con el origen, la URL base y la CSP de cuando se abrió y su dirección como `referrer`. El renderer lo crea al primer
+acceso y entonces el navegador carga en la pestaña el `about:blank` que se lo queda, con lo que tiene apuntado él. Lo que se
+pida en ese documento mientras no tiene página (`fetch`, imágenes, temporizadores, mensajes) sale cuando la tiene. Si la
+ventana se cierra o no llega a tenerla, `closed` es `true`, lo que se guardó de ella sigue sin fallar y no pide nada. Lo que
+navegue desde él sustituye su entrada del historial.
+
+Desviaciones conocidas de ese documento inicial:
+- Al llegar el primer documento del mismo origen la norma reutiliza su `Window`; aquí es otro: lo puesto en él (`w.foo = 1`)
+  se pierde. Las referencias a la ventana (`w`) siguen valiendo.
+- Mientras no tiene página no hay `sessionStorage` (`SecurityError`), `history.length` es 1 y un permiso que pida se da por
+  denegado.
+- Tras `w.location = url` sin haberla mirado antes, `w.document` da `SecurityError` (Chrome da el inicial hasta que llega la otra).
+
 Pendiente:
 - `popup.closed` ya es `true` tras `close()` aunque el usuario decida quedarse (Chrome ejecuta `beforeunload` en el acto).
-- El `about:blank` de la ventana nueva se ve como de otro origen (no se puede escribir en él ni leer su `location` hasta
-  su primer documento, que en Chrome da `about:blank`) y `popup.frames` no se conoce; `top.opener` desde un marco de la emergente es `null`.
+- Una ventana nueva con dirección `http(s)`, con nombre, o en blanco abierta por un marco o con `sandbox`, se ve como de otro origen
+  hasta su primer documento (no se puede escribir en ella ni leer su `location`, que en Chrome da `about:blank`). `popup.frames`
+  no se conoce antes de tener documento; `top.opener` desde un marco de la emergente es `null`.
 - Un marco con `sandbox` necesita `allow-popups` y `allow-popups-to-escape-sandbox`: el aislamiento no se hereda a una pestaña, y
   sin poder heredarlo no se abre (`null` y aviso en la consola).
 - Ctrl o Mayús+clic en un enlace de un marco con `sandbox` sin `allow-popups` no hace nada; Chrome abre la pestaña o

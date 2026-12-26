@@ -278,6 +278,20 @@ fn only_an_address_takes_a_window_that_is_already_there_to_a_blank_page() {
     assert_eq!(windows, vec![None, None, Some(r.own.serialize())]);
 }
 
+/// Pedir pagina para el documento de una emergente solo vale para una en blanco que este documento
+/// abrio y que sigue abierta, y una sola vez; el navegador pone lo que hereda, no el renderer.
+#[test]
+fn a_renderer_gets_a_page_only_once_and_only_for_its_own_open_blank_popup() {
+    let mut r = start("despierta");
+    let events = attack(&mut r);
+    assert!(r.p.console(r.page).iter().any(|l| l.contains("hecho")), "{:?}", r.p.violations);
+    // La que se abrio con direccion va a ella como siempre, sin heredar nada.
+    let blank = navigations(&events).into_iter().filter(|n| n.url.scheme() == "about");
+    let loads: Vec<(String, String)> = blank.map(|n| (n.url.as_str().to_string(), n.inherited.as_ref().expect("heredado").origin().serialize())).collect();
+    assert_eq!(loads, [("about:blank#una".to_string(), r.own.serialize())]);
+    assert!(!events.iter().any(|e| matches!(e, PageEvent::Gone { .. })));
+}
+
 fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
@@ -371,6 +385,35 @@ fn hostile_main() -> ! {
         }
         "miembro_ajeno" => {
             send(&to_window(WindowRef::Member { page: page + 1 }));
+        }
+        "despierta" => {
+            let ask = |op: WindowOp| ToBrowser::Window { page, doc, op };
+            let fresh = |key: u32, url: &str, noopener: bool| {
+                let op = WindowOp::Open {
+                    key,
+                    url: url.into(),
+                    name: String::new(),
+                    features: None,
+                    noopener,
+                    referrer_policy: ReferrerPolicy::Default,
+                    user_gesture: true,
+                };
+                ask(op)
+            };
+            let wake = |key: u32| ask(WindowOp::Materialize { key });
+            // Una que nunca abrio.
+            send(&wake(9));
+            send(&fresh(1, "about:blank#una", false));
+            send(&wake(1));
+            send(&wake(1));
+            // Sin `opener`, con direccion y ya cerrada.
+            send(&fresh(2, "about:blank", true));
+            send(&wake(2));
+            send(&fresh(3, "http://127.0.0.1:1/", false));
+            send(&wake(3));
+            send(&fresh(4, "about:blank", false));
+            send(&ask(WindowOp::Close { target: Some(WindowRef::Popup { key: 4 }) }));
+            send(&wake(4));
         }
         "ventana_ajena" => {
             send(&to_window(WindowRef::Popup { key: 9 }));

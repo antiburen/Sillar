@@ -1892,6 +1892,44 @@ fn closed_popups_do_not_stay_in_memory_and_the_one_the_page_keeps_is_still_itsel
     assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
 }
 
+/// Mil emergentes en blanco miradas y cerradas antes de tener pagina no dejan sus documentos en
+/// memoria; lo que la pagina guardo de una sigue sin romper nada, y no pide nada a la red.
+#[test]
+fn blank_popups_closed_before_they_have_a_page_leave_nothing_behind() {
+    let (mut w, sh) = window();
+    let popup = std::rc::Rc::<common::Shared>::default();
+    sh.popup.replace(Some(popup.clone()));
+    let state = WindowState::Context { opener: false, script_opened: false, name: String::new(), popups_blocked: false, unblocked: true };
+    w.window_state(state);
+    let mut opened = 0;
+    let mut cycle = |w: &mut Window, n: u32| {
+        for _ in 0..n {
+            opened += 1;
+            assert_eq!(js(w, "{ const x = window.open(); x.document.body.append('x'); x.setTimeout(() => 0, 9); x.close(); x.closed }"), "true");
+            w.window_state(WindowState::Closed(WindowRef::Popup(opened + 1)));
+        }
+        w.collect_garbage();
+        js(w, "0");
+        w.collect_garbage();
+        w.js_heap_bytes()
+    };
+    let kept = "window.kept = window.open(); window.doc = kept.document; window.shut = kept.close; window.later = kept.setTimeout; \
+                [doc.readyState, kept.opener === window, kept.document === doc].join()";
+    assert_eq!(js(&mut w, kept), "complete,true,true");
+    w.window_state(WindowState::Closed(WindowRef::Popup(1)));
+    let early = cycle(&mut w, 100);
+    let late = cycle(&mut w, 900);
+    assert!(late < early + 900 * 256, "{early} -> {late}");
+    let used = "const i = doc.createElement('img'); i.src = '/no'; doc.body.append(i); doc.title = 't'; shut.call(kept); later.call(kept, () => 0, 0); \
+                [kept.closed, kept.document === doc, doc.title, doc.body.childElementCount].join()";
+    assert_eq!(js(&mut w, used), "true,true,t,1");
+    w.run_tasks(10);
+    assert!(popup.fetches.borrow().is_empty());
+    // Con nombre puede ser una que ya existe: no se inventa su documento.
+    assert_eq!(js(&mut w, "try { window.open('', 'con_nombre').document; 'documento' } catch (e) { e.name }"), "SecurityError");
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}
+
 #[test]
 fn no_more_popups_than_the_browser_keeps_open() {
     let (mut w, _) = window();

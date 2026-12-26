@@ -57,6 +57,20 @@ struct Win {
     /// La abrio un marco con `sandbox`, o una asi: sus documentos no comparten agente con los de
     /// otras ventanas.
     apart: bool,
+    asleep: Option<Asleep>,
+}
+
+/// Una emergente en blanco cuyo documento inicial puede crear quien la abrio (la pagina `page`,
+/// con su documento `doc`, que la llama `key`) y que entonces necesita una pagina.
+struct Asleep {
+    page: PageId,
+    doc: DocumentId,
+    key: u32,
+    url: Url,
+    /// Lo que hereda, como estaba al abrirla.
+    inherited: std::sync::Arc<crate::Inherited>,
+    /// Quien la abrio ya lo creo: la pagina que cargue su `about:blank` se lo queda.
+    woken: bool,
 }
 
 #[derive(Default)]
@@ -356,8 +370,20 @@ impl Processes {
         let coop = self.windows.coop.get(&top).copied().unwrap_or_default();
         let origin = self.page_origin(top);
         let name = String::new();
-        let w =
-            Win { tab: Some(tab), page: Some(top), group: id, opener: None, name, script_opened: false, coop, sandbox: 0, origin, blank: false, apart: false };
+        let w = Win {
+            asleep: None,
+            tab: Some(tab),
+            page: Some(top),
+            group: id,
+            opener: None,
+            name,
+            script_opened: false,
+            coop,
+            sandbox: 0,
+            origin,
+            blank: false,
+            apart: false,
+        };
         self.windows.all.insert(id, w);
         self.windows.tabs.insert(tab, id);
         Some(id)
@@ -665,6 +691,66 @@ impl Processes {
         self.open_window(page, name, noopener, nav, features, out).map(Target::Window)
     }
 
+    /// Apunta lo que hereda una ventana recien abierta en blanco, si la abrio un documento
+    /// superior sin `sandbox`: solo ese puede crear su documento antes de que cargue.
+    fn may_sleep(&mut self, window: u32, (page, doc, key): (PageId, DocumentId, u32), url: Url) {
+        if self.top_of(page) != page || self.frame_sandbox(page) != 0 {
+            return;
+        }
+        let Some(inherited) = self.inheritance(page).filter(|i| !i.origin().is_opaque()) else { return };
+        let own = self.window_of(page);
+        if let Some(w) = self.windows.all.get_mut(&window)
+            && w.tab.is_none()
+            && w.asleep.is_none()
+            && w.opener.map(|o| (Some(o.0), o.1)) == Some((own, None))
+        {
+            w.asleep = Some(Asleep { page, doc, key, url, inherited, woken: false });
+        }
+    }
+
+    /// El documento de `page` creo el de la emergente que llama `key`: se carga en su pestana el
+    /// `about:blank` que se lo queda. Solo la que este documento abrio asi, y una vez.
+    fn wake_popup(&mut self, page: PageId, key: u32, out: &mut Vec<PageEvent>) {
+        let Some(doc) = self.page_doc(page) else { return };
+        let Some(Target::Window(window)) = self.windows.keys.get(&(page, doc, key)).map(|o| o.target) else { return };
+        let Some(a) = self.windows.all.get_mut(&window).and_then(|w| w.asleep.as_mut()) else { return };
+        if (a.page, a.doc, a.key) != (page, doc, key) || std::mem::replace(&mut a.woken, true) {
+            return;
+        }
+        let (url, inherited) = (a.url.clone(), a.inherited.clone());
+        let Some(nav) = self.blank_navigation(page, url, false, 0) else { return };
+        let nav = Box::new(PageNavigation { inherited: Some(inherited), ..nav });
+        out.push(PageEvent::Window { page, window, nav: Some(nav), features: None });
+    }
+
+    /// El documento ya creado que le toca a la pagina `page`, que va a cargar un `about:blank`:
+    /// (pagina que lo tiene, clave). Se da una vez, y solo si quien lo creo sigue ahi.
+    pub(crate) fn take_adoption(&mut self, page: PageId) -> Option<(PageId, u32)> {
+        let window = self.window_of(page)?;
+        let a = self.windows.all.get_mut(&window)?.asleep.take()?;
+        if !a.woken {
+            // Carga otra cosa (la llevo el usuario, o la red): ya no tendra documento inicial.
+            self.send_window_state(a.page, a.doc, WindowState::Location { window: WindowRef::Popup { key: a.key }, url: String::new() });
+            return None;
+        }
+        let here = |p: PageId| self.pages.get(&p).map(|p| p.host);
+        (self.page_doc(a.page) == Some(a.doc) && here(a.page) == here(page)).then_some((a.page, a.key))
+    }
+
+    /// La pagina `page` no puede cargar el documento que se creo para ella: quien lo creo ve la
+    /// ventana cerrada.
+    pub(crate) fn refuse_adoption(&mut self, page: PageId) {
+        let Some(window) = self.window_of(page) else { return };
+        let Some(a) = self.windows.all.get_mut(&window).and_then(|w| w.asleep.take()).filter(|a| a.woken) else { return };
+        self.send_window_state(a.page, a.doc, WindowState::Closed { window: WindowRef::Popup { key: a.key } });
+    }
+
+    /// La ventana `window` sigue en el documento inicial que creo quien la abrio.
+    pub(crate) fn shows_initial_document(&self, window: u32) -> bool {
+        let page = self.windows.all.get(&window).and_then(|w| w.page);
+        page.and_then(|p| self.pages.get(&p)).is_some_and(|p| p.initial_document)
+    }
+
     /// La navegacion a `about:blank` que pide `window.open` en una ventana que ya esta.
     fn blank_navigation(&self, page: PageId, url: Url, user_gesture: bool, flags: u32) -> Option<PageNavigation> {
         let inherited = self.inheritance(page)?;
@@ -742,6 +828,7 @@ impl Processes {
             origin: self.page_origin(page),
             blank: true,
             apart: parent.apart || self.frame_sandbox(page) & sandbox::ON != 0,
+            asleep: None,
         };
         self.windows.all.insert(id, w);
         out.push(PageEvent::Window { page: top, window: id, nav: nav.map(Box::new), features });
@@ -752,7 +839,11 @@ impl Processes {
         match op {
             WindowOp::Open { key, url, name, features, noopener, referrer_policy, user_gesture } => {
                 let Some(doc) = self.page_doc(page) else { return };
+                let blank = Url::parse(if url.is_empty() { "about:blank" } else { &url }).ok().filter(crate::Inherited::is_blank);
                 let target = self.script_open(page, Asked { url, name, noopener, referrer_policy, user_gesture, features }, out);
+                if let (Some(url), Some(Target::Window(w)), false) = (blank, target, noopener) {
+                    self.may_sleep(w, (page, doc, key), url);
+                }
                 let r = WindowRef::Popup { key };
                 match target {
                     Some(t) if !noopener => {
@@ -795,6 +886,10 @@ impl Processes {
                 let own = self.window_of(page);
                 let allowed = |w: &Win| w.script_opened && (target.is_none() || w.opener.is_some_and(|o| Some(o.0) == own));
                 if let Some(id) = id.filter(|id| self.windows.all.get(id).is_some_and(allowed)) {
+                    // Cerrada, su documento ya no pide pagina.
+                    if let Some(w) = self.windows.all.get_mut(&id) {
+                        w.asleep = None;
+                    }
                     out.push(PageEvent::CloseWindow { page: self.top_of(page), window: id });
                 }
             }
@@ -818,6 +913,7 @@ impl Processes {
                     self.request_focus(page, to, out);
                 }
             }
+            WindowOp::Materialize { key } => self.wake_popup(page, key, out),
             WindowOp::Disown {} => {
                 if self.top_of(page) == page
                     && let Some(w) = self.window_of(page).and_then(|w| self.windows.all.get_mut(&w))

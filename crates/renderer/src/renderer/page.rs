@@ -86,6 +86,7 @@ fn build(init: EngineInit) -> Engine {
         timing: None,
         environment: init.environment,
         context: None,
+        popup: None,
         frame: None,
         doc: 0,
         opened: None,
@@ -108,6 +109,8 @@ struct Engine {
     environment: Arc<Environment>,
     /// Lo concedido al documento que esta por llegar.
     context: Option<ScriptContext>,
+    /// El documento que se quedara la siguiente carga (ver `PageEngine::adopt_popup`).
+    popup: Option<rsm_engine::Popup>,
     /// Si la pagina es un marco, lo que el navegador decidio del documento que esta por llegar.
     frame: Option<super::engine::FrameContext>,
     /// Ventana del documento que se esta mostrando, y lo dicho del que se va a cargar.
@@ -1141,6 +1144,7 @@ impl e::Host for Bridge<'_> {
             e::WindowOp::Focus(target) => p::WindowOp::Focus { target: window_ref(target) },
             e::WindowOp::Disown => p::WindowOp::Disown {},
             e::WindowOp::FocusSelf => p::WindowOp::FocusSelf {},
+            e::WindowOp::Materialize(key) => p::WindowOp::Materialize { key },
             e::WindowOp::Place { resize, relative, x, y } => p::WindowOp::Place { resize, relative, x, y },
         };
         self.after_writes().window_op(op);
@@ -1414,6 +1418,21 @@ impl PageEngine for Engine {
     fn share(&mut self, page: p::PageId) -> Option<rsm_webapi::Agent> {
         self.page.share(page)
     }
+    fn take_popup(
+        &mut self,
+        agent: &mut rsm_webapi::Agent,
+        key: u32,
+        page: p::PageId,
+        services: std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>,
+    ) -> Option<rsm_engine::Popup> {
+        self.page.take_popup(agent, key, page, services)
+    }
+    fn script_services(&mut self) -> Option<std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>> {
+        Some(self.services.clone())
+    }
+    fn adopt_popup(&mut self, popup: rsm_engine::Popup) {
+        self.popup = Some(popup);
+    }
     fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: p::PageId, order: &rsm_engine::AgentOrder) {
         if let Some(a) = agent.take() {
             self.page.lend_agent(a, page, order);
@@ -1581,7 +1600,10 @@ impl PageEngine for Engine {
                 }
             }
         };
-        self.page.load_document(&mut Bridge(host, &self.services), &head(response), script);
+        match (self.popup.take(), script) {
+            (Some(popup), Some(script)) => self.page.load_popup(&mut Bridge(host, &self.services), &head(response), script, popup),
+            (_, script) => self.page.load_document(&mut Bridge(host, &self.services), &head(response), script),
+        }
         if let Some((_, at)) = self.focus_ahead.take().filter(|f| f.0 == doc) {
             self.set_frame_focus(host, doc, &at);
         }

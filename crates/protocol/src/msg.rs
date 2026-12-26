@@ -42,6 +42,9 @@ wire_enum! {
         Init = 1 { version: u16, font_index: Bytes, font_files: u32, scheme: ColorScheme, locale: String },
         CreatePage = 2 { page: PageId, width: u32, height: u32, scale: f32, zoom: f32, visible: bool },
         ClosePage = 3 { page: PageId },
+        /// Precede al `LoadDocument` de un `about:blank` cuyo documento ya creo el de la pagina
+        /// `opener`, del mismo agente, para la emergente que llama `key`: se lo queda `page`.
+        AdoptPopup = 38 { page: PageId, doc: DocumentId, opener: PageId, key: u32 },
         /// Superficie compartida (ver [`SurfaceLayout`]); `handle` es valido en el renderer.
         Surface = 4 { page: PageId, surface: u32, handle: u64, width: u32, height: u32 },
         /// El navegador ya copio el buffer `buffer`: el renderer puede reutilizarlo.

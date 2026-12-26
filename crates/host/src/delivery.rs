@@ -103,6 +103,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::FileData { page, .. }
         | R::FsAnswer { page, .. }
         | R::ScriptContext { page, .. }
+        | R::AdoptPopup { page, .. }
         | R::FrameContext { page, .. }
         | R::FrameTree { page, .. }
         | R::LoadDocument { page, .. }

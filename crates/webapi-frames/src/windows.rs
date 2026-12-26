@@ -40,6 +40,8 @@ pub(crate) struct WindowsState {
     pub popups_blocked: bool,
     /// Abrir no pide una pulsacion (pruebas).
     unblocked: bool,
+    /// Los documentos iniciales de las emergentes en blanco.
+    pub popups: crate::popup::Popups,
 }
 
 pub(crate) fn is_closed(cx: &Cx, r: &WindowRef) -> bool {
@@ -72,6 +74,15 @@ fn popups_allowed(cx: &Cx) -> bool {
         at = rsm_webapi_core::blank::up(&c).map(|p| p.0);
     }
     true
+}
+
+/// La ventana de una emergente en blanco, que abrio un script de quien la tiene por `opener`.
+pub(crate) fn born_opened(cx: &Cx) {
+    with(cx, |s| (s.windows.opener, s.windows.script_opened) = (true, true));
+}
+
+pub(crate) fn born_closed(cx: &Cx) {
+    with(cx, |s| s.windows.closing = true);
 }
 
 fn mark_closed(cx: &Cx, r: WindowRef) {
@@ -109,7 +120,12 @@ pub fn state(cx: &Cx, s: WindowState) {
             set_address(cx, r.clone(), "");
             mark_closed(cx, r)
         }
-        WindowState::Location(r, url) => set_address(cx, r, &url),
+        WindowState::Location(r, url) => {
+            if url.is_empty() {
+                crate::popup::forget(cx, &r);
+            }
+            set_address(cx, r, &url)
+        }
         WindowState::Opened(r, mine) => with(cx, |s| {
             let taken = &mut s.windows.taken;
             taken.retain(|x| *x != r);
@@ -400,7 +416,12 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             s.windows.next_key
         })
     });
-    cx.host().window_op(WindowOp::Open { key, url, name: name.clone(), features, noopener, noreferrer, user_gesture: gesture });
+    let unnamed = name.is_empty();
+    // Una que ya estaba y va a otra direccion deja de tener el inicial pendiente.
+    if known.is_some() && !url.is_empty() {
+        crate::popup::forget(&owner, &WindowRef::Popup(key));
+    }
+    cx.host().window_op(WindowOp::Open { key, url: url.clone(), name: name.clone(), features, noopener, noreferrer, user_gesture: gesture });
     if known.is_none() {
         // Sin gesto el navegador la bloquea (y avisa). Abrir gasta la activacion (Chrome).
         if !gesture {
@@ -420,6 +441,10 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             opened.push((key, name));
             s.windows.live.push(key);
         });
+        // Con nombre puede ser una que ya existe, que solo el navegador conoce: esa no.
+        if unnamed && Rc::ptr_eq(&owner, &cx.self_rc()) {
+            crate::popup::defer(cx, key, &url);
+        }
     }
     crate::frames::release_closed(cx, rt);
     crate::frames::remote(cx, rt, WindowRef::Popup(key))

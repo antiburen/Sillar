@@ -12,6 +12,7 @@ pub mod frames;
 pub mod identity;
 pub mod javascript;
 pub mod loads;
+pub mod popup;
 pub mod windows;
 pub mod written;
 

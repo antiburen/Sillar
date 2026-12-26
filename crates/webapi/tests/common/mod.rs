@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 pub struct Shared {
     pub now: Cell<f64>,
+    /// Lo de las emergentes en blanco que se miran antes de tener pagina; sin el, no las hay.
+    pub popup: RefCell<Option<Rc<Shared>>>,
     /// El integrador se queda con el trabajo para otro hilo, y la prueba decide cuando corre.
     pub hold_offload: Cell<bool>,
     pub held: RefCell<Vec<(u32, CanvasWork)>>,
@@ -405,6 +407,11 @@ impl Host for TestHost {
     }
     fn post_message(&mut self, _: rsm_webapi::WindowRef, _: &str, data: Vec<u8>, _: Vec<(u64, u64)>) {
         self.0.posted.borrow_mut().push(data);
+    }
+
+    /// El documento inicial de una emergente en blanco apunta lo suyo aparte.
+    fn popup_host(&mut self, _key: u32) -> Option<Box<dyn Host>> {
+        self.0.popup.borrow().clone().map(|s| Box::new(TestHost(s)) as Box<dyn Host>)
     }
 
     /// Las ventanas abiertas se apuntan como las navegaciones.

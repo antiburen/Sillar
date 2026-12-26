@@ -273,6 +273,46 @@ impl Window {
         Ok(Ok(w))
     }
 
+    /// Las politicas de contenido del documento.
+    pub fn csp_policies(&self) -> Vec<crate::CspPolicy> {
+        self.cx.page.borrow().scripts.policies.clone()
+    }
+
+    /// La pagina `page` se queda con el documento inicial de la emergente `key`, que abrio el
+    /// documento de esta ventana; su runtime, el de `agent`, queda prestado a la devuelta.
+    /// `None` si no hay tal documento o el runtime no esta.
+    pub fn adopt_popup(&mut self, agent: &mut Agent, key: u32, page: u32) -> Option<Window> {
+        if !self.is_of(agent) {
+            return None;
+        }
+        // Prestado a esta o guardado en el agente.
+        let from_me = agent.rt.is_none();
+        let rt = if from_me { self.rt.0.take()? } else { agent.rt.take()? };
+        let Some(cx) = rsm_webapi_frames::popup::take(&self.cx, key) else {
+            if from_me {
+                self.rt.0 = Some(rt);
+            } else {
+                agent.rt = Some(rt);
+            }
+            return None;
+        };
+        agent.registry.join(page, &cx);
+        let seen = (rt.gc_count(), rt.memory_usage() / agent.documents().max(1));
+        let mut w = Window {
+            rt: Slot(Some(rt)),
+            cx,
+            task_limit: self.task_limit,
+            budget: self.task_limit,
+            heap: agent.heap,
+            seen,
+            waits: None,
+            aim: None,
+            leave: None,
+        };
+        w.prepare(agent);
+        Some(w)
+    }
+
     /// Lo que el runtime compartido toma de la ventana que lo tiene.
     fn prepare(&mut self, agent: &Agent) {
         let (limit, hook) = (agent.heap_limit(), crate::trusted::code_for_eval(&self.cx));
@@ -1682,6 +1722,11 @@ impl Window {
     }
     /// Lo que el navegador dice de esta ventana y de las que conoce.
     pub fn window_state(&mut self, state: crate::WindowState) {
+        if let crate::WindowState::Closed(crate::WindowRef::Popup(key)) = state
+            && let Some(rt) = self.rt.0.as_deref_mut()
+        {
+            rsm_webapi_frames::popup::discard(&self.cx, rt, key);
+        }
         rsm_webapi_frames::windows::state(&self.cx, state);
     }
     /// Mensaje de otra ventana (`postMessage`). `origin` es el del remitente segun el

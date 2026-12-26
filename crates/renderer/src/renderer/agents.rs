@@ -46,6 +46,8 @@ pub(super) struct Claim {
     pub script: Option<(u64, u64, bool)>,
     /// (documento, origen) de un marco o de un `about:blank`: el que no sale de su URL.
     pub origin: Option<(u64, String)>,
+    /// (documento, pagina que lo creo, clave) del `about:blank` de una emergente ya creado.
+    pub adopt: Option<(u64, PageId, u32)>,
 }
 
 impl Process {
@@ -62,6 +64,21 @@ impl Process {
         let Some(origin) = Url::parse(&from).ok().map(|u| u.origin()).filter(|o| !o.is_opaque()) else { return };
         p.member = Some(Membership { id, origin, isolated });
         self.enter_agent(page);
+        if let Some((_, opener, key)) = claim.adopt.filter(|a| a.0 == doc) {
+            self.adopt_popup(page, opener, key);
+        }
+    }
+
+    /// Da a `page` el documento que el de `opener` creo para la emergente `key`, si las dos son
+    /// del mismo agente. Si no, carga uno nuevo.
+    fn adopt_popup(&mut self, page: PageId, opener: PageId, key: u32) {
+        let shared = |g: &&mut Group| g.members.contains(&page) && g.members.contains(&opener);
+        let Some(agent) = self.agents.iter_mut().find(shared).and_then(|g| g.agent.as_mut()) else { return };
+        let Some(services) = self.pages.get_mut(&page).and_then(|p| p.engine.script_services()) else { return };
+        let Some(popup) = self.pages.get_mut(&opener).and_then(|o| o.engine.take_popup(agent, key, page, services)) else { return };
+        if let Some(p) = self.pages.get_mut(&page) {
+            p.engine.adopt_popup(popup);
+        }
     }
 
     /// Mete la pagina en el agente apuntado para su documento, si coincide con el.

@@ -77,8 +77,40 @@ function list(indices, names) {
   out.length = n;
   return out;
 }
+// Lo que una vista contesta igual que la ventana de verdad.
+const QUIET = { __proto__: null, window: true, self: true, frames: true, parent: true, top: true, opener: true, closed: true, length: true, close: true, focus: true, blur: true };
+const reflect = Reflect.get, assign = Reflect.set, has = Reflect.has, define = Reflect.defineProperty, remove = Reflect.deleteProperty;
+const protoOf = Reflect.getPrototypeOf, adopt = Reflect.setPrototypeOf, names = Reflect.ownKeys;
+// Una emergente en blanco aun sin documento: lo primero que no sea lo de `QUIET` se lo da, y
+// desde entonces `it()` es su ventana y esto no se vuelve a usar. Lo no configurable se copia al
+// objetivo, que es lo que exige un `Proxy` para poder contestarlo.
+function sleeping(view, wake, it) {
+  return {
+    __proto__: null,
+    getPrototypeOf(t) { return wake(it()) ? protoOf(it()) : view.getPrototypeOf(t); },
+    setPrototypeOf(t, v) { return wake(it()) ? adopt(it(), v) : view.setPrototypeOf(t, v); },
+    preventExtensions(t) { return view.preventExtensions(t); },
+    defineProperty(t, k, d) {
+      if (!wake(it())) return view.defineProperty(t, k, d);
+      const done = define(it(), k, d);
+      if (done) { const now = describe(it(), k); if (!now.configurable) define(t, k, now); }
+      return done;
+    },
+    deleteProperty(t, k) { return wake(it()) ? remove(it(), k) : view.deleteProperty(t, k); },
+    getOwnPropertyDescriptor(t, k) {
+      if (!wake(it())) return view.getOwnPropertyDescriptor(t, k);
+      const d = describe(it(), k);
+      if (d !== undefined && !d.configurable) define(t, k, d);
+      return d;
+    },
+    has(t, k) { return wake(it()) ? has(it(), k) : view.has(t, k); },
+    get(t, k, receiver) { return QUIET[k] !== true && wake(it()) ? reflect(it(), k, receiver) : view.get(t, k, receiver); },
+    set(t, k, v, receiver) { return k !== 'location' && wake(it()) ? assign(it(), k, v, receiver) : view.set(t, k, v, receiver); },
+    ownKeys(t) { return wake(it()) ? names(it()) : view.ownKeys(t); },
+  };
+}
 // `known`: se le reconoce por su propia identidad y no por la de otra ventana que lo recibe.
-function proxy(op, own, keys, known) {
+function proxy(op, own, keys, known, wake) {
   const deny = k => op(7, k);
   const lookup = k => {
     const d = own(k);
@@ -86,7 +118,7 @@ function proxy(op, own, keys, known) {
     if (k === 'then' || k === tag || k === instance || k === spread) return data(undefined, false);
     return deny(k);
   };
-  const p = new P(create(null), {
+  const view = {
     __proto__: null,
     getPrototypeOf() { return null; },
     setPrototypeOf(t, v) { return v === null; },
@@ -107,7 +139,8 @@ function proxy(op, own, keys, known) {
       return true;
     },
     ownKeys() { return keys(); },
-  });
+  };
+  const p = new P(create(null), wake === undefined ? view : sleeping(view, wake, () => p));
   if (known) apply(addMade, made, [p]);
   return p;
 }
@@ -144,7 +177,7 @@ function location(op) {
 }
 // `as`: el objeto `window` que el marco ya tiene, donde el anfitrion pondra lo que se devuelve
 // (`Runtime::show_foreign_window`): la vista se da a si misma como el.
-function view(op, as) {
+function view(op, as, deferred) {
   let self, place;
   // El anfitrion la marca como de otro origen: la comprobacion de `this` la distingue asi.
   const where = () => (place === undefined ? (place = location(op), op(14, place), place) : place);
@@ -187,7 +220,7 @@ function view(op, as) {
     if (known !== undefined) return known;
     const child = op(1, k);
     return child === undefined ? undefined : data(child, false);
-  }, () => list(op(2), WINDOW_NAMES), as === undefined);
+  }, () => list(op(2), WINDOW_NAMES), as === undefined, deferred ? w => op(15, w) : undefined);
   if (as !== undefined) {
     self = as;
   } else {
@@ -321,6 +354,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
         4 => remote(cx, rt, if is_window(r) { r.clone() } else { WindowRef::Top }),
         5 => post(cx, rt, r.clone(), call),
         6 => {
+            crate::popup::forget(cx, r);
             let url = rt.value_to_string(a).map_err(|e| cx.jerr(e))?;
             navigate(cx, r.clone(), &url, to_bool(rt, call.arg(2)));
             UNDEF
@@ -340,6 +374,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
             rt.mark_window_view(a);
             UNDEF
         }
+        15 => boolean(crate::popup::wake(cx, rt, r, a)),
         13 => match crate::windows::address(cx, r) {
             Some(u) => {
                 let part = rt.value_to_string(a).map_err(|e| cx.jerr(e))?;
@@ -493,10 +528,12 @@ pub(crate) fn make_view(cx: &Cx, rt: &mut Runtime, r: WindowRef, as_window: Opti
     let Some(view) = with(cx, |s| s.maker.as_ref().map(|m| m.0.get(rt))) else {
         return Ok(Value::NULL);
     };
-    let c2 = cx.self_rc();
+    let (c2, asleep) = (cx.self_rc(), crate::popup::deferred(cx, &r));
     let op = rt.new_function("", 5, move |rt, call| window_op(&c2, rt, &r, call));
     let made = match as_window {
         Some(window) => call(cx, rt, view, Value::UNDEFINED, &[op, window]),
+        // Una emergente que aun no tiene documento lo toma al primer acceso (ver `popup`).
+        None if asleep => call(cx, rt, view, Value::UNDEFINED, &[op, Value::UNDEFINED, Value::TRUE]),
         None => call(cx, rt, view, Value::UNDEFINED, &[op]),
     }?;
     rt.mark_window_view(made);

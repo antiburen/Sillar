@@ -151,8 +151,8 @@ impl Doc {
     }
 
     /// Politicas de `<meta>` puestos por scripts: rigen lo que se pida desde ahora.
-    pub(crate) fn add_meta_csp(&mut self, host: &mut dyn Host, headers: &[String]) {
-        for h in headers {
+    pub(crate) fn add_meta_csp(&mut self, host: &mut dyn Host, headers: &[String], told: usize) {
+        for h in &headers[..told] {
             host.meta_policy(h);
         }
         for p in headers.iter().flat_map(|h| CspPolicy::parse_list(h)) {

@@ -14,7 +14,7 @@ use crate::host::*;
 use crate::input::InputState;
 use crate::limits::*;
 use crate::order::{AgentOrder, Emitted};
-use crate::script::DocTime;
+use crate::script::{DocTime, Script, Services};
 use crate::view::{Env, View};
 use rsm_css::StyleSheet;
 use rsm_dom::{Document, NodeId};
@@ -280,6 +280,9 @@ fn perf_initiator(dest: Destination) -> Option<&'static str> {
     }
 }
 
+/// El documento inicial de una emergente en blanco, ya creado ([`Page::take_popup`]).
+pub struct Popup(Script);
+
 /// Novedades para el compositor. Sin `frame`, sigue valiendo el anterior.
 pub struct Commit {
     pub frame: Option<Arc<Frame>>,
@@ -378,6 +381,7 @@ impl Doc {
 impl Page {
     pub fn new(o: PageOptions) -> Page {
         let env = Env {
+            adopt: Default::default(),
             width: o.width,
             height: o.height,
             scale: o.scale,
@@ -931,6 +935,19 @@ impl Page {
             return Some((0.0, 0.0));
         }
         Some(d.view.root_scroll(d.dom.doc()))
+    }
+
+    /// El documento inicial de la emergente `key` que abrio el de esta pagina, para que se lo
+    /// quede la pagina `page` del agente, cuyos servicios son `services`.
+    pub fn take_popup(&mut self, agent: &mut rsm_webapi::Agent, key: u32, page: u32, services: Services) -> Option<Popup> {
+        self.doc.as_mut()?.dom.script_mut()?.adopt_popup(agent, key, page, services).map(Popup)
+    }
+
+    /// Como [`Page::load_document`] para un `about:blank` cuyo documento ya existe: no se analiza
+    /// ni da `load`, y sale lo que se pidio en el mientras no tenia pagina.
+    pub fn load_popup(&mut self, host: &mut dyn Host, head: &ResponseHead, script: ScriptOptions, popup: Popup) {
+        self.env.adopt.set(Some(Box::new(popup.0)));
+        self.load_document(host, head, Some(script));
     }
 
     /// Empieza un documento. `script` permite ejecutar sus scripts; sin el, la pagina se

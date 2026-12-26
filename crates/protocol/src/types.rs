@@ -725,6 +725,8 @@ wire_enum! {
         /// `moveTo`, `moveBy`, `resizeTo` y `resizeBy` de la propia ventana, en pixeles CSS. El
         /// navegador solo atiende a una emergente abierta por un script, y acota lo pedido.
         Place = 6 { resize: bool, relative: bool, x: i32, y: i32 },
+        /// El documento creo el de la emergente en blanco `key`, que abrio, y necesita pagina.
+        Materialize = 7 { key: u32 },
     }
 }
 
@@ -755,7 +757,7 @@ impl WindowOp {
             WindowOp::Open { url, name, .. } => url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
             WindowOp::Close { target } => target.as_ref().is_none_or(WindowRef::is_valid),
             WindowOp::Focus { target } => target.is_valid(),
-            WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } => true,
+            WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } | WindowOp::Materialize { .. } => true,
         }
     }
 }

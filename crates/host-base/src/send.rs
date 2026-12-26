@@ -61,6 +61,7 @@ pub fn is_control(m: &ToRenderer) -> bool {
         // Solo la contesta el hilo lector, por su camino.
         | R::ZoneRulesReply { .. }
         | R::ScriptContext { .. }
+        | R::AdoptPopup { .. }
         | R::FrameContext { .. }
         | R::FrameTree { .. }
         | R::LoadDocument { .. }
