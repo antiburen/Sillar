@@ -665,6 +665,10 @@ fn set_adopted(cx: &Cx, rt: &mut Runtime, root: NodeId, list: Value) -> Res<()> 
     let mut ids = Vec::with_capacity(items.len());
     for v in items {
         let Some(id) = (crate::areas::areas().sheet_id)(cx, rt, v) else {
+            let at = crate::blank::holder(cx, rt, v);
+            if (crate::areas::areas().sheet_id)(&at, rt, v).is_some() {
+                return Err(dom_err(cx, rt, "NotAllowedError", "Sharing constructed stylesheets in multiple documents is not allowed"));
+            }
             return Err(cx.type_error(rt, "Failed to set the 'adoptedStyleSheets' property: Failed to convert value to 'CSSStyleSheet'."));
         };
         if id & CONSTRUCTED == 0 {

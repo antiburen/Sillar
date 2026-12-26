@@ -1,9 +1,11 @@
 //! La API de `Range` y `Selection` para los scripts (`StaticRange` incluido). El estado, su ajuste en cada mutacion y
 //! la seleccion que mueve el integrador se quedan en `rsm_webapi_core::range`.
 
+use crate::foreign::{is_elsewhere, node_home};
 use rsm_dom::{Document, NodeData, NodeId};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
+use rsm_webapi_core::blank::{Holder, holder};
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::domcore::{self, child_count, index_of, is_inclusive_ancestor, node_length, root_of};
 use rsm_webapi_core::exc::dom_err;
@@ -23,8 +25,8 @@ fn this_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<(u64, RangeData
     }
 }
 
-fn check_point(cx: &Cx, rt: &mut Runtime, n: NodeId, off: u32) -> Res<()> {
-    let d = cx.doc();
+fn check_point(cx: &Cx, rt: &mut Runtime, at: &Cx, n: NodeId, off: u32) -> Res<()> {
+    let d = at.doc();
     if matches!(d.get(n).map(|x| &x.data), Some(NodeData::Doctype { .. })) {
         drop(d);
         return Err(dom_err(cx, rt, "InvalidNodeTypeError", "The node provided is of type 'DocumentType'."));
@@ -38,7 +40,7 @@ fn check_point(cx: &Cx, rt: &mut Runtime, n: NodeId, off: u32) -> Res<()> {
 
 fn set_boundary(cx: &Cx, rt: &mut Runtime, call: &CallInfo, p: (NodeId, u32), start: bool) -> HostResult {
     let (d, mut r) = this_range(cx, rt, call)?;
-    check_point(cx, rt, p.0, p.1)?;
+    check_point(cx, rt, cx, p.0, p.1)?;
     {
         let doc = cx.doc();
         if start {
@@ -530,7 +532,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             if root_of(&cx.doc(), n) != root_of(&cx.doc(), r.start.0) {
                 return boolean(false);
             }
-            check_point(cx, rt, n, o)?;
+            check_point(cx, rt, cx, n, o)?;
             let d = cx.doc();
             boolean(cmp_points(&d, (n, o), r.start) != Ordering::Less && cmp_points(&d, (n, o), r.end) != Ordering::Greater)
         })
@@ -541,7 +543,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             if root_of(&cx.doc(), n) != root_of(&cx.doc(), r.start.0) {
                 return Err(dom_err(cx, rt, "WrongDocumentError", "The node provided and the Range are not in the same tree."));
             }
-            check_point(cx, rt, n, o)?;
+            check_point(cx, rt, cx, n, o)?;
             let d = cx.doc();
             num(if cmp_points(&d, (n, o), r.start) == Ordering::Less {
                 -1.0
@@ -613,6 +615,15 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     register_selection(cx, rt, reg)
 }
 
+/// Las comprobaciones del punto (nodo del argumento `i` y su desplazamiento), sea el nodo de la
+/// ventana que sea: la seleccion no toma los de otro documento, pero algunas fallan antes.
+fn check_arg_point(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, what: &str) -> Res<()> {
+    let at = node_home(cx, rt, call.arg(i));
+    let n = arg_node(&at, rt, call, i, what)?;
+    let o = to_u32(cx, rt, call.arg(i + 1))?;
+    check_point(cx, rt, &at, n, o)
+}
+
 fn set_selection_range(cx: &Cx, rt: &mut Runtime, r: Option<Value>) -> Res<()> {
     store_selection_range(cx, rt, r)?;
     // Como Chrome, una seleccion puesta por un script dentro de un editable le da el foco.
@@ -649,9 +660,13 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             set_selection_range(cx, rt, None)?;
             return UNDEF;
         }
+        if is_elsewhere(cx, rt, call.arg(0)) {
+            check_arg_point(cx, rt, call, 0, "collapse")?;
+            return UNDEF;
+        }
         let n = arg_node(cx, rt, call, 0, "collapse")?;
         let o = to_u32(cx, rt, call.arg(1))?;
-        check_point(cx, rt, n, o)?;
+        check_point(cx, rt, cx, n, o)?;
         if !cx.doc().is_connected(n) {
             return UNDEF;
         }
@@ -705,6 +720,11 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             }
         })
         .method("addRange", 1, |cx, rt, call| {
+            // Un rango de otro documento tampoco entra.
+            let at = holder(cx, rt, call.arg(0));
+            if matches!(at, Holder::There(..)) && range_of(&at, rt, call.arg(0)).is_some() {
+                return UNDEF;
+            }
             let (_, r) = arg_range(cx, rt, call.arg(0))?;
             if selection_range(cx, rt)?.is_none() && cx.doc().is_connected(r.start.0) {
                 set_selection_range(cx, rt, Some(call.arg(0)))?;
@@ -744,9 +764,14 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         })
         .method("extend", 1, |cx, rt, call| {
+            // En la norma el documento se mira antes que el desplazamiento.
+            if is_elsewhere(cx, rt, call.arg(0)) {
+                to_u32(cx, rt, call.arg(1))?;
+                return UNDEF;
+            }
             let n = arg_node(cx, rt, call, 0, "extend")?;
             let o = to_u32(cx, rt, call.arg(1))?;
-            check_point(cx, rt, n, o)?;
+            check_point(cx, rt, cx, n, o)?;
             let Some(((a, _), _)) = anchor_focus(cx, rt)?.map(|x| (x.0, x.1)) else {
                 return Err(dom_err(cx, rt, "InvalidStateError", "This Selection object doesn't have any Ranges."));
             };
@@ -759,12 +784,18 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("setBaseAndExtent", 4, |cx, rt, call| {
             need(cx, rt, call, 4, "setBaseAndExtent")?;
+            // Con que uno sea de otro documento no se hace nada, pero antes se miran los dos puntos.
+            if is_elsewhere(cx, rt, call.arg(0)) || is_elsewhere(cx, rt, call.arg(2)) {
+                check_arg_point(cx, rt, call, 0, "setBaseAndExtent")?;
+                check_arg_point(cx, rt, call, 2, "setBaseAndExtent")?;
+                return UNDEF;
+            }
             let a = arg_node(cx, rt, call, 0, "setBaseAndExtent")?;
             let ao = to_u32(cx, rt, call.arg(1))?;
             let f = arg_node(cx, rt, call, 2, "setBaseAndExtent")?;
             let fo = to_u32(cx, rt, call.arg(3))?;
-            check_point(cx, rt, a, ao)?;
-            check_point(cx, rt, f, fo)?;
+            check_point(cx, rt, cx, a, ao)?;
+            check_point(cx, rt, cx, f, fo)?;
             let back = root_of(&cx.doc(), a) == root_of(&cx.doc(), f) && cmp_points(&cx.doc(), (f, fo), (a, ao)) == Ordering::Less;
             let nr = if back { new_range(cx, rt, (f, fo), (a, ao))? } else { new_range(cx, rt, (a, ao), (f, fo))? };
             set_selection_range(cx, rt, Some(nr))?;
@@ -772,6 +803,9 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         })
         .method("selectAllChildren", 1, |cx, rt, call| {
+            if is_elsewhere(cx, rt, call.arg(0)) {
+                return UNDEF;
+            }
             let n = arg_node(cx, rt, call, 0, "selectAllChildren")?;
             if domcore::is_doctype(&cx.doc(), n) {
                 return Err(dom_err(cx, rt, "InvalidNodeTypeError", "The node provided is of type 'DocumentType'."));
@@ -789,6 +823,9 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         })
         .method("containsNode", 1, |cx, rt, call| {
+            if is_elsewhere(cx, rt, call.arg(0)) {
+                return boolean(false);
+            }
             let n = arg_node(cx, rt, call, 0, "containsNode")?;
             let partial = to_bool(rt, call.arg(1));
             let Some((_, _, r)) = selection_range(cx, rt)? else { return boolean(false) };

@@ -57,3 +57,62 @@ fn las_inserciones_adoptan_y_las_comparaciones_cruzan_documentos() {
         "#,
     );
 }
+
+#[test]
+fn la_seleccion_no_toma_nodos_de_otro_documento() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        for (const [aqui, alli] of [[window, cw], [cw, window]]) {
+            const d = aqui.document, a = d.createElement('div'), p = alli.document.createElement('p');
+            a.textContent = 'uno'; d.body.appendChild(a);
+            p.textContent = 'dos'; alli.document.body.appendChild(p);
+            const s = aqui.getSelection(), igual = () => { eq(s.rangeCount, 1); eq(s.anchorNode, a); eq(s.anchorOffset, 1); };
+            s.removeAllRanges(); s.collapse(a, 1);
+            s.collapse(p, 1); igual();
+            s.setPosition(p, 1); igual();
+            s.extend(p, 1); igual();
+            s.selectAllChildren(p); igual();
+            s.setBaseAndExtent(a, 0, p, 1); igual();
+            s.setBaseAndExtent(p, 0, a, 1); igual();
+            const r = alli.document.createRange(); r.selectNodeContents(p);
+            s.removeAllRanges(); s.addRange(r); eq(s.rangeCount, 0);
+            s.selectAllChildren(d.body);
+            eq(s.containsNode(p, true), false);
+            // Un desplazamiento que se pasa falla igual.
+            throws(() => s.collapse(p, 99), 'IndexSizeError');
+            s.collapse(a, 1);
+            // `extend` mira antes el documento.
+            s.extend(p, 99); igual();
+            throws(() => s.setBaseAndExtent(a, 99, p, 0), 'IndexSizeError');
+            throws(() => s.setBaseAndExtent(a, 0, p, 99), 'IndexSizeError');
+            const hoja = new alli.CSSStyleSheet();
+            throws(() => { d.adoptedStyleSheets = [hoja]; }, 'NotAllowedError');
+            // `upgrade` mejora con el registro del documento del nodo.
+            const suelto = alli.document.createElement('mi-suelto');
+            class Suelto extends alli.HTMLElement {}
+            alli.customElements.define('mi-suelto', Suelto);
+            assert(!(suelto instanceof Suelto), 'aun sin mejorar');
+            aqui.customElements.upgrade(suelto);
+            assert(suelto instanceof Suelto, 'con el registro de su documento');
+            a.remove(); p.remove();
+        }
+        throws(() => getSelection().collapse(cw, 0), 'TypeError');
+        "#,
+    );
+    check(&mut w, "window.g = document.createElement('iframe'); document.body.prepend(g); g.contentDocument.body;");
+    assert!(w.lend_foreign_body_for_tests("ajeno"));
+    check(
+        &mut w,
+        r#"
+        const s = getSelection();
+        throws(() => s.collapse(ajeno, 0), 'TypeError');
+        throws(() => s.selectAllChildren(ajeno), 'TypeError');
+        throws(() => s.containsNode(ajeno), 'TypeError');
+        throws(() => customElements.upgrade(ajeno), 'TypeError');
+        "#,
+    );
+}

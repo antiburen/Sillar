@@ -936,6 +936,16 @@ fn when_defined(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
 }
 
 fn registry_upgrade(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
+    // Como en la norma, cada elemento se mejora con el registro de su documento: los de un nodo de
+    // otra ventana, alli.
+    let at = crate::blank::holder(cx, rt, c.arg(0));
+    match at.node_of(rt, c.arg(0)) {
+        Some(_) => at.enter(rt, |cx, rt| upgrade_tree(cx, rt, c)),
+        None => upgrade_tree(cx, rt, c),
+    }
+}
+
+fn upgrade_tree(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let root = crate::node::arg_node(cx, rt, c, 0, "upgrade")?;
     if !cx.ce.on.get() {
         return UNDEF;

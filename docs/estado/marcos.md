@@ -316,6 +316,10 @@ No soportado o pendiente:
   de la ventana del nodo. `insertAdjacentElement`, `setAttributeNode` (con un `Attr` suelto) y los de `caption`, `tHead` y
   `tFoot` traen el nodo ajeno como las demás inserciones, y `compareDocumentPosition` e `isEqualNode` comparan entre
   documentos (`select.add` no: una opción aún no cambia de documento).
+  La selección no toma nodos de otro documento (no hace nada; como en la norma, en `collapse` y `setBaseAndExtent`
+  un desplazamiento que se pasa falla antes),
+  `adoptedStyleSheets` no admite una hoja de otra ventana (`NotAllowedError`) y `customElements.upgrade` de un nodo de
+  otra ventana mejora con el registro de la suya.
 - Un marco con documento propio que se vuelve a abrir con `document.open()` no vuelve a dar `load` en su elemento. Si está
   aislado sin `allow-scripts`, desde fuera no se alcanza (en Chrome sí). Una URL `javascript:` en un marco que ya muestra otra página no se ejecuta
   dentro de ella. Los marcos `blob:` que no son `text/html` quedan vacíos.

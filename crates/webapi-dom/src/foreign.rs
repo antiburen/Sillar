@@ -19,6 +19,11 @@ pub(crate) fn node_home<'a>(cx: &'a Cx, rt: &Runtime, v: Value) -> Holder<'a> {
     Holder::Here(cx)
 }
 
+/// `v` es un nodo de otra ventana del mismo origen.
+pub(crate) fn is_elsewhere(cx: &Cx, rt: &Runtime, v: Value) -> bool {
+    matches!(node_home(cx, rt, v), Holder::There(..))
+}
+
 /// Como [`node_home`] con `f`, para lo que crea un objeto de la interfaz `class`: como en Chrome,
 /// es de la interfaz de la ventana a la que se le pide, no de la del nodo.
 pub(crate) fn at_node(cx: &Cx, rt: &mut Runtime, v: Value, class: &str, f: impl FnOnce(&Cx, &mut Runtime) -> HostResult) -> HostResult {
