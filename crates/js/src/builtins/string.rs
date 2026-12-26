@@ -16,7 +16,6 @@ impl Runtime {
         if a >= b {
             return Value::str(sk(atom::EMPTY));
         }
-        self.heap.charge(if b - a > 22 { b - a } else { 0 });
         self.new_string(s.sub(a, b))
     }
 

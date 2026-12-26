@@ -1394,6 +1394,8 @@ pub(crate) struct Heap {
     epoch: u32,
     /// Version de los objetos vigilados por los caches de propiedades, por grupo de claves.
     pub epochs: Box<[u32; EPOCH_BUCKETS]>,
+    /// Trozos de cadena creados desde la ultima recoleccion: los que la superen cuentan su largo.
+    young_slices: Vec<u32>,
     /// Vectores vacios de capacidad `POOLED` procedentes de objetos liberados.
     pub(crate) pool: Vec<Vec<Value>>,
     /// Vectores que puede guardar la reserva: [`pool_cap_for`] de lo vivo tras la ultima completa.
@@ -1874,6 +1876,7 @@ impl Heap {
             remembered: Vec::new(),
             weak_all: Vec::new(),
             written: Vec::new(),
+            young_slices: Vec::new(),
             saved_marks: None,
             saved_weak: Vec::new(),
             marked_bytes: 0,
@@ -2012,8 +2015,12 @@ impl Heap {
 
     // ---- cadenas ----
     pub fn alloc_str(&mut self, s: Str) -> StrId {
-        self.charge(24 + s.ext_bytes());
+        self.charge(24 + s.new_bytes());
+        let slice = matches!(s, Str::Slice(_));
         let i = self.strs.alloc(s);
+        if slice {
+            self.young_slices.push(i);
+        }
         if self.str_flags.len() <= i as usize {
             self.str_flags.resize(i as usize + 1, 0);
         }
@@ -2027,7 +2034,8 @@ impl Heap {
             return id;
         }
         let is_key = index_of(s.view()).is_none();
-        let id = self.alloc_str(s);
+        // Un atomo vive mucho: que no retenga la cadena de la que se corto.
+        let id = self.alloc_str(s.owned());
         self.charge(48);
         self.str_flags[id.0 as usize] = 2 | is_key as u8;
         self.intern.insert(hash, id.0);
@@ -2145,8 +2153,7 @@ impl Heap {
             buf.push_str(&sb);
             return Some(self.alloc_str(buf.finish()));
         }
-        let wide = |s: &Str| matches!(s, Str::U16(_) | Str::Rope(_, _, _, true));
-        let w = wide(&self.strs.items[a.0 as usize]) || wide(&self.strs.items[b.0 as usize]);
+        let w = self.strs.items[a.0 as usize].is_wide() || self.strs.items[b.0 as usize].is_wide();
         Some(self.alloc_str(Str::Rope(a, b, len as u32, w)))
     }
 
@@ -3323,7 +3330,7 @@ impl Heap {
         let mut dead_keys = Vec::new();
         let flags = &self.str_flags;
         self.strs.sweep_young(|i, s| {
-            freed += 24 + s.ext_bytes();
+            freed += 24 + s.new_bytes();
             if flags.get(i as usize).is_some_and(|f| f & 2 != 0) {
                 dead_keys.push((i, std::mem::take(s)));
             }
@@ -3400,6 +3407,14 @@ impl Heap {
         self.minor = false;
         let young = self.bytes.saturating_sub(self.after_gc);
         self.bytes = self.bytes.saturating_sub(freed);
+        // La entera de un trozo puede haberse soltado ahora. (Un hueco repetido en la lista, de un
+        // trozo que murio en una completa, solo cuenta de mas hasta la siguiente.)
+        for i in self.young_slices.drain(..) {
+            if self.strs.is_live(i) {
+                let s = &self.strs.items[i as usize];
+                self.bytes += s.ext_bytes().saturating_sub(s.new_bytes());
+            }
+        }
         // Si casi todo sobrevive, el heap esta creciendo y las menores no liberan: se espera a
         // la completa.
         let useless = freed < young / 4;
@@ -3616,6 +3631,7 @@ impl Heap {
         self.young_syms.clear();
         self.remembered.clear();
         self.written.clear();
+        self.young_slices.clear();
         let objs = &self.objs;
         self.weak_all.retain(|w| objs.is_live(w.0));
         self.gc_count += 1;
@@ -3765,6 +3781,16 @@ mod tests {
         assert!(f.unregister(v(11)) && !f.unregister(v(11)));
         // Las demas no se miran ni se mueven (antes se recorrian todas).
         assert_eq!((f.cells.len(), f.cells[1].0.is_empty()), (4, true));
+    }
+
+    #[test]
+    fn un_atomo_no_retiene_la_cadena_de_la_que_se_corto() {
+        let mut rt = Runtime::new(Limits::default());
+        let heap = &mut rt.heap;
+        let cut = Str::from_l1(&[b'z'; 1000]).sub(0, 900);
+        assert!(matches!(cut, Str::Slice(_)));
+        let id = heap.intern(cut);
+        assert!(matches!(heap.strs.items[id.0 as usize], Str::L1(_)));
     }
 
     /// Una menor mira de un mapa viejo solo lo anotado (antes lo leia entero): quita de ahi las

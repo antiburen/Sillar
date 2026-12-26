@@ -1,19 +1,61 @@
 //! Cadenas JS: unidades UTF-16 con almacenamiento Latin1 cuando es posible.
-//! Invariante: una cadena `U16` contiene al menos una unidad mayor que 0xFF.
+//! Invariante: una cadena `U16`, o un trozo de ella, contiene al menos una unidad mayor que 0xFF.
 
 use crate::value::StrId;
 use std::rc::Rc;
 
 const INLINE: usize = 22;
 
+/// Largo a partir del cual un trozo comparte la memoria de su cadena en vez de copiarse.
+const SHARE_MIN: usize = 256;
+
 #[derive(Clone)]
 #[doc(hidden)] // interno de rsm-js
 pub enum Str {
     Inline(u8, [u8; INLINE]),
     L1(Rc<[u8]>),
-    U16(Rc<[u16]>),
+    /// Con la posicion de su ultima unidad mayor que 0xFF.
+    U16(u32, Rc<[u16]>),
+    /// Un trozo de otra cadena, sin copiarlo ([`Str::sub`]).
+    Slice(Rc<Slice>),
     /// Concatenacion pendiente; solo existe dentro del heap.
     Rope(StrId, StrId, u32, bool),
+}
+
+/// Al menos [`SHARE_MIN`] unidades y la mitad de la cadena entera, de la que asi nunca se retiene
+/// mas del doble de lo que se usa. Siempre apunta a la entera, nunca a otro trozo.
+#[doc(hidden)] // interno de rsm-js
+pub struct Slice {
+    whole: Whole,
+    start: u32,
+    len: u32,
+    /// Si la entera es ancha, una unidad mayor que 0xFF de dentro del trozo y la ultima de la
+    /// entera (posiciones en ella): los trozos de este las heredan sin volver a buscar.
+    wide: u32,
+    last_wide: u32,
+}
+
+#[derive(Clone)]
+enum Whole {
+    L1(Rc<[u8]>),
+    U16(Rc<[u16]>),
+}
+
+impl Slice {
+    fn view(&self) -> View<'_> {
+        let (a, b) = (self.start as usize, (self.start + self.len) as usize);
+        match &self.whole {
+            Whole::L1(x) => View::L1(&x[a..b]),
+            Whole::U16(x) => View::U16(&x[a..b]),
+        }
+    }
+}
+
+/// La posicion de una unidad mayor que 0xFF, buscada desde los dos extremos a la vez: lo que
+/// cuesta es la distancia a la mas cercana a uno de ellos.
+fn find_wide(u: &[u16]) -> Option<usize> {
+    let n = u.len();
+    (0..n.div_ceil(2)).find_map(|i| if u[i] > 255 { Some(i) } else { (u[n - 1 - i] > 255).then(|| n - 1 - i) })
 }
 
 #[derive(Clone, Copy)]
@@ -70,17 +112,17 @@ impl Str {
         Str::Inline(len as u8, out)
     }
     pub fn from_u16(u: &[u16]) -> Str {
-        if u.iter().all(|&c| c < 256) {
-            if u.len() <= INLINE {
-                let mut a = [0; INLINE];
-                for (d, s) in a.iter_mut().zip(u) {
-                    *d = *s as u8;
-                }
-                return Str::Inline(u.len() as u8, a);
-            }
-            return Str::L1(u.iter().map(|&c| c as u8).collect());
+        if let Some(last) = u.iter().rposition(|&c| c > 255) {
+            return Str::U16(last as u32, u.into());
         }
-        Str::U16(u.into())
+        if u.len() <= INLINE {
+            let mut a = [0; INLINE];
+            for (d, s) in a.iter_mut().zip(u) {
+                *d = *s as u8;
+            }
+            return Str::Inline(u.len() as u8, a);
+        }
+        Str::L1(u.iter().map(|&c| c as u8).collect())
     }
     pub fn from_utf8(s: &str) -> Str {
         if s.is_ascii() {
@@ -96,7 +138,8 @@ impl Str {
         match self {
             Str::Inline(n, _) => *n as usize,
             Str::L1(b) => b.len(),
-            Str::U16(b) => b.len(),
+            Str::U16(_, b) => b.len(),
+            Str::Slice(s) => s.len as usize,
             Str::Rope(_, _, n, _) => *n as usize,
         }
     }
@@ -105,7 +148,8 @@ impl Str {
         match self {
             Str::Inline(n, b) => View::L1(&b[..(*n as usize).min(INLINE)]),
             Str::L1(b) => View::L1(b),
-            Str::U16(b) => View::U16(b),
+            Str::U16(_, b) => View::U16(b),
+            Str::Slice(s) => s.view(),
             Str::Rope(..) => View::L1(&[]),
         }
     }
@@ -117,16 +161,82 @@ impl Str {
         if a == 0 && b == self.len() {
             return self.clone();
         }
+        if b - a >= SHARE_MIN
+            && let Some(s) = self.share(a, b)
+        {
+            return s;
+        }
         match self.view() {
             View::L1(s) => Str::from_l1(&s[a..b]),
             View::U16(s) => Str::from_u16(&s[a..b]),
         }
     }
-    /// Bytes fuera de la celda del heap.
+    /// El trozo `a..b` sobre la misma memoria; `None` si toca copiarlo.
+    fn share(&self, a: usize, b: usize) -> Option<Str> {
+        let (whole, from, wide, last_wide) = match self {
+            Str::L1(x) => (Whole::L1(x.clone()), 0, 0, 0),
+            Str::U16(last, x) => (Whole::U16(x.clone()), 0, *last, *last),
+            Str::Slice(s) => (s.whole.clone(), s.start as usize, s.wide, s.last_wide),
+            _ => return None,
+        };
+        let (a, b) = (from + a, from + b);
+        let total = match &whole {
+            Whole::L1(x) => x.len(),
+            Whole::U16(x) => x.len(),
+        };
+        if (b - a) * 2 < total {
+            return None;
+        }
+        // Un trozo de una ancha sin unidades anchas se copia estrecho.
+        let wide = match &whole {
+            Whole::L1(_) => 0,
+            Whole::U16(x) => {
+                let inside = |p: u32| (a..b).contains(&(p as usize));
+                if inside(wide) {
+                    wide
+                } else if inside(last_wide) {
+                    last_wide
+                } else if (last_wide as usize) < a {
+                    return None;
+                } else {
+                    (find_wide(&x[a..b])? + a) as u32
+                }
+            }
+        };
+        Some(Str::Slice(Rc::new(Slice { whole, start: a as u32, len: (b - a) as u32, wide, last_wide })))
+    }
+    /// La misma cadena con memoria propia: la de un trozo retiene la cadena entera.
+    pub fn owned(self) -> Str {
+        match &self {
+            Str::Slice(s) => match s.view() {
+                View::L1(x) => Str::from_l1(x),
+                View::U16(x) => Str::from_u16(x),
+            },
+            _ => self,
+        }
+    }
+    /// Si sus unidades son de 16 bits.
+    pub fn is_wide(&self) -> bool {
+        match self {
+            Str::Rope(_, _, _, wide) => *wide,
+            _ => matches!(self.view(), View::U16(_)),
+        }
+    }
+    /// Lo que pide de memoria al crearse: un trozo, solo su ficha; la memoria es de la entera,
+    /// que ya esta contada.
+    pub fn new_bytes(&self) -> usize {
+        match self {
+            Str::Slice(_) => std::mem::size_of::<Slice>() + 16,
+            _ => self.ext_bytes(),
+        }
+    }
+    /// Bytes fuera de la celda del heap. Un trozo que dura cuenta lo suyo, como si fuera una
+    /// copia: puede ser lo unico que retenga la entera.
     pub fn ext_bytes(&self) -> usize {
         match self {
             Str::L1(b) => b.len() + 16,
-            Str::U16(b) => b.len() * 2 + 16,
+            Str::U16(_, b) => b.len() * 2 + 16,
+            Str::Slice(s) => s.len as usize * if matches!(s.whole, Whole::U16(_)) { 2 } else { 1 } + 16,
             _ => 0,
         }
     }
@@ -387,5 +497,54 @@ pub fn trim(s: &Str, start: bool, end: bool) -> Str {
 impl Default for Str {
     fn default() -> Str {
         Str::EMPTY
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base(s: &Str) -> usize {
+        match s.view() {
+            View::L1(x) => x.as_ptr().addr(),
+            View::U16(x) => x.as_ptr().addr(),
+        }
+    }
+
+    /// Un trozo grande comparte la memoria de la entera (antes se copiaba) y un trozo de un trozo
+    /// apunta a la entera; el que no llega a la mitad de ella se copia.
+    #[test]
+    fn un_trozo_grande_no_se_copia() {
+        for (unit, root) in [(1, Str::from_l1(&[b'a'; 1000])), (2, Str::from_u16(&[0x20AC; 1000]))] {
+            let a = root.sub(10, 1000);
+            let b = a.sub(10, 900);
+            let c = b.sub(5, 700);
+            assert_eq!((base(&a), base(&b), base(&c)), (base(&root) + 10 * unit, base(&root) + 20 * unit, base(&root) + 25 * unit));
+            assert!(matches!(c, Str::Slice(_)) && c.len() == 695 && c.ext_bytes() == 695 * unit + 16);
+            assert!(!matches!(c.sub(0, 400), Str::Slice(_)) && !matches!(root.sub(0, 255), Str::Slice(_)));
+            assert!(matches!(c.clone().owned(), Str::L1(_) | Str::U16(..)) && c.clone().owned() == c);
+        }
+    }
+
+    /// Un trozo de una ancha sin unidades anchas es una cadena estrecha, igual a la de siempre.
+    #[test]
+    fn un_trozo_sin_unidades_anchas_se_copia_estrecho() {
+        let mut u = vec![b'a' as u16; 2000];
+        for at in [0, 700, 1999] {
+            u[at] = 0x20AC;
+        }
+        let root = Str::from_u16(&u);
+        let cases = [(1, 699, false), (701, 1999, false), (0, 1500, true), (500, 2000, true), (650, 1800, true), (100, 1998, true)];
+        for (a, b, wide) in cases {
+            let cut = root.sub(a, b);
+            assert_eq!((cut.is_wide(), cut.len()), (wide, b - a), "{a}..{b}");
+            assert!(cut == Str::from_u16(&u[a..b]), "{a}..{b}");
+            // Y los trozos de ese trozo, igual.
+            let inner = cut.sub(2, b - a - 300);
+            assert!(inner == Str::from_u16(&u[a + 2..b - 300]), "{a}..{b}");
+            assert_eq!(inner.is_wide(), u[a + 2..b - 300].iter().any(|&c| c > 255));
+        }
+        assert_eq!(find_wide(&u[1..699]), None);
+        assert_eq!((find_wide(&u[1..701]), find_wide(&u[..3]), find_wide(&[])), (Some(699), Some(0), None));
     }
 }

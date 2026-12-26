@@ -182,6 +182,94 @@ fn bajas_alternas_y_limpiezas_en_orden() {
     assert_eq!(ev_in(&mut rt, "log.length + ':' + log.slice(0, 3).join() + ':' + tokens.filter(t => fr.unregister(t)).length"), "20:7,1007,2007:0");
 }
 
+/// Los trozos grandes comparten la memoria de la cadena entera: se leen, se comparan y sirven de
+/// clave como copias, y siguen ahi cuando ella se suelta.
+#[test]
+fn trozos_de_cadenas_grandes() {
+    let src = r"
+        const out = [], latin = 'abc dé '.repeat(200), wide = '€' + latin + '\u{1F600}' + latin;
+        const same = (a, b) => { const m = new Map([[b, 1]]); let hit = false; switch (a) { case b: hit = true } return a === b && a.length === b.length && m.get(a) === 1 && ({ [b]: 1 })[a] === 1 && hit && a.localeCompare(b) === 0 };
+        const copy = (s, a, b) => Array.from({ length: b - a }, (_, i) => s[a + i]).join('');
+        for (const s of [latin, wide]) {
+            for (const [a, b] of [[1, s.length], [0, s.length - 1], [7, s.length - 7], [300, s.length], [0, 1300]]) {
+                const c = s.slice(a, b), d = c.slice(3, -3), e = d.substring(5, d.length - 5).substr(2, d.length - 20);
+                out.push(same(c, copy(s, a, b)) && same(d, copy(s, a + 3, b - 3)) && e === d.substring(7, d.length - 5 - 0).slice(0, e.length));
+                out.push((c + d).length === c.length + d.length && (c + d).slice(c.length) === d && c.indexOf(d) === 3);
+            }
+        }
+        // La pareja de sustitutos partida por el borde.
+        const at = wide.indexOf('\u{1F600}'), left = wide.slice(0, at + 1), right = wide.slice(at + 1);
+        out.push(left.charCodeAt(at) === 0xD83D, left.codePointAt(at) === 0xD83D, right.charCodeAt(0) === 0xDE00, left + right === wide);
+        out.push(('  ' + latin + '  ').trim() === latin.trim(), ('x,' + latin).split(',')[1] === latin, latin.match(/c[^]*/)[0] === latin.slice(2), /(d[^]*)/.exec(wide)[1] === wide.slice(wide.indexOf('d')));
+        // La entera se suelta y el trozo sigue.
+        let big = 'kv;'.repeat(400), cut = big.slice(3); big = null;
+        for (let i = 0; i < 3000; i++) ({ s: 'x'.repeat(100) + i });
+        out.push(cut === 'kv;'.repeat(399));
+        out.filter(v => v !== true).length + '/' + out.length";
+    for stressed in [false, true] {
+        let mut rt = runtime();
+        rt.set_gc_stress(stressed);
+        assert_eq!(ev_in(&mut rt, src), "0/29", "estres {stressed}");
+    }
+}
+
+/// Un trozo cuenta como si fuera una copia: la entera, soltada, nunca pesa mas del doble.
+#[test]
+fn un_trozo_cuenta_al_menos_la_mitad_de_lo_que_retiene() {
+    let mut rt = runtime();
+    rt.collect_garbage();
+    let base = rt.memory_usage();
+    rt.eval("var cut = (() => { const s = 'a'.repeat(1 << 20); s.charCodeAt(0); return s.slice(0, (1 << 19) + 1) })()", "t.js").unwrap();
+    rt.collect_garbage();
+    let used = rt.memory_usage() - base;
+    assert!(((1 << 19)..(3 << 19)).contains(&used), "{used}");
+}
+
+/// Sin completa de por medio: la menor que suelta la entera ya cuenta el trozo.
+#[test]
+fn un_trozo_cuenta_tras_una_menor() {
+    let mut rt = runtime();
+    rt.collect_garbage();
+    let base = rt.memory_usage();
+    let churn = "for (let i = 0; i < 40000; i++) ({ i })";
+    rt.eval("var big = 'a'.repeat(1 << 20); big.charCodeAt(0)", "t.js").unwrap();
+    rt.eval(churn, "t.js").unwrap();
+    let count = rt.gc_count();
+    rt.eval("var cut = big.slice(0, (1 << 19) + 1); big = null", "t.js").unwrap();
+    rt.eval(churn, "t.js").unwrap();
+    assert!(rt.gc_count() > count);
+    let used = rt.memory_usage() - base;
+    assert!(used >= 1 << 19, "{used}");
+}
+
+/// Los trozos no piden memoria: cortar mil veces una cadena larga apenas recoge (antes, una vez
+/// cada pocos cortes).
+#[test]
+fn cortar_una_cadena_larga_no_dispara_recogidas() {
+    let mut rt = runtime();
+    rt.eval("var s = 'a'.repeat(1 << 22); s.charCodeAt(0)", "t.js").unwrap();
+    rt.collect_garbage();
+    let count = rt.gc_count();
+    assert_eq!(ev_in(&mut rt, "let n = 0; for (; n < 1000; n++) s = s.slice(10); s.length"), "4184304");
+    assert!(rt.gc_count() - count < 4, "{}", rt.gc_count() - count);
+}
+
+/// Ir comiendose una cadena desde un extremo, de las maneras habituales.
+#[test]
+fn comerse_una_cadena_trozo_a_trozo() {
+    let mut rt = runtime();
+    let src = r"const N = 100000, out = [];
+        for (const unit of ['abcdefghi ', 'abcdefgh€ ']) {
+            const text = unit.repeat(N / 10);
+            let s = text, n = 0; while (s.length) { n += s.charCodeAt(0) === 97; s = s.slice(10) } out.push(n);
+            s = text; n = 0; while (s.length) { n += s.charCodeAt(s.length - 1) === 32; s = s.slice(0, -10) } out.push(n);
+            s = text; n = 0; while (s.length) { n += s[0] === 'a'; s = s.substring(10) } out.push(n);
+            const re = /^\s*(\S+)\s*/; s = text; n = 0; let m; while ((m = re.exec(s))) { n += m[1].length; s = s.slice(m[0].length) } out.push(n);
+        }
+        out.join()";
+    assert_eq!(ev_in(&mut rt, src), "10000,10000,10000,90000,10000,10000,10000,90000");
+}
+
 #[test]
 fn raices_y_finalizadores() {
     let mut rt = Runtime::new(Limits::default());
