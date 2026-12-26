@@ -213,6 +213,7 @@ mod messages;
 mod modules;
 mod object;
 mod ops;
+mod order;
 mod perfil;
 mod runtime;
 mod stdlib;

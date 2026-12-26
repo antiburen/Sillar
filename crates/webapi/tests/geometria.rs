@@ -30,7 +30,7 @@ fn cuadrilateros() {
         const bad = new DOMRect(NaN, 1, 2, 3); assert(isNaN(bad.left) && isNaN(bad.right) && bad.top === 1);
         const j = q.toJSON(); eq(Object.keys(j).join(), 'p1,p2,p3,p4'); assert(j.p1 === q.p1);
         eq(Object.prototype.toString.call(q), '[object DOMQuad]');
-        eq(Object.getOwnPropertyNames(DOMQuad.prototype).join(), 'constructor,p1,p2,p3,p4,getBounds,toJSON');
+        eq(Object.getOwnPropertyNames(DOMQuad.prototype).join(), 'p1,p2,p3,p4,getBounds,toJSON,constructor');
         eq([DOMQuad.length, DOMQuad.fromRect.length, DOMQuad.fromQuad.length].join(), '0,0,0');
         const copy = structuredClone(new DOMQuad({ x: 1, w: 5 }, { y: 2 }, {}, { z: 3 }));
         eq(flat(copy), '1 0 0 5,0 2 0 1,0 0 0 1,0 0 3 1'); assert(copy instanceof DOMQuad);

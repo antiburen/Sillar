@@ -25,7 +25,12 @@ impl Runtime {
         if let Some(p) = prototype.as_obj() {
             self.shape_members(p)?;
         }
-        self.shape_members(c)
+        self.shape_members(c)?;
+        // Una clase de JavaScript nace con `constructor` delante.
+        if let Some(p) = prototype.as_obj() {
+            self.order_interface(p, c, (&[], &[]));
+        }
+        Ok(())
     }
 
     fn shape_members(&mut self, o: ObjId) -> Res<()> {

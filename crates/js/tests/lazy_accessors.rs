@@ -50,12 +50,12 @@ fn the_descriptor_is_the_one_of_a_pair_created_at_registration() {
         "true,true,false,get valor,0,set valor,1,true,false,true,true"
     );
     assert_eq!(run("var a = Object.getOwnPropertyDescriptor(Caja.prototype, 'fijo'); [a.get.name, a.set, 'set' in a].join()"), "get fijo,,true");
-    // El orden de las propiedades no cambia, y enumerarlas no crea nada distinto.
+    // El orden es el de WebIDL (atributos, operaciones, `constructor`), y enumerarlas no crea nada distinto.
     assert_eq!(
         run("[Object.getOwnPropertyNames(Caja.prototype).join(), Object.keys(Caja.prototype).join()].join(' | ')"),
-        "constructor,saluda,doble,valor,fijo | saluda,doble,valor,fijo"
+        "valor,fijo,doble,saluda,constructor | valor,fijo,doble,saluda"
     );
-    assert_eq!(run("var k = []; for (var x in caja) k.push(x); k.join()"), "saluda,doble,valor,fijo");
+    assert_eq!(run("var k = []; for (var x in caja) k.push(x); k.join()"), "valor,fijo,doble,saluda");
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn redefining_deleting_and_freezing_see_the_pair() {
     assert_eq!(
         run("Object.defineProperty(Caja.prototype, 'valor', { enumerable: false });\
              [Object.keys(Caja.prototype).join(), caja.valor].join('|')"),
-        "saluda,doble,fijo|1"
+        "fijo,doble,saluda|1"
     );
     assert_eq!(run("[delete Caja.prototype.valor, caja.valor, 'valor' in caja].join()"), "true,,false");
     assert_eq!(

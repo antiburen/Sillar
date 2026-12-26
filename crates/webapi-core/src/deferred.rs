@@ -90,6 +90,12 @@ pub fn helpers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 2] {
         c.s.borrow_mut().ran.push(name.into());
         if call.arg(1).is_object() {
             (crate::areas::areas().idl_apply)(&c, rt, call.arg(1))?;
+            let classes = call.arg(1);
+            for name in rt.own_string_keys(classes).map_err(|e| c.jerr(e))? {
+                if let Some(class) = rt.own_data_property(classes, &name) {
+                    rt.order_class(class).map_err(|e| c.jerr(e))?;
+                }
+            }
         }
         Ok(Value::UNDEFINED)
     });

@@ -2694,6 +2694,40 @@ impl Heap {
             self.set_attrs(o, key, new);
         }
     }
+    /// Pone las propiedades de `o` en el orden de `keys`, que son las suyas. Con una forma
+    /// compartida se rehace por las transiciones desde `scratch`, un objeto vacio.
+    pub fn reorder(&mut self, o: ObjId, scratch: ObjId, keys: &[PropKey]) {
+        for &key in keys {
+            self.touch(o, key);
+        }
+        self.objs.set_dirty(o.0);
+        let shape = self.objs.items[o.0 as usize].shape;
+        if self.shapes.items[shape.0 as usize].dict.is_none() {
+            for &key in keys {
+                let Some((slot, attrs)) = self.lookup(shape, key) else { continue };
+                let v = self.objs.items[o.0 as usize].slots.get(slot as usize).copied().unwrap_or(Value::UNDEFINED);
+                self.add_prop(scratch, key, attrs, v);
+            }
+            let new = self.objs.items[scratch.0 as usize].shape;
+            let slots = std::mem::take(&mut self.objs.items[scratch.0 as usize].slots);
+            self.objs.items[scratch.0 as usize].shape = ROOT_SHAPE;
+            let ob = &mut self.objs.items[o.0 as usize];
+            ob.shape = new;
+            ob.slots = slots;
+            return;
+        }
+        self.renew_dict(o);
+        let shape = self.objs.items[o.0 as usize].shape;
+        if let Some(d) = &mut self.shapes.items[shape.0 as usize].dict {
+            d.order.clear();
+            for &key in keys {
+                if let Some(e) = d.map.get_mut(&key) {
+                    e.2 = d.order.len() as u32;
+                    d.order.push(Some(key));
+                }
+            }
+        }
+    }
     /// Anade `key` si la forma del objeto ya tiene esa transicion (una transicion solo existe
     /// para claves que la forma no tiene, asi que no hace falta buscarla antes). `false` si no
     /// la tiene: entonces no cambia nada.

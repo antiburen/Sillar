@@ -25,9 +25,9 @@ fn puntos_rectangulos_y_matrices_son_los_de_svg() {
     svg(r#"
         const p = s.createSVGPoint(), r = s.createSVGRect(), m = s.createSVGMatrix();
         eq([tag(p), tag(r), tag(m), p instanceof DOMPoint, r instanceof DOMRect, m instanceof DOMMatrix].join(), 'SVGPoint,SVGRect,SVGMatrix,false,false,false');
-        eq(Object.getOwnPropertyNames(SVGPoint.prototype).join(), 'constructor,x,y,matrixTransform');
-        eq(Object.getOwnPropertyNames(SVGRect.prototype).join(), 'constructor,x,y,width,height');
-        eq(Object.getOwnPropertyNames(SVGMatrix.prototype).join(), 'constructor,a,b,c,d,e,f,flipX,flipY,inverse,multiply,rotate,rotateFromVector,scale,scaleNonUniform,skewX,skewY,translate');
+        eq(Object.getOwnPropertyNames(SVGPoint.prototype).join(), 'x,y,matrixTransform,constructor');
+        eq(Object.getOwnPropertyNames(SVGRect.prototype).join(), 'x,y,width,height,constructor');
+        eq(Object.getOwnPropertyNames(SVGMatrix.prototype).join(), 'a,b,c,d,e,f,flipX,flipY,inverse,multiply,rotate,rotateFromVector,scale,scaleNonUniform,skewX,skewY,translate,constructor');
         eq(caught(() => new SVGPoint()).split(':')[0], 'TypeError');
         p.x = 0.1; m.a = 0.1; eq([p.x, m.a].join(), '0.10000000149011612,0.1', 'puntos float, matrices double');
         r.width = -5; eq(r.width, -5);

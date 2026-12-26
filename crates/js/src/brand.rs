@@ -151,7 +151,8 @@ impl Runtime {
         }
     }
 
-    /// Lo puesto a mano en los prototipos de las clases ya construidas de este realm, y las
+    /// Lo puesto a mano en los prototipos de las clases ya construidas de este realm (que tambien
+    /// se ordenan), y las
     /// propiedades propias del global que son miembros suyos (las que empiezan por minuscula: las
     /// demas son constructores). La ventana y el worker lo llaman al acabar de instalarse, antes
     /// de la pagina. `flags` da las marcas de un miembro de la ventana.
@@ -159,12 +160,15 @@ impl Runtime {
         let realm = self.heap.realm;
         for i in 0..self.classes.len() {
             let c = &self.classes[i];
-            if let Some((proto, _)) = c.built
+            if let Some((proto, ctor)) = c.built
                 && c.realm == realm
-                && c.branded
             {
                 let class = c.generation << CLASS_INDEX_BITS | i as u32;
-                self.brand_prototype(class, proto);
+                if c.branded {
+                    self.brand_prototype(class, proto);
+                }
+                // Lo puesto a mano despues de construirla, a su grupo.
+                self.order_interface(proto, ctor, (&[], &[]));
             }
         }
         let global = self.global;

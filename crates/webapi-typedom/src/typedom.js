@@ -1638,11 +1638,11 @@
       if (typeof k === 'string' && !skip[k]) dp(o, k, { __proto__: null, enumerable: true });
     }
   };
-  // Los miembros en el orden en que los da Chrome, con `constructor` al final.
+  // Los miembros por grupos, como pide WebIDL (atributos, operaciones, iteracion), y `constructor` al final.
   const ORDER = {
     __proto__: null, CSSStyleValue: 'toString', CSSNumericValue: 'add div equals max min mul sub to toSum type',
-    CSSNumericArray: 'entries keys values forEach length', CSSUnparsedValue: 'entries keys values forEach length',
-    CSSTransformValue: 'entries keys values forEach length is2D toMatrix', CSSTransformComponent: 'is2D toMatrix toString',
+    CSSNumericArray: 'length entries keys values forEach', CSSUnparsedValue: 'length entries keys values forEach',
+    CSSTransformValue: 'length is2D toMatrix entries keys values forEach', CSSTransformComponent: 'is2D toMatrix toString',
     CSSRotate: 'angle x y z', StylePropertyMapReadOnly: 'size get getAll has entries forEach keys values',
     StylePropertyMap: 'append clear delete set'
   };

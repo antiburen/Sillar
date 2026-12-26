@@ -2244,7 +2244,6 @@ impl Runtime {
         let ctor = self.host_fn_object(&name, p.ctor_length, ctor_fn, true);
         self.brand_of(ctor, class);
         self.heap.add_prop(ctor, atom::PROTOTYPE, 0, Value::obj(proto));
-        self.def(proto, atom::CONSTRUCTOR, Value::obj(ctor), A_WC);
         self.tag(proto, &name);
         if let Some((pp, pc)) = parent {
             self.heap.obj_mut(proto).proto = (Value::obj(pp)).into();
@@ -2252,18 +2251,23 @@ impl Runtime {
         }
         // Guardados antes de nada mas: desde ahora los sujeta la clase.
         self.class_mut(class)?.built = Some((proto, ctor));
-        // Metodos y accesores quedan pendientes en la clase.
+        // Accesores y metodos quedan pendientes en la clase, en este orden (ver `order`).
         let branded = self.class_ref(class)?.branded;
         let flags = |name: &str| p.member_flags.iter().find(|(n, _)| n == name).map_or(0, |m| m.1);
-        for (key, arity, f, is_static) in p.methods {
-            let name = self.member_name(key);
-            let need = if is_static || !branded { 0 } else { self.member_need(class, flags(&name)) };
-            self.class_method(class, if is_static { ctor } else { proto }, &name, arity, f, need);
-        }
+        // Un metodo que se llama como un accesor cede ante el.
+        let taken: Vec<PropKey> = p.accessors.iter().map(|a| a.0).collect();
         for (key, get, set) in p.accessors {
             let name = self.member_name(key);
             let need = if branded { self.member_need(class, flags(&name)) } else { 0 };
             self.class_accessor(class, proto, &name, get, set, need);
+        }
+        for (key, arity, f, is_static) in p.methods {
+            if !is_static && taken.contains(&key) {
+                continue;
+            }
+            let name = self.member_name(key);
+            let need = if is_static || !branded { 0 } else { self.member_need(class, flags(&name)) };
+            self.class_method(class, if is_static { ctor } else { proto }, &name, arity, f, need);
         }
         let need = if branded { self.member_need(class, 0) } else { 0 };
         self.build_own(class, p.parent, p.own, need);
@@ -2274,6 +2278,8 @@ impl Runtime {
         if branded {
             self.brand_prototype(class, proto);
         }
+        self.def(proto, atom::CONSTRUCTOR, Value::obj(ctor), A_WC);
+        self.order_interface(proto, ctor, (&[], &[]));
         if let Some(r) = back {
             let _ = self.switch_realm(r);
         }
@@ -2367,7 +2373,11 @@ impl Runtime {
             p.then.push(Box::new(f));
         } else if let Some((proto, ctor)) = c.built {
             let back = self.enter_class_realm(class.0);
+            // Lo que ya habia, tambien lo que puso la pagina, se queda en su sitio.
+            let keys = |o| self.heap.own_shape_keys(o).into_iter().map(|p| p.0).collect::<Vec<_>>();
+            let had = (keys(proto), keys(ctor));
             f(self, Value::obj(ctor), Value::obj(proto));
+            self.order_interface(proto, ctor, (&had.0, &had.1));
             if let Some(r) = back {
                 let _ = self.switch_realm(r);
             }

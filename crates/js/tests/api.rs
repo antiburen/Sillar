@@ -869,3 +869,68 @@ fn una_cadena_grande_desde_el_anfitrion_recoge_antes_de_fallar() {
         assert_eq!(ev_in(&mut rt, src), format!("RangeError {}", 2 << 20), "estres {stress}");
     }
 }
+
+/// El orden que pide WebIDL: en el prototipo, atributos, operaciones, iteracion, constantes y
+/// `constructor`; en el objeto interfaz, las constantes antes que lo estatico.
+#[test]
+fn los_miembros_de_una_clase_en_el_orden_de_webidl() {
+    let mut rt = runtime();
+    let none = |_: &mut Runtime, _: &rsm_js::CallInfo| Ok(Value::UNDEFINED);
+    let class = rt.register_class(
+        ClassBuilder::new("Cosa")
+            .method("borrar", 0, none)
+            .static_method("crear", 0, none)
+            .getter("nombre", none)
+            .method("forEach", 1, none)
+            .getter("size", none)
+            .method("add", 1, none),
+    );
+    rt.when_built(class, |rt, ctor, proto| {
+        for o in [ctor, proto] {
+            rt.define_constant(o, "UNO", Value::number(1.0)).unwrap();
+        }
+        rt.define_array_iterator(proto).unwrap();
+        rt.define_getter(proto, "tardio", |_, _| Ok(Value::UNDEFINED)).unwrap();
+        rt.define_getter(ctor, "version", |_, _| Ok(Value::UNDEFINED)).unwrap();
+    });
+    let keys = "String(Object.getOwnPropertyNames(Cosa.prototype))";
+    let statics = "String(Object.getOwnPropertyNames(Cosa))";
+    assert_eq!(ev_in(&mut rt, keys), "nombre,size,tardio,borrar,add,forEach,UNO,constructor");
+    assert_eq!(ev_in(&mut rt, statics), "length,name,prototype,UNO,version,crear");
+    // Lo que llega con la clase ya construida va a su grupo, sin mover lo que puso la pagina.
+    ev_in(&mut rt, "Cosa.prototype.mio = function () {}; Cosa.MIO = 1");
+    rt.when_built(class, |rt, ctor, proto| {
+        rt.define_getter(proto, "despues", |_, _| Ok(Value::UNDEFINED)).unwrap();
+        rt.define_constant(proto, "DOS", Value::number(2.0)).unwrap();
+        rt.define_constant(ctor, "DOS", Value::number(2.0)).unwrap();
+        let f = rt.new_function("otra", 0, |_, _| Ok(Value::UNDEFINED));
+        rt.define_property(proto, "otra", f, true).unwrap();
+    });
+    assert_eq!(ev_in(&mut rt, keys), "nombre,size,tardio,despues,borrar,add,otra,forEach,UNO,DOS,constructor,mio");
+    assert_eq!(ev_in(&mut rt, statics), "length,name,prototype,UNO,DOS,version,crear,MIO");
+    // Una escrita como clase de JavaScript, al darle la forma.
+    let ctor = rt.eval("(class Otra { op() {} static s() {} get at() { return 1 } })", "t.js").unwrap();
+    rt.shape_interface(ctor).unwrap();
+    let global = rt.global_object();
+    rt.define_property(global, "Otra", ctor, false).unwrap();
+    assert_eq!(ev_in(&mut rt, "String(Object.getOwnPropertyNames(Otra.prototype))"), "at,op,constructor");
+}
+
+/// Una clase con muchos miembros (su prototipo pasa a ser un diccionario) tambien se ordena, y
+/// cada nombre sigue siendo el suyo.
+#[test]
+fn una_clase_grande_tambien_se_ordena() {
+    let mut rt = runtime();
+    let mut b = ClassBuilder::new("Grande");
+    for i in 0..120u32 {
+        b = b.method(&format!("m{i}"), 0, move |_, _| Ok(Value::from(i)));
+    }
+    let class = rt.register_class(b);
+    rt.when_built(class, |rt, _, proto| {
+        rt.define_getter(proto, "atributo", |_, _| Ok(Value::from(7u32))).unwrap();
+        rt.define_constant(proto, "K", Value::number(9.0)).unwrap();
+    });
+    let src = "const k = Object.getOwnPropertyNames(Grande.prototype), p = Grande.prototype; \
+        [k.length, k[0], k[1], k[120], k[121], k[122], p.atributo === undefined ? '' : p.atributo, p.K, p.m0.name, p.m119.name, typeof p.constructor].join()";
+    assert_eq!(ev_in(&mut rt, src), "123,atributo,m0,m119,K,constructor,7,9,m0,m119,function");
+}
