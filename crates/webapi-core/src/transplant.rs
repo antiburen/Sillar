@@ -120,38 +120,51 @@ pub(crate) fn import(cx: &Cx, rt: &mut Runtime, v: Value, deep: bool, doc: NodeI
     let refused = crate::domcore::is_document(&owner.doc(), n) || owner.doc().is_shadow_root(n);
     crate::document::refuse_document(cx, rt, refused)?;
     let made = crate::blank::in_realm(rt, realm, |rt| crate::domcore::clone_node_for(&owner, rt, n, deep, false))?;
-    let count = owner.doc().descendants(made).count() + 1;
+    let count = crate::domcore::clone_count(&owner.doc(), made, true);
     crate::domcore::check_capacity(cx, rt, count)?;
-    let mut pairs = Vec::new();
-    let copy = copy_across(&owner, cx, made, &mut pairs);
+    let (copy, pairs, light) = copy_across(&owner, cx, made);
     // Si no se llega a usar, se libera con el resto de arboles sueltos.
     cx.s.borrow_mut().pending_free.push(copy);
     // Antes de mejorar: en un documento sin ventana no se mejora nada.
     if doc != cx.doc().root() {
         cx.s.borrow_mut().owner_doc.insert(copy, doc);
     }
-    crate::custom::after_clone(cx, rt, &pairs, true);
+    crate::custom::after_clone(cx, rt, &pairs, light);
     Ok(Some(copy))
 }
 
 /// Copia el subarbol `root` de `from` (ya una copia) en el documento de `to`, con su estado de
-/// formulario, sus espacios de nombres y el contenido de sus plantillas. Apunta los nuevos en
-/// `pairs`, como su propio origen: los numeros de `from` no dicen nada en `to`.
-fn copy_across(from: &Cx, to: &Cx, root: NodeId, pairs: &mut Vec<(NodeId, NodeId)>) -> NodeId {
+/// formulario, sus espacios de nombres y el contenido de sus plantillas, sin recursion. Da la
+/// copia; los nuevos, cada uno como su propio origen (los numeros de `from` no dicen nada en
+/// `to`) y primero los del arbol de la copia; y cuantos son esos.
+fn copy_across(from: &Cx, to: &Cx, root: NodeId) -> (NodeId, Vec<(NodeId, NodeId)>, usize) {
+    let (mut pairs, mut contents) = (Vec::new(), Vec::new());
+    let copy = copy_tree(from, to, root, &mut pairs, &mut contents);
+    let light = pairs.len();
+    while let Some((content, template)) = contents.pop() {
+        let inner = copy_tree(from, to, content, &mut pairs, &mut contents);
+        if let Some(e) = to.doc_mut().element_mut(template) {
+            e.template_contents = Some(inner);
+        }
+        to.s.borrow_mut().template_of.insert(inner, template);
+    }
+    (copy, pairs, light)
+}
+
+/// El arbol de `root` sin los contenidos de plantilla, que apunta en `contents` con su copia.
+fn copy_tree(from: &Cx, to: &Cx, root: NodeId, pairs: &mut Vec<(NodeId, NodeId)>, contents: &mut Vec<(NodeId, NodeId)>) -> NodeId {
     let mut top = None;
     let mut stack: Vec<(NodeId, Option<NodeId>)> = vec![(root, None)];
     while let Some((n, parent)) = stack.pop() {
         let data = from.doc().get(n).map(|x| x.data.clone()).unwrap_or(rsm_dom::NodeData::DocumentFragment);
-        let content = match &data {
-            rsm_dom::NodeData::Element(e) => e.template_contents,
-            _ => None,
-        };
-        let new = to.doc_mut().create(data);
+        let content = from.doc().element(n).and_then(|e| e.template_contents);
+        let new = to.doc_mut().create(crate::domcore::strip_template(data));
         if let Some(p) = parent {
             let _ = to.doc_mut().append(p, new);
         }
         top.get_or_insert(new);
         pairs.push((new, new));
+        contents.extend(content.map(|c| (c, new)));
         let is = from.ce.st.borrow().is_value.get(&n).cloned();
         if let Some(is) = is {
             crate::custom::set_is_value(to, new, &is);
@@ -169,13 +182,6 @@ fn copy_across(from: &Cx, to: &Cx, root: NodeId, pairs: &mut Vec<(NodeId, NodeId
                 x2.script.already_started = x.script.already_started;
                 t.node_extra.insert(new, x2);
             }
-        }
-        if let Some(c) = content {
-            let inner = copy_across(from, to, c, pairs);
-            if let Some(e) = to.doc_mut().element_mut(new) {
-                e.template_contents = Some(inner);
-            }
-            to.s.borrow_mut().template_of.insert(inner, new);
         }
         // En orden: el ultimo en salir de la pila es el ultimo hijo.
         let kids: Vec<NodeId> = from.doc().children(n).collect();

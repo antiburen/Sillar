@@ -135,7 +135,7 @@ pub(crate) fn after_remove(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: Node
     if cx.doc().element(parent).is_some_and(|e| e.is_style()) {
         cx.with_host(|h, d| h.resource_element_changed(d, parent));
     }
-    crate::custom::after_remove(cx, rt, node);
+    crate::custom::after_remove(cx, rt, node, parent);
     // Un marco que sale del documento pierde su ventana aunque se vuelva a insertar enseguida.
     crate::blank::close_disconnected(cx, rt);
     if !cx.page.borrow().popovers.is_empty() {

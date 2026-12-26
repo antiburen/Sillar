@@ -147,3 +147,56 @@ fn an_invalid_element_stops_the_submission() {
     assert_eq!(t.js("f.requestSubmit(); [sent, inv].join()"), "0,1");
     assert_eq!(t.js("a.i.setValidity({}); f.requestSubmit(); [sent, inv].join()"), "1,1");
 }
+
+#[test]
+fn a_change_of_first_legend_tells_whom_it_disables() {
+    let mut t = page();
+    t.js("fs.innerHTML = '<legend><x-f id=c></x-f></legend>'; fs.disabled = true; take(); var nl = document.createElement('legend'); 0");
+    assert_eq!(t.js("fs.prepend(nl); [take(), c.matches(':disabled')].join()"), "c dis true,true");
+    assert_eq!(t.js("nl.remove(); [take(), c.matches(':disabled')].join()"), "c dis false,false");
+}
+
+#[test]
+fn a_form_named_by_id_is_followed_as_ids_come_and_go() {
+    let mut t = page();
+    t.js("a.setAttribute('form', 'z'); take(); 0");
+    assert_eq!(t.js("g.id = 'z'; take()"), "a assoc z");
+    assert_eq!(t.js("g.id = 'g'; take()"), "a assoc null");
+    assert_eq!(t.js("var h = document.createElement('form'); h.id = 'z'; document.body.append(h); take()"), "a assoc z");
+    assert_eq!(t.js("h.remove(); take()"), "a assoc null");
+    // Dentro de lo que entra, el formulario puede ir delante o detras de quien lo nombra.
+    t.js("var box = document.createElement('div'); box.innerHTML = '<x-f id=d form=y></x-f><form id=y></form>'; take()");
+    // Suelto no tiene formulario aunque su `id` este al lado.
+    assert_eq!(t.js("[box.firstChild.i.form, box.firstChild.getAttribute('form')].join()"), ",y");
+    assert_eq!(t.js("document.body.append(box); take()"), "d conn; d assoc y");
+    assert_eq!(t.js("a.removeAttribute('form'); d.removeAttribute('form'); take()"), "a attr form; a assoc f; d attr form; d assoc null");
+}
+
+#[test]
+fn an_upgrade_reaches_the_collections_the_style_and_the_focus() {
+    let mut t = page();
+    t.js("var st = document.createElement('style'); st.textContent = 'x-late:valid { color: rgb(0, 128, 0) }'; document.head.append(st); \
+          fs.insertAdjacentHTML('beforeend', '<x-late id=n tabindex=0></x-late>'); var els = fs.elements, all = f.elements; var color = () => getComputedStyle(n).color; 0");
+    assert_eq!(t.js("[els.length, all.length, color()].join(';')"), "1;2;rgb(0, 0, 0)");
+    t.js("var during; customElements.define('x-late', class extends HTMLElement { static formAssociated = true; constructor() { super(); during = [els.length, all.length].join(); } }); 0");
+    assert_eq!(t.js("[during, els.length, all.length, color()].join(';')"), "1,2;2;3;rgb(0, 128, 0)");
+    assert_eq!(t.js("n.focus(); document.activeElement.id"), "n");
+    assert_eq!(t.js("n.blur(); n.setAttribute('disabled', ''); n.focus(); document.activeElement === document.body"), "true");
+    assert_eq!(t.js("n.removeAttribute('disabled'); fs.disabled = true; n.focus(); document.activeElement === document.body"), "true");
+}
+
+/// Lo que se pinta con `:invalid`, no solo lo que responde `matches`.
+#[test]
+fn the_validity_of_an_element_reaches_the_style() {
+    let mut t = page();
+    t.js("var st = document.createElement('style'); st.textContent = 'x-i { color: rgb(0, 0, 1) } x-i:invalid { color: rgb(255, 0, 0) } form { color: rgb(0, 0, 2) } form:invalid { color: rgb(0, 255, 0) }'; document.head.append(st); \
+          document.body.insertAdjacentHTML('beforeend', '<form id=h><fieldset id=hs><x-i id=n></x-i></fieldset></form>'); var it; 0");
+    let colors = "[n, h, hs].slice(0, 2).map(e => getComputedStyle(e).color).join(';')";
+    assert_eq!(t.js(colors), "rgb(0, 0, 1);rgb(0, 0, 2)");
+    t.js("customElements.define('x-i', class extends HTMLElement { static formAssociated = true; constructor() { super(); it = this.attachInternals(); it.setValidity({ valueMissing: true }, 'r'); getComputedStyle(this).color; } }); 0");
+    assert_eq!(t.js(colors), "rgb(255, 0, 0);rgb(0, 255, 0)");
+    assert_eq!(t.js(&format!("hs.disabled = true; {colors}")), "rgb(0, 0, 1);rgb(0, 0, 2)");
+    assert_eq!(t.js(&format!("hs.disabled = false; {colors}")), "rgb(255, 0, 0);rgb(0, 255, 0)");
+    assert_eq!(t.js(&format!("n.setAttribute('readonly', ''); {colors}")), "rgb(0, 0, 1);rgb(0, 0, 2)");
+    assert_eq!(t.js(&format!("n.removeAttribute('readonly'); it.setValidity({{}}); {colors}")), "rgb(0, 0, 1);rgb(0, 0, 2)");
+}

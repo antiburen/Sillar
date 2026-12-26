@@ -139,6 +139,9 @@ pub struct Forms {
     /// Campos que alguna vez han sido de contrasena: su valor no se guarda nunca, aunque la
     /// pagina los muestre como texto.
     passwords: HashSet<NodeId>,
+    /// Elementos personalizados de formulario que no son validos: no son controles del motor, y de
+    /// ellos solo se guarda eso, que dicen sus scripts.
+    faces: HashSet<NodeId>,
     /// Sube cuando puede haber cambiado el valor, la marca o la eleccion de algun control.
     revision: u64,
     /// Si un valor cumple un `pattern`.
@@ -346,6 +349,11 @@ impl Forms {
         std::mem::replace(&mut c.script, flags) != flags
     }
 
+    /// Si un elemento personalizado de formulario es valido. `true` si cambio.
+    pub fn set_face_invalid(&mut self, n: NodeId, invalid: bool) -> bool {
+        if invalid { self.faces.insert(n) } else { self.faces.remove(&n) }
+    }
+
     /// Adopta el estado que un script dio a un control. Devuelve los que cambiaron: marcar un
     /// boton de opcion desmarca a los demas de su grupo.
     pub fn mirror(&mut self, doc: &Document, n: NodeId, value: &str, checked: bool, selected: &[NodeId]) -> Vec<NodeId> {
@@ -388,6 +396,7 @@ impl Forms {
     pub fn prune(&mut self, doc: &Document) {
         self.controls.retain(|n, _| doc.get(*n).is_some());
         self.passwords.retain(|n| doc.get(*n).is_some());
+        self.faces.retain(|n| doc.get(*n).is_some());
     }
 
     pub fn was_password(&self, n: NodeId) -> bool {
@@ -412,6 +421,9 @@ impl Forms {
     /// cambie nada, lo elegido de cada `<select>` ya preguntado.
     pub fn flags(&self, doc: &Document, n: NodeId, chosen: &Chosen) -> StateFlags {
         let Some(c) = self.controls.get(&n) else {
+            if self.faces.contains(&n) {
+                return StateFlags::INVALID;
+            }
             return match doc.element(n) {
                 Some(e) if e.is_html("form") || e.is_html("fieldset") => self.group_flags(doc, n, e.is_html("form")),
                 _ => self.option_flags(doc, n, chosen),
@@ -450,7 +462,7 @@ impl Forms {
     /// Un `<form>` o `<fieldset>` es `:invalid` si lo es alguno de sus controles.
     fn group_flags(&self, doc: &Document, n: NodeId, form: bool) -> StateFlags {
         let bad = self.controls.iter().filter(|(_, c)| c.invalid || c.script.contains(StateFlags::INVALID));
-        let mut bad = bad.map(|(m, _)| *m);
+        let mut bad = bad.map(|(m, _)| *m).chain(self.faces.iter().copied());
         let inside = |m: NodeId| if form { owner(doc, m) == Some(n) } else { doc.ancestors(m).any(|a| a == n) };
         if bad.any(inside) { StateFlags::INVALID } else { StateFlags::NONE }
     }

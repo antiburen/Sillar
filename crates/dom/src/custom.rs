@@ -59,6 +59,10 @@ impl Document {
         if self.get(id).is_some() {
             self.version += 1;
             self.custom.insert(id, state);
+            // Uno de formulario entra o sale de `form.elements` y compania.
+            if self.is_form_associated(id) {
+                self.mark_subtree(id);
+            }
         }
     }
 
@@ -74,6 +78,7 @@ impl Document {
             self.form_associated.remove(&id);
         }
         self.version += 1;
+        self.mark_subtree(id);
     }
 
     /// Los elementos de formulario personalizados que hay, sin orden.

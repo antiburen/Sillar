@@ -27,6 +27,11 @@ pub fn tag(d: &Document, n: NodeId) -> Option<Rc<str>> {
 pub fn is_listed(d: &Document, n: NodeId) -> bool {
     matches!(local(d, n).as_str(), "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea") || d.is_form_associated(n)
 }
+/// [`is_listed`] para `form.elements` y `fieldset.elements`: uno personalizado de formulario no
+/// esta hasta que su mejora acaba.
+pub(crate) fn is_collected(d: &Document, n: NodeId) -> bool {
+    is_listed(d, n) && (!d.is_form_associated(n) || d.custom_state(n) == rsm_dom::CustomState::Custom)
+}
 pub fn is_labelable(d: &Document, n: NodeId) -> bool {
     match local(d, n).as_str() {
         "button" | "meter" | "output" | "progress" | "select" | "textarea" => true,
@@ -53,17 +58,18 @@ pub fn form_owner(_cx: &Cx, d: &Document, n: NodeId) -> Option<NodeId> {
         let c = label_control(d, n)?;
         return form_owner(_cx, d, c);
     }
+    // El atributo `form` solo vale en lo conectado; suelto, manda el antepasado.
     if is_listed(d, n)
         && let Some(id) = e.attr("form")
+        && d.is_connected(n)
     {
         if id.is_empty() {
             return None;
         }
         let root = domcore::root_of(d, n);
-        return std::iter::once(root)
-            .chain(d.descendants(root))
-            .find(|&x| d.element(x).is_some_and(|y| y.attr("id") == Some(id)))
-            .filter(|&f| html_is(d, f, "form"));
+        // Por el indice de `id`: recorrer el arbol por cada control seria cuadratico.
+        let named = |&x: &NodeId| d.element(x).is_some_and(|y| y.attr("id") == Some(id));
+        return Some(root).filter(named).or_else(|| d.element_by_id_in(root, id)).filter(|&f| html_is(d, f, "form"));
     }
     if let Some(f) = d.ancestors(n).find(|&a| html_is(d, a, "form")) {
         return Some(f);

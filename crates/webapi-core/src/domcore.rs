@@ -713,13 +713,9 @@ pub fn clone_node(cx: &Cx, rt: &mut Runtime, node: NodeId, deep: bool) -> Res<No
 /// Como [`clone_node`], para el documento de la ventana (`importNode`): sus elementos
 /// personalizados se mejoran al momento si `upgrade`.
 pub(crate) fn clone_node_for(cx: &Cx, rt: &mut Runtime, node: NodeId, deep: bool, upgrade: bool) -> Res<NodeId> {
-    let count = if deep { cx.doc().descendants(node).count() + 1 } else { 1 };
+    let count = clone_count(&cx.doc(), node, deep);
     check_capacity(cx, rt, count)?;
-    let (copy, pairs) = {
-        let mut d = cx.doc_mut();
-        let s = cx.s.borrow();
-        clone_in(&mut d, &s.node_extra, node, deep)
-    };
+    let (copy, pairs, light) = clone_in(&mut cx.doc_mut(), node, deep);
     // Estado lateral que se copia (valores de formularios, espacios de nombres).
     {
         let mut s = cx.s.borrow_mut();
@@ -750,52 +746,76 @@ pub(crate) fn clone_node_for(cx: &Cx, rt: &mut Runtime, node: NodeId, deep: bool
     }
     // El nodo nuevo es una raiz separada sin envoltorios: se libera si nadie lo usa.
     cx.s.borrow_mut().pending_free.push(copy);
-    crate::custom::after_clone(cx, rt, &pairs, upgrade);
+    crate::custom::after_clone(cx, rt, &pairs, if upgrade { light } else { 0 });
     Ok(copy)
 }
 
-fn clone_in(d: &mut Document, _extra: &rsm_dom::FastMap<NodeId, crate::obj::NodeExtra>, node: NodeId, deep: bool) -> (NodeId, Vec<(NodeId, NodeId)>) {
-    let mut pairs = Vec::new();
-    let data = match d.get(node) {
-        Some(n) => n.data.clone(),
-        None => NodeData::DocumentFragment,
-    };
-    let data = strip_template(data);
-    let copy = d.create(data);
-    pairs.push((node, copy));
-    clone_template_contents(d, node, copy, &mut pairs);
-    if deep {
-        let mut stack: Vec<(NodeId, NodeId)> = vec![(node, copy)];
-        while let Some((src, dst)) = stack.pop() {
-            let kids: Vec<NodeId> = d.children(src).collect();
-            for k in kids {
-                let data = strip_template(d.get(k).map(|n| n.data.clone()).unwrap_or(NodeData::DocumentFragment));
-                let c = d.create(data);
-                let _ = d.append(dst, c);
-                pairs.push((k, c));
-                clone_template_contents(d, k, c, &mut pairs);
-                stack.push((k, c));
+/// Nodos que crea una copia de `node`: los suyos y, de cada plantilla, su contenido.
+pub(crate) fn clone_count(d: &Document, node: NodeId, deep: bool) -> usize {
+    let (mut count, mut stack) = (0, vec![node]);
+    while let Some(n) = stack.pop() {
+        count += 1;
+        // Sin `deep`, la plantilla copiada lleva un contenido vacio.
+        if let Some(content) = d.element(n).and_then(|e| e.template_contents) {
+            if deep {
+                stack.push(content);
+            } else {
+                count += 1;
             }
         }
+        if deep {
+            stack.extend(d.children(n));
+        }
     }
-    (copy, pairs)
+    count
 }
 
-fn strip_template(mut data: NodeData) -> NodeData {
+/// Copia `node` (con `deep`, tambien lo que cuelga de el) y el contenido de las plantillas que
+/// copie; sin `deep`, una plantilla queda vacia. Sin recursion: la profundidad la decide la
+/// pagina. Da la copia, los pares (original, copia), primero los del arbol de la copia y en su
+/// orden, y cuantos son esos.
+fn clone_in(d: &mut Document, node: NodeId, deep: bool) -> (NodeId, Vec<(NodeId, NodeId)>, usize) {
+    let (mut pairs, mut contents) = (Vec::new(), Vec::new());
+    let copy = clone_tree(d, node, deep, &mut pairs, &mut contents);
+    let light = pairs.len();
+    while let Some((content, template)) = contents.pop() {
+        let inner = if deep { clone_tree(d, content, true, &mut pairs, &mut contents) } else { d.create(NodeData::DocumentFragment) };
+        if let Some(e) = d.element_mut(template) {
+            e.template_contents = Some(inner);
+        }
+    }
+    (copy, pairs, light)
+}
+
+/// El arbol de `node` sin los contenidos de plantilla, que apunta en `contents` con su copia.
+fn clone_tree(d: &mut Document, node: NodeId, deep: bool, pairs: &mut Vec<(NodeId, NodeId)>, contents: &mut Vec<(NodeId, NodeId)>) -> NodeId {
+    let mut top = None;
+    let mut stack = vec![(node, None)];
+    while let Some((src, parent)) = stack.pop() {
+        let data = d.get(src).map(|n| n.data.clone()).unwrap_or(NodeData::DocumentFragment);
+        let content = d.element(src).and_then(|e| e.template_contents);
+        let copy = d.create(strip_template(data));
+        if let Some(p) = parent {
+            let _ = d.append(p, copy);
+        }
+        top.get_or_insert(copy);
+        pairs.push((src, copy));
+        contents.extend(content.map(|c| (c, copy)));
+        if deep {
+            // En orden de documento: el primero en salir de la pila es el primer hijo.
+            let first = stack.len();
+            stack.extend(d.children(src).map(|k| (k, Some(copy))));
+            stack[first..].reverse();
+        }
+    }
+    top.unwrap_or(node)
+}
+
+pub(crate) fn strip_template(mut data: NodeData) -> NodeData {
     if let NodeData::Element(e) = &mut data {
         e.template_contents = None;
     }
     data
-}
-
-/// El clon de una plantilla tiene su propio contenido (copia profunda del original).
-fn clone_template_contents(d: &mut Document, src: NodeId, dst: NodeId, pairs: &mut Vec<(NodeId, NodeId)>) {
-    let Some(content) = d.element(src).and_then(|e| e.template_contents) else { return };
-    let (copy, more) = clone_in(d, &Default::default(), content, true);
-    pairs.extend(more);
-    if let Some(e) = d.element_mut(dst) {
-        e.template_contents = Some(copy);
-    }
 }
 
 /// Crea un elemento HTML (o del espacio de nombres dado) separado.

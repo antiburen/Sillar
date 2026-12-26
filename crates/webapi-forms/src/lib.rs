@@ -1606,6 +1606,15 @@ pub(crate) fn sync_controls(cx: &Cx) {
                     flags: script_flags(&d, &s, n),
                     reset,
                 },
+                // De uno personalizado de formulario solo se pinta si es valido.
+                _ if d.is_form_associated(n) => ControlState {
+                    value: String::new(),
+                    checked: false,
+                    selected: Vec::new(),
+                    selection: None,
+                    flags: state_flags(cx, &d, &s, n) & StateFlags::INVALID.0,
+                    reset,
+                },
                 _ => continue,
             }
         };

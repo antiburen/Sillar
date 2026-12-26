@@ -268,6 +268,9 @@ impl Doc {
             }
             return k != Kind::Hidden && !forms::disabled(doc, n);
         }
+        if doc.is_form_associated(n) && forms::disabled(doc, n) {
+            return false;
+        }
         let tab = e.attr("tabindex").and_then(|t| trim(t).parse::<i32>().ok());
         // De lo editable solo se enfoca la raiz: sus enlaces no, que ahi se escribe.
         match self.editing_host_of(n) {

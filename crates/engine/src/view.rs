@@ -1384,6 +1384,9 @@ impl View {
             if forms.set_script_state(n, rsm_css::StateFlags(st.flags)) && !changed.contains(&n) {
                 changed.push(n);
             }
+            if doc.is_form_associated(n) && forms.set_face_invalid(n, rsm_css::StateFlags(st.flags).contains(StateFlags::INVALID)) {
+                changed.push(n);
+            }
             changed
         };
         for &c in &changed {

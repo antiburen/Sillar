@@ -80,7 +80,7 @@ impl Document {
         }
     }
 
-    fn mark_subtree(&mut self, from: NodeId) {
+    pub(crate) fn mark_subtree(&mut self, from: NodeId) {
         let (read, version) = (self.stamps.read.get(), self.version);
         let mut cur = Some(from);
         while let Some(n) = cur.and_then(|id| self.node_mut(id)) {

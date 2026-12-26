@@ -26,8 +26,9 @@ fn focusable(cx: &Cx, n: NodeId) -> bool {
     if !d.is_connected(n) || d.is_inert(n, cx.s.borrow().modal_dialog(&d)) {
         return false;
     }
-    if e.namespace == Namespace::Html && matches!(&*e.name.as_str(), "button" | "input" | "select" | "textarea") && crate::domcore::has_attr(&d, n, "disabled")
-    {
+    // Lo deshabilitado, por su atributo o por su `fieldset`.
+    let control = e.namespace == Namespace::Html && matches!(&*e.name.as_str(), "button" | "input" | "select" | "textarea");
+    if (control || d.is_form_associated(n)) && forms::is_disabled(&d, n) {
         return false;
     }
     let media = (e.is_html("audio") || e.is_html("video")) && crate::domcore::has_attr(&d, n, "controls");

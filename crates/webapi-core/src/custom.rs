@@ -92,6 +92,27 @@ pub struct CeState {
     /// version del documento en que se reunieron: varias definiciones seguidas sin cambios en el
     /// documento (cientos al arrancar YouTube) los buscan una sola vez.
     pub undefined: Option<(u64, HashMap<String, Vec<NodeId>>)>,
+    /// Elementos de formulario que nombran el suyo con `form`: por el `id` que nombran y al reves.
+    named: HashMap<String, HashSet<NodeId>>,
+    names: HashMap<NodeId, String>,
+}
+
+impl CeState {
+    /// Anota (o con `None` borra) el `id` que nombra el `form` de `n`.
+    fn name_form(&mut self, n: NodeId, id: Option<String>) {
+        if let Some(old) = self.names.remove(&n)
+            && let Some(set) = self.named.get_mut(&old)
+        {
+            set.remove(&n);
+            if set.is_empty() {
+                self.named.remove(&old);
+            }
+        }
+        if let Some(id) = id {
+            self.named.entry(id.clone()).or_default().insert(n);
+            self.names.insert(n, id);
+        }
+    }
 }
 
 thread_local! {
@@ -184,6 +205,7 @@ impl Ce {
             s.is_value.remove(&n);
             s.queues.remove(&n);
             s.internals.remove(&n);
+            s.name_form(n, None);
         }
     }
 }
@@ -371,6 +393,10 @@ fn upgrade(cx: &Cx, rt: &mut Runtime, el: NodeId, idx: usize) -> Res<()> {
             cx.doc_mut().set_custom_state(el, CustomState::Custom);
             notify_defined(cx, el);
             face_check(cx, rt, el);
+            // Pasa a validarse: `:valid`, `:invalid` y compania cambian.
+            if cx.doc().is_form_associated(el) {
+                crate::forms::state_changed(cx, rt, el);
+            }
             Ok(())
         }
         Err(e) => {
@@ -445,8 +471,10 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
     if !cx.ce.on.get() {
         return;
     }
+    let mut ids = Vec::new();
     for &n in nodes {
         for el in tree_elements(cx, n) {
+            note_id(cx, el, &mut ids);
             if cx.doc().custom_state(el) == CustomState::Custom {
                 enqueue_callback(cx, rt, el, CONNECTED, Vec::new());
                 face_check(cx, rt, el);
@@ -455,7 +483,11 @@ pub(crate) fn after_insert(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
             }
         }
     }
-    face_outside(cx, rt);
+    for &n in nodes {
+        let parent = cx.doc().get(n).and_then(|x| x.parent());
+        face_legend(cx, rt, parent, n);
+    }
+    face_outside(cx, rt, &ids);
 }
 
 /// Lo que sale del analisis de un fragmento y queda suelto se mejora igualmente, como en Chrome
@@ -484,18 +516,21 @@ pub fn upgrade_parsed(cx: &Cx, rt: &mut Runtime, place: NodeId, nodes: Vec<NodeI
     }
 }
 
-/// Tras desconectar `node`.
-pub(crate) fn after_remove(cx: &Cx, rt: &mut Runtime, node: NodeId) {
+/// Tras desconectar `node` de `parent`.
+pub(crate) fn after_remove(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId) {
     if !cx.ce.on.get() {
         return;
     }
+    let mut ids = Vec::new();
     for el in tree_elements(cx, node) {
+        note_id(cx, el, &mut ids);
         if cx.doc().custom_state(el) == CustomState::Custom {
             enqueue_callback(cx, rt, el, DISCONNECTED, Vec::new());
             face_check(cx, rt, el);
         }
     }
-    face_outside(cx, rt);
+    face_legend(cx, rt, Some(parent), node);
+    face_outside(cx, rt, &ids);
 }
 
 /// Tras mover `node` con `moveBefore` dentro de un arbol: quien no tiene `connectedMoveCallback`
@@ -504,7 +539,9 @@ pub(crate) fn after_move(cx: &Cx, rt: &mut Runtime, node: NodeId) {
     if !cx.ce.on.get() || !cx.doc().is_connected(node) {
         return;
     }
+    let mut ids = Vec::new();
     for el in tree_elements(cx, node) {
+        note_id(cx, el, &mut ids);
         if cx.doc().custom_state(el) != CustomState::Custom {
             continue;
         }
@@ -518,7 +555,9 @@ pub(crate) fn after_move(cx: &Cx, rt: &mut Runtime, node: NodeId) {
             enqueue_callback(cx, rt, el, DISCONNECTED, Vec::new());
             enqueue_callback(cx, rt, el, CONNECTED, Vec::new());
         }
+        face_check(cx, rt, el);
     }
+    face_outside(cx, rt, &ids);
 }
 
 /// Tras cambiar un atributo.
@@ -528,7 +567,7 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &s
     }
     observed_changed(cx, rt, el, local, ns, old);
     if ns.is_none() {
-        face_attribute(cx, rt, el, local);
+        face_attribute(cx, rt, el, local, old);
     }
 }
 
@@ -556,27 +595,65 @@ fn observed_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Opti
 // ---- elementos de formulario ----
 
 /// Un atributo que puede cambiar el formulario de un elemento o si esta deshabilitado.
-fn face_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str) {
+fn face_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, old: Option<&str>) {
     match local {
         "disabled" if crate::forms::html_is(&cx.doc(), el, "fieldset") => {
             for x in tree_elements(cx, el) {
                 face_check(cx, rt, x);
             }
         }
-        "disabled" | "form" => face_check(cx, rt, el),
-        "id" => face_outside(cx, rt),
+        "disabled" | "form" | "readonly" => face_check(cx, rt, el),
+        "id" => {
+            let new = crate::domcore::get_attr(&cx.doc(), el, "id");
+            let ids: Vec<String> = old.map(str::to_string).into_iter().chain(new).collect();
+            face_outside(cx, rt, &ids);
+        }
         _ => {}
     }
 }
 
-/// Los que nombran su formulario con `form` lo pueden perder o ganar sin moverse.
-fn face_outside(cx: &Cx, rt: &mut Runtime) {
-    let found: Vec<NodeId> = {
-        let d = cx.doc();
-        d.form_associated_elements().into_iter().filter(|&n| crate::domcore::has_attr(&d, n, "form")).collect()
+/// Apunta el `id` de `el` si alguno de formulario lo nombra.
+fn note_id(cx: &Cx, el: NodeId, ids: &mut Vec<String>) {
+    let s = cx.ce.st.borrow();
+    if s.named.is_empty() {
+        return;
+    }
+    if let Some(id) = cx.doc().element(el).and_then(|e| e.attr("id"))
+        && s.named.contains_key(id)
+    {
+        ids.push(id.to_string());
+    }
+}
+
+/// Los que nombran su formulario con `form` lo pueden perder o ganar sin moverse, cuando entra,
+/// sale o cambia un `id` de los que nombran (`ids`). Solo se miran esos, en orden de arbol.
+fn face_outside(cx: &Cx, rt: &mut Runtime, ids: &[String]) {
+    let mut found: Vec<NodeId> = {
+        let s = cx.ce.st.borrow();
+        ids.iter().filter_map(|id| s.named.get(id)).flatten().copied().collect()
     };
+    if found.len() > 1 {
+        let set: HashSet<NodeId> = found.drain(..).collect();
+        let d = cx.doc();
+        found.extend(d.shadow_including_inclusive_descendants(d.root()).filter(|n| set.contains(n)));
+    }
     for n in found {
         face_check(cx, rt, n);
+    }
+}
+
+/// Una leyenda que entra o sale de un `fieldset` puede cambiar cual es la primera, y con ella
+/// quien esta deshabilitado.
+fn face_legend(cx: &Cx, rt: &mut Runtime, parent: Option<NodeId>, node: NodeId) {
+    let Some(parent) = parent else { return };
+    {
+        let d = cx.doc();
+        if !crate::forms::html_is(&d, node, "legend") || !crate::forms::html_is(&d, parent, "fieldset") {
+            return;
+        }
+    }
+    for el in tree_elements(cx, parent) {
+        face_check(cx, rt, el);
     }
 }
 
@@ -587,13 +664,19 @@ fn face_check(cx: &Cx, rt: &mut Runtime, el: NodeId) {
         if !d.is_form_associated(el) || d.custom_state(el) != CustomState::Custom {
             return;
         }
+        let named = d.element(el).and_then(|e| e.attr("form")).map(str::to_string);
+        cx.ce.st.borrow_mut().name_form(el, named);
         (crate::forms::form_owner(cx, &d, el), crate::forms::is_disabled(&d, el))
     };
-    let (was_owner, was_disabled) = {
+    let (was_owner, was_disabled, flagged) = {
         let mut s = cx.s.borrow_mut();
         let face = s.node_extra.entry(el).or_default().face.get_or_insert_default();
-        (std::mem::replace(&mut face.owner, owner), std::mem::replace(&mut face.disabled, disabled))
+        (std::mem::replace(&mut face.owner, owner), std::mem::replace(&mut face.disabled, disabled), face.flags != 0)
     };
+    // Si algo no le vale, que cuente o no para el estilo depende de donde esta.
+    if flagged || was_disabled != disabled {
+        crate::forms::state_changed(cx, rt, el);
+    }
     if was_owner != owner {
         enqueue_callback(cx, rt, el, FORM_ASSOCIATED, vec![owner.map_or(Arg::Null, Arg::Node)]);
     }
@@ -631,7 +714,7 @@ pub(crate) fn adopted(cx: &Cx, rt: &mut Runtime, node: NodeId, old_doc: NodeId, 
 }
 
 /// Tras clonar: los clones con definicion se mejoran (de forma asincrona).
-pub(crate) fn after_clone(cx: &Cx, rt: &mut Runtime, pairs: &[(NodeId, NodeId)], upgrade: bool) {
+pub(crate) fn after_clone(cx: &Cx, rt: &mut Runtime, pairs: &[(NodeId, NodeId)], upgradable: usize) {
     if !cx.ce.on.get() {
         return;
     }
@@ -640,8 +723,13 @@ pub(crate) fn after_clone(cx: &Cx, rt: &mut Runtime, pairs: &[(NodeId, NodeId)],
         if let Some(is) = is {
             cx.ce.st.borrow_mut().is_value.insert(to, is);
         }
-        if upgrade && cx.doc().element(to).is_some() && crate::node::owner_document(cx, to) == cx.doc().root() {
-            try_upgrade(cx, rt, to);
+    }
+    // Los de delante estan en el arbol de la copia, y su documento es el de su raiz.
+    if pairs.first().is_some_and(|&(_, copy)| upgradable > 0 && crate::node::owner_document(cx, copy) == cx.doc().root()) {
+        for &(_, to) in pairs.iter().take(upgradable) {
+            if cx.doc().element(to).is_some() {
+                try_upgrade(cx, rt, to);
+            }
         }
     }
 }
