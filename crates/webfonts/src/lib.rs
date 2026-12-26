@@ -376,6 +376,11 @@ impl WebFonts {
                 self.bytes = self.bytes.saturating_sub(data.map_or(0, |d| d.len()));
             }
         }
+        self.reindex();
+        lost
+    }
+
+    fn reindex(&mut self) {
         self.by_family.clear();
         for (i, f) in self.faces.iter().enumerate().filter(|(_, f)| !f.hidden) {
             self.by_family.entry(f.family.clone()).or_default().faces.push(i);
@@ -384,7 +389,28 @@ impl WebFonts {
         self.by_id = self.faces.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
         self.stale = true;
         self.progressed = true;
-        lost
+    }
+
+    /// La regla de una cara cambio de descriptores (`FontFace`): conserva su fuente y su estado.
+    /// `false` si no la tiene.
+    pub fn replace(&mut self, old: &Rc<FontFaceRule>, new: &Rc<FontFaceRule>) -> bool {
+        let Some(f) = self.faces.iter_mut().find(|f| Rc::ptr_eq(&f.rule, old)) else { return false };
+        f.rule = new.clone();
+        f.family = new.family.trim().to_lowercase();
+        if let State::Ready { info, .. } = &mut f.state {
+            // Sin el descriptor vale lo que se leyo del archivo al abrirlo.
+            let declared = |name: &str| new.descriptors.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
+            let mut fresh = describe((**info).clone(), new, None);
+            if !declared("font-weight") {
+                fresh.weight = info.weight;
+            }
+            if !declared("font-stretch") {
+                fresh.stretch = info.stretch;
+            }
+            **info = fresh;
+        }
+        self.reindex();
+        true
     }
 
     /// Busca que caras necesita el texto que se muestra e inicia sus descargas. Como en Chrome,
@@ -757,19 +783,13 @@ pub fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> rsm_web
     let desc = |name: &str, default: &str| {
         rule.descriptors.iter().rev().find(|d| d.0.eq_ignore_ascii_case(name)).map_or(default.to_string(), |d| d.1.trim().to_string())
     };
-    let range = if rule.unicode_range.is_empty() {
-        "U+0-10FFFF".to_string()
-    } else {
-        let one = |&(a, b): &(u32, u32)| if a == b { format!("U+{a:X}") } else { format!("U+{a:X}-{b:X}") };
-        rule.unicode_range.iter().map(one).collect::<Vec<_>>().join(", ")
-    };
     rsm_webapi_host::host::FontFaceEntry {
         key: key as usize,
         family: rule.family.trim().to_string(),
         style: desc("font-style", "normal"),
         weight: desc("font-weight", "normal"),
         stretch: desc("font-stretch", "normal"),
-        unicode_range: range,
+        unicode_range: rule.unicode_range_text(),
         display: desc("font-display", "auto"),
         feature_settings: desc("font-feature-settings", "normal"),
         status,

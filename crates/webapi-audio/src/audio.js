@@ -7,7 +7,7 @@
   // Primordiales capturados al crear la ventana (`audio_boot.js`), antes que cualquier script de
   // la pagina: lo que esta cambie despues en los globales no llega aqui.
   // El global de quien carga esto, tambien si su ventana ya muestra otro documento.
-  const g = globalThis, { O, dp, gopd, apply, ownKeys, TE, RE, DOMEx, PromiseC, StringC, NumberC, MathFloor, MathCeil, MathFround, MathMin, MathMax, isFiniteF, MapC, mGet, mSet, mDel, WM, wmGet, wmSet, WS, wsHas, wsAdd, F32, U8, ABC, f32Set, f32Sub, f32Slice, abLenG, abDetachedG, isView, taLenG, tagSym, iterSym, ET, EventC, addEL, prevDef, clone, perfNow, perf, MediaEl, WorkletC, mForEach, idxOf, promReject, promResolve, hasOwnF, setProto, create, MC, port1G, port2G, WR, deref, SE, mHas, mEntries, mKeys, mValues, mSizeG } = P;
+  const g = globalThis, { O, dp, gopd, apply, ownKeys, TE, RE, DOMEx, PromiseC, StringC, NumberC, MathFloor, MathCeil, MathFround, MathMin, MathMax, isFiniteF, MapC, mGet, mSet, mDel, WM, wmGet, wmSet, WS, wsHas, wsAdd, F32, U8, ABC, f32Set, f32Sub, f32Slice, abLenG, abDetachedG, isView, taLenG, tagSym, iterSym, ET, EventC, addEL, prevDef, clone, perfNow, perf, MediaEl, mForEach, idxOf, promReject, promResolve, hasOwnF, setProto, create, MC, port1G, port2G, WR, deref, SE, mHas, mEntries, mKeys, mValues, mSizeG } = P;
   const later = (f, ms) => N.later(f, ms || 0);
   const indexIn = (list, v) => apply(idxOf, list, [v]);
   const rejected = e => apply(promReject, PromiseC, [e]), resolved = () => apply(promResolve, PromiseC, []);
@@ -986,9 +986,11 @@
     values() { return apply(mValues, paramMap(this), []); }
   }
   dp(AudioParamMap.prototype, iterSym, { value: AudioParamMap.prototype.entries, writable: true, configurable: true });
-  const AW = WorkletC || O;
-  class AudioWorklet extends AW {
-    constructor(t = void 0) { illegal(t); super(); }
+  class Worklet {
+    constructor(t = void 0) { illegal(t); }
+  }
+  class AudioWorklet extends Worklet {
+    constructor(t = void 0) { illegal(t); super(t); }
   }
   // Lo que llega del hilo del worklet de `C`.
   function workletMessage(C, kind, a, b, c, d, e) {
@@ -1056,7 +1058,7 @@
       N.wmodule(C.id, n, url, credentials);
     });
   };
-  if (!WorkletC) dp(AudioWorklet.prototype, 'addModule', { value: addModule, writable: true, configurable: true, enumerable: true });
+  dp(Worklet.prototype, 'addModule', { value: addModule, writable: true, configurable: true, enumerable: true });
 
   // ---- AudioDestinationNode y AudioListener ----
   class AudioDestinationNode extends AudioNode {
@@ -1669,15 +1671,15 @@
     [DynamicsCompressorNode, 'DynamicsCompressorNode'], [PannerNode, 'PannerNode'], [ConvolverNode, 'ConvolverNode'],
     [MediaElementAudioSourceNode, 'MediaElementAudioSourceNode'], [Stream.MediaStreamAudioSourceNode, 'MediaStreamAudioSourceNode'],
     [Stream.MediaStreamAudioDestinationNode, 'MediaStreamAudioDestinationNode'], [ScriptProcessorNode, 'ScriptProcessorNode'],
-    [AudioWorkletNode, 'AudioWorkletNode'], [AudioParamMap, 'AudioParamMap'], [AudioWorklet, 'AudioWorklet'],
+    [AudioWorkletNode, 'AudioWorkletNode'], [AudioParamMap, 'AudioParamMap'], [Worklet, 'Worklet'], [AudioWorklet, 'AudioWorklet'],
     [AudioDestinationNode, 'AudioDestinationNode'], [AudioListener, 'AudioListener'], [AudioBuffer, 'AudioBuffer'],
     [PeriodicWave, 'PeriodicWave'], [BaseAudioContext, 'BaseAudioContext'], [AudioContext, 'AudioContext'],
     [OfflineAudioContext, 'OfflineAudioContext'], [OfflineAudioCompletionEvent, 'OfflineAudioCompletionEvent'],
     [AudioProcessingEvent, 'AudioProcessingEvent'],
   ];
-  // `audioWorklet`, `AudioWorklet` y `AudioWorkletNode` son solo de contextos seguros.
+  // `audioWorklet`, `Worklet`, `AudioWorklet` y `AudioWorkletNode` son solo de contextos seguros.
   const secure = N.wsecure();
-  for (let i = 0; i < classes.length; i++) finish(classes[i][0], classes[i][1], secure || (classes[i][0] !== AudioWorklet && classes[i][0] !== AudioWorkletNode));
+  for (let i = 0; i < classes.length; i++) finish(classes[i][0], classes[i][1], secure || (classes[i][0] !== Worklet && classes[i][0] !== AudioWorklet && classes[i][0] !== AudioWorkletNode));
   if (!secure) delete BaseAudioContext.prototype.audioWorklet;
   return { __proto__: null, play: Stream.play, interfaces };
 })

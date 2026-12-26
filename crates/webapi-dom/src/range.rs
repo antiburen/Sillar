@@ -363,18 +363,17 @@ fn arg_range(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(u64, RangeData)> {
     }
 }
 
-/// `Range`, `StaticRange` y `Selection`.
+/// `AbstractRange`, `NodeRange`, `Range`, `StaticRange` y `Selection`.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let abs = Cls::new(cx, "AbstractRange")
-        .getter("startContainer", range_getter(0))
         .getter("startOffset", range_getter(1))
-        .getter("endContainer", range_getter(2))
         .getter("endOffset", range_getter(3))
         .getter("collapsed", range_getter(4))
         .plain(rt, reg);
+    let node = Cls::new(cx, "NodeRange").parent(abs).getter("startContainer", range_getter(0)).getter("endContainer", range_getter(2)).plain(rt, reg);
     Cls::new(cx, "StaticRange")
-        .parent(abs)
+        .parent(node)
         .ctor(|cx, rt, call| {
             let init = call.arg(0);
             let sc = dict_get(cx, rt, init, "startContainer")?;
@@ -405,7 +404,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let range = Cls::new(cx, "Range")
         // Se muda con sus extremos (`range::move_range`).
         .movable()
-        .parent(abs)
+        .parent(node)
         .ctor(|cx, rt, call| {
             let root = cx.doc().root();
             let v = new_range(cx, rt, (root, 0), (root, 0))?;

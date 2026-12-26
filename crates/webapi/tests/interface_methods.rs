@@ -34,8 +34,10 @@ const WALK: &str = r#"(function () {
         if (v === null || typeof v !== 'object' && typeof v !== 'function') continue;
         if (typeof v === 'function') {
           // `webkitRequestAnimationFrame` y `webkitCancelAnimationFrame` son funciones, no interfaces.
+          // `NodeFilter` es una interfaz de retorno: una funcion que no construye (WebIDL).
+          const callback = o === globalThis && name === 'NodeFilter';
           const unit = o === globalThis.CSS && (name === 'Hz' || name === 'Q');
-          const iface = !kind && !unit && (k === 'constructor' || namespace && /^(webkit)?[A-Z]/.test(name) && !/^webkit(Request|Cancel)/.test(name));
+          const iface = !kind && !unit && !callback && (k === 'constructor' || namespace && /^(webkit)?[A-Z]/.test(name) && !/^webkit(Request|Cancel)/.test(name));
           if (!iface && (own.call(v, 'prototype') || builds(v))) bad.push('construye: ' + kind + at + '.' + name);
           if (iface && !builds(v)) bad.push('no construye: ' + at + '.' + name);
         }

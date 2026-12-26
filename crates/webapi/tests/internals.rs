@@ -20,7 +20,7 @@ fn custom_state_set_is_a_set_of_names() {
             r#"{DEFINE}
         const P = CustomStateSet.prototype;
         eq(Object.getOwnPropertyNames(P).join(), 'size,add,clear,delete,entries,forEach,has,keys,values,constructor');
-        eq([Object.getPrototypeOf(P) === Object.prototype, P[Symbol.iterator] === P.values, P.keys === P.values].join(), 'true,true,false');
+        eq([Object.getPrototypeOf(P) === Object.prototype, P[Symbol.iterator] === P.values, P.keys === P.values].join(), 'true,true,true');
         eq(['add', 'clear', 'delete', 'has', 'forEach', 'entries', 'keys', 'values'].map(k => P[k].length).join(), '1,0,1,1,1,0,0,0');
         eq([CustomStateSet.length, CustomStateSet.name, typeof CustomStateSet].join(), '0,CustomStateSet,function');
         eq([s instanceof CustomStateSet, s === el.i.states, String(s)].join(), 'true,true,[object CustomStateSet]');

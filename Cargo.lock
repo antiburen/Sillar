@@ -989,6 +989,7 @@ dependencies = [
 name = "rsm-webapi-fonts"
 version = "0.1.0"
 dependencies = [
+ "rsm-css",
  "rsm-js",
  "rsm-url",
  "rsm-webapi-core",

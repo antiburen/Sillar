@@ -173,6 +173,11 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     let sp = cx.misc(rt, "setProto");
     call(cx, rt, sp, Value::UNDEFINED, &[wp, etp])?;
     call(cx, rt, sp, Value::UNDEFINED, &[winp, wp])?;
+    // Su nombre de clase (WebIDL, "named properties object").
+    let tag = rt
+        .eval_internal("(d=>o=>d(o,Symbol.toStringTag,{__proto__:null,value:'WindowProperties',configurable:true}))(Object.defineProperty)", "rsm:extras")
+        .map_err(|e| cx.jerr(e))?;
+    call(cx, rt, tag, Value::UNDEFINED, &[wp])?;
     (crate::areas::areas().perf_install)(cx, rt)?;
     let def = rt
         .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "rsm:extras")

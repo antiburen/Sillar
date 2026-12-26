@@ -3,6 +3,30 @@
 
 use super::*;
 
+/// Lee el espacio de color `i` (0, el del dibujo; 1, el de lo que se sube).
+fn color_space(i: usize) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
+    move |cx, rt, call| {
+        let d = ctx_of(cx, rt, call.this).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))?;
+        let p3 = with(cx, d, |g| g.display_p3[i]).unwrap_or(false);
+        sv(rt, if p3 { "display-p3" } else { "srgb" })
+    }
+}
+
+/// Lo cambia: lo que no es de `PredefinedColorSpace` se ignora (WebIDL). Se guarda y se lee; los
+/// colores no se convierten.
+fn set_color_space(i: usize) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
+    move |cx, rt, call| {
+        let d = ctx_of(cx, rt, call.this).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))?;
+        let p3 = match &*arg_str(cx, rt, call, 0)? {
+            "srgb" => false,
+            "display-p3" => true,
+            _ => return UNDEF,
+        };
+        with(cx, d, |g| g.display_p3[i] = p3);
+        UNDEF
+    }
+}
+
 /// Clase de contexto `name` con todos los metodos de WebGL 1.
 pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
     let mut c = Cls::new(cx, name)
@@ -18,8 +42,8 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
             let d = this(cx, rt, call)?;
             num(with(cx, d, |g| if g.lost { 0 } else { g.height }).unwrap_or(0) as f64)
         })
-        .getter("drawingBufferColorSpace", |_, rt, _| sv(rt, "srgb"))
-        .getter("unpackColorSpace", |_, rt, _| sv(rt, "srgb"))
+        .accessor("drawingBufferColorSpace", color_space(0), set_color_space(0))
+        .accessor("unpackColorSpace", color_space(1), set_color_space(1))
         .method("getContextAttributes", 0, |cx, rt, call| {
             let d = this(cx, rt, call)?;
             let a = with(cx, d, |g| (!g.lost).then_some((g.attrs, g.width, g.height))).flatten();

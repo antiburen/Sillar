@@ -702,8 +702,8 @@
       let held = { __proto__: null, n: 0, u: 1 };
       return make(Angle, { __proto__: null, ro: false, read: () => held, write: (n, u) => { held = { __proto__: null, n, u }; } });
     };
-    // `orient`: `auto` (1), `auto-start-reverse` (0, sin constante) o un angulo (2).
-    const orientType = el => { const v = attr(el, 'orient'); return v === 'auto' ? 1 : v === 'auto-start-reverse' ? 0 : 2; };
+    // `orient`: `auto` (1), un angulo (2) o `auto-start-reverse` (3).
+    const orientType = el => { const v = attr(el, 'orient'); return v === 'auto' ? 1 : v === 'auto-start-reverse' ? 3 : 2; };
     const orientAngle = el => parseAngle(attr(el, 'orient') || '') || { __proto__: null, n: 0, u: 1 };
     const orient = (el, v) => apply(setAttr, el, ['orient', v]);
     const AnimatedAngle = pair('SVGAnimatedAngle', (s, ro) => make(Angle, { __proto__: null, ro, read: () => orientAngle(s.el), write: (n, u) => orient(s.el, angleText({ __proto__: null, n, u })) }));
@@ -782,8 +782,8 @@
     classes.angle = looseAngle;
     classes.strings = stringList;
     classes.orientType = el => make(AnimatedEnum, {
-      __proto__: null, values: ['', 'auto', 'angle'], read: () => orientType(el),
-      write: i => orient(el, i === 1 ? 'auto' : angleText(orientAngle(el))),
+      __proto__: null, values: ['', 'auto', 'angle', 'auto-start-reverse'], read: () => orientType(el),
+      write: i => orient(el, i === 1 ? 'auto' : i === 3 ? 'auto-start-reverse' : angleText(orientAngle(el))),
     });
     classes.orientAngle = el => make(AnimatedAngle, { __proto__: null, el, base: null, anim: null });
     classes.orientAuto = el => orient(el, 'auto');
@@ -875,7 +875,7 @@
   on('SVGMarkerElement', 'orientType', el => loaded().orientType(el));
   on('SVGMarkerElement', 'orientAngle', el => loaded().orientAngle(el));
   constantsOf('SVGMarkerElement', { SVG_MARKERUNITS_UNKNOWN: 0, SVG_MARKERUNITS_USERSPACEONUSE: 1, SVG_MARKERUNITS_STROKEWIDTH: 2,
-    SVG_MARKER_ORIENT_UNKNOWN: 0, SVG_MARKER_ORIENT_AUTO: 1, SVG_MARKER_ORIENT_ANGLE: 2 });
+    SVG_MARKER_ORIENT_UNKNOWN: 0, SVG_MARKER_ORIENT_AUTO: 1, SVG_MARKER_ORIENT_ANGLE: 2, SVG_MARKER_ORIENT_AUTO_START_REVERSE: 3 });
   const marker = el => { if (!(el instanceof classOf('SVGMarkerElement'))) throw new TE('Illegal invocation'); return el; };
   member('SVGMarkerElement', 'setOrientToAngle', true, function setOrientToAngle(angle) {
     marker(this);
@@ -982,6 +982,7 @@
   numbered(n, 'SVG_CHANNEL_', ['R', 'G', 'B', 'A']);
   n = 'SVGFEGaussianBlurElement';
   animated(n, 'in1', 'in'); both(n, 'stdDeviation', 0); region(n); deviation(n);
+  numbered(n, 'SVG_EDGEMODE_', ['DUPLICATE', 'WRAP', 'NONE']);
   region('SVGFEMergeElement');
   animated('SVGFEMergeNodeElement', 'in1', 'in');
   n = 'SVGFEMorphologyElement';

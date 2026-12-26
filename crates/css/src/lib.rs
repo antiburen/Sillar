@@ -53,7 +53,7 @@ pub use selector::{
 pub use shorthand::ShorthandId;
 pub use stylesheet::{
     CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PropertyRule,
-    RuleContext, ScopeRule, StyleRule, StyleSheet, parse_keyframe_selector,
+    RuleContext, ScopeRule, StyleRule, StyleSheet, has_font_face, parse_keyframe_selector, replace_font_face,
 };
 pub use stylist::Origin;
 pub use supports::{supports_condition, supports_declaration};

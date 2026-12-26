@@ -435,7 +435,7 @@ mod tests {
             assert_eq!(w.deferred_ran(), Vec::<String>::new(), "{module} {service} {shared_worker}");
             // Lo que la instalacion deja construido: un tope que solo puede bajar.
             let built = w.runtime().built_classes();
-            assert!(built <= 73, "{built} clases: {module} {service} {shared_worker}");
+            assert!(built <= 74, "{built} clases: {module} {service} {shared_worker}");
             let names =
                 "for (const o of [self, Object.getPrototypeOf(self)]) { Object.getOwnPropertyNames(o); for (const k in o) k in o; } 'URLPattern' in self";
             w.eval(names, "nombres.js").expect("enumerar");

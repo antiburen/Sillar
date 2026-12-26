@@ -7,7 +7,7 @@ use crate::media::{ContainerCondition, MediaList};
 use crate::parser::Parser;
 use crate::registered::{Registration, Syntax};
 use crate::selector::{SelectorList, SelectorParser};
-use crate::supports::condition;
+use crate::supports::{condition, supports_declaration};
 use crate::token::{Token, close_open_constructs, preprocess, tokenize};
 use crate::util::{lower, write_ident, write_string};
 use crate::values::{CssValue, FontStretch, FontStyle, FontWeight, TimelineRangeName, UrlRef};
@@ -783,6 +783,163 @@ impl FontFaceRule {
         let src = preprocess(text);
         let toks = tokenize(&src);
         font_face(&mut Parser::new(&src, &toks), options)
+    }
+
+    /// La regla con el descriptor `name` puesto a `value` (los atributos de `FontFace`), y el
+    /// texto que se lee despues. `None` si `value` no cumple su gramatica.
+    pub fn with_descriptor(&self, name: &str, value: &str, options: &ParseOptions) -> Option<(Self, String)> {
+        let text = value.trim();
+        let mut new = self.clone();
+        // No es un descriptor de `@font-face`: solo lo guarda el objeto `FontFace`.
+        if name == "font-variant" {
+            return descriptor_grammar(name, text).then(|| (new, text.to_string()));
+        }
+        let (written, read) = if name == "font-family" {
+            // Cualquier texto es el nombre de una familia, como en el constructor.
+            new.family = text.into();
+            let mut quoted = String::new();
+            write_string(text, &mut quoted);
+            (quoted, value.to_string())
+        } else {
+            let one = Self::parse_descriptors(&format!("{name}: {text}"), options);
+            let [(n, t)] = &one.descriptors[..] else { return None };
+            if **n != *name || t.trim() != text || !descriptor_grammar(name, text) {
+                return None;
+            }
+            match name {
+                "font-style" => new.style = one.style,
+                "font-weight" => new.weight = one.weight,
+                "font-stretch" => new.stretch = one.stretch,
+                "unicode-range" => new.unicode_range = one.unicode_range,
+                "font-display" => new.display = one.display,
+                _ => {}
+            }
+            let read = if name == "unicode-range" { new.unicode_range_text() } else { text.to_string() };
+            (text.to_string(), read)
+        };
+        match new.descriptors.iter_mut().find(|d| *d.0 == *name) {
+            Some(d) => d.1 = written.into(),
+            None => new.descriptors.push((name.into(), written.into())),
+        }
+        Some((new, read))
+    }
+
+    /// `unicode-range` normalizado; sin rangos, todos.
+    pub fn unicode_range_text(&self) -> String {
+        if self.unicode_range.is_empty() {
+            return "U+0-10FFFF".to_string();
+        }
+        let one = |&(a, b): &(u32, u32)| if a == b { format!("U+{a:X}") } else { format!("U+{a:X}-{b:X}") };
+        self.unicode_range.iter().map(one).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// Lo que se escribe en `font-variant`, ademas de `normal` y `none` solos.
+const VARIANTS: &[&str] = &[
+    "common-ligatures",
+    "no-common-ligatures",
+    "discretionary-ligatures",
+    "no-discretionary-ligatures",
+    "historical-ligatures",
+    "no-historical-ligatures",
+    "contextual",
+    "no-contextual",
+    "small-caps",
+    "all-small-caps",
+    "petite-caps",
+    "all-petite-caps",
+    "unicase",
+    "titling-caps",
+    "lining-nums",
+    "oldstyle-nums",
+    "proportional-nums",
+    "tabular-nums",
+    "diagonal-fractions",
+    "stacked-fractions",
+    "ordinal",
+    "slashed-zero",
+    "jis78",
+    "jis83",
+    "jis90",
+    "jis04",
+    "simplified",
+    "traditional",
+    "full-width",
+    "proportional-width",
+    "ruby",
+    "sub",
+    "super",
+    "emoji",
+    "text",
+    "unicode",
+    "historical-forms",
+];
+
+/// La gramatica de los descriptores que `@font-face` guarda sin interpretar.
+fn descriptor_grammar(name: &str, value: &str) -> bool {
+    let is = |word: &str| value.eq_ignore_ascii_case(word);
+    let number = |n: &str| n.parse::<f64>().is_ok_and(|n| n.is_finite() && n >= 0.0);
+    let percentage = |v: &str| v.strip_suffix('%').is_some_and(number);
+    match name {
+        "ascent-override" | "descent-override" | "line-gap-override" => is("normal") || percentage(value),
+        "size-adjust" => percentage(value),
+        "font-feature-settings" => {
+            let wide = ["inherit", "initial", "unset", "revert", "revert-layer"].iter().any(|w| is(w));
+            !wide && supports_declaration(name, value)
+        }
+        // `"wght" 600, "wdth" 80`.
+        "font-variation-settings" => {
+            is("normal")
+                || value.split(',').all(|setting| {
+                    let setting = setting.trim();
+                    let Some(quote) = setting.chars().next().filter(|c| matches!(c, '"' | '\'')) else { return false };
+                    let Some((tag, n)) = setting[1..].split_once(quote) else { return false };
+                    tag.len() == 4 && tag.bytes().all(|b| (0x20..0x7f).contains(&b)) && n.trim().parse::<f64>().is_ok_and(f64::is_finite)
+                })
+        }
+        "font-variant" => {
+            let function = |w: &str| {
+                ["stylistic(", "styleset(", "character-variant(", "swash(", "ornaments(", "annotation("].iter().any(|f| w.starts_with(f)) && w.ends_with(')')
+            };
+            is("normal") || is("none") || value.split_ascii_whitespace().all(|w| function(w) || VARIANTS.iter().any(|v| w.eq_ignore_ascii_case(v)))
+        }
+        _ => true,
+    }
+}
+
+/// Alguna de `rules`, o de sus grupos, es la regla `face`.
+pub fn has_font_face(rules: &[CssRule], face: &Rc<FontFaceRule>) -> bool {
+    rules.iter().any(|r| match r {
+        CssRule::FontFace(f) => Rc::ptr_eq(f, face),
+        CssRule::Media { rules, .. }
+        | CssRule::Supports { rules, .. }
+        | CssRule::Layer { rules, .. }
+        | CssRule::Container { rules, .. }
+        | CssRule::StartingStyle { rules }
+        | CssRule::Scope(ScopeRule { rules, .. }) => has_font_face(rules, face),
+        CssRule::Import(i) => i.sheet.as_ref().is_some_and(|s| has_font_face(&s.rules, face)),
+        _ => false,
+    })
+}
+
+/// Cambia la regla `old` por `new`, este donde este.
+pub fn replace_font_face(rules: &mut [CssRule], old: &Rc<FontFaceRule>, new: &Rc<FontFaceRule>) {
+    for rule in rules {
+        match rule {
+            CssRule::FontFace(f) if Rc::ptr_eq(f, old) => *f = new.clone(),
+            CssRule::Media { rules, .. }
+            | CssRule::Supports { rules, .. }
+            | CssRule::Layer { rules, .. }
+            | CssRule::Container { rules, .. }
+            | CssRule::StartingStyle { rules }
+            | CssRule::Scope(ScopeRule { rules, .. }) => replace_font_face(rules, old, new),
+            CssRule::Import(i) if i.sheet.as_ref().is_some_and(|s| has_font_face(&s.rules, old)) => {
+                if let Some(s) = &mut i.sheet {
+                    replace_font_face(&mut Rc::make_mut(s).rules, old, new);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

@@ -1309,6 +1309,14 @@ pub trait Host {
     fn font_face_add(&mut self, key: usize, added: bool) -> bool {
         self.script_fonts(false).is_some_and(|f| f.add(key, added))
     }
+    /// Un atributo de `FontFace`: pone el descriptor CSS `name` de la cara `key` a `value`, que
+    /// ya cumple su gramatica. Si la cara es de una hoja, cambia su regla `@font-face`.
+    fn font_face_set(&mut self, doc: &Document, key: usize, name: &str, value: &str) {
+        let _ = doc;
+        if let Some(f) = self.script_fonts(false) {
+            f.describe(key, name, value);
+        }
+    }
     /// `FontFace.load()`: empieza a descargar la cara.
     fn font_face_load(&mut self, doc: &Document, key: usize) {
         let _ = doc;

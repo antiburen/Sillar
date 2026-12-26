@@ -332,6 +332,7 @@
 0:Window.NodeFilter w-c function
 0:Window.NodeIterator w-c function
 0:Window.NodeList w-c function
+0:Window.NodeRange w-c function
 0:Window.Notification w-c function
 0:Window.Number w-c function
 0:Window.Object w-c function
@@ -595,6 +596,7 @@
 0:Window.WheelEvent w-c function
 0:Window.Window w-c function
 0:Window.Worker w-c function
+0:Window.Worklet w-c function
 0:Window.WritableStream w-c function
 0:Window.WritableStreamDefaultController w-c function
 0:Window.WritableStreamDefaultWriter w-c function
@@ -834,6 +836,7 @@
 0:Window.window -e- get
 1:Window.[Symbol.toStringTag] --c string
 1:Window.constructor w-c function
+2:WindowProperties.[Symbol.toStringTag] --c string
 3:EventTarget.[Symbol.toStringTag] --c string
 3:EventTarget.addEventListener wec function
 3:EventTarget.constructor w-c function

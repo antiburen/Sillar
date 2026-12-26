@@ -11,8 +11,8 @@
   const mGet = O['Map.get'], mHas = O['Map.has'], mSet = O['Map.set'], mDelete = O['Map.delete'], mClear = O['Map.clear'], mEntries = O['Map.entries'], mSize = O['Map.size'];
   const setNext = O['SetIterator.next'], mapNext = O['MapIterator.next'];
   const iterKey = O.Symbol.iterator, tagKey = O.Symbol.toStringTag;
-  const startContainer = O['AbstractRange.startContainer'], startOffset = O['AbstractRange.startOffset'];
-  const endContainer = O['AbstractRange.endContainer'], endOffset = O['AbstractRange.endOffset'];
+  const startContainer = O['NodeRange.startContainer'], startOffset = O['AbstractRange.startOffset'];
+  const endContainer = O['NodeRange.endContainer'], endOffset = O['AbstractRange.endOffset'];
   const nil = () => setProto([], null);
   const push = (list, v) => { list[list.length] = v; };
   const own = (list, v) => dp(list, list.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });

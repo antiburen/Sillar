@@ -8,6 +8,8 @@ proceso de GPU las decodifica y vuelve a aplicar con el mismo estado (cualquier 
 ejecuta en Direct3D 11 (`rsm-webgl-gpu`). Los sombreadores se analizan y validan con un compilador propio (reglas del
 Apéndice A, identificadores reservados, longitud de tokens, anidamiento, recursión) y se traducen a HLSL de modelo 5.
 
+- `drawingBufferColorSpace` y `unpackColorSpace` admiten `srgb` y `display-p3` y se leen, pero los colores no se
+  convierten (el lienzo 2D tampoco).
 - Privacidad: `getParameter` da valores fijos de Chrome en Windows (no los de la GPU), no existe
   `WEBGL_debug_renderer_info` ni extensiones de tiempo, y `readPixels` lleva la perturbación de `getImageData`.
 - Conectado al proceso de GPU (ver `docs/GPU.md`, 5.4). Sin proceso de GPU (o sin el ajuste de aceleración), las

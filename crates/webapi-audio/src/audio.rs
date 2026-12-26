@@ -38,6 +38,7 @@ pub const NAMES: &[&str] = &[
     "AudioParam",
     "AudioParamMap",
     "AudioProcessingEvent",
+    "Worklet",
     "AudioWorklet",
     "AudioWorkletNode",
     "BiquadFilterNode",
@@ -367,7 +368,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let _ = cx.audio.set(Box::new(Rc::new(RefCell::new(st))));
     // `[SecureContext]` (como `audio.js` al evaluarse).
     let secure = rsm_webapi_core::page::secure_context(cx);
-    let names: Vec<&str> = NAMES.iter().copied().filter(|&n| secure || !matches!(n, "AudioWorklet" | "AudioWorkletNode")).collect();
+    let names: Vec<&str> = NAMES.iter().copied().filter(|&n| secure || !matches!(n, "Worklet" | "AudioWorklet" | "AudioWorkletNode")).collect();
     rsm_webapi_core::deferred::lazy_interfaces(cx, rt, &names, |cx, rt| {
         let load = state_of(cx).and_then(|st| st.borrow().load.as_ref().map(|r| r.get(rt)));
         if let Some(load) = load {

@@ -304,11 +304,11 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
             let tw = cx.wrap(rt, n)?;
             cx.slot_set(rt, e, "target", tw)?;
             cx.slot_set(rt, e, "time", Value::number(now))?;
-            let rb = rsm_webapi_core::geometry::dom_rect(cx, rt, info.root_bounds)?;
+            let rb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?;
             cx.slot_set(rt, e, "rootBounds", rb)?;
-            let bb = rsm_webapi_core::geometry::dom_rect(cx, rt, info.bounding)?;
+            let bb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
             cx.slot_set(rt, e, "boundingClientRect", bb)?;
-            let ir = rsm_webapi_core::geometry::dom_rect(cx, rt, info.intersection)?;
+            let ir = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
             cx.slot_set(rt, e, "intersectionRect", ir)?;
             cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
             // Sin `trackVisibility`, la norma la deja en falso.

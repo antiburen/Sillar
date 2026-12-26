@@ -32,7 +32,7 @@ fn every_applied_at_rule_has_its_interface() {
     );
     assert_eq!(t.js("names($.cssRules[2])"), "CSSMediaRule CSSConditionRule CSSGroupingRule CSSRule");
     assert_eq!(t.js("names($.cssRules[5])"), "CSSLayerBlockRule CSSGroupingRule CSSRule");
-    assert_eq!(t.js("names($.cssRules[8])"), "CSSStyleRule CSSRule");
+    assert_eq!(t.js("names($.cssRules[8])"), "CSSStyleRule CSSGroupingRule CSSRule");
     assert_eq!(t.js("names($.cssRules[8].cssRules[1])"), "CSSNestedDeclarations CSSRule");
     assert_eq!(
         t.js("const r = $.cssRules; [r[0].prefix, r[0].namespaceURI, r[1].nameList, Object.isFrozen(r[1].nameList), r[2].conditionText, r[2].media.mediaText, r[3].conditionText, r[4].containerName, r[4].containerQuery, r[5].name, r[7].name].join('|')"),
@@ -428,11 +428,13 @@ fn registered_urls_are_computed_against_their_sheet() {
 }
 
 #[test]
-fn the_style_of_a_font_face_rule_is_read_only() {
+fn the_style_of_a_font_face_rule_forwards_its_text() {
     let mut t = page("@font-face { font-family: f; src: url(f.woff2) }");
     let script = "var r = $.cssRules[0]; var d = Object.getOwnPropertyDescriptor(CSSFontFaceRule.prototype, 'style'); \
         r.style.fontWeight = 'bold'; [typeof d.get, typeof d.set, r.style === r.style, r.style.fontWeight].join(' ')";
-    assert_eq!(t.js(script), "function undefined true bold");
+    assert_eq!(t.js(script), "function function true bold");
+    // `PutForwards`: asignar `style` escribe su `cssText`.
+    assert_eq!(t.js("r.style = 'font-weight: 100'; r.style.fontWeight + ' ' + r.style.length"), "100 1");
 }
 
 /// Como Chrome: un `line-height` en numero se lee ya multiplicado por el cuerpo de la letra.

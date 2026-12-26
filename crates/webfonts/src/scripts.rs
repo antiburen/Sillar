@@ -105,6 +105,21 @@ impl ScriptFonts for ScriptFontSet {
         true
     }
 
+    fn describe(&mut self, key: usize, name: &str, value: &str) {
+        let Some(rule) = self.keys.rule(key) else { return };
+        let Some((new, _)) = rule.with_descriptor(name, value, &ParseOptions::default()) else { return };
+        if new == *rule {
+            return;
+        }
+        let new = Rc::new(new);
+        let Some(f) = self.faces.iter_mut().find(|f| Rc::ptr_eq(&f.0, &rule)) else { return };
+        f.0 = new.clone();
+        self.keys.rekey(&rule, &new);
+        if self.fonts.replace(&rule, &new) {
+            self.rebuild();
+        }
+    }
+
     fn load(&mut self, key: usize) {
         if let Some(rule) = self.keys.rule(key) {
             self.force(&rule);

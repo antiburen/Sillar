@@ -172,7 +172,9 @@ fn face_data(cx: &Cx, rt: &mut Runtime) -> HostResult {
 /// `op(4, clave)` la descarga, `op(5, css, buffer)` crea una con esos bytes, `op(6, font, text)`
 /// carga las que haria falta (sus claves, o -1 si `font` no vale), `op(7, avisar)` guarda a
 /// quien avisar de los cambios, `op(8, tipo, vestir)` dispara un suceso de `document.fonts`,
-/// `op(9)` renueva `ready` si ya se cumplio y hay una carga y `op(10)` lo cumple si el documento cargo.
+/// `op(9)` renueva `ready` si ya se cumplio y hay una carga, `op(10)` lo cumple si el documento cargo
+/// y `op(11, clave, descriptor, valor)` cambia un descriptor (lo que se lee despues, o `false` si el
+/// valor no cumple su gramatica).
 fn face_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let which = c.arg(0).as_number().unwrap_or(-1.0);
     if which == 0.0 {
@@ -201,6 +203,7 @@ fn face_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
             return Ok(Value::UNDEFINED);
         }
         8.0..=10.0 => return set_op(cx, rt, c, which),
+        11.0 => return describe(cx, rt, c),
         _ => {}
     }
     let key = c.arg(1).as_number().filter(|k| *k >= 0.0).map_or(0, |k| k as usize);
@@ -216,6 +219,19 @@ fn face_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
         }
         _ => Ok(Value::UNDEFINED),
     }
+}
+
+/// `op(11, clave, descriptor, valor)`: el valor se comprueba aunque la cara este en `error` (clave
+/// -1) y no haya nada que cambiar.
+fn describe(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
+    let (name, value) = (arg_str(cx, rt, c, 2)?, arg_str(cx, rt, c, 3)?);
+    let options = rsm_css::ParseOptions::default();
+    let blank = rsm_css::FontFaceRule::parse_descriptors("", &options);
+    let Some((_, read)) = blank.with_descriptor(&name, &value, &options) else { return boolean(false) };
+    if let Some(key) = c.arg(1).as_number().filter(|k| *k >= 0.0) {
+        cx.with_host(|h, d| h.font_face_set(d, key as usize, &name, &value));
+    }
+    sv(rt, &read)
 }
 
 /// `op(8, tipo, vestir)`, `op(9)` y `op(10)`, sobre `document.fonts`.
@@ -250,7 +266,7 @@ fn set_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo, which: f64) -> HostResult {
 const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R = Reflect.apply, DP = Object.defineProperty, OC = Object.create, Str = String, Prom = Promise, DOMEx = DOMException;
   const MG = Map.prototype.get, MS = Map.prototype.set, MD = Map.prototype.delete, WG = WeakMap.prototype.get, WS = WeakMap.prototype.set, WH = WeakMap.prototype.has;
   const MapC = Map, ObjectC = Object, PThen = Promise.prototype.then, isView = ArrayBuffer.isView, AB = ArrayBuffer;
-  const Ev = Event, construct = Reflect.construct, freeze = Object.freeze;
+  const Ev = Event, construct = Reflect.construct, freeze = Object.freeze, gopd = Object.getOwnPropertyDescriptor;
   const setProto = ObjectC.setPrototypeOf, toStringTag = Symbol.toStringTag, iterator = Symbol.iterator, FFS = FontFaceSet;
   const Iter = ObjectC.getPrototypeOf([][iterator]());
   // La clase corre despues que la pagina: sus descriptores no heredan lo que ella haya puesto.
@@ -295,14 +311,36 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
     const settle = (f, st) => { const m = wget(promises, f); if (!m || m.settled) return; if (st === 'loaded') { m.settled = true; m.ok(f); }
       else if (st === 'error') { m.settled = true; m.ko(netErr()); } };
     const statusOf = f => { const r = row(f); const st = r[0] < 0 ? 'error' : op(1, r[0]); r[8] = st; settle(f, st); return st; };
-    const NAMES = ['family', 'style', 'weight', 'stretch', 'unicodeRange', 'display', 'featureSettings'];
-    for (let i = 0; i < NAMES.length; i++) {
-      if (NAMES[i] === 'stretch') dp(P, 'width', { get() { return row(this)[i + 1]; }, enumerable: true, configurable: true });
-      dp(P, NAMES[i], { get() { return row(this)[i + 1]; }, enumerable: true, configurable: true });
-    }
+    // Cada descriptor: su atributo, su sitio en la fila, su nombre en CSS y lo que vale sin poner.
+    const attribute = (name, i, css, initial) => {
+      const x = gopd({
+        get [name]() { const r = row(this); return r.length > i ? r[i] : initial; },
+        set [name](v) {
+          const r = row(this), value = Str(v), read = op(11, r[0], css, value);
+          if (read === false) throw new DOMEx(`Failed to set the '${name}' property on 'FontFace': Failed to set '${value}' as a property value.`, 'SyntaxError');
+          dp(r, i, { value: read, writable: true, enumerable: true, configurable: true });
+        },
+      }, name);
+      x.enumerable = x.configurable = true;
+      dp(P, name, x);
+    };
+    attribute('family', 1, 'font-family', '');
+    attribute('style', 2, 'font-style', 'normal');
+    attribute('weight', 3, 'font-weight', 'normal');
+    // `width` es el nombre nuevo de `stretch`.
+    attribute('width', 4, 'font-stretch', 'normal');
+    attribute('stretch', 4, 'font-stretch', 'normal');
+    attribute('unicodeRange', 5, 'unicode-range', 'U+0-10FFFF');
+    attribute('display', 6, 'font-display', 'auto');
+    attribute('featureSettings', 7, 'font-feature-settings', 'normal');
+    // Del 9 en adelante no vienen en la fila (el 8 es el estado).
+    attribute('variant', 9, 'font-variant', 'normal');
+    attribute('variationSettings', 10, 'font-variation-settings', 'normal');
+    attribute('ascentOverride', 11, 'ascent-override', 'normal');
+    attribute('descentOverride', 12, 'descent-override', 'normal');
+    attribute('lineGapOverride', 13, 'line-gap-override', 'normal');
+    attribute('sizeAdjust', 14, 'size-adjust', '100%');
     dp(P, 'status', { get() { return statusOf(this); }, enumerable: true, configurable: true });
-    const NORMAL = ['variant', 'variationSettings', 'ascentOverride', 'descentOverride', 'lineGapOverride'];
-    for (let i = 0; i < NORMAL.length; i++) dp(P, NORMAL[i], { get() { row(this); return 'normal'; }, enumerable: true, configurable: true });
     const loadedOf = f => { row(f); const m = promiseOf(f); statusOf(f);
       if (!m.settled && !m.queued) { m.queued = true; dp(waiting, waiting.length, { __proto__: null, value: f, writable: true, enumerable: true, configurable: true }); }
       return m.p; };
@@ -327,7 +365,6 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
     d(M, 'forEach', function forEach(cb, thisArg) { self(this); if (typeof cb !== 'function') throw new TE("Failed to execute 'forEach' on 'FontFaceSet': The callback provided as parameter 1 is not a function.");
       const a = list(); for (let i = 0; i < a.length; i++) R(cb, thisArg, [a[i], a[i], this]); });
     d(M, 'values', function values() { return iter(this, false); });
-    d(M, 'keys', function keys() { return iter(this, false); });
     d(M, 'entries', function entries() { return iter(this, true); });
     d(M, 'add', function add(f) { self(this); face(f, 'add'); const r = wget(S, f); if (whas(mine, f) && r[0] >= 0 && op(2, r[0])) mset(added, r[0], f); return this; });
     d(M, 'delete', ({ delete(f) { self(this); face(f, 'delete'); const r = wget(S, f); if (!whas(mine, f) || r[0] < 0 || !op(3, r[0])) return false; mdel(added, r[0]); return true; } }).delete);
@@ -390,7 +427,8 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
   d(FP, 'has', function has(f) { return via('has', this, [f]); });
   d(FP, 'forEach', function forEach(cb, thisArg) { return via('forEach', this, [cb, thisArg]); });
   d(FP, 'values', function values() { return via('values', this, []); });
-  d(FP, 'keys', function keys() { return via('keys', this, []); });
+  // En un `setlike`, `keys` es la misma funcion que `values` (WebIDL).
+  d(FP, 'keys', FP.values);
   d(FP, 'entries', function entries() { return via('entries', this, []); });
   d(FP, iterator, FP.values);
   d(FP, 'add', function add(f) { return via('add', this, [f]); });

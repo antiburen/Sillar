@@ -914,6 +914,9 @@ impl w::Host for Bridge {
     fn font_face_add(&mut self, key: usize, added: bool) -> bool {
         self.view(false, |v, _| v.add_font_face(key, added))
     }
+    fn font_face_set(&mut self, doc: &Document, key: usize, name: &str, value: &str) {
+        self.view((), |v, _| v.set_font_descriptor(doc, key, name, value))
+    }
     fn font_face_load(&mut self, doc: &Document, key: usize) {
         self.view((), |v, now| v.load_font_face(doc, key, now))
     }

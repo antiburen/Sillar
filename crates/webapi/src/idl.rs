@@ -8,6 +8,7 @@ use rsm_webapi_core::cx::{Cx, Res};
 /// Interfaces cuyos miembros hay que dejar enumerables, configurables y con sus nombres.
 const SHAPED: &[&str] = &[
     "Animation",
+    "AnimationEffect",
     "AnimationPlaybackEvent",
     "AnimationTimeline",
     "CSPViolationReportBody",

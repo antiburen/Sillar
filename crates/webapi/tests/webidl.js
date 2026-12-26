@@ -274,7 +274,14 @@
             if (back.value !== c) bad(where + '.prototype', 'constructor es otro');
         }
         const above = parent ? parent.prototype : name === 'DOMException' ? Error.prototype : Object.prototype;
-        if (protoOf(proto) !== above) bad(where + '.prototype', 'su prototipo no es el de ' + (def.parent || 'Object'));
+        // `[Global]` con propiedades con nombre (`Window`): entre medias, el objeto que las da (WebIDL,
+        // "named properties object").
+        let below = protoOf(proto);
+        if (name === 'Window') {
+            if (Object.prototype.toString.call(below) !== '[object WindowProperties]') bad(where + '.prototype', 'su prototipo no es WindowProperties');
+            else below = protoOf(below);
+        }
+        if (below !== above) bad(where + '.prototype', 'su prototipo no es el de ' + (def.parent || 'Object'));
         tag(where + '.prototype', proto, space ? space[1] + '.' + name : name);
 
         // La interfaz `[Global]` de este ambito; las de otros no se miran en el global.
@@ -343,7 +350,11 @@
                 place.set(n, [loop.kind === 'iterable' || loop.kind === 'async' ? 3 : null, null]);
                 const p = own(proto, n);
                 if (!p) bad(at + '.' + n, 'falta en una interfaz ' + loop.kind);
-                else operation(at + '.' + n, p, { name: n }, lengths[n], false);
+                // En un `setlike`, `keys` es la misma funcion que `values` (WebIDL, `js-set-keys`).
+                else if (loop.kind === 'setlike' && n === 'keys') {
+                    data(at + '.' + n, p, 'wec');
+                    if (p.value !== own(proto, 'values')?.value) bad(at + '.' + n, 'no es la funcion de values');
+                } else operation(at + '.' + n, p, { name: n }, lengths[n], false);
             }
             if (loop.kind === 'maplike' || loop.kind === 'setlike') {
                 place.set('size', [null, null]);

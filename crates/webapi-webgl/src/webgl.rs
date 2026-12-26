@@ -158,6 +158,8 @@ pub(crate) struct GlCtx {
     layer_backoff: u64,
     /// `OffscreenCanvas` del contexto (si no es de un `<canvas>`).
     offscreen: Option<Rooted>,
+    /// `drawingBufferColorSpace` y `unpackColorSpace` puestos a `display-p3`.
+    display_p3: [bool; 2],
 }
 
 fn ctx_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
@@ -307,6 +309,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
         layer_retry: None,
         layer_backoff: LAYER_BACKOFF.0,
         offscreen,
+        display_p3: [false; 2],
     };
     if g.call(Cmd::Init { attrs, width: w, height: h }).is_err() {
         return Ok(Value::NULL);

@@ -894,6 +894,52 @@ impl View {
         true
     }
 
+    /// Un atributo de `FontFace`: la cara `key`, de un script o de una hoja, pasa a tener el
+    /// descriptor `name` puesto a `value`.
+    pub fn set_font_descriptor(&mut self, doc: &Document, key: usize, name: &str, value: &str) {
+        let Some(rule) = self.face_rule(key) else { return };
+        let base = self.shared.base.borrow().as_str().to_string();
+        let Some((new, _)) = rule.with_descriptor(name, value, &Self::parse_options(doc, &base)) else { return };
+        if new == *rule {
+            return;
+        }
+        let new = Rc::new(new);
+        if let Some(f) = self.script_faces.iter_mut().find(|f| Rc::ptr_eq(&f.0, &rule)) {
+            f.0 = new.clone();
+            self.script_faces_changes += 1;
+        } else {
+            self.replace_sheet_face(doc, &rule, &new);
+        }
+        self.face_keys.rekey(&rule, &new);
+        if self.fonts.replace(&rule, &new) {
+            self.rebuild_fonts(doc);
+        }
+        self.check_fonts = true;
+    }
+
+    /// Cambia la regla `@font-face` en la hoja del documento que la tiene.
+    fn replace_sheet_face(&mut self, doc: &Document, old: &Rc<rsm_css::FontFaceRule>, new: &Rc<rsm_css::FontFaceRule>) {
+        self.install_pending_styles(doc);
+        for i in 0..self.slots.len() {
+            let slot = &mut self.slots[i];
+            if let Some(s) = &mut slot.scoped {
+                if rsm_css::has_font_face(&s.rules, old) {
+                    rsm_css::replace_font_face(&mut Rc::make_mut(s).rules, old, new);
+                    self.shadow_changed();
+                }
+                continue;
+            }
+            let Some(id) = slot.id else { continue };
+            if self.styles.sheet(id).is_some_and(|s| rsm_css::has_font_face(&s.rules, old))
+                && let Some(s) = self.styles.sheet_mut(id)
+            {
+                rsm_css::replace_font_face(&mut s.rules, old, new);
+                self.sheets_changed();
+            }
+        }
+        self.update_font_sheets(doc);
+    }
+
     /// `document.fonts.check(font, text)`: estan cargadas todas las caras que harian falta.
     /// `None` si `font` no es un atajo valido.
     pub fn font_check(&mut self, doc: &Document, font: &str, text: &str) -> Option<bool> {

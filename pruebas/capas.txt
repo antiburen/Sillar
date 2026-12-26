@@ -126,7 +126,7 @@ crate rsm-webapi-tasks 5 rsm-js rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-view-transition 5 rsm-js rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-credentials 5 rsm-codec rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-devices 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-fonts 5 rsm-url rsm-js rsm-webapi-host rsm-webapi-core
+crate rsm-webapi-fonts 5 rsm-url rsm-css rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-capture 5 rsm-js rsm-webapi-host rsm-webapi-core
 crate rsm-webapi-codecs 5 rsm-js rsm-webapi-core
 crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-opus rsm-webapi-host rsm-webapi-core

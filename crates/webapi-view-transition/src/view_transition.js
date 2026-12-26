@@ -80,9 +80,10 @@
       apply(sForEach, x.types, [v => { apply(callback, to, [v, v, self]); }]);
     }
     has(value) { const x = state(this); need(arguments.length, 'has'); return apply(sHas, x.types, [`${value}`]); }
-    keys() { return iterate(this, sValues); }
     values() { return iterate(this, sValues); }
   }
+  // En un `setlike`, `keys` es la misma funcion que `values` (WebIDL).
+  dp(ViewTransitionTypeSet.prototype, 'keys', { value: ViewTransitionTypeSet.prototype.values, writable: true, configurable: true });
   delete ViewTransitionTypeSet.prototype.constructor;
   dp(ViewTransitionTypeSet.prototype, 'constructor', { value: ViewTransitionTypeSet, writable: true, configurable: true });
   dp(ViewTransitionTypeSet.prototype, tagSym, { value: 'ViewTransitionTypeSet', configurable: true });

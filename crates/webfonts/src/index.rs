@@ -115,6 +115,14 @@ impl FaceKeys {
         self.last
     }
 
+    /// La cara de `old` pasa a ser `new`, con la misma clave.
+    pub fn rekey(&mut self, old: &Rc<FontFaceRule>, new: &Rc<FontFaceRule>) {
+        if let Some(k) = self.by_rule.remove(&Rc::as_ptr(old)) {
+            self.by_rule.insert(Rc::as_ptr(new), k);
+            self.by_key.insert(k, Rc::downgrade(new));
+        }
+    }
+
     pub fn rule(&self, key: usize) -> Option<Rc<FontFaceRule>> {
         self.by_key.get(&u32::try_from(key).ok()?)?.upgrade()
     }

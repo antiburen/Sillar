@@ -211,13 +211,13 @@ fn las_primitivas_que_se_pintan_reflejan_sus_atributos() {
 fn el_giro_de_un_marcador_y_svg_angle() {
     svg(r#"
         const read = a => { const m = mk('marker', a === null ? {} : { orient: a }), v = m.orientAngle.baseVal; return [m.orientType.baseVal, v.unitType, Math.round(v.value * 10) / 10, v.valueAsString].join(); };
-        for (const [text, want] of [[null, '2,1,0,0'], ['auto', '1,1,0,0'], ['auto-start-reverse', '0,1,0,0'], ['45', '2,1,45,45'], ['1rad', '2,3,57.3,1rad'], ['90deg', '2,2,90,90deg'], ['bogus', '2,1,0,0']]) eq(read(text), want, String(text));
+        for (const [text, want] of [[null, '2,1,0,0'], ['auto', '1,1,0,0'], ['auto-start-reverse', '3,1,0,0'], ['45', '2,1,45,45'], ['1rad', '2,3,57.3,1rad'], ['90deg', '2,2,90,90deg'], ['bogus', '2,1,0,0']]) eq(read(text), want, String(text));
         const m = mk('marker', { orient: '45' }), angle = m.orientAngle.baseVal;
         m.setOrientToAuto(); eq([m.getAttribute('orient'), m.orientType.baseVal, angle.value].join(), 'auto,1,0');
         angle.value = 30; eq([m.getAttribute('orient'), m.orientType.baseVal].join(), '30,2');
         m.orientType.baseVal = SVGMarkerElement.SVG_MARKER_ORIENT_AUTO; eq(m.getAttribute('orient'), 'auto');
         m.orientType.baseVal = 2; eq(m.getAttribute('orient'), '0');
-        eq(caught(() => { m.orientType.baseVal = 3; }), "TypeError: Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided (3) is larger than the largest allowed value (2).");
+        eq(caught(() => { m.orientType.baseVal = 4; }), "TypeError: Failed to set the 'baseVal' property on 'SVGAnimatedEnumeration': The enumeration value provided (4) is larger than the largest allowed value (3).");
         const a = s.createSVGAngle(); eq([tag(a), a.unitType, a.value, a.valueAsString].join(), 'SVGAngle,1,0,0');
         a.value = 180; a.convertToSpecifiedUnits(SVGAngle.SVG_ANGLETYPE_RAD); eq(a.valueAsString, '3.14159rad');
         a.newValueSpecifiedUnits(4, 100); eq([a.unitType, a.value, a.valueAsString].join(), '4,90,100grad');

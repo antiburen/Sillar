@@ -928,13 +928,14 @@ fn rule_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo, descriptors: bool) -> 
     style_object(cx, rt, data, call.this, Some("style"))
 }
 
-/// Accesor `style`: el objeto es siempre el mismo y asignarlo escribe su `cssText`.
-fn style_accessor(c: Cls) -> Cls {
+/// Accesor `style`: el objeto es siempre el mismo y asignarlo escribe su `cssText`
+/// (`PutForwards`). Con `descriptors`, los de una regla `@font-face`.
+fn style_accessor(c: Cls, descriptors: bool) -> Cls {
     c.accessor(
         "style",
-        |cx, rt, call| rule_style(cx, rt, call, false),
-        |cx, rt, call| {
-            let style = rule_style(cx, rt, call, false)?;
+        move |cx, rt, call| rule_style(cx, rt, call, descriptors),
+        move |cx, rt, call| {
+            let style = rule_style(cx, rt, call, descriptors)?;
             let text = arg_str(cx, rt, call, 0)?;
             set_property_value(cx, rt, style, "cssText", &text)
         },
@@ -1276,9 +1277,9 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             ("SUPPORTS_RULE", 12),
         ],
     )?;
-    // La que hereda `CSSStyleRule` segun el IDL va antes en el global.
+    // La que hereda `CSSStyleRule` va antes en el global.
     let group = grouping(Cls::new(cx, "CSSGroupingRule").parent(rule)).obj(rt, reg);
-    let style = Cls::new(cx, "CSSStyleRule").parent(rule).accessor(
+    let style = Cls::new(cx, "CSSStyleRule").parent(group).accessor(
         "selectorText",
         |cx, rt, call| {
             let t = of_rule(cx, rt, call, String::new(), |r| match r {
@@ -1300,9 +1301,9 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         },
     );
-    grouping(style_accessor(style)).obj(rt, reg);
+    style_accessor(style, false).obj(rt, reg);
     let nested = Cls::new(cx, "CSSNestedDeclarations").parent(rule);
-    style_accessor(nested).obj(rt, reg);
+    style_accessor(nested, false).obj(rt, reg);
     // Sin reglas de margen: no se pintan, asi que no tiene hijas.
     let page = Cls::new(cx, "CSSPageRule").parent(group).accessor(
         "selectorText",
@@ -1326,7 +1327,7 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         },
     );
-    style_accessor(page).obj(rt, reg);
+    style_accessor(page, false).obj(rt, reg);
     let condition = Cls::new(cx, "CSSConditionRule")
         .parent(group)
         .getter("conditionText", |cx, rt, call| {
@@ -1495,8 +1496,7 @@ fn register_statements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_j
 /// `@font-face`, `@property`, `@keyframes` y sus fotogramas.
 fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_js::ClassId) {
     let face = Cls::new(cx, "CSSFontFaceRule").parent(rule);
-    // Como en Chrome, sin `PutForwards`: se lee y no se asigna.
-    face.getter("style", |cx, rt, call| rule_style(cx, rt, call, true)).obj(rt, reg);
+    style_accessor(face, true).obj(rt, reg);
     Cls::new(cx, "CSSPropertyRule")
         .parent(rule)
         .getter("name", |cx, rt, call| {
@@ -1611,5 +1611,5 @@ fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_
             UNDEF
         },
     );
-    style_accessor(frame).obj(rt, reg);
+    style_accessor(frame, false).obj(rt, reg);
 }

@@ -1,7 +1,7 @@
 //! `TreeWalker`, `NodeIterator` y `NodeFilter`.
 
 use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value, ValueType};
+use rsm_js::{CallInfo, ErrorType, HostResult, Runtime, Value, ValueType};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
 use rsm_webapi_core::domcore::is_inclusive_ancestor;
@@ -518,30 +518,36 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("previousNode", 0, |cx, rt, call| iter_traverse(cx, rt, call, false))
         .method("detach", 0, |_, _, _| UNDEF);
     common(ni, true).obj(rt, reg);
-    let nf = Cls::new(cx, "NodeFilter").plain(rt, reg);
-    rsm_webapi_core::classes::constants(
-        rt,
-        nf,
-        &[
-            ("FILTER_ACCEPT", 1),
-            ("FILTER_REJECT", 2),
-            ("FILTER_SKIP", 3),
-            ("SHOW_ELEMENT", 0x1),
-            ("SHOW_ATTRIBUTE", 0x2),
-            ("SHOW_TEXT", 0x4),
-            ("SHOW_CDATA_SECTION", 0x8),
-            ("SHOW_ENTITY_REFERENCE", 0x10),
-            ("SHOW_ENTITY", 0x20),
-            ("SHOW_PROCESSING_INSTRUCTION", 0x40),
-            ("SHOW_COMMENT", 0x80),
-            ("SHOW_DOCUMENT", 0x100),
-            ("SHOW_DOCUMENT_TYPE", 0x200),
-            ("SHOW_DOCUMENT_FRAGMENT", 0x400),
-            ("SHOW_NOTATION", 0x800),
-        ],
-    )?;
-    rt.when_built(nf, |rt, ctor, _| drop(rt.define_constant(ctor, "SHOW_ALL", Value::number(f64::from(u32::MAX)))));
-    Ok(())
+    node_filter(cx, rt)
+}
+
+/// `NodeFilter`, interfaz de retorno con constantes: una funcion que no construye, sin
+/// `prototype`, que solo lanza al llamarla (WebIDL, "legacy callback interface object").
+fn node_filter(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    let nf = rt.new_function("NodeFilter", 0, |rt, _| Err(rt.new_error(ErrorType::TypeError, "Illegal constructor")));
+    let constants: [(&str, u32); 16] = [
+        ("FILTER_ACCEPT", ACCEPT.into()),
+        ("FILTER_REJECT", REJECT.into()),
+        ("FILTER_SKIP", SKIP.into()),
+        ("SHOW_ALL", u32::MAX),
+        ("SHOW_ELEMENT", 0x1),
+        ("SHOW_ATTRIBUTE", 0x2),
+        ("SHOW_TEXT", 0x4),
+        ("SHOW_CDATA_SECTION", 0x8),
+        ("SHOW_ENTITY_REFERENCE", 0x10),
+        ("SHOW_ENTITY", 0x20),
+        ("SHOW_PROCESSING_INSTRUCTION", 0x40),
+        ("SHOW_COMMENT", 0x80),
+        ("SHOW_DOCUMENT", 0x100),
+        ("SHOW_DOCUMENT_TYPE", 0x200),
+        ("SHOW_DOCUMENT_FRAGMENT", 0x400),
+        ("SHOW_NOTATION", 0x800),
+    ];
+    for (name, v) in constants {
+        rt.define_constant(nf, name, Value::number(f64::from(v))).map_err(|e| cx.jerr(e))?;
+    }
+    let global = rt.global_object();
+    rt.define_property(global, "NodeFilter", nf, false).map_err(|e| cx.jerr(e))
 }
 
 /// El estado de un recorrido cita el nodo (para `transplant`).

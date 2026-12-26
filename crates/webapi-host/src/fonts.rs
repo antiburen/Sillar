@@ -25,6 +25,8 @@ pub trait ScriptFonts {
     fn binary(&mut self, css: &str, bytes: &[u8]) -> Option<usize>;
     fn status(&mut self, key: usize) -> &'static str;
     fn add(&mut self, key: usize, added: bool) -> bool;
+    /// Pone el descriptor CSS `name` de la cara `key` a `value`, que ya cumple su gramatica.
+    fn describe(&mut self, key: usize, name: &str, value: &str);
     fn load(&mut self, key: usize);
     fn check(&mut self, font: &str, text: &str) -> Option<bool>;
     fn load_matching(&mut self, font: &str, text: &str) -> Option<Vec<usize>>;

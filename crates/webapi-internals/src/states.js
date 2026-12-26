@@ -51,7 +51,6 @@
         apply(forEach, r.set, [v => { apply(callback, to, [v, v, self]); }]);
       },
       has(value) { const r = rec(this); need(arguments.length, 'has'); return apply(has, r.set, [`${value}`]); },
-      keys() { return iterate(this, values); },
       values() { return iterate(this, values); },
     };
     // Mira `new.target`: en un guion del navegador solo asi la funcion construye y tiene `prototype`.
@@ -68,7 +67,8 @@
     method(P, 'entries', M.entries);
     method(P, 'forEach', M.forEach);
     method(P, 'has', M.has);
-    method(P, 'keys', M.keys);
+    // En un `setlike`, `keys` es la misma funcion que `values` (WebIDL).
+    method(P, 'keys', M.values);
     method(P, 'values', M.values);
     prop(P, 'constructor', { value: CustomStateSet, writable: true, configurable: true });
     prop(P, TAG, { value: 'CustomStateSet', configurable: true });

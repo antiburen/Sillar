@@ -391,12 +391,15 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - `document.fonts` enumera como conjunto las caras `@font-face`
   del documento (`size`, `forEach`, iteración, `has`), con su estado; las que solo tienen `local()` se quedan en `unloaded`
   (huella digital), pero con `local()` y `url()` juntos el estado sí deja ver si la fuente local está instalada, como en
-  Chrome. `new FontFace(familia, 'url(...)', descriptores)` (con `width` o `stretch`; `size-adjust` no se interpreta,
-  así que no hay `sizeAdjust`) crea caras: `load()` las descarga y
+  Chrome. `new FontFace(familia, 'url(...)', descriptores)` (con `width` o `stretch`) crea caras: `load()` las descarga y
   `document.fonts.add`/`delete`/`clear` las ponen o quitan de uso (las de las hojas no se pueden quitar). Los
   orígenes binarios (`ArrayBuffer`) no se cargan (la cara queda en `error`), `loaded` de una cara de script se
   resuelve mirando su estado cada 50 ms (como mucho un minuto; después, al volver a pedir el estado), no hay eventos `loading`/`loadingdone` por cara y como mucho hay 128 caras
-  de script. `check` responde según haya terminado la carga y `document.fonts.load` no devuelve fuentes.
+  de script. `check` responde según haya terminado la carga y `document.fonts.load` no devuelve fuentes. Sus
+  atributos se asignan (`SyntaxError` si el valor no cumple su gramática) y, en una cara de una hoja, cambian su
+  regla `@font-face`, como pide la norma (Chrome no toca la regla); las de hojas construidas o adoptadas solo cambian
+  el objeto. `featureSettings`, `variationSettings`, `variant`, `ascentOverride`, `descentOverride`,
+  `lineGapOverride` y `sizeAdjust` se comprueban y se guardan, pero no cambian lo que se pinta.
 - Web Animations: `Element.animate()` (también sobre un `pseudoElement`), `Animation` (reproducir, pausar, cancelar,
   terminar, invertir, velocidad, tiempos, `finished`, eventos y retirada de las tapadas), `KeyframeEffect`,
   `document.timeline` y `getAnimations()`, que incluye las de CSS (`CSSAnimation`, `CSSTransition`; con `pause()`,
@@ -547,7 +550,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   las medidas de `SVGTextContentElement` (`getNumberOfChars`, `getComputedTextLength`, `getSubStringLength`, posiciones,
   caja y giro de cada carácter, `getCharNumAtPosition`), `SVGPoint`, `SVGRect` y `SVGMatrix`, y los valores animables:
   longitudes, números, enumeraciones, sus listas, transformaciones, `viewBox`, `points` y `href`, con `animVal` igual a
-  `baseVal` (no hay animaciones de SVG). Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
+  `baseVal` (no hay animaciones de SVG). `SVGPoint`, `SVGRect` y `SVGMatrix` son interfaces propias, no los alias de
+  `DOMPoint`, `DOMRect` y `DOMMatrix` que dice Geometry Interfaces (Chrome tampoco). Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
   Chrome: `transform.baseVal[0].matrix` es siempre el mismo objeto (como pide la norma). De los filtros tienen interfaz
   las primitivas que se pintan (`feBlend`, `feColorMatrix`, `feComponentTransfer` y sus `feFunc*`, `feComposite`,
   `feConvolveMatrix`, `feDiffuseLighting`, `feSpecularLighting` y sus luces, `feDisplacementMap`, `feDropShadow`, `feFlood`, `feGaussianBlur`, `feImage`, `feMerge`, `feMorphology`, `feOffset`,
@@ -573,8 +577,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - El constructor y el prototipo de las interfaces nativas se crean la primera vez que algo los usa (la página, un guion
   interno o el propio navegador al crear un objeto suyo), no al abrir el documento; lo que un guion ve es lo mismo.
 - Las interfaces escritas en JavaScript o con miembros puestos a mano toman la forma de WebIDL al terminar de instalar
-  la ventana (`webapi/src/idl.rs`), con los `length` de la IDL. Faltan los setters de `FontFace`, `NodeRange` y que
-  `Screen` sea un `EventTarget`.
+  la ventana (`webapi/src/idl.rs`), con los `length` de la IDL. Falta que `Screen` sea un `EventTarget`.
 - `console`, los iteradores de las colecciones, `@@unscopables` y lo que solo hay en contexto seguro se ponen en
   `webapi/src/compat/shape.rs`, sin construir nada al abrir la ventana: cada cosa al construirse su interfaz
   (`Runtime::when_built`) y `console` al leerse. `console.context()` comparte contadores y relojes con `console`;

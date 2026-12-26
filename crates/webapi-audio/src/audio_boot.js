@@ -13,12 +13,12 @@
   const tagSym = Symbol.toStringTag, iterSym = Symbol.iterator;
   const ET = g.EventTarget, EventC = g.Event, addEL = ET.prototype.addEventListener, prevDef = EventC.prototype.preventDefault;
   const clone = g.structuredClone, perfNow = g.performance ? g.performance.now : null, perf = g.performance;
-  const MediaEl = g.HTMLMediaElement, WorkletC = typeof g.Worklet === 'function' ? g.Worklet : null;
+  const MediaEl = g.HTMLMediaElement;
   const mForEach = Map.prototype.forEach, idxOf = Array.prototype.indexOf, promReject = PromiseC.reject, promResolve = PromiseC.resolve, hasOwnF = O.prototype.hasOwnProperty, setProto = O.setPrototypeOf, create = O.create;
   const MC = g.MessageChannel, port1G = MC && gopd(MC.prototype, 'port1').get, port2G = MC && gopd(MC.prototype, 'port2').get;
   const WR = WeakRef, deref = WR.prototype.deref, SE = SyntaxError;
   const mHas = Map.prototype.has, mEntries = Map.prototype.entries, mKeys = Map.prototype.keys, mValues = Map.prototype.values, mSizeG = gopd(Map.prototype, 'size').get;
-  const P = O.freeze({ __proto__: null, g, O, dp, gopd, apply, ownKeys, TE, RE, DOMEx, PromiseC, StringC, NumberC, MathFloor, MathCeil, MathFround, MathMin, MathMax, isFiniteF, MapC, mGet, mSet, mDel, WM, wmGet, wmSet, WS, wsHas, wsAdd, F32, U8, ABC, f32Set, f32Sub, f32Slice, abLenG, abDetachedG, isView, taLenG, tagSym, iterSym, ET, EventC, addEL, prevDef, clone, perfNow, perf, MediaEl, WorkletC, mForEach, idxOf, promReject, promResolve, hasOwnF, setProto, create, MC, port1G, port2G, WR, deref, SE, mHas, mEntries, mKeys, mValues, mSizeG });
+  const P = O.freeze({ __proto__: null, g, O, dp, gopd, apply, ownKeys, TE, RE, DOMEx, PromiseC, StringC, NumberC, MathFloor, MathCeil, MathFround, MathMin, MathMax, isFiniteF, MapC, mGet, mSet, mDel, WM, wmGet, wmSet, WS, wsHas, wsAdd, F32, U8, ABC, f32Set, f32Sub, f32Slice, abLenG, abDetachedG, isView, taLenG, tagSym, iterSym, ET, EventC, addEL, prevDef, clone, perfNow, perf, MediaEl, mForEach, idxOf, promReject, promResolve, hasOwnF, setProto, create, MC, port1G, port2G, WR, deref, SE, mHas, mEntries, mKeys, mValues, mSizeG });
   // Para quien necesita `audio.js` sin que la pagina haya tocado ningun nombre.
   return () => { install(P); };
 })
