@@ -940,8 +940,40 @@ pub(crate) struct PromiseData {
 #[derive(Default)]
 pub(crate) struct FinData {
     pub cleanup: Value,
+    /// (objetivo, valor, testigo); objetivo `EMPTY`: dada de baja.
     pub cells: Vec<(Value, Value, Value)>,
     pub pending: Vec<Value>,
+    /// Las celdas de cada testigo, por [`weak_key`]: sin retenerlo.
+    pub(crate) tokens: IdMap<u64, Vec<u32>>,
+    pub(crate) dead: usize,
+}
+
+impl FinData {
+    pub fn register(&mut self, target: Value, held: Value, token: Value) {
+        if let Some(k) = weak_key(token) {
+            self.tokens.entry(k).or_default().push(self.cells.len() as u32);
+        }
+        self.cells.push((target, held, token));
+    }
+
+    pub fn unregister(&mut self, token: Value) -> bool {
+        let Some(found) = weak_key(token).and_then(|k| self.tokens.remove(&k)) else { return false };
+        for &i in &found {
+            self.cells[i as usize] = (Value::EMPTY, Value::UNDEFINED, Value::UNDEFINED);
+        }
+        self.dead += found.len();
+        if self.dead > self.cells.len() / 2 {
+            self.compact();
+        }
+        true
+    }
+
+    /// Quita las dadas de baja y rehace el indice.
+    fn compact(&mut self) {
+        let old = std::mem::take(&mut self.cells);
+        (self.tokens, self.dead) = Default::default();
+        old.into_iter().filter(|c| !c.0.is_empty()).for_each(|(t, held, token)| self.register(t, held, token));
+    }
 }
 
 #[derive(Default)]
@@ -3210,15 +3242,20 @@ impl Heap {
                 Kind::WeakRef(t) if !self.is_marked(*t) => *t = Value::UNDEFINED,
                 Kind::Finalizer(f) => {
                     let before = f.pending.len();
-                    let mut keep = Vec::with_capacity(f.cells.len());
-                    for (t, held, token) in std::mem::take(&mut f.cells) {
-                        if self.is_marked(t) {
-                            keep.push((t, held, if self.is_marked(token) { token } else { Value::UNDEFINED }));
-                        } else {
-                            f.pending.push(held);
+                    let mut changed = false;
+                    for c in &mut f.cells {
+                        if !self.is_marked(c.0) {
+                            f.pending.push(c.1);
+                            *c = (Value::EMPTY, Value::UNDEFINED, Value::UNDEFINED);
+                            changed = true;
+                        } else if !self.is_marked(c.2) {
+                            c.2 = Value::UNDEFINED;
+                            changed = true;
                         }
                     }
-                    f.cells = keep;
+                    if changed {
+                        f.compact();
+                    }
                     if before == 0 && !f.pending.is_empty() {
                         self.fin_ready.push(w);
                     }
@@ -3685,6 +3722,16 @@ mod tests {
     use super::*;
     use crate::runtime::{P, atom};
     use crate::{Limits, Runtime};
+
+    #[test]
+    fn la_baja_va_a_las_celdas_de_su_testigo() {
+        let mut f = FinData::default();
+        let v = |i| Value::obj(ObjId(i));
+        (0..4).for_each(|i| f.register(v(i), v(i), v(10 + i)));
+        assert!(f.unregister(v(11)) && !f.unregister(v(11)));
+        // Las demas no se miran ni se mueven (antes se recorrian todas).
+        assert_eq!((f.cells.len(), f.cells[1].0.is_empty()), (4, true));
+    }
 
     /// Una menor mira de un mapa viejo solo lo anotado (antes lo leia entero): quita de ahi las
     /// claves muertas y, si se borra la anotacion a mano, pierde el valor nuevo.

@@ -137,6 +137,51 @@ fn escrituras_en_un_mapa_viejo() {
     );
 }
 
+/// La baja por testigo: varias celdas por testigo, sin retenerlo, y quien ocupe el hueco de un
+/// testigo muerto no da de baja nada ajeno.
+#[test]
+fn baja_de_finalizadores() {
+    let src = "var log = [], fr = new FinalizationRegistry(v => log.push(v)), a = {}, b = {}, out = [];
+        // Los objetivos viven hasta despues de las bajas: un valor ya pendiente no se da de baja.
+        var keep = [], o = () => (keep.push({}), keep.at(-1));
+        for (let i = 0; i < 40; i++) fr.register(o(), 'v' + i, i % 4 == 0 ? a : i % 4 == 1 ? b : {});
+        fr.register(o(), 'sin');
+        const t = Symbol('t'), vivo = {}; fr.register(vivo, 'vivo', t);
+        out.push(fr.unregister(a), fr.unregister(a), fr.unregister({}), fr.unregister(t), fr.unregister(t));
+        fr.register(o(), 'otra', a); out.push(fr.unregister(a));
+        keep = null;
+        var w = (() => { const k = {}; fr.register(vivo, 'de k', k); return new WeakRef(k) })();
+        out.join()";
+    for stressed in [false, true] {
+        let mut rt = runtime();
+        rt.set_gc_stress(stressed);
+        assert_eq!(ev_in(&mut rt, src), "true,false,false,true,false,true", "estres {stressed}");
+        rt.run_microtasks().unwrap();
+        rt.collect_garbage();
+        rt.run_microtasks().unwrap();
+        // El testigo de `de k` ha muerto: su hueco lo puede tener ya otro objeto.
+        let r = "const n = []; for (let i = 0; i < 2000; i++) n.push({}); [typeof w.deref(), n.some(o => fr.unregister(o)), log.length, log.includes('v0'), log.includes('v1'), log.includes('sin'), log.includes('vivo')].join()";
+        assert_eq!(ev_in(&mut rt, r), "undefined,false,31,false,true,true,false", "estres {stressed}");
+    }
+}
+
+/// Con la baja por indice, el orden de las limpiezas sigue siendo el de las altas.
+#[test]
+fn bajas_alternas_y_limpiezas_en_orden() {
+    let mut rt = runtime();
+    rt.eval(
+        "var log = [], fr = new FinalizationRegistry(v => log.push(v)), tokens = [], keep = [];
+         for (let i = 0; i < 20000; i++) { tokens.push({}); keep.push({}); fr.register(keep[i], i, tokens[i]) }
+         for (let i = 0; i < 20000; i++) if (i % 1000 != 7) fr.unregister(tokens[i]);
+         keep = null;",
+        "t.js",
+    )
+    .unwrap();
+    rt.collect_garbage();
+    rt.run_microtasks().unwrap();
+    assert_eq!(ev_in(&mut rt, "log.length + ':' + log.slice(0, 3).join() + ':' + tokens.filter(t => fr.unregister(t)).length"), "20:7,1007,2007:0");
+}
+
 #[test]
 fn raices_y_finalizadores() {
     let mut rt = Runtime::new(Limits::default());

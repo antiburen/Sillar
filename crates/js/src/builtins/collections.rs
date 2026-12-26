@@ -441,7 +441,7 @@ fn fin_register(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Err(rt.type_err("FinalizationRegistry.prototype.register: invalid unregister token"));
     }
     rt.charge(48)?;
-    fin_of(rt, a.this, "register")?.cells.push((target, held, token));
+    fin_of(rt, a.this, "register")?.register(target, held, token);
     Ok(Value::UNDEFINED)
 }
 fn fin_unregister(rt: &mut Runtime, a: Args) -> Res<Value> {
@@ -450,10 +450,7 @@ fn fin_unregister(rt: &mut Runtime, a: Args) -> Res<Value> {
     if can_be_held(rt, token).is_none() {
         return Err(rt.type_err("FinalizationRegistry.prototype.unregister: invalid unregister token"));
     }
-    let f = fin_of(rt, a.this, "unregister")?;
-    let before = f.cells.len();
-    f.cells.retain(|c| c.2 != token);
-    Ok(Value::boolean(f.cells.len() != before))
+    Ok(Value::boolean(fin_of(rt, a.this, "unregister")?.unregister(token)))
 }
 /// Pone en cola la limpieza de un registro que tiene valores pendientes.
 pub(crate) fn schedule_cleanup(rt: &mut Runtime, registry: ObjId) {
