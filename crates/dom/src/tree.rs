@@ -158,6 +158,7 @@ impl Document {
             self.custom.remove(&n);
             self.form_associated.remove(&n);
             self.states.remove(&n);
+            self.svg_zoom.remove(&n);
             let slot = &mut self.slots[n.index as usize];
             if slot.generation == n.generation && slot.node.take().is_some() {
                 // Un hueco con la generacion agotada se retira en vez de repetir ids.
