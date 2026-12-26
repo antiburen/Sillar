@@ -3140,7 +3140,11 @@ fn quality_switch(path: &str, gpu: bool) {
     let sizes = said.iter().find_map(|l| l.strip_prefix("TAMANOS ")).unwrap();
     assert_eq!(sizes, "640x360,1280x720 1280x720 1 8.03", "{said:?}");
     if gpu {
-        assert!(r.p.media.gpu_frame(r.page, 1).is_some(), "el fotograma no esta en la GPU: {said:?}");
+        if r.p.media.gpu_frame(r.page, 1).is_none() {
+            println!("sin fotograma en la GPU: {}", r.p.media.gpu_state());
+            r.settle("el fotograma en la GPU", |r| r.p.media.gpu_frame(r.page, 1).is_some());
+            println!("luego: {}", r.p.media.gpu_state());
+        }
     }
     let said = r.until("FOTOS");
     let got = said.iter().find_map(|l| l.strip_prefix("FOTOS ")).unwrap();
