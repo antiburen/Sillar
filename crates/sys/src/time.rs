@@ -152,6 +152,22 @@ fn user_region() -> String {
     if n > 0 { from_wide(&buf) } else { String::new() }
 }
 
+/// Tiempo monotono del equipo, en unidades de 100 ns: el mismo para todos los procesos, para
+/// comparar instantes entre ellos (`Instant` no sale del suyo).
+pub fn monotonic() -> i64 {
+    static FREQUENCY: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    let hz = *FREQUENCY.get_or_init(|| {
+        let mut f = 0;
+        // SAFETY: `f` es escribible.
+        unsafe { k32::QueryPerformanceFrequency(&mut f) };
+        f.max(1)
+    });
+    let mut n = 0;
+    // SAFETY: `n` es escribible.
+    unsafe { k32::QueryPerformanceCounter(&mut n) };
+    i64::try_from(i128::from(n) * 10_000_000 / i128::from(hz)).unwrap_or(i64::MAX)
+}
+
 /// Lo que distingue la zona y la region puestas ahora en Windows: es otro si cambian ellas.
 pub fn zone_key() -> String {
     current_zone()
@@ -256,6 +272,15 @@ fn civil_from_days(z: i64) -> (i64, u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_monotonic_time_counts_like_an_instant() {
+        let (a, start) = (monotonic(), std::time::Instant::now());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let inside = start.elapsed().as_nanos() as i64 / 100;
+        let all = monotonic() - a;
+        assert!(a > 0 && all >= inside - 1, "{all} frente a {inside}");
+    }
 
     fn ms(y: i64, m: u8, d: u8, h: u8) -> i64 {
         CivilTime { year: y, month: m, day: d, weekday: 0, hour: h, minute: 0, second: 0, millisecond: 0 }.to_ms()

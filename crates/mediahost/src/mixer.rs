@@ -20,6 +20,10 @@ use std::time::{Duration, Instant};
 /// Paso del hilo y audio que se mantiene en cola.
 const STEP: Duration = Duration::from_millis(10);
 const QUEUE_SECONDS: f64 = 0.12;
+/// Cada cuanto cuenta el dispositivo de sonido lo que ya sono: su posicion va a saltos de esto.
+const DEVICE_PERIOD: f64 = 0.01;
+/// Parte de la diferencia con el dispositivo que el reloj corrige en cada paso.
+const PULL: f64 = 0.05;
 const DEVICE_BUFFER_MS: u32 = 300;
 /// Audio que debe haber para reanudar tras quedarse sin datos.
 const RESUME_SECONDS: f64 = 0.2;
@@ -101,6 +105,9 @@ struct Voice {
     /// Tiempo del medio, en segundos: el reloj y lo ultimo entregado al sumidero.
     clock: f64,
     fed: f64,
+    /// Lo ultimo que consta que sono, y si ya avanza: hasta entonces el reloj espera.
+    heard_to: f64,
+    moving: bool,
     sample_rate: u32,
     /// Salida de un `AudioContext` (ver [`Mixer::set_stream`]): su frecuencia, fija al abrirla.
     stream: Option<u32>,
@@ -143,6 +150,8 @@ impl Voice {
             tab_muted: false,
             clock: 0.0,
             fed: 0.0,
+            heard_to: f64::INFINITY,
+            moving: false,
             sample_rate: 48_000,
             stream: None,
             sink: Sink::Closed,
@@ -186,6 +195,7 @@ impl Voice {
 
     /// Para el sumidero y olvida lo que tenia en cola.
     fn stop(&mut self, close: bool) {
+        (self.heard_to, self.moving) = (f64::INFINITY, false);
         match &mut self.sink {
             Sink::Device(d) => {
                 let _ = d.stop();
@@ -270,7 +280,9 @@ impl Voice {
                 }
             }
         }
-        self.control.set_clock(to_ticks(self.clock), !self.starved);
+        // Lo que se calculo con `now` y lo que haya pasado desde entonces, en el mismo instante.
+        let stamp = rsm_sys::time::monotonic() - to_ticks(now.elapsed().as_secs_f64());
+        self.control.set_moving_clock(to_ticks(self.clock), !self.starved, stamp, self.rate);
         // Sin el primer tramo de sonido no hay nada que contar: el elemento sigue en lo que diga
         // el reproductor (con datos que empiezan lejos, solo los metadatos).
         (was != self.starved && (!self.has_audio || self.begun)).then_some(!self.starved)
@@ -278,6 +290,7 @@ impl Voice {
 
     /// Olvida lo leido y sin sonar (cambio de tramo).
     fn forget_input(&mut self) {
+        (self.heard_to, self.moving) = (f64::INFINITY, false);
         self.resampler.reset();
         self.stretcher.reset();
         self.stretched.clear();
@@ -427,8 +440,25 @@ impl Voice {
         }
         // Nunca hacia atras: un cambio de velocidad o de sumidero no rebobina.
         let waiting = queued / ohz + (self.stretched.len() / 2) as f64 / hz;
-        self.clock = self.clock.max(self.fed - waiting * self.rate);
+        let heard = self.fed - waiting * self.rate;
+        self.moving |= heard > self.heard_to + 0.001;
+        self.heard_to = heard;
+        let now = match self.sink {
+            Sink::Device(_) | Sink::Page(_) if self.moving => steady(self.clock, heard, dt * self.rate, DEVICE_PERIOD * self.rate).min(self.fed),
+            _ => heard,
+        };
+        self.clock = self.clock.max(now);
     }
+}
+
+/// El reloj que sigue a lo que ha sonado sin heredar sus saltos. La posicion del dispositivo avanza
+/// de `period` en `period` y se mira a un paso parecido: cada pocas vueltas caen dos saltos juntos,
+/// mas de lo que dura un fotograma a 60 por segundo, y el que quedaba en medio se perdia. El reloj
+/// avanza con el tiempo real (`passed`), se acerca poco a poco al dispositivo y nunca sale de lo
+/// que este puede haber tocado desde la ultima vez que conto: entre `heard` y un periodo mas.
+fn steady(clock: f64, heard: f64, passed: f64, period: f64) -> f64 {
+    let expected = clock + passed;
+    (expected + (heard + period / 2.0 - expected) * PULL).clamp(heard, heard + period)
 }
 
 struct Inner {
@@ -734,6 +764,33 @@ mod tests {
 
     /// Quitar y anadir voces sin parar (cerrar un `AudioContext` y abrir otro) nunca deja mas de
     /// un hilo del reloj; un numero que ya tiene voz no se reemplaza.
+    /// Un dispositivo que cuenta de 10 en 10 ms, mirado cada 10 y pico: el reloj no da nunca un
+    /// salto en el que quepan dos fotogramas a 60 por segundo, no se aparta de lo que suena y se
+    /// para con el.
+    #[test]
+    fn the_clock_follows_the_device_without_its_jumps() {
+        let period = DEVICE_PERIOD;
+        let (mut at, mut clock, mut widest, mut raw, mut before) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        for i in 0..9000u32 {
+            let passed = 0.0101 + f64::from(i.wrapping_mul(2_654_435_761) >> 22) * 1e-6;
+            at += passed;
+            let heard = (at / period).floor() * period;
+            let next = steady(clock, heard, passed, period).max(clock);
+            assert!(next >= heard && next <= heard + period + 1e-9, "{next} con {heard}");
+            if i > 10 {
+                (widest, raw) = (widest.max(next - clock), raw.max(heard - before));
+            }
+            (clock, before) = (next, heard);
+        }
+        assert!(raw > 1.0 / 60.0, "el dispositivo si salta: {raw}");
+        assert!(widest < 0.013, "salto de {widest}");
+        let stopped = before;
+        for _ in 0..100 {
+            clock = steady(clock, stopped, 0.0101, period).max(clock);
+        }
+        assert!(clock <= stopped + period, "parado, espera: {clock} con {stopped}");
+    }
+
     #[test]
     fn there_is_never_more_than_one_clock_thread() {
         let m = Mixer::new(true, Arc::new(|_| {}));

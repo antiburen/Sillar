@@ -166,6 +166,13 @@ const C_FRAME_TIME: usize = 120;
 /// Bytes comprimidos entregados a cada decodificador (`webkitAudioDecodedByteCount`).
 const C_AUDIO_BYTES: usize = 128;
 const C_VIDEO_BYTES: usize = 136;
+/// Cuando se escribio el reloj, en el tiempo monotono del equipo (0: sin decir), y a que velocidad
+/// anda.
+const C_CLOCK_AT: usize = 144;
+const C_CLOCK_RATE: usize = 152;
+/// Lo que se da por avanzado, como mucho, desde la ultima escritura del reloj: dos pasos de quien
+/// lo lleva. Si ese hilo se para, el reloj tambien.
+const MAX_AHEAD: i64 = crate::TICKS as i64 / 50;
 
 /// Contadores del bucle del reproductor (diagnostico de CPU): vueltas, vueltas sin esperar,
 /// lecturas de muestras, fotogramas de video decodificados, y microsegundos (de reloj) dentro de
@@ -204,8 +211,37 @@ impl<M: SharedBytes> Control<M> {
         self.0.load_u32(C_CLOCK_SERIAL)
     }
 
-    /// Lo escribe solo el navegador.
+    /// El reloj en el instante monotono `now`, tambien entre dos escrituras: quien muestra cada
+    /// fotograma a su hora no puede ir a los pasos de quien lo escribe.
+    pub fn clock_at(&self, now: i64) -> i64 {
+        // Primero el reloj y despues su instante, al reves de como se escriben: a medias de una
+        // escritura, lo que sale se queda corto, no largo.
+        let clock = self.clock();
+        let at = self.0.load_u64(C_CLOCK_AT) as i64;
+        if at == 0 || !self.running() {
+            return clock;
+        }
+        let rate = f64::from(f32::from_bits(self.0.load_u32(C_CLOCK_RATE)));
+        let passed = now.saturating_sub(at).clamp(0, MAX_AHEAD) as f64;
+        let ahead = clock.saturating_add((passed * if rate.is_finite() { rate.clamp(0.0, 16.0) } else { 0.0 }) as i64);
+        // Tampoco entre pasos pasa de donde hay imagen.
+        ahead.min(self.video_limit().unwrap_or(i64::MAX)).max(clock)
+    }
+
+    /// Lo escribe solo el navegador: el reloj en `now` y la velocidad a la que sigue.
+    pub fn set_moving_clock(&self, ticks: i64, running: bool, now: i64, rate: f64) {
+        self.0.store_u32(C_CLOCK_RATE, (rate as f32).to_bits());
+        self.0.store_u64(C_CLOCK_AT, now.max(0) as u64);
+        self.store_clock(ticks, running);
+    }
+
+    /// Lo escribe solo el navegador: un reloj que no avanza hasta la siguiente escritura.
     pub fn set_clock(&self, ticks: i64, running: bool) {
+        self.0.store_u64(C_CLOCK_AT, 0);
+        self.store_clock(ticks, running);
+    }
+
+    fn store_clock(&self, ticks: i64, running: bool) {
         self.0.store_u64(C_CLOCK, ticks.max(0) as u64);
         self.0.store_u32(C_CLOCK_FLAGS, if running { CLOCK_RUNNING } else { 0 });
         self.0.store_u32(C_CLOCK_SERIAL, self.0.load_u32(C_CLOCK_SERIAL).wrapping_add(1));
@@ -857,6 +893,19 @@ mod tests {
         assert_eq!((c.clock(), c.running(), c.clock_serial()), (12_345, true, 1));
         c.set_clock(-5, false);
         assert_eq!((c.clock(), c.running(), c.clock_serial()), (0, false, 2));
+        // Entre dos escrituras anda a su velocidad, sin pasar de dos pasos ni de donde hay imagen.
+        c.set_clock(1_000, true);
+        assert_eq!(c.clock_at(99_000), 1_000, "sin instante no se sabe cuanto hace");
+        c.set_moving_clock(1_000, true, 500_000, 2.0);
+        assert_eq!((c.clock_at(400_000), c.clock_at(500_000), c.clock_at(550_000)), (1_000, 1_000, 101_000));
+        assert_eq!(c.clock_at(900_000_000), 1_000 + 2 * MAX_AHEAD);
+        c.set_video_limit(Some(50_000));
+        assert_eq!(c.clock_at(550_000), 50_000);
+        c.set_video_limit(None);
+        c.set_moving_clock(1_000, true, 500_000, f64::NAN);
+        assert_eq!(c.clock_at(550_000), 1_000);
+        c.set_moving_clock(1_000, false, 500_000, 1.0);
+        assert_eq!(c.clock_at(550_000), 1_000, "parado no anda");
         c.set_media_flags(MEDIA_FINISHED);
         assert_eq!(c.media_flags(), MEDIA_FINISHED);
         c.set_level(f32::NAN);

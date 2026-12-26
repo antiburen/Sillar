@@ -599,15 +599,15 @@ impl Player {
     /// Cuanto dormir cuando las colas estan llenas.
     fn idle_time(&self) -> Duration {
         // Con audio esperando sitio en el anillo se vuelve pronto, tambien en pausa.
-        if self.audio.as_ref().is_some_and(|a| a.started && !a.pcm.is_empty()) {
-            return Duration::from_millis(10);
-        }
+        let audio = self.audio.as_ref().is_some_and(|a| a.started && !a.pcm.is_empty());
+        let most = Duration::from_millis(if audio { 10 } else { 250 });
         if !self.o.control.running() {
-            return Duration::from_millis(250);
+            return most;
         }
-        let next = self.video.as_ref().and_then(|v| v.ready.front()).map(|f| f.time - self.o.control.clock());
+        let next = self.video.as_ref().and_then(|v| v.ready.front()).map(|f| f.time - self.o.control.clock_at(rsm_sys::time::monotonic()));
         let ms = next.map_or(40, |t| (t / (TICKS_PER_SECOND / 1000)).clamp(1, 40));
-        Duration::from_millis(ms as u64)
+        // Tambien entonces cada fotograma sale a su hora.
+        Duration::from_millis(ms as u64).min(most)
     }
 
     fn command(&mut self, c: Cmd) -> Result<(), Failure> {
@@ -735,7 +735,7 @@ impl Player {
 
     /// Publica el fotograma que toca y descarta los que ya pasaron.
     fn present(&mut self) {
-        let clock = self.o.control.clock();
+        let clock = self.o.control.clock_at(rsm_sys::time::monotonic());
         let Some(v) = &mut self.video else { return };
         if !self.visible && !self.preview {
             // Nadie mira: ni se copian (ni se muestran los que estan en la GPU, que se sueltan).
