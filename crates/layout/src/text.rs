@@ -1,8 +1,10 @@
 //! Puente con `rsm-text`: estilos de fuente resueltos y metricas como las usa Chrome.
 
-use rsm_css::values::{FontFamily, FontKerning, FontOpticalSizing, FontStyle as CssFontStyle, FontVariantCaps, GenericFamily, Locale, Spacing};
+use rsm_css::values::{
+    FontAdjustMetric, FontFamily, FontKerning, FontOpticalSizing, FontSizeAdjust, FontStyle as CssFontStyle, FontVariantCaps, GenericFamily, Locale, Spacing,
+};
 use rsm_css::{Font as CssFont, FontMetrics, FontMetricsProvider};
-use rsm_text::{FamilyName, Font, FontQuery, FontStyle, Synthesis, Tag, TextShaper, TextStyle};
+use rsm_text::{FamilyName, Font, FontMetric, FontQuery, FontStyle, Synthesis, Tag, TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -187,6 +189,11 @@ pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
             .collect(),
         letter_spacing: letter,
         word_spacing: f.word_spacing.resolve(0.0, size),
+        size_adjust: match f.font_size_adjust {
+            FontSizeAdjust::Number(m, v) => Some((adjust_metric(m), v)),
+            // Sin fuentes al computar: como `none`.
+            FontSizeAdjust::None | FontSizeAdjust::FromFont(_) => None,
+        },
         // El del elemento (`lang`) antes que el del documento.
         lang: match &f.webkit_locale {
             Locale::Lang(l) => Some(l.to_string()),
@@ -195,10 +202,24 @@ pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
     }
 }
 
+fn adjust_metric(m: FontAdjustMetric) -> FontMetric {
+    match m {
+        FontAdjustMetric::ExHeight => FontMetric::ExHeight,
+        FontAdjustMetric::CapHeight => FontMetric::CapHeight,
+        FontAdjustMetric::ChWidth => FontMetric::ChWidth,
+        FontAdjustMetric::IcWidth => FontMetric::IcWidth,
+        FontAdjustMetric::IcHeight => FontMetric::IcHeight,
+    }
+}
+
 /// Metricas de fuente para resolver `ex`, `ch`, `cap`, `ic` y `lh` en `rsm-css`.
 pub struct ShaperMetrics(pub Rc<TextShaper>);
 
 impl FontMetricsProvider for ShaperMetrics {
+    fn aspect(&self, font: &CssFont, metric: FontAdjustMetric) -> Option<f32> {
+        self.0.aspect(&text_style(font, None), adjust_metric(metric))
+    }
+
     fn metrics(&self, font: &CssFont) -> FontMetrics {
         let mut st = text_style(font, None);
         (st.letter_spacing, st.word_spacing) = (0.0, 0.0);

@@ -121,3 +121,34 @@ fn feature_and_variation_descriptors_yield_to_the_element() {
     };
     assert_eq!(t.js("[w('k') > w('a'), w('k1') === w('a'), w('n') < w('v'), w('n1') === w('v')].join()"), "true,true,true,true");
 }
+
+#[test]
+fn font_size_adjust_scales_every_face_to_the_same_measure() {
+    let Some(mut t) = page(&format!(
+        "<!DOCTYPE html><style>\
+         @font-face{{font-family:L;src:local(Arial);size-adjust:200%}}\
+         div{{font-size:100px;width:10ex}} .t{{font-family:Times New Roman}} .a{{font-family:Arial}} .l{{font-family:L}}\
+         .five{{font-size-adjust:0.5}}\
+         </style>\
+         <div id=a class='a five'></div><div id=t class='t five'></div><div id=l class='l five'></div>\
+         <div id=c class=a style='font-size-adjust:cap-height 0.7;width:10cap'></div>\
+         <div id=h class=t style='font-size-adjust:ch-width 0.6;width:10ch'></div>\
+         <div id=p class='a' style='font-size-adjust:from-font'><div id=k class=t></div></div><div id=plain class=a></div>\
+         <script>{BOX}</script>"
+    )) else {
+        return;
+    };
+    // `ex` es la mitad del tamano en todas, tambien en la cara con `size-adjust`, que queda sin efecto.
+    assert_eq!(t.js("['a','t','l'].map(w).join()"), "500,500,500");
+    assert_eq!(t.js("['c','h'].map(w).join()"), "700,600");
+    // `from-font` computa al numero de la primera fuente, que hereda: la Times del hijo mide lo que Arial.
+    let yes = |t: &mut Test, js: &str| assert_eq!(t.js(js), "true", "{js}");
+    yes(&mut t, "const v = +getComputedStyle(document.getElementById('p')).fontSizeAdjust; v > 0.5 && v < 0.54");
+    yes(&mut t, "w('p') === w('plain') && w('k') === w('plain')");
+    // El texto crece con la medida pedida, y `font` la devuelve a `none`.
+    t.js("const e = document.createElement('span'); e.style.cssText = 'font: 100px Arial; white-space: nowrap'; e.textContent = 'MMMM'; e.id = 'm';\
+          document.body.append(e); window.one = w('m'); e.style.fontSizeAdjust = 'ex-height 1'; window.two = w('m');");
+    yes(&mut t, "two > 1.85 * one && two < 2 * one");
+    assert_eq!(t.js("[e.style.fontSizeAdjust, e.style.font].join('|')"), "1|");
+    assert_eq!(t.js("e.style.font = '100px Arial'; [e.style.fontSizeAdjust, getComputedStyle(e).fontSizeAdjust, w('m') === one].join()"), "none,none,true");
+}

@@ -22,6 +22,7 @@ pub mod custom;
 pub mod declaration;
 #[doc(hidden)]
 pub mod device;
+mod font_adjust;
 mod matrix;
 
 #[doc(hidden)]

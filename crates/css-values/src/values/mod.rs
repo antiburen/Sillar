@@ -10,6 +10,7 @@ mod scroll;
 mod svg;
 mod text;
 
+pub use crate::font_adjust::*;
 pub use crate::timeline::*;
 pub use contain::*;
 pub use decoration::*;

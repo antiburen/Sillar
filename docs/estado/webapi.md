@@ -421,8 +421,9 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `font-variation-settings` cambian las medidas y la forma del texto de esa cara (css-fonts-4 y 5), en una regla
   `@font-face`, en el constructor o asignando el atributo; `src: local()` busca por nombre completo o `PostScript`, como
   Chrome, y no por familia. No van: `font-variant` de `FontFace` (no es un descriptor de `@font-face`; se guarda y no
-  pinta), los dos valores (horizontal y vertical) de los `*-override`, `font-named-instance`, `font-language-override`
-  ni `font-size-adjust`. Las caras de una familia con la misma anchura, estilo y pesos son una sola fuente repartida por
+  pinta), los dos valores (horizontal y vertical) de los `*-override`, `font-named-instance`
+  ni `font-language-override`. La propiedad `font-size-adjust` escala cada fuente que se pinta, también las de reserva,
+  y manda sobre `size-adjust`. Las caras de una familia con la misma anchura, estilo y pesos son una sola fuente repartida por
   `unicode-range`: cada grafema va entero a la última declarada que lo tenga en su rango y en su archivo, las medidas
   (`ex`, `line-height: normal`) salen de la primera cuyo rango tiene el espacio y solo se descargan las que tocan algún
   carácter usado. No se compone antes un grafema descompuesto (`e` + acento) para buscar la letra ya formada.

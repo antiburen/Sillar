@@ -7,6 +7,7 @@
 
 use crate::device::Device;
 use crate::properties::Font;
+use crate::values::FontAdjustMetric;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -206,4 +207,9 @@ impl FontMetrics {
 /// Lo implementa quien tiene las fuentes, para resolver `ex`, `ch`, `cap`, `ic` y `lh`.
 pub trait FontMetricsProvider {
     fn metrics(&self, font: &Font) -> FontMetrics;
+    /// Lo que mide `metric` en la primera fuente disponible, en partes del tamano: el valor de
+    /// `font-size-adjust: from-font`.
+    fn aspect(&self, _font: &Font, _metric: FontAdjustMetric) -> Option<f32> {
+        None
+    }
 }

@@ -135,6 +135,8 @@ keywords! {
             | "progress-bar" | "push-button" | "radio" | "searchfield" | "slider-horizontal"
             | "square-button" | "textarea",
         MenulistButton = "menulist-button", Textfield = "textfield" }
+    FontAdjustMetric { ExHeight = "ex-height", CapHeight = "cap-height", ChWidth = "ch-width",
+        IcWidth = "ic-width", IcHeight = "ic-height" }
     FontKerning { Auto = "auto", Normal = "normal", None = "none" }
     FontOpticalSizing { Auto = "auto", None = "none" }
     FontVariantCaps { Normal = "normal", SmallCaps = "small-caps", AllSmallCaps = "all-small-caps",

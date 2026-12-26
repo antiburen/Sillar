@@ -115,7 +115,7 @@ shorthands! {
     MaskPosition "mask-position" [mask_position_x mask_position_y];
     Font "font"
         [font_style font_variant_caps font_weight font_stretch font_size line_height
-         font_family];
+         font_family font_size_adjust];
     FontVariant "font-variant" [font_variant_caps];
     ListStyle "list-style" [list_style_position list_style_image list_style_type];
     Flex "flex" [flex_grow flex_shrink flex_basis];
@@ -463,6 +463,8 @@ fn font(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             (L::font_size, V::font_size(size)),
             (L::line_height, V::line_height(line_height)),
             (L::font_family, V::font_family(family)),
+            // `font` lo devuelve a su valor inicial y no sabe escribirlo.
+            (L::font_size_adjust, V::font_size_adjust(FontSizeAdjust::None)),
         ])
     };
     // Las fuentes de los controles de WebKit: Arial a 13.3333px, sea cual sea la del usuario.
@@ -1178,6 +1180,9 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             layers.join(", ")
         }
         S::Font => {
+            if !is_initial(7) {
+                return None;
+            }
             let mut s = non_initial(0..4, 0);
             if (0..4).all(is_initial) {
                 s.clear();

@@ -194,7 +194,7 @@ impl<'a> Winners<'a, '_> {
 
 /// Propiedades que deben calcularse antes que el resto, en este orden, porque otras
 /// dependen de ellas: esquema de color, modo de escritura y fuente.
-const EARLY: [LonghandId; 12] = [
+const EARLY: [LonghandId; 13] = [
     LonghandId::color_scheme,
     LonghandId::writing_mode,
     LonghandId::direction,
@@ -206,6 +206,7 @@ const EARLY: [LonghandId; 12] = [
     LonghandId::font_variant_caps,
     LonghandId::font_kerning,
     LonghandId::font_optical_sizing,
+    LonghandId::font_size_adjust,
     // Ultima: sus porcentajes y `em` se refieren al tamano de fuente ya calculado.
     LonghandId::line_height,
 ];
@@ -502,6 +503,15 @@ impl Computer<'_> {
         s.set(PropertyValue::font_size(Length(size)));
     }
 
+    /// `font-size-adjust: from-font` pasa a ser el numero de la primera fuente disponible; sin
+    /// ella, `none`.
+    fn resolve_font_adjust(&mut self) {
+        let FontSizeAdjust::FromFont(metric) = self.style.font.font_size_adjust else { return };
+        let Some(fonts) = &self.env.device.font_metrics else { return };
+        let value = fonts.aspect(&self.style.font, metric).map_or(FontSizeAdjust::None, |v| FontSizeAdjust::Number(metric, v));
+        self.style.set(PropertyValue::font_size_adjust(value));
+    }
+
     fn raw_size_kind(&self, raw: &RawValue) -> SizeKind {
         if !raw.has_vars {
             return font_size_kind(&raw.text);
@@ -775,6 +785,7 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     for (n, id) in EARLY.iter().enumerate() {
         if *id == LonghandId::line_height {
             c.scale_monospace(winners.get(LonghandId::font_size).filter(|_| !font_cycle).as_ref());
+            c.resolve_font_adjust();
             if dependent {
                 // Ya se conoce la fuente propia.
                 let own_font = c.style.font.clone();

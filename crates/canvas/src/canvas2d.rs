@@ -348,6 +348,7 @@ fn text_style(f: &w::FontSpec) -> TextStyle {
         letter_spacing: f.letter_spacing,
         word_spacing: f.word_spacing,
         lang: f.lang.clone(),
+        size_adjust: None,
     }
 }
 

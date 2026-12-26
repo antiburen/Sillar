@@ -349,6 +349,7 @@ properties! {
         font_family "font-family": List<FontFamily> =
             one(FontFamily::Generic(GenericFamily::Standard));
         font_size "font-size": Length = Length(16.0), font_size;
+        font_size_adjust "font-size-adjust": FontSizeAdjust = FontSizeAdjust::None;
         webkit_locale "-webkit-locale": Locale = Locale::Auto;
         font_weight "font-weight": FontWeight = FontWeight::NORMAL;
         font_style "font-style": FontStyle = FontStyle::Normal;

@@ -31,5 +31,5 @@ pub use db::{Composite, FaceInfo, FaceTweaks, FamilyName, FontDb, FontQuery, Fon
 pub use font::{Font, FontBytes, FontError, Tag};
 pub use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
 pub use shape::ShapedGlyph;
-pub use shaper::{ShapedRun, TextShaper, TextStyle, VMetrics};
+pub use shaper::{FontMetric, ShapedRun, TextShaper, TextStyle, VMetrics};
 pub use system::SystemFace;

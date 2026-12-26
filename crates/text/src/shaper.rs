@@ -35,6 +35,33 @@ pub struct TextStyle {
     pub word_spacing: f32,
     /// Idioma BCP 47.
     pub lang: Option<String>,
+    /// `font-size-adjust`: cada fuente se escala hasta que esa medida suya sea esta parte de
+    /// `size`.
+    pub size_adjust: Option<(FontMetric, f32)>,
+}
+
+/// La medida de una fuente que iguala `font-size-adjust`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontMetric {
+    ExHeight,
+    CapHeight,
+    ChWidth,
+    IcWidth,
+    IcHeight,
+}
+
+/// Lo que mide `metric` en `font`, en partes de su tamano; `None` si no la tiene.
+fn aspect(font: &Font, metric: FontMetric) -> Option<f32> {
+    let upem = f32::from(font.metrics().units_per_em.max(1));
+    let glyph = |c| Some(font.glyph_index(c)).filter(|&g| g != 0);
+    let value = match metric {
+        FontMetric::ExHeight => font.metrics().x_height / upem,
+        FontMetric::CapHeight => font.metrics().cap_height / upem,
+        FontMetric::ChWidth => font.advance(glyph('0')?) / upem,
+        FontMetric::IcWidth => font.advance(glyph('\u{6c34}')?) / upem,
+        FontMetric::IcHeight => font.vertical_advance(glyph('\u{6c34}')?).map_or(1.0, |a| a / upem),
+    };
+    (value > 0.0).then_some(value)
 }
 
 impl Default for TextStyle {
@@ -48,6 +75,7 @@ impl Default for TextStyle {
             letter_spacing: 0.0,
             word_spacing: 0.0,
             lang: None,
+            size_adjust: None,
         }
     }
 }
@@ -205,11 +233,18 @@ pub fn script_runs(text: &str) -> Vec<(Range<usize>, Script)> {
 
 /// El estilo con el que se forma el texto de una cara: su `size-adjust` cambia el tamano, y sus
 /// rasgos van antes que los del elemento, que mandan sobre ellos.
-fn face_style<'a>(style: &'a TextStyle, tweaks: Option<&FaceTweaks>) -> Cow<'a, TextStyle> {
-    let Some(t) = tweaks.filter(|t| t.size != 1.0 || !t.features.is_empty()) else { return Cow::Borrowed(style) };
+fn face_style<'a>(style: &'a TextStyle, tweaks: Option<&FaceTweaks>, font: &Font) -> Cow<'a, TextStyle> {
+    // `font-size-adjust` manda sobre el `size-adjust` de la cara.
+    let adjusted = style.size_adjust.and_then(|(m, v)| Some(style.size * v / aspect(font, m)?));
+    let face = tweaks.filter(|t| t.size != 1.0 || !t.features.is_empty());
+    if adjusted.is_none() && face.is_none() {
+        return Cow::Borrowed(style);
+    }
     let asked = |tag: Tag| style.features.iter().any(|f| f.0 == tag);
-    let features = t.features.iter().copied().filter(|f| !asked(f.0)).chain(style.features.iter().copied()).collect();
-    Cow::Owned(TextStyle { size: (style.size * t.size).min(MAX_ADJUSTED_SIZE), features, ..style.clone() })
+    let own = face.map_or(&[][..], |t| &t.features).iter().copied().filter(|f| !asked(f.0));
+    let features = own.chain(style.features.iter().copied()).collect();
+    let size = adjusted.unwrap_or_else(|| style.size * face.map_or(1.0, |t| t.size));
+    Cow::Owned(TextStyle { size: size.min(MAX_ADJUSTED_SIZE), features, ..style.clone() })
 }
 
 /// La primera cara de la primera fuente candidata.
@@ -301,6 +336,14 @@ impl TextShaper {
         found.or_else(|| self.default_face(style))
     }
 
+    /// Lo que mide `metric` en la fuente principal, con su `size-adjust`
+    /// (`font-size-adjust: from-font`).
+    pub fn aspect(&self, style: &TextStyle, metric: FontMetric) -> Option<f32> {
+        let id = self.primary_face(style)?;
+        let (font, _) = self.instance(id, style)?;
+        Some(aspect(&font, metric)? * self.tweaks(id).map_or(1.0, |t| t.size))
+    }
+
     /// El guion de particion, como Chrome: U+2010 si la fuente principal lo tiene y, si no,
     /// U+002D. Asi no se carga la de reserva solo para el (Arial no tiene U+2010).
     pub fn hyphen(&self, style: &TextStyle) -> &'static str {
@@ -319,7 +362,7 @@ impl TextShaper {
         match self.primary_face(style).and_then(|id| Some((id, self.instance(id, style)?.0))) {
             Some((id, font)) => {
                 let tweaks = self.tweaks(id);
-                let size = face_style(style, tweaks).size;
+                let size = face_style(style, tweaks, &font).size;
                 VMetrics::from_font(&font, size).overridden(tweaks, size)
             }
             None => VMetrics { ascent: style.size * 0.8, descent: style.size * 0.2, em_ascent: style.size * 0.8, ..Default::default() },
@@ -399,7 +442,7 @@ impl TextShaper {
                 let with = |id: u32| Some((id, self.instance(id, style)?));
                 let Some((used, (font, synth))) = face.and_then(with).or_else(|| first_face(&chain).and_then(with)) else { continue };
                 let tweaks = self.tweaks(used);
-                let own = face_style(style, tweaks);
+                let own = face_style(style, tweaks, &font);
                 let glyphs = self.shape_item(&font, text, r.clone(), &own, rtl, script);
                 let width = glyphs.iter().map(|g| g.x_advance).sum();
                 out.push(ShapedRun {
