@@ -210,26 +210,23 @@ pub(crate) fn supported(cx: &Cx, mime: &str) -> bool {
         "audio/aac" => return !cx.with_host(|h, _| h.can_play_type("audio/aac")).is_empty(),
         _ => {}
     }
-    let mut parts = lower.split(';');
-    let essence = parts.next().unwrap_or("").trim();
+    let essence = rsm_media::mime::essence(mime);
     if essence != "video/mp4" && essence != "audio/mp4" {
         return false;
     }
-    let codecs: Vec<String> = parts
-        .filter_map(|p| p.trim().strip_prefix("codecs=").map(|c| c.trim_matches(|c| c == '"' || c == '\'' || c == ' ').to_string()))
-        .flat_map(|c| c.split(',').map(|x| x.trim().to_string()).collect::<Vec<_>>())
-        .filter(|c| !c.is_empty())
-        .collect();
+    let codecs = rsm_media::mime::codecs_param(mime).unwrap_or_default();
     // Los que decodifican los decodificadores propios: Opus y FLAC siempre; VP9, como en WebM.
     let own = |c: &str| match c {
-        "opus" | "flac" => true,
+        "opus" | "Opus" | "flac" | "fLaC" => true,
         c => essence == "video/mp4" && c.starts_with("vp09.") && cx.with_host(|h, _| h.mse_webm(&format!("video/webm; codecs=\"{c}\""))),
     };
     let ours = |c: &str| {
         // HEVC solo si lo decodifica el proceso de GPU: lo dice `canPlayType` mas abajo.
-        let video = ["avc1", "avc3", "hev1", "hvc1"].iter().any(|v| c == *v || c.strip_prefix(v).is_some_and(|r| r.starts_with('.')));
+        // H.264 sin perfil no vale (como Chrome).
+        let video =
+            ["avc1", "avc3", "hev1", "hvc1"].iter().any(|v| c.strip_prefix(v).is_some_and(|r| r.starts_with('.') || (r.is_empty() && v.starts_with('h'))));
         // `mp4a` y `mp4a.40` sueltos no dicen que perfil de AAC es: no son un codec valido.
-        let audio = matches!(c, "mp4a.40.2" | "mp4a.40.5" | "mp4a.40.29" | "mp4a.67");
+        let audio = rsm_media::mime::mp4a_codec(c) == Some(rsm_media::mime::codec::AAC) && !rsm_media::mime::ambiguous(c);
         (video && essence == "video/mp4") || audio
     };
     // Sin `codecs` no se sabe que hay dentro: Chrome dice que no.

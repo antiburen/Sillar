@@ -105,16 +105,23 @@ pub fn essence(mime: &str) -> String {
     mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase()
 }
 
-/// Valor del parametro `codecs` de un tipo MIME, separado por comas.
-fn codecs_param(mime: &str) -> Option<Vec<String>> {
+/// Valor del parametro `codecs` de un tipo MIME, separado por comas y con sus mayusculas: como
+/// en Chrome, `opus` y `Opus` valen y `OPUS` no. Un hueco entre comas no es ningun codec.
+pub fn codecs_param(mime: &str) -> Option<Vec<String>> {
     for p in mime.split(';').skip(1) {
         let Some((k, v)) = p.split_once('=') else { continue };
         if k.trim().eq_ignore_ascii_case("codecs") {
-            let v = v.trim().trim_matches('"');
-            return Some(v.split(',').map(|c| c.trim().to_ascii_lowercase()).filter(|c| !c.is_empty()).collect());
+            let v = v.trim().trim_matches('"').trim();
+            return Some(if v.is_empty() { Vec::new() } else { v.split(',').map(|c| c.trim().to_string()).collect() });
         }
     }
     None
+}
+
+/// Cadenas que no dicen que perfil piden: Chrome contesta "maybe" en `canPlayType` (salvo con
+/// `vp9`), y que no en `MediaCapabilities`.
+pub fn ambiguous(codec: &str) -> bool {
+    matches!(codec, "avc1" | "avc3" | "mp4a.40" | "vp9" | "vp9.0" | "av01")
 }
 
 /// Nombre interno del codec que designa una cadena RFC 6381 dentro de `container`.
@@ -123,39 +130,44 @@ fn codec_name(container: Container, c: &str) -> Option<&'static str> {
     Some(match (container, head) {
         (Container::Mp4, "avc1" | "avc3") if avc_profile_decodes(c) => codec::H264,
         (Container::Mp4, "hev1" | "hvc1") => codec::HEVC,
-        (Container::Mp4, "mp4a") => match c {
-            "mp4a.40.2" | "mp4a.40.5" | "mp4a.40.29" | "mp4a.40.02" | "mp4a.40.05" | "mp4a.67" | "mp4a.40" | "mp4a" => codec::AAC,
-            "mp4a.69" | "mp4a.6b" | "mp4a.40.34" => codec::MP3,
-            _ => return None,
-        },
+        (Container::Mp4, "mp4a") => return mp4a_codec(c),
         (Container::Mp4, "mp3") => codec::MP3,
         // En MP4, como Chrome, solo la cadena completa (`vp09.PP.LL.DD`), no `vp9`.
         (Container::Mp4, "vp09") if vp9_profile(c).is_some() => codec::VP9,
-        (Container::Mp4, "opus") => codec::OPUS,
-        (Container::Mp4, "flac") => codec::FLAC,
+        (Container::Mp4, "opus" | "Opus") => codec::OPUS,
+        (Container::Mp4, "flac" | "fLaC") => codec::FLAC,
         (Container::WebM, "vp8") => codec::VP8,
-        (Container::WebM, "vp9" | "vp09") => codec::VP9,
-        (Container::WebM, "av01") => codec::AV1,
-        (Container::WebM, "opus") => codec::OPUS,
+        (Container::WebM, "vp9" | "vp09") if vp9_profile(c).is_some() => codec::VP9,
+        (Container::WebM, "av01") if av1_plays(c) => codec::AV1,
+        (Container::WebM, "opus" | "Opus") => codec::OPUS,
         (Container::WebM, "vorbis") => codec::VORBIS,
         (Container::Mp3, "mp3" | "mp4a") => codec::MP3,
         (Container::Adts, "aac" | "mp4a") => codec::AAC,
         (Container::Wav, "1") => codec::PCM,
-        (Container::Flac, "flac") => codec::FLAC,
+        (Container::Flac, "flac" | "fLaC") => codec::FLAC,
         _ => return None,
     })
 }
 
-/// Si el perfil que dice `avc1.PPCCLL` (o el antiguo `avc1.PP.LL`, en decimal) es de los que
+/// Si el perfil que dice `avc1.PPCCLL` (seis cifras hexadecimales, RFC 6381) es de los que
 /// decodifica el sistema: Baseline, Main y High. Sin perfil no hay nada que rechazar.
 fn avc_profile_decodes(c: &str) -> bool {
     let Some((_, rest)) = c.split_once('.') else { return true };
-    let profile = match rest.split_once('.') {
-        Some((p, level)) => p.parse::<u8>().ok().filter(|_| level.parse::<u8>().is_ok()),
-        None if rest.len() == 6 && rest.bytes().all(|b| b.is_ascii_hexdigit()) => u8::from_str_radix(&rest[..2], 16).ok(),
-        None => None,
-    };
+    let profile = (rest.len() == 6 && rest.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u8::from_str_radix(&rest[..2], 16).ok()).flatten();
     matches!(profile, Some(66 | 77 | 100))
+}
+
+/// El codec de `mp4a.OO[.A]` (RFC 6381): el tipo de objeto de MP4 en dos cifras hexadecimales y,
+/// con `40` (MPEG-4), el de audio en decimal: AAC LC, HE-AAC y HE-AACv2. `mp4a.40` no dice cual.
+pub fn mp4a_codec(c: &str) -> Option<&'static str> {
+    let rest = c.strip_prefix("mp4a.")?;
+    let (object, audio) = rest.split_once('.').map_or((rest, None), |(o, a)| (o, Some(a)));
+    Some(match (object.to_ascii_lowercase().as_str(), audio) {
+        ("40", None) | ("67", None) => codec::AAC,
+        ("40", Some(a)) if a.bytes().all(|b| b.is_ascii_digit()) && matches!(a.parse(), Ok(2u8 | 5 | 29)) => codec::AAC,
+        ("69" | "6b", None) => codec::MP3,
+        _ => return None,
+    })
 }
 
 /// Lo que el sistema decodifica de verdad: nombres de contenedor ([`Container::name`]) y de
@@ -205,17 +217,23 @@ impl Formats {
         match codecs_param(mime) {
             Some(list) if !list.is_empty() => {
                 // En MP4, FLAC y VP9 los decodifican los propios: VP9 de 8 bits siempre (por
-                // software o en la GPU) y el de 10 solo con la GPU.
-                let ours = |x: &str, n: &str| {
-                    c == Container::Mp4 && (n == codec::FLAC || (n == codec::VP9 && (vp9_profile(x) == Some(false) || self.vp9_hardware(true).is_some())))
-                };
+                // software o en la GPU). El de 10, en cualquier contenedor, solo con la GPU.
+                let ten_bit = |x: &str| vp9_profile(x) == Some(true);
+                let ours = |x: &str, n: &str| c == Container::Mp4 && (n == codec::FLAC || (n == codec::VP9 && !ten_bit(x)));
                 // Un tipo `audio/*` no lleva video.
                 let audio = essence(mime).starts_with("audio/");
                 let video = |n: &str| [codec::H264, codec::HEVC, codec::VP8, codec::VP9, codec::AV1].contains(&n);
-                if list.iter().all(|x| codec_name(c, x).is_some_and(|n| !(audio && video(n)) && (n == codec::PCM || ours(x, n) || self.has(n)))) {
-                    "probably"
-                } else {
-                    ""
+                let played = |x: &String| {
+                    codec_name(c, x).is_some_and(|n| {
+                        let decoded = n == codec::PCM || ours(x, n) || self.has(n) || (ten_bit(x) && c == Container::Mp4);
+                        !(audio && video(n)) && decoded && (!ten_bit(x) || self.vp9_hardware(true).is_some())
+                    })
+                };
+                match list.iter().all(played) {
+                    false => "",
+                    // `vp9` suelto es la excepcion de Chrome.
+                    true if list.iter().any(|x| ambiguous(x) && !x.starts_with("vp9")) => "maybe",
+                    true => "probably",
                 }
             }
             // El tipo ya dice el codec.
@@ -249,8 +267,8 @@ impl Formats {
         })
     }
 
-    /// `MediaSource.isTypeSupported` para WebM: VP9 (`vp9` o `vp09.PP.LL.DD...`, perfiles 0 y 2
-    /// de 8 y 10 bits) solo si el proceso de GPU decodifica ese perfil, y Opus y Vorbis (con los
+    /// `MediaSource.isTypeSupported` para WebM: VP9 (`vp9` o `vp09.PP.LL.DD...`, lo que dice
+    /// [`vp9_profile`]) solo si el proceso de GPU decodifica ese perfil, y Opus y Vorbis (con los
     /// decodificadores propios) siempre. `audio/webm` solo con audio. Sin codecs no se promete
     /// nada.
     pub fn mse_webm(&self, mime: &str) -> bool {
@@ -261,13 +279,14 @@ impl Formats {
         let Some(list) = codecs_param(mime).filter(|l| !l.is_empty()) else { return false };
         let (mut vp9, mut ten_bit) = (false, false);
         for c in &list {
-            match vp9_profile(c) {
+            // `vp9.0` lo admite `canPlayType`, pero no `MediaSource` (como Chrome).
+            match vp9_profile(c).filter(|_| c != "vp9.0") {
                 Some(_) if e == "audio/webm" => return false,
                 Some(t) => {
                     vp9 = true;
                     ten_bit |= t;
                 }
-                None if c == "opus" || c == "vorbis" => {}
+                None if matches!(c.as_str(), "opus" | "Opus" | "vorbis") => {}
                 None => return false,
             }
         }
@@ -306,33 +325,80 @@ pub fn mse_vp9_name(ten_bit: bool, width: u32, height: u32) -> String {
     format!("{}:{width}x{height}", if ten_bit { "mse-vp9-10" } else { "mse-vp9" })
 }
 
-/// Perfil de una cadena de codec VP9: `Some(false)` 8 bits (perfil 0), `Some(true)` 10 bits
-/// (perfil 2), `None` si no es VP9 o pide otra cosa (perfiles 1 y 3, 12 bits, un nivel que no
-/// existe, campos mal escritos).
+/// Un campo decimal de `n` cifras justas.
+fn digits(field: &str, n: usize) -> Option<u8> {
+    (field.len() == n && field.bytes().all(|b| b.is_ascii_digit())).then(|| field.parse().ok()).flatten()
+}
+
+/// Las primarias y la transferencia que existen (ISO/IEC 23091-4).
+fn color_exists(primaries: u8, transfer: u8) -> bool {
+    matches!(primaries, 1 | 2 | 4..=12 | 22) && matches!(transfer, 1 | 2 | 4..=18)
+}
+
+/// Lo que no se pinta bien: no hay mapeo de tonos para PQ (16) ni HLG (18), y de las matrices
+/// solo las de BT.601, BT.709 y BT.2020 sin luminancia constante, y sus parientes.
+fn color_painted(transfer: u8, matrix: u8) -> bool {
+    !matches!(transfer, 16 | 18) && matches!(matrix, 1 | 2 | 4..=7 | 9)
+}
+
+/// Lo que se reproduce de una cadena de codec VP9: `Some(false)` 8 bits (perfil 0), `Some(true)`
+/// 10 bits (perfil 2), `None` si no es VP9, esta mal escrita o pide algo que no se pinta bien
+/// (perfiles 1 y 3, 12 bits y HDR).
+///
+/// `vp09.PP.LL.DD[.CC.cp.tc.mc.FF]`, como la define VP9 en ISO-BMFF: cada campo con dos cifras, y
+/// los cinco ultimos o todos o ninguno.
 fn vp9_profile(c: &str) -> Option<bool> {
     if c == "vp9" || c == "vp9.0" {
         return Some(false);
     }
-    let mut f = c.strip_prefix("vp09.")?.split('.');
-    let num = |s: Option<&str>| s.filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse::<u8>().ok());
-    let (profile, level, depth) = (num(f.next())?, num(f.next())?, num(f.next())?);
-    const LEVELS: [u8; 14] = [10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 52, 60, 61, 62];
-    if !LEVELS.contains(&level) {
+    let mut values = [0, 0, 0, 1, 1, 1, 1, 0];
+    let mut n = 0;
+    for field in c.strip_prefix("vp09.")?.split('.') {
+        *values.get_mut(n)? = digits(field, 2)?;
+        n += 1;
+    }
+    if n != 3 && n != 8 {
         return None;
     }
-    // Lo demas (croma, primarios, transferencia, matriz, rango) es opcional y no cambia nada aqui
-    // salvo el submuestreo: solo 4:2:0 (0 o 1).
-    if let Some(chroma) = f.next() {
-        let c = num(Some(chroma))?;
-        if c > 1 {
-            return None;
-        }
+    let [profile, level, depth, chroma, primaries, transfer, matrix, range] = values;
+    const LEVELS: [u8; 14] = [10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 52, 60, 61, 62];
+    // El submuestreo y los bits los fija el perfil: con 0 y 2 es 4:2:0 (0 o 1). La matriz 0 (RGB)
+    // pide 4:4:4, asi que aqui no cabe.
+    if !LEVELS.contains(&level) || chroma > 1 || range > 1 || !color_exists(primaries, transfer) || !color_painted(transfer, matrix) {
+        return None;
     }
     match (profile, depth) {
         (0, 8) => Some(false),
         (2, 10) => Some(true),
         _ => None,
     }
+}
+
+/// Si la cadena de codec AV1 esta bien escrita (AV1 en ISO-BMFF:
+/// `av01.P.LLT.DD[.M.CCC.cp.tc.mc.F]`, los seis ultimos o todos o ninguno) y no pide HDR. Quien
+/// decodifica es el del sistema; `av01` solo no dice el perfil.
+fn av1_plays(c: &str) -> bool {
+    if c == "av01" {
+        return true;
+    }
+    let Some(rest) = c.strip_prefix("av01.") else { return false };
+    let fields: Vec<&str> = rest.split('.').take(10).collect();
+    if fields.len() != 3 && fields.len() != 9 {
+        return false;
+    }
+    let profile = digits(fields[0], 1).filter(|p| *p <= 2);
+    let level = fields[1].strip_suffix(['M', 'H']).and_then(|l| digits(l, 2)).filter(|l| *l <= 31);
+    let depth = digits(fields[2], 2).filter(|d| matches!(d, 8 | 10) || (*d == 12 && profile == Some(2)));
+    let color = fields.len() == 3 || {
+        let chroma = matches!(fields[4].as_bytes(), [b'0' | b'1', b'0' | b'1', b'0'] | [b'1', b'1', b'1'..=b'3']);
+        let pair = digits(fields[5], 2).zip(digits(fields[6], 2));
+        digits(fields[3], 1).is_some_and(|m| m <= 1)
+            && chroma
+            && pair.is_some_and(|(p, t)| color_exists(p, t))
+            && pair.zip(digits(fields[7], 2)).is_some_and(|((_, t), m)| m == 0 || color_painted(t, m))
+            && digits(fields[8], 1).is_some_and(|f| f <= 1)
+    };
+    profile.is_some() && level.is_some() && depth.is_some() && color
 }
 
 #[cfg(test)]
@@ -420,11 +486,11 @@ mod tests {
         assert_eq!(f.can_play_type("video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\""), "probably");
         assert_eq!(f.can_play_type("video/mp4; codecs=\"hev1.1.6.L93.B0\""), "");
         assert_eq!(f.can_play_type("video/mp4; codecs=\"av01.0.05M.08\""), "");
-        for (codec, played) in [("avc1", true), ("avc1.4d401f", true), ("avc3.640028", true), ("avc1.66.30", true)] {
-            assert_eq!(f.can_play_type(&format!("video/mp4; codecs={codec}")) == "probably", played, "{codec}");
+        for (codec, said) in [("avc1", "maybe"), ("avc1.4d401f", "probably"), ("avc3.640028", "probably"), ("avc1.42e01e", "probably")] {
+            assert_eq!(f.can_play_type(&format!("video/mp4; codecs={codec}")), said, "{codec}");
         }
         // Perfiles que no existen o que el sistema no decodifica (High 10), y cadenas rotas.
-        for codec in ["avc1.999999", "avc1.6e001f", "avc1.42E0", "avc1.zzzzzz", "avc1."] {
+        for codec in ["avc1.999999", "avc1.6e001f", "avc1.42E0", "avc1.zzzzzz", "avc1.", "avc1.66.30", "AVC1.42E01E", "avc1.42E01E,"] {
             assert_eq!(f.can_play_type(&format!("video/mp4; codecs={codec}")), "", "{codec}");
         }
         assert_eq!(f.can_play_type("audio/mpeg"), "probably");
@@ -467,6 +533,97 @@ mod tests {
         let mut names = all().names().to_vec();
         names.push("vp9".into());
         assert_eq!(Formats::new(names).can_play_type("video/webm; codecs=\"vp09.00.10.08, opus\""), "probably");
+    }
+
+    /// Las cadenas que dicen las normas de cada codec, y de ellas las que se reproducen.
+    #[test]
+    fn codec_strings_follow_their_specifications() {
+        let mut names = all().names().to_vec();
+        names.extend([mse_vp9_name(false, 8192, 4352), mse_vp9_name(true, 4096, 2304)]);
+        let f = Formats::new(names.clone());
+        for (codec, said) in [
+            ("vp09.00.10.08", true),
+            ("vp09.02.10.10", true),
+            ("vp09.00.10.08.00.01.01.01.00", true),
+            ("vp09.00.10.08.01.22.01.01.00", true),
+            ("vp09.00.10.08.01.09.14.09.00", true),
+            ("vp09.02.51.10.01.09.01.09.00", true),
+            // Mal escritas: dos cifras, los cinco campos de color o ninguno, sin huecos.
+            ("vp09.0.10.08", false),
+            ("vp09.000.10.08", false),
+            ("vp09.00.10.8", false),
+            ("vp09.00.10.08.1", false),
+            ("vp09.00.10.08.01", false),
+            ("vp09.00.10.08.01.01.01.01", false),
+            ("vp09.00.10.08.01.01.01.01.00.00", false),
+            ("vp09.00.10.08.", false),
+            ("vp09.00..08", false),
+            ("VP09.00.10.08", false),
+            // Valores que no existen.
+            ("vp09.02.51.10.01.09.99.99.00", false),
+            ("vp09.00.63.08", false),
+            ("vp09.04.10.08", false),
+            ("vp09.00.10.10", false),
+            ("vp09.02.10.08", false),
+            ("vp09.00.10.08.02.01.01.01.00", false),
+            ("vp09.00.10.08.04.01.01.01.00", false),
+            ("vp09.00.10.08.01.03.01.01.00", false),
+            ("vp09.00.10.08.01.01.03.01.00", false),
+            ("vp09.00.10.08.01.01.19.01.00", false),
+            ("vp09.00.10.08.01.01.01.00.00", false),
+            ("vp09.00.10.08.01.01.01.15.00", false),
+            ("vp09.00.10.08.01.01.01.01.02", false),
+            // Existen, pero no se pintan: 4:4:4, 12 bits, HDR y otras matrices.
+            ("vp09.01.10.08", false),
+            ("vp09.02.10.12", false),
+            ("vp09.02.51.10.01.09.16.09.00", false),
+            ("vp09.02.51.10.01.09.18.09.00", false),
+            ("vp09.00.10.08.01.01.01.14.00", false),
+        ] {
+            assert_eq!(f.mse_webm(&format!("video/webm; codecs=\"{codec}\"")), said, "{codec}");
+            assert_eq!(f.can_play_type(&format!("video/mp4; codecs=\"{codec}\"")) == "probably", said, "{codec}");
+        }
+        assert!(f.mse_webm("audio/webm; codecs=\"Opus\""));
+        for no in ["video/webm; codecs=\"VP9\"", "video/webm; codecs=\"vp9.0\"", "audio/webm; codecs=\"OPUS\"", "audio/webm; codecs=\"VORBIS\""] {
+            assert!(!f.mse_webm(no), "{no}");
+        }
+        for (mime, said) in [
+            ("audio/mp4; codecs=\"mp4a.40\"", "maybe"),
+            ("audio/mp4; codecs=\"mp4a\"", ""),
+            ("audio/mp4; codecs=\"mp4a.40.02\"", "probably"),
+            ("audio/mp4; codecs=\"mp4a.40.34\"", ""),
+            ("audio/mp4; codecs=\"mp4a.40.+2\"", ""),
+            ("audio/mp4; codecs=\"MP4A.40.2\"", ""),
+            ("audio/mp4; codecs=\"mp4a.6B\"", "probably"),
+            ("audio/mp4; codecs=\"mp4a.6b\"", "probably"),
+            ("audio/mp4; codecs=\"mp4a.67.3\"", ""),
+            ("audio/mp4; codecs=\"FLAC\"", ""),
+            ("Video/MP4; CODECS=\"avc1.42E01E\"", "probably"),
+            ("video/mp4; codecs=\"avc1.42E01E,\"", ""),
+            ("video/mp4; codecs=\"\"", "maybe"),
+        ] {
+            assert_eq!(f.can_play_type(mime), said, "{mime}");
+        }
+        // AV1, con un decodificador en el sistema.
+        names.push("av1".into());
+        let av1 = Formats::new(names);
+        for (codec, said) in [
+            ("av01", "maybe"),
+            ("av01.0.05M.08", "probably"),
+            ("av01.0.05M.10.0.110.01.01.01.0", "probably"),
+            ("av01.2.19H.12", "probably"),
+            ("av01.0.05M.12", ""),
+            ("av01.3.05M.08", ""),
+            ("av01.0.5M.08", ""),
+            ("av01.0.32M.08", ""),
+            ("av01.0.05X.08", ""),
+            ("av01.0.05M.08.0.110", ""),
+            ("av01.0.05M.08.0.112.01.01.01.2", ""),
+            ("av01.0.05M.10.0.110.09.16.09.0", ""),
+            ("av01.9.99X.99", ""),
+        ] {
+            assert_eq!(av1.can_play_type(&format!("video/webm; codecs=\"{codec}\"")), said, "{codec}");
+        }
     }
 
     #[test]

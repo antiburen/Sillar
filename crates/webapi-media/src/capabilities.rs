@@ -78,10 +78,50 @@ fn parse_mime(mime: &str, video: bool) -> Option<Vec<String>> {
     Some(codecs)
 }
 
-/// Se decodifica: un solo codec (o ninguno si el tipo ya lo dice) y que lo digan
+/// Los contenedores que ya dicen su unico codec: no admiten parametros.
+const SINGLE_CODEC: [&str; 6] = ["audio/mpeg", "audio/mp3", "audio/aac", "audio/aacp", "audio/flac", "audio/x-flac"];
+/// Los que admiten varios: hay que decir cual, y solo uno. WAV puede ir sin decirlo.
+const MANY_CODECS: [&str; 11] = [
+    "video/mp4",
+    "audio/mp4",
+    "video/webm",
+    "audio/webm",
+    "video/ogg",
+    "audio/ogg",
+    "application/ogg",
+    "video/x-matroska",
+    "audio/x-matroska",
+    "video/quicktime",
+    "audio/x-m4a",
+];
+
+/// "Check MIME type validity" de Media Capabilities: un tipo MIME bien escrito y, en los
+/// contenedores, solo el parametro `codecs` con un codec. Los demas tipos (los de RTP, con
+/// `webrtc`) llevan los parametros de su codec.
+fn valid_mime(mime: &str) -> bool {
+    let token = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+    let mut parts = mime.split(';');
+    let essence = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+    if !essence.split_once('/').is_some_and(|(a, b)| token(a) && token(b)) {
+        return false;
+    }
+    let Some(params) = parts.map(|p| p.split_once('=')).collect::<Option<Vec<_>>>() else { return false };
+    let essence = essence.as_str();
+    let (single, many) = (SINGLE_CODEC.contains(&essence), MANY_CODECS.contains(&essence));
+    match params[..] {
+        [] => !many,
+        [(k, v)] if many => {
+            let v = v.trim().trim_matches('"').trim();
+            k.trim().eq_ignore_ascii_case("codecs") && !v.is_empty() && !v.contains(',')
+        }
+        _ => !single && !many,
+    }
+}
+
+/// Se decodifica: que no sea un nombre ambiguo y que lo digan
 /// `MediaSource.isTypeSupported` o `canPlayType` ("probably").
 fn decodes(cx: &Cx, t: &Track, video: bool, mse: bool) -> bool {
-    if parse_mime(&t.mime, video).is_none_or(|c| c.len() > 1) {
+    if parse_mime(&t.mime, video).is_none_or(|c| c.iter().any(|c| rsm_media::mime::ambiguous(c))) {
         return false;
     }
     if mse { crate::mse::supported(cx, &t.mime) } else { cx.with_host(|h, _| h.can_play_type(&t.mime)) == "probably" }
@@ -150,13 +190,17 @@ fn tracks_ok(cx: &Cx, rt: &mut Runtime, m: &str, audio: &Option<Track>, video: &
         return Err(fail(cx, rt, m, "The configuration dictionary has neither |video| nor |audio| specified and needs at least one of them."));
     }
     // `video/foo` vale como video (y no se decodifica); `text/html` o `audio/mp4` no.
-    let family = |t: &Track, top: &str| {
-        t.mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase().split_once('/').is_some_and(|(a, b)| a == top && !b.is_empty())
+    // `application/ogg` vale segun el codec que diga.
+    let family = |t: &Track, top: &str, ogg: &[&str]| {
+        let mut parts = t.mime.split(';');
+        let essence = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+        let mut named = || parts.next().and_then(|p| p.split_once('=')).is_some_and(|(_, v)| ogg.contains(&v.trim().trim_matches('"')));
+        valid_mime(&t.mime) && (essence.split_once('/').is_some_and(|(a, _)| a == top) || (essence == "application/ogg" && named()))
     };
-    if video.as_ref().is_some_and(|v| !family(v, "video")) {
+    if video.as_ref().is_some_and(|v| !family(v, "video", &["theora", "vp8"])) {
         return Err(fail(cx, rt, m, "The video configuration dictionary is not valid."));
     }
-    if audio.as_ref().is_some_and(|a| !family(a, "audio")) {
+    if audio.as_ref().is_some_and(|a| !family(a, "audio", &["flac", "opus", "vorbis"])) {
         return Err(fail(cx, rt, m, "The audio configuration dictionary is not valid."));
     }
     Ok(())
