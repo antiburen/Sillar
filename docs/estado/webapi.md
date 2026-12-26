@@ -448,8 +448,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   ignora) y lanza `TypeError` con una palabra distinta de `normal`.
   `getAnimations()` da todas las ligadas que no estan canceladas, tambien las acabadas sin relleno: en una linea que
   puede volver atras siguen en curso (web-animations-1 4.6.6).
-  Un guion que recorre muchas animaciones cambiandolas, cada una con su propia linea, paga en cuadratico porque cada
-  linea se mide despues de aplicar el cambio anterior (`pause()` a 1.000: 0,44 s; con una linea comun, 0,06 s).
+  Un guion que recorre muchas animaciones de CSS ligadas cambiandolas sigue pagando mas que en proporcion (`pause()` a
+  1.000, cada una con su vista: 0,3 s); con las de guion las lineas se miden de una vez.
   Se miden una vez por fotograma en el hilo de la página, así que al desplazar van un fotograma por detrás del
   compositor y se quedan quietas mientras un guion ocupa el hilo (Chrome las mueve en el compositor, y sin
   recalcular el estilo cuando solo cambian `transform` u `opacity`: aqui aun no). Al imprimir, las

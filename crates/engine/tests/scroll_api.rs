@@ -336,6 +336,25 @@ fn una_linea_de_vista_por_elemento_se_activa_entera_en_un_fotograma() {
 }
 
 #[test]
+fn recorrer_muchas_con_linea_propia_no_mide_tras_cada_cambio() {
+    let mut t = page("#c div { width: 2px; height: 2px }");
+    run(
+        &mut t,
+        "var all = []; for (let i = 0; i < 300; i++) { const e = c.appendChild(document.createElement('div')); all.push(e.animate(both, { timeline: new ViewTimeline({ subject: e }) })); }",
+    );
+    turn(&mut t);
+    turn(&mut t);
+    let before = t.page.layout_passes();
+    run(&mut t, "all.forEach(a => a.pause())");
+    assert!(t.page.layout_passes() - before <= 4, "{}", t.page.layout_passes() - before);
+    assert_eq!(run(&mut t, "[all.filter(a => a.playState === 'paused').length, typeof all[299].currentTime.value].join(' ')"), "300 number");
+    turn(&mut t);
+    run(&mut t, "all.forEach(a => a.play())");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "all.filter(a => a.playState === 'running').length + ''"), "300");
+}
+
+#[test]
 fn numeros_que_no_caben() {
     let mut t = page("");
     run(&mut t, "var tl = new ScrollTimeline({ source: s }), a = u.animate(both, { timeline: tl }), d = w.animate(both, 1000)");

@@ -532,8 +532,20 @@
       if (c.key !== key) { c.key = key; c.by = { __proto__: null }; }
       return c.by;
     };
+    // Se ha mandado algo al motor desde la ultima medida; el instante en que eso ya costo una, y el
+    // instante en que se midieron todas.
+    let sent = false, dirtied = null, batched = null;
     const sample = (l, name, rs, re) => {
       const by = cached(l);
+      if (by[name] === undefined && sent) {
+        sent = false;
+        // Un guion que cambia una animacion y mide otra linea, por segunda vez en el mismo
+        // instante, esta recorriendolas: se miden de una vez todas las que se usan, como la norma
+        // (que las actualiza juntas), y no una tras cada cambio. Una vez por instante.
+        const key = stamp();
+        if (dirtied === key && batched !== key) { batched = key; scrolled.forEach(o => prime(A.get(o))); }
+        dirtied = key;
+      }
       let v = by[name];
       if (v === undefined) v = by[name] = apply(hostSample, H, [l.kind, l.node, l.axis, l.start, l.end, rs, re]);
       return v;
@@ -888,6 +900,7 @@
       if (!node) return;
       const clock = l ? clockOf(s) : null;
       const ct = l ? 0 : currentTime(s);
+      sent = true;
       if (remove || (l ? clock === null : ct === null) || s.replace === 'removed') { scrolled.delete(o); hostSet(node, s.id, null); return; }
       // En una linea de desplazamiento, en fracciones de su tramo.
       const t = l ? shared(e.timing, 1) : e.timing;
