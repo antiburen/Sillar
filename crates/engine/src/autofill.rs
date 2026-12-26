@@ -14,21 +14,11 @@ use crate::page::Doc;
 use rsm_dom::{Document, NodeId};
 use rsm_gfx::IRect;
 
+pub use rsm_engine_host::FocusedField;
 pub use rsm_formvalue::autofill::{FieldInfo, FormKind, MAX_VALUE, Role, Submitted, classify, submitted};
 
 /// Campos de un formulario que se examinan.
 const MAX_FIELDS: usize = 256;
-
-/// Campo con el foco que se puede rellenar.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FocusedField {
-    /// Identificador que el anfitrion devuelve al pedir el relleno.
-    pub id: u32,
-    pub role: Role,
-    /// Caja del campo en pixeles fisicos de la pagina.
-    pub rect: IRect,
-    pub form: FormKind,
-}
 
 /// Estado del autorrelleno de un documento.
 #[derive(Default)]

@@ -110,7 +110,7 @@ stay in the core (`net.rs`); the core and `rsm-webapi-cache` call it through the
 `Storage`) went to `rsm-webapi-data`; their types and what other areas do with them stay in the core (`data.rs`).
 
 **Later (done, move only):** the pure part of the engine's autofill (roles of the fields and what was submitted) went to
-`rsm-formvalue` (`autofill`). `FocusedField`, the state and what reads the document stay in `rsm-engine`.
+`rsm-formvalue` (`autofill`). The state and what reads the document stay in `rsm-engine`.
 
 **Later (done, move only):** the web fonts of a document went to `rsm-webfonts`, and the decoding threads with `Waker`
 to `rsm-pool`, both out of `rsm-engine`.
@@ -231,6 +231,9 @@ with them and `rsm_engine::limits` re-exports them. The engine drops from 19 900
 **Done later (move only):** `rsm-compose` (`compose` and `display`, on gfx, layout and text), in layer 4; the engine
 re-exports it as `rsm_engine::compose`, and `limits` re-exports `MAX_FRAMES`.
 
+**Done later (move only):** the `Host` contract (`host.rs`, with the clipboard types and `FocusedField`) went to
+`rsm-engine-host`, in layer 7; the engine re-exports it as `rsm_engine::host`.
+
 **Phase 2 (designed, not executed; changes code):**
 - `rsm-svg` (done, about 3 600 lines): the view is behind a small trait (`Resources`: base URL, the page's
   images and the sprites of `<use href=file#id>`) that the engine implements; `hit::refine` and the box
@@ -239,8 +242,8 @@ re-exports it as `rsm_engine::compose`, and `limits` re-exports `MAX_FRAMES`.
   to other origins) and `MAX_SVG_ITEMS` and `MAX_SVG_BYTES` moved with the same values.
 - `rsm-pictures` (done, move only, about 850 lines): `images` and `handoff`, in layer 5; the engine lends it its
   decoding threads.
-- `rsm-resources` (`images`, `fonts`, `preload`, `pool`, about 1 470): they first need a base with the engine's `Host`
-  and `Waker` (today `host.rs`, which uses `autofill` and `compose`). `pictures` depends on `page` and
+- `rsm-resources` (`images`, `fonts`, `preload`, `pool`, about 1 470): their base (`Host` in `rsm-engine-host`, `Waker`
+  in `rsm-pool`) is already outside the engine. `pictures` depends on `page` and
   `view` and stays in the engine.
 Measured: `canvas2d` depends on nothing in the crate; `anim` only on `limits`; `edit`, `fieldtext`, `forms`,
 `selection` only on `limits` and `util`; `svg` on `limits`, `util` and `view` (one type).

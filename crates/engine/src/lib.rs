@@ -38,7 +38,9 @@ mod form_memory;
 mod frames;
 mod frameset;
 mod hooks;
-pub mod host;
+pub mod host {
+    pub use rsm_engine_host::*;
+}
 // El almacen de imagenes con su ruta de siempre (`crate::images`).
 use rsm_pictures as images;
 mod input;

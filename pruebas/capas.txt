@@ -160,11 +160,14 @@ crate rsm-engine-highlight 6 rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-
 # El audio y el video de un documento sin el documento: encima de la API web de medios, debajo del motor.
 crate rsm-engine-media 6 rsm-compose rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-media rsm-strings rsm-text rsm-url rsm-webapi-host rsm-webapi-media
 
+# El contrato con quien incrusta el motor (`Host` y sus tipos): sin el motor, sin red y sin protocolo.
+crate rsm-engine-host 7 rsm-drag rsm-engine-media rsm-formvalue rsm-gfx rsm-js rsm-media rsm-pool rsm-text rsm-webapi-core rsm-webapi-host
+
 # Capa 8: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
 # rsm-sys (docs/CRATE-SPLIT.md).
 crate rsm-engine-svg 6 rsm-css rsm-dom rsm-gfx rsm-layout rsm-smil rsm-svg rsm-text rsm-webapi-host
-crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-svg rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
+crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-host rsm-engine-svg rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
 crate rsm-host       8  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-drag rsm-headerpolicy rsm-html rsm-opfs rsm-host-sw
@@ -200,6 +203,7 @@ prohibido rsm-pdf        rsm-net rsm-js rsm-dom rsm-webapi rsm-engine rsm-protoc
 prohibido rsm-cache      rsm-js rsm-webapi rsm-webapi-core
 prohibido rsm-renderer   rsm-cache
 prohibido rsm-engine     rsm-cache
+prohibido rsm-engine-host rsm-net rsm-protocol rsm-sys-capture rsm-sys-gpu rsm-cache
 prohibido rsm-webapi     rsm-cache
 prohibido rsm-webapi-cache rsm-cache
 
@@ -223,6 +227,7 @@ excepcion rsm-webapi-forms    2655  2027-06-30  sin los dialogos (rsm-webapi-dia
 excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
 excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion rsm-engine-host        1460  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-host-sw           1372  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-webapi-codecs   2831  2027-06-30  sin los decodificadores: su tamano mas un 10 %
 excepcion rsm-webapi-decoders 4031  2027-06-30  crate nuevo: su tamano al separarlo de rsm-webapi-codecs mas un 10 %

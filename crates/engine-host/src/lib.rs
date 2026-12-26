@@ -1,20 +1,23 @@
 //! Lo que el motor pide al proceso que lo aloja y los tipos con los que se comunican.
 //!
-//! Todo es asincrono: las respuestas llegan por los metodos de [`crate::Page`] con el
+//! Todo es asincrono: las respuestas llegan por los metodos de `Page` con el
 //! identificador devuelto. El anfitrion decide la politica (iniciador, cookies, origenes
 //! permitidos); el motor solo describe lo que la pagina pide.
 //!
 //! Coordenadas: pixeles fisicos de la pagina, con la escala del dispositivo incluida.
 
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+
 pub use rsm_engine_media::{MediaCors, MediaPanel, PictureInPictureAsk};
 use rsm_gfx::{DisplayList, IRect};
 use rsm_text::FontDb;
-pub use rsm_webapi::{MseCodec, MseRequest};
+pub use rsm_webapi_host::host::{MseCodec, MseRequest};
 use std::sync::Arc;
 
 pub type RequestId = u32;
 
-/// Despierta al hilo del motor desde otro hilo; provoca una llamada a [`crate::Page::tick`].
+/// Despierta al hilo del motor desde otro hilo; provoca una llamada a `Page::tick`.
 pub use rsm_pool::Waker;
 
 /// Parametros de creacion de una pagina.
@@ -28,8 +31,8 @@ pub struct PageOptions {
     pub visible: bool,
     pub dark: bool,
     pub reduced_motion: bool,
-    /// El anfitrion presenta la pagina con un [`crate::compose::Composer`]: recoge lo grabado
-    /// con [`crate::Page::commit`] y avisa de los desplazamientos con [`crate::Page::scrolled`].
+    /// El anfitrion presenta la pagina con un `Composer`: recoge lo grabado
+    /// con `Page::commit` y avisa de los desplazamientos con `Page::scrolled`.
     pub composited: bool,
     pub waker: Waker,
 }
@@ -120,7 +123,7 @@ impl ReferrerPolicy {
     }
 }
 
-pub use rsm_webapi::Priority;
+pub use rsm_webapi_host::host::Priority;
 
 /// Peticion de un subrecurso. Las del propio motor son siempre `GET` sin cabeceras ni cuerpo;
 /// las de los scripts (`fetch`, XHR) traen lo que pidio la pagina, que el anfitrion valida.
@@ -152,7 +155,7 @@ pub struct FetchRequest {
     pub paced: bool,
     /// Lo que la pagina dice de su urgencia.
     pub priority: Priority,
-    /// Hay quien escucha la subida: se avisa de lo enviado ([`Page::upload_sent`]).
+    /// Hay quien escucha la subida: se avisa de lo enviado (`Page::upload_sent`).
     pub progress: bool,
     /// Archivos elegidos que van dentro de `body`: el navegador pone ahi sus bytes.
     pub files: Vec<FileSpan>,
@@ -225,12 +228,10 @@ pub struct NavigationRequest {
     pub files: Vec<FileSpan>,
 }
 
-pub use rsm_webapi::{ChosenFile, FileSpan};
+pub use rsm_webapi_host::files::{ChosenFile, FileSpan};
 
-pub use crate::clipboard::{Clipboard, ClipboardImage, ClipboardOutcome};
-pub use rsm_webapi::{
-    FrameLink, FrameSel, FrameTree, NamedBase, PageBudget, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice, validate_message,
-};
+pub use rsm_webapi_core::{PageBudget, validate_message};
+pub use rsm_webapi_host::host::{FrameLink, FrameSel, FrameTree, NamedBase, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice};
 
 /// Lo que un documento pide cargar en uno de sus marcos.
 #[derive(Debug, Clone)]
@@ -341,7 +342,7 @@ pub struct ContextMedia {
     pub in_pip: bool,
 }
 
-/// Lo pulsado en esos controles (ver [`crate::Page::media_button`]).
+/// Lo pulsado en esos controles (ver `Page::media_button`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaButton {
     Play,
@@ -353,7 +354,7 @@ pub enum MediaButton {
     SeekTo(u64),
 }
 
-/// Lo elegido en ese menu (ver [`crate::Page::media_menu`]).
+/// Lo elegido en ese menu (ver `Page::media_menu`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaMenuAction {
     Loop,
@@ -399,7 +400,7 @@ pub enum Key {
     Other,
 }
 
-/// Adonde lleva el tabulador desde un documento ([`crate::Page::take_tab_step`]).
+/// Adonde lleva el tabulador desde un documento (`Page::take_tab_step`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabStep {
     /// Se queda en el documento.
@@ -410,7 +411,7 @@ pub enum TabStep {
     Out,
 }
 
-/// Donde esta el foco de la pestana respecto a un documento ([`crate::Page::set_frame_focus`]).
+/// Donde esta el foco de la pestana respecto a un documento (`Page::set_frame_focus`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameFocus {
     /// Lo tiene este documento.
@@ -532,7 +533,7 @@ pub trait Host {
     fn fetch(&mut self, req: FetchRequest) -> RequestId;
     /// Como [`Host::fetch`], con las fuentes de `connect-src` del documento: el anfitrion no
     /// sigue una redireccion a donde no dejan conectar (y lo avisa con
-    /// [`crate::Page::fetch_blocked`]). Solo restringen.
+    /// `Page::fetch_blocked`). Solo restringen.
     fn fetch_csp(&mut self, req: FetchRequest, csp_src: Vec<Vec<String>>) -> RequestId {
         let _ = csp_src;
         self.fetch(req)
@@ -553,7 +554,7 @@ pub trait Host {
         let _ = (origin, dns_only, anonymous);
     }
     /// Abre el WebSocket `socket` (numero unico en el documento). Lo que llegue de el entra
-    /// con [`crate::Page::ws_notice`].
+    /// con `Page::ws_notice`.
     fn ws_open(&mut self, socket: u32, worker: u32, url: &str, protocols: &[String]) {
         let _ = (socket, worker, url, protocols);
     }
@@ -570,7 +571,7 @@ pub trait Host {
     /// Icono RGBA no premultiplicado, de 64x64 como mucho.
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>);
     fn set_cursor(&mut self, cursor: Cursor);
-    /// El integrador admite arrastrar y soltar (ver [`crate::Page::drag`]).
+    /// El integrador admite arrastrar y soltar (ver `Page::drag`).
     fn drag_enabled(&self) -> bool {
         false
     }
@@ -588,14 +589,14 @@ pub trait Host {
     fn warn(&mut self, message: &str, source: &str);
     /// Escribe en el portapapeles: la respuesta a Copiar o Cortar (`command_id`) o lo que pide
     /// un script (`command_id` 0). Con `request` distinto de 0 se contesta con
-    /// [`crate::Page::clipboard_reply`].
+    /// `Page::clipboard_reply`.
     fn clipboard_write(&mut self, command_id: u32, request: u32, data: Clipboard);
     /// Un script quiere leer el portapapeles (con la imagen si `image`).
     fn clipboard_read(&mut self, request: u32, image: bool);
     /// Cambio de entrada del historial sin cambiar de documento.
-    fn same_document_navigation(&mut self, update: &rsm_webapi::HistoryUpdate);
+    fn same_document_navigation(&mut self, update: &rsm_webapi_host::host::HistoryUpdate);
     /// Lo que la Navigation API pide al historial.
-    fn history_command(&mut self, command: rsm_webapi::HistoryCommand) {
+    fn history_command(&mut self, command: rsm_webapi_host::host::HistoryCommand) {
         let _ = command;
     }
     /// El foco esta en un campo editable, con el cursor en `caret`.
@@ -621,7 +622,7 @@ pub trait Host {
     /// `location.reload()`.
     fn reload(&mut self) {}
     /// Carga algo en el marco `key` del documento, creandolo si no existia. El anfitrion
-    /// avisa con [`crate::Page::frame_loaded`] al terminar.
+    /// avisa con `Page::frame_loaded` al terminar.
     fn frame_navigate(&mut self, key: u32, req: FrameRequest) {
         let _ = (key, req);
     }
@@ -657,8 +658,8 @@ pub trait Host {
         let _ = port;
     }
     /// `new SharedWorker`: el navegador lo conecta. Si no puede, la respuesta llega con
-    /// [`crate::Page::shared_worker_error`].
-    fn shared_worker(&mut self, request: rsm_webapi::SharedWorkerRequest) {
+    /// `Page::shared_worker_error`.
+    fn shared_worker(&mut self, request: rsm_webapi_host::host::SharedWorkerRequest) {
         let _ = request;
     }
     /// En la pagina oculta de un `SharedWorker`: su hilo termino, o su script no cargo.
@@ -666,12 +667,12 @@ pub trait Host {
         let _ = failed;
     }
     /// Mensajes de IndexedDB del documento (`ctx` 0) o de un worker suyo para el navegador;
-    /// las respuestas llegan con [`crate::Page::idb_message`].
+    /// las respuestas llegan con `Page::idb_message`.
     fn idb_send(&mut self, ctx: u32, data: Vec<u8>) {
         let _ = (ctx, data);
     }
     /// Mensajes de Cache Storage del documento (`ctx` 0) para el navegador; las respuestas llegan
-    /// con [`crate::Page::cache_message`].
+    /// con `Page::cache_message`.
     fn cache_send(&mut self, ctx: u32, data: Vec<u8>) {
         let _ = (ctx, data);
     }
@@ -681,27 +682,27 @@ pub trait Host {
         let _ = (ctx, data);
     }
     /// `BroadcastChannel` y Web Locks del documento (`ctx` 0) o de un worker suyo; las
-    /// novedades llegan con [`crate::Page::coord_event`].
-    fn coord_send(&mut self, ctx: u32, op: rsm_webapi::CoordOp) {
+    /// novedades llegan con `Page::coord_event`.
+    fn coord_send(&mut self, ctx: u32, op: rsm_webapi_host::host::CoordOp) {
         let _ = (ctx, op);
     }
     /// Peticion de claves de acceso del documento; la respuesta llega con
-    /// [`crate::Page::credentials_event`].
-    fn credentials_send(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
+    /// `Page::credentials_event`.
+    fn credentials_send(&mut self, op: rsm_webapi_host::credentials::CredentialsOp) {
         let _ = op;
     }
-    /// Lo que pide `navigator.mediaDevices`; se contesta con [`crate::Page::capture_event`].
-    fn capture_send(&mut self, op: rsm_webapi::capture::CaptureOp) {
+    /// Lo que pide `navigator.mediaDevices`; se contesta con `Page::capture_event`.
+    fn capture_send(&mut self, op: rsm_webapi_host::capture::CaptureOp) {
         let _ = op;
     }
     /// Lo que el documento pide a un dispositivo; la respuesta llega con
-    /// [`crate::Page::device_event`].
-    fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp) {
+    /// `Page::device_event`.
+    fn device_send(&mut self, op: rsm_webapi_host::devices::DeviceOp) {
         let _ = op;
     }
     /// Lo que el documento hace con su decodificador de video `decoder`; la respuesta llega con
-    /// [`crate::Page::codec_event`].
-    fn codec_send(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+    /// `Page::codec_event`.
+    fn codec_send(&mut self, decoder: u32, op: rsm_webapi_host::codecs::CodecOp) {
         let _ = (decoder, op);
     }
     /// El elemento del marco `key` tiene caja en la pagina, o dejo de tenerla.
@@ -716,7 +717,7 @@ pub trait Host {
             self.navigate(req);
         }
     }
-    /// Abre un reproductor para `url`; sus novedades llegan con [`crate::Page::media_event`].
+    /// Abre un reproductor para `url`; sus novedades llegan con `Page::media_event`.
     fn media_open(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str) {
         let _ = (player, url, cors, mime);
     }
@@ -731,14 +732,14 @@ pub trait Host {
         cors: MediaCors,
         mime: &str,
         csp: Vec<Vec<String>>,
-        blob: Option<(String, rsm_webapi::BlobBytes)>,
+        blob: Option<(String, rsm_webapi_host::files::BlobBytes)>,
         audio: bool,
     ) {
         let _ = (csp, blob, audio);
         self.media_open(player, url, cors, mime);
     }
     /// Salida de un `AudioContext` como reproductor `player`: el bloque de control y el anillo llegan
-    /// con [`crate::Page::media_event`]; suena y se para con `media_command`, se cierra con
+    /// con `Page::media_event`; suena y se para con `media_command`, se cierra con
     /// `media_close`.
     fn audio_open(&mut self, player: u32, sample_rate: u32) {
         let _ = (player, sample_rate);
@@ -763,17 +764,17 @@ pub trait Host {
         let _ = panel;
     }
     /// El documento pide la pantalla completa (`on`) o la deja. Con `id` distinto de cero se
-    /// responde con [`crate::Page::fullscreen_reply`]; cero solo avisa de que la deja.
+    /// responde con `Page::fullscreen_reply`; cero solo avisa de que la deja.
     fn fullscreen(&mut self, id: u32, on: bool) {
         let _ = (id, on);
     }
     /// El documento pide algo de la ventana flotante para su reproductor `player`, de tamano
-    /// natural `width` x `height`. Se contesta con [`crate::Page::picture_in_picture`].
+    /// natural `width` x `height`. Se contesta con `Page::picture_in_picture`.
     fn picture_in_picture(&mut self, player: u32, ask: PictureInPictureAsk, width: u32, height: u32) {
         let _ = (player, ask, width, height);
     }
     /// El documento pide bloquear el puntero (`on`; `unadjusted`: sin la aceleracion del
-    /// sistema) o soltarlo. Se responde con [`crate::Page::pointer_lock_reply`].
+    /// sistema) o soltarlo. Se responde con `Page::pointer_lock_reply`.
     fn pointer_lock(&mut self, id: u32, on: bool, unadjusted: bool) {
         let _ = (id, on, unadjusted);
     }
@@ -782,11 +783,11 @@ pub trait Host {
         let _ = frame;
     }
     /// El foco paso a un campo que se puede autorrellenar (o salio de el, con `None`).
-    fn autofill_focus(&mut self, field: Option<crate::autofill::FocusedField>) {
+    fn autofill_focus(&mut self, field: Option<FocusedField>) {
         let _ = field;
     }
     /// Se va a enviar un formulario con contrasena.
-    fn form_submitted(&mut self, form: crate::autofill::Submitted) {
+    fn form_submitted(&mut self, form: rsm_formvalue::autofill::Submitted) {
         let _ = form;
     }
 }
@@ -848,7 +849,7 @@ pub trait ThreadCookies: Send + Sync {
 /// WebGL para los workers (`OffscreenCanvas`): se usa desde sus hilos.
 pub trait ThreadWebGl: Send + Sync {
     /// Contexto nuevo en el proceso de GPU.
-    fn backend(&self) -> Option<Box<dyn rsm_webapi::WebGlBackend>>;
+    fn backend(&self) -> Option<Box<dyn rsm_webapi_host::gl_backend::WebGlBackend>>;
     fn webgl2_enabled(&self) -> bool;
 }
 
@@ -882,11 +883,11 @@ pub trait ThreadFiles: Send + Sync {
     fn private_files(&self) -> bool {
         false
     }
-    fn fs(&self, _: rsm_webapi::fsaccess::FsCall, _cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
+    fn fs(&self, _: rsm_webapi_host::fsaccess::FsCall, _cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi_host::fsaccess::FsAnswer> {
         None
     }
     /// Como `fs`, sin esperar la respuesta, que recibe `_done`. `Err`: no puede.
-    fn post(&self, call: rsm_webapi::fsaccess::FsCall, _done: rsm_webapi::fsaccess::Posted) -> Result<(), rsm_webapi::fsaccess::FsCall> {
+    fn post(&self, call: rsm_webapi_host::fsaccess::FsCall, _done: rsm_webapi_host::fsaccess::Posted) -> Result<(), rsm_webapi_host::fsaccess::FsCall> {
         Err(call)
     }
 }
@@ -904,7 +905,7 @@ pub trait ScriptServices {
         csp_src: Vec<Vec<String>>,
         limit: std::time::Duration,
         max_bytes: usize,
-    ) -> Option<rsm_webapi::BlockingResponse> {
+    ) -> Option<rsm_webapi_host::host::BlockingResponse> {
         let _ = (request, csp_src, limit, max_bytes);
         None
     }
@@ -964,7 +965,7 @@ pub trait ScriptServices {
         false
     }
     /// Si la politica de permisos del documento le deja usar `what`.
-    fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool {
+    fn device_allowed(&mut self, what: rsm_webapi_host::devices::Policy) -> bool {
         let _ = what;
         false
     }
@@ -1001,8 +1002,8 @@ pub trait ScriptServices {
         1
     }
     /// El historial al cargar el documento (sin entradas si el integrador no las lleva).
-    fn history_list(&mut self) -> rsm_webapi::HistoryList {
-        rsm_webapi::HistoryList { length: self.history_length(), ..Default::default() }
+    fn history_list(&mut self) -> rsm_webapi_host::history::HistoryList {
+        rsm_webapi_host::history::HistoryList { length: self.history_length(), ..Default::default() }
     }
     /// Criptografia para los workers. Sin ella la pagina no puede crear workers.
     fn thread_crypto(&mut self) -> Option<Arc<dyn ThreadCrypto>> {
@@ -1024,7 +1025,7 @@ pub trait ScriptServices {
     }
     /// Abre uno o recorre lo abierto; la respuesta llega con `Page::fs_answer` y el numero
     /// devuelto. `None`: no se puede.
-    fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
+    fn fs_call(&mut self, call: rsm_webapi_host::fsaccess::FsCall) -> Option<u32> {
         let _ = call;
         None
     }
@@ -1049,7 +1050,7 @@ pub trait ScriptServices {
         None
     }
     /// Contexto WebGL nuevo en el proceso de GPU.
-    fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
+    fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi_host::gl_backend::WebGlBackend>> {
         None
     }
     /// Fotograma actual del video `player` de la pagina en BGRA si se decodifica en la GPU (el
@@ -1096,7 +1097,7 @@ pub struct ScriptOptions {
     /// Milisegundos desde 1970 (UTC) al empezar la navegacion.
     pub time_origin_ms: f64,
     /// Tiempos de la peticion del documento, contados desde `time_origin_ms`.
-    pub navigation: rsm_webapi::NavigationTiming,
+    pub navigation: rsm_webapi_host::host::NavigationTiming,
     /// `crossOriginIsolated` (lo decide el anfitrion): tambien da a los relojes su resolucion.
     pub cross_origin_isolated: bool,
     /// Cambios de hora de la zona del usuario, por orden. Vacia: UTC.
@@ -1115,4 +1116,44 @@ pub struct ScriptOptions {
     /// `rsm_webapi::Host::audio_thread`). Con `None` (pruebas con reloj propio), a golpe de
     /// temporizador en el de los scripts.
     pub audio_thread: Option<fn()>,
+}
+
+/// Campo con el foco que se puede rellenar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FocusedField {
+    /// Identificador que el anfitrion devuelve al pedir el relleno.
+    pub id: u32,
+    pub role: rsm_formvalue::autofill::Role,
+    /// Caja del campo en pixeles fisicos de la pagina.
+    pub rect: IRect,
+    pub form: rsm_formvalue::autofill::FormKind,
+}
+
+/// Contenido del portapapeles.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clipboard {
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub image: Option<ClipboardImage>,
+}
+
+/// Imagen del portapapeles: `width * height * 4` bytes BGRA sin premultiplicar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardImage {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// Como acaba una peticion de `navigator.clipboard`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardOutcome {
+    /// Hecho; al leer, con lo que habia.
+    Ok(Clipboard),
+    /// El usuario no lo permite.
+    Blocked,
+    /// No se dan las condiciones (contexto, politica de permisos o gesto).
+    NotAllowed,
+    NotFocused,
+    Failed,
 }

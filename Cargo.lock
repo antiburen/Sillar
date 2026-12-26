@@ -190,6 +190,7 @@ dependencies = [
  "rsm-drag",
  "rsm-editing",
  "rsm-engine-highlight",
+ "rsm-engine-host",
  "rsm-engine-media",
  "rsm-engine-svg",
  "rsm-formvalue",
@@ -224,6 +225,22 @@ dependencies = [
  "rsm-gfx",
  "rsm-layout",
  "rsm-webapi-cssom",
+]
+
+[[package]]
+name = "rsm-engine-host"
+version = "0.1.0"
+dependencies = [
+ "rsm-drag",
+ "rsm-engine-media",
+ "rsm-formvalue",
+ "rsm-gfx",
+ "rsm-js",
+ "rsm-media",
+ "rsm-pool",
+ "rsm-text",
+ "rsm-webapi-core",
+ "rsm-webapi-host",
 ]
 
 [[package]]

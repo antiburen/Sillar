@@ -29,4 +29,4 @@ Smoke: `--test lifecycle` and `--test scripts`.
 ## Key files
 `src/page.rs`, `src/view.rs`, `src/paint/`, `src/script.rs`, `src/scripted.rs`, `src/input.rs`,
 `src/forms.rs`, `src/pictures.rs`, `src/fonts.rs`, `src/svg.rs` (what `rsm-svg` takes from the page), `src/media.rs` (what `rsm-engine-media` needs from the page),
-`src/host.rs`.
+`Host` and its types are in `rsm-engine-host`.

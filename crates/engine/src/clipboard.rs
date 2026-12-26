@@ -4,6 +4,8 @@
 
 use crate::forms::Kind;
 use crate::hooks::DomEvent;
+pub use rsm_engine_host::{Clipboard, ClipboardImage, ClipboardOutcome};
+
 use crate::host::{EditCommand, Host};
 use crate::limits::{MAX_CLIPBOARD_PIXELS, MAX_CLIPBOARD_SIDE, MAX_CLIPBOARD_TEXT, MAX_FIELD};
 use crate::page::Doc;
@@ -12,35 +14,6 @@ use rsm_css::values::{Display, UserSelect};
 use rsm_dom::NodeId;
 use rsm_webapi as w;
 use std::collections::HashSet;
-
-/// Contenido del portapapeles.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Clipboard {
-    pub text: Option<String>,
-    pub html: Option<String>,
-    pub image: Option<ClipboardImage>,
-}
-
-/// Imagen del portapapeles: `width * height * 4` bytes BGRA sin premultiplicar.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClipboardImage {
-    pub width: u32,
-    pub height: u32,
-    pub bgra: Vec<u8>,
-}
-
-/// Como acaba una peticion de `navigator.clipboard`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClipboardOutcome {
-    /// Hecho; al leer, con lo que habia.
-    Ok(Clipboard),
-    /// El usuario no lo permite.
-    Blocked,
-    /// No se dan las condiciones (contexto, politica de permisos o gesto).
-    NotAllowed,
-    NotFocused,
-    Failed,
-}
 
 /// Lo que un script quiere hacer con el portapapeles, hasta que se entrega al anfitrion.
 pub(crate) enum ClipboardOp {

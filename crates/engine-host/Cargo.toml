@@ -1,0 +1,22 @@
+[package]
+name = "rsm-engine-host"
+description = "El contrato entre el motor de paginas y quien lo incrusta: el rasgo Host y sus tipos"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+rsm-engine-media.workspace = true
+rsm-formvalue.workspace = true
+rsm-gfx.workspace = true
+rsm-text.workspace = true
+rsm-pool.workspace = true
+rsm-media.workspace = true
+rsm-drag.workspace = true
+rsm-js.workspace = true
+rsm-webapi-host.workspace = true
+rsm-webapi-core.workspace = true
+
+[lints]
+workspace = true
