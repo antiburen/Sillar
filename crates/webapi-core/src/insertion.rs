@@ -214,6 +214,11 @@ pub(crate) fn attribute_steps(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str
                 h.media_action(d, el, crate::host::MediaAction::Source);
             });
         }
+        ("audio" | "video", "preload" | "autoplay") => {
+            cx.with_host(|h, d| {
+                h.media_action(d, el, crate::host::MediaAction::Preload);
+            });
+        }
         ("track", "src" | "default") => {
             let parent = cx.doc().get(el).and_then(|n| n.parent());
             if let Some(p) = parent {

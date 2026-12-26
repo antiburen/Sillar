@@ -368,6 +368,8 @@ pub enum MediaAction {
     Load,
     /// El atributo `src` cambio.
     Source,
+    /// Cambio `preload` o `autoplay`.
+    Preload,
     /// `play()`: el resultado llega con [`MediaNotice`] y este identificador.
     Play {
         promise: u32,

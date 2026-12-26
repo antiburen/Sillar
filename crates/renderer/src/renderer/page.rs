@@ -931,6 +931,7 @@ impl e::Host for Bridge<'_> {
                 C::Loop(on) => p::MediaCommand::Loop { on },
                 C::PreservesPitch(on) => p::MediaCommand::PreservesPitch { on },
                 C::Capture => p::MediaCommand::Capture {},
+                C::Preload(on) => p::MediaCommand::Preload { on },
             },
         );
     }

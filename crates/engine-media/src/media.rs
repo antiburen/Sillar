@@ -317,6 +317,7 @@ impl Medias {
             autoplay: e.attr("autoplay").is_some(),
             looping: e.attr("loop").is_some(),
             preload_none: e.attr("preload").is_some_and(|p| trim(p).eq_ignore_ascii_case("none")),
+            preload_auto: e.attr("preload").is_some_and(|p| p.is_empty() || p.eq_ignore_ascii_case("auto")),
             lazy: lazy(doc, n),
         }
     }
@@ -412,6 +413,7 @@ impl Medias {
         m.looping = markup.looping;
         let clock = m.clock();
         let r = f(&mut m.el, &markup, activated, clock);
+        m.el.sync_preload(&markup);
         self.collect(doc, n);
         Some(r)
     }
@@ -505,7 +507,7 @@ impl Medias {
             }
             w::MseRequest::Buffered(ranges) => {
                 let ranges = ranges.iter().map(|r| (rsm_media::to_ticks(r.0), rsm_media::to_ticks(r.1))).collect();
-                self.with(doc, n, base, |e, mk, activated, clock| e.update(Update::Buffered { ranges, done: false }, mk, activated, clock));
+                self.with(doc, n, base, |e, mk, activated, clock| e.update(Update::Buffered { ranges, done: false, suspended: false }, mk, activated, clock));
             }
             w::MseRequest::Gone => {
                 let tracks = m.mse_tracks.clone();
@@ -564,8 +566,9 @@ impl Medias {
             m.el.stream = live.is_some();
             (m.object, m.live) = (object, live);
         }
-        self.with(doc, n, base, |e, _, activated, clock| {
+        self.with(doc, n, base, |e, mk, activated, clock| {
             match a {
+                w::MediaAction::Preload => e.preload_changed(mk),
                 // El objeto ya se anoto antes de leer el marcado.
                 w::MediaAction::Load | w::MediaAction::Object(_) | w::MediaAction::Stream => e.load(clock),
                 w::MediaAction::Source => e.source_changed(clock),

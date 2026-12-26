@@ -17,7 +17,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 const BLOCK: u64 = 64 << 10;
 /// Presupuesto de bytes en memoria por reproductor.
 pub const BUDGET: u64 = 16 << 20;
-/// Lo que se adelanta mientras no se ha empezado a reproducir, y reproduciendo.
+/// Lo que se adelanta mientras no se ha empezado a reproducir (solo para los metadatos y el
+/// primer fotograma, o con `preload=auto`), y reproduciendo.
+const WINDOW_METADATA: u64 = 256 << 10;
 const WINDOW_IDLE: u64 = 2 << 20;
 const WINDOW_PLAYING: u64 = 8 << 20;
 /// Salto hacia delante que se espera con la descarga en curso en vez de abrir otra.
@@ -43,6 +45,26 @@ struct State {
     failed: bool,
     closed: bool,
     playing: bool,
+    /// `preload=auto` o `autoplay`.
+    full: bool,
+}
+
+impl State {
+    fn window(&self) -> u64 {
+        match (self.playing, self.full) {
+            (true, _) => WINDOW_PLAYING,
+            (false, true) => WINDOW_IDLE,
+            (false, false) => WINDOW_METADATA,
+        }
+    }
+
+    /// Permite recibir lo que cabe desde `from`; `true` si eso amplia el permiso.
+    fn grant(&mut self, from: u64) -> bool {
+        let target = from.saturating_add(self.window()).min(self.length.unwrap_or(u64::MAX));
+        let grows = target > self.granted;
+        self.granted = self.granted.max(target);
+        grows
+    }
 }
 
 pub struct Cache {
@@ -68,6 +90,7 @@ impl Cache {
             failed: false,
             closed: false,
             playing: false,
+            full: false,
         };
         Cache { player, seekable, chan, control, st: Mutex::new(st), cv: Condvar::new() }
     }
@@ -145,6 +168,23 @@ impl Cache {
         self.lock().playing = true;
     }
 
+    /// Con `full`, en pausa se adelanta mas: se amplia la descarga en curso sin esperar a que se
+    /// lea.
+    pub fn set_full(&self, full: bool) {
+        let mut st = self.lock();
+        st.full = full;
+        let from = st.stream;
+        if full && !st.idle && st.number != 0 && st.grant(from) {
+            self.want(&st);
+        }
+    }
+
+    /// La descarga no va a traer mas si nadie lee: termino o llego a lo permitido.
+    pub fn quiet(&self) -> bool {
+        let st = self.lock();
+        !st.failed && st.number != 0 && (st.idle || st.stream >= st.granted)
+    }
+
     pub fn length(&self) -> Option<u64> {
         self.lock().length
     }
@@ -171,7 +211,7 @@ impl Cache {
 
     /// Alarga el permiso de la descarga en curso si la lectura se acerca a su final.
     fn extend(&self, st: &mut State, read_end: u64) {
-        let window = if st.playing { WINDOW_PLAYING } else { WINDOW_IDLE };
+        let window = st.window();
         let target = read_end.saturating_add(window).min(st.length.unwrap_or(u64::MAX));
         let near = st.stream >= read_end && st.stream - read_end <= window;
         if !st.idle && near && target > st.granted && (target - st.granted >= window / 4 || st.granted <= read_end) {
@@ -249,7 +289,10 @@ impl ByteSource for Cache {
             }
             let coming = !st.idle && st.granted > 0 && st.stream <= pos && pos - st.stream <= NEAR;
             if coming {
-                self.extend(&mut st, pos);
+                // Un salto corto puede caer mas alla de lo permitido: se amplia hasta ahi.
+                if st.grant(pos) {
+                    self.want(&st);
+                }
             } else {
                 retries += 1;
                 if retries > 4 {
@@ -257,9 +300,8 @@ impl ByteSource for Cache {
                 }
                 let start = pos / BLOCK * BLOCK;
                 st.number = st.number.wrapping_add(1).max(1);
-                let window = if st.playing { WINDOW_PLAYING } else { WINDOW_IDLE };
                 (st.stream, st.idle) = (start, false);
-                st.granted = pos.saturating_add(window).min(st.length.unwrap_or(u64::MAX)).max(start);
+                st.granted = pos.saturating_add(st.window()).min(st.length.unwrap_or(u64::MAX)).max(start);
                 self.want(&st);
             }
             if !blocked {

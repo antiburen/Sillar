@@ -1067,6 +1067,8 @@ wire_enum! {
         /// El video es pequeno o casi no se ve: con el sonido apagado no sujeta la pantalla. Es lo
         /// unico que el renderer puede decir sobre ella, y solo la quita.
         Ambient = 10 { on: bool },
+        /// `preload=auto` (o `autoplay`): en pausa se descarga mas que los metadatos.
+        Preload = 11 { on: bool },
     }
 }
 
@@ -1082,8 +1084,9 @@ wire_enum! {
         Frames = 3 { handle: u64, len: u64, width: u32, height: u32 },
         /// `readyState` alcanzado (2 a 4).
         Ready = 4 { state: u8 },
-        /// Tramos de tiempo descargados.
-        Buffered = 5 { ranges: Vec<(i64, i64)>, done: bool },
+        /// Tramos de tiempo descargados. `done`: esta entero. `suspended`: la descarga para hasta
+        /// que se reproduzca o se salte.
+        Buffered = 5 { ranges: Vec<(i64, i64)>, done: bool, suspended: bool },
         Seeked = 6 { seq: u32, ticks: i64 },
         Ended = 7 {},
         /// `code` como `MediaError.code` (2 red, 3 decodificacion, 4 fuente no admitida).

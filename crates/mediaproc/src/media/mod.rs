@@ -276,6 +276,11 @@ fn run(chan: &Arc<Channel>) {
                     let _ = p.tx.send(Cmd::Frames(Shm(shm), width, height));
                 }
             }
+            ToMedia::Preload { player, full } => {
+                if let Some(p) = players.get(&player) {
+                    p.cache.set_full(full);
+                }
+            }
             ToMedia::Seek { player, ticks, seq } => {
                 if let Some(p) = players.get(&player) {
                     let _ = p.tx.send(Cmd::Seek(ticks, seq));

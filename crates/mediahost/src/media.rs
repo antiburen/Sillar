@@ -265,6 +265,8 @@ pub(crate) struct Player {
     seeking: AtomicBool,
     /// Atributo `loop`: el final vuelve al principio aqui, sin esperar a la pagina.
     looping: AtomicBool,
+    /// La pagina lo tiene reproduciendo.
+    pub(crate) playing: AtomicBool,
     /// Ordenes recibidas antes de que hubiera proceso o reloj.
     pub early: Mutex<Early>,
     /// Fotogramas del video, para componerlos en la ventana.
@@ -328,6 +330,8 @@ pub(crate) struct Early {
     /// Pequeno o casi fuera de la vista, segun su renderer.
     pub ambient: bool,
     pub capture: bool,
+    /// Pide mas que los metadatos (`preload=auto` o `autoplay`).
+    pub preload: bool,
 }
 
 /// Tramas del anillo por el que la pagina lee el sonido de un elemento: mas de lo que el mezclador
@@ -387,6 +391,14 @@ impl Player {
         self.cv.notify_all();
         // Sin el emisor, el hilo de Media Source Extensions sale de su espera en el acto.
         lock(&self.mse).take();
+    }
+
+    fn set_playing(&self, on: bool) {
+        // Con el candado de `want`, como en `stop`: la descarga que espera tiene que enterarse.
+        let g = lock(&self.want);
+        self.playing.store(on, Ordering::Release);
+        drop(g);
+        self.cv.notify_all();
     }
 
     pub fn close(&self) {
@@ -883,7 +895,7 @@ impl Inner {
             }
             F::Ready { state, .. } => p.tell(MediaEvent::Ready { state }),
             F::Resize { width, height, .. } => p.tell(MediaEvent::Resize { width, height }),
-            F::Buffered { ranges, .. } => {
+            F::Buffered { ranges, suspended, .. } => {
                 let (Some(total), duration) = (*lock(&p.length), *lock(&p.duration)) else { return };
                 if total == 0 || duration <= 0 {
                     return;
@@ -891,7 +903,7 @@ impl Inner {
                 // Aproximacion habitual en descarga progresiva: tiempo proporcional a los bytes.
                 let t = |b: u64| (i128::from(b.min(total)) * i128::from(duration) / i128::from(total)) as i64;
                 let done = ranges.len() == 1 && ranges[0].0 == 0 && ranges[0].1 >= total;
-                p.tell(MediaEvent::Buffered { ranges: ranges.iter().map(|r| (t(r.0), t(r.1))).collect(), done });
+                p.tell(MediaEvent::Buffered { ranges: ranges.iter().map(|r| (t(r.0), t(r.1))).collect(), done, suspended: suspended && !done });
             }
             F::Seeked { seq, ticks, .. } => {
                 // Solo cuenta el ultimo salto pedido. El 0 es la vuelta de `loop`, que la pagina
@@ -1554,6 +1566,7 @@ impl MediaHub {
             seek: AtomicU32::new(0),
             seeking: AtomicBool::new(false),
             looping: AtomicBool::new(false),
+            playing: AtomicBool::new(false),
             early: Mutex::default(),
             frames: Mutex::new(None),
             mse: Mutex::new(None),
@@ -1618,6 +1631,7 @@ impl MediaHub {
             seek: AtomicU32::new(0),
             seeking: AtomicBool::new(false),
             looping: AtomicBool::new(false),
+            playing: AtomicBool::new(false),
             early: Mutex::default(),
             frames: Mutex::new(None),
             mse: Mutex::new(Some(tx)),
@@ -1794,6 +1808,15 @@ impl MediaHub {
                 early.ambient = on;
                 return;
             }
+            MediaCommand::Preload { on } => {
+                early.preload = on;
+                if early.open {
+                    p.to_media(&ToMedia::Preload { player: p.key, full: on });
+                }
+                return;
+            }
+            MediaCommand::Play {} => p.set_playing(true),
+            MediaCommand::Pause { .. } => p.set_playing(false),
             // Una sola vez por reproductor: cada repeticion crearia otro anillo y otra manija en el
             // renderer.
             MediaCommand::Capture {} if std::mem::replace(&mut early.capture, true) => return,
@@ -1808,7 +1831,7 @@ impl MediaHub {
                 MediaCommand::PreservesPitch { on } => early.preserves_pitch = Some(on),
                 MediaCommand::Volume { volume, muted } => early.volume = Some((volume, muted)),
                 MediaCommand::Visible { visible } => early.hidden = !visible,
-                MediaCommand::Loop { .. } | MediaCommand::Ambient { .. } | MediaCommand::Capture {} => {}
+                MediaCommand::Loop { .. } | MediaCommand::Ambient { .. } | MediaCommand::Preload { .. } | MediaCommand::Capture {} => {}
             }
             return;
         }
@@ -1841,7 +1864,7 @@ impl MediaHub {
                 early.hidden = !visible;
                 p.to_media(&ToMedia::Visible { player: p.key, visible });
             }
-            MediaCommand::Loop { .. } | MediaCommand::Ambient { .. } => {}
+            MediaCommand::Loop { .. } | MediaCommand::Ambient { .. } | MediaCommand::Preload { .. } => {}
             MediaCommand::Capture {} => capture_sound(&self.inner, &mixer, &p),
         }
     }

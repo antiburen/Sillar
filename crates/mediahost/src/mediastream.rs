@@ -18,6 +18,7 @@ use rsm_sys::ipc::{IpcError, SharedAccess, SharedMemory};
 use rsm_sys::sandbox::MediaProfile;
 use std::os::windows::io::AsHandle;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
@@ -67,6 +68,10 @@ impl Source {
         None
     }
 }
+
+/// Con la descarga suspendida este rato y sin reproducir, se suelta la conexion: son pocas por
+/// servidor y otras cargas (otros medios, imagenes, `fetch`) la esperan.
+const RELEASE_AFTER: Duration = Duration::from_secs(2);
 
 struct Download<'a> {
     source: &'a Source,
@@ -176,6 +181,12 @@ impl Download<'_> {
         self.pos = offset;
         self.fetch = Some(fetch);
         Ok(Head { total, content_type })
+    }
+
+    /// Si la conexion se puede soltar y volver a pedir donde iba: hay que saber cuanto falta, y el
+    /// servidor tiene que atender rangos.
+    fn releasable(&self, total: Option<u64>) -> bool {
+        self.fetch.is_some() && self.ranges && !matches!(self.source, Source::Blob) && total.is_some_and(|t| self.pos < t)
     }
 
     /// Espera un poco al siguiente trozo y lo deja en `rest`.
@@ -408,6 +419,9 @@ fn open(inner: &Arc<Inner>, p: &Arc<Player>, kind: Option<Container>, total: Opt
     if e.hidden {
         proc.control(&ToMedia::Visible { player: p.key, visible: false });
     }
+    if e.preload {
+        proc.control(&ToMedia::Preload { player: p.key, full: true });
+    }
     if let Some((ticks, seq)) = e.seek.take() {
         mixer.seek(p.key, ticks);
         proc.control(&ToMedia::Seek { player: p.key, ticks, seq });
@@ -435,7 +449,16 @@ fn pump(p: &Player, proc: &Process, d: &mut Download<'_>, total: Option<u64>) ->
                 if d.pos < upto {
                     break None;
                 }
-                g = p.cv.wait(g).unwrap_or_else(|x| x.into_inner());
+                if d.releasable(total) && !p.playing.load(Ordering::Acquire) {
+                    let (next, waited) = p.cv.wait_timeout(g, RELEASE_AFTER).unwrap_or_else(|x| x.into_inner());
+                    g = next;
+                    if waited.timed_out() && g.is_none() {
+                        // La siguiente peticion reabre con un rango desde `pos`.
+                        d.fetch = None;
+                    }
+                } else {
+                    g = p.cv.wait(g).unwrap_or_else(|x| x.into_inner());
+                }
             }
         };
         if let Some(w) = asked {

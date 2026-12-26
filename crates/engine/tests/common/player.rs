@@ -213,7 +213,7 @@ impl Players {
                                     seekable: true,
                                 }),
                             ));
-                            out.push((player, MediaUpdate::State(Update::Buffered { ranges: vec![(0, m.duration.max(0))], done: true })));
+                            out.push((player, MediaUpdate::State(Update::Buffered { ranges: vec![(0, m.duration.max(0))], done: true, suspended: false })));
                             p.ready = 4;
                             out.push((player, MediaUpdate::State(Update::Ready(4))));
                         }
@@ -273,7 +273,12 @@ impl Players {
                         }
                         Command::Rate(r) => p.rate = r,
                         Command::Loop(on) => p.looping = on,
-                        Command::Volume(..) | Command::Visible(_) | Command::Ambient(_) | Command::PreservesPitch(_) | Command::Capture => {}
+                        Command::Volume(..)
+                        | Command::Visible(_)
+                        | Command::Ambient(_)
+                        | Command::PreservesPitch(_)
+                        | Command::Preload(_)
+                        | Command::Capture => {}
                     }
                     p.last = Some(now);
                 }

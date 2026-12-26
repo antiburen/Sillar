@@ -76,6 +76,9 @@ pub struct Markup {
     pub autoplay: bool,
     pub looping: bool,
     pub preload_none: bool,
+    /// `preload=auto` (o vacio): en pausa se descarga mas que los metadatos, que es lo que pasa
+    /// sin atributo, como en Chrome.
+    pub preload_auto: bool,
     /// `loading="lazy"`: hasta que el elemento llegue cerca de lo visible no elige recurso.
     pub lazy: bool,
 }
@@ -104,6 +107,8 @@ pub enum Command {
     Loop(bool),
     /// `preservesPitch` (encendido al abrir el reproductor).
     PreservesPitch(bool),
+    /// Si en pausa se descarga mas que los metadatos (apagado al abrir el reproductor).
+    Preload(bool),
     /// El sonido deja de ir al dispositivo: va a un anillo que lee la pagina
     /// (`MediaElementAudioSourceNode`). No se deshace.
     Capture,
@@ -133,6 +138,8 @@ pub enum Update {
     Buffered {
         ranges: Vec<(i64, i64)>,
         done: bool,
+        /// La descarga para hasta que se reproduzca o se salte.
+        suspended: bool,
     },
     Seeked {
         seq: u32,
@@ -214,6 +221,12 @@ pub struct Element {
     /// (tras "esperar un estado estable", al acabar el script): hasta [`Element::stable`] la red
     /// sigue en `NETWORK_NO_SOURCE` y un `load()` en la misma tarea no lanza `abort`.
     idle_soon: bool,
+    /// La descarga esta suspendida (`networkState` en espera) y puede reanudarse.
+    net_suspended: bool,
+    /// Ya se suspendio alguna vez: el `load` de la ventana no vuelve a esperar a este elemento.
+    released: bool,
+    /// Lo ultimo dicho al reproductor con [`Command::Preload`].
+    told_preload: bool,
     /// La seleccion de recurso espera a que el elemento se vea ([`Markup::lazy`]).
     held: bool,
     /// Queda elegir el recurso al alcanzar un estado estable.
@@ -273,6 +286,9 @@ impl Default for Element {
             explicit: false,
             deferred: None,
             idle_soon: false,
+            net_suspended: false,
+            released: false,
+            told_preload: false,
             held: false,
             selecting: false,
             can_autoplay: true,
@@ -545,6 +561,7 @@ impl Element {
         self.idle_soon = false;
         self.network = Network::Loading;
         self.open = true;
+        (self.net_suspended, self.released, self.told_preload) = (false, false, false);
         (self.heard, self.stalled) = (None, false);
         self.out.push(Out::Open { url, mime });
         self.command(Command::Volume(self.volume, self.muted));
@@ -555,6 +572,34 @@ impl Element {
             self.command(Command::Rate(self.rate));
         }
         self.sync();
+    }
+
+    /// Cambio `preload` o `autoplay`. Con la carga aplazada por `preload="none"`, la empieza si
+    /// ya no toca esperar, como en Chrome.
+    pub fn preload_changed(&mut self, m: &Markup) {
+        if self.network == Network::Idle
+            && !self.idle_soon
+            && let Some((url, mime)) =
+                self.deferred.take_if(|(url, _)| !(m.preload_none && !m.autoplay && !self.explicit && self.paused && !url.starts_with("blob:")))
+        {
+            self.begin(url, mime);
+        }
+    }
+
+    /// Cuenta al reproductor, si cambio, cuanto descargar en pausa.
+    pub fn sync_preload(&mut self, m: &Markup) {
+        let on = m.preload_auto || m.autoplay;
+        if self.open && on != self.told_preload {
+            self.told_preload = on;
+            self.command(Command::Preload(on));
+        }
+    }
+
+    /// La descarga suspendida sigue: vuelve a `NETWORK_LOADING`.
+    fn resume(&mut self) {
+        if std::mem::take(&mut self.net_suspended) && self.network == Network::Idle {
+            self.network = Network::Loading;
+        }
     }
 
     fn try_child(&mut self, m: &Markup, from: usize) {
@@ -633,6 +678,7 @@ impl Element {
         if let Some((url, mime)) = self.deferred.take() {
             self.begin(url, mime);
         }
+        self.resume();
         self.sync();
     }
 
@@ -707,6 +753,7 @@ impl Element {
         self.leave(clock);
         let to = self.clamp(to.max(0.0));
         let to = self.seekable().nearest(to).unwrap_or(self.position);
+        self.resume();
         (self.seeking, self.ended) = (true, false);
         (self.position, self.segment) = (to, to);
         self.seq = self.seq.wrapping_add(1).max(1);
@@ -821,7 +868,7 @@ impl Element {
     /// fotograma (`loadeddata`) ni se atasco. Con `preload="none"` no carga, un error la acaba y un
     /// `MediaSource` (`blob:`) no cuenta.
     pub fn delays_load(&self) -> bool {
-        self.open && self.network == Network::Loading && self.ready < 2 && !self.stalled && !self.current_src.starts_with("blob:")
+        self.open && !self.released && self.network == Network::Loading && self.ready < 2 && !self.stalled && !self.current_src.starts_with("blob:")
     }
 
     // --- Reproductor ---
@@ -870,7 +917,7 @@ impl Element {
                     }
                 }
             }
-            Update::Buffered { ranges, done } => {
+            Update::Buffered { ranges, done, suspended } => {
                 let r = TimeRanges::from_pairs(ranges.iter().map(|r| (to_seconds(r.0), to_seconds(r.1))));
                 if r != self.buffered {
                     self.buffered = r;
@@ -881,6 +928,12 @@ impl Element {
                     self.progressed = false;
                     self.fire("progress");
                     self.fire("suspend");
+                } else if suspended && self.paused && self.network == Network::Loading {
+                    (self.network, self.net_suspended, self.released, self.progressed) = (Network::Idle, true, true, false);
+                    self.fire("progress");
+                    self.fire("suspend");
+                } else if !suspended && !done {
+                    self.resume();
                 }
             }
             Update::Seeked { seq, ticks } => {
@@ -1084,7 +1137,7 @@ mod tests {
         e.update(Update::Ready(4), &m, false, None);
         assert_eq!(log(&mut e), ["canplay", "canplaythrough"]);
         assert!(e.paused);
-        e.update(Update::Buffered { ranges: vec![(0, 10 * TICKS)], done: true }, &m, false, None);
+        e.update(Update::Buffered { ranges: vec![(0, 10 * TICKS)], done: true, suspended: false }, &m, false, None);
         assert_eq!(log(&mut e), ["progress", "suspend"]);
         assert_eq!(e.network, Network::Idle);
     }
@@ -1482,6 +1535,79 @@ mod tests {
         e.stable(&m);
         assert_eq!(log(&mut e), ["abort", "emptied", "loadstart"]);
         assert!(e.error.is_none() && e.paused && e.duration.is_nan());
+    }
+
+    fn part(e: &mut Element, m: &Markup, upto: i64, suspended: bool) {
+        e.update(Update::Buffered { ranges: vec![(0, upto * TICKS)], done: false, suspended }, m, false, None);
+    }
+
+    /// HTML, obtencion del recurso: al suspender la descarga, `NETWORK_IDLE` y `suspend`; al
+    /// reanudarla, `NETWORK_LOADING`.
+    #[test]
+    fn suspended_download_resumes_with_play_seek_or_more_data() {
+        let m = src("http://a/v.mp4");
+        let mut e = loaded(&m);
+        part(&mut e, &m, 3, false);
+        assert_eq!((e.network, log(&mut e)), (Network::Loading, Vec::new()));
+        part(&mut e, &m, 3, true);
+        assert_eq!((e.network, log(&mut e)), (Network::Idle, vec!["progress".to_string(), "suspend".to_string()]));
+        assert!(!e.has_pending_activity(false) && !e.delays_load());
+        // Repetirlo no vuelve a avisar.
+        part(&mut e, &m, 3, true);
+        assert!(log(&mut e).is_empty());
+        e.play(None, true, Some(0));
+        assert_eq!(e.network, Network::Loading);
+        // Mientras suena, lo que diga el reproductor de una pausa anterior no lo detiene.
+        part(&mut e, &m, 4, true);
+        assert_eq!(e.network, Network::Loading);
+        e.pause(Some(0));
+        part(&mut e, &m, 5, true);
+        assert_eq!(e.network, Network::Idle);
+        e.seek(8.0, Some(0));
+        assert_eq!(e.network, Network::Loading);
+        part(&mut e, &m, 9, true);
+        assert_eq!(e.network, Network::Idle);
+        // El reproductor vuelve a pedir (cambio `preload`): carga otra vez.
+        part(&mut e, &m, 9, false);
+        assert_eq!(e.network, Network::Loading);
+        e.update(Update::Buffered { ranges: vec![(0, 10 * TICKS)], done: true, suspended: false }, &m, false, None);
+        assert_eq!(e.network, Network::Idle);
+        e.play(None, true, Some(0));
+        assert_eq!(e.network, Network::Idle, "entero: no hay nada que reanudar");
+    }
+
+    #[test]
+    fn the_player_hears_when_preload_asks_for_more() {
+        let asked = |e: &mut Element, m: &Markup| {
+            e.sync_preload(m);
+            commands(e).into_iter().filter_map(|o| if let Out::Command(Command::Preload(on)) = o { Some(on) } else { None }).collect::<Vec<_>>()
+        };
+        let mut m = src("http://a/v.mp4");
+        let mut e = loaded(&m);
+        assert_eq!(asked(&mut e, &m), []);
+        m.preload_auto = true;
+        assert_eq!(asked(&mut e, &m), [true]);
+        assert_eq!(asked(&mut e, &m), []);
+        m.preload_auto = false;
+        assert_eq!(asked(&mut e, &m), [false]);
+        m.autoplay = true;
+        assert_eq!(asked(&mut e, &m), [true]);
+    }
+
+    #[test]
+    fn changing_preload_from_none_starts_the_load() {
+        let mut m = src("http://a/v.mp4");
+        m.preload_none = true;
+        let mut e = Element::default();
+        e.source_changed(None);
+        e.stable(&m);
+        e.take();
+        e.preload_changed(&m);
+        assert_eq!((e.network, commands(&mut e)), (Network::Idle, Vec::new()));
+        m.preload_none = false;
+        e.preload_changed(&m);
+        assert_eq!(e.network, Network::Loading);
+        assert!(commands(&mut e).iter().any(|o| matches!(o, Out::Open { .. })));
     }
 
     #[test]

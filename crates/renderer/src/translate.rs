@@ -79,7 +79,7 @@ pub(crate) fn media_update(ev: p::MediaEvent) -> Option<rsm_engine::MediaUpdate>
         }
         E::Ready { state } => U::State(S::Ready(state)),
         E::Resize { width, height } => U::State(S::Resize { width, height }),
-        E::Buffered { ranges, done } => U::State(S::Buffered { ranges, done }),
+        E::Buffered { ranges, done, suspended } => U::State(S::Buffered { ranges, done, suspended }),
         E::Seeked { seq, ticks } => U::State(S::Seeked { seq, ticks }),
         E::Ended {} => U::State(S::Ended),
         E::Looped {} => U::State(S::Looped),

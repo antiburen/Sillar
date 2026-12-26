@@ -374,6 +374,9 @@ fn show_size(v: &mut Video, size: (u32, u32), o: &Shared) {
     }
 }
 
+/// Lo ultimo contado de la descarga: cuando, que tramos hay y si esta suspendida.
+type Told = (Instant, Vec<(u64, u64)>, bool);
+
 struct Audio {
     stream: u32,
     dec: ADec,
@@ -409,7 +412,9 @@ struct Player {
     seeking: Option<u32>,
     state: u8,
     ended: bool,
-    last_ranges: Option<(Instant, Vec<(u64, u64)>)>,
+    last_ranges: Option<Told>,
+    /// En la mirada anterior la descarga ya no traia nada.
+    quiet: bool,
     /// En la ultima vuelta un decodificador rechazo entrada sin tener salida.
     decoder_full: bool,
     /// Ver [`MAX_RECOVERIES`].
@@ -539,6 +544,7 @@ impl Player {
             state: 1,
             ended: false,
             last_ranges: None,
+            quiet: false,
             decoder_full: false,
             recoveries: 0,
         })
@@ -614,6 +620,8 @@ impl Player {
             }
             Cmd::Visible(visible) => self.visible = visible,
             Cmd::Seek(ticks, seq) => {
+                // La pagina vuelve a dar por hecho que se descarga: hay que volver a contarlo.
+                (self.quiet, self.last_ranges) = (false, None);
                 self.restart_at(ticks)?;
                 self.seeking = Some(seq);
                 // La pagina baja a solo metadatos al saltar: se le vuelve a contar lo que haya.
@@ -1217,12 +1225,16 @@ impl Player {
             }
         }
         let now = Instant::now();
-        if self.last_ranges.as_ref().is_none_or(|(t, _)| now.duration_since(*t) >= Duration::from_millis(250)) {
+        if self.last_ranges.as_ref().is_none_or(|(t, ..)| now.duration_since(*t) >= Duration::from_millis(250)) {
             let r = self.o.cache.ranges();
-            if self.last_ranges.as_ref().is_none_or(|(_, old)| *old != r) {
-                self.send(FromMedia::Buffered { player: self.o.player, ranges: r.clone() });
+            // En pausa y sin nada en camino en dos miradas seguidas: la descarga esta suspendida.
+            let quiet = !matches!(self.demux, Source::Mse(_)) && !self.o.control.running() && self.o.cache.quiet();
+            let suspended = quiet && self.quiet;
+            self.quiet = quiet;
+            if self.last_ranges.as_ref().is_none_or(|(_, old, was)| *old != r || *was != suspended) {
+                self.send(FromMedia::Buffered { player: self.o.player, ranges: r.clone(), suspended });
             }
-            self.last_ranges = Some((now, r));
+            self.last_ranges = Some((now, r, suspended));
         }
     }
 }
