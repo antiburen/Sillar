@@ -2,6 +2,8 @@
 //! destino se anuncia antes con `scrollsnapchanging` (Chrome se lo calla al cargar, al quitar o
 //! poner `scroll-snap-type` y sin caja), y `SnapEvent` se puede construir.
 
+#![forbid(unsafe_code)]
+
 mod common;
 
 use common::Test;
