@@ -10,7 +10,7 @@
 
 use crate::limits::MAX_SVG_ITEMS;
 use crate::util;
-use crate::{Hidden, MAX_DEPTH, Renderer, State, fit, length, view_box};
+use crate::{Hidden, MAX_DEPTH, Renderer, State, fit, length, magnification, view_box};
 use rsm_css::StyleEngine;
 use rsm_dom::{Document, Namespace, NodeId};
 use rsm_gfx::{Color, DisplayList, Item, Rect, Transform};
@@ -57,9 +57,9 @@ pub fn foreign_places(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, s
     let mut r = Renderer::detached(doc, styles, shaper, (w, h));
     let color = r.styles.and_then(|s| s.style(svg)).map_or(Color::BLACK, |s| util::color(s.resolve_color(&s.text.color)));
     let st = r.state_from(svg, &State::new(color), true);
-    let mut t = Transform::IDENTITY;
+    let mut t = magnification(doc, svg).unwrap_or(Transform::IDENTITY);
     if let Some(vb) = view_box(r.attr(svg, "viewBox")) {
-        t = fit(vb, w, h, r.attr(svg, "preserveAspectRatio"));
+        t = t.pre(&fit(vb, w, h, r.attr(svg, "preserveAspectRatio")));
         r.view = (vb.w, vb.h);
     }
     let mut out = Vec::new();

@@ -7,7 +7,7 @@
 //! de sus caracteres. No soportado: `use` y lo que dibuja `<image>`.
 
 use super::text::CharBox;
-use super::{Ink, MAX_DEPTH, Renderer, State, fit, view_box};
+use super::{Ink, MAX_DEPTH, Renderer, State, fit, magnification, view_box};
 use crate::Resources;
 use crate::limits::MAX_SVG_ITEMS;
 use crate::props::length;
@@ -222,7 +222,10 @@ pub fn ctm(
     viewport: (f32, f32),
 ) -> Option<(Transform, Transform)> {
     let (mut r, chain) = chain(doc, styles, shaper, node, viewport, None)?;
-    let (mut near, mut outer) = (Transform::IDENTITY, Transform::IDENTITY);
+    // El aumento del `<svg>` mas externo cuenta hacia la pantalla (`getScreenCTM`), no hacia su
+    // viewport (`getCTM`).
+    let root = chain.first().and_then(|c| magnification(doc, c.0));
+    let (mut near, mut outer) = (Transform::IDENTITY, root.unwrap_or(Transform::IDENTITY));
     let mut view = viewport;
     // Transformacion del elemento anterior si abre un viewport: debajo se empieza en ella.
     let mut opened = None;

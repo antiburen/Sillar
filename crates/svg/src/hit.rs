@@ -11,7 +11,7 @@
 
 use super::geometry::flatten;
 use super::path::transformed;
-use super::{Hidden, Ids, Ink, MAX_DEPTH, Renderer, State, fit, view_box};
+use super::{Hidden, Ids, Ink, MAX_DEPTH, Renderer, State, fit, magnification, view_box};
 use crate::Resources;
 use crate::limits::MAX_SVG_ITEMS;
 use crate::util;
@@ -69,11 +69,17 @@ impl Renderer<'_> {
         let vb = view_box(self.attr(n, "viewBox"));
         let (old, host) = (self.view, self.host);
         let mut q = p;
+        if depth == 0
+            && let Some(t) = magnification(self.doc, n)
+        {
+            q = t.invert()?.apply(p);
+            self.host = host.pre(&t);
+        }
         if let Some(vb) = vb {
             let t = fit(vb, w, h, self.attr(n, "preserveAspectRatio"));
-            q = t.invert()?.apply(p);
+            q = t.invert()?.apply(q);
             self.view = (vb.w, vb.h);
-            self.host = host.pre(&t);
+            self.host = self.host.pre(&t);
         } else {
             self.view = (w, h);
         }

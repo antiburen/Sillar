@@ -258,6 +258,36 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         let (w, h, em) = c1.with_host(|h, d| h.svg_viewport(d, n));
         array(rt, &[Value::number(w), Value::number(h), Value::number(em)])
     });
+    // `zoom(el, escala, x, y)`: cambia lo que se de, si es el `<svg>` mas externo, y dice
+    // `[externo, escala, x, y]`.
+    let cz = cx.clone();
+    let zoom = rt.new_function("", 4, move |rt, call| {
+        let n = element(&cz, rt, call.arg(0))?;
+        let (svg, outer) = {
+            let d = cz.doc();
+            let svg = d.element(n).is_some_and(|e| e.name == *"svg");
+            let outer = d.get(n).and_then(|x| x.parent()).is_none_or(|p| d.element(p).is_none_or(|e| e.namespace != Namespace::Svg));
+            (svg, outer)
+        };
+        if !svg {
+            return Err(cz.type_error(rt, "Illegal invocation"));
+        }
+        let mut now = if outer { cz.doc().svg_zoom(n) } else { [1.0, 0.0, 0.0] };
+        let mut changed = false;
+        for (k, v) in now.iter_mut().enumerate() {
+            let given = call.arg(k + 1);
+            if outer && !given.is_undefined() {
+                *v = to_num(&cz, rt, given)? as f32;
+                changed = true;
+            }
+        }
+        if changed {
+            cz.doc_mut().set_svg_zoom(n, now);
+            cz.with_host(|h, _| h.vectors_changed());
+        }
+        let [s, x, y] = now.map(|v| Value::number(f64::from(v)));
+        array(rt, &[Value::boolean(outer), s, x, y])
+    });
     let c2 = cx.clone();
     let anim_string = rt.new_function("", 2, move |rt, call| {
         element(&c2, rt, call.arg(0))?;
@@ -277,7 +307,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         cx.set_misc(rt, name, v);
     }
     let f = rt.eval_internal(include_str!("svgdom.js"), "rsm:svgdom").map_err(|e| cx.jerr(e))?;
-    rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture, types])?;
+    rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture, types, zoom])?;
     Ok(())
 }
 

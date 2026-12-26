@@ -212,6 +212,9 @@ pub struct Document {
     form_associated: std::collections::HashSet<NodeId>,
     /// Los nombres de `ElementInternals.states` de cada elemento que tiene alguno.
     states: FastMap<NodeId, std::collections::HashSet<Box<str>>>,
+    /// El aumento y desplazamiento de los `<svg>` que los tienen (`currentScale` y
+    /// `currentTranslate`): escala, x e y.
+    svg_zoom: FastMap<NodeId, [f32; 3]>,
     /// Los tipos de la transicion de vista en curso; `None` si no hay (`:active-view-transition`).
     view_transition: Option<Vec<Box<str>>>,
     /// Raiz de sombra -> sus datos.
@@ -264,6 +267,7 @@ impl Document {
             custom: Default::default(),
             form_associated: Default::default(),
             states: Default::default(),
+            svg_zoom: Default::default(),
             view_transition: None,
             shadows: Default::default(),
             shadow_of: Default::default(),
@@ -292,6 +296,19 @@ impl Document {
     /// Cambia con cada mutacion; sirve para invalidar estilo y layout.
     pub fn version(&self) -> u64 {
         self.version
+    }
+
+    /// Escala y desplazamiento de un `<svg>`; sin poner, `[1.0, 0.0, 0.0]`. Solo valen mientras
+    /// es el mas externo.
+    pub fn svg_zoom(&self, id: NodeId) -> [f32; 3] {
+        self.svg_zoom.get(&id).copied().unwrap_or([1.0, 0.0, 0.0])
+    }
+
+    pub fn set_svg_zoom(&mut self, id: NodeId, zoom: [f32; 3]) {
+        if self.get(id).is_some() {
+            self.version += 1;
+            self.svg_zoom.insert(id, zoom);
+        }
     }
 
     /// Nodos vivos, incluidos los separados del arbol.

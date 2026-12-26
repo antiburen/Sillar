@@ -20,12 +20,17 @@ use std::rc::Rc;
 const CHECK: &str = include_str!("webidl.js");
 
 /// Desviaciones que quedan como mucho: solo puede bajar.
-const MAX_DEVIATIONS: usize = 3;
+const MAX_DEVIATIONS: usize = 0;
 /// Nombres que hay y no salen en los IDL: van al final de su grupo. Solo puede bajar.
 const MAX_EXTRAS: usize = 97;
 
 /// Lo que se aparta de la norma a proposito: principio de la desviacion y por que.
-const ON_PURPOSE: &[(&str, &str)] = &[];
+const ON_PURPOSE: &[(&str, &str)] =
+    &[("SVGPoint: no es DOMPoint", SVG_APART), ("SVGRect: no es DOMRect", SVG_APART), ("SVGMatrix: no es DOMMatrix", SVG_APART)];
+
+/// Geometry los declara alias de los `DOM*`, y ningun navegador lo hace: con el alias `inverse()`
+/// de una matriz no invertible dejaria de lanzar y los prototipos serian los de la geometria.
+const SVG_APART: &str = "Firefox y Chrome los tienen aparte";
 
 fn literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + s.len() / 8);
@@ -162,5 +167,6 @@ fn las_interfaces_son_como_dicen_sus_idl() {
     }
     assert!(present.len() > 400, "{text}");
     assert_eq!(disorder, 0, "{text}");
-    assert!(deviations.len() <= MAX_DEVIATIONS && extras.len() <= MAX_EXTRAS, "{text}");
+    // Sin ninguna permitida, `<=` seria `==` (y clippy lo dice).
+    assert!(deviations.len() == MAX_DEVIATIONS && extras.len() <= MAX_EXTRAS, "{text}");
 }

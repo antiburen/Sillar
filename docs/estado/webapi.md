@@ -587,7 +587,10 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   caja y giro de cada carácter, `getCharNumAtPosition`), `SVGPoint`, `SVGRect` y `SVGMatrix`, y los valores animables:
   longitudes, números, enumeraciones, sus listas, transformaciones, `viewBox`, `points` y `href`, con `animVal` igual a
   `baseVal` (no hay animaciones de SVG). `SVGPoint`, `SVGRect` y `SVGMatrix` son interfaces propias, no los alias de
-  `DOMPoint`, `DOMRect` y `DOMMatrix` que dice Geometry Interfaces (Chrome tampoco). Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
+  `DOMPoint`, `DOMRect` y `DOMMatrix` que dice Geometry Interfaces, a propósito: Firefox y Chrome tampoco los ponen, y
+  con el alias `inverse()` de una matriz no invertible dejaría de lanzar y sus prototipos serían los de la geometría.
+  `currentScale` y `currentTranslate` aumentan y desplazan el dibujo del `<svg>` más externo dentro de su caja, también
+  en uno en línea (Firefox solo en un documento SVG); no hay gestos que los cambien. Las listas y sus elementos están vivos en los dos sentidos. Se apartan de
   Chrome: `transform.baseVal[0].matrix` es siempre el mismo objeto (como pide la norma). De los filtros tienen interfaz
   las primitivas que se pintan (`feBlend`, `feColorMatrix`, `feComponentTransfer` y sus `feFunc*`, `feComposite`,
   `feConvolveMatrix`, `feDiffuseLighting`, `feSpecularLighting` y sus luces, `feDisplacementMap`, `feDropShadow`, `feFlood`, `feGaussianBlur`, `feImage`, `feMerge`, `feMorphology`, `feOffset`,

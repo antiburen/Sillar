@@ -4,7 +4,7 @@
 // Las listas estan vivas (SVG 2): cambiar un elemento cambia el atributo, y lo que ya esta en una
 // lista entra en otra como copia. Los puntos, rectangulos y matrices son los de `tipos.js`.
 // De los filtros solo estan las primitivas que se pintan (`FILTERS` en `lib.rs`).
-(viewport, animString, later, ran, classOf, member, constantsOf, capture, types) => {
+(viewport, animString, later, ran, classOf, member, constantsOf, capture, types, zoom) => {
   'use strict';
   const g = globalThis;
   const getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute, delAttr = Element.prototype.removeAttribute;
@@ -1008,6 +1008,28 @@
   });
   constantsOf('SVGTextContentElement', { LENGTHADJUST_UNKNOWN: 0, LENGTHADJUST_SPACING: 1, LENGTHADJUST_SPACINGANDGLYPHS: 2 });
   constantsOf('SVGGradientElement', { SVG_SPREADMETHOD_UNKNOWN: 0, SVG_SPREADMETHOD_PAD: 1, SVG_SPREADMETHOD_REFLECT: 2, SVG_SPREADMETHOD_REPEAT: 3 });
+  // El aumento y el desplazamiento del `<svg>` mas externo (SVG 2): en uno de dentro valen 1 y
+  // (0, 0) y no se cambian.
+  const translations = keep(new WeakMap());
+  member('SVGSVGElement', 'currentScale', false, function () { return zoom(this)[1]; }, function (value) {
+    const n = Num(value);
+    if (!isFin(n)) throw new TE("Failed to set the 'currentScale' property on 'SVGSVGElement': The provided float value is non-finite.");
+    zoom(this, fround(n));
+  });
+  member('SVGSVGElement', 'currentTranslate', false, function () {
+    const el = this;
+    zoom(el);
+    let point = translations.get(el);
+    if (!point) {
+      point = types.point(0, 0);
+      const s = types.state(point);
+      s.load = () => { const v = zoom(el); return [v[2], v[3]]; };
+      s.store = v => { zoom(el, undefined, v[0], v[1]); };
+      dp(s, 'ro', { __proto__: null, get: () => !zoom(el)[0] });
+      translations.set(el, point);
+    }
+    return point;
+  });
   // Fabricas de `<svg>`.
   const factory = (name, f) => member('SVGSVGElement', name, true, f);
   factory('createSVGNumber', function createSVGNumber() { return loaded().number(); });

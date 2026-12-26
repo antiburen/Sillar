@@ -1682,6 +1682,10 @@ impl w::Host for Bridge {
         self.q.borrow_mut().picker = Some(node);
     }
 
+    fn vectors_changed(&mut self) {
+        self.view((), |v, _| v.canvas.stale = true);
+    }
+
     fn report_invalid(&mut self, doc: &Document, node: NodeId) {
         self.view((), |v, _| {
             let (touched, why) = v.shared.forms.borrow_mut().report(doc, node);

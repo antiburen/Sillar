@@ -322,6 +322,13 @@ fn origin_attribute(value: &str, (w, h): (f32, f32)) -> (f32, f32) {
     (at(a, w).unwrap_or(0.0), at(b, h).unwrap_or(0.0))
 }
 
+/// Lo que `currentScale` y `currentTranslate` ponen por fuera del dibujo del `<svg>` mas
+/// externo, dentro de su caja.
+fn magnification(doc: &Document, svg: NodeId) -> Option<Transform> {
+    let [s, x, y] = doc.svg_zoom(svg);
+    ([s, x, y] != [1.0, 0.0, 0.0]).then(|| Transform::translate(x, y).pre(&Transform::scale(s, s)))
+}
+
 /// Dibuja el elemento `<svg>` `node` en una caja de `size` px con el origen en (0, 0).
 pub fn render(
     doc: &Document,
@@ -814,6 +821,12 @@ impl<'a> Renderer<'a> {
         let old = self.view;
         self.out.push_clip_rect(Rect::new(0.0, 0.0, w, h));
         let zoom = self.pics.zoom;
+        // Solo el `<svg>` mas externo, que es por donde se entra.
+        let magnified = if depth == 0 { magnification(self.doc, n) } else { None };
+        let outside = magnified.map(|t| {
+            self.pics.enter(&t);
+            self.push(t)
+        });
         let host = self.host;
         if let Some(vb) = vb {
             let t = fit(vb, w, h, self.attr(n, "preserveAspectRatio"));
@@ -827,6 +840,9 @@ impl<'a> Renderer<'a> {
         self.pics.zoom = zoom;
         if vb.is_some() {
             self.pop(host);
+        }
+        if let Some(outside) = outside {
+            self.pop(outside);
         }
         self.out.pop_clip();
         self.view = old;

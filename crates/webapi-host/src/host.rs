@@ -2251,6 +2251,8 @@ pub trait Host {
     /// El documento en blanco de un marco (o de uno de dentro) tiene recursos por pedir: el
     /// integrador los recoge con `Window::blank_loads`.
     fn blank_changed(&mut self) {}
+    /// Cambio algo que solo afecta a como se dibuja un `<svg>` (`currentScale`).
+    fn vectors_changed(&mut self) {}
     /// La seleccion cambio.
     fn selection_changed(&mut self, doc: &Document) {
         let _ = doc;
