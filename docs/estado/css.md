@@ -29,9 +29,10 @@ El valor calculado de una abreviatura se compone de los de sus partes. Los borde
 enteros (`0px none rgb(0, 0, 0)`), como los leen las webs; las demás, en su forma más corta (`list-style` `disc`,
 `flex-flow` `row`, `offset` `normal`, `grid` `none`: Chrome escribe otras, y la de `grid` no vale como CSS). Con
 listas de longitudes distintas, las capas de `background` y `mask` son tantas como imágenes (Chrome, a veces más).
-Faltan los valores usados de `inset` y sus lados y de `margin-inline`; `text-decoration-thickness: from-font` se lee
-como `auto`; y `medium` se guarda como `3px`, así que al escribir `3px` en `column-rule` se calla (falla por eso una
-subprueba tentativa de `css-gaps`).
+`top`, `right`, `bottom`, `left` y los márgenes `auto` en flujo se leen usados (los márgenes de una absoluta, no); una
+absoluta se mide contra su rejilla y no contra su área, y contra el bloque aunque la contenga una caja en línea.
+`text-decoration-thickness: from-font` se lee como `auto`; y `medium` se guarda como `3px`, así que al escribir `3px`
+en `column-rule` se calla (falla por eso una subprueba tentativa de `css-gaps`).
 
 CSS Typed OM (`rsm-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
 `CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que ven lo

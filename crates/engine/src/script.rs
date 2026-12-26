@@ -1260,15 +1260,14 @@ impl w::Host for Bridge {
             let size = matches!(property, "width" | "height");
             return size.then(|| self.view(None, |v, _| v.transition_used_size(doc, pseudo, property))).flatten();
         }
-        // Las logicas pasan a la fisica que toca con el modo de escritura del elemento. En
-        // horizontal, solo las que no dependen del sentido del texto.
+        // Las logicas pasan a la fisica que toca con el modo de escritura del elemento.
         let property = match property {
             p if p.contains("block") || p.contains("inline") => {
                 let st = self.computed_style(doc, node, None)?;
                 let (mode, dir) = (st.text.writing_mode, st.text.direction);
                 match rsm_css::LonghandId::from_name(p) {
-                    Some(id) if mode.is_vertical() || !p.starts_with("margin-inline") => id.physical(mode, dir).name(),
-                    _ => p,
+                    Some(id) => id.physical(mode, dir).name(),
+                    None => p,
                 }
             }
             p => p,
@@ -1305,6 +1304,17 @@ impl w::Host for Bridge {
             return self.fresh(doc, None, |v| {
                 let m = v.layout.used_margin(node, side)?;
                 Some(format!("{}px", (f64::from(m) * 1000.0).round() / 1000.0))
+            });
+        }
+        if let Some(side) = ["top", "right", "bottom", "left"].iter().position(|p| *p == property) {
+            let st = self.computed_style(doc, node, None)?;
+            // Sin posicionar queda el computado, y no hace falta colocar nada.
+            if st.resolved_value("position") == "static" {
+                return None;
+            }
+            return self.fresh(doc, None, |v| {
+                let used = v.layout.used_inset(node, &st, side)?;
+                Some(format!("{}px", (f64::from(used) * 1000.0).round() / 1000.0))
             });
         }
         if property == "line-height" {

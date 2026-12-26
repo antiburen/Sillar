@@ -478,11 +478,14 @@ fn computed_value(cx: &Cx, node: NodeId, pseudo: Option<&str>, name: &str) -> St
     {
         return v;
     }
-    // Los margenes usados (`auto`, tantos por ciento) los dan sus partes (CSSOM 9).
+    // Los margenes y las posiciones usados los dan sus partes (CSSOM 9).
     let sides: &[&str] = match name {
         "margin" => &["margin-top", "margin-right", "margin-bottom", "margin-left"],
         "margin-block" => &["margin-block-start", "margin-block-end"],
         "margin-inline" => &["margin-inline-start", "margin-inline-end"],
+        "inset" => &["top", "right", "bottom", "left"],
+        "inset-block" => &["inset-block-start", "inset-block-end"],
+        "inset-inline" => &["inset-inline-start", "inset-inline-end"],
         _ => &[],
     };
     if !sides.is_empty() {

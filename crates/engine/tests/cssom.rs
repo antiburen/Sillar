@@ -474,6 +474,35 @@ fn las_abreviaturas_calculadas_se_componen_de_sus_partes() {
     assert_eq!(t.js("getComputedStyle(b).marginBlock"), "0px");
 }
 
+/// El valor resuelto de `top` y compania en una caja posicionada es el usado (CSSOM 9).
+#[test]
+fn las_posiciones_de_una_caja_posicionada_se_leen_usadas() {
+    let mut t = page(
+        "#c{position:relative;overflow:hidden;width:200px;height:100px;padding:10px} #x{position:absolute;width:50px;height:20px}
+         #r{position:relative;height:10px} #k{position:sticky} #f{margin-inline-start:auto;width:50px} #n{position:relative}",
+    );
+    t.js(
+        "document.body.insertAdjacentHTML('beforeend', '<div id=c><div id=x></div><div id=r></div><div id=k></div><div id=f></div><span id=n>x</span></div>')",
+    );
+    let mut read = |id: &str, style: &str| {
+        t.js(&format!("{id}.style.cssText = '{style}'; var cs = getComputedStyle({id}); [cs.top, cs.right, cs.bottom, cs.left].join(' ')"))
+    };
+    // Sin posicion dada, donde habria caido; con un lado dado, el contrario sale de la medida.
+    assert_eq!(read("x", ""), "10px 160px 90px 10px");
+    assert_eq!(read("x", "bottom:5px;right:10%"), "95px 22px 5px 148px");
+    assert_eq!(read("x", "top:10%;left:25%;margin:2px"), "12px 111px 84px 55px");
+    assert_eq!(read("r", ""), "0px 0px 0px 0px");
+    assert_eq!(read("r", "top:10%;right:3px"), "10px 3px -10px -3px");
+    assert_eq!(read("k", "top:50%"), "50px auto auto auto");
+    // Una relativa en linea no tiene fragmento: cuenta el bloque que la lleva.
+    assert_eq!(read("n", "top:10%;left:10%"), "10px -20px -10px 20px");
+    assert_eq!(
+        t.js("var cs = getComputedStyle(x); x.style.cssText = 'top:1px;left:2px'; [cs.inset, cs.insetBlock, cs.insetInline].join('|')"),
+        "1px 168px 99px 2px|1px 99px|2px 168px"
+    );
+    assert_eq!(t.js("[getComputedStyle(f).marginInlineStart, getComputedStyle(f).marginLeft].join(' ')"), "150px 150px");
+}
+
 /// Como Chrome: un `line-height` en numero se lee ya multiplicado por el cuerpo de la letra.
 #[test]
 fn computed_line_height_is_in_pixels() {

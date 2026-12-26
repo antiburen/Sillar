@@ -10,6 +10,7 @@ use crate::motion::Motion;
 use crate::paint::{Anchor, PaintItem, PaintKind, clip_rect, reference_box, transform_of};
 use crate::positioned::relative_offset;
 use crate::tree::{Kind, NONE, Part, flag::*};
+use rsm_css::ComputedStyle;
 use rsm_css::values::*;
 use rsm_dom::{Document, NodeId};
 
@@ -465,6 +466,71 @@ impl Layout {
             }
             (Kind::Block | Kind::Grid, None) => Some(0.0),
             _ => None,
+        }
+    }
+
+    /// Valor resuelto de un lado (0 arriba, 1 derecha, 2 abajo, 3 izquierda) de una caja
+    /// posicionada (CSSOM, «resolved value»); `style` es su estilo computado. `None` si queda el
+    /// computado: sin caja, o `auto` en una `sticky`.
+    pub fn used_inset(&self, node: NodeId, style: &ComputedStyle, side: usize) -> Option<f32> {
+        let position = style.layout.position;
+        let b = self.tree.box_of(node)?;
+        if position == Position::Static {
+            return None;
+        }
+        let g = self.geo_for(&[b]);
+        let l = &style.layout;
+        let insets = [&l.top, &l.right, &l.bottom, &l.left];
+        // Relativa: lo dado, o la contraria cambiada de signo, o nada (css-position-3 3.2).
+        let relative = |cb: Rect| {
+            let size = if side.is_multiple_of(2) { cb.h } else { cb.w };
+            let back = || insets[(side + 2) % 4].resolve(size).map_or(0.0, |v| 0.0 - v);
+            insets[side].resolve(size).unwrap_or_else(back)
+        };
+        let Some(i) = g.fragments(b).next() else {
+            // Un `inline` no tiene fragmento propio: su bloque contenedor es el primer antepasado
+            // que no es en linea.
+            let mut c = self.tree.b(b).parent;
+            while c != NONE && (self.tree.b(c).kind == Kind::Inline || self.tree.b(c).part == Part::Anonymous) {
+                c = self.tree.b(c).parent;
+            }
+            let around = g.fragments(c).next().filter(|_| position == Position::Relative)?;
+            return Some(relative(self.frag_in(g, around).content_box()));
+        };
+        let p = g.placed[i as usize];
+        if p.parent == NONE {
+            return None;
+        }
+        let out = matches!(position, Position::Absolute | Position::Fixed);
+        // Contra que se miden: el relleno del bloque contenedor de una absoluta, el contenido del
+        // de una relativa y el de la caja que desplaza a una `sticky`.
+        let mut around = p.parent;
+        if position == Position::Sticky {
+            while g.placed[around as usize].parent != NONE && !is_scroller(self.tree.paint_style(self.frag_in(g, around).bx)) {
+                around = g.placed[around as usize].parent;
+            }
+        }
+        let around = self.frag_in(g, around);
+        let cb = if out { around.padding_box() } else { around.content_box() };
+        if position == Position::Relative {
+            return Some(relative(cb));
+        }
+        let size = if side.is_multiple_of(2) { cb.h } else { cb.w };
+        if let Some(v) = insets[side].resolve(size) {
+            return Some(v);
+        }
+        match position {
+            Position::Sticky => None,
+            // De su bloque contenedor a su caja de margen.
+            _ => {
+                let (f, m) = (self.frag_in(g, i), margins(style, cb.w).used());
+                Some(match side {
+                    0 => p.y - m.t - cb.y,
+                    1 => cb.right() - (p.x + f.w + m.r),
+                    2 => cb.bottom() - (p.y + f.h + m.b),
+                    _ => p.x - m.l - cb.x,
+                })
+            }
         }
     }
 
