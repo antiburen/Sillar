@@ -391,7 +391,7 @@ impl Layout {
 
     /// Rectangulos de un nodo con su fragmento, antes de transformar, y la geometria en la que se
     /// numeran.
-    fn local_rects(&self, node: NodeId) -> Option<(&Geometry, Vec<(u32, Rect)>)> {
+    pub(crate) fn local_rects(&self, node: NodeId) -> Option<(&Geometry, Vec<(u32, Rect)>)> {
         let b = self.tree.box_of(node)?;
         if matches!(self.tree.b(b).kind, Kind::Inline | Kind::Text | Kind::Br | Kind::Wbr) && !self.tree.b(b).is(FLOAT | OOF) {
             // Un texto cuya primera letra esta aparte son dos cajas.
@@ -717,7 +717,7 @@ impl Layout {
         self.is_root(node) || self.tree.box_of(node).is_some_and(|b| self.scrolls_boxes(b))
     }
 
-    fn scrolls_boxes(&self, b: u32) -> bool {
+    pub(crate) fn scrolls_boxes(&self, b: u32) -> bool {
         let x = self.tree.b(b);
         is_scroller(self.tree.paint_style(b)) && !x.is(OVERFLOW_TO_VIEWPORT) && x.kind != Kind::Table
     }
@@ -1103,6 +1103,20 @@ impl StickyAxis {
     pub fn at(&self, scroll: f32) -> f32 {
         let port = (self.port.0 + scroll, self.port.1 + scroll);
         stick(self.pos, self.inset, port, self.limit)
+    }
+
+    /// Los desplazamientos en los que [`Self::at`] puede cambiar de pendiente.
+    pub fn turns(&self, out: &mut Vec<f32>) {
+        let low = self.limit.0.min(0.0);
+        if let Some(z) = self.inset.1 {
+            let want = self.port.1 - z - self.pos.1 - self.pos.0;
+            out.extend([-want, low - want]);
+        }
+        if let Some(a) = self.inset.0 {
+            let want = self.port.0 + a - self.pos.0;
+            let high = (self.limit.1 - self.pos.1).max(0.0);
+            out.extend([-want, high - want, low - want]);
+        }
     }
 }
 

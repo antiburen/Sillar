@@ -52,7 +52,8 @@ pub use selector::{
 };
 pub use shorthand::ShorthandId;
 pub use stylesheet::{
-    CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframesRule, LayerName, PageRule, PropertyRule, RuleContext, ScopeRule,
+    CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PropertyRule, RuleContext,
+    ScopeRule,
     StyleRule, StyleSheet, parse_keyframe_selector,
 };
 pub use stylist::Origin;

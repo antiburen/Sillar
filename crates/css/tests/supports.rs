@@ -126,7 +126,12 @@ fn keyframes_one_at_a_time() {
     assert_eq!(frame.css_text(), "0%, 50% { left: 1px; }");
     assert!(Keyframe::parse("0% {} 1% {}", &ParseOptions::default()).is_none());
     assert!(Keyframe::parse("110% {}", &ParseOptions::default()).is_none());
-    assert_eq!(parse_keyframe_selector("20%, to"), Some(vec![0.2, 1.0]));
+    let at = |text| parse_keyframe_selector(text).map(|v| v.iter().map(|o| (o.range.map(|r| r.as_str()), o.at)).collect::<Vec<_>>());
+    assert_eq!(at("20%, to"), Some(vec![(None, 0.2), (None, 1.0)]));
+    assert_eq!(at("Entry 50%, exit-crossing -100%"), Some(vec![(Some("entry"), 0.5), (Some("exit-crossing"), -1.0)]));
+    for bad in ["entry", "entry to", "50% entry", "entry 5px", "from 5%", "101%"] {
+        assert_eq!(at(bad), None, "{bad}");
+    }
     assert_eq!(parse_keyframe_selector("20"), None);
 }
 

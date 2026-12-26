@@ -361,8 +361,11 @@
     const cssFrames = id => {
       const out = bare();
       each(apply(hostFrames, H, [id]), f => {
-        const frame = frameOf(f[0], f[1], f[3]);
-        frame.computed = f[0];
+        // En un tramo con nombre la posicion es el tramo y su porcentaje, y la calculada, donde cae.
+        const offset = f[4] ? { rangeName: f[4][0], offset: g.CSS.percent(f[4][1]) } : f[0];
+        const frame = frameOf(offset, f[1], f[3]);
+        // `NaN`: en un tramo que la linea no tiene.
+        frame.computed = isFin(f[0]) ? f[0] : null;
         each(f[2], pair => mapSet(frame.props, pair[0], pair[1]));
         push(out, frame);
       });
@@ -649,7 +652,7 @@
       const frames = [];
       let count = 0;
       each(framesOf(e), f => {
-        if (!mapSize(f.props)) return;
+        if (!mapSize(f.props) || f.computed === null) return;
         let css = '';
         // Las propiedades `animation-*` de un fotograma no se animan: las de tiempo y composicion
         // que lleva la declaracion son las de sus campos.

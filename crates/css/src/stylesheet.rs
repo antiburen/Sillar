@@ -10,7 +10,7 @@ use crate::selector::{SelectorList, SelectorParser};
 use crate::supports::condition;
 use crate::token::{Token, close_open_constructs, preprocess, tokenize};
 use crate::util::{lower, write_ident, write_string};
-use crate::values::{CssValue, FontStretch, FontStyle, FontWeight, UrlRef};
+use crate::values::{CssValue, FontStretch, FontStyle, FontWeight, TimelineRangeName, UrlRef};
 use rsm_dom::Namespace;
 use std::rc::Rc;
 
@@ -166,10 +166,23 @@ pub struct PropertyRule {
     pub syntax: Box<str>,
 }
 
+/// Una posicion de un fotograma clave. Sin tramo, `at` va de 0 a 1; con un tramo con nombre de
+/// una linea de vista (scroll-animations-1 4.1), es la parte recorrida de el, y puede salirse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyframeOffset {
+    pub range: Option<TimelineRangeName>,
+    pub at: f32,
+}
+
+impl KeyframeOffset {
+    pub fn plain(at: f32) -> Self {
+        Self { range: None, at }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keyframe {
-    /// Posiciones entre 0 y 1.
-    pub offsets: Vec<f32>,
+    pub offsets: Vec<KeyframeOffset>,
     pub block: Rc<DeclarationBlock>,
 }
 
@@ -546,19 +559,27 @@ impl SheetParser<'_> {
     }
 }
 
-/// Posiciones de un fotograma: `from`, `to` o porcentajes, separados por comas.
-fn keyframe_offsets(p: &mut Parser) -> Option<Vec<f32>> {
+/// Posiciones de un fotograma: `from`, `to`, porcentajes o un tramo con nombre y su
+/// porcentaje, separados por comas.
+fn keyframe_offsets(p: &mut Parser) -> Option<Vec<KeyframeOffset>> {
     let offsets = p.comma_list(|p| match p.next()? {
-        Token::Ident(i) if i.eq_ignore_ascii_case("from") => Some(0.0),
-        Token::Ident(i) if i.eq_ignore_ascii_case("to") => Some(1.0),
-        Token::Percentage(v) if (0.0..=100.0).contains(v) => Some(v / 100.0),
+        Token::Ident(i) if i.eq_ignore_ascii_case("from") => Some(KeyframeOffset::plain(0.0)),
+        Token::Ident(i) if i.eq_ignore_ascii_case("to") => Some(KeyframeOffset::plain(1.0)),
+        Token::Ident(i) => {
+            let range = TimelineRangeName::from_keyword(&lower(i))?;
+            match p.next()? {
+                Token::Percentage(v) if v.is_finite() => Some(KeyframeOffset { range: Some(range), at: v / 100.0 }),
+                _ => None,
+            }
+        }
+        Token::Percentage(v) if (0.0..=100.0).contains(v) => Some(KeyframeOffset::plain(v / 100.0)),
         _ => None,
     });
     offsets.filter(|_| p.at_end())
 }
 
 /// `keyText`, `findRule()` y `deleteRule()` de `@keyframes`.
-pub fn parse_keyframe_selector(text: &str) -> Option<Vec<f32>> {
+pub fn parse_keyframe_selector(text: &str) -> Option<Vec<KeyframeOffset>> {
     let src = preprocess(text);
     let toks = tokenize(&src);
     keyframe_offsets(&mut Parser::new(&src, &toks))
@@ -779,7 +800,11 @@ impl Keyframe {
         let mut out = String::new();
         for (i, o) in self.offsets.iter().enumerate() {
             out.push_str(if i > 0 { ", " } else { "" });
-            crate::util::write_unit(o * 100.0, "%", &mut out);
+            if let Some(range) = o.range {
+                out.push_str(range.as_str());
+                out.push(' ');
+            }
+            crate::util::write_unit(o.at * 100.0, "%", &mut out);
         }
         out
     }

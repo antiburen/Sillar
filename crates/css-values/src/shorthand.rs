@@ -147,12 +147,14 @@ shorthands! {
     Animation "animation"
         [animation_name animation_duration animation_timing_function animation_delay
          animation_iteration_count animation_direction animation_fill_mode
-         animation_play_state animation_timeline];
+         animation_play_state animation_timeline animation_range_start animation_range_end];
     WhiteSpace "white-space" [white_space_collapse text_wrap_mode];
     TextWrap "text-wrap" [text_wrap_mode text_wrap_style];
     Container "container" [container_name container_type];
     Offset "offset" [offset_position offset_path offset_distance offset_rotate offset_anchor];
     ScrollTimeline "scroll-timeline" [scroll_timeline_name scroll_timeline_axis];
+    ViewTimeline "view-timeline" [view_timeline_name view_timeline_axis view_timeline_inset];
+    AnimationRange "animation-range" [animation_range_start animation_range_end];
 }
 
 impl ShorthandId {
@@ -585,6 +587,11 @@ fn border_image(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     any.then(|| ids.iter().zip(v).map(|(id, x)| (*id, x.unwrap_or_else(|| initial(*id)))).collect())
 }
 
+/// Las que una abreviatura devuelve a su valor inicial sin admitirlas en su texto.
+fn reset_only(id: LonghandId) -> bool {
+    matches!(id, L::animation_range_start | L::animation_range_end)
+}
+
 /// Capas de `transition` o `animation`: cada componente va a la primera propiedad libre que
 /// lo acepte, en el orden de `ids`.
 fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
@@ -602,7 +609,7 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
                 L::animation_name | L::transition_property => 1,
                 _ => 0,
             };
-            for i in (0..3).flat_map(|r| (0..ids.len()).filter(move |i| rank(*i) == r)) {
+            for i in (0..3).flat_map(|r| (0..ids.len()).filter(move |i| rank(*i) == r)).filter(|i| !reset_only(ids[*i])) {
                 if layer[i].is_some() {
                     continue;
                 }
@@ -642,6 +649,9 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
     ids.iter()
         .zip(columns)
         .map(|(id, items)| {
+            if reset_only(*id) {
+                return Some((*id, initial(*id)));
+            }
             let text = items.join(", ");
             let toks = crate::token::tokenize(&text);
             let inner = Ctx::parse_time(quirks, cx.base);
@@ -840,6 +850,39 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             ]
         }
         S::Transition | S::Animation => timed_layers(ids, p, cx)?,
+        S::ViewTimeline => {
+            let layers = p.comma_list(|p| {
+                let name = TimelineName::parse(p, cx)?;
+                let (mut axis, mut inset) = (None, None);
+                loop {
+                    if axis.is_none()
+                        && let Some(a) = TimelineAxis::parse(p, cx)
+                    {
+                        axis = Some(a);
+                    } else if inset.is_none()
+                        && let Some(i) = p.attempt(|p| ViewInset::parse(p, cx))
+                    {
+                        inset = Some(i);
+                    } else {
+                        break;
+                    }
+                }
+                Some((name, axis.unwrap_or(TimelineAxis::Block), inset.unwrap_or(ViewInset::AUTO)))
+            })?;
+            let names: Vec<_> = layers.iter().map(|l| l.0.clone()).collect();
+            let axes: Vec<_> = layers.iter().map(|l| l.1).collect();
+            let insets: Vec<_> = layers.iter().map(|l| l.2.clone()).collect();
+            vec![(ids[0], V::view_timeline_name(names.into())), (ids[1], V::view_timeline_axis(axes.into())), (ids[2], V::view_timeline_inset(insets.into()))]
+        }
+        S::AnimationRange => {
+            let layers = p.comma_list(|p| {
+                let start = AnimationRangeStart::parse(p, cx)?;
+                let end = p.attempt(|p| AnimationRangeEnd::parse(p, cx)).unwrap_or_else(|| AnimationRangeEnd::implied_by(&start));
+                Some((start, end))
+            })?;
+            let (starts, ends): (Vec<_>, Vec<_>) = layers.into_iter().unzip();
+            vec![(ids[0], V::animation_range_start(starts.into())), (ids[1], V::animation_range_end(ends.into()))]
+        }
         S::ScrollTimeline => {
             let layers = p.comma_list(|p| {
                 let name = TimelineName::parse(p, cx)?;
@@ -1199,7 +1242,12 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             css[..n].join(" / ")
         }
         S::Transition | S::Animation => {
-            let mut lists: Vec<Vec<&str>> = css.iter().map(|s| split_list(s)).collect();
+            // Un tramo que no sea el inicial no tiene como escribirse.
+            let ids = sh.longhands();
+            if ids.iter().zip(&css).any(|(id, v)| reset_only(*id) && v != "normal") {
+                return None;
+            }
+            let mut lists: Vec<Vec<&str>> = css.iter().zip(ids).filter(|(_, id)| !reset_only(**id)).map(|(s, _)| split_list(s)).collect();
             let n = lists[0].len();
             let animation = matches!(sh, S::Animation);
             // Un `auto` solo es el reloj en todas las capas: las listas cortas se repiten
@@ -1210,6 +1258,38 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             lists.iter().all(|l| l.len() == n).then_some(())?;
             let layers: Vec<String> = (0..n).map(|layer| timed_text(animation, &lists.iter().map(|l| l[layer]).collect::<Vec<_>>())).collect();
             layers.join(", ")
+        }
+        S::ViewTimeline => {
+            let (names, axes, insets) = (split_list(&css[0]), split_list(&css[1]), split_list(&css[2]));
+            (names.len() == axes.len() && names.len() == insets.len()).then_some(())?;
+            let layer = |i: usize| {
+                let mut out = names[i].to_string();
+                for (v, default) in [(axes[i], "block"), (insets[i], "auto")] {
+                    if v != default {
+                        out.push(' ');
+                        out.push_str(v);
+                    }
+                }
+                out
+            };
+            (0..names.len()).map(layer).collect::<Vec<_>>().join(", ")
+        }
+        S::AnimationRange => {
+            let (starts, ends) = (split_list(&css[0]), split_list(&css[1]));
+            (starts.len() == ends.len()).then_some(())?;
+            // Se calla el final que la abreviatura daria con ese principio.
+            let layer = |(start, end): (&&str, &&str)| {
+                let name = start.split(' ').next().filter(|w| TimelineRangeName::from_keyword(w).is_some());
+                let implied = name.unwrap_or("normal");
+                let bare_end = *end != "normal" && TimelineRangeName::from_keyword(end.split(' ').next().unwrap_or(end)).is_none();
+                match name {
+                    _ if *end == implied => (*start).to_string(),
+                    // Sin su porcentaje, el nombre se llevaria el final.
+                    Some(name) if *start == name && bare_end => format!("{start} 0% {end}"),
+                    _ => format!("{start} {end}"),
+                }
+            };
+            starts.iter().zip(&ends).map(layer).collect::<Vec<_>>().join(", ")
         }
         S::ScrollTimeline => {
             let (names, axes) = (split_list(&css[0]), split_list(&css[1]));

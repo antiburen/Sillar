@@ -49,7 +49,10 @@ impl Names {
 
     fn note(&mut self, page: &Page, n: NodeId) {
         self.visited += 1;
-        if page.styles.style(n).is_some_and(|s| s.animation.scroll_timeline_name.iter().any(|x| x.0.is_some())) {
+        let declares = |s: &std::rc::Rc<rsm_css::ComputedStyle>| {
+            s.animation.scroll_timeline_name.iter().chain(s.animation.view_timeline_name.iter()).any(|x| x.0.is_some())
+        };
+        if page.styles.style(n).is_some_and(|s| declares(&s)) {
             self.declaring.insert(n);
         } else {
             self.declaring.remove(&n);

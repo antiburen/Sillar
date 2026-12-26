@@ -496,8 +496,15 @@ properties! {
             one(AnimationComposition::Replace);
         animation_timeline "animation-timeline": List<AnimationTimeline> =
             one(AnimationTimeline::Auto);
+        animation_range_start "animation-range-start": List<AnimationRangeStart> =
+            one(AnimationRangeStart(RangeBound::NORMAL));
+        animation_range_end "animation-range-end": List<AnimationRangeEnd> =
+            one(AnimationRangeEnd(RangeBound::NORMAL));
         scroll_timeline_name "scroll-timeline-name": List<TimelineName> = one(TimelineName(None));
         scroll_timeline_axis "scroll-timeline-axis": List<TimelineAxis> = one(TimelineAxis::Block);
+        view_timeline_name "view-timeline-name": List<TimelineName> = one(TimelineName(None));
+        view_timeline_axis "view-timeline-axis": List<TimelineAxis> = one(TimelineAxis::Block);
+        view_timeline_inset "view-timeline-inset": List<ViewInset> = one(ViewInset::AUTO);
         timeline_scope "timeline-scope": TimelineScope = TimelineScope::None;
     }
     group Misc misc false {

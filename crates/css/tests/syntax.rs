@@ -127,7 +127,8 @@ fn at_rules_structure() {
     assert!(enabled);
     let CssRule::Keyframes(k) = &r[8] else { panic!() };
     assert_eq!(&*k.name, "spin");
-    assert_eq!(k.frames.iter().map(|f| f.offsets.clone()).collect::<Vec<_>>(), [vec![0.0], vec![0.5, 0.75], vec![1.0]]);
+    let offsets = |f: &rsm_css::Keyframe| f.offsets.iter().map(|o| o.at).collect::<Vec<_>>();
+    assert_eq!(k.frames.iter().map(offsets).collect::<Vec<_>>(), [vec![0.0], vec![0.5, 0.75], vec![1.0]]);
 }
 
 #[test]

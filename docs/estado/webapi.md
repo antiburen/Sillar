@@ -404,11 +404,12 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   las líneas de tiempo de desplazamiento (abajo), `rangeStart`/`rangeEnd`, y el estado pendiente (`pending` es siempre falso y `ready` ya está cumplida). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
   un temporizador y no con el fotograma.
-- Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()` o un nombre (tambien en la
-  abreviatura `animation`), `scroll-timeline` (`-name`, `-axis`), `timeline-scope` y `animation-duration: auto`, sobre el
-  documento y cajas con desplazamiento. No hay `view()` ni `view-timeline`, `animation-range`, ni las interfaces
-  `ScrollTimeline` y `ViewTimeline` (ni `animate({timeline})`): en las animaciones de `getAnimations()` que siguen un
-  desplazamiento, `currentTime`, `startTime`, `timeline` y `getComputedTiming().progress` son `null` (Chrome da tantos
+- Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()`, `view()` o un nombre (tambien en la
+  abreviatura `animation`), `scroll-timeline`, `view-timeline` (`-name`, `-axis`, `-inset`), `timeline-scope`,
+  `animation-range` (sus tramos con nombre, tambien en los fotogramas clave) y `animation-duration: auto`, sobre el
+  documento y cajas con desplazamiento. No hay las interfaces `ScrollTimeline` y `ViewTimeline` (ni
+  `animate({timeline})`, `rangeStart` o posiciones con tramo en fotogramas de guion): en las animaciones de
+  `getAnimations()` que siguen un desplazamiento, `currentTime`, `startTime`, `timeline` y `getComputedTiming().progress` son `null` (Chrome da tantos
   por ciento), la duración `auto` se da como `0`, y `currentTime =`, `finish()`, `playbackRate` o cambiar sus
   fotogramas clave desde un guion no las mueven o las sueltan de la línea (`pause()`, `play()` y `cancel()` sí van).
   `elapsedTime` de sus sucesos sale de los tiempos escritos, en segundos (la norma no fija la unidad con tantos por
@@ -416,6 +417,15 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   Se miden una vez por fotograma en el hilo de la página, así que al desplazar van un fotograma por detrás del
   compositor y se quedan quietas mientras un guion ocupa el hilo (Chrome las mueve en el compositor). Al imprimir, las
   del documento no tienen efecto. `CSS.supports` solo admite lo que hay.
+  De `view()` no se miden los pseudoelementos (inactiva). En modos de escritura vertical las cajas no desplazan hacia
+  posiciones negativas, así que un eje que va al revés se mide mal. Una caja `position: fixed` al documento no tiene linea, ni la
+  de un contenedor sin nada que desplazar, ni unos margenes mayores que la zona visible. La de una caja en linea se
+  mide sobre su caja en linea (Chrome sale unos pixeles antes). Tramos anidados de `sticky` siguen a como se pintan.
+  Los guiones ven en `getKeyframes()` los fotogramas de un tramo como `{rangeName, offset}`.
+  Donde la norma y Chrome difieren se sigue la norma: con una caja mayor que la zona visible y pegada, `contain`
+  empieza en la primera posicion que la cumple (Chrome, mas tarde); los fotogramas de un tramo no cuentan en una linea
+  sin tramos con nombre (la de un desplazamiento; Chrome toma su porcentaje de la linea entera). En
+  `animation-range` la norma no dice que es un nombre en una linea sin tramos: vale la linea entera, como en Chrome.
   Los borradores se contradicen en la duración: css-animations-2 4.1 dice que con una línea de desplazamiento un tiempo
   escrito se trata como `auto`; scroll-animations-1 4 y web-animations-2 2.3 piden repartirlo en proporción, y eso se
   hace (con solo duración da lo mismo).
@@ -423,6 +433,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   css-animations-2 4.13 la pone en la gramática: cinco de `scroll-animations/css/animation-shorthand.html` (dos la dan
   por no válida, dos piden no escribirla y una que tres capas dejen un solo `auto`) y dos de
   `css/css-animations/parsing/animation-shorthand.html` (piden `auto` y no `auto, auto` con dos capas).
+  Igual en `animation-range-shorthand.html`: `0% 100%` se escribe entero (piden `0%`, que al releerlo dejaría el fin en
+  `normal`). Y los `timeline-offset-keyframes-*` piden en `getKeyframes()` el orden y los huecos de Chrome; aquí van
+  como dice css-animations-2: primero los de porcentaje, luego los de tramo en el orden escrito. En
+  `view-timelines/*`, parte falla porque un `<style>` dentro de `<template>` se aplica al documento (fallo anterior a
+  esto, sin corregir).
 - Pantalla completa: sin bloqueo del teclado (`navigator.keyboard.lock`, `keyboardLock`), sin elegir pantalla (`screen`),
   `navigationUI` se valida y no cambia nada, sin `:-webkit-full-screen-ancestor`, y no entran `<object>`/`<embed>` ni los
   documentos creados por script.

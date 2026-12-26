@@ -40,6 +40,7 @@ mod table;
 mod text;
 mod tree;
 mod vertical;
+mod view_subject;
 
 pub use caret::TextPosition;
 pub use engine::LayoutStats;
@@ -51,6 +52,7 @@ pub use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, box_transform,
 pub use query::{Hit, ScrollMetrics, Sticky, StickyAxis};
 pub use text::{FontRef, ShaperMetrics, text_style};
 pub use tree::Part;
+pub use view_subject::ViewSubject;
 
 use engine::Engine;
 use fragment::Store;

@@ -1,5 +1,6 @@
-//! Animaciones ligadas a un desplazamiento (`animation-timeline`, `scroll-timeline`): lo que
-//! valen (como en Chrome 159), quien paga y cuanto.
+//! Animaciones ligadas a un desplazamiento (`animation-timeline`, `scroll-timeline`,
+//! `view-timeline`, `animation-range`): lo que valen (como en Chrome 159, salvo donde se aparta
+//! del texto de la norma), quien paga y cuanto.
 #![forbid(unsafe_code)]
 
 mod common;
@@ -165,8 +166,23 @@ fn con_compositor_la_pagina_sigue_al_desplazamiento_del_documento() {
 }
 
 #[test]
+fn una_linea_de_vista_tambien_se_mide_una_vez_y_solo_si_algo_cambia() {
+    let mut t = page("#a { animation: f linear; animation-timeline: view(); height: 40px } .g { height: 300px }", VIEWED);
+    assert_eq!(scroll(&mut t, 270), "0.5");
+    let (passes, layouts) = (t.page.timeline_passes(), t.page.layout_passes());
+    t.tick(1000);
+    t.tick(1000);
+    t.js("op(); op()");
+    assert_eq!((t.page.timeline_passes(), t.page.layout_passes()), (passes, layouts));
+    // Lo que mueve la caja sin desplazar se mide al cambiar el diseno.
+    t.js("s.firstElementChild.style.height = '320px'");
+    turn(&mut t);
+    assert_eq!(t.js("(+op()).toFixed(3)"), "0.357");
+}
+
+#[test]
 fn una_pagina_sin_lineas_no_paga_nada() {
-    let mut t = page("#a { animation: f 100s linear; scroll-timeline: --t }", PLAIN);
+    let mut t = page("#a { animation: f 100s linear; scroll-timeline: --t; view-timeline: --v; animation-range: entry }", PLAIN);
     for y in [100, 200, 300] {
         scroll(&mut t, y);
     }
@@ -207,9 +223,10 @@ fn un_recorrido_que_depende_de_la_animacion_no_da_vueltas() {
 
 #[test]
 fn mil_ligadas_cuestan_en_proporcion_y_solo_se_recalcula_lo_que_cambia() {
-    let cost = |n: usize| {
-        let css = "i { display: inline-block; width: 1px; height: 1px; animation: f 1s 1s linear; animation-timeline: scroll() } #c { height: 500px }";
-        let mut t = page(css, &format!("<div id=s><div id=c>{}</div></div>", "<i></i>".repeat(n)));
+    let cost = |n: usize, timeline: &str| {
+        let css =
+            format!("i {{ display: inline-block; width: 1px; height: 1px; animation: f 1s 1s linear; animation-timeline: {timeline} }} #c {{ height: 500px }}");
+        let mut t = page(&css, &format!("<div id=s><div id=c>{}</div></div>", "<i></i>".repeat(n)));
         // Antes de la fase activa (primera mitad) no cambia ningun valor.
         scroll(&mut t, 0);
         let before = t.page.restyled_elements();
@@ -220,14 +237,18 @@ fn mil_ligadas_cuestan_en_proporcion_y_solo_se_recalcula_lo_que_cambia() {
         scroll(&mut t, 300);
         (idle, t.page.restyled_elements() - before, t.page.boxes_laid_out() - boxes)
     };
-    let (idle, moved, boxes) = cost(100);
+    let (idle, moved, boxes) = cost(100, "scroll()");
     assert_eq!(idle, 0);
     assert!((100..=110).contains(&moved), "{moved}");
     // `opacity` no coloca nada de nuevo.
     assert!(boxes <= 2, "{boxes}");
-    let (idle, moved, boxes) = cost(1000);
+    let (idle, moved, boxes) = cost(1000, "scroll()");
     assert_eq!(idle, 0);
     assert!((1000..=1010).contains(&moved), "{moved}");
+    assert!(boxes <= 2, "{boxes}");
+    // Con una linea de vista por elemento (todos arriba: salen al desplazar).
+    let (_, moved, boxes) = cost(1000, "view()");
+    assert!(moved <= 1010, "{moved}");
     assert!(boxes <= 2, "{boxes}");
 }
 
@@ -269,6 +290,26 @@ fn como_se_leen_y_se_escriben() {
         ("timeline-scope", "none", "none"),
         ("timeline-scope", "all", "all"),
         ("timeline-scope", "--a,--b", "--a, --b"),
+        ("animation-timeline", "view(block auto)", "view()"),
+        ("animation-timeline", "view(auto auto)", "view()"),
+        ("animation-timeline", "view(inline 1px 2px)", "view(inline 1px 2px)"),
+        ("animation-timeline", "view(10% x)", "view(x 10%)"),
+        ("view-timeline", "--a", "--a"),
+        ("view-timeline", "--a 1px 1px inline", "--a inline 1px"),
+        ("view-timeline", "--a block auto, --b y", "--a, --b y"),
+        ("view-timeline-name", "none, --b", "none, --b"),
+        ("view-timeline-inset", "1px 1px, auto 2%", "1px, auto 2%"),
+        ("animation-range", "normal normal", "normal"),
+        ("animation-range", "entry 0% entry 100%", "entry"),
+        ("animation-range", "entry 10% entry 100%", "entry 10%"),
+        ("animation-range", "entry 0% exit 100%", "entry exit"),
+        // Se escribe de forma que vuelva a dar lo mismo (Chrome escribe `entry 100%` y `0%`).
+        ("animation-range", "entry 0% 100%", "entry 0% 100%"),
+        ("animation-range", "0% 100%", "0% 100%"),
+        ("animation-range", "10% normal, exit-crossing", "10%, exit-crossing"),
+        ("animation-range-start", "cover 0%", "cover"),
+        ("animation-range-end", "contain 100%", "contain"),
+        ("animation-range-end", "20px", "20px"),
     ] {
         assert_eq!(read(property, value), format!("true|{property}: {text};|{text}"));
     }
@@ -277,10 +318,14 @@ fn como_se_leen_y_se_escriben() {
     for (property, value) in [
         ("animation-timeline", "foo"),
         ("animation-timeline", "scroll(root root)"),
-        ("animation-timeline", "view()"),
+        ("animation-timeline", "view(x y)"),
+        ("animation-timeline", "view(1px 2px 3px)"),
         ("scroll-timeline-name", "b"),
-        ("view-timeline-name", "--a"),
-        ("animation-range", "entry"),
+        ("view-timeline-name", "b"),
+        ("view-timeline-inset", "1s"),
+        ("animation-range", "entry 1"),
+        ("animation-range", "entry exit cover"),
+        ("animation-range-start", "entry exit"),
         ("timeline-scope", "a"),
         ("timeline-scope", "all, --a"),
     ] {
@@ -489,4 +534,285 @@ fn al_imprimir_la_linea_del_documento_no_esta_activa() {
     assert_eq!(fills(&pages[0].list, Color::rgb(1, 2, 3)).len(), 1);
     turn(&mut t);
     assert_eq!(t.js(seen), "rgb(25, 35, 45)");
+}
+
+/// Una caja de 40 px a 300 del principio de `#s`, que ensena 100 y desplaza 540.
+const VIEWED: &str = "<div id=s><div class=g></div><div id=a></div><div class=g></div></div>";
+
+/// La opacidad de `#a` en cada desplazamiento, como `posicion:valor`.
+fn seen(css: &str, body: &str, at: &[i32]) -> String {
+    let mut t = page(&format!("#s {{ position: relative }} .g {{ height: 300px }} #a {{ height: 40px; opacity: 0.99 }} {css}"), body);
+    at.iter()
+        .map(|y| {
+            t.js(&format!("s.scrollTop = {y}"));
+            turn(&mut t);
+            format!("{y}:{}", t.js("+(+op()).toFixed(3)"))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+const AT: [i32; 10] = [0, 190, 200, 220, 240, 270, 300, 320, 340, 400];
+const VIEW: &str = "animation: f linear both; animation-timeline: view()";
+
+fn viewed(extra: &str) -> String {
+    seen(&format!("#a {{ {VIEW}; {extra} }}"), VIEWED, &AT)
+}
+
+#[test]
+fn la_linea_de_vista_sigue_como_se_ve_la_caja() {
+    let cover = "0:0 190:0 200:0 220:0.143 240:0.286 270:0.5 300:0.714 320:0.857 340:1 400:1";
+    assert_eq!(viewed(""), cover);
+    let entry = "0:0 190:0 200:0 220:0.5 240:1 270:1 300:1 320:1 340:1 400:1";
+    let exit = "0:0 190:0 200:0 220:0 240:0 270:0 300:0 320:0.5 340:1 400:1";
+    for (range, expected) in [
+        ("cover", cover),
+        ("contain", "0:0 190:0 200:0 220:0 240:0 270:0.5 300:1 320:1 340:1 400:1"),
+        ("entry", entry),
+        ("exit", exit),
+        ("entry-crossing", entry),
+        ("exit-crossing", exit),
+        ("scroll", "0:0 190:0.352 200:0.37 220:0.407 240:0.444 270:0.5 300:0.556 320:0.593 340:0.63 400:0.741"),
+        ("25% 75%", "0:0 190:0 200:0 220:0 240:0.071 270:0.5 300:0.929 320:1 340:1 400:1"),
+        ("20px 60px", "0:0 190:0 200:0 220:0 240:0.5 270:1 300:1 320:1 340:1 400:1"),
+        ("entry 50% exit 50%", "0:0 190:0 200:0 220:0 240:0.2 270:0.5 300:0.8 320:1 340:1 400:1"),
+        ("contain calc(10px + 10%) exit 50%", "0:0 190:0 200:0 220:0 240:0 270:0.219 300:0.688 320:1 340:1 400:1"),
+        // Vacio y del reves: antes de su principio sin empezar, despues acabada.
+        ("50% 50%", "0:0 190:0 200:0 220:0 240:0 270:1 300:1 320:1 340:1 400:1"),
+        ("75% 25%", "0:0 190:0 200:0 220:0 240:0 270:0 300:0 320:1 340:1 400:1"),
+    ] {
+        assert_eq!(viewed(&format!("animation-range: {range}")), expected, "{range}");
+    }
+    assert_eq!(viewed("animation-range: entry 1em; font-size: 10px"), "0:0 190:0 200:0 220:0.333 240:1 270:1 300:1 320:1 340:1 400:1");
+    // Sin relleno, fuera del tramo no hay efecto; su final solo cuenta en un tope del recorrido.
+    let none = "#a { animation: f linear; animation-timeline: view() }";
+    assert_eq!(seen(none, VIEWED, &AT), "0:0.99 190:0.99 200:0 220:0.143 240:0.286 270:0.5 300:0.714 320:0.857 340:0.99 400:0.99");
+    // Retraso y duracion se reparten el tramo.
+    let timed = "#a { animation: f 3s 1s linear; animation-timeline: view() }";
+    assert_eq!(seen(timed, VIEWED, &AT), "0:0.99 190:0.99 200:0.99 220:0.99 240:0.048 270:0.333 300:0.619 320:0.81 340:0.99 400:0.99");
+    // Dos vueltas alternas, y sin duracion.
+    assert_eq!(
+        viewed("animation: f linear 2 alternate both; animation-timeline: view()"),
+        "0:0 190:0 200:0 220:0.286 240:0.571 270:1 300:0.571 320:0.286 340:0 400:0"
+    );
+    assert_eq!(viewed("animation: f 0s both; animation-timeline: view()"), "0:0 190:0 200:1 220:1 240:1 270:1 300:1 320:1 340:1 400:1");
+}
+
+/// Los de porcentaje van delante, en orden, y los de tramos detras como se declararon
+/// (css-animations-2 3.2); y se miden al pedirlos aunque no haya pasado un fotograma.
+#[test]
+fn los_scripts_ven_los_fotogramas_en_su_orden() {
+    let css = "@keyframes k { cover 100% { opacity: 1 } cover 0% { opacity: 0 } 50% { opacity: 0.5 } }
+               .g { height: 300px } #a { height: 40px }";
+    let mut t = page(css, VIEWED);
+    let got = t.js("a.style.cssText = 'animation: k linear both; animation-timeline: view(); animation-range: contain';
+         a.getAnimations()[0].effect.getKeyframes()
+          .map(f => `${f.offset.rangeName || f.offset}:${f.computedOffset === null ? null : +f.computedOffset.toFixed(3)}`).join()");
+    // Con fotogramas antes de 0 % y despues de 100 % no se genera `from` ni `to`.
+    assert_eq!(got, "0.5:0.5,cover:1.667,cover:-0.667");
+}
+
+/// `animation` devuelve el tramo a su valor inicial y no sabe escribir otro.
+#[test]
+fn la_abreviatura_solo_reinicia_el_tramo() {
+    let mut t = page("", PLAIN);
+    let got = t.js("a.style.animationRange = 'entry'; a.style.animation = 'f 1s'; var r = [a.style.animationRange];
+         for (const v of ['entry', 'normal, normal']) { a.style.animationRangeStart = v; r.push(a.style.animation, getComputedStyle(a).animation) }
+         r.join('|')");
+    assert_eq!(got, "normal||||");
+}
+
+/// Lo de las transiciones y animaciones no se anima: en un fotograma no cuenta.
+#[test]
+fn un_fotograma_no_cambia_ni_la_linea_ni_el_tramo() {
+    let k = "@keyframes k { from, to { opacity: 0.5; animation-timeline: --otra; animation-range: entry; view-timeline-name: --v } }";
+    let got = seen(&format!("{k} #a {{ animation: k linear; animation-timeline: view() }}"), VIEWED, &[270]);
+    assert_eq!(got, "270:0.5");
+    let mut t = page(&format!("{k} .g {{ height: 300px }} #a {{ height: 40px; animation: k linear; animation-timeline: view() }}"), VIEWED);
+    scroll(&mut t, 270);
+    assert_eq!(
+        t.js("[getComputedStyle(a).animationTimeline, getComputedStyle(a).animationRange, getComputedStyle(a).viewTimelineName].join()"),
+        "view(),normal,none"
+    );
+}
+
+/// Con una caja mayor que la zona visible, `contain` es mientras la cubre y `entry` y `exit` lo
+/// que entra y sale antes y despues (scroll-animations-1 3.1).
+#[test]
+fn una_caja_mayor_que_la_zona_visible() {
+    let at = [0, 200, 250, 300, 350, 400, 450, 500, 540];
+    let tall = |range: &str| seen(&format!("#a {{ {VIEW}; animation-range: {range}; height: 200px }}"), VIEWED, &at);
+    assert_eq!(tall("cover"), "0:0 200:0 250:0.167 300:0.333 350:0.5 400:0.667 450:0.833 500:1 540:1");
+    assert_eq!(tall("contain"), "0:0 200:0 250:0 300:0 350:0.5 400:1 450:1 500:1 540:1");
+    assert_eq!(tall("entry"), "0:0 200:0 250:0.5 300:1 350:1 400:1 450:1 500:1 540:1");
+    assert_eq!(tall("exit"), "0:0 200:0 250:0 300:0 350:0 400:0 450:0.5 500:1 540:1");
+    assert_eq!(tall("entry-crossing"), "0:0 200:0 250:0.25 300:0.5 350:0.75 400:1 450:1 500:1 540:1");
+    assert_eq!(tall("exit-crossing"), "0:0 200:0 250:0 300:0 350:0.25 400:0.5 450:0.75 500:1 540:1");
+}
+
+/// `position: sticky` junta varias posiciones en una condicion: cada tramo toma la primera o la
+/// ultima que dice la norma.
+#[test]
+fn una_caja_pegada_alarga_los_tramos() {
+    let at = [0, 200, 240, 280, 300, 340, 400, 440, 480, 500, 540];
+    let body = "<div id=s><div class=g></div><div id=w style='height: 200px'><div id=a></div></div><div class=g></div></div>";
+    let top = |range: &str| seen(&format!("#a {{ {VIEW}; animation-range: {range}; position: sticky; top: 0 }}"), body, &at);
+    assert_eq!(top("cover"), "0:0 200:0 240:0.133 280:0.267 300:0.333 340:0.467 400:0.667 440:0.8 480:0.933 500:1 540:1");
+    assert_eq!(top("contain"), "0:0 200:0 240:0 280:0.182 300:0.273 340:0.455 400:0.727 440:0.909 480:1 500:1 540:1");
+    let entry = "0:0 200:0 240:1 280:1 300:1 340:1 400:1 440:1 480:1 500:1 540:1";
+    let exit = "0:0 200:0 240:0 280:0 300:0 340:0 400:0 440:0 480:0.5 500:1 540:1";
+    assert_eq!([top("entry"), top("entry-crossing")], [entry, entry]);
+    assert_eq!([top("exit"), top("exit-crossing")], [exit, exit]);
+    // Pegada abajo, con un margen, y pegada por un ancestro.
+    let low = "<div id=s><div class=g></div><div style='height: 200px; display: flex; flex-direction: column; justify-content: flex-end'>\
+               <div id=a></div></div><div class=g></div></div>";
+    let at_low = [0, 100, 140, 200, 240, 300, 340, 400, 480, 540];
+    let bottom = seen(&format!("#a {{ {VIEW}; position: sticky; bottom: 0 }}"), low, &at_low);
+    assert_eq!(bottom, "0:0 100:0 140:0 200:0 240:0.133 300:0.333 340:0.467 400:0.667 480:0.933 540:1");
+    let spaced = seen(&format!("#a {{ {VIEW}; animation-range: contain; position: sticky; top: 20px }}"), body, &AT);
+    assert_eq!(spaced, "0:0 190:0 200:0 220:0 240:0 270:0.136 300:0.273 320:0.364 340:0.455 400:0.727");
+    let nested = "<div id=s><div class=g></div><div style='height: 200px'><div style='position: sticky; top: 0; height: 60px'>\
+                  <div id=a></div></div></div><div class=g></div></div>";
+    assert_eq!(seen(&format!("#a {{ {VIEW} }}"), nested, &AT), "0:0 190:0 200:0 220:0.071 240:0.143 270:0.25 300:0.357 320:0.429 340:0.5 400:0.714");
+    // Mayor que la zona y pegada de 300 a 500: la cubre entera de 300 a 600. Chrome empieza
+    // `contain` en 500; la norma pide la primera posicion que cumpla cualquiera de las dos.
+    let large = "<div id=s><div class=g></div><div style='height: 400px'><div id=a></div></div><div class=g></div></div>";
+    let big = format!("#a {{ {VIEW}; animation-range: contain; position: sticky; top: 0; height: 200px }}");
+    assert_eq!(seen(&big, large, &[200, 300, 400, 450, 600, 700]), "200:0 300:0 400:0.333 450:0.5 600:1 700:1");
+}
+
+#[test]
+fn los_margenes_y_lo_que_mueve_o_no_la_caja() {
+    let inset = |v: &str| seen(&format!("#a {{ animation: f linear both; animation-timeline: view({v}) }}"), VIEWED, &AT);
+    assert_eq!(inset("block 10px 20px"), "0:0 190:0 200:0 220:0 240:0.182 270:0.455 300:0.727 320:0.909 340:1 400:1");
+    assert_eq!(inset("10%"), "0:0 190:0 200:0 220:0.083 240:0.25 270:0.5 300:0.75 320:0.917 340:1 400:1");
+    assert_eq!(inset("-20px"), "0:0 190:0.056 200:0.111 220:0.222 240:0.333 270:0.5 300:0.667 320:0.778 340:0.889 400:1");
+    assert_eq!(inset("40px"), "0:0 190:0 200:0 220:0 240:0 270:0.5 300:1 320:1 340:1 400:1");
+    let none = "0:0.99 190:0.99 200:0.99 220:0.99 240:0.99 270:0.99 300:0.99 320:0.99 340:0.99 400:0.99";
+    // Margenes que se cruzan, y numeros fuera de toda escala: sin recorrido.
+    for v in ["80px", "200px", "1e38px", "1e39px"] {
+        assert_eq!(inset(v), none, "{v}");
+    }
+    // `auto` es lo que diga `scroll-padding`.
+    let padded = seen(&format!("#s {{ scroll-padding: 10px 0 20px 0 }} #a {{ {VIEW} }}"), VIEWED, &AT);
+    assert_eq!(padded, inset("10px 20px"));
+    // Las transformaciones no cuentan; `relative` y la posicion absoluta si.
+    assert_eq!(viewed("transform: translateY(100px)"), viewed(""));
+    assert_eq!(viewed("position: relative; top: 50px"), "0:0 190:0 200:0 220:0 240:0 270:0.143 300:0.357 320:0.5 340:0.643 400:1");
+    assert_eq!(viewed("position: absolute; top: 320px"), "0:0 190:0 200:0 220:0 240:0.143 270:0.357 300:0.571 320:0.714 340:0.857 400:1");
+    // Sin caja, fija (no la mueve nadie) o la de un pseudoelemento: inactiva.
+    assert_eq!(viewed("display: none"), none);
+    assert_eq!(viewed("position: fixed; top: 10px"), none);
+    // Sin nada que desplazar, tambien.
+    assert_eq!(seen(&format!("#a {{ {VIEW} }}"), "<div id=s><div id=a></div></div>", &[0]), "0:0.99");
+}
+
+/// En un eje horizontal, y de derecha a izquierda, donde se desplaza hacia los negativos y el
+/// principio de la caja es el derecho.
+#[test]
+fn en_horizontal_y_de_derecha_a_izquierda() {
+    let row = |direction: &str, timeline: &str, sign: i32| {
+        let css = format!(
+            "#s {{ display: flex; direction: {direction} }} #s > * {{ flex: none }} .g {{ width: 300px; height: 10px }}
+             #a {{ animation: f linear both; animation-timeline: {timeline} }}"
+        );
+        let mut t = page(&css, VIEWED);
+        [200, 220, 270, 300]
+            .map(|x| {
+                t.js(&format!("s.scrollLeft = {}", x * sign));
+                turn(&mut t);
+                t.js("+(+op()).toFixed(3)")
+            })
+            .join(" ")
+    };
+    for (direction, sign) in [("ltr", 1), ("rtl", -1)] {
+        assert_eq!(row(direction, "view(inline)", sign), "0 0.182 0.636 0.909", "{direction}");
+        // El primer margen es el del principio.
+        assert_eq!(row(direction, "view(inline 10px 0px)", sign), "0 0.2 0.7 1", "{direction}");
+    }
+}
+
+#[test]
+fn las_lineas_de_vista_con_nombre() {
+    let named = |decl: &str, body: &str| seen(&format!("#a {{ animation: f linear both; animation-timeline: --v }} {decl}"), body, &AT);
+    assert_eq!(named("#a { view-timeline: --v }", VIEWED), viewed(""));
+    assert_eq!(named("#a { view-timeline: --v block 10px 20px }", VIEWED), "0:0 190:0 200:0 220:0 240:0.182 270:0.455 300:0.727 320:0.909 340:1 400:1");
+    // La de un hermano, por `timeline-scope`.
+    let sibling = "<div id=w><div id=a></div><div id=s><div class=g></div><div id=b></div><div class=g></div></div></div>";
+    assert_eq!(named("#w { timeline-scope: --v } #b { view-timeline: --v; height: 40px }", sibling), viewed(""));
+    // En el mismo elemento la de un desplazamiento gana: aqui el de `#a`, que no tiene recorrido.
+    let both = named("#a { view-timeline: --v; scroll-timeline: --v; overflow: auto }", VIEWED);
+    assert!(both.starts_with("0:0.99 190:0.99 200:0.99"), "{both}");
+    // Un nombre puesto despues se encuentra. La primera `.g` mide 300 y esta al principio.
+    let css = "#a { animation: f linear; animation-timeline: --v; height: 40px } .g { height: 300px }";
+    let mut t = page(css, VIEWED);
+    assert_eq!(scroll(&mut t, 270), "1", "nadie declara --v");
+    t.js("s.firstElementChild.style.viewTimelineName = '--v'");
+    turn(&mut t);
+    assert_eq!(t.js("op()"), "0.925");
+}
+
+#[test]
+fn los_fotogramas_en_tramos_con_nombre() {
+    let k = "@keyframes k { entry 0% { opacity: 0.1 } entry 100% { opacity: 0.5 } exit 0% { opacity: 0.6 } exit 100% { opacity: 0.9 } }
+             @keyframes m { entry 50% { opacity: 0.25 } }";
+    let run = |style: &str| seen(&format!("{k} #a {{ {style} }}"), VIEWED, &AT);
+    assert_eq!(run("animation: k linear both; animation-timeline: view()"), "0:0.1 190:0.1 200:0.1 220:0.3 240:0.5 270:0.55 300:0.6 320:0.75 340:0.9 400:0.9");
+    // Las posiciones son del tramo que ocupa la animacion: fuera de el se salen de [0, 1].
+    assert_eq!(
+        run("animation: k linear both; animation-timeline: view(); animation-range: entry"),
+        "0:0.1 190:0.1 200:0.1 220:0.3 240:0.5 270:0.5 300:0.5 320:0.5 340:0.5 400:0.5"
+    );
+    // Solo falta `from` y `to` donde no hay nada en el extremo ni mas alla.
+    assert_eq!(
+        run("animation: m linear; animation-timeline: view()"),
+        "0:0.99 190:0.99 200:0.99 220:0.25 240:0.373 270:0.558 300:0.743 320:0.867 340:0.99 400:0.99"
+    );
+    // Sin tramos con nombre (el reloj, un desplazamiento) no cuentan (scroll-animations-1 4.1).
+    // Chrome, en un desplazamiento, toma el porcentaje como de la linea entera.
+    let none = "0:0.99 190:0.99 200:0.99 220:0.99 240:0.99 270:0.99 300:0.99 320:0.99 340:0.99 400:0.99";
+    assert_eq!(run("animation: k 1000s linear both"), none);
+    assert_eq!(run("animation: k linear both; animation-timeline: scroll()"), none);
+    // Lo que ven los scripts.
+    let mut t = page(&format!("{k} .g {{ height: 300px }} #a {{ height: 40px; animation: k linear both; animation-timeline: view() }}"), VIEWED);
+    assert_eq!(
+        t.js("a.getAnimations()[0].effect.getKeyframes().map(f => `${f.offset.rangeName} ${f.offset.offset} ${+f.computedOffset.toFixed(3)} ${f.opacity}`).join(';')"),
+        "entry 0% 0 0.1;entry 100% 0.286 0.5;exit 0% 0.714 0.6;exit 100% 1 0.9"
+    );
+    assert_eq!(
+        t.js("var k = [...document.styleSheets[0].cssRules].find(r => r.name === 'k');
+              [k.cssRules[0].keyText, k.findRule('entry 0%') === k.cssRules[0], k.findRule('0%')].join()"),
+        "entry 0%,true,"
+    );
+    // Sin linea activa se listan igual, sin posicion calculada.
+    t.js("a.style.position = 'fixed'");
+    assert_eq!(
+        t.js("a.getAnimations()[0].effect.getKeyframes().map(f => `${f.offset.rangeName} ${f.computedOffset}`).join()"),
+        "entry null,entry null,exit null,exit null"
+    );
+    t.js("a.style.position = ''; k.cssRules[0].keyText = 'cover 0%'; k.appendRule('contain -50% { opacity: 0 }'); k.deleteRule('exit 100%')");
+    turn(&mut t);
+    assert_eq!(t.js("[...k.cssRules].map(r => r.keyText).join()"), "cover 0%,entry 100%,exit 0%,contain -50%");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+#[test]
+fn rangos_y_posiciones_fuera_de_escala() {
+    for range in [
+        "cover 1e38% cover 2e38%",
+        "cover 0% cover 1e39px",
+        "calc(0px / 0) calc(1px * infinity)",
+        "calc(-1px * infinity) calc(0% / 0)",
+        "exit 1e38px entry -1e38px",
+        "-1e38% 1e38%",
+    ] {
+        let values = viewed(&format!("animation-range: {range}"));
+        assert!(!values.contains("NaN") && !values.contains("inf"), "{range}: {values}");
+    }
+    assert_eq!(viewed("animation-range: cover 1e38% cover 2e38%").matches(":0 ").count(), 9);
+    let k = "@keyframes k { entry 1e40% { opacity: 0.1 } cover -1e38% { opacity: 0.2 } exit 50% { opacity: 0.5 } }";
+    for range in ["normal", "50% 50%", "entry 0px entry 0.0000001px", "cover 1e38% cover 2e38%"] {
+        let values = seen(&format!("{k} #a {{ animation: k linear both; animation-timeline: view(); animation-range: {range} }}"), VIEWED, &AT);
+        assert!(!values.contains("NaN") && !values.contains("inf"), "{range}: {values}");
+    }
 }

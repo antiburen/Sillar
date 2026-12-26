@@ -2282,6 +2282,11 @@ impl View {
     /// Los fotogramas clave de `id`, con sus valores como los daria `getComputedStyle`.
     pub fn css_keyframes(&mut self, doc: &Document, id: u64, now: Instant) -> Vec<CssKeyframe> {
         self.flush_style(doc, now, doc.root());
+        // Donde caen los de tramos con nombre sale del diseno.
+        if self.anims.has_timelines() {
+            self.flush_for_script(doc, now);
+            self.update_timelines(doc, now);
+        }
         let Some(((node, pseudo), frames)) = self.anims.css_frames(id) else { return Vec::new() };
         let style = match pseudo {
             None => self.styles.base_style(node),
@@ -2303,7 +2308,7 @@ impl View {
                     .collect();
                 values.extend(f.custom.into_iter().map(|(name, v)| (name.to_string(), v.map_or_else(String::new, |v| v.to_string()))));
                 values.sort();
-                CssKeyframe { offset: f.offset, easing: f.easing, composite: f.composite, values }
+                CssKeyframe { offset: f.offset, range: f.range, easing: f.easing, composite: f.composite, values }
             })
             .collect()
     }

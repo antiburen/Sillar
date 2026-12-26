@@ -191,8 +191,8 @@ fn event_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     Ok(if v.is_undefined() { Value::number(0.0) } else { v })
 }
 
-/// `RsmAnimHost.frames(id)`: `[posicion, curva, [[propiedad, valor]...], composicion]` por
-/// fotograma.
+/// `RsmAnimHost.frames(id)`: `[posicion, curva, [[propiedad, valor]...], composicion, tramo]`
+/// por fotograma; el tramo es `[nombre, porcentaje]` o `null`.
 fn css_frames(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = to_num(cx, rt, call.arg(0))? as u64;
     let frames = cx.with_host(|h, d| h.css_keyframes(d, id));
@@ -204,7 +204,14 @@ fn css_frames(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             values.push(array(rt, &pair)?);
         }
         let composite = f.composite.map_or_else(|| "auto".to_string(), |c| c.to_css());
-        let item = [Value::number(f64::from(f.offset)), rt.string(&f.easing.to_css())?, array(rt, &values)?, rt.string(&composite)?];
+        let range = match f.range {
+            Some((name, part)) => {
+                let pair = [rt.string(name.as_str())?, Value::number(f64::from(part) * 100.0)];
+                array(rt, &pair)?
+            }
+            None => Value::NULL,
+        };
+        let item = [Value::number(f64::from(f.offset)), rt.string(&f.easing.to_css())?, array(rt, &values)?, rt.string(&composite)?, range];
         out.push(array(rt, &item)?);
     }
     array(rt, &out)

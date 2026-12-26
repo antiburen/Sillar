@@ -1,8 +1,10 @@
 # rsm-scroll-timeline
 
-Scroll-driven animations (`animation-timeline`): which box each linked animation follows (`scroll()` or a
-`scroll-timeline` name, global unless `timeline-scope` keeps it in a subtree) and how far that box has scrolled. It reads styles and
-layout and hands `rsm-anim` a progress; `rsm-anim` samples and `rsm-engine` decides when to measure.
+Scroll-driven animations (`animation-timeline`): which box each linked animation follows (`scroll()`, `view()` or a
+`scroll-timeline`/`view-timeline` name, global unless `timeline-scope` keeps it in a subtree) and where it is within the
+range it takes of that timeline (`animation-range`). It reads styles and layout and hands `rsm-anim` a progress and,
+for keyframes placed on named ranges, where those ranges fall; `rsm-anim` samples and `rsm-engine` decides when to
+measure.
 
 ## Allowed dependencies
 `rsm-anim`, `rsm-css`, `rsm-dom`, `rsm-layout`. No engine, network or IPC.

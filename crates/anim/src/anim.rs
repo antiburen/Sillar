@@ -23,15 +23,15 @@
 //! siempre sustituyen.
 
 use crate::limits::MAX_ANIMATIONS;
-pub use crate::timeline::TimelineState;
+pub use crate::timeline::{Attachment, Measured, NamedRanges, Query, TimelineState};
 use crate::timeline::{Link, unlink, whole};
 use rsm_css::values::{
     AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, AnimationTimeline, Display, Easing, IterationCount,
-    TransitionBehavior, TransitionProperty,
+    RangeBound, TimelineRangeName, TransitionBehavior, TransitionProperty,
 };
 use rsm_css::{
-    AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframesRule, LonghandId, ParseOptions, PropertyId, PropertyValue,
-    PseudoElement, Registry, StyleEngine, interpolate,
+    AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframeOffset, KeyframesRule, LonghandId, ParseOptions, PropertyId,
+    PropertyValue, PseudoElement, Registry, StyleEngine, interpolate,
 };
 use rsm_dom::{Document, NodeId};
 use rsm_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
@@ -109,8 +109,11 @@ struct Transition<V = PropertyValue> {
 type Custom = Option<Rc<str>>;
 
 /// Fotograma clave con sus valores ya calculados para el elemento.
+#[derive(Clone)]
 struct Frame {
     at: f32,
+    /// En un tramo con nombre y cuanto de el: `at` sale de donde caiga el tramo.
+    range: Option<(TimelineRangeName, f32)>,
     easing: Option<Easing>,
     values: Vec<PropertyValue>,
     custom: Vec<AnimatedCustom>,
@@ -149,6 +152,8 @@ pub(crate) struct Animation {
     easing: Easing,
     composite: AnimationComposition,
     frames: Vec<Frame>,
+    /// Los declarados, si alguno va en un tramo con nombre: `frames` se rehace de ellos.
+    ranged: Option<Rc<[Frame]>>,
     pub(crate) over: bool,
     /// Ya empezo su fase activa (se aviso con `animationstart`) y vuelta en la que va.
     started: bool,
@@ -229,6 +234,8 @@ pub struct CssFrame {
     /// El `animation-composition` del fotograma, si lo dice.
     pub composite: Option<AnimationComposition>,
     pub offset: f32,
+    /// El tramo con nombre en el que se declaro, y cuanto de el.
+    pub range: Option<(TimelineRangeName, f32)>,
     pub easing: Easing,
     pub values: Vec<PropertyValue>,
     pub custom: Vec<AnimatedCustom>,
@@ -497,11 +504,11 @@ impl Animations {
                         Some(e) => format!("{css};animation-timing-function:{e}"),
                         None => css.clone(),
                     };
-                    Keyframe { offsets: vec![at.clamp(0.0, 1.0)], block: block(&css) }
+                    Keyframe { offsets: vec![KeyframeOffset::plain(at.clamp(0.0, 1.0))], block: block(&css) }
                 })
                 .collect(),
         };
-        let mut frames = frames(doc, styles, state, (n, spec.pseudo), &base, &rule);
+        let mut frames = place(frames(doc, styles, state, (n, spec.pseudo), &rule), None, 0.0, &base);
         // Sin curva propia, cada tramo es lineal (en CSS seria la de la animacion).
         let linear = Easing::Linear;
         for f in &mut frames {
@@ -526,6 +533,7 @@ impl Animations {
             easing: linear,
             composite: AnimationComposition::Replace,
             frames,
+            ranged: None,
             over: false,
             started: false,
             turn: 0.0,
@@ -710,7 +718,7 @@ impl Animations {
             };
             let mut kept = old.iter().rposition(|o| o.name == name.0).map(|k| old.remove(k));
             let same = |o: &Animation| o.source.as_ref().is_some_and(|(r, b)| Rc::ptr_eq(r, &rule) && (Rc::ptr_eq(b, st) || **b == **st));
-            let reuse = kept.as_mut().filter(|o| same(o)).map(|o| std::mem::take(&mut o.frames));
+            let reuse = kept.as_mut().filter(|o| same(o)).map(|o| (std::mem::take(&mut o.frames), o.ranged.take()));
             let stop = a.animation_play_state.cycle(i) == Some(&AnimationPlayState::Paused);
             let old_link = kept.as_mut().and_then(|o| o.link.take());
             let mut run = match &kept {
@@ -746,7 +754,11 @@ impl Animations {
             if let Some(old) = unlinked {
                 unlink(&mut clock, old, whole(delay, duration, count), now);
             }
-            let mut link = Link::new(timeline, old_link);
+            let range = Attachment {
+                start: a.animation_range_start.cycle(i).map_or(RangeBound::NORMAL, |r| r.0.clone()),
+                end: a.animation_range_end.cycle(i).map_or(RangeBound::NORMAL, |r| r.0.clone()),
+            };
+            let mut link = Link::new(timeline, range, old_link);
             if let Some(link) = &mut link {
                 link.shared_out = given.is_none();
                 self.linked.insert(key);
@@ -754,11 +766,12 @@ impl Animations {
             }
             let direction = own_timing.direction.or_else(|| a.animation_direction.cycle(i).copied()).unwrap_or(AnimationDirection::Normal);
             let fill = own_timing.fill.or_else(|| a.animation_fill_mode.cycle(i).copied()).unwrap_or(AnimationFillMode::None);
-            let frames = match reuse {
+            let (frames, ranged) = match reuse {
                 Some(f) => f,
                 None => {
                     self.resolved += 1;
-                    frames(doc, styles, state, key, st, &rule)
+                    let declared = frames(doc, styles, state, key, &rule);
+                    if declared.iter().any(|f| f.range.is_some()) { (Vec::new(), Some(declared.into())) } else { (place(declared, None, 0.0, st), None) }
                 }
             };
             list.push(Animation {
@@ -776,6 +789,7 @@ impl Animations {
                 easing: a.animation_timing_function.cycle(i).cloned().unwrap_or(Easing::EASE),
                 composite: a.animation_composition.cycle(i).copied().unwrap_or(AnimationComposition::Replace),
                 frames,
+                ranged,
                 over,
                 started,
                 turn,
@@ -783,6 +797,9 @@ impl Animations {
                 progress_easing: None,
                 source: Some((rule.clone(), st.clone())),
             });
+            if let Some(run) = list.last_mut() {
+                run.place_frames();
+            }
         }
         list.reverse();
         // Las que salieron de `animation-name` sin acabar se cancelan.
@@ -990,14 +1007,21 @@ impl Animations {
     pub fn css_frames(&self, id: u64) -> Option<(Key, Vec<CssFrame>)> {
         for (&key, t) in &self.targets {
             if let Some((p, x)) = t.transitions.iter().find(|(_, x)| x.handle.id == id) {
-                let frame =
-                    |offset, v: &PropertyValue| CssFrame { offset, easing: Easing::Linear, composite: None, values: vec![v.clone()], custom: Vec::new() };
+                let frame = |offset, v: &PropertyValue| CssFrame {
+                    offset,
+                    range: None,
+                    easing: Easing::Linear,
+                    composite: None,
+                    values: vec![v.clone()],
+                    custom: Vec::new(),
+                };
                 debug_assert_eq!(x.from.id(), *p);
                 return Some((key, vec![frame(0.0, &x.from), frame(1.0, &x.to)]));
             }
             if let Some((name, x)) = t.custom_transitions.iter().find(|(_, x)| x.handle.id == id) {
                 let frame = |offset, v: &Custom| CssFrame {
                     offset,
+                    range: None,
                     easing: Easing::Linear,
                     composite: None,
                     values: Vec::new(),
@@ -1006,15 +1030,25 @@ impl Animations {
                 return Some((key, vec![frame(0.0, &x.from), frame(1.0, &x.to)]));
             }
             if let Some(a) = t.animations.iter().find(|a| a.handle.id == id) {
-                let frame = |f: &Frame| CssFrame {
-                    offset: f.at,
+                // Primero los de porcentaje, en orden, y detras los de tramos con nombre como se
+                // declararon (css-animations-2 3.2); sin donde caer, su posicion es `NaN`.
+                let mut listed: Vec<(f32, &Frame)> = a.frames.iter().filter(|f| f.range.is_none()).map(|f| (f.at, f)).collect();
+                if let Some(declared) = &a.ranged {
+                    listed.retain(|(_, f)| !f.values.is_empty() || !f.custom.is_empty());
+                    let ranges = a.link.as_ref().and_then(|l| l.ranges.as_ref());
+                    let lead = a.lead();
+                    listed.extend(declared.iter().filter_map(|f| Some((f.range?, f))).map(|(r, f)| (ranged_at(r, ranges, lead).unwrap_or(f32::NAN), f)));
+                }
+                let frame = |&(offset, f): &(f32, &Frame)| CssFrame {
+                    offset,
+                    range: f.range,
                     easing: f.easing.clone().unwrap_or_else(|| a.easing.clone()),
                     composite: f.composite,
                     values: f.values.clone(),
                     custom: f.custom.clone(),
                 };
-                let empty = a.frames.iter().all(|f| f.values.is_empty() && f.custom.is_empty());
-                return Some((key, if empty { Vec::new() } else { a.frames.iter().map(frame).collect() }));
+                let empty = listed.iter().all(|(_, f)| f.values.is_empty() && f.custom.is_empty());
+                return Some((key, if empty { Vec::new() } else { listed.iter().map(frame).collect() }));
             }
         }
         None
@@ -1043,6 +1077,7 @@ impl Animations {
                             (delay.or(own.delay), duration.map(|d| d.max(0.0)).or(own.duration), count.map(|c| c.max(0.0)).or(own.count));
                         (own.direction, own.fill) = (direction.or(own.direction), fill.or(own.fill));
                         a.delay = delay.unwrap_or(a.delay);
+                        self.unmeasured |= a.link.is_some();
                         a.duration = own.duration.unwrap_or(a.duration);
                         a.count = own.count.unwrap_or(a.count);
                         a.direction = direction.unwrap_or(a.direction);
@@ -1222,6 +1257,24 @@ impl Transition<Custom> {
 }
 
 impl Animation {
+    pub(crate) fn has_ranged_frames(&self) -> bool {
+        self.ranged.is_some()
+    }
+
+    /// Que parte del tramo ocupa el retraso: las posiciones son las de una sola vuelta.
+    fn lead(&self) -> f32 {
+        let total = self.delay + self.duration;
+        if total.is_finite() && total > 0.0 { self.delay / total } else { 0.0 }
+    }
+
+    /// Vuelve a situar los fotogramas en tramos con nombre segun donde caigan ahora.
+    pub(crate) fn place_frames(&mut self) {
+        let lead = self.lead();
+        let (Some(declared), Some((_, base))) = (&self.ranged, &self.source) else { return };
+        let ranges = self.link.as_ref().and_then(|l| l.ranges.as_ref());
+        self.frames = place(declared.to_vec(), ranges, lead, base);
+    }
+
     /// Tiempo local desde el final del retraso (negativo mientras dura).
     pub(crate) fn local(&self, now: Instant) -> f32 {
         self.time(now) - self.delay
@@ -1401,9 +1454,9 @@ impl Animation {
     }
 }
 
-/// Valores de los fotogramas clave para un elemento o pseudoelemento. A los extremos que falten
-/// se les da su valor propio.
-fn frames(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, key: Key, base: &ComputedStyle, rule: &KeyframesRule) -> Vec<Frame> {
+/// Valores de los fotogramas clave declarados para un elemento o pseudoelemento; [`place`] los
+/// deja listos para muestrear.
+fn frames(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, key: Key, rule: &KeyframesRule) -> Vec<Frame> {
     let mut out: Vec<Frame> = Vec::new();
     for k in rule.frames.iter().take(256) {
         let st = match key.1 {
@@ -1425,14 +1478,17 @@ fn frames(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, ke
                     easing = st.animation.animation_timing_function.first().cloned();
                 } else if *id == LonghandId::animation_composition {
                     composite = st.animation.animation_composition.first().copied();
-                } else {
+                } else if !(LonghandId::transition_property.index()..=LonghandId::timeline_scope.index()).contains(&id.index()) {
+                    // Las de transiciones y animaciones no se animan.
                     ids.push(id.physical(st.text.writing_mode, st.text.direction));
                 }
             }
         }
         let values: Vec<PropertyValue> = ids.into_iter().map(|id| st.get(id)).collect();
-        for at in &k.offsets {
-            match out.iter_mut().find(|f| f.at == *at) {
+        for offset in &k.offsets {
+            let range = offset.range.map(|r| (r, offset.at));
+            let at = if range.is_some() { 0.0 } else { offset.at };
+            match out.iter_mut().find(|f| f.at == at && f.range == range) {
                 Some(f) => {
                     f.values.retain(|v| values.iter().all(|w| w.id() != v.id()));
                     f.values.extend(values.iter().cloned());
@@ -1443,33 +1499,68 @@ fn frames(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, ke
                 }
                 None => {
                     let (values, custom, easing) = (values.clone(), custom.clone(), easing.clone());
-                    out.push(Frame { at: *at, easing, values, custom, composite, implicit: Vec::new(), implicit_custom: Vec::new() });
+                    out.push(Frame { at, range, easing, values, custom, composite, implicit: Vec::new(), implicit_custom: Vec::new() });
                 }
             }
         }
     }
+    out
+}
+
+/// Donde cae, en el progreso de una vuelta, un fotograma puesto en un tramo con nombre; `None`
+/// si la linea no lo tiene.
+fn ranged_at((name, part): (TimelineRangeName, f32), ranges: Option<&NamedRanges>, lead: f32) -> Option<f32> {
+    let &(from, to) = ranges?.get(name as usize)?;
+    let at = (from + (to - from) * part - lead) / (1.0 - lead);
+    at.is_finite().then_some(at)
+}
+
+/// Situa los fotogramas en tramos con nombre (los de un tramo que la linea no tiene no cuentan:
+/// scroll-animations-1 4.1), los ordena y da su valor propio a los extremos que falten.
+fn place(mut out: Vec<Frame>, ranges: Option<&NamedRanges>, lead: f32, base: &ComputedStyle) -> Vec<Frame> {
+    out.retain_mut(|f| {
+        let Some(range) = f.range else { return true };
+        let Some(at) = ranged_at(range, ranges, lead) else { return false };
+        f.at = at;
+        true
+    });
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
     let ids: HashSet<LonghandId> = out.iter().flat_map(|f| f.values.iter().map(PropertyValue::id)).collect();
     let names: HashSet<Rc<str>> = out.iter().flat_map(|f| f.custom.iter().map(|c| c.0.clone())).collect();
     for at in [0.0, 1.0] {
-        if !out.iter().any(|f| f.at == at) {
-            let i = if at == 0.0 { 0 } else { out.len() };
-            let frame = Frame { at, easing: None, values: Vec::new(), custom: Vec::new(), composite: None, implicit: Vec::new(), implicit_custom: Vec::new() };
-            out.insert(i, frame);
+        // Lo que ya tiene un fotograma en ese extremo o mas alla no necesita otro.
+        let beyond = |f: &&Frame| if at == 0.0 { f.at <= 0.0 } else { f.at >= 1.0 };
+        let missing: Vec<LonghandId> = ids.iter().copied().filter(|id| !out.iter().filter(beyond).any(|f| f.values.iter().any(|v| v.id() == *id))).collect();
+        let missing_custom: Vec<Rc<str>> = names.iter().filter(|n| !out.iter().filter(beyond).any(|f| f.custom.iter().any(|c| c.0 == **n))).cloned().collect();
+        if missing.is_empty() && missing_custom.is_empty() && out.iter().any(|f| beyond(&f)) {
+            continue;
         }
-        if let Some(f) = out.iter_mut().find(|f| f.at == at) {
-            for id in &ids {
-                if f.values.iter().all(|v| v.id() != *id) {
-                    f.values.push(base.get(*id));
-                    f.implicit.push(*id);
-                }
+        let i = match out.iter().position(|f| f.at == at) {
+            Some(i) => i,
+            None => {
+                let i = out.partition_point(|f| f.at < at);
+                let empty = Frame {
+                    at,
+                    range: None,
+                    easing: None,
+                    values: Vec::new(),
+                    custom: Vec::new(),
+                    composite: None,
+                    implicit: Vec::new(),
+                    implicit_custom: Vec::new(),
+                };
+                out.insert(i, empty);
+                i
             }
-            for name in &names {
-                if f.custom.iter().all(|c| c.0 != *name) {
-                    f.custom.push((name.clone(), base.custom.get(name).cloned()));
-                    f.implicit_custom.push(name.clone());
-                }
-            }
+        };
+        let f = &mut out[i];
+        for id in missing {
+            f.values.push(base.get(id));
+            f.implicit.push(id);
+        }
+        for name in missing_custom {
+            f.custom.push((name.clone(), base.custom.get(&name).cloned()));
+            f.implicit_custom.push(name);
         }
     }
     out

@@ -1104,6 +1104,8 @@ pub struct CssAnimation {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CssKeyframe {
     pub offset: f32,
+    /// El tramo con nombre de una linea de vista en el que se declaro, y cuanto de el (0 a 1).
+    pub range: Option<(rsm_css::values::TimelineRangeName, f32)>,
     pub easing: rsm_css::values::Easing,
     /// El `animation-composition` que declara el fotograma.
     pub composite: Option<rsm_css::values::AnimationComposition>,
