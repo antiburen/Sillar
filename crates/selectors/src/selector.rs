@@ -613,7 +613,7 @@ impl Selector {
             for p in self.compounds[i].parts.iter() {
                 let h = match p {
                     Simple::Id(s) | Simple::Class(s) => name_hash(s),
-                    Simple::Type { name_lower, .. } => name_hash(&name_lower.as_str()),
+                    Simple::Type { name_lower, .. } => name_lower.name_hash(),
                     _ => continue,
                 };
                 if n < 4 {
@@ -631,8 +631,8 @@ fn simple_bucket(p: &Simple) -> Option<Bucket> {
     Some(match p {
         Simple::Id(s) => Bucket::Id(name_hash(s)),
         Simple::Class(s) => Bucket::Class(name_hash(s)),
-        Simple::Type { name_lower, .. } => Bucket::Tag(name_hash(&name_lower.as_str())),
-        Simple::Attr(a) => Bucket::Attr(name_hash(&a.name_lower.as_str())),
+        Simple::Type { name_lower, .. } => Bucket::Tag(name_lower.name_hash()),
+        Simple::Attr(a) => Bucket::Attr(a.name_lower.name_hash()),
         _ => return None,
     })
 }

@@ -12,7 +12,7 @@ use crate::scope::ScopeDef;
 use crate::selector::*;
 use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
 use crate::util::{FastMap, name_hash};
-use rsm_dom::{Document, Element, NodeId};
+use rsm_dom::{Atom, Document, Element, NodeId};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -180,8 +180,12 @@ pub(crate) fn attr_key(s: &str) -> u32 {
     name_hash(s).rotate_left(13) ^ 0x85eb_ca6b
 }
 
-fn tag_key(s: &str) -> u32 {
-    name_hash(s).rotate_left(7) ^ 0xc2b2_ae35
+fn tag_key(name: Atom) -> u32 {
+    name.name_hash().rotate_left(7) ^ 0xc2b2_ae35
+}
+
+fn attr_atom_key(name: Atom) -> u32 {
+    name.name_hash().rotate_left(13) ^ 0x85eb_ca6b
 }
 
 impl Deps {
@@ -215,14 +219,7 @@ impl Deps {
         for (i, mask) in self.states.iter().enumerate() {
             let names = &self.state_names[i];
             let hit = |k: u32| names.get(&k).is_some_and(|m| m & changed.0 != 0);
-            let named = !names.is_empty()
-                && (hit(tag_key(&e.name.as_str()))
-                    || e.attributes.iter().any(|a| {
-                        let n = a.name.as_str();
-                        hit(attr_key(&n))
-                            || *n == *"id" && hit(id_key(&a.value))
-                            || *n == *"class" && a.value.split_ascii_whitespace().any(|c| hit(class_key(c)))
-                    }));
+            let named = !names.is_empty() && any_name(e, hit);
             if mask & changed.0 != 0 || named {
                 flags |= 1 << i;
             }
@@ -511,7 +508,7 @@ impl Deps {
         match s {
             Simple::Id(i) => self.add_name(id_key(i), scope),
             Simple::Class(c) => self.add_name(class_key(c), scope),
-            Simple::Attr(a) => self.add_name(attr_key(&a.name_lower.as_str()), scope),
+            Simple::Attr(a) => self.add_name(attr_atom_key(a.name_lower), scope),
             Simple::Lang(_) => self.add_attrs(&["lang"], scope | DEP_SUBTREE),
             Simple::Dir(_) => self.add_attrs(&["dir"], scope | DEP_SUBTREE),
             // No hay tal atributo: es el aviso de que cambio el `CustomStateSet`.
@@ -726,10 +723,10 @@ fn best_key(parts: &[Simple]) -> Option<u32> {
 
 fn name_key(s: &Simple) -> Option<u32> {
     match s {
-        Simple::Type { name_lower, .. } => Some(tag_key(&name_lower.as_str())),
+        Simple::Type { name_lower, .. } => Some(tag_key(*name_lower)),
         Simple::Id(i) => Some(id_key(i)),
         Simple::Class(c) => Some(class_key(c)),
-        Simple::Attr(a) => Some(attr_key(&a.name_lower.as_str())),
+        Simple::Attr(a) => Some(attr_atom_key(a.name_lower)),
         _ => None,
     }
 }
@@ -757,11 +754,17 @@ fn referenced_names(parts: &[Simple], out: &mut Vec<u32>, depth: u32) {
 
 /// `e` tiene alguno de esos nombres como etiqueta, id, clase o atributo.
 pub(crate) fn has_name(keys: &FastMap<u32, ()>, e: &Element) -> bool {
-    let hit = |k: u32| keys.contains_key(&k);
-    hit(tag_key(&e.name.as_str()))
+    !keys.is_empty() && any_name(e, |k| keys.contains_key(&k))
+}
+
+/// `hit` acepta la clave de la etiqueta, el id, alguna clase o algun atributo de `e`.
+fn any_name(e: &Element, hit: impl Fn(u32) -> bool) -> bool {
+    let names = Names::get();
+    hit(tag_key(e.name))
         || e.attributes.iter().any(|a| {
-            let n = a.name.as_str();
-            hit(attr_key(&n)) || *n == *"id" && hit(id_key(&a.value)) || *n == *"class" && a.value.split_ascii_whitespace().any(|c| hit(class_key(c)))
+            hit(attr_atom_key(a.name))
+                || a.name == names.id && hit(id_key(&a.value))
+                || a.name == names.class && a.value.split_ascii_whitespace().any(|c| hit(class_key(c)))
         })
 }
 
@@ -903,7 +906,7 @@ impl AncestorFilter {
 }
 
 fn element_hashes(e: &Element, names: Names, mut f: impl FnMut(u32)) {
-    f(name_hash(&e.name.as_str()).max(1));
+    f(e.name.name_hash().max(1));
     if let Some(id) = names.id_of(e) {
         f(name_hash(id).max(1));
     }
@@ -1346,7 +1349,7 @@ impl Stylist {
             }
         };
         add(Some(&self.universal));
-        add(self.by_tag.get(&name_hash(&e.name.as_str())));
+        add(self.by_tag.get(&e.name.name_hash()));
         if !self.by_id.is_empty()
             && let Some(id) = names.id_of(e)
         {
@@ -1359,7 +1362,7 @@ impl Stylist {
         }
         if !self.by_attr.is_empty() {
             for a in &e.attributes {
-                add(self.by_attr.get(&name_hash(&a.name.as_str())));
+                add(self.by_attr.get(&a.name.name_hash()));
             }
         }
         if !self.multi.is_empty() {

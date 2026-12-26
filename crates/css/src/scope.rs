@@ -47,7 +47,7 @@ pub(crate) fn root_hashes(defs: &[ScopeDef], mut id: u32, sel: &Selector, hashes
             for part in start.compounds.first().into_iter().flat_map(|c| c.parts.iter()) {
                 let hash = match part {
                     Simple::Id(s) | Simple::Class(s) => name_hash(s),
-                    Simple::Type { name_lower, .. } => name_hash(&name_lower.as_str()),
+                    Simple::Type { name_lower, .. } => name_lower.name_hash(),
                     _ => continue,
                 };
                 // El cero marca hueco libre.

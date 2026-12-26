@@ -947,7 +947,7 @@ impl Prefilter {
 
     fn matches(&self, cx: &MatchContext, list: &SelectorList, node: NodeId) -> bool {
         let Some(e) = cx.element(node) else { return false };
-        let mut have = key_bit(Bucket::Tag(name_hash(&e.name.as_str())));
+        let mut have = key_bit(Bucket::Tag(e.name.name_hash()));
         if self.ids
             && let Some(id) = cx.names.id_of(e)
         {
@@ -960,7 +960,7 @@ impl Prefilter {
         }
         if self.attrs {
             for a in &e.attributes {
-                have |= key_bit(Bucket::Attr(name_hash(&a.name.as_str())));
+                have |= key_bit(Bucket::Attr(a.name.name_hash()));
             }
         }
         list.0.iter().zip(&self.masks).any(|(s, &mask)| mask & have != 0 && s.pseudo_element.is_none() && cx.matches(s, node))

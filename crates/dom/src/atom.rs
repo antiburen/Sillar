@@ -23,12 +23,18 @@ pub struct Atom(u32, PhantomData<Rc<()>>);
 #[derive(Default)]
 struct Table {
     ids: HashMap<Rc<str>, u32>,
-    names: Vec<Rc<str>>,
+    /// Cada nombre y su [`name_hash`].
+    names: Vec<(Rc<str>, u32)>,
     bytes: usize,
 }
 
 thread_local! {
     static TABLE: RefCell<Table> = RefCell::default();
+}
+
+/// FNV-1a sobre el texto en minusculas ASCII, el mismo de las tablas de los selectores.
+fn name_hash(s: &str) -> u32 {
+    s.bytes().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b.to_ascii_lowercase())).wrapping_mul(0x0100_0193))
 }
 
 impl Atom {
@@ -46,7 +52,7 @@ impl Atom {
             t.bytes += name.len();
             let id = t.names.len() as u32;
             let name: Rc<str> = name.into();
-            t.names.push(name.clone());
+            t.names.push((name.clone(), name_hash(&name)));
             t.ids.insert(name, id);
             Self(id, PhantomData)
         })
@@ -54,15 +60,21 @@ impl Atom {
 
     pub fn as_str(self) -> Rc<str> {
         TABLE.with_borrow(|t| match t.names.get(self.0 as usize) {
-            Some(n) => n.clone(),
+            Some(n) => n.0.clone(),
             None => OVERFLOW_NAME.into(),
         })
+    }
+
+    /// El FNV-1a de su texto en minusculas ASCII, ya calculado: los estilos lo piden de cada
+    /// etiqueta y atributo de cada elemento que miran.
+    pub fn name_hash(self) -> u32 {
+        TABLE.with_borrow(|t| t.names.get(self.0 as usize).map(|n| n.1)).unwrap_or_else(|| name_hash(OVERFLOW_NAME))
     }
 }
 
 impl PartialEq<str> for Atom {
     fn eq(&self, other: &str) -> bool {
-        TABLE.with_borrow(|t| t.names.get(self.0 as usize).map_or(OVERFLOW_NAME, |n| n) == other)
+        TABLE.with_borrow(|t| t.names.get(self.0 as usize).map_or(OVERFLOW_NAME, |n| &n.0) == other)
     }
 }
 

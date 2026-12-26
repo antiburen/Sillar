@@ -1425,3 +1425,10 @@ fn random_mutations_with_scope_match_a_full_restyle() {
         }
     }
 }
+
+#[test]
+fn the_hash_kept_with_each_name_is_the_one_the_rules_use() {
+    for name in ["div", "linearGradient", "data-Año", "x-", ""] {
+        assert_eq!(rsm_dom::Atom::new(name).name_hash(), rsm_css_syntax::util::name_hash(name), "{name}");
+    }
+}
