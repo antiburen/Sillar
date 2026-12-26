@@ -247,8 +247,12 @@ pub fn commit(cx: &Cx, rt: &mut Runtime, c: Commit) -> Res<()> {
 fn length_to_peers(cx: &Cx) {
     let length = cx.page.borrow().history.length();
     let mut peers = blank::family(cx);
-    if let Some((registry, _)) = agent::of(cx) {
-        for member in registry.live() {
+    if let Some((registry, page)) = agent::of(cx) {
+        // En el agente puede haber documentos de otra ventana, con su propio historial.
+        let members = registry.live();
+        let links: Vec<(u32, Vec<u32>)> = members.iter().map(|m| (m.page, linked_pages(&m.cx))).collect();
+        let tab = same_tab(page, &links);
+        for member in members.iter().filter(|m| tab.contains(&m.page)) {
             peers.extend(blank::family(&member.cx));
         }
     }
@@ -267,6 +271,40 @@ pub fn arrived_at_fragment(cx: &Cx, rt: &mut Runtime, old: &Url, url: &Url) -> R
     cx.with_host(|h, d| h.fragment_jump(d, now.fragment().unwrap_or_default()));
     hash_changed(cx, old, url);
     Ok(())
+}
+
+/// Las paginas que el arbol de marcos de `cx` nombra: de su pestana y en su agente.
+fn linked_pages(cx: &Cx) -> Vec<u32> {
+    let p = cx.page.borrow();
+    p.frame.tree.as_ref().map_or_else(Vec::new, |t| {
+        let pages = t.same_siblings.iter().chain(&t.same_children).map(|x| x.1);
+        pages.chain(t.same_grandchildren.iter().map(|x| x.1.1)).chain(t.same_top).chain(t.same_parent.map(|x| x.0)).collect()
+    })
+}
+
+/// Las paginas unidas a `page` por los arboles de marcos, se nombre en el sentido que se nombre:
+/// las de su pestana.
+fn same_tab(page: u32, links: &[(u32, Vec<u32>)]) -> Vec<u32> {
+    let mut tab = vec![page];
+    let mut next = 0;
+    while let Some(&at) = tab.get(next) {
+        next += 1;
+        for (from, to) in links {
+            let found: &[u32] = if *from == at {
+                to
+            } else if to.contains(&at) {
+                std::slice::from_ref(from)
+            } else {
+                &[]
+            };
+            for p in found {
+                if !tab.contains(p) {
+                    tab.push(*p);
+                }
+            }
+        }
+    }
+    tab
 }
 
 /// `navigation.updateCurrentEntry`: solo cambia el estado de la entrada actual.
@@ -444,4 +482,17 @@ pub fn hash_changed(cx: &Cx, old: &Url, new: &Url) {
             Ok(())
         }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_pages_of_the_tab_hear_of_its_history() {
+        // 1 arriba, 2 y 3 sus marcos y 4 el de 2; 5, otra ventana del agente, con su marco 6.
+        let links = [(1, vec![2, 3]), (2, vec![1]), (3, vec![]), (4, vec![2]), (5, vec![6]), (6, vec![5])];
+        let mut tab = super::same_tab(4, &links);
+        tab.sort_unstable();
+        assert_eq!(tab, [1, 2, 3, 4]);
+        assert_eq!(super::same_tab(6, &links), [6, 5]);
+    }
 }

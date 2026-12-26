@@ -492,6 +492,33 @@ go.onclick = () => {{
 document.title = 'listo';
 </script>"#
         ),
+        // Cada ventana tiene su historial: lo que una anade no cuenta en la `history.length`
+        // de la otra. Cada una informa de cuanto ha cambiado la suya.
+        "/longitud" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+let w, antes;
+go.onclick = () => w = window.open('/longitud_hija');
+onmessage = e => {{
+  if (e.data === 'abierta') {{
+    antes = history.length;
+    history.pushState(null, '', '?madre');
+    w.postMessage('empuja', '*');
+  }} else dio('madre', history.length - antes).then(() => document.title = 'fin');
+}};
+</script>"#
+        ),
+        "/longitud_hija" => format!(
+            r#"<!doctype html><title>cargando</title><script>{DIO}
+const antes = history.length;
+onmessage = () => {{
+  const cambio = history.length - antes;
+  history.pushState(null, '', '?a');
+  history.pushState(null, '', '?b');
+  dio('hija', cambio).then(() => {{ opener.postMessage('hecho', '*'); document.title = 'hecho'; }});
+}};
+onload = () => opener.postMessage('abierta', '*');
+</script>"#
+        ),
         "/direccion_hija" => "<!doctype html><title>hija</title><script>onpageshow = e => { if (e.persisted) document.title = 'guardada'; };</script>".into(),
         // Lo que la pagina ve de quien tiene el teclado, en el titulo.
         "/teclado" => r#"<!doctype html><title>listo</title><input id=a><input id=b><script>
@@ -1185,4 +1212,18 @@ fn minimizing_the_window_does_not_close_the_page() {
     let s = sites();
     let script = [open(s.port, "/nada", "nada"), "minimizar\nrestaurar\njs document.title='viva'\nesperar_titulo viva 120\nsalir\n".into()].concat();
     run("minimizar", &script);
+}
+
+/// Una ventana emergente del mismo origen comparte agente, no historial.
+#[test]
+fn a_popup_does_not_share_the_history_length_of_its_opener() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/longitud", "listo"), "clic 200 300\nesperar_titulo hecho 120\ntecla ctrl+1\nesperar_titulo fin 120\nsalir\n".into()].concat();
+    let log = run("longitud", &script);
+    let mut answers = s.answers();
+    answers.sort();
+    assert_eq!(answers, ["hija/0", "madre/1"], "{log}");
 }
