@@ -59,16 +59,16 @@ impl Runtime {
         Positions::new(self.member_order.and_then(|order| order(name)).map_or("", |found| found.1))
     }
 
-    /// Ordena el prototipo `proto` y el objeto interfaz `ctor`. Las claves de `placed` (las que
-    /// ya habia en cada uno) no se mueven: cada una de las demas va delante de la primera que
-    /// deba ir detras de ella. Sin ellas se ordena todo. Lo que ya esta en orden no reserva nada
-    /// en el monton.
     /// Lo que se construya hasta [`Runtime::brand_built_classes`], que lo llama el navegador al
     /// acabar de instalarse, se ordena alli de una vez.
     pub fn defer_member_order(&mut self) {
         self.order_deferred = true;
     }
 
+    /// Ordena el prototipo `proto` y el objeto interfaz `ctor`. Las claves de `placed` (las que
+    /// ya habia en cada uno) no se mueven: cada una de las demas va delante de la primera que
+    /// deba ir detras de ella. Sin ellas se ordena todo. Lo que ya esta en orden no reserva nada
+    /// en el monton.
     pub(crate) fn order_interface(&mut self, proto: ObjId, ctor: ObjId, placed: (&[PropKey], &[PropKey])) {
         let name = self.held(ctor, atom::NAME).filter(|v| v.is_string()).and_then(|v| self.to_rust_string(v).ok()).unwrap_or_default();
         let positions = self.positions(&name);

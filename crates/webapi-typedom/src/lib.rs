@@ -16,7 +16,6 @@ use std::rc::Rc;
 
 /// Las interfaces que se publican en la ventana.
 /// Cada una detras de la que hereda: es el orden en que quedan en el global.
-/// Cada una detras de la que hereda: es el orden en que quedan en el global.
 const NAMES: &[&str] = &[
     "CSSStyleValue",
     "CSSImageValue",
@@ -50,7 +49,6 @@ const NAMES: &[&str] = &[
 ];
 
 /// Las que Chrome publica tambien en un worker.
-/// Cada una detras de la que hereda: es el orden en que quedan en el global.
 /// Cada una detras de la que hereda: es el orden en que quedan en el global.
 const WORKER_NAMES: &[&str] = &[
     "CSSStyleValue",
