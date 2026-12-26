@@ -65,3 +65,17 @@ fn nothing_is_upgraded_in_a_template_or_a_document_without_a_window() {
         assert_eq!(t.js(&format!("{js}; take()")), "", "{js}");
     }
 }
+
+/// El constructor corre cuando el fragmento ya esta entregado, como en Chrome y Firefox: un `<script>` hermano que
+/// lleve al documento se ejecuta.
+#[test]
+fn a_constructor_can_run_the_scripts_of_the_fragment_that_upgrades_it() {
+    let mut t = page();
+    t.js("var mode = ''; customElements.define('x-s', class extends HTMLElement { constructor() { super(); if (mode === 'sibling') document.body.append(this.nextSibling); if (mode === 'all') document.body.append(this.parentNode); } })");
+    for (mode, left) in [("sibling", "1"), ("all", "0")] {
+        let js = format!(
+            "mode = '{mode}'; f = document.createRange().createContextualFragment('<x-s></x-s><script>log.push(\"ran\")<\\/script>'); log.push(f.nodeName, f.childNodes.length); take()"
+        );
+        assert_eq!(t.js(&format!("var f; {js}")), format!("ran; #document-fragment; {left}"), "{mode}");
+    }
+}

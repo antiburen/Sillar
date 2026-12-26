@@ -324,3 +324,35 @@ fn muchas_definiciones_buscan_candidatos_una_vez() {
     );
     drop(s);
 }
+
+#[test]
+fn el_fragmento_sobrevive_a_los_constructores_con_el_recolector_en_estres() {
+    let (mut w, _) = stressed_window();
+    check(
+        &mut w,
+        r#"
+        const trash = () => { for (let i = 0; i < 200; i++) document.createElement('div').append({ toString: () => 'x' }, new Array(20).join()); };
+        let seen = 0;
+        customElements.define('x-t', class extends HTMLElement {
+          constructor() {
+            super();
+            seen++;
+            const p = this.parentNode;
+            if (p) p.textContent = '';
+            trash();
+          }
+        });
+        const f = document.createRange().createContextualFragment('<x-t></x-t><p>a</p><x-t></x-t><x-t></x-t>');
+        trash();
+        eq(f.nodeName, '#document-fragment');
+        eq(f.childNodes.length, 0);
+        assert(seen >= 1, 'mejorados');
+        f.append('b');
+        eq(f.textContent, 'b');
+        const d = document.createElement('div');
+        d.innerHTML = '<x-t></x-t><p>a</p><x-t></x-t>';
+        trash();
+        eq(d.childNodes.length, 0);
+        "#,
+    );
+}
