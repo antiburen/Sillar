@@ -242,17 +242,27 @@ fn create_simple(cx: &Cx, rt: &mut Runtime, call: &CallInfo, data: NodeData) -> 
     cx.wrap(rt, n)
 }
 
+pub(crate) fn refuse_document(cx: &Cx, rt: &mut Runtime, is: bool) -> Res<()> {
+    match is {
+        true => Err(dom_err(cx, rt, "NotSupportedError", "The node provided is a document, which may not be imported.")),
+        false => Ok(()),
+    }
+}
+
 fn import_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let doc = this_doc(cx, rt, call)?;
     if let Some(a) = crate::attrs::attr_of(cx, rt, call.arg(0)) {
         return crate::attrs::clone_attr(cx, rt, a);
     }
-    let n = arg_node(cx, rt, call, 0, "importNode")?;
-    if is_document(&cx.doc(), n) {
-        return Err(dom_err(cx, rt, "NotSupportedError", "The node provided is a document, which may not be imported."));
-    }
     let deep = to_bool(rt, call.arg(1));
-    let c = domcore::clone_node_for(cx, rt, n, deep, true)?;
+    let c = match crate::transplant::import(cx, rt, call.arg(0), deep, doc)? {
+        Some(c) => c,
+        None => {
+            let n = arg_node(cx, rt, call, 0, "importNode")?;
+            refuse_document(cx, rt, is_document(&cx.doc(), n))?;
+            domcore::clone_node_for(cx, rt, n, deep, true)?
+        }
+    };
     if doc != cx.doc().root() {
         cx.s.borrow_mut().owner_doc.insert(c, doc);
     } else {

@@ -112,6 +112,78 @@ pub(crate) fn prepare(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Plan>> 
     Ok(Some(Plan { owner, realm, src: n, pairs }))
 }
 
+/// `importNode` de un nodo de otra ventana del mismo origen: la copia de `cloneNode` hecha en la
+/// suya, y de ahi aqui, al documento `doc`. `None` si no es un nodo de otra.
+pub(crate) fn import(cx: &Cx, rt: &mut Runtime, v: Value, deep: bool, doc: NodeId) -> Res<Option<NodeId>> {
+    let crate::blank::Holder::There(owner, realm) = crate::blank::holder(cx, rt, v) else { return Ok(None) };
+    let Some(n) = owner.node_of(rt, v) else { return Ok(None) };
+    let refused = crate::domcore::is_document(&owner.doc(), n) || owner.doc().is_shadow_root(n);
+    crate::document::refuse_document(cx, rt, refused)?;
+    let made = crate::blank::in_realm(rt, realm, |rt| crate::domcore::clone_node_for(&owner, rt, n, deep, false))?;
+    let count = owner.doc().descendants(made).count() + 1;
+    crate::domcore::check_capacity(cx, rt, count)?;
+    let mut pairs = Vec::new();
+    let copy = copy_across(&owner, cx, made, &mut pairs);
+    // Si no se llega a usar, se libera con el resto de arboles sueltos.
+    cx.s.borrow_mut().pending_free.push(copy);
+    // Antes de mejorar: en un documento sin ventana no se mejora nada.
+    if doc != cx.doc().root() {
+        cx.s.borrow_mut().owner_doc.insert(copy, doc);
+    }
+    crate::custom::after_clone(cx, rt, &pairs, true);
+    Ok(Some(copy))
+}
+
+/// Copia el subarbol `root` de `from` (ya una copia) en el documento de `to`, con su estado de
+/// formulario, sus espacios de nombres y el contenido de sus plantillas. Apunta los nuevos en
+/// `pairs`, como su propio origen: los numeros de `from` no dicen nada en `to`.
+fn copy_across(from: &Cx, to: &Cx, root: NodeId, pairs: &mut Vec<(NodeId, NodeId)>) -> NodeId {
+    let mut top = None;
+    let mut stack: Vec<(NodeId, Option<NodeId>)> = vec![(root, None)];
+    while let Some((n, parent)) = stack.pop() {
+        let data = from.doc().get(n).map(|x| x.data.clone()).unwrap_or(rsm_dom::NodeData::DocumentFragment);
+        let content = match &data {
+            rsm_dom::NodeData::Element(e) => e.template_contents,
+            _ => None,
+        };
+        let new = to.doc_mut().create(data);
+        if let Some(p) = parent {
+            let _ = to.doc_mut().append(p, new);
+        }
+        top.get_or_insert(new);
+        pairs.push((new, new));
+        let is = from.ce.st.borrow().is_value.get(&n).cloned();
+        if let Some(is) = is {
+            crate::custom::set_is_value(to, new, &is);
+        }
+        {
+            let s = from.s.borrow();
+            let mut t = to.s.borrow_mut();
+            if let Some(x) = s.node_extra.get(&n) {
+                let mut x2 = crate::obj::NodeExtra { other_ns: x.other_ns.clone(), prefix: x.prefix.clone(), ..Default::default() };
+                x2.value = x.value.clone();
+                x2.dirty_value = x.dirty_value;
+                x2.checked = x.checked;
+                x2.dirty_checked = x.dirty_checked;
+                x2.indeterminate = x.indeterminate;
+                x2.script.already_started = x.script.already_started;
+                t.node_extra.insert(new, x2);
+            }
+        }
+        if let Some(c) = content {
+            let inner = copy_across(from, to, c, pairs);
+            if let Some(e) = to.doc_mut().element_mut(new) {
+                e.template_contents = Some(inner);
+            }
+            to.s.borrow_mut().template_of.insert(inner, new);
+        }
+        // En orden: el ultimo en salir de la pila es el ultimo hijo.
+        let kids: Vec<NodeId> = from.doc().children(n).collect();
+        stack.extend(kids.into_iter().rev().map(|k| (k, Some(new))));
+    }
+    top.unwrap_or(root)
+}
+
 /// Saca el nodo de su ventana y pasa sus envoltorios a la copia. Devuelve la copia.
 pub(crate) fn commit(cx: &Cx, rt: &mut Runtime, plan: Plan) -> Res<NodeId> {
     let Plan { owner, realm, src, pairs } = plan;

@@ -116,3 +116,47 @@ fn la_seleccion_no_toma_nodos_de_otro_documento() {
         "#,
     );
 }
+
+#[test]
+fn import_node_copia_de_otra_ventana() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        window.f = document.createElement('iframe'); document.body.appendChild(f);
+        const cw = f.contentWindow;
+        for (const [aqui, alli] of [[window, cw], [cw, window]]) {
+            const d = aqui.document, ajeno = alli.document;
+            const p = ajeno.createElement('p');
+            p.innerHTML = 'x<input><template><b>t</b></template><!--c-->';
+            p.firstElementChild.value = 'escrito';
+            ajeno.body.appendChild(p);
+            const c = d.importNode(p, true);
+            assert(c !== p && c.ownerDocument === d && c.parentNode === null && c instanceof aqui.HTMLElement, 'una copia de aqui');
+            eq(p.parentNode, ajeno.body);
+            eq(c.outerHTML, p.outerHTML);
+            eq(c.querySelector('input').value, 'escrito');
+            const t = c.querySelector('template');
+            eq(t.content.firstChild.textContent, 't');
+            assert(t.content.ownerDocument !== ajeno, 'el contenido tambien se copia');
+            eq(d.importNode(p).childNodes.length, 0);
+            eq(d.importNode(ajeno.createTextNode('s')).nodeValue, 's');
+            throws(() => d.importNode(ajeno), 'NotSupportedError');
+            throws(() => d.importNode(p.attachShadow({ mode: 'open' }) && p.shadowRoot), 'NotSupportedError');
+            class Mio extends aqui.HTMLElement { constructor() { super(); this.hecho = true; } }
+            aqui.customElements.define('mi-copia', Mio);
+            const mio = ajeno.createElement('mi-copia');
+            assert(d.importNode(mio) instanceof Mio, 'se mejora en la ventana que copia');
+            assert(!(mio instanceof Mio), 'el original no');
+            const inerte = d.implementation.createHTMLDocument('');
+            const quieto = inerte.importNode(mio);
+            eq(quieto.ownerDocument, inerte);
+            eq(quieto.hecho, undefined);
+            p.remove();
+        }
+        "#,
+    );
+    check(&mut w, "window.g = document.createElement('iframe'); document.body.prepend(g); g.contentDocument.body;");
+    assert!(w.lend_foreign_body_for_tests("ajeno"));
+    check(&mut w, "throws(() => document.importNode(ajeno, true), 'TypeError');");
+}

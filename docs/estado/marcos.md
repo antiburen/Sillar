@@ -305,8 +305,8 @@ No soportado o pendiente:
   otros objetos vivos que los citen (rangos, iteradores,
   observadores, otras colecciones, un estilo computado, un `Attr`...): entonces lanza `NotSupportedError`. Las comprobaciones de la inserción se hacen antes de sacarlo de su
   documento. Las ventanas cerradas no reciben ni entregan nodos, y los métodos de una ventana ya no atienden objetos de
-  una cerrada (ni al revés). `importNode` de un nodo de otra
-  ventana tampoco está. Sacar un marco del documento, aunque se vuelva a insertar enseguida, le da una ventana nueva.
+  una cerrada (ni al revés). `importNode` sí copia el nodo de otra ventana del mismo origen (con el valor y
+  el estado de sus campos; las raíces shadow clonables no se copian de una ventana a otra). Sacar un marco del documento, aunque se vuelva a insertar enseguida, le da una ventana nueva.
   Un `ResizeObserver` de una ventana acepta elementos del documento en blanco de un marco pero no los vigila (sin layout no
   cambian de tamaño); si el elemento vuelve después a un documento con layout, no avisa. `IntersectionObserver` no los acepta.
   Los métodos y atributos de la plataforma sí aceptan como `this` objetos de su interfaz de la otra ventana (los atiende la
