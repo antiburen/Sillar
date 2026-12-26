@@ -4,9 +4,12 @@
 //! La base del proceso es comun a todas las paginas; la de una pagina con fuentes web lee los
 //! archivos del sistema a traves de ella, sin copiarlos.
 //!
-//! No soportado: elegir por `unicode-range` entre varias caras del mismo peso y estilo dentro
-//! de un mismo texto (`rsm-text` elige una por familia), los dos valores (horizontal y vertical)
-//! de `ascent-override` y compania, `font-named-instance` y `font-language-override`.
+//! Las caras de una familia con la misma anchura, estilo y pesos forman una fuente repartida por
+//! `unicode-range`: cada caracter va a la ultima declarada que lo tenga en su rango y en su
+//! archivo (lo hace `rsm-text`).
+//!
+//! No soportado: los dos valores (horizontal y vertical) de `ascent-override` y compania,
+//! `font-named-instance` y `font-language-override`.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -647,13 +650,8 @@ impl WebFonts {
         }
         let mut web = Vec::new();
         let mut keys = Vec::new();
-        // Entre caras iguales gana la primera: delante, la que cubre las letras corrientes.
-        let mut ready: Vec<&Face> = self.faces.iter().filter(|f| !f.hidden && matches!(f.state, State::Ready { .. })).collect();
-        ready.sort_by_key(|f| {
-            let r = &f.rule.unicode_range;
-            !(r.is_empty() || r.iter().any(|r| (r.0..=r.1).contains(&0x61)))
-        });
-        for f in ready {
+        // En el orden en que se declararon, que decide cual se mira antes (`FontDb::composite`).
+        for f in self.faces.iter().filter(|f| !f.hidden && matches!(f.state, State::Ready { .. })) {
             let State::Ready { info, data, key } = &f.state else { continue };
             let mut info = (**info).clone();
             if let Some(d) = data {
@@ -795,7 +793,20 @@ fn tweaks(r: &FontFaceRule) -> Option<Arc<FaceTweaks>> {
         });
         list.iter().flat_map(|l| l.iter()).take(MAX_FACE_SETTINGS).map(|s| (rsm_text::Tag(s.tag), s.value)).collect::<Vec<_>>()
     };
+    // Ordenado y sin solapes, para buscar por mitades.
+    let mut unicode_range = r.unicode_range.clone();
+    unicode_range.sort_unstable();
+    unicode_range.dedup_by(|next, last| {
+        let joins = next.0 <= last.1.saturating_add(1);
+        if joins {
+            last.1 = last.1.max(next.1);
+        }
+        joins
+    });
+    let slant = declared("font-style").map(str::to_ascii_lowercase).filter(|v| v.starts_with("oblique"));
     let tweaks = FaceTweaks {
+        slant: slant.map(Into::into),
+        unicode_range,
         size: share("size-adjust").unwrap_or(1.0),
         ascent: share("ascent-override"),
         descent: share("descent-override"),

@@ -422,8 +422,10 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `@font-face`, en el constructor o asignando el atributo; `src: local()` busca por nombre completo o `PostScript`, como
   Chrome, y no por familia. No van: `font-variant` de `FontFace` (no es un descriptor de `@font-face`; se guarda y no
   pinta), los dos valores (horizontal y vertical) de los `*-override`, `font-named-instance`, `font-language-override`
-  ni `font-size-adjust`, y `unicode-range` no reparte un texto entre varias caras de una familia (se elige una; lo que
-  le falta sale de la fuente de reserva).
+  ni `font-size-adjust`. Las caras de una familia con la misma anchura, estilo y pesos son una sola fuente repartida por
+  `unicode-range`: cada grafema va entero a la última declarada que lo tenga en su rango y en su archivo, las medidas
+  (`ex`, `line-height: normal`) salen de la primera cuyo rango tiene el espacio y solo se descargan las que tocan algún
+  carácter usado. No se compone antes un grafema descompuesto (`e` + acento) para buscar la letra ya formada.
 - Web Animations: `Element.animate()` (también sobre un `pseudoElement`), `Animation` (reproducir, pausar, cancelar,
   terminar, invertir, velocidad, tiempos, `finished`, eventos y retirada de las tapadas), `KeyframeEffect`,
   `document.timeline` y `getAnimations()`, que incluye las de CSS (`CSSAnimation`, `CSSTransition`; con `pause()`,

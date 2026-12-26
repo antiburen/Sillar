@@ -281,9 +281,19 @@ impl TextShaper {
         Some((f, s))
     }
 
-    /// Cara principal para un estilo (primera familia disponible o la de defecto).
+    /// Cara principal para un estilo, la que da las medidas: la primera de la lista cuyo
+    /// `unicode-range` no excluye el espacio (css-fonts-4 5.2), o la de defecto.
     pub fn primary_face(&self, style: &TextStyle) -> Option<u32> {
-        self.db.match_families_for(&style.families, &style.query, style.lang.as_deref()).or_else(|| self.default_face(style))
+        let space = |&id: &u32| self.db.face(id).is_some_and(|f| f.in_range(' '));
+        let lang = style.lang.as_deref();
+        let found = style.families.iter().find_map(|family| {
+            let first_of = |name: &str| self.db.composite(name, self.db.match_family(name, &style.query)?).find(space);
+            match family {
+                FamilyName::Named(n) => first_of(n),
+                g => g.windows_families_for(lang).iter().find_map(|n| first_of(n)),
+            }
+        });
+        found.or_else(|| self.default_face(style))
     }
 
     /// El guion de particion, como Chrome: U+2010 si la fuente principal lo tiene y, si no,
@@ -320,10 +330,11 @@ impl TextShaper {
                 g => g.windows_families_for(style.lang.as_deref()).iter().map(|s| s.to_string()).collect(),
             };
             for n in names {
+                // Una familia de la pagina repartida por `unicode-range` entra con todas sus caras.
                 if let Some(id) = self.db.match_family(&n, &style.query)
                     && !v.contains(&id)
                 {
-                    v.push(id);
+                    v.extend(self.db.composite(&n, id));
                 }
             }
         }
@@ -409,6 +420,11 @@ impl TextShaper {
         let first = relevant().next();
         let wants_emoji = g.contains('\u{FE0F}') || (is_emoji_presentation(first.unwrap_or(' ') as u32) && !g.contains('\u{FE0E}'));
         let mut covers = |id: u32| -> bool {
+            // Fuera de su `unicode-range` una cara no se usa, tenga o no el glifo; y sin mirarlo
+            // no hace falta abrirla.
+            if !self.db.face(id).is_some_and(|f| f.tweaks.is_none() || relevant().all(|c| f.in_range(c))) {
+                return false;
+            }
             let at = match loaded.iter().position(|l| l.0 == id) {
                 Some(i) => i,
                 None => {
@@ -437,7 +453,8 @@ impl TextShaper {
             return Some(id);
         }
         // Al menos el caracter base.
-        self.db.fallback(first, &style.query, lang).or(chain.first().copied())
+        let usable = || chain.iter().copied().find(|&id| self.db.face(id).is_some_and(|f| f.in_range(first)));
+        self.db.fallback(first, &style.query, lang).or_else(usable).or(chain.first().copied())
     }
 
     /// Da forma a un item (una fuente) usando la cache de palabras.

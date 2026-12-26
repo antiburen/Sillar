@@ -148,11 +148,35 @@ pub struct FaceTweaks {
     /// pida el elemento.
     pub features: Vec<(Tag, u32)>,
     pub variations: Vec<(Tag, f32)>,
+    /// `unicode-range`: fuera de el la cara no se usa. Ordenado y sin solapes; vacio, todo.
+    pub unicode_range: Vec<(u32, u32)>,
+    /// Un `font-style` oblicuo tal como se escribio: [`FaceInfo::style`] no guarda sus angulos, y
+    /// dos caras con angulos distintos no forman una sola fuente.
+    pub slant: Option<Box<str>>,
 }
 
 impl Default for FaceTweaks {
     fn default() -> Self {
-        FaceTweaks { size: 1.0, ascent: None, descent: None, line_gap: None, features: Vec::new(), variations: Vec::new() }
+        FaceTweaks {
+            size: 1.0,
+            ascent: None,
+            descent: None,
+            line_gap: None,
+            features: Vec::new(),
+            variations: Vec::new(),
+            unicode_range: Vec::new(),
+            slant: None,
+        }
+    }
+}
+
+impl FaceInfo {
+    /// El caracter no queda fuera del `unicode-range` de la cara.
+    pub fn in_range(&self, c: char) -> bool {
+        let Some(ranges) = self.tweaks.as_deref().map(|t| &t.unicode_range).filter(|r| !r.is_empty()) else { return true };
+        let c = u32::from(c);
+        let i = ranges.partition_point(|r| r.0 <= c);
+        i > 0 && ranges[i - 1].1 >= c
     }
 }
 
@@ -525,6 +549,20 @@ impl FontDb {
         self.family_faces(&name).iter().copied().find(|&id| self.face(id).is_some_and(named))
     }
 
+    /// Las caras que forman con `face` una sola fuente de `family` (css-fonts-4 4.5): las de una
+    /// pagina con sus mismos `font-stretch`, `font-style` y `font-weight`, la ultima definida
+    /// primero. Una del sistema va sola.
+    pub fn composite<'a>(&'a self, family: &str, face: u32) -> impl Iterator<Item = u32> + 'a {
+        let page = self.face(face).filter(|f| f.system.is_none());
+        let cands: &'a [u32] = if page.is_some() { self.family_faces(family) } else { &[] };
+        let alike = move |&id: &u32| {
+            let both = page.zip(self.face(id));
+            let slant = |f: &'a FaceInfo| f.tweaks.as_deref().and_then(|t| t.slant.as_deref());
+            both.is_some_and(|(a, b)| b.system.is_none() && a.stretch == b.stretch && a.style == b.style && a.weight == b.weight && slant(a) == slant(b))
+        };
+        cands.iter().rev().copied().filter(alike).chain(page.is_none().then_some(face))
+    }
+
     /// Seleccion CSS Fonts 4 (5.2) dentro de una familia.
     pub fn match_family(&self, family: &str, q: &FontQuery) -> Option<u32> {
         // Chrome entiende «system-ui» tambien entre comillas.
@@ -715,6 +753,10 @@ impl FontDb {
                 return None;
             }
             tried.push(id);
+            // Una cara de la pagina con el nombre de una del sistema tiene su `unicode-range`.
+            if !self.face(id).is_some_and(|f| f.in_range(c)) {
+                return None;
+            }
             loads += 1;
             let f = self.load(id)?;
             if f.has_char(c) { Some(id) } else { None }
