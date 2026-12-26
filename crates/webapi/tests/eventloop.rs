@@ -37,6 +37,18 @@ fn temporizadores() {
 }
 
 #[test]
+fn cien_mil_temporizadores_a_la_vez() {
+    let (mut w, sh) = window();
+    let n = "window.n = 0; const ids = []; for (let i = 0; i < 100000; i++) ids.push(setTimeout(() => n++, 5));
+             for (let i = 0; i < 100000; i += 2) clearTimeout(ids[i]); ids.length";
+    assert_eq!(js(&mut w, n), "100000");
+    for _ in 0..10 {
+        advance(&mut w, &sh, 10.0);
+    }
+    assert_eq!(js(&mut w, "n"), "50000");
+}
+
+#[test]
 fn anidamiento_y_segundo_plano() {
     let (mut w, sh) = window();
     js(&mut w, "window.t = []; function f() { t.push(performance.now()); if (t.length < 8) setTimeout(f, 0); } setTimeout(f, 0);");

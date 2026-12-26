@@ -14,8 +14,9 @@ pub const MAX_MARKUP_BYTES: usize = 32 << 20;
 pub const MAX_LISTENERS: usize = 1 << 16;
 /// Profundidad maxima de despachos de eventos anidados: la que alcanza Chrome.
 pub const MAX_DISPATCH_DEPTH: u32 = 43;
-/// Temporizadores vivos maximos.
-pub const MAX_TIMERS: usize = 1 << 16;
+/// Temporizadores vivos maximos. Chrome no pone tope (a 1.000.000 gasta ~770 MB; aqui ~450 B por
+/// temporizador).
+pub const MAX_TIMERS: usize = 1 << 20;
 /// Anidamiento a partir del cual los temporizadores esperan al menos 4 ms.
 pub const TIMER_NESTING: u32 = 5;
 /// Callbacks de `requestAnimationFrame` pendientes como maximo.
