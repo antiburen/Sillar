@@ -1125,6 +1125,33 @@ fn a_popup_taken_elsewhere_before_its_page_drops_its_initial_document() {
     }
 }
 
+/// Si el navegador no puede cargar en la pestana el documento que se creo para ella (aqui, porque
+/// va en el proceso de otro sitio), quien la abrio la ve cerrada y lo pedido no sale.
+#[test]
+fn a_popup_whose_initial_document_the_browser_refuses_is_seen_closed() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/", ABRE_Y_MIRA);
+    let net = net();
+    let mut p = popups();
+    let mut seen = Seen::default();
+    load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let (window, nav) = asks_blank(&mut p, &mut seen);
+    p.bind_window(window, 2);
+    // La pagina de la ventana, en el proceso de otro sitio.
+    let key = SiteKey::for_url(&Url::parse(&b.url("/otra")).unwrap(), true);
+    let opts = PageOptions { key, net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true };
+    let other = p.create_page(opts).unwrap();
+    p.tab_page(2, other);
+    let (head, _, _) = net.client.fetch(Request::navigate(nav.url.clone())).collect().unwrap();
+    p.set_inherited(other, nav.inherited.clone());
+    assert_eq!(p.load_document(other, &head, String::new(), 1), None);
+    let told = |_: &Processes, s: &Seen| s.titles.iter().any(|t| t.starts_with("ahora "));
+    assert!(pump(&mut p, &mut seen, Duration::from_secs(40), told), "{:?} {:#?}", seen.titles, p.console(1));
+    assert_eq!(seen.titles.iter().find(|t| t.starts_with("ahora ")).unwrap(), "ahora - true inicial p");
+    assert!(a.requests("/perdido").is_empty() && a.requests("/perdido_tarde").is_empty());
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// La ventana que pide abrir un documento: la enlaza a la pestana `tab` y devuelve su direccion.
 fn opened(p: &mut Processes, seen: &mut Seen, tab: u64) -> String {
     let find = |s: &Seen| {
