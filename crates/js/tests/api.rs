@@ -999,3 +999,23 @@ fn cada_lista_tiene_sus_puestos() {
         assert_eq!(ev_in(&mut rt, "String(Object.getOwnPropertyNames(Letras.prototype))"), want);
     }
 }
+
+/// Los argumentos llegan enteros y en su orden al anfitrion, quepan o no en el `CallInfo` sin
+/// reservar memoria, y tambien despues de que la funcion vuelva a entrar en el script.
+#[test]
+fn argumentos_de_anfitrion_de_cualquier_numero() {
+    let mut rt = runtime();
+    rt.register_function("junta", 0, |rt, info| {
+        let mut out = String::new();
+        for (i, v) in info.args.iter().enumerate() {
+            assert_eq!(info.arg(i), *v);
+            out.push_str(&rt.value_to_string(*v).unwrap_or_default());
+            out.push(',');
+        }
+        assert_eq!(info.arg(info.args.len()), Value::UNDEFINED);
+        Ok(rt.string(&out).unwrap_or(Value::UNDEFINED))
+    });
+    let src = "const r = []; for (let n = 0; n <= 2 * 8 + 1; n++) { const a = []; for (let i = 0; i < n; i++) a.push({ toString() { return 's' + i + junta(i, i); } }); \
+         const got = junta(...a), want = a.map((_, i) => 's' + i + i + ',' + i + ',,').join(''); if (got !== want) r.push(n + ':' + got); } r.join(' ') || 'ok'";
+    assert_eq!(ev_in(&mut rt, src), "ok");
+}

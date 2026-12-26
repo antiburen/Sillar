@@ -43,7 +43,7 @@ pub struct HostArgs {
 }
 impl HostArgs {
     /// Argumentos que caben sin reservar memoria.
-    pub const INLINE: usize = 4;
+    pub const INLINE: usize = 8;
     fn new(v: &[Value]) -> HostArgs {
         let mut a = HostArgs { inline: [Value::UNDEFINED; HostArgs::INLINE], len: v.len(), more: Vec::new() };
         if v.len() <= HostArgs::INLINE {
