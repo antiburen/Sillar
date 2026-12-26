@@ -649,6 +649,91 @@ dio('vuelta_ve', opener.madre, opener.w === window).then(() => opener.postMessag
 </script>"#
         ),
         // Una pagina que sabe si vuelve viva de la cache (`dato` es el de antes de irse).
+        // Lo que mandan al irse los marcos y las emergentes (ver `what_is_sent_while_leaving_arrives`).
+        "/despedida" => format!(
+            r#"<!doctype html><title>cargando</title><body style="margin:0"><button id=go style="width:600px;height:500px">ir</button>
+<iframe id=mismo src="/sale?mismo"></iframe><iframe id=quitado src="/sale?quitado"></iframe><iframe id=ajeno src="{b}/sale?ajeno"></iframe><script>
+{DIO}
+const got = [], note = (how, data) => {{ got.push(how + ' ' + data); }};
+new BroadcastChannel('fin').onmessage = e => note('canal', e.data);
+var blob = URL.createObjectURL(new Blob(["onconnect = e => e.ports[0].onmessage = m => new BroadcastChannel('fin').postMessage('obrero ' + m.data)"]));
+new SharedWorker(blob);
+let ready = 0, w;
+onmessage = e => {{
+  if (e.data !== 'listo') return note(e.origin === location.origin ? 'propio' : 'ajeno', e.data);
+  if (++ready === 3) document.title = 'listo';
+  if (ready === 4) {{
+    mismo.src = '/nada';
+    quitado.remove();
+    ajeno.src = '/nada';
+    w.location.href = '{b}/nada';
+    setTimeout(() => dio('llegaron', ...got.sort()).then(() => document.title = 'fin'), 4000);
+  }}
+}};
+mismo.onload = () => {{
+  const c = new MessageChannel();
+  c.port1.onmessage = e => note('puerto', e.data);
+  mismo.contentWindow.postMessage('toma', '*', [c.port2]);
+}};
+go.onclick = () => w = window.open('/sale?emergente');
+</script>"#
+        ),
+        "/sale" => r#"<!doctype html><script>
+const who = location.search.slice(1), to = window.opener || parent;
+let port, worker;
+if (who === 'emergente') worker = new SharedWorker(window.opener.blob).port;
+const say = when => {
+  const n = who + '-' + when;
+  to.postMessage(n, '*');
+  to.postMessage(n + ' a otro', 'http://otro.invalid');
+  new BroadcastChannel('fin').postMessage(n);
+  port?.postMessage(n);
+  worker?.postMessage(n);
+  if (when === 'pagehide') {
+    const c = new MessageChannel();
+    to.postMessage(n + ' con puerto', '*', [c.port2]);
+  }
+};
+addEventListener('pagehide', () => say('pagehide'));
+addEventListener('unload', () => say('unload'));
+if (who === 'mismo') onmessage = e => { port = e.ports[0]; to.postMessage('listo', '*'); };
+else onload = () => to.postMessage('listo', '*');
+</script>"#
+            .to_string(),
+        // El que se va con su marco: lo que este le manda no puede caer en el documento que llega.
+        "/padre" => r#"<!doctype html><iframe src="/sale?hijo"></iframe><script>onmessage = e => { if (e.data === 'listo') location = '/heredero'; };</script>"#.to_string(),
+        "/heredero" => format!(
+            r#"<!doctype html><script>{DIO} onmessage = e => dio('colado', e.data); setTimeout(() => document.title = 'limpio', 1500);</script>"#
+        ),
+        // El `opener` que la `Cross-Origin-Opener-Policy` de la que llega corta ya no recibe nada.
+        "/abre_coop" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+const got = [], note = data => got.push(data);
+new BroadcastChannel('fin').onmessage = e => note('canal ' + e.data);
+let w;
+onmessage = e => {{
+  if (e.data !== 'listo') return note('propio ' + e.data);
+  w.location.href = '/coop_vacia';
+  setTimeout(() => dio('cortada', ...got.sort()).then(() => document.title = 'fin'), 2000);
+}};
+go.onclick = () => w = window.open('/sale?coop');
+</script>"#
+        ),
+        // Lo que manda al irse una pagina que se guarda para volver atras.
+        "/oye" => format!(
+            r#"<!doctype html><title>oye</title><script>
+{DIO}
+const got = [];
+new BroadcastChannel('cache').onmessage = e => {{ got.push(e.data); if (got.length === 2) dio('guardada', ...got).then(() => document.title = 'oido'); }};
+</script>"#
+        ),
+        // El canal se cierra en el acto: uno abierto no deja guardar la pagina.
+        "/vive_sale" => r#"<!doctype html><title>sale</title><script>
+const say = m => { const c = new BroadcastChannel('cache'); c.postMessage(m); c.close(); };
+onpagehide = e => say('pagehide ' + e.persisted);
+document.onvisibilitychange = () => say(document.visibilityState);
+</script>"#
+            .to_string(),
         "/vive" => format!(
             r#"<!doctype html><title>vive</title>{BIG}<button id=go>abrir</button><script>
 let w, dato = 1;
@@ -838,7 +923,7 @@ go.onclick = async () => {{
         _ => "<!doctype html><title>nada</title>".into(),
     };
     let more = match name {
-        "/aislada" => "Cross-Origin-Opener-Policy: same-origin\r\n",
+        "/aislada" | "/coop_vacia" => "Cross-Origin-Opener-Policy: same-origin\r\n",
         "/blanco" => "Content-Security-Policy: img-src 'none'\r\n",
         _ => "",
     };
@@ -1006,6 +1091,48 @@ fn an_error_page_hides_the_popup_location_and_going_back_shows_it_again() {
     .concat();
     let log = run("direccion", &script);
     assert!(s.requests("/otra").len() == 1, "{log}");
+}
+
+/// Lo que un documento manda mientras se va (`pagehide`, `unload`) llega: a quien lo contiene o lo
+/// abrio, por sus canales, por sus puertos y a su worker compartido, navegue en su proceso o a
+/// otro o se quite su marco. No llega lo que pide otro origen ni lo que transfiere un puerto, ni
+/// nada al documento que sustituye a aquel a quien iba.
+#[test]
+fn what_is_sent_while_leaving_arrives() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        open(s.port, "/padre", "limpio"),
+        open(s.port, "/abre_coop", "listo"),
+        "clic 200 300\nesperar 500\ntecla ctrl+1\nesperar_titulo fin 120\n".into(),
+        open(s.port, "/despedida", "listo"),
+        "clic 200 300\nesperar 500\ntecla ctrl+1\nesperar_titulo fin 120\n".into(),
+        "tecla ctrl+t\n".into(),
+        open(s.port, "/oye", "oye"),
+        "tecla ctrl+t\n".into(),
+        open(s.port, "/vive_sale", "sale"),
+        format!("navegar http://127.0.0.1:{}/nada\nesperar_carga\ntecla ctrl+4\nesperar_titulo oido 120\nsalir\n", s.port),
+    ]
+    .concat();
+    let log = run("despedida", &script);
+    let mut expected: Vec<String> = Vec::new();
+    for when in ["pagehide", "unload"] {
+        for who in ["mismo", "quitado", "emergente"] {
+            expected.extend(["propio", "canal"].map(|how| format!("{how} {who}-{when}")));
+        }
+        expected.push(format!("ajeno ajeno-{when}"));
+        expected.push(format!("puerto mismo-{when}"));
+        expected.push(format!("canal obrero emergente-{when}"));
+    }
+    expected.sort();
+    let answers = s.answers();
+    assert!(!answers.iter().any(|a| a.starts_with("colado")), "{answers:?}");
+    assert!(answers.iter().any(|a| a == "cortada/canal coop-pagehide/canal coop-unload"), "{answers:?} {log}");
+    let got = answers.iter().find_map(|a| a.strip_prefix("llegaron/")).unwrap_or_default();
+    assert_eq!(got.split('/').collect::<Vec<_>>(), expected, "{log}");
+    assert!(answers.iter().any(|a| a == "guardada/hidden/pagehide true" || a == "guardada/pagehide true/hidden"), "{answers:?} {log}");
 }
 
 /// El inicio de sesion de una ventana emergente: la que abre la ve cerrada al final y recibe la

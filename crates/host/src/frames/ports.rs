@@ -76,6 +76,11 @@ impl Ports {
         self.routes.get(&(page, port)).map(|r| r.to)
     }
 
+    /// Los puertos a los que escribe `page`: (puerto, destino).
+    pub fn outgoing(&self, page: PageId) -> Vec<(u64, (PageId, u64))> {
+        self.routes.iter().filter(|(k, _)| k.0 == page).map(|(k, r)| (k.1, r.to)).collect()
+    }
+
     /// Nadie en `page` volvera a escribir a `port` ni a leer de su par.
     pub fn close(&mut self, page: PageId, port: u64) {
         if let Some(r) = self.routes.remove(&(page, port)) {

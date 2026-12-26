@@ -334,14 +334,29 @@ impl CoordHub {
         // Un canal que no se pudo abrir (proceso lleno) no envia nada.
         let Some(st) = self.clients.get(&c) else { return Vec::new() };
         let Some(name) = st.channels.get(&channel) else { return Vec::new() };
-        let Some(subs) = self.subs.get(&(st.key.clone(), name.clone())) else { return Vec::new() };
+        let (key, name) = (st.key.clone(), name.clone());
+        self.listeners(&key, &name, Some((c, channel)))
+    }
+
+    /// Los canales abiertos de un documento: ((contexto, canal), nombre).
+    pub fn channels(&self, host: u32, page: PageId, doc: DocumentId) -> Vec<((u32, u32), String)> {
+        if !self.docs.contains_key(&(host, page, doc)) {
+            return Vec::new();
+        }
+        let of_it = self.clients.iter().filter(|(c, _)| (c.host, c.page, c.doc) == (host, page, doc));
+        of_it.flat_map(|(c, st)| st.channels.iter().map(|(&channel, name)| ((c.ctx, channel), name.clone()))).collect()
+    }
+
+    /// Quien oiria un envio a los canales `name` de `key` que no sea de `but`.
+    pub fn listeners(&mut self, key: &Key, name: &str, but: Option<(Client, u32)>) -> Vec<(Client, Vec<u32>)> {
+        let Some(subs) = self.subs.get(&(key.clone(), name.to_string())) else { return Vec::new() };
         // Un mensaje por cliente con todos sus canales, menos el que lo envia, en el orden en que
         // se abrieron.
         let mut targets: Vec<(Client, Vec<u32>)> = Vec::new();
         let mut index: HashMap<Client, usize> = HashMap::new();
         for &(to, ch) in subs {
             self.steps += 1;
-            if (to, ch) == (c, channel) {
+            if but == Some((to, ch)) {
                 continue;
             }
             match index.get(&to) {

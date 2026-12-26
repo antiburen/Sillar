@@ -7,7 +7,7 @@
 mod common;
 
 use common::Test;
-use rsm_webapi::HistoryEntry;
+use rsm_webapi::{CoordOp, HistoryEntry, WindowRef, WindowState};
 
 const PAGE: &str = "<!DOCTYPE html><script>
 var frames = 0;
@@ -215,4 +215,25 @@ fn leaving_and_returning_without_listeners_loads_nothing() {
     t.tick(20);
     t.paint();
     assert_eq!(t.js("%guiones"), before);
+}
+
+/// Lo que un documento manda a otros mientras se va: desde `pageswap`, `pagehide`,
+/// `visibilitychange` y `unload`, a su `opener` y por sus canales (HTML: el mensaje se encola en el
+/// destino al mandarlo).
+#[test]
+fn what_is_sent_while_leaving_goes_out() {
+    let mut t = loaded("<!DOCTYPE html><p>x");
+    t.page.window_state(&mut t.host, WindowState::Context { opener: true, script_opened: true, name: String::new(), popups_blocked: false, unblocked: false });
+    t.js("var bc = new BroadcastChannel('c');
+for (const [n, on] of [['pageswap', window], ['pagehide', window], ['visibilitychange', document], ['unload', window]]) {
+  on.addEventListener(n, () => { opener.postMessage(n, '*'); bc.postMessage(n); new BroadcastChannel('d').postMessage(n); });
+}");
+    let before = (t.host.messages.len(), t.host.coord.len());
+    t.page.swap(1, Some(entry("https://example.test/otra")));
+    t.page.unload_document(&mut t.host);
+    let to: Vec<_> = t.host.messages[before.0..].iter().map(|m| m.0.clone()).collect();
+    assert_eq!(to, vec![WindowRef::Opener {}; 4]);
+    let count = |f: fn(&CoordOp) -> bool| t.host.coord[before.1..].iter().filter(|op| f(op)).count();
+    assert_eq!(count(|op| matches!(op, CoordOp::Post { .. })), 8);
+    assert_eq!(count(|op| matches!(op, CoordOp::Open { .. })), 4);
 }

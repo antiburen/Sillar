@@ -38,6 +38,7 @@
 //! marcos (se deniegan) y descargas iniciadas en un marco.
 
 pub(crate) mod before_unload;
+pub(crate) mod farewell;
 pub(crate) mod focus;
 pub(crate) mod fullscreen;
 pub mod pip;
@@ -405,6 +406,11 @@ pub(crate) enum Route {
     Broadcast {
         targets: Vec<(crate::coord::Client, Vec<u32>)>,
     },
+    /// De un documento retirado: sale si sus datos caben en lo que le queda (ver `farewell`).
+    Late {
+        bytes: Arc<std::sync::atomic::AtomicUsize>,
+        route: Box<Route>,
+    },
     /// El puerto va en un mensaje de service worker que aun espera: se guarda con el.
     Parked {
         from: PageId,
@@ -412,6 +418,17 @@ pub(crate) enum Route {
         port: u64,
         ports: Vec<(u64, u64)>,
     },
+}
+
+impl Route {
+    /// Lleva un mensaje de ventana o puerto, cuyos datos hay que comprobar.
+    pub(crate) fn is_window_message(&self) -> bool {
+        match self {
+            Route::Late { route, .. } => route.is_window_message(),
+            Route::Frame { .. } | Route::Port { .. } | Route::Parked { .. } => true,
+            Route::Nowhere | Route::Broadcast { .. } => false,
+        }
+    }
 }
 
 impl Processes {
@@ -561,6 +578,8 @@ impl Processes {
         if let Some(page) = self.frames.get(&id).and_then(|f| f.page) {
             self.fullscreen_lost(page);
         }
+        // Antes de soltarlo del arbol: su agenda es la de un marco.
+        let agenda = self.frames.get(&id).and_then(|f| f.page).map(|page| self.agenda(page)).unwrap_or_default();
         let Some(f) = self.frames.get_mut(&id) else { return };
         if let Some(page) = f.page.take() {
             let (top, parent) = (f.top, f.parent);
@@ -568,7 +587,7 @@ impl Processes {
                 p.tree.link = None;
             }
             self.forget_page(top, page, parent);
-            self.close_page(page);
+            self.close_page_leaving(page, agenda);
         }
     }
 
@@ -1245,6 +1264,7 @@ impl Processes {
         self.retire_gl(page);
         // El script del documento que se va puede estar esperando un dialogo.
         self.cancel_dialog(page);
+        let agenda = self.agenda(page);
         self.ports.forget(page);
         self.document_clients_gone(page);
         let origin = ctx.origin.serialize();
@@ -1261,6 +1281,9 @@ impl Processes {
         self.keepalive.release(p.host, p.net.incognito, &mut p.fetches);
         let old_csp = p.tree.csp.clone();
         p.retired = storage_access::retire(p, cross_before, old_csp, self.cfg.hang_cap);
+        if let Some(r) = &mut p.retired {
+            r.agenda = agenda;
+        }
         p.doc = doc;
         p.pending_edits.clear();
         p.tree.csp = csp;
@@ -1426,7 +1449,7 @@ impl Processes {
     }
 
     /// Los dos documentos comparten agente.
-    fn same_agent(&self, a: PageId, b: PageId) -> bool {
+    pub(crate) fn same_agent(&self, a: PageId, b: PageId) -> bool {
         self.agent_of(a).is_some() && self.agent_of(a) == self.agent_of(b)
     }
 
@@ -1773,8 +1796,7 @@ impl Processes {
     /// de manos ya.
     pub(crate) fn post_route(&mut self, page: PageId, target: &WindowRef, target_origin: &str, ports: &[(u64, u64)]) -> Route {
         let Some(to) = self.resolve(page, target) else { return Route::Nowhere };
-        // Si esta en otra ventana, como la conoce el destino.
-        let other = self.window_source(page, to);
+        let source = self.source_of(page, to);
         let (Some(from), Some(dest)) = (self.pages.get(&page).and_then(|p| p.ctx.as_ref()), self.pages.get(&to)) else { return Route::Nowhere };
         let Some(dctx) = dest.ctx.as_ref() else { return Route::Nowhere };
         if target_origin != "*" {
@@ -1783,9 +1805,20 @@ impl Processes {
                 return Route::Nowhere;
             }
         }
-        // Como ve el destino a quien se lo envia.
-        let sender = self.frame_of(page);
-        let source = match (sender, self.frame_of(to)) {
+        // Dentro del agente el destino alcanza al documento que envia: lo nombra por su pagina.
+        let source = if self.same_agent(page, to) { WindowRef::Member { page } } else { source };
+        let (doc, origin) = (dest.doc, from.origin.serialize());
+        let Some(ports) = self.ports.translate(page, to, ports) else { return Route::Nowhere };
+        Route::Frame { to, doc, source, origin, ports }
+    }
+
+    /// Como ve el documento de `to` al de `page`, sin contar con que compartan agente.
+    pub(crate) fn source_of(&mut self, page: PageId, to: PageId) -> WindowRef {
+        // Si esta en otra ventana, como la conoce el destino.
+        if let Some(other) = self.window_source(page, to) {
+            return other;
+        }
+        match (self.frame_of(page), self.frame_of(to)) {
             (_, Some((_, t))) if t.parent == page => WindowRef::Parent {},
             (None, _) => WindowRef::Top {},
             (Some((_, s)), _) if s.parent == to => WindowRef::Child { frame: s.key },
@@ -1800,14 +1833,7 @@ impl Processes {
                 WindowRef::Named { base: rsm_protocol::window_base::PARENT, id: 0, index: u32::MAX, name: s.name.clone() }
             }
             (Some((id, _)), _) => WindowRef::Frame { id },
-        };
-        // De otra pestana, como la conoce el destino.
-        let source = other.unwrap_or(source);
-        // Dentro del agente el destino alcanza al documento que envia: lo nombra por su pagina.
-        let source = if self.same_agent(page, to) { WindowRef::Member { page } } else { source };
-        let (doc, origin) = (dest.doc, from.origin.serialize());
-        let Some(ports) = self.ports.translate(page, to, ports) else { return Route::Nowhere };
-        Route::Frame { to, doc, source, origin, ports }
+        }
     }
 
     pub(crate) fn port_route(&mut self, page: PageId, port: u64, ports: &[(u64, u64)]) -> Route {
@@ -1843,6 +1869,11 @@ impl Processes {
             Route::Broadcast { targets } => {
                 self.coord.post(sender, targets, data.0, credit.map(|c| std::sync::Arc::new(c) as crate::coord::Held));
                 self.deliver_coord();
+            }
+            Route::Late { bytes, route } => {
+                if farewell::Agenda::pay(&bytes, data.0.len()) {
+                    self.send_route(sender, *route, data, credit);
+                }
             }
         }
     }

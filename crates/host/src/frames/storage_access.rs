@@ -7,6 +7,7 @@
 //! lo concedio para el par (sitio incrustado, sitio de nivel superior). La primera vez hace
 //! falta un gesto del usuario en el propio marco y se le pregunta; la decision se recuerda.
 
+use crate::frames::farewell::Agenda;
 use crate::host::{DocContext, NetContext, PageEvent, PageState, Processes};
 use crate::storage_events::{Writer, is_write};
 use rsm_net::cookies::{CookieContext, CookieJar, SameSiteContext, SiteRule};
@@ -46,9 +47,17 @@ pub(crate) struct Retired {
     beacons: usize,
     beacon_bytes: usize,
     until: std::time::Instant,
+    /// A quien puede escribir aun (ver `farewell`).
+    pub(crate) agenda: Agenda,
 }
 
 impl Retired {
+    /// El origen que tenia y su agenda, si es `doc` de `host` y sigue en plazo.
+    pub(crate) fn agenda_of(&mut self, host: u32, doc: DocumentId) -> Option<(&Origin, &mut Agenda)> {
+        let live = self.doc == doc && self.host == host && std::time::Instant::now() < self.until;
+        live.then_some((&self.ctx.origin, &mut self.agenda))
+    }
+
     /// Admite una peticion con `keepalive` de `size` bytes del documento `doc` desde `host` y la
     /// descuenta: su contexto y si tenia acceso a sus cookies sin particionar.
     pub(crate) fn keepalive(&mut self, host: u32, doc: DocumentId, size: usize) -> Option<(&DocContext, bool, &[String])> {
@@ -83,6 +92,7 @@ pub(crate) fn retire(p: &mut PageState, cross: bool, csp: Vec<String>, window: s
         beacons: KEEPALIVE_REQUESTS,
         beacon_bytes: KEEPALIVE_BYTES,
         until: std::time::Instant::now() + window,
+        agenda: Agenda::default(),
     })
 }
 
@@ -103,11 +113,12 @@ pub(crate) const MAX_CLOSED: usize = 32;
 
 impl ClosedPages {
     /// Recuerda el documento de `p`, que se cierra. `cross`: un marco con otro sitio por medio.
-    pub(crate) fn add(&mut self, page: PageId, p: &mut PageState, cross: bool, window: std::time::Duration) {
+    pub(crate) fn add(&mut self, page: PageId, p: &mut PageState, cross: bool, window: std::time::Duration, agenda: Agenda) {
         let now = std::time::Instant::now();
         self.0.retain(|c| c.2.until > now && c.0 != page);
         let csp = p.tree.csp.clone();
-        if let Some(r) = retire(p, cross, csp, window) {
+        if let Some(mut r) = retire(p, cross, csp, window) {
+            r.agenda = agenda;
             if self.0.len() == MAX_CLOSED {
                 self.0.pop_front();
             }

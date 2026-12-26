@@ -15,7 +15,7 @@ pub use crate::delivery::TestDelivery;
 use crate::files;
 pub use crate::frames::pip::PipVideo;
 pub use crate::frames::storage_access;
-use crate::frames::{self, ports};
+use crate::frames::{self, farewell::Agenda, ports};
 use crate::graphics::webgl;
 use crate::hang::{self, Silence, Unacked, Verdict};
 pub use crate::page_events::{GoneReason, PageEvent, PageNavigation, ProcessInfo, Traversal};
@@ -631,7 +631,7 @@ pub struct Processes {
     pub(crate) keepalive: keepalive::Keepalive,
     pub(crate) pip: crate::frames::pip::Pip,
     /// Paginas cerradas cuyo documento aun puede enviar lo de un documento retirado.
-    closed: storage_access::ClosedPages,
+    pub(crate) closed: storage_access::ClosedPages,
     /// Avisos de que se espera algo del navegador ([`ToBrowser::Waited`]) recibidos.
     waited_notices: u64,
     /// Preguntas de `beforeunload` en curso (ver [`frames::before_unload`]).
@@ -1011,6 +1011,12 @@ impl Processes {
 
     /// Cierra una pagina; si el renderer se queda sin paginas, termina.
     pub fn close_page(&mut self, page: PageId) {
+        let agenda = self.agenda(page);
+        self.close_page_leaving(page, agenda);
+    }
+
+    /// Como [`Self::close_page`], con la agenda de su documento ya hecha.
+    pub(crate) fn close_page_leaving(&mut self, page: PageId, agenda: Agenda) {
         let cross = self.cross_site(page);
         self.pip_lost(page);
         self.page_closing(page);
@@ -1018,7 +1024,7 @@ impl Processes {
         let Some(mut p) = self.pages.remove(&page) else { return };
         self.forget_before_unload(page);
         self.window_page_closing(page);
-        self.closed.add(page, &mut p, cross, self.cfg.hang_cap);
+        self.closed.add(page, &mut p, cross, self.cfg.hang_cap, agenda);
         self.keepalive.release(p.host, p.net.incognito, &mut p.fetches);
         self.sockets.close_page(page);
         self.media.forget_page(page);
@@ -1379,6 +1385,7 @@ impl Processes {
         let adoption = self.take_adoption(page, inherited.as_ref());
         let doc = self.next_doc;
         self.next_doc += 1;
+        let agenda = self.agenda(page);
         self.fullscreen_lost(page);
         // Los marcos del documento anterior se van con el.
         self.drop_frames(page);
@@ -1400,6 +1407,9 @@ impl Processes {
         self.media.close_page(page);
         self.sockets.close_page(page);
         p.retired = storage_access::retire(p, false, old_csp, self.cfg.hang_cap);
+        if let Some(r) = &mut p.retired {
+            r.agenda = agenda;
+        }
         p.doc = doc;
         // Lo que se ve sigue siendo del anterior hasta que este pinte (o venza el plazo).
         p.holding = (p.shown != 0 && p.tree.link.is_none()).then(Instant::now);
@@ -1428,6 +1438,7 @@ impl Processes {
         if !pdf {
             let opener_policy = inherited.as_ref().and_then(|i| i.opener_policy());
             self.window_document(page, doc, &shown, &head.headers, secure, opener_policy);
+            self.agenda_regroup(page);
         }
         self.page_address_changed(page);
         let agent = self.agent_for(page, page);
@@ -2367,6 +2378,7 @@ impl Processes {
             ToBrowser::Broadcast { page, doc, op: BroadcastOp::Post { data, .. }, .. } if data.0.is_empty() => (*page, *doc),
             _ => return self.violation(host_id, "anuncio de mensaje mal formado".into(), out),
         };
+        let frozen = self.pages.get(&page).is_some_and(|p| matches!(p.frozen, Frozen::Yes));
         let current = match self.pages.get(&page) {
             Some(p) if p.host == host_id => p.doc == doc,
             None if self.hosts.get(&host_id).is_some_and(|h| h.closed_pages.contains(&page)) => false,
@@ -2376,7 +2388,10 @@ impl Processes {
             return self.violation(host_id, "nombra un documento de otro grupo de ventanas".into(), out);
         }
         let route = match m {
-            _ if !current => frames::Route::Nowhere,
+            // Congelada no corre nada: lo que mando al congelarse llego antes de su respuesta.
+            _ if current && frozen => frames::Route::Nowhere,
+            // Lo de un documento retirado, a quien tenga en su agenda.
+            m if !current => self.farewell(host_id, page, doc, &m),
             ToBrowser::PostMessage { target, target_origin, .. } => self.post_route(page, &target, &target_origin, &[]),
             ToBrowser::PortMessage { port, .. } => self.port_route(page, port, &[]),
             ToBrowser::Broadcast { ctx, op: BroadcastOp::Post { channel, .. }, .. } => {
@@ -2408,7 +2423,7 @@ impl Processes {
             data = whole;
             credit.absorb(held);
         }
-        if matches!(route, frames::Route::Frame { .. } | frames::Route::Port { .. } | frames::Route::Parked { .. }) && !rsm_webapi::validate_message(&data, 0) {
+        if route.is_window_message() && !rsm_webapi::validate_message(&data, 0) {
             return Err("mensaje entre ventanas mal formado");
         }
         self.send_route(host_id, route, Bytes(data), Some(credit));
@@ -2470,6 +2485,20 @@ impl Processes {
             return Err("script de un SharedWorker demasiado grande");
         }
         Ok((m, credit))
+    }
+
+    /// Mensaje de un documento retirado (ver `frames::farewell`); fuera de su agenda no hace nada.
+    fn late_message(&mut self, host_id: u32, page: PageId, doc: DocumentId, m: ToBrowser, credit: Option<delivery::Credit>, out: &mut Vec<PageEvent>) {
+        let route = self.farewell(host_id, page, doc, &m);
+        let data = match m {
+            ToBrowser::PostMessage { data, .. } | ToBrowser::PortMessage { data, .. } => data,
+            ToBrowser::Broadcast { op: BroadcastOp::Post { data, .. }, .. } => data,
+            _ => return,
+        };
+        if route.is_window_message() && !rsm_webapi::validate_message(&data.0, 0) {
+            return self.violation(host_id, "mensaje entre ventanas mal formado".into(), out);
+        }
+        self.send_route(host_id, route, data, credit);
     }
 
     /// Peticion con `keepalive` (`sendBeacon`) del documento recien retirado de `page`: sale con
@@ -2723,6 +2752,9 @@ impl Processes {
                 if matches!(m, B::Fetch { keepalive: true, .. }) {
                     return self.retired_keepalive(host_id, page, d, m);
                 }
+                if is_message(&m) {
+                    return self.late_message(host_id, page, d, m, credit, out);
+                }
                 let writer = self.closed.write(host_id, page, d, &m);
                 self.late_storage(host_id, writer, &m);
             }
@@ -2746,6 +2778,9 @@ impl Processes {
                 }
                 if let B::GetCookies { request, .. } = m {
                     return self.send_cookies(host_id, page, request, false);
+                }
+                if is_message(&m) {
+                    return self.late_message(host_id, page, d, m, credit, out);
                 }
                 let writer = self.pages.get_mut(&page).and_then(|p| storage_access::retired_write(p, host_id, d, &m));
                 self.late_storage(host_id, writer, &m);
@@ -2825,6 +2860,8 @@ impl Processes {
         );
         let frames = matches!(m, B::FrameNavigate { .. } | B::FrameSandbox { .. } | B::NavigateFrame { .. } | B::Window { .. });
         match frozen {
+            // Congelada no corre nada: lo que mando al congelarse llego antes de su respuesta.
+            Frozen::Yes if matches!(m, B::PostMessage { .. } | B::PortMessage { .. } | B::Broadcast { op: BroadcastOp::Post { .. }, .. }) => return,
             Frozen::Yes if media => return self.violation(host_id, format!("medios en la pagina congelada {page}"), out),
             Frozen::Yes if frames => return self.violation(host_id, format!("marcos en la pagina congelada {page}"), out),
             Frozen::Asked(_) if media || frames => return,
@@ -3636,6 +3673,11 @@ impl Watch {
         self.boosted = false;
         Some(std::mem::take(&mut self.hung))
     }
+}
+
+/// Lo que un documento manda a otros y los canales que abre y cierra para ello.
+fn is_message(m: &ToBrowser) -> bool {
+    matches!(m, ToBrowser::PostMessage { .. } | ToBrowser::PortMessage { .. } | ToBrowser::Broadcast { .. })
 }
 
 #[cfg(test)]

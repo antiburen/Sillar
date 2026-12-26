@@ -151,8 +151,8 @@ Historial y cache de ida y vuelta:
   vuelta, `pagehide` con `persisted` y `visibilitychange`. Los tres oyentes tienen 500 ms en total (lo que da Chrome a
   `unload`); si se agotan, el documento ya no ejecuta nada más y la navegación sigue. Sus últimas escrituras de cookies
   y almacenamiento se aplican con su origen, y lo que pida entonces con `keepalive` (`sendBeacon`, `fetch`) sale en su
-  nombre y sin respuesta, hasta 16 peticiones y 64 KiB de cuerpos por documento; nada más (ni ventanas, ni navegación,
-  ni diálogos, ni permisos, ni lecturas; tampoco `postMessage` ni `BroadcastChannel`, que la norma sí entrega). Una vez enviadas son del navegador, con la CSP, el CORS, el `Referer` y las
+  nombre y sin respuesta, hasta 16 peticiones y 64 KiB de cuerpos por documento; además de los mensajes (abajo), nada
+  más (ni ventanas, ni navegación, ni diálogos, ni permisos, ni lecturas). Una vez enviadas son del navegador, con la CSP, el CORS, el `Referer` y las
   credenciales decididos al pedirlas. En vuelo, como mucho 8 (128 KiB) por sitio y 16 (256 KiB) por perfil, con 30 s de
   plazo; las que no caben esperan turno en el navegador (32 por sitio, dentro de esos 128 KiB; 128 y 1 MiB entre todas,
   contando URL y cabeceras) y solo se descartan si tampoco caben ahí. De las que tenía en curso al irse, las que pidió
@@ -164,6 +164,12 @@ Historial y cache de ida y vuelta:
   los 8 s si no contesta. Al cerrar el perfil de incógnito o borrar los datos se olvida lo que sus documentos retirados
   aún podían enviar, y los renderers de incógnito en retirada terminan en el acto (una sesión nueva nunca reutiliza su
   proceso).
+- Los mensajes que un documento manda mientras se va llegan: `postMessage` a quien lo contiene, a su ventana de nivel
+  superior y a su `opener` (si siguen con el mismo documento y la `Cross-Origin-Opener-Policy` del que llega no corta la
+  relación), `BroadcastChannel`, y `MessagePort` (también el de un `SharedWorker` que tenga más documentos), hasta 256
+  mensajes y 4 MiB por documento. No salen: los que transfieren un puerto (el mensaje entero), los de otras ventanas o
+  marcos, los de service workers (`controller.postMessage`) ni los de un `SharedWorker` que solo tenía a ese
+  documento.
 - Antes de dejar una página, por algo que hace el usuario (barra de direcciones, atrás y adelante, recargar, cerrar la
   pestaña o la ventana, salir del navegador) o que empieza ella misma (`location`, enlaces, formularios, `history`,
   `location.reload()`), como Chrome (medido): `beforeunload` en ella y en sus marcos, y si alguno pide confirmar y su documento

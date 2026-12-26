@@ -13,7 +13,7 @@ fn key(c: &DocContext, net: &NetContext) -> Key {
 }
 
 impl Processes {
-    fn coord_key(&self, page: PageId) -> Option<Key> {
+    pub(crate) fn coord_key(&self, page: PageId) -> Option<Key> {
         let p = self.pages.get(&page)?;
         Some(key(p.ctx.as_ref()?, &p.net))
     }

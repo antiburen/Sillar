@@ -461,14 +461,24 @@ impl Doc {
         // De lo que pida al irse casi nada sale: no se aparta de su cola.
         self.seat(None);
         self.js(|w| w.unload(UNLOAD_BUDGET, pagehide));
-        // De lo que pidieron al irse solo sale la consola y lo que pidieron que saliera aun asi
-        // (`sendBeacon`, `fetch` con `keepalive`), sin respuesta: el documento ya no esta. El
-        // navegador lo acepta del documento recien retirado hasta su tope (64 KiB, 16).
-        if let Some(q) = self.dom.script().map(|s| s.q.borrow_mut().take()) {
+        // De lo que pidieron al irse solo sale la consola, lo que mandaron a otros (ventanas, puertos
+        // y canales) y lo que pidieron que saliera aun asi (`sendBeacon`, `fetch` con `keepalive`),
+        // sin respuesta: el documento ya no esta. El navegador decide que acepta de el y con que topes.
+        if let Some(mut q) = self.dom.script().map(|s| s.q.borrow_mut().take()) {
+            let mut fetches = Vec::new();
+            for part in std::mem::take(&mut q.stops).iter_mut().chain([&mut q]) {
+                let sent = |m: &script::Outgoing| matches!(m, script::Outgoing::Window(..) | script::Outgoing::Port(..));
+                self.send_messages(host, std::mem::take(&mut part.messages).into_iter().filter(sent).collect());
+                for (ctx, op) in std::mem::take(&mut part.coord) {
+                    if matches!(op, w::CoordOp::Open { .. } | w::CoordOp::Post { .. } | w::CoordOp::Close { .. }) {
+                        host.coord_send(ctx, op);
+                    }
+                }
+                fetches.append(&mut part.fetches);
+            }
             self.console(host, q.console, q.console_dropped);
             let (mut n, mut bytes) = (0, 0);
-            let fetches = q.stops.into_iter().flat_map(|s| s.fetches).chain(q.fetches);
-            for (_, r, _) in fetches.filter(|(_, r, _)| r.keepalive) {
+            for (_, r, _) in fetches.into_iter().filter(|(_, r, _)| r.keepalive) {
                 let size = r.body.as_ref().map_or(0, |b| b.len());
                 if n == KEEPALIVE_REQUESTS {
                     break;
