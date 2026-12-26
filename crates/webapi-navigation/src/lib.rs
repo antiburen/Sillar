@@ -120,6 +120,9 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     let factory = rt.eval_internal(include_str!("navigation.js"), "rsm:navigation").map_err(|e| cx.jerr(e))?;
     let intrinsics = cx.misc(rt, "navigationIntrinsics");
     let module = bind::call(cx, rt, factory, Value::UNDEFINED, &[native, intrinsics])?;
+    let classes = bind::get(cx, rt, module, "classes")?;
+    let names = rt.own_string_keys(classes).map_err(|e| cx.jerr(e))?;
+    rsm_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
     cx.set_misc(rt, "navigationModule", module);
     Ok(module)
 }

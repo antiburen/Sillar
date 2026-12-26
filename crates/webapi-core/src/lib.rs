@@ -74,6 +74,10 @@ pub mod geometry;
 #[doc(hidden)]
 pub mod global;
 mod holds;
+/// El orden de los miembros segun los IDL.
+#[doc(hidden)] // interno de rsm-webapi
+pub mod idl_order;
+mod idl_order_table;
 #[doc(hidden)]
 pub mod inner_text;
 #[doc(hidden)]

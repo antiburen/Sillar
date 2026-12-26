@@ -183,7 +183,7 @@ fn las_interfaces_tienen_la_forma_de_chrome() {
     let mut t = page("");
     assert_eq!(
         t.js("['CSSStyleValue', 'CSSNumericValue', 'CSSTransformValue', 'StylePropertyMapReadOnly', 'StylePropertyMap'].map(n => Object.getOwnPropertyNames(window[n].prototype).join()).join(' ; ')"),
-        "toString,constructor ; add,div,equals,max,min,mul,sub,to,toSum,type,constructor ; entries,keys,values,forEach,length,is2D,toMatrix,constructor ; size,get,getAll,has,entries,forEach,keys,values,constructor ; append,clear,delete,set,constructor"
+        "toString,constructor ; add,sub,mul,div,min,max,equals,to,toSum,type,constructor ; length,is2D,toMatrix,entries,keys,values,forEach,constructor ; size,get,getAll,has,entries,keys,values,forEach,constructor ; set,append,delete,clear,constructor"
     );
     assert_eq!(t.js("[CSSUnitValue.length, CSSTransformValue.length, CSSTranslate.length, CSSStyleValue.length, String(CSSUnitValue), String(CSS.px), CSS.px.name, String(a.computedStyleMap)].join()"),
         "2,1,2,0,function CSSUnitValue() { [native code] },function px() { [native code] },px,function computedStyleMap() { [native code] }");

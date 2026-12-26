@@ -249,6 +249,9 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     let factory = rt.eval_internal(include_str!("streams.js"), "rsm:streams").map_err(|e| cx.jerr(e))?;
     let intrinsics = cx.misc(rt, "streamIntrinsics");
     let hooks = bind::call(cx, rt, factory, Value::UNDEFINED, &[native, intrinsics])?;
+    let classes = bind::get(cx, rt, hooks, "classes")?;
+    let names = rt.own_string_keys(classes).map_err(|e| cx.jerr(e))?;
+    rsm_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
     cx.set_misc(rt, "streamHooks", hooks);
     for name in [
         "hostStream",

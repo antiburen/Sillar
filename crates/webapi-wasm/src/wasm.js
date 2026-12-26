@@ -466,7 +466,6 @@
   const shareInfo = (o) => { const r = brand(o); return r !== undefined && (r.k === 'M' || r.k === 'Mem') ? [r.k, r.h] : undefined; };
   N.setHelpers([callImport, wrapFunc, wrapGc, wrapExn, wrapObj, shareInfo]);
   N.jsTag(ns);
-  defProp(ns, 'JSTag', { writable: false });
   ran('wasm');
   return ns;
   };

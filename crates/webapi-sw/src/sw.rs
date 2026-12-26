@@ -17,6 +17,20 @@ use std::rc::Rc;
 
 /// Nombres globales que instalan la API la primera vez que se leen.
 const NAMES: &[&str] = &["ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration"];
+/// Las interfaces que `sw.js` puede dejar en el global, en la ventana o en el ambito del worker.
+const INTERFACES: [&str; 11] = [
+    "ServiceWorker",
+    "ServiceWorkerContainer",
+    "ServiceWorkerRegistration",
+    "NavigationPreloadManager",
+    "Client",
+    "WindowClient",
+    "Clients",
+    "ServiceWorkerGlobalScope",
+    "ExtendableEvent",
+    "FetchEvent",
+    "ExtendableMessageEvent",
+];
 /// Profundidad de las listas que manda `sw.js`.
 const MAX_DEPTH: u32 = 4;
 
@@ -363,6 +377,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals, start])?;
+    let global = rt.global_object();
+    rsm_webapi_core::deferred::order_named(cx, rt, global, &INTERFACES)?;
     let receive = get(cx, rt, api, "receive")?;
     cx.set_misc(rt, "swReceive", receive);
     drop((keep, keep_init));

@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod coord_hub;
+pub mod threads;
 
 use rsm_dom::{Document, NodeId};
 use rsm_webapi::*;

@@ -231,6 +231,7 @@ pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, set
 pub use internal::internal_compiles;
 pub use intl::zones::set_zone_rules;
 pub use modules::{DynamicImport, ModuleId, ModuleRequest};
+pub use order::MemberOrder;
 pub use rsm_shmem::LinearBytes;
 pub use runtime::{CodeForEval, Compile, CompileGuard, Limits, MAX_REALMS, Runtime};
 pub use value::Value;

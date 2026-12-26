@@ -372,6 +372,9 @@ pub fn install(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: Do
 }
 
 fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: DocSlot, worker: bool, join: Install) -> Result<Rc<Cx>, String> {
+    // Antes de que se construya ninguna clase.
+    rt.set_member_order(crate::idl_order::find);
+    rt.defer_member_order();
     let blank = matches!(join, Install::Blank(_));
     let url = Url::parse(&o.url).or_else(|_| Url::parse("about:blank")).map_err(|e| e.to_string())?;
     let mut page = PageState::new(url);
@@ -529,6 +532,15 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     }
     // Lo puesto a mano en los prototipos ya construidos, con todo instalado.
     rt.brand_built_classes(|name| crate::brands::member_flags("Window", name));
+    // El orden de WebIDL en lo que no es una clase: la instancia de la ventana y `CSS`. El ambito
+    // de un worker se ordena al convertirse en el suyo.
+    if !worker {
+        rt.order_global("Window");
+        let global = rt.global_object();
+        if let Some(css) = rt.own_data_property(global, "CSS") {
+            rt.order_namespace(css, "CSS").map_err(|e| e.to_string())?;
+        }
+    }
     cx.realm.set(Some(rt.current_realm()));
     Ok(cx)
 }

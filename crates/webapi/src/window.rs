@@ -175,6 +175,11 @@ impl Window {
             let cx = &w.cx;
             let dedicated = !link.service && !link.shared_worker;
             let worklet = link.worklet;
+            let interface = match (link.service, link.shared_worker) {
+                (true, _) => "ServiceWorkerGlobalScope",
+                (_, true) => "SharedWorkerGlobalScope",
+                _ => "DedicatedWorkerGlobalScope",
+            };
             w.rt.hold_values(|rt| {
                 crate::worker::setup_scope(cx, rt, &before, link)?;
                 if worklet {
@@ -183,7 +188,10 @@ impl Window {
                 if dedicated {
                     rsm_webapi_tasks::dedicated_worker(cx, rt)?;
                 }
-                rsm_webapi_perf::observer::for_worker(cx, rt)
+                rsm_webapi_perf::observer::for_worker(cx, rt)?;
+                // Con todo instalado: el orden de WebIDL en la instancia del ambito.
+                rt.order_global(interface);
+                Ok(())
             })
             .map_err(|v| w.rt.to_js_error(v).to_string())?;
         }

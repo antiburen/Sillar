@@ -359,7 +359,7 @@ fn wait_until_keeps_the_tree_and_the_transition_root_is_the_document_element() {
     t.js("var release; t = document.startViewTransition(move); watch(t); t.waitUntil(new Promise(r => release = r)); t.waitUntil(Promise.reject(1))");
     assert_eq!(
         t.js("[t.transitionRoot === document.documentElement, t.waitUntil.length, Object.keys(ViewTransition.prototype).join()].join(' ')"),
-        "true 1 finished,ready,updateCallbackDone,types,transitionRoot,skipTransition,waitUntil"
+        "true 1 updateCallbackDone,ready,finished,types,transitionRoot,skipTransition,waitUntil"
     );
     turns(&mut t, 40, 16);
     assert_eq!(log(&mut t), "update,updateCallbackDone,ready");

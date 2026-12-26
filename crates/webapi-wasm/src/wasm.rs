@@ -1810,8 +1810,7 @@ fn share_import(cx: &Cx, rt: &mut Runtime, w: rsm_webapi_core::worker::WasmShare
     let Some(st) = realm_state(cx) else { return Err(bad(cx, rt)) };
     // Recibido antes de que la pagina nombre `WebAssembly`: el guion corre ahora.
     if helper(cx, rt, WRAP_OBJECT).is_undefined() {
-        let build = cx.misc(rt, "wasmBuild");
-        rsm_webapi_core::bind::call(cx, rt, build, Value::UNDEFINED, &[])?;
+        namespace(cx, rt)?;
     }
     match w.object.downcast_ref::<Shared>() {
         Some(Shared::Module(InFlight { module: m, .. })) => {
@@ -1876,10 +1875,11 @@ pub fn natives_for_tests(rt: &Runtime) -> Option<Value> {
 /// que no usa WebAssembly no registre nada en el recolector.
 fn js_tag_object(cx: &Rc<Cx>, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let (cx, st) = (cx.clone(), st.clone());
-    let r = rt.define_lazy_property(call.arg(0), "JSTag", true, move |rt, _| {
+    let get = rt.new_function("get JSTag", 0, move |rt, _| {
         let tag = st.borrow().js_tag;
         object_wrapper(&cx, &st, rt, Ext::Tag, tag)
     });
+    let r = rt.define_accessor(call.arg(0), "JSTag", get, Value::UNDEFINED);
     r.map(|()| Value::UNDEFINED).map_err(Value::from)
 }
 
@@ -1961,5 +1961,16 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, _reg: &mut crate::bind::Reg) -> R
     let build = rt.call_raw(setup, Value::UNDEFINED, &[natives, ran])?;
     cx.set_misc(rt, "wasmBuild", build);
     let g = rt.global_object();
-    rt.define_lazy_function(g, "WebAssembly", false, build).map_err(|e| cx.jerr(e))
+    let c = cx.clone();
+    rt.define_lazy_property(g, "WebAssembly", false, move |rt, _| namespace(&c, rt)).map_err(|e| cx.jerr(e))
+}
+
+/// El espacio de nombres `WebAssembly`, construido la primera vez y en el orden de WebIDL.
+fn namespace(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
+    let build = cx.misc(rt, "wasmBuild");
+    let ns = rsm_webapi_core::bind::call(cx, rt, build, Value::UNDEFINED, &[])?;
+    let names = ["Module", "Instance", "Memory", "Table", "Global", "Tag", "Exception", "CompileError", "LinkError", "RuntimeError"];
+    rsm_webapi_core::deferred::order_named(cx, rt, ns, &names)?;
+    rt.order_namespace(ns, "WebAssembly").map_err(|e| cx.jerr(e))?;
+    Ok(ns)
 }

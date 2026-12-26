@@ -328,8 +328,8 @@ fn a_page_that_only_looks_at_webassembly_registers_nothing() {
         &mut w,
         r#"
         const d = Object.getOwnPropertyDescriptor(WebAssembly, 'JSTag');
-        eq([d.writable, d.enumerable, d.configurable, 'get' in d].join(), 'false,true,true,false');
-        assert(d.value instanceof WebAssembly.Tag && WebAssembly.JSTag === d.value);
+        eq([d.enumerable, d.configurable, d.get.name, d.set].join(), 'true,true,get JSTag,');
+        assert(WebAssembly.JSTag instanceof WebAssembly.Tag && WebAssembly.JSTag === d.get());
         "#,
     );
 }

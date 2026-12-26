@@ -3,7 +3,7 @@
 //! despues no pasa por nada que ella pueda cambiar.
 
 use crate::bind::to_str;
-use crate::cx::Cx;
+use crate::cx::{Cx, Res};
 use rsm_js::{ClassId, Runtime, Value};
 use std::rc::Rc;
 
@@ -91,15 +91,23 @@ pub fn helpers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 2] {
         if call.arg(1).is_object() {
             (crate::areas::areas().idl_apply)(&c, rt, call.arg(1))?;
             let classes = call.arg(1);
-            for name in rt.own_string_keys(classes).map_err(|e| c.jerr(e))? {
-                if let Some(class) = rt.own_data_property(classes, &name) {
-                    rt.order_class(class).map_err(|e| c.jerr(e))?;
-                }
-            }
+            let names = rt.own_string_keys(classes).map_err(|e| c.jerr(e))?;
+            order_named(&c, rt, classes, &names)?;
         }
         Ok(Value::UNDEFINED)
     });
     [later, ran]
+}
+
+/// Pone en el orden de WebIDL las interfaces `names` que un guion acaba de dejar en `holder`.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn order_named<S: AsRef<str>>(cx: &Cx, rt: &mut Runtime, holder: Value, names: &[S]) -> Res<()> {
+    for name in names {
+        if let Some(class) = rt.own_data_property(holder, name.as_ref()) {
+            rt.order_class(class).map_err(|e| cx.jerr(e))?;
+        }
+    }
+    Ok(())
 }
 
 /// Los guiones cuyo cuerpo ha corrido en esta ventana (para las pruebas).

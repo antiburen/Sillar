@@ -15,9 +15,14 @@ use rsm_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Las interfaces que se publican en la ventana.
+/// Cada una detras de la que hereda: es el orden en que quedan en el global.
+/// Cada una detras de la que hereda: es el orden en que quedan en el global.
 const NAMES: &[&str] = &[
+    "CSSStyleValue",
     "CSSImageValue",
     "CSSKeywordValue",
+    "CSSNumericValue",
+    "CSSMathValue",
     "CSSMathClamp",
     "CSSMathInvert",
     "CSSMathMax",
@@ -25,10 +30,9 @@ const NAMES: &[&str] = &[
     "CSSMathNegate",
     "CSSMathProduct",
     "CSSMathSum",
-    "CSSMathValue",
+    "CSSTransformComponent",
     "CSSMatrixComponent",
     "CSSNumericArray",
-    "CSSNumericValue",
     "CSSPerspective",
     "CSSPositionValue",
     "CSSRotate",
@@ -36,20 +40,23 @@ const NAMES: &[&str] = &[
     "CSSSkew",
     "CSSSkewX",
     "CSSSkewY",
-    "CSSStyleValue",
-    "CSSTransformComponent",
     "CSSTransformValue",
     "CSSTranslate",
     "CSSUnitValue",
     "CSSUnparsedValue",
     "CSSVariableReferenceValue",
-    "StylePropertyMap",
     "StylePropertyMapReadOnly",
+    "StylePropertyMap",
 ];
 
 /// Las que Chrome publica tambien en un worker.
+/// Cada una detras de la que hereda: es el orden en que quedan en el global.
+/// Cada una detras de la que hereda: es el orden en que quedan en el global.
 const WORKER_NAMES: &[&str] = &[
+    "CSSStyleValue",
     "CSSKeywordValue",
+    "CSSNumericValue",
+    "CSSMathValue",
     "CSSMathClamp",
     "CSSMathInvert",
     "CSSMathMax",
@@ -57,12 +64,9 @@ const WORKER_NAMES: &[&str] = &[
     "CSSMathNegate",
     "CSSMathProduct",
     "CSSMathSum",
-    "CSSMathValue",
     "CSSNumericArray",
-    "CSSNumericValue",
     "CSSSkewX",
     "CSSSkewY",
-    "CSSStyleValue",
     "CSSUnitValue",
     "CSSUnparsedValue",
 ];
@@ -105,7 +109,8 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     members(cx, rt)
 }
 
-/// Las fabricas de `CSS`, entre las operaciones que ya tenia y en el orden de Chrome: por nombre.
+/// Las fabricas de `CSS`, entre las operaciones que ya tenia; al acabar la instalacion quedan en el
+/// orden del IDL.
 fn factories(cx: &Rc<Cx>, rt: &mut Runtime, css: Value) -> Res<()> {
     let mut names: Vec<(&'static str, bool)> = UNITS.iter().map(|&u| (u, true)).chain(OPERATIONS.iter().map(|&o| (o, false))).collect();
     names.sort_unstable();
@@ -220,6 +225,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let args = [n, originals, helpers[1], taken];
     let api = call(cx, rt, init, Value::UNDEFINED, &args)?;
     cx.set_misc(rt, "typedomApi", api);
+    let names = rt.own_string_keys(api).map_err(|e| cx.jerr(e))?;
+    rsm_webapi_core::deferred::order_named(cx, rt, api, &names)?;
     drop((keep, keep_init));
     Ok(api)
 }

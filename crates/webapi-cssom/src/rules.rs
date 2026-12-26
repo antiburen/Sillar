@@ -1276,6 +1276,8 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             ("SUPPORTS_RULE", 12),
         ],
     )?;
+    // La que hereda `CSSStyleRule` segun el IDL va antes en el global.
+    let group = grouping(Cls::new(cx, "CSSGroupingRule").parent(rule)).obj(rt, reg);
     let style = Cls::new(cx, "CSSStyleRule").parent(rule).accessor(
         "selectorText",
         |cx, rt, call| {
@@ -1301,7 +1303,6 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     grouping(style_accessor(style)).obj(rt, reg);
     let nested = Cls::new(cx, "CSSNestedDeclarations").parent(rule);
     style_accessor(nested).obj(rt, reg);
-    let group = grouping(Cls::new(cx, "CSSGroupingRule").parent(rule)).obj(rt, reg);
     // Sin reglas de margen: no se pintan, asi que no tiene hijas.
     let page = Cls::new(cx, "CSSPageRule").parent(group).accessor(
         "selectorText",

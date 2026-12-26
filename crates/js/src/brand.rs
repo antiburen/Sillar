@@ -158,16 +158,18 @@ impl Runtime {
     /// de la pagina. `flags` da las marcas de un miembro de la ventana.
     pub fn brand_built_classes(&mut self, flags: fn(&str) -> u8) {
         let realm = self.heap.realm;
+        self.order_deferred = false;
         for i in 0..self.classes.len() {
-            let c = &self.classes[i];
+            let c = &mut self.classes[i];
+            let unordered = std::mem::take(&mut c.unordered);
             if let Some((proto, ctor)) = c.built
-                && c.realm == realm
+                && (c.realm == realm || unordered)
             {
                 let class = c.generation << CLASS_INDEX_BITS | i as u32;
-                if c.branded {
+                if c.branded && c.realm == realm {
                     self.brand_prototype(class, proto);
                 }
-                // Lo puesto a mano despues de construirla, a su grupo.
+                // Con lo puesto a mano despues de construirla, cada cosa a su sitio.
                 self.order_interface(proto, ctor, (&[], &[]));
             }
         }

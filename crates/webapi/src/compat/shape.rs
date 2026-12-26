@@ -99,6 +99,7 @@ fn console(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
     rt.define_property(console, "context", context, true)?;
     let create = create_task(cx, rt);
     rt.define_property(console, "createTask", create, true)?;
+    rt.order_namespace(console, "console")?;
     Ok(console)
 }
 

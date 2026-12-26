@@ -229,7 +229,7 @@ fn el_texto_sobre_un_trazado_refleja_sus_atributos() {
     svg(r#"
         const t = mk('textPath', { href: '#a', startOffset: '50%' });
         eq(tag(t), 'SVGTextPathElement');
-        eq(Object.getOwnPropertyNames(SVGTextPathElement.prototype).filter(k => !k.startsWith('TEXTPATH_') && k !== 'constructor').join(), 'startOffset,method,spacing,href,side');
+        eq(Object.getOwnPropertyNames(SVGTextPathElement.prototype).filter(k => !k.startsWith('TEXTPATH_') && k !== 'constructor').join(), 'startOffset,method,spacing,side,href');
         eq([t.startOffset.baseVal.unitType, t.startOffset.baseVal.valueAsString, t.method.baseVal, t.spacing.baseVal, t.side.baseVal, t.href.baseVal].join(), '2,50%,1,2,1,#a');
         t.startOffset.baseVal.value = 12; t.method.baseVal = SVGTextPathElement.TEXTPATH_METHODTYPE_STRETCH; t.spacing.baseVal = 1; t.side.baseVal = 2;
         eq(['method', 'spacing', 'side'].map(a => t.getAttribute(a)).join(), 'stretch,auto,right');

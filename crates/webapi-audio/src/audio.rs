@@ -24,21 +24,22 @@ use std::rc::Rc;
 use std::sync::{Arc, MutexGuard};
 
 /// Nombres globales de Web Audio (forma de Chrome; ver `docs/estado/webaudio.md`).
+/// Cada una detras de la que hereda: es el orden en que quedan en el global.
 pub const NAMES: &[&str] = &[
+    "AudioNode",
     "AnalyserNode",
     "AudioBuffer",
+    "AudioScheduledSourceNode",
     "AudioBufferSourceNode",
+    "BaseAudioContext",
     "AudioContext",
     "AudioDestinationNode",
     "AudioListener",
-    "AudioNode",
     "AudioParam",
     "AudioParamMap",
     "AudioProcessingEvent",
-    "AudioScheduledSourceNode",
     "AudioWorklet",
     "AudioWorkletNode",
-    "BaseAudioContext",
     "BiquadFilterNode",
     "ChannelMergerNode",
     "ChannelSplitterNode",
@@ -391,6 +392,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, primordials: Value) -> Res<()> {
     }
     let streams = rt.eval_internal(include_str!("stream.js"), "rsm:audio-stream").map_err(|e| cx.jerr(e))?;
     let play = call(cx, rt, init, Value::UNDEFINED, &[n, primordials, streams])?;
+    let global = rt.global_object();
+    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
     st.borrow_mut().play = Some(rt.root(play));
     drop((keep, keep_p));
     Ok(())

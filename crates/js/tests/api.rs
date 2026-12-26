@@ -934,3 +934,47 @@ fn una_clase_grande_tambien_se_ordena() {
         [k.length, k[0], k[1], k[120], k[121], k[122], p.atributo === undefined ? '' : p.atributo, p.K, p.m0.name, p.m119.name, typeof p.constructor].join()";
     assert_eq!(ev_in(&mut rt, src), "123,atributo,m0,m119,K,constructor,7,9,m0,m119,function");
 }
+
+/// El orden dentro de cada grupo sale de [`Runtime::set_member_order`]: lo que no conoce va al
+/// final de su grupo, y un nombre suyo no crea nada. Tambien en el global, con cada interfaz madre
+/// antes que su hija.
+#[test]
+fn dentro_de_cada_grupo_manda_el_orden_dado() {
+    let mut rt = runtime();
+    rt.set_member_order(|name| match name {
+        "Cosa" => Some(("Base", "uno fantasma dos tres primero segundo Fantasma")),
+        "Base" => Some(("", "")),
+        "Espacio" => Some(("", "atributo alfa beta")),
+        "Mundo" => Some(("", "fija op2 op1 atr")),
+        _ => None,
+    });
+    let none = |_: &mut Runtime, _: &rsm_js::CallInfo| Ok(Value::UNDEFINED);
+    let base = rt.register_class(ClassBuilder::new("Base"));
+    let class = rt.register_class(
+        ClassBuilder::new("Cosa")
+            .parent(base)
+            .method("propio", 0, none)
+            .method("segundo", 0, none)
+            .method("primero", 0, none)
+            .getter("tres", none)
+            .getter("uno", none)
+            .getter("dos", none),
+    );
+    rt.class_prototype(class);
+    assert_eq!(ev_in(&mut rt, "String(Object.getOwnPropertyNames(Cosa.prototype))"), "uno,dos,tres,primero,segundo,propio,constructor");
+    assert_eq!(ev_in(&mut rt, "[typeof Fantasma, 'fantasma' in Cosa.prototype, 'fantasma' in Cosa].join()"), "undefined,false,false");
+    let ns = rt.eval("({ beta() {}, alfa() {}, get atributo() { return 1 } })", "ns.js").unwrap();
+    rt.order_namespace(ns, "Espacio").unwrap();
+    let global = rt.global_object();
+    rt.set_property(global, "espacio", ns).unwrap();
+    assert_eq!(ev_in(&mut rt, "String(Object.getOwnPropertyNames(espacio))"), "atributo,alfa,beta");
+    ev_in(
+        &mut rt,
+        "var Cosa2; Object.defineProperty(globalThis, 'atr', { get() {}, configurable: true, enumerable: true }); \
+         globalThis.op1 = function () {}; globalThis.otro = 1; globalThis.op2 = function () {}; \
+         Object.defineProperty(globalThis, 'fija', { get() {}, enumerable: true })",
+    );
+    rt.order_global("Mundo");
+    let src = "const k = Object.getOwnPropertyNames(globalThis); String(k.filter(n => ['atr', 'op1', 'otro', 'op2', 'fija', 'Base', 'Cosa', 'fantasma'].includes(n)))";
+    assert_eq!(ev_in(&mut rt, src), "Base,Cosa,fija,op2,otro,op1,atr");
+}

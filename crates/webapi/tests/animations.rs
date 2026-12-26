@@ -183,7 +183,7 @@ fn los_tiempos_se_leen_y_se_validan_como_en_chrome() {
     check(
         &mut w,
         "var a = document.getElementById('a'), k = new KeyframeEffect(a, null, 100);
-         eq(Object.getOwnPropertyNames(AnimationEffect.prototype).join(), 'getComputedTiming,getTiming,updateTiming,constructor');
+         eq(Object.getOwnPropertyNames(AnimationEffect.prototype).join(), 'getTiming,getComputedTiming,updateTiming,constructor');
          eq(Object.keys(k.getTiming()).join(), 'delay,direction,duration,easing,endDelay,fill,iterationStart,iterations');
          eq(Object.keys(k.getComputedTiming()).join(), 'delay,direction,duration,easing,endDelay,fill,iterationStart,iterations,activeDuration,currentIteration,endTime,localTime,progress');
          var message = function (f) { try { f(); return 'no'; } catch (e) { return e.name + ': ' + e.message; } };

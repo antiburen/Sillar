@@ -531,6 +531,10 @@ pub struct Runtime {
     pub(crate) held: u32,
     pub(crate) host_fns: Vec<(Option<HostFn>, crate::brand::Brand)>,
     pub(crate) brands: crate::brand::Brands,
+    /// Ver [`Runtime::set_member_order`].
+    pub(crate) member_order: Option<crate::order::MemberOrder>,
+    /// Ver [`Runtime::defer_member_order`].
+    pub(crate) order_deferred: bool,
     pub(crate) free_host_fns: Vec<u32>,
     pub(crate) spare_roots: Vec<u32>,
     /// Ver [`Runtime::signal`] y [`Runtime::on_signal`].
@@ -705,6 +709,8 @@ impl Runtime {
             held: 0,
             host_fns: Vec::new(),
             brands: Default::default(),
+            member_order: None,
+            order_deferred: false,
             free_host_fns: Vec::new(),
             spare_roots: Vec::new(),
             signal: Default::default(),

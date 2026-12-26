@@ -562,7 +562,7 @@ fn body_handlers_that_belong_to_the_window() {
         r#"
         const names = ['onblur', 'onerror', 'onfocus', 'onload', 'onresize', 'onscroll'];
         for (const C of [HTMLBodyElement, HTMLFrameSetElement]) {
-            eq(Object.getOwnPropertyNames(C.prototype).filter(n => n.startsWith('on')).slice(0, 6).join(), names.join(), C.name);
+            eq(Object.getOwnPropertyNames(C.prototype).filter(n => n.startsWith('on')).slice(-6).join(), names.join(), C.name);
         }
         const body = document.body, f = () => {};
         for (const n of names) {

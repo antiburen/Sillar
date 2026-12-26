@@ -13,7 +13,7 @@ fn console_keeps_its_methods_on_the_object_itself() {
     check(
         &mut w,
         r#"
-        eq(Object.keys(console).join(), 'debug,error,info,log,warn,dir,dirxml,table,trace,group,groupCollapsed,groupEnd,clear,count,countReset,assert,profile,profileEnd,time,timeLog,timeEnd,timeStamp,context,createTask');
+        eq(Object.keys(console).join(), 'assert,clear,debug,error,info,log,table,trace,warn,dir,dirxml,count,countReset,group,groupCollapsed,groupEnd,time,timeLog,timeEnd,profile,profileEnd,timeStamp,context,createTask');
         const p = Object.getPrototypeOf(console);
         eq(Object.getOwnPropertyNames(p).length, 0); eq(Object.getOwnPropertySymbols(p).length, 0);
         eq(Object.getPrototypeOf(p), Object.prototype);
@@ -230,9 +230,9 @@ fn the_unforgeable_members_are_own_and_fixed() {
     check(
         &mut w,
         r#"
-        const keys = 'ancestorOrigins,href,origin,protocol,host,hostname,port,pathname,search,hash,assign,reload,replace,toString';
+        const keys = 'toString,assign,replace,reload,href,origin,protocol,host,hostname,port,pathname,search,hash,ancestorOrigins';
         eq(Object.keys(location).join(), keys);
-        eq(Object.getOwnPropertyNames(location).join(), 'valueOf,' + keys);
+        eq(Object.getOwnPropertyNames(location).join(), keys + ',valueOf');
         eq(Object.getOwnPropertySymbols(location)[0], Symbol.toPrimitive);
         eq(Object.getOwnPropertyNames(Location.prototype).join(), 'constructor');
         for (const k of Object.getOwnPropertyNames(location)) {

@@ -1,0 +1,583 @@
+//! Generado automaticamente: no editar a mano.
+//! El orden de los miembros de cada interfaz y espacio de nombres que tiene el navegador, sacado
+//! de los IDL de las normas (DOM, HTML, Fetch, CSSOM y las demas, como las publica
+//! `interfaces/` de web-platform-tests). Solo nombres y su orden. Se rehace con
+//! `RSM_WPT_DIR=<web-platform-tests> RSM_IDL_TABLA=<este archivo> cargo test -p rsm-webapi --test webidl`.
+
+/// Una linea por interfaz, ordenadas por nombre: el nombre, la que hereda (`-` si ninguna) y
+/// sus miembros en el orden del IDL.
+pub(crate) const TABLE: &str = "\
+AbortController - signal abort
+AbortSignal EventTarget abort timeout any aborted reason throwIfAborted onabort
+AbstractRange - startOffset endOffset collapsed
+AnalyserNode AudioNode getFloatFrequencyData getByteFrequencyData getFloatTimeDomainData getByteTimeDomainData fftSize frequencyBinCount minDecibels maxDecibels smoothingTimeConstant
+Animation EventTarget id effect timeline playbackRate playState replaceState pending ready finished onfinish oncancel onremove cancel finish play pause updatePlaybackRate reverse persist commitStyles startTime currentTime trigger overallProgress
+AnimationEffect - getTiming getComputedTiming updateTiming parent previousSibling nextSibling before after replace remove
+AnimationEvent Event animationName elapsedTime pseudoElement animation
+AnimationPlaybackEvent Event currentTime timelineTime
+AnimationTimeline - currentTime duration play
+Attr Node namespaceURI prefix localName name value ownerElement specified
+AudioBuffer - sampleRate length duration numberOfChannels getChannelData copyFromChannel copyToChannel
+AudioBufferSourceNode AudioScheduledSourceNode buffer playbackRate detune loop loopStart loopEnd start
+AudioContext BaseAudioContext baseLatency outputLatency sinkId onsinkchange onerror playbackStats getOutputTimestamp resume suspend close setSinkId createMediaElementSource createMediaStreamSource createMediaStreamTrackSource createMediaStreamDestination
+AudioData - format sampleRate numberOfFrames numberOfChannels duration timestamp allocationSize copyTo clone close
+AudioDecoder EventTarget state decodeQueueSize ondequeue configure decode flush reset close isConfigSupported
+AudioDestinationNode AudioNode maxChannelCount
+AudioListener - positionX positionY positionZ forwardX forwardY forwardZ upX upY upZ setPosition setOrientation
+AudioNode EventTarget connect disconnect context numberOfInputs numberOfOutputs channelCount channelCountMode channelInterpretation
+AudioParam - value automationRate defaultValue minValue maxValue setValueAtTime linearRampToValueAtTime exponentialRampToValueAtTime setTargetAtTime setValueCurveAtTime cancelScheduledValues cancelAndHoldAtTime
+AudioParamMap - size entries keys values forEach get has set delete clear
+AudioProcessingEvent Event playbackTime inputBuffer outputBuffer
+AudioScheduledSourceNode AudioNode onended start stop
+AudioWorklet Worklet port
+AudioWorkletNode AudioNode parameters port onprocessorerror
+BarProp - visible
+BaseAudioContext EventTarget destination sampleRate currentTime listener state renderQuantumSize audioWorklet onstatechange createAnalyser createBiquadFilter createBuffer createBufferSource createChannelMerger createChannelSplitter createConstantSource createConvolver createDelay createDynamicsCompressor createGain createIIRFilter createOscillator createPanner createPeriodicWave createScriptProcessor createStereoPanner createWaveShaper decodeAudioData
+BeforeUnloadEvent Event returnValue
+BiquadFilterNode AudioNode type frequency detune Q gain getFrequencyResponse
+Blob - size type slice stream text arrayBuffer textStream bytes
+BroadcastChannel EventTarget name postMessage close onmessage onmessageerror
+ByteLengthQueuingStrategy - highWaterMark size
+CDATASection Text 
+CSS - escape animationWorklet supports highlights elementSources layoutWorklet paintWorklet parseStylesheet parseRuleList parseRule parseDeclarationList parseDeclaration parseValue parseValueList parseCommaValueList registerProperty number percent cap ch em ex ic lh rcap rch rem rex ric rlh vw vh vi vb vmin vmax svw svh svi svb svmin svmax lvw lvh lvi lvb lvmin lvmax dvw dvh dvi dvb dvmin dvmax cqw cqh cqi cqb cqmin cqmax cm mm Q in pt pc px deg grad rad turn s ms Hz kHz dpi dpcm dppx fr
+CSSAnimation Animation animationName
+CSSConditionRule CSSGroupingRule conditionText
+CSSContainerRule CSSConditionRule containerName containerQuery conditions
+CSSFontFaceRule CSSRule style
+CSSGroupingRule CSSRule cssRules insertRule deleteRule
+CSSImageValue CSSStyleValue 
+CSSImportRule CSSRule href media styleSheet layerName supportsText
+CSSKeyframeRule CSSRule keyText style
+CSSKeyframesRule CSSRule name cssRules length appendRule deleteRule findRule
+CSSKeywordValue CSSStyleValue value
+CSSLayerBlockRule CSSGroupingRule name
+CSSLayerStatementRule CSSRule nameList
+CSSMathClamp CSSMathValue lower value upper
+CSSMathInvert CSSMathValue value
+CSSMathMax CSSMathValue values
+CSSMathMin CSSMathValue values
+CSSMathNegate CSSMathValue value
+CSSMathProduct CSSMathValue values
+CSSMathSum CSSMathValue values
+CSSMathValue CSSNumericValue operator
+CSSMatrixComponent CSSTransformComponent matrix
+CSSMediaRule CSSConditionRule media matches
+CSSNamespaceRule CSSRule namespaceURI prefix
+CSSNestedDeclarations CSSRule style
+CSSNumericArray - entries keys values forEach length
+CSSNumericValue CSSStyleValue add sub mul div min max equals to toSum type parse
+CSSPageRule CSSGroupingRule selectorText style
+CSSPerspective CSSTransformComponent length
+CSSPropertyRule CSSRule name syntax inherits initialValue
+CSSRotate CSSTransformComponent x y z angle
+CSSRule - cssText parentRule parentStyleSheet type STYLE_RULE CHARSET_RULE IMPORT_RULE MEDIA_RULE FONT_FACE_RULE PAGE_RULE MARGIN_RULE NAMESPACE_RULE KEYFRAMES_RULE KEYFRAME_RULE SUPPORTS_RULE COUNTER_STYLE_RULE FONT_FEATURE_VALUES_RULE
+CSSRuleList - item length
+CSSScale CSSTransformComponent x y z
+CSSScopeRule CSSGroupingRule start end
+CSSSkew CSSTransformComponent ax ay
+CSSSkewX CSSTransformComponent ax
+CSSSkewY CSSTransformComponent ay
+CSSStartingStyleRule CSSGroupingRule 
+CSSStyleDeclaration - cssText length item getPropertyValue getPropertyPriority setProperty removeProperty parentRule
+CSSStyleRule CSSGroupingRule selectorText style styleMap
+CSSStyleSheet StyleSheet ownerRule cssRules insertRule deleteRule replace replaceSync rules addRule removeRule
+CSSStyleValue - toString parse parseAll
+CSSSupportsRule CSSConditionRule matches
+CSSTransformComponent - toString is2D toMatrix
+CSSTransformValue CSSStyleValue entries keys values forEach length is2D toMatrix
+CSSTransition Animation transitionProperty
+CSSTranslate CSSTransformComponent x y z
+CSSUnitValue CSSNumericValue value unit
+CSSUnparsedValue CSSStyleValue entries keys values forEach length
+CSSVariableReferenceValue - variable fallback
+Cache - match matchAll add addAll put delete keys
+CacheStorage - match has open delete keys
+CanvasGradient - addColorStop
+CanvasPattern - setTransform
+CanvasRenderingContext2D - canvas getContextAttributes save restore reset isContextLost scale rotate translate transform getTransform setTransform resetTransform globalAlpha globalCompositeOperation imageSmoothingEnabled imageSmoothingQuality strokeStyle fillStyle createLinearGradient createRadialGradient createConicGradient createPattern shadowOffsetX shadowOffsetY shadowBlur shadowColor filter clearRect fillRect strokeRect beginPath fill stroke clip isPointInPath isPointInStroke drawFocusIfNeeded fillText strokeText measureText drawImage createImageData getImageData putImageData lineWidth lineCap lineJoin miterLimit setLineDash getLineDash lineDashOffset lang font textAlign textBaseline direction letterSpacing fontKerning fontStretch fontVariantCaps textRendering wordSpacing closePath moveTo lineTo quadraticCurveTo bezierCurveTo arcTo rect roundRect arc ellipse
+CaretPosition - offsetNode offset getClientRect
+ChannelMergerNode AudioNode 
+ChannelSplitterNode AudioNode 
+ChapterInformation - title startTime artwork
+CharacterData Node data length substringData appendData insertData deleteData replaceData previousElementSibling nextElementSibling before after replaceWith remove beforeHTML afterHTML replaceWithHTML streamBeforeHTML streamAfterHTML streamReplaceWithHTML beforeHTMLUnsafe afterHTMLUnsafe replaceWithHTMLUnsafe streamBeforeHTMLUnsafe streamAfterHTMLUnsafe streamReplaceWithHTMLUnsafe
+Client - url frameType id type postMessage lifecycleState
+Clients - get matchAll openWindow claim
+Clipboard EventTarget read readText write writeText
+ClipboardEvent Event clipboardData
+ClipboardItem - presentationStyle types getType supports
+CloseEvent Event wasClean code reason
+CloseWatcher EventTarget requestClose close destroy oncancel onclose
+CommandEvent Event source command
+Comment CharacterData 
+CompositionEvent UIEvent data initCompositionEvent
+CompressionStream - readable writable
+ConstantSourceNode AudioScheduledSourceNode offset
+ConvolverNode AudioNode buffer normalize
+CookieChangeEvent Event changed deleted
+CookieStore EventTarget get getAll set delete onchange
+CountQueuingStrategy - highWaterMark size
+Crypto - subtle getRandomValues randomUUID
+CryptoKey - type extractable algorithm usages
+CustomElementRegistry - define get getName whenDefined upgrade initialize
+CustomEvent Event detail initCustomEvent
+CustomStateSet - size entries keys values forEach has add delete clear
+DOMException - name message code INDEX_SIZE_ERR DOMSTRING_SIZE_ERR HIERARCHY_REQUEST_ERR WRONG_DOCUMENT_ERR INVALID_CHARACTER_ERR NO_DATA_ALLOWED_ERR NO_MODIFICATION_ALLOWED_ERR NOT_FOUND_ERR NOT_SUPPORTED_ERR INUSE_ATTRIBUTE_ERR INVALID_STATE_ERR SYNTAX_ERR INVALID_MODIFICATION_ERR NAMESPACE_ERR INVALID_ACCESS_ERR VALIDATION_ERR TYPE_MISMATCH_ERR SECURITY_ERR NETWORK_ERR ABORT_ERR URL_MISMATCH_ERR QUOTA_EXCEEDED_ERR TIMEOUT_ERR INVALID_NODE_TYPE_ERR DATA_CLONE_ERR
+DOMImplementation - createDocumentType createDocument createHTMLDocument hasFeature
+DOMMatrix DOMMatrixReadOnly fromMatrix fromFloat32Array fromFloat64Array a b c d e f m11 m12 m13 m14 m21 m22 m23 m24 m31 m32 m33 m34 m41 m42 m43 m44 multiplySelf preMultiplySelf translateSelf scaleSelf scale3dSelf rotateSelf rotateFromVectorSelf rotateAxisAngleSelf skewXSelf skewYSelf invertSelf setMatrixValue
+DOMMatrixReadOnly - fromMatrix fromFloat32Array fromFloat64Array a b c d e f m11 m12 m13 m14 m21 m22 m23 m24 m31 m32 m33 m34 m41 m42 m43 m44 is2D isIdentity translate scale scaleNonUniform scale3d rotate rotateFromVector rotateAxisAngle skewX skewY multiply flipX flipY inverse transformPoint toFloat32Array toFloat64Array toString toJSON
+DOMParser - parseFromString
+DOMPoint DOMPointReadOnly fromPoint x y z w
+DOMPointReadOnly - fromPoint x y z w matrixTransform toJSON
+DOMQuad - fromRect fromQuad p1 p2 p3 p4 getBounds toJSON
+DOMRect DOMRectReadOnly fromRect x y width height
+DOMRectList - length item
+DOMRectReadOnly - fromRect x y width height top right bottom left toJSON
+DOMStringList - length item contains
+DOMStringMap - 
+DOMTokenList - length item contains add remove toggle replace supports value toString entries keys values forEach
+DataTransfer - dropEffect effectAllowed items setDragImage types getData setData clearData files
+DataTransferItem - kind type getAsString getAsFile webkitGetAsEntry getAsFileSystemHandle
+DataTransferItemList - length add remove clear
+DecompressionStream - readable writable
+DedicatedWorkerGlobalScope WorkerGlobalScope name postMessage close requestAnimationFrame cancelAnimationFrame onmessage onmessageerror onrtctransform
+DelayNode AudioNode delayTime
+Document Node implementation URL documentURI compatMode characterSet charset inputEncoding contentType doctype documentElement getElementsByTagName getElementsByTagNameNS getElementsByClassName createElement createElementNS createDocumentFragment createTextNode createCDATASection createComment createProcessingInstruction importNode adoptNode createAttribute createAttributeNS createEvent createRange createNodeIterator createTreeWalker fonts getBoxQuads convertQuadFromNode convertRectFromNode convertPointFromNode getElementById customElementRegistry children firstElementChild lastElementChild childElementCount prepend append replaceChildren moveBefore querySelector querySelectorAll createExpression createNSResolver evaluate onabort onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncommand oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel ariaNotify rootElement namedFlows startViewTransition activeViewTransition elementFromPoint elementsFromPoint caretPositionFromPoint scrollingElement parsed contentLoaded loaded measureElement measureText fullscreenEnabled fullscreen exitFullscreen onfullscreenchange onfullscreenerror parseHTMLUnsafe parseHTML location domain referrer cookie lastModified readyState title dir body head images embeds plugins links forms scripts getElementsByName currentScript open close write writeln defaultView hasFocus designMode execCommand queryCommandEnabled queryCommandIndeterm queryCommandState queryCommandSupported queryCommandValue hidden visibilityState onreadystatechange onvisibilitychange fgColor linkColor vlinkColor alinkColor bgColor anchors applets clear captureEvents releaseEvents all onfreeze onresume wasDiscarded permissionsPolicy pictureInPictureEnabled exitPictureInPicture onpointerlockchange onpointerlockerror exitPointerLock prerendering onprerenderingchange hasUnpartitionedCookieAccess fragmentDirective getSelection hasStorageAccess requestStorageAccess hasPrivateToken hasRedemptionRecord timeline modelContext styleSheets adoptedStyleSheets fullscreenElement activeElement pictureInPictureElement pointerLockElement getAnimations onanimationstart onanimationiteration onanimationend onanimationcancel onoverscrollstart onoverscrollchanging onoverscrollend onoverscrollcancel onsnapchanged onsnapchanging ontransitionrun ontransitionstart ontransitionend ontransitioncancel onfencedtreeclick oninstallresult onpointerover onpointerenter onpointerdown onpointermove onpointerrawupdate onpointerup onpointercancel onpointerout onpointerleave ongotpointercapture onlostpointercapture onselectstart onselectionchange ontouchstart ontouchend ontouchmove ontouchcancel onbeforexrselect
+DocumentFragment Node getElementById children firstElementChild lastElementChild childElementCount prepend append replaceChildren moveBefore querySelector querySelectorAll
+DocumentTimeline AnimationTimeline 
+DocumentType Node name publicId systemId before after replaceWith remove
+DragEvent MouseEvent dataTransfer
+DynamicsCompressorNode AudioNode threshold knee ratio reduction attack release makeupGain
+Element Node namespaceURI prefix localName tagName id className classList slot hasAttributes attributes getAttributeNames getAttribute getAttributeNS setAttribute setAttributeNS removeAttribute removeAttributeNS toggleAttribute hasAttribute hasAttributeNS getAttributeNode getAttributeNodeNS setAttributeNode setAttributeNodeNS removeAttributeNode attachShadow shadowRoot customElementRegistry closest matches webkitMatchesSelector getElementsByTagName getElementsByTagNameNS getElementsByClassName insertAdjacentElement insertAdjacentText regionOverset getRegionFlowRanges getBoxQuads convertQuadFromNode convertRectFromNode convertPointFromNode children firstElementChild lastElementChild childElementCount prepend append replaceChildren moveBefore querySelector querySelectorAll previousElementSibling nextElementSibling before after replaceWith remove assignedSlot role ariaActiveDescendantElement ariaAtomic ariaAutoComplete ariaBrailleLabel ariaBrailleRoleDescription ariaBusy ariaChecked ariaColCount ariaColIndex ariaColIndexText ariaColSpan ariaControlsElements ariaCurrent ariaDescribedByElements ariaDescription ariaDetailsElements ariaDisabled ariaErrorMessageElements ariaExpanded ariaFlowToElements ariaHasPopup ariaHidden ariaInvalid ariaKeyShortcuts ariaLabel ariaLabelledByElements ariaLevel ariaLive ariaModal ariaMultiLine ariaMultiSelectable ariaOrientation ariaOwnsElements ariaPlaceholder ariaPosInSet ariaPressed ariaReadOnly ariaRelevant ariaRequired ariaRoleDescription ariaRowCount ariaRowIndex ariaRowIndexText ariaRowSpan ariaSelected ariaSetSize ariaSort ariaValueMax ariaValueMin ariaValueNow ariaValueText ariaNotify animate getAnimations matchContainer getSpatialNavigationContainer focusableAreas spatialNavigationSearch pseudo part computedStyleMap startViewTransition activeViewTransition getClientRects getBoundingClientRect checkVisibility scrollIntoView scroll scrollTo scrollBy scrollTop scrollLeft scrollWidth scrollHeight clientTop clientLeft clientWidth clientHeight currentCSSZoom elementTiming requestFullscreen onfullscreenchange onfullscreenerror setHTML appendHTML prependHTML streamHTML streamAppendHTML streamPrependHTML setHTMLUnsafe appendHTMLUnsafe prependHTMLUnsafe streamHTMLUnsafe streamAppendHTMLUnsafe streamPrependHTMLUnsafe getHTML innerHTML outerHTML insertAdjacentHTML setPointerCapture releasePointerCapture hasPointerCapture requestPointerLock beforeHTML afterHTML replaceWithHTML streamBeforeHTML streamAfterHTML streamReplaceWithHTML beforeHTMLUnsafe afterHTMLUnsafe replaceWithHTMLUnsafe streamBeforeHTMLUnsafe streamAfterHTMLUnsafe streamReplaceWithHTMLUnsafe
+ElementInternals - shadowRoot setFormValue form setValidity willValidate validity validationMessage checkValidity reportValidity labels states role ariaActiveDescendantElement ariaAtomic ariaAutoComplete ariaBrailleLabel ariaBrailleRoleDescription ariaBusy ariaChecked ariaColCount ariaColIndex ariaColIndexText ariaColSpan ariaControlsElements ariaCurrent ariaDescribedByElements ariaDescription ariaDetailsElements ariaDisabled ariaErrorMessageElements ariaExpanded ariaFlowToElements ariaHasPopup ariaHidden ariaInvalid ariaKeyShortcuts ariaLabel ariaLabelledByElements ariaLevel ariaLive ariaModal ariaMultiLine ariaMultiSelectable ariaOrientation ariaOwnsElements ariaPlaceholder ariaPosInSet ariaPressed ariaReadOnly ariaRelevant ariaRequired ariaRoleDescription ariaRowCount ariaRowIndex ariaRowIndexText ariaRowSpan ariaSelected ariaSetSize ariaSort ariaValueMax ariaValueMin ariaValueNow ariaValueText
+EncodedAudioChunk - type timestamp duration byteLength copyTo
+EncodedVideoChunk - type timestamp duration byteLength copyTo
+ErrorEvent Event message filename lineno colno error
+Event - type target srcElement currentTarget composedPath NONE CAPTURING_PHASE AT_TARGET BUBBLING_PHASE eventPhase stopPropagation cancelBubble stopImmediatePropagation bubbles cancelable returnValue preventDefault defaultPrevented composed isTrusted timeStamp initEvent
+EventCounts - size entries keys values forEach get has set delete clear
+EventSource EventTarget url withCredentials CONNECTING OPEN CLOSED readyState onopen onmessage onerror close
+EventTarget - addEventListener removeEventListener dispatchEvent when
+Exception - getArg is stack
+ExtendableEvent Event waitUntil
+ExtendableMessageEvent ExtendableEvent data origin lastEventId source ports
+External - AddSearchProvider IsSearchProviderInstalled
+FetchEvent ExtendableEvent request preloadResponse clientId resultingClientId replacesClientId handled respondWith
+File Blob name lastModified webkitRelativePath
+FileList - item length
+FileReader EventTarget readAsArrayBuffer readAsBinaryString readAsText readAsDataURL abort EMPTY LOADING DONE readyState result error onloadstart onprogress onload onabort onerror onloadend
+FileReaderSync - readAsArrayBuffer readAsBinaryString readAsText readAsDataURL
+FocusEvent UIEvent relatedTarget
+FontFace - family style weight width unicodeRange variant featureSettings variationSettings display ascentOverride descentOverride lineGapOverride sizeAdjust status load loaded features variations palettes
+FontFaceSet EventTarget size entries keys values forEach has add delete clear onloading onloadingdone onloadingerror load check ready status
+FontFaceSetLoadEvent Event fontfaces
+FormData - append delete get getAll has set entries keys values forEach
+FormDataEvent Event formData
+GainNode AudioNode gain
+Global - valueOf value
+HTMLAllCollection - length namedItem item
+HTMLAnchorElement HTMLElement download ping rel relList text referrerPolicy origin protocol username password host hostname port pathname search hash hreflang type href toString target interestForElement coords charset name rev shape attributionSourceId
+HTMLAreaElement HTMLElement alt coords shape download ping rel relList referrerPolicy origin protocol username password host hostname port pathname search hash hreflang type href toString target interestForElement noHref
+HTMLAudioElement HTMLMediaElement 
+HTMLBRElement HTMLElement clear
+HTMLBaseElement HTMLElement href target
+HTMLBodyElement HTMLElement onafterprint onbeforeprint onbeforeunload onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage onunhandledrejection onunload onorientationchange text link vLink aLink bgColor background ongamepadconnected ongamepaddisconnected onopenerchange onportalactivate
+HTMLButtonElement HTMLElement command commandForElement disabled form formAction formEnctype formMethod formNoValidate formTarget name type value willValidate validity validationMessage checkValidity reportValidity setCustomValidity labels popoverTargetElement popoverTargetAction interestForElement
+HTMLCanvasElement HTMLElement width height getContext toDataURL toBlob transferControlToOffscreen captureStream
+HTMLCollection - length item namedItem
+HTMLDListElement HTMLElement compact
+HTMLDataElement HTMLElement value
+HTMLDataListElement HTMLElement options
+HTMLDetailsElement HTMLElement name open
+HTMLDialogElement HTMLElement open returnValue closedBy show showModal close requestClose
+HTMLDirectoryElement HTMLElement compact
+HTMLDivElement HTMLElement align
+HTMLElement Element title lang translate dir hidden inert click accessKey accessKeyLabel draggable spellcheck writingSuggestions autocapitalize autocorrect htmlCustomElementRegistry innerText outerText attachInternals showPopover hidePopover togglePopover popover headingOffset headingReset style onabort onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncommand oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel contentEditable enterKeyHint isContentEditable inputMode dataset nonce autofocus tabIndex focus blur containerTiming containerTimingIgnore overscrollContainer overscrollArea scrollParent offsetParent offsetTop offsetLeft offsetWidth offsetHeight editContext attributeStyleMap onanimationstart onanimationiteration onanimationend onanimationcancel onoverscrollstart onoverscrollchanging onoverscrollend onoverscrollcancel onsnapchanged onsnapchanging ontransitionrun ontransitionstart ontransitionend ontransitioncancel onfencedtreeclick oninstallresult onpointerover onpointerenter onpointerdown onpointermove onpointerrawupdate onpointerup onpointercancel onpointerout onpointerleave ongotpointercapture onlostpointercapture onselectstart onselectionchange ontouchstart ontouchend ontouchmove ontouchcancel onbeforexrselect virtualKeyboardPolicy
+HTMLEmbedElement HTMLElement src type width height getSVGDocument align name hspace vspace
+HTMLFieldSetElement HTMLElement disabled form name type elements willValidate validity validationMessage checkValidity reportValidity setCustomValidity
+HTMLFontElement HTMLElement color face size
+HTMLFormControlsCollection HTMLCollection namedItem
+HTMLFormElement HTMLElement acceptCharset action autocomplete enctype encoding method name noValidate target rel relList elements length submit requestSubmit reset checkValidity reportValidity
+HTMLFrameElement HTMLElement name scrolling src frameBorder longDesc noResize contentDocument contentWindow marginHeight marginWidth
+HTMLFrameSetElement HTMLElement cols rows onafterprint onbeforeprint onbeforeunload onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage onunhandledrejection onunload ongamepadconnected ongamepaddisconnected onopenerchange onportalactivate
+HTMLHRElement HTMLElement align color noShade size width
+HTMLHeadElement HTMLElement 
+HTMLHeadingElement HTMLElement align
+HTMLHtmlElement HTMLElement version
+HTMLIFrameElement HTMLElement src srcdoc name sandbox allow allowFullscreen width height referrerPolicy loading contentDocument contentWindow getSVGDocument credentialless connectionAllowlist csp align scrolling frameBorder longDesc marginHeight marginWidth permissionsPolicy privateToken
+HTMLImageElement HTMLElement alt src srcset sizes crossOrigin useMap isMap controls width height naturalWidth naturalHeight complete currentSrc referrerPolicy decoding loading fetchPriority decode x y name lowsrc align hspace vspace longDesc border
+HTMLInputElement HTMLElement accept alpha alt autocomplete defaultChecked checked colorSpace dirName disabled form files formAction formEnctype formMethod formNoValidate formTarget height indeterminate list max maxLength min minLength multiple name pattern placeholder readOnly required size src step switch type defaultValue value valueAsDate valueAsNumber width stepUp stepDown willValidate validity validationMessage checkValidity reportValidity setCustomValidity labels select selectionStart selectionEnd selectionDirection setRangeText setSelectionRange showPicker popoverTargetElement popoverTargetAction webkitdirectory webkitEntries capture align useMap hspace vspace
+HTMLLIElement HTMLElement value type
+HTMLLabelElement HTMLElement form htmlFor control
+HTMLLegendElement HTMLElement form align
+HTMLLinkElement HTMLElement href crossOrigin rel as relList media integrity hreflang type sizes imageSrcset imageSizes referrerPolicy blocking disabled fetchPriority sheet charset rev target
+HTMLMapElement HTMLElement name areas
+HTMLMediaElement HTMLElement error src srcObject currentSrc crossOrigin NETWORK_EMPTY NETWORK_IDLE NETWORK_LOADING NETWORK_NO_SOURCE networkState preload buffered load canPlayType HAVE_NOTHING HAVE_METADATA HAVE_CURRENT_DATA HAVE_FUTURE_DATA HAVE_ENOUGH_DATA readyState seeking currentTime fastSeek duration getStartDate paused defaultPlaybackRate playbackRate preservesPitch played seekable ended autoplay loop play pause controls volume muted defaultMuted loading audioTracks videoTracks textTracks addTextTrack sinkId setSinkId mediaKeys onencrypted onwaitingforkey setMediaKeys captureStream remote disableRemotePlayback
+HTMLMenuElement HTMLElement compact
+HTMLMetaElement HTMLElement name httpEquiv content media scheme
+HTMLMeterElement HTMLElement value min max low high optimum labels
+HTMLModElement HTMLElement cite dateTime
+HTMLOListElement HTMLElement reversed start type compact
+HTMLObjectElement HTMLElement data type name form width height contentDocument contentWindow getSVGDocument willValidate validity validationMessage checkValidity reportValidity setCustomValidity align archive code declare hspace standby vspace codeBase codeType useMap border
+HTMLOptGroupElement HTMLElement disabled label
+HTMLOptionElement HTMLElement disabled form label defaultSelected selected value text index
+HTMLOptionsCollection HTMLCollection length add remove selectedIndex
+HTMLOutputElement HTMLElement htmlFor form name type defaultValue value willValidate validity validationMessage checkValidity reportValidity setCustomValidity labels
+HTMLParagraphElement HTMLElement align
+HTMLParamElement HTMLElement name value type valueType
+HTMLPictureElement HTMLElement 
+HTMLPreElement HTMLElement width
+HTMLProgressElement HTMLElement value max position labels
+HTMLQuoteElement HTMLElement cite
+HTMLScriptElement HTMLElement type src noModule async defer blocking crossOrigin referrerPolicy integrity fetchPriority innerText textContent text supports charset event htmlFor
+HTMLSelectElement HTMLElement autocomplete disabled form multiple name required size type options length item namedItem add remove selectedOptions selectedIndex value willValidate validity validationMessage checkValidity reportValidity setCustomValidity showPicker labels
+HTMLSlotElement HTMLElement name assignedNodes assignedElements assign
+HTMLSourceElement HTMLElement src type srcset sizes media width height
+HTMLSpanElement HTMLElement 
+HTMLStyleElement HTMLElement disabled media blocking sheet type
+HTMLTableCaptionElement HTMLElement align
+HTMLTableCellElement HTMLElement colSpan rowSpan headers cellIndex scope abbr align axis height width ch chOff noWrap vAlign bgColor
+HTMLTableColElement HTMLElement span align ch chOff vAlign width
+HTMLTableElement HTMLElement caption createCaption deleteCaption tHead createTHead deleteTHead tFoot createTFoot deleteTFoot tBodies createTBody rows insertRow deleteRow align border frame rules summary width bgColor cellPadding cellSpacing
+HTMLTableRowElement HTMLElement rowIndex sectionRowIndex cells insertCell deleteCell align ch chOff vAlign bgColor
+HTMLTableSectionElement HTMLElement rows insertRow deleteRow align ch chOff vAlign
+HTMLTemplateElement HTMLElement content htmlFor shadowRootMode shadowRootDelegatesFocus shadowRootSerializable shadowRootSlotAssignment shadowRootClonable shadowRootCustomElementRegistry
+HTMLTextAreaElement HTMLElement autocomplete cols dirName disabled form maxLength minLength name placeholder readOnly required rows wrap type defaultValue value textLength willValidate validity validationMessage checkValidity reportValidity setCustomValidity labels select selectionStart selectionEnd selectionDirection setRangeText setSelectionRange
+HTMLTimeElement HTMLElement dateTime
+HTMLTitleElement HTMLElement text
+HTMLTrackElement HTMLElement kind src srclang label default NONE LOADING LOADED ERROR readyState track
+HTMLUListElement HTMLElement compact type
+HTMLUnknownElement HTMLElement 
+HTMLVideoElement HTMLMediaElement width height videoWidth videoHeight poster playsInline getVideoPlaybackQuality requestPictureInPicture onenterpictureinpicture onleavepictureinpicture disablePictureInPicture requestVideoFrameCallback cancelVideoFrameCallback
+HashChangeEvent Event oldURL newURL
+Headers - append delete get getSetCookie has set entries keys values forEach
+Highlight - size entries keys values forEach has add delete clear priority type
+HighlightRegistry - size entries keys values forEach get has set delete clear highlightsFromPoint
+History - length scrollRestoration state go back forward pushState replaceState
+IDBCursor - source direction key primaryKey request advance continue continuePrimaryKey update delete
+IDBCursorWithValue IDBCursor value
+IDBDatabase EventTarget name version objectStoreNames transaction close createObjectStore deleteObjectStore onabort onclose onerror onversionchange
+IDBFactory - open deleteDatabase databases cmp
+IDBIndex - name objectStore keyPath multiEntry unique get getKey getAll getAllKeys getAllRecords count openCursor openKeyCursor
+IDBKeyRange - lower upper lowerOpen upperOpen only lowerBound upperBound bound includes
+IDBObjectStore - name keyPath indexNames transaction autoIncrement put add delete clear get getKey getAll getAllKeys getAllRecords count openCursor openKeyCursor index createIndex deleteIndex
+IDBOpenDBRequest IDBRequest onblocked onupgradeneeded
+IDBRecord - key primaryKey value
+IDBRequest EventTarget result error source transaction readyState onsuccess onerror
+IDBTransaction EventTarget objectStoreNames mode durability db error objectStore commit abort onabort oncomplete onerror
+IDBVersionChangeEvent Event oldVersion newVersion
+IIRFilterNode AudioNode getFrequencyResponse
+IdleDeadline - timeRemaining didTimeout
+ImageBitmap - width height close
+ImageBitmapRenderingContext - canvas transferFromImageBitmap
+ImageData - width height data pixelFormat colorSpace
+ImageDecoder - type complete completed tracks decode reset close isTypeSupported
+ImageTrack - animated frameCount repetitionCount selected
+ImageTrackList - ready length selectedIndex selectedTrack
+InputDeviceCapabilities - firesTouchEvents pointerMovementScrolls
+InputEvent UIEvent data isComposing inputType dataTransfer getTargetRanges
+Instance - exports
+IntersectionObserver - root rootMargin scrollMargin thresholds delay trackVisibility observe unobserve disconnect takeRecords
+IntersectionObserverEntry - time rootBounds boundingClientRect intersectionRect isIntersecting isVisible intersectionRatio target
+KeyboardEvent UIEvent DOM_KEY_LOCATION_STANDARD DOM_KEY_LOCATION_LEFT DOM_KEY_LOCATION_RIGHT DOM_KEY_LOCATION_NUMPAD key code location ctrlKey shiftKey altKey metaKey repeat isComposing getModifierState initKeyboardEvent charCode keyCode
+KeyframeEffect AnimationEffect target pseudoElement composite getKeyframes setKeyframes iterationComposite
+LargestContentfulPaint PerformanceEntry loadTime renderTime size id url element toJSON paintTime presentationTime
+LayoutShift PerformanceEntry value hadRecentInput lastInputTime sources toJSON
+LayoutShiftAttribution - node previousRect currentRect
+Location - href toString origin protocol host hostname port pathname search hash assign replace reload ancestorOrigins
+Lock - name mode
+LockManager - request query
+MathMLElement Element style onabort onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncommand oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel dataset nonce autofocus tabIndex focus blur attributeStyleMap onanimationstart onanimationiteration onanimationend onanimationcancel onoverscrollstart onoverscrollchanging onoverscrollend onoverscrollcancel onsnapchanged onsnapchanging ontransitionrun ontransitionstart ontransitionend ontransitioncancel onfencedtreeclick oninstallresult onpointerover onpointerenter onpointerdown onpointermove onpointerrawupdate onpointerup onpointercancel onpointerout onpointerleave ongotpointercapture onlostpointercapture onselectstart onselectionchange ontouchstart ontouchend ontouchmove ontouchcancel onbeforexrselect
+MediaCapabilities - decodingInfo encodingInfo
+MediaElementAudioSourceNode AudioNode mediaElement
+MediaError - MEDIA_ERR_ABORTED MEDIA_ERR_NETWORK MEDIA_ERR_DECODE MEDIA_ERR_SRC_NOT_SUPPORTED code message
+MediaList - mediaText toString length item appendMedium deleteMedium
+MediaMetadata - title artist album artwork chapterInfo
+MediaQueryList EventTarget media matches addListener removeListener onchange
+MediaQueryListEvent Event media matches
+MediaSession - metadata playbackState setActionHandler setPositionState setMicrophoneActive setCameraActive setScreenshareActive
+MediaSource EventTarget handle sourceBuffers activeSourceBuffers readyState duration onsourceopen onsourceended onsourceclose canConstructInDedicatedWorker addSourceBuffer removeSourceBuffer endOfStream setLiveSeekableRange clearLiveSeekableRange isTypeSupported
+MediaSourceHandle - 
+MediaStreamAudioDestinationNode AudioNode stream
+MediaStreamAudioSourceNode AudioNode mediaStream
+Memory - grow toFixedLengthBuffer toResizableBuffer buffer
+MessageChannel - port1 port2
+MessageEvent Event data origin lastEventId source ports initMessageEvent
+MessagePort EventTarget postMessage start close onmessage onmessageerror
+MimeType - type description suffixes enabledPlugin
+MimeTypeArray - length item namedItem
+Module - exports imports customSections
+MouseEvent UIEvent screenX screenY clientX clientY layerX layerY ctrlKey shiftKey altKey metaKey button buttons relatedTarget getModifierState pageX pageY x y offsetX offsetY initMouseEvent movementX movementY
+MutationObserver - observe disconnect takeRecords
+MutationRecord - type target addedNodes removedNodes previousSibling nextSibling attributeName attributeNamespace oldValue
+NamedNodeMap - length item getNamedItem getNamedItemNS setNamedItem setNamedItemNS removeNamedItem removeNamedItemNS
+NavigateEvent Event navigationType destination canIntercept userInitiated hashChange signal formData downloadRequest info hasUAVisualTransition sourceElement intercept scroll
+Navigation EventTarget entries currentEntry updateCurrentEntry transition activation canGoBack canGoForward navigate reload traverseTo back forward onnavigate onnavigatesuccess onnavigateerror oncurrententrychange
+NavigationActivation - from entry navigationType
+NavigationCurrentEntryChangeEvent Event navigationType from
+NavigationDestination - url key id index sameDocument getState
+NavigationHistoryEntry EventTarget url key id index sameDocument getState ondispose
+NavigationPrecommitController - redirect addHandler
+NavigationPreloadManager - enable disable setHeaderValue getState
+NavigationTransition - navigationType from to committed finished
+Navigator - setAppBadge clearAppBadge crossOriginStorage deviceMemory globalPrivacyControl appCodeName appName appVersion platform product productSub userAgent vendor vendorSub language languages onLine registerProtocolHandler unregisterProtocolHandler cookieEnabled plugins mimeTypes javaEnabled pdfViewerEnabled hardwareConcurrency connection storageBuckets storage userAgentData locks webdriver gpu ml attribution audioSession getAutoplayPolicy getBattery sendBeacon bluetooth clipboard contacts cpuPerformance credentials devicePosture requestMediaKeySystemAccess deprecatedReplaceInURN deprecatedURNtoURL adAuctionComponents getGamepads geolocation getInstalledRelatedApps queryHandwritingRecognizer createHandwritingRecognizer hid userActivation ink install scheduling keyboard login managed mediaCapabilities mediaDevices preferences mediaSession createAdRequest finalizeAd permissions maxTouchPoints presentation wakeLock serial serviceWorker usb vibrate virtualKeyboard share canShare requestMIDIAccess xr windowControlsOverlay taintEnabled oscpu
+NetworkInformation EventTarget type effectiveType downlinkMax downlink rtt onchange saveData
+Node EventTarget ELEMENT_NODE ATTRIBUTE_NODE TEXT_NODE CDATA_SECTION_NODE ENTITY_REFERENCE_NODE ENTITY_NODE PROCESSING_INSTRUCTION_NODE COMMENT_NODE DOCUMENT_NODE DOCUMENT_TYPE_NODE DOCUMENT_FRAGMENT_NODE NOTATION_NODE nodeType nodeName baseURI isConnected ownerDocument getRootNode parentNode parentElement hasChildNodes childNodes firstChild lastChild previousSibling nextSibling nodeValue textContent normalize cloneNode isEqualNode isSameNode DOCUMENT_POSITION_DISCONNECTED DOCUMENT_POSITION_PRECEDING DOCUMENT_POSITION_FOLLOWING DOCUMENT_POSITION_CONTAINS DOCUMENT_POSITION_CONTAINED_BY DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC compareDocumentPosition contains lookupPrefix lookupNamespaceURI isDefaultNamespace insertBefore appendChild replaceChild removeChild
+NodeFilter - FILTER_ACCEPT FILTER_REJECT FILTER_SKIP SHOW_ALL SHOW_ELEMENT SHOW_ATTRIBUTE SHOW_TEXT SHOW_CDATA_SECTION SHOW_ENTITY_REFERENCE SHOW_ENTITY SHOW_PROCESSING_INSTRUCTION SHOW_COMMENT SHOW_DOCUMENT SHOW_DOCUMENT_TYPE SHOW_DOCUMENT_FRAGMENT SHOW_NOTATION acceptNode
+NodeIterator - root referenceNode pointerBeforeReferenceNode whatToShow filter nextNode previousNode detach
+NodeList - item length entries keys values forEach
+NodeRange AbstractRange startContainer endContainer
+Notification EventTarget permission requestPermission maxActions onclick onshow onerror onclose title dir lang body navigate tag image icon badge timestamp renotify silent requireInteraction data actions close
+Observable - subscribe from takeUntil map filter take drop flatMap switchMap inspect catch finally toArray forEach every first last find some reduce
+OfflineAudioCompletionEvent Event renderedBuffer
+OfflineAudioContext BaseAudioContext startRendering resume suspend close length oncomplete
+OffscreenCanvas EventTarget width height getContext transferToImageBitmap convertToBlob oncontextlost oncontextrestored
+Origin - from opaque isSameOrigin isSameSite
+OscillatorNode AudioScheduledSourceNode type frequency detune setPeriodicWave
+PageTransitionEvent Event persisted
+PannerNode AudioNode panningModel positionX positionY positionZ orientationX orientationY orientationZ distanceModel refDistance maxDistance rolloffFactor coneInnerAngle coneOuterAngle coneOuterGain setPosition setOrientation
+Path2D - addPath closePath moveTo lineTo quadraticCurveTo bezierCurveTo arcTo rect roundRect arc ellipse
+Performance EventTarget now timeOrigin toJSON eventCounts interactionCount timing navigation measureUserAgentSpecificMemory getEntries getEntriesByType getEntriesByName clearResourceTimings setResourceTimingBufferSize onresourcetimingbufferfull mark clearMarks measure clearMeasures
+PerformanceElementTiming PerformanceEntry renderTime loadTime intersectionRect identifier naturalWidth naturalHeight id element url toJSON paintTime presentationTime
+PerformanceEntry - name entryType startTime duration navigationId toJSON
+PerformanceEventTiming PerformanceEntry processingStart processingEnd cancelable target targetSelector interactionId toJSON
+PerformanceLongTaskTiming PerformanceEntry startTime duration name entryType attribution toJSON
+PerformanceMark PerformanceEntry detail
+PerformanceMeasure PerformanceEntry detail
+PerformanceNavigation - TYPE_NAVIGATE TYPE_RELOAD TYPE_BACK_FORWARD TYPE_RESERVED type redirectCount toJSON
+PerformanceNavigationTiming PerformanceResourceTiming unloadEventStart unloadEventEnd domInteractive domContentLoadedEventStart domContentLoadedEventEnd domComplete loadEventStart loadEventEnd type redirectCount criticalCHRestart notRestoredReasons confidence toJSON activationStart
+PerformanceObserver - observe disconnect takeRecords supportedEntryTypes
+PerformanceObserverEntryList - getEntries getEntriesByType getEntriesByName
+PerformancePaintTiming PerformanceEntry toJSON paintTime presentationTime
+PerformanceResourceTiming PerformanceEntry initiatorType deliveryType nextHopProtocol workerStart redirectStart redirectEnd fetchStart domainLookupStart domainLookupEnd connectStart connectEnd secureConnectionStart requestStart finalResponseHeadersStart firstInterimResponseStart responseStart responseEnd workerRouterEvaluationStart workerCacheLookupStart workerMatchedRouterSource workerFinalRouterSource transferSize encodedBodySize decodedBodySize responseStatus renderBlockingStatus contentType contentEncoding toJSON serverTiming
+PerformanceServerTiming - name duration description toJSON
+PerformanceTiming - navigationStart unloadEventStart unloadEventEnd redirectStart redirectEnd fetchStart domainLookupStart domainLookupEnd connectStart connectEnd secureConnectionStart requestStart responseStart responseEnd domLoading domInteractive domContentLoadedEventStart domContentLoadedEventEnd domComplete loadEventStart loadEventEnd toJSON
+PeriodicWave - 
+PermissionStatus EventTarget state name onchange
+Permissions - query request revoke
+PictureInPictureEvent Event pictureInPictureWindow
+PictureInPictureWindow EventTarget width height onresize
+Plugin - name description filename length item namedItem
+PluginArray - refresh length item namedItem
+PointerEvent MouseEvent pointerId width height pressure tangentialPressure tiltX tiltY twist altitudeAngle azimuthAngle pointerType isPrimary persistentDeviceId getCoalescedEvents getPredictedEvents
+PopStateEvent Event state hasUAVisualTransition
+ProcessingInstruction CharacterData target hasAttributes getAttributeNames getAttribute setAttribute removeAttribute toggleAttribute hasAttribute sheet
+ProgressEvent Event lengthComputable loaded total
+PromiseRejectionEvent Event promise reason
+QuotaExceededError DOMException quota requested
+RadioNodeList NodeList value
+Range NodeRange commonAncestorContainer setStart setEnd setStartBefore setStartAfter setEndBefore setEndAfter collapse selectNode selectNodeContents START_TO_START START_TO_END END_TO_END END_TO_START compareBoundaryPoints deleteContents extractContents cloneContents insertNode surroundContents cloneRange detach isPointInRange comparePoint intersectsNode toString getClientRects getBoundingClientRect createContextualFragment
+ReadableByteStreamController - byobRequest desiredSize close enqueue error
+ReadableStream - from locked cancel getReader pipeThrough pipeTo tee entries keys values
+ReadableStreamBYOBReader - read releaseLock closed cancel
+ReadableStreamBYOBRequest - view respond respondWithNewView
+ReadableStreamDefaultController - desiredSize close enqueue error
+ReadableStreamDefaultReader - read releaseLock closed cancel
+ReportingObserver - observe disconnect takeRecords
+Request - method url headers destination referrer referrerPolicy mode credentials cache redirect integrity keepalive isReloadNavigation isHistoryNavigation signal duplex clone body bodyUsed arrayBuffer blob bytes formData json text textStream targetAddressSpace
+ResizeObserver - observe unobserve disconnect
+ResizeObserverEntry - target contentRect borderBoxSize contentBoxSize devicePixelContentBoxSize
+ResizeObserverSize - inlineSize blockSize
+Response - error redirect type url redirected status ok statusText headers clone body bodyUsed arrayBuffer blob bytes formData json text textStream
+SVGAElement SVGGraphicsElement target download ping rel relList referrerPolicy href origin protocol username password host hostname port pathname search hash hreflang type interestForElement
+SVGAngle - SVG_ANGLETYPE_UNKNOWN SVG_ANGLETYPE_UNSPECIFIED SVG_ANGLETYPE_DEG SVG_ANGLETYPE_RAD SVG_ANGLETYPE_GRAD unitType value valueInSpecifiedUnits valueAsString newValueSpecifiedUnits convertToSpecifiedUnits
+SVGAnimateElement SVGAnimationElement 
+SVGAnimateMotionElement SVGAnimationElement 
+SVGAnimateTransformElement SVGAnimationElement 
+SVGAnimatedAngle - baseVal animVal
+SVGAnimatedBoolean - baseVal animVal
+SVGAnimatedEnumeration - baseVal animVal
+SVGAnimatedInteger - baseVal animVal
+SVGAnimatedLength - baseVal animVal
+SVGAnimatedLengthList - baseVal animVal
+SVGAnimatedNumber - baseVal animVal
+SVGAnimatedNumberList - baseVal animVal
+SVGAnimatedPreserveAspectRatio - baseVal animVal
+SVGAnimatedRect - baseVal animVal
+SVGAnimatedString - baseVal animVal
+SVGAnimatedTransformList - baseVal animVal
+SVGAnimationElement SVGElement targetElement onbegin onend onrepeat getStartTime getCurrentTime getSimpleDuration beginElement beginElementAt endElement endElementAt requiredExtensions systemLanguage
+SVGCircleElement SVGGeometryElement cx cy r
+SVGClipPathElement SVGElement clipPathUnits transform
+SVGComponentTransferFunctionElement SVGElement SVG_FECOMPONENTTRANSFER_TYPE_UNKNOWN SVG_FECOMPONENTTRANSFER_TYPE_IDENTITY SVG_FECOMPONENTTRANSFER_TYPE_TABLE SVG_FECOMPONENTTRANSFER_TYPE_DISCRETE SVG_FECOMPONENTTRANSFER_TYPE_LINEAR SVG_FECOMPONENTTRANSFER_TYPE_GAMMA type tableValues slope intercept amplitude exponent offset
+SVGDefsElement SVGGraphicsElement 
+SVGDescElement SVGElement 
+SVGElement Element className ownerSVGElement viewportElement onabort onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncommand oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel dataset nonce autofocus tabIndex focus blur style onanimationstart onanimationiteration onanimationend onanimationcancel onoverscrollstart onoverscrollchanging onoverscrollend onoverscrollcancel onsnapchanged onsnapchanging ontransitionrun ontransitionstart ontransitionend ontransitioncancel onfencedtreeclick oninstallresult onpointerover onpointerenter onpointerdown onpointermove onpointerrawupdate onpointerup onpointercancel onpointerout onpointerleave ongotpointercapture onlostpointercapture onselectstart onselectionchange ontouchstart ontouchend ontouchmove ontouchcancel onbeforexrselect attributeStyleMap
+SVGEllipseElement SVGGeometryElement cx cy rx ry
+SVGFEBlendElement SVGElement SVG_FEBLEND_MODE_UNKNOWN SVG_FEBLEND_MODE_NORMAL SVG_FEBLEND_MODE_MULTIPLY SVG_FEBLEND_MODE_SCREEN SVG_FEBLEND_MODE_DARKEN SVG_FEBLEND_MODE_LIGHTEN SVG_FEBLEND_MODE_OVERLAY SVG_FEBLEND_MODE_COLOR_DODGE SVG_FEBLEND_MODE_COLOR_BURN SVG_FEBLEND_MODE_HARD_LIGHT SVG_FEBLEND_MODE_SOFT_LIGHT SVG_FEBLEND_MODE_DIFFERENCE SVG_FEBLEND_MODE_EXCLUSION SVG_FEBLEND_MODE_HUE SVG_FEBLEND_MODE_SATURATION SVG_FEBLEND_MODE_COLOR SVG_FEBLEND_MODE_LUMINOSITY in1 in2 mode x y width height result
+SVGFEColorMatrixElement SVGElement SVG_FECOLORMATRIX_TYPE_UNKNOWN SVG_FECOLORMATRIX_TYPE_MATRIX SVG_FECOLORMATRIX_TYPE_SATURATE SVG_FECOLORMATRIX_TYPE_HUEROTATE SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA in1 type values x y width height result
+SVGFEComponentTransferElement SVGElement in1 x y width height result
+SVGFECompositeElement SVGElement SVG_FECOMPOSITE_OPERATOR_UNKNOWN SVG_FECOMPOSITE_OPERATOR_OVER SVG_FECOMPOSITE_OPERATOR_IN SVG_FECOMPOSITE_OPERATOR_OUT SVG_FECOMPOSITE_OPERATOR_ATOP SVG_FECOMPOSITE_OPERATOR_XOR SVG_FECOMPOSITE_OPERATOR_ARITHMETIC in1 in2 operator k1 k2 k3 k4 x y width height result
+SVGFEConvolveMatrixElement SVGElement SVG_EDGEMODE_UNKNOWN SVG_EDGEMODE_DUPLICATE SVG_EDGEMODE_WRAP SVG_EDGEMODE_NONE in1 orderX orderY kernelMatrix divisor bias targetX targetY edgeMode kernelUnitLengthX kernelUnitLengthY preserveAlpha x y width height result
+SVGFEDiffuseLightingElement SVGElement in1 surfaceScale diffuseConstant kernelUnitLengthX kernelUnitLengthY x y width height result
+SVGFEDisplacementMapElement SVGElement SVG_CHANNEL_UNKNOWN SVG_CHANNEL_R SVG_CHANNEL_G SVG_CHANNEL_B SVG_CHANNEL_A in1 in2 scale xChannelSelector yChannelSelector x y width height result
+SVGFEDistantLightElement SVGElement azimuth elevation
+SVGFEDropShadowElement SVGElement in1 dx dy stdDeviationX stdDeviationY setStdDeviation x y width height result
+SVGFEFloodElement SVGElement x y width height result
+SVGFEFuncAElement SVGComponentTransferFunctionElement 
+SVGFEFuncBElement SVGComponentTransferFunctionElement 
+SVGFEFuncGElement SVGComponentTransferFunctionElement 
+SVGFEFuncRElement SVGComponentTransferFunctionElement 
+SVGFEGaussianBlurElement SVGElement SVG_EDGEMODE_UNKNOWN SVG_EDGEMODE_DUPLICATE SVG_EDGEMODE_WRAP SVG_EDGEMODE_NONE in1 stdDeviationX stdDeviationY edgeMode setStdDeviation x y width height result
+SVGFEImageElement SVGElement preserveAspectRatio crossOrigin x y width height result href
+SVGFEMergeElement SVGElement x y width height result
+SVGFEMergeNodeElement SVGElement in1
+SVGFEMorphologyElement SVGElement SVG_MORPHOLOGY_OPERATOR_UNKNOWN SVG_MORPHOLOGY_OPERATOR_ERODE SVG_MORPHOLOGY_OPERATOR_DILATE in1 operator radiusX radiusY x y width height result
+SVGFEOffsetElement SVGElement in1 dx dy x y width height result
+SVGFEPointLightElement SVGElement x y z
+SVGFESpecularLightingElement SVGElement in1 surfaceScale specularConstant specularExponent kernelUnitLengthX kernelUnitLengthY x y width height result
+SVGFESpotLightElement SVGElement x y z pointsAtX pointsAtY pointsAtZ specularExponent limitingConeAngle
+SVGFETileElement SVGElement in1 x y width height result
+SVGFETurbulenceElement SVGElement SVG_TURBULENCE_TYPE_UNKNOWN SVG_TURBULENCE_TYPE_FRACTALNOISE SVG_TURBULENCE_TYPE_TURBULENCE SVG_STITCHTYPE_UNKNOWN SVG_STITCHTYPE_STITCH SVG_STITCHTYPE_NOSTITCH baseFrequencyX baseFrequencyY numOctaves seed stitchTiles type x y width height result
+SVGFilterElement SVGElement filterUnits primitiveUnits x y width height
+SVGForeignObjectElement SVGGraphicsElement x y width height
+SVGGElement SVGGraphicsElement 
+SVGGeometryElement SVGGraphicsElement pathLength isPointInFill isPointInStroke getTotalLength getPointAtLength
+SVGGradientElement SVGElement SVG_SPREADMETHOD_UNKNOWN SVG_SPREADMETHOD_PAD SVG_SPREADMETHOD_REFLECT SVG_SPREADMETHOD_REPEAT gradientUnits gradientTransform spreadMethod href
+SVGGraphicsElement SVGElement transform getBBox getCTM getScreenCTM requiredExtensions systemLanguage
+SVGImageElement SVGGraphicsElement x y width height preserveAspectRatio crossOrigin referrerPolicy href
+SVGLength - SVG_LENGTHTYPE_UNKNOWN SVG_LENGTHTYPE_NUMBER SVG_LENGTHTYPE_PERCENTAGE SVG_LENGTHTYPE_EMS SVG_LENGTHTYPE_EXS SVG_LENGTHTYPE_PX SVG_LENGTHTYPE_CM SVG_LENGTHTYPE_MM SVG_LENGTHTYPE_IN SVG_LENGTHTYPE_PT SVG_LENGTHTYPE_PC unitType value valueInSpecifiedUnits valueAsString newValueSpecifiedUnits convertToSpecifiedUnits
+SVGLengthList - length numberOfItems clear initialize getItem insertItemBefore replaceItem removeItem appendItem
+SVGLineElement SVGGeometryElement x1 y1 x2 y2
+SVGLinearGradientElement SVGGradientElement x1 y1 x2 y2
+SVGMPathElement SVGElement href
+SVGMarkerElement SVGElement SVG_MARKERUNITS_UNKNOWN SVG_MARKERUNITS_USERSPACEONUSE SVG_MARKERUNITS_STROKEWIDTH SVG_MARKER_ORIENT_UNKNOWN SVG_MARKER_ORIENT_AUTO SVG_MARKER_ORIENT_ANGLE SVG_MARKER_ORIENT_AUTO_START_REVERSE refX refY markerUnits markerWidth markerHeight orientType orientAngle orient setOrientToAuto setOrientToAngle viewBox preserveAspectRatio
+SVGMaskElement SVGElement maskUnits maskContentUnits x y width height
+SVGMetadataElement SVGElement 
+SVGNumber - value
+SVGNumberList - length numberOfItems clear initialize getItem insertItemBefore replaceItem removeItem appendItem
+SVGPathElement SVGGeometryElement pathLength getTotalLength getPointAtLength getPathSegmentAtLength getPathData setPathData
+SVGPatternElement SVGElement patternUnits patternContentUnits patternTransform x y width height viewBox preserveAspectRatio href
+SVGPointList - length numberOfItems clear initialize getItem insertItemBefore replaceItem removeItem appendItem
+SVGPolygonElement SVGGeometryElement points animatedPoints
+SVGPolylineElement SVGGeometryElement points animatedPoints
+SVGPreserveAspectRatio - SVG_PRESERVEASPECTRATIO_UNKNOWN SVG_PRESERVEASPECTRATIO_NONE SVG_PRESERVEASPECTRATIO_XMINYMIN SVG_PRESERVEASPECTRATIO_XMIDYMIN SVG_PRESERVEASPECTRATIO_XMAXYMIN SVG_PRESERVEASPECTRATIO_XMINYMID SVG_PRESERVEASPECTRATIO_XMIDYMID SVG_PRESERVEASPECTRATIO_XMAXYMID SVG_PRESERVEASPECTRATIO_XMINYMAX SVG_PRESERVEASPECTRATIO_XMIDYMAX SVG_PRESERVEASPECTRATIO_XMAXYMAX SVG_MEETORSLICE_UNKNOWN SVG_MEETORSLICE_MEET SVG_MEETORSLICE_SLICE align meetOrSlice
+SVGRadialGradientElement SVGGradientElement cx cy r fx fy fr
+SVGRectElement SVGGeometryElement x y width height rx ry
+SVGSVGElement SVGGraphicsElement x y width height currentScale currentTranslate getIntersectionList getEnclosureList checkIntersection checkEnclosure deselectAll createSVGNumber createSVGLength createSVGAngle createSVGPoint createSVGMatrix createSVGRect createSVGTransform createSVGTransformFromMatrix getElementById suspendRedraw unsuspendRedraw unsuspendRedrawAll forceRedraw viewBox preserveAspectRatio onafterprint onbeforeprint onbeforeunload onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage onunhandledrejection onunload pauseAnimations unpauseAnimations animationsPaused getCurrentTime setCurrentTime ongamepadconnected ongamepaddisconnected onopenerchange onportalactivate
+SVGScriptElement SVGElement type crossOrigin referrerPolicy href
+SVGSetElement SVGAnimationElement 
+SVGStopElement SVGElement offset
+SVGStringList - length numberOfItems clear initialize getItem insertItemBefore replaceItem removeItem appendItem
+SVGStyleElement SVGElement type media title disabled sheet
+SVGSwitchElement SVGGraphicsElement 
+SVGSymbolElement SVGGraphicsElement viewBox preserveAspectRatio
+SVGTSpanElement SVGTextPositioningElement 
+SVGTextContentElement SVGGraphicsElement LENGTHADJUST_UNKNOWN LENGTHADJUST_SPACING LENGTHADJUST_SPACINGANDGLYPHS textLength lengthAdjust getNumberOfChars getComputedTextLength getSubStringLength getStartPositionOfChar getEndPositionOfChar getExtentOfChar getRotationOfChar getCharNumAtPosition selectSubString
+SVGTextElement SVGTextPositioningElement 
+SVGTextPathElement SVGTextContentElement TEXTPATH_METHODTYPE_UNKNOWN TEXTPATH_METHODTYPE_ALIGN TEXTPATH_METHODTYPE_STRETCH TEXTPATH_SPACINGTYPE_UNKNOWN TEXTPATH_SPACINGTYPE_AUTO TEXTPATH_SPACINGTYPE_EXACT TEXTPATH_SIDETYPE_UNKNOWN TEXTPATH_SIDETYPE_LEFT TEXTPATH_SIDETYPE_RIGHT startOffset method spacing side href
+SVGTextPositioningElement SVGTextContentElement x y dx dy rotate
+SVGTitleElement SVGElement 
+SVGTransform - SVG_TRANSFORM_UNKNOWN SVG_TRANSFORM_MATRIX SVG_TRANSFORM_TRANSLATE SVG_TRANSFORM_SCALE SVG_TRANSFORM_ROTATE SVG_TRANSFORM_SKEWX SVG_TRANSFORM_SKEWY type matrix angle setMatrix setTranslate setScale setRotate setSkewX setSkewY
+SVGTransformList - length numberOfItems clear initialize getItem insertItemBefore replaceItem removeItem appendItem createSVGTransformFromMatrix consolidate
+SVGUnitTypes - SVG_UNIT_TYPE_UNKNOWN SVG_UNIT_TYPE_USERSPACEONUSE SVG_UNIT_TYPE_OBJECTBOUNDINGBOX
+SVGUseElement SVGGraphicsElement x y width height href
+SVGViewElement SVGElement viewBox preserveAspectRatio
+Sanitizer - get allowElement removeElement replaceElementWithChildren allowProcessingInstruction removeProcessingInstruction allowAttribute removeAttribute setComments setDataAttributes setJavascriptURLs removeUnsafe
+Scheduler - postTask yield
+Scheduling - isInputPending
+Screen - availWidth availHeight width height colorDepth pixelDepth orientation isExtended onchange
+ScreenOrientation EventTarget lock unlock type angle onchange
+ScriptProcessorNode AudioNode onaudioprocess bufferSize
+SecurityPolicyViolationEvent Event documentURI referrer blockedURI effectiveDirective violatedDirective originalPolicy sourceFile sample disposition statusCode lineNumber columnNumber
+Selection - anchorNode anchorOffset focusNode focusOffset isCollapsed rangeCount type direction getRangeAt addRange removeRange removeAllRanges empty getComposedRanges collapse setPosition collapseToStart collapseToEnd extend setBaseAndExtent selectAllChildren modify deleteFromDocument containsNode toString
+ServiceWorker EventTarget scriptURL state postMessage onstatechange onerror
+ServiceWorkerContainer EventTarget controller ready register getRegistration getRegistrations startMessages oncontrollerchange onmessage onmessageerror
+ServiceWorkerGlobalScope WorkerGlobalScope clients registration serviceWorker skipWaiting oninstall onactivate onfetch onmessage onmessageerror onbackgroundfetchsuccess onbackgroundfetchfail onbackgroundfetchabort onbackgroundfetchclick onsync oncontentdelete cookieStore oncookiechange onnotificationclick onnotificationclose onperiodicsync onpush onpushsubscriptionchange oncanmakepayment onpaymentrequest browser
+ServiceWorkerRegistration EventTarget installing waiting active navigationPreload scope updateViaCache update unregister onupdatefound pushManager backgroundFetch sync index cookies showNotification getNotifications periodicSync paymentManager
+ShadowRoot DocumentFragment mode delegatesFocus serializable slotAssignment clonable host onslotchange customElementRegistry setHTML appendHTML prependHTML streamHTML streamAppendHTML streamPrependHTML setHTMLUnsafe appendHTMLUnsafe prependHTMLUnsafe streamHTMLUnsafe streamAppendHTMLUnsafe streamPrependHTMLUnsafe getHTML innerHTML styleSheets adoptedStyleSheets fullscreenElement activeElement pictureInPictureElement pointerLockElement getAnimations
+SharedWorker EventTarget port onerror
+SharedWorkerGlobalScope WorkerGlobalScope name close onconnect
+SourceBuffer EventTarget mode updating buffered timestampOffset audioTracks videoTracks textTracks appendWindowStart appendWindowEnd onupdatestart onupdate onupdateend onerror onabort appendBuffer abort changeType remove
+SourceBufferList EventTarget length onaddsourcebuffer onremovesourcebuffer
+StaticRange NodeRange 
+StereoPannerNode AudioNode pan
+Storage - length key getItem setItem removeItem clear
+StorageEvent Event key oldValue newValue url storageArea initStorageEvent
+StorageManager - persisted persist estimate getDirectory
+StylePropertyMap StylePropertyMapReadOnly set append delete clear
+StylePropertyMapReadOnly - entries keys values forEach get getAll has size
+StyleSheet - type href ownerNode parentStyleSheet title media disabled
+StyleSheetList - item length
+SubmitEvent Event submitter
+Subscriber - next error complete addTeardown active signal
+SubtleCrypto - encrypt decrypt sign verify digest generateKey deriveKey deriveBits importKey exportKey wrapKey unwrapKey encapsulateKey encapsulateBits decapsulateKey decapsulateBits getPublicKey supports
+Table - grow get set length
+Tag - 
+TaskAttributionTiming PerformanceEntry startTime duration name entryType containerType containerSrc containerId containerName toJSON
+TaskController AbortController setPriority
+TaskPriorityChangeEvent Event previousPriority
+TaskSignal AbortSignal any priority onprioritychange
+Text CharacterData splitText wholeText getBoxQuads convertQuadFromNode convertRectFromNode convertPointFromNode assignedSlot
+TextDecoder - decode encoding fatal ignoreBOM
+TextDecoderStream - encoding fatal ignoreBOM readable writable
+TextEncoder - encode encodeInto encoding
+TextEncoderStream - encoding readable writable
+TextEvent UIEvent data initTextEvent
+TextMetrics - width actualBoundingBoxLeft actualBoundingBoxRight fontBoundingBoxAscent fontBoundingBoxDescent actualBoundingBoxAscent actualBoundingBoxDescent emHeightAscent emHeightDescent hangingBaseline alphabeticBaseline ideographicBaseline
+TextTrack EventTarget kind label language id inBandMetadataTrackDispatchType mode cues activeCues addCue removeCue oncuechange sourceBuffer
+TextTrackCue EventTarget track id startTime endTime pauseOnExit onenter onexit
+TextTrackCueList - length getCueById
+TextTrackList EventTarget length getTrackById onchange onaddtrack onremovetrack
+TimeRanges - length start end
+ToggleEvent Event oldState newState source
+Touch - identifier target screenX screenY clientX clientY pageX pageY radiusX radiusY rotationAngle force altitudeAngle azimuthAngle touchType
+TouchEvent UIEvent touches targetTouches changedTouches altKey metaKey ctrlKey shiftKey getModifierState
+TouchList - length item
+TrackEvent Event track
+TransformStream - readable writable
+TransformStreamDefaultController - desiredSize enqueue error terminate
+TransitionEvent Event propertyName elapsedTime pseudoElement animation
+TreeWalker - root whatToShow filter currentNode parentNode firstChild lastChild previousSibling nextSibling previousNode nextNode
+TrustedHTML - toString toJSON
+TrustedScript - toString toJSON
+TrustedScriptURL - toString toJSON
+TrustedTypePolicy - name createHTML createScript createScriptURL createParserOptions
+TrustedTypePolicyFactory - createPolicy isHTML isScript isScriptURL emptyHTML emptyScript getAttributeType getPropertyType defaultPolicy
+UIEvent Event view detail sourceCapabilities initUIEvent which
+URL - parse canParse href toString origin protocol username password host hostname port pathname search searchParams hash toJSON createObjectURL revokeObjectURL
+URLPattern - test exec protocol username password hostname port pathname search hash hasRegExpGroups
+URLSearchParams - size append delete get getAll has set sort entries keys values forEach toString
+UserActivation - hasBeenActive isActive
+VTTCue TextTrackCue region vertical snapToLines line lineAlign position positionAlign size align text getCueAsHTML
+ValidityState - valueMissing typeMismatch patternMismatch tooLong tooShort rangeUnderflow rangeOverflow stepMismatch badInput customError valid
+VideoColorSpace - primaries transfer matrix fullRange toJSON
+VideoFrame - format codedWidth codedHeight codedRect visibleRect rotation flip displayWidth displayHeight duration timestamp colorSpace metadata allocationSize copyTo clone close
+VideoPlaybackQuality - creationTime droppedVideoFrames totalVideoFrames corruptedVideoFrames
+ViewTransition - updateCallbackDone ready finished skipTransition types transitionRoot waitUntil
+ViewTransitionTypeSet - size entries keys values forEach has add delete clear
+VisibilityStateEntry PerformanceEntry name entryType startTime duration
+VisualViewport EventTarget offsetLeft offsetTop pageLeft pageTop width height scale onresize onscroll onscrollend
+WaveShaperNode AudioNode curve oversample
+WebAssembly - validate compile instantiate JSTag compileStreaming instantiateStreaming Module Instance Memory Table Global Tag Exception
+WebGLActiveInfo - size type name
+WebGLBuffer WebGLObject 
+WebGLContextEvent Event statusMessage
+WebGLFramebuffer WebGLObject 
+WebGLObject - label
+WebGLProgram WebGLObject 
+WebGLRenderbuffer WebGLObject 
+WebGLRenderingContext - DEPTH_BUFFER_BIT STENCIL_BUFFER_BIT COLOR_BUFFER_BIT POINTS LINES LINE_LOOP LINE_STRIP TRIANGLES TRIANGLE_STRIP TRIANGLE_FAN ZERO ONE SRC_COLOR ONE_MINUS_SRC_COLOR SRC_ALPHA ONE_MINUS_SRC_ALPHA DST_ALPHA ONE_MINUS_DST_ALPHA DST_COLOR ONE_MINUS_DST_COLOR SRC_ALPHA_SATURATE FUNC_ADD BLEND_EQUATION BLEND_EQUATION_RGB BLEND_EQUATION_ALPHA FUNC_SUBTRACT FUNC_REVERSE_SUBTRACT BLEND_DST_RGB BLEND_SRC_RGB BLEND_DST_ALPHA BLEND_SRC_ALPHA CONSTANT_COLOR ONE_MINUS_CONSTANT_COLOR CONSTANT_ALPHA ONE_MINUS_CONSTANT_ALPHA BLEND_COLOR ARRAY_BUFFER ELEMENT_ARRAY_BUFFER ARRAY_BUFFER_BINDING ELEMENT_ARRAY_BUFFER_BINDING STREAM_DRAW STATIC_DRAW DYNAMIC_DRAW BUFFER_SIZE BUFFER_USAGE CURRENT_VERTEX_ATTRIB FRONT BACK FRONT_AND_BACK CULL_FACE BLEND DITHER STENCIL_TEST DEPTH_TEST SCISSOR_TEST POLYGON_OFFSET_FILL SAMPLE_ALPHA_TO_COVERAGE SAMPLE_COVERAGE NO_ERROR INVALID_ENUM INVALID_VALUE INVALID_OPERATION OUT_OF_MEMORY CW CCW LINE_WIDTH ALIASED_POINT_SIZE_RANGE ALIASED_LINE_WIDTH_RANGE CULL_FACE_MODE FRONT_FACE DEPTH_RANGE DEPTH_WRITEMASK DEPTH_CLEAR_VALUE DEPTH_FUNC STENCIL_CLEAR_VALUE STENCIL_FUNC STENCIL_FAIL STENCIL_PASS_DEPTH_FAIL STENCIL_PASS_DEPTH_PASS STENCIL_REF STENCIL_VALUE_MASK STENCIL_WRITEMASK STENCIL_BACK_FUNC STENCIL_BACK_FAIL STENCIL_BACK_PASS_DEPTH_FAIL STENCIL_BACK_PASS_DEPTH_PASS STENCIL_BACK_REF STENCIL_BACK_VALUE_MASK STENCIL_BACK_WRITEMASK VIEWPORT SCISSOR_BOX COLOR_CLEAR_VALUE COLOR_WRITEMASK UNPACK_ALIGNMENT PACK_ALIGNMENT MAX_TEXTURE_SIZE MAX_VIEWPORT_DIMS SUBPIXEL_BITS RED_BITS GREEN_BITS BLUE_BITS ALPHA_BITS DEPTH_BITS STENCIL_BITS POLYGON_OFFSET_UNITS POLYGON_OFFSET_FACTOR TEXTURE_BINDING_2D SAMPLE_BUFFERS SAMPLES SAMPLE_COVERAGE_VALUE SAMPLE_COVERAGE_INVERT COMPRESSED_TEXTURE_FORMATS DONT_CARE FASTEST NICEST GENERATE_MIPMAP_HINT BYTE UNSIGNED_BYTE SHORT UNSIGNED_SHORT INT UNSIGNED_INT FLOAT DEPTH_COMPONENT ALPHA RGB RGBA LUMINANCE LUMINANCE_ALPHA UNSIGNED_SHORT_4_4_4_4 UNSIGNED_SHORT_5_5_5_1 UNSIGNED_SHORT_5_6_5 FRAGMENT_SHADER VERTEX_SHADER MAX_VERTEX_ATTRIBS MAX_VERTEX_UNIFORM_VECTORS MAX_VARYING_VECTORS MAX_COMBINED_TEXTURE_IMAGE_UNITS MAX_VERTEX_TEXTURE_IMAGE_UNITS MAX_TEXTURE_IMAGE_UNITS MAX_FRAGMENT_UNIFORM_VECTORS SHADER_TYPE DELETE_STATUS LINK_STATUS VALIDATE_STATUS ATTACHED_SHADERS ACTIVE_UNIFORMS ACTIVE_ATTRIBUTES SHADING_LANGUAGE_VERSION CURRENT_PROGRAM NEVER LESS EQUAL LEQUAL GREATER NOTEQUAL GEQUAL ALWAYS KEEP REPLACE INCR DECR INVERT INCR_WRAP DECR_WRAP VENDOR RENDERER VERSION NEAREST LINEAR NEAREST_MIPMAP_NEAREST LINEAR_MIPMAP_NEAREST NEAREST_MIPMAP_LINEAR LINEAR_MIPMAP_LINEAR TEXTURE_MAG_FILTER TEXTURE_MIN_FILTER TEXTURE_WRAP_S TEXTURE_WRAP_T TEXTURE_2D TEXTURE TEXTURE_CUBE_MAP TEXTURE_BINDING_CUBE_MAP TEXTURE_CUBE_MAP_POSITIVE_X TEXTURE_CUBE_MAP_NEGATIVE_X TEXTURE_CUBE_MAP_POSITIVE_Y TEXTURE_CUBE_MAP_NEGATIVE_Y TEXTURE_CUBE_MAP_POSITIVE_Z TEXTURE_CUBE_MAP_NEGATIVE_Z MAX_CUBE_MAP_TEXTURE_SIZE TEXTURE0 TEXTURE1 TEXTURE2 TEXTURE3 TEXTURE4 TEXTURE5 TEXTURE6 TEXTURE7 TEXTURE8 TEXTURE9 TEXTURE10 TEXTURE11 TEXTURE12 TEXTURE13 TEXTURE14 TEXTURE15 TEXTURE16 TEXTURE17 TEXTURE18 TEXTURE19 TEXTURE20 TEXTURE21 TEXTURE22 TEXTURE23 TEXTURE24 TEXTURE25 TEXTURE26 TEXTURE27 TEXTURE28 TEXTURE29 TEXTURE30 TEXTURE31 ACTIVE_TEXTURE REPEAT CLAMP_TO_EDGE MIRRORED_REPEAT FLOAT_VEC2 FLOAT_VEC3 FLOAT_VEC4 INT_VEC2 INT_VEC3 INT_VEC4 BOOL BOOL_VEC2 BOOL_VEC3 BOOL_VEC4 FLOAT_MAT2 FLOAT_MAT3 FLOAT_MAT4 SAMPLER_2D SAMPLER_CUBE VERTEX_ATTRIB_ARRAY_ENABLED VERTEX_ATTRIB_ARRAY_SIZE VERTEX_ATTRIB_ARRAY_STRIDE VERTEX_ATTRIB_ARRAY_TYPE VERTEX_ATTRIB_ARRAY_NORMALIZED VERTEX_ATTRIB_ARRAY_POINTER VERTEX_ATTRIB_ARRAY_BUFFER_BINDING IMPLEMENTATION_COLOR_READ_TYPE IMPLEMENTATION_COLOR_READ_FORMAT COMPILE_STATUS LOW_FLOAT MEDIUM_FLOAT HIGH_FLOAT LOW_INT MEDIUM_INT HIGH_INT FRAMEBUFFER RENDERBUFFER RGBA4 RGB5_A1 RGBA8 RGB565 DEPTH_COMPONENT16 STENCIL_INDEX8 DEPTH_STENCIL RENDERBUFFER_WIDTH RENDERBUFFER_HEIGHT RENDERBUFFER_INTERNAL_FORMAT RENDERBUFFER_RED_SIZE RENDERBUFFER_GREEN_SIZE RENDERBUFFER_BLUE_SIZE RENDERBUFFER_ALPHA_SIZE RENDERBUFFER_DEPTH_SIZE RENDERBUFFER_STENCIL_SIZE FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE FRAMEBUFFER_ATTACHMENT_OBJECT_NAME FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE COLOR_ATTACHMENT0 DEPTH_ATTACHMENT STENCIL_ATTACHMENT DEPTH_STENCIL_ATTACHMENT NONE FRAMEBUFFER_COMPLETE FRAMEBUFFER_INCOMPLETE_ATTACHMENT FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT FRAMEBUFFER_INCOMPLETE_DIMENSIONS FRAMEBUFFER_UNSUPPORTED FRAMEBUFFER_BINDING RENDERBUFFER_BINDING MAX_RENDERBUFFER_SIZE INVALID_FRAMEBUFFER_OPERATION UNPACK_FLIP_Y_WEBGL UNPACK_PREMULTIPLY_ALPHA_WEBGL CONTEXT_LOST_WEBGL UNPACK_COLORSPACE_CONVERSION_WEBGL BROWSER_DEFAULT_WEBGL canvas drawingBufferWidth drawingBufferHeight drawingBufferFormat drawingBufferColorSpace unpackColorSpace getContextAttributes isContextLost getSupportedExtensions getExtension drawingBufferStorage activeTexture attachShader bindAttribLocation bindBuffer bindFramebuffer bindRenderbuffer bindTexture blendColor blendEquation blendEquationSeparate blendFunc blendFuncSeparate checkFramebufferStatus clear clearColor clearDepth clearStencil colorMask compileShader copyTexImage2D copyTexSubImage2D createBuffer createFramebuffer createProgram createRenderbuffer createShader createTexture cullFace deleteBuffer deleteFramebuffer deleteProgram deleteRenderbuffer deleteShader deleteTexture depthFunc depthMask depthRange detachShader disable disableVertexAttribArray drawArrays drawElements enable enableVertexAttribArray finish flush framebufferRenderbuffer framebufferTexture2D frontFace generateMipmap getActiveAttrib getActiveUniform getAttachedShaders getAttribLocation getBufferParameter getParameter getError getFramebufferAttachmentParameter getProgramParameter getProgramInfoLog getRenderbufferParameter getShaderParameter getShaderPrecisionFormat getShaderInfoLog getShaderSource getTexParameter getUniform getUniformLocation getVertexAttrib getVertexAttribOffset hint isBuffer isEnabled isFramebuffer isProgram isRenderbuffer isShader isTexture lineWidth linkProgram pixelStorei polygonOffset renderbufferStorage sampleCoverage scissor shaderSource stencilFunc stencilFuncSeparate stencilMask stencilMaskSeparate stencilOp stencilOpSeparate texParameterf texParameteri uniform1f uniform2f uniform3f uniform4f uniform1i uniform2i uniform3i uniform4i useProgram validateProgram vertexAttrib1f vertexAttrib2f vertexAttrib3f vertexAttrib4f vertexAttrib1fv vertexAttrib2fv vertexAttrib3fv vertexAttrib4fv vertexAttribPointer viewport bufferData bufferSubData compressedTexImage2D compressedTexSubImage2D readPixels texImage2D texSubImage2D uniform1fv uniform2fv uniform3fv uniform4fv uniform1iv uniform2iv uniform3iv uniform4iv uniformMatrix2fv uniformMatrix3fv uniformMatrix4fv makeXRCompatible
+WebGLShader WebGLObject 
+WebGLShaderPrecisionFormat - rangeMin rangeMax precision
+WebGLTexture WebGLObject 
+WebGLUniformLocation - 
+WebSocket EventTarget url CONNECTING OPEN CLOSING CLOSED readyState bufferedAmount onopen onerror onclose extensions protocol close onmessage binaryType send
+WheelEvent MouseEvent DOM_DELTA_PIXEL DOM_DELTA_LINE DOM_DELTA_PAGE deltaX deltaY deltaZ deltaMode momentum
+Window EventTarget window self document name location history navigation customElements locationbar menubar personalbar scrollbars statusbar toolbar status close closed stop focus blur frames length top opener parent frameElement open navigator clientInformation originAgentCluster alert confirm prompt print postMessage onabort onauxclick onbeforeinput onbeforematch onbeforetoggle onblur oncancel oncanplay oncanplaythrough onchange onclick onclose oncommand oncontextlost oncontextmenu oncontextrestored oncopy oncuechange oncut ondblclick ondrag ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onended onerror onfocus onformdata oninput oninvalid onkeydown onkeypress onkeyup onload onloadeddata onloadedmetadata onloadstart onmousedown onmouseenter onmouseleave onmousemove onmouseout onmouseover onmouseup onpaste onpause onplay onplaying onprogress onratechange onreset onresize onscroll onscrollend onsecuritypolicyviolation onseeked onseeking onselect onslotchange onstalled onsubmit onsuspend ontimeupdate ontoggle onvolumechange onwaiting onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkittransitionend onwheel onafterprint onbeforeprint onbeforeunload onhashchange onlanguagechange onmessage onmessageerror onoffline ononline onpagehide onpagereveal onpageshow onpageswap onpopstate onrejectionhandled onstorage onunhandledrejection onunload origin isSecureContext crossOriginIsolated reportError btoa atob setTimeout clearTimeout setInterval clearInterval queueMicrotask createImageBitmap structuredClone requestAnimationFrame cancelAnimationFrame sessionStorage localStorage pushManager credentialless orientation onorientationchange cookieStore crashReport navigate requestResize viewport matchMedia screen visualViewport moveTo moveBy resizeTo resizeBy innerWidth innerHeight scrollX pageXOffset scrollY pageYOffset scroll scrollTo scrollBy screenX screenLeft screenY screenTop outerWidth outerHeight devicePixelRatio getComputedStyle getDigitalGoodsService documentPictureInPicture event fence fetchLater showOpenFilePicker showSaveFilePicker showDirectoryPicker captureEvents releaseEvents external queryLocalFonts onappinstalled onbeforeinstallprompt ondeviceorientation ondeviceorientationabsolute ondevicemotion persistentWidgetOpener portalHost requestIdleCallback cancelIdleCallback getSelection speechSynthesis subApps launchQueue browser getScreenDetails minimize maximize restore setResizable onanimationstart onanimationiteration onanimationend onanimationcancel onoverscrollstart onoverscrollchanging onoverscrollend onoverscrollcancel onsnapchanged onsnapchanging ontransitionrun ontransitionstart ontransitionend ontransitioncancel onfencedtreeclick oninstallresult onpointerover onpointerenter onpointerdown onpointermove onpointerrawupdate onpointerup onpointercancel onpointerout onpointerleave ongotpointercapture onlostpointercapture onselectstart onselectionchange ontouchstart ontouchend ontouchmove ontouchcancel onbeforexrselect ongamepadconnected ongamepaddisconnected onopenerchange onportalactivate indexedDB fetch performance scheduler caches trustedTypes crypto
+WindowClient Client visibilityState focused ancestorOrigins focus navigate
+Worker EventTarget terminate postMessage onerror onmessage onmessageerror
+WorkerGlobalScope EventTarget self location navigator importScripts onerror onlanguagechange onoffline ononline onrejectionhandled onunhandledrejection fonts origin isSecureContext crossOriginIsolated reportError btoa atob setTimeout clearTimeout setInterval clearInterval queueMicrotask createImageBitmap structuredClone indexedDB fetch performance scheduler caches trustedTypes crypto
+WorkerLocation - href toString origin protocol host hostname port pathname search hash
+WorkerNavigator - setAppBadge clearAppBadge crossOriginStorage deviceMemory globalPrivacyControl appCodeName appName appVersion platform product productSub userAgent vendor vendorSub language languages onLine hardwareConcurrency connection storageBuckets storage userAgentData locks gpu ml hid mediaCapabilities permissions serial serviceWorker usb taintEnabled oscpu
+Worklet - addModule
+WritableStream - locked abort close getWriter
+WritableStreamDefaultController - signal error
+WritableStreamDefaultWriter - closed desiredSize ready abort close releaseLock write
+XMLDocument Document 
+XMLHttpRequest XMLHttpRequestEventTarget onreadystatechange UNSENT OPENED HEADERS_RECEIVED LOADING DONE readyState open setRequestHeader timeout withCredentials upload send abort responseURL status statusText getResponseHeader getAllResponseHeaders overrideMimeType responseType response responseText responseXML setPrivateToken
+XMLHttpRequestEventTarget EventTarget onloadstart onprogress onabort onerror onload ontimeout onloadend
+XMLHttpRequestUpload XMLHttpRequestEventTarget 
+XMLSerializer - serializeToString
+XPathEvaluator - createExpression createNSResolver evaluate
+XPathExpression - evaluate
+XPathResult - ANY_TYPE NUMBER_TYPE STRING_TYPE BOOLEAN_TYPE UNORDERED_NODE_ITERATOR_TYPE ORDERED_NODE_ITERATOR_TYPE UNORDERED_NODE_SNAPSHOT_TYPE ORDERED_NODE_SNAPSHOT_TYPE ANY_UNORDERED_NODE_TYPE FIRST_ORDERED_NODE_TYPE resultType numberValue stringValue booleanValue singleNodeValue invalidIteratorState snapshotLength iterateNext snapshotItem
+console - assert clear debug error info log table trace warn dir dirxml count countReset group groupCollapsed groupEnd time timeLog timeEnd";

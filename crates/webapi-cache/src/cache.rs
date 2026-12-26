@@ -252,6 +252,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
+    let global = rt.global_object();
+    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
     for (k, name) in [("receive", "cacheReceive"), ("broken", "cacheBroken")] {
         let v = get(cx, rt, api, k)?;
         cx.set_misc(rt, name, v);

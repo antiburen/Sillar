@@ -208,6 +208,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
+    let global = rt.global_object();
+    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
     cx.set_misc(rt, "coordApi", api);
     drop(keep);
     Ok(api)

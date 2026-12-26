@@ -1638,26 +1638,8 @@
       if (typeof k === 'string' && !skip[k]) dp(o, k, { __proto__: null, enumerable: true });
     }
   };
-  // Los miembros por grupos, como pide WebIDL (atributos, operaciones, iteracion), y `constructor` al final.
-  const ORDER = {
-    __proto__: null, CSSStyleValue: 'toString', CSSNumericValue: 'add div equals max min mul sub to toSum type',
-    CSSNumericArray: 'length entries keys values forEach', CSSUnparsedValue: 'length entries keys values forEach',
-    CSSTransformValue: 'length is2D toMatrix entries keys values forEach', CSSTransformComponent: 'is2D toMatrix toString',
-    CSSRotate: 'angle x y z', StylePropertyMapReadOnly: 'size get getAll has entries forEach keys values',
-    StylePropertyMap: 'append clear delete set'
-  };
-  const last = (o, name) => {
-    // Sin prototipo: al volver a definirla no se lee nada de `Object.prototype`.
-    const d = setProto(rDesc(o, name), null);
-    delete o[name];
-    rDefine(o, name, d);
-  };
   for (let i = 0; i < classes.length; i++) {
     const C = classes[i];
-    const order = ORDER[C.name] === undefined ? null : words(ORDER[C.name]);
-    for (let k = 0; order !== null && k < order.length; k++) last(C.prototype, order[k]);
-    // `constructor`, detras de todos.
-    last(C.prototype, 'constructor');
     enumerate(C.prototype, set('constructor'));
     enumerate(C, set('length name prototype'));
     dp(C.prototype, tagKey, { __proto__: null, value: C.name, configurable: true });
