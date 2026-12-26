@@ -1,9 +1,9 @@
-//! `font-size-adjust` (css-fonts-5).
+//! `font-size-adjust` (css-fonts-5) y `font-stretch` (css-fonts-4).
 
-use crate::calc::{Range, parse_number};
+use crate::calc::{Range, Unit, parse_number, parse_numeric};
 use crate::context::Ctx;
 use crate::parser::Parser;
-use crate::util::write_number;
+use crate::util::{lower, write_number, write_unit};
 use crate::values::{CssValue, FontAdjustMetric, mix};
 
 /// `font-size-adjust` (css-fonts-5): cuanto ha de medir, en partes del tamano de fuente, una
@@ -52,5 +52,55 @@ impl CssValue for FontSizeAdjust {
             (Self::Number(m, a), Self::Number(n, b)) if m == n => Some(Self::Number(*m, a + b)),
             _ => None,
         }
+    }
+}
+
+/// Anchura de la fuente en porcentaje (100 = normal).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct FontStretch(pub f32);
+
+/// Las anchuras con nombre (css-fonts-4 2.3).
+const STRETCHES: [(&str, f32); 9] = [
+    ("ultra-condensed", 50.0),
+    ("extra-condensed", 62.5),
+    ("condensed", 75.0),
+    ("semi-condensed", 87.5),
+    ("normal", 100.0),
+    ("semi-expanded", 112.5),
+    ("expanded", 125.0),
+    ("extra-expanded", 150.0),
+    ("ultra-expanded", 200.0),
+];
+
+impl FontStretch {
+    pub(crate) fn keyword(p: &mut Parser) -> Option<Self> {
+        p.attempt(|p| {
+            let name = lower(p.ident()?);
+            STRETCHES.iter().find(|s| s.0 == &*name).map(|s| Self(s.1))
+        })
+    }
+
+    pub(crate) fn name(self) -> Option<&'static str> {
+        STRETCHES.iter().find(|s| s.1 == self.0).map(|s| s.0)
+    }
+}
+
+impl CssValue for FontStretch {
+    fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
+        Self::keyword(p).or_else(|| {
+            p.attempt(|p| {
+                let n = parse_numeric(p, cx).filter(|n| n.unit == Unit::Percent)?;
+                n.value().filter(|v| *v >= 0.0).map(Self)
+            })
+        })
+    }
+    fn write(&self, out: &mut String) {
+        write_unit(self.0, "%", out);
+    }
+    fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
+        Some(Self(mix(self.0, o.0, t).max(0.0)))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        Some(Self(self.0 + o.0))
     }
 }
