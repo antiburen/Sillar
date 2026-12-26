@@ -203,6 +203,7 @@ dependencies = [
  "rsm-media",
  "rsm-pictures",
  "rsm-pool",
+ "rsm-scroll-timeline",
  "rsm-shmem",
  "rsm-strings",
  "rsm-svg",
@@ -609,6 +610,16 @@ dependencies = [
  "rsm-url",
  "rsm-webapi",
  "rsm-webgl",
+]
+
+[[package]]
+name = "rsm-scroll-timeline"
+version = "0.1.0"
+dependencies = [
+ "rsm-anim",
+ "rsm-css",
+ "rsm-dom",
+ "rsm-layout",
 ]
 
 [[package]]

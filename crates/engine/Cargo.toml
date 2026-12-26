@@ -20,6 +20,7 @@ rsm-webapi.workspace = true
 rsm-media.workspace = true
 rsm-canvas.workspace = true
 rsm-anim.workspace = true
+rsm-scroll-timeline.workspace = true
 rsm-editing.workspace = true
 rsm-strings.workspace = true
 rsm-formvalue.workspace = true

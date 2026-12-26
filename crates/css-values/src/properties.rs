@@ -481,7 +481,7 @@ properties! {
         transition_behavior "transition-behavior": List<TransitionBehavior> =
             one(TransitionBehavior::Normal);
         animation_name "animation-name": List<AnimationName> = one(AnimationName::None);
-        animation_duration "animation-duration": List<Time> = one(Time(0.0)), ps::durations;
+        animation_duration "animation-duration": List<AnimationDuration> = one(AnimationDuration::AUTO);
         animation_timing_function "animation-timing-function": List<Easing> = one(Easing::EASE);
         animation_delay "animation-delay": List<Time> = one(Time(0.0));
         animation_iteration_count "animation-iteration-count": List<IterationCount> =
@@ -494,6 +494,10 @@ properties! {
             one(AnimationPlayState::Running);
         animation_composition "animation-composition": List<AnimationComposition> =
             one(AnimationComposition::Replace);
+        animation_timeline "animation-timeline": List<AnimationTimeline> =
+            one(AnimationTimeline::Auto);
+        scroll_timeline_name "scroll-timeline-name": List<TimelineName> = one(TimelineName(None));
+        scroll_timeline_axis "scroll-timeline-axis": List<TimelineAxis> = one(TimelineAxis::Block);
     }
     group Misc misc false {
         content "content": Content = Content::Normal;

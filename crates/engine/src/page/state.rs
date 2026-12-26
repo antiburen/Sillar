@@ -154,6 +154,10 @@ impl Doc {
             }
             self.view.flush(self.dom.doc(), now);
         }
+        self.view.update_timelines(self.dom.doc(), now);
+        if std::mem::take(&mut self.view.timelines_deferred) {
+            host.request_frame();
+        }
         self.reveal_lazy_media(host);
         self.transition_stills();
         if self.frames.has_lazy() {

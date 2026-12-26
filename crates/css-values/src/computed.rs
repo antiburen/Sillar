@@ -90,6 +90,10 @@ impl ComputedStyle {
             };
             match &v {
                 V::background_color(x) => V::background_color(c(x)),
+                // Con el reloj, `auto` se lee como `0s` (css-animations-2 4.1).
+                V::animation_duration(x) if self.animation.animation_timeline[..] == [AnimationTimeline::Auto] => {
+                    V::animation_duration(x.iter().map(|d| AnimationDuration(Some(d.0.unwrap_or_default()))).collect::<Vec<_>>().into())
+                }
                 V::border_top_color(x) => V::border_top_color(c(x)),
                 V::border_right_color(x) => V::border_right_color(c(x)),
                 V::border_bottom_color(x) => V::border_bottom_color(c(x)),

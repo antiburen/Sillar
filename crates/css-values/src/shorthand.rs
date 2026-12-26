@@ -147,11 +147,12 @@ shorthands! {
     Animation "animation"
         [animation_name animation_duration animation_timing_function animation_delay
          animation_iteration_count animation_direction animation_fill_mode
-         animation_play_state];
+         animation_play_state animation_timeline];
     WhiteSpace "white-space" [white_space_collapse text_wrap_mode];
     TextWrap "text-wrap" [text_wrap_mode text_wrap_style];
     Container "container" [container_name container_type];
     Offset "offset" [offset_position offset_path offset_distance offset_rotate offset_anchor];
+    ScrollTimeline "scroll-timeline" [scroll_timeline_name scroll_timeline_axis];
 }
 
 impl ShorthandId {
@@ -584,6 +585,11 @@ fn border_image(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     any.then(|| ids.iter().zip(v).map(|(id, x)| (*id, x.unwrap_or_else(|| initial(*id)))).collect())
 }
 
+/// Las que una abreviatura devuelve a su valor inicial sin admitirlas en su texto.
+fn reset_only(id: LonghandId) -> bool {
+    id == L::animation_timeline
+}
+
 /// Capas de `transition` o `animation`: cada componente va a la primera propiedad libre que
 /// lo acepte, en el orden de `ids`.
 fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
@@ -597,7 +603,7 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
             // todo es un identificador valido, tambien `ease` o `linear`.
             let name = |i: &usize| matches!(ids[*i], L::animation_name | L::transition_property);
             let order = (0..ids.len()).filter(|i| !name(i));
-            for i in order.chain((0..ids.len()).filter(name)) {
+            for i in order.chain((0..ids.len()).filter(name)).filter(|i| !reset_only(ids[*i])) {
                 if layer[i].is_some() {
                     continue;
                 }
@@ -637,6 +643,9 @@ fn timed_layers(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded
     ids.iter()
         .zip(columns)
         .map(|(id, items)| {
+            if reset_only(*id) {
+                return Some((*id, initial(*id)));
+            }
             let text = items.join(", ");
             let toks = crate::token::tokenize(&text);
             let inner = Ctx::parse_time(quirks, cx.base);
@@ -835,6 +844,14 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             ]
         }
         S::Transition | S::Animation => timed_layers(ids, p, cx)?,
+        S::ScrollTimeline => {
+            let layers = p.comma_list(|p| {
+                let name = TimelineName::parse(p, cx)?;
+                Some((name, TimelineAxis::parse(p, cx).unwrap_or(TimelineAxis::Block)))
+            })?;
+            let (names, axes): (Vec<_>, Vec<_>) = layers.into_iter().unzip();
+            vec![(ids[0], V::scroll_timeline_name(names.into())), (ids[1], V::scroll_timeline_axis(axes.into()))]
+        }
         S::WhiteSpace => {
             use TextWrapMode::{Nowrap, Wrap};
             use WhiteSpaceCollapse as C;
@@ -1186,12 +1203,23 @@ pub(crate) fn serialize(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<Prop
             css[..n].join(" / ")
         }
         S::Transition | S::Animation => {
-            let lists: Vec<Vec<&str>> = css.iter().map(|s| split_list(s)).collect();
+            let ids = sh.longhands();
+            // Con otra linea de tiempo que la inicial no hay como escribirla.
+            if ids.iter().zip(&css).any(|(id, v)| reset_only(*id) && *v != "auto") {
+                return None;
+            }
+            let lists: Vec<Vec<&str>> = css.iter().zip(ids).filter(|(_, id)| !reset_only(**id)).map(|(s, _)| split_list(s)).collect();
             let n = lists[0].len();
             lists.iter().all(|l| l.len() == n).then_some(())?;
             let animation = matches!(sh, S::Animation);
             let layers: Vec<String> = (0..n).map(|layer| timed_text(animation, &lists.iter().map(|l| l[layer]).collect::<Vec<_>>())).collect();
             layers.join(", ")
+        }
+        S::ScrollTimeline => {
+            let (names, axes) = (split_list(&css[0]), split_list(&css[1]));
+            (names.len() == axes.len()).then_some(())?;
+            let layer = |(n, a): (&&str, &&str)| if *a == "block" { (*n).to_string() } else { format!("{n} {a}") };
+            names.iter().zip(&axes).map(layer).collect::<Vec<_>>().join(", ")
         }
         S::WhiteSpace => match (css[0].as_str(), css[1].as_str()) {
             ("collapse", "wrap") => "normal",
@@ -1236,8 +1264,14 @@ fn timed_text(animation: bool, parts: &[&str]) -> String {
     let defaults: &[&str] = if animation { &["0s", "ease", "0s", "1", "normal", "none", "running"] } else { &["0s", "ease", "0s", "normal"] };
     // Con retraso, la duracion no se puede callar: el retraso se leeria como ella.
     let delayed = parts.get(3).is_some_and(|d| *d != "0s");
-    let mut out: Vec<&str> =
-        parts.iter().skip(1).zip(defaults).enumerate().filter(|(i, (v, d))| v != d || (*i == 0 && delayed)).map(|(_, (v, _))| *v).collect();
+    let mut out: Vec<&str> = parts
+        .iter()
+        .skip(1)
+        .zip(defaults)
+        .enumerate()
+        .filter(|(i, (v, d))| (v != d && !(*i == 0 && **v == "auto")) || (*i == 0 && delayed))
+        .map(|(_, (v, _))| *v)
+        .collect();
     let (name, unnamed) = (parts[0], if animation { "none" } else { "all" });
     if name != unnamed {
         // El nombre de la animacion va al final; la propiedad de la transicion, al principio.

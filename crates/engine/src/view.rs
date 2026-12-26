@@ -499,6 +499,18 @@ pub(crate) struct View {
     pub layout_passes: u64,
     /// Veces que se han puesto al dia los observadores de tamano e interseccion.
     pub observer_passes: u64,
+    /// Veces que se midieron las lineas de desplazamiento de las animaciones.
+    pub timeline_passes: u64,
+    /// Con que geometria ([`View::geometry_key`]) se midieron, y la que dejo la medida al mover
+    /// algo (ver [`View::update_timelines`]).
+    timelines_seen: Option<(u64, (f32, f32))>,
+    timelines_echo: Option<(u64, (f32, f32))>,
+    /// Pasadas de layout en la ultima medida.
+    timelines_layout: u64,
+    /// Las mide el fotograma de los scripts: un desplazamiento aislado espera al siguiente.
+    timelines_by_frame: bool,
+    /// Quedo un desplazamiento sin medir y hace falta otro fotograma.
+    pub(crate) timelines_deferred: bool,
     /// Desplazamientos de cajas que no son el documento: cambian lo que ven los observadores.
     pub scroll_gen: u64,
     /// Cajas colocadas de nuevo por esas pasadas (para pruebas y diagnostico).
@@ -683,6 +695,12 @@ impl View {
             style_pending: false,
             layout_passes: 0,
             observer_passes: 0,
+            timeline_passes: 0,
+            timelines_seen: None,
+            timelines_echo: None,
+            timelines_layout: 0,
+            timelines_by_frame: false,
+            timelines_deferred: false,
             scroll_gen: 0,
             boxes_laid_out: 0,
             restyled_elements: 0,
@@ -1754,7 +1772,9 @@ impl View {
 
     /// El pintado dejo algo que se atiende en otra vuelta.
     pub(crate) fn wants_turn(&self) -> bool {
-        !self.shared.gl_refused.borrow().is_empty() || self.transition.has_events()
+        !self.shared.gl_refused.borrow().is_empty()
+            || self.transition.has_events()
+            || (self.anims.has_timelines() && (!self.anims.events.is_empty() || self.anims.crossed_end()))
     }
 
     /// Queda algo por recalcular.
@@ -2302,6 +2322,76 @@ impl View {
         for (n, id, spec, at) in self.pending_anims.drain(..) {
             self.anims.set_scripted(doc, &mut self.styles, &st, (n, id), Some(&spec), at);
         }
+    }
+
+    /// Mide las lineas de desplazamiento de las animaciones ligadas, con estilos y layout al
+    /// dia, y si alguna se movio las vuelve a aplicar. Devuelve `true` en ese caso.
+    ///
+    /// Solo se mide si cambio un desplazamiento o el diseno. Si la propia medida cambia el
+    /// diseno (y con el un recorrido), se comprueba una vez mas y ahi se deja, como en la norma:
+    /// lo que aun difiera espera a otro cambio, sin bucle. Sin ligadas no cuesta nada.
+    pub fn update_timelines(&mut self, doc: &Document, now: Instant) -> bool {
+        self.measure_timelines(doc, now, false)
+    }
+
+    /// La medida de cada fotograma de los scripts, antes de sus callbacks (scroll-animations-1
+    /// 5.1), con la comprobacion que pida ella misma.
+    pub fn sample_timelines(&mut self, doc: &Document, now: Instant) -> bool {
+        self.timelines_by_frame = true;
+        let moved = self.measure_timelines(doc, now, true);
+        if moved {
+            self.measure_timelines(doc, now, true);
+        }
+        moved
+    }
+
+    fn measure_timelines(&mut self, doc: &Document, now: Instant, frame: bool) -> bool {
+        if !self.anims.has_timelines() || !self.laid_out {
+            return false;
+        }
+        let Some(root) = self.root else { return false };
+        let key = self.geometry_key(doc);
+        let new = self.anims.take_unmeasured();
+        if !new && self.timelines_seen == Some(key) {
+            return false;
+        }
+        // Lo que se desplazo despues de la medida del fotograma es del siguiente; un diseno nuevo
+        // (los recorridos pueden ser otros) o una ligada nueva se miden ya.
+        if !new && !frame && self.timelines_by_frame && self.timelines_layout == self.layout_passes {
+            self.timelines_deferred = true;
+            return false;
+        }
+        let again = self.timelines_echo == Some(key);
+        self.timeline_passes += 1;
+        self.timelines_layout = self.layout_passes;
+        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        let moved = rsm_scroll_timeline::update(&mut self.anims, &page);
+        if moved {
+            self.animate = true;
+            self.flush(doc, now);
+        }
+        let after = self.geometry_key(doc);
+        self.timelines_seen = Some(if again { after } else { key });
+        self.timelines_echo = moved.then_some(after);
+        moved
+    }
+
+    /// Antes de imprimir: las que siguen el desplazamiento del documento dejan de tener efecto.
+    /// Devuelve si habia alguna, y entonces toca [`View::show_timelines`] despues.
+    pub(crate) fn hide_document_timelines(&mut self, doc: &Document, now: Instant) -> bool {
+        let Some(root) = self.root.filter(|_| self.anims.has_timelines()) else { return false };
+        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        let hidden = rsm_scroll_timeline::hide_document(&mut self.anims, &page);
+        if hidden {
+            self.animate = true;
+            self.flush(doc, now);
+        }
+        hidden
+    }
+
+    pub(crate) fn show_timelines(&mut self) {
+        self.anims.show_timelines();
+        self.animate = true;
     }
 
     /// Hay que seguir pidiendo fotogramas.

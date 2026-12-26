@@ -1190,7 +1190,7 @@ impl Stylist {
                 scope = def.parent;
             }
             self.has_pseudo_rules |= sel.pseudo_element.is_some();
-            let motion = LonghandId::transition_property.index()..=LonghandId::animation_composition.index();
+            let motion = LonghandId::transition_property.index()..=LonghandId::scroll_timeline_axis.index();
             self.moves_pseudos |=
                 sel.pseudo_element.is_some() && block.declarations().iter().any(|d| matches!(d.id, DeclId::Longhand(id) if motion.contains(&id.index())));
             walk.rule_layers.push((self.rules.len(), layer));

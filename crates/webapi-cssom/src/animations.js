@@ -519,7 +519,12 @@
       return (t - s.start) * s.rate;
     };
     const currentTime = s => (s.hold !== null ? s.hold : s.start === null ? null : runTime(s));
+    // `linked` es cuanto lleva una ligada a un desplazamiento (`null` sin recorrido), `false` si
+    // se cancelo y `undefined` con el reloj.
+    const tied = s => s.linked !== undefined && s.linked !== false;
     const playState = s => {
+      // De una ligada solo se sabe cuanto lleva (ver `take`).
+      if (tied(s)) return s.paused ? 'paused' : s.linked !== null && s.linked >= 1 ? 'finished' : 'running';
       const ct = currentTime(s);
       if (ct === null) return 'idle';
       if (s.paused) return 'paused';
@@ -626,7 +631,7 @@
       } else {
         if (s.notified && s.finished.done) s.finished = deferred();
         s.notified = false;
-        if (state === 'running' && s.rate !== 0) {
+        if (state === 'running' && s.rate !== 0 && !tied(s)) {
           const ct = currentTime(s), left = s.rate > 0 ? (effEnd(s) - ct) / s.rate : ct / -s.rate;
           if (isFin(left)) s.timer = sT(() => { s.timer = 0; if (s.css) { refresh(s); return; } update(s, false); sync(s.self); }, max(0, left) + 1);
         }
@@ -670,7 +675,7 @@
     const EVENTS = ['finish', 'cancel', 'remove'];
     // Lo que hace el constructor de `Animation` con el objeto ya creado.
     const init = (self, effect) => {
-      const s = { __proto__: null, self, n: ++seq, id: seq, name: '', effect: null, start: null, hold: null, exact: null, rate: 1, paused: false, notified: false, timer: 0, replace: 'active', pend: null, ready: null, finished: deferred(), handlers: { __proto__: null }, css: null, cssName: '' };
+      const s = { __proto__: null, self, n: ++seq, id: seq, name: '', effect: null, start: null, hold: null, exact: null, rate: 1, paused: false, notified: false, timer: 0, replace: 'active', pend: null, ready: null, finished: deferred(), handlers: { __proto__: null }, css: null, cssName: '', linked: undefined };
       quiet(s.finished.p);
       A.set(self, s);
       // Un efecto que pasa a otra animacion deja a la anterior sin el; la de CSS deja de serlo.
@@ -698,6 +703,7 @@
       apply(hostControl, H, [c.id, 'detach']);
       mapDelete(cssMap, c.id);
       s.css = null;
+      s.linked = undefined;
       track(s.self);
     };
     // Antes de cambiar el efecto de una de CSS.
@@ -706,10 +712,12 @@
       if (playState(s) !== 'idle') {
         settle(s, false);
         sync(s.self, true);
-        if (!s.finished.done) s.finished.rej(new DE('The user aborted a request.', 'AbortError'));
+        // La norma la da por atendida antes de rechazarla (web-animations-1, cancelar).
+        if (!s.finished.done) { quiet(s.finished.p); s.finished.rej(new DE('The user aborted a request.', 'AbortError')); }
         s.finished = deferred();
         quiet(s.finished.p);
         s.hold = null; s.start = null; s.paused = false; s.notified = false;
+        if (s.linked !== undefined) s.linked = false;
         fire(s, 'cancel');
       }
       cT(s.timer);
@@ -739,6 +747,17 @@
       e.timing = cssTiming(r);
       // Cancelada por el script: queda como la dejo.
       if (r[16]) return;
+      // Ligada a un desplazamiento la lleva el motor y aqui no corre ningun reloj. Sus tiempos
+      // (en tanto por ciento) llegaran con `ScrollTimeline`: entretanto son `null`.
+      if (r[18] !== undefined) {
+        s.linked = r[18];
+        s.paused = r[6];
+        s.start = s.hold = null;
+        track(s.self);
+        update(s, false);
+        return;
+      }
+      if (s.linked !== undefined) { s.linked = undefined; c.rev = -1; }
       if (r[8] !== c.rev) {
         c.rev = r[8];
         s.rate = r[7];
@@ -798,7 +817,7 @@
       }
       const s = A.get(o), fresh = s.css.rev === -1;
       take(s, r);
-      if (fresh && s.css && r[5] === 0 && !r[15] && !r[16]) wait(s, null);
+      if (fresh && s.css && r[5] === 0 && !r[15] && !r[16] && r[18] === undefined) wait(s, null);
       return o;
     };
 
@@ -823,7 +842,7 @@
         update(s, false);
         sync(this);
       }
-      get timeline() { st(this); return timeline; }
+      get timeline() { return st(this).linked === undefined ? timeline : null; }
       set timeline(v) { st(this); }
       get startTime() { const s = st(this); return s.pend ? s.pend.start : s.paused ? null : s.start; }
       set startTime(v) {
@@ -992,7 +1011,8 @@
     const relevant = s => {
       const ps = playState(s);
       if (ps === 'idle' || s.replace === 'removed') return false;
-      if (ps !== 'finished') return true;
+      // Una ligada esta en efecto tambien en el extremo final de su linea.
+      if (ps !== 'finished' || tied(s)) return true;
       const f = fill(E.get(s.effect).timing);
       return f === 'forwards' || f === 'both';
     };

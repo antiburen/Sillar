@@ -116,6 +116,7 @@ impl View {
     /// Pone al dia la lista de la vista de un documento en blanco, `doc`.
     pub(crate) fn prepare_picture(&mut self, doc: &Document, now: Instant) {
         self.flush(doc, now);
+        self.update_timelines(doc, now);
         if !self.canvas.stale && self.canvas.frame.is_some() {
             return;
         }

@@ -37,6 +37,7 @@ impl View {
             let dppx = setup.scale;
             rsm_css::Device { media: MediaType::Print, width, height, dppx, prefers_dark: false, scrollbar_width: 0.0, ..base.clone() }
         };
+        let tied = self.hide_document_timelines(doc, now);
         let mut styles = self.styles.fork(device(setup.paper));
         // La primera, las de la izquierda y las demas de la derecha.
         let st = state(&self.ui, &self.shared, doc);
@@ -83,6 +84,9 @@ impl View {
         (self.svg_uses, self.svg_hidden) = (uses, hidden);
         self.canvas = canvas;
         (self.styles, self.layout, self.env) = (styles, layout, env);
+        if tied {
+            self.show_timelines();
+        }
         out
     }
 

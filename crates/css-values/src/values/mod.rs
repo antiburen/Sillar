@@ -10,6 +10,7 @@ mod scroll;
 mod svg;
 mod text;
 
+pub use crate::timeline::*;
 pub use contain::*;
 pub use decoration::*;
 pub use effects::*;
@@ -677,11 +678,7 @@ pub(crate) mod parsers {
     }
 
     pub fn durations(p: &mut Parser, cx: &Ctx) -> Option<List<Time>> {
-        p.comma_list(|p| {
-            // `auto` de animation-duration equivale a 0s sin linea de tiempo.
-            if p.keyword("auto") { Some(Time(0.0)) } else { Time::parse_duration(p, cx) }
-        })
-        .map(Into::into)
+        p.comma_list(|p| if p.keyword("auto") { Some(Time(0.0)) } else { Time::parse_duration(p, cx) }).map(Into::into)
     }
 
     pub fn decoration_thickness(p: &mut Parser, cx: &Ctx) -> Option<AutoLength> {

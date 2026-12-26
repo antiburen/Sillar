@@ -711,6 +711,38 @@ impl Layout {
         boxes.filter_map(|(_, b)| b.node).filter(|n| !self.is_root(*n)).filter(moves).collect()
     }
 
+    /// `node` es un contenedor con desplazamiento (tambien con `overflow: hidden`), aunque su
+    /// contenido no sobresalga. La raiz lo es siempre.
+    pub fn is_scroll_container(&self, node: NodeId) -> bool {
+        self.is_root(node) || self.tree.box_of(node).is_some_and(|b| self.scrolls_boxes(b))
+    }
+
+    fn scrolls_boxes(&self, b: u32) -> bool {
+        let x = self.tree.b(b);
+        is_scroller(self.tree.paint_style(b)) && !x.is(OVERFLOW_TO_VIEWPORT) && x.kind != Kind::Table
+    }
+
+    /// El contenedor con desplazamiento mas cercano que encierra a `node` por sus bloques
+    /// contenedores; si es el del documento, `root`. `None` si `node` no tiene caja.
+    pub fn scroll_container_of(&self, node: NodeId, root: NodeId) -> Option<NodeId> {
+        let (g, rects) = self.local_rects(node)?;
+        let mut i = g.placed[rects.first()?.0 as usize].parent;
+        while i != NONE {
+            let p = g.placed[i as usize];
+            let c = self.store.get(p.frag);
+            if c.flags & frag_flag::VIEWPORT != 0 {
+                break;
+            }
+            if self.scrolls_boxes(c.bx)
+                && let Some(n) = self.tree.b(c.bx).node
+            {
+                return Some(n);
+            }
+            i = p.parent;
+        }
+        Some(root)
+    }
+
     /// A que sigue un elemento cuando se desplaza el documento; `None` si se mueve con el.
     pub fn anchor_of(&self, node: NodeId) -> Option<Anchor> {
         let (g, rects) = self.local_rects(node)?;

@@ -146,6 +146,8 @@ crate rsm-webapi-ws 5 rsm-js rsm-webapi-core rsm-webapi-host
 crate rsm-webapi-net 5 rsm-url rsm-html rsm-js rsm-webapi-host rsm-webapi-core
 # El almacen de las imagenes de una pagina: encima de rsm-svg y debajo del motor.
 crate rsm-pictures   5  rsm-gfx rsm-image rsm-svg rsm-text
+# Que caja sigue cada animacion ligada a un desplazamiento y cuanto lleva recorrido.
+crate rsm-scroll-timeline 5 rsm-anim rsm-css rsm-dom rsm-layout
 # Generador de PDF de lo que se imprime (rsm-pdf solo en pruebas, para abrir lo que sale).
 crate rsm-print      5  rsm-codec rsm-gfx rsm-text rsm-compose dev:rsm-css dev:rsm-image dev:rsm-pdf
 # Capa 6: lo que usa un area de la capa 5. Los decodificadores de WebCodecs, sobre sus datos.
@@ -167,7 +169,7 @@ crate rsm-engine-host 7 rsm-drag rsm-engine-media rsm-formvalue rsm-gfx rsm-js r
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
 # rsm-sys (docs/CRATE-SPLIT.md).
 crate rsm-engine-svg 6 rsm-css rsm-dom rsm-gfx rsm-layout rsm-smil rsm-svg rsm-text rsm-webapi-host
-crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-host rsm-engine-svg rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
+crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-scroll-timeline rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-host rsm-engine-svg rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
 crate rsm-host       8  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-drag rsm-headerpolicy rsm-html rsm-opfs rsm-host-sw

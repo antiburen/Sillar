@@ -528,7 +528,7 @@ impl Doc {
         let s = self.dom.script()?;
         // `drain` da como mucho `MAX_DRAIN_ROUNDS` vueltas: lo que quede en la cola (una ristra de
         // scripts ya llegados, donde ejecutar uno pide el siguiente) sigue en la vuelta inmediata.
-        if !self.loads.is_empty() || !self.view.anims.events.is_empty() || !s.q.borrow().is_idle() {
+        if !self.loads.is_empty() || !self.view.anims.events.is_empty() || self.view.anims.crossed_end() || !s.q.borrow().is_idle() {
             return Some(now);
         }
         let at = s.window.next_wakeup().map(|ms| if ms <= 0.0 { now } else { s.instant(ms).max(now) });
@@ -593,7 +593,7 @@ impl Doc {
         }
         // Las promesas `finished` de las animaciones que un script tiene en la mano se resuelven
         // antes que los eventos de CSS.
-        if !self.view.anims.events.is_empty() {
+        if !self.view.anims.events.is_empty() || self.view.anims.take_crossed_end() {
             self.js(|w| w.update_css_animations());
         }
         for e in std::mem::take(&mut self.view.anims.events) {
@@ -676,6 +676,20 @@ impl Doc {
         let ms = s.now_ms();
         self.video_frame_callbacks(ms);
         self.drain(host);
+        // Las lineas de desplazamiento se miden antes de los callbacks del fotograma, que ven
+        // ya sus valores (scroll-animations-1 5.1).
+        if self.view.anims.has_timelines() {
+            let at = self.now();
+            self.view.flush(self.dom.doc(), at);
+            if self.view.sample_timelines(self.dom.doc(), at) {
+                host.request_frame();
+            }
+            // `finished` y `playState` cambian al llegar al final aunque no haya sucesos.
+            if self.view.anims.take_crossed_end() {
+                self.js(|w| w.update_css_animations());
+                self.drain(host);
+            }
+        }
         let Some(s) = self.dom.script() else { return };
         if s.window.wants_animation_frame() {
             let ms = s.now_ms();

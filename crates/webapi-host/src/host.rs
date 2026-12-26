@@ -1076,6 +1076,9 @@ pub struct CssAnimation {
     pub order: u32,
     /// Tiempo actual.
     pub time: f32,
+    /// `None` con el reloj; con una linea de desplazamiento, la fraccion recorrida (`None` si
+    /// no tiene recorrido).
+    pub timeline: Option<Option<f32>>,
     pub paused: bool,
     pub rate: f32,
     /// Cambia cada vez que el reloj cambia sin que el script lo sepa.

@@ -23,9 +23,11 @@
 //! siempre sustituyen.
 
 use crate::limits::MAX_ANIMATIONS;
+pub use crate::timeline::TimelineState;
+use crate::timeline::{Link, unlink, whole};
 use rsm_css::values::{
-    AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, Display, Easing, IterationCount, TransitionBehavior,
-    TransitionProperty,
+    AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, AnimationTimeline, Display, Easing, IterationCount,
+    TransitionBehavior, TransitionProperty,
 };
 use rsm_css::{
     AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframesRule, LonghandId, ParseOptions, PropertyId, PropertyValue,
@@ -40,12 +42,12 @@ use std::time::{Duration, Instant};
 /// Reloj de una transicion o animacion: su tiempo actual avanza desde `offset` a `rate` veces
 /// el del documento.
 #[derive(Clone, Copy)]
-struct Clock {
-    start: Instant,
-    offset: f32,
-    rate: f32,
+pub(crate) struct Clock {
+    pub(crate) start: Instant,
+    pub(crate) offset: f32,
+    pub(crate) rate: f32,
     /// Instante en el que se detuvo.
-    paused: Option<Instant>,
+    pub(crate) paused: Option<Instant>,
 }
 
 impl Clock {
@@ -53,7 +55,7 @@ impl Clock {
         Clock { start: now, offset: 0.0, rate: 1.0, paused: None }
     }
 
-    fn time(&self, now: Instant) -> f32 {
+    pub(crate) fn time(&self, now: Instant) -> f32 {
         self.offset + self.paused.unwrap_or(now).saturating_duration_since(self.start).as_secs_f32() * self.rate
     }
 
@@ -79,8 +81,8 @@ impl Clock {
 
 /// Por lo que un script conoce una transicion o animacion de CSS.
 #[derive(Clone, Copy, Default)]
-struct Handle {
-    id: u64,
+pub(crate) struct Handle {
+    pub(crate) id: u64,
     /// Cambia cada vez que lo hace su reloj.
     rev: u32,
 }
@@ -129,28 +131,30 @@ struct OwnTiming {
     fill: Option<AnimationFillMode>,
 }
 
-struct Animation {
-    name: Rc<str>,
-    clock: Clock,
-    handle: Handle,
+pub(crate) struct Animation {
+    pub(crate) name: Rc<str>,
+    pub(crate) clock: Clock,
+    pub(crate) handle: Handle,
     /// Un script la detuvo o la puso en marcha: `animation-play-state` ya no manda.
     own_play: bool,
     /// Un script le puso tiempos (`updateTiming`): las propiedades CSS ya no los cambian.
     own_timing: OwnTiming,
     /// Un script la cancelo. Sigue aqui para que su nombre no la vuelva a empezar.
-    cancelled: bool,
-    duration: f32,
-    delay: f32,
-    count: f32,
+    pub(crate) cancelled: bool,
+    pub(crate) duration: f32,
+    pub(crate) delay: f32,
+    pub(crate) count: f32,
     direction: AnimationDirection,
     fill: AnimationFillMode,
     easing: Easing,
     composite: AnimationComposition,
     frames: Vec<Frame>,
-    over: bool,
+    pub(crate) over: bool,
     /// Ya empezo su fase activa (se aviso con `animationstart`) y vuelta en la que va.
     started: bool,
-    turn: f32,
+    pub(crate) turn: f32,
+    /// La linea de desplazamiento que sigue en lugar del reloj (las de CSS).
+    pub(crate) link: Option<Box<Link>>,
     /// Curva del progreso de cada vuelta (la `easing` de `Element.animate()`).
     progress_easing: Option<Easing>,
     /// Regla `@keyframes` y estilo del elemento con que se resolvieron `frames` (las de CSS):
@@ -175,10 +179,10 @@ struct Before {
 }
 
 #[derive(Default)]
-struct Target {
+pub(crate) struct Target {
     transitions: HashMap<LonghandId, Transition>,
     custom_transitions: HashMap<Rc<str>, Transition<Custom>>,
-    animations: Vec<Animation>,
+    pub(crate) animations: Vec<Animation>,
 }
 
 /// Los valores de un elemento en un instante.
@@ -233,7 +237,13 @@ pub struct CssFrame {
 #[derive(Default)]
 #[doc(hidden)] // interno de rsm-engine
 pub struct Animations {
-    targets: HashMap<Key, Target>,
+    pub(crate) targets: HashMap<Key, Target>,
+    /// Los que tienen alguna animacion que sigue una linea de desplazamiento.
+    pub(crate) linked: HashSet<Key>,
+    /// Hay una ligada nueva, o un script movio una: toca medir aunque nada se haya desplazado.
+    pub(crate) unmeasured: bool,
+    /// Alguna ligada llego al final o salio de el desde que se pregunto.
+    pub(crate) crossed: bool,
     /// Estilo anterior de cada elemento con estilo (el "before-change style" de CSS Transitions)
     /// y el de sus pseudoelementos.
     before: HashMap<NodeId, Before>,
@@ -364,7 +374,7 @@ impl Animations {
                     events.push(Event { node, pseudo, kind: "transitioncancel", name: name.clone(), elapsed: x.active(now), id: x.handle.id });
                     remember(done, as_cancelled(x.info((node, pseudo), name.clone(), now)));
                 }
-                for a in t.animations.iter().filter(|a| !a.over && !a.cancelled) {
+                for a in t.animations.iter().filter(|a| a.cancels()) {
                     events.push(Event { node, pseudo, kind: "animationcancel", name: a.name.clone(), elapsed: a.active(now), id: a.handle.id });
                     remember(done, as_cancelled(a.info((node, pseudo), 0, now)));
                 }
@@ -519,6 +529,7 @@ impl Animations {
             over: false,
             started: false,
             turn: 0.0,
+            link: None,
             progress_easing,
             source: None,
         };
@@ -570,7 +581,7 @@ impl Animations {
             }
         }
         for id in changed.into_iter().take(room) {
-            if (LonghandId::transition_property.index()..=LonghandId::animation_composition.index()).contains(&id.index()) {
+            if (LonghandId::transition_property.index()..=LonghandId::scroll_timeline_axis.index()).contains(&id.index()) {
                 continue;
             }
             let Some((i, _)) = listed(id) else { continue };
@@ -701,6 +712,7 @@ impl Animations {
             let same = |o: &Animation| o.source.as_ref().is_some_and(|(r, b)| Rc::ptr_eq(r, &rule) && (Rc::ptr_eq(b, st) || **b == **st));
             let reuse = kept.as_mut().filter(|o| same(o)).map(|o| std::mem::take(&mut o.frames));
             let stop = a.animation_play_state.cycle(i) == Some(&AnimationPlayState::Paused);
+            let old_link = kept.as_mut().and_then(|o| o.link.take());
             let mut run = match &kept {
                 Some(o) => (o.clock, o.handle, o.own_play, o.own_timing, o.cancelled, o.over, o.started, o.turn),
                 None => {
@@ -711,15 +723,35 @@ impl Animations {
             if !run.2 && run.0.set_paused(stop, now) && kept.is_some() {
                 run.1.rev = run.1.rev.wrapping_add(1);
             }
-            let (clock, handle, own_play, own_timing, cancelled, over, started, turn) = run;
+            let (mut clock, handle, own_play, own_timing, cancelled, over, started, turn) = run;
             // Lo que dio un script con `updateTiming` manda sobre el estilo.
-            let duration = own_timing.duration.unwrap_or_else(|| a.animation_duration.cycle(i).map_or(0.0, |d| d.0).max(0.0));
+            let timeline = a.animation_timeline.cycle(i).cloned().unwrap_or(AnimationTimeline::Auto);
+            let given = own_timing.duration.or_else(|| a.animation_duration.cycle(i).and_then(|d| d.0).map(|d| d.0.max(0.0)));
             let delay = own_timing.delay.unwrap_or_else(|| a.animation_delay.cycle(i).map_or(0.0, |d| d.0));
             let count = own_timing.count.unwrap_or_else(|| match a.animation_iteration_count.cycle(i) {
                 Some(IterationCount::Infinite) => f32::INFINITY,
                 Some(IterationCount::Number(v)) => v.max(0.0),
                 None => 1.0,
             });
+            // Con `auto`, una ligada reparte la linea entre sus vueltas y los retrasos en segundos
+            // no cuentan.
+            let (duration, delay) = match given {
+                // Repartir la linea entre vueltas sin fin deja cada una en cero.
+                Some(_) if timeline != AnimationTimeline::Auto && !count.is_finite() => (0.0, 0.0),
+                Some(d) => (d, delay),
+                None if timeline != AnimationTimeline::Auto => (if count > 0.0 { count.recip() } else { 0.0 }, 0.0),
+                None => (0.0, delay),
+            };
+            let unlinked = old_link.as_ref().filter(|_| timeline == AnimationTimeline::Auto);
+            if let Some(old) = unlinked {
+                unlink(&mut clock, old, whole(delay, duration, count), now);
+            }
+            let mut link = Link::new(timeline, old_link);
+            if let Some(link) = &mut link {
+                link.shared_out = given.is_none();
+                self.linked.insert(key);
+                self.unmeasured |= link.state == TimelineState::Inactive;
+            }
             let direction = own_timing.direction.or_else(|| a.animation_direction.cycle(i).copied()).unwrap_or(AnimationDirection::Normal);
             let fill = own_timing.fill.or_else(|| a.animation_fill_mode.cycle(i).copied()).unwrap_or(AnimationFillMode::None);
             let frames = match reuse {
@@ -747,13 +779,14 @@ impl Animations {
                 over,
                 started,
                 turn,
+                link,
                 progress_easing: None,
                 source: Some((rule.clone(), st.clone())),
             });
         }
         list.reverse();
         // Las que salieron de `animation-name` sin acabar se cancelan.
-        for o in old.iter().filter(|o| !o.over && !o.cancelled) {
+        for o in old.iter().filter(|o| o.cancels()) {
             self.events.push(Event { node, pseudo, kind: "animationcancel", name: o.name.clone(), elapsed: o.active(now), id: o.handle.id });
             remember(&mut self.done, as_cancelled(o.info((node, pseudo), 0, now)));
         }
@@ -778,6 +811,10 @@ impl Animations {
             for a in t.animations.iter_mut().filter(|a| !a.cancelled) {
                 let was = a.over;
                 a.sample(now, &registry, None, &mut out);
+                if a.link.is_some() {
+                    a.link_events(node, pseudo, now, &mut self.events);
+                    continue;
+                }
                 let local = a.local(now);
                 let active_len = a.duration * a.count;
                 if !a.started && (local >= 0.0 || a.over) {
@@ -924,7 +961,8 @@ impl Animations {
             for (name, x) in &mut t.custom_transitions {
                 out.push(x.info(key, name.clone(), now));
             }
-            for (i, a) in t.animations.iter_mut().enumerate().filter(|(_, a)| !a.cancelled) {
+            let shown = |a: &Animation| !a.cancelled && !a.link.as_ref().is_some_and(|l| l.state == TimelineState::Missing);
+            for (i, a) in t.animations.iter_mut().enumerate().filter(|(_, a)| shown(a)) {
                 out.push(a.info(key, i, now));
             }
         }
@@ -997,6 +1035,7 @@ impl Animations {
                             a.over = false;
                         }
                         a.handle.rev = a.handle.rev.wrapping_add(1);
+                        self.unmeasured |= a.link.is_some();
                     }
                     CssControl::Timing { delay, duration, count, direction, fill } => {
                         let own = &mut a.own_timing;
@@ -1126,6 +1165,7 @@ impl<V: Clone + PartialEq> Transition<V> {
             name,
             order: self.generation,
             time,
+            timeline: None,
             paused: self.clock.paused.is_some(),
             rate: self.clock.rate,
             rev: self.handle.rev,
@@ -1183,12 +1223,12 @@ impl Transition<Custom> {
 
 impl Animation {
     /// Tiempo local desde el final del retraso (negativo mientras dura).
-    fn local(&self, now: Instant) -> f32 {
-        self.clock.time(now) - self.delay
+    pub(crate) fn local(&self, now: Instant) -> f32 {
+        self.time(now) - self.delay
     }
     /// Avanza con el tiempo.
     fn moving(&self) -> bool {
-        !self.over && !self.cancelled && self.clock.paused.is_none()
+        !self.over && !self.cancelled && self.clock.paused.is_none() && self.link.is_none()
     }
     fn info(&self, (node, pseudo): Key, index: usize, now: Instant) -> CssAnimation {
         CssAnimation {
@@ -1198,13 +1238,15 @@ impl Animation {
             transition: false,
             name: self.name.clone(),
             order: index as u32,
-            time: self.clock.time(now),
+            time: self.time(now),
             paused: self.clock.paused.is_some(),
             rate: self.clock.rate,
             rev: self.handle.rev,
             delay: self.delay,
-            duration: self.duration,
+            duration: if self.link.as_ref().is_some_and(|l| l.shared_out) { 0.0 } else { self.duration },
             count: self.count,
+            // Si no dura nada, su final es el principio: esta acabada donde haya recorrido.
+            timeline: self.link.as_ref().map(|l| l.progress().map(|p| if self.count.is_finite() && self.whole() <= 0.0 { 1.0 } else { p })),
             direction: self.direction,
             fill: self.fill,
             easing: Easing::Linear,
@@ -1225,6 +1267,11 @@ impl Animation {
         let active = if self.duration > 0.0 { self.duration * self.count } else { 0.0 };
         // Un script puede volver atras en una que ya habia acabado.
         self.over = false;
+        // Sin linea no hace nada.
+        if self.link.as_ref().is_some_and(|l| l.progress().is_none()) {
+            return;
+        }
+        let at_end = self.at_timeline_end() && t >= active;
         let backwards = matches!(self.fill, AnimationFillMode::Backwards | AnimationFillMode::Both);
         let forwards = matches!(self.fill, AnimationFillMode::Forwards | AnimationFillMode::Both);
         let overall = if t < 0.0 {
@@ -1233,17 +1280,18 @@ impl Animation {
             }
             0.0
         } else if t >= active {
-            self.over = true;
-            if !forwards {
+            self.over = !at_end;
+            if !forwards && !at_end {
                 return;
             }
-            if self.count.is_finite() { self.count } else { 0.0 }
+            // Sin fin y de duracion cero queda en el final de una vuelta (web-animations-1).
+            if self.count.is_finite() { self.count } else { 1.0 }
         } else {
             t / self.duration
         };
         // Al acabar justo en el final de una vuelta, vale el final y no el principio de otra.
         let (mut turn, mut p) = (overall.floor(), overall.fract());
-        if self.over && p == 0.0 && overall > 0.0 {
+        if (self.over || at_end) && p == 0.0 && overall > 0.0 {
             (turn, p) = (turn - 1.0, 1.0);
         }
         let odd = turn as u64 % 2 == 1;

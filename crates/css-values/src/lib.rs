@@ -36,5 +36,6 @@ pub mod registered;
 pub mod shape;
 #[doc(hidden)]
 pub mod shorthand;
+mod timeline;
 pub mod values;
 mod written;

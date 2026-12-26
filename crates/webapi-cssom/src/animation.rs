@@ -152,6 +152,11 @@ fn record(cx: &Cx, rt: &mut Runtime, a: &CssAnimation) -> Res<Value> {
         Value::boolean(a.finished),
         Value::boolean(a.cancelled),
         Value::boolean(a.removed),
+        match a.timeline {
+            None => Value::UNDEFINED,
+            Some(None) => Value::NULL,
+            Some(Some(p)) => Value::number(f64::from(p)),
+        },
     ];
     array(rt, &items)
 }
