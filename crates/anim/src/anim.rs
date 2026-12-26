@@ -30,8 +30,8 @@ use rsm_css::values::{
     RangeBound, TimelineRangeName, TransitionBehavior, TransitionProperty,
 };
 use rsm_css::{
-    AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframeOffset, KeyframesRule, LonghandId, ParseOptions, PropertyId,
-    PropertyValue, PseudoElement, Registry, StyleEngine, interpolate,
+    AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframesRule, LonghandId, ParseOptions, PropertyId, PropertyValue,
+    PseudoElement, Registry, StyleEngine, interpolate,
 };
 use rsm_dom::{Document, NodeId};
 use rsm_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
@@ -504,21 +504,29 @@ impl Animations {
                 .keyframes
                 .iter()
                 .take(256)
-                .map(|(at, easing, css)| {
+                .map(|(offset, easing, css)| {
                     let css = match easing {
                         Some(e) => format!("{css};animation-timing-function:{e}"),
                         None => css.clone(),
                     };
-                    Keyframe { offsets: vec![KeyframeOffset::plain(at.clamp(0.0, 1.0))], block: block(&css) }
+                    let mut offset = *offset;
+                    if offset.range.is_none() {
+                        offset.at = offset.at.clamp(0.0, 1.0);
+                    }
+                    Keyframe { offsets: vec![offset], block: block(&css) }
                 })
                 .collect(),
         };
-        let mut frames = place(frames(doc, styles, state, (n, spec.pseudo), &rule), None, 0.0, &base);
+        let mut declared = frames(doc, styles, state, (n, spec.pseudo), &rule);
         // Sin curva propia, cada tramo es lineal (en CSS seria la de la animacion).
         let linear = Easing::Linear;
-        for f in &mut frames {
+        for f in &mut declared {
             f.easing.get_or_insert_with(|| linear.clone());
         }
+        // Con tramos con nombre los fotogramas se vuelven a situar cuando la linea cambia.
+        let ranged: Option<Rc<[Frame]>> = declared.iter().any(|f| f.range.is_some()).then(|| declared.as_slice().into());
+        let source = ranged.as_ref().map(|_| (Rc::new(rule), base.clone()));
+        let frames = place(declared, None, 0.0, &base);
         let progress_easing = styles
             .computed_style(doc, state, n, Some(&block(&format!("animation-timing-function:{}", spec.easing))))
             .and_then(|st| st.animation.animation_timing_function.first().cloned())
@@ -534,7 +542,7 @@ impl Animations {
         });
         self.scripted_linked += usize::from(link.is_some());
         self.unmeasured |= link.is_some();
-        let anim = Animation {
+        let mut anim = Animation {
             name: "".into(),
             clock: Clock { start: now, offset: spec.current_time, rate: spec.rate, paused: spec.paused.then_some(now) },
             handle: Handle::default(),
@@ -549,14 +557,16 @@ impl Animations {
             easing: linear,
             composite: AnimationComposition::Replace,
             frames,
-            ranged: None,
+            ranged,
             over: false,
             started: false,
             turn: 0.0,
             link,
             progress_easing,
-            source: None,
+            source,
         };
+        // Con lo que la linea de antes ya tuviera medido.
+        anim.place_frames();
         match pos {
             Some(i) => {
                 self.scripted[i].anim = anim;
@@ -1613,7 +1623,7 @@ fn place(mut out: Vec<Frame>, ranges: Option<&NamedRanges>, lead: f32, base: &Co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_css::{Device, NoState, Origin, ParseOptions, StyleSheet};
+    use rsm_css::{Device, KeyframeOffset, NoState, Origin, ParseOptions, StyleSheet};
 
     fn setup(css: &str) -> (Document, StyleEngine, NodeId, Animations) {
         let doc = rsm_html::parse_document("<div id=a>x</div>", rsm_html::ParserOptions::default());
@@ -1856,7 +1866,7 @@ mod tests {
         let t0 = Instant::now();
         let mut spec = ScriptAnimation {
             pseudo: None,
-            keyframes: vec![(0.0, None, "opacity:0".into()), (1.0, None, "opacity:.5".into())],
+            keyframes: vec![(KeyframeOffset::plain(0.0), None, "opacity:0".into()), (KeyframeOffset::plain(1.0), None, "opacity:.5".into())],
             duration: 1.0,
             delay: 0.0,
             iterations: 1.0,

@@ -224,11 +224,48 @@
       }
       return out;
     };
+    const badOffset = () => new TE('Offsets must be null or in the range [0,1].');
+    const badRange = () => new TE('A timeline range offset must be a range name and a percentage.');
+    const fraction = n => { if (!(n >= 0 && n <= 1)) throw badOffset(); return n; };
+    const percentage = v => {
+      let n;
+      try { n = v.to('percent').value; } catch (e) { throw badRange(); }
+      if (!isFin(n)) throw badRange();
+      return n;
+    };
+    // Una posicion (web-animations-2 4.10.2): un numero de 0 a 1, `null`, o `{ name, pct }` en un
+    // tramo con nombre, donde el porcentaje puede salirse.
     const offsetOf = v => {
       if (v === null || v === undefined) return null;
-      const n = Num(v);
-      if (!(n >= 0 && n <= 1)) throw new TE('Offsets must be null or in the range [0,1].');
-      return n;
+      if (typeof v === 'number') return fraction(v);
+      // Lo que no es numero ni objeto es texto, como en la union de Web IDL.
+      if (typeof v !== 'object' && typeof v !== 'function') {
+        const text = lower(trim(Str(v)));
+        if (text === 'from' || text === 'to') return text === 'to' ? 1 : 0;
+        const n = Num(text);
+        if (text !== '' && n === n) return fraction(n);
+        const found = apply(hostParseRange, H, [text, false]);
+        if (found === null || found === 'normal') throw badOffset();
+        let lp;
+        try { lp = g.CSSNumericValue.parse(found[1]); } catch (e) { throw badRange(); }
+        if (found[0] === null) return fraction(percentage(lp) / 100);
+        // Aqui el porcentaje no se puede omitir.
+        if (!exec(/\s/, text)) throw badRange();
+        return { __proto__: null, name: found[0], pct: percentage(lp) };
+      }
+      if (v instanceof g.CSSNumericValue) return fraction(percentage(v) / 100);
+      const offset = v.offset, name = v.rangeName;
+      if (!(offset instanceof g.CSSNumericValue)) throw badRange();
+      const pct = percentage(offset);
+      if (name === undefined || name === null) return fraction(pct / 100);
+      const wanted = Str(name), found = apply(hostParseRange, H, [wanted + ' 0%', false]);
+      if (found === null || found === 'normal' || found[0] !== wanted) throw badRange();
+      return { __proto__: null, name: wanted, pct };
+    };
+    const place = (frame, v) => {
+      const o = offsetOf(v);
+      if (o !== null && typeof o === 'object') frame.range = o;
+      else frame.offset = o;
     };
     // `composite`: como se compone cada fotograma con lo que hay debajo; `auto`, lo del efecto.
     const COMPOSITES = { __proto__: null, replace: 1, add: 1, accumulate: 1 };
@@ -237,7 +274,7 @@
       if (!COMPOSITES[c] && !(auto && c === 'auto')) throw new TE(`The provided value '${c}' is not a valid enum value of type CompositeOperation${auto ? 'OrAuto' : ''}.`);
       return c;
     };
-    const frameOf = (offset, easing, composite) => ({ __proto__: null, offset, easing, composite, props: new MapC(), at: undefined, computed: undefined });
+    const frameOf = (offset, easing, composite) => ({ __proto__: null, offset, range: null, easing, composite, props: new MapC(), at: undefined, computed: undefined });
     const push = (a, v) => { a[a.length] = v; };
     // La secuencia que entrega la pagina se recorre con su iterador, como en la plataforma: en estos
     // guiones un array corriente se recorre con el de fabrica.
@@ -252,7 +289,7 @@
           if (typeof f !== 'object') throw new TE('Keyframes must be objects.');
           const frame = frameOf(null, 'linear', 'auto'), keys = keysOf(f);
           for (let i = 0; i < keys.length; i++) { const k = keys[i]; if (!skip(k) && f[k] !== undefined) mapSet(frame.props, cssName(k), Str(f[k])); }
-          frame.offset = offsetOf(f.offset);
+          place(frame, f.offset);
           frame.easing = f.easing === undefined ? 'linear' : Str(f.easing);
           frame.composite = f.composite === undefined ? 'auto' : compositeOf(f.composite, true);
           push(out, frame);
@@ -278,8 +315,11 @@
           }
         }
         const offs = kf.offset, eas = kf.easing;
-        if (isArray(offs)) { for (let i = 0; i < offs.length && i < out.length; i++) out[i].offset = offsetOf(offs[i]); }
-        else if (offs !== undefined && out.length) out[0].offset = offsetOf(offs);
+        // El texto y los diccionarios se analizan aunque no quede fotograma al que darlos
+        // (web-animations-2 4.10.2); un numero que sobra no se mira.
+        const give = (i, v) => { if (i < out.length) place(out[i], v); else if (typeof v !== 'number') offsetOf(v); };
+        if (isArray(offs)) each(offs, (v, i) => { give(i, v); });
+        else if (offs !== undefined) give(0, offs);
         if (isArray(eas)) { if (eas.length) each(out, (f, i) => { f.easing = Str(eas[i % eas.length]); }); }
         else if (eas !== undefined) each(out, f => { f.easing = Str(eas); });
         const com = kf.composite;
@@ -290,9 +330,14 @@
       }
       let last = -Infinity;
       each(out, f => { if (f.offset !== null) { if (f.offset < last) throw new TE('Offsets must be monotonically non-decreasing.'); last = f.offset; } });
-      // Posiciones calculadas: extremos en 0 y 1 y el resto repartido entre las conocidas.
-      const c = bare();
-      each(out, f => push(c, f.computed !== undefined ? f.computed : f.offset));
+      // Posiciones calculadas: extremos en 0 y 1 y el resto repartido entre las conocidas. Las de
+      // un tramo con nombre no cuentan: dependen de la linea.
+      const c = bare(), plain = bare();
+      each(out, f => {
+        if (f.range) { f.computed = null; return; }
+        push(plain, f);
+        push(c, f.computed !== undefined ? f.computed : f.offset);
+      });
       if (c.length > 1 && c[0] === null) c[0] = 0;
       if (c.length && c[c.length - 1] === null) c[c.length - 1] = 1;
       for (let i = 1; i < c.length; i++) {
@@ -302,7 +347,7 @@
         for (let k = i; k < j; k++) c[k] = c[i - 1] + (c[j] - c[i - 1]) * (k - i + 1) / (j - i + 1);
         i = j;
       }
-      each(out, (f, i) => { f.computed = c[i]; });
+      each(plain, (f, i) => { f.computed = c[i]; });
       return out;
     };
 
@@ -383,8 +428,8 @@
       const out = bare();
       each(apply(hostFrames, H, [id]), f => {
         // En un tramo con nombre la posicion es el tramo y su porcentaje, y la calculada, donde cae.
-        const offset = f[4] ? { rangeName: f[4][0], offset: g.CSS.percent(f[4][1]) } : f[0];
-        const frame = frameOf(offset, f[1], f[3]);
+        const frame = frameOf(f[4] ? null : f[0], f[1], f[3]);
+        if (f[4]) frame.range = { __proto__: null, name: f[4][0], pct: f[4][1] };
         // `NaN`: en un tramo que la linea no tiene.
         frame.computed = isFin(f[0]) ? f[0] : null;
         each(f[2], pair => mapSet(frame.props, pair[0], pair[1]));
@@ -497,7 +542,10 @@
       getKeyframes() {
         const s = ef(this), out = [];
         each(framesOf(s), (f, i) => {
-          const o = { offset: f.offset, computedOffset: f.computed, easing: f.easing, composite: f.composite };
+          const r = f.range;
+          // Las de CSS ya traen del motor donde caen; las de guion se preguntan a la linea.
+          const offset = r ? { rangeName: r.name, offset: g.CSS.percent(r.pct) } : f.offset;
+          const o = { offset, computedOffset: r && !s.css ? rangedAt(s, r) : f.computed, easing: f.easing, composite: f.composite };
           mapEach(f.props, (v, k) => own_(o, jsName(k), v));
           own_(out, i, o);
         });
@@ -667,6 +715,18 @@
       if (!l) return now() - E.get(s.line).origin;
       const at = seen(s, l)[1];
       return at === null ? null : at * 100;
+    };
+    // Donde cae, en el progreso de una vuelta, un fotograma en un tramo con nombre del efecto `e`;
+    // `null` si su linea no lo tiene (solo las de vista tienen tramos).
+    const rangedAt = (e, r) => {
+      const a = e.anim ? st(e.anim) : null, l = a && prog(a);
+      if (!l || l.kind !== 1) return null;
+      const held = seen(a, l), from = r.name + ' 0%', to = r.name + ' 100%';
+      const named = sample(l, from + '|' + to, from, to), length = held[3] - held[2];
+      if (named[1] === null || !(length > 1e-9)) return null;
+      const t = shared(e.timing, 1), total = t.delay + t.duration, lead = isFin(total) && total > 0 ? t.delay / total : 0;
+      const x = ((named[2] + (named[3] - named[2]) * r.pct / 100 - held[2]) / length - lead) / (1 - lead);
+      return isFin(x) ? +precise(x, 6) : null;
     };
     const effEnd = s => {
       if (!s.effect) return 0;
@@ -944,14 +1004,15 @@
       const frames = [];
       let count = 0;
       each(framesOf(e), f => {
-        if (!e.target || !mapSize(f.props) || f.computed === null) return;
+        const r = f.range;
+        if (!e.target || !mapSize(f.props) || (f.computed === null && !r)) return;
         let css = '';
         // Las propiedades `animation-*` de un fotograma no se animan: las de tiempo y composicion
         // que lleva la declaracion son las de sus campos.
         mapEach(f.props, (v, k) => { if (k !== 'animation-composition' && k !== 'animation-timing-function') css += (css === '' ? '' : ';') + k + ':' + v; });
         const composite = f.composite === 'auto' ? e.composite : f.composite;
         if (composite && composite !== 'replace') css += ';animation-composition:' + composite;
-        own_(frames, count++, [f.computed, f.easing === 'linear' ? null : f.easing, css]);
+        own_(frames, count++, [r ? r.pct / 100 : f.computed, f.easing === 'linear' ? null : f.easing, css, r && r.name]);
       });
       const unit = l ? 1 : 1000;
       hostSet(node, s.id, { __proto__: null, pe: (e.target && e.pseudo) || '', k: frames, d: dur(t) / unit, de: t.delay / unit, it: t.iterations, dir: t.direction, fill: fill(t), e: t.exact || t.easing, t: ct / unit, r: s.rate, p: l ? s.paused : s.paused || s.hold !== null || s.start === null, l: link });

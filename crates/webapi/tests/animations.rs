@@ -48,7 +48,13 @@ fn animate_avanza_y_termina() {
     {
         let m = sh.animations.borrow();
         let s = m.values().next().unwrap().as_ref().unwrap();
-        assert_eq!(s.keyframes, vec![(0.0, None, "opacity:0".to_string()), (1.0, None, "opacity:1;transform:scale(2)".to_string())]);
+        assert_eq!(
+            s.keyframes,
+            vec![
+                (rsm_css::KeyframeOffset::plain(0.0), None, "opacity:0".to_string()),
+                (rsm_css::KeyframeOffset::plain(1.0), None, "opacity:1;transform:scale(2)".to_string())
+            ]
+        );
         assert_eq!(
             (s.duration, s.fill, s.direction, s.easing.as_str(), s.paused, s.rate),
             (0.2, AnimationFillMode::Forwards, AnimationDirection::Normal, "ease-out", false, 1.0)

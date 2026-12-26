@@ -492,6 +492,83 @@ fn mil_animate_no_miden_ni_disenan_de_mas() {
     assert_eq!(run(&mut t, "all.filter(a => !a.pending && a.playState === 'running').length + ''"), "1000");
 }
 
+// La cubierta de `#t` va de 50 a 170 px de desplazamiento y la contenida de 70 a 150.
+const RANGED: &str = "var vt = new ViewTimeline({ subject: document.getElementById('t') }), el = document.getElementById('t'),
+    over = [{ offset: 'cover 0%', opacity: 0 }, { offset: { rangeName: 'cover', offset: CSS.percent(100) }, opacity: 1 }],
+    opts = { timeline: vt, rangeStart: 'contain 0%', rangeEnd: 'contain 100%', fill: 'both' },
+    ks = a => a.effect.getKeyframes().map(k => (typeof k.offset === 'object' && k.offset ? k.offset.rangeName + ' ' + at(k.offset.offset) : String(k.offset)) + '=' + (k.computedOffset === null ? null : +k.computedOffset.toFixed(6))).join(', ')";
+
+#[test]
+fn los_fotogramas_de_un_guion_van_en_tramos_con_nombre() {
+    let mut t = page("");
+    run(&mut t, RANGED);
+    assert_eq!(after(&mut t, "var a = el.animate(over, opts)", "ks(a)"), "cover 0%=-0.25, cover 100%=1.25");
+    for (y, opacity) in [(70, "0.167"), (110, "0.5"), (150, "0.833")] {
+        scroll(&mut t, y);
+        assert_eq!(run(&mut t, "op(el)"), opacity, "desplazado {y}");
+    }
+    // Con un retraso siguen clavados a su sitio del desplazamiento.
+    scroll(&mut t, 130);
+    assert_eq!(after(&mut t, "a.effect.updateTiming({ delay: 100, duration: 100 })", "[op(el), ks(a)].join(' ')"), "0.667 cover 0%=-1.5, cover 100%=1.5");
+    // En la del documento no hay tramos: no cuentan; al volver, si.
+    assert_eq!(after(&mut t, "a.timeline = document.timeline", "[op(el), ks(a)].join(' ')"), "1 cover 0%=null, cover 100%=null");
+    assert_eq!(after(&mut t, "a.effect.updateTiming({ delay: 0, duration: 'auto' }); a.timeline = vt", "op(el)"), "0.667");
+    // Ni en la de un desplazamiento.
+    assert_eq!(
+        after(&mut t, "a.cancel(); a = el.animate(over, { timeline: new ScrollTimeline({ source: s }), fill: 'both' })", "[op(el), ks(a)].join(' ')"),
+        "1 cover 0%=null, cover 100%=null"
+    );
+    // Las demas se reparten sin contarlos, y el orden entre ellos es libre.
+    assert_eq!(
+        after(&mut t, "a.cancel(); a = el.animate([{ offset: .2 }, over[0], {}, {}, over[1], { offset: .8, opacity: 1 }], opts)", "ks(a)"),
+        "0.2=0.2, cover 0%=-0.25, null=0.4, null=0.6, cover 100%=1.25, 0.8=0.8"
+    );
+    assert_eq!(run(&mut t, "a.effect.setKeyframes([{ offset: 'contain 75%' }, { offset: 'contain 25%' }]); ks(a)"), "contain 75%=0.75, contain 25%=0.25");
+    // Cambiar de fotogramas una que ya seguia la linea.
+    assert_eq!(
+        after(&mut t, "a.effect.setKeyframes({ opacity: [0, 1], offset: ['entry 0%', 'exit 100%'] })", "[op(el), ks(a)].join(' ')"),
+        "0.667 entry 0%=-0.25, exit 100%=1.25"
+    );
+}
+
+#[test]
+fn posiciones_de_fotograma_escritas_como_texto() {
+    let mut t = page("");
+    assert_eq!(
+        run(
+            &mut t,
+            "['0.5', '50%', 'calc(20% + 30%)', 'from', ' TO ', CSS.percent(25), { offset: CSS.percent(75) }]
+             .map(o => new KeyframeEffect(u, [{ offset: o }]).getKeyframes()[0].offset).join(' ')"
+        ),
+        "0.5 0.5 0.5 0 1 0.25 0.75"
+    );
+    for bad in [
+        "'-1'",
+        "'2'",
+        "'-10%'",
+        "'110%'",
+        "''",
+        "'entry'",
+        "'entry 3px'",
+        "'here 0%'",
+        "'cover 50% eureka'",
+        "'0.5 eureka'",
+        "CSS.px(1)",
+        "true",
+        "{ rangeName: 'Entry', offset: CSS.percent(0) }",
+        "{ rangeName: 'somewhere', offset: CSS.percent(0) }",
+        "{ rangeName: 'entry', offset: CSS.px(0) }",
+        "{ rangeName: 'entry' }",
+    ] {
+        let made = format!("try {{ new KeyframeEffect(u, [{{ offset: {bad} }}]); 'vale' }} catch (e) {{ e.name }}");
+        assert_eq!(run(&mut t, &made), "TypeError", "{bad}");
+    }
+    // Tambien sin ningun fotograma al que darlas; un numero que sobra no se mira.
+    let without = "['here 0%', ['2'], [{ rangeName: 'x', offset: CSS.percent(0) }], 2, [null, 5]]
+        .map(o => { try { new KeyframeEffect(u, { offset: o }); return 'vale' } catch (e) { return e.name } }).join(' ')";
+    assert_eq!(run(&mut t, without), "TypeError TypeError TypeError vale vale");
+}
+
 #[test]
 fn solo_paga_quien_usa_una_linea_de_desplazamiento() {
     let mut t = page("");

@@ -1054,8 +1054,9 @@ pub enum ClipboardOutcome {
 /// Animacion de `Element.animate()`, tal como la describe el script en este instante.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScriptAnimation {
-    /// Posicion (0 a 1), curva hasta el siguiente y declaraciones CSS de cada fotograma clave.
-    pub keyframes: Vec<(f32, Option<String>, String)>,
+    /// Posicion (de 0 a 1, o un tramo con nombre y su parte), curva hasta el siguiente y
+    /// declaraciones CSS de cada fotograma clave.
+    pub keyframes: Vec<(rsm_css::KeyframeOffset, Option<String>, String)>,
     /// Segundos.
     pub duration: f32,
     pub delay: f32,

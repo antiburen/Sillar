@@ -442,8 +442,9 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   documento y cajas con desplazamiento. Desde guiones: `ScrollTimeline`, `ViewTimeline`,
   `animate({timeline, rangeStart, rangeEnd})`, `new Animation(efecto, linea)`, `timeline`, `rangeStart` y `rangeEnd` de
   `Animation`, y los tiempos en tantos por ciento (`currentTime`, `startTime`, `getComputedTiming()`, los sucesos),
-  tambien en las de CSS. Faltan las posiciones con tramo en los fotogramas de un guion, `AnimationTimeline.play()`
-  (Chrome no lo tiene), `GroupEffect` y `trigger`. Un `rangeStart` con unidades que dependen de un elemento (`em`) se
+  tambien en las de CSS. Un fotograma de guion va tambien en un tramo (`offset: 'entry 10%'` o `{rangeName, offset}`;
+  su `computedOffset` es relativo al tramo de la animacion, y `null` si la linea no lo tiene). Faltan
+  `AnimationTimeline.play()` (Chrome no lo tiene), `GroupEffect` y `trigger`. Un `rangeStart` con unidades que dependen de un elemento (`em`) se
   rechaza. Cambiar la linea o los fotogramas clave de una de CSS desde un guion la deja en manos del guion: el estilo
   deja de mandarla y ya no da sus sucesos.
   `elapsedTime` de sus sucesos de CSS sale de los tiempos escritos, en segundos (la norma no fija la unidad con tantos

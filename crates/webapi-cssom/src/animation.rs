@@ -3,7 +3,7 @@
 
 use crate::timeline;
 use rsm_css::PseudoElement;
-use rsm_css::values::{AnimationDirection, AnimationFillMode, CssValue};
+use rsm_css::values::{AnimationDirection, AnimationFillMode, CssValue, TimelineRangeName};
 use rsm_js::{CallInfo, HostResult, Runtime, Value};
 use rsm_webapi_core::bind::*;
 use rsm_webapi_core::cx::{Cx, Res, UNDEF};
@@ -304,10 +304,14 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         let easing = if easing.is_nullish() { None } else { opt_str(cx, rt, easing)? };
         let css = rt.get_index(f, 2).map_err(|e| cx.jerr(e))?;
         let css = opt_str(cx, rt, css)?.unwrap_or_default();
+        // En un tramo con nombre, la posicion es la parte de ese tramo.
+        let range = rt.get_index(f, 3).map_err(|e| cx.jerr(e))?;
+        let range = if range.is_nullish() { None } else { opt_str(cx, rt, range)? };
+        let range = range.and_then(|n| TimelineRangeName::from_keyword(&n));
         if !at.is_finite() || css.len() > MAX_KEYFRAME_TEXT || easing.as_ref().is_some_and(|e| e.len() > 1024) {
             continue;
         }
-        keyframes.push((at, easing, css));
+        keyframes.push((rsm_css::KeyframeOffset { range, at }, easing, css));
     }
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
     let pseudo = prop_str(cx, rt, spec, "pe")?;

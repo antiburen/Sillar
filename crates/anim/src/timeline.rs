@@ -296,7 +296,9 @@ impl Animations {
             let named = a.has_ranged_frames();
             let rate = a.clock.rate;
             let Some(link) = &mut a.link else { return false };
-            if a.cancelled || (paused && link.clock == LinkClock::Auto && link.progress(rate).is_some()) {
+            // Una detenida ya medida conserva lo suyo, salvo que le falten sus tramos con nombre.
+            let measured = link.progress(rate).is_some() && (!named || link.ranges.is_some());
+            if a.cancelled || (paused && link.clock == LinkClock::Auto && measured) {
                 return true;
             }
             let found = resolve(&Query { node, pseudo, timeline: &link.timeline, range: &link.range, named });
