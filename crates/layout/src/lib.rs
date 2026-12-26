@@ -51,7 +51,7 @@ pub use islands::Island;
 pub use paginate::PageSlice;
 pub use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, box_transform, clip_rect, masked};
 pub use query::{Hit, ScrollMetrics, Sticky, StickyAxis};
-pub use text::{FontRef, ShaperMetrics, text_style};
+pub use text::{FontRef, ShaperMetrics, font_query, text_style};
 pub use tree::Part;
 pub use view_subject::ViewSubject;
 

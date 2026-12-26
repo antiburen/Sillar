@@ -40,7 +40,7 @@ macro_rules! need {
 #[test]
 fn css_matching() {
     let db = need!(db());
-    let q = |w: f32, s: FontStyle| FontQuery { weight: w, stretch: 100.0, style: s };
+    let q = |w: f32, s: FontStyle| FontQuery { weight: w, style: s, ..Default::default() };
     let reg = db.match_family("Arial", &q(400.0, FontStyle::Normal)).unwrap();
     let bold = db.match_family("arial", &q(700.0, FontStyle::Normal)).unwrap();
     let bi = db.match_family("Arial", &q(800.0, FontStyle::Italic)).unwrap();

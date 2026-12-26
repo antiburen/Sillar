@@ -342,7 +342,7 @@ fn text_style(f: &w::FontSpec) -> TextStyle {
     TextStyle {
         families: f.families.iter().map(|s| FamilyName::parse(s)).collect(),
         size: f.size,
-        query: FontQuery { weight: f.weight, stretch: f.stretch, style: if f.italic { FontStyle::Italic } else { FontStyle::Normal } },
+        query: FontQuery { weight: f.weight, stretch: f.stretch, style: if f.italic { FontStyle::Italic } else { FontStyle::Normal }, ..Default::default() },
         features: if f.small_caps { vec![(rsm_text::Tag::new(b"smcp"), 1)] } else { Vec::new() },
         variations: Vec::new(),
         letter_spacing: f.letter_spacing,

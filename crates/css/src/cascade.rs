@@ -194,13 +194,14 @@ impl<'a> Winners<'a, '_> {
 
 /// Propiedades que deben calcularse antes que el resto, en este orden, porque otras
 /// dependen de ellas: esquema de color, modo de escritura y fuente.
-const EARLY: [LonghandId; 13] = [
+const EARLY: [LonghandId; 14] = [
     LonghandId::color_scheme,
     LonghandId::writing_mode,
     LonghandId::direction,
     LonghandId::font_family,
     LonghandId::font_weight,
     LonghandId::font_style,
+    LonghandId::font_synthesis_style,
     LonghandId::font_stretch,
     LonghandId::font_size,
     LonghandId::font_variant_caps,

@@ -283,7 +283,11 @@ impl TextShaper {
     fn instance(&self, face: u32, style: &TextStyle) -> Option<(Font, Synthesis)> {
         let key = (
             face,
-            (style.query.weight as u32) << 16 | (style.query.stretch as u32) << 2 | style.query.style as u32,
+            (style.query.weight as u32) << 16
+                | u32::from(style.query.bold_synthesis) << 14
+                | (style.query.slant_synthesis as u32) << 12
+                | (style.query.stretch as u32) << 2
+                | style.query.style as u32,
             features_hash(&style.variations.iter().map(|(t, v)| (*t, v.to_bits())).collect::<Vec<_>>()),
         );
         if let Some(f) = self.fonts.lock().ok().and_then(|m| m.get(&key).cloned()) {

@@ -117,6 +117,7 @@ shorthands! {
         [font_style font_variant_caps font_weight font_stretch font_size line_height
          font_family font_size_adjust];
     FontVariant "font-variant" [font_variant_caps];
+    FontSynthesis "font-synthesis" [font_synthesis_weight font_synthesis_style];
     ListStyle "list-style" [list_style_position list_style_image list_style_type];
     Flex "flex" [flex_grow flex_shrink flex_basis];
     FlexFlow "flex-flow" [flex_direction flex_wrap];
@@ -450,6 +451,29 @@ fn layers(p: &mut Parser, cx: &Ctx, mask: bool) -> Option<Expanded> {
         (L::background_origin, V::background_origin(origins.into())),
         (L::background_clip, V::background_clip(clips.into())),
         (L::background_color, V::background_color(color)),
+    ])
+}
+
+/// `font-synthesis` (css-fonts-4 2.8.5): lo que no se nombra queda prohibido.
+fn font_synthesis(p: &mut Parser) -> Option<Expanded> {
+    let (mut weight, mut style) = (None, None);
+    if !p.keyword("none") {
+        loop {
+            if weight.is_none() && p.keyword("weight") {
+                weight = Some(FontSynthesisWeight::Auto);
+            } else if style.is_none() && p.keyword("style") {
+                style = Some(FontSynthesisStyle::Auto);
+            } else if style.is_none() && p.keyword("oblique-only") {
+                style = Some(FontSynthesisStyle::ObliqueOnly);
+            } else {
+                break;
+            }
+        }
+        weight.map(|_| ()).or(style.map(|_| ()))?;
+    }
+    Some(vec![
+        (L::font_synthesis_weight, V::font_synthesis_weight(weight.unwrap_or(FontSynthesisWeight::None))),
+        (L::font_synthesis_style, V::font_synthesis_style(style.unwrap_or(FontSynthesisStyle::None))),
     ])
 }
 
@@ -787,6 +811,7 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             let caps = if p.keyword("normal") || p.keyword("none") { FontVariantCaps::Normal } else { FontVariantCaps::parse(p, cx)? };
             vec![(ids[0], V::font_variant_caps(caps))]
         }
+        S::FontSynthesis => font_synthesis(p)?,
         S::ListStyle => {
             // `none` vale para el tipo y la imagen: se cuentan y se reparten al final.
             let (mut pos, mut image, mut ty, mut nones) = (None, None, None, 0);
@@ -1238,6 +1263,16 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
             format!("{s} {}", css[6])
         }
         S::FontVariant => css[0].clone(),
+        S::FontSynthesis => {
+            let weight = if css[0] == "auto" { Some("weight") } else { None };
+            let style = match css[1].as_str() {
+                "auto" => Some("style"),
+                "oblique-only" => Some("oblique-only"),
+                _ => None,
+            };
+            let parts: Vec<&str> = weight.into_iter().chain(style).collect();
+            if parts.is_empty() { "none".into() } else { parts.join(" ") }
+        }
         S::ListStyle => non_initial(0..3, 2),
         S::Flex => css.join(" "),
         S::GridTemplate | S::Grid => {

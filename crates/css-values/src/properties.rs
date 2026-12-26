@@ -358,6 +358,8 @@ properties! {
         font_variant_caps "font-variant-caps": FontVariantCaps = FontVariantCaps::Normal;
         font_kerning "font-kerning": FontKerning = FontKerning::Auto;
         font_optical_sizing "font-optical-sizing": FontOpticalSizing = FontOpticalSizing::Auto;
+        font_synthesis_weight "font-synthesis-weight": FontSynthesisWeight = FontSynthesisWeight::Auto;
+        font_synthesis_style "font-synthesis-style": FontSynthesisStyle = FontSynthesisStyle::Auto;
         font_feature_settings "font-feature-settings": List<FontSetting> = List::empty(),
             feature_settings;
         font_variation_settings "font-variation-settings": List<FontSetting> = List::empty(),

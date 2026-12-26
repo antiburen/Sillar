@@ -1,10 +1,17 @@
-//! `font-size-adjust` (css-fonts-5) y `font-stretch` (css-fonts-4).
+//! `font-size-adjust` (css-fonts-5), `font-stretch` y `font-synthesis` (css-fonts-4).
 
 use crate::calc::{Range, Unit, parse_number, parse_numeric};
 use crate::context::Ctx;
 use crate::parser::Parser;
 use crate::util::{lower, write_number, write_unit};
-use crate::values::{CssValue, FontAdjustMetric, mix};
+use crate::values::{CssValue, FontAdjustMetric, keywords, mix};
+
+// Las partes de `font-synthesis` que se cumplen: la negrita y la inclinacion. No se simulan
+// versalitas ni voladitas, asi que no tienen longhand.
+keywords! {
+    FontSynthesisWeight { Auto = "auto", None = "none" }
+    FontSynthesisStyle { Auto = "auto", None = "none", ObliqueOnly = "oblique-only" }
+}
 
 /// `font-size-adjust` (css-fonts-5): cuanto ha de medir, en partes del tamano de fuente, una
 /// medida de la fuente que se pinte.

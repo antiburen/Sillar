@@ -298,7 +298,7 @@ impl WebFonts {
         chars.dedup();
         for family in query.families.iter().filter_map(|n| self.by_family.get(n)) {
             let mut found = Vec::new();
-            for g in self.best(family, query.style, query.weight) {
+            for g in self.best(family, query.style.preference(Default::default()), query.weight) {
                 found.extend_from_slice(&g.any);
                 g.covered(&chars, |i| found.push(i));
             }
@@ -508,9 +508,10 @@ impl WebFonts {
                 FontFamily::Named(n) => self.by_family.get(&n.trim().to_lowercase()),
                 FontFamily::Generic(_) => None,
             });
-            let style = index::style_of(font.font_style);
+            let query = rsm_layout::font_query(font);
+            let order = query.style.preference(query.slant_synthesis);
             let idle = |g: &&Group| g.faces.iter().any(|&i| matches!(self.faces[i].state, State::Idle));
-            named.flat_map(|l| self.best(l, style, font.font_weight.0)).filter(idle).collect()
+            named.flat_map(|l| self.best(l, order, query.weight)).filter(idle).collect()
         });
         if lists.is_empty() || text.trim().is_empty() {
             return;
@@ -522,8 +523,8 @@ impl WebFonts {
         }
     }
 
-    /// Los grupos de una familia con el estilo y el peso mas cercanos a los pedidos.
-    fn best<'a>(&'a self, family: &'a Family, style: FontStyle, weight: f32) -> Vec<&'a Group> {
+    /// Los grupos de una familia con el peso mas cercano al pedido y el primer estilo de `order`.
+    fn best<'a>(&'a self, family: &'a Family, order: [FontStyle; 3], weight: f32) -> Vec<&'a Group> {
         let groups = family.groups.get_or_init(|| index::groups(family.faces.iter().map(|&i| (i, &*self.faces[i].rule))));
         let score = |g: &Group| {
             let (a, b) = g.weight;
@@ -535,7 +536,7 @@ impl WebFonts {
                 let wrong = (weight >= 500.0) != (near > weight);
                 (near - weight).abs() + if wrong { 1000.0 } else { 0.0 }
             };
-            (style.preference().iter().position(|&s| s == g.style), d)
+            (order.iter().position(|&s| s == g.style), d)
         };
         let Some(top) = groups.iter().map(score).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))) else { return Vec::new() };
         groups.iter().filter(|g| score(g) == top).collect()
@@ -720,7 +721,9 @@ impl WebFonts {
                 }
                 return false;
             };
-            for &i in self.best(list, index::style_of(font.font_style), font.font_weight.0).into_iter().flat_map(|g| &g.faces) {
+            let query = rsm_layout::font_query(font);
+            let order = query.style.preference(query.slant_synthesis);
+            for &i in self.best(list, order, query.weight).into_iter().flat_map(|g| &g.faces) {
                 match &self.faces[i].state {
                     State::Ready { .. } => return false,
                     State::Loading { since } if now < *since + block(self.faces[i].rule.display) => return true,

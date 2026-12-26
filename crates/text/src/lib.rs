@@ -27,7 +27,7 @@ pub mod shaper;
 mod system;
 pub mod unicode;
 
-pub use db::{Composite, FaceInfo, FaceTweaks, FamilyName, FontDb, FontQuery, FontSource, FontStyle};
+pub use db::{Composite, FaceInfo, FaceTweaks, FamilyName, FontDb, FontQuery, FontSource, FontStyle, SlantSynthesis};
 pub use font::{Font, FontBytes, FontError, Tag};
 pub use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
 pub use shape::ShapedGlyph;

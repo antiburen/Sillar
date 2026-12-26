@@ -1,10 +1,11 @@
 //! Puente con `rsm-text`: estilos de fuente resueltos y metricas como las usa Chrome.
 
 use rsm_css::values::{
-    FontAdjustMetric, FontFamily, FontKerning, FontOpticalSizing, FontSizeAdjust, FontStyle as CssFontStyle, FontVariantCaps, GenericFamily, Locale, Spacing,
+    FontAdjustMetric, FontFamily, FontKerning, FontOpticalSizing, FontSizeAdjust, FontStyle as CssFontStyle, FontSynthesisStyle, FontSynthesisWeight,
+    FontVariantCaps, GenericFamily, Locale, Spacing,
 };
 use rsm_css::{Font as CssFont, FontMetrics, FontMetricsProvider};
-use rsm_text::{FamilyName, Font, FontMetric, FontQuery, FontStyle, Synthesis, Tag, TextShaper, TextStyle};
+use rsm_text::{FamilyName, Font, FontMetric, FontQuery, FontStyle, SlantSynthesis, Synthesis, Tag, TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -137,6 +138,25 @@ fn family(f: &FontFamily) -> FamilyName {
     }
 }
 
+/// Lo que un grupo de fuente de CSS pide a la eleccion de cara.
+pub fn font_query(f: &CssFont) -> FontQuery {
+    FontQuery {
+        weight: f.font_weight.0,
+        stretch: f.font_stretch.0,
+        style: match f.font_style {
+            CssFontStyle::Normal => FontStyle::Normal,
+            CssFontStyle::Italic => FontStyle::Italic,
+            CssFontStyle::Oblique(_) => FontStyle::Oblique,
+        },
+        bold_synthesis: f.font_synthesis_weight == FontSynthesisWeight::Auto,
+        slant_synthesis: match f.font_synthesis_style {
+            FontSynthesisStyle::Auto => SlantSynthesis::Auto,
+            FontSynthesisStyle::None => SlantSynthesis::None,
+            FontSynthesisStyle::ObliqueOnly => SlantSynthesis::ObliqueOnly,
+        },
+    }
+}
+
 /// Estilo de `rsm-text` equivalente a un grupo de fuente de CSS.
 pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
     let size = f.font_size.0.clamp(0.0, 10_000.0);
@@ -170,15 +190,7 @@ pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
     TextStyle {
         families: f.font_family.iter().map(family).collect(),
         size,
-        query: FontQuery {
-            weight: f.font_weight.0,
-            stretch: f.font_stretch.0,
-            style: match f.font_style {
-                CssFontStyle::Normal => FontStyle::Normal,
-                CssFontStyle::Italic => FontStyle::Italic,
-                CssFontStyle::Oblique(_) => FontStyle::Oblique,
-            },
-        },
+        query: font_query(f),
         features,
         // Con `font-optical-sizing: auto` el eje `opsz` sigue al tamano; lo explicito va despues
         // y prevalece.

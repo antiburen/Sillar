@@ -117,14 +117,27 @@ pub enum FontStyle {
 
 impl FontStyle {
     /// Los estilos que sirven a una peticion, del primero al ultimo (css-fonts-4 5.2). `oblique`
-    /// inclina la recta antes que tomar la cursiva, que es otra letra.
-    pub fn preference(self) -> [FontStyle; 3] {
+    /// inclina la recta antes que tomar la cursiva, que es otra letra, salvo que no pueda
+    /// inclinarla; con `oblique-only` la cursiva no cae en la oblicua.
+    pub fn preference(self, synthesis: SlantSynthesis) -> [FontStyle; 3] {
         match self {
+            Self::Italic if synthesis == SlantSynthesis::ObliqueOnly => [Self::Italic, Self::Normal, Self::Oblique],
             Self::Italic => [Self::Italic, Self::Oblique, Self::Normal],
+            Self::Oblique if synthesis == SlantSynthesis::None => [Self::Oblique, Self::Italic, Self::Normal],
             Self::Oblique => [Self::Oblique, Self::Normal, Self::Italic],
             Self::Normal => [Self::Normal, Self::Oblique, Self::Italic],
         }
     }
+}
+
+/// La inclinacion que `font-synthesis-style` deja simular (css-fonts-4 2.8.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SlantSynthesis {
+    #[default]
+    Auto,
+    None,
+    /// Solo para `oblique`, no para `italic`.
+    ObliqueOnly,
 }
 
 /// Descripcion de una cara indexada.
@@ -296,23 +309,27 @@ fn windows_alias(family: &str) -> Option<&'static str> {
     ALIASES.iter().find(|(name, _)| name.eq_ignore_ascii_case(family.trim())).map(|(_, other)| *other)
 }
 
-/// Peticion de estilo (CSS font-weight, font-stretch en %, font-style).
+/// Peticion de estilo (CSS font-weight, font-stretch en %, font-style) y lo que se deja simular
+/// (font-synthesis).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontQuery {
     pub weight: f32,
     pub stretch: f32,
     pub style: FontStyle,
+    pub bold_synthesis: bool,
+    pub slant_synthesis: SlantSynthesis,
 }
 
 impl Default for FontQuery {
     fn default() -> Self {
-        FontQuery { weight: 400.0, stretch: 100.0, style: FontStyle::Normal }
+        FontQuery { weight: 400.0, stretch: 100.0, style: FontStyle::Normal, bold_synthesis: true, slant_synthesis: SlantSynthesis::Auto }
     }
 }
 
 impl FontQuery {
     fn cache_key(&self) -> u32 {
-        ((self.weight as u32).min(1000) << 12) | ((self.stretch as u32).min(1000) << 2) | self.style as u32
+        // Lo que se deja simular solo cambia la eleccion por la inclinacion.
+        (self.slant_synthesis as u32) << 22 | ((self.weight as u32).min(1000) << 12) | ((self.stretch as u32).min(1000) << 2) | self.style as u32
     }
 }
 
@@ -788,6 +805,8 @@ impl FontDb {
         let info = self.faces.get(face as usize)?;
         let mut vals = Vec::new();
         let mut synth = Synthesis::default();
+        // La inclinacion sirve a `oblique` y, salvo con `oblique-only`, a `italic`.
+        let oblique_stands_in = q.style == FontStyle::Oblique || q.style == FontStyle::Italic && q.slant_synthesis != SlantSynthesis::ObliqueOnly;
         for a in f.axes() {
             match &a.tag.0 {
                 // La de una pagina no pasa de lo que declara su regla; la del sistema, a su instancia.
@@ -804,19 +823,19 @@ impl FontDb {
                     vals.push((a.tag, wanted.clamp(a.min, a.max)));
                 }
                 b"ital" if q.style == FontStyle::Italic => vals.push((a.tag, 1.0f32.clamp(a.min, a.max))),
-                b"slnt" if q.style != FontStyle::Normal => vals.push((a.tag, (-14.0f32).clamp(a.min, a.max))),
+                b"slnt" if oblique_stands_in => vals.push((a.tag, (-14.0f32).clamp(a.min, a.max))),
                 _ => {}
             }
         }
         let f = if vals.is_empty() { f } else { f.with_variations(&vals) };
         let has_wght = f.axes().iter().any(|a| a.tag == Tag(*b"wght"));
         // La negrita que la regla de una pagina no ofrece se simula aunque la fuente tenga el eje.
-        if q.weight >= 600.0 && info.weight.1 < 600.0 && (!has_wght || info.system.is_none()) {
+        if q.bold_synthesis && q.weight >= 600.0 && info.weight.1 < 600.0 && (!has_wght || info.system.is_none()) {
             synth.bold = true;
         }
         // El eje `ital` no sirve a `oblique` (css-fonts-4 5.2).
         let slant_axis = f.axes().iter().any(|a| a.tag == Tag(*b"slnt") || a.tag == Tag(*b"ital") && q.style == FontStyle::Italic);
-        if q.style != FontStyle::Normal && info.style == FontStyle::Normal && !slant_axis {
+        if oblique_stands_in && q.slant_synthesis != SlantSynthesis::None && info.style == FontStyle::Normal && !slant_axis {
             synth.italic = true;
         }
         Some((f, synth))
@@ -947,7 +966,7 @@ fn select(faces: &[FaceInfo], cands: &[u32], q: &FontQuery) -> Option<u32> {
     let best = cands.iter().filter_map(get).map(sk).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))?;
     let c1: Vec<u32> = cands.iter().copied().filter(|id| get(id).map(sk) == Some(best)).collect();
     // 2. Estilo.
-    let order = q.style.preference();
+    let order = q.style.preference(q.slant_synthesis);
     let style = order.iter().find(|s| c1.iter().any(|id| get(id).is_some_and(|f| f.style == **s)))?;
     let c2: Vec<u32> = c1.into_iter().filter(|id| get(id).is_some_and(|f| f.style == *style)).collect();
     // 3. Peso.

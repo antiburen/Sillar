@@ -175,3 +175,61 @@ fn oblique_slants_the_upright_face_instead_of_taking_the_italic() {
     // La cursiva de Times tiene otros avances: inclinar la recta no los cambia.
     assert_eq!(t.js("[w('si') < w('n'), w('so') === w('n'), w('po') === w('n'), w('pi') === w('si'), w('io') === w('si')].join()"), "true,true,true,true,true");
 }
+
+/// `font-synthesis` (css-fonts-4 2.8): lo que se prohibe simular no se simula, `oblique-only` deja
+/// la cursiva sin oblicua que la supla y la abreviatura `font` no toca ninguna de las dos.
+#[test]
+fn font_synthesis_says_which_faces_may_be_faked() {
+    // `R` solo tiene la recta; `O`, ademas, una oblicua de verdad (Arial, para reconocerla). `L`
+    // se descarga, para ver que cara se pide.
+    let Some(mut t) = page(&format!(
+        "<!DOCTYPE html><style>\
+         @font-face{{font-family:R;src:local(Times New Roman)}}\
+         @font-face{{font-family:O;src:local(Times New Roman)}}\
+         @font-face{{font-family:O;font-style:oblique;src:local(Arial)}}\
+         @font-face{{font-family:L;src:url(a.ttf)}}\
+         @font-face{{font-family:L;font-style:oblique;src:url(v.ttf)}}\
+         span{{font-size:20px}} .b{{font-weight:bold}} .i{{font-style:italic}} .q{{font-style:oblique}}\
+         </style>\
+         <span class='b i' style='font-family:R;color:#000001'>x</span>\
+         <span class='b i' style='font-family:R;color:#000002;font-synthesis:none'>x</span>\
+         <span class='b i' style='font-family:R;color:#000003;font-synthesis:weight'>x</span>\
+         <span class='b i' style='font-family:R;color:#000004;font-synthesis:style'>x</span>\
+         <span class=i style='font-family:R;color:#000005;font-synthesis:oblique-only'>x</span>\
+         <span class=q style='font-family:R;color:#000006;font-synthesis:oblique-only'>x</span>\
+         <span class=i style='font-family:O;color:#000007;font-synthesis-style:none'>x</span>\
+         <span class=i style='font-family:O;color:#000008;font-synthesis-style:oblique-only'>x</span>\
+         <span class=q style='font-family:O;color:#000009;font-synthesis:none'>x</span>\
+         <span class=i style='font-family:L;font-synthesis-style:oblique-only'>x</span>\
+         <div id=p style='font-synthesis:none'><span id=c>x</span></div><script>{BOX}</script>"
+    )) else {
+        return;
+    };
+    let list = t.paint();
+    let painted: Vec<String> = (1..=9)
+        .map(|n| {
+            let found = list.items.iter().find_map(|i| match i {
+                rsm_gfx::Item::Glyphs { font, color, bold, italic, .. } if *color == rsm_gfx::Color::rgb(0, 0, n) => {
+                    let family = list.fonts.get(font.0 as usize)?.names().family;
+                    Some(format!("{}{}{}", &family[..1], if *bold { " b" } else { "" }, if *italic { " i" } else { "" }))
+                }
+                _ => None,
+            });
+            found.unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(painted, ["T b i", "T", "T b", "T i", "T", "T i", "A", "T", "A"]);
+    assert_eq!(t.js("[...document.fonts].filter(f => f.family === 'L').map(f => f.status).join()"), "loaded,unloaded");
+
+    let styles = "const s = getComputedStyle(c); [s.fontSynthesis, s.fontSynthesisWeight, s.fontSynthesisStyle].join('|')";
+    assert_eq!(t.js(styles), "none|none|none");
+    let written = "v => { c.style.fontSynthesis = ''; c.style.fontSynthesis = v; return c.style.fontSynthesis; }";
+    assert_eq!(
+        t.js(&format!("['oblique-only weight', 'style', 'none', 'weight small-caps', 'style oblique-only'].map({written}).join()")),
+        "weight oblique-only,style,none,,"
+    );
+    assert_eq!(
+        t.js("c.style.fontSynthesis = 'style'; c.style.font = 'bold 12px serif'; [c.style.fontSynthesisWeight, c.style.fontSynthesisStyle].join()"),
+        "none,auto"
+    );
+}
