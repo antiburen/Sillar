@@ -488,11 +488,12 @@ pub fn page_swap(cx: &Cx, rt: &mut Runtime, transition: Value) -> Res<()> {
 
 /// `pagereveal`: el documento va a dar su primer paso de renderizado, o el primero al volver de
 /// la cache. `false` si nadie lo escucha.
-pub fn page_reveal(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
+pub fn page_reveal(cx: &Cx, rt: &mut Runtime, transition: Value) -> Res<bool> {
     if !events::window_hears(cx, rt, "pagereveal")? {
         return Ok(false);
     }
     let (ev, d) = events::new_trusted_event(cx, rt, "PageRevealEvent", "pagereveal", false, false)?;
+    cx.slot_set(rt, ev, "viewTransition", transition)?;
     let g = rt.global_object();
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
     Ok(true)

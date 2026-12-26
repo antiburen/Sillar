@@ -7,6 +7,8 @@ pub enum ViewTransitionRequest {
     Start(u32),
     /// Lo mismo para una transicion entre documentos: lo capturado es para el que viene.
     Outbound(u32),
+    /// El documento que llega recibe lo que capturo el anterior: poner el arbol tras `pagereveal`.
+    Inbound(u32),
     /// El cambio del documento ya esta hecho.
     Updated(u32),
     /// Dejarla: la pantalla vuelve a pintar lo que hay.

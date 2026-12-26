@@ -1395,9 +1395,9 @@ impl Page {
         Some(captured)
     }
 
-    /// Lo que capturo el documento que este sustituye, o del que se vuelve; de otro origen, se suelta.
+    /// La captura del documento sustituido (o dejado al volver); de otro origen, o sin guion, se suelta.
     pub fn set_inbound_transition(&mut self, captured: rsm_view_transition::Captured) {
-        if let Some(d) = &mut self.doc {
+        if let Some(d) = self.doc.as_mut().filter(|d| d.dom.scripted()) {
             let (origin, now) = (d.document_origin(), d.now());
             d.view.transition.set_inbound(captured, &origin, now);
         }
@@ -1602,7 +1602,7 @@ impl Page {
             return;
         }
         let now = d.now();
-        if d.paint_blocked(now) {
+        if d.paint_blocked(now) || d.view.transition.arriving() {
             return;
         }
         // Mientras llega el documento no se recalcula con cada trozo: en una pagina grande
@@ -1640,7 +1640,7 @@ impl Page {
         };
         let Some(d) = &mut self.doc else { return blank(self.env.dark) };
         let now = d.now();
-        if d.paint_blocked(now) {
+        if d.paint_blocked(now) || d.view.transition.arriving() {
             return blank(false);
         }
         d.prepare(host, now);
@@ -1666,7 +1666,7 @@ impl Page {
     pub fn commit(&mut self, host: &mut dyn Host) -> Option<Commit> {
         let d = self.doc.as_mut()?;
         let now = d.now();
-        if d.paint_blocked(now) {
+        if d.paint_blocked(now) || d.view.transition.arriving() {
             return None;
         }
         d.prepare(host, now);

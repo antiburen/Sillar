@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{Test, has_fill};
+use common::{Test, has_fill, pixel, raster};
 use rsm_gfx::{Color, DisplayList};
 use rsm_view_transition::Captured;
 use std::sync::{Arc, Weak};
@@ -241,4 +241,224 @@ fn a_document_of_another_origin_is_not_given_the_capture() {
     let (captured, kept) = watched(capture());
     t.page.set_inbound_transition(captured);
     assert!(kept.upgrade().is_none());
+}
+
+const GREEN: (u8, u8, u8) = (0, 128, 0);
+const BLUE: (u8, u8, u8) = (0, 0, 255);
+const NEXT: &str = "https://example.test/next";
+
+/// La captura de una pagina verde con una caja roja con nombre.
+fn green_capture() -> Captured {
+    leave(&mut loaded(&format!("{RULE}<style>html {{ background: rgb(0, 128, 0) }}</style><div id=box></div>"))).expect("hay captura")
+}
+
+/// Un documento azul que opta, con `head` delante, aun sin ensenar y con la captura de `from`.
+fn arriving(head: &str, from: Captured) -> Test {
+    let mut t = Test::scripted();
+    let page =
+        format!("<!DOCTYPE html><style>@view-transition {{ navigation: auto; types: in }} html {{ background: rgb(0, 0, 255) }}</style>{TOLD}{head}<p></p>");
+    t.send_document(NEXT, "text/html", page.as_bytes());
+    t.page.set_inbound_transition(from);
+    t
+}
+
+/// El color de un punto de la pagina fuera de las cajas.
+fn color(list: &DisplayList) -> (u8, u8, u8) {
+    pixel(&raster(list, 400, 300), 400, 200, 200)
+}
+
+/// Lo primero que se ensena, tras el primer paso de renderizado.
+fn first_shown(t: &mut Test) -> (u8, u8, u8) {
+    t.tick(20);
+    color(&t.paint())
+}
+
+/// Hasta que la transicion acaba.
+fn run_out(t: &mut Test) {
+    for _ in 0..30 {
+        t.tick(20);
+        t.paint();
+    }
+}
+
+fn said(t: &Test) -> Vec<String> {
+    logs(t).into_iter().filter(|l| l != "pagehide").collect()
+}
+
+#[test]
+fn the_new_document_is_first_shown_with_the_old_one_on_top_and_then_animates() {
+    let (captured, kept) = watched(green_capture());
+    let mut t = arriving(
+        "<script>addEventListener('pagereveal', e => {
+  const vt = e.viewTransition, root = document.documentElement;
+  console.log(`reveal ${vt.constructor.name} ${[...vt.types]} ${root.matches(':active-view-transition-type(in)')}`);
+  told(vt);
+  requestAnimationFrame(() => console.log('frame'));
+});</script>",
+        captured,
+    );
+    // Antes del primer paso no se ensena nada suyo.
+    assert_ne!(color(&t.paint()), BLUE);
+    assert_eq!(first_shown(&mut t), GREEN);
+    t.tick(20);
+    // `updateCallbackDone` ya esta resuelta al darse `pagereveal`, y `ready` se resuelve antes de su
+    // primer fotograma (HTML, «reveal»).
+    assert_eq!(said(&t), ["reveal ViewTransition in true", "updateCallbackDone", "ready", "frame"]);
+    run_out(&mut t);
+    assert_eq!(said(&t).last().map(String::as_str), Some("finished"));
+    assert_eq!(color(&t.paint()), BLUE);
+    assert!(kept.upgrade().is_none());
+}
+
+#[test]
+fn it_animates_without_listeners_and_a_document_without_scripts_has_none() {
+    let (captured, kept) = watched(green_capture());
+    let mut t = arriving("", captured);
+    assert_eq!(first_shown(&mut t), GREEN);
+    assert_eq!(t.js("document.documentElement.matches(':active-view-transition')"), "true");
+    run_out(&mut t);
+    assert_eq!((color(&t.paint()), kept.upgrade().is_some()), (BLUE, false));
+
+    let (captured, kept) = watched(green_capture());
+    let mut t = Test::new();
+    t.send_document(NEXT, "text/html", b"<!DOCTYPE html><style>@view-transition { navigation: auto } html { background: rgb(0, 0, 255) }</style><p></p>");
+    t.page.set_inbound_transition(captured);
+    assert!(kept.upgrade().is_none());
+    assert_eq!(first_shown(&mut t), BLUE);
+}
+
+#[test]
+fn pagereveal_can_skip_it_or_change_its_types() {
+    let (captured, kept) = watched(green_capture());
+    let mut t = arriving("<script>addEventListener('pagereveal', e => { told(e.viewTransition); e.viewTransition.skipTransition(); });</script>", captured);
+    assert_eq!(first_shown(&mut t), BLUE);
+    for said_of_it in ["updateCallbackDone", "ready AbortError", "finished"] {
+        assert!(said(&t).iter().any(|l| l == said_of_it), "{said_of_it}: {:?}", said(&t));
+    }
+    assert!(kept.upgrade().is_none());
+
+    // El tipo que se pone en `pagereveal` cuenta ya en el primer fotograma: sin animaciones para el,
+    // se ve lo nuevo.
+    let mut t = arriving(
+        "<style>html:active-view-transition-type(now)::view-transition-old(*) { animation: none; opacity: 0 }
+html:active-view-transition-type(now)::view-transition-new(*) { animation: none }</style>
+<script>addEventListener('pagereveal', e => e.viewTransition.types.add('now'));</script>",
+        green_capture(),
+    );
+    assert_eq!(first_shown(&mut t), BLUE);
+}
+
+#[test]
+fn what_keeps_the_new_document_from_animating_lets_go_of_the_capture() {
+    const LISTEN: &str = "<script>addEventListener('pagereveal', e => { console.log(`reveal ${e.viewTransition === null}`); e.viewTransition && told(e.viewTransition); });</script>";
+    // No opta: no hay `ViewTransition`. Una del mismo documento ya en marcha, tampoco.
+    for head in ["<style>@view-transition { navigation: none }</style>", "<script>document.startViewTransition()</script>"] {
+        let (captured, kept) = watched(green_capture());
+        let mut t = arriving(&format!("{head}{LISTEN}"), captured);
+        t.tick(20);
+        assert_eq!(said(&t)[0], "reveal true", "{head}");
+        run_out(&mut t);
+        assert!(kept.upgrade().is_none(), "{head}");
+    }
+    // Otro tamano, o nombres repetidos en el que llega: hay `ViewTransition` y se salta.
+    let twice = "<div style='view-transition-name: a'>1</div><div style='view-transition-name: a'>2</div>";
+    for (body, resize) in [("", true), (twice, false)] {
+        let (captured, kept) = watched(green_capture());
+        let mut t = arriving(&format!("{LISTEN}{body}"), captured);
+        if resize {
+            t.page.resize(&mut t.host, 500, 300, 1.0);
+        }
+        run_out(&mut t);
+        let after = said(&t);
+        assert_eq!(after[0], "reveal false", "{body}");
+        for said_of_it in ["updateCallbackDone", "ready InvalidStateError", "finished"] {
+            assert!(after.iter().any(|l| l == said_of_it), "{said_of_it}: {after:?}");
+        }
+        assert!(kept.upgrade().is_none(), "{body}");
+    }
+}
+
+#[test]
+fn a_document_of_another_origin_neither_sees_nor_paints_the_capture() {
+    let (captured, kept) = watched(green_capture());
+    let mut t = Test::scripted();
+    let page = "<!DOCTYPE html><style>@view-transition { navigation: auto } html { background: rgb(0, 0, 255) }</style><script>addEventListener('pagereveal', e => console.log(`reveal ${e.viewTransition}`))</script>";
+    t.send_document("https://other.test/next", "text/html", page.as_bytes());
+    t.page.set_inbound_transition(captured);
+    assert_eq!(first_shown(&mut t), BLUE);
+    assert_eq!(said(&t), ["reveal null"]);
+    assert!(kept.upgrade().is_none());
+}
+
+#[test]
+fn leaving_or_hiding_while_it_animates_ends_it() {
+    const TELL: &str = "<script>addEventListener('pagereveal', e => told(e.viewTransition));</script>";
+    // Otra navegacion mientras anima: se salta, y la nueva captura lo que hay.
+    let (captured, kept) = watched(green_capture());
+    let mut t = arriving(TELL, captured);
+    first_shown(&mut t);
+    let next = leave(&mut t).expect("captura la siguiente");
+    assert_eq!(next.origin, "https://example.test");
+    run_out(&mut t);
+    assert!(said(&t).iter().any(|l| l == "finished"), "{:?}", said(&t));
+    assert!(kept.upgrade().is_none());
+
+    let (captured, kept) = watched(green_capture());
+    let mut t = arriving(TELL, captured);
+    first_shown(&mut t);
+    t.page.set_visible(&mut t.host, false);
+    t.tick(20);
+    assert!(said(&t).iter().any(|l| l == "finished"), "{:?}", said(&t));
+    assert!(kept.upgrade().is_none());
+
+    let (captured, kept) = watched(green_capture());
+    let mut t = arriving(TELL, captured);
+    first_shown(&mut t);
+    t.page.unload_document(&mut t.host);
+    assert!(kept.upgrade().is_none());
+}
+
+#[test]
+fn a_document_back_from_the_cache_animates_from_what_the_other_left() {
+    let mut t = loaded(&format!(
+        "{RULE}<style>html {{ background: rgb(0, 0, 255) }}</style><script>addEventListener('pagereveal', e => console.log(`reveal ${{e.viewTransition !== null}}`))</script>"
+    ));
+    assert!(t.page.freeze(&mut t.host));
+    let (captured, kept) = watched(green_capture());
+    t.page.set_inbound_transition(captured);
+    t.page.thaw(&mut t.host);
+    assert_eq!(first_shown(&mut t), GREEN);
+    assert_eq!(said(&t), ["reveal false", "reveal true"]);
+    run_out(&mut t);
+    assert_eq!((color(&t.paint()), kept.upgrade().is_some()), (BLUE, false));
+}
+
+/// Un `pageswap` que no acaba deja la navegacion sin transicion y sin avisar a la vieja: al
+/// congelarse se le dice.
+#[test]
+fn the_old_one_of_a_page_that_ran_out_of_time_is_skipped_on_freezing() {
+    let mut t = loaded(&format!("{RULE}{TOLD}<script>addEventListener('pageswap', e => {{ told(e.viewTransition); for (;;) {{}} }});</script>"));
+    assert!(leave(&mut t).is_none());
+    assert!(t.page.freeze(&mut t.host));
+    t.page.thaw(&mut t.host);
+    frames(&mut t);
+    for said_of_it in ["ready TimeoutError", "updateCallbackDone", "finished"] {
+        assert!(logs(&t).iter().any(|l| l == said_of_it), "{said_of_it}: {:?}", logs(&t));
+    }
+}
+
+/// Con el arbol ya puesto, `getComputedStyle` da los pseudoelementos en cuanto se cumple `ready`.
+#[test]
+fn the_pseudo_elements_of_the_new_document_have_style_once_it_is_ready() {
+    let mut t = arriving(
+        "<style>#box { view-transition-name: box; width: 10px; height: 10px }</style>
+<script>addEventListener('pagereveal', async e => {
+  await e.viewTransition.ready;
+  const of = p => getComputedStyle(document.documentElement, p).position;
+  console.log(`${of('::view-transition-old(box)')} ${of('::view-transition-new(box)')}`);
+});</script><div id=box></div>",
+        green_capture(),
+    );
+    first_shown(&mut t);
+    assert_eq!(said(&t), ["absolute absolute"]);
 }

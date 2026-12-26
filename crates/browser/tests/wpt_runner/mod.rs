@@ -535,12 +535,13 @@ impl Tab {
             key = self.procs.inherited_document_key(tab, i, false);
         }
         // `pageswap` en el documento que se deja, como la aplicacion.
-        let named = match (old, self.sessions.get(&tab)) {
-            (Some(_), Some((history, _))) => {
+        let (named, token) = match (old, self.sessions.get(&tab)) {
+            (Some(old), Some((history, _))) => {
                 let inherited = inherited.as_ref().map(|i| i.origin().clone());
-                // Sin transiciones entre documentos: este ejecutor no lleva su captura.
-                let (key, id, _) = history.swap(&mut self.procs, &head, transition, replace, inherited, false);
-                (key, id)
+                // Como en la aplicacion: aqui toda navegacion la pide una pagina.
+                let may = transition != Transition::Reload && self.procs.page_key(old) == Some(&key);
+                let (entry_key, id, token) = history.swap(&mut self.procs, &head, transition, replace, inherited, may);
+                ((entry_key, id), token)
             }
             _ => Default::default(),
         };
@@ -566,6 +567,7 @@ impl Tab {
             self.popups.insert(tab, page);
         }
         self.procs.tab_page(tab, page);
+        self.procs.expect_transition(page, token);
         let (history, storage) = self.sessions.entry(tab).or_insert_with(|| (SessionTab::new(tab), Arc::new(LocalStorage::new())));
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: false, doc: None, state: EntryState::default() };
         (entry.state.key, entry.state.id) = named;

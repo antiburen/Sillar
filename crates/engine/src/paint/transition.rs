@@ -14,7 +14,7 @@ use rsm_dom::{Document, NodeId};
 use rsm_gfx::{Color, DisplayList, Rect, Transform};
 use rsm_layout::{Affine, Hit, Part};
 use rsm_view_transition::{Captured, MARGIN, Shot, Stage, Surface};
-use rsm_webapi::view_transition::ViewTransitionRequest;
+use rsm_webapi::view_transition::{ViewTransitionEvent, ViewTransitionRequest};
 use std::time::Instant;
 
 impl View {
@@ -167,6 +167,13 @@ impl Doc {
         let types = self.view.styles.view_transition_rule().filter(|r| r.navigation == Some(true))?.types.clone();
         self.js(move |w| w.page_swap_now(&types.unwrap_or_default(), UNLOAD_BUDGET));
         self.drain(host);
+        // Plazo de salida agotado: sin transicion (como Chrome), y el aviso espera en la cola.
+        if self.dom.script().is_some_and(|s| s.window.leave_spent()) {
+            let view: &mut View = &mut self.view;
+            view.transition.abort(self.dom.doc(), &mut view.styles, ViewTransitionEvent::Timeout);
+            self.js(|w| w.left_for_transition());
+            return None;
+        }
         // Saltada en `pageswap` (`skipTransition()`), se sigue sin mas.
         if self.view.transition.stage() == Stage::Capture {
             self.anim_events();
@@ -181,6 +188,28 @@ impl Doc {
         self.js(|w| w.left_for_transition());
         let origin = self.document_origin();
         self.view.transition.take_captured(origin)
+    }
+
+    /// Los tipos de su `@view-transition` para la transicion que trae el anterior; `None`, ninguna.
+    pub(crate) fn arrival_types(&mut self, now: Instant) -> Option<Vec<Box<str>>> {
+        if !self.view.transition.arriving() {
+            return None;
+        }
+        self.view.flush(self.dom.doc(), now);
+        let rule = self.view.styles.view_transition_rule().filter(|r| r.navigation == Some(true))?;
+        Some(rule.types.clone().unwrap_or_default())
+    }
+
+    /// Tras `pagereveal`, el arbol en el acto y `ready` (HTML, «reveal»); lo no tomado se suelta.
+    pub(crate) fn after_reveal(&mut self, host: &mut dyn Host, now: Instant) {
+        self.view.transition.drop_inbound();
+        if self.view.transition.stage() == Stage::Activate {
+            self.prepare(host, now);
+            self.view.frame(self.dom.doc(), now);
+            self.view.canvas.stale = true;
+            self.transition_tick(now);
+            self.drain(host);
+        }
     }
 
     /// El origen del documento, como lo compara una transicion entre documentos.

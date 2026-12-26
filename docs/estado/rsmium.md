@@ -133,13 +133,16 @@ Historial y cache de ida y vuelta:
   mira esto último). `pagereveal` llega en el primer paso de renderizado del documento y al volver de la cache, donde
   además `navigation.activation` se rehace. Un `navigation.state` de destino de más de 64 KiB no viaja con
   `pageswap`. Pendiente: los marcos no reciben `pageswap`; no hay `<link rel=expect>`.
-- Transiciones entre documentos (`@view-transition { navigation: auto }`), a medias: el que se va recibe `pageswap`
-  con su `ViewTransition`, da un paso de renderizado y se captura; el que llega todavía no la anima
-  (`pagereveal.viewTransition` es `null` y la captura se suelta). Las admiten las navegaciones que pide la página y
-  los recorridos, al mismo origen y sin pasar por otro. Límite nuestro: los dos documentos van en el mismo proceso
-  (las imágenes no salen de él). Topes: 256 nombres, 16 Mpx y 64 MB por captura, y 4 s de espera; el renderer no
-  recibe avisos de falta de memoria, así que no hay más forma de soltarla. Pendiente: animar en el nuevo y los marcos
-  (solo el documento principal).
+- Transiciones entre documentos (`@view-transition { navigation: auto }`): el que se va recibe `pageswap` con su
+  `ViewTransition`, da un paso de renderizado y se captura; el que llega, si también opta, la recibe en
+  `pagereveal.viewTransition`, con los `types` de su regla, y la anima desde su primer fotograma. Las admiten las
+  navegaciones que pide la página y los recorridos, al mismo origen y sin pasar por otro. Límite nuestro: los dos
+  documentos van en el mismo proceso (las imágenes no salen de él). Topes: 256 nombres, 16 Mpx y 64 MB por captura, y
+  4 s de espera; el renderer no recibe avisos de falta de memoria, así que no hay más forma de soltarla. Si
+  `pageswap` agota su plazo de salida no hay transición (la `ViewTransition` del que se va se rechaza cuando vuelva a
+  correr algo suyo). Pendiente: los marcos (solo el documento principal), las páginas sin JavaScript (ninguna de las
+  dos la tiene) y el bloqueo de pintado que pide la página (`<link rel=expect>`, `blocking="render"`): el primer
+  fotograma espera a las hojas y al cuerpo, no a lo que marque aparte.
 - El `sessionStorage` es uno por pestaña y origen: lo que un documento escribe al irse ya está cuando corre el que llega
   o vuelve de la cache, porque los dos comparten la copia de su renderer. Si van en procesos distintos (mismo origen,
   uno aislado con COOP y COEP y el otro no) puede llegar después, y lo que aquel escriba antes de saberlo gana.
@@ -149,7 +152,7 @@ Historial y cache de ida y vuelta:
   `unload`); si se agotan, el documento ya no ejecuta nada más y la navegación sigue. Sus últimas escrituras de cookies
   y almacenamiento se aplican con su origen, y lo que pida entonces con `keepalive` (`sendBeacon`, `fetch`) sale en su
   nombre y sin respuesta, hasta 16 peticiones y 64 KiB de cuerpos por documento; nada más (ni ventanas, ni navegación,
-  ni diálogos, ni permisos, ni lecturas). Una vez enviadas son del navegador, con la CSP, el CORS, el `Referer` y las
+  ni diálogos, ni permisos, ni lecturas; tampoco `postMessage` ni `BroadcastChannel`, que la norma sí entrega). Una vez enviadas son del navegador, con la CSP, el CORS, el `Referer` y las
   credenciales decididos al pedirlas. En vuelo, como mucho 8 (128 KiB) por sitio y 16 (256 KiB) por perfil, con 30 s de
   plazo; las que no caben esperan turno en el navegador (32 por sitio, dentro de esos 128 KiB; 128 y 1 MiB entre todas,
   contando URL y cabeceras) y solo se descartan si tampoco caben ahí. De las que tenía en curso al irse, las que pidió

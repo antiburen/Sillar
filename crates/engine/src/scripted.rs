@@ -685,12 +685,12 @@ impl Doc {
         if self.reveal_due() {
             // Sin oyentes no ejecuta nada: un `<meta charset>` tardio aun puede rehacer el documento.
             let raw = self.raw.take();
-            // Todavia sin transicion en el que llega: lo capturado se suelta.
-            self.view.transition.drop_inbound();
-            if self.js(|w| w.reveal()) != Some(true) {
+            let types = self.arrival_types(now);
+            if self.js(move |w| w.reveal(types.as_deref())) != Some(true) {
                 self.raw = raw;
             }
             self.drain(host);
+            self.after_reveal(host, now);
         }
         // Antes que el `scroll` que lleva alli (Chrome).
         self.snap_changing(now);

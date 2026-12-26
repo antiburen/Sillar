@@ -100,6 +100,7 @@ impl Controller {
                 self.end(doc, styles);
                 self.state = State::Capture(id, matches!(request, Request::Outbound(_)));
             }
+            Request::Inbound(id) => self.arrive(doc, styles, id),
             Request::Updated(id) => match std::mem::take(&mut self.state) {
                 State::Updating { id: own, viewport, old, .. } if own == id => self.state = State::Activating { id, viewport, old },
                 other => self.state = other,
@@ -242,6 +243,20 @@ impl Controller {
     pub fn set_inbound(&mut self, captured: Captured, origin: &str, now: Instant) {
         if origin != "null" && captured.origin == origin {
             self.inbound = Some((captured, now + INBOUND_TIMEOUT));
+        }
+    }
+
+    /// Queda sin usar lo que capturo el documento anterior.
+    pub fn arriving(&self) -> bool {
+        self.inbound.is_some()
+    }
+
+    /// El documento que llega empieza la transicion `id` con lo que capturo el anterior.
+    fn arrive(&mut self, doc: &Document, styles: &mut StyleEngine, id: u32) {
+        self.end(doc, styles);
+        match self.inbound.take() {
+            Some((c, _)) => self.state = State::Activating { id, viewport: c.viewport, old: c.old },
+            None => self.event(id, Event::Invalid),
         }
     }
 

@@ -264,6 +264,20 @@
     return transition;
   };
 
+  // La del documento que llega: el cambio ya esta hecho y el arbol se pone tras `pagereveal`. Con
+  // una del mismo documento ya en marcha no hay ninguna.
+  const arrive = (types, doc) => {
+    if (current !== null) return null;
+    const s = setProto({ id: ++last, phase: 'activating', update: null, types: new SetC(), doc, typeSet: null, waits: 0, called: true, skipped: false, outcome: setProto({ failed: false, why: undefined }, null), outbound: false, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+    for (let i = 0; i < types.length; i++) apply(sAdd, s.types, [types[i]]);
+    const transition = make(s);
+    s.updateCallbackDone.resolve();
+    current = s;
+    mark(s);
+    N.inbound(s.id);
+    return transition;
+  };
+
   // Lo que dice el motor.
   const event = (id, kind) => {
     const s = current;
@@ -288,5 +302,5 @@
     }
   };
 
-  return setProto({ ViewTransition, ViewTransitionTypeSet, start, leave, event, isTransition: o => of(o) !== undefined }, null);
+  return setProto({ ViewTransition, ViewTransitionTypeSet, start, leave, arrive, event, isTransition: o => of(o) !== undefined }, null);
 })

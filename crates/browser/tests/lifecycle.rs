@@ -144,6 +144,20 @@ onpagehide = () => add('hide');
 onpageshow = () => document.title = p + ++n;
 </script><p>x</p>"#;
 
+/// Una pagina de un solo color (`c`) que opta, con la transicion parada en su primer fotograma
+/// mientras no se salte: la vieja entera encima y la nueva sin verse. El titulo se pone en
+/// `pagereveal`: `p`, las veces que se ha ensenado este documento y si trae transicion.
+const COLOURED: &str = r#"<style>@view-transition { navigation: auto }
+::view-transition-group(root) { animation: espera 600s }
+::view-transition-old(root) { animation: none }
+::view-transition-new(root) { animation: none; opacity: 0 }
+@keyframes espera { to { opacity: 1 } }</style><script>
+const q = new URLSearchParams(location.search);
+document.documentElement.style.background = '#' + q.get('c');
+let n = 0, vt = null;
+onpagereveal = e => { vt = e.viewTransition; document.title = q.get('p') + ++n + (vt ? 'vt' : 'sin'); };
+</script>"#;
+
 fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
     while let Some(head) = read_request(s) {
         let path = head.split(' ').nth(1).unwrap_or("/").to_string();
@@ -174,6 +188,15 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
             let same = if param("mismo") == "1" { " allow-same-origin" } else { "" };
             let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts{same}\r\n");
             if s.write_all(format!("{head}Content-Length: {}\r\n\r\n{BOXED}", BOXED.len()).as_bytes()).is_err() {
+                return;
+            }
+            continue;
+        }
+        // Sin `no-store=1` se queda en la cache de ida y vuelta.
+        if route == "/color" {
+            let cache = if param("no-store") == "1" { "Cache-Control: no-store\r\n" } else { "" };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{cache}");
+            if s.write_all(format!("{head}Content-Length: {}\r\n\r\n{COLOURED}", COLOURED.len()).as_bytes()).is_err() {
                 return;
             }
             continue;
@@ -523,6 +546,53 @@ fn the_navigations_of_the_page_and_traversals_get_a_view_transition() {
         "m:vt", "m:raf", "f:hide", "m:hide",
     ];
     assert_eq!(trail, want, "{titles:?}");
+}
+
+/// Lo que se ve en la ventana: el documento que llega se ensena con el que se deja encima, por
+/// cualquiera de los caminos por los que se llega a el.
+#[test]
+fn the_page_that_follows_is_first_shown_with_the_one_left_on_top() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let here = format!("http://127.0.0.1:{}/color", s.a);
+    // Medio segundo antes de mirar: el fotograma del que se deja ya no esta en la ventana.
+    let seen = |colour: &str| format!("esperar 500\nesperar_color {colour} 100000 60\n");
+    let skip = |own: &str| format!("js vt.skipTransition()\n{}", seen(own));
+    let go = |how: &str, page: &str, colour: &str, more: &str, title: &str| {
+        format!("js location.{how}('{here}?p={page}&c={colour}{more}')\nesperar_titulo {title} 120\nesperar_carga\n")
+    };
+    let script = [
+        format!("navegar {here}?p=a&c=008000\nesperar_titulo a1sin 120\nesperar_carga\n"),
+        seen("008000"),
+        // Ida: se ve el verde de `a` sobre el azul de `b`.
+        go("assign", "b", "0000ff", "", "b1vt"),
+        seen("008000"),
+        skip("0000ff"),
+        // Atras, desde la cache: el azul de `b` sobre el verde de `a`.
+        "js history.back()\nesperar_titulo a2vt 120\n".to_string(),
+        seen("0000ff"),
+        skip("008000"),
+        // Con `replace`.
+        go("replace", "c", "ff0000", "", "c1vt"),
+        seen("008000"),
+        skip("ff0000"),
+        // Otra navegacion mientras anima: la siguiente ensena lo que habia, no el arbol.
+        go("assign", "d", "0000ff", "&no-store=1", "d1vt"),
+        seen("ff0000"),
+        go("assign", "e", "008000", "", "e1vt"),
+        seen("0000ff"),
+        skip("008000"),
+        // Atras sin cache: `d` se vuelve a cargar y recibe la de `e`.
+        "js history.back()\nesperar_titulo d1vt 120\nesperar_carga\n".to_string(),
+        seen("008000"),
+        skip("0000ff"),
+        "titulo titulos.txt\nsalir\n".to_string(),
+    ]
+    .concat();
+    let titles = run("transiciones-vistas", &script);
+    assert_eq!(titles, ["d1vt"]);
 }
 
 #[test]

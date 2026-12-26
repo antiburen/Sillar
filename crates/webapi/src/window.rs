@@ -1361,6 +1361,10 @@ impl Window {
             drop(keep);
         });
     }
+    /// El plazo de salida se agoto: lo que se le diga hasta [`Self::left_for_transition`] no corre.
+    pub fn leave_spent(&self) -> bool {
+        self.leave.is_some_and(|left| left.is_zero())
+    }
     /// El documento ya capturo para el siguiente.
     pub fn left_for_transition(&mut self) {
         self.set_budget(self.task_limit);
@@ -1374,15 +1378,24 @@ impl Window {
     pub fn wants_reveal(&self) -> bool {
         !self.cx.page.borrow().revealed
     }
-    /// Primer paso de renderizado, o el primero al volver de la cache: `pagereveal`. `true` si
-    /// alguien lo escuchaba.
-    pub fn reveal(&mut self) -> bool {
+    /// Primer paso de renderizado, o el primero al volver de la cache: `pagereveal`. Con `types`,
+    /// el documento recibe la transicion del anterior y su `ViewTransition` va en el suceso. `true`
+    /// si se ejecuto algo de la pagina o para ella.
+    pub fn reveal(&mut self, types: Option<&[Box<str>]>) -> bool {
         self.cx.page.borrow_mut().revealed = true;
-        self.run(|cx, rt| {
-            history::page_reveal(cx, rt).unwrap_or_else(|e| {
+        let (types, api) = (types.map(<[_]>::to_vec), self.cx.clone());
+        self.run(move |cx, rt| {
+            let transition = match types.map(|t| rsm_webapi_view_transition::arrive(&api, rt, &t)) {
+                Some(made) => made.map_err(|e| history::failed(cx, rt, e)).unwrap_or(Value::NULL),
+                None => Value::NULL,
+            };
+            let keep = rt.root(transition);
+            let heard = history::page_reveal(cx, rt, transition).unwrap_or_else(|e| {
                 history::failed(cx, rt, e);
                 true
-            })
+            });
+            drop(keep);
+            heard || !transition.is_null()
         })
         .unwrap_or(false)
     }

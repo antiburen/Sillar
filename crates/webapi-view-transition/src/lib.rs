@@ -75,7 +75,7 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let init = rt.eval_internal(include_str!("view_transition.js"), "rsm:view-transition").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    let natives = [("start", 1, start_capture as Native), ("outbound", 1, outbound), ("updated", 1, updated), ("skip", 1, skip)];
+    let natives = [("start", 1, start_capture as Native), ("outbound", 1, outbound), ("inbound", 1, inbound), ("updated", 1, updated), ("skip", 1, skip)];
     for (name, arity, f) in natives.into_iter().chain([("mark", 2, mark as Native), ("hold", 2, hold), ("later", 1, later)]) {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
@@ -142,6 +142,17 @@ fn outbound(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
 /// `@view-transition`; la captura queda pedida. Sin elemento raiz no hay ninguna: `null`.
 #[doc(hidden)]
 pub fn leave(cx: &Rc<Cx>, rt: &mut Runtime, types: &[Box<str>]) -> Res<Value> {
+    across(cx, rt, "leave", types)
+}
+
+/// La del documento que llega, para su `pagereveal`, con los `types` de su propia regla; el arbol
+/// queda pedido. `null` sin elemento raiz o con otra transicion en marcha.
+#[doc(hidden)]
+pub fn arrive(cx: &Rc<Cx>, rt: &mut Runtime, types: &[Box<str>]) -> Res<Value> {
+    across(cx, rt, "arrive", types)
+}
+
+fn across(cx: &Rc<Cx>, rt: &mut Runtime, side: &str, types: &[Box<str>]) -> Res<Value> {
     if cx.doc().document_element().is_none() {
         return Ok(Value::NULL);
     }
@@ -152,12 +163,16 @@ pub fn leave(cx: &Rc<Cx>, rt: &mut Runtime, types: &[Box<str>]) -> Res<Value> {
         let v = rt.string(t)?;
         rt.define_property(list, &at.to_string(), v, true).map_err(|e| cx.jerr(e))?;
     }
-    let f = get(cx, rt, api, "leave")?;
+    let f = get(cx, rt, api, side)?;
     let root = cx.doc().root();
     let document = cx.wrap(rt, root)?;
     let made = call(cx, rt, f, Value::UNDEFINED, &[list, document]);
     drop(keep);
     made
+}
+
+fn inbound(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
+    send(cx, ViewTransitionRequest::Inbound(id(c)))
 }
 
 fn updated(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
