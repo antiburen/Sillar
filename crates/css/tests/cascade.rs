@@ -881,3 +881,25 @@ fn cue_selectors_parse_and_serialize_as_in_chrome() {
         assert!(parse_selector_list(bad).is_none(), "{bad}");
     }
 }
+
+#[test]
+fn the_view_transition_rule_of_the_winning_layer_counts() {
+    let doc = dom(PAGE);
+    let navigation = |sheets: &[&str]| {
+        let mut e = StyleEngine::new(Device::default());
+        for css in sheets {
+            e.add_sheet(sheet(css), Origin::Author);
+        }
+        e.restyle(&doc, &NoState);
+        e.view_transition_rule().and_then(|r| r.navigation)
+    };
+    const OFF: &str = "@view-transition { navigation: none }";
+    const ON: &str = "@view-transition { navigation: auto }";
+    // El orden de las capas manda sobre el de las reglas.
+    let layered = format!("@layer a, b, c; @layer a {{ {OFF} }} @layer c {{ {ON} }} @layer b {{ {OFF} }}");
+    assert_eq!(navigation(&[&layered]), Some(true));
+    // Fuera de las capas gana a todas; y entre iguales, la ultima.
+    assert_eq!(navigation(&[&format!("{OFF} @layer z {{ {ON} }}")]), Some(false));
+    assert_eq!(navigation(&[&layered, OFF]), Some(false));
+    assert_eq!(navigation(&[OFF, ON]), Some(true));
+}

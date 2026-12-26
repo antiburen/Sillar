@@ -1032,6 +1032,8 @@ struct Walk<'a> {
     rule_layers: Vec<(usize, Option<usize>)>,
     /// Las `@property` de este origen con su capa.
     properties: Vec<(Rc<Registration>, Option<usize>)>,
+    /// Las `@view-transition` de este origen con su capa.
+    view_transitions: Vec<(Rc<ViewTransitionRule>, Option<usize>)>,
     /// El `@scope` que se esta recorriendo (0 fuera de todos) y la posicion de su hoja.
     scope: u32,
     sheet: u32,
@@ -1043,8 +1045,17 @@ impl Stylist {
     pub fn build(sheets: &[(Rc<StyleSheet>, Origin)], device: &Device) -> Self {
         let mut st = Self { containers: vec![Vec::new()], sheets: sheets.len() as u32, ..Self::default() };
         for origin in [Origin::UserAgent, Origin::User, Origin::Author] {
-            let mut walk =
-                Walk { device, origin, layers: Layers::default(), rule_layers: Vec::new(), properties: Vec::new(), scope: 0, sheet: 0, starting: false };
+            let mut walk = Walk {
+                device,
+                origin,
+                layers: Layers::default(),
+                rule_layers: Vec::new(),
+                properties: Vec::new(),
+                view_transitions: Vec::new(),
+                scope: 0,
+                sheet: 0,
+                starting: false,
+            };
             for (position, (sheet, _)) in sheets.iter().enumerate().filter(|s| s.1.1 == origin) {
                 walk.sheet = position as u32;
                 let active = !sheet.disabled && sheet.media.matches(device);
@@ -1060,6 +1071,9 @@ impl Stylist {
             // Gana la ultima: se ordenan por capa conservando el orden de las hojas.
             walk.properties.sort_by_key(|p| p.1.map_or(UNLAYERED, |l| ranks[l]));
             st.properties.extend(walk.properties.into_iter().map(|p| p.0));
+            // Manda la de la capa que gana y, en ella, la ultima.
+            let winner = walk.view_transitions.into_iter().max_by_key(|p| p.1.map_or(UNLAYERED, |l| ranks[l]));
+            st.view_transition = winner.map(|p| p.0).or(st.view_transition.take());
         }
         st.index_from(0);
         st
@@ -1075,8 +1089,17 @@ impl Stylist {
         }
         let start = self.rules.len();
         let layers = Layers::default();
-        let mut walk =
-            Walk { device, origin: Origin::Author, layers, rule_layers: Vec::new(), properties: Vec::new(), scope: 0, sheet: self.sheets, starting: false };
+        let mut walk = Walk {
+            device,
+            origin: Origin::Author,
+            layers,
+            rule_layers: Vec::new(),
+            properties: Vec::new(),
+            view_transitions: Vec::new(),
+            scope: 0,
+            sheet: self.sheets,
+            starting: false,
+        };
         self.sheets += 1;
         let active = !sheet.disabled && sheet.media.matches(device);
         self.media_results.push(active);
@@ -1087,6 +1110,8 @@ impl Stylist {
             self.rules[rule].layer = UNLAYERED;
         }
         self.properties.extend(walk.properties.into_iter().map(|p| p.0));
+        // Sin capas, gana a todas las de antes.
+        self.view_transition = walk.view_transitions.pop().map(|p| p.0).or(self.view_transition.take());
         self.index_from(start);
         true
     }
@@ -1299,7 +1324,7 @@ impl Stylist {
                     self.keyframes.insert(k.name.clone(), k.clone());
                 }
                 CssRule::Property(p) => walk.properties.push((p.registration.clone(), layer)),
-                CssRule::ViewTransition(r) => self.view_transition = Some(r.clone()),
+                CssRule::ViewTransition(r) => walk.view_transitions.push((r.clone(), layer)),
                 CssRule::Page { selector, block, size } => {
                     if self.pages.len() < MAX_PAGE_RULES {
                         self.pages.push(PageRule { selector: selector.clone(), block: block.clone(), size: size.clone() });
