@@ -360,6 +360,24 @@ var libre = async () => {{
 }};
 </script>"#
         ),
+        "/tope" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}
+let all = [], n = 0;
+var lista = () => document.title = 'c' + (++n);
+var ida = () => document.title = 'cerrada';
+go.onclick = () => {{
+  const w = window.open('/tope_hija', '_blank', 'popup,width=300,height=200');
+  if (w) return all.push(w);
+  dio('tope', all.length);
+  all[0].close();
+}};
+</script>"#
+        ),
+        "/tope_hija" => r#"<!doctype html><title>hija</title><script>
+onload = () => opener.lista();
+onpagehide = () => opener.ida();
+</script>"#
+            .into(),
         "/movida_por_otra" => r#"<!doctype html><title>movida</title><script>
 var pregunta = () => navigator.geolocation.getCurrentPosition(() => {}, () => {});
 opener.lista();
@@ -1050,6 +1068,23 @@ fn an_opener_moves_its_popup_except_while_it_asks() {
     .concat();
     let log = run("movida-por-otra", &script);
     assert_eq!(s.answers(), ["grande/true/true", "movida/true/true", "chica/true/true", "quieta/true", "libre/true/true"], "{log}");
+}
+
+/// Con las veinte emergentes abiertas la siguiente no se abre y `window.open` lo dice con `null`;
+/// cerrada una, la que se pide despues carga.
+#[test]
+fn closing_one_of_the_popups_lets_the_next_one_load() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let mut script = open(s.port, "/tope", "listo");
+    for i in 1..=20 {
+        script += &format!("ventana 0\nclic 200 300\nesperar_titulo c{i} 120\n");
+    }
+    script += "ventana 0\nclic 200 300\nesperar_titulo cerrada 120\nclic 200 300\nesperar_titulo c21 120\nsalir\n";
+    let log = run("tope", &script);
+    assert_eq!(s.answers(), ["tope/20"], "{log}");
 }
 
 /// Una tecla que llega mientras un guion largo ocupa el hilo se ve antes de atenderla.

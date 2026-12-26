@@ -454,7 +454,30 @@ pub(crate) fn remote(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
 
 /// El objeto de `r` que este documento ya entrego.
 pub(crate) fn cached(cx: &Cx, rt: &Runtime, r: &WindowRef) -> Option<Value> {
-    with(cx, |s| s.remotes.iter().find(|x| x.0 == *r).map(|x| x.1.get(rt)))
+    with(cx, |s| {
+        let held = s.remotes.iter().find(|x| x.0 == *r).map(|x| x.1.get(rt));
+        // La de una emergente cerrada, mientras la pagina la tenga.
+        held.or_else(|| s.released.iter().filter(|x| x.0 == *r).find_map(|x| rt.weak_target(x.1.get(rt))))
+    })
+}
+
+/// Las vistas de las emergentes ya cerradas dejan de estar sujetas: quien las guardo sigue
+/// viendo la misma, y las demas se recogen con lo que colgaba de ellas.
+pub(crate) fn release_closed(cx: &Cx, rt: &mut Runtime) {
+    let popups: Vec<(WindowRef, Value)> =
+        with(cx, |s| s.remotes.iter().filter(|x| matches!(x.0, WindowRef::Popup(_))).map(|x| (x.0.clone(), x.1.get(rt))).collect());
+    let mut gone = Vec::new();
+    for (r, v) in popups {
+        if crate::windows::is_closed(cx, &r) {
+            let weak = rt.weak_ref(v);
+            gone.push((r, rt.root(weak)));
+        }
+    }
+    with(cx, |s| {
+        s.released.retain(|x| rt.weak_target(x.1.get(rt)).is_some());
+        s.remotes.retain(|x| gone.iter().all(|g| g.0 != x.0));
+        s.released.extend(gone);
+    });
 }
 
 /// El objeto `window` del marco propio que nombra `r`, si ya se entrego.

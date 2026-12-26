@@ -2057,6 +2057,18 @@ impl Runtime {
     }
 
     // ---- raices ----
+    /// Referencia debil a `target`, para tablas del anfitrion que no deben mantenerlo vivo.
+    pub fn weak_ref(&mut self, target: Value) -> Value {
+        Value::obj(self.new_obj_proto(Value::NULL, Kind::WeakRef(target)))
+    }
+    /// A quien apunta una de [`Self::weak_ref`], si no se ha recogido.
+    pub fn weak_target(&self, weak: Value) -> Option<Value> {
+        match self.heap.obj(weak.as_obj()?).kind {
+            Kind::WeakRef(t) if t.as_obj().is_some() => Some(t),
+            _ => None,
+        }
+    }
+
     /// Protege `v` frente al GC hasta que se suelte la raiz devuelta.
     pub fn root(&mut self, v: Value) -> Rooted {
         self.drain_roots();

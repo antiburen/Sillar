@@ -35,6 +35,8 @@ pub struct Shared {
     pub step: Cell<f64>,
     pub console: RefCell<Vec<(ConsoleLevel, String)>>,
     pub navigations: RefCell<Vec<NavigationRequest>>,
+    /// Lo serializado por cada `postMessage` a otra ventana.
+    pub posted: RefCell<Vec<Vec<u8>>>,
     /// URL que se ha pedido cargar en otra ventana por su referencia.
     pub window_navigations: RefCell<Vec<String>>,
     pub history: RefCell<Vec<(String, bool)>>,
@@ -399,6 +401,10 @@ impl Host for TestHost {
         self.0.window_navigations.borrow_mut().push(url.to_string());
     }
     /// Las ventanas abiertas se apuntan como las navegaciones.
+    fn post_message(&mut self, _: rsm_webapi::WindowRef, _: &str, data: Vec<u8>, _: Vec<(u64, u64)>) {
+        self.0.posted.borrow_mut().push(data);
+    }
+
     fn window_op(&mut self, op: WindowOp) {
         if let WindowOp::Open { url, name, user_gesture, .. } = op {
             self.0.navigations.borrow_mut().push(NavigationRequest {

@@ -641,6 +641,9 @@ pub struct ShiftedBox {
     pub current: [f64; 4],
 }
 
+/// Ventanas emergentes abiertas a la vez que puede tener una misma ventana.
+pub const MAX_POPUPS: usize = 20;
+
 /// Otra ventana del arbol de marcos de la pestana, vista desde este documento. El navegador
 /// la resuelve contra el arbol que solo el conoce.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

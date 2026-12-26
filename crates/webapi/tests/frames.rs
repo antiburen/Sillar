@@ -1861,6 +1861,51 @@ fn past_the_blank_window_cap_a_frame_has_no_window() {
 /// ventana, se ven entre si mientras muestre un documento del agente y, cerrada, se suelta aunque
 /// quien la abrio siga.
 #[test]
+fn closed_popups_do_not_stay_in_memory_and_the_one_the_page_keeps_is_still_itself() {
+    let (mut w, sh) = window();
+    let state = WindowState::Context { opener: false, script_opened: false, name: String::new(), popups_blocked: false, unblocked: true };
+    w.window_state(state);
+    let mut opened = 0;
+    let mut cycle = |w: &mut Window, n: u32| {
+        for _ in 0..n {
+            opened += 1;
+            js(w, "window.open('https://example.test/h').close()");
+            w.window_state(WindowState::Closed(WindowRef::Popup(opened + 1)));
+        }
+        w.collect_garbage();
+        js(w, "0");
+        w.collect_garbage();
+        w.js_heap_bytes()
+    };
+    // La primera es la que la pagina guarda.
+    assert_eq!(js(&mut w, "window.kept = window.open('https://example.test/h'); kept.postMessage('hola', '*'); kept.close(); kept.closed"), "true");
+    let data = sh.posted.borrow_mut().pop().expect("serializado");
+    let early = cycle(&mut w, 100);
+    let late = cycle(&mut w, 200);
+    // Sujeta, cada una ocupaba varios KiB.
+    assert!(late < early + 200 * 256, "{early} -> {late}");
+    // La guardada sigue siendo el `source` de lo que envio antes de cerrarse.
+    js(&mut w, "onmessage = e => window.got = [e.data, e.source === kept, kept.closed].join()");
+    w.message_from(WindowRef::Popup(1), "https://example.test", &data, &[]);
+    w.run_tasks(10);
+    assert_eq!(js(&mut w, "got"), "hola,true,true");
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}
+
+#[test]
+fn no_more_popups_than_the_browser_keeps_open() {
+    let (mut w, _) = window();
+    let state = WindowState::Context { opener: false, script_opened: false, name: String::new(), popups_blocked: false, unblocked: true };
+    w.window_state(state);
+    let open = "window.open('https://example.test/h')";
+    assert_eq!(js(&mut w, &format!("window.all = []; for (let i = 0; i < 20; i++) all.push({open}); all.filter(Boolean).length")), "20");
+    // La siguiente no se abre; con `noopener` no se cuenta aqui.
+    assert_eq!(js(&mut w, &format!("String({open})")), "null");
+    assert_eq!(js(&mut w, &format!("all[0].close(); typeof {open}")), "object");
+    assert_eq!(js(&mut w, &format!("String({open})")), "null");
+}
+
+#[test]
 fn a_popup_of_the_agent_is_one_window_and_is_released_when_closed() {
     fn popup(agent: &mut Agent, page: u32, k: u32) -> Window {
         let o = WindowOptions { url: "https://example.test/h".into(), ..Default::default() };

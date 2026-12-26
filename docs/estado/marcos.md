@@ -227,6 +227,8 @@ exige una pulsación (una, una ventana) y un documento solo cierra la ventana qu
 abiertas por cada una. La emergente enseña siempre la barra de direcciones, queda entera dentro de la pantalla y, con una
 pregunta del navegador a la vista, se abre en una pestaña (detrás, si la pregunta es de la suya) y ningún `focus()` trae
 otra delante.
+Con las 20 abiertas, `window.open` devuelve `null` (Chrome no tiene ese tope). Al cerrar una, quien la abrió deja de sujetar
+su ventana (la referencia que la página guarde sigue valiendo) y la memoria no crece con las ya cerradas.
 
 Las emergentes del mismo origen y quien las abrió comparten agente (mismo proceso, origen exacto y no opaco, mismo
 `crossOriginIsolated` y mismo grupo de ventanas): desde su primer documento se ven `popup.document`, `opener.document` y sus

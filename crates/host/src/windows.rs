@@ -10,10 +10,9 @@ use rsm_net::headers::Headers;
 use rsm_net::isolation::{Coop, coep, coop, isolated};
 use rsm_protocol::{Disposition, DocumentId, FrameId, PageId, PopupFeatures, ReferrerPolicy, ToRenderer, WindowOp, WindowRef, WindowState, sandbox};
 use rsm_url::{Origin, Url};
+use rsm_webapi::MAX_POPUPS;
 use std::collections::HashMap;
 
-/// Ventanas vivas que puede tener abiertas a la vez una misma ventana.
-const MAX_POPUPS: usize = 20;
 /// Ventanas que se siguen en total.
 const MAX_WINDOWS: usize = 1024;
 /// Referencias repartidas que se recuerdan antes de olvidar las de documentos que ya no estan.

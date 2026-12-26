@@ -24,6 +24,8 @@ use rsm_webapi_host::host::WindowRef;
 struct State {
     /// Objetos ya creados para otras ventanas: siempre el mismo para la misma ventana.
     remotes: Vec<(WindowRef, Rooted)>,
+    /// Las de las emergentes cerradas, por una referencia debil (ver `frames::release_closed`).
+    released: Vec<(WindowRef, Rooted)>,
     /// `opener`, `closed` y las ventanas abiertas.
     windows: windows::WindowsState,
     /// Las dos funciones de los intermediarios: crear un objeto y reconocerlo.

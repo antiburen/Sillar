@@ -31,6 +31,8 @@ pub(crate) struct WindowsState {
     opened: Vec<(u32, String)>,
     /// `opener` y las abiertas que muestran una pagina del agente, con esa pagina.
     members: Vec<(WindowRef, u32)>,
+    /// Las abiertas sin `noopener` que siguen abiertas.
+    live: Vec<u32>,
     next_key: u32,
     /// El `sandbox` de su marco no deja abrir ventanas.
     pub popups_blocked: bool,
@@ -39,7 +41,9 @@ pub(crate) struct WindowsState {
 }
 
 pub(crate) fn is_closed(cx: &Cx, r: &WindowRef) -> bool {
-    with(cx, |s| s.windows.closed.contains(r)) || matches!(r, WindowRef::Popup(_)) && with(&owner(cx), |s| s.windows.closed.contains(r))
+    // De las emergentes se sabe cuales siguen abiertas: la lista de las cerradas tiene tope.
+    let gone = |w: &WindowsState, k: u32| k <= w.next_key && !w.live.contains(&k);
+    with(cx, |s| s.windows.closed.contains(r)) || matches!(r, WindowRef::Popup(k) if with(&owner(cx), |s| s.windows.closed.contains(r) || gone(&s.windows, *k)))
 }
 
 pub(crate) fn block_popups(cx: &Cx) {
@@ -69,6 +73,9 @@ fn popups_allowed(cx: &Cx) -> bool {
 }
 
 fn mark_closed(cx: &Cx, r: WindowRef) {
+    if let WindowRef::Popup(k) = r {
+        with(&owner(cx), |s| s.windows.live.retain(|&x| x != k));
+    }
     with(cx, |s| {
         let closed = &mut s.windows.closed;
         if !closed.contains(&r) {
@@ -322,7 +329,9 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         "" => None,
         u => match rsm_webapi_core::page::resolve(cx, u) {
             Some(r) => Some(r),
-            None => return Err(dom_err(cx, rt, "SyntaxError", &format!("Unable to open a window with invalid URL '{u}'."))),
+            None => {
+                return Err(dom_err(cx, rt, "SyntaxError", &format!("Unable to open a window with invalid URL '{u}'.")));
+            }
         },
     };
     let lower = target.to_ascii_lowercase();
@@ -362,6 +371,12 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         let same = |o: &&(u32, String)| o.1 == name && !w.closed.contains(&WindowRef::Popup(o.0));
         w.opened.iter().filter(|_| !noopener && !name.is_empty()).find(same).map(|o| o.0)
     });
+    // El navegador no deja mas a la vez: se sabe en el acto, en vez de dar una ventana que nunca
+    // cargaria nada.
+    if known.is_none() && !noopener && with(&owner, |s| s.windows.live.len()) >= rsm_webapi_host::host::MAX_POPUPS {
+        cx.console(ConsoleLevel::Warn, "window.open: too many windows opened by this one are still open");
+        return Ok(Value::NULL);
+    }
     let gesture = with(&owner, |s| s.windows.unblocked) || rsm_webapi_core::page::transient_activation(cx);
     let key = known.unwrap_or_else(|| {
         with(&owner, |s| {
@@ -387,7 +402,9 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
                 opened.remove(0);
             }
             opened.push((key, name));
+            s.windows.live.push(key);
         });
     }
+    crate::frames::release_closed(cx, rt);
     crate::frames::remote(cx, rt, WindowRef::Popup(key))
 }
