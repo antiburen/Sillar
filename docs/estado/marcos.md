@@ -275,7 +275,8 @@ Pendiente:
 - `popup.closed` ya es `true` tras `close()` aunque el usuario decida quedarse (Chrome ejecuta `beforeunload` en el acto).
 - Una ventana nueva con dirección `http(s)`, con nombre, o en blanco abierta por un marco o con `sandbox`, se ve como de otro origen
   hasta su primer documento (no se puede escribir en ella ni leer su `location`, que en Chrome da `about:blank`). `popup.frames`
-  no se conoce antes de tener documento; `top.opener` desde un marco de la emergente es `null`.
+  no se conoce antes de tener documento. Desde un marco, `parent.opener` y `top.opener` son la ventana que abrió la suya (con
+  `postMessage`, también desde uno aislado o de otro origen); `window.open` desde un marco por su nombre no le da uno propio.
 - Un marco con `sandbox` necesita `allow-popups` y `allow-popups-to-escape-sandbox`: el aislamiento no se hereda a una pestaña, y
   sin poder heredarlo no se abre (`null` y aviso en la consola).
 - Ctrl o Mayús+clic en un enlace de un marco con `sandbox` sin `allow-popups` no hace nada; Chrome abre la pestaña o

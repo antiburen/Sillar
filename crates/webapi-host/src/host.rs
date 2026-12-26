@@ -737,6 +737,8 @@ pub enum WindowState {
     Closed(WindowRef),
     /// Si el `opener` de la ventana a la que apunta la referencia es este documento.
     Opened(WindowRef, bool),
+    /// En un marco: si su ventana superior tiene `opener` (ver [`WindowRef::Opener`]).
+    TopOpener(bool),
 }
 
 /// De que contexto de navegacion es el documento de un marco. Lo dice el navegador; con ello el

@@ -303,6 +303,7 @@ impl Processes {
             {
                 self.send_window_state(page, doc, WindowState::Closed { window: WindowRef::Opener {} });
             }
+            self.tell_frames_opener(id);
         }
         // Quien sabia su direccion deja de saberla antes de olvidar con que claves la abrio.
         let told: Vec<_> = self.windows.keys.iter().filter(|(_, k)| k.target == Target::Window(window) && k.told.is_some()).map(|(key, _)| *key).collect();
@@ -329,6 +330,27 @@ impl Processes {
             let unblocked = self.cfg.popups_without_gesture;
             let state = WindowState::Context { opener: false, script_opened: false, name: String::new(), popups_blocked: blocked, unblocked };
             self.send_page(page, ToRenderer::WindowState { page, doc, state });
+        }
+    }
+
+    /// Dice al marco de `page` si su ventana superior tiene `opener`.
+    pub(crate) fn tell_top_opener(&mut self, page: PageId, opener: bool) {
+        if let Some(doc) = self.page_doc(page) {
+            self.send_window_state(page, doc, WindowState::TopOpener { opener });
+        }
+    }
+
+    pub(crate) fn top_has_opener(&self, page: PageId) -> bool {
+        self.window_of(page).and_then(|w| self.windows.all.get(&w)).is_some_and(|w| w.opener.is_some())
+    }
+
+    /// La ventana `window` gano o perdio su `opener`: lo saben sus marcos.
+    fn tell_frames_opener(&mut self, window: u32) {
+        let Some(top) = self.windows.all.get(&window).and_then(|w| w.page) else { return };
+        let frames: Vec<PageId> = self.pages.keys().copied().filter(|&p| p != top && self.top_of(p) == top).collect();
+        for page in frames {
+            let has = self.top_has_opener(page);
+            self.tell_top_opener(page, has);
         }
     }
 
@@ -433,11 +455,8 @@ impl Processes {
     fn window_ref(&self, page: PageId, r: &WindowRef) -> Option<Target> {
         let own = self.window_of(page);
         let target = match r {
+            // Desde un marco es el `opener` de su ventana superior (`top.opener`).
             WindowRef::Opener {} => {
-                // Solo el documento de la ventana tiene `opener`, no sus marcos.
-                if self.top_of(page) != page {
-                    return None;
-                }
                 let (w, frame) = self.windows.all.get(&own?)?.opener?;
                 frame.map_or(Target::Window(w), Target::Frame)
             }
@@ -520,7 +539,7 @@ impl Processes {
             return None;
         }
         let frame = self.frame_id(from);
-        if self.frame_id(to).is_none() && self.windows.all.get(&receiver)?.opener == Some((sender, frame)) {
+        if self.windows.all.get(&receiver)?.opener == Some((sender, frame)) {
             return Some(WindowRef::Opener {});
         }
         let doc = self.page_doc(to)?;
@@ -781,6 +800,7 @@ impl Processes {
         let Some(w) = self.windows.all.get_mut(&window).filter(|w| w.opener != opener) else { return };
         w.opener = opener;
         let (shown, script_opened) = (w.page, w.script_opened);
+        self.tell_frames_opener(window);
         // La ventana: tiene `opener`, quiza otro, y quiza de su agente.
         if let Some((shown, doc)) = shown.and_then(|p| Some((p, self.page_doc(p)?))) {
             let unblocked = self.cfg.popups_without_gesture;
@@ -917,9 +937,12 @@ impl Processes {
             WindowOp::Materialize { key } => self.wake_popup(page, key, out),
             WindowOp::Disown {} => {
                 if self.top_of(page) == page
-                    && let Some(w) = self.window_of(page).and_then(|w| self.windows.all.get_mut(&w))
+                    && let Some(window) = self.window_of(page)
                 {
-                    w.opener = None;
+                    if let Some(w) = self.windows.all.get_mut(&window) {
+                        w.opener = None;
+                    }
+                    self.tell_frames_opener(window);
                 }
             }
         }

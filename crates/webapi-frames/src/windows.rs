@@ -20,6 +20,8 @@ const REMEMBERED: usize = 128;
 pub(crate) struct WindowsState {
     /// Hay quien la abrio y no se ha desligado.
     opener: bool,
+    /// En un marco: lo mismo de su ventana superior.
+    top_opener: bool,
     /// La abrio un script o un enlace: puede cerrarse.
     script_opened: bool,
     /// `close()` ya pedido.
@@ -121,6 +123,7 @@ pub fn state(cx: &Cx, s: WindowState) {
             mark_closed(cx, r)
         }
         WindowState::Location(r, url) => set_address(cx, r, &url),
+        WindowState::TopOpener(opener) => with(cx, |s| s.windows.top_opener = opener),
         WindowState::Opened(r, mine) => with(cx, |s| {
             let taken = &mut s.windows.taken;
             taken.retain(|x| *x != r);
@@ -198,10 +201,14 @@ pub fn set_opener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 
-/// `popup.opener` visto desde quien la abrio.
-pub(crate) fn opener_of(cx: &Cx, rt: &mut Runtime, r: &WindowRef) -> Value {
+/// El `opener` de otra ventana: el de una emergente, visto desde quien la abrio, o el de la
+/// ventana superior, visto desde uno de sus marcos.
+pub(crate) fn opener_of(cx: &Cx, rt: &mut Runtime, r: &WindowRef) -> HostResult {
+    if *r == WindowRef::Top && with(cx, |s| s.windows.top_opener) {
+        return crate::frames::remote(cx, rt, WindowRef::Opener);
+    }
     let mine = matches!(r, WindowRef::Popup(k) if with(cx, |s| s.windows.opened.iter().any(|o| o.0 == *k) && !s.windows.taken.contains(r)));
-    if mine { rt.window_object() } else { Value::NULL }
+    Ok(if mine { rt.window_object() } else { Value::NULL })
 }
 
 #[doc(hidden)] // para rsm-webapi

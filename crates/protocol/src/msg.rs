@@ -1054,6 +1054,7 @@ impl ToRenderer {
             WindowState { state, .. } => check(
                 match state {
                     crate::types::WindowState::Context { name, .. } => name.len() <= limits::MAX_FRAME_NAME,
+                    crate::types::WindowState::TopOpener { .. } => true,
                     crate::types::WindowState::Closed { window }
                     | crate::types::WindowState::Member { window, .. }
                     | crate::types::WindowState::Opened { window, .. } => window.is_valid(),

@@ -1296,10 +1296,11 @@ impl PageEngine for Engine {
                 Some(r) => e::WindowState::Opened(r, mine),
                 None => return,
             },
+            p::WindowState::TopOpener { opener } => e::WindowState::TopOpener(opener),
         };
         if doc != self.doc {
             // Solo lo de antes del documento espera: una direccion es de una ventana que ya abrio.
-            if matches!(state, e::WindowState::Location(..) | e::WindowState::Member(..) | e::WindowState::Opened(..)) {
+            if matches!(state, e::WindowState::Location(..) | e::WindowState::Member(..) | e::WindowState::Opened(..) | e::WindowState::TopOpener(..)) {
                 return;
             }
             self.opened = Some((doc, state));

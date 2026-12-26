@@ -369,7 +369,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
             cx.host().window_op(rsm_webapi_host::host::WindowOp::Focus(r.clone()));
             UNDEF
         }
-        12 => Ok(crate::windows::opener_of(cx, rt, r)),
+        12 => crate::windows::opener_of(cx, rt, r),
         14 => {
             rt.mark_window_view(a);
             UNDEF

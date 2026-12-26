@@ -1368,6 +1368,10 @@ impl Processes {
         );
         self.window_frame_document(page, doc, flags);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
+        // Con el documento ya pedido: antes solo se guarda lo ultimo que se le diga de su ventana.
+        if self.top_has_opener(page) {
+            self.tell_top_opener(page, true);
+        }
         self.tell_members(page, true);
         self.sw_document(page, pdf);
         self.tell_keyboard(page, top);
@@ -1795,7 +1799,12 @@ impl Processes {
     /// A donde va un `postMessage` del documento actual de `page`. Los puertos que lleva cambian
     /// de manos ya.
     pub(crate) fn post_route(&mut self, page: PageId, target: &WindowRef, target_origin: &str, ports: &[(u64, u64)]) -> Route {
-        let Some(to) = self.resolve(page, target) else { return Route::Nowhere };
+        // Tambien un marco de otra ventana del grupo (`e.source` de lo que mando).
+        let to = self.resolve(page, target).or_else(|| match target {
+            WindowRef::Frame { .. } => self.resolve_frame(page, target).and_then(|f| self.frames.get(&f)?.page),
+            _ => None,
+        });
+        let Some(to) = to else { return Route::Nowhere };
         let source = self.source_of(page, to);
         let (Some(from), Some(dest)) = (self.pages.get(&page).and_then(|p| p.ctx.as_ref()), self.pages.get(&to)) else { return Route::Nowhere };
         let Some(dctx) = dest.ctx.as_ref() else { return Route::Nowhere };

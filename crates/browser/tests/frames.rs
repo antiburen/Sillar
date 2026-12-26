@@ -1152,6 +1152,82 @@ fn a_popup_whose_initial_document_the_browser_refuses_is_seen_closed() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Desde un marco de una emergente, tambien aislado o de otro origen, `parent.opener` y
+/// `top.opener` son la ventana que la abrio: se le escribe, el mensaje que vuelve tiene esa
+/// ventana por `source` y, cuando la emergente la suelta, pasan a `null`. Sin `opener` lo son
+/// desde el principio.
+#[test]
+fn a_frame_of_a_popup_reaches_the_opener_of_its_window() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>espera</title><script>
+        const got = [];
+        onmessage = e => {
+          got.push(e.data);
+          document.title = `llega ${got.length} ${[...got].sort().join()}`;
+          if (e.data.startsWith('ajeno')) e.source.postMessage('saludo', '*');
+        };
+        window.open('/caja');
+        window.open('/sola', '_blank', 'noopener');
+        </script>",
+    );
+    a.page(
+        "/caja",
+        &format!(
+            "<!DOCTYPE html><iframe sandbox=allow-scripts src='/aislado'></iframe><iframe src='{}'></iframe><script>
+            onmessage = e => {{ if (e.data === 'suelta') window.opener = null; else document.title = e.data; }};
+            </script>",
+            b.url("/ajeno")
+        ),
+    );
+    a.page(
+        "/aislado",
+        "<!DOCTYPE html><script>
+        const o = window.parent.opener;
+        o.postMessage(`aislado ${o === top.opener} ${window.opener}`, '*');
+        </script>",
+    );
+    b.page(
+        "/ajeno",
+        "<!DOCTYPE html><script>
+        const o = top.opener;
+        onmessage = e => {
+          o.postMessage(`fuente ${e.source === o}`, '*');
+          parent.postMessage('suelta', '*');
+          const t = setInterval(() => {
+            if (top.opener === null) { clearInterval(t); parent.postMessage(`visto ${parent.opener}`, '*'); }
+          }, 20);
+        };
+        o.postMessage(`ajeno ${parent.opener === o}`, '*');
+        </script>",
+    );
+    a.page("/sola", &format!("<!DOCTYPE html><iframe src='{}'></iframe><script>onmessage = e => {{ document.title = e.data; }};</script>", b.url("/sin")));
+    b.page("/sin", "<!DOCTYPE html><script>parent.postMessage(`sin ${top.opener} ${parent.opener}`, '*');</script>");
+
+    let (mut p, mut seen, net) = (popups(), Seen::default(), net());
+    load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let wanted = |s: &Seen| s.events.iter().filter(|e| matches!(e, PageEvent::Window { .. })).count() == 2;
+    assert!(pump_progress(&mut p, &mut seen, 1, Duration::from_secs(40), |_, s| wanted(s)), "{:#?}", p.console(1));
+    let asked: Vec<(u32, String)> = seen
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            PageEvent::Window { window, nav, .. } => Some((*window, nav.as_ref().unwrap().url.to_string())),
+            _ => None,
+        })
+        .collect();
+    for (tab, (window, url)) in (2..).zip(&asked) {
+        p.bind_window(*window, tab);
+        load_in_tab(&mut p, &net, url, tab);
+    }
+    let all = title_starting(&mut p, &mut seen, "llega 3");
+    assert_eq!(all, "llega 3 aislado true null,ajeno true,fuente true", "{:#?}", p.console(1));
+    assert_eq!(title_starting(&mut p, &mut seen, "visto"), "visto null");
+    assert_eq!(title_starting(&mut p, &mut seen, "sin"), "sin null null");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// La ventana que pide abrir un documento: la enlaza a la pestana `tab` y devuelve su direccion.
 fn opened(p: &mut Processes, seen: &mut Seen, tab: u64) -> String {
     let find = |s: &Seen| {

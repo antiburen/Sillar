@@ -746,6 +746,9 @@ wire_enum! {
         /// Si el `opener` de la ventana `window`, a la que el documento tiene referencia, sigue
         /// siendo el: `window.open` de otro por su nombre se lo lleva.
         Opened = 5 { window: WindowRef, mine: bool },
+        /// A un marco: si su ventana superior tiene `opener`. `parent.opener` y `top.opener` son
+        /// entonces otra ventana, que al marco se le nombra como [`WindowRef::Opener`].
+        TopOpener = 6 { opener: bool },
     }
 }
 
