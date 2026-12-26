@@ -22,6 +22,7 @@ rsm-renderer = { path = "crates/renderer" }
 rsm-profile = { path = "crates/profile" }
 rsm-host = { path = "crates/host" }
 rsm-host-base = { path = "crates/host-base" }
+rsm-host-sw = { path = "crates/host-sw" }
 rsm-headerpolicy = { path = "crates/headerpolicy" }
 rsm-gpuhost = { path = "crates/gpuhost" }
 rsm-mediahost = { path = "crates/mediahost" }

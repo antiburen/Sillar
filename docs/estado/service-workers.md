@@ -99,7 +99,7 @@ El tope de 32 registros por origen y particion es una decision nuestra, no de Ch
 
 ## Disco
 
-- `Service Workers` en el perfil: un archivo por particion y origen (`rsm-host`, `service_workers/store.rs`), con sus
+- `Service Workers` en el perfil: un archivo por particion y origen (`rsm-host-sw`, `store.rs`), con sus
   registros activos y en espera y sus scripts, sellados con DPAPI. La que se esta instalando no se guarda. La carpeta
   se crea con el primer registro; incognito nunca escribe.
 - Al arrancar solo se lee de que es cada archivo; el resto, con el primer documento de su particion y origen. Lo que

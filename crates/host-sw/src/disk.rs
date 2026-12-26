@@ -23,7 +23,7 @@ const SWEEP_PAUSE: Duration = Duration::from_millis(5);
 
 type Job = Box<dyn FnOnce(&mut Store) + Send>;
 
-pub(super) struct Disk {
+pub struct Disk {
     jobs: Option<Sender<Job>>,
     thread: Option<JoinHandle<()>>,
     /// Los principios de los nombres que habia al abrir y de lo guardado desde entonces.

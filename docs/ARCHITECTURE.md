@@ -364,7 +364,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | engine-svg | css, dom, gfx, layout, svg, text, webapi-host | an inline `<svg>` already laid out: where its contents fall on screen, hit testing and what the SVG DOM asks, without the engine's document |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
-| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, gpuhost, mediahost, headerpolicy | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
+| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, host-sw, gpuhost, mediahost, headerpolicy | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
 | headerpolicy | url, protocol, webapi-host | what the browser decides from response headers, without I/O: who may show whom in a frame (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) and the CSP lists it applies to each request (`rsm-host` adds the redirect checks and workers) |
 | profile | sys, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
@@ -372,6 +372,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | mediaproc | sys, media, protocol | isolated media process: Media Foundation on hostile data (players and the standalone H.264 decoders for WebCodecs), talks only to the browser |
 | captureproc | sys, media, protocol | isolated capture process: the only one that talks to camera and microphone drivers; lists devices and writes open streams into shared memory |
 | host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the queue to the interface thread |
+| host-sw | sys, codec, idb, sw | the service worker registrations of a profile on disk, for the broker: the store and the thread that serves it |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
 | mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |

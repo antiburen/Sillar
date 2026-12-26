@@ -33,6 +33,7 @@ rsm-strings.workspace = true
 rsm-codec.workspace = true
 rsm-profile.workspace = true
 rsm-host-base.workspace = true
+rsm-host-sw.workspace = true
 rsm-headerpolicy.workspace = true
 rsm-html.workspace = true
 rsm-gpuhost.workspace = true

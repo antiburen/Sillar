@@ -39,7 +39,7 @@ const MAX_FILE: u64 = 1 << 30;
 const MAX_SITES: usize = 1000;
 
 /// El cifrado del perfil.
-pub(super) struct Dpapi;
+pub struct Dpapi;
 
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
@@ -67,7 +67,7 @@ struct Entry {
 /// A quien se cuenta lo que ocupa una clave.
 type Tell = Box<dyn Fn(&Key, u64) + Send>;
 
-pub(super) struct Store {
+pub struct Store {
     dir: PathBuf,
     cipher: Option<Arc<dyn Cipher>>,
     /// Lo leido hasta ahora.

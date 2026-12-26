@@ -10,11 +10,9 @@
 //! Los registros del perfil normal se guardan en disco (`store`) y cada particion y origen se lee
 //! la primera vez que hace falta; los de incognito solo estan en memoria.
 
-mod disk;
 mod fetch;
 pub(crate) mod navigate;
 pub(crate) mod ports;
-mod store;
 
 pub use fetch::Asker;
 pub(crate) use fetch::media_source;
@@ -23,6 +21,7 @@ use crate::cache::{INCOGNITO_QUOTA, SharedUsage};
 use crate::frames::storage_access::storage_partition;
 use crate::host::{DocContext, HostMsg, NetContext, PageEvent, PageNavigation, PageOptions, PageState, Processes, SiteKey};
 use crate::network::broker;
+use rsm_host_sw::{Disk, Dpapi};
 use rsm_idb::Client;
 use rsm_idb::disk::Cipher;
 use rsm_idb::tlv::{Item, Stream, frame};
@@ -114,7 +113,7 @@ pub(crate) struct ServiceWorkers {
     fetching: usize,
     next_fetch: u64,
     /// El disco del perfil normal; el de incognito no tiene.
-    store: Option<disk::Disk>,
+    store: Option<Disk>,
     last_flush: Option<Instant>,
     /// Cuando se miro por ultima vez que sobra en memoria, y lo que entonces no usaba nadie.
     released_at: Option<Instant>,
@@ -866,9 +865,9 @@ impl Processes {
         if self.cfg.service_workers.is_none() && !dir.exists() {
             return;
         }
-        let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(store::Dpapi)) } else { None };
+        let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(Dpapi)) } else { None };
         let usage = self.cache.usage(false);
-        self.sw.store = disk::Disk::open(dir, cipher, move |key, size| usage.set_sw(key, size));
+        self.sw.store = Disk::open(dir, cipher, move |key, size| usage.set_sw(key, size));
     }
 
     /// Guarda lo que cambio de los registros y apunta lo que ocupan, y espera a que este en disco.

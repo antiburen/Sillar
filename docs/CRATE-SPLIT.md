@@ -186,7 +186,9 @@ process loads the whole binary; the split guarantees at compile time that its co
 to a renderer, inbox), `rsm-gpuhost` (the browser's side of the GPU process, without the WebGL contexts of pages,
 which are part of the broker's `Processes`) and `rsm-mediahost` (playback). What playback asked the broker about
 opaque responses moved to `rsm_net::orb::withheld`. Later, at 97 % of the budget: `rsm-headerpolicy` (`embed.rs` and the
-header and list half of `csp.rs`; the redirect checks and workers, which use `rsm-net`, stay).
+header and list half of `csp.rs`; the redirect checks and workers, which use `rsm-net`, stay). Then `rsm-host-sw`: the
+service worker registrations on disk (`store.rs` and `disk.rs`); the rest of the service workers is tied to the
+broker's `Processes` and stays.
 
 **Next work (noted, not done):**
 - Separate executables per process (renderer, media, GPU), so that the broker's code is not even
