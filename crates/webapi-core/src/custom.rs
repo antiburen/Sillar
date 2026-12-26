@@ -77,6 +77,9 @@ pub enum Arg {
 #[doc(hidden)] // interno de rsm-webapi
 pub struct CeState {
     pub defs: Vec<Def>,
+    /// La definicion de cada constructor. El registro los guarda mientras vive, asi que ninguna
+    /// de estas claves pasa a nombrar otro objeto.
+    ctors: HashMap<Value, usize>,
     pub def_of: HashMap<NodeId, usize>,
     pub is_value: HashMap<NodeId, String>,
     pub queues: HashMap<NodeId, VecDeque<Reaction>>,
@@ -854,16 +857,7 @@ pub fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if nt == call.callee {
         return Err(cx.type_error(rt, ILLEGAL));
     }
-    let n_defs = cx.ce.st.borrow().defs.len();
-    let mut idx = None;
-    for i in 0..n_defs {
-        let dv = def_value(cx, rt, i)?;
-        let c = get(cx, rt, dv, "ctor")?;
-        if c == nt {
-            idx = Some(i);
-            break;
-        }
-    }
+    let idx = cx.ce.st.borrow().ctors.get(&nt).copied();
     let Some(idx) = idx else { return Err(cx.type_error(rt, ILLEGAL)) };
     let (name, local) = {
         let s = cx.ce.st.borrow();
@@ -920,6 +914,9 @@ fn registry_define(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     need(cx, rt, c, 2, "define")?;
     let name = arg_str(cx, rt, c, 0)?;
     let ctor = c.arg(1);
+    // Las opciones se convierten antes de mirar nada: leerlas puede ejecutar codigo de la pagina,
+    // y ese codigo puede definir otro elemento.
+    let extends = if is_callable(rt, ctor) { dict_str(cx, rt, c.arg(2), "extends")? } else { None };
     let is_ctor = cx.misc(rt, "ceIsCtor");
     let ok = call_fn(cx, rt, is_ctor, &[ctor])?;
     if !rt.to_boolean(ok) {
@@ -932,18 +929,13 @@ fn registry_define(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     if cx.ce.st.borrow().defs.iter().any(|d| d.name == name) {
         return Err(dom_err(cx, rt, "NotSupportedError", &format!("the name \"{name}\" has already been used with this registry")));
     }
-    for i in 0..n_defs {
-        let dv = def_value(cx, rt, i)?;
-        let cv = get(cx, rt, dv, "ctor")?;
-        if cv == ctor {
-            return Err(dom_err(cx, rt, "NotSupportedError", "this constructor has already been used with this registry"));
-        }
+    if cx.ce.st.borrow().ctors.contains_key(&ctor) {
+        return Err(dom_err(cx, rt, "NotSupportedError", "this constructor has already been used with this registry"));
     }
     if n_defs >= MAX_DEFINITIONS {
         return Err(dom_err(cx, rt, "NotSupportedError", "Too many custom element definitions."));
     }
     let mut local: String = name.clone().into();
-    let extends = dict_str(cx, rt, c.arg(2), "extends")?;
     if let Some(ext) = extends {
         if is_valid_custom_element_name(&ext) {
             return Err(dom_err(cx, rt, "NotSupportedError", "A custom element cannot extend another custom element."));
@@ -976,6 +968,7 @@ fn registry_define(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
             form_associated,
             stack: Vec::new(),
         });
+        s.ctors.insert(ctor, n_defs);
         if first {
             s.watermark = cx.doc().slot_count();
         }
@@ -1080,16 +1073,11 @@ fn registry_get(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
 
 fn registry_get_name(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     need(cx, rt, c, 1, "getName")?;
-    let n = cx.ce.st.borrow().defs.len();
-    for i in 0..n {
-        let dv = def_value(cx, rt, i)?;
-        let cv = get(cx, rt, dv, "ctor")?;
-        if cv == c.arg(0) {
-            let name = cx.ce.st.borrow().defs[i].name.clone();
-            return sv(rt, &name);
-        }
-    }
-    Ok(Value::NULL)
+    let name = {
+        let s = cx.ce.st.borrow();
+        s.ctors.get(&c.arg(0)).map(|&i| s.defs[i].name.clone())
+    };
+    name.map_or(Ok(Value::NULL), |n| sv(rt, &n))
 }
 
 fn when_defined(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {

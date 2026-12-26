@@ -24,7 +24,7 @@ const T_CELL: u64 = 0xFFFE;
 
 /// Valor JavaScript. Es `Copy` y no mantiene vivo lo que referencia: para
 /// conservarlo fuera de una llamada hay que crear una raiz con `Runtime::root`.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(u64);
 
 /// Vista desempaquetada para `match`.

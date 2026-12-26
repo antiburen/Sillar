@@ -356,3 +356,32 @@ fn el_fragmento_sobrevive_a_los_constructores_con_el_recolector_en_estres() {
         "#,
     );
 }
+
+#[test]
+fn the_options_are_read_before_anything_else_is_decided() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        class A extends HTMLElement {}
+        class B extends HTMLElement {}
+        // Leer las opciones define otro elemento: el de fuera va detras y cada uno conserva el suyo.
+        customElements.define('x-a', A, { get extends() { customElements.define('x-b', B); return undefined; } });
+        assert(document.createElement('x-a') instanceof A, 'x-a');
+        assert(document.createElement('x-b') instanceof B, 'x-b');
+        assert(new A().localName === 'x-a' && new B().localName === 'x-b', 'new');
+        eq(customElements.getName(A), 'x-a');
+        eq(customElements.getName(B), 'x-b');
+        eq(customElements.getName(class extends HTMLElement {}), null);
+        // El mismo constructor, definido mientras se leen sus propias opciones, ya esta usado.
+        class C extends HTMLElement {}
+        let name = '';
+        try {
+          customElements.define('x-c', C, { get extends() { customElements.define('x-d', C); return undefined; } });
+        } catch (e) { name = e.name; }
+        eq(name, 'NotSupportedError');
+        eq(customElements.get('x-c'), undefined);
+        eq(customElements.getName(C), 'x-d');
+        "#,
+    );
+}
