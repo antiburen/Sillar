@@ -145,7 +145,7 @@
       },
     }, ['flipX', 'flipY', 'inverse', 'multiply', 'rotate', 'rotateFromVector', 'scale', 'scaleNonUniform', 'skewX', 'skewY', 'translate']);
     ran('tipos', classes);
-    return { __proto__: null, classes, point, rect, matrix, valuesOf };
+    return { __proto__: null, classes, point, rect, matrix };
   };
 
   const NAMES = ['SVGPoint', 'SVGRect', 'SVGMatrix'];
@@ -164,7 +164,6 @@
     point: (x, y) => loaded().point(x, y),
     rect: (x, y, w, h) => loaded().rect(x, y, w, h),
     matrix: v => loaded().matrix(v),
-    valuesOf: (m, method, kind) => loaded().valuesOf(m, method, kind),
     state: o => S.get(o),
     mul,
   };

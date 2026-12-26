@@ -197,6 +197,8 @@
   }
 
   // ---- interfaces ----
+  // Las interfaces, que `cache.rs` publica en el global.
+  const classes = { __proto__: null };
   function finish(C, name) {
     const p = C.prototype;
     const keys = ownKeys(p);
@@ -208,7 +210,7 @@
       dp(p, k, d);
     }
     dp(p, tagSym, { value: name, configurable: true });
-    dp(g, name, { value: C, writable: true, configurable: true, enumerable: false });
+    classes[name] = C;
   }
 
   // Se suelta el manejador del navegador cuando la pagina ya no tiene el `Cache`.
@@ -413,5 +415,5 @@
   bind(manager, { kind: 'manager' });
   const nav = g.navigator, navP = nav !== null && typeof nav === 'object' ? W['Object.getPrototypeOf'](nav) : null;
   if (navP !== null) dp(navP, 'storage', gopd({ get storage() { if (this !== nav) throw new TE('Illegal invocation'); return manager; } }, 'storage'));
-  return { receive, broken: fail };
+  return { receive, broken: fail, classes };
 })

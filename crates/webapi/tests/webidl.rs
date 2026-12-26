@@ -20,7 +20,7 @@ use std::rc::Rc;
 const CHECK: &str = include_str!("webidl.js");
 
 /// Desviaciones que quedan como mucho: solo puede bajar.
-const MAX_DEVIATIONS: usize = 144;
+const MAX_DEVIATIONS: usize = 43;
 /// Nombres que hay y no salen en los IDL: van al final de su grupo. Solo puede bajar.
 const MAX_EXTRAS: usize = 103;
 

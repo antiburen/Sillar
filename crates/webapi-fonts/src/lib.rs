@@ -354,7 +354,9 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
     const EP = FontFaceSetLoadEvent.prototype;
     setProto(FontFaceSetLoadEvent, Ev); setProto(EP, Ev.prototype);
     dp(FontFaceSetLoadEvent, 'prototype', { writable: false });
-    dp(EP, 'fontfaces', { get() { const f = wget(events, this); if (!f) throw new TE('Illegal invocation'); return f; }, enumerable: true, configurable: true });
+    const fontfaces = function () { const f = wget(events, this); if (!f) throw new TE('Illegal invocation'); return f; };
+    dp(fontfaces, 'name', { value: 'get fontfaces', configurable: true });
+    dp(EP, 'fontfaces', { get: fontfaces, enumerable: true, configurable: true });
     dp(EP, toStringTag, { value: 'FontFaceSetLoadEvent', configurable: true });
     const fire = (type, faces) => op(8, type, e => { setProto(e, EP); wset(events, e, freeze(faces)); });
     M.changed = function (set, loading, ok, ko) {

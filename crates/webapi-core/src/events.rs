@@ -316,7 +316,8 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
         if call.new_target.is_none() {
             return Err(cx.type_error(rt, &format!("Failed to construct '{class}': Please use the 'new' operator.")));
         }
-        need(cx, rt, call, 1, class)?;
+        // `FormDataEventInit` tiene un miembro obligatorio: el diccionario tambien lo es.
+        need(cx, rt, call, if class == "FormDataEvent" { 2 } else { 1 }, class)?;
         let ty = arg_str(cx, rt, call, 0)?;
         let dict = call.arg(1);
         if !dict.is_nullish() && !dict.is_object() {

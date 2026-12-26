@@ -39,8 +39,8 @@ const REPLIES_PER_TASK: usize = 64;
 /// Llamadas pequenas que se juntan en un mismo envio; las mayores van solas.
 const COALESCE: usize = 64 << 10;
 
-/// Nombres globales que instalan la API la primera vez que se leen.
-const NAMES: &[&str] = &["caches", "CacheStorage", "Cache", "StorageManager"];
+/// Las interfaces, que instalan la API la primera vez que se leen (como `caches`).
+const INTERFACES: &[&str] = &["CacheStorage", "Cache", "StorageManager"];
 
 thread_local! {
     /// Bytes de llamadas enviadas al navegador y aun sin respuesta de las ventanas de este hilo
@@ -124,7 +124,8 @@ fn state_if(cx: &Cx) -> Option<&State> {
 
 // ---- instalacion ----
 
-/// Accesores perezosos de los nombres globales, solo en un contexto seguro.
+/// Las interfaces y los accesores `caches` y `navigator.storage`, todos perezosos y solo en un
+/// contexto seguro.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if !crate::page::secure_context(cx) {
@@ -138,19 +139,18 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     });
     let boot = rt
         .eval_internal(
-            "(function (install, names) { 'use strict'; const g = globalThis, dp = Object.defineProperty, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
-             for (let i = 0; i < names.length; i++) { const n = names[i];\
-               dp(p, n, { get() { return install()[n]; }, set(v) { dp(g, n, { __proto__: null, value: v, writable: true, configurable: true, enumerable: n === 'caches' }); },\
-                 enumerable: n === 'caches', configurable: true }); }\
+            "(function (install) { 'use strict'; const g = globalThis, dp = Object.defineProperty, gopd = Object.getOwnPropertyDescriptor, read = Reflect.get, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
+             dp(p, 'caches', gopd({ get caches() { return install().caches; } }, 'caches'));\
              const nav = g.navigator, np = nav !== null && typeof nav === 'object' ? Object.getPrototypeOf(nav) : null;\
-             if (np !== null) dp(np, 'storage', Object.getOwnPropertyDescriptor({ get storage() { install(); return Reflect.get(np, 'storage', this); } }, 'storage')); })",
+             if (np !== null) dp(np, 'storage', gopd({ get storage() { install(); return read(np, 'storage', this); } }, 'storage')); })",
             "rsm:cache-boot",
         )
         .map_err(|e| cx.jerr(e))?;
-    let names: Vec<Value> = NAMES.iter().map(|n| rt.string(n)).collect::<Result<_, _>>()?;
-    let arr = rt.array(&names)?;
-    call(cx, rt, boot, Value::UNDEFINED, &[inst, arr])?;
-    Ok(())
+    call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, INTERFACES, |cx, rt| {
+        ensure(cx, rt)?;
+        Ok(cx.misc(rt, "cacheClasses"))
+    })
 }
 
 type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo) -> Res<Value>>;
@@ -160,6 +160,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if state(cx).installed.replace(true) {
         return Ok(());
     }
+    rsm_webapi_core::deferred::loaded(cx, "cache");
     let init = rt.eval_internal(include_str!("cache.js"), "rsm:cache").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
@@ -252,8 +253,9 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
-    let global = rt.global_object();
-    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
+    let classes = get(cx, rt, api, "classes")?;
+    rsm_webapi_core::deferred::order_named(cx, rt, classes, INTERFACES)?;
+    cx.set_misc(rt, "cacheClasses", classes);
     for (k, name) in [("receive", "cacheReceive"), ("broken", "cacheBroken")] {
         let v = get(cx, rt, api, k)?;
         cx.set_misc(rt, name, v);

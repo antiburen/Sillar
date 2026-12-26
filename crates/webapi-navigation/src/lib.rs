@@ -62,14 +62,10 @@ const VALUES: &[(&str, &str)] = &[
     ("append", "FormData.prototype.append"),
 ];
 
-/// Accesores globales que cargan el modulo al primer uso. `navigation` es `[Replaceable]`.
-const BOOT: &str = r#"(function (load, names) {
+/// El accesor `navigation` (`[Replaceable]`), que carga el modulo al primer uso.
+const BOOT: &str = r#"(function (load) {
 'use strict';
 const g = globalThis, dp = Object.defineProperty;
-for (let i = 0; i < names.length; i++) {
-  const n = names[i];
-  dp(g, n, { get() { return load().classes[n]; }, set(value) { dp(g, n, { __proto__: null, value, writable: true, enumerable: false, configurable: true }); }, enumerable: false, configurable: true });
-}
 const d = { get navigation() { return load().navigation; }, set navigation(value) { dp(g, 'navigation', { __proto__: null, value, writable: true, enumerable: true, configurable: true }); } };
 dp(g, 'navigation', Object.getOwnPropertyDescriptor(d, 'navigation'));
 })"#;
@@ -103,10 +99,11 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     let c = cx.clone();
     let loader = rt.new_function("", 0, move |rt, _| load(&c, rt));
     let boot = rt.eval_internal(BOOT, "rsm:navigation-boot").map_err(|e| cx.jerr(e))?;
-    let names = CLASSES.iter().map(|n| rt.string(n)).collect::<Result<Vec<_>, _>>().map_err(|e| cx.jerr(e))?;
-    let names = rt.array(&names).map_err(|e| cx.jerr(e))?;
-    bind::call(cx, rt, boot, Value::UNDEFINED, &[loader, names])?;
-    Ok(())
+    bind::call(cx, rt, boot, Value::UNDEFINED, &[loader])?;
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, CLASSES, |cx, rt| {
+        let module = load(cx, rt)?;
+        bind::get(cx, rt, module, "classes")
+    })
 }
 
 /// Evalua `navigation.js` la primera vez que hace falta.
@@ -115,6 +112,7 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     if !loaded.is_undefined() {
         return Ok(loaded);
     }
+    rsm_webapi_core::deferred::loaded(cx, "navigation");
     history::ensure(cx);
     let native = natives(cx, rt)?;
     let factory = rt.eval_internal(include_str!("navigation.js"), "rsm:navigation").map_err(|e| cx.jerr(e))?;

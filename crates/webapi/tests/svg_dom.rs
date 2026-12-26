@@ -103,8 +103,14 @@ fn la_matriz_de_una_transformacion_y_view_box_estan_vivos() {
         t.setScale(2, 3); eq([m.a, m.d, m.e].join(), '2,3,0');
         eq(caught(() => { g.transform.animVal[0].matrix.a = 1; }).split(':')[0], 'NoModificationAllowedError');
         const moved = s.createSVGTransformFromMatrix(s.createSVGMatrix().translate(3, 4)); eq([moved.type, moved.matrix.e].join(), '1,3');
-        eq(caught(() => s.createSVGTransformFromMatrix(new DOMMatrix())), "TypeError: Failed to execute 'createSVGTransformFromMatrix' on 'SVGSVGElement': parameter 1 is not of type 'SVGMatrix'.");
-        eq(caught(() => moved.setMatrix()), "TypeError: Failed to execute 'setMatrix' on 'SVGTransform': 1 argument required, but only 0 present.");
+        // `DOMMatrix2DInit`: cualquier diccionario, con la identidad en lo que falte.
+        eq(s.createSVGTransformFromMatrix(new DOMMatrix([1, 0, 0, 1, 5, 6])).matrix.f, 6);
+        eq(s.createSVGTransformFromMatrix({ m41: 7 }).matrix.e, 7);
+        const plain = s.createSVGTransformFromMatrix(); eq([plain.matrix.a, plain.matrix.e].join(), '1,0');
+        moved.setMatrix(); eq([moved.matrix.d, moved.matrix.e].join(), '1,0');
+        moved.setMatrix({ a: 2, m11: 2, f: 3 }); eq([moved.matrix.a, moved.matrix.f].join(), '2,3');
+        eq(caught(() => moved.setMatrix({ a: 2, m11: 3 })), "TypeError: Failed to execute 'setMatrix' on 'SVGTransform': The dictionary members of a matrix do not match.");
+        eq(caught(() => moved.setMatrix(1)), "TypeError: Failed to execute 'setMatrix' on 'SVGTransform': parameter 1 is not of type 'DOMMatrix2DInit'.");
         s.setAttribute('viewBox', '1 2 3 4');
         const vb = s.viewBox.baseVal;
         eq([tag(vb), vb.x, vb.height, vb === s.viewBox.baseVal].join(), 'SVGRect,1,4,true');

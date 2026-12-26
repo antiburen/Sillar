@@ -349,8 +349,8 @@ pub(crate) type Prim = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &CallInfo, &RefCell<Sta
 
 // ---- instalacion ----
 
-/// Accesores perezosos de los nombres globales: `audio.js` se evalua al primer uso, con los
-/// primordiales que `audio_boot.js` captura ahora (antes de cualquier script de la pagina).
+/// Las interfaces, perezosas: `audio.js` se evalua al primer uso, con los primordiales que
+/// `audio_boot.js` captura ahora (antes de cualquier script de la pagina).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c = cx.clone();
@@ -359,23 +359,27 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         if !done.replace(true) {
             ensure(&c, rt, call.arg(0))?;
         }
-        // El global de su documento, aunque la ventana ya muestre otro.
-        Ok(rt.global_object())
+        Ok(Value::UNDEFINED)
     });
     let boot = rt.eval_internal(include_str!("audio_boot.js"), "rsm:audio-boot").map_err(|e| cx.jerr(e))?;
-    // `[SecureContext]` (como `audio.js` al evaluarse).
-    let secure = rsm_webapi_core::page::secure_context(cx);
-    let names: Vec<Value> =
-        NAMES.iter().filter(|&&n| secure || !matches!(n, "AudioWorklet" | "AudioWorkletNode")).map(|n| rt.string(n)).collect::<Result<_, _>>()?;
-    let arr = rt.array(&names)?;
-    let load = call(cx, rt, boot, Value::UNDEFINED, &[inst, arr])?;
+    let load = call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
     let st = State { load: Some(rt.root(load)), ..State::default() };
     let _ = cx.audio.set(Box::new(Rc::new(RefCell::new(st))));
-    Ok(())
+    // `[SecureContext]` (como `audio.js` al evaluarse).
+    let secure = rsm_webapi_core::page::secure_context(cx);
+    let names: Vec<&str> = NAMES.iter().copied().filter(|&n| secure || !matches!(n, "AudioWorklet" | "AudioWorkletNode")).collect();
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, &names, |cx, rt| {
+        let load = state_of(cx).and_then(|st| st.borrow().load.as_ref().map(|r| r.get(rt)));
+        if let Some(load) = load {
+            call(cx, rt, load, Value::UNDEFINED, &[])?;
+        }
+        Ok(cx.misc(rt, "audioClasses"))
+    })
 }
 
 /// Evalua `audio.js` y le da las primitivas y los primordiales.
 fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, primordials: Value) -> Res<()> {
+    rsm_webapi_core::deferred::loaded(cx, "webaudio");
     let keep_p = rt.root(primordials);
     let init = rt.eval_internal(include_str!("audio.js"), "rsm:audio").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
@@ -391,9 +395,11 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, primordials: Value) -> Res<()> {
         rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     let streams = rt.eval_internal(include_str!("stream.js"), "rsm:audio-stream").map_err(|e| cx.jerr(e))?;
-    let play = call(cx, rt, init, Value::UNDEFINED, &[n, primordials, streams])?;
-    let global = rt.global_object();
-    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
+    let api = call(cx, rt, init, Value::UNDEFINED, &[n, primordials, streams])?;
+    let interfaces = get(cx, rt, api, "interfaces")?;
+    rsm_webapi_core::deferred::order_named(cx, rt, interfaces, NAMES)?;
+    cx.set_misc(rt, "audioClasses", interfaces);
+    let play = get(cx, rt, api, "play")?;
     st.borrow_mut().play = Some(rt.root(play));
     drop((keep, keep_p));
     Ok(())

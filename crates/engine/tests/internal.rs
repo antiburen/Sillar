@@ -544,7 +544,9 @@ fn una_ventana_vacia_no_ejecuta_los_guiones_de_carga_tardia() {
         for (var k in window) {} Object.entries(window); Object.values(window); Object.assign({}, window); ({ ...window }); Reflect.ownKeys(window);
         o.hasOwnProperty.call(window, 'FontFace'); window.propertyIsEnumerable('EventSource'); document.fonts; delete window.SVGNumber; window.Animation = 7; ''",
     );
-    assert_eq!(t.js("%guiones"), "");
+    // Leer los atributos enumerables (`navigation`, `indexedDB`, `caches`) si es usarlos.
+    let walked = "navigation indexeddb cache";
+    assert_eq!(t.js("%guiones"), walked);
     for (use_it, ran) in [
         ("typeof s.createSVGNumber()", "svgdom"),
         ("typeof document.timeline", "svgdom animations"),
@@ -556,7 +558,7 @@ fn una_ventana_vacia_no_ejecuta_los_guiones_de_carga_tardia() {
         ("typeof CustomStateSet.prototype", "svgdom animations wasm clipboard datatransfer eventsource fonts states"),
     ] {
         assert_eq!(t.js(use_it), "object", "{use_it}");
-        assert_eq!(t.js("%guiones"), ran, "{use_it}");
+        assert_eq!(t.js("%guiones"), format!("{walked} {ran}"), "{use_it}");
     }
     assert_eq!(t.js("typeof SVGNumber + ' ' + Animation"), "undefined 7");
 }

@@ -311,6 +311,8 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
             let ir = rsm_webapi_core::geometry::dom_rect(cx, rt, info.intersection)?;
             cx.slot_set(rt, e, "intersectionRect", ir)?;
             cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
+            // Sin `trackVisibility`, la norma la deja en falso.
+            cx.slot_set(rt, e, "isVisible", Value::boolean(false))?;
             cx.slot_set(rt, e, "intersectionRatio", Value::number(ratio))?;
             entries.push(e);
         }
@@ -326,6 +328,56 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         }
     }
     Ok(())
+}
+
+/// `new IntersectionObserverEntry(init)`: todos los miembros de `IntersectionObserverEntryInit`
+/// son obligatorios, y se convierten en orden alfabetico.
+fn new_entry(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    need(cx, rt, call, 1, "IntersectionObserverEntry")?;
+    let init = call.arg(0);
+    if !init.is_nullish() && !init.is_object() {
+        return Err(cx.type_error(rt, "The provided value is not of type 'IntersectionObserverEntryInit'."));
+    }
+    let e = cx.new_obj_for(rt, call, cx.c().get("IntersectionObserverEntry"), ObjData::Plain)?;
+    for k in ["boundingClientRect", "intersectionRatio", "intersectionRect", "isIntersecting", "isVisible", "rootBounds", "target", "time"] {
+        let v = dict_get(cx, rt, init, k)?;
+        if v.is_undefined() {
+            return Err(cx.type_error(rt, &format!("Failed to read the '{k}' property: Required member is undefined.")));
+        }
+        let v = match k {
+            "rootBounds" if v.is_null() => v,
+            "boundingClientRect" | "intersectionRect" | "rootBounds" => rect_from_init(cx, rt, v)?,
+            "intersectionRatio" | "time" => {
+                let n = to_num(cx, rt, v)?;
+                if !n.is_finite() {
+                    return Err(cx.type_error(rt, "The provided double value is non-finite."));
+                }
+                Value::number(n)
+            }
+            "target" => {
+                if !cx.node_of(rt, v).is_some_and(|n| cx.doc().element(n).is_some()) {
+                    return Err(cx.type_error(rt, "Failed to read the 'target' property: not an 'Element'."));
+                }
+                v
+            }
+            _ => Value::boolean(rt.to_boolean(v)),
+        };
+        cx.slot_set(rt, e, k, v)?;
+    }
+    Ok(e)
+}
+
+/// Un `DOMRectReadOnly` de un `DOMRectInit`.
+fn rect_from_init(cx: &Cx, rt: &mut Runtime, v: Value) -> HostResult {
+    if !v.is_nullish() && !v.is_object() {
+        return Err(cx.type_error(rt, "The provided value is not of type 'DOMRectInit'."));
+    }
+    let mut r = [0.0; 4];
+    // En orden alfabetico.
+    for (i, k) in [(3, "height"), (2, "width"), (0, "x"), (1, "y")] {
+        r[i] = dict_num(cx, rt, v, k)?.unwrap_or(0.0);
+    }
+    rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, Rect { x: r[0], y: r[1], width: r[2], height: r[3] })
 }
 
 fn slot_getter(k: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
@@ -446,8 +498,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             Ok(if q.is_object() { q } else { array(rt, &[])? })
         })
         .obj(rt, reg);
-    let mut ie = Cls::new(cx, "IntersectionObserverEntry");
-    for k in ["target", "time", "rootBounds", "boundingClientRect", "intersectionRect", "isIntersecting", "intersectionRatio"] {
+    let mut ie = Cls::new(cx, "IntersectionObserverEntry").ctor(new_entry);
+    for k in ["target", "time", "rootBounds", "boundingClientRect", "intersectionRect", "isIntersecting", "isVisible", "intersectionRatio"] {
         ie = ie.getter(k, slot_getter(k));
     }
     ie.obj(rt, reg);

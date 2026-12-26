@@ -1051,8 +1051,20 @@ fn doctype_field(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResu
 
 fn new_chardata(cx: &Cx, rt: &mut Runtime, call: &CallInfo, class: &str, mk: fn(String) -> NodeData) -> HostResult {
     let text = opt_str(cx, rt, call.arg(0))?.unwrap_or_default();
+    new_node(cx, rt, call, class, mk(text))
+}
+/// `new ProcessingInstruction(target, data)`: lo mismo que comprueba `createProcessingInstruction`.
+fn new_instruction(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    need(cx, rt, call, 1, "ProcessingInstruction")?;
+    let target = arg_str(cx, rt, call, 0)?;
+    let data = opt_str(cx, rt, call.arg(1))?.unwrap_or_default();
+    let data = crate::document::instruction(cx, rt, &target, &data)?;
+    new_node(cx, rt, call, "ProcessingInstruction", data)
+}
+/// El nodo de un constructor, en el documento de la ventana.
+fn new_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo, class: &str, data: NodeData) -> HostResult {
     domcore::check_capacity(cx, rt, 1)?;
-    let n = cx.doc_mut().create(mk(text));
+    let n = cx.doc_mut().create(data);
     let w = cx.wrap(rt, n)?;
     if let Some(nt) = call.new_target {
         // Subclases del script: prototipo de new.target.
@@ -1147,6 +1159,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     Cls::new(cx, "Comment").parent(cd).ctor(|cx, rt, call| new_chardata(cx, rt, call, "Comment", NodeData::Comment)).node(rt, reg);
     Cls::new(cx, "ProcessingInstruction")
         .parent(cd)
+        .ctor(new_instruction)
         .getter("target", |cx, rt, call| {
             let n = this_node(cx, rt, call)?;
             let t = match cx.doc().get(n).map(|x| &x.data) {

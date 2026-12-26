@@ -13,8 +13,8 @@ recorrido aplazado lo hace el motor cuando `navigation.js` se lo dice (`HistoryC
 recorridos a otro documento anuncian `navigate` sin poder cancelarlo, tambien los de la interfaz
 (`TraversalLeaving`). `navigateerror` dice archivo, linea y columna como Chrome (`location.rs`).
 
-`navigation.js` no se evalua al crear la ventana: `navigation` y los 8 nombres globales son accesores que lo cargan
-al primer uso. Mientras no se carga nadie escucha `navigate`, y las navegaciones no hacen nada de mas.
+`navigation.js` no se evalua al crear la ventana: el accesor `navigation` y las 8 interfaces (propiedades de datos
+desde el principio) lo cargan al primer uso. Mientras no se carga nadie escucha `navigate`, y las navegaciones no hacen nada de mas.
 
 Falta, respecto a Chrome: `downloadRequest` (un enlace de descarga no anuncia `navigate`), un marco solo ve su
 entrada actual, `window.stop()` no abandona la navegacion interceptada y el desplazamiento de `intercept()` se

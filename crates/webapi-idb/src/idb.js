@@ -199,10 +199,11 @@
   const handlerStore = new WM();
   function handlers(C, kind, names) {
     for (let i = 0; i < names.length; i++) {
-      const name = names[i];
-      dp(C.prototype, 'on' + name, {
-        get() { own(this, kind); const h = apply(wmGet, handlerStore, [this]); const f = h && h[name]; return f === undefined ? null : f; },
-        set(f) {
+      const name = names[i], on = 'on' + name;
+      // La forma literal da a las funciones el nombre que pide WebIDL (`get onsuccess`).
+      dp(C.prototype, on, gopd({
+        get [on]() { own(this, kind); const h = apply(wmGet, handlerStore, [this]); const f = h && h[name]; return f === undefined ? null : f; },
+        set [on](f) {
           own(this, kind);
           let h = apply(wmGet, handlerStore, [this]);
           if (!h) { h = { __proto__: null }; apply(wmSet, handlerStore, [this, h]); }
@@ -217,10 +218,11 @@
             }]);
           }
         },
-        enumerable: true, configurable: true,
-      });
+      }, on));
     }
   }
+  // Las interfaces, que `idb.rs` publica en el global.
+  const classes = { __proto__: null };
   function finish(C, name) {
     const p = C.prototype;
     const keys = ownKeys(p);
@@ -232,7 +234,7 @@
       dp(p, k, d);
     }
     dp(p, tagSym, { value: name, configurable: true });
-    dp(g, name, { value: C, writable: true, configurable: true, enumerable: false });
+    classes[name] = C;
   }
   const illegal = t => { if (t !== KEY) throw new TE('Illegal constructor'); };
 
@@ -1087,5 +1089,5 @@
   // Conexiones abiertas o peticiones en curso: la pagina no se puede congelar.
   const mSize = W['Map.size'], sz = m => apply(mSize, m, []);
   const busy = () => sz(conns) > 0 || sz(reqs) > 0 || sz(txns) > 0 || qHead < Q.length;
-  return { receive, step, cleanup, busy };
+  return { receive, step, cleanup, busy, classes };
 })

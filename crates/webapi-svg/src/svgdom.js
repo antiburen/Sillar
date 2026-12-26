@@ -42,7 +42,13 @@
   // Como los `float` de los demas navegadores: 6 cifras.
   const fmt = v => Str(Num(toPrecision(fround(v), 6)) || 0);
   const method = (o, name, f) => dp(o, name, { __proto__: null, value: f, writable: true, enumerable: true, configurable: true });
-  const getter = (o, name, get, set) => dp(o, name, { __proto__: null, get, set, enumerable: true, configurable: true });
+  // El nombre que pide WebIDL (`get x`, `set x`).
+  const named = (f, kind, name) => dp(f, 'name', { __proto__: null, value: kind + name, configurable: true });
+  const getter = (o, name, get, set) => {
+    named(get, 'get ', name);
+    if (set) named(set, 'set ', name);
+    dp(o, name, { __proto__: null, get, set, enumerable: true, configurable: true });
+  };
   const constants = (C, values) => {
     if (!C) return;
     const names = keysOf(values), owners = [C, C.prototype];
@@ -290,6 +296,24 @@
       }
     };
     const only = item => { const a = bare(); a[0] = item; return a; };
+    // `DOMMatrix2DInit` convertido y completado (la identidad si no se da nada), como lista.
+    const matrix2d = (init, method, name) => {
+      const out = bare();
+      each([1, 0, 0, 1, 0, 0], (v, i) => { out[i] = v; });
+      if (init === undefined || init === null) return out;
+      const bad = why => { throw new TE(failed(method, name) + why); };
+      if (typeof init !== 'object' && typeof init !== 'function') bad("parameter 1 is not of type 'DOMMatrix2DInit'.");
+      // Los miembros se leen en orden alfabetico; los dos nombres de cada valor, si estan, coinciden.
+      const num = v => (v === undefined ? undefined : +v);
+      const short = [num(init.a), num(init.b), num(init.c), num(init.d), num(init.e), num(init.f)];
+      const long = [num(init.m11), num(init.m12), num(init.m21), num(init.m22), num(init.m41), num(init.m42)];
+      for (let i = 0; i < 6; i++) {
+        const x = short[i], y = long[i];
+        if (x !== undefined && y !== undefined && !(x === y || (x !== x && y !== y))) bad('The dictionary members of a matrix do not match.');
+        out[i] = finite(y !== undefined ? y : x !== undefined ? x : out[i]);
+      }
+      return out;
+    };
     const failed = (method, name) => "Failed to execute '" + method + "' on '" + name + "': ";
     const need = (args, n, method, name) => {
       if (args.length < n) throw new TE(failed(method, name) + n + (n > 1 ? ' arguments' : ' argument') + ' required, but only ' + args.length + ' present.');
@@ -562,9 +586,8 @@
       s.args = list(args);
       if (s.owner) commit(s.owner);
     };
-    method(TP, 'setMatrix', function setMatrix(matrix) {
-      need(arguments, 1, 'setMatrix', 'SVGTransform');
-      assign(this, 1, types.valuesOf(matrix, 'setMatrix', 'SVGTransform'));
+    method(TP, 'setMatrix', function setMatrix(matrix = undefined) {
+      assign(this, 1, matrix2d(matrix, 'setMatrix', 'SVGTransform'));
     });
     method(TP, 'setTranslate', function setTranslate(x, y) { need(arguments, 2, 'setTranslate', 'SVGTransform'); assign(this, 2, [finite(x), finite(y)]); });
     method(TP, 'setScale', function setScale(x, y) { need(arguments, 2, 'setScale', 'SVGTransform'); assign(this, 3, [finite(x), finite(y)]); });
@@ -596,10 +619,9 @@
       return blank(slice(raw, end)) ? out : bare();
     });
     const TL = transformList.C.prototype;
-    method(TL, 'createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix) {
+    method(TL, 'createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix = undefined) {
       of(this, transformList.C);
-      need(arguments, 1, 'createSVGTransformFromMatrix', 'SVGTransformList');
-      return newTransform(1, types.valuesOf(matrix, 'createSVGTransformFromMatrix', 'SVGTransformList'), null);
+      return newTransform(1, matrix2d(matrix, 'createSVGTransformFromMatrix', 'SVGTransformList'), null);
     });
     method(TL, 'consolidate', function consolidate() {
       const owner = of(this, transformList.C);
@@ -755,7 +777,7 @@
     classes.number = () => textItem(SVGNumber, '0', null);
     classes.length = () => textItem(SVGLength, '0', null);
     classes.transform = () => newTransform(1, [1, 0, 0, 1, 0, 0], null);
-    classes.fromMatrix = m => newTransform(1, types.valuesOf(m, 'createSVGTransformFromMatrix', 'SVGSVGElement'), null);
+    classes.fromMatrix = m => newTransform(1, matrix2d(m, 'createSVGTransformFromMatrix', 'SVGSVGElement'), null);
     classes.points = (el, ro) => pointList.create(el, 'points', ro);
     classes.angle = looseAngle;
     classes.strings = stringList;
@@ -777,10 +799,12 @@
   // --- Propiedades de cada elemento ---
   // Las interfaces de elemento no se construyen aqui (ver `completers`).
   const on = (name, prop, f) => {
-    member(name, prop, false, function () {
+    const get = function () {
       if (!(this instanceof classOf(name))) throw new TE('Illegal invocation');
       return cached(this, prop, () => f(this));
-    });
+    };
+    named(get, 'get ', prop);
+    member(name, prop, false, get);
   };
   const lengths = (name, list) => {
     for (const [prop, dir, def] of list) {
@@ -989,8 +1013,7 @@
   factory('createSVGLength', function createSVGLength() { return loaded().length(); });
   factory('createSVGAngle', function createSVGAngle() { return loaded().angle(); });
   factory('createSVGTransform', function createSVGTransform() { return loaded().transform(); });
-  factory('createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix) {
-    if (!arguments.length) throw new TE("Failed to execute 'createSVGTransformFromMatrix' on 'SVGSVGElement': 1 argument required, but only 0 present.");
+  factory('createSVGTransformFromMatrix', function createSVGTransformFromMatrix(matrix = undefined) {
     return loaded().fromMatrix(matrix);
   });
 }

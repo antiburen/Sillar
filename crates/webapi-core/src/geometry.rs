@@ -164,6 +164,10 @@ pub fn dom_rect(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResult {
     make_rect(cx, rt, "DOMRect", r, None)
 }
 #[doc(hidden)] // interno de rsm-webapi
+pub fn dom_rect_read_only(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResult {
+    make_rect(cx, rt, "DOMRectReadOnly", r, None)
+}
+#[doc(hidden)] // interno de rsm-webapi
 pub fn rect_list(cx: &Cx, rt: &mut Runtime, rects: &[Rect]) -> HostResult {
     let c = cx.c().get("DOMRectList");
     cx.new_obj(rt, c, ObjData::Rects(rects.to_vec()))

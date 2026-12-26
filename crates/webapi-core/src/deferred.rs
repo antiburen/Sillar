@@ -110,6 +110,36 @@ pub fn order_named<S: AsRef<str>>(cx: &Cx, rt: &mut Runtime, holder: Value, name
     Ok(())
 }
 
+/// Publica en el global las interfaces `names` de un guion interno como las demas interfaces:
+/// propiedades de datos escribibles, configurables y sin enumerar. La primera lectura de una llama a
+/// `classes`, que carga el guion si hace falta y da el objeto donde las tiene. El guion no escribe
+/// en el global: lo que la pagina ponga o borre antes de usarlas se queda asi. `classes` corre en
+/// el realm de esta ventana, aunque lea quien la contiene.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn lazy_interfaces<S: AsRef<str>>(cx: &Rc<Cx>, rt: &mut Runtime, names: &[S], classes: impl Fn(&Rc<Cx>, &mut Runtime) -> Res<Value> + 'static) -> Res<()> {
+    let classes = Rc::new(classes);
+    let global = rt.global_object();
+    for name in names {
+        let (c, classes, name) = (cx.clone(), classes.clone(), name.as_ref().to_string());
+        let key = name.clone();
+        rt.define_lazy_property(global, &key, false, move |rt, _| {
+            let holder = match c.realm.get() {
+                Some(realm) => crate::blank::in_realm(rt, realm, |rt| classes(&c, rt)),
+                None => classes(&c, rt),
+            }?;
+            Ok(rt.own_data_property(holder, &name).unwrap_or(Value::UNDEFINED))
+        })
+        .map_err(|e| cx.jerr(e))?;
+    }
+    Ok(())
+}
+
+/// Apunta que el guion `name` se ha cargado (ver [`ran`]).
+#[doc(hidden)] // interno de rsm-webapi
+pub fn loaded(cx: &Cx, name: &str) {
+    cx.s.borrow_mut().ran.push(name.into());
+}
+
 /// Los guiones cuyo cuerpo ha corrido en esta ventana (para las pruebas).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn ran(cx: &Cx) -> Vec<String> {

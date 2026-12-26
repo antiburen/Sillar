@@ -106,7 +106,7 @@ const CLASSES: [&str; 17] = [
     "WritableStreamDefaultWriter",
 ];
 
-/// Pone los nombres globales y `loadStreams`; el modulo se evalua al primer uso.
+/// Pone las interfaces (perezosas) y `loadStreams`; el modulo se evalua al primer uso.
 pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     let intrinsics = intrinsics::capture(cx, rt)?;
     cx.set_misc(rt, "streamIntrinsics", intrinsics);
@@ -117,11 +117,11 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
         None => load(&c, rt),
     });
     cx.set_misc(rt, "loadStreams", loader);
-    let boot = rt.eval_internal(include_str!("boot.js"), "rsm:streams-boot").map_err(|e| cx.jerr(e))?;
-    let names = CLASSES.iter().map(|n| rt.string(n)).collect::<Result<Vec<_>, _>>().map_err(|e| cx.jerr(e))?;
-    let names = rt.array(&names).map_err(|e| cx.jerr(e))?;
-    bind::call(cx, rt, boot, Value::UNDEFINED, &[loader, names])?;
-    Ok(())
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, &CLASSES, |cx, rt| {
+        let loader = cx.misc(rt, "loadStreams");
+        let hooks = bind::call(cx, rt, loader, Value::UNDEFINED, &[])?;
+        bind::get(cx, rt, hooks, "classes")
+    })
 }
 
 /// Toma las primitivas que se instalan despues que los flujos (`Response`, `MessagePort`): tambien
@@ -152,6 +152,7 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     if !loaded.is_undefined() {
         return Ok(loaded);
     }
+    rsm_webapi_core::deferred::loaded(cx, "streams");
     let codecs: Rc<RefCell<Codecs>> = Rc::default();
     let native = rt.object();
     let add = |rt: &mut Runtime, name: &str, f: NativeFn| {

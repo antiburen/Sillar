@@ -38,6 +38,7 @@ const MAX_INBOX: usize = 1 << 16;
 
 /// Nombres globales que instalan la API la primera vez que se leen.
 const NAMES: &[&str] = &["BroadcastChannel", "LockManager", "Lock"];
+// `install` cuenta con que la primera es la unica que no pide un contexto seguro.
 
 #[derive(Default)]
 struct State {
@@ -71,28 +72,24 @@ pub fn busy(cx: &Cx) -> bool {
     with(cx, |s| s.busy)
 }
 
-/// Accesores perezosos: los nombres globales y `navigator.locks` (estos, solo en contextos
-/// seguros, como manda Web Locks).
+/// Las interfaces y `navigator.locks`, todos perezosos; lo de Web Locks solo en contextos seguros,
+/// como manda su norma.
 #[doc(hidden)]
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c = cx.clone();
     let inst = rt.new_function("", 0, move |rt, _| ensure(&c, rt));
     let boot = rt
         .eval_internal(
-            "(function (install, names, secure) { 'use strict'; const g = globalThis, dp = Object.defineProperty, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
-             for (let i = 0; i < names.length; i++) { const n = names[i]; if (!secure && n !== 'BroadcastChannel') continue;\
-               dp(p, n, { get() { const a = install(); return a === undefined ? undefined : a[n]; }, set(v) { dp(g, n, { __proto__: null, value: v, writable: true, configurable: true }); }, configurable: true }); }\
-             if (!secure) return;\
+            "(function (install, secure) { 'use strict'; const g = globalThis, dp = Object.defineProperty; if (!secure) return;\
              for (const c of ['Navigator', 'WorkerNavigator']) { const C = g[c]; if (typeof C !== 'function') continue;\
                dp(C.prototype, 'locks', Object.getOwnPropertyDescriptor({ get locks() { const a = install(); return a === undefined ? undefined : a.locks; } }, 'locks')); } })",
             "rsm:coord-boot",
         )
         .map_err(|e| cx.jerr(e))?;
-    let names: Vec<Value> = NAMES.iter().map(|n| rt.string(n)).collect::<Result<_, _>>()?;
-    let arr = rt.array(&names)?;
-    let secure = Value::boolean(rsm_webapi_core::page::secure_context(cx));
-    call(cx, rt, boot, Value::UNDEFINED, &[inst, arr, secure])?;
-    Ok(())
+    let secure = rsm_webapi_core::page::secure_context(cx);
+    call(cx, rt, boot, Value::UNDEFINED, &[inst, Value::boolean(secure)])?;
+    let names = if secure { NAMES } else { &NAMES[..1] };
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, names, ensure)
 }
 
 /// Evalua `coord.js` (una vez) y devuelve su objeto con la API.
@@ -100,6 +97,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     if with(cx, |s| std::mem::replace(&mut s.installed, true)) {
         return Ok(cx.misc(rt, "coordApi"));
     }
+    rsm_webapi_core::deferred::loaded(cx, "coord");
     let init = rt.eval_internal(include_str!("coord.js"), "rsm:coord").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
@@ -208,8 +206,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
-    let global = rt.global_object();
-    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
+    rsm_webapi_core::deferred::order_named(cx, rt, api, NAMES)?;
     cx.set_misc(rt, "coordApi", api);
     drop(keep);
     Ok(api)

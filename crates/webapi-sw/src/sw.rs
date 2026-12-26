@@ -15,8 +15,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Nombres globales que instalan la API la primera vez que se leen.
-const NAMES: &[&str] = &["ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration"];
+/// Las interfaces de la ventana, que instalan la API la primera vez que se leen.
+const NAMES: &[&str] = &["ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "NavigationPreloadManager"];
 /// Las interfaces que `sw.js` puede dejar en el global, en la ventana o en el ambito del worker.
 const INTERFACES: [&str; 11] = [
     "ServiceWorker",
@@ -68,19 +68,18 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         Ok(rt.global_object())
     });
     let boot = rt
-        .eval(
-            "(function (install, names) { 'use strict'; const g = globalThis, dp = Object.defineProperty, read = Reflect.get, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
-             for (let i = 0; i < names.length; i++) { const n = names[i];\
-               dp(p, n, { get() { return install()[n]; }, set(v) { dp(g, n, { __proto__: null, value: v, writable: true, configurable: true }); }, configurable: true }); }\
+        .eval_internal(
+            "(function (install) { 'use strict'; const g = globalThis, dp = Object.defineProperty, read = Reflect.get, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
              const nav = g.navigator, np = nav !== null && typeof nav === 'object' ? Object.getPrototypeOf(nav) : null;\
              if (np !== null) dp(np, 'serviceWorker', Object.getOwnPropertyDescriptor({ get serviceWorker() { install(); return read(np, 'serviceWorker', this); } }, 'serviceWorker')); })",
             "rsm:sw-boot",
         )
         .map_err(|e| cx.jerr(e))?;
-    let names: Vec<Value> = NAMES.iter().map(|n| rt.string(n)).collect::<Result<_, _>>().map_err(|e| cx.jerr(e))?;
-    let arr = rt.array(&names).map_err(|e| cx.jerr(e))?;
-    call(cx, rt, boot, Value::UNDEFINED, &[inst, arr])?;
-    Ok(())
+    call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, NAMES, |cx, rt| {
+        ensure(cx, rt, Value::UNDEFINED)?;
+        Ok(cx.misc(rt, "swClasses"))
+    })
 }
 
 /// El hilo de un service worker: su global y su primer mensaje (`START`), antes de su script.
@@ -197,6 +196,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
     if state(cx).installed.replace(true) {
         return Ok(());
     }
+    rsm_webapi_core::deferred::loaded(cx, "serviceworker");
     let init = rt.eval_internal(include_str!("sw.js"), "rsm:sw").map_err(|e| cx.jerr(e))?;
     let keep_init = rt.root(init);
     let n = rt.object();
@@ -377,8 +377,11 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals, start])?;
-    let global = rt.global_object();
-    rsm_webapi_core::deferred::order_named(cx, rt, global, &INTERFACES)?;
+    // En la ventana las interfaces quedan aqui; en un service worker, ya en su global.
+    let classes = get(cx, rt, api, "classes")?;
+    let holder = if classes.is_null() { rt.global_object() } else { classes };
+    rsm_webapi_core::deferred::order_named(cx, rt, holder, &INTERFACES)?;
+    cx.set_misc(rt, "swClasses", classes);
     let receive = get(cx, rt, api, "receive")?;
     cx.set_misc(rt, "swReceive", receive);
     drop((keep, keep_init));

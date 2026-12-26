@@ -35,9 +35,8 @@ const MAX_LIST_DEPTH: u32 = rsm_idb::tlv::MAX_DEPTH - 2;
 /// Pasos (eventos) que se atienden por tarea.
 const STEPS_PER_TASK: usize = 512;
 
-/// Nombres globales que instalan la API la primera vez que se leen.
-const NAMES: &[&str] = &[
-    "indexedDB",
+/// Las interfaces, que instalan la API la primera vez que se leen (como `indexedDB`).
+const INTERFACES: &[&str] = &[
     "IDBFactory",
     "IDBRequest",
     "IDBOpenDBRequest",
@@ -54,12 +53,12 @@ const NAMES: &[&str] = &[
 /// Nombre global de IndexedDB (tambien existe en los workers).
 #[doc(hidden)] // interno de rsm-webapi
 pub fn is_global(name: &str) -> bool {
-    NAMES.contains(&name) || name == "IDBVersionChangeEvent"
+    name == "indexedDB" || INTERFACES.contains(&name) || name == "IDBVersionChangeEvent"
 }
 
 // ---- instalacion ----
 
-/// Accesores perezosos de los nombres globales.
+/// Las interfaces y el accesor `indexedDB`, todos perezosos.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c = cx.clone();
@@ -70,16 +69,16 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     });
     let boot = rt
         .eval_internal(
-            "(function (install, names) { 'use strict'; const g = globalThis, dp = Object.defineProperty, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
-             for (let i = 0; i < names.length; i++) { const n = names[i]; dp(p, n, { get() { return install()[n]; }, set(v) { dp(g, n, { __proto__: null, value: v, writable: true, configurable: true, enumerable: n === 'indexedDB' }); },\
-                 enumerable: n === 'indexedDB', configurable: true }); } })",
+            "(function (install) { 'use strict'; const g = globalThis, dp = Object.defineProperty, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
+             dp(p, 'indexedDB', Object.getOwnPropertyDescriptor({ get indexedDB() { return install().indexedDB; } }, 'indexedDB')); })",
             "rsm:idb-boot",
         )
         .map_err(|e| cx.jerr(e))?;
-    let names: Vec<Value> = NAMES.iter().map(|n| rt.string(n)).collect::<Result<_, _>>()?;
-    let arr = rt.array(&names)?;
-    call(cx, rt, boot, Value::UNDEFINED, &[inst, arr])?;
-    Ok(())
+    call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
+    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, INTERFACES, |cx, rt| {
+        ensure(cx, rt)?;
+        Ok(cx.misc(rt, "idbClasses"))
+    })
 }
 
 /// Evalua `idb.js` y le da las primitivas.
@@ -87,6 +86,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if cx.idb.installed.replace(true) {
         return Ok(());
     }
+    rsm_webapi_core::deferred::loaded(cx, "indexeddb");
     let init = rt.eval_internal(include_str!("idb.js"), "rsm:idb").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
@@ -202,8 +202,9 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
-    let global = rt.global_object();
-    rsm_webapi_core::deferred::order_named(cx, rt, global, NAMES)?;
+    let classes = get(cx, rt, api, "classes")?;
+    rsm_webapi_core::deferred::order_named(cx, rt, classes, INTERFACES)?;
+    cx.set_misc(rt, "idbClasses", classes);
     for (k, name) in [("receive", "idbReceive"), ("step", "idbStep"), ("cleanup", "idbCleanup"), ("busy", "idbBusy")] {
         let v = get(cx, rt, api, k)?;
         cx.set_misc(rt, name, v);

@@ -72,10 +72,11 @@
   }
   const HANDLED = ['message', 'messageerror'];
   for (let i = 0; i < HANDLED.length; i++) {
-    const t = HANDLED[i];
-    dp(BroadcastChannel.prototype, 'on' + t, {
-      get() { return own(this, 'bc').h[t]; },
-      set(v) {
+    const t = HANDLED[i], on = 'on' + t;
+    // La forma literal da a las funciones el nombre que pide WebIDL (`get onmessage`).
+    dp(BroadcastChannel.prototype, on, gopd({
+      get [on]() { return own(this, 'bc').h[t]; },
+      set [on](v) {
         const x = own(this, 'bc');
         x.h[t] = typeof v === 'function' || (typeof v === 'object' && v !== null) ? v : null;
         if (x.h[t] !== null && x.w[t] === null) {
@@ -84,9 +85,7 @@
           apply(addEL, this, [t, x.w[t]]);
         }
       },
-      enumerable: true,
-      configurable: true,
-    });
+    }, on));
   }
   dp(BroadcastChannel.prototype, tagSym, { value: 'BroadcastChannel', configurable: true });
 
@@ -225,19 +224,7 @@
     })();
   }
 
-  // Los accesores perezosos de `lib.rs` pasan a ser las propiedades de siempre (solo donde los
-  // hay: fuera de un contexto seguro no existen las de Web Locks).
-  const P = W['Object.getPrototypeOf'](g);
-  // Sin iteradores ni lecturas heredadas: la pagina ya ha podido cambiar los prototipos.
-  const put = (o, k, v) => { const d = gopd(o, k); if (d !== undefined && gopd(d, 'get') !== undefined) dp(o, k, { value: v, writable: true, configurable: true }); };
-  if (P !== null) {
-    put(P, 'BroadcastChannel', BroadcastChannel);
-    put(P, 'LockManager', LockManager);
-    put(P, 'Lock', Lock);
-  }
-  put(g, 'BroadcastChannel', BroadcastChannel);
-  put(g, 'LockManager', LockManager);
-  put(g, 'Lock', Lock);
+  // Las interfaces las publica `lib.rs` con lo que se devuelve; `navigator.locks` deja de cargar.
   const NAVIGATORS = ['Navigator', 'WorkerNavigator'];
   for (let i = 0; i < NAVIGATORS.length; i++) {
     const C = g[NAVIGATORS[i]];

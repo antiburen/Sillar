@@ -272,35 +272,41 @@ fn transferred_streams_with_resizable_and_shared_buffers() {
 #[test]
 fn the_module_loads_on_first_use() {
     let (mut w, sh) = window();
+    let loaded = |w: &Window| w.deferred_ran().iter().any(|n| n == "streams");
     check(
         &mut w,
         r#"
         window.log = [];
-        window.lazy = () => Object.getOwnPropertyDescriptor(window, 'ReadableStream').get !== undefined;
-        assert(lazy() && Object.getOwnPropertyNames(window).includes('CompressionStream'));
+        assert(Object.getOwnPropertyNames(window).includes('CompressionStream'));
         window.TransformStream = 'mine';
         fetch('cuerpo').then(async r => {
-          log.push('text:' + await r.text() + lazy());
-          log.push('native:' + await new Response('{"a":1}').json().then(j => j.a) + await new Blob(['b']).text() + lazy());
-          const Real = WeakMap, then = Promise.prototype.then;
-          let seen = 0;
-          WeakMap.prototype.get = WeakMap.prototype.set = () => { seen++; };
-          window.Promise.prototype.then = function (...a) { seen++; return then.apply(this, a); };
-          const before = seen;
-          const stream = new Response('cuerpo').body;
-          const reader = stream.getReader();
-          const own = seen;
-          Promise.prototype.then = then;
-          log.push('stream:' + (await reader.read()).value.length + lazy() + (own - before));
-          log.push('kept:' + TransformStream);
+          log.push('text:' + await r.text());
+          log.push('native:' + await new Response('{"a":1}').json().then(j => j.a) + await new Blob(['b']).text());
+          window.next = async () => {
+            const Real = WeakMap, then = Promise.prototype.then;
+            let seen = 0;
+            WeakMap.prototype.get = WeakMap.prototype.set = () => { seen++; };
+            window.Promise.prototype.then = function (...a) { seen++; return then.apply(this, a); };
+            const before = seen;
+            const stream = new Response('cuerpo').body;
+            const reader = stream.getReader();
+            const own = seen;
+            Promise.prototype.then = then;
+            log.push('stream:' + (await reader.read()).value.length + (own - before));
+            log.push('kept:' + TransformStream);
+          };
         });
         "#,
     );
     let reqs: Vec<(RequestId, FetchRequest)> = sh.fetches.borrow().clone();
     respond(&mut w, reqs[0].0, b"abc");
     w.run_tasks(20);
+    assert!(!loaded(&w));
+    js(&mut w, "next(); 1");
+    assert!(loaded(&w));
+    w.run_tasks(20);
     js(&mut w, "1");
-    assert_eq!(js(&mut w, "log.join('|')"), "text:abctrue|native:1btrue|stream:6false0|kept:mine");
+    assert_eq!(js(&mut w, "log.join('|')"), "text:abc|native:1b|stream:60|kept:mine");
 }
 
 /// Un flujo, un lector o un escritor de otro documento del mismo origen (un marco en blanco) sirven

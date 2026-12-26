@@ -6,10 +6,9 @@ Flujos para scripts (Streams Standard): `ReadableStream` (tambien de bytes, con 
 nucleo crea y lee los flujos de los cuerpos (`fetch`, `Response`, `Blob`) por los enganches que este crate
 deja al instalarse (`areas.rs`, `streams_install`), y la fachada `rsm-webapi` lo registra.
 
-`streams.js` no se evalua al crear la ventana o el worker: los 17 nombres globales son accesores que lo cargan al
-primer uso (o lo carga el nucleo cuando necesita un flujo), y a partir de ahi son propiedades de datos, como en
-Chrome. Leer un cuerpo sin mirar `body` (`fetch().text()`, `json()`, `Blob.text()`) no lo carga. Antes de cargarlo,
-`Object.getOwnPropertyDescriptor(window, 'ReadableStream')` ensena un accesor, a diferencia de Chrome.
+`streams.js` no se evalua al crear la ventana o el worker: los 17 nombres globales son desde el principio
+propiedades de datos, y la primera lectura de una (o de su descriptor) lo carga (o lo carga el nucleo cuando
+necesita un flujo). Leer un cuerpo sin mirar `body` (`fetch().text()`, `json()`, `Blob.text()`) no lo carga.
 
 ## Dependencias permitidas
 `rsm-codec`, `rsm-js`, `rsm-webapi-core`.
@@ -36,4 +35,4 @@ Chrome. Leer un cuerpo sin mirar `body` (`fetch().text()`, `json()`, `Blob.text(
 `encoding/streams`).
 
 ## Archivos clave
-`src/streams.js`, `src/lib.rs`, `src/boot.js` (los accesores), `src/intrinsics.rs`.
+`src/streams.js`, `src/lib.rs`, `src/intrinsics.rs`.

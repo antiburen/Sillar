@@ -18,7 +18,7 @@
   const Math = { __proto__: null, min: I.min, max: I.max, trunc: I.trunc };
   const Number = { __proto__: null, isNaN: I.isNaN, isFinite: I.isFinite, MAX_SAFE_INTEGER: I.maxSafe };
   Object.setPrototypeOf(ctors, null);
-  const g = globalThis, P = Promise, apply = I.apply, TE = TypeError, RE = RangeError;
+  const P = Promise, apply = I.apply, TE = TypeError, RE = RangeError;
   const then = I.then, define = Object.defineProperty, gopd = Object.getOwnPropertyDescriptor, proto = Object.getPrototypeOf;
   const create = Object.create, ownKeys = I.ownKeys, symAsync = Symbol.asyncIterator;
   const U8 = Uint8Array, AB = ArrayBuffer, DV = DataView;
@@ -1790,9 +1790,6 @@
     define(C.prototype, Symbol.toStringTag, { __proto__: null, value: name, configurable: true });
     enumerable(C.prototype, ['constructor']);
     enumerable(C, ['length', 'name', 'prototype']);
-    // Si la pagina ya puso otra cosa en ese nombre (o lo borro), se queda.
-    const shown = gopd(g, name);
-    if (shown !== undefined && Object.setPrototypeOf(shown, null).get !== undefined) define(g, name, { __proto__: null, value: C, writable: true, configurable: true, enumerable: false });
   }
   define(ReadableStream.prototype, symAsync, { __proto__: null, value: ReadableStream.prototype.values, writable: true, configurable: true, enumerable: false });
 

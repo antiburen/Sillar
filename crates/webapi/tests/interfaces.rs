@@ -306,8 +306,15 @@ fn el_nombre_global_no_cuenta_para_construir() {
 #[test]
 fn construir_con_el_recolector_en_estres() {
     let clean = dump_of(&mut page(HTTPS).0);
-    let (mut w, _) = page(HTTPS);
+    // Leer un descriptor de una interfaz de guion lo carga (son propiedades de datos). Los guiones
+    // grandes se cargan antes: en estres tardarian un minuto. El presupuesto crece como en
+    // `stressed_window`.
+    let mut options = WindowOptions { url: HTTPS.into(), ..Default::default() };
+    options.task_time_limit *= 90;
+    let (mut w, _) = page_with(options);
     // Los nombres pendientes sobreviven a una recoleccion antes de construir nada.
+    w.collect_garbage();
+    js(&mut w, "for (const k of ['AudioContext', 'ReadableStream', 'IDBRequest', 'Navigation', 'ServiceWorker']) window[k]; '1'");
     w.collect_garbage();
     w.runtime().set_gc_stress(true);
     js(&mut w, READ_ALL);
@@ -493,4 +500,70 @@ fn instalar_no_construye_mas_clases_de_las_que_ya_toca() {
     let before = w.runtime().built_classes();
     assert_eq!(js(&mut w, ENUMERATE), "true");
     assert_eq!(w.runtime().built_classes(), before, "enumerar el global de un marco");
+}
+
+/// Las interfaces que se instalan al usarlas son desde el principio propiedades de datos, no se
+/// cargan hasta que se leen, lo que la pagina ponga antes se queda y las de un marco son suyas.
+#[test]
+fn las_interfaces_perezosas_son_datos_y_no_se_cargan_antes() {
+    const NAMES: &str = "['IDBRequest', 'Cache', 'BroadcastChannel', 'ReadableStream', 'Navigation', 'AudioContext']";
+    let (mut w, _) = window();
+    let before = w.deferred_ran();
+    js(
+        &mut w,
+        &format!(
+            "for (const k of {NAMES}) if (!(k in window)) throw new Error(k);\
+        Object.getOwnPropertyNames(window); window.IDBFactory = 5; delete window.CacheStorage; window.Lock = 6; '1'"
+        ),
+    );
+    assert_eq!(w.deferred_ran(), before);
+    let shapes = js(
+        &mut w,
+        &format!(
+            "{NAMES}.map(k => {{ const d = Object.getOwnPropertyDescriptor(window, k);\
+        return [typeof d.value, d.writable, d.enumerable, d.configurable].join(); }}).join(';')"
+        ),
+    );
+    assert_eq!(shapes, ["function,true,false,true"; 6].join(";"));
+    // Cargar el guion no pisa lo que la pagina puso o borro.
+    assert_eq!(js(&mut w, "[IDBFactory, typeof CacheStorage, Lock].join()"), "5,undefined,6");
+    let ran = w.deferred_ran();
+    for module in ["indexeddb", "cache", "coord", "streams", "navigation", "webaudio"] {
+        assert!(ran.iter().any(|n| n == module), "{module}: {ran:?}");
+    }
+    let framed = js(
+        &mut w,
+        &format!(
+            "const f = document.createElement('iframe'); document.body.append(f); const c = f.contentWindow;\
+        {NAMES}.filter(k => {{ let p = c[k].prototype; while (Object.getPrototypeOf(p) !== null) p = Object.getPrototypeOf(p); return p !== c.Object.prototype; }}).join()"
+        ),
+    );
+    assert_eq!(framed, "");
+}
+
+/// Los constructores que piden los IDL y faltaban, o pedian menos de lo que dicen.
+#[test]
+fn los_constructores_que_faltaban_hacen_lo_que_dice_su_norma() {
+    let (mut w, _) = window();
+    let out = js(
+        &mut w,
+        r#"
+        const caught = f => { try { f(); return 'no'; } catch (e) { return e.name; } };
+        const p = new ProcessingInstruction('a', 'b'), q = new ProcessingInstruction('c');
+        class Mine extends ProcessingInstruction {}
+        const init = { time: 2, rootBounds: null, boundingClientRect: { x: 1, width: 3 }, intersectionRect: {},
+            isIntersecting: 1, isVisible: true, intersectionRatio: 0.5, target: document.body };
+        const e = new IntersectionObserverEntry(init);
+        const rect = e.boundingClientRect;
+        [p.target, p.data, p.nodeType, p.ownerDocument === document, q.data === '', new Mine('m') instanceof Mine,
+         caught(() => new ProcessingInstruction('a', '?>')), caught(() => new ProcessingInstruction('1')), caught(() => new ProcessingInstruction()),
+         e.time, e.rootBounds, rect.constructor.name, rect.x, rect.width, e.isIntersecting, e.isVisible, e.intersectionRatio, e.target === document.body,
+         caught(() => new IntersectionObserverEntry({ ...init, target: {} })), caught(() => new IntersectionObserverEntry({ ...init, time: undefined })),
+         caught(() => new IntersectionObserverEntry()), caught(() => new FormDataEvent('formdata'))].join()
+    "#,
+    );
+    assert_eq!(
+        out,
+        "a,b,7,true,true,true,InvalidCharacterError,InvalidCharacterError,TypeError,2,,DOMRectReadOnly,1,3,true,true,0.5,true,TypeError,TypeError,TypeError,TypeError"
+    );
 }

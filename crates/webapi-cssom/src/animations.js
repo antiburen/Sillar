@@ -385,7 +385,7 @@
         delete t.exact;
         return t;
       }
-      updateTiming(o) {
+      updateTiming(o = undefined) {
         const s = ef(this);
         if (s.anim) st(s.anim);
         s.timing = timing(o, s.timing, "Failed to execute 'updateTiming' on 'AnimationEffect': ");

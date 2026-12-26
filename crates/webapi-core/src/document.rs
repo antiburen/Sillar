@@ -231,6 +231,17 @@ pub(crate) fn create_element_ns(cx: &Cx, rt: &mut Runtime, doc: NodeId, ns: Opti
     Ok(n)
 }
 
+/// Una instruccion de proceso, si el destino es un nombre y los datos no la cierran.
+pub(crate) fn instruction(cx: &Cx, rt: &mut Runtime, target: &str, data: &str) -> Res<NodeData> {
+    if !crate::element::valid_name(target) || !target.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == ':') {
+        return Err(dom_err(cx, rt, "InvalidCharacterError", "The target provided is not a valid name."));
+    }
+    if data.contains("?>") {
+        return Err(dom_err(cx, rt, "InvalidCharacterError", "The data provided contains '?>'."));
+    }
+    Ok(NodeData::ProcessingInstruction { target: target.into(), data: data.into() })
+}
+
 fn create_simple(cx: &Cx, rt: &mut Runtime, call: &CallInfo, data: NodeData) -> HostResult {
     let doc = this_doc(cx, rt, call)?;
     domcore::check_capacity(cx, rt, 1)?;
@@ -573,13 +584,8 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             need(cx, rt, call, 2, "createProcessingInstruction")?;
             let target = arg_str(cx, rt, call, 0)?;
             let data = arg_str(cx, rt, call, 1)?;
-            if !crate::element::valid_name(&target) || !target.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == ':') {
-                return Err(dom_err(cx, rt, "InvalidCharacterError", "The target provided is not a valid name."));
-            }
-            if data.contains("?>") {
-                return Err(dom_err(cx, rt, "InvalidCharacterError", "The data provided contains '?>'."));
-            }
-            create_simple(cx, rt, call, NodeData::ProcessingInstruction { target: target.into(), data: data.into() })
+            let node = instruction(cx, rt, &target, &data)?;
+            create_simple(cx, rt, call, node)
         })
         .method("createAttribute", 1, |cx, rt, call| {
             let doc = this_doc(cx, rt, call)?;

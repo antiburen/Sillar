@@ -7,7 +7,7 @@
   // Primordiales capturados al crear la ventana (`audio_boot.js`), antes que cualquier script de
   // la pagina: lo que esta cambie despues en los globales no llega aqui.
   // El global de quien carga esto, tambien si su ventana ya muestra otro documento.
-  const g = globalThis, { O, dp, gopd, apply, ownKeys, TE, RE, DOMEx, PromiseC, StringC, NumberC, MathFloor, MathCeil, MathFround, MathMin, MathMax, isFiniteF, MapC, mGet, mSet, mDel, WM, wmGet, wmSet, WS, wsHas, wsAdd, F32, U8, ABC, f32Set, f32Sub, f32Slice, abLenG, abDetachedG, isView, taLenG, tagSym, iterSym, ET, EventC, addEL, prevDef, clone, perfNow, perf, MediaEl, WorkletC, mForEach, idxOf, promReject, promResolve, hasOwnF, setProto, lazy, create, MC, port1G, port2G, WR, deref, SE, mHas, mEntries, mKeys, mValues, mSizeG } = P;
+  const g = globalThis, { O, dp, gopd, apply, ownKeys, TE, RE, DOMEx, PromiseC, StringC, NumberC, MathFloor, MathCeil, MathFround, MathMin, MathMax, isFiniteF, MapC, mGet, mSet, mDel, WM, wmGet, wmSet, WS, wsHas, wsAdd, F32, U8, ABC, f32Set, f32Sub, f32Slice, abLenG, abDetachedG, isView, taLenG, tagSym, iterSym, ET, EventC, addEL, prevDef, clone, perfNow, perf, MediaEl, WorkletC, mForEach, idxOf, promReject, promResolve, hasOwnF, setProto, create, MC, port1G, port2G, WR, deref, SE, mHas, mEntries, mKeys, mValues, mSizeG } = P;
   const later = (f, ms) => N.later(f, ms || 0);
   const indexIn = (list, v) => apply(idxOf, list, [v]);
   const rejected = e => apply(promReject, PromiseC, [e]), resolved = () => apply(promResolve, PromiseC, []);
@@ -64,10 +64,11 @@
   const handlerStore = new WM();
   function handlers(C, names) {
     for (let i = 0; i < names.length; i++) {
-      const name = names[i];
-      dp(C.prototype, 'on' + name, {
-        get() { data(this) || own(this, ''); const h = apply(wmGet, handlerStore, [this]); const f = h && h[name]; return f === undefined ? null : f; },
-        set(f) {
+      const name = names[i], on = 'on' + name;
+      // La forma literal da a las funciones el nombre que pide WebIDL (`get onended`).
+      dp(C.prototype, on, gopd({
+        get [on]() { data(this) || own(this, ''); const h = apply(wmGet, handlerStore, [this]); const f = h && h[name]; return f === undefined ? null : f; },
+        set [on](f) {
           if (!data(this)) throw new TE('Illegal invocation');
           let h = apply(wmGet, handlerStore, [this]);
           if (!h) { h = { __proto__: null }; apply(wmSet, handlerStore, [this, h]); }
@@ -82,10 +83,11 @@
             }]);
           }
         },
-        enumerable: true, configurable: true,
-      });
+      }, on));
     }
   }
+  // Las interfaces, que `audio.rs` publica en el global.
+  const interfaces = { __proto__: null };
   function finish(C, name, expose = true) {
     const p = C.prototype;
     const keys = ownKeys(p);
@@ -97,9 +99,7 @@
       dp(p, k, d);
     }
     dp(p, tagSym, { value: name, configurable: true });
-    // Lo que la pagina ya puso con ese nombre se queda; el accesor perezoso, no.
-    const own = gopd(g, name);
-    if (expose && (own === undefined || apply(wsHas, lazy, [own.get]))) dp(g, name, { value: C, writable: true, configurable: true, enumerable: false });
+    if (expose) interfaces[name] = C;
   }
 
   // ---- AudioParam ----
@@ -1679,5 +1679,5 @@
   const secure = N.wsecure();
   for (let i = 0; i < classes.length; i++) finish(classes[i][0], classes[i][1], secure || (classes[i][0] !== AudioWorklet && classes[i][0] !== AudioWorkletNode));
   if (!secure) delete BaseAudioContext.prototype.audioWorklet;
-  return Stream.play;
+  return { __proto__: null, play: Stream.play, interfaces };
 })

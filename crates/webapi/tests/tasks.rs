@@ -454,9 +454,11 @@ fn an_unused_window_runs_none_of_the_scripts() {
     run(&mut w, &shared, "setTimeout(() => {}, 0); document.body.click(); return 1;");
     let ran = w.deferred_ran();
     assert!(!ran.iter().any(|n| ["scheduler", "observable", "reporting"].contains(&n.as_str())), "{ran:?}");
-    // Leer `scheduler` o `when` (al recorrer lo que hay) no es usarlos.
+    // Leer `scheduler` o `when` (al recorrer lo que hay) no es usarlos. `Object.values` si usa los
+    // atributos enumerables que cargan su guion (`indexedDB`, `caches`, `navigation`).
     run(&mut w, &shared, "Object.values(window); scheduler; document.when; return 1;");
-    assert_eq!(w.deferred_ran(), ran);
+    let walked = w.deferred_ran();
+    assert!(!walked.iter().any(|n| ["scheduler", "observable", "reporting"].contains(&n.as_str())), "{ran:?} {walked:?}");
     run(&mut w, &shared, "scheduler.postTask(() => {}); return 1;");
     assert!(w.deferred_ran().iter().any(|n| n == "scheduler"));
 }

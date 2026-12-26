@@ -53,7 +53,7 @@ pub fn labels_member(c: Cls) -> Cls {
 
 /// Los metodos que escriben, al final de la interfaz.
 pub fn value_members(c: Cls) -> Cls {
-    c.method("setFormValue", 1, set_form_value).method("setValidity", 1, set_validity)
+    c.method("setFormValue", 1, set_form_value).method("setValidity", 0, set_validity)
 }
 
 /// `(File or USVString or FormData)?` como entradas; sin nombre, con el del elemento.
@@ -87,7 +87,6 @@ fn set_form_value(cx: &Cx, rt: &mut Runtime, info: &CallInfo) -> Result<Value, V
 
 fn set_validity(cx: &Cx, rt: &mut Runtime, info: &CallInfo) -> Result<Value, Value> {
     let el = face_el(cx, rt, info)?;
-    need(cx, rt, info, 1, "setValidity")?;
     let dict = info.arg(0);
     let mut flags = 0;
     if !(dict.is_null() || dict.is_undefined()) {

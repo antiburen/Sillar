@@ -56,7 +56,7 @@ fn only_a_form_associated_element_has_the_form_members() {
         t.js("Object.getOwnPropertyNames(ElementInternals.prototype).filter(k => !k.startsWith('aria') && k !== 'constructor').join()"),
         "shadowRoot,form,willValidate,validity,validationMessage,labels,states,role,setFormValue,setValidity,checkValidity,reportValidity"
     );
-    assert_eq!(t.js("['setFormValue', 'setValidity', 'checkValidity', 'reportValidity'].map(k => ElementInternals.prototype[k].length).join()"), "1,1,0,0");
+    assert_eq!(t.js("['setFormValue', 'setValidity', 'checkValidity', 'reportValidity'].map(k => ElementInternals.prototype[k].length).join()"), "1,0,0,0");
 }
 
 #[test]

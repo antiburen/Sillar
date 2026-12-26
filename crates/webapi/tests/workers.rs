@@ -645,7 +645,7 @@ fn flujos_transferidos_a_un_worker_y_desde_el() {
         &mut w,
         r#"
         window.log = [];
-        const a = new Worker('data:text/javascript,postMessage("sin cargar " + (Object.getOwnPropertyDescriptor(self, "ReadableStream").get !== undefined)); onmessage = async e => { const r = e.data.getReader(); const x = await r.read(), y = await r.read(); postMessage("llego " + x.value + y.done); const back = new ReadableStream({ start(c) { c.enqueue("b"); c.close(); } }); postMessage(back, [back]); }');
+        const a = new Worker('data:text/javascript,postMessage("listo"); onmessage = async e => { const r = e.data.getReader(); const x = await r.read(), y = await r.read(); postMessage("llego " + x.value + y.done); const back = new ReadableStream({ start(c) { c.enqueue("b"); c.close(); } }); postMessage(back, [back]); }');
         a.onmessage = async e => {
           if (typeof e.data === 'string') { log.push(e.data); return; }
           const r = e.data.getReader(), x = await r.read(), y = await r.read();
@@ -656,7 +656,7 @@ fn flujos_transferidos_a_un_worker_y_desde_el() {
         "#,
     );
     let r = wait_log(&mut w, &sh, &net, &mut served, 3);
-    assert_eq!(r, "sin cargar true|llego atrue|volvio btrue");
+    assert_eq!(r, "listo|llego atrue|volvio btrue");
 }
 
 /// Un intercambio de mensajes entre puertos que no acaba nunca, dentro del worker, no deja sin

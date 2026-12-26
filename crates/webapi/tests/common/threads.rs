@@ -9,8 +9,13 @@ use std::time::{Duration, Instant};
 
 /// Una ventana con service workers.
 pub fn page(url: &str) -> (Window, Rc<Shared>) {
+    page_with(WindowOptions { url: url.into(), ..Default::default() })
+}
+
+/// La de [`page`] con otras opciones.
+pub fn page_with(options: WindowOptions) -> (Window, Rc<Shared>) {
     let shared = Rc::new(Shared { seed: Cell::new(0x9e3779b97f4a7c15), service_workers: Cell::new(true), ..Default::default() });
-    window_with_shared("<!DOCTYPE html><html><head></head><body></body></html>", WindowOptions { url: url.into(), ..Default::default() }, shared)
+    window_with_shared("<!DOCTYPE html><html><head></head><body></body></html>", options, shared)
 }
 
 /// Atiende la red de la pagina hasta que el hilo manda su volcado por `fetch`.

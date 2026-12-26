@@ -7,7 +7,7 @@
 (function (N, W, start) {
   'use strict';
   const g = globalThis, dp = (o, k, d) => W['Object.defineProperty'](o, k, W['Object.setPrototypeOf'](d, null));
-  const apply = W['Reflect.apply'];
+  const apply = W['Reflect.apply'], gopd = W['Object.getOwnPropertyDescriptor'];
   const TE = W.TypeError, DOMEx = W.DOMException, QuotaEx = W.QuotaExceededError, PromiseC = W.Promise, StringC = W.String;
   const resolveF = W['Promise.resolve'];
   const MapC = W.Map, mGet = W['Map.get'], mSet = W['Map.set'], mDel = W['Map.delete'];
@@ -51,9 +51,13 @@
   // llamaria al `then` de la pagina.
   const run = f => { try { return f(); } catch (e) { return new PromiseC((_, rej) => rej(e)); } };
 
-  // Crea la interfaz `C` como global, con su nombre de clase.
+  // En la ventana las interfaces las publica `sw.rs` con lo que hay aqui; en el global de un
+  // service worker no hay nada que aplazar.
+  const classes = start === undefined ? { __proto__: null } : null;
+  // Publica la interfaz `C`, con su nombre de clase.
   function expose(name, C) {
-    dp(g, name, { value: C, writable: true, configurable: true });
+    if (classes !== null) classes[name] = C;
+    else dp(g, name, { value: C, writable: true, configurable: true });
     dp(C.prototype, tagSym, { value: name, configurable: true });
   }
   // Uno de los valores de un enumerado de `what`.
@@ -77,14 +81,15 @@
   // Atributos `on...` de los tipos `names`.
   function handlers(proto, names) {
     for (let i = 0; i < names.length; i++) {
-      const type = names[i];
-      dp(proto, 'on' + type, {
-        get() {
+      const type = names[i], on = 'on' + type;
+      // La forma literal da a las funciones el nombre que pide WebIDL (`get onerror`).
+      dp(proto, on, gopd({
+        get [on]() {
           const d = own(this === undefined || this === null ? g : this);
           const s = d.on === undefined ? undefined : apply(mGet, d.on, [type]);
           return s === undefined ? null : s.fn;
         },
-        set(v) {
+        set [on](v) {
           const t = this === undefined || this === null ? g : this;
           const d = own(t);
           if (d.on === undefined) d.on = new MapC();
@@ -106,11 +111,13 @@
           }
           if (fn !== null && type === 'message' && d.kind === 'container') startMessages();
         },
-        enumerable: true, configurable: true,
-      });
+      }, on));
     }
   }
-  const getter = (proto, name, get) => dp(proto, name, { get, enumerable: true, configurable: true });
+  const getter = (proto, name, get) => {
+    dp(get, 'name', { value: 'get ' + name, configurable: true });
+    dp(proto, name, { get, enumerable: true, configurable: true });
+  };
   const method = (proto, name, fn) => dp(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
 
   // ---- peticiones al navegador ----
@@ -336,16 +343,15 @@
     expose('ServiceWorkerContainer', ServiceWorkerContainer);
     expose('ServiceWorkerRegistration', ServiceWorkerRegistration);
     const nav = g.navigator, np = W['Object.getPrototypeOf'](nav);
-    dp(np, 'serviceWorker', {
-      get() {
+    dp(np, 'serviceWorker', gopd({
+      get serviceWorker() {
         if (this !== nav) throw new TE('Illegal invocation');
         if (!N.allowed()) {
           throw ex('SecurityError', "Failed to read the 'serviceWorker' property from 'Navigator': Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag.");
         }
         return container;
       },
-      enumerable: true, configurable: true,
-    });
+    }, 'serviceWorker'));
 
     active = version(N.controller());
     // `notify`: cambio por `claim`, por una activacion o porque se borro el registro (lo demas es
@@ -745,5 +751,5 @@
       later(() => check(d));
     };
   }
-  return { __proto__: null, receive };
+  return { __proto__: null, receive, classes };
 })
