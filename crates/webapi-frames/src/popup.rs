@@ -71,7 +71,7 @@ pub(crate) fn deferred(cx: &Cx, r: &WindowRef) -> bool {
     matches!(r, WindowRef::Popup(k) if with(cx, |s| s.windows.popups.deferred.iter().any(|d| d.key == *k)))
 }
 
-/// La ventana `r` va a otra parte, o ya esta en ella: no tendra documento inicial.
+/// La ventana `r` va a otra parte: no tendra documento inicial.
 pub(crate) fn forget(cx: &Cx, r: &WindowRef) {
     if let WindowRef::Popup(key) = *r {
         with(cx, |s| s.windows.popups.deferred.retain(|d| d.key != key));
@@ -148,4 +148,16 @@ pub fn discard(cx: &Cx, rt: &mut Runtime, key: u32) {
             rt.remove_realm(realm);
         }
     }
+}
+
+/// La pestana de la ventana `key` carga otra cosa: el documento inicial se descarga (lo que pidio
+/// no sale) y su `window` pasa a verse desde fuera, sin cerrar, hasta que el documento que llegue
+/// la tome si es de este origen.
+pub fn abandon(cx: &Cx, rt: &mut Runtime, key: u32) {
+    with(cx, |s| s.windows.popups.deferred.retain(|d| d.key != key));
+    let Some(realm) = take(cx, key).and_then(|c| c.realm.get()) else { return };
+    if let (Some(window), Some(mine)) = (rt.realm_global(realm), cx.realm.get()) {
+        crate::identity::show(cx, mine, rt, WindowRef::Popup(key), window);
+    }
+    rt.remove_realm(realm);
 }

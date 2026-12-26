@@ -1930,6 +1930,54 @@ fn blank_popups_closed_before_they_have_a_page_leave_nothing_behind() {
     assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
 }
 
+/// Si la pestana carga otra cosa antes de quedarse con el documento inicial, este se descarga: la
+/// ventana sigue abierta, vista desde fuera, y lo guardado del documento ya no pide nada. Tambien
+/// mil veces.
+#[test]
+fn a_blank_popup_whose_tab_loads_something_else_drops_its_initial_document() {
+    let (mut w, sh) = window();
+    let popup = std::rc::Rc::<common::Shared>::default();
+    sh.popup.replace(Some(popup.clone()));
+    let state = WindowState::Context { opener: false, script_opened: false, name: String::new(), popups_blocked: false, unblocked: true };
+    w.window_state(state);
+    let gone = |k| WindowState::Location(WindowRef::Popup(k), String::new());
+    let kept = "window.kept = window.open(); window.doc = kept.document; window.shown = kept; doc.title = 't'; \
+                kept.setTimeout(() => doc.body.append('tarde'), 0)";
+    js(&mut w, kept);
+    w.window_state(gone(1));
+    w.run_tasks(10);
+    let seen = "let seen; try { kept.document; seen = 'suyo' } catch (e) { seen = e.name } \
+                const i = doc.createElement('img'); i.src = '/no'; doc.body.append(i); \
+                [seen, kept.closed, kept === shown, doc.title, doc.body.childNodes.length].join()";
+    assert_eq!(js(&mut w, seen), "SecurityError,false,true,t,1");
+    // Antes de mirarla: ya no se le inventa un documento.
+    js(&mut w, "window.other = window.open()");
+    w.window_state(gone(2));
+    assert_eq!(js(&mut w, "try { other.document; 'documento' } catch (e) { e.name }"), "SecurityError");
+    for k in 1..=2 {
+        w.window_state(WindowState::Closed(WindowRef::Popup(k)));
+    }
+    let mut opened = 2;
+    let mut cycle = |w: &mut Window, n: u32| {
+        for _ in 0..n {
+            opened += 1;
+            js(w, "{ const x = window.open(); x.document.body.append('x'); x.setTimeout(() => 0, 9) }");
+            w.window_state(gone(opened));
+            w.window_state(WindowState::Closed(WindowRef::Popup(opened)));
+        }
+        w.collect_garbage();
+        js(w, "0");
+        w.collect_garbage();
+        w.js_heap_bytes()
+    };
+    let early = cycle(&mut w, 100);
+    let late = cycle(&mut w, 900);
+    assert!(late < early + 900 * 256, "{early} -> {late}");
+    w.run_tasks(10);
+    assert!(popup.fetches.borrow().is_empty());
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}
+
 #[test]
 fn no_more_popups_than_the_browser_keeps_open() {
     let (mut w, _) = window();

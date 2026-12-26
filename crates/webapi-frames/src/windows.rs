@@ -120,12 +120,7 @@ pub fn state(cx: &Cx, s: WindowState) {
             set_address(cx, r.clone(), "");
             mark_closed(cx, r)
         }
-        WindowState::Location(r, url) => {
-            if url.is_empty() {
-                crate::popup::forget(cx, &r);
-            }
-            set_address(cx, r, &url)
-        }
+        WindowState::Location(r, url) => set_address(cx, r, &url),
         WindowState::Opened(r, mine) => with(cx, |s| {
             let taken = &mut s.windows.taken;
             taken.retain(|x| *x != r);

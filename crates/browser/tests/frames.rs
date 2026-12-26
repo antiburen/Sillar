@@ -12,7 +12,7 @@ use rsm_protocol::{
 use rsm_sys::sandbox;
 use rsm_url::Url;
 use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, TestDelivery};
+use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, TestDelivery};
 use rsmium::storage::LocalStorage;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -1063,6 +1063,65 @@ impl Tab {
         let url = find(seen).unwrap();
         seen.events.clear();
         url
+    }
+}
+
+/// Abre una ventana en blanco, mira su documento, pide cosas desde el y cuenta en el titulo lo
+/// que ve cuando deja de ser ese.
+const ABRE_Y_MIRA: &str = "<!DOCTYPE html><title>espera</title><script>
+    const w = window.open(), d = w.document;
+    d.title = 'inicial';
+    w.fetch('/perdido');
+    w.setTimeout(() => w.fetch('/perdido_tarde'), 0);
+    const t = setInterval(() => {
+        let ve;
+        try {
+            if (!w.closed && w.document === d) return;
+            ve = w.closed ? '-' : w.document.title;
+        } catch (e) { ve = e.name; }
+        if (ve === '') return;
+        clearInterval(t);
+        document.title = `ahora ${ve} ${w.closed} ${d.title} ${d.createElement('p').localName}`;
+    }, 20);
+</script>";
+
+/// La ventana en blanco que acaba de dar su documento y lo que el navegador pide cargar en ella.
+fn asks_blank(p: &mut Processes, seen: &mut Seen) -> (u32, PageNavigation) {
+    let find = |s: &Seen| {
+        s.events.iter().find_map(|e| match e {
+            PageEvent::Window { window, nav: Some(nav), .. } => Some((*window, (**nav).clone())),
+            _ => None,
+        })
+    };
+    assert!(pump_progress(p, seen, 1, Duration::from_secs(40), |_, s| find(s).is_some()), "{:#?}", p.console(1));
+    let (window, nav) = find(seen).unwrap();
+    assert_eq!(nav.url.as_str(), "about:blank");
+    (window, nav)
+}
+
+/// Si la pestana de la ventana carga otra cosa antes de quedarse con el documento que creo quien
+/// la abrio, ese documento se descarga: lo que pidio no sale y `w` es la ventana que hay, sin
+/// cerrar.
+#[test]
+fn a_popup_taken_elsewhere_before_its_page_drops_its_initial_document() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/", ABRE_Y_MIRA);
+    a.page("/otra", "<!DOCTYPE html><title>otra</title><script></script>");
+    b.page("/otra", "<!DOCTYPE html><title>ajena</title><script></script>");
+    for (url, want) in [(a.url("/otra"), "ahora otra false inicial p"), (b.url("/otra"), "ahora SecurityError false inicial p")] {
+        let net = net();
+        let mut p = popups();
+        let mut seen = Seen::default();
+        load_in_tab(&mut p, &net, &a.url("/"), 1);
+        let (window, _) = asks_blank(&mut p, &mut seen);
+        p.bind_window(window, 2);
+        // En vez del `about:blank` que pide el navegador llega otra cosa.
+        load_in_tab(&mut p, &net, &url, 2);
+        let told = |_: &Processes, s: &Seen| s.titles.iter().any(|t| t.starts_with("ahora "));
+        assert!(pump(&mut p, &mut seen, Duration::from_secs(40), told), "{url}: {:?} {:#?}", seen.titles, p.console(1));
+        assert_eq!(seen.titles.iter().find(|t| t.starts_with("ahora ")).unwrap(), want, "{url}");
+        assert!(a.requests("/perdido").is_empty() && a.requests("/perdido_tarde").is_empty(), "{url}");
+        assert!(p.violations.is_empty(), "{:?}", p.violations);
     }
 }
 

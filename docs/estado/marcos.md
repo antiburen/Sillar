@@ -260,8 +260,9 @@ con origen y sin `sandbox`) da su documento a quien la abrió en cuanto lo mira:
 `load`, con el origen, la URL base y la CSP de cuando se abrió y su dirección como `referrer`. El renderer lo crea al primer
 acceso y entonces el navegador carga en la pestaña el `about:blank` que se lo queda, con lo que tiene apuntado él. Lo que se
 pida en ese documento mientras no tiene página (`fetch`, imágenes, temporizadores, mensajes) sale cuando la tiene. Si la
-ventana se cierra o no llega a tenerla, `closed` es `true`, lo que se guardó de ella sigue sin fallar y no pide nada. Lo que
-navegue desde él sustituye su entrada del historial.
+ventana se cierra o no llega a tenerla, `closed` es `true`, lo que se guardó de ella sigue sin fallar y no pide nada. Si la
+pestaña carga otra cosa antes (la lleva allí el usuario, por ejemplo), el documento inicial se descarga igual, pero `closed`
+sigue en `false` y `w` pasa a ser la ventana con lo que llegue. Lo que navegue desde él sustituye su entrada del historial.
 
 Desviaciones conocidas de ese documento inicial:
 - Al llegar el primer documento del mismo origen la norma reutiliza su `Window`; aquí es otro: lo puesto en él (`w.foo = 1`)

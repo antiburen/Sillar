@@ -1376,7 +1376,7 @@ impl Processes {
             return None;
         }
         // Cualquier otro documento deja el que se creo para ella sin pagina.
-        let adoption = self.take_adoption(page).filter(|_| inherited.is_some());
+        let adoption = self.take_adoption(page, inherited.as_ref());
         let doc = self.next_doc;
         self.next_doc += 1;
         self.fullscreen_lost(page);

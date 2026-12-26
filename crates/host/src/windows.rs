@@ -723,18 +723,19 @@ impl Processes {
         out.push(PageEvent::Window { page, window, nav: Some(nav), features: None });
     }
 
-    /// El documento ya creado que le toca a la pagina `page`, que va a cargar un `about:blank`:
-    /// (pagina que lo tiene, clave). Se da una vez, y solo si quien lo creo sigue ahi.
-    pub(crate) fn take_adoption(&mut self, page: PageId) -> Option<(PageId, u32)> {
+    /// El documento ya creado que le toca a la pagina `page`, que carga uno con lo heredado
+    /// `loads`: (pagina que lo tiene, clave). Se da una vez, y solo si quien lo creo sigue ahi.
+    pub(crate) fn take_adoption(&mut self, page: PageId, loads: Option<&std::sync::Arc<crate::Inherited>>) -> Option<(PageId, u32)> {
         let window = self.window_of(page)?;
         let a = self.windows.all.get_mut(&window)?.asleep.take()?;
-        if !a.woken {
-            // Carga otra cosa (la llevo el usuario, o la red): ya no tendra documento inicial.
-            self.send_window_state(a.page, a.doc, WindowState::Location { window: WindowRef::Popup { key: a.key }, url: String::new() });
-            return None;
-        }
         let here = |p: PageId| self.pages.get(&p).map(|p| p.host);
-        (self.page_doc(a.page) == Some(a.doc) && here(a.page) == here(page)).then_some((a.page, a.key))
+        if a.woken && loads.is_some_and(|i| std::sync::Arc::ptr_eq(i, &a.inherited)) && self.page_doc(a.page) == Some(a.doc) && here(a.page) == here(page) {
+            return Some((a.page, a.key));
+        }
+        // Carga otra cosa (la llevo el usuario, o la red): ya no tendra documento inicial, y el
+        // que quien la abrio ya creo se descarga.
+        self.send_window_state(a.page, a.doc, WindowState::Location { window: WindowRef::Popup { key: a.key }, url: String::new() });
+        None
     }
 
     /// La pagina `page` no puede cargar el documento que se creo para ella: quien lo creo ve la

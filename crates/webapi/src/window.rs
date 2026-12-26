@@ -1722,10 +1722,13 @@ impl Window {
     }
     /// Lo que el navegador dice de esta ventana y de las que conoce.
     pub fn window_state(&mut self, state: crate::WindowState) {
-        if let crate::WindowState::Closed(crate::WindowRef::Popup(key)) = state
-            && let Some(rt) = self.rt.0.as_deref_mut()
-        {
-            rsm_webapi_frames::popup::discard(&self.cx, rt, key);
+        if let Some(rt) = self.rt.0.as_deref_mut() {
+            match &state {
+                crate::WindowState::Closed(crate::WindowRef::Popup(key)) => rsm_webapi_frames::popup::discard(&self.cx, rt, *key),
+                // Sin direccion: ya no la muestra un documento que se conozca, tampoco el inicial.
+                crate::WindowState::Location(crate::WindowRef::Popup(key), url) if url.is_empty() => rsm_webapi_frames::popup::abandon(&self.cx, rt, *key),
+                _ => {}
+            }
         }
         rsm_webapi_frames::windows::state(&self.cx, state);
     }
