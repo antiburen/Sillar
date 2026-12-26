@@ -86,6 +86,7 @@
 0:ServiceWorkerGlobalScope.IDBRequest --c getset
 0:ServiceWorkerGlobalScope.IDBTransaction --c getset
 0:ServiceWorkerGlobalScope.IDBVersionChangeEvent w-c function
+0:ServiceWorkerGlobalScope.ImageBitmapRenderingContext w-c function
 0:ServiceWorkerGlobalScope.Infinity --- number
 0:ServiceWorkerGlobalScope.Int16Array w-c function
 0:ServiceWorkerGlobalScope.Int32Array w-c function
@@ -140,6 +141,7 @@
 0:ServiceWorkerGlobalScope.Request w-c function
 0:ServiceWorkerGlobalScope.Response w-c function
 0:ServiceWorkerGlobalScope.Scheduler w-c function
+0:ServiceWorkerGlobalScope.SecurityPolicyViolationEvent w-c function
 0:ServiceWorkerGlobalScope.ServiceWorker w-c function
 0:ServiceWorkerGlobalScope.ServiceWorkerGlobalScope w-c function
 0:ServiceWorkerGlobalScope.ServiceWorkerRegistration w-c function
@@ -164,6 +166,11 @@
 0:ServiceWorkerGlobalScope.TimeRanges w-c function
 0:ServiceWorkerGlobalScope.TransformStream --c getset
 0:ServiceWorkerGlobalScope.TransformStreamDefaultController --c getset
+0:ServiceWorkerGlobalScope.TrustedHTML w-c function
+0:ServiceWorkerGlobalScope.TrustedScript w-c function
+0:ServiceWorkerGlobalScope.TrustedScriptURL w-c function
+0:ServiceWorkerGlobalScope.TrustedTypePolicy w-c function
+0:ServiceWorkerGlobalScope.TrustedTypePolicyFactory w-c function
 0:ServiceWorkerGlobalScope.TypeError w-c function
 0:ServiceWorkerGlobalScope.URIError w-c function
 0:ServiceWorkerGlobalScope.URL w-c function

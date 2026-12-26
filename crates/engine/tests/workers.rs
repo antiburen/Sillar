@@ -254,7 +254,7 @@ fn eval_en_un_worker_sigue_su_csp() {
 /// Un worker aplica la `require-trusted-types-for` de la respuesta de su script.
 #[test]
 fn trusted_types_en_un_worker() {
-    const SRC: &str = "const p = trustedTypes.createPolicy('p', { createScript: s => s, createScriptURL: s => s }); const out = []; for (const f of [() => importScripts('x.js'), () => setTimeout('1', 0), () => eval('1'), () => importScripts(p.createScriptURL('x.js')), () => setTimeout(p.createScript('1'), 0), () => eval(p.createScript('1'))]) { try { f(); out.push('ran'); } catch (e) { out.push(e.name); } } postMessage(out.join());";
+    const SRC: &str = "const p = trustedTypes.createPolicy('p', { createScript: s => s, createScriptURL: s => s }); const out = []; for (const f of [() => importScripts('x.js'), () => setTimeout('1', 0), () => eval('1'), () => importScripts(p.createScriptURL('x.js')), () => setTimeout(p.createScript('1'), 0), () => eval(p.createScript('1')), () => Function('return 1'), () => new Function('a', 'return a'), () => Function(p.createScript('return 1'))(), () => setInterval('1', 0), () => clearInterval(setInterval(p.createScript('1'), 1000))]) { try { f(); out.push('ran'); } catch (e) { out.push(e.name); } } postMessage(out.join());";
     let mut t = Test::scripted();
     t.resource("https://example.test/dir/w.js", "text/javascript", SRC);
     t.resource("https://example.test/dir/x.js", "text/javascript", "");
@@ -262,7 +262,7 @@ fn trusted_types_en_un_worker() {
         .resource_headers
         .insert("https://example.test/dir/w.js".into(), vec![("Content-Security-Policy".into(), "require-trusted-types-for 'script'".into())]);
     t.load("<!DOCTYPE html><script>new Worker('w.js').onmessage = e => { document.title = e.data; };</script>");
-    wait_title(&mut t, "TypeError,TypeError,EvalError,ran,ran,ran");
+    wait_title(&mut t, "TypeError,TypeError,EvalError,ran,ran,ran,EvalError,EvalError,ran,TypeError,ran");
 }
 
 /// El ambito de un worker tiene la forma del de Chrome: los miembros de su interfaz y las
@@ -363,4 +363,23 @@ fn worker_fonts_follow_its_font_src() {
     wait_title(&mut t, "font-src,NetworkError,loaded,NetworkError");
     let asked: Vec<&str> = t.urls().into_iter().filter(|u| u.ends_with(".ttf")).collect();
     assert_eq!(asked, ["https://fonts.test/a.ttf", "https://fonts.test/r.ttf"]);
+}
+
+/// En un worker estan, y sirven, las interfaces de lo que ya hace: `bitmaprenderer`, el evento
+/// de CSP y los tipos de Trusted Types.
+#[test]
+fn worker_interfaces_of_what_it_does() {
+    const SRC: &str = "const out = [];\
+        const o = new OffscreenCanvas(4, 4), r = o.getContext('bitmaprenderer'), s = new OffscreenCanvas(2, 3); s.getContext('2d');\
+        r.transferFromImageBitmap(s.transferToImageBitmap()); const b = o.transferToImageBitmap();\
+        out.push(r instanceof ImageBitmapRenderingContext, b.width + 'x' + b.height);\
+        const p = trustedTypes.createPolicy('p', { createHTML: x => x, createScript: x => x, createScriptURL: x => x });\
+        out.push(p instanceof TrustedTypePolicy, p.createHTML('') instanceof TrustedHTML, p.createScript('') instanceof TrustedScript, p.createScriptURL('') instanceof TrustedScriptURL, trustedTypes instanceof TrustedTypePolicyFactory);\
+        addEventListener('securitypolicyviolation', e => { out.push(e instanceof SecurityPolicyViolationEvent, e.effectiveDirective, new SecurityPolicyViolationEvent('x', { violatedDirective: 'y', effectiveDirective: 'y', documentURI: '', blockedURI: '', originalPolicy: '', disposition: 'enforce', statusCode: 0 }).violatedDirective); postMessage(out.join()); });\
+        try { eval('1'); } catch (e) { out.push(e.name); }";
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/w.js", "text/javascript", SRC);
+    t.host.resource_headers.insert("https://example.test/dir/w.js".into(), vec![("Content-Security-Policy".into(), "script-src 'self'".into())]);
+    t.load("<!DOCTYPE html><script>new Worker('w.js').onmessage = e => { document.title = e.data; };</script>");
+    wait_title(&mut t, "true,2x3,true,true,true,true,true,EvalError,true,script-src,y");
 }

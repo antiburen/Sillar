@@ -345,7 +345,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   antes de que se cierre.
 - Workers: anidados (`Worker` no existe dentro de un worker), `requestAnimationFrame` en workers y CSP propia del
   worker (hereda la de la página).
-- Canvas: WebGL, `bitmaprenderer` y WebGPU (`getContext` devuelve null), `captureStream`, regiones de pulsación,
+- Canvas: WebGPU (`getContext` devuelve null), `captureStream`, regiones de pulsación,
   `drawFocusIfNeeded` y `scrollPathIntoView` (no hacen nada), fuentes web en el texto del lienzo (solo las del sistema),
   `getTransform` devuelve un objeto con `a`..`f` (no hay `DOMMatrix`), `currentcolor` es negro, `alpha: false` solo
   pinta el fondo negro inicial, gama amplia y HDR, y no hay codificador WebP (se entrega PNG, como permite el estándar).

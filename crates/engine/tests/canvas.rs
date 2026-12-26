@@ -403,18 +403,76 @@ fn bitmaprenderer_muestra_el_imagebitmap() {
         t.js("const d = document.createElement('canvas'); try { b.transferFromImageBitmap.call(d.getContext('2d'), null); 'no' } catch (e) { e.name }"),
         "TypeError"
     );
-    // Se pinta escalado al lienzo y se puede leer como fuente de otro lienzo.
+    // Se pinta escalado a su caja; leido (como fuente, `toDataURL`...) tiene el tamano del mapa,
+    // y `width` sigue siendo el del lienzo.
     t.settle();
     let r = raster(&t.paint(), 100, 60);
     assert_eq!(pixel(&r, 100, 30, 15), (0, 128, 0));
     assert_eq!(pixel(&r, 100, 60, 15), (255, 255, 255));
     t.js("const e = document.createElement('canvas'); e.width = 20; e.height = 10; window.z = e.getContext('2d'); z.drawImage(c, 0, 0);");
-    assert!(near(px(&mut t, "z", 15, 8), [0, 128, 0, 255], 1));
+    assert!(near(px(&mut t, "z", 3, 1), [0, 128, 0, 255], 1));
+    assert!(near(px(&mut t, "z", 15, 8), [0, 0, 0, 0], 1));
+    assert_eq!(t.js("const png = atob(c.toDataURL().split(',')[1]); [c.width, png.charCodeAt(19), png.charCodeAt(23)].join()"), "20,4,2");
     // `null` lo deja transparente.
     t.js("b.transferFromImageBitmap(null)");
     t.settle();
     let r = raster(&t.paint(), 100, 60);
     assert_eq!(pixel(&r, 100, 30, 15), (255, 255, 255));
+}
+
+/// Un `bitmaprenderer`, tambien en un `OffscreenCanvas`, sigue HTML: sus pixeles son los del mapa
+/// transferido, con su tamano, hasta el siguiente; sin mapa, los del lienzo, transparentes.
+#[test]
+fn bitmaprenderer_sigue_el_estandar() {
+    let mut t = page(
+        "<script>
+         const bmp = (w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.fillStyle = '#f00'; g.fillRect(0, 0, w, h); return c.transferToImageBitmap(); };
+         const px = (s, x, y) => { const g = new OffscreenCanvas(40, 40).getContext('2d'); g.drawImage(s, 0, 0); return g.getImageData(x, y, 1, 1).data.join(); };
+         const size = b => b.width + 'x' + b.height;
+         window.o = new OffscreenCanvas(10, 10); window.r = o.getContext('bitmaprenderer');
+         </script>",
+    );
+    assert_eq!(
+        t.js("[String(r), r.canvas === o, o.getContext('bitmaprenderer') === r, o.getContext('2d'), o.getContext('webgl')].join()"),
+        "[object ImageBitmapRenderingContext],true,true,,"
+    );
+    assert_eq!(t.js("const m = bmp(20, 30); r.transferFromImageBitmap(m); [size(o), size(m), px(o, 15, 25)].join()"), "10x10,0x0,255,0,0,255");
+    assert_eq!(t.js("o.width = 12; [size(o), px(o, 15, 25)].join()"), "12x10,255,0,0,255");
+    // El mapa sale con su tamano y queda otro igual, transparente.
+    assert_eq!(
+        t.js("const a = o.transferToImageBitmap(), b = o.transferToImageBitmap(); [size(a), px(a, 19, 29), size(b), px(b, 0, 0)].join()"),
+        "20x30,255,0,0,255,20x30,0,0,0,0"
+    );
+    t.js("window.done = []; createImageBitmap(o).then(i => done.push(size(i))); r.transferFromImageBitmap(bmp(5, 6)); createImageBitmap(o).then(i => done.push(size(i))); o.convertToBlob().then(x => createImageBitmap(x)).then(i => done.push(size(i)), e => done.push(String(e)))");
+    // La codificacion va en otro hilo.
+    t.wait_until(|t| t.js("done.length") == "3");
+    assert_eq!(t.js("done.sort().join()"), "20x30,5x6,5x6");
+    assert_eq!(t.js("r.transferFromImageBitmap(undefined); const i = o.transferToImageBitmap(); [size(i), px(i, 0, 0)].join()"), "12x10,0,0,0,0");
+    assert_eq!(t.js("const k = new OffscreenCanvas(4, 4); k.getContext('bitmaprenderer', { alpha: false }); px(k, 0, 0)"), "0,0,0,0");
+    assert_eq!(t.js("const d = new OffscreenCanvas(4, 4); const two = d.getContext('2d'); [d.getContext('bitmaprenderer'), (() => { try { r.transferFromImageBitmap.call(two, null); } catch (e) { return e.name; } })()].join()"), ",TypeError");
+}
+
+/// Con `alpha: false` el `<canvas>` se muestra sobre negro opaco, en blanco y bajo un mapa con
+/// transparencia, y sus pixeles se siguen leyendo transparentes.
+#[test]
+fn bitmaprenderer_opaco_solo_al_mostrarlo() {
+    let mut t = page(
+        "<canvas id=c width=20 height=10></canvas><script>
+         window.r = c.getContext('bitmaprenderer', { alpha: false });
+         window.read = () => { const g = new OffscreenCanvas(20, 10).getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(2, 2, 1, 1).data.join(); };
+         </script>",
+    );
+    assert_eq!(t.js("read()"), "0,0,0,0");
+    t.settle();
+    let r = raster(&t.paint(), 100, 60);
+    assert_eq!((pixel(&r, 100, 10, 5), pixel(&r, 100, 30, 5)), ((0, 0, 0), (255, 255, 255)));
+    t.js("const s = new OffscreenCanvas(20, 10), g = s.getContext('2d'); g.fillStyle = 'rgba(255, 0, 0, 0.5)'; g.fillRect(0, 0, 20, 10); r.transferFromImageBitmap(s.transferToImageBitmap())");
+    let read: Vec<u8> = t.js("read()").split(',').map(|v| v.parse().expect("numero")).collect();
+    assert!(read[0] > 250 && (126..=130).contains(&read[3]), "{read:?}");
+    t.settle();
+    let r = raster(&t.paint(), 100, 60);
+    let shown = pixel(&r, 100, 10, 5);
+    assert!((126..=130).contains(&shown.0) && shown.1 == 0 && shown.2 == 0, "{shown:?}");
 }
 
 /// `ImageData` no admite memoria compartida (su Web IDL no tiene `[AllowShared]`): `TypeError`, no un

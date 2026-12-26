@@ -54,6 +54,12 @@ pub struct Surface {
     pub placeholder: Option<Arc<Placeholder>>,
     /// Ya no tiene pixeles: se transfirio.
     pub detached: bool,
+    /// Un `bitmaprenderer` con un mapa puesto: los pixeles son los suyos, con este tamano, y
+    /// `width` y `height` no los cambian.
+    pub output: Option<(u32, u32)>,
+    /// Un `bitmaprenderer` con `alpha: false`: el `<canvas>` se muestra sobre negro opaco. Sus
+    /// pixeles, al leerlos, no cambian.
+    pub opaque: bool,
 }
 
 impl Drop for Surface {
@@ -65,13 +71,41 @@ impl Drop for Surface {
 impl Surface {
     pub fn new(budget: Arc<AtomicUsize>, node: Option<NodeId>) -> Surface {
         let charge = Default::default();
-        Surface { backend: None, width: 0, height: 0, origin_clean: true, node, dirty: false, bytes: 0, budget, placeholder: None, detached: false, charge }
+        Surface {
+            backend: None,
+            width: 0,
+            height: 0,
+            origin_clean: true,
+            node,
+            dirty: false,
+            bytes: 0,
+            budget,
+            placeholder: None,
+            detached: false,
+            output: None,
+            opaque: false,
+            charge,
+        }
+    }
+    /// El tamano de sus pixeles, que es el del lienzo salvo con [`Surface::output`].
+    pub fn pixels(&self) -> (u32, u32) {
+        self.output.unwrap_or((self.width, self.height))
+    }
+    /// Deja transparentes los pixeles, con el tamano que tienen.
+    pub fn clear(&mut self, cx: &Cx) {
+        let (w, h, output) = (self.width, self.height, self.output.take());
+        let (pw, ph) = output.unwrap_or((w, h));
+        self.resize(cx, pw, ph);
+        (self.width, self.height, self.output) = (w, h, output);
     }
     /// Cambia el tamano (y borra), dentro del presupuesto.
     pub fn resize(&mut self, cx: &Cx, w: u32, h: u32) {
         self.width = w;
         self.height = h;
         self.dirty = true;
+        if self.output.is_some() {
+            return;
+        }
         self.budget.fetch_sub(self.bytes, Ordering::SeqCst);
         self.bytes = 0;
         self.charge = Default::default();
@@ -145,6 +179,13 @@ pub fn touch(cx: &Cx, s: &Rc<RefCell<Surface>>) {
     cx.cv.touched.borrow_mut().push(Rc::downgrade(s));
 }
 
+/// `frame` compuesto sobre negro opaco (con el alfa premultiplicado, los colores no cambian).
+fn over_black(frame: Bitmap) -> Bitmap {
+    let mut data = frame.data.to_vec();
+    data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+    Bitmap { data: data.into(), ..frame }
+}
+
 /// Publica lo dibujado en esta tarea: los `<canvas>` al integrador y los `OffscreenCanvas`
 /// enlazados a su elemento.
 #[doc(hidden)] // interno de rsm-webapi
@@ -157,7 +198,10 @@ pub fn flush(cx: &Cx) {
             continue;
         }
         s.dirty = false;
-        let frame = s.snapshot();
+        let mut frame = s.snapshot();
+        if s.opaque {
+            frame = frame.map(over_black);
+        }
         if let Some(p) = &s.placeholder {
             *p.frame.lock().unwrap_or_else(|e| e.into_inner()) = frame;
             p.fresh.store(true, Ordering::SeqCst);
@@ -370,10 +414,11 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
             Some(ObjData::Bitmap(b)) => Some(b.image.clone().map(|i| (i, b.clean))),
             Some(ObjData::Offscreen(o)) => {
                 let s = o.surface.borrow();
-                if s.detached || s.width == 0 || s.height == 0 {
+                let (w, h) = s.pixels();
+                if s.detached || w == 0 || h == 0 {
                     Some(None)
                 } else {
-                    Some(Some((s.snapshot().or_else(|| blank(s.width, s.height)), s.origin_clean)).and_then(|(b, c)| b.map(|b| (b, c))))
+                    Some(Some((s.snapshot().or_else(|| blank(w, h)), s.origin_clean)).and_then(|(b, c)| b.map(|b| (b, c))))
                 }
             }
             _ => None,
@@ -541,6 +586,7 @@ pub fn take_offscreen(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(Option<Box<dy
     let out = (b.backend.take(), b.width, b.height, b.origin_clean, b.placeholder.take());
     b.width = 0;
     b.height = 0;
+    b.output = None;
     b.budget.fetch_sub(b.bytes, Ordering::SeqCst);
     b.bytes = 0;
     b.charge = Default::default();

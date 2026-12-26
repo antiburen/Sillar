@@ -81,6 +81,7 @@
 0:SharedWorkerGlobalScope.IDBRequest --c getset
 0:SharedWorkerGlobalScope.IDBTransaction --c getset
 0:SharedWorkerGlobalScope.IDBVersionChangeEvent w-c function
+0:SharedWorkerGlobalScope.ImageBitmapRenderingContext w-c function
 0:SharedWorkerGlobalScope.Infinity --- number
 0:SharedWorkerGlobalScope.Int16Array w-c function
 0:SharedWorkerGlobalScope.Int32Array w-c function
@@ -132,6 +133,7 @@
 0:SharedWorkerGlobalScope.Request w-c function
 0:SharedWorkerGlobalScope.Response w-c function
 0:SharedWorkerGlobalScope.Scheduler w-c function
+0:SharedWorkerGlobalScope.SecurityPolicyViolationEvent w-c function
 0:SharedWorkerGlobalScope.Set w-c function
 0:SharedWorkerGlobalScope.SharedWorkerGlobalScope w-c function
 0:SharedWorkerGlobalScope.StorageManager --c getset
@@ -151,6 +153,11 @@
 0:SharedWorkerGlobalScope.TextEncoderStream --c getset
 0:SharedWorkerGlobalScope.TransformStream --c getset
 0:SharedWorkerGlobalScope.TransformStreamDefaultController --c getset
+0:SharedWorkerGlobalScope.TrustedHTML w-c function
+0:SharedWorkerGlobalScope.TrustedScript w-c function
+0:SharedWorkerGlobalScope.TrustedScriptURL w-c function
+0:SharedWorkerGlobalScope.TrustedTypePolicy w-c function
+0:SharedWorkerGlobalScope.TrustedTypePolicyFactory w-c function
 0:SharedWorkerGlobalScope.TypeError w-c function
 0:SharedWorkerGlobalScope.URIError w-c function
 0:SharedWorkerGlobalScope.URL w-c function

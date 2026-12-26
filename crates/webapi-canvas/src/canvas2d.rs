@@ -13,7 +13,8 @@
 //! - Memoria: [`crate::canvas::MAX_CANVAS_BYTES`] de lienzos por pagina; lo que no cabe se comporta como un
 //!   lienzo sin pixeles. `save()` hasta [`MAX_STATE_DEPTH`] niveles.
 //!
-//! `bitmaprenderer` muestra el `ImageBitmap` transferido escalado al lienzo. WebGL va en su area.
+//! Los pixeles de un `bitmaprenderer` son los del `ImageBitmap` transferido, con su tamano (HTML,
+//! "set an ImageBitmapRenderingContext's output bitmap"). WebGL va en su area.
 //! No soportado: `captureStream`,
 //! regiones de pulsacion, `drawFocusIfNeeded` y `scrollPathIntoView` (no hacen nada),
 //! `getTransform` devuelve un objeto con `a`..`f` (no hay `DOMMatrix`), `currentcolor` es negro,
@@ -1089,7 +1090,8 @@ fn create_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn export_pixels(cx: &Cx, rt: &mut Runtime, owner: Value, s: &Rc<RefCell<Surface>>, what: &str) -> Res<Option<(Vec<u8>, u32, u32)>> {
     let (clean, empty, width, height) = {
         let b = s.borrow();
-        (b.origin_clean, b.width == 0 || b.height == 0 || b.backend.is_none(), b.width, b.height)
+        let (w, h) = b.pixels();
+        (b.origin_clean, w == 0 || h == 0 || b.backend.is_none(), w, h)
     };
     if !clean {
         return Err(dom_err(cx, rt, "SecurityError", &format!("Failed to execute '{what}': Tainted canvases may not be exported.")));
@@ -1108,7 +1110,7 @@ fn export_pixels(cx: &Cx, rt: &mut Runtime, owner: Value, s: &Rc<RefCell<Surface
     }
     // Contexto WebGL sin imagen (perdido). Chrome rechaza `convertToBlob`; con un `<canvas>` da
     // una imagen transparente, que es su superficie.
-    if what == "convertToBlob" && cx.slot_get(rt, owner, "mode")?.as_number().is_some_and(|m| m >= 3.0) {
+    if what == "convertToBlob" && cx.slot_get(rt, owner, "mode")?.as_number().is_some_and(|m| (3.0..=4.0).contains(&m)) {
         return Err(dom_err(cx, rt, "NotReadableError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': Readback of the source image has failed."));
     }
     let px = read_pixels(cx, rt, &s.borrow(), 0, 0, width, height, what)?;
@@ -1260,6 +1262,7 @@ fn get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "getContext")?;
     let kind = arg_str(cx, rt, call, 0)?;
     let el = cx.wrap(rt, n)?;
+    let settings = settings(cx, rt, &kind, call.arg(1))?;
     let existing = cx.slot_get(rt, el, "ctx")?;
     let mode = cx.slot_get(rt, el, "mode")?;
     if mode.as_number() == Some(2.0) {
@@ -1277,7 +1280,13 @@ fn get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return (crate::areas::areas().webgl_context)(cx, rt, Some(n), el, existing, mode, call.arg(1), true);
     }
     if kind == "bitmaprenderer" {
-        return bitmap_renderer(cx, rt, el, existing, mode);
+        match mode.as_number() {
+            Some(5.0) => return Ok(existing),
+            Some(_) => return Ok(Value::NULL),
+            None => {}
+        }
+        let surface = element_surface(cx, n);
+        return bitmap_renderer(cx, rt, el, surface, settings.alpha);
     }
     if kind != "2d" || mode.as_number().is_some_and(|m| m >= 3.0) {
         return Ok(Value::NULL);
@@ -1290,35 +1299,39 @@ fn get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return Ok(Value::NULL);
     }
     let surface = element_surface(cx, n);
-    let o = new_context(cx, rt, surface, call.arg(1), false)?;
+    let o = new_context(cx, rt, surface, settings, false)?;
     cx.slot_set(rt, el, "ctx", o)?;
     cx.slot_set(rt, el, "mode", Value::number(1.0))?;
     Ok(o)
 }
 
-/// `ImageBitmapRenderingContext` de un `<canvas>` (modo 5): muestra el `ImageBitmap` que se le
-/// transfiere, escalado al tamano del lienzo.
-fn bitmap_renderer(cx: &Cx, rt: &mut Runtime, el: Value, existing: Value, mode: Value) -> HostResult {
-    match mode.as_number() {
-        Some(5.0) => return Ok(existing),
-        Some(_) => return Ok(Value::NULL),
-        None => {}
-    }
+/// El `ImageBitmapRenderingContext` (modo 5) del lienzo `owner` (el elemento o el
+/// `OffscreenCanvas`) sin contexto, cuya superficie es `s`: empieza en blanco.
+fn bitmap_renderer(cx: &Cx, rt: &mut Runtime, owner: Value, s: Rc<RefCell<Surface>>, alpha: bool) -> HostResult {
     let o = cx.new_obj(rt, cx.c().get("ImageBitmapRenderingContext"), ObjData::Plain)?;
-    cx.slot_set(rt, o, "canvas", el)?;
-    cx.slot_set(rt, el, "ctx", o)?;
-    cx.slot_set(rt, el, "mode", Value::number(5.0))?;
+    cx.slot_set(rt, o, "canvas", owner)?;
+    cx.slot_set(rt, owner, "ctx", o)?;
+    cx.slot_set(rt, owner, "mode", Value::number(5.0))?;
+    {
+        let mut s = s.borrow_mut();
+        s.opaque = !alpha;
+        s.origin_clean = true;
+        s.clear(cx);
+    }
+    touch(cx, &s);
     Ok(o)
 }
 
 fn transfer_from_image_bitmap(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     const NOT_BITMAP: &str = "Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': parameter 1 is not of type 'ImageBitmap'.";
-    let el = cx.slot_get(rt, call.this, "canvas")?;
-    let mine = cx.node_of(rt, el).filter(|_| cx.slot_get(rt, el, "ctx").is_ok_and(|c| c == call.this));
-    let Some(n) = mine else { return Err(cx.type_error(rt, "Illegal invocation")) };
+    let owner = cx.slot_get(rt, call.this, "canvas")?;
+    let mine = owner.is_object() && cx.slot_get(rt, owner, "mode")?.as_number() == Some(5.0) && cx.slot_get(rt, owner, "ctx")? == call.this;
+    if !mine {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    }
     need(cx, rt, call, 1, "transferFromImageBitmap")?;
     let v = call.arg(0);
-    let img = if v.is_null() {
+    let img = if v.is_nullish() {
         None
     } else {
         let Some(d) = cx.obj_data(rt, v) else { return Err(cx.type_error(rt, NOT_BITMAP)) };
@@ -1339,30 +1352,57 @@ fn transfer_from_image_bitmap(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Hos
             Err(()) => return Err(cx.type_error(rt, NOT_BITMAP)),
         }
     };
-    let s = element_surface(cx, n);
+    let s = match cx.node_of(rt, owner) {
+        Some(n) => element_surface(cx, n),
+        None => offscreen_of(cx, rt, owner)?,
+    };
     {
         let mut b = s.borrow_mut();
-        let (w, h) = (b.width, b.height);
-        // Borra el lienzo; sin imagen (`null`) queda transparente.
-        b.resize(cx, w, h);
+        b.output = img.as_ref().map(|(i, _)| (i.width, i.height));
         b.origin_clean = img.as_ref().is_none_or(|i| i.1);
-        if let (Some((image, _)), Some(be)) = (&img, b.backend.as_mut()) {
-            let src = [0.0, 0.0, image.width as f32, image.height as f32];
-            be.draw(&draw_state(&St::default()), DrawOp::Image { image, src, dst: [0.0, 0.0, w as f32, h as f32] });
+        // Sin mapa (`null`), en blanco y del tamano del lienzo.
+        b.clear(cx);
+        if let (Some((image, _)), Some(be)) = (img, b.backend.as_mut()) {
+            let full = [0.0, 0.0, image.width as f32, image.height as f32];
+            be.draw(&draw_state(&St::default()), DrawOp::Image { image: &image, src: full, dst: full });
         }
     }
     touch(cx, &s);
     UNDEF
 }
 
-fn new_context(cx: &Cx, rt: &mut Runtime, surface: Rc<RefCell<Surface>>, opts: Value, offscreen: bool) -> HostResult {
-    let alpha = dict_bool(cx, rt, opts, "alpha", true)?;
-    let will_read = dict_bool(cx, rt, opts, "willReadFrequently", false)?;
-    let desync = dict_bool(cx, rt, opts, "desynchronized", false)?;
-    let cs = dict_str(cx, rt, opts, "colorSpace")?.unwrap_or_else(|| "srgb".into());
-    if cs != "srgb" && cs != "display-p3" {
-        return Err(cx.type_error(rt, &format!("The provided value '{cs}' is not a valid enum value of type PredefinedColorSpace.")));
+/// Las opciones de `getContext('2d' | 'bitmaprenderer')`.
+struct Settings {
+    alpha: bool,
+    color_space: String,
+    desynchronized: bool,
+    will_read: bool,
+}
+
+/// Las lee en el orden de WebIDL (el del diccionario, alfabetico). Sus lectores corren codigo de
+/// la pagina, asi que el modo del lienzo se mira despues.
+fn settings(cx: &Cx, rt: &mut Runtime, kind: &str, opts: Value) -> Res<Settings> {
+    let mut s = Settings { alpha: true, color_space: "srgb".into(), desynchronized: false, will_read: false };
+    if !matches!(kind, "2d" | "bitmaprenderer") {
+        return Ok(s);
     }
+    s.alpha = dict_bool(cx, rt, opts, "alpha", true)?;
+    if kind == "bitmaprenderer" {
+        return Ok(s);
+    }
+    if let Some(cs) = dict_str(cx, rt, opts, "colorSpace")? {
+        if cs != "srgb" && cs != "display-p3" {
+            return Err(cx.type_error(rt, &format!("The provided value '{cs}' is not a valid enum value of type PredefinedColorSpace.")));
+        }
+        s.color_space = cs;
+    }
+    s.desynchronized = dict_bool(cx, rt, opts, "desynchronized", false)?;
+    s.will_read = dict_bool(cx, rt, opts, "willReadFrequently", false)?;
+    Ok(s)
+}
+
+fn new_context(cx: &Cx, rt: &mut Runtime, surface: Rc<RefCell<Surface>>, settings: Settings, offscreen: bool) -> HostResult {
+    let Settings { alpha, color_space, desynchronized, will_read } = settings;
     let c = cx.c().get(if offscreen { "OffscreenCanvasRenderingContext2D" } else { "CanvasRenderingContext2D" });
     let ctx = Ctx2D {
         surface: surface.clone(),
@@ -1371,8 +1411,8 @@ fn new_context(cx: &Cx, rt: &mut Runtime, surface: Rc<RefCell<Surface>>, opts: V
         path: Builder::default(),
         alpha,
         will_read,
-        color_space: cs,
-        desynchronized: desync,
+        color_space,
+        desynchronized,
         offscreen,
     };
     let o = cx.new_obj(rt, c, ObjData::area_new(ctx))?;
@@ -1486,6 +1526,7 @@ fn offscreen_get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResu
     if !matches!(kind.as_str(), "2d" | "webgl" | "webgl2" | "bitmaprenderer" | "webgpu") {
         return Err(cx.type_error(rt, &format!("Failed to execute 'getContext' on 'OffscreenCanvas': The provided value '{kind}' is not a valid enum value of type OffscreenRenderingContextType.")));
     }
+    let settings = settings(cx, rt, &kind, call.arg(1))?;
     if s.borrow().detached {
         return Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'getContext' on 'OffscreenCanvas': OffscreenCanvas object is detached."));
     }
@@ -1493,6 +1534,13 @@ fn offscreen_get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResu
     let mode = cx.slot_get(rt, call.this, "mode")?;
     if matches!(kind.as_str(), "webgl" | "webgl2") {
         return (crate::areas::areas().webgl_context)(cx, rt, None, call.this, existing, mode, call.arg(1), kind == "webgl2");
+    }
+    if kind == "bitmaprenderer" {
+        return match mode.as_number() {
+            Some(5.0) => Ok(existing),
+            _ if existing.is_object() || mode.as_number().is_some() || new_backend(cx).is_none() => Ok(Value::NULL),
+            _ => bitmap_renderer(cx, rt, call.this, s, settings.alpha),
+        };
     }
     if kind != "2d" || mode.as_number().is_some_and(|m| m >= 3.0) {
         return Ok(Value::NULL);
@@ -1503,7 +1551,7 @@ fn offscreen_get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResu
     if new_backend(cx).is_none() {
         return Ok(Value::NULL);
     }
-    let o = new_context(cx, rt, s, call.arg(1), true)?;
+    let o = new_context(cx, rt, s, settings, true)?;
     cx.slot_set(rt, o, "canvas", call.this)?;
     cx.slot_set(rt, call.this, "ctx", o)?;
     if let Some(d) = cx.obj_data(rt, call.this)
@@ -1521,7 +1569,7 @@ fn convert_to_blob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let p = rt.create_promise();
     let (detached, empty) = {
         let b = s.borrow();
-        (b.detached, b.width == 0 || b.height == 0)
+        (b.detached, b.pixels().0 == 0 || b.pixels().1 == 0)
     };
     let r = if detached {
         Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'convertToBlob' on 'OffscreenCanvas': OffscreenCanvas object is detached."))
@@ -1556,13 +1604,10 @@ fn transfer_to_image_bitmap(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostR
     }
     let (img, clean) = {
         let b = s.borrow();
-        (b.snapshot().or_else(|| blank(b.width.max(1), b.height.max(1))), b.origin_clean)
+        let (w, h) = b.pixels();
+        (b.snapshot().or_else(|| blank(w.max(1), h.max(1))), b.origin_clean)
     };
-    {
-        let mut b = s.borrow_mut();
-        let (w, h) = (b.width, b.height);
-        b.resize(cx, w, h);
-    }
+    s.borrow_mut().clear(cx);
     touch(cx, &s);
     new_bitmap(cx, rt, img, clean)
 }
