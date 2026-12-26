@@ -1897,6 +1897,23 @@ mod tests {
         assert_eq!(sent(&h.out), 1);
     }
 
+    /// Quien pone un oyente de `beforeunload` y se va en la misma tarea lo oye: el navegador se
+    /// entera de que lo tiene antes de que le llegue la navegacion, sin la cual no pregunta.
+    #[test]
+    fn the_browser_hears_of_the_listener_before_the_navigation() {
+        for leave in ["location.href = '/otra'", "location.reload()", "history.go(-1)", "window.close()"] {
+            let (mut e, mut h) = engine();
+            let page = format!("<!DOCTYPE html><script>addEventListener('beforeunload', () => {{}}); {leave};</script>");
+            load(e.as_mut(), &mut h, 1, "https://a.ejemplo.test/", false, ("", &[]), &page);
+            let told = h.out.iter().position(|m| matches!(m, ToBrowser::BeforeUnloadListeners { any: true, .. }));
+            let left = h
+                .out
+                .iter()
+                .position(|m| matches!(m, ToBrowser::Navigate { .. } | ToBrowser::Reload { .. } | ToBrowser::HistoryGo { .. } | ToBrowser::Window { .. }));
+            assert!(told.is_some() && left.is_none_or(|left| told < Some(left)), "{leave}: {:?}", h.out);
+        }
+    }
+
     #[test]
     fn unload_keeps_its_identity_top_level() {
         unload_keeps_its_identity(false);

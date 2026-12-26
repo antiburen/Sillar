@@ -205,7 +205,19 @@ impl EngineHost for PageCtx {
         self.send_fetch(FetchRequest { keepalive: true, ..req });
     }
     fn before_unload_listeners(&mut self, any: bool) {
-        self.out.push(ToBrowser::BeforeUnloadListeners { page: self.id, doc: self.doc, any });
+        // Delante de lo que el mismo documento haya pedido para irse: el navegador pregunta solo si
+        // ya sabe que hay oyentes.
+        let doc = self.doc;
+        let leaves = |m: &ToBrowser| match m {
+            ToBrowser::Navigate { doc: d, .. }
+            | ToBrowser::NavigateFrame { doc: d, .. }
+            | ToBrowser::Reload { doc: d, .. }
+            | ToBrowser::HistoryGo { doc: d, .. }
+            | ToBrowser::Window { doc: d, .. } => *d == doc,
+            _ => false,
+        };
+        let at = self.out.iter().position(leaves).unwrap_or(self.out.len());
+        self.out.insert(at, ToBrowser::BeforeUnloadListeners { page: self.id, doc, any });
     }
     fn cancel_fetch(&mut self, id: RequestId) {
         self.uploads.remove(&id);
