@@ -34,6 +34,13 @@ pub struct MouseData {
 /// Evento de confianza.
 #[derive(Clone, Debug)]
 pub enum TrustedEvent {
+    /// `scrollsnapchange` y `scrollsnapchanging`, con los elementos ajustados.
+    Snap {
+        kind: String,
+        block: Option<NodeId>,
+        inline: Option<NodeId>,
+        bubbles: bool,
+    },
     /// `click`, `mousedown`, `mouseup`, `mousemove`, `mouseover`, `contextmenu`...
     Mouse {
         kind: String,
@@ -168,6 +175,7 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         TrustedEvent::Input { kind, .. } => ("InputEvent", kind.clone(), true, kind == "beforeinput"),
         TrustedEvent::Animation { kind, .. } => ("AnimationEvent", kind.clone(), true, false),
         TrustedEvent::Transition { kind, .. } => ("TransitionEvent", kind.clone(), true, false),
+        TrustedEvent::Snap { kind, bubbles, .. } => ("SnapEvent", kind.clone(), *bubbles, false),
         TrustedEvent::Simple { kind, bubbles, cancelable } => ("Event", kind.clone(), *bubbles, *cancelable),
     };
     let (v, d) = events::new_trusted_event(cx, rt, class, &ty, bubbles, cancelable)?;
@@ -189,8 +197,10 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
     events::with_event(cx, d, |e| {
         // Los de entrar y salir se mandan a cada elemento: no atraviesan las raices de sombra.
         // El `input` de un control sale de las sombras, como los demas `input`.
-        e.composed = (!matches!(ev, TrustedEvent::Simple { .. } | TrustedEvent::Animation { .. } | TrustedEvent::Transition { .. }) || ty == "input")
-            && !matches!(&*ty, "mouseenter" | "mouseleave" | "pointerenter" | "pointerleave");
+        e.composed =
+            (!matches!(ev, TrustedEvent::Snap { .. } | TrustedEvent::Simple { .. } | TrustedEvent::Animation { .. } | TrustedEvent::Transition { .. })
+                || ty == "input")
+                && !matches!(&*ty, "mouseenter" | "mouseleave" | "pointerenter" | "pointerleave");
         match ev {
             TrustedEvent::Mouse { data, .. } => mouse_fields(e, data),
             TrustedEvent::Pointer { data, pointer_id, pointer_type, width, height, pressure, is_primary, .. } => {
@@ -244,14 +254,20 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
                 e.set_num("elapsedTime", *elapsed);
                 e.set_str("pseudoElement", Some(pseudo.as_str().into()));
             }
-            TrustedEvent::Simple { .. } => {}
+            TrustedEvent::Simple { .. } | TrustedEvent::Snap { .. } => {}
         }
     });
     if let TrustedEvent::Animation { animation, .. } | TrustedEvent::Transition { animation, .. } = ev {
         // `animation` se resuelve al leerlo (`animations.js`).
         cx.slot_set(rt, v, "animationId", Value::number(*animation as f64))?;
     }
-    if !matches!(class, "Event" | "AnimationEvent" | "TransitionEvent") {
+    if let TrustedEvent::Snap { block, inline, .. } = ev {
+        for (slot, node) in [("snapTargetBlock", block), ("snapTargetInline", inline)] {
+            let node = cx.wrap_opt(rt, *node)?;
+            cx.slot_set(rt, v, slot, node)?;
+        }
+    }
+    if !matches!(class, "Event" | "AnimationEvent" | "TransitionEvent" | "SnapEvent") {
         let g = rt.global_object();
         cx.slot_set(rt, v, "view", g)?;
     }

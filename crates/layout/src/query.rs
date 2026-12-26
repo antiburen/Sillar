@@ -790,6 +790,9 @@ impl Layout {
 
     /// Guarda un desplazamiento que ya esta en su rango, de la raiz o de un contenedor.
     pub(crate) fn put_scroll(&mut self, node: NodeId, at: (f32, f32)) {
+        if self.snaps(node) && !self.snap_scrolled.contains(&node) {
+            self.snap_scrolled.push(node);
+        }
         if self.is_root(node) {
             self.root_scroll = at;
         } else if at == (0.0, 0.0) {

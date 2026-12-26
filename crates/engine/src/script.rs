@@ -2255,6 +2255,7 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, buttons: u8) -> w::Trust
             }
         }
         DomEvent::BoxScroll(kind) => T::Simple { kind: (*kind).into(), bubbles: false, cancelable: false },
+        DomEvent::Snap { kind, targets: [block, inline], document } => T::Snap { kind: (*kind).into(), block: *block, inline: *inline, bubbles: *document },
         DomEvent::Simple("input") => T::Input { kind: "input".into(), data: None, input_type: "insertText".into(), is_composing: false },
         DomEvent::Simple(kind) => {
             let bubbles = !matches!(*kind, "load" | "error" | "toggle");

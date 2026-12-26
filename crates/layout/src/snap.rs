@@ -11,6 +11,7 @@ use crate::tree::{NONE, Part, flag::OVERFLOW_TO_VIEWPORT};
 use rsm_css::ComputedStyle;
 use rsm_css::values::{AutoLength, Direction, ScrollSnapStop, SnapAlign, SnapAxis, WritingMode};
 use rsm_dom::NodeId;
+use std::collections::HashSet;
 
 /// Posicion de ajuste en un eje: de `lo` a `hi` (iguales salvo si el area es mayor que el puerto).
 #[derive(Clone, Copy)]
@@ -38,6 +39,21 @@ struct Container {
 
 /// El elemento al que quedo ajustado cada eje de un contenedor.
 pub(crate) type Snapped = Axes<Option<NodeId>>;
+
+/// Los elementos ajustados de un contenedor, el del eje de bloque y el del de linea.
+pub type SnapTargets = [Option<NodeId>; 2];
+
+/// A que apunta un contenedor y lo que ya se ha dicho de ello (`scrollsnapchanging` y
+/// `scrollsnapchange`, CSS Scroll Snap 2).
+#[derive(Default)]
+pub(crate) struct Aim {
+    now: SnapTargets,
+    changing: SnapTargets,
+    change: SnapTargets,
+    queued: bool,
+    /// Ha dejado de ajustar: se olvida al decirlo.
+    gone: bool,
+}
 
 impl Layout {
     /// El estilo que decide el ajuste de `node`: el de su caja (para la raiz, el del elemento).
@@ -183,7 +199,15 @@ impl Layout {
         let Some(c) = self.snap_container(self.geo(), node) else {
             return to;
         };
-        let at = self.snap_positions(self.geo(), &c, &m, to);
+        let (out, held) = self.pick(&c, &m, from, to, c.port[0].1 / 3.0, c.port[1].1 / 3.0);
+        self.hold(node, held);
+        self.aim(node, c.vertical, held);
+        out
+    }
+
+    /// A donde va en cada eje un desplazamiento hacia `to`; `near`, lo que alcanza `proximity`.
+    fn pick(&self, c: &Container, m: &ScrollMetrics, from: Option<(f32, f32)>, to: (f32, f32), near_x: f32, near_y: f32) -> ((f32, f32), Snapped) {
+        let at = self.snap_positions(self.geo(), c, m, to);
         let from = from.map(|f| [f.0, f.1]);
         let mut out = [to.0, to.1];
         let mut held: Snapped = [None, None];
@@ -191,15 +215,37 @@ impl Layout {
             if !c.on[axis] {
                 continue;
             }
-            let near = (!c.mandatory).then_some(c.port[axis].1 / 3.0);
+            let near = (!c.mandatory).then_some([near_x, near_y][axis]);
             (out[axis], held[axis]) = choose(&at[axis], from.map(|f| f[axis]), out[axis], near);
         }
+        ((out[0], out[1]), held)
+    }
+
+    fn hold(&mut self, node: NodeId, held: Snapped) {
         if held == [None, None] {
             self.snapped.remove(&node);
         } else {
             self.snapped.insert(node, held);
         }
-        (out[0], out[1])
+    }
+
+    /// Los contenedores que se han desplazado desde la ultima vez.
+    pub fn take_snap_scrolled(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.snap_scrolled)
+    }
+
+    /// `node` se ha desplazado, tambien sin pasar por [`Self::snap_scroll`] (la barra, el panel
+    /// tactil, `scrollIntoView`): apunta a donde esta. Con entrada directa (`direct`), a donde
+    /// quedaria si se soltara ya.
+    pub fn hint_snap(&mut self, node: NodeId, direct: bool) {
+        let m = self.scroll_metrics(node);
+        let Some(c) = self.snap_container(self.geo(), node) else { return };
+        let near = |axis: usize| if direct { c.port[axis].1 / 3.0 } else { 0.5 };
+        let (_, held) = self.pick(&c, &m, None, (m.left, m.top), near(0), near(1));
+        if !direct {
+            self.hold(node, held);
+        }
+        self.aim(node, c.vertical, held);
     }
 
     /// Tras colocar de nuevo: cada contenedor sigue al elemento al que estaba ajustado y los
@@ -221,6 +267,7 @@ impl Layout {
             })
             .collect();
         containers.extend(root_node.map(|n| (n, root)));
+        self.lose_aims(&containers);
         if containers.is_empty() {
             return;
         }
@@ -233,27 +280,117 @@ impl Layout {
             let m = self.scroll_metrics_in(&g, node);
             let now = (m.left, m.top);
             let held = self.snapped.get(&node).copied().unwrap_or_default();
-            if !c.mandatory && held == [None, None] {
-                continue;
-            }
-            let at = self.snap_positions(&g, &c, &m, now);
+            let mut at = self.snap_positions(&g, &c, &m, now);
             let mut out = [now.0, now.1];
+            let mut aimed: Snapped = [None, None];
+            // Lo que se sigue en un eje decide que areas se ven en el otro: se miran donde va a quedar.
+            let mut want = out;
+            for axis in 0..2 {
+                if let Some(s) = held[axis].and_then(|n| at[axis].iter().find(|s| s.node == n)) {
+                    want[axis] = want[axis].clamp(s.lo, s.hi);
+                }
+            }
+            if want != out {
+                at = self.snap_positions(&g, &c, &m, (want[0], want[1]));
+            }
             for axis in 0..2 {
                 if !c.on[axis] {
                     continue;
                 }
                 let kept = held[axis].and_then(|n| at[axis].iter().find(|s| s.node == n));
-                out[axis] = match kept {
-                    Some(s) => out[axis].clamp(s.lo, s.hi),
-                    None if c.mandatory => choose(&at[axis], None, out[axis], None).0,
-                    None => out[axis],
+                (out[axis], aimed[axis]) = match kept {
+                    Some(s) => (out[axis].clamp(s.lo, s.hi), Some(s.node)),
+                    None if c.mandatory => choose(&at[axis], None, out[axis], None),
+                    // `proximity` no mueve nada: apunta a donde ya este.
+                    None => (out[axis], choose(&at[axis], None, out[axis], Some(0.5)).1),
                 };
             }
+            // Si aquel al que seguia ya no vale, sigue al que le toca ahora (Chrome).
+            if held != [None, None] && held != aimed {
+                self.snapped.insert(node, aimed);
+            }
+            self.aim(node, c.vertical, aimed);
             if (out[0], out[1]) != now {
                 let x = out[0].clamp(m.min_left, m.max_left.max(m.min_left));
                 self.put_scroll(node, (x, out[1].clamp(0.0, m.max_top.max(0.0))));
             }
         }
+    }
+}
+
+impl Layout {
+    fn aim(&mut self, node: NodeId, vertical: bool, held: Snapped) {
+        let now = if vertical { held } else { [held[1], held[0]] };
+        let a = self.aims.entry(node).or_default();
+        (a.now, a.gone) = (now, false);
+        if !a.queued && (a.now != a.changing || a.now != a.change) {
+            a.queued = true;
+            self.aimed.push(node);
+        }
+    }
+
+    /// Los que ya no estan entre `containers`: con caja, se dice que no apuntan a nada; sin ella,
+    /// se olvidan.
+    fn lose_aims(&mut self, containers: &[(NodeId, u32)]) {
+        if self.aims.is_empty() {
+            return;
+        }
+        let live: HashSet<NodeId> = containers.iter().map(|c| c.0).collect();
+        let tree = &self.tree;
+        let (aimed, snapped) = (&mut self.aimed, &mut self.snapped);
+        self.aims.retain(|&n, a| {
+            if live.contains(&n) {
+                return true;
+            }
+            if tree.box_of(n).is_none() {
+                return false;
+            }
+            // Si vuelve a ajustar, apunta al que encuentre, no al de antes.
+            snapped.remove(&n);
+            (a.now, a.gone) = ([None, None], true);
+            if !a.queued && (a.changing != a.now || a.change != a.now) {
+                a.queued = true;
+                aimed.push(n);
+            }
+            a.queued
+        });
+    }
+
+    /// Hay contenedores con algo por decir.
+    pub fn snap_events_pending(&self) -> bool {
+        !self.aimed.is_empty() || !self.snap_scrolled.is_empty()
+    }
+
+    /// Los contenedores con algo por decir.
+    pub fn snap_aimed(&self) -> Vec<NodeId> {
+        self.aimed.clone()
+    }
+
+    /// Los `scrollsnapchanging` que tocan.
+    pub fn take_snap_changing(&mut self) -> Vec<(NodeId, SnapTargets)> {
+        let mut out = Vec::new();
+        for &n in &self.aimed {
+            if let Some(a) = self.aims.get_mut(&n)
+                && a.now != a.changing
+            {
+                a.changing = a.now;
+                out.push((n, a.now));
+            }
+        }
+        out
+    }
+
+    /// El `scrollsnapchange` de `node`, ya quieto, si le toca. Deja de tener algo por decir.
+    pub fn take_snap_change(&mut self, node: NodeId) -> Option<SnapTargets> {
+        self.aimed.retain(|&n| n != node);
+        let a = self.aims.get_mut(&node)?;
+        a.queued = false;
+        let out = (a.now != a.change).then_some(a.now);
+        a.change = a.now;
+        if a.gone {
+            self.aims.remove(&node);
+        }
+        out
     }
 }
 

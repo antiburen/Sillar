@@ -193,6 +193,7 @@ pub(crate) const EVENT_CLASSES: &[(&str, &str, &[(&str, F)])] = &[
     ("SubmitEvent", "Event", &[("submitter", F::J)]),
     ("FormDataEvent", "Event", &[("formData", F::J)]),
     ("ToggleEvent", "Event", &[("oldState", F::S), ("newState", F::S), ("source", F::J)]),
+    ("SnapEvent", "Event", &[("snapTargetBlock", F::J), ("snapTargetInline", F::J)]),
     ("CommandEvent", "Event", &[("source", F::J), ("command", F::S)]),
     ("BeforeUnloadEvent", "Event", &[]),
     ("MediaQueryListEvent", "Event", &[("media", F::S), ("matches", F::B)]),
@@ -343,6 +344,7 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
                             "dataTransfer" => Some("DataTransfer"),
                             "sourceCapabilities" => Some("InputDeviceCapabilities"),
                             "source" if matches!(class, "ToggleEvent" | "CommandEvent") => Some("Element"),
+                            "snapTargetBlock" | "snapTargetInline" => Some("Node"),
                             _ => None,
                         }
                         && !is_platform_object(cx, rt, v, iface)
@@ -551,12 +553,14 @@ fn ev_js(name: &'static str, default_null: bool) -> impl Fn(&Cx, &mut Runtime, &
     }
 }
 
-/// `source` de `ToggleEvent` y `CommandEvent`, visto desde donde se escucha: no asoma lo que
-/// hay dentro de una sombra.
-fn event_source(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    this_event(cx, rt, call)?;
-    let v = cx.slot_get(rt, call.this, "source")?;
-    let Some(n) = cx.node_of(rt, v) else { return Ok(Value::NULL) };
+/// El nodo de `slot` (`source` de `ToggleEvent`, los de `SnapEvent`), visto desde donde se
+/// escucha: no asoma lo que hay dentro de una sombra.
+fn event_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo, slot: &str) -> HostResult {
+    let d = this_event(cx, rt, call)?;
+    let v = cx.slot_get(rt, call.this, slot)?;
+    // El que construye un guion da lo que se le dio.
+    let as_given = slot != "source" && !with_event(cx, d, |e| e.trusted).unwrap_or(false);
+    let Some(n) = cx.node_of(rt, v).filter(|_| !as_given) else { return Ok(if as_given && !v.is_undefined() { v } else { Value::NULL }) };
     let at = current_target_of_event(cx, rt, call.this);
     let at = cx.node_of(rt, at);
     let seen = {
@@ -1530,6 +1534,8 @@ pub const GLOBAL_HANDLERS: &[&str] = &[
     "webkitAnimationIteration",
     "webkitAnimationStart",
     "webkitTransitionEnd",
+    "scrollsnapchange",
+    "scrollsnapchanging",
 ];
 
 /// Manejadores que Chrome conoce como atributo y no estan en las listas de arriba.
@@ -2294,7 +2300,10 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         c = match name {
             "CustomEvent" => c.method("initCustomEvent", 1, init_custom_event),
             "UIEvent" => c.method("initUIEvent", 1, init_ui_event),
-            "ToggleEvent" | "CommandEvent" => c.getter("source", event_source),
+            "ToggleEvent" | "CommandEvent" => c.getter("source", |cx, rt, call| event_node(cx, rt, call, "source")),
+            "SnapEvent" => c
+                .getter("snapTargetBlock", |cx, rt, call| event_node(cx, rt, call, "snapTargetBlock"))
+                .getter("snapTargetInline", |cx, rt, call| event_node(cx, rt, call, "snapTargetInline")),
             "MouseEvent" => c
                 .method("initMouseEvent", 1, init_mouse_event)
                 .method("getModifierState", 1, modifier_state)

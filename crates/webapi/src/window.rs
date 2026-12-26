@@ -2481,7 +2481,7 @@ fn input_timing(event: &crate::TrustedEvent) -> Option<(&str, bool)> {
         E::Input { kind, .. } => Some((kind, kind == "beforeinput")),
         E::Wheel { .. } => Some(("wheel", true)),
         E::Simple { kind, cancelable, .. } => Some((kind, *cancelable)),
-        E::Animation { .. } | E::Transition { .. } => None,
+        E::Animation { .. } | E::Transition { .. } | E::Snap { .. } => None,
     }
 }
 

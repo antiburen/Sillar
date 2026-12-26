@@ -199,6 +199,9 @@ pub struct Layout {
     root_scroll: (f32, f32),
     /// Elementos a los que estan ajustados los contenedores con `scroll-snap`.
     snapped: HashMap<NodeId, snap::Snapped>,
+    aims: HashMap<NodeId, snap::Aim>,
+    aimed: Vec<NodeId>,
+    snap_scrolled: Vec<NodeId>,
     geometry: OnceCell<Geometry>,
     /// La de una sola consulta: ver `Layout::geo_for`.
     partial: OnceCell<Geometry>,
@@ -228,6 +231,9 @@ impl Layout {
             scroll: HashMap::new(),
             root_scroll: (0.0, 0.0),
             snapped: HashMap::new(),
+            aims: HashMap::new(),
+            aimed: Vec::new(),
+            snap_scrolled: Vec::new(),
             geometry: OnceCell::new(),
             partial: OnceCell::new(),
             painted: OnceCell::new(),
@@ -357,6 +363,9 @@ impl Layout {
         self.store.collect(&self.tree, self.root);
         self.scroll.retain(|n, _| doc.get(*n).is_some());
         self.snapped.retain(|n, _| doc.get(*n).is_some());
+        self.aims.retain(|n, _| doc.get(*n).is_some());
+        self.aimed.retain(|n| doc.get(*n).is_some());
+        self.snap_scrolled.retain(|n| doc.get(*n).is_some());
         self.clamp_scrolls();
         stats
     }

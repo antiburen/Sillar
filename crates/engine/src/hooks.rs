@@ -28,6 +28,9 @@ pub(crate) enum DomEvent {
     /// `scroll` y `scrollend` de una caja o un campo: a diferencia de los del documento, no
     /// burbujean.
     BoxScroll(&'static str),
+    /// `scrollsnapchange` y `scrollsnapchanging`: los elementos ajustados (bloque y linea); en el
+    /// documento burbujean.
+    Snap { kind: &'static str, targets: [Option<NodeId>; 2], document: bool },
     /// Eventos sin datos: `input`, `change`, `submit`, `reset`, `scroll`, `toggle`...
     Simple(&'static str),
 }

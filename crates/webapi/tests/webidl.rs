@@ -45,6 +45,12 @@ fn literal(s: &str) -> String {
     out
 }
 
+/// Erratas de los IDL publicados. Scroll Snap 2 declara `onsnapchanged` y `onsnapchanging`, pero
+/// sus sucesos son `scrollsnapchange` y `scrollsnapchanging`, y su apendice A nombra los
+/// manejadores como ellos.
+const ERRATA: &[(&str, &str)] =
+    &[("EventHandler onsnapchanged;", "EventHandler onscrollsnapchange;"), ("EventHandler onsnapchanging;", "EventHandler onscrollsnapchanging;")];
+
 fn idl(root: &Path) -> String {
     let mut files: Vec<_> = std::fs::read_dir(root.join("interfaces"))
         .expect("interfaces/ en RSM_WPT_DIR")
@@ -52,7 +58,8 @@ fn idl(root: &Path) -> String {
         .filter(|p| p.extension().is_some_and(|x| x == "idl"))
         .collect();
     files.sort();
-    files.iter().map(|f| std::fs::read_to_string(f).expect("IDL legible") + "\n").collect()
+    let all: String = files.iter().map(|f| std::fs::read_to_string(f).expect("IDL legible") + "\n").collect();
+    ERRATA.iter().fold(all, |all, (wrong, right)| all.replace(wrong, right))
 }
 
 /// La tabla de `rsm-webapi-core`, de las interfaces que hay y sus madres.

@@ -557,6 +557,7 @@ impl Doc {
             || self.view.root_scroll(self.dom.doc()) != self.scroll_seen
             || !self.view.moved_boxes.is_empty()
             || !self.view.scroll_ends.is_empty()
+            || self.view.layout.snap_events_pending()
             || self.view.frames.values().any(|f| f.1.frames_moved())
     }
 
@@ -658,6 +659,8 @@ impl Doc {
     /// Paso de "actualizar el renderizado" para los scripts.
     fn frame(&mut self, host: &mut dyn Host, now: Instant) {
         self.frame_at = Some(now);
+        // Antes que el `scroll` que lleva alli (Chrome).
+        self.snap_changing(now);
         let scroll = self.view.root_scroll(self.dom.doc());
         // Ir y volver en la misma tarea tambien cuenta (Chrome).
         if std::mem::take(&mut self.view.root_scripted) || scroll != self.scroll_seen {
@@ -669,7 +672,11 @@ impl Doc {
         self.box_scrolls(now);
         self.frame_scrolls(now);
         // Lo que un manejador volvio a mover, y los `scrollend` que esperan, van en el siguiente.
-        if !self.view.moved_boxes.is_empty() || !self.view.scroll_ends.is_empty() || self.view.frames.values().any(|f| f.1.frames_moved()) {
+        if !self.view.moved_boxes.is_empty()
+            || !self.view.scroll_ends.is_empty()
+            || self.view.layout.snap_events_pending()
+            || self.view.frames.values().any(|f| f.1.frames_moved())
+        {
             host.request_frame();
         }
         let Some(s) = self.dom.script() else { return };
@@ -1187,6 +1194,7 @@ impl Doc {
     fn frame_scrolls(&mut self, now: Instant) {
         for step in self.frame_steps(crate::view::View::frames_moved) {
             self.in_frame(step, |d| {
+                d.snap_changing(now);
                 if std::mem::take(&mut d.view.root_moved) {
                     let root = d.dom.doc().root();
                     d.dispatch(root, DomEvent::Simple("scroll"));
@@ -1227,6 +1235,13 @@ impl Doc {
         if self.view.scroll_hold.is_some_and(|t| now < t) || self.dragging_bar() {
             return;
         }
+        for n in self.view.layout.snap_aimed() {
+            if !self.view.gliding_box(self.dom.doc(), n, now)
+                && let Some(t) = self.view.layout.take_snap_change(n)
+            {
+                self.snap_event("onscrollsnapchange", n, t);
+            }
+        }
         for n in self.view.scroll_ends.take() {
             let doc = self.dom.doc();
             if self.view.gliding_box(doc, n, now) {
@@ -1236,6 +1251,29 @@ impl Doc {
             } else if doc.is_connected(n) {
                 self.dispatch(n, DomEvent::BoxScroll("scrollend"));
             }
+        }
+    }
+
+    /// Lo desplazado apunta a donde esta (lo que va de camino, a donde va) y se dice.
+    fn snap_changing(&mut self, now: Instant) {
+        let direct = self.dragging_bar() || self.input.snap_after.is_some();
+        for n in self.view.layout.take_snap_scrolled() {
+            if !self.view.gliding_box(self.dom.doc(), n, now) {
+                self.view.layout.hint_snap(n, direct);
+            }
+        }
+        for (n, t) in self.view.layout.take_snap_changing() {
+            self.snap_event("onscrollsnapchanging", n, t);
+        }
+    }
+
+    /// Uno de los dos eventos de `scroll-snap` del contenedor `n`, si alguien lo oye.
+    fn snap_event(&mut self, on: &'static str, n: NodeId, targets: [Option<NodeId>; 2]) {
+        let doc = self.dom.doc();
+        let document = doc.document_element() == Some(n);
+        if doc.is_connected(n) && (doc.attr(n, on).is_some() || self.dom.script().is_some_and(|s| s.window.listens_to(&[&on[2..]]))) {
+            let target = if document { doc.root() } else { n };
+            self.dispatch(target, DomEvent::Snap { kind: &on[2..], targets, document });
         }
     }
 

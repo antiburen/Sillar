@@ -2410,7 +2410,11 @@ impl View {
 
     /// El viewport de este documento de dentro, o de uno suyo, se movio sin dar su aviso.
     pub(crate) fn frames_moved(&self) -> bool {
-        self.root_moved || !self.moved_boxes.is_empty() || !self.scroll_ends.is_empty() || self.frames.values().any(|f| f.1.frames_moved())
+        self.root_moved
+            || !self.moved_boxes.is_empty()
+            || !self.scroll_ends.is_empty()
+            || self.layout.snap_events_pending()
+            || self.frames.values().any(|f| f.1.frames_moved())
     }
 
     /// La rueda sobre este documento de dentro puede no ser de quien lo contiene: algo suyo, o de

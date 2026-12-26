@@ -502,6 +502,7 @@
 0:Window.Set w-c function
 0:Window.ShadowRoot w-c function
 0:Window.SharedWorker w-c function
+0:Window.SnapEvent w-c function
 0:Window.SourceBuffer w-c function
 0:Window.SourceBufferList w-c function
 0:Window.StaticRange w-c function
@@ -749,6 +750,8 @@
 0:Window.onresize -ec getset
 0:Window.onscroll -ec getset
 0:Window.onscrollend -ec getset
+0:Window.onscrollsnapchange -ec getset
+0:Window.onscrollsnapchanging -ec getset
 0:Window.onsecuritypolicyviolation -ec getset
 0:Window.onseeked -ec getset
 0:Window.onseeking -ec getset

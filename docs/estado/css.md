@@ -95,8 +95,14 @@ No soportado o pendiente:
   controles (`::-webkit-scrollbar`, `::-webkit-slider-thumb`...) y la consulta `(-webkit-transform-3d)`.
 - `mask-mode` (las máscaras solo usan el canal alfa), `zoom`, shapes (`shape-outside`), `offset-*`; de `font-variant`
   solo `caps`.
-- `scroll-snap`: no hay `pair` ni eventos `scrollsnapchange`/`scrollsnapchanging`; las posiciones no tienen en cuenta
+- `scroll-snap`: no hay `pair`; los elementos ajustados son cajas de elemento (no pseudo-elementos); si al colocar de
+  nuevo el ajuste mueve el desplazamiento, no hay `scroll` ni `scrollend`; un area mayor que el puerto admite
+  posiciones que la norma descarta a favor de otra; las posiciones no tienen en cuenta
   las transformaciones ni el `writing-mode` de `body` para el documento. `scrollIntoView` se aplica en la siguiente pasada del motor, no de inmediato.
+- `scrollsnapchange`/`scrollsnapchanging`: segun la norma, y a diferencia de Chrome, todo cambio de destino se anuncia
+  antes con `scrollsnapchanging` (tambien al cargar, al quitar o poner `scroll-snap-type` y al recuperar la caja) y
+  `SnapEvent` se puede construir. A proposito contra el IDL publicado: los manejadores son `onscrollsnapchange` y
+  `onscrollsnapchanging`, como los sucesos, no `onsnapchanged`/`onsnapchanging`.
 - `content-visibility: auto` contiene como en el estándar, pero no deja de calcular ni pintar lo que está fuera de la
   vista (es una optimización); `hidden` no pinta.
 - `text-emphasis`: en escritura vertical la marca sigue `over`/`under`; `left` y `right` de `text-emphasis-position`
