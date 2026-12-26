@@ -45,14 +45,27 @@ enum Cmd {
     Reset(u32),
 }
 
-/// Los huecos de un decodificador.
+/// Los huecos de un decodificador. Al soltarla se le dice al navegador que no se escribira mas en
+/// ella (`CodecUnmapped`), sea cual sea el motivo: el navegador la puede volver a dar.
 struct Memory {
+    decoder: u32,
+    chan: Arc<Channel>,
     serial: u32,
     shm: Arc<Shm>,
     width: u32,
     height: u32,
     slots: u32,
     busy: [bool; MAX_CODEC_SLOTS as usize],
+}
+
+impl Drop for Memory {
+    fn drop(&mut self) {
+        unmapped(&self.chan, self.decoder, self.serial);
+    }
+}
+
+fn unmapped(chan: &Channel, decoder: u32, memory: u32) {
+    let _ = chan.send(&FromMedia::CodecUnmapped { decoder, memory }.encode());
 }
 
 struct Handle {
@@ -134,7 +147,9 @@ impl Codecs {
             }
             ToMedia::CodecFrames { decoder, memory, handle, len, slots, width, height } => {
                 // Se abre aunque el decodificador ya no este: asi se cierra.
-                let Ok(shm) = SharedMemory::open_received(SharedHandle(handle), len as usize, SharedAccess::ReadWrite) else { return };
+                let Ok(shm) = SharedMemory::open_received(SharedHandle(handle), len as usize, SharedAccess::ReadWrite) else {
+                    return unmapped(&self.chan, decoder, memory);
+                };
                 return self.memory(decoder, memory, Arc::new(Shm(shm)), slots, (width, height));
             }
             ToMedia::CodecFree { decoder, memory, slot } => (decoder, Cmd::Free { memory, slot }),
@@ -158,8 +173,10 @@ impl Codecs {
     }
 
     fn memory(&mut self, decoder: u32, serial: u32, shm: Arc<Shm>, slots: u32, (width, height): (u32, u32)) {
+        // La de uno que ya no esta se suelta aqui mismo, y se dice.
+        let memory = Memory { decoder, chan: self.chan.clone(), serial, shm, width, height, slots, busy: Default::default() };
         if let Some(h) = self.map.get(&decoder) {
-            let _ = h.tx.send(Cmd::Memory(Memory { serial, shm, width, height, slots, busy: Default::default() }));
+            let _ = h.tx.send(Cmd::Memory(memory));
         }
     }
 

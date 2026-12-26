@@ -38,6 +38,10 @@ wire_enum! {
         /// Tira lo pendiente; lo que salga despues lleva `generation`.
         Reset = 5 { generation: u32 },
         Close = 6 {},
+        /// Ya no mapea la seccion de la entrega `section` (la de su `Memory`): el navegador puede
+        /// volver a darla. La manda quien la recibio, aunque su pagina o su decodificador ya no
+        /// esten.
+        Release = 7 { section: u32 },
     }
 }
 
@@ -45,8 +49,9 @@ wire_enum! {
     /// Del navegador al renderer.
     pub enum CodecEvent {
         /// Memoria de solo lectura con `slots` huecos (ver `media::codec_slot_len`). `memory` la
-        /// numera; la anterior vale hasta el primer fotograma de esta.
-        Memory = 1 { memory: u32, handle: u64, len: u64, slots: u32, width: u32, height: u32 },
+        /// numera; la anterior vale hasta el primer fotograma de esta. `section`: lo que se dice en
+        /// `Release` al dejar de mapearla.
+        Memory = 1 { memory: u32, section: u32, handle: u64, len: u64, slots: u32, width: u32, height: u32 },
         /// Fotograma del trozo `number` en un hueco: `width`x`height` codificados en NV12 y la
         /// zona visible. `matrix`: 0 BT.601, 1 BT.709, 2 BT.2020.
         Frame = 2 { generation: u32, number: u32, memory: u32, slot: u32, width: u32, height: u32, crop_x: u32, crop_y: u32, visible_width: u32, visible_height: u32, matrix: u8, full_range: bool },
@@ -74,7 +79,7 @@ impl CodecOp {
                 data.0.len() <= MAX_CODEC_PART && *total as usize <= MAX_CODEC_CHUNK && u64::from(*offset) + data.0.len() as u64 <= u64::from(*total)
             }
             CodecOp::Free { slot, .. } => *slot < MAX_CODEC_SLOTS,
-            CodecOp::Flush {} | CodecOp::Reset { .. } | CodecOp::Close {} => true,
+            CodecOp::Flush {} | CodecOp::Reset { .. } | CodecOp::Close {} | CodecOp::Release { .. } => true,
         }
     }
 }
@@ -137,7 +142,7 @@ mod tests {
     }
 
     fn memory(slots: u32, width: u32, height: u32) -> CodecEvent {
-        CodecEvent::Memory { memory: 1, handle: 4, len: u64::from(slots) * codec_slot_len(width, height) as u64, slots, width, height }
+        CodecEvent::Memory { memory: 1, section: 9, handle: 4, len: u64::from(slots) * codec_slot_len(width, height) as u64, slots, width, height }
     }
 
     #[test]
@@ -151,6 +156,7 @@ mod tests {
             op(CodecOp::Flush {}),
             op(CodecOp::Reset { generation: 7 }),
             op(CodecOp::Close {}),
+            op(CodecOp::Release { section: u32::MAX }),
         ];
         for m in &good {
             assert_eq!(ToBrowser::decode(&m.encode()).as_ref(), Ok(m));

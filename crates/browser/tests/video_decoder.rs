@@ -1,16 +1,24 @@
 //! `VideoDecoder` con el navegador entero: el renderer y el proceso de medios reales en sus
 //! sandbox, y H.264 escrito a mano (imagenes de un solo tono, para saber cual sale). Se mira que
 //! sale cada fotograma en su orden, y que una pagina que no los puede guardar frena a su
-//! decodificador y no al video que se reproduce a la vez. Servidor solo en 127.0.0.1; el sonido
-//! no hace falta.
+//! decodificador y no al video que se reproduce a la vez, y que el renderer devuelve cada seccion
+//! de huecos que deja de mapear. Servidor solo en 127.0.0.1; el sonido no hace falta.
 #![forbid(unsafe_code)]
 
 use rsm_mediaproc::h264_by_hand as by_hand;
+use rsm_net::{Client, Config, Request};
 use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
 use rsm_sys::sandbox;
+use rsm_url::Url;
 use rsmium::app::{ChildLaunch, Options};
+use rsmium::host::fonts::FontShare;
+use rsmium::host::media::MediaConfig;
+use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use rsmium::storage::LocalStorage;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[test]
 fn engine_child_entry() {
@@ -370,4 +378,87 @@ fn a_page_without_room_for_frames_stops_its_decoder_and_not_its_video() {
     }
     let (title, log) = run("lleno", format!("{}{FULL}", prelude()));
     assert_eq!(title, "bien", "{log}");
+}
+
+/// Los pasos de una pagina que decodifica una imagen y espera a que la prueba le cambie el ancho.
+const STEPS: &str = r#"<script>
+const width = w => new Promise(done => {
+  const t = setInterval(() => { if (innerWidth === w) { clearInterval(t); done(); } }, 10);
+});
+const one = async () => {
+  const d = new VideoDecoder({ output: f => f.close(), error: e => console.log(String(e)) });
+  d.configure(config);
+  d.decode(chunk(annexb[0]));
+  await d.flush();
+  return d;
+};
+</script>"#;
+
+/// El renderer de verdad dice al navegador que deja de mapear cada seccion: al cerrar, al irse el
+/// documento y al cerrarse la pagina. Si no, cada decodificador gastaria una nueva.
+#[test]
+fn the_real_renderer_gives_back_every_section() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let first = format!(
+        "{}{STEPS}<script>one().then(d => {{ d.close(); console.log('uno'); }}).then(() => width(701)).then(one).then(() => console.log('dos'));</script>",
+        prelude()
+    );
+    let second = format!("{}{STEPS}<script>width(702).then(one).then(() => console.log('tres'));</script>", prelude());
+    let mut cfg = HostConfig {
+        launch_args: args("engine_child_entry"),
+        media: MediaConfig { null_audio: true, launch_args: Some(args("media_child_entry")), ..MediaConfig::default() },
+        freeze_timeout: Duration::from_secs(120),
+        hang_timeout: Duration::from_secs(120),
+        ..HostConfig::default()
+    };
+    cfg.gpu.launch_args = Some(args("gpu_child_entry"));
+    let mut p = Processes::new(cfg, Arc::new(FontShare::system()), Arc::new(|| {}));
+    let client = Client::new(Config::default()).unwrap();
+    client.allow_http("127.0.0.1");
+    let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: false };
+    let url = Url::parse(&format!("http://127.0.0.1:{}/", server(String::new(), Vec::new()))).unwrap();
+    let (head, _, _) = net.client.fetch(Request::navigate(url)).collect().unwrap();
+    let load = |p: &mut Processes, page, body: &str, navigation| {
+        let doc = p.load_document(page, &head, String::new(), navigation).unwrap();
+        assert!(p.document_data(page, doc, body.as_bytes()));
+        p.document_end(page, doc, None);
+    };
+    let options = || PageOptions { key: SiteKey::for_url(&head.url, false), net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true };
+    let page = p.create_page(options()).unwrap();
+    load(&mut p, page, &first, 1);
+    // Otra del mismo sitio, que mantiene el renderer cuando se cierre la primera.
+    let other = p.create_page(options()).unwrap();
+    load(&mut p, other, "<!doctype html><title>x</title>", 1);
+    let wait = |p: &mut Processes, what: &str, said: &str, free: usize| {
+        // El plazo solo corta un cuelgue.
+        let end = Instant::now() + Duration::from_secs(120);
+        let mut events = Vec::<PageEvent>::new();
+        loop {
+            let u = p.media.codec_pool();
+            if (said.is_empty() || p.console(page).iter().any(|l| l.contains(said))) && (u.sections, u.free) == (1, free) {
+                return;
+            }
+            assert!(Instant::now() < end, "{what}: {u:?} {:?} {events:?}", p.console(page));
+            p.wait(Duration::from_millis(20));
+            p.poll(&mut events);
+        }
+    };
+    wait(&mut p, "cerrado", "uno", 1);
+    p.resize(page, 701, 400, 1.0);
+    wait(&mut p, "el segundo usa la misma", "dos", 0);
+    load(&mut p, page, &second, 2);
+    wait(&mut p, "al irse el documento", "", 1);
+    p.resize(page, 702, 400, 1.0);
+    wait(&mut p, "en el documento nuevo", "tres", 0);
+    p.close_page(page);
+    let end = Instant::now() + Duration::from_secs(120);
+    let mut events = Vec::new();
+    while p.media.codec_pool().free != 1 {
+        assert!(Instant::now() < end, "al cerrar la pagina: {:?}", p.media.codec_pool());
+        p.wait(Duration::from_millis(20));
+        p.poll(&mut events);
+    }
+    assert_eq!(p.media.codec_pool().sections, 1);
 }

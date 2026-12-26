@@ -34,7 +34,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 mod codec;
-pub use codec::Caller;
+pub use codec::{Caller, Usage as PoolUsage};
 
 /// Reproductores abiertos a la vez por pagina.
 pub const MAX_PLAYERS_PER_PAGE: usize = 48;
@@ -852,7 +852,13 @@ impl Inner {
             | F::GpuRelease { player, .. }
             | F::GpuShow { player, .. }
             | F::GpuClose { player } => *player,
-            F::CodecNeeds { .. } | F::CodecFrame { .. } | F::CodecTaken { .. } | F::CodecFlushed { .. } | F::CodecError { .. } | F::CodecReleased { .. } => {
+            F::CodecNeeds { .. }
+            | F::CodecFrame { .. }
+            | F::CodecTaken { .. }
+            | F::CodecFlushed { .. }
+            | F::CodecError { .. }
+            | F::CodecReleased { .. }
+            | F::CodecUnmapped { .. } => {
                 if !self.codecs.message(owner.0, m) {
                     self.process_gone(owner, Some(id));
                 }
@@ -961,7 +967,13 @@ impl Inner {
             }
             F::Hello { .. } | F::Formats { .. } => {}
             // Ya atendidos arriba.
-            F::CodecNeeds { .. } | F::CodecFrame { .. } | F::CodecTaken { .. } | F::CodecFlushed { .. } | F::CodecError { .. } | F::CodecReleased { .. } => {}
+            F::CodecNeeds { .. }
+            | F::CodecFrame { .. }
+            | F::CodecTaken { .. }
+            | F::CodecFlushed { .. }
+            | F::CodecError { .. }
+            | F::CodecReleased { .. }
+            | F::CodecUnmapped { .. } => {}
         }
     }
 
@@ -1900,6 +1912,7 @@ impl MediaHub {
     /// El renderer termino: sus procesos de medios tambien.
     pub fn close_host(&self, host: u32) {
         self.inner.codecs.close_where(|_, h| h == host);
+        self.inner.codecs.drop_host(host);
         self.close_where(|p| p.host == host);
         self.inner.cancel_launches(|k| k.0 == host);
         self.close_outputs_where(|o| o.host == host);
@@ -2001,6 +2014,8 @@ impl MediaHub {
         // Soltar un proceso espera a su hilo lector, que puede querer este mismo candado.
         drop(g);
         for p in gone {
+            // Lo que aun pudiera escribir ya no lo hara.
+            self.inner.codecs.process_gone(&p);
             let _ = p.process.kill();
         }
     }

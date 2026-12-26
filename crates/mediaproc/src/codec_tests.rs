@@ -29,6 +29,8 @@ struct Browser {
     /// Lo pedido: (decodificador, huecos, ancho, alto).
     needs: Vec<(u32, u32, u32, u32)>,
     taken: Vec<(u32, u32)>,
+    /// Las memorias en las que dijo que no escribira mas: (decodificador, numero).
+    unmapped: Vec<(u32, u32)>,
 }
 
 impl Browser {
@@ -42,7 +44,7 @@ impl Browser {
         });
         let mut codecs = Codecs::new(Arc::new(mine), Watch::default());
         codecs.idle = idle;
-        Browser { codecs, from, memories: HashMap::new(), used: HashMap::new(), needs: Vec::new(), taken: Vec::new() }
+        Browser { codecs, from, memories: HashMap::new(), used: HashMap::new(), needs: Vec::new(), taken: Vec::new(), unmapped: Vec::new() }
     }
 
     fn open(&mut self, decoder: u32, size: (u32, u32), config: Vec<u8>) {
@@ -87,6 +89,7 @@ impl Browser {
                     self.memories.insert((decoder, memory), (shm, width, height));
                 }
                 FromMedia::CodecTaken { decoder, number, .. } => self.taken.push((decoder, number)),
+                FromMedia::CodecUnmapped { decoder, memory } => self.unmapped.push((decoder, memory)),
                 FromMedia::CodecFrame { decoder, generation, number, memory, slot, width, height, crop_x, crop_y, visible_width, visible_height, .. } => {
                     // Mientras llega una nueva puede seguir en la anterior; despues, ya no vuelve.
                     let before = self.used.insert(decoder, memory).unwrap_or(0);
@@ -227,6 +230,35 @@ fn memory_nobody_asked_for_is_not_used() {
     assert_eq!(b.needs.len(), 1);
 }
 
+/// De cada memoria dada se dice una vez que ya no se escribira en ella: cambiada por otra, no
+/// pedida, de un decodificador que no hay o del que se cierra.
+#[test]
+fn every_memory_given_is_unmapped_when_done() {
+    let mut b = Browser::new(IDLE);
+    b.open(1, (0, 0), Vec::new());
+    let mut all = chunks(4, 4, &[0]);
+    all.extend(chunks(8, 6, &[0]));
+    b.send(1, 0, &all);
+    assert_eq!(b.flushed(1).len(), 2);
+    for (decoder, serial) in [(1, 99), (7, 3)] {
+        let stray = Arc::new(Shm(SharedMemory::create(2 * codec_slot_len(64, 64)).unwrap()));
+        b.codecs.memory(decoder, serial, stray, MIN_CODEC_SLOTS, (64, 64));
+    }
+    b.codecs.message(ToMedia::CodecClose { decoder: 1 });
+    let mut left = 4 - b.unmapped.len();
+    while left > 0 {
+        // El tope solo corta un cuelgue.
+        match b.from.recv_timeout(Duration::from_secs(60)).expect("falta un aviso") {
+            FromMedia::CodecUnmapped { decoder, memory } => b.unmapped.push((decoder, memory)),
+            other => panic!("{other:?}"),
+        }
+        left -= 1;
+    }
+    let mut told = b.unmapped.clone();
+    told.sort_unstable();
+    assert_eq!(told, [(1, 1), (1, 2), (1, 99), (7, 3)]);
+}
+
 /// `reset` tira lo pendiente, tambien con los huecos llenos; lo que sale despues lleva su
 /// generacion.
 #[test]
@@ -277,6 +309,8 @@ fn an_idle_decoder_releases_its_slots() {
             released |= matches!(m, FromMedia::CodecReleased { .. }) && frames == 1;
             flushed |= matches!(m, FromMedia::CodecFlushed { .. });
         }
+        // La suelta se dijo antes que el aviso.
+        assert_eq!(b.unmapped.len() as u32, round + 1);
         assert_eq!(b.needs.len() as u32, round + 1);
     }
 }

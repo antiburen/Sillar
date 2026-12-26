@@ -6,17 +6,23 @@
 //! termina. El proceso de medios tambien lo es: sus huecos se comprueban contra los dados, y si
 //! miente, termina.
 //!
-//! La memoria de los huecos la crea el navegador, que no la mapea: la comparte con el proceso de
-//! medios (que escribe) y con el renderer (que solo lee). Hay un tope por pestana y otro de todo
-//! el navegador.
+//! La memoria de los huecos la crea el navegador y la comparte con el proceso de medios (que
+//! escribe) y con el renderer (que solo lee). Hay un tope a la que esta en uso por pestana y otro
+//! de todo el navegador. Quitarsela a quien se le dio no se puede, asi que se la queda y la vuelve a
+//! dar (ver `pool`).
+
+mod pool;
+
+pub use pool::Usage;
 
 use super::{Inner, MediaHub, Process, lock};
+use pool::{Owner, Pool, Writer};
 use rsm_host_base::send::post;
 use rsm_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_FLUSHES, MAX_CODEC_IN_FLIGHT, MAX_CODEC_IN_FLIGHT_BYTES, MAX_DOCUMENT_CODECS, MAX_TAB_CODECS};
 use rsm_protocol::gpu::VIDEO_CODEC_H264;
 use rsm_protocol::media::{FromMedia, ToMedia, codec_slot_len};
 use rsm_protocol::{DocumentId, PageId, ToRenderer};
-use rsm_sys::ipc::{AsyncChannel, SharedAccess, SharedMemory};
+use rsm_sys::ipc::{AsyncChannel, SharedAccess};
 use rsm_sys::sandbox::{MediaProfile, SandboxedProcess};
 use std::collections::{HashMap, VecDeque};
 use std::os::windows::io::AsHandle;
@@ -113,7 +119,7 @@ fn send(p: &Process, m: &ToMedia) -> bool {
 
 /// Los decodificadores abiertos, por su numero en el navegador (el que conoce el proceso).
 #[derive(Default)]
-pub(super) struct Codecs(Mutex<HashMap<u32, Decoder>>);
+pub(super) struct Codecs(Mutex<HashMap<u32, Decoder>>, Mutex<Pool>);
 
 fn find(map: &HashMap<u32, Decoder>, page: PageId, doc: DocumentId, id: u32) -> Option<u32> {
     map.iter().find(|(_, d)| d.who.page == page && d.who.doc == doc && d.id == id).map(|(k, _)| *k)
@@ -154,6 +160,7 @@ impl Codecs {
     /// El proceso `p` ya no existe: sus decodificadores, con error.
     pub(super) fn process_gone(&self, p: &Arc<Process>) {
         let mut map = lock(&self.0);
+        lock(&self.1).process_gone(Arc::as_ptr(p) as usize);
         map.retain(|_, d| {
             let mine = d.process.as_ref().is_some_and(|q| Arc::ptr_eq(q, p));
             if mine {
@@ -163,9 +170,19 @@ impl Codecs {
         });
     }
 
+    /// El renderer `host` termino: sus secciones se sueltan.
+    pub(super) fn drop_host(&self, host: u32) {
+        lock(&self.1).drop_host(host);
+    }
+
     /// Mensaje `Codec*` del proceso de medios del renderer `host`. `false`: miente.
     pub(super) fn message(&self, host: u32, m: FromMedia) -> bool {
         use FromMedia as F;
+        // De uno ya cerrado tambien cuenta, y solo alcanza las secciones de su renderer.
+        if let F::CodecUnmapped { decoder, memory } = m {
+            lock(&self.1).unmapped(host, decoder, memory);
+            return true;
+        }
         let (F::CodecNeeds { decoder: key, .. }
         | F::CodecFrame { decoder: key, .. }
         | F::CodecTaken { decoder: key, .. }
@@ -182,7 +199,7 @@ impl Codecs {
             return false;
         }
         match m {
-            F::CodecNeeds { memory, slots, width, height, .. } => return needs(&mut map, key, memory, slots, (width, height)),
+            F::CodecNeeds { memory, slots, width, height, .. } => return needs(&mut map, &mut lock(&self.1), key, memory, slots, (width, height)),
             F::CodecFrame { generation, number, memory, slot, width, height, crop_x, crop_y, visible_width, visible_height, matrix, full_range, .. } => {
                 let Some(d) = map.get_mut(&key) else { return true };
                 let Some(m) = d.memories.iter_mut().find(|m| m.serial == memory) else { return false };
@@ -241,7 +258,7 @@ impl Codecs {
 }
 
 /// El decodificador `key` pide memoria: se le da si cabe en los topes. `false`: el proceso miente.
-fn needs(map: &mut HashMap<u32, Decoder>, key: u32, serial: u32, slots: u32, (width, height): (u32, u32)) -> bool {
+fn needs(map: &mut HashMap<u32, Decoder>, pool: &mut Pool, key: u32, serial: u32, slots: u32, (width, height): (u32, u32)) -> bool {
     let bytes = u64::from(slots) * codec_slot_len(width, height) as u64;
     let Some(d) = map.get(&key) else { return true };
     if serial <= d.serial {
@@ -250,27 +267,30 @@ fn needs(map: &mut HashMap<u32, Decoder>, key: u32, serial: u32, slots: u32, (wi
     let tab = d.who.tab;
     let in_tab: u64 = map.values().filter(|x| x.who.tab == tab).map(Decoder::held).sum();
     let total: u64 = map.values().map(Decoder::held).sum();
-    if in_tab + bytes > TAB_MEMORY || total + bytes > TOTAL_MEMORY {
+    let fits = |size| in_tab + size <= TAB_MEMORY && total + size <= TOTAL_MEMORY;
+    let Some(process) = d.process.as_ref() else { return true };
+    let (host, owner) = (d.who.host, Owner { page: d.who.page, doc: d.who.doc, decoder: d.id });
+    let writer = Writer { process: Arc::as_ptr(process) as usize, decoder: key, memory: serial };
+    let Some((section, size, shm)) = pool.take(host, owner, bytes, writer, fits) else {
         // Solo queria mas huecos: sigue con los que tiene.
         if !d.memories.last().is_some_and(|m| (m.width, m.height) == (width, height)) {
             fail(map, key, RESOURCES);
         }
         return true;
-    }
-    let shared = SharedMemory::create(bytes as usize).ok().and_then(|shm| {
-        let media = shm.share_with(d.process.as_ref()?.process.as_handle(), SharedAccess::ReadWrite).ok()?;
-        let renderer = shm.share_with(d.who.renderer.as_handle(), SharedAccess::ReadOnly).ok()?;
-        Some((media, renderer))
-    });
-    let Some((media, renderer)) = shared else {
+    };
+    let media = shm.share_with(process.process.as_handle(), SharedAccess::ReadWrite);
+    let renderer = shm.share_with(d.who.renderer.as_handle(), SharedAccess::ReadOnly);
+    let (Ok(media), Ok(renderer)) = (media, renderer) else {
+        pool.released(host, owner, section);
+        pool.unmapped(host, key, serial);
         fail(map, key, RESOURCES);
         return true;
     };
     let Some(d) = map.get_mut(&key) else { return true };
     d.serial = serial;
-    d.memories.push(Memory { serial, bytes, slots, width, height, given: 0 });
+    d.memories.push(Memory { serial, bytes: size, slots, width, height, given: 0 });
     // Al renderer antes que al proceso: cualquier fotograma llega despues de su memoria.
-    d.tell(CodecEvent::Memory { memory: serial, handle: renderer.0, len: bytes, slots, width, height });
+    d.tell(CodecEvent::Memory { memory: serial, section, handle: renderer.0, len: bytes, slots, width, height });
     d.forward(ToMedia::CodecFrames { decoder: key, memory: serial, handle: media.0, len: bytes, slots, width, height });
     true
 }
@@ -339,9 +359,22 @@ impl MediaHub {
                 d.forward(ToMedia::CodecReset { decoder: key, generation });
             }
             CodecOp::Close {} => close(&mut map, key),
-            CodecOp::Open { .. } => {}
+            // Se atienden antes: `Open` aqui y `Release` en `codec_release`.
+            CodecOp::Open { .. } | CodecOp::Release { .. } => {}
         }
         Ok(())
+    }
+
+    /// El renderer `host` ya no mapea la seccion de la entrega `section`, hecha al decodificador
+    /// `decoder` de ese documento, que puede no estar ya. Lo que no cuadre no hace nada.
+    pub fn codec_release(&self, host: u32, page: PageId, doc: DocumentId, decoder: u32, section: u32) {
+        lock(&self.inner.codecs.1).released(host, Owner { page, doc, decoder }, section);
+    }
+
+    /// La reserva de secciones de huecos (pruebas y diagnostico).
+    #[doc(hidden)]
+    pub fn codec_pool(&self) -> Usage {
+        lock(&self.inner.codecs.1).usage()
     }
 
     /// Decodificadores sueltos abiertos y la memoria de sus huecos (pruebas y diagnostico).

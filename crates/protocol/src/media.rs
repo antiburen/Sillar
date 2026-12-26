@@ -155,6 +155,9 @@ wire_enum! {
         /// Ya no usa ninguna memoria de huecos (llevaba tiempo sin trozos): el navegador puede
         /// soltar las que tenga. La siguiente la pide con `CodecNeeds`.
         CodecReleased = 25 { decoder: u32 },
+        /// Ya no escribira en la memoria `memory` del decodificador `decoder` (la cambio por otra,
+        /// no la llego a usar, la solto o el decodificador se cerro).
+        CodecUnmapped = 26 { decoder: u32, memory: u32 },
     }
 }
 
@@ -409,6 +412,7 @@ mod tests {
             FromMedia::CodecFlushed { decoder: 1, generation: 0 },
             FromMedia::CodecError { decoder: 1, kind: 3 },
             FromMedia::CodecReleased { decoder: 1 },
+            FromMedia::CodecUnmapped { decoder: 1, memory: 1 },
         ];
         for m in from {
             assert_eq!(FromMedia::decode(&m.encode()).unwrap(), m);

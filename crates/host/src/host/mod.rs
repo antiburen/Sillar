@@ -2501,6 +2501,10 @@ impl Processes {
         if matches!(m, B::PrintData { .. } | B::PrintEnd { .. }) {
             return self.on_print(host_id, m, out);
         }
+        // Una seccion soltada es del renderer, no de la pagina: vale aunque esta ya no este.
+        if let B::Codec { page, doc, decoder, op: rsm_protocol::codecs::CodecOp::Release { section } } = m {
+            return self.media.codec_release(host_id, page, doc, decoder, section);
+        }
         if let B::Gl { page, ctx, .. } = &m {
             self.gl_asked(host_id, *page, *ctx);
         }

@@ -722,7 +722,12 @@ de Windows en el proceso de medios aislado (ver [medios](medios.md)):
   recuperación (`DataError`, con los textos de Chrome).
 - **Memoria:** cada fotograma cuenta en el tope de arriba antes de devolver su hueco: una página que no los cierra
   frena a su decodificador (y solo a él) hasta que cierra alguno. Los huecos compartidos tienen además su tope en el
-  navegador.
+  navegador: 256 MiB en uso por pestaña y 512 MiB en total (`QuotaExceededError`).
+- **Secciones de huecos:** el navegador no puede quitar una sección compartida a quien ya la mapea, así que las guarda y
+  las vuelve a dar, en tallas de cuatro por cada doble (1 MiB la menor). Una se vuelve a dar cuando el renderer dice que
+  la soltó y el proceso de medios que ya no la escribe, solo dentro del mismo renderer, y en blanco. Cada renderer puede
+  tener como mucho 768 MiB distintos y todos juntos 2 GiB, también si no los suelta. Se liberan al terminar el renderer:
+  hasta entonces el navegador retiene las que dio.
 - `isConfigSupported` contesta con lo que el navegador ya anunció que decodifica: no lanza ningún proceso.
 - **Workers dedicados:** sus peticiones pasan por la ventana, que las manda como suyas (van a su pestaña, también
   desde un marco de otro sitio) y le devuelve los fotogramas; comparten la cola de los mensajes del worker. Al salir

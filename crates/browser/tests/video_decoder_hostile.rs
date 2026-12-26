@@ -5,12 +5,15 @@
 //! `sandbox::launch`) y habla el protocolo a mano. Se comprueba que lo que dice de un
 //! decodificador que no tiene no hace nada, que devolver un hueco que no se le dio, pasarse de la
 //! ventana de trozos o de vaciados y partir mal un trozo acaban con el, que no alcanza las paginas
-//! de otro, y que al cerrar o congelar la pagina se suelta todo. Servidor solo en 127.0.0.1.
+//! de otro, y que al cerrar o congelar la pagina se suelta todo. Y de la reserva de secciones: que
+//! una solo se vuelve a dar cuando la han soltado el renderer y el proceso de medios, en blanco, y
+//! que sin soltar ninguna hay tope. Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
 use rsm_mediaproc::h264_by_hand as by_hand;
 use rsm_net::{Client, Config, Request};
 use rsm_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_PART};
+use rsm_protocol::media::codec_slot_len;
 use rsm_protocol::{Bytes, ConsoleLevel, ToBrowser, ToRenderer};
 use rsm_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
 use rsm_sys::sandbox;
@@ -19,6 +22,7 @@ use rsmium::host::fonts::FontShare;
 use rsmium::host::media::MediaConfig;
 use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
 use rsmium::storage::LocalStorage;
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -168,6 +172,9 @@ fn breaking_the_rules_of_a_decoder_kills_the_renderer() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Lo que ocupa la seccion de 2 huecos de 4096x2304: 27 MiB en la talla de 28.
+const BIG: u64 = 28 << 20;
+
 /// Los huecos de una pestana tienen tope: con imagenes de 4096x2304 (28 MiB en 2 huecos) caben
 /// nueve decodificadores y el decimo falla, sin que los demas lo noten.
 #[test]
@@ -177,7 +184,7 @@ fn a_tab_has_a_cap_of_frame_memory() {
     pump(&mut p, "tope", |p, _| said(p, page, "tope:"));
     let console = p.console(page).join("\n");
     assert!(console.contains("tope: 9 con fotograma, el 10 con fallo 3"), "{console}");
-    assert_eq!(p.media.codec_use(), (9, 9 * 2 * 4096 * 2304 * 3 / 2));
+    assert_eq!(p.media.codec_use(), (9, 9 * BIG));
     p.close_page(page);
     assert_eq!(p.media.codec_use(), (0, 0));
 }
@@ -198,7 +205,7 @@ fn all_tabs_together_have_a_cap_too() {
         assert!(console.contains(want), "{}: {console}", pages.len());
         pages.push(page);
     }
-    assert_eq!(p.media.codec_use(), (18, 18 * 2 * 4096 * 2304 * 3 / 2));
+    assert_eq!(p.media.codec_use(), (18, 18 * BIG));
     p.close_page(pages[0]);
     assert_eq!(p.media.codec_use().0, 9);
 }
@@ -218,6 +225,85 @@ fn private_windows_decode_apart_and_closing_or_freezing_a_page_releases_it_all()
     assert_eq!(p.media.codec_use(), (0, 0));
 }
 
+/// El aviso `number` al renderer de la prueba de que siga: un cambio de tamano de su pagina.
+fn go(p: &mut Processes, page: u32, number: u32) {
+    p.resize(page, 700 + number, 400, 1.0);
+}
+
+/// Espera a que la pagina diga `what` y el proceso de medios no escriba en ninguna seccion.
+fn until_unmapped(p: &mut Processes, page: u32, what: &str) {
+    pump(p, what, |p, _| said(p, page, what) && p.media.codec_pool().written == 0);
+}
+
+/// Cerradas las paginas, no queda ninguna seccion.
+fn close_and_drop(mut p: Processes, pages: &[u32]) {
+    for &page in pages {
+        p.close_page(page);
+    }
+    pump(&mut p, "sin secciones", |p, _| p.media.codec_pool().sections == 0);
+}
+
+/// Soltar de otro decodificador, de otra pagina, de otro documento, una entrega que no es o la ya
+/// soltada no hace nada; soltar la que el proceso de medios aun escribe no la deja dar a otro.
+#[test]
+fn a_section_is_free_only_when_its_owner_and_the_media_process_let_it_go() {
+    let mut p = start("suelta");
+    let page = open_as(&mut p, false, Some("http://uno.example/"));
+    let other = open_as(&mut p, false, Some("http://uno.example/"));
+    let held = |p: &Processes| {
+        let u = p.media.codec_pool();
+        (u.sections, u.free)
+    };
+    // Cerrado el primero y sin escribir: lo que no cuadraba no lo solto.
+    until_unmapped(&mut p, page, "uno cerrado");
+    assert_eq!(held(&p), (1, 0));
+    go(&mut p, page, 1);
+    // El segundo recibio la misma, con otra entrega, y la de antes ya no vale.
+    until_unmapped(&mut p, page, "dos cerrado");
+    assert_eq!(held(&p), (1, 0));
+    go(&mut p, page, 2);
+    // El tercero solto la suya sin cerrarse: el cuarto no la recibe.
+    pump(&mut p, "escribe", |p, _| said(p, page, "escribe"));
+    assert_eq!(held(&p), (2, 0));
+    assert_eq!(p.media.codec_pool().written, 2);
+    go(&mut p, page, 3);
+    // Ya cerrado y sin escribirla, si queda libre.
+    pump(&mut p, "libre", |p, _| p.media.codec_pool().free == 1);
+    assert_eq!(held(&p), (2, 1));
+    close_and_drop(p, &[page, other]);
+}
+
+/// Una seccion que se vuelve a dar llega en blanco: el renderer que guardo la manija no ve en ella
+/// lo que hubo, ni el siguiente lo de antes.
+#[test]
+fn a_reused_section_comes_blank() {
+    let mut p = start("borrado");
+    let page = open(&mut p, false);
+    until_unmapped(&mut p, page, "cerrado");
+    assert_eq!(p.media.codec_pool().free, 1);
+    go(&mut p, page, 1);
+    pump(&mut p, "resto", |p, _| said(p, page, "resto"));
+    let console = p.console(page).join("\n");
+    assert!(console.contains("habia datos: true, resto 0"), "{console}");
+    assert_eq!(p.media.codec_pool().sections, 1);
+    close_and_drop(p, &[page]);
+}
+
+/// Abrir, recibir memoria y cerrar sin soltar ninguna, una y otra vez: el renderer acaba en su
+/// tope de secciones distintas y no pasa de ahi.
+#[test]
+fn a_renderer_that_never_lets_go_reaches_its_cap() {
+    let mut p = start("bucle");
+    let page = open(&mut p, false);
+    pump(&mut p, "bucle", |p, _| said(p, page, "bucle:"));
+    let console = p.console(page).join("\n");
+    assert!(console.contains("bucle: 27 con memoria y fallo 3"), "{console}");
+    let u = p.media.codec_pool();
+    assert_eq!((u.sections, u.bytes), (27, 27 * BIG));
+    assert_eq!(p.media.codec_use(), (0, 0));
+    close_and_drop(p, &[page]);
+}
+
 /// Un flujo de 12 imagenes de 64x64 que no reordena: cada una sale en cuanto entra.
 fn stream() -> Vec<(bool, Vec<u8>)> {
     let (sps, pps) = (by_hand::sps_of(4, 4, 2), by_hand::pps());
@@ -227,6 +313,21 @@ fn stream() -> Vec<(bool, Vec<u8>)> {
             if i == 0 { (true, by_hand::annexb(&[&sps, &pps, &slice])) } else { (false, by_hand::annexb(&[&slice])) }
         })
         .collect()
+}
+
+/// Una imagen de 4096x2304.
+fn big_picture() -> Vec<u8> {
+    let (sps, pps) = (by_hand::sps_of(256, 144, 2), by_hand::pps());
+    by_hand::annexb(&[&sps, &pps, &by_hand::slice(true, 0, None, 256 * 144, 90)])
+}
+
+/// La manda entera a `decoder` y pide el vaciado.
+fn send_big(codec: &impl Fn(u32, CodecOp), decoder: u32, data: &[u8]) {
+    let total = data.len() as u32;
+    for (i, part) in data.chunks(MAX_CODEC_PART).enumerate() {
+        codec(decoder, CodecOp::Chunk { number: 1, offset: (i * MAX_CODEC_PART) as u32, total, key: true, data: Bytes(part.to_vec()) });
+    }
+    codec(decoder, CodecOp::Flush {});
 }
 
 fn hostile_main() -> ! {
@@ -255,6 +356,8 @@ fn hostile_main() -> ! {
     let say = |text: String| {
         send(&ToBrowser::Console { page, doc, level: ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
     };
+    // Lo que se ha mapeado, con su entrega: este renderer no cierra ninguna manija.
+    let kept = RefCell::new(Vec::<(u32, SharedMemory)>::new());
     // El siguiente aviso de un decodificador; la memoria que llegue se abre (y se comprueba).
     let next = || loop {
         match recv() {
@@ -262,8 +365,9 @@ fn hostile_main() -> ! {
                 send(&ToBrowser::Pong { seq });
             }
             ToRenderer::Codec { decoder, event, .. } => {
-                if let CodecEvent::Memory { handle, len, .. } = event {
-                    assert!(SharedMemory::open_received(SharedHandle(handle), len as usize, SharedAccess::ReadOnly).is_ok());
+                if let CodecEvent::Memory { section, handle, len, .. } = event {
+                    let shm = SharedMemory::open_received(SharedHandle(handle), len as usize, SharedAccess::ReadOnly).unwrap();
+                    kept.borrow_mut().push((section, shm));
                 }
                 break (decoder, event);
             }
@@ -307,7 +411,112 @@ fn hostile_main() -> ! {
             }
         }
     };
+    let release = |page: u32, doc: u64, decoder: u32, section: u32| {
+        send(&ToBrowser::Codec { page, doc, decoder, op: CodecOp::Release { section } });
+    };
+    // Un trozo en `decoder` recien abierto: la entrega de su memoria, con el fotograma ya en ella.
+    let one_frame = |decoder: u32| {
+        open(decoder);
+        chunk(decoder, 0);
+        codec(decoder, CodecOp::Flush {});
+        loop {
+            match next() {
+                (of, CodecEvent::Frame { .. }) if of == decoder => break kept.borrow().last().unwrap().0,
+                (of, CodecEvent::Error { .. }) if of == decoder => std::process::exit(5),
+                _ => {}
+            }
+        }
+    };
+    // Espera al `go` numero `number` de la prueba.
+    let wait_go = |number: u32| loop {
+        match recv() {
+            ToRenderer::Ping { seq } => {
+                send(&ToBrowser::Pong { seq });
+            }
+            ToRenderer::Resize { width, .. } if width == 700 + number => break,
+            _ => {}
+        }
+    };
     match scenario.as_str() {
+        "suelta" => {
+            // La otra pagina de este mismo renderer y su documento.
+            let mut other = 0;
+            let other_doc = loop {
+                match recv() {
+                    ToRenderer::CreatePage { page: p, .. } => other = p,
+                    ToRenderer::LoadDocument { doc, .. } if other != 0 => break doc,
+                    _ => {}
+                }
+            };
+            let s1 = one_frame(1);
+            release(page, doc, 2, s1);
+            release(other, other_doc, 1, s1);
+            release(page, doc + 1000, 1, s1);
+            release(page, doc, 1, s1 + 1000);
+            codec(1, CodecOp::Close {});
+            say("uno cerrado".into());
+            wait_go(1);
+            // Tras cerrar vale, y repetido no hace nada.
+            release(page, doc, 1, s1);
+            release(page, doc, 1, s1);
+            let s2 = one_frame(2);
+            // La entrega anterior ya no es de nadie.
+            release(page, doc, 1, s1);
+            release(page, doc, 2, s1);
+            release(page, doc, 1, s2);
+            codec(2, CodecOp::Close {});
+            say("dos cerrado".into());
+            wait_go(2);
+            release(page, doc, 2, s2);
+            let s3 = one_frame(3);
+            release(page, doc, 3, s3);
+            one_frame(4);
+            say("escribe".into());
+            wait_go(3);
+            codec(3, CodecOp::Close {});
+        }
+        "borrado" => {
+            open(1);
+            chunk(1, 0);
+            chunk(1, 1);
+            codec(1, CodecOp::Flush {});
+            while !matches!(next().1, CodecEvent::Flushed { .. }) {}
+            // El hueco 1 de la seccion `section`, por la ultima entrega: cuantos bytes no son cero.
+            let dirty = |section: u32| {
+                let mut b = vec![0; codec_slot_len(64, 64)];
+                kept.borrow().iter().rfind(|k| k.0 == section).unwrap().1.read(b.len(), &mut b).unwrap();
+                b.iter().filter(|&&x| x != 0).count()
+            };
+            let s1 = kept.borrow().last().unwrap().0;
+            let before = dirty(s1) > 0;
+            release(page, doc, 1, s1);
+            codec(1, CodecOp::Close {});
+            say("cerrado".into());
+            wait_go(1);
+            let s2 = one_frame(2);
+            say(format!("habia datos: {before}, resto {}", dirty(s2)));
+        }
+        "bucle" => {
+            let data = big_picture();
+            let mut with_memory = 0;
+            loop {
+                open(1);
+                send_big(&codec, 1, &data);
+                let kind = loop {
+                    match next() {
+                        (1, CodecEvent::Frame { .. }) => break 0,
+                        (1, CodecEvent::Error { kind }) => break kind,
+                        _ => {}
+                    }
+                };
+                if kind != 0 || with_memory == 40 {
+                    say(format!("bucle: {with_memory} con memoria y fallo {kind}"));
+                    break;
+                }
+                with_memory += 1;
+                codec(1, CodecOp::Close {});
+            }
+        }
         "ajeno" => {
             // De un decodificador que no existe.
             chunk(9, 0);
@@ -378,19 +587,12 @@ fn hostile_main() -> ! {
             send(&ToBrowser::Codec { page: page + 1000, doc, decoder: 1, op });
         }
         "tope" => {
-            let data = {
-                let (sps, pps) = (by_hand::sps_of(256, 144, 2), by_hand::pps());
-                by_hand::annexb(&[&sps, &pps, &by_hand::slice(true, 0, None, 256 * 144, 90)])
-            };
-            let total = data.len() as u32;
+            let data = big_picture();
             let mut frames = 0;
             let mut told = false;
             'all: for decoder in 1..=10u32 {
                 open(decoder);
-                for (i, part) in data.chunks(MAX_CODEC_PART).enumerate() {
-                    codec(decoder, CodecOp::Chunk { number: 1, offset: (i * MAX_CODEC_PART) as u32, total, key: true, data: Bytes(part.to_vec()) });
-                }
-                codec(decoder, CodecOp::Flush {});
+                send_big(&codec, decoder, &data);
                 loop {
                     match next() {
                         (of, CodecEvent::Frame { .. }) if of == decoder => frames += 1,
@@ -414,7 +616,7 @@ fn hostile_main() -> ! {
         }
         _ => {}
     }
-    if !matches!(scenario.as_str(), "ajeno" | "abierto" | "tope") {
+    if !matches!(scenario.as_str(), "ajeno" | "abierto" | "tope" | "suelta" | "borrado" | "bucle") {
         say("sigo vivo".into());
     }
     loop {

@@ -721,11 +721,17 @@ impl Process {
                 // retirado. Uno congelado ya recibio `pagehide`.
                 self.retire_from_agent(*page);
                 rsm_webapi::pending_input::forget(*page);
-                if let Some(mut p) = self.pages.remove(page)
-                    && !p.frozen
-                {
-                    p.engine.unload_document(&mut p.ctx);
-                    Self::flush(&self.chan, &mut self.outbox, &mut p.ctx);
+                if let Some(mut p) = self.pages.remove(page) {
+                    if !p.frozen {
+                        p.engine.unload_document(&mut p.ctx);
+                        Self::flush(&self.chan, &mut self.outbox, &mut p.ctx);
+                    }
+                    // Las memorias de video que aun mapeara.
+                    let mut released = Vec::new();
+                    p.ctx.codecs.clear(&mut released);
+                    for m in released {
+                        self.send(&m);
+                    }
                 }
                 return true;
             }
@@ -861,8 +867,10 @@ impl Process {
         use ToRenderer as T;
         let Some(p) = self.pages.get_mut(&page_id) else {
             // La manija de memoria de una pagina ya cerrada no se queda aqui.
-            if let T::Codec { event, .. } = m {
-                crate::codecs::discard(event);
+            if let T::Codec { doc, decoder, event, .. } = m
+                && let Some(release) = crate::codecs::discard((page_id, doc), decoder, event)
+            {
+                self.send(&release);
             }
             return;
         };
@@ -897,7 +905,7 @@ impl Process {
                 p.parts = Vec::new();
                 p.ws_parts = HashMap::new();
                 h.uploads.clear();
-                h.codecs = Default::default();
+                h.codecs.clear(&mut h.out);
                 start_document(e.as_mut(), h, doc, &response, secure_context, |h| Self::flush(&self.chan, &mut self.outbox, h));
             }
             T::DocumentData { doc, data, .. } if doc == h.doc => e.document_data(h, &data.0),
@@ -1094,7 +1102,7 @@ impl Process {
             }
             T::Device { doc, event, .. } if doc == h.doc => e.device_event(h, devices::to_page(event)),
             T::Codec { doc, decoder, event, .. } => {
-                if let Some(ev) = h.codecs.event(doc == h.doc, decoder, event) {
+                if let Some(ev) = h.codecs.event((h.id, doc), doc == h.doc, decoder, event, &mut h.out) {
                     e.codec_event(h, decoder, ev);
                 }
             }
