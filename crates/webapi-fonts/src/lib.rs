@@ -153,13 +153,17 @@ fn keys(cx: &Cx, rt: &mut Runtime, list: &[usize]) -> Res<Value> {
 }
 
 /// Las caras `@font-face` del documento: `[clave, familia, estilo, peso, anchura, rango, display,
-/// rasgos, estado]` por cara.
+/// rasgos, estado, variant, ejes, ascenso, descenso, interlineado, size-adjust]` por cara.
 fn face_data(cx: &Cx, rt: &mut Runtime) -> HostResult {
     let faces = cx.with_host(|h, d| h.font_faces(d));
     let mut out = Vec::with_capacity(faces.len());
     for f in faces {
         let mut row = vec![num(f.key as f64)?];
         for s in [&f.family, &f.style, &f.weight, &f.stretch, &f.unicode_range, &f.display, &f.feature_settings, f.status] {
+            row.push(sv(rt, s)?);
+        }
+        // `font-variant` no es un descriptor de `@font-face`.
+        for s in ["normal", &f.variation_settings, &f.ascent_override, &f.descent_override, &f.line_gap_override, &f.size_adjust] {
             row.push(sv(rt, s)?);
         }
         out.push(rt.array(&row).map_err(|e| cx.jerr(e))?);
@@ -280,23 +284,32 @@ const FONT_FACES: &str = r#"((faces, op, lazy, ran) => { const TE = TypeError, R
   // `FontFace` y lo que hace `document.fonts`, al primer uso de cualquiera de ellos.
   const build = () => {
     const quote = s => { let out = '"'; for (let i = 0; i < s.length; i++) { const c = s[i]; out += c === '\\' || c === '"' ? '\\' + c : c === '\n' ? '\\a ' : c; } return out + '"'; };
-    const DESC = [['style', 'font-style'], ['weight', 'font-weight'], ['stretch', 'font-stretch'], ['unicodeRange', 'unicode-range'], ['display', 'font-display'], ['featureSettings', 'font-feature-settings']];
+    // Los descriptores del constructor, con su sitio en la fila y su nombre en CSS.
+    const DESC = [['style', 2, 'font-style'], ['weight', 3, 'font-weight'], ['stretch', 4, 'font-stretch'], ['unicodeRange', 5, 'unicode-range'], ['display', 6, 'font-display'], ['featureSettings', 7, 'font-feature-settings'], ['variant', 9, 'font-variant'], ['variationSettings', 10, 'font-variation-settings'], ['ascentOverride', 11, 'ascent-override'], ['descentOverride', 12, 'descent-override'], ['lineGapOverride', 13, 'line-gap-override'], ['sizeAdjust', 14, 'size-adjust']];
     const netErr = () => new DOMEx('A network error occurred.', 'NetworkError');
     function FontFace(family, source) { const descriptors = arguments.length > 2 ? arguments[2] : undefined;
       if (!new.target) throw new TE("Failed to construct 'FontFace': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
       if (arguments.length < 2) throw new TE(`Failed to construct 'FontFace': 2 arguments required, but only ${arguments.length} present.`);
       family = Str(family); const ds = descriptors == null ? { __proto__: null } : ObjectC(descriptors);
-      const r = [-1, family, 'normal', 'normal', 'normal', 'U+0-10FFFF', 'auto', 'normal', 'error'];
-      let css = '@font-face{font-family:' + quote(family) + ';';
-      for (let i = 0; i < DESC.length; i++) { const v = ds[DESC[i][0]]; if (v !== undefined) { r[i + 2] = Str(v); css += DESC[i][1] + ':' + Str(v) + ';'; } }
+      const r = [-1, family, 'normal', 'normal', 'normal', 'U+0-10FFFF', 'auto', 'normal', 'error', 'normal', 'normal', 'normal', 'normal', 'normal', '100%'];
+      let css = '@font-face{font-family:' + quote(family) + ';', wrong;
+      // Cada valor se comprueba solo: uno mal escrito deja la cara en `error` (css-font-loading 2.1).
+      const take = (i, name, v) => {
+        const value = Str(v), read = op(11, -1, name, value);
+        if (read === false) { wrong = value; r[i] = ''; return; }
+        r[i] = read;
+        // `font-variant` no es un descriptor de `@font-face`: solo lo guarda el objeto.
+        if (i !== 9) css += name + ':' + value + ';';
+      };
+      for (let i = 0; i < DESC.length; i++) { const v = ds[DESC[i][0]]; if (v !== undefined) take(DESC[i][1], DESC[i][2], v); }
       // `width` es el nombre nuevo de `stretch`.
-      if (ds.width !== undefined && ds.stretch === undefined) { r[4] = Str(ds.width); css += 'font-stretch:' + r[4] + ';'; }
+      if (ds.width !== undefined && ds.stretch === undefined) take(4, 'font-stretch', ds.width);
       const binary = source instanceof AB || isView(source);
-      r[0] = binary ? op(5, css, source) : op(0, css + 'src:' + Str(source) + '}');
+      r[0] = wrong !== undefined ? -1 : binary ? op(5, css, source) : op(0, css + 'src:' + Str(source) + '}');
       if (r[0] >= 0) r[8] = binary ? 'loaded' : 'unloaded';
       wset(S, this, r);
       wset(mine, this, true);
-      if (r[0] < 0) { const m = promiseOf(this); m.settled = true; m.ko(new DOMEx(binary ? 'Invalid font data in ArrayBuffer.' : `Failed to construct 'FontFace': The source provided ('${source}') could not be parsed as a value list.`, 'SyntaxError')); }
+      if (r[0] < 0) { const m = promiseOf(this); m.settled = true; m.ko(new DOMEx(wrong !== undefined ? `Failed to construct 'FontFace': Failed to set '${wrong}' as a property value.` : binary ? 'Invalid font data in ArrayBuffer.' : `Failed to construct 'FontFace': The source provided ('${source}') could not be parsed as a value list.`, 'SyntaxError')); }
     }
     const P = FontFace.prototype;
     // Lo de `document.fonts`, para los miembros que ya estan en su prototipo.

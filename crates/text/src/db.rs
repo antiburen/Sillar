@@ -130,6 +130,30 @@ pub struct FaceInfo {
     pub unicode_ranges: [u32; 4],
     /// Cara del sistema, que se elige como lo hace Chrome en Windows; `None` en las de una pagina.
     pub system: Option<SystemFace>,
+    /// Lo que cambian los descriptores de su `@font-face`; `None` si no cambian nada.
+    pub tweaks: Option<Arc<FaceTweaks>>,
+}
+
+/// Los descriptores de `@font-face` que cambian como se mide y se forma una cara (css-fonts-4 y 5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceTweaks {
+    /// `size-adjust`: factor sobre el tamano de la letra que se forma con esta cara.
+    pub size: f32,
+    /// `ascent-override`, `descent-override` y `line-gap-override`: la parte del tamano ya
+    /// ajustado que sustituye a la medida del archivo.
+    pub ascent: Option<f32>,
+    pub descent: Option<f32>,
+    pub line_gap: Option<f32>,
+    /// `font-feature-settings` y `font-variation-settings` de la cara: quedan por debajo de lo que
+    /// pida el elemento.
+    pub features: Vec<(Tag, u32)>,
+    pub variations: Vec<(Tag, f32)>,
+}
+
+impl Default for FaceTweaks {
+    fn default() -> Self {
+        FaceTweaks { size: 1.0, ascent: None, descent: None, line_gap: None, features: Vec::new(), variations: Vec::new() }
+    }
 }
 
 /// Familia pedida por CSS.
@@ -344,6 +368,7 @@ fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &
         variable,
         unicode_ranges: ranges,
         system: Some(SystemFace::default()),
+        tweaks: None,
     };
     match fvar {
         Some(fv) => out.extend(system::faces(face, &name_t, &fv)),
@@ -490,6 +515,14 @@ impl FontDb {
     /// Caras cuyo nombre de familia (cualquier idioma) coincide sin distinguir mayusculas.
     pub fn family_faces(&self, family: &str) -> &[u32] {
         self.by_family.get(&family.trim().to_lowercase()).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+
+    /// La cara de `src: local()`: la que lleva ese nombre completo o `PostScript`, no la primera de
+    /// una familia que se llame asi (css-fonts-4 4.3).
+    pub fn local_face(&self, name: &str) -> Option<u32> {
+        let name = name.trim().to_lowercase();
+        let named = |f: &FaceInfo| f.full_name.to_lowercase() == name || f.postscript_name.to_lowercase() == name;
+        self.family_faces(&name).iter().copied().find(|&id| self.face(id).is_some_and(named))
     }
 
     /// Seleccion CSS Fonts 4 (5.2) dentro de una familia.
@@ -1114,6 +1147,7 @@ pub fn decode_index(d: &[u8]) -> Option<Vec<FaceInfo>> {
             variable: fl & 4 != 0,
             unicode_ranges: ur,
             system,
+            tweaks: None,
         });
     }
     if r.p != d.len() {

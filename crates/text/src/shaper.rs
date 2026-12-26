@@ -1,19 +1,22 @@
 //! API para layout: itemizacion (bidi, escritura, fuente con fallback por grafema),
 //! shaping con cache por palabra y metricas.
 
-use crate::db::{FamilyName, FontDb, FontQuery, is_emoji_presentation};
+use crate::db::{FaceTweaks, FamilyName, FontDb, FontQuery, is_emoji_presentation};
 use crate::font::{Font, Tag};
 use crate::glyph::Synthesis;
 use crate::shape::{self, ShapeParams, ShapedGlyph};
 use crate::unicode::bidi::BidiInfo;
 use crate::unicode::segment::grapheme_boundaries;
 use crate::unicode::{self, Script};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 /// Longitud maxima de texto que se da forma de una vez (el resto se trunca).
 pub const MAX_TEXT: usize = 1 << 22;
+/// Tamano de letra maximo tras un `size-adjust`.
+const MAX_ADJUSTED_SIZE: f32 = 10_000.0;
 /// Longitud maxima de una palabra cacheada.
 const MAX_CACHED_WORD: usize = 128;
 
@@ -84,6 +87,16 @@ impl VMetrics {
             strikeout_position: m.strikeout_position * s,
             strikeout_thickness: m.strikeout_thickness * s,
         }
+    }
+    /// Las de una cara de `@font-face` con `ascent-override`, `descent-override` o
+    /// `line-gap-override`; `size` es el tamano ya ajustado por su `size-adjust`.
+    fn overridden(mut self, tweaks: Option<&FaceTweaks>, size: f32) -> VMetrics {
+        if let Some(t) = tweaks {
+            self.ascent = t.ascent.map_or(self.ascent, |p| p * size);
+            self.descent = t.descent.map_or(self.descent, |p| p * size);
+            self.line_gap = t.line_gap.map_or(self.line_gap, |p| p * size);
+        }
+        self
     }
     /// Altura de linea "normal" (ascent + descent + line_gap redondeados como Chrome).
     pub fn normal_line_height(&self) -> f32 {
@@ -190,6 +203,15 @@ pub fn script_runs(text: &str) -> Vec<(Range<usize>, Script)> {
     runs
 }
 
+/// El estilo con el que se forma el texto de una cara: su `size-adjust` cambia el tamano, y sus
+/// rasgos van antes que los del elemento, que mandan sobre ellos.
+fn face_style<'a>(style: &'a TextStyle, tweaks: Option<&FaceTweaks>) -> Cow<'a, TextStyle> {
+    let Some(t) = tweaks.filter(|t| t.size != 1.0 || !t.features.is_empty()) else { return Cow::Borrowed(style) };
+    let asked = |tag: Tag| style.features.iter().any(|f| f.0 == tag);
+    let features = t.features.iter().copied().filter(|f| !asked(f.0)).chain(style.features.iter().copied()).collect();
+    Cow::Owned(TextStyle { size: (style.size * t.size).min(MAX_ADJUSTED_SIZE), features, ..style.clone() })
+}
+
 fn is_cjk(s: Script) -> bool {
     s == Script::HAN || s == Script::HIRAGANA || s == Script::KATAKANA
 }
@@ -213,6 +235,11 @@ impl TextShaper {
         self.cache.lock().map(|c| (c.hits, c.misses)).unwrap_or((0, 0))
     }
 
+    /// Lo que cambian los descriptores del `@font-face` de una cara.
+    fn tweaks(&self, face: u32) -> Option<&FaceTweaks> {
+        self.db.face(face)?.tweaks.as_deref()
+    }
+
     fn instance(&self, face: u32, style: &TextStyle) -> Option<(Font, Synthesis)> {
         let key = (
             face,
@@ -223,12 +250,26 @@ impl TextShaper {
             return Some(f);
         }
         let (mut f, s) = self.db.instance(face, &style.query)?;
-        if !style.variations.is_empty() && f.is_variable() {
+        let tweaks = self.tweaks(face);
+        let own = tweaks.map_or(&[][..], |t| &t.variations);
+        if (!style.variations.is_empty() || !own.is_empty()) && f.is_variable() {
             let mut vals: Vec<(Tag, f32)> = f.axes().iter().filter_map(|a| f.axis_value(a.tag).map(|v| (a.tag, v))).collect();
+            // Las de la cara quedan por debajo del tamano optico y de las del elemento.
+            vals.extend_from_slice(own);
             // Una familia que fija su tamano optico no lo cambia por el de la letra
             // (`font-optical-sizing: auto`), como en Chrome.
             let pinned = self.db.face(face).and_then(|i| i.system.as_ref()?.opsz).is_some();
-            vals.extend(style.variations.iter().filter(|(t, v)| !(pinned && *t == Tag(*b"opsz") && *v == style.size)));
+            // El tamano optico automatico (el primero) sigue al tamano con el que se pinta.
+            let scale = tweaks.map_or(1.0, |t| t.size);
+            let auto = |i: usize, t: Tag, v: f32| i == 0 && t == Tag(*b"opsz") && v == style.size;
+            vals.extend(
+                style
+                    .variations
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (t, v))| !(pinned && *t == Tag(*b"opsz") && *v == style.size))
+                    .map(|(i, &(t, v))| (t, if auto(i, t, v) { v * scale } else { v })),
+            );
             f = f.with_variations(&vals);
         }
         if let Ok(mut m) = self.fonts.lock() {
@@ -260,8 +301,12 @@ impl TextShaper {
 
     /// Metricas de la fuente principal.
     pub fn metrics(&self, style: &TextStyle) -> VMetrics {
-        match self.primary_face(style).and_then(|f| self.instance(f, style)) {
-            Some((f, _)) => VMetrics::from_font(&f, style.size),
+        match self.primary_face(style).and_then(|id| Some((id, self.instance(id, style)?.0))) {
+            Some((id, font)) => {
+                let tweaks = self.tweaks(id);
+                let size = face_style(style, tweaks).size;
+                VMetrics::from_font(&font, size).overridden(tweaks, size)
+            }
             None => VMetrics { ascent: style.size * 0.8, descent: style.size * 0.2, em_ascent: style.size * 0.8, ..Default::default() },
         }
     }
@@ -335,16 +380,18 @@ impl TextShaper {
                 }
             }
             for (r, face) in items {
-                let fi = face.and_then(|f| self.instance(f, style));
-                let Some((font, synth)) = fi.or_else(|| chain.first().and_then(|&f| self.instance(f, style))) else { continue };
-                let glyphs = self.shape_item(&font, text, r.clone(), style, rtl, script);
+                let with = |id: u32| Some((id, self.instance(id, style)?));
+                let Some((used, (font, synth))) = face.and_then(with).or_else(|| chain.first().and_then(|&f| with(f))) else { continue };
+                let tweaks = self.tweaks(used);
+                let own = face_style(style, tweaks);
+                let glyphs = self.shape_item(&font, text, r.clone(), &own, rtl, script);
                 let width = glyphs.iter().map(|g| g.x_advance).sum();
                 out.push(ShapedRun {
-                    metrics: VMetrics::from_font(&font, style.size),
+                    metrics: VMetrics::from_font(&font, own.size).overridden(tweaks, own.size),
                     font,
                     face,
                     synthesis: synth,
-                    size: style.size,
+                    size: own.size,
                     level,
                     script,
                     range: r,

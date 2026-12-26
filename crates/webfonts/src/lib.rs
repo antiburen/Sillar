@@ -5,8 +5,8 @@
 //! archivos del sistema a traves de ella, sin copiarlos.
 //!
 //! No soportado: elegir por `unicode-range` entre varias caras del mismo peso y estilo dentro
-//! de un mismo texto (`rsm-text` elige una por familia), `size-adjust`, `ascent-override` y
-//! demas descriptores de metricas, y la API `FontFace`.
+//! de un mismo texto (`rsm-text` elige una por familia), los dos valores (horizontal y vertical)
+//! de `ascent-override` y compania, `font-named-instance` y `font-language-override`.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -27,7 +27,7 @@ use rsm_css::{
 };
 use rsm_dom::Document;
 use rsm_pool::{self as pool, Waker};
-use rsm_text::{FaceInfo, Font, FontBytes, FontDb, FontSource, FontStyle};
+use rsm_text::{FaceInfo, FaceTweaks, Font, FontBytes, FontDb, FontSource, FontStyle};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -548,7 +548,7 @@ impl WebFonts {
             f.next += 1;
             match s {
                 CssSource::Local(name) => {
-                    if let Some(info) = base.family_faces(name).first().and_then(|id| base.face(*id)) {
+                    if let Some(info) = base.local_face(name).and_then(|id| base.face(id)) {
                         let info = describe(info.clone(), &f.rule, None);
                         f.state = State::Ready { info: Box::new(info), data: None, key: rsm_text::font::fresh_key() };
                         return None;
@@ -748,6 +748,7 @@ fn file_info(font: &Font) -> FaceInfo {
         variable: font.is_variable(),
         unicode_ranges: [0; 4],
         system: None,
+        tweaks: None,
     }
 }
 
@@ -772,8 +773,37 @@ fn describe(info: FaceInfo, r: &FontFaceRule, font: Option<&Font>) -> FaceInfo {
             rsm_css::values::FontStyle::Oblique(_) => FontStyle::Oblique,
         },
         system: None,
+        tweaks: tweaks(r),
         ..info
     }
+}
+
+/// Los descriptores de la regla que cambian las medidas o la forma de la cara (css-fonts-4 y 5).
+fn tweaks(r: &FontFaceRule) -> Option<Arc<FaceTweaks>> {
+    let declared = |name: &str| r.descriptors.iter().find(|d| d.0.eq_ignore_ascii_case(name)).map(|d| d.1.trim());
+    // `normal` (o nada) no es un porcentaje: vale lo del archivo.
+    let share = |name: &str| {
+        let value = declared(name)?.strip_suffix('%')?.parse::<f32>().ok()?;
+        (value >= 0.0).then(|| (value / 100.0).min(MAX_FACE_FACTOR))
+    };
+    let settings = |name: &str| {
+        let text = declared(name).map_or_else(String::new, |value| format!("{name}: {value}"));
+        let block = DeclarationBlock::parse(&text, &ParseOptions::default());
+        let list = block.declarations().iter().find_map(|d| match &d.value {
+            rsm_css::Value::Parsed(PropertyValue::font_feature_settings(l) | PropertyValue::font_variation_settings(l)) => Some(l.clone()),
+            _ => None,
+        });
+        list.iter().flat_map(|l| l.iter()).take(MAX_FACE_SETTINGS).map(|s| (rsm_text::Tag(s.tag), s.value)).collect::<Vec<_>>()
+    };
+    let tweaks = FaceTweaks {
+        size: share("size-adjust").unwrap_or(1.0),
+        ascent: share("ascent-override"),
+        descent: share("descent-override"),
+        line_gap: share("line-gap-override"),
+        features: settings("font-feature-settings").into_iter().map(|(t, v)| (t, v.max(0.0) as u32)).collect(),
+        variations: settings("font-variation-settings"),
+    };
+    (tweaks != FaceTweaks::default()).then(|| Arc::new(tweaks))
 }
 
 /// Lo que `FontFace` muestra de una regla: los descriptores como se escribieron (como Chrome) y el
@@ -792,6 +822,11 @@ pub fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> rsm_web
         unicode_range: rule.unicode_range_text(),
         display: desc("font-display", "auto"),
         feature_settings: desc("font-feature-settings", "normal"),
+        variation_settings: desc("font-variation-settings", "normal"),
+        ascent_override: desc("ascent-override", "normal"),
+        descent_override: desc("descent-override", "normal"),
+        line_gap_override: desc("line-gap-override", "normal"),
+        size_adjust: desc("size-adjust", "100%"),
         status,
     }
 }

@@ -14,3 +14,7 @@ pub const MAX_SCRIPT_FONT_FACES: usize = 128;
 pub const MAX_FONT_BYTES: usize = 16 << 20;
 /// Bytes de todas las fuentes web de la pagina, ya descomprimidas.
 pub const FONT_BUDGET: usize = 64 << 20;
+/// Tope de los porcentajes de `size-adjust` y de las medidas sustituidas, en veces (100 = 10000%).
+pub const MAX_FACE_FACTOR: f32 = 100.0;
+/// Rasgos o ejes que se toman de un descriptor `font-feature-settings` o `font-variation-settings`.
+pub const MAX_FACE_SETTINGS: usize = 64;

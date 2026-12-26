@@ -412,13 +412,18 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   (huella digital), pero con `local()` y `url()` juntos el estado sí deja ver si la fuente local está instalada, como en
   Chrome. `new FontFace(familia, 'url(...)', descriptores)` (con `width` o `stretch`) crea caras: `load()` las descarga y
   `document.fonts.add`/`delete`/`clear` las ponen o quitan de uso (las de las hojas no se pueden quitar). Los
-  orígenes binarios (`ArrayBuffer`) no se cargan (la cara queda en `error`), `loaded` de una cara de script se
+  orígenes binarios (`ArrayBuffer`) se abren en el acto, `loaded` de una cara de script se
   resuelve mirando su estado cada 50 ms (como mucho un minuto; después, al volver a pedir el estado), no hay eventos `loading`/`loadingdone` por cara y como mucho hay 128 caras
   de script. `check` responde según haya terminado la carga y `document.fonts.load` no devuelve fuentes. Sus
   atributos se asignan (`SyntaxError` si el valor no cumple su gramática) y, en una cara de una hoja, cambian su
   regla `@font-face`, como pide la norma (Chrome no toca la regla); las de hojas construidas o adoptadas solo cambian
-  el objeto. `featureSettings`, `variationSettings`, `variant`, `ascentOverride`, `descentOverride`,
-  `lineGapOverride` y `sizeAdjust` se comprueban y se guardan, pero no cambian lo que se pinta.
+  el objeto. `size-adjust`, `ascent-override`, `descent-override`, `line-gap-override`, `font-feature-settings` y
+  `font-variation-settings` cambian las medidas y la forma del texto de esa cara (css-fonts-4 y 5), en una regla
+  `@font-face`, en el constructor o asignando el atributo; `src: local()` busca por nombre completo o `PostScript`, como
+  Chrome, y no por familia. No van: `font-variant` de `FontFace` (no es un descriptor de `@font-face`; se guarda y no
+  pinta), los dos valores (horizontal y vertical) de los `*-override`, `font-named-instance`, `font-language-override`
+  ni `font-size-adjust`, y `unicode-range` no reparte un texto entre varias caras de una familia (se elige una; lo que
+  le falta sale de la fuente de reserva).
 - Web Animations: `Element.animate()` (también sobre un `pseudoElement`), `Animation` (reproducir, pausar, cancelar,
   terminar, invertir, velocidad, tiempos, `finished`, eventos y retirada de las tapadas), `KeyframeEffect`,
   `document.timeline` y `getAnimations()`, que incluye las de CSS (`CSSAnimation`, `CSSTransition`; con `pause()`,

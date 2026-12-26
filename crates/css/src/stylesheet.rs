@@ -758,15 +758,12 @@ fn font_face(p: &mut Parser, opts: &ParseOptions) -> FontFaceRule {
                 };
                 d.map(|d| face.display = d).is_some()
             }
-            // Descriptores validos que no se interpretan.
-            "font-feature-settings"
-            | "font-variation-settings"
-            | "ascent-override"
-            | "descent-override"
-            | "line-gap-override"
-            | "size-adjust"
-            | "font-named-instance"
-            | "font-language-override" => true,
+            // Las interpreta `rsm-webfonts`.
+            "font-feature-settings" | "font-variation-settings" | "ascent-override" | "descent-override" | "line-gap-override" | "size-adjust" => {
+                descriptor_grammar(&name, &text)
+            }
+            // Validos que no se interpretan.
+            "font-named-instance" | "font-language-override" => true,
             _ => false,
         };
         if ok {
@@ -875,7 +872,7 @@ const VARIANTS: &[&str] = &[
     "historical-forms",
 ];
 
-/// La gramatica de los descriptores que `@font-face` guarda sin interpretar.
+/// La gramatica de los descriptores que `@font-face` guarda como texto.
 fn descriptor_grammar(name: &str, value: &str) -> bool {
     let is = |word: &str| value.eq_ignore_ascii_case(word);
     let number = |n: &str| n.parse::<f64>().is_ok_and(|n| n.is_finite() && n >= 0.0);

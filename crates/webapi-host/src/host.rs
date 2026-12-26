@@ -53,6 +53,11 @@ pub struct FontFaceEntry {
     pub unicode_range: String,
     pub display: String,
     pub feature_settings: String,
+    pub variation_settings: String,
+    pub ascent_override: String,
+    pub descent_override: String,
+    pub line_gap_override: String,
+    pub size_adjust: String,
     /// `unloaded`, `loading`, `loaded` o `error`.
     pub status: &'static str,
 }
