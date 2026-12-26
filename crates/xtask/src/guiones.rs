@@ -6,6 +6,7 @@ use crate::comprobar::{Problema, error};
 use crate::rust;
 
 pub const LISTA: &str = "pruebas/guiones.txt";
+const PREFIJO: &str = "rsm:";
 
 /// Los nombres `rsm:` que hay en cadenas de `texto` (no en comentarios), con su linea.
 fn nombres(texto: &str) -> Vec<(usize, &str)> {
@@ -17,8 +18,9 @@ fn nombres(texto: &str) -> Vec<(usize, &str)> {
             continue;
         }
         let resto = &texto[i + 1..];
-        let largo = resto[4..].find(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit() && c != '-').map_or(resto.len(), |n| n + 4);
-        if largo > 4 && resto[largo..].starts_with('"') {
+        let largo =
+            resto[PREFIJO.len()..].find(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit() && c != '-').map_or(resto.len(), |n| n + PREFIJO.len());
+        if largo > PREFIJO.len() && resto[largo..].starts_with('"') {
             out.push((1 + texto[..i].matches('\n').count(), &resto[..largo]));
         }
     }
