@@ -52,10 +52,10 @@ fn buffer_state(rt: &Runtime, b: ObjId) -> (bool, usize, bool) {
     }
 }
 
-fn this_view(rt: &mut Runtime, v: Value) -> Res<TypedData> {
+fn this_view(rt: &mut Runtime, v: Value, method: impl FnOnce() -> String) -> Res<TypedData> {
     match v.as_obj().map(|o| &rt.heap.obj(o).kind) {
         Some(Kind::DataView(t)) => Ok(**t),
-        _ => Err(rt.type_err("Method DataView.prototype method called on incompatible receiver")),
+        _ => Err(rt.incompatible(&method(), v)),
     }
 }
 
@@ -67,10 +67,12 @@ fn view_size(rt: &mut Runtime, t: &TypedData) -> Res<usize> {
     }
 }
 
+const GETTERS: [&str; 3] = ["buffer", "byteLength", "byteOffset"];
+
 /// buffer (0), byteLength (1), byteOffset (2).
 fn dataview_getter(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
-    let t = this_view(rt, a.this)?;
+    let t = this_view(rt, a.this, || format!("get DataView.prototype.{}", GETTERS.get(which as usize).copied().unwrap_or("buffer")))?;
     if which == 0 {
         return Ok(Value::obj(t.buffer));
     }
@@ -84,7 +86,8 @@ fn dataview_access(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
     let kind = KINDS[(which & 15) as usize].0;
     let write = which & 16 != 0;
-    let t = this_view(rt, a.this)?;
+    let name = || format!("DataView.prototype.{}{}", if write { "set" } else { "get" }, KINDS[(which & 15) as usize].2.trim_end_matches("Array"));
+    let t = this_view(rt, a.this, name)?;
     let idx = rt.to_index(rt.arg(&a, 0))?;
     let raw: Option<Raw> = if write { Some(rt.to_raw(kind, rt.arg(&a, 1))?) } else { None };
     let little = rt.truthy(rt.arg(&a, if write { 2 } else { 1 }));
@@ -104,7 +107,7 @@ fn dataview_access(rt: &mut Runtime, a: Args) -> Res<Value> {
 pub(super) fn init(rt: &mut Runtime) {
     let dp = rt.proto(P::DataView);
     rt.make_ctor("DataView", 1, dataview_ctor, dp);
-    for (i, n) in ["buffer", "byteLength", "byteOffset"].into_iter().enumerate() {
+    for (i, n) in GETTERS.into_iter().enumerate() {
         rt.getter_magic(dp, n, dataview_getter, i as i32);
     }
     for (i, (kind, _, name)) in KINDS.into_iter().enumerate() {

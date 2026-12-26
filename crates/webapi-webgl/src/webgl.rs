@@ -247,9 +247,50 @@ impl GlCtx {
 
 // ---- contexto ----
 
-/// `getContext('webgl')` (modo 3 del lienzo) y `getContext('webgl2')` (modo 4).
+/// `WebGLContextAttributes`, leidos en el orden de WebIDL (el alfabetico). Sus lectores corren
+/// codigo de la pagina: el modo del lienzo se mira despues.
+fn context_attributes(cx: &Cx, rt: &mut Runtime, opts: Value, webgl2: bool) -> Res<Attrs> {
+    let alpha = dict_bool(cx, rt, opts, "alpha", true)?;
+    let antialias = dict_bool(cx, rt, opts, "antialias", true)?;
+    let depth = dict_bool(cx, rt, opts, "depth", true)?;
+    // Lo que no cambia nada aqui se lee igual: su lector corre y un valor que no vale es un error.
+    dict_bool(cx, rt, opts, "desynchronized", false)?;
+    dict_bool(cx, rt, opts, "failIfMajorPerformanceCaveat", false)?;
+    if let Some(p) = dict_str(cx, rt, opts, "powerPreference")?
+        && !matches!(p.as_str(), "default" | "high-performance" | "low-power")
+    {
+        return Err(cx.type_error(rt, &format!("The provided value '{p}' is not a valid enum value of type WebGLPowerPreference.")));
+    }
+    Ok(Attrs {
+        alpha,
+        antialias,
+        depth,
+        premultiplied_alpha: dict_bool(cx, rt, opts, "premultipliedAlpha", true)?,
+        preserve_drawing_buffer: dict_bool(cx, rt, opts, "preserveDrawingBuffer", false)?,
+        stencil: dict_bool(cx, rt, opts, "stencil", false)?,
+        webgl2,
+    })
+}
+
+/// `getContext('webgl')` (modo 3 del lienzo) y `getContext('webgl2')` (modo 4) de `el`, un
+/// `<canvas>` (con su nodo `n`) o un `OffscreenCanvas`.
 #[doc(hidden)] // interno de rsm-webapi
-pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, existing: Value, mode: Value, opts: Value, webgl2: bool) -> HostResult {
+pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, opts: Value, webgl2: bool) -> HostResult {
+    let req = context_attributes(cx, rt, opts, webgl2)?;
+    let existing = cx.slot_get(rt, el, "ctx")?;
+    let mode = cx.slot_get(rt, el, "mode")?;
+    // Un `<canvas>` cuyo control paso a un `OffscreenCanvas` (modo 2).
+    if n.is_some() && mode.as_number() == Some(2.0) {
+        return Err(dom_err(
+            cx,
+            rt,
+            "InvalidStateError",
+            "Failed to execute 'getContext' on 'HTMLCanvasElement': Cannot get context from a canvas that has transferred its control to offscreen.",
+        ));
+    }
+    if n.is_none() && crate::canvas::offscreen_of(cx, rt, el)?.borrow().detached {
+        return Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'getContext' on 'OffscreenCanvas': OffscreenCanvas object is detached."));
+    }
     let my_mode = if webgl2 { 4.0 } else { 3.0 };
     if webgl2 && !cx.with_host(|h, _| h.webgl2_enabled()) {
         return Ok(Value::NULL);
@@ -260,17 +301,6 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, exis
     if mode.as_number().is_some() {
         return Ok(Value::NULL);
     }
-    let req = Attrs {
-        alpha: dict_bool(cx, rt, opts, "alpha", true)?,
-        depth: dict_bool(cx, rt, opts, "depth", true)?,
-        stencil: dict_bool(cx, rt, opts, "stencil", false)?,
-        antialias: dict_bool(cx, rt, opts, "antialias", true)?,
-        premultiplied_alpha: dict_bool(cx, rt, opts, "premultipliedAlpha", true)?,
-        preserve_drawing_buffer: dict_bool(cx, rt, opts, "preserveDrawingBuffer", false)?,
-        webgl2,
-    };
-    let fail_major = dict_bool(cx, rt, opts, "failIfMajorPerformanceCaveat", false)?;
-    let _ = fail_major;
     let Some(backend) = cx.with_host(|h, _| h.webgl_backend()) else { return Ok(Value::NULL) };
     let attrs = req;
     let (w, h) = match n {

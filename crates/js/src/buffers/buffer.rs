@@ -83,10 +83,10 @@ fn buffer_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 /// Un ArrayBuffer (no compartido).
-pub(super) fn this_buffer(rt: &mut Runtime, v: Value) -> Res<ObjId> {
+pub(super) fn this_buffer(rt: &mut Runtime, v: Value, method: &str) -> Res<ObjId> {
     match v.as_obj() {
         Some(o) if matches!(&rt.heap.obj(o).kind, Kind::Buffer(d) if d.shared.is_none()) => Ok(o),
-        _ => Err(rt.type_err("Method ArrayBuffer.prototype method called on incompatible receiver")),
+        _ => Err(rt.incompatible(method, v)),
     }
 }
 
@@ -101,7 +101,8 @@ fn state(rt: &Runtime, b: ObjId) -> (bool, usize, Option<usize>) {
 /// byteLength (0), maxByteLength (1), resizable (2), detached (3).
 fn buffer_getter(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
-    let b = this_buffer(rt, a.this)?;
+    let name = ["get ArrayBuffer.prototype.byteLength", "get ArrayBuffer.prototype.maxByteLength", "get ArrayBuffer.prototype.resizable"];
+    let b = this_buffer(rt, a.this, name.get(which as usize).copied().unwrap_or("get ArrayBuffer.prototype.detached"))?;
     let (detached, len, max) = state(rt, b);
     Ok(match which {
         0 => Value::number(len as f64),
@@ -112,7 +113,7 @@ fn buffer_getter(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 fn buffer_resize(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let b = this_buffer(rt, a.this)?;
+    let b = this_buffer(rt, a.this, "ArrayBuffer.prototype.resize")?;
     let Some(max) = state(rt, b).2 else { return Err(rt.type_err("ArrayBuffer.prototype.resize: the buffer is not resizable")) };
     let len = rt.to_index(rt.arg(&a, 0))?;
     if state(rt, b).0 {
@@ -128,7 +129,8 @@ fn buffer_resize(rt: &mut Runtime, a: Args) -> Res<Value> {
 /// transfer (0), que conserva si es redimensionable, y transferToFixedLength (1).
 fn buffer_transfer(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
-    let b = this_buffer(rt, a.this)?;
+    let method = if which == 0 { "ArrayBuffer.prototype.transfer" } else { "ArrayBuffer.prototype.transferToFixedLength" };
+    let b = this_buffer(rt, a.this, method)?;
     let requested = rt.arg(&a, 0);
     let requested = if requested.is_undefined() { None } else { Some(rt.to_index(requested)?) };
     let (detached, len, max) = state(rt, b);
@@ -176,7 +178,7 @@ fn buffer_is_view(rt: &mut Runtime, a: Args) -> Res<Value> {
 }
 
 fn buffer_slice(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let b = this_buffer(rt, a.this)?;
+    let b = this_buffer(rt, a.this, "ArrayBuffer.prototype.slice")?;
     let (detached, len, _) = state(rt, b);
     if detached {
         return Err(rt.type_err("Cannot perform ArrayBuffer.prototype.slice on a detached ArrayBuffer"));
@@ -187,7 +189,7 @@ fn buffer_slice(rt: &mut Runtime, a: Args) -> Res<Value> {
     let default = Value::obj(rt.typed_ctor_of(P::ArrayBuffer));
     let c = rt.species_ctor(b, default)?;
     let r = rt.construct(c, &[Value::number(n as f64)], c)?;
-    let nb = this_buffer(rt, r)?;
+    let nb = this_buffer(rt, r, "ArrayBuffer.prototype.slice")?;
     if state(rt, nb).0 {
         return Err(rt.type_err("Species constructor returned a detached ArrayBuffer"));
     }

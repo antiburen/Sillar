@@ -268,6 +268,7 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
         "consumeStream",
         "streamTransfer",
         "hostWritable",
+        "textStream",
     ] {
         let v = rt.get_property(hooks, name).map_err(|e| cx.jerr(e))?;
         cx.set_misc(rt, name, v);

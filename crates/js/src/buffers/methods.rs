@@ -214,6 +214,7 @@ fn reverse_elements(bytes: &mut [u8], size: usize) {
 }
 
 fn typed_to_reversed(rt: &mut Runtime, a: Args) -> Res<Value> {
+    rt.typed_receiver(a.this, "toReversed")?;
     let (o, t) = rt.valid_typed(a.this)?;
     let len = rt.typed_len(o);
     let (out, nt) = rt.typed_same(t.kind, len)?;
@@ -291,6 +292,7 @@ fn typed_sort(rt: &mut Runtime, a: Args) -> Res<Value> {
     if !cmp.is_undefined() && !rt.is_callable(cmp) {
         return Err(rt.type_err("The comparison function must be either a function or undefined"));
     }
+    rt.typed_receiver(a.this, if which == 0 { "sort" } else { "toSorted" })?;
     let (o, t) = rt.valid_typed(a.this)?;
     let len = rt.typed_len(o);
     let dst = if which == 0 { o } else { rt.typed_same(t.kind, len)?.0 };

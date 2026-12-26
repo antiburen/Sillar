@@ -112,6 +112,27 @@ fn gcm_tag_len(n: &Normalized) -> Result<usize, Error> {
     }
 }
 
+/// Si los parametros de cifrar o descifrar pueden salir bien (los de RSA-OAEP y AES-KW, siempre).
+pub fn check_params(n: &Normalized) -> bool {
+    match n.alg {
+        Alg::AesCbc => cbc_iv(n).is_ok(),
+        Alg::AesGcm => gcm_tag_len(n).is_ok() && n.bytes("iv").is_some_and(|iv| !iv.is_empty()),
+        Alg::AesCtr => ctr_params(n).is_ok(),
+        _ => true,
+    }
+}
+
+/// El contador de AES-CTR y cuantos de sus bits cuentan.
+fn ctr_params(n: &Normalized) -> Result<([u8; 16], u32), Error> {
+    let counter: [u8; 16] =
+        n.bytes("counter").and_then(|c| c.try_into().ok()).ok_or(Error::Operation("The \"counter\" member must have a length of 16 bytes"))?;
+    let length = n.num("length").unwrap_or(0);
+    if length == 0 || length > 128 {
+        return Err(Error::Operation("The \"length\" member must be between 1 and 128"));
+    }
+    Ok((counter, length))
+}
+
 fn cbc_iv(n: &Normalized) -> Result<&[u8], Error> {
     match n.bytes("iv") {
         Some(iv) if iv.len() == 16 => Ok(iv),
@@ -176,12 +197,7 @@ pub fn decrypt(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error>
 
 /// AES-CTR (NIST SP 800-38A) con los `length` bits de la derecha del bloque como contador.
 fn ctr(n: &Normalized, key: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
-    let counter: [u8; 16] =
-        n.bytes("counter").and_then(|c| c.try_into().ok()).ok_or(Error::Operation("The \"counter\" member must have a length of 16 bytes"))?;
-    let length = n.num("length").unwrap_or(0);
-    if length == 0 || length > 128 {
-        return Err(Error::Operation("The \"length\" member must be between 1 and 128"));
-    }
+    let (counter, length) = ctr_params(n)?;
     let blocks = data.len().div_ceil(16) as u128;
     // El contador no puede repetirse.
     if length < 128 && blocks > 1u128 << length {

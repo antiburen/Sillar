@@ -125,9 +125,61 @@ impl Runtime {
         };
         self.type_err(&format!("Cannot delete property '{name}' of {what}"))
     }
+    /// Un receptor como lo escribe V8 en `called on incompatible receiver`
+    /// (`Object::NoSideEffectsToString`), sin ejecutar codigo.
+    fn receiver_text(&mut self, v: Value) -> String {
+        let Some(o) = v.as_obj() else { return self.plain_text(v) };
+        if matches!(self.heap.obj(o).kind, Kind::Proxy(..)) {
+            return "[object Object]".into();
+        }
+        if self.heap.obj(o).flags & oflags::CALLABLE != 0 {
+            return self.function_snippet(o);
+        }
+        if matches!(self.heap.obj(o).kind, Kind::Error) {
+            let name = self.data_string(o, atom::NAME).unwrap_or_else(|| "Error".into());
+            return match self.data_string(o, atom::MESSAGE) {
+                Some(m) if !m.is_empty() => format!("{name}: {}", m.chars().take(64).collect::<String>()),
+                _ => name,
+            };
+        }
+        let to_string = self.plain_data(o, atom::TO_STRING).and_then(Value::as_obj);
+        let default = to_string
+            .is_some_and(|f| matches!(self.heap.obj(f).kind, Kind::Native(n, _) if std::ptr::fn_addr_eq(n, crate::builtins::object_to_string as NativeFn)));
+        if default
+            && let Some(c) = self.plain_data(o, atom::CONSTRUCTOR).and_then(Value::as_obj)
+            && self.heap.obj(c).flags & oflags::CALLABLE != 0
+            && let Some(n) = self.data_name(c)
+        {
+            return format!("#<{n}>");
+        }
+        let tag = match self.plain_data(o, sym::TO_STRING_TAG).and_then(Value::as_str) {
+            Some(t) => self.s(t).to_string().chars().take(64).collect(),
+            None => match self.typed_name(o) {
+                Some(n) => n.to_string(),
+                None => self.class_of(v).unwrap_or("Object").to_string(),
+            },
+        };
+        format!("[object {tag}]")
+    }
+    /// La propiedad de datos `key` de `o` o de su cadena de prototipos; nada si es un accesor.
+    fn plain_data(&mut self, o: ObjId, key: PropKey) -> Option<Value> {
+        let mut cur = o;
+        for _ in 0..32 {
+            if matches!(self.heap.obj(cur).kind, Kind::Proxy(..)) {
+                return None;
+            }
+            match self.own(cur, key) {
+                Own::Data(v, _) => return Some(v),
+                Own::Pending(_) => return self.materialize_data(cur, key).ok(),
+                Own::Acc(..) => return None,
+                Own::None => cur = self.heap.obj(cur).proto.as_obj()?,
+            }
+        }
+        None
+    }
     /// Un metodo llamado sobre un `this` que no es de su clase.
     pub(crate) fn incompatible(&mut self, method: &str, this: Value) -> Value {
-        let what = self.plain_text(this);
+        let what = self.receiver_text(this);
         self.type_err(&format!("Method {method} called on incompatible receiver {what}"))
     }
     /// Lo que se paso como funcion de vuelta y no lo es: V8 antepone el tipo de los primitivos.

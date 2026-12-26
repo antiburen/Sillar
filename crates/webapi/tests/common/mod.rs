@@ -142,6 +142,8 @@ pub struct Shared {
     /// El integrador ofrece los selectores de archivos, y lo que se le ha pedido (la peticion n
     /// es la de numero n).
     pub file_system: Cell<bool>,
+    /// El integrador guarda archivos del origen.
+    pub private_files: Cell<bool>,
     pub fs_calls: RefCell<Vec<rsm_webapi::fsaccess::FsCall>>,
 }
 
@@ -556,6 +558,9 @@ impl Host for TestHost {
     }
     fn file_system(&mut self) -> bool {
         self.0.file_system.get()
+    }
+    fn private_files(&mut self) -> bool {
+        self.0.private_files.get()
     }
     fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
         let mut calls = self.0.fs_calls.borrow_mut();

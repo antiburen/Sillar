@@ -326,9 +326,7 @@ fn request_video_frame(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     let n = this_media(cx, rt, call)?;
     need(cx, rt, call, 1, "requestVideoFrameCallback")?;
     if !is_callable(rt, call.arg(0)) {
-        return Err(
-            cx.type_error(rt, "Failed to execute 'requestVideoFrameCallback' on 'HTMLVideoElement': The callback provided as parameter 1 is not a function.")
-        );
+        return Err(cx.type_error(rt, "Failed to execute 'requestVideoFrameCallback' on 'HTMLVideoElement': parameter 1 is not of type 'Function'."));
     }
     let f = rt.root(call.arg(0));
     let id = {

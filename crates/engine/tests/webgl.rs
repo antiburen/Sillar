@@ -692,3 +692,29 @@ fn antialias_smooths_the_edges_of_the_canvas() {
     "#);
     assert_eq!(t.js("out"), "true,255,0 false,255,0 true,4,1,0 false,0,0,0 true true,255,0,0 true false,0,0,0");
 }
+
+/// `getContext` convierte las opciones a `WebGLContextAttributes` antes de mirar el modo del
+/// lienzo (HTML, "convert rendering context options"), leyendo en el orden de WebIDL.
+#[test]
+fn context_attributes_are_read_before_the_context_mode() {
+    let mut t = gl2();
+    let r = t.js(r#"
+        const names = ['alpha', 'antialias', 'depth', 'desynchronized', 'failIfMajorPerformanceCaveat', 'powerPreference', 'premultipliedAlpha', 'preserveDrawingBuffer', 'stencil'];
+        const read = [];
+        const spy = {};
+        for (const n of names.slice().reverse()) Object.defineProperty(spy, n, { get() { read.push(n); } });
+        const gl1 = document.createElement('canvas'), flat = document.createElement('canvas');
+        gl1.getContext('webgl'); flat.getContext('2d');
+        const runs = c => { read.length = 0; const x = c.getContext('webgl', spy); return [read.join() === names.join(), x === null].join(); };
+        const bad = c => { try { c.getContext('webgl', { powerPreference: 'turbo' }); return 'nada'; } catch (e) { return e.name; } };
+        const given = document.createElement('canvas'); given.transferControlToOffscreen();
+        read.length = 0;
+        let moved; try { given.getContext('webgl', spy); } catch (e) { moved = [e.name, read.length].join(); }
+        // Un `OffscreenCanvas` transferido (detached): se leen y despues, el error.
+        const gone = new OffscreenCanvas(1, 1); new MessageChannel().port1.postMessage(gone, [gone]);
+        read.length = 0;
+        let detached; try { gone.getContext('webgl', spy); } catch (e) { detached = [e.name, read.length].join(); }
+        [runs(gl1), runs(flat), runs(document.createElement('canvas')), bad(document.createElement('canvas')), bad(flat), moved, detached].join(' ')
+        "#);
+    assert_eq!(r, "true,false true,true true,false TypeError TypeError InvalidStateError,9 InvalidStateError,9");
+}

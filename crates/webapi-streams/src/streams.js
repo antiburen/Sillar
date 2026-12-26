@@ -1986,6 +1986,12 @@
         error: bad,
       })));
     },
+    // `textStream()` de un cuerpo, sin pasar por nada que la pagina pueda cambiar.
+    textStream: stream => {
+      const t = PAIR.get(new TextDecoderStream()).t, transform = slots(TS, t);
+      handled(pipe(slots(RS, stream), transform.writable, false, false, false, undefined));
+      return transform.readable.obj;
+    },
     // Para Cache Storage (`read_boxed`): los bytes en una caja sin prototipo.
     boxStream: stream => sealed(upon(readAll(stream), box => ({ __proto__: null, v: apply(taBuffer, box.v, []) }))),
     consumeStream: (stream, method, headers) => {

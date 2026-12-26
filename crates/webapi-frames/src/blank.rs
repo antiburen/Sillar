@@ -28,13 +28,14 @@
 use rsm_dom::{Document, NodeData, NodeId};
 use rsm_js::{RealmId, Runtime, Value};
 use rsm_webapi_core::blank::{
-    BLANK_CONTEXT, Child, adopt, children, close, forward, forward_socket, forwarded_socket, frame_sandbox, in_realm, is_blank_frame, is_retired, kid,
-    kid_nodes, open_channel, renew_sandbox, root, unforward, up,
+    BLANK_CONTEXT, Child, adopt, children, close, forward, forward_files, forward_socket, forwarded_socket, frame_sandbox, in_realm, is_blank_frame,
+    is_retired, kid, kid_nodes, open_channel, renew_sandbox, root, unforward, up,
 };
 use rsm_webapi_core::cx::{Cx, DocSlot, Res};
 use rsm_webapi_core::global::Install;
 use rsm_webapi_host::canvas_api::CanvasBackend;
 use rsm_webapi_host::csp::Policy;
+use rsm_webapi_host::fsaccess::FsCall;
 use rsm_webapi_host::gl_backend::WebGlBackend;
 use rsm_webapi_host::host::{
     BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, CoordOp, Destination, DigestAlgorithm, FetchRequest,
@@ -822,10 +823,24 @@ impl Host for BlankHost {
     fn device_allowed(&mut self, what: rsm_webapi_host::devices::Policy) -> bool {
         self.with(false, |h| h.device_allowed(what))
     }
-    // Los nombres existen como en los demas marcos; el documento en blanco no abre selectores
-    // (`fs_call` no se reenvia).
+    // Los selectores y los archivos del origen, como en la pagina.
     fn file_system(&mut self) -> bool {
         self.with(false, |h| h.file_system())
+    }
+    fn private_files(&mut self) -> bool {
+        self.with(false, |h| h.private_files())
+    }
+    /// Como `fetch`: lo pide la ventana de verdad y la respuesta es de este documento. Solo con su
+    /// mismo origen, que es al que el navegador concede.
+    fn fs_call(&mut self, call: FsCall) -> Option<u32> {
+        let (cx, top) = self.live()?;
+        let origin = cx.page.borrow().origin();
+        if origin.is_opaque() || origin != top.page.borrow().origin() {
+            return None;
+        }
+        let id = top.host.try_borrow_mut().ok()?.fs_call(call)?;
+        forward_files(&top, id, Child { cx, realm: self.realm });
+        Some(id)
     }
     fn cookie_get(&mut self) -> String {
         self.with(String::new(), |h| h.cookie_get())

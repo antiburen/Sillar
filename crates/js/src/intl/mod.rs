@@ -332,7 +332,7 @@ impl Runtime {
             let s = rt.to_rust_string(v)?;
             match locale::canonical(&s) {
                 Some(c) => Ok(c),
-                None => Err(rt.range_err(&format!("Incorrect locale information provided: {}", s.chars().take(64).collect::<String>()))),
+                None => Err(rt.range_err(&format!("Invalid language tag: {}", s.chars().take(64).collect::<String>()))),
             }
         };
         if v.is_string() || matches!(self.intl_state(v), Some(State::Locale(_))) {

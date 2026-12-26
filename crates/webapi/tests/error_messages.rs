@@ -70,3 +70,29 @@ fn los_errores_de_clonado_dicen_que_no_se_pudo_clonar() {
         "#,
     );
 }
+
+/// Textos de error contrastados con Chrome.
+#[test]
+fn los_textos_de_error_como_chrome() {
+    let (mut w, shared) = window();
+    shared.canvas.set(true);
+    check(
+        &mut w,
+        r#"
+        const err = f => { try { f() } catch (e) { return e.name + ': ' + e.message } return 'nada' };
+        const el = document.createElement('div');
+        eq(err(() => el.appendChild(null)), "TypeError: Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.");
+        eq(err(() => new Response(null, { status: 99 })), "RangeError: Failed to construct 'Response': The status provided (99) is outside the range [200, 599].");
+        eq(err(() => new URL('x')), "TypeError: Failed to construct 'URL': Invalid URL");
+        eq(err(() => new URL('x', 'y')), "TypeError: Failed to construct 'URL': Invalid base URL");
+        eq(err(() => { new URL('http://a/').href = 'x' }), "TypeError: Failed to set the 'href' property on 'URL': Invalid URL");
+        const source = "The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.";
+        const c2d = document.createElement('canvas').getContext('2d');
+        eq(err(() => c2d.drawImage({}, 0, 0)), "TypeError: Failed to execute 'drawImage' on 'CanvasRenderingContext2D': " + source);
+        eq(err(() => c2d.createPattern({}, '')), "TypeError: Failed to execute 'createPattern' on 'CanvasRenderingContext2D': " + source);
+        for (const name of ['MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'PerformanceObserver'])
+            eq(err(() => new globalThis[name](1)), `TypeError: Failed to construct '${name}': parameter 1 is not of type 'Function'.`);
+        eq(err(() => queueMicrotask(1)), "TypeError: Failed to execute 'queueMicrotask' on 'Window': parameter 1 is not of type 'Function'.");
+        "#,
+    );
+}

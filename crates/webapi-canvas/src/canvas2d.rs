@@ -1262,6 +1262,10 @@ fn get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "getContext")?;
     let kind = arg_str(cx, rt, call, 0)?;
     let el = cx.wrap(rt, n)?;
+    // WebGL lee sus opciones antes de mirar el modo, como los demas con `settings`.
+    if matches!(kind.as_str(), "webgl" | "experimental-webgl" | "webgl2") {
+        return (crate::areas::areas().webgl_context)(cx, rt, Some(n), el, call.arg(1), kind == "webgl2");
+    }
     let settings = settings(cx, rt, &kind, call.arg(1))?;
     let existing = cx.slot_get(rt, el, "ctx")?;
     let mode = cx.slot_get(rt, el, "mode")?;
@@ -1272,12 +1276,6 @@ fn get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             "InvalidStateError",
             "Failed to execute 'getContext' on 'HTMLCanvasElement': Cannot get context from a canvas that has transferred its control to offscreen.",
         ));
-    }
-    if matches!(kind.as_str(), "webgl" | "experimental-webgl") {
-        return (crate::areas::areas().webgl_context)(cx, rt, Some(n), el, existing, mode, call.arg(1), false);
-    }
-    if kind == "webgl2" {
-        return (crate::areas::areas().webgl_context)(cx, rt, Some(n), el, existing, mode, call.arg(1), true);
     }
     if kind == "bitmaprenderer" {
         match mode.as_number() {
@@ -1454,7 +1452,7 @@ fn to_blob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     need(cx, rt, call, 1, "toBlob")?;
     if !is_callable(rt, call.arg(0)) {
-        return Err(cx.type_error(rt, "Failed to execute 'toBlob' on 'HTMLCanvasElement': The callback provided as parameter 1 is not a function."));
+        return Err(cx.type_error(rt, "Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'Function'."));
     }
     let mime = mime_arg(cx, rt, call.arg(1))?;
     let q = quality_arg(call.arg(2));
@@ -1526,15 +1524,16 @@ fn offscreen_get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResu
     if !matches!(kind.as_str(), "2d" | "webgl" | "webgl2" | "bitmaprenderer" | "webgpu") {
         return Err(cx.type_error(rt, &format!("Failed to execute 'getContext' on 'OffscreenCanvas': The provided value '{kind}' is not a valid enum value of type OffscreenRenderingContextType.")));
     }
+    // Como en el `<canvas>`, WebGL lee sus opciones antes de mirar nada del lienzo.
+    if matches!(kind.as_str(), "webgl" | "webgl2") {
+        return (crate::areas::areas().webgl_context)(cx, rt, None, call.this, call.arg(1), kind == "webgl2");
+    }
     let settings = settings(cx, rt, &kind, call.arg(1))?;
     if s.borrow().detached {
         return Err(dom_err(cx, rt, "InvalidStateError", "Failed to execute 'getContext' on 'OffscreenCanvas': OffscreenCanvas object is detached."));
     }
     let existing = cx.slot_get(rt, call.this, "ctx")?;
     let mode = cx.slot_get(rt, call.this, "mode")?;
-    if matches!(kind.as_str(), "webgl" | "webgl2") {
-        return (crate::areas::areas().webgl_context)(cx, rt, None, call.this, existing, mode, call.arg(1), kind == "webgl2");
-    }
     if kind == "bitmaprenderer" {
         return match mode.as_number() {
             Some(5.0) => Ok(existing),
@@ -1963,10 +1962,6 @@ fn ctx_methods(c: Cls) -> Cls {
         .method("clip", 0, clip)
         .method("isPointInPath", 2, |cx, rt, call| point_in(cx, rt, call, false))
         .method("isPointInStroke", 2, |cx, rt, call| point_in(cx, rt, call, true))
-        .method("drawFocusIfNeeded", 1, |cx, rt, call| {
-            this_ctx(cx, rt, call)?;
-            UNDEF
-        })
         .method("fillText", 3, |cx, rt, call| text_op(cx, rt, call, false))
         .method("strokeText", 3, |cx, rt, call| text_op(cx, rt, call, true))
         .method("measureText", 1, measure_text)
@@ -2272,9 +2267,14 @@ fn bitmap_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u64> {
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let c = ctx_methods(Cls::new(cx, "CanvasRenderingContext2D"));
-    path_methods(c).obj(rt, reg);
-    let c = ctx_methods(Cls::new(cx, "OffscreenCanvasRenderingContext2D"));
-    path_methods(c).method("commit", 0, |_, _, _| UNDEF).obj(rt, reg);
+    // `CanvasUserInterface` es solo del lienzo del documento, no del de `OffscreenCanvas` (HTML).
+    path_methods(c)
+        .method("drawFocusIfNeeded", 1, |cx, rt, call| {
+            this_ctx(cx, rt, call)?;
+            UNDEF
+        })
+        .obj(rt, reg);
+    path_methods(ctx_methods(Cls::new(cx, "OffscreenCanvasRenderingContext2D"))).obj(rt, reg);
     let p = Cls::new(cx, "Path2D")
         .ctor(|cx, rt, call| {
             let mut b = Builder::default();

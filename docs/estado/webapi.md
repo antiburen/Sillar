@@ -87,6 +87,9 @@ opcional, que vendrá más adelante, podrá recortarlo; por defecto se comporta 
 - `screenX`/`screenY`, `outerWidth`/`outerHeight`: la posición y el tamaño reales de la ventana del navegador en px
   CSS, ya en el primer script de una pestaña nueva (antes valían los del viewport hasta el primer pintado). Revelan
   dónde está la ventana y, con `screen`, algo de la disposición de los monitores, igual que en Chrome.
+- `screen` es un `EventTarget` y da `change` (`onchange` solo en contextos seguros) cuando cambian el tamaño o el área
+  útil de la pantalla (también al cambiar la escala); el zoom y mover la ventana dentro de ella no. No existe `isExtended`, que diría si
+  hay varios monitores. El `screen` de un marco en blanco no avisa.
 
 Lo antiguo que Chrome 159 conserva (`compat/legacy.rs`), con sus formas: `webkitURL` y `WebKitMutationObserver` (las
 mismas interfaces), `styleMedia`, `window.external` (sus dos métodos tampoco hacen nada en Chrome), `offscreenBuffering`,
@@ -299,7 +302,8 @@ con tope de 256 MiB; `structuredClone` no transfiere flujos; sin `ReadableStream
 al constructor sin `new` da el mensaje del motor, no el de Chrome. web-platform-tests de `streams`, `compression`,
 `encoding/streams`, cuerpos de `fetch` y `FileAPI/blob`: 4 700 de 5 555 subpruebas (antes 2 237 de 5 454).
 El cuerpo de `Response` y `Request` sigue el estándar: mirar `body` no lo gasta (`bodyUsed` solo cambia al leer o cancelar el
-flujo), `clone()` lo bifurca y `text()`, `json()`... lo leen entero aunque la página ya tomara `body`. YouTube clona así la
+flujo), `clone()` lo bifurca y `text()`, `json()`... lo leen entero aunque la página ya tomara `body`. `textStream()` lo
+da como texto UTF-8 en un flujo (sin cuerpo, vacío), y `Blob` también. YouTube clona así la
 respuesta de `get_watch`; antes fallaba y la página del vídeo salía como «Conéctate a Internet».
 Un `ReadableStream` como cuerpo de una petición (también el `body` de un `Request` pasado como init, `fetch(url, request)`)
 no se sube: sin `duplex: 'half'` es un TypeError y, con él, `fetch` falla con «Failed to fetch». Es lo que hace Chrome por
@@ -579,7 +583,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - El constructor y el prototipo de las interfaces nativas se crean la primera vez que algo los usa (la página, un guion
   interno o el propio navegador al crear un objeto suyo), no al abrir el documento; lo que un guion ve es lo mismo.
 - Las interfaces escritas en JavaScript o con miembros puestos a mano toman la forma de WebIDL al terminar de instalar
-  la ventana (`webapi/src/idl.rs`), con los `length` de la IDL. Falta que `Screen` sea un `EventTarget`.
+  la ventana (`webapi/src/idl.rs`), con los `length` de la IDL.
 - `console`, los iteradores de las colecciones, `@@unscopables` y lo que solo hay en contexto seguro se ponen en
   `webapi/src/compat/shape.rs`, sin construir nada al abrir la ventana: cada cosa al construirse su interfaz
   (`Runtime::when_built`) y `console` al leerse. `console.context()` comparte contadores y relojes con `console`;

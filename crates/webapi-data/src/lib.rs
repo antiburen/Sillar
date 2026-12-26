@@ -213,7 +213,7 @@ fn url_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> Host
         match which {
             "href" => match Url::parse(&v) {
                 Ok(n) => u = n,
-                Err(_) => return Err(cx.type_error(rt, &format!("Failed to set the 'href' property on 'URL': Invalid URL '{v}'"))),
+                Err(_) => return Err(cx.type_error(rt, "Failed to set the 'href' property on 'URL': Invalid URL")),
             },
             "protocol" => u.set_protocol(&v),
             "username" => u.set_username(&v),
@@ -471,6 +471,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             fill_stream(cx, rt, s, b.bytes)?;
             Ok(s)
         })
+        .method("textStream", 0, |cx, rt, call| {
+            let b = this_blob(cx, rt, call)?;
+            let s = host_stream(cx, rt)?;
+            fill_stream(cx, rt, s, b.bytes)?;
+            stream_hook(cx, rt, "textStream", &[s])
+        })
         .obj(rt, reg);
     Cls::new(cx, "File")
         .parent(blob)
@@ -550,12 +556,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let b = arg_str(cx, rt, call, 1)?;
             match Url::parse(&b) {
                 Ok(u) => Some(u),
-                Err(_) => return Err(cx.type_error(rt, &format!("Failed to construct 'URL': Invalid base URL '{b}'"))),
+                Err(_) => return Err(cx.type_error(rt, "Failed to construct 'URL': Invalid base URL")),
             }
         };
         let u = match Url::parse_with_base(&s, base.as_ref()) {
             Ok(u) => u,
-            Err(_) => return Err(cx.type_error(rt, &format!("Failed to construct 'URL': Invalid URL '{s}'"))),
+            Err(_) => return Err(cx.type_error(rt, "Failed to construct 'URL': Invalid URL")),
         };
         let q = u.query().map(UrlSearchParams::parse).unwrap_or_default();
         let c = cx.c().get("URL");

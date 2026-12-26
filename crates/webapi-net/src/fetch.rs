@@ -305,6 +305,74 @@ fn consume(cx: &Cx, rt: &mut Runtime, this: Value, how: u8) -> HostResult {
     }
 }
 
+/// El getter `body`.
+fn body_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let Some(d) = cx.obj_data(rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
+    let Some((body, _)) = body_of(cx, d) else { return Err(cx.type_error(rt, "Illegal invocation")) };
+    if matches!(body, Body::None) {
+        return Ok(Value::NULL);
+    }
+    let cached = cx.slot_get(rt, call.this, "stream")?;
+    if cached.is_object() {
+        return Ok(cached);
+    }
+    let s = data::host_stream(cx, rt)?;
+    cx.slot_set(rt, call.this, "stream", s)?;
+    cx.slot_set(rt, call.this, "netStream", s)?;
+    if matches!(body, Body::Pending) {
+        // Antes de encolar lo que ya habia llegado, para que tambien cuente.
+        let request = cx.slot_get(rt, call.this, SLOT_REQUEST)?;
+        if !request.is_undefined() {
+            data::host_paced(cx, rt, s, request)?;
+        }
+    }
+    match body {
+        Body::Bytes(b) => data::fill_stream(cx, rt, s, b)?,
+        Body::Pending => {
+            let partial = match cx.s.borrow_mut().objs.get_mut(d) {
+                Some(ObjData::Response(r)) => std::mem::take(&mut r.partial),
+                _ => Vec::new(),
+            };
+            if !partial.is_empty() {
+                let ch = data::uint8(cx, rt, &partial)?;
+                data::stream_enqueue(cx, rt, s, ch)?;
+            }
+        }
+        Body::Failed => {
+            let e = cx.type_error(rt, "Failed to fetch");
+            data::stream_error(cx, rt, s, e)?;
+        }
+        Body::None => {}
+    }
+    Ok(s)
+}
+
+/// `textStream()`: el cuerpo como texto UTF-8 en un flujo.
+fn text_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let Some((d, (body, used))) = cx.obj_data(rt, call.this).and_then(|d| Some((d, body_of(cx, d)?))) else {
+        return Err(cx.type_error(rt, "Illegal invocation"));
+    };
+    let taken = cx.slot_get(rt, call.this, "stream")?;
+    let (locked, disturbed) = if taken.is_object() { data::stream_usage(cx, rt, taken)? } else { (false, false) };
+    if used || disturbed {
+        return Err(cx.type_error(rt, "body stream already read"));
+    }
+    if locked {
+        return Err(cx.type_error(rt, "body stream is locked"));
+    }
+    // Sin cuerpo, un flujo vacio cada vez, y nada queda gastado.
+    let s = if matches!(body, Body::None) {
+        let s = data::host_stream(cx, rt)?;
+        data::stream_close(cx, rt, s)?;
+        s
+    } else {
+        let s = body_stream(cx, rt, call)?;
+        mark_used(cx, d);
+        s
+    };
+    data::stream_hook(cx, rt, "textStream", &[s])
+}
+
 fn body_mixin(c: Cls) -> Cls {
     c.method("text", 0, |cx, rt, call| consume(cx, rt, call.this, 0))
         .method("arrayBuffer", 0, |cx, rt, call| consume(cx, rt, call.this, 1))
@@ -318,46 +386,8 @@ fn body_mixin(c: Cls) -> Cls {
             let disturbed = s.is_object() && data::stream_usage(cx, rt, s)?.1;
             boolean(d.is_some_and(|x| x.1) || disturbed)
         })
-        .getter("body", |cx, rt, call| {
-            let Some(d) = cx.obj_data(rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
-            let Some((body, _)) = body_of(cx, d) else { return Err(cx.type_error(rt, "Illegal invocation")) };
-            if matches!(body, Body::None) {
-                return Ok(Value::NULL);
-            }
-            let cached = cx.slot_get(rt, call.this, "stream")?;
-            if cached.is_object() {
-                return Ok(cached);
-            }
-            let s = data::host_stream(cx, rt)?;
-            cx.slot_set(rt, call.this, "stream", s)?;
-            cx.slot_set(rt, call.this, "netStream", s)?;
-            if matches!(body, Body::Pending) {
-                // Antes de encolar lo que ya habia llegado, para que tambien cuente.
-                let request = cx.slot_get(rt, call.this, SLOT_REQUEST)?;
-                if !request.is_undefined() {
-                    data::host_paced(cx, rt, s, request)?;
-                }
-            }
-            match body {
-                Body::Bytes(b) => data::fill_stream(cx, rt, s, b)?,
-                Body::Pending => {
-                    let partial = match cx.s.borrow_mut().objs.get_mut(d) {
-                        Some(ObjData::Response(r)) => std::mem::take(&mut r.partial),
-                        _ => Vec::new(),
-                    };
-                    if !partial.is_empty() {
-                        let ch = data::uint8(cx, rt, &partial)?;
-                        data::stream_enqueue(cx, rt, s, ch)?;
-                    }
-                }
-                Body::Failed => {
-                    let e = cx.type_error(rt, "Failed to fetch");
-                    data::stream_error(cx, rt, s, e)?;
-                }
-                Body::None => {}
-            }
-            Ok(s)
-        })
+        .getter("body", body_stream)
+        .method("textStream", 0, text_stream)
 }
 
 // ---- Request ----

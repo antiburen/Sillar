@@ -738,10 +738,8 @@ fn errores_con_textos_enormes_acotados() {
         ),
         ("var o = {}; try { eval('new o.' + 'a'.repeat(1 << 20) + '()') } catch (e) { e.message }".into(), "undefined is not a constructor".into()),
         ("try { new RegExp('('.repeat(5000)) } catch (e) { e.message.length < 300 && e.message.includes('...<omitted>...') }".into(), "true".into()),
-        (
-            "try { new Intl.Locale('!'.repeat(100000)) } catch (e) { e.message.length }".into(),
-            format!("{}", "Incorrect locale information provided: ".len() + 64),
-        ),
+        ("try { new Intl.Locale('!'.repeat(100000)) } catch (e) { e.message.length }".into(), format!("{}", "Incorrect locale information provided".len())),
+        ("try { Intl.getCanonicalLocales('!'.repeat(100000)) } catch (e) { e.message.length }".into(), format!("{}", "Invalid language tag: ".len() + 64)),
         (
             "try { new Intl.Collator('en', { usage: 'u'.repeat(100000) }) } catch (e) { e.message.length }".into(),
             format!("{}", "Value  out of range for Intl option usage".len() + 64),

@@ -37,6 +37,9 @@ pub struct Blank {
     /// respuesta llega aqui y es de ellas. Lo mismo sus `WebSocket`.
     forwarded: RefCell<HashMap<RequestId, Child>>,
     sockets: RefCell<HashMap<WsId, Child>>,
+    /// Lo mismo de sus archivos (`fs_call`), por su numero de peticion y hasta la respuesta,
+    /// tambien si su marco ya salio.
+    files: RefCell<HashMap<u32, Child>>,
     /// Los documentos en blanco que hablan con el navegador (IndexedDB, Cache Storage) por esta,
     /// por su numero de contexto.
     channels: RefCell<HashMap<u32, Child>>,
@@ -209,6 +212,19 @@ pub fn forwarded(cx: &Cx, id: RequestId, end: bool) -> Option<Child> {
 #[doc(hidden)] // para rsm-webapi-frames
 pub fn unforward(cx: &Cx, id: RequestId) {
     cx.blank.forwarded.borrow_mut().remove(&id);
+}
+
+/// Como [`forward`], de una peticion de archivos.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn forward_files(cx: &Cx, request: u32, child: Child) {
+    cx.blank.files.borrow_mut().insert(request, child);
+}
+
+/// Como [`forwarded`], de una peticion de archivos.
+#[doc(hidden)] // para rsm-webapi-fsaccess
+pub fn forwarded_files(cx: &Cx, request: u32, end: bool) -> Option<Child> {
+    let mut m = cx.blank.files.borrow_mut();
+    if end { m.remove(&request) } else { m.get(&request).cloned() }
 }
 
 /// Como [`forward`], de un `WebSocket`.

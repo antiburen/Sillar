@@ -2883,15 +2883,8 @@ const NOT_IN_SHARED_WORKERS: &[&str] = &[
 ];
 
 /// Interfaces que solo existen en los workers.
-const WORKER_ONLY: &[&str] = &[
-    "WorkerGlobalScope",
-    "DedicatedWorkerGlobalScope",
-    "SharedWorkerGlobalScope",
-    "WorkerNavigator",
-    "WorkerLocation",
-    "OffscreenCanvasRenderingContext2D",
-    "FileReaderSync",
-];
+const WORKER_ONLY: &[&str] =
+    &["WorkerGlobalScope", "DedicatedWorkerGlobalScope", "SharedWorkerGlobalScope", "WorkerNavigator", "WorkerLocation", "FileReaderSync"];
 
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let et = reg.get("EventTarget");

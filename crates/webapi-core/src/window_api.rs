@@ -695,6 +695,54 @@ fn geometry(cx: &Cx) -> Geometry {
     }
 }
 
+const COLOR_DEPTH: u8 = 24;
+
+/// Donde se guarda, en el global, lo que `screen` ensenaba la ultima vez que se miro.
+const SCREEN_SEEN: &str = "screenSeen";
+
+/// Los atributos de `Screen` que pueden cambiar (Window Management: `change` es del cambio de uno
+/// de ellos). Nada si el integrador no dio la pantalla: la que se inventa del viewport no avisa.
+fn screen_state(cx: &Cx) -> Option<String> {
+    cx.host().screen_info()?;
+    let Geometry { screen: s, avail: a, .. } = geometry(cx);
+    Some(format!("{} {} {} {} {} {}", s.width, s.height, a.x, a.y, a.width, a.height))
+}
+
+/// `window.screen`. Al crearlo se apunta lo que ensena: antes nadie podia escuchar sus cambios.
+fn screen_object(cx: &Cx, rt: &mut Runtime) -> HostResult {
+    let g = rt.global_object();
+    let fresh = !cx.slot_get(rt, g, "screen")?.is_object();
+    let v = plain(cx, rt, "Screen", "screen")?;
+    if fresh {
+        remember_screen(cx, rt)?;
+    }
+    Ok(v)
+}
+
+/// Apunta lo que ensena la pantalla; dice si habia algo apuntado y era distinto.
+fn remember_screen(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
+    let Some(now) = screen_state(cx) else { return Ok(false) };
+    let g = rt.global_object();
+    let seen = cx.slot_get(rt, g, SCREEN_SEEN)?;
+    let changed = seen.is_string() && to_str(cx, rt, seen)?.as_str() != now;
+    let now = rt.string(&now)?;
+    cx.slot_set(rt, g, SCREEN_SEEN, now)?;
+    Ok(changed)
+}
+
+/// Pudo cambiar la pantalla: `change` en `screen` si cambio lo que ensena.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn screen_changed(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    let g = rt.global_object();
+    let screen = cx.slot_get(rt, g, "screen")?;
+    if !screen.is_object() || !remember_screen(cx, rt)? {
+        return Ok(());
+    }
+    let t = events::target_of(cx, rt, screen)?;
+    let (ev, d) = events::new_trusted_event(cx, rt, "Event", "change", false, false)?;
+    events::dispatch(cx, rt, t, screen, ev, d).map(drop)
+}
+
 fn screen_size(cx: &Cx) -> (f64, f64) {
     let s = geometry(cx).screen;
     (s.width, s.height)
@@ -801,17 +849,20 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     // (tambien las que pide un `window.open` con medidas) como ventana normal, con sus barras.
     Cls::new(cx, "BarProp").getter("visible", |_, _, _| boolean(true)).obj(rt, reg);
     (crate::areas::areas().plugins_register)(cx, rt, reg)?;
-    Cls::new(cx, "Screen")
-        .getter("width", |cx, _, _| num(screen_size(cx).0))
-        .getter("height", |cx, _, _| num(screen_size(cx).1))
+    let screen = Cls::new(cx, "Screen")
+        .parent(reg.get("EventTarget"))
         .getter("availWidth", |cx, _, _| num(geometry(cx).avail.width))
         .getter("availHeight", |cx, _, _| num(geometry(cx).avail.height))
+        .getter("width", |cx, _, _| num(screen_size(cx).0))
+        .getter("height", |cx, _, _| num(screen_size(cx).1))
+        .getter("colorDepth", |_, _, _| num(f64::from(COLOR_DEPTH)))
+        .getter("pixelDepth", |_, _, _| num(f64::from(COLOR_DEPTH)))
         .getter("availLeft", |cx, _, _| num(geometry(cx).avail.x))
         .getter("availTop", |cx, _, _| num(geometry(cx).avail.y))
-        .getter("colorDepth", |_, _, _| num(24.0))
-        .getter("pixelDepth", |_, _, _| num(24.0))
-        .getter("orientation", win_obj("ScreenOrientation", "screenOrientation"))
-        .obj(rt, reg);
+        .getter("orientation", win_obj("ScreenOrientation", "screenOrientation"));
+    // `onchange` es `[SecureContext]`. `isExtended` no esta: diria si hay varios monitores.
+    let screen = if crate::page::secure_context(cx) { events::handler_props(screen, &["change"]) } else { screen };
+    screen.obj(rt, reg);
     // Orientacion de una pantalla de escritorio: la del viewport redondeado, sin giro ni bloqueo.
     let orientation = Cls::new(cx, "ScreenOrientation")
         .parent(reg.get("EventTarget"))
@@ -1099,7 +1150,7 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .getter("history", win_obj("History", "history"))
         .getter("navigator", win_obj("Navigator", "navigator"))
         .getter("clientInformation", win_obj("Navigator", "navigator"))
-        .getter("screen", win_obj("Screen", "screen"))
+        .getter("screen", |cx, rt, _| screen_object(cx, rt))
         .getter("performance", win_obj("Performance", "performance"))
         .getter("crypto", win_obj("Crypto", "crypto"))
         .getter("trustedTypes", |cx, rt, call| (crate::areas::areas().trusted_types)(cx, rt, call))

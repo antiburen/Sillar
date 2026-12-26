@@ -23,6 +23,7 @@ use rsm_js::{CallInfo, Runtime, Value};
 use rsm_webapi_core::bind::{call, get, to_str};
 use rsm_webapi_core::cx::{Cx, Res};
 use rsm_webapi_core::data::{BlobData, blob_of, new_blob, reject_shared, stream_hook};
+use rsm_webapi_core::eventloop::queue_task;
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_core::worker;
 use rsm_webapi_host::files::BlobBytes;
@@ -196,9 +197,6 @@ fn send(cx: &Cx, request: FsCall) -> Res<Value> {
             answer(cx, id, a);
             id
         })
-    } else if rsm_webapi_core::blank::is_blank_frame(cx) {
-        // El documento en blanco de un marco no tiene canal con el navegador.
-        None
     } else {
         cx.host().fs_call(request)
     };
@@ -368,7 +366,19 @@ fn blank(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
 /// Respuesta del navegador a la peticion `request`, que se atiende en una tarea.
 #[doc(hidden)]
 pub fn answer(cx: &Cx, request: u32, answer: FsAnswer) {
-    rsm_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, request, answer)));
+    let more = matches!(answer, FsAnswer::Entries { more: true, .. });
+    // Lo que pidio por esta ventana el documento en blanco de un marco es suyo.
+    let Some(child) = rsm_webapi_core::blank::forwarded_files(cx, request, !more) else {
+        return queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, request, answer)));
+    };
+    if rsm_webapi_core::blank::is_retired(&child.cx) {
+        // Sin documento que lo cierre, un escritor dejaria el archivo tomado.
+        if let FsAnswer::Writer { writer, .. } = answer {
+            let _ = cx.host().fs_call(FsCall::Discard { writer });
+        }
+        return;
+    }
+    queue_task(cx, Box::new(move |_, rt| rsm_webapi_core::blank::in_realm(rt, child.realm, |rt| deliver(&child.cx, rt, request, answer))));
 }
 
 fn entries(cx: &Cx, rt: &mut Runtime, list: Vec<FsEntry>) -> Res<Value> {

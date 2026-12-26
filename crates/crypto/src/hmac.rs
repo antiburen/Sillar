@@ -179,8 +179,28 @@ fn derive_len(length: Option<u32>) -> Result<usize, Error> {
     }
 }
 
-pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>, Error> {
+/// Bytes que daria `deriveBits` en HKDF y PBKDF2 con estos parametros, o por que no puede.
+pub fn check_derive(n: &Normalized, length: Option<u32>) -> Result<usize, Error> {
     let len = derive_len(length)?;
+    let hash = n.hash()?;
+    if n.alg == Alg::Hkdf && len > 255 * hash.len() {
+        return Err(Error::Operation("The length is too large for HKDF"));
+    }
+    if n.alg == Alg::Pbkdf2 {
+        let iterations = n.num("iterations").unwrap_or(0);
+        if iterations == 0 {
+            return Err(Error::Operation("The iterations must not be zero"));
+        }
+        let blocks = len.div_ceil(hash.len()) as u64;
+        if len > MAX_PBKDF2_BYTES || (iterations as u64).saturating_mul(blocks) > MAX_PBKDF2_WORK {
+            return Err(Error::Operation("The PBKDF2 parameters are too large"));
+        }
+    }
+    Ok(len)
+}
+
+pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>, Error> {
+    let len = check_derive(n, length)?;
     let hash = n.hash()?;
     let ikm = key.secret()?;
     let salt = n.bytes("salt").unwrap_or(&[]);
@@ -188,13 +208,6 @@ pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>,
         Alg::Hkdf => hkdf(hash, ikm, salt, n.bytes("info").unwrap_or(&[]), len),
         Alg::Pbkdf2 => {
             let iterations = n.num("iterations").unwrap_or(0);
-            if iterations == 0 {
-                return Err(Error::Operation("The iterations must not be zero"));
-            }
-            let blocks = len.div_ceil(hash.len()) as u64;
-            if len > MAX_PBKDF2_BYTES || (iterations as u64).saturating_mul(blocks) > MAX_PBKDF2_WORK {
-                return Err(Error::Operation("The PBKDF2 parameters are too large"));
-            }
             let mut out = vec![0u8; len];
             if len > 0 {
                 let stop = STOP.with_borrow(Clone::clone);

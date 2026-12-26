@@ -330,6 +330,7 @@ Observable - subscribe from takeUntil map filter take drop flatMap switchMap ins
 OfflineAudioCompletionEvent Event renderedBuffer
 OfflineAudioContext BaseAudioContext startRendering resume suspend close length oncomplete
 OffscreenCanvas EventTarget width height getContext transferToImageBitmap convertToBlob oncontextlost oncontextrestored
+OffscreenCanvasRenderingContext2D - canvas getContextAttributes save restore reset isContextLost scale rotate translate transform getTransform setTransform resetTransform globalAlpha globalCompositeOperation imageSmoothingEnabled imageSmoothingQuality strokeStyle fillStyle createLinearGradient createRadialGradient createConicGradient createPattern shadowOffsetX shadowOffsetY shadowBlur shadowColor filter clearRect fillRect strokeRect beginPath fill stroke clip isPointInPath isPointInStroke fillText strokeText measureText drawImage createImageData getImageData putImageData lineWidth lineCap lineJoin miterLimit setLineDash getLineDash lineDashOffset lang font textAlign textBaseline direction letterSpacing fontKerning fontStretch fontVariantCaps textRendering wordSpacing closePath moveTo lineTo quadraticCurveTo bezierCurveTo arcTo rect roundRect arc ellipse
 Origin - from opaque isSameOrigin isSameSite
 OscillatorNode AudioScheduledSourceNode type frequency detune setPeriodicWave
 PageRevealEvent Event viewTransition
@@ -476,7 +477,7 @@ SVGViewElement SVGElement viewBox preserveAspectRatio
 Sanitizer - get allowElement removeElement replaceElementWithChildren allowProcessingInstruction removeProcessingInstruction allowAttribute removeAttribute setComments setDataAttributes setJavascriptURLs removeUnsafe
 Scheduler - postTask yield
 Scheduling - isInputPending
-Screen - availWidth availHeight width height colorDepth pixelDepth orientation isExtended onchange
+Screen EventTarget availWidth availHeight width height colorDepth pixelDepth orientation isExtended onchange
 ScreenOrientation EventTarget lock unlock type angle onchange
 ScriptProcessorNode AudioNode onaudioprocess bufferSize
 SecurityPolicyViolationEvent Event documentURI referrer blockedURI effectiveDirective violatedDirective originalPolicy sourceFile sample disposition statusCode lineNumber columnNumber

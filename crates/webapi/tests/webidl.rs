@@ -47,9 +47,13 @@ fn literal(s: &str) -> String {
 
 /// Erratas de los IDL publicados. Scroll Snap 2 declara `onsnapchanged` y `onsnapchanging`, pero
 /// sus sucesos son `scrollsnapchange` y `scrollsnapchanging`, y su apendice A nombra los
-/// manejadores como ellos.
-const ERRATA: &[(&str, &str)] =
-    &[("EventHandler onsnapchanged;", "EventHandler onscrollsnapchange;"), ("EventHandler onsnapchanging;", "EventHandler onscrollsnapchanging;")];
+/// manejadores como ellos. Window Management hace de `Screen` un `EventTarget` (sobre el da
+/// `change`), pero una interfaz parcial no puede decir de quien hereda y lo deja en un comentario.
+const ERRATA: &[(&str, &str)] = &[
+    ("EventHandler onsnapchanged;", "EventHandler onscrollsnapchange;"),
+    ("EventHandler onsnapchanging;", "EventHandler onscrollsnapchanging;"),
+    ("\ninterface Screen {", "\ninterface Screen : EventTarget {"),
+];
 
 fn idl(root: &Path) -> String {
     let mut files: Vec<_> = std::fs::read_dir(root.join("interfaces"))

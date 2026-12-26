@@ -366,6 +366,19 @@ impl Runtime {
         }
         Err(self.type_err("this is not a typed array."))
     }
+    /// Los metodos que V8 escribe aparte nombran el receptor que no es un typed array; los demas
+    /// dicen `this is not a typed array.`, como los de [`Runtime::valid_typed`].
+    pub(super) fn typed_receiver(&mut self, v: Value, method: &str) -> Res<ObjId> {
+        match v.as_obj() {
+            Some(o) if matches!(self.heap.obj(o).kind, Kind::Typed(_)) => Ok(o),
+            _ => Err(self.incompatible(&format!("%TypedArray%.prototype.{method}"), v)),
+        }
+    }
+    /// El nombre de la clase de un typed array.
+    pub(crate) fn typed_name(&self, o: ObjId) -> Option<&'static str> {
+        let Kind::Typed(t) = &self.heap.obj(o).kind else { return None };
+        KINDS.iter().find(|k| k.0 == t.kind).map(|k| k.2)
+    }
     /// TypedArraySpeciesCreate con una longitud.
     fn typed_species(&mut self, o: ObjId, t: &TypedData, len: usize) -> Res<(ObjId, TypedData)> {
         let default = KINDS.iter().find(|k| k.0 == t.kind).map_or(P::Uint8, |k| k.1);
@@ -503,7 +516,10 @@ fn typed_getter(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
     let o = match a.this.as_obj() {
         Some(o) if matches!(rt.heap.obj(o).kind, Kind::Typed(_)) => o,
-        _ => return Err(rt.type_err("this is not a typed array.")),
+        _ => {
+            let name = ["get %TypedArray%.prototype.buffer", "get TypedArray.prototype.byteLength", "get TypedArray.prototype.byteOffset"];
+            return Err(rt.incompatible(name.get(which as usize).copied().unwrap_or("get TypedArray.prototype.length"), a.this));
+        }
     };
     let Some(t) = rt.tdata(o) else { return Ok(Value::UNDEFINED) };
     let len = rt.typed_len(o);
@@ -521,9 +537,13 @@ fn typed_tag(rt: &mut Runtime, a: Args) -> Res<Value> {
     let name = KINDS.iter().find(|k| k.0 == t.kind).map_or("", |k| k.2);
     Ok(rt.str(name))
 }
+/// Los de `Array.prototype` que valen para un typed array, con su longitud.
+const GENERIC: [(&str, u32); 3] = [("at", 1), ("join", 1), ("toLocaleString", 0)];
+
 /// Metodo generico de Array aplicado tras validar el receptor.
 fn typed_generic(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let (_, f) = rt.fn_data(&a);
+    let (which, f) = rt.fn_data(&a);
+    rt.typed_receiver(a.this, GENERIC.get(which as usize).map_or("at", |g| g.0))?;
     let (o, _) = rt.valid_typed(a.this)?;
     let args = rt.args_vec(&a);
     // El metodo de Array usa la longitud interna, no la propiedad `length`.
@@ -666,6 +686,7 @@ fn typed_set_method(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::UNDEFINED)
 }
 fn typed_slice(rt: &mut Runtime, a: Args) -> Res<Value> {
+    rt.typed_receiver(a.this, "slice")?;
     let (o, t) = rt.valid_typed(a.this)?;
     let len = rt.typed_len(o);
     let start = rt.rel_index(rt.arg(&a, 0), len, 0)?;
@@ -694,10 +715,7 @@ fn typed_slice(rt: &mut Runtime, a: Args) -> Res<Value> {
     Ok(Value::obj(out))
 }
 fn typed_subarray(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let o = match a.this.as_obj() {
-        Some(o) if matches!(rt.heap.obj(o).kind, Kind::Typed(_)) => o,
-        _ => return Err(rt.type_err("this is not a typed array.")),
-    };
+    let o = rt.typed_receiver(a.this, "subarray")?;
     let Some(t) = rt.tdata(o) else { return Ok(Value::UNDEFINED) };
     let len = rt.typed_len(o);
     let start = rt.rel_index(rt.arg(&a, 0), len, 0)?;
@@ -800,10 +818,10 @@ pub(super) fn init(rt: &mut Runtime) {
     }
     rt.accessor(tp, sym::TO_STRING_TAG, "[Symbol.toStringTag]", Some(typed_tag), None);
     let ap = rt.proto(P::Array);
-    for (n, len) in [("at", 1), ("join", 1), ("toLocaleString", 0)] {
+    for (i, (n, len)) in (0i32..).zip(GENERIC) {
         let k = rt.key(n);
         if let Own::Data(f, _) = rt.own(ap, k) {
-            let w = rt.native_data(n, len, typed_generic, 0, f);
+            let w = rt.native_data(n, len, typed_generic, i, f);
             rt.def(tp, k, Value::obj(w), A_WC);
         }
     }

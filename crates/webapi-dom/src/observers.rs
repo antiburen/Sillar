@@ -392,7 +392,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "ResizeObserver")
         .ctor(|cx, rt, call| {
             if rt.type_of(call.arg(0)) != ValueType::Function {
-                return Err(cx.type_error(rt, "Failed to construct 'ResizeObserver': The callback provided as parameter 1 is not a function."));
+                return Err(cx.type_error(rt, "Failed to construct 'ResizeObserver': parameter 1 is not of type 'Function'."));
             }
             let c = cx.c().get("ResizeObserver");
             let v = cx.new_obj_for(
@@ -424,7 +424,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "IntersectionObserver")
         .ctor(|cx, rt, call| {
             if rt.type_of(call.arg(0)) != ValueType::Function {
-                return Err(cx.type_error(rt, "Failed to construct 'IntersectionObserver': The callback provided as parameter 1 is not a function."));
+                return Err(cx.type_error(rt, "Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'."));
             }
             let o = call.arg(1);
             let rootv = dict_get(cx, rt, o, "root")?;

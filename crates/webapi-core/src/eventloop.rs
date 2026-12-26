@@ -480,7 +480,7 @@ fn run_timer(cx: &Cx, rt: &mut Runtime, id: u32) -> Res<()> {
 
 fn request_frame(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if rt.type_of(call.arg(0)) != ValueType::Function {
-        return Err(cx.type_error(rt, "Failed to execute 'requestAnimationFrame' on 'Window': The callback provided as parameter 1 is not a function."));
+        return Err(cx.type_error(rt, "Failed to execute 'requestAnimationFrame' on 'Window': parameter 1 is not of type 'Function'."));
     }
     if cx.page.borrow().ev.frames.len() >= MAX_FRAME_CALLBACKS {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Too many animation frame callbacks."));
@@ -536,7 +536,7 @@ pub fn run_frames(cx: &Cx, rt: &mut Runtime, now: f64) -> Res<()> {
 
 fn request_idle(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if rt.type_of(call.arg(0)) != ValueType::Function {
-        return Err(cx.type_error(rt, "Failed to execute 'requestIdleCallback' on 'Window': The callback provided as parameter 1 is not a function."));
+        return Err(cx.type_error(rt, "Failed to execute 'requestIdleCallback' on 'Window': parameter 1 is not of type 'Function'."));
     }
     let timeout = dict_num(cx, rt, call.arg(1), "timeout")?.filter(|t| *t > 0.0);
     let now = cx.now();
@@ -589,7 +589,7 @@ pub fn run_idle(cx: &Cx, rt: &mut Runtime, deadline: f64) -> Res<()> {
 
 fn queue_microtask(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if rt.type_of(call.arg(0)) != ValueType::Function {
-        return Err(cx.type_error(rt, "Failed to execute 'queueMicrotask' on 'Window': The callback provided as parameter 1 is not a function."));
+        return Err(cx.type_error(rt, "Failed to execute 'queueMicrotask' on 'Window': parameter 1 is not of type 'Function'."));
     }
     let f = wrap_reporting(cx, rt, call.arg(0));
     rt.enqueue_microtask(f);

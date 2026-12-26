@@ -30,7 +30,7 @@ fn curve_of_oid(oid: &[u8]) -> Option<Curve> {
     [Curve::P256, Curve::P384, Curve::P521].into_iter().find(|c| curve_oid(*c) == oid)
 }
 
-fn requested_curve(n: &Normalized) -> Option<Curve> {
+pub fn requested_curve(n: &Normalized) -> Option<Curve> {
     n.str("namedCurve").and_then(curve_from_name)
 }
 

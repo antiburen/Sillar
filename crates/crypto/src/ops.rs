@@ -2,10 +2,11 @@
 //! comprobaciones comunes (nombre del algoritmo de la clave, usos, `extractable`, usos vacios) en el
 //! orden de la especificacion, y el reparto por algoritmo.
 
-use crate::alg::{Alg, Normalized};
+use crate::alg::{Alg, Normalized, Op};
 use crate::jwk::Jwk;
-use crate::key::{Key, KeyType, Usage, Usages};
+use crate::key::{Key, KeyAlgorithm, KeyType, Usage, Usages};
 use crate::{Error, aes, ec, hmac, okp, rsa};
+use rsm_sys::crypto::keys::Curve;
 
 /// Mayor dato de clave que se importa (bytes, o texto de un JWK): 1 MiB. La mayor clave real (RSA de
 /// 16384 bits en JWK) ronda los 15 KiB; lo que pase de esto solo retendria memoria.
@@ -158,7 +159,7 @@ pub fn derive_bits(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec
 }
 
 /// `get key length` de un algoritmo normalizado con esa operacion.
-fn key_length(n: &Normalized) -> Result<Option<u32>, Error> {
+pub fn key_length(n: &Normalized) -> Result<Option<u32>, Error> {
     match n.alg {
         a if a.is_aes() => aes::get_key_length(n).map(Some),
         Alg::Hmac => hmac::get_key_length(n).map(Some),
@@ -174,6 +175,31 @@ pub fn derive_key(n: &Normalized, base: &Key, import: &Normalized, length: &Norm
     let len = key_length(length)?;
     let secret = KeyData::Bytes(derive_op(n, base, len)?);
     import_key(Format::Raw, &secret, import, extractable, usages)
+}
+
+/// Si los parametros de un algoritmo normalizado para `op` pueden salir bien, sin hacer la
+/// operacion ni mirar datos (`SubtleCrypto.supports`). `length`: los bits pedidos a `deriveBits`.
+pub fn check_params(op: Op, n: &Normalized, length: Option<u32>) -> bool {
+    match (op, n.alg) {
+        (Op::Encrypt | Op::Decrypt | Op::WrapKey | Op::UnwrapKey, _) => aes::check_params(n),
+        (Op::GenerateKey, a) if a.is_aes() => aes::get_key_length(n).is_ok(),
+        (Op::GenerateKey, a) if a.is_rsa() => rsa::check_generate(n).is_ok(),
+        (Op::GenerateKey | Op::ImportKey, Alg::Hmac) => n.num("length").is_none_or(|l| (1..=hmac::MAX_HMAC_BITS).contains(&l)),
+        (Op::GenerateKey | Op::ImportKey, Alg::Ecdsa | Alg::Ecdh) => ec::requested_curve(n).is_some(),
+        (Op::GetKeyLength, _) => key_length(n).is_ok(),
+        (Op::DeriveBits, Alg::Hkdf | Alg::Pbkdf2) => hmac::check_derive(n, length).is_ok(),
+        (Op::DeriveBits, a @ (Alg::Ecdh | Alg::X25519)) => n.key("public").is_some_and(|peer| {
+            // Bits del secreto compartido: no se pueden pedir mas.
+            let bits = match peer.algorithm {
+                KeyAlgorithm::Ec { curve: Curve::P384, .. } => 384,
+                KeyAlgorithm::Ec { curve: Curve::P521, .. } => 528,
+                _ => 256,
+            };
+            peer.ty == KeyType::Public && peer.algorithm.alg() == a && length.is_none_or(|l| l <= bits)
+        }),
+        (Op::DeriveBits, _) => false,
+        _ => true,
+    }
 }
 
 /// `importKey`.

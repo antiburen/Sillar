@@ -21,6 +21,7 @@ mod math;
 mod math_exact;
 mod number;
 mod object;
+pub(crate) use object::object_to_string;
 pub(crate) mod promise;
 mod proxy;
 mod reflect;

@@ -348,6 +348,25 @@ pub enum Source {
     Tainted,
 }
 
+/// El principio de los errores de una fuente de imagen: `what` es el metodo o `construct 'X'`.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn failed(what: &str) -> String {
+    if what.starts_with("construct ") { format!("Failed to {what}: ") } else { format!("Failed to execute '{what}': ") }
+}
+
+/// Lo que dice Chrome de un argumento que no es fuente de imagen para `what`.
+fn not_a_source(what: &str) -> String {
+    const SOURCES: &str = "HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap";
+    let why = match what {
+        "texImage2D" | "texSubImage2D" => "Overload resolution failed.".into(),
+        "createImageBitmap" => {
+            format!("The provided value is not of type '(Blob or {SOURCES} or ImageData or OffscreenCanvas or SVGImageElement or VideoFrame)'.")
+        }
+        _ => format!("The provided value is not of type '(CSSImageValue or {SOURCES} or OffscreenCanvas or SVGImageElement or VideoFrame)'."),
+    };
+    failed(what) + &why
+}
+
 /// Imagen de un `CanvasImageSource` (sin copiar sus pixeles).
 pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Source> {
     if let Some(n) = cx.node_of(rt, v) {
@@ -370,12 +389,7 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
             }
             let st = cx.with_host(|h, d| h.image_state(d, n));
             if (is_img || is_svg_image) && st.complete && st.natural.is_none() && !st.current_src.is_empty() {
-                return Err(dom_err(
-                    cx,
-                    rt,
-                    "InvalidStateError",
-                    &format!("Failed to execute '{what}': The HTMLImageElement provided is in the 'broken' state."),
-                ));
+                return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The HTMLImageElement provided is in the 'broken' state.", failed(what))));
             }
             return Ok(Source::NotReady);
         }
@@ -386,7 +400,7 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
                     cx,
                     rt,
                     "InvalidStateError",
-                    &format!("Failed to execute '{what}': The image argument is a canvas element with a width or height of 0."),
+                    &format!("{}The image argument is a canvas element with a width or height of 0.", failed(what)),
                 ));
             }
             // Lienzo WebGL: su dibujo (el lienzo WebGL nunca queda contaminado).
@@ -399,7 +413,7 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
                 _ => blank(w, h).map_or(Source::NotReady, |b| Source::Image(b, true)),
             });
         }
-        return Err(cx.type_error(rt, &format!("Failed to execute '{what}': The provided value is not of a supported image source type.")));
+        return Err(cx.type_error(rt, &not_a_source(what)));
     }
     // Un mapa o un lienzo suelto pueden ser de otro documento.
     let theirs = crate::blank::holder(cx, rt, v);
@@ -425,14 +439,14 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
         };
         match r {
             Some(Some((b, clean))) => return Ok(Source::Image(b, clean)),
-            Some(None) => return Err(dom_err(cx, rt, "InvalidStateError", &format!("Failed to execute '{what}': The image source is detached or closed."))),
+            Some(None) => return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The image source is detached or closed.", failed(what)))),
             None => {}
         }
     }
     if let Some(frame) = (crate::areas::areas().codec_image)(&theirs, rt, v, what)? {
         return Ok(frame);
     }
-    Err(cx.type_error(rt, &format!("Failed to execute '{what}': The provided value is not of a supported image source type.")))
+    Err(cx.type_error(rt, &not_a_source(what)))
 }
 
 /// Imagen de una fuente para `texImage2D` de WebGL: mapa y si es del mismo origen. `None` si

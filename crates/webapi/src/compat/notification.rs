@@ -96,7 +96,7 @@ fn waiting(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
 fn request_permission(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let cb = call.arg(0);
     if !cb.is_undefined() && !is_callable(rt, cb) {
-        return Err(cx.type_error(rt, "Failed to execute 'requestPermission' on 'Notification': The callback provided as parameter 1 is not a function."));
+        return Err(cx.type_error(rt, "Failed to execute 'requestPermission' on 'Notification': parameter 1 is not of type 'Function'."));
     }
     let p = rt.create_promise();
     let now = state(cx, rt)?;

@@ -38,7 +38,8 @@ blanco al `history` de la página para navegar.
 
 Desde él se pide como desde la página: `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `EventSource`, IndexedDB y
 `caches` salen por ella, con su origen, su sitio, su partición, sus cookies y su CSP, y como en Chrome sin `Referer`; las URL
-relativas se resuelven contra su base. Al quitar el marco se cortan (salvo lo `keepalive` y las balizas) y sus conexiones se
+relativas se resuelven contra su base. Lo mismo los archivos del origen (`navigator.storage.getDirectory`) y los
+selectores de archivos, si el documento en blanco tiene el origen de la página. Al quitar el marco se cortan (salvo lo `keepalive` y las balizas) y sus conexiones se
 cierran. `requestAnimationFrame` y `requestIdleCallback` corren con los fotogramas de la página, después de los suyos. También
 crea workers dedicados suyos, que terminan al quitarlo. `BroadcastChannel` y Web Locks funcionan en él y en sus workers; al quitarlo se
 sueltan sus canales y locks.

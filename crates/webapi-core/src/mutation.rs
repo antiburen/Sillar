@@ -532,7 +532,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 return Err(cx.type_error(rt, "Failed to construct 'MutationObserver': Please use the 'new' operator."));
             }
             if !is_callable(rt, call.arg(0)) {
-                return Err(cx.type_error(rt, "Failed to construct 'MutationObserver': parameter 1 is not of type 'MutationCallback'."));
+                return Err(cx.type_error(rt, "Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'."));
             }
             let c = cx.c().get("MutationObserver");
             let v = cx.new_obj_for(rt, call, c, ObjData::MutationObserver(Box::new(ObserverData { nodes: Vec::new(), pending: 0 })))?;

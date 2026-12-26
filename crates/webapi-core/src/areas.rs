@@ -199,7 +199,7 @@ pub struct Areas {
     /// La forma de WebIDL para las interfaces de `clases`, escritas en JavaScript.
     pub idl_apply: fn(&Cx, &mut Runtime, Value) -> Res<()>,
     /// `getContext('webgl' | 'webgl2')` de un `<canvas>` (con su nodo) o de un `OffscreenCanvas`.
-    pub webgl_context: fn(&Cx, &mut Runtime, Option<NodeId>, Value, Value, Value, Value, bool) -> HostResult,
+    pub webgl_context: fn(&Cx, &mut Runtime, Option<NodeId>, Value, Value, bool) -> HostResult,
     /// Imagen actual de un lienzo con contexto WebGL, si lo tiene.
     pub webgl_snapshot: fn(&Cx, &mut Runtime, Value) -> Res<Option<crate::Bitmap>>,
     pub webgl_is_global: fn(&str) -> bool,
@@ -461,7 +461,7 @@ static SIN_AREAS: Areas = Areas {
     compat_register: |_, _, _| Ok(()),
     compat_install: |_, _, _| Ok(()),
     idl_apply: |_, _, _| Ok(()),
-    webgl_context: |_, _, _, _, _, _, _, _| Ok(Value::NULL),
+    webgl_context: |_, _, _, _, _, _| Ok(Value::NULL),
     webgl_snapshot: |_, _, _| Ok(None),
     media_handle_is: |_, _, _| false,
     media_handle_export: |_, _, _| Ok(0),

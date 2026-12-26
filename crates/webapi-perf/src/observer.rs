@@ -191,7 +191,7 @@ fn observer_ctor(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
         return Err(cx.type_error(rt, "Failed to construct 'PerformanceObserver': 1 argument required, but only 0 present."));
     }
     if !is_callable(rt, c.arg(0)) {
-        return Err(cx.type_error(rt, "Failed to construct 'PerformanceObserver': The callback provided as parameter 1 is not a function."));
+        return Err(cx.type_error(rt, "Failed to construct 'PerformanceObserver': parameter 1 is not of type 'Function'."));
     }
     let class = cx.c().get("PerformanceObserver");
     let o = cx.new_obj_for(rt, c, class, ObjData::Plain)?;

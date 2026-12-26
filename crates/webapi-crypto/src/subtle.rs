@@ -515,6 +515,88 @@ fn unwrap_key(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     })
 }
 
+/// `SubtleCrypto.supports` (Modern Algorithms in WebCrypto): si la operacion, con esos
+/// parametros, puede salir bien aqui. No hace nada con claves ni datos.
+fn supports(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    if call.args.len() < 2 {
+        return Err(cx.type_error(rt, &format!("2 arguments required, but only {} present.", call.args.len())));
+    }
+    let op = to_str(cx, rt, call.arg(0))?;
+    // Las dos firmas de WebIDL: el tercer argumento es una longitud si es un numero, `null` o
+    // falta; cualquier otra cosa es otro algoritmo.
+    let more = call.arg(2);
+    let (other, length) = if more.is_nullish() || more.as_number().is_some() {
+        match length_arg(cx, rt, more) {
+            Ok(l) => (None, l),
+            Err(f) => return Err(fail_value(cx, rt, f)),
+        }
+    } else {
+        (Some(more), None)
+    };
+    match supported(cx, rt, op.as_str(), call.arg(1), other, length) {
+        Err(Fail::Js(e)) if cx.is_term(e) => Err(e),
+        r => boolean(r.unwrap_or(false)),
+    }
+}
+
+/// Lo que responde [`supports`]; un algoritmo que no se normaliza es un fallo, que es un `false`.
+fn supported(cx: &Cx, rt: &mut Runtime, op: &str, alg: Value, other: Option<Value>, length: Option<u32>) -> R<bool> {
+    Ok(match op {
+        "encrypt" => checked(cx, rt, alg, Op::Encrypt)?,
+        "decrypt" => checked(cx, rt, alg, Op::Decrypt)?,
+        "sign" => checked(cx, rt, alg, Op::Sign)?,
+        "verify" => checked(cx, rt, alg, Op::Verify)?,
+        "digest" => checked(cx, rt, alg, Op::Digest)?,
+        "generateKey" => checked(cx, rt, alg, Op::GenerateKey)?,
+        "importKey" => checked(cx, rt, alg, Op::ImportKey)?,
+        "exportKey" => exportable(cx, rt, alg)?,
+        "deriveBits" => c::check_params(Op::DeriveBits, &normalize(cx, rt, alg, Op::DeriveBits)?, length),
+        "deriveKey" => {
+            let n = normalize(cx, rt, alg, Op::DeriveBits)?;
+            let length = match other {
+                Some(o) => {
+                    let import = normalize(cx, rt, o, Op::ImportKey)?;
+                    let derived = normalize(cx, rt, o, Op::GetKeyLength)?;
+                    if !c::check_params(Op::ImportKey, &import, None) {
+                        return Ok(false);
+                    }
+                    c::key_length(&derived)?
+                }
+                None => length,
+            };
+            c::check_params(Op::DeriveBits, &n, length)
+        }
+        "wrapKey" | "unwrapKey" => {
+            let unwrap = op == "unwrapKey";
+            let n = normalize_wrap(cx, rt, alg, unwrap)?;
+            let wrapped = match other {
+                // La clave que se envuelve tiene que poder exportarse, y la que sale, importarse.
+                Some(o) if unwrap => checked(cx, rt, o, Op::ImportKey)?,
+                Some(o) => exportable(cx, rt, o)?,
+                None => true,
+            };
+            wrapped && c::check_params(if unwrap { Op::UnwrapKey } else { Op::WrapKey }, &n, None)
+        }
+        _ => false,
+    })
+}
+
+/// El algoritmo se normaliza para `op` y sus parametros pueden salir bien.
+fn checked(cx: &Cx, rt: &mut Runtime, alg: Value, op: Op) -> R<bool> {
+    let n = normalize(cx, rt, alg, op)?;
+    Ok(c::check_params(op, &n, None))
+}
+
+/// Las claves de este algoritmo se pueden exportar.
+fn exportable(cx: &Cx, rt: &mut Runtime, alg: Value) -> R<bool> {
+    let name = if alg.is_object() { get(cx, rt, alg, "name")? } else { alg };
+    if name.is_undefined() {
+        return Ok(false);
+    }
+    let name = to_str(cx, rt, name)?;
+    Ok(c::Alg::from_name(&name).is_some_and(|a| a.hash().is_none() && !matches!(a, c::Alg::Hkdf | c::Alg::Pbkdf2)))
+}
+
 /// Entrega lo que acabaron los hilos de esta ventana (lo llama el bucle de eventos).
 pub fn pump(cx: &Cx) -> bool {
     crate::jobs::pump(cx, settle)
@@ -616,6 +698,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("exportKey", 2, export_key)
         .method("wrapKey", 4, wrap_key)
         .method("unwrapKey", 7, unwrap_key)
+        .static_method("supports", 2, supports)
         .obj(rt, reg);
     Ok(())
 }

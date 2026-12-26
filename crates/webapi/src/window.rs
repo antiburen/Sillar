@@ -1498,6 +1498,7 @@ impl Window {
     /// Cambio el viewport o las preferencias: reevalua `matchMedia`.
     pub fn media_changed(&mut self) {
         self.run(|cx, rt| {
+            let _ = crate::window_api::screen_changed(cx, rt);
             let _ = crate::window_api::evaluate_media(cx, rt);
         });
     }

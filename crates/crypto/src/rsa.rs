@@ -55,12 +55,8 @@ fn algorithm(alg: Alg, n: &[u8], e: &[u8], hash: Hash) -> KeyAlgorithm {
     KeyAlgorithm::Rsa { alg, modulus_length: bits(n), public_exponent: strip(e).to_vec(), hash }
 }
 
-pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Generated, Error> {
-    let (pu, su) = (public_usages(n.alg), private_usages(n.alg));
-    if !usages.within(pu.union(su)) {
-        return Err(bad_usages());
-    }
-    let hash = n.hash()?;
+/// Los bits del modulo que generaria `generateKey` con estos parametros, o por que no puede.
+pub fn check_generate(n: &Normalized) -> Result<u32, Error> {
     let len = n.num("modulusLength").unwrap_or(0);
     // CNG genera modulos de 512 a 16384 bits en pasos de 64; mas de 8192 puede tardar minutos y no se
     // puede interrumpir, asi que se generan hasta 8192 (se importan hasta 16384).
@@ -71,6 +67,16 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Gen
     if strip(n.bytes("publicExponent").unwrap_or(&[])) != [1, 0, 1] {
         return Err(Error::Operation("The public exponent is not supported"));
     }
+    Ok(len)
+}
+
+pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Generated, Error> {
+    let (pu, su) = (public_usages(n.alg), private_usages(n.alg));
+    if !usages.within(pu.union(su)) {
+        return Err(bad_usages());
+    }
+    let hash = n.hash()?;
+    let len = check_generate(n)?;
     let k = sys::rsa_generate(len).map_err(op_err)?;
     let alg = algorithm(n.alg, &k.n, &k.e, hash);
     let public =
