@@ -111,7 +111,7 @@ impl<'a> Calendar<'a> {
         unsafe { (self.icu.ucal_setMillis)(self.raw, ms, &mut status) };
         // SAFETY: igual; los campos existen en todo calendario.
         let [zone, daylight] = FIELDS.map(|f| unsafe { (self.icu.ucal_get)(self.raw, f, &mut status) });
-        (status <= 0).then(|| zone.saturating_add(daylight) / 1000)
+        (status <= 0).then_some(zone.saturating_add(daylight) / 1000)
     }
 
     /// El primer cambio posterior al instante que dejo [`Self::offset_at`].
