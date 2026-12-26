@@ -172,7 +172,7 @@ const C_CLOCK_AT: usize = 144;
 const C_CLOCK_RATE: usize = 152;
 /// Lo que se da por avanzado, como mucho, desde la ultima escritura del reloj: dos pasos de quien
 /// lo lleva. Si ese hilo se para, el reloj tambien.
-const MAX_AHEAD: i64 = crate::TICKS as i64 / 50;
+const MAX_AHEAD: i64 = crate::TICKS / 50;
 
 /// Contadores del bucle del reproductor (diagnostico de CPU): vueltas, vueltas sin esperar,
 /// lecturas de muestras, fotogramas de video decodificados, y microsegundos (de reloj) dentro de
