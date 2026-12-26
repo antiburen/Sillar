@@ -219,6 +219,8 @@ fn animation_finish() {
     dropped(&mut t, "d.animate([{ opacity: 0 }, { opacity: 1 }], 50).onfinish = () => console.log('fin')");
     t.tick(10);
     collect(&mut t);
+    // Empieza en su primer fotograma y avisa en otro posterior.
+    t.tick(100);
     t.tick(100).settle();
     assert_eq!(t.logs(), ["fin"]);
 }

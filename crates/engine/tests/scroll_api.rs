@@ -447,6 +447,52 @@ fn reverse_sigue_desde_donde_esta_y_la_velocidad_llega_con_ready() {
 }
 
 #[test]
+fn play_toma_el_inicio_del_fotograma_que_la_deja_lista() {
+    let mut t = page("");
+    // Creada en una tarea: pendiente hasta el fotograma, con el tiempo guardado; dos, a la vez.
+    run(&mut t, "var a = w.animate(both, 100000), b, log = []; a.ready.then(() => log.push(Math.round(a.currentTime)))");
+    assert_eq!(run(&mut t, "[a.pending, a.playState, a.startTime, a.currentTime].join(' ')"), "true running  0");
+    t.tick(5);
+    run(&mut t, "b = w.animate(both, 100000)");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[a.pending, a.startTime === b.startTime, log].join(' ')"), "false true 0");
+    // Creada en un `requestAnimationFrame`: empieza en ese mismo fotograma.
+    run(&mut t, "var c, at; requestAnimationFrame(time => { at = time; c = w.animate(both, 100000); })");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[c.pending, c.startTime === at].join(' ')"), "false true");
+    // Sin duracion: `finished` no espera al fotograma.
+    run(&mut t, "var done = []; var z = w.animate(both, 0); z.finished.then(() => done.push('fin')); z.ready.then(() => done.push('lista'))");
+    assert_eq!(run(&mut t, "done.join()"), "fin");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "done.join()"), "fin,lista");
+}
+
+#[test]
+fn lo_que_espera_a_ready_no_pierde_su_sitio() {
+    let mut t = page("");
+    // Puesta pasado el final antes de estar lista: se conserva.
+    run(&mut t, "var a = w.animate(both, 1000); a.currentTime = 2000");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[a.playState, a.currentTime].join(' ')"), "finished 2000");
+    // `play()` sobre una pausa sin cumplir: el inicio es el que habia.
+    run(&mut t, "var b = w.animate(both, 100000), was = document.timeline.currentTime - 5000; b.startTime = was; b.pause(); b.play()");
+    turn(&mut t);
+    assert_eq!(run(&mut t, "[b.startTime === was, b.pending, b.playState].join(' ')"), "true false running");
+}
+
+#[test]
+fn mil_animate_no_miden_ni_disenan_de_mas() {
+    let mut t = page("#c div { width: 2px; height: 2px }");
+    turn(&mut t);
+    let before = t.page.layout_passes();
+    run(&mut t, "var all = []; for (let i = 0; i < 1000; i++) all.push(c.appendChild(document.createElement('div')).animate(both, 100000))");
+    turn(&mut t);
+    assert!(t.page.layout_passes() - before <= 4, "{}", t.page.layout_passes() - before);
+    assert_eq!(t.page.timeline_passes(), 0);
+    assert_eq!(run(&mut t, "all.filter(a => !a.pending && a.playState === 'running').length + ''"), "1000");
+}
+
+#[test]
 fn solo_paga_quien_usa_una_linea_de_desplazamiento() {
     let mut t = page("");
     run(&mut t, "var d = w.animate(both, 1000); d.currentTime = 500; d.rangeStart = 'entry'; w.getAnimations().length");

@@ -432,8 +432,10 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `animation-play-state` deja de mandar). Falta la composición `add`/`accumulate`, `iterationStart` al pintar y parte de
   las líneas de tiempo de desplazamiento (abajo). En las de CSS, dos
   fotogramas en la misma posición con curvas distintas se dan como uno. El reloj lo lleva la página: `finish` llega con
-  un temporizador y no con el fotograma. `play()` fija el tiempo de inicio en el acto y no al cumplirse `ready`: tras
-  `await ready` el tiempo actual va un fotograma por delante del de Chrome.
+  un temporizador y no con el fotograma. El inicio queda pendiente hasta `ready`, que se cumple tras los
+  `requestAnimationFrame` de un fotograma (las ligadas al desplazamiento, al empezar el siguiente, cuando el motor ya
+  las ha medido) o en la tarea siguiente con el documento oculto. Con duración cero, `finished` se cumple por eso antes
+  que `ready`, como dice 4.5.12 (Chrome da `ready` primero).
 - Animaciones ligadas al desplazamiento: van `animation-timeline` con `scroll()`, `view()` o un nombre (tambien en la
   abreviatura `animation`), `scroll-timeline`, `view-timeline` (`-name`, `-axis`, `-inset`), `timeline-scope`,
   `animation-range` (sus tramos con nombre, tambien en los fotogramas clave) y `animation-duration: auto`, sobre el

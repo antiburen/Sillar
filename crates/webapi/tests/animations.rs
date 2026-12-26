@@ -41,6 +41,10 @@ fn animate_avanza_y_termina() {
         window.a = a;
         "#,
     );
+    // El inicio sale del primer fotograma (aqui, sin que pase tiempo); hasta el, el motor la tiene
+    // quieta en cero.
+    assert!(sh.animations.borrow().values().next().unwrap().as_ref().is_some_and(|s| s.paused));
+    advance(&mut w, &sh, 0.0);
     {
         let m = sh.animations.borrow();
         let s = m.values().next().unwrap().as_ref().unwrap();
@@ -94,6 +98,7 @@ fn control_de_la_reproduccion() {
         window.b = b;
         "#,
     );
+    advance(&mut w, &sh, 0.0);
     advance(&mut w, &sh, 40.0);
     check(&mut w, "eq(a.currentTime, 330); eq(b.playState, 'running'); eq(b.effect.getComputedTiming().progress, 0.6);");
     // `reverse()` deja la velocidad pendiente hasta `ready`; al cancelar se pone igual.
@@ -119,11 +124,21 @@ fn las_tapadas_se_retiran() {
         const p = document.getElementById('p');
         window.list = [];
         for (let i = 0; i < 5; i++) { const x = p.animate({ opacity: [0, 1] }, { duration: 10, fill: 'forwards' }); x.finish(); list.push(x); }
-        eq(p.getAnimations().length, 1); eq(list[0].replaceState, 'removed'); eq(list[4].replaceState, 'active');
-        const q = p.animate({ transform: ['none', 'scale(2)'] }, { duration: 10, fill: 'forwards' }); q.finish();
-        eq(p.getAnimations().length, 2, 'otra propiedad no tapa');
+        // Se retiran en el siguiente fotograma, no en el acto.
+        eq(p.getAnimations().length, 5);
         "#,
     );
+    advance(&mut w, &sh, 16.0);
+    check(
+        &mut w,
+        r#"
+        const p = document.getElementById('p');
+        eq(p.getAnimations().length, 1); eq(list[0].replaceState, 'removed'); eq(list[4].replaceState, 'active');
+        const q = p.animate({ transform: ['none', 'scale(2)'] }, { duration: 10, fill: 'forwards' }); q.finish();
+        "#,
+    );
+    advance(&mut w, &sh, 16.0);
+    check(&mut w, "eq(document.getElementById('p').getAnimations().length, 2, 'otra propiedad no tapa');");
     assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
 }
 

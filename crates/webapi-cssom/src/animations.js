@@ -37,7 +37,7 @@
   // Los globales de la ventana no existen aun: el anfitrion llama a lo que devuelve este guion
   // cuando estan, antes de la pagina.
   let perf, perfNow, setTimer, clearTimer, microtask, frame, computed, ownerDocument, createElementNS, getAttr, setAttr, htmlStyle, svgStyle, getText, setText, getProp, setProp;
-  let ETarget, Ev, addListener, dispatch, contains, rootNode, scrollingElement, theDocument, documentElement;
+  let ETarget, Ev, addListener, dispatch, contains, rootNode, scrollingElement, theDocument, documentElement, hiddenOf;
   const bind = () => {
     const get = (C, k) => call(gopd(C.prototype, k).get);
     perf = g.performance; perfNow = call(g.Performance.prototype.now);
@@ -50,7 +50,7 @@
     getProp = call(css.getPropertyValue); setProp = call(css.setProperty);
     ETarget = g.EventTarget; Ev = g.Event; addListener = ETarget.prototype.addEventListener; dispatch = ETarget.prototype.dispatchEvent;
     contains = g.Node.prototype.contains; rootNode = g.Node.prototype.getRootNode;
-    theDocument = g.document; scrollingElement = get(g.Document, 'scrollingElement'); documentElement = get(g.Document, 'documentElement');
+    theDocument = g.document; scrollingElement = get(g.Document, 'scrollingElement'); documentElement = get(g.Document, 'documentElement'); hiddenOf = get(g.Document, 'hidden');
   };
   // Tiempo de la linea de tiempo del documento. Como en los navegadores, no cambia dentro de una
   // tarea ni entre tareas seguidas: avanza con cada fotograma de animacion y, si no hay ninguno, en
@@ -735,6 +735,10 @@
     // Las que esperan a este fotograma para cumplir `ready`, y las que esperan a que su linea
     // este activa.
     let waiting = bare(), blocked = bare();
+    // Las que un guion ha dejado acabadas y surtiendo efecto, y quiza tapen a otras: se mira en el
+    // siguiente fotograma, como manda «actualizar animaciones» (web-animations-1 4.4). Las que
+    // acaban solas, en el acto: ahi esta deteccion es ese paso, antes de cumplir `finished`.
+    let covering = bare();
     // `start` es lo que dice `startTime` entretanto; `rate`, la velocidad que aun no se ha puesto.
     const wait = (s, start) => {
       if (!s.pend) {
@@ -742,8 +746,16 @@
         quiet(s.ready.p);
         s.pend = { __proto__: null, start, rate: null };
         waiting[waiting.length] = s;
-        if (waiting.length === 1) raf(noop);
+        // Sin fotogramas (documento oculto) estan listas en la siguiente tarea.
+        if (waiting.length === 1) nextFrame(() => readyAll());
       } else s.pend.start = start;
+    };
+    // Pide un fotograma; sin ellos (documento oculto) `run` corre en la siguiente tarea.
+    const nextFrame = run => { if (hiddenOf(theDocument)) sT(run, 0); else raf(noop); };
+    const removeReplaced = () => {
+      const cover = covering;
+      covering = bare();
+      for (let i = 0; i < cover.length; i++) if (playState(cover[i]) === 'finished' && inEffect(cover[i])) replaced(cover[i]);
     };
     // Deja de estar pendiente: hecha, o abortada (`cancel()`).
     const settle = (s, done) => {
@@ -762,7 +774,7 @@
           if (p.rate !== null) s.rate = p.rate;
           if (s.rate !== 0) { startFor(s, s.hold); s.hold = null; }
           else s.start = timeOf(s);
-          update(s, false);
+          update(s, true);
           mark(s);
           sync(s.self);
         } else if (p.rate !== null) changeRate(s, p.rate);
@@ -794,16 +806,31 @@
       mark(s);
       sync(s.self);
     };
-    apply(H.onFrame, H, [() => {
-      // La linea de tiempo avanza con cada fotograma, se la consulte o no mientras dura.
-      now();
-      const ready = waiting, held_ = blocked;
+    // Las de la linea del documento quedan listas tras los `requestAnimationFrame` de su primer
+    // fotograma (`after`); las de desplazamiento, al principio del siguiente, con su linea ya medida.
+    // Sin `after`, todas.
+    const readyAll = after => {
+      const ready = waiting, held_ = after === true ? bare() : blocked;
       waiting = bare();
-      blocked = bare();
+      if (after !== true) blocked = bare();
       for (let i = 0; i < held_.length; i++) prime(held_[i]);
       for (let i = 0; i < ready.length; i++) prime(ready[i]);
       for (let i = 0; i < held_.length; i++) ready_(held_[i]);
-      for (let i = 0; i < ready.length; i++) ready_(ready[i]);
+      for (let i = 0; i < ready.length; i++) {
+        const s = ready[i];
+        if (after !== undefined && !!prog(s) === after) waiting[waiting.length] = s;
+        else ready_(s);
+      }
+      if (waiting.length) raf(noop);
+    };
+    // Antes de los `requestAnimationFrame` salen los eventos; despues (`after`), lo que esperaba a
+    // este fotograma queda listo, con su marca.
+    apply(H.onFrame, H, [(time, after) => {
+      // La linea de tiempo avanza con cada fotograma, se la consulte o no mientras dura.
+      now();
+      readyAll(after === true);
+      if (after === true) return;
+      removeReplaced();
       const due = pending;
       pending = bare();
       for (let i = 0; i < due.length; i += 2) apply(dispatch, due[i], [due[i + 1]]);
@@ -877,12 +904,16 @@
           // La que ya no surte efecto sale de la lista (en una linea de desplazamiento puede volver);
           // la que si, puede retirar a las que tapa.
           if (!inEffect(s)) { if (!prog(s)) live.delete(s.self); }
-          else if (!s.css) replaced(s);
+          else if (!s.css) {
+            if (!seek) replaced(s);
+            else { covering[covering.length] = s; if (covering.length === 1) nextFrame(removeReplaced); }
+          }
         }
       } else {
         if (s.notified && s.finished.done) s.finished = deferred();
         s.notified = false;
-        if (state === 'running' && s.rate !== 0 && s.line !== null && !prog(s)) {
+        // Pendiente no corre el tiempo: el temporizador se arma al quedar lista.
+        if (state === 'running' && !s.pend && s.rate !== 0 && s.line !== null && !prog(s)) {
           const ct = currentTime(s), left = s.rate > 0 ? (effEnd(s) - ct) / s.rate : ct / -s.rate;
           if (isFin(left)) s.timer = sT(() => { s.timer = 0; if (s.css) { refresh(s); return; } update(s, false); sync(s.self); }, max(0, left) + 1);
         }
@@ -957,7 +988,7 @@
       if (stopped) {
         s.hold = v;
         if (timeOf(s) === null) s.start = null;
-        if (s.start === null && !(l && s.pend)) s.paused = true;
+        if (s.start === null && !s.pend) s.paused = true;
       } else { startFor(s, v); s.hold = null; }
     };
     // Un `rangeStart` o `rangeEnd`: `null` es `normal`; si no, `{ name, lp }`.
@@ -1413,22 +1444,19 @@
         if (end === Infinity) throw new DE("Failed to execute 'play' on 'Animation': Cannot play reversed Animation with infinite target effect end.", 'InvalidStateError');
         at = end;
       } else if (ct === null) at = 0;
-      const t = at === null ? ct : at;
-      // Solo espera si cambia algo: `play()` de una en marcha no hace nada.
-      const waits = at !== null || s.paused || pending !== null;
+      // Una pausa que aun no se habia cumplido no llego a soltar el inicio.
+      if (at === null && pending === null && s.paused && s.pend && s.pend.start !== null) { s.paused = false; s.hold = null; s.start = s.pend.start; }
       // Con un tiempo guardado, o que se guarda ahora, no hay inicio hasta `ready`.
       const held = at !== null || s.paused || s.hold !== null || s.start === null;
       s.paused = false;
-      if (s.line === null) { s.start = null; s.hold = t; }
-      else if (pending !== null) { if (held) { s.hold = t; s.start = null; s.auto = false; s.exact = null; } }
-      else if (s.rate !== 0) { startFor(s, t); s.hold = null; }
-      else { s.start = timeOf(s); s.hold = t; }
+      if (held) { s.hold = at === null ? ct : at; s.start = null; s.auto = false; s.exact = null; }
       track(s.self);
-      if (pending !== null) later(held ? null : s.start);
+      // `play()` de una en marcha no espera a nada. Pendiente antes de mirar si ha acabado: una sin
+      // duracion cumple `finished` sin esperar al fotograma.
+      if (held || pending !== null) later(held ? null : s.start);
       update(s, at !== null);
       mark(s, takes);
       sync(s.self);
-      if (waits && pending === null) wait(s, null);
     };
     // Los metodos publicos que se usan por dentro: una subclase o la pagina pueden cambiarlos.
     const play = call(Animation.prototype.play);

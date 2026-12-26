@@ -110,7 +110,8 @@ pub struct LoopState {
     /// tiempo del documento no avanza dentro de un fotograma.
     pub frame_time: Option<f64>,
     /// Paso "actualizar animaciones y enviar eventos" de Web Animations: corre al empezar cada
-    /// fotograma, antes de los callbacks de `requestAnimationFrame`.
+    /// fotograma, antes de los callbacks de `requestAnimationFrame`; y otra vez despues de ellos,
+    /// con un segundo argumento, para las que esperaban a este fotograma.
     pub anim_hook: Option<Rooted>,
     /// Pone al dia las transiciones y animaciones CSS que la pagina tiene en la mano, antes de
     /// que lleguen sus eventos. Solo si pidio alguna.
@@ -533,6 +534,12 @@ pub fn run_frames(cx: &Cx, rt: &mut Runtime, now: f64) -> Res<()> {
             r = Err(e);
             break;
         }
+    }
+    // Las que esperaban quedan listas con la marca de este fotograma: una creada en uno de los
+    // callbacks empieza en el. El primero pudo haber sido el que instalo el paso.
+    let hook = cx.page.borrow().ev.anim_hook.as_ref().map(|h| h.get(rt));
+    if let Some(h) = hook.filter(|_| !crate::blank::is_retired(cx)) {
+        let _ = cx.invoke(rt, h, g, &[t, Value::TRUE]);
     }
     cx.page.borrow_mut().ev.frame_time = None;
     r
