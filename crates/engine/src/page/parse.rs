@@ -158,6 +158,7 @@ impl Doc {
             open_scripts: 0,
             held: None,
             base_set: false,
+            base_told: String::new(),
             title: None,
             title_stale: false,
             policy: head.header("referrer-policy").and_then(ReferrerPolicy::parse),

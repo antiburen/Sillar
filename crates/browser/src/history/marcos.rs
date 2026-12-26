@@ -75,6 +75,7 @@ impl FrameItem {
         let kept = match &self.source {
             FrameSource::Written(text) => text.len(),
             FrameSource::Url(asked) => asked.size(),
+            FrameSource::Inherited(inherited) => inherited.size(),
             _ => 0,
         };
         self.url.len() + self.state.len() + self.history_state.len() + kept + self.place.as_ref().map_or(0, |p| p.size())

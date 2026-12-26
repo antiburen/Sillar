@@ -1547,7 +1547,8 @@ fn a_popup_shows_its_location_to_its_opener_only_on_the_same_origin() {
               if (e.data === 'vuelta') t += ' ' + partes();
               if (e.data === 'puerto') {{ try {{ t += ' ' + guardada(); }} catch (x) {{ t += ' ' + x.name; }} }}
               // La pide por su nombre otro documento, que no la abrio: recibe su direccion igual.
-              if (e.data === 'fin') otra = frames[0].open('', 'hija');
+              // Con ello es su `opener` (norma), asi que se vuelve a pedir para seguir oyendola.
+              if (e.data === 'fin') {{ otra = frames[0].open('', 'hija'); window.open('', 'hija'); }}
               if (e.data === 'otra') {{ try {{ t += ' ' + otra.location.pathname; }} catch (x) {{ t += ' ' + x.name; }} }}
               if (e.data === 'aislada') t += ' ' + w.closed + ' vistas ' + vistas.join(' ');
               document.title = 'paso ' + t;

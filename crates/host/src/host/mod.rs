@@ -1291,6 +1291,10 @@ impl Processes {
     /// Si el documento de esa respuesta tendra en `page` un origen opaco: el visor de PDF, o
     /// `sandbox` sin `allow-same-origin`. El historial lo necesita antes de cargarlo.
     pub fn opaque_document(&self, page: PageId, head: &rsm_net::ResponseHead) -> bool {
+        // Un `about:blank` lleva ademas las politicas de quien lo pide, y su `sandbox` cuenta.
+        let next = self.pages.get(&page).and_then(|p| p.next_inherited.as_ref()).filter(|_| crate::Inherited::is_blank(&head.url));
+        let inherited = next.map(|i| i.response(head));
+        let head = inherited.as_ref().unwrap_or(head);
         let csp = crate::csp::document_headers(head.headers.get_all("content-security-policy"));
         broker::is_pdf_mime(head.headers.get("content-type").unwrap_or(""))
             || !rsm_protocol::sandbox::allows(self.document_sandbox(page, &csp), rsm_protocol::sandbox::SAME_ORIGIN)
@@ -1303,6 +1307,10 @@ impl Processes {
             return None;
         }
         let inherited = self.pages.get_mut(&page)?.next_inherited.take().filter(|_| !pdf && crate::Inherited::is_blank(&head.url));
+        // Lo heredado no entra en el proceso de otro sitio, lo pida quien lo pida.
+        if inherited.as_ref().is_some_and(|i| !self.page_key(page).is_some_and(|k| i.may_load_in(k))) {
+            return None;
+        }
         let with_policies;
         let head = match &inherited {
             Some(i) => {
@@ -1357,7 +1365,7 @@ impl Processes {
         let policy = rsm_net::permissions_policy::Policy::top(&head.headers, &origin);
         let top_origin = inherited.as_ref().map_or_else(|| url.origin(), |i| i.origin().clone());
         let top_site = inherited.as_ref().and_then(|_| Url::parse(&top_origin.serialize()).ok()).map_or_else(|| Site::from_url(&url), |u| Site::from_url(&u));
-        let address_space = head.address_space;
+        let address_space = inherited.as_ref().map_or(head.address_space, |i| i.address_space());
         let shown = origin.clone();
         p.ctx = Some(DocContext { top_site, top_origin, origin, address_space, url, isolation, policy, sandbox });
         // La ventana ya enseña otro documento: se dice antes de cualquier salida de aqui, y antes
@@ -2587,6 +2595,7 @@ impl Processes {
             | B::BeforeUnloadReply { page, doc, .. }
             | B::BeforeUnloadListeners { page, doc, .. }
             | B::MetaPolicy { page, doc, .. }
+            | B::DocumentBase { page, doc, .. }
             | B::FrameNavigate { page, doc, .. }
             | B::FrameSandbox { page, doc, .. }
             | B::FrameDetach { page, doc, .. }
@@ -2787,6 +2796,13 @@ impl Processes {
                 return self.on_frame_navigate(page, frame, &url, srcdoc, (name, look), (allow, allowfullscreen), sandbox, referrer_policy, replace, parsed);
             }
             B::FrameSandbox { frame, sandbox, .. } => return self.on_frame_sandbox(page, frame, sandbox),
+            B::DocumentBase { url, .. } => {
+                if let Some(p) = self.pages.get_mut(&page) {
+                    // Como el analizador: una `data:` o `javascript:` no es URL base.
+                    p.tree.base = Url::parse(&url).ok().filter(|u| !matches!(u.scheme(), "data" | "javascript"));
+                }
+                return;
+            }
             B::MetaPolicy { policy, .. } => {
                 if let Some(p) = self.pages.get_mut(&page) {
                     crate::csp::add_meta_policy(&mut p.tree.meta_csp, &policy);
@@ -2942,8 +2958,7 @@ impl Processes {
             B::Navigate { url, method, body, content_type, disposition, user_gesture, replace, form, referrer_policy, .. } => {
                 let Some(ctx) = &p.ctx else { return };
                 let Ok(url) = Url::parse(&url) else { return };
-                // `about:blank` vale como destino de una ventana, no de un marco (que tiene el suyo).
-                let blank = crate::Inherited::is_blank(&url) && (!framed || disposition != Disposition::CurrentTab);
+                let blank = crate::Inherited::is_blank(&url);
                 if !blank && !matches!(url.scheme(), "http" | "https") {
                     let line = format!("{}: {}", crate::strings::NAV_BLOCKED_SCHEME, url.scheme());
                     push_console(p, line);
@@ -2965,7 +2980,13 @@ impl Processes {
                 }
                 if framed && disposition == Disposition::CurrentTab {
                     // Un marco que navega se navega a si mismo: la pestana no se entera.
-                    let source = frames::Source::Net { url, method, body, content_type, check, referrer_policy: Some(referrer_policy) };
+                    let source = if blank {
+                        // El documento vacio lleva lo de este, que es quien lo pide.
+                        let Some(inherited) = self.inheritance(page) else { return };
+                        frames::Source::Inherited { url, inherited }
+                    } else {
+                        frames::Source::Net { url, method, body, content_type, check, referrer_policy: Some(referrer_policy) }
+                    };
                     return self.navigate_own_frame(page, source, gesture, replace);
                 }
                 if disposition != Disposition::CurrentTab && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::POPUPS) {
@@ -3450,6 +3471,7 @@ impl Processes {
             }
             B::BeforeUnloadListeners { doc, any, .. } => p.before_unload = any.then_some(doc),
             B::BeforeUnloadReply { .. } => {}
+            B::DocumentBase { .. } => {}
             B::Hello { .. }
             | B::Pong { .. }
             | B::Waited { .. }

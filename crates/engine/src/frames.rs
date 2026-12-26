@@ -200,6 +200,10 @@ impl Doc {
         let initial = self.frames.live.get(&n).map_or_else(|| !self.frames.renavigated.contains(&n), |l| l.initial);
         self.frames.renavigated.retain(|x| *x != n);
         self.frames.live.insert(n, Live { wanted, again: false, loading: true, rendered, loaded: false, initial });
+        // Un `srcdoc` resuelve con la URL base de este documento.
+        if req.srcdoc.is_some() {
+            self.tell_base(host, "about:srcdoc");
+        }
         host.frame_navigate(key(n), req);
     }
 
@@ -373,6 +377,7 @@ impl Doc {
     /// Navega segun `target`: este documento, una pestana nueva u otro marco. `blank` es la
     /// disposicion de una pestana nueva.
     pub(crate) fn go(&mut self, host: &mut dyn Host, target: Option<&str>, mut req: NavigationRequest) {
+        self.tell_base(host, &req.url);
         let t = target.map(element_target).unwrap_or("");
         let blank = t.eq_ignore_ascii_case("_blank");
         let named = !t.is_empty() && !t.eq_ignore_ascii_case("_self") && !blank;

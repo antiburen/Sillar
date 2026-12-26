@@ -109,6 +109,8 @@ pub(crate) struct Doc {
     pub view: Lent<View>,
     pub url: Url,
     pub base: Url,
+    /// La ultima URL base dicha al anfitrion (vacia: la del documento).
+    base_told: String,
     pub default_target: Option<String>,
     pub input: InputState,
     /// Mientras la entrada se atiende en el documento en blanco de un marco, lo de quien lo
@@ -342,6 +344,22 @@ fn escape(s: &str, out: &mut String) {
 }
 
 impl Doc {
+    /// Antes de pedir algo que acaba en un documento que hereda la URL base de este
+    /// (`destination` es `about:...`, o vacia si es una ventana nueva sin direccion), el
+    /// anfitrion la conoce.
+    pub(crate) fn tell_base(&mut self, host: &mut dyn Host, destination: &str) {
+        if !(destination.is_empty() || destination.starts_with("about:")) {
+            return;
+        }
+        // La de los scripts cuenta los `<base>` que hayan puesto ellos.
+        let base = self.dom.lend(|s| s.window.base_url()).unwrap_or_else(|| self.base.clone());
+        let told = if base == self.url { String::new() } else { base.as_str().to_string() };
+        if told != self.base_told {
+            host.document_base(&told);
+            self.base_told = told;
+        }
+    }
+
     /// El documento pasa a la entrada `index` de las suyas, con `url`.
     pub(crate) fn enter_entry(&mut self, index: u32, url: Url) {
         if self.entry_scroll.len() < MAX_ENTRY_SCROLLS {

@@ -517,6 +517,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             parsed: true,
         },
         ToBrowser::MetaPolicy { page: 1, doc: 2, policy: "frame-src 'none'".into() },
+        ToBrowser::DocumentBase { page: 1, doc: 2, url: "https://a.example/base/".into() },
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Child { frame: 3 } },
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Stayed {} },
         ToBrowser::TabDone { page: 1, doc: 2, step: TabStep::Out {} },

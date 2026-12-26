@@ -191,6 +191,9 @@ pub(crate) struct Node {
     pub(crate) csp: Vec<String>,
     /// Las de sus `<meta>` (ver `crate::csp::add_meta_policy`).
     pub(crate) meta_csp: Vec<String>,
+    /// La URL base de su documento cuando no es su direccion, como la dice su renderer: la
+    /// heredan los `about:blank` que pida y sus `srcdoc`.
+    pub(crate) base: Option<Url>,
     pub(crate) workers: crate::csp::Workers,
     /// Ultimo cursor que pidio.
     cursor: Option<Cursor>,
@@ -240,6 +243,11 @@ pub(crate) enum FrameEv {
 pub(crate) enum Source {
     Blank,
     Srcdoc(String),
+    /// `about:blank` pedido por el propio marco: con lo que hereda de su documento.
+    Inherited {
+        url: Url,
+        inherited: std::sync::Arc<crate::Inherited>,
+    },
     /// Una URL `blob:` del origen de la pagina, con su contenido (que vive en su renderer).
     Blob {
         url: Url,
@@ -264,7 +272,7 @@ impl Source {
         match self {
             Source::Blank => "about:blank",
             Source::Srcdoc(_) => "about:srcdoc",
-            Source::Blob { url, .. } | Source::Net { url, .. } => url.as_str(),
+            Source::Inherited { url, .. } | Source::Blob { url, .. } | Source::Net { url, .. } => url.as_str(),
         }
     }
 }
@@ -856,12 +864,49 @@ impl Processes {
         let headers = rsm_net::Headers::new();
         // Ve de quien lo escribio lo que veria otra direccion: su origen, salvo otra politica.
         let referrer = self.referrer_source(parent).and_then(|u| rsm_net::compute_referrer(Some(&u), &ctx.url, broker::referrer_policy(policy)));
-        let Some((page, doc)) = self.commit_frame(id, ctx, &headers, (head, referrer), (crate::timing::no_timing(), 0), csp, true) else {
+        let Some((page, doc)) = self.commit_frame(id, ctx, &headers, (head, referrer), (crate::timing::no_timing(), 0), csp, true, None) else {
             self.sync_frame_trees(top);
             return self.notify_loaded(id);
         };
         self.frame_entered(id, Some(page), written);
         self.document_data(page, doc, text.as_bytes());
+        self.document_end(page, doc, None);
+    }
+
+    /// El documento vacio de un marco que se navega a si mismo a `about:blank`: el origen, la URL
+    /// base y las politicas de quien lo pide, en su proceso y con el `sandbox` de ahora.
+    fn load_inherited(&mut self, id: FrameId, url: Url, inherited: std::sync::Arc<crate::Inherited>) {
+        let Some((parent, top, policy)) = self.frames.get(&id).map(|f| (f.parent, f.top, f.referrer_policy)) else { return };
+        let Some(pctx) = self.pages.get(&parent).and_then(|p| p.ctx.as_ref()) else { return };
+        let csp = inherited.csp().to_vec();
+        let head = rsm_protocol::ResponseHead {
+            url: url.as_str().into(),
+            status: 200,
+            status_text: "OK".into(),
+            content_type: "text/html; charset=utf-8".into(),
+            headers: crate::csp::inherited_headers(&csp),
+            kind: rsm_protocol::ResponseKind::Basic,
+            redirected: false,
+        };
+        let ctx = DocContext {
+            isolation: Isolation::frame(&pctx.isolation, &url, &rsm_net::Headers::new()),
+            url,
+            origin: inherited.origin().clone(),
+            top_site: pctx.top_site.clone(),
+            top_origin: pctx.top_origin.clone(),
+            address_space: inherited.address_space(),
+            policy: Default::default(),
+            sandbox: 0,
+        };
+        let referrer = rsm_net::compute_referrer(Some(inherited.source()), &ctx.url, broker::referrer_policy(policy));
+        let headers = rsm_net::Headers::new();
+        let timing = (crate::timing::no_timing(), 0);
+        let Some((page, doc)) = self.commit_frame(id, ctx, &headers, (head, referrer), timing, csp, false, Some(inherited.clone())) else {
+            self.sync_frame_trees(top);
+            return self.notify_loaded(id);
+        };
+        self.frame_entered(id, Some(page), crate::FrameSource::Inherited(inherited));
+        self.document_data(page, doc, &[]);
         self.document_end(page, doc, None);
     }
 
@@ -978,6 +1023,7 @@ impl Processes {
                 self.frame_entered(id, None, crate::FrameSource::Blank);
             }
             Source::Srcdoc(text) => self.load_written(id, Url::parse("about:srcdoc").expect("valida"), text),
+            Source::Inherited { url, inherited } => self.load_inherited(id, url, inherited),
             Source::Blob { url, text } => {
                 if !embed::frame_src_allowed(&pp.tree.policies(), &pctx.network_url().unwrap_or_else(|| pctx.url.clone()), &url) {
                     return self.block_frame(id, url.as_str(), "frame-src");
@@ -1097,6 +1143,7 @@ impl Processes {
         (navigation, redirects): (rsm_protocol::ResourceTiming, u32),
         csp: Vec<String>,
         inherits_process: bool,
+        inherited: Option<std::sync::Arc<crate::Inherited>>,
     ) -> Option<(PageId, DocumentId)> {
         let f = self.frames.get(&id)?;
         let (parent, top, depth, name, old, look, element) = (f.parent, f.top, f.depth, f.name.clone(), f.page, f.look, f.key);
@@ -1127,19 +1174,22 @@ impl Processes {
         }
         let mut key = if pdf {
             SiteKey::for_pdf(&ctx.url, &ctx.top_site, net.incognito)
+        } else if let Some(i) = &inherited {
+            i.process().clone()
         } else if inherits_process {
             self.page_key(parent)?.clone()
         } else {
             SiteKey::for_frame(&ctx.url, &ctx.top_site, net.incognito)
         };
         // El visor de PDF no ejecuta scripts: su proceso no entra en los grupos aislados.
-        if ctx.isolation.cluster && !inherits_process && !pdf {
+        if ctx.isolation.cluster && !inherits_process && inherited.is_none() && !pdf {
             key = key.isolate(&ctx.url.origin(), Some(&ctx.top_origin));
         }
         // Sin su origen, aparte de los que lo tienen; tambien el `srcdoc` o el `data:` del proceso
         // de quien lo escribio.
         if !pdf {
-            key.sandboxed = isolated;
+            // Lo que hereda un origen opaco sigue aparte, como quien se lo dio.
+            key.sandboxed = isolated || inherited.as_ref().is_some_and(|i| i.origin().is_opaque() && i.process().sandboxed);
         }
         if !self.by_key.contains_key(&key) {
             let hosts: std::collections::HashSet<u32> =
@@ -1200,7 +1250,12 @@ impl Processes {
         let origin = ctx.origin.serialize();
         let secure =
             ctx.origin.is_potentially_trustworthy() && self.pages.get(&top).and_then(|t| t.ctx.as_ref()).is_some_and(|c| c.origin.is_potentially_trustworthy());
-        let base = if ctx.url.scheme() == "about" { parent_url.as_str().to_string() } else { String::new() };
+        // La de quien lo pidio, o la de quien lo contiene (su `<base href>` cuenta).
+        let base = match &inherited {
+            Some(i) => i.base().as_str().to_string(),
+            None if ctx.url.scheme() == "about" => self.pages.get(&parent)?.tree.base.as_ref().unwrap_or(&parent_url).as_str().to_string(),
+            None => String::new(),
+        };
         let cross_before = self.cross_site(page);
         let p = self.pages.get_mut(&page)?;
         self.keepalive.release(p.host, p.net.incognito, &mut p.fetches);
@@ -1210,6 +1265,8 @@ impl Processes {
         p.pending_edits.clear();
         p.tree.csp = csp;
         p.tree.meta_csp.clear();
+        p.tree.base = None;
+        p.inherited = inherited;
         p.ctx = Some(ctx);
         p.tree.forms.new_document();
         p.tree.restores.new_document();
@@ -1568,7 +1625,7 @@ impl Processes {
                 let timing = (crate::timing::navigation_timing(&head), crate::timing::redirect_count(&head));
                 let asked = self.frames.get_mut(&id).and_then(|f| f.asked.take()).filter(|_| !head.posted);
                 let source = asked.map_or(crate::FrameSource::Gone, |a| crate::FrameSource::Url(Arc::new(a.sent(head.referrer.as_deref()))));
-                match self.commit_frame(id, ctx, &head.headers, (doc_head, head.referrer.clone()), timing, csp, inherits) {
+                match self.commit_frame(id, ctx, &head.headers, (doc_head, head.referrer.clone()), timing, csp, inherits, None) {
                     Some((page, _)) => self.frame_entered(id, Some(page), source),
                     None => self.block_frame(id, url.as_str(), "sin proceso"),
                 }
@@ -2101,7 +2158,12 @@ impl Processes {
                         let body = if method == "POST" { body } else { None };
                         Source::Net { url, body, method, content_type, check, referrer_policy: Some(referrer_policy) }
                     }
-                    "about" => Source::Blank,
+                    // Si se lo pide el mismo marco (por su nombre), con lo suyo; si es otro, su
+                    // documento en blanco.
+                    "about" => match inherited.clone().filter(|_| own == Some(id) && method == "GET") {
+                        Some(inherited) => Source::Inherited { url, inherited },
+                        None => Source::Blank,
+                    },
                     _ => return,
                 };
                 let entering = self.frame_entering(id, source.url(), replace, gesture);
@@ -2460,6 +2522,7 @@ impl Processes {
         if let Some(p) = self.pages.get_mut(&page) {
             p.tree.csp = csp;
             p.tree.meta_csp.clear();
+            p.tree.base = None;
         }
     }
 

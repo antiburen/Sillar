@@ -6,9 +6,10 @@
 
 use std::sync::Arc;
 
+use rsm_net::AddressSpace;
 use rsm_net::isolation::{Coop, Isolation};
 use rsm_protocol::sandbox;
-use rsm_url::{Origin, Url};
+use rsm_url::{Origin, Site, Url};
 
 use crate::host::{Processes, SiteKey};
 use rsm_protocol::PageId;
@@ -17,7 +18,15 @@ use rsm_protocol::PageId;
 #[derive(Debug)]
 pub struct Inherited {
     origin: Origin,
+    /// La URL base de quien lo pide, como la dice su renderer (su `<base href>` cuenta). Solo
+    /// resuelve direcciones: no decide nada.
     base: Url,
+    /// La direccion que el navegador tiene apuntada de quien lo pide (la de quien escribio un
+    /// documento sin la suya): de ella salen el contexto seguro y el `referrer`.
+    source: Url,
+    address_space: AddressSpace,
+    /// El proceso de quien lo pide: en el va el que carga un marco que se navega a si mismo.
+    process: SiteKey,
     csp: Vec<String>,
     isolation: Isolation,
     /// La politica de apertura de su pestana, si el documento es del origen de ella.
@@ -36,11 +45,37 @@ impl Inherited {
 
     /// Lo que ocupa lo guardado.
     pub fn size(&self) -> usize {
-        self.base.as_str().len() + self.csp.iter().map(String::len).sum::<usize>()
+        self.base.as_str().len() + self.source.as_str().len() + self.csp.iter().map(String::len).sum::<usize>()
     }
 
-    pub(crate) fn base(&self) -> &Url {
+    /// La URL base con la que resuelve sus direcciones.
+    pub fn base(&self) -> &Url {
         &self.base
+    }
+
+    pub(crate) fn source(&self) -> &Url {
+        &self.source
+    }
+
+    pub(crate) fn address_space(&self) -> AddressSpace {
+        self.address_space
+    }
+
+    pub(crate) fn process(&self) -> &SiteKey {
+        &self.process
+    }
+
+    pub(crate) fn csp(&self) -> &[String] {
+        &self.csp
+    }
+
+    /// La pagina de clave `key` puede cargarlo: la de su sitio (una de sitio opaco, si su origen
+    /// lo es). Quien la elige es quien llama; esto no se fia de el.
+    pub(crate) fn may_load_in(&self, key: &SiteKey) -> bool {
+        match Url::parse(&self.origin.serialize()) {
+            Ok(u) if !self.origin.is_opaque() => Site::from_url(&u).serialize() == key.site,
+            _ => key.site.starts_with("opaco:"),
+        }
     }
 
     pub(crate) fn isolation(&self) -> Isolation {
@@ -51,8 +86,9 @@ impl Inherited {
         self.opener_policy
     }
 
-    pub(crate) fn secure(&self) -> bool {
-        self.base.origin().is_potentially_trustworthy()
+    /// Contexto seguro: el de quien lo pide.
+    pub fn secure(&self) -> bool {
+        self.source.origin().is_potentially_trustworthy()
     }
 
     /// La respuesta sin red, con las politicas heredadas como cabeceras suyas.
@@ -70,15 +106,19 @@ impl Processes {
     pub(crate) fn inheritance(&self, page: PageId) -> Option<Arc<Inherited>> {
         let p = self.pages.get(&page)?;
         let ctx = p.ctx.as_ref()?;
-        let base = match &p.inherited {
-            Some(i) => i.base().clone(),
+        let source = match &p.inherited {
+            Some(i) => i.source().clone(),
             None => self.referrer_source(page)?,
         };
+        let base = p.tree.base.clone().or_else(|| p.inherited.as_ref().map(|i| i.base().clone())).unwrap_or_else(|| source.clone());
         let top = self.top_of(page);
         let beside_top = self.pages.get(&top).and_then(|t| t.ctx.as_ref()).is_some_and(|t| t.origin.same_origin(&ctx.origin));
         Some(Arc::new(Inherited {
             origin: ctx.origin.clone(),
             base,
+            source,
+            address_space: ctx.address_space,
+            process: self.page_key(page)?.clone(),
             csp: p.tree.policies(),
             isolation: ctx.isolation,
             opener_policy: self.opener_policy(top).filter(|_| beside_top),

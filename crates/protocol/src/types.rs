@@ -739,6 +739,9 @@ wire_enum! {
         /// La ventana `window` (su `opener` o una que abrio) muestra la pagina `page`, cuyo
         /// documento es del agente de este.
         Member = 4 { window: WindowRef, page: PageId },
+        /// Si el `opener` de la ventana `window`, a la que el documento tiene referencia, sigue
+        /// siendo el: `window.open` de otro por su nombre se lo lleva.
+        Opened = 5 { window: WindowRef, mine: bool },
     }
 }
 

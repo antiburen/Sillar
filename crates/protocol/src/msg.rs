@@ -523,6 +523,10 @@ wire_enum! {
         /// La `Content-Security-Policy` de un `<meta>` del documento, para lo que decide el navegador
         /// (que entra en sus marcos y que heredan los que no vienen de la red). Solo restringe.
         MetaPolicy = 82 { page: PageId, doc: DocumentId, policy: String },
+        /// La URL base del documento (su `<base href>` o la que heredo) cuando no es su
+        /// direccion; vacia si vuelve a serlo. Se dice antes de pedir lo que la hereda (un
+        /// `about:blank`, un `srcdoc`): solo sirve para resolver direcciones, no decide nada.
+        DocumentBase = 85 { page: PageId, doc: DocumentId, url: String },
         /// El `sandbox` del elemento del marco `frame` cambio sin pedir otro documento: rige desde
         /// la siguiente carga del marco, no en el documento que tiene.
         FrameSandbox = 83 { page: PageId, doc: DocumentId, frame: u32, sandbox: u32 },
@@ -1019,7 +1023,9 @@ impl ToRenderer {
             WindowState { state, .. } => check(
                 match state {
                     crate::types::WindowState::Context { name, .. } => name.len() <= limits::MAX_FRAME_NAME,
-                    crate::types::WindowState::Closed { window } | crate::types::WindowState::Member { window, .. } => window.is_valid(),
+                    crate::types::WindowState::Closed { window }
+                    | crate::types::WindowState::Member { window, .. }
+                    | crate::types::WindowState::Opened { window, .. } => window.is_valid(),
                     crate::types::WindowState::Location { window, url } => window.is_valid() && url.len() <= limits::MAX_URL,
                 },
                 "ventana",
@@ -1225,6 +1231,7 @@ impl ToBrowser {
             MediaMse { op, .. } => check(op.is_valid(), "MediaSource"),
             AudioOpen { sample_rate, .. } => check((MIN_AUDIO_RATE..=MAX_AUDIO_RATE).contains(sample_rate), "frecuencia de audio"),
             MetaPolicy { policy, .. } => max_len(policy, limits::MAX_META_CSP, "politica"),
+            DocumentBase { url, .. } => max_len(url, limits::MAX_URL, "url base"),
             FrameSandbox { sandbox, .. } => check(*sandbox <= crate::sandbox::ALL, "sandbox"),
             FrameNavigate { url, srcdoc, name, sandbox, look, allow, .. } => {
                 check_url(url)?;

@@ -26,6 +26,8 @@ pub enum FrameSource {
     Url(Arc<Asked>),
     /// `srcdoc` y `blob:`: lo que habia escrito entonces, que guarda el navegador.
     Written(Arc<str>),
+    /// Un `about:blank` que pidio el propio marco: lo que heredo, que guarda el navegador.
+    Inherited(Arc<crate::Inherited>),
     /// Llego de un POST, o es demasiado grande para guardarlo: no se vuelve a poner.
     Gone,
 }
@@ -194,6 +196,7 @@ impl Processes {
         self.expect_load(frame);
         let source = match &target.source {
             FrameSource::Blank => Source::Blank,
+            FrameSource::Inherited(inherited) => Source::Inherited { url, inherited: inherited.clone() },
             // Lo demas de su peticion lo pone la carga (ver `Processes::asked_before`).
             FrameSource::Url(_) => Source::Net { url, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None },
             FrameSource::Written(text) if url.scheme() == "blob" => Source::Blob { url, text: text.to_string() },

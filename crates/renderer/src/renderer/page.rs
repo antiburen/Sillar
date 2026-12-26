@@ -1057,6 +1057,9 @@ impl e::Host for Bridge<'_> {
     fn meta_policy(&mut self, policy: &str) {
         self.0.meta_policy(policy);
     }
+    fn document_base(&mut self, url: &str) {
+        self.0.document_base(url);
+    }
     fn frame_rendered(&mut self, key: u32, rendered: bool) {
         self.0.frame_rendered(key, rendered);
     }
@@ -1279,10 +1282,14 @@ impl PageEngine for Engine {
                 Some(r) => e::WindowState::Member(r, page),
                 None => return,
             },
+            p::WindowState::Opened { window, mine } => match incoming_ref(window) {
+                Some(r) => e::WindowState::Opened(r, mine),
+                None => return,
+            },
         };
         if doc != self.doc {
             // Solo lo de antes del documento espera: una direccion es de una ventana que ya abrio.
-            if matches!(state, e::WindowState::Location(..) | e::WindowState::Member(..)) {
+            if matches!(state, e::WindowState::Location(..) | e::WindowState::Member(..) | e::WindowState::Opened(..)) {
                 return;
             }
             self.opened = Some((doc, state));

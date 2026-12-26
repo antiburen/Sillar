@@ -728,6 +728,8 @@ pub enum WindowState {
         unblocked: bool,
     },
     Closed(WindowRef),
+    /// Si el `opener` de la ventana a la que apunta la referencia es este documento.
+    Opened(WindowRef, bool),
 }
 
 /// De que contexto de navegacion es el documento de un marco. Lo dice el navegador; con ello el

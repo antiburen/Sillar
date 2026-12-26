@@ -57,7 +57,9 @@ fn server() -> u16 {
                         }
                     }
                     let body = b"<!doctype html><title>pagina</title>";
-                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    // La de `/caja` va aislada por su politica de contenido.
+                    let csp = if buf.starts_with(b"GET /caja ") { "Content-Security-Policy: sandbox allow-scripts\r\n" } else { "" };
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{csp}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                     let _ = s.write_all(head.as_bytes());
                     let _ = s.write_all(body);
                 });
@@ -74,13 +76,15 @@ struct Run {
     /// La de otro sitio, en otro renderer.
     victim: u32,
     own: rsm_url::Origin,
+    net: NetContext,
 }
 
 fn open(p: &mut Processes, net: &NetContext, url: &Url, tab: u64) -> u32 {
     let (head, body, _) = net.client.fetch(Request::navigate(url.clone())).collect().unwrap();
-    let page = p
-        .create_page(PageOptions { key: SiteKey::for_url(&head.url, true), net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true })
-        .unwrap();
+    let mut key = SiteKey::for_url(&head.url, true);
+    // La de `/caja` va en un proceso de documentos sin origen.
+    key.sandboxed = head.headers.get("content-security-policy").is_some();
+    let page = create(p, net, key);
     p.tab_page(tab, page);
     let doc = p.load_document(page, &head, String::new(), 1).unwrap();
     assert!(p.document_data(page, doc, &body));
@@ -88,7 +92,15 @@ fn open(p: &mut Processes, net: &NetContext, url: &Url, tab: u64) -> u32 {
     page
 }
 
+fn create(p: &mut Processes, net: &NetContext, key: SiteKey) -> u32 {
+    p.create_page(PageOptions { key, net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true }).unwrap()
+}
+
 fn start(scenario: &str) -> Run {
+    start_at(scenario, "/a")
+}
+
+fn start_at(scenario: &str, path: &str) -> Run {
     let port = server();
     let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
     client.allow_http("127.0.0.1");
@@ -108,13 +120,13 @@ fn start(scenario: &str) -> Run {
         ..HostConfig::default()
     };
     let mut p = Processes::new(cfg, fonts(), Arc::new(|| {}));
-    let url = Url::parse(&format!("http://127.0.0.1:{port}/a")).unwrap();
+    let url = Url::parse(&format!("http://127.0.0.1:{port}{path}")).unwrap();
     let page = open(&mut p, &net, &url, 1);
     let other = Url::parse(&format!("http://127.0.0.2:{port}/b")).unwrap();
     let victim = open(&mut p, &net, &other, 2);
     assert_eq!(victim, page + 1, "el renderer hostil cuenta con ello");
     assert_ne!(p.page_pid(page), p.page_pid(victim));
-    Run { p, page, victim, own: url.origin() }
+    Run { p, page, victim, own: url.origin(), net }
 }
 
 /// Hace que el renderer de la pagina que ataca haga lo suyo y recoge lo que salga hasta que lo
@@ -160,9 +172,77 @@ fn what_a_blank_page_inherits_comes_from_the_browser_records() {
     assert!(r.p.violations.is_empty(), "{:?}", r.p.violations);
 }
 
+/// Lo que hereda cada navegacion a `about:blank` que salio.
+fn inherited(events: &[PageEvent]) -> Vec<Arc<rsm_host::Inherited>> {
+    navigations(events).iter().filter_map(|n| n.inherited.clone()).collect()
+}
+
+/// La cabecera del documento vacio.
+fn blank_head() -> rsm_net::ResponseHead {
+    let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
+    client.fetch(Request::navigate(Url::parse("about:blank").unwrap())).collect().unwrap().0
+}
+
+/// La URL base la dice el renderer: mentirosa, cambia contra que se resuelven las direcciones y
+/// nada mas (ni el origen, ni el contexto seguro, ni el proceso en el que acaba).
+#[test]
+fn a_lying_base_url_changes_nothing_but_how_addresses_resolve() {
+    let mut r = start("base_mentirosa");
+    let events = attack(&mut r);
+    let asked = inherited(&events);
+    assert_eq!(asked.len(), 2, "{:?}", r.p.violations);
+    let (lied, plain) = (&asked[0], &asked[1]);
+    assert_eq!(lied.base().as_str(), "http://inseguro.invalid/mentira/");
+    // Una `data:` no es URL base: queda la direccion del documento.
+    assert!(plain.base().as_str().starts_with(&r.own.serialize()), "{}", plain.base().as_str());
+    for i in [lied, plain] {
+        assert_eq!(*i.origin(), r.own);
+        assert!(i.secure());
+    }
+    assert_eq!(r.p.inherited_document_key(1, lied, true), r.p.inherited_document_key(1, plain, true));
+    assert!(r.p.violations.is_empty(), "{:?}", r.p.violations);
+}
+
+/// Lo heredado solo se carga en una pagina de su sitio, lo pida quien lo pida, y un `sandbox`
+/// puesto despues de pedirlo deja sin origen al documento.
+#[test]
+fn what_is_inherited_stays_in_its_site_and_obeys_the_sandbox_of_the_moment() {
+    let mut r = start("propio");
+    let events = attack(&mut r);
+    let mine = inherited(&events).remove(0);
+    let head = blank_head();
+    r.p.set_inherited(r.victim, Some(mine.clone()));
+    assert_eq!(r.p.load_document(r.victim, &head, String::new(), 1), None);
+    r.p.set_inherited(r.page, Some(mine.clone()));
+    assert!(!r.p.opaque_document(r.page, &head));
+    r.p.sandbox_tab(1, rsm_protocol::sandbox::ON);
+    assert!(r.p.opaque_document(r.page, &head));
+    // Ya no entra en el proceso de los documentos con origen: va a otro, y sin el suyo.
+    r.p.set_inherited(r.page, Some(mine.clone()));
+    assert_eq!(r.p.load_document(r.page, &head, String::new(), 2), None);
+    let key = r.p.inherited_document_key(1, &mine, true);
+    assert!(key.sandboxed);
+    let apart = create(&mut r.p, &r.net, key);
+    r.p.tab_page(1, apart);
+    r.p.set_inherited(apart, Some(mine));
+    assert!(r.p.opaque_document(apart, &head));
+    assert!(r.p.load_document(apart, &head, String::new(), 2).is_some());
+}
+
+/// El `sandbox` de la `Content-Security-Policy` de quien lo pide tambien cuenta.
+#[test]
+fn the_sandbox_of_an_inherited_policy_counts() {
+    let mut r = start_at("propio", "/caja");
+    let events = attack(&mut r);
+    let mine = inherited(&events).remove(0);
+    assert!(mine.origin().is_opaque());
+    r.p.set_inherited(r.page, Some(mine));
+    assert!(r.p.opaque_document(r.page, &blank_head()));
+}
+
 #[test]
 fn a_renderer_cannot_navigate_for_another_page_or_document() {
-    for scenario in ["pagina_ajena", "doc_ajeno", "miembro_ajeno"] {
+    for scenario in ["pagina_ajena", "doc_ajeno", "miembro_ajeno", "base_ajena", "base_enorme"] {
         let mut r = start(scenario);
         let events = attack(&mut r);
         let gone = events.iter().find_map(|e| match e {
@@ -269,6 +349,19 @@ fn hostile_main() -> ! {
             send(&navigate(page, doc, "about:srcdoc", "GET", Disposition::CurrentTab));
             send(&navigate(page, doc, "about:blank", "GET", Disposition::CurrentTab));
             send(&navigate(page, doc, "about:blank#otra", "GET", Disposition::NewForegroundTab));
+        }
+        "base_mentirosa" => {
+            let base = |url: &str| ToBrowser::DocumentBase { page, doc, url: url.into() };
+            send(&base("http://inseguro.invalid/mentira/"));
+            send(&navigate(page, doc, "about:blank", "GET", Disposition::CurrentTab));
+            send(&base("data:text/html,x"));
+            send(&navigate(page, doc, "about:blank#otra", "GET", Disposition::NewForegroundTab));
+        }
+        "base_ajena" => {
+            send(&ToBrowser::DocumentBase { page: page + 1, doc: doc + 1, url: "http://a.invalid/".into() });
+        }
+        "base_enorme" => {
+            send(&ToBrowser::DocumentBase { page, doc, url: format!("http://a.invalid/{}", "a".repeat(rsm_protocol::limits::MAX_URL)) });
         }
         "pagina_ajena" => {
             send(&navigate(page + 1, doc + 1, "about:blank", "GET", Disposition::CurrentTab));

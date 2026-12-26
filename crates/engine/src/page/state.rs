@@ -239,6 +239,7 @@ impl Doc {
             if *at <= now {
                 let url = url.clone();
                 self.refresh = None;
+                self.tell_base(host, &url);
                 host.navigate(NavigationRequest {
                     url,
                     method: "GET",

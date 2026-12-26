@@ -694,6 +694,96 @@ go.onclick = async () => {{
         // El titulo cambia cuando el marco ya esta pintado, y el clic cae en el.
         "/blanco_marcos" => "<!doctype html><title>cargando</title><style>body{margin:0}iframe{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style><script>onmessage = () => { opener.seen = document; document.title = 'marcos'; };</script><iframe sandbox='allow-scripts allow-top-navigation' src='/blanco_marco'></iframe>".into(),
         "/blanco_marco" => "<!doctype html><body style='margin:0;height:100vh' onclick=\"top.location = 'about:blank'\"><script>requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage('pintado', '*')));</script>".into(),
+        // La URL base de quien pide un documento en blanco, o escribe un `srcdoc`, es la de este.
+        "/base_href" => format!(
+            r#"<!doctype html><base href="{b}/carpeta/"><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}{WHEN}
+let ready = 0;
+onmessage = () => ready++;
+// Con la URL base en el otro sitio el aviso es de otro origen: llega y no se deja leer.
+const say = (...x) => dio(...x).catch(() => {{}});
+const written = async () => {{
+  const s = document.createElement('iframe');
+  s.srcdoc = '<p>x</p>';
+  document.body.append(s);
+  await when(() => s.contentDocument.querySelector('p'));
+  return s.contentDocument.baseURI;
+}};
+go.onclick = async () => {{
+  const w = window.open('{a}/blanco_hija', 'hija', 'popup');
+  await when(() => w.document.title === 'hija');
+  w.location = 'about:blank';
+  await when(() => w.location.href === 'about:blank' && w.document.readyState === 'complete');
+  await say('emergente', w.origin === origin, w.document.baseURI);
+  await say('escrito', await written());
+  document.querySelector('base').href = '{a}/cambiada/';
+  await say('cambiada', await written());
+  // Un marco que se navega a si mismo se queda con lo suyo, tambien al volver a el.
+  const f = document.createElement('iframe');
+  f.src = '{a}/blanco_yo';
+  document.body.append(f);
+  await when(() => ready === 1);
+  const blank = () => f.contentDocument.URL === 'about:blank' && f.contentDocument.readyState === 'complete';
+  f.contentWindow.postMessage('vete', '*');
+  await when(blank);
+  const of = () => [f.contentWindow.origin === origin, f.contentDocument.baseURI];
+  await say('marco', ...of(), f.contentDocument.referrer);
+  await f.contentWindow.fetch('desde_marco_blanco');
+  history.back();
+  await when(() => ready === 2);
+  history.forward();
+  await when(blank);
+  await say('marco_vuelta', ...of());
+  document.title = 'fin';
+}};
+</script>"#
+        ),
+        "/blanco_yo" => "<!doctype html><base href='/desde_marco/'><script>onmessage = () => location = 'about:blank'; parent.postMessage('listo', '*');</script>".into(),
+        // `window.open` por nombre se lleva el `opener` de la ventana que ya esta.
+        "/roba" => format!(
+            r#"<!doctype html><title>listo</title>{BIG}<button id=go>abrir</button><script>{DIO}{WHEN}
+let ready = false, said = [];
+onmessage = e => {{ if (e.data === 'listo') ready = true; else said.push(e.data); }};
+go.onclick = async () => {{
+  const w = window.open('/blanco_hija', 'hija', 'popup');
+  await when(() => w.document.title === 'hija');
+  const f = document.createElement('iframe');
+  f.src = '/ladron';
+  document.body.append(f);
+  await when(() => ready);
+  const take = () => f.contentWindow.postMessage('toma', '*');
+  take();
+  await when(() => w.opener === f.contentWindow);
+  await dio('marco', true);
+  await dio('vuelve', window.open('', 'hija') === w);
+  await when(() => w.opener === window);
+  w.opener = null;
+  await dio('suelta', w.opener);
+  window.open('', 'hija');
+  await when(() => w.opener === window);
+  await dio('de_nuevo', true);
+  // De otro origen, con el marco como `opener`: la emergente dice quien es, y aqui se ve si es este.
+  take();
+  await when(() => w.opener === f.contentWindow);
+  w.location = '{b}/dice_opener';
+  await when(() => {{ try {{ w.document; }} catch (e) {{ return true; }} }});
+  const ask = async () => {{
+    const n = said.length;
+    const t = setInterval(() => w.postMessage('quien', '*'), 20);
+    await when(() => said.length > n);
+    clearInterval(t);
+    return said[said.length - 1];
+  }};
+  await dio('ajena', await ask(), w.opener === null);
+  window.open('', 'hija');
+  await when(() => w.opener === window);
+  said = [];
+  await dio('recuperada', await ask());
+  document.title = 'fin';
+}};
+</script>"#
+        ),
+        "/ladron" => "<!doctype html><script>onmessage = () => window.open('', 'hija'); parent.postMessage('listo', '*');</script>".into(),
+        "/dice_opener" => "<!doctype html><script>onmessage = e => e.source.postMessage(opener === e.source, '*');</script>".into(),
         "/llego" => "<!doctype html><title>llego</title>".into(),
         "/otra" => "<!doctype html><title>otra</title>".into(),
         _ => "<!doctype html><title>nada</title>".into(),
@@ -1390,4 +1480,42 @@ fn a_blank_page_takes_the_origin_of_a_stranger_or_a_sandbox_that_asked() {
     .concat();
     let log = run("blanco_aislada", &script);
     assert_eq!(s.answers(), ["aislada/ajena"], "{log}");
+}
+
+/// La URL base de quien lo pide (su `<base href>`, tambien el cambiado por un script) es la del
+/// `about:blank` y la del `srcdoc`; el origen no sale de ella. Un marco que se navega a si mismo
+/// a `about:blank` queda con lo suyo, tambien al volver.
+#[test]
+fn a_blank_document_takes_the_base_element_of_whoever_asked() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/base_href", "listo"), "clic 200 300\nesperar_titulo fin 120\ninforme informe.txt\nsalir\n".into()].concat();
+    let log = run("base_href", &script);
+    let a = format!("http://127.0.0.1:{}", s.port);
+    let b = format!("http://127.0.0.2:{}", s.port);
+    assert_eq!(
+        s.answers(),
+        [
+            format!("emergente/true/{b}/carpeta/"),
+            format!("escrito/{b}/carpeta/"),
+            format!("cambiada/{a}/cambiada/"),
+            format!("marco/true/{a}/desde_marco//{a}/"),
+            format!("marco_vuelta/true/{a}/desde_marco/"),
+        ],
+        "{log}"
+    );
+    assert_eq!(s.requests("/desde_marco/desde_marco_blanco").len(), 1, "{log}");
+}
+
+#[test]
+fn opening_a_window_by_name_takes_its_opener() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [open(s.port, "/roba", "listo"), "clic 200 300\nesperar_titulo fin 120\ninforme informe.txt\nsalir\n".into()].concat();
+    let log = run("roba", &script);
+    assert_eq!(s.answers(), ["marco/true", "vuelve/true", "suelta/null", "de_nuevo/true", "ajena/false/true", "recuperada/true"], "{log}");
 }

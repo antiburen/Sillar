@@ -631,6 +631,11 @@ pub trait Host {
     fn meta_policy(&mut self, policy: &str) {
         let _ = policy;
     }
+    /// La URL base del documento cuando no es su direccion (vacia si vuelve a serlo), antes de
+    /// pedir algo que la hereda.
+    fn document_base(&mut self, url: &str) {
+        let _ = url;
+    }
     /// El `sandbox` del elemento del marco `key` cambio sin pedir otro documento: rige desde la
     /// siguiente carga del marco.
     fn frame_sandbox(&mut self, key: u32, sandbox: Option<&str>) {

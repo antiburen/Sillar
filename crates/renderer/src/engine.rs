@@ -278,6 +278,8 @@ pub trait EngineHost {
     fn frame_detach(&mut self, frame: u32);
     /// La CSP de un `<meta>` del documento.
     fn meta_policy(&mut self, policy: &str);
+    /// Ver `ToBrowser::DocumentBase`.
+    fn document_base(&mut self, url: &str);
     /// `postMessage` a otra ventana del arbol de marcos.
     fn post_message(&mut self, target: rsm_protocol::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>);
     /// Mensaje para un puerto que esta en otra ventana.

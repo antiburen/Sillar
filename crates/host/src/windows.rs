@@ -673,6 +673,30 @@ impl Processes {
         })
     }
 
+    /// HTML, "window open steps": `window.open` sin `noopener` deja como `opener` de la ventana
+    /// que devuelve a quien llama, tambien si ya existia (por su nombre).
+    fn take_opener(&mut self, page: PageId, window: u32) {
+        let Some(own) = self.window_of(page) else { return };
+        let opener = Some((own, self.frame_id(page)));
+        let Some(w) = self.windows.all.get_mut(&window).filter(|w| w.opener != opener) else { return };
+        w.opener = opener;
+        let (shown, script_opened) = (w.page, w.script_opened);
+        // La ventana: tiene `opener`, quiza otro, y quiza de su agente.
+        if let Some((shown, doc)) = shown.and_then(|p| Some((p, self.page_doc(p)?))) {
+            let unblocked = self.cfg.popups_without_gesture;
+            let popups_blocked = !sandbox::allows(self.frame_sandbox(shown), sandbox::POPUPS);
+            let state = WindowState::Context { opener: true, script_opened, name: String::new(), popups_blocked, unblocked };
+            self.send_window_state(shown, doc, state);
+            self.tell_members(shown, true);
+        }
+        // Quienes tienen una referencia a ella: si `popup.opener` sigue siendo su ventana.
+        let holders: Vec<_> = self.windows.keys.iter().filter(|(_, k)| k.target == Target::Window(window)).map(|(key, _)| *key).collect();
+        for (holder, doc, key) in holders {
+            let state = WindowState::Opened { window: WindowRef::Popup { key }, mine: holder == page };
+            self.send_window_state(holder, doc, state);
+        }
+    }
+
     /// Abre (o reutiliza) una ventana para el documento de `page`. `nav` es `None` para
     /// `about:blank`. Devuelve la ventana.
     pub(crate) fn open_window(
@@ -723,6 +747,7 @@ impl Processes {
                         // Una que ya esta en el agente (la que se pide por su nombre).
                         self.tell_members(page, true);
                         if let Target::Window(w) = t {
+                            self.take_opener(page, w);
                             self.watch(page, doc, r, w);
                             // Una que ya muestra algo (la que se pide por su nombre).
                             self.window_address(w);

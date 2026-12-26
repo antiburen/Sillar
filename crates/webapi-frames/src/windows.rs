@@ -31,6 +31,8 @@ pub(crate) struct WindowsState {
     opened: Vec<(u32, String)>,
     /// `opener` y las abiertas que muestran una pagina del agente, con esa pagina.
     members: Vec<(WindowRef, u32)>,
+    /// Las abiertas cuyo `opener` se llevo otro documento.
+    taken: Vec<WindowRef>,
     /// Las abiertas sin `noopener` que siguen abiertas.
     live: Vec<u32>,
     next_key: u32,
@@ -95,6 +97,8 @@ pub fn state(cx: &Cx, s: WindowState) {
             with(cx, |s| {
                 (s.windows.popups_blocked, s.windows.unblocked) = (popups_blocked, unblocked);
                 (s.windows.opener, s.windows.script_opened) = (opener, script_opened);
+                // Puede ser otro `opener`: el navegador dice despues si es del agente.
+                s.windows.members.retain(|x| x.0 != WindowRef::Opener);
             });
             if !name.is_empty() {
                 cx.page.borrow_mut().window_name = name;
@@ -106,6 +110,16 @@ pub fn state(cx: &Cx, s: WindowState) {
             mark_closed(cx, r)
         }
         WindowState::Location(r, url) => set_address(cx, r, &url),
+        WindowState::Opened(r, mine) => with(cx, |s| {
+            let taken = &mut s.windows.taken;
+            taken.retain(|x| *x != r);
+            if !mine {
+                if taken.len() >= REMEMBERED {
+                    taken.remove(0);
+                }
+                taken.push(r);
+            }
+        }),
         WindowState::Member(r, page) => with(cx, |s| {
             let members = &mut s.windows.members;
             members.retain(|x| x.0 != r);
@@ -175,7 +189,7 @@ pub fn set_opener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 /// `popup.opener` visto desde quien la abrio.
 pub(crate) fn opener_of(cx: &Cx, rt: &mut Runtime, r: &WindowRef) -> Value {
-    let mine = matches!(r, WindowRef::Popup(k) if with(cx, |s| s.windows.opened.iter().any(|o| o.0 == *k)));
+    let mine = matches!(r, WindowRef::Popup(k) if with(cx, |s| s.windows.opened.iter().any(|o| o.0 == *k) && !s.windows.taken.contains(r)));
     if mine { rt.window_object() } else { Value::NULL }
 }
 

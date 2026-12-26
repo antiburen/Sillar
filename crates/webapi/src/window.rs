@@ -492,6 +492,10 @@ impl Window {
     pub fn swap_tree(&mut self, tree: &mut crate::Tree) {
         std::mem::swap(&mut *self.cx.doc.borrow_mut(), tree);
     }
+    /// La URL base del documento (con el arbol prestado, ver [`Window::swap_tree`]).
+    pub fn base_url(&self) -> rsm_url::Url {
+        rsm_webapi_core::page::base_url(&self.cx)
+    }
     /// Pruebas: clona el valor de `expr` de esta ventana como un mensaje y lo reconstruye en el global
     /// `got` de `to` ([`Window::serialize_for_tests`] y [`Window::deliver_for_tests`] seguidas), como si
     /// llegara a otro realm (lo que ninguna pagina puede provocar entre un realm

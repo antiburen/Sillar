@@ -394,6 +394,9 @@ impl EngineHost for PageCtx {
         let policy = if policy.len() > limits::MAX_META_CSP { rsm_webapi::CSP_DENY_ALL } else { policy };
         self.out.push(ToBrowser::MetaPolicy { page: self.id, doc: self.doc, policy: policy.to_string() });
     }
+    fn document_base(&mut self, url: &str) {
+        self.out.push(ToBrowser::DocumentBase { page: self.id, doc: self.doc, url: url.to_string() });
+    }
     fn frame_sandbox(&mut self, frame: u32, sandbox: u32) {
         self.out.push(ToBrowser::FrameSandbox { page: self.id, doc: self.doc, frame, sandbox });
     }

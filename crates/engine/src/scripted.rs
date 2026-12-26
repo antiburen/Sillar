@@ -807,6 +807,9 @@ impl Doc {
                 script::Outgoing::ServiceWorker(ctx, data) => host.sw_send(ctx, data),
                 script::Outgoing::Focus(node) => self.focus_wanted(host, node),
                 script::Outgoing::Op(op) => {
+                    if let w::WindowOp::Open { url, .. } = &op {
+                        self.tell_base(host, url);
+                    }
                     let noreferrer = matches!(op, w::WindowOp::Open { noreferrer: true, .. });
                     host.window_op(op, if noreferrer { Some(ReferrerPolicy::NoReferrer) } else { self.policy });
                 }
@@ -1060,6 +1063,7 @@ impl Doc {
                 opener: false,
                 referrer_policy: self.policy,
             };
+            self.tell_base(host, &req.url);
             host.navigate_frame(Some(target), "", req);
         }
         if q.reload {
@@ -1167,6 +1171,7 @@ impl Doc {
             replace: request.replace,
             form: request.form,
         };
+        self.tell_base(host, &req.url);
         match to {
             None if disposition == Disposition::CurrentTab => host.navigate_frame(Some(w::WindowRef::Child(crate::frames::key(frame))), "", req),
             None => host.navigate(req),
