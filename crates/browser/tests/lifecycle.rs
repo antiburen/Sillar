@@ -437,21 +437,12 @@ fn what_a_document_writes_on_leaving_is_there_for_the_one_shown_next() {
         "a:swap", "a:hide", "b:back", "b:reveal", // a -> b, de la cache
         "b:swap", "b:hide", "a:back", "a:reveal", // y otra vez atras
         "a:swap", "a:hide", "c:load", "f:load", "f:show", "c:show", // c, con un marco
-        "c:swap", "f:hide", "c:hide", "a:back", "a:reveal",
+        "f:hide", "c:swap", "c:hide", "a:back", "a:reveal", // primero sus marcos, como dice HTML
     ];
-    // Los marcos se descargan antes que su padre. Su `pageswap` puede quedar antes o despues del
-    // `pagehide` del marco: aqui solo importa que no se pierda y que llegue antes que el suyo.
-    let told = |i: usize| {
-        let all = trail(i);
-        let at = |what: &str| all.iter().position(|e| *e == what);
-        assert!(at("c:swap").is_some() && at("c:swap") < at("c:hide"), "{all:?}");
-        all.into_iter().filter(|e| *e != "c:swap").collect::<Vec<_>>()
-    };
-    let first: Vec<&str> = first.into_iter().filter(|e| *e != "c:swap").collect();
-    assert_eq!(told(0), first);
+    assert_eq!(trail(0), first);
     // A otro origen y vuelta: lo suyo no se ve aqui.
     let second: Vec<&str> = first.iter().copied().chain(["a:swap", "a:hide", "a:back", "a:reveal"]).collect();
-    assert_eq!(told(1), second);
+    assert_eq!(trail(1), second);
     assert_eq!(trail(2), ["x:load", "x:show", "x:swap", "x:hide", "x:back", "x:reveal"]);
 }
 
@@ -479,4 +470,22 @@ fn documents_without_their_origin_and_incognito_windows_are_told_nothing_of_the_
     let mut boxed = s.log.lock().unwrap().clone();
     boxed.sort();
     assert_eq!(boxed, ["k reveal_nada", "k swap_null", "m reveal_de", "m swap_destino"]);
+}
+
+/// Al dejar un documento con marcos por otro, en el mismo renderer, los marcos se descargan antes y
+/// despues el padre recibe `pageswap` y `pagehide` («unload a document and its descendants»).
+#[test]
+fn frames_are_unloaded_before_their_parent_is_swapped() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let here = format!("http://127.0.0.1:{}/ses?p=", s.a);
+    let script = format!(
+        "navegar {here}c&marco=1\nesperar_titulo c1 120\nesperar_carga\nnavegar {here}d\nesperar_titulo d1 120\nesperar_carga\n\
+         js document.title = sessionStorage.t\nesperar_titulo c:load 120\ntitulo titulos.txt\nsalir\n"
+    );
+    let titles = run("marcos-primero", &script);
+    let trail: Vec<&str> = titles.first().map_or_else(Vec::new, |t| t.split_whitespace().collect());
+    assert_eq!(trail, ["c:load", "f:load", "f:show", "c:show", "f:hide", "c:swap", "c:hide", "d:load", "d:show"]);
 }
