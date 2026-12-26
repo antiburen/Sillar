@@ -217,6 +217,7 @@ mod order;
 mod perfil;
 mod runtime;
 mod stdlib;
+mod structured;
 mod temporal;
 mod window;
 
@@ -234,4 +235,5 @@ pub use modules::{DynamicImport, ModuleId, ModuleRequest};
 pub use order::MemberOrder;
 pub use rsm_shmem::LinearBytes;
 pub use runtime::{CodeForEval, Compile, CompileGuard, Limits, MAX_REALMS, Runtime};
+pub use structured::{CloneBuilder, CloneSink, CloneToken};
 pub use value::Value;

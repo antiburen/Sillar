@@ -9,10 +9,10 @@ use crate::builtins::iter::{IT_ENTRIES, IT_KEYS, IT_VALUES};
 use crate::builtins::*;
 
 /// Tamano maximo de un ArrayBuffer.
-pub(super) const MAX_BUFFER: usize = 1 << 31;
+pub(crate) const MAX_BUFFER: usize = 1 << 31;
 
 /// El selector de `DataView` es la posicion en esta lista.
-pub(super) const KINDS: [(TKind, P, &str); 12] = [
+pub(crate) const KINDS: [(TKind, P, &str); 12] = [
     (TKind::I8, P::Int8, "Int8Array"),
     (TKind::U8, P::Uint8, "Uint8Array"),
     (TKind::U8C, P::Uint8C, "Uint8ClampedArray"),
@@ -158,7 +158,7 @@ impl Runtime {
             _ => None,
         }
     }
-    pub(super) fn buf(&self, b: ObjId) -> Option<&BufData> {
+    pub(crate) fn buf(&self, b: ObjId) -> Option<&BufData> {
         match &self.heap.obj(b).kind {
             Kind::Buffer(d) => Some(d),
             _ => None,
@@ -177,7 +177,7 @@ impl Runtime {
     }
     /// Los datos de una vista nueva desde `offset` (ya validada): `len` elementos, o `None` para
     /// seguir a un buffer redimensionable.
-    pub(super) fn view_data(&self, buffer: ObjId, offset: usize, len: Option<usize>, kind: TKind) -> TypedData {
+    pub(crate) fn view_data(&self, buffer: ObjId, offset: usize, len: Option<usize>, kind: TKind) -> TypedData {
         let (blen, resizable) = self.buf(buffer).map_or((0, false), |b| (b.len(), b.max.is_some()));
         if resizable {
             TypedData { buffer, offset, length: None, bound: len, kind }

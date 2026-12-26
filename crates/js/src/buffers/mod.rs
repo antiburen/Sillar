@@ -6,7 +6,7 @@ mod buffer;
 mod dataview;
 mod methods;
 mod shared;
-mod typed;
+pub(crate) mod typed;
 
 pub(crate) use atomics::AsyncWait;
 

@@ -112,32 +112,25 @@ const HELPERS: &str = r#"(function (FunctionC, evalC) {
 const O = Object, create = O.create, setProto = O.setPrototypeOf, freeze = O.freeze, gopd = O.getOwnPropertyDescriptor, defProp = O.defineProperty;
 // El accesor `stack` del motor: las copias leen y escriben el texto sin cambiar la propiedad.
 const errStack = gopd(Error(), 'stack');
-const apply = Reflect.apply, ownKeys = Reflect.ownKeys, hasOwn = Object.prototype.hasOwnProperty;
+const apply = Reflect.apply, hasOwn = Object.prototype.hasOwnProperty;
 const stackOf = x => { const d = gopd(x, 'stack'); return d && (apply(hasOwn, d, ['value']) ? d.value : d.get === errStack.get ? apply(errStack.get, x, []) : undefined); };
 const isProto = O.prototype.isPrototypeOf;
 const ArrayC = Array, from = Array.from, isArray = Array.isArray;
 const WeakRefC = WeakRef, deref = WeakRef.prototype.deref;
-const MapC = Map, mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapHas = Map.prototype.has, mapForEach = Map.prototype.forEach;
-const SetC = Set, setAdd = Set.prototype.add, setForEach = Set.prototype.forEach;
-const DateC = Date, dateValue = Date.prototype.valueOf, RegExpC = RegExp, reTest = RegExp.prototype.test, reSource = gopd(RegExp.prototype, 'source').get;
-// Las banderas, de una en una: `flags` consulta las demas en el prototipo, que es de la pagina.
-const reFlag = ['hasIndices', 'global', 'ignoreCase', 'multiline', 'dotAll', 'unicode', 'unicodeSets', 'sticky'].map(n => gopd(RegExp.prototype, n).get), LETTERS = 'dgimsuvy';
-const flagsOf = x => { let f = ''; for (let i = 0; i < 8; i++) if (apply(reFlag[i], x, [])) f += LETTERS[i]; return f; };
-const ErrorC = Error, TypeErrorC = TypeError, StringC = String, NumberC = Number, BooleanC = Boolean, BigIntC = BigInt, SymbolC = Symbol;
-const ABC = ArrayBuffer, abSlice = ArrayBuffer.prototype.slice, abLen = gopd(ArrayBuffer.prototype, 'byteLength').get;
-const TA = O.getPrototypeOf(Uint8Array), taBuf = gopd(TA.prototype, 'buffer').get, taOff = gopd(TA.prototype, 'byteOffset').get, taLen = gopd(TA.prototype, 'byteLength').get, taLength = gopd(TA.prototype, 'length').get, taTag = gopd(TA.prototype, Symbol.toStringTag).get, taSet = TA.prototype.set;
+const MapC = Map, mapSet = Map.prototype.set, mapHas = Map.prototype.has;
+const DateC = Date, dateValue = Date.prototype.valueOf, RegExpC = RegExp, reTest = RegExp.prototype.test;
+const TypeErrorC = TypeError, StringC = String, SymbolC = Symbol;
+const abLen = gopd(ArrayBuffer.prototype, 'byteLength').get;
+const TA = O.getPrototypeOf(Uint8Array), taBuf = gopd(TA.prototype, 'buffer').get, taOff = gopd(TA.prototype, 'byteOffset').get, taLen = gopd(TA.prototype, 'byteLength').get, taSet = TA.prototype.set;
 const abDetached = gopd(ArrayBuffer.prototype, 'detached').get, fnText = Function.prototype.toString, symText = Symbol.prototype.toString, protoOf = O.getPrototypeOf;
-const abResizable = gopd(ArrayBuffer.prototype, 'resizable').get, abMax = gopd(ArrayBuffer.prototype, 'maxByteLength').get;
-const U8 = Uint8Array, DV = DataView, dvBuf = gopd(DataView.prototype, 'buffer').get, dvOff = gopd(DataView.prototype, 'byteOffset').get, dvLen = gopd(DataView.prototype, 'byteLength').get;
-const ctors = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, Float16Array };
-const errors = { Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
+const U8 = Uint8Array;
 const toStr = O.prototype.toString, strSlice = String.prototype.slice, strIncludes = String.prototype.includes, jsonStr = JSON.stringify;
 const empty = freeze(create(null));
 const tag = v => apply(toStr, v, []);
 class B { constructor(o) { return o; } }
 class S extends B { #s; constructor(o, s) { super(o); this.#s = s; } static g(o) { return #s in o ? o.#s : undefined; } }
 function push(a, v) { defProp(a, a.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true }); }
-let cloneError = null, DomError = null, QuotaError = null, excRecord = null;
+let cloneError = null, DomError = null, QuotaError = null;
 function dce(msg) { return cloneError ? cloneError(msg) : new TypeError(msg); }
 // Como nombra Chrome lo que no se puede clonar, sin ejecutar nada de la pagina.
 function subject(x) {
@@ -161,102 +154,26 @@ function clone(v, transfer, storage, pre) {
     const inOptions = apply(strIncludes, pre, ["'structuredClone'"]) ? "Failed to read the 'transfer' property from 'StructuredSerializeOptions': " : '';
     return new TypeErrorC(pre + inOptions + msg);
   };
-  const memo = new MapC();
-  let count = 0;
-  const transferred = [];
+  const seen = new MapC(), transferred = [];
   if (transfer !== undefined && transfer !== null) {
     if (typeof transfer !== 'object' && typeof transfer !== 'function') throw bad('The provided value cannot be converted to a sequence.');
     const tl = apply(from, ArrayC, [transfer]);
     for (let i = 0; i < tl.length; i++) { const t = tl[i];
       if (t === null || (typeof t !== 'object' && typeof t !== 'function')) throw bad("Failed to convert value to 'object'.");
       if (classOf(t) !== 'ArrayBuffer') throw no('Value at index ' + i + ' does not have a transferable type.');
-      if (apply(mapHas, memo, [t])) throw no('ArrayBuffer at index ' + i + ' is a duplicate of an earlier ArrayBuffer.');
+      if (apply(mapHas, seen, [t])) throw no('ArrayBuffer at index ' + i + ' is a duplicate of an earlier ArrayBuffer.');
       if (apply(abDetached, t, [])) throw no('ArrayBuffer at index ' + i + ' is already detached.');
       if (noDetach && noDetach(t)) throw no('ArrayBuffer at index ' + i + ' is not detachable and could not be transferred.');
-      apply(mapSet, memo, [t, null]);
+      apply(mapSet, seen, [t, true]);
       push(transferred, t);
     }
   }
-  const go = (x, depth) => {
-    if (++count > 1048576 || depth > 2048) throw no('Value too large or too deep to clone.');
-    const t = typeof x;
-    if (x === null || t === 'undefined' || t === 'boolean' || t === 'number' || t === 'string' || t === 'bigint') return x;
-    if (t === 'symbol' || t === 'function') throw no(subject(x) + ' could not be cloned.');
-    if (apply(mapHas, memo, [x])) { const m = apply(mapGet, memo, [x]); if (m !== null) return m; }
-    // La marca y la clase internas, nunca la etiqueta, que la pone la pagina: de un `DOMException` se
-    // copian sus datos, y lo que solo dice ser otra cosa es un objeto como otro cualquiera.
-    const exc = excRecord(x);
-    let out;
-    if (exc !== undefined) {
-      out = exc[0] === null ? new QuotaError(exc[1], { __proto__: null, quota: exc[2] === null ? undefined : exc[2], requested: exc[3] === null ? undefined : exc[3] }) : new DomError(exc[1], exc[0]);
-      apply(mapSet, memo, [x, out]);
-      return out;
-    }
-    const k = classOf(x);
-    switch (k) {
-      case 'Boolean': out = new BooleanC(apply(BooleanC.prototype.valueOf, x, [])); break;
-      case 'Number': out = new NumberC(apply(NumberC.prototype.valueOf, x, [])); break;
-      case 'String': out = new StringC(apply(StringC.prototype.valueOf, x, [])); break;
-      case 'BigInt': out = O(apply(BigIntC.prototype.valueOf, x, [])); break;
-      case 'Date': out = new DateC(apply(dateValue, x, [])); break;
-      case 'RegExp': out = new RegExpC(apply(reSource, x, []), flagsOf(x)); break;
-      case 'ArrayBuffer':
-        if (apply(abResizable, x, [])) {
-          out = new ABC(apply(abLen, x, []), { __proto__: null, maxByteLength: apply(abMax, x, []) });
-          apply(taSet, new U8(out), [new U8(x)]);
-        } else out = apply(abSlice, x, [0]);
-        break;
-      case 'DataView': {
-        const tr = tracking(x);
-        if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
-        const b = go(apply(dvBuf, x, []), depth + 1);
-        out = tr ? new DV(b, apply(dvOff, x, [])) : new DV(b, apply(dvOff, x, []), apply(dvLen, x, [])); break;
-      }
-      case 'Map': out = new MapC(); apply(mapSet, memo, [x, out]); apply(mapForEach, x, [(val, key) => apply(mapSet, out, [go(key, depth + 1), go(val, depth + 1)])]); return out;
-      case 'Set': out = new SetC(); apply(mapSet, memo, [x, out]); apply(setForEach, x, [val => apply(setAdd, out, [go(val, depth + 1)])]); return out;
-      case 'Error': {
-        const name = StringC(x.name);
-        const C = errors[name] || ErrorC;
-        const md = gopd(x, 'message');
-        out = md && 'value' in md ? new C(StringC(md.value)) : new C();
-        const st = stackOf(x); if (st !== undefined) apply(errStack.set, out, [StringC(st)]);
-        const cd = gopd(x, 'cause');
-        if (cd !== undefined && 'value' in cd) { apply(mapSet, memo, [x, out]); defProp(out, 'cause', { __proto__: null, value: go(cd.value, depth + 1), writable: true, configurable: true }); }
-        break;
-      }
-      case 'Array': {
-        out = new ArrayC(); apply(mapSet, memo, [x, out]);
-        const keys = ownKeys(x);
-        for (let i = 0; i < keys.length; i++) { const key = keys[i]; if (typeof key !== 'string') continue; const d = gopd(x, key); if (!d || !d.enumerable) continue; defProp(out, key, { __proto__: null, value: go(x[key], depth + 1), writable: true, enumerable: true, configurable: true }); }
-        defProp(out, 'length', { __proto__: null, value: x.length });
-        return out;
-      }
-      case 'Object': {
-        if (isHost(x)) throw no(subject(x) + ' could not be cloned.');
-        out = {}; apply(mapSet, memo, [x, out]);
-        const keys = ownKeys(x);
-        for (let i = 0; i < keys.length; i++) { const key = keys[i]; if (typeof key !== 'string') continue; const d = gopd(x, key); if (!d || !d.enumerable) continue; defProp(out, key, { __proto__: null, value: go(x[key], depth + 1), writable: true, enumerable: true, configurable: true }); }
-        return out;
-      }
-      default:
-        if (cloneHost && k !== 'Proxy') { const h = cloneHost(x, !!storage); if (h !== undefined) { out = h; break; } }
-        if (k === 'TypedArray') {
-          const tr = tracking(x);
-          if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
-          const b = go(apply(taBuf, x, []), depth + 1), C = ctors[apply(taTag, x, [])];
-          out = tr ? new C(b, apply(taOff, x, [])) : new C(b, apply(taOff, x, []), apply(taLength, x, []));
-          break;
-        }
-        throw no(subject(x) + ' could not be cloned.');
-    }
-    apply(mapSet, memo, [x, out]);
-    return out;
-  };
-  const r = go(v, 0);
+  // El recorrido y el montaje, en el anfitrion (`structured.rs`).
+  const r = structured(v, !!storage, pre);
   for (let i = 0; i < transferred.length; i++) { if (detach) detach(transferred[i]); }
   return r;
 }
-let isHost = () => false, detach = null, cloneHost = null, noDetach = null, tracking = null, classOf = null;
+let isHost = () => false, detach = null, structured = null, noDetach = null, classOf = null;
 // Presupuesto de entradas por mensaje: como la vista previa de Chrome, un objeto grande se resume
 // y registrar no cuesta mas por ser grande (hay scripts que miden lo que tarda `console.log`).
 let inspectLeft = 0;
@@ -324,7 +241,9 @@ return {
   inspect: v => inspect(v, 0),
   clone,
   subject,
-  setCloneHooks: (err, host, det, copy, nodet, track, exc, cls) => { classOf = cls; excRecord = exc; cloneError = err; isHost = host; detach = det; cloneHost = copy; noDetach = nodet; tracking = track; DomError = DOMException; QuotaError = QuotaExceededError; },
+  setCloneHooks: (err, host, det, copy, nodet, cls) => { classOf = cls; cloneError = err; isHost = host; detach = det; structured = copy; noDetach = nodet; DomError = DOMException; QuotaError = QuotaExceededError; },
+  // La copia de un `DOMException` a partir de sus datos (`exc::clone_record`).
+  cloneRecord: e => e[0] === null ? new QuotaError(e[1], { __proto__: null, quota: e[2] === null ? undefined : e[2], requested: e[3] === null ? undefined : e[3] }) : new DomError(e[1], e[0]),
   bufferLen: b => apply(abLen, b, []),
 };
 })"#;
@@ -348,6 +267,7 @@ const HELPER_NAMES: &[&str] = &[
     "clone",
     "subject",
     "setCloneHooks",
+    "cloneRecord",
     "bufferLen",
 ];
 
@@ -624,41 +544,18 @@ fn setup_global(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         rt.detach_array_buffer(call.arg(0));
         Ok(Value::UNDEFINED)
     });
-    // Objetos del anfitrion serializables (los mismos que en un mensaje: `worker::copy_host`) y, salvo
-    // para guardar, como en `history.pushState`, `SharedArrayBuffer` y los objetos de WebAssembly.
+    // La copia dentro del realm (`structured.rs`).
     let c3 = cx.clone();
-    let copy = rt.new_function("", 2, move |rt, call| {
+    let copy = rt.new_function("", 3, move |rt, call| {
         let (v, storage) = (call.arg(0), call.arg(1) == Value::TRUE);
-        // Los datos de WebCodecs no se guardan (tampoco en Chrome).
-        if storage && (crate::areas::areas().codec_kind)(&c3, rt, v) != 0 {
-            return Err(crate::exc::dom_err(&c3, rt, "DataCloneError", "WebCodecs data cannot be stored."));
-        }
-        if let Some(copy) = crate::worker::copy_host(&c3, rt, v)? {
-            return Ok(copy);
-        }
-        if let Some(m) = rt.shared_memory_of(v) {
-            if storage {
-                return Err(crate::exc::dom_err(&c3, rt, "DataCloneError", "#<SharedArrayBuffer> could not be cloned."));
-            }
-            if !c3.page.borrow().cross_origin_isolated {
-                return Err(crate::worker::not_isolated(&c3, rt));
-            }
-            return crate::worker::shared_buffer_import(&c3, rt, m);
-        }
-        match crate::worker::wasm_export(&c3, rt, v)? {
-            Some(_) if storage => Err(crate::exc::dom_err(&c3, rt, "DataCloneError", "A WebAssembly object could not be cloned.")),
-            Some(w) => crate::worker::wasm_import(&c3, rt, w),
-            None => Ok(Value::UNDEFINED),
-        }
+        let prefix = rt.value_to_string(call.arg(2)).unwrap_or_default();
+        crate::structured::copy(&c3, rt, v, storage, prefix)
     });
     // La memoria de WebAssembly no es separable: no se puede transferir.
     let nodet = rt.new_function("", 1, move |rt, call| Ok(Value::boolean(rt.is_wasm_memory_buffer(call.arg(0)))));
-    let track = crate::worker::view_tracking_hook(rt);
-    let c4 = cx.clone();
-    let exc = rt.new_function("", 1, move |rt, call| crate::exc::clone_record(&c4, rt, call.arg(0)));
     let class = crate::worker::class_hook(rt);
     let hooks = cx.misc(rt, "setCloneHooks");
-    rt.call_raw(hooks, Value::UNDEFINED, &[dce, is_host, det, copy, nodet, track, exc, class])?;
+    rt.call_raw(hooks, Value::UNDEFINED, &[dce, is_host, det, copy, nodet, class])?;
     // Constructores con nombre propio.
     (crate::areas::areas().forms.install)(cx, rt)?;
     (crate::areas::areas().svg_install)(cx, rt)?;

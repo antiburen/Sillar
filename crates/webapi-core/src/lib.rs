@@ -118,6 +118,7 @@ pub mod scripts;
 pub mod shadow;
 #[doc(hidden)]
 pub mod state;
+mod structured;
 #[doc(hidden)]
 pub mod transplant;
 #[doc(hidden)]

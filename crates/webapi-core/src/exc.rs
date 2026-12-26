@@ -86,7 +86,7 @@ fn data(cx: &Cx, rt: &Runtime, v: Value) -> Option<Data> {
 }
 
 /// Como [`data`], tambien de otro realm de la pagina.
-fn any_data(cx: &Rc<Cx>, rt: &mut Runtime, v: Value) -> Res<Option<Data>> {
+pub(crate) fn any_data(cx: &Rc<Cx>, rt: &mut Runtime, v: Value) -> Res<Option<Data>> {
     let mut found = None;
     if rt.host_data(v).is_some() {
         crate::blank::as_owner(cx, rt, v, |cx, rt| {
@@ -95,12 +95,6 @@ fn any_data(cx: &Rc<Cx>, rt: &mut Runtime, v: Value) -> Res<Option<Data>> {
         })?;
     }
     Ok(found)
-}
-
-/// Si `v` es un `DOMException` (o un `QuotaExceededError`) de verdad, diga lo que diga su
-/// etiqueta.
-pub(crate) fn is_exception(cx: &Rc<Cx>, rt: &mut Runtime, v: Value) -> bool {
-    matches!(any_data(cx, rt, v), Ok(Some(_)))
 }
 
 /// Los datos que copian `structuredClone` y los mensajes, los guardados y no lo que digan sus

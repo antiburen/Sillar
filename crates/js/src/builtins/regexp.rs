@@ -113,7 +113,7 @@ impl Runtime {
         self.heap.add_prop(o, atom::LAST_INDEX, A_W, Value::int(0));
         Value::obj(o)
     }
-    fn regexp_alloc(&mut self, proto: Value, pattern: StrId, flags: StrId) -> Res<Value> {
+    pub(crate) fn regexp_alloc(&mut self, proto: Value, pattern: StrId, flags: StrId) -> Res<Value> {
         let re = self.regex_for(pattern, flags)?;
         Ok(self.regexp_with(proto, re, pattern, flags))
     }

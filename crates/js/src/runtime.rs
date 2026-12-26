@@ -1519,6 +1519,18 @@ impl Runtime {
             self.heap.add_prop(o, PropKey::Sym(sym), A_WC, Value::UNDEFINED);
         }
     }
+    /// Si `g` es el getter de `stack` del motor, del realm activo o de otro: los errores de otro
+    /// realm del mismo origen tambien se clonan con su pila.
+    pub(crate) fn is_stack_getter(&self, g: Value) -> bool {
+        let Some(f) = g.as_obj() else { return false };
+        let realm = self.heap.obj(f).realm;
+        let get = match self.realms.get(realm as usize) {
+            _ if realm == self.heap.realm => self.proto(P::StackGet),
+            Some(RealmSlot::Parked(st)) => st.protos[P::StackGet as usize],
+            _ => return false,
+        };
+        get == f
+    }
     /// El texto de `stack` que se guarda aparte, si `o` lo tiene propio.
     pub(crate) fn stack_value(&mut self, o: ObjId) -> Option<Value> {
         let sym = self.stack_sym?;

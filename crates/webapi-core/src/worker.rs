@@ -31,7 +31,7 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::host::{ConsoleLevel, Destination, FetchRequest, Host, Priority, RequestId, ResponseHead, ThreadServices};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, InterruptHandle, Rooted, Runtime, Value, ValueType};
+use rsm_js::{CallInfo, HostResult, InterruptHandle, Rooted, Runtime, Value};
 pub use rsm_shmem::pool::{Pool, also_in_pool, drop_held, hold_outside, set_thread_pool, sweep_held, thread_pool};
 use rsm_sys::wait;
 use std::cell::{Cell, RefCell};
@@ -207,7 +207,7 @@ pub(crate) fn shared_buffer_import(cx: &Cx, rt: &mut Runtime, m: Arc<rsm_shmem::
 }
 
 impl Item {
-    fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         16 + match self {
             Item::Str(s) => s.len() * 2,
             Item::Bytes(b) => b.len(),
@@ -227,229 +227,57 @@ fn message_size(items: &[Item]) -> usize {
     items.iter().map(Item::size).sum()
 }
 
-/// Serializador y deserializador en JS, con las primitivas capturadas antes que la pagina.
-/// Formato: lista plana de etiquetas numericas seguidas de su contenido; los objetos se
-/// numeran en orden de aparicion para las referencias repetidas y los ciclos.
+/// Lo que del serializador va en JS, con las primitivas capturadas antes que la pagina: la lista de
+/// transferencia de un mensaje y los objetos que solo se hacen con un constructor. El recorrido y
+/// el montaje estan en [`crate::structured`].
 const SER_JS: &str = r#"(function () {
 'use strict';
-const O = Object, gopd = O.getOwnPropertyDescriptor, defProp = O.defineProperty, ownKeys = Reflect.ownKeys, apply = Reflect.apply, from = Array.from, ArrayC = Array;
-// El accesor `stack` del motor. Los descriptores se miran sin heredar: la pagina puede ensuciar `Object.prototype`.
-const errStack = gopd(Error(), 'stack'), hasOwnDesc = O.prototype.hasOwnProperty;
-const toStr = O.prototype.toString, tag = v => apply(toStr, v, []);
-const MapC = Map, mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapHas = Map.prototype.has, mapForEach = Map.prototype.forEach;
-const SetC = Set, setAdd = Set.prototype.add, setForEach = Set.prototype.forEach;
-const DateC = Date, dateValue = Date.prototype.valueOf, RegExpC = RegExp, reSource = gopd(RegExp.prototype, 'source').get;
-// Las banderas, de una en una: el `flags` de la pagina (y el normal, que lee las demas) se consulta.
-const reFlag = ['hasIndices', 'global', 'ignoreCase', 'multiline', 'dotAll', 'unicode', 'unicodeSets', 'sticky'].map(n => gopd(RegExp.prototype, n).get), LETTERS = 'dgimsuvy';
-const flagsOf = x => { let f = ''; for (let i = 0; i < 8; i++) if (apply(reFlag[i], x, [])) f += LETTERS[i]; return f; };
-const BooleanC = Boolean, NumberC = Number, StringC = String, BigIntC = BigInt, ErrorC = Error;
-const DomError = DOMException, QuotaError = QuotaExceededError, boolValue = Boolean.prototype.valueOf, numValue = Number.prototype.valueOf, strValue = String.prototype.valueOf, bigValue = BigInt.prototype.valueOf;
-const TA = O.getPrototypeOf(Uint8Array), taBuf = gopd(TA.prototype, 'buffer').get, taOff = gopd(TA.prototype, 'byteOffset').get, taLength = gopd(TA.prototype, 'length').get, taTag = gopd(TA.prototype, Symbol.toStringTag).get;
-const DV = DataView, dvBuf = gopd(DataView.prototype, 'buffer').get, dvOff = gopd(DataView.prototype, 'byteOffset').get, dvLen = gopd(DataView.prototype, 'byteLength').get;
-const AB = ArrayBuffer, abLen = gopd(AB.prototype, 'byteLength').get, abResizable = gopd(AB.prototype, 'resizable').get, abMax = gopd(AB.prototype, 'maxByteLength').get, U8 = Uint8Array, taSet = TA.prototype.set;
-const ctors = { __proto__: null, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, Float16Array };
-const errors = { __proto__: null, Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
+const apply = Reflect.apply, from = Array.from, ArrayC = Array, defProp = Object.defineProperty;
+const MapC = Map, mapSet = Map.prototype.set, mapHas = Map.prototype.has;
+const strIncludes = String.prototype.includes, TypeErrorC = TypeError, BigIntC = BigInt;
+const DomError = DOMException, QuotaError = QuotaExceededError;
 function push(a, v) { defProp(a, a.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true }); }
-let kindOf = null, fail = null, tracking = null, excRecord = null, classOf = null, isGeometry = null;
-const strIncludes = String.prototype.includes, TypeErrorC = TypeError;
-// `subject`: como nombra Chrome lo que no se puede clonar (la de `global.rs`).
-function ser(v, transfer, streams, pre, subject) {
-  pre = pre || '';
+let kindOf = null, fail = null, classOf = null;
+// La lista de transferencia, comprobada: [sus objetos, los que son flujos].
+function check(transfer, streams, pre) {
   const no = msg => fail(pre + msg);
-  const out = [], memo = new MapC(), tset = new MapC(), sset = new MapC(), tl = [];
-  let n = 0, count = 0;
-  if (transfer !== undefined && transfer !== null) {
-    const list = apply(from, ArrayC, [transfer]);
-    for (let i = 0; i < list.length; i++) {
-      const t = list[i];
-      if (t === null || (typeof t !== 'object' && typeof t !== 'function')) {
-        const inOptions = apply(strIncludes, pre, ["'structuredClone'"]) ? "Failed to read the 'transfer' property from 'StructuredSerializeOptions': " : '';
-        throw new TypeErrorC(pre + inOptions + "Failed to convert value to 'object'.");
-      }
-      const tt = t !== null && typeof t === 'object' ? classOf(t) : '';
-      if (tt === 'SharedArrayBuffer') throw no('SharedArrayBuffer at index ' + i + ' is not transferable.');
-      const k = tt === '' ? -1 : tt === 'ArrayBuffer' ? 0 : kindOf(t);
-      if (k !== 0 && k !== 2 && k !== 4 && k !== 5) throw no('Value at index ' + i + ' does not have a transferable type.');
-      if (apply(mapHas, tset, [t])) throw no('Value at index ' + i + ' is a duplicate of an earlier value.');
-      // De los objetos sin datos del anfitrion solo se transfieren los `ArrayBuffer` y los flujos.
-      const s = k === 0 && tt !== 'ArrayBuffer' && streams !== undefined ? streams.kind(t) : 0;
-      if (s < 0) throw no('A locked stream cannot be transferred.');
-      if (k === 0 && tt !== 'ArrayBuffer' && s === 0) throw no('Value at index ' + i + ' does not have a transferable type.');
-      if (s > 0) apply(mapSet, sset, [t, true]);
-      apply(mapSet, tset, [t, true]);
-      push(tl, t);
+  const tset = new MapC(), tl = [], flows = [];
+  const list = apply(from, ArrayC, [transfer]);
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i];
+    if (t === null || (typeof t !== 'object' && typeof t !== 'function')) {
+      const inOptions = apply(strIncludes, pre, ["'structuredClone'"]) ? "Failed to read the 'transfer' property from 'StructuredSerializeOptions': " : '';
+      throw new TypeErrorC(pre + inOptions + "Failed to convert value to 'object'.");
     }
+    const tt = typeof t === 'object' ? classOf(t) : '';
+    if (tt === 'SharedArrayBuffer') throw no('SharedArrayBuffer at index ' + i + ' is not transferable.');
+    const k = tt === '' ? -1 : tt === 'ArrayBuffer' ? 0 : kindOf(t);
+    if (k !== 0 && k !== 2 && k !== 4 && k !== 5) throw no('Value at index ' + i + ' does not have a transferable type.');
+    if (apply(mapHas, tset, [t])) throw no('Value at index ' + i + ' is a duplicate of an earlier value.');
+    // De los objetos sin datos del anfitrion solo se transfieren los `ArrayBuffer` y los flujos.
+    const s = k === 0 && tt !== 'ArrayBuffer' && streams !== undefined ? streams.kind(t) : 0;
+    if (s < 0) throw no('A locked stream cannot be transferred.');
+    if (k === 0 && tt !== 'ArrayBuffer' && s === 0) throw no('Value at index ' + i + ' does not have a transferable type.');
+    if (s > 0) push(flows, t);
+    apply(mapSet, tset, [t, true]);
+    push(tl, t);
   }
-  const go = (x, depth) => {
-    if (++count > 1048576 || depth > 2048) throw no('Value too large or too deep to clone.');
-    const t = typeof x;
-    if (x === undefined) { push(out, 0); return; }
-    if (x === null) { push(out, 1); return; }
-    if (t === 'boolean') { push(out, x ? 2 : 3); return; }
-    if (t === 'number') { push(out, 4); push(out, x); return; }
-    if (t === 'string') { push(out, 5); push(out, x); return; }
-    if (t === 'bigint') { push(out, 6); push(out, x); return; }
-    if (t === 'symbol' || t === 'function') throw no(subject(x) + ' could not be cloned.');
-    if (apply(mapHas, memo, [x])) { push(out, 7); push(out, apply(mapGet, memo, [x])); return; }
-    apply(mapSet, memo, [x, n++]);
-    // Un flujo viaja como su forma y sus puertos (31: puerto que no sale en `event.ports`).
-    if (apply(mapHas, sset, [x])) {
-      const r = streams.export(x);
-      push(out, 33); push(out, r[0]);
-      for (let i = 1; i < r.length; i++) { push(out, 31); push(out, r[i]); }
-      return;
-    }
-    const hk = kindOf(x);
-    // Un `DOMException` viaja con los datos que guarda, no con lo que digan sus propiedades.
-    if (hk === 6) {
-      const e = excRecord(x);
-      if (e[0] === null) { push(out, 34); push(out, e[1]); push(out, e[2]); push(out, e[3]); } else { push(out, 32); push(out, e[0]); push(out, e[1]); }
-      return;
-    }
-    if (hk > 0) {
-      const tr = apply(mapHas, tset, [x]);
-      if ((hk === 2 || hk === 5) && !tr) throw no('An object could not be cloned because it was not transferred.');
-      push(out, tr ? 26 : 22); push(out, x); return;
-    }
-    if (hk < 0) throw no(subject(x) + ' could not be cloned.');
-    // La clase interna y no la etiqueta, que la pone la pagina.
-    const k = classOf(x);
-    switch (k) {
-      case 'Boolean': push(out, 8); push(out, apply(boolValue, x, [])); return;
-      case 'Number': push(out, 9); push(out, apply(numValue, x, [])); return;
-      case 'String': push(out, 10); push(out, apply(strValue, x, [])); return;
-      case 'BigInt': push(out, 11); push(out, apply(bigValue, x, [])); return;
-      case 'Date': push(out, 12); push(out, apply(dateValue, x, [])); return;
-      case 'RegExp': push(out, 13); push(out, apply(reSource, x, [])); push(out, flagsOf(x)); return;
-      case 'ArrayBuffer': {
-        // Los redimensionables viajan con su `maxByteLength`.
-        const r = apply(abResizable, x, []);
-        push(out, apply(mapHas, tset, [x]) ? (r ? 30 : 25) : (r ? 29 : 14)); push(out, x);
-        if (r) push(out, apply(abMax, x, []));
-        return;
-      }
-      // La misma memoria (dentro del grupo de agentes) y los objetos de WebAssembly que se pueden enviar.
-      case 'SharedArrayBuffer': push(out, 27); push(out, x); return;
-      // De una interfaz del navegador hecha en JS: `DOMPoint` y `DOMMatrix`, y, con su etiqueta, las
-      // de WebAssembly.
-      case 'Platform': {
-        if (isGeometry(x)) { push(out, 22); push(out, x); return; }
-        const t = tag(x);
-        if (t !== '[object WebAssembly.Module]' && t !== '[object WebAssembly.Memory]') break;
-        push(out, 28); push(out, x); return;
-      }
-      case 'DataView': {
-        const tr = tracking(x);
-        if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
-        push(out, 16); go(apply(dvBuf, x, []), depth + 1); push(out, apply(dvOff, x, [])); push(out, tr ? undefined : apply(dvLen, x, [])); return;
-      }
-      case 'Map': {
-        const e = []; apply(mapForEach, x, [(val, key) => { push(e, key); push(e, val); }]);
-        push(out, 17); push(out, e.length / 2);
-        for (let i = 0; i < e.length; i++) go(e[i], depth + 1);
-        return;
-      }
-      case 'Set': {
-        const e = []; apply(setForEach, x, [val => push(e, val)]);
-        push(out, 18); push(out, e.length);
-        for (let i = 0; i < e.length; i++) go(e[i], depth + 1);
-        return;
-      }
-      case 'Error': {
-        let name = StringC(x.name); if (!(name in errors)) name = 'Error';
-        const md = gopd(x, 'message'), sd = gopd(x, 'stack'), cd = gopd(x, 'cause');
-        const st = sd && (apply(hasOwnDesc, sd, ['value']) ? sd.value : sd.get === errStack.get ? apply(errStack.get, x, []) : undefined);
-        const cause = cd !== undefined && 'value' in cd;
-        // La etiqueta 19 es la de los errores sin causa, como se guardaron siempre.
-        push(out, cause ? 35 : 19); push(out, name); push(out, md && 'value' in md ? StringC(md.value) : undefined); push(out, st === undefined ? undefined : StringC(st));
-        if (cause) go(cd.value, depth + 1);
-        return;
-      }
-      case 'Array': case 'Object': {
-        const keys = ownKeys(x), ks = [];
-        for (let i = 0; i < keys.length; i++) { const key = keys[i]; if (typeof key !== 'string') continue; const d = gopd(x, key); if (!d || !d.enumerable) continue; push(ks, key); }
-        if (k === 'Array') { push(out, 20); push(out, x.length); } else push(out, 21);
-        push(out, ks.length);
-        for (let i = 0; i < ks.length; i++) { push(out, ks[i]); go(x[ks[i]], depth + 1); }
-        return;
-      }
-    }
-    if (k === 'TypedArray') {
-      // Sin longitud, la vista sigue a su buffer redimensionable tambien al otro lado.
-      const tr = tracking(x);
-      if (tr === undefined) throw no('An ArrayBufferView is out of bounds and could not be cloned.');
-      push(out, 15); push(out, apply(taTag, x, [])); go(apply(taBuf, x, []), depth + 1); push(out, apply(taOff, x, [])); push(out, tr ? undefined : apply(taLength, x, [])); return;
-    }
-    throw no(subject(x) + ' could not be cloned.');
-  };
-  go(v, 0);
-  // Los objetos transferidos que no estan en el valor viajan igual (`event.ports`).
-  for (let i = 0; i < tl.length; i++) { const t = tl[i]; if (classOf(t) !== 'ArrayBuffer' && !apply(mapHas, memo, [t]) && !apply(mapHas, sset, [t])) { push(out, 26); push(out, t); } }
-  return [out, tl];
+  return [tl, flows];
 }
-function deser(a, streams) {
-  let i = 0;
-  const objs = [];
-  const rd = () => a[i++];
-  const reg = o => { push(objs, o); return o; };
-  const go = depth => {
-    if (depth > 4096) throw fail('Malformed message.');
-    const t = rd();
-    switch (t) {
-      case 0: return undefined;
-      case 1: return null;
-      case 2: return true;
-      case 3: return false;
-      case 4: case 5: return rd();
-      case 6: return BigIntC(rd());
-      case 7: return objs[rd()];
-      case 8: return reg(new BooleanC(rd()));
-      case 9: return reg(new NumberC(rd()));
-      case 10: return reg(new StringC(rd()));
-      case 11: return reg(O(BigIntC(rd())));
-      case 12: return reg(new DateC(rd()));
-      case 13: { const s = rd(), f = rd(); return reg(new RegExpC(s, f)); }
-      case 14: case 22: case 25: case 26: case 27: case 28: return reg(rd());
-      case 29: case 30: {
-        const bytes = rd(), max = rd(); const b = new AB(apply(abLen, bytes, []), { __proto__: null, maxByteLength: max });
-        apply(taSet, new U8(b), [new U8(bytes)]);
-        return reg(b);
-      }
-      case 32: { const name = rd(), msg = rd(); return reg(new DomError(msg, name)); }
-      case 34: { const msg = rd(), q = rd(), r = rd(); return reg(new QuotaError(msg, { __proto__: null, quota: q === null ? undefined : q, requested: r === null ? undefined : r })); }
-      case 33: {
-        const slot = objs.length; push(objs, null); const kind = rd(), ports = [];
-        for (let j = kind === 3 ? 2 : 1; j > 0; j--) { rd(); push(ports, rd()); }
-        const o = streams().streamTransfer.import(kind, ports); objs[slot] = o; return o;
-      }
-      case 15: { const slot = objs.length; push(objs, null); const name = rd(); const b = go(depth + 1); const off = rd(), len = rd(); const C = ctors[name]; if (!C) throw fail('Malformed message.'); const o = len === undefined ? new C(b, off) : new C(b, off, len); objs[slot] = o; return o; }
-      case 16: { const slot = objs.length; push(objs, null); const b = go(depth + 1); const off = rd(), len = rd(); const o = len === undefined ? new DV(b, off) : new DV(b, off, len); objs[slot] = o; return o; }
-      case 17: { const m = reg(new MapC()); const c = rd(); for (let j = 0; j < c; j++) { const k = go(depth + 1); const v = go(depth + 1); apply(mapSet, m, [k, v]); } return m; }
-      case 18: { const s = reg(new SetC()); const c = rd(); for (let j = 0; j < c; j++) apply(setAdd, s, [go(depth + 1)]); return s; }
-      case 19: case 35: {
-        const name = rd(), msg = rd(), stack = rd(); const C = errors[name] || ErrorC;
-        const o = reg(msg === undefined ? new C() : new C(msg));
-        if (stack !== undefined) apply(errStack.set, o, [stack]);
-        if (t === 35) defProp(o, 'cause', { __proto__: null, value: go(depth + 1), writable: true, configurable: true });
-        return o;
-      }
-      case 20: case 21: {
-        const o = reg(t === 20 ? new ArrayC(rd()) : {}); const c = rd();
-        for (let j = 0; j < c; j++) { const key = rd(); defProp(o, key, { __proto__: null, value: go(depth + 1), writable: true, enumerable: true, configurable: true }); }
-        return o;
-      }
-    }
-    throw fail('Malformed message.');
-  };
-  return go(0);
-}
-return { ser, deser, hooks: (k, f, t, e, c, g) => { kindOf = k; fail = f; tracking = t; excRecord = e; classOf = c; isGeometry = g; } };
+const make = {
+  __proto__: null,
+  bigint: s => BigIntC(s),
+  exception: (name, message) => new DomError(message, name),
+  quota: (message, q, r) => new QuotaError(message, { __proto__: null, quota: q === null ? undefined : q, requested: r === null ? undefined : r }),
+  stream: (load, kind, a, b) => {
+    const ports = [];
+    push(ports, a);
+    if (kind === 3) push(ports, b);
+    return load().streamTransfer.import(kind, ports);
+  },
+};
+return { check, make, hooks: (k, f, c) => { kindOf = k; fail = f; classOf = c; } };
 })()"#;
-
-/// Para los clonados: si una vista sigue a su buffer; `undefined` si esta fuera de el.
-pub(crate) fn view_tracking_hook(rt: &mut Runtime) -> Value {
-    rt.new_function("", 1, |rt, call| Ok(rt.view_tracking(call.arg(0)).map_or(Value::UNDEFINED, Value::boolean)))
-}
 
 /// Para los clonados: la clase interna de un objeto (`Runtime::builtin_class`).
 pub(crate) fn class_hook(rt: &mut Runtime) -> Value {
@@ -467,7 +295,7 @@ fn other_owner(cx: &Cx, rt: &Runtime, v: Value) -> Option<std::rc::Rc<Cx>> {
 /// clonar, 1 serializable, 2 solo transferible (`MessagePort`), 4 y 5 los que ademas se
 /// transfieren (`ImageBitmap`; `OffscreenCanvas` y `MediaSourceHandle`). Un `DOMException` (6) se
 /// mira antes, en el enlace.
-fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
+pub(crate) fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
     let other = other_owner(cx, rt, v);
     let cx = other.as_deref().unwrap_or(cx);
     if cx.node_of(rt, v).is_some() {
@@ -503,86 +331,7 @@ fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
 /// Serializa `v` con su lista de transferencia. Los `ArrayBuffer` transferidos quedan separados.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn serialize(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> Res<Vec<Item>> {
-    let f = cx.misc(rt, "wSer");
-    let streams = cx.misc(rt, "streamTransfer");
-    let prefix = crate::cx::member_prefix(rt);
-    let prefix = rt.string(&prefix)?;
-    let subject = cx.misc(rt, "subject");
-    let r = call(cx, rt, f, Value::UNDEFINED, &[v, transfer, streams, prefix, subject])?;
-    let keep = rt.root(r);
-    let flat = rt.get_index(r, 0).map_err(|e| cx.jerr(e))?;
-    let tl = rt.get_index(r, 1).map_err(|e| cx.jerr(e))?;
-    let n = get(cx, rt, flat, "length")?.as_number().unwrap_or(0.0) as u32;
-    let mut items = Vec::with_capacity((n as usize).min(1 << 16));
-    let mut moved = Vec::new();
-    let mut total = 0usize;
-    for i in 0..n {
-        let x = rt.get_index(flat, i).map_err(|e| cx.jerr(e))?;
-        let it = match rt.type_of(x) {
-            ValueType::Undefined => Item::Undef,
-            ValueType::Null => Item::Null,
-            ValueType::Boolean => Item::Bool(x == Value::TRUE),
-            ValueType::Number => Item::Num(x.as_number().unwrap_or(f64::NAN)),
-            ValueType::String => Item::Str(rt.value_to_utf16(x).map_err(|e| cx.jerr(e))?),
-            ValueType::BigInt => Item::Str(rt.value_to_utf16(x).map_err(|e| cx.jerr(e))?),
-            _ => {
-                let tag = match items.last() {
-                    Some(Item::Num(t)) => *t as u32,
-                    _ => 0,
-                };
-                match tag {
-                    14 | 29 => match rt.buffer_bytes(x) {
-                        Some(b) => Item::Bytes(b.to_vec()),
-                        None => return Err(dom_err(cx, rt, "DataCloneError", "An ArrayBuffer is detached and could not be cloned.")),
-                    },
-                    25 | 30 => {
-                        if rt.buffer_bytes(x).is_none() {
-                            return Err(dom_err(cx, rt, "DataCloneError", "An ArrayBuffer is detached and could not be transferred."));
-                        }
-                        moved.push((items.len(), i));
-                        Item::Bytes(Vec::new())
-                    }
-                    22 | 26 | 31 => Item::Host(host_item(cx, rt, x, tag != 22)?),
-                    27 if !cx.page.borrow().cross_origin_isolated => return Err(not_isolated(cx, rt)),
-                    27 => match rt.shared_memory_of(x) {
-                        Some(m) => Item::Host(HostItem::SharedBuffer(m)),
-                        None => return Err(dom_err(cx, rt, "DataCloneError", "The object could not be cloned.")),
-                    },
-                    28 => match wasm_export(cx, rt, x)? {
-                        Some(w) => Item::Host(HostItem::Wasm(w)),
-                        None => return Err(dom_err(cx, rt, "DataCloneError", "The object could not be cloned.")),
-                    },
-                    _ => return Err(dom_err(cx, rt, "DataCloneError", "The object could not be cloned.")),
-                }
-            }
-        };
-        total += it.size();
-        if total > MAX_MESSAGE_BYTES {
-            return Err(dom_err(cx, rt, "DataCloneError", "The message is too large."));
-        }
-        items.push(it);
-    }
-    // La memoria de WebAssembly no se puede transferir (no es separable): se comprueba toda la lista
-    // antes de separar nada.
-    let tn = get(cx, rt, tl, "length")?.as_number().unwrap_or(0.0) as u32;
-    for i in 0..tn {
-        let t = rt.get_index(tl, i).map_err(|e| cx.jerr(e))?;
-        if rt.is_wasm_memory_buffer(t) {
-            return Err(dom_err(cx, rt, "DataCloneError", "An ArrayBuffer is not detachable and could not be transferred."));
-        }
-    }
-    // Todo ha ido bien: ahora se separan los transferidos (sin copiar sus bytes).
-    for (k, i) in moved {
-        let x = rt.get_index(flat, i).map_err(|e| cx.jerr(e))?;
-        items[k] = Item::Bytes(rt.detach_array_buffer(x).unwrap_or_default());
-    }
-    let tn = get(cx, rt, tl, "length")?.as_number().unwrap_or(0.0) as u32;
-    for i in 0..tn {
-        let t = rt.get_index(tl, i).map_err(|e| cx.jerr(e))?;
-        rt.detach_array_buffer(t);
-    }
-    drop(keep);
-    Ok(items)
+    crate::structured::write(cx, rt, v, transfer)
 }
 
 /// Copia de un objeto serializable del anfitrion, de esta ventana o de otra del runtime, en el
@@ -598,7 +347,7 @@ pub(crate) fn copy_host(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Value
 }
 
 /// Saca de `v` lo que viaja de el. `cx` es la ventana que llama; el objeto puede ser de otra.
-fn host_item(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<HostItem> {
+pub(crate) fn host_item(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<HostItem> {
     let other = other_owner(cx, rt, v);
     let cx = other.as_deref().unwrap_or(cx);
     if let Some(b) = crate::data::blob_of(cx, rt, v) {
@@ -719,24 +468,21 @@ fn transfer_port(cx: &Cx, rt: &mut Runtime, v: Value, d: u64) -> Res<HostItem> {
 
 /// Reconstruye un mensaje en este runtime; devuelve tambien los puertos que llegaron.
 #[doc(hidden)] // interno de rsm-webapi
-pub fn deserialize_ports(cx: &Cx, rt: &mut Runtime, items: Vec<Item>) -> Res<(Value, Vec<Value>)> {
-    let (mut ports, mut err) = (Vec::new(), None);
-    let arr = rt.array(&[])?;
-    let keep = rt.root(arr);
+pub fn deserialize_ports(cx: &Cx, rt: &mut Runtime, mut items: Vec<Item>) -> Res<(Value, Vec<Value>)> {
+    // Primero los objetos del navegador, con su posicion: los puertos transferidos se adoptan
+    // aunque el resto del mensaje falle.
+    let (mut ports, mut made, mut err) = (Vec::new(), Vec::new(), None);
     // El puerto que sigue a la etiqueta 31 es de un flujo transferido: no sale en `event.ports`.
     let mut internal = false;
-    // Un fallo (sin memoria) no corta el bucle: los puertos transferidos se adoptan igual.
-    for (i, it) in items.into_iter().enumerate() {
-        let hidden = std::mem::replace(&mut internal, matches!(it, Item::Num(t) if t == 31.0));
+    for (i, it) in items.iter_mut().enumerate() {
+        let hidden = std::mem::replace(&mut internal, matches!(it, Item::Num(t) if *t == 31.0));
+        if !matches!(it, Item::Host(_)) {
+            continue;
+        }
+        let Item::Host(item) = std::mem::replace(it, Item::Undef) else { continue };
         let v = (|| -> Res<Value> {
-            Ok(match it {
-                Item::Undef => Value::UNDEFINED,
-                Item::Null => Value::NULL,
-                Item::Bool(b) => Value::boolean(b),
-                Item::Num(n) => Value::number(n),
-                Item::Str(s) => rt.string_utf16(&s)?,
-                Item::Bytes(b) => rt.array_buffer(&b).map_err(|e| cx.jerr(e))?,
-                Item::Host(HostItem::Port { id, peer, pending }) => {
+            match item {
+                HostItem::Port { id, peer, pending } => {
                     let mut queue = Vec::with_capacity(pending.len());
                     let held = take_held(cx, id);
                     for items in pending.into_iter().chain(held) {
@@ -751,23 +497,22 @@ pub fn deserialize_ports(cx: &Cx, rt: &mut Runtime, items: Vec<Item>) -> Res<(Va
                     if !hidden {
                         ports.push(o);
                     }
-                    o
+                    Ok(o)
                 }
-                Item::Host(item) => build_host(cx, rt, item)?,
-            })
-        })()
-        .unwrap_or_else(|e| *err.get_or_insert(e));
-        rt.define_property(arr, &i.to_string(), v, true).map_err(|e| cx.jerr(e))?;
+                item => build_host(cx, rt, item),
+            }
+        })();
+        match v {
+            Ok(v) => made.push((i, rt.root(v))),
+            Err(e) => {
+                err.get_or_insert_with(|| rt.root(e));
+            }
+        }
     }
     if let Some(e) = err {
-        return Err(e);
+        return Err(e.get(rt));
     }
-    let f = cx.misc(rt, "wDeser");
-    // Un flujo que llega carga el area de este realm si aun no lo estaba.
-    let streams = cx.misc(rt, "loadStreams");
-    let r = call(cx, rt, f, Value::UNDEFINED, &[arr, streams]);
-    drop(keep);
-    Ok((r?, ports))
+    Ok((crate::structured::read(cx, rt, items, made)?, ports))
 }
 
 /// El objeto de un [`HostItem`] que no es un puerto, en el realm activo, que es el de `cx`.
@@ -2962,29 +2707,20 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 /// Ayudantes del serializador; en la ventana, ademas, se ocultan las interfaces de los workers.
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     let h = rt.eval_internal(SER_JS, "rsm:clone").map_err(|e| cx.jerr(e))?;
-    for (k, name) in [("ser", "wSer"), ("deser", "wDeser")] {
+    for (k, name) in [("check", "wCheck"), ("make", "wMake")] {
         let v = get(cx, rt, h, k)?;
         cx.set_misc(rt, name, v);
     }
     let c1 = cx.clone();
-    let kind = rt.new_function("", 1, move |rt, call| {
-        let v = call.arg(0);
-        let kind = if crate::exc::is_exception(&c1, rt, v) { 6 } else { kind_of(&c1, rt, v) };
-        Ok(Value::number(kind as f64))
-    });
+    let kind = rt.new_function("", 1, move |rt, call| Ok(Value::number(f64::from(kind_of(&c1, rt, call.arg(0))))));
     let c2 = cx.clone();
     let fail = rt.new_function("", 1, move |rt, call| {
         let m = rt.value_to_string(call.arg(0)).unwrap_or_default();
         Ok(dom_err(&c2, rt, "DataCloneError", &m))
     });
-    let tracking = view_tracking_hook(rt);
     let hooks = get(cx, rt, h, "hooks")?;
-    let c3 = cx.clone();
-    let exc = rt.new_function("", 1, move |rt, call| crate::exc::clone_record(&c3, rt, call.arg(0)));
     let class = class_hook(rt);
-    let c4 = cx.clone();
-    let geometry = rt.new_function("", 1, move |rt, call| Ok(Value::boolean(crate::geometry::is_geometry(&c4, rt, call.arg(0))?)));
-    call(cx, rt, hooks, Value::UNDEFINED, &[kind, fail, tracking, exc, class, geometry])?;
+    call(cx, rt, hooks, Value::UNDEFINED, &[kind, fail, class])?;
     if !worker {
         let g = rt.global_object();
         for n in WORKER_ONLY {

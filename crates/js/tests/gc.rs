@@ -103,13 +103,15 @@ fn escrituras_en_colecciones_debiles_viejas_bajo_estres() {
 /// menor vuelve a mirar el mapa entero, y la siguiente ya no).
 #[test]
 fn escrituras_en_un_mapa_viejo() {
+    // En estres se recoge en cada punto seguro: ni hace falta crear tanto para que haya recoleccion
+    // ni se puede escribir mas de lo que se anota entre dos.
+    let (churn, writes) = if std::env::var_os("RSM_JS_ESTRES").is_some() { (500, 700) } else { (200_000, 70_000) };
     let mut rt = runtime();
-    rt.eval(
-        "var m = new WeakMap(), s = new WeakSet(), k = {}, sym = Symbol('s'), keys = []; for (let i = 0; i < 100; i++) keys.push({});
-         function churn() { for (let i = 0; i < 200000; i++) ({ i }) }",
-        "t.js",
-    )
-    .unwrap();
+    let setup = format!(
+        "var m = new WeakMap(), s = new WeakSet(), k = {{}}, sym = Symbol('s'), keys = []; for (let i = 0; i < 100; i++) keys.push({{}});
+         function churn() {{ for (let i = 0; i < {churn}; i++) ({{ i }}) }}"
+    );
+    rt.eval(&setup, "t.js").unwrap();
     rt.collect_garbage();
     let mut run = |src: &str| {
         let before = rt.gc_count();
@@ -126,13 +128,17 @@ fn escrituras_en_un_mapa_viejo() {
         "dadocalculado"
     );
     assert_eq!(
-        run("for (let i = 0; i < 70000; i++) m.set(keys[i % 100], i); m.set(keys[0], { t: 'tope' }); churn(); m.get(keys[0]).t + m.get(keys[99])"),
-        "tope69999"
+        run(&format!(
+            "for (let i = 0; i < {writes}; i++) m.set(keys[i % 100], i); m.set(keys[0], {{ t: 'tope' }}); churn(); m.get(keys[0]).t + m.get(keys[99])"
+        )),
+        format!("tope{}", writes - 1)
     );
     assert_eq!(run("m.set(keys[1], { t: 'despues' }); churn(); m.get(keys[1]).t"), "despues");
     // Escrita, borrada y muerta: quien ocupe su hueco no esta en el mapa.
     assert_eq!(
-        run("(() => { const d = {}; m.set(d, 1); m.delete(d) })(); churn(); var n = []; for (let i = 0; i < 200000; i++) n.push({}); n.some(o => m.has(o))"),
+        run(&format!(
+            "(() => {{ const d = {{}}; m.set(d, 1); m.delete(d) }})(); churn(); var n = []; for (let i = 0; i < {churn}; i++) n.push({{}}); n.some(o => m.has(o))"
+        )),
         "false"
     );
 }
@@ -251,7 +257,9 @@ fn cortar_una_cadena_larga_no_dispara_recogidas() {
     rt.collect_garbage();
     let count = rt.gc_count();
     assert_eq!(ev_in(&mut rt, "let n = 0; for (; n < 1000; n++) s = s.slice(10); s.length"), "4184304");
-    assert!(rt.gc_count() - count < 4, "{}", rt.gc_count() - count);
+    // En estres se recoge en cada punto seguro, pida memoria o no: la cuenta no dice nada.
+    let stress = std::env::var_os("RSM_JS_ESTRES").is_some();
+    assert!(stress || rt.gc_count() - count < 4, "{}", rt.gc_count() - count);
 }
 
 /// Ir comiendose una cadena desde un extremo, de las maneras habituales.
@@ -672,21 +680,23 @@ fn with_pinned_sujeta_lo_suyo_y_vuelve_a_su_altura() {
 /// enteras mientras viva la cabeza y se van con ella.
 #[test]
 fn cadenas_debiles_largas() {
+    // En estres cada vuelta de las que montan las cadenas recorre todo lo ya montado: con cadenas
+    // cortas, que alli lo que se mira es que ninguna recoleccion corte una.
+    let (objects, maps) = if std::env::var_os("RSM_JS_ESTRES").is_some() { (5000, 500) } else { (50000, 5000) };
     let mut rt = runtime();
     rt.collect_garbage();
     let empty = rt.memory_usage();
-    rt.eval(
-        "var w = new WeakMap(), head = {}, maps = new WeakMap(), first = {}, sym = Symbol(); \
-         for (let k = head, i = 0; i < 50000; i++) { const v = { i }; w.set(k, v); k = v } \
-         for (let k = first, m = maps, i = 0; i < 5000; i++) { const next = new WeakMap(), key = { i }; m.set(k, { next, key }); m = next; k = key } \
-         for (let k = sym, i = 0; i < 50; i++) { const v = Symbol(i); w.set(k, v); k = v }",
-        "t.js",
-    )
-    .unwrap();
+    let build = format!(
+        "var w = new WeakMap(), head = {{}}, maps = new WeakMap(), first = {{}}, sym = Symbol(); \
+         for (let k = head, i = 0; i < {objects}; i++) {{ const v = {{ i }}; w.set(k, v); k = v }} \
+         for (let k = first, m = maps, i = 0; i < {maps}; i++) {{ const next = new WeakMap(), key = {{ i }}; m.set(k, {{ next, key }}); m = next; k = key }} \
+         for (let k = sym, i = 0; i < 50; i++) {{ const v = Symbol(i); w.set(k, v); k = v }}"
+    );
+    rt.eval(&build, "t.js").unwrap();
     rt.collect_garbage();
     let length = "var n = 0; for (let k = head; w.has(k); k = w.get(k)) n++; var p = 0; for (let k = first, m = maps; m.has(k);) { const s = m.get(k); m = s.next; k = s.key; p++ } \
                   var q = 0; for (let k = sym; w.has(k); k = w.get(k)) q++; [n, p, q].join()";
-    assert_eq!(ev_in(&mut rt, length), "50000,5000,50");
+    assert_eq!(ev_in(&mut rt, length), format!("{objects},{maps},50"));
     let full = rt.memory_usage();
     rt.eval("head = first = sym = 0", "t.js").unwrap();
     rt.collect_garbage();
