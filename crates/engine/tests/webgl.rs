@@ -718,3 +718,71 @@ fn context_attributes_are_read_before_the_context_mode() {
         "#);
     assert_eq!(r, "true,false true,true true,false TypeError TypeError InvalidStateError,9 InvalidStateError,9");
 }
+
+/// `drawingBufferColorSpace`: lo dibujado en Display P3 se ve convertido a sRGB, `readPixels` da lo
+/// que hay en el bufer y cambiarlo lo borra. `unpackColorSpace`: las imagenes sRGB se suben
+/// convertidas. En los dos contextos, que suben por caminos distintos.
+#[test]
+fn display_p3_is_converted_when_composed_and_when_uploading() {
+    let mut t = gl2();
+    t.js(r#"
+        window.make = kind => {
+          const cv = document.createElement('canvas'); cv.width = cv.height = 4; document.body.appendChild(cv);
+          const gl = cv.getContext(kind);
+          const px = () => { const b = new Uint8Array(4); gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); return Array.from(b); };
+          const seen = () => { const c = document.createElement('canvas'); c.width = c.height = 4; const g = c.getContext('2d'); g.drawImage(cv, 0, 0); return Array.from(g.getImageData(1, 1, 1, 1).data); };
+          return { gl, px, seen };
+        };
+        window.near = (got, want, m) => got.every((v, i) => Math.abs(v - want[i]) <= m) ? 'ok' : got.join();
+        createImageBitmap(new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1)).then(b => { window.bm = b; });
+        "#);
+    t.settle();
+    for kind in ["webgl", "webgl2"] {
+        let r = t.js(&format!(
+            r#"{{
+            const {{ gl, px, seen }} = make('{kind}');
+            const fill = (r, g, b, a) => {{ gl.clearColor(r, g, b, a); gl.clear(gl.COLOR_BUFFER_BIT); }};
+            fill(1, 0, 0, 1);
+            gl.drawingBufferColorSpace = 'srgb';
+            const out = [near(px(), [255, 0, 0, 255], 1)];
+            gl.drawingBufferColorSpace = 'display-p3';
+            out.push(near(px(), [0, 0, 0, 0], 0));
+            // El rojo de sRGB escrito en Display P3, tambien a medias con el alfa.
+            fill(0.9175, 0.2003, 0.1386, 1);
+            out.push(near(px(), [234, 51, 35, 255], 1), near(seen(), [255, 0, 0, 255], 2));
+            fill(0.4588, 0.1002, 0.0693, 0.5);
+            // Con 8 bits premultiplicados, unos niveles de mas cerca del negro (sin convertir, 52).
+            out.push(near(seen(), [255, 0, 0, 128], 8));
+            // Lo que sRGB no tiene se recorta.
+            fill(1, 0, 0, 1);
+            out.push(near(seen(), [255, 0, 0, 255], 1));
+            gl.drawingBufferColorSpace = 'srgb';
+            const sh = (k, s) => {{ const x = gl.createShader(k); gl.shaderSource(x, s); gl.compileShader(x); return x; }};
+            const p = gl.createProgram();
+            gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main() {{ gl_Position = vec4(a, 0.0, 1.0); }}'));
+            gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float; uniform sampler2D s; void main() {{ gl_FragColor = texture2D(s, vec2(0.5)); }}'));
+            gl.linkProgram(p); gl.useProgram(p);
+            gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+            gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            const up = src => {{ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.drawArrays(gl.TRIANGLES, 0, 3); return px(); }};
+            const red = new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1);
+            const flat = document.createElement('canvas'); flat.width = flat.height = 1;
+            const g2 = flat.getContext('2d'); g2.fillStyle = 'red'; g2.fillRect(0, 0, 1, 1);
+            out.push(near(up(red), [255, 0, 0, 255], 1));
+            gl.unpackColorSpace = 'display-p3';
+            out.push(near(up(red), [234, 51, 35, 255], 1), near(up(flat), [234, 51, 35, 255], 1));
+            // Los bytes dados a mano no se convierten.
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 0, 0, 255]));
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            out.push(near(px(), [255, 0, 0, 255], 1));
+            gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+            out.push(near(up(red), [255, 0, 0, 255], 1), near(up(bm), [234, 51, 35, 255], 1));
+            out.join(' ') + ' ' + gl.getError()
+            }}"#
+        ));
+        assert_eq!(r, format!("{}0", "ok ".repeat(12)), "{kind}");
+    }
+}

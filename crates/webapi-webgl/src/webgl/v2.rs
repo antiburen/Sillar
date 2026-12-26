@@ -360,6 +360,9 @@ fn tex_upload(cx: &Cx, rt: &mut Runtime, call: &CallInfo, three: bool, sub: bool
                 crop.extend_from_slice(&rgba[at..at + cw * 4]);
             }
         }
+        if converts_uploads(cx, d, bm.is_some()) {
+            color::to_p3(&mut crop);
+        }
         match convert_rgba2(&crop, cw, ch * cd, format, ty, false, premul) {
             Some(v) => Some(v),
             None => return err(cx, d, GlError::InvalidOperation),

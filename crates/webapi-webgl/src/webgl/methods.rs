@@ -12,8 +12,8 @@ fn color_space(i: usize) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult 
     }
 }
 
-/// Lo cambia: lo que no es de `PredefinedColorSpace` se ignora (WebIDL). Se guarda y se lee; los
-/// colores no se convierten.
+/// Lo cambia: lo que no es de `PredefinedColorSpace` se ignora (WebIDL). Cambiar el del bufer de
+/// dibujo lo rehace, sin su contenido.
 fn set_color_space(i: usize) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
         let d = ctx_of(cx, rt, call.this).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))?;
@@ -22,7 +22,13 @@ fn set_color_space(i: usize) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostRes
             "display-p3" => true,
             _ => return UNDEF,
         };
-        with(cx, d, |g| g.display_p3[i] = p3);
+        sync_size(cx, rt, d);
+        with(cx, d, |g| {
+            if std::mem::replace(&mut g.display_p3[i], p3) != p3 && i == 0 && !g.lost {
+                g.dirty = true;
+                let _ = g.call(Cmd::Resize { width: g.width, height: g.height });
+            }
+        });
         UNDEF
     }
 }

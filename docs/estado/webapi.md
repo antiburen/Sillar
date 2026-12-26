@@ -732,7 +732,7 @@ nombres no existen.
     hubiera y lo trata como alfa).
   - A otra ventana o marco, aun del mismo origen, no se envían; `structuredClone` no los transfiere (solo transfiere
     `ArrayBuffer`).
-  - `copyTo` a `display-p3` no convierte lo que viene de un lienzo (el lienzo tampoco convierte).
+  - `copyTo` a `display-p3` no convierte lo que viene de un lienzo (el lienzo 2D tampoco convierte).
   - `texImage2D` de un fotograma cerrado lanza `InvalidStateError` en vez de dar `INVALID_OPERATION`.
   - `metadata()` da `{}`.
 

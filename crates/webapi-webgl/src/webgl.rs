@@ -36,6 +36,7 @@ pub(crate) use rsm_webgl::pixels::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+mod color;
 mod compressed;
 mod exts;
 mod methods;
@@ -232,7 +233,7 @@ impl GlCtx {
     /// Con capa, trae la ultima imagen presentada si aun no se tenia.
     fn read_shown(&mut self) {
         if std::mem::take(&mut self.shown_stale) {
-            self.shown = self.backend.as_mut().and_then(|b| b.shown_frame()).and_then(|p| to_bitmap(&p, self.attrs));
+            self.shown = self.backend.as_mut().and_then(|b| b.shown_frame()).and_then(|p| to_bitmap(&p, self.attrs, self.display_p3[0]));
         }
     }
     fn alloc(&mut self) -> Option<u32> {
@@ -390,7 +391,7 @@ pub fn canvas_snapshot(cx: &Cx, rt: &mut Runtime, el: Value) -> Res<Option<crate
         if g.dirty {
             g.send();
             let p = g.backend.as_mut().and_then(|b| b.peek_frame())?;
-            return to_bitmap(&p, g.attrs);
+            return to_bitmap(&p, g.attrs, g.display_p3[0]);
         }
         g.read_shown();
         g.shown.clone()
@@ -442,6 +443,10 @@ pub(super) fn video_gpu_upload(
     ty: u32,
     flip: bool,
 ) -> bool {
+    // La copia de GPU a GPU no convierte colores.
+    if converts_uploads(cx, d, false) {
+        return false;
+    }
     let Some(n) = cx.node_of(rt, src) else { return false };
     let Some((player, w, h)) = cx.with_host(|h, doc| h.video_player(doc, n)) else { return false };
     if w == 0 || h == 0 || level < 0 || format != RGBA || ty != UNSIGNED_BYTE || !matches!(internal, RGBA | RGBA8 | SRGB8_ALPHA8) {
@@ -466,6 +471,13 @@ pub(super) fn video_gpu_upload(
         g.backend.as_mut().is_some_and(|b| b.video_copy(player, target, level as u32, flip))
     })
     .unwrap_or(false)
+}
+
+/// Si las imagenes que se suben van a Display P3 (`unpackColorSpace`). Con
+/// `UNPACK_COLORSPACE_CONVERSION_WEBGL` a `NONE` se dejan como estan, salvo las de un `ImageBitmap`,
+/// para el que no cuenta.
+fn converts_uploads(cx: &Cx, d: u64, bitmap: bool) -> bool {
+    with(cx, d, |g| g.display_p3[1] && (bitmap || g.st.unpack_colorspace != NONE)).unwrap_or(false)
 }
 
 /// Contexto de `this`, con el tamano del lienzo al dia.
@@ -534,7 +546,9 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
             }
             // Un `<canvas>` puede ir como capa: basta presentar, sin leer la imagen. Si no se
             // puede presentar asi, este lienzo sigue por la ruta de siempre.
-            let ctx = g.backend.as_ref().and_then(|b| b.layer()).filter(|_| layers && g.canvas.is_some() && !g.no_layer && !g.lost);
+            // Una capa se compone sin convertir colores.
+            let plain = layers && g.canvas.is_some() && !g.no_layer && !g.lost && !g.display_p3[0];
+            let ctx = g.backend.as_ref().and_then(|b| b.layer()).filter(|_| plain);
             let mut layer = None;
             if let Some(ctx) = ctx
                 && g.dirty
@@ -558,7 +572,7 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
                 g.dirty = false;
                 g.presented = Some(step);
                 cx.cv.unrendered.set(true);
-                g.backend.as_mut().and_then(|b| b.frame()).map(|p| to_bitmap(&p, g.attrs))
+                g.backend.as_mut().and_then(|b| b.frame()).map(|p| to_bitmap(&p, g.attrs, g.display_p3[0]))
             } else {
                 None
             };
@@ -636,8 +650,8 @@ pub fn layer_stills(cx: &Cx, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)> {
         .collect()
 }
 
-/// RGBA de abajo arriba a BGRA premultiplicado de arriba abajo.
-fn to_bitmap(p: &GlPixels, a: Attrs) -> Option<crate::Bitmap> {
+/// RGBA de abajo arriba a BGRA premultiplicado de arriba abajo, en sRGB (`p3`: el bufer no lo es).
+fn to_bitmap(p: &GlPixels, a: Attrs, p3: bool) -> Option<crate::Bitmap> {
     if p.format != GlPixelFormat::Rgba8 || p.width == 0 || p.height == 0 {
         return None;
     }
@@ -652,7 +666,9 @@ fn to_bitmap(p: &GlPixels, a: Attrs) -> Option<crate::Bitmap> {
         for (s, d) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0.iter_mut()) {
             let alpha = if a.alpha { s[3] } else { 255 };
             let m = |c: u8| if a.premultiplied_alpha || !a.alpha { c.min(alpha) } else { ((c as u32 * alpha as u32 + 127) / 255) as u8 };
-            *d = [m(s[2]), m(s[1]), m(s[0]), alpha];
+            let rgb = [s[0], s[1], s[2]];
+            let [r, g, b] = if p3 { color::shown(rgb, alpha, a.premultiplied_alpha && a.alpha) } else { rgb };
+            *d = [m(b), m(g), m(r), alpha];
         }
     }
     crate::Bitmap::new(p.width, p.height, out.into())

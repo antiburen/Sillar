@@ -100,7 +100,7 @@ pub(super) fn tex_image(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool) -
         };
         let Some((sw, sh, rgba)) = px else { return UNDEF };
         // Un `ImageBitmap` de un `ImageData` sin premultiplicar conserva el color donde el alfa es 0.
-        let rgba = match crate::canvas::bitmap_premul(cx, rt, src).and_then(|b| b.1) {
+        let mut rgba = match crate::canvas::bitmap_premul(cx, rt, src).and_then(|b| b.1) {
             Some(s) if s.len() == rgba.len() => s.as_ref().clone(),
             _ => rgba,
         };
@@ -116,6 +116,9 @@ pub(super) fn tex_image(cx: &Cx, rt: &mut Runtime, call: &CallInfo, sub: bool) -
             Some((p, _)) => (false, *p == Some(true)),
             None => (flip, premul),
         };
+        if converts_uploads(cx, d, bm.is_some()) {
+            color::to_p3(&mut rgba);
+        }
         match convert_rgba(&rgba, sw as usize, sh as usize, format, ty, flip, premul) {
             Some(v) => data = Some(v),
             None => return err(cx, GlError::InvalidOperation),
