@@ -14,6 +14,7 @@ mod sheet;
 pub use compose::Surface;
 pub use control::{Controller, Stage, UPDATE_TIMEOUT};
 pub use cross::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES, MAX_CAPTURE_PIXELS};
+pub use sheet::absent;
 
 use rsm_css::values::{Display, Ident};
 use rsm_css::{StyleEngine, TransitionName};

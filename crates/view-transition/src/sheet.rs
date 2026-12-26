@@ -23,6 +23,31 @@ const BASE: &str = "
 ::view-transition-new(*) { animation-name: -ua-view-transition-fade-in; }
 ";
 
+/// Lo que la hoja del navegador dice de un pseudoelemento de transicion que no existe (sin
+/// transicion, o con un nombre que no tiene): `getComputedStyle` lo da igual, porque sus reglas
+/// alcanzan cualquier nombre. `text` es el pseudoelemento sin los dos puntos; `None` si no es uno de
+/// estos o el argumento no es un nombre.
+pub fn absent(text: &str) -> Option<&'static str> {
+    const ROOT: &str = "display: block; position: absolute; inset: 0;";
+    const GROUP: &str = "display: block; position: absolute; top: 0; left: 0; animation-duration: 0.25s; animation-fill-mode: both;";
+    const PAIR: &str = "display: block; position: absolute; inset: 0; animation-duration: 0.25s; animation-fill-mode: both;";
+    const IMAGE: &str = "display: block; position: absolute; top: 0; width: 100%; height: auto; animation-duration: 0.25s; animation-fill-mode: both;";
+    if text == "view-transition" {
+        return Some(ROOT);
+    }
+    let (kind, name) = text.strip_suffix(')')?.split_once('(')?;
+    let name = name.trim();
+    if name.is_empty() || name == "*" || name.contains(char::is_whitespace) {
+        return None;
+    }
+    match kind {
+        "view-transition-group" => Some(GROUP),
+        "view-transition-image-pair" => Some(PAIR),
+        "view-transition-old" | "view-transition-new" => Some(IMAGE),
+        _ => None,
+    }
+}
+
 /// Las declaraciones de la caja de un grupo. La transformacion es respecto a su centro, que es el
 /// `transform-origin` por defecto.
 fn geometry(out: &mut String, p: &Place) {

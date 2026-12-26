@@ -243,9 +243,10 @@ fn scripts_read_and_animate_the_pseudo_elements_by_name() {
         t.js("[style('::view-transition-old(box)', 'width', 'height'), style('::view-transition-new(box)', 'width', 'height')].join()"),
         "100px,100px,100px,100px"
     );
-    assert_eq!(t.js("style('::view-transition-group(nadie)', 'position')"), "");
+    // De un nombre que no tiene, lo que dice la hoja del navegador.
+    assert_eq!(t.js("style('::view-transition-group(nadie)', 'position', 'width', 'animationDuration')"), "absolute,auto,0.25s");
     // El nombre del pseudoelemento da igual como se escriba; el del argumento, no.
-    assert_eq!(t.js("[style('::View-Transition-Group(box)', 'width'), style('::view-transition-group(Box)', 'width')].join()"), "100px,");
+    assert_eq!(t.js("[style('::View-Transition-Group(box)', 'width'), style('::view-transition-group(Box)', 'width')].join()"), "100px,auto");
     let all = "::view-transition-group(box),::view-transition-group(root),::view-transition-new(box),::view-transition-new(root),::view-transition-old(box),::view-transition-old(root)";
     assert_eq!(t.js("pseudos()"), all);
     assert_eq!(t.js("animate('::view-transition-group', { opacity: [0, 1] })"), "SyntaxError");
@@ -260,7 +261,7 @@ fn scripts_read_and_animate_the_pseudo_elements_by_name() {
     turns(&mut t, 15, 16);
     assert_eq!(log(&mut t), "start,update,updateCallbackDone,ready,finished");
     assert_eq!(t.js("[...events].sort().join()"), all);
-    assert_eq!(t.js("style('::view-transition-group(box)', 'position')"), "");
+    assert_eq!(t.js("style('::view-transition-group(box)', 'position', 'width')"), "absolute,auto", "acabada, lo de la hoja");
     // La que se quedaba puesta no pasa a la siguiente.
     t.js("log.length = 0; go(() => { document.body.className = '' })");
     turns(&mut t, 3, 0);
@@ -437,4 +438,27 @@ fn a_new_element_in_the_slot_of_a_removed_one_is_not_the_same_match_element() {
     t.js("release()");
     turns(&mut t, 3, 0);
     assert_eq!(t.js("document.getAnimations().filter(a => a.effect.pseudoElement === '::view-transition-group(match-element)').map(a => a.animationName).filter(n => n.includes('group-anim')).length"), "0");
+}
+
+/// Las reglas de la hoja del navegador alcanzan cualquier nombre: `getComputedStyle` las da sin
+/// transicion y para un nombre que no existe. Lo que no es uno de sus pseudoelementos, vacio.
+#[test]
+fn computed_style_of_a_transition_pseudo_that_is_not_there() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><div id=d></div><script>function v(p, e) { const s = getComputedStyle(e || document.documentElement, p); \
+         return [s.display, s.position, s.top, s.left, s.right, s.width, s.animationDuration, s.animationFillMode].join(); }</script>",
+    );
+    for target in ["null", "d"] {
+        let of = |t: &mut Test, p: &str| t.js(&format!("v('{p}', {target})"));
+        assert_eq!(of(&mut t, "::view-transition"), "block,absolute,0px,0px,0px,auto,0s,none", "{target}");
+        assert_eq!(of(&mut t, "::view-transition-group(x)"), "block,absolute,0px,0px,auto,auto,0.25s,both", "{target}");
+        assert_eq!(of(&mut t, "::view-transition-image-pair(x)"), "block,absolute,0px,0px,0px,auto,0.25s,both", "{target}");
+        for p in ["::view-transition-old(x)", "::view-transition-new(x)"] {
+            assert_eq!(of(&mut t, p), "block,absolute,0px,auto,auto,100%,0.25s,both", "{target} {p}");
+        }
+    }
+    for p in ["::view-transition-group", "::view-transition-group()", "::view-transition-group(*)", "::view-transition(x)", "::view-transition-nada(x)"] {
+        assert_eq!(t.js(&format!("v('{p}')")), ",,,,,,,", "{p}");
+    }
 }

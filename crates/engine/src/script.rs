@@ -25,7 +25,7 @@ use crate::host::{self, ConsoleLevel, Key, ScriptOptions, ScriptServices, Storag
 use crate::order::{Seat, Used};
 use crate::view::View;
 use rsm_css::values::{Content, Display, TransformBox};
-use rsm_css::{MediaList, PropertyValue, PseudoElement, StateFlags};
+use rsm_css::{DeclarationBlock, MediaList, ParseOptions, PropertyValue, PseudoElement, StateFlags, Value};
 use rsm_dom::{Document, NodeId};
 use rsm_html::Parser;
 use rsm_url::Url;
@@ -501,6 +501,19 @@ fn px(st: &rsm_css::ComputedStyle, property: &str) -> f32 {
 /// El nombre de un pseudoelemento sin sus dos puntos: uno o dos, no mas.
 fn pseudo_name(p: &str) -> &str {
     p.strip_prefix("::").or_else(|| p.strip_prefix(':')).unwrap_or(p)
+}
+
+/// El de un pseudoelemento de transicion que no existe (sin transicion, o con un nombre que no
+/// tiene): le alcanzan igual las reglas de la hoja del navegador. `None` si `name` no es de uno.
+fn absent_transition_style(element: &rsm_css::ComputedStyle, name: &str) -> Option<Rc<rsm_css::ComputedStyle>> {
+    let sheet = rsm_view_transition::absent(name)?;
+    let mut st = rsm_css::ComputedStyle::inheriting(element, &rsm_css::ComputedStyle::initial());
+    for d in DeclarationBlock::parse(sheet, &ParseOptions::default()).declarations() {
+        if let Value::Parsed(v) = &d.value {
+            st.set(v.clone());
+        }
+    }
+    Some(Rc::new(st))
 }
 
 /// Estilo de un pseudoelemento al que no alcanza ninguna regla: hereda del elemento, y `::before`
@@ -1238,7 +1251,7 @@ impl w::Host for Bridge {
                 true => v.styles.matched_pseudo_style(node, pe),
                 false => v.unrendered_pseudo_style(doc, node, pe),
             });
-            own.or_else(|| empty_pseudo_style(&element, p))
+            own.or_else(|| absent_transition_style(&element, pseudo_name(p))).or_else(|| empty_pseudo_style(&element, p))
         })
     }
     fn used_value(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>, property: &str) -> Option<String> {

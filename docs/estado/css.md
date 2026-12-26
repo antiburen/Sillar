@@ -79,8 +79,10 @@ animaciones), `getAnimations()` y los sucesos de animación ven los pseudoelemen
 - Las transiciones de un elemento (`Element.startViewTransition`); `view-transition-name: auto` (Chrome tampoco lo
   admite). De `types`, a los selectores llegan 1024 como mucho. Lo de las transiciones entre documentos está en
   `rsmium.md`.
-- Fuera de una transición `getComputedStyle` no da nada de `::view-transition*` (los demás navegadores dan los
-  valores de su hoja).
+- De un pseudoelemento de transición que no existe (sin transición, o con un nombre que no tiene),
+  `getComputedStyle` da los valores de la hoja del navegador, como la norma y Chrome; no le aplica las reglas de la
+  página. Como con los demás pseudoelementos, sin los `::` delante (o con uno solo) se toma igual por el
+  pseudoelemento, y la norma dice que sin dos puntos es el elemento.
 - En la imagen de antes, un `<iframe>` y un vídeo que se decodifica en la GPU salen en blanco, y lo que pinta a más
   de 64 px de la caja (sombras muy grandes) se corta. Durante la animación la página no se desplaza sola en el
   compositor.
