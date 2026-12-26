@@ -1,14 +1,14 @@
 //! `showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker` y lo que se hace con lo
 //! abierto, del lado del navegador. El renderer tiene un numero de cada cosa elegida y nombra lo
 //! de dentro; las rutas, lo vetado ([`rsm_fsaccess`]) y el disco se quedan aqui: leer en los
-//! hilos de lectura y cambiar en el de escritura ([`crate::fs_write`]).
+//! hilos de lectura y cambiar en el de escritura ([`rsm_fswrite`]).
 
 use crate::delivery::Payer;
 use crate::files::{Chooser, FilesDone, Found, Unsent, info};
-use crate::fs_write::{Answer, Desk, Reply, Where, Writer, name_of, walk_error};
 use crate::host::{HostMsg, PageEvent, Processes};
 use rsm_files::{Chosen, Source};
 use rsm_fsaccess::{Entry, Places, Refusal};
+use rsm_fswrite::{Answer, Desk, Reply, Where, Writer, name_of, walk_error};
 use rsm_protocol::{DocumentId, FsAnswer, FsCall, FsEntry, FsError, PageId, RequestId, ToBrowser, ToRenderer, limits};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;

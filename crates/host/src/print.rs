@@ -2,8 +2,8 @@
 //! trozos y aqui se escribe, sin mirarlo, en un temporal a su lado marcado como venido de internet,
 //! que al acabar pasa a ser el destino.
 
-use crate::fs_write::Temp;
 use crate::host::{HostMsg, PageEvent, Processes};
+use rsm_fswrite::Temp;
 use rsm_protocol::{DocumentId, PageId, ToBrowser, ToRenderer, limits};
 use std::io::Write;
 use std::path::PathBuf;

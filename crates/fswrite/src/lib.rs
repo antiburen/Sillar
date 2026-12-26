@@ -3,6 +3,9 @@
 //! lo demas. Un archivo se escribe en un temporal a su lado, marcado como venido de internet, que
 //! lo sustituye al cerrar el escritor; lo que quede de un cierre inesperado se borra al arrancar.
 
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+
 use rsm_fsaccess::{Places, Refusal, WalkError};
 use rsm_protocol::{DocumentId, FsAnswer, FsError, PageId};
 use std::collections::{HashMap, VecDeque};
@@ -21,7 +24,7 @@ const JOBS_PER_CHUNK: usize = 64;
 
 /// Los topes de lo escrito.
 #[derive(Clone, Copy)]
-pub(crate) struct Caps {
+pub struct Caps {
     /// Lo que puede medir un archivo.
     file: u64,
     /// Sitio que se deja libre en el disco.
@@ -35,31 +38,31 @@ impl Default for Caps {
 }
 
 /// El documento para el que se escribe.
-pub(crate) type Owner = (PageId, DocumentId);
-pub(crate) type Answer = Result<FsAnswer, FsError>;
+pub type Owner = (PageId, DocumentId);
+pub type Answer = Result<FsAnswer, FsError>;
 /// Por donde contesta lo que no termina en el momento.
-pub(crate) type Reply = Box<dyn FnOnce(Answer) + Send>;
+pub type Reply = Box<dyn FnOnce(Answer) + Send>;
 type Job = Box<dyn FnOnce(&mut Desk) + Send>;
 
 /// Algo por debajo de lo abierto: la ruta elegida y los nombres desde ella. Un archivo elegido
 /// suelto no lleva nombres: el suyo lo eligio el usuario y no se le piden las reglas de los que
 /// nombra una pagina.
-pub(crate) struct Where {
+pub struct Where {
     pub root: Arc<PathBuf>,
     pub path: Vec<String>,
 }
 
-pub(crate) fn name_of(path: &Path) -> String {
+pub fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
 impl Where {
-    pub(crate) fn resolve(&self, places: &Places, directory: bool) -> Result<PathBuf, WalkError> {
+    pub fn resolve(&self, places: &Places, directory: bool) -> Result<PathBuf, WalkError> {
         places.resolve(&self.root, &self.path, directory)
     }
 }
 
-pub(crate) fn walk_error(e: WalkError) -> FsError {
+pub fn walk_error(e: WalkError) -> FsError {
     match e {
         WalkError::NotFound => FsError::NotFound,
         WalkError::TypeMismatch => FsError::TypeMismatch,
@@ -91,7 +94,7 @@ fn own_temp(name: &str) -> bool {
 }
 
 /// Un archivo a medio escribir. Al soltarlo sin cerrar no queda nada.
-pub(crate) struct Temp {
+pub struct Temp {
     path: PathBuf,
     /// La nota de que existe, para borrarlo si el navegador no llega a hacerlo.
     note: Option<PathBuf>,
@@ -110,7 +113,7 @@ impl Drop for Temp {
 
 impl Temp {
     /// Uno vacio junto a `target`, marcado como venido de internet.
-    pub(crate) fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError> {
+    pub fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError> {
         let dir = target.parent().ok_or(FsError::NotFound)?;
         let random = rsm_sys::crypto::random_u64().map_err(|_| FsError::NoModification)?;
         let name = format!("~rsm-{random:016x}.tmp");
@@ -127,12 +130,12 @@ impl Temp {
         Ok(temp)
     }
 
-    pub(crate) fn file(&mut self) -> Result<&mut File, FsError> {
+    pub fn file(&mut self) -> Result<&mut File, FsError> {
         self.file.as_mut().ok_or(FsError::InvalidState)
     }
 
     /// Pone el temporal en el sitio de `target`, que conserva sus permisos si ya existe.
-    pub(crate) fn put(self, target: &Path) -> Result<(), FsError> {
+    pub fn put(self, target: &Path) -> Result<(), FsError> {
         self.put_with(target, rsm_sys::system::replace_file)
     }
 
@@ -180,7 +183,7 @@ struct Copying {
 }
 
 /// Lo que tiene el hilo.
-pub(crate) struct Desk {
+pub struct Desk {
     journal: Option<PathBuf>,
     open: HashMap<u64, Open>,
     /// Las copias a medias, por turno.
@@ -202,7 +205,7 @@ impl Desk {
     }
 
     /// Borra los temporales que dejo otra ejecucion: solo archivos anotados y con nombre propio.
-    pub(crate) fn clean(&mut self) {
+    pub fn clean(&mut self) {
         let Some(journal) = &self.journal else { return };
         let Ok(notes) = std::fs::read_dir(journal) else { return };
         let mine = |at: &Path| self.open.values().chain(self.copying.iter().map(|c| &c.open)).any(|o| o.temp.note.as_deref() == Some(at));
@@ -222,7 +225,7 @@ impl Desk {
     }
 
     /// Fuera los escritores de los documentos que ya no estan.
-    pub(crate) fn drop_owner(&mut self, gone: Owner) {
+    pub fn drop_owner(&mut self, gone: Owner) {
         self.open.retain(|_, o| o.owner != gone);
         let (dropped, kept): (VecDeque<_>, _) = std::mem::take(&mut self.copying).into_iter().partition(|c| c.open.owner == gone);
         self.copying = kept;
@@ -233,7 +236,7 @@ impl Desk {
     }
 
     /// Un escritor de `at`, con lo que tiene si `keep`: entonces `done` llega al acabar la copia.
-    pub(crate) fn writer(&mut self, places: &Places, owner: Owner, at: &Where, keep: bool, private: bool, done: Reply) {
+    pub fn writer(&mut self, places: &Places, owner: Owner, at: &Where, keep: bool, private: bool, done: Reply) {
         match self.begin(places, owner, at, keep, private) {
             Ok((open, Some((source, left)))) if left > 0 => self.copying.push_back(Copying { open, source, left, done }),
             Ok((open, _)) => done(Ok(self.opened(open))),
@@ -303,7 +306,7 @@ impl Desk {
         self.open.get_mut(&writer).filter(|o| o.owner == owner).ok_or(FsError::InvalidState)
     }
 
-    pub(crate) fn write(&mut self, owner: Owner, writer: u64, offset: u64, data: &[u8]) -> Answer {
+    pub fn write(&mut self, owner: Owner, writer: u64, offset: u64, data: &[u8]) -> Answer {
         let caps = self.caps;
         let open = self.writer_of(owner, writer)?;
         let end = offset.checked_add(data.len() as u64).filter(|&end| end <= caps.file).ok_or(FsError::Quota)?;
@@ -314,7 +317,7 @@ impl Desk {
         Ok(FsAnswer::Found {})
     }
 
-    pub(crate) fn truncate(&mut self, owner: Owner, writer: u64, size: u64) -> Answer {
+    pub fn truncate(&mut self, owner: Owner, writer: u64, size: u64) -> Answer {
         let caps = self.caps;
         let open = self.writer_of(owner, writer)?;
         if size > caps.file {
@@ -327,7 +330,7 @@ impl Desk {
     }
 
     /// Sustituye el archivo por lo escrito, si sigue donde estaba y se puede.
-    pub(crate) fn commit(&mut self, places: &Places, owner: Owner, writer: u64) -> Answer {
+    pub fn commit(&mut self, places: &Places, owner: Owner, writer: u64) -> Answer {
         self.writer_of(owner, writer)?;
         let Some(open) = self.open.remove(&writer) else { return Err(FsError::InvalidState) };
         let dir = open.target.parent().ok_or(FsError::InvalidState)?;
@@ -340,14 +343,14 @@ impl Desk {
         Ok(FsAnswer::Found {})
     }
 
-    pub(crate) fn discard(&mut self, owner: Owner, writer: u64) -> Answer {
+    pub fn discard(&mut self, owner: Owner, writer: u64) -> Answer {
         self.writer_of(owner, writer)?;
         self.open.remove(&writer);
         Ok(FsAnswer::Found {})
     }
 
     /// `name` en la carpeta `at`, creandolo vacio si no esta.
-    pub(crate) fn create(&mut self, places: &Places, at: &Where, name: &str, directory: bool, private: bool) -> Answer {
+    pub fn create(&mut self, places: &Places, at: &Where, name: &str, directory: bool, private: bool) -> Answer {
         let dir = at.resolve(places, true).map_err(walk_error)?;
         let target = places.child(&dir, name, directory).map_err(walk_error)?;
         if std::fs::symlink_metadata(&target).is_err() {
@@ -360,7 +363,7 @@ impl Desk {
         Ok(FsAnswer::Found {})
     }
 
-    pub(crate) fn remove(&mut self, places: &Places, at: &Where, name: &str, recursive: bool) -> Answer {
+    pub fn remove(&mut self, places: &Places, at: &Where, name: &str, recursive: bool) -> Answer {
         let dir = at.resolve(places, true).map_err(walk_error)?;
         if !rsm_fsaccess::valid_name(name) {
             return Err(FsError::Name);
@@ -379,7 +382,7 @@ impl Desk {
 
     /// Lo elegido para guardar: queda creado y vacio. Como Chrome, lo que hubiera no se le da a
     /// la pagina: el usuario eligio sustituirlo.
-    pub(crate) fn save(&mut self, places: &Places, chosen: &Path, private: bool) -> Result<PathBuf, Refusal> {
+    pub fn save(&mut self, places: &Places, chosen: &Path, private: bool) -> Result<PathBuf, Refusal> {
         let target = places.pick_save(chosen)?;
         Temp::beside(&target, self.notes(private)).and_then(|t| t.put(&target)).map_err(|_| Refusal::NotFound)?;
         Ok(target)
@@ -388,11 +391,11 @@ impl Desk {
 
 /// El hilo que escribe.
 #[derive(Default)]
-pub(crate) struct Writer(Option<Sender<Job>>);
+pub struct Writer(Option<Sender<Job>>);
 
 impl Writer {
     /// `job` en el hilo, detras de lo ya pedido; `false` si el sistema no lo da.
-    pub(crate) fn run(&mut self, journal: Option<&Path>, job: impl FnOnce(&mut Desk) + Send + 'static) -> bool {
+    pub fn run(&mut self, journal: Option<&Path>, job: impl FnOnce(&mut Desk) + Send + 'static) -> bool {
         if self.0.is_none() {
             let (send, jobs) = channel::<Job>();
             let mut desk = Desk::new(journal.map(Path::to_path_buf));

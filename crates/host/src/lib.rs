@@ -27,7 +27,6 @@ pub mod frame_entries;
 pub mod frame_forms;
 mod frames;
 mod fs_access;
-mod fs_write;
 pub use fs_access::FsConfig;
 pub use rsm_fsaccess::Refusal as FsRefusal;
 mod graphics;

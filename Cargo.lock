@@ -292,6 +292,16 @@ name = "rsm-fsaccess"
 version = "0.1.0"
 
 [[package]]
+name = "rsm-fswrite"
+version = "0.1.0"
+dependencies = [
+ "rsm-fsaccess",
+ "rsm-profile",
+ "rsm-protocol",
+ "rsm-sys",
+]
+
+[[package]]
 name = "rsm-gfx"
 version = "0.1.0"
 dependencies = [
@@ -346,6 +356,7 @@ dependencies = [
  "rsm-encoding",
  "rsm-files",
  "rsm-fsaccess",
+ "rsm-fswrite",
  "rsm-gfx",
  "rsm-gpuhost",
  "rsm-headerpolicy",
