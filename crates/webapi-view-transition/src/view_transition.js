@@ -220,13 +220,23 @@
     settle(s);
   };
 
-  const start = (arg, hidden, doc) => {
-    const types = new SetC(), update = options(arg, types);
-    const s = setProto({ id: ++last, phase: 'capture', update, types, doc, typeSet: null, waits: 0, called: false, skipped: false, outcome: null, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+  // El objeto que ve la pagina y su conjunto de tipos.
+  const make = s => {
     makingSet = s;
     s.typeSet = new ViewTransitionTypeSet();
     making = s;
-    const transition = new ViewTransition();
+    return new ViewTransition();
+  };
+
+  const start = (arg, hidden, doc) => {
+    const types = new SetC(), update = options(arg, types);
+    const s = setProto({ id: ++last, phase: 'capture', update, types, doc, typeSet: null, waits: 0, called: false, skipped: false, outcome: null, outbound: false, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+    const transition = make(s);
+    // Tras `pageswap`, una del mismo documento no llega a empezar.
+    if (current !== null && current.outbound) {
+      skip(s, invalid(''));
+      return transition;
+    }
     if (current !== null) skip(current, abort('New ViewTransition started'));
     current = s;
     if (hidden) {
@@ -238,6 +248,19 @@
       if (owed === 0) N.start(s.id);
       else N.later(() => { if (current === s) N.start(s.id); });
     }
+    return transition;
+  };
+
+  // La del documento que se deja por otro: captura sin cambio que hacer y sigue hasta que este se
+  // oculte.
+  const leave = (types, doc) => {
+    const s = setProto({ id: ++last, phase: 'capture', update: null, types: new SetC(), doc, typeSet: null, waits: 0, called: false, skipped: false, outcome: null, outbound: true, updateCallbackDone: deferred(), ready: deferred(), finished: deferred() }, null);
+    for (let i = 0; i < types.length; i++) apply(sAdd, s.types, [types[i]]);
+    const transition = make(s);
+    if (current !== null) skip(current, abort('Navigation started'));
+    current = s;
+    mark(s);
+    N.outbound(s.id);
     return transition;
   };
 
@@ -265,5 +288,5 @@
     }
   };
 
-  return setProto({ ViewTransition, ViewTransitionTypeSet, start, event, isTransition: o => of(o) !== undefined }, null);
+  return setProto({ ViewTransition, ViewTransitionTypeSet, start, leave, event, isTransition: o => of(o) !== undefined }, null);
 })

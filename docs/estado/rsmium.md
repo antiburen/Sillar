@@ -132,8 +132,14 @@ Historial y cache de ida y vuelta:
   pestaña solo si es del mismo origen, sin pasar por otro y sin cambiar la `Cross-Origin-Opener-Policy` (la norma no
   mira esto último). `pagereveal` llega en el primer paso de renderizado del documento y al volver de la cache, donde
   además `navigation.activation` se rehace. Un `navigation.state` de destino de más de 64 KiB no viaja con
-  `pageswap`. Pendiente: los marcos no reciben `pageswap`; `viewTransition` es siempre
-  `null` (no hay transiciones entre documentos); no hay `<link rel=expect>`.
+  `pageswap`. Pendiente: los marcos no reciben `pageswap`; no hay `<link rel=expect>`.
+- Transiciones entre documentos (`@view-transition { navigation: auto }`), a medias: el que se va recibe `pageswap`
+  con su `ViewTransition`, da un paso de renderizado y se captura; el que llega todavía no la anima
+  (`pagereveal.viewTransition` es `null` y la captura se suelta). Las admiten las navegaciones que pide la página y
+  los recorridos, al mismo origen y sin pasar por otro. Límite nuestro: los dos documentos van en el mismo proceso
+  (las imágenes no salen de él). Topes: 256 nombres, 16 Mpx y 64 MB por captura, y 4 s de espera; el renderer no
+  recibe avisos de falta de memoria, así que no hay más forma de soltarla. Pendiente: animar en el nuevo y los marcos
+  (solo el documento principal).
 - El `sessionStorage` es uno por pestaña y origen: lo que un documento escribe al irse ya está cuando corre el que llega
   o vuelve de la cache, porque los dos comparten la copia de su renderer. Si van en procesos distintos (mismo origen,
   uno aislado con COOP y COEP y el otro no) puede llegar después, y lo que aquel escriba antes de saberlo gana.

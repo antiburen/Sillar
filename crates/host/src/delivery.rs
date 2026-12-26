@@ -97,6 +97,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         | R::BeforeUnload { page, .. }
         | R::Swap { page, .. }
         | R::Reveal { page, .. }
+        | R::TransitionInbound { page, .. }
         | R::DialogReply { page, .. }
         | R::FileChosen { page, .. }
         | R::FileData { page, .. }

@@ -48,6 +48,7 @@ pub fn is_control(m: &ToRenderer) -> bool {
         // control. Si no cabe como tal, sigue en orden.
         | R::Swap { .. }
         | R::Reveal { .. }
+        | R::TransitionInbound { .. }
         // Hay script parado esperandola.
         | R::DialogReply { .. } => true,
         // Los pasos de un arrastre tienen plazo. Al soltar van los datos, que pueden ser muchos.

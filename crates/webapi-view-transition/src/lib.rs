@@ -75,9 +75,8 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let init = rt.eval_internal(include_str!("view_transition.js"), "rsm:view-transition").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    for (name, arity, f) in
-        [("start", 1, start_capture as Native), ("updated", 1, updated), ("skip", 1, skip), ("mark", 2, mark), ("hold", 2, hold), ("later", 1, later)]
-    {
+    let natives = [("start", 1, start_capture as Native), ("outbound", 1, outbound), ("updated", 1, updated), ("skip", 1, skip)];
+    for (name, arity, f) in natives.into_iter().chain([("mark", 2, mark as Native), ("hold", 2, hold), ("later", 1, later)]) {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
         define_native(cx, rt, n, name, v, false)?;
@@ -133,6 +132,32 @@ fn send(cx: &Cx, request: ViewTransitionRequest) -> Res<Value> {
 
 fn start_capture(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
     send(cx, ViewTransitionRequest::Start(id(c)))
+}
+
+fn outbound(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
+    send(cx, ViewTransitionRequest::Outbound(id(c)))
+}
+
+/// La `ViewTransition` del documento que se deja por otro, con los `types` de su
+/// `@view-transition`; la captura queda pedida. Sin elemento raiz no hay ninguna: `null`.
+#[doc(hidden)]
+pub fn leave(cx: &Rc<Cx>, rt: &mut Runtime, types: &[Box<str>]) -> Res<Value> {
+    if cx.doc().document_element().is_none() {
+        return Ok(Value::NULL);
+    }
+    let api = load(cx, rt)?;
+    let list = rt.array(&[])?;
+    let keep = rt.root(list);
+    for (at, t) in (0u32..).zip(types) {
+        let v = rt.string(t)?;
+        rt.define_property(list, &at.to_string(), v, true).map_err(|e| cx.jerr(e))?;
+    }
+    let f = get(cx, rt, api, "leave")?;
+    let root = cx.doc().root();
+    let document = cx.wrap(rt, root)?;
+    let made = call(cx, rt, f, Value::UNDEFINED, &[list, document]);
+    drop(keep);
+    made
 }
 
 fn updated(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {

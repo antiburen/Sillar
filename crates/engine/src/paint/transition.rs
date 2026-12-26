@@ -5,17 +5,17 @@
 use super::Painter;
 use crate::controls;
 use crate::display::Recorder;
+use crate::host::Host;
+use crate::limits::UNLOAD_BUDGET;
 use crate::page::Doc;
 use crate::view::View;
 use rsm_css::{ComputedStyle, StateFlags};
 use rsm_dom::{Document, NodeId};
 use rsm_gfx::{Color, DisplayList, Rect, Transform};
 use rsm_layout::{Affine, Hit, Part};
-use rsm_view_transition::{Shot, Stage, Surface};
+use rsm_view_transition::{Captured, MARGIN, Shot, Stage, Surface};
+use rsm_webapi::view_transition::ViewTransitionRequest;
 use std::time::Instant;
-
-/// Lo que se graba alrededor de la caja de una imagen (sombras, contornos), en px CSS.
-const MARGIN: f32 = 64.0;
 
 impl View {
     /// Graba el fotograma que toque.
@@ -71,7 +71,7 @@ impl View {
         let was = (self.env.composited, self.env.video_overlay, self.env.gl_overlay, self.printing);
         (self.env.composited, self.env.video_overlay, self.env.gl_overlay, self.printing) = (false, false, false, true);
         self.record_frame(doc, now);
-        match self.transition.to_capture(doc, &mut self.styles, &self.layout) {
+        match self.transition.to_capture(doc, &mut self.styles, &self.layout, viewport, self.env.px()) {
             Some(named) => {
                 let split = rsm_view_transition::split(doc, &self.layout, &named);
                 let images = named.iter().zip(split.of).zip(0u64..);
@@ -106,9 +106,9 @@ impl View {
     }
 
     /// Lo que pide el guion.
-    pub(crate) fn transition_request(&mut self, doc: &Document, request: rsm_webapi::view_transition::ViewTransitionRequest) {
+    pub(crate) fn transition_request(&mut self, doc: &Document, request: ViewTransitionRequest) {
         // La transicion en curso, o sus tipos, cambian lo que casa en la raiz.
-        if request == rsm_webapi::view_transition::ViewTransitionRequest::Marked
+        if request == ViewTransitionRequest::Marked
             && let Some(root) = doc.document_element()
         {
             self.styles.state_changed(doc, root, StateFlags::ACTIVE_VIEW_TRANSITION);
@@ -155,6 +155,39 @@ impl Doc {
         shown.extend(stills.iter().filter_map(|(n, b)| Some((*n, rsm_canvas::canvas2d::image_of(b)?))));
     }
 
+    /// La transicion entre documentos del que se va (HTML, «deactivate a document for a
+    /// cross-document navigation»): `pageswap`, un paso de renderizado entero con la captura en su
+    /// punto y lo capturado. `None`, sin haber hecho nada, si no la pide o no se ha ensenado.
+    pub(crate) fn outbound_transition(&mut self, host: &mut dyn Host) -> Option<Captured> {
+        if !self.view.env.visible || self.hid || self.dom.script().is_none_or(|s| s.window.wants_reveal()) {
+            return None;
+        }
+        let now = self.now();
+        self.view.flush(self.dom.doc(), now);
+        let types = self.view.styles.view_transition_rule().filter(|r| r.navigation == Some(true))?.types.clone();
+        self.js(move |w| w.page_swap_now(&types.unwrap_or_default(), UNLOAD_BUDGET));
+        self.drain(host);
+        // Saltada en `pageswap` (`skipTransition()`), se sigue sin mas.
+        if self.view.transition.stage() == Stage::Capture {
+            self.anim_events();
+            self.frame(host, now, true);
+            self.prepare(host, now);
+            self.view.frame(self.dom.doc(), now);
+            // Lo grabado para la captura no lleva lo que va como capa: el siguiente, como siempre.
+            self.view.canvas.stale = true;
+        }
+        self.transition_tick(now);
+        self.drain(host);
+        self.js(|w| w.left_for_transition());
+        let origin = self.document_origin();
+        self.view.transition.take_captured(origin)
+    }
+
+    /// El origen del documento, como lo compara una transicion entre documentos.
+    pub(crate) fn document_origin(&self) -> String {
+        if self.view.env.opaque_origin { "null".to_string() } else { self.url.origin().serialize() }
+    }
+
     /// Plazos y respuestas de la transicion. Devuelve cuando volver a mirar.
     pub(crate) fn transition_tick(&mut self, now: Instant) -> Option<Instant> {
         let doc = self.dom.doc();
@@ -168,7 +201,7 @@ impl Doc {
             // Lo que el guion haga con la respuesta se ve en el siguiente fotograma.
             self.view.canvas.stale = true;
         }
-        self.view.transition.deadline()
+        self.view.transition.next_deadline()
     }
 }
 

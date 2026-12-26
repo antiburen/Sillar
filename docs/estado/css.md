@@ -68,7 +68,8 @@ se queda como está (como mucho 4 s) y el ratón va a la raíz; se descartan las
 más de 256, al cambiar el tamaño de la ventana o al ocultarse la página. Un documento que no las usa no calcula ni
 guarda nada suyo. Durante la transición, `getComputedStyle`, `element.animate()` (la transición espera también a esas
 animaciones), `getAnimations()` y los sucesos de animación ven los pseudoelementos con su nombre. Pendiente:
-- Las transiciones entre documentos y las de un elemento (`Element.startViewTransition`); `view-transition-name: auto`
+- De las transiciones entre documentos, animar en el que llega (ver `rsmium.md`; la `@view-transition` y
+  `CSSViewTransitionRule` ya están). Las de un elemento (`Element.startViewTransition`); `view-transition-name: auto`
   (Chrome tampoco lo admite). De `types`, a los selectores llegan 1024 como mucho.
 - Fuera de una transición `getComputedStyle` no da nada de `::view-transition*` (los demás navegadores dan los
   valores de su hoja).

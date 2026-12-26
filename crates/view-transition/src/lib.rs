@@ -8,10 +8,12 @@
 
 mod compose;
 mod control;
+mod cross;
 mod sheet;
 
 pub use compose::Surface;
 pub use control::{Controller, Stage, UPDATE_TIMEOUT};
+pub use cross::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES, MAX_CAPTURE_PIXELS};
 
 use rsm_css::values::{Display, Ident};
 use rsm_css::{StyleEngine, TransitionName};
@@ -24,6 +26,8 @@ use std::hash::{BuildHasher, BuildHasherDefault, Hash};
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// Lo que se graba alrededor de la caja de una imagen (sombras, contornos), en px CSS.
+pub const MARGIN: f32 = 64.0;
 /// Nombres que captura una transicion: con mas, se descarta.
 pub const MAX_NAMES: usize = 256;
 

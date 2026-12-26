@@ -245,9 +245,10 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::Ping { seq: 5 },
         ToRenderer::Shutdown {},
         ToRenderer::Freeze { page: 3 },
-        ToRenderer::Swap { page: 3, kind: 3, to: history_view().from.map(Box::new) },
-        ToRenderer::Swap { page: 3, kind: 0, to: None },
-        ToRenderer::Reveal { page: 3, entry: Box::new(history_view().entries.remove(0)), from: None },
+        ToRenderer::Swap { page: 3, kind: 3, to: history_view().from.map(Box::new), transition: u64::MAX },
+        ToRenderer::Swap { page: 3, kind: 0, to: None, transition: 0 },
+        ToRenderer::Reveal { page: 3, entry: Box::new(history_view().entries.remove(0)), from: None, transition: 9 },
+        ToRenderer::TransitionInbound { page: 3, transition: 9 },
         ToRenderer::BeforeUnload { page: 3, request: 7 },
         ToRenderer::Thaw { page: 3, session: Some(vec![("k".into(), "v".into())]) },
         ToRenderer::Environment {
@@ -1098,14 +1099,15 @@ fn hostile_clipboard_messages_are_rejected() {
 #[test]
 fn hostile_swap_messages_are_rejected() {
     let item = history_view().from.unwrap();
-    let swap = |kind, to: Option<HistoryItem>| ToRenderer::decode(&ToRenderer::Swap { page: 1, kind, to: to.map(Box::new) }.encode());
+    let swap = |kind, to: Option<HistoryItem>| ToRenderer::decode(&ToRenderer::Swap { page: 1, kind, to: to.map(Box::new), transition: 0 }.encode());
     assert!(swap(3, Some(item.clone())).is_ok() && swap(0, None).is_ok());
     assert!(swap(4, None).is_err());
     let long = HistoryItem { url: "a".repeat(limits::MAX_URL + 1), ..item.clone() };
     let key = HistoryItem { key: "k".repeat(limits::MAX_HISTORY_KEY + 1), ..item.clone() };
     assert!(swap(0, Some(long.clone())).is_err() && swap(0, Some(key.clone())).is_err());
-    let reveal =
-        |entry, from: Option<HistoryItem>| ToRenderer::decode(&ToRenderer::Reveal { page: 1, entry: Box::new(entry), from: from.map(Box::new) }.encode());
+    let reveal = |entry, from: Option<HistoryItem>| {
+        ToRenderer::decode(&ToRenderer::Reveal { page: 1, entry: Box::new(entry), from: from.map(Box::new), transition: 0 }.encode())
+    };
     assert!(reveal(item.clone(), Some(item.clone())).is_ok());
     assert!(reveal(long, None).is_err() && reveal(item, Some(key)).is_err());
 }

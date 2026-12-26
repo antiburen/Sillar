@@ -586,6 +586,8 @@ pub struct Processes {
     next_host: u32,
     wasm: Arc<wasm_memory::Ledger>,
     next_page: PageId,
+    /// Fichas de transiciones entre documentos ya dadas.
+    transitions: u64,
     pub(crate) next_doc: DocumentId,
     /// Ver [`crate::service_workers`].
     pub(crate) sw: ServiceWorkers,
@@ -727,6 +729,7 @@ impl Processes {
             font_server,
             next_host: 1,
             next_page: 1,
+            transitions: 0,
             next_doc: 1,
             sw,
             shared: Default::default(),
@@ -1270,17 +1273,41 @@ impl Processes {
 
     /// El documento de `page` se va a dejar por otro (`pageswap`): ver `ToRenderer::Swap`. Se
     /// manda antes de congelarlo, cerrarlo o cargar el siguiente.
-    pub fn swap(&mut self, page: PageId, kind: u32, mut to: Option<Box<rsm_protocol::HistoryItem>>) {
+    ///
+    /// Con `transition` la navegacion admite una transicion entre documentos y los dos van en el
+    /// mismo proceso: devuelve su ficha, para [`Self::expect_transition`] o [`Self::reveal`] (0
+    /// sin ella).
+    pub fn swap(&mut self, page: PageId, kind: u32, mut to: Option<Box<rsm_protocol::HistoryItem>>, transition: bool) -> u64 {
         // Un estado enorme no retrasa el aviso: la pagina ya tiene el de las entradas que ve.
         if let Some(to) = to.as_mut().filter(|to| to.state.0.len() > MAX_SWAP_STATE) {
             to.state.0 = Vec::new();
         }
-        self.send_page(page, ToRenderer::Swap { page, kind, to });
+        let transition = if transition {
+            self.transitions += 1;
+            self.transitions
+        } else {
+            0
+        };
+        self.send_page(page, ToRenderer::Swap { page, kind, to, transition });
+        transition
     }
 
     /// El documento congelado de `page` va a volver: ver `ToRenderer::Reveal`. Antes de `thaw`.
-    pub fn reveal(&mut self, page: PageId, entry: rsm_protocol::HistoryItem, from: Option<rsm_protocol::HistoryItem>) {
-        self.send_page(page, ToRenderer::Reveal { page, entry: Box::new(entry), from: from.map(Box::new) });
+    pub fn reveal(&mut self, page: PageId, entry: rsm_protocol::HistoryItem, from: Option<rsm_protocol::HistoryItem>, transition: u64) {
+        self.send_page(page, ToRenderer::Reveal { page, entry: Box::new(entry), from: from.map(Box::new), transition });
+    }
+
+    /// El documento que va a cargar `page` es el que dio paso a la transicion de esa ficha. Antes
+    /// de [`Self::load_document`].
+    pub fn expect_transition(&mut self, page: PageId, transition: u64) {
+        if transition != 0 {
+            self.send_page(page, ToRenderer::TransitionInbound { page, transition });
+        }
+    }
+
+    /// Las dos paginas van en el mismo renderer.
+    pub fn same_process(&self, a: PageId, b: PageId) -> bool {
+        self.pages.get(&a).zip(self.pages.get(&b)).is_some_and(|(a, b)| a.host == b.host)
     }
 
     /// El proximo documento de `page` es una recarga (1) o sale del historial (2).

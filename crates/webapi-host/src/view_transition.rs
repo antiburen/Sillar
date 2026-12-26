@@ -5,6 +5,8 @@
 pub enum ViewTransitionRequest {
     /// Capturar lo que hay en el proximo fotograma.
     Start(u32),
+    /// Lo mismo para una transicion entre documentos: lo capturado es para el que viene.
+    Outbound(u32),
     /// El cambio del documento ya esta hecho.
     Updated(u32),
     /// Dejarla: la pantalla vuelve a pintar lo que hay.

@@ -533,19 +533,20 @@ impl Tab {
         Some(from)
     }
 
-    /// `pageswap` del documento de `page`, antes de que la respuesta `head` lo sustituya. Adonde
+    /// `pageswap` del documento de la pestana, antes de que la respuesta `head` lo sustituya. Adonde
     /// va solo se le dice si es del mismo origen (`inherited`: el heredado, si no es el de la URL),
     /// sin pasar por otro y en el mismo grupo de ventanas. Devuelve la clave y el id con los que
     /// se ha nombrado la entrada nueva, para confirmarla con ellos (vacios: los de siempre).
     pub fn swap(
         &self,
         procs: &mut Processes,
-        page: PageId,
         head: &ResponseHead,
         transition: Transition,
         replace: bool,
         inherited: Option<Origin>,
-    ) -> (String, String) {
+        may_transition: bool,
+    ) -> (String, String, u64) {
+        let Some(page) = self.page else { return Default::default() };
         let kind = match transition {
             Transition::BackForward(_) => 3,
             Transition::Reload => 2,
@@ -555,7 +556,8 @@ impl Tab {
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: head.posted, doc: None, state: Default::default() };
         entry.state.origin = procs.opaque_document(page, head).then(Origin::new_opaque).or(inherited);
         let through_another = head.url_list.windows(2).any(|hop| !hop[0].origin().same_origin(&hop[1].origin()));
-        let known = !through_another && procs.keeps_opener_policy(page, head) && self.entry().is_some_and(|from| same_origin(from, &entry));
+        let same = !through_another && self.entry().is_some_and(|from| same_origin(from, &entry));
+        let known = same && procs.keeps_opener_policy(page, head);
         let to = known.then(|| {
             self.prepare_entry(&mut entry, transition, replace);
             item(&entry, false)
@@ -566,8 +568,8 @@ impl Tab {
             (Some(to), 1) => (String::new(), to.id.clone()),
             _ => Default::default(),
         };
-        procs.swap(page, kind, to.map(Box::new));
-        named
+        let token = procs.swap(page, kind, to.map(Box::new), may_transition && same);
+        (named.0, named.1, token)
     }
 
     /// Como [`Self::swap_item`] para la entrada `j`, que ya esta en el historial, y si su

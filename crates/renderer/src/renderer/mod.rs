@@ -16,6 +16,7 @@ pub mod page;
 mod print;
 pub use crate::provisional;
 mod sync_xhr;
+mod transition;
 use crate::{fonts, pdf_view, wasm_memory};
 pub mod webgl;
 mod zones;
@@ -292,6 +293,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
         agents: Vec::new(),
         outbox: Outbox::default(),
         gc_pace: Default::default(),
+        captures: Default::default(),
     };
     // Lo recibido y aun sin atender: la entrada del usuario se adelanta al resto (ver `next`).
     let mut backlog: VecDeque<Wake> = VecDeque::new();
@@ -467,6 +469,8 @@ struct Page {
     ws_parts: HashMap<u32, Vec<u8>>,
     /// Sus documentos son de un marco.
     child: bool,
+    /// La ficha de la transicion del documento que va a cargar; 0 ninguna.
+    inbound: u64,
     /// El documento tras cuya carga ya se miro si recoger basura; 0 ninguno.
     collected: DocumentId,
     /// El documento de la ultima recogida en reposo y lo que ocupaba su heap despues.
@@ -492,6 +496,8 @@ struct Process {
     outbox: Outbox,
     /// Cuanto se prevee que tarde recoger.
     gc_pace: Pace,
+    /// Capturas de transiciones entre documentos que esperan al que llega.
+    captures: transition::Captures,
 }
 
 impl Process {
@@ -708,6 +714,7 @@ impl Process {
                         parts: Vec::new(),
                         ws_parts: HashMap::new(),
                         child: false,
+                        inbound: 0,
                         collected: 0,
                         gc_live: (0, 0),
                         gc_on_hide: false,
@@ -783,6 +790,7 @@ impl Process {
             | T::Freeze { page }
             | T::Thaw { page, .. }
             | T::Swap { page, .. }
+            | T::TransitionInbound { page, .. }
             | T::Reveal { page, .. }
             | T::BeforeUnload { page, .. }
             | T::FrameContext { page, .. }
@@ -911,6 +919,9 @@ impl Process {
                 h.uploads.clear();
                 h.codecs.clear(&mut h.out);
                 start_document(e.as_mut(), h, doc, &response, secure_context, |h| Self::flush(&self.chan, &mut self.outbox, h));
+                if let Some(captured) = self.captures.take(std::mem::take(&mut p.inbound), Instant::now()) {
+                    e.set_inbound_transition(captured);
+                }
             }
             T::DocumentData { doc, data, .. } if doc == h.doc => e.document_data(h, &data.0),
             T::DocumentEnd { doc, error, .. } if doc == h.doc => e.document_end(h, error),
@@ -1027,8 +1038,21 @@ impl Process {
                 }
                 h.out.push(ToBrowser::BeforeUnloadReply { page, doc: h.doc, request, wants });
             }
-            T::Swap { kind, to, .. } => e.swap(kind, to.map(|to| crate::history::entry(*to))),
-            T::Reveal { entry, from, .. } => e.reveal(crate::history::entry(*entry), from.map(|f| crate::history::entry(*f))),
+            T::Swap { kind, to, transition, .. } => {
+                let to = to.map(|to| crate::history::entry(*to));
+                if transition == 0 || p.frozen {
+                    e.swap(kind, to);
+                } else if let Some(captured) = e.swap_with_transition(h, kind, to) {
+                    self.captures.put(transition, captured, Instant::now());
+                }
+            }
+            T::TransitionInbound { transition, .. } => p.inbound = transition,
+            T::Reveal { entry, from, transition, .. } => {
+                e.reveal(crate::history::entry(*entry), from.map(|f| crate::history::entry(*f)));
+                if let Some(captured) = self.captures.take(transition, Instant::now()) {
+                    e.set_inbound_transition(captured);
+                }
+            }
             T::Freeze { page } => {
                 let ok = e.freeze(h);
                 p.frozen = ok;
@@ -1207,7 +1231,7 @@ impl Process {
             let commit = (p.ctx.dirty && p.visible).then(|| p.in_flight.map_or_else(Instant::now, |t| t + COMMIT_TIMEOUT));
             [p.next_tick, frame.filter(|_| p.visible), commit].into_iter().flatten().min()
         };
-        self.pages.values().filter(|p| !p.frozen).filter_map(each).min()
+        self.pages.values().filter(|p| !p.frozen).filter_map(each).chain(self.captures.deadline()).min()
     }
 
     /// Con el hilo libre (nada en cola ni a punto de vencer), recoge lo que toque (ver `idle_gc`).
@@ -1276,6 +1300,7 @@ impl Process {
 
     fn tick_and_paint(&mut self) {
         let now = Instant::now();
+        self.captures.expire(now);
         // Solo las que tengan algo que hacer: atender una de un agente presta las de los demas.
         let due = |p: &Page| {
             let tick = (p.frame && p.visible) || p.next_tick.is_some_and(|t| t <= now);
@@ -1952,6 +1977,7 @@ mod tests {
             agents: Vec::new(),
             outbox: Outbox::default(),
             gc_pace: Default::default(),
+            captures: Default::default(),
         };
         (p, rx, comp_rx)
     }
@@ -2046,6 +2072,47 @@ mod tests {
                 m => before.push(m),
             }
         }
+    }
+
+    /// El que se va con ficha y lo pide deja su captura en el proceso, y el documento que llega
+    /// con ella se la lleva.
+    #[test]
+    fn a_capture_waits_in_the_process_for_the_document_that_follows() {
+        let (mut p, _out, _comp) = process();
+        let plain = "<!DOCTYPE html><p>x";
+        let opted = "<!DOCTYPE html><style>@view-transition { navigation: auto }</style><p>x";
+        for (page, doc, html) in [(1, 1, opted), (2, 2, plain)] {
+            open(&mut p, Opened { page, doc, url: "https://a.ejemplo.test/", agent: 4 + doc, isolated: false, frame: None, html });
+        }
+        // Su primer paso de renderizado.
+        for page in p.pages.values_mut() {
+            page.next_tick = Some(Instant::now());
+        }
+        p.tick_and_paint();
+        let swap = |p: &mut Process, page, transition| p.handle(ToRenderer::Swap { page, kind: 0, to: None, transition });
+        swap(&mut p, 2, 7);
+        swap(&mut p, 1, 0);
+        assert!(p.captures.deadline().is_none(), "sin pedirla o sin ficha no se captura");
+        swap(&mut p, 1, 8);
+        assert!(p.captures.deadline().is_some());
+        // Quien llega con otra ficha no se la lleva; con la suya, si.
+        let arrive = |p: &mut Process, doc, transition| {
+            p.handle(ToRenderer::TransitionInbound { page: 2, transition });
+            let response = ResponseHead {
+                url: "https://a.ejemplo.test/dos".into(),
+                status: 200,
+                status_text: "OK".into(),
+                content_type: "text/html".into(),
+                headers: Vec::new(),
+                kind: ResponseKind::Basic,
+                redirected: false,
+            };
+            p.handle(ToRenderer::LoadDocument { page: 2, doc, response, secure_context: true });
+        };
+        arrive(&mut p, 3, 9);
+        assert!(p.captures.deadline().is_some());
+        arrive(&mut p, 4, 8);
+        assert!(p.captures.deadline().is_none());
     }
 
     /// La basura de cargar se recoge una vez por documento superior ya cargado: ni antes de

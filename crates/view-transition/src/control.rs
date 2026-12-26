@@ -1,7 +1,7 @@
 //! Las fases de una transicion vistas desde el motor: que toca en cada fotograma y que se le
 //! contesta al guion.
 
-use crate::{Named, Shot, Surface, Transition, named};
+use crate::{Captured, INBOUND_TIMEOUT, MARGIN, MAX_CAPTURE_PIXELS, Named, Shot, Surface, Transition, named, place};
 use rsm_css::values::PointerEvents;
 use rsm_css::{PseudoElement, StyleEngine};
 use rsm_dom::{Document, NodeId};
@@ -33,7 +33,10 @@ pub enum Stage {
 enum State {
     #[default]
     Idle,
-    Capture(u32),
+    /// Con `true`, lo capturado es para el documento que viene.
+    Capture(u32, bool),
+    /// Capturado para otro documento: esta sigue hasta que este se oculte.
+    Outbound(u32),
     Updating {
         id: u32,
         deadline: Instant,
@@ -59,7 +62,7 @@ impl State {
     fn id(&self) -> Option<u32> {
         match *self {
             State::Idle => None,
-            State::Capture(id) | State::Updating { id, .. } | State::Activating { id, .. } | State::Animating { id, .. } => Some(id),
+            State::Capture(id, _) | State::Outbound(id) | State::Updating { id, .. } | State::Activating { id, .. } | State::Animating { id, .. } => Some(id),
         }
     }
 }
@@ -73,13 +76,17 @@ pub struct Controller {
     events: Vec<(u32, Event)>,
     /// La que el guion retiene (`waitUntil`).
     held: Option<u32>,
+    /// Lo capturado para el documento que viene y nadie ha recogido.
+    captured: Option<Captured>,
+    /// Lo que capturo el documento anterior, y hasta cuando espera aqui.
+    inbound: Option<(Captured, Instant)>,
 }
 
 impl Controller {
     pub fn stage(&self) -> Stage {
         match self.state {
-            State::Idle => Stage::Idle,
-            State::Capture(_) => Stage::Capture,
+            State::Idle | State::Outbound(_) => Stage::Idle,
+            State::Capture(..) => Stage::Capture,
             State::Updating { .. } => Stage::Frozen,
             State::Activating { .. } => Stage::Activate,
             State::Animating { .. } => Stage::Animate,
@@ -89,9 +96,9 @@ impl Controller {
     /// Lo que pide el guion.
     pub fn request(&mut self, doc: &Document, styles: &mut StyleEngine, request: Request) {
         match request {
-            Request::Start(id) => {
+            Request::Start(id) | Request::Outbound(id) => {
                 self.end(doc, styles);
-                self.state = State::Capture(id);
+                self.state = State::Capture(id, matches!(request, Request::Outbound(_)));
             }
             Request::Updated(id) => match std::mem::take(&mut self.state) {
                 State::Updating { id: own, viewport, old, .. } if own == id => self.state = State::Activating { id, viewport, old },
@@ -137,6 +144,11 @@ impl Controller {
 
     /// Deja la que ya no puede seguir: la pagina oculta o el cambio del documento que no llega.
     pub fn expire(&mut self, doc: &Document, styles: &mut StyleEngine, visible: bool, now: Instant) -> bool {
+        // Oculto, la captura del anterior se suelta ya (css-view-transitions-2, «page-visibility
+        // change steps»); y si no llega a ensenarse, al cumplir su plazo.
+        if self.inbound.as_ref().is_some_and(|(_, at)| !visible || now >= *at) {
+            self.inbound = None;
+        }
         let why = if !visible {
             Event::Invalid
         } else if self.deadline().is_some_and(|at| now >= at) {
@@ -186,11 +198,15 @@ impl Controller {
         }
     }
 
-    /// En [`Stage::Capture`]: los elementos a capturar. `None`: no se puede, y se deja.
-    pub fn to_capture(&mut self, doc: &Document, styles: &mut StyleEngine, layout: &Layout) -> Option<Vec<Named>> {
+    /// En [`Stage::Capture`]: los elementos a capturar. `None`: no se puede, y se deja. Para otro
+    /// documento hay ademas un tope de pixeles (`px`, los del dispositivo por cada uno de CSS), que
+    /// se mira antes de reservar nada.
+    pub fn to_capture(&mut self, doc: &Document, styles: &mut StyleEngine, layout: &Layout, viewport: (f32, f32), px: f32) -> Option<Vec<Named>> {
+        let side = |v: f32| (v + 2.0 * MARGIN) * px;
+        let area = |named: &[Named]| named.iter().filter_map(|n| place(doc, layout, n.node, viewport)).map(|p| side(p.width) * side(p.height)).sum::<f32>();
         match named(doc, styles, layout) {
-            Ok(found) => Some(found),
-            Err(_) => {
+            Ok(found) if !matches!(self.state, State::Capture(_, true)) || area(&found) <= MAX_CAPTURE_PIXELS => Some(found),
+            _ => {
                 self.abort(doc, styles, Event::NoCapture);
                 None
             }
@@ -199,9 +215,44 @@ impl Controller {
 
     /// Las imagenes de antes estan sacadas: el guion puede cambiar el documento.
     pub fn captured(&mut self, viewport: (f32, f32), old: Vec<(Named, Shot)>, now: Instant) {
-        let State::Capture(id) = self.state else { return };
+        let State::Capture(id, outbound) = self.state else { return };
+        if outbound {
+            let captured = Captured::new(viewport, old);
+            if captured.bytes() > crate::MAX_CAPTURE_BYTES {
+                // No hay transicion (css-view-transitions-2: la captura puede fallar).
+                self.state = State::Idle;
+                self.event(id, Event::NoCapture);
+                return;
+            }
+            self.captured = Some(captured);
+            self.state = State::Outbound(id);
+            return;
+        }
         self.state = State::Updating { id, deadline: now + UPDATE_TIMEOUT, viewport, old };
         self.event(id, Event::Update);
+    }
+
+    /// Lo capturado para el documento que viene, hecho por uno de origen `origin`.
+    pub fn take_captured(&mut self, origin: String) -> Option<Captured> {
+        self.captured.take().map(|c| Captured { origin, ..c })
+    }
+
+    /// Lo que capturo el documento anterior, para este, de origen `origin`. Si no son el mismo (uno
+    /// opaco, `null`, no es el de ningun otro), se suelta aqui.
+    pub fn set_inbound(&mut self, captured: Captured, origin: &str, now: Instant) {
+        if origin != "null" && captured.origin == origin {
+            self.inbound = Some((captured, now + INBOUND_TIMEOUT));
+        }
+    }
+
+    /// Suelta lo que capturo el documento anterior.
+    pub fn drop_inbound(&mut self) {
+        self.inbound = None;
+    }
+
+    /// Cuando hay que volver a mirar los plazos.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.deadline().into_iter().chain(self.inbound.as_ref().map(|i| i.1)).min()
     }
 
     /// El viewport cambio de tamano: la transicion no sigue.

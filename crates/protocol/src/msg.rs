@@ -192,10 +192,15 @@ wire_enum! {
         /// congela, lo cierra o carga el siguiente. `kind`: 0 `push`, 1 `replace`, 2 `reload`, 3
         /// `traverse`. `to`: la entrada a la que se va, solo si es del mismo origen y sin
         /// redirecciones a otro.
-        Swap = 50 { page: PageId, kind: u32, to: Option<Box<HistoryItem>> },
+        /// Con `transition` (la ficha, distinta de 0) la navegacion admite una transicion entre
+        /// documentos: si este la pide, captura antes de irse y lo guarda con ella.
+        Swap = 50 { page: PageId, kind: u32, to: Option<Box<HistoryItem>>, transition: u64 },
         /// Precede al `Thaw` de un documento que vuelve de la cache de ida y vuelta: su nueva
         /// `navigation.activation` (su entrada y, si era del mismo origen, de cual se viene).
-        Reveal = 51 { page: PageId, entry: Box<HistoryItem>, from: Option<Box<HistoryItem>> },
+        Reveal = 51 { page: PageId, entry: Box<HistoryItem>, from: Option<Box<HistoryItem>>, transition: u64 },
+        /// Precede al `LoadDocument` del documento que sustituye a uno que pudo capturar para una
+        /// transicion entre los dos: la ficha que se le dio en `Swap`.
+        TransitionInbound = 58 { page: PageId, transition: u64 },
         /// Precede al `LoadDocument` de `doc` cuando la pagina es un marco: lo que el
         /// navegador decidio de el. `origin` es su origen serializado (`null` si es opaco) y
         /// `base`, la URL base de un documento `about:` (vacia en los demas). Con

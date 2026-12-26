@@ -133,6 +133,17 @@ onpagereveal = () => { const a = navigation.activation; tell('reveal_' + (a === 
 onpageswap = e => tell(e.activation ? 'swap_destino' : 'swap_null');
 </script><p>x</p>"#;
 
+/// Pide transiciones entre documentos y anota en `sessionStorage` si `pageswap` lleva una y si
+/// corre lo que entonces pide para el siguiente fotograma.
+const MOVING: &str = r#"<style>@view-transition { navigation: auto }</style><script>
+const p = new URLSearchParams(location.search).get('p');
+const add = s => sessionStorage.t = (sessionStorage.t || '') + p + ':' + s + ' ';
+let n = 0;
+onpageswap = e => { add(e.viewTransition ? 'vt' : 'sin'); if (e.viewTransition) requestAnimationFrame(() => add('raf')); };
+onpagehide = () => add('hide');
+onpageshow = () => document.title = p + ++n;
+</script><p>x</p>"#;
+
 fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
     while let Some(head) = read_request(s) {
         let path = head.split(' ').nth(1).unwrap_or("/").to_string();
@@ -171,6 +182,8 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
             // `marco=1`: con un marco del mismo origen, que hace lo mismo como `f`.
             "/ses" if param("marco") == "1" => format!("<!doctype html>{SESSION}<iframe src='/ses?p=f'></iframe>"),
             "/ses" => format!("<!doctype html>{SESSION}<p>x</p>"),
+            "/vt" if param("marco") == "1" => format!("<!doctype html>{MOVING}<iframe src='/vt?p=f'></iframe>"),
+            "/vt" => format!("<!doctype html>{MOVING}"),
             "/s" => format!("<!doctype html>{SWAPS}<p>x</p>"),
             "/log" => {
                 log.lock().unwrap().push(format!("{} {}", param("who"), param("seq")));
@@ -474,6 +487,44 @@ fn documents_without_their_origin_and_incognito_windows_are_told_nothing_of_the_
 
 /// Al dejar un documento con marcos por otro, en el mismo renderer, los marcos se descargan antes y
 /// despues el padre recibe `pageswap` y `pagehide` («unload a document and its descendants»).
+/// Que navegaciones llevan transicion (css-view-transitions-2, «can navigation trigger a
+/// cross-document view-transition?»): las que pide la pagina y los recorridos, no las de la barra,
+/// las recargas ni las que pasan por otro origen. Con ella, lo que se pide en `pageswap` para el
+/// siguiente fotograma corre antes de irse, y los marcos se descargan despues.
+#[test]
+fn the_navigations_of_the_page_and_traversals_get_a_view_transition() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let here = format!("http://127.0.0.1:{}", s.a);
+    let go = |p: &str| format!("js location.href = '{here}/vt?p={p}'\nesperar_titulo {p} 120\nesperar_carga\n");
+    let script = format!(
+        "navegar {here}/vt?p=a\nesperar_titulo a1 120\nesperar_carga\n{}navegar {here}/vt?p=c\nesperar_titulo c1 120\nesperar_carga\n\
+         orden volver\nesperar_titulo b2 120\nesperar_carga\njs location.reload()\nesperar_titulo b1 120\nesperar_carga\n\
+         js location.href = '{here}/salta1?v={}'\nesperar_titulo c1 120\nesperar_carga\n\
+         navegar {here}/vt?p=m&marco=1\nesperar_titulo m1 120\nesperar_carga\n{}js document.title = sessionStorage.t\nesperar_titulo a:vt 120\ntitulo titulos.txt\nsalir\n",
+        go("b"),
+        s.a,
+        go("d"),
+    );
+    let titles = run("transiciones", &script);
+    let trail: Vec<&str> = titles.first().map_or_else(Vec::new, |t| t.split_whitespace().collect());
+    let want = [
+        // La pidio la pagina.
+        "a:vt", "a:raf", "a:hide", //
+        // La barra de direcciones.
+        "b:sin", "b:hide", //
+        // Atras, desde la interfaz: un recorrido si.
+        "c:vt", "c:raf", "c:hide", //
+        // Recargar, y una redireccion que pasa por otro origen.
+        "b:sin", "b:hide", "b:sin", "b:hide", //
+        // Con un marco: el padre antes.
+        "m:vt", "m:raf", "f:hide", "m:hide",
+    ];
+    assert_eq!(trail, want, "{titles:?}");
+}
+
 #[test]
 fn frames_are_unloaded_before_their_parent_is_swapped() {
     if sandbox::is_sandboxed_child() {

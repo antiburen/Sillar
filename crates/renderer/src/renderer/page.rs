@@ -1792,6 +1792,14 @@ impl PageEngine for Engine {
     fn swap(&mut self, kind: u32, to: Option<rsm_webapi::HistoryEntry>) {
         self.page.swap(kind.min(3) as u8, to);
     }
+    fn swap_with_transition(&mut self, host: &mut dyn EngineHost, kind: u32, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_engine::Captured> {
+        let captured = self.page.swap_with_transition(&mut Bridge(host, &self.services), kind.min(3) as u8, to);
+        self.flush(host);
+        captured
+    }
+    fn set_inbound_transition(&mut self, captured: rsm_engine::Captured) {
+        self.page.set_inbound_transition(captured);
+    }
     fn reveal(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {
         self.page.reactivation(entry, from);
     }

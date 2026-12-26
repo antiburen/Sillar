@@ -536,9 +536,11 @@ impl Tab {
         }
         // `pageswap` en el documento que se deja, como la aplicacion.
         let named = match (old, self.sessions.get(&tab)) {
-            (Some(old), Some((history, _))) => {
+            (Some(_), Some((history, _))) => {
                 let inherited = inherited.as_ref().map(|i| i.origin().clone());
-                history.swap(&mut self.procs, old, &head, transition, replace, inherited)
+                // Sin transiciones entre documentos: este ejecutor no lleva su captura.
+                let (key, id, _) = history.swap(&mut self.procs, &head, transition, replace, inherited, false);
+                (key, id)
             }
             _ => Default::default(),
         };

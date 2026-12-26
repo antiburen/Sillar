@@ -603,16 +603,7 @@ impl Doc {
                 self.js(move |w| w.element_loaded(n, ok));
             }
         }
-        // Las promesas `finished` de las animaciones que un script tiene en la mano se resuelven
-        // antes que los eventos de CSS.
-        if !self.view.anims.events.is_empty() || self.view.anims.take_crossed_end() {
-            self.js(|w| w.update_css_animations());
-        }
-        for e in std::mem::take(&mut self.view.anims.events) {
-            if self.dom.doc().is_connected(e.node) {
-                self.dispatch(e.node, DomEvent::Anim { kind: e.kind, name: e.name, elapsed: e.elapsed, pseudo: e.pseudo, id: e.id });
-            }
-        }
+        self.anim_events();
         self.drain(host);
         let started = Instant::now();
         // Mirar si hay tareas no ejecuta nada: sin ninguna, el documento conserva lo que hace
@@ -635,10 +626,23 @@ impl Doc {
         // Mientras el primer pintado espera a las hojas no hay "actualizar el renderizado": un
         // layout del documento sin estilos se tiraria al llegar la hoja.
         if self.view.env.visible && due && !self.paint_blocked(now) {
-            self.frame(host, now);
+            self.frame(host, now, false);
         }
         if self.dom.script().is_some_and(|s| s.window.wants_animation_frame()) {
             host.request_frame();
+        }
+    }
+
+    /// Las promesas `finished` de las animaciones que un script tiene en la mano se resuelven antes
+    /// que los eventos de CSS.
+    pub(crate) fn anim_events(&mut self) {
+        if !self.view.anims.events.is_empty() || self.view.anims.take_crossed_end() {
+            self.js(|w| w.update_css_animations());
+        }
+        for e in std::mem::take(&mut self.view.anims.events) {
+            if self.dom.doc().is_connected(e.node) {
+                self.dispatch(e.node, DomEvent::Anim { kind: e.kind, name: e.name, elapsed: e.elapsed, pseudo: e.pseudo, id: e.id });
+            }
         }
     }
 
@@ -673,13 +677,16 @@ impl Doc {
         (self.body_seen || self.parsed) && self.dom.script().is_some_and(|s| s.window.wants_reveal())
     }
 
-    /// Paso de "actualizar el renderizado" para los scripts.
-    fn frame(&mut self, host: &mut dyn Host, now: Instant) {
+    /// Paso de "actualizar el renderizado" para los scripts. Con `leaving`, el ultimo de un
+    /// documento que se va: sin lo que no es del paso (tareas ociosas, respuestas a entradas).
+    pub(crate) fn frame(&mut self, host: &mut dyn Host, now: Instant, leaving: bool) {
         self.frame_at = Some(now);
         // `pagereveal`, lo primero del primer paso del documento (y del primero al volver).
         if self.reveal_due() {
             // Sin oyentes no ejecuta nada: un `<meta charset>` tardio aun puede rehacer el documento.
             let raw = self.raw.take();
+            // Todavia sin transicion en el que llega: lo capturado se suelta.
+            self.view.transition.drop_inbound();
             if self.js(|w| w.reveal()) != Some(true) {
                 self.raw = raw;
             }
@@ -756,7 +763,7 @@ impl Doc {
         self.focus_fixup(host);
         // Con tareas esperando no hay reposo, pero un `timeout` vencido corre igual (como Chrome).
         let idle = self.dom.script().is_some_and(|s| s.window.next_wakeup() != Some(0.0));
-        if idle || self.dom.script().is_some_and(|s| s.window.wants_idle()) {
+        if !leaving && (idle || self.dom.script().is_some_and(|s| s.window.wants_idle())) {
             let deadline = self.dom.script().map_or(0.0, |s| s.now_ms() + if idle { 10.0 } else { 0.0 });
             self.js(move |w| w.run_idle_callbacks(deadline));
             self.drain(host);

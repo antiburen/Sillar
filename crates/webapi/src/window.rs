@@ -105,6 +105,9 @@ pub struct Window {
     /// Plazo de cada tarea (el de las opciones), y el que rige ahora (el aviso al cortar lo dice).
     task_limit: Duration,
     budget: Duration,
+    /// Lo que queda del plazo de salida cuando `pageswap` se dio antes de descargar: lo gastan el
+    /// y el paso de renderizado de su captura, y [`Window::unload`] se queda con el resto.
+    leave: Option<Duration>,
     /// El limite de monton de sus opciones.
     heap: usize,
     /// Lo que se vio del runtime al devolverlo: recolecciones, bytes y plazo de la espera de
@@ -200,7 +203,17 @@ impl Window {
     }
 
     fn around(rt: Slot, cx: Rc<Cx>, o: &WindowOptions) -> Window {
-        Window { rt, cx, task_limit: o.task_time_limit, budget: o.task_time_limit, heap: o.limits.heap_bytes, seen: (0, 0), waits: None, aim: None }
+        Window {
+            rt,
+            cx,
+            task_limit: o.task_time_limit,
+            budget: o.task_time_limit,
+            leave: None,
+            heap: o.limits.heap_bytes,
+            seen: (0, 0),
+            waits: None,
+            aim: None,
+        }
     }
 
     /// Quita lo que esta ventana no puede ofrecer.
@@ -366,6 +379,15 @@ impl Window {
         if self.cx.dead.get() || self.rt.0.is_none() {
             return None;
         }
+        // Con `pageswap` dado antes de tiempo, lo que corre hasta capturar sale del plazo de salida.
+        let early = self.leave.filter(|_| self.cx.page.borrow().leaving == Some("pageswap"));
+        if let Some(left) = early {
+            if left.is_zero() {
+                return None;
+            }
+            self.set_budget(left);
+        }
+        let started = early.map(|left| (left, std::time::Instant::now()));
         if self.rt.js_profiling() {
             // Con el perfil, el tiempo de Rust de cada clase de tarea va a la linea que la lanza.
             let at = std::panic::Location::caller();
@@ -410,6 +432,9 @@ impl Window {
             self.cx.console(crate::host::ConsoleLevel::Error, &if trace.is_empty() { msg } else { format!("{msg}\n{}", trace.trim_end()) });
         }
         self.after_task();
+        if let Some((left, at)) = started {
+            self.leave = Some(left.saturating_sub(at.elapsed()));
+        }
         out.borrow_mut().take()
     }
 
@@ -1298,10 +1323,11 @@ impl Window {
             if show {
                 // Vuelve: `pagereveal` se dara otra vez y ya no se va a ningun sitio.
                 (page.revealed, page.history.swap) = (false, None);
+                self.leave = None;
             }
         }
         self.run(move |cx, rt| {
-            if !show && let Err(e) = history::page_swap(cx, rt) {
+            if !show && let Err(e) = history::page_swap(cx, rt, Value::NULL) {
                 history::failed(cx, rt, e);
             }
             let g = rt.global_object();
@@ -1318,6 +1344,27 @@ impl Window {
         if show && persisted {
             self.cookies_changed();
         }
+    }
+    /// `pageswap` ya, con la `ViewTransition` que queda pidiendo la captura (`types`, los de su
+    /// `@view-transition`). Hasta [`Self::left_for_transition`] el documento se esta yendo: sus
+    /// oyentes tienen `budget`, como al descargarlo, y no sale lo que no puede salir entonces.
+    pub fn page_swap_now(&mut self, types: &[Box<str>], budget: Duration) {
+        self.leave = Some(budget);
+        self.cx.page.borrow_mut().leaving = Some("pageswap");
+        let (types, api) = (types.to_vec(), self.cx.clone());
+        self.run(move |cx, rt| {
+            let transition = rsm_webapi_view_transition::leave(&api, rt, &types).map_err(|e| history::failed(cx, rt, e)).unwrap_or(Value::NULL);
+            let keep = rt.root(transition);
+            if let Err(e) = history::page_swap(cx, rt, transition) {
+                history::failed(cx, rt, e);
+            }
+            drop(keep);
+        });
+    }
+    /// El documento ya capturo para el siguiente.
+    pub fn left_for_transition(&mut self) {
+        self.set_budget(self.task_limit);
+        self.cx.page.borrow_mut().leaving = None;
     }
     /// El documento se va a dejar por otro: `pageswap` se dara justo antes de `pagehide`.
     pub fn set_page_swap(&mut self, kind: u8, to: Option<history::HistoryEntry>) {
@@ -1383,10 +1430,15 @@ impl Window {
     /// documento ya no ejecuta nada mas, asi que el presupuesto no se restaura.
     /// Sin `pagehide` si ya lo recibio al intentar guardarla en la cache de ida y vuelta.
     pub fn unload(&mut self, budget: Duration, pagehide: bool) {
+        // Agotado antes de llegar aqui, no corre nada mas.
+        let budget = self.leave.take().unwrap_or(budget);
+        if budget.is_zero() {
+            return;
+        }
         self.set_budget(budget);
         self.cx.page.borrow_mut().leaving = Some("unload");
         self.run(move |cx, rt| {
-            if pagehide && let Err(e) = history::page_swap(cx, rt) {
+            if pagehide && let Err(e) = history::page_swap(cx, rt, Value::NULL) {
                 history::failed(cx, rt, e);
             }
             let g = rt.global_object();

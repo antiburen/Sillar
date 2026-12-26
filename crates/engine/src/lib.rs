@@ -27,6 +27,7 @@ mod editable;
 use rsm_canvas::canvas2d;
 mod clipboard;
 pub use rsm_compose as compose;
+pub use rsm_view_transition::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES};
 mod controls;
 mod cues;
 mod moments;

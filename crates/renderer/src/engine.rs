@@ -522,6 +522,14 @@ pub trait PageEngine {
     fn history_listed(&mut self, host: &mut dyn EngineHost, history: rsm_protocol::HistoryView) {}
     /// El documento se va a dejar por otro (`pageswap`); `to`, a cual si puede saberlo.
     fn swap(&mut self, kind: u32, to: Option<rsm_webapi::HistoryEntry>) {}
+    /// [`Self::swap`] en una navegacion que admite transicion entre documentos; lo capturado, si
+    /// el documento la pide.
+    fn swap_with_transition(&mut self, host: &mut dyn EngineHost, kind: u32, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_engine::Captured> {
+        self.swap(kind, to);
+        None
+    }
+    /// Lo que capturo el documento que este sustituye, o del que se vuelve.
+    fn set_inbound_transition(&mut self, captured: rsm_engine::Captured) {}
     /// El documento congelado va a volver: `navigation.activation` pasa a ser esta.
     fn reveal(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {}
     /// Cache de ida y vuelta: `true` si el documento admite quedarse congelado.

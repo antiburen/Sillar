@@ -1386,6 +1386,23 @@ impl Page {
         }
     }
 
+    /// [`Self::swap`] cuando la navegacion admite transicion entre documentos: si este la pide,
+    /// captura ya y devuelve lo que [`Self::set_inbound_transition`] da al que venga.
+    pub fn swap_with_transition(&mut self, host: &mut dyn Host, kind: u8, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_view_transition::Captured> {
+        self.swap(kind, to);
+        let captured = self.doc.as_mut()?.outbound_transition(host)?;
+        self.sync(host);
+        Some(captured)
+    }
+
+    /// Lo que capturo el documento que este sustituye, o del que se vuelve; de otro origen, se suelta.
+    pub fn set_inbound_transition(&mut self, captured: rsm_view_transition::Captured) {
+        if let Some(d) = &mut self.doc {
+            let (origin, now) = (d.document_origin(), d.now());
+            d.view.transition.set_inbound(captured, &origin, now);
+        }
+    }
+
     /// El documento congelado va a volver desde `from`: su nueva `navigation.activation`.
     pub fn reactivation(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {
         if let Some(d) = &mut self.doc {

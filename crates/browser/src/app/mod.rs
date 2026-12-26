@@ -1675,16 +1675,6 @@ impl App {
         {
             tab.auth_log.accepted(&at);
         }
-        // `pageswap` en el que se deja, antes de congelarlo, cerrarlo o cargar el siguiente.
-        let named = self.swap_to(w, t, &head);
-        // El documento que se deja, a la cache de ida y vuelta si puede (no al recargar ni al
-        // sustituir la entrada).
-        let park = self.windows[w].tabs[t].nav.as_ref().is_some_and(|n| !n.replace && n.transition != Transition::Reload);
-        let old = self.windows[w].tabs[t].page;
-        let held = old.and_then(|p| self.s.procs.content(p).cloned());
-        if park {
-            self.park_current(w, t);
-        }
         let inherited = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.inherited.clone());
         // Renderer del sitio de la URL final; un PDF, en el del visor (sin scripts: nunca aislado).
         let key = if crate::host::broker::is_pdf_mime(head.headers.get("content-type").unwrap_or("")) {
@@ -1696,6 +1686,16 @@ impl App {
                 None => self.s.procs.tab_document_key(tab, &head, incog),
             }
         };
+        // `pageswap` en el que se deja, antes de congelarlo, cerrarlo o cargar el siguiente.
+        let (key_id, id, transition) = self.swap_to(w, t, &head, &key);
+        // El documento que se deja, a la cache de ida y vuelta si puede (no al recargar ni al
+        // sustituir la entrada).
+        let park = self.windows[w].tabs[t].nav.as_ref().is_some_and(|n| !n.replace && n.transition != Transition::Reload);
+        let old = self.windows[w].tabs[t].page;
+        let held = old.and_then(|p| self.s.procs.content(p).cloned());
+        if park {
+            self.park_current(w, t);
+        }
         let host = head.url.host_str().unwrap_or("").to_string();
         let zoom = self.s.zoom_for(incog, &host);
         let win = &mut self.windows[w];
@@ -1751,7 +1751,7 @@ impl App {
         self.s.procs.set_inherited(page, inherited.clone());
         // La entrada nueva, antes de cargar: el documento ve el historial desde el principio.
         let mut entry = Entry { url: head.url.clone(), title: String::new(), favicon: None, post: head.posted, doc: None, state: Default::default() };
-        (entry.state.key, entry.state.id) = named;
+        (entry.state.key, entry.state.id) = (key_id, id);
         // Volver a ella la pedira como ahora.
         let request = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.request.as_deref());
         entry.state.asked = request.map(|r| Arc::new(Asked::of(r).sent(head.referrer.as_deref())));
@@ -1770,6 +1770,7 @@ impl App {
             self.s.procs.set_frame_forms(page, &entry.state.frames);
             self.s.procs.set_frame_restores(page, tb.frames_to_restore(&entry, tr));
         }
+        self.s.procs.expect_transition(page, transition);
         let Some(doc) = self.s.procs.load_document(page, &head, referrer, history_length) else {
             let _ = decide.send(Decision::Cancel);
             return;
