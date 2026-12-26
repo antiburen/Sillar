@@ -152,6 +152,7 @@ pub(crate) enum P {
     AsyncFromSync,
     ArrayValues,
     ArrayIterNext,
+    StringIterNext,
     MapIterNext,
     SetIterNext,
     GeneratorNext,

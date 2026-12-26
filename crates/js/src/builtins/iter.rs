@@ -42,6 +42,24 @@ impl Runtime {
         }
         Some(r)
     }
+    pub(crate) fn is_string_iter(&self, io: ObjId) -> bool {
+        matches!(&self.heap.obj(io).kind, Kind::Iter(it) if it.kind == IT_STRING)
+    }
+    /// Un paso de un iterador de cadenas: el siguiente punto de codigo, o None al terminar.
+    pub(crate) fn string_iter_step(&mut self, io: ObjId) -> Option<Value> {
+        let Kind::Iter(it) = &self.heap.obj(io).kind else { return None };
+        let (s, i) = (it.target.as_str()?, it.index);
+        let st = self.s(s);
+        let step = st.view().code_point(i);
+        if let Kind::Iter(it) = &mut self.heap.obj_mut(io).kind {
+            match step {
+                Some((_, n)) => it.index = i + n,
+                None => it.target = Value::UNDEFINED,
+            }
+        }
+        let (_, n) = step?;
+        Some(if n == 1 { self.char_str(st.at(i).unwrap_or(0)) } else { self.new_string(st.sub(i, i + n)) })
+    }
     /// Nadie ha modificado la iteracion por defecto de los arrays.
     pub(crate) fn array_iter_pristine(&mut self) -> bool {
         let (ap, ip) = (self.proto(P::Array), self.proto(P::ArrayIter));
@@ -218,19 +236,10 @@ fn string_iter_next(rt: &mut Runtime, a: Args) -> Res<Value> {
     if it.kind != IT_STRING {
         return Err(rt.type_err("next method called on incompatible receiver"));
     }
-    let (Some(s), i) = (it.target.as_str(), it.index) else { return Ok(rt.iter_result(Value::UNDEFINED, true)) };
-    let st = rt.s(s);
-    let Some((_, n)) = st.view().code_point(i) else {
-        if let Kind::Iter(it) = &mut rt.heap.obj_mut(io).kind {
-            it.target = Value::UNDEFINED;
-        }
-        return Ok(rt.iter_result(Value::UNDEFINED, true));
-    };
-    if let Kind::Iter(it) = &mut rt.heap.obj_mut(io).kind {
-        it.index = i + n;
-    }
-    let v = if n == 1 { rt.char_str(st.at(i).unwrap_or(0)) } else { rt.new_string(st.sub(i, i + n)) };
-    Ok(rt.iter_result(v, false))
+    Ok(match rt.string_iter_step(io) {
+        Some(v) => rt.iter_result(v, false),
+        None => rt.iter_result(Value::UNDEFINED, true),
+    })
 }
 
 /// next (0), throw (1), return (2) de los generadores.
@@ -384,7 +393,8 @@ pub(super) fn init(rt: &mut Runtime) {
     rt.protos[P::ArrayIterNext as usize] = next;
     rt.tag(ai, "Array Iterator");
     let si = rt.proto(P::StringIter);
-    rt.method(si, "next", 0, string_iter_next);
+    let next = rt.method(si, "next", 0, string_iter_next);
+    rt.protos[P::StringIterNext as usize] = next;
     rt.tag(si, "String Iterator");
 
     let gp = rt.proto(P::Generator);

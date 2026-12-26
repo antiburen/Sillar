@@ -166,10 +166,14 @@ fn array_from(rt: &mut Runtime, a: Args) -> Res<Value> {
         let it = rt.call(using, items, &[])?;
         let Some(io) = it.as_obj() else { return Err(rt.type_err("Result of the Symbol.iterator method is not an object")) };
         let next = rt.get_o(io, atom::NEXT)?;
+        let mut cb = (!map_fn.is_undefined()).then(|| rt.callback(map_fn));
         let mut i = 0usize;
         while let Some(v) = rt.iter_step(it, next)? {
             let r: Res<()> = (|| {
-                let v = if map_fn.is_undefined() { v } else { rt.call(map_fn, this_arg, &[v, Value::number(i as f64)])? };
+                let v = match &mut cb {
+                    Some(cb) => rt.call_cb(cb, this_arg, &[v, Value::number(i as f64)])?,
+                    None => v,
+                };
                 let k = rt.index_key(i);
                 rt.create_data(o, k, v)
             })();

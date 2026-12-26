@@ -741,7 +741,9 @@ fn typed_from(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Err(rt.not_fn(map_fn));
     }
     let using = rt.get_method(src, sym::ITERATOR)?;
-    let values = if !using.is_undefined() {
+    // De un iterable se recogen primero todos los valores; de lo demas se lee cada elemento
+    // cuando ya existe el destino, justo antes de escribirlo.
+    let (values, source, n) = if !using.is_undefined() {
         let it = rt.call(using, src, &[])?;
         let Some(io) = it.as_obj() else { return Err(rt.type_err("Result of the Symbol.iterator method is not an object")) };
         let next = rt.get_o(io, atom::NEXT)?;
@@ -750,25 +752,34 @@ fn typed_from(rt: &mut Runtime, a: Args) -> Res<Value> {
             v.push(rt.keep(x));
             rt.work(64)?;
         }
-        v
+        let n = v.len();
+        (v, None, n)
     } else {
         let so = rt.to_object(src)?;
+        rt.keep(Value::obj(so));
         let n = rt.length_of(so)?;
-        let mut v = Vec::new();
-        for i in 0..n {
-            v.push(rt.elem(so, i)?);
-            rt.work(64)?;
-        }
-        v
+        (Vec::new(), Some(so), n)
     };
-    let r = rt.construct(a.this, &[Value::number(values.len() as f64)], a.this)?;
+    let r = rt.construct(a.this, &[Value::number(n as f64)], a.this)?;
+    let r = rt.keep(r);
     let (o, _) = rt.valid_typed(r)?;
-    if rt.typed_len(o) < values.len() {
+    if rt.typed_len(o) < n {
         return Err(rt.type_err("Typed array is too small"));
     }
-    for (i, &v) in values.iter().enumerate() {
-        let v = if map_fn.is_undefined() { v } else { rt.call(map_fn, this_arg, &[v, Value::number(i as f64)])? };
+    let mut map = (!map_fn.is_undefined()).then(|| rt.callback(map_fn));
+    let mark = rt.tmp.len();
+    for i in 0..n {
+        let v = match source {
+            Some(so) => rt.elem(so, i)?,
+            None => values.get(i).copied().unwrap_or(Value::UNDEFINED),
+        };
+        let v = match &mut map {
+            Some(f) => rt.call_cb(f, this_arg, &[v, Value::number(i as f64)])?,
+            None => v,
+        };
         rt.put(o, PropKey::Index(i as u32), v)?;
+        rt.tmp.truncate(mark);
+        rt.work(64)?;
     }
     Ok(r)
 }

@@ -365,6 +365,38 @@ fn limite_de_memoria() {
     watchdog.join().unwrap();
 }
 
+/// Recorrer un iterable desde una funcion nativa solo retiene los valores: los objetos resultado de
+/// cada paso se sueltan. Cada recorrido cabe en 8 MB; reteniendolos, ninguno.
+#[test]
+fn recorrer_no_retiene_los_resultados() {
+    let mut rt = Runtime::new(Limits { heap_bytes: 8 << 20, ..Limits::default() });
+    rt.eval(
+        "var S = 'x'.repeat(200000); var it = n => ({ [Symbol.iterator]() { let i = 0;
+         return { next: () => ({ value: i++ & 255, done: i > n }) }; } })",
+        "m.js",
+    )
+    .unwrap();
+    for (src, want) in [
+        ("Uint8Array.from(S, c => c.charCodeAt(0)).length", "200000"),
+        ("Array.from(S).length", "200000"),
+        ("[...S].length", "200000"),
+        ("new Uint8Array([...S]).length", "200000"),
+        ("new Set(S).size", "1"),
+        ("Uint8Array.from(it(200000)).length", "200000"),
+        ("Array.from(it(200000)).length", "200000"),
+        ("new Uint8Array(it(200000)).length", "200000"),
+        ("Iterator.from(it(200000)).drop(199999).toArray().length", "1"),
+        ("Uint8Array.from({ length: 200000 }, (_, i) => 'a' + i).length", "200000"),
+        // Callbacks de cuerpo recto: su basura tambien se recoge entre llamada y llamada.
+        ("S.split('').forEach(c => c + c + c + c); 1", "1"),
+        ("Array.from(S, c => (c + c + c + c + c + c + c + c).length).length", "200000"),
+    ] {
+        let v = rt.eval(src, "m.js").unwrap_or_else(|e| panic!("{src}: {e}"));
+        assert_eq!(rt.value_to_string(v).unwrap(), want, "{src}");
+        rt.collect_garbage();
+    }
+}
+
 /// El texto de `JSON.stringify` cuenta para el limite mientras se escribe: falla al llenarlo, no
 /// tras escribir cientos de MB hasta el tope de longitud de las cadenas.
 #[test]

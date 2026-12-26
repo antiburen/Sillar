@@ -99,13 +99,16 @@ impl Runtime {
         {
             return Ok(r.is_none());
         }
+        let mark = self.tmp.len();
         let r = self.call(next, it, &[])?;
         let Some(ro) = r.as_obj() else {
             let s = self.show(r);
             return Err(self.type_err(&format!("Iterator result {s} is not an object")));
         };
         let done = self.get_o(ro, atom::DONE)?;
-        Ok(self.truthy(done))
+        let done = self.truthy(done);
+        self.tmp.truncate(mark);
+        Ok(done)
     }
 
     /// IteratorCloseAll: en orden inverso. Con `err`, se conserva y los errores de `return` se

@@ -229,7 +229,7 @@ impl Runtime {
             if std::mem::take(&mut cb.retry) {
                 cb.simple = self.callback(cb.f).simple;
             }
-            return r;
+            return r.inspect(|_| self.callback_safepoint());
         };
         if self.native_full() {
             return Err(self.overflow());
@@ -243,6 +243,10 @@ impl Runtime {
         self.stack.push(cb.f);
         self.stack.push(this);
         self.stack.extend_from_slice(args);
+        // Con todo lo de la llamada ya en la pila: un cuerpo recto (sin bucles, llamadas ni
+        // literales) no tiene punto seguro, y repetido desde una nativa acumulaba hasta agotar la
+        // memoria. Recoger aqui y no al volver deja morir el resultado anterior (`reduce`).
+        self.callback_safepoint();
         let stop = self.frames.len();
         let r = if self.push_simple::<false>(*fo, &d.code, this, sp + 2, args.len(), NO_DST, Value::EMPTY) {
             self.run(stop)
@@ -253,6 +257,14 @@ impl Runtime {
         self.native_depth -= 1;
         let r = r?;
         Ok(self.keep(r))
+    }
+
+    /// Punto seguro de un callback. Quien llama ya tiene que sujetar lo suyo, porque cualquier
+    /// callback puede recolectar.
+    fn callback_safepoint(&mut self) {
+        if self.heap.gc_pending {
+            self.gc();
+        }
     }
 
     /// Ejecuta una funcion de la biblioteca anotandola en `natives` (para la pila). Llamar de una
@@ -2406,6 +2418,23 @@ impl Runtime {
                 return self.array_iter_step_general(io, self.proto(P::ArrayIterNext));
             }
         }
+        if let Some(io) = it.as_obj()
+            && next == Value::obj(self.proto(P::StringIterNext))
+            && self.is_string_iter(io)
+        {
+            self.tick()?;
+            return Ok(self.string_iter_step(io));
+        }
+        // De cada paso solo se protege el valor. Lo demas (el objeto resultado, lo que lean sus
+        // accesores) se suelta: si no, quien recorre desde una funcion nativa lo retenia todo
+        // hasta volver, y un recorrido largo agotaba la memoria.
+        let mark = self.tmp.len();
+        let step = self.iter_step_result(it, next)?;
+        self.tmp.truncate(mark);
+        Ok(step.map(|v| self.keep(v)))
+    }
+    /// El paso general de [`Self::iter_step`]: llama a `next` y lee su resultado.
+    fn iter_step_result(&mut self, it: Value, next: Value) -> Res<Option<Value>> {
         let mut raw = Value::EMPTY;
         if let (Some(io), Some(no)) = (it.as_obj(), next.as_obj()) {
             // Iteradores del motor sin modificar: se evita el objeto resultado.
@@ -2427,7 +2456,7 @@ impl Runtime {
                 }
             }
         }
-        let r = if raw.is_empty() { self.call(next, it, &[])? } else { raw };
+        let r = if raw.is_empty() { self.call(next, it, &[])? } else { self.keep(raw) };
         let Some(ro) = r.as_obj() else {
             let s = self.show(r);
             return Err(self.type_err(&format!("Iterator result {s} is not an object")));

@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{ev_in, runtime};
+use common::{check, ev_in, runtime};
 use rsm_js::{Runtime, Value};
 
 /// Utilidades comunes: tipos, valores con casos limite, bytes de una vista y error lanzado.
@@ -316,4 +316,34 @@ fn con_memoria_compartida() {
     "#,
     );
     assert_eq!(r, "");
+}
+
+/// `%TypedArray%.from`: de un iterable se recogen antes los valores; de lo demas, el destino se crea
+/// primero y cada elemento se lee, se transforma y se escribe antes de leer el siguiente.
+#[test]
+fn from_en_el_orden_de_la_norma() {
+    check(&[
+        (
+            "const log = [];
+         function C(n) { log.push('crea ' + n); return new Uint8Array(n); }
+         const src = { length: 2, get 0() { log.push('lee 0'); return 1; }, get 1() { log.push('lee 1'); return 2; } };
+         Uint8Array.from.call(C, src, v => { log.push('aplica ' + v); return v; });
+         log.join()",
+            "crea 2,lee 0,aplica 1,lee 1,aplica 2",
+        ),
+        (
+            "const log = [];
+         function C(n) { log.push('crea ' + n); return new Uint8Array(n); }
+         let i = 0;
+         const src = { [Symbol.iterator]: () => ({ next() { log.push('paso'); return { value: i, done: i++ === 2 }; } }) };
+         Uint8Array.from.call(C, src, v => { log.push('aplica ' + v); return v; });
+         log.join()",
+            "paso,paso,paso,crea 2,aplica 0,aplica 1",
+        ),
+        (
+            "const a = [1, 2, 3];
+         Uint8Array.from({ length: 3, 0: 'x', get 1() { delete this[2]; return 2; }, 2: 3 }).join()",
+            "0,2,0",
+        ),
+    ]);
 }
