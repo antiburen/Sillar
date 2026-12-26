@@ -26,20 +26,17 @@ use std::rc::Rc;
 
 /// Pone `document.fonts` y `FontFace`; en los workers, `self.fonts`.
 #[doc(hidden)] // interno de rsm-webapi
-pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
+pub fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     let def = rt
         .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "rsm:fonts-def")
         .map_err(|e| cx.jerr(e))?;
-    let docp = rt.class_prototype(cx.c().get("Document"));
+    // Solo en el global que hay: pedir el prototipo del otro lo construiria.
+    let owner = if worker { "WorkerGlobalScope" } else { "Document" };
+    let owner = rt.class_prototype(cx.c().get(owner));
     let c3 = cx.clone();
     let g = rt.new_function("get fonts", 0, move |rt, _| fonts_obj(&c3, rt));
     let k = rt.string("fonts")?;
-    call(cx, rt, def, Value::UNDEFINED, &[docp, k, g])?;
-    let scope = rt.class_prototype(cx.c().get("WorkerGlobalScope"));
-    let c4 = cx.clone();
-    let g = rt.new_function("get fonts", 0, move |rt, _| fonts_obj(&c4, rt));
-    let k = rt.string("fonts")?;
-    call(cx, rt, def, Value::UNDEFINED, &[scope, k, g])?;
+    call(cx, rt, def, Value::UNDEFINED, &[owner, k, g])?;
     let c6 = cx.clone();
     let data = rt.new_function("faces", 0, move |rt, _| face_data(&c6, rt));
     let c7 = cx.clone();

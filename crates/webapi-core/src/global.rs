@@ -481,7 +481,7 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     crate::custom::install(&cx, rt).map_err(|v| rt.to_js_error(v).to_string())?;
     crate::shadow::install(&cx, rt);
     crate::shadow::install_members(&cx, rt).map_err(|v| rt.to_js_error(v).to_string())?;
-    crate::extras::install(&cx, rt).map_err(|v| rt.to_js_error(v).to_string())?;
+    crate::extras::install(&cx, rt, worker).map_err(|v| rt.to_js_error(v).to_string())?;
     // Los documentos en blanco de los marcos no descargan nada: sin ganchos propios, sus
     // `import()` los atienden los de la pagina, que es la primera que los puso en el runtime.
     if !blank {

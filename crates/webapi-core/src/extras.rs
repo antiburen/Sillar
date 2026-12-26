@@ -165,7 +165,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 }
 
 /// Coloca los objetos en la ventana, el documento y el navegador.
-pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
+pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     // Elementos con nombre: objeto entre `Window.prototype` y `EventTarget.prototype`.
     let wp = rt.new_host_object(cx.c().get("WindowProperties"), 0);
     let winp = rt.class_prototype(cx.c().get("Window"));
@@ -185,7 +185,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c5 = cx.clone();
     let f = rt.new_function("sendBeacon", 1, move |rt, call| (crate::areas::areas().send_beacon)(&c5, rt, call));
     rt.define_property(navp, "sendBeacon", f, false).map_err(|e| cx.jerr(e))?;
-    (crate::areas::areas().fonts_install)(cx, rt)?;
+    (crate::areas::areas().fonts_install)(cx, rt, worker)?;
     (crate::areas::areas().navigation_install)(cx, rt)?;
     let _ = Tgt::Window;
     Ok(())

@@ -315,7 +315,7 @@ pub struct Areas {
     pub sheet_id: fn(&Cx, &Runtime, Value) -> Option<u64>,
     pub constructed_sheet: fn(&ObjData) -> Option<u64>,
     /// `document.fonts` y `FontFace` en la ventana.
-    pub fonts_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
+    pub fonts_install: fn(&Rc<Cx>, &mut Runtime, bool) -> Res<()>,
     /// Empezo o termino una carga de fuentes, o cargo el documento: sucesos y promesas de
     /// `document.fonts` y `FontFace`.
     pub fonts_changed: fn(&Cx, &mut Runtime) -> Res<()>,
@@ -521,7 +521,7 @@ static SIN_AREAS: Areas = Areas {
     perf_render_blocking: |_, _, _| Ok(()),
     perf_waited: |_, _, _, _| Ok(()),
     csp_violation: |_, _, _| Ok(()),
-    fonts_install: |_, _| Ok(()),
+    fonts_install: |_, _, _| Ok(()),
     fonts_changed: |_, _| Ok(()),
     audio_install: |_, _| Ok(()),
     svg_graphics: |c| c,

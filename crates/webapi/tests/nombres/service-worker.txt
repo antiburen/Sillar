@@ -69,6 +69,8 @@
 0:ServiceWorkerGlobalScope.Float16Array w-c function
 0:ServiceWorkerGlobalScope.Float32Array w-c function
 0:ServiceWorkerGlobalScope.Float64Array w-c function
+0:ServiceWorkerGlobalScope.FontFace w-c function
+0:ServiceWorkerGlobalScope.FontFaceSet w-c function
 0:ServiceWorkerGlobalScope.FormData w-c function
 0:ServiceWorkerGlobalScope.Function w-c function
 0:ServiceWorkerGlobalScope.Headers w-c function
@@ -232,6 +234,7 @@
 2:WorkerGlobalScope.crossOriginIsolated -ec get
 2:WorkerGlobalScope.crypto -ec get
 2:WorkerGlobalScope.fetch wec function
+2:WorkerGlobalScope.fonts -ec get
 2:WorkerGlobalScope.importScripts wec function
 2:WorkerGlobalScope.indexedDB -ec getset
 2:WorkerGlobalScope.isSecureContext -ec get

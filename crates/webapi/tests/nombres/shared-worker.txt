@@ -64,6 +64,8 @@
 0:SharedWorkerGlobalScope.Float16Array w-c function
 0:SharedWorkerGlobalScope.Float32Array w-c function
 0:SharedWorkerGlobalScope.Float64Array w-c function
+0:SharedWorkerGlobalScope.FontFace w-c function
+0:SharedWorkerGlobalScope.FontFaceSet w-c function
 0:SharedWorkerGlobalScope.FormData w-c function
 0:SharedWorkerGlobalScope.Function w-c function
 0:SharedWorkerGlobalScope.Headers w-c function
@@ -214,6 +216,7 @@
 2:WorkerGlobalScope.crossOriginIsolated -ec get
 2:WorkerGlobalScope.crypto -ec get
 2:WorkerGlobalScope.fetch wec function
+2:WorkerGlobalScope.fonts -ec get
 2:WorkerGlobalScope.importScripts wec function
 2:WorkerGlobalScope.indexedDB -ec getset
 2:WorkerGlobalScope.isSecureContext -ec get

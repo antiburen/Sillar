@@ -400,11 +400,11 @@ impl Host for TestHost {
     fn navigate_window(&mut self, _target: rsm_webapi::WindowRef, url: &str, _replace: bool, _user_gesture: bool) {
         self.0.window_navigations.borrow_mut().push(url.to_string());
     }
-    /// Las ventanas abiertas se apuntan como las navegaciones.
     fn post_message(&mut self, _: rsm_webapi::WindowRef, _: &str, data: Vec<u8>, _: Vec<(u64, u64)>) {
         self.0.posted.borrow_mut().push(data);
     }
 
+    /// Las ventanas abiertas se apuntan como las navegaciones.
     fn window_op(&mut self, op: WindowOp) {
         if let WindowOp::Open { url, name, user_gesture, .. } = op {
             self.0.navigations.borrow_mut().push(NavigationRequest {
