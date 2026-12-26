@@ -71,7 +71,7 @@ impl PageState {
     pub(crate) fn session_view(&self) -> Option<SessionStorageView> {
         let (store, partition, c) = self.area_of(true)?;
         let items = store.area(&partition, &c.origin.serialize());
-        Some(SessionStorageView { kept: true, partition, items })
+        Some(SessionStorageView { kept: true, area: store.id(), partition, items })
     }
 }
 

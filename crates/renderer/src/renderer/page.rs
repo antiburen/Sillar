@@ -1530,7 +1530,7 @@ impl PageEngine for Engine {
                         s.local = area::open(&s.origin, s.third_party, c.local);
                     }
                     if let Some(view) = c.session.filter(|_| s.storage_allowed) {
-                        s.session_kept = Some(area::open_session(tab, view.partition, &s.origin, view.items));
+                        s.session_kept = Some(area::open_session(view.area, view.partition, &s.origin, view.items));
                     }
                     c.enabled.then(|| e::ScriptOptions {
                         canvas_noise: true,

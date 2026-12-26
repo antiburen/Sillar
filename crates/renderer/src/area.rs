@@ -5,7 +5,7 @@
 //! navegador aplico antes: por eso cada escritura lleva un numero.
 
 use rsm_engine::host as e;
-use rsm_protocol::{PageId, RequestId, StorageChange, StorageOp};
+use rsm_protocol::{RequestId, StorageChange, StorageOp};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
@@ -113,8 +113,8 @@ impl Area {
 
 pub(crate) type Shared = Rc<RefCell<Area>>;
 
-/// Por pestana (`None`: `localStorage`), particion y origen.
-type Areas = HashMap<(Option<PageId>, String, String), Weak<RefCell<Area>>>;
+/// Por almacen de pestana (`None`: `localStorage`), particion y origen.
+type Areas = HashMap<(Option<u64>, String, String), Weak<RefCell<Area>>>;
 
 thread_local! {
     static AREAS: RefCell<Areas> = RefCell::default();
@@ -129,12 +129,13 @@ pub(crate) fn open(origin: &str, third_party: bool, stored: Vec<(String, String)
     opened((None, if third_party { "3p".into() } else { String::new() }, origin.to_string()), stored)
 }
 
-/// El `sessionStorage` de la pestana `tab` para `origin` y `partition` (ver `SessionStorageView`).
-pub(crate) fn open_session(tab: PageId, partition: String, origin: &str, stored: Vec<(String, String)>) -> Shared {
-    opened((Some(tab), partition, origin.to_string()), stored)
+/// El `sessionStorage` del almacen `area` para `origin` y `partition` (ver `SessionStorageView`):
+/// uno por pestana, que comparten tambien el documento que se deja y el que llega o vuelve.
+pub(crate) fn open_session(area: u64, partition: String, origin: &str, stored: Vec<(String, String)>) -> Shared {
+    opened((Some(area), partition, origin.to_string()), stored)
 }
 
-fn opened(key: (Option<PageId>, String, String), stored: Vec<(String, String)>) -> Shared {
+fn opened(key: (Option<u64>, String, String), stored: Vec<(String, String)>) -> Shared {
     AREAS.with_borrow_mut(|areas| {
         areas.retain(|_, a| a.strong_count() > 0);
         let area = areas.get(&key).and_then(Weak::upgrade).unwrap_or_default();

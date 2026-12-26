@@ -4,6 +4,7 @@ use crate::pending::{self, Note};
 use rsm_protocol::{StorageOp, StorageResult};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Bytes maximos por area (claves y valores, en UTF-8).
 pub const QUOTA: usize = 5 << 20;
@@ -91,14 +92,27 @@ fn without(items: &mut Vec<(String, String, String, String)>, gone: &[Note]) {
     }
 }
 
-#[derive(Default)]
 pub struct LocalStorage {
+    id: u64,
     inner: Mutex<Inner>,
+}
+
+impl Default for LocalStorage {
+    fn default() -> LocalStorage {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        LocalStorage { id: LAST.fetch_add(1, Ordering::Relaxed) + 1, inner: Mutex::default() }
+    }
 }
 
 impl LocalStorage {
     pub fn new() -> LocalStorage {
         LocalStorage::default()
+    }
+
+    /// Distinto en cada almacen mientras viva el proceso: con el reconoce un renderer las copias
+    /// que sus documentos comparten.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {

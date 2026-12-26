@@ -133,8 +133,11 @@ Historial y cache de ida y vuelta:
   mira esto último). `pagereveal` llega en el primer paso de renderizado del documento y al volver de la cache, donde
   además `navigation.activation` se rehace. Un `navigation.state` de destino de más de 64 KiB no viaja con
   `pageswap`. Pendiente: los marcos no reciben `pageswap`; `viewTransition` es siempre
-  `null` (no hay transiciones entre documentos); no hay `<link rel=expect>`. Con el documento que se deja en la cache,
-  lo que escriba en `sessionStorage` al irse puede no estar todavía cuando el otro lee (`localStorage` sí).
+  `null` (no hay transiciones entre documentos); no hay `<link rel=expect>`. Al cerrar un documento con marcos, los
+  suyos se descargan antes de que él reciba `pageswap` (la norma lo lanza antes).
+- El `sessionStorage` es uno por pestaña y origen: lo que un documento escribe al irse ya está cuando corre el que llega
+  o vuelve de la cache, porque los dos comparten la copia de su renderer. Si van en procesos distintos (mismo origen,
+  uno aislado con COOP y COEP y el otro no) puede llegar después, y lo que aquel escriba antes de saberlo gana.
 - Al dejar un documento (también al cerrar la pestaña o cuando su página va a otro proceso), él y sus marcos reciben,
   como en Chrome, `pagehide` sin `persisted`, `visibilitychange` a `hidden` y `unload`; al entrar en la cache de ida y
   vuelta, `pagehide` con `persisted` y `visibilitychange`. Los tres oyentes tienen 500 ms en total (lo que da Chrome a

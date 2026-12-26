@@ -265,7 +265,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
             cookies_allowed: true,
             cookies: "a=b; c=d".into(),
             local: vec![("k".into(), "v".into())],
-            session: Box::new(SessionStorageView { kept: true, partition: "https://a.test".into(), items: vec![("s".into(), "1".into())] }),
+            session: Box::new(SessionStorageView { kept: true, area: 7, partition: "https://a.test".into(), items: vec![("s".into(), "1".into())] }),
             visited: vec!["https://example.org/x".into()],
             referrer: "https://example.org/".into(),
             history_length: 3,

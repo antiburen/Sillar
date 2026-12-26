@@ -606,10 +606,12 @@ wire_struct! {
     /// El `sessionStorage` de la pestana y el origen de un documento. `kept`: lo guarda el
     /// navegador, y lo comparten los documentos de la pestana con su origen y su `partition` (el sitio
     /// de nivel superior en un marco de otro sitio; vacia en los demas); si no, vive solo en el
-    /// renderer.
+    /// renderer. `area` es el almacen de la pestana, que solo sirve al renderer para que sus
+    /// documentos compartan la copia: en lo que manda no lo nombra.
     #[derive(Default)]
     pub struct SessionStorageView {
         pub kept: bool,
+        pub area: u64,
         pub partition: String,
         pub items: StorageItems,
     }

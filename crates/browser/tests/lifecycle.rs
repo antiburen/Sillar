@@ -75,13 +75,11 @@ const UNLOAD: &str = r#"<script>
 addEventListener('unload', e => { note(e); navigator.sendBeacon('/log?who=' + who + '&seq=' + s.join(','), 'x'); });
 </script>"#;
 
-/// Anota en `localStorage` lo que cada documento del origen sabe al irse y al mostrarse, y pone
-/// en el titulo su nombre y las veces que se ha mostrado. No en `sessionStorage`: el de dos
-/// documentos vivos de la pestana (uno en la cache de ida y vuelta) aun no garantiza que lo escrito
-/// al irse uno este ya cuando el otro se muestra.
+/// Anota en `sessionStorage` lo que cada documento del origen sabe al irse y al mostrarse, y
+/// pone en el titulo su nombre y las veces que se ha mostrado.
 const SWAPS: &str = r#"<script>
 const p = new URLSearchParams(location.search).get('p');
-const log = s => localStorage.l = (localStorage.l || '') + p + ' ' + s + ';';
+const log = s => sessionStorage.l = (sessionStorage.l || '') + p + ' ' + s + ';';
 const q = e => e === null ? '-' : new URL(e.url).search.slice(3);
 let n = 0;
 addEventListener('pageswap', e => { const a = e.activation; log(`swap ${a ? `${a.navigationType} ${q(a.entry)} ${a.from === navigation.currentEntry}` : 'null'}`); });
@@ -113,6 +111,19 @@ fn sites() -> Sites {
     Sites { a, b, log }
 }
 
+/// Cada documento anota en `sessionStorage` cada cosa que le pasa, detras de lo que haya. Pone en
+/// el titulo su nombre y las veces que se ha mostrado; al volver de la cache, ya en `pagereveal`.
+const SESSION: &str = r#"<script>
+const p = new URLSearchParams(location.search).get('p');
+const add = s => sessionStorage.t = (sessionStorage.t || '') + p + ':' + s + ' ';
+let n = 0, back = false;
+add('load');
+onpageswap = () => add('swap');
+onpagehide = () => add('hide');
+onpageshow = e => { back = e.persisted; add(back ? 'back' : 'show'); if (!back) document.title = p + ++n; };
+onpagereveal = () => { if (back) { add('reveal'); document.title = p + ++n; } };
+</script>"#;
+
 fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
     while let Some(head) = read_request(s) {
         let path = head.split(' ').nth(1).unwrap_or("/").to_string();
@@ -139,6 +150,9 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
             continue;
         }
         let body = match route {
+            // `marco=1`: con un marco del mismo origen, que hace lo mismo como `f`.
+            "/ses" if param("marco") == "1" => format!("<!doctype html>{SESSION}<iframe src='/ses?p=f'></iframe>"),
+            "/ses" => format!("<!doctype html>{SESSION}<p>x</p>"),
             "/s" => format!("<!doctype html>{SWAPS}<p>x</p>"),
             "/log" => {
                 log.lock().unwrap().push(format!("{} {}", param("who"), param("seq")));
@@ -297,7 +311,7 @@ fn pages_of_the_tab_are_told_where_they_go_and_where_they_come_from() {
          navegar http://127.0.0.1:{a}/salta1?v={a}\nesperar_titulo c1 120\nesperar_carga\n\
          navegar http://127.0.0.2:{b}/s?p=x\nesperar_titulo x1 120\nesperar_carga\nesperar_cache 1 120\n\
          orden volver\nesperar_titulo c2 120\nesperar_carga\nnavegar http://127.0.0.1:{a}/coop?p=k\nesperar_titulo k1 120\nesperar_carga\n\
-         js document.title = localStorage.l\nesperar_titulo a 120\ntitulo titulos.txt\nsalir\n"
+         js document.title = sessionStorage.l\nesperar_titulo a 120\ntitulo titulos.txt\nsalir\n"
     );
     let titles = run("intercambio", &script);
     let told: Vec<&str> = titles.first().map_or_else(Vec::new, |t| t.split_terminator(';').collect());
@@ -376,4 +390,49 @@ fn a_theme_change_runs_the_timer_its_listener_sets() {
          tema oscuro\nesperar_titulo oscura 60\ntitulo titulos.txt\nsalir\n"
     );
     assert_eq!(run("tema", &script), ["oscura"]);
+}
+
+/// El `sessionStorage` es de la pestana: lo que escribe el documento que se va (`pageswap`,
+/// `pagehide`, tambien los de sus marcos) ya esta cuando el que llega o el que vuelve de la cache
+/// corre, en los dos sentidos, y nadie tapa lo ajeno con su copia vieja. El de otro origen, aparte.
+#[test]
+fn what_a_document_writes_on_leaving_is_there_for_the_one_shown_next() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let (here, there) = (format!("http://127.0.0.1:{}/ses?p=", s.a), format!("http://127.0.0.2:{}/ses?p=", s.b));
+    let read = |p| format!("js document.title = sessionStorage.t\nesperar_titulo {p}:load 120\ntitulo titulos.txt\n");
+    let (of_a, of_x) = (read("a"), read("x"));
+    let script = format!(
+        "navegar {here}a\nesperar_titulo a1 120\nesperar_carga\nnavegar {here}b\nesperar_titulo b1 120\nesperar_carga\nesperar_cache 1 120\n\
+         orden volver\nesperar_titulo a2 120\norden avanzar\nesperar_titulo b2 120\norden volver\nesperar_titulo a3 120\n\
+         navegar {here}c&marco=1\nesperar_titulo c1 120\nesperar_carga\norden volver\nesperar_titulo a4 120\n{of_a}\
+         navegar {there}x\nesperar_titulo x1 120\nesperar_carga\nesperar_cache 1 120\norden volver\nesperar_titulo a5 120\n{of_a}\
+         orden avanzar\nesperar_titulo x2 120\n{of_x}salir\n"
+    );
+    let titles = run("sesion", &script);
+    let trail = |i: usize| titles.get(i).map_or_else(Vec::new, |t| t.split_whitespace().collect::<Vec<_>>());
+    let first = [
+        "a:load", "a:show", "a:swap", "a:hide", "b:load", "b:show", // a -> b
+        "b:swap", "b:hide", "a:back", "a:reveal", // b -> a, de la cache
+        "a:swap", "a:hide", "b:back", "b:reveal", // a -> b, de la cache
+        "b:swap", "b:hide", "a:back", "a:reveal", // y otra vez atras
+        "a:swap", "a:hide", "c:load", "f:load", "f:show", "c:show", // c, con un marco
+        "c:swap", "f:hide", "c:hide", "a:back", "a:reveal",
+    ];
+    // Los marcos se descargan antes que su padre. Su `pageswap` puede quedar antes o despues del
+    // `pagehide` del marco: aqui solo importa que no se pierda y que llegue antes que el suyo.
+    let told = |i: usize| {
+        let all = trail(i);
+        let at = |what: &str| all.iter().position(|e| *e == what);
+        assert!(at("c:swap").is_some() && at("c:swap") < at("c:hide"), "{all:?}");
+        all.into_iter().filter(|e| *e != "c:swap").collect::<Vec<_>>()
+    };
+    let first: Vec<&str> = first.into_iter().filter(|e| *e != "c:swap").collect();
+    assert_eq!(told(0), first);
+    // A otro origen y vuelta: lo suyo no se ve aqui.
+    let second: Vec<&str> = first.iter().copied().chain(["a:swap", "a:hide", "a:back", "a:reveal"]).collect();
+    assert_eq!(told(1), second);
+    assert_eq!(trail(2), ["x:load", "x:show", "x:swap", "x:hide", "x:back", "x:reveal"]);
 }
