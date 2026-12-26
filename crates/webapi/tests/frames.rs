@@ -2038,3 +2038,26 @@ fn lo_de_otro_origen_no_se_acepta() {
         "#,
     );
 }
+
+/// El `history` de un marco quitado no hace nada: `SecurityError` de su propia ventana, con el
+/// mensaje de Chrome.
+#[test]
+fn history_of_a_document_that_is_not_active_throws() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const f = document.createElement('iframe'); document.body.appendChild(f);
+        const h = f.contentWindow.history, D = f.contentWindow.DOMException;
+        eq(h.length > 0, true);
+        f.remove();
+        const said = fn => { try { fn(); return 'nada' } catch (e) { return [e instanceof D, e.name, e.message].join(' | ') } };
+        const why = ': May not use a History object associated with a Document that is not fully active';
+        const threw = (fn, what) => eq(said(fn), 'true | SecurityError | Failed to ' + what + why);
+        for (const p of ['length', 'state', 'scrollRestoration']) threw(() => h[p], 'read the \'' + p + '\' property from \'History\'');
+        threw(() => { h.scrollRestoration = 'manual' }, 'set the \'scrollRestoration\' property on \'History\'');
+        for (const m of ['go', 'back', 'forward']) threw(() => h[m](), 'execute \'' + m + '\' on \'History\'');
+        for (const m of ['pushState', 'replaceState']) threw(() => h[m](1, '', '?x'), 'execute \'' + m + '\' on \'History\'');
+        "#,
+    );
+}

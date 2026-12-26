@@ -11,21 +11,36 @@ use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::{HistoryCommand, areas, eventloop, page};
 use std::rc::Rc;
 
+/// `history` de un documento que ya no es el activo (su marco salio del documento, o ya ensena
+/// otro) no hace nada: `SecurityError`, como manda HTML.
+fn active(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    if rsm_webapi_core::blank::is_discarded(cx) {
+        return Err(dom_err(cx, rt, "SecurityError", "May not use a History object associated with a Document that is not fully active"));
+    }
+    Ok(())
+}
+
 /// `history`.
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "History")
-        .getter("length", |cx, _, _| {
+        .getter("length", |cx, rt, _| {
+            active(cx, rt)?;
             history::ensure(cx);
             num(f64::from(cx.page.borrow().history.length()))
         })
-        .getter("state", |cx, rt, _| history::state_value(cx, rt))
+        .getter("state", |cx, rt, _| {
+            active(cx, rt)?;
+            history::state_value(cx, rt)
+        })
         .accessor(
             "scrollRestoration",
             |cx, rt, _| {
+                active(cx, rt)?;
                 let m = cx.page.borrow().scroll_restoration_manual;
                 sv(rt, if m { "manual" } else { "auto" })
             },
             |cx, rt, call| {
+                active(cx, rt)?;
                 let v = arg_str(cx, rt, call, 0)?;
                 if v == "manual" || v == "auto" {
                     cx.page.borrow_mut().scroll_restoration_manual = v == "manual";
@@ -36,6 +51,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("pushState", 2, |cx, rt, call| history_state(cx, rt, call, false))
         .method("replaceState", 2, |cx, rt, call| history_state(cx, rt, call, true))
         .method("go", 0, |cx, rt, call| {
+            active(cx, rt)?;
             let d = to_i32(cx, rt, call.arg(0))?;
             if d == 0 {
                 reload(cx, rt)?;
@@ -45,10 +61,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             UNDEF
         })
         .method("back", 0, |cx, rt, _| {
+            active(cx, rt)?;
             history::traverse(cx, rt, -1)?;
             UNDEF
         })
         .method("forward", 0, |cx, rt, _| {
+            active(cx, rt)?;
             history::traverse(cx, rt, 1)?;
             UNDEF
         })
@@ -155,6 +173,7 @@ fn intercepted(cx: &Cx, rt: &mut Runtime, kind: NavKind, url: Url) -> Res<()> {
 
 fn history_state(cx: &Cx, rt: &mut Runtime, call: &CallInfo, replace: bool) -> HostResult {
     need(cx, rt, call, 2, if replace { "replaceState" } else { "pushState" })?;
+    active(cx, rt)?;
     let state = eventloop::structured_clone_for_storage(cx, rt, call.arg(0))?;
     let cur = page::doc_url(cx);
     // Vacia es la del documento, con su fragmento (no lo que daria resolverla).
