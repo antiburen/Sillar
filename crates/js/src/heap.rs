@@ -831,7 +831,9 @@ impl FromIterator<Value> for Upvals {
         let mut n = 0;
         while let Some(v) = it.next() {
             if n == 2 {
-                let mut all = a.to_vec();
+                // De una vez: crecer y encoger eran cuatro peticiones de memoria por funcion.
+                let mut all = Vec::with_capacity(3 + it.size_hint().0);
+                all.extend_from_slice(&a);
                 all.push(v);
                 all.extend(it);
                 return Upvals::Heap(all.into());
