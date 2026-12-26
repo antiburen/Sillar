@@ -978,3 +978,24 @@ fn dentro_de_cada_grupo_manda_el_orden_dado() {
     let src = "const k = Object.getOwnPropertyNames(globalThis); String(k.filter(n => ['atr', 'op1', 'otro', 'op2', 'fija', 'Base', 'Cosa', 'fantasma'].includes(n)))";
     assert_eq!(ev_in(&mut rt, src), "Base,Cosa,fija,op2,otro,op1,atr");
 }
+
+/// Los puestos de cada lista se sacan una vez por hilo: otro runtime con otra lista para el mismo
+/// nombre tiene los suyos, y el primero sigue con los que tenia.
+#[test]
+fn cada_lista_tiene_sus_puestos() {
+    fn abc(_: &str) -> Option<(&'static str, &'static str)> {
+        Some(("", "a b c a"))
+    }
+    fn cba(_: &str) -> Option<(&'static str, &'static str)> {
+        Some(("", "c b a"))
+    }
+    let orders: [(rsm_js::MemberOrder, &str); 3] = [(abc, "a,b,c,constructor"), (cba, "c,b,a,constructor"), (abc, "a,b,c,constructor")];
+    for (order, want) in orders {
+        let mut rt = runtime();
+        rt.set_member_order(order);
+        let none = |_: &mut Runtime, _: &rsm_js::CallInfo| Ok(Value::UNDEFINED);
+        let class = rt.register_class(ClassBuilder::new("Letras").method("b", 0, none).method("c", 0, none).method("a", 0, none));
+        rt.class_prototype(class);
+        assert_eq!(ev_in(&mut rt, "String(Object.getOwnPropertyNames(Letras.prototype))"), want);
+    }
+}

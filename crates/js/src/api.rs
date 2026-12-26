@@ -2268,11 +2268,14 @@ impl Runtime {
         self.class_mut(class)?.built = Some((proto, ctor));
         // Accesores y metodos quedan pendientes en la clase, en este orden y, dentro de cada
         // grupo, en el del IDL (ver `order`).
-        let positions = self.positions(&name);
+        // Lo que se construye mientras el navegador se instala se ordena al acabar, de una vez.
+        let positions = if self.order_deferred && p.own.is_empty() { Default::default() } else { self.positions(&name) };
         let mut accessors = p.accessors.into_vec();
-        accessors.sort_by_cached_key(|a| positions.of(&self.member_name(a.0)));
         let mut methods = p.methods.into_vec();
-        methods.sort_by_cached_key(|m| positions.of(&self.member_name(m.0)));
+        if !self.order_deferred {
+            accessors.sort_by_cached_key(|a| self.position(&positions, a.0));
+            methods.sort_by_cached_key(|m| self.position(&positions, m.0));
+        }
         let branded = self.class_ref(class)?.branded;
         let flags = |name: &str| p.member_flags.iter().find(|(n, _)| n == name).map_or(0, |m| m.1);
         // Un metodo que se llama como un accesor cede ante el.

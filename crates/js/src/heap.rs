@@ -2639,6 +2639,26 @@ impl Heap {
         v.reverse();
         v
     }
+    /// Como [`Heap::own_shape_keys`], con la ranura donde esta cada una: quien las recorre todas
+    /// no tiene que buscarlas despues, ni hace que se indexe la forma.
+    pub(crate) fn own_shape_slots(&self, o: ObjId) -> Vec<(PropKey, u8, u32)> {
+        let shape = self.objs.items[o.0 as usize].shape;
+        let sh = &self.shapes.items[shape.0 as usize];
+        if let Some(d) = &sh.dict {
+            return d.order.iter().flatten().filter_map(|k| d.map.get(k).map(|e| (*k, e.1, e.0))).collect();
+        }
+        let mut v = Vec::with_capacity(sh.count as usize);
+        let mut s = shape;
+        while s != ROOT_SHAPE {
+            let x = &self.shapes.items[s.0 as usize];
+            if let Some(k) = x.key {
+                v.push((k, x.attrs, x.count - 1));
+            }
+            s = x.parent;
+        }
+        v.reverse();
+        v
+    }
     /// Claves y ranuras de un objeto corriente con forma compartida y solo propiedades de
     /// datos con nombre: permite copiarlo sin ejecutar codigo. La ranura es la posicion.
     pub fn plain_props(&self, o: ObjId) -> Option<Vec<(PropKey, u8)>> {

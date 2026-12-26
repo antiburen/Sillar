@@ -3,26 +3,30 @@
 //! mano. Un nombre de la tabla no crea nada: solo dice donde va lo que se defina con el.
 
 use crate::idl_order_table::TABLE;
-use std::cmp::Ordering;
+use std::sync::OnceLock;
+
+/// Una linea de la tabla partida: el nombre, la que hereda y los miembros.
+type Line = (&'static str, &'static str, &'static str);
+
+/// Las lineas ya partidas, una vez por proceso y la primera vez que se pide una: sirven a todas
+/// las ventanas.
+fn lines() -> &'static [Line] {
+    static LINES: OnceLock<Vec<Line>> = OnceLock::new();
+    LINES.get_or_init(|| {
+        let split = |line: &'static str| {
+            let mut parts = line.splitn(3, ' ');
+            (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default())
+        };
+        TABLE.lines().map(split).collect()
+    })
+}
 
 /// La interfaz de la que hereda `name` (vacio si de ninguna) y sus miembros, separados por
-/// espacios. Busqueda binaria sobre las lineas de la tabla: nada se construye al arrancar.
+/// espacios.
 pub fn find(name: &str) -> Option<(&'static str, &'static str)> {
-    let (mut low, mut high) = (0, TABLE.len());
-    while low < high {
-        let start = TABLE[..low + (high - low) / 2].rfind('\n').map_or(0, |i| i + 1);
-        let end = TABLE[start..].find('\n').map_or(TABLE.len(), |i| start + i);
-        let mut parts = TABLE[start..end].splitn(3, ' ');
-        match parts.next().unwrap_or_default().cmp(name) {
-            Ordering::Less => low = end + 1,
-            Ordering::Greater => high = start,
-            Ordering::Equal => {
-                let parent = parts.next().filter(|&p| p != "-").unwrap_or_default();
-                return Some((parent, parts.next().unwrap_or_default()));
-            }
-        }
-    }
-    None
+    let all = lines();
+    let (_, parent, members) = all[all.binary_search_by(|line| line.0.cmp(name)).ok()?];
+    Some((if parent == "-" { "" } else { parent }, members))
 }
 
 #[cfg(test)]
