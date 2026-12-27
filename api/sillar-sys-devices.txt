@@ -1,0 +1,160 @@
+# Interfaz publica de sillar-sys-devices (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Cancel:: fn arm(&self, hook: impl Fn() + Send + 'static) -> Option<Armed<'_>>
+Cancel:: fn cancel(&self)
+Cancel:: fn cancelled(&self) -> bool
+Owner:: const NONE: Owner = Owner(0)
+Owner:: fn of(window: &sillar_sys::window::Window) -> Owner
+gamepad: Pad.buttons: u16
+gamepad: Pad.left_trigger: u8
+gamepad: Pad.left_x: i16
+gamepad: Pad.left_y: i16
+gamepad: Pad.right_trigger: u8
+gamepad: Pad.right_x: i16
+gamepad: Pad.right_y: i16
+gamepad: Pads: fn read(&self, slot: usize) -> Option<Pad>
+gamepad: Pads: fn rumble(&self, slot: usize, strong: u16, weak: u16)
+gamepad: const SLOTS: usize
+gamepad: fn system() -> Option<Arc<dyn Pads>>
+gamepad: struct Pad
+gamepad: trait Pads: Send + Sync + std::fmt::Debug
+impl Cancel
+impl Drop for Armed<'_>
+impl Drop for Event
+impl Owner
+location: Failure::Denied
+location: Failure::Unavailable
+location: Fix.accuracy: f64
+location: Fix.altitude: Option<f64>
+location: Fix.altitude_accuracy: Option<f64>
+location: Fix.heading: Option<f64>
+location: Fix.latitude: f64
+location: Fix.longitude: f64
+location: Fix.speed: Option<f64>
+location: Fix.timestamp_ms: u64
+location: Provider: fn watch(&self, high_accuracy: bool, report: Report) -> Box<dyn Subscription>
+location: enum Failure
+location: fn system() -> Option<Arc<dyn Provider>>
+location: struct Fix
+location: trait Provider: Send + Sync + std::fmt::Debug
+location: trait Subscription: Send
+location: type Report = Box<dyn Fn(Result<Fix, Failure>) + Send + Sync>
+mod gamepad
+mod location
+mod sensors
+mod speech
+mod webauthn
+sensors: Kind::AbsoluteOrientation
+sensors: Kind::Accelerometer
+sensors: Kind::Gyroscope
+sensors: Kind::RelativeOrientation
+sensors: Reading.w: f64
+sensors: Reading.x: f64
+sensors: Reading.y: f64
+sensors: Reading.z: f64
+sensors: Sensors: fn watch(&self, kind: Kind, interval_ms: u32, report: Report) -> Option<Box<dyn Subscription>>
+sensors: enum Kind
+sensors: fn system() -> Option<Arc<dyn Sensors>>
+sensors: struct Reading
+sensors: trait Sensors: Send + Sync + std::fmt::Debug
+sensors: trait Subscription: Send
+sensors: type Report = Box<dyn Fn(Reading) + Send + Sync>
+speech: Event::End
+speech: Event::Failed(Failure)
+speech: Event::Sentence { index: u32, length: u32 }
+speech: Event::Start
+speech: Event::Word { index: u32, length: u32 }
+speech: Failure::LanguageUnavailable
+speech: Failure::Synthesis
+speech: Failure::VoiceUnavailable
+speech: Playing: fn pause(&self)
+speech: Playing: fn resume(&self)
+speech: Playing: fn set_muted(&self, muted: bool)
+speech: Speech: fn speak(&self, u: &Utterance, muted: bool, report: Report) -> Box<dyn Playing>
+speech: Speech: fn voices(&self) -> Vec<Voice>
+speech: Utterance.lang: String
+speech: Utterance.pitch: f32
+speech: Utterance.rate: f32
+speech: Utterance.text: String
+speech: Utterance.voice: String
+speech: Utterance.volume: f32
+speech: Voice.default: bool
+speech: Voice.lang: String
+speech: Voice.name: String
+speech: enum Event
+speech: enum Failure
+speech: fn system() -> Option<Arc<dyn Speech>>
+speech: struct Utterance
+speech: struct Voice
+speech: trait Playing: Send
+speech: trait Speech: Send + Sync + std::fmt::Debug
+speech: type Report = Box<dyn Fn(Event) + Send>
+webauthn: Asserted.authenticator_data: Vec<u8>
+webauthn: Asserted.credential_id: Vec<u8>
+webauthn: Asserted.signature: Vec<u8>
+webauthn: Asserted.used_transport: u32
+webauthn: Asserted.user_handle: Vec<u8>
+webauthn: Attachment::Any
+webauthn: Attachment::CrossPlatform
+webauthn: Attachment::Platform
+webauthn: Attested.attestation_object: Vec<u8>
+webauthn: Attested.authenticator_data: Vec<u8>
+webauthn: Attested.credential_id: Vec<u8>
+webauthn: Attested.resident_key: Option<bool>
+webauthn: Attested.transports: Option<u32>
+webauthn: Attested.used_transport: u32
+webauthn: Authenticator: fn get_assertion(&self, owner: Owner, req: &GetRequest, cancel: &Cancel) -> Result<Asserted, Failure>
+webauthn: Authenticator: fn make_credential(&self, owner: Owner, req: &MakeRequest, cancel: &Cancel) -> Result<Attested, Failure>
+webauthn: Authenticator: fn platform_available(&self, private_mode: bool) -> bool
+webauthn: Conveyance::Direct
+webauthn: Conveyance::Indirect
+webauthn: Conveyance::None
+webauthn: Credential.id: Vec<u8>
+webauthn: Credential.transports: u32
+webauthn: Failure::Constraint
+webauthn: Failure::InvalidState
+webauthn: Failure::NotAllowed
+webauthn: Failure::NotSupported
+webauthn: Failure::Unknown
+webauthn: GetRequest.allow: Vec<Credential>
+webauthn: GetRequest.client_data_json: Vec<u8>
+webauthn: GetRequest.private_mode: bool
+webauthn: GetRequest.rp_id: String
+webauthn: GetRequest.timeout_ms: u32
+webauthn: GetRequest.user_verification: Requirement
+webauthn: MakeRequest.algorithms: Vec<i32>
+webauthn: MakeRequest.attachment: Attachment
+webauthn: MakeRequest.attestation: Conveyance
+webauthn: MakeRequest.client_data_json: Vec<u8>
+webauthn: MakeRequest.exclude: Vec<Credential>
+webauthn: MakeRequest.private_mode: bool
+webauthn: MakeRequest.resident_key: Requirement
+webauthn: MakeRequest.rp_id: String
+webauthn: MakeRequest.rp_name: String
+webauthn: MakeRequest.timeout_ms: u32
+webauthn: MakeRequest.user_display_name: String
+webauthn: MakeRequest.user_id: Vec<u8>
+webauthn: MakeRequest.user_name: String
+webauthn: MakeRequest.user_verification: Requirement
+webauthn: Requirement::Discouraged
+webauthn: Requirement::Preferred
+webauthn: Requirement::Required
+webauthn: const TRANSPORT_BLE: u32
+webauthn: const TRANSPORT_HYBRID: u32
+webauthn: const TRANSPORT_INTERNAL: u32
+webauthn: const TRANSPORT_NFC: u32
+webauthn: const TRANSPORT_SMART_CARD: u32
+webauthn: const TRANSPORT_USB: u32
+webauthn: enum Attachment
+webauthn: enum Conveyance
+webauthn: enum Failure
+webauthn: enum Requirement
+webauthn: fn system() -> Option<Arc<dyn Authenticator>>
+webauthn: struct Armed<'a>(&'a Cancel)
+webauthn: struct Asserted
+webauthn: struct Attested
+webauthn: struct Cancel(Arc<CancelState>)
+webauthn: struct Credential
+webauthn: struct GetRequest
+webauthn: struct MakeRequest
+webauthn: struct Owner(pub(crate) usize)
+webauthn: trait Authenticator: Send + Sync + std::fmt::Debug

@@ -335,7 +335,7 @@ host: HostConfig.memory_limit: usize
 host: HostConfig.message_burst: u32
 host: HostConfig.message_rate: u32
 host: HostConfig.net_log: Option<Arc<crate::netlog::NetLog>>
-host: HostConfig.passkeys: Option<Arc<dyn sillar_sys::webauthn::Authenticator>>
+host: HostConfig.passkeys: Option<Arc<dyn sillar_sys_devices::webauthn::Authenticator>>
 host: HostConfig.ping_interval: Duration
 host: HostConfig.popups_without_gesture: bool
 host: HostConfig.service_workers: Option<sillar_sw::Timeouts>

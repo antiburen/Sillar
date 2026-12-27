@@ -23,19 +23,19 @@ Location:: fn changed_users(&mut self) -> Vec<(PageId, bool)>
 Location:: fn decide(&mut self, token: RequestId, granted: bool)
 Location:: fn is_empty(&self) -> bool
 Location:: fn refuse(&mut self, request: &New, error: LocationError)
-Location:: fn report(&mut self, generation: u64, result: Result<sillar_sys::location::Fix, Failure>, visible: &dyn Fn(PageId) -> bool)
+Location:: fn report(&mut self, generation: u64, result: Result<sillar_sys_devices::location::Fix, Failure>, visible: &dyn Fn(PageId) -> bool)
 Location:: fn retain(&mut self, keep: impl Fn(u32, PageId) -> bool)
 Location:: fn revoke(&mut self, revoked: &dyn Fn(PageId) -> bool)
 Location:: fn stop(&mut self, page: PageId, doc: DocumentId, id: u32)
 Location:: fn take_out(&mut self) -> Vec<Out>
-Location:: fn update(&mut self, visible: &dyn Fn(PageId) -> bool, provider: Option<&dyn Provider>, report: impl Fn(u64, Result<sillar_sys::location::Fix, Failure>) + Send + Sync + 'static)
+Location:: fn update(&mut self, visible: &dyn Fn(PageId) -> bool, provider: Option<&dyn Provider>, report: impl Fn(u64, Result<sillar_sys_devices::location::Fix, Failure>) + Send + Sync + 'static)
 Location:: fn watching(&self) -> bool
-Providers.gamepads: Option<Arc<dyn sillar_sys::gamepad::Pads>>
-Providers.location: Option<Arc<dyn sillar_sys::location::Provider>>
-Providers.sensors: Option<Arc<dyn sillar_sys::sensors::Sensors>>
-Providers.speech: Option<Arc<dyn sillar_sys::speech::Speech>>
+Providers.gamepads: Option<Arc<dyn sillar_sys_devices::gamepad::Pads>>
+Providers.location: Option<Arc<dyn sillar_sys_devices::location::Provider>>
+Providers.sensors: Option<Arc<dyn sillar_sys_devices::sensors::Sensors>>
+Providers.speech: Option<Arc<dyn sillar_sys_devices::speech::Speech>>
 Providers:: fn any(&self) -> bool
-Report::Location { generation: u64, result: Result<sillar_sys::location::Fix, sillar_sys::location::Failure> }
+Report::Location { generation: u64, result: Result<sillar_sys_devices::location::Fix, sillar_sys_devices::location::Failure> }
 Report::Pads { generation: u64, snapshot: gamepad::Snapshot }
 Report::Sensed { kind: u8, generation: u64, said: sensors::Said }
 Report::Speech(speech::Said)
@@ -70,7 +70,7 @@ gamepad: struct Gamepads
 gamepad: struct Order
 gamepad: type Out = (u32, PageId, DocumentId, DeviceEvent)
 gamepad: type Snapshot = [Option<Pad>; SLOTS]
-gamepad: use sillar_sys::gamepad::{Pad, Pads, SLOTS}
+gamepad: use sillar_sys_devices::gamepad::{Pad, Pads, SLOTS}
 gamepad::fake: struct Fake
 impl Fake
 impl Gamepads
@@ -118,7 +118,7 @@ sensors: const MIN_INTERVAL_MS: u32
 sensors: enum Said
 sensors: struct Sensing
 sensors: type Out = (u32, PageId, DocumentId, DeviceEvent)
-sensors: use sillar_sys::sensors::{Kind, Reading, Sensors}
+sensors: use sillar_sys_devices::sensors::{Kind, Reading, Sensors}
 sensors::fake: struct Fake(Arc<Mutex<Inner>>)
 speech: Said::Event { generation: u64, event: Event }
 speech: Said::Voices(Vec<Voice>)
@@ -126,7 +126,7 @@ speech: const MAX_TEXT: usize
 speech: enum Said
 speech: struct Speaking
 speech: type Out = (u32, PageId, DocumentId, DeviceEvent)
-speech: use sillar_sys::speech::{Event, Failure, Speech, Utterance, Voice}
+speech: use sillar_sys_devices::speech::{Event, Failure, Speech, Utterance, Voice}
 speech::fake: Said.utterance: Utterance
 speech::fake: State.muted: bool
 speech::fake: State.paused: bool

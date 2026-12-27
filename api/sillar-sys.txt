@@ -40,9 +40,6 @@ AudioOutput:: fn set_session_volume(&self, v: f32) -> io::Result<()>
 AudioOutput:: fn start(&self) -> io::Result<()>
 AudioOutput:: fn stop(&self) -> io::Result<()>
 AudioOutput:: fn write(&self, samples: &[f32]) -> io::Result<usize>
-Cancel:: fn arm(&self, hook: impl Fn() + Send + 'static) -> Option<Armed<'_>>
-Cancel:: fn cancel(&self)
-Cancel:: fn cancelled(&self) -> bool
 Channel:: fn close(&self)
 Channel:: fn is_broken(&self) -> bool
 Channel:: fn limits(&self) -> Limits
@@ -116,7 +113,6 @@ NamedProbe:: fn names_user(&self) -> io::Result<bool>
 NamedProbe:: fn open(tag: &str) -> (bool, bool)
 NamedProbe:: fn open_in(dir: &str, tag: &str) -> (bool, bool)
 NamedProbe:: fn owner_rights(&self) -> io::Result<Option<u32>>
-Owner:: const NONE: Owner = Owner(0)
 Packet:: fn duration(&self) -> i64
 Packet:: fn new(stream: u32, data: &[u8], time: i64, duration: i64, keyframe: bool) -> io::Result<Packet>
 Packet:: fn size(&self) -> usize
@@ -227,7 +223,6 @@ Window:: fn new_floating(el: &EventLoop, title: &str, rect: Rect, min_size: (u32
 Window:: fn new_popup(el: &EventLoop, owner: &Window, rect: Rect, background: u32) -> io::Result<Window>
 Window:: fn normal_placement(&self) -> (Rect, bool)
 Window:: fn outer_rect(&self) -> Rect
-Window:: fn passkey_owner(&self) -> crate::webauthn::Owner
 Window:: fn present(&self, frame: &Frame<'_>, damage: &[Rect]) -> io::Result<()>
 Window:: fn raw_hwnd(&self) -> HWND
 Window:: fn refresh_rate(&self) -> Option<u32>
@@ -325,19 +320,6 @@ crypto::keys: struct AesGcmKey(Infallible)
 crypto::keys: struct EcPrivate
 crypto::keys: struct RsaPrivate
 crypto::keys: struct RsaPublic
-gamepad: Pad.buttons: u16
-gamepad: Pad.left_trigger: u8
-gamepad: Pad.left_x: i16
-gamepad: Pad.left_y: i16
-gamepad: Pad.right_trigger: u8
-gamepad: Pad.right_x: i16
-gamepad: Pad.right_y: i16
-gamepad: Pads: fn read(&self, slot: usize) -> Option<Pad>
-gamepad: Pads: fn rumble(&self, slot: usize, strong: u16, weak: u16)
-gamepad: const SLOTS: usize
-gamepad: fn system() -> Option<Arc<dyn Pads>>
-gamepad: struct Pad
-gamepad: trait Pads: Send + Sync + std::fmt::Debug
 impl AesEcb
 impl AesGcmKey
 impl AsHandle for SandboxedProcess
@@ -346,7 +328,6 @@ impl AsRef<[u8]> for FrozenMemory
 impl AsyncChannel
 impl AudioDecoder
 impl AudioOutput
-impl Cancel
 impl Channel
 impl CivilTime
 impl Codec
@@ -359,11 +340,9 @@ impl Demuxer
 impl Deref for Region
 impl DerefMut for Region
 impl DialogOwner
-impl Drop for Armed<'_>
 impl Drop for AsyncChannel
 impl Drop for Demuxer
 impl Drop for EcPrivate
-impl Drop for Event
 impl Drop for EventLoop
 impl Drop for Hasher
 impl Drop for PowerRequest
@@ -384,8 +363,6 @@ impl Hasher
 impl LowMemoryMonitor
 impl MediaWriter
 impl NamedProbe
-impl Output for AudioOutput
-impl Owner
 impl Packet
 impl Patience
 impl PowerRequest
@@ -451,23 +428,6 @@ ipc::shm: enum SharedAccess
 ipc::shm: struct FrozenMemory
 ipc::shm: struct SharedHandle(pub u64)
 ipc::shm: struct SharedMemory
-location: Failure::Denied
-location: Failure::Unavailable
-location: Fix.accuracy: f64
-location: Fix.altitude: Option<f64>
-location: Fix.altitude_accuracy: Option<f64>
-location: Fix.heading: Option<f64>
-location: Fix.latitude: f64
-location: Fix.longitude: f64
-location: Fix.speed: Option<f64>
-location: Fix.timestamp_ms: u64
-location: Provider: fn watch(&self, high_accuracy: bool, report: Report) -> Box<dyn Subscription>
-location: enum Failure
-location: fn system() -> Option<Arc<dyn Provider>>
-location: struct Fix
-location: trait Provider: Send + Sync + std::fmt::Debug
-location: trait Subscription: Send
-location: type Report = Box<dyn Fn(Result<Fix, Failure>) + Send + Sync>
 media: use com::{error_code, start_media_foundation, startup_steps}
 media: use mf::{ AudioChunk, AudioDecoder, Codec, ColorMatrix, Container, Demuxed, Demuxer, MAX_AUDIO_CHANNELS, MAX_VIDEO_PIXELS, MAX_VIDEO_SIDE, Packet, PixelLayout, StreamInfo, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFormat, VideoFrame }
 media: use stream::ByteSource
@@ -566,9 +526,7 @@ memory: struct Region
 mod alloc
 mod crypto
 mod crypto::keys
-mod gamepad
 mod ipc
-mod location
 mod media
 mod media::audio
 mod memory
@@ -578,13 +536,10 @@ mod process
 mod replace
 mod sandbox
 mod scratch
-mod sensors
-mod speech
 mod system
 mod time
 mod tls
 mod wait
-mod webauthn
 mod window
 mod window::auth
 mod window::clipboard
@@ -693,51 +648,6 @@ sandbox: struct SandboxConfig
 sandbox: struct SandboxedProcess
 scratch: fn sweep(dir: &Path)
 scratch: struct Scratch(File)
-sensors: Kind::AbsoluteOrientation
-sensors: Kind::Accelerometer
-sensors: Kind::Gyroscope
-sensors: Kind::RelativeOrientation
-sensors: Reading.w: f64
-sensors: Reading.x: f64
-sensors: Reading.y: f64
-sensors: Reading.z: f64
-sensors: Sensors: fn watch(&self, kind: Kind, interval_ms: u32, report: Report) -> Option<Box<dyn Subscription>>
-sensors: enum Kind
-sensors: fn system() -> Option<Arc<dyn Sensors>>
-sensors: struct Reading
-sensors: trait Sensors: Send + Sync + std::fmt::Debug
-sensors: trait Subscription: Send
-sensors: type Report = Box<dyn Fn(Reading) + Send + Sync>
-speech: Event::End
-speech: Event::Failed(Failure)
-speech: Event::Sentence { index: u32, length: u32 }
-speech: Event::Start
-speech: Event::Word { index: u32, length: u32 }
-speech: Failure::LanguageUnavailable
-speech: Failure::Synthesis
-speech: Failure::VoiceUnavailable
-speech: Playing: fn pause(&self)
-speech: Playing: fn resume(&self)
-speech: Playing: fn set_muted(&self, muted: bool)
-speech: Speech: fn speak(&self, u: &Utterance, muted: bool, report: Report) -> Box<dyn Playing>
-speech: Speech: fn voices(&self) -> Vec<Voice>
-speech: Utterance.lang: String
-speech: Utterance.pitch: f32
-speech: Utterance.rate: f32
-speech: Utterance.text: String
-speech: Utterance.voice: String
-speech: Utterance.volume: f32
-speech: Voice.default: bool
-speech: Voice.lang: String
-speech: Voice.name: String
-speech: enum Event
-speech: enum Failure
-speech: fn system() -> Option<Arc<dyn Speech>>
-speech: struct Utterance
-speech: struct Voice
-speech: trait Playing: Send
-speech: trait Speech: Send + Sync + std::fmt::Debug
-speech: type Report = Box<dyn Fn(Event) + Send>
 system: ExternalUrlError::ControlCharacter
 system: ExternalUrlError::Empty
 system: ExternalUrlError::ForbiddenScheme
@@ -835,76 +745,6 @@ wait: const SOON: Duration
 wait: fn channel<T>() -> (Sender<T>, Receiver<T>)
 wait: struct Receiver<T>
 wait: struct Sender<T>
-webauthn: Asserted.authenticator_data: Vec<u8>
-webauthn: Asserted.credential_id: Vec<u8>
-webauthn: Asserted.signature: Vec<u8>
-webauthn: Asserted.used_transport: u32
-webauthn: Asserted.user_handle: Vec<u8>
-webauthn: Attachment::Any
-webauthn: Attachment::CrossPlatform
-webauthn: Attachment::Platform
-webauthn: Attested.attestation_object: Vec<u8>
-webauthn: Attested.authenticator_data: Vec<u8>
-webauthn: Attested.credential_id: Vec<u8>
-webauthn: Attested.resident_key: Option<bool>
-webauthn: Attested.transports: Option<u32>
-webauthn: Attested.used_transport: u32
-webauthn: Authenticator: fn get_assertion(&self, owner: Owner, req: &GetRequest, cancel: &Cancel) -> Result<Asserted, Failure>
-webauthn: Authenticator: fn make_credential(&self, owner: Owner, req: &MakeRequest, cancel: &Cancel) -> Result<Attested, Failure>
-webauthn: Authenticator: fn platform_available(&self, private_mode: bool) -> bool
-webauthn: Conveyance::Direct
-webauthn: Conveyance::Indirect
-webauthn: Conveyance::None
-webauthn: Credential.id: Vec<u8>
-webauthn: Credential.transports: u32
-webauthn: Failure::Constraint
-webauthn: Failure::InvalidState
-webauthn: Failure::NotAllowed
-webauthn: Failure::NotSupported
-webauthn: Failure::Unknown
-webauthn: GetRequest.allow: Vec<Credential>
-webauthn: GetRequest.client_data_json: Vec<u8>
-webauthn: GetRequest.private_mode: bool
-webauthn: GetRequest.rp_id: String
-webauthn: GetRequest.timeout_ms: u32
-webauthn: GetRequest.user_verification: Requirement
-webauthn: MakeRequest.algorithms: Vec<i32>
-webauthn: MakeRequest.attachment: Attachment
-webauthn: MakeRequest.attestation: Conveyance
-webauthn: MakeRequest.client_data_json: Vec<u8>
-webauthn: MakeRequest.exclude: Vec<Credential>
-webauthn: MakeRequest.private_mode: bool
-webauthn: MakeRequest.resident_key: Requirement
-webauthn: MakeRequest.rp_id: String
-webauthn: MakeRequest.rp_name: String
-webauthn: MakeRequest.timeout_ms: u32
-webauthn: MakeRequest.user_display_name: String
-webauthn: MakeRequest.user_id: Vec<u8>
-webauthn: MakeRequest.user_name: String
-webauthn: MakeRequest.user_verification: Requirement
-webauthn: Requirement::Discouraged
-webauthn: Requirement::Preferred
-webauthn: Requirement::Required
-webauthn: const TRANSPORT_BLE: u32
-webauthn: const TRANSPORT_HYBRID: u32
-webauthn: const TRANSPORT_INTERNAL: u32
-webauthn: const TRANSPORT_NFC: u32
-webauthn: const TRANSPORT_SMART_CARD: u32
-webauthn: const TRANSPORT_USB: u32
-webauthn: enum Attachment
-webauthn: enum Conveyance
-webauthn: enum Failure
-webauthn: enum Requirement
-webauthn: fn system() -> Option<Arc<dyn Authenticator>>
-webauthn: struct Armed<'a>(&'a Cancel)
-webauthn: struct Asserted
-webauthn: struct Attested
-webauthn: struct Cancel(Arc<CancelState>)
-webauthn: struct Credential
-webauthn: struct GetRequest
-webauthn: struct MakeRequest
-webauthn: struct Owner(pub(crate) usize)
-webauthn: trait Authenticator: Send + Sync + std::fmt::Debug
 window: const MAX_LOOP_MESSAGE: usize
 window: fn end_loop_owner(name: &str, exe: &Path) -> io::Result<()>
 window: fn prefers_reduced_motion() -> bool
