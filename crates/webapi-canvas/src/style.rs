@@ -4,6 +4,7 @@ use crate::canvas_api::{CanvasFilter, FontSpec};
 use rsm_css::{AbsColor, ColorSpace};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::BuildHasher;
 use std::sync::Arc;
 
 /// Colores ya interpretados que se guardan: un dibujo alterna entre unos pocos, e interpretar cada
@@ -11,8 +12,35 @@ use std::sync::Arc;
 const MAX_COLOURS: usize = 256;
 const MAX_COLOUR_BYTES: usize = 48;
 
+/// Lo que se ha leido hace poco sin guardarlo.
+const SEEN: usize = 64;
+
+#[derive(Default)]
+struct Colours {
+    kept: HashMap<Box<str>, AbsColor>,
+    /// Huellas de textos leidos una vez: uno se guarda a la segunda, y el que cambia en cada
+    /// orden (un tono calculado) no cuesta guardarlo.
+    seen: Vec<u64>,
+}
+
+impl Colours {
+    fn keep(&mut self, text: &str, colour: AbsColor) {
+        let print = self.kept.hasher().hash_one(text);
+        self.seen.resize(SEEN, 0);
+        let Some(slot) = self.seen.get_mut(print as usize % SEEN) else { return };
+        if *slot != print {
+            *slot = print;
+            return;
+        }
+        if self.kept.len() >= MAX_COLOURS {
+            self.kept.clear();
+        }
+        self.kept.insert(text.into(), colour);
+    }
+}
+
 thread_local! {
-    static COLOURS: RefCell<HashMap<Box<str>, AbsColor>> = RefCell::default();
+    static COLOURS: RefCell<Colours> = RefCell::default();
 }
 
 /// Color CSS en su espacio. `currentcolor` es negro (no hay estilo del lienzo) y `light-dark()`,
@@ -20,17 +48,12 @@ thread_local! {
 pub fn parse_css_color(s: &str) -> Option<AbsColor> {
     // Lo que depende de `currentColor` no se guarda.
     let keep = s.len() <= MAX_COLOUR_BYTES && !s.as_bytes().windows(7).any(|w| w.eq_ignore_ascii_case(b"current"));
-    if keep && let Some(c) = COLOURS.with_borrow(|kept| kept.get(s).copied()) {
+    if keep && let Some(c) = COLOURS.with_borrow(|colours| colours.kept.get(s).copied()) {
         return Some(c);
     }
     let colour = read_css_color(s)?;
     if keep {
-        COLOURS.with_borrow_mut(|kept| {
-            if kept.len() >= MAX_COLOURS {
-                kept.clear();
-            }
-            kept.insert(s.into(), colour);
-        });
+        COLOURS.with_borrow_mut(|colours| colours.keep(s, colour));
     }
     Some(colour)
 }
@@ -424,18 +447,26 @@ mod tests {
                 assert_eq!(parse_css_color(s), read_css_color(s), "{s}");
             }
         }
-        COLOURS.with_borrow(|kept| {
-            assert!(kept.contains_key("#36c"));
-            assert!(kept.keys().all(|k| !k.to_ascii_lowercase().contains("current")));
+        COLOURS.with_borrow(|colours| {
+            assert!(colours.kept.contains_key("#36c"));
+            assert!(colours.kept.keys().all(|k| !k.to_ascii_lowercase().contains("current")));
         });
     }
 
     #[test]
     fn the_colours_kept_have_a_bound() {
         for i in 0..3 * MAX_COLOURS {
-            assert!(parse_css_color(&format!("rgb({}, {}, 0)", i % 256, i / 256)).is_some());
+            let text = format!("rgb({}, {}, 0)", i % 256, i / 256);
+            assert!(parse_css_color(&text).is_some());
+            // Con una sola lectura no se guarda.
+            assert!(COLOURS.with_borrow(|colours| !colours.kept.contains_key(text.as_str())));
+            assert!(parse_css_color(&text).is_some());
         }
-        parse_css_color(&format!("#fff{}", " ".repeat(200)));
-        COLOURS.with_borrow(|kept| assert!(kept.len() <= MAX_COLOURS && kept.keys().all(|k| k.len() <= MAX_COLOUR_BYTES)));
+        for _ in 0..2 {
+            parse_css_color(&format!("#fff{}", " ".repeat(200)));
+        }
+        COLOURS.with_borrow(|colours| {
+            assert!(!colours.kept.is_empty() && colours.kept.len() <= MAX_COLOURS && colours.kept.keys().all(|k| k.len() <= MAX_COLOUR_BYTES))
+        });
     }
 }
