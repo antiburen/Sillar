@@ -12,18 +12,22 @@ pub(super) fn origin_key(c: &DocContext, net: &NetContext) -> sillar_idb::Origin
     (super::storage_access::storage_partition(c, net), c.origin.serialize())
 }
 
+/// La de IndexedDB de un documento, si puede tenerlo: un origen opaco solo si es un archivo.
+fn database_key(c: &DocContext, net: &NetContext) -> Option<sillar_idb::OriginKey> {
+    Some((super::storage_access::storage_partition(c, net), c.store_origin()?))
+}
+
 impl Processes {
     pub(super) fn on_idb(&mut self, host: u32, page: PageId, doc: DocumentId, ctx: u32, data: &[u8], out: &mut Vec<PageEvent>) {
         let Some(p) = self.pages.get(&page) else { return };
         let Some(c) = p.ctx.as_ref() else { return };
-        if c.origin.is_opaque() {
+        let Some(origin) = database_key(c, &p.net) else {
             return self.violation(host, "IndexedDB desde un origen opaco".into(), out);
-        }
+        };
         // Sitio bloqueado: no se atiende. El renderer ya lo rechaza por su cuenta.
         if p.data_blocked {
             return;
         }
-        let origin = origin_key(c, &p.net);
         let incognito = p.net.incognito;
         let client = sillar_idb::Client { host, page, doc, ctx };
         // Lo que ya recogio deja de contar antes de decidir si sus lecturas esperan: en una vuelta
@@ -158,6 +162,7 @@ mod tests {
             policy: Default::default(),
             sandbox: 0,
             local: None,
+            top_file: None,
         };
         // Marco de otro sitio: particionado por el sitio de nivel superior.
         assert_eq!(origin_key(&c, &net), ("https://blog.example".to_string(), "https://widget.example".to_string()));

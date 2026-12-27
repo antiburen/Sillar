@@ -480,6 +480,30 @@ impl App {
         }
     }
 
+    /// «Borrar los datos de este archivo»: lo que guardo el documento del disco de `page` y lo de
+    /// sus marcos, y nada de los demas.
+    pub(crate) fn clear_file_data(&mut self, incognito: bool, page: Option<sillar_protocol::PageId>, url: &Url) {
+        let Some(file) = page.and_then(|p| self.s.procs.file_store_of(p)) else { return };
+        self.s.ctx(incognito).storage.clear_file(&file);
+        for tab in self.tabs_of(incognito) {
+            tab.storage.clear_file(&file);
+            for e in tab.entries.iter_mut().filter(|e| e.url.scheme() == "file" && e.url.path() == url.path()) {
+                (e.state.state, e.state.history_state, e.state.form) = (Vec::new(), Vec::new(), None);
+                e.state.frames = Arc::default();
+            }
+        }
+        // Las paginas congeladas y las cerradas que aun escriben tienen copias.
+        self.evict_all_bfcache();
+        self.s.procs.forget_retired(incognito);
+        let of = |partition: &str, origin: &str| partition == file || origin == file;
+        self.s.procs.idb.clear(incognito, |p, o, _| of(p, o));
+        let f = file.clone();
+        self.s.procs.cache.clear(incognito, move |p, o, _| p == f || o == f);
+        let f = file.clone();
+        self.s.procs.opfs.clear(incognito, move |p, o, _| p == f || o == f);
+        self.s.procs.clear_service_workers(incognito, of);
+    }
+
     /// Tras borrar los datos de todos los sitios.
     pub(crate) fn clear_tab_data(&mut self, incognito: bool) {
         for tab in self.tabs_of(incognito) {

@@ -751,8 +751,10 @@ pub fn paint_site_info(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: 
     if let Some((rule, clears)) = rule {
         yy = crate::site_ui::site_rule_rows(p, w, t, Rect::new(x, yy, wdt, 0.0), rule, clears);
     }
-    if !host.is_empty() {
-        site_button(p, w, t, Rect::new(x + 50.0, yy + 4.0, 230.0, 32.0), s::CLEAR_SITE_DATA, Hit::BubbleAction(0));
+    let file = tab.page.and_then(|page| sh.procs.file_store_of(page)).is_some();
+    if !host.is_empty() || file {
+        let label = if file { s::CLEAR_FILE_DATA } else { s::CLEAR_SITE_DATA };
+        site_button(p, w, t, Rect::new(x + 50.0, yy + 4.0, 230.0, 32.0), label, Hit::BubbleAction(0));
     }
 }
 

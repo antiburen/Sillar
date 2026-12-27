@@ -2661,7 +2661,11 @@ impl App {
             }
             Cmd::ClearSiteData => {
                 let tb = self.windows[w].tab();
-                if let Some(u) = tb.url() {
+                // Un documento del disco no tiene sitio: lo suyo es lo de su archivo.
+                if let Some(u) = tb.url().filter(|u| u.scheme() == "file").cloned() {
+                    let page = tb.page;
+                    self.clear_file_data(incog, page, &u);
+                } else if let Some(u) = tb.url() {
                     let host = u.host_str().unwrap_or("").to_string();
                     let origin = u.origin().serialize();
                     let own = (sillar_url::Site::from_url(u).serialize(), origin.clone());

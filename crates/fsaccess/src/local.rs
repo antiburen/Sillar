@@ -11,6 +11,7 @@
 
 use crate::places::{Key, Places, Refusal};
 use crate::walk::{WalkError, relative};
+use std::fmt::Write;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 /// La carpeta de un documento del disco.
@@ -126,6 +127,41 @@ impl Places {
     fn is_data(&self, key: &Key) -> bool {
         self.data.iter().any(|d| key.within(d))
     }
+}
+
+/// Con que se reconoce el documento del disco `path` para guardar lo suyo: la URL `file:` de su
+/// ruta de verdad, la misma se nombre como se nombre (mayusculas, nombres cortos, enlaces). La de
+/// un sitio nunca empieza asi y cada archivo tiene la suya. `None`: de red, de dispositivo, un
+/// flujo, una carpeta o algo que no se resuelve.
+pub fn storage_key(path: &Path) -> Option<String> {
+    // Antes de resolverla: una ruta de red no se toca. Un flujo (`a.html:otro`) no es el archivo.
+    Key::new(path).ok()?;
+    if path.components().any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().contains(':'))) {
+        return None;
+    }
+    let real = std::fs::canonicalize(path).ok()?;
+    // Una unidad de red con letra se resuelve a una ruta de red.
+    Key::new(&real).ok()?;
+    real.is_file().then(|| key_of(&real))?
+}
+
+/// La de la ruta resuelta `real`. `None` si no es texto: dos nombres distintos no pueden dar la misma.
+fn key_of(real: &Path) -> Option<String> {
+    let path = real.to_str()?;
+    // Donde `\` separa (Windows); en otra parte es una letra mas del nombre.
+    let path = match std::path::MAIN_SEPARATOR {
+        '\\' => path.strip_prefix(r"\\?\").unwrap_or(path).replace('\\', "/"),
+        _ => path.to_string(),
+    };
+    let mut key = String::from(if path.starts_with('/') { "file://" } else { "file:///" });
+    for c in path.chars() {
+        // Lo que en una URL empieza otra cosa, escapado: la clave se lee como la URL que es.
+        match c {
+            '%' | '?' | '#' => write!(key, "%{:02X}", u32::from(c)).ok()?,
+            c => key.push(c),
+        }
+    }
+    Some(key)
 }
 
 /// La ruta de lo encontrado, si `kind` lo toma. La extension es la del nombre de verdad: uno corto

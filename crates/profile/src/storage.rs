@@ -15,6 +15,7 @@ pub const MAX_AREAS: usize = 10_000;
 const HOST: u8 = 20;
 const AREA: u8 = 21;
 const KEY: u8 = 22;
+const FILE: u8 = 23;
 
 #[derive(Clone, Default)]
 struct Area {
@@ -87,6 +88,7 @@ fn without(items: &mut Vec<(String, String, String, String)>, gone: &[Note]) {
             }
             AREA => items.retain(|(p, o, ..)| format!("{p}\t{o}") != note.what),
             KEY => items.retain(|(p, o, k, _)| format!("{p}\t{o}\t{k}") != note.what),
+            FILE => items.retain(|(p, o, ..)| *p != note.what && *o != note.what),
             _ => {}
         }
     }
@@ -259,6 +261,15 @@ impl LocalStorage {
         g.changed();
     }
 
+    /// Borra lo de un documento del disco, de clave `file`: lo suyo y lo de sus marcos.
+    pub fn clear_file(&self, file: &str) {
+        let mut g = self.lock();
+        g.note(FILE, || file.to_string());
+        if g.drop_areas(|p, o| p == file || o == file) {
+            g.changed();
+        }
+    }
+
     /// Serializa si hubo cambios (para el perfil).
     pub fn take_dirty(&self) -> Option<Vec<(String, String, String, String)>> {
         let mut g = self.lock();
@@ -334,6 +345,24 @@ impl LocalStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_a_file_takes_its_areas_and_no_others() {
+        let s = LocalStorage::new();
+        let (a, b) = ("file:///C:/d/a.html", "file:///C:/d/b.html");
+        let set = StorageOp::Set { key: "k".into(), value: "1".into() };
+        let get = |p: &str, o: &str| s.apply(p, o, &StorageOp::Get { key: "k".into() });
+        for (p, o) in [(a, a), (a, "https://x.example"), (b, b), (b, "https://x.example"), ("https://x.example", "https://x.example")] {
+            assert_eq!(s.apply(p, o, &set), StorageResult::Done {});
+        }
+        s.clear_file(a);
+        for (p, o) in [(a, a), (a, "https://x.example")] {
+            assert_eq!(get(p, o), StorageResult::Value { value: None }, "{p} {o}");
+        }
+        for (p, o) in [(b, b), (b, "https://x.example"), ("https://x.example", "https://x.example")] {
+            assert_eq!(get(p, o), StorageResult::Value { value: Some("1".into()) }, "{p} {o}");
+        }
+    }
 
     #[test]
     fn partitioned_with_quota() {

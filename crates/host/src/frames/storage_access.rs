@@ -75,7 +75,7 @@ impl Retired {
 /// `csp`: las cabeceras `Content-Security-Policy` del documento que se retira. `window`: el plazo.
 pub(crate) fn retire(p: &mut PageState, cross: bool, csp: Vec<String>, window: std::time::Duration) -> Option<Retired> {
     let access = has_access(p);
-    let session = p.area_of(true).map(|(store, partition, _)| (store.clone(), partition));
+    let session = p.area_of(true).map(|(store, partition, ..)| (store.clone(), partition));
     let ctx = p.ctx.take()?;
     let partition = storage_partition(&ctx, &p.net);
     Some(Retired {
@@ -133,7 +133,7 @@ impl ClosedPages {
 
     /// Las del perfil cuyo origen cumple `goes` ya no envian nada: se acaban de borrar sus datos.
     pub(crate) fn forget_origins(&mut self, incognito: bool, goes: impl Fn(&str) -> bool) {
-        self.0.retain(|c| c.1.incognito != incognito || !goes(&c.2.ctx.origin.serialize()));
+        self.0.retain(|c| c.1.incognito != incognito || !c.2.ctx.store_origin().is_some_and(|o| goes(&o)));
     }
 
     /// El documento retirado de la pagina cerrada `page`, si es de `host` y sigue en plazo.
@@ -168,9 +168,9 @@ fn write(r: &mut Retired, net: &NetContext, host: u32, doc: DocumentId, m: &sill
         B::Storage { op, .. } | B::SessionStorage { op, .. } if is_write(op) => {
             r.left -= 1;
             let session = matches!(m, B::SessionStorage { .. });
-            if !r.ctx.origin.is_opaque() && !r.data_blocked {
+            if let Some(origin) = r.ctx.store_origin().filter(|_| !r.data_blocked) {
                 let (store, partition) = if session { r.session.clone()? } else { (net.storage.clone(), r.partition.clone()) };
-                let (origin, url) = (r.ctx.origin.serialize(), r.ctx.url.as_str().to_string());
+                let url = r.ctx.url.as_str().to_string();
                 return Some(Writer { doc, store, partition, origin, url, session });
             }
         }
@@ -194,8 +194,12 @@ pub(crate) fn script_cookies<'a>(p: &PageState, c: &'a DocContext, url: &'a Url,
 
 /// Particion de `localStorage` de un documento: su sitio de nivel superior, salvo en un marco de
 /// otro sitio de una pagina con excepcion de cookies de terceros, que usa la suya propia.
+/// Bajo un documento del disco, su archivo: ni otro archivo ni un sitio dan esa clave.
 pub(crate) fn storage_partition(ctx: &DocContext, net: &NetContext) -> String {
-    partition_of(&ctx.origin, &ctx.top_site, net)
+    match &ctx.top_file {
+        Some(file) => file.to_string(),
+        None => partition_of(&ctx.origin, &ctx.top_site, net),
+    }
 }
 
 /// La de un documento de `origin` bajo el sitio `top_site`.

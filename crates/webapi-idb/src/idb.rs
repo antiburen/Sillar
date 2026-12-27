@@ -168,7 +168,12 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
             Box::new(|cx, _, _| {
                 // Un documento en blanco que ya salio de su marco no tiene con quien hablar.
                 let o = cx.page.borrow().origin();
-                Ok(Value::boolean(!o.is_opaque() && !crate::blank::is_retired(cx)))
+                // Un origen opaco, solo el de un documento del disco (o lo que escribe) que guarda:
+                // quien lo atiende se lo niega a los demas. Sus hilos (`blob:`, `data:`), tampoco.
+                let file = o.is_opaque()
+                    && matches!(cx.page.borrow().url.scheme(), "file" | "about")
+                    && cx.host().storage_keys(sillar_webapi_core::StorageKind::Session).is_ok();
+                Ok(Value::boolean((!o.is_opaque() || file) && !crate::blank::is_retired(cx)))
             }),
         ),
         ("blocked", 0, Box::new(|cx, _, _| Ok(Value::boolean(cx.page.borrow().data_blocked)))),

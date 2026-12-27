@@ -25,6 +25,7 @@ fn doc(url: &str, local: Option<LocalDoc>) -> DocContext {
         isolation: Default::default(),
         policy: Default::default(),
         sandbox: 0,
+        top_file: local.as_ref().and_then(|l| l.store.clone()),
         local,
     }
 }
@@ -196,4 +197,71 @@ fn the_setting_is_off_unless_saved_as_on() {
     assert!(crate::network::scripts::ScriptPolicy::is_preference(ALL_DISK_KEY));
     set_all_disk_setting(&mut saved, false);
     assert!(saved.is_empty());
+}
+
+/// Lo que guarda un documento del disco va con la clave de su archivo, la que el navegador apunto
+/// al cargarlo, y solo en quien puede guardar.
+#[test]
+fn each_file_has_its_own_storage_key() {
+    use super::store_key;
+    let base = std::env::temp_dir().join(format!("sillar-host-clave-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    for f in ["a.html", "b.html"] {
+        std::fs::write(base.join(f), b"x").unwrap();
+    }
+    let key = |url: &str| store_key(&Url::parse(url).unwrap());
+    let url = file_url(&base.join("a.html"));
+    let a = key(&url).expect("clave");
+    for other in [format!("{url}?v=2#x"), url.replacen("file:///", "file://localhost/", 1), url.replace("a.html", "a%2Ehtml")] {
+        assert_eq!(key(&other).as_deref(), Some(&*a), "{other}");
+    }
+    // Ni un listado, ni un servidor ajeno, ni lo que no es del disco.
+    let folder = format!("{}/", file_url(&base));
+    for url in [&*folder, "file://127.0.0.1/c$/a.html", "file:////127.0.0.1/c$/a.html", "https://a.example/a.html", "data:text/html,x", "about:blank"] {
+        assert_eq!(key(url), None, "{url}");
+    }
+
+    // En el documento: el del archivo y los que el escribe; aislado sin su origen, ninguno.
+    let var = |name: &str| (name == "USERPROFILE").then(|| base.clone().into_os_string());
+    let places = Arc::new(Places::from_env(var, &[], &[]));
+    let parsed = Url::parse(&url).unwrap();
+    let load = |sandbox: u32| {
+        let mut d = doc(&url, LocalDoc::loaded(places.clone(), Default::default(), &parsed, None));
+        d.sandbox = sandbox;
+        d
+    };
+    let plain = load(0);
+    assert_eq!(plain.store_origin().as_deref(), Some(&*a));
+    assert_eq!(plain.top_file.as_deref(), Some(&*a));
+    assert_ne!(plain.features() & sillar_protocol::frame_features::FILE_STORAGE, 0);
+    assert!(plain.lent_local().is_some_and(|l| l.store.as_ref() == Some(&a)));
+    let boxed = load(sillar_protocol::sandbox::ON | sillar_protocol::sandbox::SCRIPTS);
+    assert_eq!(boxed.store_origin(), None);
+    assert_eq!(boxed.features() & sillar_protocol::frame_features::FILE_STORAGE, 0);
+    assert!(boxed.lent_local().is_some_and(|l| l.store.is_none()), "no presta lo que no tiene");
+    let allowed = load(sillar_protocol::sandbox::ON | sillar_protocol::sandbox::SAME_ORIGIN);
+    assert_eq!(allowed.store_origin().as_deref(), Some(&*a));
+    // Lo de la red no tiene archivo, ni aunque alguien le diera el del que lo pidio.
+    let web = doc("https://a.example/", None);
+    assert_eq!(web.store_origin().as_deref(), Some("https://a.example"));
+    assert_eq!(web.file_store(), None);
+    let mut lent = doc("https://a.example/", LocalDoc::loaded(places.clone(), Default::default(), &parsed, None));
+    assert_eq!(lent.file_store(), None, "con origen propio no usa la clave del archivo");
+    lent.local = None;
+    assert_eq!(doc("data:text/html,x", None).store_origin(), None);
+    // Un marco de la red va particionado por el archivo de arriba, como por el sitio de arriba.
+    let client = sillar_net::Client::new(sillar_net::Config { incognito: true, ..Default::default() }).unwrap();
+    let net = crate::host::NetContext { client, storage: Arc::new(crate::storage::LocalStorage::new()), incognito: false };
+    let mut framed = doc("https://a.example/marco", None);
+    assert_ne!(crate::frames::storage_access::storage_partition(&framed, &net), *a);
+    framed.top_file = plain.top_file.clone();
+    assert_eq!(crate::frames::storage_access::storage_partition(&framed, &net), *a);
+    assert_eq!(crate::storage_events::session_partition(true, &framed), *a);
+    // El documento de otro, cargado con la carpeta que le pasa este, tiene la clave suya.
+    let next = Url::parse(&file_url(&base.join("b.html"))).unwrap();
+    let folder = Arc::new(sillar_net::LocalFolder { shown: base.clone(), root: base.canonicalize().unwrap(), deep: true, lent: true });
+    let inherited = LocalDoc::loaded(places, Default::default(), &next, Some(folder)).unwrap();
+    assert!(inherited.store.is_some_and(|k| k.ends_with("/b.html")));
+    let _ = std::fs::remove_dir_all(&base);
 }

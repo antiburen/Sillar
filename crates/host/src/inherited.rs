@@ -128,7 +128,7 @@ impl Processes {
             csp: p.tree.policies(),
             isolation: ctx.isolation,
             opener_policy: self.opener_policy(top).filter(|_| beside_top),
-            local: ctx.local.clone(),
+            local: ctx.lent_local(),
         }))
     }
 

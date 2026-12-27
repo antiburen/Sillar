@@ -20,7 +20,7 @@ mod tests;
 mod vcs;
 mod walk;
 
-pub use local::{Folder, Kind};
+pub use local::{Folder, Kind, storage_key};
 pub use names::{valid_name, writable_name};
 pub use places::{Places, Refusal};
 pub use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative};

@@ -224,6 +224,7 @@ impl Processes {
                     isolation: Default::default(),
                     sandbox: 0,
                     local: None,
+                    top_file: ctx.top_file.clone(),
                 };
                 let net = p.net.clone();
                 let start = Start { ctx: hidden, net: &net, creator: lists, inherited, source: source.map(|s| (client.host, s)) };

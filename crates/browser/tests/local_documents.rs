@@ -166,7 +166,7 @@ onload = async () => {
   await di('fetch=' + await fetch('c.js').then(() => 'leido', e => e.name));
   document.cookie = 'a=1';
   await di('cookie=' + document.cookie.length);
-  await di('guardado=' + refused(() => localStorage.length));
+  await di('guardado=' + refused(() => { localStorage.setItem('x', '1'); sessionStorage.setItem('x', '1') }));
   await di('origen=' + self.origin);
   document.title = 'hecho';
 };
@@ -208,7 +208,7 @@ fn a_document_from_disk_runs_and_loads_what_is_beside_it() {
         "lienzo=SecurityError",
         "fetch=TypeError",
         "cookie=0",
-        "guardado=SecurityError",
+        "guardado=no",
         "origen=null",
     ];
     for expected in first {
@@ -533,5 +533,297 @@ fn the_saved_setting_applies_from_the_start() {
     let leaks: Vec<&String> = heard.iter().filter(|h| h.starts_with("FUGA")).collect();
     assert!(leaks.is_empty(), "{leaks:?}");
     round(&heard, 1, true);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- lo que guarda cada archivo ----
+
+/// Escribe y lee lo guardado. Cada orden acaba poniendo su numero en el titulo.
+const STORE: &str = r#"<!doctype html><title>cargando</title>
+<script>
+const open = () => new Promise((ok, no) => {
+  const r = indexedDB.open('base', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('s');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => no(r.error);
+});
+async function leer(n) {
+  try {
+    const db = await open();
+    const v = await new Promise(ok => db.transaction('s').objectStore('s').get('k').onsuccess = e => ok(e.target.result ?? null));
+    db.close();
+    await di(n + ':' + [localStorage.getItem('k'), sessionStorage.getItem('k'), v, self.origin].join());
+  } catch (e) { await di(n + ':' + e.name) }
+  document.title = 'paso-' + n;
+}
+async function escribir(n, value) {
+  try {
+    localStorage.setItem('k', value);
+    sessionStorage.setItem('k', value);
+    const db = await open();
+    const t = db.transaction('s', 'readwrite');
+    t.objectStore('s').put(value, 'k');
+    await new Promise(ok => t.oncomplete = ok);
+    db.close();
+  } catch (e) { await di(n + ':' + e.name) }
+  document.title = 'paso-' + n;
+}
+onstorage = e => { if (e.key === 'ev') { di('evento:' + location.search + ':' + e.newValue); document.title = 'oido-' + e.newValue } };
+document.title = 'listo';
+</script>"#;
+
+/// Lo que hace un marco (o la pagina de la red): dice lo que lee y deja su marca.
+const PROBE: &str = r#"<script>
+(async () => {
+  let ls, db;
+  try { ls = localStorage.getItem('k'); if (NAME === 'web') localStorage.setItem('k', 'web') } catch (e) { ls = e.name }
+  try {
+    db = await new Promise((ok, no) => {
+      const r = indexedDB.open('base', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('s');
+      r.onsuccess = () => r.result.transaction('s').objectStore('s').get('k').onsuccess = e => ok(e.target.result ?? null);
+      r.onerror = () => no(r.error);
+    });
+  } catch (e) { db = e.name }
+  const said = NAME + '=' + ls + '/' + db;
+  if (NAME === 'worker') postMessage(said); else if (parent === self) { await window.di(said); document.title = 'web' } else parent.postMessage(said, '*');
+})();
+</script>"#;
+
+fn probe(name: &str) -> String {
+    format!("<script>const NAME = '{name}';</script>{PROBE}")
+}
+
+/// Los marcos de un archivo, y un hilo suyo.
+const FRAMES: &str = r#"<!doctype html><title>cargando</title><body>
+<script>
+const probe = name => document.getElementById('p').textContent.replace('@', name);
+const got = [];
+onmessage = e => got.push(e.data);
+const frame = set => { const f = document.createElement('iframe'); set(f); document.body.append(f); return f };
+async function marcos(n) {
+  got.length = 0;
+  frame(f => f.srcdoc = probe('srcdoc'));
+  frame(f => { f.sandbox = 'allow-scripts'; f.srcdoc = probe('aislado') });
+  frame(f => { f.sandbox = 'allow-scripts allow-same-origin'; f.srcdoc = probe('mismo') });
+  frame(f => f.src = 'data:text/html,' + encodeURIComponent(probe('data')));
+  // Con un origen opaco el marco queda en blanco: no hay documento que guarde nada.
+  frame(f => f.src = URL.createObjectURL(new Blob([probe('blob')], { type: 'text/html' })));
+  frame(f => f.src = 'marco.html?' + n);
+  frame(f => { f.sandbox = 'allow-scripts'; f.src = 'marco.html?s' + n });
+  const code = probe('worker').replace(/<\/?script>/g, '');
+  new Worker(URL.createObjectURL(new Blob([code]))).onmessage = e => got.push(e.data);
+  const blank = frame(() => {});
+  try { got.push('blank=' + blank.contentWindow.localStorage.getItem('k')) } catch (e) { got.push('blank=' + e.name) }
+  while (got.length < 8) await new Promise(ok => setTimeout(ok, 50));
+  for (const s of got) await di(n + ':' + s);
+  document.title = 'paso-' + n;
+}
+</script>"#;
+
+/// `a.html`, `b.html` y `marcos.html` en `Downloads`, y `c.html` en otra carpeta.
+fn store_folder(tag: &str) -> (PathBuf, PathBuf) {
+    let dir = folder(tag);
+    let home = dir.join("usuario");
+    let docs = home.join("Downloads");
+    for page in [docs.join("a.html"), docs.join("b.html"), home.join("Documents").join("c.html")] {
+        put(page, format!("{SAY}{STORE}").as_bytes());
+    }
+    // El texto de la sonda va en la pagina, con `@` por el nombre.
+    let script = format!("<script id=p type=text/plain></script><script>document.getElementById('p').textContent = {};</script>", js_text(&probe("@")));
+    put(docs.join("marcos.html"), format!("{SAY}{FRAMES}{script}").as_bytes());
+    put(docs.join("marco.html"), probe("archivo").as_bytes());
+    (dir, docs)
+}
+
+/// `text` como cadena de JavaScript dentro de un `<script>`.
+fn js_text(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        match c {
+            '\'' | '\\' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '<' => out.push_str("\\x3c"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// Lo distinto que se oyo con `n`: cada volcado de la consola repite lo anterior de la pestana.
+fn lines<'a>(heard: &'a [String], n: &str) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    for line in heard.iter().filter_map(|h| h.strip_prefix(n)?.strip_prefix(':')) {
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
+}
+
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        match e.path() {
+            p if p.is_dir() => files_under(&p, out),
+            p => out.push(p),
+        }
+    }
+}
+
+/// Cada archivo lee solo lo suyo, se nombre como se nombre; ni otro archivo, ni incognito, ni la
+/// red. Lo escrito sigue al cerrar y abrir.
+#[test]
+fn each_file_keeps_its_own_storage() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (dir, docs) = store_folder("almacen");
+    let port = server(format!("<!doctype html><title>cargando</title>{SAY}{}", probe("web")));
+    let a = file_url(&docs.join("a.html"));
+    let b = file_url(&docs.join("b.html"));
+    let c = file_url(&dir.join("usuario").join("Documents").join("c.html"));
+    // El mismo `a.html`: otras mayusculas, `localhost`, consulta y fragmento.
+    let again = format!(
+        "file://localhost/{}?otra#x",
+        a.trim_start_matches("file:///").to_uppercase().replace("%20", " ").replace(' ', "%20").replace("FILE:", "file:")
+    );
+    let script = format!(
+        "esperar_titulo listo 120\njs escribir(1, 'de-a')\nesperar_titulo paso-1 120\njs leer(2)\nesperar_titulo paso-2 120\nconsola consola.txt\n\
+         navegar {b}\nesperar_titulo listo 120\njs leer(3)\nesperar_titulo paso-3 120\njs escribir(4, 'de-b')\nesperar_titulo paso-4 120\nconsola consola.txt\n\
+         navegar {c}\nesperar_titulo listo 120\njs leer(5)\nesperar_titulo paso-5 120\nconsola consola.txt\n\
+         navegar {again}\nesperar_titulo listo 120\njs leer(6)\nesperar_titulo paso-6 120\nconsola consola.txt\n\
+         navegar http://127.0.0.1:{port}/\nesperar_titulo web 120\nconsola consola.txt\n\
+         orden nueva_incognito\nventana 1\nnavegar {a}\nesperar_titulo listo 120\njs leer(7)\nesperar_titulo paso-7 120\njs escribir(8, 'de-incognito')\nesperar_titulo paso-8 120\njs leer(9)\nesperar_titulo paso-9 120\nconsola consola.txt\n\
+         ventana 0\nnavegar {a}\nesperar_titulo listo 120\njs leer(10)\nesperar_titulo paso-10 120\nconsola consola.txt\nsalir\n"
+    );
+    run(&dir, a.clone(), &script);
+    let heard = said(&dir);
+    for (n, expected) in [
+        ("2", "de-a,de-a,de-a,null"),
+        ("3", ",,,null"),
+        ("5", ",,,null"),
+        ("6", "de-a,de-a,de-a,null"),
+        ("7", ",,,null"),
+        ("9", "de-incognito,de-incognito,de-incognito,null"),
+        ("10", "de-a,de-a,de-a,null"),
+    ] {
+        assert_eq!(lines(&heard, n), [expected], "{n}: {heard:?}");
+    }
+    assert!(heard.iter().any(|h| h == "web=null/null"), "{heard:?}");
+    // Otra vez el navegador: lo de cada uno sigue; la sesion es nueva.
+    let script = format!(
+        "esperar_titulo listo 120\njs leer(11)\nesperar_titulo paso-11 120\nconsola consola.txt\nnavegar {b}\nesperar_titulo listo 120\njs leer(12)\nesperar_titulo paso-12 120\nconsola consola.txt\nsalir\n"
+    );
+    run(&dir, a, &script);
+    let heard = said(&dir);
+    assert_eq!(lines(&heard, "11"), ["de-a,,de-a,null"], "{heard:?}");
+    assert_eq!(lines(&heard, "12"), ["de-b,,de-b,null"], "{heard:?}");
+    // Lo guardado no lleva la ruta en claro.
+    let mut all = Vec::new();
+    files_under(&dir.join("perfil"), &mut all);
+    let stores: Vec<&PathBuf> = all.iter().filter(|p| ["almacen", "idb", "storage"].iter().any(|w| p.to_string_lossy().to_lowercase().contains(w))).collect();
+    assert!(!stores.is_empty(), "{all:?}");
+    for file in all.iter() {
+        let raw = std::fs::read(file).unwrap_or_default();
+        for clear in ["a.html", "b.html", "de-a", "de-b", "de-incognito"] {
+            assert!(!raw.windows(clear.len()).any(|w| w.eq_ignore_ascii_case(clear.as_bytes())), "{clear} en claro en {file:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `srcdoc` y `about:blank` comparten lo de quien los escribe; aislados, `data:`, `blob:` y los
+/// hilos no tienen; otro archivo dentro de un marco, lo suyo.
+#[test]
+fn what_the_frames_of_a_file_can_keep() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (dir, docs) = store_folder("marcos");
+    // Un sitio dentro de un marco no se prueba aqui: la red local no se abre desde un archivo (su
+    // particion, en las pruebas de `sillar-host`).
+    let port = server(format!("<!doctype html><title>cargando</title>{SAY}{}", probe("web")));
+    let page = file_url(&docs.join("marcos.html"));
+    let other = file_url(&docs.join("marcos2.html"));
+    std::fs::copy(docs.join("marcos.html"), docs.join("marcos2.html")).unwrap();
+    let script = format!(
+        "esperar_titulo cargando 120\njs localStorage.setItem('k', 'de-marcos'); document.title = 'escrito'\nesperar_titulo escrito 120\n\
+         js const r = indexedDB.open('base', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => {{ const t = r.result.transaction('s', 'readwrite'); t.objectStore('s').put('de-marcos', 'k'); t.oncomplete = () => document.title = 'puesto' }}\nesperar_titulo puesto 120\n\
+         js marcos(1)\nesperar_titulo paso-1 180\nconsola consola.txt\n\
+         js document.title = 'viejo'; location.reload()\nesperar_titulo cargando 120\njs marcos(2)\nesperar_titulo paso-2 180\nconsola consola.txt\n\
+         navegar {other}\nesperar_titulo cargando 120\njs marcos(3)\nesperar_titulo paso-3 180\nconsola consola.txt\n\
+         navegar http://127.0.0.1:{port}/\nesperar_titulo web 120\nconsola consola.txt\nsalir\n"
+    );
+    run(&dir, page, &script);
+    let heard = said(&dir);
+    let mine = [
+        "srcdoc=de-marcos/de-marcos",
+        "mismo=de-marcos/de-marcos",
+        "blank=de-marcos",
+        "aislado=SecurityError/SecurityError",
+        "data=SecurityError/SecurityError",
+        // Un hilo de `blob:`: sin `localStorage` (no existe en un hilo) y sin IndexedDB.
+        "worker=ReferenceError/SecurityError",
+        "archivo=null/null",
+        "archivo=SecurityError/SecurityError",
+    ];
+    for expected in mine {
+        assert!(lines(&heard, "1").contains(&expected), "falta {expected}: {heard:?}");
+    }
+    assert!(!heard.iter().any(|h| h.contains("blob=")), "{heard:?}");
+    // Recargado sigue; otro archivo con lo mismo, lo suyo.
+    assert!(lines(&heard, "2").contains(&"srcdoc=de-marcos/de-marcos"), "{heard:?}");
+    assert!(lines(&heard, "3").contains(&"srcdoc=null/null"), "{heard:?}");
+    assert!(heard.iter().any(|h| h == "web=null/null"), "{heard:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// El evento `storage` llega a los documentos del mismo archivo y a ningun otro.
+#[test]
+fn storage_events_stay_within_the_file() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (dir, docs) = store_folder("eventos");
+    let a = file_url(&docs.join("a.html"));
+    let b = file_url(&docs.join("b.html"));
+    let script = format!(
+        "esperar_titulo listo 120\ntecla ctrl+t\nnavegar {a}?dos\nesperar_titulo listo 120\ntecla ctrl+t\nnavegar {b}?tres\nesperar_titulo listo 120\n\
+         tecla ctrl+1\njs localStorage.setItem('ev', 'x')\ntecla ctrl+2\nesperar_titulo oido-x 120\nconsola consola.txt\n\
+         tecla ctrl+3\njs localStorage.setItem('ev', 'y'); di('tres:' + document.title + ':' + localStorage.getItem('ev')); document.title = 'fin'\nesperar_titulo fin 120\nconsola consola.txt\n\
+         tecla ctrl+2\njs di('dos:' + localStorage.getItem('ev')); document.title = 'fin'\nesperar_titulo fin 120\nconsola consola.txt\nsalir\n"
+    );
+    run(&dir, a.clone(), &script);
+    let heard = said(&dir);
+    assert!(heard.iter().any(|h| h == "evento:?dos:x"), "{heard:?}");
+    assert!(heard.iter().any(|h| h == "tres:listo:y"), "{heard:?}");
+    assert!(heard.iter().any(|h| h == "dos:x"), "{heard:?}");
+    assert!(!heard.iter().any(|h| h.ends_with(":y") && h.starts_with("evento")), "{heard:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// «Borrar los datos» de un archivo borra lo suyo y lo de sus marcos, no lo de los demas; «Borrar
+/// datos de navegacion», lo de todos.
+#[test]
+fn clearing_data_takes_the_files_too() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (dir, docs) = store_folder("borrar");
+    let a = file_url(&docs.join("a.html"));
+    let b = file_url(&docs.join("b.html"));
+    let script = format!(
+        "esperar_titulo listo 120\njs escribir(1, 'de-a')\nesperar_titulo paso-1 120\n\
+         navegar {b}\nesperar_titulo listo 120\njs escribir(2, 'de-b')\nesperar_titulo paso-2 120\n\
+         navegar {a}\nesperar_titulo listo 120\norden borrar_sitio\njs document.title = 'viejo'; location.reload()\nesperar_titulo listo 120\njs leer(3)\nesperar_titulo paso-3 120\nconsola consola.txt\n\
+         navegar {b}\nesperar_titulo listo 120\njs leer(4)\nesperar_titulo paso-4 120\nconsola consola.txt\n\
+         orden borrar_datos\ntecla ctrl+t\nnavegar {a}\nesperar_titulo listo 120\njs leer(5)\nesperar_titulo paso-5 120\nconsola consola.txt\nsalir\n"
+    );
+    run(&dir, a.clone(), &script);
+    let heard = said(&dir);
+    assert_eq!(lines(&heard, "3"), [",,,null"], "{heard:?}");
+    assert_eq!(lines(&heard, "4"), ["de-b,de-b,de-b,null"], "{heard:?}");
+    assert_eq!(lines(&heard, "5"), [",,,null"], "{heard:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

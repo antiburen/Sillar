@@ -868,7 +868,10 @@ pub mod frame_features {
     pub const SYNC_XHR: u32 = 1 << 20;
     /// La politica de permisos del documento incluye `screen-wake-lock`.
     pub const WAKE_LOCK: u32 = 1 << 21;
-    pub const ALL: u32 = ((1 << 19) - 1) | SYNC_XHR | WAKE_LOCK;
+    /// Es del disco (o lo escribio uno que lo es) y guarda `localStorage`, `sessionStorage` e
+    /// IndexedDB aunque su origen sea opaco. El navegador decide con que clave.
+    pub const FILE_STORAGE: u32 = 1 << 22;
+    pub const ALL: u32 = ((1 << 19) - 1) | SYNC_XHR | WAKE_LOCK | FILE_STORAGE;
 }
 
 /// Lo que el usuario ya decidio sobre los permisos de un sitio, en una palabra: dos bits por

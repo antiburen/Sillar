@@ -54,6 +54,7 @@ fn local_doc(port: u16) -> DocContext {
         policy: Default::default(),
         sandbox: 0,
         local: None,
+        top_file: None,
     }
 }
 

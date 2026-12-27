@@ -30,7 +30,7 @@ use sillar_crypto::Hash;
 use sillar_engine::Page;
 use sillar_engine::host as e;
 use sillar_gfx::IRect;
-use sillar_protocol as p;
+use sillar_protocol::{self as p, frame_features::FILE_STORAGE};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
@@ -1595,7 +1595,7 @@ impl PageEngine for Engine {
                 Some(c) => {
                     self.page.set_visited_links(c.visited);
                     s.origin = origin.as_ref().map(|o| o.serialize()).unwrap_or_default();
-                    s.storage_allowed = c.enabled && !c.data_blocked && origin.as_ref().is_some_and(|o| !o.is_opaque());
+                    s.storage_allowed = c.enabled && !c.data_blocked && origin.as_ref().is_some_and(|o| !o.is_opaque() || c.features & FILE_STORAGE != 0);
                     // Bloqueadas por ser de terceros: el navegador solo manda las particionadas.
                     s.cookies_allowed = c.cookies_allowed;
                     s.jar.load(c.cookies);

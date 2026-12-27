@@ -76,6 +76,9 @@ pub struct DocContext {
     pub sandbox: u32,
     /// Si es del disco (`file:`) o lo escribio uno que lo es: que puede leer de el.
     pub local: Option<crate::LocalDoc>,
+    /// La clave del archivo del documento de arriba, si es del disco: lo que guarda un marco va
+    /// particionado por ella, como por el sitio de arriba.
+    pub top_file: Option<std::sync::Arc<str>>,
 }
 
 impl DocContext {
@@ -98,6 +101,8 @@ impl DocContext {
             | bit(Feature::Magnetometer, p::frame_features::MAGNETOMETER)
             | bit(Feature::SyncXhr, p::frame_features::SYNC_XHR)
             | bit(Feature::ScreenWakeLock, p::frame_features::WAKE_LOCK)
+            // Un documento del disco guarda aunque su origen sea opaco.
+            | self.file_store().map_or(0, |_| p::frame_features::FILE_STORAGE)
     }
 
     /// URL con la que el documento usa la red, las cookies y las politicas: la suya o, si no
@@ -1032,6 +1037,7 @@ mod tests {
             policy: Default::default(),
             sandbox: 0,
             local: None,
+            top_file: None,
         }
     }
 

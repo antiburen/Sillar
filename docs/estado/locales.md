@@ -38,11 +38,33 @@ demás: ni `fetch`/XHR/CORS a `file:`, ni leer el contenido de lo cargado, ni na
 **Cuándo vale.** Ponerlo, para los documentos que se carguen o recarguen después: los ya abiertos no ganan acceso. Quitarlo,
 al momento también para los abiertos (lo ya cargado en la página se queda; las peticiones nuevas se niegan).
 
+## Lo que guarda cada archivo
+
+`localStorage`, `sessionStorage` e IndexedDB funcionan, con la cuota de un sitio. Chrome comparte un solo almacén entre todos
+los archivos (b.html lee lo que guardó a.html de otra carpeta); aquí **cada archivo tiene el suyo** y no lo lee ningún otro
+archivo ni ninguna web. El origen de sus scripts sigue siendo opaco (`origin` es `"null"`).
+
+- **Clave.** La calcula el navegador al cargar el documento (`store_key` en `host/src/local_files.rs`): `file:///` más la ruta
+  resuelta del archivo (mayúsculas, nombres cortos, enlaces y `file://localhost/` dan la misma; `?` y `#` no cuentan). Ningún
+  mensaje del renderer la lleva. No la puede dar un sitio, cuyo origen es `http(s)://…` o `null`.
+- **Sin almacén:** rutas de red o que no se resuelven, flujos, nombres que no son texto, listados de carpeta, `data:`, `blob:`,
+  los hilos, y `sandbox` sin `allow-same-origin`. `srcdoc` y `about:blank` comparten el de quien los escribe, si lo tiene.
+- **Marcos.** Lo de un marco va particionado por el archivo de arriba, como por el sitio de arriba: otro archivo dentro de un
+  marco y un sitio dentro de un marco guardan aparte bajo cada archivo. Sus marcos de la red van en procesos de ese archivo.
+- **Lo demás es lo de los sitios:** se guardan cifrados en el perfil (la ruta no queda en claro), en incógnito solo en memoria,
+  el evento `storage` llega a los documentos del mismo archivo, «Borrar datos de navegación» los borra, «Borrar datos de este
+  archivo» (información de la página) borra los de uno, y «borrar al cerrar» les aplica el ajuste general (no hay regla por
+  archivo). Sillar no tiene una lista de datos por sitio, así que tampoco por archivo.
+- **Límite conocido:** la clave es la ruta. Si otro archivo sustituye a uno en la misma ruta, hereda lo guardado. No hay forma
+  barata y sólida de evitarlo: el identificador del archivo cambia cuando un editor guarda escribiendo uno nuevo y renombrando,
+  y la fecha de creación se conserva al reemplazar (túnel de NTFS), así que ni detecta el cambio ni deja editar y recargar.
+  Mover o renombrar un archivo le deja sin lo guardado.
+- La cabecera `Clear-Site-Data` de un sitio dentro de un marco de un archivo no borra lo que ese marco guardó bajo el
+  archivo («Borrar datos de este archivo» y «Borrar datos de navegación» sí).
+
 **Lo que Chrome permite y aquí no**, por tener origen opaco:
 
-- `localStorage` y `sessionStorage` lanzan `SecurityError`, igual que IndexedDB, Cache Storage, los locks, OPFS y los service
-  workers. **Es la diferencia que más páginas rompe**: la que toca `localStorage` al empezar deja de ejecutar ese script.
-  Darles un almacén por archivo es una decisión de producto pendiente.
+- Cache Storage, los locks, OPFS y los service workers lanzan `SecurityError`, y los hilos no tienen IndexedDB.
 - Los permisos (ubicación, cámara, portapapeles...) no se conceden ni se preguntan.
 - `location.origin` es `null` (Chrome: `file://`).
 

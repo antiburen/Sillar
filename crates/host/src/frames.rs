@@ -884,9 +884,10 @@ impl Processes {
             redirected: false,
         };
         let isolation = Isolation::frame(&pctx.isolation, &url, &sillar_net::Headers::new());
-        let local = pctx.local.clone().filter(|_| url.as_str() == "about:srcdoc");
+        let local = pctx.lent_local().filter(|_| url.as_str() == "about:srcdoc");
         let ctx = DocContext {
             local,
+            top_file: pctx.top_file.clone(),
             url,
             origin: pctx.origin.clone(),
             top_site: pctx.top_site.clone(),
@@ -925,6 +926,7 @@ impl Processes {
         };
         let ctx = DocContext {
             local: inherited.local().cloned(),
+            top_file: pctx.top_file.clone(),
             isolation: Isolation::frame(&pctx.isolation, &url, &sillar_net::Headers::new()),
             url,
             origin: inherited.origin().clone(),
@@ -1225,7 +1227,13 @@ impl Processes {
         } else if inherits_process {
             self.page_key(parent)?.clone()
         } else {
-            SiteKey::for_frame(&ctx.url, &ctx.top_site, net.incognito)
+            let mut key = SiteKey::for_frame(&ctx.url, &ctx.top_site, net.incognito);
+            // Bajo un documento del disco, cada archivo aparte: sus marcos de la red no comparten
+            // proceso (ni las copias de lo guardado) con los de otro.
+            if let Some(top) = ctx.top_file.as_ref().filter(|_| !key.is_local()) {
+                key.within = Some(top.to_string());
+            }
+            key
         };
         // El visor de PDF no ejecuta scripts: su proceso no entra en los grupos aislados.
         if ctx.isolation.cluster && !inherits_process && inherited.is_none() && !pdf {
@@ -1659,6 +1667,7 @@ impl Processes {
                 let isolation = Isolation::frame(&pctx.isolation, &url, &head.headers);
                 let ctx = DocContext {
                     local: None,
+                    top_file: pctx.top_file.clone(),
                     origin: url.origin(),
                     top_site: pctx.top_site.clone(),
                     top_origin: pctx.top_origin.clone(),

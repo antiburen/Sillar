@@ -261,6 +261,7 @@ pub const CONN_INTERNAL: &Text = &Text::new("Estás viendo una página interna d
 pub const CERTIFICATE: &Text = &Text::new("Certificado", "Certificate");
 pub const PROTOCOL: &Text = &Text::new("Protocolo:", "Protocol:");
 pub const CLEAR_SITE_DATA: &Text = &Text::new("Borrar datos de este sitio", "Delete data for this site");
+pub const CLEAR_FILE_DATA: &Text = &Text::new("Borrar datos de este archivo", "Delete data for this file");
 pub const RESET_PERMISSIONS: &Text = &Text::new("Restablecer permisos", "Reset permissions");
 pub const JAVASCRIPT: &Text = &Text::new("JavaScript", "JavaScript");
 pub const SET_JAVASCRIPT: &Text = &Text::new("Permitir que los sitios ejecuten JavaScript", "Sites can use JavaScript");
@@ -744,6 +745,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("CERTIFICATE", CERTIFICATE),
     ("PROTOCOL", PROTOCOL),
     ("CLEAR_SITE_DATA", CLEAR_SITE_DATA),
+    ("CLEAR_FILE_DATA", CLEAR_FILE_DATA),
     ("RESET_PERMISSIONS", RESET_PERMISSIONS),
     ("JAVASCRIPT", JAVASCRIPT),
     ("SET_JAVASCRIPT", SET_JAVASCRIPT),

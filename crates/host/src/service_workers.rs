@@ -498,6 +498,8 @@ impl Processes {
         let (top_site, top_origin) = if own.serialize() == key.0 { (own, origin.clone()) } else { (info.top_site.clone(), info.top_origin.clone()) };
         let policy = sillar_net::permissions_policy::Policy::top(&sillar_net::Headers::new(), &origin);
         Some(DocContext {
+            // La particion de un marco bajo un documento del disco es su archivo.
+            top_file: key.0.starts_with("file:").then(|| key.0.as_str().into()),
             url: url.clone(),
             origin,
             top_site,

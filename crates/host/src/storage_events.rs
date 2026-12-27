@@ -44,33 +44,44 @@ pub(crate) fn is_write(op: &StorageOp) -> bool {
 }
 
 /// Particion del `sessionStorage` de un marco de otro sitio que su pestana: no comparte el de los
-/// documentos de ese origen que si son del sitio de arriba. Los demas, vacia.
+/// documentos de ese origen que si son del sitio de arriba. Los demas, vacia. Bajo un documento del
+/// disco el sitio de arriba es su archivo.
 pub(crate) fn session_partition(framed: bool, c: &DocContext) -> String {
-    if framed && Site::from_origin(&c.origin) != c.top_site { c.top_site.serialize() } else { String::new() }
+    match &c.top_file {
+        _ if !framed => String::new(),
+        Some(file) if c.store_origin().as_deref() == Some(&**file) => String::new(),
+        Some(file) => file.to_string(),
+        None if Site::from_origin(&c.origin) != c.top_site => c.top_site.serialize(),
+        None => String::new(),
+    }
 }
 
 impl PageState {
     /// El almacen del area de su documento (`session`: el de la pestana), su particion en el y el
     /// documento. `None`: no tiene.
-    pub(crate) fn area_of(&self, session: bool) -> Option<(&Arc<LocalStorage>, String, &DocContext)> {
-        let c = self.ctx.as_ref().filter(|c| !c.origin.is_opaque() && !self.data_blocked)?;
+    pub(crate) fn area_of(&self, session: bool) -> Option<(&Arc<LocalStorage>, String, String, &DocContext)> {
+        let c = self.ctx.as_ref().filter(|_| !self.data_blocked)?;
+        let origin = c.store_origin()?;
         if session {
-            Some((self.session_storage.as_ref()?, session_partition(self.tree.link.is_some(), c), c))
+            Some((self.session_storage.as_ref()?, session_partition(self.tree.link.is_some(), c), origin, c))
         } else {
-            Some((&self.net.storage, storage_partition(c, &self.net), c))
+            Some((&self.net.storage, storage_partition(c, &self.net), origin, c))
         }
     }
 
     /// El `sessionStorage` que ve su documento.
     pub(crate) fn session_area(&self) -> Option<StorageItems> {
-        let (store, partition, c) = self.area_of(true)?;
-        Some(store.area(&partition, &c.origin.serialize()))
+        let (store, partition, origin, _) = self.area_of(true)?;
+        Some(store.area(&partition, &origin))
     }
 
     /// Lo que va en el contexto de su documento.
     pub(crate) fn session_view(&self) -> Option<SessionStorageView> {
-        let (store, partition, c) = self.area_of(true)?;
-        let items = store.area(&partition, &c.origin.serialize());
+        let (store, partition, origin, c) = self.area_of(true)?;
+        let items = store.area(&partition, &origin);
+        // La particion es para el renderer solo una etiqueta: la de un archivo llevaria su ruta a un
+        // marco que no tiene por que saberla.
+        let partition = if c.top_file.is_some() && !partition.is_empty() { "file".into() } else { partition };
         Some(SessionStorageView { kept: true, area: store.id(), partition, items })
     }
 }
@@ -142,8 +153,8 @@ impl Processes {
     /// Quien escribe con el documento que `page` tiene ahora; `None` si no tiene `localStorage`.
     fn storage_writer(&self, page: PageId, session: bool) -> Option<Writer> {
         let p = self.pages.get(&page)?;
-        let (store, partition, c) = p.area_of(session)?;
-        Some(Writer { doc: p.doc, store: store.clone(), partition, origin: c.origin.serialize(), url: c.url.as_str().to_string(), session })
+        let (store, partition, origin, c) = p.area_of(session)?;
+        Some(Writer { doc: p.doc, store: store.clone(), partition, origin, url: c.url.as_str().to_string(), session })
     }
 
     /// Cuenta lo que el usuario haya borrado desde la ultima vez: las copias se vacian, sin evento.
@@ -171,8 +182,8 @@ impl Processes {
     fn area_documents(&self, store: &Arc<LocalStorage>, partition: &str, origin: &str, session: bool) -> BTreeMap<u32, Vec<(PageId, DocumentId)>> {
         let mut to: BTreeMap<u32, Vec<(PageId, DocumentId)>> = BTreeMap::new();
         for (&page, p) in &self.pages {
-            let Some((mine, part, c)) = p.area_of(session) else { continue };
-            if Arc::ptr_eq(mine, store) && part == partition && c.origin.serialize() == origin {
+            let Some((mine, part, of, _)) = p.area_of(session) else { continue };
+            if Arc::ptr_eq(mine, store) && part == partition && of == origin {
                 to.entry(p.host).or_default().push((page, p.doc));
             }
         }

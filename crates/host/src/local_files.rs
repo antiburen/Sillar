@@ -9,9 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use sillar_fsaccess::{Folder, Kind, Places};
 use sillar_net::{LocalFolder, LocalRead, ResponseHead};
+use sillar_protocol::PageId;
 use sillar_url::Url;
 
 use crate::host::{DocContext, Processes};
+use sillar_protocol::sandbox;
 
 /// El ajuste «que pueden leer los archivos locales». Sin la clave, o con otro valor que 1, solo su
 /// carpeta.
@@ -29,6 +31,16 @@ pub fn set_all_disk_setting(permissions: &mut Vec<(String, u32)>, on: bool) {
     }
 }
 
+/// Con que se guardan `localStorage`, `sessionStorage` e IndexedDB del documento de `url`: la ruta
+/// de verdad de su archivo (ver [`sillar_fsaccess::storage_key`]). El renderer no la manda ni la
+/// elige. `None`: no guarda.
+fn store_key(url: &Url) -> Option<Arc<str>> {
+    if url.scheme() != "file" || url.path().ends_with('/') {
+        return None;
+    }
+    sillar_fsaccess::storage_key(&sillar_net::file_path(url).ok()?).map(Into::into)
+}
+
 /// Lo que puede leer un documento del disco.
 #[derive(Clone, Debug)]
 pub struct LocalDoc {
@@ -38,6 +50,8 @@ pub struct LocalDoc {
     all_disk: bool,
     /// El ajuste de ahora: quitarlo vale tambien para lo que ya esta abierto.
     setting: Arc<AtomicBool>,
+    /// Con que se guarda lo suyo (ver [`store_key`]) y, arriba, lo de sus marcos.
+    pub(crate) store: Option<Arc<str>>,
 }
 
 impl LocalDoc {
@@ -55,7 +69,9 @@ impl LocalDoc {
             }
         };
         let all_disk = setting.load(Ordering::Relaxed);
-        Some(LocalDoc { places, folder, all_disk, setting })
+        // La suya, no la de quien lo pidio.
+        let store = store_key(url);
+        Some(LocalDoc { places, folder, all_disk, setting, store })
     }
 
     /// El archivo que responde a `url` pedida para `kind`, si este documento puede leerlo.
@@ -78,6 +94,32 @@ impl LocalDoc {
 }
 
 impl DocContext {
+    /// La clave con la que se guarda lo de un documento del disco, o de uno que el escribio, que
+    /// conserva su origen: aislado sin `allow-same-origin`, no guarda.
+    pub(crate) fn file_store(&self) -> Option<&Arc<str>> {
+        let kept = self.origin.is_opaque() && sandbox::allows(self.sandbox, sandbox::SAME_ORIGIN);
+        self.local.as_ref()?.store.as_ref().filter(|_| kept)
+    }
+
+    /// El origen con el que se guardan `localStorage`, `sessionStorage` e IndexedDB del documento:
+    /// el suyo, o la clave de su archivo. `None`: no tiene.
+    pub(crate) fn store_origin(&self) -> Option<String> {
+        match self.origin.is_opaque() {
+            true => self.file_store().map(|k| k.to_string()),
+            false => Some(self.origin.serialize()),
+        }
+    }
+
+    /// Lo del disco que recibe un documento que este escribe (`about:blank`, `srcdoc`): puede
+    /// guardar solo si quien lo escribe puede.
+    pub(crate) fn lent_local(&self) -> Option<LocalDoc> {
+        let kept = self.file_store().is_some();
+        self.local.clone().map(|mut l| {
+            l.store = l.store.filter(|_| kept);
+            l
+        })
+    }
+
     /// El archivo al que este documento puede llevar una ventana o un marco con `url`.
     pub(crate) fn local_target(&self, url: &Url) -> Option<LocalRead> {
         self.local.as_ref()?.read(url, Kind::Document)
@@ -85,6 +127,11 @@ impl DocContext {
 }
 
 impl Processes {
+    /// La clave con la que guarda el documento de `page`, si es del disco.
+    pub fn file_store_of(&self, page: PageId) -> Option<String> {
+        Some(self.pages.get(&page)?.ctx.as_ref()?.file_store()?.to_string())
+    }
+
     /// Lo que puede leer el documento de `head`: lo de quien lo pidio, si fue un documento del
     /// disco, o, si lo abrio el usuario, su carpeta.
     pub(crate) fn local_document(&mut self, head: &ResponseHead) -> Option<LocalDoc> {

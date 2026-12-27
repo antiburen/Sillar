@@ -1460,7 +1460,8 @@ impl Processes {
         let top_site = inherited.as_ref().and_then(|_| Url::parse(&top_origin.serialize()).ok()).map_or_else(|| Site::from_url(&url), |u| Site::from_url(&u));
         let address_space = inherited.as_ref().map_or(head.address_space, |i| i.address_space());
         let shown = origin.clone();
-        p.ctx = Some(DocContext { top_site, top_origin, origin, address_space, url, isolation, policy, sandbox, local });
+        let top_file = local.as_ref().and_then(|l| l.store.clone());
+        p.ctx = Some(DocContext { top_site, top_origin, origin, address_space, url, isolation, policy, sandbox, local, top_file });
         // La ventana ya enseña otro documento: se dice antes de cualquier salida de aqui, y antes
         // de que ese documento reciba nada. Primero el grupo, que la politica puede cambiar; luego
         // lo que sabe de su direccion quien la abrio.
@@ -3208,11 +3209,9 @@ impl Processes {
             }
             B::Storage { request, op, .. } if storage_events::is_write(&op) => self.storage_message(host_id, page, false, request, &op),
             B::Storage { request, op, .. } => {
-                let result = match &p.ctx {
-                    Some(c) if !c.origin.is_opaque() && !p.data_blocked => {
-                        p.net.storage.apply(&storage_access::storage_partition(c, &p.net), &c.origin.serialize(), &op)
-                    }
-                    _ => sillar_protocol::StorageResult::Failed {},
+                let result = match p.ctx.as_ref().filter(|_| !p.data_blocked).and_then(|c| Some((c, c.store_origin()?))) {
+                    Some((c, origin)) => p.net.storage.apply(&storage_access::storage_partition(c, &p.net), &origin, &op),
+                    None => sillar_protocol::StorageResult::Failed {},
                 };
                 let _ = self.send(host_id, ToRenderer::StorageReply { page, request, result });
             }

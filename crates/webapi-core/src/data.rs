@@ -329,7 +329,8 @@ pub fn storage_changed(cx: &Cx, session: bool, key: Option<String>, old: Option<
 #[doc(hidden)] // interno de sillar-webapi
 pub fn storage(cx: &Cx, rt: &mut Runtime, kind: StorageKind) -> HostResult {
     let key = if kind == StorageKind::Local { "localStorage" } else { "sessionStorage" };
-    let opaque = cx.page.borrow().origin().is_opaque();
+    // Uno del disco (o lo que escribe) tiene origen opaco y puede guardar: lo decide quien lo atiende.
+    let opaque = cx.page.borrow().origin().is_opaque() && !matches!(cx.page.borrow().url.scheme(), "file" | "about");
     if opaque {
         return Err(dom_err(cx, rt, "SecurityError", &format!("Failed to read the '{key}' property from 'Window': Access is denied for this document.")));
     }

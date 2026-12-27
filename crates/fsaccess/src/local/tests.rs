@@ -253,3 +253,43 @@ fn the_whole_disk_does_not_follow_junctions() {
     assert_eq!(ask_disk(&d, &places, "home/Downloads", &link.join("secret.png"), Kind::Image, true), Err(WalkError::NotFound));
     let _ = std::fs::remove_dir(&link);
 }
+
+/// Se nombre como se nombre, un archivo es el mismo y ningun otro da lo que da el; una carpeta,
+/// un flujo o la red no son ninguno.
+#[test]
+fn a_document_is_recognized_by_its_real_path() {
+    use super::{key_of, storage_key};
+    let d = Disk::new("identity");
+    let plain = |p: &Path| PathBuf::from(p.to_string_lossy().trim_start_matches("\\\\?\\"));
+    let downloads = plain(&d.at("home/Downloads"));
+    std::fs::create_dir_all(downloads.join("sub")).unwrap();
+    for name in ["c#1%25.html", "sub/page.html"] {
+        std::fs::write(downloads.join(name), "x").unwrap();
+    }
+    let page = downloads.join("page.html");
+    let key = storage_key(&page).expect("un archivo");
+    assert!(key.starts_with("file://") && key.ends_with("/page.html") && !key.contains('\\'), "{key}");
+    let odd = storage_key(&downloads.join("c#1%25.html")).expect("un archivo");
+    assert!(odd.ends_with("/c%231%2525.html"), "{odd}");
+    for other in [downloads.join("sub").join("page.html"), downloads.join("a.js"), downloads.join("c#1%25.html")] {
+        assert!(storage_key(&other).is_some_and(|k| k != key), "{other:?}");
+    }
+    let mut none = vec![downloads.clone(), downloads.join("no-esta.html"), PathBuf::from("relativa.html")];
+    // Con `..` no llega (la URL ya lo resolvio): si llegara, ninguno.
+    none.push(downloads.join("sub").join("..").join("page.html"));
+    if cfg!(windows) {
+        assert_eq!(storage_key(&downloads.join("PAGE.HTML")), Some(key.clone()), "mayusculas");
+        none.extend(["\\\\servidor\\recurso\\a.html", "\\\\.\\pipe\\x", "\\\\127.0.0.1\\c$\\a.html"].map(PathBuf::from));
+        none.push(PathBuf::from(format!("{}::$DATA", page.display())));
+    }
+    for path in none {
+        assert_eq!(storage_key(&path), None, "{path:?}");
+    }
+    // La de una ruta que no es texto no existe: no se puede confundir con otra.
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let odd = std::ffi::OsString::from_wide(&[u16::from(b'C'), u16::from(b':'), 0x5C, 0xD800]);
+        assert_eq!(key_of(Path::new(&odd)), None);
+    }
+}

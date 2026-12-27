@@ -354,7 +354,10 @@ impl ScriptPolicy {
             if cookies.len() > limits::MAX_COOKIE_STRING {
                 cookies.clear();
             }
-            let (partition, origin) = (crate::frames::storage_access::storage_partition(ctx, net), ctx.origin.serialize());
+        }
+        // Uno del disco no usa la red y si guarda.
+        if let Some(origin) = ctx.store_origin().filter(|_| enabled && !data_blocked) {
+            let partition = crate::frames::storage_access::storage_partition(ctx, net);
             if let StorageResult::Keys { keys } = net.storage.apply(&partition, &origin, &StorageOp::Keys {}) {
                 let mut bytes = 0;
                 for key in keys {
@@ -553,6 +556,7 @@ mod tests {
                 policy: Default::default(),
                 sandbox: 0,
                 local: None,
+                top_file: None,
             }
         };
         let (a, b) = (ctx("https://a.example/"), ctx("https://b.example/"));
