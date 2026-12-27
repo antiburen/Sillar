@@ -40,6 +40,7 @@
 //! nunca mientras no se pida), `esperar_copia_suelta`,
 //! `portapapeles <texto>` y `portapapeles_ver <archivo>` (el portapapeles en memoria que usan las
 //! paginas en este modo; nunca el del sistema),
+//! `pantalla_simulada <ancho> <alto>`, `tamanos <archivo>`,
 //! `memoria <archivo>`, `informe <archivo>`, `titulo <archivo>`, `gpu <archivo>` (estado del proceso de GPU y como
 //! presenta cada ventana), `gpu_matar` (lo termina como si fallara), `descartar <pestana>`, `cerrar_ventana`, `salir`.
 //! `colgar <archivo>` escribe el archivo y deja la interfaz bloqueada;
@@ -1574,6 +1575,15 @@ impl Runner {
                     }
                     line.push('\n');
                     let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(line.as_bytes()));
+                }
+                // La pantalla completa de una pagina cambia la ventana a este tamano (sin activarla);
+                // sin esta orden, la ventana no cambia.
+                "pantalla_simulada" => app.windows[w].test_screen = Some((num(0) as i32, num(1) as i32)),
+                // Cuantos tamanos se han enviado a la pagina activa.
+                "tamanos" => {
+                    let path = self.path(rest);
+                    let sent = app.windows[w].tab().page.map_or(0, |p| app.s.procs.sizes_sent(p));
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "{sent}"));
                 }
                 // La ventana flotante de un video: tamano, si reproduce y si ensena sus botones.
                 "flotante" => {

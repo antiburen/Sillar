@@ -56,6 +56,31 @@ impl PageFullscreen {
 }
 
 impl BrowserWindow {
+    /// Pone (`on`) o quita la pantalla completa de la ventana para una pagina y apunta ya el tamano
+    /// que le queda: el aviso de Windows (`Resized`) se atiende despues, y calculando la pagina con
+    /// el de antes le llegaba primero un tamano intermedio (la ventana vieja sin las barras, o la
+    /// pantalla entera con ellas), con su relayout y su fotograma.
+    ///
+    /// En modo de prueba no se tapa la pantalla de quien usa el equipo: la ventana solo cambia si el
+    /// guion pidio una pantalla simulada, y sin activarse.
+    fn fill_screen(&mut self, test: bool, on: bool) {
+        if !test {
+            self.win.set_fullscreen(on);
+        } else if let Some((width, height)) = self.test_screen {
+            if on {
+                let r = self.win.outer_rect();
+                self.test_restore = Some(r);
+                self.win.set_outer_rect(sillar_sys::window::Rect::new(r.x, r.y, width, height));
+            } else if let Some(r) = self.test_restore.take() {
+                self.win.set_outer_rect(r);
+            }
+        }
+        let (w, h) = self.win.inner_size();
+        if w > 0 && h > 0 {
+            (self.w, self.h) = (w, h);
+        }
+    }
+
     /// Escape sale de la pantalla completa y suelta el puntero antes que ninguna otra cosa, y la
     /// pagina no ve ni la pulsacion ni el soltado. `true` si la tecla se queda aqui.
     pub(crate) fn fullscreen_key(&mut self, k: &KeyEvent, out: &mut Vec<Cmd>) -> bool {
@@ -141,9 +166,8 @@ impl App {
         win.overlay = None;
         win.focus = Focus::Content;
         win.page_fullscreen = Some(PageFullscreen::new(tab, page, origin, was, self.s.clock.now()));
-        // En modo de prueba no se tapa la pantalla de quien usa el equipo.
-        if !self.s.test && !was {
-            win.win.set_fullscreen(true);
+        if !was {
+            win.fill_screen(self.s.test, true);
         }
         // La respuesta va antes que el tamano nuevo: al verlo (`resize`), la pagina ya sabe que
         // elemento llena la ventana.
@@ -155,8 +179,8 @@ impl App {
     pub(crate) fn leave_page_fullscreen(&mut self, w: usize) {
         let Some(win) = self.windows.get_mut(w) else { return };
         let Some(full) = win.page_fullscreen.take() else { return };
-        if !self.s.test && !full.was {
-            win.win.set_fullscreen(false);
+        if !full.was {
+            win.fill_screen(self.s.test, false);
         }
         self.s.procs.exit_fullscreen(full.page);
         self.resize_active(w);

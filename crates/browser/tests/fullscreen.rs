@@ -184,6 +184,30 @@ fn a_click_fills_the_window_and_the_user_always_gets_out() {
     assert_eq!(screen, want, "registro: {log}");
 }
 
+/// Cuando la ventana cambia de tamano al entrar o salir, la pagina recibe de una vez el tamano
+/// final: ni la ventana vieja sin las barras ni la pantalla con ellas (cada tamano de mas era un
+/// relayout y un fotograma equivocado).
+#[test]
+fn filling_the_screen_resizes_the_page_once_each_way() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let port = server("127.0.0.1", PAGE.to_string());
+    let script = [
+        &format!("pantalla_simulada 1100 700\nnavegar http://127.0.0.1:{port}/\nesperar_carga\nesperar_titulo listo 120\n"),
+        "esperar 500\ntamanos titulos.txt\n",
+        "clic 450 300\nesperar_titulo dentro 120\nesperar 1000\ntitulo titulos.txt\ntamanos titulos.txt\n",
+        "tecla esc\nesperar_titulo fuera 120\nesperar 1000\ntamanos titulos.txt\nsalir\n",
+    ]
+    .concat();
+    let (lines, _, log) = run("tamanos", &script);
+    // Fuera de la pagina, el tamano es el unico que cambia: la ventana de prueba no.
+    assert_eq!(lines.get(1).map(String::as_str), Some("dentro caja false true true"), "registro: {log}");
+    let sent: Vec<u32> = [0, 2, 3].iter().filter_map(|&i| lines.get(i).and_then(|l| l.parse().ok())).collect();
+    assert_eq!(sent.len(), 3, "{lines:?} registro: {log}");
+    assert_eq!([sent[1] - sent[0], sent[2] - sent[1]], [1, 1], "{lines:?} registro: {log}");
+}
+
 /// Un marco de otro sitio con un boton que lo llena y lo vuelve a soltar; cuenta a quien lo
 /// contiene lo que le pasa.
 const CHILD: &str = r#"<!doctype html><body style='margin:0'>

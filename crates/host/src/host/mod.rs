@@ -474,6 +474,8 @@ pub(crate) struct PageState {
     pub(crate) content: Option<Arc<sillar_gfx::Image>>,
     /// La pagina ya pinto en la superficie actual (`content` no es solo lo que habia antes).
     drawn: bool,
+    /// Tamanos enviados a la pagina desde que nacio (lo miran las pruebas).
+    sizes_sent: u32,
     /// Documento del ultimo fotograma recibido: el que el usuario ve. 0 sin ninguno.
     shown: DocumentId,
     /// Desde cuando una pestana sigue ensenando el documento anterior al actual, que aun no ha
@@ -949,6 +951,7 @@ impl Processes {
                 surface: None,
                 content: None,
                 drawn: false,
+                sizes_sent: 0,
                 shown: 0,
                 holding: None,
                 cover: Mutex::default(),
@@ -1751,12 +1754,19 @@ impl Processes {
         p.width = width;
         p.height = height;
         p.scale = scale;
+        p.sizes_sent += 1;
         let visible = p.visible;
         self.send_page(page, ToRenderer::Resize { page, width, height, scale });
         if visible && size_changed {
             self.make_surface(page);
         }
         self.tab_changed(page);
+    }
+
+    /// Cuantos tamanos se han enviado a `page` desde que nacio: cada uno es un relayout.
+    #[doc(hidden)]
+    pub fn sizes_sent(&self, page: PageId) -> u32 {
+        self.pages.get(&page).map_or(0, |p| p.sizes_sent)
     }
 
     /// `visible`: la pagina se muestra. En un marco, que no se muestre no la pone de fondo: eso lo

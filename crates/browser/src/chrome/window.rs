@@ -303,6 +303,10 @@ pub struct BrowserWindow {
     pub page_focus: Option<usize>,
     /// Una pagina ocupa toda la ventana (`requestFullscreen`).
     pub page_fullscreen: Option<PageFullscreen>,
+    /// Solo del modo de prueba: el tamano de la pantalla que se simula para la pantalla completa de
+    /// una pagina (sin ella, la ventana no cambia) y donde estaba la ventana antes.
+    pub(crate) test_screen: Option<(i32, i32)>,
+    pub(crate) test_restore: Option<sillar_sys::window::Rect>,
     pub page_lock: Option<PageLock>,
     pub lock_memory: crate::page_pointer::LockMemory,
     /// La pulsacion de Escape que la termino: su soltado tampoco llega a la pagina.
@@ -385,6 +389,8 @@ impl BrowserWindow {
             gpu_video_boxes: Vec::new(),
             page_focus: None,
             page_fullscreen: None,
+            test_screen: None,
+            test_restore: None,
             page_lock: None,
             lock_memory: Default::default(),
             swallow_escape: false,
