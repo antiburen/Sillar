@@ -719,7 +719,8 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
 fn the_first_picture_of_a_decoder_and_of_a_seek_has_its_time() {
     use rsm_sys_gpu::{Device, Driver, VideoDecoderGpu};
     const FROM: i64 = FRAME * 30;
-    let device = Device::create(Driver::Hardware, true).ok();
+    // Sin tarjeta grafica Windows da una por programa, que no descodifica video.
+    let device = Device::create(Driver::Hardware, true).ok().filter(|d| !d.adapter().is_ok_and(|a| a.software));
     let devices: Vec<Option<&Device>> = std::iter::once(None).chain(device.as_ref().map(Some)).collect();
     for (shape, device) in [Shape::AsWritten, Shape::SetsAfter, Shape::NoDelimiter].into_iter().flat_map(|s| devices.iter().map(move |d| (s, *d))) {
         let store = Arc::new(Store::default());

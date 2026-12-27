@@ -130,7 +130,7 @@ fn pump(p: &mut Processes, mut done: impl FnMut(&Processes, &[PageEvent]) -> boo
     let end = Instant::now() + Duration::from_secs(120);
     let mut all = Vec::new();
     while !done(p, &all) {
-        assert!(Instant::now() < end, "sin respuesta");
+        assert!(Instant::now() < end, "sin respuesta; eventos: {all:?}");
         p.wait(Duration::from_millis(50));
         p.poll(&mut all);
     }
@@ -343,8 +343,11 @@ fn a_renderer_that_opens_handles_without_end_and_never_answers_does_not_stall_th
     let (mut p, page, _) = start("origen");
     p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() });
     // De los miles pedidos se abren los del tope.
-    pump(&mut p, |p, _| said(p, page, "abiertos 256 de 5000"));
+    pump(&mut p, |p, _| said(p, page, "abiertos "));
+    assert!(said(&p, page, "abiertos 256 de 5000"), "{:#?}", p.console(page));
     // Deja de leer y pide cientos de MiB: se le expulsa, y el navegador sigue atendiendo.
+    pump(&mut p, |p, _| said(p, page, "escrito"));
+    assert!(said(&p, page, "escrito true"), "{:#?}", p.console(page));
     let evs = pump(&mut p, |_, e| e.iter().any(|e| matches!(e, PageEvent::Gone { .. })));
     let gone = evs.iter().find_map(|e| match e {
         PageEvent::Gone { page: x, reason } if *x == page => Some(reason.clone()),
@@ -497,7 +500,8 @@ fn hostile_main() -> ! {
             }
             say(format!("abiertos {open} de 5000"));
             ask(6000, FsCall::AccessWrite { handle, offset: 0, data: rsm_protocol::Bytes(vec![1; 1 << 20]) });
-            answered();
+            let done = !matches!(answered(), FsAnswer::Failed { .. });
+            say(format!("escrito {done}"));
             for request in 0..400 {
                 ask(7000 + request, FsCall::AccessRead { handle, offset: 0, len: 1 << 20 });
             }
