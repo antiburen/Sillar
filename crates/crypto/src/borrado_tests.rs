@@ -160,3 +160,13 @@ fn ningun_borrado_depende_de_black_box() {
     }
     assert!(vistos > 30, "no se han mirado las fuentes: {vistos}");
 }
+
+/// Lo que se lee de una privada va desde el principio a algo que se borra al soltarse, tambien si la lectura falla a
+/// medias, y HKDF no deja el sobrante. (Lo que queda en la memoria se mira en `tests/borrado_memoria.rs`, en Linux.)
+#[test]
+fn lo_leido_de_una_privada_no_queda_suelto() {
+    let rsa = include_str!("rsa.rs");
+    exige(rsa, "fn private_from_der(", &["let mut k = vacia(Vec::new(), Vec::new());", "*v = r.uint().ok_or(BAD_DER)?.to_vec();"]);
+    exige(rsa, "fn import_jwk(", &["*v = std::mem::take(&mut jwk_bytes(texto)?.0);"]);
+    exige(include_str!("hmac.rs"), "fn hkdf(", &["wipe(&mut out[len..]);"]);
+}

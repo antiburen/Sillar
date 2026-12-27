@@ -21,11 +21,12 @@ Lo costoso (generar e importar RSA, operaciones con la privada RSA, PBKDF2 con m
 1 MiB) se hace en un grupo de hilos para todo el renderer (la mitad de los nucleos, entre 2 y 8; como mucho 4 a la vez de
 una misma ventana), que atiende las ventanas por turnos; lo demas espera en cola. Las promesas se resuelven en el hilo de la ventana, en el orden en que se pidieron. Por ventana, como mucho 4096
 operaciones pendientes y 256 MiB retenidos por ellas (datos, parametros y la cota de su resultado); lo que se pase da
-`OperationError`, salvo la primera pendiente de la ventana, que siempre pasa. Al cerrar la ventana se descarta lo que no empezo y los hilos tiran lo que tenian a medias. Como CNG hace
+`OperationError`, salvo la primera pendiente de la ventana, que siempre pasa. Al cerrar la ventana se descarta lo que no empezo y los hilos tiran lo que tenian a medias; un PBKDF2 y, sin CNG, una
+generacion RSA se cortan (la generacion mira la bandera en cada candidato y en cada ronda de Miller-Rabin). Como CNG hace
 cada operacion de una vez y no se puede interrumpir, el trabajo de cada una esta acotado: claves HMAC de hasta 64 KiB
 (generadas o derivadas), PBKDF2 con salida de hasta 64 KiB e iteraciones por bloques de salida hasta 2^24 (600.000
-iteraciones de un bloque, lo de los gestores de contrasenas, caben de sobra) y generacion RSA hasta 8192 bits; por encima,
-`OperationError`. Al importar, claves HMAC de hasta 64 KiB y datos de clave (bytes o texto de un JWK) de hasta 1 MiB; por
+iteraciones de un bloque, lo de los gestores de contrasenas, caben de sobra) y generacion RSA hasta 8192 bits, y hasta 4096
+donde no hay hilos (workers y documentos en blanco: alli nadie puede cortarla); por encima, `OperationError`. Al importar, claves HMAC de hasta 64 KiB y datos de clave (bytes o texto de un JWK) de hasta 1 MiB; por
 encima, `DataError`. Chrome no tiene estos topes.
 
 Vectores de Wycheproof por la misma interfaz (`cargo x suites`, `crypto-vectores`): 6970 casos, todos conformes.
@@ -49,7 +50,8 @@ archivos, rellenos, identificadores de dispositivos) pasan a lo propio, que da e
 crea la particion, no se guarda ninguna opaca aparcada, el renderer no arranca y el aviso silencioso se deniega ya. La
 excepcion es el identificador de una entrada del historial, que se queda vacio.
 
-Los topes de PBKDF2, HMAC y RSA de arriba no cambian, y `SubtleCrypto.supports` contesta lo mismo que con CNG.
+Los topes de PBKDF2, HMAC y RSA de arriba no cambian, y `SubtleCrypto.supports` contesta lo mismo que con CNG (tambien
+`true` para generar 8192 bits sin hilos, donde `generateKey` da `OperationError`).
 
 **Datos guardados en Linux: no disponibles** (falta decidir como se guarda la clave del usuario). `seal::protect` y
 `unprotect` contestan que no estan y nada se guarda en claro en su lugar. IndexedDB, Cache Storage, el sistema de
@@ -232,13 +234,15 @@ Windows, antes de conectarlos; no en Linux. `ecpoint.rs` (descompresion) aun lle
   de `n` (publico); la causa es la mas probable, no esta demostrada.
 - **Borrado**: enteros y bytes secretos se borran al soltarse (escritura volatil) y cada operacion publica limpia al
   salir 32 KiB de pila. A diferencia de las curvas, la pila **no se ha barrido** para comprobarlo, y la prueba es del
-  texto: falla si se quita un borrado conocido, no si aparece una copia nueva. No se alcanzan los registros. Fuera de
-  `rsa_privado` quedan copias: exportar monta el DER en un `Vec` que realoja, un DER o JWK que falla a medias suelta
-  partes sin borrar y el texto descifrado se entrega en un `Vec` corriente.
+  texto: falla si se quita un borrado conocido, no si aparece una copia nueva. No se alcanzan los registros. Exportar
+  (PKCS #8 de RSA y EC, y el JSON de `wrapKey`), leer el JSON de `unwrapKey` e importar a medias no dejan copias:
+  los bufers se reservan enteros y lo leido va a algo que se borra (`tests/borrado_memoria.rs` lo mira en la memoria,
+  solo en Linux). Aun quedan copias: el texto descifrado se entrega en un `Vec` corriente, los miembros de un JWK que
+  llega como objeto de la pagina se convierten en el motor, y la pagina tiene las suyas.
 - Medida (release, un hilo, maquina de desarrollo antigua y muy cargada; 2048 / 3072 / 4096 bits): generar (mediana)
   0,2-0,3 s / 0,9 s / 2,7-2,9 s (hasta 9 s); firmar 4,3 / 12 / 32-35 ms; descifrar 4,3-7 / 12 / 33 ms; importar 5,4 / 15
   / 36 ms; verificar 0,15-0,23 / 0,33 / 0,6-0,7 ms. El diseno pedia en 2048 firmar en menos de 3 ms y verificar en menos
-  de 0,1 ms: **aqui no se cumple**. Generar 8192 bits tarda de 20 a 90 s (cinco claves) y no se puede interrumpir.
+  de 0,1 ms: **aqui no se cumple**. Generar 8192 bits tarda de 20 a 90 s (cinco claves).
 - Pruebas: vectores fijos de un modelo propio (firmas exactas, OAEP bueno y malo), fallo inyectado en `dp`, `dq`, `qi` y
   `e`, claves hostiles, primos conocidos, y con `SILLAR_WYCHEPROOF_DIR` las firmas PKCS #1 v1.5 (134), OAEP (366) y la
   primalidad. Sin prueba: el numero de rondas de Miller-Rabin ni la distancia entre `p` y `q` de lo generado (quitar la

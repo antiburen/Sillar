@@ -11,6 +11,8 @@ use sillar_sys::crypto::{RsaPrivate, RsaPublic, RsaSignPad};
 
 /// Mayor modulo que se genera, en bits.
 pub const MAX_GENERATE_BITS: u32 = 8192;
+/// Mayor modulo que se genera fuera de [`stoppable`](crate::stoppable), donde nadie puede parar la operacion.
+const MAX_UNSTOPPABLE_BITS: u32 = 4096;
 /// Mayor modulo que se acepta, en bytes (16384 bits, como Chrome).
 const MAX_MODULUS: usize = 2048;
 /// Mayor exponente publico, en bytes.
@@ -58,8 +60,8 @@ fn algorithm(alg: Alg, n: &[u8], e: &[u8], hash: Hash) -> KeyAlgorithm {
 /// Los bits del modulo que generaria `generateKey` con estos parametros, o por que no puede.
 pub fn check_generate(n: &Normalized) -> Result<u32, Error> {
     let len = n.num("modulusLength").unwrap_or(0);
-    // CNG genera modulos de 512 a 16384 bits en pasos de 64; mas de 8192 puede tardar minutos y no se
-    // puede interrumpir, asi que se generan hasta 8192 (se importan hasta 16384).
+    // CNG genera modulos de 512 a 16384 bits en pasos de 64; mas de 8192 puede tardar minutos, asi que se
+    // generan hasta 8192 (se importan hasta 16384).
     if !(512..=MAX_GENERATE_BITS).contains(&len) || !len.is_multiple_of(64) {
         return Err(Error::Operation("The modulus length is not supported"));
     }
@@ -70,6 +72,11 @@ pub fn check_generate(n: &Normalized) -> Result<u32, Error> {
     Ok(len)
 }
 
+/// Lo que se genera en este hilo: hasta 4096 bits donde no se puede parar (workers y documentos sin hilos).
+fn max_bits_here() -> u32 {
+    if crate::hmac::can_stop() { MAX_GENERATE_BITS } else { MAX_UNSTOPPABLE_BITS }
+}
+
 pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Generated, Error> {
     let (pu, su) = (public_usages(n.alg), private_usages(n.alg));
     if !usages.within(pu.union(su)) {
@@ -77,6 +84,9 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Gen
     }
     let hash = n.hash()?;
     let len = check_generate(n)?;
+    if len > max_bits_here() {
+        return Err(Error::Operation("The modulus length is not supported"));
+    }
     let k = fachada::rsa_generate(len)?;
     let alg = algorithm(n.alg, &k.n, &k.e, hash);
     let public =
@@ -197,12 +207,36 @@ fn private_from_der(body: &[u8]) -> Result<RsaPrivate, Error> {
     if r.small() != Some(0) {
         return Err(BAD_DER);
     }
-    let mut next = || r.uint().map(<[u8]>::to_vec).ok_or(BAD_DER);
-    let (n, e, d, p, q, dp, dq, qi) = (next()?, next()?, next()?, next()?, next()?, next()?, next()?, next()?);
+    // Cada numero entra ya en la clave, que se borra al soltarse: fallar a medias no deja nada leido.
+    let mut k = vacia(Vec::new(), Vec::new());
+    for v in [&mut k.n, &mut k.e, &mut k.d, &mut k.p, &mut k.q, &mut k.dp, &mut k.dq, &mut k.qi] {
+        *v = r.uint().ok_or(BAD_DER)?.to_vec();
+    }
     if !r.is_empty() {
         return Err(BAD_DER);
     }
-    check_private(RsaPrivate { n, e, d, p, q, dp, dq, qi })
+    check_private(k)
+}
+
+/// Una privada sin nada secreto todavia, para rellenarla campo a campo.
+fn vacia(n: Vec<u8>, e: Vec<u8>) -> RsaPrivate {
+    RsaPrivate { n, e, d: Vec::new(), p: Vec::new(), q: Vec::new(), dp: Vec::new(), dq: Vec::new(), qi: Vec::new() }
+}
+
+/// Cota de [`der_privada`]: la version, y de cada numero su contenido y hasta 8 bytes de cabecera y signo.
+fn cota_der(k: &RsaPrivate) -> usize {
+    3 + [&k.n, &k.e, &k.d, &k.p, &k.q, &k.dp, &k.dq, &k.qi].iter().map(|v| v.len() + 8).sum::<usize>()
+}
+
+/// El contenido de `RSAPrivateKey` (RFC 8017, A.1.2).
+fn der_privada(k: &RsaPrivate) -> Secret {
+    // Toda la capacidad de antemano: un `Vec` que crece suelta copias sin borrar.
+    let mut b = Secret(Vec::with_capacity(cota_der(k)));
+    der::uint(&[], &mut b.0);
+    for v in [&k.n, &k.e, &k.d, &k.p, &k.q, &k.dp, &k.dq, &k.qi] {
+        der::uint(v, &mut b.0);
+    }
+    b
 }
 
 pub fn import(format: Format, data: &KeyData, n: &Normalized, extractable: bool, usages: Usages) -> Result<Key, Error> {
@@ -267,8 +301,11 @@ fn import_jwk(j: &Jwk, alg: Alg, hash: Hash, extractable: bool, usages: Usages) 
     if !private {
         return Ok((KeyType::Public, Material::RsaPublic(check_public(&m.0, &e.0)?)));
     }
-    let get = |v: &Option<String>| jwk_bytes(v).map(|s| s.0.clone());
-    let k = RsaPrivate { n: m.0.clone(), e: e.0.clone(), d: get(&j.d)?, p: get(&j.p)?, q: get(&j.q)?, dp: get(&j.dp)?, dq: get(&j.dq)?, qi: get(&j.qi)? };
+    // Como en PKCS #8: cada miembro descodificado pasa a la clave sin copiarse, y ella se borra.
+    let mut k = vacia(m.0.clone(), e.0.clone());
+    for (v, texto) in [(&mut k.d, &j.d), (&mut k.p, &j.p), (&mut k.q, &j.q), (&mut k.dp, &j.dp), (&mut k.dq, &j.dq), (&mut k.qi, &j.qi)] {
+        *v = std::mem::take(&mut jwk_bytes(texto)?.0);
+    }
     Ok((KeyType::Private, Material::RsaPrivate(check_private(k)?)))
 }
 
@@ -283,12 +320,7 @@ pub fn export(format: Format, key: &Key) -> Result<KeyData, Error> {
             Ok(KeyData::Bytes(pkix::spki(pkix::OID_RSA, null, &der::wrap(der::SEQUENCE, &b))))
         }
         (Format::Pkcs8, Material::RsaPrivate(k)) => {
-            let mut b = Secret(Vec::new());
-            der::uint(&[], &mut b.0);
-            for v in [&k.n, &k.e, &k.d, &k.p, &k.q, &k.dp, &k.dq, &k.qi] {
-                der::uint(v, &mut b.0);
-            }
-            let inner = Secret(der::wrap(der::SEQUENCE, &b.0));
+            let inner = Secret(der::wrap(der::SEQUENCE, &der_privada(k).0));
             Ok(KeyData::Bytes(pkix::pkcs8(pkix::OID_RSA, null, &inner.0)))
         }
         (Format::Spki | Format::Pkcs8, _) => Err(Error::InvalidAccess("The key is not of the expected type")),
@@ -392,6 +424,35 @@ mod tests {
         assert!(decrypt(&p, &private, &c).is_err());
         c.truncate(c.len() - 2);
         assert!(decrypt(&p, &private, &c).is_err());
+    }
+
+    /// Los numeros mas largos, con el bit alto puesto (un cero de signo cada uno): el DER cabe en lo reservado.
+    #[test]
+    fn el_der_de_una_privada_no_crece() {
+        let mut k = vacia(vec![0xff; 2048], vec![0xff; 8]);
+        for v in [&mut k.d, &mut k.p, &mut k.q, &mut k.dp, &mut k.dq, &mut k.qi] {
+            *v = vec![0xff; 2048];
+        }
+        let b = der_privada(&k);
+        assert_eq!(b.0.capacity(), cota_der(&k));
+    }
+
+    /// Fuera de `stoppable` (sin otro hilo que la corte) no se genera de mas de 4096 bits.
+    #[test]
+    fn sin_poder_parar_se_genera_hasta_4096() {
+        let params = |bits| {
+            let mut n = Normalized::new(Alg::RsassaPkcs1);
+            n.members = vec![("modulusLength", Value::Num(bits)), ("publicExponent", Value::Bytes(vec![1, 0, 1])), ("hash", Value::Hash(Hash::Sha256))];
+            n
+        };
+        for bits in [4160, MAX_GENERATE_BITS] {
+            let r = generate(&params(bits), false, Usages::of(&[Usage::Sign]));
+            assert_eq!(r.map(|_| ()), Err(Error::Operation("The modulus length is not supported")), "{bits}");
+        }
+        assert_eq!(max_bits_here(), 4096);
+        crate::stoppable(Default::default(), || assert_eq!(max_bits_here(), 8192));
+        // `SubtleCrypto.supports` sigue contestando por el mayor.
+        assert_eq!(check_generate(&params(MAX_GENERATE_BITS)), Ok(8192));
     }
 
     #[test]

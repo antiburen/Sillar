@@ -13,7 +13,7 @@ use crate::num;
 use crate::num::secreto::{
     Mont, Num, cero_bit, dividir, dividir_pequeno, igual_bit, inverso_impar, mcd, menor_bit, mitad_si, producto, restar_si, resto_pequeno, sumar_si,
 };
-use crate::{Error, Secret, op_err};
+use crate::{Error, STOPPED, Secret, op_err};
 
 /// Exponente publico de todo lo que se genera. Es primo.
 const E: u64 = 65537;
@@ -46,8 +46,13 @@ fn bits_desde(x: &[u64], desde: usize) -> u64 {
     cero_bit(suma) ^ 1
 }
 
-/// Miller-Rabin con bases al azar en `[2, w - 2]`, para `w` impar de `bits` bits.
-fn probable_primo(w: &[u64], bits: usize, rondas: usize, azar: &mut Azar) -> Result<bool, Error> {
+/// Si hay que dejarlo ([`stoppable`](crate::stoppable)): error, y lo que hubiera a medias se borra al soltarse.
+fn seguir(parar: &dyn Fn() -> bool) -> Result<(), Error> {
+    if parar() { Err(Error::Operation(STOPPED)) } else { Ok(()) }
+}
+
+/// Miller-Rabin con bases al azar en `[2, w - 2]`, para `w` impar de `bits` bits. `parar` se mira en cada ronda.
+fn probable_primo(w: &[u64], bits: usize, rondas: usize, azar: &mut Azar, parar: &dyn Fn() -> bool) -> Result<bool, Error> {
     let n = w.len();
     let md = Mont::nuevo(w).ok_or_else(|| op_err(()))?;
     let mut menos = Num::de(n, w);
@@ -67,6 +72,7 @@ fn probable_primo(w: &[u64], bits: usize, rondas: usize, azar: &mut Azar) -> Res
     restar_si(&mut menos_uno, &uno, 1);
     let dos = Num::de(n, &[2]);
     for _ in 0..rondas {
+        seguir(parar)?;
         let mut base = None;
         for _ in 0..128 {
             let b = al_azar(n, bits, azar)?;
@@ -93,11 +99,12 @@ fn probable_primo(w: &[u64], bits: usize, rondas: usize, azar: &mut Azar) -> Res
 }
 
 /// Un primo de `bits` bits, al menos `raiz(2) 2^(bits - 1)` y con `p - 1` coprimo con `e` (A.1.3, pasos 4 y 5).
-fn primo(bits: usize, azar: &mut Azar) -> Result<Num, Error> {
+fn primo(bits: usize, azar: &mut Azar, parar: &dyn Fn() -> bool) -> Result<Num, Error> {
     let n = bits.div_ceil(64);
     // La norma corta tras `5 nlen` candidatos; los que no llegan a la raiz de 2 no cuentan, pero tambien se acotan.
     let mut quedan = 10 * bits;
     for _ in 0..64 * bits {
+        seguir(parar)?;
         let mut p = al_azar(n, bits, azar)?;
         p[0] |= 1;
         // `p >= raiz(2) 2^(bits - 1)` es `p^2 >= 2^(2 bits - 1)`: ese bit del cuadrado, a uno.
@@ -111,7 +118,7 @@ fn primo(bits: usize, azar: &mut Azar) -> Result<Num, Error> {
         if PEQUENOS.iter().any(|&d| resto_pequeno(&p, d) == 0) || resto_pequeno(&p, E) == 1 {
             continue;
         }
-        if probable_primo(&p, bits, rondas(bits), azar)? {
+        if probable_primo(&p, bits, rondas(bits), azar, parar)? {
             return Ok(p);
         }
     }
@@ -141,24 +148,24 @@ fn alejados(p: &[u64], q: &[u64], desde: usize) -> bool {
 }
 
 /// Genera una clave de `bits` bits (de 512 a 8192 en pasos de 64). Sus numeros salen con la longitud entera, como los de
-/// CNG: `n` y `d` la del modulo, y `p`, `q`, `dp`, `dq` y `qi` la mitad.
-pub(super) fn generar(bits: u32, azar: &mut Azar) -> Result<RsaPrivate, Error> {
+/// CNG: `n` y `d` la del modulo, y `p`, `q`, `dp`, `dq` y `qi` la mitad. `parar` se mira por candidato y por ronda.
+pub(super) fn generar(bits: u32, azar: &mut Azar, parar: &dyn Fn() -> bool) -> Result<RsaPrivate, Error> {
     if !(512..=crate::rsa::MAX_GENERATE_BITS).contains(&bits) || !bits.is_multiple_of(64) {
         return Err(Error::Operation("The modulus length is not supported"));
     }
     let (bits, mitad) = (bits as usize, bits as usize / 2);
     for _ in 0..8 {
-        let p = primo(mitad, azar)?;
+        let p = primo(mitad, azar, parar)?;
         // A.1.3, 5.4: `|p - q| > 2^(mitad - 100)` (se pide un bit mas).
         let mut q = None;
         for _ in 0..8 {
-            let otro = primo(mitad, azar)?;
+            let otro = primo(mitad, azar, parar)?;
             if alejados(&p, &otro, mitad - 99) {
                 q = Some(otro);
                 break;
             }
         }
-        let Some(q) = q else { break };
+        let Some(q) = q else { continue };
         let k = p.len();
         let (mut p1, mut q1) = (Num::de(k, &p), Num::de(k, &q));
         p1[0] &= !1;

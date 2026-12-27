@@ -322,7 +322,7 @@ fn descifrar_en(clave: &RsaPrivate, h: Hash, etiqueta: &[u8], datos: &[u8]) -> R
 
 #[inline(never)]
 fn generar_en(bits: u32) -> Result<RsaPrivate, Error> {
-    let clave = primos::generar(bits, &mut prim::random)?;
+    let clave = primos::generar(bits, &mut prim::random, &crate::hmac::stop_check())?;
     // Comprobacion de la pareja antes de entregarla: coherente, y lo que hace la privada lo deshace la publica.
     let k = Privada::nueva(&clave).filter(Privada::coherente).ok_or_else(|| op_err(()))?;
     let mut prueba = vec![0x5a; k.k];

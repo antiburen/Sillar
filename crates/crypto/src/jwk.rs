@@ -1,7 +1,7 @@
 //! JSON Web Key (RFC 7517 y 7518): el diccionario `JsonWebKey`, base64url y el paso a JSON y desde
 //! JSON que necesitan `wrapKey` y `unwrapKey`.
 
-use crate::{wipe, wipe_words};
+use crate::{Secret, wipe, wipe_words};
 
 /// Mayor JSON de una clave que se acepta al desenvolver.
 pub const MAX_JSON: usize = 64 * 1024;
@@ -117,8 +117,23 @@ impl Jwk {
 
     /// JSON de la clave (UTF-8), para `wrapKey`.
     pub fn to_json(&self) -> Vec<u8> {
-        let mut o = String::from("{");
-        for (i, (n, v)) in self.entries().into_iter().enumerate() {
+        let entries = self.entries();
+        // El largo exacto de antemano: un texto que crece suelta trozos de la clave sin borrar.
+        let largo: usize = entries
+            .iter()
+            .map(|(n, v)| {
+                // Las comillas del nombre, `:` y la coma o la llave que lo precede.
+                let valor = match v {
+                    JwkValue::Str(s) => json_len(s),
+                    JwkValue::Bool(b) => 5 - usize::from(*b),
+                    JwkValue::List(l) => 1 + l.iter().map(|s| json_len(s) + 1).sum::<usize>() + usize::from(l.is_empty()),
+                };
+                json_len(n) + 2 + valor
+            })
+            .sum();
+        let mut o = String::with_capacity(largo + 1 + usize::from(entries.is_empty()));
+        o.push('{');
+        for (i, (n, v)) in entries.into_iter().enumerate() {
             if i > 0 {
                 o.push(',');
             }
@@ -172,7 +187,12 @@ impl Jwk {
                         jwk.oth = true;
                     }
                     n => match jwk.field_mut(n) {
-                        Some(f) => *f = Some(p.string()?),
+                        // Un miembro repetido: vale el ultimo, y el anterior se borra.
+                        Some(f) => {
+                            if let Some(viejo) = f.replace(p.string()?) {
+                                wipe(&mut viejo.into_bytes());
+                            }
+                        }
                         None => p.skip(0)?,
                     },
                 }
@@ -195,6 +215,18 @@ pub enum JwkValue<'a> {
     Str(&'a str),
     Bool(bool),
     List(&'a [String]),
+}
+
+/// Lo que ocupa [`json_str`].
+fn json_len(s: &str) -> usize {
+    2 + s
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' => 2,
+            c if (c as u32) < 0x20 => 6,
+            c => c.len_utf8(),
+        })
+        .sum::<usize>()
 }
 
 fn json_str(s: &str, o: &mut String) {
@@ -257,9 +289,20 @@ impl Json<'_> {
         self.i += 4;
         u32::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()
     }
+    /// Bytes hasta la comilla que cierra (o hasta el final): cota de lo que ocupa el texto descodificado.
+    fn raw_len(&self) -> usize {
+        let resto = &self.s[self.i..];
+        let mut j = 0;
+        while j < resto.len() && resto[j] != b'"' {
+            j += if resto[j] == b'\\' { 2 } else { 1 };
+        }
+        j.min(resto.len())
+    }
     fn string(&mut self) -> Option<String> {
         self.eat(b'"')?;
-        let mut out = Vec::new();
+        // Puede ser un miembro secreto: reservado entero de antemano, no crece, y si falla a medias se borra.
+        let mut texto = Secret(Vec::with_capacity(self.raw_len()));
+        let out = &mut texto.0;
         loop {
             match self.next()? {
                 b'"' => break,
@@ -294,7 +337,7 @@ impl Json<'_> {
                 c => out.push(c),
             }
         }
-        String::from_utf8(out).ok()
+        String::from_utf8(std::mem::take(out)).map_err(|e| wipe(&mut e.into_bytes())).ok()
     }
     fn string_list(&mut self) -> Option<Vec<String>> {
         self.eat(b'[')?;
@@ -356,7 +399,8 @@ impl Json<'_> {
             return None;
         }
         match self.peek()? {
-            b'"' => self.string().map(|_| ()),
+            // Lo que se salta puede ser secreto (`oth` lleva primos).
+            b'"' => self.string().map(|s| wipe(&mut s.into_bytes())),
             b't' => self.lit(b"true"),
             b'f' => self.lit(b"false"),
             b'n' => self.lit(b"null"),
@@ -472,6 +516,37 @@ mod tests {
         let s = j.to_json();
         assert_eq!(std::str::from_utf8(&s).unwrap(), r#"{"kty":"oct","alg":"A128KW","k":"AAEC","key_ops":["wrapKey"],"ext":true}"#);
         assert_eq!(Jwk::from_json(&s).unwrap(), j);
+    }
+
+    /// Ni al leer ni al escribir crece ningun texto (cada vez que crece suelta lo que tenia sin borrar).
+    #[test]
+    fn los_textos_no_crecen() {
+        let d = "A".repeat(1000);
+        let j = Jwk::from_json(format!(r#"{{"d":"x","kty":"RSA","d":"{d}"}}"#).as_bytes()).unwrap();
+        assert_eq!(j.d.as_ref().map(|s| (s.len(), s.capacity())), Some((1000, 1000)));
+        // Con escapes, lo reservado es lo que ocupaba escrito.
+        let escrito = r#"\u0041\n\\\"\ud83d\ude00\ud800"#.repeat(20);
+        let k = Jwk::from_json(format!(r#"{{"k":"{escrito}"}}"#).as_bytes()).unwrap();
+        let k = k.k.as_ref().unwrap();
+        assert_eq!(*k, "A\n\\\"\u{1F600}\u{FFFD}".repeat(20));
+        assert_eq!(k.capacity(), escrito.len());
+        // Al escribir, el largo justo, tambien con escapes, listas vacias y sin miembros.
+        let mut j = Jwk::default();
+        let justo = |j: &Jwk| {
+            let t = j.to_json();
+            assert_eq!(t.capacity(), t.len(), "{}", String::from_utf8_lossy(&t));
+        };
+        justo(&j);
+        j.key_ops = Some(Vec::new());
+        justo(&j);
+        j.ext = Some(false);
+        j.key_ops = Some(vec!["sign".into(), "a\"b\\c\u{1}\u{e9}".into()]);
+        j.d = Some("A".repeat(1000));
+        j.kty = Some("RSA\n".into());
+        justo(&j);
+        j.ext = Some(true);
+        justo(&j);
+        assert_eq!(Jwk::from_json(&j.to_json()).unwrap(), j);
     }
 
     #[test]

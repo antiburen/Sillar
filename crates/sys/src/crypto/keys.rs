@@ -638,7 +638,9 @@ fn rsa_header(magic: u32, n: &[u8], e: &[u8], p: usize, q: usize) -> Result<Secr
         return Err(INVALID);
     }
     let bits = n.len() * 8 - n[0].leading_zeros() as usize;
-    let mut b = Secret(Vec::new());
+    // Toda la capacidad del bloque privado de antemano (`p`, `q`, `dp`, `dq`, `qi` y `d` van detras): un `Vec` que
+    // crece suelta copias sin borrar.
+    let mut b = Secret(Vec::with_capacity(24 + e.len() + 2 * n.len() + 3 * p + 2 * q));
     for v in [magic, bits as u32, e.len() as u32, n.len() as u32, p as u32, q as u32] {
         b.0.extend_from_slice(&v.to_le_bytes());
     }
@@ -653,6 +655,12 @@ fn rsa_public_key(key: &RsaPublic) -> Result<Key, CryptoError> {
 }
 
 fn rsa_private_key(key: &RsaPrivate) -> Result<Key, CryptoError> {
+    let b = rsa_private_blob(key)?;
+    import_pair(Prov::Rsa, "RSAFULLPRIVATEBLOB", &b.0)
+}
+
+/// El `RSAFULLPRIVATEBLOB` de una clave.
+fn rsa_private_blob(key: &RsaPrivate) -> Result<Secret, CryptoError> {
     let (p, q) = (strip(&key.p), strip(&key.q));
     let nlen = strip(&key.n).len();
     let mut b = rsa_header(0x3341_5352, &key.n, &key.e, p.len(), q.len())?;
@@ -662,7 +670,7 @@ fn rsa_private_key(key: &RsaPrivate) -> Result<Key, CryptoError> {
     left_pad(&key.dq, q.len(), &mut b.0)?;
     left_pad(&key.qi, p.len(), &mut b.0)?;
     left_pad(&key.d, nlen, &mut b.0)?;
-    import_pair(Prov::Rsa, "RSAFULLPRIVATEBLOB", &b.0)
+    Ok(b)
 }
 
 /// Lee un `RSAFULLPRIVATEBLOB`.

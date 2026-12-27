@@ -204,3 +204,13 @@ fn aes_gcm_vector_iv_largo() {
     assert_eq!(c, hex("8ce24998625615b603a033aca13fb894be9112a5c3a211a8ba262a3cca7e2ca701e4a9a4fba43c90ccdcb281d48c7c6fd62875d2aca417034c34aee5"));
     assert_eq!(t.to_vec(), hex("619cc5aefffe0bfa462af43c1699d050"));
 }
+
+/// El bloque privado se reserva entero: si creciera, soltaria copias de `p` y `q` sin borrar.
+#[test]
+fn el_bloque_privado_rsa_no_crece() {
+    for bits in [1024, 2048, 3072] {
+        let k = rsa_generate(bits).unwrap();
+        let b = rsa_private_blob(&k).unwrap();
+        assert_eq!(b.0.capacity(), b.0.len(), "{bits}");
+    }
+}

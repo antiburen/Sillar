@@ -236,13 +236,7 @@ pub fn export(format: Format, key: &Key) -> Result<KeyData, Error> {
         Format::Pkcs8 => {
             need(KeyType::Private)?;
             let d = d.ok_or(op_err(()))?;
-            let mut body = Secret(Vec::new());
-            der::uint(&[1], &mut body.0);
-            der::tlv(der::OCTET_STRING, d, &mut body.0);
-            let mut pubk = Vec::new();
-            der::bits(&point(x, y), &mut pubk);
-            der::tlv(der::CTX1, &pubk, &mut body.0);
-            let inner = Secret(der::wrap(der::SEQUENCE, &body.0));
+            let inner = Secret(der::wrap(der::SEQUENCE, &der_privada(d, x, y).0));
             Ok(KeyData::Bytes(pkix::pkcs8(pkix::OID_EC, params, &inner.0)))
         }
         Format::Jwk => Ok(KeyData::Jwk(Box::new({
@@ -257,6 +251,23 @@ pub fn export(format: Format, key: &Key) -> Result<KeyData, Error> {
             j
         }))),
     }
+}
+
+/// Cota de [`der_privada`]: `d`, las dos coordenadas y las cabeceras.
+fn cota_der(d: &[u8], x: &[u8], y: &[u8]) -> usize {
+    d.len() + x.len() + y.len() + 24
+}
+
+/// El contenido de `ECPrivateKey` (RFC 5915) con su punto publico.
+fn der_privada(d: &[u8], x: &[u8], y: &[u8]) -> Secret {
+    // Toda la capacidad de antemano: un `Vec` que crece tras escribir `d` suelta una copia sin borrar.
+    let mut body = Secret(Vec::with_capacity(cota_der(d, x, y)));
+    der::uint(&[1], &mut body.0);
+    der::tlv(der::OCTET_STRING, d, &mut body.0);
+    let mut pubk = Vec::new();
+    der::bits(&point(x, y), &mut pubk);
+    der::tlv(der::CTX1, &pubk, &mut body.0);
+    body
 }
 
 pub fn sign(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
@@ -324,4 +335,18 @@ pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>,
     };
     let s = fachada::ecdh(*curve, k, x, y)?;
     truncate(s, length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn el_der_de_una_privada_no_crece() {
+        // Los tres tamanos de curva.
+        for largo in [32, 48, 66] {
+            let (d, x, y) = (vec![0xff; largo], vec![0xfe; largo], vec![0xfd; largo]);
+            assert_eq!(der_privada(&d, &x, &y).0.capacity(), cota_der(&d, &x, &y), "{largo}");
+        }
+    }
 }

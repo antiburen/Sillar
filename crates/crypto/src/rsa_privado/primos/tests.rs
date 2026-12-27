@@ -1,5 +1,6 @@
 //! Primos y claves generadas. Con `SILLAR_WYCHEPROOF_DIR`, Miller-Rabin contra `primality_test.json`.
 
+use std::cell::Cell;
 use std::path::Path;
 
 use super::*;
@@ -21,7 +22,7 @@ fn es_primo_lento(n: u64) -> bool {
 }
 
 fn mr(w: &[u64], azar: &mut Azar) -> bool {
-    probable_primo(w, num::bits_publico(w), 40, azar).unwrap()
+    probable_primo(w, num::bits_publico(w), 40, azar, &|| false).unwrap()
 }
 
 #[test]
@@ -88,7 +89,7 @@ fn wycheproof_primalidad() {
 #[test]
 fn claves_generadas() {
     for bits in [512u32, 576, 1024, 1088] {
-        let k = generar(bits, &mut semilla(&format!("generar {bits}"))).unwrap();
+        let k = generar(bits, &mut semilla(&format!("generar {bits}")), &|| false).unwrap();
         let (n_b, mitad) = (bits as usize / 8, bits as usize / 2);
         assert_eq!(k.e, [1, 0, 1]);
         assert_eq!((k.n.len(), k.d.len()), (n_b, n_b), "{bits}");
@@ -117,20 +118,20 @@ fn claves_generadas() {
         assert_eq!(&*resto, &*Num::de(lambda.len(), &[1]), "e d = 1");
     }
     let mut a = semilla("dos");
-    assert_ne!(generar(512, &mut a).unwrap().n, generar(512, &mut a).unwrap().n);
+    assert_ne!(generar(512, &mut a, &|| false).unwrap().n, generar(512, &mut a, &|| false).unwrap().n);
 }
 
 #[test]
 fn tamanos_y_azar_malo_al_generar() {
     for bits in [0, 448, 511, 513, 8256, u32::MAX] {
-        assert!(generar(bits, &mut semilla("tamanos")).is_err(), "{bits}");
+        assert!(generar(bits, &mut semilla("tamanos"), &|| false).is_err(), "{bits}");
     }
     for byte in [0, 0xff] {
         let mut fijo = |b: &mut [u8]| {
             b.fill(byte);
             Ok(())
         };
-        assert!(generar(512, &mut fijo).is_err(), "{byte:#x}");
+        assert!(generar(512, &mut fijo, &|| false).is_err(), "{byte:#x}");
     }
     // Si el azar falla a media generacion, no sale ninguna clave.
     for cuantas in [1, 3, 40] {
@@ -142,7 +143,7 @@ fn tamanos_y_azar_malo_al_generar() {
             quedan -= 1;
             bueno(b)
         };
-        assert_eq!(generar(1024, &mut a_medias).map(|_| ()), Err(Error::Operation("sin azar")), "{cuantas}");
+        assert_eq!(generar(1024, &mut a_medias, &|| false).map(|_| ()), Err(Error::Operation("sin azar")), "{cuantas}");
     }
 }
 
@@ -166,4 +167,63 @@ fn inverso_de_e_con_modulos_pares() {
             sumar_si(&mut ed, &[0], 1);
         }
     }
+}
+
+#[test]
+fn se_para_por_candidato_y_por_ronda() {
+    // Parado desde el principio: ni un byte de azar.
+    let mut ninguno = |_: &mut [u8]| -> Result<(), Error> { panic!("pide azar") };
+    assert_eq!(generar(2048, &mut ninguno, &|| true).map(|_| ()), Err(Error::Operation(STOPPED)));
+    // Entre candidatos: desde que se pide parar no se saca ni uno mas.
+    let (pedidos, preguntas, al_parar) = (Cell::new(0u32), Cell::new(0u32), Cell::new(0u32));
+    let mut fuente = semilla("parar");
+    let mut azar = |b: &mut [u8]| {
+        pedidos.set(pedidos.get() + 1);
+        fuente(b)
+    };
+    let parar = || {
+        preguntas.set(preguntas.get() + 1);
+        let si = preguntas.get() > 5;
+        if preguntas.get() == 6 {
+            al_parar.set(pedidos.get());
+        }
+        si
+    };
+    assert_eq!(generar(2048, &mut azar, &parar).map(|_| ()), Err(Error::Operation(STOPPED)));
+    assert_eq!((preguntas.get(), pedidos.get()), (6, al_parar.get()));
+    // Entre rondas, con un primo (2^127 - 1): una pregunta por ronda, y al parar no se hacen las demas.
+    let w = [u64::MAX, u64::MAX >> 1];
+    for (tope, hechas, sale) in [(u32::MAX, 40, Ok(true)), (3, 4, Err(Error::Operation(STOPPED)))] {
+        preguntas.set(0);
+        let parar = || {
+            preguntas.set(preguntas.get() + 1);
+            preguntas.get() > tope
+        };
+        assert_eq!(probable_primo(&w, 127, 40, &mut semilla("rondas"), &parar), sale);
+        assert_eq!(preguntas.get(), hechas);
+    }
+}
+
+/// Ocho `q` pegados a `p` (un azar que se repite) gastan ese `p`, no todos los intentos.
+#[test]
+fn un_q_cerca_de_p_no_abandona_la_generacion() {
+    // Lo que da el azar para sacar el primer primo de 256 bits...
+    let mut fuente = semilla("q cerca de p");
+    let mut primero = Vec::new();
+    let mut apuntar = |b: &mut [u8]| {
+        fuente(b)?;
+        primero.push(b.to_vec());
+        Ok(())
+    };
+    primo(256, &mut apuntar, &|| false).unwrap();
+    // ...se repite nueve veces: `p` y ocho `q` iguales a el. Despues sigue.
+    let mut repetido = primero.iter().cycle().take(9 * primero.len());
+    let mut azar = |b: &mut [u8]| match repetido.next() {
+        Some(v) => {
+            b.copy_from_slice(v);
+            Ok(())
+        }
+        None => fuente(b),
+    };
+    assert!(generar(512, &mut azar, &|| false).is_ok());
 }

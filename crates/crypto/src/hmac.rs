@@ -5,7 +5,7 @@ use crate::jwk::{Jwk, b64_encode};
 use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages};
 use crate::ops::{Format, KeyData};
 use crate::pkix::{bad_usages, jwk_bytes, jwk_checks, key_ops};
-use crate::{Error, Hash, Secret, ct_eq, fachada, op_err};
+use crate::{Error, Hash, Secret, ct_eq, fachada, op_err, wipe};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,8 +26,10 @@ thread_local! {
     static STOP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
-/// Ejecuta `f` pudiendo dejar a medias lo largo de este hilo (hoy, PBKDF2 con muchas iteraciones):
-/// en cuanto `stop` vale `true`, la operacion en curso acaba con `Error::Operation` ([`STOPPED`]).
+/// Ejecuta `f` pudiendo dejar a medias lo largo de este hilo (hoy, PBKDF2 con muchas iteraciones y la
+/// generacion de RSA propia; la de CNG es una sola llamada y no se corta): en cuanto `stop` vale `true`,
+/// la operacion en curso acaba con `Error::Operation` ([`STOPPED`]). Fuera de aqui nada se puede cortar, y RSA
+/// solo se genera hasta 4096 bits.
 pub fn stoppable<R>(stop: Arc<AtomicBool>, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Arc<AtomicBool>>);
     impl Drop for Restore {
@@ -37,6 +39,17 @@ pub fn stoppable<R>(stop: Arc<AtomicBool>, f: impl FnOnce() -> R) -> R {
     }
     let _restore = Restore(STOP.replace(Some(stop)));
     f()
+}
+
+/// Si este hilo esta dentro de [`stoppable`]: fuera, nadie puede cortar lo que haga.
+pub(crate) fn can_stop() -> bool {
+    STOP.with_borrow(Option::is_some)
+}
+
+/// Lo que pregunta una operacion larga de este hilo para saber si debe dejarlo.
+pub(crate) fn stop_check() -> impl Fn() -> bool {
+    let stop = STOP.with_borrow(Clone::clone);
+    move || stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
 }
 
 const SIGN_VERIFY: Usages = Usages::of(&[Usage::Sign, Usage::Verify]);
@@ -209,8 +222,7 @@ pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>,
             let iterations = n.num("iterations").unwrap_or(0);
             let mut out = vec![0u8; len];
             if len > 0 {
-                let stop = STOP.with_borrow(Clone::clone);
-                let stop = || stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed));
+                let stop = stop_check();
                 if !fachada::pbkdf2(hash, ikm, salt, iterations as u64, &mut out, &stop)? {
                     return Err(Error::Operation(STOPPED));
                 }
@@ -244,6 +256,8 @@ fn hkdf(hash: Hash, ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Result<
         out.extend_from_slice(&t.0);
         i = i.wrapping_add(1);
     }
+    // El sobrante del ultimo bloque tambien es material derivado.
+    wipe(&mut out[len..]);
     out.truncate(len);
     Ok(out)
 }

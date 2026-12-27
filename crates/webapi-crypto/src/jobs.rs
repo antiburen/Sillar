@@ -16,12 +16,12 @@
 //! las hace CNG de una vez y no se pueden interrumpir.
 //!
 //! El material de las claves solo pasa entre hilos del renderer. Al cerrarse la ventana se suelta el
-//! estado: lo que aun no empezo se descarta (y se borra), un PBKDF2 largo en curso se corta
-//! ([`sillar_crypto::stoppable`]) y lo demas que tengan entre manos lo acaban (acotado); los hilos tiran
+//! estado: lo que aun no empezo se descarta (y se borra), un PBKDF2 largo o una generacion RSA propia en curso se
+//! cortan ([`sillar_crypto::stoppable`]) y lo demas que tengan entre manos lo acaban (acotado); los hilos tiran
 //! el resultado y siguen con otras ventanas o terminan; ninguna promesa queda retenida.
 //!
 //! Sin hilos (workers, documentos en blanco o un integrador sin servicios para otros hilos) todo
-//! se hace en la llamada.
+//! se hace en la llamada, donde nada se puede cortar: RSA solo se genera hasta 4096 bits.
 
 use crate::cx::{Cx, Res};
 use sillar_crypto as c;
@@ -258,14 +258,15 @@ fn next_job() -> Option<(Arc<Shared>, u64, Work)> {
     None
 }
 
-/// Hilo del grupo: atiende operaciones hasta que no quede ninguna.
-fn run() {
+/// Hilo del grupo: atiende operaciones hasta que no quede ninguna. `cortable`: no es el hilo de la
+/// ventana (que no podria pedir el corte mientras esta aqui).
+fn run(cortable: bool) {
     while let Some((w, id, work)) = next_job() {
         gate(w.seq);
         // Con `panic = "abort"` (perfil de release) un panico termina el proceso: esto solo sirve en
         // las pruebas y en depuracion, donde evita que la promesa se quede sin resolver.
         EXECUTING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c::stoppable(w.stop.clone(), work)))
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if cortable { c::stoppable(w.stop.clone(), work) } else { work() }))
             .unwrap_or(Err(c::Error::Operation("The operation failed for an operation-specific reason")));
         if matches!(r, Err(c::Error::Operation(c::STOPPED))) {
             CUT.fetch_add(1, Ordering::SeqCst);
@@ -361,7 +362,7 @@ pub(crate) fn submit(cx: &Cx, rt: &mut Runtime, p: Value, job: Job, settle: fn(&
         }
         more
     };
-    if spawn && std::thread::Builder::new().name("sillar-webcrypto".into()).spawn(run).is_err() {
+    if spawn && std::thread::Builder::new().name("sillar-webcrypto".into()).spawn(|| run(true)).is_err() {
         // Sin hilo nuevo: si no queda ninguno en el proceso, se atiende aqui mismo.
         let alone = {
             let mut pl = pool();
@@ -373,7 +374,7 @@ pub(crate) fn submit(cx: &Cx, rt: &mut Runtime, p: Value, job: Job, settle: fn(&
             }
         };
         if alone {
-            run();
+            run(false);
         }
     }
     Ok(())

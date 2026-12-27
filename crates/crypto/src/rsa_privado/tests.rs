@@ -127,6 +127,14 @@ fn una_firma_mala_no_sale() {
     assert!(descifrar_oaep(&k, Hash::Sha256, b"L", &hex(OAEP_HOLA)).is_err());
 }
 
+/// La bandera de [`stoppable`](crate::stoppable) llega hasta la generacion.
+#[test]
+fn generar_se_para_con_la_bandera() {
+    let parar = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let r = crate::stoppable(parar, || generar(2048));
+    assert_eq!(r.map(|_| ()), Err(Error::Operation(crate::STOPPED)));
+}
+
 #[test]
 fn sin_azar_no_hay_operacion() {
     let k = lista(&CLAVE);
@@ -143,7 +151,7 @@ fn sin_azar_no_hay_operacion() {
     let h = Hash::Sha256;
     assert!(codificar_pss(h, 32, &[0; 32], 1024, &mut sin_azar).is_err());
     assert!(codificar_oaep(h, b"", b"x", 128, &mut sin_azar).is_err());
-    assert!(primos::generar(1024, &mut sin_azar).is_err());
+    assert!(primos::generar(1024, &mut sin_azar, &|| false).is_err());
 }
 
 /// Lo que entra en el CRT es `c r^e` con el `r` del azar, y el descegado es `r^-1`: comprobado con la aritmetica de los
