@@ -10,7 +10,7 @@ use super::cache::Cache;
 use super::mse::Store;
 use super::opus::{ADec, SoftFlac};
 use super::remote::{self, GpuFrame, Pulled, Remote};
-use super::soft::{self, SoftFrame, SoftVp9};
+use crate::soft::{SoftFrame, SoftVideo};
 use rsm_media::audio::to_stereo;
 use rsm_media::shared::{Control, FrameLayout, FrameWriter, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingWriter, SharedBytes};
 use rsm_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
@@ -159,17 +159,21 @@ impl Source {
         }
     }
 
-    /// Decodificador en este proceso: VP9 con el propio (hasta 1080p; el del sistema es una
-    /// extension que este proceso no siempre puede cargar); lo demas con el del sistema.
+    /// Decodificador en este proceso: VP8 y VP9 con los propios (hasta 1080p; el del sistema es
+    /// una extension que este proceso no siempre puede cargar); lo demas con el del sistema.
     fn local_video(&self, i: u32) -> io::Result<VDec> {
-        let vp9 = match self {
-            Source::Mse(s) => s.vp9_config(i),
-            Source::File(d) => d.streams().iter().find(|s| s.index == i && s.codec == rsm_sys::media::Codec::Vp9).map(|s| (s.width, s.height)),
+        use rsm_sys::media::Codec;
+        let own = match self {
+            Source::Mse(s) => s.vp8_config(i).map(|d| (Codec::Vp8, d)).or_else(|| s.vp9_config(i).map(|d| (Codec::Vp9, d))),
+            Source::File(d) => {
+                let stream = d.streams().iter().find(|s| s.index == i && matches!(s.codec, Codec::Vp8 | Codec::Vp9));
+                // Uno de un archivo mayor de lo que se decodifica por software, con el del sistema.
+                stream.filter(|s| rsm_media::vp9::software_ok(s.width, s.height)).map(|s| (s.codec, (s.width, s.height)))
+            }
         };
-        match vp9 {
-            // Uno de un archivo mayor de lo que se decodifica por software, con el del sistema.
-            Some((w, h)) if matches!(self, Source::Mse(_)) || rsm_media::vp9::software_ok(w, h) => SoftVp9::new(w, h).map(|d| VDec::Soft(Box::new(d))),
-            _ => self.video_decoder(i).map(VDec::Local),
+        match own {
+            Some((codec, (w, h))) => SoftVideo::new(codec == Codec::Vp8, w, h).map(VDec::Soft),
+            None => self.video_decoder(i).map(VDec::Local),
         }
     }
     fn audio_decoder(&self, i: u32) -> io::Result<ADec> {
@@ -218,8 +222,8 @@ enum VDec {
     Local(VideoDecoder),
     /// En el proceso de GPU: los fotogramas se quedan alli.
     Gpu(Remote),
-    /// VP9 con el decodificador propio.
-    Soft(Box<SoftVp9>),
+    /// VP8 o VP9 con el decodificador propio.
+    Soft(SoftVideo),
 }
 
 impl VDec {
@@ -812,7 +816,7 @@ impl Player {
             (Some(w), Decoded::Soft(s)) => {
                 let (matrix, full) = s.color();
                 let mut line = Vec::new();
-                w.publish(&self.o.control, s.time, matrix, full, |chroma, r, put| soft::rows(&s.frame, chroma, r, &mut line, put));
+                w.publish(&self.o.control, s.time, matrix, full, |chroma, r, put| s.rows(chroma, r, &mut line, put));
             }
             _ => return,
         }

@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use rsm_vp8::by_hand::Writer;
 use rsm_vp8::{Decoder, Error, Picture, decode};
 
 struct Rng(u64);
@@ -130,60 +131,6 @@ fn hidden_frames_show_nothing() {
     for _ in 0..500 {
         let body = rng.bytes(300);
         assert!(!matches!(decoder.decode(&inter_frame(0, false, 100, &body)), Ok(Some(_))));
-    }
-}
-
-/// Codificador aritmetico minimo (seccion 7 del RFC 6386) para escribir cabeceras con los campos que se quieran.
-struct Writer {
-    bits: Vec<u8>,
-    low: u32,
-    range: u32,
-}
-
-impl Writer {
-    fn new() -> Writer {
-        Writer { bits: Vec::new(), low: 0, range: 255 }
-    }
-
-    fn put(&mut self, bit: bool, prob: u32) {
-        let split = 1 + (((self.range - 1) * prob) >> 8);
-        if bit {
-            self.low += split;
-            self.range -= split;
-        } else {
-            self.range = split;
-        }
-        if self.low > 255 {
-            self.low -= 256;
-            for b in self.bits.iter_mut().rev() {
-                *b ^= 1;
-                if *b == 1 {
-                    break;
-                }
-            }
-        }
-        while self.range < 128 {
-            self.bits.push((self.low >> 7) as u8);
-            self.low = (self.low << 1) & 255;
-            self.range <<= 1;
-        }
-    }
-
-    fn flag(&mut self, bit: bool) {
-        self.put(bit, 128);
-    }
-
-    fn literal(&mut self, n: u32, v: u64) {
-        for i in (0..n).rev() {
-            self.flag(v >> i & 1 != 0);
-        }
-    }
-
-    /// Lo que sigue a estos bytes se decodifica a partir de lo que se les anada.
-    fn finish(mut self) -> Vec<u8> {
-        self.bits.extend((0..8).rev().map(|i| (self.low >> i) as u8 & 1));
-        self.bits.resize(self.bits.len().next_multiple_of(8), 0);
-        self.bits.chunks(8).map(|c| c.iter().fold(0, |a, b| a << 1 | b)).collect()
     }
 }
 

@@ -4,6 +4,9 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod boolean;
+/// Flujos escritos a mano para las pruebas, tambien las de otros crates.
+#[doc(hidden)]
+pub mod by_hand;
 mod coeffs;
 mod decode;
 mod filter;

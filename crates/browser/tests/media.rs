@@ -20,6 +20,8 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod media_vp8;
+
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
 fn omitida(motivo: impl std::fmt::Display) {
@@ -1080,6 +1082,7 @@ fn html(path: &str) -> Option<String> {
         "/controles" => page("<video controls muted src=/clip.mp4 width=320 height=180></video>", "await when('canplaythrough'); for (const n of ['play', 'pause', 'seeked']) v.addEventListener(n, () => say(n + ' ' + v.currentTime.toFixed(1))); say('LISTO');"),
         "/marco" => Some("<!DOCTYPE html><body style='margin:0'><iframe id=f src=/politica style='border:0;width:320px;height:200px;display:block'></iframe><script>
             const v = { play() {} }; addEventListener('keydown', () => { f.style.display = 'none'; });</script>".to_string()),
+        p if p.starts_with("/vp8?") => Some(format!("<!DOCTYPE html><body style='margin:0'>{}", media_vp8::PAGE)),
         // `/bucle-...`: el mismo archivo en bucle (nunca acaba: lo que le pase, le pasa reproduciendo).
         _ if path.starts_with("/roto") || path.starts_with("/bucle") => page(
             &format!(
@@ -1397,6 +1400,8 @@ fn server() -> Server {
                         (_, Ok(k)) => all[k].1.clone(),
                     };
                     ("video/mp4", body, false)
+                } else if let Some(d) = media_vp8::file(&path) {
+                    ("video/webm", d, true)
                 } else if path == "/sinrango.mp4" {
                     ("video/mp4", clip().to_vec(), false)
                 } else if let Some(n) = path.strip_prefix("/malo-corte-").and_then(|n| n.parse::<usize>().ok()) {

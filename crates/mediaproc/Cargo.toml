@@ -12,6 +12,7 @@ rsm-media.workspace = true
 # VP9 por software para lo que el hardware no decodifica (Media Source Extensions).
 rsm-codecs.workspace = true
 rsm-opus.workspace = true
+rsm-vp8.workspace = true
 rsm-protocol.workspace = true
 
 [dev-dependencies]

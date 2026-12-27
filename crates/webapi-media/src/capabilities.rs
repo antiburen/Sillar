@@ -10,7 +10,8 @@ use std::rc::Rc;
 /// Lo que se pregunta de una pista: su tipo MIME y, si es video, su tamano en pixeles.
 struct Track {
     mime: String,
-    pixels: f64,
+    width: f64,
+    height: f64,
 }
 
 /// `TypeError` con el prefijo de Chrome para el metodo `m`.
@@ -46,7 +47,7 @@ fn track(cx: &Cx, rt: &mut Runtime, m: &str, config: Value, video: bool) -> Res<
     let v = required(cx, rt, m, d, "contentType", dict, &pre)?;
     let mime = to_str(cx, rt, v)?;
     if !video {
-        return Ok(Some(Track { mime: mime.into(), pixels: 0.0 }));
+        return Ok(Some(Track { mime: mime.into(), width: 0.0, height: 0.0 }));
     }
     let mut num = |name: &str| -> Res<f64> {
         let v = required(cx, rt, m, d, name, dict, &pre)?;
@@ -56,7 +57,7 @@ fn track(cx: &Cx, rt: &mut Runtime, m: &str, config: Value, video: bool) -> Res<
     if !(framerate.is_finite() && framerate > 0.0) {
         return Err(fail(cx, rt, m, "The video configuration dictionary is not valid."));
     }
-    Ok(Some(Track { mime: mime.into(), pixels: w.max(0.0) * h.max(0.0) }))
+    Ok(Some(Track { mime: mime.into(), width: w.max(0.0), height: h.max(0.0) }))
 }
 
 /// Tipo MIME de la familia pedida (`video/...` o `audio/...`) y sus codecs; `None` si no lo es.
@@ -119,9 +120,14 @@ fn valid_mime(mime: &str) -> bool {
 }
 
 /// Se decodifica: que no sea un nombre ambiguo y que lo digan
-/// `MediaSource.isTypeSupported` o `canPlayType` ("probably").
+/// `MediaSource.isTypeSupported` o `canPlayType` ("probably"). VP8, ademas, solo hasta el tamano
+/// que sostiene su decodificador, que es por software.
 fn decodes(cx: &Cx, t: &Track, video: bool, mse: bool) -> bool {
-    if parse_mime(&t.mime, video).is_none_or(|c| c.iter().any(|c| rsm_media::mime::ambiguous(c))) {
+    let Some(codecs) = parse_mime(&t.mime, video) else { return false };
+    if codecs.iter().any(|c| rsm_media::mime::ambiguous(c)) {
+        return false;
+    }
+    if video && codecs.iter().any(|c| c.starts_with("vp8")) && !rsm_media::vp9::software_ok(t.width as u32, t.height as u32) {
         return false;
     }
     if mse { crate::mse::supported(cx, &t.mime) } else { cx.with_host(|h, _| h.can_play_type(&t.mime)) == "probably" }
@@ -131,7 +137,7 @@ fn decodes(cx: &Cx, t: &Track, video: bool, mse: bool) -> bool {
 fn efficient(t: &Track) -> bool {
     let codecs = parse_mime(&t.mime, true).unwrap_or_default();
     let hw = codecs.first().is_some_and(|c| ["avc1", "avc3", "hev1", "hvc1"].iter().any(|p| c.starts_with(p)));
-    hw && t.pixels <= 3840.0 * 2160.0
+    hw && t.width * t.height <= 3840.0 * 2160.0
 }
 
 fn info(cx: &Cx, rt: &mut Runtime, supported: bool, efficient: bool, key_system: bool) -> HostResult {

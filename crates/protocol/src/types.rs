@@ -1197,6 +1197,8 @@ pub const MSE_CODEC_FLAC: u8 = 6;
 pub const MSE_CODEC_MP3: u8 = 7;
 /// Vorbis en WebM: `config` son sus tres cabeceras, como el `CodecPrivate`.
 pub const MSE_CODEC_VORBIS: u8 = 8;
+/// VP8 (en WebM): muestras tal cual, sin configuracion previa.
+pub const MSE_CODEC_VP8: u8 = 9;
 
 wire_struct! {
     /// Pista de Media Source Extensions: `a` y `b` son ancho y alto (video) o frecuencia y
@@ -1235,7 +1237,7 @@ impl MseOp {
                 tracks.len() <= MAX_MSE_TRACKS
                     && tracks.iter().all(|t| {
                         let codec = if t.video {
-                            matches!(t.codec, MSE_CODEC_H264 | MSE_CODEC_VP9 | MSE_CODEC_HEVC)
+                            matches!(t.codec, MSE_CODEC_H264 | MSE_CODEC_VP8 | MSE_CODEC_VP9 | MSE_CODEC_HEVC)
                         } else {
                             matches!(t.codec, MSE_CODEC_AAC | MSE_CODEC_OPUS | MSE_CODEC_FLAC | MSE_CODEC_MP3 | MSE_CODEC_VORBIS)
                         };

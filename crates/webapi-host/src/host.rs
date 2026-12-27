@@ -241,6 +241,7 @@ pub enum MseCodec {
     H264,
     Hevc,
     Aac,
+    Vp8,
     Vp9,
     Opus,
     Flac,

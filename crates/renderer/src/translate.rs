@@ -206,6 +206,7 @@ pub(crate) fn mse_codec(c: e::MseCodec) -> u8 {
         e::MseCodec::H264 => p::MSE_CODEC_H264,
         e::MseCodec::Hevc => p::MSE_CODEC_HEVC,
         e::MseCodec::Aac => p::MSE_CODEC_AAC,
+        e::MseCodec::Vp8 => p::MSE_CODEC_VP8,
         e::MseCodec::Vp9 => p::MSE_CODEC_VP9,
         e::MseCodec::Opus => p::MSE_CODEC_OPUS,
         e::MseCodec::Flac => p::MSE_CODEC_FLAC,

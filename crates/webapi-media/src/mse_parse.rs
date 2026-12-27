@@ -243,18 +243,18 @@ fn from_mp4(i: &fmp4::Init) -> InitDesc {
     InitDesc { tracks, duration: i.duration }
 }
 
-/// Pistas de WebM que se reproducen aqui: VP9, Opus y Vorbis. El resto es un error (MSE no se
+/// Pistas de WebM que se reproducen aqui: VP8, VP9, Opus y Vorbis. El resto es un error (MSE no se
 /// finge).
 fn from_webm(i: &webm::Init) -> Result<InitDesc, &'static str> {
     let mut tracks = Vec::new();
     for t in &i.tracks {
         let id = u32::try_from(t.number).map_err(|_| "numero de pista")?;
         let (video, codec, a, b) = match (t.kind, t.codec) {
-            (TrackKind::Video, WebmCodec::Vp9) => {
+            (TrackKind::Video, codec @ (WebmCodec::Vp8 | WebmCodec::Vp9)) => {
                 if t.width == 0 || t.height == 0 {
                     return Err("pista de video sin tamano");
                 }
-                (true, MseCodec::Vp9, t.width, t.height)
+                (true, if codec == WebmCodec::Vp8 { MseCodec::Vp8 } else { MseCodec::Vp9 }, t.width, t.height)
             }
             (TrackKind::Audio, WebmCodec::Opus) => {
                 // La cabecera la valida el proceso de medios; aqui, que lo parezca.

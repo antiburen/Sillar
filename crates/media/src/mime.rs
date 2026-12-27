@@ -136,7 +136,7 @@ fn codec_name(container: Container, c: &str) -> Option<&'static str> {
         (Container::Mp4, "vp09") if vp9_profile(c).is_some() => codec::VP9,
         (Container::Mp4, "opus" | "Opus") => codec::OPUS,
         (Container::Mp4, "flac" | "fLaC") => codec::FLAC,
-        (Container::WebM, "vp8") => codec::VP8,
+        (Container::WebM, "vp8") if c == "vp8" || c == "vp8.0" => codec::VP8,
         (Container::WebM, "vp9" | "vp09") if vp9_profile(c).is_some() => codec::VP9,
         (Container::WebM, "av01") if av1_plays(c) => codec::AV1,
         (Container::WebM, "opus" | "Opus") => codec::OPUS,
@@ -268,8 +268,8 @@ impl Formats {
     }
 
     /// `MediaSource.isTypeSupported` para WebM: VP9 (`vp9` o `vp09.PP.LL.DD...`, lo que dice
-    /// [`vp9_profile`]) solo si el proceso de GPU decodifica ese perfil, y Opus y Vorbis (con los
-    /// decodificadores propios) siempre. `audio/webm` solo con audio. Sin codecs no se promete
+    /// [`vp9_profile`]) solo si el proceso de GPU decodifica ese perfil, y VP8 (`vp8`; como en
+    /// Chrome, no `vp8.0`), Opus y Vorbis (con los decodificadores propios) siempre. `audio/webm` solo con audio. Sin codecs no se promete
     /// nada.
     pub fn mse_webm(&self, mime: &str) -> bool {
         let e = essence(mime);
@@ -286,7 +286,7 @@ impl Formats {
                     vp9 = true;
                     ten_bit |= t;
                 }
-                None if matches!(c.as_str(), "opus" | "Opus" | "vorbis") => {}
+                None if matches!(c.as_str(), "opus" | "Opus" | "vorbis") || (c == "vp8" && e == "video/webm") => {}
                 None => return false,
             }
         }
@@ -458,7 +458,7 @@ mod tests {
             "video/webm; codecs=\"\"",
             "audio/webm; codecs=\"vp9\"",
             "video/mp4; codecs=\"vp09.00.10.08\"",
-            "video/webm; codecs=\"vp8\"",
+            "video/webm; codecs=\"vp8.0\"",
             "video/webm; codecs=\"vp09.02.10.10\"",
             "video/webm; codecs=\"vp09.01.10.08\"",
             "video/webm; codecs=\"vp09.00.10.10\"",
@@ -477,6 +477,33 @@ mod tests {
         assert!(p2.mse_webm("video/webm; codecs=\"vp09.00.10.08\"; width=8192; height=4352"));
         // Un nombre de formato mal escrito no anuncia nada.
         assert_eq!(Formats::new(vec!["mse-vp9:0x10".into(), "mse-vp9:x".into()]).vp9_hardware(false), None);
+    }
+
+    /// VP8 lo decodifica el propio: sin GPU ni decodificador del sistema. Como Chrome, MSE quiere
+    /// `vp8` tal cual y `canPlayType` admite tambien `vp8.0`; en `audio/webm` no cabe.
+    #[test]
+    fn webm_vp8_like_chrome() {
+        let mut names = all().names().to_vec();
+        names.push(codec::VP8.to_string());
+        let f = Formats::new(names);
+        // Con Vorbis solo MSE: los archivos los abre el sistema, que no lo tiene.
+        for (yes, plays) in
+            [("video/webm; codecs=\"vp8\"", "probably"), ("video/webm; codecs=\"vp8, vorbis\"", ""), ("video/webm; codecs=\"vp8,opus\"", "probably")]
+        {
+            assert!(f.mse_webm(yes), "{yes}");
+            assert_eq!(f.can_play_type(yes), plays, "{yes}");
+            assert!(!webm_depends_on_gpu(yes), "{yes}");
+        }
+        for (mime, plays) in [
+            ("video/webm; codecs=\"vp8.0\"", "probably"),
+            ("audio/webm; codecs=\"vp8\"", ""),
+            ("video/webm; codecs=\"vp8.1\"", ""),
+            ("video/webm; codecs=\"VP8\"", ""),
+            ("video/webm", "maybe"),
+        ] {
+            assert!(!f.mse_webm(mime), "{mime}");
+            assert_eq!(f.can_play_type(mime), plays, "{mime}");
+        }
     }
 
     #[test]

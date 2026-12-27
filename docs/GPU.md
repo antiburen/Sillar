@@ -286,7 +286,7 @@ is a paid extension); the GPU process talks directly to `ID3D11VideoDecoder`:
    same events as the HEVC one (configure, decode, output). `FromGpu::Info` carries `dxva_vp9` and `dxva_vp9_10`, the
    largest size the driver accepts (`Device::hw_codec_max`), or (0, 0).
 2. Media process: `Source::gpu_config` gives `VIDEO_CODEC_VP9` and the track size. If the GPU cannot, the local decoder
-   is our own VP9 (`media/soft.rs`) up to 1080p; above that, as with HEVC, only the GPU (`gpu_only`).
+   is our own VP9 (`soft.rs` of `rsm-mediaproc`) up to 1080p; above that, as with HEVC, only the GPU (`gpu_only`).
 3. Browser: `MediaHub::renderer_formats` adds `mse-vp9:WxH` to the formats of each profile's renderers (each profile
    uses its own GPU process), and the application announces them again when what the GPU process decodes changes.
 

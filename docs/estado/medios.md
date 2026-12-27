@@ -9,7 +9,7 @@ medios consigue crear de verdad al arrancar. En un Windows 11 con las extensione
 | | Se reproduce |
 |---|---|
 | MP4 | H.264, AAC, MP3; VP9 (8 bits; 10 solo con GPU), Opus y FLAC con los decodificadores propios |
-| WebM | VP8, VP9, Opus: solo si el usuario activa «Permitir vídeo WebM/VP9 con un aislamiento menor» (apagado por defecto) |
+| WebM | VP8 (decodificador propio, hasta 1080p), VP9 y Opus; un archivo suelto (`src`, `blob:`), solo si el usuario activa «Permitir vídeo WebM/VP9 con un aislamiento menor» (apagado por defecto); por Media Source Extensions, siempre (VP9 por `isTypeSupported` solo con GPU) y también con Vorbis |
 | Sueltos | MP3, AAC (ADTS), WAV, FLAC |
 | Solo con GPU | HEVC (`hvc1`/`hev1`, Main; Main 10 sin probar con un vídeo real) en MP4: decodificado por DXVA en el proceso de GPU con un analizador propio (`rsm-media::hevc`); nunca por software. `canPlayType` y `MediaSource.isTypeSupported` lo anuncian solo si el proceso de GPU lo decodifica. En incógnito, igual, con su propio proceso de GPU |
 | No | AV1, Ogg, HLS, DASH; Vorbis solo por Media Source Extensions (y Web Audio) |
@@ -92,7 +92,7 @@ tramo, `remove`, expulsión por cuota de 150 MB con vídeo y 12 MB solo audio, `
 proceso de medios solo le pasa las muestras, que este guarda y entrega a los mismos decodificadores de Windows creados a partir
 de `avcC` y AudioSpecificConfig; HEVC (`hvcC`) va siempre al proceso de GPU, con sus VPS/SPS/PPS. `MediaSource.isTypeSupported`
 responde según eso: `true` para MP4 con H.264 y AAC si el sistema los decodifica, y con HEVC (`hvc1`/`hev1`) solo si lo
-decodifica el proceso de GPU (lo mismo que `canPlayType`); WebM con VP9 según el hardware y con Opus y Vorbis siempre (ver
+decodifica el proceso de GPU (lo mismo que `canPlayType`); WebM con VP9 según el hardware y con VP8, Opus y Vorbis siempre (ver
 «VP9 en Media Source Extensions»); en MP4, además, VP9 (con la misma regla), Opus y FLAC; `audio/mpeg` siempre y `audio/aac`
 (ADTS) si el sistema lo decodifica; `false` para AV1 o E-AC-3, y `false` sin `codecs`
 (`video/mp4` a secas, como Chrome). `navigator.mediaCapabilities` (`decodingInfo`, `encodingInfo`; también en los workers,
@@ -107,8 +107,15 @@ extremo a extremo (vídeo y audio juntos y en dos `SourceBuffer`, a trozos que p
 añadir, `endOfStream`, la imagen en pantalla y el audio en el sumidero) y en www.youtube.com: tras rechazar las cookies, «Big
 Buck Bunny 60fps 4K» se reproduce con imagen y sonido (al sumidero nulo) y avanza al ritmo del reloj; en la consola solo hay
 avisos propios de YouTube (`Polymer::Attributes: couldn't decode Array as JSON`). Limitaciones:
-- MP4 fragmentado (H.264, HEVC solo con GPU, VP9, AAC, Opus, FLAC), WebM (VP9, Opus, Vorbis) y MP3 o AAC (ADTS) sueltos.
-  Nada de contenido cifrado (EME), `ManagedMediaSource`, VP8, AV1 ni MPEG-2 TS.
+- MP4 fragmentado (H.264, HEVC solo con GPU, VP9, AAC, Opus, FLAC), WebM (VP8, VP9, Opus, Vorbis) y MP3 o AAC (ADTS) sueltos.
+  Nada de contenido cifrado (EME), `ManagedMediaSource`, AV1 ni MPEG-2 TS.
+- VP8 en WebM (`rsm-vp8`, por software en el proceso de medios, hasta 1920x1088; mayor, por MSE es un error, y `MediaCapabilities`
+  contesta que no; `isTypeSupported` no recibe el tamaño y contesta que sí): el canal alfa
+  (`BlockAdditional`) no se decodifica y el vídeo sale opaco (la especificación de WebM y Chrome lo componen con
+  transparencia; falta un segundo decodificador para el alfa). Como Chrome, `isTypeSupported` quiere `vp8` tal cual y
+  `canPlayType` admite además `vp8.0`. Un archivo suelto (`src`, `blob:`) lo abre Media Foundation: con Vorbis se ve sin
+  sonido (no tiene Vorbis, y `canPlayType` no lo anuncia) y sin índice (`Cues`) no se puede saltar; un demultiplexor de
+  WebM propio para archivos quitaría las dos cosas y el ajuste.
 - `MediaSource` en un worker dedicado, con `MediaSourceHandle` y `video.srcObject`, como Chrome: el `MediaSource` y sus
   `SourceBuffer` viven enteros en el worker; la ventana entrega al reproductor las mismas órdenes y guarda duración y tramos.
   El handle se transfiere (también de vuelta, mientras no se haya puesto en `srcObject`) y se adjunta una vez (reutilizarlo,
@@ -239,13 +246,14 @@ VP9 en Media Source Extensions:
   paquetes CELT cualesquiera (no hay codificador) que suenan en el sumidero nulo.
 - El proceso de medios pide el decodificador de la GPU (`VIDEO_CODEC_VP9`) con el tamaño de la pista. Si el controlador no
   lo acepta (tamaños por debajo de su mínimo, o un cambio de tamaño que rechaza) sigue con el VP9 propio por software
-  (`rsm-codecs::vp9`, perfil 0, hasta 1920x1088; `media/soft.rs`). Ese límite se comprueba en la cabecera de cada
+  (`rsm-codecs::vp9`, perfil 0, hasta 1920x1088; `soft.rs` de `rsm-mediaproc`). Ese límite se comprueba en la cabecera de cada
   fotograma, también los ocultos y solo intra, antes de reservar nada (`Decoder::set_max_size`). Por encima de 1080p no hay software: espera al proceso de
   GPU como HEVC, no se rinde por lentitud, y si la GPU falla el error llega a la página.
 - Medido en loopback con un VP9 3840x2160 a 30 fps (24 s, solo vídeo) en una RTX 2060: primer fotograma a 200-240 ms del
   `sourceopen`, 0 perdidos en 714 fotogramas. Un vector de 66x66 pasa a software y llega al final. Prueba extremo a extremo:
   `vp9_mse_plays_on_gpu_and_falls_back_to_software` (`crates/browser/tests/gpu.rs`, con `RSM_VP9_VECTORES`).
-- El VP9 de archivos WebM sigue por Media Foundation (perfil de extensiones), no por `rsm-codecs`.
+- Un archivo WebM lo abre Media Foundation (perfil de extensiones) y el vídeo se decodifica como el de MSE: VP9 en la GPU si
+  se puede y si no con el propio, VP8 siempre con el propio (uno mayor de 1920x1088, con el de Windows).
 - Si el controlador ofrece configuraciones pero alguna no se puede leer (`GetVideoDecoderConfig` falla; se vio una vez
   con VP9 4K en la RTX 2060), `rsm-sys-gpu` las vuelve a leer hasta tres veces antes de responder `Unsupported`. Sin
   configuraciones (tamaños por debajo del mínimo) no se reintenta: crear el decodificador con superficies mayores

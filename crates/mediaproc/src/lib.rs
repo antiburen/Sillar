@@ -9,4 +9,7 @@ mod codec;
 /// Flujos H.264 escritos a mano para las pruebas, tambien las del navegador.
 #[doc(hidden)]
 pub mod h264_by_hand;
+#[doc(hidden)]
+pub use rsm_vp8::by_hand as vp8_by_hand;
 pub mod media;
+mod soft;

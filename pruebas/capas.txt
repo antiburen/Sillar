@@ -73,7 +73,7 @@ crate rsm-wasm       3  rsm-shmem
 # Capa 2: cascada, pintura, compilador de JS y TLS.
 crate rsm-tls        3  rsm-crypto rsm-sys
 crate rsm-captureproc 3 rsm-sys rsm-sys-capture rsm-media rsm-protocol
-crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs rsm-opus dev:rsm-sys-gpu
+crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs rsm-opus rsm-vp8 dev:rsm-sys-gpu
 crate rsm-gpuproc    4  rsm-sys rsm-media rsm-protocol rsm-webgl rsm-webgl-gpu rsm-sys-gpu
 crate rsm-css        2  rsm-css-syntax rsm-selectors rsm-css-values rsm-dom dev:rsm-sys
 crate rsm-gfx        2  rsm-arch rsm-text

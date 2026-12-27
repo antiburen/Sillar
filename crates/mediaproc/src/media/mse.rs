@@ -190,6 +190,10 @@ impl Store {
                     if t.codec == rsm_protocol::MSE_CODEC_VP9 && (t.a == 0 || t.b == 0 || t.a > rsm_media::vp9::MAX_SIDE || t.b > rsm_media::vp9::MAX_SIDE) {
                         return Err("tamano de VP9 invalido");
                     }
+                    // El de la cabecera de VP8 son 14 bits.
+                    if t.codec == rsm_protocol::MSE_CODEC_VP8 && (t.a == 0 || t.b == 0 || t.a >= 1 << 14 || t.b >= 1 << 14) {
+                        return Err("tamano de VP8 invalido");
+                    }
                     let avc = match (t.video, t.codec) {
                         (true, rsm_protocol::MSE_CODEC_H264) => Some(fmp4::avc_parameter_sets(&t.config.0).ok_or("avcC invalido")?),
                         (true, rsm_protocol::MSE_CODEC_HEVC) => Some(fmp4::hevc_parameter_sets(&t.config.0).ok_or("hvcC invalido")?),
@@ -380,12 +384,21 @@ impl Store {
         Some((c.cfg.par_h, c.cfg.par_v))
     }
 
-    /// Tamano de una pista VP9 (la configuracion de las muestras que se entregan ahora); `None`
-    /// si no es VP9.
+    /// Tamano de una pista VP8 (la configuracion de las muestras que se entregan ahora); `None`
+    /// si no es VP8.
+    pub fn vp8_config(&self, id: u32) -> Option<(u32, u32)> {
+        self.size_of(id, rsm_protocol::MSE_CODEC_VP8)
+    }
+
+    /// Como [`Self::vp8_config`], para VP9.
     pub fn vp9_config(&self, id: u32) -> Option<(u32, u32)> {
+        self.size_of(id, rsm_protocol::MSE_CODEC_VP9)
+    }
+
+    fn size_of(&self, id: u32, codec: u8) -> Option<(u32, u32)> {
         let g = lock(&self.st);
         let c = g.tracks.iter().find(|t| t.id == id && t.video)?.given()?;
-        (c.cfg.codec == rsm_protocol::MSE_CODEC_VP9).then_some((c.cfg.a, c.cfg.b))
+        (c.cfg.codec == codec).then_some((c.cfg.a, c.cfg.b))
     }
 
     /// AAC con el decodificador del sistema; Opus y FLAC con los propios.
@@ -514,8 +527,8 @@ fn next(t: &mut Track, ended: bool) -> io::Result<Option<Demuxed>> {
             _ => end,
         });
         let config = t.config(f.config);
-        // VP9 dice cuales son clave; el audio, todo.
-        let vp9 = config.is_some_and(|c| c.cfg.codec == rsm_protocol::MSE_CODEC_VP9);
+        // VP8 y VP9 dicen cuales son clave; el audio, todo.
+        let vpx = config.is_some_and(|c| matches!(c.cfg.codec, rsm_protocol::MSE_CODEC_VP8 | rsm_protocol::MSE_CODEC_VP9));
         let packet = match config.and_then(|c| c.avc.as_ref()) {
             Some((length, sets)) => {
                 let mut out = Vec::with_capacity(f.data.len() + 64);
@@ -525,7 +538,7 @@ fn next(t: &mut Track, ended: bool) -> io::Result<Option<Demuxed>> {
                 Packet::new(id, &out, f.pts, f.duration, f.key)?
             }
             None => {
-                let mut p = Packet::new(id, &f.data, f.pts, f.duration, f.key || !vp9)?;
+                let mut p = Packet::new(id, &f.data, f.pts, f.duration, f.key || !vpx)?;
                 p.discard = f.discard;
                 p
             }
@@ -793,6 +806,22 @@ mod tests {
         append(&store, 0..3, 0);
         assert_eq!(store.vp9_config(1), Some((640, 360)));
         assert_eq!(store.video_config(1), None);
+        assert_eq!(delivered(&store), ["0k136", "1", "2"]);
+    }
+
+    /// VP8, igual que VP9: las muestras tal cual con su marca de clave; el lado de su cabecera no
+    /// pasa de 14 bits.
+    #[test]
+    fn vp8_samples_pass_through() {
+        let vp8 = |a, b| MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_VP8, a, b, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        let store = Store::default();
+        for (a, b) in [(0, 360), (640, 0), (1 << 14, 360)] {
+            assert!(store.apply(MseOp::Tracks { tracks: vec![vp8(a, b)] }).is_err(), "{a}x{b}");
+        }
+        store.apply(MseOp::Tracks { tracks: vec![vp8(640, 360)] }).unwrap();
+        append(&store, 0..3, 0);
+        assert_eq!(store.vp8_config(1), Some((640, 360)));
+        assert_eq!((store.vp9_config(1), store.video_config(1)), (None, None));
         assert_eq!(delivered(&store), ["0k136", "1", "2"]);
     }
 

@@ -91,12 +91,18 @@ fn webm_vp9_init_segment() {
             language: "und".into()
         }]
     );
-    // VP8, Vorbis sin sus cabeceras, Opus sin OpusHead o una pista sin tamano no se fingen.
+    // VP8 lo decodifica el propio: se admite con su tamano, sin mas configuracion.
+    let mut p = StreamParser::new(Kind::WebM);
+    p.push(&init(&[track(1, 1, "V_VP8", Some((640, 360)))]));
+    let items = all(&mut p);
+    let [Parsed::Init(i)] = &items[..] else { panic!("{} cosas", items.len()) };
+    assert_eq!((i.tracks[0].codec, i.tracks[0].a, i.tracks[0].b), (MseCodec::Vp8, 640, 360));
+    // Vorbis sin sus cabeceras, Opus sin OpusHead o una pista sin tamano no se fingen.
     for bad in [
         init(&[track(1, 1, "V_VP9", Some((640, 360))), track(2, 2, "A_OPUS", None)]),
         init(&[track(1, 1, "V_VP9", Some((640, 360))), opus_track(2, 2, b"OpusHeax")]),
         init(&[track(2, 2, "A_VORBIS", None)]),
-        init(&[track(1, 1, "V_VP8", Some((640, 360)))]),
+        init(&[track(1, 1, "V_VP8", None)]),
         init(&[track(1, 1, "V_VP9", None)]),
     ] {
         let mut p = StreamParser::new(Kind::WebM);

@@ -14,7 +14,6 @@ mod mse;
 mod opus;
 mod player;
 mod remote;
-mod soft;
 
 use crate::codec;
 use cache::Cache;
@@ -128,7 +127,6 @@ fn formats() -> Vec<String> {
     for (c, name) in [
         (sys::Codec::H264, mime::codec::H264),
         // HEVC nunca por software: lo anuncia el navegador si el proceso de GPU lo decodifica.
-        (sys::Codec::Vp8, mime::codec::VP8),
         (sys::Codec::Vp9, mime::codec::VP9),
         (sys::Codec::Av1, mime::codec::AV1),
         (sys::Codec::Aac, mime::codec::AAC),
@@ -141,6 +139,8 @@ fn formats() -> Vec<String> {
             v.push(name.to_string());
         }
     }
+    // VP8 lo decodifica el propio.
+    v.push(mime::codec::VP8.to_string());
     v
 }
 

@@ -1,7 +1,8 @@
 //! Media Source Extensions: `MediaSource`, `SourceBuffer` y `SourceBufferList`.
 //!
-//! Lo que la pagina anade se demultiplexa aqui (MP4 fragmentado con H.264 y AAC, o WebM con VP9
-//! si el proceso de GPU lo decodifica; ver [`crate::mse_parse`]) y se decide aqui que muestras quedan (marcas de tiempo, ventana de anadido,
+//! Lo que la pagina anade se demultiplexa aqui (MP4 fragmentado con H.264 y AAC, o WebM con VP8,
+//! o VP9 si el proceso de GPU lo decodifica; ver [`crate::mse_parse`]) y se decide aqui que
+//! muestras quedan (marcas de tiempo, ventana de anadido,
 //! sustituciones y expulsion por cuota); del renderer solo salen las muestras al reproductor
 //! del elemento ([`Host::media_source`]). Aqui se guardan sus tiempos y tamanos, no sus bytes.
 //!
@@ -195,9 +196,9 @@ fn this_sb(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 }
 
 /// Codecs de un tipo MIME que MSE acepta aqui: MP4 con H.264, HEVC, AAC, Opus, FLAC y VP9, y
-/// WebM con Opus y VP9. VP9 solo si el proceso de GPU decodifica ese perfil (por software solo se
-/// decodifica lo que el hardware no puede, y hasta 1080p: no se anuncia lo que no se puede
-/// mantener).
+/// WebM con VP8, VP9, Opus y Vorbis. VP9 solo si el proceso de GPU decodifica ese perfil (por
+/// software solo se decodifica lo que el hardware no puede, y hasta 1080p: no se anuncia lo que
+/// no se puede mantener). VP8 siempre: su decodificador es el propio.
 pub(crate) fn supported(cx: &Cx, mime: &str) -> bool {
     if Kind::of(mime) == Kind::WebM {
         return cx.with_host(|h, _| h.mse_webm(mime));
