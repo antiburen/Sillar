@@ -51,15 +51,15 @@ const ALLOWED: [(Arch, &[u32]); 2] = [
     (
         Arch::X86_64,
         &[
-            0, 1, 3, 5, 7, 8, 11, 12, 13, 14, 15, 17, 19, 20, 24, 25, 28, 35, 39, 46, 47, 48, 60, 96, 125, 131, 186, 202, 204, 219, 228, 229, 230, 231, 271,
-            273, 318, 324, 334,
+            0, 1, 3, 5, 7, 8, 11, 12, 13, 14, 15, 17, 19, 20, 24, 25, 28, 35, 39, 48, 60, 96, 125, 131, 186, 202, 204, 219, 228, 229, 230, 231, 271, 273, 318,
+            324, 334,
         ],
     ),
     (
         Arch::Aarch64,
         &[
-            57, 62, 63, 64, 65, 66, 67, 73, 80, 90, 93, 94, 98, 99, 101, 113, 114, 115, 123, 124, 128, 132, 134, 135, 139, 169, 172, 178, 210, 211, 212, 214,
-            215, 216, 233, 278, 283, 293,
+            57, 62, 63, 64, 65, 66, 67, 73, 80, 90, 93, 94, 98, 99, 101, 113, 114, 115, 123, 124, 128, 132, 134, 135, 139, 169, 172, 178, 210, 214, 215, 216,
+            233, 278, 283, 293,
         ],
     ),
 ];
@@ -90,8 +90,9 @@ const DENIED: [(Arch, &[(u32, u16)]); 2] = [
 ];
 
 /// Las que miran sus argumentos, con el nombre con el que se prueban mas abajo.
-const FILTERED: [(&str, u32, u32); 11] = [
+const FILTERED: [(&str, u32, u32); 12] = [
     ("sendto", 44, 206),
+    ("recvmsg", 47, 212),
     ("mmap", 9, 222),
     ("mprotect", 10, 226),
     ("clone", 56, 220),
@@ -207,6 +208,43 @@ fn masked(name: &str, position: usize, good: &[u64]) {
 fn memory_is_never_executable() {
     for name in ["mmap", "mprotect"] {
         masked(name, 2, &[0, 1, 2, 3]);
+    }
+}
+
+/// La memoria anonima compartida y la que crece hacia abajo se salen de `RLIMIT_DATA`.
+#[test]
+fn memory_stays_under_the_limit() {
+    let good = [0x22, 0x32, 0x4022, 0x20022, 0x10_0022, 0x01, 0x11, 0x02, 0x12];
+    // Compartida y anonima (tambien con `MAP_SHARED_VALIDATE` o fija), `MAP_GROWSDOWN` y lo demas.
+    let bad = [0x21, 0x23, 0x31, 0x20021, 0x122, 0x101, 0x40022, 0x2022, 0x8022, 0x2a, 1 << 32 | 0x22, u64::MAX];
+    for arch in [Arch::X86_64, Arch::Aarch64] {
+        let p = program(arch);
+        for (cases, expected) in [(&good[..], ALLOW), (&bad[..], KILL)] {
+            for &flags in cases {
+                let args = [0, 4096, 3, flags, 0, 0];
+                assert_eq!(run(&p, number("mmap", arch), audit(arch), args), expected, "{arch:?} {flags:#x}");
+            }
+        }
+    }
+}
+
+/// Ni datos fuera de banda ni nada que el canal no use.
+#[test]
+fn the_channel_takes_only_the_flags_it_uses() {
+    for arch in [Arch::X86_64, Arch::Aarch64] {
+        let p = program(arch);
+        for (name, position, good) in [("sendto", 3, [0, 0x40, 0x4000, 0x4040]), ("recvmsg", 2, [0, 0x40, 0x4000_0000, 0x4000_0040])] {
+            let bits = good.iter().fold(0, |a, b| a | b);
+            for bit in 0..64 {
+                for base in good {
+                    let flags = base | 1 << bit;
+                    let mut args = [3, 0x7000, 4, 0, 0, 0];
+                    args[position] = flags;
+                    let expected = if flags & !bits == 0 { ALLOW } else { KILL };
+                    assert_eq!(run(&p, number(name, arch), audit(arch), args), expected, "{arch:?} {name} {flags:#x}");
+                }
+            }
+        }
     }
 }
 

@@ -147,6 +147,8 @@ const NUMBERS: &[(&str, i64, i64)] = &[
     ("sendto", 44, 206),
     ("recvfrom", 45, 207),
     ("recvmsg", 47, 212),
+    ("sendmsg", 46, 211),
+    ("mmap", 9, 222),
     ("shutdown", 48, 210),
     ("read", 0, 63),
     ("write", 1, 64),
@@ -396,6 +398,45 @@ fn escapes(layers: u8) {
         // SAFETY: un numero que no existe no lee nada.
         probe(layers, "numero sin revisar", Fails(38), || unsafe { sys::raw(n, [0; 5]) });
     }
+}
+
+/// Ya encerrado, memoria que no contaria en su tope: compartida y anonima, o que crece hacia abajo.
+/// Con `MADV_DONTNEED` la compartida ni siquiera se ve en lo residente.
+#[test]
+fn memory_outside_the_limit_cannot_be_mapped() {
+    if !alone() {
+        return;
+    }
+    const SHARED_ANONYMOUS: u64 = 0x21;
+    const GROWS_DOWN: u64 = 0x122;
+    for flags in [SHARED_ANONYMOUS, GROWS_DOWN] {
+        // 8 GiB con un tope de 2: solo se reservan direcciones.
+        probe(UNPRIVILEGED, "mmap fuera del tope", Then::Dies, || call("mmap", [0, 8 * GIB, 3, flags, NONE]));
+    }
+}
+
+/// Sin `sendmsg` un hijo no deja descriptores en vuelo, que el nucleo cuenta por usuario.
+#[test]
+fn a_sealed_process_cannot_send_descriptors() {
+    if !alone() {
+        return;
+    }
+    let (mine, _theirs) = UnixStream::pair().unwrap();
+    let fd = mine.as_raw_fd() as u64;
+    probe(UNPRIVILEGED, "sendmsg", Then::Dies, || call("sendmsg", [fd, 0, 0, 0, 0]));
+}
+
+#[test]
+fn out_of_band_data_is_out_of_reach() {
+    if !alone() {
+        return;
+    }
+    const MSG_OOB: u64 = 1;
+    let (mine, _theirs) = UnixStream::pair().unwrap();
+    let fd = mine.as_raw_fd() as u64;
+    let byte = [0u8; 1];
+    probe(UNPRIVILEGED, "sendto", Then::Dies, || call("sendto", [fd, byte.as_ptr() as u64, 1, MSG_OOB | 0x4000, 0]));
+    probe(UNPRIVILEGED, "recvmsg", Then::Dies, || call("recvmsg", [fd, 0, MSG_OOB, 0, 0]));
 }
 
 #[test]

@@ -44,9 +44,12 @@ Linux only.
 - The filter is an allow list (`src/seccomp.rs`): what is not in it kills the process. Numbers newer than the last
   reviewed one answer `ENOSYS`. Architecture and the x32 bit are checked first; all 64 bits of each filtered argument
   are compared.
+- No `sendmsg` (a child never sends descriptors), no `MSG_OOB` (`sendto` and `recvmsg` take only the flags the channel
+  uses), and no `mmap` of shared anonymous memory or with `MAP_GROWSDOWN`: neither counts in `RLIMIT_DATA`.
 - Minimum kernel: 5.15 (Landlock ABI 1). Without Landlock or `seccomp` there is no sealed process.
 - `RLIMIT_DATA` counts thread stacks in full, used or not. Only whoever launched the process can raise its soft limit
-  (`prlimit`), and only up to `Limits::data_ceiling`.
+  (`prlimit`), and only up to `Limits::data_ceiling`. It is not a hard cap against hostile code: memory made
+  read-only with `mprotect` stops counting. Nothing caps the number of threads.
 - An isolated process cannot open any file: what it needs has to be opened before isolating or sent by the parent.
   It cannot write to a regular file either (`RLIMIT_FSIZE` 0).
 - The child is PID 1 of its namespace: `abort` ends it with `SIGSEGV`. `SIGSEGV`, `SIGABRT` and `SIGSYS` are crashes.

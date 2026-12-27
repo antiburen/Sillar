@@ -103,6 +103,16 @@ use Val::{Is, OwnPid};
 
 /// `PROT_READ | PROT_WRITE`: nunca `PROT_EXEC`.
 const NOT_EXEC: &[&[Cond]] = &[&[Within(2, 0x1 | 0x2)]];
+/// `mmap`: sin `PROT_EXEC` y solo con los indicadores que usan, ya encerrados, la biblioteca de C y `sys`:
+/// `MAP_SHARED` (0x1), `MAP_PRIVATE` (0x2), `MAP_FIXED`, `MAP_ANONYMOUS` (0x20), `MAP_NORESERVE`,
+/// `MAP_STACK` y `MAP_FIXED_NOREPLACE`. La memoria anonima compartida y la de `MAP_GROWSDOWN` no
+/// cuentan en `RLIMIT_DATA` (y la compartida ni en lo residente, tras `MADV_DONTNEED`).
+const MAP: &[&[Cond]] = &[
+    // Privada, anonima o no.
+    &[Within(2, 0x1 | 0x2), Within(3, 0x0012_4032)],
+    // Compartida, solo de un descriptor: sin `MAP_ANONYMOUS`.
+    &[Within(2, 0x1 | 0x2), Within(3, 0x0012_4013)],
+];
 /// Los indicadores con los que glibc crea un hilo: `CLONE_VM | FS | FILES | SIGHAND | THREAD |
 /// SYSVSEM | SETTLS | PARENT_SETTID | CHILD_CLEARTID`.
 const THREAD: &[&[Cond]] = &[&[OneOf(0, &[Is(0x003d_0f00)])]];
@@ -118,8 +128,11 @@ const PRCTL: &[&[Cond]] = &[
 ];
 /// `prlimit64` sobre si mismo y sin limite nuevo: leer.
 const OWN_LIMITS: &[&[Cond]] = &[&[OneOf(0, &[Is(0)]), OneOf(2, &[Is(0)])]];
-/// `sendto` sin direccion de destino: el `send` sobre un socket ya conectado.
-const CONNECTED: &[&[Cond]] = &[&[OneOf(4, &[Is(0)])]];
+/// `sendto` sin direccion de destino (el `send` sobre un socket ya conectado) y solo con
+/// `MSG_DONTWAIT | MSG_NOSIGNAL`: nada de `MSG_OOB`.
+const SEND: &[&[Cond]] = &[&[OneOf(4, &[Is(0)]), Within(3, 0x40 | 0x4000)]];
+/// `recvmsg` solo con `MSG_DONTWAIT | MSG_CMSG_CLOEXEC`.
+const RECEIVE: &[&[Cond]] = &[&[Within(2, 0x40 | 0x4000_0000)]];
 /// `PRIO_PROCESS` sobre el hilo que llama o sobre el proceso.
 const OWN_PRIORITY: &[&[Cond]] = &[&[OneOf(0, &[Is(0)]), OneOf(1, &[Is(0), OwnPid])]];
 const OWN_SCHEDULER: &[&[Cond]] = &[&[OneOf(0, &[Is(0), OwnPid])]];
@@ -134,14 +147,15 @@ pub(crate) const TABLE: &[Call] = &[
     call("lseek", 8, 62, Allow),
     call("close", 3, 57, Allow),
     call("fstat", 5, 80, Allow),
-    call("recvmsg", 47, 212, Allow),
-    call("sendmsg", 46, 211, Allow),
-    call("sendto", 44, 206, If(CONNECTED)),
+    // Sin `sendmsg`: los descriptores solo van del navegador al hijo, y los que un hijo dejara en
+    // vuelo cuentan contra todos los procesos de su usuario.
+    call("recvmsg", 47, 212, If(RECEIVE)),
+    call("sendto", 44, 206, If(SEND)),
     call("shutdown", 48, 210, Allow),
     call("poll", 7, NO, Allow),
     call("ppoll", 271, 73, Allow),
     // Memoria.
-    call("mmap", 9, 222, If(NOT_EXEC)),
+    call("mmap", 9, 222, If(MAP)),
     call("mprotect", 10, 226, If(NOT_EXEC)),
     call("mremap", 25, 216, Allow),
     call("munmap", 11, 215, Allow),
