@@ -201,6 +201,7 @@ pub const FOLDERID_DOCUMENTS: GUID = GUID { data1: 0xFDD3_9AD0, data2: 0x238F, d
 pub const FOLDERID_DOWNLOADS: GUID = GUID { data1: 0x374D_E290, data2: 0x123F, data3: 0x4565, data4: [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B] };
 
 dll_api! { pub struct User32 from "user32.dll" {
+    fn LoadImageW(module: HMODULE, name: *const u16, kind: u32, width: i32, height: i32, flags: u32) -> HANDLE;
     fn RegisterClassExW(c: *const WNDCLASSEXW) -> u16;
     fn CreateWindowExW(ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32,
         parent: HWND, menu: HANDLE, inst: HMODULE, param: *mut c_void) -> HWND;

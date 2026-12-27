@@ -149,13 +149,14 @@ pub struct ScriptPermitido {
 /// cada uno se justifica aqui, con su texto exacto.
 pub const SCRIPTS_DE_COMPILACION: &[ScriptPermitido] = &[ScriptPermitido {
     dir: "crates/browser",
-    motivo: "incrustar en el ejecutable el manifiesto de Windows y su ficha (nombre, version y licencia)",
-    texto: r#"//! Incrusta en el ejecutable el manifiesto de Windows y su ficha (nombre, version y licencia, lo que
-//! ensenan las propiedades del archivo y el administrador de tareas).
+    motivo: "incrustar en el ejecutable el manifiesto de Windows, su ficha (nombre, version y licencia) y su icono",
+    texto: r#"//! Incrusta en el ejecutable el manifiesto de Windows, su ficha (nombre, version y licencia, lo que
+//! ensenan las propiedades del archivo y el administrador de tareas) y su icono.
 #![forbid(unsafe_code)]
 
 fn main() {
     println!("cargo:rerun-if-changed=sillar.manifest");
+    println!("cargo:rerun-if-changed=sillar.ico");
     println!("cargo:rerun-if-changed=build.rs");
     let var = |n: &str| std::env::var(n).unwrap_or_default();
     if var("CARGO_CFG_TARGET_OS") != "windows" || var("CARGO_CFG_TARGET_ENV") != "msvc" {
@@ -166,7 +167,9 @@ fn main() {
     let part = |n: &str| var(n).parse::<u16>().unwrap_or(0);
     let version = [part("CARGO_PKG_VERSION_MAJOR"), part("CARGO_PKG_VERSION_MINOR"), part("CARGO_PKG_VERSION_PATCH"), 0];
     let path = std::path::Path::new(&var("OUT_DIR")).join("sillar.res");
-    match std::fs::write(&path, resources(version, &var("CARGO_PKG_VERSION"))) {
+    let icon = std::path::Path::new(&var("CARGO_MANIFEST_DIR")).join("sillar.ico");
+    let written = std::fs::read(icon).and_then(|icon| std::fs::write(&path, resources(version, &var("CARGO_PKG_VERSION"), &icon)));
+    match written {
         Ok(()) => println!("cargo:rustc-link-arg-bins={}", path.display()),
         Err(e) => println!("cargo:warning=sin ficha del ejecutable: {e}"),
     }
@@ -174,15 +177,36 @@ fn main() {
 
 /// Tipo de recurso de la ficha (`RT_VERSION`).
 const RT_VERSION: u16 = 16;
+/// Tipos de recurso de cada imagen de un icono (`RT_ICON`) y del grupo que las reune
+/// (`RT_GROUP_ICON`).
+const RT_ICON: u16 = 3;
+const RT_GROUP_ICON: u16 = 14;
 /// Ingles de Estados Unidos en Unicode, el idioma de los textos.
 const LANGUAGE: u16 = 0x0409;
 
-/// Archivo `.res`: una entrada vacia que lo identifica y la ficha.
-fn resources(version: [u16; 4], text: &str) -> Vec<u8> {
+/// Archivo `.res`: una entrada vacia que lo identifica, la ficha y el icono.
+fn resources(version: [u16; 4], text: &str, icon: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     entry(&mut out, 0, 0, 0, &[]);
     entry(&mut out, RT_VERSION, 1, LANGUAGE, &version_info(version, text));
+    icons(&mut out, icon);
     out
+}
+
+/// Las imagenes de un `.ico` y su grupo, el recurso 1: el directorio del archivo, con el numero de
+/// cada imagen en lugar de su posicion. Un archivo mal formado no compila.
+fn icons(out: &mut Vec<u8>, ico: &[u8]) {
+    let count = u16::from_le_bytes([ico[4], ico[5]]);
+    let mut group = ico[..6].to_vec();
+    for id in 1..=count {
+        let at = 6 + 16 * (usize::from(id) - 1);
+        let number = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
+        let (len, from) = (number(at + 8), number(at + 12));
+        entry(out, RT_ICON, id, LANGUAGE, &ico[from..from + len]);
+        group.extend(&ico[at..at + 12]);
+        group.extend(id.to_le_bytes());
+    }
+    entry(out, RT_GROUP_ICON, 1, LANGUAGE, &group);
 }
 
 /// `RESOURCEHEADER` y sus datos, alineados a 4.

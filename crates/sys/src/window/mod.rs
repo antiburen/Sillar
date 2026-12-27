@@ -218,6 +218,21 @@ fn module() -> w32::HMODULE {
     unsafe { k32::GetModuleHandleW(std::ptr::null()) }
 }
 
+/// El icono del ejecutable (el recurso 1), del tamano normal o del pequeno. Nulo si no lo lleva,
+/// como los de las pruebas: Windows pone entonces el suyo.
+fn icon(gui: Gui, small: bool) -> w32::HANDLE {
+    const IMAGE_ICON: u32 = 1;
+    const LR_SHARED: u32 = 0x8000;
+    const SM_CXICON: i32 = 11;
+    const SM_CXSMICON: i32 = 49;
+    // SAFETY: sin punteros; el nombre es un numero de recurso (`MAKEINTRESOURCE`), que no se lee
+    // como direccion. Con `LR_SHARED` el icono es del sistema y no hay que soltarlo.
+    unsafe {
+        let side = (gui.u.GetSystemMetrics)(if small { SM_CXSMICON } else { SM_CXICON });
+        (gui.u.LoadImageW)(module(), std::ptr::without_provenance(1), IMAGE_ICON, side, side, LR_SHARED)
+    }
+}
+
 /// Registra las clases de ventana, en cada bucle de eventos y no una vez por proceso: Windows las
 /// borra cuando termina el ultimo hilo del proceso con ventanas. Dos bucles seguidos en hilos
 /// distintos del mismo proceso, como dos pruebas, daban «no se ha encontrado la clase de ventana»
@@ -235,12 +250,12 @@ fn register_classes(gui: Gui) -> io::Result<()> {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: module(),
-            hIcon: std::ptr::null_mut(),
+            hIcon: icon(gui, false),
             hCursor: std::ptr::null_mut(),
             hbrBackground: std::ptr::null_mut(),
             lpszMenuName: std::ptr::null(),
             lpszClassName: n.as_ptr(),
-            hIconSm: std::ptr::null_mut(),
+            hIconSm: icon(gui, true),
         };
         // SAFETY: estructura valida; el nombre se copia durante el registro.
         if unsafe { (gui.u.RegisterClassExW)(&wc) } == 0 {
