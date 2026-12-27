@@ -9,6 +9,8 @@ CanvasState:: fn forget(&self, n: NodeId)
 CanvasState:: fn set_budget(&self, b: Arc<AtomicUsize>)
 Ce:: fn forget(&self, n: NodeId)
 Child:: fn closing(&self) -> bool
+Child:: fn next_id(&self) -> u64
+Child:: fn refer(&self, referrer: &mut sillar_webapi_host::host::Referrer)
 Child:: fn script_from(&self, head: &ResponseHead)
 Child:: fn send(&self, m: Up)
 Classes:: fn get(&self, name: &str) -> ClassId
@@ -107,6 +109,7 @@ ObjData:: fn area_mut<T: Any>(&mut self) -> Option<&mut T>
 ObjData:: fn area_new<T: Any>(v: T) -> ObjData
 PageBudget:: fn shared(&self) -> bool
 PageBudget:: fn worker_bytes(&self) -> usize
+PageState:: fn ev_group_depth(&self) -> u32
 PageState:: fn new(url: Url) -> PageState
 PageState:: fn origin(&self) -> sillar_url::Origin
 PointerLockState:: fn number(&mut self) -> u32
@@ -122,12 +125,14 @@ Registry:: fn retired(&self) -> Vec<Member>
 Registry:: fn set_context(&self, frame: u32, window: Option<Rooted>)
 Registry:: fn take_orphans(&self) -> Vec<RealmId>
 Registry:: fn window(&self, realm: RealmId) -> Option<(u32, Rc<Cx>)>
+ScriptFlags:: fn non_blocking_cleared(&self) -> bool
 ScriptReferrer:: fn new(url: &str) -> ScriptReferrer
 ScriptState:: fn module_ready(&mut self, g: u32, outcome: Result<ModuleId, Fail>)
 ScriptState:: fn pending_count(&self) -> usize
 ShadowState:: fn forget_root(&self, root: NodeId)
 ShadowState:: fn forget_sheets(&self, ids: &[u64])
 Shared:: fn starting() -> Shared
+Shared:: fn terminate(&self)
 Slab:: fn get(&self, data: u64) -> Option<&ObjData>
 Slab:: fn get_mut(&mut self, data: u64) -> Option<&mut ObjData>
 Slab:: fn insert(&mut self, d: ObjData) -> u64
@@ -140,6 +145,8 @@ Surface:: fn new(budget: Arc<AtomicUsize>, node: Option<NodeId>) -> Surface
 Surface:: fn pixels(&self) -> (u32, u32)
 Surface:: fn resize(&mut self, cx: &Cx, w: u32, h: u32)
 Surface:: fn snapshot(&self) -> Option<Bitmap>
+Table:: fn add(&mut self, key: String, address: Option<String>) -> bool
+Table:: fn find(&self, spec: &str, as_url: Option<&Url>) -> Option<Result<Url, String>>
 Validity:: fn of_bits(bits: u16) -> Self
 Validity:: fn valid(&self) -> bool
 Workers:: fn set_task_limit(&self, limit: Duration)
@@ -269,6 +276,7 @@ areas: Areas.permissions_register: Register
 areas: Areas.plugins_register: Register
 areas: Areas.pointer_lock: PointerLock
 areas: Areas.range_register: Register
+areas: Areas.scripts: Scripts
 areas: Areas.send_beacon: fn(&Cx, &mut Runtime, &CallInfo) -> HostResult
 areas: Areas.serialize_children: fn(&Cx, NodeId) -> String
 areas: Areas.serialize_outer: fn(&Cx, NodeId) -> String
@@ -304,6 +312,7 @@ areas: Areas.webgl_is_global: fn(&str) -> bool
 areas: Areas.webgl_register: Register
 areas: Areas.webgl_snapshot: fn(&Cx, &mut Runtime, Value) -> Res<Option<crate::Bitmap>>
 areas: Areas.websocket_register: Register
+areas: Areas.window_api: WindowApi
 areas: Areas.window_close: fn(&Cx, Option<(u32, Rc<Cx>)>)
 areas: Areas.window_closing: fn(&Cx) -> bool
 areas: Areas.window_focus: fn(&Cx, &mut Runtime, Option<(u32, Rc<Cx>)>) -> Res<()>
@@ -377,11 +386,26 @@ areas: PointerLock.after_remove: fn(&Cx)
 areas: PointerLock.document: fn(Cls) -> Cls
 areas: PointerLock.element: fn(Cls) -> Cls
 areas: PointerLock.shadow_element: fn(&Cx, &mut Runtime, NodeId) -> HostResult
+areas: Scripts.document_members: fn(Cls) -> Cls
+areas: Scripts.element_members: fn(Cls) -> Cls
+areas: Scripts.modules_install: fn(&Cx, &mut Runtime)
+areas: Scripts.on_connected: fn(&Cx, &mut Runtime, NodeId) -> Res<()>
+areas: Scripts.pump_written: fn(&Cx, &mut Runtime) -> Res<()>
+areas: Scripts.run_blocking: fn(&Cx, &mut Runtime) -> Res<()>
+areas: Scripts.run_worklet_modules: fn(&Cx, &mut Runtime) -> Res<Vec<crate::modules::WorkletLoad>>
+areas: Scripts.start_worklet_module: fn(&Cx, &mut Runtime, &str, &str, Option<Option<&[u8]>>, u32)
+areas: Scripts.try_finish_defer: fn(&Cx, &mut Runtime) -> Res<()>
+areas: Scripts.worker_register: Register
 areas: Session.handlers: Vec<(&'static str, Rooted)>
 areas: Session.playback: &'static str
 areas: TrackFetch.bytes: Vec<u8>
 areas: TrackFetch.status: u16
 areas: TrackFetch.track: Rooted
+areas: WindowApi.finish_realm: fn(&Cx, &mut Runtime) -> Res<()>
+areas: WindowApi.hold_mql: fn(&Cx, &mut Runtime, Value, u64) -> Res<()>
+areas: WindowApi.print_after_load: fn(&Cx, &mut Runtime) -> Res<()>
+areas: WindowApi.register: Register
+areas: WindowApi.release_mqls: fn(&Cx, &mut Runtime) -> Res<()>
 areas: fn areas() -> &'static Areas
 areas: fn hold_media(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
 areas: fn install(a: Areas)
@@ -391,8 +415,10 @@ areas: struct IdbState
 areas: struct Pending
 areas: struct PictureInPicture
 areas: struct PointerLock
+areas: struct Scripts
 areas: struct Session
 areas: struct TrackFetch
+areas: struct WindowApi
 attrs: fn attr_object(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<Atom>, prefix: Option<Atom>, local: Atom) -> HostResult
 attrs: fn attr_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64>
 attrs: fn attr_place(cx: &Cx, a: u64) -> Option<(NodeId, Option<Atom>, Atom)>
@@ -452,6 +478,7 @@ blank: fn forward_socket(cx: &Cx, id: WsId, child: Child)
 blank: fn forwarded(cx: &Cx, id: RequestId, end: bool) -> Option<Child>
 blank: fn forwarded_files(cx: &Cx, request: u32, end: bool) -> Option<Child>
 blank: fn forwarded_socket(cx: &Cx, id: WsId, end: bool) -> Option<Child>
+blank: fn frame_element(cx: &Cx, rt: &mut Runtime) -> Res<Value>
 blank: fn frame_sandbox(cx: &Cx, n: NodeId) -> Option<String>
 blank: fn holder<'a>(cx: &'a Cx, rt: &Runtime, v: Value) -> Holder<'a>
 blank: fn in_realm<R>(rt: &mut Runtime, realm: RealmId, f: impl FnOnce(&mut Runtime) -> R) -> R
@@ -465,6 +492,7 @@ blank: fn note_frame_request(cx: &Cx, n: NodeId)
 blank: fn note_javascript(cx: &Cx, n: NodeId, url: &str) -> bool
 blank: fn open_channel(cx: &Cx, ctx: u32, child: Child)
 blank: fn owner_of(cx: &Cx, rt: &Runtime, this: Value) -> Option<(Rc<Cx>, RealmId)>
+blank: fn renamed(cx: &Cx, name: &str)
 blank: fn render_order(cx: &Cx) -> Vec<Child>
 blank: fn renew_sandbox(cx: &Cx, n: NodeId, again: bool) -> bool
 blank: fn requested_sandbox(cx: &Cx, n: NodeId) -> Option<String>
@@ -621,6 +649,9 @@ csp: fn check_eval(cx: &Cx, code: impl FnOnce() -> String) -> Option<String>
 csp: fn check_media(cx: &Cx, url: &str) -> bool
 csp: fn check_redirect(cx: &Cx, url: &Url, requested: &str) -> bool
 csp: fn check_sample(cx: &Cx, directive: &'static str, blocked: &str, sample: &str, ok: impl FnMut(&Policy) -> bool) -> bool
+csp: fn check_script_redirect(cx: &Cx, url: &str, nonce: &str) -> bool
+csp: fn check_worker_import(cx: &Cx, u: &Url, redirected: bool) -> bool
+csp: fn check_worker_redirect(cx: &Cx, u: &Url) -> bool
 csp: fn locate(cx: &Cx, rt: &sillar_js::Runtime, mark: u64)
 csp: fn mark(cx: &Cx) -> u64
 csp: fn media_lists(cx: &Cx) -> Vec<Vec<String>>
@@ -629,7 +660,9 @@ csp: fn report_blocked_as(cx: &Cx, blocked: &str, directive: &'static str, names
 csp: fn report_raw(cx: &Cx, directive: String, blocked: String, original: String, report_only: bool)
 csp: fn report_redirect_blocked(cx: &Cx, blocked: &str)
 csp: fn report_sink(cx: &Cx, sink: &str, input: &str) -> bool
+csp: fn report_worker_import(cx: &Cx, u: &Url, redirected: bool)
 csp: fn requires_trusted(cx: &Cx) -> bool
+csp: fn script_lists(cx: &Cx, nonce: &str) -> Vec<Vec<String>>
 csp: fn source_lists(cx: &Cx, names: &[&str]) -> Vec<Vec<String>>
 csp: fn trusted_attr(cx: &Cx, rt: &mut Runtime, n: NodeId, ns: Option<&str>, local: &str, v: Value) -> Res<Option<String>>
 csp: fn trusted_peek(cx: &Cx, rt: &mut Runtime, v: Value, kind: Trusted) -> Res<Option<String>>
@@ -691,6 +724,7 @@ cx: Cx.classes: OnceCell<crate::classes::Classes>
 cx: Cx.coord: RefCell<Option<Box<dyn std::any::Any>>>
 cx: Cx.credentials: RefCell<Option<Box<dyn std::any::Any>>>
 cx: Cx.crypto: RefCell<Option<Box<dyn std::any::Any>>>
+cx: Cx.current_event: Cell<sillar_js::Value>
 cx: Cx.cv: crate::canvas::CanvasState
 cx: Cx.dead: Cell<bool>
 cx: Cx.devices: RefCell<Option<Box<dyn std::any::Any>>>
@@ -808,6 +842,7 @@ data: fn read_result(cx: &Cx, rt: &mut Runtime, ty: &str, bytes: &[u8], how: u8,
 data: fn reject_shared(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<()>
 data: fn resolve_blob_url(cx: &Cx, url: &str) -> Option<(String, Arc<[u8]>)>
 data: fn resolved(cx: &Cx, rt: &mut Runtime, r: Res<Value>) -> HostResult
+data: fn storage(cx: &Cx, rt: &mut Runtime, kind: StorageKind) -> HostResult
 data: fn storage_changed(cx: &Cx, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String)
 data: fn stream_close(cx: &Cx, rt: &mut Runtime, s: Value) -> Res<()>
 data: fn stream_enqueue(cx: &Cx, rt: &mut Runtime, s: Value, chunk: Value) -> Res<()>
@@ -834,6 +869,7 @@ document: fn is_html_document(cx: &Cx, d: &Document, n: NodeId) -> bool
 document: fn new_document(cx: &Cx, rt: &mut Runtime, info: DocInfo) -> Res<NodeId>
 document: fn storage_access_reply(cx: &Cx, id: u32, granted: bool)
 document: fn this_doc(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId>
+document: fn title_of(cx: &Cx, d: &Document, doc: NodeId) -> String
 domcore: const MAX_DEPTH: usize
 domcore: const MAX_NODES: usize
 domcore: fn append(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId) -> Res<()>
@@ -939,6 +975,7 @@ eventloop: enum Lane
 eventloop: fn abort_algorithms_peak() -> usize
 eventloop: fn add_algo(cx: &Cx, rt: &Runtime, signal: Value, a: Algo)
 eventloop: fn add_removable_algo(cx: &Cx, rt: &Runtime, signal: Value, f: Box<dyn FnOnce(&Cx, &mut Runtime) -> Res<()>>) -> u64
+eventloop: fn deliver_event_ports(cx: &Cx, rt: &mut Runtime, target: Value, (ty, data): (&str, Value), origin: &str, source: Value, ports: &[Value]) -> Res<()>
 eventloop: fn deliver_message_ports(cx: &Cx, rt: &mut Runtime, target: Value, data: Value, origin: &str, source: Value, ports: &[Value]) -> Res<()>
 eventloop: fn image_decode(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 eventloop: fn is_signal(cx: &Cx, rt: &Runtime, v: Value) -> bool
@@ -963,6 +1000,10 @@ eventloop: fn task_serial() -> u64
 eventloop: struct AbortData
 eventloop: struct LoopState
 eventloop: struct PortData
+events: AddOptions.capture: bool
+events: AddOptions.once: bool
+events: AddOptions.passive: Option<bool>
+events: AddOptions.signal: Value
 events: EventData.bubbles: bool
 events: EventData.cancelable: bool
 events: EventData.canceled: bool
@@ -988,6 +1029,7 @@ events: const GLOBAL_HANDLERS: &[&str]
 events: const NONE: u8
 events: const WINDOW_HANDLERS: &[&str]
 events: enum Tgt
+events: fn add_listener(cx: &Cx, rt: &mut Runtime, target: Value, key: u64, ty: &str, cb: Value, o: AddOptions) -> Res<Option<u64>>
 events: fn add_window_listeners(cx: &Cx, rt: &mut Runtime, from: Vec<(Listener, Rooted)>) -> Res<()>
 events: fn anyone_listens(cx: &Cx, rt: &mut Runtime, path: &[Value], ty: &str) -> bool
 events: fn current_target_of_event(cx: &Cx, rt: &mut Runtime, ev: Value) -> Value
@@ -1020,6 +1062,7 @@ events: fn window_hears(cx: &Cx, rt: &mut Runtime, ty: &str) -> Res<bool>
 events: fn window_listeners(cx: &Cx, rt: &mut Runtime) -> Res<Vec<(Listener, Rooted)>>
 events: fn window_listens(cx: &Cx, ty: &str) -> bool
 events: fn with_event<R>(cx: &Cx, d: u64, f: impl FnOnce(&mut EventData) -> R) -> Option<R>
+events: struct AddOptions
 events: struct EventData
 exc: fn dom_err(cx: &Cx, rt: &mut Runtime, name: &str, msg: &str) -> Value
 exc: fn dom_value(cx: &Cx, rt: &mut Runtime, name: &str, msg: &str) -> Value
@@ -1135,6 +1178,7 @@ frames: FrameState.loaded: std::collections::HashSet<NodeId>
 frames: FrameState.origin: Option<sillar_url::Origin>
 frames: FrameState.replaced: std::collections::HashSet<NodeId>
 frames: FrameState.tree: Option<FrameTree>
+frames: fn frame_count(cx: &Cx) -> u32
 frames: fn frame_key(n: NodeId) -> u32
 frames: fn hosts_frame(e: &sillar_dom::Element) -> bool
 frames: struct FrameState
@@ -1159,6 +1203,7 @@ geometry: fn dom_rect_read_only(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResul
 geometry: fn offset_mixin(c: Cls) -> Cls
 geometry: fn rect_list(cx: &Cx, rt: &mut Runtime, rects: &[Rect]) -> HostResult
 geometry: fn union(rects: &[Rect]) -> Rect
+geometry: fn window_scroll(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool) -> HostResult
 global: Install::Blank(Value)
 global: Install::First
 global: Install::Member(Value)
@@ -1209,7 +1254,7 @@ impl Default for WindowOptions
 impl DocSlot
 impl Drop for BitmapData
 impl Drop for Child
-impl Drop for ExitGuard
+impl Drop for Parent
 impl Drop for Surface
 impl Eq for ArgStr
 impl EventData
@@ -1218,7 +1263,6 @@ impl From<FetchRequest> for NetRequest
 impl FullscreenState
 impl HeadersData
 impl Holder<'_>
-impl Host for WorkerHost
 impl Item
 impl Kept
 impl Kind
@@ -1234,12 +1278,15 @@ impl Reg
 impl Registry
 impl ScriptReferrer
 impl ScriptState
+impl Scripts
 impl ShadowState
 impl Shared
 impl Slab
 impl State
 impl Surface
+impl Table
 impl Validity
+impl WindowApi
 impl Workers
 impl crate::obj::ScriptFlags
 impl crate::page::PageState
@@ -1370,9 +1417,30 @@ mod transplant
 mod websocket
 mod window_api
 mod worker
+mod worker::codec
+mod worker::worklet
 modified: fn parse_http_date(s: &str) -> Option<i64>
+modules: Entry.connected: bool
+modules: Entry.deps: Vec<usize>
+modules: Entry.depth: u32
+modules: Entry.json: bool
+modules: Entry.links: Vec<Rooted>
+modules: Entry.load: Load
+modules: Entry.options: Rc<Options>
+modules: Entry.waiters: Vec<u32>
 modules: Fail::Error(Rc<Rooted>)
 modules: Fail::Fetch(String)
+modules: Graph.fail: Option<Fail>
+modules: Graph.pending: usize
+modules: Graph.root: usize
+modules: Graph.seen: HashSet<usize>
+modules: Graph.waiting: Waiting
+modules: ImportMap.imports: Table
+modules: ImportMap.integrity: HashMap<String, String>
+modules: ImportMap.scopes: Vec<(String, Table)>
+modules: Load::Failed(Fail)
+modules: Load::Loading
+modules: Load::Ready(ModuleId)
 modules: Options.audio_worklet: bool
 modules: Options.include: bool
 modules: Options.nonce: String
@@ -1380,26 +1448,46 @@ modules: Options.omit: bool
 modules: Options.parser_inserted: bool
 modules: Options.referrer_policy: String
 modules: Options.worker: bool
+modules: State.bytes: usize
+modules: State.classic: HashMap<String, Rc<Options>>
+modules: State.entries: Vec<Entry>
+modules: State.graphs: HashMap<u32, Graph>
+modules: State.import_map: ImportMap
+modules: State.imports: Vec<(Rooted, Result<ModuleId, Fail>)>
+modules: State.info: HashMap<ModuleId, (Url, Rc<Options>)>
+modules: State.map: HashMap<(String, bool), usize>
+modules: State.next_graph: u32
+modules: State.resolved: HashSet<String>
+modules: State.transfers: HashMap<RequestId, Transfer>
 modules: State.worker_main: Option<Result<ModuleId, Fail>>
+modules: State.worklet: Vec<(u32, Result<ModuleId, Fail>)>
+modules: Transfer.bytes: Vec<u8>
+modules: Transfer.entry: usize
+modules: Transfer.mime: String
+modules: Transfer.status: u16
+modules: Transfer.too_big: bool
+modules: Transfer.url: String
+modules: Waiting::Import(Rooted)
+modules: Waiting::Script
+modules: Waiting::Worker
+modules: Waiting::Worklet(u32)
 modules: enum Fail
-modules: fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool
-modules: fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool>
-modules: fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool
+modules: enum Load
+modules: enum Waiting
 modules: fn has_worklet_modules(cx: &Cx) -> bool
 modules: fn install(cx: &Cx, rt: &mut Runtime)
-modules: fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
-modules: fn preload_url(cx: &Cx, rt: &mut Runtime, url: &str, include: bool, referrer_policy: String)
-modules: fn requests(cx: &Cx) -> Vec<RequestId>
-modules: fn run_worker_main(cx: &Cx, rt: &mut Runtime) -> Res<bool>
 modules: fn run_worklet_modules(cx: &Cx, rt: &mut Runtime) -> Res<Vec<WorkletLoad>>
-modules: fn start_worker(cx: &Cx, rt: &mut Runtime, url: &Url, include: bool)
-modules: fn start_worker_inline(cx: &Cx, rt: &mut Runtime, source: &str, base: Url)
 modules: fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &str, local: Option<Option<&[u8]>>, n: u32)
 modules: fn transfer_is_json(cx: &Cx, id: RequestId) -> Option<bool>
 modules: fn worklet_local(cx: &Cx, rt: &mut Runtime, url: &str) -> Res<Option<Option<Vec<u8>>>>
 modules: fn worklet_url(cx: &Cx, input: &str) -> Option<String>
+modules: struct Entry
+modules: struct Graph
+modules: struct ImportMap
 modules: struct Options
 modules: struct State
+modules: struct Table
+modules: struct Transfer
 modules: type WorkletLoad = (u32, Option<(String, String)>)
 mutation: MoState.microtask_queued: bool
 mutation: MoState.pending: Vec<(u64, sillar_js::Rooted)>
@@ -1518,6 +1606,7 @@ node: fn arg_node_moving(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, w
 node: fn compare_position(d: &Document, this: NodeId, other: NodeId) -> u16
 node: fn is_foreign_node(cx: &Cx, rt: &mut Runtime, v: Value) -> bool
 node: fn split_text(cx: &Cx, rt: &mut Runtime, n: NodeId, offset: u32) -> Res<NodeId>
+node: fn text_content_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 node: fn this_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId>
 obj: AttrData.local: Atom
 obj: AttrData.namespace: Option<Atom>
@@ -1709,6 +1798,7 @@ page: enum CookieAccess
 page: fn base_url(cx: &Cx) -> Url
 page: fn consume_activation(cx: &Cx)
 page: fn cookie_access(cx: &Cx) -> CookieAccess
+page: fn cookie_allowed(cx: &Cx) -> bool
 page: fn doc_encoding(cx: &Cx) -> Encoding
 page: fn doc_url(cx: &Cx) -> Url
 page: fn policy_url(cx: &Cx) -> Url
@@ -1738,6 +1828,7 @@ range: RangeData.end: (NodeId, u32)
 range: RangeData.start: (NodeId, u32)
 range: fn clear_selection_points(cx: &Cx, rt: &mut Runtime) -> Res<()>
 range: fn cmp_points(d: &Document, a: (NodeId, u32), b: (NodeId, u32)) -> Ordering
+range: fn get_selection(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult
 range: fn move_range(from: &Cx, rt: &mut Runtime, to: &Cx, realm: RealmId, v: Value, node: NodeId) -> Res<()>
 range: fn new_range(cx: &Cx, rt: &mut Runtime, start: (NodeId, u32), end: (NodeId, u32)) -> Res<Value>
 range: fn range_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<(u64, RangeData)>
@@ -1759,8 +1850,6 @@ scripts: Pending.render: Option<NodeId>
 scripts: Pending.request: Option<RequestId>
 scripts: Pending.source: Option<String>
 scripts: Pending.url: String
-scripts: ScriptOutcome::Blocking
-scripts: ScriptOutcome::Continue
 scripts: ScriptState.aborted: bool
 scripts: ScriptState.async_set: Vec<Pending>
 scripts: ScriptState.blocking: Option<Pending>
@@ -1781,29 +1870,21 @@ scripts: ScriptState.reopened: bool
 scripts: ScriptState.write_depth: u32
 scripts: const MAX_SCRIPT_BYTES: usize
 scripts: enum Done
-scripts: enum ScriptOutcome
-scripts: fn abort_parser(cx: &Cx) -> bool
 scripts: fn blocking_ready(cx: &Cx) -> bool
 scripts: fn checkpoint(cx: &Cx, rt: &mut Runtime) -> Res<()>
+scripts: fn csp_inline(cx: &Cx, kind: Kind, nonce: &str, source: &str) -> bool
 scripts: fn decode(bytes: &[u8], charset: Option<&str>, attr: Option<&str>) -> String
-scripts: fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool
-scripts: fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool>
-scripts: fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str>, final_url: Option<&str>, opaque: bool) -> bool
 scripts: fn has_blocking(cx: &Cx) -> bool
-scripts: fn has_compiled(cx: &Cx) -> bool
+scripts: fn is_js_mime(t: &str) -> bool
 scripts: fn javascript_url_allowed(cx: &Cx, url: &str) -> bool
-scripts: fn mark_parser_inserted(cx: &Cx, n: NodeId)
-scripts: fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<ScriptOutcome>
-scripts: fn pump_compiled(cx: &Cx) -> bool
 scripts: fn pump_written(cx: &Cx, rt: &mut Runtime) -> Res<()>
-scripts: fn render_blocked(cx: &Cx, d: &sillar_dom::Document) -> bool
 scripts: fn run_blocking(cx: &Cx, rt: &mut Runtime) -> Res<()>
-scripts: fn run_source(cx: &Cx, rt: &mut Runtime, source: &str, name: &str) -> Res<()>
 scripts: fn script_mixin(c: Cls) -> Cls
 scripts: fn try_finish_defer(cx: &Cx, rt: &mut Runtime) -> Res<()>
 scripts: fn wasm_allowed(cx: &Cx) -> bool
 scripts: struct Pending
 scripts: struct ScriptState
+scripts: type Compiled = Arc<Mutex<Vec<Done>>>
 shadow: const CONSTRUCTED: u64
 shadow: const MAX_ADOPTED: usize
 shadow: const MAX_CONSTRUCTED_SHEETS: usize
@@ -1827,7 +1908,6 @@ use global::WindowOptions
 use host::*
 use input::{Modifiers, MouseData, TrustedEvent}
 use message::{MAX_MESSAGE_PORTS, validate as validate_message}
-use scripts::ScriptOutcome
 use window_api::{HARDWARE_CONCURRENCY, USER_AGENT, WINDOW_CHROME_DEFAULT, approximated_device_memory, set_identity, set_physical_memory_mb, user_agent}
 use worker::PageBudget
 use worker::{MAX_WORKERS, WORKER_HEAP_BYTES, WORKERS_TOTAL_HEAP_BYTES}
@@ -1848,23 +1928,34 @@ window_api: const HARDWARE_CONCURRENCY: u32
 window_api: const USER_AGENT: &str
 window_api: const WINDOW_CHROME_DEFAULT: bool
 window_api: fn approximated_device_memory(physical_mb: u64) -> f64
+window_api: fn atob(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 window_api: fn base64_encode(bytes: &[u8]) -> String
+window_api: fn btoa(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 window_api: fn clamp_time(ms: f64, res: f64) -> f64
 window_api: fn coarse(ms: f64) -> f64
 window_api: fn coarse_now(cx: &Cx) -> f64
-window_api: fn evaluate_media(cx: &Cx, rt: &mut Runtime) -> Res<()>
 window_api: fn fmt_num(v: f64) -> String
+window_api: fn foreign_caller(cx: &Cx, rt: &Runtime) -> Option<(u32, Rc<Cx>)>
+window_api: fn loc_part(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult
+window_api: fn loc_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult
+window_api: fn location_navigate(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool) -> Res<()>
+window_api: fn location_url(cx: &Cx, rt: &Runtime, v: &str) -> Option<Url>
 window_api: fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str, source: Option<sillar_dom::NodeId>, aside: bool) -> Res<()>
 window_api: fn navigate_to(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str) -> Res<()>
+window_api: fn navigator_common(c: Cls) -> Cls
+window_api: fn own_location(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<()>
+window_api: fn plain(cx: &Cx, rt: &mut Runtime, class: &str, key: &'static str) -> HostResult
 window_api: fn print_after_load(cx: &Cx, rt: &mut Runtime) -> Res<()>
-window_api: fn print_event(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<()>
-window_api: fn screen_changed(cx: &Cx, rt: &mut Runtime) -> Res<()>
 window_api: fn set_identity(user_agent: Option<&str>, window_chrome: Option<bool>)
 window_api: fn set_physical_memory_mb(mb: u64)
 window_api: fn timer_resolution(cx: &Cx) -> f64
 window_api: fn user_agent() -> &'static str
 window_api: fn uuid(mut b: [u8; 16]) -> String
+window_api: fn win_obj(class: &'static str, key: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult
+window_api: fn window_chrome() -> bool
+window_api: static PHYSICAL_MEMORY_MB: std::sync::atomic::AtomicU64
 window_api: struct MqlData
+worker: Budget.live: AtomicUsize
 worker: Budget.pool: Arc<Pool>
 worker: Child.canvas_budget: Arc<AtomicUsize>
 worker: Child.closing: Cell<bool>
@@ -1909,11 +2000,11 @@ worker: Down::Timing(u64, crate::host::ResourceTiming)
 worker: Down::Upload(u64, u64)
 worker: Down::Wake
 worker: Down::Ws(u64, crate::host::WsNotice)
-worker: ExitGuard.budget: Arc<Budget>
-worker: ExitGuard.id: u32
-worker: ExitGuard.pending: Arc<AtomicUsize>
-worker: ExitGuard.services: Arc<dyn ThreadServices>
-worker: ExitGuard.up: Sender<(u32, Up)>
+worker: Handle.data: u64
+worker: Handle.down: wait::Sender<Down>
+worker: Handle.obj: Option<Rooted>
+worker: Handle.shared: Arc<Shared>
+worker: Handle.val: Value
 worker: HostItem::Bitmap { image: Option<crate::canvas_api::Bitmap>, clean: bool }
 worker: HostItem::Blob { bytes: sillar_webapi_host::files::BlobBytes, ty: String, file: Option<(String, f64)> }
 worker: HostItem::Codec(std::sync::Arc<dyn std::any::Any + Send + Sync>)
@@ -1970,10 +2061,43 @@ worker: MediaDown::Drop(u64)
 worker: MediaDown::Time(u64, f64)
 worker: MediaUp::Live(u64, Option<(f64, f64)>)
 worker: MediaUp::Request(u64, crate::host::MseRequest)
+worker: NetRequest.body: Option<Vec<u8>>
+worker: NetRequest.cache: String
+worker: NetRequest.credentials: String
+worker: NetRequest.csp_src: Vec<Vec<String>>
+worker: NetRequest.destination: Destination
+worker: NetRequest.files: Vec<sillar_webapi_host::host::FileSpan>
+worker: NetRequest.headers: Vec<(String, String)>
+worker: NetRequest.integrity: String
+worker: NetRequest.keepalive: bool
+worker: NetRequest.method: String
+worker: NetRequest.mode: String
+worker: NetRequest.paced: bool
+worker: NetRequest.priority: Priority
+worker: NetRequest.progress: bool
+worker: NetRequest.redirect: String
+worker: NetRequest.referrer: sillar_webapi_host::host::Referrer
+worker: NetRequest.url: String
+worker: Parent.budget: Arc<Budget>
+worker: Parent.idb_users: HashSet<u32>
+worker: Parent.owners: HashMap<u64, u32>
+worker: Parent.pending: Arc<AtomicUsize>
+worker: Parent.routes: HashMap<RequestId, (u32, u64, Destination)>
+worker: Parent.rx: Receiver<(u32, Up)>
+worker: Parent.service: Option<u32>
+worker: Parent.services: Arc<dyn ThreadServices>
+worker: Parent.shared_thread: Option<u32>
+worker: Parent.tx: Sender<(u32, Up)>
+worker: Parent.workers: HashMap<u32, Handle>
+worker: Parent.ws_routes: HashMap<crate::host::WsId, (u32, u64)>
+worker: ScriptReferrer.asked: String
 worker: Shared.busy: AtomicBool
+worker: Shared.closing: AtomicBool
 worker: Shared.interrupt: Mutex<Option<InterruptHandle>>
 worker: Shared.media_times: AtomicUsize
 worker: Shared.turns: AtomicUsize
+worker: Shared.up_bytes: AtomicUsize
+worker: Shared.up_count: AtomicUsize
 worker: Up::Abort(u64)
 worker: Up::Audio(Payload)
 worker: Up::Cache(Vec<u8>)
@@ -2001,14 +2125,17 @@ worker: WasmClone.export: fn(&Cx, &mut Runtime, Value) -> Res<Option<WasmShared>
 worker: WasmClone.import: fn(&Cx, &mut Runtime, WasmShared) -> Res<Value>
 worker: WasmShared.isolated_only: bool
 worker: WasmShared.object: Arc<dyn std::any::Any + Send + Sync>
-worker: WorkerHost.child: Rc<Child>
-worker: WorkerHost.fonts: Option<Box<dyn sillar_webapi_host::fonts::ScriptFonts>>
-worker: WorkerHost.start: Instant
 worker: Workers.budget: RefCell<PageBudget>
 worker: Workers.child: RefCell<Option<Rc<Child>>>
+worker: Workers.clients: RefCell<HashMap<u32, Rooted>>
+worker: Workers.next_client: Cell<u32>
+worker: Workers.next_worker: Cell<u32>
 worker: Workers.on_screen: Arc<AtomicBool>
+worker: Workers.outside: RefCell<HashSet<u64>>
+worker: Workers.parent: RefCell<Option<Parent>>
 worker: Workers.ports: RefCell<HashMap<u64, Rooted>>
 worker: Workers.time_zone: RefCell<Vec<(i64, i32)>>
+worker: Workers.transit: RefCell<HashMap<u64, Vec<Vec<Item>>>>
 worker: Workers.zone: RefCell<String>
 worker: const MAX_MESSAGE_BYTES: usize
 worker: const MAX_QUEUED_BYTES: usize
@@ -2018,79 +2145,67 @@ worker: const WORKERS_TOTAL_HEAP_BYTES: usize
 worker: const WORKER_HEAP_BYTES: usize
 worker: const WORKER_SCRIPT_STACK_BYTES: usize
 worker: const WORKER_STACK_BYTES: usize
+worker: const WORKER_START_BYTES: usize
 worker: enum Down
 worker: enum HostItem
 worker: enum Item
 worker: enum MediaDown
 worker: enum MediaUp
 worker: enum Up
-worker: fn busy(cx: &Cx) -> bool
-worker: fn cache_to_worker(cx: &Cx, id: u32, data: &[u8])
+worker: fn child(cx: &Cx) -> Option<Rc<Child>>
 worker: fn closing(cx: &Cx) -> bool
-worker: fn coord_to_worker(cx: &Cx, id: u32, ev: crate::host::CoordEvent)
 worker: fn deserialize_ports(cx: &Cx, rt: &mut Runtime, mut items: Vec<Item>) -> Res<(Value, Vec<Value>)>
 worker: fn export(cx: &Cx, from: u32, mut items: Vec<Item>, max: usize) -> Result<crate::message::Encoded, &'static str>
 worker: fn fetch_blocking(cx: &Cx, mut request: crate::host::FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse>
-worker: fn fetch_sync(child: &Child, url: &str, destination: Destination, (mode, credentials): (&str, &str), check_mime: bool, csp_src: Vec<Vec<String>>) -> Result<String, Option<String>>
 worker: fn global_names(rt: &mut Runtime) -> Result<Vec<String>, sillar_js::JsError>
-worker: fn has_pending(cx: &Cx) -> bool
-worker: fn idb_to_worker(cx: &Cx, id: u32, data: &[u8])
 worker: fn import(cx: &Cx, data: &[u8], ports: &[(u64, u64)]) -> Option<Vec<Item>>
+worker: fn is_shared_worker(cx: &Cx) -> bool
 worker: fn is_worker(cx: &Cx) -> bool
-worker: fn live_threads(cx: &Cx) -> usize
 worker: fn load_failed(cx: &Cx, msg: &str)
 worker: fn media_down(cx: &Cx, handle: u64, m: MediaDown) -> bool
 worker: fn media_up(cx: &Cx, m: MediaUp, bytes: usize)
+worker: fn message_size(items: &[Item]) -> usize
+worker: fn moved_out(cx: &Cx, from: u32, ports: &[(u64, u64)])
+worker: fn new_parent(cx: &Cx, services: Arc<dyn ThreadServices>) -> Parent
+worker: fn new_port_id(cx: &Cx) -> u64
+worker: fn next_worker(cx: &Cx) -> u32
 worker: fn own_worker_id(cx: &Cx) -> u32
 worker: fn port_from_window(cx: &Cx, target: u64, data: &[u8], ports: &[(u64, u64)])
+worker: fn port_ids(items: &[Item]) -> Vec<(u64, u64)>
 worker: fn port_incoming(cx: &Cx, rt: &mut Runtime, target: u64, items: Vec<Item>) -> Res<()>
-worker: fn pump(cx: &Cx) -> bool
 worker: fn report_blocked(cx: &Cx, id: RequestId, blocked: &str)
-worker: fn retain(cx: &Cx, rt: &mut Runtime)
-worker: fn route_body(cx: &Cx, id: RequestId, b: &crate::host::BodyTiming) -> bool
-worker: fn route_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool
-worker: fn route_done(cx: &Cx, id: RequestId, ok: bool) -> bool
-worker: fn route_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool
-worker: fn route_timing(cx: &Cx, id: RequestId, t: &crate::host::ResourceTiming) -> bool
-worker: fn route_upload(cx: &Cx, id: RequestId, sent: u64) -> bool
-worker: fn route_ws(cx: &Cx, id: crate::host::WsId, n: &crate::host::WsNotice) -> bool
+worker: fn route_port(cx: &Cx, from: u32, target: u64, items: Vec<Item>)
 worker: fn serialize(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> Res<Vec<Item>>
-worker: fn set_time_zone(cx: &Cx, changes: &[(i64, i32)], name: &str)
 worker: fn set_wasm_clone(h: WasmClone)
-worker: fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()>
-worker: fn shared_connected(cx: &Cx) -> bool
-worker: fn shared_worker_error(cx: &Cx, id: u32, message: &str)
+worker: fn terminate(cx: &Cx, id: u32)
 worker: fn thread_services(cx: &Cx) -> Option<Arc<dyn ThreadServices>>
-worker: fn worklet_turns(cx: &Cx) -> usize
+worker: fn wait_room(cx: &Cx, c: &Child, size: usize) -> Res<()>
 worker: struct Budget
 worker: struct Child
-worker: struct ExitGuard
+worker: struct Handle
 worker: struct Init
 worker: struct NetRequest
 worker: struct PageBudget
+worker: struct Parent
 worker: struct ScriptReferrer
 worker: struct Shared
 worker: struct WasmClone
 worker: struct WasmShared
-worker: struct WorkerHost
 worker: struct Workers
 worker: use codec::{codec_to_worker, codec_up}
 worker: use crate::host::BlockingResponse
-worker: use service::{SERVICE_WORKER_ID, expect_ports, shared_connect, start_service_worker, start_shared_worker, sw_export, sw_ports_arrive, sw_to_worker}
-worker: use shared::fire_connect
+worker: use service::{expect_ports, sw_export}
 worker: use sillar_shmem::pool::{Pool, also_in_pool, drop_held, hold_outside, set_thread_pool, sweep_held, thread_pool}
+worker: use worklet::is_worklet
 worker: use worklet::{Payload, start_worklet, stop_worklet, worklet_send, worklet_up, worklet_waker}
 worker::codec: fn codec_to_worker(cx: &Cx, number: u32, event: CodecEvent) -> Option<CodecEvent>
 worker::codec: fn codec_up(cx: &Cx, id: u32, op: CodecOp) -> Option<CodecOp>
-worker::service: const SERVICE_WORKER_ID: u32
+worker::codec: fn from_worker(cx: &Cx, worker: u32, local: u32, op: CodecOp, size: usize)
+worker::codec: fn gone(cx: &Cx, worker: u32)
 worker::service: fn expect_ports(cx: &Cx, ids: &[u64])
-worker::service: fn shared_connect(cx: &Cx, port: u64, peer: u64)
-worker::service: fn start_service_worker(cx: &Cx, rt: &mut Runtime, url: &str, module: bool, start: Vec<u8>) -> bool
-worker::service: fn start_shared_worker(cx: &Cx, rt: &mut Runtime, url: &str, name: &str, module: bool, credentials: &str, source: Option<Vec<u8>>) -> bool
 worker::service: fn sw_export(cx: &Cx, mut items: Vec<Item>, max: usize) -> Result<(Vec<u8>, Vec<(u64, u64)>), &'static str>
-worker::service: fn sw_ports_arrive(cx: &Cx, ctx: u32, ports: &[(u64, u64)])
-worker::service: fn sw_to_worker(cx: &Cx, id: u32, data: &[u8])
-worker::shared: fn fire_connect(cx: &Cx, rt: &mut Runtime, id: u64, peer: u64) -> Res<()>
+worker::worklet: fn is_worklet(cx: &Cx) -> bool
+worker::worklet: fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()>
 worker::worklet: fn start_worklet(cx: &Cx, rt: &mut Runtime, audio: Payload) -> Option<u32>
 worker::worklet: fn stop_worklet(cx: &Cx, id: u32)
 worker::worklet: fn worklet_send(cx: &Cx, id: u32, msg: Payload, items: Vec<Item>)

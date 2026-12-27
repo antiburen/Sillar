@@ -1,0 +1,7 @@
+# Interfaz publica de sillar-webapi-window (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+const HOOKS: areas::WindowApi
+mod window_api
+window_api: fn evaluate_media(cx: &Cx, rt: &mut Runtime) -> Res<()>
+window_api: fn print_after_load(cx: &Cx, rt: &mut Runtime) -> Res<()>
+window_api: fn print_event(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<()>
+window_api: fn screen_changed(cx: &Cx, rt: &mut Runtime) -> Res<()>

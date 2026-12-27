@@ -1,0 +1,76 @@
+# Interfaz publica de sillar-webapi-scripts (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+const HOOKS: areas::Scripts
+impl Drop for ExitGuard
+impl Host for WorkerHost
+mod modules
+mod scripts
+mod worker
+modules: fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool
+modules: fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool>
+modules: fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool
+modules: fn install(cx: &Cx, rt: &mut Runtime)
+modules: fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
+modules: fn preload_url(cx: &Cx, rt: &mut Runtime, url: &str, include: bool, referrer_policy: String)
+modules: fn requests(cx: &Cx) -> Vec<RequestId>
+modules: fn run_worker_main(cx: &Cx, rt: &mut Runtime) -> Res<bool>
+modules: fn run_worklet_modules(cx: &Cx, rt: &mut Runtime) -> Res<Vec<WorkletLoad>>
+modules: fn start_worker(cx: &Cx, rt: &mut Runtime, url: &Url, include: bool)
+modules: fn start_worker_inline(cx: &Cx, rt: &mut Runtime, source: &str, base: Url)
+modules: fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &str, local: Option<Option<&[u8]>>, n: u32)
+scripts: ScriptOutcome::Blocking
+scripts: ScriptOutcome::Continue
+scripts: enum ScriptOutcome
+scripts: fn abort_parser(cx: &Cx) -> bool
+scripts: fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool
+scripts: fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool>
+scripts: fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str>, final_url: Option<&str>, opaque: bool) -> bool
+scripts: fn has_compiled(cx: &Cx) -> bool
+scripts: fn mark_parser_inserted(cx: &Cx, n: NodeId)
+scripts: fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<ScriptOutcome>
+scripts: fn pump_compiled(cx: &Cx) -> bool
+scripts: fn pump_written(cx: &Cx, rt: &mut Runtime) -> Res<()>
+scripts: fn render_blocked(cx: &Cx, d: &sillar_dom::Document) -> bool
+scripts: fn run_blocking(cx: &Cx, rt: &mut Runtime) -> Res<()>
+scripts: fn run_source(cx: &Cx, rt: &mut Runtime, source: &str, name: &str) -> Res<()>
+scripts: fn script_mixin(c: Cls) -> Cls
+scripts: fn try_finish_defer(cx: &Cx, rt: &mut Runtime) -> Res<()>
+worker: ExitGuard.budget: Arc<Budget>
+worker: ExitGuard.id: u32
+worker: ExitGuard.pending: Arc<AtomicUsize>
+worker: ExitGuard.services: Arc<dyn ThreadServices>
+worker: ExitGuard.up: Sender<(u32, Up)>
+worker: WorkerHost.child: Rc<Child>
+worker: WorkerHost.fonts: Option<Box<dyn sillar_webapi_host::fonts::ScriptFonts>>
+worker: WorkerHost.start: Instant
+worker: fn busy(cx: &Cx) -> bool
+worker: fn cache_to_worker(cx: &Cx, id: u32, data: &[u8])
+worker: fn coord_to_worker(cx: &Cx, id: u32, ev: crate::host::CoordEvent)
+worker: fn fetch_sync(child: &Child, url: &str, destination: Destination, (mode, credentials): (&str, &str), check_mime: bool, csp_src: Vec<Vec<String>>) -> Result<String, Option<String>>
+worker: fn has_pending(cx: &Cx) -> bool
+worker: fn idb_to_worker(cx: &Cx, id: u32, data: &[u8])
+worker: fn live_threads(cx: &Cx) -> usize
+worker: fn pump(cx: &Cx) -> bool
+worker: fn retain(cx: &Cx, rt: &mut Runtime)
+worker: fn route_body(cx: &Cx, id: RequestId, b: &crate::host::BodyTiming) -> bool
+worker: fn route_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool
+worker: fn route_done(cx: &Cx, id: RequestId, ok: bool) -> bool
+worker: fn route_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool
+worker: fn route_timing(cx: &Cx, id: RequestId, t: &crate::host::ResourceTiming) -> bool
+worker: fn route_upload(cx: &Cx, id: RequestId, sent: u64) -> bool
+worker: fn route_ws(cx: &Cx, id: crate::host::WsId, n: &crate::host::WsNotice) -> bool
+worker: fn set_time_zone(cx: &Cx, changes: &[(i64, i32)], name: &str)
+worker: fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()>
+worker: fn shared_connected(cx: &Cx) -> bool
+worker: fn shared_worker_error(cx: &Cx, id: u32, message: &str)
+worker: fn worklet_turns(cx: &Cx) -> usize
+worker: struct ExitGuard
+worker: struct WorkerHost
+worker: use service::{SERVICE_WORKER_ID, shared_connect, start_service_worker, start_shared_worker, sw_ports_arrive, sw_to_worker}
+worker: use shared::fire_connect
+worker::service: const SERVICE_WORKER_ID: u32
+worker::service: fn shared_connect(cx: &Cx, port: u64, peer: u64)
+worker::service: fn start_service_worker(cx: &Cx, rt: &mut Runtime, url: &str, module: bool, start: Vec<u8>) -> bool
+worker::service: fn start_shared_worker(cx: &Cx, rt: &mut Runtime, url: &str, name: &str, module: bool, credentials: &str, source: Option<Vec<u8>>) -> bool
+worker::service: fn sw_ports_arrive(cx: &Cx, ctx: u32, ports: &[(u64, u64)])
+worker::service: fn sw_to_worker(cx: &Cx, id: u32, data: &[u8])
+worker::shared: fn fire_connect(cx: &Cx, rt: &mut Runtime, id: u64, peer: u64) -> Res<()>
