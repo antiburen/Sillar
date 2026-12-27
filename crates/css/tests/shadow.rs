@@ -99,3 +99,31 @@ fn selectores_de_sombra() {
         assert!(parse_selector_list(bad).is_none(), "{bad} deberia fallar");
     }
 }
+
+#[test]
+fn las_reglas_de_una_sombra_no_ven_por_encima_del_anfitrion() {
+    // Ni los antepasados del anfitrion ni sus hermanos existen para ellas; el anfitrion, solo
+    // como `:host`.
+    let (mut doc, root) = page();
+    let host = by_id(&doc, "host");
+    let before = doc.create_element("b");
+    doc.insert_before(by_id(&doc, "body"), before, Some(host)).unwrap();
+    let mut e = StyleEngine::new(Device::default());
+    let css = "body p { top: 1px } html > body > div > p { left: 1px } b + .h p { right: 1px } b ~ div p { bottom: 1px }
+        :host p { width: 1px } :host(.h) > p { height: 1px } div p { min-width: 1px } :host-context(body) p { min-height: 1px }";
+    e.set_shadow_sheets(root, vec![sheet(css)]);
+    e.restyle(&doc, &NoState);
+    let p = inner(&doc, root);
+    for (property, want) in [
+        ("top", "auto"),
+        ("left", "auto"),
+        ("right", "auto"),
+        ("bottom", "auto"),
+        ("width", "1px"),
+        ("height", "1px"),
+        ("min-width", "auto"),
+        ("min-height", "1px"),
+    ] {
+        assert_eq!(val(&doc, &e, p, property), want, "{property}");
+    }
+}

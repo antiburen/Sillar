@@ -244,8 +244,12 @@ impl<'a> MatchContext<'a> {
         self.shadow.set(root);
     }
 
-    /// El elemento por encima de `node`; desde el arbol de sombra de las reglas, el anfitrion.
+    /// El elemento por encima de `node`; desde el arbol de sombra de las reglas, el anfitrion, y
+    /// por encima de el nada: esas reglas no ven el arbol de fuera.
     pub fn parent_element(&self, node: NodeId) -> Option<NodeId> {
+        if self.featureless(node) {
+            return None;
+        }
         let p = self.doc.get(node)?.parent()?;
         if self.element(p).is_some() {
             return Some(p);
@@ -372,6 +376,8 @@ impl<'a> MatchContext<'a> {
         }
         let first = |from: NodeId, comb: Combinator| match comb {
             Combinator::Descendant | Combinator::Child => self.parent_element(from),
+            // El anfitrion tampoco tiene hermanos para las reglas de su sombra.
+            Combinator::NextSibling | Combinator::LaterSibling if self.featureless(from) => None,
             Combinator::NextSibling => {
                 self.note_siblings(from, SIB_ADJACENT);
                 self.prev_element(from)
