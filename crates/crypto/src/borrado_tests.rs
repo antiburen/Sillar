@@ -1,0 +1,99 @@
+//! El borrado de claves no se puede quitar sin que algo falle. Aqui no hay `unsafe` con el que leer la pila muerta ni
+//! la memoria soltada, asi que se comprueba el texto de lo que borra.
+
+use crate::curvas::privado::TRAMO;
+use crate::prim::tests::body;
+
+const PRIVADO: &str = include_str!("curvas/privado.rs");
+
+/// Las lineas de codigo de `b`, sin comentarios ni blancos.
+fn codigo(b: &str) -> Vec<&str> {
+    b.lines().map(|l| l.split("//").next().unwrap_or("").trim()).filter(|l| !l.is_empty()).collect()
+}
+
+fn exige(src: &str, sig: &str, lineas: &[&str]) {
+    let hay = codigo(body(src, sig));
+    for l in lineas {
+        assert!(hay.contains(l), "{sig} ya no hace `{l}`");
+    }
+}
+
+/// Cada operacion publica con claves privadas llama a una funcion que no se inserta y despues limpia su pila, sin
+/// salidas entre medias.
+#[test]
+fn las_operaciones_con_privadas_limpian_la_pila() {
+    let producto = PRIVADO.split("#[cfg(test)]").next().unwrap();
+    let lineas: Vec<&str> = producto.lines().collect();
+    let fuera_de_linea = |nombre: &str| {
+        let i = lineas.iter().position(|l| l.starts_with(&format!("fn {nombre}("))).unwrap_or_else(|| panic!("no esta {nombre}"));
+        assert_eq!(lineas[i - 1], "#[inline(never)]", "{nombre} tiene que quedar fuera de linea");
+    };
+    let mut publicas = Vec::new();
+    for l in &lineas {
+        let Some(resto) = l.strip_prefix("pub fn ").or_else(|| l.strip_prefix("pub(crate) fn ")) else { continue };
+        let nombre = resto.split(['(', '<']).next().unwrap();
+        let cuerpo = codigo(body(producto, l));
+        // La firma, las tres sentencias y la llave.
+        assert_eq!(cuerpo.len(), 5, "{nombre}: {cuerpo:?}");
+        let llamada = cuerpo[1].strip_prefix("let r = ").unwrap_or_else(|| panic!("{nombre}: {}", cuerpo[1]));
+        let en = llamada.split('(').next().unwrap();
+        assert!(en.ends_with("_en") && !llamada.contains('?'), "{nombre}: {llamada}");
+        assert_eq!((cuerpo[2], cuerpo[3]), ("borrar_pila();", "r"), "{nombre} no limpia la pila al salir");
+        fuera_de_linea(en);
+        publicas.push(nombre);
+    }
+    for esperada in ["generar", "desde_privada", "ecdh", "firmar_ecdsa"] {
+        assert!(publicas.contains(&esperada), "falta {esperada}");
+    }
+    fuera_de_linea("borrar_pila");
+    exige(producto, "fn borrar_pila()", &["let mut pila = [0u64; TRAMO];", "wipe_words(&mut pila);"]);
+    // Lo mas hondo medido son 15,3 KiB.
+    let bytes = TRAMO * size_of::<u64>();
+    assert!(bytes >= 32 << 10, "se limpian {bytes} bytes de pila");
+}
+
+#[test]
+fn lo_secreto_se_borra_al_soltarse() {
+    exige(PRIVADO, "Drop for Escalar<N>", &["wipe_u64(&mut self.0);"]);
+    exige(include_str!("curvas.rs"), "Drop for Punto<N>", &["wipe_u64(&mut self.x);", "wipe_u64(&mut self.y);", "wipe_u64(&mut self.z);"]);
+    let lib = include_str!("lib.rs");
+    exige(lib, "Drop for Secret", &["wipe(&mut self.0);"]);
+    exige(lib, "pub fn wipe(", &["sillar_sys::memory::wipe(buf);"]);
+    exige(lib, "fn wipe_u64(", &["sillar_sys::memory::wipe_words(buf);"]);
+    let estado = ["wipe_words(&mut self.h);", "wipe_words(&mut self.buf);"];
+    exige(include_str!("prim/sha1.rs"), "Drop for Sha1", &estado);
+    exige(include_str!("prim/sha1.rs"), "fn compress(", &["wipe_words(&mut w);"]);
+    let sha2 = include_str!("prim/sha2.rs");
+    exige(sha2, "Drop for Sha256", &estado);
+    exige(sha2, "Drop for Sha512", &estado);
+    exige(sha2, "fn compress256(", &["wipe_words(&mut w);"]);
+    exige(sha2, "fn compress512(", &["wipe_words(&mut w);"]);
+    exige(include_str!("prim/heredado.rs"), "Drop for Md5", &estado);
+    let mut palabras = [u64::MAX; 9];
+    crate::wipe_u64(&mut palabras);
+    assert_eq!(palabras, [0; 9]);
+}
+
+/// `black_box` sirve de barrera de tiempo constante, no para borrar: no garantiza que la escritura quede. Un borrado
+/// hecho con el se reconoce en que le pasa la referencia de lo borrado.
+#[test]
+fn ningun_borrado_depende_de_black_box() {
+    let mut pendientes = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut vistos = 0;
+    while let Some(dir) = pendientes.pop() {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            let nombre = p.file_name().unwrap().to_string_lossy().into_owned();
+            if p.is_dir() {
+                pendientes.push(p);
+            } else if nombre.ends_with(".rs") && !nombre.ends_with("tests.rs") {
+                vistos += 1;
+                let src = std::fs::read_to_string(&p).unwrap();
+                for l in codigo(&src) {
+                    assert!(!l.contains("black_box(&") && !l.contains("black_box((&"), "{}: {l}", p.display());
+                }
+            }
+        }
+    }
+    assert!(vistos > 30, "no se han mirado las fuentes: {vistos}");
+}

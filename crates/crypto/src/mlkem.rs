@@ -7,7 +7,7 @@
 //! soltarse (las copias que haga el compilador en la pila o en registros quedan fuera de alcance).
 
 use crate::keccak::{self, Keccak};
-use crate::{Error, wipe};
+use crate::{Error, wipe, wipe_words};
 use std::hint::black_box;
 
 const N: usize = 256;
@@ -41,8 +41,7 @@ impl Poly {
 
 impl Drop for Poly {
     fn drop(&mut self) {
-        self.0 = [0; N];
-        black_box(&self.0);
+        wipe_words(&mut self.0);
     }
 }
 

@@ -15,7 +15,7 @@ use sillar_sys::crypto::{Curve, EcPrivate};
 use super::{Curva, P256, P384, P521, Punto};
 use crate::num;
 use crate::prim::{self, HashKind, Hmac};
-use crate::{Error, Secret, wipe_u64};
+use crate::{Error, Secret, wipe_u64, wipe_words};
 
 /// Candidatos antes de rendirse. Cada uno se rechaza como mucho con probabilidad 2^-32: con una fuente sana no se llega.
 const INTENTOS: usize = 64;
@@ -257,13 +257,16 @@ impl<const N: usize> Curva<N> {
     }
 }
 
+/// Palabras de pila que limpia [`borrar_pila`]: 32 KiB, el doble de lo mas hondo medido (15,3 KiB).
+pub(crate) const TRAMO: usize = 4096;
+
 /// Escribe ceros sobre la pila que dejan las operaciones de abajo: hay que llamarla desde la misma funcion que las
 /// llamo, y ellas no pueden insertarse en esa funcion. Los temporales de la aritmetica (`[u64; N]` sin borrado) caen
 /// en este tramo.
 #[inline(never)]
 fn borrar_pila() {
-    let mut pila = [0u64; 4096];
-    black_box(&mut pila);
+    let mut pila = [0u64; TRAMO];
+    wipe_words(&mut pila);
 }
 
 #[inline(never)]

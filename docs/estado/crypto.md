@@ -117,7 +117,11 @@ longitud se admite, como CNG: FIPS 186-5 (6.4) toma los bits de la izquierda del
   prueba automatica: hay que repetirlo al encender y al cambiar de compilador).
 - **Borrado**: escalares, nonces y puntos se borran al soltarse, y cada operacion publica limpia al salir 32 KiB de la
   pila que uso. Barrida la pila con un arnes: sin la limpieza quedaban el secreto de ECDH y, al calcular la publica, la
-  privada; con ella, nada. No se alcanzan los registros ni lo que copie quien recibe el resultado.
+  privada; al firmar, ademas, el nonce, su inverso y el estado del HMAC (cualquiera de ellos da la privada). Con ella,
+  nada. No se alcanzan los registros ni lo que copie quien recibe el resultado. Todo borrado de `sillar-crypto` va por las
+  escrituras volatiles de `sillar_sys::memory`, no por `black_box`, que no garantiza nada; `borrado_tests.rs` falla si se
+  quita la limpieza de una operacion publica, si su tramo baja de 32 KiB, si una funcion `*_en` puede insertarse o si un
+  tipo secreto deja de borrarse. Es una comprobacion del texto, no de la memoria.
 - Medida (release, un hilo, maquina de desarrollo con otras compilaciones; propio / CNG, en microsegundos): firmar
   P-256 107-120 / 146, P-384 340-370 / 315, P-521 930 / 1200; ECDH 100 / 147, 320 / 330, 870 / 1200; generar 100 / 215,
   310 / 505, 850 / 1820. Verificar es mas lento que CNG: 1,2 (P-256) a 2 (P-384) veces.

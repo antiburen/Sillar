@@ -3,7 +3,7 @@
 //! ramas que dependan del contenido.
 
 use super::sha2::Hasher;
-use crate::Hash;
+use crate::{Hash, wipe_words};
 
 /// Valor inicial (FIPS 180-4, 5.3.1).
 const IV: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
@@ -78,10 +78,8 @@ impl Sha1 {
 
 impl Drop for Sha1 {
     fn drop(&mut self) {
-        self.h = [0; 5];
-        self.buf = [0; 64];
-        std::hint::black_box(&mut self.h);
-        std::hint::black_box(&mut self.buf);
+        wipe_words(&mut self.h);
+        wipe_words(&mut self.buf);
     }
 }
 
@@ -111,8 +109,7 @@ fn compress(h: &mut [u32; 5], block: &[u8; 64]) {
     for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
         *x = x.wrapping_add(y);
     }
-    w.fill(0);
-    std::hint::black_box(&mut w);
+    wipe_words(&mut w);
 }
 
 /// Resumen incremental de cualquiera de las funciones de WebCrypto.

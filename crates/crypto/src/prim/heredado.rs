@@ -3,6 +3,8 @@
 //!
 //! MD5 (RFC 1321) en Rust seguro, sin tablas indexadas por datos ni ramas que dependan del contenido.
 
+use crate::wipe_words;
+
 /// Desplazamientos de cada ronda (RFC 1321, 3.4).
 const S: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
 
@@ -87,10 +89,8 @@ impl Md5 {
 
 impl Drop for Md5 {
     fn drop(&mut self) {
-        self.h = [0; 4];
-        self.buf = [0; 64];
-        std::hint::black_box(&mut self.h);
-        std::hint::black_box(&mut self.buf);
+        wipe_words(&mut self.h);
+        wipe_words(&mut self.buf);
     }
 }
 
@@ -117,6 +117,5 @@ fn compress(h: &mut [u32; 4], block: &[u8; 64]) {
     for (x, y) in h.iter_mut().zip([a, b, c, d]) {
         *x = x.wrapping_add(y);
     }
-    x.fill(0);
-    std::hint::black_box(&mut x);
+    wipe_words(&mut x);
 }

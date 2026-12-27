@@ -8,7 +8,7 @@
 //! puertas XOR/XNOR/AND); ShiftRows y MixColumns son rotaciones con mascaras. Sin tablas ni ramas
 //! que dependan de la clave o de los datos.
 
-use crate::wipe;
+use crate::{wipe, wipe_words};
 
 /// Estado bitsliced de cuatro bloques.
 type State = [u64; 8];
@@ -295,8 +295,7 @@ fn sub_word(w: [u8; 4]) -> [u8; 4] {
     unpack(&q, &mut b);
     let out = [b[0], b[1], b[2], b[3]];
     wipe(&mut b);
-    q.fill(0);
-    std::hint::black_box(&mut q);
+    wipe_words(&mut q);
     out
 }
 
@@ -412,8 +411,7 @@ impl Aes {
             op(self, &mut q);
             unpack(&q, &mut buf);
             chunk.copy_from_slice(&buf[..chunk.len()]);
-            q.fill(0);
-            std::hint::black_box(&mut q);
+            wipe_words(&mut q);
         }
         wipe(&mut buf);
         true
@@ -423,9 +421,8 @@ impl Aes {
 impl Drop for Aes {
     fn drop(&mut self) {
         for k in self.round_keys.iter_mut() {
-            k.fill(0);
+            wipe_words(k);
         }
-        std::hint::black_box(&mut self.round_keys);
     }
 }
 

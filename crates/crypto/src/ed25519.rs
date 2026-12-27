@@ -10,7 +10,7 @@
 //! Verificacion estricta, como Chrome: `S < L`, codificaciones canonicas de `A` y de `R`, `A` y `R`
 //! sin orden pequeno y ecuacion sin cofactor `[S]B = R + [k]A`.
 
-use crate::{Error, Hash, fachada, wipe};
+use crate::{Error, Hash, fachada, wipe, wipe_words};
 
 const MASK51: u64 = (1 << 51) - 1;
 
@@ -453,9 +453,8 @@ pub fn sign(seed: &[u8; 32], public: &[u8; 32], msg: &[u8]) -> Result<[u8; 64], 
     wipe(&mut a);
     wipe(&mut prefix);
     wipe(&mut rb);
-    r = [0; 4];
-    a_red = [0; 4];
-    std::hint::black_box((&r, &a_red));
+    wipe_words(&mut r);
+    wipe_words(&mut a_red);
     Ok(sig)
 }
 

@@ -29,11 +29,23 @@ pub const MAX_RESERVED: usize = if usize::BITS >= 64 { (1u64 << 40) as usize } e
 
 /// Sobrescribe `buf` con ceros de forma que el compilador no lo elimine.
 pub fn wipe(buf: &mut [u8]) {
-    for b in buf.iter_mut() {
-        // SAFETY: `b` es una referencia valida y exclusiva a un byte.
-        unsafe { std::ptr::write_volatile(b, 0) };
-    }
+    wipe_words(buf);
+}
+
+/// Como [`wipe`], con palabras de cualquier tipo: cada una queda con su valor por defecto (cero en los enteros).
+pub fn wipe_words<T: Copy + Default>(buf: &mut [T]) {
+    // De ocho en ocho: el estado de un resumen se borra por cada bloque en PBKDF2, y palabra a palabra se nota.
+    let (eights, rest) = buf.as_chunks_mut::<8>();
+    eights.iter_mut().for_each(clear);
+    rest.iter_mut().for_each(clear);
     std::sync::atomic::compiler_fence(Ordering::SeqCst);
+}
+
+/// La unica escritura volatil: el compilador no puede quitarla.
+#[inline(always)]
+fn clear<T: Copy + Default>(w: &mut T) {
+    // SAFETY: `w` es una referencia valida, alineada y exclusiva; `T: Copy` no tiene `Drop` que saltarse.
+    unsafe { std::ptr::write_volatile(w, T::default()) };
 }
 
 /// Direcciones reservadas ahora. Unico sitio donde se cuentan.
@@ -131,5 +143,25 @@ impl Drop for Region {
         // Primero la cuenta: quien lea `RESERVED` puede ver menos y pasarse un instante del tope.
         RESERVED.fetch_sub(self.reserved, Ordering::Relaxed);
         os::release(self.ptr, self.reserved);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_wiped_is_left_at_zero() {
+        let mut bytes = [7u8; 33];
+        wipe(&mut bytes);
+        assert_eq!(bytes, [0; 33]);
+        let (mut a, mut b) = ([u32::MAX; 5], [u128::MAX; 2]);
+        wipe_words(&mut a);
+        wipe_words(&mut b);
+        assert_eq!((a, b), ([0; 5], [0; 2]));
+        // Que el compilador no quite la escritura no se ve desde fuera: se mira que siga siendo volatil.
+        let src = include_str!("memory.rs");
+        let body = &src[src.find("\nfn clear<").unwrap() + 1..];
+        assert!(body[..body.find("\n}").unwrap()].contains("std::ptr::write_volatile(w, T::default())"));
     }
 }
