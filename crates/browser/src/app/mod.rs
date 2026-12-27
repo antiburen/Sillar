@@ -830,7 +830,12 @@ impl App {
         self.s.procs.idb.flush();
         self.s.procs.cache.flush();
         self.s.procs.flush_service_workers();
+        let unread = self.s.autofill.unread();
         self.s.autofill.save();
+        // Lo que no se podia leer se acaba de juntar: hay mas que ensenar.
+        if self.s.autofill.unread() < unread {
+            self.autofill_changed();
+        }
         self.s.profile.flush_storage(&self.s.normal.storage);
         // La sesion es la de las ventanas normales. Sin ninguna abierta no se toca: queda la de la
         // ultima que hubo, aunque sigan las de incognito (como Chrome). Se compara con la
@@ -868,7 +873,8 @@ impl App {
             eprintln!("sillar: cookies sin guardar: {e}");
         }
         // Lo del perfil que no se pudo escribir antes, una vez mas.
-        if !(self.s.profile.save() && self.s.profile.flush_storage(&self.s.normal.storage)) {
+        let logins = self.s.autofill.save();
+        if !(self.s.profile.save() && self.s.profile.flush_storage(&self.s.normal.storage) && logins) {
             eprintln!("sillar: perfil sin guardar");
         }
         // Lo que quede a medias no sobrevive a la sesion: se cancela y se borra el temporal.
@@ -1669,8 +1675,7 @@ impl App {
     pub(crate) fn on_nav_head(&mut self, tab: u64, nav: u64, head: sillar_net::ResponseHead) {
         let Some((w, t)) = self.find_tab(tab) else { return };
         let incog = self.windows[w].incognito;
-        let tb = &mut self.windows[w].tabs[t];
-        let Some(n) = tb.nav.as_mut().filter(|n| n.id == nav) else { return };
+        let Some(n) = self.windows[w].tabs[t].nav.as_mut().filter(|n| n.id == nav) else { return };
         let Some(decide) = n.decide.clone() else { return };
         // Con service workers la red no sigue las redirecciones: otro salto, que vuelve a buscar
         // quien responde.
@@ -1678,6 +1683,16 @@ impl App {
             let _ = decide.send(Decision::Cancel);
             return self.follow_redirect(w, t, *next);
         }
+        // Solo lo contestado cuenta como aceptado: pasar por una pagina publica no borra los fallos.
+        // Tambien cuando la respuesta no deja documento (una descarga, un 204).
+        if !matches!(head.status, 401 | 407)
+            && let Some((at, realm)) = n.answered.take()
+            && at == head.url.origin().serialize()
+        {
+            self.login_accepted(w, t, &head.url, &realm);
+        }
+        let tb = &mut self.windows[w].tabs[t];
+        let Some(n) = tb.nav.as_mut() else { return };
         if matches!(head.status, 204 | 205) {
             let _ = decide.send(Decision::Cancel);
             self.s.procs.tab_navigation_dropped(tab, true);
@@ -1702,13 +1717,6 @@ impl App {
         if self.ask_login(w, t, &head) {
             let _ = decide.send(Decision::Render);
             return;
-        }
-        // Solo lo contestado cuenta como aceptado: pasar por una pagina publica no borra los fallos.
-        if !matches!(head.status, 401 | 407)
-            && let Some((at, realm)) = self.windows[w].tabs[t].nav.as_mut().and_then(|n| n.answered.take())
-            && at == head.url.origin().serialize()
-        {
-            self.login_accepted(w, t, &head.url, &realm);
         }
         let inherited = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.inherited.clone());
         // Renderer del sitio de la URL final; un PDF, en el del visor (sin scripts: nunca aislado).

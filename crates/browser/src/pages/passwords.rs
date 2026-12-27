@@ -78,7 +78,7 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     g.toggle(Rect::new(card.x, card.y + 48.0, cw, 44.0), s::PW_INCOGNITO, a.store.pref(PREF_INCOGNITO), PageAction::Pw(PwAction::Pref(PREF_INCOGNITO)));
     y += 108.0;
     // Busqueda (el campo de la pagina, salvo mientras se edita una contrasena).
-    let editing = a.editing.is_some();
+    let editing = w.page_ui.editing.is_some();
     let f = g.r(x, y, (cw - 370.0).clamp(160.0, 420.0), 36.0);
     let focused = w.focus == Focus::PageField && !editing;
     g.p.rrect(f, 18.0, t.omnibox);
@@ -120,15 +120,16 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         g.text(if a.store.is_empty() { s::PW_EMPTY } else { s::PW_NONE_FOUND }, g.r(x, y, cw, 24.0), 13.0, t.text_dim, false);
         y += 40.0;
     }
-    for i in list {
-        let Some(c) = a.store.get(i) else { continue };
-        let in_edit = matches!(a.editing, Some(EditTarget::Credential(e)) if e == i);
+    for id in list {
+        let in_edit = w.page_ui.editing == Some(EditTarget::Credential(id));
         let h = if in_edit { 150.0 } else { 56.0 };
         let row = g.r(x, y, cw, h);
         y += h + 6.0;
         if !g.visible(&row) {
             continue;
         }
+        // Solo de las filas a la vista: buscar una por su numero recorre la lista.
+        let Some(c) = a.store.get(id) else { continue };
         g.card(row);
         g.p.icon(Icon::Globe, Rect::new(row.x + 14.0, row.y + 19.0, 18.0, 18.0), t.icon);
         let fonts = g.p.fonts;
@@ -136,7 +137,7 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         g.p.text_in(&site, Rect::new(row.x + 44.0, row.y + 6.0, cw * 0.4, 22.0), 13.0, t.text, true, Align::Left);
         let user: &str = if c.username.is_empty() { s::PW_NO_USERNAME } else { &c.username };
         // El `realm` lo escribe el servidor: se dice de que clase es, no su texto.
-        let user = if a.store.realm(i).is_some() { format!("{user} · {}", s::PW_HTTP.get()) } else { user.to_string() };
+        let user = if a.store.realm(id).is_some() { format!("{user} · {}", s::PW_HTTP.get()) } else { user.to_string() };
         g.p.text_in(&user, Rect::new(row.x + 44.0, row.y + 28.0, cw * 0.4, 20.0), 12.0, t.text_dim, false, Align::Left);
         if in_edit {
             form_field(g, w, Rect::new(row.x + 44.0, row.y + 52.0, cw * 0.4, 50.0), s::PW_USERNAME, 0, false);
@@ -145,16 +146,16 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
             g.button(Rect::new(row.right() - 280.0, row.bottom() - 42.0, 100.0, 32.0), s::CANCEL, PageAction::Pw(PwAction::CancelEdit), false);
             continue;
         }
-        let shown = a.revealed.contains(&i);
+        let shown = a.revealed.contains(&id);
         let pw = if shown { c.password.clone() } else { "\u{2022}".repeat(10) };
         g.p.text_in(&pw, Rect::new(row.x + cw * 0.42, row.y, cw * 0.22, row.h), 13.0, t.text, false, Align::Left);
         let bx = row.right() - 4.0;
         let b =
             |g: &mut Pg, k: f32, label: &str, act: PwAction| g.button(Rect::new(bx - k * 76.0, row.y + 12.0, 70.0, 32.0), label, PageAction::Pw(act), false);
-        b(g, 4.0, if shown { s::PW_HIDE } else { s::PW_SHOW }, PwAction::Reveal(i));
-        b(g, 3.0, s::PW_COPY, PwAction::Copy(i));
-        b(g, 2.0, s::PW_EDIT, PwAction::Edit(i));
-        b(g, 1.0, s::PW_DELETE, PwAction::Delete(i));
+        b(g, 4.0, if shown { s::PW_HIDE } else { s::PW_SHOW }, PwAction::Reveal(id));
+        b(g, 3.0, s::PW_COPY, PwAction::Copy(id));
+        b(g, 2.0, s::PW_EDIT, PwAction::Edit(id));
+        b(g, 1.0, s::PW_DELETE, PwAction::Delete(id));
     }
     // Sitios marcados como «nunca».
     let never = a.store.never_list();
@@ -170,7 +171,7 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
             }
             let fonts = g.p.fonts;
             // Tras un tabulador, el `realm` de un «nunca» de acceso HTTP.
-            let (site, http) = o.split_once('\t').map_or((o.as_str(), false), |x| (x.0, true));
+            let (site, http) = o.split_once('\t').map_or((o, false), |x| (x.0, true));
             let fits = if http { cw - 220.0 } else { cw - 80.0 };
             let mut site = origin::elide_line(&display_origin(site), |o| fonts.measure(o, 13.0, false) <= fits);
             if http {
@@ -178,7 +179,7 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
             }
             g.p.text_in(&site, Rect::new(row.x + 16.0, row.y, cw - 80.0, row.h), 13.0, t.text, false, Align::Left);
             let xr = Rect::new(row.right() - 38.0, row.y + 6.0, 28.0, 28.0);
-            if g.act(xr, PageAction::Pw(PwAction::RemoveNever(o.clone()))) {
+            if g.act(xr, PageAction::Pw(PwAction::RemoveNever(o.to_string()))) {
                 g.p.rrect(xr, 14.0, t.button_hover);
             }
             g.p.icon(Icon::Close, xr.inflate(-6.0, -6.0), t.icon);
@@ -205,7 +206,7 @@ pub(super) fn addresses(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     g.toggle(Rect::new(card.x, card.y + 4.0, cw, 44.0), s::ADDR_ENABLE, on, PageAction::Pw(PwAction::Pref(PREF_ADDRESSES)));
     g.p.text_in(s::ADDR_ENABLE_TEXT, Rect::new(card.x + 16.0, card.y + 48.0, cw - 32.0, 28.0), 12.0, t.text_dim, false, Align::Left);
     y += 100.0;
-    if matches!(a.editing, Some(EditTarget::Address)) {
+    if w.page_ui.editing == Some(EditTarget::Address) {
         let card = g.r(x, y, cw, 5.0 * 58.0 + 60.0);
         g.card(card);
         for (n, label) in s::ADDR_FIELDS.iter().enumerate() {
@@ -220,11 +221,11 @@ pub(super) fn addresses(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         g.button(g.r(x, y, 170.0, 36.0), s::ADDR_ADD, PageAction::Pw(PwAction::AddAddress), true);
         y += 52.0;
     }
-    if a.addresses.list.is_empty() {
+    if a.addresses.is_empty() {
         g.text(s::ADDR_EMPTY, g.r(x, y, cw, 24.0), 13.0, t.text_dim, false);
         return;
     }
-    for (i, ad) in a.addresses.list.iter().enumerate() {
+    for (id, ad) in a.addresses.iter() {
         let row = g.r(x, y, cw, 56.0);
         y += 62.0;
         if !g.visible(&row) {
@@ -235,7 +236,7 @@ pub(super) fn addresses(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         g.p.text_in(&ad.name, Rect::new(row.x + 44.0, row.y + 6.0, cw - 120.0, 22.0), 13.0, t.text, true, Align::Left);
         g.p.text_in(&ad.summary(), Rect::new(row.x + 44.0, row.y + 28.0, cw - 120.0, 20.0), 12.0, t.text_dim, false, Align::Left);
         let xr = Rect::new(row.right() - 44.0, row.y + 14.0, 28.0, 28.0);
-        if g.act(xr, PageAction::Pw(PwAction::RemoveAddress(i))) {
+        if g.act(xr, PageAction::Pw(PwAction::RemoveAddress(id))) {
             g.p.rrect(xr, 14.0, t.button_hover);
         }
         g.p.icon(Icon::Trash, xr.inflate(-6.0, -6.0), t.icon);

@@ -42,7 +42,7 @@ impl Tab {
     /// La pregunta que se contestaria ahora: el dialogo de la pagina o, sin el, la de la barra.
     pub(crate) fn question(&self) -> Option<Question> {
         if let Some(d) = &self.dialog {
-            return Some(Question::Dialog(self.id, d.page, d.id, d.kind == sillar_protocol::DialogKind::BeforeUnload));
+            return Some(Question::Dialog(self.id, d.page, d.serial, d.kind == sillar_protocol::DialogKind::BeforeUnload));
         }
         if self.hung {
             return None;

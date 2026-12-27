@@ -435,6 +435,13 @@ impl BrowserWindow {
                 let mut pa = Vec::new();
                 crate::pages::paint(p, self, sh, t, c, &mut pa);
                 actions.extend(pa);
+                // Las filas de contrasenas y direcciones cambian desde fuera (otra ventana, una
+                // importacion): el foco del teclado sigue a su boton, no a su puesto.
+                if let Some(f) = self.page_focus
+                    && let Some(old @ crate::app::cmd::PageAction::Pw(_)) = self.page_actions.get(f)
+                {
+                    self.page_focus = actions.iter().position(|a| a == old);
+                }
                 if let Some(f) = self.page_focus
                     && let Some((r, _)) = p.hits.iter().find(|(_, h)| *h == Hit::Page(f)).copied()
                 {

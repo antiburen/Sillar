@@ -175,6 +175,8 @@ pub struct PageUi {
     pub clear_flags: u8,
     /// Campos del formulario en edicion de una pagina interna (contrasena o direccion).
     pub form: Vec<TextEdit>,
+    /// Que se edita en ellos.
+    pub editing: Option<crate::autofill_ui::EditTarget>,
     pub form_field: usize,
     /// Campo del sitio al que poner una regla de cookies, en los ajustes, y si es el que recibe
     /// el teclado.

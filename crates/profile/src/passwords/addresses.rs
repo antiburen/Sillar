@@ -1,6 +1,8 @@
 //! Direcciones y datos personales para el autorrelleno (sin tarjetas de pago). Apagado por
-//! defecto; en disco, cifrado con DPAPI como el resto del perfil.
+//! defecto; en disco, cifrado con DPAPI como el resto del perfil. Cada una se senala por su
+//! [`EntryId`], nunca por su puesto.
 
+use super::EntryId;
 use crate::pending::{self, Backoff, Note, Notes};
 use crate::profile;
 use sillar_protocol::autofill::{FieldRole, MAX_VALUE};
@@ -85,7 +87,7 @@ impl Address {
 
 #[derive(Default)]
 pub struct AddressBook {
-    pub list: Vec<Address>,
+    list: Vec<(EntryId, Address)>,
     dir: Option<PathBuf>,
     pub dirty: bool,
     /// Con `Some`, lo guardado esta y no se ha podido leer: no se escribe encima, y lo nuevo se
@@ -121,7 +123,7 @@ impl AddressBook {
         let (saved, blocked) = pending::read_beside(&path, ENTROPY, decode);
         self.blocked = blocked;
         if let Some(saved) = saved {
-            self.list = saved;
+            self.list = saved.into_iter().map(|a| (EntryId::new(), a)).collect();
             self.beside = true;
         }
     }
@@ -130,9 +132,13 @@ impl AddressBook {
     fn join(&mut self, mut saved: Vec<Address>, gone: &[Note]) {
         saved.retain(|a| !gone.iter().any(|n| n.kind == ADDRESS && n.what == a.joined()));
         saved.truncate(MAX_ADDRESSES);
-        for a in std::mem::replace(&mut self.list, saved) {
-            if !self.list.contains(&a) && self.list.len() < MAX_ADDRESSES {
-                self.list.push(a);
+        let saved = saved.into_iter().map(|a| (EntryId::new(), a)).collect();
+        // Las de ahora siguen con su numero: hay pantallas que lo senalan.
+        for mine in std::mem::replace(&mut self.list, saved) {
+            match self.list.iter().position(|a| a.1 == mine.1) {
+                Some(i) => self.list[i] = mine,
+                None if self.list.len() < MAX_ADDRESSES => self.list.push(mine),
+                None => {}
             }
         }
         self.dirty |= !gone.is_empty();
@@ -170,20 +176,21 @@ impl AddressBook {
         self.dirty |= self.beside;
     }
 
-    /// Escribe si hubo cambios. Sin haber leido lo que habia, vuelve a intentarlo.
-    pub fn save(&mut self) {
+    /// Escribe si hubo cambios. Sin haber leido lo que habia, vuelve a intentarlo. `false` si queda
+    /// algo sin escribir.
+    pub fn save(&mut self) -> bool {
         if self.unread.is_some() && self.retry.ready() {
             self.read(false);
         }
         if !self.dirty || self.blocked() {
-            return;
+            return !self.dirty;
         }
         let Some(d) = self.dir.clone() else {
             self.dirty = false;
-            return;
+            return true;
         };
         let mut w = Writer::new();
-        self.list.put(&mut w);
+        self.list.iter().map(|a| a.1.clone()).collect::<Vec<_>>().put(&mut w);
         let file = d.join(FILE);
         let side = sillar_sys::replace::beside(&file);
         let target = if self.unread.is_some() { &side } else { &file };
@@ -195,20 +202,35 @@ impl AddressBook {
                 self.beside = false;
             }
         }
+        !self.dirty
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (EntryId, &Address)> {
+        self.list.iter().map(|a| (a.0, &a.1))
+    }
+
+    /// La direccion `id`; `None` si ya no esta.
+    pub fn get(&self, id: EntryId) -> Option<&Address> {
+        self.iter().find(|a| a.0 == id).map(|a| a.1)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
     }
 
     pub fn add(&mut self, a: Address) -> bool {
         if self.blocked() || a.is_empty() || self.list.len() >= MAX_ADDRESSES {
             return false;
         }
-        self.list.push(a);
+        self.list.push((EntryId::new(), a));
         self.dirty = true;
         true
     }
 
-    pub fn remove(&mut self, i: usize) {
-        if i < self.list.len() {
-            let gone = self.list.remove(i);
+    /// Quita la direccion `id`; si ya no esta, no se toca nada.
+    pub fn remove(&mut self, id: EntryId) {
+        if let Some(i) = self.list.iter().position(|a| a.0 == id) {
+            let gone = self.list.remove(i).1;
             if let Some(notes) = &mut self.unread {
                 notes.add(Note { kind: ADDRESS, what: gone.joined(), since: 0 });
             }
@@ -244,7 +266,21 @@ mod tests {
         assert!(b.add(a));
         b.save();
         assert!(!std::fs::read(d.join(FILE)).unwrap().windows(6).any(|w| w == b"Madrid"));
-        assert_eq!(AddressBook::open(Some(&d)).list[0].city, "Madrid");
+        assert_eq!(AddressBook::open(Some(&d)).iter().next().unwrap().1.city, "Madrid");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_address_keeps_its_number_and_a_removed_one_points_at_nothing() {
+        let named = |n: &str| Address { name: n.into(), ..Address::default() };
+        let mut b = AddressBook::default();
+        assert!(b.add(named("Ana")) && b.add(named("Eva")));
+        let ids: Vec<EntryId> = b.iter().map(|a| a.0).collect();
+        b.remove(ids[0]);
+        assert_eq!(b.get(ids[0]), None);
+        assert_eq!(b.get(ids[1]).map(|a| a.name.as_str()), Some("Eva"));
+        // Quitarla otra vez no se lleva la que ha quedado en su puesto.
+        b.remove(ids[0]);
+        assert_eq!(b.iter().map(|a| a.0).collect::<Vec<_>>(), [ids[1]]);
     }
 }

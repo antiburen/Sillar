@@ -6,9 +6,12 @@ Address:: fn summary(&self) -> String
 Address:: fn values(&self) -> Vec<(FieldRole, String)>
 AddressBook:: fn add(&mut self, a: Address) -> bool
 AddressBook:: fn blocked(&self) -> bool
+AddressBook:: fn get(&self, id: EntryId) -> Option<&Address>
+AddressBook:: fn is_empty(&self) -> bool
+AddressBook:: fn iter(&self) -> impl Iterator<Item = (EntryId, &Address)>
 AddressBook:: fn open(dir: Option<&Path>) -> AddressBook
-AddressBook:: fn remove(&mut self, i: usize)
-AddressBook:: fn save(&mut self)
+AddressBook:: fn remove(&mut self, id: EntryId)
+AddressBook:: fn save(&mut self) -> bool
 AddressBook:: fn unread(&self) -> bool
 Backoff:: fn ready(&mut self) -> bool
 History:: fn add_visit(&mut self, url: &str, title: &str, typed: bool)
@@ -48,33 +51,35 @@ Offer:: fn never_key(&self) -> String
 Offer:: fn origin(&self) -> &str
 Offer:: fn username(&self) -> &str
 PasswordStore:: fn accept(&mut self, offer: &Offer)
-PasswordStore:: fn all(&self) -> &[Credential]
+PasswordStore:: fn all(&self) -> Vec<&Credential>
 PasswordStore:: fn blocked(&self) -> bool
 PasswordStore:: fn clear(&mut self)
-PasswordStore:: fn edit(&mut self, i: usize, username: &str, password: &str) -> bool
-PasswordStore:: fn for_origin(&self, origin: &Origin) -> Vec<usize>
-PasswordStore:: fn get(&self, i: usize) -> Option<&Credential>
+PasswordStore:: fn edit(&mut self, id: EntryId, username: &str, password: &str) -> bool
+PasswordStore:: fn for_origin(&self, origin: &Origin) -> Vec<EntryId>
+PasswordStore:: fn form(&self, id: EntryId) -> Option<&Credential>
+PasswordStore:: fn get(&self, id: EntryId) -> Option<&Credential>
 PasswordStore:: fn http(&self) -> impl Iterator<Item = (&str, &Credential)>
-PasswordStore:: fn http_for(&self, origin: &Origin, realm: &str) -> Option<usize>
-PasswordStore:: fn http_same(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<usize>
+PasswordStore:: fn http_for(&self, origin: &Origin, realm: &str) -> Option<EntryId>
+PasswordStore:: fn http_same(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<EntryId>
 PasswordStore:: fn is_empty(&self) -> bool
-PasswordStore:: fn is_never(&self, origin: &str) -> bool
+PasswordStore:: fn is_never(&self, key: &str) -> bool
 PasswordStore:: fn len(&self) -> usize
 PasswordStore:: fn memory() -> PasswordStore
-PasswordStore:: fn never_list(&self) -> &[String]
+PasswordStore:: fn never_list(&self) -> Vec<&str>
 PasswordStore:: fn offer(&self, origin: &Origin, form: &SubmittedForm) -> Option<Offer>
 PasswordStore:: fn offer_http(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<Offer>
 PasswordStore:: fn open(dir: Option<&Path>) -> PasswordStore
 PasswordStore:: fn pref(&self, bit: u32) -> bool
-PasswordStore:: fn realm(&self, i: usize) -> Option<&str>
-PasswordStore:: fn remove(&mut self, i: usize) -> Option<Credential>
-PasswordStore:: fn save(&mut self)
-PasswordStore:: fn search(&self, query: &str) -> Vec<usize>
-PasswordStore:: fn set_never(&mut self, origin: &str, never: bool)
+PasswordStore:: fn realm(&self, id: EntryId) -> Option<&str>
+PasswordStore:: fn remove(&mut self, id: EntryId) -> Option<Credential>
+PasswordStore:: fn save(&mut self) -> bool
+PasswordStore:: fn search(&self, query: &str) -> Vec<EntryId>
+PasswordStore:: fn set_never(&mut self, key: &str, never: bool)
 PasswordStore:: fn set_pref(&mut self, bit: u32, on: bool)
 PasswordStore:: fn unread(&self) -> bool
+PasswordStore:: fn unread_files(&self) -> usize
 PasswordStore:: fn upsert(&mut self, origin: &Origin, username: &str, password: &str) -> bool
-PasswordStore:: fn used(&mut self, i: usize)
+PasswordStore:: fn used(&mut self, id: EntryId)
 Profile:: fn clear_history_since(&mut self, since: i64)
 Profile:: fn download_dir(&self, custom_profile: bool) -> PathBuf
 Profile:: fn flush_storage(&self, storage: &LocalStorage) -> bool
@@ -135,8 +140,8 @@ impl AddressBook
 impl Backoff
 impl Clipboard for System
 impl Default for LocalStorage
-impl Default for PasswordStore
 impl Default for Settings
+impl EntryId
 impl From<Entry> for SessionEntry
 impl History
 impl LocalStorage
@@ -146,6 +151,9 @@ impl PasswordStore
 impl Profile
 impl SecretCopy
 impl Settings
+impl Wire for Credential
+impl std::fmt::Debug for Credential
+impl std::fmt::Debug for Offer
 locale: const UI_LANGUAGE_EN: u32
 locale: const UI_LANGUAGE_ES: u32
 locale: const UI_LANGUAGE_KEY: &str
@@ -167,6 +175,7 @@ mod passwords::store
 mod pending
 mod profile
 mod storage
+passwords: use id::EntryId
 passwords: use store::{Credential, Offer, PasswordStore}
 passwords::addresses: Address.city: String
 passwords::addresses: Address.country: String
@@ -178,7 +187,6 @@ passwords::addresses: Address.region: String
 passwords::addresses: Address.street: String
 passwords::addresses: Address.tel: String
 passwords::addresses: AddressBook.dirty: bool
-passwords::addresses: AddressBook.list: Vec<Address>
 passwords::addresses: const MAX_ADDRESSES: usize
 passwords::addresses: struct Address
 passwords::addresses: struct AddressBook
@@ -193,13 +201,14 @@ passwords::csv: Imported.added: usize
 passwords::csv: Imported.skipped: usize
 passwords::csv: const MAX_IMPORT_BYTES: usize
 passwords::csv: const MAX_ROWS: usize
-passwords::csv: fn export(creds: &[Credential]) -> String
+passwords::csv: fn export<'a>(creds: impl IntoIterator<Item = &'a Credential>) -> String
 passwords::csv: fn import(store: &mut PasswordStore, data: &[u8]) -> Option<Imported>
 passwords::csv: fn parse(text: &str) -> Option<Vec<Vec<String>>>
 passwords::csv: struct Imported
 passwords::generator: const DEFAULT_LEN: usize
 passwords::generator: fn generate() -> Option<String>
 passwords::generator: fn generate_with(len: usize, mut rng: impl FnMut(&mut [u8]) -> bool) -> Option<String>
+passwords::id: struct EntryId(u64)
 passwords::store: Credential.created: i64
 passwords::store: Credential.last_used: i64
 passwords::store: Credential.origin: String
@@ -209,8 +218,6 @@ passwords::store: Credential.username: String
 passwords::store: Offer::Http { origin: String, realm: String, username: String, password: String, update: bool }
 passwords::store: Offer::Save { origin: String, username: String, password: String }
 passwords::store: Offer::Update { origin: String, username: String, password: String }
-passwords::store: PasswordStore.dirty: bool
-passwords::store: PasswordStore.prefs: u32
 passwords::store: const DEFAULT_PREFS: u32
 passwords::store: const MAX_CREDENTIALS: usize
 passwords::store: const MAX_NEVER: usize

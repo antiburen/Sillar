@@ -21,7 +21,7 @@ fn quote(s: &str) -> String {
 }
 
 /// CSV de todas las credenciales.
-pub fn export(creds: &[Credential]) -> String {
+pub fn export<'a>(creds: impl IntoIterator<Item = &'a Credential>) -> String {
     let mut out = String::from("name,url,username,password,note\r\n");
     for c in creds {
         let name = display_origin(&c.origin);
@@ -144,7 +144,7 @@ mod tests {
         assert!(text.contains("'=SUMA(A1)"), "sin formulas ejecutables");
         let mut t = PasswordStore::memory();
         assert_eq!(import(&mut t, text.as_bytes()), Some(Imported { added: 2, skipped: 0 }));
-        let a = t.all().iter().find(|c| c.username.starts_with("ana")).unwrap();
+        let a = t.all().into_iter().find(|c| c.username.starts_with("ana")).unwrap();
         assert_eq!((a.username.as_str(), a.password.as_str()), ("ana, \"la\" jefa", "=SUMA(A1)"));
     }
 

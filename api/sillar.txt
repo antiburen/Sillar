@@ -16,7 +16,7 @@ App:: fn save(&mut self)
 App:: fn window_event(&mut self, el: &EventLoop, w: usize, ev: WindowEvent)
 AutofillState:: fn close_suggest(&mut self)
 AutofillState:: fn open(dir: Option<&std::path::Path>, test: bool) -> AutofillState
-AutofillState:: fn save(&mut self)
+AutofillState:: fn save(&mut self) -> bool
 AutofillState:: fn tick(&mut self, clipboard: bool)
 BrowserWindow:: fn activate(&mut self, s: &Shared, h: Hit, new_tab: bool, out: &mut Vec<Cmd>)
 BrowserWindow:: fn blur_omnibox(&mut self)
@@ -336,34 +336,33 @@ app::tab: struct Tab
 app::tab: use crate::dialogs::PageDialog
 autofill_ui: AutofillState.addresses: AddressBook
 autofill_ui: AutofillState.bubbles: HashMap<u64, Offer>
-autofill_ui: AutofillState.editing: Option<EditTarget>
 autofill_ui: AutofillState.export_warning: bool
 autofill_ui: AutofillState.log: Vec<String>
 autofill_ui: AutofillState.message: Option<String>
-autofill_ui: AutofillState.revealed: Vec<usize>
+autofill_ui: AutofillState.revealed: Vec<EntryId>
 autofill_ui: AutofillState.store: PasswordStore
 autofill_ui: AutofillState.suggest: Option<Suggest>
 autofill_ui: AutofillState.test: bool
 autofill_ui: AutofillState.test_reauth: Option<bool>
 autofill_ui: EditTarget::Address
-autofill_ui: EditTarget::Credential(usize)
-autofill_ui: Item::Address(usize)
-autofill_ui: Item::Credential(usize)
+autofill_ui: EditTarget::Credential(EntryId)
+autofill_ui: Item::Address(EntryId)
+autofill_ui: Item::Credential(EntryId)
 autofill_ui: Item::Generate
 autofill_ui: Item::Manage
 autofill_ui: PwAction::AddAddress
 autofill_ui: PwAction::CancelEdit
-autofill_ui: PwAction::Copy(usize)
-autofill_ui: PwAction::Delete(usize)
-autofill_ui: PwAction::Edit(usize)
+autofill_ui: PwAction::Copy(EntryId)
+autofill_ui: PwAction::Delete(EntryId)
+autofill_ui: PwAction::Edit(EntryId)
 autofill_ui: PwAction::EditField(usize)
 autofill_ui: PwAction::Export
 autofill_ui: PwAction::ExportAsk
 autofill_ui: PwAction::Import
 autofill_ui: PwAction::Pref(u32)
-autofill_ui: PwAction::RemoveAddress(usize)
+autofill_ui: PwAction::RemoveAddress(EntryId)
 autofill_ui: PwAction::RemoveNever(String)
-autofill_ui: PwAction::Reveal(usize)
+autofill_ui: PwAction::Reveal(EntryId)
 autofill_ui: PwAction::SaveEdit
 autofill_ui: Suggest.doc: DocumentId
 autofill_ui: Suggest.field: AutofillField
@@ -527,6 +526,7 @@ chrome::window: Overlay::Zoom
 chrome::window: PageUi.advanced: bool
 chrome::window: PageUi.clear_flags: u8
 chrome::window: PageUi.clear_range: u8
+chrome::window: PageUi.editing: Option<crate::autofill_ui::EditTarget>
 chrome::window: PageUi.form: Vec<TextEdit>
 chrome::window: PageUi.form_field: usize
 chrome::window: PageUi.on_site: bool

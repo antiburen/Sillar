@@ -51,6 +51,8 @@
 //! activa).
 //! Gestor de contrasenas: `autorrelleno <fila>` y `contrasenas <orden>` (ver [`passwords`]); el
 //! dialogo de credenciales de Windows nunca se muestra: `contrasenas reautenticar si|no`.
+//! `contrasenas accion <boton> <n>` pulsa el boton `n` de esa clase de la pagina pintada, y
+//! `apuntar` / `apuntada` lo pulsan despues, como quien pulsa sobre lo que se ha quedado viejo.
 //! El selector de archivos de una pagina nunca se muestra: `elegir [ruta|ruta...]` deja la
 //! respuesta del proximo.
 //! El dialogo de salida (`beforeunload`) tampoco: lo contesta `salida salir|cancelar` (por
@@ -232,6 +234,8 @@ pub struct Runner {
     wait_scroll: Option<(f32, Instant)>,
     /// `esperar_formulario`: el valor que se espera en lo anotado de la entrada actual.
     wait_form: Option<(String, Instant)>,
+    /// `contrasenas apuntar`: el boton pintado que pulsara `contrasenas apuntada`.
+    noted: Option<PageAction>,
     /// `esperar_sesion` y `esperar_pestanas`: hasta que la sesion guardada, o las ventanas
     /// abiertas, se describan asi.
     wait_tabs: Option<(String, bool, Instant)>,
@@ -313,6 +317,7 @@ impl Runner {
             wait_storage: None,
             wait_scroll: None,
             wait_form: None,
+            noted: None,
             wait_tabs: None,
             wait_hung: None,
             wait_notice: None,
@@ -1908,7 +1913,7 @@ impl Runner {
                 "contrasenas" => {
                     let (sub, arg) = rest.split_once(' ').unwrap_or((rest, ""));
                     let path = self.path(arg.trim());
-                    if let Err(e) = passwords(app, el, w, sub, arg.trim(), &path) {
+                    if let Err(e) = passwords(app, el, w, sub, arg.trim(), &path, &mut self.noted) {
                         log(&self.base, &format!("contrasenas {sub}: {e}"));
                     }
                 }
@@ -1993,9 +1998,27 @@ fn describe_tabs(tabs: impl Iterator<Item = (String, bool)>, active: usize) -> S
 
 /// Ordenes del gestor de contrasenas: `reautenticar si|no`, `burbuja guardar|nunca|ahora_no`,
 /// `exportar <archivo>`, `importar <archivo>`, `preferencia <direcciones|incognito|guardar> si|no`,
-/// `direccion <nombre>|<calle>|<ciudad>|<cp>`, `abrir`, `direcciones` e `informe <archivo>`.
-fn passwords(app: &mut App, el: &EventLoop, w: usize, sub: &str, arg: &str, path: &Path) -> Result<(), String> {
+/// `direccion <nombre>|<calle>|<ciudad>|<cp>`, `abrir`, `direcciones`, `informe <archivo>`, y
+/// `accion|apuntar <boton> <n>` y `apuntada` (ver [`password_button`]).
+fn passwords(app: &mut App, el: &EventLoop, w: usize, sub: &str, arg: &str, path: &Path, noted: &mut Option<PageAction>) -> Result<(), String> {
     use crate::passwords::store::{PREF_ADDRESSES, PREF_INCOGNITO, PREF_OFFER_SAVE};
+    match sub {
+        "accion" => {
+            let action = password_button(app, el, w, arg)?;
+            app.exec(el, w, Cmd::Page(action));
+            return Ok(());
+        }
+        "apuntar" => {
+            *noted = Some(password_button(app, el, w, arg)?);
+            return Ok(());
+        }
+        "apuntada" => {
+            let action = noted.take().ok_or("no hay boton apuntado")?;
+            app.exec(el, w, Cmd::Page(action));
+            return Ok(());
+        }
+        _ => {}
+    }
     let a = &mut app.s.autofill;
     match sub {
         "reautenticar" => a.test_reauth = Some(arg == "si"),
@@ -2044,6 +2067,20 @@ fn passwords(app: &mut App, el: &EventLoop, w: usize, sub: &str, arg: &str, path
             for o in a.store.never_list() {
                 out.push_str(&format!("nunca {o}\n"));
             }
+            for c in a.store.all().into_iter().chain(a.store.http().map(|h| h.1)).filter(|c| c.times_used > 0) {
+                out.push_str(&format!("usos {} {} {}\n", c.origin, c.username, c.times_used));
+            }
+            for c in a.revealed.iter().filter_map(|&id| a.store.get(id)) {
+                out.push_str(&format!("visible {} {}\n", c.origin, c.username));
+            }
+            if let Some(crate::autofill_ui::EditTarget::Credential(id)) = app.windows[w].page_ui.editing
+                && let Some(c) = a.store.get(id)
+            {
+                out.push_str(&format!("editando {} {}\n", c.origin, c.username));
+            }
+            for (_, ad) in a.addresses.iter() {
+                out.push_str(&format!("direccion {}\n", ad.name));
+            }
             let tab = app.windows[w].tab().id;
             if let Some(sg) = a.suggest.as_ref().filter(|x| x.tab == tab) {
                 out.push_str(&format!("sugerencias {:?} {}\n", sg.field.role, sg.items.len()));
@@ -2058,8 +2095,31 @@ fn passwords(app: &mut App, el: &EventLoop, w: usize, sub: &str, arg: &str, path
         }
         other => return Err(format!("desconocida: {other}")),
     }
-    app.windows[w].redraw();
+    app.autofill_changed();
     Ok(())
+}
+
+/// El boton `n` de la clase pedida (`mostrar 0`, `borrar 1`...) tal como esta pintado en la ventana.
+fn password_button(app: &mut App, el: &EventLoop, w: usize, arg: &str) -> Result<PageAction, String> {
+    use crate::autofill_ui::PwAction;
+    let (name, n) = arg.split_once(' ').unwrap_or((arg, "0"));
+    let n = n.parse().map_err(|_| format!("puesto {n}"))?;
+    let is = |a: &PwAction| {
+        matches!(
+            (name, a),
+            ("mostrar", PwAction::Reveal(_))
+                | ("copiar", PwAction::Copy(_))
+                | ("editar", PwAction::Edit(_))
+                | ("borrar", PwAction::Delete(_))
+                | ("guardar", PwAction::SaveEdit)
+                | ("cancelar", PwAction::CancelEdit)
+                | ("quitar_direccion", PwAction::RemoveAddress(_))
+        )
+    };
+    app.windows[w].redraw();
+    app.window_event(el, w, WindowEvent::RedrawRequested);
+    let found = app.windows[w].page_actions.iter().filter(|a| matches!(a, PageAction::Pw(p) if is(p))).nth(n);
+    found.cloned().ok_or_else(|| format!("no hay boton {arg}"))
 }
 
 /// La pestana activa de la ventana `w`, si muestra una pagina web, ya pinto en su superficie
