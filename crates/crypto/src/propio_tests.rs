@@ -126,6 +126,7 @@ fn ecdsa_firmas_en_los_bordes() {
         let k = sys::ec_public_from_private(c, &uno).unwrap();
         let resumen = azar.bytes(32);
         let firma = sys::ecdsa_sign(c, &k, &resumen).unwrap();
+        assert!(!ecdsa(c, &k.x, &k.y, &[], &firma), "{c:?}: resumen vacio");
         let n = orden(c);
         let mut n_menos_1 = n.clone();
         n_menos_1[s - 1] -= 1;

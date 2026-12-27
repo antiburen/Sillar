@@ -24,6 +24,8 @@ revision de seguridad).
 - Respuesta: cifrado ML-KEM (1088) y X25519 (32); secreto, el de ML-KEM seguido del de X25519 (64 bytes).
 - Sin medir: la tabla de 100 dominios de abajo es anterior (sin hibrido). Antes de encenderlo hay que repetirla: un
   ClientHello de dos segmentos lo llevan mal algunos servidores y cajas intermedias.
+- Pendiente antes de encender el TLS propio: la vuelta a Schannel por una alerta `protocol_version` o un ServerHello de
+  1.2, ambos sin autenticar, permite a un atacante activo quitar el hibrido (Schannel no lo garantiza); hay que resolverlo.
 - Solo ML-KEM-768: no estan SecP256r1MLKEM768 ni SecP384r1MLKEM1024, ni firmas poscuanticas (los certificados siguen
   siendo ECDSA o RSA).
 

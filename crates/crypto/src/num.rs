@@ -15,6 +15,7 @@ impl<T: Clone + AsRef<[u64]> + AsMut<[u64]>> Palabras for T {}
 
 /// `a += b` (misma longitud); devuelve el acarreo, 0 o 1.
 pub fn sumar(a: &mut [u64], b: &[u64]) -> u64 {
+    debug_assert_eq!(a.len(), b.len());
     let mut c = 0u64;
     for (x, &y) in a.iter_mut().zip(b) {
         let (s, c1) = x.overflowing_add(y);
@@ -27,6 +28,7 @@ pub fn sumar(a: &mut [u64], b: &[u64]) -> u64 {
 
 /// `a -= b` (misma longitud); devuelve el prestamo, 0 o 1.
 pub fn restar(a: &mut [u64], b: &[u64]) -> u64 {
+    debug_assert_eq!(a.len(), b.len());
     let mut p = 0u64;
     for (x, &y) in a.iter_mut().zip(b) {
         let (d, p1) = x.overflowing_sub(y);
@@ -39,6 +41,8 @@ pub fn restar(a: &mut [u64], b: &[u64]) -> u64 {
 
 /// Copia `b` en `a` si `bit` es 1 y la deja como esta si es 0, recorriendo lo mismo en los dos casos.
 pub fn elegir(a: &mut [u64], b: &[u64], bit: u64) {
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert!(bit <= 1);
     let mascara = std::hint::black_box(bit).wrapping_neg();
     for (x, &y) in a.iter_mut().zip(b) {
         *x = (*x & !mascara) | (y & mascara);
@@ -57,6 +61,7 @@ pub fn iguales(a: &[u64], b: &[u64]) -> bool {
 
 /// `a < b` (misma longitud).
 pub fn menor(a: &[u64], b: &[u64]) -> bool {
+    debug_assert_eq!(a.len(), b.len());
     let mut p = 0u64;
     for (&x, &y) in a.iter().zip(b) {
         let (d, p1) = x.overflowing_sub(y);
@@ -96,6 +101,7 @@ pub fn bits_publico(a: &[u64]) -> usize {
 #[inline(always)]
 fn cios(t: &mut [u64], a: &[u64], b: &[u64], m: &[u64], inv: u64) -> u64 {
     let n = m.len();
+    debug_assert!((t.len() == n) & (a.len() == n) & (b.len() == n));
     let (t, a, b) = (&mut t[..n], &a[..n], &b[..n]);
     let mut alto = 0u64;
     for &bi in b {
@@ -191,13 +197,24 @@ impl<P: Palabras> Modulo<P> {
         s
     }
 
+    /// Si `a < m`. Solo para las comprobaciones de depuracion de los contratos.
+    fn reducido(&self, a: &P) -> bool {
+        menor(a.as_ref(), self.m.as_ref())
+    }
+
     /// `a mod m` con `a < 2m`.
     pub fn reducir_una(&self, a: P) -> P {
+        debug_assert!({
+            let mut t = a.clone();
+            let prestamo = restar(t.as_mut(), self.m.as_ref());
+            (prestamo == 1) | self.reducido(&t)
+        });
         self.reducir_con(a, 0)
     }
 
     /// `a + b mod m`, con `a, b < m`.
     pub fn sumar(&self, a: &P, b: &P) -> P {
+        debug_assert!(self.reducido(a) & self.reducido(b));
         let mut s = a.clone();
         let acarreo = sumar(s.as_mut(), b.as_ref());
         self.reducir_con(s, acarreo)
@@ -205,6 +222,7 @@ impl<P: Palabras> Modulo<P> {
 
     /// `a - b mod m`, con `a, b < m`.
     pub fn restar(&self, a: &P, b: &P) -> P {
+        debug_assert!(self.reducido(a) & self.reducido(b));
         let mut d = a.clone();
         let prestamo = restar(d.as_mut(), b.as_ref());
         let mut t = d.clone();
@@ -215,6 +233,7 @@ impl<P: Palabras> Modulo<P> {
 
     /// `a b R^-1 mod m`, con `a, b < m`.
     pub fn mul(&self, a: &P, b: &P) -> P {
+        debug_assert!(self.reducido(a) & self.reducido(b));
         let mut t = self.cero();
         let alto = cios(t.as_mut(), a.as_ref(), b.as_ref(), self.m.as_ref(), self.inv);
         self.reducir_con(t, alto)

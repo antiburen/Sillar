@@ -145,3 +145,6 @@ impl Publica {
         resumir(h, &[&[0; 8], resumen, &db[ceros + 1..]]).is_some_and(|esperado| esperado == h2)
     }
 }
+
+#[cfg(test)]
+mod tests;

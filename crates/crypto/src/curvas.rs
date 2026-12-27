@@ -232,7 +232,8 @@ impl<const N: usize> Curva<N> {
     }
 
     /// El entero de un resumen (FIPS 186-5, 6.4.1, pasos 2 y 3): sus bits de la izquierda, tantos como tiene `n` como
-    /// mucho, reducido modulo `n`.
+    /// mucho, reducido modulo `n`. La norma admite el resumen de cualquier funcion y esa regla vale para cualquier
+    /// longitud (CNG, igual); vacio no es un resumen y `e = 0` deja firmar sin la privada: se rechaza antes.
     fn entero_de_resumen(&self, resumen: &[u8]) -> [u64; N] {
         let tomados = resumen.len().min(self.largo);
         let mut e = [0u64; N];
@@ -250,7 +251,7 @@ impl<const N: usize> Curva<N> {
     }
 
     fn verificar_publico(&self, x: &[u8], y: &[u8], resumen: &[u8], firma: &[u8]) -> bool {
-        if firma.len() != 2 * self.largo {
+        if resumen.is_empty() || firma.len() != 2 * self.largo {
             return false;
         }
         let Some(q) = self.afin(x, y) else { return false };

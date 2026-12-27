@@ -79,9 +79,17 @@ es quitar esa linea y llamar desde `ec.rs`, `rsa.rs` y `prim/sig.rs`.
 
 Pruebas (`cargo test -p sillar-crypto --lib`): contraste con CNG con semilla (`SILLAR_SEMILLA`), leyes de grupo, los
 vectores de RFC 6979 (A.2.5 a A.2.7) y Wycheproof (`SILLAR_WYCHEPROOF_DIR`): ecdsa, rsa-pss, rsa-pkcs1 y sus `tls-*`,
-caso a caso contra CNG y con las mismas cifras. Una sola diferencia, buscada: CNG acepta una firma PKCS #1 v1.5 cuyo
-`DigestInfo` no lleva el `NULL` (marca `MissingNull`, `acceptable`); lo propio la rechaza, como pide la codificacion de
-RFC 8017.
+caso a caso contra CNG y con las mismas cifras. Sin CNG ni Wycheproof quedan vectores fijos de un modelo propio para
+cada comprobacion de limite (`curvas/tests.rs`, `rsa_nucleo/tests.rs`).
+
+Diferencias con CNG conocidas:
+- CNG acepta una firma PKCS #1 v1.5 cuyo `DigestInfo` no lleva el `NULL` (marca `MissingNull`, `acceptable`); lo propio
+  la rechaza, como pide la codificacion de RFC 8017.
+- La clave publica RSA propia se acota (modulo impar de 512 a 16384 bits; exponente impar, mayor que 1 y de hasta 8
+  bytes), como hace `rsa.rs` antes de llamar a CNG; lo que CNG admite por si solo en esos bordes no se ha contrastado.
+
+El resumen vacio lo rechazan los dos (CNG con error): daria `e = 0` y una firma valida sin la privada. Cualquier otra
+longitud se admite, como CNG: FIPS 186-5 (6.4) toma los bits de la izquierda del resumen, sea cual sea su funcion.
 
 Falta: SHA-1 propio (PSS y PKCS #1 con SHA-1 usan el de CNG), todo lo que toca claves privadas, y borrar los temporales de
 `num` antes de usarlo con secretos. `ecpoint.rs` (descompresion) aun lleva su propia aritmetica de campo.
