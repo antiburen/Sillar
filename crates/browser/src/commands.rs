@@ -29,6 +29,8 @@ pub enum SettingChange {
     ThirdPartyCookies(u32),
     /// «Borrar los datos de los sitios al cerrar todas las ventanas».
     ClearOnExit(bool),
+    /// «Que pueden leer los archivos locales»: todo el disco, o solo su carpeta.
+    LocalFiles(bool),
 }
 
 /// Accion de un elemento de una pagina interna o de error.

@@ -10,8 +10,8 @@ documento (`host/src/local_files.rs`, `Places::local_file` en `sillar-fsaccess`)
 como script, estilo, imagen, fuente o medio: nunca con `fetch`, XHR ni para el script de un worker. Las páginas `http`, `https`,
 `data:` y `blob:` no leen ni navegan a `file:`.
 
-**Qué puede leer: su carpeta y lo que cuelga de ella.** Chrome deja leer todo el disco; aquí no, a propósito: un archivo que
-llega a las descargas no debe poder tirar de otros. La carpeta es la del documento que abrió el usuario, y la heredan sus
+**Qué puede leer: de entrada, su carpeta y lo que cuelga de ella.** Chrome deja leer todo el disco; aquí no de entrada, a
+propósito: un archivo que llega a las descargas no debe poder tirar de otros (ver «El ajuste»). La carpeta es la del documento que abrió el usuario, y la heredan sus
 marcos y aquello a lo que navega. Se busca como lo elegido con los selectores de archivos: sin `..` que salga, sin seguir
 enlaces ni uniones, sin nombres de dispositivo, flujos (`::$DATA`) ni nombres que Windows lea de otra forma, y con los sitios
 vetados. Una ruta de red (UNC o unidad de red) se rechaza antes de tocarla. Además:
@@ -23,6 +23,20 @@ vetados. Una ruta de red (UNC o unidad de red) se rechaza antes de tocarla. Adem
 - En los sitios vetados (`AppData`, los del sistema, `Program Files`, las carpetas de puntos) el documento se abre, pero no
   carga nada de al lado. Excepción: dentro de la carpeta temporal (un comprimido abierto desde el explorador).
 - En una unidad de red, igual: se abre sin nada de al lado.
+
+## El ajuste «Archivos de este equipo»
+
+En Ajustes, bajo Privacidad: «Solo su carpeta (recomendado)», de entrada, o «Todo el disco», como Chrome. Se guarda en el
+perfil; incógnito lo hereda; un valor desconocido o un archivo de ajustes estropeado dejan el primero.
+
+Con «Todo el disco» vale `../`, cualquier otra carpeta (también las vetadas arriba) y las otras unidades fijas de este equipo,
+además de la del propio documento (`Places::disk_file`). Siguen vetados **siempre**: las rutas de red (UNC y unidades de red:
+abrirlas entrega credenciales de Windows), las de dispositivo, los flujos y los nombres que Windows lee de otra forma, la
+carpeta de datos de Sillar, seguir enlaces o uniones y las unidades extraíbles que no sean la del documento. Y no cambia lo
+demás: ni `fetch`/XHR/CORS a `file:`, ni leer el contenido de lo cargado, ni nada para las páginas de la red.
+
+**Cuándo vale.** Ponerlo, para los documentos que se carguen o recarguen después: los ya abiertos no ganan acceso. Quitarlo,
+al momento también para los abiertos (lo ya cargado en la página se queda; las peticiones nuevas se niegan).
 
 **Lo que Chrome permite y aquí no**, por tener origen opaco:
 

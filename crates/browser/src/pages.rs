@@ -13,6 +13,7 @@ use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
 use sillar_gfx::{Color, Rect};
 
+mod local_files;
 mod passwords;
 
 pub(crate) type P<'a> = Painter<'a, Hit>;
@@ -490,6 +491,7 @@ fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     let webm = sh.procs.media.extensions();
     g.toggle(Rect::new(card.x, card.y + 4.0 + 176.0, cw, 44.0), s::SET_WEBM, webm, PageAction::Setting(SettingChange::Webm(!webm)));
     g.p.paragraph(s::SET_WEBM_TEXT, card.x + 16.0, card.y + 4.0 + 216.0, cw - 32.0, 12.0, t.text_dim, 19.0);
+    local_files::settings(g, sh, x, cw, &mut y);
     crate::site_ui::cookie_settings(g, w, sh, x, cw, &mut y);
     // Idioma (se aplica al reiniciar, como en Chrome).
     let card = section(g, x, &mut y, cw, s::SET_LANGUAGE, 4);

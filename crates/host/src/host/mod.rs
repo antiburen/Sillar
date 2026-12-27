@@ -18,6 +18,7 @@ pub use crate::frames::storage_access;
 use crate::frames::{self, farewell::Agenda, ports};
 use crate::graphics::webgl;
 use crate::hang::{self, Silence, Unacked, Verdict};
+pub use crate::local_files::{ALL_DISK_KEY, all_disk_setting, set_all_disk_setting};
 pub use crate::page_events::{GoneReason, PageEvent, PageNavigation, ProcessInfo, Traversal};
 use crate::requests::clipboard;
 pub(crate) use crate::requests::dialogs;

@@ -1,14 +1,17 @@
 //! Lo que puede leer un documento del disco (`file:`): la carpeta del que abrio el usuario y lo que
 //! cuelga de ella, y de ahi solo lo que se usa como lo que se pide.
 //!
-//! Chrome deja leer todo el disco. Aqui no: un archivo que llega a las descargas no debe poder
-//! tirar de otros. La carpeta se resuelve una vez ([`Places::local_folder`]) y cada archivo se busca
-//! debajo de ella como lo elegido con los selectores ([`Places::local_file`]): sin salir, sin seguir
-//! enlaces ni uniones, con sus nombres largos y sin los sitios vetados.
+//! Chrome deja leer todo el disco. Aqui, de entrada, no: un archivo que llega a las descargas no
+//! debe poder tirar de otros. La carpeta se resuelve una vez ([`Places::folder_of`]) y cada archivo
+//! se busca debajo de ella como lo elegido con los selectores ([`Places::local_file`]): sin salir,
+//! sin seguir enlaces ni uniones, con sus nombres largos y sin los sitios vetados.
+//!
+//! El usuario puede pedir en ajustes que lean todo el disco ([`Places::disk_file`]): entonces solo
+//! se vetan las rutas de red, los dispositivos y flujos y los datos del navegador.
 
 use crate::places::{Key, Places, Refusal};
 use crate::walk::{WalkError, relative};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 /// La carpeta de un documento del disco.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,13 +63,20 @@ impl Kind {
 impl Places {
     /// La carpeta `folder`, la de un documento que abrio el usuario, si puede dar algo.
     pub fn local_folder(&self, folder: &Path) -> Result<Folder, Refusal> {
+        let found = self.folder_of(folder)?;
+        self.allows_lent(&Key::new(&found.root)?, found.lent)?;
+        Ok(found)
+    }
+
+    /// Como [`Places::local_folder`], sin los vetos de sitios: solo falla si no esta, o si es de red
+    /// o de dispositivo. Los vetos se miran al pedir cada archivo.
+    pub fn folder_of(&self, folder: &Path) -> Result<Folder, Refusal> {
         // Antes de resolverla: una ruta de red no se toca.
         Key::new(folder)?;
         let root = std::fs::canonicalize(folder).map_err(|_| Refusal::NotFound)?;
         // Una unidad de red con letra se resuelve a una ruta de red.
         let key = Key::new(&root)?;
         let lent = self.lent(&key);
-        self.allows_lent(&key, lent)?;
         let deep = !key.names.is_empty() && !self.home_within(&key);
         Ok(Folder { root, deep, lent })
     }
@@ -82,13 +92,84 @@ impl Places {
         if names.is_empty() && !directory {
             return Err(WalkError::TypeMismatch);
         }
-        let (path, real) = self.walk(&folder.root, &names, directory, |key| self.allows_lent(key, folder.lent).is_ok())?;
-        // La del nombre de verdad: uno corto recorta la extension (`datos.jsonx` es `DATOS~1.JSO`).
-        if !directory && !real.extension().and_then(|e| e.to_str()).is_some_and(|e| kind.takes(e)) {
-            return Err(WalkError::Refused);
-        }
-        Ok(path)
+        let found = self.walk(&folder.root, &names, directory, |key| !self.is_data(key) && self.allows_lent(key, folder.lent).is_ok())?;
+        taken(found, kind, directory)
     }
+
+    /// [`Places::local_file`] con «todo el disco»: cualquier archivo de este equipo que sea de los
+    /// que `kind` toma, este donde este. Siguen vetadas las rutas de red, las de dispositivo, los
+    /// flujos, los nombres que Windows lea de otra forma y los datos del navegador, y siguen sin
+    /// seguirse enlaces ni uniones (los de encima de la carpeta del documento si, como antes).
+    ///
+    /// `own_machine` dice de la raiz de una unidad (`C:\`) si es un disco de este equipo, sin
+    /// tocarla: una unidad de red no se mira siquiera. La del documento vale sin preguntar.
+    pub fn disk_file(
+        &self,
+        folder: &Folder,
+        shown: &Path,
+        path: &Path,
+        kind: Kind,
+        directory: bool,
+        own_machine: impl Fn(&Path) -> bool,
+    ) -> Result<PathBuf, WalkError> {
+        let (root, names) = match relative(shown, path) {
+            Some(names) => (folder.root.clone(), names),
+            None => from_drive(&folder.root, path, own_machine)?,
+        };
+        if names.is_empty() && !directory {
+            return Err(WalkError::TypeMismatch);
+        }
+        let found = self.walk(&root, &names, directory, |key| !self.is_data(key))?;
+        taken(found, kind, directory)
+    }
+
+    fn is_data(&self, key: &Key) -> bool {
+        self.data.iter().any(|d| key.within(d))
+    }
+}
+
+/// La ruta de lo encontrado, si `kind` lo toma. La extension es la del nombre de verdad: uno corto
+/// la recorta (`datos.jsonx` es `DATOS~1.JSO`).
+fn taken((path, real): (PathBuf, PathBuf), kind: Kind, directory: bool) -> Result<PathBuf, WalkError> {
+    if !directory && !real.extension().and_then(|e| e.to_str()).is_some_and(|e| kind.takes(e)) {
+        return Err(WalkError::Refused);
+    }
+    Ok(path)
+}
+
+/// La raiz resuelta de la unidad de `path` y los nombres que hay de ella hasta el. `own`: la carpeta
+/// resuelta del documento, cuya unidad ya se sabe que no es de red.
+fn from_drive(own: &Path, path: &Path, own_machine: impl Fn(&Path) -> bool) -> Result<(PathBuf, Vec<String>), WalkError> {
+    // Ni de red, ni de dispositivo, ni con `..`.
+    let key = Key::new(path).map_err(|_| WalkError::Refused)?;
+    if !path.is_absolute() {
+        return Err(WalkError::Refused);
+    }
+    let mut root = PathBuf::new();
+    let mut names = Vec::new();
+    for c in path.components() {
+        match c {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Disk(d) | Prefix::VerbatimDisk(d) => root.push(format!("{}:\\", char::from(d))),
+                _ => return Err(WalkError::Refused),
+            },
+            Component::RootDir => {
+                if root.as_os_str().is_empty() {
+                    root.push("/");
+                }
+            }
+            Component::Normal(n) => names.push(n.to_str().ok_or(WalkError::Name)?.to_string()),
+            _ => return Err(WalkError::Refused),
+        }
+    }
+    let same = Key::new(own).is_ok_and(|o| o.drive() == key.drive());
+    if !same && !own_machine(&root) {
+        return Err(WalkError::Refused);
+    }
+    // Una unidad de red con letra se resuelve a una ruta de red.
+    let root = std::fs::canonicalize(&root).map_err(|_| WalkError::NotFound)?;
+    Key::new(&root).map_err(|_| WalkError::Refused)?;
+    Ok((root, names))
 }
 
 #[cfg(test)]

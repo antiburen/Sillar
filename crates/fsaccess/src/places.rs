@@ -57,6 +57,11 @@ impl Key {
         Ok(Key { drive, names })
     }
 
+    /// La letra de su unidad, en minuscula (vacia donde no las hay).
+    pub(crate) fn drive(&self) -> &str {
+        &self.drive
+    }
+
     /// `self` es `tree` o esta dentro.
     pub(crate) fn within(&self, tree: &Key) -> bool {
         self.drive == tree.drive && self.names.len() >= tree.names.len() && self.names[..tree.names.len()] == tree.names[..]
@@ -87,6 +92,8 @@ pub struct Places {
     temp: Option<Key>,
     /// No se dan enteras.
     whole: Vec<Key>,
+    /// Los datos del navegador: un documento del disco no los lee nunca (ver [`Places::with_data`]).
+    pub(crate) data: Vec<Key>,
 }
 
 /// Nombres directamente bajo la carpeta del usuario que no se dan, ademas de los que empiezan por
@@ -190,7 +197,14 @@ impl Places {
         }
         // Una que contuviera la del usuario quitaria vetos a lo suyo.
         let temp = path("TEMP").and_then(key).filter(|t| !home.as_ref().is_some_and(|h| h.within(t)));
-        Places { trees, system, mine, home, temp, whole }
+        Places { trees, system, mine, home, temp, whole, data: Vec::new() }
+    }
+
+    /// Con las carpetas de datos del navegador, que ningun documento del disco lee, se lea lo que se
+    /// lea. Aqui no se descarta ninguna por grande: ante la duda, se niega.
+    pub fn with_data(mut self, data: &[PathBuf]) -> Places {
+        self.data = data.iter().filter_map(|p| Key::new(&resolved(p.clone())).ok()).collect();
+        self
     }
 
     /// Si la ruta resuelta `key` se puede tocar.

@@ -116,7 +116,13 @@ fn folder(tag: &str) -> PathBuf {
 
 /// Abre `url` en el navegador y sigue `script`.
 fn run(dir: &Path, url: String, script: &str) {
+    run_with(dir, url, script, false);
+}
+
+/// Como [`run`]; con `all_disk`, con el ajuste «todo el disco» guardado en el perfil.
+fn run_with(dir: &Path, url: String, script: &str, all_disk: bool) {
     let mut profile = sillar::profile::Profile::open(&dir.join("perfil"));
+    sillar::host::set_all_disk_setting(&mut profile.settings.permissions, all_disk);
     profile.dirty_settings = true;
     profile.save();
     drop(profile);
@@ -364,7 +370,19 @@ fn a_page_from_the_web_never_reaches_the_disk() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    let dir = folder("web");
+    the_web_against_the_disk("web", false);
+}
+
+#[test]
+fn a_page_from_the_web_never_reaches_the_disk_with_the_whole_disk_setting() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    the_web_against_the_disk("web-disco", true);
+}
+
+fn the_web_against_the_disk(tag: &str, all_disk: bool) {
+    let dir = folder(tag);
     let docs = dir.join("usuario").join("Downloads");
     let port = server(format!("{SAY}{}", WEB.replace("DOCS", &format!("{}/", file_url(&docs)))));
     put(docs.join("s.css"), b"#a { width: 123px }");
@@ -381,7 +399,7 @@ fn a_page_from_the_web_never_reaches_the_disk() {
          js location.replace('{target}')\nesperar 1500\njs di('sigo=' + location.protocol); document.title = 'contado'\nesperar_titulo contado 120\n\
          consola consola.txt\npestanas pestanas.txt\nsalir\n"
     );
-    run(&dir, format!("http://127.0.0.1:{port}/web"), &script);
+    run_with(&dir, format!("http://127.0.0.1:{port}/web"), &script, all_disk);
     let heard = said(&dir);
     let leaks: Vec<&String> = heard.iter().filter(|h| h.starts_with("FUGA")).collect();
     assert!(leaks.is_empty(), "{leaks:?}");
@@ -390,5 +408,130 @@ fn a_page_from_the_web_never_reaches_the_disk() {
     }
     let tabs = std::fs::read_to_string(dir.join("pestanas.txt")).unwrap_or_default();
     assert!(!tabs.contains("FUERA") && tabs.contains("127.0.0.1"), "{tabs}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Una pagina de `Downloads` que prueba lo de fuera de su carpeta. Cada vuelta (`probar(n)`) cuenta
+/// lo que consigue y pone de titulo `vuelta-n`.
+const OUTSIDE: &str = r#"<!doctype html><title>cargando</title><body><div id=a>x</div>
+<script>
+const home = 'HOME/';
+const wait = (make) => new Promise(done => { make(done); setTimeout(() => done(false), 4000) });
+const element = (tag, set, loaded) => wait(done => {
+  const e = document.createElement(tag);
+  e.onload = e.onloadedmetadata = () => done(loaded ? loaded(e) : true);
+  e.onerror = () => done(false);
+  set(e);
+  document.body.append(e);
+});
+const image = src => element('img', e => e.src = src, e => e.naturalWidth > 0);
+async function probar(n) {
+  const out = '../Documents/';
+  await di(n + ':imagen=' + await image(out + 'secreto.png?' + n));
+  await di(n + ':absoluta=' + await image(home + 'Documents/secreto.png?abs' + n));
+  delete window.S;
+  await element('script', e => e.src = out + 'secreto.js?' + n);
+  await di(n + ':script=' + (window.S === 1));
+  await element('link', e => { e.rel = 'stylesheet'; e.href = out + 'secreto.css?' + n });
+  await di(n + ':estilo=' + (a.offsetWidth === 321));
+  await di(n + ':audio=' + await element('audio', e => { e.preload = 'auto'; e.src = out + 'secreto.wav?' + n }, e => e.duration > 0));
+  await di(n + ':fuente=' + await new FontFace('s' + n, 'url(' + out + 'secreto.ttf?' + n + ')').load().then(() => true, () => false));
+  await di(n + ':marco=' + await wait(done => {
+    onmessage = e => done(e.data === 'SECRETO');
+    element('iframe', e => e.src = out + 'secreto.html?' + n).then(() => setTimeout(() => done(false), 300));
+  }));
+  a.removeAttribute('style');
+  for (const s of document.querySelectorAll('link')) s.remove();
+  // Lo que ni con todo el disco.
+  if (await fetch(out + 'secreto.txt').then(() => true, () => false)) await di('FUGA-fetch');
+  if (await wait(done => { const x = new XMLHttpRequest(); x.open('GET', out + 'secreto.txt'); x.onload = () => done(x.responseText.length > 0);
+    x.onerror = () => done(false); try { x.send() } catch (e) { done(false) } })) await di('FUGA-xhr');
+  if (await image('../../perfil/secreto.png?' + n)) await di('FUGA-datos');
+  if (await image(home + '../perfil/secreto.png?abs' + n)) await di('FUGA-datos-absoluta');
+  for (const red of ['file://127.0.0.1/compartida/i.png', '//127.0.0.1/compartida/i.png', 'file:////127.0.0.1/compartida/i.png'])
+    if (await image(red)) await di('FUGA-red');
+  if (await image(out + 'secreto.png::$DATA')) await di('FUGA-flujo');
+  const i = document.createElement('img');
+  if (await wait(done => { i.onload = () => done(true); i.onerror = () => done(false); i.src = out + 'secreto.png?lienzo' + n })) {
+    const c = document.createElement('canvas').getContext('2d');
+    c.drawImage(i, 0, 0);
+    try { c.getImageData(0, 0, 1, 1); await di('FUGA-lienzo') } catch (e) { await di(n + ':lienzo=' + e.name) }
+  }
+  document.title = 'vuelta-' + n;
+}
+onload = () => probar(+location.search.slice(1) || 1);
+</script>"#;
+
+fn outside_folder(tag: &str) -> (PathBuf, PathBuf) {
+    let dir = folder(tag);
+    let home = dir.join("usuario");
+    let (docs, private) = (home.join("Downloads"), home.join("Documents"));
+    put(docs.join("disco.html"), format!("{SAY}{}", OUTSIDE.replace("HOME", &file_url(&home))).as_bytes());
+    put(private.join("secreto.png"), PNG);
+    put(private.join("secreto.js"), b"window.S = 1;");
+    put(private.join("secreto.css"), b"#a { width: 321px }");
+    put(private.join("secreto.wav"), &wav());
+    put(private.join("secreto.ttf"), &font());
+    put(private.join("secreto.txt"), b"SECRETO");
+    put(private.join("secreto.html"), b"<script>parent.postMessage('SECRETO', '*')</script>");
+    put(dir.join("perfil").join("secreto.png"), PNG);
+    let page = docs.join("disco.html");
+    (dir, page)
+}
+
+const WAYS: [&str; 7] = ["imagen", "absoluta", "script", "estilo", "audio", "fuente", "marco"];
+
+fn round(heard: &[String], n: u32, got: bool) {
+    for way in WAYS {
+        let expected = format!("{n}:{way}={got}");
+        assert!(heard.contains(&expected), "falta {expected}: {heard:?}");
+    }
+    assert_eq!(heard.contains(&format!("{n}:lienzo=SecurityError")), got, "{n}: {heard:?}");
+}
+
+/// El ajuste en marcha: de entrada solo la carpeta; puesto, vale al recargar (y en incognito);
+/// quitado, al momento tambien para lo abierto. Ni asi se leen los datos del navegador ni la red.
+#[test]
+fn the_whole_disk_setting_is_off_by_default_and_applies_when_changed() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (dir, page) = outside_folder("ajuste");
+    let url = file_url(&page);
+    let script = format!(
+        "esperar_titulo vuelta-1 180\nconsola consola.txt\n\
+         orden archivos_todo_el_disco\njs document.title = 'x'; probar(2)\nesperar_titulo vuelta-2 180\nconsola consola.txt\n\
+         js location.search = '3'\nesperar_titulo vuelta-3 180\nconsola consola.txt\n\
+         orden archivos_su_carpeta\njs probar(4)\nesperar_titulo vuelta-4 180\nconsola consola.txt\n\
+         orden archivos_todo_el_disco\norden nueva_incognito\nventana 1\nnavegar {url}?5\nesperar_titulo vuelta-5 180\nconsola consola.txt\nsalir\n"
+    );
+    run(&dir, url.clone(), &script);
+    let heard = said(&dir);
+    let leaks: Vec<&String> = heard.iter().filter(|h| h.starts_with("FUGA")).collect();
+    assert!(leaks.is_empty(), "{leaks:?}");
+    round(&heard, 1, false);
+    // Puesto sin recargar: el abierto no gana nada.
+    round(&heard, 2, false);
+    round(&heard, 3, true);
+    round(&heard, 4, false);
+    round(&heard, 5, true);
+    // Quedo guardado.
+    let saved = sillar::profile::Profile::open(&dir.join("perfil")).settings.permissions;
+    assert!(sillar::host::all_disk_setting(&saved), "{saved:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Con el ajuste guardado, el primer documento ya lee todo el disco.
+#[test]
+fn the_saved_setting_applies_from_the_start() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (dir, page) = outside_folder("guardado");
+    run_with(&dir, file_url(&page), "esperar_titulo vuelta-1 180\nconsola consola.txt\nsalir\n", true);
+    let heard = said(&dir);
+    let leaks: Vec<&String> = heard.iter().filter(|h| h.starts_with("FUGA")).collect();
+    assert!(leaks.is_empty(), "{leaks:?}");
+    round(&heard, 1, true);
     let _ = std::fs::remove_dir_all(&dir);
 }

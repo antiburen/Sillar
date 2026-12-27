@@ -436,6 +436,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     procs.media.remember_gpu(profile.dir.as_deref().and_then(gpu_memory::load));
     let languages = crate::locale::navigator_languages(&requested_languages());
     procs.scripts.load(&profile.settings.permissions, &languages);
+    procs.set_all_disk(crate::host::all_disk_setting(&profile.settings.permissions));
     // Sin saber donde lo apago el usuario, ninguna pagina ejecuta JavaScript hasta leer los ajustes.
     procs.scripts.enabled &= !profile.settings_unread();
     let test = opts.test_script.is_some();
@@ -2782,6 +2783,10 @@ impl App {
             }
             SettingChange::Language(v) => crate::locale::set_ui_language(&mut st.permissions, v),
             SettingChange::ClearOnExit(on) => self.set_clear_on_exit(on),
+            SettingChange::LocalFiles(all) => {
+                crate::host::set_all_disk_setting(&mut st.permissions, all);
+                self.s.procs.set_all_disk(all);
+            }
             SettingChange::ThirdPartyCookies(v) => {
                 use crate::host::storage_access as sa;
                 sa::set_third_party_setting(&mut st.permissions, v);

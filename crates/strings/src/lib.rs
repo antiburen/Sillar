@@ -440,6 +440,25 @@ pub const SET_PRIVACY_TEXT: &Text = &Text::new(
     "Siempre activos: HTTPS primero, almacenamiento separado por sitio, sin sugerencias remotas ni telemetría.",
     "Always on: HTTPS first, storage partitioned by site, no remote suggestions and no telemetry.",
 );
+pub const SET_LOCAL_FILES: &Text = &Text::new("Archivos de este equipo", "Files on this computer");
+pub const SET_LOCAL_FILES_TEXT: &Text = &Text::new(
+    "Una página guardada en tu equipo puede usar otros archivos para mostrarse: imágenes, estilos o scripts. Elige de dónde.",
+    "A page saved on your computer can use other files to display itself: images, styles or scripts. Choose where from.",
+);
+pub const SET_LOCAL_FOLDER: &Text = &Text::new("Solo su carpeta (recomendado)", "Only its folder (recommended)");
+pub const SET_LOCAL_FOLDER_TEXT: &Text = &Text::new(
+    "La página usa los archivos de su carpeta y de las que hay dentro. Si necesita archivos de una carpeta superior, puede verse mal o no funcionar.",
+    "The page uses the files in its folder and in the folders inside it. If it needs files from a folder above, it may look wrong or not work.",
+);
+pub const SET_LOCAL_DISK: &Text = &Text::new("Todo el disco", "The whole disk");
+pub const SET_LOCAL_DISK_TEXT: &Text = &Text::new(
+    "La página puede usar archivos de cualquier carpeta de los discos de este equipo. Riesgo: una página descargada podría cargar archivos de tus otras carpetas.",
+    "The page can use files from any folder on this computer's disks. Risk: a downloaded page could load files from your other folders.",
+);
+pub const SET_LOCAL_NEVER_TEXT: &Text = &Text::new(
+    "Las carpetas de red y los datos de Sillar no se leen nunca, y las páginas web no llegan a tus archivos. Volver a «Solo su carpeta» vale al momento; «Todo el disco», para las páginas que abras o recargues después.",
+    "Network folders and Sillar's data are never read, and websites can't reach your files. Going back to “Only its folder” applies right away; “The whole disk” applies to pages you open or reload afterwards.",
+);
 pub const SET_ABOUT: &Text = &Text::new("Acerca de Sillar", "About Sillar");
 pub const SET_SYSTEM: &Text = &Text::new("Sistema", "System");
 pub const SET_GPU: &Text = &Text::new("Usar aceleración por hardware cuando esté disponible", "Use hardware acceleration when available");
@@ -842,6 +861,13 @@ pub const ALL: &[(&str, &Text)] = &[
     ("SET_WEBM_TEXT", SET_WEBM_TEXT),
     ("SET_PRIVACY", SET_PRIVACY),
     ("SET_PRIVACY_TEXT", SET_PRIVACY_TEXT),
+    ("SET_LOCAL_FILES", SET_LOCAL_FILES),
+    ("SET_LOCAL_FILES_TEXT", SET_LOCAL_FILES_TEXT),
+    ("SET_LOCAL_FOLDER", SET_LOCAL_FOLDER),
+    ("SET_LOCAL_FOLDER_TEXT", SET_LOCAL_FOLDER_TEXT),
+    ("SET_LOCAL_DISK", SET_LOCAL_DISK),
+    ("SET_LOCAL_DISK_TEXT", SET_LOCAL_DISK_TEXT),
+    ("SET_LOCAL_NEVER_TEXT", SET_LOCAL_NEVER_TEXT),
     ("SET_ABOUT", SET_ABOUT),
     ("SET_SYSTEM", SET_SYSTEM),
     ("SET_GPU", SET_GPU),

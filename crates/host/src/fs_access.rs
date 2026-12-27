@@ -29,6 +29,8 @@ pub struct FsConfig {
     /// Carpetas y archivos del navegador que no se dan a ninguna pagina: su perfil y su
     /// ejecutable.
     pub own_dirs: Vec<PathBuf>,
+    /// Las de datos del navegador: un documento del disco no las lee ni con todo el disco.
+    pub data_dirs: Vec<PathBuf>,
     /// La carpeta del usuario, si no es la del entorno (pruebas).
     pub user_dir: Option<PathBuf>,
     /// Donde se anotan los temporales a medio escribir, para borrar los que queden.
@@ -71,6 +73,8 @@ struct Listing {
 pub(crate) struct FsAccess {
     /// Lo vetado; se calcula la primera vez.
     places: Option<Arc<Places>>,
+    /// El ajuste de que los archivos locales lean todo el disco (ver `crate::local_files`).
+    pub(crate) all_disk: Arc<std::sync::atomic::AtomicBool>,
     roots: HashMap<u64, Root>,
     last: u64,
     /// El permiso de lectura ya dado de cada archivo: pedirlo otra vez sin que cambie da el mismo.
@@ -129,8 +133,8 @@ impl Processes {
             (Some(_), "OneDrive") => None,
             _ => std::env::var_os(name),
         };
-        let folders = &self.cfg.fs.user_folders;
-        self.fs.places.get_or_insert_with(|| Arc::new(Places::from_env(var, own, folders))).clone()
+        let (folders, data) = (&self.cfg.fs.user_folders, &self.cfg.fs.data_dirs);
+        self.fs.places.get_or_insert_with(|| Arc::new(Places::from_env(var, own, folders).with_data(data))).clone()
     }
 
     fn fs_reply(&mut self, a: Asker, answer: FsAnswer) {

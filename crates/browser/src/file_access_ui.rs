@@ -16,6 +16,8 @@ pub(crate) fn config(profile: Option<&Path>, test_script: Option<&Path>) -> FsCo
     let folder = exe.as_deref().and_then(Path::parent).map(Path::to_path_buf);
     FsConfig {
         own_dirs: exe.into_iter().chain(folder).chain(profile.map(Path::to_path_buf)).collect(),
+        // El perfil en uso y, tambien con otro, la carpeta de datos del de siempre.
+        data_dirs: profile.map(Path::to_path_buf).into_iter().chain(crate::profile::default_dir().and_then(|d| d.parent().map(Path::to_path_buf))).collect(),
         // En las pruebas, la del usuario es una carpeta junto al guion, sin nada suyo.
         user_dir: test_script.and_then(Path::parent).map(|d| d.join("usuario")),
         journal: profile.map(|p| p.join("escrituras")),

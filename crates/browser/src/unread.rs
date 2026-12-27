@@ -99,6 +99,7 @@ impl App {
         cookies.set_keep_session(settings.startup == profile::STARTUP_CONTINUE);
         self.s.normal.client.release_cookies();
         self.s.procs.media.set_extensions(scripts::webm_allowed(permissions));
+        self.s.procs.set_all_disk(crate::host::all_disk_setting(permissions));
         if !scripts::gpu_enabled(permissions) {
             self.s.procs.gpu.set_enabled(false);
         }

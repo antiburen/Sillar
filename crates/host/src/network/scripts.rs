@@ -239,6 +239,7 @@ impl ScriptPolicy {
             || key == WEBM_KEY
             || key == GPU_OFF_KEY
             || key == sillar_profile::locale::UI_LANGUAGE_KEY
+            || key == crate::local_files::ALL_DISK_KEY
             || key == PDF_DOWNLOAD_KEY
             || key == crate::frames::storage_access::THIRD_PARTY_KEY
             || key == crate::frames::storage_access::CLEAR_ON_EXIT_KEY

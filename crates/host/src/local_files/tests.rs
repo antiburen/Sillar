@@ -8,6 +8,7 @@ use sillar_protocol as p;
 use sillar_url::{Site, Url};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn file_url(p: &Path) -> String {
     format!("file:///{}", p.display().to_string().replace('\\', "/"))
@@ -62,7 +63,7 @@ fn the_browser_gives_a_file_only_to_a_document_of_the_disk_and_for_what_it_is() 
     let places = Arc::new(Places::from_env(var, &[], &[]));
     let url = file_url(&docs.join("a.html"));
     let parsed = Url::parse(&url).unwrap();
-    let disk = doc(&url, LocalDoc::opened(places, &parsed));
+    let disk = doc(&url, LocalDoc::loaded(places, Default::default(), &parsed, None));
     let here = |name: &str| file_url(&docs.join(name));
 
     // Lo suyo, para lo que es.
@@ -120,4 +121,79 @@ fn the_browser_gives_a_file_only_to_a_document_of_the_disk_and_for_what_it_is() 
     assert!(!SiteKey::for_url(&Url::parse("data:text/html,x").unwrap(), false).is_local());
     assert!(!SiteKey::for_url(&Url::parse("https://a.example/").unwrap(), false).is_local());
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// El ajuste «todo el disco» ante el navegador: vale para lo que se carga despues, al quitarlo
+/// tambien para lo abierto, y nunca da nada a la red.
+#[test]
+fn the_whole_disk_setting_opens_and_closes_what_the_browser_gives() {
+    use p::Destination as D;
+    use p::RequestMode as M;
+    let base = std::env::temp_dir().join(format!("sillar-host-ajuste-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let home = base.join("yo");
+    let docs = home.join("Downloads");
+    let data = home.join("datos");
+    for dir in [&docs, &home.join("Documents"), &data] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    for f in [docs.join("a.html"), home.join("Documents").join("i.png"), data.join("i.png")] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    let var = |name: &str| (name == "USERPROFILE").then(|| home.clone().into_os_string());
+    let places = Arc::new(Places::from_env(var, &[], &[]).with_data(std::slice::from_ref(&data)));
+    let setting = Arc::new(AtomicBool::new(false));
+    let url = file_url(&docs.join("a.html"));
+    let parsed = Url::parse(&url).unwrap();
+    let load = || doc(&url, LocalDoc::loaded(places.clone(), setting.clone(), &parsed, None));
+    let other = file_url(&home.join("Documents").join("i.png"));
+    let reads = |d: &DocContext, what: &str| ask(d, what, "GET", D::Image, M::NoCors).is_ok();
+
+    let before = load();
+    assert!(!reads(&before, &other), "de entrada, solo su carpeta");
+    setting.store(true, Ordering::Relaxed);
+    assert!(!reads(&before, &other), "lo abierto no gana acceso sin volver a cargar");
+    let after = load();
+    assert!(reads(&after, &other));
+    assert!(after.local_target(&Url::parse(&file_url(&home.join("Documents").join("i.png"))).unwrap()).is_some());
+    // Con todo el disco, lo que nunca.
+    for never in [
+        file_url(&data.join("i.png")),
+        "file://127.0.0.1/compartida/i.png".to_string(),
+        "file:////127.0.0.1/compartida/i.png".to_string(),
+        "file:///%5C%5C127.0.0.1%5Ccompartida%5Ci.png".to_string(),
+        "file:///%5C%5C.%5Cpipe%5Cx.png".to_string(),
+        format!("{other}::$DATA"),
+    ] {
+        assert!(!reads(&after, &never), "{never}");
+    }
+    for (method, dest, mode) in [("GET", D::Empty, M::Cors), ("GET", D::Image, M::Cors), ("GET", D::Worker, M::SameOrigin), ("POST", D::Image, M::NoCors)] {
+        assert!(ask(&after, &other, method, dest, mode).is_err(), "{method} {dest:?} {mode:?}");
+    }
+    for from in ["https://a.example/pagina", "http://127.0.0.1:1/", "data:text/html,x", "about:blank", "blob:https://a.example/1"] {
+        let web = doc(from, None);
+        assert!(!reads(&web, &other), "{from}");
+        assert!(web.local_target(&parsed).is_none(), "{from}");
+    }
+    setting.store(false, Ordering::Relaxed);
+    assert!(!reads(&after, &other), "quitarlo vale al momento");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_setting_is_off_unless_saved_as_on() {
+    use super::{ALL_DISK_KEY, all_disk_setting, set_all_disk_setting};
+    assert!(!all_disk_setting(&[]));
+    for unknown in [0, 2, 3, u32::MAX] {
+        assert!(!all_disk_setting(&[(ALL_DISK_KEY.to_string(), unknown)]), "{unknown}");
+    }
+    assert!(!all_disk_setting(&[("sistema:otra".to_string(), 1)]));
+    let mut saved = Vec::new();
+    set_all_disk_setting(&mut saved, true);
+    set_all_disk_setting(&mut saved, true);
+    assert_eq!(saved, [(ALL_DISK_KEY.to_string(), 1)]);
+    // Es una preferencia: «restablecer permisos» no la toca.
+    assert!(crate::network::scripts::ScriptPolicy::is_preference(ALL_DISK_KEY));
+    set_all_disk_setting(&mut saved, false);
+    assert!(saved.is_empty());
 }

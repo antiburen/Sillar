@@ -1504,6 +1504,8 @@ impl Runner {
                         "borrar_al_salir_sitio" => Some(Cmd::SiteCookieRule(SiteRule::ClearOnExit)),
                         "borrar_al_cerrar" => Some(Cmd::Page(PageAction::Setting(SettingChange::ClearOnExit(true)))),
                         "no_borrar_al_cerrar" => Some(Cmd::Page(PageAction::Setting(SettingChange::ClearOnExit(false)))),
+                        "archivos_todo_el_disco" => Some(Cmd::Page(PageAction::Setting(SettingChange::LocalFiles(true)))),
+                        "archivos_su_carpeta" => Some(Cmd::Page(PageAction::Setting(SettingChange::LocalFiles(false)))),
                         "matar_pagina" => Some(Cmd::KillHung),
                         "terceros_incognito" => Some(Cmd::Page(PageAction::Setting(SettingChange::ThirdPartyCookies(1)))),
                         "terceros_permitir" => Some(Cmd::Page(PageAction::Setting(SettingChange::ThirdPartyCookies(2)))),

@@ -154,3 +154,102 @@ fn a_junction_inside_the_folder_leads_nowhere() {
     assert_eq!(d.ask("home/Downloads", "link/secret.png", Kind::Image), Err(WalkError::NotFound));
     let _ = std::fs::remove_dir(&link);
 }
+
+/// Lo que da «todo el disco» a un documento de `folder` que pide `wanted`; `own`: si las unidades
+/// son de este equipo.
+fn ask_disk(d: &Disk, places: &Places, folder: &str, wanted: &Path, kind: Kind, own: bool) -> Result<PathBuf, WalkError> {
+    let shown = d.at(folder);
+    let given = places.folder_of(&shown).unwrap();
+    // Como llega de la URL: sin el prefijo `\\?\` de una ruta resuelta.
+    let plain = |p: &Path| PathBuf::from(p.to_string_lossy().trim_start_matches("\\\\?\\"));
+    places.disk_file(&given, &plain(&shown), &plain(wanted), kind, false, |_| own)
+}
+
+#[test]
+fn with_the_whole_disk_a_document_reads_other_folders_but_not_the_browser_data() {
+    let d = Disk::new("disk");
+    std::fs::create_dir_all(d.at("home/AppData/Local/Sillar/Perfil")).unwrap();
+    std::fs::write(d.at("home/AppData/Local/Sillar/Perfil/p.png"), "x").unwrap();
+    std::fs::write(d.at("home/AppData/Local/Sillar/Perfil/p.js"), "x").unwrap();
+    let places = d.places().with_data(&[d.at("home/AppData/Local/Sillar")]);
+    let folder = "home/Downloads";
+    for (path, kind) in [
+        ("home/Downloads/a.png", Kind::Image),
+        ("home/Downloads/sub/b.png", Kind::Image),
+        ("home/Documents/secret.png", Kind::Image),
+        ("home/Documents/secret.js", Kind::Script),
+        ("home/loose.png", Kind::Image),
+        // Tambien los sitios que sin el ajuste estan vetados.
+        ("home/AppData/Local/app/c.png", Kind::Image),
+        ("home/.ssh/key.png", Kind::Image),
+        ("win/w.png", Kind::Image),
+    ] {
+        assert!(ask_disk(&d, &places, folder, &d.at(path), kind, true).is_ok(), "{path}");
+    }
+    // Los datos del navegador, nunca: ni por su nombre, ni con otras mayusculas, ni con `..`.
+    for path in ["home/AppData/Local/Sillar/Perfil/p.png", "home/APPDATA/local/SILLAR/perfil/p.png"] {
+        assert_eq!(ask_disk(&d, &places, folder, &d.at(path), Kind::Image, true), Err(WalkError::Refused), "{path}");
+    }
+    assert_eq!(ask_disk(&d, &places, folder, &d.at("home/AppData/Local/Sillar/Perfil/p.js"), Kind::Script, true), Err(WalkError::Refused));
+    // Tampoco desde un documento que este dentro de ellos, ni sin el ajuste.
+    let inside = "home/AppData/Local/Sillar/Perfil";
+    assert_eq!(ask_disk(&d, &places, inside, &d.at("home/AppData/Local/Sillar/Perfil/p.png"), Kind::Image, true), Err(WalkError::Refused));
+    let shown = d.at(inside);
+    let given = places.folder_of(&shown).unwrap();
+    assert_eq!(places.local_file(&given, &shown, &shown.join("p.png"), Kind::Image, false), Err(WalkError::Refused));
+    // Cada uso, con sus extensiones.
+    for (path, kind) in [("home/Documents/secret.js", Kind::Image), ("home/Downloads/secret.txt", Kind::Script), ("home/Downloads/secret.json", Kind::Style)] {
+        assert_eq!(ask_disk(&d, &places, folder, &d.at(path), kind, true), Err(WalkError::Refused), "{path}");
+    }
+    // La unidad del documento vale sin preguntar de que tipo es.
+    assert!(ask_disk(&d, &places, folder, &d.at("home/Documents/secret.png"), Kind::Image, false).is_ok());
+}
+
+#[test]
+fn the_whole_disk_still_refuses_network_devices_streams_and_links() {
+    let d = Disk::new("diskno");
+    let places = d.places();
+    let folder = "home/Downloads";
+    let docs = |p: &str| d.at("home/Documents").join(p);
+    for name in ["secret.png::$DATA", "secret.png:otro", "secret.png.", "secret.png ", "CON", "NUL.png", "com1.png", "secret|.png", "..."] {
+        assert!(ask_disk(&d, &places, folder, &docs(name), Kind::Image, true).is_err(), "{name}");
+    }
+    let shown = d.at(folder);
+    let given = places.folder_of(&shown).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let own = |_: &Path| {
+        asked.set(asked.get() + 1);
+        false
+    };
+    let mut refused = vec![PathBuf::from("relativa.png")];
+    if cfg!(windows) {
+        refused.extend(
+            ["\\\\servidor\\recurso\\a.png", "\\\\127.0.0.1\\c$\\a.png", "\\\\.\\pipe\\x.png", "\\\\?\\Volume{0}\\x.png", "\\\\.\\C:\\x.png", "C:relativa.png"]
+                .map(PathBuf::from),
+        );
+    }
+    for path in &refused {
+        assert_eq!(places.disk_file(&given, &shown, path, Kind::Image, false, own), Err(WalkError::Refused), "{path:?}");
+    }
+    assert_eq!(asked.get(), 0, "una ruta de red o de dispositivo no se pregunta siquiera");
+    if cfg!(windows) {
+        // Otra unidad que no sea un disco de este equipo (de red, extraible): ni se mira.
+        let other = if d.root.to_string_lossy().contains("Z:") { "Y:\\a.png" } else { "Z:\\a.png" };
+        assert_eq!(places.disk_file(&given, &shown, Path::new(other), Kind::Image, false, own), Err(WalkError::Refused));
+        assert_eq!(asked.get(), 1);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_whole_disk_does_not_follow_junctions() {
+    let d = Disk::new("diskjunction");
+    let (link, target) = (d.at("home/enlace"), d.at("home/Documents"));
+    let plain = |p: &Path| p.to_string_lossy().trim_start_matches("\\\\?\\").to_string();
+    #[allow(clippy::disallowed_methods, reason = "prueba: mklink crea la union; no hay renderer que herede nada")]
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &plain(&link), &plain(&target)]).output().unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let places = d.places();
+    assert_eq!(ask_disk(&d, &places, "home/Downloads", &link.join("secret.png"), Kind::Image, true), Err(WalkError::NotFound));
+    let _ = std::fs::remove_dir(&link);
+}
