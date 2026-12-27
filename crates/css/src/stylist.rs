@@ -785,6 +785,43 @@ impl SheetKeys {
 /// a cualquiera o la hoja trae otras cosas (capas, importaciones, anidamiento o `:has()`), que
 /// piden recalcular todo.
 pub(crate) fn sheet_subject_keys(sheet: &StyleSheet) -> Option<SheetKeys> {
+    rules_subject_keys(&sheet.rules)
+}
+
+/// Como [`sheet_subject_keys`], de lo que cambia entre `old` y `new`: las reglas que hay entre el
+/// principio y el final que comparten. Si cambia lo que decide si la hoja vale, todas.
+pub(crate) fn changed_subject_keys(old: &StyleSheet, new: &StyleSheet) -> Option<SheetKeys> {
+    let (a, b) = (&old.rules[..], &new.rules[..]);
+    let (mut head, mut tail) = (0, 0);
+    if old.media == new.media && old.disabled == new.disabled {
+        head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    }
+    let mut keys = rules_subject_keys(&a[head..a.len() - tail])?;
+    keys.extend(rules_subject_keys(&b[head..b.len() - tail])?);
+    Some(keys)
+}
+
+/// Lo mismo entre dos listas de hojas adoptadas: las que salen y las que entran o, si una ocupa el
+/// sitio de otra (una hoja construida que se cambio por dentro), lo que las distingue. `None`
+/// tambien cuando las que se quedan cambian de orden.
+pub(crate) fn adopted_subject_keys(old: &[Rc<StyleSheet>], new: &[Rc<StyleSheet>]) -> Option<SheetKeys> {
+    let has = |list: &[Rc<StyleSheet>], s: &Rc<StyleSheet>| list.iter().any(|x| Rc::ptr_eq(x, s));
+    if !old.iter().filter(|s| has(new, s)).map(Rc::as_ptr).eq(new.iter().filter(|s| has(old, s)).map(Rc::as_ptr)) {
+        return None;
+    }
+    let removed: Vec<_> = old.iter().enumerate().filter(|s| !has(new, s.1)).collect();
+    let added: Vec<_> = new.iter().enumerate().filter(|s| !has(old, s.1)).collect();
+    match (&removed[..], &added[..]) {
+        ([(i, a)], [(j, b)]) if i == j => changed_subject_keys(a, b),
+        _ => removed.iter().chain(&added).try_fold(SheetKeys::default(), |mut all, (_, s)| {
+            all.extend(sheet_subject_keys(s)?);
+            Some(all)
+        }),
+    }
+}
+
+fn rules_subject_keys(rules: &[CssRule]) -> Option<SheetKeys> {
     fn selector(sel: &crate::selector::Selector, out: &mut SheetKeys) -> bool {
         if sel.compounds.iter().any(|c| c.combinator == Combinator::Part || c.parts.iter().any(contains_has)) {
             return false;
@@ -823,7 +860,7 @@ pub(crate) fn sheet_subject_keys(sheet: &StyleSheet) -> Option<SheetKeys> {
         })
     }
     let mut out = SheetKeys::default();
-    walk(&sheet.rules, &mut out, 0).then_some(out)
+    walk(rules, &mut out, 0).then_some(out)
 }
 
 /// El nombre mas selectivo que exige un compuesto: id, clase, atributo o, si no, etiqueta.

@@ -273,6 +273,8 @@ pub struct StyleEngine {
     /// Hojas anadidas o retiradas desde la ultima pasada que solo pueden afectar a los
     /// elementos con alguno de estos nombres (ver [`sheet_subject_keys`]).
     sheet_keys: Option<crate::stylist::SheetKeys>,
+    /// Hojas cambiadas por CSSOM desde la ultima tabla, como eran entonces.
+    edited: Vec<(SheetId, Rc<StyleSheet>)>,
     /// Las dependencias de las hojas del documento y de las de sombra juntas.
     shared_deps: Shared,
     /// Padres cuyos hijos se compararon con reglas que dependen de los hermanos, con el sentido
@@ -1059,6 +1061,7 @@ impl StyleEngine {
             removed: Some(Vec::new()),
             scoped: Default::default(),
             sheet_keys: None,
+            edited: Vec::new(),
             shared_deps: Shared::default(),
         }
     }
@@ -1111,9 +1114,17 @@ impl StyleEngine {
     /// Hojas de `document.adoptedStyleSheets`, que van detras de las del documento.
     pub fn set_adopted_sheets(&mut self, sheets: Vec<Rc<StyleSheet>>) {
         let same = sheets.len() == self.scoped.document.len() && sheets.iter().zip(&self.scoped.document).all(|(a, b)| Rc::ptr_eq(a, b));
-        if !same {
-            self.scoped.document = sheets;
-            self.sheets_changed();
+        if same {
+            return;
+        }
+        let keys = self.keeps_styles().then(|| adopted_subject_keys(&self.scoped.document, &sheets)).flatten();
+        self.scoped.document = sheets;
+        match keys {
+            Some(keys) => {
+                self.drop_table();
+                self.sheet_keys.get_or_insert_with(Default::default).extend(keys);
+            }
+            None => self.sheets_changed(),
         }
     }
 
@@ -1222,6 +1233,11 @@ impl StyleEngine {
         self.owners.remove(&id);
         self.appended = None;
         self.sheet_changed(&sheet, origin);
+        // Si se cambio antes de quitarla, cuenta tambien lo que tenia.
+        if let Some(i) = self.edited.iter().position(|e| e.0 == id) {
+            let (_, before) = self.edited.swap_remove(i);
+            self.sheet_changed(&before, origin);
+        }
         Some(sheet)
     }
 
@@ -1230,7 +1246,7 @@ impl StyleEngine {
     /// entero: en una pagina que va anadiendo `<style>` con sus scripts, cada hoja costaba un
     /// recalculo completo.
     fn sheet_changed(&mut self, sheet: &StyleSheet, origin: Origin) {
-        let targeted = !self.dirty.all && (self.stylist.is_some() || self.sheet_keys.is_some());
+        let targeted = self.keeps_styles();
         match sheet_subject_keys(sheet).filter(|_| targeted) {
             Some(mut keys) => {
                 keys.everywhere = origin != Origin::Author;
@@ -1252,10 +1268,33 @@ impl StyleEngine {
         self.sheets.iter().find(|s| s.0 == id).map(|s| &s.1)
     }
 
-    /// Acceso para modificar una hoja (CSSOM). Invalida todos los estilos.
+    /// Si un cambio de hojas puede acotarse a lo que miran sus reglas: hay estilos calculados con
+    /// la tabla de antes.
+    fn keeps_styles(&self) -> bool {
+        !self.dirty.all && (self.stylist.is_some() || self.sheet_keys.is_some() || !self.edited.is_empty())
+    }
+
+    /// La tabla deja de valer; la anterior sigue diciendo de que depende cada estilo calculado.
+    fn drop_table(&mut self) {
+        self.appended = None;
+        if let Some(s) = self.stylist.take() {
+            self.stale = Some(s);
+        }
+    }
+
+    /// Acceso para modificar una hoja (CSSOM). Al rehacer la tabla se compara con lo que era y
+    /// solo se recalcula lo que pueden mirar las reglas que salen y las que entran.
     pub fn sheet_mut(&mut self, id: SheetId) -> Option<&mut StyleSheet> {
-        self.sheets_changed();
-        self.sheets.iter_mut().find(|s| s.0 == id).map(|s| Rc::make_mut(&mut s.1))
+        let at = self.sheets.iter().position(|s| s.0 == id)?;
+        if self.keeps_styles() {
+            if !self.edited.iter().any(|e| e.0 == id) {
+                self.edited.push((id, self.sheets[at].1.clone()));
+            }
+            self.drop_table();
+        } else {
+            self.sheets_changed();
+        }
+        Some(Rc::make_mut(&mut self.sheets[at].1))
     }
 
     fn sheets_changed(&mut self) {
@@ -1263,6 +1302,7 @@ impl StyleEngine {
         self.stylist = None;
         self.stale = None;
         self.sheet_keys = None;
+        self.edited.clear();
         self.invalidate_all();
     }
 
@@ -1302,6 +1342,16 @@ impl StyleEngine {
             self.loose.styles.clear();
             if let Some(built) = self.stylist.clone() {
                 self.update_registry(&built);
+            }
+            for (id, before) in std::mem::take(&mut self.edited) {
+                let Some((_, sheet, origin)) = self.sheets.iter().find(|s| s.0 == id) else { continue };
+                match changed_subject_keys(&before, sheet) {
+                    Some(mut keys) => {
+                        keys.everywhere = *origin != Origin::Author;
+                        self.sheet_keys.get_or_insert_with(Default::default).extend(keys);
+                    }
+                    None => self.dirty.all = true,
+                }
             }
             match self.sheet_keys.take() {
                 // Solo cambiaron hojas cuyas reglas exigen nombres: se recalculan esos.

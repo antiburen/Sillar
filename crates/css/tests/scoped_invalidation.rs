@@ -102,6 +102,21 @@ const DOCUMENT_RULES: &[&str] = &[
     "[open] { visibility: hidden }",
 ];
 
+/// Ademas de las anteriores, lo que se escribe por CSSOM en una hoja del documento o adoptada.
+const CSSOM_RULES: &[&str] = &[
+    "@media (min-width: 1px) { .a { left: 7px } .on p { left: 6px } }",
+    "@media print { .a { left: 8px } }",
+    "@supports (top: 1px) { .d > * { z-index: 1 } }",
+    "@keyframes k { to { top: 1px } }",
+    "@font-face { font-family: f; src: local(x) }",
+    "@layer z { .c { left: 5px } }",
+    "* { outline-style: solid }",
+    ".a ~ .b .c { z-index: 2 }",
+    "div:has(.on) span { z-index: 4 }",
+    ".b, p.d { right: 6px }",
+    "html.on { --v: 4px }",
+];
+
 const SHEETS: usize = 8;
 
 struct Page {
@@ -113,8 +128,36 @@ struct Page {
     document: Vec<Rc<StyleSheet>>,
     roots: Vec<(NodeId, Vec<Rc<StyleSheet>>)>,
     attached: Vec<(SheetId, Rc<StyleSheet>)>,
+    adopted: Vec<Rc<StyleSheet>>,
     /// Lo que se hizo, para saber que repetir si falla.
     log: Vec<String>,
+}
+
+/// Una edicion del CSSOM al azar.
+fn change_rules(random: &mut Random, edited: &mut StyleSheet) -> String {
+    let len = edited.rules.len();
+    let rules = if random.below(2) == 0 { CSSOM_RULES } else { DOCUMENT_RULES };
+    let text = *random.pick(rules);
+    match random.below(8) {
+        0 | 1 if len > 0 => {
+            let at = random.below(len);
+            edited.delete_rule(at).unwrap();
+            format!("delete {at}")
+        }
+        2 => {
+            edited.disabled ^= true;
+            format!("disabled {}", edited.disabled)
+        }
+        3 => {
+            // `replaceSync`: otras reglas en la misma hoja.
+            edited.rules = sheet(text).rules.clone();
+            format!("replace {text}")
+        }
+        _ => {
+            let at = random.below(len + 1);
+            format!("insert {at} {text}: {:?}", edited.insert_rule(text, at))
+        }
+    }
 }
 
 fn element(doc: &mut Document, random: &mut Random, parent: NodeId, tag: &str) -> NodeId {
@@ -143,6 +186,7 @@ impl Page {
             document,
             roots: Vec::new(),
             attached: Vec::new(),
+            adopted: Vec::new(),
             log: Vec::new(),
         };
         let wrap = by_id(&page.doc, "wrap");
@@ -212,7 +256,7 @@ impl Page {
         let inside: Vec<NodeId> =
             elements.iter().copied().filter(|n| self.doc.containing_shadow_root(*n).is_some() || self.doc.ancestors(*n).any(|a| a == wrap)).collect();
         let node = *random.pick(&elements);
-        match random.below(13) {
+        match random.below(16) {
             0..=2 => {
                 let old = self.doc.attr(node, "class").map(str::to_string);
                 let toggled = random.pick::<&str>(&CLASSES);
@@ -330,6 +374,43 @@ impl Page {
                     self.log.push(format!("attach {node:?} root {root:?}"));
                 }
             }
+            12 => {
+                // `insertRule`, `deleteRule`, `replaceSync` o `disabled` en una hoja del documento.
+                if self.attached.is_empty() {
+                    return;
+                }
+                let i = random.below(self.attached.len());
+                let id = self.attached[i].0;
+                let what = change_rules(random, self.engine.sheet_mut(id).unwrap());
+                self.attached[i].1 = self.engine.sheet(id).unwrap().clone();
+                self.log.push(format!("edit {id:?}: {what}"));
+            }
+            13 => {
+                // `document.adoptedStyleSheets`: otra lista, o la misma con una cambiada por dentro.
+                let what = match random.below(4) {
+                    0 if !self.adopted.is_empty() => format!("{}", self.adopted.remove(random.below(self.adopted.len())).rules.len()),
+                    1 if self.adopted.len() < 3 => {
+                        let s = random.pick(&self.document).clone();
+                        let at = random.below(self.adopted.len() + 1);
+                        self.adopted.insert(at, s);
+                        format!("add at {at}")
+                    }
+                    2 if self.adopted.len() > 1 => {
+                        self.adopted.swap(0, 1);
+                        "swap".into()
+                    }
+                    _ if !self.adopted.is_empty() => {
+                        let i = random.below(self.adopted.len());
+                        let mut changed = StyleSheet::clone(&self.adopted[i]);
+                        let what = change_rules(random, &mut changed);
+                        self.adopted[i] = Rc::new(changed);
+                        format!("{i}: {what}")
+                    }
+                    _ => return,
+                };
+                self.log.push(format!("adopted {}: {what}", self.adopted.len()));
+                self.engine.set_adopted_sheets(self.adopted.clone());
+            }
             _ => {
                 // Mover un nodo: quitarlo y ponerlo en otro sitio.
                 if inside.is_empty() {
@@ -362,6 +443,7 @@ impl Page {
         for (root, sheets) in &self.roots {
             fresh.set_shadow_sheets(*root, sheets.clone());
         }
+        fresh.set_adopted_sheets(self.adopted.clone());
         fresh.restyle(&self.doc, &self.states);
         let mut stack: Vec<NodeId> = self.doc.document_element().into_iter().collect();
         while let Some(n) = stack.pop() {
@@ -509,4 +591,48 @@ fn the_state_of_a_node_reaches_slotted_rules_behind_two_slots() {
     e.state_changed(&doc, light, StateFlags::HOVER);
     e.restyle(&doc, &states);
     assert_eq!(value(&doc, &e, "light", "top"), "5px");
+}
+
+#[test]
+fn cssom_changes_restyle_only_what_their_rules_can_match() {
+    let mut doc = dom("<html><body id=body><p id=p class=a>x</p><i id=i class=b>y</i><span id=s>z</span></body></html>");
+    let mut e = StyleEngine::new(Device::default());
+    let id = e.add_sheet(sheet("p { top: 1px } .b { left: 1px }"), Origin::Author);
+    e.restyle(&doc, &NoState);
+    // `insertRule` y `deleteRule`: solo los sujetos de la regla.
+    e.sheet_mut(id).unwrap().insert_rule(".a { right: 2px }", 2).unwrap();
+    assert_eq!(e.restyle(&doc, &NoState).elements, 1);
+    assert_eq!(value(&doc, &e, "p", "right"), "2px");
+    e.sheet_mut(id).unwrap().delete_rule(1).unwrap();
+    assert_eq!(e.restyle(&doc, &NoState).elements, 1);
+    assert_eq!(value(&doc, &e, "i", "left"), "auto");
+    // Varias ediciones antes de calcular, y un cambio del documento entre medias.
+    e.sheet_mut(id).unwrap().insert_rule(".on span { top: 3px }", 0).unwrap();
+    set_class(&mut doc, &mut e, "body", "on");
+    e.sheet_mut(id).unwrap().insert_rule("i { top: 4px }", 0).unwrap();
+    e.restyle(&doc, &NoState);
+    assert_eq!(value(&doc, &e, "s", "top"), "3px");
+    assert_eq!(value(&doc, &e, "i", "top"), "4px");
+    // Una hoja adoptada: ponerla, cambiarla por dentro y quitarla.
+    let first = sheet("span { right: 5px }");
+    e.set_adopted_sheets(vec![first.clone()]);
+    assert_eq!(e.restyle(&doc, &NoState).elements, 1);
+    let mut second = StyleSheet::clone(&first);
+    second.insert_rule("p { bottom: 6px }", 1).unwrap();
+    e.set_adopted_sheets(vec![Rc::new(second)]);
+    assert_eq!(e.restyle(&doc, &NoState).elements, 1);
+    assert_eq!(value(&doc, &e, "p", "bottom"), "6px");
+    e.set_adopted_sheets(Vec::new());
+    assert_eq!(e.restyle(&doc, &NoState).elements, 2);
+    assert_eq!(value(&doc, &e, "s", "right"), "auto");
+    // Editar y quitar antes de calcular: cuenta tambien lo que la edicion habia sacado.
+    let extra = e.add_sheet(sheet("#s { left: 7px } #i { left: 8px }"), Origin::Author);
+    e.restyle(&doc, &NoState);
+    e.sheet_mut(extra).unwrap().delete_rule(0).unwrap();
+    e.remove_sheet(extra);
+    assert_eq!(e.restyle(&doc, &NoState).elements, 2);
+    assert_eq!(value(&doc, &e, "s", "left"), "auto");
+    // Con `@layer` puede cambiar cualquier cosa.
+    e.sheet_mut(id).unwrap().insert_rule("@layer z { p { top: 9px } }", 0).unwrap();
+    assert!(e.restyle(&doc, &NoState).elements > 4);
 }
