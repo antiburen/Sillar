@@ -395,6 +395,7 @@ fn the_web_against_the_disk(tag: &str, all_disk: bool) {
     // Ni con un clic en un enlace, ni yendose alli, ni abriendolo desde un script.
     let script = format!(
         "esperar_titulo fin 180\nconsola consola.txt\nclic 300 180\nesperar 1500\nconsola consola.txt\ntecla ctrl+1\n\
+         clic 300 180 derecho\nesperar_menu\nmenu menu.txt\ntecla escape\n\
          js location.href = '{target}'\nesperar 1500\njs window.open('{target}')\nesperar 500\n\
          js location.replace('{target}')\nesperar 1500\njs di('sigo=' + location.protocol); document.title = 'contado'\nesperar_titulo contado 120\n\
          consola consola.txt\npestanas pestanas.txt\nsalir\n"
@@ -408,6 +409,9 @@ fn the_web_against_the_disk(tag: &str, all_disk: bool) {
     }
     let tabs = std::fs::read_to_string(dir.join("pestanas.txt")).unwrap_or_default();
     assert!(!tabs.contains("FUERA") && tabs.contains("127.0.0.1"), "{tabs}");
+    // Ni lo ofrece el menu del enlace.
+    let menu = std::fs::read_to_string(dir.join("menu.txt")).unwrap_or_default();
+    assert!(menu.contains("Reload") && !menu.contains("OpenInNew"), "{menu}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

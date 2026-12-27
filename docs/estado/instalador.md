@@ -11,13 +11,18 @@ lo cierra; desinstala solo lo suyo y el perfil solo si se pide. En silencio: `--
 (`--desktop-shortcut`, `--delete-profile`, `--allow-downgrade`, `--lang=es|en`); salida 0 hecho, 1 fallo, 2
 argumentos, 3 Sillar abierto, 4 cancelado, 5 hay una version mas nueva.
 
+La version que publica `.github/workflows/release.yml` lleva dentro la biblioteca de C++ (`crt-static`: no
+necesita `VCRUNTIME140.dll`, que un Windows recien instalado no trae) y busca las bibliotecas que importa solo en
+System32 (`/DEPENDENTLOADFLAG:0x800`): una DLL dejada junto al programa no se carga. Las que carga ya en marcha se
+piden tambien a System32 (`load_system_library`).
+
 Probado con carpetas temporales y un registro en memoria; la escritura de registro, en un archivo de registro
 privado; el acceso directo, en una carpeta temporal.
 
 No probado o pendiente:
 - En un equipo: el registro del usuario, sus carpetas, los cuadros de mensaje, «Aplicaciones instaladas» y
   «Aplicaciones predeterminadas».
-- El ejecutable publicado importa `VCRUNTIME140.dll`, que un Windows recien instalado no trae, y no limita a
-  System32 la busqueda de sus bibliotecas; las dos cosas se arreglan al enlazar la version que se publica.
+- Las dos opciones de enlazado de la version publicada (arriba) no las lleva un `cargo build --release` hecho a
+  mano. Que no haga falta `VCRUNTIME140.dll` lo comprueba el empaquetado; la busqueda en System32, nadie.
 - Sin firma digital: Windows avisa al abrir lo descargado.
 - Las pantallas son cuadros de mensaje de Windows, sin barra de progreso.

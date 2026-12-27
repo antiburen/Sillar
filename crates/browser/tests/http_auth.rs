@@ -117,6 +117,15 @@ fn answer_to(path: &str, auth: &str, valid: &str, cookie: bool, port: u16) -> (S
              Promise.allSettled([img, dato]).then(() => document.title = 'listo-ajena');</script>"
         ),
         "/p/galleta" => format!("<!doctype html><title>galleta-{}</title>", if cookie { "si" } else { "no" }),
+        // Lo que una pagina de otro sitio mete de uno protegido: imagen, marco y `fetch`.
+        "/embebe" => format!(
+            "<!doctype html><title>cargando</title><script>\
+             const u = 'http://127.0.0.1:{port}/p/dir/';\
+             const img = new Promise(r => {{ const i = new Image(); i.onload = i.onerror = r; i.src = u + 'embebida.png'; }});\
+             const marco = new Promise(r => {{ const f = document.createElement('iframe'); f.onload = r; f.src = u + 'embebido'; document.documentElement.append(f); }});\
+             const dato = fetch(u + 'embebido-dato', {{ credentials: 'include', mode: 'no-cors' }});\
+             Promise.allSettled([img, marco, dato]).then(() => document.title = 'listo-embebe');</script>"
+        ),
         // Se queda con la pantalla y con el raton al pulsarla.
         "/trampa" => "<!doctype html><title>cargando</title><style>#c{position:fixed;left:0;top:0;width:100%;height:100%}</style>\
             <canvas id=c></canvas><script>\
@@ -853,6 +862,34 @@ fn an_unanswered_save_offer_does_not_cover_the_next_question() {
     .concat();
     let (_, log) = run("oferta", &script);
     assert_eq!(lines(&log, "burbuja guardar"), 1, "{log}");
+}
+
+/// Con la contrasena guardada, lo que una pagina de otro sitio mete de ese (imagen, marco,
+/// `fetch`) no pregunta: no hay dialogo relleno que un Intro mande, y la clave no sale. Lo del
+/// propio sitio si pregunta.
+#[test]
+fn what_another_site_embeds_never_asks_even_with_a_saved_login() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        keep_login(s.port),
+        format!("navegar http://127.0.0.2:{}/embebe\n", s.port),
+        title("listo-embebe"),
+        "esperar_carga\nreloj 5000\ninforme informe.txt\n".into(),
+        go(s.port, "/muchas"),
+        "esperar_dialogo 120\ninforme informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("embebe", &script);
+    assert_eq!(said.len(), 2, "{said:?}\n{log}");
+    assert_eq!(said[0], "", "{log}");
+    assert!(said[1].contains(&format!("http://127.0.0.1:{}", s.port)), "{said:?}\n{log}");
+    for path in ["/p/dir/embebida.png", "/p/dir/embebido", "/p/dir/embebido-dato"] {
+        let got = s.asked(path);
+        assert!(!got.is_empty() && got.iter().all(|l| l.ends_with(" -")), "{path}: {got:?}\n{log}");
+    }
 }
 
 /// Lo mismo cuando pregunta un subrecurso de la pagina.

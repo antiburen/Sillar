@@ -50,7 +50,11 @@ en el guardado siguiente y, si al salir sigue sin escribirse, se avisa por la sa
   - Si a la página la llevó otro sitio (no la barra, un marcador, la recarga, el historial ni una página del mismo sitio) y
     el diálogo sale con la contraseña, el foco empieza en «Cancelar»: un Intro suelto no manda nada. Se aparta a propósito
     de rellenar y aceptar sin más (Chrome, sin comprobar). No cubre una cadena de redirecciones que pase por otro sitio a
-    partir de un enlace del propio, ni lo que preguntan los marcos y subrecursos.
+    partir de un enlace del propio.
+  - Un marco o un subrecurso solo pregunta si es del mismo origen que la página de arriba y lo pide un documento de ese
+    origen: lo que una página de otro sitio meta de uno con contraseña guardada (imagen, marco, `fetch`) recibe el 401,
+    sin diálogo. Por eso el suyo se rellena como el de una navegación propia. No se miran los marcos intermedios: un
+    documento del propio sitio dentro de un marco ajeno pregunta por sus subrecursos.
   - En incógnito no se ofrece guardar ni se rellena, aunque esté activado ofrecer lo guardado en incógnito.
   - En la página salen como «Acceso HTTP», sin el texto del `realm` (lo escribe el servidor), y se borran y editan como
     las demás. No van en la exportación CSV ni se importan.

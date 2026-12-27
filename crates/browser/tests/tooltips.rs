@@ -212,3 +212,77 @@ fn the_title_under_the_mouse_is_shown_and_goes_away() {
     let button = parse(lines[16]).unwrap();
     assert!(button.rect.1 >= 65, "{seen}");
 }
+
+/// Con una pregunta, una burbuja o un aviso del navegador a la vista no sale ninguna etiqueta de la
+/// pagina, se quita la que hubiera, y ninguna etiqueta tapa lo que dibuja el navegador.
+#[test]
+fn nothing_the_browser_asks_or_warns_is_covered_by_a_label() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    // Contenido desde y = 88. `a`, bajo la pregunta; `b`, lejos de todo; `c`, junto a la barra de buscar (que va de x = 504 a la derecha): su etiqueta la taparia.
+    let page = r#"<!doctype html><meta charset="utf-8"><title>listo</title>
+<style>body { margin: 0 } .f { position: fixed; width: 200px; height: 40px; overflow: hidden }</style>
+<div class="f" style="left: 10px; top: 10px" title="Caja uno">a</div>
+<div class="f" style="left: 600px; top: 260px" title="Caja lejos">b</div>
+<div class="f" style="left: 390px; top: 0" title="junto a la busqueda, y su texto llega debajo de ella">c</div>
+<form style="position: fixed; left: 10px; top: 400px"><input name="u" autocomplete="username" value="u">
+<input name="p" type="password" autocomplete="current-password" value="clave"></form>
+<button style="position: fixed; left: 300px; top: 450px; width: 100px; height: 30px" onclick="document.documentElement.requestFullscreen()">f</button>"#;
+    let port = server("127.0.0.1", page.to_string());
+    let dir = std::env::temp_dir().join(format!("sillar-etiquetas-avisos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, far, under_find, tab) = ("mover 30 108", "mover 620 368", "mover 420 108", "mover 60 25");
+    let note = "etiqueta vistas.txt";
+    // `reloj` para el reloj de las etiquetas y lo adelanta mas que el reposo: asi lo que no debe
+    // salir habria salido ya cuando se anota.
+    let rest = "esperar 200\nreloj 600\nesperar 300";
+    let script = [
+        format!("navegar http://127.0.0.1:{port}/\nesperar_carga\nesperar_titulo listo 120\nesperar 500"),
+        // 0: sin nada del navegador, sale.
+        format!("{a}\n{rest}\nesperar_etiqueta Caja uno\n{note}"),
+        // 1 y 2: llega una pregunta de permiso: se quita, y lejos de ella tampoco sale otra.
+        "js Notification.requestPermission()\nesperar_permiso 120\nesperar 300".to_string(),
+        format!("{note}\n{far}\n{rest}\n{note}"),
+        // 3: el titulo de la pestana lo pone la pagina: tampoco tapa la pregunta.
+        format!("js document.title = 'un titulo largo '.repeat(100)\nesperar 500\n{tab}\n{rest}\n{note}"),
+        // 4: contestada, vuelven.
+        format!("js document.title = 'listo'\nesperar_titulo listo 120\nclic_pregunta bloquear\n{far}\n{rest}\n{note}"),
+        // 5 y 6: la burbuja de guardar la contrasena.
+        "mover 500 500\nesperar_sin_etiqueta\njs document.forms[0].requestSubmit()\nesperar 1000\nesperar_carga\nesperar_titulo listo 120\ncontrasenas informe informe.txt"
+            .to_string(),
+        format!("{a}\n{rest}\n{note}\ncontrasenas burbuja ahora_no\n{far}\n{rest}\n{note}"),
+        // 7 y 8: la barra de buscar: la que la taparia no sale; lo demas, como siempre.
+        format!("tecla ctrl+f\nesperar 300\n{under_find}\n{rest}\n{note}"),
+        format!("{a}\n{rest}\n{note}\ntecla escape"),
+        // 9 y 10: el aviso de pantalla completa (en prueba la ventana no cambia de tamano) y, pasado, nada.
+        "mover 500 500\nesperar_sin_etiqueta\nclic 350 553\nesperar 700".to_string(),
+        format!("mover 620 280\n{rest}\n{note}\nreloj 60000\nesperar 300\nmover 640 280\n{rest}\n{note}"),
+        "salir\n".to_string(),
+    ]
+    .join("\n");
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let opts = Options {
+        profile_dir: Some(dir.join("perfil")),
+        custom_profile: true,
+        test_script: Some(dir.join("guion.txt")),
+        window_size: Some((900, 600)),
+        scale: Some(1.0),
+        lang: Some(s::Lang::Es),
+        child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+        no_gpu: true,
+        ..Options::default()
+    };
+    let code = sillar::app::run(opts, std::time::Instant::now());
+    let seen = std::fs::read_to_string(dir.join("vistas.txt")).unwrap_or_default();
+    let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
+    let offered = std::fs::read_to_string(dir.join("informe.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, 0, "{log}\n{seen}");
+    assert!(offered.contains("burbuja guardar"), "sin burbuja no se prueba nada: {offered}\n{log}");
+    let got: Vec<String> = seen.lines().map(|l| parse(l).map_or_else(|| l.to_string(), |p| p.text)).collect();
+    let none = "sin_etiqueta";
+    let expected = ["Caja uno", none, none, none, "Caja lejos", none, "Caja lejos", none, "Caja uno", none, "Caja lejos"];
+    assert_eq!(got, expected, "{log}\n{seen}");
+}

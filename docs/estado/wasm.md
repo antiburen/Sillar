@@ -211,7 +211,10 @@
   MiB, el renderer pide permiso antes de reservar y espera la respuesta (10 s; sin ella es «no»: `RangeError`
   al crear o en `grow`, y -1 en `memory.grow`). El navegador concede hasta min(4 GiB, 1/4 de la RAM) por
   proceso y la mitad de la RAM entre todos, sube antes el limite de memoria del job (y el de memoria privada
-  con que expulsa) y lo devuelve al bajar el uso, con un escalon de margen, o al morir el proceso. Los
+  con que expulsa) y lo devuelve al bajar el uso, con un escalon de margen, o al morir el proceso. Al bajar, o con
+  el canal roto, lo contado de un proceso no baja de lo que tiene comprometido por encima de su limite de siempre
+  (2 GiB): decir que se devuelve sin soltarlo no libera el total. En Linux se mira la memoria residente, asi que un
+  bloque reservado y sin tocar no se ve. Los
   `SharedArrayBuffer` de JS no cuentan para el permiso (tienen su reserva de 768 MiB). Chrome no pide nada.
 - CSP: compilar e instanciar exigen `'wasm-unsafe-eval'` o `'unsafe-eval'` en `script-src` (o `default-src`).
   Los temporizadores con cadena miran tambien `script-src`, no `script-src-elem`.

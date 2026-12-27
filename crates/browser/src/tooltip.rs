@@ -269,11 +269,14 @@ fn render(fonts: &Fonts, raster: &sillar_gfx::Renderer, theme: &Theme, text: &st
 }
 
 impl Popup {
-    /// Pinta `self.text` y la pone en su sitio. `false`: no cabe.
-    fn show(&mut self, sh: &Shared, theme: &Theme, scale: f32) -> bool {
+    /// Pinta `self.text` y la pone en su sitio. `false`: no cabe, o taparia algo de `clear`.
+    fn show(&mut self, sh: &Shared, theme: &Theme, scale: f32, clear: &[SRect]) -> bool {
         let room = (self.bounds.width, self.bounds.height);
         let Some((w, h, pixels)) = render(&sh.ui, &sh.raster, theme, &self.text, scale, room) else { return false };
         self.rect = place(self.cursor, (w, h), self.bounds, scale);
+        if covers(self.rect, clear) {
+            return false;
+        }
         self.pixels = pixels;
         self.window.set_outer_rect(self.rect);
         let full = SRect::new(0, 0, w, h);
@@ -283,6 +286,11 @@ impl Popup {
         self.window.show(false);
         drawn.is_ok()
     }
+}
+
+/// Si `rect` pisa algo de `clear`.
+fn covers(rect: SRect, clear: &[SRect]) -> bool {
+    clear.iter().any(|c| c.intersect(&rect).is_some())
 }
 
 /// Los botones con etiqueta (ver [`label`]).
@@ -341,6 +349,28 @@ fn label(win: &BrowserWindow, sh: &Shared, hit: Hit) -> Option<String> {
 }
 
 impl App {
+    /// Si la ventana `w` ensena una pregunta, una burbuja o un aviso del navegador.
+    fn browser_speaks(&self, w: usize) -> bool {
+        let (win, now) = (&self.windows[w], self.s.clock.now());
+        let tab = win.tab();
+        tab.question().is_some()
+            || tab.hung
+            || self.s.autofill.bubbles.contains_key(&tab.id)
+            || win.page_fullscreen.as_ref().is_some_and(|f| f.noticed(now))
+            || win.page_lock.as_ref().is_some_and(|l| l.noticed(now))
+    }
+
+    /// Lo que una etiqueta de `source` no puede tapar, en la pantalla: la de una pagina, nada de lo
+    /// que el navegador dibuja sobre ella; la de un boton, sus preguntas y avisos.
+    fn tooltip_keeps_clear(&self, w: usize, source: Source) -> Vec<SRect> {
+        if matches!(source, Source::Ui(_)) && !self.browser_speaks(w) {
+            return Vec::new();
+        }
+        let win = &self.windows[w];
+        let (x, y) = win.win.client_to_screen(0, 0);
+        win.overlays.iter().map(|o| SRect::new(o.x + x, o.y + y, o.width, o.height)).collect()
+    }
+
     /// La ventana bajo el raton y lo que en ella tiene algo que decir.
     fn tooltip_wanted(&self) -> Option<(usize, Source)> {
         let (w, win, hit) = self.windows.iter().enumerate().find_map(|(w, win)| Some((w, win, win.hover?)))?;
@@ -351,7 +381,7 @@ impl App {
         let source = match hit {
             Hit::Content => {
                 let tab = win.tabs.get(win.active)?;
-                if !win.page_input_allowed() || tab.dialog.is_some() {
+                if !win.page_input_allowed() || self.browser_speaks(w) {
                     return None;
                 }
                 let tip = win.page_tips.tip.as_ref().filter(|t| t.tab == tab.id)?;
@@ -394,13 +424,20 @@ impl App {
             Step::Keep | Step::Retext => {
                 if let Some((w, source)) = wanted
                     && self.tooltips.popup.is_some()
-                    && let Some(text) = self.tooltip_text(w, source)
-                    && self.tooltips.popup.as_ref().is_some_and(|p| p.text != text)
                 {
+                    // Lo que el navegador haya sacado despues no se queda debajo.
+                    let clear = self.tooltip_keeps_clear(w, source);
                     let (theme, scale) = (self.windows[w].theme(), self.windows[w].scale);
+                    let text = self.tooltip_text(w, source);
                     if let Some(p) = &mut self.tooltips.popup {
-                        p.text = text;
-                        if !p.show(&self.s, theme, scale) {
+                        let shown = match text.filter(|t| *t != p.text) {
+                            Some(text) => {
+                                p.text = text;
+                                p.show(&self.s, theme, scale, &clear)
+                            }
+                            None => !covers(p.rect, &clear),
+                        };
+                        if !shown {
                             self.tooltips.popup = None;
                         }
                     }
@@ -441,7 +478,7 @@ impl App {
         let Some(bounds) = bounds else { return };
         let owner = win.win.id();
         let mut popup = Popup { window, owner, text, cursor, bounds, rect: SRect::new(0, 0, 0, 0), pixels: Vec::new() };
-        if popup.show(&self.s, theme, scale) {
+        if popup.show(&self.s, theme, scale, &self.tooltip_keeps_clear(w, source)) {
             self.tooltips.popup = Some(popup);
         }
     }
