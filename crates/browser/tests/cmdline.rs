@@ -107,3 +107,18 @@ fn test_mode_never_falls_back_to_the_default_profile() {
     assert!(!s.home.join("AppData").join("Local").join("Sillar").exists());
     let _ = std::fs::remove_dir_all(&s.dir);
 }
+
+/// Lo que hace Windows al abrir un archivo con el navegador: `--single-argument` y la ruta.
+#[test]
+fn a_file_that_windows_hands_over_is_opened() {
+    let s = Sandboxed::new("abrir-archivo");
+    let page = s.dir.join("una pagina #1 ñ.html");
+    std::fs::write(&page, "<meta charset=utf-8><title>abierta</title>").unwrap();
+    std::fs::write(s.dir.join("guion.txt"), "esperar_titulo abierta 120\nsalir\n").unwrap();
+    let own = format!("--perfil={}", s.dir.join("perfil").display());
+    let exe = Path::new(env!("CARGO_BIN_EXE_sillar"));
+    let out = s.command(exe).args([&own, &s.script(), "--sin-gpu", "--single-argument"]).arg(&page).output().unwrap();
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!s.home.join("AppData").join("Local").join("Sillar").exists());
+    let _ = std::fs::remove_dir_all(&s.dir);
+}

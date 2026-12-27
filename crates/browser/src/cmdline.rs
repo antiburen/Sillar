@@ -83,8 +83,13 @@ pub struct ChildLaunch {
 
 pub fn parse_args(args: &[String]) -> Options {
     let mut o = Options::default();
-    for a in args {
-        if let Some(v) = a.strip_prefix("--perfil=") {
+    let mut args = args.iter();
+    while let Some(a) = args.next() {
+        if a == SINGLE_ARGUMENT {
+            // Asi abre Windows con el navegador una direccion o un archivo. Lo que venga detras son
+            // direcciones, nunca opciones: una con comillas dentro no puede colar ninguna.
+            o.urls.extend(args.by_ref().map(|u| address(u)));
+        } else if let Some(v) = a.strip_prefix("--perfil=") {
             o.profile_dir = Some(PathBuf::from(v));
             o.custom_profile = true;
         } else if let Some(v) = a.strip_prefix("--prueba=") {
@@ -122,10 +127,23 @@ pub fn parse_args(args: &[String]) -> Options {
             // Diagnostico: perfil por funcion de JS en los renderers (`__sillarPerfilJs()`).
             o.renderer_env.push(("SILLAR_JS_PERFIL".into(), "1".into()));
         } else if !a.starts_with("--") {
-            o.urls.push(a.clone());
+            o.urls.push(address(a));
         }
     }
     o
+}
+
+/// Lo que sigue a esta opcion son direcciones (la orden que se registra en Windows la lleva).
+const SINGLE_ARGUMENT: &str = "--single-argument";
+
+/// La direccion de un argumento: una ruta con letra de unidad es la de ese archivo.
+fn address(arg: &str) -> String {
+    let drive = matches!(arg.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic());
+    if !drive {
+        return arg.to_string();
+    }
+    let path = arg.replace('%', "%25").replace('#', "%23").replace('?', "%3F").replace('\\', "/");
+    sillar_url::Url::parse(&format!("file:///{path}")).map_or_else(|_| arg.to_string(), |u| u.as_str().to_string())
 }
 
 /// Codigo de salida del arranque que se rechaza.
@@ -143,6 +161,7 @@ const ALONE: [&str; 6] = ["--incognito", "--sin-gpu", "--sin-webgl2", "--consola
 /// Por que no se arranca con estos argumentos; `None` si se puede. Sin ninguna opcion de pruebas
 /// no se rechaza nada: Windows y otros programas pasan argumentos que no se conocen.
 pub(crate) fn refusal(args: &[String]) -> Option<String> {
+    let args = &args[..args.iter().position(|a| a == SINGLE_ARGUMENT).unwrap_or(args.len())];
     let name = |a: &str| a.split_once('=').map_or(a.len(), |(n, _)| n.len());
     if !args.iter().any(|a| FOR_TESTS.contains(&&a[..name(a)])) {
         return None;
@@ -172,6 +191,25 @@ mod tests {
 
     fn said(args: &[&str]) -> Option<String> {
         refusal(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn nothing_after_single_argument_is_an_option() {
+        let args: Vec<String> =
+            ["--incognito", "--single-argument", "http://a.example/x\"y", "--prueba=g", "--perfil=p", "--sin-gpu"].map(String::from).to_vec();
+        let o = parse_args(&args);
+        assert!(o.incognito && !o.no_gpu && o.test_script.is_none() && o.profile_dir.is_none());
+        assert_eq!(o.urls, args[2..]);
+        assert_eq!(refusal(&args), None);
+    }
+
+    #[test]
+    fn a_path_with_a_drive_letter_is_the_address_of_the_file() {
+        assert_eq!(address("C:\\Mis cosas\\a #1 ñ?.html"), "file:///C:/Mis%20cosas/a%20%231%20%C3%B1%3F.html");
+        assert_eq!(address("d:/100%.pdf"), "file:///d:/100%25.pdf");
+        for other in ["http://a.example/", "a.example", "C:", "c:relativa", "\\\\servidor\\x", "file:///C:/x", "?q"] {
+            assert_eq!(address(other), other);
+        }
     }
 
     #[test]
