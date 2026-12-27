@@ -434,7 +434,8 @@ impl Page {
         }
     }
 
-    /// Compara lo que hay en el arbol aplanado con un motor nuevo sobre el mismo documento.
+    /// Compara lo que hay en el arbol aplanado con un motor nuevo sobre el mismo documento, y
+    /// mira que lo que salio de el no conserve estilo.
     fn check(&self, seed: u64, step: usize) {
         let mut fresh = StyleEngine::new(Device::default());
         for (_, s) in &self.attached {
@@ -493,6 +494,12 @@ impl Page {
                         .collect::<Vec<_>>(),
                     what()
                 );
+            }
+        }
+        for n in self.elements() {
+            if fresh.style(n).is_none() {
+                let from = self.log.len().saturating_sub(12);
+                assert!(self.engine.style(n).is_none(), "estilo de sobra en {n:?}, semilla {seed} paso {step}\n{}", self.log[from..].join("\n"));
             }
         }
     }

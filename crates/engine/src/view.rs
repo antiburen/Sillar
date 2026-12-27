@@ -1358,6 +1358,10 @@ impl View {
             let changes = doc.take_flat_changes();
             if !changes.is_empty() && self.laid_out {
                 for n in changes {
+                    // El documento: fueron demasiados para apuntarlos.
+                    if n == doc.root() {
+                        self.styles.invalidate_all();
+                    }
                     if doc.get(n).is_some() {
                         self.styles.invalidate_subtree(n);
                         self.layout.children_changed(doc, n);

@@ -107,6 +107,8 @@ impl Document {
         self.version += 1;
         self.shadow_sheets_version = self.version;
         self.flat_changed(host);
+        // Sin slots todavia, los hijos que tuviera salen del arbol aplanado.
+        self.children_left_flat(host);
         Some(root)
     }
 
@@ -251,6 +253,14 @@ impl Document {
         }
     }
 
+    /// Los hijos de `parent` (un anfitrion nuevo, un slot que recibe sus primeros nodos) dejaron
+    /// de estar en el arbol aplanado.
+    fn children_left_flat(&self, parent: NodeId) {
+        for c in self.children(parent).filter(|&c| self.element(c).is_some()) {
+            self.flat_changed(c);
+        }
+    }
+
     fn flat_changed(&self, n: NodeId) {
         let mut f = self.flat_changes.borrow_mut();
         if f.len() < 4096 {
@@ -261,7 +271,8 @@ impl Document {
     }
 
     /// Nodos cuyo contenido en el arbol aplanado cambio (slots que recibieron o perdieron
-    /// nodos, anfitriones nuevos) desde la ultima llamada. Si fueron demasiados, el documento.
+    /// nodos, anfitriones nuevos) y los que salieron de el, desde la ultima llamada. Si fueron
+    /// demasiados, el documento.
     pub fn take_flat_changes(&self) -> Vec<NodeId> {
         if self.flat_changes.borrow().is_empty() {
             return Vec::new();
@@ -342,6 +353,7 @@ impl Document {
         }
         // Quita las asignaciones viejas de los hijos del anfitrion.
         let kids: Vec<NodeId> = self.children(host).collect();
+        let had: Vec<NodeId> = kids.iter().copied().filter(|c| self.slot_of.contains_key(c)).collect();
         for c in kids {
             if self.slot_of.get(&c).is_some_and(|s| !slots.contains(&s.0)) {
                 self.slot_of.remove(&c);
@@ -349,6 +361,7 @@ impl Document {
         }
         for (s, list) in new {
             let old = self.assigned.get(&s).map_or(&[][..], |v| v.as_slice());
+            let first = old.is_empty();
             if old != list.as_slice() {
                 for &o in old {
                     if self.slot_of.get(&o).is_some_and(|x| x.0 == s) {
@@ -358,6 +371,9 @@ impl Document {
                 self.note_slot_change(s);
                 self.flat_changed(s);
                 self.version += 1;
+                if first {
+                    self.children_left_flat(s);
+                }
             }
             for (i, &n) in list.iter().enumerate() {
                 self.slot_of.insert(n, (s, i as u32));
@@ -367,6 +383,9 @@ impl Document {
             } else {
                 self.assigned.insert(s, list);
             }
+        }
+        for c in had.into_iter().filter(|c| !self.slot_of.contains_key(c)) {
+            self.flat_changed(c);
         }
     }
 
@@ -401,6 +420,9 @@ impl Document {
                 if let Some(name) = self.slottable_name(child) {
                     let slot = self.shadows.get(&root).and_then(|i| i.slots.iter().copied().find(|&s| self.slot_name(s) == name));
                     if let Some(s) = slot {
+                        if !self.assigned.contains_key(&s) {
+                            self.children_left_flat(s);
+                        }
                         let list = self.assigned.entry(s).or_default();
                         list.push(child);
                         let i = list.len() as u32 - 1;
@@ -464,6 +486,7 @@ impl Document {
                 for n in v {
                     if self.slot_of.get(&n).is_some_and(|x| x.0 == s) {
                         self.slot_of.remove(&n);
+                        self.flat_changed(n);
                     }
                 }
                 self.note_slot_change(s);

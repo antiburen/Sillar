@@ -2229,14 +2229,23 @@ impl StyleEngine {
             if data.get(&start).is_some_and(|d| d.stamp == stamp && (d.forced || !subtree)) {
                 continue;
             }
-            let Some(parent) = doc.flat_parent(start) else { continue };
             if !doc.is_connected(start) {
                 continue;
             }
+            // Lo que salio del arbol aplanado (hijo sin slot, reserva de un slot ocupado) o cuelga
+            // de algo sin caja pierde su estilo (cssom-1: `getComputedStyle` no da nada), tambien
+            // lo que recibian sus slots.
+            let parent = doc.flat_parent(start);
             // Dentro de un subarbol sin caja no se calcula nada.
-            let parent_is_element = doc.element(parent).is_some();
-            let parent_shown = data.get(&parent).is_some_and(|d| d.style.layout.display != Display::None);
-            if parent_is_element && !parent_shown {
+            let hidden = parent.is_none_or(|p| doc.element(p).is_some() && data.get(&p).is_none_or(|d| d.style.layout.display == Display::None));
+            if hidden && doc.has_shadow_trees() && doc.element(start).is_some() {
+                for d in doc.shadow_including_inclusive_descendants(start).chain(doc.flat_descendants(start)) {
+                    if data.remove(&d).is_some() {
+                        note(&mut restyled, d);
+                    }
+                }
+            }
+            if hidden {
                 continue;
             }
             pass.filter.clear();
