@@ -152,6 +152,9 @@ impl FrameView for FrameBridge<'_> {
     fn viewport(&mut self) -> w::Viewport {
         self.0.viewport()
     }
+    fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: w::RootMargin, scroll: w::RootMargin) -> Option<w::Intersection> {
+        self.0.intersection(doc, target, root, margin, scroll)
+    }
     fn client_rects(&mut self, doc: &Document, node: NodeId) -> Vec<w::Rect> {
         self.0.client_rects(doc, node)
     }

@@ -4,7 +4,7 @@
 //! dia y darles `parent` y `top` es de `rsm-webapi-frames`.
 
 use crate::cx::{Cx, Res};
-use rsm_dom::NodeId;
+use rsm_dom::{Document, NodeId};
 use rsm_js::{CallInfo, HostResult, RealmId, Rooted, Runtime, Value};
 use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId, WsId};
 use std::cell::{Cell, RefCell};
@@ -485,6 +485,42 @@ pub fn descendants(cx: &Cx) -> Vec<Child> {
         i += 1;
     }
     out
+}
+
+/// Las ventanas en blanco que cuelgan de esta en un orden en el que HTML deja recorrer los
+/// documentos al actualizar el renderizado: quien contiene antes que lo contenido, y los hermanos
+/// por el orden de sus marcos en el documento.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn render_order(cx: &Cx) -> Vec<Child> {
+    let sorted = |cx: &Cx| {
+        let mut kids: Vec<(NodeId, Child)> = cx.blank.kids.borrow().iter().map(|(n, c)| (*n, c.clone())).collect();
+        if kids.len() > 1 {
+            let d = cx.doc();
+            kids.sort_by_cached_key(|k| tree_position(&d, k.0));
+        }
+        kids.into_iter().map(|k| k.1)
+    };
+    let mut out: Vec<Child> = sorted(cx).collect();
+    let mut i = 0;
+    while i < out.len() {
+        let more = sorted(&out[i].cx);
+        out.extend(more);
+        i += 1;
+    }
+    out
+}
+
+/// El lugar de `n` en el orden de arbol que entra en las sombras, como camino desde la raiz.
+fn tree_position(d: &Document, mut n: NodeId) -> Vec<usize> {
+    let mut path = Vec::new();
+    while let Some(parent) = d.shadow_including_parent(n) {
+        // La raiz de sombra va justo tras su anfitrion, antes que los hijos de este.
+        let at = if d.shadow_host(n).is_some() { 0 } else { std::iter::successors(Some(n), |&s| d.get(s).and_then(|x| x.prev_sibling())).count() };
+        path.push(at);
+        n = parent;
+    }
+    path.reverse();
+    path
 }
 
 /// La ventana de verdad en la que esta `cx`: ella misma si no es un documento en blanco.

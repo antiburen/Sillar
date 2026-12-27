@@ -1,0 +1,90 @@
+//! `ResizeObserver` e `IntersectionObserver` creados dentro del documento en blanco de un marco:
+//! entregan en el paso de "actualizar el renderizado" de la pagina, en el orden de HTML.
+#![forbid(unsafe_code)]
+
+mod common;
+
+use common::Test;
+
+/// Lo que corre en la ventana de cada marco: observar `ids` y contarlo en la de la pagina.
+const WATCH: &str = "function watch(win, name, ids) {
+  const s = win.document.createElement('script');
+  s.textContent = `(() => { const page = window.top;
+    const ro = new ResizeObserver(l => l.forEach(e => page.log.push('${name}-ro ' + e.target.id + ' ' + e.contentRect.width + 'x' + e.contentRect.height)));
+    const io = new IntersectionObserver(l => l.forEach(e => page.log.push('${name}-io ' + e.target.id + ' ' + e.isIntersecting)));
+    for (const id of ${JSON.stringify(ids)}) { ro.observe(document.getElementById(id)); io.observe(document.getElementById(id)); } })()`;
+  win.document.body.append(s);
+}
+function frame(doc, before, id, style) {
+  const f = doc.createElement('iframe');
+  f.id = id;
+  f.style.cssText = 'border:0;' + style;
+  doc.body.insertBefore(f, before);
+  f.contentDocument.body.style.margin = '0';
+  return f;
+}";
+
+fn load() -> Test {
+    let mut t = Test::scripted();
+    t.page.set_manual_clock(t.now);
+    t.load("<!DOCTYPE html><body style='margin:0'><div id=t style='width:40px;height:10px'></div>");
+    t.js(WATCH);
+    t.js("var log = [];
+          var f = frame(document, null, 'f', 'width:300px;height:200px'), d = f.contentDocument;
+          d.body.innerHTML = '<div id=a style=\"width:50px;height:20px\"></div><div id=b style=\"width:50%;height:5px\"></div><div style=\"height:1000px\"></div>';
+          var g = frame(d, d.body.firstChild, 'g', 'width:100px;height:50px;position:fixed;left:150px;top:0');
+          g.contentDocument.body.innerHTML = '<div id=n style=\"width:7px;height:7px\"></div>';
+          watch(g.contentWindow, 'nieto', ['n']);
+          watch(f.contentWindow, 'marco', ['a', 'b']);
+          // Un marco creado despues pero antes en el documento.
+          var h = frame(document, f, 'h', 'width:80px;height:40px');
+          h.contentDocument.body.innerHTML = '<div id=m style=\"width:9px;height:9px\"></div>';
+          watch(h.contentWindow, 'antes', ['m']);
+          watch(window, 'pagina', ['t']); 0");
+    t
+}
+
+/// Los fotogramas de una vuelta, pintando como un anfitrion, y lo que se conto en ellos.
+fn told(t: &mut Test) -> String {
+    for _ in 0..6 {
+        t.tick(50);
+        t.paint();
+    }
+    t.js("log.splice(0).join(' | ')")
+}
+
+fn after(t: &mut Test, change: &str) -> String {
+    t.js(&format!("{change}; 0"));
+    told(t)
+}
+
+#[test]
+fn observers_of_a_blank_frame_deliver_in_document_order() {
+    let mut t = load();
+    // Primero los de tamano de todos los documentos y despues los de interseccion; en cada tanda,
+    // quien contiene antes que lo contenido y los hermanos por su orden en el documento.
+    assert_eq!(
+        told(&mut t),
+        "pagina-ro t 40x10 | antes-ro m 9x9 | marco-ro a 50x20 | marco-ro b 142.5x5 | nieto-ro n 7x7 \
+         | pagina-io t true | antes-io m true | marco-io a true | marco-io b true | nieto-io n true"
+    );
+    assert_eq!(told(&mut t), "");
+}
+
+#[test]
+fn changes_inside_the_frame_or_around_it_are_told() {
+    let mut t = load();
+    told(&mut t);
+    // Lo cambia el propio script del marco.
+    let inside = "const s = d.createElement('script'); s.textContent = \"document.getElementById('a').style.width = '60px'\"; d.body.append(s)";
+    assert_eq!(after(&mut t, inside), "marco-ro a 60x20");
+    // La pagina cambia el marco, o lo que hay dentro de el.
+    assert_eq!(after(&mut t, "f.style.width = '200px'"), "marco-ro b 92.5x5");
+    assert_eq!(after(&mut t, "d.getElementById('a').style.height = '30px'"), "marco-ro a 60x30");
+    // Se desplaza el marco.
+    assert_eq!(after(&mut t, "f.contentWindow.scrollTo(0, 500)"), "marco-io a false | marco-io b false");
+    assert_eq!(after(&mut t, "f.contentWindow.scrollTo(0, 0)"), "marco-io a true | marco-io b true");
+    // Fuera del documento ya no se le cuenta nada, ni a el ni a lo suyo.
+    assert_eq!(after(&mut t, "f.remove()"), "");
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}

@@ -77,7 +77,10 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
     let t = cx.slot_obj(rt, call.this, "t")?;
     define(cx, rt, t, &n.index().to_string(), w)?;
     set_active(cx, rt, call.this, d, true)?;
-    cx.page.borrow_mut().ev.observing = true;
+    {
+        let mut page = cx.page.borrow_mut();
+        (page.ev.observers, page.ev.observing) = (true, true);
+    }
     UNDEF
 }
 fn unobserve(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> HostResult {

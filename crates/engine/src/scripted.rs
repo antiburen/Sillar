@@ -554,7 +554,7 @@ impl Doc {
         // Tambien un cambio de geometria que los observadores aun no han visto, llegado despues
         // del ultimo fotograma: sin esto esperaba a la siguiente actividad de la pagina. Con el
         // pintado retenido no hay fotogramas que pedir.
-        let unseen = self.observers && (self.view.geometry_pending() || self.view.geometry_key(self.dom.doc()) != self.observed) && !self.paint_blocked(now);
+        let unseen = self.observers && (self.view.geometry_pending() || self.view.observer_key(self.dom.doc()) != self.observed) && !self.paint_blocked(now);
         let pending = !self.paint_blocked(now) && self.step_pending();
         let wants = unseen
             || pending
@@ -751,7 +751,7 @@ impl Doc {
         // objetivos nuevos.
         let at = self.now();
         self.view.flush(self.dom.doc(), at);
-        let seen = self.view.geometry_key(self.dom.doc());
+        let seen = self.view.observer_key(self.dom.doc());
         let fresh = self.dom.script().is_some_and(|s| s.window.has_new_observations());
         self.observers |= fresh;
         let restyled = self.view.style_gen != self.observed_styles;

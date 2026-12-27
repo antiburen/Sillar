@@ -1836,6 +1836,21 @@ impl View {
         (self.layout_passes + self.scroll_gen, self.root_scroll(doc))
     }
 
+    /// [`View::geometry_key`] contando lo que cambia en los documentos en blanco de sus marcos.
+    pub(crate) fn observer_key(&self, doc: &Document) -> (u64, (f32, f32)) {
+        let (passes, scrolled) = self.geometry_key(doc);
+        (passes.wrapping_add(self.frames_key()), scrolled)
+    }
+
+    fn frames_key(&self) -> u64 {
+        self.frames.values().fold(0, |sum, f| {
+            let v = &f.1;
+            let scroll = v.root.map(|r| v.layout.scroll_metrics(r)).unwrap_or_default();
+            let at = u64::from(scroll.left.to_bits()) << 32 | u64::from(scroll.top.to_bits());
+            sum.wrapping_add(v.layout_passes).wrapping_add(v.scroll_gen).wrapping_add(at).wrapping_add(v.frames_key())
+        })
+    }
+
     /// Los estilos se recalculan en la siguiente pasada.
     pub(crate) fn invalidate_styles(&mut self) {
         self.dirty = true;

@@ -31,6 +31,21 @@ fn in_document<R>(rt: &mut Runtime, realm: Option<rsm_js::RealmId>, f: impl FnOn
     }
 }
 
+/// Ejecuta `f` en cada documento en blanco de los marcos de `cx` que tenga observadores, con su
+/// realm activo, en el orden en que HTML recorre los documentos.
+fn in_blank_documents(cx: &Cx, rt: &mut Runtime, mut f: impl FnMut(&Cx, &mut Runtime)) {
+    // Ordenarlos cuesta mas que mirar si hay alguno que atender.
+    if !crate::blank::descendants(cx).iter().any(|c| c.cx.page.borrow().ev.observers) {
+        return;
+    }
+    for c in crate::blank::render_order(cx) {
+        // El que un aviso anterior quito ya no esta.
+        if !crate::blank::is_retired(&c.cx) && c.cx.page.borrow().ev.observers {
+            crate::blank::in_realm(rt, c.realm, |rt| f(&c.cx, rt));
+        }
+    }
+}
+
 /// `nombre: mensaje` de un error de JS.
 fn error_text(rt: &mut Runtime, e: Value) -> String {
     let name = rt.get_property(e, "name").and_then(|n| rt.value_to_string(n)).unwrap_or_default();
@@ -1287,7 +1302,7 @@ impl Window {
     }
     /// Hay objetivos nuevos de observadores de tamano o interseccion sin su primer aviso.
     pub fn has_new_observations(&self) -> bool {
-        self.cx.page.borrow().ev.observing
+        self.any_document(|cx| cx.page.borrow().ev.observing)
     }
     /// Callbacks de `requestIdleCallback` hasta `deadline` (reloj del `Host`).
     pub fn run_idle_callbacks(&mut self, deadline: f64) {
@@ -2321,16 +2336,21 @@ impl Window {
     pub fn run_resize_observers(&mut self) {
         self.run(|cx, rt| {
             let _ = rsm_webapi_dom::observers::run_resize(cx, rt);
+            in_blank_documents(cx, rt, |c, rt| {
+                let _ = rsm_webapi_dom::observers::run_resize(c, rt);
+            });
         });
     }
     /// Algun observador de visibilidad tiene objetivos: hay que mirarlos tambien cuando solo
     /// cambia como se pinta, y el documento necesita saber como lo muestra quien lo contiene.
     pub fn tracks_visibility(&self) -> bool {
-        self.cx.page.borrow().ev.tracking_visibility
+        self.any_document(|cx| cx.page.borrow().ev.tracking_visibility)
     }
     /// Cuando (reloj del `Host`) toca volver a mirar lo que el `delay` de un observador aplazo.
     pub fn observer_retry(&self) -> Option<f64> {
-        self.cx.page.borrow().ev.observer_retry
+        let retry = |cx: &Cx| cx.page.borrow().ev.observer_retry;
+        let kids = crate::blank::descendants(&self.cx).into_iter().filter_map(|c| retry(&c.cx));
+        retry(&self.cx).into_iter().chain(kids).reduce(f64::min)
     }
     /// Cambio algo de fuera que los observadores tienen que ver.
     pub fn revisit_observers(&self) {
@@ -2339,9 +2359,19 @@ impl Window {
     /// Paso de `IntersectionObserver` en "update the rendering".
     pub fn run_intersection_observers(&mut self) {
         self.cx.page.borrow_mut().ev.observing = false;
+        for c in crate::blank::descendants(&self.cx) {
+            c.cx.page.borrow_mut().ev.observing = false;
+        }
         self.run(|cx, rt| {
             let _ = rsm_webapi_dom::observers::run_intersection(cx, rt);
+            in_blank_documents(cx, rt, |c, rt| {
+                let _ = rsm_webapi_dom::observers::run_intersection(c, rt);
+            });
         });
+    }
+    /// La pagina o alguno de sus documentos en blanco.
+    fn any_document(&self, what: impl Fn(&Cx) -> bool) -> bool {
+        what(&self.cx) || crate::blank::descendants(&self.cx).iter().any(|c| what(&c.cx))
     }
     /// URL de datos creada con `URL.createObjectURL`: tipo y bytes.
     pub fn resolve_blob_url(&self, url: &str) -> Option<(String, std::sync::Arc<[u8]>)> {

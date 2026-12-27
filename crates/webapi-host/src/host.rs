@@ -1200,6 +1200,8 @@ pub struct FrameStep {
 /// geometria y los cambios de su arbol. Es una lista cerrada; lo demas no le llega.
 pub trait FrameView {
     fn viewport(&mut self) -> Viewport;
+    /// [`Host::intersection`] de un elemento de este documento.
+    fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: RootMargin, scroll: RootMargin) -> Option<Intersection>;
     fn client_rects(&mut self, doc: &Document, node: NodeId) -> Vec<Rect>;
     fn range_rects(&mut self, doc: &Document, start: (NodeId, u32), end: (NodeId, u32)) -> Vec<Rect>;
     fn scroll_metrics(&mut self, doc: &Document, node: Option<NodeId>) -> ScrollMetrics;

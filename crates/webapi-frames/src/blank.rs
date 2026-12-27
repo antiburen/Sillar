@@ -39,8 +39,8 @@ use rsm_webapi_host::fsaccess::FsCall;
 use rsm_webapi_host::gl_backend::WebGlBackend;
 use rsm_webapi_host::host::{
     BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, CoordOp, Destination, DigestAlgorithm, FetchRequest,
-    FrameStep, FrameView, HistoryCommand, Host, ImageState, NavigationRequest, OffsetBox, Rect, RequestId, ScreenInfo, ScrollBehavior, ScrollMetrics,
-    SheetInfo, SheetRules, StorageError, StorageKind, Viewport, WindowOp, WindowRef, WsData, WsId, WsOpen,
+    FrameStep, FrameView, HistoryCommand, Host, ImageState, Intersection, NavigationRequest, OffsetBox, Rect, RequestId, RootMargin, ScreenInfo,
+    ScrollBehavior, ScrollMetrics, SheetInfo, SheetRules, StorageError, StorageKind, Viewport, WindowOp, WindowRef, WsData, WsId, WsOpen,
 };
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -409,6 +409,13 @@ impl BlankHost {
     /// Como [`BlankHost::tell`] para un cambio que puede verse.
     fn changed(&mut self, f: impl FnMut(&mut dyn FrameView)) {
         self.tell(f);
+        // Lo cambiado aqui no mueve nada de quien contiene: sus observadores hay que mirarlos.
+        if let Some(me) = self.me.borrow().upgrade()
+            && let Ok(mut page) = me.page.try_borrow_mut()
+            && page.ev.observers
+        {
+            page.ev.observing = true;
+        }
         self.with((), |h| h.frame_content_changed());
     }
 
@@ -554,6 +561,9 @@ impl Host for BlankHost {
     }
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<BoxSizes> {
         self.measure(doc, None, |v| v.box_sizes(doc, node))
+    }
+    fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: RootMargin, scroll: RootMargin) -> Option<Intersection> {
+        self.measure(doc, None, |v| v.intersection(doc, target, root, margin, scroll))
     }
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId> {
         self.measure(doc, None, |v| v.element_from_point(doc, x, y))
