@@ -1242,8 +1242,9 @@ pub trait FrameView {
     fn style_attr_applied(&mut self, doc: &Document, node: NodeId) -> bool;
     fn csp_added(&mut self, doc: &Document, header: &str);
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>);
-    /// Se va a pintar la pagina: la vista pone al dia lo que se ve de `doc`.
-    fn prepare_paint(&mut self, doc: &Document);
+    /// Se va a pintar la pagina: la vista pone al dia lo que se ve de `doc`, con la seleccion que
+    /// tiene en su ventana.
+    fn prepare_paint(&mut self, doc: &Document, selection: Option<((NodeId, u32), (NodeId, u32))>);
     /// [`Host::print_pages`] para este documento.
     fn print_pages(&mut self, doc: &Document, title: &str);
 }
@@ -2275,8 +2276,8 @@ pub trait Host {
         false
     }
     /// Esta ventana, un documento en blanco, con el documento `doc`: se va a pintar la pagina.
-    fn prepare_frame_paint(&mut self, doc: &Document) {
-        let _ = doc;
+    fn prepare_frame_paint(&mut self, doc: &Document, selection: Option<((NodeId, u32), (NodeId, u32))>) {
+        let _ = (doc, selection);
     }
     /// Cambio algo en un documento en blanco de un marco (o en uno de dentro): puede haber que
     /// pintarlo.

@@ -248,9 +248,10 @@ fn renders_nothing(d: &Document) -> bool {
 pub fn prepare_paint(cx: &Cx) {
     for k in children(cx) {
         prepare_paint(&k.cx);
+        let selection = sillar_webapi_core::range::selection_points(&k.cx);
         let doc = k.cx.doc();
         if let Ok(mut h) = k.cx.host.try_borrow_mut() {
-            h.prepare_frame_paint(&doc);
+            h.prepare_frame_paint(&doc, selection);
         }
     }
 }
@@ -503,12 +504,12 @@ impl Host for BlankHost {
             self.with((), |h| h.close_frame_view(&[], step));
         }
     }
-    fn prepare_frame_paint(&mut self, doc: &Document) {
+    fn prepare_frame_paint(&mut self, doc: &Document, selection: Option<((NodeId, u32), (NodeId, u32))>) {
         // Uno vacio que nadie midio no tiene nada que pintar, ni le hace falta vista.
         if (!self.viewed && renders_nothing(doc)) || !self.open(doc, true) {
             return;
         }
-        self.frame_view(&[], &mut |v| v.prepare_paint(doc));
+        self.frame_view(&[], &mut |v| v.prepare_paint(doc, selection));
     }
     fn frame_content_changed(&mut self) {
         self.with((), |h| h.frame_content_changed());

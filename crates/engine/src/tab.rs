@@ -136,10 +136,14 @@ impl Doc {
     /// El tabulador se para en el elemento `n`.
     fn tab_stop(&self, n: NodeId) -> bool {
         let doc = self.dom.doc();
-        let frame = self.view.env.tab_leaves && self.frames.node(key(n)) == Some(n);
+        // Dentro de un marco en blanco todo marco es una parada, y los controles tambien se
+        // recorren, aunque en ellos aun no se escriba.
+        let inside = self.in_blank_frame();
+        let frame = if inside { doc.element(n).is_some_and(|e| e.is_html("iframe")) } else { self.view.env.tab_leaves && self.frames.node(key(n)) == Some(n) };
+        let control = inside && Kind::of(doc, n).is_some_and(|k| k != Kind::Hidden) && !crate::forms::disabled(doc, n);
         // El anfitrion que delega el foco no se visita: si lo de dentro.
         let delegates = doc.shadow_root(n).and_then(|r| doc.shadow_info(r)).is_some_and(|i| i.delegates_focus);
-        if delegates || !(frame || self.focusable(n) || self.bare_details(n)) {
+        if delegates || !(frame || control || self.focusable(n) || self.bare_details(n)) {
             return false;
         }
         // De cada grupo de botones de opcion solo se visita el marcado.
@@ -189,20 +193,50 @@ impl Doc {
         self.reveal(n, Align::Nearest);
     }
 
+    /// Lleva el foco a `n`, adonde llego el tabulador. En un marco en blanco se entra: a lo
+    /// primero (o lo ultimo) de su documento, o a su ventana si no tiene nada.
+    fn tab_into(&mut self, n: NodeId, forward: bool) {
+        let Some(step) = self.blank_frame(n) else { return self.tab_focus(n, forward) };
+        self.reveal(n, Align::Nearest);
+        self.focus(Some(n), false);
+        // Un oyente de entonces puede haberse llevado el foco.
+        if self.view.ui.focus != Some(n) {
+            return;
+        }
+        self.in_frame(step, |d| {
+            if let Some(m) = d.tab_next(None, forward) {
+                d.tab_into(m, forward);
+            }
+        });
+    }
+
     /// La tecla Tab: lleva el foco al elemento siguiente o anterior.
     pub(crate) fn tab(&mut self, forward: bool) {
         // Sin nada enfocado se sigue desde donde se pulso, o desde el fragmento de la direccion.
-        let next = self.tab_next(self.view.ui.focus.or(self.view.ui.tab_start), forward);
+        self.tab_from(self.view.ui.focus.or(self.view.ui.tab_start), forward);
+    }
+
+    /// Sigue el recorrido desde `from`. Si en un marco en blanco no queda nada, lo apunta y sigue
+    /// quien lo contiene.
+    pub(crate) fn tab_from(&mut self, from: Option<NodeId>, forward: bool) {
+        let next = self.tab_next(from, forward);
+        if self.in_blank_frame() {
+            match next {
+                Some(n) => self.tab_into(n, forward),
+                None => self.input.tab_out = Some(forward),
+            }
+            return;
+        }
         if !self.view.env.tab_leaves {
             if let Some(n) = next.or_else(|| self.tab_next(None, forward)) {
-                self.tab_focus(n, forward);
+                self.tab_into(n, forward);
             }
             return;
         }
         self.input.tab_step = Some(match next {
-            Some(n) if self.frames.node(key(n)) == Some(n) => TabStep::Child(key(n)),
+            Some(n) if self.frames.node(key(n)) == Some(n) && self.blank_frame(n).is_none() => TabStep::Child(key(n)),
             Some(n) => {
-                self.tab_focus(n, forward);
+                self.tab_into(n, forward);
                 TabStep::Stayed
             }
             None => {
@@ -226,10 +260,10 @@ impl Doc {
             None => None,
         };
         match self.tab_next(from, forward) {
-            Some(n) if self.frames.node(key(n)) == Some(n) => TabStep::Child(key(n)),
+            Some(n) if self.frames.node(key(n)) == Some(n) && self.blank_frame(n).is_none() => TabStep::Child(key(n)),
             Some(n) => {
                 if commit {
-                    self.tab_focus(n, forward);
+                    self.tab_into(n, forward);
                     self.push_selection();
                     self.push_field_selection();
                 }

@@ -33,6 +33,7 @@ impl InputState {
         (self.detail, self.down) = (from.detail, from.down);
         // Lo cancelado lo esta vaya donde vaya lo que sigue a la tecla.
         std::mem::swap(&mut self.keydown_cancelled, &mut from.keydown_cancelled);
+        std::mem::swap(&mut self.tab_out, &mut from.tab_out);
         std::mem::swap(&mut self.cursor, &mut from.cursor);
         std::mem::swap(&mut self.link, &mut from.link);
     }
@@ -68,6 +69,13 @@ impl Doc {
         let origin = top.env.screen.map_or((0.0, 0.0), |s| (s.view.x / scale, s.view.y / scale));
         let step = |o: f64, a: f32, b: f32| ((o + f64::from(b) * zoom).floor() - (o + f64::from(a) * zoom).floor()) as f32;
         (step(origin.0, from.0, to.0), step(origin.1, from.1, to.1))
+    }
+
+    /// El cursor de un marco lo pinta la pagina: tambien se enciende el suyo.
+    pub(crate) fn light_frame_caret(&mut self) {
+        if let Some(l) = self.levels.first_mut() {
+            (l.view.ui.caret_on, l.view.canvas.stale) = (true, true);
+        }
     }
 
     /// Atiende `f` en el documento del marco `step`. `false` si ya no se muestra.

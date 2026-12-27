@@ -257,7 +257,7 @@ impl Doc {
                 wake(Some(*at));
             }
         }
-        if (self.editing().is_some() || self.view.ui.edit_host.is_some()) && self.view.ui.window_focus {
+        if (self.editing().is_some() || self.view.ui.edit_host.is_some() || self.view.frame_caret()) && self.view.ui.window_focus {
             if self.caret_at <= now {
                 self.view.ui.caret_on = !self.view.ui.caret_on;
                 self.view.canvas.stale = true;

@@ -3,7 +3,7 @@
 //! que las de la pagina (ver `input/frame.rs`). Quien tiene el foco lo deciden las ventanas
 //! (`sillar-webapi-frames`); al bajar se copia de ellas.
 
-use crate::host::{InputEvent, Key};
+use crate::host::InputEvent;
 use crate::page::Doc;
 use crate::view::View;
 use sillar_dom::NodeId;
@@ -27,8 +27,8 @@ impl Doc {
         Some(FrameStep { element: n, document })
     }
 
-    /// Si `event` es del teclado y el foco esta en un marco en blanco, lo atiende su documento. El
-    /// tabulador aun no entra: desde el marco sigue por la pagina.
+    /// Si `event` es del teclado y el foco esta en un marco en blanco, lo atiende su documento. Si
+    /// con el tabulador se sale de el, sigue este desde el marco.
     pub(crate) fn frame_keys(&mut self, host: &mut dyn crate::host::Host, event: &InputEvent) -> bool {
         let typed = matches!(
             event,
@@ -39,11 +39,15 @@ impl Doc {
                 | InputEvent::ImeCommit(_)
                 | InputEvent::ImeEnd
         );
-        if !typed || matches!(event, InputEvent::KeyDown { key: Key::Tab, .. } | InputEvent::KeyUp { key: Key::Tab, .. }) {
+        if !typed {
             return false;
         }
         let Some(step) = self.view.ui.focus.and_then(|n| self.blank_frame(n)) else { return false };
-        self.in_frame(step, |d| d.handle_input(host, event))
+        let handled = self.in_frame(step, |d| d.handle_input(host, event));
+        if let Some(forward) = self.input.tab_out.take() {
+            self.tab_from(Some(step.element), forward);
+        }
+        handled
     }
 
     /// Pone en la vista del documento de un marco, a la que se acaba de bajar, su foco y su

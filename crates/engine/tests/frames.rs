@@ -1336,7 +1336,10 @@ const WHITE: (u8, u8, u8) = (255, 255, 255);
 /// Una pagina azul con un marco en blanco de 100x50 cuya caja de contenido empieza en (16, 16), y
 /// en su documento un cuadro rojo de 30x20 en la esquina.
 fn painted(style: &str) -> Test {
-    let mut t = Test::scripted();
+    painted_in(Test::scripted(), style)
+}
+
+fn painted_in(mut t: Test, style: &str) -> Test {
     open_with_frames(
         &mut t,
         &format!(
@@ -2533,7 +2536,17 @@ fn computed_style_of_an_element_in_a_blank_frame() {
 /// Un marco en blanco con el cuerpo editable, como los de los editores, y debajo un campo de
 /// contrasena de la pagina; en `r`, los avisos de foco de los dos documentos.
 fn editor() -> Test {
-    let mut t = painted("");
+    with_editor(painted(""))
+}
+
+/// El mismo editor con el anfitrion recogiendo adonde lleva el tabulador, como en el navegador.
+fn tabbing_editor() -> Test {
+    let mut t = Test::scripted();
+    t.page.tab_leaves();
+    with_editor(painted_in(t, ""))
+}
+
+fn with_editor(mut t: Test) -> Test {
     t.js("document.body.insertAdjacentHTML('beforeend', '<input id=c type=password style=\"display:block;width:100px;height:20px\">'); \
           d.body.contentEditable = 'true'; d.body.innerHTML = ''; var r = []; \
           const note = who => e => r.push(who + ' ' + e.type + ' ' + (e.target.id || e.target.localName || 'win')); \
@@ -2627,6 +2640,12 @@ fn a_blank_frame_in_design_mode_is_typed_into() {
     t.paint();
     t.click(100, 50).text("z");
     assert_eq!(t.js("d.body.textContent"), "abz");
+    // El cursor es el de quien tiene el teclado: al volver a la pagina queda solo el del campo.
+    t.tick(16);
+    let typing = bars(&mut t);
+    t.click_on("c").tick(16);
+    let left = bars(&mut t);
+    assert!(typing.len() == 1 && left.len() == 1 && left[0].1 > typing[0].1 + 40, "{typing:?} {left:?}");
 }
 
 /// Un documento de dentro que cambia mientras corren sus avisos de foco o de teclado no rompe
@@ -2761,4 +2780,182 @@ fn the_other_buttons_reach_a_blank_frame() {
     assert_eq!(t.js("seen.splice(0).join(' ')"), "pointerdown2:2 mousedown2:2 mouseup2:0 auxclick2:0 contextmenu2:0");
     t.click_with(10, 10, MouseButton::Middle, Modifiers::default());
     assert_eq!(t.js("seen.splice(0).join(' ')"), "pointerdown1:4 mousedown1:4 mouseup1:0 auxclick1:0");
+}
+
+/// Las barras de cursor que se pintan: donde esta cada una.
+fn bars(t: &mut Test) -> Vec<(i32, i32)> {
+    let list = t.paint();
+    fills(&list, sillar_gfx::Color::BLACK).into_iter().filter(|r| r.w <= 2.0 && r.h > 10.0).map(|r| (r.x as i32, r.y as i32)).collect()
+}
+
+/// El cursor de un editor en un marco se pinta, parpadea como el de un campo de la pagina y al
+/// hacerlo solo se repinta el.
+#[test]
+fn the_caret_of_a_blank_editor_blinks_and_repaints_only_itself() {
+    let mut t = editor();
+    t.js("d.body.focus(); 0");
+    t.tick(16);
+    let empty = bars(&mut t);
+    assert_eq!(empty.len(), 1, "en el editor vacio");
+    t.text("ab").tick(16);
+    let typed = bars(&mut t);
+    assert!(typed.len() == 1 && typed[0].0 > empty[0].0, "{empty:?} {typed:?}");
+    for on in [false, true] {
+        t.host.damage.clear();
+        t.tick(600);
+        assert_eq!(bars(&mut t).len(), usize::from(on));
+        assert!(t.host.damage.iter().all(|d| d.is_some_and(|r| r.w <= 2 && r.h <= 30)), "{:?}", t.host.damage);
+    }
+    // Teclear con el cursor apagado lo enciende al momento.
+    t.tick(600);
+    assert!(bars(&mut t).is_empty());
+    t.text("c").tick(16);
+    assert_eq!(bars(&mut t).len(), 1);
+    // Lo mueve un script, sin mas cambios.
+    t.js("w.getSelection().collapse(d.body.firstChild, 0); 0");
+    t.tick(16);
+    assert_eq!(bars(&mut t), empty);
+    t.input(InputEvent::Focus(false)).tick(16);
+    assert!(bars(&mut t).is_empty(), "sin la ventana delante no hay cursor");
+    t.input(InputEvent::Focus(true)).tick(16);
+    assert_eq!(bars(&mut t), empty);
+    t.click_on("c").tick(16);
+    let page = bars(&mut t);
+    assert!(page.len() == 1 && page[0].1 > empty[0].1 + 40, "solo el del campo: {page:?}");
+}
+
+/// Por donde anda el foco, bajando por los marcos: `f>u`.
+fn walk(t: &mut Test) -> String {
+    t.js("var where = x => { var e = x.activeElement; return e.localName === 'iframe' ? e.id + '>' + where(e.contentDocument) : e.id || e.localName }; where(document)")
+}
+
+/// Pulsa Tab (o Mayus+Tab) y dice donde queda el foco.
+fn tabbed(t: &mut Test, back: bool) -> String {
+    t.key_with(Key::Tab, Modifiers { shift: back, ..Default::default() }).tick(16);
+    walk(t)
+}
+
+/// El tabulador entra en un marco en blanco, recorre lo de dentro y sale por los dos lados, tambien
+/// hacia un marco hermano y por uno vacio, como en Chrome.
+#[test]
+fn tab_walks_into_blank_frames_and_out_by_both_ends() {
+    let mut t = tabbing_editor();
+    t.js("document.body.insertAdjacentHTML('afterbegin', '<input id=p0>'); d.body.contentEditable = 'false'; \
+          d.body.innerHTML = '<a id=l href=#>l</a><input id=u>'; \
+          f.insertAdjacentHTML('afterend', '<iframe id=g></iframe><iframe id=h></iframe>'); \
+          g.contentDocument.body.innerHTML = '<input id=v>'; h.contentDocument.body.innerHTML = ''; p0.focus(); 0");
+    t.paint();
+    let forward: Vec<String> = (0..5).map(|_| tabbed(&mut t, false)).collect();
+    assert_eq!(forward, ["f>l", "f>u", "g>v", "h>body", "c"]);
+    let back: Vec<String> = (0..5).map(|_| tabbed(&mut t, true)).collect();
+    assert_eq!(back, ["h>body", "g>v", "f>u", "f>l", "p0"]);
+    assert_eq!(t.value("c"), "");
+    // Al salir, los avisos como en Chrome: el elemento, su ventana, la pagina y el campo.
+    t.js("u = d.getElementById('u'); g.remove(); h.remove(); u.focus(); r.length = 0; 0");
+    t.key(Key::Tab);
+    assert_eq!(heard(&mut t), "frame blur u; frame focusout u; frame blur win; page focus win; page focus c; page focusin c");
+    assert_eq!(t.js("[document.hasFocus(), d.hasFocus()].join()"), "true,false");
+    // Desde un marco que es lo ultimo se sale de la pestana, y de vuelta se entra en el por el
+    // final.
+    t.js("c.remove(); u.focus(); 0");
+    t.key(Key::Tab);
+    assert_eq!(t.page.take_tab_step(), Some(TabStep::Out));
+    assert_eq!(walk(&mut t), "body");
+    assert_eq!(t.page.tab_enter(&mut t.host, None, false, true), TabStep::Stayed);
+    assert_eq!(walk(&mut t), "f>u");
+}
+
+/// Si un oyente del marco devuelve el foco a la pagina al entrar con el tabulador, se queda en ella.
+#[test]
+fn a_handler_that_takes_the_focus_back_stops_tab_at_the_frame_door() {
+    let mut t = tabbing_editor();
+    t.js("d.body.contentEditable = 'false'; d.body.innerHTML = '<input id=u>'; c.focus(); w.addEventListener('focus', () => c.focus()); 0");
+    t.paint();
+    assert_eq!(tabbed(&mut t, true), "c");
+    assert_eq!(t.js("[d.activeElement.localName, d.hasFocus()].join()"), "body,false");
+}
+
+/// Un editor que anula Tab se lo queda: ni sale el foco ni deja de escribirse en el.
+#[test]
+fn a_blank_editor_that_cancels_tab_keeps_it() {
+    for (listener, after) in [("e.key === 'Tab' && e.preventDefault()", ["f>body", "f>body"]), ("", ["c", "f>body"])] {
+        let mut t = tabbing_editor();
+        t.js(&format!("d.body.addEventListener('keydown', e => {{ {listener} }}); d.body.focus(); 0"));
+        t.paint();
+        assert_eq!(tabbed(&mut t, false), after[0], "{listener}");
+        assert_eq!(tabbed(&mut t, true), after[1], "{listener}");
+        // Como en Chrome, el cuerpo al que llega el tabulador no lleva anillo.
+        assert_eq!(t.js("w.getComputedStyle(d.body).outlineStyle"), "none", "{listener}");
+        t.text("x");
+        assert_eq!(t.js("d.body.textContent + '|' + document.getElementById('c').value"), "x|", "{listener}");
+    }
+}
+
+/// El centro de `inner`, en el documento del marco `id` de `f`, en la ventana.
+fn inside_both(t: &mut Test) -> (i32, i32) {
+    let at = t.js("var q = e => e.getBoundingClientRect(), a = q(f), b = q(i); [a.x + 6 + b.x + 30, a.y + 6 + b.y + 20].map(Math.round).join(' ')");
+    let at: Vec<i32> = at.split(' ').filter_map(|x| x.parse().ok()).collect();
+    (at[0], at[1])
+}
+
+/// Un marco en blanco dentro de otro: se pulsa, se escribe, el foco vuelve a la pagina y quitar el
+/// de en medio deja las teclas sin destino en los marcos.
+#[test]
+fn a_blank_frame_inside_another_is_typed_into_and_left() {
+    const NEST: &str = "f.style.width = '300px'; f.style.height = '150px'; d.body.contentEditable = 'false'; \
+        d.body.innerHTML = '<iframe id=i style=\"width:200px;height:80px;border:0\"></iframe>'; \
+        var i = d.getElementById('i'), e = i.contentDocument; e.body.contentEditable = 'true'; 0";
+    let mut t = tabbing_editor();
+    t.js(NEST);
+    t.paint();
+    let (x, y) = inside_both(&mut t);
+    t.click(x, y).text("hola").tick(16);
+    assert_eq!(walk(&mut t), "f>i>body");
+    assert_eq!(t.js("[e.body.textContent, d.body.textContent, document.hasFocus(), d.hasFocus(), e.hasFocus()].join()"), "hola,,true,true,true");
+    assert_eq!(bars(&mut t).len(), 1, "el cursor de dentro de los dos");
+    t.tick(600);
+    assert!(bars(&mut t).is_empty());
+    t.click_on("c").text("x");
+    assert_eq!((t.value("c").as_str(), walk(&mut t).as_str()), ("x", "c"));
+    assert_eq!(t.js("[e.body.textContent, d.hasFocus(), e.hasFocus()].join()"), "hola,false,false");
+    let (x, y) = inside_both(&mut t);
+    t.click(x, y).text("!");
+    assert_eq!(t.js("e.body.textContent.length"), "5");
+    // El tabulador entra hasta el de dentro y sale.
+    t.js("e.body.contentEditable = 'false'; e.body.innerHTML = '<input id=z>'; c.value = ''; c.focus(); 0");
+    t.paint();
+    assert_eq!(tabbed(&mut t, true), "f>i>z");
+    assert_eq!(tabbed(&mut t, false), "c");
+    // Se quita el de en medio con el teclado dentro: tambien desde un oyente de la tecla.
+    for listener in [false, true] {
+        let mut t = editor();
+        t.js(NEST);
+        t.paint();
+        let (x, y) = inside_both(&mut t);
+        t.click(x, y).text("a");
+        if listener {
+            t.js("e.addEventListener('keydown', () => f.remove()); 0");
+            t.key(Key::Other).text("z");
+        } else {
+            t.js("f.remove(); 0");
+            t.text("z");
+        }
+        t.tick(16);
+        assert_eq!((t.value("c").as_str(), walk(&mut t).as_str()), ("", "body"), "{listener}");
+        assert_eq!(t.js("document.hasFocus()"), "true");
+        assert!(bars(&mut t).is_empty());
+    }
+}
+
+/// Teclear en un editor de un marco es un gesto del usuario como en la pagina: la ventana que se
+/// pide entonces se abre; sin gesto, no.
+#[test]
+fn typing_in_a_blank_editor_is_a_gesture_that_opens_a_window() {
+    let mut t = editor();
+    t.js("d.body.addEventListener('keydown', () => w.eval(\"open('https://example.test/k')\")); d.body.focus(); \
+          w.eval(\"open('https://example.test/s')\"); d.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'x' })); 0");
+    let gestures = |t: &mut Test| opened(t).iter().map(|o| o.1).collect::<Vec<_>>();
+    assert_eq!(gestures(&mut t), [false, false]);
+    t.key(Key::Other);
+    assert_eq!(gestures(&mut t), [true]);
 }

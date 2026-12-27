@@ -881,15 +881,35 @@ pub(crate) fn paint_scrollbars(p: &mut Painter, n: NodeId, rect: LRect, _st: &Co
 /// Lo desplegado y el aviso de validacion, encima de todo.
 /// El cursor de un editable: encima de todo, recortado por los contenedores que lo recortan.
 fn paint_edit_caret(p: &mut Painter) {
-    let (v, doc) = (p.v, p.doc);
-    let Some(s) = v.selection.filter(|s| s.is_empty() && v.ui.edit_host.is_some() && v.ui.caret_on && v.ui.window_focus) else { return };
-    if !s.focus.valid(doc) {
+    let v = p.v;
+    if v.ui.edit_host.is_none() || !v.ui.caret_on || !v.ui.window_focus {
         return;
     }
-    let Some(c) = sillar_editing::caret::caret_rect(doc, &v.layout, s.focus) else { return };
-    let element = if doc.element(s.focus.node).is_some() { Some(s.focus.node) } else { doc.get(s.focus.node).and_then(|n| n.parent()) };
-    let Some(element) = element else { return };
-    let Some(st) = v.styles.style(element) else { return };
+    let Some((c, ink, fixed)) = edit_caret(v, p.doc) else { return };
+    if fixed {
+        p.rec.push_space(Space::Fixed);
+    }
+    caret_bar(p, c, ink);
+    if fixed {
+        p.rec.pop();
+    }
+}
+
+/// La caja del cursor `c`, en px CSS.
+pub(crate) fn caret_bar(p: &mut Painter, c: LRect, ink: Color) {
+    let c = p.scaled(c);
+    // En una linea de escritura vertical el cursor va tumbado: tiene ancho y no alto.
+    let (w, h) = if c.h == 0.0 && c.w > 0.0 { (c.w.round(), p.line(1.0)) } else { (p.line(1.0), c.h.round()) };
+    p.rec.rect(Rect::new(c.x.round(), c.y.round(), w, h), ink);
+}
+
+/// Donde iria el cursor de la seleccion de `v`, su tinta y si va fijo; `None` si no lo hay o lo
+/// recorta quien lo contiene.
+pub(crate) fn edit_caret(v: &View, doc: &Document) -> Option<(LRect, Color, bool)> {
+    let s = v.selection.filter(|s| s.is_empty() && s.focus.valid(doc))?;
+    let c = sillar_editing::caret::caret_rect(doc, &v.layout, s.focus)?;
+    let element = if doc.element(s.focus.node).is_some() { Some(s.focus.node) } else { doc.get(s.focus.node).and_then(|n| n.parent()) }?;
+    let st = v.styles.style(element)?;
     let mut fixed = false;
     for a in std::iter::successors(Some(element), |a| doc.flat_parent(*a)).take(256) {
         let Some(s) = v.styles.style(a) else { continue };
@@ -899,23 +919,14 @@ fn paint_edit_caret(p: &mut Painter) {
             && doc.element(a).is_some_and(|e| !e.is_html("body"))
             && v.layout.bounding_client_rect(a).is_some_and(|b| c.y + c.h <= b.y || c.y >= b.bottom() || c.x < b.x || c.x > b.right())
         {
-            return;
+            return None;
         }
     }
     let ink = match &st.inherited.caret_color {
         AutoColor::Color(k) => util::color(st.resolve_color(k)),
         AutoColor::Auto => util::color(st.resolve_color(&sillar_css::Color::Current)),
     };
-    if fixed {
-        p.rec.push_space(Space::Fixed);
-    }
-    let c = p.scaled(c);
-    // En una linea de escritura vertical el cursor va tumbado: tiene ancho y no alto.
-    let (w, h) = if c.h == 0.0 && c.w > 0.0 { (c.w.round(), p.line(1.0)) } else { (p.line(1.0), c.h.round()) };
-    p.rec.rect(Rect::new(c.x.round(), c.y.round(), w, h), ink);
-    if fixed {
-        p.rec.pop();
-    }
+    Some((c, ink, fixed))
 }
 
 pub(crate) fn paint_overlays(p: &mut Painter) {

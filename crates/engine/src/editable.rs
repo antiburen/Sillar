@@ -37,27 +37,28 @@ fn in_word(c: Option<char>) -> bool {
     c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '\'')
 }
 
+/// El editable que contiene a `n`: el ancestro editable mas alto sin salir de lo editable.
+pub(crate) fn editing_host(doc: &Document, n: NodeId) -> Option<NodeId> {
+    let design = doc.design_mode;
+    let start = if doc.element(n).is_some() { n } else { doc.get(n)?.parent()? };
+    let mut host = None;
+    for e in std::iter::once(start).chain(doc.ancestors(start)).take(MAX_DEPTH) {
+        if doc.element(e).is_none() || !editable(doc, e, design) {
+            break;
+        }
+        host = Some(e);
+        // En `designMode` se edita el cuerpo, no la raiz.
+        if design && doc.element(e).is_some_and(|x| x.is_html("body")) {
+            break;
+        }
+    }
+    host
+}
+
 impl Doc {
-    /// El editable que contiene a `n`: el ancestro editable mas alto sin salir de lo editable.
+    /// El de [`editing_host`]; sin scripts no hay nada editable.
     pub(crate) fn editing_host_of(&self, n: NodeId) -> Option<NodeId> {
-        if !self.dom.scripted() {
-            return None;
-        }
-        let doc = self.dom.doc();
-        let design = doc.design_mode;
-        let start = if doc.element(n).is_some() { n } else { doc.get(n)?.parent()? };
-        let mut host = None;
-        for e in std::iter::once(start).chain(doc.ancestors(start)).take(MAX_DEPTH) {
-            if doc.element(e).is_none() || !editable(doc, e, design) {
-                break;
-            }
-            host = Some(e);
-            // En `designMode` se edita el cuerpo, no la raiz.
-            if design && doc.element(e).is_some_and(|x| x.is_html("body")) {
-                break;
-            }
-        }
-        host
+        self.dom.scripted().then(|| editing_host(self.dom.doc(), n)).flatten()
     }
 
     /// El editable que recibe el teclado: el de la seleccion, si es el que tiene el foco.

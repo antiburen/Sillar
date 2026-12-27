@@ -5,8 +5,10 @@
 //! pagina: mientras, la vista prestada es la del documento en blanco.
 
 use super::*;
+use crate::selection::Selection;
 use crate::view::{Env, FRAME_SHAPE_CACHE};
 use sillar_css::values::Visibility;
+use sillar_editing::point::Point;
 use w::{FrameStep, FrameView, Host};
 
 impl Bridge {
@@ -32,12 +34,12 @@ impl Bridge {
             && parent.frames.get(&last.element).is_some_and(|c| c.0 == last.document)
             && let Some((document, view)) = parent.frames.remove(&last.element)
         {
-            let picture = view.blank.picture;
+            let seen = (view.blank.picture, view.blank.caret);
             *self.view.borrow_mut() = Some(view);
             f(&mut FrameBridge(self));
             if let Some(view) = self.view.borrow_mut().take() {
                 // Se ve distinto: quien lo contiene se vuelve a grabar.
-                parent.canvas.stale |= view.blank.picture != picture;
+                parent.canvas.stale |= (view.blank.picture, view.blank.caret) != seen;
                 parent.frames.insert(last.element, (document, view));
             }
         }
@@ -91,6 +93,7 @@ impl View {
             }
             _ => {
                 let mut view = View::with_shape_cache(env, &self.shared.base(), FRAME_SHAPE_CACHE);
+                view.blank.inner = true;
                 view.restrict_blank_styles(policies);
                 let sheets: Vec<NodeId> = inner.descendants(inner.root()).filter(|n| inner.element(*n).is_some_and(|e| e.is_style())).collect();
                 for n in sheets {
@@ -242,8 +245,10 @@ impl FrameView for FrameBridge<'_> {
     fn style_attr_applied(&mut self, doc: &Document, node: NodeId) -> bool {
         self.0.style_attr_applied(doc, node)
     }
-    fn prepare_paint(&mut self, doc: &Document) {
-        self.0.view((), |v, now| v.prepare_picture(doc, now));
+    fn prepare_paint(&mut self, doc: &Document, selection: Option<((NodeId, u32), (NodeId, u32))>) {
+        let point = |p: (NodeId, u32)| Point::new(p.0, p.1);
+        let selection = selection.map(|(a, f)| Selection { anchor: point(a), focus: point(f) });
+        self.0.view((), |v, now| v.prepare_picture(doc, selection, now));
     }
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>) {
         self.0.view((), |v, _| v.blank_focus_changed(doc, node));

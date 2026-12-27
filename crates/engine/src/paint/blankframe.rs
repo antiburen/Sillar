@@ -7,13 +7,15 @@
 //! el elemento. Solo se vuelve a grabar la pagina cuando lo de dentro se ve distinto.
 
 use super::Painter;
+use crate::controls;
 use crate::page::Doc;
+use crate::selection::Selection;
 use crate::view::View;
 use sillar_css::ComputedStyle;
 use sillar_dom::{Document, NodeId};
 use sillar_engine_paint::content_radii;
 use sillar_gfx::{Color, IRect};
-use sillar_layout::{PaintItem, PaintKind};
+use sillar_layout::{PaintItem, PaintKind, Rect};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -36,6 +38,10 @@ pub(crate) struct Blank {
     /// Lo de `CSS.highlights` de los documentos en blanco de dentro, por los elementos que llevan
     /// a cada uno.
     pub highlights: sillar_engine_highlight::Frames,
+    /// En la vista de un documento en blanco: donde va su cursor, o el de uno de dentro. Lo pinta
+    /// la pagina sobre su hueco, para que parpadear no la regrabe a ella.
+    pub caret: Option<(Rect, Color)>,
+    pub inner: bool,
 }
 
 impl Blank {
@@ -64,7 +70,8 @@ pub(super) fn paint(p: &mut Painter, n: NodeId, i: &PaintItem, st: &ComputedStyl
     let inner = dark(child.root.and_then(|r| child.styles.style(r)).as_deref(), child.env.dark);
     let backdrop = (inner != dark(Some(st), v.env.dark)).then(|| if inner { Color::rgb(18, 18, 18) } else { Color::WHITE });
     let frame = child.canvas.frame.as_ref().filter(|f| !f.marks.is_empty());
-    if backdrop.is_none() && frame.is_none() {
+    let caret = child.blank.caret.filter(|_| !v.blank.inner && v.ui.focus == Some(n) && v.ui.caret_on && v.ui.window_focus);
+    if backdrop.is_none() && frame.is_none() && caret.is_none() {
         return;
     }
     p.rec.push_clip(r, content_radii(st, i.rect, p.s));
@@ -76,6 +83,9 @@ pub(super) fn paint(p: &mut Painter, n: NodeId, i: &PaintItem, st: &ComputedStyl
         // La foto del marco esta en sus pixeles de pantalla; el papel tiene los suyos.
         let k = if v.printing { p.s / child.env.px() } else { 1.0 };
         p.rec.embed(&f.list, r, (k, k), id);
+    }
+    if let Some((c, ink)) = caret {
+        controls::caret_bar(p, Rect::new(i.rect.x + c.x, i.rect.y + c.y, c.w, c.h), ink);
     }
     p.rec.pop();
 }
@@ -115,9 +125,14 @@ impl View {
     }
 
     /// Pone al dia la lista de la vista de un documento en blanco, `doc`.
-    pub(crate) fn prepare_picture(&mut self, doc: &Document, now: Instant) {
+    pub(crate) fn prepare_picture(&mut self, doc: &Document, selection: Option<Selection>, now: Instant) {
+        // Un script pudo moverla sin que la vista lo sepa.
+        if selection != self.selection {
+            (self.selection, self.canvas.stale) = (selection, true);
+        }
         self.flush(doc, now);
         self.update_timelines(doc, now);
+        self.blank.caret = self.inner_caret(doc);
         if !self.canvas.stale && self.canvas.frame.is_some() {
             return;
         }
@@ -138,6 +153,29 @@ impl View {
     }
 }
 
+impl View {
+    /// El cursor de este documento, si es el que escribe, o el del marco de dentro con el foco.
+    fn inner_caret(&self, doc: &Document) -> Option<(Rect, Color)> {
+        let focus = self.ui.focus;
+        if let Some((n, (c, ink))) = focus.and_then(|n| Some((n, self.frames.get(&n)?.1.blank.caret?))) {
+            let of_n = |i: &&PaintItem| matches!(i.kind, PaintKind::Replaced) && self.layout.paint_source(i).is_some_and(|s| s.0 == n);
+            let b = self.layout.paint().iter().find(of_n)?.rect;
+            return b.contains(b.x + c.x, b.y + c.y).then_some((Rect::new(b.x + c.x, b.y + c.y, c.w, c.h), ink));
+        }
+        let host = crate::editable::editing_host(doc, self.selection?.focus.node)?;
+        let writes = match focus {
+            Some(f) => self.shared.forms.borrow().kind(f).is_none() && crate::editable::editing_host(doc, f) == Some(host),
+            None => doc.design_mode,
+        };
+        writes.then(|| controls::edit_caret(self, doc)).flatten().map(|(c, ink, _)| (c, ink))
+    }
+
+    /// El elemento con foco es un marco en blanco con cursor.
+    pub(crate) fn frame_caret(&self) -> bool {
+        self.ui.focus.and_then(|n| self.frames.get(&n)).is_some_and(|f| f.1.blank.caret.is_some())
+    }
+}
+
 impl Doc {
     /// Antes de pintar: los documentos en blanco de los marcos ponen al dia lo que se ve de
     /// ellos. Solo si alguno cambio o se anima, o si la pagina pudo mover sus huecos; mientras
@@ -145,7 +183,9 @@ impl Doc {
     pub(crate) fn prepare_blank_frames(&mut self) {
         let v = &mut self.view;
         let passes = (v.layout_passes, v.style_gen);
-        if !v.blank.content || !(v.blank.dirty || v.blank.animating || v.blank.seen != passes) {
+        // Con el teclado dentro tambien: un script puede mover el cursor sin cambiar nada mas.
+        let typing = v.ui.focus.is_some_and(|n| v.frames.contains_key(&n));
+        if !v.blank.content || !(v.blank.dirty || v.blank.animating || v.blank.seen != passes || typing) {
             return;
         }
         (v.blank.dirty, v.blank.seen) = (false, passes);

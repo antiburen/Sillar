@@ -129,6 +129,7 @@ rt { display: ruby-text; font-size: 50%; }
 :link, :visited { text-decoration: underline; cursor: pointer; }
 
 :focus-visible { outline: auto; }
+html:focus-visible, body:focus-visible { outline: none; }
 
 mark { background: Mark; color: MarkText; }
 

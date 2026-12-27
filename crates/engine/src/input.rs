@@ -138,6 +138,8 @@ pub(crate) struct InputState {
     pub goal_x: Option<f32>,
     /// Adonde llevo el ultimo Tab, hasta que el anfitrion lo recoge (ver `tab`).
     pub tab_step: Option<crate::host::TabStep>,
+    /// El tabulador salio de un marco en blanco, hacia delante o hacia atras.
+    pub tab_out: Option<bool>,
     /// El marco con documento en blanco sobre el que esta el raton.
     inside: Option<sillar_webapi::FrameStep>,
     /// Aquel en el que se pulso el boton izquierdo: recibe el raton hasta que se suelte.
@@ -367,6 +369,7 @@ impl Doc {
         self.view.ui.caret_on = true;
         self.caret_at = self.now() + Duration::from_millis(530);
         self.view.canvas.stale = true;
+        self.light_frame_caret();
     }
 
     // --- Raton ---
