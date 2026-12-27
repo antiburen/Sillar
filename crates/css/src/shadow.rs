@@ -2,6 +2,7 @@
 //! raices que usan las mismas (los componentes repetidos comparten sus hojas).
 
 use crate::device::Device;
+use crate::properties::{NameScope, RuleTree};
 use crate::stylesheet::StyleSheet;
 use crate::stylist::{Origin, Stylist};
 use crate::util::FastMap;
@@ -93,6 +94,31 @@ impl Scoped {
             self.built.insert(r, st);
         }
     }
+}
+
+/// El arbol del anfitrion de la sombra `root`: otra de sombra o el documento.
+pub(crate) fn outer_tree(doc: &Document, root: NodeId) -> NodeId {
+    doc.shadow_host(root).and_then(|h| doc.containing_shadow_root(h)).unwrap_or_else(|| doc.root())
+}
+
+/// El arbol (su raiz: una de sombra o el documento) de la regla que dio a `node` un nombre con
+/// alcance de arbol (css-scoping-1).
+pub fn name_tree(doc: &Document, node: NodeId, scope: NameScope) -> NodeId {
+    let NameScope { inherited, tree } = scope;
+    let element = (0..inherited).try_fold(node, |n, _| doc.flat_parent(n));
+    let root = element.and_then(|element| match tree {
+        RuleTree::Own => doc.containing_shadow_root(element),
+        RuleTree::Shadow => doc.shadow_root(element),
+        RuleTree::Outer(more) => doc.containing_shadow_root(element).map(|own| (0..=more).fold(own, |r, _| outer_tree(doc, r))),
+        RuleTree::Slot(n) => std::iter::successors(doc.assigned_slot(element), |&s| doc.assigned_slot(s)).nth(n.into()).map(|s| doc.root_of(s)),
+    });
+    root.unwrap_or_else(|| doc.root())
+}
+
+/// Si desde el arbol `from` se ve un nombre declarado en el arbol `declared`: el suyo o uno de los
+/// de sus anfitriones (lo que la norma llama emparejar sin exigir el mismo arbol).
+pub fn tree_sees(doc: &Document, from: NodeId, declared: NodeId) -> bool {
+    declared == doc.root() || std::iter::successors(Some(from), |&r| (r != doc.root()).then(|| outer_tree(doc, r))).any(|r| r == declared)
 }
 
 /// Numero de limites de sombra entre el arbol de `root` y el documento (0 para el documento).

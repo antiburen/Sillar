@@ -1,7 +1,7 @@
 //! Motor de estilos: mantiene las hojas, calcula el estilo de cada elemento y recalcula solo
 //! lo afectado por cada cambio. Todos los recorridos del arbol usan pilas explicitas.
 
-use crate::cascade::{AnimatedCustom, Applied, CascadeEnv, ElementInput, Scratch, cascade};
+use crate::cascade::{AnimatedCustom, Applied, CascadeEnv, ElementInput, NameFrom, Scratch, cascade};
 use crate::color::AbsColor;
 use crate::context::ElementCx;
 use crate::custom::CustomMap;
@@ -11,10 +11,11 @@ use crate::hints::{picks_by_media, picture_of, presentational_hints};
 use crate::limits::*;
 use crate::matching::{ElementState, MatchContext, Names, SIB_ADJACENT, SIB_BACKWARD, SIB_FORWARD, StateFlags, VisitedMode};
 use crate::media::ContainerCondition;
-use crate::properties::{ComputedStyle, Font, LonghandId, NameScope, PropertyValue, RuleTree};
+use crate::properties::{ComputedStyle, Font, LonghandId, NameScope, NameScopes, PropertyValue, RuleTree};
 use crate::registered::{Registration, Registry, UrlResolver};
 use crate::scope::{RootCache, Scopes};
 use crate::selector::PseudoElement;
+use crate::shadow::{name_tree, outer_tree};
 use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
 use crate::stylist::*;
 use crate::util::{FastHasher, FastMap};
@@ -115,7 +116,7 @@ struct CacheEntry {
     var_refs: crate::custom::VarRefs,
     own_vars: Option<crate::cascade::OwnVars>,
     declared_indep: u8,
-    name_from: Option<(u32, bool)>,
+    name_from: NameFrom,
 }
 
 /// Estilos ya calculados, por el conjunto de declaraciones aplicadas y el estilo del padre.
@@ -442,20 +443,26 @@ impl ImplicitRoots {
     }
 }
 
-/// Anota en el estilo de que arbol salio su `animation-name`. La mayoria lo tiene del propio y
-/// no cambia nada.
-fn scoped_name(mut style: Rc<ComputedStyle>, from: Option<(u32, bool)>, applied: &[Applied], input: &ElementInput) -> Rc<ComputedStyle> {
-    let scope = match from {
+/// Anota en el estilo de que arbol salio cada uno de sus nombres con alcance de arbol. Casi
+/// siempre es el propio y no cambia nada: el estilo que llega sigue siendo el mismo, y compartido.
+fn scoped_names(mut style: Rc<ComputedStyle>, from: &NameFrom, applied: &[Applied], input: &ElementInput) -> Rc<ComputedStyle> {
+    let parent = input.parent.map_or_else(NameScopes::default, |p| p.name_scopes);
+    let scope = |from: Option<(u32, bool)>, parent: NameScope| match from {
         None => NameScope::default(),
         // El de un pseudoelemento hereda de su propio elemento: no hay que subir.
-        Some((_, true)) => input.parent.map_or_else(NameScope::default, |p| {
-            let s = p.animation_scope;
-            NameScope { inherited: s.inherited.saturating_add(u8::from(!input.pseudo)), ..s }
-        }),
+        Some((_, true)) => NameScope { inherited: parent.inherited.saturating_add(u8::from(!input.pseudo)), ..parent },
         Some((at, false)) => NameScope { inherited: 0, tree: applied.get(at as usize).map_or_else(RuleTree::default, |a| a.tree) },
     };
-    if style.animation_scope != scope {
-        Rc::make_mut(&mut style).animation_scope = scope;
+    let [animation_name, animation_timeline, view_transition_name, scroll_timeline_name, view_timeline_name] = *from;
+    let scopes = NameScopes {
+        animation_name: scope(animation_name, parent.animation_name),
+        animation_timeline: scope(animation_timeline, parent.animation_timeline),
+        view_transition_name: scope(view_transition_name, parent.view_transition_name),
+        scroll_timeline_name: scope(scroll_timeline_name, parent.scroll_timeline_name),
+        view_timeline_name: scope(view_timeline_name, parent.view_timeline_name),
+    };
+    if style.name_scopes != scopes {
+        Rc::make_mut(&mut style).name_scopes = scopes;
     }
     style
 }
@@ -771,13 +778,15 @@ impl<'a> Pass<'a> {
             self.scratch.own_vars = e.own_vars.clone();
             self.scratch.declared_indep = e.declared_indep;
             self.scratch.name_from = e.name_from;
-            return scoped_name(e.style.clone(), e.name_from, applied, input);
+            // Con los mismos alcances es el mismo estilo: componentes iguales lo comparten.
+            return scoped_names(e.style.clone(), &e.name_from, applied, input);
         }
         let mut style = cascade(applied, input, &self.env, &mut self.scratch);
         for recent in &self.cache.recent {
             style.share_groups(recent);
         }
-        let style = Rc::new(style);
+        // Se guarda ya con sus alcances, para que los aciertos no tengan que copiarlo.
+        let style = scoped_names(Rc::new(style), &self.scratch.name_from, applied, input);
         if self.cache.recent.len() >= RECENT_STYLES {
             self.cache.recent.pop_front();
         }
@@ -799,7 +808,7 @@ impl<'a> Pass<'a> {
             };
             self.cache.map.insert(key, entry);
         }
-        scoped_name(style, self.scratch.name_from, applied, input)
+        style
     }
 
     /// Calcula el estilo de un elemento y de sus pseudoelementos.
@@ -2989,20 +2998,12 @@ impl StyleEngine {
     /// el de un pseudoelemento suyo: primero en el arbol de la regla que lo declaro y despues en
     /// los de sus anfitriones, hasta el documento (css-scoping-1, nombres de arbol).
     pub fn keyframes_for(&self, doc: &Document, node: NodeId, style: &ComputedStyle, name: &str) -> Option<Rc<KeyframesRule>> {
-        let NameScope { inherited, tree } = style.animation_scope;
-        let element = (0..inherited).try_fold(node, |n, _| doc.flat_parent(n))?;
-        let outer = |root: NodeId| doc.shadow_host(root).and_then(|h| doc.containing_shadow_root(h));
-        let mut root = match tree {
-            RuleTree::Own => doc.containing_shadow_root(element),
-            RuleTree::Shadow => doc.shadow_root(element),
-            RuleTree::Outer(more) => doc.containing_shadow_root(element).and_then(|own| (0..=more).try_fold(own, |r, _| outer(r))),
-            RuleTree::Slot(n) => std::iter::successors(doc.assigned_slot(element), |&s| doc.assigned_slot(s)).nth(n.into()).map(|s| doc.root_of(s)),
-        };
-        while let Some(r) = root.filter(|r| *r != doc.root()) {
-            if let Some(rule) = self.scoped.built.get(&r).and_then(|s| s.keyframes.get(name)) {
+        let mut root = name_tree(doc, node, style.name_scopes.animation_name);
+        while root != doc.root() {
+            if let Some(rule) = self.scoped.built.get(&root).and_then(|s| s.keyframes.get(name)) {
                 return Some(rule.clone());
             }
-            root = outer(r);
+            root = outer_tree(doc, root);
         }
         self.keyframes(name)
     }

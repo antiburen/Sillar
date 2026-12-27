@@ -50,6 +50,7 @@ pub use registered::{RegisterError, Registration, Registry, Syntax, UrlResolver}
 pub use selector::{
     AttrOp, AttrSelector, Combinator, Compound, Nth, NthKind, PseudoClass, PseudoElement, RelativeSelector, Selector, SelectorList, Simple, parse_selector_list,
 };
+pub use shadow::{name_tree, tree_sees};
 pub use shorthand::ShorthandId;
 pub use stylesheet::{
     CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PropertyRule,

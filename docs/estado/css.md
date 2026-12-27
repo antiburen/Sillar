@@ -69,7 +69,10 @@ no: lo lee quien lo dibuja).
 Transiciones de vista del mismo documento (`document.startViewTransition`, `ViewTransition` con
 `updateCallbackDone`, `ready`, `finished`, `skipTransition`, `types`, `transitionRoot` y `waitUntil`; `:active-view-transition` y `-type()`;
 `view-transition-name` (con `match-element`), `view-transition-class` y los pseudoelementos `::view-transition*` con sus animaciones por
-defecto). Las fases, la hoja y la composición están en `rsm-view-transition`; el guion, en
+defecto). Los nombres son de árbol: la transición del documento solo toma los que da una regla suya (también con
+`::part()`), no los de las hojas o el `style` de una sombra, `match-element` incluido (Chrome sí toma este). Los de
+`scroll-timeline` y `view-timeline` se ven desde su árbol y los de dentro (Chrome los ve también desde fuera).
+Las fases, la hoja y la composición están en `rsm-view-transition`; el guion, en
 `rsm-webapi-view-transition`. La imagen de antes no es un mapa de bits sino las órdenes de pintado del elemento,
 grabadas quietas (el vídeo como imagen, los lienzos WebGL que van como capa, copiados) y sin los efectos ni recortes
 de sus antepasados; los elementos vivos de después se pintan en su grupo. Mientras se cambia el documento la pantalla

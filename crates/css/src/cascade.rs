@@ -130,6 +130,10 @@ pub(crate) struct ElementInput<'a> {
 /// Nombre y valor computado de una propiedad personalizada animada.
 pub type AnimatedCustom = (Rc<str>, Option<Rc<str>>);
 
+/// Para cada propiedad de `NameScopes`, en su orden, la declaracion que gano (su puesto en la
+/// lista aplicada) y si decia `inherit`.
+pub(crate) type NameFrom = [Option<(u32, bool)>; 5];
+
 /// Memoria de trabajo que se reutiliza entre elementos.
 pub(crate) struct Scratch {
     floors: Vec<Option<Floor>>,
@@ -147,7 +151,7 @@ pub(crate) struct Scratch {
     pub(crate) declared_indep: u8,
     /// Que entrada de las aplicadas dio `animation-name` en la ultima cascada, y si fue con
     /// `inherit`.
-    pub(crate) name_from: Option<(u32, bool)>,
+    pub(crate) name_from: NameFrom,
 }
 
 /// Propiedades heredadas que nada mas usa al calcular (como las "independent inherited
@@ -169,7 +173,7 @@ impl Default for Scratch {
             var_refs: crate::custom::VarRefs::None,
             own_vars: None,
             declared_indep: 0,
-            name_from: None,
+            name_from: NameFrom::default(),
         }
     }
 }
@@ -673,7 +677,7 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     let mut rank = 0;
     let (mut var_list, mut var_all) = (Vec::new(), false);
     scratch.touched.clear();
-    scratch.name_from = None;
+    scratch.name_from = NameFrom::default();
     for (at, a) in applied.iter().enumerate() {
         for d in a.block.declarations().iter().rev().filter(|d| d.important == a.important) {
             let floor_of = |k: &CssWide| match k {
@@ -705,8 +709,17 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
                         var_list.extend(r.deps.iter().map(|n| crate::custom::var_hash(n)));
                     }
                     winners.set(*l, w);
-                    if *l == LonghandId::animation_name {
-                        scratch.name_from = Some((at as u32, matches!(d.value, Value::Wide(CssWide::Inherit))));
+                    // El orden es el de `NameScopes`.
+                    let named = match *l {
+                        LonghandId::animation_name => 0,
+                        LonghandId::animation_timeline => 1,
+                        LonghandId::view_transition_name => 2,
+                        LonghandId::scroll_timeline_name => 3,
+                        LonghandId::view_timeline_name => 4,
+                        _ => usize::MAX,
+                    };
+                    if let Some(from) = scratch.name_from.get_mut(named) {
+                        *from = Some((at as u32, matches!(d.value, Value::Wide(CssWide::Inherit))));
                     }
                 }
                 DeclId::Custom(name) => {

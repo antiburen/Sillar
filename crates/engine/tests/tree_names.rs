@@ -148,3 +148,57 @@ fn cssom_edits_of_keyframes_redo_the_running_animations() {
     }
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Los de la transicion de vista del documento (css-view-transitions-1: solo cuentan los que la
+/// propia hoja del documento da, tambien por `::part()` a traves de varias sombras).
+#[test]
+fn a_view_transition_takes_the_names_of_the_document_tree() {
+    let mut t = page();
+    t.js("
+        css('div { height: 10px } .doc { view-transition-name: en-doc } #h::part(p) { view-transition-name: por-part }' +
+            '#h::part(deep) { view-transition-name: hondo } .inh { view-transition-name: inherit }', document.head);
+        add(document.body, { 'class': 'doc' });
+        var h = host('h'), s = h.shadowRoot;
+        css(':host { view-transition-name: por-host } .s { view-transition-name: en-sombra } .m { view-transition-name: match-element } ::slotted(div) { view-transition-name: por-slot }', s);
+        add(s, { 'class': 's' });
+        add(s, { 'class': 'm' });
+        add(s, { part: 'p' });
+        add(s, { style: 'view-transition-name: en-style' });
+        add(s, {}, 'slot');
+        add(h, {});
+        var inner = host('', s);
+        inner.setAttribute('exportparts', 'x: deep');
+        add(inner.shadowRoot, { part: 'x' });
+        var names; 0");
+    t.js("document.startViewTransition(() => {}).ready.then(() => names = document.getAnimations().map(a => a.effect.pseudoElement.match(/group\\((.*)\\)/)).filter(m => m).map(m => m[1]).sort().join()); 0");
+    for _ in 0..4 {
+        t.paint();
+        t.tick(16);
+    }
+    assert_eq!(t.js("names"), "en-doc,hondo,por-part,root");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}
+
+/// Los nombres de linea de tiempo se ven desde su arbol y los de dentro, no desde fuera
+/// (css-scoping-1; el grupo resolvio en 2026 que son de arbol).
+#[test]
+fn a_timeline_name_is_not_seen_from_outside_its_tree() {
+    let mut t = page();
+    t.js("
+        css('@keyframes k { from, to { z-index: 1 } } .t { animation: k 1s; animation-timeline: --t }' +
+            '.near { scroll-timeline: --t x } .u { animation: k 1s; animation-timeline: --u }', document.head);
+        // `:host` declara otro con el mismo nombre: desde fuera no se ve.
+        var near = add(document.body, { 'class': 'near' }), h = host('h', near);
+        css(':host { scroll-timeline: --t y }', h.shadowRoot);
+        add(h.shadowRoot, {}, 'slot');
+        var outer = add(h, { 'class': 't' });
+        // Declarado por una sombra en un elemento suyo: lo ranurado dentro no lo ve.
+        var h2 = host('h2');
+        css('.box { scroll-timeline: --u } .in { animation: k 1s; animation-timeline: --u } @keyframes k { from, to { z-index: 1 } }', h2.shadowRoot);
+        var box = add(h2.shadowRoot, { 'class': 'box' });
+        add(box, {}, 'slot');
+        var slotted = add(h2, { 'class': 'u' }), inside = add(box, { 'class': 'in' });
+        var of = e => { var a = e.getAnimations()[0]; return a.timeline ? a.timeline.axis : 'none'; }; 0");
+    assert_eq!(t.js("[of(outer), of(slotted), of(inside)].join()"), "x,none,block");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}

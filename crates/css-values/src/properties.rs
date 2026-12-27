@@ -37,12 +37,22 @@ pub enum RuleTree {
     Slot(u8),
 }
 
-/// Desde donde se busca el nombre de `animation-name`.
+/// Desde donde se busca un nombre con alcance de arbol.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct NameScope {
     /// Antepasados que hay que subir antes: la regla era de uno y el valor se heredo.
     pub inherited: u8,
     pub tree: RuleTree,
+}
+
+/// El [`NameScope`] de cada propiedad que nombra algo propio de un arbol (o lo declara).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct NameScopes {
+    pub animation_name: NameScope,
+    pub animation_timeline: NameScope,
+    pub view_transition_name: NameScope,
+    pub scroll_timeline_name: NameScope,
+    pub view_timeline_name: NameScope,
 }
 
 macro_rules! properties {
@@ -78,8 +88,8 @@ macro_rules! properties {
             /// Propiedades de SVG que la cascada dio a este elemento (un bit por cada una desde
             /// `fill`): quien dibuja un `<use>` hereda las demas de el, no del padre del original.
             pub svg_declared: u64,
-            /// De donde salio `animation-name`: ahi se busca su `@keyframes`.
-            pub animation_scope: NameScope,
+            /// De que arbol salio cada nombre con alcance de arbol.
+            pub name_scopes: NameScopes,
         }
 
         #[repr(u16)]
@@ -174,7 +184,7 @@ macro_rules! properties {
                     explicit_font_size: false,
                     top_layer: 0,
                     svg_declared: 0,
-                    animation_scope: NameScope::default(),
+                    name_scopes: NameScopes::default(),
                 }
             }
 
@@ -188,7 +198,7 @@ macro_rules! properties {
                     explicit_font_size: parent.explicit_font_size,
                     top_layer: 0,
                     svg_declared: 0,
-                    animation_scope: NameScope::default(),
+                    name_scopes: NameScopes::default(),
                 }
             }
 

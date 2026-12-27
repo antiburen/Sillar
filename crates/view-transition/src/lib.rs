@@ -17,7 +17,7 @@ pub use cross::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES, MAX_CAPTURE_PIXELS
 pub use sheet::absent;
 
 use rsm_css::values::{Display, Ident};
-use rsm_css::{StyleEngine, TransitionName};
+use rsm_css::{StyleEngine, TransitionName, name_tree};
 use rsm_dom::{Document, NodeId};
 use rsm_gfx::DisplayList;
 use rsm_layout::{Layout, PaintKind};
@@ -114,10 +114,15 @@ pub struct Transition {
 /// Los elementos con nombre que tienen caja, en orden de pintado.
 pub fn named(doc: &Document, styles: &StyleEngine, layout: &Layout) -> Result<Vec<Named>, Refused> {
     let mut found = Vec::new();
-    for node in doc.descendants(doc.root()) {
+    for node in doc.shadow_including_inclusive_descendants(doc.root()) {
         let Some(st) = styles.style(node) else { continue };
         let Some(Ident(name)) = &st.misc.view_transition_name.0 else { continue };
         if st.layout.display == Display::None || !layout.has_box(node) {
+            continue;
+        }
+        // El nombre es propio de su arbol y la transicion del documento solo atiende a los del
+        // documento (css-view-transitions-1): los de `::part()` si, los de una sombra no.
+        if name_tree(doc, node, st.name_scopes.view_transition_name) != doc.root() {
             continue;
         }
         if found.len() == MAX_NAMES {

@@ -8,7 +8,7 @@
 
 use rsm_anim::anim::{Animations, LinkSource, Measured, NamedRanges, Query, TimelinePosition, TimelineRange, TimelineRef, TimelineSample, TimelineState};
 use rsm_css::values::{AnimationTimeline, AutoLength, RangeBound, Scroller, TimelineAxis, TimelineName, ViewInset};
-use rsm_css::{ComputedStyle, PseudoElement, StyleEngine};
+use rsm_css::{ComputedStyle, NameScope, PseudoElement, StyleEngine, name_tree, tree_sees};
 use rsm_dom::{Document, NodeId};
 use rsm_layout::{Layout, ScrollMetrics, ViewSubject};
 use std::rc::Rc;
@@ -225,39 +225,48 @@ impl Page<'_> {
         subject.map_or(Source::Inactive, |s| Source::View(s, axis, inset))
     }
 
-    /// Con que declara `style` el nombre `name`, si lo declara. Del mismo nombre repetido vale el
-    /// ultimo, y en un mismo elemento el de un desplazamiento gana al de una vista
-    /// (scroll-animations-1 4.2).
-    fn declared(style: Option<&Rc<ComputedStyle>>, name: &str) -> Option<Declared> {
-        let a = &style?.animation;
+    /// Con que declara `style`, el de `node`, el nombre `name`, si lo declara y se ve desde el arbol
+    /// `from`. Del mismo nombre repetido vale el ultimo, y en un mismo elemento el de un
+    /// desplazamiento gana al de una vista (scroll-animations-1 4.2).
+    fn declared(&self, node: NodeId, style: Option<&Rc<ComputedStyle>>, name: &str, from: NodeId) -> Option<Declared> {
+        let style = style?;
+        let a = &style.animation;
+        // Los nombres son de arbol: el de una sombra no se ve desde fuera de ella.
+        let seen = |scope: NameScope| tree_sees(self.doc, from, name_tree(self.doc, node, scope));
         let last = |names: &[TimelineName]| names.iter().rposition(|n| n.0.as_ref().is_some_and(|n| &*n.0 == name));
         let axis = |axes: &[TimelineAxis], i: usize| axes.get(i % axes.len().max(1)).copied().unwrap_or(TimelineAxis::Block);
-        if let Some(i) = last(&a.scroll_timeline_name) {
+        if let Some(i) = last(&a.scroll_timeline_name).filter(|_| seen(style.name_scopes.scroll_timeline_name)) {
             return Some(Declared::Scroll(axis(&a.scroll_timeline_axis, i)));
         }
-        let i = last(&a.view_timeline_name)?;
+        let i = last(&a.view_timeline_name).filter(|_| seen(style.name_scopes.view_timeline_name))?;
         let inset = a.view_timeline_inset.cycle(i).cloned().unwrap_or(ViewInset::AUTO);
         Some(Declared::View(axis(&a.view_timeline_axis, i), inset))
     }
 
     /// La linea `name` para `node` (scroll-animations-1 4.2): la suya; si no, subiendo por el
     /// arbol plano, la de cada ancestro, y en el primero que acota el nombre (o en la raiz), la
-    /// ultima que lo declare entre sus descendientes.
+    /// ultima que lo declare entre sus descendientes. Solo cuentan las declaraciones que se ven
+    /// desde el arbol de la regla que dio `animation-timeline`.
     fn named(&self, node: NodeId, pseudo: Option<PseudoElement>, name: &str, found: &mut Found) -> Option<(NodeId, Option<PseudoElement>, Declared)> {
+        let asking = match pseudo {
+            Some(p) => self.styles.pseudo_style(node, p),
+            None => self.styles.style(node),
+        };
+        let from = name_tree(self.doc, node, asking.map_or_else(NameScope::default, |s| s.name_scopes.animation_timeline));
         if let Some(p) = pseudo
-            && let Some(declared) = Self::declared(self.styles.pseudo_style(node, p).as_ref(), name)
+            && let Some(declared) = self.declared(node, self.styles.pseudo_style(node, p).as_ref(), name, from)
         {
             return Some((node, pseudo, declared));
         }
         let mut at = Some(node);
         while let Some(n) = at {
             let style = self.styles.style(n);
-            if let Some(declared) = Self::declared(style.as_ref(), name) {
+            if let Some(declared) = self.declared(n, style.as_ref(), name, from) {
                 return Some((n, None, declared));
             }
             if n == self.root || style.is_some_and(|s| s.animation.timeline_scope.covers(name)) {
-                let d = found.last(self, name, n)?;
-                return Some((d, None, Self::declared(self.styles.style(d).as_ref(), name)?));
+                let d = found.last(self, name, n, from)?;
+                return Some((d, None, self.declared(d, self.styles.style(d).as_ref(), name, from)?));
             }
             at = self.doc.flat_parent(n);
         }

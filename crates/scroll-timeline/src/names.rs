@@ -63,8 +63,9 @@ impl Names {
 /// Lo que se va sabiendo durante una medida. Cada nombre se reparte por ambitos una sola vez.
 pub(crate) struct Found<'a> {
     names: Option<&'a Names>,
-    /// Por nombre: el ultimo que lo declara dentro de cada ambito.
-    last: HashMap<String, HashMap<NodeId, NodeId>>,
+    /// Por arbol desde el que se pregunta y por nombre: el ultimo que lo declara dentro de cada
+    /// ambito.
+    last: HashMap<NodeId, HashMap<String, HashMap<NodeId, NodeId>>>,
     /// El lugar de cada hijo en el arbol plano, de los padres que ya hizo falta ordenar.
     places: HashMap<NodeId, HashMap<NodeId, usize>>,
 }
@@ -76,11 +77,11 @@ impl<'a> Found<'a> {
 
     /// El ultimo, en orden de arbol plano, que declara `name` entre los descendientes de `scope`
     /// sin que otro `timeline-scope` mas cercano se lo quede.
-    pub(crate) fn last(&mut self, page: &Page, name: &str, scope: NodeId) -> Option<NodeId> {
-        if !self.last.contains_key(name) {
+    pub(crate) fn last(&mut self, page: &Page, name: &str, scope: NodeId, from: NodeId) -> Option<NodeId> {
+        if !self.last.get(&from).is_some_and(|by_name| by_name.contains_key(name)) {
             let mut by_scope: HashMap<NodeId, NodeId> = HashMap::new();
             for &d in self.names.map(|n| &n.declaring).into_iter().flatten() {
-                if Page::declared(page.styles.style(d).as_ref(), name).is_none() {
+                if page.declared(d, page.styles.style(d).as_ref(), name, from).is_none() {
                     continue;
                 }
                 // La que un elemento acota para si no es de sus ancestros.
@@ -94,9 +95,9 @@ impl<'a> Found<'a> {
                     }
                 }
             }
-            self.last.insert(name.to_string(), by_scope);
+            self.last.entry(from).or_default().insert(name.to_string(), by_scope);
         }
-        self.last.get(name)?.get(&scope).copied()
+        self.last.get(&from)?.get(name)?.get(&scope).copied()
     }
 
     /// El camino desde arriba, por lugares entre hermanos: se compara en orden de arbol.
