@@ -23,8 +23,5 @@ pub(super) fn read_at(file: &File, out: &mut [u8], at: u64) -> io::Result<usize>
     file.seek_read(out, at)
 }
 
-#[cfg(test)]
-pub(super) mod tests {
-    /// El temporal abierto se ve en su carpeta, y no se deja abrir.
-    pub(in super::super) const NAMES_WHILE_OPEN: usize = 1;
-}
+/// El temporal abierto se ve en su carpeta, y no se deja abrir.
+pub const NAMES_WHILE_OPEN: usize = 1;

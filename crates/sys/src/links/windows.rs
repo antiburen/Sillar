@@ -12,3 +12,7 @@ pub(super) fn open(path: &Path) -> io::Result<File> {
 pub(super) fn pin(path: &Path) -> io::Result<Pinned> {
     Ok(Pinned { path: path.to_path_buf(), _folder: None })
 }
+
+pub(super) fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::windows::fs::symlink_dir(target, link)
+}

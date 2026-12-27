@@ -7,9 +7,9 @@
 
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
-use super::MAX_TEXTURE_SIDE;
 use super::compose::{DXGI_FORMAT_P010, VideoTexture};
 use super::d3d::{DXGI_FORMAT_NV12, Device, TEXTURE2D_DESC, invalid};
+use super::{HwCodec, MAX_SURFACES, MAX_TEXTURE_SIDE};
 use sillar_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
 use sillar_sys_ffi::com_call;
 use sillar_sys_ffi::w32::HRESULT;
@@ -26,29 +26,8 @@ const VP9_PROFILE0: GUID = guid(0x463707f8, 0xa1d0, 0x4585, [0x87, 0x6d, 0x83, 0
 const VP9_PROFILE2: GUID = guid(0xa4c749ef, 0x6ecf, 0x48aa, [0x84, 0x48, 0x50, 0xa7, 0xa1, 0x16, 0x5f, 0xf7]);
 const D3D11_BIND_DECODER: u32 = 0x200;
 const E_PENDING: HRESULT = 0x8000_000Au32 as i32;
-/// Superficies como mucho.
-pub const MAX_SURFACES: u32 = 32;
 /// Bytes de un bufer de datos como mucho (lo limita tambien el protocolo).
 const MAX_BUFFER: usize = 32 << 20;
-
-/// Tipos de bufer de DXVA (`D3D11_VIDEO_DECODER_BUFFER_TYPE`).
-pub mod buffer {
-    pub const PICTURE_PARAMETERS: u32 = 0;
-    pub const INVERSE_QUANTIZATION_MATRIX: u32 = 4;
-    pub const SLICE_CONTROL: u32 = 5;
-    pub const BITSTREAM: u32 = 6;
-}
-
-/// Codecs por esta via.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HwCodec {
-    HevcMain,
-    HevcMain10,
-    /// VP9 perfil 0 (8 bits, 4:2:0).
-    Vp9Profile0,
-    /// VP9 perfil 2 (10 bits, 4:2:0).
-    Vp9Profile2,
-}
 
 impl HwCodec {
     fn profile(self) -> (GUID, u32) {

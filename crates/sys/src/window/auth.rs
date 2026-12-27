@@ -9,6 +9,7 @@
 use super::Window;
 use crate::w32::gui::Ole32;
 use crate::w32::{BOOL, HANDLE, HWND, dll_api};
+pub use crate::window::data::{Reauth, ReauthPrompt};
 use std::ffi::c_void;
 use std::io;
 
@@ -51,23 +52,6 @@ dll_api! { struct Kernel from "kernel32.dll" {
 /// El sistema ofrece el dialogo de credenciales y la comprobacion.
 pub fn available() -> bool {
     CredUi::get().is_ok() && Logon::get().is_ok() && Ole32::get().is_ok()
-}
-
-/// Resultado de pedir la credencial.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reauth {
-    /// El usuario escribio la credencial correcta de su cuenta.
-    Verified,
-    Cancelled,
-    /// Credencial incorrecta o que no se puede comprobar (p. ej. solo PIN).
-    Failed,
-}
-
-/// Dialogo de comprobacion de identidad.
-#[derive(Debug, Clone)]
-pub struct ReauthPrompt {
-    pub caption: String,
-    pub message: String,
 }
 
 /// Lo que se le pasara al sistema, ya validado.

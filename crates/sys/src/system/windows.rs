@@ -55,6 +55,11 @@ pub(super) fn disk_space(dir: &Path) -> io::Result<(u64, u64)> {
     Ok((free, total))
 }
 
+pub(super) fn someone_has_open(file: &Path) -> io::Result<bool> {
+    use std::os::windows::fs::OpenOptionsExt;
+    Ok(OpenOptions::new().read(true).share_mode(0).open(file).is_err())
+}
+
 pub(super) fn set_sparse(file: &File) -> io::Result<()> {
     const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
     let mut returned = 0;

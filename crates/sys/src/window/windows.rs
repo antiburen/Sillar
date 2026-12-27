@@ -7,17 +7,20 @@
 //! Hilos: [`EventLoop`] y [`Window`] pertenecen al hilo que los crea (no son `Send`).
 //! [`EventLoopProxy`] si lo es y sirve para despertar el bucle desde otro hilo.
 
+#[path = "auth.rs"]
 pub mod auth;
+#[path = "clipboard.rs"]
 pub mod clipboard;
+#[path = "dialog.rs"]
 pub mod dialog;
+#[path = "floating.rs"]
 mod floating;
+#[path = "media_panel.rs"]
 mod media_panel;
-pub use media_panel::{PanelButton, PanelState};
+#[path = "pointer_lock.rs"]
 mod pointer_lock;
-mod types;
 
-pub use types::*;
-
+use super::types::*;
 use crate::process::{Process, ProcessAccess};
 use crate::w32::gui::{self, Dwm, Gdi32, HDC, Imm32, POINT, RECT, Shell32, User32};
 use crate::w32::{self, HANDLE, HWND, k32};

@@ -6,7 +6,8 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-[dependencies]
+# Fuera de Windows no hay enumeracion y no se usa ninguna.
+[target.'cfg(windows)'.dependencies]
 sillar-sys.workspace = true
 sillar-sys-ffi.workspace = true
 

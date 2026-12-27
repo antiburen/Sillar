@@ -4,6 +4,8 @@
 //! Las pruebas que necesitan una GPU real se omiten (y lo dicen) si no la hay; las de WARP
 //! corren siempre. `gpu_sandbox_matrix` lanza hijos aislados con cada relajacion del sandbox y
 //! anota que funciona en cada uno: es la medida en que se apoya `docs/GPU.md`.
+// Direct3D y el sandbox de Windows: en otro sistema no hay que probar.
+#![cfg(windows)]
 
 use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};

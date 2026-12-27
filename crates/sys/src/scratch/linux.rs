@@ -22,8 +22,5 @@ pub(super) fn read_at(file: &File, out: &mut [u8], at: u64) -> io::Result<usize>
     file.read_at(out, at)
 }
 
-#[cfg(test)]
-pub(super) mod tests {
-    /// No hay nombre que ver.
-    pub(in super::super) const NAMES_WHILE_OPEN: usize = 0;
-}
+/// No hay nombre que ver.
+pub const NAMES_WHILE_OPEN: usize = 0;

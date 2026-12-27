@@ -5,7 +5,7 @@
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use super::d3d::{DXGI_FORMAT_NV12, Device, SAMPLER_DESC, TEXTURE2D_DESC, Texture, VIEWPORT, compile, desc, invalid};
-use super::{MAX_TEXTURE_SIDE, ShaderStage};
+use super::{GlAlpha, MAX_TEXTURE_SIDE, Quad, ShaderStage, Source};
 use sillar_sys_ffi::com::ComPtr;
 use sillar_sys_ffi::com_call;
 use sillar_sys_ffi::w32::HRESULT;
@@ -209,57 +209,6 @@ impl Device {
             ComPtr::from_out(com_call!(self.device.as_ptr(), 7, fn(*mut c_void, *const SRV_DESC, *mut *mut c_void) -> HRESULT, tex.as_ptr(), &d, &mut v), v)
         }
     }
-}
-
-/// Origen de un rectangulo.
-pub enum Source<'a> {
-    /// BGRA con alfa premultiplicado.
-    Rgba(&'a Texture),
-    /// NV12 con la matriz que pasa de (Y, U, V, 1) a RGB, por filas.
-    Nv12(&'a VideoTexture, [[f32; 4]; 3]),
-    /// Lienzo WebGL (RGBA8 de un nivel, de este dispositivo) con su forma de alfa.
-    Gl(&'a super::gl::Texture, GlAlpha),
-    /// Un color liso, RGBA con alfa premultiplicado en 0..1.
-    Color([f32; 4]),
-}
-
-/// Como lleva el alfa un lienzo WebGL (sus atributos `alpha` y `premultipliedAlpha`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GlAlpha {
-    /// Sin alfa: se toma su color con alfa 1.
-    Opaque,
-    /// Alfa premultiplicado (lo normal).
-    Premultiplied,
-    /// Alfa sin premultiplicar: se premultiplica al componer.
-    Straight,
-}
-
-/// Rectangulo que se dibuja. Coordenadas en pixeles del destino; `uv` en 0..1 del origen.
-pub struct Quad<'a> {
-    pub source: Source<'a>,
-    pub uv: [f32; 4],
-    pub dst: [f32; 4],
-    /// Recorte (x, y, ancho, alto) en pixeles del destino.
-    pub clip: Option<[i32; 4]>,
-    /// Mezcla con alfa premultiplicado; si no, sustituye.
-    pub blend: bool,
-}
-
-/// Matriz de color de un video (BT.601, BT.709 o BT.2020; rango limitado o completo).
-pub fn yuv_matrix(matrix: u8, full_range: bool) -> [[f32; 4]; 3] {
-    let (kr, kb) = match matrix {
-        1 => (0.2126, 0.0722),
-        2 => (0.2627, 0.0593),
-        _ => (0.299, 0.114),
-    };
-    let kg = 1.0 - kr - kb;
-    let (ys, yo, cs) = if full_range { (1.0, 0.0, 1.0) } else { (255.0 / 219.0, -16.0 / 255.0, 255.0 / 224.0) };
-    // R = Y' + 2(1-kr) V; B = Y' + 2(1-kb) U; G = Y' - (2kb(1-kb)/kg) U - (2kr(1-kr)/kg) V.
-    let (rv, bu) = (2.0 * (1.0 - kr) * cs, 2.0 * (1.0 - kb) * cs);
-    let (gu, gv) = (-2.0 * kb * (1.0 - kb) / kg * cs, -2.0 * kr * (1.0 - kr) / kg * cs);
-    let c = 128.0 / 255.0;
-    let off = |a: f32, b: f32| yo * ys - c * (a + b);
-    [[ys, 0.0, rv, off(0.0, rv)], [ys, gu, gv, off(gu, gv)], [ys, bu, 0.0, off(bu, 0.0)]]
 }
 
 /// Sombreadores y estados del compositor.

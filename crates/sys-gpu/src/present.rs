@@ -164,7 +164,7 @@ impl SurfaceProducer {
         let mut h: HANDLE = std::ptr::null_mut();
         // SAFETY: sin descriptor de seguridad (DACL por defecto del token); `h` recibe un handle nuevo.
         hr_check(unsafe { (api.DCompositionCreateSurfaceHandle)(COMPOSITIONOBJECT_ALL_ACCESS, std::ptr::null(), &mut h) })?;
-        let handle = crate::owned_or_null(h)?;
+        let handle = super::owned_or_null(h)?;
         let media = factory(device)?.query(&IID_IDXGIFACTORYMEDIA)?;
         let mut s = std::ptr::null_mut();
         // SAFETY: IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle es la posicion 3;
@@ -191,6 +191,11 @@ impl SurfaceProducer {
     pub fn handle(&self) -> BorrowedHandle<'_> {
         use std::os::windows::io::AsHandle;
         self.handle.as_handle()
+    }
+
+    /// El numero con el que el otro proceso pide la superficie (ver [`crate::surface_view`]).
+    pub fn handle_value(&self) -> u64 {
+        self.handle().as_raw_handle() as usize as u64
     }
 
     pub fn back_buffer(&self) -> io::Result<Texture> {

@@ -39,6 +39,10 @@ pub(super) fn pin(path: &Path) -> io::Result<Pinned> {
     Ok(Pinned { path, _folder: Some(folder) })
 }
 
+pub(super) fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{open, pin};

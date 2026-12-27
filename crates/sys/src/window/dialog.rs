@@ -6,6 +6,7 @@
 use super::Window;
 use crate::w32::gui::{Comdlg32, GUID, OPENFILENAMEW, Ole32, Shell32, User32};
 use crate::w32::{HRESULT, HWND, check_hr, wide};
+pub use crate::window::data::{Buttons, FileFilter};
 use std::ffi::{OsString, c_void};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
@@ -20,13 +21,6 @@ const OFN_FILEMUSTEXIST: u32 = 0x1000;
 const OFN_EXPLORER: u32 = 0x8_0000;
 /// Unidades UTF-16 del bufer de resultado.
 const RESULT_UNITS: usize = 64 * 1024;
-
-/// Filtro: nombre visible y patrones separados por `;` (p. ej. `"*.png;*.jpg"`).
-#[derive(Clone, Debug)]
-pub struct FileFilter {
-    pub name: String,
-    pub patterns: String,
-}
 
 fn filter_string(filters: &[FileFilter]) -> Vec<u16> {
     let mut v = Vec::new();
@@ -71,20 +65,6 @@ fn run(owner: Option<&Window>, title: &str, filters: &[FileFilter], initial: &st
         return if err == 0 { Ok(None) } else { Err(io::Error::other(format!("dialogo comun 0x{err:x}"))) };
     }
     Ok(Some(buf))
-}
-
-/// Botones de un aviso.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Buttons {
-    /// Si y No; No por omision.
-    YesNo,
-    /// Reintentar y Cancelar.
-    RetryCancel,
-    Ok,
-    /// Si y No con Si por omision, para preguntas sin riesgo.
-    Question,
-    /// Un Ok que solo informa.
-    Info,
 }
 
 /// Aviso sin ventana propietaria, delante de las demas. `true` si se responde Si o Reintentar.

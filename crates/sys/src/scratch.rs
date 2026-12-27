@@ -14,6 +14,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as os;
 
+/// Nombres que deja en su carpeta cada temporal mientras esta abierto.
+pub use os::NAMES_WHILE_OPEN;
+
 /// Un temporal abierto. Al soltarlo desaparece.
 pub struct Scratch(File);
 
@@ -89,14 +92,14 @@ mod tests {
         s.read_at(&mut out, 3).unwrap();
         assert_eq!(&out, b"defgh");
         assert!(s.read_at(&mut out, 6).is_err());
-        assert_eq!(files(&d), os::tests::NAMES_WHILE_OPEN);
+        assert_eq!(files(&d), NAMES_WHILE_OPEN);
         if let Some(e) = std::fs::read_dir(&d).unwrap().next() {
             assert!(std::fs::File::open(e.unwrap().path()).is_err(), "exclusivo");
         }
         // Lo de un apagado brusco se barre; lo de quien sigue vivo, no.
         std::fs::write(d.join("resto.tmp"), b"x").unwrap();
         sweep(&d);
-        assert_eq!(files(&d), os::tests::NAMES_WHILE_OPEN);
+        assert_eq!(files(&d), NAMES_WHILE_OPEN);
         s.read_at(&mut out, 0).unwrap();
         drop(s);
         assert_eq!(files(&d), 0);
@@ -129,7 +132,7 @@ mod tests {
             .unwrap();
         let lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
         assert!(lines.map_while(Result::ok).any(|l| l.contains("listo")));
-        assert_eq!(files(&d), os::tests::NAMES_WHILE_OPEN);
+        assert_eq!(files(&d), NAMES_WHILE_OPEN);
         child.kill().unwrap();
         child.wait().unwrap();
         // El sistema lo borra al cerrar sus manejadores; el barrido del arranque, si no lo hizo.

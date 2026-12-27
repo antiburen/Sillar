@@ -13,9 +13,12 @@ DirectComposition; diseño, tabla de compatibilidad con el sandbox y medidas en 
 
 En Linux hay canal entre procesos y memoria compartida (`socketpair` y `memfd` sellados; los descriptores viajan solo
 del navegador al hijo), probados contra un otro extremo hostil sin aislar. Todavía no se puede lanzar ningún proceso:
-falta el aislamiento.
+falta el aislamiento. Todo el espacio de trabajo compila en Linux; no hay todavía ventanas, medios del sistema, GPU,
+cámara ni micrófono, y quien los pide recibe «no disponible».
 
 No soportado o pendiente:
+- Linux: sin ventanas no arranca el navegador, y sin lanzar procesos no hay renderer, medios ni captura. Sin claves del
+  sistema no se guardan contraseñas, perfil cifrado ni registros de service workers.
 - Linux: una región de solo lectura lo es frente a `mmap`, `mprotect` y reabrirla; su dueño (el mismo usuario) aún
   puede cambiarle el modo con `fchmod`, que tendrá que negar el filtro de llamadas del aislamiento.
 - Linux: el núcleo cuenta por usuario los descriptores enviados y sin recoger, y los compara con el límite de abiertos

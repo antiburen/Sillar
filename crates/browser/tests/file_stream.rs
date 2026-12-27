@@ -19,7 +19,6 @@ use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -257,7 +256,7 @@ impl Run {
 
 /// Si no se puede abrir sin compartirlo con nadie.
 fn held(file: &Path) -> bool {
-    std::fs::OpenOptions::new().read(true).share_mode(0).open(file).is_err()
+    sillar_sys::system::someone_has_open(file).unwrap()
 }
 
 #[test]

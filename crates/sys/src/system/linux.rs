@@ -49,6 +49,15 @@ pub(super) fn set_sparse(file: &File) -> io::Result<()> {
     if s.f_type == MSDOS || s.f_type == EXFAT { Err(unsupported("archivos dispersos en este volumen")) } else { Ok(()) }
 }
 
+/// No hay sesiones de escritorio remoto de Windows.
+pub fn session_disconnected() -> bool {
+    false
+}
+
+pub(super) fn someone_has_open(_file: &Path) -> io::Result<bool> {
+    Err(unsupported("saber quien tiene abierto un archivo"))
+}
+
 pub(super) fn windows_version() -> Option<(u32, u32, u32)> {
     None
 }
@@ -301,6 +310,7 @@ mod tests {
         assert_eq!(LowMemoryMonitor::new().unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert_eq!(mark_from_internet(Path::new("a")).unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert_eq!(open_external("mailto:a@b.c").unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(someone_has_open(Path::new("a")).unwrap_err().kind(), io::ErrorKind::Unsupported);
     }
 
     fn folder(name: &str) -> PathBuf {

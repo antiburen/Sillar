@@ -43,6 +43,12 @@ pub fn pin(path: &Path) -> io::Result<Pinned> {
     os::pin(path)
 }
 
+/// Crea en `link` un enlace simbolico a la carpeta `target`. En Windows exige permiso para crear
+/// enlaces.
+pub fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {
+    os::symlink_dir(target, link)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

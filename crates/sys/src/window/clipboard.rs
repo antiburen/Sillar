@@ -6,6 +6,7 @@
 use super::Image;
 use crate::w32::gui::User32;
 use crate::w32::{self, HANDLE, HWND, k32};
+pub use crate::window::data::Contents;
 use std::io;
 use std::thread;
 use std::time::Duration;
@@ -231,14 +232,6 @@ pub fn set_image(img: &Image) -> io::Result<()> {
     let c = Open::new(true)?;
     c.empty()?;
     c.set(CF_DIBV5, &data)
-}
-
-/// Lo que se escribe o se lee de una vez.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Contents {
-    pub text: Option<String>,
-    pub html: Option<String>,
-    pub image: Option<Image>,
 }
 
 /// Lee texto, fragmento HTML y, si `image`, la imagen.

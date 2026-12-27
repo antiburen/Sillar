@@ -32,8 +32,10 @@ impl Sandboxed {
     #[allow(clippy::disallowed_methods)]
     fn command(&self, exe: &Path) -> Command {
         let mut c = Command::new(exe);
-        // `LOCALAPPDATA` no mueve la carpeta que da el sistema; `USERPROFILE` si.
+        // `LOCALAPPDATA` no mueve la carpeta que da el sistema; `USERPROFILE` si. En Linux la
+        // mueven `HOME` y `XDG_DATA_HOME`.
         c.env("USERPROFILE", &self.home).env("LOCALAPPDATA", self.home.join("AppData").join("Local")).env(HOME, &self.home);
+        c.env("HOME", &self.home).env("XDG_DATA_HOME", self.home.join(".local").join("share"));
         c
     }
 

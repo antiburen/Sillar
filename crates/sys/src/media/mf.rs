@@ -6,22 +6,17 @@
 //! siempre por software (no se les da ningun dispositivo Direct3D).
 
 use super::com::{self, Attrs, ComPtr, GUID, PROPVARIANT, com_call, fourcc, guid, hr_check, hr_error};
-use super::stream::{self, ByteSource, Waiter};
+use super::stream::{self, Waiter};
+use crate::media::{
+    AudioChunk, ByteSource, Codec, ColorMatrix, Container, Demuxed, MAX_AUDIO_CHANNELS, MAX_VIDEO_PIXELS, MAX_VIDEO_SIDE, PixelLayout, StreamInfo, StreamKind,
+    VideoFormat,
+};
 use crate::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Unidades de tiempo de Media Foundation por segundo (100 ns).
-pub const TICKS_PER_SECOND: i64 = 10_000_000;
-
-/// Lado maximo de un fotograma que se acepta decodificar.
-pub const MAX_VIDEO_SIDE: u32 = 8192;
-/// Pixeles maximos de un fotograma (8K).
-pub const MAX_VIDEO_PIXELS: u64 = 7680 * 4320;
-/// Canales de audio maximos de un flujo.
-pub const MAX_AUDIO_CHANNELS: u32 = 8;
 /// Bytes maximos de una muestra decodificada o comprimida.
 const MAX_SAMPLE_BYTES: u32 = 256 << 20;
 /// Flujos maximos que se examinan en un archivo.
@@ -106,20 +101,7 @@ fn invalid(what: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
-/// Contenedores que el sistema sabe abrir.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Container {
-    Mp4,
-    Mp3,
-    Adts,
-    Wav,
-    WebM,
-    Flac,
-}
-
 impl Container {
-    pub const ALL: [Container; 6] = [Container::Mp4, Container::Mp3, Container::Adts, Container::Wav, Container::WebM, Container::Flac];
-
     /// DLL de System32 y clase de su manejador de flujo de bytes.
     fn handler(self) -> (&'static str, GUID) {
         match self {
@@ -139,30 +121,7 @@ impl Container {
     }
 }
 
-/// Codecs que se reconocen en un flujo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Codec {
-    H264,
-    Hevc,
-    Vp8,
-    Vp9,
-    Av1,
-    Aac,
-    Mp3,
-    Opus,
-    Vorbis,
-    Flac,
-    /// PCM entero sin comprimir.
-    Pcm,
-    /// PCM en coma flotante.
-    PcmFloat,
-    Unknown,
-}
-
 impl Codec {
-    pub const DECODED: [Codec; 10] =
-        [Codec::H264, Codec::Hevc, Codec::Vp8, Codec::Vp9, Codec::Av1, Codec::Aac, Codec::Mp3, Codec::Opus, Codec::Vorbis, Codec::Flac];
-
     fn from_subtype(g: &GUID) -> Codec {
         // Lo que el demultiplexador de MP4 no conoce lo da como el identificador de su caja sobre
         // `MFMPEG4Format_Base`.
@@ -219,40 +178,6 @@ impl Codec {
     pub fn available(self) -> bool {
         self.probe().is_ok()
     }
-
-    pub fn is_video(self) -> bool {
-        matches!(self, Codec::H264 | Codec::Hevc | Codec::Vp8 | Codec::Vp9 | Codec::Av1)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StreamKind {
-    Video,
-    Audio,
-    Other,
-}
-
-/// Lo que el contenedor declara de un flujo.
-#[derive(Clone, Debug)]
-pub struct StreamInfo {
-    pub index: u32,
-    pub kind: StreamKind,
-    pub codec: Codec,
-    pub width: u32,
-    pub height: u32,
-    pub sample_rate: u32,
-    pub channels: u32,
-}
-
-/// Lo que devuelve una lectura del demultiplexador.
-pub enum Demuxed {
-    Packet(Packet),
-    /// Ese flujo no tiene mas muestras.
-    StreamEnd(u32),
-    /// Hueco o aviso sin datos: se sigue leyendo.
-    Gap,
-    /// El formato del flujo cambio: hay que recrear su decodificador.
-    FormatChanged(u32),
 }
 
 /// Muestra comprimida de un flujo.
@@ -772,50 +697,6 @@ fn reset_sample(sample: &ComPtr) {
 // Video
 // ---------------------------------------------------------------------------------------
 
-/// Orden de los planos de un fotograma 4:2:0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PixelLayout {
-    /// Y seguido de UV entrelazado.
-    Nv12,
-    /// Y, U, V.
-    I420,
-    /// Y, V, U.
-    Yv12,
-}
-
-/// Matriz de conversion de color.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColorMatrix {
-    Bt601,
-    Bt709,
-    Bt2020,
-}
-
-/// Geometria y color de los fotogramas que entrega el decodificador.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VideoFormat {
-    /// Tamano codificado (el del buffer).
-    pub coded_width: u32,
-    pub coded_height: u32,
-    /// Bytes por fila del plano de luminancia.
-    pub stride: u32,
-    /// Zona visible dentro del buffer.
-    pub crop_x: u32,
-    pub crop_y: u32,
-    pub width: u32,
-    pub height: u32,
-    pub layout: PixelLayout,
-    pub matrix: ColorMatrix,
-    pub full_range: bool,
-}
-
-impl VideoFormat {
-    /// Bytes minimos del buffer para este formato.
-    pub fn min_len(&self) -> usize {
-        self.stride as usize * self.coded_height as usize * 3 / 2
-    }
-}
-
 /// Fotograma decodificado; al soltarlo su memoria vuelve al decodificador.
 pub struct VideoFrame {
     pub time: i64,
@@ -1186,13 +1067,6 @@ fn negotiate_audio(mft: &Transform) -> io::Result<PcmFormat> {
     mft.set_output(&t)?;
     mft.start();
     Ok(f)
-}
-
-/// Trozo de audio decodificado que se anadio al vector de salida.
-#[derive(Clone, Copy, Debug)]
-pub struct AudioChunk {
-    pub time: i64,
-    pub frames: usize,
 }
 
 /// Decodificador de audio: entrega `f32` entrelazado con los canales del flujo.

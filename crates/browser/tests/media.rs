@@ -1682,7 +1682,7 @@ fn near(a: u8, b: i32) -> bool {
 /// sistema.
 fn cpu_times(r: &Run) -> Vec<(String, Duration)> {
     use sillar_sys::process::{self as sp, ProcessAccess};
-    let child = |pid: u32| sp::Process::open(pid, ProcessAccess::QueryLimited).and_then(|p| sp::cpu_time(std::os::windows::io::AsHandle::as_handle(&p)));
+    let child = |pid: u32| sp::Process::open(pid, ProcessAccess::QueryLimited).and_then(|p| sp::cpu_time(p.borrowed()));
     let mut v =
         vec![("equipo".to_string(), sp::system_busy_time()), ("prueba".into(), sp::current_cpu_time()), ("este hilo".into(), sp::current_thread_cpu_time())];
     if let Some(pid) = r.p.page_pid(r.page) {

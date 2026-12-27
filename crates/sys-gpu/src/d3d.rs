@@ -4,7 +4,8 @@
 
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
-use super::{MAX_SHADER_SOURCE, MAX_TEXTURE_SIDE};
+use super::{AdapterInfo, Driver, MAX_SHADER_SOURCE, MAX_TEXTURE_SIDE, ShaderStage};
+use crate::BLIT_HLSL;
 use sillar_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
 use sillar_sys_ffi::com_call;
 use sillar_sys_ffi::w32::{self, HANDLE, HRESULT};
@@ -119,34 +120,11 @@ pub(super) fn invalid(what: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, what)
 }
 
-/// Tipo de dispositivo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Driver {
-    /// La GPU real, con el controlador del fabricante.
-    Hardware,
-    /// WARP: el rasterizador por software de Microsoft (genera codigo en tiempo de ejecucion).
-    Warp,
-}
-
-/// Datos del adaptador de un dispositivo.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdapterInfo {
-    pub description: String,
-    /// 0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel, 0x1414 Microsoft (WARP).
-    pub vendor_id: u32,
-    pub device_id: u32,
-    pub dedicated_video_memory: u64,
-    pub software: bool,
-    /// Version del controlador de modo usuario (cuatro numeros de 16 bits, como
-    /// 32.0.16.2147), o 0 si el sistema no la da.
-    pub driver_version: u64,
-}
-
 /// Dispositivo Direct3D 11 con su contexto inmediato. El contexto no admite hilos a la vez:
 /// el tipo se puede mover de hilo pero no compartir.
 pub struct Device {
-    pub(super) device: ComPtr,
-    pub(super) context: ComPtr,
+    pub(crate) device: ComPtr,
+    pub(crate) context: ComPtr,
     level: u32,
     _not_sync: PhantomData<Cell<()>>,
 }
@@ -185,13 +163,6 @@ pub struct SharedTexture {
     /// Handle NT del recurso: se duplica al otro proceso y este lo abre con
     /// [`Device::open_shared`].
     pub handle: OwnedHandle,
-}
-
-/// Etapa de un sombreador.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShaderStage {
-    Vertex,
-    Pixel,
 }
 
 /// Compila HLSL a codigo intermedio con el compilador del sistema. El error lleva el texto
@@ -258,7 +229,7 @@ pub fn receive_shared_handle(process: BorrowedHandle<'_>, value: u64) -> io::Res
     let mut out: HANDLE = std::ptr::null_mut();
     // SAFETY: `process` es valido; el handle se copia con su mismo acceso, no heredable.
     w32::check(unsafe { k32::DuplicateHandle(process.as_raw_handle(), raw, k32::GetCurrentProcess(), &mut out, 0, 0, k32::DUPLICATE_SAME_ACCESS) })?;
-    crate::owned_or_null(out)
+    super::owned_or_null(out)
 }
 
 impl Device {
@@ -405,7 +376,7 @@ impl Device {
                 &mut h
             )
         })?;
-        Ok(SharedTexture { texture, handle: crate::owned_or_null(h)? })
+        Ok(SharedTexture { texture, handle: super::owned_or_null(h)? })
     }
 
     /// Abre una textura compartida por handle NT. Se valida como si viniera de un proceso
@@ -751,20 +722,6 @@ pub struct Program {
     ps: ComPtr,
     sampler: ComPtr,
 }
-
-/// Programa de copia escalada: lo minimo de un compositor.
-pub const BLIT_HLSL: &str = r"
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-V vs(uint id : SV_VertexID) {
-    V o;
-    o.uv = float2((id << 1) & 2, id & 2);
-    o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
-    return o;
-}
-Texture2D t : register(t0);
-SamplerState s : register(s0);
-float4 ps(V i) : SV_Target { return t.Sample(s, i.uv); }
-";
 
 impl Program {
     /// Compila y crea el programa de copia escalada.

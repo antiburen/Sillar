@@ -17,5 +17,6 @@ microphone turns on). Capture itself is not written.
 - Meant for the capture process and the browser; a renderer does not link it.
 
 ## How to test
-No tests of its own: they would list the real devices of the machine, which tests do not do. `sillar-capture` and
+On Linux there is no capture yet (listing answers "unsupported"), and one test checks it. On Windows it has no tests:
+they would list the real devices of the machine, which tests do not do. `sillar-capture` and
 `sillar-captureproc` are tested with a made-up source.

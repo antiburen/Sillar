@@ -7,6 +7,7 @@
 #![allow(non_snake_case)]
 
 use super::com::{self, ComPtr, GUID, com_call, guid};
+use crate::media::ByteSource;
 use crate::w32::HRESULT;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -15,28 +16,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-
-/// Fuente de bytes con acceso aleatorio. Las lecturas pueden bloquear hasta que haya datos.
-pub trait ByteSource: Send + Sync + 'static {
-    /// Longitud total, si se conoce.
-    fn len(&self) -> Option<u64>;
-    /// `true` si la longitud es cero.
-    fn is_empty(&self) -> bool {
-        self.len() == Some(0)
-    }
-    /// Lee en `pos`. `Ok(0)` es el final; un error aborta la reproduccion.
-    fn read_at(&self, pos: u64, buf: &mut [u8]) -> io::Result<usize>;
-    /// Como [`Self::read_at`] pero sin esperar: llena `buf` entero (o hasta el final) con lo que
-    /// ya se tiene, o devuelve `None`.
-    fn read_ready(&self, pos: u64, buf: &mut [u8]) -> Option<usize> {
-        let _ = (pos, buf);
-        None
-    }
-    /// Si admite saltos (peticiones de rango).
-    fn seekable(&self) -> bool {
-        true
-    }
-}
 
 const IID_IMFBYTESTREAM: GUID = guid(0xad4c1b00, 0x4bf7, 0x422f, [0x91, 0x75, 0x75, 0x66, 0x93, 0xd9, 0x13, 0x0d]);
 const IID_IMFASYNCCALLBACK: GUID = guid(0xa27003cf, 0x2354, 0x4f2a, [0x8d, 0x6a, 0xab, 0x7c, 0xff, 0x15, 0x43, 0x7e]);

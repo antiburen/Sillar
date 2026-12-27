@@ -17,7 +17,6 @@ use sillar_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::sandbox;
 use sillar_sys_gpu::{Compositor, Device, Driver, GlAlpha, Quad, Source, SurfaceProducer, Texture, VideoDecoderGpu};
 use std::collections::HashMap;
-use std::os::windows::io::AsRawHandle;
 use std::time::Duration;
 use video::Videos;
 
@@ -304,7 +303,7 @@ impl Gpu {
                 let made = SurfaceProducer::new(&self.device, width, height).and_then(|p| Ok((p, self.device.create_texture(width, height)?)));
                 match made {
                     Ok((producer, content)) => {
-                        let mut handle = producer.handle().as_raw_handle() as usize as u64;
+                        let mut handle = producer.handle_value();
                         let mut reply = surface;
                         match self.mode {
                             Mode::Foreign => reply = surface.wrapping_add(1000),

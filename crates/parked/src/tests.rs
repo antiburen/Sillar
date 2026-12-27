@@ -1,5 +1,6 @@
 use super::*;
 use crate::body::{PIECE, Piece, WINDOW};
+use sillar_sys::scratch::NAMES_WHILE_OPEN;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
@@ -202,7 +203,7 @@ fn what_does_not_fit_in_memory_goes_to_sealed_files() {
     let (p, d) = parked(64 * MB, 64 * MB, 100_000);
     let n = MB as usize;
     let tokens = [hold(&p, 1, "a", n, 0), hold(&p, 1, "a", n, 0)];
-    assert_eq!(files(&d), 2);
+    assert_eq!(files(&d), 2 * NAMES_WHILE_OPEN);
     assert!(p.0.room.ram.load(Ordering::Relaxed) <= 100_000);
     for t in tokens {
         assert!(matches!(p.profile(false).held(client(1, 1), t), Held::Yes(o) if o.body == pattern(n)));
@@ -224,7 +225,7 @@ fn what_does_not_fit_in_memory_goes_to_sealed_files() {
     }
     // En incognito, nada a disco.
     let private = p.profile(true).hold(client(2, 1), &key("a"), opaque(n, 0)).unwrap();
-    assert_eq!(files(&d), 2);
+    assert_eq!(files(&d), 2 * NAMES_WHILE_OPEN);
     assert!(matches!(p.profile(true).held(client(2, 1), private), Held::Yes(o) if o.body == pattern(n)));
     p.drop_page(1);
     p.drop_page(2);

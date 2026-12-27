@@ -132,6 +132,13 @@ impl Owner {
     pub fn of(window: &sillar_sys::window::Window) -> Owner {
         Owner(window.raw_hwnd() as usize)
     }
+
+    /// Fuera de Windows no hay ventanas (ni quien muestre el dialogo).
+    #[cfg(not(windows))]
+    pub fn of(window: &sillar_sys::window::Window) -> Owner {
+        let _ = window;
+        Owner::NONE
+    }
 }
 
 type Hook = Box<dyn Fn() + Send>;

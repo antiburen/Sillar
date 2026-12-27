@@ -1,6 +1,8 @@
 //! `refuse_library_load`: este ejecutable de prueba hace de «controlador» (importa las cuatro
 //! `LoadLibrary*`), y donde hay un controlador de NVIDIA se comprueba en un proceso aislado como
 //! el de GPU que el sistema ya no rechaza ninguna carga al crear el dispositivo.
+// Direct3D y el sandbox de Windows: en otro sistema no hay que probar.
+#![cfg(windows)]
 
 use sillar_sys::ipc::{Channel, Limits};
 use sillar_sys::sandbox::{self, SandboxConfig};

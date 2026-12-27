@@ -25,7 +25,6 @@ use sillar_sys::window::{Rect as SRect, Window};
 use sillar_sys_gpu::SurfaceView;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
-use std::os::windows::io::AsHandle;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -1221,7 +1220,7 @@ impl GpuPending {
         let Some(handle) = answer else { return PendingState::Failed };
         // El handle lo nombra un proceso hostil: se duplica desde el y solo vale si el sistema
         // lo acepta como superficie de composicion.
-        let view = sillar_sys_gpu::receive_shared_handle(self.proc.process.as_handle(), handle).and_then(|h| SurfaceView::new(win, h.as_handle()));
+        let view = sillar_sys_gpu::surface_view(win, &self.proc.process, handle);
         match view {
             Ok(v) => PendingState::Ready(GpuWindow {
                 host: self.host.clone(),

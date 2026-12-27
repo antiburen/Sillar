@@ -6,9 +6,11 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# Fuera de Windows no hay proveedores y no se usa ninguna.
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 sillar-sys.workspace = true
+
+# Fuera de Windows no hay proveedores y la FFI no se usa.
+[target.'cfg(windows)'.dependencies]
 sillar-sys-ffi.workspace = true
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.

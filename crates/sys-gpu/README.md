@@ -4,6 +4,9 @@ Direct3D 11, DXGI and DirectComposition behind a safe API, one of the few crates
 rule 3). It is separate from `sillar-sys` so that the renderer, the engine and the rest of what never touches the GPU do
 not link it, and so that the graphics code can be audited on its own. See `docs/GPU.md`.
 
+On Linux there is no GPU yet: the same interface compiles, creating a device or compiling a shader answers
+"unsupported", and the types that come out of a device have no values.
+
 ## Allowed dependencies
 `sillar-sys` (windows, shared memory, Media Foundation decoders) and `sillar-sys-ffi` (COM, `kernel32`, loading system
 libraries).
@@ -22,7 +25,9 @@ libraries).
 - Shader sources, sizes and handles from other processes are checked before they reach Direct3D.
 
 ## How to test
-`cargo test -p sillar-sys-gpu` (those that need a real GPU are skipped, saying so).
+`cargo test -p sillar-sys-gpu` (those that need a real GPU are skipped, saying so). The tests in `tests/` are Windows
+only; on Linux there is one that checks that nothing is offered.
 
 ## Key files
-`src/d3d.rs`, `src/gl.rs`, `src/compose.rs`, `src/present.rs`, `src/vdec.rs`, `src/video.rs`, `src/refuse.rs`.
+`src/lib.rs` and `src/gl.rs` (common types), `src/windows.rs` with `src/d3d.rs`, `src/gl/windows.rs`, `src/compose.rs`,
+`src/present.rs`, `src/vdec.rs`, `src/video.rs`, `src/refuse.rs`; `src/linux.rs` and `src/gl/linux.rs`.

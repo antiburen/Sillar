@@ -22,9 +22,8 @@ pub(crate) use windows::known_folder;
 /// Si la sesion de este proceso esta desconectada (sin pantalla ni escritorio remoto que la
 /// muestre). Entonces Windows puede no componer lo que DirectComposition pone en una ventana
 /// nueva hasta que se vuelve a conectar. La sesion 0, la de los servicios, nunca cuenta como
-/// desconectada.
-#[cfg(windows)]
-pub use windows::session_disconnected;
+/// desconectada. En Linux no hay sesiones de Windows que desconectar.
+pub use os::session_disconnected;
 
 /// Solo para pruebas (caracteristica `pruebas`): lo que las pruebas de otros crates piden al sistema.
 #[cfg(any(test, feature = "pruebas"))]
@@ -53,6 +52,13 @@ pub fn disk_space(dir: &Path) -> io::Result<(u64, u64)> {
 /// sistema de archivos no lo admite.
 pub fn set_sparse(file: &File) -> io::Result<()> {
     os::set_sparse(file)
+}
+
+/// Si alguien, este proceso incluido, tiene abierto `file`: en Windows, que no se deje abrir sin
+/// compartirlo con nadie (tambien lo dice de un archivo que no se puede abrir por otra causa). En
+/// Linux todavia no se sabe preguntar.
+pub fn someone_has_open(file: &Path) -> io::Result<bool> {
+    os::someone_has_open(file)
 }
 
 /// Version de Windows: (mayor, menor, compilacion). `None` si no se pudo leer o no es Windows.

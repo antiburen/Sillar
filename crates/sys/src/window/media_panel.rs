@@ -10,39 +10,11 @@ use super::{Event, WinState, Window};
 use crate::media::com::{ComPtr, E_NOINTERFACE, E_POINTER, GUID, IID_IUNKNOWN, S_OK, com_call, guid, hr_check};
 use crate::w32::gui::User32;
 use crate::w32::{HRESULT, HWND, dll_api};
+use crate::window::{PanelButton, PanelState};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
-
-/// Un boton del panel.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PanelButton {
-    Play,
-    Pause,
-    Stop,
-    Next,
-    Previous,
-    /// Saltar a esos milisegundos.
-    SeekTo(u64),
-}
-
-/// Lo que ensena el panel.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct PanelState {
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub playing: bool,
-    /// Se ofrecen «siguiente», «anterior» y saltar.
-    pub next: bool,
-    pub previous: bool,
-    pub seek: bool,
-    /// Cero, sin duracion conocida.
-    pub duration_ms: u64,
-    pub position_ms: u64,
-    pub rate_milli: u32,
-}
 
 /// Mensaje de ventana: `wp`, el boton; `lp`, la posicion pedida en milisegundos.
 pub(super) const WM_APP_MEDIA: u32 = 0x8000 + 2;
