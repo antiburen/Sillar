@@ -4249,6 +4249,67 @@ fn written_javascript_and_blob_frames_run_with_the_pages_origin() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Un marco con pagina propia a la que se navega a `javascript:` y luego a un fragmento da otro
+/// `load` con el documento escrito, que se queda con la direccion; recargarlo trae el del servidor.
+#[test]
+fn a_frame_navigated_to_a_javascript_url_loads_again_and_reloads() {
+    let a = Site::start("127.0.0.1");
+    a.page("/marco", "<!DOCTYPE html><body>");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>espera</title><iframe src=/marco></iframe><script>
+        const f = document.querySelector('iframe'), seen = [];
+        f.onload = () => {
+            const w = f.contentWindow;
+            seen.push(w.location.pathname + w.location.hash + ' ' + w.document.body.textContent.trim());
+            if (seen.length === 1) { w.location = \"javascript:'<html>escrito</html>'\"; w.location = '/marco#a'; }
+            if (seen.length === 2) w.location.reload();
+            if (seen.length === 3) document.title = seen.join('|');
+        };
+        </script>",
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| s.title() != "espera" && !s.title().is_empty());
+    assert_eq!(seen.title(), "/marco |/marco#a escrito|/marco#a", "{:#?}", p.console(page));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Un marco de otro sitio no se lleva la pestana sin un gesto, pero si la devuelve al sitio en el
+/// que ya esta.
+#[test]
+fn a_cross_site_frame_may_return_the_tab_to_its_own_site() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/", &format!("<!DOCTYPE html><title>tienda</title><iframe src='{}'></iframe>", b.url("/pago")));
+    b.page(
+        "/pago",
+        &format!(
+            "<!DOCTYPE html><script>
+            top.location.href = '{}';
+            setTimeout(() => top.location.replace('{}'), 300);
+            </script>",
+            b.url("/robo"),
+            a.url("/vuelta")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    let navs = |s: &Seen| -> Vec<(String, bool)> {
+        let nav = |e: &PageEvent| match e {
+            PageEvent::Navigate { page: q, nav } if *q == page => Some((nav.url.to_string(), nav.replace)),
+            _ => None,
+        };
+        s.events.iter().filter_map(nav).collect()
+    };
+    pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| !navs(s).is_empty());
+    assert_eq!(navs(&seen), [(a.url("/vuelta"), true)], "{:#?}", p.console(page));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// Un renderer que pide cargar en un marco un `blob:` de otro origen no consigue ningun
 /// documento: el navegador compara el origen de la URL con el de la pagina.
 #[test]

@@ -2139,13 +2139,16 @@ impl Processes {
                     }
                 } else if !new_tab && own.is_some() {
                     // Un marco solo saca a la pestana de su pagina si su sandbox lo permite y,
-                    // siendo de otro origen, si el usuario acaba de actuar en el.
+                    // siendo de otro origen, si el usuario acaba de actuar en el o si la lleva al
+                    // sitio en el que ya esta (la vuelta de una pasarela de pago). HTML no pide el
+                    // gesto: es la defensa de Chrome contra los anuncios que secuestran la pestana.
                     let by_user = flags & sandbox::TOP_NAVIGATION_BY_USER != 0 && gesture;
                     if !(sandbox::allows(flags, sandbox::TOP_NAVIGATION) || by_user) {
                         return blocked(self, "sandbox sin allow-top-navigation");
                     }
-                    let same = self.pages.get(&top).and_then(|t| t.ctx.as_ref()).is_some_and(|t| t.origin.same_origin(&initiator));
-                    if !same && !gesture {
+                    let stays = |t: &rsm_url::Origin| t.same_origin(&initiator) || t.same_site(&url.origin());
+                    let stays = self.pages.get(&top).and_then(|t| t.ctx.as_ref()).is_some_and(|t| stays(&t.origin));
+                    if !stays && !gesture {
                         return blocked(self, "un marco de otro origen sin gesto del usuario no puede navegar la pestana");
                     }
                 }

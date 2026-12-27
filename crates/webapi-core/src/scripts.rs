@@ -76,8 +76,8 @@ pub struct ScriptState {
     pub ignore_writes: u32,
     /// `document.open()` abrio el documento y aun no se ha cerrado.
     pub reopened: bool,
-    /// El documento escrito es el de una URL `javascript:`: el `load` de su elemento lo da quien
-    /// cargo el marco, no el cierre del documento.
+    /// El documento escrito es el de la URL `javascript:` del `src` de su marco: el `load` del
+    /// elemento lo da quien cargo el marco, no el cierre del documento.
     pub no_frame_load: bool,
 }
 

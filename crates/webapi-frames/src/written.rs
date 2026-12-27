@@ -5,13 +5,13 @@
 //! el acto `DOMContentLoaded`, `load` y `pageshow`, como Chrome.
 //!
 //! No soportado: con el analisis de red en marcha y fuera de sus scripts, `open` no hace nada
-//! (Chrome lo aborta); un marco con documento propio no vuelve a dar `load` en su elemento; el
-//! documento en blanco de un marco no se pinta.
+//! (Chrome lo aborta); si quien contiene al marco es de otro origen, su elemento no vuelve a dar
+//! `load`; el documento en blanco de un marco no se pinta.
 
 use rsm_dom::{Document, NodeId};
 use rsm_html::Notification;
 use rsm_js::{Runtime, Value};
-use rsm_webapi_core::blank::{in_realm, is_blank_frame, is_retired, up};
+use rsm_webapi_core::blank::{container, in_realm, is_blank_frame, is_retired, up};
 use rsm_webapi_core::cx::{Cx, DocSlot, Res};
 use rsm_webapi_core::events::{self, Tgt};
 use rsm_webapi_core::frames::hosts_frame;
@@ -211,7 +211,7 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
     rsm_webapi_core::extras::mark(cx, &cx.ex.load_end);
     if element_load
-        && let Some((parent, n)) = up(cx)
+        && let Some((parent, n)) = container(cx)
         && let Some(realm) = parent.realm.get()
     {
         in_realm(rt, realm, |rt| events::fire(&parent, rt, Tgt::Node(n), "load", false, false, true))?;

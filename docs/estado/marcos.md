@@ -354,7 +354,10 @@ No soportado o pendiente:
   `isPointInRange`, `intersectsNode` y `compareBoundaryPoints` contestan como para otro árbol, e `insertNode` y
   `surroundContents` adoptan el nodo. Pendiente frente a la norma: `TreeWalker.currentNode` no admite un nodo de otra
   ventana, y un `Range` mudado a un marco que luego se quita deja de funcionar.
-- Un marco con documento propio que se vuelve a abrir con `document.open()` no vuelve a dar `load` en su elemento. Si está
+- Un marco de otro origen solo navega la pestaña con un gesto del usuario en él o hacia el sitio que ella ya muestra. HTML no pide
+  el gesto; es una defensa contra anuncios que secuestran la pestaña, como en Chrome.
+- Un marco con documento propio que se vuelve a abrir con `document.open()` da otra vez `load` en su elemento, salvo que quien
+  lo contiene sea de otro origen. Si está
   aislado sin `allow-scripts`, desde fuera no se alcanza (en Chrome sí). Una URL `javascript:` en un marco que ya muestra otra página no se ejecuta
   dentro de ella. Los marcos `blob:` que no son `text/html` quedan vacíos.
 - Un marco sin nombre, o con el nombre repetido, visto como `e.source` de su mensaje es otro objeto que el mismo visto por

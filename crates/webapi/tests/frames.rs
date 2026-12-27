@@ -1026,9 +1026,12 @@ fn navegar_a_una_url_javascript_corre_en_la_ventana_de_destino() {
     w.run_tasks(100);
     assert_eq!(js(&mut w, "log.sort().join()"), "area,enlace,formulario,location,marco false,open,open en el marco");
     // Una cadena es el documento nuevo del destino.
-    js(&mut w, r#"go('a', "javascript:'<p id=n>nuevo</p>'", 'm'); 1"#);
+    js(&mut w, r#"window.loads = 0; document.querySelector('iframe').onload = () => loads++; go('a', "javascript:'<p id=n>nuevo</p>'", 'm'); 1"#);
     w.run_tasks(100);
-    assert_eq!(js(&mut w, "m.document.getElementById('n').textContent + ' ' + m.location.href"), "nuevo about:blank");
+    assert_eq!(js(&mut w, "m.document.getElementById('n').textContent + ' ' + m.location.href + ' ' + loads"), "nuevo about:blank 1");
+    js(&mut w, "go('a', 'javascript:void 0', 'm'); 1");
+    w.run_tasks(100);
+    assert_eq!(js(&mut w, "loads"), "1");
     js(&mut w, r#"location.href = "javascript:'<p id=n>otro</p>'"; 1"#);
     w.run_tasks(100);
     assert_eq!(js(&mut w, "document.getElementById('n').textContent + ' ' + !!document.getElementById('a')"), "otro false");

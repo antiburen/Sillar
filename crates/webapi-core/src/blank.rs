@@ -675,12 +675,18 @@ fn member_parent(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
     n.map(|n| (p, n))
 }
 
+/// Quien contiene a este documento, si es del agente, y su elemento de marco.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn container(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
+    up(cx).or_else(|| member_parent(cx))
+}
+
 /// `window.frameElement`: el `<iframe>` de quien lo contiene, si es del mismo origen.
 pub(crate) fn frame_element(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
     if is_discarded(cx) {
         return Ok(Value::NULL);
     }
-    let Some((p, n)) = up(cx).or_else(|| member_parent(cx)) else { return Ok(Value::NULL) };
+    let Some((p, n)) = container(cx) else { return Ok(Value::NULL) };
     let Some(realm) = p.realm.get() else { return Ok(Value::NULL) };
     in_realm(rt, realm, |rt| p.wrap(rt, n))
 }

@@ -116,7 +116,7 @@ fn run(cx: &Cx, rt: &mut Runtime, url: &str, parsed: &str) -> Res<()> {
     if !javascript_url_allowed(&parent, parsed) || !javascript_url_allowed(cx, parsed) {
         return Ok(());
     }
-    evaluate(cx, rt, parsed)
+    evaluate(cx, rt, parsed, false)
 }
 
 /// Con Trusted Types, la URL pasa antes por la politica `default` de quien navega ("Location
@@ -162,7 +162,7 @@ pub fn navigation(cx: &Cx, rt: &mut Runtime, url: &str, target: &str, initiator:
             if !allowed || !std::ptr::eq(Rc::as_ptr(&from), to) && !javascript_url_allowed(to, &url) {
                 return Ok(());
             }
-            evaluate(to, rt, &url)
+            evaluate(to, rt, &url, true)
         }),
     );
     Ok(())
@@ -243,7 +243,9 @@ fn window_of(cx: &Cx, rt: &mut Runtime, target: &str) -> Res<Option<Rc<Cx>>> {
 }
 
 /// Ejecuta el codigo de `url`; si devuelve una cadena, es el documento nuevo, con la misma URL.
-fn evaluate(cx: &Cx, rt: &mut Runtime, parsed: &str) -> Res<()> {
+/// `navigated`: se navego a ella, y el elemento del marco da `load` con el documento nuevo; el del
+/// `src` lo avisa quien carga el marco.
+fn evaluate(cx: &Cx, rt: &mut Runtime, parsed: &str, navigated: bool) -> Res<()> {
     let code = rsm_url::percent::percent_decode_str(parsed.get(11..).unwrap_or(""));
     let value: Value = match rt.eval(&code, "javascript:") {
         Ok(v) => v,
@@ -257,7 +259,7 @@ fn evaluate(cx: &Cx, rt: &mut Runtime, parsed: &str) -> Res<()> {
     if !value.is_string() || matches!(&*cx.doc.borrow(), DocSlot::Parsing(p) if !p.is_done()) {
         return Ok(());
     }
-    // El resultado es el documento. La URL sigue siendo `about:blank`.
+    // El resultado es el documento. La URL sigue siendo la que habia.
     let kept = cx.page.borrow().url.clone();
     let value = rt.root(value);
     if !written::open(cx, rt)? {
@@ -266,7 +268,7 @@ fn evaluate(cx: &Cx, rt: &mut Runtime, parsed: &str) -> Res<()> {
     {
         let mut page = cx.page.borrow_mut();
         page.url = kept;
-        page.scripts.no_frame_load = true;
+        page.scripts.no_frame_load = !navigated;
     }
     let v = value.get(rt);
     let text = rt.value_to_string(v).map_err(|e| cx.jerr(e))?;
