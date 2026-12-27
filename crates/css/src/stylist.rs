@@ -67,7 +67,7 @@ pub(crate) const DEP_HAS: u8 = 8;
 pub(crate) const DEP_ALL_SIBLINGS: u8 = 16;
 
 /// De que nombres y estados dependen los selectores, y a quien afecta cada cambio.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Deps {
     names: FastMap<u32, u8>,
     /// Estados de los que depende cada alcance en cualquier elemento.
@@ -155,6 +155,11 @@ pub(crate) struct Deps {
     /// tampoco los tienen, no cambia lo que cumplen sus hermanos por esos combinadores.
     pub sibling_left: FastMap<u32, ()>,
     pub sibling_left_any: bool,
+    /// Algun selector mira mas alla del arbol de su hoja, su anfitrion y lo que hay en sus
+    /// ranuras de una forma que no se sigue desde el nodo que cambia: `:host-context()`, la
+    /// posicion del anfitrion o de lo que hay en una ranura entre sus hermanos, o `:has()` en
+    /// `:host`. Las dependencias de esa hoja valen para cualquier nodo.
+    pub global: bool,
 }
 
 /// Elementos de un subarbol que se revisan antes de darlo por relevante para `:has()`.
@@ -189,6 +194,110 @@ fn attr_atom_key(name: Atom) -> u32 {
 }
 
 impl Deps {
+    /// Suma las dependencias de otra hoja: pasa a mirar todo lo que mira alguna de las dos.
+    pub fn merge(&mut self, other: &Deps) {
+        // Todos los campos, para que uno nuevo no se quede sin sumar. Los que solo sirven
+        // mientras se registra un selector no cuentan.
+        let Deps {
+            names,
+            states,
+            state_names,
+            cur_key: _,
+            forward,
+            backward,
+            forward_far,
+            backward_far,
+            empty,
+            sibling_subtree,
+            sibling_targets,
+            sibling_any,
+            has,
+            has_any,
+            has_adjacent,
+            has_empty,
+            has_stateful,
+            has_gate,
+            has_keys,
+            has_subject_keys,
+            has_subject_any,
+            has_siblings,
+            has_subtree,
+            has_subtree_keys,
+            has_subtree_deep,
+            has_subtree_any,
+            has_later,
+            subtree_sets,
+            cur_subject: _,
+            cur_left: _,
+            in_has: _,
+            sibling_deep,
+            sibling_next,
+            sibling_after,
+            sibling_left,
+            sibling_left_any,
+            global,
+        } = other;
+        for (k, v) in names {
+            *self.names.entry(*k).or_insert(0) |= v;
+        }
+        for i in 0..states.len() {
+            self.states[i] |= states[i];
+            for (k, v) in &state_names[i] {
+                *self.state_names[i].entry(*k).or_insert(0) |= v;
+            }
+        }
+        for (a, b) in [
+            (&mut self.forward, forward),
+            (&mut self.backward, backward),
+            (&mut self.forward_far, forward_far),
+            (&mut self.backward_far, backward_far),
+            (&mut self.empty, empty),
+            (&mut self.sibling_subtree, sibling_subtree),
+            (&mut self.sibling_any, sibling_any),
+            (&mut self.has, has),
+            (&mut self.has_any, has_any),
+            (&mut self.has_adjacent, has_adjacent),
+            (&mut self.has_empty, has_empty),
+            (&mut self.has_stateful, has_stateful),
+            (&mut self.has_subject_any, has_subject_any),
+            (&mut self.has_siblings, has_siblings),
+            (&mut self.has_subtree, has_subtree),
+            (&mut self.has_subtree_any, has_subtree_any),
+            (&mut self.has_later, has_later),
+            (&mut self.sibling_left_any, sibling_left_any),
+            (&mut self.global, global),
+        ] {
+            *a |= *b;
+        }
+        for (a, b) in [
+            (&mut self.sibling_targets, sibling_targets),
+            (&mut self.has_keys, has_keys),
+            (&mut self.has_subject_keys, has_subject_keys),
+            (&mut self.has_subtree_keys, has_subtree_keys),
+            (&mut self.has_subtree_deep, has_subtree_deep),
+            (&mut self.sibling_deep, sibling_deep),
+            (&mut self.sibling_next, sibling_next),
+            (&mut self.sibling_after, sibling_after),
+            (&mut self.sibling_left, sibling_left),
+        ] {
+            a.extend(b.keys().map(|k| (*k, ())));
+        }
+        // En estos, `None` es "cualquiera" y gana.
+        for (a, b) in [(&mut self.has_gate, has_gate), (&mut self.subtree_sets, subtree_sets)] {
+            for (k, v) in b {
+                match a.entry(*k) {
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(v.clone());
+                    }
+                    std::collections::hash_map::Entry::Occupied(mut e) => match (e.get_mut(), v) {
+                        (Some(x), Some(y)) => x.extend(y.keys().map(|k| (*k, ()))),
+                        (x, _) => *x = None,
+                    },
+                }
+            }
+        }
+    }
+
     pub fn class(&self, s: &str) -> u8 {
         self.names.get(&class_key(s)).copied().unwrap_or(0)
     }
@@ -450,6 +559,8 @@ impl Deps {
         self.forward_far |= sibs > 0 && !near;
         for (i, c) in sel.compounds.iter().enumerate() {
             self.cur_key = best_key(&c.parts).or(if i == 0 { inherited } else { None });
+            self.global |= i > 0 && sel.compounds[i - 1].combinator == Combinator::Slot && sel.compounds[i - 1].parts.iter().any(is_positional);
+            self.global |= c.parts.iter().any(|p| matches!(p, Simple::Host(_))) && c.parts.iter().any(contains_has);
             if i > 0 && sib(&sel.compounds[i - 1]) {
                 let mut keys = Vec::new();
                 if subject_keys(&c.parts, &mut keys, 0) {
@@ -519,11 +630,13 @@ impl Deps {
             }
             // Estos miran a otros elementos: su nombre no se hereda.
             Simple::Host(Some(l)) => {
+                self.global |= l.0.iter().any(|s| s.compounds.iter().any(|c| c.parts.iter().any(is_positional)));
                 let (k, subject, left) = (self.cur_key.take(), self.cur_subject.take(), self.cur_left.take());
                 self.list(l, scope | DEP_SUBTREE);
                 (self.cur_key, self.cur_subject, self.cur_left) = (k, subject, left);
             }
             Simple::HostContext(l) => {
+                self.global = true;
                 let (k, subject, left) = (self.cur_key.take(), self.cur_subject.take(), self.cur_left.take());
                 self.list(l, DEP_SUBTREE);
                 (self.cur_key, self.cur_subject, self.cur_left) = (k, subject, left);
@@ -648,6 +761,8 @@ pub(crate) struct SheetKeys {
     pub names: FastMap<u32, ()>,
     pub subtrees: FastMap<u32, ()>,
     pub root: bool,
+    /// La hoja no es de autor: sus reglas entran tambien en los arboles de sombra.
+    pub everywhere: bool,
 }
 
 impl SheetKeys {
@@ -655,6 +770,7 @@ impl SheetKeys {
         self.names.extend(other.names);
         self.subtrees.extend(other.subtrees);
         self.root |= other.root;
+        self.everywhere |= other.everywhere;
     }
     /// El elemento `e`, que es la raiz si `is_root`, puede verse afectado: `Some(subarbol)`.
     pub fn affects(&self, e: &Element, is_root: bool) -> Option<bool> {
@@ -670,7 +786,7 @@ impl SheetKeys {
 /// piden recalcular todo.
 pub(crate) fn sheet_subject_keys(sheet: &StyleSheet) -> Option<SheetKeys> {
     fn selector(sel: &crate::selector::Selector, out: &mut SheetKeys) -> bool {
-        if sel.compounds.iter().any(|c| c.parts.iter().any(contains_has)) {
+        if sel.compounds.iter().any(|c| c.combinator == Combinator::Part || c.parts.iter().any(contains_has)) {
             return false;
         }
         let Some(subject) = sel.compounds.first() else { return false };
@@ -784,7 +900,7 @@ fn subject_keys(parts: &[Simple], out: &mut Vec<u32>, depth: u32) -> bool {
 fn contains_has(s: &Simple) -> bool {
     match s {
         Simple::Has(_) => true,
-        Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) => {
+        Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) | Simple::Host(Some(l)) | Simple::HostContext(l) => {
             l.0.iter().any(|s| s.compounds.iter().any(|c| c.parts.iter().any(contains_has)))
         }
         Simple::Nth(n) => n.of.as_ref().is_some_and(|l| l.0.iter().any(|s| s.compounds.iter().any(|c| c.parts.iter().any(contains_has)))),
@@ -797,7 +913,7 @@ fn contains_empty(s: &Simple) -> bool {
     match s {
         Simple::Pseudo(PseudoClass::Empty) => true,
         Simple::Has(rel) => rel.iter().any(|r| r.selector.compounds.iter().any(|c| c.parts.iter().any(contains_empty))),
-        Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) => list(l),
+        Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) | Simple::Host(Some(l)) | Simple::HostContext(l) => list(l),
         Simple::Nth(n) => n.of.as_ref().is_some_and(list),
         _ => false,
     }
@@ -1008,7 +1124,7 @@ pub(crate) struct Stylist {
     pub properties: Vec<Rc<Registration>>,
     /// La ultima `@view-transition` que vale para este dispositivo.
     pub view_transition: Option<Rc<ViewTransitionRule>>,
-    pub deps: Deps,
+    pub deps: Rc<Deps>,
     /// Cada consulta de medios evaluada al compilar y lo que dio. De ellas depende la tabla del
     /// dispositivo, y de nada mas.
     media_checks: Vec<(MediaList, bool)>,
@@ -1223,12 +1339,12 @@ impl Stylist {
             if sel.pseudo_element == Some(PseudoElement::Unknown) {
                 continue;
             }
-            self.deps.rule_selector(sel);
+            Rc::make_mut(&mut self.deps).rule_selector(sel);
             let mut scope = walk.scope;
             while scope != 0 {
                 let def = &self.scopes[scope as usize - 1];
                 for limit in def.start.iter().chain(&def.end).flat_map(|l| l.0.iter()) {
-                    self.deps.scope_selector(limit, sel);
+                    Rc::make_mut(&mut self.deps).scope_selector(limit, sel);
                 }
                 scope = def.parent;
             }

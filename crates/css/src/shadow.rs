@@ -18,6 +18,10 @@ pub(crate) struct Scoped {
     /// Hojas adoptadas por el documento (`document.adoptedStyleSheets`).
     pub document: Vec<Rc<StyleSheet>>,
     pub built: FastMap<NodeId, Rc<Stylist>>,
+    /// Raices cuyas hojas cambiaron desde el ultimo calculo: se recalcula su anfitrion.
+    pub changed: Vec<NodeId>,
+    /// Cambia cada vez que cambia `built`.
+    pub version: u64,
     /// Lo compilado por lista de hojas. Las guarda: asi ninguna otra ocupa su direccion mientras
     /// sirven de clave.
     cache: Vec<(Vec<Rc<StyleSheet>>, Rc<Stylist>)>,
@@ -35,6 +39,8 @@ impl Scoped {
             return false;
         }
         self.built.remove(&root);
+        self.version += 1;
+        self.changed.push(root);
         if sheets.is_empty() {
             self.sheets.remove(&root);
         } else {
@@ -53,17 +59,22 @@ impl Scoped {
     pub fn clear_built(&mut self) {
         self.built.clear();
         self.cache.clear();
+        self.version += 1;
     }
 
     /// Compila lo que falte y descarta las raices que ya no existen.
     pub fn ensure(&mut self, doc: &Document, device: &Device) {
+        let before = self.built.len();
         if self.sheets.is_empty() {
             self.built.clear();
+            self.version += u64::from(before != 0);
             return;
         }
         self.sheets.retain(|r, _| doc.get(*r).is_some());
         self.built.retain(|r, _| doc.get(*r).is_some());
+        self.version += u64::from(before != self.built.len());
         let missing: Vec<NodeId> = self.sheets.keys().filter(|r| !self.built.contains_key(r)).copied().collect();
+        self.version += u64::from(!missing.is_empty());
         for r in missing {
             let sheets = &self.sheets[&r];
             let k = key(sheets);

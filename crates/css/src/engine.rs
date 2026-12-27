@@ -46,6 +46,10 @@ pub struct RestyleStats {
 /// Un pseudoelemento y su estilo.
 type PseudoStyle = (PseudoElement, Rc<ComputedStyle>);
 
+#[path = "reach.rs"]
+mod reach;
+use reach::{Shared, reach, subtree_targets};
+
 #[path = "transition.rs"]
 mod transition;
 pub use transition::TransitionName;
@@ -269,6 +273,8 @@ pub struct StyleEngine {
     /// Hojas anadidas o retiradas desde la ultima pasada que solo pueden afectar a los
     /// elementos con alguno de estos nombres (ver [`sheet_subject_keys`]).
     sheet_keys: Option<crate::stylist::SheetKeys>,
+    /// Las dependencias de las hojas del documento y de las de sombra juntas.
+    shared_deps: Shared,
     /// Padres cuyos hijos se compararon con reglas que dependen de los hermanos, con el sentido
     /// (`SIB_*` de `matching`). Como en Blink, insertar o quitar un hijo solo hace mirar a sus
     /// hermanos bajo estos padres: con una regla `li:last-child` en la hoja, anadir algo al
@@ -1053,13 +1059,14 @@ impl StyleEngine {
             removed: Some(Vec::new()),
             scoped: Default::default(),
             sheet_keys: None,
+            shared_deps: Shared::default(),
         }
     }
 
     /// Hojas de un arbol de sombra (`<style>` de dentro y `adoptedStyleSheets`), en orden.
     pub fn set_shadow_sheets(&mut self, root: NodeId, sheets: Vec<Rc<StyleSheet>>) {
         if self.scoped.set(root, sheets) {
-            self.invalidate_all();
+            self.loose.styles.clear();
         }
     }
 
@@ -1073,7 +1080,8 @@ impl StyleEngine {
         let used = old.is_some() && self.scoped.built.get(&root).is_some_and(|s| s.implicit_scopes);
         self.implicit.shadow.insert(root, roots);
         if used {
-            self.invalidate_all();
+            self.loose.styles.clear();
+            self.scoped.changed.push(root);
         }
     }
 
@@ -1188,7 +1196,7 @@ impl StyleEngine {
             Some(p) => Some(p),
             None => self.stylist.clone().map(|s| (s, Vec::new())),
         };
-        self.sheet_changed(&sheet);
+        self.sheet_changed(&sheet, origin);
         if tail && let Some((base, mut list)) = prev {
             list.push(sheet.clone());
             self.appended = Some((base, list));
@@ -1203,17 +1211,17 @@ impl StyleEngine {
         self.next_sheet += 1;
         let at = self.sheets.iter().position(|s| s.0 == before).unwrap_or(self.sheets.len());
         self.appended = None;
-        self.sheet_changed(&sheet);
+        self.sheet_changed(&sheet, origin);
         self.sheets.insert(at, (id, sheet, origin));
         id
     }
 
     pub fn remove_sheet(&mut self, id: SheetId) -> Option<Rc<StyleSheet>> {
         let at = self.sheets.iter().position(|s| s.0 == id)?;
-        let sheet = self.sheets.remove(at).1;
+        let (_, sheet, origin) = self.sheets.remove(at);
         self.owners.remove(&id);
         self.appended = None;
-        self.sheet_changed(&sheet);
+        self.sheet_changed(&sheet, origin);
         Some(sheet)
     }
 
@@ -1221,10 +1229,11 @@ impl StyleEngine {
     /// que recalcular los elementos que lo tienen (y lo que hereden de ellos), no el documento
     /// entero: en una pagina que va anadiendo `<style>` con sus scripts, cada hoja costaba un
     /// recalculo completo.
-    fn sheet_changed(&mut self, sheet: &StyleSheet) {
+    fn sheet_changed(&mut self, sheet: &StyleSheet, origin: Origin) {
         let targeted = !self.dirty.all && (self.stylist.is_some() || self.sheet_keys.is_some());
         match sheet_subject_keys(sheet).filter(|_| targeted) {
-            Some(keys) => {
+            Some(mut keys) => {
+                keys.everywhere = origin != Origin::Author;
                 if let Some(s) = self.stylist.take() {
                     self.stale = Some(s);
                 }
@@ -1296,9 +1305,12 @@ impl StyleEngine {
             }
             match self.sheet_keys.take() {
                 // Solo cambiaron hojas cuyas reglas exigen nombres: se recalculan esos.
-                Some(keys) if same_quirks && !self.dirty.all && !doc.has_shadow_trees() => {
+                // Las de autor no entran en los arboles de sombra: basta el del documento.
+                Some(keys) if same_quirks && !self.dirty.all => {
                     let root = doc.document_element();
-                    for n in doc.descendants(doc.root()) {
+                    let shadows = keys.everywhere.then(|| doc.shadow_including_inclusive_descendants(doc.root()));
+                    let own = (!keys.everywhere).then(|| doc.descendants(doc.root()));
+                    for n in own.into_iter().flatten().chain(shadows.into_iter().flatten()) {
                         if let Some(subtree) = doc.element(n).and_then(|e| keys.affects(e, Some(n) == root)) {
                             self.mark(n, subtree);
                         }
@@ -1428,7 +1440,7 @@ impl StyleEngine {
             self.dirty.parents.insert(parent, true);
         }
         // Con solo `+` (y similares de un paso) basta con el elemento siguiente.
-        let far = self.deps_stylist().is_none_or(|s| s.deps.forward_far);
+        let far = self.deps().is_none_or(|d| d.forward_far);
         if flags & DEP_SIBLINGS != 0
             && let Some(parent) = doc.get(node).and_then(|n| n.parent())
             && (!far || doc.children(parent).nth(FEW_CHILDREN).is_none() || self.should_walk_siblings(parent))
@@ -1455,11 +1467,10 @@ impl StyleEngine {
         if doc.element(s).is_none() {
             return;
         }
-        let Some(stylist) = self.deps_stylist() else { return self.mark(s, true) };
-        let deps = &stylist.deps;
+        let Some(deps) = self.deps() else { return self.mark(s, true) };
         if !deps.sibling_subtree {
             self.mark(s, false);
-        } else if deps.sibling_any || doc.has_shadow_trees() {
+        } else if deps.sibling_any {
             self.mark(s, true);
         } else {
             // Del subarbol del hermano, solo los que pueden ser sujeto de esas reglas: se buscan
@@ -1473,15 +1484,14 @@ impl StyleEngine {
 
     /// Marca, del subarbol de los hermanos pendientes (sin repetir los que estan dentro de otro),
     /// a los posibles sujetos de las dependencias de hermanos que bajan.
-    fn mark_sibling_subjects(&mut self, doc: &Document, stylist: &Stylist) {
+    fn mark_sibling_subjects(&mut self, doc: &Document, deps: &Deps) {
         let set = std::mem::take(&mut self.dirty.sibling_scans);
-        let deps = &stylist.deps;
         for s in set.keys() {
             if !doc.is_connected(*s) || doc.ancestors(*s).any(|x| set.contains_key(&x)) {
                 continue;
             }
             // El propio hermano tambien puede ser `.t` en `.t > *`.
-            for d in std::iter::once(*s).chain(doc.descendants(*s)) {
+            for d in std::iter::once(*s).chain(reach(doc, *s)) {
                 let Some(e) = doc.element(d) else { continue };
                 if !deps.sibling_deep.is_empty() && has_name(&deps.sibling_deep, e) {
                     self.mark(d, true);
@@ -1511,13 +1521,16 @@ impl StyleEngine {
 
     /// Avisa de que cambio un atributo (ya aplicado en el DOM). `old` es su valor anterior.
     pub fn attribute_changed(&mut self, doc: &Document, node: NodeId, name: &str, old: Option<&str>) {
-        let Some(stylist) = self.deps_stylist() else { return self.invalidate_all() };
-        let deps = &stylist.deps;
+        let sheets = self.sheet_deps(doc, node);
+        if sheets.is_empty() {
+            return self.invalidate_all();
+        }
+        let of = |f: &dyn Fn(&Deps) -> u8| sheets.iter().fold(0, |a, d| a | f(d));
         let new = doc.attr(node, name);
         self.sources_changed(doc, node, doc.get(node).and_then(|n| n.parent()));
         // El propio elemento siempre: el atributo puede ser de presentacion o `style`.
         let lower: std::borrow::Cow<str> = if name.bytes().any(|b| b.is_ascii_uppercase()) { name.to_ascii_lowercase().into() } else { name.into() };
-        let mut flags = DEP_SELF | deps.attr(&lower);
+        let mut flags = DEP_SELF | of(&|d| d.attr(&lower));
         // Nombres que cambiaron, para acotar a quien afecta en el subarbol. El del atributo va en la
         // pila; solo `class` e `id` traen mas y piden una lista.
         let this = [crate::stylist::attr_key(&lower)];
@@ -1529,7 +1542,7 @@ impl StyleEngine {
                 let has = |set: &str, c: &str| set.split_ascii_whitespace().any(|x| x == c);
                 let changed = old.split_ascii_whitespace().filter(|c| !has(new, c)).chain(new.split_ascii_whitespace().filter(|c| !has(old, c)));
                 for c in changed.take(MAX_SELECTOR_PARTS) {
-                    flags |= deps.class(c);
+                    flags |= of(&|d| d.class(c));
                     if more.is_empty() {
                         more.extend(this);
                     }
@@ -1537,7 +1550,7 @@ impl StyleEngine {
                 }
             }
             "id" => {
-                flags |= deps.id(old.unwrap_or("")) | deps.id(new.unwrap_or(""));
+                flags |= of(&|d| d.id(old.unwrap_or("")) | d.id(new.unwrap_or("")));
                 more.extend([this[0], crate::stylist::id_key(old.unwrap_or("")), crate::stylist::id_key(new.unwrap_or(""))]);
             }
             // Atributos que heredan los descendientes o que estos consultan.
@@ -1550,21 +1563,18 @@ impl StyleEngine {
         let keys: &[u32] = if more.is_empty() { &this } else { &more };
         // Si el elemento no puede cumplir ningun compuesto de un argumento de `:has()`, su
         // cambio no mueve ningun `:has()` (`:has(.precio[style=...])` y un `style` cualquiera).
-        if flags & DEP_HAS != 0 && doc.element(node).is_some_and(|e| !deps.attr_may_affect_has(e, keys)) {
+        if flags & DEP_HAS != 0 && doc.element(node).is_some_and(|e| !sheets.iter().any(|d| d.attr_may_affect_has(e, keys))) {
             flags &= !DEP_HAS;
         }
-        let shadow = self.shadow_flags(doc, node);
-        whole |= shadow != 0 || doc.has_shadow_trees();
-        let mut flags = flags | shadow;
         // Del subarbol, solo los que pueden ser sujeto de los selectores afectados.
         if flags & DEP_SUBTREE != 0
             && !whole
             && !self.dirty.all
-            && let Some(targets) = deps.subtree_targets(keys)
+            && let Some(targets) = subtree_targets(&sheets, keys)
         {
             flags &= !DEP_SUBTREE;
             if !targets.is_empty() {
-                for d in doc.descendants(node) {
+                for d in reach(doc, node) {
                     if doc.element(d).is_some_and(|e| crate::stylist::has_name(&targets, e)) {
                         self.mark(d, false);
                     }
@@ -1576,27 +1586,18 @@ impl StyleEngine {
 
     /// Avisa de que cambiaron los indicadores de estado de un elemento.
     pub fn state_changed(&mut self, doc: &Document, node: NodeId, changed: StateFlags) {
-        let Some(stylist) = self.deps_stylist() else { return self.invalidate_all() };
-        let mut flags = doc.element(node).map_or_else(|| stylist.deps.state(changed), |e| stylist.deps.state_of(e, changed));
+        let sheets = self.sheet_deps(doc, node);
+        if sheets.is_empty() {
+            return self.invalidate_all();
+        }
+        let element = doc.element(node);
+        let mut flags = sheets.iter().fold(0, |a, d| a | element.map_or_else(|| d.state(changed), |e| d.state_of(e, changed)));
         // Entrar o salir de la capa superior cambia su estilo aunque ninguna regla lo mire.
         let top = StateFlags::MODAL.0 | StateFlags::FULLSCREEN.0 | StateFlags::POPOVER_OPEN.0;
         if changed.0 & top != 0 {
             flags |= DEP_SELF;
         }
-        if flags != 0 || !self.scoped.sheets.is_empty() {
-            flags |= self.shadow_flags(doc, node);
-        }
         self.apply_flags(doc, node, flags);
-    }
-
-    /// Las dependencias de las hojas de sombra no se registran: un elemento que esta en un
-    /// arbol de sombra, lo recibe un slot o es anfitrion se recalcula con su subarbol.
-    fn shadow_flags(&self, doc: &Document, node: NodeId) -> u8 {
-        if self.scoped.sheets.is_empty() || !doc.has_shadow_trees() {
-            return 0;
-        }
-        let related = doc.shadow_root(node).is_some() || doc.assigned_slot(node).is_some() || doc.containing_shadow_root(node).is_some();
-        if related { DEP_SELF | DEP_SUBTREE } else { 0 }
     }
 
     /// Algo cambio bajo `parent`, tras `prev`, que puede cambiar el resultado de algun `:has()`.
@@ -1604,12 +1605,11 @@ impl StyleEngine {
     /// hermanos anteriores de cada uno: se marcan los que podrian ser el ancla, en vez de todo
     /// el documento.
     fn invalidate_has(&mut self, doc: &Document, parent: Option<NodeId>, prev: Option<NodeId>) {
-        let Some(stylist) = self.deps_stylist() else { return self.invalidate_all() };
-        let deps = &stylist.deps;
+        let Some(deps) = self.deps() else { return self.invalidate_all() };
         let (siblings, subtree, later) = deps.has_reach();
         // Si los selectores afectados exigen nombres a su sujeto, del subarbol de las anclas
         // solo se recalculan los que los tienen, no el documento entero.
-        let targets = deps.has_subtree_targets().filter(|_| subtree && !doc.has_shadow_trees());
+        let targets = deps.has_subtree_targets().filter(|_| subtree);
         let anchor_subtree = subtree && targets.is_none();
         let mut anchors: Vec<NodeId> = Vec::new();
         let (mut cur, mut before, mut seen) = (parent, prev, 0usize);
@@ -1643,7 +1643,8 @@ impl StyleEngine {
                 return self.invalidate_all();
             }
             before = doc.get(a).and_then(|n| n.prev_sibling());
-            cur = doc.get(a).and_then(|n| n.parent());
+            // De una raiz de sombra se sigue por su anfitrion (`:host:has()`).
+            cur = doc.get(a).and_then(|n| n.parent()).or_else(|| doc.shadow_host(a));
         }
         // Del subarbol de cada ancla (sin repetir los que estan dentro de otra), los que pueden
         // ser sujeto de esos selectores.
@@ -1654,14 +1655,20 @@ impl StyleEngine {
 
     /// Marca, del subarbol de las anclas de `:has()` pendientes (sin repetir las que estan
     /// dentro de otra), a los que pueden ser sujeto de esos selectores.
-    fn mark_has_subjects(&mut self, doc: &Document, stylist: &Stylist) {
+    fn mark_has_subjects(&mut self, doc: &Document, deps: &Deps) {
         let set = std::mem::take(&mut self.dirty.has_anchors);
-        let Some((targets, deep)) = stylist.deps.has_subtree_targets() else { return };
+        let Some((targets, deep)) = deps.has_subtree_targets() else {
+            // Entre el cambio y el calculo entro una hoja cuyos sujetos pueden ser cualquiera.
+            for a in set.keys() {
+                self.mark(*a, true);
+            }
+            return;
+        };
         for a in set.keys() {
             if !doc.is_connected(*a) || doc.ancestors(*a).any(|x| set.contains_key(&x)) {
                 continue;
             }
-            for d in doc.descendants(*a) {
+            for d in reach(doc, *a) {
                 let Some(e) = doc.element(d) else { continue };
                 if !deep.is_empty() && crate::stylist::has_name(deep, e) {
                     self.mark(d, true);
@@ -1693,8 +1700,7 @@ impl StyleEngine {
     /// Marca los hermanos a los que puede afectar que cambie lo que hay entre `prev` y
     /// `next` (un nodo insertado o retirado), y al padre si depende de su contenido.
     fn structure_changed(&mut self, doc: &Document, node: NodeId, parent: Option<NodeId>, prev: Option<NodeId>, next: Option<NodeId>) {
-        let Some(stylist) = self.deps_stylist() else { return self.invalidate_all() };
-        let deps = &stylist.deps;
+        let Some(deps) = self.deps() else { return self.invalidate_all() };
         if deps.has && deps.may_affect_has(doc, node, next) {
             self.invalidate_has(doc, parent, prev);
         }
@@ -1806,12 +1812,12 @@ impl StyleEngine {
 
     /// Avisa de que cambio el texto contenido directamente en `parent` (afecta a `:empty`).
     pub fn text_changed(&mut self, doc: &Document, parent: NodeId) {
-        let Some(stylist) = self.deps_stylist() else { return self.invalidate_all() };
-        if stylist.deps.has && stylist.deps.empty {
+        let Some(deps) = self.deps() else { return self.invalidate_all() };
+        if deps.has && deps.empty {
             let n = doc.get(parent);
             self.invalidate_has(doc, n.and_then(|n| n.parent()), n.and_then(|n| n.prev_sibling()));
         }
-        if stylist.deps.empty && doc.element(parent).is_some() {
+        if deps.empty && doc.element(parent).is_some() {
             self.mark(parent, false);
         }
     }
@@ -2018,6 +2024,13 @@ impl StyleEngine {
         let scoped = self.scoped.built.clone();
         self.resolve_implicit_roots(doc, &stylist);
         self.keep_prior_pseudos(&stylist);
+        // Una hoja de sombra solo llega a su arbol, su anfitrion y lo que hay en sus ranuras:
+        // todo ello esta bajo el anfitrion en el arbol aplanado.
+        for root in std::mem::take(&mut self.scoped.changed) {
+            if let Some(host) = doc.shadow_host(root) {
+                self.mark(host, true);
+            }
+        }
         for (parent, repeated) in std::mem::take(&mut self.dirty.parents) {
             if repeated {
                 let children: Vec<NodeId> = doc.children(parent).collect();
@@ -2027,7 +2040,7 @@ impl StyleEngine {
             }
         }
         if !self.dirty.has_anchors.is_empty() || !self.dirty.sibling_scans.is_empty() {
-            let s = self.deps_stylist().unwrap_or_else(|| stylist.clone());
+            let s = self.deps().unwrap_or_else(|| stylist.deps.clone());
             self.mark_has_subjects(doc, &s);
             self.mark_sibling_subjects(doc, &s);
         }
@@ -2527,7 +2540,7 @@ impl StyleEngine {
         let scoped = self.scoped.built.clone();
         self.resolve_implicit_roots(doc, &stylist);
         // Lo ya calculado de lo que no tiene caja sirve mientras no cambie nada.
-        let keep = extra.is_none() && !starting && !self.dirty.all && self.dirty.nodes.is_empty();
+        let keep = extra.is_none() && !starting && !self.dirty.all && self.dirty.nodes.is_empty() && self.scoped.changed.is_empty();
         if !keep || self.loose.version != doc.version() {
             self.loose.styles.clear();
             self.loose.version = doc.version();
