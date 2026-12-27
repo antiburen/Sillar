@@ -62,7 +62,8 @@ pub(crate) fn nth_frame(cx: &Cx, rt: &mut Runtime, i: u32) -> Res<Option<Value>>
 }
 
 /// `window.length`: marcos del documento.
-pub(crate) fn frame_count(cx: &Cx) -> u32 {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn frame_count(cx: &Cx) -> u32 {
     let d = cx.doc();
     d.descendants(d.root()).filter(|n| d.element(*n).is_some_and(hosts_frame)).take(crate::limits::MAX_FRAMES).count() as u32
 }

@@ -1,0 +1,20 @@
+[package]
+name = "sillar-webapi-scripts"
+description = "Carga de scripts y modulos para la pagina y workers: su lado de la ventana y su global"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-url.workspace = true
+sillar-dom.workspace = true
+sillar-html.workspace = true
+sillar-js.workspace = true
+sillar-idb.workspace = true
+sillar-sys.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
+
+[lints]
+workspace = true

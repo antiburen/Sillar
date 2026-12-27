@@ -114,6 +114,8 @@ crate sillar-drag       4  sillar-dom dev:sillar-html
 crate sillar-webapi-core 4 sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-idb sillar-crypto sillar-shmem sillar-webapi-host sillar-sys
 
 # Capa 5: areas de la API web que el nucleo llama por enganches.
+crate sillar-webapi-scripts 5 sillar-url sillar-dom sillar-html sillar-js sillar-idb sillar-sys sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-window 5 sillar-css sillar-js sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-webgl 5 sillar-dom sillar-js sillar-webgl sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-canvas 5 sillar-css sillar-js sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-idb 5  sillar-idb sillar-js sillar-webapi-host sillar-webapi-core
@@ -160,7 +162,7 @@ crate sillar-print      5  sillar-codec sillar-gfx sillar-text sillar-compose de
 crate sillar-webapi-decoders 6 sillar-codecs sillar-opus sillar-image sillar-js sillar-media sillar-webapi-codecs sillar-webapi-host sillar-webapi-core
 
 # Capa 7: fachada de la API web.
-crate sillar-webapi     7  sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-webapi-host sillar-webapi-core sillar-webapi-webgl sillar-webapi-canvas sillar-webapi-idb sillar-webapi-cache sillar-webapi-media sillar-webapi-crypto sillar-webapi-cssom sillar-webapi-wasm sillar-webapi-perf sillar-webapi-coord sillar-webapi-fonts sillar-webapi-audio sillar-sys sillar-webapi-credentials sillar-webapi-svg sillar-webapi-dom sillar-webapi-navigation sillar-webapi-devices sillar-webapi-typedom dev:sillar-idb dev:sillar-cache dev:sillar-cache-wire dev:sillar-webgl dev:sillar-webgl-gpu dev:sillar-sys dev:sillar-strings sillar-webapi-streams sillar-webapi-frames sillar-webapi-fullscreen sillar-webapi-ws sillar-webapi-sw sillar-webapi-net sillar-webapi-capture sillar-webapi-codecs sillar-webapi-decoders sillar-webapi-tasks sillar-webapi-files sillar-webapi-fsaccess sillar-webapi-forms sillar-webapi-dialogs sillar-webapi-data sillar-webapi-internals sillar-webapi-sanitizer sillar-webapi-view-transition dev:sillar-sys-gpu
+crate sillar-webapi     7  sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-webapi-host sillar-webapi-core sillar-webapi-webgl sillar-webapi-canvas sillar-webapi-idb sillar-webapi-cache sillar-webapi-media sillar-webapi-crypto sillar-webapi-cssom sillar-webapi-wasm sillar-webapi-perf sillar-webapi-coord sillar-webapi-fonts sillar-webapi-audio sillar-sys sillar-webapi-credentials sillar-webapi-svg sillar-webapi-dom sillar-webapi-navigation sillar-webapi-devices sillar-webapi-typedom dev:sillar-idb dev:sillar-cache dev:sillar-cache-wire dev:sillar-webgl dev:sillar-webgl-gpu dev:sillar-sys dev:sillar-strings sillar-webapi-streams sillar-webapi-frames sillar-webapi-fullscreen sillar-webapi-ws sillar-webapi-sw sillar-webapi-net sillar-webapi-capture sillar-webapi-codecs sillar-webapi-decoders sillar-webapi-tasks sillar-webapi-files sillar-webapi-fsaccess sillar-webapi-forms sillar-webapi-dialogs sillar-webapi-data sillar-webapi-internals sillar-webapi-sanitizer sillar-webapi-view-transition sillar-webapi-scripts sillar-webapi-window dev:sillar-sys-gpu
 
 # Lo que pintan los resaltados de `CSS.highlights`, sin el documento del motor.
 crate sillar-engine-highlight 6 sillar-css sillar-dom sillar-editing sillar-gfx sillar-layout sillar-webapi-cssom
@@ -227,7 +229,7 @@ lineas-modulo   6000
 # Excepciones: `excepcion <crate[/modulo]> <limite> <caduca AAAA-MM-DD> <motivo>`. Al caducar, error.
 excepcion sillar-sys             21412  2027-06-30  sin los dispositivos (sillar-sys-devices) mide 19 466: eso mas un 10 %, por debajo del general para que no vuelva a crecer
 excepcion sillar-sys-devices      3792  2027-06-30  crate nuevo: su tamano al separarlo de sillar-sys mas un 10 %
-excepcion sillar-webapi-core      31950  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md)
+excepcion sillar-webapi-core      29289  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md): su tamano tras sacar scripts, workers y Window mas un 5 %
 excepcion sillar-js               40000  2027-06-30  division propuesta en docs/CRATE-SPLIT.md
 excepcion sillar-js/builtins       9500  2027-06-30  partir por familias de builtins al dividir sillar-js
 excepcion sillar-webgl/glsl        8000  2027-06-30  compilador GLSL propio; candidato a crate aparte

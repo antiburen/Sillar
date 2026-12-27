@@ -120,12 +120,18 @@ live ranges, their updates on every mutation and the selection points stay in th
 `SVGElement` and `MathMLElement` classes, their reflected attribute tables, links and tables followed; attribute
 reflection itself, focus, editing and element text stay in the core (`elements.rs`).
 
-**Second round (planned, not executed):** with the same hooks pattern, move out of `sillar-webapi-core`
+**Done later (move only):** the workers and the loading of scripts (`worker`, `scripts`, `modules`) went to
+`sillar-webapi-scripts`, and the interfaces of `Window` (the registration part of `window_api`) to
+`sillar-webapi-window`; core went from 31 945 to 27 895 lines. Their state stays in the core (`PageState.scripts`,
+`Cx.wk`), with messaging between threads, `AudioWorklet`, navigation, identity and the clock, which other areas use.
+The areas below call into them through `areas.rs` (`Scripts`, `WindowApi`).
+
+**Second round (planned, partly executed):** with the same hooks pattern, move out of `sillar-webapi-core`
 `net` + `websocket` + `eventsource.js` (about 2 400), `canvas.rs` (done: the 2D context and its
 interfaces are in `sillar-webapi-canvas`; the surfaces, `ImageData`, `ImageBitmap` and their transfer between
 threads, which `worker` and webgl use, stay in the core),
-`forms` (2 511) and the workers (`worker`, `modules`, `scripts`, about 3 600), until the core is below
-25 000 and its exception can be removed. Moving the in-house JS into a data crate would lower the figure without untangling anything: it
+`forms` (2 511) and the workers (`worker`, `modules`, `scripts`: done, see above), until the core is below
+25 000 and its exception can be removed (27 895 now). Moving the in-house JS into a data crate would lower the figure without untangling anything: it
 is not done.
 
 **Original proposal (superseded by the above):**

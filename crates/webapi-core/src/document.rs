@@ -115,7 +115,8 @@ fn is_svg(d: &Document, n: NodeId, name: &str) -> bool {
 }
 
 /// `document.title` (getter).
-pub(crate) fn title_of(cx: &Cx, d: &Document, doc: NodeId) -> String {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn title_of(cx: &Cx, d: &Document, doc: NodeId) -> String {
     let t = match document_element(d, doc).filter(|&r| is_svg(d, r, "svg")) {
         Some(r) => d.children(r).find(|&c| is_svg(d, c, "title")),
         None => d.descendants(doc).find(|&n| d.element(n).is_some_and(|e| e.is_html("title")) && crate::element::is_html_element(cx, d, n)),
@@ -727,12 +728,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 if d.quirks_mode == sillar_dom::QuirksMode::Quirks { body_of(&d, doc) } else { document_element(&d, doc) }
             };
             cx.wrap_opt(rt, r)
-        })
-        .getter("currentScript", crate::scripts::current_script)
-        .method("write", 0, crate::scripts::document_write)
-        .method("writeln", 0, crate::scripts::document_writeln)
-        .method("open", 0, crate::scripts::document_open)
-        .method("close", 0, crate::scripts::document_close)
+        });
+    // `currentScript`, `write`, `writeln`, `open` y `close` (`sillar-webapi-scripts`), en su sitio.
+    let c = (crate::areas::areas().scripts.document_members)(c)
         .method("createEvent", 1, crate::events::create_event)
         .method("createRange", 0, crate::range::create_range)
         .method("createNodeIterator", 1, |cx, rt, c| (crate::areas::areas().create_node_iterator)(cx, rt, c))

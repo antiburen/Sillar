@@ -319,7 +319,9 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | codecs | arch (sys, media and opus in tests) | our own decoders (Vorbis, MP3, FLAC, AAC-LC and VP9): media process and, for `decodeAudioData`, renderer |
 | opus | arch (sys in tests) | our own Opus decoder: media process, `decodeAudioData` and `AudioDecoder` |
 | webapi-host | dom, css, webgl | web API contracts with the embedder: `Host` trait, 2D canvas (`CanvasBackend`, paths), WebGL (`WebGlBackend`) |
-| webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host, sys | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, workers, global setup; calls the areas through hooks (`areas.rs`) |
+| webapi-core | url, dom, html, css, js, idb, crypto, shmem, webapi-host, sys | web API core: DOM, events, CSSOM, forms, network, canvas surfaces, messaging between threads and windows, global setup; calls the areas through hooks (`areas.rs`) |
+| webapi-scripts | url, dom, html, js, idb, sys, webapi-host, webapi-core | script loading for scripts of the page (classic, modules, import maps, `document.write`) and workers: `Worker`, `SharedWorker` and the global of a worker (their state and messages stay in webapi-core) |
+| webapi-window | css, js, webapi-host, webapi-core | the interfaces of `Window`: `location`, `navigator`, `screen`, `matchMedia`, `console`, dialogs and `print()` (identity, clock and navigation stay in webapi-core) |
 | webapi-webgl | dom, js, webgl, webapi-host, webapi-core | WebGL 1 and 2 for scripts |
 | webapi-canvas | css, js, webapi-host, webapi-core | 2D canvas for scripts: 2D context, `Path2D`, gradients, patterns, `OffscreenCanvas`, `createImageBitmap` |
 | webapi-idb | idb, js, webapi-host, webapi-core | IndexedDB for scripts (`idb.js`) |

@@ -1,8 +1,9 @@
 # sillar-webapi-core
 
 Core of the web API for scripts: DOM and Shadow DOM, custom elements, events and event loop,
-CSSOM, form queries, fetch, XHR, streams, storage, canvas surfaces, workers,
-messaging and the installation of a window's global object (`global.rs`). Split out of `sillar-webapi`
+CSSOM, form queries, fetch, XHR, streams, storage, canvas surfaces,
+messaging between threads and windows, and the installation of a window's global object (`global.rs`). Script loading
+and workers are in `sillar-webapi-scripts`, the interfaces of `Window` in `sillar-webapi-window`. Split out of `sillar-webapi`
 (docs/CRATE-SPLIT.md); embedders keep using the `sillar-webapi` facade.
 
 ## Allowed dependencies

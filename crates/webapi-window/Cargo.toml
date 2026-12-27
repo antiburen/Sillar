@@ -1,0 +1,16 @@
+[package]
+name = "sillar-webapi-window"
+description = "Interfaces de Window: location, navigator, screen, matchMedia, console, dialogos e impresion"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-css.workspace = true
+sillar-js.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
+
+[lints]
+workspace = true

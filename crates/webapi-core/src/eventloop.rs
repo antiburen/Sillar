@@ -671,15 +671,8 @@ pub fn deliver_message_ports(cx: &Cx, rt: &mut Runtime, target: Value, data: Val
 }
 
 /// Como [`deliver_message_ports`], con el nombre del `MessageEvent` (`connect` de un `SharedWorker`).
-pub(crate) fn deliver_event_ports(
-    cx: &Cx,
-    rt: &mut Runtime,
-    target: Value,
-    (ty, data): (&str, Value),
-    origin: &str,
-    source: Value,
-    ports: &[Value],
-) -> Res<()> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn deliver_event_ports(cx: &Cx, rt: &mut Runtime, target: Value, (ty, data): (&str, Value), origin: &str, source: Value, ports: &[Value]) -> Res<()> {
     let t = events::target_of(cx, rt, target)?;
     let (ev, d) = events::new_trusted_event(cx, rt, "MessageEvent", ty, false, false)?;
     events::with_event(cx, d, |e| {

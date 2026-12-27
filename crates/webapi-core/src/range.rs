@@ -278,7 +278,8 @@ pub fn store_selection_range(cx: &Cx, rt: &mut Runtime, r: Option<Value>) -> Res
     Ok(())
 }
 
-pub(crate) fn get_selection(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn get_selection(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
     if crate::blank::is_discarded(cx) {
         return Ok(Value::NULL);
     }

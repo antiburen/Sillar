@@ -101,6 +101,8 @@ sillar-webapi-coord = { path = "crates/webapi-coord" }
 sillar-webapi-tasks = { path = "crates/webapi-tasks" }
 sillar-view-transition = { path = "crates/view-transition" }
 sillar-webapi-view-transition = { path = "crates/webapi-view-transition" }
+sillar-webapi-scripts = { path = "crates/webapi-scripts" }
+sillar-webapi-window = { path = "crates/webapi-window" }
 sillar-webapi-credentials = { path = "crates/webapi-credentials" }
 sillar-webapi-capture = { path = "crates/webapi-capture" }
 sillar-webapi-codecs = { path = "crates/webapi-codecs" }

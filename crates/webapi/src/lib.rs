@@ -52,15 +52,32 @@
 // Modulos de los crates de debajo con sus rutas de siempre (`crate::cx`...): la fachada
 // reexporta su interfaz publica tal como era antes de la division.
 use sillar_webapi_core::{
-    areas, bind, blank, canvas, csp, custom, cx, data, document, eventloop, events, extras, focus, frames, global, input, message, modules, obj, range,
-    scripts, state, window_api, worker,
+    areas, bind, blank, canvas, csp, custom, cx, data, document, eventloop, events, extras, focus, frames, global, input, message, obj, range, state,
 };
 use sillar_webapi_crypto::subtle;
 use sillar_webapi_host::{canvas_api, canvas_path, gl_backend, host};
 use sillar_webapi_idb::idb;
 use sillar_webapi_media::{media, mse};
+use sillar_webapi_scripts::modules;
 use sillar_webapi_wasm::wasm;
 use sillar_webapi_webgl::webgl;
+
+// Lo del nucleo y lo de `sillar-webapi-scripts` y `-window` con una sola ruta.
+mod scripts {
+    pub use sillar_webapi_core::scripts::*;
+    pub use sillar_webapi_scripts::scripts::{
+        ScriptOutcome, abort_parser, fetch_data, fetch_done, fetch_head, has_compiled, mark_parser_inserted, prepare, pump_compiled, render_blocked,
+        run_blocking, run_source, try_finish_defer,
+    };
+}
+mod window_api {
+    pub use sillar_webapi_core::window_api::*;
+    pub use sillar_webapi_window::window_api::{evaluate_media, print_event, screen_changed};
+}
+mod worker {
+    pub use sillar_webapi_core::worker::*;
+    pub use sillar_webapi_scripts::worker::*;
+}
 
 pub use sillar_js::set_zone_rules;
 #[doc(hidden)] // para las pruebas de la cuenta de memoria

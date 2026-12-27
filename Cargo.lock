@@ -877,6 +877,7 @@ dependencies = [
  "sillar-webapi-net",
  "sillar-webapi-perf",
  "sillar-webapi-sanitizer",
+ "sillar-webapi-scripts",
  "sillar-webapi-streams",
  "sillar-webapi-svg",
  "sillar-webapi-sw",
@@ -885,6 +886,7 @@ dependencies = [
  "sillar-webapi-view-transition",
  "sillar-webapi-wasm",
  "sillar-webapi-webgl",
+ "sillar-webapi-window",
  "sillar-webapi-ws",
  "sillar-webgl",
  "sillar-webgl-gpu",
@@ -1202,6 +1204,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-webapi-scripts"
+version = "0.1.0"
+dependencies = [
+ "sillar-dom",
+ "sillar-html",
+ "sillar-idb",
+ "sillar-js",
+ "sillar-sys",
+ "sillar-url",
+ "sillar-webapi-core",
+ "sillar-webapi-host",
+]
+
+[[package]]
 name = "sillar-webapi-streams"
 version = "0.1.0"
 dependencies = [
@@ -1278,6 +1294,16 @@ dependencies = [
  "sillar-webapi-core",
  "sillar-webapi-host",
  "sillar-webgl",
+]
+
+[[package]]
+name = "sillar-webapi-window"
+version = "0.1.0"
+dependencies = [
+ "sillar-css",
+ "sillar-js",
+ "sillar-webapi-core",
+ "sillar-webapi-host",
 ]
 
 [[package]]

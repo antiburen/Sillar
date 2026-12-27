@@ -1241,7 +1241,7 @@ impl Window {
             rt.set_timezone_seconds(changes);
             rt.set_timezone_name(name);
         }
-        sillar_webapi_core::worker::set_time_zone(&self.cx, changes, name);
+        crate::worker::set_time_zone(&self.cx, changes, name);
     }
     /// Hay callbacks de `requestAnimationFrame` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_animation_frame(&self) -> bool {
@@ -1474,7 +1474,7 @@ impl Window {
     }
     /// Algun script de `doc` con `blocking=render` aun no se ejecuto: no hay que pintar.
     pub fn render_blocked(&self, doc: &sillar_dom::Document) -> bool {
-        sillar_webapi_core::scripts::render_blocked(&self.cx, doc)
+        crate::scripts::render_blocked(&self.cx, doc)
     }
     /// Falta el primer paso de renderizado (ver [`Self::reveal`]).
     pub fn wants_reveal(&self) -> bool {
@@ -1513,7 +1513,7 @@ impl Window {
     pub fn print_event(&mut self, before: bool) {
         let name = if before { "beforeprint" } else { "afterprint" };
         self.run(move |cx, rt| {
-            let _ = sillar_webapi_core::window_api::print_event(cx, rt, name);
+            let _ = crate::window_api::print_event(cx, rt, name);
         });
     }
     /// La pagina no puede entrar en la cache de ida y vuelta: escucha `unload` (como Chrome) o
@@ -2505,6 +2505,8 @@ fn hide_unsupported(cx: &Cx, rt: &mut Runtime) -> crate::cx::Res<()> {
 
 /// Las areas que el nucleo llama por enganche (ver `areas`).
 const AREAS: crate::areas::Areas = crate::areas::Areas {
+    scripts: sillar_webapi_scripts::HOOKS,
+    window_api: sillar_webapi_window::HOOKS,
     forms: sillar_webapi_dialogs::hooks(sillar_webapi_forms::HOOKS),
     pointer_lock: sillar_webapi_core::areas::PointerLock {
         element: sillar_webapi_fullscreen::pointerlock::element_extras,
@@ -2724,7 +2726,7 @@ fn close_parser(cx: &Cx) {
 /// analizando, se queda como esta, completo y sin `load`.
 fn stop_parsing(cx: &Cx, rt: &mut Runtime) -> sillar_webapi_core::cx::Res<()> {
     cx.page.borrow_mut().completely_loaded = true;
-    if !sillar_webapi_core::scripts::abort_parser(cx) {
+    if !crate::scripts::abort_parser(cx) {
         return Ok(());
     }
     close_parser(cx);

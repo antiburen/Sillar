@@ -747,7 +747,8 @@ fn plain_target_key(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u64> {
     Ok(key)
 }
 
-pub(crate) struct AddOptions {
+#[doc(hidden)] // interno de sillar-webapi
+pub struct AddOptions {
     pub capture: bool,
     pub once: bool,
     pub passive: Option<bool>,
@@ -764,7 +765,8 @@ fn listener_fn(cx: &Cx, rt: &mut Runtime, store: Value, id: u64) -> Res<Value> {
 }
 
 /// `addEventListener` con todo ya convertido. Devuelve el id del oyente.
-pub(crate) fn add_listener(cx: &Cx, rt: &mut Runtime, target: Value, key: u64, ty: &str, cb: Value, o: AddOptions) -> Res<Option<u64>> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn add_listener(cx: &Cx, rt: &mut Runtime, target: Value, key: u64, ty: &str, cb: Value, o: AddOptions) -> Res<Option<u64>> {
     if cb.is_nullish() {
         return Ok(None);
     }

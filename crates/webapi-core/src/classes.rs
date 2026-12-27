@@ -201,8 +201,8 @@ pub(crate) fn register_all(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Classes> {
     (crate::areas::areas().files_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().net_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().websocket_register)(cx, rt, &mut reg)?;
-    crate::window_api::register(cx, rt, &mut reg)?;
-    crate::worker::register(cx, rt, &mut reg)?;
+    (crate::areas::areas().window_api.register)(cx, rt, &mut reg)?;
+    (crate::areas::areas().scripts.worker_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().canvas_register)(cx, rt, &mut reg)?;
     (crate::areas::areas().webgl_register)(cx, rt, &mut reg)?;
     crate::custom::register(cx, rt, &mut reg)?;
@@ -211,7 +211,7 @@ pub(crate) fn register_all(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Classes> {
     (crate::areas::areas().frames_register)(cx, rt)?;
     crate::origin_api::register(cx, rt, &mut reg)?;
     (crate::areas::areas().animation_register)(cx, rt, &mut reg)?;
-    crate::window_api::finish_realm(cx, rt)?;
+    (crate::areas::areas().window_api.finish_realm)(cx, rt)?;
     let mut c = Classes {
         keeper,
         by_name: reg.by_name.into_iter().collect(),

@@ -308,7 +308,8 @@ pub(crate) fn frame_named(cx: &Cx, name: &str, indexed: Option<NodeId>) -> Optio
 
 /// `window.name` de `cx` acaba de cambiar: si es la ventana de un marco, su contexto se llama ya
 /// asi para quien lo contiene.
-pub(crate) fn renamed(cx: &Cx, name: &str) {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn renamed(cx: &Cx, name: &str) {
     if let Some((parent, n)) = up(cx).or_else(|| member_parent(cx)) {
         parent.blank.renamed.borrow_mut().insert(n, name.to_string());
     }
@@ -719,7 +720,8 @@ pub fn container(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
 }
 
 /// `window.frameElement`: el `<iframe>` de quien lo contiene, si es del mismo origen.
-pub(crate) fn frame_element(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn frame_element(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
     if is_discarded(cx) {
         return Ok(Value::NULL);
     }

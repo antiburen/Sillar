@@ -265,7 +265,8 @@ fn scroll_opts(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool, n: Option<
     cx.with_host(|h, d| if rel { h.scroll_relative(d, n, x, y, behavior) } else { h.scroll_to(d, n, x, y, behavior) });
     Ok(())
 }
-pub(crate) fn window_scroll(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool) -> HostResult {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn window_scroll(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool) -> HostResult {
     scroll_opts(cx, rt, call, rel, None)?;
     UNDEF
 }

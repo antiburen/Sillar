@@ -382,7 +382,7 @@ pub struct Cx {
     /// Realm de la ventana en su runtime: solo los objetos de este realm son suyos.
     pub realm: Cell<Option<sillar_js::RealmId>>,
     /// `window.event`: el evento cuyo oyente de esta ventana esta en marcha.
-    pub(crate) current_event: Cell<sillar_js::Value>,
+    pub current_event: Cell<sillar_js::Value>,
     pub(crate) reports: RefCell<crate::csp::Reports>,
     /// Documentos iniciales `about:blank` de sus marcos y, si esta ventana es uno, quien la contiene.
     pub blank: crate::blank::Blank,

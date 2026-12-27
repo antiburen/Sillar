@@ -165,7 +165,8 @@ pub fn source_lists(cx: &Cx, names: &[&str]) -> Vec<Vec<String>> {
 
 /// `script-src` de un script externo con `nonce`, para sus redirecciones (las politicas que lo
 /// admiten por su nonce o con `'strict-dynamic'` no lo juzgan por la URL).
-pub(crate) fn script_lists(cx: &Cx, nonce: &str) -> Vec<Vec<String>> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn script_lists(cx: &Cx, nonce: &str) -> Vec<Vec<String>> {
     sillar_webapi_host::csp::enforced_lists(&cx.page.borrow().scripts.policies, |p| p.script_url_list(nonce))
 }
 
@@ -191,7 +192,8 @@ pub fn check_redirect(cx: &Cx, url: &Url, requested: &str) -> bool {
 /// su elemento: las politicas que lo admiten por nonce o con `'strict-dynamic'` no miran la URL;
 /// las demas la comparan sin camino, como tras cualquier redireccion. Si no, avisa (con el
 /// origen del destino) y devuelve `false`.
-pub(crate) fn check_script_redirect(cx: &Cx, url: &str, nonce: &str) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn check_script_redirect(cx: &Cx, url: &str, nonce: &str) -> bool {
     let Ok(u) = Url::parse(url) else { return true };
     let doc = crate::page::policy_url(cx);
     check(cx, "script-src-elem", &u.origin().serialize(), |p| {
@@ -200,14 +202,16 @@ pub(crate) fn check_script_redirect(cx: &Cx, url: &str, nonce: &str) -> bool {
 }
 
 /// Como [`check_script_redirect`] para el grafo de un worker de modulo (`worker-src`).
-pub(crate) fn check_worker_redirect(cx: &Cx, u: &Url) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn check_worker_redirect(cx: &Cx, u: &Url) -> bool {
     let doc = crate::page::policy_url(cx);
     check(cx, "worker-src", &u.origin().serialize(), |p| p.worker_list().is_none_or(|l| sillar_webapi_host::csp::redirect_allowed(&[l.to_vec()], u, &doc)))
 }
 
 /// Una importacion estatica de un worker de modulo (HTML la pide con los ajustes de quien lo
 /// creo): el worker solo la decide, y el aviso lo da quien lo creo, con [`report_worker_import`].
-pub(crate) fn check_worker_import(cx: &Cx, u: &Url, redirected: bool) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn check_worker_import(cx: &Cx, u: &Url, redirected: bool) -> bool {
     let doc = crate::page::policy_url(cx);
     let policies = cx.page.borrow().scripts.policies.clone();
     let verdict = sillar_webapi_host::csp::evaluate(&policies, |p| worker_import_allowed(p, u, &doc, redirected));
@@ -217,7 +221,8 @@ pub(crate) fn check_worker_import(cx: &Cx, u: &Url, redirected: bool) -> bool {
     verdict.allowed
 }
 
-pub(crate) fn report_worker_import(cx: &Cx, u: &Url, redirected: bool) {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn report_worker_import(cx: &Cx, u: &Url, redirected: bool) {
     let doc = crate::page::policy_url(cx);
     let blocked = if redirected { u.origin().serialize() } else { u.as_str().to_string() };
     check(cx, "worker-src", &blocked, |p| worker_import_allowed(p, u, &doc, redirected));

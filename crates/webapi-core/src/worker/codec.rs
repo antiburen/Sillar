@@ -56,7 +56,8 @@ pub fn codec_up(cx: &Cx, id: u32, op: CodecOp) -> Option<CodecOp> {
 }
 
 /// En la ventana: lo que pide el worker `worker` de su decodificador `local`.
-pub(super) fn from_worker(cx: &Cx, worker: u32, local: u32, op: CodecOp, size: usize) {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn from_worker(cx: &Cx, worker: u32, local: u32, op: CodecOp, size: usize) {
     let number = {
         let mut slot = cx.wk.parent.borrow_mut();
         let Some(p) = slot.as_mut() else { return };
@@ -91,7 +92,8 @@ pub fn codec_to_worker(cx: &Cx, number: u32, event: CodecEvent) -> Option<CodecE
 }
 
 /// El hilo de `worker` ha salido: cierra lo que dejara abierto.
-pub(super) fn gone(cx: &Cx, worker: u32) {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn gone(cx: &Cx, worker: u32) {
     let mut left = Vec::new();
     if let Some(p) = cx.wk.parent.borrow_mut().as_mut() {
         p.codecs.open.retain(|d| {

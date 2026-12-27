@@ -51,6 +51,8 @@ sillar-webapi-files.workspace = true
 sillar-webapi-dom.workspace = true
 sillar-webapi-ws.workspace = true
 sillar-webapi-net.workspace = true
+sillar-webapi-scripts.workspace = true
+sillar-webapi-window.workspace = true
 
 [dev-dependencies]
 sillar-idb.workspace = true

@@ -230,7 +230,8 @@ fn node_value_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     UNDEF
 }
-pub(crate) fn text_content_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn text_content_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let t = match this_or_attr(cx, rt, call, |d, n| d.get(n).map(|_| text_content(d, n)))? {
         This::Node(_, t) => t,
         This::Attr(a) => Some(crate::attrs::attr_value(cx, a)),

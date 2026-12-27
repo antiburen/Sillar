@@ -1,7 +1,7 @@
-//! Enganches del nucleo hacia las areas que pueden vivir en su propio crate: CSSOM, WebGL, lienzo 2D, IndexedDB,
-//! Cache Storage, medios y MSE, y WebCrypto. El nucleo no nombra sus modulos ni sus tipos; los llama por esta
-//! tabla, que la ventana rellena una sola vez (la primera que se crea; las siguientes ya la
-//! encuentran puesta) y que despues no cambia. Son punteros a funciones de Rust: nada de esto es
+//! Enganches del nucleo hacia las areas que pueden vivir en su propio crate: CSSOM, WebGL, lienzo 2D, IndexedDB, Cache
+//! Storage, medios y MSE, WebCrypto, los scripts y workers y las interfaces de `Window`. El nucleo no nombra sus
+//! modulos ni sus tipos; los llama por esta tabla, que la ventana rellena una sola vez (la primera que se crea; las
+//! siguientes ya la encuentran puesta) y que despues no cambia. Son punteros a funciones de Rust: nada de esto es
 //! accesible desde JavaScript.
 
 use crate::bind::{Cls, Reg};
@@ -129,6 +129,68 @@ impl PointerLock {
     const NONE: PointerLock = PointerLock { element: |c| c, document: |c| c, after_remove: |_| {}, shadow_element: |_, _, _| Ok(Value::NULL) };
 }
 
+/// Enganches de los scripts de la pagina y de los workers (`sillar-webapi-scripts`).
+#[derive(Clone, Copy)]
+#[doc(hidden)] // interno de sillar-webapi
+pub struct Scripts {
+    /// `Worker`, `SharedWorker` y los globales de los workers, en su punto del registro.
+    pub worker_register: Register,
+    /// Atiende en el realm activo `import()` e `import.meta`.
+    pub modules_install: fn(&Cx, &mut Runtime),
+    /// Un `<script>` quedo conectado o recibio `src` o texto.
+    pub on_connected: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+    /// `document.currentScript`, `write`, `writeln`, `open` y `close`.
+    pub document_members: fn(Cls) -> Cls,
+    /// Lo propio de `HTMLScriptElement`.
+    pub element_members: fn(Cls) -> Cls,
+    /// Lo escrito en un documento abierto, el script bloqueante y los diferidos.
+    pub pump_written: fn(&Cx, &mut Runtime) -> Res<()>,
+    pub run_blocking: fn(&Cx, &mut Runtime) -> Res<()>,
+    pub try_finish_defer: fn(&Cx, &mut Runtime) -> Res<()>,
+    /// Los modulos de `addModule` de un worklet.
+    pub start_worklet_module: fn(&Cx, &mut Runtime, &str, &str, Option<Option<&[u8]>>, u32),
+    pub run_worklet_modules: fn(&Cx, &mut Runtime) -> Res<Vec<crate::modules::WorkletLoad>>,
+}
+
+impl Scripts {
+    const NONE: Scripts = Scripts {
+        worker_register: |_, _, _| Ok(()),
+        modules_install: |_, _| {},
+        on_connected: |_, _, _| Ok(()),
+        document_members: |c| c,
+        element_members: |c| c,
+        pump_written: |_, _| Ok(()),
+        run_blocking: |_, _| Ok(()),
+        try_finish_defer: |_, _| Ok(()),
+        start_worklet_module: |_, _, _, _, _, _| {},
+        run_worklet_modules: |_, _| Ok(Vec::new()),
+    };
+}
+
+/// Enganches de las interfaces de `Window` (`sillar-webapi-window`).
+#[derive(Clone, Copy)]
+#[doc(hidden)] // interno de sillar-webapi
+pub struct WindowApi {
+    /// `Window`, `Location`, `Navigator`, `Screen`, `MediaQueryList`, `Console`..., en su punto del registro.
+    pub register: Register,
+    /// Al terminar de registrar un realm: quita lo que aquel no ofrece.
+    pub finish_realm: fn(&Cx, &mut Runtime) -> Res<()>,
+    /// Las `MediaQueryList` con oyentes de `change`, sujetas mientras los tengan.
+    pub release_mqls: fn(&Cx, &mut Runtime) -> Res<()>,
+    pub hold_mql: fn(&Cx, &mut Runtime, Value, u64) -> Res<()>,
+    pub print_after_load: fn(&Cx, &mut Runtime) -> Res<()>,
+}
+
+impl WindowApi {
+    const NONE: WindowApi = WindowApi {
+        register: |_, _, _| Ok(()),
+        finish_realm: |_, _| Ok(()),
+        release_mqls: |_, _| Ok(()),
+        hold_mql: |_, _, _, _| Ok(()),
+        print_after_load: |_, _| Ok(()),
+    };
+}
+
 /// Tabla de enganches del nucleo hacia las areas.
 ///
 /// Contrato de los enganches que reciben un `&ObjData` (`is_media_source`, `cites_node`): se
@@ -137,6 +199,8 @@ impl PointerLock {
 #[derive(Clone, Copy)]
 #[doc(hidden)] // interno de sillar-webapi
 pub struct Areas {
+    pub scripts: Scripts,
+    pub window_api: WindowApi,
     pub forms: Forms,
     pub pointer_lock: PointerLock,
     /// `HTMLElement` y sus subclases, las de SVG y MathML. Devuelve etiqueta -> clase.
@@ -429,6 +493,8 @@ pub fn areas() -> &'static Areas {
 }
 
 static SIN_AREAS: Areas = Areas {
+    scripts: Scripts::NONE,
+    window_api: WindowApi::NONE,
     forms: Forms::NONE,
     pointer_lock: PointerLock::NONE,
     elements_register: |_, _, _| Ok(Default::default()),

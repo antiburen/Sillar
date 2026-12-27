@@ -123,7 +123,8 @@ pub fn worklet_waker(cx: &Cx, id: u32) -> Option<Box<dyn Fn() + Send + Sync>> {
 }
 
 /// Este contexto es el hilo de un `AudioWorklet`.
-pub(crate) fn is_worklet(cx: &Cx) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn is_worklet(cx: &Cx) -> bool {
     child(cx).is_some_and(|c| c.worklet)
 }
 
@@ -171,7 +172,8 @@ fn discard(cx: &Cx, rt: &mut Runtime, items: &[Item]) {
 
 /// El global de un `AudioWorklet`: el lenguaje y [`GLOBALS`]. Lo demas lo pone
 /// `sillar-webapi-audio`.
-pub(super) fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()> {
     let g = rt.global_object();
     for name in global_names(rt).map_err(|e| cx.jerr(e))? {
         if before.contains(&name) || GLOBALS.contains(&name.as_str()) {

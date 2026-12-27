@@ -337,7 +337,8 @@ pub fn cookie_access(cx: &Cx) -> CookieAccess {
 }
 
 /// El origen y la configuracion dejan a este documento tener cookies (`navigator.cookieEnabled`).
-pub(crate) fn cookie_allowed(cx: &Cx) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn cookie_allowed(cx: &Cx) -> bool {
     let p = cx.page.borrow();
     p.cookies_allowed && !p.origin().is_opaque() && (p.frame.origin.is_some() || matches!(p.url.scheme(), "http" | "https"))
 }
