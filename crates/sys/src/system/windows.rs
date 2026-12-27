@@ -4,7 +4,7 @@ use super::{MAX_LANGUAGES, MemoryStatus};
 use crate::w32::gui::{self, GUID, Ole32, Shell32};
 use crate::w32::{self, k32};
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
@@ -186,6 +186,22 @@ pub(super) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
     w32::check(unsafe { k32::MoveFileExW(from.as_ptr(), to.as_ptr(), k32::MOVEFILE_REPLACE_EXISTING | k32::MOVEFILE_WRITE_THROUGH) })
 }
 
+/// Los permisos son los que se heredan de la carpeta.
+pub(super) fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    options
+}
+
+pub(super) fn create_private_dir_all(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+/// El flujo `Zone.Identifier` con la zona 3.
+pub(super) fn mark_from_internet(path: &Path) -> io::Result<()> {
+    let mut stream = path.as_os_str().to_os_string();
+    stream.push(":Zone.Identifier");
+    std::fs::write(PathBuf::from(stream), b"[ZoneTransfer]\r\nZoneId=3\r\n")
+}
+
 /// `ReplaceFileW`.
 pub(super) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     let from = w32::wide(from)?;
@@ -252,6 +268,28 @@ pub(super) fn open_external(url: &str) -> io::Result<()> {
     info.nShow = 1;
     // SAFETY: `info` es valida y sus punteros viven durante la llamada.
     w32::check(unsafe { (shell.ShellExecuteExW)(&mut info) })
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod testing {
+    use std::fs::{File, OpenOptions};
+    use std::io;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::Path;
+
+    /// Mientras viva, nadie mas puede leer el archivo (ni escribirlo ni borrarlo).
+    #[derive(Debug)]
+    pub struct Unreadable(#[allow(dead_code, reason = "se guarda para soltarlo al final")] File);
+
+    pub fn deny_reading(path: &Path) -> io::Result<Unreadable> {
+        OpenOptions::new().read(true).share_mode(0).open(path).map(Unreadable)
+    }
+
+    /// Si el archivo esta marcado como disperso.
+    pub fn is_sparse(path: &Path) -> io::Result<bool> {
+        const SPARSE: u32 = 0x200;
+        Ok(std::fs::metadata(path)?.file_attributes() & SPARSE != 0)
+    }
 }
 
 #[cfg(test)]

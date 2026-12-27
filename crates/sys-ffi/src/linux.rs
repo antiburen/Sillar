@@ -26,6 +26,34 @@ pub const ESRCH: i32 = 3;
 pub const EINTR: i32 = 4;
 pub const POLLIN: i16 = 1;
 pub const PRIO_PROCESS: c_int = 0;
+pub const ENOTSUP: i32 = 95;
+/// Crear el atributo; si ya estaba, falla.
+pub const XATTR_CREATE: c_int = 1;
+
+pub const SOL_SOCKET: c_int = 1;
+pub const SO_KEEPALIVE: c_int = 9;
+pub const IPPROTO_TCP: c_int = 6;
+pub const TCP_KEEPIDLE: c_int = 4;
+pub const TCP_KEEPINTVL: c_int = 5;
+pub const TCP_KEEPCNT: c_int = 6;
+pub const ETIMEDOUT: i32 = 110;
+
+pub const SYS_OPENAT2: c_long = 437;
+pub const AT_FDCWD: c_int = -100;
+pub const O_RDONLY: u64 = 0;
+pub const O_NONBLOCK: u64 = 0o4000;
+pub const O_CLOEXEC: u64 = 0o2000000;
+pub const O_PATH: u64 = 0o10000000;
+pub const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+pub const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+
+/// `struct open_how` de `openat2`.
+#[repr(C)]
+pub struct open_how {
+    pub flags: u64,
+    pub mode: u64,
+    pub resolve: u64,
+}
 pub const SCHED_IDLE: c_int = 5;
 pub const SCHED_RESET_ON_FORK: c_int = 0x4000_0000;
 pub const SC_CLK_TCK: c_int = 2;
@@ -105,6 +133,11 @@ unsafe extern "C" {
     pub safe fn tzset();
     #[link_name = "statvfs"]
     pub fn get_statvfs(path: *const c_char, out: *mut statvfs) -> c_int;
+    pub fn setsockopt(socket: c_int, level: c_int, name: c_int, value: *const c_void, len: c_uint) -> c_int;
+    pub fn getsockopt(socket: c_int, level: c_int, name: c_int, value: *mut c_void, len: *mut c_uint) -> c_int;
+    pub fn llistxattr(path: *const c_char, list: *mut c_char, size: usize) -> isize;
+    pub fn lgetxattr(path: *const c_char, name: *const c_char, value: *mut c_void, size: usize) -> isize;
+    pub fn fsetxattr(fd: c_int, name: *const c_char, value: *const c_void, size: usize, flags: c_int) -> c_int;
     #[link_name = "fstatfs"]
     pub fn get_fstatfs(fd: c_int, out: *mut statfs) -> c_int;
 }
@@ -112,6 +145,18 @@ unsafe extern "C" {
 /// El error de `errno` si `r` es -1.
 pub fn check(r: c_int) -> io::Result<c_int> {
     if r == -1 { Err(io::Error::last_os_error()) } else { Ok(r) }
+}
+
+/// Lo que devuelve una llamada que se hace dos veces: con un bufer nulo dice cuanto ocupa. Si
+/// entre las dos ha crecido, falla.
+pub fn read_sized(call: impl Fn(*mut u8, usize) -> isize) -> io::Result<Vec<u8>> {
+    let size = usize::try_from(call(std::ptr::null_mut(), 0)).map_err(|_| io::Error::last_os_error())?;
+    let mut out = vec![0u8; size];
+    if size > 0 {
+        let read = usize::try_from(call(out.as_mut_ptr(), size)).map_err(|_| io::Error::last_os_error())?;
+        out.truncate(read);
+    }
+    Ok(out)
 }
 
 /// Bytes aleatorios del generador del sistema (`getrandom`).

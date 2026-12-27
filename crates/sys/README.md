@@ -7,10 +7,11 @@ processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media
 ## Windows and Linux
 A module that has something of each system is split: `module.rs` holds the interface and what is common, without
 `cfg` other than the choice of implementation, and `module/windows.rs` and `module/linux.rs` hold the rest (`memory`,
-`wait`, `process`, `system`, `time`; `alloc` needs no system of its own). What Linux does not have yet returns an
-"unsupported" error. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
+`wait`, `process`, `system`, `time`, `net`, `scratch`, `links`, `tls`; `alloc` needs no system of its own). What Linux
+does not have yet returns an "unsupported" error (in `tls`, connecting and checking a chain fail: there is no system TLS
+there). `replace` is the same code on both. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
 and `crypto/linux.rs` keeps the few calls other crates still make, which fail) and `sandbox` (nothing passes as
-isolated) has a Linux substitute in `sandbox_linux.rs`; `ipc`, `media`, `net`, `power`, `scratch`, `tls` and `window` only exist on
+isolated) has a Linux substitute in `sandbox_linux.rs`; `ipc`, `media`, `power` and `window` only exist on
 Windows for now.
 
 ## Allowed dependencies
@@ -26,6 +27,12 @@ nothing else.
   MD5 only for checking conformance vectors) plus DPAPI; callers go through `sillar-crypto`. Certificate validation is
   never disabled.
 - `random`, `memory::wipe`: system randomness and wiping of secrets.
+- `replace`, `system::write_atomic`, `system::replace_file`: files that are rewritten whole, on disk before they
+  return. `system::private` and `create_private_dir_all` make what is created readable by its user only (0600, 0700;
+  on Windows the folder's permissions are inherited).
+- `links`: opening and changing a path that was checked without a link put there afterwards taking it elsewhere
+  (`openat2` without links on Linux, kernel 5.6 or later; the plain calls on Windows).
+- `net`: TCP keepalive and cutting a socket from another thread. `scratch`: temporary files that vanish when closed.
 - `media`: decoding through Media Foundation and audio output through WASAPI.
 - `system`, `time`: system information and clocks.
 - `memory`: `Region`, bytes that can grow without moving (a reserved region of addresses committed as it

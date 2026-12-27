@@ -2,12 +2,12 @@
 
 use super::{MAX_LANGUAGES, MemoryStatus};
 use sillar_sys_ffi::linux as libc;
-use std::ffi::{CString, OsString};
-use std::fs::File;
+use std::ffi::{CStr, CString, OsString};
+use std::fs::{File, OpenOptions, Permissions};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -95,7 +95,7 @@ pub(super) fn local_data_dir() -> io::Result<PathBuf> {
         Some(d) => d,
         None => home()?.join(".local/share"),
     };
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    create_private_dir_all(&dir)?;
     Ok(dir)
 }
 
@@ -134,8 +134,8 @@ pub(super) fn acquire(app_id: &str) -> io::Result<Option<Instance>> {
         Some(d) => d,
         None => local_data_dir()?,
     };
-    let mut o = std::fs::OpenOptions::new();
-    let file = o.write(true).create(true).truncate(false).mode(0o600).open(dir.join(format!("{app_id}.single-instance")))?;
+    let path = dir.join(format!("{app_id}.single-instance"));
+    let file = private(OpenOptions::new().write(true).create(true).truncate(false)).open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(Instance { _file: file })),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
@@ -150,9 +150,65 @@ pub(super) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
-/// Falta conservar el dueno, las listas de acceso y los atributos extendidos.
-pub(super) fn replace_file(_from: &Path, _to: &Path) -> io::Result<()> {
-    Err(unsupported("sustituir un archivo conservando sus permisos"))
+pub(super) fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    options.mode(0o600)
+}
+
+pub(super) fn create_private_dir_all(dir: &Path) -> io::Result<()> {
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+}
+
+pub(super) fn mark_from_internet(_path: &Path) -> io::Result<()> {
+    Err(unsupported("la marca de venido de internet"))
+}
+
+/// El temporal toma del que sustituye el dueno, el grupo, los atributos extendidos (tambien sus
+/// listas de acceso) y los permisos, menos los de ejecutar como su dueno o su grupo (el nucleo
+/// tambien los quita al escribir); despues, a disco y [`rename_over`]. Los enlaces duros del
+/// anterior se quedan con lo de antes, como en Windows.
+pub(super) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    let old = std::fs::symlink_metadata(to)?;
+    if !old.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "lo que se sustituye no es un archivo"));
+    }
+    let new = File::open(from)?;
+    let now = new.metadata()?;
+    if (now.uid(), now.gid()) != (old.uid(), old.gid()) {
+        // Sin ser el dueno no se puede: falla antes de tocar nada.
+        std::os::unix::fs::fchown(&new, Some(old.uid()), Some(old.gid()))?;
+    }
+    copy_attributes(to, &new)?;
+    new.set_permissions(Permissions::from_mode(old.mode() & 0o777))?;
+    new.sync_all()?;
+    rename_over(from, to)
+}
+
+/// Los atributos extendidos de `from` que `to` no tenga ya. Un volumen sin ellos no tiene que
+/// copiar, y las etiquetas de `security.` las pone el sistema.
+fn copy_attributes(from: &Path, to: &File) -> io::Result<()> {
+    let from = CString::new(from.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let names = match libc::read_sized(|buf, len| {
+        // SAFETY: `from` termina en NUL; `buf` es escribible durante `len` (o nulo con 0).
+        unsafe { libc::llistxattr(from.as_ptr(), buf.cast(), len) }
+    }) {
+        Err(e) if e.raw_os_error() == Some(libc::ENOTSUP) => return Ok(()),
+        names => names?,
+    };
+    for name in names.split_inclusive(|&b| b == 0).filter_map(|n| CStr::from_bytes_with_nul(n).ok()) {
+        let value = libc::read_sized(|buf, len| {
+            // SAFETY: cadenas terminadas en NUL; `buf` es escribible durante `len` (o nulo con 0).
+            unsafe { libc::lgetxattr(from.as_ptr(), name.as_ptr(), buf.cast(), len) }
+        })?;
+        // SAFETY: descriptor abierto; `name` termina en NUL y `value` vive durante la llamada.
+        let set = unsafe { libc::fsetxattr(to.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), libc::XATTR_CREATE) };
+        if let Err(e) = libc::check(set)
+            && e.kind() != io::ErrorKind::AlreadyExists
+            && !name.to_bytes().starts_with(b"security.")
+        {
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 /// Los idiomas del entorno (`LANGUAGE` y la configuracion regional de los mensajes).
@@ -197,16 +253,144 @@ pub(super) fn open_external(_url: &str) -> io::Result<()> {
     Err(unsupported("abrir un enlace en otra aplicacion"))
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+pub mod testing {
+    use std::fs::{File, Permissions};
+    use std::io;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    /// Mientras viva, el archivo no se deja leer; renombrarlo o borrarlo si (depende de su carpeta).
+    #[derive(Debug)]
+    pub struct Unreadable(PathBuf, Permissions);
+
+    impl Drop for Unreadable {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, self.1.clone());
+        }
+    }
+
+    /// Falla si aun asi se puede leer (el administrador).
+    pub fn deny_reading(path: &Path) -> io::Result<Unreadable> {
+        let before = std::fs::metadata(path)?.permissions();
+        std::fs::set_permissions(path, Permissions::from_mode(0o000))?;
+        let held = Unreadable(path.to_path_buf(), before);
+        match File::open(path) {
+            Err(_) => Ok(held),
+            Ok(_) => Err(super::unsupported("impedir la lectura")),
+        }
+    }
+
+    /// Si el volumen del archivo admite huecos, que aqui no se marcan.
+    pub fn is_sparse(path: &Path) -> io::Result<bool> {
+        match super::set_sparse(&File::open(path)?) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::{LowMemoryMonitor, disk_space, memory_status, replace_file, set_sparse};
+    use super::super::{LowMemoryMonitor, disk_space, memory_status, replace_file, set_sparse, write_atomic};
     use super::*;
 
     #[test]
     fn what_is_missing_says_so() {
         assert_eq!(LowMemoryMonitor::new().unwrap_err().kind(), io::ErrorKind::Unsupported);
-        assert_eq!(replace_file(Path::new("a"), Path::new("b")).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(mark_from_internet(Path::new("a")).unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert_eq!(open_external("mailto:a@b.c").unwrap_err().kind(), io::ErrorKind::Unsupported);
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sillar-sys-{name}-{}", random_u64().unwrap()));
+        create_private_dir_all(&d.join("dentro")).unwrap();
+        d
+    }
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().mode() & 0o7777
+    }
+
+    #[test]
+    fn what_is_saved_is_only_for_the_user() {
+        let d = folder("privado");
+        assert_eq!((mode(&d), mode(&d.join("dentro"))), (0o700, 0o700));
+        let f = d.join("datos");
+        crate::replace::write(&f, b"v1").unwrap();
+        assert_eq!(mode(&f), 0o600);
+        // Uno que otro dejo abierto a todos se cierra al reescribirlo.
+        std::fs::set_permissions(&f, Permissions::from_mode(0o644)).unwrap();
+        write_atomic(&f, b"v2").unwrap();
+        assert_eq!(mode(&f), 0o600);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_not_written_over() {
+        use crate::replace::{Stored, load, write};
+        let d = folder("sin-leer");
+        let f = d.join("datos");
+        write(&f, b"v1").unwrap();
+        std::fs::set_permissions(&f, Permissions::from_mode(0o000)).unwrap();
+        // El administrador lee lo que sea: entonces no hay nada que comprobar.
+        if File::open(&f).is_err() {
+            assert_eq!(load(&f, 100, |d| Ok(d.to_vec())), Stored::Unread);
+        }
+        std::fs::set_permissions(&f, Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(load(&f, 100, |d| Ok(d.to_vec())), Stored::Value(b"v1".to_vec()));
+        // En una carpeta en la que no se puede escribir falla, y lo que habia sigue entero.
+        std::fs::set_permissions(&d, Permissions::from_mode(0o500)).unwrap();
+        if write_atomic(&d.join("prueba"), b"").is_err() {
+            assert!(write(&f, b"v2").is_err() && crate::replace::remove(&f).is_err());
+            assert_eq!(std::fs::read(&f).unwrap(), b"v1");
+        }
+        std::fs::set_permissions(&d, Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_replaced_file_keeps_its_permissions_and_attributes() {
+        let d = folder("sustituido");
+        let (from, to) = (d.join("nuevo"), d.join("viejo"));
+        std::fs::write(&from, b"nuevo").unwrap();
+        assert_eq!(replace_file(&from, &to).unwrap_err().kind(), io::ErrorKind::NotFound, "ha de existir");
+        std::fs::write(&to, b"viejo").unwrap();
+        std::fs::set_permissions(&to, Permissions::from_mode(0o4750)).unwrap();
+        let set = |path: &Path, name: &CStr, value: &[u8]| {
+            let f = File::open(path).unwrap();
+            // SAFETY: descriptor abierto; `name` termina en NUL y `value` vive durante la llamada.
+            libc::check(unsafe { libc::fsetxattr(f.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0) })
+        };
+        // Un volumen sin atributos de usuario no tiene que conservarlos.
+        let attributes = set(&to, c"user.sillar.a", b"del viejo").is_ok();
+        if attributes {
+            set(&to, c"user.sillar.b", b"del viejo").unwrap();
+            set(&from, c"user.sillar.b", b"del nuevo").unwrap();
+        }
+        replace_file(&from, &to).unwrap();
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).unwrap(), b"nuevo");
+        assert_eq!(mode(&to), 0o750, "sin ejecutar como su dueno");
+        if attributes {
+            let get = |name: &CStr| {
+                let path = CString::new(to.as_os_str().as_bytes()).unwrap();
+                libc::read_sized(|buf, len| {
+                    // SAFETY: cadenas terminadas en NUL; `buf` es escribible durante `len` (o nulo con 0).
+                    unsafe { libc::lgetxattr(path.as_ptr(), name.as_ptr(), buf.cast(), len) }
+                })
+                .unwrap()
+            };
+            assert_eq!(get(c"user.sillar.a"), b"del viejo");
+            assert_eq!(get(c"user.sillar.b"), b"del nuevo");
+        }
+        // Un enlace o una carpeta no se sustituyen asi.
+        std::fs::write(&from, b"x").unwrap();
+        std::os::unix::fs::symlink(&to, d.join("enlace")).unwrap();
+        assert!(replace_file(&from, &d.join("enlace")).is_err() && replace_file(&from, &d.join("dentro")).is_err());
+        assert_eq!(std::fs::read(&to).unwrap(), b"nuevo");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

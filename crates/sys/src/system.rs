@@ -2,7 +2,7 @@
 //! atomica de archivos, tema del sistema y apertura de esquemas externos.
 
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -23,6 +23,10 @@ use os::random_u64;
 /// desconectada.
 #[cfg(windows)]
 pub use windows::session_disconnected;
+
+/// Solo para pruebas (caracteristica `pruebas`): lo que las pruebas de otros crates piden al sistema.
+#[cfg(any(test, feature = "pruebas"))]
+pub use os::testing;
 
 /// Memoria fisica del sistema en bytes.
 #[derive(Clone, Copy, Debug, Default)]
@@ -137,7 +141,7 @@ pub(crate) fn write_temp(path: &Path, data: &[u8]) -> io::Result<PathBuf> {
     tmp_name.push(name);
     tmp_name.push(format!(".{:016x}.tmp", random_u64()?));
     let tmp = dir.join(tmp_name);
-    let written = File::create_new(&tmp).and_then(|mut f| {
+    let written = private(OpenOptions::new().read(true).write(true).create_new(true)).open(&tmp).and_then(|mut f| {
         f.write_all(data)?;
         f.sync_all()
     });
@@ -150,13 +154,31 @@ pub(crate) fn write_temp(path: &Path, data: &[u8]) -> io::Result<PathBuf> {
     }
 }
 
+/// Lo que se cree con `options` solo lo lee y lo escribe su usuario (0600). En Windows no cambia nada: el
+/// archivo hereda los permisos de su carpeta. No toca los de uno que ya estaba.
+pub fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    os::private(options)
+}
+
+/// Como `std::fs::create_dir_all`, y las carpetas que se creen son solo de su usuario (0700 donde los
+/// permisos son del archivo). Las que ya estaban no se tocan.
+pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
+    os::create_private_dir_all(dir)
+}
+
+/// Marca `path` como venido de internet, sin decir de donde. Falla donde el sistema no tiene la marca.
+pub fn mark_from_internet(path: &Path) -> io::Result<()> {
+    os::mark_from_internet(path)
+}
+
 /// Renombra `from` sobre `to`, sustituyendolo, sin volver hasta que esta en disco.
 pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
     os::rename_over(from, to)
 }
 
 /// Sustituye `to`, que ha de existir, por `from`, en el mismo volumen: `to` conserva sus
-/// permisos, sus atributos y los flujos con nombre que `from` no traiga.
+/// permisos, sus atributos y los flujos con nombre (en Linux, los atributos extendidos) que
+/// `from` no traiga. Si no se pueden conservar, falla y `to` queda como estaba.
 pub fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     os::replace_file(from, to)
 }
