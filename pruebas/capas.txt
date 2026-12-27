@@ -173,7 +173,8 @@ crate rsm-engine-host 7 rsm-compose rsm-drag rsm-engine-media rsm-formvalue rsm-
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
 # rsm-sys (docs/CRATE-SPLIT.md).
 crate rsm-engine-svg 6 rsm-css rsm-dom rsm-gfx rsm-layout rsm-smil rsm-svg rsm-text rsm-webapi-host
-crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-scroll-timeline rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-host rsm-engine-svg rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
+crate rsm-engine-paint 7 rsm-compose rsm-css rsm-dom rsm-gfx rsm-layout rsm-svg rsm-text
+crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-scroll-timeline rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-host rsm-engine-svg rsm-engine-paint rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
 crate rsm-host       8  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-fswrite rsm-drag rsm-headerpolicy rsm-html rsm-opfs rsm-host-sw
@@ -233,6 +234,7 @@ excepcion rsm-webapi-files       235  2027-06-30  crate nuevo y pequeno: su tama
 excepcion rsm-webapi-forms    2655  2027-06-30  sin los dialogos (rsm-webapi-dialogs): su tamano al separarlos mas un 5 %
 excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
 excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
+excepcion rsm-engine-paint     1654  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-engine-host        1460  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion rsm-host-sw           1372  2027-06-30  crate nuevo: su tamano al separarlo mas 300

@@ -1,10 +1,9 @@
 //! `border-image` (CSS Backgrounds 3, 6): la imagen se corta en nueve trozos que ocupan las
 //! esquinas, los lados y, con `fill`, el centro de la zona del borde.
 
-use super::boxes::{border_widths, tile_size};
-use super::{Painter, gradient, whole};
-use crate::limits::MAX_TILES;
+use crate::boxes::{border_widths, tile_size};
 use crate::svg::SvgSize;
+use crate::{Boxes, Host, MAX_TILES, gradient, quality, whole};
 use rsm_css::ComputedStyle;
 use rsm_css::values::*;
 use rsm_gfx::{Image as Bitmap, Radii, Rect, Transform};
@@ -49,7 +48,7 @@ fn copies(mode: Repeat, start: f32, len: f32, tile: f32) -> Vec<(f32, f32)> {
 }
 
 /// Cuanto sale de la caja de borde la imagen por cada lado (arriba, derecha, abajo, izquierda).
-pub(super) fn outsets(st: &ComputedStyle) -> [f32; 4] {
+pub fn outsets(st: &ComputedStyle) -> [f32; 4] {
     let s = &st.surround;
     if s.border_image_source == Image::None {
         return [0.0; 4];
@@ -63,10 +62,10 @@ pub(super) fn outsets(st: &ComputedStyle) -> [f32; 4] {
     })
 }
 
-impl Painter<'_> {
+impl<H: Host> Boxes<'_, H> {
     /// Pinta la imagen de borde de la caja `rect`. `false` si no hay ninguna que pintar, y
     /// entonces se ven los bordes de siempre. Las esquinas redondeadas no la recortan.
-    pub(super) fn border_image(&mut self, st: &ComputedStyle, rect: LRect) -> bool {
+    pub(crate) fn border_image(&mut self, st: &ComputedStyle, rect: LRect) -> bool {
         let s = &st.surround;
         let out = outsets(st);
         let area = LRect::new(rect.x - out[3], rect.y - out[0], rect.w + out[1] + out[3], rect.h + out[0] + out[2]);
@@ -206,7 +205,7 @@ impl Painter<'_> {
         let (zx, zy) = (cut.w / exact.w, cut.h / exact.h);
         let (x, y) = (cut.x + (tile.x - exact.x) * zx, cut.y + (tile.y - exact.y) * zy);
         let src = Rect::new(x * kx, y * ky, tile.w * zx * kx, tile.h * zy * ky).intersect(&all);
-        self.rec.image(bm, src, tile, Self::quality(st));
+        self.rec.image(bm, src, tile, quality(st));
     }
 
     /// El trozo `cut` de un degradado de `size`, puesto en `exact`: se dibuja el degradado

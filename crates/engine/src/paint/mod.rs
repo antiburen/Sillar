@@ -7,10 +7,6 @@
 //! lineas `dashed`/`dotted` ajustadas a las esquinas.
 
 pub(crate) mod blankframe;
-mod border_image;
-mod boxes;
-pub(crate) mod clip;
-mod gradient;
 mod text;
 mod transition;
 
@@ -26,19 +22,17 @@ use crate::mediaui;
 use crate::svg;
 use crate::util;
 use crate::view::View;
-use boxes::{inner_radii, outer_radii};
 use rsm_css::values::*;
 use rsm_css::{ComputedStyle, VisitedColors};
 use rsm_dom::{Document, Namespace, NodeId};
+use rsm_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, outsets, quality};
+pub(crate) use rsm_engine_paint::{content_box, padding_box, whole};
 use rsm_gfx::{BlendMode, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Radii, Rect, Transform};
 use rsm_layout::{Affine, Anchor, MAX_LEN, PaintItem, PaintKind, Part};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-/// Lado maximo de las coordenadas que se envian al rasterizador.
-const FAR: f32 = 1e6;
 
 /// `<svg>` convertido: generaciones de estilos, del documento y de sus animaciones, tamano y lista.
 type Vector = ((u64, u64, u64), (u32, u32), Arc<DisplayList>, Foreign);
@@ -52,9 +46,6 @@ fn same(a: &DisplayList, b: &DisplayList) -> bool {
         && a.images.len() == b.images.len()
         && a.images.iter().zip(&b.images).all(|(a, b)| Arc::ptr_eq(a, b))
 }
-
-/// Imagen de origen (para saber que sigue viva) y la que se obtuvo de ella.
-type Derived = (Arc<Bitmap>, Arc<Bitmap>);
 
 /// Viewports que abarca la lista por encima y por debajo de lo visible, para que el
 /// compositor pueda desplazar sin esperar a la pagina.
@@ -85,7 +76,7 @@ pub(crate) struct Canvas {
     /// `<svg>` convertidos desde que se abrio la pagina (para medir el trabajo en las pruebas).
     pub converted: u64,
     /// Mosaicos de imagenes de fondo pequenas.
-    pub(self) tiles: HashMap<(usize, u32, u32), Derived>,
+    tiles: Mosaics,
 }
 
 impl Canvas {
@@ -136,7 +127,7 @@ pub(crate) struct Painter<'a> {
     pub doc: &'a Document,
     pub rec: Recorder,
     /// El alfa que pide el `clip-path` del grupo que se acaba de abrir.
-    cover: Option<clip::Cover>,
+    cover: Option<Cover>,
     /// Pixeles fisicos por px CSS.
     pub s: f32,
     pub now: Instant,
@@ -371,19 +362,17 @@ impl View {
 impl<'a> Painter<'a> {
     /// Rectangulo en pixeles fisicos ajustado a la rejilla.
     pub fn snap(&self, r: rsm_layout::Rect) -> Rect {
-        let f = |v: f32| (v * self.s).clamp(-FAR, FAR).round();
-        Rect::from_ltrb(f(r.x), f(r.y), f(r.right()), f(r.bottom()))
+        rsm_engine_paint::snap(self.s, r)
     }
 
     /// Como [`Self::snap`], sin ajustar.
     pub fn scaled(&self, r: rsm_layout::Rect) -> Rect {
-        let f = |v: f32| (v * self.s).clamp(-FAR, FAR);
-        Rect::from_ltrb(f(r.x), f(r.y), f(r.right()), f(r.bottom()))
+        rsm_engine_paint::scaled(self.s, r)
     }
 
     /// Grosor de un borde en pixeles enteros, de al menos uno.
     pub fn line(&self, w: f32) -> f32 {
-        if w <= 0.0 { 0.0 } else { (w * self.s + 0.01).floor().max(1.0) }
+        rsm_engine_paint::line(self.s, w)
     }
 
     fn matrix(&self, m: &Affine) -> Transform {
@@ -392,9 +381,20 @@ impl<'a> Painter<'a> {
 
     /// Colores de enlace visitado del elemento. Solo se usan para pintar.
     pub fn visited(&self, n: NodeId) -> Option<VisitedColors> {
-        // Dentro de un filtro, como si no se hubiera visitado: lo que tarda el filtro no debe poder
-        // decir de que color era.
-        if self.filtered > 0 || self.v.ui.visited.is_empty() { None } else { self.v.styles.visited_colors(n) }
+        visited(self.v, self.filtered, n)
+    }
+
+    /// Las cajas se pintan con lo que hay aqui.
+    fn boxes(&mut self) -> Boxes<'_, Source<'_>> {
+        Boxes {
+            v: scene(self.v),
+            doc: self.doc,
+            rec: &mut self.rec,
+            s: self.s,
+            viewport: self.v.env.css_size(),
+            mosaics: &mut self.canvas.tiles,
+            host: Source { v: self.v, missing: &mut self.missing, filtered: self.filtered },
+        }
     }
 
     fn run(&mut self, keep: &dyn Fn(usize) -> bool) {
@@ -411,7 +411,7 @@ impl<'a> Painter<'a> {
         let mut skipped = 0usize;
         // De cada grupo abierto: el elemento con mascara del que es, si pasa por un filtro, y el
         // alfa de su `clip-path` si no basta un trazado.
-        let mut masks: Vec<(Option<&PaintItem>, bool, Option<clip::Cover>)> = Vec::new();
+        let mut masks: Vec<(Option<&PaintItem>, bool, Option<Cover>)> = Vec::new();
         let island = self.island.clone();
         // Lo que `keep` deja fuera son grupos enteros.
         for (at, i) in island.as_ref().map(|i| &*i.1).unwrap_or_else(|| v.layout.paint()).iter().enumerate().filter(|i| keep(i.0)) {
@@ -426,12 +426,12 @@ impl<'a> Painter<'a> {
                 if let Some(m) = mask
                     && let Some(st) = v.layout.paint_style(m)
                 {
-                    self.mask(st, m.rect, v.layout.paint_source(m).map(|s| s.0));
+                    self.boxes().mask(st, m.rect, v.layout.paint_source(m).map(|s| s.0));
                 }
                 self.filtered -= usize::from(filtered);
                 self.rec.pop();
                 if let Some(c) = cover {
-                    self.uncover(c);
+                    self.boxes().uncover(c);
                 }
                 continue;
             }
@@ -559,9 +559,10 @@ impl<'a> Painter<'a> {
             return false;
         }
         // El rectangulo de `clip`, como un trazado mas.
-        let clip::Cut { paths, cover } = self
+        let Cut { paths, cover } = self
+            .boxes()
             .clip_path(st, r, node)
-            .unwrap_or_else(|| clip::Cut { paths: shown.map(|c| (Path::rect(self.snap(c)), FillRule::NonZero)).into_iter().collect(), cover: None });
+            .unwrap_or_else(|| Cut { paths: shown.map(|c| (Path::rect(self.snap(c)), FillRule::NonZero)).into_iter().collect(), cover: None });
         // Un recorte de alfa envuelve al grupo entero, que entonces se mezcla a traves de el.
         if cover.is_some() {
             self.rec.push_layer(1.0, blend, Vec::new());
@@ -619,7 +620,7 @@ impl<'a> Painter<'a> {
         let l = &self.v.layout;
         let Some(st) = l.paint_style(i) else { return };
         match i.kind {
-            PaintKind::Canvas => self.canvas_background(st, i),
+            PaintKind::Canvas => self.boxes().canvas_background(st, i),
             PaintKind::Box { on_canvas } => {
                 let r = self.snap(i.rect);
                 if !self.rec.visible(&self.reach(st, r)) {
@@ -634,7 +635,7 @@ impl<'a> Painter<'a> {
                 }
                 let clip_text = st.background.background_clip.contains(&BgBox::Text);
                 let letters = clip_text.then(|| self.letters(at));
-                self.decorate(st, i.rect, node.map(|n| n.0), [true; 4], on_canvas, letters);
+                self.boxes().decorate(st, i.rect, node.map(|n| n.0), [true; 4], on_canvas, letters);
             }
             PaintKind::InlineBox { open, close } => {
                 let r = self.snap(i.rect);
@@ -642,9 +643,9 @@ impl<'a> Painter<'a> {
                     let clip_text = st.background.background_clip.contains(&BgBox::Text);
                     let letters = clip_text.then(|| self.letters(at));
                     let ends = if l.turned(i) { [open, true, close, true] } else { [true, close, true, open] };
-                    self.decorate(st, i.rect, l.paint_source(i).map(|n| n.0), ends, false, letters);
+                    self.boxes().decorate(st, i.rect, l.paint_source(i).map(|n| n.0), ends, false, letters);
                     // El layout solo anuncia los contornos de las cajas de bloque.
-                    self.outline(i, st);
+                    self.boxes().outline(i, st);
                 }
             }
             PaintKind::Text => self.text(i, st),
@@ -657,7 +658,7 @@ impl<'a> Painter<'a> {
             PaintKind::Symbol => self.symbol(i, st),
             PaintKind::CollapsedBorders => {
                 if self.rec.visible(&self.snap(i.rect).inflate(16.0, 16.0)) {
-                    self.collapsed(i);
+                    self.boxes().collapsed(i);
                 }
             }
             PaintKind::ColumnRules => {
@@ -675,14 +676,14 @@ impl<'a> Painter<'a> {
                     controls::paint_scrollbars(self, n, i.rect, st);
                 }
             }
-            PaintKind::Outline => self.outline(i, st),
+            PaintKind::Outline => self.boxes().outline(i, st),
             _ => {}
         }
     }
 
     /// Lo que ocupa una caja con sus sombras.
     fn reach(&self, st: &ComputedStyle, r: Rect) -> Rect {
-        let o = border_image::outsets(st).map(|v| v * self.s);
+        let o = outsets(st).map(|v| v * self.s);
         let mut out = r.union(&Rect::new(r.x - o[3], r.y - o[0], r.w + o[1] + o[3], r.h + o[0] + o[2]));
         for s in st.effects.box_shadow.iter().filter(|s| !s.inset) {
             let e = (s.blur * 1.5 + s.spread.max(0.0) + 1.0) * self.s;
@@ -726,23 +727,7 @@ impl<'a> Painter<'a> {
 
     /// Imagen de una hoja de estilo: (clave, tamano natural), si ya esta lista.
     pub fn style_image(&mut self, u: &UrlRef) -> Option<(Rc<str>, svg::SvgSize)> {
-        let key = self.v.shared.resolve(u)?;
-        let info = self.v.shared.images.borrow().info(&key);
-        match info {
-            None => {
-                self.missing.push(key);
-                None
-            }
-            Some((Status::Ready, Some(s))) => Some((key, s)),
-            _ => None,
-        }
-    }
-
-    pub fn quality(st: &ComputedStyle) -> ImageQuality {
-        match st.inherited.image_rendering {
-            ImageRendering::Pixelated | ImageRendering::CrispEdges => ImageQuality::Pixelated,
-            _ => ImageQuality::High,
-        }
+        style_image(self.v, &mut self.missing, u)
     }
 
     fn replaced(&mut self, i: &PaintItem, st: &ComputedStyle) {
@@ -761,7 +746,7 @@ impl<'a> Painter<'a> {
             if let Some((key, _)) = url.and_then(|u| self.style_image(&u)) {
                 let r = self.snap(i.rect);
                 if let Some(b) = self.bitmap(&key, r.w, r.h) {
-                    self.rec.image(&b, whole(&b), r, Self::quality(st));
+                    self.rec.image(&b, whole(&b), r, quality(st));
                 }
             }
             return;
@@ -801,7 +786,7 @@ impl<'a> Painter<'a> {
             let img = shared.canvases.borrow().get(&n).cloned();
             if let Some(img) = img {
                 let natural = rsm_layout::NaturalSize::fixed(img.width as f32, img.height as f32);
-                self.fitted(|_, _, _| Some(img.clone()), natural, i, st, Self::quality(st));
+                self.fitted(|_, _, _| Some(img.clone()), natural, i, st, quality(st));
             }
             return;
         }
@@ -899,7 +884,7 @@ impl<'a> Painter<'a> {
     /// Imagen con `object-fit` y `object-position`, recortada al hueco.
     fn object(&mut self, key: &str, size: Option<rsm_layout::NaturalSize>, i: &PaintItem, st: &ComputedStyle) {
         let Some(size) = size else { return };
-        self.fitted(|p, w, h| p.bitmap(key, w, h), size, i, st, Self::quality(st));
+        self.fitted(|p, w, h| p.bitmap(key, w, h), size, i, st, quality(st));
     }
 
     /// Coloca en el hueco la imagen que da `get` para un ancho y alto en pixeles.
@@ -948,7 +933,7 @@ impl<'a> Painter<'a> {
         let p = &st.layout.object_position;
         let (x, y) = (i.rect.x + p.x.resolve(bw - w), i.rect.y + p.y.resolve(bh - h));
         // Los radios del elemento recortan tambien su contenido.
-        (self.snap(rsm_layout::Rect::new(x, y, w, h)), self.snap(i.rect), boxes::content_radii(st, i.rect, self.s))
+        (self.snap(rsm_layout::Rect::new(x, y, w, h)), self.snap(i.rect), content_radii(st, i.rect, self.s))
     }
 
     /// El HTML de cada `<foreignObject>` del `<svg>` `n`, pintado en sus coordenadas (px CSS):
@@ -1035,139 +1020,63 @@ impl<'a> Painter<'a> {
             _ => self.rec.fill_path(Path::ellipse(mid, r.w / 2.0, r.h / 2.0), FillRule::NonZero, c),
         }
     }
+}
 
-    fn outline(&mut self, i: &PaintItem, st: &ComputedStyle) {
-        let r = self.snap(i.rect);
-        let s = &st.surround;
-        let node = self.v.layout.paint_source(i).map(|n| n.0);
-        // El ancho calculado no depende del estilo: sin estilo, sigue siendo el de `medium`.
-        if s.outline_style == OutlineStyle::None {
-            return;
-        }
-        let auto = s.outline_style == OutlineStyle::Auto;
-        let w = if auto { self.line(2.0) } else { self.line(s.outline_width.0) };
-        if w <= 0.0 || !self.rec.visible(&r.inflate(64.0, 64.0)) {
-            return;
-        }
-        let mut c = util::color(st.resolve_color(&s.outline_color));
-        if auto && s.outline_color == rsm_css::Color::Current {
-            c = Color::rgb(16, 16, 16);
-        } else if let Some(v) = node.and_then(|n| self.visited(n)) {
-            c = util::color(v.outline_color);
-        }
-        let d = (s.outline_offset.0 * self.s).round().max(-r.w.min(r.h) / 2.0);
-        let o = r.inflate(d + w, d + w);
-        let base = outer_radii(st, i.rect, self.s);
-        let radii = Radii(base.0.map(|(x, y)| {
-            if x > 0.0 && y > 0.0 {
-                ((x + d + w).max(0.0), (y + d + w).max(0.0))
-            } else if auto {
-                (w, w)
-            } else {
-                (0.0, 0.0)
-            }
-        }));
-        let style = match s.outline_style {
-            OutlineStyle::Auto | OutlineStyle::Solid | OutlineStyle::None => rsm_gfx::BorderStyle::Solid,
-            OutlineStyle::Dotted => rsm_gfx::BorderStyle::Dotted,
-            OutlineStyle::Dashed => rsm_gfx::BorderStyle::Dashed,
-            OutlineStyle::Double => rsm_gfx::BorderStyle::Double,
-            OutlineStyle::Groove => rsm_gfx::BorderStyle::Groove,
-            OutlineStyle::Ridge => rsm_gfx::BorderStyle::Ridge,
-            OutlineStyle::Inset => rsm_gfx::BorderStyle::Inset,
-            OutlineStyle::Outset => rsm_gfx::BorderStyle::Outset,
-        };
-        self.rec.border(o, radii, [rsm_gfx::BorderSide { width: w, color: c, style }; 4]);
+/// Los estilos y el layout de la vista, para pintar sus cajas.
+fn scene(v: &View) -> Scene<'_> {
+    Scene { layout: &v.layout, styles: &v.styles, svg_hidden: &v.svg_hidden.1, style_gen: v.style_gen }
+}
+
+/// Si el punto `p` de la pintura cae donde deja ver el `clip-path` de la caja de `i`.
+pub(crate) fn within(v: &View, doc: &Document, i: &PaintItem, p: (f32, f32)) -> bool {
+    rsm_engine_paint::within(&scene(v), &v.shared.shaper(), doc, i, p)
+}
+
+/// Lo que las cajas piden a la pagina mientras se pintan.
+struct Source<'a> {
+    v: &'a View,
+    missing: &'a mut Vec<Rc<str>>,
+    filtered: usize,
+}
+
+impl rsm_engine_paint::Host for Source<'_> {
+    fn style_image(&mut self, u: &UrlRef) -> Option<(Rc<str>, svg::SvgSize)> {
+        style_image(self.v, self.missing, u)
     }
 
-    fn collapsed(&mut self, i: &PaintItem) {
-        let edges = self.v.layout.collapsed_borders(i);
-        // Los segmentos contiguos iguales se unen para que no se noten las juntas.
-        let mut lines: BTreeMap<(i32, i32, bool), Rect> = BTreeMap::new();
-        let mut done: Vec<(Rect, Color, rsm_gfx::BorderStyle, bool)> = Vec::new();
-        for (r, st, side) in edges {
-            let s = &st.surround;
-            let (c, style) = match side {
-                0 => (&s.border_top_color, s.border_top_style),
-                1 => (&s.border_right_color, s.border_right_style),
-                2 => (&s.border_bottom_color, s.border_bottom_style),
-                _ => (&s.border_left_color, s.border_left_style),
-            };
-            if matches!(style, BorderStyle::None | BorderStyle::Hidden) {
-                continue;
-            }
-            let vertical = side % 2 == 1;
-            let mut q = self.snap(r);
-            if vertical {
-                q.w = self.line(r.w);
-            } else {
-                q.h = self.line(r.h);
-            }
-            done.push((q, util::color(st.resolve_color(c)), boxes::border_style(style), vertical));
-        }
-        lines.clear();
-        for (q, c, style, vertical) in done {
-            let solid = !matches!(style, rsm_gfx::BorderStyle::Dotted | rsm_gfx::BorderStyle::Dashed | rsm_gfx::BorderStyle::Double);
-            if solid {
-                self.rec.rect(q, c);
-            } else {
-                let mut sides = [rsm_gfx::BorderSide::default(); 4];
-                let k = if vertical { 3 } else { 0 };
-                sides[k] = rsm_gfx::BorderSide { width: if vertical { q.w } else { q.h }, color: c, style };
-                self.rec.border(q, Radii::default(), sides);
-            }
-        }
+    fn bitmap(&mut self, key: &str, w: f32, h: f32) -> Option<Arc<Bitmap>> {
+        self.v.shared.images.borrow_mut().bitmap(key, w, h)
+    }
+
+    fn visited(&self, n: NodeId) -> Option<VisitedColors> {
+        visited(self.v, self.filtered, n)
+    }
+
+    fn shaper(&self) -> Rc<rsm_text::TextShaper> {
+        self.v.shared.shaper()
+    }
+
+    fn resources(&self) -> &dyn rsm_svg::Resources {
+        &*self.v.shared
     }
 }
 
-/// Caja de contenido dentro de la caja de borde `r`.
-pub(crate) fn content_box(st: &ComputedStyle, r: rsm_layout::Rect) -> rsm_layout::Rect {
-    boxes::reference_box(st, r, BgBox::ContentBox)
+fn visited(v: &View, filtered: usize, n: NodeId) -> Option<VisitedColors> {
+    // Dentro de un filtro, como si no se hubiera visitado: lo que tarda el filtro no debe poder
+    // decir de que color era.
+    if filtered > 0 || v.ui.visited.is_empty() { None } else { v.styles.visited_colors(n) }
 }
 
-/// Caja de relleno dentro de la caja de borde `r`.
-pub(crate) fn padding_box(st: &ComputedStyle, r: rsm_layout::Rect) -> rsm_layout::Rect {
-    boxes::reference_box(st, r, BgBox::PaddingBox)
-}
-
-/// El elemento solo es un grupo por una mascara que no oculta nada de su caja de borde
-/// ([`boxes::opaque_mask`]): se pinta como un recorte, sin capa.
-fn mask_is_clip(st: &ComputedStyle) -> bool {
-    let e = &st.effects;
-    e.opacity.0 >= 1.0
-        && e.filter.is_empty()
-        && e.backdrop_filter.is_empty()
-        && e.mix_blend_mode == rsm_css::values::BlendMode::Normal
-        && e.isolation != Isolation::Isolate
-        && e.clip_path == ClipPath::None
-        && e.clip == Clip::Auto
-        && rsm_layout::masked(st)
-        && boxes::opaque_mask(st)
-}
-
-pub(crate) fn whole(b: &Bitmap) -> Rect {
-    Rect::new(0.0, 0.0, b.width as f32, b.height as f32)
-}
-
-fn blend_mode(m: rsm_css::values::BlendMode) -> BlendMode {
-    use rsm_css::values::BlendMode as B;
-    match m {
-        B::Normal | B::PlusDarker => BlendMode::Normal,
-        B::Multiply => BlendMode::Multiply,
-        B::Screen => BlendMode::Screen,
-        B::Overlay => BlendMode::Overlay,
-        B::Darken => BlendMode::Darken,
-        B::Lighten => BlendMode::Lighten,
-        B::ColorDodge => BlendMode::ColorDodge,
-        B::ColorBurn => BlendMode::ColorBurn,
-        B::HardLight => BlendMode::HardLight,
-        B::SoftLight => BlendMode::SoftLight,
-        B::Difference => BlendMode::Difference,
-        B::Exclusion => BlendMode::Exclusion,
-        B::Hue => BlendMode::Hue,
-        B::Saturation => BlendMode::Saturation,
-        B::Color => BlendMode::Color,
-        B::Luminosity => BlendMode::Luminosity,
-        B::PlusLighter => BlendMode::PlusLighter,
+/// Imagen de una hoja de estilo, si ya esta lista; la que no se ha pedido se apunta en `missing`.
+fn style_image(v: &View, missing: &mut Vec<Rc<str>>, u: &UrlRef) -> Option<(Rc<str>, svg::SvgSize)> {
+    let key = v.shared.resolve(u)?;
+    let info = v.shared.images.borrow().info(&key);
+    match info {
+        None => {
+            missing.push(key);
+            None
+        }
+        Some((Status::Ready, Some(s))) => Some((key, s)),
+        _ => None,
     }
 }

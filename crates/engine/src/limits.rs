@@ -41,10 +41,6 @@ pub const MAX_CLIPBOARD_PIXELS: usize = 64 << 20;
 pub const MAX_CLIPBOARD_SIDE: u32 = 16_384;
 /// Escrituras y lecturas del portapapeles sin entregar al anfitrion.
 pub const MAX_CLIPBOARD_OPS: usize = 128;
-/// Capas de fondo por caja.
-pub const MAX_LAYERS: usize = 32;
-/// Copias de una imagen de fondo que se dibujan una a una.
-pub const MAX_TILES: usize = 4096;
 /// Animaciones y transiciones en curso (en `rsm-anim`).
 pub use rsm_anim::limits::MAX_ANIMATIONS;
 /// Enlaces visitados que se recuerdan.

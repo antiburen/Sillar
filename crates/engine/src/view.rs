@@ -1984,7 +1984,7 @@ impl View {
     /// Lo que hay bajo un punto del viewport, entrando en los `<svg>` en linea hasta sus formas.
     pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
         let modal = self.modal_dialog(doc);
-        let within = |i: &_, p| crate::paint::clip::within(self, doc, i, p);
+        let within = |i: &_, p| crate::paint::within(self, doc, i, p);
         let accept = |n| !doc.is_inert(n, modal);
         let hit = self.layout.hit_test_where(x, y, &within, &accept).map(|h| svg::refine(self, doc, h, (x, y), &within, &accept));
         match self.transition_hit(doc, x, y) {
@@ -2006,7 +2006,7 @@ impl View {
     /// Los elementos bajo un punto, el de encima primero; en un `<svg>` en linea, delante la
     /// forma que hay encima.
     pub(crate) fn elements_at(&self, doc: &Document, x: f32, y: f32) -> Vec<NodeId> {
-        let mut all = self.layout.elements_at_within(x, y, &|i, p| crate::paint::clip::within(self, doc, i, p));
+        let mut all = self.layout.elements_at_within(x, y, &|i, p| crate::paint::within(self, doc, i, p));
         // Lo inerte no esta; la raiz, siempre.
         let modal = self.modal_dialog(doc);
         all.retain(|&n| !doc.is_inert(n, modal) || Some(n) == doc.document_element());

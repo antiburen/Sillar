@@ -1,15 +1,13 @@
 //! Sombras, fondos y bordes de una caja.
 
-use super::{Painter, gradient, whole};
-use crate::limits::{MAX_LAYERS, MAX_TILES};
-use crate::svg;
-use crate::util;
+use crate::{Boxes, Host, MAX_LAYERS, MAX_TILES, blend_mode, gradient, quality, svg, util, whole};
 use rsm_css::ComputedStyle;
 use rsm_css::values::*;
 use rsm_dom::NodeId;
 use rsm_gfx::DisplayList;
-use rsm_gfx::{BorderSide, Image as Bitmap, Path, Point, Radii, Rect};
+use rsm_gfx::{BorderSide, Color, Image as Bitmap, Path, Point, Radii, Rect};
 use rsm_layout::{PaintItem, Rect as LRect, Sides};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -45,11 +43,36 @@ pub(crate) fn reference_box(st: &ComputedStyle, r: LRect, b: BgBox) -> LRect {
     }
 }
 
+/// Caja de contenido dentro de la caja de borde `r`.
+pub fn content_box(st: &ComputedStyle, r: rsm_layout::Rect) -> rsm_layout::Rect {
+    reference_box(st, r, BgBox::ContentBox)
+}
+
+/// Caja de relleno dentro de la caja de borde `r`.
+pub fn padding_box(st: &ComputedStyle, r: rsm_layout::Rect) -> rsm_layout::Rect {
+    reference_box(st, r, BgBox::PaddingBox)
+}
+
+/// El elemento solo es un grupo por una mascara que no oculta nada de su caja de borde
+/// ([`opaque_mask`]): se pinta como un recorte, sin capa.
+pub fn mask_is_clip(st: &ComputedStyle) -> bool {
+    let e = &st.effects;
+    e.opacity.0 >= 1.0
+        && e.filter.is_empty()
+        && e.backdrop_filter.is_empty()
+        && e.mix_blend_mode == rsm_css::values::BlendMode::Normal
+        && e.isolation != Isolation::Isolate
+        && e.clip_path == ClipPath::None
+        && e.clip == Clip::Auto
+        && rsm_layout::masked(st)
+        && opaque_mask(st)
+}
+
 /// La mascara no oculta nada de su zona de recorte, la caja de borde: todas sus imagenes son
 /// degradados sin transparencia que se repiten en los dos ejes y se suman o se intersecan. Equivale
 /// a recortar por esa caja (con sus esquinas), sin capa. Es un truco habitual para forzar una capa
 /// en Safari (`mask-image: radial-gradient(white, black)`, como el video de la portada de Apple).
-pub(crate) fn opaque_mask(st: &ComputedStyle) -> bool {
+fn opaque_mask(st: &ComputedStyle) -> bool {
     let m = &st.mask;
     let n = m.mask_image.len();
     if n == 0 || n > MAX_LAYERS {
@@ -76,7 +99,7 @@ pub(crate) fn opaque_mask(st: &ComputedStyle) -> bool {
 }
 
 /// Radios de la caja de borde `r`, en pixeles fisicos.
-pub(crate) fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii {
+pub fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii {
     let q = &st.surround;
     let c = [&q.border_top_left_radius, &q.border_top_right_radius, &q.border_bottom_right_radius, &q.border_bottom_left_radius];
     if c.iter().all(|p| p.x.is_zero() || p.y.is_zero()) {
@@ -87,20 +110,20 @@ pub(crate) fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii {
 }
 
 /// Radios del borde interior, dada la caja de relleno.
-pub(crate) fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Radii {
+pub fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Radii {
     let b = border_widths(st);
     let outer = LRect::new(0.0, 0.0, padding_box.w + b.l + b.r, padding_box.h + b.t + b.b);
     outer_radii(st, outer, s).adjusted([b.t * s, b.r * s, b.b * s, b.l * s])
 }
 
 /// Radios con los que se recorta el contenido, dada la caja de contenido.
-pub(crate) fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Radii {
+pub fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Radii {
     let e = border_widths(st) + paddings(st, content.w);
     let outer = LRect::new(0.0, 0.0, content.w + e.l + e.r, content.h + e.t + e.b);
     outer_radii(st, outer, s).adjusted([e.t * s, e.r * s, e.b * s, e.l * s])
 }
 
-pub(crate) fn border_style(s: BorderStyle) -> rsm_gfx::BorderStyle {
+fn border_style(s: BorderStyle) -> rsm_gfx::BorderStyle {
     use rsm_gfx::BorderStyle as G;
     match s {
         BorderStyle::None => G::None,
@@ -116,9 +139,9 @@ pub(crate) fn border_style(s: BorderStyle) -> rsm_gfx::BorderStyle {
     }
 }
 
-impl Painter<'_> {
+impl<H: Host> Boxes<'_, H> {
     /// Fondo del lienzo: el de la raiz o el del `<body>`, sobre todo el viewport.
-    pub(super) fn canvas_background(&mut self, st: &ComputedStyle, i: &PaintItem) {
+    pub fn canvas_background(&mut self, st: &ComputedStyle, i: &PaintItem) {
         let Some((n, _)) = self.v.layout.paint_source(i) else { return };
         // Las imagenes se colocan respecto a la caja de la raiz, que se desplaza con la pagina.
         let root = self.doc.document_element().and_then(|r| self.v.layout.bounding_client_rect(r)).unwrap_or(i.rect);
@@ -130,7 +153,7 @@ impl Painter<'_> {
     }
 
     /// Sombras, fondo y bordes. `ends` indica que lados tiene la caja (arriba, derecha, abajo, izquierda).
-    pub(super) fn decorate(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, ends: [bool; 4], on_canvas: bool, letters: Option<Path>) {
+    pub fn decorate(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, ends: [bool; 4], on_canvas: bool, letters: Option<Path>) {
         let r = self.snap(rect);
         // Una caja sin tamano aun puede tener imagen de borde, con `outset`.
         if r.w <= 0.0 && r.h <= 0.0 && st.surround.border_image_source == Image::None {
@@ -194,7 +217,7 @@ impl Painter<'_> {
     /// Aplica la mascara de un elemento al grupo que se acaba de pintar: de el solo queda lo
     /// que cubren sus imagenes y los `<mask>` que nombra, segun su alfa o su luminancia
     /// (`mask-mode`).
-    pub(super) fn mask(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>) {
+    pub fn mask(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>) {
         let m = &st.mask;
         let n = m.mask_image.len().clamp(1, MAX_LAYERS);
         let op = |k: usize| m.mask_composite.cycle(k).copied().unwrap_or(MaskComposite::Add);
@@ -264,10 +287,10 @@ impl Painter<'_> {
     /// El `<mask>` `id` sobre la caja de `node`: lo que cubre, si vale su luminancia y algo que
     /// identifica su contenido.
     fn mask_element(&mut self, node: NodeId, rect: LRect, id: &str) -> Option<(DisplayList, bool, u64)> {
-        let shaper = self.v.shared.shaper();
+        let shaper = self.host.shaper();
         let mut pics = svg::Pictures { zoom: self.s, ..Default::default() };
-        let styles = Some((&self.v.styles, &self.v.svg_hidden.1));
-        let (list, luminance) = svg::html_mask(self.doc, styles, &shaper, Some(&*self.v.shared), (node, id), (rect.w, rect.h), &mut pics)?;
+        let styles = Some((self.v.styles, self.v.svg_hidden));
+        let (list, luminance) = svg::html_mask(self.doc, styles, &shaper, Some(self.host.resources()), (node, id), (rect.w, rect.h), &mut pics)?;
         let mut key = std::hash::DefaultHasher::new();
         (self.v.style_gen, self.doc.version(), node, id, rect.w.to_bits(), rect.h.to_bits()).hash(&mut key);
         Some((list, luminance, key.finish()))
@@ -286,7 +309,7 @@ impl Painter<'_> {
             return;
         }
         let b = border_widths(st);
-        let (view_w, view_h) = self.v.env.css_size();
+        let (view_w, view_h) = self.viewport;
         let view = LRect::new(0.0, 0.0, view_w, view_h);
         let clip_of = |k: usize| bg.background_clip.cycle(k).copied().unwrap_or(BgBox::BorderBox);
         // Zona pintada y sus radios para una capa.
@@ -381,7 +404,7 @@ impl Painter<'_> {
             let (fy, sy, ny) = axis(rep.y, y0.round(), th, area.y * s, area.h * s, vis.y, vis.h);
             let depth = self.rec.depth();
             if mode(k) != BlendMode::Normal {
-                self.rec.push_layer(1.0, super::blend_mode(mode(k)), Vec::new());
+                self.rec.push_layer(1.0, blend_mode(mode(k)), Vec::new());
             }
             self.rec.push_clip(clip, rr);
             match (image, natural) {
@@ -423,13 +446,13 @@ impl Painter<'_> {
 
     /// Copias de una imagen de fondo. Si son muchas y pequenas, se agrupan en un mosaico.
     fn tiles(&mut self, bm: &Arc<Bitmap>, st: &ComputedStyle, size: (f32, f32), x: (f32, f32, usize), y: (f32, f32, usize)) {
-        let q = Self::quality(st);
+        let q = quality(st);
         let (mut bm, mut size, mut x, mut y) = (bm.clone(), size, x, y);
         let exact = bm.width as f32 == size.0 && bm.height as f32 == size.1 && x.1 == size.0 && y.1 == size.1;
         if exact && x.2 * y.2 > 16 && bm.width.max(bm.height) <= 128 {
             let (kx, ky) = ((256 / bm.width).clamp(1, x.2 as u32), (256 / bm.height).clamp(1, y.2 as u32));
             let id = (Arc::as_ptr(&bm) as usize, kx, ky);
-            let big = match self.canvas.tiles.get(&id).filter(|t| Arc::ptr_eq(&t.0, &bm)) {
+            let big = match self.mosaics.get(&id).filter(|t| Arc::ptr_eq(&t.0, &bm)) {
                 Some(t) => Some(t.1.clone()),
                 None => {
                     let (w, h) = (bm.width as usize, bm.height as usize);
@@ -439,11 +462,11 @@ impl Painter<'_> {
                         out.chunks_exact_mut(w * 4).for_each(|c| c.copy_from_slice(src));
                     }
                     let big = Bitmap::new(bm.width * kx, bm.height * ky, px);
-                    if self.canvas.tiles.len() > 256 {
-                        self.canvas.tiles.clear();
+                    if self.mosaics.len() > 256 {
+                        self.mosaics.clear();
                     }
                     if let Some(b) = &big {
-                        self.canvas.tiles.insert(id, (bm.clone(), b.clone()));
+                        self.mosaics.insert(id, (bm.clone(), b.clone()));
                     }
                     big
                 }
@@ -466,10 +489,93 @@ impl Painter<'_> {
             }
         }
     }
+
+    pub fn outline(&mut self, i: &PaintItem, st: &ComputedStyle) {
+        let r = self.snap(i.rect);
+        let s = &st.surround;
+        let node = self.v.layout.paint_source(i).map(|n| n.0);
+        // El ancho calculado no depende del estilo: sin estilo, sigue siendo el de `medium`.
+        if s.outline_style == OutlineStyle::None {
+            return;
+        }
+        let auto = s.outline_style == OutlineStyle::Auto;
+        let w = if auto { self.line(2.0) } else { self.line(s.outline_width.0) };
+        if w <= 0.0 || !self.rec.visible(&r.inflate(64.0, 64.0)) {
+            return;
+        }
+        let mut c = util::color(st.resolve_color(&s.outline_color));
+        if auto && s.outline_color == rsm_css::Color::Current {
+            c = Color::rgb(16, 16, 16);
+        } else if let Some(v) = node.and_then(|n| self.visited(n)) {
+            c = util::color(v.outline_color);
+        }
+        let d = (s.outline_offset.0 * self.s).round().max(-r.w.min(r.h) / 2.0);
+        let o = r.inflate(d + w, d + w);
+        let base = outer_radii(st, i.rect, self.s);
+        let radii = Radii(base.0.map(|(x, y)| {
+            if x > 0.0 && y > 0.0 {
+                ((x + d + w).max(0.0), (y + d + w).max(0.0))
+            } else if auto {
+                (w, w)
+            } else {
+                (0.0, 0.0)
+            }
+        }));
+        let style = match s.outline_style {
+            OutlineStyle::Auto | OutlineStyle::Solid | OutlineStyle::None => rsm_gfx::BorderStyle::Solid,
+            OutlineStyle::Dotted => rsm_gfx::BorderStyle::Dotted,
+            OutlineStyle::Dashed => rsm_gfx::BorderStyle::Dashed,
+            OutlineStyle::Double => rsm_gfx::BorderStyle::Double,
+            OutlineStyle::Groove => rsm_gfx::BorderStyle::Groove,
+            OutlineStyle::Ridge => rsm_gfx::BorderStyle::Ridge,
+            OutlineStyle::Inset => rsm_gfx::BorderStyle::Inset,
+            OutlineStyle::Outset => rsm_gfx::BorderStyle::Outset,
+        };
+        self.rec.border(o, radii, [rsm_gfx::BorderSide { width: w, color: c, style }; 4]);
+    }
+
+    pub fn collapsed(&mut self, i: &PaintItem) {
+        let edges = self.v.layout.collapsed_borders(i);
+        // Los segmentos contiguos iguales se unen para que no se noten las juntas.
+        let mut lines: BTreeMap<(i32, i32, bool), Rect> = BTreeMap::new();
+        let mut done: Vec<(Rect, Color, rsm_gfx::BorderStyle, bool)> = Vec::new();
+        for (r, st, side) in edges {
+            let s = &st.surround;
+            let (c, style) = match side {
+                0 => (&s.border_top_color, s.border_top_style),
+                1 => (&s.border_right_color, s.border_right_style),
+                2 => (&s.border_bottom_color, s.border_bottom_style),
+                _ => (&s.border_left_color, s.border_left_style),
+            };
+            if matches!(style, BorderStyle::None | BorderStyle::Hidden) {
+                continue;
+            }
+            let vertical = side % 2 == 1;
+            let mut q = self.snap(r);
+            if vertical {
+                q.w = self.line(r.w);
+            } else {
+                q.h = self.line(r.h);
+            }
+            done.push((q, util::color(st.resolve_color(c)), border_style(style), vertical));
+        }
+        lines.clear();
+        for (q, c, style, vertical) in done {
+            let solid = !matches!(style, rsm_gfx::BorderStyle::Dotted | rsm_gfx::BorderStyle::Dashed | rsm_gfx::BorderStyle::Double);
+            if solid {
+                self.rec.rect(q, c);
+            } else {
+                let mut sides = [rsm_gfx::BorderSide::default(); 4];
+                let k = if vertical { 3 } else { 0 };
+                sides[k] = rsm_gfx::BorderSide { width: if vertical { q.w } else { q.h }, color: c, style };
+                self.rec.border(q, Radii::default(), sides);
+            }
+        }
+    }
 }
 
 /// Tamano de una copia de la imagen de fondo, en px CSS.
-pub(super) fn tile_size(size: &BgSize, n: svg::SvgSize, area: LRect) -> (f32, f32) {
+pub(crate) fn tile_size(size: &BgSize, n: svg::SvgSize, area: LRect) -> (f32, f32) {
     let ratio = n.ratio.or(match (n.width, n.height) {
         (Some(w), Some(h)) if h > 0.0 => Some(w / h),
         _ => None,

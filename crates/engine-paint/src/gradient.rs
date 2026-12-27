@@ -14,7 +14,7 @@ use std::sync::Arc;
 const MAX_STOPS: usize = 256;
 
 /// Gradiente sobre la caja `r` (pixeles fisicos, `s` por px CSS). `None` si no pinta nada.
-pub(super) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<Paint> {
+pub(crate) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<Paint> {
     let (w, h) = (r.w, r.h);
     let c = Point::new(r.x + w / 2.0, r.y + h / 2.0);
     // Geometria con la linea del gradiente de 0 a 1 y su longitud en pixeles.

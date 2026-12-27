@@ -6,11 +6,12 @@
 //! pagina la copia bajo el hueco, con los recortes, transformaciones y capas que tenga abiertos
 //! el elemento. Solo se vuelve a grabar la pagina cuando lo de dentro se ve distinto.
 
-use super::{Painter, boxes};
+use super::Painter;
 use crate::page::Doc;
 use crate::view::View;
 use rsm_css::ComputedStyle;
 use rsm_dom::{Document, NodeId};
+use rsm_engine_paint::content_radii;
 use rsm_gfx::{Color, IRect};
 use rsm_layout::{PaintItem, PaintKind};
 use std::collections::HashSet;
@@ -66,7 +67,7 @@ pub(super) fn paint(p: &mut Painter, n: NodeId, i: &PaintItem, st: &ComputedStyl
     if backdrop.is_none() && frame.is_none() {
         return;
     }
-    p.rec.push_clip(r, boxes::content_radii(st, i.rect, p.s));
+    p.rec.push_clip(r, content_radii(st, i.rect, p.s));
     if let Some(color) = backdrop {
         p.rec.rect(r, color);
     }
