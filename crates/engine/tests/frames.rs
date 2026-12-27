@@ -2720,9 +2720,9 @@ fn fields_in_a_blank_frame_get_no_password_and_are_not_remembered() {
     let mut t = editor();
     t.js("d.body.contentEditable = 'false'; d.body.innerHTML = '<form action=x><input id=u><input id=p type=password><button>ok</button></form>'; 0");
     t.paint();
-    // Pulsar en un campo de dentro aun no lo enfoca: en ellos no se escribe.
+    // En los campos de dentro se escribe como en cualquiera.
     t.click(20, 22).text("y");
-    assert_eq!(t.js("d.activeElement.localName + '/' + d.getElementById('u').value"), "body/");
+    assert_eq!(t.js("d.activeElement.localName + '/' + d.getElementById('u').value"), "input/y");
     t.click_on("c");
     let offered = t.host.autofill.iter().flatten().last().map(|field| field.id);
     let before = t.host.autofill.iter().flatten().count();
@@ -3009,7 +3009,7 @@ fn leaving_a_blank_editor_ends_its_composition() {
 }
 
 /// El menu contextual de un editor de un marco edita en el: cortar, pegar y deshacer, como en la
-/// pagina. Un campo de texto de dentro aun no se ofrece.
+/// pagina. Un campo de texto de dentro se ofrece como los de la pagina.
 #[test]
 fn the_context_menu_of_a_blank_editor_edits_it() {
     let mut t = editor();
@@ -3029,5 +3029,5 @@ fn the_context_menu_of_a_blank_editor_edits_it() {
     let (x, y) = r.split_once(',').expect("punto");
     t.click_with(x.parse().expect("x"), y.parse().expect("y"), MouseButton::Right, Modifiers::default());
     let menu = t.host.menus.last().expect("menu");
-    assert_eq!((menu.editable, menu.flags.paste, menu.flags.cut), (false, false, false));
+    assert_eq!((menu.editable, menu.flags.paste, menu.flags.cut), (true, true, false));
 }

@@ -18,11 +18,11 @@
 //! quien lo contiene; no se crea hasta que alguien pide estilo o geometria o hay algo que
 //! pintar.
 //!
-//! Recibe el raton y la rueda (los atiende quien lo contiene) y lo que piden sus enlaces,
-//! formularios y `location` sale por quien lo contiene.
+//! Recibe el raton, la rueda, el foco y el teclado (los atiende quien lo contiene) y lo que
+//! piden sus enlaces, formularios y `location` sale por quien lo contiene.
 //!
-//! No soportado: no recibe foco ni teclado, la vista no aplica el contenido de sus `<link>` ni
-//! carga sus imagenes, no descarga fuentes ni medios. Los nodos que pasan de una
+//! No soportado: la vista no aplica el contenido de sus `<link>` ni carga sus imagenes, no
+//! descarga fuentes ni medios. Los nodos que pasan de una
 //! ventana a otra: ver `transplant.rs`.
 
 use sillar_dom::{Document, NodeData, NodeId};
@@ -381,6 +381,15 @@ impl BlankHost {
         let page = me.page.borrow();
         let outer = parent.doc();
         let open = self.with(false, |h| h.open_frame_view(&[], &outer, step, doc, &page.scripts.policies, paint));
+        // Una vista recien hecha no sabe lo que los scripts ya habian puesto en los controles: se
+        // apuntan todos para la siguiente puesta al dia.
+        if open
+            && !self.viewed
+            && let Ok(mut unsynced) = me.unsynced.try_borrow_mut()
+        {
+            let control = |n: &NodeId| doc.element(*n).is_some_and(|e| ["input", "select", "textarea"].iter().any(|t| e.is_html(t)));
+            unsynced.extend(doc.descendants(doc.root()).filter(control));
+        }
         self.viewed |= open;
         open
     }

@@ -165,7 +165,16 @@ impl View {
             let (hole, c) = self.on_frame(n, c)?;
             return hole.contains(c.x, c.y).then_some((c, ink));
         }
+        if let Some(n) = self.writable_field(doc) {
+            return controls::field_caret(self, doc, n).filter(|c| !c.2).map(|(c, ink, _)| (c, ink));
+        }
         self.writes(doc).then(|| controls::edit_caret(self, doc)).flatten().map(|(c, ink, _)| (c, ink))
+    }
+
+    /// El campo de texto con el foco, si admite que se escriba en el.
+    fn writable_field(&self, doc: &Document) -> Option<NodeId> {
+        let n = self.ui.focus.filter(|&n| self.shared.forms.borrow().kind(n).is_some_and(crate::forms::Kind::is_text))?;
+        (!crate::forms::disabled(doc, n) && doc.attr(n, "readonly").is_none()).then_some(n)
     }
 
     /// Lo que se teclea entra en lo editable de este documento, donde esta la seleccion.
@@ -181,6 +190,9 @@ impl View {
     pub(crate) fn typing_at(&self, doc: &Document) -> Option<Rect> {
         if let Some((n, child)) = self.ui.focus.and_then(|n| Some((n, &self.frames.get(&n)?.1))) {
             return self.on_frame(n, child.blank.typing?).map(|x| x.1);
+        }
+        if let Some(n) = self.writable_field(doc) {
+            return controls::field_caret(self, doc, n).map(|c| c.0);
         }
         let s = self.selection.filter(|_| self.writes(doc))?;
         sillar_editing::caret::caret_rect(doc, &self.layout, s.focus)

@@ -55,6 +55,19 @@ const SCROLL_SETTLE: Duration = Duration::from_millis(100);
 /// Vueltas de la cola de peticiones de los scripts en una sola llamada.
 const MAX_DRAIN_ROUNDS: usize = 32;
 
+impl crate::view::View {
+    /// Pone en el campo de texto `n` la seleccion que fijo un script, en unidades UTF-16: lo que
+    /// queda seleccionado, si es de texto.
+    pub(crate) fn select_field(&mut self, n: NodeId, (a, b, backward): (u32, u32, bool)) -> Option<std::ops::Range<usize>> {
+        self.canvas.stale = true;
+        let mut forms = self.shared.forms.borrow_mut();
+        let c = forms.get_mut(n).filter(|c| c.kind.is_text())?;
+        let (a, b) = (byte_of(c.edit.text(), a), byte_of(c.edit.text(), b));
+        c.edit.select(if backward { b..a } else { a..b });
+        Some(c.edit.selection())
+    }
+}
+
 /// Lo que se lee de la ventana tras ejecutar su codigo, con el arbol aun prestado.
 struct Changes {
     /// Controles cuyo valor o marca cambiaron los scripts.
@@ -192,13 +205,10 @@ impl Doc {
         }
         for (n, st) in states {
             self.view.mirror_control(doc, n, &st);
-            if let Some((a, b, backward)) = st.selection {
-                if let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n).filter(|c| c.kind.is_text()) {
-                    let (a, b) = (byte_of(c.edit.text(), a), byte_of(c.edit.text(), b));
-                    c.edit.select(if backward { b..a } else { a..b });
-                    self.input.field_synced = Some((n, c.edit.selection(), backward));
-                }
-                self.view.canvas.stale = true;
+            if let Some(selection) = st.selection
+                && let Some(selected) = self.view.select_field(n, selection)
+            {
+                self.input.field_synced = Some((n, selected, selection.2));
             }
         }
     }

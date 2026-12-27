@@ -136,14 +136,15 @@ impl Doc {
     /// El tabulador se para en el elemento `n`.
     fn tab_stop(&self, n: NodeId) -> bool {
         let doc = self.dom.doc();
-        // Dentro de un marco en blanco todo marco es una parada, y los controles tambien se
-        // recorren, aunque en ellos aun no se escriba.
-        let inside = self.in_blank_frame();
-        let frame = if inside { doc.element(n).is_some_and(|e| e.is_html("iframe")) } else { self.view.env.tab_leaves && self.frames.node(key(n)) == Some(n) };
-        let control = inside && Kind::of(doc, n).is_some_and(|k| k != Kind::Hidden) && !crate::forms::disabled(doc, n);
+        // Dentro de un marco en blanco todo marco es una parada.
+        let frame = if self.in_blank_frame() {
+            doc.element(n).is_some_and(|e| e.is_html("iframe"))
+        } else {
+            self.view.env.tab_leaves && self.frames.node(key(n)) == Some(n)
+        };
         // El anfitrion que delega el foco no se visita: si lo de dentro.
         let delegates = doc.shadow_root(n).and_then(|r| doc.shadow_info(r)).is_some_and(|i| i.delegates_focus);
-        if delegates || !(frame || control || self.focusable(n) || self.bare_details(n)) {
+        if delegates || !(frame || self.focusable(n) || self.bare_details(n)) {
             return false;
         }
         // De cada grupo de botones de opcion solo se visita el marcado.

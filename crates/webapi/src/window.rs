@@ -496,6 +496,7 @@ impl Window {
                 in_document(rt, *realm, |rt| crate::idb::after_task(c, rt));
                 sillar_webapi_cache::after_task(c);
                 for blank in crate::blank::descendants(c) {
+                    aim::sync_controls(&blank.cx);
                     crate::blank::in_realm(rt, blank.realm, |rt| crate::idb::after_task(&blank.cx, rt));
                     sillar_webapi_cache::after_task(&blank.cx);
                 }

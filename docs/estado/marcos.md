@@ -100,9 +100,19 @@ página vuelva a pedir el marco (mientras, delega menos, nunca más).
 El foco y el teclado llegan a estos documentos, también anidados: se selecciona, se edita lo que sea `contentEditable` o
 `designMode` (con cursor, método de entrada y menú contextual) y el tabulador entra, recorre lo de dentro y sale.
 
-**Todavía no**: los campos de formulario (no se escribe en ellos ni se elige en sus listas; el clic en casillas y botones sí
-actúa); `_self` en un marco en blanco dentro de otro; y el ajuste de `scroll-snap` tras un gesto de panel táctil. En estos documentos no actúa el
-autorrelleno ni se guarda el texto de sus formularios.
+Sus **campos de formulario** son los mismos de la página (el mismo código): se enfocan, se escribe, selecciona (con el
+teclado y arrastrando), deshace, corta, copia y pega en los de texto y en `<textarea>`; las casillas, los botones de radio,
+los deslizadores, las listas, `<datalist>` y las fechas responden al ratón y al teclado; `beforeinput`, `input`, `change` e
+`invalid` van a su documento; e Intro envía su formulario hacia `_self`, `_parent` o `_top`. Lo que un script pone en ellos
+(valor, selección, opciones) es lo que luego se ve y se edita, aunque lo pusiera antes de que el marco tuviera tamaño. El
+cursor lo pinta la página encima del hueco, siguiendo el desplazamiento del marco y del campo.
+
+Con Chrome difiere que la lista de un `<select>`, las sugerencias de `<datalist>` y los selectores de fecha y hora se
+dibujan **dentro del hueco del marco** y se recortan a él (Chrome los saca por encima de la página): en un marco pequeño,
+con el ratón solo se alcanza lo que cabe, y con el teclado todo. Los selectores de fecha y hora no se abren si no caben.
+
+**Todavía no**: `_self` en un marco en blanco dentro de otro, y el ajuste de `scroll-snap` tras un gesto de panel táctil. En
+estos documentos no actúa el autorrelleno (tampoco el de contraseñas) ni se guarda el texto de sus formularios.
 
 `window.open` desde él sale por la página (su origen, su CSP, su `referrerPolicy` y su gesto). Con `sandbox` en el elemento
 necesita `allow-popups` y `allow-popups-to-escape-sandbox`, como un marco cargado, y además las ventanas emergentes de quien

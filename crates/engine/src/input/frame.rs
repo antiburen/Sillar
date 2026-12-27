@@ -11,9 +11,15 @@ use super::InputState;
 use crate::page::Doc;
 use crate::paint::blankframe::frame_point;
 use crate::view::{FRAME_SHAPE_CACHE, View};
+use sillar_dom::NodeId;
 use sillar_layout::Hit;
 use sillar_webapi::{FrameStep, Tree};
 use std::time::Instant;
+
+/// Hay algo desplegado en el documento de esta vista o en alguno de dentro.
+fn popup_inside(v: &View) -> bool {
+    v.popup.is_some() || v.frames.values().any(|f| popup_inside(&f.1))
+}
 
 /// Lo que se guarda de quien contiene al documento que se esta atendiendo.
 pub(crate) struct Level {
@@ -153,6 +159,19 @@ impl Doc {
         moved
     }
 
+    /// Se pulsa fuera del marco `keep`: lo que otros documentos en blanco tengan desplegado se
+    /// cierra, como al pulsar fuera de ello en la pagina.
+    pub(crate) fn close_frame_popups(&mut self, keep: Option<NodeId>) {
+        for step in self.frame_steps(popup_inside) {
+            if Some(step.element) != keep {
+                self.in_frame(step, |d| {
+                    d.popup_press(-1.0, -1.0, true);
+                    d.close_frame_popups(None);
+                });
+            }
+        }
+    }
+
     /// Los marcos con documento en blanco cuya vista cumple `wanted`.
     pub(crate) fn frame_steps(&self, wanted: impl Fn(&View) -> bool) -> Vec<FrameStep> {
         let wanted = self.view.frames.iter().filter(|f| wanted(&f.1.1));
@@ -200,7 +219,7 @@ impl Doc {
     }
 
     /// `(x, y)` cae sobre el contenido del marco `n`, que es de otro documento.
-    pub(crate) fn over_frame_content(&self, n: sillar_dom::NodeId, x: f32, y: f32) -> bool {
+    pub(crate) fn over_frame_content(&self, n: NodeId, x: f32, y: f32) -> bool {
         let frame = self.dom.doc().element(n).is_some_and(|e| e.is_html("iframe") || e.is_html("frame"));
         frame && frame_point(&self.view, n, x, y, true).is_some()
     }

@@ -717,7 +717,8 @@ fn paint_field(p: &mut Painter, n: NodeId, st: &ComputedStyle, rect: LRect, colo
             p.rec.rect(Rect::new(q.x, q.y, q.w, p.line(1.0)), color);
         }
     }
-    if focused && p.v.ui.caret_on && p.v.ui.window_focus && sel.is_empty() && p.doc.attr(n, "readonly").is_none() {
+    // El de un documento en blanco lo pinta la pagina sobre su hueco (ver `paint/blankframe.rs`).
+    if focused && !p.v.blank.inner && p.v.ui.caret_on && p.v.ui.window_focus && sel.is_empty() && p.doc.attr(n, "readonly").is_none() {
         let c = p.scaled(f.caret(caret));
         let ink = match &st.inherited.caret_color {
             AutoColor::Color(c) => util::color(st.resolve_color(c)),
@@ -910,8 +911,35 @@ pub(crate) fn edit_caret(v: &View, doc: &Document) -> Option<(LRect, Color, bool
     let c = sillar_editing::caret::caret_rect(doc, &v.layout, s.focus)?;
     let element = if doc.element(s.focus.node).is_some() { Some(s.focus.node) } else { doc.get(s.focus.node).and_then(|n| n.parent()) }?;
     let st = v.styles.style(element)?;
+    let fixed = unclipped(v, doc, Some(element), c)?;
+    Some((c, caret_ink(&st), fixed))
+}
+
+fn caret_ink(st: &ComputedStyle) -> Color {
+    match &st.inherited.caret_color {
+        AutoColor::Color(k) => util::color(st.resolve_color(k)),
+        AutoColor::Auto => util::color(st.resolve_color(&sillar_css::Color::Current)),
+    }
+}
+
+/// El cursor del campo de texto `n`, su tinta y si hay algo seleccionado; `None` si no se ve.
+pub(crate) fn field_caret(v: &View, doc: &Document, n: NodeId) -> Option<(LRect, Color, bool)> {
+    let (content, st) = content_box(v, n)?;
+    let f = field(v, doc, n, content, &st)?;
+    let (at, selected) = v.shared.forms.borrow().get(n).map(|c| (c.edit.caret, !c.edit.selection().is_empty()))?;
+    let c = f.caret(at);
+    // Lo que se ha desplazado fuera del campo no asoma.
+    if c.y + c.h <= content.y || c.y >= content.bottom() || c.x < content.x - 1.0 || c.x > content.right() + 1.0 {
+        return None;
+    }
+    unclipped(v, doc, doc.flat_parent(n), c)?;
+    Some((c, caret_ink(&st), selected))
+}
+
+/// Si `c` asoma por los contenedores que lo recortan, de `from` hacia arriba: si alguno es fijo.
+fn unclipped(v: &View, doc: &Document, from: Option<NodeId>, c: LRect) -> Option<bool> {
     let mut fixed = false;
-    for a in std::iter::successors(Some(element), |a| doc.flat_parent(*a)).take(256) {
+    for a in std::iter::successors(from, |a| doc.flat_parent(*a)).take(256) {
         let Some(s) = v.styles.style(a) else { continue };
         fixed |= s.layout.position == sillar_css::values::Position::Fixed;
         let clips = s.layout.overflow_x != sillar_css::values::Overflow::Visible && doc.document_element() != Some(a);
@@ -922,11 +950,7 @@ pub(crate) fn edit_caret(v: &View, doc: &Document) -> Option<(LRect, Color, bool
             return None;
         }
     }
-    let ink = match &st.inherited.caret_color {
-        AutoColor::Color(k) => util::color(st.resolve_color(k)),
-        AutoColor::Auto => util::color(st.resolve_color(&sillar_css::Color::Current)),
-    };
-    Some((c, ink, fixed))
+    Some(fixed)
 }
 
 pub(crate) fn paint_overlays(p: &mut Painter) {

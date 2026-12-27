@@ -99,6 +99,7 @@ impl View {
                 for n in sheets {
                     view.install_style(inner, n);
                 }
+                view.blank_controls(inner, inner.root());
                 self.frames.insert(step.element, (step.document, Box::new(view)));
             }
         }
@@ -142,6 +143,25 @@ impl View {
         self.style_csp = policies.iter().filter(|p| p.effective(w::CSP_STYLE).is_some()).cloned().collect();
         if policies.iter().any(|p| p.disposition() == w::CspDisposition::Enforce && p.effective(w::CSP_STYLE_ATTR).is_some()) {
             self.styles.set_style_gate(true, std::iter::empty());
+        }
+    }
+
+    /// Da de alta (o pone al dia) los controles de `n` y de dentro de el. En la pagina lo pide
+    /// quien lee el documento.
+    fn blank_controls(&mut self, doc: &Document, n: NodeId) {
+        for c in std::iter::once(n).chain(doc.descendants(n)) {
+            if doc.element(c).is_some_and(|e| ["input", "select", "textarea", "button"].iter().any(|t| e.is_html(t))) {
+                self.shared.forms.borrow_mut().refresh(doc, c);
+            }
+        }
+    }
+
+    /// Lo de dentro de `n` cambio: si es parte de un `<textarea>` o de la lista de un `<select>`,
+    /// el control se pone al dia.
+    fn blank_control_content(&mut self, doc: &Document, n: NodeId) {
+        let holds = |x: &NodeId| doc.element(*x).is_some_and(|e| e.is_html("select") || e.is_html("textarea"));
+        if let Some(c) = std::iter::once(n).chain(doc.ancestors(n)).take(3).find(holds) {
+            self.shared.forms.borrow_mut().refresh(doc, c);
         }
     }
 
@@ -213,12 +233,19 @@ impl FrameView for FrameBridge<'_> {
     }
     fn node_inserted(&mut self, doc: &Document, node: NodeId) {
         self.0.view((), |v, _| {
+            v.blank_controls(doc, node);
+            if let Some(p) = doc.get(node).and_then(|x| x.parent()) {
+                v.blank_control_content(doc, p);
+            }
             v.node_inserted(doc, node);
             v.blank_styles_changed(doc, node);
         });
     }
     fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>) {
-        self.0.view((), |v, _| v.node_removed(doc, parent, node, prev, next));
+        self.0.view((), |v, _| {
+            v.node_removed(doc, parent, node, prev, next);
+            v.blank_control_content(doc, parent);
+        });
     }
     fn attribute_changed(&mut self, doc: &Document, node: NodeId, name: &str, old: Option<&str>) {
         self.0.view((), |v, _| match name {
@@ -229,10 +256,14 @@ impl FrameView for FrameBridge<'_> {
     fn control_synced(&mut self, doc: &Document, node: NodeId, state: &w::ControlState) {
         self.0.view((), |v, _| {
             v.mirror_control(doc, node, state);
+            if let Some(selection) = state.selection {
+                v.select_field(node, selection);
+            }
         });
     }
     fn text_changed(&mut self, doc: &Document, parent: NodeId) {
         self.0.view((), |v, _| {
+            v.blank_control_content(doc, parent);
             v.text_changed(doc, parent);
             if doc.element(parent).is_some_and(|e| e.is_style()) {
                 v.style_changed(doc, parent);

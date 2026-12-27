@@ -95,5 +95,24 @@ impl Window {
     }
 }
 
+/// Lleva a la vista de un documento en blanco lo que los scripts cambiaron en sus controles: valor,
+/// marca, eleccion y cursor. Lo de la pagina lo recoge el motor al acabar cada script; de estos,
+/// solo quien los mide, y sin el cursor.
+pub(super) fn sync_controls(cx: &Cx) {
+    let Ok(pending) = cx.unsynced.try_borrow().map(|u| u.iter().copied().collect::<Vec<_>>()) else { return };
+    if pending.is_empty() {
+        return;
+    }
+    let moved = |n: &NodeId| cx.s.borrow().node_extra.get(n).is_some_and(|x| x.sel_script);
+    let moved: Vec<NodeId> = pending.into_iter().filter(moved).collect();
+    // `with_host` pone al dia lo pendiente.
+    cx.with_host(|_, _| ());
+    for n in moved {
+        if let Some(state) = sillar_webapi_forms::control_state(cx, n) {
+            cx.with_host(|h, d| h.control_synced(d, n, &state));
+        }
+    }
+}
+
 /// El elemento con foco de un documento y su seleccion (anclaje y foco).
 pub type FrameState = (Option<NodeId>, Option<((NodeId, u32), (NodeId, u32))>);

@@ -246,8 +246,7 @@ impl Doc {
 
     /// Campo de texto con el foco en el que se puede escribir.
     pub(crate) fn editing(&self) -> Option<NodeId> {
-        // En los controles de un marco aun no se escribe.
-        let n = self.view.ui.focus.filter(|_| !self.in_blank_frame())?;
+        let n = self.view.ui.focus?;
         let doc = self.dom.doc();
         (self.kind(n)?.is_text() && !forms::disabled(doc, n) && doc.attr(n, "readonly").is_none()).then_some(n)
     }
@@ -268,9 +267,6 @@ impl Doc {
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return false };
         if let Some(k) = self.kind(n) {
-            if self.in_blank_frame() {
-                return false;
-            }
             return k != Kind::Hidden && !forms::disabled(doc, n);
         }
         if doc.is_form_associated(n) && forms::disabled(doc, n) {
@@ -599,6 +595,7 @@ impl Doc {
                     self.input.aux = 0;
                     (self.input.space_on, self.input.down, self.input.detail) = (None, None, (0, false));
                     self.close_popup(true);
+                    self.close_frame_popups(None);
                     self.view.set_active(self.dom.doc(), None);
                 }
             }
@@ -615,7 +612,11 @@ impl Doc {
         }
         // Lo que se pulso dentro de un marco sigue recibiendo el raton hasta que se suelte.
         if let Some((step, cx, cy)) = self.held_point(x, y)
-            && self.in_frame(step, |d| d.mouse_moved(host, cx, cy, true))
+            && self.in_frame(step, |d| {
+                d.mouse_moved(host, cx, cy, true);
+                // Como tras toda entrada en la pagina: lo seleccionado arrastrando en un campo.
+                d.push_field_selection();
+            })
         {
             self.input.movement = (0.0, 0.0);
             return;
@@ -646,14 +647,22 @@ impl Doc {
             return;
         }
         self.input.swallowed &= !bit;
-        if self.view.popup.is_none()
-            && let hit = self.view.hit_test(self.dom.doc(), x, y)
-            && let Some((step, cx, cy)) = self.frame_under(hit, x, y)
-        {
+        let under = match self.view.popup {
+            Some(_) => None,
+            None => {
+                let hit = self.view.hit_test(self.dom.doc(), x, y);
+                self.frame_under(hit, x, y)
+            }
+        };
+        self.close_frame_popups(under.map(|u| u.0.element));
+        if let Some((step, cx, cy)) = under {
             if button == MouseButton::Left {
                 (self.input.held, self.input.pressed, self.input.drag) = (Some(step), None, Drag::None);
             }
-            if self.in_frame(step, |d| d.mouse_down(host, button, cx, cy, clicks, mods)) {
+            if self.in_frame(step, |d| {
+                d.mouse_down(host, button, cx, cy, clicks, mods);
+                d.push_field_selection();
+            }) {
                 return;
             }
         }
@@ -681,7 +690,12 @@ impl Doc {
         } else {
             None
         };
-        if !into.is_some_and(|(step, cx, cy)| self.in_frame(step, |d| d.mouse_up(host, button, cx, cy, mods))) {
+        if !into.is_some_and(|(step, cx, cy)| {
+            self.in_frame(step, |d| {
+                d.mouse_up(host, button, cx, cy, mods);
+                d.push_field_selection();
+            })
+        }) {
             self.release(host, button, x, y, mods);
         }
         self.hover(host, x, y, false);
@@ -1587,13 +1601,11 @@ impl Doc {
             flags: EditFlags { select_all: true, ..EditFlags::default() },
             media,
         };
-        // El de dentro de un marco se abre donde esta el raton en la pagina. En sus campos de texto
-        // aun no se escribe.
-        let inside = self.in_blank_frame();
-        if inside {
+        // El de dentro de un marco se abre donde esta el raton en la pagina.
+        if self.in_blank_frame() {
             (menu.x, menu.y) = self.input.at;
         }
-        if let Some(n) = field.filter(|_| !inside) {
+        if let Some(n) = field {
             let forms = self.view.shared.forms.borrow();
             if let Some(c) = forms.get(n) {
                 let writable = !forms::disabled(doc2, n) && doc2.attr(n, "readonly").is_none();
@@ -1684,7 +1696,6 @@ impl Doc {
             && !mods.ctrl
             && !mods.alt
             && !mods.meta
-            && !self.in_blank_frame()
             && self.moment_key(n, key, mods.shift)
         {
             return;
@@ -1946,10 +1957,10 @@ impl Doc {
     }
 
     fn type_text(&mut self, text: &str) {
-        if let Some(n) = self.view.ui.focus.filter(|&n| !self.in_blank_frame() && self.kind(n) == Some(Kind::Select)) {
+        if let Some(n) = self.view.ui.focus.filter(|&n| self.kind(n) == Some(Kind::Select)) {
             return self.type_in_select(n, text);
         }
-        if let Some(n) = self.view.ui.focus.filter(|_| !self.in_blank_frame())
+        if let Some(n) = self.view.ui.focus
             && matches!(self.kind(n), Some(Kind::Moment(_)))
         {
             for c in text.chars().filter(|c| !c.is_control()) {
