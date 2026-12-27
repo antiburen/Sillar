@@ -18,6 +18,8 @@ mod tests;
 
 pub use constraints::display_name;
 
+use std::collections::HashSet;
+
 use crate::der::{self, Reader};
 use crate::prim::sha2::HashKind;
 use crate::prim::sig::{self, PublicKey, SigAlg};
@@ -45,6 +47,14 @@ const OID_EXT_NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x1e];
 const OID_EXT_POLICY_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x24];
 /// `authorityInfoAccess` (1.3.6.1.5.5.7.1.1).
 const OID_EXT_AIA: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01];
+/// TLS Feature, "must-staple" (1.3.6.1.5.5.7.1.24, RFC 7633).
+const OID_EXT_TLS_FEATURE: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x18];
+/// `certificatePolicies` y la lista de SCT incrustados (1.3.6.1.4.1.11129.2.4.2, RFC 9162).
+const OID_EXT_POLICIES: &[u8] = &[0x55, 0x1d, 0x20];
+const OID_EXT_SCT: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x02];
+/// Politicas reservadas del CA/B Forum para certificados de servidor: 2.23.140.1.1 (EV) y 2.23.140.1.2.*.
+const OID_CAB_EV: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x01];
+const OID_CAB_BASELINE: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x02];
 /// Extensiones que se entienden aunque las procese la validacion de la cadena: restricciones de
 /// nombres y de politicas, politicas e `inhibitAnyPolicy`.
 const OID_EXT_CHAIN: &[&[u8]] = &[&[0x55, 0x1d, 0x1e], &[0x55, 0x1d, 0x24], &[0x55, 0x1d, 0x20], &[0x55, 0x1d, 0x36]];
@@ -89,6 +99,10 @@ pub struct Extensions<'a> {
     pub name_constraints: Option<&'a [u8]>,
     /// Hay `policyConstraints`: la cadena no procesa politicas y lo rechaza.
     pub policy_constraints: bool,
+    /// TLS Feature pide `status_request`: la hoja solo vale con una respuesta OCSP grapada.
+    pub must_staple: bool,
+    /// Lleva SCT incrustados o una politica reservada del CA/B Forum: dice venir de una CA publica.
+    pub publicly_issued: bool,
     /// Valor de `authorityInfoAccess`, sin interpretar.
     pub authority_info: Option<&'a [u8]>,
 }
@@ -301,7 +315,8 @@ fn parse_extensions(body: &[u8]) -> Result<Extensions<'_>, Malformed> {
     let list = der::single(body, der::SEQUENCE).ok_or(BAD)?;
     let mut r = Reader::new(list);
     let mut out = Extensions::default();
-    let mut seen: Vec<&[u8]> = Vec::new();
+    // En un conjunto: un certificado hostil trae miles de extensiones y se lee varias veces.
+    let mut seen: HashSet<&[u8]> = HashSet::new();
     if r.is_empty() {
         // RFC 5280: si esta, tiene al menos una.
         return Err(BAD);
@@ -320,10 +335,9 @@ fn parse_extensions(body: &[u8]) -> Result<Extensions<'_>, Malformed> {
         if !e.is_empty() {
             return Err(BAD);
         }
-        if seen.contains(&oid) {
+        if !seen.insert(oid) {
             return Err(Malformed("duplicate extension"));
         }
-        seen.push(oid);
         match oid {
             OID_EXT_SAN => {
                 out.has_san = true;
@@ -378,13 +392,43 @@ fn parse_extensions(body: &[u8]) -> Result<Extensions<'_>, Malformed> {
                 if o == OID_EXT_NAME_CONSTRAINTS {
                     out.name_constraints = Some(value);
                 }
+                if o == OID_EXT_POLICIES {
+                    out.publicly_issued |= reserved_policy(value);
+                }
             }
+            OID_EXT_TLS_FEATURE => out.must_staple = asks_for_status(value),
             _ if critical => out.unknown_critical = true,
             OID_EXT_AIA => out.authority_info = Some(value),
+            OID_EXT_SCT => out.publicly_issued = true,
             _ => {}
         }
     }
     Ok(out)
+}
+
+/// `Features ::= SEQUENCE OF INTEGER` con `status_request` (5). Lo que no se entiende tambien lo exige.
+fn asks_for_status(value: &[u8]) -> bool {
+    let Some(list) = der::single(value, der::SEQUENCE) else { return true };
+    let mut r = Reader::new(list);
+    while !r.is_empty() {
+        if r.small().is_none_or(|feature| feature == 5) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Alguna de las `certificatePolicies` es una reservada del CA/B Forum.
+fn reserved_policy(value: &[u8]) -> bool {
+    let Some(list) = der::single(value, der::SEQUENCE) else { return false };
+    let mut r = Reader::new(list);
+    while let Some(info) = r.expect(der::SEQUENCE) {
+        let oid = Reader::new(info).expect(der::OID);
+        if oid.is_some_and(|o| o == OID_CAB_EV || o.strip_prefix(OID_CAB_BASELINE).is_some_and(|rest| rest.len() == 1)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Bits de `KeyUsage` (`BIT STRING` con nombres: el bit 0 es el mas alto del primer byte).

@@ -38,10 +38,6 @@ impl<'a> Reader<'a> {
         self.take(3).map(|b| ((b[0] as usize) << 16) | ((b[1] as usize) << 8) | b[2] as usize)
     }
 
-    pub(crate) fn u32(&mut self) -> Option<u32> {
-        self.take(4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
-    }
-
     /// Vector con prefijo de longitud de 1 byte.
     pub(crate) fn vec8(&mut self) -> Option<&'a [u8]> {
         let n = self.u8()? as usize;

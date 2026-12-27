@@ -248,6 +248,16 @@ fn validez_maxima() {
         let (der, _) = build(&Spec { not_before: utc(nb), not_after: utc(na), ..Spec::default() });
         validity_too_long(&Certificate::parse(&der).unwrap())
     };
+    // Desde 2029-03-15: 47 dias; desde 2027-03-15: 100; desde 2026-03-15: 200. El dia de antes, el tope anterior.
+    assert!(!too_long("290315000000Z", "290501000000Z"));
+    assert!(too_long("290315000000Z", "290501000001Z"));
+    assert!(!too_long("290314000000Z", "290622000000Z"));
+    assert!(!too_long("270315000000Z", "270623000000Z"));
+    assert!(too_long("270315000000Z", "270623000001Z"));
+    assert!(!too_long("270314000000Z", "270930000000Z"));
+    assert!(!too_long("260315000000Z", "261001000000Z"));
+    assert!(too_long("260315000000Z", "261001000001Z"));
+    assert!(!too_long("260314000000Z", "270416000000Z"));
     // Desde 2020-09-01: 398 dias.
     assert!(!too_long("210101000000Z", "220203000000Z"));
     assert!(too_long("210101000000Z", "220204000000Z"));
@@ -355,4 +365,31 @@ fn der_hostil_sin_panico() {
     }
     assert!(Certificate::parse(&[]).is_err());
     assert!(Certificate::parse(&vec![0x30; MAX_CERT + 1]).is_err());
+}
+
+/// Miles de extensiones distintas: la busqueda de repetidas no crece con el cuadrado.
+#[test]
+fn extensiones_repetidas_sin_coste_cuadratico() {
+    let cert = |n: u16| {
+        let exts = (0..n).map(|i| ext(&[0x2a, 0x80 | (i >> 7) as u8, (i & 0x7f) as u8], false, &[])).collect();
+        build(&Spec { exts, ..Spec::default() }).0
+    };
+    // El minimo de varias repeticiones, para que no pese lo que haga a la vez la maquina.
+    let time = |der: &[u8]| {
+        (0..7)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                assert!(Certificate::parse(std::hint::black_box(der)).is_ok());
+                t.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, big) = (time(&cert(800)), time(&cert(6_400)));
+    // Ocho veces mas: lineal o casi da unas diez; cuadratico, unas sesenta.
+    assert!(big < small * 28, "{small:?} {big:?}");
+    // Y la repetida al final de miles se sigue viendo.
+    let mut exts: Vec<Vec<u8>> = (0..3000u16).map(|i| ext(&[0x2a, 0x80 | (i >> 7) as u8, (i & 0x7f) as u8], false, &[])).collect();
+    exts.push(exts[0].clone());
+    assert_eq!(Certificate::parse(&build(&Spec { exts, ..Spec::default() }).0), Err(Malformed("duplicate extension")));
 }

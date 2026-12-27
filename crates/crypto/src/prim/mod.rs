@@ -38,9 +38,22 @@ pub use sig::{EcCurve, PublicKey, SigAlg, verify};
 use crate::{Error, fachada, op_err, wipe};
 use sillar_sys::crypto::EcPrivate;
 
-/// Llena `buf` con bytes aleatorios del sistema.
+/// Llena `buf` con bytes aleatorios del sistema. Sin azar hay error.
 pub fn random(buf: &mut [u8]) -> Result<(), Error> {
+    #[cfg(any(test, feature = "pruebas"))]
+    if RANDOM_LEFT.with(|left| left.replace(left.get().map(|n| n.saturating_sub(1))) == Some(0)) {
+        return Err(Error::Operation("random source failed"));
+    }
     sillar_sys::random::bytes(buf).map_err(op_err)
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+thread_local!(static RANDOM_LEFT: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });
+
+/// Solo pruebas: en este hilo, [`random`] contesta `after` veces mas y despues falla (`None`: no falla).
+#[cfg(any(test, feature = "pruebas"))]
+pub fn test_fail_random(after: Option<u32>) {
+    RANDOM_LEFT.with(|left| left.set(after));
 }
 
 /// Algoritmos AEAD de TLS 1.3.

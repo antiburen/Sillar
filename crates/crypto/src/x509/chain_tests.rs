@@ -9,7 +9,6 @@ use super::chain::*;
 use super::{Certificate, days_from_civil, display_name};
 use crate::der::{self, tlv, wrap};
 use crate::prim::sha2::HashKind;
-use crate::prim::{Sha1, Sha256};
 use crate::{Hash, ed25519, fachada, pkix};
 
 /// 2026-06-01 00:00 UTC.
@@ -947,7 +946,8 @@ struct Answer {
     this_update: &'static str,
     next_update: Option<&'static str>,
     certs: Vec<Vec<u8>>,
-    sha256: bool,
+    /// Resumen del `CertID` (SHA-1 si no se dice).
+    hash: Hash,
     response_status: u8,
     issuer_name: &'static str,
     issuer_key: usize,
@@ -968,7 +968,7 @@ fn answer(status: u8) -> Answer {
         this_update: "20260531000000Z",
         next_update: Some("20260607000000Z"),
         certs: Vec::new(),
-        sha256: false,
+        hash: Hash::Sha1,
         response_status: 0,
         issuer_name: "Inter",
         issuer_key: 1,
@@ -981,11 +981,13 @@ impl Answer {
     fn der(&self, signer: &Key) -> Vec<u8> {
         let issuer = name(self.issuer_name);
         let bytes = key(self.issuer_key).bytes();
-        let (oid, names, keys): (&[u8], Vec<u8>, Vec<u8>) = if self.sha256 {
-            (&[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01], Sha256::digest(&issuer).to_vec(), Sha256::digest(&bytes).to_vec())
-        } else {
-            (&[0x2b, 0x0e, 0x03, 0x02, 0x1a], Sha1::digest(&issuer).to_vec(), Sha1::digest(&bytes).to_vec())
+        let oid: &[u8] = match self.hash {
+            Hash::Sha1 => &[0x2b, 0x0e, 0x03, 0x02, 0x1a],
+            Hash::Sha256 => &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01],
+            Hash::Sha384 => &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02],
+            Hash::Sha512 => &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03],
         };
+        let (names, keys) = (fachada::hash(self.hash, &[&issuer]).unwrap(), fachada::hash(self.hash, &[&bytes]).unwrap());
         let entry = |serial: &[u8], status: &(u8, Vec<u8>)| {
             let id = [wrap(der::SEQUENCE, &wrap(der::OID, oid)), wrap(der::OCTET_STRING, &names), wrap(der::OCTET_STRING, &keys), wrap(der::INTEGER, serial)]
                 .concat();
@@ -1024,9 +1026,9 @@ fn stapled(response: &[u8]) -> Result<bool, ChainError> {
 #[test]
 fn ocsp_grapado() {
     let issuer = key(1);
-    for sha256 in [false, true] {
-        assert_eq!(stapled(&Answer { sha256, ..answer(GOOD) }.der(issuer)), Ok(true));
-        assert_eq!(stapled(&Answer { sha256, ..answer(REVOKED) }.der(issuer)), Err(ChainError::Revoked));
+    for hash in [Hash::Sha1, Hash::Sha256, Hash::Sha384, Hash::Sha512] {
+        assert_eq!(stapled(&Answer { hash, ..answer(GOOD) }.der(issuer)), Ok(true));
+        assert_eq!(stapled(&Answer { hash, ..answer(REVOKED) }.der(issuer)), Err(ChainError::Revoked));
     }
     // Una revocacion vencida o sin `nextUpdate` sigue revocando.
     for next_update in [None, Some("20260531000001Z")] {
@@ -1320,4 +1322,63 @@ fn nombres_con_bytes_raros_y_direcciones_ip() {
     assert_eq!(run(0x82, b"10.1.2.3", "10.1.2.3"), no);
     assert_eq!(run(0x87, &ip, "::ffff:10.1.2.3"), no);
     assert_eq!(run(0x87, &ip, HOST), no);
+}
+
+/// RFC 7633: una hoja que pide "must-staple" solo vale con una respuesta grapada buena.
+#[test]
+fn must_staple() {
+    const FEATURE: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x18];
+    let features = |list: &[u8]| wrap(der::SEQUENCE, &list.iter().flat_map(|&f| wrap(der::INTEGER, &[f])).collect::<Vec<_>>());
+    let run = |value: Vec<u8>, critical: bool, response: Option<&[u8]>| {
+        let mut w = world();
+        w.leaf.set(FEATURE, critical, value);
+        let [root, inter, leaf] = w.certs();
+        verify_server(&anchors(&[root]), &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: response }).map(|v| v.revocation_checked)
+    };
+    let good = answer(GOOD).der(key(1));
+    let stale = Answer { next_update: Some("20260531235959Z"), ..answer(GOOD) }.der(key(1));
+    let unknown = answer(0x82).der(key(1));
+    for (value, critical) in [(features(&[5]), false), (features(&[17, 5]), false), (features(&[5]), true)] {
+        for response in [None, Some(&stale[..]), Some(&unknown[..]), Some(&[0x30, 0x00][..])] {
+            assert_eq!(run(value.clone(), critical, response), Err(ChainError::MissingStaple), "{value:?} {response:?}");
+        }
+        assert_eq!(run(value.clone(), critical, Some(&good)), Ok(true));
+        assert_eq!(run(value, critical, Some(&answer(REVOKED).der(key(1)))), Err(ChainError::Revoked));
+    }
+    // Lo que no se entiende se trata como si la pidiera; otra caracteristica sola (status_request_v2), no.
+    assert_eq!(run(vec![0x02, 0x01, 0x05], false, None), Err(ChainError::MissingStaple));
+    assert_eq!(run(features(&[17]), false, None), Ok(false));
+}
+
+/// CA/B Forum, 6.3.2: una hoja de CA publica (lo dice su politica o sus SCT) no vale mas de lo permitido; una
+/// de una autoridad instalada por el usuario, que no lo dice, si.
+#[test]
+fn validez_maxima_solo_a_las_publicas() {
+    const POLICIES: &[u8] = &[0x55, 0x1d, 0x20];
+    const SCT: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x02];
+    let policies = |oid: &[u8]| wrap(der::SEQUENCE, &wrap(der::SEQUENCE, &wrap(der::OID, oid)));
+    // 201 dias desde el 2026-04-01: pasa del tope de 200.
+    let run = |not_after: &'static str, mark: Option<(&'static [u8], Vec<u8>)>| {
+        with(|w| {
+            w.leaf.not_before = "260401000000Z";
+            w.leaf.not_after = not_after;
+            if let Some((oid, value)) = mark {
+                done(w.leaf.set(oid, false, value));
+            }
+        })
+    };
+    let long = "261019000000Z";
+    let dv: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x02, 0x01];
+    let ov: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x02, 0x02];
+    let ev: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x01];
+    for mark in [(POLICIES, policies(dv)), (POLICIES, policies(ov)), (POLICIES, policies(ev)), (SCT, wrap(der::OCTET_STRING, &[0, 0]))] {
+        assert_eq!(run(long, Some(mark.clone())), Err(ChainError::ValidityTooLong), "{mark:?}");
+        assert_eq!(run("261018000000Z", Some(mark)), Ok(()));
+    }
+    // Sin decirlo (una CA propia), o con una politica que no es de certificados de servidor.
+    assert_eq!(run(long, None), Ok(()));
+    let own: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x15];
+    for other in [own, &[0x67, 0x81, 0x0c, 0x01, 0x04, 0x01], &[0x67, 0x81, 0x0c, 0x01, 0x02]] {
+        assert_eq!(run(long, Some((POLICIES, policies(other)))), Ok(()), "{other:x?}");
+    }
 }

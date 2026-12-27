@@ -125,7 +125,7 @@ impl<S: Read + Write> Read for TlsStream<S> {
                 Err(e) => return Err(e),
             };
             let r = self.conn.receive(&self.buf[..got]);
-            // Respuestas a KeyUpdate o la alerta del error.
+            // La alerta del error.
             let f = self.flush_out();
             r?;
             f?;

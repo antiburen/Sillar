@@ -280,10 +280,11 @@ impl<'a> ServerHello<'a> {
         if !r.is_empty() {
             return None;
         }
-        for (i, (t, _)) in exts.iter().enumerate() {
-            if exts[..i].iter().any(|(u, _)| u == t) {
-                return None;
-            }
+        // Ordenados: un ServerHello sin autenticar puede traer 16.000.
+        let mut types: Vec<u16> = exts.iter().map(|(t, _)| *t).collect();
+        types.sort_unstable();
+        if types.windows(2).any(|w| w[0] == w[1]) {
+            return None;
         }
         Some(ServerHello { retry: random == HRR_RANDOM, random, session_id, suite, compression, exts })
     }
@@ -354,6 +355,37 @@ mod tests {
         let mut extra = m.clone();
         extra.push(0);
         assert!(Offer::parse(&extra).is_none());
+    }
+
+    /// Miles de extensiones distintas: la busqueda de repetidas no crece con el cuadrado.
+    #[test]
+    fn extensiones_repetidas_sin_coste_cuadratico() {
+        let hello = |n: u16| {
+            let mut b = vec![3, 3];
+            b.extend_from_slice(&[0; 32]);
+            b.extend_from_slice(&[0, 0x13, 0x01, 0]);
+            put_vec(&mut b, 2, |x| {
+                for t in 0..n {
+                    put_u16(x, t);
+                    put_u16(x, 0);
+                }
+            });
+            b
+        };
+        // El minimo de varias repeticiones, para que no pese lo que haga a la vez la maquina.
+        let time = |b: &[u8]| {
+            (0..7)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    assert!(ServerHello::parse(std::hint::black_box(b)).is_some());
+                    t.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let (small, big) = (time(&hello(2_000)), time(&hello(16_000)));
+        // Ocho veces mas: lineal o casi da unas diez; cuadratico, unas sesenta.
+        assert!(big < small * 28, "{small:?} {big:?}");
     }
 
     #[test]

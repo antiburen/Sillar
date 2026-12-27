@@ -2,7 +2,7 @@
 //! enviar y entrega el texto claro. [`crate::TlsStream`] lo une a un transporte.
 //!
 //! Solo TLS 1.3, con (EC)DHE completo: sin 0-RTT y, de momento, sin reanudacion (los tickets se
-//! leen y se descartan). Lo ofrecido se relee del ClientHello enviado y todo lo que contesta el
+//! ignoran). Lo ofrecido se relee del ClientHello enviado y todo lo que contesta el
 //! servidor se contrasta con ello: versiones, suite, grupo, firma, ALPN y cada extension.
 //!
 //! Limites frente a un servidor hostil: un mensaje de handshake de como mucho [`MAX_MESSAGE`],
@@ -216,6 +216,9 @@ pub struct Client {
     ccs_sent: bool,
     empty_records: u32,
     noise: u32,
+    /// El servidor pidio renovar la clave de escritura: se hace antes de los siguientes datos, una sola vez
+    /// por muchas veces que lo pida (RFC 9846, 4.7.3).
+    update_owed: bool,
     plain: Vec<u8>,
     plain_pos: usize,
     peer_closed: bool,
@@ -295,6 +298,7 @@ impl Client {
             ccs_sent: false,
             empty_records: 0,
             noise: 0,
+            update_owed: false,
             plain: Vec::new(),
             plain_pos: 0,
             peer_closed: false,
@@ -399,6 +403,14 @@ impl Client {
         self.state == State::Connected && self.deframer.is_empty() && self.hs_buf.is_empty()
     }
 
+    /// Como si ya se hubieran cifrado `seq` registros con la clave de escritura.
+    #[cfg(test)]
+    pub(crate) fn set_write_seq(&mut self, seq: u64) {
+        if let Some(w) = &mut self.write {
+            w.set_seq(seq);
+        }
+    }
+
     /// Bytes recibidos aun sin trocear en registros.
     #[cfg(test)]
     pub(crate) fn buffered(&self) -> usize {
@@ -499,7 +511,9 @@ impl Client {
     fn on_record(&mut self, ty: u8, rec: RawRecord) -> Result<(), Error> {
         let body = rec.body;
         if body.is_empty() {
-            if ty != record::APPLICATION_DATA {
+            // Vacios solo se admiten los datos de aplicacion (relleno), y como tales: tras el handshake y
+            // no entre los trozos de un mensaje (RFC 8446, 5 y 5.1).
+            if ty != record::APPLICATION_DATA || self.state != State::Connected || !self.hs_buf.is_empty() {
                 return Err(Error::unexpected("empty record"));
             }
             self.empty_records += 1;
@@ -597,7 +611,8 @@ impl Client {
             (State::CertificateOrRequest | State::Certificate, HS_CERTIFICATE) => self.on_certificate(msg).map(|_| false),
             (State::CertificateVerify, HS_CERTIFICATE_VERIFY) => self.on_certificate_verify(msg).map(|_| false),
             (State::Finished, HS_FINISHED) => self.on_finished(msg).map(|_| true),
-            (State::Connected, HS_NEW_SESSION_TICKET) => self.on_ticket(body).map(|_| false),
+            // Sin reanudacion, el ticket se ignora sin leerlo (RFC 9846, 4.7.1); solo cuenta como mensaje.
+            (State::Connected, HS_NEW_SESSION_TICKET) => self.noisy().map(|_| false),
             (State::Connected, HS_KEY_UPDATE) => self.on_key_update(body).map(|_| true),
             _ => Err(Error::unexpected("unexpected handshake message")),
         }
@@ -771,6 +786,11 @@ impl Client {
         if !ctx.is_empty() {
             return Err(Error::illegal("certificate request context in handshake"));
         }
+        let mut types: Vec<u16> = exts.iter().map(|(t, _)| *t).collect();
+        types.sort_unstable();
+        if types.windows(2).any(|w| w[0] == w[1]) {
+            return Err(Error::illegal("duplicate extension"));
+        }
         if !exts.iter().any(|(t, _)| *t == hello::EXT_SIGNATURE_ALGORITHMS) {
             return Err(Error::proto(Alert::MISSING_EXTENSION, "CertificateRequest without signature_algorithms"));
         }
@@ -884,22 +904,6 @@ impl Client {
         if self.noise > MAX_NOISE { Err(Error::unexpected("too many post-handshake messages")) } else { Ok(()) }
     }
 
-    fn on_ticket(&mut self, body: &[u8]) -> Result<(), Error> {
-        self.noisy()?;
-        let mut r = Reader::new(body);
-        let lifetime = r.u32().ok_or(Error::decode("malformed NewSessionTicket"))?;
-        let ok =
-            r.u32().is_some() && r.vec8().is_some() && r.vec16().is_some_and(|t| !t.is_empty()) && r.vec16().and_then(extensions).is_some() && r.is_empty();
-        if !ok {
-            return Err(Error::decode("malformed NewSessionTicket"));
-        }
-        if lifetime > 604_800 {
-            return Err(Error::illegal("ticket lifetime over seven days"));
-        }
-        // Sin reanudacion todavia: el ticket se descarta.
-        Ok(())
-    }
-
     fn on_key_update(&mut self, body: &[u8]) -> Result<(), Error> {
         self.noisy()?;
         let requested = match body {
@@ -911,16 +915,15 @@ impl Client {
         let next = schedule::next_traffic(self.hash, &cur.0)?;
         self.read = Some(schedule::protection(self.aead, self.hash, &next.0)?);
         self.read_traffic = Some(next);
-        if requested && !self.sent_close {
-            self.update_write_keys(false)?;
-        }
+        self.update_owed |= requested;
         Ok(())
     }
 
-    /// Envia un KeyUpdate y renueva la clave de escritura.
-    fn update_write_keys(&mut self, request_peer: bool) -> Result<(), Error> {
+    /// Envia un KeyUpdate (sin pedir otro) y renueva la clave de escritura.
+    fn update_write_keys(&mut self) -> Result<(), Error> {
         let w = self.write.as_mut().ok_or(Error::proto(Alert::INTERNAL_ERROR, "no write keys"))?;
-        w.seal(record::HANDSHAKE, &[HS_KEY_UPDATE, 0, 0, 1, request_peer as u8], &mut self.out)?;
+        w.seal(record::HANDSHAKE, &[HS_KEY_UPDATE, 0, 0, 1, 0], &mut self.out)?;
+        self.update_owed = false;
         let cur = self.write_traffic.take().ok_or(Error::proto(Alert::INTERNAL_ERROR, "no traffic secret"))?;
         let next = schedule::next_traffic(self.hash, &cur.0)?;
         self.write = Some(schedule::protection(self.aead, self.hash, &next.0)?);
@@ -959,8 +962,8 @@ impl Client {
             return Err(Error::proto(Alert::INTERNAL_ERROR, "connection not writable"));
         }
         for chunk in data.chunks(self.send_limit) {
-            if self.write.as_ref().is_some_and(|w| w.seq() >= KEY_UPDATE_AFTER) {
-                self.update_write_keys(false)?;
+            if self.update_owed || self.write.as_ref().is_some_and(|w| w.seq() >= KEY_UPDATE_AFTER) {
+                self.update_write_keys()?;
             }
             let w = self.write.as_mut().ok_or(Error::proto(Alert::INTERNAL_ERROR, "no write keys"))?;
             w.seal(record::APPLICATION_DATA, chunk, &mut self.out)?;

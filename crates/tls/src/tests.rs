@@ -368,3 +368,106 @@ fn secreto_compartido_sin_copias() {
     let b = body(include_str!("client.rs"), "fn agree(&self, peer: &[u8]) -> Option<Secret>");
     assert!(b.contains("wipe(&mut s)"), "{b}");
 }
+
+/// RFC 8446, 5.5: la clave de escritura se renueva antes de pasar de `KEY_UPDATE_AFTER` registros.
+#[test]
+fn la_clave_de_escritura_se_renueva_sola() {
+    let mut c = trace_client(S3_CLIENT_HELLOS, S3_CLIENT_X25519, None, S3_CERTIFICATE_MESSAGE, false);
+    c.receive(&hex(S3_SERVER_RECORDS[0])).unwrap();
+    c.receive(&hex(S3_SERVER_RECORDS[1])).unwrap();
+    c.take_output();
+    let records = |out: Vec<u8>| {
+        let mut d = crate::record::Deframer::default();
+        d.push(&out);
+        std::iter::from_fn(move || d.next().unwrap()).count()
+    };
+    c.set_write_seq(crate::KEY_UPDATE_AFTER - 1);
+    c.write(b"a").unwrap();
+    assert_eq!(records(c.take_output()), 1);
+    // El KeyUpdate con la clave vieja y despues los datos con la nueva.
+    c.write(b"b").unwrap();
+    assert_eq!(records(c.take_output()), 2);
+    c.write(b"c").unwrap();
+    assert_eq!(records(c.take_output()), 1);
+}
+
+/// Sin reanudacion ni 0-RTT: no se ofrecen `pre_shared_key` ni `early_data`, y un servidor que conteste
+/// con una clave precompartida no vale.
+#[test]
+fn sin_psk_ni_datos_tempranos() {
+    use crate::codec::{put_u16, put_vec};
+    let (mut c, offer) = fresh_client();
+    assert!(!offer.ext_types.contains(&41) && !offer.ext_types.contains(&42), "{:?}", offer.ext_types);
+    let mut b = vec![3, 3];
+    b.extend_from_slice(&[5; 32]);
+    put_vec(&mut b, 1, |v| v.extend_from_slice(&offer.session_id));
+    put_u16(&mut b, CipherSuite::AES_128_GCM_SHA256.0);
+    b.push(0);
+    put_vec(&mut b, 2, |x| {
+        put_u16(x, crate::hello::EXT_SUPPORTED_VERSIONS);
+        put_vec(x, 2, |v| put_u16(v, crate::hello::TLS13));
+        // `pre_shared_key` con la identidad 0.
+        put_u16(x, 41);
+        put_vec(x, 2, |v| put_u16(v, 0));
+    });
+    let mut m = vec![crate::hello::HANDSHAKE_SERVER_HELLO];
+    put_vec(&mut m, 3, |x| x.extend_from_slice(&b));
+    let mut rec = Vec::new();
+    crate::record::plaintext(crate::record::HANDSHAKE, 3, &m, &mut rec);
+    assert_eq!(protocol_alert(&c.receive(&rec).unwrap_err()), Some(Alert::UNSUPPORTED_EXTENSION));
+}
+
+/// Sin azar no hay conexion: falle la peticion que falle, es un error y no sale nada.
+#[test]
+fn si_el_azar_falla_no_hay_conexion() {
+    let config = Arc::new(ClientConfig::new(Arc::new(Exact(vec![1]))));
+    let mut failed = 0;
+    loop {
+        sillar_crypto::prim::test_fail_random(Some(failed));
+        let r = Client::new(config.clone(), "prueba.test");
+        sillar_crypto::prim::test_fail_random(None);
+        match r {
+            Ok(_) => break,
+            Err(e) => assert!(matches!(e, Error::Crypto), "{e}"),
+        }
+        failed += 1;
+        assert!(failed < 20);
+    }
+    // Las dos claves (ML-KEM y dos X25519), el `random` y el `session_id`.
+    assert_eq!(failed, 5);
+}
+
+/// Bytes al azar a un cliente recien creado, sueltos y con forma de registro: un error o esperar, nunca
+/// un panico ni darse por conectado.
+#[test]
+fn bytes_al_azar_antes_de_las_claves() {
+    let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    for i in 0..600 {
+        let (mut c, _) = fresh_client();
+        for _ in 0..1 + next() % 4 {
+            let n = (next() % 300) as usize;
+            let mut data: Vec<u8> = (0..n).map(|_| next() as u8).collect();
+            if i % 3 != 0 {
+                // Cabecera de registro creible y, la mitad de las veces, de mensaje de handshake.
+                let mut framed = vec![[20, 21, 22, 23][(next() % 4) as usize], 3, 3, 0, 0];
+                if i % 3 == 2 {
+                    data.splice(0..0, [(next() % 26) as u8, 0, (n >> 8) as u8, n as u8]);
+                }
+                framed[3..].copy_from_slice(&(data.len() as u16).to_be_bytes());
+                framed.extend_from_slice(&data);
+                data = framed;
+            }
+            if c.receive(&data).is_err() {
+                assert!(c.is_failed());
+                break;
+            }
+            assert!(c.is_handshaking());
+        }
+    }
+}

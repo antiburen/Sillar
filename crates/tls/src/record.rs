@@ -111,6 +111,11 @@ impl Protection {
         self.seq
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_seq(&mut self, seq: u64) {
+        self.seq = seq;
+    }
+
     /// Nonce del registro: el IV con la secuencia (64 bits big-endian) a la derecha por XOR.
     fn nonce(&self) -> [u8; 12] {
         let mut n = self.iv;

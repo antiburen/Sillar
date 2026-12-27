@@ -2,16 +2,15 @@
 //! consultas de revocacion en linea.
 
 use super::chain::{CertKey, signature_alg_of};
-use super::{Certificate, read_time};
+use super::{Certificate, hash_of_oid, read_time};
 use crate::der::{self, Reader};
-use crate::prim::{Sha1, Sha256};
+use crate::prim::Sha1;
 
 /// `id-pkix-ocsp-basic` (1.3.6.1.5.5.7.48.1.1).
 const OID_BASIC: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01];
 /// `id-kp-OCSPSigning` (1.3.6.1.5.5.7.3.9).
 const OID_KP_OCSP: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x09];
 const OID_SHA1: &[u8] = &[0x2b, 0x0e, 0x03, 0x02, 0x1a];
-const OID_SHA256: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01];
 /// Certificados de respondedor delegado que se miran.
 const MAX_RESPONDERS: usize = 4;
 
@@ -95,13 +94,8 @@ fn single_status(data: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, 
         let mut single = Reader::new(responses.expect(der::SEQUENCE)?);
         let mut id = Reader::new(single.expect(der::SEQUENCE)?);
         let oid = Reader::new(id.expect(der::SEQUENCE)?).expect(der::OID)?;
-        let digest = |d: &[u8]| -> Option<Vec<u8>> {
-            match oid {
-                OID_SHA1 => Some(Sha1::digest(d).to_vec()),
-                OID_SHA256 => Some(Sha256::digest(d).to_vec()),
-                _ => None,
-            }
-        };
+        // El `CertID` puede resumirse con SHA-1 o con SHA-2: con otro resumen no se sabe de quien habla.
+        let digest = |d: &[u8]| if oid == OID_SHA1 { Some(Sha1::digest(d).to_vec()) } else { hash_of_oid(oid).map(|h| h.digest(d)) };
         let name_hash = id.expect(der::OCTET_STRING)?;
         let key_hash = id.expect(der::OCTET_STRING)?;
         let serial = id.expect(der::INTEGER)?;

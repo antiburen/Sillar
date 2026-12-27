@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use crate::client::{Client, ClientConfig};
 use crate::error::{Alert, CertError, Error};
-use crate::server::{Ca, CaVerifier, Faults, Setup, connect, spawn};
+use crate::record::{ALERT, APPLICATION_DATA, HANDSHAKE};
+use crate::server::{Ca, CaVerifier, Faults, Setup, Step, connect, spawn};
 use crate::{CertVerifier, CipherSuite, NamedGroup, TlsStream, VerifiedChain};
 use sillar_crypto::fachada::{self as sys, Curve};
 
@@ -514,4 +515,250 @@ fn local_el_servidor_rechaza_un_key_share_hibrido_malo() {
         assert_eq!(alert, [21, 3, 3, 0, 2, 2, 47]);
         assert!(h.join().unwrap().is_err());
     }
+}
+
+/// Corre el guion y cierra con `close_notify`. Devuelve lo que leyo el cliente y, si fallo, la alerta que
+/// mando al servidor.
+fn script(mut faults: Faults) -> (Vec<u8>, Result<(), Option<Alert>>) {
+    let e = env();
+    faults.after.push(Step::Record(ALERT, vec![1, 0]));
+    let (addr, h) = spawn(e.setup(faults));
+    let mut s = match TlsStream::connect(connect(addr), Arc::new(e.config()), "prueba.test") {
+        Ok(s) => s,
+        Err(err) => {
+            let _ = h.join();
+            return (Vec::new(), Err(err.alert_to_send()));
+        }
+    };
+    let mut got = Vec::new();
+    let mut b = [0u8; 4096];
+    let r = loop {
+        match s.read(&mut b) {
+            Ok(0) => break Ok(()),
+            Ok(n) => got.extend_from_slice(&b[..n]),
+            Err(err) => break Err(err.get_ref().and_then(|x| x.downcast_ref::<Error>()).and_then(Error::alert_to_send)),
+        }
+    };
+    drop(s);
+    let _ = h.join();
+    (got, r)
+}
+
+fn after(steps: Vec<Step>) -> (Vec<u8>, Result<(), Option<Alert>>) {
+    script(Faults { after: steps, ..Faults::default() })
+}
+
+fn handshake_record(bytes: &[u8]) -> Step {
+    Step::Record(HANDSHAKE, bytes.to_vec())
+}
+
+/// Un NewSessionTicket entero.
+const TICKET: &[u8] = &[4, 0, 0, 14, 0, 0, 14, 16, 0, 0, 0, 0, 0, 0, 1, 7, 0, 0];
+
+/// RFC 8446, 5 y 5.1: datos de aplicacion vacios antes del Finished o entre los trozos de un mensaje.
+#[test]
+fn local_datos_vacios_fuera_de_sitio() {
+    let empty = || Step::Record(APPLICATION_DATA, Vec::new());
+    let (_, r) = script(Faults { before_ee: vec![empty()], ..Faults::default() });
+    assert_eq!(r, Err(Some(Alert::UNEXPECTED_MESSAGE)));
+    let (head, tail) = (handshake_record(&TICKET[..6]), handshake_record(&TICKET[6..]));
+    let (_, r) = after(vec![head.clone(), empty(), tail.clone()]);
+    assert_eq!(r, Err(Some(Alert::UNEXPECTED_MESSAGE)));
+    // Entre mensajes enteros son relleno valido.
+    let (got, r) = after(vec![empty(), head, tail, empty(), Step::Record(APPLICATION_DATA, b"fin".to_vec())]);
+    assert_eq!((got, r), (b"fin".to_vec(), Ok(())));
+}
+
+/// RFC 9846, 4.7.3: a muchas peticiones de renovar sin datos por medio se contesta una vez, y antes de los
+/// siguientes datos, no antes.
+#[test]
+fn local_key_update_se_contesta_una_vez() {
+    let e = env();
+    let ask = [handshake_record(&[24, 0, 0, 1, 1]), Step::Rekey];
+    let mut steps: Vec<Step> = ask.iter().cloned().cycle().take(2 * 20).collect();
+    steps.push(Step::Record(APPLICATION_DATA, b"ya".to_vec()));
+    let (addr, h) = spawn(e.setup(Faults { after: steps, report_key_updates: true, ..Faults::default() }));
+    let mut s = TlsStream::connect(connect(addr), Arc::new(e.config()), "prueba.test").unwrap();
+    let mut b = [0u8; 2];
+    s.read_exact(&mut b).unwrap();
+    assert_eq!(&b, b"ya");
+    // Con los 20 ya leidos no se ha enviado nada.
+    assert!(!s.conn.has_output());
+    for want in [&b"ku=1;a"[..], b"ku=1;b"] {
+        s.write_all(&want[5..]).unwrap();
+        let mut b = [0u8; 6];
+        s.read_exact(&mut b).unwrap();
+        assert_eq!(b, want);
+    }
+    s.shutdown().unwrap();
+    assert!(s.read(&mut b).is_ok_and(|n| n == 0));
+    h.join().unwrap().unwrap();
+}
+
+/// RFC 9846, 4.7.1: un cliente sin reanudacion ignora los tickets, tambien los que no sabria leer.
+#[test]
+fn local_tickets_ignorados_sin_leerlos() {
+    // Vacio, cortado, con sobras y con mas de siete dias.
+    let long = [4, 0, 0, 14, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 1, 7, 0, 0];
+    let steps = vec![
+        handshake_record(&[4, 0, 0, 0]),
+        handshake_record(&[4, 0, 0, 2, 0, 0]),
+        handshake_record(&long),
+        Step::Record(APPLICATION_DATA, b"sigue".to_vec()),
+    ];
+    assert_eq!(after(steps), (b"sigue".to_vec(), Ok(())));
+}
+
+/// RFC 8446, 4.2: ningun bloque lleva dos extensiones del mismo tipo, tampoco un CertificateRequest.
+#[test]
+fn local_peticion_de_certificado_con_extension_repetida() {
+    let (_, r) = script(Faults { request_cert: true, repeated_request_extension: true, ..Faults::default() });
+    assert_eq!(r, Err(Some(Alert::ILLEGAL_PARAMETER)));
+}
+
+fn flight(mangle: impl Fn(&mut Vec<Vec<u8>>) + Send + Sync + 'static) -> Result<(), Option<Alert>> {
+    script(Faults { mangle_flight: Some(Arc::new(mangle)), ..Faults::default() }).1
+}
+
+type Mangle = fn(&mut Vec<Vec<u8>>);
+
+/// Mensajes del vuelo cifrado que faltan, se repiten, se adelantan o van de mas. El vuelo es
+/// EncryptedExtensions, Certificate, CertificateVerify y Finished.
+#[test]
+fn local_vuelo_fuera_de_orden() {
+    let unexpected = Err(Some(Alert::UNEXPECTED_MESSAGE));
+    let cases: [(&str, Mangle); 9] = [
+        ("sin EncryptedExtensions", |f| drop(f.remove(0))),
+        ("EncryptedExtensions repetido", |f| f.insert(1, f[0].clone())),
+        ("sin Certificate ni CertificateVerify", |f| drop(f.drain(1..3))),
+        ("sin Certificate", |f| drop(f.remove(1))),
+        ("sin CertificateVerify", |f| drop(f.remove(2))),
+        ("Certificate repetido", |f| f.insert(2, f[1].clone())),
+        ("CertificateVerify antes que Certificate", |f| f.swap(1, 2)),
+        ("CertificateRequest tras Certificate", |f| f.insert(2, vec![13, 0, 0, 11, 0, 0, 8, 0, 13, 0, 4, 0, 2, 4, 3])),
+        ("Finished adelantado", |f| f.swap(2, 3)),
+    ];
+    for (what, mangle) in cases {
+        assert_eq!(flight(mangle), unexpected, "{what}");
+    }
+    // Mensajes que no van nunca en el handshake: ticket, KeyUpdate, ClientHello, ServerHello, vacios.
+    for message in [TICKET, &[24, 0, 0, 1, 0], &[1, 0, 0, 0], &[2, 0, 0, 0], &[0, 0, 0, 0], &[254, 0, 0, 0]] {
+        let message = message.to_vec();
+        assert_eq!(flight(move |f| f.insert(1, message.clone())), unexpected);
+    }
+    let decode = Err(Some(Alert::DECODE_ERROR));
+    // Cadena vacia y mensajes vacios o con sobras.
+    assert_eq!(flight(|f| f[1] = vec![11, 0, 0, 4, 0, 0, 0, 0]), decode);
+    for i in 0..3 {
+        assert_eq!(flight(move |f| f[i] = vec![f[i][0], 0, 0, 0]), decode, "{i}");
+    }
+    assert_eq!(flight(|f| f[3] = vec![20, 0, 0, 0]), Err(Some(Alert::DECRYPT_ERROR)));
+    // Detras del Finished, en su mismo registro, no puede ir nada (cambian las claves).
+    assert_eq!(flight(|f| f.push(TICKET.to_vec())), unexpected);
+}
+
+/// Los mensajes del handshake partidos en registros de cualquier tamano valen.
+#[test]
+fn local_vuelo_partido_entre_registros() {
+    for size in [1, 3, 5, 64] {
+        let (_, r) = script(Faults { flight_record: Some(size), ..Faults::default() });
+        assert_eq!(r, Ok(()), "{size}");
+    }
+}
+
+/// Bytes cambiados en cualquier mensaje del vuelo cifrado (el servidor tiene las claves): nunca se acepta
+/// ni hay un panico.
+#[test]
+fn local_vuelo_con_bytes_al_azar() {
+    let e = env();
+    for seed in 1..=400u64 {
+        let mangle = move |f: &mut Vec<Vec<u8>>| {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut next = move || {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as usize
+            };
+            let m = next() % f.len();
+            let message = &mut f[m];
+            for _ in 0..1 + next() % 3 {
+                // Detras de la cabecera del mensaje, para llegar a su lector.
+                let at = if message.len() > 4 { 4 + next() % (message.len() - 4) } else { message.len() };
+                match next() % 3 {
+                    0 if at < message.len() => message[at] ^= 1 << (next() % 8),
+                    1 => message.truncate(at),
+                    _ => message.insert(at, next() as u8),
+                }
+            }
+            // La longitud de la cabecera, casi siempre la que toca.
+            if next() % 4 != 0 {
+                let len = (message.len() - 4) as u32;
+                message[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
+            }
+        };
+        let (addr, h) = spawn(e.setup(Faults { mangle_flight: Some(Arc::new(mangle)), ..Faults::default() }));
+        let mut c = Client::new(Arc::new(e.config()), "prueba.test").unwrap();
+        let mut socket = connect(addr);
+        let mut buf = [0u8; 4096];
+        // Sin esperar de mas: un mensaje que promete mas de lo que llega se queda esperando.
+        socket.set_read_timeout(Some(std::time::Duration::from_millis(100))).unwrap();
+        loop {
+            socket.write_all(&c.take_output()).unwrap();
+            let Ok(n @ 1..) = socket.read(&mut buf) else { break };
+            if c.receive(&buf[..n]).is_err() {
+                break;
+            }
+            // Lo unico que un cambio puede dejar igual de valido es el ALPN ausente o lo ignorado; pero el
+            // Finished cubre el vuelo entero.
+            assert!(c.is_handshaking(), "semilla {seed}");
+        }
+        drop(socket);
+        let _ = h.join();
+    }
+}
+
+/// Alertas, tipos de registro y mensajes que no tocan despues del handshake.
+#[test]
+fn local_guion_hostil_tras_el_handshake() {
+    let data = || Step::Record(APPLICATION_DATA, b"x".to_vec());
+    let alert = |body: &[u8]| Step::Record(ALERT, body.to_vec());
+    let (first, rest) = (handshake_record(&TICKET[..6]), handshake_record(&TICKET[6..]));
+    let fails = |steps: Vec<Step>, alert: Option<Alert>, what: &str| assert_eq!(after(steps).1, Err(alert), "{what}");
+    let unexpected = Some(Alert::UNEXPECTED_MESSAGE);
+    let decode = Some(Alert::DECODE_ERROR);
+    fails(vec![first.clone(), data(), rest.clone()], unexpected, "datos entre los trozos de un mensaje");
+    fails(vec![first.clone(), alert(&[1, 0]), rest.clone()], decode, "alerta entre los trozos de un mensaje");
+    fails(vec![alert(&[2])], decode, "alerta partida");
+    fails(vec![alert(&[1, 0, 1, 0])], decode, "dos alertas en un registro");
+    fails(vec![alert(&[2, 40])], None, "alerta fatal");
+    fails(vec![Step::Record(20, vec![1])], unexpected, "change_cipher_spec cifrado");
+    fails(vec![Step::Record(24, vec![1])], unexpected, "tipo desconocido");
+    fails(vec![Step::Record(0, Vec::new())], unexpected, "relleno sin tipo");
+    fails(vec![Step::Raw(vec![21, 3, 3, 0, 2, 1, 0])], unexpected, "alerta sin cifrar");
+    fails(vec![Step::Raw(vec![22, 3, 3, 0, 1, 0])], unexpected, "handshake sin cifrar");
+    let mut garbage = vec![23, 3, 3, 0, 40];
+    garbage.resize(45, 0xa5);
+    fails(vec![Step::Raw(garbage)], Some(Alert::BAD_RECORD_MAC), "registro que no autentica");
+    let mut huge = vec![23, 3, 3, 0x41, 0x01];
+    huge.resize(5 + 0x4101, 0);
+    fails(vec![Step::Raw(huge)], Some(Alert::RECORD_OVERFLOW), "registro enorme");
+    fails(vec![handshake_record(&[24, 0, 0, 1, 2]), Step::Rekey], Some(Alert::ILLEGAL_PARAMETER), "KeyUpdate con otro valor");
+    fails(vec![handshake_record(&[24, 0, 0, 2, 0, 0])], Some(Alert::ILLEGAL_PARAMETER), "KeyUpdate largo");
+    let mut trailing = vec![24, 0, 0, 1, 0];
+    trailing.extend_from_slice(TICKET);
+    fails(vec![handshake_record(&trailing)], unexpected, "mensaje tras un KeyUpdate en su registro");
+    fails(vec![handshake_record(&[24, 0, 0, 1, 0]), data()], Some(Alert::BAD_RECORD_MAC), "datos con la clave vieja tras KeyUpdate");
+    for message in [&[13, 0, 0, 3, 0, 0, 0][..], &[1, 0, 0, 0], &[2, 0, 0, 0], &[11, 0, 0, 0], &[20, 0, 0, 0]] {
+        fails(vec![handshake_record(message)], unexpected, "mensaje que no va tras el handshake");
+    }
+    fails(vec![handshake_record(&[4, 2, 0, 1])], Some(Alert::ILLEGAL_PARAMETER), "mensaje demasiado largo");
+    fails(vec![alert(&[1, 90]); 33], unexpected, "avisos sin parar");
+    fails([handshake_record(&[24, 0, 0, 1, 0]), Step::Rekey].into_iter().cycle().take(66).collect(), unexpected, "KeyUpdate sin parar");
+    // Lo que si vale: un KeyUpdate partido, y `user_canceled` seguido de `close_notify`.
+    let split = vec![handshake_record(&[24, 0]), handshake_record(&[0, 1, 0]), Step::Rekey, data()];
+    assert_eq!(after(split), (b"x".to_vec(), Ok(())));
+    assert_eq!(after(vec![data(), alert(&[1, 90]), data()]), (b"xx".to_vec(), Ok(())));
+    // Tras el `close_notify` no se lee nada mas.
+    assert_eq!(after(vec![data(), alert(&[1, 0]), data(), Step::Record(24, vec![1])]), (b"x".to_vec(), Ok(())));
 }

@@ -87,8 +87,9 @@ y RSA-PSS con los parametros de TLS; nunca SHA-1). `x509::policy::check_leaf` ap
 contra `subjectAltName` (el `CN` no cuenta), comodin solo como etiqueta izquierda completa con al menos dos etiquetas
 detras que no sean un sufijo publico de la seccion ICANN ni un TLD desconocido (`*.co.uk` no, `*.github.io` si), IP literales contra `iPAddress`; `serverAuth` si hay uso extendido (`anyExtendedKeyUsage` sola no basta);
 `digitalSignature` si hay `KeyUsage`; RSA de al menos 2048 bits; ninguna extension critica desconocida; y fechas. `validity_too_long` da los cortes de
-`ERR_CERT_VALIDITY_TOO_LONG` (398 dias desde 2020-09-01, 825 desde 2018-03-01, 39 meses desde 2015-04-01, 120 antes), solo
-para cadenas con raiz publica. La usa el TLS propio de `sillar-net`. La expansion de la clave
+`ERR_CERT_VALIDITY_TOO_LONG`, los topes de los requisitos del CA/B Forum (47 dias desde 2029-03-15, 100 desde 2027-03-15,
+200 desde 2026-03-15, 398 desde 2020-09-01, 825 desde 2018-03-01, 39 meses desde 2015-04-01, 120 antes; copiados de
+memoria de la votacion SC-081, sin el documento delante). La usa el TLS propio de `sillar-net`. La expansion de la clave
 AES va en un arreglo fijo, sin realojar (no deja copias de la clave en memoria liberada).
 
 `x509::chain::verify_server` construye y valida la cadena (RFC 5280) contra un juego de anclas; solo se usa donde no hay
@@ -100,7 +101,13 @@ nunca SHA-1 ni MD5), clave admitida (RSA de 2048 o mas), fechas, `basicConstrain
 otra forma rechaza si hay un nombre de esa forma) y extensiones criticas desconocidas; la hoja, ademas, `check_leaf`.
 La del ancla tambien cumple sus propias restricciones (no se comprueba su firma sobre si misma). `policyConstraints` se
 rechaza. OCSP grapado (RFC 6960), solo de la hoja: firmado por el emisor o por un delegado suyo; `revoked` rechaza aunque
-haya vencido, `good` vigente confirma y lo demas se ignora. No se piden intermedios por AIA.
+haya vencido, `good` vigente confirma y lo demas se ignora. El `CertID` puede ir con SHA-1 o SHA-2. Una hoja con
+"must-staple" (RFC 7633) solo vale con un `good` vigente. No se piden intermedios por AIA.
+
+La vida maxima obliga a las CA publicas, no a las instaladas por el usuario o su organizacion. El fichero de raices de la
+distribucion mezcla las dos, asi que se aplica a la hoja que dice venir de una publica: politica reservada del CA/B Forum
+(2.23.140.1.1 o 2.23.140.1.2.*) o SCT incrustados. Chrome lo decide por su lista de raices: una CA publica que incumpla y
+no ponga ninguna de las dos marcas pasa aqui.
 
 Con x509-limbo (perfil de servidor, variable `SILLAR_LIMBO_DIR`, `tests/limbo.rs`): 9800 casos, 9740 coinciden, 46
 aceptados que la suite rechaza y 14 rechazados que acepta; cada uno esta anotado con su motivo en la prueba.
@@ -111,8 +118,6 @@ Lo que Chrome exige o hace y aqui no:
   revocado se acepta.
 - Listas propias de desconfianza y sus fechas limite por autoridad: solo vale lo que traiga el fichero de la distribucion
   (que no conserva las marcas de «no fiarse de lo emitido despues de»).
-- Vida maxima del certificado (398 dias y las anteriores): no se aplica, porque no se distingue una raiz publica de una
-  anadida por el usuario.
 
 Pruebas: vectores de RFC 6234/FIPS 180-4, 4231, 5869, 7748, 8439, la especificacion de GCM y los primeros secretos de RFC 8448;
 comparacion con CNG (SHA-2, HMAC y AES-GCM en muchas longitudes); certificados construidos en la propia prueba; DER al azar

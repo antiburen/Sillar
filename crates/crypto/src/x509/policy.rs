@@ -3,7 +3,7 @@
 //! sufijo publico de la seccion ICANN (`*.co.uk`), IP literales contra `iPAddress`; claves RSA de al
 //! menos 2048 bits; fechas de validez y validez maxima de los certificados publicos; uso
 //! extendido `serverAuth`; `digitalSignature` si hay `KeyUsage`; y ninguna extension critica
-//! desconocida. La cadena hasta una raiz de confianza la valida otra pieza (de momento, el sistema).
+//! desconocida. La cadena hasta una raiz de confianza la valida otra pieza ([`super::chain`] o el sistema).
 
 use super::{Certificate, KU_DIGITAL_SIGNATURE, OID_KP_SERVER_AUTH, days_from_civil};
 use crate::prim::PublicKey;
@@ -15,7 +15,7 @@ pub enum LeafError {
     NameMismatch,
     Expired,
     NotYetValid,
-    /// Validez mas larga de lo que admite Chrome para certificados de CA publicas.
+    /// Validez mas larga de lo que admite el CA/B Forum a las CA publicas.
     ValidityTooLong,
     /// Hay uso extendido y no incluye `serverAuth`.
     NotForServerAuth,
@@ -89,10 +89,11 @@ fn at(y: i64, m: u32, d: u32) -> i64 {
     days_from_civil(y, m, d) * 86400
 }
 
-/// Validez mas larga de lo permitido para la fecha de emision (`notBefore`), con los cortes de Chrome
-/// (`ERR_CERT_VALIDITY_TOO_LONG`): 398 dias desde el 2020-09-01, 825 dias desde el 2018-03-01, 39
-/// meses desde el 2015-04-01 y 120 meses antes. Solo se aplica a cadenas que acaban en una raiz
-/// publica, no a las que el usuario o su organizacion instalaron.
+/// Validez mas larga de lo permitido para la fecha de emision (`notBefore`), con los topes de los
+/// requisitos del CA/B Forum (6.3.2, `ERR_CERT_VALIDITY_TOO_LONG`): 47 dias desde el 2029-03-15, 100
+/// desde el 2027-03-15, 200 desde el 2026-03-15, 398 desde el 2020-09-01, 825 desde el 2018-03-01, 39
+/// meses desde el 2015-04-01 y 120 meses antes. Obligan a las CA publicas, no a las que el usuario o
+/// su organizacion instalaron: ver `Extensions::publicly_issued`.
 pub fn validity_too_long(cert: &Certificate<'_>) -> bool {
     let (start, end) = (cert.not_before, cert.not_after);
     if end < start {
@@ -100,7 +101,13 @@ pub fn validity_too_long(cert: &Certificate<'_>) -> bool {
     }
     let days = (end - start) / 86400 + i64::from((end - start) % 86400 != 0);
     let months = months_between(start, end);
-    if start >= at(2020, 9, 1) {
+    if start >= at(2029, 3, 15) {
+        days > 47
+    } else if start >= at(2027, 3, 15) {
+        days > 100
+    } else if start >= at(2026, 3, 15) {
+        days > 200
+    } else if start >= at(2020, 9, 1) {
         days > 398
     } else if start >= at(2018, 3, 1) {
         days > 825

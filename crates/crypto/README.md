@@ -38,7 +38,9 @@ List, for certificate wildcards in `x509::policy`).
   `derive_secret`, `Aes` (block cipher), `Aead` (`AeadAlg`: AES-128/256-GCM, ChaCha20-Poly1305; in place, tag apart), `X25519Key`, `EcdhKey`
   (P-256, P-384), `PublicKey::from_spki`, `verify` (`SigAlg`: ECDSA with DER signatures, RSA PKCS #1 v1.5 and PSS), `random`.
 - `x509`: `Certificate::parse` (strict DER, `signed_by`), `policy::check_leaf` (name, wildcards
-  never over an ICANN public suffix, dates, EKU, key usage, RSA of 2048 bits or more, critical extensions), `policy::matches_host`, `policy::validity_too_long`.
+  never over an ICANN public suffix, dates, EKU, key usage, RSA of 2048 bits or more, critical extensions), `policy::matches_host`, `policy::validity_too_long`;
+  `chain::verify_server` also enforces must-staple (RFC 7633) and, for leaves that say a public CA issued them (CA/B
+  policy or embedded SCTs), the CA/B validity limits.
 
 ## Security invariants
 - `#![forbid(unsafe_code)]`. WebCrypto's AES (CBC with PKCS #7, CTR, GCM with any IV length and short tags, AES-KW) runs on

@@ -6,6 +6,7 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -251,6 +252,8 @@ pub struct Faults {
     /// Un segundo HelloRetryRequest.
     pub second_retry: bool,
     pub request_cert: bool,
+    /// Con `request_cert`: la peticion repite `signature_algorithms`.
+    pub repeated_request_extension: bool,
     pub bad_signature: bool,
     pub bad_finished: bool,
     /// Extension que el cliente no ofrecio en EncryptedExtensions.
@@ -314,6 +317,29 @@ pub struct Faults {
     pub mangle_share: Option<fn(&mut Vec<u8>)>,
     /// Grupo que anuncia el `key_share` del ServerHello (las claves son las del negociado).
     pub share_group: Option<u16>,
+    /// Guion antes de EncryptedExtensions (con las claves de handshake) y tras el handshake.
+    pub before_ee: Vec<Step>,
+    pub after: Vec<Step>,
+    /// El eco empieza por `ku=N;`, los `KeyUpdate` que el cliente lleva enviados.
+    pub report_key_updates: bool,
+    /// Cambia los mensajes del vuelo cifrado (EncryptedExtensions... Finished) justo antes de enviarlos.
+    pub mangle_flight: Option<Arc<MangleFlight>>,
+    /// El vuelo cifrado va en registros de como mucho estos bytes: mensajes partidos entre registros.
+    pub flight_record: Option<usize>,
+}
+
+/// Lo que cambia los mensajes de un vuelo.
+pub type MangleFlight = dyn Fn(&mut Vec<Vec<u8>>) + Send + Sync;
+
+/// Un paso del guion de un servidor hostil.
+#[derive(Clone)]
+pub enum Step {
+    /// Un registro cifrado de este tipo con estos bytes (vacio: un registro vacio).
+    Record(u8, Vec<u8>),
+    /// Cambia la clave de escritura, como tras enviar un `KeyUpdate`.
+    Rekey,
+    /// Bytes tal cual, sin cifrar.
+    Raw(Vec<u8>),
 }
 
 pub struct Setup {
@@ -670,6 +696,14 @@ impl Conn {
             self.send(&out)?;
         }
 
+        for step in &f.before_ee {
+            match step {
+                Step::Record(ty, body) => self.seal(*ty, body)?,
+                Step::Raw(bytes) => self.send(bytes)?,
+                Step::Rekey => return Err("rekey during the handshake".into()),
+            }
+        }
+
         // EncryptedExtensions.
         let alpn = f.alpn_override.clone().or_else(|| st.alpn.iter().find(|a| offer.alpn.contains(a)).cloned());
         let mut ee = vec![8];
@@ -695,8 +729,10 @@ impl Conn {
             put_vec(&mut cr, 3, |x| {
                 x.push(0);
                 put_vec(x, 2, |l| {
-                    put_u16(l, hello::EXT_SIGNATURE_ALGORITHMS);
-                    put_vec(l, 2, |v| put_vec(v, 2, |s| put_u16(s, 0x0403)));
+                    for _ in 0..1 + usize::from(f.repeated_request_extension) {
+                        put_u16(l, hello::EXT_SIGNATURE_ALGORITHMS);
+                        put_vec(l, 2, |v| put_vec(v, 2, |s| put_u16(s, 0x0403)));
+                    }
                 })
             });
             flight.push(cr);
@@ -770,8 +806,13 @@ impl Conn {
         if f.trailing_after_finished {
             flight.push(vec![4, 0, 0, 0]);
         }
+        if let Some(mangle) = &f.mangle_flight {
+            mangle(&mut flight);
+        }
         let all: Vec<u8> = flight.concat();
-        self.seal(record::HANDSHAKE, &all)?;
+        for part in all.chunks(f.flight_record.unwrap_or(record::MAX_PLAINTEXT)) {
+            self.seal(record::HANDSHAKE, part)?;
+        }
         let (c_ap, s_ap, _) = secrets.application(&transcript.current()).map_err(e)?;
 
         // Segundo vuelo del cliente.
@@ -833,8 +874,20 @@ impl Conn {
             self.send(&out)?;
         }
 
+        for step in &f.after {
+            match step {
+                Step::Record(ty, body) => self.seal(*ty, body)?,
+                Step::Raw(bytes) => self.send(bytes)?,
+                Step::Rekey => {
+                    write_secret = schedule::next_traffic(hash, &write_secret.0).map_err(e)?;
+                    self.write = Some(schedule::protection(aead, hash, &write_secret.0).map_err(e)?);
+                }
+            }
+        }
+
         // Eco hasta el close_notify del cliente.
         let mut got = Vec::new();
+        let mut client_updates = 0;
         loop {
             let (ty, body) = match self.record() {
                 Ok(r) => r,
@@ -846,6 +899,7 @@ impl Conn {
                     got.extend_from_slice(&body);
                     let reply = match &st.http_reply {
                         Some(r) => r.clone(),
+                        None if f.report_key_updates => [format!("ku={client_updates};").as_bytes(), &body].concat(),
                         None => [&b"eco:"[..], &body].concat(),
                     };
                     self.seal(record::APPLICATION_DATA, &reply)?;
@@ -860,6 +914,7 @@ impl Conn {
                     }
                 }
                 record::HANDSHAKE if body.first() == Some(&24) => {
+                    client_updates += 1;
                     read_secret = schedule::next_traffic(hash, &read_secret.0).map_err(e)?;
                     self.read = Some(schedule::protection(aead, hash, &read_secret.0).map_err(e)?);
                 }

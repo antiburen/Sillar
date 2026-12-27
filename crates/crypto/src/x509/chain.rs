@@ -46,6 +46,10 @@ pub enum ChainError {
     Expired,
     NotYetValid,
     Revoked,
+    /// La hoja exige la respuesta OCSP grapada ("must-staple") y no vino una que confirme que vale.
+    MissingStaple,
+    /// Una hoja de CA publica valida durante mas de lo que permite el CA/B Forum.
+    ValidityTooLong,
     /// Firma con un algoritmo que no se admite (MD5, SHA-1, ...).
     WeakSignature,
     /// Clave corta o de un tipo que no se admite.
@@ -194,7 +198,8 @@ pub struct Request<'a> {
     pub server_name: &'a str,
     /// Segundos Unix.
     pub now: i64,
-    /// `OCSPResponse` grapado a la hoja, si vino.
+    /// `OCSPResponse` grapado a la hoja, si vino. Quien valida pide siempre el grapado: una hoja que
+    /// lo exige se rechaza sin el.
     pub ocsp: Option<&'a [u8]>,
 }
 
@@ -386,7 +391,7 @@ impl<'c> Search<'_, 'c> {
             LeafError::NameMismatch => ChainError::NameMismatch,
             LeafError::Expired => ChainError::Expired,
             LeafError::NotYetValid => ChainError::NotYetValid,
-            LeafError::ValidityTooLong => ChainError::Invalid,
+            LeafError::ValidityTooLong => ChainError::ValidityTooLong,
             LeafError::NotForServerAuth => ChainError::ExtendedKeyUsage,
             LeafError::KeyUsage => ChainError::KeyUsage,
             LeafError::UnknownCriticalExtension => ChainError::CriticalExtension,
@@ -399,11 +404,16 @@ impl<'c> Search<'_, 'c> {
                 Err(_) => return Err(ChainError::Expired),
             }
         }
+        // El tope solo obliga a las CA publicas. El fichero de raices de la distribucion las mezcla con las
+        // que instalo el usuario, asi que se decide por lo que la hoja dice de si misma.
+        if ext.publicly_issued && policy::validity_too_long(leaf) {
+            return Err(ChainError::ValidityTooLong);
+        }
         Ok(())
     }
 
     /// El resultado de un camino valido: se rechaza si la respuesta grapada dice que la hoja esta
-    /// revocada.
+    /// revocada, o si la hoja la exige y no hay una buena.
     fn revocation(&self, path: &[Certificate<'c>]) -> Result<Verified, ChainError> {
         let status = match (self.request.ocsp, path) {
             (Some(response), [leaf, issuer, ..]) => ocsp::check(response, leaf, issuer, self.request.now),
@@ -411,6 +421,10 @@ impl<'c> Search<'_, 'c> {
         };
         if status == ocsp::Status::Revoked {
             return Err(ChainError::Revoked);
+        }
+        // RFC 7633, 4.3.3: se pidio `status_request` y la hoja dice que el servidor lo cumple.
+        if status != ocsp::Status::Good && path.first().is_some_and(|leaf| leaf.extensions.must_staple) {
+            return Err(ChainError::MissingStaple);
         }
         Ok(Verified { chain: path.iter().map(|c| c.der.to_vec()).collect(), revocation_checked: status == ocsp::Status::Good })
     }

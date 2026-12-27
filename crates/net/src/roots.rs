@@ -18,6 +18,8 @@ const CERT_E_INVALID_NAME: u32 = 0x800B_0114;
 const TRUST_E_BASIC_CONSTRAINTS: u32 = 0x8009_6019;
 const NTE_BAD_ALGID: u32 = 0x8009_0008;
 const CRYPT_E_ASN1_BADTAG: u32 = 0x8009_310B;
+const CRYPT_E_NO_REVOCATION_CHECK: u32 = 0x8009_2012;
+const CERT_E_VALIDITYPERIODNESTING: u32 = 0x800B_0102;
 
 /// Las raices del sistema, leidas una vez por proceso. Sin ellas no se conecta.
 pub(crate) fn system_anchors() -> Result<Arc<TrustAnchors>, NetError> {
@@ -95,6 +97,8 @@ fn errors(e: ChainError, leaf: Option<Box<CertificateInfo>>) -> (CertError, TlsE
         ChainError::NameMismatch => (CertError::NameMismatch, TlsError::NameMismatch(leaf)),
         ChainError::UnknownAuthority => (CertError::UntrustedRoot, TlsError::UntrustedRoot(leaf)),
         ChainError::Revoked => (CertError::Revoked, TlsError::Revoked(leaf)),
+        ChainError::MissingStaple => other("required OCSP staple is missing", CRYPT_E_NO_REVOCATION_CHECK, leaf),
+        ChainError::ValidityTooLong => other("validity too long", CERT_E_VALIDITYPERIODNESTING, leaf),
         ChainError::WeakSignature => other("weak signature algorithm", NTE_BAD_ALGID, leaf),
         ChainError::WeakKey => other("weak or unsupported key", NTE_BAD_ALGID, leaf),
         ChainError::NameConstraints => other("name constraints", CERT_E_INVALID_NAME, leaf),
@@ -151,5 +155,7 @@ mod tests {
         is(ChainError::WeakSignature, crate::CertErrorKind::Invalid(NTE_BAD_ALGID));
         is(ChainError::NameConstraints, crate::CertErrorKind::Invalid(CERT_E_INVALID_NAME));
         is(ChainError::TooComplex, crate::CertErrorKind::Invalid(CRYPT_E_ASN1_BADTAG));
+        is(ChainError::MissingStaple, crate::CertErrorKind::Invalid(CRYPT_E_NO_REVOCATION_CHECK));
+        is(ChainError::ValidityTooLong, crate::CertErrorKind::Invalid(CERT_E_VALIDITYPERIODNESTING));
     }
 }

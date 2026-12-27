@@ -9,15 +9,29 @@ Donde no hay TLS del sistema (Linux) es el unico: ver «Sin TLS del sistema».
   (`sillar_crypto::x509::chain`, ver [crypto](crypto.md)) contra las raices de la distribucion. Sin raices: error de
   configuracion y no se conecta. Solo TLS 1.3: un servidor de TLS 1.2 no se abre.
 - Se pide OCSP grapado (`status_request`, solo aqui: `ClientConfig::ocsp_stapling`). No hay revocacion en linea ni CRL.
-- Pendiente: la revision de seguridad de este camino por alguien que no lo haya escrito.
+  Una hoja con "must-staple" sin respuesta buena se rechaza, y las hojas de CA publicas tienen vida maxima (ver
+  [crypto](crypto.md)).
+
+## Revision entera del cliente (2026-12-27)
+Contra RFC 8446 y 9846. Sin fallos en autenticacion, transcript, claves, nonces, HelloRetryRequest, rebaja ni hibrido.
+Arreglado, cada cosa con su prueba: datos de aplicacion vacios durante el handshake o entre los trozos de un mensaje;
+un KeyUpdate por cada peticion (ahora uno, antes de los siguientes datos); los tickets se ignoran sin leerlos (9846);
+extension repetida en CertificateRequest; busqueda de repetidas en ServerHello con coste cuadratico. Probado con un
+servidor de prueba que sigue un guion (mensajes fuera de orden, repetidos, vacios, partidos, cambiados al azar, alertas).
+
+Apartado de la norma, a proposito o sin efecto en la seguridad:
+- La version del registro (`legacy_record_version`) se exige 0x0301 o 0x0303; la norma manda ignorarla.
+- Un solo CCS (la norma manda descartar cualquiera); se tolera entre los trozos de un mensaje.
+- Una extension ofrecida pero fuera de sitio en EncryptedExtensions da `unsupported_extension`, no `illegal_parameter`.
+- Un cierre de TCP sin `close_notify` entre registros es el fin de los datos: un cuerpo HTTP/1 sin longitud ni `chunked`
+  cortado por un tercero no se distingue del entero (como Chrome).
 
 ## Hecho (fase 2)
 - Capa de registros (limites de RFC 8446, relleno, numeros de secuencia sin vuelta), programa de claves, transcript con
   HelloRetryRequest, ClientHello propio (SNI salvo IP literal, solo TLS 1.3, X25519MLKEM768/X25519/P-256/P-384, firmas en el
   orden de Chrome, ALPN, `psk_dhe_ke`, modo de compatibilidad) y lectura estricta de todo lo que contesta el servidor.
 - Suites TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384 y TLS_CHACHA20_POLY1305_SHA256; CertificateVerify ECDSA P-256/P-384 y
-  RSA-PSS; peticion de certificado contestada con un Certificate vacio; KeyUpdate en los dos sentidos; tickets leidos y
-  descartados; `close_notify`.
+  RSA-PSS; peticion de certificado contestada con un Certificate vacio; KeyUpdate en los dos sentidos; tickets ignorados; `close_notify`.
 - Pruebas: trazas completas de RFC 8448 (secciones 3, 5 y 7) byte a byte; servidor de prueba propio en 127.0.0.1 con fallos
   a proposito (firma o Finished malos, extensiones no ofrecidas, ALPN ajeno, dos HelloRetryRequest, TLS 1.2 con y sin marca de
   rebaja, registros enormes, CCS tardio, rafagas de tickets, certificados de otro nombre, caducados o de otra CA, lecturas con
@@ -37,7 +51,7 @@ Donde no hay TLS del sistema (Linux) es el unico: ver «Sin TLS del sistema».
   siendo ECDSA o RSA).
 
 ## No soportado
-- 0-RTT y reanudacion (los tickets se descartan), certificado de cliente, TLS 1.2 (lo hace Schannel), firmas PKCS #1 v1.5 en
+- 0-RTT y reanudacion (los tickets se ignoran), certificado de cliente, TLS 1.2 (lo hace Schannel), firmas PKCS #1 v1.5 en
   CertificateVerify (prohibidas en TLS 1.3), OCSP grapado en Windows (alli no se ofrece), SCT (no se ofrecen), CT y CRLSets.
 
 ## AES propio (fase 3, paso B1)
